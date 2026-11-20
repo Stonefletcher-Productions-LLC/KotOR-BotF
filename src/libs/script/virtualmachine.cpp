@@ -55,8 +55,7 @@ VirtualMachine::VirtualMachine(std::shared_ptr<ScriptProgram> program, std::uniq
     _context(std::move(context)),
     _program(std::move(program)) {
 
-    _logEnabled = Logger::instance.isChannelEnabled(LogChannel::Script3);
-}
+    _logEnabled = Logger::instance.isEnabled(LogChannel::Script3, LogSeverity::Debug);
 
 // One dispatch table for the process: building it per machine cost more than
 // running a short script.
@@ -236,7 +235,7 @@ int VirtualMachine::run() {
         insOff = _context->savedState->insOffset;
     }
 
-    if (Logger::instance.isChannelEnabled(LogChannel::Script)) {
+    if (Logger::instance.isEnabled(LogChannel::Script, LogSeverity::Debug)) {
         std::stringstream ss;
         ss << boost::format("Run '%s': Offset=%04x") %
                   _program->name() %
@@ -248,7 +247,7 @@ int VirtualMachine::run() {
                 ss << var.toString();
             }
         }
-        debug(ss.str());
+        debug(ss.str(), LogChannel::Script);
     }
 
     if (!_context->instructionsRun) {
@@ -310,7 +309,7 @@ int VirtualMachine::execute(uint32_t insOff) {
             halt = true;
         }
 
-        if (Logger::instance.isChannelEnabled(LogChannel::Script3)) {
+        if (Logger::instance.isEnabled(LogChannel::Script3, LogSeverity::Debug)) {
             debug(LogChannel::Script3, "Instruction: %s %s", describeInstruction(ins, *_context->routines), _logStream.str());
             _logStream.str("");
             _logStream.clear();
@@ -481,7 +480,7 @@ void VirtualMachine::executeACTION(const Instruction &ins) {
     }
 
     Variable retValue = routine.invoke(args, *_context);
-    if (Logger::instance.isChannelEnabled(LogChannel::Script2)) {
+    if (Logger::instance.isEnabled(LogChannel::Script2, LogSeverity::Debug)) {
         std::vector<std::string> argStrings;
         for (auto &arg : args) {
             argStrings.push_back(arg.toString());
