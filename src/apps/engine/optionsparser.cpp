@@ -304,6 +304,7 @@ std::unique_ptr<Options> OptionsParser::parse() {
     options->graphics.swapStallRecovery = vars["swap-stall-recovery"].as<bool>();
     options->graphics.worldFullResolution = vars["fullresworld"].as<bool>();
     options->graphics.stretch = vars["stretch"].as<bool>();
+    options->graphics.debugOutput = options->game.developer;
     options->graphics.grass = vars["grass"].as<bool>();
     options->graphics.shadows = vars["shadows"].as<bool>();
     options->graphics.particles = vars["particles"].as<bool>();

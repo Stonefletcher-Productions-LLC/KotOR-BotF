@@ -266,7 +266,7 @@ public:
     void withBlendMode(BlendMode mode, const std::function<void()> &block) override;
 
 private:
-    void installDebugOutput();
+    void installDebugOutput(bool logMessages);
     GraphicsOptions &_options;
 
     bool _inited {false};

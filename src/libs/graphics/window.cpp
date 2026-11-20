@@ -70,6 +70,9 @@ void Window::init() {
     // A 24-bit window depth buffer (SDL asks for 16), so ReShade-friendly
     // mode can hand the scene depth over at full precision.
     SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
+    if (_options.debugOutput) {
+        SDL_GL_SetAttribute(SDL_GL_CONTEXT_FLAGS, SDL_GL_CONTEXT_DEBUG_FLAG);
+    }
     int flags = SDL_WINDOW_OPENGL | SDL_WINDOW_HIGH_PIXEL_DENSITY;
     // Fullscreen is entered after creation, once the mode is chosen: SDL's
     // default fullscreen mode is the desktop's (borderless), which suits
