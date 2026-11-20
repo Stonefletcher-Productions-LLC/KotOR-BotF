@@ -94,19 +94,19 @@ void GLAD_API_PTR onGlDebugMessage(GLenum source, GLenum type, GLuint id, GLenum
     if (logDebugMessages) {
         // The callback runs inside the GL call that raised the message, so its
         // line lands among the ones logged by the work that caused it.
-        std::string line = str(boost::format("GL %s %u: %s") % describeDebugType(type) % id % text);
+        const char *typeName = describeDebugType(type);
         switch (severity) {
         case kGlDebugSeverityHigh:
-            error(line, LogChannel::Graphics);
+            error(LogChannel::Graphics, "GL %s %u: %s", typeName, id, text);
             break;
         case kGlDebugSeverityMedium:
-            warn(line, LogChannel::Graphics);
+            warn(LogChannel::Graphics, "GL %s %u: %s", typeName, id, text);
             break;
         case kGlDebugSeverityLow:
-            info(line, LogChannel::Graphics);
+            info(LogChannel::Graphics, "GL %s %u: %s", typeName, id, text);
             break;
         default:
-            debug(line, LogChannel::Graphics);
+            debug(LogChannel::Graphics, "GL %s %u: %s", typeName, id, text);
             break;
         }
     }

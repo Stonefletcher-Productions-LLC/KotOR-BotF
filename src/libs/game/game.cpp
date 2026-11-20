@@ -3833,7 +3833,7 @@ Game::PreparedSaveLoad Game::prepareSaveLoad(const resource::SaveSlotDescriptor 
 }
 
 bool Game::loadGame(const resource::SaveSlotDescriptor &slot) {
-    info(str(boost::format("Loading savegame '%s'") % slot.directory.filename().string()));
+    info(LogChannel::Global, "Loading savegame '%s'", slot.directory.filename().string());
 
     // Resolve and validate the replacement before anything is given up. A
     // throw here leaves the current session and its mounts untouched, so the
@@ -7565,7 +7565,7 @@ void Game::updateEnvironment(const glm::vec3 &cameraPosition) {
         return;
     }
     _envAudio = envAudio;
-    debug("Room EnvAudio " + std::to_string(envAudio) + " in " + room->name(), LogChannel::Audio);
+    debug(LogChannel::Audio, "Room EnvAudio %d in %s", envAudio, room->name());
     if (auto environment = environmentOfEnvAudio(envAudio)) {
         _services.audio.context.setEnvironment(*environment);
     }
@@ -10276,9 +10276,9 @@ bool Game::startMiniGame() {
         playMusic(spec.music);
     }
 
-    info(str(boost::format("minigame: started %s module=%s actors=%zu enemies=%d obstacles=%d")
-             % minigameTypeName(spec.type) % _miniGameModule % _miniGame->actors().size()
-             % _miniGame->enemyCount() % _miniGame->obstacleCount()));
+    info(LogChannel::Global, "minigame: started %s module=%s actors=%zu enemies=%d obstacles=%d",
+         minigameTypeName(spec.type), _miniGameModule, _miniGame->actors().size(),
+         _miniGame->enemyCount(), _miniGame->obstacleCount());
 
     if (_coop) {
         _coop->onMiniGameStarted(spec.type, _miniGameModule);
@@ -10300,9 +10300,9 @@ void Game::endMiniGame() {
     if (_coop) {
         _coop->onMiniGameEnded(*_miniGame);
     }
-    info(str(boost::format("minigame: ended %s module=%s ticks=%llu scripts=%zu")
-             % minigameTypeName(_miniGame->type()) % _miniGameModule
-             % static_cast<unsigned long long>(_miniGame->tickCount()) % _miniGame->scriptsRun()));
+    info(LogChannel::Global, "minigame: ended %s module=%s ticks=%llu scripts=%zu",
+         minigameTypeName(_miniGame->type()), _miniGameModule,
+         static_cast<unsigned long long>(_miniGame->tickCount()), _miniGame->scriptsRun());
     if (_swoopRace.isActive()) {
         _swoopRace.stop();
     }
