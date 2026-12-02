@@ -47,12 +47,20 @@ points and damage per extra player), `--coop-ask-join 0|1`, `--coop-password <te
 Co-op uses [GameNetworkingSockets](https://github.com/ValveSoftware/GameNetworkingSockets)
 over UDP (`net/gnstransport.cpp`). The host listens on UDP **27015** by default
 (`--host` or `--host <port>`). A guest joins with `--join <ip>:<port>`, or the Co-op screen
-in the menus; a bare IP or host name gets port 27015. Players outside the host's network
-need that UDP port forwarded to the host. No account and no server are involved.
+in the menus. A bare IP or host name uses port 27015. Direct IP play across the
+internet requires a reachable host address and UDP port. A home router with a
+public IPv4 address can forward that port. Carrier-grade NAT can prevent this.
 
-An optional join-code service (`tools/coopserver`, `--coop-server host[:port]`) lets a
-host hand out a short code instead of an address; builds use it only when it is
-configured.
+A configured join-code service (`--coop-server host[:port]`) exchanges
+signaling messages so the peers can negotiate a path using ICE. STUN helps
+discover reachable addresses. TURN relays game traffic when a direct route
+fails. The campaign simulation and save stay on the host in both cases.
+
+The shipping Windows transport exchanged bidirectional payloads between separate
+processes using a join code, then with TURN forced on a private network interface.
+Relay counters confirmed traffic in both directions. Independent residential
+internet connections, gameplay under WAN conditions and a publicly operated
+default service remain open. [Internet play milestone](https://github.com/stonefletcher/KotOR-BotF/issues/38)
 
 When a guest connects, the host is asked to Accept or Decline (unless `--coop-ask-join 0`
 or headless).

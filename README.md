@@ -31,6 +31,8 @@ Our recorded setup has **200 installation steps**, including patches and optiona
 3. **Invite your friends.** Guests choose the join option and enter the host's IP address and UDP port (default `27015`). On the same network, use the host computer's local address. For direct play over the internet the host needs a reachable UDP port. Each guest also checks their files, which can take several minutes with the full mod setup.
 4. **Take your places.** Accept the guests on the host. For a quick three-player test, load a save with two recruited companions in the active party. On a new game, guests can watch the opening until the story gives them someone to play.
 
+**Playing from different homes.** Direct IP can work when the host's UDP port is reachable from the internet. The optional join-code service can connect peers directly or relay traffic when a direct route fails. Players need a configured service for codes. The Windows transport has passed controlled direct and relay tests. A campaign session across two independent internet connections is still an open release check. [Internet play milestone](https://github.com/stonefletcher/KotOR-BotF/issues/38)
+
 If a join fails, first check that the host has finished preparing, then compare engine builds and mod choices. For a bug report, include the area, active party, who hosted, and what each player saw. [Report a problem](https://github.com/stonefletcher/KotOR-BotF/issues/new?template=bug_report.md)
 
 ## Current development and progress
@@ -41,6 +43,6 @@ For the current playtest results and remaining campaign checks, open the [baseli
 
 ## Credits
 
-Stonefletcher Productions develops **Bonds of the Force** from [McChaffeeFAF's KotOR Co-op](https://github.com/McChaffeeFAF/kotor-coop), built on [reone](https://github.com/seedhartha/reone) by seedhartha and its contributors. The modawan fork contributed substantial engine work, and BruhfessorX contributed packaging fixes. The KOTOR Community Portal authors and individual mod makers created the guide and mods used for testing. [Full contributors](CONTRIBUTORS) | [Contributing](CONTRIBUTING.md) | [Artwork](docs/assets/README.md)
+Stonefletcher Productions develops **Bonds of the Force** from [McChaffeeFAF's KotOR Co-op](https://github.com/McChaffeeFAF/kotor-coop), built on [reone](https://github.com/seedhartha/reone) by seedhartha and its contributors. The co-op base is McChaffeeFAF's v0.5.2. The actively developed modawan fork contributed engine and shader work, including Vriff's visual effects. BruhfessorX contributed packaging fixes. [modawan/reone](https://github.com/modawan/reone) | [Upstream integration tracking](https://github.com/stonefletcher/KotOR-BotF/issues/40) The KOTOR Community Portal authors and individual mod makers created the guide and mods used for testing. [Full contributors](CONTRIBUTORS) | [Contributing](CONTRIBUTING.md) | [Artwork](docs/assets/README.md)
 
 This is an unofficial, non-commercial fan project, unaffiliated with Lucasfilm, Disney, BioWare, Aspyr, or Electronic Arts. Star Wars and KotOR belong to their respective owners. Players supply their own game and mod files. The engine source is licensed under [GPL-3.0](COPYING).
