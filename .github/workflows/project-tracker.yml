@@ -1,4 +1,4 @@
-name: Private co-op progress tracker
+name: Co-op progress tracker
 
 on:
   workflow_dispatch:
@@ -18,7 +18,7 @@ permissions:
   issues: read
 
 concurrency:
-  group: private-coop-tracker-${{ github.ref }}
+  group: coop-progress-tracker-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -32,14 +32,14 @@ jobs:
           node-version: '22'
       - name: Check tracker behavior and data boundaries
         run: node docs/tracker/test.mjs
-      - name: Build private snapshot
+      - name: Build public progress snapshot
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: node docs/tracker/build.mjs --output "$RUNNER_TEMP/coop-tracker"
       - name: Upload self-contained tracker
         uses: actions/upload-artifact@v4
         with:
-          name: private-coop-tracker
+          name: coop-progress-tracker
           path: |
             ${{ runner.temp }}/coop-tracker/index.html
             ${{ runner.temp }}/coop-tracker/coop-status.svg

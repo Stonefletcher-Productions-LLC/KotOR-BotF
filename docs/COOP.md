@@ -148,7 +148,7 @@ assets unchanged during a session and record the tested manifest.
 The current baseline is K1 with the pinned mod stack. A TLK-only difference warns;
 localized audio and other resource differences are rejected. Optional K2 mismatch
 handling is still warning-only, and merge-option parity needs correction in
-[#21](https://github.com/stonefletcher/kotor-bonds-of-the-force/issues/21). External resource roots
+[#21](https://github.com/stonefletcher/KotOR-BotF/issues/21). External resource roots
 require coverage or an explicit startup guard in
-[#22](https://github.com/stonefletcher/kotor-bonds-of-the-force/issues/22). Neither configuration is
+[#22](https://github.com/stonefletcher/KotOR-BotF/issues/22). Neither configuration is
 certified by the current K1 test receipts.

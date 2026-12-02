@@ -18,7 +18,7 @@ export function sanitizeIssue(issue) {
     number: issue.number,
     title: String(issue.title || ''),
     state: issue.state === 'closed' ? 'closed' : 'open',
-    url: `https://github.com/stonefletcher/kotor-bonds-of-the-force/issues/${issue.number}`,
+    url: `https://github.com/stonefletcher/KotOR-BotF/issues/${issue.number}`,
     labels: (issue.labels || []).map(label => typeof label === 'string' ? label : label.name).filter(Boolean),
     updatedAt: issue.updated_at || null,
     closedAt: issue.closed_at || null,
@@ -27,8 +27,9 @@ export function sanitizeIssue(issue) {
 }
 
 export async function fetchIssues(repository, token, fetcher = fetch) {
-  if (repository !== 'stonefletcher/kotor-bonds-of-the-force') throw new Error('Unexpected repository');
-  if (!token) throw new Error('Private repository refresh requires a server-side token');
+  if (String(repository).toLowerCase() !== 'stonefletcher/kotor-botf') throw new Error('Unexpected repository');
+  repository = 'stonefletcher/KotOR-BotF';
+  if (!token) throw new Error('Authenticated refresh requires a server-side token');
   const result = [];
   let url = `https://api.github.com/repos/${repository}/issues?state=all&per_page=100&sort=created&direction=asc`;
   const seen = new Set();
@@ -36,20 +37,30 @@ export async function fetchIssues(repository, token, fetcher = fetch) {
     if (seen.has(url)) throw new Error('Repeated pagination URL');
     seen.add(url);
     const parsed = new URL(url);
-    if (parsed.origin !== 'https://api.github.com' || parsed.pathname !== `/repos/${repository}/issues`) throw new Error('Unexpected pagination endpoint');
+    if (parsed.origin !== 'https://api.github.com' || parsed.pathname.toLowerCase() !== `/repos/${repository}/issues`.toLowerCase()) throw new Error('Unexpected pagination endpoint');
     const response = await fetcher(url, {
       headers: { Accept: 'application/vnd.github+json', Authorization: `Bearer ${token}`, 'X-GitHub-Api-Version': '2022-11-28' },
       signal: AbortSignal.timeout(20000)
     });
     if (!response.ok) throw new Error(`GitHub returned HTTP ${response.status}`);
+    if (response.url) {
+      const actual = new URL(response.url);
+      if (actual.origin !== 'https://api.github.com' || actual.pathname.toLowerCase() !== `/repos/${repository}/issues`.toLowerCase()) throw new Error('Unexpected response endpoint');
+    }
     const rows = await response.json();
     if (!Array.isArray(rows)) throw new Error('Unexpected issue response');
-    for (const issue of rows) if (!issue.pull_request && Number.isSafeInteger(issue.number)) result.push(sanitizeIssue(issue));
+    for (const issue of rows) {
+      if (issue.pull_request) continue;
+      if (!Number.isSafeInteger(issue.number) || issue.number <= 0 || !['open','closed'].includes(issue.state)) throw new Error('Malformed issue response');
+      if (result.some(saved => saved.number === issue.number)) throw new Error('Duplicate issue response');
+      result.push(sanitizeIssue(issue));
+    }
     const next = (response.headers.get('link') || '').split(',').find(part => /rel="next"/.test(part));
     url = next ? next.match(/<([^>]+)>/)?.[1] : null;
     if (next && !url) throw new Error('Malformed pagination link');
   }
   if (url) throw new Error('Issue pagination exceeded safe bound');
+  if (!result.length) throw new Error('Empty issue response; refusing to erase the tracked backlog');
   return result;
 }
 

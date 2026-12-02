@@ -29,13 +29,13 @@ Our recorded setup has **200 installation steps**, including patches and optiona
 3. **Invite your friends.** Guests choose the join option and enter the host's IP address and UDP port (default `27015`). On the same network, use the host computer's local address. For direct play over the internet the host needs a reachable UDP port. Each guest also checks their files, which can take several minutes with the full mod setup.
 4. **Take your places.** Accept the guests on the host. For a quick three-player test, load a save with two recruited companions in the active party. On a new game, guests can watch the opening until the story gives them someone to play.
 
-If a join fails, first check that the host has finished preparing, then compare engine builds and mod choices. For a bug report, include the area, active party, who hosted, and what each player saw. [Report a problem](https://github.com/stonefletcher/kotor-bonds-of-the-force/issues/new?template=bug_report.md)
+If a join fails, first check that the host has finished preparing, then compare engine builds and mod choices. For a bug report, include the area, active party, who hosted, and what each player saw. [Report a problem](https://github.com/stonefletcher/KotOR-BotF/issues/new?template=bug_report.md)
 
 ## Current development and progress
 
-[![Campaign progress by gameplay area, with dated test evidence and GitHub issue counts. Select the image for the work queue.](docs/assets/coop-status.svg)](https://github.com/stonefletcher/kotor-bonds-of-the-force/issues/1)
+[![Campaign progress by gameplay area, with dated test evidence and GitHub issue counts. Select the image for the work queue.](docs/assets/coop-status.svg)](https://github.com/stonefletcher/KotOR-BotF/issues/1)
 
-For the current playtest results and remaining campaign checks, open the [baseline tracker](https://github.com/stonefletcher/kotor-bonds-of-the-force/issues/1). The [party design](docs/dev/campaign-party-design.md) covers companion ownership, saves, dialogue, and the planned four-character party.
+For the current playtest results and remaining campaign checks, open the [baseline tracker](https://github.com/stonefletcher/KotOR-BotF/issues/1). The [party design](docs/dev/campaign-party-design.md) covers companion ownership, saves, dialogue, and the planned four-character party.
 
 ## Credits
 

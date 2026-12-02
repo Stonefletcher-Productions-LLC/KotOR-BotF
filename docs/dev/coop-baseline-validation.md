@@ -1,8 +1,8 @@
 # Stable modded co-op acceptance
 
-Tracking: [baseline #1](https://github.com/stonefletcher/kotor-bonds-of-the-force/issues/1),
-[campaign/network/package #7](https://github.com/stonefletcher/kotor-bonds-of-the-force/issues/7).
-The two-player/four-character mode in [#8](https://github.com/stonefletcher/kotor-bonds-of-the-force/issues/8)
+Tracking: [baseline #1](https://github.com/stonefletcher/KotOR-BotF/issues/1),
+[campaign/network/package #7](https://github.com/stonefletcher/KotOR-BotF/issues/7).
+The two-player/four-character mode in [#8](https://github.com/stonefletcher/KotOR-BotF/issues/8)
 is deferred until this baseline is accepted. Do not treat successful unit tests or
 isolated checkpoints as a completed campaign.
 
@@ -52,7 +52,7 @@ scenario passes. Reset affected rows when engine or mod inputs change.
 | Earlier-clock load | In the same connected session, load an earlier-clock checkpoint after an expired click lock; guest movement/attack must be accepted while a newly active cinematic lock must still reject it. | Partial: fix/regression in #4; retail same-session acceptance pending. |
 | Persistence | Save/reload and process restart at representative pre/post-scene checkpoints; compare quest state, roster, ownership, inventory/equipment, XP and positions; reconnect at travel and conversation boundaries. | Partial: courtyard and opening reconnect only. |
 | Gameplay systems | Guest actions, death/revival, leveling/feats/powers, loot and quest items, stores/workbench, pause arbitration, Pazaak/swoop/turrets; no double rewards or unauthorized control. | Partial combat and synthetic coverage. |
-| Real network | Two machines on LAN, then Internet; valid host/join, refused build/mod mismatch, reconnect, latency/jitter/loss and interrupted area loads. Validate final convergence and bounded queues. | Untested. |
+| Real network | Two machines on LAN, then Internet; valid host/join, refused build/mod mismatch, reconnect, latency/jitter/loss and interrupted area loads. Validate final convergence and bounded queues. | Partial: two physical PCs passed LAN join, Canderous movement and automatic reconnect on ccb8d82. Internet, three physical peers and campaign-length stability remain open. |
 | Presentation | Native player-facing rendering/input, four relevant classes of scenes (dialogue, combat, UI/inventory, travel), modded model/texture/audio correctness. Headless state checks cannot certify visual quality. | Untested for final candidate. |
 | Packaging | Source-matching package from frozen inputs, fresh-folder install, launcher detection/manual selection, host/join, missing dependencies and clear mismatch failures. No proprietary assets bundled. | Untested for final candidate. |
 

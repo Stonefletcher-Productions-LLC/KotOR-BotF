@@ -1,6 +1,6 @@
 ---
 name: kotor-coop-baseline
-description: Stabilize and validate this repository's modded KotOR co-op engine, preserve campaign evidence, and maintain its private GitHub tracker before beginning the separate two-player/four-character mode.
+description: Stabilize and validate this repository's modded KotOR co-op engine, preserve campaign evidence, and maintain its public GitHub tracker before beginning the separate two-player/four-character mode.
 ---
 
 # KotOR co-op baseline
@@ -77,7 +77,7 @@ only certifies resources the current fingerprint implementation actually covers.
 Never publish copyrighted assets or raw saves as test fixtures; create synthetic
 regressions. Keep VM behavior tests independent of compensating test-compiler code.
 
-## GitHub and private progress tracking
+## GitHub and public progress tracking
 
 Maintain actionable GitHub issues with observed reproduction, affected inputs,
 acceptance criteria, owner/status, linked changes and verification evidence. Search
@@ -86,10 +86,11 @@ unit-tested, integration-verified and accepted; keep blockers open until their
 criteria are met. Update the baseline tracker when findings or status change.
 
 Read [tracker instructions](../../../docs/tracker/README.md) before changing its
-data or workflow. Generate the private self-contained artifact with authenticated
+data or workflow. Generate the public-facing self-contained artifact with authenticated
 GitHub access only in the build environment. Never place a token in browser code,
-fetch private issue data anonymously, enable public Pages, or change visibility
-without the user's explicit publication decision. Exclude raw issue bodies,
+enable public Pages or change visibility
+without the user's explicit publication decision. The repository is public;
+review titles and curated receipts as public content. Exclude raw issue bodies,
 comments, personal metadata and proprietary files from the artifact.
 
 Keep the snapshot date honest on refresh failure. Curated evidence gates and the

@@ -1,6 +1,6 @@
 # Campaign hubs: Taris safe house and the Ebon Hawk
 
-Research checkpoint: 2026-12-02. Tracking: [#30](https://github.com/stonefletcher/kotor-bonds-of-the-force/issues/30).
+Research checkpoint: 2026-12-02. Tracking: [#30](https://github.com/stonefletcher/KotOR-BotF/issues/30).
 This is a proposed hub policy informed by installed-resource inspection. Hub
 multiplayer behavior has not been accepted in live play. It builds on
 [campaign party design](campaign-party-design.md): two players own two actors each

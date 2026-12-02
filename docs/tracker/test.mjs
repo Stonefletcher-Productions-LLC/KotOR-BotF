@@ -50,7 +50,7 @@ assert.equal(logic.filterIssues([issue, future], '', 'features', 'deferred').len
 assert.equal(logic.verification({ ...issue, state: 'closed' }), 'test-pending', 'closed is not verified');
 assert.equal(logic.baselineReady({ baselineAccepted: true, gates: [{ state: 'verified' }] }), false, 'acceptance requires revision and manifest');
 assert.equal(logic.baselineReady({ baselineAccepted: true, acceptedRevision: 'abc', acceptedManifest: 'sha256', gates: [{ state: 'verified' }] }), true);
-assert.equal(logic.safeIssueUrl({ number: -1, url: 'javascript:bad()' }), 'https://github.com/stonefletcher/kotor-bonds-of-the-force/issues');
+assert.equal(logic.safeIssueUrl({ number: -1, url: 'javascript:bad()' }), 'https://github.com/stonefletcher/KotOR-BotF/issues');
 
 const sanitized = sanitizeIssue({ number: 3, title: '</script><script>alert(1)</script>', state: 'closed', body: '- [x] Done\n- [ ] Next\nPrivate text', labels: [{ name: 'bug' }], user: { email: 'private' } });
 assert.deepEqual(sanitized.checklist, { done: 1, total: 2 });
@@ -66,13 +66,21 @@ assert.ok(preview.includes('var(--foreground)'));
 assert.ok(!preview.match(/<script[^>]*\bsrc=/));
 
 let calls = 0;
-const fetched = await fetchIssues('stonefletcher/kotor-bonds-of-the-force', 'TEST_TOKEN', async url => {
+const fetched = await fetchIssues('stonefletcher/KotOR-BotF', 'TEST_TOKEN', async url => {
   calls++;
-  return { ok: true, headers: new Headers(calls === 1 ? { link: '<https://api.github.com/repos/stonefletcher/kotor-bonds-of-the-force/issues?page=2>; rel="next"' } : {}), json: async () => calls === 1 ? [{ number: 1, title: 'issue', state: 'open' }, { number: 2, pull_request: {} }] : [{ number: 3, title: 'next', state: 'closed' }] };
+  return { ok: true, headers: new Headers(calls === 1 ? { link: '<https://api.github.com/repos/stonefletcher/KotOR-BotF/issues?page=2>; rel="next"' } : {}), json: async () => calls === 1 ? [{ number: 1, title: 'issue', state: 'open' }, { number: 2, pull_request: {} }] : [{ number: 3, title: 'next', state: 'closed' }] };
 });
 assert.equal(calls, 2);
 assert.equal(fetched.length, 2, 'pull requests excluded and next page included');
-await assert.rejects(fetchIssues('stonefletcher/kotor-bonds-of-the-force', 'TEST_TOKEN', async () => ({ ok: false, status: 403 })), /HTTP 403/);
-await assert.rejects(fetchIssues('stonefletcher/kotor-bonds-of-the-force', ''), /server-side token/);
-await assert.rejects(fetchIssues('stonefletcher/kotor-bonds-of-the-force', 'TEST_TOKEN', async () => ({ ok: true, headers: new Headers({ link: '<https://evil.invalid/issues>; rel="next"' }), json: async () => [] })), /Unexpected pagination/);
+await assert.rejects(fetchIssues('stonefletcher/KotOR-BotF', 'TEST_TOKEN', async () => ({ ok: false, status: 403 })), /HTTP 403/);
+await assert.rejects(fetchIssues('stonefletcher/KotOR-BotF', ''), /server-side token/);
+await assert.rejects(fetchIssues('stonefletcher/KotOR-BotF', 'TEST_TOKEN', async () => ({ ok: true, headers: new Headers({ link: '<https://evil.invalid/issues>; rel="next"' }), json: async () => [] })), /Unexpected pagination/);
+await assert.rejects(fetchIssues('stonefletcher/KotOR-BotF', 'TEST_TOKEN', async () => ({ok:true,headers:new Headers(),json:async()=>[]})), /Empty issue response/);
+await assert.rejects(fetchIssues('stonefletcher/KotOR-BotF', 'TEST_TOKEN', async () => ({ok:true,headers:new Headers(),json:async()=>[{number:1,pull_request:{}}]})), /Empty issue response/);
+await assert.rejects(fetchIssues('stonefletcher/other', 'TEST_TOKEN'), /Unexpected repository/);
+await assert.rejects(fetchIssues('stonefletcher/KotOR-BotF', 'TEST_TOKEN', async () => ({ok:true,url:'https://api.github.com/repos/other/repo/issues',headers:new Headers(),json:async()=>[]})), /Unexpected response endpoint/);
+await assert.rejects(fetchIssues('stonefletcher/KotOR-BotF', 'TEST_TOKEN', async () => ({ok:true,headers:new Headers(),json:async()=>[{number:1,state:'unknown'}]})), /Malformed issue response/);
+await assert.rejects(fetchIssues('stonefletcher/KotOR-BotF', 'TEST_TOKEN', async () => ({ok:true,headers:new Headers(),json:async()=>[{number:1,state:'open'},{number:1,state:'closed'}]})), /Duplicate issue response/);
+const mixedCase = await fetchIssues('STONEFLETCHER/kotor-botf', 'TEST_TOKEN', async () => ({ok:true,headers:new Headers(),json:async()=>[{number:32,state:'open',title:'Regression'}]}));
+assert.equal(mixedCase[0].url,'https://github.com/stonefletcher/KotOR-BotF/issues/32');
 console.log('Tracker checks passed: filters, acceptance guard, privacy, HTML escaping, pagination, PR exclusion and API failures.');

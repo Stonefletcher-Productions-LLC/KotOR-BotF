@@ -1,8 +1,8 @@
 # Modded baseline compatibility
 
-Tracking: [baseline #1](https://github.com/stonefletcher/kotor-bonds-of-the-force/issues/1),
-[mod inventory #6](https://github.com/stonefletcher/kotor-bonds-of-the-force/issues/6),
-[campaign/network validation #7](https://github.com/stonefletcher/kotor-bonds-of-the-force/issues/7).
+Tracking: [baseline #1](https://github.com/stonefletcher/KotOR-BotF/issues/1),
+[mod inventory #6](https://github.com/stonefletcher/KotOR-BotF/issues/6),
+[campaign/network validation #7](https://github.com/stonefletcher/KotOR-BotF/issues/7).
 The two-player/four-character mode remains blocked on baseline acceptance.
 
 The reference setup is the [KOTOR Community Portal mod builds guide](https://kotor.neocities.org/modding/mod_builds/), using the KOTOR 1 PC build. The manifest below records the choices in the tested installation.
@@ -103,12 +103,12 @@ interpretation by this replacement engine.
 | Audio and movies | Ported VO/K1CP compatibility, Elder Droid VO, Minor Music Tweaks, 1080p movies | Duration, playback, lip sync, dialogue completion, cutscene timing and skip behavior |
 | GUI and executable equivalents | HR Menus, Galaxy Map HR patch, UniWS, 4GB flag | Native engine resolutions, interactive hitboxes, text, aspect ratio, memory pressure and movie viewport |
 
-The concrete acceptance tickets are [forced-party/early T3 #13](https://github.com/stonefletcher/kotor-bonds-of-the-force/issues/13),
-[endings/holograms #14](https://github.com/stonefletcher/kotor-bonds-of-the-force/issues/14),
-[minigames #15](https://github.com/stonefletcher/kotor-bonds-of-the-force/issues/15),
-[K1CP Override winners #16](https://github.com/stonefletcher/kotor-bonds-of-the-force/issues/16),
-[textures/blasters/models #17](https://github.com/stonefletcher/kotor-bonds-of-the-force/issues/17),
-and [binary-patch equivalents #18](https://github.com/stonefletcher/kotor-bonds-of-the-force/issues/18).
+The concrete acceptance tickets are [forced-party/early T3 #13](https://github.com/stonefletcher/KotOR-BotF/issues/13),
+[endings/holograms #14](https://github.com/stonefletcher/KotOR-BotF/issues/14),
+[minigames #15](https://github.com/stonefletcher/KotOR-BotF/issues/15),
+[K1CP Override winners #16](https://github.com/stonefletcher/KotOR-BotF/issues/16),
+[textures/blasters/models #17](https://github.com/stonefletcher/KotOR-BotF/issues/17),
+and [binary-patch equivalents #18](https://github.com/stonefletcher/KotOR-BotF/issues/18).
 They are validation work, not claims that the listed mods are broken.
 
 ## Join safety
@@ -116,7 +116,7 @@ They are validation work, not claims that the listed mods are broken.
 The original join check hashes `chitin.key` and `dialog.tlk`, but only names and
 sizes for module files; it omits Override, and TLK differences are warning-only.
 Therefore an accepted connection does not establish mod parity. This is tracked
-as [fingerprint bug #9](https://github.com/stonefletcher/kotor-bonds-of-the-force/issues/9).
+as [fingerprint bug #9](https://github.com/stonefletcher/KotOR-BotF/issues/9).
 Record the exact engine revision alongside resource hashes for every campaign
 receipt. Prefer strict content parity for the initial baseline; any cosmetic-only
 exception needs an explicit tested allowlist.

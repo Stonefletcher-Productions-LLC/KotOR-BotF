@@ -1,4 +1,4 @@
-# README status image and private progress tracker
+# README status image and public progress tracker
 
 The primary progress view is the status image embedded in the repository README:
 [`docs/assets/coop-status.svg`](../assets/coop-status.svg). The compact panel groups
@@ -39,10 +39,9 @@ acceptance. There is no estimated completion percentage or delivery date.
 
 ## Open it
 
-Run the **Private co-op progress tracker** GitHub Actions workflow, download its
-`private-coop-tracker` artifact, extract it and open `index.html`. It works offline,
-including search, area/status filters and issue links. GitHub links still require
-repository access. The snapshot date is visible; an old file does not live-update.
+Run the **Co-op progress tracker** GitHub Actions workflow, download its
+`coop-progress-tracker` artifact, extract it and open `index.html`. It works offline,
+including search, area/status filters and issue links. GitHub issue links are public; downloading Actions artifacts may require a GitHub sign-in. The snapshot date is visible; an old file does not live-update.
 
 For a local preview using bundled data:
 
@@ -57,15 +56,15 @@ theme, a transparent canvas and no outer page banner/padding.
 
 ## Privacy and updates
 
-The repository is private. The browser makes no API requests and receives no token.
+The repository is public (`stonefletcher/KotOR-BotF`). The browser makes no API requests and receives no token.
 The artifact job uses its short-lived `GITHUB_TOKEN` with read-only issues/content
 access to fetch all repository issue pages. Only the separate image-refresh job
 receives content-write permission, scoped to that job. Pull requests are excluded. Only issue numbers,
 titles, labels, state, dates, canonical links and task checkbox counts are embedded;
 raw bodies, comments, user profiles, filesystem paths and game assets are omitted.
-Issue titles can still contain private information: the artifact remains private
-and must not be shared publicly without review. No Pages deployment or repository
-visibility change is configured.
+The snapshot, SVG and artifact are public-facing: review issue titles and curated
+evidence for personal information before publication. No Pages deployment or
+repository visibility change is configured by this workflow.
 
 Pushes affecting the tracker or its two source documents build an artifact on
 `main` and `codex/stable-coop-baseline`; manual dispatch is also supported. GitHub
@@ -79,7 +78,9 @@ stale data current. Update the bundled `snapshot.json` during reviewed checkpoin
 For a live local build, pass an existing authenticated token through the process
 environment as `GITHUB_TOKEN`; never put it in command arguments, files or output.
 `--refresh-snapshot` also updates the bundled issue records after a successful fetch
-and fails without overwriting them on error. Local refreshes say **Authenticated
+and fails without overwriting them on errors, an unexpected repository/response
+endpoint, malformed or duplicate records, or an empty issue response. Repository
+validation accepts only the canonical owner/name, case-insensitively. Local refreshes say **Authenticated
 GitHub snapshot**, Actions builds say **GitHub Actions snapshot**, and offline builds
 say **Bundled snapshot (offline)**. Curated gate/receipt fields remain unchanged.
 
