@@ -118,6 +118,7 @@ class IResourceDirector {
 public:
     virtual ~IResourceDirector() = default;
 
+    virtual std::string coopResourceRootError() const = 0;
     virtual void init() = 0;
     virtual void onModuleLoad(const std::string &name) = 0;
     virtual void onNewGame() = 0;
@@ -209,6 +210,9 @@ public:
         }
     }
 
+    std::string coopResourceRootError() const override {
+        return unsupportedCoopResourceRoot(_gameId, _gamePath, _odysseyRoots);
+    }
     void init() override;
     void onModuleLoad(const std::string &name) override;
     void onNewGame() override;

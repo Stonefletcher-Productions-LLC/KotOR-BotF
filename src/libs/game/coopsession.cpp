@@ -746,14 +746,18 @@ void CoopSession::hostHandleHello(HostClient &client, const Hello &hello) {
     if (tlkDiffers(_config.k1, hello.k1)) {
         warn("Co-op: " + hello.playerName + "'s K1 dialog.tlk differs (another language or a text mod); joining anyway");
     }
-    // K2 only supplies names, menus and the merged feat and power tables here;
-    // the host simulates and validates everything, and no K2 module is ever
-    // loaded. A different K2 install (a mod, another language, another store
-    // build) therefore joins with a warning instead of being refused.
-    bool k2Differs = (_config.k2.present || hello.k2.present) && hello.k2 != _config.k2;
-    if (k2Differs) {
-        warn("Co-op: " + hello.playerName + "'s K2 install differs (" + fingerprintDifference(_config.k2, hello.k2) +
-             "); joining anyway");
+    // Presence means an effective gameplay merge, not merely a K2 HUD path.
+    // Merged classes, feats and powers affect gameplay on both peers.
+    if (_config.k2.present != hello.k2.present) {
+        hostReject(client, RejectReason::FilesMismatchK2, "K2 gameplay merge differs: enable the same merge configuration on both peers");
+        return;
+    }
+    if (_config.k2.present && !installsCompatible(_config.k2, hello.k2)) {
+        hostReject(client, RejectReason::FilesMismatchK2, "K2 gameplay resources differ: " + fingerprintDifference(_config.k2, hello.k2));
+        return;
+    }
+    if (tlkDiffers(_config.k2, hello.k2)) {
+        warn("Co-op: " + hello.playerName + "'s K2 dialog.tlk differs (another language or text mod); gameplay resources match");
     }
     // A player coming back after a drop may still have a connection here the
     // host has not timed out yet: the token they were given proves it is

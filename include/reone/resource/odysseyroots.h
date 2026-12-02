@@ -36,6 +36,11 @@ struct OdysseyResourceRoots {
 
 OdysseyResourceRoots defaultOdysseyResourceRoots(const std::filesystem::path &gamePath);
 
+/// Empty for roots covered by install fingerprints; otherwise a local startup diagnostic.
+/// Paths are checked locally and never become peer-comparison identity.
+std::string unsupportedCoopResourceRoot(GameID game, const std::filesystem::path &gamePath,
+                                        const OdysseyResourceRoots &roots);
+
 /// Load every bound package TLK into its stable observable slot.
 void loadLiveTalkTables(Strings &strings, const OdysseyResourceRoots &roots);
 

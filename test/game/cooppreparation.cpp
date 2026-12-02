@@ -15,6 +15,14 @@
 using namespace reone;
 using namespace reone::game;
 
+TEST(CoopPreparation, k2_fingerprint_uses_effective_gameplay_merge_not_a_presentation_path) {
+    const std::filesystem::path configured("synthetic-k2");
+    EXPECT_TRUE(coopK2GameplayPath(false, configured).empty());
+    EXPECT_TRUE(coopK2GameplayPath(false, {}).empty());
+    EXPECT_EQ(configured, coopK2GameplayPath(true, configured));
+    EXPECT_THROW(coopK2GameplayPath(true, {}), std::invalid_argument);
+}
+
 namespace {
 template <class Predicate>
 bool eventually(Predicate predicate) {

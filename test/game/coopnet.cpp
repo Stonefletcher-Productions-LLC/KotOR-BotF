@@ -587,7 +587,7 @@ TEST_F(CoopSessionTest, handshake_rejects_a_different_build) {
     EXPECT_EQ(net::RejectReason::BuildMismatch, rejects[0].reason);
 }
 
-TEST_F(CoopSessionTest, handshake_rejects_free_mode_and_k2_mismatch) {
+TEST_F(CoopSessionTest, handshake_rejects_free_mode) {
     auto message = hello();
     message.mode = "free";
     _client.send(message);
@@ -595,6 +595,48 @@ TEST_F(CoopSessionTest, handshake_rejects_free_mode_and_k2_mismatch) {
     auto rejects = _client.take<net::Reject>(net::MessageType::Reject);
     ASSERT_EQ(1u, rejects.size());
     EXPECT_EQ(net::RejectReason::ModeMismatch, rejects[0].reason);
+}
+
+TEST_F(CoopSessionTest, handshake_enforces_effective_k2_merge_and_content_but_allows_text_only_differences) {
+    struct Case { net::Fingerprint host; net::Fingerprint guest; bool accept; const char *detail; };
+    const std::vector<Case> cases {
+        {{}, {}, true, "presentation-only or no K2 on either peer"},
+        {{true, 10, 20, 30}, {}, false, "host merge on, guest merge off"},
+        {{}, {true, 10, 20, 30}, false, "host merge off, guest merge on"},
+        {{true, 10, 20, 30}, {true, 11, 20, 30}, false, "K2 key mismatch"},
+        {{true, 10, 20, 30}, {true, 10, 21, 30}, false, "K2 resource bytes mismatch"},
+        {{true, 10, 20, 30}, {true, 10, 20, 31}, true, "K2 text-only language difference"},
+        {{true, 10, 20, 30}, {true, 10, 20, 30}, true, "matching active merges"}
+    };
+    for (const auto &test : cases) {
+        SCOPED_TRACE(test.detail);
+        _session.reset();
+        auto [host, client] = net::createLoopbackPair();
+        _client = RawClient();
+        _client.transport = std::move(client);
+        CoopConfig config;
+        config.role = CoopRole::Host;
+        config.build = "build-A";
+        config.k1 = {true, 1, 2, 3};
+        config.k2 = test.host;
+        _session = std::make_shared<CoopSession>(*_game, config, std::move(host));
+        exchange();
+        auto message = hello();
+        message.k2 = test.guest;
+        _client.send(message);
+        exchange();
+        auto rejects = _client.take<net::Reject>(net::MessageType::Reject);
+        auto welcomes = _client.take<net::Welcome>(net::MessageType::Welcome);
+        if (test.accept) {
+            EXPECT_TRUE(rejects.empty());
+            ASSERT_EQ(1u, welcomes.size());
+        } else {
+            EXPECT_TRUE(welcomes.empty());
+            ASSERT_EQ(1u, rejects.size());
+            EXPECT_EQ(net::RejectReason::FilesMismatchK2, rejects[0].reason);
+            EXPECT_NE(std::string::npos, rejects[0].detail.find("K2 gameplay"));
+        }
+    }
 }
 
 TEST_F(CoopSessionTest, a_slot_waits_for_a_companion_then_commands_reach_the_host) {
@@ -5966,4 +6008,19 @@ TEST_F(CoopHostileTest, story_forced_removal_revokes_queued_commands_and_steerin
     EXPECT_EQ(1, _game->party().getSize());
     EXPECT_EQ(0u, lastSlot(1)->creatureId);
     EXPECT_EQ(0u, lastSlot(2)->creatureId);
+}
+
+TEST_F(CoopNetTest, startup_refuses_unfingerprinted_resource_roots_before_preparation) {
+    ON_CALL(_engine.resourceModule().director(), coopResourceRootError())
+        .WillByDefault(Return("live package 1 is outside co-op fingerprint coverage"));
+    for (auto role : {CoopRole::Host, CoopRole::Client}) {
+        CoopLaunch launch;
+        launch.role = role;
+        launch.mode = "story";
+        std::string error;
+        EXPECT_FALSE(_game->beginCoopSession(launch, error));
+        EXPECT_NE(std::string::npos, error.find("live package 1"));
+        EXPECT_FALSE(_game->coopPreparing());
+        EXPECT_EQ(nullptr, _game->coop());
+    }
 }

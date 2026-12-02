@@ -4,15 +4,24 @@
 
 #include <atomic>
 #include <exception>
+#include <filesystem>
 #include <functional>
 #include <optional>
 #include <string>
+#include <stdexcept>
 #include <thread>
 #include <utility>
 
 #include "reone/net/protocol.h"
 
 namespace reone::game {
+
+/** Use the loaded merge service's state, not a configured path or toggle alone. */
+inline std::filesystem::path coopK2GameplayPath(bool effectiveMerge, const std::filesystem::path &loadedPath) {
+    if (!effectiveMerge) return {};
+    if (loadedPath.empty()) throw std::invalid_argument("The active K2 gameplay merge has no resource path to fingerprint");
+    return loadedPath;
+}
 
 struct CoopPreparedFiles {
     net::Fingerprint k1;

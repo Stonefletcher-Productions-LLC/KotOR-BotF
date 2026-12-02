@@ -196,12 +196,21 @@ bool Game::beginCoopSession(const CoopLaunch &launch, std::string &error) {
         error = "Bonds of the Force supports campaign co-op (--coop-mode story)";
         return false;
     }
+    auto rootError = _services.resource.director.coopResourceRootError();
+    if (!rootError.empty()) {
+        error = "Cannot start co-op: " + rootError +
+                ". Use the standard installation resource roots; external roots are not yet supported.";
+        _coopPreparationError = error;
+        return false;
+    }
     _coopPreparationError.clear();
     _coopPreparedFiles.reset();
     auto gamePath = launch.gamePath;
-    auto k2Path = launch.k2Path;
     auto executablePath = launch.executablePath;
     try {
+        // The initialized resource service is authoritative. A configured K2
+        // path used only for HUD presentation must not enable gameplay parity.
+        auto k2Path = coopK2GameplayPath(_services.resource.k2Merge != nullptr, options().game.k2Path);
         // Only path values cross the thread boundary. Resource caches, Game,
         // transport setup and all session callbacks stay on the main thread.
         _coopPreparation = std::make_shared<CoopPreparation>(
