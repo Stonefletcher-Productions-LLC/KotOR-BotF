@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "repository": "stonefletcher/kotor-bonds-of-the-force",
-  "generatedAt": "2026-12-02T06:03:12.766Z",
+  "generatedAt": "2026-12-02T06:23:53.684Z",
   "source": "GitHub Actions snapshot",
   "baselineAccepted": false,
   "acceptedRevision": null,
@@ -536,6 +536,19 @@
         "type:validation"
       ],
       "updatedAt": "2026-12-02T05:53:54Z",
+      "closedAt": null,
+      "checklist": null
+    },
+    {
+      "number": 31,
+      "title": "Guest shows previous companion during opening movie after new game",
+      "state": "open",
+      "url": "https://github.com/stonefletcher/kotor-bonds-of-the-force/issues/31",
+      "labels": [
+        "bug",
+        "status:validation-needed"
+      ],
+      "updatedAt": "2026-12-02T06:23:40Z",
       "closedAt": null,
       "checklist": null
     }
