@@ -103,6 +103,23 @@ Prefer general lifecycle integration first. Any scene-specific exception must be
 small, documented, testable, and keyed to evidence; distinguish original campaign
 behavior from a particular mod's changes.
 
+## Taris hideout and Ebon Hawk
+
+Treat a home-base visit as a pause in the field party's assignments. In three-player
+sessions reserve each guest's last recruited companion. In two-player paired
+sessions remember both pairs and which actor each person was controlling.
+When the hub contains an eligible instance of the same companion, the guest
+can control it during free movement. During a conversation or scripted scene,
+the game directs the actor. A guest whose companion is absent watches the host
+and keeps their assignment.
+
+On a normal departure, preselect the previous eligible companions. Players can
+keep them or request a switch, with the host confirming the outgoing party.
+A story-mandated party takes precedence. Restore control only after the new
+area has loaded and the selected actor is present. Validate apartment and ship
+entry, crew conversations, save/load in the hub, reconnect, normal exits and
+scripted departures for both layouts. [Hub ownership ticket #30](https://github.com/stonefletcher/kotor-bonds-of-the-force/issues/30)
+
 ## Save, reconnect and compatibility
 
 Proposed saves keep authoritative campaign roster state separate from ephemeral
