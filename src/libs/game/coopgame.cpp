@@ -43,6 +43,20 @@ namespace reone {
 
 namespace game {
 
+std::shared_ptr<Creature> Game::viewedCreature() const {
+    if (_coop && _coop->isClient() && _coop->ordinaryHub()) {
+        if (auto viewed = _coop->clientViewedCreature()) return viewed;
+    }
+    return _party.getLeader();
+}
+
+std::shared_ptr<Creature> Game::viewedPartyMember(int index) const {
+    if (_coop && _coop->isClient() && _coop->ordinaryHub()) {
+        return index == 0 ? viewedCreature() : nullptr;
+    }
+    return _party.getMember(index);
+}
+
 void Game::setCoopSession(std::shared_ptr<CoopSession> session) {
     _coop = std::move(session);
     if (_coop && _coop->isHost()) {
@@ -57,8 +71,19 @@ void Game::restoreCoopLootFromSave() {
         return;
     }
     auto source = _services.resource.director.saveSlotDescriptor();
+    _coop->restorePartyPreferences({});
     if (!source) {
         return;
+    }
+    {
+        std::ifstream file(source->directory / CoopSession::kPartyPreferencesFile, std::ios::binary);
+        // Bounded optional metadata, never a source of join authorization.
+        std::string preferences;
+        char ch;
+        while (preferences.size() <= 16384 && file.get(ch)) preferences.push_back(ch);
+        if (preferences.size() > 16384 || !_coop->restorePartyPreferences(preferences)) {
+            warn("Co-op: ignoring invalid saved party preferences");
+        }
     }
     // A save from before the ledger existed has no such file: an empty ledger.
     auto path = source->directory / CoopLootLedger::kSaveFileName;

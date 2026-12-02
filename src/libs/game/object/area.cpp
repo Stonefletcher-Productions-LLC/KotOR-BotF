@@ -1986,7 +1986,7 @@ glm::vec3 Area::getSelectableScreenCoords(const std::shared_ptr<Object> &object,
 }
 
 void Area::update3rdPersonCameraFacing() {
-    auto partyLeader = _game.party().getLeader();
+    auto partyLeader = _game.viewedCreature();
     if (!partyLeader || !_thirdPersonCamera) {
         return;
     }
@@ -2005,7 +2005,7 @@ void Area::startDialog(const std::shared_ptr<Object> &object, const std::string 
 }
 
 void Area::onPartyLeaderMoved(bool roomChanged) {
-    auto partyLeader = _game.party().getLeader();
+    auto partyLeader = _game.viewedCreature();
     if (!partyLeader) {
         return;
     }
@@ -2016,7 +2016,7 @@ void Area::onPartyLeaderMoved(bool roomChanged) {
 }
 
 void Area::updateRoomVisibility() {
-    std::shared_ptr<Creature> partyLeader(_game.party().getLeader());
+    std::shared_ptr<Creature> partyLeader(_game.viewedCreature());
     Room *leaderRoom = partyLeader ? partyLeader->room() : nullptr;
     bool allVisible = _game.cameraType() != CameraType::ThirdPerson || !leaderRoom;
 
@@ -2046,7 +2046,7 @@ void Area::updateRoomVisibility() {
 }
 
 void Area::update3rdPersonCameraTarget() {
-    std::shared_ptr<Object> partyLeader(_game.party().getLeader());
+    std::shared_ptr<Object> partyLeader(_game.viewedCreature());
     if (!partyLeader) {
         return;
     }

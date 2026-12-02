@@ -185,6 +185,14 @@ public:
     /** Free Mode loot taken by each guest; persisted in the host's saves (CoopLootLedger::kSaveFileName). */
     CoopLootLedger &lootLedger() { return _lootLedger; }
     const CoopLootLedger &lootLedger() const { return _lootLedger; }
+    /** Native hub departure suggestions only; never changes recruitment or approval. */
+    std::vector<int> hubDeparturePreferences() const;
+    /** Local presentation target only; never grants actor ownership. */
+    std::shared_ptr<Creature> clientViewedCreature() const;
+    bool ordinaryHub() const;
+    std::string serializePartyPreferences() const;
+    bool restorePartyPreferences(const std::string &text);
+    static constexpr const char *kPartyPreferencesFile = "coop_party.json";
     bool isClient() const { return _config.role == CoopRole::Client; }
 
     // Game hooks
@@ -706,6 +714,8 @@ private:
     std::map<uint32_t, std::string> _hostKeys; // host id -> load key
     /** Players who dropped: name -> the companion tag they get back on rejoin. */
     std::map<std::string, std::string> _reservations;
+    // Save-wide NPC slots, not runtime objects, tags, or authentication grants.
+    std::map<std::string, int> _partyPreferences;
     /**
      * A rejoin token handed out this session. Holding one proves who a player
      * is; it does not make them a member. Only a join the host actually let

@@ -138,7 +138,7 @@ void ActionBar::handleMouseButtonDown(ActionSlot &slot) {
         return;
     }
 
-    std::shared_ptr<Creature> leader = _game.party().getLeader();
+    std::shared_ptr<Creature> leader = _game.viewedCreature();
     if (!leader) {
         return;
     }
@@ -206,7 +206,7 @@ static std::string getDescription(const ContextAction &action, const Creature &c
 }
 
 void ActionBar::update() {
-    std::shared_ptr<Creature> leader = _game.party().getLeader();
+    std::shared_ptr<Creature> leader = _game.viewedCreature();
     if (!leader) {
         return;
     }

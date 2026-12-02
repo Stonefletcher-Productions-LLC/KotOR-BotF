@@ -2380,6 +2380,7 @@ void Game::retireRuntimeSession() {
 
 void Game::resetGame() {
     retireRuntimeSession();
+    if (_coop && _coop->isHost()) _coop->restorePartyPreferences({});
 
     _quitRequested = false;
     _endGameRequested = false;
@@ -2478,6 +2479,7 @@ bool Game::loadGame(const resource::SaveSlotDescriptor &slot) {
         // observes the other session's resources.
         resetGame();
         _services.resource.director.commitGameLoad(std::move(prepared.session));
+        restoreCoopLootFromSave();
         return restoreSaveLoad(std::move(prepared));
     } catch (const std::exception &e) {
         // Past the commit boundary the previous session no longer exists and

@@ -407,6 +407,10 @@ public:
 
     OptionsView &options() { return _options; }
     const OptionsView &options() const { return _options; }
+    /** Camera/HUD subject; client hub leases do not change the story party. */
+    std::shared_ptr<Creature> viewedCreature() const;
+    std::shared_ptr<Creature> viewedPartyMember(int index) const;
+
     Party &party() { return _party; }
     Combat &combat() { return _combat; }
     Regeneration &regeneration() { return _regeneration; }

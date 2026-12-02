@@ -136,6 +136,43 @@ Changing player count/layout belongs at this safe selection boundary, not during
 conversation, loading or combat. Persist last-valid preferences separately from
 transient hub actor bindings so a save made on the ship can resume safely.
 
+## Implementation checkpoint
+
+The first baseline implementation recognizes only `tar_m02af` and `ebo_m12aa`.
+It remembers each approved player's NPC roster slot, not the runtime object ID or
+tag. A temporary hub lease requires an existing live actor explicitly bound to
+that slot by the party lifecycle, present in the current area, commandable and
+outside conversation or authored queued actions. Missing bindings remain
+spectators; tag similarity does not repair them. The lease does not insert native
+crew into the expedition party or change the canonical protagonist. The three
+story-era Hawk variants retain ordinary campaign roster restrictions.
+
+For a legacy hub save without preferences, a host-approved spectator can explicitly
+request an eligible native companion with the existing `cooppick <tag>` request.
+The selector must resolve uniquely to an explicitly bound recruited actor; an
+unbound lookalike, ambiguous tag, scene-owned actor or another player's reserved
+companion is rejected. The request records a preference without growing the party.
+
+Preferences travel in optional bounded `coop_party.json` metadata alongside the
+host save. Loading an earlier save or a retail save without it clears later
+preferences, pending input and temporary assignments. Preferences never grant
+join approval or replace reconnect authentication. Only connected approved players'
+available/selectable remembered slots are offered to the native departure picker;
+forced companions and host confirmation remain authoritative. Paired two-player
+ownership remains deferred.
+
+Focused source regressions cover both ordinary hub names, two distinct leases,
+story variants, scene yielding without clearing authored actions, stale queued
+input, missing bindings despite matching tags, authenticated reconnect, explicit
+replacement binding and malformed/absent preference metadata. These are synthetic
+policy tests, not full installed-campaign acceptance. Integrated build/test and
+natural live hub receipts must be recorded separately before accepting this work.
+
+The live before-change boarding observation retained the same runtime Canderous
+and Carth actors after leaving the expedition party. This supports testing their
+existing explicit bindings; it does not establish provenance for all modded crew
+recreations, nor for a hub restored from a save. Those paths remain acceptance gates.
+
 ## Acceptance still required
 
 All following items are untested for the proposed hub policy:

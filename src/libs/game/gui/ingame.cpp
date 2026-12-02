@@ -65,7 +65,7 @@ void InGameMenu::loadEquipment() {
         // action does on its first step, done now so the screen shows it; in
         // combat it queues, as the HUD's swap does; a co-op client asks the
         // host with the HUD's request.
-        auto leader = _game.party().getLeader();
+        auto leader = _game.viewedCreature();
         if (!leader || leader->isDead() || _game.isConversationActive()) {
             return false;
         }
@@ -231,10 +231,10 @@ void InGameMenu::navigate(InGameMenuTab tab) {
 InGameMenuFooter InGameMenu::footer() const {
     InGameMenuFooter view;
     for (int i = 0; i < 3; ++i) {
-        auto member = _game.party().getMember(i);
+        auto member = _game.viewedPartyMember(i);
         if (member) view.members[i] = {true, member->portrait(), member->isLevelUpPending()};
     }
-    auto leader = _game.party().getLeader();
+    auto leader = _game.viewedCreature();
     if (!leader) return view;
     view.subjectPresent = true;
     view.name = leader->name();

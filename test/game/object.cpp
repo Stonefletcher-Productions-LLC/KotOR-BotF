@@ -286,6 +286,10 @@ void reone::game::TestGameModule::setActiveModuleArea(Game &game, std::shared_pt
     game._module->_area = std::move(area);
 }
 
+void reone::game::TestGameModule::setActiveModuleName(Game &game, const std::string &name) {
+    game._module->_name = name;
+}
+
 void reone::game::TestGameModule::replaceActiveModule(Game &game, std::shared_ptr<Area> area) {
     game._module.reset();
     game._module = game.newModule();

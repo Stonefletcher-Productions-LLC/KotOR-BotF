@@ -143,7 +143,7 @@ void CoopSession::hostApplySteering() {
             probe.actor = controlled;
             CoopCommandTargets targets;
             bool own = controlled == client.standIn || controlled == client.guestId;
-            auto reason = validateCoopCommand(_game, probe, controlled, targets, own, freeMode());
+            auto reason = validateCoopCommand(_game, probe, controlled, targets, own || ordinaryHub(), freeMode());
             coopcontrol::FrontAction front;
             if (targets.actor) {
                 front.present = !targets.actor->actions().empty();

@@ -19,6 +19,7 @@
 
 #include <utility>
 
+#include "reone/game/coopsession.h"
 #include "reone/game/di/services.h"
 #include "reone/game/game.h"
 #include "reone/game/party.h"
@@ -178,15 +179,26 @@ void PartySelection::prepare(const PartySelectionContext &ctx) {
     refreshNpcButtons();
 
     Party &party = _game.party();
-    for (auto &member : party.members()) {
-        if (member.npc != kNpcPlayer) {
+    const auto *coop = _game.coop();
+    const bool hubDeparture = !_hosted && coop && coop->isHost() && coop->ordinaryHub();
+    if (hubDeparture) {
+        // Native story requirements get the first seats. Suggestions only change
+        // the picker; the host can still change the party before confirming.
+        addNpc(ctx.forceNpc1);
+        addNpc(ctx.forceNpc2);
+        for (int npc : coop->hubDeparturePreferences()) {
+            if (_availableCount > 0) addNpc(npc);
+        }
+        for (const auto &member : party.members()) {
+            if (_availableCount > 0 && party.isRosterSelectable({RosterKind::Npc, member.npc})) {
+                addNpc(member.npc);
+            }
+        }
+    } else {
+        for (const auto &member : party.members()) {
             addNpc(member.npc);
         }
-    }
-    if (ctx.forceNpc1 >= 0) {
         addNpc(ctx.forceNpc1);
-    }
-    if (ctx.forceNpc2 >= 0) {
         addNpc(ctx.forceNpc2);
     }
     if (isK2LayoutInK1()) {
@@ -210,7 +222,8 @@ void PartySelection::prepare(const PartySelectionContext &ctx) {
 
         if (auto member = party.getAvailableMember(i, true)) {
             auto portrait = member->portrait();
-            BTN_NPC.setDisabled(false);
+            BTN_NPC.setDisabled(hubDeparture && i != ctx.forceNpc1 && i != ctx.forceNpc2 &&
+                                !party.isRosterSelectable({RosterKind::Npc, i}));
             BTN_NPC.setVisible(true);
             LBL_CHAR.setBorderFill(std::move(portrait));
             LBL_NA.setVisible(false);
@@ -412,7 +425,11 @@ void PartySelection::onDoneButtonClick() {
             selectedNpcs.push_back(npc);
         }
     }
-    _game.reconcilePartySelection(selectedNpcs);
+    bool applied = _game.reconcilePartySelection(selectedNpcs);
+    auto *coop = _game.coop();
+    if (!applied && !_hosted && coop && coop->isHost() && coop->ordinaryHub()) {
+        return;
+    }
     _game.openInGame();
     if (!_context.exitScript.empty()) {
         _game.scriptRunner().run(_context.exitScript);

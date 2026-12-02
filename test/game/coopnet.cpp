@@ -5980,6 +5980,144 @@ TEST_F(CoopHostileTest, story_two_guests_receive_distinct_real_companions_as_the
     EXPECT_FALSE(_session->isPlayerControlled(_player->id()));
 }
 
+TEST_F(CoopHostileTest, ordinary_hubs_lease_only_bound_roster_actors_without_growing_the_party) {
+    bothJoinTheParty();
+    join(1, "Alice"); join(2, "Bob");
+    say(1, net::SlotRequest {}); say(2, net::SlotRequest {});
+    exchange(); tick();
+    const auto aliceNpc = lastSlot(1)->npc;
+    const auto bobNpc = lastSlot(2)->npc;
+    auto preferences = _session->serializePartyPreferences();
+    EXPECT_TRUE(_session->hubDeparturePreferences().empty());
+    ASSERT_TRUE(_game->party().removeMember(0));
+    ASSERT_TRUE(_game->party().removeMember(1));
+    for (const auto &hub : {"tar_m02af", "ebo_m12aa"}) {
+        TestGameModule::setActiveModuleName(*_game, hub);
+        tick();
+        EXPECT_TRUE(_session->ordinaryHub());
+        EXPECT_EQ(aliceNpc, lastSlot(1)->npc);
+        EXPECT_EQ(bobNpc, lastSlot(2)->npc);
+        EXPECT_EQ(net::SlotStatus::Assigned, lastSlot(1)->status);
+        EXPECT_EQ(net::SlotStatus::Assigned, lastSlot(2)->status);
+        EXPECT_EQ(1, _game->party().getSize());
+        EXPECT_EQ(_player, _game->party().player());
+        EXPECT_EQ((std::vector<int> {aliceNpc, bobNpc}), _session->hubDeparturePreferences());
+        EXPECT_EQ(preferences, _session->serializePartyPreferences());
+    }
+    _fake->drop(1); exchange();
+    EXPECT_EQ((std::vector<int> {bobNpc}), _session->hubDeparturePreferences())
+        << "absent players cannot fill the host's departure picker";
+    // Forced/story ship variants never borrow ordinary travel's lease policy.
+    for (const auto &story : {"ebo_m40aa", "ebo_m40ad", "ebo_m41aa"}) {
+        TestGameModule::setActiveModuleName(*_game, story);
+        tick();
+        EXPECT_FALSE(_session->ordinaryHub());
+        EXPECT_EQ(0u, lastSlot(1)->creatureId);
+        EXPECT_EQ(0u, lastSlot(2)->creatureId);
+        EXPECT_TRUE(_session->hubDeparturePreferences().empty());
+    }
+}
+
+TEST_F(CoopHostileTest, hub_scene_yields_the_lease_preserves_script_actions_and_rejects_stale_input) {
+    traskJoins();
+    join(1, "Alice"); say(1, net::SlotRequest {}); exchange(); tick();
+    ASSERT_EQ(_trask->id(), lastSlot(1)->creatureId);
+    TestGameModule::setActiveModuleName(*_game, "ebo_m12aa");
+    ASSERT_TRUE(_game->party().removeMember(0));
+    tick();
+    say(1, steerMessage(1, _trask->id(), true)); exchange(); tick();
+    net::Command stale;
+    stale.seq = 1; stale.type = net::CommandType::MoveTo; stale.actor = _trask->id();
+    stale.point = {9.0f, 9.0f, 0.0f};
+    say(1, stale); exchange();
+    auto authored = _game->newAction<WaitAction>(1000.0f);
+    _trask->addAction(authored);
+    _trask->setIsInConversation(true);
+    tick();
+    EXPECT_EQ(0u, lastSlot(1)->creatureId);
+    ASSERT_EQ(1u, _trask->actions().size());
+    EXPECT_EQ(authored, _trask->actions().front());
+    auto results = _fake->received<net::CommandResult>(1, net::MessageType::CommandResult);
+    ASSERT_FALSE(results.empty()); EXPECT_FALSE(results.back().accepted);
+    _trask->setIsInConversation(false);
+    tick();
+    EXPECT_EQ(0u, lastSlot(1)->creatureId) << "authored actions retain authority after the dialogue ends";
+    _trask->clearAllActions(); // model the script completing, not lease acquisition
+    tick();
+    EXPECT_EQ(_trask->id(), lastSlot(1)->creatureId);
+    EXPECT_EQ(Creature::MovementType::None, _trask->movementType());
+    EXPECT_EQ(1, _game->party().getSize());
+}
+
+TEST_F(CoopHostileTest, hub_missing_binding_never_uses_a_similar_tag_and_rejoin_keeps_identity) {
+    traskJoins();
+    auto token = join(1, "Alice"); say(1, net::SlotRequest {}); exchange(); tick();
+    TestGameModule::setActiveModuleName(*_game, "tar_m02af");
+    ASSERT_TRUE(_game->party().removeMember(0));
+    ASSERT_TRUE(_game->party().clearRosterCreature({RosterKind::Npc, 0}, _trask.get()));
+    // Original tagged actor is still present, but no longer has proven roster identity.
+    tick(); EXPECT_EQ(0u, lastSlot(1)->creatureId);
+    _fake->drop(1); exchange();
+    ASSERT_NE(0u, join(2, "Alice", token));
+    say(2, net::SlotRequest {}); exchange(); tick();
+    EXPECT_EQ(0u, lastSlot(2)->creatureId);
+    // A lifecycle owner explicitly binds the replacement; its tag need not match.
+    ASSERT_TRUE(_game->party().bindRosterCreature({RosterKind::Npc, 0}, _mission));
+    tick();
+    EXPECT_EQ(_mission->id(), lastSlot(2)->creatureId);
+    EXPECT_EQ(1, _game->party().getSize());
+    EXPECT_FALSE(_session->isPlayerControlled(_trask->id()));
+}
+
+TEST_F(CoopHostileTest, hub_legacy_save_explicit_selection_requires_approval_identity_and_an_unclaimed_actor) {
+    bothJoinTheParty();
+    ASSERT_TRUE(_game->party().removeMember(0));
+    ASSERT_TRUE(_game->party().removeMember(1));
+    TestGameModule::setActiveModuleName(*_game, "ebo_m12aa");
+    _session->setJoinApprover([](const CoopJoinRequest &) { return true; });
+    join(1, "Alice"); join(2, "Bob");
+    uint32_t sequence = 0;
+    auto pick = [&](uint32_t connection, const std::string &tag) {
+        net::Command command;
+        command.seq = ++sequence;
+        command.type = net::CommandType::PickSlot;
+        command.item = tag;
+        say(connection, command); exchange(); tick();
+        auto results = _fake->received<net::CommandResult>(connection, net::MessageType::CommandResult);
+        EXPECT_FALSE(results.empty());
+        return !results.empty() && results.back().accepted;
+    };
+    EXPECT_FALSE(pick(1, _trask->tag())) << "a connection alone is not host approval";
+    say(1, net::SlotRequest {}); say(2, net::SlotRequest {}); exchange(); tick();
+    ASSERT_EQ(0u, lastSlot(1)->creatureId);
+    EXPECT_FALSE(pick(1, _sith->tag())) << "native presence does not prove recruitment";
+    EXPECT_TRUE(pick(1, _trask->tag()));
+    EXPECT_EQ(_trask->id(), lastSlot(1)->creatureId);
+    EXPECT_FALSE(pick(2, _trask->tag())) << "another approved player already owns this actor";
+    auto duplicate = addCreature(_mission->tag(), glm::vec3(4.0f, 0.0f, 0.0f), Faction::Friendly1);
+    EXPECT_FALSE(pick(2, duplicate->tag())) << "ambiguous selectors never pick the first lookalike";
+    EXPECT_EQ(0u, lastSlot(2)->creatureId);
+    EXPECT_EQ(1, _game->party().getSize());
+    EXPECT_EQ(_player, _game->party().player());
+    EXPECT_EQ((std::vector<int> {0}), _session->hubDeparturePreferences());
+}
+
+TEST_F(CoopHostileTest, hub_saved_preferences_are_bounded_optional_and_never_restore_runtime_ids) {
+    traskJoins();
+    join(1, "Alice"); say(1, net::SlotRequest {}); exchange(); tick();
+    const auto saved = _session->serializePartyPreferences();
+    TestGameModule::setActiveModuleName(*_game, "ebo_m12aa");
+    ASSERT_TRUE(_session->restorePartyPreferences(saved));
+    EXPECT_EQ((std::vector<int> {0}), _session->hubDeparturePreferences());
+    ASSERT_TRUE(_game->party().setRosterSelectable({RosterKind::Npc, 0}, false));
+    EXPECT_TRUE(_session->hubDeparturePreferences().empty());
+    ASSERT_TRUE(_session->restorePartyPreferences("")); // older retail save has no metadata
+    EXPECT_TRUE(_session->hubDeparturePreferences().empty());
+    EXPECT_FALSE(_session->restorePartyPreferences("{\"version\":1,\"players\":{\"Alice\":999999}}"));
+    EXPECT_EQ("{\"version\":1,\"players\":{}}", _session->serializePartyPreferences());
+    EXPECT_FALSE(_session->restorePartyPreferences("{\"version\":2,\"players\":{\"Alice\":0}}"));
+}
+
 TEST_F(CoopHostileTest, story_forced_removal_revokes_queued_commands_and_steering_before_reassignment) {
     bothJoinTheParty();
     join(1, "Alice"); join(2, "Bob");
@@ -6111,4 +6249,43 @@ TEST_F(CoopClientSessionTest, released_role_removes_old_companion_presentation_w
     EXPECT_EQ(0u, _session->controlledHostId());
     EXPECT_EQ(_player, _game->party().getLeader());
     EXPECT_FALSE(_game->party().isMember(*_trask));
+}
+
+
+TEST_F(CoopNetTest, hub_client_views_native_crew_without_changing_the_story_party) {
+    TestGameModule::setActiveModuleName(*_game, "ebo_m12aa");
+    auto pair = net::createLoopbackPair();
+    CoopConfig config;
+    config.role = CoopRole::Client;
+    auto session = std::make_shared<CoopSession>(*_game, config, std::move(pair.second));
+    _game->setCoopSession(session);
+    constexpr uint32_t hostTrask = 9010;
+    TestCoopSession::bindId(*session, hostTrask, _trask->id());
+    const auto player = _game->party().player();
+    const auto leader = _game->party().getLeader();
+    const auto members = _game->party().getSize();
+    net::SlotAssign assigned;
+    assigned.status = net::SlotStatus::Assigned;
+    assigned.creatureId = hostTrask;
+    assigned.npc = 0;
+    assigned.tag = "end_trask";
+    TestCoopSession::receiveSlotInLoadedModule(*session, assigned);
+    EXPECT_EQ(_trask, _game->viewedCreature());
+    EXPECT_EQ(_trask, _game->viewedPartyMember(0));
+    EXPECT_EQ(nullptr, _game->viewedPartyMember(1));
+    EXPECT_EQ(player, _game->party().player());
+    EXPECT_EQ(leader, _game->party().getLeader());
+    EXPECT_EQ(members, _game->party().getSize());
+    EXPECT_FALSE(_game->party().isMember(*_trask));
+    EXPECT_FALSE(_game->party().isMemberAvailable(0));
+
+    net::SlotAssign released;
+    released.status = net::SlotStatus::Released;
+    TestCoopSession::receiveSlotInLoadedModule(*session, released);
+    EXPECT_EQ(leader, _game->viewedCreature());
+    EXPECT_EQ(0u, session->controlledHostId());
+    TestCoopSession::receiveSlotInLoadedModule(*session, assigned);
+    TestGameModule::setActiveModuleName(*_game, "end_m01aa");
+    EXPECT_EQ(leader, _game->viewedCreature()) << "ordinary gameplay retains its existing presentation path";
+    EXPECT_EQ(_game->party().getMember(0), _game->viewedPartyMember(0));
 }

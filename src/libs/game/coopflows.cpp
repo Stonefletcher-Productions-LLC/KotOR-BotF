@@ -240,23 +240,48 @@ CommandReject CoopSession::hostSessionCommand(HostClient &client, const Command 
     }
 
     case CommandType::PickSlot: {
-        // Pick again (design, "Lost companion"): a free companion by tag.
+        // An approved spectator may choose proven native crew in a legacy hub
+        // save with no ownership metadata. The tag selects a unique object;
+        // explicit roster provenance still supplies the authority.
+        if (!hostApproved(client)) return CommandReject::NoSlot;
         auto &party = _game.party();
-        for (const auto &member : party.members()) {
-            if (!hostEligibleCompanion(member.npc, member.creature) || !boost::iequals(member.creature->tag(), command.item)) {
-                continue;
+        std::shared_ptr<Creature> selected;
+        int selectedNpc = -1;
+        if (ordinaryHub()) {
+            for (const auto &object : _game.module()->area()->objects()) {
+                auto creature = std::dynamic_pointer_cast<Creature>(object);
+                if (!creature || !boost::iequals(creature->tag(), command.item)) continue;
+                if (selected) return CommandReject::TargetInvalid;
+                selected = creature;
+                auto identity = party.rosterIdentity(*creature);
+                if (identity && identity->kind == RosterKind::Npc) selectedNpc = identity->slot;
             }
-            if (isPlayerControlled(member.creature->id()) || isReservedForOther(member.creature->tag(), client)) {
-                return CommandReject::TargetInvalid;
+        } else {
+            for (const auto &member : party.members()) {
+                if (!hostEligibleCompanion(member.npc, member.creature) || !boost::iequals(member.creature->tag(), command.item)) continue;
+                if (selected) return CommandReject::TargetInvalid;
+                selected = member.creature;
+                selectedNpc = member.npc;
             }
-            client.preferredTag = member.creature->tag();
-            client.slot = SlotAssign();
-            client.slot.status = SlotStatus::Released;
-            client.slotRequested = true;
-            hostUpdateSlots();
-            return CommandReject::None;
         }
-        return CommandReject::TargetInvalid;
+        if (!hostEligibleCompanion(selectedNpc, selected)) return CommandReject::TargetInvalid;
+        if (hostControlledId(client) == selected->id()) return CommandReject::None;
+        if (isPlayerControlled(selected->id()) || isReservedForOther(selected->tag(), client)) return CommandReject::TargetInvalid;
+        for (const auto &[connection, other] : _clients) {
+            if (connection == client.connection || !other.welcomed || !hostApproved(other)) continue;
+            auto remembered = _partyPreferences.find(other.name);
+            if (remembered != _partyPreferences.end() && remembered->second == selectedNpc) return CommandReject::TargetInvalid;
+        }
+        if (client.steerApplied && client.slot.creatureId) {
+            if (auto old = _game.getObjectById<Creature>(client.slot.creatureId)) old->setMovementType(Creature::MovementType::None);
+        }
+        _partyPreferences[client.name] = selectedNpc;
+        client.preferredTag = selected->tag();
+        client.slot = SlotAssign();
+        client.slot.status = SlotStatus::Released;
+        client.slotRequested = true;
+        hostUpdateSlots();
+        return CommandReject::None;
     }
 
     default:
