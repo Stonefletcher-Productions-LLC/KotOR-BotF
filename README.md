@@ -35,7 +35,7 @@ If a join fails, first check that the host has finished preparing, then compare 
 
 [![Campaign progress by gameplay area, with dated test evidence and GitHub issue counts. Select the image for the work queue.](docs/assets/coop-status.svg)](https://github.com/stonefletcher/KotOR-BotF/issues/1)
 
-For the current playtest results and remaining campaign checks, open the [baseline tracker](https://github.com/stonefletcher/KotOR-BotF/issues/1). The [party design](docs/dev/campaign-party-design.md) covers companion ownership, saves, dialogue, and the planned four-character party.
+For the current playtest results and remaining campaign checks, open the [baseline tracker](https://github.com/stonefletcher/KotOR-BotF/issues/1). For the interactive tracker, open the latest successful [tracker run](https://github.com/stonefletcher/KotOR-BotF/actions/workflows/project-tracker.yml), download the **coop-progress-tracker** artifact while signed in to GitHub, and open the extracted **index.html**. The [party design](docs/dev/campaign-party-design.md) covers companion ownership, saves, dialogue, and the planned four-character party.
 
 ## Credits
 
