@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "repository": "stonefletcher/KotOR-BotF",
-  "generatedAt": "2026-12-02T16:17:45.941Z",
+  "generatedAt": "2026-12-02T16:25:24.156Z",
   "source": "GitHub Actions snapshot",
   "baselineAccepted": false,
   "acceptedRevision": null,
@@ -593,17 +593,16 @@
     {
       "number": 33,
       "title": "Bug: fractional TXI FPS blocks modded Taris cantina load",
-      "state": "open",
+      "state": "closed",
       "url": "https://github.com/stonefletcher/KotOR-BotF/issues/33",
       "labels": [
         "bug",
-        "status:validation-needed",
         "area:compatibility"
       ],
-      "updatedAt": "2026-12-02T16:12:21Z",
-      "closedAt": null,
+      "updatedAt": "2026-12-02T16:21:24Z",
+      "closedAt": "2026-12-02T16:21:24Z",
       "checklist": {
-        "done": 0,
+        "done": 5,
         "total": 5
       }
     }
