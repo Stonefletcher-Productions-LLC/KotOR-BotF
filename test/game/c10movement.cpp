@@ -39,12 +39,15 @@
 #include "reone/game/object/creature.h"
 #include "reone/game/object/door.h"
 #include "reone/game/party.h"
+#include "reone/game/room.h"
 #include "reone/game/pathfinder.h"
 #include "reone/graphics/walkmesh.h"
 #include "reone/resource/2da.h"
 #include "reone/resource/gff.h"
 #include "reone/game/object/item.h"
 #include "reone/scene/collision.h"
+#include "reone/scene/graph.h"
+#include "reone/scene/node/walkmesh.h"
 #include "reone/system/randomutil.h"
 
 using namespace reone;
@@ -125,6 +128,44 @@ struct MovementHarness {
 };
 
 // --- 1. Deterministic unstuck ------------------------------------------------
+
+TEST(RoomCollision, camera_culling_preserves_floor_and_walls_for_remote_actors) {
+    TestEngine engine;
+    engine.init();
+    graphics::GraphicsOptions options;
+    scene::MockRenderPipelineFactory pipelines;
+    scene::SceneGraph graph("hidden-room", pipelines, options,
+                            engine.graphicsModule().services(), engine.audioModule().services(),
+                            engine.resourceModule().services());
+    graph.setWalkableSurfaces({0});
+    graph.setWalkcheckSurfaces({0, 1});
+    graphics::Walkmesh mesh;
+    // One walkable floor and one solid wall. Real raycasts, not mocked elevation.
+    mesh.vertices = {{-2.0f, -2.0f, 0.0f}, {2.0f, -2.0f, 0.0f}, {0.0f, 2.0f, 0.0f},
+                     {1.0f, -2.0f, 0.0f}, {1.0f, 2.0f, 0.0f}, {1.0f, 0.0f, 2.0f}};
+    mesh.faces = {{0, 1, 2}, {3, 4, 5}};
+    mesh.normals = {{0.0f, 0.0f, 1.0f}, {1.0f, 0.0f, 0.0f}};
+    mesh.materials = {0, 1};
+    auto node = std::make_shared<scene::WalkmeshSceneNode>(mesh, graph,
+        engine.graphicsModule().services(), engine.audioModule().services(), engine.resourceModule().services());
+    graph.addRoot(node);
+    Room room("far_from_host", glm::vec3(0.0f), nullptr, node, nullptr);
+    node->setUser(&room);
+    scene::Collision collision;
+    ASSERT_TRUE(graph.testElevation({0.0f, 0.0f, 0.1f}, collision));
+    ASSERT_TRUE(graph.testWalk({0.0f, 0.0f, 0.2f}, {1.5f, 0.0f, 0.2f}, nullptr, collision));
+    room.setVisible(false);
+    EXPECT_FALSE(room.isVisible());
+    EXPECT_TRUE(graph.testElevation({0.0f, 0.0f, 0.1f}, collision)) << "remote actors still need a floor";
+    EXPECT_TRUE(graph.testWalk({0.0f, 0.0f, 0.2f}, {1.5f, 0.0f, 0.2f}, nullptr, collision)) << "hidden walls still block movement";
+    room.setVisible(true);
+    EXPECT_TRUE(graph.testElevation({0.0f, 0.0f, 0.1f}, collision));
+    // Physical disabling is still honored; visibility must not override it.
+    node->setEnabled(false);
+    room.setVisible(false);
+    room.setVisible(true);
+    EXPECT_FALSE(graph.testElevation({0.0f, 0.0f, 0.1f}, collision));
+}
 
 glm::vec3 steerWithoutProgress(MovementHarness &harness, const glm::vec3 &position, const glm::vec3 &next) {
     harness.pc->setPosition(position);

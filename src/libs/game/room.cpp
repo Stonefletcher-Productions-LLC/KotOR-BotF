@@ -47,9 +47,9 @@ void Room::setVisible(bool visible) {
     if (_model) {
         _model->setEnabled(visible);
     }
-    if (_walkmesh) {
-        _walkmesh->setEnabled(visible);
-    }
+    // Visibility is camera culling, not world retirement. Remote co-op actors
+    // and authored offscreen actions still need this room's floor and walls.
+    // Leave the collision node's enabled state to its physical owner.
     if (_grass) {
         _grass->setEnabled(visible);
     }
