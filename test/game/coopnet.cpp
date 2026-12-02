@@ -6102,6 +6102,40 @@ TEST_F(CoopHostileTest, hub_legacy_save_explicit_selection_requires_approval_ide
     EXPECT_EQ((std::vector<int> {0}), _session->hubDeparturePreferences());
 }
 
+TEST_F(CoopHostileTest, hub_pending_destruction_revokes_control_before_removal_and_cannot_be_picked_again) {
+    traskJoins();
+    join(1, "Alice"); say(1, net::SlotRequest {}); exchange(); tick();
+    TestGameModule::setActiveModuleName(*_game, "ebo_m12aa");
+    ASSERT_TRUE(_game->party().removeMember(0));
+    tick();
+    ASSERT_EQ(_trask->id(), lastSlot(1)->creatureId);
+    net::Command move;
+    move.seq = 1; move.type = net::CommandType::MoveTo; move.actor = _trask->id();
+    move.point = {9.0f, 9.0f, 0.0f};
+    say(1, move); exchange(); // authorized when received, pending simulation
+    _area->destroyObject(*_trask); // native cleanup queues retirement, does not remove yet
+    ASSERT_TRUE(_trask->isRuntimeLive());
+    ASSERT_TRUE(_area->isObjectResident(*_trask));
+    ASSERT_TRUE(_area->isObjectPendingDestruction(*_trask));
+    EXPECT_FALSE(_session->isPlayerControlled(_trask->id()));
+    tick();
+    EXPECT_EQ(0u, lastSlot(1)->creatureId);
+    auto results = _fake->received<net::CommandResult>(1, net::MessageType::CommandResult);
+    ASSERT_FALSE(results.empty());
+    EXPECT_FALSE(results.back().accepted);
+    EXPECT_EQ(net::CommandReject::NoSlot, results.back().reason);
+    net::Command pick;
+    pick.seq = 2; pick.type = net::CommandType::PickSlot; pick.item = _trask->tag();
+    say(1, pick); exchange(); tick();
+    results = _fake->received<net::CommandResult>(1, net::MessageType::CommandResult);
+    ASSERT_FALSE(results.empty());
+    EXPECT_FALSE(results.back().accepted);
+    EXPECT_EQ(net::CommandReject::TargetInvalid, results.back().reason);
+    EXPECT_EQ(0u, lastSlot(1)->creatureId);
+    EXPECT_TRUE(_trask->actions().empty());
+    EXPECT_TRUE(_area->isObjectPendingDestruction(*_trask));
+}
+
 TEST_F(CoopHostileTest, hub_saved_preferences_are_bounded_optional_and_never_restore_runtime_ids) {
     traskJoins();
     join(1, "Alice"); say(1, net::SlotRequest {}); exchange(); tick();

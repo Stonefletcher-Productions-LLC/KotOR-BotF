@@ -428,7 +428,8 @@ bool CoopSession::hostEligibleCompanion(int npc, const std::shared_ptr<Creature>
     const auto &party = _game.party();
     auto module = _game.module();
     if (npc < 0 || !creature || !creature->isRuntimeLive() || !module || !module->area() ||
-        creature == party.player() || creature == party.actualPlayer() || !party.isMemberAvailable(npc)) {
+        creature == party.player() || creature == party.actualPlayer() || !party.isMemberAvailable(npc) ||
+        module->area()->isObjectPendingDestruction(*creature)) {
         return false;
     }
     if (ordinaryHub()) {
