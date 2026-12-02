@@ -1,8 +1,7 @@
 # Campaign hubs: Taris safe house and the Ebon Hawk
 
 Research checkpoint: 2026-12-02. Tracking: [#30](https://github.com/stonefletcher/KotOR-BotF/issues/30).
-This is a proposed hub policy informed by installed-resource inspection. Hub
-multiplayer behavior has not been accepted in live play. It builds on
+This hub design draws on the installed game resources and the live checkpoints below. It builds on
 [campaign party design](campaign-party-design.md): two players own two actors each
 outside hubs; three players control exactly three actors total, one each. No
 stand-ins, duplicate companions or independent imported protagonists.
@@ -165,17 +164,27 @@ Focused source regressions cover both ordinary hub names, two distinct leases,
 story variants, scene yielding without clearing authored actions, stale queued
 input, missing bindings despite matching tags, authenticated reconnect, explicit
 replacement binding and malformed/absent preference metadata. These are synthetic
-policy tests, not full installed-campaign acceptance. Integrated build/test and
-natural live hub receipts must be recorded separately before accepting this work.
+policy tests, not full installed-campaign acceptance. The live results below cover the ordinary Dantooine ship visit.
 
 The live before-change boarding observation retained the same runtime Canderous
 and Carth actors after leaving the expedition party. This supports testing their
 existing explicit bindings; it does not establish provenance for all modded crew
 recreations, nor for a hub restored from a save. Those paths remain acceptance gates.
 
+## Two-PC Ebon Hawk playtest
+
+Three players boarded from Dantooine on `bf6423e`. The guests regained Canderous
+and Carth aboard the ship. When the host spoke with Carth, his guest spectated
+until the conversation ended. Canderous stayed assigned. One guest disconnected
+and automatically recovered the same companion. After loading a save made aboard
+the ship, both guests recovered their original companions with new runtime IDs.
+The host confirmed both preselected crew members for the return to Dantooine.
+Guest movement stopped short on this build and required a separate correction.
+[Playtest details](https://github.com/stonefletcher/KotOR-BotF/issues/30)
+
 ## Acceptance still required
 
-All following items are untested for the proposed hub policy:
+The following scenarios define campaign acceptance. Individual checkpoints have passed within this matrix:
 
 - Taris entry from the street before/after each relevant recruitment; Carth and
   Bastila conversations, original triggers, save/reload and repeated return.
