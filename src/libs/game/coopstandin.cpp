@@ -385,6 +385,7 @@ std::vector<int> CoopSession::hubDeparturePreferences() const {
 }
 
 std::string CoopSession::serializePartyPreferences() const {
+    if (_partyPreferences.empty()) return {};
     boost::json::object players;
     for (const auto &[name, npc] : _partyPreferences) players[name] = npc;
     return boost::json::serialize(boost::json::object {{"version", 1}, {"players", std::move(players)}});

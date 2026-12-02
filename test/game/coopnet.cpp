@@ -6150,7 +6150,7 @@ TEST_F(CoopHostileTest, hub_saved_preferences_are_bounded_optional_and_never_res
     ASSERT_TRUE(_session->restorePartyPreferences("")); // older retail save has no metadata
     EXPECT_TRUE(_session->hubDeparturePreferences().empty());
     EXPECT_FALSE(_session->restorePartyPreferences("{\"version\":1,\"players\":{\"Alice\":999999}}"));
-    EXPECT_EQ("{\"version\":1,\"players\":{}}", _session->serializePartyPreferences());
+    EXPECT_TRUE(_session->serializePartyPreferences().empty());
     EXPECT_FALSE(_session->restorePartyPreferences("{\"version\":2,\"players\":{\"Alice\":0}}"));
 }
 
