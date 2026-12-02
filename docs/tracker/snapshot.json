@@ -6,7 +6,7 @@
   "baselineAccepted": false,
   "acceptedRevision": null,
   "acceptedManifest": null,
-  "evidenceUpdatedAt": "2026-12-02T06:10:49Z",
+  "evidenceUpdatedAt": "2026-12-02T06:21:46.703256+00:00",
   "summary": "Baseline validation includes three humans controlling the protagonist and two real companions. Local checkpoints have passed; full campaign, mods and real-network acceptance remain. Four-character play is deferred.",
   "gates": [
     {
@@ -27,7 +27,7 @@
       "issues": [
         25
       ],
-      "detail": "Three local processes on 34d0be6 passed distinct Carth and Canderous ownership, movement on both replicas, and save/load with new actor IDs. Fresh tutorial handoff, hubs and physical peers remain open."
+      "detail": "Five local scenarios passed on 34d0be6. Guests shared Carth and Canderous, retained ownership after reload, spectated before recruitment, and exactly one took Trask. Both spectated after loading a post-Trask save. Physical peers and hub transitions remain open."
     },
     {
       "id": "save",
@@ -79,6 +79,12 @@
     }
   ],
   "receipts": [
+    {
+      "title": "Endar Spire companion handoff",
+      "issue": 25,
+      "state": "verified",
+      "detail": "Three processes on one PC, build 34d0be6. Both guests spectated before recruitment; one received Trask and opened the first door. Loading a post-Trask checkpoint returned both to spectating. The opening movie was skipped."
+    },
     {
       "title": "Three-player Dantooine save and movement",
       "state": "verified",
