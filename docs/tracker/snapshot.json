@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "repository": "stonefletcher/KotOR-BotF",
-  "generatedAt": "2026-12-02T20:15:00.722Z",
+  "generatedAt": "2026-12-02T20:16:33.801Z",
   "source": "GitHub Actions snapshot",
   "baselineAccepted": false,
   "acceptedRevision": null,
@@ -747,13 +747,13 @@
     {
       "number": 39,
       "title": "Preserve upstream shader notices and ship the GPL text with engine packages",
-      "state": "open",
+      "state": "closed",
       "url": "https://github.com/stonefletcher/KotOR-BotF/issues/39",
       "labels": [
         "bug"
       ],
-      "updatedAt": "2026-12-02T20:10:48Z",
-      "closedAt": null,
+      "updatedAt": "2026-12-02T20:16:21Z",
+      "closedAt": "2026-12-02T20:16:21Z",
       "checklist": null
     },
     {
@@ -764,7 +764,7 @@
       "labels": [
         "enhancement"
       ],
-      "updatedAt": "2026-12-02T20:15:00Z",
+      "updatedAt": "2026-12-02T20:16:07Z",
       "closedAt": null,
       "checklist": {
         "done": 0,
