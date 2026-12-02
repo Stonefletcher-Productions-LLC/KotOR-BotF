@@ -26,6 +26,8 @@ public:
     }
 
     bool startHost(const DedicatedSettings &settings, std::string &error) override;
+    bool hostReady() override;
+    std::string hostPreparationError() override;
     bool saveExists(uint32_t slot) override;
     bool loadSave(uint32_t slot, std::string &error) override;
     bool startNewGame(const std::string &module, std::string &error) override;

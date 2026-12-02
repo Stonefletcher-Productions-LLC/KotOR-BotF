@@ -23,6 +23,7 @@
 #include "reone/game/equipmentoperation.h"
 #include "reone/game/equipmentrules.h"
 #include "reone/game/game.h"
+#include "reone/game/coopreplication.h"
 #include "reone/game/gui/confirmpopup.h"
 #include "reone/game/gui/hud.h"
 #include "reone/game/object/area.h"
@@ -150,7 +151,7 @@ void CoopSession::hostSendInventories() {
             if (!item || inventory.items.size() >= kMaxInventoryItems) {
                 continue;
             }
-            auto resref = boost::to_lower_copy(item->blueprintResRef());
+            auto resref = coopItemResRef(*item);
             if (resref.empty() || resref.size() > 16) {
                 continue; // nothing a client could build from its own install
             }

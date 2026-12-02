@@ -338,6 +338,9 @@ public:
     static void initConsole(Game &game);
     static void setActiveModule(Game &game, bool active);
     static void setActiveModuleArea(Game &game, std::shared_ptr<Area> area);
+    static void setActiveModuleName(Game &game, const std::string &name);
+    static void addFlatPathfinderFloor(Area &area);
+    static void setCreatureMovementSpeeds(Creature &creature, float walk, float run);
     /** As a module load does: the old module goes before the new one is made. */
     static void replaceActiveModule(Game &game, std::shared_ptr<Area> area);
     static const void *activeModuleAddress(const Game &game);

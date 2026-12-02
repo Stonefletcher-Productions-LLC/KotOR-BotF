@@ -23,8 +23,22 @@ Latin-1 rather than dropped. Line breaking and elision work on whole characters.
 
 ## Co-op fingerprint
 
-Players with different K1 languages can play together. The K1 check compares `chitin.key`
-and the module files only; a `dialog.tlk` difference is logged as a warning, as for K2.
+The development K1 check compares `chitin.key` and byte hashes of installed resource
+trees, including modules, NWM packages and Override. A `dialog.tlk`-only difference
+is still logged as a warning so translated text can be used with otherwise identical
+resources. Different localized voice, movie or other resource bytes now reject the
+join under the strict modded-baseline policy; cross-language compatibility is not
+certified. An effective K2 gameplay merge must be active on both peers or neither.
+When active, K2's key and covered resource bytes must also match; differing classes,
+feats, powers or other resources reject the join. A K2 `dialog.tlk`-only difference
+still warns. This is deliberately conservative: unused files inside an active
+merge install are included, not inferred to be harmless.
+
+The loaded K2 merge service determines whether this check applies, rather than
+the mere presence of `--k2game` or the requested toggle. A K2 path used only for
+HUD presentation (`--k2merge 0`) is omitted from the gameplay fingerprint; HUD
+choice itself need not match. Solo behavior is unchanged. Missing/unreadable active
+merge inputs fail preparation rather than silently downgrading to no merge.
 
 ## Launcher detection
 

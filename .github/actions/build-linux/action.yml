@@ -21,7 +21,7 @@ runs:
           key: linux
           max-size: 1G
           evict-old-files: job
-          save: ${{github.event_name == 'push' && github.ref == 'refs/heads/master'}}
+          save: ${{github.event_name == 'push' && github.ref == 'refs/heads/main'}}
 
       - name: Create Build Environment
         shell: bash

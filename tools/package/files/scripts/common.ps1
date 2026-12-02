@@ -22,5 +22,7 @@ function Get-RecordPath([string]$Role) {
 }
 
 function Start-Engine([string[]]$EngineArgs) {
+    # Campaign co-op is the supported player mode, including older saved configs.
+    $EngineArgs = @("--coop-mode", "story") + $EngineArgs
     Start-Process -FilePath $Engine -ArgumentList $EngineArgs -WorkingDirectory $Root
 }

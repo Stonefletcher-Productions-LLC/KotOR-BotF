@@ -184,7 +184,7 @@ bool Player::handleKeyDown(const input::KeyEvent &event) {
         // The flourish answers the press only; holding the key repeats nothing.
         if (!event.repeat) {
             std::shared_ptr<Creature> partyLeader(_party.getLeader());
-            partyLeader->flourishWeapons(true);
+            if (partyLeader && _party.canPlayerLead(*partyLeader)) partyLeader->flourishWeapons(true);
         }
         return true;
     } else if (keybinds.walk.check(event.code)) {
@@ -250,10 +250,14 @@ static float headingDegrees(const glm::vec2 &dir) {
 void Player::update(float dt) {
     static constexpr float kLongestUpdate = 1.0f;
     std::shared_ptr<Creature> partyLeader(_party.getLeader());
+    if (partyLeader && !_party.canPlayerLead(*partyLeader)) {
+        stopMovement();
+        return;
+    }
     // The drive goes with the lead: a creature that no longer leads is no
     // longer driven, and the new leader takes a drive update at once.
     if (auto driven = _driven.lock(); driven && driven != partyLeader) {
-        driven->removeActionsOfType(ActionType::Drive);
+        if (_party.canPlayerLead(*driven)) driven->removeActionsOfType(ActionType::Drive);
         _driven.reset();
         _driveUpdateDelay = 0.0f;
     }
@@ -561,7 +565,7 @@ void Player::stopMovement() {
     _driveUpdateDelay = 0.0f;
 
     std::shared_ptr<Creature> partyLeader(_party.getLeader());
-    if (partyLeader) {
+    if (partyLeader && _party.canPlayerLead(*partyLeader)) {
         partyLeader->removeActionsOfType(ActionType::Drive);
         partyLeader->setMovementType(Creature::MovementType::None);
     }

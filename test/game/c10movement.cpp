@@ -32,6 +32,7 @@
 #include "reone/game/action/movetoobject.h"
 #include "reone/game/action/movetopoint.h"
 #include "reone/game/action/opencontainer.h"
+#include "reone/game/action/unlockobject.h"
 #include "reone/game/action/useskill.h"
 #include "reone/game/object/placeable.h"
 #include "reone/game/game.h"
@@ -40,6 +41,7 @@
 #include "reone/game/object/creature.h"
 #include "reone/game/object/door.h"
 #include "reone/game/party.h"
+#include "reone/game/room.h"
 #include "reone/game/pathfinder.h"
 #include "reone/game/room.h"
 #include "reone/scene/node/walkmesh.h"
@@ -48,6 +50,7 @@
 #include "reone/resource/gff.h"
 #include "reone/game/object/item.h"
 #include "reone/scene/collision.h"
+#include "reone/scene/graph.h"
 #include "reone/scene/node/walkmesh.h"
 #include "reone/system/randomutil.h"
 
@@ -153,6 +156,44 @@ struct MovementHarness {
 };
 
 // --- 1. Deterministic unstuck ------------------------------------------------
+
+TEST(RoomCollision, camera_culling_preserves_floor_and_walls_for_remote_actors) {
+    TestEngine engine;
+    engine.init();
+    graphics::GraphicsOptions options;
+    scene::MockRenderPipelineFactory pipelines;
+    scene::SceneGraph graph("hidden-room", pipelines, options,
+                            engine.graphicsModule().services(), engine.audioModule().services(),
+                            engine.resourceModule().services());
+    graph.setWalkableSurfaces({0});
+    graph.setWalkcheckSurfaces({0, 1});
+    auto mesh = std::make_shared<graphics::Walkmesh>();
+    // One walkable floor and one solid wall. Real raycasts, not mocked elevation.
+    mesh->vertices = {{-2.0f, -2.0f, 0.0f}, {2.0f, -2.0f, 0.0f}, {0.0f, 2.0f, 0.0f},
+                      {1.0f, -2.0f, 0.0f}, {1.0f, 2.0f, 0.0f}, {1.0f, 0.0f, 2.0f}};
+    mesh->faces = {{0, 1, 2}, {3, 4, 5}};
+    mesh->normals = {{0.0f, 0.0f, 1.0f}, {1.0f, 0.0f, 0.0f}};
+    mesh->materials = {0, 1};
+    auto node = std::make_shared<scene::WalkmeshSceneNode>(mesh, graph,
+        engine.graphicsModule().services(), engine.audioModule().services(), engine.resourceModule().services());
+    graph.addRoot(node);
+    Room room("far_from_host", glm::vec3(0.0f), nullptr, node);
+    node->setUser(room);
+    scene::Collision collision;
+    ASSERT_TRUE(graph.testElevation({0.0f, 0.0f, 0.1f}, collision));
+    ASSERT_TRUE(graph.testWalk({0.0f, 0.0f, 0.2f}, {1.5f, 0.0f, 0.2f}, nullptr, collision));
+    room.setVisible(false);
+    EXPECT_FALSE(room.isVisible());
+    EXPECT_TRUE(graph.testElevation({0.0f, 0.0f, 0.1f}, collision)) << "remote actors still need a floor";
+    EXPECT_TRUE(graph.testWalk({0.0f, 0.0f, 0.2f}, {1.5f, 0.0f, 0.2f}, nullptr, collision)) << "hidden walls still block movement";
+    room.setVisible(true);
+    EXPECT_TRUE(graph.testElevation({0.0f, 0.0f, 0.1f}, collision));
+    // Physical disabling is still honored; visibility must not override it.
+    node->setEnabled(false);
+    room.setVisible(false);
+    room.setVisible(true);
+    EXPECT_FALSE(graph.testElevation({0.0f, 0.0f, 0.1f}, collision));
+}
 
 glm::vec3 steerWithoutProgress(MovementHarness &harness, const glm::vec3 &position, const glm::vec3 &next) {
     harness.pc->setPosition(position);
@@ -1083,6 +1124,39 @@ TEST(C10DoorBetween, clicking_a_container_walks_to_it_before_opening) {
     EXPECT_LE(harness.pc->position().x, 10.0f);
 }
 
+// The opening tutorial may start while a click is walking to the locker.
+// Opening that locker must wait for the dialogue, rather than orphaning it
+// by replacing its screen and leaving Trask permanently in-conversation.
+TEST(C10DoorBetween, a_queued_container_click_waits_for_the_tutorial_conversation) {
+    MovementHarness harness;
+    auto box = harness.game->newPlaceable();
+    box->setPosition(glm::vec3(10.0f, 0.0f, 0.0f));
+    box->setHasInventory(true);
+    box->setUsable(true);
+    harness.area->add(box);
+    TestGameModule::setCurrentScreen(*harness.game, static_cast<int>(Game::Screen::InGame));
+    auto action = harness.game->newAction<OpenContainerAction>(box);
+    harness.pc->addAction(action);
+    harness.pc->update(kTick);
+    ASSERT_FALSE(action->isCompleted());
+
+    TestGameModule::setCurrentScreen(*harness.game, static_cast<int>(Game::Screen::Conversation));
+    auto pausedAt = harness.pc->position();
+    for (int tick = 0; tick < 300; ++tick) {
+        harness.pc->update(kTick);
+    }
+    EXPECT_EQ(Game::Screen::Conversation, harness.game->currentScreen());
+    EXPECT_EQ(pausedAt, harness.pc->position());
+    EXPECT_FALSE(action->isCompleted());
+    ASSERT_FALSE(harness.pc->actions().empty());
+
+    TestGameModule::setCurrentScreen(*harness.game, static_cast<int>(Game::Screen::InGame));
+    ticksUntilIdle(harness);
+    EXPECT_TRUE(action->isCompleted());
+    EXPECT_EQ(Game::Screen::Container, harness.game->currentScreen());
+    EXPECT_GE(harness.pc->position().x, 8.0f);
+}
+
 // MERGE-NOTE(t5): kept off, the give-up of BUG-c10movement-1 is restored, so the action now ends; what is left is the fixture gap: the placeable's use point is its own origin, off the walkmesh, without the pwk use point the fixture cannot give it (no model mocks), so the walk to it finds no path and gives up where it stands
 #if 0
 TEST(C10DoorBetween, clicking_a_container_off_the_walkmesh_walks_to_the_ground_beside_it) {
@@ -1127,6 +1201,38 @@ TEST(C10DoorBetween, using_an_unreachable_placeable_gives_up) {
     harness.pc->addAction(harness.game->newAction<OpenContainerAction>(box));
     int ticks = ticksUntilIdle(harness);
     EXPECT_TRUE(harness.pc->actions().empty()) << "still queued after " << ticks << " ticks";
+}
+
+TEST(C10DoorBetween, a_queued_lockpick_does_not_open_its_container_over_a_conversation) {
+    MovementHarness harness;
+    auto box = harness.game->newPlaceable();
+    box->setPosition(glm::vec3(10.0f, 0.0f, 0.0f));
+    box->setHasInventory(true);
+    box->setUsable(true);
+    box->setLocked(true);
+    harness.area->add(box);
+    harness.pc->attributes().setSkillRank(SkillType::Security, 40);
+    TestGameModule::setCurrentScreen(*harness.game, static_cast<int>(Game::Screen::InGame));
+    auto action = harness.game->newAction<UnlockObjectAction>(box);
+    harness.pc->addAction(action);
+    harness.pc->update(kTick);
+    ASSERT_FALSE(action->isCompleted());
+
+    TestGameModule::setCurrentScreen(*harness.game, static_cast<int>(Game::Screen::Conversation));
+    auto pausedAt = harness.pc->position();
+    for (int tick = 0; tick < 300; ++tick) {
+        harness.pc->update(kTick);
+    }
+    EXPECT_EQ(Game::Screen::Conversation, harness.game->currentScreen());
+    EXPECT_EQ(pausedAt, harness.pc->position());
+    EXPECT_TRUE(box->isLocked());
+    EXPECT_FALSE(action->isCompleted());
+
+    TestGameModule::setCurrentScreen(*harness.game, static_cast<int>(Game::Screen::InGame));
+    ticksUntilIdle(harness);
+    EXPECT_TRUE(action->isCompleted());
+    EXPECT_FALSE(box->isLocked());
+    EXPECT_EQ(Game::Screen::Container, harness.game->currentScreen());
 }
 
 TEST(C10DoorBetween, picking_the_lock_of_an_unreachable_container_gives_up) {

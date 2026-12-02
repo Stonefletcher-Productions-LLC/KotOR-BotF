@@ -521,6 +521,45 @@ TEST_F(SaveFixture, a_host_with_an_empty_ledger_drops_the_inherited_ledger_file)
     game->setCoopSession(nullptr);
 }
 
+TEST_F(SaveFixture, host_party_preferences_are_optional_and_clearing_removes_the_inherited_sidecar) {
+    auto source = root.path / "source-slot";
+    std::filesystem::create_directories(source);
+    test::detail::writeFile(source / "retail-extra.bin", "source-extra");
+    const SaveSlotDescriptor original {source, source / "SAVEGAME.sav"};
+    sourceSlot = original;
+    auto session = hostSession(*game);
+    game->setCoopSession(session);
+    ASSERT_TRUE(session->serializePartyPreferences().empty());
+    ASSERT_EQ(SaveStatus::Accepted, game->requestManualSave(13, "No preferences").status);
+    TestGameModule::processPendingSave(*game);
+    ASSERT_EQ(1u, packageLoosePassthrough.size());
+    EXPECT_THAT(packageLoosePassthrough[0],
+                UnorderedElementsAre(Pair("retail-extra.bin", test::toBytes("source-extra"))));
+
+    const std::string saved = "{\"version\":1,\"players\":{\"Alice\":1,\"Bob\":2}}";
+    test::detail::writeFile(source / CoopSession::kPartyPreferencesFile, saved);
+    sourceSlot = original;
+    game->setCoopSession(session); // real optional-file restoration into the host
+    ASSERT_EQ(saved, session->serializePartyPreferences());
+    ASSERT_EQ(SaveStatus::Accepted, game->requestManualSave(14, "With preferences").status);
+    TestGameModule::processPendingSave(*game);
+    ASSERT_EQ(2u, packageLoosePassthrough.size());
+    EXPECT_THAT(packageLoosePassthrough[1], UnorderedElementsAre(
+        Pair("retail-extra.bin", test::toBytes("source-extra")),
+        Pair(CoopSession::kPartyPreferencesFile, test::toBytes(saved))));
+
+    sourceSlot = original; // inherited bytes still exist in the source slot
+    ASSERT_TRUE(session->restorePartyPreferences(""));
+    ASSERT_EQ(SaveStatus::Accepted, game->requestManualSave(15, "Cleared preferences").status);
+    TestGameModule::processPendingSave(*game);
+    ASSERT_EQ(3u, packageLoosePassthrough.size());
+    EXPECT_THAT(packageLoosePassthrough[2],
+                UnorderedElementsAre(Pair("retail-extra.bin", test::toBytes("source-extra"))));
+    EXPECT_TRUE(std::filesystem::is_regular_file(source / CoopSession::kPartyPreferencesFile))
+        << "save-as must not mutate the original slot";
+    game->setCoopSession(nullptr);
+}
+
 TEST_F(SaveFixture, without_a_host_session_an_inherited_ledger_file_passes_through_untouched) {
     auto source = root.path / "source-slot";
     std::filesystem::create_directories(source);

@@ -1,0 +1,33 @@
+<!-- Copyright (C) 2026 Stonefletcher Productions. GPL-3.0; see ../../COPYING. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 360" role="img" aria-labelledby="title desc">
+<title id="title">Three-player baseline, then four-character expansion</title><desc id="desc">Baseline includes three humans: host protagonist and two guests each controlling a real companion. After acceptance, expand to four characters: host protagonist and one recruit, guest two recruits. These are validation and development targets, not acceptance claims.</desc>
+<defs><g id="person"><circle cy="-14" r="10"/><path d="M-16 19V11Q-16-1 0-1Q16-1 16 11V19Z"/></g></defs>
+<rect x="1" y="1" width="1198" height="358" rx="18" fill="#101c30" stroke="#2a435c"/>
+<g font-family="Segoe UI,Arial,sans-serif">
+<text x="30" y="38" fill="#7ce1d1" font-size="14" font-weight="700">01 / ACTIVE DEVELOPMENT</text>
+<text x="30" y="74" fill="#f0f5fa" font-size="26">Stable modded baseline</text>
+<text x="30" y="110" fill="#b4c7d7" font-size="17">Campaign, mods, saves, reconnect</text>
+<text x="30" y="138" fill="#b4c7d7" font-size="17">Story transitions and real play</text>
+<rect x="30" y="180" width="338" height="125" rx="10" fill="#17343e"/>
+<text x="48" y="212" fill="#d9eee9" font-size="16">Acceptance requires tested play.</text>
+<text x="48" y="242" fill="#9fc1be" font-size="15">Three-player control is baseline.</text>
+<text x="48" y="268" fill="#9fc1be" font-size="15">Four-character work comes later.</text>
+<path d="M393 28V320" stroke="#30455e"/>
+<text x="418" y="38" fill="#e4bb79" font-size="14" font-weight="700">01 / BASELINE VALIDATION</text>
+<text x="418" y="74" fill="#f0f5fa" font-size="25">3 players / 3 characters</text>
+<text x="418" y="110" fill="#b4c7d7" font-size="17">Each human controls one character</text>
+<text x="418" y="138" fill="#b4c7d7" font-size="17">Protagonist + two real companions</text>
+<rect x="418" y="169" width="358" height="136" rx="-382" fill="#172e42"/>
+<use href="#person" x="478" y="215" fill="#7ce1d1"/><use href="#person" x="597" y="215" fill="#e4bb79"/><use href="#person" x="716" y="215" fill="#9a9fb6"/>
+<text x="478" y="267" fill="#c6eee6" font-size="16" text-anchor="middle">Player 1</text><text x="597" y="267" fill="#efdbb9" font-size="16" text-anchor="middle">Player 2</text><text x="716" y="267" fill="#c1c3d5" font-size="16" text-anchor="middle">Player 3</text>
+<path d="M784 28V320" stroke="#30455e"/>
+<text x="810" y="38" fill="#e4bb79" font-size="14" font-weight="700">02 / PLANNED AFTER ACCEPTANCE</text>
+<text x="810" y="74" fill="#f0f5fa" font-size="25">2 players / 4 characters</text>
+<text x="810" y="110" fill="#b4c7d7" font-size="17">Each human controls two characters</text>
+<text x="810" y="138" fill="#b4c7d7" font-size="17">Host: protagonist + 1 recruit</text>
+<rect x="810" y="169" width="165" height="136" rx="402" fill="#172e42"/><rect x="987" y="169" width="165" height="136" rx="402" fill="#292c3d"/>
+<use href="#person" x="855" y="215" fill="#7ce1d1"/><use href="#person" x="930" y="215" fill="#84a5b8"/>
+<use href="#person" x="1032" y="215" fill="#e4bb79"/><use href="#person" x="1107" y="215" fill="#9a9fb6"/>
+<text x="892" y="267" fill="#c6eee6" font-size="16" text-anchor="middle">Host: two</text><text x="1069" y="267" fill="#efdbb9" font-size="16" text-anchor="middle">Guest: 2 recruits</text>
+<text x="418" y="338" fill="#9baec1" font-size="13">3-PLAYER BASELINE FIRST; FOUR-CHARACTER BRANCH AFTER ACCEPTANCE - ROADMAP</text>
+</g></svg>

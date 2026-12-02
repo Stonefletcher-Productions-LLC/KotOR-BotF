@@ -21,7 +21,7 @@ namespace net {
  * floats, so nothing malformed reaches the game.
  */
 
-constexpr uint16_t kProtocolVersion = 20; // 20: the map's return trip: a player asks for it (Command ReturnTrip 35, reject TravelRefused 43) and the world state carries the return button as the host's scripts set it (kWorldReturn, world field bit 10), which a 19 peer would refuse as an unknown command or world field; 19: MiniGameControl ends in brake (the TSL swoop jump), which an 18 peer would refuse as trailing bytes; 18: MapState's cells are upstream's AreaMapState grid (#448: (MapResX + 1) x (rows + 1) as stored, its own cell order), which a 17 peer would draw at the wrong place; 17: the world state carries the host area's battle music on/off (kWorldBattleMusic, world field bit 7), its music and ambient tracks (kWorldAreaMusic, bit 8) and the traps and mines the host's party sees (kWorldTraps, bit 9), which a 16 peer would refuse as unknown world fields; 16: the move onto upstream (modawan/master): ModuleInfo may end in the content-toggle pair (kContentTogglesMarker 0x43, the bits), and a door's transition on the wire may be kDoorOpening2 (3, upstream's second door side), so a 15 peer would refuse both as malformed; 15: creatures carry their combat queue (kFieldQueue, entity field bit 14) so a guest sees its own queued actions; 14: creatures carry the host's level-up state (kFieldProgress, entity field bit 13), so a client's HUD level-up icons match the host's, and the shared area map (MapState, id 170: the explored grid and the enabled map notes); 13: (two branch builds, never released: level-up-state-only or map-only); 12: a stand-in's template field may end in :<template> (a companion copy, or coop_shepard for the generic character), which the client builds it from; 4: VfxBegin carries a beam source; 5: guest minigames (MiniGameControl/State, MiniGameQuit); 6: text chat and pings (ChatSend/ChatMessage/PingSend/PingMarker, ids 100+), optional Hello password and Reject BadPassword (dedicated hosts); 7: the conversation carries the script's placeable camera (SetDialogPlaceableCamera); 8: (two branch builds, never released: faction-only or stealth-only); 9: creatures carry their faction (kFieldFaction, entity field bit 11) and the host sends its reputation table (ReputationTable, id 120), plus Stealth Mode (Command Stealth 33, entity flag Stealthed bit 6, rejects StealthUnavailable 40/StealthInCombat 41); 10: (three branch builds, never released: control-only, scenes-only or presence-only); 11: direct steering for a guest's movement keys (Steer, id 130), entity flag AutoCombat bit 7, creatures carry a look (kFieldLook, entity field bit 12: a player's name and chat colour, and the head, body and extra equipment of a stand-in), reject ItemEquippedByPlayer 42
+constexpr uint16_t kProtocolVersion = 21; // 21: Bonds commands and steering carry the module generation, ready votes identify their check, and replicated identities describe saved creatures; 20: the map's return trip: a player asks for it (Command ReturnTrip 35, reject TravelRefused 43) and the world state carries the return button as the host's scripts set it (kWorldReturn, world field bit 10), which a 19 peer would refuse as an unknown command or world field; 19: MiniGameControl ends in brake (the TSL swoop jump), which an 18 peer would refuse as trailing bytes; 18: MapState's cells are upstream's AreaMapState grid (#448: (MapResX + 1) x (rows + 1) as stored, its own cell order), which a 17 peer would draw at the wrong place; 17: the world state carries the host area's battle music on/off (kWorldBattleMusic, world field bit 7), its music and ambient tracks (kWorldAreaMusic, bit 8) and the traps and mines the host's party sees (kWorldTraps, bit 9), which a 16 peer would refuse as unknown world fields; 16: the move onto upstream (modawan/master): ModuleInfo may end in the content-toggle pair (kContentTogglesMarker 0x43, the bits), and a door's transition on the wire may be kDoorOpening2 (3, upstream's second door side), so a 15 peer would refuse both as malformed; 15: creatures carry their combat queue (kFieldQueue, entity field bit 14) so a guest sees its own queued actions; 14: creatures carry the host's level-up state (kFieldProgress, entity field bit 13), so a client's HUD level-up icons match the host's, and the shared area map (MapState, id 170: the explored grid and the enabled map notes); 13: (two branch builds, never released: level-up-state-only or map-only); 12: a stand-in's template field may end in :<template> (a companion copy, or coop_shepard for the generic character), which the client builds it from; 4: VfxBegin carries a beam source; 5: guest minigames (MiniGameControl/State, MiniGameQuit); 6: text chat and pings (ChatSend/ChatMessage/PingSend/PingMarker, ids 100+), optional Hello password and Reject BadPassword (dedicated hosts); 7: the conversation carries the script's placeable camera (SetDialogPlaceableCamera); 8: (two branch builds, never released: faction-only or stealth-only); 9: creatures carry their faction (kFieldFaction, entity field bit 11) and the host sends its reputation table (ReputationTable, id 120), plus Stealth Mode (Command Stealth 33, entity flag Stealthed bit 6, rejects StealthUnavailable 40/StealthInCombat 41); 10: (three branch builds, never released: control-only, scenes-only or presence-only); 11: direct steering for a guest's movement keys (Steer, id 130), entity flag AutoCombat bit 7, creatures carry a look (kFieldLook, entity field bit 12: a player's name and chat colour, and the head, body and extra equipment of a stand-in), reject ItemEquippedByPlayer 42
 
 /** A client message is small: a hello, a slot request or one command. */
 constexpr size_t kMaxClientMessageBytes = 2048;
@@ -338,6 +338,9 @@ struct EntityState {
     std::string key;  // stable load key: matches the client's own copy
     std::string tag;
     std::string resref;
+    int32_t appearance {-1}; // creature appearance.2da row; -1 for non-creatures
+    uint8_t gender {0};
+    std::string displayName; // creature name, independent of the controlling player
     Vec3 position;
     float facing {0.0f};
     std::string anim;
@@ -600,6 +603,7 @@ struct Command {
     bool run {true};
     int32_t param {0};  // feat, spell or skill id
     std::string item;   // item tag or template for UseItem
+    uint32_t generation {0}; // module visit that supplied actor/target IDs
 };
 
 enum class CommandReject : uint8_t {
@@ -925,6 +929,7 @@ struct Steer {
     bool moving {false};  // false: stop
     float facing {0.0f};  // radians, as Player::requestedMove: direction (-sin, cos)
     bool run {true};
+    uint32_t generation {0}; // module visit that supplied the actor ID
 };
 
 /** A steering creature with no update for this long stops on its own. */

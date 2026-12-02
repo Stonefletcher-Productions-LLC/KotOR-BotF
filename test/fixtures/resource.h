@@ -284,6 +284,7 @@ public:
     MockResourceDirector();
     ~MockResourceDirector() override;
 
+    MOCK_METHOD(std::string, coopResourceRootError, (), (const, override));
     MOCK_METHOD(void, init, (), (override));
     MOCK_METHOD(void, onModuleLoad, (const std::string &name), (override));
     MOCK_METHOD(void, onNewGame, (), (override));

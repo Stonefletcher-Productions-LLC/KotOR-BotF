@@ -1,69 +1,57 @@
-# reone
+# KotOR: Bonds of the Force
 
-[![Build Status](https://github.com/modawan/reone/actions/workflows/build-test-linux.yml/badge.svg)](https://github.com/modawan/reone/actions/workflows/build-test-linux.yml)
+![Three travelers meet beside a freighter on an orbital dock overlooking a blue planet. Original cover illustration.](docs/assets/orbital-dock.png)
 
-reone is a free and open source game engine, capable of running Star Wars: Knights of the Old Republic and its sequel, The Sith Lords. We aim to provide an engine that can be used to:
+Play *Star Wars: Knights of the Old Republic* with friends. One of you plays the protagonist and hosts the campaign. The others take control of companions you recruit along the way. When Carth joins the party, a friend can play **your save's Carth**, with his equipment, combat abilities, and place in the story.
 
-- Play KotOR and TSL from beginning to end
-- Create mods that drastically change the gameplay or improve the visuals
+**Development alpha for PC.** Three players have shared a modded Dantooine save in local testing. In a separate two-PC LAN test, a guest joined that area and moved Canderous on the host. A full campaign across separate computers is still being tested. [See current progress](#current-development-and-progress).
 
-The project is at a mid-stage of development: most engine subsystems have already been implemented, while game mechanics are actively being worked on. See [open issues](https://github.com/modawan/reone/issues) to get a sense of the remaining work.
+## Who plays whom?
 
-## Online co-op
+![Party layouts. Today: the host plays the protagonist and up to two guests play one recruited companion each. Planned for two players: each person controls a pair.](docs/assets/party-lineup.svg)
 
-This fork adds online co-op play to reone: one player hosts, and friends join with a join code. See [doc/coop.md](doc/coop.md). The upstream project is [modawan/reone](https://github.com/modawan/reone).
+**Today**, you can host with one or two friends. Each guest controls one available party companion. Before recruitment or during a forced solo scene, a guest can watch until a companion becomes available. The host chooses the story replies and keeps the campaign save.
 
-Building is the same as upstream (see [doc/installation.md](doc/installation.md)). Co-op networking also uses [GameNetworkingSockets](https://github.com/ValveSoftware/GameNetworkingSockets), which CMake looks for with `find_package(GameNetworkingSockets CONFIG)`. Without it the engine still builds, but `--host` and `--join` are refused. Pass `-DREONE_NETWORK=OFF` to skip it. Co-op is developed and tested on Windows only.
+**Planned for two players**, the host will control the protagonist and one recruit. The guest will control two other recruits. Each person will be able to switch within their pair. This four-character layout follows testing of the regular campaign party.
 
-## Legal
+**Aboard the Ebon Hawk and in the Taris hideout**, guests can keep playing their companions during ordinary visits. If the host speaks to a guest's companion, the guest spectates until the conversation ends. In a three-player test across two PCs, the party also kept its assignments through a shipboard save and reload.
 
-reone adheres to clean-room design principles. We do not condone the use of decompilation - instead, we rely on publicly available information (e.g., file format specification provided by BioWare) and our own observations of the game and its resources.
+**When the story requires the protagonist to go alone**, guests can follow the scene as spectators. On the first Dantooine landing, a guest watched the Jedi Council and automatically regained Canderous when the host could choose companions again. On departure, the party picker rechecks who can travel before the host's choices take effect. [Hub playtests and remaining scenarios](docs/dev/campaign-hubs.md)
 
-We do not distribute copyrighted materials - instead, we require our users and developers to obtain a legal copy of the game.
+## Mod compatibility
 
-Lastly, reone is explicitly a non-commercial project: we do not seek to gain profit, neither through donations nor other means.
+**Bonds of the Force is being built for the KOTOR 1 PC setup from the KOTOR Community Portal's mod builds guide.** Pick the spoiler-free guide for a first playthrough or the full guide if you already know the story. Follow the guide's installation order and coordinate optional choices with everyone who will join. [Mod builds guide](https://kotor.neocities.org/modding/mod_builds/) | [KOTOR 1 spoiler-free](https://kotor.neocities.org/modding/mod_builds/k1/spoiler-free) | [KOTOR 1 full](https://kotor.neocities.org/modding/mod_builds/k1/full)
 
-## Installation
+Our recorded setup has **200 installation steps**, including patches and optional choices. We checked that **21,398 game resource files** matched across the source installation and both test copies. On that setup, two guests moved Carth and Canderous independently, saw one another move, and kept their assignments after the host saved and reloaded. Other combinations of mods and the rest of the campaign still need playtesting. [Tested setup and known gaps](docs/dev/mod-compatibility.md)
 
-To install reone, either download a prebuilt executable from the [releases](https://github.com/modawan/reone/releases) page, or build it from source. Building it requires a modern C++ compiler and a set of free and open source libraries. See detailed instructions for your operating system [here](doc/installation.md).
+## Start a campaign test
 
-reone is being developed and tested against unmodded Steam versions of both KotOR and TSL. Compatibility with any other version is not guaranteed, although GOG and retail versions should work with no or minor modification.
+1. **Prepare each computer.** Each player needs their own installed PC copy of KotOR 1, the same mods and options, and the same Bonds of the Force engine build. This fork currently ships as development source. [Build instructions](docs/BUILDING.md)
+2. **Host first.** Launch the engine against your modded installation, open the co-op menu, and choose **Host campaign**. Wait for the file check to finish, then start a new campaign or load a copy of a save. Keep a separate save slot for testing.
+3. **Invite your friends.** Guests choose the join option and enter the host's IP address and UDP port (default `27015`). On the same network, use the host computer's local address. For direct play over the internet the host needs a reachable UDP port. Each guest also checks their files, which can take several minutes with the full mod setup.
+4. **Take your places.** Accept the guests on the host. For a quick three-player test, load a save with two recruited companions in the active party. On a new game, guests can watch the opening until the story gives them someone to play.
 
-Install [Visual C++ Redistributable](https://aka.ms/vs/16/release/vc_redist.x64.exe) to run prebuilt Windows executables.
+**Playing from different homes.** Direct IP can work when the host's UDP port is reachable from the internet. The optional join-code service can connect peers directly or relay traffic when a direct route fails. Players need a configured service for codes. The Windows transport has passed controlled direct and relay tests. A campaign session across two independent internet connections is still an open release check. [Internet play milestone](https://github.com/stonefletcher/KotOR-BotF/issues/38)
 
-## Usage
+If a join fails, first check that the host has finished preparing, then compare engine builds and mod choices. For a bug report, include the area, active party, who hosted, and what each player saw. [Report a problem](https://github.com/stonefletcher/KotOR-BotF/issues/new?template=bug_report.md)
 
-Use launcher application to choose a game directory and launch reone. Alternatively, reone can be started from the command line: `engine --game GAME_DIR` (`engine.exe` on Windows).
+## Current development and progress
 
-## Configuration
+[![Campaign progress by gameplay area, with dated test evidence and GitHub issue counts. Select the image for the work queue.](docs/assets/coop-status.svg)](https://github.com/stonefletcher/KotOR-BotF/issues/1)
 
-reone can be configured via the launcher, the configuration file or the command line.
+A physical guest accompanied a genuinely earned first Dantooine Star Map. Return travel exposed a [courtyard navigation blocker](https://github.com/stonefletcher/KotOR-BotF/issues/41); natural post-map Hawk banter remains unverified. [Scoped campaign evidence](docs/dev/coop-baseline-validation.md#earned-dantooine-checkpoint-on-2026-12-02)
 
-The optional configuration file, named "reone.cfg", is read from the current working directory. See complete list of engine options [here](doc/engine-options.md).
+For the current playtest results and remaining campaign checks, open the [baseline tracker](https://github.com/stonefletcher/KotOR-BotF/issues/1). For the interactive tracker, open the latest successful [tracker run](https://github.com/stonefletcher/KotOR-BotF/actions/workflows/project-tracker.yml), download the **coop-progress-tracker** artifact while signed in to GitHub, and open the extracted **index.html**. The [party design](docs/dev/campaign-party-design.md) covers companion ownership, saves, dialogue, and the planned four-character party.
 
-## Contributing
+The current campaign build remains based on McChaffeeFAF's KotOR Co-op v0.5.2.
+We are trialling the newer, modawan-based
+[McChaffeeFAF/reone `coop/next`](https://github.com/McChaffeeFAF/reone/tree/coop/next)
+line at pinned revision `4b0f05cf`. That migration is not complete; the campaign
+results above describe the existing base. [Lineage and downstream changes](docs/dev/fork-changes.md) |
+[Integration trial #40](https://github.com/stonefletcher/KotOR-BotF/issues/40)
 
-reone is open to contributors. Get in touch with our development team on [Discord](https://discord.gg/6sqSyfn8Jp) if you'd like to work on any of the [open issues](https://github.com/modawan/reone/issues).
+## Credits
 
-Developer resources:
+Stonefletcher Productions develops **Bonds of the Force** from [McChaffeeFAF's KotOR Co-op](https://github.com/McChaffeeFAF/kotor-coop), built on [reone](https://github.com/seedhartha/reone) by seedhartha and its contributors. The current co-op base is McChaffeeFAF's v0.5.2; its newer active co-op line is [McChaffeeFAF/reone `coop/next`](https://github.com/McChaffeeFAF/reone/tree/coop/next), forked from modawan/reone. The modawan fork contributed engine and shader work, including Vriff's visual effects. BruhfessorX contributed packaging fixes. [modawan/reone](https://github.com/modawan/reone) | [Upstream integration tracking](https://github.com/stonefletcher/KotOR-BotF/issues/40) The KOTOR Community Portal authors and individual mod makers created the guide and mods used for testing. [Full contributors](CONTRIBUTORS) | [Contributing](CONTRIBUTING.md) | [Artwork](docs/assets/README.md)
 
-- [Project Architecture](doc/project-architecture.md)
-- [Code Style](doc/code-style.md)
-- [Testing](doc/testing.md)
-- [Tooling](doc/tooling.md)
-- [Learning Resources](doc/learning-resources.md)
-
-## Similar Projects
-
-reone is not the only project aiming to reimplement the Odyssey engine - there are at least four alternatives:
-
-- [xoreos](https://github.com/xoreos/xoreos) - a reimplementation of BioWare's Aurora engine and its derivatives
-- [KotOR.js](https://github.com/KobaltBlu/KotOR.js) - a remake of the Odyssey engine written in JavaScript
-- [The Northern Lights](https://github.com/lachjames/NorthernLights) - a Unity-based reimplementation and a level editor
-- [KotOR-Unity](https://github.com/rwc4301/KotOR-Unity) - another Unity-based reimplementation
-
-In contrast, this is what reone offers:
-
-- KotOR and TSL only, unlike xoreos, which aims to reimplement all of Aurora engine games - codebase is lighter and development is more focused
-- Written in C++ - industry standard language, faster than the JavaScript implementation
-- Custom game engine based on SDL 3 and OpenGL 4.0 - does not depend on Unity, which is a proprietary software with a learning curve of itself
+This is an unofficial, non-commercial fan project, unaffiliated with Lucasfilm, Disney, BioWare, Aspyr, or Electronic Arts. Star Wars and KotOR belong to their respective owners. Players supply their own game and mod files. The engine source is licensed under [GPL-3.0](COPYING).

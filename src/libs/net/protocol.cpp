@@ -122,6 +122,9 @@ void writeEntity(ByteWriter &w, const EntityRecord &record) {
         w.str(s.key);
         w.str(s.tag);
         w.str(s.resref);
+        w.i32(s.appearance);
+        w.u8(s.gender);
+        w.str(s.displayName);
     }
     if (f & kFieldPosition) {
         writeVec3(w, s.position);
@@ -208,6 +211,13 @@ bool readEntity(ByteReader &r, EntityRecord &record) {
         s.key = r.str();
         s.tag = r.str();
         s.resref = r.str();
+        s.appearance = r.i32();
+        s.gender = r.u8();
+        s.displayName = r.str();
+        if (s.appearance < -1 || s.appearance > 100000 || s.gender > 4) {
+            r.fail();
+            return false;
+        }
     }
     where("identity");
 
@@ -1323,6 +1333,7 @@ std::vector<uint8_t> encode(const Command &m) {
     w.boolean(m.run);
     w.i32(m.param);
     w.str(m.item);
+    w.u32(m.generation);
     return w.take();
 }
 
@@ -1342,6 +1353,7 @@ bool decode(const std::vector<uint8_t> &bytes, Command &out) {
     out.run = r.boolean();
     out.param = r.i32();
     out.item = r.str();
+    out.generation = r.u32();
     if (!finish(r) || !validCommandType(type)) {
         return false;
     }
@@ -1533,7 +1545,8 @@ float dequantizeFacing(uint16_t value) {
 
 uint16_t diffEntity(const EntityState &prev, const EntityState &cur) {
     uint16_t mask = 0;
-    if (prev.type != cur.type || prev.key != cur.key || prev.tag != cur.tag || prev.resref != cur.resref) {
+    if (prev.type != cur.type || prev.key != cur.key || prev.tag != cur.tag || prev.resref != cur.resref ||
+        prev.appearance != cur.appearance || prev.gender != cur.gender || prev.displayName != cur.displayName) {
         mask |= kFieldIdentity;
     }
     if (std::fabs(prev.position.x - cur.position.x) > kPositionEpsilon ||
@@ -1588,6 +1601,9 @@ void mergeEntity(EntityState &dst, const EntityState &src, uint16_t mask) {
         dst.key = src.key;
         dst.tag = src.tag;
         dst.resref = src.resref;
+        dst.appearance = src.appearance;
+        dst.gender = src.gender;
+        dst.displayName = src.displayName;
     }
     if (mask & kFieldPosition) {
         dst.position = src.position;
@@ -1644,7 +1660,8 @@ void mergeEntity(EntityState &dst, const EntityState &src, uint16_t mask) {
 
 uint16_t exactDiffEntity(const EntityState &prev, const EntityState &cur) {
     uint16_t mask = 0;
-    if (prev.type != cur.type || prev.key != cur.key || prev.tag != cur.tag || prev.resref != cur.resref) {
+    if (prev.type != cur.type || prev.key != cur.key || prev.tag != cur.tag || prev.resref != cur.resref ||
+        prev.appearance != cur.appearance || prev.gender != cur.gender || prev.displayName != cur.displayName) {
         mask |= kFieldIdentity;
     }
     if (prev.position != cur.position) {
@@ -2333,6 +2350,7 @@ std::vector<uint8_t> encode(const Steer &m) {
     w.boolean(m.moving);
     w.f32(m.facing);
     w.boolean(m.run);
+    w.u32(m.generation);
     return w.take();
 }
 
@@ -2350,6 +2368,7 @@ bool decode(const std::vector<uint8_t> &bytes, Steer &out) {
     out.moving = r.boolean();
     out.facing = r.f32();
     out.run = r.boolean();
+    out.generation = r.u32();
     // f32() has already failed the reader on a non-finite value. A facing is
     // an angle; anything far outside a few turns is junk.
     if (!finish(r) || std::fabs(out.facing) > 64.0f) {

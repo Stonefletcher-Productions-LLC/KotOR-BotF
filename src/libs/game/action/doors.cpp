@@ -532,7 +532,19 @@ void UnlockObjectAction::execute(std::shared_ptr<Action> self, Object &actor, fl
         complete();
         return;
     }
+    auto *placeable = dyn_cast<Placeable>(_target.get());
+    // A queued lockpick must not open a container over a dialogue
+    // that started while the actor was approaching it.
+    if (placeable && placeable->hasInventory() && _game.isConversationActive()) {
+        if (creature) {
+            creature->setMovementType(Creature::MovementType::None);
+        }
+        return;
+    }
     if (creature && !workAtLock(*this, *_target, *creature, _work, true, dt)) {
+        if (isCancelled()) {
+            return;
+        }
         // No path reaches the lock: give up, still locked or unlocked.
         if (!_work.working && creature->navigationFailed()) {
             complete();
@@ -541,6 +553,15 @@ void UnlockObjectAction::execute(std::shared_ptr<Action> self, Object &actor, fl
         // Once a creature has worked on the unlock it saves as the object and
         // the item.
         _command = Command::Worked;
+        return;
+    }
+    if (isCancelled()) {
+        return;
+    }
+    if (placeable && placeable->hasInventory() && _game.isConversationActive()) {
+        if (creature) {
+            creature->setMovementType(Creature::MovementType::None);
+        }
         return;
     }
     resolve(actor);
@@ -809,7 +830,18 @@ void OpenContainerAction::execute(std::shared_ptr<Action> self, Object &actor, f
     auto *placeable = dyn_cast<Placeable>(_object.get());
 
     auto &creatureActor = cast<Creature>(actor);
+    // Walking to a container can trigger a tutorial conversation. Keep the
+    // pending click, but do not let it replace the dialogue's screen before
+    // its replies and end scripts have run (Trask's opening tutorial).
+    if (_game.isConversationActive()) {
+        creatureActor.setMovementType(Creature::MovementType::None);
+        return;
+    }
     if (!_usedFromHere && !creatureActor.navigateToUse(*_object, 0.0f, dt)) {
+        if (isCancelled() || _game.isConversationActive()) {
+            creatureActor.setMovementType(Creature::MovementType::None);
+            return;
+        }
         if (creatureActor.navigationFailed()) {
             // No path reaches the object: give up.
             complete();
@@ -828,6 +860,12 @@ void OpenContainerAction::execute(std::shared_ptr<Action> self, Object &actor, f
             _usedFromHere = true;
         }
         _approached = true;
+        return;
+    }
+    // Navigation can itself enter a trigger that starts a conversation or
+    // clears this action, so recheck after the movement as well.
+    if (isCancelled() || _game.isConversationActive()) {
+        creatureActor.setMovementType(Creature::MovementType::None);
         return;
     }
     if (_approached) {

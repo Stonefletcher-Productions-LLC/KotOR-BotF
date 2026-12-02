@@ -317,7 +317,7 @@ bool SelectionOverlay::activateActionSlot(int index) {
         return false;
     ActionSlot &slot = _actionSlots[index];
 
-    std::shared_ptr<Creature> leader(_game.party().getLeader());
+    std::shared_ptr<Creature> leader(_game.viewedCreature());
     if (!leader)
         return false;
 
@@ -329,6 +329,7 @@ bool SelectionOverlay::activateActionSlot(int index) {
     if (slot.indexSelected >= slot.actions.size())
         return false;
 
+    if (auto *coop = _game.coop(); !(coop && coop->isClient()) && !_game.party().canPlayerLead(*leader)) return false;
     ContextAction &ctxAction = slot.actions[slot.indexSelected];
     const auto outcome = giveContextOrder(_game, _services, leader, selectedObject, ctxAction, _selectedHostile,
                                           [this]() { _feedback.accept(_services); });
@@ -387,7 +388,7 @@ void SelectionOverlay::update(float dt) {
     // near the edges of the arrow margin.
     auto hilightedObject = area->hilightedObject();
     if (hilightedObject) {
-        const auto leader = _game.party().getLeader();
+        const auto leader = _game.viewedCreature();
         _hilightedScreenCoords = area->getSelectableScreenCoords(hilightedObject, projection, view);
         const GraphicsOptions &opts = _game.options().graphics;
         const float x = opts.width * _hilightedScreenCoords.x;

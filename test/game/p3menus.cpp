@@ -20,7 +20,13 @@
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
 
+#include "reone/game/coopsession.h"
+#include "reone/game/object/area.h"
+#include "reone/game/object/creature.h"
+#include "reone/net/transport.h"
+
 #include "../fixtures/engine.h"
+#include "../fixtures/game.h"
 #include "reone/game/game.h"
 #include "reone/game/gui/optionspanels.h"
 #include "reone/game/gui/partyselect.h"
@@ -308,4 +314,104 @@ TEST_F(P3Menus, widescreen_stretches_frames_and_keeps_pictures) {
 
     graphics.width = saved.first;
     graphics.height = saved.second;
+}
+
+
+TEST_F(P3Menus, hub_departure_rechecks_plot_selectability_at_confirmation_but_honors_forced_crew) {
+    Session session(engine, GameID::KotOR, HudProfile::K2, true);
+    session.game.initLocalServices();
+    auto area = session.game.newArea();
+    TestGameModule::setActiveModuleArea(session.game, area);
+    TestGameModule::setActiveModuleName(session.game, "ebo_m12aa");
+    auto player = session.game.newCreature();
+    auto companion = session.game.newCreature();
+    auto manualChoice = session.game.newCreature();
+    player->setCurrentHitPoints(10);
+    companion->setCurrentHitPoints(10);
+    manualChoice->setCurrentHitPoints(10);
+    area->add(player);
+    area->add(companion);
+    area->add(manualChoice);
+    session.game.party().addMember(kNpcPlayer, player);
+    session.game.party().setPlayer(player);
+    ASSERT_TRUE(session.game.party().addAvailableMember(1, companion));
+    ASSERT_TRUE(session.game.party().addMember(1, companion));
+    ASSERT_TRUE(session.game.party().addAvailableMember(2, manualChoice));
+    auto [host, peer] = net::createLoopbackPair();
+    CoopConfig config;
+    config.role = CoopRole::Host;
+    session.game.setCoopSession(std::make_shared<CoopSession>(session.game, config, std::move(host)));
+    PartySelection screen(session.game, session.services);
+    screen.init();
+    screen.prepare(PartySelectionContext());
+    ASSERT_TRUE(screen.isNpcAdded(1));
+    screen.clickNpc(2);
+    screen.clickAccept();
+    ASSERT_TRUE(screen.isNpcAdded(2));
+    TestGameModule::setCurrentScreen(session.game, static_cast<int>(Game::Screen::PartySelection));
+    ASSERT_TRUE(session.game.party().setRosterSelectable({RosterKind::Npc, 1}, false));
+    screen.clickDone();
+    EXPECT_EQ(Game::Screen::PartySelection, session.game.currentScreen())
+        << "a plot restriction changed after the picker opened; departure must not commit";
+    EXPECT_EQ(companion, session.game.party().getMemberByNPC(1));
+    EXPECT_FALSE(screen.isNpcAdded(1));
+    EXPECT_TRUE(screen.isNpcAdded(2)) << "the still-valid manual choice survives refresh";
+    screen.clickDone();
+    EXPECT_EQ(Game::Screen::InGame, session.game.currentScreen());
+    EXPECT_EQ(nullptr, session.game.party().getMemberByNPC(1));
+    EXPECT_EQ(manualChoice, session.game.party().getMemberByNPC(2));
+
+    PartySelectionContext forced;
+    forced.forceNpc1 = 2;
+    ASSERT_TRUE(session.game.party().setRosterSelectable({RosterKind::Npc, 2}, false));
+    screen.prepare(forced);
+    ASSERT_TRUE(screen.isNpcAdded(2));
+    TestGameModule::setCurrentScreen(session.game, static_cast<int>(Game::Screen::PartySelection));
+    screen.clickDone();
+    EXPECT_EQ(Game::Screen::InGame, session.game.currentScreen())
+        << "the current native forced roster overrides selectability";
+
+    screen.prepare(forced);
+    TestGameModule::setCurrentScreen(session.game, static_cast<int>(Game::Screen::PartySelection));
+    ASSERT_TRUE(session.game.party().setRosterAvailable({RosterKind::Npc, 2}, false));
+    screen.clickDone();
+    EXPECT_EQ(Game::Screen::PartySelection, session.game.currentScreen())
+        << "even a forced slot cannot resurrect unavailable crew";
+    ASSERT_TRUE(screen.isNpcAdded(2));
+    screen.clickDone();
+    EXPECT_EQ(Game::Screen::PartySelection, session.game.currentScreen());
+    EXPECT_TRUE(screen.isNpcAdded(2));
+    EXPECT_EQ(manualChoice, session.game.party().getMemberByNPC(2));
+    session.game.setCoopSession(nullptr);
+}
+
+TEST_F(P3Menus, party_picker_honors_script_cancel_flag_and_restores_ordinary_back) {
+    Session session(engine, GameID::KotOR, HudProfile::K2, true);
+    PartySelection screen(session.game, session.services);
+    screen.init();
+    PartySelectionContext forced;
+    forced.forceNpc1 = 1;
+    forced.forceNpc2 = 2;
+    forced.allowCancel = false;
+    screen.prepare(forced);
+    TestGameModule::setCurrentScreen(session.game, static_cast<int>(Game::Screen::PartySelection));
+    ASSERT_TRUE(screen.controlByTag("BTN_BACK")->isDisabled());
+    EXPECT_FALSE(screen.activateCancel()) << "Escape must not bypass an authored forced picker";
+    screen.controlByTag("BTN_BACK")->handleClick(0, 0);
+    EXPECT_EQ(Game::Screen::PartySelection, session.game.currentScreen());
+    EXPECT_TRUE(screen.isNpcAdded(1));
+    EXPECT_TRUE(screen.isNpcAdded(2));
+    screen.clickNpc(1);
+    screen.clickAccept();
+    EXPECT_TRUE(screen.isNpcAdded(1)) << "the forced seat cannot be removed";
+    screen.clickNpc(3);
+    screen.clickAccept();
+    EXPECT_FALSE(screen.isNpcAdded(3)) << "forced companions consume both seats";
+    EXPECT_EQ(0, session.game.party().getSize()) << "preparing/editing the picker is not confirmation";
+
+    screen.prepare(PartySelectionContext());
+    EXPECT_FALSE(screen.controlByTag("BTN_BACK")->isDisabled());
+    EXPECT_TRUE(screen.activateCancel());
+    EXPECT_EQ(Game::Screen::InGame, session.game.currentScreen());
+    EXPECT_EQ(0, session.game.party().getSize());
 }

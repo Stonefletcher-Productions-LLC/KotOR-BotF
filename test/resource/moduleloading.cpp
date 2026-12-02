@@ -1198,3 +1198,39 @@ TEST_F(K2ModuleLoadingTest, rejected_module_structure_leaves_active_mounts_untou
     EXPECT_FALSE(has("broken_marker"));
 }
 
+TEST(CoopResourceRoots, defaults_and_standard_nwm_aliases_are_allowed) {
+    using namespace reone::resource;
+    const auto install = std::filesystem::current_path() / "synthetic_coop_install";
+    EXPECT_TRUE(unsupportedCoopResourceRoot(GameID::KotOR, install, {}).empty());
+    auto roots = defaultOdysseyResourceRoots(install);
+    EXPECT_TRUE(unsupportedCoopResourceRoot(GameID::KotOR, install, roots).empty());
+    roots.nwmFiles = install / "modules" / ".." / "NWM" / "";
+    EXPECT_TRUE(unsupportedCoopResourceRoot(GameID::KotOR, install, roots).empty());
+    auto otherInstall = std::filesystem::current_path() / "different_peer_install";
+    EXPECT_TRUE(unsupportedCoopResourceRoot(GameID::KotOR, otherInstall,
+                                          defaultOdysseyResourceRoots(otherInstall)).empty());
+}
+
+TEST(CoopResourceRoots, alternate_nwm_and_all_live_slots_fail_closed_without_files) {
+    using namespace reone::resource;
+    const auto install = std::filesystem::current_path() / "synthetic_coop_install";
+    auto roots = defaultOdysseyResourceRoots(install);
+    roots.nwmFiles = install.parent_path() / "external_nwm";
+    EXPECT_FALSE(unsupportedCoopResourceRoot(GameID::KotOR, install, roots).empty());
+    roots.nwmFiles = install / "alternate";
+    EXPECT_FALSE(unsupportedCoopResourceRoot(GameID::KotOR, install, roots).empty());
+    for (size_t i = 0; i < roots.livePackages.size(); ++i) {
+        roots = defaultOdysseyResourceRoots(install);
+        roots.livePackages[i] = install / "unhashed_live_package";
+        EXPECT_FALSE(unsupportedCoopResourceRoot(GameID::KotOR, install, roots).empty());
+    }
+}
+
+TEST(CoopResourceRoots, configured_k2_roots_are_rejected_only_when_active) {
+    using namespace reone::resource;
+    const auto install = std::filesystem::current_path() / "synthetic_coop_install";
+    auto roots = defaultOdysseyResourceRoots(install);
+    roots.k2OverrideRoots.push_back(install.parent_path() / "external_override");
+    EXPECT_FALSE(unsupportedCoopResourceRoot(GameID::TSL, install, roots).empty());
+    EXPECT_TRUE(unsupportedCoopResourceRoot(GameID::KotOR, install, roots).empty());
+}

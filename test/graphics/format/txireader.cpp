@@ -18,6 +18,7 @@
 #include <gtest/gtest.h>
 
 #include "reone/graphics/format/txireader.h"
+#include "reone/graphics/textureutil.h"
 #include "reone/system/exception/validation.h"
 #include "reone/system/stream/memoryinput.h"
 #include "reone/system/stringbuilder.h"
@@ -54,6 +55,31 @@ TEST(TxiReader, should_reject_a_value_that_is_not_a_number) {
     EXPECT_THROW(reader.load(txi), ValidationException);
 }
 
+TEST(TxiReader, fractional_cycle_fps_preserves_subframe_rates) {
+    for (const auto &entry : {std::pair<std::string, float> {".5", 0.5f}, {"0.5", 0.5f}, {"12.5", 12.5f}, {"16", 16.0f}, {"0", 0.0f}}) {
+        auto bytes = std::string("proceduretype cycle\nnumx 4\nnumy 1\nfps ") + entry.first + "\n";
+        auto txi = MemoryInputStream(bytes);
+        TxiReader reader;
+        ASSERT_NO_THROW(reader.load(txi));
+        EXPECT_FLOAT_EQ(entry.second, reader.features().fps);
+        EXPECT_EQ(4, reader.features().numX);
+    }
+}
+
+TEST(TxiReader, fractional_fps_does_not_accept_malformed_negative_or_nonfinite_rates) {
+    for (const auto &value : {"garbage", "0.5junk", "nan", "inf", "-inf", "-0.5", "1e1000"}) {
+        auto bytes = std::string("fps ") + value + "\n";
+        auto txi = MemoryInputStream(bytes);
+        EXPECT_THROW(TxiReader().load(txi), ValidationException) << value;
+    }
+    // Counts are not frame rates; no global parseInt relaxation accompanies this fix.
+    for (const auto &key : {"numx", "numy", "numchars", "upperleftcoords", "lowerrightcoords"}) {
+        auto bytes = std::string(key) + " .5\n";
+        auto txi = MemoryInputStream(bytes);
+        EXPECT_THROW(TxiReader().load(txi), ValidationException) << key;
+    }
+}
+
 TEST(TxiReader, should_reject_a_key_without_a_value) {
     auto txiBytes = std::string("fps\n");
     auto txi = MemoryInputStream(txiBytes);
@@ -78,4 +104,17 @@ TEST(TxiReader, should_not_size_an_allocation_from_a_coordinate_count) {
 
     EXPECT_NO_THROW(TxiReader().load(upper));
     EXPECT_NO_THROW(TxiReader().load(lower));
+}
+
+TEST(TxiReader, fractional_cycle_fps_advances_the_current_renderer_frame) {
+    auto bytes = std::string("proceduretype cycle\nnumx 4\nnumy 1\nfps .5\n");
+    MemoryInputStream stream(bytes);
+    TxiReader reader;
+    reader.load(stream);
+    Texture texture("fractional-cycle", TextureType::TwoDim, {});
+    texture.setFeatures(reader.features());
+    EXPECT_EQ(0, getCycleFrame(texture, 1.99));
+    EXPECT_EQ(1, getCycleFrame(texture, 2.01));
+    EXPECT_EQ(3, getCycleFrame(texture, 6.01));
+    EXPECT_EQ(0, getCycleFrame(texture, 8.01));
 }

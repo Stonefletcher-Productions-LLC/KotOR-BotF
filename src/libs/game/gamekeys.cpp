@@ -320,7 +320,7 @@ bool Game::dispatchKeyAction(KeyAction action) {
     case KeyAction::CancelCombat:
         if (_coop && _coop->isClient()) {
             _coop->submitRequest(net::CommandType::Cancel, 0, 1);
-        } else if (leader) {
+        } else if (leader && _party.canPlayerLead(*leader)) {
             leader->cancelCombat();
         }
         return true;
@@ -329,14 +329,14 @@ bool Game::dispatchKeyAction(KeyAction action) {
         if (!k1HudParityKeys()) {
             return false;
         }
-        if (leader) {
+        if (leader && ((_coop && _coop->isClient()) || _party.canPlayerLead(*leader))) {
             requestWeaponSwitch(*this, *leader);
         }
         return true;
     case KeyAction::ClearOneAction:
         if (_coop && _coop->isClient()) {
             _coop->submitRequest(net::CommandType::Cancel, 0, 2);
-        } else if (leader) {
+        } else if (leader && _party.canPlayerLead(*leader)) {
             leader->cancelLastQueuedAction();
         }
         return true;

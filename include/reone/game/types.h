@@ -1713,6 +1713,7 @@ struct PartySelectionContext {
     int forceNpc2 {-2};
     /** A script opened the selection: TSL then lets the party change whatever its state. */
     bool openedByScript {false};
+    bool allowCancel {true};
 };
 
 /**

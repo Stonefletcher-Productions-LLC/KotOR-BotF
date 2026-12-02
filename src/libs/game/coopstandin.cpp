@@ -13,7 +13,9 @@
 
 #include <boost/algorithm/string.hpp>
 #include <boost/format.hpp>
+#include <boost/json.hpp>
 
+#include "reone/game/action.h"
 #include "reone/game/autolevel.h"
 #include "reone/game/cameo.h"
 #include "reone/game/coopcast.h"
@@ -431,7 +433,99 @@ bool CoopSession::hostGuestPlaysShepard(const std::string &module) const {
     return false;
 }
 
+bool CoopSession::ordinaryHub() const {
+    auto module = _game.module();
+    return !freeMode() && module &&
+           (boost::iequals(module->name(), "tar_m02af") || boost::iequals(module->name(), "ebo_m12aa"));
+}
+
+std::vector<int> CoopSession::hubDeparturePreferences() const {
+    std::vector<int> result;
+    if (!isHost() || !ordinaryHub()) return result;
+    for (const auto &[connection, client] : _clients) {
+        if (!client.welcomed || !hostApproved(client)) continue;
+        auto remembered = _partyPreferences.find(client.name);
+        if (remembered == _partyPreferences.end()) continue;
+        int npc = remembered->second;
+        RosterIdentity identity {RosterKind::Npc, npc};
+        if (_game.party().isRosterAvailable(identity) && _game.party().isRosterSelectable(identity) &&
+            std::find(result.begin(), result.end(), npc) == result.end()) result.push_back(npc);
+    }
+    return result;
+}
+
+std::string CoopSession::serializePartyPreferences() const {
+    if (_partyPreferences.empty()) return {};
+    boost::json::object players;
+    for (const auto &[name, npc] : _partyPreferences) players[name] = npc;
+    return boost::json::serialize(boost::json::object {{"version", 1}, {"players", std::move(players)}});
+}
+
+bool CoopSession::restorePartyPreferences(const std::string &text) {
+    // Loading an earlier or retail save must never inherit future preferences.
+    _partyPreferences.clear();
+    if (isHost() && !freeMode()) {
+        _reservations.clear();
+        for (auto &[connection, client] : _clients) {
+            client.slot = SlotAssign();
+            client.slot.status = SlotStatus::Released;
+            client.slotAnswered = false;
+            client.pending.clear();
+            client.steer = Steer();
+            client.steerSeen = false;
+            client.steerApplied = false;
+            client.handedOver.clear();
+            client.viewing = 0;
+        }
+    }
+    if (text.empty()) return true;
+    boost::system::error_code error;
+    auto value = boost::json::parse(text, error);
+    if (error || !value.is_object()) return false;
+    auto version = value.as_object().if_contains("version");
+    auto players = value.as_object().if_contains("players");
+    if (!version || !version->is_int64() || version->as_int64() != 1 ||
+        !players || !players->is_object() || players->as_object().size() > 64) return false;
+    std::map<std::string, int> parsed;
+    for (const auto &[name, slot] : players->as_object()) {
+        if (name.empty() || name.size() > 128 || !slot.is_int64() || slot.as_int64() < 0 || slot.as_int64() >= 12) return false;
+        parsed.emplace(std::string(name.data(), name.size()), static_cast<int>(slot.as_int64()));
+    }
+    _partyPreferences = std::move(parsed);
+    return true;
+}
+
+bool CoopSession::hostEligibleCompanion(int npc, const std::shared_ptr<Creature> &creature) const {
+    const auto &party = _game.party();
+    auto module = _game.module();
+    if (npc < 0 || !creature || !creature->isRuntimeLive() || !module || !module->area() ||
+        creature == party.player() || creature == party.actualPlayer() || !party.isMemberAvailable(npc) ||
+        module->area()->isObjectPendingDestruction(*creature)) {
+        return false;
+    }
+    if (ordinaryHub()) {
+        // Only an explicit roster binding proves identity. A similar tag or template
+        // on a native plot actor is not authority to take it over.
+        auto identity = party.rosterIdentity(*creature);
+        if (!identity || identity->kind != RosterKind::Npc || identity->slot != npc || creature->isDead() ||
+            !creature->isCommandable() || creature->isInConversation() ||
+            std::any_of(creature->actions().begin(), creature->actions().end(),
+                        [](const auto &action) { return !action->isUserAction(); })) return false;
+    } else if (party.getMemberByNPC(npc) != creature) {
+        return false;
+    }
+    const auto &objects = module->area()->objects();
+    return std::find(objects.begin(), objects.end(), creature) != objects.end();
+}
+
 uint32_t CoopSession::hostControlledId(const HostClient &client) const {
+    if (!freeMode()) {
+        if (client.slot.status != SlotStatus::Assigned || !client.slot.creatureId || !hostApproved(client)) {
+            return 0;
+        }
+        auto actor = _game.getObjectById<Creature>(client.slot.creatureId);
+        return hostEligibleCompanion(client.slot.npc, actor) ? client.slot.creatureId : 0;
+    }
     if (client.slot.status == SlotStatus::Assigned) {
         return client.slot.creatureId;
     }
@@ -439,6 +533,14 @@ uint32_t CoopSession::hostControlledId(const HostClient &client) const {
 }
 
 SlotAssign CoopSession::hostEffectiveSlot(const HostClient &client) const {
+    if (!freeMode()) {
+        if (client.slot.status == SlotStatus::Assigned && !hostControlledId(client)) {
+            SlotAssign released;
+            released.status = SlotStatus::Released;
+            return released;
+        }
+        return client.slot;
+    }
     if (client.guestId) {
         SlotAssign slot;
         slot.status = SlotStatus::Guest;
@@ -542,6 +644,16 @@ std::string CoopSession::hostStandInPause() const {
 
 void CoopSession::hostUpdateStandIns() {
     if (_inModuleSnapshot) {
+        return;
+    }
+    if (!freeMode()) {
+        // Campaign guests use real recruited companions only. A missing role
+        // means spectating, never manufacturing a substitute story actor.
+        _standInPause = "spectating";
+        for (auto &[connection, client] : _clients) {
+            if (client.standIn) hostDespawnStandIn(client, false);
+            client.pastStandIns.clear();
+        }
         return;
     }
     _standInPause = hostStandInPause();

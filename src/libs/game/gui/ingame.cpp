@@ -76,11 +76,12 @@ void InGameMenu::loadEquipment() {
         // action does on its first step, done now so the screen shows it; in
         // combat it queues, as the HUD's swap does; a co-op client asks the
         // host with the HUD's request.
-        auto leader = _game.party().getLeader();
+        auto leader = _game.viewedCreature();
         if (!leader || leader->isDead() || _game.isConversationActive()) {
             return false;
         }
         auto *coop = _game.coop();
+        if ((!coop || !coop->isClient()) && !_game.party().canPlayerLead(*leader)) return false;
         if ((coop && coop->isClient()) || leader->isInCombat()) {
             requestWeaponSwitch(_game, *leader);
             return false;
@@ -174,7 +175,7 @@ int InGameMenu::inventoryCharacter() const {
 
 std::shared_ptr<Creature> InGameMenu::equipmentCharacter() const {
     if (!_equipmentOpen || !_equip->browsingRoster()) {
-        return _game.party().getLeader();
+        return _game.viewedCreature();
     }
     return _equip->browsedCharacter();
 }

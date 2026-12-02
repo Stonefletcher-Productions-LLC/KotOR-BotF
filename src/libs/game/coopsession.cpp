@@ -339,6 +339,9 @@ void CoopSession::hostLogSendQueues() {
 // Network
 
 void CoopSession::pollNetwork() {
+    if (isHost()) {
+        hostDetectModuleChange(); // invalidate old-world input before receiving more
+    }
     if (isClient() && _moduleHeld && _guestSent) {
         _moduleHeld = false;
         clientEnterModule();
@@ -662,6 +665,12 @@ void CoopSession::hostHandleMessage(HostClient &client, const std::vector<uint8_
             hostViolation(client, "a command out of turn or malformed");
             return;
         }
+        if (command.generation != _generation) {
+            send(client.connection, encode(CommandResult {command.seq, false, CommandReject::Busy, static_cast<uint32_t>(_game.tickCount())}));
+            ++client.commandsRejected;
+            ++client.rejectCounts[static_cast<uint8_t>(CommandReject::Busy)];
+            return; // delayed input is expected across a load, not a protocol violation
+        }
         // Commands arrive in order, so one at or below the last is a replay or a
         // stray old packet: running it again would redo what the player already did.
         if (client.sawCommand && command.seq <= client.lastCommandSeq) {
@@ -812,14 +821,18 @@ void CoopSession::hostHandleHello(HostClient &client, const Hello &hello) {
     if (tlkDiffers(_config.k1, hello.k1)) {
         warn("Co-op: " + hello.playerName + "'s K1 dialog.tlk differs (another language or a text mod); joining anyway");
     }
-    // K2 only supplies names, menus and the merged feat and power tables here;
-    // the host simulates and validates everything, and no K2 module is ever
-    // loaded. A different K2 install (a mod, another language, another store
-    // build) therefore joins with a warning instead of being refused.
-    bool k2Differs = (_config.k2.present || hello.k2.present) && hello.k2 != _config.k2;
-    if (k2Differs) {
-        warn("Co-op: " + hello.playerName + "'s K2 install differs (" + fingerprintDifference(_config.k2, hello.k2) +
-             "); joining anyway");
+    // Presence means an effective gameplay merge, not merely a K2 HUD path.
+    // Merged classes, feats and powers affect gameplay on both peers.
+    if (_config.k2.present != hello.k2.present) {
+        hostReject(client, RejectReason::FilesMismatchK2, "K2 gameplay merge differs: enable the same merge configuration on both peers");
+        return;
+    }
+    if (_config.k2.present && !installsCompatible(_config.k2, hello.k2)) {
+        hostReject(client, RejectReason::FilesMismatchK2, "K2 gameplay resources differ: " + fingerprintDifference(_config.k2, hello.k2));
+        return;
+    }
+    if (tlkDiffers(_config.k2, hello.k2)) {
+        warn("Co-op: " + hello.playerName + "'s K2 dialog.tlk differs (another language or text mod); gameplay resources match");
     }
     // A player coming back after a drop may still have a connection here the
     // host has not timed out yet: the token they were given proves it is
@@ -965,6 +978,19 @@ void CoopSession::hostDetectModuleChange() {
     _pendingEvents.clear();
     _scaled.clear();
     for (auto &[connection, client] : _clients) {
+        for (const auto &command : client.pending) {
+            send(client.connection, encode(CommandResult {command.seq, false, CommandReject::Busy, static_cast<uint32_t>(_game.tickCount())}));
+            ++client.commandsRejected;
+            ++client.rejectCounts[static_cast<uint8_t>(CommandReject::Busy)];
+        }
+        client.pending.clear();
+        client.steer = Steer();
+        client.steerSeen = false;
+        client.steerApplied = false;
+        client.steerTick = 0;
+        client.pastStandIns.clear();
+        client.handedOver.clear(); // numeric terminal IDs belong to the old world
+
         client.viewing = 0;
         client.viewSent.clear();
         client.insideExit = 0;
@@ -1010,6 +1036,10 @@ void CoopSession::hostDetectModuleChange() {
     for (auto &[connection, client] : _clients) {
         if (client.welcomed) {
             hostSendModuleInfo(client);
+            // Movies pause simulation, but network polling still runs. Publish the
+            // new world's effective role now so guests do not display stale actors
+            // until the first post-movie snapshot. Load the module before the role.
+            hostSendSlot(client, true);
         }
     }
 }
@@ -1019,10 +1049,7 @@ bool CoopSession::isPlayerControlled(uint32_t creatureId) const {
         return false;
     }
     for (const auto &[connection, client] : _clients) {
-        if (client.welcomed && client.slot.status == SlotStatus::Assigned && client.slot.creatureId == creatureId) {
-            return true;
-        }
-        if (client.welcomed && (client.standIn == creatureId || client.guestId == creatureId)) {
+        if (client.welcomed && hostControlledId(client) == creatureId) {
             return true;
         }
     }
@@ -1160,9 +1187,19 @@ void CoopSession::hostTakeControl(Creature &creature) {
 
 void CoopSession::hostUpdateSlots() {
     auto &party = _game.party();
-    // The character the host controls is never a guest's, whatever roster
-    // slot it fills: after SwitchPlayerCharacter it is a companion's entry.
-    const auto hostsOwn = party.player();
+    const bool hub = ordinaryHub();
+    // Enumerate only existing objects with explicit roster provenance. Never
+    // materialize a detached roster record or guess a plot actor from its tag.
+    std::vector<std::pair<int, std::shared_ptr<Creature>>> candidates;
+    if (hub && _game.module() && _game.module()->area()) {
+        for (const auto &object : _game.module()->area()->objects()) {
+            auto creature = std::dynamic_pointer_cast<Creature>(object);
+            auto identity = creature ? party.rosterIdentity(*creature) : std::nullopt;
+            if (identity && identity->kind == RosterKind::Npc) candidates.emplace_back(identity->slot, creature);
+        }
+    } else {
+        for (const auto &member : party.members()) candidates.emplace_back(member.npc, member.creature);
+    }
     std::set<uint32_t> taken;
     for (auto &[connection, client] : _clients) {
         if (client.slot.status == SlotStatus::Assigned) {
@@ -1186,32 +1223,26 @@ void CoopSession::hostUpdateSlots() {
         auto previous = client.slot;
         if (client.slot.status == SlotStatus::Assigned) {
             auto creature = _game.getObjectById<Creature>(client.slot.creatureId);
-            if (!creature || !party.isMember(*creature)) {
+            if (!hostEligibleCompanion(client.slot.npc, creature)) {
                 // A load (a retry after a party wipe) makes new objects of
                 // the same companions: the player keeps theirs.
-                for (const auto &member : party.members()) {
-                    if (member.npc != kNpcPlayer && member.creature && member.creature != hostsOwn &&
-                        !taken.count(member.creature->id()) && boost::iequals(member.creature->tag(), client.slot.tag)) {
-                        creature = member.creature;
+                for (const auto &[npc, candidate] : candidates) {
+                    if (hostEligibleCompanion(npc, candidate) && !taken.count(candidate->id()) &&
+                        npc == client.slot.npc) {
+                        creature = candidate;
                         taken.erase(client.slot.creatureId);
                         client.slot.creatureId = creature->id();
-                        client.slot.npc = member.npc;
+                        client.slot.npc = npc;
+                        client.slot.tag = creature->tag();
                         taken.insert(creature->id());
-                        hostTakeControl(*creature);
+                        if (!hub) hostTakeControl(*creature);
                         info("Co-op: client " + std::to_string(client.clientId) + " keeps " + client.slot.tag +
                              " (now id " + std::to_string(creature->id()) + ")");
                         break;
                     }
                 }
             }
-            if (creature && creature == hostsOwn) {
-                // A script handed the host's control to this companion.
-                taken.erase(client.slot.creatureId);
-                client.slot = SlotAssign();
-                client.slot.status = SlotStatus::Released;
-                info("Co-op: client " + std::to_string(client.clientId) + "'s companion " + creature->tag() +
-                     " is now the host's character");
-            } else if (!creature || !party.isMember(*creature)) {
+            if (!hostEligibleCompanion(client.slot.npc, creature)) {
                 taken.erase(client.slot.creatureId);
                 client.slot = SlotAssign();
                 client.slot.status = SlotStatus::Released;
@@ -1225,18 +1256,31 @@ void CoopSession::hostUpdateSlots() {
             // Only the player who proves it with the rejoin token gets theirs back.
             auto reserved = client.trusted ? _reservations.find(client.name) : _reservations.end();
             std::string wanted = reserved != _reservations.end() ? reserved->second : client.preferredTag;
-            for (const auto &member : party.members()) {
-                if (member.npc == kNpcPlayer || !member.creature || member.creature == hostsOwn ||
-                    taken.count(member.creature->id())) {
+            auto remembered = _partyPreferences.find(client.name);
+            for (const auto &[npc, candidate] : candidates) {
+                if (!hostEligibleCompanion(npc, candidate) || taken.count(candidate->id())) {
                     continue;
                 }
-                if (isReservedForOther(member.creature->tag(), client)) {
+                if (hub && (remembered == _partyPreferences.end() || remembered->second != npc)) continue;
+                bool anotherPlayersPreference = false;
+                for (const auto &[otherConnection, other] : _clients) {
+                    if (otherConnection == connection || !other.welcomed || !hostApproved(other)) continue;
+                    auto preference = _partyPreferences.find(other.name);
+                    if (preference != _partyPreferences.end() && preference->second == npc &&
+                        (remembered == _partyPreferences.end() || remembered->second != npc)) {
+                        anotherPlayersPreference = true;
+                        break;
+                    }
+                }
+                if (anotherPlayersPreference) continue;
+                if (isReservedForOther(candidate->tag(), client)) {
                     continue;
                 }
-                bool preferred = !wanted.empty() && boost::iequals(member.creature->tag(), wanted);
+                bool preferred = remembered != _partyPreferences.end() ? remembered->second == npc :
+                                 !wanted.empty() && boost::iequals(candidate->tag(), wanted);
                 if (!choice || preferred) {
-                    choice = member.creature;
-                    choiceNpc = member.npc;
+                    choice = candidate;
+                    choiceNpc = npc;
                 }
                 if (preferred) {
                     break;
@@ -1248,8 +1292,7 @@ void CoopSession::hostUpdateSlots() {
             // the request waits for the prompt (hostPromptJoin) or coopapprove.
             bool waitForHost = false;
             bool declined = false;
-            // With no companion free the player gets a stand-in (design item
-            // 12), which the host accepts or declines the same way.
+            // Spectators still need the host's approval before taking a later role.
             auto leader = party.getLeader();
             if (choice || (leader && client.approval == HostClient::Approval::None && !client.trusted)) {
                 CoopJoinRequest request {client.clientId, client.name, choice ? choice->tag() : std::string()};
@@ -1263,7 +1306,7 @@ void CoopSession::hostUpdateSlots() {
                     if (client.approval == HostClient::Approval::None) {
                         client.approval = HostClient::Approval::Pending;
                         client.approvalTag = choice ? choice->tag() : std::string();
-                        client.approvalName = choice ? choice->name() : "a stand-in of " + leader->name();
+                        client.approvalName = choice ? choice->name() : "a spectator until a companion is available";
                         info("Co-op: " + client.name + " wants to join as " + (choice ? choice->tag() : client.approvalName) +
                              "; waiting for the host");
                         hostQueueJoin(client);
@@ -1294,7 +1337,10 @@ void CoopSession::hostUpdateSlots() {
                     if (client.trusted) {
                         _reservations.erase(client.name);
                     }
-                    hostTakeControl(*choice);
+                    if (!hub) {
+                        _partyPreferences[client.name] = choiceNpc;
+                        hostTakeControl(*choice);
+                    }
                     info("Co-op: client " + std::to_string(client.clientId) + " (" + client.name + ") controls " +
                          choice->tag() + " (id " + std::to_string(choice->id()) + ")");
                 }
@@ -1303,6 +1349,18 @@ void CoopSession::hostUpdateSlots() {
             }
         }
         bool changed = previous.status != client.slot.status || previous.creatureId != client.slot.creatureId;
+        if (changed) {
+            if (previous.creatureId && (!hub || client.steerApplied)) {
+                if (auto old = _game.getObjectById<Creature>(previous.creatureId); old && old->isRuntimeLive()) {
+                    old->setMovementType(Creature::MovementType::None);
+                }
+            }
+            client.steer = Steer();
+            client.steerSeen = false;
+            client.steerApplied = false;
+            client.steerTick = 0;
+            client.handedOver.clear();
+        }
         if (changed || !client.slotAnswered) {
             client.slotAnswered = true;
             hostSendSlot(client, false);
@@ -1564,6 +1622,8 @@ void CoopSession::beforeTick() {
     if (!isHost()) {
         return;
     }
+    hostDetectModuleChange(); // a console/save load may occur after the network poll
+    hostUpdateSlots(); // scripts may remove or replace actors before queued input drains
     hostUpdateHeldConversation();
     uint64_t tick = _game.tickCount();
     for (auto &[connection, client] : _clients) {
@@ -1573,7 +1633,9 @@ void CoopSession::beforeTick() {
             CommandReject reason;
             CoopCommandTargets targets;
             bool session = false;
-            if (!client.limiter.allow(tick, _game.tickRate())) {
+            if (command.generation != _generation) {
+                reason = CommandReject::Busy;
+            } else if (!client.limiter.allow(tick, _game.tickRate())) {
                 reason = CommandReject::RateLimited;
             } else {
                 reason = hostSessionCommand(client, command, session);
@@ -1602,7 +1664,7 @@ void CoopSession::beforeTick() {
                         command.actor = controlled;
                         hostSendSlot(client, true);
                     }
-                    reason = validateCoopCommand(_game, command, controlled, targets, own, freeMode());
+                    reason = validateCoopCommand(_game, command, controlled, targets, own || ordinaryHub(), freeMode());
                     if (reason == CommandReject::HostLeadsConversation && _config.dedicated && freeMode() && controlled == client.guestId &&
                         client.clientId == _storyDrivers.driver() && targets.target && !targets.target->conversation().empty()) {
                         // Dedicated host: nobody leads on the host's side, so the
@@ -1737,10 +1799,10 @@ void CoopSession::hostFillLook(const Creature &creature, EntityLook &look) const
         look.playerName = (_config.playerName.empty() ? std::string("Host") : _config.playerName).substr(0, 32);
         look.colour = chatColourFor(0);
     }
-    if (!isStandIn(creature.id())) {
+    if (!isStandIn(creature.id()) && !creature.blueprintResRef().empty()) {
         return;
     }
-    // A stand-in has no template: send the whole look.
+    // Stand-ins and template-less retail save creatures need the whole look.
     look.headRow = static_cast<int16_t>(std::clamp(creature.headRow(), -1, 32767));
     auto presentation = creature.presentation();
     look.bodyVariation = static_cast<int16_t>(std::clamp(presentation.bodyVariation, 0, 25));
@@ -2561,14 +2623,15 @@ void CoopSession::clientHandleMessage(const std::vector<uint8_t> &data) {
             info(std::string("Co-op: slot ") + slotStatusName(slot.status) +
                  (slot.status == SlotStatus::Assigned ? " -> " + slot.tag + " (host id " + std::to_string(slot.creatureId) + ")" : ""));
             if (slot.status == SlotStatus::Released && _lastSlotStatus == SlotStatus::Assigned) {
-                // Design, "Lost companion": a stand-in until a companion is
-                // free, or watching where the section says so.
-                showNotice(NoticeKind::Info, "Your companion left the party");
+                // Keep watching the campaign until another real companion is available.
+                showNotice(NoticeKind::Info, "Spectating: your companion is no longer available");
+            } else if (!freeMode() && slot.status == SlotStatus::Waiting && _lastSlotStatus != SlotStatus::Waiting) {
+                showNotice(NoticeKind::Info, "Spectating: waiting for an available companion and host approval");
             } else if (slot.status == SlotStatus::Guest && _lastSlotStatus != SlotStatus::Guest) {
                 showNotice(NoticeKind::Info, "You play " + _guest.name);
             } else if (slot.status == SlotStatus::StandIn && _lastSlotStatus != SlotStatus::StandIn) {
                 showNotice(NoticeKind::Info, "You play a stand-in until a companion is free");
-            } else if (slot.status == SlotStatus::Assigned && _lastSlotStatus != SlotStatus::Assigned) {
+            } else if (slot.status == SlotStatus::Assigned && (_lastSlotStatus != SlotStatus::Assigned || slot.creatureId != _lastSlotCreature)) {
                 showNotice(NoticeKind::Info, "You control " + slot.tag);
             }
             bool sameCreature = slot.creatureId == _lastSlotCreature;
@@ -3144,6 +3207,26 @@ std::shared_ptr<Object> CoopSession::clientBind(Replica &replica) {
         }
     }
     auto type = static_cast<ObjectType>(s.type);
+    if (!object && type == ObjectType::Door && s.resref.empty()) {
+        // A retail save drops the door template from its load key. Doors are
+        // static: match tag AND location, never tag alone (many doors share it).
+        // Ambiguous matches are left unbound rather than driving the wrong door.
+        std::shared_ptr<Object> candidate;
+        for (const auto &local : module->area()->objects()) {
+            if (!local || !local->isRuntimeLive() || local->type() != type || local->tag() != s.tag || _ids.host(local->id())) {
+                continue;
+            }
+            if (glm::distance(local->position(), glm::vec3(s.position.x, s.position.y, s.position.z)) > 0.1f) {
+                continue;
+            }
+            if (candidate) {
+                candidate.reset();
+                break;
+            }
+            candidate = local;
+        }
+        object = candidate;
+    }
     bool standIn = type == ObjectType::Creature && s.resref.rfind(kStandInPrefix, 0) == 0;
     if (!object && standIn) {
         // A player's stand-in (design item 12): the look the host announced.
@@ -3190,6 +3273,30 @@ std::shared_ptr<Object> CoopSession::clientBind(Replica &replica) {
         if (object) {
             replica.spawned = true;
             ++_unmatchedSpawns;
+        }
+    }
+    if (!object && type == ObjectType::Creature && s.resref.empty() && s.appearance >= 0) {
+        // Retail saves embed complete UTCs without TemplateResRef. Build a
+        // presentation-only shell; snapshots supply its look, vitality and faction.
+        try {
+            auto creature = _game.newCreature();
+            creature->setTag(s.tag);
+            creature->setName(s.displayName);
+            creature->setGender(static_cast<Gender>(s.gender));
+            creature->setAppearance(s.appearance);
+            if (s.look.headRow >= 0) {
+                creature->setHeadOverride(s.look.headRow);
+            }
+            creature->setPuppet(true);
+            creature->setPosition(glm::vec3(s.position.x, s.position.y, s.position.z));
+            creature->setFacing(s.facing);
+            creature->loadAppearance();
+            module->area()->add(creature);
+            object = creature;
+            replica.spawned = true;
+            ++_unmatchedSpawns;
+        } catch (const std::exception &e) {
+            warn("Co-op: cannot build saved creature " + s.tag + ": " + e.what());
         }
     }
     if (!object) {
@@ -3251,7 +3358,7 @@ void CoopSession::clientApplyEntity(const EntityRecord &record) {
         }
         replica.previousPosition = replica.state.position;
         replica.previousFacing = replica.state.facing;
-        CoopReplication::apply(_game, *object, replica.state, static_cast<uint16_t>(kFieldAllMask & ~kFieldRemoved & ~kFieldIdentity));
+        CoopReplication::apply(_game, *object, replica.state, static_cast<uint16_t>(kFieldAllMask & ~kFieldRemoved));
         if (id == controlledHostId()) {
             // The creature this player controls arrived after its slot (and
             // perhaps its sheet) did.
@@ -3702,6 +3809,13 @@ void CoopSession::clientUpdateProjectiles(float dt) {
     }
 }
 
+std::shared_ptr<Creature> CoopSession::clientViewedCreature() const {
+    if (!isClient() || !_moduleLoaded) return nullptr;
+    const auto id = controlledHostId() ? controlledHostId() : _world.leader;
+    auto creature = std::dynamic_pointer_cast<Creature>(localObjectForHost(id));
+    return creature && creature->isRuntimeLive() ? creature : nullptr;
+}
+
 void CoopSession::clientMirrorParty() {
     if (!isClient() || !_moduleLoaded) {
         return;
@@ -3710,10 +3824,13 @@ void CoopSession::clientMirrorParty() {
     // player controls, so the camera and HUD follow it.
     auto &party = _game.party();
     auto controlled = std::dynamic_pointer_cast<Creature>(localObjectForHost(controlledHostId()));
+    auto watched = !controlled && !freeMode()
+                       ? std::dynamic_pointer_cast<Creature>(localObjectForHost(_world.leader)) : nullptr;
+    auto viewed = controlled ? controlled : watched;
     try {
         std::vector<int> stale;
         for (const auto &member : party.members()) {
-            if (member.npc != kNpcPlayer && (!controlled || member.creature != controlled)) {
+            if (member.npc != kNpcPlayer && (ordinaryHub() || !viewed || member.creature != viewed)) {
                 stale.push_back(member.npc);
             }
         }
@@ -3721,6 +3838,23 @@ void CoopSession::clientMirrorParty() {
             party.setPartyLeader(kNpcPlayer);
             for (int npc : stale) {
                 party.removeMember(npc);
+            }
+        }
+        if (watched) {
+            // Presentation only: follow the host's current leader without
+            // assigning that actor to this connection or enabling local input.
+            for (const auto &entry : _world.party) {
+                if (entry.id != _world.leader) continue;
+                if (entry.npc == kNpcPlayer) {
+                    party.setPartyLeader(kNpcPlayer);
+                } else {
+                    if (!party.isMember(*watched)) {
+                        party.addAvailableMember(entry.npc, watched);
+                        party.addMember(entry.npc, watched);
+                    }
+                    party.setPartyLeader(entry.npc);
+                }
+                break;
             }
         }
         if (controlled && (_slot.status == SlotStatus::StandIn || _slot.status == SlotStatus::Guest)) {
@@ -3745,7 +3879,7 @@ void CoopSession::clientMirrorParty() {
                     break;
                 }
             }
-        } else if (controlled && _slot.npc >= 0) {
+        } else if (controlled && _slot.npc >= 0 && !ordinaryHub()) {
             if (!party.isMember(*controlled)) {
                 if (!party.isMemberAvailable(_slot.npc)) {
                     party.addAvailableMember(_slot.npc, controlled);
@@ -3841,6 +3975,7 @@ uint32_t CoopSession::submitCommand(Command command) {
         return 0;
     }
     command.seq = _nextSeq++;
+    command.generation = _module.generation;
     if (!command.actor) {
         command.actor = controlledHostId();
     }
@@ -3983,6 +4118,7 @@ json::object CoopSession::statusJson() const {
             entry["viewing"] = client.viewing;
             // What the player drives now: a companion, a stand-in or a guest (row 14).
             uint32_t drives = hostControlledId(client);
+            entry["spectator"] = !freeMode() && !drives;
             entry["creature"] = drives;
             entry["controlled"] = isPlayerControlled(drives);
             {
@@ -4450,6 +4586,7 @@ json::object CoopSession::dumpJson() const {
     root["tick"] = _appliedTick;
     root["generation"] = _loadedGeneration;
     root["controlled"] = controlledHostId();
+    root["spectator"] = !freeMode() && !controlledHostId();
     json::array objects;
     for (const auto &[id, replica] : _replicas) {
         const auto &s = replica.state;

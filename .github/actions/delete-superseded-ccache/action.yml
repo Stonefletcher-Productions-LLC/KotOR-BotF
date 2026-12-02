@@ -15,7 +15,7 @@ runs:
             owner: context.repo.owner,
             repo: context.repo.repo,
             key: process.env.KEY,
-            ref: 'refs/heads/master',
+            ref: context.ref,
             sort: 'created_at',
             direction: 'desc',
           });

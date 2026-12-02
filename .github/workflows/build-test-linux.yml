@@ -1,13 +1,17 @@
 name: Build and run tests on Linux
 on:
   push:
-    branches: [master]
+    branches: [main]
+    paths-ignore:
+      - 'docs/**'
+      - 'README.md'
+      - '.github/workflows/project-tracker.yml'
   pull_request:
   workflow_dispatch:
 
 concurrency:
-  # Only pushes to master share a group; other runs remain independent.
-  group: ${{ github.workflow }}-${{ github.event_name == 'push' && github.ref == 'refs/heads/master' && github.ref || github.run_id }}
+  # Only pushes to main share a group; other runs remain independent.
+  group: ${{ github.workflow }}-${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && github.ref || github.run_id }}
   cancel-in-progress: true
 
 jobs:
@@ -21,7 +25,7 @@ jobs:
 
   delete-superseded-ccache:
     needs: build
-    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       actions: write

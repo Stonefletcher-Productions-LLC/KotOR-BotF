@@ -176,7 +176,8 @@ void Game::toggleStealthAsKey() {
         _coop->submitRequest(net::CommandType::Stealth, 0, leader->isStealthed() ? 0 : 1);
         return;
     }
-    requestStealth(*leader, !leader->isStealthed(), StealthAsk::Prompt);
+    if (_party.canPlayerLead(*leader))
+        requestStealth(*leader, !leader->isStealthed(), StealthAsk::Prompt);
 }
 
 void Game::endStealthForConversation() {

@@ -19,6 +19,7 @@
 
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
+#include "../fixtures/actionbar.h"
 
 #include <limits>
 
@@ -237,15 +238,6 @@ public:
 
 namespace reone::game {
 
-class ActionBarTestAccess {
-public:
-    static void addAttackAction(ActionBar &bar, const std::shared_ptr<gui::Button> &button) {
-        ActionBar::Slot slot;
-        slot.slot.actions.emplace_back(ActionType::AttackObject);
-        slot.button = button;
-        bar._slots.push_back(std::move(slot));
-    }
-};
 
 class HUDTestAccess {
 public:
@@ -277,6 +269,15 @@ std::pair<std::string, std::string> reone::game::TestGameModule::scheduledTransi
 void reone::game::TestGameModule::setActiveModuleArea(Game &game, std::shared_ptr<Area> area) {
     game._module = game.newModule();
     game._module->_area = std::move(area);
+}
+
+void reone::game::TestGameModule::setActiveModuleName(Game &game, const std::string &name) {
+    game._module->_name = name;
+}
+
+void reone::game::TestGameModule::setCreatureMovementSpeeds(Creature &creature, float walk, float run) {
+    creature._walkSpeed = walk;
+    creature._runSpeed = run;
 }
 
 void reone::game::TestGameModule::replaceActiveModule(Game &game, std::shared_ptr<Area> area) {
@@ -8469,6 +8470,10 @@ struct HarnessCommandFixture {
 };
 
 } // namespace
+
+void reone::game::TestGameModule::addFlatPathfinderFloor(Area &area) {
+    ::addFlatPathfinderFloor(area);
+}
 
 TEST(HarnessMoveTo, queues_pathfinder_movement_on_the_leader_and_walks_there) {
     HarnessCommandFixture fixture;

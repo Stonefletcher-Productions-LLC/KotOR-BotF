@@ -254,7 +254,7 @@ void ActionBar::handleMouseButtonDown(size_t slotIndex) {
         return;
     }
 
-    std::shared_ptr<Creature> leader = _game.party().getLeader();
+    std::shared_ptr<Creature> leader = _game.viewedCreature();
     if (!leader) {
         return;
     }
@@ -312,6 +312,7 @@ void ActionBar::handleMouseButtonDown(size_t slotIndex) {
         }
         return;
     }
+    if (!_game.party().canPlayerLead(*leader)) return;
     // Every entry runs inside the bar's wrapper. Out of combat mode it first
     // drops the leader's pending round entries; when the entry is done and
     // combat mode is still off, it clears the leader's actions, before the
@@ -432,7 +433,7 @@ void ActionBar::selectPartyItemTarget(const std::shared_ptr<Creature> &leader, c
 void ActionBar::usePartyItemOn(int memberIndex) {
     PartyItemTarget target = std::move(*_partyItemTarget);
     cancelPartyItemTarget();
-    std::shared_ptr<Creature> leader = _game.party().getLeader();
+    std::shared_ptr<Creature> leader = _game.viewedCreature();
     std::shared_ptr<Creature> member = _game.party().getMember(memberIndex);
     // An item used up meanwhile is no longer there to use.
     if (!target.item->isRuntimeLive() || !canUseItem(*member, *target.item, true)) {
@@ -545,7 +546,7 @@ void ActionBar::showCurrentSelection(Slot &guiSlot, const Creature &leader) cons
 
 void ActionBar::update(float dt) {
     _feedback.update(dt);
-    std::shared_ptr<Creature> leader = _game.party().getLeader();
+    std::shared_ptr<Creature> leader = _game.viewedCreature();
     // With no one leading the menus are not filled.
     if (!leader) {
         return;

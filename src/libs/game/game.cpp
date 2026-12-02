@@ -1906,6 +1906,7 @@ void Game::update(float frameTime) {
 
 void Game::updateFrame(float frameTime) {
     ++_frameCount;
+    pollCoopPreparation(); // file workers finish on the main thread, even in menus/movies
     updatePad(frameTime);
     // Last frame's blend is presentation only: gone before anything else runs.
     scene::interp::restore();
@@ -3066,6 +3067,7 @@ bool Game::loadPreparedModule(
                     _services.resource.director.commitModuleLoad(
                         std::move(prepared.resources));
                 }
+                _coopScriptAnalysisCache.reset();
 
                 // Resource publication is the only fallible destination commit.
                 // Adopt the frozen source snapshot only after it succeeds, so a
@@ -3475,6 +3477,10 @@ void Game::retireRuntimeSession() {
     _nextObjectId = kFirstRuntimeObjectId;
     _effectIds.reset();
     _worldTimeMilliseconds = 0;
+    _noClickDay = 0;
+    _noClickTime = 0;
+    _noClickMilliseconds = 0;
+    _coopScriptAnalysisCache.reset();
     _minutesPerHour = kDefaultMinutesPerHour;
     _worldTimeFraction = 0.0;
     _worldClockSample.reset();
@@ -3511,6 +3517,7 @@ void Game::resetGame() {
         finishTutorialWindow(false);
     }
     retireRuntimeSession();
+    if (_coop && _coop->isHost()) _coop->restorePartyPreferences({});
 
     _quitRequested = false;
     _globalStrings.clear();
@@ -3638,6 +3645,7 @@ bool Game::loadGame(const resource::SaveSlotDescriptor &slot) {
         }
         resetGame();
         _services.resource.director.commitGameLoad(std::move(prepared.session));
+        restoreCoopLootFromSave();
         return restoreSaveLoad(std::move(prepared));
     } catch (const std::exception &e) {
         // Past the commit boundary the previous session no longer exists and
@@ -5251,7 +5259,7 @@ void Game::toggleLeaderAutoCombat() {
         }
         return;
     }
-    if (auto leader = _party.getLeader()) {
+    if (auto leader = _party.getLeader(); leader && _party.canPlayerLead(*leader)) {
         setAutoCombat(*leader, !leader->autoCombat());
     }
 }
@@ -5298,6 +5306,7 @@ bool Game::isRuntimeObjectAttachable(const Object &object) const {
 
 Game::~Game() {
     // Take back the obstruction test given to the audio mixer, which calls into the game.
+    shutdownCoopPreparation();
     _services.audio.mixer.setObstructionTest({});
     // An object owns its queued actions and an action can own its target, so
     // an object that converses with itself (or two that target each other) is

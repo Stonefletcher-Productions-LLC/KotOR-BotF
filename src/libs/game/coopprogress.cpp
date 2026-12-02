@@ -20,6 +20,7 @@
 #include "reone/game/d20/prestige.h"
 #include "reone/game/d20/spells.h"
 #include "reone/game/game.h"
+#include "reone/game/coopreplication.h"
 #include "reone/game/object/creature.h"
 #include "reone/game/object/item.h"
 #include "reone/resource/k2merge.h"
@@ -376,7 +377,7 @@ CharacterSheet coopCharacterSheet(const Creature &creature, bool levelUpAllowed)
         if (!item || slot < 0 || slot > 255 || sheet.equipment.size() >= kMaxSheetEquipment) {
             continue;
         }
-        auto resref = boost::to_lower_copy(item->blueprintResRef());
+        auto resref = coopItemResRef(*item);
         if (resref.empty() || resref.size() > 16) {
             continue;
         }
@@ -412,7 +413,7 @@ void applyCoopCharacterSheet(Game &game, Creature &creature, const CharacterShee
     for (const auto &entry : sheet.equipment) {
         slots.insert(entry.slot);
         auto have = creature.getEquippedItem(entry.slot);
-        if (have && boost::iequals(have->blueprintResRef(), entry.resref)) {
+        if (have && boost::iequals(coopItemResRef(*have), entry.resref)) {
             continue;
         }
         if (have) {

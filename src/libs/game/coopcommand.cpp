@@ -56,6 +56,24 @@ namespace reone {
 
 namespace game {
 
+// Resource names are local to a Game and its current module, not process-wide.
+// Kept opaque in Game so classification details do not enter its public API.
+struct CoopScriptAnalysisCache {
+    std::map<std::string, bool> dialogOffers;
+    std::map<std::string, bool> screens;
+    std::map<std::string, CoopBench> benches;
+    std::map<std::string, bool> scenes;
+    std::map<std::string, std::set<std::string>> tags;
+    std::map<std::string, bool> story;
+};
+
+CoopScriptAnalysisCache &coopScriptAnalysisCache(Game &game) {
+    if (!game._coopScriptAnalysisCache) {
+        game._coopScriptAnalysisCache = std::make_shared<CoopScriptAnalysisCache>();
+    }
+    return *game._coopScriptAnalysisCache;
+}
+
 namespace {
 
 /** Screens on which the world runs and a player may act (menus do not pause co-op). */
@@ -750,7 +768,7 @@ bool coopDialogOffersStoreOrMinigame(Game &game, const std::string &dialogResRef
     static constexpr int kOpenStore = 378;
     static constexpr int kPlayPazaak = 364;
     static constexpr int kStartNewModule = 509;
-    static std::map<std::string, bool> cache;
+    auto &cache = coopScriptAnalysisCache(game).dialogOffers;
     if (dialogResRef.empty()) {
         return false;
     }
@@ -920,7 +938,7 @@ bool coopDialogReachesOffer(Game &game, const Object &npc, OfferKind kind) {
 }
 
 bool coopScriptOpensScreen(Game &game, const std::string &script) {
-    static std::map<std::string, bool> cache;
+    auto &cache = coopScriptAnalysisCache(game).screens;
     auto key = boost::to_lower_copy(script);
     auto cached = cache.find(key);
     if (cached != cache.end()) {
@@ -950,7 +968,7 @@ bool coopScriptOpensScreen(Game &game, const std::string &script) {
 }
 
 CoopBench coopScriptBench(Game &game, const std::string &script) {
-    static std::map<std::string, CoopBench> cache;
+    auto &cache = coopScriptAnalysisCache(game).benches;
     auto key = boost::to_lower_copy(script);
     auto cached = cache.find(key);
     if (cached != cache.end()) {
@@ -992,7 +1010,7 @@ bool coopPersonalConversation(Game &game) {
 namespace {
 
 bool scriptStartsScene(Game &game, const std::string &script, int depth) {
-    static std::map<std::string, bool> cache;
+    auto &cache = coopScriptAnalysisCache(game).scenes;
     auto key = boost::to_lower_copy(script);
     if (key.empty() || depth > 3) {
         return false;
@@ -1092,7 +1110,7 @@ bool coopScriptStartsScene(Game &game, const std::string &script) {
 }
 
 bool coopScriptNamesTag(Game &game, const std::string &script, const std::string &tag) {
-    static std::map<std::string, std::set<std::string>> cache;
+    auto &cache = coopScriptAnalysisCache(game).tags;
     auto key = boost::to_lower_copy(script);
     auto want = boost::to_lower_copy(tag);
     if (key.empty() || want.empty()) {
@@ -1145,7 +1163,7 @@ bool coopScriptChangesStory(Game &game, const std::string &script) {
         "ActionCastSpellAtLocation", "ActionAttack", "SetIsDestroyable", "SetMinOneHP", "SetMaxHitPoints",
         "ChangeObjectAppearance", "AddBonusForcePoints", "SetPlayerRestrictMode", "SetSoloMode", "PlayMovie",
         "ShowGalaxyMap", "SetFacing", "JumpToLocation", "JumpToObject", "ActionJumpToObject", "ActionJumpToLocation"};
-    static std::map<std::string, bool> cache;
+    auto &cache = coopScriptAnalysisCache(game).story;
     auto key = boost::to_lower_copy(script);
     if (key.empty()) {
         return false;

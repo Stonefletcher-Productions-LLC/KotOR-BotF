@@ -239,6 +239,7 @@ private:
     std::uint32_t _hostileScanElapsed {0};
     std::uint32_t _safeElapsed {0};
 };
+struct CoopScriptAnalysisCache;
 
 enum class ModuleLoadContext {
     FreshModule,
@@ -260,6 +261,8 @@ struct SerializedScriptSituation;
 class SavedScriptContinuation;
 class ModuleSnapshotBuilder;
 class CoopSession;
+class CoopPreparation;
+struct CoopPreparedFiles;
 struct CoopLaunch;
 
 /**
@@ -412,13 +415,20 @@ public:
     /**
      * Co-op from the menus (eval/spec/coop_online.md): what every session
      * this engine starts shares (install paths, the join-code service, the
-     * player name, test settings), then Host and Join. Both return false
-     * with error set when the session cannot start; nothing is left open.
+     * player name, test settings), then Host and Join. A true result accepts
+     * asynchronous file preparation, not an established session. Poll startup
+     * status while frames continue; errors are reported on the main thread.
      */
     void setCoopDefaults(const CoopLaunch &launch);
     const CoopLaunch &coopDefaults() const;
     bool startCoopHost(std::string &error, const std::string &mode = std::string());
     bool startCoopJoin(const std::string &codeOrAddress, std::string &error);
+    bool beginCoopSession(const CoopLaunch &launch, std::string &error);
+    bool coopPreparing() const { return static_cast<bool>(_coopPreparation); }
+    std::string coopPreparationText() const;
+    const std::string &coopPreparationError() const { return _coopPreparationError; }
+    void pollCoopPreparation();
+    void shutdownCoopPreparation();
     /** Leave co-op: the session closes (a client's world goes back to the main menu). */
     void endCoopSession();
     /**
@@ -599,6 +609,10 @@ public:
 
     OptionsView &options() { return _options; }
     const OptionsView &options() const { return _options; }
+    /** Camera/HUD subject; client hub leases do not change the story party. */
+    std::shared_ptr<Creature> viewedCreature() const;
+    std::shared_ptr<Creature> viewedPartyMember(int index) const;
+
     Party &party() { return _party; }
     const Party &party() const { return _party; }
     Combat &combat() { return _combat; }
@@ -2535,6 +2549,8 @@ private:
     friend class Object;
     friend class CoopSession;
     friend class Store;
+    friend CoopScriptAnalysisCache &coopScriptAnalysisCache(Game &);
+    friend std::shared_ptr<CoopSession> startCoopSession(Game &, const CoopLaunch &, std::string &);
     friend class TestGameModule;
     friend class ModuleSnapshotBuilder;
     friend class SaveWideSnapshotBuilder;
@@ -2924,6 +2940,12 @@ private:
     // Co-op (coopgame.cpp)
     std::shared_ptr<CoopSession> _coop;
     std::shared_ptr<CoopLaunch> _coopDefaults; // shared: CoopLaunch is incomplete here
+    std::shared_ptr<CoopPreparation> _coopPreparation;
+    std::shared_ptr<CoopLaunch> _coopPendingLaunch;
+    std::shared_ptr<CoopPreparedFiles> _coopPreparedFiles;
+    std::shared_ptr<CoopScriptAnalysisCache> _coopScriptAnalysisCache;
+    std::string _coopPreparationError;
+    std::chrono::steady_clock::time_point _coopPreparationStarted;
     std::shared_ptr<std::ofstream> _coopRecord;
     double _coopRecordClock {0.0};
     double _coopRecordNext {0.0};

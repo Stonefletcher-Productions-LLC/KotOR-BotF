@@ -377,8 +377,10 @@ void HUD::addAutoCombatButton() {
         _k1Controls->build(
             firstSlot ? firstSlot->authoredExtent() : K1HUDControls::defaultFirstQuickSlot(),
             [this]() {
-                if (auto leader = _game.party().getLeader()) {
-                    requestWeaponSwitch(_game, *leader);
+                if (auto leader = _game.viewedCreature()) {
+                    if (auto *coop = _game.coop(); (coop && coop->isClient()) || _game.party().canPlayerLead(*leader)) {
+                        requestWeaponSwitch(_game, *leader);
+                    }
                 }
             },
             [this]() {
@@ -416,7 +418,7 @@ void HUD::refreshAutoCombatButton(bool visible) {
         return;
     }
     _autoCombatButton->setVisible(visible);
-    auto leader = _game.party().getLeader();
+    auto leader = _game.viewedCreature();
     bool on = leader && leader->autoCombat();
     // Lit while on, dimmed while off.
     _autoCombatButton->setTextColor(on ? glm::vec3(0.4f, 1.0f, 0.4f) : glm::vec3(0.6f, 0.6f, 0.6f));
@@ -605,8 +607,10 @@ void HUD::onGUILoaded() {
     // The weapon swap queues through the leader's combat round; a co-op
     // client asks the host (requestWeaponSwitch).
     setOnClick(_controls.BTN_SWAPWEAPONS, [this]() {
-        if (auto leader = _game.party().getLeader()) {
-            requestWeaponSwitch(_game, *leader);
+        if (auto leader = _game.viewedCreature()) {
+            if (auto *coop = _game.coop(); (coop && coop->isClient()) || _game.party().canPlayerLead(*leader)) {
+                requestWeaponSwitch(_game, *leader);
+            }
         }
     });
     // Clear All leaves combat mode and clears the leader's actions, which one
@@ -619,8 +623,8 @@ void HUD::onGUILoaded() {
             coop->submitRequest(net::CommandType::Cancel, 0, 1);
             return;
         }
-        const auto leader = _game.party().getLeader();
-        if (!leader) {
+        const auto leader = _game.viewedCreature();
+        if (!leader || !_game.party().canPlayerLead(*leader)) {
             return;
         }
         leader->setPartyCombatMode(false);
@@ -633,7 +637,8 @@ void HUD::onGUILoaded() {
             coop->submitRequest(net::CommandType::Cancel, 0, 2); // the host clears it
             return;
         }
-        _game.clearOneAction();
+        const auto leader = _game.viewedCreature();
+        if (leader && _game.party().canPlayerLead(*leader)) _game.clearOneAction();
     };
     setOnClick(_controls.BTN_CLEARONE, clearOne);
     setOnClick(_controls.BTN_CLEARONE2, clearOne);
@@ -656,7 +661,7 @@ void HUD::onGUILoaded() {
         }
         // The controlled character's portrait opens the character sheet
         // while a level-up is due, the equipment otherwise.
-        const bool levelUp = _game.party().getLeader()->isLevelUpPending();
+        const bool levelUp = _game.viewedCreature()->isLevelUpPending();
         _game.openInGameMenu(levelUp ? InGameMenuTab::Character : InGameMenuTab::Equipment);
     });
     // Otherwise a member who is down cannot take control. The player's
@@ -719,6 +724,9 @@ void HUD::loadNoticeBox() {
 }
 
 std::optional<int> HUD::portraitMemberIndex(int portrait) const {
+    if (const auto *coop = _game.coop(); coop && coop->isClient() && coop->ordinaryHub()) {
+        return portrait == 0 && _game.viewedCreature() ? std::optional<int>(0) : std::nullopt;
+    }
     const Party &party = _game.party();
     int index = portrait;
     if (party.getSize() == 2 && portrait > 0) {
@@ -918,7 +926,7 @@ void HUD::presentAlignmentShift(const StatusSummaryBatch &batch) {
         return;
     }
     _services.game.guiSounds.play(_services.game.guiSounds.getAlignmentShift(light > dark));
-    auto leader = _game.party().getLeader();
+    auto leader = _game.viewedCreature();
     if (!leader->isPlayerCreated()) {
         return;
     }
@@ -1122,7 +1130,7 @@ void HUD::updatePartyPortraits() {
 
     for (int i = 0; i < 3; ++i) {
         auto memberIndex = portraitMemberIndex(i);
-        std::shared_ptr<Creature> member(memberIndex ? party.getMember(*memberIndex) : nullptr);
+        std::shared_ptr<Creature> member(memberIndex ? _game.viewedPartyMember(*memberIndex) : nullptr);
         if (member) {
             show(charLabels[i], true);
             if (charLabels[i]) {
@@ -1241,7 +1249,7 @@ void HUD::update(float dt) {
     // With no one under control there is no combat mode to show. A co-op
     // client's creature fights on the host: its combat state is the
     // replicated one, so the combat box (Cancel Combat, clear) shows for it.
-    auto leader = party.getLeader();
+    auto leader = _game.viewedCreature();
     bool inCombat = leader && leader->partyCombatMode();
     if (auto *coop = _game.coop(); coop && coop->isClient() && leader) {
         inCombat = inCombat || coop->clientInCombat(leader->id());
@@ -1357,7 +1365,7 @@ std::optional<TransitionPortal> HUD::currentTransitionCandidate() const {
     if (!module || !module->area()) {
         return std::nullopt;
     }
-    auto leader = _game.party().getLeader();
+    auto leader = _game.viewedCreature();
     if (!leader) {
         return std::nullopt;
     }
@@ -1487,7 +1495,7 @@ void HUD::addK1StealthToggle() {
 }
 
 bool HUD::stealthToggleAvailable() const {
-    auto leader = _game.party().getLeader();
+    auto leader = _game.viewedCreature();
     if (!leader) {
         return false;
     }
@@ -1516,11 +1524,11 @@ static void syncToggle(const std::shared_ptr<ToggleButton> &toggle, bool visible
 }
 
 void HUD::updateModeToggles() {
-    const bool present = _game.party().getLeader() != nullptr;
+    const bool present = _game.viewedCreature() != nullptr;
     syncToggle(_controls.TB_PAUSE, present, _game.isPaused());
     syncToggle(_controls.TB_SOLO, present && soloToggleAvailable() && _game.party().companionCount() > 0,
                _game.party().isSoloMode());
-    auto leader = _game.party().getLeader();
+    auto leader = _game.viewedCreature();
     // The K1 stealth toggle we add to layouts without one follows k1_hud_parity.
     const bool stealthShown = !_k1StealthAdded || _game.contentToggles().k1HudParity;
     syncToggle(_controls.TB_STEALTH, present && stealthShown && stealthToggleAvailable(), leader && leader->isStealthed());
@@ -1626,7 +1634,7 @@ void HUD::updateCombatMessage(float dt) {
 
 void HUD::toggleCombat(bool enabled) {
     // The auto-combat toggle is usable out of combat too (owner, playtest 3).
-    refreshAutoCombatButton(_game.party().getLeader() != nullptr);
+    refreshAutoCombatButton(_game.viewedCreature() != nullptr);
     for (auto control : std::initializer_list<std::shared_ptr<Control>> {
              _controls.BTN_CLEARALL, _controls.BTN_CLEARONE, _controls.BTN_CLEARONE2,
              _controls.LBL_CMBTMODEMSG, _controls.LBL_CMBTMSGBG,
@@ -1644,7 +1652,7 @@ void HUD::toggleCombat(bool enabled) {
 }
 
 void HUD::refreshActionQueueItems() const {
-    const auto leader = _game.party().getLeader();
+    const auto leader = _game.viewedCreature();
     if (!leader) {
         return;
     }

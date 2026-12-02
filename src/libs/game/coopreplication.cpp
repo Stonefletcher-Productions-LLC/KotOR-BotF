@@ -23,13 +23,23 @@ namespace reone {
 
 namespace game {
 
+std::string coopItemResRef(const Item &item) {
+    auto ref = boost::to_lower_copy(item.blueprintResRef().empty() ? item.tag() : item.blueprintResRef());
+    if (ref.empty() || ref.size() > 16 || !std::all_of(ref.begin(), ref.end(), [](unsigned char c) {
+            return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_';
+        })) {
+        return {};
+    }
+    return ref;
+}
+
 namespace {
 
 std::string itemRef(const std::shared_ptr<Item> &item) {
     if (!item) {
         return std::string();
     }
-    return item->blueprintResRef().empty() ? item->tag() : item->blueprintResRef();
+    return coopItemResRef(*item);
 }
 
 int16_t clamp16(int value) {
@@ -180,6 +190,9 @@ EntityState CoopReplication::capture(const Object &object, const std::string &ke
     switch (object.type()) {
     case ObjectType::Creature: {
         auto &creature = static_cast<const Creature &>(object);
+        s.appearance = creature.appearance();
+        s.gender = static_cast<uint8_t>(creature.gender());
+        s.displayName = creature.name().substr(0, kMaxStringBytes);
         s.hp = clamp16(creature.currentHitPoints());
         s.maxHp = clamp16(creature.maxHitPoints());
         s.dead = creature.isDead();
@@ -264,6 +277,15 @@ bool CoopReplication::updateShownVisuals(Object &object, float dt) {
 }
 
 void CoopReplication::apply(Game &game, Object &object, const EntityState &state, uint16_t fields) {
+    if ((fields & kFieldIdentity) && object.type() == ObjectType::Creature && state.appearance >= 0) {
+        auto &creature = static_cast<Creature &>(object);
+        creature.setName(state.displayName);
+        creature.setGender(static_cast<Gender>(state.gender));
+        if (creature.appearance() != state.appearance) {
+            creature.setAppearance(state.appearance);
+            creature.loadAppearance();
+        }
+    }
     if (fields & kFieldPosition) {
         object.setPosition(glm::vec3(state.position.x, state.position.y, state.position.z));
     }

@@ -134,6 +134,9 @@ void CoopMenu::close() {
 }
 
 CoopMenu::View CoopMenu::currentView() {
+    if (_game.coopPreparing()) {
+        return View::Connecting;
+    }
     auto *coop = _game.coop();
     if (!coop) {
         return View::Idle;
@@ -222,7 +225,7 @@ std::string CoopMenu::hostText() {
         } else if (!player.companion.empty()) {
             text += " - " + player.companion;
         } else {
-            text += " - waiting for a companion";
+            text += " - spectating until a companion is available";
         }
     }
     if (_place == Place::MainMenu) {
@@ -232,10 +235,13 @@ std::string CoopMenu::hostText() {
 }
 
 std::string CoopMenu::connectingText() {
+    if (_game.coopPreparing()) {
+        return _game.coopPreparationText();
+    }
     auto *coop = _game.coop();
     switch (coop->joinProgress()) {
     case CoopSession::JoinProgress::Waiting:
-        return "Connected. Waiting for the host to accept you and for a free companion...";
+        return "Connected. Waiting for the host to admit you or start the campaign...";
     case CoopSession::JoinProgress::Reconnecting:
         return "Connection to the host lost. Reconnecting...";
     case CoopSession::JoinProgress::Joined:
@@ -257,25 +263,21 @@ void CoopMenu::refresh() {
     switch (view) {
     case View::Idle: {
         std::string text;
-        if (!_message.empty()) {
+        if (!_game.coopPreparationError().empty()) {
+            text = _game.coopPreparationError() + "\n\n";
+        } else if (!_message.empty()) {
             text = _message + "\n\n";
         }
         if (_place == Place::MainMenu) {
-            layout("idle-main-modes",
-                   {{"Host Story Mode", [this]() { host("story"); }},
-                    {"Host Free Mode", [this]() { host("free"); }},
-                    {"Join a game", [this]() { openEntry(); }}},
+            layout("idle-main-story",
+                   {{"Host campaign", [this]() { host("story"); }},
+                    {service ? "Join by code" : "Join by address", [this]() { openEntry(); }}},
                    "Back");
-            text += "Play the campaign together.\n\nStory Mode: friends play your companions (3 players).\n"
-                    "Free Mode: friends bring their own characters (8 players).\n\nHost: start a new game or load a save; your join code shows here and "
-                    "on the in-game Co-op page.\n\nJoin: type or paste the code your host gave you.";
+            text += "Play the campaign together.\n\nFriends play your companions.\n\n" +
+                    (service ? std::string("Host a new or saved game, then share its join code.") : std::string("Host a new or saved game. Friends join your address on UDP port 27015."));
         } else {
-            layout("idle-game", {{"Host this game", [this]() { host(); }}}, "Close");
-            text += "Let friends join this game. You get a join code to give them.";
-        }
-        if (!service) {
-            text += "\n\nNo co-op service is set up (coop-server in reone.cfg): hosting listens on UDP port 27015, "
-                    "and Join takes an ip:port.";
+            layout("idle-game", {{"Host this game", [this]() { host("story"); }}}, "Close");
+            text += service ? "Host this campaign, then share its join code." : "Host this campaign. Friends join your address on UDP port 27015.";
         }
         showText(text);
         break;
@@ -322,7 +324,8 @@ void CoopMenu::refresh() {
         break;
     case View::Playing:
         layout("client-game-" + std::string(_game.coopNameTags() ? "tags" : "notags"), {nameTagsButton(), {"Leave the game", [this]() { leave(); }}}, "Close");
-        showText("You are playing in the host's game. Leave the game to go back to the main menu.");
+        showText(_game.coop()->controlledHostId() ? "You control a companion in the host's party."
+                                                 : "You are spectating. You will take control when a companion becomes available.");
         break;
     }
 }

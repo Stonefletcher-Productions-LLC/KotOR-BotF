@@ -589,6 +589,12 @@ SaveResult Game::publishSave(
     try {
         package.loosePassthrough = currentLooseSavePassthrough();
         if (_coop && _coop->isHost()) {
+            auto preferences = _coop->serializePartyPreferences();
+            if (!preferences.empty()) {
+                package.loosePassthrough[CoopSession::kPartyPreferencesFile] = ByteBuffer(preferences.begin(), preferences.end());
+            } else {
+                package.loosePassthrough.erase(CoopSession::kPartyPreferencesFile);
+            }
             // The host's loot ledger travels with the save; an empty one writes nothing.
             if (_coop->lootLedger().size() > 0) {
                 auto text = _coop->lootLedger().serialize();

@@ -69,6 +69,31 @@ OdysseyResourceRoots defaultOdysseyResourceRoots(const std::filesystem::path &ga
     return roots;
 }
 
+std::string unsupportedCoopResourceRoot(GameID game, const std::filesystem::path &gamePath,
+                                        const OdysseyResourceRoots &roots) {
+    if (roots.nwmFiles) {
+        std::error_code rootError, gameError;
+        auto configured = roots.nwmFiles->lexically_normal();
+        if (configured.filename().empty()) configured = configured.parent_path();
+        auto parent = std::filesystem::weakly_canonical(configured.parent_path(), rootError);
+        auto install = std::filesystem::weakly_canonical(gamePath, gameError);
+        if (rootError || gameError || parent != install ||
+            !boost::iequals(configured.filename().string(), "nwm")) {
+            return "nwmFiles uses a nonstandard resource root";
+        }
+    }
+    for (std::size_t i = 0; i < roots.livePackages.size(); ++i) {
+        if (roots.livePackages[i]) {
+            return "live package " + std::to_string(i + 1) + " is outside co-op fingerprint coverage";
+        }
+    }
+    // These roots are ignored by K1's director; reject only an active override.
+    if (game == GameID::TSL && !roots.k2OverrideRoots.empty()) {
+        return "configured K2 override roots are outside co-op fingerprint coverage";
+    }
+    return {};
+}
+
 void loadLiveTalkTables(Strings &strings, const OdysseyResourceRoots &roots) {
     for (std::size_t i = 0; i < roots.livePackages.size(); ++i) {
         if (!roots.livePackages[i]) {

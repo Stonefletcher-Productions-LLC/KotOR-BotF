@@ -55,7 +55,7 @@ std::vector<ContainerItem> containerItems(const Object &container) {
         }
         ContainerItem entry;
         entry.id = item->id();
-        entry.resref = boost::to_lower_copy(item->blueprintResRef());
+        entry.resref = coopItemResRef(*item);
         entry.tag = item->tag().substr(0, kMaxStringBytes);
         entry.stack = static_cast<uint16_t>(std::clamp(item->stackSize(), 1, 65535));
         if (entry.resref.empty() || entry.resref.size() > 16) {
@@ -138,7 +138,7 @@ CommandReject CoopSession::hostSessionCommand(HostClient &client, const Command 
     }
     switch (command.type) {
     case CommandType::Ready:
-        if (!_ready.active()) {
+        if (!_ready.active() || command.target != _ready.id()) {
             return CommandReject::NoReadyCheck;
         }
         if (command.param != 0 && command.param != 1) {
@@ -244,23 +244,48 @@ CommandReject CoopSession::hostSessionCommand(HostClient &client, const Command 
     }
 
     case CommandType::PickSlot: {
-        // Pick again (design, "Lost companion"): a free companion by tag.
+        // An approved spectator may choose proven native crew in a legacy hub
+        // save with no ownership metadata. The tag selects a unique object;
+        // explicit roster provenance still supplies the authority.
+        if (!hostApproved(client)) return CommandReject::NoSlot;
         auto &party = _game.party();
-        for (const auto &member : party.members()) {
-            if (member.npc == kNpcPlayer || !member.creature || !boost::iequals(member.creature->tag(), command.item)) {
-                continue;
+        std::shared_ptr<Creature> selected;
+        int selectedNpc = -1;
+        if (ordinaryHub()) {
+            for (const auto &object : _game.module()->area()->objects()) {
+                auto creature = std::dynamic_pointer_cast<Creature>(object);
+                if (!creature || !boost::iequals(creature->tag(), command.item)) continue;
+                if (selected) return CommandReject::TargetInvalid;
+                selected = creature;
+                auto identity = party.rosterIdentity(*creature);
+                if (identity && identity->kind == RosterKind::Npc) selectedNpc = identity->slot;
             }
-            if (isPlayerControlled(member.creature->id()) || isReservedForOther(member.creature->tag(), client)) {
-                return CommandReject::TargetInvalid;
+        } else {
+            for (const auto &member : party.members()) {
+                if (!hostEligibleCompanion(member.npc, member.creature) || !boost::iequals(member.creature->tag(), command.item)) continue;
+                if (selected) return CommandReject::TargetInvalid;
+                selected = member.creature;
+                selectedNpc = member.npc;
             }
-            client.preferredTag = member.creature->tag();
-            client.slot = SlotAssign();
-            client.slot.status = SlotStatus::Released;
-            client.slotRequested = true;
-            hostUpdateSlots();
-            return CommandReject::None;
         }
-        return CommandReject::TargetInvalid;
+        if (!hostEligibleCompanion(selectedNpc, selected)) return CommandReject::TargetInvalid;
+        if (hostControlledId(client) == selected->id()) return CommandReject::None;
+        if (isPlayerControlled(selected->id()) || isReservedForOther(selected->tag(), client)) return CommandReject::TargetInvalid;
+        for (const auto &[connection, other] : _clients) {
+            if (connection == client.connection || !other.welcomed || !hostApproved(other)) continue;
+            auto remembered = _partyPreferences.find(other.name);
+            if (remembered != _partyPreferences.end() && remembered->second == selectedNpc) return CommandReject::TargetInvalid;
+        }
+        if (client.steerApplied && client.slot.creatureId) {
+            if (auto old = _game.getObjectById<Creature>(client.slot.creatureId)) old->setMovementType(Creature::MovementType::None);
+        }
+        _partyPreferences[client.name] = selectedNpc;
+        client.preferredTag = selected->tag();
+        client.slot = SlotAssign();
+        client.slot.status = SlotStatus::Released;
+        client.slotRequested = true;
+        hostUpdateSlots();
+        return CommandReject::None;
     }
 
     case CommandType::ReturnTrip: {
@@ -309,9 +334,12 @@ void CoopSession::hostCarryOutUse(HostClient &client, const Command &command, co
         // container screen. The host's screen stays as it is.
         actor->clearAllActions();
         auto action = _game.newAction<OpenContainerAction>(target);
+        action->setUserAction(true);
         uint32_t clientId = client.clientId;
         uint32_t actorId = actor->id();
-        action->setOnReached([this, clientId, actorId](const std::shared_ptr<Object> &container) {
+        uint32_t generation = _generation;
+        action->setOnReached([this, clientId, actorId, generation](const std::shared_ptr<Object> &container) {
+            if (generation != _generation) return;
             hostOpenContainer(clientId, container, actorId);
         });
         actor->addAction(std::move(action));
@@ -335,7 +363,9 @@ void CoopSession::hostCarryOutUse(HostClient &client, const Command &command, co
         // arrival a shut, locked door runs its fail-to-open; otherwise this
         // client's ready check starts.
         uint32_t clientId = client.clientId;
-        auto arrive = [this, clientId](const std::shared_ptr<Door> &door, Creature &creature) {
+        uint32_t generation = _generation;
+        auto arrive = [this, clientId, generation](const std::shared_ptr<Door> &door, Creature &creature) {
+            if (generation != _generation) return;
             if (!door->isRuntimeLive() || !door->isAreaExit()) {
                 return;
             }
@@ -382,6 +412,9 @@ void CoopSession::hostOpenContainer(uint32_t clientId, const std::shared_ptr<Obj
         return;
     }
     auto &client = it->second;
+    if (!actor || hostControlledId(client) != actor) {
+        return; // ownership changed while the click was walking to the container
+    }
     if (auto placeable = std::dynamic_pointer_cast<Placeable>(container)) {
         // What the container screen does on the host: OnOpen generates loot.
         placeable->openContainer(actor);
@@ -484,7 +517,7 @@ void CoopSession::hostCaptureLoot(const Object &container) {
             entry.credits = stored.credits;
             if (entry.plot) {
                 for (const auto &item : container.items()) {
-                    if (item && !used.count(item->id()) && boost::to_lower_copy(item->blueprintResRef()) == entry.resref) {
+                    if (item && !used.count(item->id()) && coopItemResRef(*item) == entry.resref) {
                         entry.item = item->id();
                         used.insert(entry.item);
                         break;
@@ -501,7 +534,7 @@ void CoopSession::hostCaptureLoot(const Object &container) {
         }
         LootEntry entry;
         entry.item = item->id();
-        entry.resref = boost::to_lower_copy(item->blueprintResRef());
+        entry.resref = coopItemResRef(*item);
         entry.tag = item->tag().substr(0, kMaxStringBytes);
         entry.stack = static_cast<uint16_t>(std::clamp(item->stackSize(), 1, 65535));
         entry.plot = item->plotFlag();
@@ -876,7 +909,7 @@ bool CoopSession::answerReady(bool ready) {
         return false;
     }
     _clientReadyAnswered = true;
-    return submitRequest(CommandType::Ready, 0, ready ? 1 : 0) != 0;
+    return submitRequest(CommandType::Ready, _clientReady.id, ready ? 1 : 0) != 0;
 }
 
 bool CoopSession::forceTransition() {

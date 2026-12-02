@@ -740,3 +740,27 @@ TEST(Variable, a_copied_tag_string_stays_a_tag) {
     EXPECT_TRUE(assigned.caseless);
     EXPECT_FALSE(Variable::ofString("HK47").caseless);
 }
+
+TEST(VirtualMachine, returned_vector_can_be_passed_directly_to_another_routine) {
+    auto program = std::make_shared<ScriptProgram>("vector_return_chain");
+    program->add(Instruction::newACTION(0, 0));
+    program->add(Instruction::newACTION(1, 1));
+    auto source = std::make_shared<MockRoutine>(
+        "Position", VariableType::Vector, Variable::ofVector(glm::vec3(15.34f, 20.5f, -1.27f)),
+        std::vector<VariableType> {});
+    auto sink = std::make_shared<MockRoutine>(
+        "Move", VariableType::Void, Variable::ofNull(),
+        std::vector<VariableType> {VariableType::Vector});
+    MockRoutines routines;
+    EXPECT_CALL(routines, get(0)).WillOnce(ReturnRef(*source));
+    EXPECT_CALL(routines, get(1)).WillOnce(ReturnRef(*sink));
+    auto context = std::make_unique<ExecutionContext>();
+    context->routines = &routines;
+    VirtualMachine machine(program, std::move(context));
+    machine.run();
+    ASSERT_EQ(1u, sink->invokeInvocations().size());
+    const auto &position = std::get<0>(sink->invokeInvocations()[0])[0].vecValue;
+    EXPECT_FLOAT_EQ(15.34f, position.x);
+    EXPECT_FLOAT_EQ(20.5f, position.y);
+    EXPECT_FLOAT_EQ(-1.27f, position.z);
+}
