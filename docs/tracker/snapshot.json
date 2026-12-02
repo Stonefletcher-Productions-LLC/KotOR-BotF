@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "repository": "stonefletcher/KotOR-BotF",
-  "generatedAt": "2026-12-02T20:17:41.568Z",
+  "generatedAt": "2026-12-02T20:29:32.565Z",
   "source": "GitHub Actions snapshot",
   "baselineAccepted": false,
   "acceptedRevision": null,
@@ -778,17 +778,17 @@
     },
     {
       "number": 40,
-      "title": "Evaluate modawan/reone as an ongoing engine upstream",
+      "title": "Trial migration to active McChaffeeFAF/reone coop/next upstream",
       "state": "open",
       "url": "https://github.com/stonefletcher/KotOR-BotF/issues/40",
       "labels": [
         "enhancement"
       ],
-      "updatedAt": "2026-12-02T20:16:07Z",
+      "updatedAt": "2026-12-02T20:29:19Z",
       "closedAt": null,
       "checklist": {
-        "done": 0,
-        "total": 4
+        "done": 2,
+        "total": 8
       }
     }
   ]
