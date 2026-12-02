@@ -6,7 +6,7 @@
   "baselineAccepted": false,
   "acceptedRevision": null,
   "acceptedManifest": null,
-  "evidenceUpdatedAt": "2026-12-02T14:55:24Z",
+  "evidenceUpdatedAt": "2026-12-02T15:48:40Z",
   "summary": "Baseline validation covers three humans controlling the protagonist and two real companions. Local three-process checkpoints and a separate two-PC LAN movement/reconnect checkpoint passed. Full campaign, mod compatibility, internet play and three physical peers remain open. Four-character play is deferred.",
   "gates": [
     {
@@ -16,7 +16,8 @@
       "issues": [
         2,
         3,
-        10
+        10,
+        31
       ],
       "detail": "p16 passed opening through normal Endar combat, K1CP bridge scene, level-up and Trask departure; both clients reached end_m01ab. Final p17 retest remains."
     },
@@ -25,7 +26,8 @@
       "name": "Three-player real companions",
       "state": "test-pending",
       "issues": [
-        25
+        25,
+        30
       ],
       "detail": "Five local scenarios passed on 34d0be6. Guests shared Carth and Canderous, retained ownership after reload, spectated before recruitment, and exactly one took Trask. Both spectated after loading a post-Trask save. Physical peers and hub transitions remain open."
     },
@@ -79,6 +81,12 @@
     }
   ],
   "receipts": [
+    {
+      "title": "Both guest roles clear during the opening movie",
+      "issue": 31,
+      "state": "verified",
+      "detail": "On 28ba01c a host started a new campaign with two assigned guests. The local guest released Canderous and followed the protagonist. A guest on a second PC released Carth and reported spectator in the new area while the host was still playing the opening movie."
+    },
     {
       "title": "Host-only conversation triggers across game sessions",
       "state": "verified",
