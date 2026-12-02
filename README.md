@@ -9,10 +9,19 @@
 Stonefletcher Productions' development fork of
 [McChaffeeFAF's KotOR Co-op](https://github.com/McChaffeeFAF/kotor-coop),
 powered by the open-source [reone engine](https://github.com/seedhartha/reone).
-The engine reads your own installed copy of *Star Wars: Knights of the Old Republic*
-and adds host-authoritative online co-op. Our focus is making that experience
-reliable with the recorded mod setup, then building a separate two-player mode
-with one companion each.
+The engine reads your installed copy of *Star Wars: Knights of the Old Republic*.
+Bonds of the Force is designed for campaign co-op with two or three people.
+
+| Players | Planned active party | Who controls whom |
+| --- | --- | --- |
+| Two | Four characters | The host controls the protagonist and one companion. The guest controls two recruited companions. Each player can switch within their pair. |
+| Three | Three characters | The host controls the protagonist. Each guest takes control of one existing story companion. |
+
+Both layouts use the campaign's actual companions, with their quest identities,
+dialogue and equipment. The host chooses story replies. During a forced solo scene
+or before enough companions join, guests without an eligible character spectate
+until control can resume. The planned four-character layout follows acceptance of
+the modded baseline. Eight-player Free Mode is outside the fork's design.
 
 **Development alpha / Unreleased source changes / GPL-3.0**
 
@@ -102,7 +111,7 @@ instead.
   no port forwarding is needed.
 - When someone connects, the host gets an **Accept / Decline** prompt.
 
-**Story Mode** takes up to 3 players: the host plays the main character and friends take
+In the **upstream v0.5.2 package**, Story Mode takes up to 3 players: the host plays the main character and friends take
 over companions. **Free Mode** takes up to 8 players, each with their own character.
 
 ## Known issues
