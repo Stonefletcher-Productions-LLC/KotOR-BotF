@@ -489,8 +489,10 @@ void executeCoopCommand(Game &game, const net::Command &command, const CoopComma
         }
         // As a player click: drop what the creature was doing, then walk.
         actor->clearAllActions();
-        actor->addAction(game.newAction<MoveToLocationAction>(
-            std::make_shared<Location>(point, actor->getFacing()), command.run));
+        auto action = game.newAction<MoveToLocationAction>(
+            std::make_shared<Location>(point, actor->getFacing()), command.run);
+        action->setUserAction(true);
+        actor->addAction(std::move(action));
         break;
     }
 
@@ -510,7 +512,9 @@ void executeCoopCommand(Game &game, const net::Command &command, const CoopComma
         if (auto door = std::dynamic_pointer_cast<Door>(targets.target)) {
             if (!door->isOpen()) {
                 actor->clearAllActions();
-                actor->addAction(game.newAction<OpenDoorAction>(door));
+                auto action = game.newAction<OpenDoorAction>(door);
+                action->setUserAction(true);
+                actor->addAction(std::move(action));
             }
             break;
         }

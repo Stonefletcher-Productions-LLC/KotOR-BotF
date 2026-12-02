@@ -6104,6 +6104,79 @@ TEST_F(CoopHostileTest, hub_legacy_save_explicit_selection_requires_approval_ide
     EXPECT_EQ((std::vector<int> {0}), _session->hubDeparturePreferences());
 }
 
+TEST_F(CoopHostileTest, hub_guest_move_reaches_destination_without_releasing_its_lease) {
+    TestGameModule::addFlatPathfinderFloor(*_area);
+    TestGameModule::setCreatureMovementSpeeds(*_trask, 2.0f, 4.0f);
+    ASSERT_GT(_trask->runSpeed(), 0.0f);
+    traskJoins();
+    join(1, "Alice"); say(1, net::SlotRequest {}); exchange(); tick();
+    TestGameModule::setActiveModuleName(*_game, "ebo_m12aa");
+    ASSERT_TRUE(_game->party().removeMember(0));
+    tick();
+    const auto packetsBefore = _fake->received<net::SlotAssign>(1, net::MessageType::SlotAssign).size();
+    const auto start = _trask->position();
+    const glm::vec3 destination(6.0f, 3.0f, 0.0f);
+    net::Command move;
+    move.seq = 1; move.type = net::CommandType::MoveTo; move.actor = _trask->id();
+    move.point = {destination.x, destination.y, destination.z}; move.run = true;
+    say(1, move); exchange(); tick();
+    ASSERT_EQ(1u, _trask->actions().size());
+    auto action = _trask->actions().front();
+    ASSERT_TRUE(action->isUserAction());
+    ASSERT_EQ(_trask->id(), lastSlot(1)->creatureId);
+    unsigned steps = 0;
+    for (; steps < 100 && !action->isCompleted(); ++steps) {
+        _session->beforeTick();
+        action->execute(action, *_trask, 0.1f); // real navigation and Area movement
+        tick();
+        ASSERT_EQ(_trask->id(), lastSlot(1)->creatureId) << "lease lost at navigation step " << steps;
+        ASSERT_TRUE(_session->isPlayerControlled(_trask->id()));
+    }
+    EXPECT_GT(steps, 1u);
+    EXPECT_TRUE(action->isCompleted());
+    EXPECT_LE(glm::distance(destination, _trask->position()), 1.01f) << "within native MoveTo arrival radius";
+    EXPECT_GT(glm::distance(start, _trask->position()), 3.0f) << "not merely one partial frame";
+    const auto packets = _fake->received<net::SlotAssign>(1, net::MessageType::SlotAssign);
+    for (size_t i = packetsBefore; i < packets.size(); ++i) {
+        EXPECT_EQ(net::SlotStatus::Assigned, packets[i].status);
+        EXPECT_EQ(_trask->id(), packets[i].creatureId);
+    }
+    EXPECT_EQ(1, _game->party().getSize());
+}
+
+TEST_F(CoopHostileTest, hub_steering_keeps_direction_but_yields_to_authored_actions_until_fresh_input) {
+    TestGameModule::setCreatureMovementSpeeds(*_trask, 2.0f, 4.0f);
+    ASSERT_GT(_trask->runSpeed(), 0.0f);
+    traskJoins();
+    join(1, "Alice"); say(1, net::SlotRequest {}); exchange(); tick();
+    TestGameModule::setActiveModuleName(*_game, "ebo_m12aa");
+    ASSERT_TRUE(_game->party().removeMember(0));
+    tick();
+    auto start = _trask->position();
+    say(1, steerMessage(1, _trask->id(), true, glm::half_pi<float>(), true)); exchange();
+    for (int i = 0; i < 3; ++i) {
+        tick();
+        ASSERT_EQ(_trask->id(), lastSlot(1)->creatureId);
+    }
+    EXPECT_LT(_trask->position().x, start.x);
+    EXPECT_NEAR(start.y, _trask->position().y, 0.001f);
+    auto authored = _game->newAction<WaitAction>(1000.0f);
+    _trask->addAction(authored);
+    start = _trask->position();
+    say(1, steerMessage(2, _trask->id(), true, 0.0f, true)); exchange(); tick();
+    EXPECT_EQ(0u, lastSlot(1)->creatureId);
+    EXPECT_EQ(start, _trask->position());
+    ASSERT_EQ(1u, _trask->actions().size());
+    EXPECT_EQ(authored, _trask->actions().front());
+    EXPECT_FALSE(authored->isCancelled());
+    _trask->clearAllActions(); // native sequence finishes
+    tick(); tick();
+    EXPECT_EQ(_trask->id(), lastSlot(1)->creatureId);
+    EXPECT_EQ(start, _trask->position()) << "pre-scene steering must not resume on its own";
+    say(1, steerMessage(3, _trask->id(), true, glm::half_pi<float>(), true)); exchange(); tick();
+    EXPECT_LT(_trask->position().x, start.x);
+}
+
 TEST_F(CoopHostileTest, hub_pending_destruction_revokes_control_before_removal_and_cannot_be_picked_again) {
     traskJoins();
     join(1, "Alice"); say(1, net::SlotRequest {}); exchange(); tick();

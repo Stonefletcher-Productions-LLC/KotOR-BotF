@@ -290,6 +290,12 @@ void reone::game::TestGameModule::setActiveModuleName(Game &game, const std::str
     game._module->_name = name;
 }
 
+void reone::game::TestGameModule::setCreatureMovementSpeeds(Creature &creature, float walk, float run) {
+    creature._walkSpeed = walk;
+    creature._runSpeed = run;
+    creature._resolvedForAppearance = -1;
+}
+
 void reone::game::TestGameModule::replaceActiveModule(Game &game, std::shared_ptr<Area> area) {
     game._module.reset();
     game._module = game.newModule();
@@ -7475,6 +7481,10 @@ struct HarnessCommandFixture {
 };
 
 } // namespace
+
+void reone::game::TestGameModule::addFlatPathfinderFloor(Area &area) {
+    ::addFlatPathfinderFloor(area);
+}
 
 TEST(HarnessMoveTo, queues_pathfinder_movement_on_the_leader_and_walks_there) {
     HarnessCommandFixture fixture;

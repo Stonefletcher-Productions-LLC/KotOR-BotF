@@ -302,6 +302,7 @@ void CoopSession::hostCarryOutUse(HostClient &client, const Command &command, co
         // container screen. The host's screen stays as it is.
         actor->clearAllActions();
         auto action = _game.newAction<OpenContainerAction>(target);
+        action->setUserAction(true);
         uint32_t clientId = client.clientId;
         uint32_t actorId = actor->id();
         uint32_t generation = _generation;
