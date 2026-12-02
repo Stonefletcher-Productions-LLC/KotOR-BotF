@@ -44,3 +44,8 @@ powers and classes; without it the game plays KotOR 1 with the KotOR look.
    state recording and your settings (no game files, no saves), and opens
    the folder. Send that zip to the developer with a line about what
    happened.
+
+Engine license and credits
+
+This package includes the GNU General Public License in COPYING and the
+project credits in CONTRIBUTORS. Source: https://github.com/stonefletcher/KotOR-BotF

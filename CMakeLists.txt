@@ -271,6 +271,7 @@ if(UNIX AND NOT APPLE)
     include(GNUInstallDirs)
 endif()
 
+install(FILES COPYING CONTRIBUTORS DESTINATION "share/doc/${PROJECT_NAME}")
 install(TARGETS ${InstallTargets} DESTINATION ${CMAKE_INSTALL_BINDIR})
 install(TARGETS system resource graphics audio scene movie script gui net game tools DESTINATION ${CMAKE_INSTALL_LIBDIR})
 

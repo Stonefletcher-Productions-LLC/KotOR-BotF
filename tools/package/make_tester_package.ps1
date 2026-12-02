@@ -98,6 +98,7 @@ if ($binCrt -and $crt) {
 }
 
 Copy-Item (Join-Path $files "*") $stage -Recurse
+Copy-Item -LiteralPath (Join-Path $repo "COPYING"), (Join-Path $repo "CONTRIBUTORS") -Destination $stage
 $defaults = @("# Written by make_tester_package.ps1. Setup copies coop-server into reone.cfg.")
 if ($Server) { $defaults += "coop-server=$Server" }
 Set-Content -Path (Join-Path $stage "coop-defaults.cfg") -Value $defaults -Encoding ascii

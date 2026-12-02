@@ -107,12 +107,19 @@ fi
 
 # Launch scripts, README, defaults and version.
 cp -r "$FILES"/. "$stage/"
+cp "$REPO/COPYING" "$REPO/CONTRIBUTORS" "$stage/"
 chmod +x "$stage"/*.sh
 {
     echo "# Written by make_linux_package.sh. setup.sh copies coop-server into reone.cfg."
     [ -n "$SERVER" ] && echo "coop-server=$SERVER"
 } >"$stage/coop-defaults.cfg"
-glibc=$(objdump -T "$stage/bin/engine" "$stage"/lib/*.so* 2>/dev/null | grep -o 'GLIBC_[0-9.]*' | sort -V | tail -n 1)
+# A valid package may need only excluded system libraries. Do not pass an
+# unmatched literal lib/*.so* to objdump: its error would fail this pipeline.
+elf_files=("$stage/bin/engine")
+for lib in "$stage"/lib/*.so*; do
+    if [ -f "$lib" ]; then elf_files+=("$lib"); fi
+done
+glibc=$(objdump -T "${elf_files[@]}" 2>/dev/null | grep -o 'GLIBC_[0-9.]*' | sort -V | tail -n 1)
 {
     [ -n "$RELEASE" ] && echo "release $RELEASE"
     echo "build $version"

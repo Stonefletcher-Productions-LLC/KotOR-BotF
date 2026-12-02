@@ -69,3 +69,8 @@ If the engine does not start, run "ldd bin/engine" and look for "not found".
 Needs: a 64-bit Linux with OpenGL 3.3+ (Mesa or a vendor driver), glibc 2.38
 or newer (VERSION.txt names the exact need). Other libraries (SDL3,
 networking, FFmpeg, OpenAL) are bundled in lib/.
+
+Engine license and credits
+
+This package includes the GNU General Public License in COPYING and the
+project credits in CONTRIBUTORS. Source: https://github.com/stonefletcher/KotOR-BotF
