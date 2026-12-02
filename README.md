@@ -142,15 +142,13 @@ limitations were documented for the upstream v0.5.2 alpha:
 
 ## Engine capabilities
 
-These capabilities are inherited from the upstream engine. Their presence is not
-proof of full campaign or mod compatibility; see the acceptance matrix above.
+The development build supports player-hosted campaign sessions. See the acceptance matrix above for tested scenarios.
 
 - **Host-authoritative co-op**: the host runs the game, and guests send what they do and
-  see the host's world. Story Mode up to 3 players, Free Mode up to 8.
+  see the host's world. The host can admit up to two guests.
 - **Connect by IP:port** over UDP; no account or server needed.
 - **Co-op chat and pings.**
-- **Dedicated host**: `engine --dedicated` runs a Free Mode session with no local player
-  ([docs/dedicated_host.md](docs/dedicated_host.md)).
+- **Campaign hosting** uses a player as the story authority. [Dedicated hosting has been retired](docs/dedicated_host.md).
 - **KotOR II systems in KotOR** (optional, with a KotOR II install): KotOR II's feats,
   Force powers and prestige classes in the KotOR campaign.
 - **Enhanced graphics**: bloom, soft shadows, ambient occlusion, tone mapping,

@@ -24,7 +24,7 @@ std::string validateDedicatedSettings(const DedicatedSettings &settings) {
         return "the dedicated host needs a UDP port (--host <port>, default 27015)";
     }
     if (settings.maxPlayers < kDedicatedMinPlayers || settings.maxPlayers > kDedicatedMaxPlayers) {
-        return "coop-max-players must be between 1 and 8";
+        return "coop-max-players must be between 1 and 3";
     }
     if (settings.password.size() > 100) {
         return "coop-password must be at most 100 characters";
@@ -145,6 +145,8 @@ const char *dedicatedStateName(DedicatedState state) {
     switch (state) {
     case DedicatedState::Boot:
         return "boot";
+    case DedicatedState::Preparing:
+        return "preparing";
     case DedicatedState::Loading:
         return "loading";
     case DedicatedState::Running:
@@ -187,6 +189,9 @@ void DedicatedHost::update(double dt) {
     case DedicatedState::Boot:
         boot();
         break;
+    case DedicatedState::Preparing:
+        updatePreparing();
+        break;
     case DedicatedState::Loading:
         updateLoading(dt);
         break;
@@ -211,6 +216,27 @@ void DedicatedHost::boot() {
         fail("cannot host: " + problem);
         return;
     }
+    _state = DedicatedState::Preparing;
+    _stateTime = 0.0;
+    updatePreparing();
+}
+
+void DedicatedHost::updatePreparing() {
+    if (auto problem = _backend.hostPreparationError(); !problem.empty()) {
+        _backend.stopHost();
+        fail("cannot prepare host: " + problem);
+        return;
+    }
+    if (_backend.hostReady()) {
+        beginWorld();
+    } else if (_stateTime > kLoadTimeoutSeconds) {
+        _backend.stopHost();
+        fail("host file preparation timed out");
+    }
+}
+
+void DedicatedHost::beginWorld() {
+    std::string problem;
     if (_backend.saveExists(_settings.saveSlot)) {
         info("Dedicated host: resuming from save slot " + std::to_string(_settings.saveSlot));
         if (!_backend.loadSave(_settings.saveSlot, problem)) {
@@ -368,7 +394,7 @@ void DedicatedHost::shutdown() {
     if (shuttingDown() || finished()) {
         return;
     }
-    if (_state == DedicatedState::Boot || _state == DedicatedState::Loading) {
+    if (_state == DedicatedState::Boot || _state == DedicatedState::Preparing || _state == DedicatedState::Loading) {
         // Nothing worth saving yet.
         _backend.stopHost();
         _state = DedicatedState::Done;

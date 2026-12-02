@@ -1166,6 +1166,7 @@ bool Game::consumeTimingDiscontinuity() {
 
 void Game::update(float frameTime) {
     ++_frameCount;
+    pollCoopPreparation(); // file workers finish on the main thread, even in menus/movies
     updatePad(frameTime);
     // Last frame's blend is presentation only: gone before anything else runs.
     scene::interp::restore();
@@ -2360,6 +2361,10 @@ void Game::retireRuntimeSession() {
     _nextObjectId = kFirstRuntimeObjectId;
     _effectIds.reset();
     _worldTimeMilliseconds = 0;
+    // The click lock is a deadline on the old clock. Retiring the world resets
+    // that clock to zero, so leaving the deadline behind would block clicks
+    // until the new session reached the old world time.
+    _clicksBlockedUntilMilliseconds = 0;
     _minutesPerHour = 5;
     _worldTimeFraction = 0.0;
     _clockStartPending = true;
@@ -3493,6 +3498,7 @@ bool Game::isRuntimeObjectAttachable(const Object &object) const {
 }
 
 Game::~Game() {
+    shutdownCoopPreparation();
     // An object owns its queued actions and an action can own its target, so
     // an object that converses with itself (or two that target each other) is
     // a shared_ptr cycle nothing else breaks. Drop the queues, without running

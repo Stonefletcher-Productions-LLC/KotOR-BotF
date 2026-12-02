@@ -36,6 +36,7 @@
 #include "reone/game/location.h"
 #include "reone/game/combat.h"
 #include "reone/game/effect.h"
+#include "reone/game/effect/stunned.h"
 #include "reone/game/coopreplication.h"
 #include "reone/game/companionbrain.h"
 #include "reone/game/coopsession.h"
@@ -401,6 +402,7 @@ struct RawClient {
     net::ConnectionId connection {0};
     std::vector<std::vector<uint8_t>> inbox;
     bool autoAck {true};
+    uint32_t generation {0};
 
     void poll() {
         std::vector<net::TransportEvent> events;
@@ -409,6 +411,12 @@ struct RawClient {
             if (event.type == net::TransportEventType::Connected) {
                 connection = event.connection;
             } else if (event.type == net::TransportEventType::Message) {
+                // Fixture modules are unnamed, so read the generation without
+                // asking the resource-name validator to accept their ModuleInfo.
+                if (event.data.size() >= 5 && event.data[0] == static_cast<uint8_t>(net::MessageType::ModuleInfo)) {
+                    generation = static_cast<uint32_t>(event.data[1]) | (static_cast<uint32_t>(event.data[2]) << 8) |
+                                 (static_cast<uint32_t>(event.data[3]) << 16) | (static_cast<uint32_t>(event.data[4]) << 24);
+                }
                 if (autoAck && !event.data.empty() && event.data[0] == static_cast<uint8_t>(net::MessageType::Snapshot)) {
                     // As a client does: acknowledge every snapshot decoded.
                     net::Snapshot snapshot;
@@ -422,6 +430,16 @@ struct RawClient {
                 inbox.push_back({0});
             }
         }
+    }
+
+    void send(net::Command message) {
+        message.generation = generation;
+        transport->send(connection, net::encode(message), net::SendMode::Reliable);
+    }
+
+    void send(net::Steer message) {
+        message.generation = generation;
+        transport->send(connection, net::encode(message), net::SendMode::Reliable);
     }
 
     template <class T>
@@ -453,6 +471,7 @@ protected:
         CoopConfig config;
         config.role = CoopRole::Host;
         config.build = "build-A";
+        config.playerName = "Host";
         config.k1 = {true, 1, 2, 3};
         _session = std::make_shared<CoopSession>(*_game, config, std::move(host));
         _session->pollNetwork();
@@ -1670,7 +1689,7 @@ TEST_F(CoopStandInSessionTest, the_stand_in_carries_its_players_name_and_the_who
     EXPECT_EQ(standIn->headRow(), standInState->look.headRow);
     ASSERT_TRUE(hostState) << "the host's own character is named too";
     EXPECT_EQ(0, hostState->look.colour);
-    EXPECT_EQ(-1, hostState->look.bodyVariation) << "only a stand-in sends the whole look";
+    EXPECT_GE(hostState->look.bodyVariation, 0) << "a template-less host also sends the whole look";
 
     // The same on both ends of the session's own presence list.
     bool found = false;
@@ -1775,6 +1794,7 @@ TEST_F(CoopStandInSessionTest, a_free_companion_replaces_the_stand_in) {
 static net::Steer steerMessage(uint32_t seq, uint32_t actor, bool moving, float facing = 0.0f, bool run = true) {
     net::Steer steer;
     steer.seq = seq;
+    steer.generation = 1; // raw unreliable messages in single-visit fixtures
     steer.actor = actor;
     steer.moving = moving;
     steer.facing = facing;
@@ -2967,6 +2987,16 @@ protected:
         message.k1 = {true, 1, 2, 3};
         message.rejoinToken = token;
         return message;
+    }
+
+    void say(net::ConnectionId connection, net::Command message) {
+        message.generation = _session->statusJson().at("generation").to_number<uint32_t>();
+        _fake->deliver(connection, net::encode(message));
+    }
+
+    void say(net::ConnectionId connection, net::Steer message) {
+        message.generation = _session->statusJson().at("generation").to_number<uint32_t>();
+        _fake->deliver(connection, net::encode(message));
     }
 
     template <class T>
@@ -6053,4 +6083,299 @@ TEST_F(CoopNetTest, a_client_s_level_up_icon_is_the_host_s_word) {
     EXPECT_TRUE(copy->isLevelUpPending());
     copy->setXP(0);
     EXPECT_TRUE(copy->isLevelUpPending()) << "its own numbers do not count";
+}
+
+TEST_F(CoopSessionTest, hosting_an_already_loaded_module_initializes_object_keys) {
+    _game->setCoopSession(_session);
+    EXPECT_GT(_session->statusJson().at("loadKeys").to_number<int>(), 0);
+    _game->setCoopSession(nullptr);
+}
+
+TEST_F(CoopClientSessionTest, a_saved_creature_without_a_template_gets_a_local_shell) {
+    auto appearance = standInTable({"modeltype", "race"}, {{"S", "6"}});
+    ON_CALL(_engine.resourceModule().twoDas(), get("appearance")).WillByDefault(Return(appearance));
+    net::EntityRecord record;
+    record.fields = net::kFieldAllMask & ~net::kFieldRemoved;
+    record.state.id = 9200;
+    record.state.type = static_cast<uint8_t>(ObjectType::Creature);
+    record.state.tag = "saved_companion";
+    record.state.displayName = "Carth";
+    record.state.appearance = 0;
+    record.state.gender = 0;
+    record.state.position = {4.0f, 2.0f, 0.0f};
+    record.state.hp = 42;
+    record.state.maxHp = 50;
+    record.state.faction = static_cast<uint8_t>(Faction::Player);
+    record.state.flags = net::kFlagVisible | net::kFlagSelectable;
+    TestCoopSession::applyEntity(*_session, record);
+    auto local = std::dynamic_pointer_cast<Creature>(_session->localObjectForHost(9200));
+    ASSERT_TRUE(local);
+    EXPECT_EQ("Carth", local->name());
+    EXPECT_EQ(0, local->appearance());
+    EXPECT_TRUE(local->isPuppet());
+    EXPECT_EQ(42, local->currentHitPoints());
+    EXPECT_EQ(glm::vec3(4.0f, 2.0f, 0.0f), local->position());
+    auto id = local->id();
+    record.fields = net::kFieldPosition;
+    record.state.position.x = 5.0f;
+    TestCoopSession::applyEntity(*_session, record);
+    EXPECT_EQ(id, _session->localObjectForHost(9200)->id());
+    EXPECT_EQ(5.0f, local->position().x);
+}
+
+TEST_F(CoopClientSessionTest, saved_doors_match_by_location_not_just_their_repeated_tag) {
+    auto other = _game->newDoor();
+    other->setTag(_door->tag());
+    other->setPosition(glm::vec3(9.0f, 9.0f, 0.0f));
+    _area->add(other);
+    net::EntityRecord record;
+    record.fields = net::kFieldIdentity | net::kFieldPosition;
+    record.state.id = 9300;
+    record.state.type = static_cast<uint8_t>(ObjectType::Door);
+    record.state.tag = _door->tag();
+    record.state.key = "saved-key-without-template";
+    record.state.position = {9.0f, 9.0f, 0.0f};
+    TestCoopSession::applyEntity(*_session, record);
+    EXPECT_EQ(other, _session->localObjectForHost(9300));
+
+    auto duplicate = _game->newDoor();
+    duplicate->setTag(_door->tag());
+    duplicate->setPosition(_door->position());
+    _area->add(duplicate);
+    record.state.id = 9301;
+    record.state.position = {5.0f, 5.0f, 0.0f};
+    TestCoopSession::applyEntity(*_session, record);
+    EXPECT_EQ(nullptr, _session->localObjectForHost(9301));
+}
+
+TEST_F(CoopNetTest, a_saved_item_tag_keeps_its_equipment_in_the_guest_sheet) {
+    auto baseitems = standInTable({"equipableslots"}, {{"16"}});
+    ON_CALL(_engine.resourceModule().twoDas(), get("baseitems")).WillByDefault(Return(baseitems));
+    auto record = resource::Gff::Builder()
+                      .field(resource::Gff::Field::newInt("BaseItem", 0))
+                      .field(resource::Gff::Field::newCExoString("Tag", "g_w_blstrpstl010"))
+                      .build();
+    auto item = _game->newItem();
+    item->deserialize(*record, SerializedIdentityContext::templateResource("test_item"));
+    ASSERT_TRUE(item);
+    ASSERT_TRUE(item->blueprintResRef().empty());
+    EXPECT_EQ("g_w_blstrpstl010", coopItemResRef(*item));
+    ASSERT_TRUE(_trask->equip(InventorySlots::rightWeapon, item));
+    auto sheet = coopCharacterSheet(*_trask, false);
+    ASSERT_EQ(1u, sheet.equipment.size());
+    EXPECT_EQ("g_w_blstrpstl010", sheet.equipment[0].resref);
+    applyCoopCharacterSheet(*_game, *_trask, sheet);
+    EXPECT_EQ(item, _trask->getEquippedItem(InventorySlots::rightWeapon));
+    item->setTag("not a resource");
+    EXPECT_TRUE(coopItemResRef(*item).empty());
+}
+
+TEST_F(CoopNetTest, retiring_the_world_does_not_reactivate_an_expired_click_lock) {
+    TestGameModule::setSnapshotWorldTime(*_game, 100, 0, 5);
+    _game->blockClicksFor(0.5f);
+    ASSERT_TRUE(_game->areClicksBlocked());
+    TestGameModule::advanceWorldTime(*_game, 1.0f);
+    ASSERT_FALSE(_game->areClicksBlocked());
+    _game->retireRuntimeSession();
+    EXPECT_FALSE(_game->areClicksBlocked()) << "loading an earlier clock must not revive the old deadline";
+}
+
+TEST_F(CoopSessionTest, old_world_commands_are_rejected_before_and_after_module_replacement) {
+    traskJoins();
+    _client.send(hello());
+    exchange();
+    _client.send(net::SlotRequest {});
+    exchange();
+    tick();
+    ASSERT_TRUE(_session->isPlayerControlled(_trask->id()));
+    auto oldGeneration = _client.generation;
+    net::Command attack;
+    attack.seq = 1;
+    attack.type = net::CommandType::Attack;
+    attack.actor = _trask->id();
+    attack.target = _sith->id();
+    attack.generation = oldGeneration;
+    _client.send(attack);
+    _session->pollNetwork(); // already pending when the load occurs
+    ASSERT_TRUE(_trask->actions().empty());
+    _client.inbox.clear();
+
+    // A same-name reload can reuse every numeric object ID. Keep the area
+    // objects here to exercise exactly that case while replacing the module.
+    TestGameModule::replaceActiveModule(*_game, _area);
+    _session->beforeTick(); // load occurred after the last network poll
+    _session->afterTick();
+    _client.poll();
+    EXPECT_GT(_client.generation, oldGeneration);
+    EXPECT_TRUE(_trask->actions().empty());
+    auto results = _client.take<net::CommandResult>(net::MessageType::CommandResult);
+    ASSERT_EQ(1u, results.size());
+    EXPECT_FALSE(results.back().accepted);
+    EXPECT_EQ(net::CommandReject::Busy, results.back().reason);
+
+    _client.inbox.clear();
+    attack.seq = 2;
+    // Bypass RawClient's current-generation stamping to model an in-flight packet.
+    _client.transport->send(_client.connection, net::encode(attack), net::SendMode::Reliable);
+    tick();
+    EXPECT_TRUE(_trask->actions().empty());
+    results = _client.take<net::CommandResult>(net::MessageType::CommandResult);
+    ASSERT_EQ(1u, results.size());
+    EXPECT_FALSE(results.back().accepted);
+    EXPECT_EQ(net::CommandReject::Busy, results.back().reason);
+
+    _client.inbox.clear();
+    attack.seq = 3;
+    _client.send(attack); // same IDs, current generation: a valid new order
+    tick();
+    results = _client.take<net::CommandResult>(net::MessageType::CommandResult);
+    ASSERT_EQ(1u, results.size());
+    EXPECT_TRUE(results.back().accepted) << net::commandRejectName(results.back().reason);
+    ASSERT_FALSE(_trask->actions().empty());
+    EXPECT_EQ(ActionType::AttackObject, _trask->actions().front()->type());
+}
+
+TEST_F(CoopSessionTest, a_module_change_discards_held_and_delayed_steering) {
+    auto speeds = standInTable({"2daname", "walkrate", "runrate"}, {{"PLAYER", "1.75", "5.40"}});
+    ON_CALL(_engine.resourceModule().twoDas(), get("creaturespeed")).WillByDefault(Return(speeds));
+    _trask->setWalkRate(0);
+    ASSERT_GT(_trask->runSpeed(), 0.0f);
+    traskJoins();
+    _client.send(hello());
+    exchange();
+    _client.send(net::SlotRequest {});
+    exchange();
+    tick();
+    auto oldGeneration = _client.generation;
+    auto steer = steerMessage(1, _trask->id(), true);
+    steer.generation = oldGeneration;
+    _client.send(steer);
+    _session->pollNetwork(); // held steering input has reached the host
+    auto before = _trask->position();
+    TestGameModule::replaceActiveModule(*_game, _area);
+    tick();
+    EXPECT_EQ(before, _trask->position());
+    ASSERT_GT(_client.generation, oldGeneration);
+    steer.seq = 2;
+    _client.transport->send(_client.connection, net::encode(steer), net::SendMode::Unreliable);
+    tick();
+    EXPECT_EQ(before, _trask->position());
+    steer.seq = 3;
+    _client.send(steer);
+    tick();
+    EXPECT_NE(before, _trask->position());
+}
+
+TEST_F(CoopSessionTest, a_delayed_ready_answer_cannot_answer_a_later_check) {
+    _client.send(hello());
+    exchange();
+    ASSERT_TRUE(_session->interceptTransition("test_next", "", 0, 0));
+    _client.poll();
+    auto checks = _client.take<net::ReadyCheck>(net::MessageType::ReadyCheck);
+    ASSERT_FALSE(checks.empty());
+    auto firstId = checks.back().id;
+    auto deadlineTicks = static_cast<uint32_t>((checks.back().secondsLeft + 1) * _game->tickRate());
+    net::Command answer;
+    answer.seq = 1;
+    answer.type = net::CommandType::Ready;
+    answer.target = firstId;
+    answer.param = 0;
+    _client.send(answer); // decline the first check
+    tick();
+    auto declined = _client.take<net::CommandResult>(net::MessageType::CommandResult);
+    ASSERT_FALSE(declined.empty());
+    ASSERT_TRUE(declined.back().accepted) << net::commandRejectName(declined.back().reason);
+    // A negative vote waits for the deadline; it does not cancel immediately.
+    // Advance the synthetic host clock without simulating unrelated world actions.
+    for (uint32_t i = 0; i < deadlineTicks; ++i) {
+        TestGameModule::advanceTick(*_game);
+    }
+    _session->afterTick();
+    _client.poll();
+    checks = _client.take<net::ReadyCheck>(net::MessageType::ReadyCheck);
+    ASSERT_FALSE(checks.empty());
+    ASSERT_EQ(net::ReadyState::Cancelled, checks.back().state);
+    _client.inbox.clear();
+    ASSERT_TRUE(_session->interceptTransition("test_other", "", 0, 0));
+    _client.poll();
+    checks = _client.take<net::ReadyCheck>(net::MessageType::ReadyCheck);
+    ASSERT_FALSE(checks.empty());
+    auto secondId = checks.back().id;
+    ASSERT_NE(firstId, secondId);
+    answer.seq = 2;
+    answer.param = 1;
+    _client.send(answer); // old yes, same module generation
+    tick();
+    auto results = _client.take<net::CommandResult>(net::MessageType::CommandResult);
+    ASSERT_FALSE(results.empty());
+    EXPECT_FALSE(results.back().accepted);
+    EXPECT_EQ(net::CommandReject::NoReadyCheck, results.back().reason);
+    _client.inbox.clear();
+    answer.seq = 3;
+    answer.target = secondId;
+    answer.param = 0; // a current reply still works without loading test assets
+    _client.send(answer);
+    tick();
+    results = _client.take<net::CommandResult>(net::MessageType::CommandResult);
+    ASSERT_FALSE(results.empty());
+    EXPECT_TRUE(results.back().accepted);
+}
+
+TEST_F(CoopStandInSessionTest, steering_a_stunned_idle_guest_never_reads_an_empty_action_queue) {
+    auto speeds = standInTable({"2daname", "walkrate", "runrate"}, {{"PLAYER", "1.75", "5.40"}});
+    ON_CALL(_engine.resourceModule().twoDas(), get("creaturespeed")).WillByDefault(Return(speeds));
+    _player->setMaxHitPoints(30);
+    _player->setCurrentHitPoints(30);
+    join();
+    tick();
+    auto id = standInId();
+    auto actor = _game->getObjectById<Creature>(id);
+    ASSERT_TRUE(actor);
+    actor->setWalkRate(0);
+    ASSERT_GT(actor->runSpeed(), 0.0f);
+    actor->clearAllActions();
+    auto stun = _game->newEffect<StunnedEffect>();
+    actor->applyEffect(stun, DurationType::Temporary, 60.0f);
+    ASSERT_TRUE(actor->actions().empty());
+    ASSERT_TRUE(actor->isMovementRestricted());
+    auto before = actor->position();
+    _client.send(steerMessage(1, id, true));
+    _session->pollNetwork();
+    _session->beforeTick();
+    EXPECT_EQ(before, actor->position());
+    EXPECT_TRUE(actor->actions().empty());
+    actor->removeEffect(stun);
+    _client.send(steerMessage(2, id, true));
+    _session->pollNetwork();
+    _session->beforeTick();
+    EXPECT_NE(before, actor->position());
+}
+
+TEST_F(CoopHostileTest, a_direct_story_host_admits_two_guests_and_refuses_the_third) {
+    auto fake = std::make_unique<FakeHostTransport>();
+    _fake = fake.get();
+    CoopConfig config;
+    config.role = CoopRole::Host;
+    config.mode = "story";
+    config.build = "build-A";
+    config.playerName = "Host";
+    config.k1 = {true, 1, 2, 3};
+    config.maxClients = 2; // host plus two guests: three players total
+    _session = std::make_shared<CoopSession>(*_game, config, std::move(fake));
+    _session->pollNetwork();
+    ASSERT_NE(0u, join(1, "Alice"));
+    ASSERT_NE(0u, join(2, "Bob"));
+    ASSERT_EQ(2u, _session->players().size());
+
+    // Deliver the third Hello directly even if the discovery service hides a
+    // full host. Admission must be enforced by the authoritative host itself.
+    EXPECT_EQ(0u, join(3, "Charlie"));
+    auto rejects = _fake->received<net::Reject>(3, net::MessageType::Reject);
+    ASSERT_EQ(1u, rejects.size());
+    EXPECT_EQ(net::RejectReason::SessionFull, rejects.front().reason);
+    EXPECT_TRUE(_fake->received<net::Welcome>(3, net::MessageType::Welcome).empty());
+    EXPECT_TRUE(_fake->wasClosedByHost(3));
+    EXPECT_EQ(2u, _session->players().size());
+    EXPECT_FALSE(clientStatus("Alice").empty());
+    EXPECT_FALSE(clientStatus("Bob").empty());
 }

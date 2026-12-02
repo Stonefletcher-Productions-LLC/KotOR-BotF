@@ -12,6 +12,10 @@ namespace game {
 
 class Game;
 class Object;
+class Item;
+
+/** Template name for replication, using a valid item tag when a retail save omitted it. */
+std::string coopItemResRef(const Item &item);
 
 /**
  * Reads replicated state off host objects and writes it onto client copies.

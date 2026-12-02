@@ -23,8 +23,13 @@ Latin-1 rather than dropped. Line breaking and elision work on whole characters.
 
 ## Co-op fingerprint
 
-Players with different K1 languages can play together. The K1 check compares `chitin.key`
-and the module files only; a `dialog.tlk` difference is logged as a warning, as for K2.
+The development K1 check compares `chitin.key` and byte hashes of installed resource
+trees, including modules, NWM packages and Override. A `dialog.tlk`-only difference
+is still logged as a warning so translated text can be used with otherwise identical
+resources. Different localized voice, movie or other resource bytes now reject the
+join under the strict modded-baseline policy; cross-language compatibility is not
+certified. Optional K2 merge/configuration compatibility remains tracked in
+[#21](https://github.com/stonefletcher/kotor-bonds-of-the-force/issues/21).
 
 ## Launcher detection
 

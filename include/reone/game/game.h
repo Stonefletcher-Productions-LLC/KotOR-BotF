@@ -151,6 +151,8 @@ struct SerializedScriptSituation;
 class SavedScriptContinuation;
 class ModuleSnapshotBuilder;
 class CoopSession;
+class CoopPreparation;
+struct CoopPreparedFiles;
 struct CoopLaunch;
 
 /** modulesave.2da autosaveonenter. */
@@ -307,13 +309,20 @@ public:
     /**
      * Co-op from the menus (design note coop_online): what every session
      * this engine starts shares (install paths, the join-code service, the
-     * player name, test settings), then Host and Join. Both return false
-     * with error set when the session cannot start; nothing is left open.
+     * player name, test settings), then Host and Join. A true result accepts
+     * asynchronous file preparation, not an established session. Poll startup
+     * status while frames continue; errors are reported on the main thread.
      */
     void setCoopDefaults(const CoopLaunch &launch);
     const CoopLaunch &coopDefaults() const;
     bool startCoopHost(std::string &error, const std::string &mode = std::string());
     bool startCoopJoin(const std::string &codeOrAddress, std::string &error);
+    bool beginCoopSession(const CoopLaunch &launch, std::string &error);
+    bool coopPreparing() const { return static_cast<bool>(_coopPreparation); }
+    std::string coopPreparationText() const;
+    const std::string &coopPreparationError() const { return _coopPreparationError; }
+    void pollCoopPreparation();
+    void shutdownCoopPreparation();
     /** Leave co-op: the session closes (a client's world goes back to the main menu). */
     void endCoopSession();
     /**
@@ -1350,6 +1359,7 @@ private:
     friend class Area;
     friend class Object;
     friend class CoopSession;
+    friend std::shared_ptr<CoopSession> startCoopSession(Game &, const CoopLaunch &, std::string &);
     friend class TestGameModule;
     friend class ModuleSnapshotBuilder;
     friend class SaveWideSnapshotBuilder;
@@ -1407,6 +1417,11 @@ private:
     // Co-op (coopgame.cpp)
     std::shared_ptr<CoopSession> _coop;
     std::shared_ptr<CoopLaunch> _coopDefaults; // shared: CoopLaunch is incomplete here
+    std::shared_ptr<CoopPreparation> _coopPreparation;
+    std::shared_ptr<CoopLaunch> _coopPendingLaunch;
+    std::shared_ptr<CoopPreparedFiles> _coopPreparedFiles;
+    std::string _coopPreparationError;
+    std::chrono::steady_clock::time_point _coopPreparationStarted;
     std::shared_ptr<std::ofstream> _coopRecord;
     double _coopRecordClock {0.0};
     double _coopRecordNext {0.0};

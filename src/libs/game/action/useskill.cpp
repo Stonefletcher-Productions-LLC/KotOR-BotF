@@ -59,7 +59,25 @@ void UseSkillAction::execute(std::shared_ptr<Action> self, Object &actor, float 
         }
         if (_target->type() == ObjectType::Placeable) {
             auto &placeable = static_cast<Placeable &>(*_target);
-            if (unlockPlaceable(placeable, actor, kDefaultMaxObjectDistance, dt)) {
+            // A queued lockpick must not open a container over a dialogue
+            // that started while the actor was approaching it.
+            if (placeable.hasInventory() && _game.isConversationActive()) {
+                if (auto *creature = dyn_cast<Creature>(&actor)) {
+                    creature->setMovementType(Creature::MovementType::None);
+                }
+                return;
+            }
+            bool finished = unlockPlaceable(placeable, actor, kDefaultMaxObjectDistance, dt);
+            if (isCancelled()) {
+                return;
+            }
+            if (placeable.hasInventory() && _game.isConversationActive()) {
+                if (auto *creature = dyn_cast<Creature>(&actor)) {
+                    creature->setMovementType(Creature::MovementType::None);
+                }
+                return;
+            }
+            if (finished) {
                 if (placeable.hasInventory() && !placeable.isLocked()) {
                     _game.openContainer(_target);
                 }

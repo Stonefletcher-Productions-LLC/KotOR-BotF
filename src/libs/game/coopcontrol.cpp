@@ -67,6 +67,11 @@ const char *coopNoControlNotice(uint32_t controlled, bool hasActor) {
 
 void CoopSession::hostHandleSteer(HostClient &client, const Steer &steer) {
     ++client.steersReceived;
+    if (steer.generation != _generation) {
+        ++client.steersDropped;
+        ++client.steersStale;
+        return;
+    }
     uint64_t tick = _game.tickCount();
     if (client.steerSeen && steer.seq <= client.steer.seq) {
         // Updates travel unreliably: an older one arriving late is spent.
@@ -182,7 +187,7 @@ void CoopSession::hostApplySteering() {
                 }
                 if (client.steerRefused[reasonText] == 0) {
                     auto target = a.getAttackTarget();
-                    info("Co-op: " + client.name + "'s steering waits on " + reasonText + (a.actions().front()->isUserAction() ? " (a player order)" : " (not a player order)") +
+                    info("Co-op: " + client.name + "'s steering waits on " + reasonText + (!a.actions().empty() && a.actions().front()->isUserAction() ? " (a player order)" : " (not a player order)") +
                          (target ? " at " + target->tag() : std::string()));
                 }
                 ++client.steerRefused[reasonText];
@@ -207,6 +212,7 @@ void CoopSession::clientSendSteer(bool moving, float facing, bool run, bool reli
     }
     Steer steer;
     steer.seq = ++_steerSeq;
+    steer.generation = _module.generation;
     steer.actor = controlledHostId();
     steer.moving = moving;
     steer.facing = std::remainder(facing, 2.0f * glm::pi<float>());

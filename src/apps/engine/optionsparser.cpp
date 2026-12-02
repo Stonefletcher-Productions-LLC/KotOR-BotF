@@ -133,12 +133,12 @@ std::unique_ptr<Options> OptionsParser::parse() {
         ("coop-sim-jitter", value<int>()->default_value(0), "co-op test: milliseconds of random extra delay on sends") //
         ("coop-record", value<std::string>()->default_value(""), "write the game and co-op state once a second to this JSON-lines file (bug reports)") //
         ("coop-password", value<std::string>()->default_value(""), "co-op: a host requires this password of every guest, a guest sends it (empty: none)") //
-        ("coop-max-players", value<int>()->default_value(game::kDedicatedMaxPlayers), "dedicated host: how many guests it takes, 1 to 8") //
-        ("dedicated", value<bool>()->default_value(false)->implicit_value(true), "run a dedicated co-op host: Free Mode with no local player, no window or audio; the port is --host's (default 27015)") //
-        ("dedicated-save-slot", value<int>()->default_value(static_cast<int>(game::kDedicatedDefaultSaveSlot)), "dedicated host: the save slot it resumes from and autosaves to") //
-        ("dedicated-autosave", value<float>()->default_value(static_cast<float>(game::kDedicatedDefaultAutosaveSeconds)), "dedicated host: seconds between autosaves, 0 for none (it still saves on shutdown)") //
-        ("dedicated-start-module", value<std::string>()->default_value(""), "dedicated host: with no save, the module a new game starts in (default: the game's first)") //
-        ("dedicated-stdin", value<bool>()->default_value(true), "dedicated host: read admin commands (players, kick, save, shutdown) from standard input") //
+        ("coop-max-players", value<int>()->default_value(game::kDedicatedMaxPlayers), "legacy dedicated option (dedicated hosting is unsupported)") //
+        ("dedicated", value<bool>()->default_value(false)->implicit_value(true), "unsupported legacy dedicated hosting; use --host for a Story campaign") //
+        ("dedicated-save-slot", value<int>()->default_value(static_cast<int>(game::kDedicatedDefaultSaveSlot)), "legacy dedicated save slot (unsupported)") //
+        ("dedicated-autosave", value<float>()->default_value(static_cast<float>(game::kDedicatedDefaultAutosaveSeconds)), "legacy dedicated autosave interval (unsupported)") //
+        ("dedicated-start-module", value<std::string>()->default_value(""), "legacy dedicated start module (unsupported)") //
+        ("dedicated-stdin", value<bool>()->default_value(true), "legacy dedicated stdin administration (unsupported)") //
         ("coop-mode", value<std::string>()->default_value("story"), "co-op session mode: story")                              //
         ("coop-name", value<std::string>()->default_value(""), "co-op player name")                                            //
         ("coop-slot", value<std::string>()->default_value(""), "co-op client: the companion tag to ask for; empty for any")    //
@@ -449,34 +449,13 @@ std::unique_ptr<Options> OptionsParser::parse() {
         options->coop.joinCode = code;
         options->coop.joinAddress.clear();
     }
-    if (options->coop.mode != "story" && options->coop.mode != "free") {
-        throw std::invalid_argument("coop-mode must be story or free");
+    if (options->coop.mode != "story") {
+        throw std::invalid_argument("Bonds of the Force supports --coop-mode story");
     }
     options->coop.password = vars["coop-password"].as<std::string>();
 
     if (vars["dedicated"].as<bool>()) {
-        auto &dedicated = options->dedicated;
-        dedicated.enabled = true;
-        if (!options->coop.joinAddress.empty() || !options->coop.joinCode.empty()) {
-            throw std::invalid_argument("--dedicated and --join are exclusive");
-        }
-        dedicated.port = options->coop.hostPort > 0 ? static_cast<uint16_t>(options->coop.hostPort) : game::kDedicatedDefaultPort;
-        dedicated.maxPlayers = vars["coop-max-players"].as<int>();
-        dedicated.password = options->coop.password;
-        dedicated.server = options->coop.server;
-        int slot = vars["dedicated-save-slot"].as<int>();
-        dedicated.saveSlot = slot < 0 ? 0xFFFFFFFFu : static_cast<uint32_t>(slot);
-        dedicated.autosaveSeconds = vars["dedicated-autosave"].as<float>();
-        dedicated.startModule = vars["dedicated-start-module"].as<std::string>();
-        dedicated.adminStdin = vars["dedicated-stdin"].as<bool>();
-        if (auto problem = game::validateDedicatedSettings(dedicated); !problem.empty()) {
-            throw std::invalid_argument(problem);
-        }
-        // No window, no sound, and a Free Mode session (the host starts it itself).
-        options->graphics.headless = true;
-        options->audio.muted = true;
-        options->coop.mode = "free";
-        options->coop.hostPort = 0;
+        throw std::invalid_argument("Dedicated Free Mode is retired. Use --host to host a campaign.");
     }
 
     return options;

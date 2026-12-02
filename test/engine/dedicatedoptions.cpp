@@ -28,7 +28,7 @@ class DedicatedOptionsParse : public testing::Test {
 protected:
     void SetUp() override {
         _previous = std::filesystem::current_path();
-        _dir = std::filesystem::temp_directory_path() /
+        _dir = _previous /
                (std::string("reone_dedopts_") + testing::UnitTest::GetInstance()->current_test_info()->name());
         std::filesystem::remove_all(_dir);
         std::filesystem::create_directories(_dir);
@@ -61,52 +61,32 @@ TEST_F(DedicatedOptionsParse, off_by_default_and_normal_hosting_is_unchanged) {
     EXPECT_TRUE(options->coop.password.empty());
 }
 
-TEST_F(DedicatedOptionsParse, dedicated_implies_headless_free_mode_and_no_sound) {
-    auto options = parseArgs({"--dedicated"});
-    EXPECT_TRUE(options->dedicated.enabled);
+TEST_F(DedicatedOptionsParse, dedicated_cli_and_config_are_explicitly_rejected) {
+    for (const auto &args : std::vector<std::vector<std::string>> {
+             {"--dedicated"}, {"--dedicated", "--host", "28001", "--coop-max-players", "3"}}) {
+        try {
+            parseArgs(args);
+            FAIL() << "dedicated hosting must not be accepted";
+        } catch (const std::invalid_argument &error) {
+            EXPECT_NE(std::string::npos, std::string(error.what()).find("retired"));
+        }
+    }
+    writeConfig("dedicated=true\ncoop-max-players=3\nhost=29000\n");
+    EXPECT_THROW(parseArgs({}), std::invalid_argument);
+}
+
+TEST_F(DedicatedOptionsParse, free_mode_cli_and_config_are_rejected) {
+    EXPECT_THROW(parseArgs({"--coop-mode", "free"}), std::invalid_argument);
+    writeConfig("coop-mode=free\n");
+    EXPECT_THROW(parseArgs({}), std::invalid_argument);
+}
+
+TEST_F(DedicatedOptionsParse, headless_story_host_is_still_available_for_validation) {
+    auto options = parseArgs({"--host", "28000", "--headless", "1", "--coop-mode", "story"});
     EXPECT_TRUE(options->graphics.headless);
-    EXPECT_TRUE(options->audio.muted);
-    EXPECT_EQ("free", options->coop.mode);
-    EXPECT_EQ(27015, options->dedicated.port);
-    EXPECT_EQ(8, options->dedicated.maxPlayers);
-    EXPECT_EQ(reone::game::kDedicatedDefaultSaveSlot, options->dedicated.saveSlot);
-    EXPECT_EQ(300.0, options->dedicated.autosaveSeconds);
-    EXPECT_TRUE(options->dedicated.adminStdin);
-    // The dedicated host starts hosting itself; the engine must not also start a story host.
-    EXPECT_EQ(0, options->coop.hostPort);
-}
-
-TEST_F(DedicatedOptionsParse, the_command_line_sets_everything) {
-    auto options = parseArgs({"--dedicated", "--host", "28001", "--coop-max-players", "4", "--coop-password", "pw",
-                              "--coop-server", "play.example.org:27200", "--dedicated-save-slot", "42",
-                              "--dedicated-autosave", "90", "--dedicated-start-module", "end_m01aa", "--dedicated-stdin", "0"});
-    const auto &d = options->dedicated;
-    EXPECT_EQ(28001, d.port);
-    EXPECT_EQ(4, d.maxPlayers);
-    EXPECT_EQ("pw", d.password);
-    EXPECT_EQ("play.example.org:27200", d.server);
-    EXPECT_EQ(42u, d.saveSlot);
-    EXPECT_EQ(90.0, d.autosaveSeconds);
-    EXPECT_EQ("end_m01aa", d.startModule);
-    EXPECT_FALSE(d.adminStdin);
-}
-
-TEST_F(DedicatedOptionsParse, reone_cfg_keys_work_too) {
-    writeConfig("dedicated=true\ncoop-max-players=3\ncoop-password=cfgpw\ndedicated-autosave=0\nhost=29000\n");
-    auto options = parseArgs({});
-    EXPECT_TRUE(options->dedicated.enabled);
-    EXPECT_EQ(3, options->dedicated.maxPlayers);
-    EXPECT_EQ("cfgpw", options->dedicated.password);
-    EXPECT_EQ(0.0, options->dedicated.autosaveSeconds);
-    EXPECT_EQ(29000, options->dedicated.port);
-}
-
-TEST_F(DedicatedOptionsParse, bad_values_are_refused) {
-    EXPECT_THROW(parseArgs({"--dedicated", "--coop-max-players", "9"}), std::invalid_argument);
-    EXPECT_THROW(parseArgs({"--dedicated", "--coop-max-players", "0"}), std::invalid_argument);
-    EXPECT_THROW(parseArgs({"--dedicated", "--dedicated-autosave=-5"}), std::invalid_argument);
-    EXPECT_THROW(parseArgs({"--dedicated", "--dedicated-save-slot", "1"}), std::invalid_argument);
-    EXPECT_THROW(parseArgs({"--dedicated", "--join", "127.0.0.1:27015"}), std::invalid_argument);
+    EXPECT_FALSE(options->dedicated.enabled);
+    EXPECT_EQ("story", options->coop.mode);
+    EXPECT_EQ(28000, options->coop.hostPort);
 }
 
 TEST_F(DedicatedOptionsParse, a_password_alone_applies_to_a_normal_host_and_to_a_guest) {

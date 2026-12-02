@@ -327,9 +327,10 @@ TEST(VirtualMachine, should_run_script_program__action_with_vectors) {
     // then
     EXPECT_EQ(-1, result);
     EXPECT_EQ(3, machine.getStackSize());
-    EXPECT_NEAR(7.0f, machine.getStackVariable(0).floatValue, 1e-5);
+    // The returned vector lies as the argument did: x deepest, z on top.
+    EXPECT_NEAR(5.0f, machine.getStackVariable(0).floatValue, 1e-5);
     EXPECT_NEAR(6.0f, machine.getStackVariable(1).floatValue, 1e-5);
-    EXPECT_NEAR(5.0f, machine.getStackVariable(2).floatValue, 1e-5);
+    EXPECT_NEAR(7.0f, machine.getStackVariable(2).floatValue, 1e-5);
     EXPECT_EQ(1ll, routine->invokeInvocations().size());
     auto &invocation = routine->invokeInvocations();
     auto inVecValue = std::get<0>(invocation[0])[0].vecValue;
@@ -580,4 +581,28 @@ TEST(VirtualMachine, should_end_endless_loop_and_give_next_run_fresh_budget) {
     // then
     EXPECT_EQ(-1, looped);
     EXPECT_EQ(7, next);
+}
+
+TEST(VirtualMachine, returned_vector_can_be_passed_directly_to_another_routine) {
+    auto program = std::make_shared<ScriptProgram>("vector_return_chain");
+    program->add(Instruction::newACTION(0, 0));
+    program->add(Instruction::newACTION(1, 1));
+    auto source = std::make_shared<MockRoutine>(
+        "Position", VariableType::Vector, Variable::ofVector(glm::vec3(15.34f, 20.5f, -1.27f)),
+        std::vector<VariableType> {});
+    auto sink = std::make_shared<MockRoutine>(
+        "Move", VariableType::Void, Variable::ofNull(),
+        std::vector<VariableType> {VariableType::Vector});
+    MockRoutines routines;
+    EXPECT_CALL(routines, get(0)).WillOnce(ReturnRef(*source));
+    EXPECT_CALL(routines, get(1)).WillOnce(ReturnRef(*sink));
+    auto context = std::make_unique<ExecutionContext>();
+    context->routines = &routines;
+    VirtualMachine machine(program, std::move(context));
+    machine.run();
+    ASSERT_EQ(1u, sink->invokeInvocations().size());
+    const auto &position = std::get<0>(sink->invokeInvocations()[0])[0].vecValue;
+    EXPECT_FLOAT_EQ(15.34f, position.x);
+    EXPECT_FLOAT_EQ(20.5f, position.y);
+    EXPECT_FLOAT_EQ(-1.27f, position.z);
 }

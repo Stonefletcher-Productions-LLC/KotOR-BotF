@@ -58,7 +58,20 @@ void OpenContainerAction::execute(std::shared_ptr<Action> self, Object &actor, f
     }
 
     auto &creatureActor = cast<Creature>(actor);
+    // Walking to a container can trigger a tutorial conversation. Keep the
+    // pending click, but do not let it replace the dialogue's screen before
+    // its replies and end scripts have run (Trask's opening tutorial).
+    if (_game.isConversationActive()) {
+        creatureActor.setMovementType(Creature::MovementType::None);
+        return;
+    }
     bool reached = approachObject(_game, creatureActor, *_object, true, _approach, kDefaultMaxObjectDistance, dt);
+    // Navigation can itself enter a trigger that starts a conversation or
+    // clears this action, so recheck after the movement as well.
+    if (isCancelled() || _game.isConversationActive()) {
+        creatureActor.setMovementType(Creature::MovementType::None);
+        return;
+    }
     if (reached) {
         openAt(actor);
         complete();

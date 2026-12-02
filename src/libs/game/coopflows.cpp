@@ -54,7 +54,7 @@ std::vector<ContainerItem> containerItems(const Object &container) {
         }
         ContainerItem entry;
         entry.id = item->id();
-        entry.resref = boost::to_lower_copy(item->blueprintResRef());
+        entry.resref = coopItemResRef(*item);
         entry.tag = item->tag().substr(0, kMaxStringBytes);
         entry.stack = static_cast<uint16_t>(std::clamp(item->stackSize(), 1, 65535));
         if (entry.resref.empty() || entry.resref.size() > 16) {
@@ -136,7 +136,7 @@ CommandReject CoopSession::hostSessionCommand(HostClient &client, const Command 
     }
     switch (command.type) {
     case CommandType::Ready:
-        if (!_ready.active()) {
+        if (!_ready.active() || command.target != _ready.id()) {
             return CommandReject::NoReadyCheck;
         }
         if (command.param != 0 && command.param != 1) {
@@ -279,7 +279,9 @@ void CoopSession::hostCarryOutUse(HostClient &client, const Command &command, co
         auto action = _game.newAction<OpenContainerAction>(target);
         uint32_t clientId = client.clientId;
         uint32_t actorId = actor->id();
-        action->setOnReached([this, clientId, actorId](const std::shared_ptr<Object> &container) {
+        uint32_t generation = _generation;
+        action->setOnReached([this, clientId, actorId, generation](const std::shared_ptr<Object> &container) {
+            if (generation != _generation) return;
             hostOpenContainer(clientId, container, actorId);
         });
         actor->addAction(std::move(action));
@@ -303,7 +305,9 @@ void CoopSession::hostCarryOutUse(HostClient &client, const Command &command, co
         // arrival a shut, locked door runs its fail-to-open; otherwise this
         // client's ready check starts.
         uint32_t clientId = client.clientId;
-        auto arrive = [this, clientId](const std::shared_ptr<Door> &door, Creature &creature) {
+        uint32_t generation = _generation;
+        auto arrive = [this, clientId, generation](const std::shared_ptr<Door> &door, Creature &creature) {
+            if (generation != _generation) return;
             if (!door->isRuntimeLive() || !door->isAreaExit()) {
                 return;
             }
@@ -350,6 +354,9 @@ void CoopSession::hostOpenContainer(uint32_t clientId, const std::shared_ptr<Obj
         return;
     }
     auto &client = it->second;
+    if (!actor || hostControlledId(client) != actor) {
+        return; // ownership changed while the click was walking to the container
+    }
     if (auto placeable = std::dynamic_pointer_cast<Placeable>(container)) {
         // What the container screen does on the host: OnOpen generates loot.
         placeable->openContainer(actor);
@@ -452,7 +459,7 @@ void CoopSession::hostCaptureLoot(const Object &container) {
             entry.credits = stored.credits;
             if (entry.plot) {
                 for (const auto &item : container.items()) {
-                    if (item && !used.count(item->id()) && boost::to_lower_copy(item->blueprintResRef()) == entry.resref) {
+                    if (item && !used.count(item->id()) && coopItemResRef(*item) == entry.resref) {
                         entry.item = item->id();
                         used.insert(entry.item);
                         break;
@@ -469,7 +476,7 @@ void CoopSession::hostCaptureLoot(const Object &container) {
         }
         LootEntry entry;
         entry.item = item->id();
-        entry.resref = boost::to_lower_copy(item->blueprintResRef());
+        entry.resref = coopItemResRef(*item);
         entry.tag = item->tag().substr(0, kMaxStringBytes);
         entry.stack = static_cast<uint16_t>(std::clamp(item->stackSize(), 1, 65535));
         entry.plot = item->plotFlag();
@@ -779,7 +786,7 @@ bool CoopSession::answerReady(bool ready) {
         return false;
     }
     _clientReadyAnswered = true;
-    return submitRequest(CommandType::Ready, 0, ready ? 1 : 0) != 0;
+    return submitRequest(CommandType::Ready, _clientReady.id, ready ? 1 : 0) != 0;
 }
 
 bool CoopSession::forceTransition() {

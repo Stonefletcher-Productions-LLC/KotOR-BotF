@@ -13,8 +13,9 @@ namespace reone {
 namespace game {
 
 /**
- * The dedicated co-op host (docs/dedicated_host.md): `engine
- * --dedicated` runs a Free Mode session with no local player. Everything
+ * Historical dedicated-host controller (docs/dedicated_host.md). Production
+ * dedicated startup is unsupported in this fork; retained for compatibility.
+ * Everything
  * here is plain logic with no engine types, so the rules can be tested
  * without a game: the settings, who drives the story, when to autosave, the
  * shutdown signal, the admin commands and the controller that sequences them.
@@ -24,7 +25,7 @@ namespace game {
 // Settings
 
 constexpr int kDedicatedMinPlayers = 1;
-constexpr int kDedicatedMaxPlayers = 8;
+constexpr int kDedicatedMaxPlayers = 3;
 constexpr uint16_t kDedicatedDefaultPort = 27015;
 constexpr uint32_t kDedicatedDefaultSaveSlot = 1000;
 constexpr double kDedicatedDefaultAutosaveSeconds = 300.0;
@@ -161,6 +162,9 @@ public:
 
     /** Start hosting Free Mode. */
     virtual bool startHost(const DedicatedSettings &settings, std::string &error) = 0;
+    /** Async backends remain preparing until fingerprints and transport are ready. */
+    virtual bool hostReady() { return true; }
+    virtual std::string hostPreparationError() { return {}; }
     virtual bool saveExists(uint32_t slot) = 0;
     /** Begin loading the save (it finishes over the next frames). False: unreadable. */
     virtual bool loadSave(uint32_t slot, std::string &error) = 0;
@@ -186,6 +190,7 @@ public:
 /** Where the controller stands, for status. */
 enum class DedicatedState {
     Boot,
+    Preparing,
     Loading,
     Running,
     ShuttingDown,
@@ -235,6 +240,8 @@ public:
 
 private:
     void boot();
+    void updatePreparing();
+    void beginWorld();
     void updateLoading(double dt);
     void updateRunning(double dt);
     void updateShutdown(double dt);

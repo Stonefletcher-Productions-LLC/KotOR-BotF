@@ -271,6 +271,9 @@ void CoopSession::send(ConnectionId connection, const std::vector<uint8_t> &data
 // Network
 
 void CoopSession::pollNetwork() {
+    if (isHost()) {
+        hostDetectModuleChange(); // invalidate old-world input before receiving more
+    }
     if (isClient() && _moduleHeld && _guestSent) {
         _moduleHeld = false;
         clientEnterModule();
@@ -594,6 +597,12 @@ void CoopSession::hostHandleMessage(HostClient &client, const std::vector<uint8_
             hostViolation(client, "a command out of turn or malformed");
             return;
         }
+        if (command.generation != _generation) {
+            send(client.connection, encode(CommandResult {command.seq, false, CommandReject::Busy, static_cast<uint32_t>(_game.tickCount())}));
+            ++client.commandsRejected;
+            ++client.rejectCounts[static_cast<uint8_t>(CommandReject::Busy)];
+            return; // delayed input is expected across a load, not a protocol violation
+        }
         // Commands arrive in order, so one at or below the last is a replay or a
         // stray old packet: running it again would redo what the player already did.
         if (client.sawCommand && command.seq <= client.lastCommandSeq) {
@@ -883,6 +892,19 @@ void CoopSession::hostDetectModuleChange() {
     _pendingEvents.clear();
     _scaled.clear();
     for (auto &[connection, client] : _clients) {
+        for (const auto &command : client.pending) {
+            send(client.connection, encode(CommandResult {command.seq, false, CommandReject::Busy, static_cast<uint32_t>(_game.tickCount())}));
+            ++client.commandsRejected;
+            ++client.rejectCounts[static_cast<uint8_t>(CommandReject::Busy)];
+        }
+        client.pending.clear();
+        client.steer = Steer();
+        client.steerSeen = false;
+        client.steerApplied = false;
+        client.steerTick = 0;
+        client.pastStandIns.clear();
+        client.handedOver.clear(); // numeric terminal IDs belong to the old world
+
         client.viewing = 0;
         client.viewSent.clear();
         client.insideExit = 0;
@@ -1446,6 +1468,7 @@ void CoopSession::beforeTick() {
     if (!isHost()) {
         return;
     }
+    hostDetectModuleChange(); // a console/save load may occur after the network poll
     hostUpdateHeldConversation();
     uint64_t tick = _game.tickCount();
     for (auto &[connection, client] : _clients) {
@@ -1455,7 +1478,9 @@ void CoopSession::beforeTick() {
             CommandReject reason;
             CoopCommandTargets targets;
             bool session = false;
-            if (!client.limiter.allow(tick, _game.tickRate())) {
+            if (command.generation != _generation) {
+                reason = CommandReject::Busy;
+            } else if (!client.limiter.allow(tick, _game.tickRate())) {
                 reason = CommandReject::RateLimited;
             } else {
                 reason = hostSessionCommand(client, command, session);
@@ -1619,10 +1644,10 @@ void CoopSession::hostFillLook(const Creature &creature, EntityLook &look) const
         look.playerName = (_config.playerName.empty() ? std::string("Host") : _config.playerName).substr(0, 32);
         look.colour = chatColourFor(0);
     }
-    if (!isStandIn(creature.id())) {
+    if (!isStandIn(creature.id()) && !creature.blueprintResRef().empty()) {
         return;
     }
-    // A stand-in has no template: send the whole look.
+    // Stand-ins and template-less retail save creatures need the whole look.
     look.headRow = static_cast<int16_t>(std::clamp(creature.headRow(), -1, 32767));
     auto presentation = creature.presentation();
     look.bodyVariation = static_cast<int16_t>(std::clamp(presentation.bodyVariation, 0, 25));
@@ -2752,6 +2777,26 @@ std::shared_ptr<Object> CoopSession::clientBind(Replica &replica) {
         }
     }
     auto type = static_cast<ObjectType>(s.type);
+    if (!object && type == ObjectType::Door && s.resref.empty()) {
+        // A retail save drops the door template from its load key. Doors are
+        // static: match tag AND location, never tag alone (many doors share it).
+        // Ambiguous matches are left unbound rather than driving the wrong door.
+        std::shared_ptr<Object> candidate;
+        for (const auto &local : module->area()->objects()) {
+            if (!local || !local->isRuntimeLive() || local->type() != type || local->tag() != s.tag || _ids.host(local->id())) {
+                continue;
+            }
+            if (glm::distance(local->position(), glm::vec3(s.position.x, s.position.y, s.position.z)) > 0.1f) {
+                continue;
+            }
+            if (candidate) {
+                candidate.reset();
+                break;
+            }
+            candidate = local;
+        }
+        object = candidate;
+    }
     bool standIn = type == ObjectType::Creature && s.resref.rfind(kStandInPrefix, 0) == 0;
     if (!object && standIn) {
         // A player's stand-in (design item 12): the look the host announced.
@@ -2798,6 +2843,30 @@ std::shared_ptr<Object> CoopSession::clientBind(Replica &replica) {
         if (object) {
             replica.spawned = true;
             ++_unmatchedSpawns;
+        }
+    }
+    if (!object && type == ObjectType::Creature && s.resref.empty() && s.appearance >= 0) {
+        // Retail saves embed complete UTCs without TemplateResRef. Build a
+        // presentation-only shell; snapshots supply its look, vitality and faction.
+        try {
+            auto creature = _game.newCreature();
+            creature->setTag(s.tag);
+            creature->setName(s.displayName);
+            creature->setGender(static_cast<Gender>(s.gender));
+            creature->setAppearance(s.appearance);
+            if (s.look.headRow >= 0) {
+                creature->setHeadOverride(s.look.headRow);
+            }
+            creature->setPuppet(true);
+            creature->setPosition(glm::vec3(s.position.x, s.position.y, s.position.z));
+            creature->setFacing(s.facing);
+            creature->loadAppearance();
+            module->area()->add(creature);
+            object = creature;
+            replica.spawned = true;
+            ++_unmatchedSpawns;
+        } catch (const std::exception &e) {
+            warn("Co-op: cannot build saved creature " + s.tag + ": " + e.what());
         }
     }
     if (!object) {
@@ -2857,7 +2926,7 @@ void CoopSession::clientApplyEntity(const EntityRecord &record) {
         }
         replica.previousPosition = replica.state.position;
         replica.previousFacing = replica.state.facing;
-        CoopReplication::apply(_game, *object, replica.state, static_cast<uint16_t>(kFieldAllMask & ~kFieldRemoved & ~kFieldIdentity));
+        CoopReplication::apply(_game, *object, replica.state, static_cast<uint16_t>(kFieldAllMask & ~kFieldRemoved));
         if (id == controlledHostId()) {
             // The creature this player controls arrived after its slot (and
             // perhaps its sheet) did.
@@ -3288,6 +3357,7 @@ uint32_t CoopSession::submitCommand(Command command) {
         return 0;
     }
     command.seq = _nextSeq++;
+    command.generation = _module.generation;
     if (!command.actor) {
         command.actor = controlledHostId();
     }

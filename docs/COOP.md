@@ -23,18 +23,18 @@ refusal has a `CommandReject` reason).
 The host's simulation runs at a fixed 30 ticks per second (see
 [DETERMINISM.md](DETERMINISM.md)).
 
-## Story Mode and Free Mode
+## Campaign party design
 
-| | Story Mode | Free Mode |
-|---|---|---|
-| players | up to 3: the host and 2 guests | up to 8: the host and 7 guests |
-| a guest plays | one of the host's companions (asked for by tag, or any free one); a stand-in character when none is free | their own character, brought from their machine (`GuestCharacter`) |
-| inventory | the party's shared inventory | each guest's own items, credits and crafting materials |
-| saving | the host's save | the host's save, plus each guest's character on both machines |
+Bonds of the Force targets a player-hosted campaign with at most two guests.
+Three people share the protagonist and two recruited story companions, one actor
+per person. The two-person target is four actors, with each person controlling a
+pair. Four-actor support follows acceptance of the modded baseline. The host
+retains authority over dialogue and scripted party changes.
 
-`--coop-mode story|free` picks the mode. A dedicated host (`engine --dedicated`, see
-[dedicated_host.md](dedicated_host.md)) runs Free Mode with no local player and takes
-up to 8 guests.
+The upstream engine includes Free Mode, dedicated hosting and temporary stand-ins.
+The fork is retiring Free Mode and dedicated hosting. Replacing stand-ins with
+spectating in forced or undersized parties is tracked in #25. See the
+[campaign party design](dev/campaign-party-design.md) for the implementation plan.
 
 Host options: `--coop-host-only-transitions` (no area-exit ready check: only the host's
 exit moves the party), `--coop-host-only-trading` (only the host opens Story Mode stores),
@@ -62,7 +62,7 @@ or headless).
 and decodes them, with hard size limits (a client message is at most 2 KiB, except a
 guest's character, 16 KiB) and every enum checked on decode.
 
-**Versioning.** `kProtocolVersion` (now **6**) goes in `Hello`. The host also compares the
+**Versioning.** `kProtocolVersion` (now **17**) goes in `Hello`. The host also compares the
 build and fingerprints of both players' game files, and rejects a mismatch with a reason
 the guest sees (`ProtocolMismatch`, `BuildMismatch`, `FilesMismatchK1`, `FilesMismatchK2`,
 `ModeMismatch`, `SessionFull`, `Declined`, `Kicked`, `BadPassword`, ...). In practice the
@@ -115,3 +115,39 @@ one process over the loopback transport, with synthetic data. `test/net/` covers
 format. The engine has `--coop-sim-lag`, `--coop-sim-loss` and `--coop-sim-jitter` for
 testing under bad networks, and `--coop-record <file>` writes the game and co-op state
 once a second for bug reports. See [TESTING.md](TESTING.md).
+
+## Joining a loaded retail save
+
+A host may start co-op after loading a save. Attaching the host session initializes
+its load keys immediately, as a module load does. Retail saves can contain full
+creature records without `TemplateResRef`; their snapshots carry appearance,
+gender and display name in identity (protocol 17), plus the full equipment/body
+look. The guest builds presentation-only creature shells and applies host state;
+it does not run their spawn scripts. Doors without template references match by
+type, tag and position only when exactly one unbound local door matches.
+
+Regression coverage in `test/game/coopnet.cpp` checks late host initialization,
+template-less creature binding and updates, and repeated/ambiguous door tags.
+`test/net/protocol.cpp` covers identity round trips, deltas and invalid metadata.
+Both peers must use protocol 17 builds.
+
+Guest commands and steering carry the module generation that supplied their object IDs.
+The host rejects stale input across module changes and save reloads, clears pending
+input and temporary terminal permissions, and binds ready replies to their check ID.
+
+## Modded baseline fingerprints
+
+The historical `modules` fingerprint field now hashes resource paths and contents
+across the standard install trees (including Override and NWM), not merely module
+names and sizes. Saves, logs and configuration files are excluded. Missing required
+files, unreadable data and ambiguous case-colliding paths fail closed. FNV detects
+accidental differences; it is not a content-authenticity or security proof. Keep
+assets unchanged during a session and record the tested manifest.
+
+The current baseline is K1 with the pinned mod stack. A TLK-only difference warns;
+localized audio and other resource differences are rejected. Optional K2 mismatch
+handling is still warning-only, and merge-option parity needs correction in
+[#21](https://github.com/stonefletcher/kotor-bonds-of-the-force/issues/21). External resource roots
+require coverage or an explicit startup guard in
+[#22](https://github.com/stonefletcher/kotor-bonds-of-the-force/issues/22). Neither configuration is
+certified by the current K1 test receipts.

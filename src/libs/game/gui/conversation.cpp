@@ -667,7 +667,10 @@ void Conversation::pickReply(int index) {
         // A co-op client watches: the host picks, unless the host handed
         // this player the terminal (then the pick goes to the host).
         if (auto *coop = _game.coop()) {
-            coop->clientPickReply(index);
+            if (!coop->clientPickReply(index)) {
+                debug("Reply " + std::to_string(index) + " not sent: this player has no terminal",
+                      LogChannel::Conversation);
+            }
         }
         return;
     }

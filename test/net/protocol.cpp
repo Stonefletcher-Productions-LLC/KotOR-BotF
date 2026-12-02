@@ -28,6 +28,9 @@ EntityState sampleEntity() {
     s.key = "5:end_sith2:end_sith02:123:456";
     s.tag = "end_sith2";
     s.resref = "end_sith02";
+    s.appearance = 6;
+    s.gender = 0;
+    s.displayName = "Carth";
     s.position = {1.5f, -2.25f, 0.125f};
     s.facing = dequantizeFacing(quantizeFacing(1.0f));
     s.anim = "g8a1";
@@ -549,6 +552,7 @@ TEST(NetProtocol, snapshot_rejects_invalid_fields) {
 TEST(NetProtocol, command_round_trips_and_is_bounded) {
     Command command;
     command.seq = 17;
+    command.generation = 42;
     command.type = CommandType::UseItem;
     command.actor = 9;
     command.target = 42;
@@ -560,6 +564,7 @@ TEST(NetProtocol, command_round_trips_and_is_bounded) {
     Command out;
     ASSERT_TRUE(decode(bytes, out));
     EXPECT_EQ(17u, out.seq);
+    EXPECT_EQ(42u, out.generation);
     EXPECT_EQ(CommandType::UseItem, out.type);
     EXPECT_EQ(9u, out.actor);
     EXPECT_EQ(42u, out.target);
@@ -815,6 +820,36 @@ TEST(NetFingerprint, covers_key_modules_and_tlk) {
     EXPECT_EQ(a, fingerprintInstall(root)) << "fingerprints are stable";
     EXPECT_EQ("", fingerprintDifference(a, a));
 
+    write(root / "Modules" / "end_m01ab.rim", "RIM2");
+    auto edited = fingerprintInstall(root);
+    EXPECT_FALSE(installsCompatible(a, edited)) << "equal-sized module edits must differ";
+
+    std::filesystem::create_directories(root / "Override" / "nested");
+    write(root / "Override" / "nested" / "script.ncs", "script A");
+    auto modded = fingerprintInstall(root);
+    EXPECT_FALSE(installsCompatible(edited, modded));
+    write(root / "Override" / "nested" / "script.ncs", "script B");
+    auto modified = fingerprintInstall(root);
+    EXPECT_FALSE(installsCompatible(modded, modified)) << "Override bytes, not sizes";
+    std::filesystem::create_directories(root / "saves");
+    write(root / "saves" / "test.sav", "private save");
+    write(root / "engine.log", "different runtime log");
+    EXPECT_EQ(modified, fingerprintInstall(root)) << "runtime files are excluded";
+    std::filesystem::remove(root / "Override" / "nested" / "script.ncs");
+    EXPECT_EQ(edited, fingerprintInstall(root)) << "empty directories do not alter content";
+
+    std::filesystem::create_directories(root / "nwm");
+    write(root / "nwm" / "custom.nwm", "module A");
+    auto nwm = fingerprintInstall(root);
+    EXPECT_TRUE(nwm.present);
+    EXPECT_FALSE(installsCompatible(edited, nwm)) << "default nwm module sources are included";
+    write(root / "nwm" / "custom.nwm", "module B");
+    EXPECT_FALSE(installsCompatible(nwm, fingerprintInstall(root))) << "same-sized nwm edit";
+    std::filesystem::remove_all(root / "nwm");
+    write(root / "nwm", "not a directory");
+    EXPECT_FALSE(fingerprintInstall(root).present) << "invalid resource roots fail closed";
+    std::filesystem::remove(root / "nwm");
+
     write(root / "Modules" / "end_m01ab.rim", "rim22");
     auto sized = fingerprintInstall(root);
     EXPECT_EQ(a.key, sized.key);
@@ -829,8 +864,69 @@ TEST(NetFingerprint, covers_key_modules_and_tlk) {
     EXPECT_EQ("key", fingerprintDifference(tlk, fingerprintInstall(root)));
 
     Fingerprint absent;
-    EXPECT_EQ("presence", fingerprintDifference(a, absent));
+    EXPECT_EQ("missing, unreadable or ambiguous resources", fingerprintDifference(a, absent));
+    EXPECT_EQ("missing, unreadable or ambiguous resources", fingerprintDifference(absent, absent));
     EXPECT_EQ("absent", describeFingerprint(absent));
+    EXPECT_FALSE(fingerprintInstall(root / "missing").present) << "missing install does not throw";
+    std::filesystem::remove(root / "dialog.tlk");
+    EXPECT_FALSE(fingerprintInstall(root).present) << "missing talk table fails closed";
+    write(root / "dialog.tlk", "TLK V3.0 lines");
+    std::filesystem::remove(root / "chitin.key");
+    auto incomplete = fingerprintInstall(root);
+    EXPECT_FALSE(incomplete.present);
+    EXPECT_FALSE(installsCompatible(incomplete, incomplete));
+    std::filesystem::remove_all(root);
+}
+
+TEST(NetFingerprint, case_and_creation_order_do_not_change_resource_fingerprints) {
+    auto root = std::filesystem::temp_directory_path() / "reone_coop_fingerprint_case_order";
+    std::filesystem::remove_all(root);
+    auto first = root / "first";
+    auto second = root / "second";
+    std::filesystem::create_directories(first / "Override");
+    std::filesystem::create_directories(second / "override");
+    auto write = [](const std::filesystem::path &path, const std::string &text) {
+        std::ofstream out(path, std::ios::binary);
+        out << text;
+    };
+    write(first / "CHITIN.KEY", "key");
+    write(first / "DIALOG.TLK", "tlk");
+    write(first / "Override" / "A.ncs", "A");
+    write(first / "Override" / "b.ncs", "B");
+    write(second / "override" / "B.NCS", "B");
+    write(second / "override" / "a.NCS", "A");
+    write(second / "dialog.tlk", "tlk");
+    write(second / "chitin.key", "key");
+    auto a = fingerprintInstall(first);
+    EXPECT_TRUE(a.present);
+    EXPECT_EQ(a, fingerprintInstall(second));
+    std::filesystem::remove_all(root);
+}
+
+TEST(NetFingerprint, ambiguous_case_collisions_fail_closed) {
+    auto root = std::filesystem::temp_directory_path() / "reone_coop_fingerprint_case_collision";
+    std::filesystem::remove_all(root);
+    std::filesystem::create_directories(root / "override");
+    if (!std::filesystem::create_directory(root / "Override")) {
+        std::filesystem::remove_all(root);
+        GTEST_SKIP() << "filesystem cannot represent case-distinct sibling directories";
+    }
+    auto write = [](const std::filesystem::path &path, const std::string &text) {
+        std::ofstream out(path, std::ios::binary);
+        out << text;
+    };
+    write(root / "chitin.key", "key");
+    write(root / "dialog.tlk", "tlk");
+    write(root / "override" / "script.ncs", "lowercase");
+    write(root / "Override" / "script.ncs", "uppercase");
+    EXPECT_FALSE(fingerprintInstall(root).present) << "exact lowercase root must not hide a sibling";
+    std::filesystem::remove_all(root / "Override");
+    EXPECT_TRUE(fingerprintInstall(root).present);
+    write(root / "CHITIN.KEY", "other key");
+    EXPECT_FALSE(fingerprintInstall(root).present) << "required-file lookup is also unambiguous";
+    std::filesystem::remove(root / "CHITIN.KEY");
+    write(root / "override" / "SCRIPT.NCS", "other script");
+    EXPECT_FALSE(fingerprintInstall(root).present) << "colliding resource names fail closed";
     std::filesystem::remove_all(root);
 }
 
@@ -1048,4 +1144,43 @@ TEST(NetEntityDiff, a_look_change_is_its_own_field) {
     mergeEntity(merged, equipped, kFieldLook);
     EXPECT_EQ(equipped.look, merged.look);
     EXPECT_EQ(0, diffEntity(equipped, merged));
+}
+
+TEST(NetProtocol, saved_creature_identity_is_delta_merged_and_validated) {
+    auto previous = sampleEntity();
+    for (int field = 0; field < 3; ++field) {
+        auto current = previous;
+        if (field == 0) current.appearance = 42;
+        if (field == 1) current.gender = 1;
+        if (field == 2) current.displayName = "Canderous";
+        EXPECT_EQ(kFieldIdentity, diffEntity(previous, current));
+        EXPECT_EQ(kFieldIdentity, exactDiffEntity(previous, current));
+        auto merged = previous;
+        mergeEntity(merged, current, kFieldIdentity);
+        EXPECT_EQ(0, exactDiffEntity(merged, current));
+    }
+    for (int bad = 0; bad < 4; ++bad) {
+        auto snapshot = sampleSnapshot();
+        auto &entity = snapshot.entities[0].state;
+        if (bad == 0) entity.appearance = -2;
+        if (bad == 1) entity.appearance = 100001;
+        if (bad == 2) entity.gender = 5;
+        if (bad == 3) entity.displayName = std::string(kMaxStringBytes + 1, 'x');
+        Snapshot out;
+        EXPECT_FALSE(decode(encode(snapshot), out));
+    }
+}
+
+TEST(NetProtocol, steering_round_trips_its_module_generation) {
+    Steer input;
+    input.seq = 7;
+    input.actor = 9;
+    input.moving = true;
+    input.generation = 42;
+    auto bytes = encode(input);
+    Steer out;
+    ASSERT_TRUE(decode(bytes, out));
+    EXPECT_EQ(42u, out.generation);
+    EXPECT_EQ(input.actor, out.actor);
+    expectEveryTruncationRejected<Steer>(bytes);
 }

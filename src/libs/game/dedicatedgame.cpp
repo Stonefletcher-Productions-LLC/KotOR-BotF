@@ -13,24 +13,17 @@ namespace reone {
 
 namespace game {
 
-bool DedicatedGameBackend::startHost(const DedicatedSettings &settings, std::string &error) {
-    if (_game.coop()) {
-        error = "a co-op session is already running";
-        return false;
-    }
-    CoopLaunch launch = _game.coopDefaults();
-    launch.role = CoopRole::Host;
-    launch.mode = "free";
-    launch.port = settings.port;
-    launch.service = settings.server;
-    launch.dedicated = true;
-    launch.maxPlayers = settings.maxPlayers;
-    launch.password = settings.password;
-    launch.askToJoin = 0; // nobody at the host to press Accept
-    if (launch.playerName.empty()) {
-        launch.playerName = "Server";
-    }
-    return startCoopSession(_game, launch, error) != nullptr;
+bool DedicatedGameBackend::startHost(const DedicatedSettings &, std::string &error) {
+    error = "Dedicated hosting is unsupported in KotOR: Bonds of the Force. Use a player-hosted Story session (up to three people).";
+    return false;
+}
+
+bool DedicatedGameBackend::hostReady() {
+    return _game.coop() && _game.coop()->isHost();
+}
+
+std::string DedicatedGameBackend::hostPreparationError() {
+    return _game.coopPreparationError();
 }
 
 bool DedicatedGameBackend::saveExists(uint32_t slot) {

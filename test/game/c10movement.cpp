@@ -839,6 +839,38 @@ TEST(C10DoorBetween, clicking_a_container_walks_to_it_before_opening) {
     EXPECT_LE(openedAt, 10.0f);
 }
 
+// The opening tutorial may start while a click is walking to the locker.
+// Opening that locker must wait for the dialogue, rather than orphaning it
+// by replacing its screen and leaving Trask permanently in-conversation.
+TEST(C10DoorBetween, a_queued_container_click_waits_for_the_tutorial_conversation) {
+    MovementHarness harness;
+    auto box = harness.game->newPlaceable();
+    box->setPosition(glm::vec3(10.0f, 0.0f, 0.0f));
+    box->setHasInventory(true);
+    harness.area->add(box);
+    TestGameModule::setCurrentScreen(*harness.game, static_cast<int>(Game::Screen::InGame));
+    auto action = harness.game->newAction<OpenContainerAction>(box);
+    harness.pc->addAction(action);
+    harness.pc->update(kTick);
+    ASSERT_FALSE(action->isCompleted());
+
+    TestGameModule::setCurrentScreen(*harness.game, static_cast<int>(Game::Screen::Conversation));
+    auto pausedAt = harness.pc->position();
+    for (int tick = 0; tick < 300; ++tick) {
+        harness.pc->update(kTick);
+    }
+    EXPECT_EQ(Game::Screen::Conversation, harness.game->currentScreen());
+    EXPECT_EQ(pausedAt, harness.pc->position());
+    EXPECT_FALSE(action->isCompleted());
+    ASSERT_FALSE(harness.pc->actions().empty());
+
+    TestGameModule::setCurrentScreen(*harness.game, static_cast<int>(Game::Screen::InGame));
+    ticksUntilIdle(harness);
+    EXPECT_TRUE(action->isCompleted());
+    EXPECT_EQ(Game::Screen::Container, harness.game->currentScreen());
+    EXPECT_GE(harness.pc->position().x, 8.0f);
+}
+
 TEST(C10DoorBetween, clicking_a_container_off_the_walkmesh_walks_to_the_ground_beside_it) {
     MovementHarness harness;
     auto box = harness.game->newPlaceable();
@@ -880,6 +912,37 @@ TEST(C10DoorBetween, using_an_unreachable_placeable_gives_up) {
     harness.pc->addAction(harness.game->newAction<InteractObjectAction>(box));
     int ticks = ticksUntilIdle(harness);
     EXPECT_TRUE(harness.pc->actions().empty()) << "still queued after " << ticks << " ticks";
+}
+
+TEST(C10DoorBetween, a_queued_lockpick_does_not_open_its_container_over_a_conversation) {
+    MovementHarness harness;
+    auto box = harness.game->newPlaceable();
+    box->setPosition(glm::vec3(10.0f, 0.0f, 0.0f));
+    box->setHasInventory(true);
+    box->setLocked(true);
+    harness.area->add(box);
+    harness.pc->attributes().setSkillRank(SkillType::Security, 40);
+    TestGameModule::setCurrentScreen(*harness.game, static_cast<int>(Game::Screen::InGame));
+    auto action = harness.game->newAction<UseSkillAction>(SkillType::Security, box);
+    harness.pc->addAction(action);
+    harness.pc->update(kTick);
+    ASSERT_FALSE(action->isCompleted());
+
+    TestGameModule::setCurrentScreen(*harness.game, static_cast<int>(Game::Screen::Conversation));
+    auto pausedAt = harness.pc->position();
+    for (int tick = 0; tick < 300; ++tick) {
+        harness.pc->update(kTick);
+    }
+    EXPECT_EQ(Game::Screen::Conversation, harness.game->currentScreen());
+    EXPECT_EQ(pausedAt, harness.pc->position());
+    EXPECT_TRUE(box->isLocked());
+    EXPECT_FALSE(action->isCompleted());
+
+    TestGameModule::setCurrentScreen(*harness.game, static_cast<int>(Game::Screen::InGame));
+    ticksUntilIdle(harness);
+    EXPECT_TRUE(action->isCompleted());
+    EXPECT_FALSE(box->isLocked());
+    EXPECT_EQ(Game::Screen::Container, harness.game->currentScreen());
 }
 
 TEST(C10DoorBetween, picking_the_lock_of_an_unreachable_container_gives_up) {

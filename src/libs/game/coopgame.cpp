@@ -16,6 +16,7 @@
 #include <boost/json.hpp>
 
 #include "reone/game/coopsession.h"
+#include "reone/game/cooppreparation.h"
 #include "reone/game/location.h"
 #include "reone/game/action/jumptolocation.h"
 #include "reone/resource/director.h"
@@ -44,6 +45,10 @@ namespace game {
 
 void Game::setCoopSession(std::shared_ptr<CoopSession> session) {
     _coop = std::move(session);
+    if (_coop && _coop->isHost()) {
+        // Hosting can start after a save/module has already loaded.
+        _coop->onModuleStructureLoaded();
+    }
     restoreCoopLootFromSave();
 }
 
@@ -153,7 +158,7 @@ bool Game::startCoopHost(std::string &error, const std::string &mode) {
     if (launch.service.empty() && launch.port == 0) {
         launch.port = 27015; // no join-code service configured: direct ip:port only
     }
-    return startCoopSession(*this, launch, error) != nullptr;
+    return beginCoopSession(launch, error);
 }
 
 bool Game::startCoopJoin(const std::string &codeOrAddress, std::string &error) {
@@ -178,10 +183,140 @@ bool Game::startCoopJoin(const std::string &codeOrAddress, std::string &error) {
             return false;
         }
     }
-    return startCoopSession(*this, launch, error) != nullptr;
+    return beginCoopSession(launch, error);
+}
+
+bool Game::beginCoopSession(const CoopLaunch &launch, std::string &error) {
+    if (_coop || _coopPreparation) {
+        error = _coop ? "a co-op session is already running" : "co-op files are already being prepared (cancel or wait)";
+        return false;
+    }
+    if (launch.dedicated || launch.role == CoopRole::None ||
+        (launch.mode != "story" && !(launch.role == CoopRole::Client && launch.mode.empty()))) {
+        error = "Bonds of the Force supports campaign co-op (--coop-mode story)";
+        return false;
+    }
+    _coopPreparationError.clear();
+    _coopPreparedFiles.reset();
+    auto gamePath = launch.gamePath;
+    auto k2Path = launch.k2Path;
+    auto executablePath = launch.executablePath;
+    try {
+        // Only path values cross the thread boundary. Resource caches, Game,
+        // transport setup and all session callbacks stay on the main thread.
+        _coopPreparation = std::make_shared<CoopPreparation>(
+            [gamePath, k2Path, executablePath](const CoopPreparation::Progress &progress) {
+                CoopPreparedFiles result;
+                auto executableHash = net::hashFile(executablePath, progress);
+                if (!progress(0)) {
+                    result.cancelled = true;
+                    return result;
+                }
+                if (!executableHash) {
+                    result.error = "Cannot read the engine executable for the co-op build identity.";
+                    return result;
+                }
+                char build[64];
+                std::snprintf(build, sizeof(build), "reone-coop/p%u/%016llx", static_cast<unsigned>(net::kProtocolVersion),
+                              static_cast<unsigned long long>(executableHash));
+                result.build = build;
+                result.k1 = net::fingerprintInstall(gamePath, progress);
+                if (!progress(0)) {
+                    result.cancelled = true;
+                    return result;
+                }
+                if (!result.k1.present) {
+                    result.error = "Cannot fingerprint the game resources. Check for unreadable files or case-colliding resource names.";
+                    return result;
+                }
+                if (!k2Path.empty()) {
+                    result.k2 = net::fingerprintInstall(k2Path, progress);
+                    if (!progress(0)) {
+                        result.cancelled = true;
+                        return result;
+                    }
+                    if (!result.k2.present) {
+                        result.error = "Cannot fingerprint the KotOR II resources. Check for unreadable files or case-colliding resource names.";
+                    }
+                }
+                return result;
+            });
+        _coopPendingLaunch = std::make_shared<CoopLaunch>(launch);
+        _coopPreparationStarted = std::chrono::steady_clock::now();
+        info("Co-op: preparing file fingerprints in the background; cancel with coopleave");
+        return true;
+    } catch (const std::exception &e) {
+        shutdownCoopPreparation();
+        error = "Cannot prepare co-op files: " + std::string(e.what());
+        _coopPreparationError = error;
+        return false;
+    }
+}
+
+std::string Game::coopPreparationText() const {
+    if (!_coopPreparation) {
+        return _coopPreparationError;
+    }
+    if (_coopPreparation->cancelled()) {
+        return "Cancelling file verification...";
+    }
+    return "Verifying installed game files... " + std::to_string(_coopPreparation->bytes() / (1024 * 1024)) +
+           " MiB read. You can cancel; no connection is open yet.";
+}
+
+void Game::pollCoopPreparation() {
+    if (!_coopPreparation) {
+        return;
+    }
+    auto prepared = _coopPreparation->take();
+    if (!prepared) {
+        return;
+    }
+    auto launch = std::move(_coopPendingLaunch);
+    _coopPreparation.reset(); // worker is complete; no blocking join here
+    if (prepared->cancelled || !launch || _coop) {
+        info("Co-op: file preparation cancelled");
+        return;
+    }
+    if (!prepared->error.empty()) {
+        _coopPreparationError = prepared->error;
+        warn("Co-op: " + _coopPreparationError);
+        return;
+    }
+    _coopPreparedFiles = std::make_shared<CoopPreparedFiles>(std::move(*prepared));
+    std::string error;
+    try {
+        if (!startCoopSession(*this, *launch, error)) {
+            _coopPreparationError = error;
+            warn("Co-op: startup failed: " + error);
+        } else {
+            auto seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - _coopPreparationStarted).count();
+            info("Co-op: file preparation and session startup completed in " + std::to_string(seconds) + " seconds");
+        }
+    } catch (const std::exception &e) {
+        _coopPreparationError = e.what();
+        warn("Co-op: startup failed: " + _coopPreparationError);
+    }
+    // The live session owns its immutable fingerprints for reconnect. A new
+    // user-initiated session rehashes content; no metadata-only cache is used.
+    _coopPreparedFiles.reset();
+}
+
+void Game::shutdownCoopPreparation() {
+    if (_coopPreparation) {
+        _coopPreparation->cancel();
+        _coopPreparation.reset(); // shutdown waits only for cooperative worker cleanup
+    }
+    _coopPendingLaunch.reset();
+    _coopPreparedFiles.reset();
 }
 
 void Game::endCoopSession() {
+    if (_coopPreparation) {
+        _coopPreparation->cancel();
+        _coopPendingLaunch.reset(); // a late completion cannot open a session
+    }
+    _coopPreparationError.clear();
     if (!_coop) {
         return;
     }
@@ -240,7 +375,16 @@ float parseFloat(const ConsoleArgs &args, size_t index, const char *name) {
 void Game::initCoopConsole() {
     _console.registerCommand("netstatus", "print the co-op session state as one line of JSON", [this](const ConsoleArgs &) {
         if (!_coop) {
-            _console.printLine("{\"role\":\"none\"}");
+            boost::json::object status {{"role", "none"}};
+            if (_coopPreparation) {
+                status["state"] = _coopPreparation->cancelled() ? "cancelling" : "preparing";
+                status["bytesHashed"] = _coopPreparation->bytes();
+                status["progress"] = coopPreparationText();
+            } else if (!_coopPreparationError.empty()) {
+                status["state"] = "failed";
+                status["error"] = _coopPreparationError;
+            }
+            _console.printLine(compact(status));
             return;
         }
         _console.printLine(compact(_coop->statusJson()));
@@ -251,7 +395,7 @@ void Game::initCoopConsole() {
         if (!startCoopHost(error)) {
             throw std::runtime_error(error);
         }
-        _console.printLine("coop hosting");
+        _console.printLine("coop preparing host; poll netstatus until role=host");
     });
     _console.registerCommand("coopjoin", "co-op: join by code or ip:port, as the Co-op screen's Connect does: coopjoin <code|ip:port>", [this](const ConsoleArgs &args) {
         auto target = args[1];
@@ -262,7 +406,7 @@ void Game::initCoopConsole() {
         if (!startCoopJoin(std::string(*target), error)) {
             throw std::runtime_error(error);
         }
-        _console.printLine("coop joining");
+        _console.printLine("coop preparing join; poll netstatus until the session connects");
     });
     _console.registerCommand("coopleave", "co-op: leave the session", [this](const ConsoleArgs &) {
         endCoopSession();
@@ -941,24 +1085,23 @@ std::string coopBuildVersion(const std::filesystem::path &executable) {
 }
 
 std::shared_ptr<CoopSession> startCoopSession(Game &game, const CoopLaunch &launch, std::string &error) {
+    // Main-thread finalization only. Production entry points enqueue the file
+    // worker through Game::beginCoopSession instead of hashing in this function.
+    if (!game._coopPreparedFiles) {
+        error = "co-op file preparation has not completed; use beginCoopSession";
+        return nullptr;
+    }
     if (launch.role == CoopRole::None) {
         return nullptr;
     }
-    if (launch.mode != "story" && launch.mode != "free" && !(launch.role == CoopRole::Client && launch.mode.empty())) {
-        error = "--coop-mode must be story or free";
+    if (launch.mode != "story" && !(launch.role == CoopRole::Client && launch.mode.empty())) {
+        error = "Bonds of the Force supports campaign co-op (--coop-mode story)";
         return nullptr;
     }
     CoopConfig config;
     config.role = launch.role;
-    config.mode = launch.mode;
-    // Story Mode: the host plus two companions. Free Mode: up to 8 players.
-    config.maxClients = launch.mode == "free" ? 7 : 2;
-    if (launch.dedicated && launch.role == CoopRole::Host) {
-        // No host player takes a seat: up to eight guests. A join-code service
-        // caps a game at seven (its own limit, see the transport).
-        config.dedicated = true;
-        config.maxClients = std::clamp(launch.maxPlayers, 1, launch.service.empty() ? 8 : 7);
-    }
+    config.mode = "story";
+    config.maxClients = 2; // The host and two guests share the campaign.
     config.password = launch.password;
     config.playerName = launch.playerName.empty() ? std::string(launch.role == CoopRole::Host ? "Host" : "Player") : launch.playerName;
     config.preferredTag = launch.preferredTag;
@@ -968,12 +1111,10 @@ std::shared_ptr<CoopSession> startCoopSession(Game &game, const CoopLaunch &laun
     config.noPause = launch.noPause;
     config.pauseCooldown = launch.pauseCooldown;
     config.enemyScaling = launch.enemyScaling;
-    config.build = coopBuildVersion(launch.executablePath);
+    config.build = game._coopPreparedFiles->build;
     // Bring your own files: only fingerprints cross the wire.
-    config.k1 = net::fingerprintInstall(launch.gamePath);
-    if (!launch.k2Path.empty()) {
-        config.k2 = net::fingerprintInstall(launch.k2Path);
-    }
+    config.k1 = game._coopPreparedFiles->k1;
+    config.k2 = game._coopPreparedFiles->k2;
     info("Co-op: build " + config.build + "; K1 " + net::describeFingerprint(config.k1) +
          (config.k2.present ? "; K2 " + net::describeFingerprint(config.k2) : std::string()));
 

@@ -6,6 +6,7 @@
 #include <cctype>
 #include <cstdio>
 #include <fstream>
+#include <system_error>
 #include <vector>
 
 #include "reone/net/bytes.h"
@@ -23,22 +24,26 @@ std::string lower(std::string text) {
     return text;
 }
 
-/** Case-insensitive lookup of one child: installs copied from Windows vary. */
-std::filesystem::path findChild(const std::filesystem::path &dir, const std::string &name) {
-    std::error_code ec;
-    auto direct = dir / name;
-    if (std::filesystem::exists(direct, ec)) {
-        return direct;
-    }
-    if (!std::filesystem::is_directory(dir, ec)) {
-        return {};
-    }
-    for (auto &entry : std::filesystem::directory_iterator(dir, ec)) {
-        if (lower(entry.path().filename().string()) == lower(name)) {
-            return entry.path();
+/** Case-insensitive lookup; reject ambiguous siblings on case-sensitive hosts. */
+std::filesystem::path findChild(const std::filesystem::path &dir, const std::string &name, const FingerprintProgress &progress) {
+    std::filesystem::path found;
+    // Do not use an exact-name shortcut: both Override and override may exist.
+    // Enumeration failures must propagate rather than look like an absent optional root.
+    for (const auto &entry : std::filesystem::directory_iterator(dir)) {
+        if (progress && !progress(0)) {
+            return {};
         }
+        if (lower(entry.path().filename().string()) != lower(name)) {
+            continue;
+        }
+        if (!found.empty()) {
+            throw std::filesystem::filesystem_error(
+                "Ambiguous resource name", found, entry.path(),
+                std::make_error_code(std::errc::invalid_argument));
+        }
+        found = entry.path();
     }
-    return {};
+    return found;
 }
 
 std::string hex(uint64_t value) {
@@ -49,8 +54,8 @@ std::string hex(uint64_t value) {
 
 } // namespace
 
-uint64_t hashFile(const std::filesystem::path &path) {
-    if (path.empty()) {
+uint64_t hashFile(const std::filesystem::path &path, const FingerprintProgress &progress) {
+    if (path.empty() || (progress && !progress(0))) {
         return 0;
     }
     std::ifstream in(path, std::ios::binary);
@@ -60,41 +65,94 @@ uint64_t hashFile(const std::filesystem::path &path) {
     Fnv1a64 hash;
     std::vector<char> buffer(1 << 16);
     while (in) {
+        if (progress && !progress(0)) {
+            return 0;
+        }
         in.read(buffer.data(), static_cast<std::streamsize>(buffer.size()));
         auto count = in.gcount();
         if (count > 0) {
             hash.update(buffer.data(), static_cast<size_t>(count));
+            if (progress && !progress(static_cast<uint64_t>(count))) {
+                return 0;
+            }
         }
     }
-    return hash.value();
+    return in.bad() ? 0 : hash.value();
 }
 
-Fingerprint fingerprintInstall(const std::filesystem::path &gamePath) {
+Fingerprint fingerprintInstall(const std::filesystem::path &gamePath, const FingerprintProgress &progress) {
     Fingerprint result;
-    result.present = true;
-    result.key = hashFile(findChild(gamePath, "chitin.key"));
-    result.tlk = hashFile(findChild(gamePath, "dialog.tlk"));
-
-    std::vector<std::pair<std::string, uint64_t>> modules;
-    auto modulesDir = findChild(gamePath, "modules");
-    std::error_code ec;
-    if (!modulesDir.empty() && std::filesystem::is_directory(modulesDir, ec)) {
-        for (auto &entry : std::filesystem::directory_iterator(modulesDir, ec)) {
-            if (!entry.is_regular_file(ec)) {
+    // The wire field keeps its historical name, but covers installed resource
+    // bytes, not just module names/sizes. Equal-sized script edits and Override
+    // mods must not silently pass the handshake. Saves/configs are not assets.
+    std::vector<std::pair<std::string, uint64_t>> resources;
+    try {
+        if (progress && !progress(0)) {
+            return {};
+        }
+        result.key = hashFile(findChild(gamePath, "chitin.key", progress), progress);
+        result.tlk = hashFile(findChild(gamePath, "dialog.tlk", progress), progress);
+        if (!result.key || !result.tlk) {
+            return {};
+        }
+        for (const char *name : {"data", "modules", "nwm", "override", "lips", "rims",
+                                 "texturepacks", "textures", "streammusic", "streamsounds",
+                                 "streamwaves", "streamvoice", "movies"}) {
+            if (progress && !progress(0)) {
+                return {};
+            }
+            auto dir = findChild(gamePath, name, progress);
+            if (dir.empty()) {
                 continue;
             }
-            auto size = static_cast<uint64_t>(entry.file_size(ec));
-            modules.emplace_back(lower(entry.path().filename().string()), size);
+            for (const auto &entry : std::filesystem::recursive_directory_iterator(dir)) {
+                if (progress && !progress(0)) {
+                    return {};
+                }
+                if (!entry.is_regular_file()) {
+                    continue;
+                }
+                auto digest = hashFile(entry.path(), progress);
+                if (!digest) {
+                    return {}; // unreadable content cannot certify parity
+                }
+                auto relative = lower(entry.path().lexically_relative(dir).generic_string());
+                resources.emplace_back(std::string(name) + "/" + relative, digest);
+            }
         }
+        auto patch = findChild(gamePath, "patch.erf", progress);
+        if (!patch.empty()) {
+            auto digest = hashFile(patch, progress);
+            if (!digest) {
+                return {};
+            }
+            resources.emplace_back("patch.erf", digest);
+        }
+    } catch (const std::filesystem::filesystem_error &) {
+        return {};
     }
-    std::sort(modules.begin(), modules.end());
+    std::sort(resources.begin(), resources.end());
     Fnv1a64 list;
-    list.updateU64(modules.size());
-    for (auto &[name, size] : modules) {
+    list.update("resource-content-v1");
+    list.updateU64(resources.size());
+    std::string previous;
+    for (auto &[name, digest] : resources) {
+        if (progress && !progress(0)) {
+            return {};
+        }
+        if (name == previous) {
+            return {}; // case collisions resolve differently across platforms
+        }
+        previous = name;
+        list.updateU64(name.size());
         list.update(name);
-        list.updateU64(size);
+        list.updateU64(digest);
     }
     result.modules = list.value();
+    if (progress && !progress(0)) {
+        return {};
+    }
+    result.present = true;
     return result;
 }
 
@@ -114,8 +172,8 @@ bool tlkDiffers(const Fingerprint &a, const Fingerprint &b) {
 }
 
 std::string fingerprintDifference(const Fingerprint &a, const Fingerprint &b) {
-    if (a.present != b.present) {
-        return "presence";
+    if (!a.present || !b.present) {
+        return "missing, unreadable or ambiguous resources";
     }
     if (a.key != b.key) {
         return "key";

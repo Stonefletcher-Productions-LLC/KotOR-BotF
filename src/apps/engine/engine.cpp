@@ -264,7 +264,7 @@ void Engine::init() {
             launch.port = 0;
         }
         std::string error;
-        if (!startCoopSession(*_game, launch, error)) {
+        if (!_game->beginCoopSession(launch, error)) {
             throw std::runtime_error("co-op: " + error);
         }
     }

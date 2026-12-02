@@ -136,6 +136,9 @@ void CoopMenu::close() {
 }
 
 CoopMenu::View CoopMenu::currentView() {
+    if (_game.coopPreparing()) {
+        return View::Connecting;
+    }
     auto *coop = _game.coop();
     if (!coop) {
         return View::Idle;
@@ -231,6 +234,9 @@ std::string CoopMenu::hostText() {
 }
 
 std::string CoopMenu::connectingText() {
+    if (_game.coopPreparing()) {
+        return _game.coopPreparationText();
+    }
     auto *coop = _game.coop();
     switch (coop->joinProgress()) {
     case CoopSession::JoinProgress::Waiting:
@@ -256,20 +262,20 @@ void CoopMenu::refresh() {
     switch (view) {
     case View::Idle: {
         std::string text;
-        if (!_message.empty()) {
+        if (!_game.coopPreparationError().empty()) {
+            text = _game.coopPreparationError() + "\n\n";
+        } else if (!_message.empty()) {
             text = _message + "\n\n";
         }
         if (_place == Place::MainMenu) {
-            layout("idle-main-modes",
-                   {{"Host Story Mode", [this]() { host("story"); }},
-                    {"Host Free Mode", [this]() { host("free"); }},
+            layout("idle-main-story",
+                   {{"Host campaign", [this]() { host("story"); }},
                     {prompts.joinButton(), [this]() { openEntry(); }}},
                    "Back");
-            text += "Play the campaign together.\n\nStory Mode: friends play your companions (3 players).\n"
-                    "Free Mode: friends bring their own characters (8 players).\n\n" +
+            text += "Play the campaign together.\n\nFriends play your companions.\n\n" +
                     prompts.idleHelp(true);
         } else {
-            layout("idle-game", {{"Host this game", [this]() { host(); }}}, "Close");
+            layout("idle-game", {{"Host this game", [this]() { host("story"); }}}, "Close");
             text += prompts.idleHelp(false);
         }
         showText(text);

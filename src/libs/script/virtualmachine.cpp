@@ -458,9 +458,13 @@ void VirtualMachine::executeACTION(const Instruction &ins) {
         break;
     }
     case VariableType::Vector: {
-        _stack.push_back(Variable::ofFloat(retValue.vecValue.z));
-        _stack.push_back(Variable::ofFloat(retValue.vecValue.y));
+        // Vectors live on the stack as x, y, z with x deepest and z on top.
+        // getVectorFromStack() and the vector arithmetic instructions use the
+        // same layout; a returned vector handed straight to another routine
+        // must not reverse x and z.
         _stack.push_back(Variable::ofFloat(retValue.vecValue.x));
+        _stack.push_back(Variable::ofFloat(retValue.vecValue.y));
+        _stack.push_back(Variable::ofFloat(retValue.vecValue.z));
         logResults(3);
         break;
     }
