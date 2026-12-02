@@ -119,6 +119,17 @@ identity and receives fresh world/roster revisions before control resumes. If th
 story removed an actor meanwhile, show the current roster instead of restoring the
 old one. Host migration is out of scope; host loss ends the session safely.
 
+## Implementation tickets
+
+| Work | GitHub |
+| --- | --- |
+| Campaign admission and retirement of Free Mode | [#24](https://github.com/stonefletcher/kotor-bonds-of-the-force/issues/24) |
+| Three people controlling real companions and guest spectating | [#25](https://github.com/stonefletcher/kotor-bonds-of-the-force/issues/25) |
+| Fourth roster slot, save format and HUD | [#26](https://github.com/stonefletcher/kotor-bonds-of-the-force/issues/26) |
+| Actor ownership, AI and switching within each pair | [#27](https://github.com/stonefletcher/kotor-bonds-of-the-force/issues/27) |
+| Rejoin, persistence and safe changes of layout | [#28](https://github.com/stonefletcher/kotor-bonds-of-the-force/issues/28) |
+| Campaign, mod and physical multiplayer validation | [#29](https://github.com/stonefletcher/kotor-bonds-of-the-force/issues/29) |
+
 ## Implementation phases and exit gates
 
 | Phase | Deliverable | Exit evidence |
