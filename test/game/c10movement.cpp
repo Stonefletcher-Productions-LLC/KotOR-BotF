@@ -150,7 +150,7 @@ TEST(RoomCollision, camera_culling_preserves_floor_and_walls_for_remote_actors) 
         engine.graphicsModule().services(), engine.audioModule().services(), engine.resourceModule().services());
     graph.addRoot(node);
     Room room("far_from_host", glm::vec3(0.0f), nullptr, node, nullptr);
-    node->setUser(&room);
+    node->setUser(room);
     scene::Collision collision;
     ASSERT_TRUE(graph.testElevation({0.0f, 0.0f, 0.1f}, collision));
     ASSERT_TRUE(graph.testWalk({0.0f, 0.0f, 0.2f}, {1.5f, 0.0f, 0.2f}, nullptr, collision));
