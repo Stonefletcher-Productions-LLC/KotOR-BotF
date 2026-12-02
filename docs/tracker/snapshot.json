@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "repository": "stonefletcher/KotOR-BotF",
-  "generatedAt": "2026-12-02T14:56:40.505Z",
+  "generatedAt": "2026-12-02T15:06:42.880Z",
   "source": "GitHub Actions snapshot",
   "baselineAccepted": false,
   "acceptedRevision": null,
@@ -545,9 +545,10 @@
       "url": "https://github.com/stonefletcher/KotOR-BotF/issues/30",
       "labels": [
         "enhancement",
+        "status:in-progress",
         "type:validation"
       ],
-      "updatedAt": "2026-12-02T05:53:54Z",
+      "updatedAt": "2026-12-02T15:06:24Z",
       "closedAt": null,
       "checklist": null
     },
