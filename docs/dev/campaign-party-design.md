@@ -118,7 +118,7 @@ keep them or request a switch, with the host confirming the outgoing party.
 A story-mandated party takes precedence. Restore control only after the new
 area has loaded and the selected actor is present. Validate apartment and ship
 entry, crew conversations, save/load in the hub, reconnect, normal exits and
-scripted departures for both layouts. [Hub ownership ticket #30](https://github.com/stonefletcher/kotor-bonds-of-the-force/issues/30)
+scripted departures for both layouts. [Installed hub scripts and acceptance cases](campaign-hubs.md) ? [Hub ownership ticket #30](https://github.com/stonefletcher/kotor-bonds-of-the-force/issues/30)
 
 ## Save, reconnect and compatibility
 

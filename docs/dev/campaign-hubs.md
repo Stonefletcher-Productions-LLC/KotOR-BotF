@@ -1,0 +1,162 @@
+# Campaign hubs: Taris safe house and the Ebon Hawk
+
+Research checkpoint: 2026-12-02. Tracking: [#30](https://github.com/stonefletcher/kotor-bonds-of-the-force/issues/30).
+This is a proposed hub policy informed by installed-resource inspection. Hub
+multiplayer behavior has not been accepted in live play. It builds on
+[campaign party design](campaign-party-design.md): two players own two actors each
+outside hubs; three players control exactly three actors total, one each. No
+stand-ins, duplicate companions or independent imported protagonists.
+
+## Evidence actually inspected
+
+Read-only inspection used the recorded K1 installation and locally extracted mod
+package. No game assets or script payloads are included here. Resource names,
+metadata, digest receipts and behavioral summaries are sufficient to reproduce
+this investigation with an owned installation. See [mod compatibility](mod-compatibility.md)
+for the larger installation fingerprint and its limits.
+
+| Installed resource | Observed metadata |
+| --- | --- |
+| `tar_m02af.mod` | Module OnModLoad is `k_pebn_pophawk`; area `m02af` OnEnter is `k_ptar_02af_en`. GIT includes `p_carth`, triggers `tar02_carbas` and `tar02_carstr`; apartment exit door points to `tar_m02aa`, entry `tar02_sw02af`. |
+| `ebo_m12aa.mod` | Module OnModLoad is `k_pebn_pophawk`; area `m12aa` OnEnter is `k_pebo_skybox`. Exit trigger templates include `ebn12_ebonexit` and `ebn12_ebonexi002`. Their embedded templates reference `k_pebn_leavhawk` and `k_pebn_basttalk`. Another embedded exit template references `k_pebn_exithawk`. |
+| `ebo_m40aa.mod`, `ebo_m40ad.mod`, `ebo_m41aa.mod` | All inspected IFOs reference `k_pebn_pophawk`; they contain different story-era templates and triggers. `ebo_m41aa` also references `k_pebn_hawkgo` on client leave. These variants are not interchangeable with ordinary travel on `ebo_m12aa`. |
+| Installed Override | No `*pophawk*` file found at inspection time. This is a check of that resource name, not proof that no other hub script is overridden. |
+
+The installed `k_pebn_pophawk.ncs` bytes match the corresponding files in the
+locally extracted **Party Conversations on the Ebon Hawk 1.3.1** package:
+
+| Module / packaged file | SHA-256 of compiled script |
+| --- | --- |
+| `ebo_m12aa` / `EBO_k_pebn_pophawk.ncs` | `0565fafc58c85d2f2af244a272e8e81c37c6dc21600fa2b61649516766f67266` |
+| `tar_m02af` / `TAR_k_pebn_pophawk.ncs` | `0c2df2f2427e27002b06a5f42c6b09c3a6c267ff2fa44b818970f8bf23363136` |
+
+The package installer routes both files to those module archives under the shared
+resource name. Its supplied script source describes delayed crew cleanup and
+repopulation (0.2 and 0.5 seconds), availability/plot checks and delayed banter.
+This is package-source evidence plus a compiled-resource identity match, not a
+verified source-to-binary rebuild or observed execution trace. Do not copy that
+source into this repository or replace the installed scripts to implement co-op.
+
+The package source names crew tags `bastila`, `carth`, `cand`, `hk47`, `jolee`,
+`juhani`, `mission`, `t3m4`, and `zaalbar`. Installed story-era templates also show
+variants such as `Carth02`, `Carth`, `Bastilla`, `Bastila`, and `T3M4` with differing
+dialogue references. Consequently, tag similarity alone cannot prove a unique
+recruited companion identity. A plot-specific actor must not be commandeered merely
+because its tag resembles a companion.
+
+## Existing engine paths and limits
+
+- [Party roster identity](../../include/reone/game/party.h) is save-wide and separate
+  from runtime object IDs. [Party runtime](../../src/libs/game/party.cpp) can retire
+  and reconstruct bindings. These are the right boundaries for assignment intent.
+- [Script routines](../../src/libs/game/script/routine/impl/main.cpp) expose party
+  selection, member removal, player substitution and leader changes. Keep those
+  host-authoritative; hub entry is not an invitation to bypass campaign scripts.
+- [Party selection](../../src/libs/game/gui/partyselect.cpp) currently assumes two
+  followers and supports forced NPC slots. Expanded two-player departure needs
+  the capacity work described in the party design, not just a hub button.
+- [Dialogue participants](../../src/libs/game/gui/dialog.cpp) resolve PLAYER from
+  the party player and other participants by tag. Changing the story player to
+  the guest-controlled crew member can change dialogue meaning.
+- [Story assignment](../../src/libs/game/coopstandin.cpp) now requires a real active
+  recruited party companion. Native crew standing in a hub may be outside the
+  active expedition party. Under the baseline rule a guest spectates there;
+  native-crew control requires an explicit hub extension.
+- Existing cameo/cast data mentions the Taris apartment and several Ebon Hawk
+  modules. Those upstream stand-in placements are not authority for this design
+  and must not create additional crew actors.
+
+## Proposed arrival policy
+
+On hub entry, save each connection's last expedition assignment as a logical NPC
+identity and preferred active actor, never a runtime ID. Suspend movement, queued
+interactions and terminal ownership from the old area. Keep the host's canonical
+protagonist and the campaign's native crew-spawn/dialogue scripts authoritative.
+
+Wait for actual crew lifecycle events and identity reconciliation. Do not use a
+fixed 0.5-second timer as proof that scripts are finished: delayed banter, saves,
+mods and interrupted loads can change timing. During arrival or ambiguous binding,
+guests follow the host as spectators with a visible reason.
+
+After stabilization, propose a temporary **hub control lease** to the uniquely
+identified, recruited, present crew actor matching each guest's remembered primary
+assignment. This actor remains the native crew member: retain dialogue, inventory,
+plot flags, scripts and roster provenance. A lease is direct input authority, not
+an instruction to insert every crew member into the expedition party. No extra
+companion follows a guest around the ship; the rest of the crew keeps its native
+hub behavior and placement.
+
+If the actor is absent for plot reasons, occupied in a scene, unavailable, duplicated
+or ambiguous, retain the assignment preference and spectator state. The host may
+approve a different eligible recruited crew actor. Do not spawn or resurrect the
+missing actor. Preserve independent preferences for both members of a two-player
+pair even though only the selected primary actor receives hub movement control.
+
+## Conversations and script authority
+
+The host initiates and commits story dialogue choices as the protagonist. Guests
+may request a conversation with native crew; the host authorizes and routes the
+request through the normal story-player path. All peers see the same conversation.
+Do not run companion dialogue locally on a guest or pretend its crew actor is a
+second canonical player.
+
+Before a native banter, scripted animation, forced dialogue or crew movement starts,
+script control takes priority over any lease on its participants. Stop direct input
+and invalidate deferred interactions. Preserve native action queues and conversation
+participants. On completion/abort, reconcile identities again before restoring a
+lease. A player currently controlling the conversation target must yield that actor
+so the protagonist can talk to the original companion without a duplicate.
+
+Do not clear all crew actions just to make movement responsive. Ordinary hub idle
+behavior, autonomous banter and authored scene actions need an explicit arbitration
+policy. A conversation interrupted by load or disconnect must not leave input locks
+or in-conversation flags behind. Keep social chat and ready votes available while
+spectating; never require spectators to physically walk to an exit.
+
+## Departure and layout changes
+
+The host opens native departure/party selection and commits one roster transaction.
+Prefill the last valid expedition choices, then apply current recruitment, plot
+availability and forced-companion requirements. Guest requests are preferences;
+they cannot dismiss required crew, take another player's actor or mutate the roster
+before host approval.
+
+| Session | Departure roster |
+| --- | --- |
+| Two players | Protagonist plus three distinct eligible recruited companions: one host companion and two guest-owned actors. Requires expanded-party capacity/save/UI support; unavailable until that implementation passes. |
+| Three players | Protagonist plus two distinct eligible recruited companions, one per guest. No extra AI follower. |
+| Too few eligible companions | Show the supported smaller roster and spectator assignments explicitly; never fill missing roles with copies. |
+
+Commit roster, ownership revision and selected direct-control actors atomically,
+then let native transition scripts run. Revoke hub leases before exit. At the new
+area rebind the expedition assignments only after materialization; reject delayed
+hub input. A cancelled departure leaves the hub and native crew unchanged. A forced
+story departure can override preferences but must explain the temporary restriction.
+Changing player count/layout belongs at this safe selection boundary, not during a
+conversation, loading or combat. Persist last-valid preferences separately from
+transient hub actor bindings so a save made on the ship can resume safely.
+
+## Acceptance still required
+
+All following items are untested for the proposed hub policy:
+
+- Taris entry from the street before/after each relevant recruitment; Carth and
+  Bastila conversations, original triggers, save/reload and repeated return.
+- Ordinary Ebon Hawk arrival/departure, first post-Taris briefing, planet-specific
+  absences, ship banter mod, and each inspected story-era ship variant.
+- Two-player paired assignment and three-player compact assignment across entry,
+  cancelled selection, forced companion selection and departure; no duplicate crew.
+- Guest leases interrupted by native conversations, animation, destruction/respawn,
+  scene changes, disconnect/reconnect or loading an earlier save.
+- Host and guest talking to the same companion, guest controlling the dialogue
+  target, and hub-local plot actors whose tags resemble roster companions.
+- Native crew inventory/XP/quest globals unchanged by lease grant/revocation;
+  departure and reload preserve the intended expedition roster and ownership.
+- Two and three physical peers with the recorded mod fingerprints; latency/loss and
+  late packets during hub reconciliation. Single-machine/source evidence does not
+  close these rows.
+
+Implement general ownership and lifecycle hooks first, then narrowly scoped hub
+recognition. Any module-specific override needs a recorded reproduction and explicit
+mod compatibility evidence. This research does not establish full compatibility
+with the recorded mod stack or authorize removing native crew scripts.
