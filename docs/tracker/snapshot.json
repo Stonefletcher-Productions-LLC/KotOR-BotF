@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "repository": "stonefletcher/kotor-bonds-of-the-force",
-  "generatedAt": "2026-12-02T05:36:57.909Z",
-  "source": "Authenticated GitHub snapshot",
+  "generatedAt": "2026-12-02T05:40:32.085Z",
+  "source": "GitHub Actions snapshot",
   "baselineAccepted": false,
   "acceptedRevision": null,
   "acceptedManifest": null,
@@ -126,7 +126,7 @@
         "status:in-progress",
         "type:validation"
       ],
-      "updatedAt": "2026-12-02T05:25:28Z",
+      "updatedAt": "2026-12-02T05:37:07Z",
       "closedAt": null,
       "checklist": {
         "done": 0,
@@ -227,7 +227,7 @@
         "enhancement",
         "status:blocked"
       ],
-      "updatedAt": "2026-12-02T05:31:06Z",
+      "updatedAt": "2026-12-02T05:37:05Z",
       "closedAt": null,
       "checklist": null
     },
@@ -394,10 +394,10 @@
         "documentation",
         "status:in-progress"
       ],
-      "updatedAt": "2026-12-02T05:29:36Z",
+      "updatedAt": "2026-12-02T05:40:18Z",
       "closedAt": null,
       "checklist": {
-        "done": 8,
+        "done": 9,
         "total": 9
       }
     },
