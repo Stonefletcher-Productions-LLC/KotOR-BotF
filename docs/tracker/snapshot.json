@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "repository": "stonefletcher/KotOR-BotF",
-  "generatedAt": "2026-12-02T14:50:57.691Z",
+  "generatedAt": "2026-12-02T14:56:02.556Z",
   "source": "GitHub Actions snapshot",
   "baselineAccepted": false,
   "acceptedRevision": null,
@@ -567,14 +567,13 @@
     {
       "number": 32,
       "title": "Guest conversation-trigger regression fails in shuffled native test runs",
-      "state": "open",
+      "state": "closed",
       "url": "https://github.com/stonefletcher/KotOR-BotF/issues/32",
       "labels": [
-        "bug",
-        "status:validation-needed"
+        "bug"
       ],
-      "updatedAt": "2026-12-02T14:34:44Z",
-      "closedAt": null,
+      "updatedAt": "2026-12-02T14:55:49Z",
+      "closedAt": "2026-12-02T14:55:49Z",
       "checklist": null
     }
   ]
