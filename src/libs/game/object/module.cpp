@@ -564,6 +564,27 @@ void Module::loadPlayer() {
     _player = std::make_unique<Player>(*this, *_area, *_area->getCamera(CameraType::ThirdPerson), _game.party());
 }
 
+void Module::preparePartyArrival(const std::string &entry) {
+    glm::vec3 position(0.0f);
+    float facing = 0.0f;
+    getEntryPoint(entry, position, facing);
+
+    // Module OnLoad may inspect GetFirstPC's distance to the entrance before
+    // removing/replacing the expedition. Publish only arrival transforms now:
+    // no area attachment, follower spawning, collision landing or entry hooks.
+    // A selected companion can lead while GetFirstPC still names the player.
+    // Do not move a parked actualPlayer during a scripted player substitution.
+    const auto &party = _game.party();
+    for (int i = 0; i < party.getSize(); ++i) {
+        auto member = party.getMember(i);
+        if (member && (member == party.getLeader() || member == party.player())) {
+            member->stopStuntMode();
+            member->setPosition(position);
+            member->setFacing(facing);
+        }
+    }
+}
+
 void Module::loadParty(const std::string &entry, bool preserveSavedPlacement) {
     glm::vec3 position(0.0f);
     float facing = 0.0f;

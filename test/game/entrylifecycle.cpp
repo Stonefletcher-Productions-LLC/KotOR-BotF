@@ -206,8 +206,11 @@ struct EntryLifecycleFixture : TestWithParam<GameID> {
     }
 
     /** Serve the destination module's IFO, ARE and GIT. */
-    void serveModule(bool savedModuleSnapshot) {
+    void serveModule(bool savedModuleSnapshot, glm::vec3 entryPosition = glm::vec3(0.0f)) {
         auto ifo = Gff::Builder()
+                       .field(Gff::Field::newFloat("Mod_Entry_X", entryPosition.x))
+                       .field(Gff::Field::newFloat("Mod_Entry_Y", entryPosition.y))
+                       .field(Gff::Field::newFloat("Mod_Entry_Z", entryPosition.z))
                        .field(Gff::Field::newResRef("Mod_Entry_Area", kEntryArea))
                        .field(Gff::Field::newCExoString("Mod_OnModLoad", kOnLoadScript))
                        .field(Gff::Field::newByte("Mod_IsSaveGame", savedModuleSnapshot ? 1 : 0));
@@ -372,6 +375,82 @@ TEST_P(EntryLifecycleFixture, neither_hook_is_dispatched_twice) {
 // Authored entry work a revisit performs is actually observable afterwards.
 // The module's OnLoad collapses the field party, and the party must really be
 // collapsed.
+TEST_P(EntryLifecycleFixture, module_onload_observes_arrival_before_removing_followers) {
+    const glm::vec3 source(192.153f, 80.857f, 12.626f);
+    const glm::vec3 arrival(66.78f, 46.74f, 1.913f);
+    serveModule(true, arrival);
+    player->setPosition(source);
+    auto companion = game->newCreature();
+    companion->setPosition(source);
+    game->party().addAvailableMember(0, companion);
+    game->party().addMember(0, companion);
+    game->party().clear();
+    game->party().addAvailableMember(0, companion);
+    game->party().addMember(0, companion);
+    game->party().addMember(kNpcPlayer, player);
+    game->party().setPlayer(player);
+    game->party().setActualPlayer(player);
+    EXPECT_CALL(engine.resourceModule().scripts(), get(kOnLoadScript))
+        .Times(1).WillOnce(Invoke([&](const std::string &) -> std::shared_ptr<ScriptProgram> {
+            // GetFirstPC reads party.player(), which need not be the selected leader.
+            EXPECT_LT(glm::distance(glm::vec2(player->position()), glm::vec2(arrival)), 0.5f);
+            EXPECT_EQ(arrival, companion->position());
+            EXPECT_EQ(0, dispatchCount(kOnEnterScript));
+            EXPECT_EQ(game->module()->area()->objects().end(), std::find(game->module()->area()->objects().begin(), game->module()->area()->objects().end(), companion));
+            game->party().removeMember(0);
+            return nullptr;
+        }));
+    ASSERT_TRUE(game->loadModule("module_b"));
+    EXPECT_EQ(1, game->party().getSize());
+    EXPECT_EQ(arrival, player->position());
+    EXPECT_EQ(1, dispatchCount(kOnEnterScript));
+}
+
+TEST_P(EntryLifecycleFixture, module_onload_uses_named_entry_without_moving_parked_actual_player) {
+    const glm::vec3 arrival(66.78f, 46.74f, 1.913f);
+    const glm::vec3 parked(192.153f, 80.857f, 12.626f);
+    serveModule(false);
+    auto waypoint = Gff::Builder()
+        .field(Gff::Field::newCExoString("Tag", "destination_entry"))
+        .field(Gff::Field::newFloat("XPosition", arrival.x))
+        .field(Gff::Field::newFloat("YPosition", arrival.y))
+        .field(Gff::Field::newFloat("ZPosition", arrival.z)).build();
+    areaGit = Gff::Builder()
+        .field(Gff::Field::newByte("UseTemplates", 1))
+        .field(Gff::Field::newList("WaypointList", {waypoint})).build();
+    auto actual = game->newCreature();
+    actual->setPosition(parked);
+    game->party().setActualPlayer(actual);
+    auto follower = game->newCreature();
+    follower->setPosition(parked);
+    game->party().addAvailableMember(0, follower);
+    game->party().addMember(0, follower);
+    EXPECT_CALL(engine.resourceModule().scripts(), get(kOnLoadScript))
+        .Times(1).WillOnce(Invoke([&](const std::string &) -> std::shared_ptr<ScriptProgram> {
+            EXPECT_EQ(arrival, player->position());
+            EXPECT_EQ(parked, actual->position());
+            EXPECT_EQ(parked, follower->position());
+            EXPECT_EQ(0, dispatchCount(kOnEnterScript));
+            return nullptr;
+        }));
+    ASSERT_TRUE(game->loadModule("module_b", "destination_entry"));
+    EXPECT_EQ(parked, actual->position());
+    EXPECT_EQ(1, dispatchCount(kOnEnterScript));
+}
+
+TEST_P(EntryLifecycleFixture, module_onload_preserves_saved_player_placement) {
+    const glm::vec3 saved(12.0f, 34.0f, 5.0f);
+    serveModule(true, glm::vec3(66.78f, 46.74f, 1.913f));
+    player->setPosition(saved);
+    EXPECT_CALL(engine.resourceModule().scripts(), get(kOnLoadScript))
+        .Times(1).WillOnce(Invoke([&](const std::string &) -> std::shared_ptr<ScriptProgram> {
+            EXPECT_EQ(saved, player->position());
+            return nullptr;
+        }));
+    ASSERT_TRUE(game->loadModule("module_b", "", true));
+    EXPECT_EQ(saved, player->position());
+}
+
 TEST_P(EntryLifecycleFixture, authored_entry_work_on_a_revisit_takes_effect) {
     serveModule(/*savedModuleSnapshot=*/true);
     auto companion = game->newCreature();

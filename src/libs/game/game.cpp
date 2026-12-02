@@ -2140,6 +2140,9 @@ bool Game::loadPreparedModule(
             // restored, not whether the module's authored entry hook runs.
             // Content relies on that hook every time it is entered, including
             // when revisiting a module whose world state is restored.
+            if (!preservesSavedPlacement(context)) {
+                destination->preparePartyArrival(entry);
+            }
             destination->runOnLoadScript();
             if (!stillCurrent()) {
                 return;

@@ -137,6 +137,7 @@ public:
         const resource::Gff &git,
         bool restoreSavedWorld = false);
     void activate();
+    void preparePartyArrival(const std::string &entry);
     void loadParty(
         const std::string &entry = "",
         bool preserveSavedPlacement = false);
