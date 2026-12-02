@@ -6,7 +6,7 @@
   "baselineAccepted": false,
   "acceptedRevision": null,
   "acceptedManifest": null,
-  "evidenceUpdatedAt": "2026-12-02T05:35:13Z",
+  "evidenceUpdatedAt": "2026-12-02T06:03:36Z",
   "summary": "Baseline validation includes three humans controlling the protagonist and two real companions. Local checkpoints have passed; full campaign, mods and real-network acceptance remain. Four-character play is deferred.",
   "gates": [
     {
@@ -23,11 +23,11 @@
     {
       "id": "three-player",
       "name": "Three-player real companions",
-      "state": "not-tested",
+      "state": "test-pending",
       "issues": [
         25
       ],
-      "detail": "Part of baseline: host controls the protagonist, two guests each control a real recruited companion. Three-process ownership, story transitions, saves and reconnect acceptance remain; the p16 two-process checkpoint does not validate this gate."
+      "detail": "Automated tests on 34d0be6 passed spectator command refusal, distinct companion ownership and forced removal. Live handoff, hub visits and physical multiplayer acceptance remain open."
     },
     {
       "id": "save",
