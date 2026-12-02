@@ -1,0 +1,51 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import vm from 'node:vm';
+import { fileURLToPath } from 'node:url';
+import { embedSnapshot, fetchIssues, sanitizeIssue, inlinePreview } from './build.mjs';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const template = await fs.readFile(path.join(here, 'index.template.html'), 'utf8');
+const script = template.match(/<script id="tracker-app">([\s\S]*?)<\/script>/)?.[1];
+assert.ok(script, 'inline application script exists');
+const context = { module: { exports: {} } };
+vm.runInNewContext(script, context);
+const logic = context.module.exports;
+const issue = { number: 9, title: 'Bug: join fingerprint misses Override', state: 'open', labels: [] };
+assert.ok(logic.categories(issue).includes('bugs'));
+assert.ok(logic.categories(issue).includes('compatibility'));
+assert.ok(logic.categories(issue).includes('network'));
+assert.equal(logic.filterIssues([issue], '#9', 'network', 'open').length, 1);
+assert.equal(logic.filterIssues([issue], 'unrelated', 'all', 'all').length, 0);
+const future = { ...issue, number: 8, title: 'Deferred: two players with four characters' };
+assert.equal(logic.filterIssues([issue, future], '', 'features', 'deferred').length, 1);
+assert.equal(logic.verification({ ...issue, state: 'closed' }), 'test-pending', 'closed is not verified');
+assert.equal(logic.baselineReady({ baselineAccepted: true, gates: [{ state: 'verified' }] }), false, 'acceptance requires revision and manifest');
+assert.equal(logic.baselineReady({ baselineAccepted: true, acceptedRevision: 'abc', acceptedManifest: 'sha256', gates: [{ state: 'verified' }] }), true);
+assert.equal(logic.safeIssueUrl({ number: -1, url: 'javascript:bad()' }), 'https://github.com/stonefletcher/kotor-coop/issues');
+
+const sanitized = sanitizeIssue({ number: 3, title: '</script><script>alert(1)</script>', state: 'closed', body: '- [x] Done\n- [ ] Next\nPrivate text', labels: [{ name: 'bug' }], user: { email: 'private' } });
+assert.deepEqual(sanitized.checklist, { done: 1, total: 2 });
+assert.ok(!('body' in sanitized) && !('user' in sanitized));
+const html = embedSnapshot(template, { issues: [sanitized] });
+assert.ok(!html.includes('</script><script>alert(1)'));
+assert.equal(JSON.parse(html.match(/id="tracker-data">([\s\S]*?)<\/script>/)[1]).issues[0].title, sanitized.title);
+const preview = inlinePreview(html);
+assert.ok(!preview.includes('<header class="masthead">'));
+assert.ok(!preview.includes('<h1>'));
+assert.ok(preview.includes('html,body{background:none!important'));
+assert.ok(preview.includes('var(--foreground)'));
+assert.ok(!preview.match(/<script[^>]*\bsrc=/));
+
+let calls = 0;
+const fetched = await fetchIssues('stonefletcher/kotor-coop', 'TEST_TOKEN', async url => {
+  calls++;
+  return { ok: true, headers: new Headers(calls === 1 ? { link: '<https://api.github.com/repos/stonefletcher/kotor-coop/issues?page=2>; rel="next"' } : {}), json: async () => calls === 1 ? [{ number: 1, title: 'issue', state: 'open' }, { number: 2, pull_request: {} }] : [{ number: 3, title: 'next', state: 'closed' }] };
+});
+assert.equal(calls, 2);
+assert.equal(fetched.length, 2, 'pull requests excluded and next page included');
+await assert.rejects(fetchIssues('stonefletcher/kotor-coop', 'TEST_TOKEN', async () => ({ ok: false, status: 403 })), /HTTP 403/);
+await assert.rejects(fetchIssues('stonefletcher/kotor-coop', ''), /server-side token/);
+await assert.rejects(fetchIssues('stonefletcher/kotor-coop', 'TEST_TOKEN', async () => ({ ok: true, headers: new Headers({ link: '<https://evil.invalid/issues>; rel="next"' }), json: async () => [] })), /Unexpected pagination/);
+console.log('Tracker checks passed: filters, acceptance guard, privacy, HTML escaping, pagination, PR exclusion and API failures.');

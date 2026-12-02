@@ -1,0 +1,74 @@
+# Private progress tracker
+
+The tracker is a self-contained, dependency-free HTML dashboard. It shows baseline
+acceptance gates, the deferred two-player/four-character stage, scoped evidence and
+filterable GitHub issues. Issue closure and task checkboxes are not campaign
+acceptance. There is no estimated completion percentage or delivery date.
+
+## Open it
+
+Run the **Private co-op progress tracker** GitHub Actions workflow, download its
+`private-coop-tracker` artifact, extract it and open `index.html`. It works offline,
+including search, area/status filters and issue links. GitHub links still require
+repository access. The snapshot date is visible; an old file does not live-update.
+
+For a local preview using bundled data:
+
+```powershell
+node docs/tracker/test.mjs
+node docs/tracker/build.mjs --offline
+```
+
+Open `docs/tracker/dist/index.html`. No server is needed. `dist/` is ignored.
+The same build also writes `dist/preview.html`, an inline T3 variant using the host
+theme, a transparent canvas and no outer page banner/padding.
+
+## Privacy and updates
+
+The repository is private. The browser makes no API requests and receives no token.
+Actions uses its short-lived `GITHUB_TOKEN` with read-only issues/content access to
+fetch all repository issue pages. Pull requests are excluded. Only issue numbers,
+titles, labels, state, dates, canonical links and task checkbox counts are embedded;
+raw bodies, comments, user profiles, filesystem paths and game assets are omitted.
+Issue titles can still contain private information: the artifact remains private
+and must not be shared publicly without review. No Pages deployment or repository
+visibility change is configured.
+
+Pushes affecting the tracker or its two source documents build an artifact on
+`main` and `codex/stable-coop-baseline`; manual dispatch is also supported. GitHub
+issue events only trigger once this workflow exists on the default branch. The
+pre-merge feature branch therefore relies on push/manual runs. Issue comments do
+not trigger refresh because comments are not included in the snapshot.
+
+On API failure or absent credentials, the build retains the bundled snapshot's
+original date and displays **GitHub refresh unavailable**. It never silently calls
+stale data current. Update the bundled `snapshot.json` during reviewed checkpoints.
+For a live local build, pass an existing authenticated token through the process
+environment as `GITHUB_TOKEN`; never put it in command arguments, files or output.
+`--refresh-snapshot` also updates the bundled issue records after a successful fetch
+and fails without overwriting them on error. Local refreshes say **Authenticated
+GitHub snapshot**, Actions builds say **GitHub Actions snapshot**, and offline builds
+say **Bundled snapshot (offline)**. Curated gate/receipt fields remain unchanged.
+
+## Evidence policy
+
+`snapshot.json` contains curated gate states and limited evidence receipts. Update
+`evidenceUpdatedAt` and the relevant gate only when the recorded acceptance evidence
+supports it; closed issues do not update gates. Use `verified`, `test-pending` or
+`not-tested`. The second stage is released only when `baselineAccepted` is true,
+every gate is verified, and both `acceptedRevision` and `acceptedManifest` exist.
+This is an explicit acceptance record, not a calculation from unit-test counts.
+
+Issue cards use an explicit `acceptance:verified` or `acceptance:not-tested` label
+when present; otherwise they say **Test pending**. Classification uses title/label
+keywords and can place an issue in several areas. GitHub remains authoritative.
+
+The acceptance matrix lives in
+[../dev/coop-baseline-validation.md](../dev/coop-baseline-validation.md), and the mod
+audit in [../dev/mod-compatibility.md](../dev/mod-compatibility.md). Before a future
+public Pages deployment, obtain the owner's publication decision, review every
+embedded field, and configure a separate explicitly authorized deployment.
+
+References: [GitHub issue REST API](https://docs.github.com/en/rest/issues/issues),
+[workflow event behavior](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#issues),
+[artifact downloads](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/download-workflow-artifacts).

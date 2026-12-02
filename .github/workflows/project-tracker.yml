@@ -1,0 +1,44 @@
+name: Private co-op progress tracker
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, codex/stable-coop-baseline]
+    paths:
+      - 'docs/tracker/**'
+      - 'docs/dev/coop-baseline-validation.md'
+      - 'docs/dev/mod-compatibility.md'
+      - '.github/workflows/project-tracker.yml'
+  issues:
+    types: [opened, edited, closed, reopened, labeled, unlabeled, assigned, unassigned, milestoned, demilestoned]
+
+permissions:
+  contents: read
+  issues: read
+
+concurrency:
+  group: private-coop-tracker-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  snapshot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Check tracker behavior and data boundaries
+        run: node docs/tracker/test.mjs
+      - name: Build private snapshot
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node docs/tracker/build.mjs --output "$RUNNER_TEMP/coop-tracker"
+      - name: Upload self-contained tracker
+        uses: actions/upload-artifact@v4
+        with:
+          name: private-coop-tracker
+          path: ${{ runner.temp }}/coop-tracker/index.html
+          if-no-files-found: error
+          retention-days: 30
