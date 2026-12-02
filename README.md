@@ -4,7 +4,7 @@
 
 Play *Star Wars: Knights of the Old Republic* with friends. One of you plays the protagonist and hosts the campaign. The others take control of companions you recruit along the way. When Carth joins the party, a friend can play **your save's Carth**, with his equipment, combat abilities, and place in the story.
 
-**Development alpha for PC.** Three players have shared a modded Dantooine save in local testing. A full campaign across separate computers is still being tested. [See current progress](#current-development-and-progress).
+**Development alpha for PC.** Three players have shared a modded Dantooine save in local testing. In a separate two-PC LAN test, a guest joined that area and moved Canderous on the host. A full campaign across separate computers is still being tested. [See current progress](#current-development-and-progress).
 
 ## Who plays whom?
 

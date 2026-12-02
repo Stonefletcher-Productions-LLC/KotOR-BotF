@@ -6,7 +6,7 @@
   "baselineAccepted": false,
   "acceptedRevision": null,
   "acceptedManifest": null,
-  "evidenceUpdatedAt": "2026-12-02T06:21:46.703256+00:00",
+  "evidenceUpdatedAt": "2026-12-02T14:33:06Z",
   "summary": "Baseline validation includes three humans controlling the protagonist and two real companions. Local checkpoints have passed; full campaign, mods and real-network acceptance remain. Four-character play is deferred.",
   "gates": [
     {
@@ -62,11 +62,11 @@
     {
       "id": "network",
       "name": "Two-computer play",
-      "state": "not-tested",
+      "state": "test-pending",
       "issues": [
         7
       ],
-      "detail": "Local two-process tests do not establish LAN or Internet reliability."
+      "detail": "Two physical PCs passed LAN join and reconnect with Canderous movement before and after on ccb8d82. Routed internet play, three physical peers and campaign-length stability remain open."
     },
     {
       "id": "release",
@@ -79,6 +79,12 @@
     }
   ],
   "receipts": [
+    {
+      "title": "Two-PC LAN companion movement",
+      "state": "verified",
+      "issue": 7,
+      "detail": "On ccb8d82 a separate Windows PC joined danm13 over LAN UDP and received Canderous. A guest movement command moved him 1.73 m on both machines. Host recorded zero rejected commands or protocol violations. After a forced disconnect, the guest automatically rejoined, regained the same companion and moved him again."
+    },
     {
       "title": "Endar Spire companion handoff",
       "issue": 25,
