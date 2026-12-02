@@ -1,0 +1,26 @@
+<!-- Copyright (C) 2026 Stonefletcher Productions. GPL-3.0; see ../../COPYING. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 300" role="img" aria-labelledby="title desc">
+<title id="title">KotOR: Bonds of the Force. Baseline first. Four characters next.</title><desc id="desc">Stage one validates modded campaign co-op. Stage two starts on a separate branch only after acceptance: player one and companion, player two and companion. Stage two is planned, not implemented.</desc>
+<defs><g id="person"><circle cy="-14" r="11"/><path d="M-18 21V13Q-18-1 0-1Q18-1 18 13V21Z"/></g></defs>
+<rect x="1" y="1" width="1198" height="298" rx="18" fill="#101c30" stroke="#2a435c"/>
+<path d="M565 36V264" stroke="#30455e"/>
+<g font-family="Segoe UI,Arial,sans-serif">
+<text x="37" y="44" fill="#7ce1d1" font-size="13" font-weight="700" letter-spacing="2">01 / ACTIVE DEVELOPMENT</text>
+<text x="37" y="87" fill="#f0f5fa" font-size="29" font-weight="600">Stabilize the baseline</text>
+<text x="37" y="125" fill="#b4c7d7" font-size="18">Modded campaign &#183; reconnect &#183; saves</text>
+<text x="37" y="154" fill="#b4c7d7" font-size="18">Story transitions &#183; ownership &#183; real play</text>
+<rect x="37" y="193" width="489" height="67" rx="10" fill="#17343e"/>
+<path d="M60 226L69 235L85 216" fill="none" stroke="#7ce1d1" stroke-width="3"/>
+<text x="103" y="222" fill="#d9eee9" font-size="16">Acceptance comes from tested play.</text>
+<text x="103" y="245" fill="#9fc1be" font-size="14">An open checklist is not a stability claim.</text>
+<text x="603" y="44" fill="#e4bb79" font-size="13" font-weight="700" letter-spacing="2">02 / PLANNED &#183; AFTER ACCEPTANCE</text>
+<text x="603" y="87" fill="#f0f5fa" font-size="29" font-weight="600">Two players. Four characters.</text>
+<text x="603" y="121" fill="#b4c7d7" font-size="18">A separate branch, one companion each.</text>
+<rect x="603" y="143" width="262" height="117" rx="10" fill="#172e42"/>
+<rect x="880" y="143" width="282" height="117" rx="10" fill="#292c3d"/>
+<use href="#person" x="664" y="188" fill="#7ce1d1"/><use href="#person" x="797" y="188" fill="#84a5b8"/>
+<use href="#person" x="944" y="188" fill="#e4bb79"/><use href="#person" x="1085" y="188" fill="#9a9fb6"/>
+<text x="664" y="239" fill="#c6eee6" font-size="15" text-anchor="middle">Player 1</text><text x="797" y="239" fill="#b4c7d7" font-size="15" text-anchor="middle">Companion</text>
+<text x="944" y="239" fill="#efdbb9" font-size="15" text-anchor="middle">Player 2</text><text x="1085" y="239" fill="#c1c3d5" font-size="15" text-anchor="middle">Companion</text>
+<text x="603" y="283" fill="#9baec1" font-size="12">ROADMAP ILLUSTRATION - NOT IMPLEMENTED GAMEPLAY</text>
+</g></svg>

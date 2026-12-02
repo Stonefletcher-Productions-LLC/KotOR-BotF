@@ -1,12 +1,12 @@
 {
   "schemaVersion": 1,
-  "repository": "stonefletcher/kotor-coop",
-  "generatedAt": "2026-12-02T05:07:03.843Z",
+  "repository": "stonefletcher/kotor-bonds-of-the-force",
+  "generatedAt": "2026-12-02T05:28:02.004Z",
   "source": "Authenticated GitHub snapshot",
   "baselineAccepted": false,
   "acceptedRevision": null,
   "acceptedManifest": null,
-  "evidenceUpdatedAt": "2026-12-02T04:52:00Z",
+  "evidenceUpdatedAt": "2026-12-02T05:17:00Z",
   "summary": "Local co-op works in isolated checkpoints. Fresh campaign progression, exact mod compatibility and two-computer play remain under validation.",
   "gates": [
     {
@@ -18,7 +18,7 @@
         3,
         10
       ],
-      "detail": "Off-floor and dialogue blockers have fixes or investigations in progress. Retail progression must pass without workarounds."
+      "detail": "Protocol16 candidate passed normal dialogue, locker, equipment, party placement and first-door progression without reload or teleport. Final protocol17 candidate still needs retesting."
     },
     {
       "id": "save",
@@ -29,7 +29,7 @@
         5,
         7
       ],
-      "detail": "Local retail-save binding and courtyard persistence passed. Earlier-clock and scene-boundary acceptance remain."
+      "detail": "Local retail-save binding, courtyard persistence and same-session earlier-save guest attack passed. Final-candidate and scene-boundary acceptance remain."
     },
     {
       "id": "mods",
@@ -39,7 +39,7 @@
         6,
         9
       ],
-      "detail": "Installation inventory underway. Freeze actual assets and reject unequal mod content before acceptance."
+      "detail": "Source and both test copies match across 21,398 resources / 26.4 GB. 200 recorded install steps are catalogued; runtime compatibility and fingerprint hardening remain open."
     },
     {
       "id": "campaign",
@@ -71,6 +71,18 @@
   ],
   "receipts": [
     {
+      "title": "Opening tutorial regression",
+      "state": "verified",
+      "detail": "Candidate p16/b62c692b214a22ee: normal dialogue, locker, party placement and guest Trask opening the first door passed without reload or teleport. Not a full Endar Spire run.",
+      "issue": 3
+    },
+    {
+      "title": "Mod-copy content parity",
+      "state": "verified",
+      "detail": "SHA-256 audit:21,398 resources/26,409,689,855 bytes identical in source and both copies, zero differences. Same files do not prove every mod works.",
+      "issue": 6
+    },
+    {
       "title": "Retail-save synchronization",
       "state": "verified",
       "detail": "Local build p16/168fa2aa0499ba81: Carth model, equipment and movement matched; no unbound objects or protocol violations.",
@@ -94,28 +106,28 @@
       "number": 1,
       "title": "Stable modded co-op baseline: acceptance tracker before 2-player/4-character work",
       "state": "open",
-      "url": "https://github.com/stonefletcher/kotor-coop/issues/1",
+      "url": "https://github.com/stonefletcher/kotor-bonds-of-the-force/issues/1",
       "labels": [
         "status:in-progress",
         "type:validation"
       ],
-      "updatedAt": "2026-12-02T05:04:33Z",
+      "updatedAt": "2026-12-02T05:25:28Z",
       "closedAt": null,
       "checklist": {
         "done": 0,
-        "total": 15
+        "total": 29
       }
     },
     {
       "number": 2,
       "title": "Bug: tutorial party selection swaps position axes and places characters off the floor",
       "state": "open",
-      "url": "https://github.com/stonefletcher/kotor-coop/issues/2",
+      "url": "https://github.com/stonefletcher/kotor-bonds-of-the-force/issues/2",
       "labels": [
         "bug",
         "status:validation-needed"
       ],
-      "updatedAt": "2026-12-02T05:04:14Z",
+      "updatedAt": "2026-12-02T05:15:14Z",
       "closedAt": null,
       "checklist": null
     },
@@ -123,12 +135,12 @@
       "number": 3,
       "title": "Bug investigation: Trask remains in conversation after opening dialogue",
       "state": "open",
-      "url": "https://github.com/stonefletcher/kotor-coop/issues/3",
+      "url": "https://github.com/stonefletcher/kotor-bonds-of-the-force/issues/3",
       "labels": [
         "bug",
         "status:validation-needed"
       ],
-      "updatedAt": "2026-12-02T05:04:16Z",
+      "updatedAt": "2026-12-02T05:15:16Z",
       "closedAt": null,
       "checklist": null
     },
@@ -136,7 +148,7 @@
       "number": 4,
       "title": "Bug: loading an earlier world clock revives expired click lock and rejects guest commands as busy",
       "state": "open",
-      "url": "https://github.com/stonefletcher/kotor-coop/issues/4",
+      "url": "https://github.com/stonefletcher/kotor-bonds-of-the-force/issues/4",
       "labels": [
         "bug",
         "status:validation-needed"
@@ -149,7 +161,7 @@
       "number": 5,
       "title": "Bug: guests fail to bind template-less creatures, equipment and doors from retail saves",
       "state": "open",
-      "url": "https://github.com/stonefletcher/kotor-coop/issues/5",
+      "url": "https://github.com/stonefletcher/kotor-bonds-of-the-force/issues/5",
       "labels": [
         "bug",
         "status:validation-needed"
@@ -162,13 +174,13 @@
       "number": 6,
       "title": "Compatibility: inventory and validate Alex's full installed mod setup",
       "state": "open",
-      "url": "https://github.com/stonefletcher/kotor-coop/issues/6",
+      "url": "https://github.com/stonefletcher/kotor-bonds-of-the-force/issues/6",
       "labels": [
         "status:in-progress",
         "area:compatibility",
         "type:validation"
       ],
-      "updatedAt": "2026-12-02T05:04:35Z",
+      "updatedAt": "2026-12-02T05:14:56Z",
       "closedAt": null,
       "checklist": {
         "done": 0,
@@ -179,7 +191,7 @@
       "number": 7,
       "title": "Validation: modded full campaign, two-computer networking and safe release package",
       "state": "open",
-      "url": "https://github.com/stonefletcher/kotor-coop/issues/7",
+      "url": "https://github.com/stonefletcher/kotor-bonds-of-the-force/issues/7",
       "labels": [
         "status:in-progress",
         "type:validation"
@@ -195,12 +207,12 @@
       "number": 8,
       "title": "Deferred: two players with one owned companion each (four active characters)",
       "state": "open",
-      "url": "https://github.com/stonefletcher/kotor-coop/issues/8",
+      "url": "https://github.com/stonefletcher/kotor-bonds-of-the-force/issues/8",
       "labels": [
         "enhancement",
         "status:blocked"
       ],
-      "updatedAt": "2026-12-02T05:04:31Z",
+      "updatedAt": "2026-12-02T05:13:32Z",
       "closedAt": null,
       "checklist": null
     },
@@ -208,7 +220,7 @@
       "number": 9,
       "title": "Bug: join fingerprint misses Override and same-size module changes",
       "state": "open",
-      "url": "https://github.com/stonefletcher/kotor-coop/issues/9",
+      "url": "https://github.com/stonefletcher/kotor-bonds-of-the-force/issues/9",
       "labels": [
         "bug",
         "status:validation-needed",
@@ -225,7 +237,7 @@
       "number": 10,
       "title": "Bug: queued Security action can open a locked container over an active conversation",
       "state": "open",
-      "url": "https://github.com/stonefletcher/kotor-coop/issues/10",
+      "url": "https://github.com/stonefletcher/kotor-bonds-of-the-force/issues/10",
       "labels": [
         "bug",
         "status:validation-needed"
@@ -238,7 +250,7 @@
       "number": 11,
       "title": "Bug: delayed guest commands and steering cross save/module generations",
       "state": "open",
-      "url": "https://github.com/stonefletcher/kotor-coop/issues/11",
+      "url": "https://github.com/stonefletcher/kotor-bonds-of-the-force/issues/11",
       "labels": [
         "bug",
         "status:in-progress",
@@ -252,7 +264,7 @@
       "number": 12,
       "title": "Bug: steering a stunned idle guest dereferences an empty action queue",
       "state": "open",
-      "url": "https://github.com/stonefletcher/kotor-coop/issues/12",
+      "url": "https://github.com/stonefletcher/kotor-bonds-of-the-force/issues/12",
       "labels": [
         "bug",
         "status:in-progress",
@@ -266,7 +278,7 @@
       "number": 13,
       "title": "Compatibility validation: forced-party scripts, early T3 recruitment and companion ownership",
       "state": "open",
-      "url": "https://github.com/stonefletcher/kotor-coop/issues/13",
+      "url": "https://github.com/stonefletcher/kotor-bonds-of-the-force/issues/13",
       "labels": [
         "area:compatibility",
         "type:validation"
@@ -282,7 +294,7 @@
       "number": 14,
       "title": "Compatibility validation: Dark Sacrifice, ending scenes and hologram replacements",
       "state": "open",
-      "url": "https://github.com/stonefletcher/kotor-coop/issues/14",
+      "url": "https://github.com/stonefletcher/kotor-bonds-of-the-force/issues/14",
       "labels": [
         "area:compatibility",
         "type:validation"
@@ -298,7 +310,7 @@
       "number": 15,
       "title": "Compatibility validation: turret bypass, swoop upgrades and Balanced Pazaak",
       "state": "open",
-      "url": "https://github.com/stonefletcher/kotor-coop/issues/15",
+      "url": "https://github.com/stonefletcher/kotor-bonds-of-the-force/issues/15",
       "labels": [
         "area:compatibility",
         "type:validation"
@@ -314,7 +326,7 @@
       "number": 16,
       "title": "Compatibility validation: final Override winners for K1CP dialogue and item patches",
       "state": "open",
-      "url": "https://github.com/stonefletcher/kotor-coop/issues/16",
+      "url": "https://github.com/stonefletcher/kotor-bonds-of-the-force/issues/16",
       "labels": [
         "area:compatibility",
         "type:validation"
@@ -330,7 +342,7 @@
       "number": 17,
       "title": "Compatibility validation: duplicate texture winners and repaired HQ Blasters assets",
       "state": "open",
-      "url": "https://github.com/stonefletcher/kotor-coop/issues/17",
+      "url": "https://github.com/stonefletcher/kotor-bonds-of-the-force/issues/17",
       "labels": [
         "area:compatibility",
         "type:validation"
@@ -346,7 +358,7 @@
       "number": 18,
       "title": "Compatibility validation: UniWS, HR Menus and 4GB patch equivalents in the replacement engine",
       "state": "open",
-      "url": "https://github.com/stonefletcher/kotor-coop/issues/18",
+      "url": "https://github.com/stonefletcher/kotor-bonds-of-the-force/issues/18",
       "labels": [
         "area:compatibility",
         "type:validation"
@@ -360,25 +372,25 @@
     },
     {
       "number": 19,
-      "title": "Private interactive progress tracker and reproducible baseline skill",
+      "title": "README progress image, optional private dashboard and baseline skill",
       "state": "open",
-      "url": "https://github.com/stonefletcher/kotor-coop/issues/19",
+      "url": "https://github.com/stonefletcher/kotor-bonds-of-the-force/issues/19",
       "labels": [
         "documentation",
         "status:in-progress"
       ],
-      "updatedAt": "2026-12-02T05:06:26Z",
+      "updatedAt": "2026-12-02T05:25:30Z",
       "closedAt": null,
       "checklist": {
-        "done": 4,
-        "total": 7
+        "done": 6,
+        "total": 9
       }
     },
     {
       "number": 20,
       "title": "Performance: content fingerprinting blocks host/join startup on the large mod stack",
       "state": "open",
-      "url": "https://github.com/stonefletcher/kotor-coop/issues/20",
+      "url": "https://github.com/stonefletcher/kotor-bonds-of-the-force/issues/20",
       "labels": [
         "bug",
         "status:in-progress",
@@ -387,6 +399,32 @@
       "updatedAt": "2026-12-02T05:06:52Z",
       "closedAt": null,
       "checklist": null
+    },
+    {
+      "number": 21,
+      "title": "Bug: K2 merge mode and mismatched K2 resources are not enforced at co-op join",
+      "state": "open",
+      "url": "https://github.com/stonefletcher/kotor-bonds-of-the-force/issues/21",
+      "labels": [],
+      "updatedAt": "2026-12-02T05:14:39Z",
+      "closedAt": null,
+      "checklist": {
+        "done": 0,
+        "total": 5
+      }
+    },
+    {
+      "number": 22,
+      "title": "Bug: configured external Odyssey resource roots are omitted from co-op fingerprints",
+      "state": "open",
+      "url": "https://github.com/stonefletcher/kotor-bonds-of-the-force/issues/22",
+      "labels": [],
+      "updatedAt": "2026-12-02T05:14:42Z",
+      "closedAt": null,
+      "checklist": {
+        "done": 0,
+        "total": 5
+      }
     }
   ]
 }

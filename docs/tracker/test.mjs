@@ -4,6 +4,20 @@ import path from 'node:path';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 import { embedSnapshot, fetchIssues, sanitizeIssue, inlinePreview } from './build.mjs';
+import { renderStatusMap, issueStatus, tileLines } from './status-map.mjs';
+assert.deepEqual(tileLines('Bug investigation: Trask remains in conversation after opening dialogue'), ['Trask remains in conversation', 'after opening dialogue']);
+
+const mapFixture = { summary: 'Test & evidence', generatedAt: '2026-12-02', gates: [{name:'Campaign',state:'not-tested',detail:'Untested <story>'}], baselineAccepted:true, issues:[{number:1,title:'Unsafe <script> & title',state:'closed',labels:['status:in-progress']},{number:2,title:'Active',state:'open',labels:['status:in-progress']},{number:3,title:'Blocked',state:'open',labels:['status:blocked']},{number:4,title:'Open',state:'open',labels:[]}] };
+const mapSvg = renderStatusMap(mapFixture);
+assert.equal(mapSvg, renderStatusMap(mapFixture));
+assert.equal(issueStatus(mapFixture.issues[0]), 'closed');
+assert.equal((mapSvg.match(/data-issue=/g)||[]).length, 4);
+for (const state of ['closed','active','blocked','open']) assert.ok(mapSvg.includes(`data-state="${state}"`));
+assert.ok(mapSvg.includes('4 tracked issues · 1 active · 0 validation needed · 1 open · 1 blocked · 1 closed'));
+assert.equal(issueStatus({state:'open',labels:['status:validation-needed']}), 'pending');
+assert.ok(mapSvg.includes('blocked by baseline'));
+assert.ok(mapSvg.includes('Unsafe &lt;script&gt; &amp; title'));
+assert.ok(!/<script|<image|href=|url\(/i.test(mapSvg));
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const template = await fs.readFile(path.join(here, 'index.template.html'), 'utf8');
@@ -23,7 +37,7 @@ assert.equal(logic.filterIssues([issue, future], '', 'features', 'deferred').len
 assert.equal(logic.verification({ ...issue, state: 'closed' }), 'test-pending', 'closed is not verified');
 assert.equal(logic.baselineReady({ baselineAccepted: true, gates: [{ state: 'verified' }] }), false, 'acceptance requires revision and manifest');
 assert.equal(logic.baselineReady({ baselineAccepted: true, acceptedRevision: 'abc', acceptedManifest: 'sha256', gates: [{ state: 'verified' }] }), true);
-assert.equal(logic.safeIssueUrl({ number: -1, url: 'javascript:bad()' }), 'https://github.com/stonefletcher/kotor-coop/issues');
+assert.equal(logic.safeIssueUrl({ number: -1, url: 'javascript:bad()' }), 'https://github.com/stonefletcher/kotor-bonds-of-the-force/issues');
 
 const sanitized = sanitizeIssue({ number: 3, title: '</script><script>alert(1)</script>', state: 'closed', body: '- [x] Done\n- [ ] Next\nPrivate text', labels: [{ name: 'bug' }], user: { email: 'private' } });
 assert.deepEqual(sanitized.checklist, { done: 1, total: 2 });
@@ -39,13 +53,13 @@ assert.ok(preview.includes('var(--foreground)'));
 assert.ok(!preview.match(/<script[^>]*\bsrc=/));
 
 let calls = 0;
-const fetched = await fetchIssues('stonefletcher/kotor-coop', 'TEST_TOKEN', async url => {
+const fetched = await fetchIssues('stonefletcher/kotor-bonds-of-the-force', 'TEST_TOKEN', async url => {
   calls++;
-  return { ok: true, headers: new Headers(calls === 1 ? { link: '<https://api.github.com/repos/stonefletcher/kotor-coop/issues?page=2>; rel="next"' } : {}), json: async () => calls === 1 ? [{ number: 1, title: 'issue', state: 'open' }, { number: 2, pull_request: {} }] : [{ number: 3, title: 'next', state: 'closed' }] };
+  return { ok: true, headers: new Headers(calls === 1 ? { link: '<https://api.github.com/repos/stonefletcher/kotor-bonds-of-the-force/issues?page=2>; rel="next"' } : {}), json: async () => calls === 1 ? [{ number: 1, title: 'issue', state: 'open' }, { number: 2, pull_request: {} }] : [{ number: 3, title: 'next', state: 'closed' }] };
 });
 assert.equal(calls, 2);
 assert.equal(fetched.length, 2, 'pull requests excluded and next page included');
-await assert.rejects(fetchIssues('stonefletcher/kotor-coop', 'TEST_TOKEN', async () => ({ ok: false, status: 403 })), /HTTP 403/);
-await assert.rejects(fetchIssues('stonefletcher/kotor-coop', ''), /server-side token/);
-await assert.rejects(fetchIssues('stonefletcher/kotor-coop', 'TEST_TOKEN', async () => ({ ok: true, headers: new Headers({ link: '<https://evil.invalid/issues>; rel="next"' }), json: async () => [] })), /Unexpected pagination/);
+await assert.rejects(fetchIssues('stonefletcher/kotor-bonds-of-the-force', 'TEST_TOKEN', async () => ({ ok: false, status: 403 })), /HTTP 403/);
+await assert.rejects(fetchIssues('stonefletcher/kotor-bonds-of-the-force', ''), /server-side token/);
+await assert.rejects(fetchIssues('stonefletcher/kotor-bonds-of-the-force', 'TEST_TOKEN', async () => ({ ok: true, headers: new Headers({ link: '<https://evil.invalid/issues>; rel="next"' }), json: async () => [] })), /Unexpected pagination/);
 console.log('Tracker checks passed: filters, acceptance guard, privacy, HTML escaping, pagination, PR exclusion and API failures.');

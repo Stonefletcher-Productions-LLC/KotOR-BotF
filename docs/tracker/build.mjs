@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { renderStatusMap } from './status-map.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2);
@@ -17,7 +18,7 @@ export function sanitizeIssue(issue) {
     number: issue.number,
     title: String(issue.title || ''),
     state: issue.state === 'closed' ? 'closed' : 'open',
-    url: `https://github.com/stonefletcher/kotor-coop/issues/${issue.number}`,
+    url: `https://github.com/stonefletcher/kotor-bonds-of-the-force/issues/${issue.number}`,
     labels: (issue.labels || []).map(label => typeof label === 'string' ? label : label.name).filter(Boolean),
     updatedAt: issue.updated_at || null,
     closedAt: issue.closed_at || null,
@@ -26,7 +27,7 @@ export function sanitizeIssue(issue) {
 }
 
 export async function fetchIssues(repository, token, fetcher = fetch) {
-  if (repository !== 'stonefletcher/kotor-coop') throw new Error('Unexpected repository');
+  if (repository !== 'stonefletcher/kotor-bonds-of-the-force') throw new Error('Unexpected repository');
   if (!token) throw new Error('Private repository refresh requires a server-side token');
   const result = [];
   let url = `https://api.github.com/repos/${repository}/issues?state=all&per_page=100&sort=created&direction=asc`;
@@ -117,6 +118,13 @@ async function build() {
   await fs.mkdir(output, { recursive: true });
   await fs.writeFile(path.join(output, 'index.html'), html, 'utf8');
   await fs.writeFile(path.join(output, 'preview.html'), inlinePreview(html), 'utf8');
+  const statusSvg = renderStatusMap(snapshot);
+  await fs.writeFile(path.join(output, 'coop-status.svg'), statusSvg, 'utf8');
+  if (args.includes('--write-status')) {
+    const assetDirectory = path.resolve(here, '../assets');
+    await fs.mkdir(assetDirectory, { recursive: true });
+    await fs.writeFile(path.join(assetDirectory, 'coop-status.svg'), statusSvg, 'utf8');
+  }
   console.log(`Tracker written to ${path.join(output, 'index.html')} (${snapshot.issues.length} issues; ${snapshot.source}; ${snapshot.generatedAt})`);
 }
 

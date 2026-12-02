@@ -1,4 +1,30 @@
-# Private progress tracker
+# README status image and private progress tracker
+
+The primary progress view is the status image embedded in the repository README:
+[`docs/assets/coop-status.svg`](../assets/coop-status.svg). Equal-size tiles group
+every tracked issue by explicit status labels; closed state takes precedence.
+Separate evidence gates show verified, test pending and not tested. Tile area does
+not represent effort or a completion percentage. The image is a dated checkpoint,
+not a live feed. Issue closure never marks a campaign gate verified automatically.
+
+Generate a reviewed checkpoint from the bundled snapshot:
+
+```powershell
+node docs/tracker/test.mjs
+node docs/tracker/build.mjs --offline --write-status
+```
+
+For fresh issue states, supply `GITHUB_TOKEN` through the local process environment
+or GitHub Actions and use `--refresh-snapshot --write-status` instead of `--offline`.
+Do not put credentials in a command argument, README, SVG or browser. Review and
+commit `snapshot.json` and `docs/assets/coop-status.svg` together. Curated evidence
+and its timestamp change only after a human or agent reviews the actual receipts.
+The generator always writes `coop-status.svg` into `--output` (default `dist/`);
+only explicit `--write-status` replaces the repository asset. Actions may bundle
+the generated image without changing tracked files. Future automated refreshes
+should open a reviewable PR; this workflow does not directly push bot commits.
+
+The optional dashboard below supports searching and filtering the same data.
 
 The tracker is a self-contained, dependency-free HTML dashboard. It shows baseline
 acceptance gates, the deferred two-player/four-character stage, scoped evidence and

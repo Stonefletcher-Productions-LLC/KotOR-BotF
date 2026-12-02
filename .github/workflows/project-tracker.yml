@@ -6,6 +6,7 @@ on:
     branches: [main, codex/stable-coop-baseline]
     paths:
       - 'docs/tracker/**'
+      - 'docs/assets/coop-status.svg'
       - 'docs/dev/coop-baseline-validation.md'
       - 'docs/dev/mod-compatibility.md'
       - '.github/workflows/project-tracker.yml'
@@ -39,6 +40,8 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: private-coop-tracker
-          path: ${{ runner.temp }}/coop-tracker/index.html
+          path: |
+            ${{ runner.temp }}/coop-tracker/index.html
+            ${{ runner.temp }}/coop-tracker/coop-status.svg
           if-no-files-found: error
           retention-days: 30

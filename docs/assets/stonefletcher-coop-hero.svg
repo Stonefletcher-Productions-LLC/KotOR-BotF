@@ -1,0 +1,38 @@
+<!-- Copyright (C) 2026 Stonefletcher Productions. GPL-3.0; see ../../COPYING. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 420" role="img" aria-labelledby="title desc">
+<title id="title">KotOR: Bonds of the Force</title><desc id="desc">An original geometric starship passes a blue planet. Campaign co-op, built together. Development alpha.</desc>
+<defs>
+ <linearGradient id="bg" x2="1" y2="1"><stop stop-color="#090e21"/><stop offset="1" stop-color="#162f47"/></linearGradient>
+ <radialGradient id="planet"><stop stop-color="#286980"/><stop offset=".8" stop-color="#18324c"/><stop offset="1" stop-color="#0c1a32"/></radialGradient>
+ <linearGradient id="wake"><stop stop-color="#75e2e0" stop-opacity="0"/><stop offset="1" stop-color="#75e2e0" stop-opacity=".8"/></linearGradient>
+ <linearGradient id="hull" x2="0" y2="1"><stop stop-color="#d9e6ed"/><stop offset="1" stop-color="#6e8d9c"/></linearGradient>
+ <clipPath id="bounds"><rect width="1200" height="420" rx="22"/></clipPath>
+</defs>
+<g clip-path="url(#bounds)">
+<rect width="1200" height="420" fill="url(#bg)"/>
+<g fill="#c5dfef" opacity=".6"><circle cx="38" cy="42" r="1.4"/><circle cx="314" cy="35" r="1"/><circle cx="622" cy="48" r="1.4"/><circle cx="762" cy="102" r="1"/><circle cx="1117" cy="34" r="1.3"/><circle cx="1148" cy="224" r="1"/><circle cx="688" cy="342" r="1.6"/><circle cx="541" cy="365" r="1"/><circle cx="139" cy="382" r="1.2"/><circle cx="1006" cy="368" r="1"/><circle cx="1047" cy="77" r="1"/><circle cx="724" cy="217" r="1"/></g>
+<circle cx="1083" cy="353" r="208" fill="url(#planet)" stroke="#4c9cae" stroke-opacity=".3"/>
+<ellipse cx="1083" cy="353" rx="278" ry="70" fill="none" stroke="#83ced5" stroke-opacity=".16" transform="rotate(-26 1083 353)"/>
+<path d="M715 255L966 174L896 247L697 309Z" fill="url(#wake)"/>
+<g transform="translate(890 128) rotate(-16 80 60)">
+ <path d="M0 72L83 17L198 59L79 110Z" fill="url(#hull)"/>
+ <path d="M83 17L96 65L198 59Z" fill="#ecf4f5"/>
+ <path d="M79 110L96 65L198 59Z" fill="#698c9d"/>
+ <path d="M0 72L96 65L79 110Z" fill="#334e66"/>
+ <path d="M76 34L91 59L125 56Z" fill="#102a44" stroke="#73dedb" stroke-width="2"/>
+ <path d="M25 73L60 94" stroke="#78efdf" stroke-width="5"/>
+ <path d="M64 29L59 0L93 21M67 107L57 133L104 100" fill="#8da9b7"/>
+</g>
+<path d="M56 66L72 42L88 66L72 90Z" fill="none" stroke="#78ddd5" stroke-width="2"/>
+<path d="M63 66H81M72 54V78" stroke="#78ddd5" stroke-width="2"/>
+<g font-family="Segoe UI,Arial,sans-serif">
+<text x="108" y="72" fill="#a8c1cf" font-size="17" letter-spacing="4">STONEFLETCHER PRODUCTIONS</text>
+<text x="58" y="139" fill="#94c9d3" font-size="25" font-weight="600" letter-spacing="4">KotOR:</text>
+<text x="55" y="201" fill="#f5f8fa" font-size="56" font-weight="700" letter-spacing="-1.5">Bonds of the Force</text>
+<text x="58" y="250" fill="#c4d6df" font-size="26">A shared galaxy.</text>
+<text x="58" y="286" fill="#c4d6df" font-size="26">A stable campaign first.</text>
+<rect x="57" y="320" width="187" height="34" rx="17" fill="#193e4b" stroke="#4b9d9e"/>
+<circle cx="77" cy="337" r="4" fill="#7aead6"/>
+<text x="90" y="343" fill="#c7f5ed" font-size="13" font-weight="600" letter-spacing="1">DEVELOPMENT ALPHA</text>
+<text x="57" y="393" fill="#88a5b8" font-size="12" letter-spacing="2">AN UNOFFICIAL OPEN-SOURCE FAN PROJECT</text>
+</g></g></svg>

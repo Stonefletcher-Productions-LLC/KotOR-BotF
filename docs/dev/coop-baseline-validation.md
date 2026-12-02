@@ -1,8 +1,8 @@
 # Stable modded co-op acceptance
 
-Tracking: [baseline #1](https://github.com/stonefletcher/kotor-coop/issues/1),
-[campaign/network/package #7](https://github.com/stonefletcher/kotor-coop/issues/7).
-The two-player/four-character mode in [#8](https://github.com/stonefletcher/kotor-coop/issues/8)
+Tracking: [baseline #1](https://github.com/stonefletcher/kotor-bonds-of-the-force/issues/1),
+[campaign/network/package #7](https://github.com/stonefletcher/kotor-bonds-of-the-force/issues/7).
+The two-player/four-character mode in [#8](https://github.com/stonefletcher/kotor-bonds-of-the-force/issues/8)
 is deferred until this baseline is accepted. Do not treat successful unit tests or
 isolated checkpoints as a completed campaign.
 
