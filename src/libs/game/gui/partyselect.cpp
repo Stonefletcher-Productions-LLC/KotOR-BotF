@@ -421,15 +421,43 @@ int PartySelection::npcCount() const {
 }
 
 void PartySelection::onDoneButtonClick() {
+    auto *coop = _game.coop();
+    const bool hubDeparture = !_hosted && coop && coop->isHost() && coop->ordinaryHub();
     std::vector<int> selectedNpcs;
+    bool eligibilityChanged = false;
     for (int npc = 0; npc < npcCount(); ++npc) {
         if (_added[npc]) {
+            const RosterIdentity identity {RosterKind::Npc, npc};
+            const bool forced = npc == _context.forceNpc1 || npc == _context.forceNpc2;
+            if (hubDeparture && (!_game.party().isRosterAvailable(identity) ||
+                                 (!forced && !_game.party().isRosterSelectable(identity)))) {
+                // Plot flags can change while this screen is open. Rebuild the
+                // suggestions before any roster mutation or exit script runs.
+                warn("Party selection: hub departure choice is no longer eligible: " + std::to_string(npc));
+                eligibilityChanged = true;
+                continue;
+            }
             selectedNpcs.push_back(npc);
         }
     }
+    if (eligibilityChanged) {
+        prepare(_context);
+        // Keep valid manual choices, rather than replacing them with defaults.
+        // Forced seats remain visible even when unavailable, so another Done
+        // cannot silently omit the story's required companion.
+        for (int npc = 0; npc < npcCount(); ++npc) {
+            if (_added[npc]) removeNpc(npc);
+        }
+        addNpc(_context.forceNpc1);
+        addNpc(_context.forceNpc2);
+        for (int npc : selectedNpcs) {
+            if (_availableCount > 0) addNpc(npc);
+        }
+        if (_selectedNpc >= 0) refreshAcceptButton();
+        return;
+    }
     bool applied = _game.reconcilePartySelection(selectedNpcs);
-    auto *coop = _game.coop();
-    if (!applied && !_hosted && coop && coop->isHost() && coop->ordinaryHub()) {
+    if (!applied && hubDeparture) {
         return;
     }
     _game.openInGame();
