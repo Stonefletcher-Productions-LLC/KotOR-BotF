@@ -6,7 +6,7 @@
   "baselineAccepted": false,
   "acceptedRevision": null,
   "acceptedManifest": null,
-  "evidenceUpdatedAt": "2026-12-02T16:54:11Z",
+  "evidenceUpdatedAt": "2026-12-02T17:33:35Z",
   "summary": "Baseline validation covers three humans controlling the protagonist and two real companions. Local three-process checkpoints and a separate two-PC LAN movement/reconnect checkpoint passed. Full campaign, mod compatibility, internet play and three physical peers remain open. Four-character play is deferred.",
   "gates": [
     {
@@ -81,6 +81,12 @@
     }
   ],
   "receipts": [
+    {
+      "title": "Lehon scripted movement regression",
+      "issue": 30,
+      "state": "verified",
+      "detail": "On ee5597e, an automated test modeled Mission leaving the expedition party during a documented Lehon ship dialogue. Stale guest movement and a new claim both left her scripted action intact. The focused test passed three times and the full workstation suite passed 4,002 tests with 14 skipped. The installed Lehon scene still needs a campaign playtest."
+    },
     {
       "title": "Guest movement outside the host camera",
       "issue": 34,
