@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "repository": "stonefletcher/KotOR-BotF",
-  "generatedAt": "2026-12-02T18:29:46.729Z",
+  "generatedAt": "2026-12-02T18:32:15.529Z",
   "source": "GitHub Actions snapshot",
   "baselineAccepted": false,
   "acceptedRevision": null,
@@ -655,13 +655,13 @@
     {
       "number": 35,
       "title": "Hub departure can confirm a companion made unselectable while the picker is open",
-      "state": "open",
+      "state": "closed",
       "url": "https://github.com/stonefletcher/KotOR-BotF/issues/35",
       "labels": [
         "bug"
       ],
-      "updatedAt": "2026-12-02T18:20:18Z",
-      "closedAt": null,
+      "updatedAt": "2026-12-02T18:32:03Z",
+      "closedAt": "2026-12-02T18:32:03Z",
       "checklist": null
     }
   ]
