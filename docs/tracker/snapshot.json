@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "repository": "stonefletcher/KotOR-BotF",
-  "generatedAt": "2026-12-02T18:22:38.398Z",
+  "generatedAt": "2026-12-02T18:25:37.865Z",
   "source": "GitHub Actions snapshot",
   "baselineAccepted": false,
   "acceptedRevision": null,
@@ -592,11 +592,11 @@
         "status:in-progress",
         "type:validation"
       ],
-      "updatedAt": "2026-12-02T17:54:48Z",
+      "updatedAt": "2026-12-02T18:25:25Z",
       "closedAt": null,
       "checklist": {
-        "done": 7,
-        "total": 9
+        "done": 10,
+        "total": 12
       }
     },
     {
