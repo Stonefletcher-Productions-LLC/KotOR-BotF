@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "repository": "stonefletcher/KotOR-BotF",
-  "generatedAt": "2026-12-02T14:38:33.241Z",
-  "source": "Authenticated GitHub snapshot",
+  "generatedAt": "2026-12-02T14:39:51.782Z",
+  "source": "GitHub Actions snapshot",
   "baselineAccepted": false,
   "acceptedRevision": null,
   "acceptedManifest": null,
@@ -405,14 +405,14 @@
     },
     {
       "number": 19,
-      "title": "README progress image, optional private dashboard and baseline skill",
+      "title": "README progress image, public dashboard and baseline skill",
       "state": "open",
       "url": "https://github.com/stonefletcher/KotOR-BotF/issues/19",
       "labels": [
         "documentation",
         "status:in-progress"
       ],
-      "updatedAt": "2026-12-02T05:40:18Z",
+      "updatedAt": "2026-12-02T14:39:38Z",
       "closedAt": null,
       "checklist": {
         "done": 9,
