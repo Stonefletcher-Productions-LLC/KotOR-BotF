@@ -193,6 +193,27 @@ The host confirmed both preselected crew members for the return to Dantooine.
 Guest movement stopped short on this build and required a separate correction.
 [Playtest details](https://github.com/stonefletcher/KotOR-BotF/issues/30)
 
+### Does changing guest control alter the save?
+
+A workstation host and loopback guest used the installed mod build on
+`df56fdf`. The host restored a copy of the ordinary shipboard checkpoint
+with the protagonist as the sole expedition member and Bastila absent. The
+guest controlled Canderous, tried to select Bastila, switched to Carth and
+disconnected. The host rejected the Bastila request with `target_invalid`;
+the guest still controlled Canderous until requesting Carth.
+
+| Comparison | Result |
+| --- | --- |
+| Before joining, with Canderous, after switching to Carth, and after leaving | All 1,189 reported global entries matched. Six actors (protagonist and five crew) kept their IDs, XP, levels, carried items and equipped items. |
+| Two fresh saves bracketing the guest session | The 125,010-byte shared inventory resource matched byte for byte. All 11 journal entries, credits, pooled XP, expedition members and available-NPC records matched. |
+
+These comparisons cover guest assignment on a restored ordinary Hawk. The
+ownership metadata itself is expected to change when the guest chooses Carth.
+A separate automated regression on `4910de9` exercises a remembered companion
+becoming unavailable in both ordinary hubs. After restoring the preference data
+and reconnecting, the guest spectates until that companion returns. A second
+guest retains their companion throughout.
+
 ## Three-player Taris hideout playtest
 
 On `9938933`, two Windows PCs loaded the retained modded cantina save with one

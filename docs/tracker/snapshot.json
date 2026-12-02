@@ -1,12 +1,12 @@
 {
   "schemaVersion": 1,
   "repository": "stonefletcher/KotOR-BotF",
-  "generatedAt": "2026-12-02T19:46:21.542Z",
-  "source": "GitHub Actions snapshot",
+  "generatedAt": "2026-12-02T19:47:08.562Z",
+  "source": "Authenticated GitHub snapshot",
   "baselineAccepted": false,
   "acceptedRevision": null,
   "acceptedManifest": null,
-  "evidenceUpdatedAt": "2026-12-02T18:57:47Z",
+  "evidenceUpdatedAt": "2026-12-02T19:47:07Z",
   "summary": "Baseline validation covers three humans controlling the protagonist and two real companions. Local three-process checkpoints and a separate two-PC LAN movement/reconnect checkpoint passed. Full campaign, mod compatibility, internet play and three physical peers remain open. Four-character play is deferred.",
   "gates": [
     {
@@ -83,6 +83,18 @@
     }
   ],
   "receipts": [
+    {
+      "title": "Changing guest-controlled crew preserved the shipboard save",
+      "issue": 30,
+      "state": "verified",
+      "detail": "On df56fdf a workstation host and guest used a restored ordinary Hawk. Canderous and Carth both came under guest control, the host refused a claim on absent Bastila, and the guest disconnected. Two saves retained identical shared inventory bytes, credits, pooled XP, 11 journal entries and roster records. All 1,189 reported globals and six actors' XP, items and equipment matched across the session."
+    },
+    {
+      "title": "Remembered hub companion unavailable across reconnect",
+      "issue": 30,
+      "state": "verified",
+      "detail": "On 4910de9 a synthetic test restored saved ownership preferences with a remembered companion unavailable. In both ordinary hubs, the reconnecting guest left other companions free or with their existing owner until their own companion returned. The regression passed three times on SF-NODE-01. Both Windows PCs passed 4,010 native tests with 14 skipped."
+    },
     {
       "title": "Automatic Canderous and Bastila banter on the Ebon Hawk",
       "issue": 36,
