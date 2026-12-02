@@ -1,6 +1,31 @@
-# Changes since McChaffeeFAF's KotOR Co-op v0.5.2
+# Fork lineage and downstream changes
 
 Bonds of the Force builds on McChaffeeFAF's host-authoritative co-op implementation for reone. That fork supplied multiplayer replication, guest commands, direct-IP hosting, join codes and optional relay support. Our focus is a faithful KotOR 1 campaign with the Community Portal's mod setup. Development is solo and AI-assisted, with automated checks and gameplay testing on a second Windows PC. [Starting revision](https://github.com/McChaffeeFAF/kotor-coop/tree/36afec05e1395d3ec84be32dbab357e2116f27be) | [Full downstream diff](https://github.com/stonefletcher/KotOR-BotF/compare/36afec05e1395d3ec84be32dbab357e2116f27be...main)
+
+## Current base and upstream trial
+
+The implemented campaign behavior and test receipts below belong to our existing
+**v0.5.2-derived branch**, whose starting revision is
+[`36afec05`](https://github.com/McChaffeeFAF/kotor-coop/tree/36afec05e1395d3ec84be32dbab357e2116f27be).
+They do not certify a migration to a newer engine.
+
+McChaffeeFAF now develops co-op in
+[`McChaffeeFAF/reone`, default branch `coop/next`](https://github.com/McChaffeeFAF/reone/tree/coop/next).
+GitHub identifies that repository as a fork of **modawan/reone**, whose original
+source is **seedhartha/reone**. This is the active co-op upstream to evaluate,
+rather than treating the old `kotor-coop` v0.5.2 repository as its current development line.
+
+Our integration **trial** is pinned to
+[`be690ddd0efc23694a9810c17f4977224dfdb55d`](https://github.com/McChaffeeFAF/reone/commit/be690ddd0efc23694a9810c17f4977224dfdb55d).
+On 2 December 2026 the default branch advanced one documentation commit to
+[`4b0f05cf`](https://github.com/McChaffeeFAF/reone/commit/4b0f05cfa11aa048a88e3e7b14626d722b2f154f);
+`be690ddd` remains the pinned trial input, not a claim about the moving branch tip.
+**Migration is not complete or accepted.** Existing downstream fixes, companion
+ownership, save behavior and installed-mod compatibility must be compared and
+validated on the trial before any replacement becomes the supported base.
+[Integration scope and acceptance checks: #40](https://github.com/stonefletcher/KotOR-BotF/issues/40).
+
+## Changes on the current base
 
 | Area | Changes in Bonds of the Force |
 | --- | --- |
@@ -18,4 +43,4 @@ Bonds of the Force builds on McChaffeeFAF's host-authoritative co-op implementat
 - The recorded installation matched across 21,398 game resources in three copies. On the knockout fix, each Windows machine passed 4,011 native tests, with 14 skipped and zero failures. The totals include upstream tests.
 - The Windows transport exchanged data over direct join-code P2P and forced authenticated TURN on a private network. A full campaign and gameplay across independent residential internet connections remain open.
 
-The module-load and off-camera collision fixes are good candidates to compare across engine forks. The knockout and departure-picker changes are particularly relevant to co-op. [Module loading](https://github.com/stonefletcher/KotOR-BotF/issues/36) | [Off-camera collision](https://github.com/stonefletcher/KotOR-BotF/issues/34) | [Knockout controls](https://github.com/stonefletcher/KotOR-BotF/issues/37) | [Departure picker](https://github.com/stonefletcher/KotOR-BotF/issues/35) | [modawan upstream comparison](https://github.com/stonefletcher/KotOR-BotF/issues/40)
+The module-load and off-camera collision fixes are good candidates to compare across engine forks. The knockout and departure-picker changes are particularly relevant to co-op. [Module loading](https://github.com/stonefletcher/KotOR-BotF/issues/36) | [Off-camera collision](https://github.com/stonefletcher/KotOR-BotF/issues/34) | [Knockout controls](https://github.com/stonefletcher/KotOR-BotF/issues/37) | [Departure picker](https://github.com/stonefletcher/KotOR-BotF/issues/35) | [active co-op upstream integration trial](https://github.com/stonefletcher/KotOR-BotF/issues/40)
