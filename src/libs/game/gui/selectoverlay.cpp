@@ -238,6 +238,7 @@ bool SelectionOverlay::activateActionSlot(int index) {
         // A co-op client: the host carries it out on the player's creature.
         return true;
     }
+    if (!_game.party().canPlayerLead(*leader)) return false;
     std::shared_ptr<Action> action;
     switch (ctxAction.type) {
     case ActionType::AttackObject:

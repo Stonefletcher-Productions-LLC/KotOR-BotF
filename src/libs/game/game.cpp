@@ -3480,7 +3480,7 @@ void Game::toggleLeaderAutoCombat() {
         }
         return;
     }
-    if (auto leader = _party.getLeader()) {
+    if (auto leader = _party.getLeader(); leader && _party.canPlayerLead(*leader)) {
         setAutoCombat(*leader, !leader->autoCombat());
     }
 }

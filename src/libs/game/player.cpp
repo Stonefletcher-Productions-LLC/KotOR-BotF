@@ -67,7 +67,8 @@ bool Player::handleKeyDown(const input::KeyEvent &event) {
     }
     case input::KeyCode::X: {
         std::shared_ptr<Creature> partyLeader(_party.getLeader());
-        partyLeader->playAnimation(CombatAnimation::Draw, partyLeader->getWieldType());
+        if (_party.canPlayerLead(*partyLeader))
+            partyLeader->playAnimation(CombatAnimation::Draw, partyLeader->getWieldType());
         return true;
     }
     case input::KeyCode::B: {
@@ -128,9 +129,12 @@ bool Player::handleMouseButtonUp(const input::MouseButtonEvent &event) {
 
 void Player::update(float dt) {
     std::shared_ptr<Creature> partyLeader(_party.getLeader());
-    if (!partyLeader || partyLeader->isMovementRestricted()) {
+    if (!partyLeader) return;
+    if (!_party.canPlayerLead(*partyLeader)) {
+        stopMovement(); // discard local keys without stopping the guest actor
         return;
     }
+    if (partyLeader->isMovementRestricted()) return;
     float facing = 0.0f;
     bool movement = true;
 
@@ -164,7 +168,7 @@ void Player::stopMovement() {
     _moveRight = false;
 
     std::shared_ptr<Creature> partyLeader(_party.getLeader());
-    if (partyLeader) {
+    if (partyLeader && _party.canPlayerLead(*partyLeader)) {
         partyLeader->setMovementType(Creature::MovementType::None);
     }
 }

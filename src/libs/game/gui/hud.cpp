@@ -111,6 +111,7 @@ static void completeFirstAttack(Creature *leader) {
         coop->submitRequest(net::CommandType::Cancel, 0, 2); // the host clears it
         return;
     }
+    if (!leader->game().party().canPlayerLead(*leader)) return;
     for (auto &action : leader->actions()) {
         if (action->type() == ActionType::AttackObject) {
             action->complete();
@@ -162,7 +163,9 @@ void HUD::addAutoCombatButton() {
             firstSlot ? firstSlot->authoredExtent() : K1HUDControls::defaultFirstQuickSlot(),
             [this]() {
                 if (auto leader = _game.viewedCreature()) {
-                    requestWeaponSwitch(_game, *leader);
+                    if (auto *coop = _game.coop(); (coop && coop->isClient()) || _game.party().canPlayerLead(*leader)) {
+                        requestWeaponSwitch(_game, *leader);
+                    }
                 }
             },
             [this]() {
@@ -389,7 +392,9 @@ void HUD::onGUILoaded() {
     });
     setOnClick(_controls.BTN_SWAPWEAPONS, [this]() {
         if (auto leader = _game.viewedCreature()) {
-            requestWeaponSwitch(_game, *leader);
+            if (auto *coop = _game.coop(); (coop && coop->isClient()) || _game.party().canPlayerLead(*leader)) {
+                requestWeaponSwitch(_game, *leader);
+            }
         }
     });
     setOnClick(_controls.BTN_CLEARALL, [this]() {
@@ -399,7 +404,7 @@ void HUD::onGUILoaded() {
             return;
         }
         if (auto leader = _game.viewedCreature()) {
-            leader->cancelCombatNow();
+            if (_game.party().canPlayerLead(*leader)) leader->cancelCombatNow();
         }
     });
     setOnClick(_controls.BTN_CLEARONE, [this]() {

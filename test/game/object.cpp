@@ -17,6 +17,7 @@
 
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
+#include "../fixtures/actionbar.h"
 
 #include <limits>
 
@@ -244,15 +245,6 @@ public:
 
 namespace reone::game {
 
-class ActionBarTestAccess {
-public:
-    static void addAttackAction(ActionBar &bar, const std::shared_ptr<gui::Button> &button) {
-        ActionBar::Slot slot;
-        slot.slot.actions.emplace_back(ActionType::AttackObject);
-        slot.button = button;
-        bar._slots.push_back(std::move(slot));
-    }
-};
 
 class HUDTestAccess {
 public:

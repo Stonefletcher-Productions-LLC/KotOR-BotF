@@ -14,6 +14,8 @@
 #include <glm/gtc/constants.hpp>
 
 #include "../fixtures/engine.h"
+#include "../fixtures/actionbar.h"
+#include "reone/game/d20/spell.h"
 #include "../fixtures/game.h"
 #include "../fixtures/resource.h"
 #include "../fixtures/scene.h"
@@ -6491,4 +6493,46 @@ TEST_F(CoopNetTest, hub_client_views_native_crew_without_changing_the_story_part
     TestGameModule::setActiveModuleName(*_game, "end_m01aa");
     EXPECT_EQ(leader, _game->viewedCreature()) << "ordinary gameplay retains its existing presentation path";
     EXPECT_EQ(_game->party().getMember(0), _game->viewedPartyMember(0));
+}
+
+TEST_F(CoopHostileTest, host_ui_cannot_order_a_guest_owned_automatic_leader) {
+    SessionOnGame attached(*_game, _session);
+    traskJoins();
+    join(1, "Alice"); say(1, net::SlotRequest {}); exchange(); tick();
+    ASSERT_EQ(_trask->id(), lastSlot(1)->creatureId);
+    _player->setCurrentHitPoints(0);
+    _game->party().setPartyLeader(0); // same result as last-upright auto-selection
+    ASSERT_EQ(_trask, _game->party().getLeader());
+    ASSERT_TRUE(_session->isPlayerControlled(_trask->id()));
+    _trask->clearAllActions();
+
+    auto spell = std::make_shared<Spell>();
+    spell->type = static_cast<SpellType>(0);
+    ActionBar bar(*_game, _engine.services());
+    ActionBarTestAccess::addContextAction(bar, ContextAction(nullptr, spell));
+    bar.activateSlot(0); // real personal-action UI path used by medical items
+    EXPECT_TRUE(_trask->actions().empty());
+    _trask->clearAllActions();
+    _game->module()->onObjectClick(_door); // real world-click UI path
+    EXPECT_TRUE(_trask->actions().empty());
+    _trask->clearAllActions();
+
+    net::Command move;
+    move.seq = 1; move.type = net::CommandType::MoveTo; move.actor = _trask->id();
+    move.point = {5.0f, 3.0f, 0.0f};
+    say(1, move); exchange(); tick();
+    auto results = _fake->received<net::CommandResult>(1, net::MessageType::CommandResult);
+    ASSERT_FALSE(results.empty());
+    EXPECT_TRUE(results.back().accepted) << net::commandRejectName(results.back().reason);
+    EXPECT_EQ(_trask->id(), lastSlot(1)->creatureId);
+    auto authored = _game->newAction<WaitAction>(2.0f);
+    _trask->addAction(authored);
+    EXPECT_EQ(authored, _trask->actions().back()) << "script queues keep their authority";
+
+    _player->setCurrentHitPoints(30);
+    _game->party().playerSetLeaderByIndex(1);
+    ASSERT_EQ(_player, _game->party().getLeader());
+    _player->clearAllActions();
+    bar.activateSlot(0);
+    EXPECT_FALSE(_player->actions().empty()) << "host can switch back and act normally";
 }

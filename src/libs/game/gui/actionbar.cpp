@@ -163,6 +163,8 @@ void ActionBar::handleMouseButtonDown(ActionSlot &slot) {
         }
         return;
     }
+    // Auto-selection after a knockout changes the view, not guest ownership.
+    if (!_game.party().canPlayerLead(*leader)) return;
     if (ctxAction.type == ActionType::SetTrap) {
         // Mines are laid a metre ahead of the leader (design note c11_data).
         float facing = leader->getFacing();
