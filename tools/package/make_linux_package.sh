@@ -73,7 +73,9 @@ bundle() { # bundle FILE: copies each shared library FILE needs into lib/
     local file=$1 line lib path base
     while IFS= read -r line; do
         lib=$(awk '{print $1}' <<<"$line")
-        path=$(awk '/=>/ {print $3}' <<<"$line")
+        [[ "$line" == *" => "* ]] || continue
+        path=${line#*" => "}
+        path=${path%" ("*}  # Strip ldd's load address, preserving spaces in the path.
         base=${lib##*/}
         [ -n "$path" ] && [ -f "$path" ] || continue
         if [[ "$base" =~ $EXCLUDE ]]; then continue; fi
