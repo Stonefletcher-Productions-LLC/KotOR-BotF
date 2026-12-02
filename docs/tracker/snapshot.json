@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "repository": "stonefletcher/KotOR-BotF",
-  "generatedAt": "2026-12-02T20:16:55.622Z",
-  "source": "Authenticated GitHub snapshot",
+  "generatedAt": "2026-12-02T20:17:41.568Z",
+  "source": "GitHub Actions snapshot",
   "baselineAccepted": false,
   "acceptedRevision": null,
   "acceptedManifest": null,
@@ -738,13 +738,13 @@
     {
       "number": 37,
       "title": "Host input can reach a guest-owned companion after a party knockout",
-      "state": "open",
+      "state": "closed",
       "url": "https://github.com/stonefletcher/KotOR-BotF/issues/37",
       "labels": [
         "bug"
       ],
-      "updatedAt": "2026-12-02T19:56:58Z",
-      "closedAt": null,
+      "updatedAt": "2026-12-02T20:17:19Z",
+      "closedAt": "2026-12-02T20:17:19Z",
       "checklist": null
     },
     {
