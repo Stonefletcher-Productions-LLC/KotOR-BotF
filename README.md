@@ -66,8 +66,11 @@ both peers; these changes are not part of the v0.5.2 release below.
 ### This Stonefletcher development fork
 
 The changes described above are **unreleased source work**. Follow the
-[build instructions](docs/BUILDING.md), use matching builds on both peers, and
+[build instructions](docs/BUILDING.md), use matching builds on all peers, and
 review the [mod inventory](docs/dev/mod-compatibility.md) before testing.
+Start the host first. Wait for its file check to finish and the hosting screen
+to appear before guests join. Each guest checks their own installed files, which
+can take several minutes on a large mod setup.
 Compatibility with every mod is a validation goal, not an established result.
 The [acceptance matrix](docs/dev/coop-baseline-validation.md) records what has
 actually been checked. Keep experimental sessions separate from your normal saves.

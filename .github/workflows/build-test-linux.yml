@@ -2,6 +2,10 @@ name: Build and run tests on Linux
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - 'docs/**'
+      - 'README.md'
+      - '.github/workflows/project-tracker.yml'
   pull_request:
   workflow_dispatch:
 

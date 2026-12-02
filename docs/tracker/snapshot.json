@@ -6,7 +6,7 @@
   "baselineAccepted": false,
   "acceptedRevision": null,
   "acceptedManifest": null,
-  "evidenceUpdatedAt": "2026-12-02T06:03:36Z",
+  "evidenceUpdatedAt": "2026-12-02T06:10:49Z",
   "summary": "Baseline validation includes three humans controlling the protagonist and two real companions. Local checkpoints have passed; full campaign, mods and real-network acceptance remain. Four-character play is deferred.",
   "gates": [
     {
@@ -27,7 +27,7 @@
       "issues": [
         25
       ],
-      "detail": "Automated tests on 34d0be6 passed spectator command refusal, distinct companion ownership and forced removal. Live handoff, hub visits and physical multiplayer acceptance remain open."
+      "detail": "Three local processes on 34d0be6 passed distinct Carth and Canderous ownership, movement on both replicas, and save/load with new actor IDs. Fresh tutorial handoff, hubs and physical peers remain open."
     },
     {
       "id": "save",
@@ -79,6 +79,12 @@
     }
   ],
   "receipts": [
+    {
+      "title": "Three-player Dantooine save and movement",
+      "state": "verified",
+      "issue": 25,
+      "detail": "One PC, three processes, 34d0be6. Both guests moved their distinct real companions; both replicas matched. A guest could not take the other companion. Loading a new save preserved assignments, with zero unmatched objects or protocol violations."
+    },
     {
       "title": "Opening tutorial regression",
       "state": "verified",

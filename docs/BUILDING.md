@@ -51,7 +51,7 @@ cmake --build build
 
 `tools/cloud/linux_test.sh` does all of it and then runs the unit tests (the GitHub
 Actions workflow, `.github/workflows/build-test-linux.yml`, runs exactly this on every
-push to `main` and every pull request):
+push to `main` that changes build inputs or source, and every pull request):
 
 ```
 tools/cloud/linux_test.sh                       # deps, configure, build `tests`, run them
