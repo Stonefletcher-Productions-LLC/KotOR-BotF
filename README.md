@@ -1,15 +1,84 @@
-# KotOR Co-op
+<p align="center">
+  <img src="docs/assets/stonefletcher-coop-hero.svg" alt="KotOR: Bonds of the Force - an original starship crossing a blue starfield. Campaign co-op, built together." width="100%">
+</p>
 
-Play Star Wars: Knights of the Old Republic's campaign online with friends. KotOR Co-op
-is a fan-made, open-source engine based on [reone](https://github.com/seedhartha/reone)
-(GPL-3.0). It plays the game from your own installed copy and adds host-authoritative
-co-op: friends join your game by IP address and take over your companions, or bring
-characters of their own.
+# KotOR: Bonds of the Force
 
-## Download and play
+**A shared galaxy. A stable campaign first.**
 
-1. Download the latest release from
-   **[Releases](https://github.com/McChaffeeFAF/kotor-coop/releases)** and unzip it
+Stonefletcher Productions' development fork of
+[McChaffeeFAF's KotOR Co-op](https://github.com/McChaffeeFAF/kotor-coop),
+powered by the open-source [reone engine](https://github.com/seedhartha/reone).
+The engine reads your installed copy of *Star Wars: Knights of the Old Republic*.
+Bonds of the Force is designed for campaign co-op with two or three people.
+
+| Players | Planned active party | Who controls whom |
+| --- | --- | --- |
+| Two | Four characters | The host controls the protagonist and one companion. The guest controls two recruited companions. Each player can switch within their pair. |
+| Three | Three characters | The host controls the protagonist. Each guest takes control of one existing story companion. |
+
+Both layouts use the campaign's actual companions, with their quest identities,
+dialogue and equipment. The host chooses story replies. During a forced solo scene
+or before enough companions join, guests without an eligible character spectate
+until control can resume. The planned four-character layout follows acceptance of
+the modded baseline. Eight-player Free Mode is outside the fork's design.
+
+**Development alpha / Unreleased source changes / GPL-3.0**
+
+| Follow development | Build and understand | Report and contribute |
+| --- | --- | --- |
+| [Progress map](#current-development-and-progress) | [Build from source](docs/BUILDING.md) / [Co-op architecture](docs/COOP.md) | [Bug reports](https://github.com/stonefletcher/kotor-bonds-of-the-force/issues/new?template=bug_report.md) / [Contributing](CONTRIBUTING.md) |
+| [Baseline work queue](https://github.com/stonefletcher/kotor-bonds-of-the-force/issues/1) | [Validation evidence](docs/dev/coop-baseline-validation.md) | [All issues](https://github.com/stonefletcher/kotor-bonds-of-the-force/issues) |
+
+## Current development and progress
+
+[![Co-op progress map: verified evidence, outstanding validation, tracked fixes and deferred four-character work](docs/assets/coop-status.svg)](https://github.com/stonefletcher/kotor-bonds-of-the-force/issues/1)
+
+The image is a dated snapshot of tracked work and validation evidence. Click it
+to open the work queue; tile counts are not a percentage of campaign completion.
+
+This fork is stabilizing co-op against the recorded mod setup. A complete modded
+campaign and two-computer play are **not yet accepted**. The separate mode with two
+players and one companion each (four active characters) starts only after that
+baseline passes; it is not implemented by these fixes.
+
+- Follow the [baseline work queue](https://github.com/stonefletcher/kotor-bonds-of-the-force/issues/1)
+  and [deferred four-character plan](https://github.com/stonefletcher/kotor-bonds-of-the-force/issues/8).
+- An optional [offline dashboard](docs/tracker/README.md) provides filters and
+  detailed issue links. The progress image above is viewable directly on GitHub.
+- Review the [campaign acceptance matrix](docs/dev/coop-baseline-validation.md)
+  and [mod compatibility inventory](docs/dev/mod-compatibility.md).
+- Development automation follows the [baseline skill](.agents/skills/kotor-coop-baseline/SKILL.md).
+
+Current source fixes scripted vector placement, click locks after reload, saved
+creature/item replication, and container actions interrupting tutorial dialogue.
+Protocol 17 also binds guest commands and steering to their area generation so
+delayed input cannot operate on a reloaded world. Use matching source builds on
+both peers; these changes are not part of the v0.5.2 release below.
+
+<p align="center">
+  <img src="docs/assets/coop-roadmap.svg" alt="Development sequence: stabilize the modded co-op baseline first; only after acceptance, start a separate branch for two players with one companion each, four characters total. The second stage is planned, not implemented." width="100%">
+</p>
+
+## Get started
+
+### This Stonefletcher development fork
+
+The changes described above are **unreleased source work**. Follow the
+[build instructions](docs/BUILDING.md), use matching builds on both peers, and
+review the [mod inventory](docs/dev/mod-compatibility.md) before testing.
+Compatibility with every mod is a validation goal, not an established result.
+The [acceptance matrix](docs/dev/coop-baseline-validation.md) records what has
+actually been checked. Keep experimental sessions separate from your normal saves.
+
+### Upstream v0.5.2 player package
+
+For the upstream alpha, the original project's packages and launcher steps are
+below. **They do not contain this fork's fixes.** Upstream v0.5.2 uses protocol 15;
+this source tree uses protocol 17, so the two cannot play together.
+
+1. Find the **v0.5.2 upstream release** under
+   **[McChaffeeFAF releases](https://github.com/McChaffeeFAF/kotor-coop/releases)** and unzip it
    anywhere (not inside your game folder).
 2. Double-click **Play KotOR Co-op.cmd**. The first time, it finds your game installs by
    itself (Steam, including libraries on other drives, and GOG). If it can't, click
@@ -42,12 +111,14 @@ instead.
   no port forwarding is needed.
 - When someone connects, the host gets an **Accept / Decline** prompt.
 
-**Story Mode** takes up to 3 players: the host plays the main character and friends take
+In the **upstream v0.5.2 package**, Story Mode takes up to 3 players: the host plays the main character and friends take
 over companions. **Free Mode** takes up to 8 players, each with their own character.
 
 ## Known issues
 
-This is an alpha. Known problems in v0.5.2:
+Current fork work is tracked in [our issue queue](https://github.com/stonefletcher/kotor-bonds-of-the-force/issues).
+A full modded campaign and two-computer acceptance remain open. The following
+limitations were documented for the upstream v0.5.2 alpha:
 
 - **KotOR II tables for guest stand-ins** aren't written yet: in a KotOR II game a guest
   with no free companion plays a copy of the host's character.
@@ -58,16 +129,20 @@ This is an alpha. Known problems in v0.5.2:
 
 ## Reporting bugs
 
-- Open an issue on **[GitHub Issues](https://github.com/McChaffeeFAF/kotor-coop/issues)**
+- Open an issue on **[GitHub Issues](https://github.com/stonefletcher/kotor-bonds-of-the-force/issues)**
   with the *Bug report* template.
 - Right after the problem happens, click *Report a bug* in the launcher (or run
   **ReportBug.cmd**; `./report-bug.sh` on Linux). It packs the game's log, the co-op
   recording and your settings (no game files, no saves) into the `reports` folder.
   Attach that file to the issue.
-- Questions and ideas: use
-  **[Discussions](https://github.com/McChaffeeFAF/kotor-coop/discussions)**.
+- Include the source commit or upstream release version, mod setup, host/guest role
+  and reproduction steps. Review the report for private information before attaching it.
+- Questions and ideas: open a [feature request](https://github.com/stonefletcher/kotor-bonds-of-the-force/issues/new?template=feature_request.md).
 
-## Features
+## Engine capabilities
+
+These capabilities are inherited from the upstream engine. Their presence is not
+proof of full campaign or mod compatibility; see the acceptance matrix above.
 
 - **Host-authoritative co-op**: the host runs the game, and guests send what they do and
   see the host's world. Story Mode up to 3 players, Free Mode up to 8.
@@ -96,7 +171,12 @@ Contributions are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Credits
 
-This project builds on the work of:
+Stonefletcher Productions maintains this development fork and its baseline
+stabilization work. The existing engine and co-op foundation come from the projects
+and contributors below; this branding does not change their authorship.
+
+- **[McChaffeeFAF / kotor-coop](https://github.com/McChaffeeFAF/kotor-coop)**,
+  the direct upstream project, including the v0.5.2 co-op foundation;
 
 - **reone** by seedhartha and its contributors, the engine this project is based on;
 - the **modawan** fork, whose commits form a large part of this tree;
@@ -115,8 +195,13 @@ no game files.
 
 Licence: GPL-3.0, see [COPYING](COPYING). Source files keep their copyright headers.
 
-## How this was made
+## Project provenance
 
 The engine's behaviour was matched using public file-format documentation, observation
 of the original games, and clean-room research notes. No original game code or assets
 are included or distributed.
+
+The README illustrations are original vector artwork created for this fork; they
+contain no game artwork. See [artwork notes](docs/assets/README.md) for their source
+and licensing. Upstream copyright headers, [CONTRIBUTORS](CONTRIBUTORS), and
+[COPYING](COPYING) remain intact.
