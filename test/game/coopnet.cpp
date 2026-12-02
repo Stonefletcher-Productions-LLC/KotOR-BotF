@@ -6250,6 +6250,61 @@ TEST_F(CoopHostileTest, hub_pending_destruction_revokes_control_before_removal_a
     EXPECT_TRUE(_area->isObjectPendingDestruction(*_trask));
 }
 
+TEST_F(CoopHostileTest, hub_plot_absence_survives_reload_and_rejoin_without_taking_another_companion) {
+    traskJoins();
+    const auto token = join(1, "Alice");
+    ASSERT_NE(0u, token);
+    say(1, net::SlotRequest {}); exchange(); tick();
+    ASSERT_EQ(_trask->id(), lastSlot(1)->creatureId);
+    _game->party().addAvailableMember(1, _mission);
+    ASSERT_TRUE(_game->party().addMember(1, _mission));
+    join(2, "Bob"); say(2, net::SlotRequest {}); exchange(); tick();
+    ASSERT_EQ(_mission->id(), lastSlot(2)->creatureId);
+    const auto saved = _session->serializePartyPreferences();
+    ASSERT_TRUE(_game->party().removeMember(0));
+    auto spare = addCreature("spare_crew", glm::vec3(4.0f, 0.0f, 0.0f), Faction::Friendly1);
+    ASSERT_TRUE(_game->party().addAvailableMember(2, spare));
+    ASSERT_TRUE(_game->party().addMember(2, spare));
+    ASSERT_TRUE(_game->party().setRosterAvailable({RosterKind::Npc, 0}, false));
+
+    uint32_t alice = 1;
+    for (const auto &hub : {"tar_m02af", "ebo_m12aa"}) {
+        TestGameModule::setActiveModuleName(*_game, hub);
+        tick();
+        EXPECT_EQ(0u, lastSlot(alice)->creatureId);
+        EXPECT_EQ(_mission->id(), lastSlot(2)->creatureId);
+        EXPECT_FALSE(_session->isPlayerControlled(spare->id()));
+        EXPECT_EQ(saved, _session->serializePartyPreferences());
+        // Restore only logical ownership metadata, just as the save boundary does.
+        // Available unrelated active crew must not become a fallback in a hub.
+        ASSERT_TRUE(_session->restorePartyPreferences(saved));
+        tick();
+        EXPECT_EQ(0u, lastSlot(alice)->creatureId);
+        EXPECT_EQ(_mission->id(), lastSlot(2)->creatureId);
+        EXPECT_EQ((std::vector<int> {1}), _session->hubDeparturePreferences());
+        _fake->drop(alice); exchange();
+        alice = alice == 1 ? 3 : 4;
+        ASSERT_NE(0u, join(alice, "Alice", token));
+        say(alice, net::SlotRequest {}); exchange(); tick();
+        EXPECT_EQ(0u, lastSlot(alice)->creatureId);
+        EXPECT_EQ(_mission->id(), lastSlot(2)->creatureId);
+        EXPECT_FALSE(_session->isPlayerControlled(spare->id()));
+        EXPECT_EQ(saved, _session->serializePartyPreferences());
+    }
+    ASSERT_TRUE(_game->party().setRosterAvailable({RosterKind::Npc, 0}, true));
+    tick();
+    EXPECT_EQ(_trask->id(), lastSlot(alice)->creatureId);
+    EXPECT_EQ(_mission->id(), lastSlot(2)->creatureId);
+
+    // A deliberate expedition replacement is a different policy: do not trap a
+    // guest forever on an unavailable tutorial/plot companion after leaving a hub.
+    ASSERT_TRUE(_game->party().setRosterAvailable({RosterKind::Npc, 0}, false));
+    TestGameModule::setActiveModuleName(*_game, "expedition");
+    tick();
+    EXPECT_EQ(spare->id(), lastSlot(alice)->creatureId);
+    EXPECT_EQ(_mission->id(), lastSlot(2)->creatureId);
+}
+
 TEST_F(CoopHostileTest, hub_saved_preferences_are_bounded_optional_and_never_restore_runtime_ids) {
     traskJoins();
     join(1, "Alice"); say(1, net::SlotRequest {}); exchange(); tick();
