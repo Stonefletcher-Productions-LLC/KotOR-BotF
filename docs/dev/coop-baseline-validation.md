@@ -13,6 +13,33 @@ copies had identical contents in all 25 save directories. A read-only SHA-256
 comparison covered 125 save files and the Steam cloud metadata file at the root.
 The test host saved and loaded its checkpoints in a separate runtime directory.
 
+## Earned Dantooine checkpoint on 2026-12-02
+
+A host continued genuine retained save 25 through Padawan promotion and Vandar's
+ruins mission on engine SHA-256
+`C2F49E98EEA28E7B35AF35660A7C0CB00294C0A43900AF9AE921093CE452CF44`
+(runtime `reone-coop/p17/781e651087df7c22`). A physical LAN guest joined in the
+ruins and controlled Canderous through ordinary guardian combat, both terminal
+puzzles and the K1CP Star Map scene. The guest's retreat allowed knocked-out host
+characters to recover before the second guardian was defeated. Normal healing,
+shields, grenades and earned level-ups were used; no plot edits, warps, forced
+wins or early dialogue skips were used.
+
+After the scene, observed values were `K_STAR_MAP=10`, `DAN_STARMAP_DONE=true`,
+`DAN_BASTILA_AT_JEDI=false` and `G_Banter6=false`. Semantic saves 33?37 reached
+DurableSuccess; save 37 retains the genuinely earned first map. Return navigation
+then stalled near courtyard rubble. Save 38 preserves that state, and reloading
+37 reproduced the obstruction on the known outbound route in reverse.
+[Navigation blocker #41](https://github.com/stonefletcher/KotOR-BotF/issues/41)
+remains open; natural Hawk boarding and banter were **not** reached. The host
+stopped cleanly. Local receipt: `run/hub-acceptance/organic-star-map-progress-result.json`.
+
+This run predates [ownership fix #37](https://github.com/stonefletcher/KotOR-BotF/issues/37).
+It exposed host item input reaching guest-owned Canderous after automatic leader
+selection on knockout. Fix `71b4b10` has separate native UI regression coverage
+and an installed diagnostic guest-movement check; neither is a corrected replay
+of this organic campaign encounter.
+
 ## Evidence audited on 2026-12-01
 
 These are local development receipts, outside the repository; they contain no
@@ -47,7 +74,7 @@ scenario passes. Reset affected rows when engine or mod inputs change.
 | Input identity | Record source commit, executable hash, protocol/build identity, mod manifest digest, peer asset equality, game variant and settings. Preserve originals. | Partial; exact mod reconciliation in #6. |
 | Endar Spire | Fresh game, normal reply timing, locker/equipment, Trask follow-up and party selection, normal doors/combat, Trask departure and escape pod to Taris. No reload/warp/coordinate/global workaround. | Failed; #2 and #3. |
 | Taris | Apartment arrivals, recruitment/replacement, Lower/Undercity quests, swoop rescue, Sith base, Davik and escape/turret sequence. Verify journals and dialogue conditions after save/rejoin. | Partial: one Sith-base combat checkpoint only. |
-| Dantooine | Training and class/equipment changes, trials/recruitment, investigation and Star Map; normal Enclave/courtyard travel. | Partial: travel and courtyard persistence only. |
+| Dantooine | Training and class/equipment changes, trials/recruitment, investigation and Star Map; normal Enclave/courtyard travel. | Partial: genuine post-Juhani checkpoint progressed through promotion, both ruins tests and the first Star Map with a physical guest. Return blocked by #41; earlier trials and full campaign remain unverified. |
 | Tatooine | Local quests, swoop/minigame outcomes, companion interactions and Star Map progression. | Untested. |
 | Kashyyyk | Party restrictions, Zaalbar loss/restoration, Jolee recruitment and Star Map progression. | Untested. |
 | Manaan | Trial/underwater/solo restrictions, quest branches and Star Map progression. | Untested. |

@@ -1,12 +1,12 @@
 {
   "schemaVersion": 1,
   "repository": "stonefletcher/KotOR-BotF",
-  "generatedAt": "2026-12-02T20:30:13.014Z",
-  "source": "GitHub Actions snapshot",
+  "generatedAt": "2026-12-02T20:31:58.319Z",
+  "source": "Authenticated GitHub snapshot",
   "baselineAccepted": false,
   "acceptedRevision": null,
   "acceptedManifest": null,
-  "evidenceUpdatedAt": "2026-12-02T20:16:54Z",
+  "evidenceUpdatedAt": "2026-12-02T20:31:05.908622Z",
   "summary": "Baseline validation covers three humans controlling the protagonist and two real companions. Local three-process checkpoints and a separate two-PC LAN movement/reconnect checkpoint passed. Full campaign, mod compatibility, internet play and three physical peers remain open. Four-character play is deferred.",
   "gates": [
     {
@@ -28,9 +28,11 @@
       "issues": [
         25,
         30,
-        35
+        35,
+        37,
+        41
       ],
-      "detail": "Three players on two PCs retained companion ownership through the ordinary Hawk and Taris hideout. Crew dialogue, departure choices and onboard save/reload passed. A two-player run verified the first Dantooine landing and automatic return to companion control after the Council. Two PCs also verified automatic modded crew banter with seeded prerequisites. Natural late-story visits, campaign-earned banter and three physical PCs remain open."
+      "detail": "Three players on two PCs retained companion ownership through the ordinary Hawk and Taris hideout. Crew dialogue, departure choices and onboard save/reload passed. A two-player run verified the first Dantooine landing and automatic return to companion control after the Council. Two PCs also verified automatic modded crew banter with seeded prerequisites. Natural late-story visits, campaign-earned banter and three physical PCs remain open. A later genuine checkpoint earned the first Dantooine map with a physical guest; return navigation blocked before natural Hawk banter (#41). Knockout ownership fix #37 has separate focused evidence."
     },
     {
       "id": "save",
@@ -59,9 +61,11 @@
       "name": "Complete campaign",
       "state": "not-tested",
       "issues": [
-        7
+        7,
+        30,
+        41
       ],
-      "detail": "An Endar Spire-to-finale run and representative story branches have not passed."
+      "detail": "Genuine checkpoint progression earned the first Dantooine Star Map with a physical guest, then hit a reproducible courtyard return blocker (#41). An Endar Spire-to-finale run and representative story branches have not passed."
     },
     {
       "id": "network",
@@ -85,6 +89,24 @@
     }
   ],
   "receipts": [
+    {
+      "title": "Earned first Dantooine Star Map with a physical guest",
+      "issue": 30,
+      "state": "verified",
+      "detail": "On C2F49 (p17/781e651087df7c22), the host continued genuine save 25 through Padawan promotion and the ruins mission. A second PC joined the guardian fights, terminal puzzles and K1CP Star Map scene. Normal guest retreat allowed knocked-out companions to recover. K_STAR_MAP became 10, DAN_STARMAP_DONE true and DAN_BASTILA_AT_JEDI false; G_Banter6 remained false. Saves 33?37 published durably. No plot edits, warps, forced wins or early dialogue skips. Return navigation blocked before Hawk boarding (#41), so natural banter remains unverified."
+    },
+    {
+      "title": "Courtyard return blocked near rubble",
+      "issue": 41,
+      "state": "failed",
+      "detail": "After the earned map, normal return navigation stalled near courtyard rubble around (261, 107). Valid nearby waypoints, host leader switching and direct keyboard movement did not resolve it. Reloading genuine save 37 and targeting the known outbound route reproduced the stall. Save 38 and before/after/replay snapshots retain the case. Root cause is unconfirmed; no travel bypass was used and the host stopped cleanly."
+    },
+    {
+      "title": "Guest ownership during automatic knockout leadership",
+      "issue": 37,
+      "state": "verified",
+      "detail": "The organic C2F49 ruins run exposed host item input reaching guest-owned Canderous when both host actors fell. Fix 71b4b10 blocks the native host action-bar path while accepting guest and scripted actions; both Windows PCs passed 4,011 tests with 14 skipped. A separate two-process installed diagnostic knockout preserved guest control and 2.88 units of W-key movement. This is focused UI and diagnostic evidence, not a corrected organic campaign replay."
+    },
     {
       "title": "Leviathan rescuer handoff on the node",
       "issue": 30,
@@ -119,7 +141,7 @@
       "title": "Automatic Canderous and Bastila banter on the Ebon Hawk",
       "issue": 36,
       "state": "verified",
-      "detail": "On df56fdf the installed banter mod ran on normal boarding with a guest on a second PC. The checkpoint had two plot prerequisites enabled for testing. The guest saw the full scene, received busy on a mid-dialogue move, and moved Canderous 1.62 units after it ended. Both Windows PCs passed 4,009 native tests with 14 skips. A campaign-earned checkpoint remains open."
+      "detail": "On df56fdf the installed banter mod ran on normal boarding with a guest on a second PC. The checkpoint had two plot prerequisites enabled for testing. The guest saw the full scene, received busy on a mid-dialogue move, and moved Canderous 1.62 units after it ended. Both Windows PCs passed 4,009 native tests with 14 skips. A later campaign-earned map checkpoint exists, but natural boarding is blocked by #41 and remains unverified."
     },
     {
       "title": "Hub departure rechecks story restrictions",
@@ -650,7 +672,7 @@
         "status:in-progress",
         "type:validation"
       ],
-      "updatedAt": "2026-12-02T19:51:25Z",
+      "updatedAt": "2026-12-02T20:30:20Z",
       "closedAt": null,
       "checklist": {
         "done": 14,
