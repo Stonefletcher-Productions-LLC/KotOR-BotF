@@ -140,6 +140,7 @@ void PartySelection::bindEventHandlers() {
         onDoneButtonClick();
     });
     _controls.BTN_BACK->setOnClick([this]() {
+        if (!_context.allowCancel) return;
         _game.openInGame();
         if (!_context.exitScript.empty()) {
             _game.scriptRunner().run(_context.exitScript);
@@ -167,6 +168,7 @@ void PartySelection::prepare(const PartySelectionContext &ctx) {
     }
 
     _context = ctx;
+    _controls.BTN_BACK->setDisabled(!ctx.allowCancel);
     _availableCount = kMaxFollowerCount;
     _selectedNpc = -1;
 

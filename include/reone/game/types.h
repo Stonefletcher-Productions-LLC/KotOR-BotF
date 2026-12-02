@@ -1341,6 +1341,7 @@ struct PartySelectionContext {
     std::string exitScript;
     int forceNpc1 {-1};
     int forceNpc2 {-2};
+    bool allowCancel {true}; // ordinary menus retain Back; scripts supply their flag
 };
 
 } // namespace game

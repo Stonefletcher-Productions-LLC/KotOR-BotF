@@ -21,6 +21,7 @@
 #include <gtest/gtest.h>
 
 #include "../fixtures/engine.h"
+#include "../fixtures/game.h"
 #include "reone/game/game.h"
 #include "reone/game/gui/optionspanels.h"
 #include "reone/game/gui/partyselect.h"
@@ -298,4 +299,36 @@ TEST_F(P3Menus, widescreen_stretches_frames_and_keeps_pictures) {
 
     graphics.width = saved.first;
     graphics.height = saved.second;
+}
+
+
+TEST_F(P3Menus, party_picker_honors_script_cancel_flag_and_restores_ordinary_back) {
+    Session session(engine, GameID::KotOR, HudProfile::K2, true);
+    PartySelection screen(session.game, session.services);
+    screen.init();
+    PartySelectionContext forced;
+    forced.forceNpc1 = 1;
+    forced.forceNpc2 = 2;
+    forced.allowCancel = false;
+    screen.prepare(forced);
+    TestGameModule::setCurrentScreen(session.game, static_cast<int>(Game::Screen::PartySelection));
+    ASSERT_TRUE(screen.controlByTag("BTN_BACK")->isDisabled());
+    EXPECT_FALSE(screen.activateCancel()) << "Escape must not bypass an authored forced picker";
+    screen.controlByTag("BTN_BACK")->handleClick(0, 0);
+    EXPECT_EQ(Game::Screen::PartySelection, session.game.currentScreen());
+    EXPECT_TRUE(screen.isNpcAdded(1));
+    EXPECT_TRUE(screen.isNpcAdded(2));
+    screen.clickNpc(1);
+    screen.clickAccept();
+    EXPECT_TRUE(screen.isNpcAdded(1)) << "the forced seat cannot be removed";
+    screen.clickNpc(3);
+    screen.clickAccept();
+    EXPECT_FALSE(screen.isNpcAdded(3)) << "forced companions consume both seats";
+    EXPECT_EQ(0, session.game.party().getSize()) << "preparing/editing the picker is not confirmation";
+
+    screen.prepare(PartySelectionContext());
+    EXPECT_FALSE(screen.controlByTag("BTN_BACK")->isDisabled());
+    EXPECT_TRUE(screen.activateCancel());
+    EXPECT_EQ(Game::Screen::InGame, session.game.currentScreen());
+    EXPECT_EQ(0, session.game.party().getSize());
 }
