@@ -1,12 +1,12 @@
 {
   "schemaVersion": 1,
   "repository": "stonefletcher/KotOR-BotF",
-  "generatedAt": "2026-12-02T18:33:30.155Z",
-  "source": "GitHub Actions snapshot",
+  "generatedAt": "2026-12-02T18:34:34.876Z",
+  "source": "Authenticated GitHub snapshot",
   "baselineAccepted": false,
   "acceptedRevision": null,
   "acceptedManifest": null,
-  "evidenceUpdatedAt": "2026-12-02T17:57:08Z",
+  "evidenceUpdatedAt": "2026-12-02T18:34:34Z",
   "summary": "Baseline validation covers three humans controlling the protagonist and two real companions. Local three-process checkpoints and a separate two-PC LAN movement/reconnect checkpoint passed. Full campaign, mod compatibility, internet play and three physical peers remain open. Four-character play is deferred.",
   "gates": [
     {
@@ -27,7 +27,8 @@
       "state": "test-pending",
       "issues": [
         25,
-        30
+        30,
+        35
       ],
       "detail": "Three players on two PCs retained companion ownership through the ordinary Hawk and Taris hideout. Crew dialogue, departure choices and onboard save/reload passed. A two-player run verified the first Dantooine landing and automatic return to companion control after the Council. Later ship variants, modded banter and three physical PCs still need playtests."
     },
@@ -48,7 +49,8 @@
       "state": "test-pending",
       "issues": [
         6,
-        9
+        9,
+        36
       ],
       "detail": "Source and both test copies match across 21,398 resources / 26.4 GB. 200 recorded install steps are catalogued; runtime compatibility and fingerprint hardening remain open."
     },
@@ -81,6 +83,24 @@
     }
   ],
   "receipts": [
+    {
+      "title": "Hub departure rechecks story restrictions",
+      "issue": 35,
+      "state": "verified",
+      "detail": "On 6477aef the corrected party picker kept valid manual choices, accepted a revised party, and rejected an unavailable forced companion on repeated confirmation. The regression passed three times on SF-NODE-01. Both Windows machines passed 4,003 tests with 14 skips and zero failures."
+    },
+    {
+      "title": "Guest control on the ordinary and Lehon Hawks",
+      "issue": 30,
+      "state": "verified",
+      "detail": "Two headless processes on SF-NODE-01 used a developer-seeded roster on f86f90c. The guest controlled T3-M4 in the ordinary hub. Lehon released him and denied fresh requests for both crew during dialogue and again after returning. Both peers saw the scripted landing conversation. Natural campaign entry and completion remain open."
+    },
+    {
+      "title": "Leviathan departure dialogue with Canderous",
+      "issue": 30,
+      "state": "verified",
+      "detail": "A solo workstation run warped a copied Dantooine checkpoint to the Leviathan-era Hawk and explicitly started lev40_carth. Choosing Canderous through dialogue triggered travel to lev_m40aa and the Sith capture report. This is a reference for the campaign and multiplayer comparison."
+    },
     {
       "title": "From Davik's hangar through the first Jedi Council party selection",
       "issue": 30,
@@ -673,7 +693,7 @@
         "bug",
         "area:compatibility"
       ],
-      "updatedAt": "2026-12-02T18:33:10Z",
+      "updatedAt": "2026-12-02T18:34:08Z",
       "closedAt": null,
       "checklist": null
     }

@@ -2,8 +2,10 @@
 
 Research checkpoint: 2026-12-02. Tracking: [#30](https://github.com/stonefletcher/KotOR-BotF/issues/30).
 This hub design draws on the installed game resources and the live checkpoints below. It builds on
-[campaign party design](campaign-party-design.md): two players own two actors each
-outside hubs; three players control exactly three actors total, one each. No
+[campaign party design](campaign-party-design.md): the current baseline supports a host and up to two
+guests. The host plays the protagonist and each guest controls one recruited
+companion when the story permits. The later paired mode gives two players two
+actors each outside hubs. No
 stand-ins, duplicate companions or independent imported protagonists.
 
 ## Evidence actually inspected
@@ -57,15 +59,15 @@ because its tag resembles a companion.
 - [Dialogue participants](../../src/libs/game/gui/dialog.cpp) resolve PLAYER from
   the party player and other participants by tag. Changing the story player to
   the guest-controlled crew member can change dialogue meaning.
-- [Story assignment](../../src/libs/game/coopstandin.cpp) now requires a real active
-  recruited party companion. Native crew standing in a hub may be outside the
-  active expedition party. Under the baseline rule a guest spectates there;
-  native-crew control requires an explicit hub extension.
+- [Story assignment](../../src/libs/game/coopstandin.cpp) normally requires an
+  active expedition companion. In the ordinary Hawk and Taris hideout, a guest
+  can also control a recruited crew member explicitly bound to their roster slot
+  in the current area. Story-era ship variants use the expedition rule.
 - Existing cameo/cast data mentions the Taris apartment and several Ebon Hawk
   modules. Those upstream stand-in placements are not authority for this design
   and must not create additional crew actors.
 
-## Proposed arrival policy
+## Arrival policy
 
 On hub entry, save each connection's last expedition assignment as a logical NPC
 identity and preferred active actor, never a runtime ID. Suspend movement, queued
@@ -77,7 +79,7 @@ fixed 0.5-second timer as proof that scripts are finished: delayed banter, saves
 mods and interrupted loads can change timing. During arrival or ambiguous binding,
 guests follow the host as spectators with a visible reason.
 
-After stabilization, propose a temporary **hub control lease** to the uniquely
+After stabilization, grant temporary control of the uniquely
 identified, recruited, present crew actor matching each guest's remembered primary
 assignment. This actor remains the native crew member: retain dialogue, inventory,
 plot flags, scripts and roster provenance. A lease is direct input authority, not
@@ -122,7 +124,8 @@ before host approval.
 
 | Session | Departure roster |
 | --- | --- |
-| Two players | Protagonist plus three distinct eligible recruited companions: one host companion and two guest-owned actors. Requires expanded-party capacity/save/UI support; unavailable until that implementation passes. |
+| Two players, current baseline | Protagonist and up to two recruited companions. One eligible companion is guest-controlled. |
+| Two players, planned paired mode | Protagonist plus three distinct eligible recruited companions: one host companion and two guest-owned actors. Requires expanded-party capacity/save/UI support; unavailable until that implementation passes. |
 | Three players | Protagonist plus two distinct eligible recruited companions, one per guest. No extra AI follower. |
 | Too few eligible companions | Show the supported smaller roster and spectator assignments explicitly; never fill missing roles with copies. |
 
@@ -160,11 +163,19 @@ available/selectable remembered slots are offered to the native departure picker
 forced companions and host confirmation remain authoritative. Paired two-player
 ownership remains deferred.
 
+At confirmation, the host rechecks each selected companion against the current
+roster. If a plot change invalidated a choice while the picker was open, the host
+can revise it without losing the other valid selections. A story-required
+companion can travel while ordinarily unselectable, provided they are still
+available. If the required companion becomes unavailable, repeated confirmation
+leaves the picker open and the expedition unchanged. The native GUI regression
+exercises both outcomes. [Departure regression #35](https://github.com/stonefletcher/KotOR-BotF/issues/35)
+
 Focused source regressions cover both ordinary hub names, two distinct leases,
 story variants, scene yielding without clearing authored actions, stale queued
 input, missing bindings despite matching tags, authenticated reconnect, explicit
 replacement binding and malformed/absent preference metadata. These are synthetic
-policy tests, not full installed-campaign acceptance. The live results below cover the ordinary Dantooine ship visit.
+policy tests, not full installed-campaign acceptance. The live results below cover the ordinary hubs and the first scripted landing.
 
 The live before-change boarding observation retained the same runtime Canderous
 and Carth actors after leaving the expedition party. This supports testing their
@@ -250,6 +261,36 @@ Mission movement finish; compare dialogue completion, actor count and subsequent
 forced roster with solo behavior. Repeat before/after reconnect and save reload.
 Current retained live saves do not yet reach this story point. A module teleport
 does not establish that the preceding plot state or transition worked.
+
+### Ordinary Hawk and Lehon compared on the node
+
+A host and a guest ran on loopback on one Windows node with the installed mod
+build and engine `f86f90c`. The setup used a new game, developer warps and a
+roster seeded with Carth and T3-M4. On both ships the active expedition contained
+only the protagonist, with both crew actors present in the area.
+
+| Guest action | Ordinary Hawk (`ebo_m12aa`) | Lehon Hawk (`ebo_m41aa`) |
+| --- | --- | --- |
+| Request T3-M4 | Host assigned him and accepted a movement command. | Travel released him. The host rejected the request during the landing conversation and again outside dialogue. |
+| Request Carth | Host rejected the request. Using him as T3-M4 returned `host_leads_conversation`. | Host rejected the request. The spectator client refused movement and interaction before transmission. |
+
+Both peers received the Lehon landing conversation `unk41_carth`. Its
+completion, Mission's movement and arrival through the campaign remain open.
+This exercise compared installed modules on a single node.
+
+### Leviathan departure in an isolated module test
+
+On engine `f86f90c`, one workstation process loaded a copy of the post-Council
+checkpoint with the protagonist, Canderous and Carth. A developer warp entered
+`ebo_m40aa`. The ship reduced the expedition to the protagonist while native
+crew were present. The tester explicitly opened `lev40_carth` and picked
+Canderous as rescuer through the normal dialogue choices. The installed dialogue
+then took the player to `lev_m40aa`, where `lev40_sithcomman` began with the
+capture report. The tester supplied neither the destination nor the exit script.
+
+This supplies a solo reference for the forced departure. The normal campaign
+interception, multiplayer ownership and rescue sequence beyond the opening
+capture dialogue still need a checkpoint with the relevant story state.
 
 ## Acceptance still required
 
