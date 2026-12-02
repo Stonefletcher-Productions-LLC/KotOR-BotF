@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "repository": "stonefletcher/kotor-bonds-of-the-force",
-  "generatedAt": "2026-12-02T05:42:55.700Z",
+  "generatedAt": "2026-12-02T05:46:57.615Z",
   "source": "GitHub Actions snapshot",
   "baselineAccepted": false,
   "acceptedRevision": null,
@@ -126,7 +126,7 @@
         "status:in-progress",
         "type:validation"
       ],
-      "updatedAt": "2026-12-02T05:37:07Z",
+      "updatedAt": "2026-12-02T05:46:42Z",
       "closedAt": null,
       "checklist": {
         "done": 0,
@@ -444,13 +444,13 @@
     {
       "number": 24,
       "title": "Retire Free Mode and enforce host plus two guests",
-      "state": "open",
+      "state": "closed",
       "url": "https://github.com/stonefletcher/kotor-bonds-of-the-force/issues/24",
       "labels": [
         "type:validation"
       ],
-      "updatedAt": "2026-12-02T05:36:17Z",
-      "closedAt": null,
+      "updatedAt": "2026-12-02T05:46:44Z",
+      "closedAt": "2026-12-02T05:46:44Z",
       "checklist": null
     },
     {
