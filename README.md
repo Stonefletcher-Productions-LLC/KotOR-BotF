@@ -46,7 +46,7 @@ For the current playtest results and remaining campaign checks, open the [baseli
 The current campaign build remains based on McChaffeeFAF's KotOR Co-op v0.5.2.
 We are trialling the newer, modawan-based
 [McChaffeeFAF/reone `coop/next`](https://github.com/McChaffeeFAF/reone/tree/coop/next)
-line at pinned revision `be690ddd`. That migration is not complete; the campaign
+line at pinned revision `4b0f05cf`. That migration is not complete; the campaign
 results above describe the existing base. [Lineage and downstream changes](docs/dev/fork-changes.md) |
 [Integration trial #40](https://github.com/stonefletcher/KotOR-BotF/issues/40)
 

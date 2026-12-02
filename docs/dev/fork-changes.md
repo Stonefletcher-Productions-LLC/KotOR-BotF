@@ -15,11 +15,9 @@ GitHub identifies that repository as a fork of **modawan/reone**, whose original
 source is **seedhartha/reone**. This is the active co-op upstream to evaluate,
 rather than treating the old `kotor-coop` v0.5.2 repository as its current development line.
 
-Our integration **trial** is pinned to
-[`be690ddd0efc23694a9810c17f4977224dfdb55d`](https://github.com/McChaffeeFAF/reone/commit/be690ddd0efc23694a9810c17f4977224dfdb55d).
-On 2 December 2026 the default branch advanced one documentation commit to
-[`4b0f05cf`](https://github.com/McChaffeeFAF/reone/commit/4b0f05cfa11aa048a88e3e7b14626d722b2f154f);
-`be690ddd` remains the pinned trial input, not a claim about the moving branch tip.
+The migration candidate is based on [`4b0f05cf`](https://github.com/McChaffeeFAF/reone/commit/4b0f05cfa11aa048a88e3e7b14626d722b2f154f), which includes McChaffee's co-op guide. The first attempted commit replay hit documentation conflicts. A three-way port uses v0.5.2 as the baseline to isolate the Bonds changes. Both lines changed the network format, so the candidate reserves protocol 21 for matching host and guest builds.
+
+Bonds keeps this repository as its project home. Once the candidate passes its build checks, a separate GitHub fork will carry proposed fixes upstream.
 **Migration is not complete or accepted.** Existing downstream fixes, companion
 ownership, save behavior and installed-mod compatibility must be compared and
 validated on the trial before any replacement becomes the supported base.
