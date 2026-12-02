@@ -28,40 +28,60 @@ export function sanitizeIssue(issue) {
 
 export async function fetchIssues(repository, token, fetcher = fetch) {
   if (String(repository).toLowerCase() !== 'stonefletcher/kotor-botf') throw new Error('Unexpected repository');
-  repository = 'stonefletcher/KotOR-BotF';
   if (!token) throw new Error('Authenticated refresh requires a server-side token');
-  const result = [];
-  let url = `https://api.github.com/repos/${repository}/issues?state=all&per_page=100&sort=created&direction=asc`;
-  const seen = new Set();
-  for (let page = 0; url && page < 100; page++) {
-    if (seen.has(url)) throw new Error('Repeated pagination URL');
-    seen.add(url);
-    const parsed = new URL(url);
-    if (parsed.origin !== 'https://api.github.com' || parsed.pathname.toLowerCase() !== `/repos/${repository}/issues`.toLowerCase()) throw new Error('Unexpected pagination endpoint');
-    const response = await fetcher(url, {
-      headers: { Accept: 'application/vnd.github+json', Authorization: `Bearer ${token}`, 'X-GitHub-Api-Version': '2022-11-28' },
+  // The repository connection excludes pull requests and avoids stale REST
+  // issue-list responses observed immediately after issue creation/events.
+  const query = `query TrackerIssues($after: String) {
+    repository(owner: "stonefletcher", name: "KotOR-BotF") {
+      nameWithOwner
+      issues(first: 100, after: $after, states: [OPEN, CLOSED], orderBy: {field: CREATED_AT, direction: ASC}) {
+        totalCount
+        pageInfo { hasNextPage endCursor }
+        nodes { number title state body updatedAt closedAt labels(first: 100) { totalCount nodes { name } } }
+      }
+    }
+  }`;
+  const result = [], numbers = new Set(), cursors = new Set();
+  let after = null, total = null;
+  for (let page = 0; page < 100; page++) {
+    const response = await fetcher('https://api.github.com/graphql', {
+      method: 'POST', redirect: 'error',
+      headers: { Accept: 'application/vnd.github+json', 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ query, variables: { after } }),
       signal: AbortSignal.timeout(20000)
     });
     if (!response.ok) throw new Error(`GitHub returned HTTP ${response.status}`);
-    if (response.url) {
-      const actual = new URL(response.url);
-      if (actual.origin !== 'https://api.github.com' || actual.pathname.toLowerCase() !== `/repos/${repository}/issues`.toLowerCase()) throw new Error('Unexpected response endpoint');
+    if (response.url && response.url !== 'https://api.github.com/graphql') throw new Error('Unexpected response endpoint');
+    const payload = await response.json();
+    // GraphQL can return HTTP 200 with partial data and errors. Never publish it.
+    if (payload.errors?.length) throw new Error('GitHub GraphQL returned errors; refusing partial issue data');
+    const repo = payload.data?.repository;
+    if (repo?.nameWithOwner?.toLowerCase() !== 'stonefletcher/kotor-botf') throw new Error('Unexpected response repository');
+    const connection = repo.issues;
+    if (!connection || !Number.isSafeInteger(connection.totalCount) || connection.totalCount < 0 ||
+        !Array.isArray(connection.nodes) || typeof connection.pageInfo?.hasNextPage !== 'boolean') throw new Error('Malformed issue connection');
+    if (total !== null && total !== connection.totalCount) throw new Error('Issue count changed during pagination; retry refresh');
+    total = connection.totalCount;
+    for (const issue of connection.nodes) {
+      if (!issue || !Number.isSafeInteger(issue.number) || issue.number <= 0 || !['OPEN', 'CLOSED'].includes(issue.state) ||
+          !Array.isArray(issue.labels?.nodes) || issue.labels.totalCount !== issue.labels.nodes.length ||
+          issue.labels.nodes.some(label => !label || typeof label.name !== 'string')) throw new Error('Malformed or incomplete issue response');
+      if (numbers.has(issue.number)) throw new Error('Duplicate issue response');
+      numbers.add(issue.number);
+      result.push(sanitizeIssue({ ...issue, state: issue.state.toLowerCase(), labels: issue.labels.nodes,
+        updated_at: issue.updatedAt, closed_at: issue.closedAt }));
     }
-    const rows = await response.json();
-    if (!Array.isArray(rows)) throw new Error('Unexpected issue response');
-    for (const issue of rows) {
-      if (issue.pull_request) continue;
-      if (!Number.isSafeInteger(issue.number) || issue.number <= 0 || !['open','closed'].includes(issue.state)) throw new Error('Malformed issue response');
-      if (result.some(saved => saved.number === issue.number)) throw new Error('Duplicate issue response');
-      result.push(sanitizeIssue(issue));
+    if (!connection.pageInfo.hasNextPage) {
+      if (!result.length) throw new Error('Empty issue response; refusing to erase the tracked backlog');
+      if (result.length !== total) throw new Error('Incomplete issue pagination');
+      return result;
     }
-    const next = (response.headers.get('link') || '').split(',').find(part => /rel="next"/.test(part));
-    url = next ? next.match(/<([^>]+)>/)?.[1] : null;
-    if (next && !url) throw new Error('Malformed pagination link');
+    const cursor = connection.pageInfo.endCursor;
+    if (typeof cursor !== 'string' || !cursor || cursors.has(cursor) || !connection.nodes.length) throw new Error('Invalid or repeated pagination cursor');
+    cursors.add(cursor);
+    after = cursor;
   }
-  if (url) throw new Error('Issue pagination exceeded safe bound');
-  if (!result.length) throw new Error('Empty issue response; refusing to erase the tracked backlog');
-  return result;
+  throw new Error('Issue pagination exceeded safe bound');
 }
 
 export function embedSnapshot(template, snapshot) {

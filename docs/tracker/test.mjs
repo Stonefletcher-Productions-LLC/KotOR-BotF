@@ -65,22 +65,50 @@ assert.ok(preview.includes('html,body{background:none!important'));
 assert.ok(preview.includes('var(--foreground)'));
 assert.ok(!preview.match(/<script[^>]*\bsrc=/));
 
+const row = (number, state = 'OPEN') => ({ number, title: `Issue ${number}`, state,
+  body: '- [x] Done\n- [ ] Next', updatedAt: '2026-12-02T12:00:00Z', closedAt: state === 'CLOSED' ? '2026-12-02T12:00:00Z' : null,
+  labels: {totalCount: 1, nodes: [{name: 'bug'}]} });
+const response = (nodes, totalCount = nodes.length, hasNextPage = false, endCursor = null) => ({
+  ok: true, url: 'https://api.github.com/graphql', json: async () => ({data: {repository: {
+    nameWithOwner: 'stonefletcher/KotOR-BotF', issues: {nodes, totalCount, pageInfo: {hasNextPage, endCursor}}
+  }}})
+});
 let calls = 0;
-const fetched = await fetchIssues('stonefletcher/KotOR-BotF', 'TEST_TOKEN', async url => {
+const fetched = await fetchIssues('stonefletcher/KotOR-BotF', 'TEST_TOKEN', async (url, options) => {
+  assert.equal(url, 'https://api.github.com/graphql');
+  assert.equal(options.method, 'POST');
+  assert.equal(options.redirect, 'error');
+  const request = JSON.parse(options.body);
+  assert.ok(request.query.includes('states: [OPEN, CLOSED]'));
+  assert.equal(request.variables.after, calls === 0 ? null : 'next-page');
   calls++;
-  return { ok: true, headers: new Headers(calls === 1 ? { link: '<https://api.github.com/repos/stonefletcher/KotOR-BotF/issues?page=2>; rel="next"' } : {}), json: async () => calls === 1 ? [{ number: 1, title: 'issue', state: 'open' }, { number: 2, pull_request: {} }] : [{ number: 3, title: 'next', state: 'closed' }] };
+  return calls === 1 ? response([row(1)], 2, true, 'next-page') : response([row(34, 'CLOSED')], 2);
 });
 assert.equal(calls, 2);
-assert.equal(fetched.length, 2, 'pull requests excluded and next page included');
-await assert.rejects(fetchIssues('stonefletcher/KotOR-BotF', 'TEST_TOKEN', async () => ({ ok: false, status: 403 })), /HTTP 403/);
+assert.deepEqual(fetched.map(issue => issue.number), [1, 34]);
+assert.equal(fetched[1].state, 'closed');
+assert.equal(fetched[1].closedAt, '2026-12-02T12:00:00Z');
+assert.deepEqual(fetched[1].labels, ['bug']);
+assert.deepEqual(fetched[1].checklist, {done: 1, total: 2});
+assert.equal(fetched[0].updatedAt, '2026-12-02T12:00:00Z');
+assert.ok(!('body' in fetched[0]));
+await assert.rejects(fetchIssues('stonefletcher/KotOR-BotF', 'TEST_TOKEN', async () => ({ok:false,status:403})), /HTTP 403/);
 await assert.rejects(fetchIssues('stonefletcher/KotOR-BotF', ''), /server-side token/);
-await assert.rejects(fetchIssues('stonefletcher/KotOR-BotF', 'TEST_TOKEN', async () => ({ ok: true, headers: new Headers({ link: '<https://evil.invalid/issues>; rel="next"' }), json: async () => [] })), /Unexpected pagination/);
-await assert.rejects(fetchIssues('stonefletcher/KotOR-BotF', 'TEST_TOKEN', async () => ({ok:true,headers:new Headers(),json:async()=>[]})), /Empty issue response/);
-await assert.rejects(fetchIssues('stonefletcher/KotOR-BotF', 'TEST_TOKEN', async () => ({ok:true,headers:new Headers(),json:async()=>[{number:1,pull_request:{}}]})), /Empty issue response/);
 await assert.rejects(fetchIssues('stonefletcher/other', 'TEST_TOKEN'), /Unexpected repository/);
-await assert.rejects(fetchIssues('stonefletcher/KotOR-BotF', 'TEST_TOKEN', async () => ({ok:true,url:'https://api.github.com/repos/other/repo/issues',headers:new Headers(),json:async()=>[]})), /Unexpected response endpoint/);
-await assert.rejects(fetchIssues('stonefletcher/KotOR-BotF', 'TEST_TOKEN', async () => ({ok:true,headers:new Headers(),json:async()=>[{number:1,state:'unknown'}]})), /Malformed issue response/);
-await assert.rejects(fetchIssues('stonefletcher/KotOR-BotF', 'TEST_TOKEN', async () => ({ok:true,headers:new Headers(),json:async()=>[{number:1,state:'open'},{number:1,state:'closed'}]})), /Duplicate issue response/);
-const mixedCase = await fetchIssues('STONEFLETCHER/kotor-botf', 'TEST_TOKEN', async () => ({ok:true,headers:new Headers(),json:async()=>[{number:32,state:'open',title:'Regression'}]}));
-assert.equal(mixedCase[0].url,'https://github.com/stonefletcher/KotOR-BotF/issues/32');
-console.log('Tracker checks passed: filters, acceptance guard, privacy, HTML escaping, pagination, PR exclusion and API failures.');
+const reject = (mock, pattern) => assert.rejects(fetchIssues('stonefletcher/KotOR-BotF', 'TEST_TOKEN', async () => mock), pattern);
+await reject(response([]), /Empty issue response/);
+await reject({...response([row(1)]), url:'https://evil.invalid/graphql'}, /Unexpected response endpoint/);
+await reject({ok:true,json:async()=>({errors:[{message:'sensitive raw message'}],data:{repository:{}}})}, /refusing partial/);
+await reject({ok:true,json:async()=>({data:{repository:null}})}, /Unexpected response repository/);
+await reject(response([{...row(1),state:'unknown'}]), /Malformed/);
+await reject(response([{...row(1),labels:{nodes:[],totalCount:1}}]), /incomplete issue/);
+await reject(response([row(1),row(1)]), /Duplicate/);
+await reject(response([row(1)],2), /Incomplete issue pagination/);
+await reject(response([row(1)],2,true,null), /pagination cursor/);
+let page = 0;
+await assert.rejects(fetchIssues('stonefletcher/KotOR-BotF','TEST_TOKEN',async()=>response([row(++page)],3,true,'repeat')), /repeated pagination cursor/);
+page = 0;
+await assert.rejects(fetchIssues('stonefletcher/KotOR-BotF','TEST_TOKEN',async()=>response([row(++page)],page === 1 ? 2 : 3,page === 1,'next')), /count changed/);
+const mixedCase = await fetchIssues('STONEFLETCHER/kotor-botf', 'TEST_TOKEN', async () => response([row(34)]));
+assert.equal(mixedCase[0].url,'https://github.com/stonefletcher/KotOR-BotF/issues/34');
+console.log('Tracker checks passed: filters, acceptance guard, privacy, HTML escaping, GraphQL pagination, new/closed issues and partial/error rejection.');

@@ -58,7 +58,9 @@ theme, a transparent canvas and no outer page banner/padding.
 
 The repository is public (`stonefletcher/KotOR-BotF`). The browser makes no API requests and receives no token.
 The artifact job uses its short-lived `GITHUB_TOKEN` with read-only issues/content
-access to fetch all repository issue pages. Only the separate image-refresh job
+access to fetch the GraphQL repository `issues` connection with cursor pagination.
+This avoids stale REST list responses observed after new issue events. The query
+includes open and closed issues; pull requests are not part of that connection. Only the separate image-refresh job
 receives content-write permission, scoped to that job. Pull requests are excluded. Only issue numbers,
 titles, labels, state, dates, canonical links and task checkbox counts are embedded;
 raw bodies, comments, user profiles, filesystem paths and game assets are omitted.
@@ -79,7 +81,10 @@ For a live local build, pass an existing authenticated token through the process
 environment as `GITHUB_TOKEN`; never put it in command arguments, files or output.
 `--refresh-snapshot` also updates the bundled issue records after a successful fetch
 and fails without overwriting them on errors, an unexpected repository/response
-endpoint, malformed or duplicate records, or an empty issue response. Repository
+endpoint, GraphQL errors (including HTTP 200 partial responses), malformed or
+duplicate records, incomplete pagination/labels, a changing total count, or an
+empty issue response. Failed refreshes leave the complete dated snapshot intact;
+retry after concurrent issue creation/deletion. Repository
 validation accepts only the canonical owner/name, case-insensitively. Local refreshes say **Authenticated
 GitHub snapshot**, Actions builds say **GitHub Actions snapshot**, and offline builds
 say **Bundled snapshot (offline)**. Curated gate/receipt fields remain unchanged.
@@ -103,6 +108,6 @@ audit in [../dev/mod-compatibility.md](../dev/mod-compatibility.md). Before a fu
 public Pages deployment, obtain the owner's publication decision, review every
 embedded field, and configure a separate explicitly authorized deployment.
 
-References: [GitHub issue REST API](https://docs.github.com/en/rest/issues/issues),
+References: [GitHub GraphQL repository issues](https://docs.github.com/en/graphql/reference/objects#repository),
 [workflow event behavior](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#issues),
 [artifact downloads](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/download-workflow-artifacts).

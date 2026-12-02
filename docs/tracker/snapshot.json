@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "repository": "stonefletcher/KotOR-BotF",
-  "generatedAt": "2026-12-02T16:33:37.701Z",
-  "source": "GitHub Actions snapshot",
+  "generatedAt": "2026-12-02T16:40:29.188Z",
+  "source": "Authenticated GitHub snapshot",
   "baselineAccepted": false,
   "acceptedRevision": null,
   "acceptedManifest": null,
@@ -618,6 +618,19 @@
       "closedAt": "2026-12-02T16:21:24Z",
       "checklist": {
         "done": 5,
+        "total": 5
+      }
+    },
+    {
+      "number": 34,
+      "title": "Bug: leased Canderous accepts moves but stays stationary in Ebon Hawk",
+      "state": "open",
+      "url": "https://github.com/stonefletcher/KotOR-BotF/issues/34",
+      "labels": [],
+      "updatedAt": "2026-12-02T16:32:59Z",
+      "closedAt": null,
+      "checklist": {
+        "done": 0,
         "total": 5
       }
     }
