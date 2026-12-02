@@ -4,8 +4,8 @@ The primary progress view is the status image embedded in the repository README:
 [`docs/assets/coop-status.svg`](../assets/coop-status.svg). Equal-size tiles group
 every tracked issue by explicit status labels; closed state takes precedence.
 Separate evidence gates show verified, test pending and not tested. Tile area does
-not represent effort or a completion percentage. The image is a dated checkpoint,
-not a live feed. Issue closure never marks a campaign gate verified automatically.
+not represent effort or a completion percentage. The committed image is a dated snapshot refreshed automatically by supported
+GitHub issue events on main, and by manual workflow dispatch on main. Issue closure never marks a campaign gate verified automatically.
 
 Generate a reviewed checkpoint from the bundled snapshot:
 
@@ -20,14 +20,18 @@ Do not put credentials in a command argument, README, SVG or browser. Review and
 commit `snapshot.json` and `docs/assets/coop-status.svg` together. Curated evidence
 and its timestamp change only after a human or agent reviews the actual receipts.
 The generator always writes `coop-status.svg` into `--output` (default `dist/`);
-only explicit `--write-status` replaces the repository asset. Actions may bundle
-the generated image without changing tracked files. Future automated refreshes
-should open a reviewable PR; this workflow does not directly push bot commits.
+only explicit `--write-status` replaces the repository asset. The read-only artifact job bundles a self-contained offline dashboard and image.
+The separate `update-readme-image` job has job-scoped `contents: write` and
+`issues: read`: on issue events or manual dispatch on main, it refreshes issue
+records, regenerates the image, runs tracker checks, and commits only
+`snapshot.json` and `docs/assets/coop-status.svg` to main. Curated gates, receipts
+and evidence timestamps are preserved; issue closure never grants acceptance.
 
 The optional dashboard below supports searching and filtering the same data.
 
 The tracker is a self-contained, dependency-free HTML dashboard. It shows baseline
-acceptance gates, the deferred two-player/four-character stage, scoped evidence and
+acceptance gates including three-player control of real companions, the deferred
+two-player/four-character layout, scoped evidence and
 filterable GitHub issues. Issue closure and task checkboxes are not campaign
 acceptance. There is no estimated completion percentage or delivery date.
 
@@ -52,8 +56,9 @@ theme, a transparent canvas and no outer page banner/padding.
 ## Privacy and updates
 
 The repository is private. The browser makes no API requests and receives no token.
-Actions uses its short-lived `GITHUB_TOKEN` with read-only issues/content access to
-fetch all repository issue pages. Pull requests are excluded. Only issue numbers,
+The artifact job uses its short-lived `GITHUB_TOKEN` with read-only issues/content
+access to fetch all repository issue pages. Only the separate image-refresh job
+receives content-write permission, scoped to that job. Pull requests are excluded. Only issue numbers,
 titles, labels, state, dates, canonical links and task checkbox counts are embedded;
 raw bodies, comments, user profiles, filesystem paths and game assets are omitted.
 Issue titles can still contain private information: the artifact remains private

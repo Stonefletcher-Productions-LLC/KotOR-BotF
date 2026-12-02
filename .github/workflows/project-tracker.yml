@@ -45,3 +45,30 @@ jobs:
             ${{ runner.temp }}/coop-tracker/coop-status.svg
           if-no-files-found: error
           retention-days: 30
+
+
+  update-readme-image:
+    if: github.event_name == 'issues' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      issues: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Refresh the README image from current issues
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          node docs/tracker/build.mjs --refresh-snapshot --write-status
+          node docs/tracker/test.mjs
+          git add -- docs/tracker/snapshot.json docs/assets/coop-status.svg
+          git diff --cached --quiet && exit 0
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'Refresh campaign progress image'
+          git push origin HEAD:main

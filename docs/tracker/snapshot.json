@@ -1,13 +1,13 @@
 {
   "schemaVersion": 1,
   "repository": "stonefletcher/kotor-bonds-of-the-force",
-  "generatedAt": "2026-12-02T05:28:02.004Z",
+  "generatedAt": "2026-12-02T05:36:57.909Z",
   "source": "Authenticated GitHub snapshot",
   "baselineAccepted": false,
   "acceptedRevision": null,
   "acceptedManifest": null,
-  "evidenceUpdatedAt": "2026-12-02T05:17:00Z",
-  "summary": "Local co-op works in isolated checkpoints. Fresh campaign progression, exact mod compatibility and two-computer play remain under validation.",
+  "evidenceUpdatedAt": "2026-12-02T05:35:13Z",
+  "summary": "Baseline validation includes three humans controlling the protagonist and two real companions. Local checkpoints have passed; full campaign, mods and real-network acceptance remain. Four-character play is deferred.",
   "gates": [
     {
       "id": "tutorial",
@@ -18,7 +18,16 @@
         3,
         10
       ],
-      "detail": "Protocol16 candidate passed normal dialogue, locker, equipment, party placement and first-door progression without reload or teleport. Final protocol17 candidate still needs retesting."
+      "detail": "p16 passed opening through normal Endar combat, K1CP bridge scene, level-up and Trask departure; both clients reached end_m01ab. Final p17 retest remains."
+    },
+    {
+      "id": "three-player",
+      "name": "Three-player real companions",
+      "state": "not-tested",
+      "issues": [
+        25
+      ],
+      "detail": "Part of baseline: host controls the protagonist, two guests each control a real recruited companion. Three-process ownership, story transitions, saves and reconnect acceptance remain; the p16 two-process checkpoint does not validate this gate."
     },
     {
       "id": "save",
@@ -75,6 +84,12 @@
       "state": "verified",
       "detail": "Candidate p16/b62c692b214a22ee: normal dialogue, locker, party placement and guest Trask opening the first door passed without reload or teleport. Not a full Endar Spire run.",
       "issue": 3
+    },
+    {
+      "title": "Natural Endar first-area progression",
+      "state": "verified",
+      "detail": "p16/b62c692b214a22ee: normal combat, medpacs, K1CP bridge dialogue, level-up gate, Trask departure and guest reassignment passed. Both clients reached end_m01ab generation2 through a ready check with zero guest unmatched objects or protocol violations. Taris, full campaign and final p17 candidate remain unvalidated.",
+      "issue": 7
     },
     {
       "title": "Mod-copy content parity",
@@ -205,14 +220,14 @@
     },
     {
       "number": 8,
-      "title": "Deferred: two players with one owned companion each (four active characters)",
+      "title": "Campaign party layouts: two players control four characters, three players control three",
       "state": "open",
       "url": "https://github.com/stonefletcher/kotor-bonds-of-the-force/issues/8",
       "labels": [
         "enhancement",
         "status:blocked"
       ],
-      "updatedAt": "2026-12-02T05:13:32Z",
+      "updatedAt": "2026-12-02T05:31:06Z",
       "closedAt": null,
       "checklist": null
     },
@@ -379,10 +394,10 @@
         "documentation",
         "status:in-progress"
       ],
-      "updatedAt": "2026-12-02T05:25:30Z",
+      "updatedAt": "2026-12-02T05:29:36Z",
       "closedAt": null,
       "checklist": {
-        "done": 6,
+        "done": 8,
         "total": 9
       }
     },
@@ -425,6 +440,78 @@
         "done": 0,
         "total": 5
       }
+    },
+    {
+      "number": 24,
+      "title": "Retire Free Mode and enforce host plus two guests",
+      "state": "open",
+      "url": "https://github.com/stonefletcher/kotor-bonds-of-the-force/issues/24",
+      "labels": [
+        "type:validation"
+      ],
+      "updatedAt": "2026-12-02T05:36:17Z",
+      "closedAt": null,
+      "checklist": null
+    },
+    {
+      "number": 25,
+      "title": "Bind three players to the protagonist and two real companions",
+      "state": "open",
+      "url": "https://github.com/stonefletcher/kotor-bonds-of-the-force/issues/25",
+      "labels": [
+        "type:validation"
+      ],
+      "updatedAt": "2026-12-02T05:36:20Z",
+      "closedAt": null,
+      "checklist": null
+    },
+    {
+      "number": 26,
+      "title": "Support four active actors in the two-player campaign roster",
+      "state": "open",
+      "url": "https://github.com/stonefletcher/kotor-bonds-of-the-force/issues/26",
+      "labels": [
+        "enhancement"
+      ],
+      "updatedAt": "2026-12-02T05:36:22Z",
+      "closedAt": null,
+      "checklist": null
+    },
+    {
+      "number": 27,
+      "title": "Assign two actors per player with authoritative switching",
+      "state": "open",
+      "url": "https://github.com/stonefletcher/kotor-bonds-of-the-force/issues/27",
+      "labels": [
+        "enhancement"
+      ],
+      "updatedAt": "2026-12-02T05:36:24Z",
+      "closedAt": null,
+      "checklist": null
+    },
+    {
+      "number": 28,
+      "title": "Preserve campaign party assignments across sessions and player-count changes",
+      "state": "open",
+      "url": "https://github.com/stonefletcher/kotor-bonds-of-the-force/issues/28",
+      "labels": [
+        "enhancement"
+      ],
+      "updatedAt": "2026-12-02T05:36:26Z",
+      "closedAt": null,
+      "checklist": null
+    },
+    {
+      "number": 29,
+      "title": "Validate both party layouts against quests, combat and the installed mods",
+      "state": "open",
+      "url": "https://github.com/stonefletcher/kotor-bonds-of-the-force/issues/29",
+      "labels": [
+        "enhancement"
+      ],
+      "updatedAt": "2026-12-02T05:36:28Z",
+      "closedAt": null,
+      "checklist": null
     }
   ]
 }

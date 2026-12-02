@@ -27,7 +27,7 @@ export function renderStatusMap(snapshot) {
   const counts = Object.fromEntries(groups.map(([key]) => [key, issues.filter(i => issueStatus(i) === key).length]));
   const gateRows = Math.ceil(snapshot.gates.length / 3);
   const issueHeight = groups.reduce((sum,[key]) => sum + (counts[key] ? 42 + Math.ceil(counts[key]/3)*90 : 0), 0);
-  const height = 188 + gateRows*76 + issueHeight + 110;
+  const height = 214 + gateRows*76 + issueHeight + 110;
   const accepted = snapshot.baselineAccepted === true && !!snapshot.acceptedRevision && !!snapshot.acceptedManifest && snapshot.gates.length > 0 && snapshot.gates.every(g => g.state === 'verified');
   let svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="${height}" viewBox="0 0 1040 ${height}" role="img" aria-labelledby="title desc"><title id="title">KotOR: Bonds of the Force development status</title><desc id="desc">${escape(snapshot.summary)} ${issues.length} tracked issues. ${counts.active} in progress, ${counts.pending} validation needed, ${counts.open} open, ${counts.blocked} blocked, ${counts.closed} closed. Issue closure does not establish campaign acceptance.</desc><rect width="1040" height="${height}" rx="18" fill="#0b1322"/><g font-family="Segoe UI,Arial,sans-serif">`;
   const text = (x,y,value,size=14,color='#b5c7de',weight=400) => {svg += `<text x="${x}" y="${y}" font-size="${size}" fill="${color}" font-weight="${weight}">${escape(value)}</text>`;};
@@ -35,16 +35,17 @@ export function renderStatusMap(snapshot) {
   text(26,75,'Stable modded co-op first',29,'#f1f5fc',700);
   text(26,101,`${issues.length} tracked issues · ${counts.active} active · ${counts.pending} validation needed · ${counts.open} open · ${counts.blocked} blocked · ${counts.closed} closed`,16);
   text(26,128,`Stage 1: ${accepted ? 'accepted baseline' : 'baseline validation ongoing'}  |  Stage 2: two players / four characters ${accepted ? 'eligible to begin' : 'blocked by baseline'}`,15,'#ffcf76');
-  text(26,159,'ACCEPTANCE GATES  /  curated evidence, independent of issue state',13,'#f1f5fc',700);
+  text(26,154,'Baseline: 3 players / 3 real characters (1 each). Later: host protagonist + 1 recruit; guest 2 recruits.',14);
+  text(26,185,'ACCEPTANCE GATES  /  curated evidence, independent of issue state',13,'#f1f5fc',700);
   snapshot.gates.forEach((gate,index) => {
-    const x=26+(index%3)*332, y=174+Math.floor(index/3)*76;
+    const x=26+(index%3)*332, y=200+Math.floor(index/3)*76;
     const color=gate.state==='verified'?'#87ddbd':gate.state==='test-pending'?'#ffcf76':'#b5c7de';
     svg += `<rect x="${x}" y="${y}" width="320" height="64" rx="7" fill="#172439"/><rect x="${x}" y="${y}" width="4" height="64" fill="${color}"/><g><title>${escape(gate.detail)}</title>`;
     text(x+14,y+25,short(gate.name,33),15,'#f1f5fc',600);
     text(x+14,y+47,gate.state.replaceAll('-',' ').toUpperCase(),12,color,700);
     svg += '</g>';
   });
-  let y=188+gateRows*76;
+  let y=214+gateRows*76;
   for (const [key,label,fill,color] of groups) {
     if (!counts[key]) continue;
     text(26,y+18,`${label}  ·  ${counts[key]}`,13,color,700); y+=30;

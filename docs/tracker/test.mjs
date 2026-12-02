@@ -16,11 +16,23 @@ for (const state of ['closed','active','blocked','open']) assert.ok(mapSvg.inclu
 assert.ok(mapSvg.includes('4 tracked issues · 1 active · 0 validation needed · 1 open · 1 blocked · 1 closed'));
 assert.equal(issueStatus({state:'open',labels:['status:validation-needed']}), 'pending');
 assert.ok(mapSvg.includes('blocked by baseline'));
+assert.ok(mapSvg.includes('Stage 2: two players / four characters'));
+assert.ok(mapSvg.includes('host protagonist + 1 recruit; guest 2 recruits'));
+assert.ok(mapSvg.includes('Baseline: 3 players / 3 real characters (1 each)'));
+const acceptedMap = renderStatusMap({...mapFixture,acceptedRevision:'abc',acceptedManifest:'sha256',gates:[{name:'Campaign',state:'verified',detail:'Receipt'}]});
+assert.ok(acceptedMap.includes('eligible to begin'));
+assert.ok(!acceptedMap.includes('blocked by baseline'));
 assert.ok(mapSvg.includes('Unsafe &lt;script&gt; &amp; title'));
 assert.ok(!/<script|<image|href=|url\(/i.test(mapSvg));
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const template = await fs.readFile(path.join(here, 'index.template.html'), 'utf8');
+const snapshot = JSON.parse(await fs.readFile(path.join(here, 'snapshot.json'), 'utf8'));
+assert.ok(snapshot.gates.some(g => g.id === 'three-player' && g.issues.includes(25)));
+assert.ok(template.includes('Three humans control three characters: host protagonist'));
+assert.ok(template.includes('Host controls the protagonist and one recruit; guest controls two recruits'));
+assert.ok(!template.includes('Separate feature branches'));
+
 const script = template.match(/<script id="tracker-app">([\s\S]*?)<\/script>/)?.[1];
 assert.ok(script, 'inline application script exists');
 const context = { module: { exports: {} } };

@@ -42,6 +42,7 @@ campaign and two-computer play are **not yet accepted**. The separate mode with 
 players and one companion each (four active characters) starts only after that
 baseline passes; it is not implemented by these fixes.
 
+- Read the [campaign party design and implementation plan](docs/dev/campaign-party-design.md).
 - Follow the [baseline work queue](https://github.com/stonefletcher/kotor-bonds-of-the-force/issues/1)
   and [deferred four-character plan](https://github.com/stonefletcher/kotor-bonds-of-the-force/issues/8).
 - An optional [offline dashboard](docs/tracker/README.md) provides filters and
@@ -57,7 +58,7 @@ delayed input cannot operate on a reloaded world. Use matching source builds on
 both peers; these changes are not part of the v0.5.2 release below.
 
 <p align="center">
-  <img src="docs/assets/coop-roadmap.svg" alt="Development sequence: stabilize the modded co-op baseline first; only after acceptance, start a separate branch for two players with one companion each, four characters total. The second stage is planned, not implemented." width="100%">
+  <img src="docs/assets/coop-roadmap.svg" alt="Campaign roadmap: validate three players controlling the protagonist and two recruited companions. After baseline acceptance, add two-player parties with two characters per person." width="100%">
 </p>
 
 ## Get started
