@@ -6,7 +6,7 @@
   "baselineAccepted": false,
   "acceptedRevision": null,
   "acceptedManifest": null,
-  "evidenceUpdatedAt": "2026-12-02T16:02:05Z",
+  "evidenceUpdatedAt": "2026-12-02T16:25:39Z",
   "summary": "Baseline validation covers three humans controlling the protagonist and two real companions. Local three-process checkpoints and a separate two-PC LAN movement/reconnect checkpoint passed. Full campaign, mod compatibility, internet play and three physical peers remain open. Four-character play is deferred.",
   "gates": [
     {
@@ -29,7 +29,7 @@
         25,
         30
       ],
-      "detail": "Two guests kept their distinct recruits aboard the ordinary Ebon Hawk on a two-PC LAN. Crew dialogue yielded control, and assignments survived reconnect, save/reload and departure. Taris and sustained hub movement are under test in #30."
+      "detail": "Three players on two PCs retained companion ownership through the ordinary Hawk and Taris hideout. Crew dialogue, departure choices and onboard save/reload passed. Scripted landings, story-era variants and three physical PCs still need playtests."
     },
     {
       "id": "save",
@@ -81,6 +81,18 @@
     }
   ],
   "receipts": [
+    {
+      "title": "Taris hideout visit with two guests",
+      "issue": 30,
+      "state": "verified",
+      "detail": "On 9938933 the modded cantina save loaded on two PCs. Three players reached the hideout through the Upper City and apartments. Bastila and Carth stayed assigned. Bastila moved, yielded to her native dialogue, then returned to her guest. The host saved, confirmed the same two companions and left the hideout."
+    },
+    {
+      "title": "Modded Taris cantina and Upper City load",
+      "issue": 33,
+      "state": "verified",
+      "detail": "On 9938933 both PCs loaded the cantina with a modded texture running at half a frame per second, then continued into Upper City South. Each PC passed 4,000 native tests with 14 skipped and zero failures."
+    },
     {
       "title": "Three-player Ebon Hawk visit on LAN",
       "issue": 30,
