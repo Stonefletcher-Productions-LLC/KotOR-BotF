@@ -1045,6 +1045,7 @@ private:
     void hostUpdatePause();
     void hostUpdateScaling();
     // Stand-ins (coopstandin.cpp)
+    bool hostEligibleCompanion(int npc, const std::shared_ptr<Creature> &creature) const;
     uint32_t hostControlledId(const HostClient &client) const;
     net::SlotAssign hostEffectiveSlot(const HostClient &client) const;
     void hostSendSlot(HostClient &client, bool force);

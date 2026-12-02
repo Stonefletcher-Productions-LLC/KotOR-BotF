@@ -224,7 +224,7 @@ std::string CoopMenu::hostText() {
         } else if (!player.companion.empty()) {
             text += " - " + player.companion;
         } else {
-            text += " - waiting for a companion";
+            text += " - spectating until a companion is available";
         }
     }
     if (_place == Place::MainMenu) {
@@ -240,7 +240,7 @@ std::string CoopMenu::connectingText() {
     auto *coop = _game.coop();
     switch (coop->joinProgress()) {
     case CoopSession::JoinProgress::Waiting:
-        return "Connected. Waiting for the host to accept you and for a free companion...";
+        return "Connected. Waiting for the host to admit you or start the campaign...";
     case CoopSession::JoinProgress::Reconnecting:
         return "Connection to the host lost. Reconnecting...";
     case CoopSession::JoinProgress::Joined:
@@ -323,7 +323,8 @@ void CoopMenu::refresh() {
         break;
     case View::Playing:
         layout("client-game-" + std::string(_game.coopNameTags() ? "tags" : "notags"), {nameTagsButton(), {"Leave the game", [this]() { leave(); }}}, "Close");
-        showText("You are playing in the host's game. Leave the game to go back to the main menu.");
+        showText(_game.coop()->controlledHostId() ? "You control a companion in the host's party."
+                                                 : "You are spectating. You will take control when a companion becomes available.");
         break;
     }
 }

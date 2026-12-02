@@ -243,7 +243,7 @@ CommandReject CoopSession::hostSessionCommand(HostClient &client, const Command 
         // Pick again (design, "Lost companion"): a free companion by tag.
         auto &party = _game.party();
         for (const auto &member : party.members()) {
-            if (member.npc == kNpcPlayer || !member.creature || !boost::iequals(member.creature->tag(), command.item)) {
+            if (!hostEligibleCompanion(member.npc, member.creature) || !boost::iequals(member.creature->tag(), command.item)) {
                 continue;
             }
             if (isPlayerControlled(member.creature->id()) || isReservedForOther(member.creature->tag(), client)) {

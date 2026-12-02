@@ -32,8 +32,9 @@ pair. Four-actor support follows acceptance of the modded baseline. The host
 retains authority over dialogue and scripted party changes.
 
 The upstream engine includes Free Mode, dedicated hosting and temporary stand-ins.
-The fork is retiring Free Mode and dedicated hosting. Replacing stand-ins with
-spectating in forced or undersized parties is tracked in #25. See the
+In the campaign build, guests spectate when the active party has no eligible
+companion. The host assigns each available companion to one guest and revokes
+control when a script removes that actor. Live validation is tracked in #25. See the
 [campaign party design](dev/campaign-party-design.md) for the implementation plan.
 
 Host options: `--coop-host-only-transitions` (no area-exit ready check: only the host's

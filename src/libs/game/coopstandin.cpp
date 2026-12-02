@@ -361,7 +361,25 @@ bool CoopSession::hostGuestPlaysShepard(const std::string &module) const {
     return false;
 }
 
+bool CoopSession::hostEligibleCompanion(int npc, const std::shared_ptr<Creature> &creature) const {
+    const auto &party = _game.party();
+    auto module = _game.module();
+    if (npc < 0 || !creature || !creature->isRuntimeLive() || !module || !module->area() ||
+        creature == party.player() || !party.isMemberAvailable(npc) || party.getMemberByNPC(npc) != creature) {
+        return false;
+    }
+    const auto &objects = module->area()->objects();
+    return std::find(objects.begin(), objects.end(), creature) != objects.end();
+}
+
 uint32_t CoopSession::hostControlledId(const HostClient &client) const {
+    if (!freeMode()) {
+        if (client.slot.status != SlotStatus::Assigned || !client.slot.creatureId || !hostApproved(client)) {
+            return 0;
+        }
+        auto actor = _game.getObjectById<Creature>(client.slot.creatureId);
+        return hostEligibleCompanion(client.slot.npc, actor) ? client.slot.creatureId : 0;
+    }
     if (client.slot.status == SlotStatus::Assigned) {
         return client.slot.creatureId;
     }
@@ -369,6 +387,14 @@ uint32_t CoopSession::hostControlledId(const HostClient &client) const {
 }
 
 SlotAssign CoopSession::hostEffectiveSlot(const HostClient &client) const {
+    if (!freeMode()) {
+        if (client.slot.status == SlotStatus::Assigned && !hostControlledId(client)) {
+            SlotAssign released;
+            released.status = SlotStatus::Released;
+            return released;
+        }
+        return client.slot;
+    }
     if (client.guestId) {
         SlotAssign slot;
         slot.status = SlotStatus::Guest;
@@ -461,6 +487,16 @@ std::string CoopSession::hostStandInPause() const {
 
 void CoopSession::hostUpdateStandIns() {
     if (_inModuleSnapshot) {
+        return;
+    }
+    if (!freeMode()) {
+        // Campaign guests use real recruited companions only. A missing role
+        // means spectating, never manufacturing a substitute story actor.
+        _standInPause = "spectating";
+        for (auto &[connection, client] : _clients) {
+            if (client.standIn) hostDespawnStandIn(client, false);
+            client.pastStandIns.clear();
+        }
         return;
     }
     _standInPause = hostStandInPause();
