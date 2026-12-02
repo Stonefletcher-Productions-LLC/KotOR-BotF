@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "repository": "stonefletcher/KotOR-BotF",
-  "generatedAt": "2026-12-02T18:32:15.529Z",
+  "generatedAt": "2026-12-02T18:33:30.155Z",
   "source": "GitHub Actions snapshot",
   "baselineAccepted": false,
   "acceptedRevision": null,
@@ -662,6 +662,19 @@
       ],
       "updatedAt": "2026-12-02T18:32:03Z",
       "closedAt": "2026-12-02T18:32:03Z",
+      "checklist": null
+    },
+    {
+      "number": 36,
+      "title": "Investigate missing automatic Canderous and Bastila banter on Hawk boarding",
+      "state": "open",
+      "url": "https://github.com/stonefletcher/KotOR-BotF/issues/36",
+      "labels": [
+        "bug",
+        "area:compatibility"
+      ],
+      "updatedAt": "2026-12-02T18:33:10Z",
+      "closedAt": null,
       "checklist": null
     }
   ]
