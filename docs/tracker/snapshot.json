@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "repository": "stonefletcher/KotOR-BotF",
-  "generatedAt": "2026-12-02T20:29:32.565Z",
+  "generatedAt": "2026-12-02T20:30:13.014Z",
   "source": "GitHub Actions snapshot",
   "baselineAccepted": false,
   "acceptedRevision": null,
@@ -790,6 +790,18 @@
         "done": 2,
         "total": 8
       }
+    },
+    {
+      "number": 41,
+      "title": "Dantooine courtyard return path stalls near rubble after the earned Star Map",
+      "state": "open",
+      "url": "https://github.com/stonefletcher/KotOR-BotF/issues/41",
+      "labels": [
+        "bug"
+      ],
+      "updatedAt": "2026-12-02T20:29:51Z",
+      "closedAt": null,
+      "checklist": null
     }
   ]
 }
