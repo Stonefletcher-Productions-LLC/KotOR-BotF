@@ -1363,6 +1363,11 @@ namespace game {
 // tests has no client game to replicate into (design note v15_vfx_leftovers).
 class TestCoopSession {
 public:
+    static void receiveSlotInLoadedModule(CoopSession &session, const net::SlotAssign &slot) {
+        session._moduleLoaded = true;
+        session.clientHandleMessage(net::encode(slot));
+    }
+
     static void bindId(CoopSession &session, uint32_t hostId, uint32_t localId) {
         session._ids.bind(hostId, localId);
     }
@@ -6047,4 +6052,63 @@ TEST_F(CoopNetTest, script_classifications_belong_to_the_game_and_reset_with_its
     verify(*_game, true); // cache remains valid in the first unchanged context
     _game->retireRuntimeSession();
     verify(*_game, false); // a replacement runtime must rescan its resources
+}
+
+
+TEST_F(CoopSessionTest, module_change_publishes_released_role_without_a_simulation_tick) {
+    traskJoins();
+    _client.send(hello());
+    exchange();
+    _client.send(net::SlotRequest {});
+    exchange();
+    tick();
+    auto slots = _client.take<net::SlotAssign>(net::MessageType::SlotAssign);
+    ASSERT_FALSE(slots.empty());
+    ASSERT_EQ(net::SlotStatus::Assigned, slots.back().status);
+    ASSERT_EQ(_trask->id(), slots.back().creatureId);
+    const auto previousGeneration = _client.generation;
+    const auto previousTick = _game->tickCount();
+
+    // New Game replaces the world before its opening movie. Only the network
+    // pump runs during that movie: no beforeTick, afterTick, or snapshot.
+    ASSERT_TRUE(_game->party().removeMember(0));
+    TestGameModule::replaceActiveModule(*_game, _game->newArea());
+    _client.inbox.clear();
+    exchange();
+    EXPECT_EQ(previousTick, _game->tickCount());
+    EXPECT_EQ(previousGeneration + 1, _client.generation);
+    EXPECT_TRUE(_client.take<net::Snapshot>(net::MessageType::Snapshot).empty());
+    slots = _client.take<net::SlotAssign>(net::MessageType::SlotAssign);
+    ASSERT_EQ(1u, slots.size());
+    EXPECT_EQ(net::SlotStatus::Released, slots[0].status);
+    EXPECT_EQ(0u, slots[0].creatureId);
+    EXPECT_FALSE(_session->isPlayerControlled(_trask->id()));
+    size_t moduleIndex = _client.inbox.size(), slotIndex = _client.inbox.size();
+    for (size_t i = 0; i < _client.inbox.size(); ++i) {
+        if (_client.inbox[i].empty()) continue;
+        if (_client.inbox[i][0] == static_cast<uint8_t>(net::MessageType::ModuleInfo)) moduleIndex = i;
+        if (_client.inbox[i][0] == static_cast<uint8_t>(net::MessageType::SlotAssign)) slotIndex = i;
+    }
+    EXPECT_LT(moduleIndex, slotIndex) << "the client must load before mirroring its new role";
+}
+
+TEST_F(CoopClientSessionTest, released_role_removes_old_companion_presentation_without_a_snapshot) {
+    constexpr uint32_t hostTrask = 9010;
+    traskJoins();
+    TestCoopSession::bindId(*_session, hostTrask, _trask->id());
+    net::SlotAssign assigned;
+    assigned.status = net::SlotStatus::Assigned;
+    assigned.creatureId = hostTrask;
+    assigned.npc = 0;
+    assigned.tag = "end_trask";
+    TestCoopSession::receiveSlotInLoadedModule(*_session, assigned);
+    ASSERT_EQ(_trask, _game->party().getLeader());
+    ASSERT_EQ(hostTrask, _session->controlledHostId());
+
+    net::SlotAssign released;
+    released.status = net::SlotStatus::Released;
+    TestCoopSession::receiveSlotInLoadedModule(*_session, released);
+    EXPECT_EQ(0u, _session->controlledHostId());
+    EXPECT_EQ(_player, _game->party().getLeader());
+    EXPECT_FALSE(_game->party().isMember(*_trask));
 }

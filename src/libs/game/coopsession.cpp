@@ -938,6 +938,10 @@ void CoopSession::hostDetectModuleChange() {
     for (auto &[connection, client] : _clients) {
         if (client.welcomed) {
             hostSendModuleInfo(client);
+            // Movies pause simulation, but network polling still runs. Publish the
+            // new world's effective role now so guests do not display stale actors
+            // until the first post-movie snapshot. Load the module before the role.
+            hostSendSlot(client, true);
         }
     }
 }
