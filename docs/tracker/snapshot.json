@@ -6,7 +6,7 @@
   "baselineAccepted": false,
   "acceptedRevision": null,
   "acceptedManifest": null,
-  "evidenceUpdatedAt": "2026-12-02T15:48:40Z",
+  "evidenceUpdatedAt": "2026-12-02T16:02:05Z",
   "summary": "Baseline validation covers three humans controlling the protagonist and two real companions. Local three-process checkpoints and a separate two-PC LAN movement/reconnect checkpoint passed. Full campaign, mod compatibility, internet play and three physical peers remain open. Four-character play is deferred.",
   "gates": [
     {
@@ -29,7 +29,7 @@
         25,
         30
       ],
-      "detail": "Five local scenarios passed on 34d0be6. Guests shared Carth and Canderous, retained ownership after reload, spectated before recruitment, and exactly one took Trask. Both spectated after loading a post-Trask save. Physical peers and hub transitions remain open."
+      "detail": "Two guests kept their distinct recruits aboard the ordinary Ebon Hawk on a two-PC LAN. Crew dialogue yielded control, and assignments survived reconnect, save/reload and departure. Taris and sustained hub movement are under test in #30."
     },
     {
       "id": "save",
@@ -81,6 +81,12 @@
     }
   ],
   "receipts": [
+    {
+      "title": "Three-player Ebon Hawk visit on LAN",
+      "issue": 30,
+      "state": "verified",
+      "detail": "On bf6423e the host boarded from Dantooine with two guests on two PCs. Carth yielded to native dialogue and returned after the host replied. A guest reconnected, both regained the same companions after loading an onboard save, and the departure picker retained Carth and Canderous. Movement stopped short in this build."
+    },
     {
       "title": "Both guest roles clear during the opening movie",
       "issue": 31,
