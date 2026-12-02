@@ -1,10 +1,12 @@
 # README status image and private progress tracker
 
 The primary progress view is the status image embedded in the repository README:
-[`docs/assets/coop-status.svg`](../assets/coop-status.svg). Equal-size tiles group
-every tracked issue by explicit status labels; closed state takes precedence.
-Separate evidence gates show verified, test pending and not tested. Tile area does
-not represent effort or a completion percentage. The committed image is a dated snapshot refreshed automatically by supported
+[`docs/assets/coop-status.svg`](../assets/coop-status.svg). The compact panel groups
+actual issue counts by explicit status labels; closed state takes precedence.
+Its size does not grow with the backlog. Separate evidence gates show verified,
+checking (test pending), and untested states. Counts are not effort estimates or
+completion percentages. Full issue detail remains in the linked dashboard and
+GitHub issue queue. The committed image is a dated snapshot refreshed automatically by supported
 GitHub issue events on main, and by manual workflow dispatch on main. Issue closure never marks a campaign gate verified automatically.
 
 Generate a reviewed checkpoint from the bundled snapshot:

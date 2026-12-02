@@ -5,6 +5,8 @@ Tracking: [baseline #1](https://github.com/stonefletcher/kotor-bonds-of-the-forc
 [campaign/network validation #7](https://github.com/stonefletcher/kotor-bonds-of-the-force/issues/7).
 The two-player/four-character mode remains blocked on baseline acceptance.
 
+The reference setup is the [KOTOR Community Portal mod builds guide](https://kotor.neocities.org/modding/mod_builds/), using the KOTOR 1 PC build. The manifest below records the choices in the tested installation.
+
 ## What this inventory proves
 
 The local installation record contains **200 completed installation steps**, not
