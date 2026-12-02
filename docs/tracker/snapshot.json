@@ -1,12 +1,12 @@
 {
   "schemaVersion": 1,
   "repository": "stonefletcher/KotOR-BotF",
-  "generatedAt": "2026-12-02T17:01:05.916Z",
-  "source": "GitHub Actions snapshot",
+  "generatedAt": "2026-12-02T17:57:09.451Z",
+  "source": "Authenticated GitHub snapshot",
   "baselineAccepted": false,
   "acceptedRevision": null,
   "acceptedManifest": null,
-  "evidenceUpdatedAt": "2026-12-02T17:33:35Z",
+  "evidenceUpdatedAt": "2026-12-02T17:57:08Z",
   "summary": "Baseline validation covers three humans controlling the protagonist and two real companions. Local three-process checkpoints and a separate two-PC LAN movement/reconnect checkpoint passed. Full campaign, mod compatibility, internet play and three physical peers remain open. Four-character play is deferred.",
   "gates": [
     {
@@ -29,7 +29,7 @@
         25,
         30
       ],
-      "detail": "Three players on two PCs retained companion ownership through the ordinary Hawk and Taris hideout. Crew dialogue, departure choices and onboard save/reload passed. Scripted landings, story-era variants and three physical PCs still need playtests."
+      "detail": "Three players on two PCs retained companion ownership through the ordinary Hawk and Taris hideout. Crew dialogue, departure choices and onboard save/reload passed. A two-player run verified the first Dantooine landing and automatic return to companion control after the Council. Later ship variants, modded banter and three physical PCs still need playtests."
     },
     {
       "id": "save",
@@ -81,6 +81,12 @@
     }
   ],
   "receipts": [
+    {
+      "title": "From Davik's hangar through the first Jedi Council party selection",
+      "issue": 30,
+      "state": "verified",
+      "detail": "One host and one physical LAN guest started at a retained Davik estate save on f86f90c. They fought in the hangar, boarded the Hawk, cleared the scripted turret encounter with ordinary aim/fire inputs, and reached Dantooine. The host rejected a guest move during Bastila's ship dialogue. After the forced solo landing, the spectator saw the Council dialogue and could not move a companion. The saved Taris escape journal advanced from 50 to 99. When party selection returned, the guest automatically regained Canderous and moved him 1.080 units. The node recorded 109 dropped snapshots and zero reconnects or dropped inputs."
+    },
     {
       "title": "Lehon scripted movement regression",
       "issue": 30,
@@ -188,7 +194,7 @@
         "status:in-progress",
         "type:validation"
       ],
-      "updatedAt": "2026-12-02T16:54:13Z",
+      "updatedAt": "2026-12-02T17:54:50Z",
       "closedAt": null,
       "checklist": {
         "done": 7,
@@ -273,7 +279,7 @@
         "status:in-progress",
         "type:validation"
       ],
-      "updatedAt": "2026-12-02T14:34:47Z",
+      "updatedAt": "2026-12-02T17:32:04Z",
       "closedAt": null,
       "checklist": {
         "done": 0,
@@ -586,11 +592,11 @@
         "status:in-progress",
         "type:validation"
       ],
-      "updatedAt": "2026-12-02T16:54:11Z",
+      "updatedAt": "2026-12-02T17:54:48Z",
       "closedAt": null,
       "checklist": {
-        "done": 5,
-        "total": 7
+        "done": 7,
+        "total": 9
       }
     },
     {

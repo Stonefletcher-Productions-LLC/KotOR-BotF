@@ -14,7 +14,7 @@ Play *Star Wars: Knights of the Old Republic* with friends. One of you plays the
 
 **Planned for two players**, the host will control the protagonist and one recruit. The guest will control two other recruits. Each person will be able to switch within their pair. This four-character layout follows testing of the regular campaign party.
 
-**Aboard the Ebon Hawk**, guests can keep their last recruited companions. In a three-player LAN test, Carth gave up guest control while the host spoke to him, then returned to the same guest. Both guests kept their companions after the host saved aboard the ship, reloaded, and confirmed the departure party. On Taris, two guests kept Bastila and Carth through the ordinary hideout visit and departure. Scripted ship visits still need playtesting. [Hub design](docs/dev/campaign-hubs.md)
+**Aboard the Ebon Hawk**, guests can keep their last recruited companions. In a three-player LAN test, Carth gave up guest control while the host spoke to him, then returned to the same guest. Both guests kept their companions after the host saved aboard the ship, reloaded, and confirmed the departure party. On Taris, two guests kept Bastila and Carth through the ordinary hideout visit and departure. On the first Dantooine landing, a guest watched the Jedi Council as a spectator and regained Canderous automatically when the host could choose companions again. Later scripted ship visits still need playtesting. [Hub design](docs/dev/campaign-hubs.md)
 
 ## Mod compatibility
 

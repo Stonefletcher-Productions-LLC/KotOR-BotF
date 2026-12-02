@@ -194,6 +194,34 @@ This route also exercises the fractional texture animation rate that previously
 prevented two Taris areas from loading.
 [Taris resource regression](https://github.com/stonefletcher/KotOR-BotF/issues/33)
 
+## First Dantooine landing on LAN
+
+A host and one guest on separate Windows PCs began with a copy of a retained save
+at Davik's estate on `f86f90c`. Opening the hangar door triggered Davik's dialogue.
+The guest controlled Canderous, saw the dialogue camera, and attacked Calo during
+combat. After Calo's detonator scene, the host boarded the Hawk through its ramp
+dialogue. Both peers traversed `stunt_06`, `stunt_07`, the turret module `m12ab`,
+and the Hawk. The host harness used ordinary turret aim and fire commands to defeat
+the six fighters. In Bastila's ship dialogue (`ebo_bast_vision`, entry 21), the
+guest requested movement. The host returned `busy` and the scene continued.
+
+The scripted landing in `danm13` left the protagonist alone. Canderous's guest
+became a spectator and a movement request was refused locally before transmission.
+A new save recorded `tar_escape` advancing from 50 to 99, with new entries
+`tar_planetinfo` at 99 and `k_ebonhawk` at 1. The node recorded 109 dropped
+snapshots around the landing. The count stayed flat while new snapshots and ticks
+continued to apply. The cause of the drops was not measured. A host movement
+command intended for the ship reached the courtyard during the transition; the
+tester cancelled it. The exact landing position is outside this check.
+
+The guest watched the first Council audience, the vision in `stunt_00`, and the
+return to Dantooine. After Carth's dialogue, the host selected Canderous and Carth
+in the game's party selection screen. The guest automatically regained Canderous
+(actor 468). The host accepted the guest's next movement command at tick 45,317,
+and Canderous moved 1.080 units toward the target. The guest applied 12,892
+snapshots and finished with zero reconnects, unmatched objects, protocol
+violations or dropped inputs. The host saved the resulting party in slot 32.
+
 ## Story-era resource audit (2026-12-02)
 
 Read-only compiled-script inspection found `RemovePartyMember` calls in the
