@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "repository": "stonefletcher/KotOR-BotF",
-  "generatedAt": "2026-12-02T19:57:24.307Z",
+  "generatedAt": "2026-12-02T20:07:05.611Z",
   "source": "GitHub Actions snapshot",
   "baselineAccepted": false,
   "acceptedRevision": null,
@@ -726,6 +726,23 @@
       "updatedAt": "2026-12-02T19:56:58Z",
       "closedAt": null,
       "checklist": null
+    },
+    {
+      "number": 38,
+      "title": "Support internet campaign invites with direct and relayed connections",
+      "state": "open",
+      "url": "https://github.com/stonefletcher/KotOR-BotF/issues/38",
+      "labels": [
+        "enhancement",
+        "area:network",
+        "type:validation"
+      ],
+      "updatedAt": "2026-12-02T20:06:47Z",
+      "closedAt": null,
+      "checklist": {
+        "done": 0,
+        "total": 4
+      }
     }
   ]
 }
