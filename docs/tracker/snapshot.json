@@ -6,7 +6,7 @@
   "baselineAccepted": false,
   "acceptedRevision": null,
   "acceptedManifest": null,
-  "evidenceUpdatedAt": "2026-12-02T14:33:06Z",
+  "evidenceUpdatedAt": "2026-12-02T14:55:24Z",
   "summary": "Baseline validation covers three humans controlling the protagonist and two real companions. Local three-process checkpoints and a separate two-PC LAN movement/reconnect checkpoint passed. Full campaign, mod compatibility, internet play and three physical peers remain open. Four-character play is deferred.",
   "gates": [
     {
@@ -79,6 +79,12 @@
     }
   ],
   "receipts": [
+    {
+      "title": "Host-only conversation triggers across game sessions",
+      "state": "verified",
+      "issue": 32,
+      "detail": "On ba35daf the original regression passed three times in one process on each of two Windows PCs. On each PC, the default native suite and shuffled seeds 78063 and 78064 each passed 3,985 tests with 14 skipped and zero failures."
+    },
     {
       "title": "Two-PC LAN companion movement",
       "state": "verified",
