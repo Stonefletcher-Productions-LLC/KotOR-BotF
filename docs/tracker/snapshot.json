@@ -1,12 +1,12 @@
 {
   "schemaVersion": 1,
   "repository": "stonefletcher/KotOR-BotF",
-  "generatedAt": "2026-12-02T18:34:34.876Z",
+  "generatedAt": "2026-12-02T18:57:47.815Z",
   "source": "Authenticated GitHub snapshot",
   "baselineAccepted": false,
   "acceptedRevision": null,
   "acceptedManifest": null,
-  "evidenceUpdatedAt": "2026-12-02T18:34:34Z",
+  "evidenceUpdatedAt": "2026-12-02T18:57:47Z",
   "summary": "Baseline validation covers three humans controlling the protagonist and two real companions. Local three-process checkpoints and a separate two-PC LAN movement/reconnect checkpoint passed. Full campaign, mod compatibility, internet play and three physical peers remain open. Four-character play is deferred.",
   "gates": [
     {
@@ -30,7 +30,7 @@
         30,
         35
       ],
-      "detail": "Three players on two PCs retained companion ownership through the ordinary Hawk and Taris hideout. Crew dialogue, departure choices and onboard save/reload passed. A two-player run verified the first Dantooine landing and automatic return to companion control after the Council. Later ship variants, modded banter and three physical PCs still need playtests."
+      "detail": "Three players on two PCs retained companion ownership through the ordinary Hawk and Taris hideout. Crew dialogue, departure choices and onboard save/reload passed. A two-player run verified the first Dantooine landing and automatic return to companion control after the Council. Two PCs also verified automatic modded crew banter with seeded prerequisites. Natural late-story visits, campaign-earned banter and three physical PCs remain open."
     },
     {
       "id": "save",
@@ -83,6 +83,12 @@
     }
   ],
   "receipts": [
+    {
+      "title": "Automatic Canderous and Bastila banter on the Ebon Hawk",
+      "issue": 36,
+      "state": "verified",
+      "detail": "On df56fdf the installed banter mod ran on normal boarding with a guest on a second PC. The checkpoint had two plot prerequisites enabled for testing. The guest saw the full scene, received busy on a mid-dialogue move, and moved Canderous 1.62 units after it ended. Both Windows PCs passed 4,009 native tests with 14 skips. A campaign-earned checkpoint remains open."
+    },
     {
       "title": "Hub departure rechecks story restrictions",
       "issue": 35,
@@ -214,7 +220,7 @@
         "status:in-progress",
         "type:validation"
       ],
-      "updatedAt": "2026-12-02T17:54:50Z",
+      "updatedAt": "2026-12-02T18:57:25Z",
       "closedAt": null,
       "checklist": {
         "done": 7,
@@ -612,11 +618,11 @@
         "status:in-progress",
         "type:validation"
       ],
-      "updatedAt": "2026-12-02T18:25:25Z",
+      "updatedAt": "2026-12-02T18:57:11Z",
       "closedAt": null,
       "checklist": {
-        "done": 10,
-        "total": 12
+        "done": 11,
+        "total": 13
       }
     },
     {
@@ -687,14 +693,14 @@
     {
       "number": 36,
       "title": "Investigate missing automatic Canderous and Bastila banter on Hawk boarding",
-      "state": "open",
+      "state": "closed",
       "url": "https://github.com/stonefletcher/KotOR-BotF/issues/36",
       "labels": [
         "bug",
         "area:compatibility"
       ],
-      "updatedAt": "2026-12-02T18:34:08Z",
-      "closedAt": null,
+      "updatedAt": "2026-12-02T18:57:09Z",
+      "closedAt": "2026-12-02T18:57:09Z",
       "checklist": null
     }
   ]

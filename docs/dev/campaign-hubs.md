@@ -205,6 +205,34 @@ This route also exercises the fractional texture animation rate that previously
 prevented two Taris areas from loading.
 [Taris resource regression](https://github.com/stonefletcher/KotOR-BotF/issues/33)
 
+## Automatic crew banter on boarding
+
+The installed **Party Conversations on the Ebon Hawk 1.3.1** checks the
+protagonist's distance from the boarding ramp in the module load script. A
+retained Dantooine save predates its story prerequisites. In an isolated copy,
+the testers enabled the star-map milestone and Bastila's availability
+(`K_STAR_MAP=10`, `DAN_BASTILA_AT_JEDI=false`). The Canderous/Bastila banter
+flag `G_Banter6` was initially false.
+
+On `f86f90c`, boarding normally from this fixture left the banter silent.
+Two diagnostic loads used the same warp and story flags. Changing only the
+protagonist's pre-warp coordinates to the Hawk ramp made the installed script
+start `wk_canbas` automatically. The scene finished, marked the banter seen,
+and returned the crew to their waypoints. This identified the load-order
+defect tracked in [#36](https://github.com/stonefletcher/KotOR-BotF/issues/36).
+
+With the correction in `df56fdf`, the host loaded the same checkpoint with
+the two plot prerequisites enabled. A guest on a second Windows PC controlled
+Canderous and voted to board. Normal ramp entry started the banter without a
+warp, coordinate override or direct script call. The guest saw entries 0 through
+9. A movement request during the dialogue returned `busy`. Canderous was
+assigned in the sampled dialogue states, with brief release/reassignment around
+boarding and cleanup. When the banter finished, `G_Banter6` was true and the
+guest moved Canderous 1.62 units. All 27 replicas were bound and the node
+reported zero dropped snapshots, dropped inputs, violations or reconnects.
+Both Windows machines passed 4,009 native tests with 14 skips each. A save
+where the campaign itself enabled the two prerequisites remains a separate test.
+
 ## First Dantooine landing on LAN
 
 A host and one guest on separate Windows PCs began with a copy of a retained save
