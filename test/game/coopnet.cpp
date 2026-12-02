@@ -6004,9 +6004,6 @@ TEST_F(CoopHostileTest, ordinary_hubs_lease_only_bound_roster_actors_without_gro
         EXPECT_EQ((std::vector<int> {aliceNpc, bobNpc}), _session->hubDeparturePreferences());
         EXPECT_EQ(preferences, _session->serializePartyPreferences());
     }
-    _fake->drop(1); exchange();
-    EXPECT_EQ((std::vector<int> {bobNpc}), _session->hubDeparturePreferences())
-        << "absent players cannot fill the host's departure picker";
     // Forced/story ship variants never borrow ordinary travel's lease policy.
     for (const auto &story : {"ebo_m40aa", "ebo_m40ad", "ebo_m41aa"}) {
         TestGameModule::setActiveModuleName(*_game, story);
@@ -6016,6 +6013,11 @@ TEST_F(CoopHostileTest, ordinary_hubs_lease_only_bound_roster_actors_without_gro
         EXPECT_EQ(0u, lastSlot(2)->creatureId);
         EXPECT_TRUE(_session->hubDeparturePreferences().empty());
     }
+    TestGameModule::setActiveModuleName(*_game, "ebo_m12aa");
+    tick();
+    _fake->drop(1); exchange();
+    EXPECT_EQ((std::vector<int> {bobNpc}), _session->hubDeparturePreferences())
+        << "absent players cannot fill the host's departure picker";
 }
 
 TEST_F(CoopHostileTest, hub_scene_yields_the_lease_preserves_script_actions_and_rejects_stale_input) {
