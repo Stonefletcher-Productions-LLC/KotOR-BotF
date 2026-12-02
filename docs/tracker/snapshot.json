@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "repository": "stonefletcher/kotor-bonds-of-the-force",
-  "generatedAt": "2026-12-02T05:46:57.615Z",
+  "generatedAt": "2026-12-02T05:51:37.185Z",
   "source": "GitHub Actions snapshot",
   "baselineAccepted": false,
   "acceptedRevision": null,
@@ -459,10 +459,10 @@
       "state": "open",
       "url": "https://github.com/stonefletcher/kotor-bonds-of-the-force/issues/25",
       "labels": [
-        "status:validation-needed",
+        "status:in-progress",
         "type:validation"
       ],
-      "updatedAt": "2026-12-02T05:42:44Z",
+      "updatedAt": "2026-12-02T05:51:25Z",
       "closedAt": null,
       "checklist": null
     },
