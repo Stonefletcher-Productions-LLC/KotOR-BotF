@@ -194,6 +194,35 @@ This route also exercises the fractional texture animation rate that previously
 prevented two Taris areas from loading.
 [Taris resource regression](https://github.com/stonefletcher/KotOR-BotF/issues/33)
 
+## Story-era resource audit (2026-12-02)
+
+Read-only compiled-script inspection found `RemovePartyMember` calls in the
+installed `k_pebn_pophawk` of all three story-era variants. Their shared resource
+name does not make them ordinary travel hubs. The current policy keeps available
+but non-expedition crew outside guest control in these modules.
+
+A concrete Lehon scene checkpoint is `ebo_m41aa` / `unk41_carth.dlg`, entry 10,
+whose action script is `cp_ebo41_misswlk`. The installed script SHA-256 is
+`184010cfb1d0b902449e9d7a1ea64f12e95c1c6652412530c42009f74df9b43c`;
+it exactly matches the locally extracted Community Patch compiled package.
+The accompanying package source describes a paused conversation and Mission's
+authored movement while commandable. That is scene authority, not guest authority.
+
+The synthetic regression
+`CoopHostileTest.story_hawk_native_mission_scene_keeps_authored_movement_despite_stale_guest_requests`
+models roster removal followed by that commandable scripted move. It checks that
+queued guest movement and explicit re-selection cannot reclaim the native actor or
+clear its authored action. This does not execute the installed dialogue or prove
+all script branches. No new production defect was established by this audit.
+
+For natural acceptance, retain an owned save before Lehon's Hawk conversation,
+enter through the authored campaign transition with Mission previously guest-owned,
+and verify both guests spectate after roster removal. Let the T3 interjection and
+Mission movement finish; compare dialogue completion, actor count and subsequent
+forced roster with solo behavior. Repeat before/after reconnect and save reload.
+Current retained live saves do not yet reach this story point. A module teleport
+does not establish that the preceding plot state or transition worked.
+
 ## Acceptance still required
 
 The following scenarios define campaign acceptance. Individual checkpoints have passed within this matrix:

@@ -6,6 +6,13 @@ The two-player/four-character mode in [#8](https://github.com/stonefletcher/KotO
 is deferred until this baseline is accepted. Do not treat successful unit tests or
 isolated checkpoints as a completed campaign.
 
+## Original save check after the hub tests
+
+On 2 December 2026, the original Steam installation and both retained test
+copies had identical contents in all 25 save directories. A read-only SHA-256
+comparison covered 125 save files and the Steam cloud metadata file at the root.
+The test host saved and loaded its checkpoints in a separate runtime directory.
+
 ## Evidence audited on 2026-12-01
 
 These are local development receipts, outside the repository; they contain no

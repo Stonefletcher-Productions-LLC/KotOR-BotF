@@ -6104,6 +6104,45 @@ TEST_F(CoopHostileTest, hub_legacy_save_explicit_selection_requires_approval_ide
     EXPECT_EQ((std::vector<int> {0}), _session->hubDeparturePreferences());
 }
 
+TEST_F(CoopHostileTest, story_hawk_native_mission_scene_keeps_authored_movement_despite_stale_guest_requests) {
+    // Installed ebo_m41aa removes expedition members, then unk41_carth entry10
+    // invokes cp_ebo41_misswlk. That scene makes Mission commandable while
+    // authoring her move: commandable alone must not confer a hub lease.
+    _mission->setTag("mission");
+    ASSERT_TRUE(_game->party().addAvailableMember(6, _mission));
+    ASSERT_TRUE(_game->party().addMember(6, _mission));
+    join(1, "Alice"); say(1, net::SlotRequest {"mission"}); exchange(); tick();
+    ASSERT_EQ(_mission->id(), lastSlot(1)->creatureId);
+    net::Command stale;
+    stale.seq = 1; stale.type = net::CommandType::MoveTo; stale.actor = _mission->id();
+    stale.point = {8.0f, 8.0f, 0.0f};
+    say(1, stale); exchange();
+    TestGameModule::setActiveModuleName(*_game, "ebo_m41aa");
+    ASSERT_TRUE(_game->party().removeMember(6));
+    _mission->setCommandable(true);
+    auto authored = _game->newAction<MoveToLocationAction>(
+        std::make_shared<Location>(glm::vec3(3.0f, 4.0f, 0.0f), 0.0f), false);
+    _mission->addAction(authored);
+    ASSERT_FALSE(_session->ordinaryHub());
+    tick();
+    EXPECT_EQ(0u, lastSlot(1)->creatureId);
+    auto results = _fake->received<net::CommandResult>(1, net::MessageType::CommandResult);
+    ASSERT_FALSE(results.empty());
+    EXPECT_EQ(net::CommandReject::NoSlot, results.back().reason);
+    net::Command pick;
+    pick.seq = 2; pick.type = net::CommandType::PickSlot; pick.item = "mission";
+    say(1, pick); exchange(); tick();
+    results = _fake->received<net::CommandResult>(1, net::MessageType::CommandResult);
+    ASSERT_FALSE(results.empty());
+    EXPECT_EQ(net::CommandReject::TargetInvalid, results.back().reason);
+    EXPECT_FALSE(_session->isPlayerControlled(_mission->id()));
+    EXPECT_EQ(1, _game->party().getSize());
+    ASSERT_EQ(1u, _mission->actions().size());
+    EXPECT_EQ(authored, _mission->actions().front());
+    EXPECT_FALSE(authored->isCancelled());
+    EXPECT_FALSE(authored->isUserAction());
+}
+
 TEST_F(CoopHostileTest, hub_guest_move_reaches_destination_without_releasing_its_lease) {
     TestGameModule::addFlatPathfinderFloor(*_area);
     TestGameModule::setCreatureMovementSpeeds(*_trask, 2.0f, 4.0f);
