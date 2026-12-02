@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "repository": "stonefletcher/KotOR-BotF",
-  "generatedAt": "2026-12-02T20:07:05.611Z",
+  "generatedAt": "2026-12-02T20:11:05.042Z",
   "source": "GitHub Actions snapshot",
   "baselineAccepted": false,
   "acceptedRevision": null,
@@ -738,6 +738,33 @@
         "type:validation"
       ],
       "updatedAt": "2026-12-02T20:06:47Z",
+      "closedAt": null,
+      "checklist": {
+        "done": 0,
+        "total": 4
+      }
+    },
+    {
+      "number": 39,
+      "title": "Preserve upstream shader notices and ship the GPL text with engine packages",
+      "state": "open",
+      "url": "https://github.com/stonefletcher/KotOR-BotF/issues/39",
+      "labels": [
+        "bug"
+      ],
+      "updatedAt": "2026-12-02T20:10:48Z",
+      "closedAt": null,
+      "checklist": null
+    },
+    {
+      "number": 40,
+      "title": "Evaluate modawan/reone as an ongoing engine upstream",
+      "state": "open",
+      "url": "https://github.com/stonefletcher/KotOR-BotF/issues/40",
+      "labels": [
+        "enhancement"
+      ],
+      "updatedAt": "2026-12-02T20:10:50Z",
       "closedAt": null,
       "checklist": {
         "done": 0,
