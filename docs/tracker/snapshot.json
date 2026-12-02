@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "repository": "stonefletcher/kotor-bonds-of-the-force",
-  "generatedAt": "2026-12-02T06:24:11.744Z",
+  "generatedAt": "2026-12-02T06:25:10.305Z",
   "source": "GitHub Actions snapshot",
   "baselineAccepted": false,
   "acceptedRevision": null,
@@ -430,11 +430,11 @@
     {
       "number": 21,
       "title": "Bug: K2 merge mode and mismatched K2 resources are not enforced at co-op join",
-      "state": "open",
+      "state": "closed",
       "url": "https://github.com/stonefletcher/kotor-bonds-of-the-force/issues/21",
       "labels": [],
-      "updatedAt": "2026-12-02T05:14:39Z",
-      "closedAt": null,
+      "updatedAt": "2026-12-02T06:24:52Z",
+      "closedAt": "2026-12-02T06:24:52Z",
       "checklist": {
         "done": 0,
         "total": 5
@@ -443,11 +443,11 @@
     {
       "number": 22,
       "title": "Bug: configured external Odyssey resource roots are omitted from co-op fingerprints",
-      "state": "open",
+      "state": "closed",
       "url": "https://github.com/stonefletcher/kotor-bonds-of-the-force/issues/22",
       "labels": [],
-      "updatedAt": "2026-12-02T05:14:42Z",
-      "closedAt": null,
+      "updatedAt": "2026-12-02T06:24:54Z",
+      "closedAt": "2026-12-02T06:24:54Z",
       "checklist": {
         "done": 0,
         "total": 5
@@ -474,7 +474,7 @@
         "status:validation-needed",
         "type:validation"
       ],
-      "updatedAt": "2026-12-02T06:02:49Z",
+      "updatedAt": "2026-12-02T06:24:56Z",
       "closedAt": null,
       "checklist": null
     },
