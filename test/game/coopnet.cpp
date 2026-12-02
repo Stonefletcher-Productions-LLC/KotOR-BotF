@@ -6024,3 +6024,27 @@ TEST_F(CoopNetTest, startup_refuses_unfingerprinted_resource_roots_before_prepar
         EXPECT_EQ(nullptr, _game->coop());
     }
 }
+
+TEST_F(CoopNetTest, script_classifications_belong_to_the_game_and_reset_with_its_runtime) {
+    const std::string name = "cache_context";
+    auto scripted = scriptCalling(*_game, name, "ActionStartConversation");
+    scripted->add(script::Instruction::newCONSTS("context_tag"));
+    scripted->add(script::Instruction::newACTION(_game->routines().getIndexByName("ShowUpgradeScreen"), 0));
+    auto empty = std::make_shared<script::ScriptProgram>(name);
+    EXPECT_CALL(_engine.resourceModule().scripts(), get(name)).WillRepeatedly(Return(scripted));
+    auto verify = [&](Game &game, bool active) {
+        EXPECT_EQ(active, coopScriptStartsScene(game, name));
+        EXPECT_EQ(active, coopScriptOpensScreen(game, name));
+        EXPECT_EQ(active ? CoopBench::Workbench : CoopBench::None, coopScriptBench(game, name));
+        EXPECT_EQ(active, coopScriptNamesTag(game, name, "context_tag"));
+        EXPECT_EQ(active, coopScriptChangesStory(game, name));
+    };
+    verify(*_game, true);
+    EXPECT_CALL(_engine.resourceModule().scripts(), get(name)).WillRepeatedly(Return(empty));
+    Game second(GameID::KotOR, {}, _engine.options(), _engine.services(), _console);
+    second.initLocalServices();
+    verify(second, false); // same resref, different loaded bytecode and context
+    verify(*_game, true); // cache remains valid in the first unchanged context
+    _game->retireRuntimeSession();
+    verify(*_game, false); // a replacement runtime must rescan its resources
+}

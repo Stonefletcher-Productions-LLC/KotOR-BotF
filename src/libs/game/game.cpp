@@ -2001,6 +2001,9 @@ bool Game::loadPreparedModule(
                 _services.resource.director.commitModuleLoad(
                     std::move(prepared.resources));
             }
+            // A resref can resolve to different bytecode/dialogue in the new
+            // module. Never reuse classifications from the outgoing resources.
+            _coopScriptAnalysisCache.reset();
 
             // Resource publication is the only fallible destination commit.
             // Adopt the frozen source snapshot only after it succeeds, so a
@@ -2365,6 +2368,7 @@ void Game::retireRuntimeSession() {
     // that clock to zero, so leaving the deadline behind would block clicks
     // until the new session reached the old world time.
     _clicksBlockedUntilMilliseconds = 0;
+    _coopScriptAnalysisCache.reset();
     _minutesPerHour = 5;
     _worldTimeFraction = 0.0;
     _clockStartPending = true;

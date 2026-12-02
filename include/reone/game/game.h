@@ -131,6 +131,8 @@ class SaveWorkingState;
 
 namespace game {
 
+struct CoopScriptAnalysisCache;
+
 enum class ModuleLoadContext {
     FreshModule,
     InitialTemplateRestore,
@@ -1359,6 +1361,7 @@ private:
     friend class Area;
     friend class Object;
     friend class CoopSession;
+    friend CoopScriptAnalysisCache &coopScriptAnalysisCache(Game &);
     friend std::shared_ptr<CoopSession> startCoopSession(Game &, const CoopLaunch &, std::string &);
     friend class TestGameModule;
     friend class ModuleSnapshotBuilder;
@@ -1420,6 +1423,7 @@ private:
     std::shared_ptr<CoopPreparation> _coopPreparation;
     std::shared_ptr<CoopLaunch> _coopPendingLaunch;
     std::shared_ptr<CoopPreparedFiles> _coopPreparedFiles;
+    std::shared_ptr<CoopScriptAnalysisCache> _coopScriptAnalysisCache;
     std::string _coopPreparationError;
     std::chrono::steady_clock::time_point _coopPreparationStarted;
     std::shared_ptr<std::ofstream> _coopRecord;
