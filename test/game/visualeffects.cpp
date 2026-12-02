@@ -544,6 +544,10 @@ TEST(VisualEffectPresenter, an_overlay_flipbook_steps_a_frame_per_one_over_fps) 
     EXPECT_EQ(3, overlayCycleFrame(2, 2, 20.0f, 0.16f)) << "fx_tex_07: 2x2 at 20 fps";
     EXPECT_EQ(0, overlayCycleFrame(1, 1, 16.0f, 5.0f)) << "a still texture";
     EXPECT_EQ(0, overlayCycleFrame(2, 2, 0.0f, 5.0f)) << "no fps";
+    EXPECT_EQ(0, overlayCycleFrame(4, 1, 0.5f, 1.99f));
+    EXPECT_EQ(1, overlayCycleFrame(4, 1, 0.5f, 2.01f)) << "half a frame per second is not truncated to zero";
+    EXPECT_EQ(3, overlayCycleFrame(4, 1, 0.5f, 6.01f));
+    EXPECT_EQ(0, overlayCycleFrame(4, 1, 0.5f, 8.01f));
 }
 
 namespace {

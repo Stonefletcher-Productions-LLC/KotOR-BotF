@@ -17,6 +17,8 @@
 
 #include "reone/graphics/format/txireader.h"
 
+#include <cmath>
+
 #include "reone/system/logutil.h"
 #include "reone/system/stream/input.h"
 #include "reone/system/textparse.h"
@@ -95,7 +97,17 @@ void TxiReader::processLine(const std::vector<std::string> &tokens) {
         } else if (key == "numy") {
             _features.numY = parseInt(tokenAt(tokens, 1));
         } else if (key == "fps") {
-            _features.fps = parseInt(tokenAt(tokens, 1));
+            const auto &text = tokenAt(tokens, 1);
+            try {
+                size_t consumed = 0;
+                float fps = std::stof(text, &consumed);
+                if (consumed != text.size() || !std::isfinite(fps) || fps < 0.0f) {
+                    throw ValidationException("Invalid TXI fps: '" + text.substr(0, 32) + "'");
+                }
+                _features.fps = fps;
+            } catch (const std::logic_error &) {
+                throw ValidationException("Invalid TXI fps: '" + text.substr(0, 32) + "'");
+            }
         } else if (key == "decal") {
             _features.decal = parseInt(tokenAt(tokens, 1)) != 0;
         }

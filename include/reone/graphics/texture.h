@@ -104,7 +104,7 @@ public:
         ProcedureType procedureType {ProcedureType::Invalid};
         int numX {1};
         int numY {1};
-        int fps {0};
+        float fps {0.0f};
 
         // END Animation
     };
