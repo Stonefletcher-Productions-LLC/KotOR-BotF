@@ -182,6 +182,18 @@ The host confirmed both preselected crew members for the return to Dantooine.
 Guest movement stopped short on this build and required a separate correction.
 [Playtest details](https://github.com/stonefletcher/KotOR-BotF/issues/30)
 
+## Three-player Taris hideout playtest
+
+On `9938933`, two Windows PCs loaded the retained modded cantina save with one
+host and two guests. They walked through Upper City South and the apartments to
+the hideout. The protagonist remained the story player. Carth and Bastila
+stayed with their guests. Bastila moved inside the hideout, yielded to a native
+conversation with the host, and returned to the same guest when it ended. The
+host saved inside and confirmed both preselected companions on the way out.
+This route also exercises the fractional texture animation rate that previously
+prevented two Taris areas from loading.
+[Taris resource regression](https://github.com/stonefletcher/KotOR-BotF/issues/33)
+
 ## Acceptance still required
 
 The following scenarios define campaign acceptance. Individual checkpoints have passed within this matrix:

@@ -1,12 +1,12 @@
 {
   "schemaVersion": 1,
   "repository": "stonefletcher/KotOR-BotF",
-  "generatedAt": "2026-12-02T16:40:29.188Z",
+  "generatedAt": "2026-12-02T16:54:27.366Z",
   "source": "Authenticated GitHub snapshot",
   "baselineAccepted": false,
   "acceptedRevision": null,
   "acceptedManifest": null,
-  "evidenceUpdatedAt": "2026-12-02T16:25:39Z",
+  "evidenceUpdatedAt": "2026-12-02T16:54:11Z",
   "summary": "Baseline validation covers three humans controlling the protagonist and two real companions. Local three-process checkpoints and a separate two-PC LAN movement/reconnect checkpoint passed. Full campaign, mod compatibility, internet play and three physical peers remain open. Four-character play is deferred.",
   "gates": [
     {
@@ -81,6 +81,12 @@
     }
   ],
   "receipts": [
+    {
+      "title": "Guest movement outside the host camera",
+      "issue": 34,
+      "state": "verified",
+      "detail": "On f86f90c the host loaded an onboard save and stayed in the cockpit. On a second PC Canderous moved 1.62 units to within 0.884 units of the waypoint and held position for over ten seconds. All 30 guest samples retained the same actor. Both Windows machines passed 4,001 native tests with 14 skipped."
+    },
     {
       "title": "Taris hideout visit with two guests",
       "issue": 30,
@@ -176,11 +182,11 @@
         "status:in-progress",
         "type:validation"
       ],
-      "updatedAt": "2026-12-02T15:56:10Z",
+      "updatedAt": "2026-12-02T16:54:13Z",
       "closedAt": null,
       "checklist": {
-        "done": 5,
-        "total": 38
+        "done": 7,
+        "total": 40
       }
     },
     {
@@ -574,10 +580,10 @@
         "status:in-progress",
         "type:validation"
       ],
-      "updatedAt": "2026-12-02T16:29:28Z",
+      "updatedAt": "2026-12-02T16:54:11Z",
       "closedAt": null,
       "checklist": {
-        "done": 4,
+        "done": 5,
         "total": 7
       }
     },
@@ -624,13 +630,13 @@
     {
       "number": 34,
       "title": "Bug: leased Canderous accepts moves but stays stationary in Ebon Hawk",
-      "state": "open",
+      "state": "closed",
       "url": "https://github.com/stonefletcher/KotOR-BotF/issues/34",
       "labels": [],
-      "updatedAt": "2026-12-02T16:32:59Z",
-      "closedAt": null,
+      "updatedAt": "2026-12-02T16:54:07Z",
+      "closedAt": "2026-12-02T16:54:07Z",
       "checklist": {
-        "done": 0,
+        "done": 5,
         "total": 5
       }
     }
