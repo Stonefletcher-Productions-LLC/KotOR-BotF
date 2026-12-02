@@ -341,6 +341,25 @@ This supplies a solo reference for the forced departure. The normal campaign
 interception, multiplayer ownership and rescue sequence beyond the opening
 capture dialogue still need a checkpoint with the relevant story state.
 
+### Leviathan rescuer handoff with a guest
+
+Two isolated processes on SF-NODE-01 ran the installed mod build on
+`df56fdf`. A new game, a developer roster addition and a warp supplied the
+starting conditions. Before boarding, the guest controlled Canderous. On the
+Leviathan-era Hawk, he became scene crew and the guest became a spectator.
+Movement was refused, and a fresh request for Canderous returned
+`target_invalid`.
+
+After the tester skipped the movie, `lev40_carth` opened on both peers. The
+tester restarted that dialogue once, then chose Canderous's healing plan through
+the ordinary replies. Entry 35 took both peers into `lev_m40aa` and the capture
+dialogue. After the commander and Saul scenes, the story made the same Canderous
+actor the host's sole party leader. The guest stayed a spectator and could
+neither move nor reclaim him. The guest applied 2,198 snapshots with zero
+dropped snapshots, missing baselines, unmatched replicas, protocol violations,
+dropped inputs or reconnects. An authentic pre-interception save and later
+restoration of the expedition still need testing.
+
 ## Acceptance still required
 
 The following scenarios define campaign acceptance. Individual checkpoints have passed within this matrix:
