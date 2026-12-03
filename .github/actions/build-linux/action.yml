@@ -24,6 +24,16 @@ runs:
           cmake --install "$RUNNER_TEMP/gns-build"
           echo "LD_LIBRARY_PATH=/opt/gns/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" >> "$GITHUB_ENV"
 
+      - name: Build MiniUPnPc
+        shell: bash
+        run: |-
+          git clone --depth 1 --branch miniupnpc_2_3_4 https://github.com/miniupnp/miniupnp.git "$RUNNER_TEMP/miniupnp"
+          cmake -S "$RUNNER_TEMP/miniupnp/miniupnpc" -B "$RUNNER_TEMP/miniupnpc-build" -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/opt/gns \
+            -DUPNPC_BUILD_STATIC=ON -DUPNPC_BUILD_SHARED=OFF -DUPNPC_BUILD_TESTS=OFF -DUPNPC_BUILD_SAMPLE=OFF
+          cmake --build "$RUNNER_TEMP/miniupnpc-build" --parallel 2
+          cmake --install "$RUNNER_TEMP/miniupnpc-build"
+
       - name: Configure ccache
         shell: bash
         run: echo "CCACHE_SLOPPINESS=pch_defines,time_macros" >> $GITHUB_ENV
@@ -50,6 +60,7 @@ runs:
             -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache 2>&1 | tee configure.log
           # CMake permits a transport-less developer build. CI must not silently use it.
           grep -Fq 'Co-op networking: GameNetworkingSockets found' configure.log
+          grep -Fq 'Co-op internet invites: MiniUPnPc found' configure.log
           python3 "$GITHUB_WORKSPACE/.github/scripts/require-network-build.py" compile_commands.json
 
       - name: Build

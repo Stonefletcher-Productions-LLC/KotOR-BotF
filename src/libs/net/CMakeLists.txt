@@ -11,6 +11,7 @@ set(NET_HEADERS
     ${NET_INCLUDE_DIR}/bytes.h
     ${NET_INCLUDE_DIR}/fingerprint.h
     ${NET_INCLUDE_DIR}/joincode.h
+    ${NET_INCLUDE_DIR}/portmapping.h
     ${NET_INCLUDE_DIR}/protocol.h
     ${NET_INCLUDE_DIR}/signallink.h
     ${NET_INCLUDE_DIR}/transport.h)
@@ -21,6 +22,7 @@ set(NET_SOURCES
     ${NET_SOURCE_DIR}/gnstransport.cpp
     ${NET_SOURCE_DIR}/joincode.cpp
     ${NET_SOURCE_DIR}/loopback.cpp
+    ${NET_SOURCE_DIR}/portmapping.cpp
     ${NET_SOURCE_DIR}/protocol.cpp
     ${NET_SOURCE_DIR}/signallink.cpp)
 
@@ -35,4 +37,10 @@ endif()
 if(REONE_HAVE_GNS)
     target_compile_definitions(net PRIVATE REONE_HAVE_GNS=1)
     target_link_libraries(net PUBLIC GameNetworkingSockets::GameNetworkingSockets)
+    find_package(miniupnpc CONFIG QUIET)
+    if(TARGET miniupnpc::miniupnpc)
+        target_compile_definitions(net PRIVATE REONE_HAVE_MINIUPNPC=1)
+        target_link_libraries(net PRIVATE miniupnpc::miniupnpc)
+        message(STATUS "Co-op internet invites: MiniUPnPc found")
+    endif()
 endif()

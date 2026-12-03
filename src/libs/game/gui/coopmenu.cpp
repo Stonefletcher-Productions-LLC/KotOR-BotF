@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <iterator>
 
 #include "reone/game/coopsession.h"
 #include "reone/game/game.h"
@@ -127,6 +128,8 @@ void CoopMenu::close() {
         return;
     }
     closeEntry();
+    _copyInternetInvitePending = false;
+    _panel = Panel::Session;
     _open = false;
     if (_onClosed) {
         _onClosed();
@@ -175,7 +178,10 @@ void CoopMenu::layout(const std::string &key, std::vector<std::pair<std::string,
     if (_controls.BTN_BACK) {
         _controls.BTN_BACK->setTextMessage(back);
         _controls.BTN_BACK->setOnClick([this]() {
-            if (currentView() == View::Connecting) {
+            if (_panel != Panel::Session) {
+                closePanel();
+                refresh();
+            } else if (currentView() == View::Connecting) {
                 leave(); // Cancel: stop trying
             } else {
                 close();
@@ -198,8 +204,11 @@ std::string CoopMenu::hostText() {
     auto online = coop->onlineStatus();
     std::string text;
     if (!online.online) {
-        text = "Copy an invite and send it to your friend. They paste it in Join by invite.\n\n"
-               "If the direct invite cannot connect, connect both PCs in Tailscale and send a Tailscale invite.";
+        text = "Choose Invite players to share a local, internet, or Tailscale invite. Your friends paste it in Join by invite.";
+        const auto status = _game.internetInviteStatus();
+        if (!status.empty()) {
+            text += "\n\n" + status;
+        }
     } else if (online.state == "hosted" && !online.code.empty()) {
         text = "Join code:   " + net::displayJoinCode(online.code) +
                "\n\nGive this code to your friends. It works while you host; New code cancels it.";
@@ -258,6 +267,65 @@ void CoopMenu::refresh() {
     auto view = currentView();
     _view = view;
     bool service = !_game.coopDefaults().service.empty();
+    if (_panel == Panel::Help) {
+        static constexpr const char *topics[] = {
+            "Hosting and joining",
+            "Internet and routers",
+            "Tailscale setup",
+            "Connection problems"
+        };
+        static constexpr const char *guide[] = {
+            "The host starts or loads the campaign and keeps the save. Open Co-op, choose Host campaign, then Invite players. "
+            "For friends on the same home network, choose Copy direct invite. Send it to them to paste into Join by invite. "
+            "When asked, accept your friend's request on the host. Guests can watch until a companion is available.",
+            "Choose Internet invite to let BoTF ask a compatible router to open a temporary UDP port. "
+            "If it works, the invite is copied. If it fails or your friend still cannot connect, use Tailscale. "
+            "For manual setup, forward the game's UDP port (27015 by default) to the host PC's local IP in the router settings. Send your public IP and port "
+            "to your friend, for example 203.0.113.27:27015. Only forward the game port. If the ISP does not give you a reachable "
+            "public address, use Tailscale. The guest does not need to forward a port.",
+            "Install and sign in to Tailscale on both PCs. Give your friend access to the host PC in Tailscale, "
+            "either on the same Tailscale network or by sharing the host device. On the host, open Invite players and choose "
+            "Tailscale invite. Your friend pastes it into Join by invite. If you use custom access rules, allow the guest to "
+            "reach the host's UDP port (27015 by default).",
+            "Keep the host running and wait for both file checks to finish. Use the same BoTF build and matching game files "
+            "and mods. If Windows Firewall asks, allow the game on the network you use to play. "
+            "If a direct or internet invite times out, ask for a fresh Tailscale invite. A file mismatch needs matching installs."
+        };
+        std::vector<std::pair<std::string, std::function<void()>>> buttons;
+        for (size_t i = 0; i < std::size(topics); ++i) {
+            buttons.push_back({topics[i], [this, i]() {
+                _helpTopic = i;
+                refresh();
+            }});
+        }
+        layout("connection-help", std::move(buttons), "Back");
+        showText(guide[_helpTopic]);
+        return;
+    }
+    if (_panel == Panel::Invites) {
+        if (view == View::Hosting) {
+            layout("peer-invites", {
+                {"Copy direct invite", [this]() { copyPeerInvite(false); }},
+                {"Internet invite", [this]() {
+                    _message.clear();
+                    _game.requestInternetInvite();
+                    _copyInternetInvitePending = true;
+                }},
+                {"Tailscale invite", [this]() { copyPeerInvite(true); }},
+                {"Connection help", [this]() { openHelp(); }}
+            }, "Back");
+            std::string text = "Direct invite: use it on the same network or when your address is reachable.\n\n"
+                               "Internet invite: try automatic router setup for friends in another home.\n\n"
+                               "Tailscale invite: use it after both PCs are connected in Tailscale.";
+            const auto status = _game.internetInviteStatus();
+            if (!status.empty()) {
+                text = status + "\n\n" + text;
+            }
+            showText((_message.empty() ? std::string() : _message + "\n\n") + text);
+            return;
+        }
+        closePanel();
+    }
     switch (view) {
     case View::Idle: {
         std::string text;
@@ -269,12 +337,14 @@ void CoopMenu::refresh() {
         if (_place == Place::MainMenu) {
             layout("idle-main-story",
                    {{"Host campaign", [this]() { host("story"); }},
-                    {service ? "Join by code" : "Join by invite", [this]() { openEntry(); }}},
+                    {service ? "Join by code" : "Join by invite", [this]() { openEntry(); }},
+                    {"Connection help", [this]() { openHelp(); }}},
                    "Back");
             text += "Play the campaign together.\n\nFriends play your companions.\n\n" +
                     (service ? std::string("Host a new or saved game, then share its join code.") : std::string("Host a new or saved game, then copy an invite."));
         } else {
-            layout("idle-game", {{"Host this game", [this]() { host("story"); }}}, "Close");
+            layout("idle-game", {{"Host this game", [this]() { host("story"); }},
+                                  {"Connection help", [this]() { openHelp(); }}}, "Close");
             text += service ? "Host this campaign, then share its join code." : "Host this campaign, then copy an invite.";
         }
         showText(text);
@@ -308,8 +378,14 @@ void CoopMenu::refresh() {
                                }});
         }
         if (!online) {
-            buttons.push_back({"Copy invite", [this]() { copyPeerInvite(false); }});
-            buttons.push_back({"Tailscale invite", [this]() { copyPeerInvite(true); }});
+            buttons.push_back({"Invite players", [this]() {
+                _message.clear();
+                _panel = Panel::Invites;
+                refresh();
+            }});
+        }
+        if (!online || _place == Place::InGame) {
+            buttons.push_back({"Connection help", [this]() { openHelp(); }});
         }
         if (_place == Place::InGame) {
             buttons.push_back(nameTagsButton());
@@ -351,6 +427,19 @@ void CoopMenu::host(const std::string &mode) {
     refresh();
 }
 
+void CoopMenu::openHelp() {
+    _copyInternetInvitePending = false;
+    _helpTopic = 0;
+    _helpBack = _panel;
+    _panel = Panel::Help;
+    refresh();
+}
+
+void CoopMenu::closePanel() {
+    _copyInternetInvitePending = false;
+    _panel = _panel == Panel::Help ? _helpBack : Panel::Session;
+}
+
 void CoopMenu::openEntry() {
     if (!_entryGUI) {
         _message = "The code box did not load.";
@@ -390,6 +479,7 @@ void CoopMenu::connect() {
 }
 
 void CoopMenu::copyPeerInvite(bool tailscale) {
+    _copyInternetInvitePending = false;
     auto port = _game.coopDefaults().port;
     auto invites = net::localPeerInvites(port ? port : 27015);
     const auto &invite = tailscale ? invites.tailscale : invites.direct;
@@ -418,6 +508,7 @@ void CoopMenu::copyCode() {
 }
 
 void CoopMenu::leave() {
+    _copyInternetInvitePending = false;
     _message.clear();
     _endRequested = true;
 }
@@ -460,7 +551,10 @@ bool CoopMenu::handle(const input::Event &event) {
         return _entryGUI->handle(event);
     }
     if (event.type == input::EventType::KeyDown && event.key.code == input::KeyCode::Escape) {
-        if (currentView() == View::Connecting) {
+        if (_panel != Panel::Session) {
+            closePanel();
+            refresh();
+        } else if (currentView() == View::Connecting) {
             leave();
         } else {
             close();
@@ -496,6 +590,14 @@ void CoopMenu::update(float dt) {
     }
     if (!_open) {
         return;
+    }
+    if (_copyInternetInvitePending && currentView() == View::Hosting) {
+        const auto invite = _game.internetInvite();
+        if (!invite.empty()) {
+            _copyInternetInvitePending = false;
+            _message = setClipboardText(invite) ? "Internet invite copied. Send it to your friend."
+                                                : "Could not copy the invite. Enter this on the guest: " + invite;
+        }
     }
     refresh();
     GameGUI::update(dt);

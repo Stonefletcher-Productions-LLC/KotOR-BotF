@@ -114,6 +114,7 @@ fi
 cp -r "$FILES"/. "$stage/"
 cp "$REPO/COPYING" "$REPO/CONTRIBUTORS" "$REPO/AUTHORS.md" "$stage/"
 mkdir -p "$stage/licenses"
+cp "$REPO/tools/package/miniupnpc-LICENSE.txt" "$stage/licenses/"
 [ -f "$REPO/extern/libbacktrace/LICENSE" ] && cp "$REPO/extern/libbacktrace/LICENSE" "$stage/licenses/libbacktrace-LICENSE.txt"
 [ -f "$REPO/extern/dearimgui/LICENSE.txt" ] && cp "$REPO/extern/dearimgui/LICENSE.txt" "$stage/licenses/dearimgui-LICENSE.txt"
 [ -f "$REPO/extern/glm/copying.txt" ] && cp "$REPO/extern/glm/copying.txt" "$stage/licenses/glm-copying.txt"
