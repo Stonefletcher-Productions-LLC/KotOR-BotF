@@ -1,13 +1,13 @@
 {
   "schemaVersion": 1,
   "repository": "Stonefletcher-Productions-LLC/KotOR-BotF",
-  "generatedAt": "2026-12-03T23:13:44.844Z",
-  "source": "GitHub Actions snapshot",
+  "generatedAt": "2026-12-03T23:22:06.457Z",
+  "source": "Authenticated GitHub snapshot",
   "baselineAccepted": false,
   "acceptedRevision": null,
   "acceptedManifest": null,
-  "evidenceUpdatedAt": "2026-12-03T21:37:54.712Z",
-  "summary": "Windows is ready for scoped campaign playtests. The early Endar Spire opening passed through Starboard, and two PCs passed the earned Dantooine courtyard-to-Hawk replay, save/reload and departure. Full campaign and mod validation, cross-household internet play, and installer acceptance are pending. Four-character co-op works in the draft hideout scenario and needs a port to current main.",
+  "evidenceUpdatedAt": "2026-12-03T23:21:56.106Z",
+  "summary": "The Windows installer prerelease is public. The early Endar Spire opening passed through Starboard, and two PCs passed the earned Dantooine courtyard-to-Hawk replay, save/reload and departure. Full campaign and mod validation, cross-household internet play, and final release acceptance remain open.",
   "gates": [
     {
       "id": "tutorial",
@@ -96,10 +96,16 @@
         7,
         39
       ],
-      "detail": "The Windows tester ZIP passed checks on both PCs, and a Linux package smoke passed. PR #44 merged opt-in join-code configuration for Windows playtest ZIPs and passed native CI. Shared service provisioning, fresh installer validation and public release acceptance remain open."
+      "detail": "Windows installer v0.1.0 is public as a prerelease. A clean English Steam replay completed 203 installation steps and verified all 21,398 resources. The installer build passed a localhost opening join and isolated verification and repair tests. Final release acceptance and an independent two-PC installer replay remain open."
     }
   ],
   "receipts": [
+    {
+      "title": "Public Windows playtest installer v0.1.0",
+      "issue": 7,
+      "state": "verified",
+      "detail": "The corrected clean Steam replay completed 203 steps without interruption and matched 21,398 resources. The packaged verifier, repair, prerequisite pause and resume, and local Endar Spire co-op join passed. The public prerelease bundles engine 3c01c1889. This is Windows install qualification and localhost evidence."
+    },
     {
       "title": "Natural courtyard return and earned Hawk banter over Ethernet",
       "issue": 41,

@@ -10,8 +10,14 @@ Guests watch until the party has an eligible companion for them to control.
 - Each player needs an installed copy of KotOR 1, the same mods and options,
   and the same Bonds of the Force build. Follow the
   [KotOR 1 mod guide](https://kotor.neocities.org/modding/mod_builds/).
-- Use the same Windows test build on every PC. The installer is nearing
-  completion. To build locally, see [Building](BUILDING.md).
+- Download the [Windows playtest installer](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/releases/tag/installer-v0.1.0).
+  Extract the ZIP, run **Bonds of the Force Installer.exe**, and choose
+  **Set up and launch**. The installer uses a clean English Steam copy and
+  prepares a separate modded game copy. If it prompts for a manual download,
+  get the named file from its original source, then resume setup. Use
+  **Advanced** to verify or repair an existing setup.
+- Use the same playtest build on every PC. Installer v0.1.0 bundles engine
+  revision `3c01c1889`. To test newer changes, see [Building](BUILDING.md).
 - Copy the save you plan to test and keep a separate campaign slot. The first
   file verification can take several minutes on a large mod install.
 
