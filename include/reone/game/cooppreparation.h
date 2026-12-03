@@ -36,13 +36,23 @@ class CoopPreparation {
 public:
     using Progress = std::function<bool(uint64_t)>;
     using Task = std::function<CoopPreparedFiles(const Progress &)>;
+    using FileVerified = std::function<void()>;
+    using FileTrackingTask = std::function<CoopPreparedFiles(const Progress &, const FileVerified &)>;
 
     explicit CoopPreparation(Task task) :
+        CoopPreparation([task = std::move(task)](const Progress &progress, const FileVerified &) {
+            return task(progress);
+        }) {
+    }
+
+    explicit CoopPreparation(FileTrackingTask task) :
         _worker([this, task = std::move(task)]() {
             try {
                 _result = task([this](uint64_t bytes) {
                     _bytes.fetch_add(bytes, std::memory_order_relaxed);
                     return !_cancelled.load(std::memory_order_relaxed);
+                }, [this]() {
+                    _filesVerified.fetch_add(1, std::memory_order_relaxed);
                 });
             } catch (const std::exception &e) {
                 _result.error = e.what();
@@ -68,6 +78,7 @@ public:
     bool cancelled() const { return _cancelled.load(std::memory_order_relaxed); }
     bool ready() const { return _ready.load(std::memory_order_acquire); }
     uint64_t bytes() const { return _bytes.load(std::memory_order_relaxed); }
+    uint64_t filesVerified() const { return _filesVerified.load(std::memory_order_relaxed); }
 
     /** Main-thread poll: never waits for unfinished hashing. */
     std::optional<CoopPreparedFiles> take() {
@@ -90,6 +101,7 @@ private:
     std::atomic<bool> _cancelled {false};
     std::atomic<bool> _ready {false};
     std::atomic<uint64_t> _bytes {0};
+    std::atomic<uint64_t> _filesVerified {0};
     CoopPreparedFiles _result;
     bool _taken {false};
     std::thread _worker;

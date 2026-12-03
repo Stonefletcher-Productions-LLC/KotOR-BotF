@@ -258,7 +258,8 @@ bool Game::beginCoopSession(const CoopLaunch &launch, std::string &error) {
         // Only path values cross the thread boundary. Resource caches, Game,
         // transport setup and all session callbacks stay on the main thread.
         _coopPreparation = std::make_shared<CoopPreparation>(
-            [gamePath, k2Path, executablePath, k1CachePath, k2CachePath](const CoopPreparation::Progress &progress) {
+            [gamePath, k2Path, executablePath, k1CachePath, k2CachePath](const CoopPreparation::Progress &progress,
+                                                                    const CoopPreparation::FileVerified &fileVerified) {
                 CoopPreparedFiles result;
                 auto executableHash = net::hashFile(executablePath, progress);
                 if (!progress(0)) {
@@ -273,7 +274,7 @@ bool Game::beginCoopSession(const CoopLaunch &launch, std::string &error) {
                 std::snprintf(build, sizeof(build), "reone-coop/p%u/%016llx", static_cast<unsigned>(net::kProtocolVersion),
                               static_cast<unsigned long long>(executableHash));
                 result.build = build;
-                result.k1 = net::fingerprintInstall(gamePath, progress, k1CachePath);
+                result.k1 = net::fingerprintInstall(gamePath, progress, k1CachePath, fileVerified);
                 if (!progress(0)) {
                     result.cancelled = true;
                     return result;
@@ -283,7 +284,7 @@ bool Game::beginCoopSession(const CoopLaunch &launch, std::string &error) {
                     return result;
                 }
                 if (!k2Path.empty()) {
-                    result.k2 = net::fingerprintInstall(k2Path, progress, k2CachePath);
+                    result.k2 = net::fingerprintInstall(k2Path, progress, k2CachePath, fileVerified);
                     if (!progress(0)) {
                         result.cancelled = true;
                         return result;
@@ -313,8 +314,9 @@ std::string Game::coopPreparationText() const {
     if (_coopPreparation->cancelled()) {
         return "Cancelling file verification...";
     }
-    return "Verifying installed game files... " + std::to_string(_coopPreparation->bytes() / (1024 * 1024)) +
-           " MiB read. You can cancel; no connection is open yet.";
+    return "Verifying installed game files... " + std::to_string(_coopPreparation->filesVerified()) +
+           " files checked, " + std::to_string(_coopPreparation->bytes() / (1024 * 1024)) +
+           " MiB read. You can cancel before connecting.";
 }
 
 void Game::pollCoopPreparation() {
@@ -457,6 +459,7 @@ void Game::initCoopConsole() {
             if (_coopPreparation) {
                 status["state"] = _coopPreparation->cancelled() ? "cancelling" : "preparing";
                 status["bytesHashed"] = _coopPreparation->bytes();
+                status["filesVerified"] = _coopPreparation->filesVerified();
                 status["progress"] = coopPreparationText();
             } else if (!_coopPreparationError.empty()) {
                 status["state"] = "failed";

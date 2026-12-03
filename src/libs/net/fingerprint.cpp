@@ -329,7 +329,8 @@ uint64_t hashFile(const std::filesystem::path &path, const FingerprintProgress &
 
 Fingerprint fingerprintInstall(const std::filesystem::path &gamePath,
                                const FingerprintProgress &progress,
-                               const std::filesystem::path &cachePath) {
+                               const std::filesystem::path &cachePath,
+                               const FingerprintFileVerified &fileVerified) {
     Fingerprint result;
     // The wire field keeps its historical name, but covers installed resource
     // bytes, not just module names/sizes. Equal-sized script edits and Override
@@ -362,6 +363,9 @@ Fingerprint fingerprintInstall(const std::filesystem::path &gamePath,
                 const auto after = fileStamp(path);
                 if (!after || !(*before == *after)) return 0;
                 nextCache.emplace(cacheKey, it->second);
+                if (fileVerified) {
+                    fileVerified();
+                }
                 return it->second.digest;
             }
         }
@@ -377,6 +381,9 @@ Fingerprint fingerprintInstall(const std::filesystem::path &gamePath,
         if (digest != 0 && safeToCache && after && after->cacheable) {
             nextCache.emplace(cacheKey, CachedFileDigest {*after, digest});
             cacheDirty = true;
+        }
+        if (digest && fileVerified) {
+            fileVerified();
         }
         return digest;
     };
