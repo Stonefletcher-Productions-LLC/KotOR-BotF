@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "repository": "stonefletcher/KotOR-BotF",
-  "generatedAt": "2026-12-03T14:25:12.063Z",
+  "generatedAt": "2026-12-03T14:35:24.457Z",
   "source": "Authenticated GitHub snapshot",
   "baselineAccepted": false,
   "acceptedRevision": null,
@@ -89,6 +89,12 @@
     }
   ],
   "receipts": [
+    {
+      "title": "Packaged Windows playtest with hardened fingerprint cache",
+      "issue": 20,
+      "state": "verified",
+      "detail": "Packaged engine da6c2409a joined SF-NODE-01 over Ethernet with matching fingerprints and 46/46 replicas. Cold launch joined at 541.159 seconds and warm launch at 6.048 seconds. Guest movement replicated, with zero dropped snapshots or violations. Node native suite passed 4,145 tests, with 12 skipped and zero failures."
+    },
     {
       "title": "Three-player recruitment and companion scarcity on SF-NODE-01",
       "issue": 25,
@@ -613,7 +619,7 @@
         "area:network",
         "status:in-progress"
       ],
-      "updatedAt": "2026-12-03T14:22:27Z",
+      "updatedAt": "2026-12-03T14:35:23Z",
       "closedAt": null,
       "checklist": null
     },
