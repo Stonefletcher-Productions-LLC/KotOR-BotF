@@ -3234,6 +3234,8 @@ private:
     /** The closing credits, while they are up. */
     std::unique_ptr<CreditsGUI> _credits;
     TemporaryDeathRecovery _temporaryDeathRecovery;
+    /** Hostile seen by this session's latest downed-member recovery scan. */
+    uint32_t _recoveryHeldBy {script::kObjectInvalid};
     bool _gameOver {false};
     bool _endGamePending {false};
     /**

@@ -201,10 +201,6 @@ namespace reone {
 
 namespace game {
 
-// Harness diagnostic (dumpstate recoveryHeldBy): the hostile whose sight of a party member held the last
-// downed-member recovery scan back, or kObjectInvalid.
-uint32_t g_recoveryHeldBy = script::kObjectInvalid;
-
 Game::Game(
     resource::GameID gameId,
     std::filesystem::path path,
@@ -3356,6 +3352,7 @@ bool Game::loadPreparedModule(
 }
 
 void Game::retireActiveModuleRuntime() {
+    _recoveryHeldBy = script::kObjectInvalid;
     _globalFade.invalidateModule();
     _fadeArrival.reset();
     _fadeArrivalModule.reset();
@@ -3571,6 +3568,7 @@ void Game::retireRuntimeSession() {
 
 void Game::resetGame() {
     _temporaryDeathRecovery.reset(static_cast<std::uint32_t>(_services.system.clock.millis()));
+    _recoveryHeldBy = script::kObjectInvalid;
     _gameOver = false;
     _endGamePending = false;
     _endGameDelay = 0.0f;
@@ -4897,11 +4895,11 @@ void Game::updateTemporaryDeath() {
                         return member.creature && creature->perception().seen.count(member.creature->id()) != 0;
                     });
                 if (seesMember) {
-                    g_recoveryHeldBy = creature->id();
+                    _recoveryHeldBy = creature->id();
                     return true;
                 }
             }
-            g_recoveryHeldBy = script::kObjectInvalid;
+            _recoveryHeldBy = script::kObjectInvalid;
             return false;
         });
     if (!recover) {

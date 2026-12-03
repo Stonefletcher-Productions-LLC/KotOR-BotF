@@ -1,8 +1,9 @@
 # Upstream integration #42
 
 This isolated integration starts at Bonds `041c80288` and merges
-McChaffeeFAF/reone `coop/next` at `63574680c`. It does not include the later,
-independently developed fingerprint-cache hardening from issue #20.
+McChaffeeFAF/reone `coop/next` at `63574680c`. The initial merge checkpoint excludes the later, independently developed
+fingerprint-cache hardening from issue #20; the combined candidate below
+adds that migration history.
 
 ## Conflict decisions
 
@@ -36,8 +37,39 @@ below after the candidate is linked.
 - engine.exe SHA256: `66573ca4f6f8ce87e5f4e6066071e542c71f3190414c4f1f186ba989f623f64f`.
 - tests.exe SHA256: `43d6aca7bdc763b6cbb7a36f5936f2cffff2545b832c983422fdd2bf93003fb0`.
 
-The historical shuffled seeds, Linux CI, and an installed multiplayer campaign
-transition are not covered by this checkpoint. The known cross-Game recovery
+The initial checkpoint also passed the full native suite with shuffled seeds
+78063 and 78064: each 4,149 passed and 12 skipped (250.012 and 225.529 seconds).
+The focused subset, including both scripted-exit regressions, passed 22 tests
+across three repeats starting at seed 78063. Linux CI and an installed multiplayer
+campaign transition are not covered by this checkpoint. The known cross-Game recovery
 state leak and VFX fixture lifetime fix are being integrated separately from
 the migration branch; its later validation must be attributed to that combined
 revision. No native test result is evidence of full modded campaign acceptance.
+
+## Combined migration candidate
+
+A normal merge of migration `3b7f76f5c44693e18f132bf70189433d7048876d`
+into the upstream integration applied cleanly, with no conflict resolutions.
+It includes durable fingerprint-cache invalidation, LAN launcher instructions,
+per-Game recovery diagnostics/reset, the VFX fixture lifetime correction, and
+bounded verbose CI test logging. The final recovery test's JSON integer-type
+assertion is explicitly validated as part of this combined build.
+
+Combined Release engine, tests, shaderpack and texgen builds passed.
+
+- Recovery/golden/VFX and the new per-Game diagnostics lifecycle: **4 passed**
+  across **2 shuffled repeats**, starting at seed 1.
+- TXI, forced/cancel picker, cache lifecycle, module reload, fingerprints and
+  scripted exits: **27 passed, 1 filesystem skip** across **2 shuffled repeats**,
+  starting at seed 78063.
+- Full native suite: **4,163 total; 4,151 passed, 12 skipped, 0 failed**
+  (115.443 seconds).
+- Receipts in the sibling build directory: `combined-recovery-vfx.json`,
+  `combined-focused.json`, and `combined-full.json`.
+
+Linux CI and an installed multiplayer campaign transition remain separate
+acceptance gates. These Windows results do not close the full-campaign gate.
+
+- Combined engine.exe SHA256: `935dabfb44188a76e52583d48c0e4950f29b7ea949182ef141c08d4cd6475fcb`.
+
+- Combined tests.exe SHA256: `e101055c3fa44bef2f133fcfdf75dbf78969ae816d7e5b0335550292ba421215`.

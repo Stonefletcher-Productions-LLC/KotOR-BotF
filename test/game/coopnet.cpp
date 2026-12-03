@@ -2101,7 +2101,8 @@ TEST_F(CoopSessionTest, an_upstream_visual_goes_to_guests_with_its_source_durati
     auto batches = _client.take<net::EventBatch>(net::MessageType::Events);
     ASSERT_EQ(1u, batches.size());
     ASSERT_EQ(1u, batches[0].events.size());
-    const auto &event = batches[0].events[0];
+    // The next receive replaces batches; keep this event alive for the end-handle check.
+    const auto event = batches[0].events[0];
     EXPECT_EQ(net::EventKind::VfxApply, event.kind);
     EXPECT_EQ(2038u, event.row);
     EXPECT_NE(0u, event.a);

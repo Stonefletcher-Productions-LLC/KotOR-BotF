@@ -73,8 +73,6 @@ namespace reone {
 
 namespace game {
 
-extern uint32_t g_recoveryHeldBy;
-
 static constexpr float kDefaultDumpRadius = 15.0f;
 
 // Boost.JSON prints doubles in exponent form (1.5E0). Drivers read this line
@@ -907,7 +905,7 @@ std::string Game::dumpStateJson(float radius) const {
     music["roomAmbientScale"] = _areaMusic.roomAmbientScale();
     root["music"] = std::move(music);
     // The hostile that held a downed member's recovery back at the last scan (it sees a party member), or null.
-    root["recoveryHeldBy"] = g_recoveryHeldBy == script::kObjectInvalid ? json::value(nullptr) : json::value(g_recoveryHeldBy);
+    root["recoveryHeldBy"] = _recoveryHeldBy == script::kObjectInvalid ? json::value(nullptr) : json::value(_recoveryHeldBy);
     if (_coop) {
         // The traps and mines the host's party sees, which every guest draws.
         json::array traps;

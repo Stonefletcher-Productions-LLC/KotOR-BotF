@@ -71,4 +71,4 @@ runs:
     - name: Run tests
       shell: bash
       working-directory: ${{github.workspace}}/build
-      run: ctest -VV -C Release
+      run: ctest --output-on-failure -C Release
