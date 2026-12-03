@@ -3423,6 +3423,7 @@ TEST_F(CoopNetTest, paired_guest_tab_requests_a_switch_from_the_host) {
     _engine.options().graphics.headless = true;
     CoopConfig config;
     config.role = CoopRole::Client;
+    config.mode.clear(); // Direct join adopts the host's mode unless the guest requests one.
     config.playerName = "PairTabTest";
     auto session = std::make_shared<CoopSession>(*_game, config, std::move(client));
     _game->setCoopSession(session);
@@ -3434,8 +3435,10 @@ TEST_F(CoopNetTest, paired_guest_tab_requests_a_switch_from_the_host) {
     welcome.mode = "paired";
     peer.send(welcome);
     session->pollNetwork();
+    ASSERT_TRUE(session->pairedMode());
     constexpr uint32_t kGuestId = 7000;
     TestCoopSession::receiveSlotInLoadedModule(*session, {net::SlotStatus::Guest, -1, kGuestId, "coop_guest_1"});
+    ASSERT_EQ(kGuestId, session->controlledHostId());
 
     const auto tab = input::Event::newKeyDown({true, input::KeyCode::Tab, 0, false});
     EXPECT_TRUE(_game->handle(tab));
