@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "repository": "stonefletcher/KotOR-BotF",
-  "generatedAt": "2026-12-03T01:16:08.381Z",
+  "generatedAt": "2026-12-03T01:16:58.715Z",
   "source": "GitHub Actions snapshot",
   "baselineAccepted": false,
   "acceptedRevision": null,
@@ -643,9 +643,76 @@
       "title": "Assign two actors per player with authoritative switching",
       "state": "open",
       "url": "https://github.com/stonefletcher/KotOR-BotF/issues/27",
-      "labels": [],
+      "labels": [
+        "enhancement"
+      ],
       "updatedAt": "2026-12-03T01:16:08Z",
       "closedAt": null,
+      "checklist": null
+    },
+    {
+      "number": 28,
+      "title": "Preserve campaign party assignments across sessions and player-count changes",
+      "state": "open",
+      "url": "https://github.com/stonefletcher/KotOR-BotF/issues/28",
+      "labels": [
+        "enhancement"
+      ],
+      "updatedAt": "2026-12-03T01:16:15Z",
+      "closedAt": null,
+      "checklist": null
+    },
+    {
+      "number": 29,
+      "title": "Validate both party layouts against quests, combat and the installed mods",
+      "state": "open",
+      "url": "https://github.com/stonefletcher/KotOR-BotF/issues/29",
+      "labels": [
+        "enhancement"
+      ],
+      "updatedAt": "2026-12-03T01:16:26Z",
+      "closedAt": null,
+      "checklist": null
+    },
+    {
+      "number": 30,
+      "title": "Preserve companion ownership through Taris hideout and Ebon Hawk visits",
+      "state": "open",
+      "url": "https://github.com/stonefletcher/KotOR-BotF/issues/30",
+      "labels": [
+        "enhancement",
+        "status:in-progress",
+        "type:validation"
+      ],
+      "updatedAt": "2026-12-03T01:16:36Z",
+      "closedAt": null,
+      "checklist": {
+        "done": 14,
+        "total": 16
+      }
+    },
+    {
+      "number": 31,
+      "title": "Guest shows previous companion during opening movie after new game",
+      "state": "closed",
+      "url": "https://github.com/stonefletcher/KotOR-BotF/issues/31",
+      "labels": [
+        "bug"
+      ],
+      "updatedAt": "2026-12-03T01:16:44Z",
+      "closedAt": "2026-12-02T15:48:56Z",
+      "checklist": null
+    },
+    {
+      "number": 32,
+      "title": "Guest conversation-trigger regression fails in shuffled native test runs",
+      "state": "closed",
+      "url": "https://github.com/stonefletcher/KotOR-BotF/issues/32",
+      "labels": [
+        "bug"
+      ],
+      "updatedAt": "2026-12-03T01:16:54Z",
+      "closedAt": "2026-12-02T14:55:49Z",
       "checklist": null
     },
     {
