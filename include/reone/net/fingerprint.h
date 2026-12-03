@@ -39,6 +39,8 @@ using FingerprintProgress = std::function<bool(uint64_t)>;
  * external cache file keyed by normalized install path, relative resource key,
  * file size, write/change timestamps and stable volume/file identity (NTFS or
  * supported POSIX stat metadata). Unsupported filesystems are always hashed.
+ * Windows holds a read handle excluding writers/deletion across cache lookup
+ * and hashing. An already-open writer makes the fingerprint absent.
  * Recent changes skip reuse, and metadata must remain stable across hashing. Ambiguity checks, case-collision checks, and the
  * final tree digest always run fresh, and \p gamePath is never written to.
  */

@@ -11,6 +11,13 @@
 #include <chrono>
 #include <thread>
 
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
+
 #include "reone/net/bytes.h"
 #include "reone/net/fingerprint.h"
 #include "reone/net/joincode.h"
@@ -1143,27 +1150,92 @@ TEST(NetFingerprint, changing_file_during_hash_is_not_published) {
     { std::ofstream out(key, std::ios::binary); out << std::string(131072, 'A'); }
     { std::ofstream out(game / "dialog.tlk"); out << "tlk"; }
     const auto originalTime = std::filesystem::last_write_time(key);
-    bool changed = false;
+    const auto original = fingerprintInstall(game);
+    bool attempted = false;
+    bool wrote = false;
     const auto result = fingerprintInstall(game, [&](uint64_t bytes) {
-        if (bytes && !changed) {
-            changed = true;
-            // Alter the unread half while preserving length and last-write time.
-            // A digest assembled during this change must not be published.
+        if (bytes && !attempted) {
+            attempted = true;
             {
                 std::fstream out(key, std::ios::in | std::ios::out | std::ios::binary);
-                out.seekp(65536);
-                out << std::string(65536, 'B');
+                if (out) {
+                    out.seekp(65536);
+                    out << std::string(65536, 'B');
+                    out.flush();
+                    wrote = out.good();
+                }
             }
+#ifdef _WIN32
+            // The locked read must deny both a writer and an atomic replacement.
+            EXPECT_FALSE(wrote);
+            HANDLE writer = CreateFileW(key.c_str(), GENERIC_WRITE,
+                                       FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                       nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+            const DWORD openError = GetLastError();
+            EXPECT_EQ(INVALID_HANDLE_VALUE, writer);
+            if (writer != INVALID_HANDLE_VALUE) CloseHandle(writer);
+            EXPECT_EQ(ERROR_SHARING_VIOLATION, openError);
+            EXPECT_FALSE(DeleteFileW(key.c_str()));
+            EXPECT_EQ(ERROR_SHARING_VIOLATION, GetLastError());
+#else
+            EXPECT_TRUE(wrote);
             std::filesystem::last_write_time(key, originalTime);
+#endif
         }
         return true;
     }, cache);
-    EXPECT_TRUE(changed);
+    EXPECT_TRUE(attempted);
+#ifdef _WIN32
+    EXPECT_TRUE(result.present);
+    EXPECT_EQ(original, result) << "a denied write must leave the complete original digest";
+    EXPECT_EQ(std::string(131072, 'A'), [&] {
+        std::ifstream in(key, std::ios::binary);
+        return std::string(std::istreambuf_iterator<char>(in), {});
+    }());
+#else
     EXPECT_FALSE(result.present);
     EXPECT_FALSE(std::filesystem::exists(cache));
+#endif
     EXPECT_TRUE(fingerprintInstall(game).present);
     std::filesystem::remove_all(root);
 }
+
+#ifdef _WIN32
+TEST(NetFingerprint, active_writer_blocks_cache_reuse_and_cancellation_releases_read_handle) {
+    const auto root = std::filesystem::temp_directory_path() / "reone_coop_fingerprint_writer";
+    std::filesystem::remove_all(root);
+    std::filesystem::create_directories(root / "game");
+    const auto game = root / "game";
+    const auto key = game / "chitin.key";
+    const auto cache = root / "digest.cache";
+    { std::ofstream out(key); out << std::string(131072, 'A'); }
+    { std::ofstream out(game / "dialog.tlk"); out << "tlk"; }
+    std::this_thread::sleep_for(std::chrono::milliseconds(3100));
+    const auto original = fingerprintInstall(game, {}, cache);
+    ASSERT_TRUE(original.present);
+    HANDLE writer = CreateFileW(key.c_str(), GENERIC_WRITE,
+                               FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                               nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    ASSERT_NE(INVALID_HANDLE_VALUE, writer);
+    EXPECT_FALSE(fingerprintInstall(game, {}, cache).present);
+    EXPECT_EQ(0u, hashFile(key));
+    CloseHandle(writer);
+    EXPECT_EQ(original, fingerprintInstall(game, {}, cache));
+    bool cancelled = false;
+    EXPECT_EQ(0u, hashFile(key, [&](uint64_t bytes) {
+        if (bytes) { cancelled = true; return false; }
+        return true;
+    }));
+    EXPECT_TRUE(cancelled);
+    // A cancelled hash must not leave its exclusive read-sharing handle open.
+    writer = CreateFileW(key.c_str(), GENERIC_WRITE,
+                         FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                         nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    ASSERT_NE(INVALID_HANDLE_VALUE, writer);
+    CloseHandle(writer);
+    std::filesystem::remove_all(root);
+}
+#endif
 
 TEST(NetFingerprint, installs_of_other_languages_are_compatible_but_flag_the_tlk) {
     Fingerprint en;
