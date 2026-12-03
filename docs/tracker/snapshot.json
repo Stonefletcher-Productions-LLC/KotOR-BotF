@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "repository": "stonefletcher/KotOR-BotF",
-  "generatedAt": "2026-12-03T15:13:22.493Z",
+  "generatedAt": "2026-12-03T15:18:22.764Z",
   "source": "Authenticated GitHub snapshot",
   "baselineAccepted": false,
   "acceptedRevision": null,
@@ -89,6 +89,12 @@
     }
   ],
   "receipts": [
+    {
+      "title": "Combined Windows migration build and tester package",
+      "issue": 42,
+      "state": "verified",
+      "detail": "Revision e91578834 combines the newer engine, preserved-timestamp fingerprint invalidation and recovery-state isolation. Windows passed 4,151 tests, with 12 skipped and zero failures. The private tester archive passed extracted executable and license checks. Combined CI and an installed node replay are in progress."
+    },
     {
       "title": "Newer upstream merge passed the Windows native suite",
       "issue": 42,
@@ -908,7 +914,7 @@
       "state": "open",
       "url": "https://github.com/stonefletcher/KotOR-BotF/issues/42",
       "labels": [],
-      "updatedAt": "2026-12-03T14:59:09Z",
+      "updatedAt": "2026-12-03T15:17:20Z",
       "closedAt": null,
       "checklist": {
         "done": 0,
