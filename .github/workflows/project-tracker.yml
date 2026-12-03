@@ -2,9 +2,12 @@ name: Co-op progress tracker
 
 on:
   workflow_dispatch:
+  schedule:
+    - cron: '17 11 * * *'
   push:
     branches: [main, codex/stable-coop-baseline]
     paths:
+      - 'README.md'
       - 'docs/tracker/**'
       - 'docs/assets/coop-status.svg'
       - 'docs/dev/coop-baseline-validation.md'
@@ -48,7 +51,7 @@ jobs:
 
 
   update-readme-image:
-    if: github.event_name == 'issues' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+    if: github.event_name == 'issues' || github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
     permissions:
       contents: write
