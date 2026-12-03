@@ -26,6 +26,26 @@ Play *Star Wars: Knights of the Old Republic* with friends. One of you plays the
 
 Our recorded setup has **200 installation steps**, including patches and optional choices. We checked that **21,398 game resource files** matched across the source installation and both test copies. On that setup, two guests moved Carth and Canderous independently, saw one another move, and kept their assignments after the host saved and reloaded. Other combinations of mods and the rest of the campaign still need playtesting. [Tested setup and known gaps](docs/dev/mod-compatibility.md)
 
+## Gameplay screenshots
+
+Captured in the Windows development build of Bonds of the Force with the KOTOR Community Patch 1.10.0 and the rest of our test mod setup. The Endar Spire shot uses a later-game character to show lightsaber combat aboard the ship.
+
+[![A blue lightsaber arcs toward a Sith trooper in a bright starship corridor.](docs/assets/screenshots/endar-spire.webp)](docs/assets/screenshots/endar-spire.webp)
+
+**Endar Spire.** Lightsaber combat in the Starboard Section.
+
+[![Three party members stand among weathered stones in the golden grasslands of Dantooine.](docs/assets/screenshots/dantooine.webp)](docs/assets/screenshots/dantooine.webp)
+
+**Dantooine.** The party explores the Matale Grounds.
+
+[![Sith troopers and civilians face one another in a blue-lit Upper City passage.](docs/assets/screenshots/taris.webp)](docs/assets/screenshots/taris.webp)
+
+**Taris.** A Sith patrol stops civilians in the Upper City.
+
+[![Carth stands beside the cockpit controls with a sunset visible through the Ebon Hawk windows.](docs/assets/screenshots/ebon-hawk.webp)](docs/assets/screenshots/ebon-hawk.webp)
+
+**Ebon Hawk.** Carth in the cockpit at sunset.
+
 ## Start a campaign test
 
 1. **Prepare each computer.** Each player needs their own installed PC copy of KotOR 1, the same mods and options, and the same Bonds of the Force engine build. This fork currently ships as development source. [Build instructions](docs/BUILDING.md)
