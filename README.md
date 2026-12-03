@@ -6,6 +6,8 @@ Play *Star Wars: Knights of the Old Republic* with friends. One of you plays the
 
 **Development alpha for PC.** Three players have shared a modded Dantooine save in local testing. In a separate two-PC LAN test, a guest joined that area and moved Canderous on the host. A full campaign across separate computers is still being tested. [See current progress](#current-development-and-progress).
 
+**[Progress card](#current-development-and-progress) ? [Interactive tracker downloads](https://github.com/stonefletcher/KotOR-BotF/actions/workflows/project-tracker.yml) ? [Campaign roadmap](https://github.com/stonefletcher/KotOR-BotF/issues/1)**
+
 ## Who plays whom?
 
 ![Party layouts. Today: the host plays the protagonist and up to two guests play one recruited companion each. Planned for two players: each person controls a pair.](docs/assets/party-lineup.svg)
@@ -37,17 +39,13 @@ If a join fails, first check that the host has finished preparing, then compare 
 
 ## Current development and progress
 
-[![Campaign progress by gameplay area, with dated test evidence and GitHub issue counts. Select the image for the work queue.](docs/assets/coop-status.svg)](https://github.com/stonefletcher/KotOR-BotF/issues/1)
+[![Bonds of the Force campaign readiness and GitHub issue counts](docs/assets/coop-status.svg)](https://github.com/stonefletcher/KotOR-BotF/blob/main/docs/assets/coop-status.svg)
+
+**[Open the tracker downloads](https://github.com/stonefletcher/KotOR-BotF/actions/workflows/project-tracker.yml)**. Open the newest successful run, download **coop-progress-tracker** while signed in, then extract and open **index.html**. For the live work queue, see the [campaign roadmap](https://github.com/stonefletcher/KotOR-BotF/issues/1). GitHub Actions refreshes the card after tracked issue changes and checks for updates daily.
 
 Two players tested the first Dantooine Star Map over Ethernet. On the migration build, they continued from that campaign save through the Jedi Enclave and boarded the Ebon Hawk. Both saw Canderous and Bastila's conversation. The guest watched while the scene controlled Canderous and regained him automatically afterward. [Campaign test record](https://github.com/stonefletcher/KotOR-BotF/issues/30)
 
-For the current playtest results and remaining campaign checks, open the [baseline tracker](https://github.com/stonefletcher/KotOR-BotF/issues/1). For the interactive tracker, open the latest successful [tracker run](https://github.com/stonefletcher/KotOR-BotF/actions/workflows/project-tracker.yml), download the **coop-progress-tracker** artifact while signed in to GitHub, and open the extracted **index.html**. The [party design](docs/dev/campaign-party-design.md) covers companion ownership, saves, dialogue, and the planned four-character party.
-
-The campaign engine uses McChaffeeFAF/reone's modawan-based `coop/next`
-through `63574680c`. The combined protocol 21 build passed 4,151 native tests
-on both Windows PCs and replayed the earned Dantooine-to-Hawk sequence on
-physical Ethernet. [Lineage and downstream changes](docs/dev/fork-changes.md) |
-[Integration evidence](https://github.com/stonefletcher/KotOR-BotF/issues/42)
+The latest Windows playtest candidate, `e91578834`, uses protocol 21 and is based on McChaffeeFAF/reone's modawan-based `coop/next`. Both Windows PCs passed 4,151 native tests, and the same package passed the physical Ethernet Enclave-to-Hawk replay. The migrated engine is the current development base. [Migration and CI status](https://github.com/stonefletcher/KotOR-BotF/issues/42) ? [Party design](docs/dev/campaign-party-design.md)
 
 ## Credits
 
