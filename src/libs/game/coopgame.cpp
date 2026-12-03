@@ -237,10 +237,16 @@ bool Game::beginCoopSession(const CoopLaunch &launch, std::string &error) {
         // The initialized resource service is authoritative. A configured K2
         // path used only for HUD presentation must not enable gameplay parity.
         auto k2Path = coopK2GameplayPath(_services.resource.k2Merge != nullptr, options().game.k2Path);
+        // Store optional per-file fingerprint caches in the engine's working
+        // directory (never inside the player's game install directory).
+        std::error_code cwdEc;
+        auto cacheDir = std::filesystem::current_path(cwdEc);
+        auto k1CachePath = cwdEc ? std::filesystem::path {} : (cacheDir / "coop-fingerprint-k1.cache");
+        auto k2CachePath = cwdEc ? std::filesystem::path {} : (cacheDir / "coop-fingerprint-k2.cache");
         // Only path values cross the thread boundary. Resource caches, Game,
         // transport setup and all session callbacks stay on the main thread.
         _coopPreparation = std::make_shared<CoopPreparation>(
-            [gamePath, k2Path, executablePath](const CoopPreparation::Progress &progress) {
+            [gamePath, k2Path, executablePath, k1CachePath, k2CachePath](const CoopPreparation::Progress &progress) {
                 CoopPreparedFiles result;
                 auto executableHash = net::hashFile(executablePath, progress);
                 if (!progress(0)) {
@@ -255,7 +261,7 @@ bool Game::beginCoopSession(const CoopLaunch &launch, std::string &error) {
                 std::snprintf(build, sizeof(build), "reone-coop/p%u/%016llx", static_cast<unsigned>(net::kProtocolVersion),
                               static_cast<unsigned long long>(executableHash));
                 result.build = build;
-                result.k1 = net::fingerprintInstall(gamePath, progress);
+                result.k1 = net::fingerprintInstall(gamePath, progress, k1CachePath);
                 if (!progress(0)) {
                     result.cancelled = true;
                     return result;
@@ -265,7 +271,7 @@ bool Game::beginCoopSession(const CoopLaunch &launch, std::string &error) {
                     return result;
                 }
                 if (!k2Path.empty()) {
-                    result.k2 = net::fingerprintInstall(k2Path, progress);
+                    result.k2 = net::fingerprintInstall(k2Path, progress, k2CachePath);
                     if (!progress(0)) {
                         result.cancelled = true;
                         return result;

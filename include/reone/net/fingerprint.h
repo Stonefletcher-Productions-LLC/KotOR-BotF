@@ -34,8 +34,16 @@ using FingerprintProgress = std::function<bool(uint64_t)>;
  * its gameplay merge is active and rejects merge/content mismatches; a K2 path
  * used solely for HUD presentation is not gameplay input.
  * FNV is an accidental-mismatch check, not a security/authenticity guarantee.
+ *
+ * When \p cachePath is non-empty, per-file byte digests may be memoized in that
+ * external cache file keyed by normalized install path, relative resource key,
+ * file size, and last-write timestamp (skipping entries within a racy-write
+ * window of the scan start). Ambiguity checks, case-collision checks, and the
+ * final tree digest always run fresh, and \p gamePath is never written to.
  */
-Fingerprint fingerprintInstall(const std::filesystem::path &gamePath, const FingerprintProgress &progress = {});
+Fingerprint fingerprintInstall(const std::filesystem::path &gamePath,
+                               const FingerprintProgress &progress = {},
+                               const std::filesystem::path &cachePath = {});
 
 /** Hash one file's bytes; 0 when unreadable or cancelled. Polls between 64 KiB reads. */
 uint64_t hashFile(const std::filesystem::path &path, const FingerprintProgress &progress = {});

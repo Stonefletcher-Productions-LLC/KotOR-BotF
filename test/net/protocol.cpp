@@ -1043,6 +1043,56 @@ TEST(NetFingerprint, ambiguous_case_collisions_fail_closed) {
     std::filesystem::remove_all(root);
 }
 
+TEST(NetFingerprint, persistent_cache_matches_uncached_skips_rehash_and_invalidates_edits) {
+    auto root = std::filesystem::temp_directory_path() / "reone_coop_fingerprint_cache";
+    std::filesystem::remove_all(root);
+    auto game = root / "game";
+    auto cacheFile = root / "cache" / "coop-fingerprint-k1.cache";
+    std::filesystem::create_directories(game / "Override");
+    auto write = [](const std::filesystem::path &path, const std::string &text) {
+        std::ofstream out(path, std::ios::binary | std::ios::trunc);
+        out << text;
+    };
+    write(game / "chitin.key", "key-bytes-v1");
+    write(game / "dialog.tlk", "tlk-bytes-v1");
+    write(game / "Override" / "k_mod.ncs", "mod-bytes-v1");
+
+    // Backdate mtimes outside the 2-second racy-write window so entries are eligible for caching.
+    auto older = std::filesystem::file_time_type::clock::now() - std::chrono::seconds(30);
+    for (const auto &p : {game / "chitin.key", game / "dialog.tlk", game / "Override" / "k_mod.ncs"}) {
+        std::filesystem::last_write_time(p, older);
+    }
+
+    auto uncached = fingerprintInstall(game);
+    ASSERT_TRUE(uncached.present);
+
+    uint64_t coldBytes = 0;
+    auto cold = fingerprintInstall(game, [&](uint64_t b) { coldBytes += b; return true; }, cacheFile);
+    EXPECT_EQ(uncached, cold);
+    EXPECT_GT(coldBytes, 0u);
+    EXPECT_TRUE(std::filesystem::exists(cacheFile));
+    EXPECT_FALSE(std::filesystem::exists(game / "coop-fingerprint-k1.cache")) << "cache must stay outside game install";
+
+    // Second scan reuses cached digests without re-reading file bytes.
+    uint64_t warmBytes = 0;
+    auto warm = fingerprintInstall(game, [&](uint64_t b) { warmBytes += b; return true; }, cacheFile);
+    EXPECT_EQ(uncached, warm);
+    EXPECT_EQ(0u, warmBytes) << "unchanged files outside racy window should hit cache";
+
+    // Same-size edit inside the racy window must re-hash and detect the change immediately.
+    write(game / "Override" / "k_mod.ncs", "mod-bytes-v2");
+    auto edited = fingerprintInstall(game, {}, cacheFile);
+    EXPECT_NE(uncached, edited);
+    EXPECT_EQ(fingerprintInstall(game), edited);
+
+    // Corrupted cache file falls back cleanly to full hashing.
+    write(cacheFile, "corrupted-garbage\n");
+    auto recovered = fingerprintInstall(game, {}, cacheFile);
+    EXPECT_EQ(edited, recovered);
+
+    std::filesystem::remove_all(root);
+}
+
 TEST(NetFingerprint, installs_of_other_languages_are_compatible_but_flag_the_tlk) {
     Fingerprint en;
     en.present = true;
