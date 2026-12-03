@@ -1,10 +1,10 @@
 # KotOR: Bonds of the Force
 
+**Two players, four characters.** Play *Star Wars: Knights of the Old Republic* together. The host plays the protagonist, the guest creates their own character, and each player controls one recruited companion. Press **Tab** to switch within your pair.
+
+**Windows development alpha.** Paired co-op passed a scoped Taris hideout playtest on two Windows PCs. Full-campaign validation is pending. [Paired co-op draft](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/pull/61)
+
 ![Three travelers meet beside a freighter on an orbital dock overlooking a blue planet. Original cover illustration.](docs/assets/orbital-dock.png)
-
-Play *Star Wars: Knights of the Old Republic* with friends. One of you plays the protagonist and hosts the campaign. The others take control of companions you recruit along the way. When Carth joins the party, a friend can play **your save's Carth**, with his equipment, combat abilities, and place in the story.
-
-**Windows development alpha.** Try a short co-op session over LAN with matching game files and a matching build. The full campaign, play between separate households, and the Windows installer still need release validation.
 
 **[Start a playtest](#start-a-campaign-test)** ? [Gameplay screenshots](https://stonefletcher.com/#current-project) ? [Progress tracker](#current-development-and-progress) ? [Report a bug](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/new?template=playtest-bug.yml)
 
@@ -58,7 +58,7 @@ Captured in the Windows development build of Bonds of the Force with the KOTOR C
 
 ## Current development and progress
 
-[![Bonds of the Force campaign readiness and GitHub issue counts](docs/assets/coop-status.svg)](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/blob/main/docs/assets/coop-status.svg)
+[![Two players, four characters. Draft playtest status, campaign validation gates, and GitHub issue counts.](docs/assets/coop-status.svg)](docs/assets/coop-status.svg)
 
 **[Open the tracker downloads](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/actions/workflows/project-tracker.yml)**. Open the newest successful run, download **coop-progress-tracker** while signed in, then extract and open **index.html**. For the live work queue, see the [campaign roadmap](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/1). GitHub Actions refreshes the card after tracked issue changes and checks for updates daily.
 

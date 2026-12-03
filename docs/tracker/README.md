@@ -31,10 +31,9 @@ and evidence timestamps are preserved; issue closure never grants acceptance.
 
 The optional dashboard below supports searching and filtering the same data.
 
-The tracker is a self-contained, dependency-free HTML dashboard. It shows baseline
-acceptance gates including three-player control of real companions, the draft
-two-player/four-character implementation, scoped evidence and
-filterable GitHub issues. Issue closure and task checkboxes are not campaign
+The tracker is a self-contained, dependency-free HTML dashboard. It leads with
+the two-player, four-character draft and its playtest status. It also shows baseline
+acceptance gates, scoped evidence and filterable GitHub issues. Issue closure and task checkboxes are not campaign
 acceptance. There is no estimated completion percentage or delivery date.
 
 ## Open it
