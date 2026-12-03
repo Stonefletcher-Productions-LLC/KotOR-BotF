@@ -51,6 +51,8 @@ public:
 
     /** Whether the credits have run their course or were dismissed. */
     bool isFinished() const { return _finished; }
+    bool transparentBackground() const { return _transparentBackground; }
+    const std::string &musicResRef() const { return _musicResRef; }
 
 private:
     bool _transparentBackground;

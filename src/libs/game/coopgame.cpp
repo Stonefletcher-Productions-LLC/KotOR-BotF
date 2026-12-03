@@ -376,6 +376,9 @@ void Game::endCoopSession() {
         return;
     }
     bool client = _coop->isClient();
+    if (client) {
+        endCreditSequence();
+    }
     if (_coopPortMapping) {
         _coopPortMapping->stop();
     }

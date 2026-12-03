@@ -3244,6 +3244,7 @@ private:
     std::unique_ptr<DeathDisplay> _deathDisplay;
     /** The closing credits, while they are up. */
     std::unique_ptr<CreditsGUI> _credits;
+    uint32_t _creditsSequence {0};
     TemporaryDeathRecovery _temporaryDeathRecovery;
     /** Hostile seen by this session's latest downed-member recovery scan. */
     uint32_t _recoveryHeldBy {script::kObjectInvalid};
