@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "repository": "stonefletcher/KotOR-BotF",
-  "generatedAt": "2026-12-03T13:45:49.963Z",
-  "source": "GitHub Actions snapshot",
+  "generatedAt": "2026-12-03T13:52:03.312Z",
+  "source": "Authenticated GitHub snapshot",
   "baselineAccepted": false,
   "acceptedRevision": null,
   "acceptedManifest": null,
@@ -90,10 +90,22 @@
   ],
   "receipts": [
     {
+      "title": "Endar Spire recruitment and first door on the migration build",
+      "issue": 3,
+      "state": "verified",
+      "detail": "On SF-NODE-01 two v4 processes completed natural dialogue, looting, equipment and party selection. Both peers agreed on Trask?s floor position and door state. The guest opened the locked first door and stayed attached after dialogue."
+    },
+    {
+      "title": "Two guests moved distinct companions on the migration build",
+      "issue": 25,
+      "state": "verified",
+      "detail": "Three local installed-game processes on v4 loaded a Dantooine save. Guests controlled Bastila and Canderous, moved each about 3 units, and agreed with the host within 0.00005 units."
+    },
+    {
       "title": "Earned Ebon Hawk banter over physical LAN",
       "issue": 30,
       "state": "verified",
-      "detail": "On migration v4, two PCs traveled from the earned first Star Map checkpoint through the Enclave to the Hawk. Both observed wk_canbas. While the scene used Canderous, the guest spectated. Afterward the guest automatically regained actor 2262 and moved him about 1.9 units. G_Banter6 was set and K_STAR_MAP remained 10."
+      "detail": "On migration v4, two PCs traveled from the earned first Star Map checkpoint through the Enclave to the Hawk. Both observed wk_canbas. While the scene used Canderous, the guest spectated. Afterward the guest automatically regained actor 2262 and moved him about 1.9 units. G_Banter6 was set and K_STAR_MAP remained 10. Save/reload restored Canderous. After normal party selection and reconnect the guest regained Canderous and moved him 3 units on both peers."
     },
     {
       "title": "Migration trial v4 verified on physical LAN",
@@ -634,7 +646,7 @@
         "status:validation-needed",
         "type:validation"
       ],
-      "updatedAt": "2026-12-03T01:15:44Z",
+      "updatedAt": "2026-12-03T13:51:30Z",
       "closedAt": null,
       "checklist": null
     },
@@ -696,7 +708,7 @@
         "status:in-progress",
         "type:validation"
       ],
-      "updatedAt": "2026-12-03T13:42:09Z",
+      "updatedAt": "2026-12-03T13:45:54Z",
       "closedAt": null,
       "checklist": {
         "done": 15,
@@ -831,7 +843,7 @@
         "enhancement",
         "status:in-progress"
       ],
-      "updatedAt": "2026-12-03T13:45:08Z",
+      "updatedAt": "2026-12-03T13:51:32Z",
       "closedAt": null,
       "checklist": {
         "done": 6,
