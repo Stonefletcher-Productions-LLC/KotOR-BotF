@@ -1,13 +1,13 @@
 {
   "schemaVersion": 1,
   "repository": "stonefletcher/KotOR-BotF",
-  "generatedAt": "2026-12-03T13:42:21.916Z",
-  "source": "GitHub Actions snapshot",
+  "generatedAt": "2026-12-03T13:42:28.117Z",
+  "source": "Authenticated GitHub snapshot",
   "baselineAccepted": false,
   "acceptedRevision": null,
   "acceptedManifest": null,
   "evidenceUpdatedAt": "2026-12-03T00:55:00.000Z",
-  "summary": "Baseline validation covers three humans controlling the protagonist and two real companions. An isolated McChaffeeFAF/reone (4b0f05cf, p21) migration trial built cleanly, passed 4,143 local native tests on c36b773f9 and earlier SF-NODE-01 checks, fixed a modded K1 UI crash, and cleared the #41 courtyard rubble stall in local two-process testing. The p21 candidate joined over physical LAN on cold and warm launches. Natural Hawk sequence replay, full campaign, mod compatibility, internet play and three physical peers remain open. Four-character play is deferred.",
+  "summary": "Baseline validation covers three humans controlling the protagonist and two real companions. An isolated McChaffeeFAF/reone (4b0f05cf, p21) migration trial built cleanly, passed 4,143 local native tests on c36b773f9 and earlier SF-NODE-01 checks, fixed a modded K1 UI crash, and cleared the #41 courtyard rubble stall in local two-process testing. The p21 candidate joined over physical LAN on cold and warm launches. The earned Hawk banter sequence also passed over Ethernet. Full campaign, mod compatibility, internet play and three physical peers remain open. Four-character play is deferred.",
   "gates": [
     {
       "id": "tutorial",
@@ -65,7 +65,7 @@
         30,
         41
       ],
-      "detail": "Genuine checkpoint progression on v0.5.2 earned the first Dantooine Star Map with a physical guest, then hit a courtyard return blocker (#41). The isolated #40 trial (p21, not yet accepted) cleared the rubble stall on copied save 38 in local two-process testing; natural Enclave -> Hawk boarding/banter and a full Endar Spire-to-finale run remain open."
+      "detail": "Genuine checkpoint progression on v0.5.2 earned the first Dantooine Star Map with a physical guest, then hit a courtyard return blocker (#41). The isolated #40 trial (p21, not yet accepted) cleared the rubble stall on copied save 38 in local two-process testing. The physical guest subsequently reached the Hawk, observed earned banter and regained Canderous. Full campaign validation remains open."
     },
     {
       "id": "network",
@@ -89,6 +89,12 @@
     }
   ],
   "receipts": [
+    {
+      "title": "Earned Ebon Hawk banter over physical LAN",
+      "issue": 30,
+      "state": "verified",
+      "detail": "On migration v4, two PCs traveled from the earned first Star Map checkpoint through the Enclave to the Hawk. Both observed wk_canbas. While the scene used Canderous, the guest spectated. Afterward the guest automatically regained actor 2262 and moved him about 1.9 units. G_Banter6 was set and K_STAR_MAP remained 10."
+    },
     {
       "title": "Migration trial v4 verified on physical LAN",
       "issue": 40,
