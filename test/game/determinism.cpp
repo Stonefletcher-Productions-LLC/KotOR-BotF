@@ -33,6 +33,8 @@
 //   KOTOR_DETERMINISM_UPDATE=1       rewrite the golden file from this run
 // tools/cloud/determinism.sh wraps both and compares two dumps.
 
+#include "embedded.h"
+
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
 
@@ -781,8 +783,7 @@ TEST(DeterminismGolden, hashes_match_the_ones_recorded_on_linux) {
         GTEST_SKIP() << "wrote " << goldenPath();
     }
 
-    std::ifstream in(goldenPath());
-    ASSERT_TRUE(in.good()) << "no golden file at " << goldenPath() << "; run with KOTOR_DETERMINISM_UPDATE=1 to create it";
+    std::istringstream in(reone::testfixtures::determinismGolden);
     std::string line;
     std::vector<std::string> expected;
     while (std::getline(in, line)) {

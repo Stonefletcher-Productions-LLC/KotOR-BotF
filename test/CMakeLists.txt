@@ -334,7 +334,17 @@ set(TESTS_SOURCES
 list(APPEND TESTS_SOURCES ${CMAKE_SOURCE_DIR}/src/apps/engine/controlprotocol.cpp)
 list(APPEND TESTS_SOURCES ${CMAKE_SOURCE_DIR}/src/apps/engine/optionsparser.cpp)
 
+# Embed source-owned text fixtures so copied tests.exe works without a checkout.
+# Reconfigure whenever either source changes, including edits to the shader under test.
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+    "${TESTS_SOURCE_DIR}/data/determinism_golden.txt"
+    "${CMAKE_SOURCE_DIR}/glsl/f_oit_model.glsl")
+file(READ "${TESTS_SOURCE_DIR}/data/determinism_golden.txt" DETERMINISM_GOLDEN)
+file(READ "${CMAKE_SOURCE_DIR}/glsl/f_oit_model.glsl" OIT_MODEL_SHADER)
+configure_file(fixtures/embedded.h.in generated/embedded.h @ONLY)
+
 add_executable(tests ${TESTS_HEADERS} ${TESTS_SOURCES} ${CLANG_FORMAT_PATH})
+target_include_directories(tests PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
 set_target_properties(tests PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}$<$<CONFIG:Debug>:/debug>/bin)
 target_include_directories(tests PRIVATE ${GTEST_INCLUDE_DIRS})
 
