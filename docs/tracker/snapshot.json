@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "repository": "stonefletcher/KotOR-BotF",
-  "generatedAt": "2026-12-03T18:39:31.168Z",
+  "generatedAt": "2026-12-03T19:23:19.540Z",
   "source": "GitHub Actions snapshot",
   "baselineAccepted": false,
   "acceptedRevision": null,
@@ -643,7 +643,7 @@
         "area:network",
         "status:in-progress"
       ],
-      "updatedAt": "2026-12-03T15:13:20Z",
+      "updatedAt": "2026-12-03T19:15:14Z",
       "closedAt": null,
       "checklist": null
     },
@@ -863,7 +863,7 @@
         "area:network",
         "type:validation"
       ],
-      "updatedAt": "2026-12-03T18:27:10Z",
+      "updatedAt": "2026-12-03T18:52:15Z",
       "closedAt": null,
       "checklist": {
         "done": 2,
@@ -939,7 +939,17 @@
       "state": "open",
       "url": "https://github.com/stonefletcher/KotOR-BotF/issues/46",
       "labels": [],
-      "updatedAt": "2026-12-03T18:39:17Z",
+      "updatedAt": "2026-12-03T18:52:17Z",
+      "closedAt": null,
+      "checklist": null
+    },
+    {
+      "number": 49,
+      "title": "Try multiple direct routes before asking players to use Tailscale",
+      "state": "open",
+      "url": "https://github.com/stonefletcher/KotOR-BotF/issues/49",
+      "labels": [],
+      "updatedAt": "2026-12-03T19:23:06Z",
       "closedAt": null,
       "checklist": null
     }
