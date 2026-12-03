@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "repository": "stonefletcher/KotOR-BotF",
-  "generatedAt": "2026-12-03T16:08:33.754Z",
+  "generatedAt": "2026-12-03T16:57:31.141Z",
   "source": "Authenticated GitHub snapshot",
   "baselineAccepted": false,
   "acceptedRevision": null,
@@ -89,6 +89,12 @@
     }
   ],
   "receipts": [
+    {
+      "title": "Join-code campaign movement through a forced relay",
+      "issue": 38,
+      "state": "verified",
+      "detail": "Packaged 245f4be70 ran two installed K1 processes on one Windows PC with the built-in TURN relay forced. Both joined by code and the guest moved a companion about 2.57 units on the host. The relay recorded two allocations and traffic in both directions. Direct Tailscale attempts timed out on the current test infrastructure. Separate household validation remains open."
+    },
     {
       "title": "Combined migration passed the physical Ethernet campaign replay",
       "issue": 42,
@@ -688,7 +694,7 @@
         "status:validation-needed",
         "type:validation"
       ],
-      "updatedAt": "2026-12-03T14:25:10Z",
+      "updatedAt": "2026-12-03T16:57:29Z",
       "closedAt": null,
       "checklist": null
     },
@@ -700,7 +706,7 @@
       "labels": [
         "enhancement"
       ],
-      "updatedAt": "2026-12-03T01:15:52Z",
+      "updatedAt": "2026-12-03T16:48:36Z",
       "closedAt": null,
       "checklist": null
     },
@@ -857,7 +863,7 @@
         "area:network",
         "type:validation"
       ],
-      "updatedAt": "2026-12-03T01:17:39Z",
+      "updatedAt": "2026-12-03T16:57:28Z",
       "closedAt": null,
       "checklist": {
         "done": 2,
@@ -920,7 +926,7 @@
       "state": "open",
       "url": "https://github.com/stonefletcher/KotOR-BotF/issues/42",
       "labels": [],
-      "updatedAt": "2026-12-03T15:59:22Z",
+      "updatedAt": "2026-12-03T16:48:37Z",
       "closedAt": null,
       "checklist": {
         "done": 0,
