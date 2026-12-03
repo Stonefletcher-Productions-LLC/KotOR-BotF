@@ -38,7 +38,7 @@ ask_folder() {
     done
 }
 
-say "KotOR co-op test build: setup"
+say "KotOR: Bonds of the Force playtest: setup"
 k1=$(ask_folder k1)
 # KotOR II is optional: without it the game plays KotOR 1 with the KotOR look.
 say "KotOR II is optional (it adds the KotOR II look and its feats, powers and classes)."

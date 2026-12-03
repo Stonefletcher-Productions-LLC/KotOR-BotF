@@ -1,4 +1,4 @@
-KotOR co-op test build (Linux / Steam Deck)
+KotOR: Bonds of the Force playtest (Linux / Steam Deck)
 ===========================================
 
 This folder holds the game engine only. It contains no game files: it
