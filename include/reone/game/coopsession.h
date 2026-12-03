@@ -561,6 +561,13 @@ public:
     /** Client: a host id from a host id or a tag of a replicated object. */
     uint32_t resolveHostId(const std::string &idOrTag) const;
     std::shared_ptr<Object> localObjectForHost(uint32_t hostId) const;
+    struct CompanionChoice {
+        uint32_t id;
+        std::string tag;
+        std::string name;
+    };
+    /** Client: unclaimed companions visible in the host's active party. */
+    std::vector<CompanionChoice> clientCompanionChoices() const;
 
     // Harness
 

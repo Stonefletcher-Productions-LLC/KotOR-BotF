@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include <cstdint>
+
 #include "../gui.h"
 
 #include "reone/gui/textinput.h"
@@ -72,7 +74,8 @@ private:
     enum class Panel {
         Session,
         Invites,
-        Help
+        Help,
+        Companions
     };
 
     struct Controls {
@@ -97,6 +100,8 @@ private:
     std::function<void()> _onClosed;
     bool _endRequested {false};
     bool _copyInternetInvitePending {false};
+    uint32_t _companionRequest {0};
+    std::string _companionMessage;
 
     // The code box (savename popup)
     std::shared_ptr<gui::IGUI> _entryGUI;
@@ -113,6 +118,7 @@ private:
     View currentView();
     void refresh();
     void openHelp();
+    void showCompanions();
     void closePanel();
     void layout(const std::string &key, std::vector<std::pair<std::string, std::function<void()>>> buttons,
                 const std::string &back);
