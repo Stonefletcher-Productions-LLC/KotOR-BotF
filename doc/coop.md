@@ -1,44 +1,41 @@
-# Co-op play
+# Campaign co-op play
 
-This fork of reone adds online co-op. One player hosts a game. Friends join it as guests. Everyone needs their own copy of KotOR (or TSL) installed: guests load the host's module from their own install, and no game data is sent over the network.
+Bonds of the Force supports a player-hosted KotOR 1 campaign with up to three people: the host plays the protagonist, and one or two guests control actual recruited companions. Before recruitment or during a story-controlled scene, a guest may spectate until a companion is available again. Free Mode and leaderless dedicated hosting are retired. The planned two-player/four-character layout is not implemented.
 
-This page describes what the code does today. See also [engine options](engine-options.md), [the dedicated host](../docs/dedicated_host.md) and [the join-code service](../tools/coopserver/README.md).
+Each player supplies their own installed game and mods. Use the exact same engine package and matching KotOR 1 resource files on every computer. The engine checks these before connecting; it does not transfer game assets.
 
-## Modes and player count
+## Prepare a safe test folder
 
-There are two modes. The Co-op screen describes them like this:
+Extract the package into its own writable folder, outside the Steam/GOG game installation. Keep that folder at a stable path: Windows Firewall permissions apply to the executable path, and moving a package may require a new permission. The package scripts run the engine from this folder.
 
-- **Story Mode**: friends play your companions. 3 players.
-- **Free Mode**: friends bring their own characters. 8 players.
+Campaign saves live in `saves` beside `engine.exe`, not in the original game's save folder. To continue a checkpoint, copy its entire save-slot folder into this package's `saves` directory; keep the original untouched. Do not replace an existing test slot with the same directory name. New games and normal saves also stay in this separate folder. Only the host saves the campaign; retain the whole slot, including any co-op sidecar files, when backing it up or moving it to another package.
 
-A guest's character in Free Mode lives on the guest's machine.
+The host should use a separate test slot and keep a backup before trying a new build. Save compatibility across arbitrary engine revisions or with the original retail game is not established.
 
-On the host, `--coop-mode` takes `story` (the default) or `free`. A dedicated host is always Free Mode.
+## Optional KotOR II settings
 
-## Host and join from the menus
+The launcher detects an installed KotOR II automatically. Setting `k2game` enables its gameplay merge by default (`k2merge=1`), even when the selected HUD is the KotOR 1 look. Everyone must agree on whether that merge is enabled. With it enabled, all peers also need matching KotOR II gameplay content; one peer using merged gameplay and another using only KotOR 1 cannot join.
 
-The main menu has a **Co-op** button, in the slot where the Movies button used to be.
+For the tested KotOR 1-only gameplay configuration, close the launcher and game, then add or change these top-level lines in the package's `reone.cfg`, above any `[Section]` header:
 
-To host:
+```ini
+k2merge=0
+hud=k1
+```
 
-1. Click **Co-op**.
-2. Click **Host Story Mode** or **Host Free Mode**.
-3. The screen shows your join code. Give it to your friends. **Copy code** copies it. **New code** makes a new one, and the old one stops working.
-4. Click **New Game** or **Load Game** and start playing.
-5. **Stop hosting** ends the session.
+The launcher preserves `k2merge=0` when it saves settings. It may still detect or retain `k2game`; with the merge disabled that path does not enable KotOR II gameplay. Merely selecting the KotOR 1 HUD does not disable the merge. `Host.cmd` and `Join.cmd` use the same configuration. The KotOR II HUD remains an optional presentation choice when its resources are installed, but is outside this K1-only playtest setup.
 
-To join:
+## Host and join on a LAN
 
-1. Click **Co-op**, then **Join a game**.
-2. Type or paste the join code, then click **Connect**.
-3. The host may get an Accept/Decline prompt. Once accepted, you load into the host's game.
-4. **Leave the game** takes you back to the main menu.
+1. Start the package launcher or `Host.cmd` on the host. Choose **Host a co-op game** (or **Host campaign** in the game's co-op menu).
+2. Wait for the installed-file check to finish. A cold check of the large mod setup can take several minutes; a later unchanged scan can reuse its cache. Then start a new campaign or load the copied checkpoint.
+3. Share the host computer's LAN IPv4 address and UDP port, normally `27015`. In the guest launcher or `Join.cmd`, enter an address such as `192.168.1.238:27015`. The guest checks its own files before connecting.
+4. Allow `engine.exe` through Windows Firewall for the network being used. Accept each guest's request on the host; ordinary interactive hosting asks for approval by default.
+5. Guests take available companions. For an immediate three-player test, use a save with two recruited companions in the active party. During normal area transitions, respond to the ready prompt on each computer.
 
-A game that is already running also has a Co-op page in the in-game options, with **Host this game**. For a guest, that page has a **Name tags** toggle.
+Keep the host running throughout the session. If a guest cannot connect, check that the host has finished preparing, the address/port is correct, the exact executable path is allowed through the firewall, and both engine and content checks agree. Do not disable the firewall as a troubleshooting shortcut.
 
-Join codes have 8 letters and digits, for example `K7QM-4TXR`. Case and the dash do not matter.
-
-If no join-code service is set up, hosting listens on UDP port 27015 and **Join a game** takes an `ip:port` instead of a code. You then need to make that port reachable yourself.
+Join codes work only when a join-code service is configured with `coop-server`; the package does not supply a public service by default. Direct internet play additionally needs a reachable UDP port. See [the join-code service](../tools/coopserver/README.md) and [internet play validation](https://github.com/stonefletcher/KotOR-BotF/issues/38).
 
 ## Options
 
@@ -49,7 +46,7 @@ Options go on the command line (`engine --game GAME_DIR --host`) or in `reone.cf
 | `host` | 0 (off) | Host a session on this UDP port. With no number, 27015. |
 | `join` | empty | Join a session by join code (needs `coop-server`) or by `ip:port`. Cannot be combined with `host`. |
 | `coop-server` | empty | The join-code service, `host[:port]`. Default port 27200. |
-| `coop-mode` | `story` | `story` or `free`. |
+| `coop-mode` | `story` | Campaign co-op; `free` is unsupported. |
 | `coop-name` | empty | Your player name. |
 | `coop-slot` | empty | Guest: the companion tag to ask for. Empty means any. |
 | `coop-password` | empty | Host: guests must send this password. Guest: the password to send. Empty means none. |
@@ -66,42 +63,14 @@ Options go on the command line (`engine --game GAME_DIR --host`) or in `reone.cf
 | `coop-sim-loss` | 0 | Test: percent of packets dropped on send. 0 to 90. |
 | `coop-record` | empty | Write the game and co-op state once a second to this JSON-lines file, for bug reports. |
 
-## Dedicated server
+## Saves, loads and story scenes
 
-`engine --dedicated` runs a Free Mode host with no local player, no window and no audio. It is meant for a machine that stays up. It resumes from a save, autosaves, and takes admin commands (`status`, `players`, `kick`, `save`, `shutdown`) on standard input.
+The host runs the authoritative world and chooses story replies. Guests load the host's current area from their own installation and receive replicated state. A scene that starts on arrival waits for connected guests to load. Companions needed by an authored scene can be released from guest control and reacquired when eligible; a guest must not bypass that scene by moving its participant.
 
-| Option | Default | Meaning |
-|---|---|---|
-| `dedicated` | 0 | Run as a dedicated host. Cannot be combined with `join`. |
-| `host` | 27015 | The UDP port. |
-| `coop-max-players` | 8 | How many guests it takes, 1 to 8. |
-| `dedicated-save-slot` | 1000 | The save slot it resumes from and autosaves to. |
-| `dedicated-autosave` | 300 | Seconds between autosaves. 0 for none (it still saves on shutdown). |
-| `dedicated-start-module` | empty | With no save, the module a new game starts in. Empty means the game's first. |
-| `dedicated-stdin` | 1 | Read admin commands from standard input. |
+The physical LAN checkpoint test has covered the Dantooine Enclave-to-Hawk route, installed shipboard banter, automatic companion reassignment, save/reload, and normal departure. This is scoped evidence, not a full-campaign or all-mods certification. See [campaign hub records](../docs/dev/campaign-hubs.md) and the [tracker](../docs/tracker/README.md).
 
-Example:
+## Unsupported modes and remaining limits
 
-    engine --game GAME_DIR --dedicated --host 27015 --coop-max-players 6 --coop-password tableword
+`--dedicated` and `--coop-mode free` are rejected. The optional signaling/relay service does not run the campaign or replace the player host. [Dedicated-host retirement](../docs/dedicated_host.md)
 
-With `coop-server` set, a dedicated host also gets a join code. The join-code service allows at most 7 guests per game, so use 7 or fewer there. The full rules (who leads conversations with no host player, saving, exit codes) are in [docs/dedicated_host.md](../docs/dedicated_host.md).
-
-## Saves, loads and conversations
-
-- The host runs the real game. Guests are thin viewers. The host's saves hold the session, including the Free Mode loot each guest has taken.
-- Guests load the host's current module from their own install, and see the host's game once it has loaded.
-- A conversation that starts right after a module load waits until the guests have finished loading.
-- By default only the host's character starts scripted conversations and cutscenes. Change this with `coop-host-only-scenes`.
-- When a script jumps the host's party leader during a shared scene, Free Mode guests in the area go along. See [docs/guest_scenes.md](../docs/guest_scenes.md).
-- On a dedicated host, the guest who has been in the session longest leads conversations. See [docs/dedicated_host.md](../docs/dedicated_host.md).
-
-## Running your own join-code service
-
-Join codes need a small service that also provides STUN and TURN, so players behind home routers can connect. See [tools/coopserver/README.md](../tools/coopserver/README.md). Point the game at it with `coop-server`, for example `coop-server=coop.example.org` in `reone.cfg`.
-
-## Known limitations
-
-- This co-op branch is developed and tested on Windows only. Linux and macOS builds are untested.
-- Without a join-code service you must open a UDP port yourself and share an `ip:port`.
-- The engine can be built without the network transport. In that case `--host` and `--join` are refused. See the README for the dependency.
-- Co-op is still under development. Expect rough edges.
+Custom external gameplay resource roots are not yet supported by the co-op content check. Put supported mods into the standard installation resource roots. Windows physical LAN tests do not establish Linux/macOS gameplay or cross-internet campaign readiness; consult the current CI and campaign tracking records before relying on those configurations.
