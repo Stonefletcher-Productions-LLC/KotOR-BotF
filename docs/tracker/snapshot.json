@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "repository": "stonefletcher/KotOR-BotF",
-  "generatedAt": "2026-12-03T14:22:40.502Z",
-  "source": "GitHub Actions snapshot",
+  "generatedAt": "2026-12-03T14:25:12.063Z",
+  "source": "Authenticated GitHub snapshot",
   "baselineAccepted": false,
   "acceptedRevision": null,
   "acceptedManifest": null,
@@ -89,6 +89,12 @@
     }
   ],
   "receipts": [
+    {
+      "title": "Three-player recruitment and companion scarcity on SF-NODE-01",
+      "issue": 25,
+      "state": "verified",
+      "detail": "Installed migration v4 loopback with three peers. Both guests spectated before natural recruitment. Only one received Trask and opened the first door. The second guest could not issue actor commands. A diagnostic call to the authored removal script released both guests. Reload verified exclusive reclaim and correct spectator state from the two scratch saves."
+    },
     {
       "title": "Host controls respected guest ownership after a knockout",
       "issue": 37,
@@ -658,7 +664,7 @@
         "status:validation-needed",
         "type:validation"
       ],
-      "updatedAt": "2026-12-03T13:51:30Z",
+      "updatedAt": "2026-12-03T14:25:10Z",
       "closedAt": null,
       "checklist": null
     },
