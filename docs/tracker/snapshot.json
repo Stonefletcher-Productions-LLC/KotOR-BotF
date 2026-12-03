@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "repository": "stonefletcher/KotOR-BotF",
-  "generatedAt": "2026-12-03T13:36:51.938Z",
+  "generatedAt": "2026-12-03T13:42:21.916Z",
   "source": "GitHub Actions snapshot",
   "baselineAccepted": false,
   "acceptedRevision": null,
@@ -334,7 +334,7 @@
         "bug",
         "status:validation-needed"
       ],
-      "updatedAt": "2026-12-03T01:13:45Z",
+      "updatedAt": "2026-12-03T13:37:51Z",
       "closedAt": null,
       "checklist": null
     },
@@ -437,7 +437,7 @@
         "area:network",
         "status:in-progress"
       ],
-      "updatedAt": "2026-12-03T01:14:13Z",
+      "updatedAt": "2026-12-03T13:37:47Z",
       "closedAt": null,
       "checklist": null
     },
@@ -577,7 +577,7 @@
         "area:network",
         "status:in-progress"
       ],
-      "updatedAt": "2026-12-03T10:32:27Z",
+      "updatedAt": "2026-12-03T13:39:43Z",
       "closedAt": null,
       "checklist": null
     },
@@ -690,11 +690,11 @@
         "status:in-progress",
         "type:validation"
       ],
-      "updatedAt": "2026-12-03T01:16:36Z",
+      "updatedAt": "2026-12-03T13:42:09Z",
       "closedAt": null,
       "checklist": {
-        "done": 14,
-        "total": 16
+        "done": 15,
+        "total": 17
       }
     },
     {
