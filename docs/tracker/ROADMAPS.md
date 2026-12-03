@@ -3,7 +3,7 @@
 
 Paired co-op passed a scoped Taris hideout playtest on two Windows PCs. The early Endar Spire opening passed through Starboard, and two PCs passed the earned Dantooine courtyard-to-Hawk replay, save/reload and departure. Full campaign and mod validation, cross-household internet play, and installer acceptance are pending.
 
-**Issue snapshot (UTC)** 2026-12-03T23&#58;13&#58;44.844Z
+**Issue snapshot (UTC)** 2026-12-03T23&#58;51&#58;43.486Z
 
 **Evidence reviewed (UTC)** 2026-12-03T22&#58;51&#58;14.750Z
 
@@ -397,7 +397,7 @@ Issue status reflects GitHub tracking. Playtest results are recorded above.
 | [#49](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/49) Try multiple direct routes before asking players to use Tailscale | In progress | 2026-12-03 |
 | [#46](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/46) Offer temporary UPnP port mapping for self-hosted internet invites | Open | 2026-12-03 |
 | [#42](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/42) Integrate subsequent coop/next updates through 63574680c | Closed | 2026-12-03 |
-| [#41](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/41) Dantooine courtyard return path stalls near rubble after the earned Star Map | Open | 2026-12-03 |
+| [#41](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/41) Dantooine courtyard return path stalls near rubble after the earned Star Map | Closed | 2026-12-03 |
 | [#40](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/40) Trial migration to active McChaffeeFAF/reone coop/next upstream | Closed | 2026-12-03 |
 | [#39](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/39) Preserve upstream shader notices and ship the GPL text with engine packages | Closed | 2026-12-03 |
 | [#38](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/38) Support internet campaign invites with direct and relayed connections | Open | 2026-12-03 |
