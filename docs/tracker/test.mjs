@@ -12,12 +12,12 @@ assert.equal(issueStatus(mapFixture.issues[0]), 'closed');
 for (const state of ['closed','active','blocked','open']) assert.ok(mapSvg.includes(`data-state="${state}" data-count="1"`));
 assert.ok(mapSvg.includes('data-state="pending" data-count="0"'));
 assert.equal(issueStatus({state:'open',labels:['status:validation-needed']}), 'pending');
-assert.ok(mapSvg.includes('blocked by baseline'));
+assert.ok(mapSvg.includes('draft, baseline gate pending'));
 assert.ok(mapSvg.includes('2 players / 4 characters'));
 assert.ok(mapSvg.includes('Baseline: 3 players / 3 real characters'));
 const acceptedMap = renderStatusMap({...mapFixture,acceptedRevision:'abc',acceptedManifest:'sha256',gates:[{name:'Campaign',state:'verified',detail:'Receipt'}]});
-assert.ok(acceptedMap.includes('eligible to begin'));
-assert.ok(!acceptedMap.includes('blocked by baseline'));
+assert.ok(acceptedMap.includes('draft, baseline gate cleared'));
+assert.ok(!acceptedMap.includes('baseline gate pending'));
 assert.ok(mapSvg.includes('Untested &lt;story&gt;'));
 assert.ok(!/<script|<image|href=|url\(/i.test(mapSvg));
 const busyMap = renderStatusMap({...mapFixture, issues:Array.from({length:300},(_,i)=>({...mapFixture.issues[1],number:i+1}))});
@@ -31,7 +31,8 @@ const template = await fs.readFile(path.join(here, 'index.template.html'), 'utf8
 const snapshot = JSON.parse(await fs.readFile(path.join(here, 'snapshot.json'), 'utf8'));
 assert.ok(snapshot.gates.some(g => g.id === 'three-player' && g.issues.includes(25)));
 assert.ok(template.includes('Three humans control three characters: host protagonist'));
-assert.ok(template.includes('Host controls the protagonist and one recruit; guest controls two recruits'));
+assert.ok(template.includes('Each player controls one main character and one companion'));
+assert.ok(template.includes('/pull/61'));
 assert.ok(!template.includes('Separate feature branches'));
 
 const script = template.match(/<script id="tracker-app">([\s\S]*?)<\/script>/)?.[1];
@@ -50,7 +51,7 @@ assert.equal(logic.filterIssues([issue, future], '', 'features', 'deferred').len
 assert.equal(logic.verification({ ...issue, state: 'closed' }), 'test-pending', 'closed is not verified');
 assert.equal(logic.baselineReady({ baselineAccepted: true, gates: [{ state: 'verified' }] }), false, 'acceptance requires revision and manifest');
 assert.equal(logic.baselineReady({ baselineAccepted: true, acceptedRevision: 'abc', acceptedManifest: 'sha256', gates: [{ state: 'verified' }] }), true);
-assert.equal(logic.safeIssueUrl({ number: -1, url: 'javascript:bad()' }), 'https://github.com/stonefletcher/KotOR-BotF/issues');
+assert.equal(logic.safeIssueUrl({ number: -1, url: 'javascript:bad()' }), 'https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues');
 
 const sanitized = sanitizeIssue({ number: 3, title: '</script><script>alert(1)</script>', state: 'closed', body: '- [x] Done\n- [ ] Next\nPrivate text', labels: [{ name: 'bug' }], user: { email: 'private' } });
 assert.deepEqual(sanitized.checklist, { done: 1, total: 2 });
@@ -70,16 +71,18 @@ const row = (number, state = 'OPEN') => ({ number, title: `Issue ${number}`, sta
   labels: {totalCount: 1, nodes: [{name: 'bug'}]} });
 const response = (nodes, totalCount = nodes.length, hasNextPage = false, endCursor = null) => ({
   ok: true, url: 'https://api.github.com/graphql', json: async () => ({data: {repository: {
-    nameWithOwner: 'stonefletcher/KotOR-BotF', issues: {nodes, totalCount, pageInfo: {hasNextPage, endCursor}}
+    nameWithOwner: 'Stonefletcher-Productions-LLC/KotOR-BotF', issues: {nodes, totalCount, pageInfo: {hasNextPage, endCursor}}
   }}})
 });
 let calls = 0;
-const fetched = await fetchIssues('stonefletcher/KotOR-BotF', 'TEST_TOKEN', async (url, options) => {
+const fetched = await fetchIssues('Stonefletcher-Productions-LLC/KotOR-BotF', 'TEST_TOKEN', async (url, options) => {
   assert.equal(url, 'https://api.github.com/graphql');
   assert.equal(options.method, 'POST');
   assert.equal(options.redirect, 'error');
   const request = JSON.parse(options.body);
   assert.ok(request.query.includes('states: [OPEN, CLOSED]'));
+  assert.equal(request.variables.owner, 'Stonefletcher-Productions-LLC');
+  assert.equal(request.variables.name, 'KotOR-BotF');
   assert.equal(request.variables.after, calls === 0 ? null : 'next-page');
   calls++;
   return calls === 1 ? response([row(1)], 2, true, 'next-page') : response([row(34, 'CLOSED')], 2);
@@ -92,23 +95,24 @@ assert.deepEqual(fetched[1].labels, ['bug']);
 assert.deepEqual(fetched[1].checklist, {done: 1, total: 2});
 assert.equal(fetched[0].updatedAt, '2026-12-02T12:00:00Z');
 assert.ok(!('body' in fetched[0]));
-await assert.rejects(fetchIssues('stonefletcher/KotOR-BotF', 'TEST_TOKEN', async () => ({ok:false,status:403})), /HTTP 403/);
-await assert.rejects(fetchIssues('stonefletcher/KotOR-BotF', ''), /server-side token/);
+await assert.rejects(fetchIssues('Stonefletcher-Productions-LLC/KotOR-BotF', 'TEST_TOKEN', async () => ({ok:false,status:403})), /HTTP 403/);
+await assert.rejects(fetchIssues('Stonefletcher-Productions-LLC/KotOR-BotF', ''), /server-side token/);
 await assert.rejects(fetchIssues('stonefletcher/other', 'TEST_TOKEN'), /Unexpected repository/);
-const reject = (mock, pattern) => assert.rejects(fetchIssues('stonefletcher/KotOR-BotF', 'TEST_TOKEN', async () => mock), pattern);
+const reject = (mock, pattern) => assert.rejects(fetchIssues('Stonefletcher-Productions-LLC/KotOR-BotF', 'TEST_TOKEN', async () => mock), pattern);
 await reject(response([]), /Empty issue response/);
 await reject({...response([row(1)]), url:'https://evil.invalid/graphql'}, /Unexpected response endpoint/);
 await reject({ok:true,json:async()=>({errors:[{message:'sensitive raw message'}],data:{repository:{}}})}, /refusing partial/);
 await reject({ok:true,json:async()=>({data:{repository:null}})}, /Unexpected response repository/);
+await reject({ok:true,json:async()=>({data:{repository:{nameWithOwner:'stonefletcher/KotOR-BotF'}}})}, /Unexpected response repository/);
 await reject(response([{...row(1),state:'unknown'}]), /Malformed/);
 await reject(response([{...row(1),labels:{nodes:[],totalCount:1}}]), /incomplete issue/);
 await reject(response([row(1),row(1)]), /Duplicate/);
 await reject(response([row(1)],2), /Incomplete issue pagination/);
 await reject(response([row(1)],2,true,null), /pagination cursor/);
 let page = 0;
-await assert.rejects(fetchIssues('stonefletcher/KotOR-BotF','TEST_TOKEN',async()=>response([row(++page)],3,true,'repeat')), /repeated pagination cursor/);
+await assert.rejects(fetchIssues('Stonefletcher-Productions-LLC/KotOR-BotF','TEST_TOKEN',async()=>response([row(++page)],3,true,'repeat')), /repeated pagination cursor/);
 page = 0;
-await assert.rejects(fetchIssues('stonefletcher/KotOR-BotF','TEST_TOKEN',async()=>response([row(++page)],page === 1 ? 2 : 3,page === 1,'next')), /count changed/);
-const mixedCase = await fetchIssues('STONEFLETCHER/kotor-botf', 'TEST_TOKEN', async () => response([row(34)]));
-assert.equal(mixedCase[0].url,'https://github.com/stonefletcher/KotOR-BotF/issues/34');
+await assert.rejects(fetchIssues('Stonefletcher-Productions-LLC/KotOR-BotF','TEST_TOKEN',async()=>response([row(++page)],page === 1 ? 2 : 3,page === 1,'next')), /count changed/);
+const mixedCase = await fetchIssues('STONEFLETCHER-PRODUCTIONS-LLC/kotor-botf', 'TEST_TOKEN', async () => response([row(34)]));
+assert.equal(mixedCase[0].url,'https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/34');
 console.log('Tracker checks passed: filters, acceptance guard, privacy, HTML escaping, GraphQL pagination, new/closed issues and partial/error rejection.');

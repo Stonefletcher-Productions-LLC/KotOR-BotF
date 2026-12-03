@@ -2,9 +2,11 @@
 
 Tracking: [baseline #1](https://github.com/stonefletcher/KotOR-BotF/issues/1),
 [campaign/network/package #7](https://github.com/stonefletcher/KotOR-BotF/issues/7).
-The two-player/four-character mode in [#8](https://github.com/stonefletcher/KotOR-BotF/issues/8)
-is deferred until this baseline is accepted. Do not treat successful unit tests or
-isolated checkpoints as a completed campaign.
+The two-player/four-character mode tracked in [#8](https://github.com/stonefletcher/KotOR-BotF/issues/8)
+is implemented in [draft PR #61](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/pull/61)
+on the v0.5.2 engine base. The draft records a two-PC Windows LAN test in the
+KotOR I Taris hideout. Porting it to the current engine and validating both
+layouts on the integrated build are still required for release.
 
 ## Original save check after the hub tests
 
@@ -39,9 +41,12 @@ and do **not** yet represent an accepted replacement engine:
   `(257.19, 117.657)` in 2 seconds and `click man14aa_door03 now` walked Bastila
   ~140 m continuously to `(122.29, 98.79)` where Bastila's `k_hbas_dialog`
   triggered and replicated cleanly (`3,879` snapshots applied, `0` dropped, `0`
-  violations, `46/46` bound replicas). Two-PC LAN Enclave -> natural Ebon Hawk
-  boarding/banter and full campaign gates remain open in [#40](https://github.com/stonefletcher/KotOR-BotF/issues/40)
-  and [#41](https://github.com/stonefletcher/KotOR-BotF/issues/41).
+  violations, `46/46` bound replicas). A later two-PC Ethernet replay on
+  `e91578834` took the party through the Enclave and boarded the Ebon Hawk
+  normally. Both peers saw the earned Canderous/Bastila banter. The physical
+  guest regained Canderous after the scene and after save reload, then returned
+  to the Enclave. The original rubble obstruction remains open in
+  [#41](https://github.com/stonefletcher/KotOR-BotF/issues/41).
 
 ## Earned Dantooine checkpoint on 2026-12-02
 
@@ -60,9 +65,12 @@ After the scene, observed values were `K_STAR_MAP=10`, `DAN_STARMAP_DONE=true`,
 DurableSuccess; save 37 retains the genuinely earned first map. Return navigation
 then stalled near courtyard rubble. Save 38 preserves that state, and reloading
 37 reproduced the obstruction on the known outbound route in reverse.
-[Navigation blocker #41](https://github.com/stonefletcher/KotOR-BotF/issues/41)
-remains open; natural Hawk boarding and banter were **not** reached. The host
-stopped cleanly. Local receipt: `run/hub-acceptance/organic-star-map-progress-result.json`.
+The host stopped this run at the courtyard without reaching the Hawk. The
+later Ethernet replay reached the Hawk through the Enclave. The cause of the
+original obstruction remains open in
+[navigation issue #41](https://github.com/stonefletcher/KotOR-BotF/issues/41).
+Local receipt for the original run is
+`run/hub-acceptance/organic-star-map-progress-result.json`.
 
 This run predates [ownership fix #37](https://github.com/stonefletcher/KotOR-BotF/issues/37).
 It exposed host item input reaching guest-owned Canderous after automatic leader
@@ -79,7 +87,7 @@ game copies. None of this establishes two-computer or Internet compatibility.
 
 | Scenario | Evidence | Observed result and limit |
 |---|---|---|
-| Opening tutorial | `run/campaign/CAMPAIGN-TEST-REPORT.md` | Failed: Trask remained in conversation; party selection placed characters off the floor. Historical run used some fast-forwarded dialogue. Current investigation #3 has also reproduced stale conversation state while waiting for spoken lines; this is not accepted. |
+| Opening tutorial | `run/campaign/CAMPAIGN-TEST-REPORT.md` | The historical probe used some fast-forwarded dialogue and left Trask in conversation. Party selection placed characters off the floor. A subsequent normal two-process run passed through the first door, as recorded in issues #2 and #3. |
 | Guest combat | `run/campaign/fresh-combat-result.json` | Accepted guest attack, host damage and guest HP agreement, target dead/removed, XP 27,210 -> 27,360 in `tar_m09aa`. This was a fresh session; it does not clear the earlier-clock failure. |
 | Natural area exit | `run/campaign/transition-result.json` | Guest accepted the ready check; host and guest reached `danm14aa` from `danm13`. No warp or instant-door shortcut was used for this result. |
 | Save/reload and rejoin | `run/campaign/courtyard-save-result.json` | Passed courtyard position/equipment restoration, guest generation follow and recovery of the same character after disconnect. One checkpoint, not all save/scene states. |
@@ -102,9 +110,9 @@ scenario passes. Reset affected rows when engine or mod inputs change.
 | Gate | Required exercise and pass criteria | Current status |
 |---|---|---|
 | Input identity | Record source commit, executable hash, protocol/build identity, mod manifest digest, peer asset equality, game variant and settings. Preserve originals. | Partial; exact mod reconciliation in #6. |
-| Endar Spire | Fresh game, normal reply timing, locker/equipment, Trask follow-up and party selection, normal doors/combat, Trask departure and escape pod to Taris. No reload/warp/coordinate/global workaround. | Failed; #2 and #3. |
-| Taris | Apartment arrivals, recruitment/replacement, Lower/Undercity quests, swoop rescue, Sith base, Davik and escape/turret sequence. Verify journals and dialogue conditions after save/rejoin. | Partial: one Sith-base combat checkpoint only. |
-| Dantooine | Training and class/equipment changes, trials/recruitment, investigation and Star Map; normal Enclave/courtyard travel. | Partial: genuine post-Juhani checkpoint progressed through promotion, both ruins tests and the first Star Map with a physical guest. The initial run hit #41 on return. A later two-PC replay on migration v4 cleared the route, entered the Enclave and boarded the Hawk. Earlier trials and full campaign remain unverified. |
+| Endar Spire | Fresh game, normal reply timing, locker/equipment, Trask follow-up and party selection, normal doors/combat, Trask departure and escape pod to Taris. No reload/warp/coordinate/global workaround. | Partial. A same-PC run on SF-NODE-01 with `e91578834` verified Trask recruitment, guest control and the first door. Both peers entered the Starboard Section after the story released Trask. The escape pod and Taris arrival still need a continuous opening replay. [Campaign tracker #7](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/7) |
+| Taris | Apartment arrivals, recruitment/replacement, Lower/Undercity quests, swoop rescue, Sith base, Davik and escape/turret sequence. Verify journals and dialogue conditions after save/rejoin. | Partial. Separate tests covered Sith-base combat, Upper City travel to the hideout, and Davik's hangar through the turret sequence to Dantooine. The fresh apartment arrival and a continuous Taris run are still open. [Hub evidence #30](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/30) |
+| Dantooine | Training and class/equipment changes, trials/recruitment, investigation and Star Map; normal Enclave/courtyard travel. | Partial. The earned Star Map run passed promotion and both ruins tests with a physical guest before hitting the #41 obstruction. A later Ethernet replay on `e91578834` reached the Enclave and boarded the Hawk. Earlier trials still need coverage, and the original rubble failure remains unexplained. |
 | Tatooine | Local quests, swoop/minigame outcomes, companion interactions and Star Map progression. | Untested. |
 | Kashyyyk | Party restrictions, Zaalbar loss/restoration, Jolee recruitment and Star Map progression. | Untested. |
 | Manaan | Trial/underwater/solo restrictions, quest branches and Star Map progression. | Untested. |
@@ -123,7 +131,8 @@ scenario passes. Reset affected rows when engine or mod inputs change.
 The release gate requires no unresolved campaign blocker, save corruption, lost
 ownership or persistent desynchronization in the supported mod manifest. Disclose
 any untested branch and any nonblocking limitation; do not silently mark it passed.
-Attach the accepted revision and manifest to #1 before starting #8's branch.
+Attach the accepted revision and manifest to #1. Before releasing paired co-op,
+retest both layouts on the integrated build under [#29](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/29).
 
 ## Next executable local scenarios
 
@@ -134,7 +143,7 @@ with copied saves, `--headless 1`, and loopback-only control ports; never point 
 engine's working save directory at the original single-player saves. Do not run a
 second scenario against a peer another operator is using.
 
-### 1. Finish the opening regression after #3's fix
+### 1. Finish the opening replay through Taris arrival
 
 From the local campaign harness directory, on fresh owned peers:
 
@@ -154,8 +163,11 @@ Once the container is open, use `takeall` and `equipauto`. Let subsequent tutori
 dialogue finish under the same rule, then use `partyselect available` only when its
 screen is active. Check `dumpobject end_trask`, `dumpstate 10` and guest `coopdump`.
 Require an ended conversation to leave no stale talking/in-conversation flag, both
-actors on the expected floor, and normal first-door travel without reload. Continue
-through the escape pod before marking the entire Endar Spire row passed.
+actors on the expected floor, and normal first-door travel without reload. Repeat
+on two Windows PCs over Ethernet. Follow Trask's release, leave by the escape
+pod, and verify both peers reach the Taris apartment. Record guest spectator
+state while alone, confirm Carth is assigned once he can join, and move him as
+the guest. Compare the active party and journal on both peers.
 
 ### 2. Load an earlier save without restarting the session
 
