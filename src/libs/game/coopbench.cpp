@@ -55,7 +55,8 @@ void CoopSession::hostUseBench(HostClient &client, const std::shared_ptr<Creatur
             return entry.second.clientId == clientId;
         });
         auto user = _game.getObjectById<Creature>(actorId);
-        if (it == _clients.end() || !object || !user || user->isDead()) {
+        if (it == _clients.end() || !object || !user || user->isDead() ||
+            (pairedMode() && hostControlledId(it->second) != actorId)) {
             return;
         }
         hostOpenGuestBench(it->second, object);
@@ -83,16 +84,20 @@ bool CoopSession::hostOpenGuestBench(HostClient &client, const std::shared_ptr<O
 namespace {
 
 // The host-side context of one guest's bench: who crafts, and whose bag and material.
-bool benchContext(Game &game, bool free, uint32_t controlled, int *components, int *chemicals, GuestBench::Context &out) {
+bool benchContext(Game &game, uint32_t controlled, std::shared_ptr<Creature> inventory, uint32_t companion,
+                  int *components, int *chemicals, GuestBench::Context &out) {
     auto actor = controlled ? game.getObjectById<Creature>(controlled) : nullptr;
     if (!actor || actor->isDead()) {
         return false;
     }
     out.crafter = actor;
-    if (free) {
+    if (inventory) {
         out.own = true;
-        out.inventory = actor;
-        out.wearers = {actor->id()};
+        out.inventory = std::move(inventory);
+        out.wearers = {out.inventory->id()};
+        if (companion) {
+            out.wearers.push_back(companion);
+        }
         out.components = components;
         out.chemicals = chemicals;
     }
@@ -111,12 +116,15 @@ void CoopSession::hostSendBench(HostClient &client, bool open) {
     }
     if (open) {
         auto record = _guests.find(client.name);
-        bool free = freeMode();
+        const bool own = usesGuestCharacters();
+        auto bag = own ? _game.getObjectById<Creature>(client.guestId) : nullptr;
+        const uint32_t companion = pairedMode() && isPairedGuestCompanion(client.slot.creatureId) ? client.slot.creatureId : 0;
         GuestBench::Context context;
-        if (free && record == _guests.end()) {
+        if (own && (!bag || record == _guests.end())) {
             view.open = false;
-        } else if (!benchContext(_game, free, hostControlledId(client), free ? &record->second.components : nullptr,
-                                 free ? &record->second.chemicals : nullptr, context)) {
+        } else if (!benchContext(_game, hostControlledId(client), std::move(bag), companion,
+                                 own ? &record->second.components : nullptr,
+                                 own ? &record->second.chemicals : nullptr, context)) {
             view.open = false;
         } else {
             view = GuestBench(_game, _game.services(), client.benchKind, std::move(context)).view(client.benchOpen);
@@ -150,12 +158,18 @@ CommandReject CoopSession::hostBenchCommand(HostClient &client, const Command &c
         client.benchOpen = 0;
         return CommandReject::None;
     }
-    bool free = freeMode();
+    const uint32_t controlled = hostControlledId(client);
+    if (pairedMode() && command.actor != controlled) {
+        return CommandReject::NotControlled;
+    }
+    const bool own = usesGuestCharacters();
+    auto bag = own ? _game.getObjectById<Creature>(client.guestId) : nullptr;
+    const uint32_t companion = pairedMode() && isPairedGuestCompanion(client.slot.creatureId) ? client.slot.creatureId : 0;
     auto record = _guests.find(client.name);
     GuestBench::Context context;
-    if ((free && record == _guests.end()) ||
-        !benchContext(_game, free, hostControlledId(client), free ? &record->second.components : nullptr,
-                      free ? &record->second.chemicals : nullptr, context)) {
+    if ((own && (!bag || record == _guests.end())) ||
+        !benchContext(_game, controlled, std::move(bag), companion, own ? &record->second.components : nullptr,
+                      own ? &record->second.chemicals : nullptr, context)) {
         return CommandReject::BenchClosed;
     }
     auto placeable = _game.getObjectById<Placeable>(client.benchOpen);
@@ -167,7 +181,7 @@ CommandReject CoopSession::hostBenchCommand(HostClient &client, const Command &c
         // A stand-in's gear is its own and goes with it: never upgraded, stripped or broken down.
         return CommandReject::ItemUnavailable;
     }
-    if (!free && (command.type == CommandType::BenchUpgrade || command.type == CommandType::BenchRemove) && command.param > 0) {
+    if (!own && (command.type == CommandType::BenchUpgrade || command.type == CommandType::BenchRemove) && command.param > 0) {
         // Story Mode shares the inventory, not what another player wears now.
         std::string wearer;
         if (hostOtherPlayerWears(&client, static_cast<uint32_t>(command.param), wearer)) {
@@ -210,7 +224,7 @@ CommandReject CoopSession::hostBenchCommand(HostClient &client, const Command &c
         return reason;
     }
     info("Co-op: " + client.name + " used the bench: " + commandTypeName(command.type));
-    if (free) {
+    if (own) {
         // The guest's file follows what its character holds now.
         hostSyncGuest(client, true);
         hostSendGuestInventory(client);
@@ -218,7 +232,7 @@ CommandReject CoopSession::hostBenchCommand(HostClient &client, const Command &c
     hostSendBench(client, true);
     for (auto &[connection, other] : _clients) {
         // Another guest at the same bench in Story Mode shares the inventory it just changed.
-        if (&other != &client && other.benchOpen && !free) {
+        if (&other != &client && other.benchOpen && !own) {
             hostSendBench(other, true);
         }
     }
@@ -248,6 +262,16 @@ bool CoopSession::hostOtherPlayerWears(const HostClient *client, uint32_t itemId
     }
     for (const auto &[connection, other] : _clients) {
         if (&other == client || !other.welcomed) {
+            continue;
+        }
+        if (pairedMode()) {
+            const uint32_t companion = isPairedGuestCompanion(other.slot.creatureId) ? other.slot.creatureId : 0;
+            for (uint32_t id : {other.guestId, companion}) {
+                if (auto creature = _game.getObjectById<Creature>(id); creature && wears(*creature)) {
+                    wearer = other.name;
+                    return true;
+                }
+            }
             continue;
         }
         uint32_t id = hostControlledId(other);

@@ -3935,6 +3935,9 @@ static Variable GiveGoldToCreature(const std::vector<Variable> &args, const Rout
     auto creature = checkCreature(oCreature);
 
     // Execute
+    if (auto *coop = ctx.game.coop(); creature && coop && coop->adjustPairedGuestCredits(creature->id(), nGP)) {
+        return Variable::ofNull();
+    }
     if (creature && ctx.game.party().isMember(*creature)) {
         ctx.game.party().giveGold(nGP);
         // The party's credits row ("Credits Received: <CUSTOM0>").
@@ -5056,6 +5059,11 @@ static Variable GetGold(const std::vector<Variable> &args, const RoutineContext 
     auto creature = checkCreature(oTarget);
 
     // Execute
+    if (auto *coop = ctx.game.coop(); creature && coop) {
+        if (auto credits = coop->adjustPairedGuestCredits(creature->id())) {
+            return Variable::ofInt(*credits);
+        }
+    }
     // Credits are a single party-shared pool in KOTOR; party members (incl. the
     // PC speaker / leader) report the party total.
     if (creature && ctx.game.party().isMember(*creature)) {
@@ -5386,19 +5394,25 @@ static Variable TakeGoldFromCreature(const std::vector<Variable> &args, const Ro
 
     // Execute
     if (creatureToTakeFrom) {
-        if (ctx.game.party().isMember(*creatureToTakeFrom)) {
-            ctx.game.party().takeGold(nAmount);
-        } else {
-            creatureToTakeFrom->takeGold(nAmount);
+        auto *coop = ctx.game.coop();
+        if (!coop || !coop->adjustPairedGuestCredits(creatureToTakeFrom->id(), -static_cast<int64_t>(nAmount))) {
+            if (ctx.game.party().isMember(*creatureToTakeFrom)) {
+                ctx.game.party().takeGold(nAmount);
+            } else {
+                creatureToTakeFrom->takeGold(nAmount);
+            }
         }
     }
     if (!destroy) {
         auto caller = checkCreature(getCaller(ctx));
         if (caller) {
-            if (ctx.game.party().isMember(*caller)) {
-                ctx.game.party().giveGold(nAmount);
-            } else {
-                caller->giveGold(nAmount);
+            auto *coop = ctx.game.coop();
+            if (!coop || !coop->adjustPairedGuestCredits(caller->id(), nAmount)) {
+                if (ctx.game.party().isMember(*caller)) {
+                    ctx.game.party().giveGold(nAmount);
+                } else {
+                    caller->giveGold(nAmount);
+                }
             }
         }
     }

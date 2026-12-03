@@ -27,6 +27,7 @@
 #include "reone/game/action/startconversation.h"
 #include "reone/game/di/services.h"
 #include "reone/game/equipmentrules.h"
+#include "reone/game/coopsession.h"
 #include "reone/game/game.h"
 #include "reone/game/object/item.h"
 #include "reone/game/script/savedsituation.h"
@@ -898,13 +899,19 @@ std::shared_ptr<Action> Object::getCurrentAction() const {
 std::shared_ptr<Item> Object::addItem(const std::string &resRef, int stackSize, bool dropable) {
     // Credit items are money, not inventory: the party's gold takes the
     // amount (the blueprint's own stack when the caller asked for one).
-    if (boost::istarts_with(resRef, "g_i_credits") && _game.party().isMember(*this)) {
+    auto *coop = _game.coop();
+    const bool pairedWallet = coop && coop->adjustPairedGuestCredits(_id).has_value();
+    if (boost::istarts_with(resRef, "g_i_credits") && (pairedWallet || _game.party().isMember(*this))) {
         if (auto credits = _game.newItemFromBlueprint(resRef)) {
             if (credits->isCredits()) {
                 int amount = stackSize > 1 ? stackSize : credits->stackSize();
                 credits->setOwner(0);
                 _game.destroyRuntimeObjectGraph(credits);
-                _game.party().giveGold(amount);
+                if (pairedWallet) {
+                    coop->adjustPairedGuestCredits(_id, amount);
+                } else {
+                    _game.party().giveGold(amount);
+                }
                 return nullptr;
             }
             credits->setOwner(0);
@@ -942,6 +949,10 @@ std::shared_ptr<Item> Object::addItem(const std::string &resRef, int stackSize, 
 }
 
 void Object::addItem(const std::shared_ptr<Item> &item) {
+    auto *coop = _game.coop();
+    // The paired client receives authoritative stacks with distinct host
+    // IDs. Its local objects must keep one identity per received stack.
+    const bool replicated = coop && coop->isClient() && coop->pairedMode();
     if (!item || (!item->isRuntimeLive() && !item->isPresentationOnly())) {
         throw ValidationException("Cannot own a non-live runtime item");
     }
@@ -957,28 +968,32 @@ void Object::addItem(const std::shared_ptr<Item> &item) {
         item->owner() != _id) {
         throw ValidationException("Runtime item already has another owner");
     }
-    if (item->isCredits() && _game.party().isMember(*this)) {
-        _game.party().giveGold(item->stackSize());
-        item->setOwner(0);
-        _game.destroyRuntimeObjectGraph(item);
-        return;
+    if (!replicated && item->isCredits()) {
+        const bool pairedWallet = coop && coop->adjustPairedGuestCredits(_id, item->stackSize()).has_value();
+        if (pairedWallet || _game.party().isMember(*this)) {
+            if (!pairedWallet) {
+                _game.party().giveGold(item->stackSize());
+            }
+            item->setOwner(0);
+            _game.destroyRuntimeObjectGraph(item);
+            return;
+        }
     }
     auto alreadyOwned = std::find(_items.begin(), _items.end(), item);
     if (alreadyOwned != _items.end()) {
         // Re-adding an owned stack restores one consumed item.
-        if ((*alreadyOwned)->stackSize() < (*alreadyOwned)->maxStackSize()) {
+        if (!replicated && (*alreadyOwned)->stackSize() < (*alreadyOwned)->maxStackSize()) {
             (*alreadyOwned)->setStackSize((*alreadyOwned)->stackSize() + 1);
         }
         return;
     }
-    for (const auto &existing : _items) {
-        if (!existing->isStackCompatibleWith(*item)) {
-            continue;
-        }
-        if (existing->mergeStackFrom(*item)) {
-            item->setOwner(0);
-            _game.destroyRuntimeObjectGraph(item);
-            return;
+    if (!replicated) {
+        for (const auto &existing : _items) {
+            if (existing->mergeStackFrom(*item)) {
+                item->setOwner(0);
+                _game.destroyRuntimeObjectGraph(item);
+                return;
+            }
         }
     }
     std::vector<std::shared_ptr<Item>> replacement(_items);

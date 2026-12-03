@@ -220,12 +220,17 @@ std::string CoopMenu::hostText() {
             text += " - waiting for your answer";
         } else if (!player.companion.empty()) {
             text += " - " + player.companion;
+        } else if (coop->pairedMode()) {
+            text += " - guest character";
         } else {
             text += " - waiting for a companion";
         }
     }
     if (_place == Place::MainMenu) {
         text += "\n\nStart a new game or load a save: your friends join you there.";
+        if (coop->pairedMode()) {
+            text += "\nSelect two companions to give each player a partner. Press Tab to switch.";
+        }
     }
     return text;
 }
@@ -261,15 +266,19 @@ void CoopMenu::refresh() {
         }
         if (_place == Place::MainMenu) {
             layout("idle-main-modes",
-                   {{"Host Story Mode", [this]() { host("story"); }},
+                   {{"Host Co-op", [this]() { host("paired"); }},
+                    {"Host Three-Player", [this]() { host("story"); }},
                     {"Host Free Mode", [this]() { host("free"); }},
                     {prompts.joinButton(), [this]() { openEntry(); }}},
                    "Back");
-            text += "Play the campaign together.\n\nStory Mode: friends play your companions (3 players).\n"
+            text += "Co-op: 2 players, 4 characters. Make your own hero and press Tab to switch to your companion.\n"
+                    "Three-Player: 1 main character and 2 guests.\n"
                     "Free Mode: friends bring their own characters (8 players).\n\n" +
                     prompts.idleHelp(true);
         } else {
-            layout("idle-game", {{"Host this game", [this]() { host(); }}}, "Close");
+            layout("idle-game", {{"Host this game", [this]() {
+                       host(_game.coopDefaults().mode == "paired" ? "story" : "");
+                   }}}, "Close");
             text += prompts.idleHelp(false);
         }
         showText(text);
@@ -317,7 +326,9 @@ void CoopMenu::refresh() {
         break;
     case View::Playing:
         layout("client-game-" + std::string(_game.coopNameTags() ? "tags" : "notags"), {nameTagsButton(), {"Leave the game", [this]() { leave(); }}}, "Close");
-        showText("You are playing in the host's game. Leave the game to go back to the main menu.");
+        showText(_game.coop()->pairedMode()
+                     ? "Press Tab during play to switch between your character and your companion."
+                     : "You are playing in the host's game. Leave the game to go back to the main menu.");
         break;
     }
 }

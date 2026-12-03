@@ -32,7 +32,7 @@ instead.
 
 ## Host and join by IP
 
-- **Host:** click *Host a co-op game*, then start a new game or load a save. You host on
+- **Host:** open *Co-op* at the main menu, choose a hosting mode, then start a new game or load a save. You host on
   **UDP port 27015**. For friends outside your home network, **forward UDP 27015** on
   your router to your PC and allow `engine.exe` through your firewall. Then send them
   your **public IP** address and the port, for example `203.0.113.7:27015`.
@@ -42,8 +42,17 @@ instead.
   no port forwarding is needed.
 - When someone connects, the host gets an **Accept / Decline** prompt.
 
-**Story Mode** takes up to 3 players: the host plays the main character and friends take
-over companions. **Free Mode** takes up to 8 players, each with their own character.
+- **Host Co-op** is for two players and up to four characters. Player One plays the
+  campaign protagonist and Player Two makes a custom character. Once two campaign
+  companions join the party, each player gets a partner. Press **Tab** to switch to
+  your partner. Each pair shares its own items and credits.
+- **Host Three-Player** is for one main character and up to two guests, each playing
+  a campaign companion.
+- **Host Free Mode** is for up to eight players, each with their own character.
+
+In two-player Co-op, inventory and other personal menus leave the world running.
+Either player can pause or resume for both. Ordinary exits ask both players to be
+ready before they move the party.
 
 ## Known issues
 
@@ -70,7 +79,7 @@ This is an alpha. Known problems in v0.5.2:
 ## Features
 
 - **Host-authoritative co-op**: the host runs the game, and guests send what they do and
-  see the host's world. Story Mode up to 3 players, Free Mode up to 8.
+  see the host's world.
 - **Connect by IP:port** over UDP; no account or server needed.
 - **Co-op chat and pings.**
 - **Dedicated host**: `engine --dedicated` runs a Free Mode session with no local player

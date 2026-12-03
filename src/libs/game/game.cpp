@@ -961,6 +961,13 @@ bool Game::handlePad(const input::Event &event) {
             return true;
         }
     }
+    if (event.type == input::EventType::GamepadButtonDown && acceptsPairedPauseInput() &&
+        event.padButton.button == _padBindings.buttonFor(KeyAction::Pause) &&
+        event.padButton.button != input::GamepadButton::A &&
+        event.padButton.button != input::GamepadButton::B) {
+        togglePauseAsKey();
+        return true;
+    }
     for (const auto &output : _padInput.handle(event, padMode())) {
         applyPadOutput(output);
     }
@@ -1010,6 +1017,14 @@ void Game::applyPadOutput(const PadOutput &output) {
 bool Game::handle(const input::Event &rawEvent) {
     if (rawEvent.isGamepad()) {
         return handlePad(rawEvent);
+    }
+    if (rawEvent.type == input::EventType::KeyDown && acceptsPairedPauseInput() &&
+        (rawEvent.key.code == _keymap.keyFor(KeyAction::PauseKey) ||
+         (rawEvent.key.code == _keymap.keyFor(KeyAction::Pause) && _coop->hasReadyPrompt()))) {
+        if (!rawEvent.key.repeat) {
+            togglePauseAsKey();
+        }
+        return true;
     }
     if (_confirmPopup && _confirmPopup->isVisible()) {
         _confirmPopup->handle(rawEvent);
@@ -1101,6 +1116,14 @@ bool Game::handleTranslated(const input::Event &event) {
     if (!_movie) {
         auto gui = getScreenGUI();
         if (gui && gui->handle(event)) {
+            return true;
+        }
+        // Let menus handle text entry and key capture before taking the pause binding.
+        if (event.type == input::EventType::KeyDown && isPairedPersonalMenu() &&
+            event.key.code == _keymap.keyFor(KeyAction::Pause)) {
+            if (!event.key.repeat) {
+                togglePauseAsKey();
+            }
             return true;
         }
         // Escape on a screen that did not take it: close it (keymap "GUI").
@@ -1268,6 +1291,9 @@ void Game::update(float frameTime) {
     if (gui) {
         gui->update(frameDt);
     }
+    if (isPairedPersonalMenu() && _hud) {
+        _hud->barkBubble().update(frameDt);
+    }
     if (_screen == Screen::MainMenu && _mainMenu && _mainMenu->themeSwitchRequested()) {
         switchMainMenuTheme();
     }
@@ -1284,7 +1310,33 @@ void Game::update(float frameTime) {
     }
 }
 
+bool Game::isPairedPersonalMenu() const {
+    if (!_coop || !_coop->pairedMode() || !_module) {
+        return false;
+    }
+    switch (_screen) {
+    case Screen::InGameMenu:
+    case Screen::Container:
+    case Screen::Store:
+    case Screen::Upgrade:
+    case Screen::SaveLoad:
+        return true;
+    case Screen::CharacterGeneration:
+        return static_cast<bool>(levelUpInProgress());
+    default:
+        return false;
+    }
+}
+
+bool Game::acceptsPairedPauseInput() const {
+    return _coop && _coop->pairedMode() && !_movie &&
+           (_screen == Screen::InGame || isPairedPersonalMenu());
+}
+
 bool Game::worldRunsOnScreen() const {
+    if (isPairedPersonalMenu()) {
+        return true;
+    }
     switch (_screen) {
     case Screen::InGame:
     case Screen::Conversation:
@@ -3493,6 +3545,10 @@ bool Game::isRuntimeObjectAttachable(const Object &object) const {
 }
 
 Game::~Game() {
+    if (_coop && _coop->pairedMode()) {
+        // The session may still own an open companion-selection popup.
+        _coop.reset();
+    }
     // An object owns its queued actions and an action can own its target, so
     // an object that converses with itself (or two that target each other) is
     // a shared_ptr cycle nothing else breaks. Drop the queues, without running
@@ -4202,6 +4258,13 @@ void Game::renderGUI() {
         // under it last asked for (a hidden trigger cursor draws nothing).
         setCursorType(CursorType::Default);
     }
+    if (isPairedPersonalMenu() && _hud) {
+        _hud->barkBubble().render();
+    }
+    if (isPaused() && acceptsPairedPauseInput()) {
+        const auto &name = _coop->pauseOwner();
+        renderCoopBanner(name.empty() ? "Paused by the host" : "Paused by " + name, 0.06f);
+    }
     _pointer->render(_options.graphics, relativeMouseMode());
     renderDeveloperOverlay();
 }
@@ -4574,7 +4637,10 @@ void Game::renderDeveloperWatchedValues() {
 void Game::renderMiniGameResult() {
     // A co-op client's minigame just ended: its result over the last picture (even
     // a race's closing fade to black) until the host's next module loads.
-    const std::string &text = _coop->clientMiniGameBanner();
+    renderCoopBanner(_coop->clientMiniGameBanner(), 0.42f);
+}
+
+void Game::renderCoopBanner(const std::string &text, float heightFraction) {
     if (text.empty()) {
         return;
     }
@@ -4584,7 +4650,7 @@ void Game::renderMiniGameResult() {
     if (!_resultFont) {
         return;
     }
-    glm::vec3 position(_options.graphics.width * 0.5f, _options.graphics.height * 0.42f, 0.0f);
+    glm::vec3 position(_options.graphics.width * 0.5f, _options.graphics.height * heightFraction, 0.0f);
     _services.graphics.context.withBlendMode(graphics::BlendMode::Normal, [&]() {
         _resultFont->render(text, position + glm::vec3(2.0f, 2.0f, 0.0f), glm::vec3(0.0f), graphics::TextGravity::CenterCenter);
         _resultFont->render(text, position, glm::vec3(1.0f, 0.86f, 0.45f), graphics::TextGravity::CenterCenter);
@@ -6492,6 +6558,9 @@ void Game::loadInGameMenus() {
 }
 
 void Game::changeScreen(Screen screen) {
+    if (_coop && _coop->pairedMode() && _screen == Screen::InGame && screen != Screen::InGame) {
+        stopMovement();
+    }
     auto gui = getScreenGUI();
     if (gui) {
         gui->clearSelection();

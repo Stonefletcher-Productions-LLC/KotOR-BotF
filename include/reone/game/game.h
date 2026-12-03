@@ -781,6 +781,7 @@ public:
     Screen currentScreen() const {
         return _screen;
     }
+    bool isPairedPersonalMenu() const;
 
     /** True while a conversation owns the screen, i.e. a dialogue is running. */
     bool isConversationActive() const {
@@ -1840,6 +1841,7 @@ private:
     void tick(float dt);
     // Whether the module simulation advances while this screen is shown.
     bool worldRunsOnScreen() const;
+    bool acceptsPairedPauseInput() const;
     void checkTickWait();
     void beginTickWait(std::string label, uint64_t untilTick, std::function<bool()> done);
     void updateCameraType();
@@ -1863,6 +1865,7 @@ private:
     void updateConversationFocus();
     float _dofFrameTime {0.0f};
     void renderGUI();
+    void renderCoopBanner(const std::string &text, float heightFraction);
     void renderFade(const GlobalFade &fade);
     void settleFadeArrival();
     void renderDeveloperOverlay();

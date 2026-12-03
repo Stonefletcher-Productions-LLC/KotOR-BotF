@@ -361,19 +361,27 @@ void Module::runPlayerRestScript(uint32_t creature) {
 
 void Module::updatePartyVitality(float dt) {
     Party &party = _game.party();
+    auto *coop = _game.coop();
+    bool paired = coop && coop->isHost() && coop->pairedMode();
     std::vector<std::shared_ptr<Creature>> standing;
     std::vector<std::shared_ptr<Creature>> fallen;
     bool inCombat = false;
-    for (int i = 0; i < party.getSize(); ++i) {
-        auto member = party.getMember(i);
-        if (!member) {
-            continue;
-        }
+    auto countMember = [&](const std::shared_ptr<Creature> &member) {
         if (member->isDead()) {
             fallen.push_back(member);
         } else {
             standing.push_back(member);
             inCombat = inCombat || member->isInCombat();
+        }
+    };
+    for (const auto &member : party.members()) {
+        if (member.creature) {
+            countMember(member.creature);
+        }
+    }
+    if (paired) {
+        if (auto guest = coop->pairedGuestMain()) {
+            countMember(guest);
         }
     }
     if (standing.empty() && fallen.empty()) {
@@ -416,12 +424,12 @@ void Module::updatePartyVitality(float dt) {
         _game.globalFade().request(GlobalFade::Direction::In, 0.0f, 1.0f);
     }
 
-    // The leader fell and others stand: control passes to the next of them.
+    // In paired co-op, recovery hands the host another character from their pair.
     auto leader = party.getLeader();
     if (leader && leader->isDead()) {
         for (int i = 1; i < party.getSize(); ++i) {
             auto member = party.getMember(i);
-            if (member && !member->isDead()) {
+            if (member && !member->isDead() && (!paired || party.canPlayerLead(*member))) {
                 party.setPartyLeaderByIndex(i);
                 break;
             }
@@ -695,8 +703,17 @@ void Module::onObjectClick(const std::shared_ptr<Object> &object) {
         return;
     }
     // A co-op client's click is a command to the host, never a local action.
-    if (auto *coop = _game.coop(); coop && coop->interceptClick(object)) {
-        return;
+    if (auto *coop = _game.coop()) {
+        if (coop->interceptClick(object)) {
+            return;
+        }
+        if (coop->pairedMode()) {
+            const auto &party = _game.party();
+            auto leader = party.getLeader();
+            if (!leader || !party.canPlayerLead(*leader)) {
+                return;
+            }
+        }
     }
     switch (object->type()) {
     case ObjectType::Creature:
@@ -1065,7 +1082,10 @@ void Module::update(float dt) {
         return;
     }
 
-    if (_game.cameraType() == CameraType::ThirdPerson) {
+    auto *coop = _game.coop();
+    bool paired = coop && coop->isHost() && coop->pairedMode();
+    auto leader = _game.party().getLeader();
+    if (_game.cameraType() == CameraType::ThirdPerson && (!paired || (leader && _game.party().canPlayerLead(*leader)))) {
         _player->update(dt);
     }
     _area->update(dt);
@@ -1145,8 +1165,10 @@ std::vector<ContextAction> Module::getContextActions(const std::shared_ptr<Objec
 bool Module::handleKeyDown(const input::KeyEvent &event) {
     switch (event.code) {
     case input::KeyCode::Space: {
-        if (auto *coop = _game.coop(); coop && coop->handlePauseKey()) {
-            return true;
+        if (auto *coop = _game.coop()) {
+            if ((coop->pairedMode() && event.repeat) || coop->handlePauseKey()) {
+                return true;
+            }
         }
         bool paused = !_game.isPaused();
         _game.setPaused(paused);

@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -21,7 +22,7 @@ namespace net {
  * floats, so nothing malformed reaches the game.
  */
 
-constexpr uint16_t kProtocolVersion = 15; // 15: creatures carry their combat queue (kFieldQueue, entity field bit 14) so a guest sees its own queued actions; 14: creatures carry the host's level-up state (kFieldProgress, entity field bit 13), so a client's HUD level-up icons match the host's, and the shared area map (MapState, id 170: the explored grid and the enabled map notes); 13: (two branch builds, never released: level-up-state-only or map-only); 12: a stand-in's template field may end in :<template> (a companion copy, or coop_shepard for the generic character), which the client builds it from; 4: VfxBegin carries a beam source; 5: guest minigames (MiniGameControl/State, MiniGameQuit); 6: text chat and pings (ChatSend/ChatMessage/PingSend/PingMarker, ids 100+), optional Hello password and Reject BadPassword (dedicated hosts); 7: the conversation carries the script's placeable camera (SetDialogPlaceableCamera); 8: (two branch builds, never released: faction-only or stealth-only); 9: creatures carry their faction (kFieldFaction, entity field bit 11) and the host sends its reputation table (ReputationTable, id 120), plus Stealth Mode (Command Stealth 33, entity flag Stealthed bit 6, rejects StealthUnavailable 40/StealthInCombat 41); 10: (three branch builds, never released: control-only, scenes-only or presence-only); 11: direct steering for a guest's movement keys (Steer, id 130), entity flag AutoCombat bit 7, creatures carry a look (kFieldLook, entity field bit 12: a player's name and chat colour, and the head, body and extra equipment of a stand-in), reject ItemEquippedByPlayer 42
+constexpr uint16_t kProtocolVersion = 16; // 16: paired-mode companion offers and replies (171/172); 15: creatures carry their combat queue (kFieldQueue, entity field bit 14) so a guest sees its own queued actions; 14: creatures carry the host's level-up state (kFieldProgress, entity field bit 13), so a client's HUD level-up icons match the host's, and the shared area map (MapState, id 170: the explored grid and the enabled map notes); 13: (two branch builds, never released: level-up-state-only or map-only); 12: a stand-in's template field may end in :<template> (a companion copy, or coop_shepard for the generic character), which the client builds it from; 4: VfxBegin carries a beam source; 5: guest minigames (MiniGameControl/State, MiniGameQuit); 6: text chat and pings (ChatSend/ChatMessage/PingSend/PingMarker, ids 100+), optional Hello password and Reject BadPassword (dedicated hosts); 7: the conversation carries the script's placeable camera (SetDialogPlaceableCamera); 8: (two branch builds, never released: faction-only or stealth-only); 9: creatures carry their faction (kFieldFaction, entity field bit 11) and the host sends its reputation table (ReputationTable, id 120), plus Stealth Mode (Command Stealth 33, entity flag Stealthed bit 6, rejects StealthUnavailable 40/StealthInCombat 41); 10: (three branch builds, never released: control-only, scenes-only or presence-only); 11: direct steering for a guest's movement keys (Steer, id 130), entity flag AutoCombat bit 7, creatures carry a look (kFieldLook, entity field bit 12: a player's name and chat colour, and the head, body and extra equipment of a stand-in), reject ItemEquippedByPlayer 42
 
 /** A client message is small: a hello, a slot request or one command. */
 constexpr size_t kMaxClientMessageBytes = 2048;
@@ -84,7 +85,9 @@ enum class MessageType : uint8_t {
     // Guest control (playtest 2026-10-22): numbered from 130 so in-flight branches do not collide.
     Steer = 130, // client -> host: the movement keys, as a direction and walk/run, or a stop
     // Shared map (playtest 2026-10-24): numbered from 170 so in-flight branches do not collide.
-    MapState = 170 // host -> client: the current area's explored grid and enabled map notes, when they change
+    MapState = 170, // host -> client: the current area's explored grid and enabled map notes, when they change
+    PartnerChoice = 171, // host -> client: offer two paired-mode companions, or close the offer
+    PartnerPick = 172    // client -> host: select a companion from the offer
 };
 
 /** The largest message a client may send, by its leading type byte. */
@@ -193,6 +196,22 @@ struct SlotAssign {
     int32_t npc {-1};
     uint32_t creatureId {0};
     std::string tag;
+};
+
+struct PartnerOption {
+    int32_t npc {-1};
+    std::string name;
+};
+
+/** A one-time offer to choose one of the two current campaign companions. */
+struct PartnerChoice {
+    uint32_t id {0}; // zero closes the current offer
+    std::array<PartnerOption, 2> options;
+};
+
+struct PartnerPick {
+    uint32_t choiceId {0};
+    int32_t npc {-1};
 };
 
 /** What the client needs to build the host's player character locally. */
@@ -1020,6 +1039,8 @@ std::vector<uint8_t> encode(const Welcome &message);
 std::vector<uint8_t> encode(const Reject &message);
 std::vector<uint8_t> encode(const SlotRequest &message);
 std::vector<uint8_t> encode(const SlotAssign &message);
+std::vector<uint8_t> encode(const PartnerChoice &message);
+std::vector<uint8_t> encode(const PartnerPick &message);
 std::vector<uint8_t> encode(const ModuleInfo &message);
 std::vector<uint8_t> encode(const Snapshot &message);
 std::vector<uint8_t> encode(const Command &message);
@@ -1055,6 +1076,8 @@ bool decode(const std::vector<uint8_t> &bytes, Welcome &out);
 bool decode(const std::vector<uint8_t> &bytes, Reject &out);
 bool decode(const std::vector<uint8_t> &bytes, SlotRequest &out);
 bool decode(const std::vector<uint8_t> &bytes, SlotAssign &out);
+bool decode(const std::vector<uint8_t> &bytes, PartnerChoice &out);
+bool decode(const std::vector<uint8_t> &bytes, PartnerPick &out);
 bool decode(const std::vector<uint8_t> &bytes, ModuleInfo &out);
 bool decode(const std::vector<uint8_t> &bytes, Snapshot &out);
 bool decode(const std::vector<uint8_t> &bytes, Command &out);

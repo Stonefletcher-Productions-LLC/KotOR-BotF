@@ -157,6 +157,7 @@ public:
      * conversations keep using setPartyLeader.
      */
     bool canPlayerLead(const Creature &creature) const;
+    bool isPairedGuestMember(const Member &member) const;
     void playerSwitchLeader();
     void playerSetLeaderByIndex(int index);
 

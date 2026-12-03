@@ -315,6 +315,12 @@ int main(int argc, char **argv) {
     closed.open = false;
     emit(encode(closed));
     emit(encode(ContainerView {9, false, {}}));
+    PartnerChoice partner;
+    emit(encode(partner));
+    partner.id = 1;
+    partner.options = {PartnerOption {0, "Trask"}, PartnerOption {1, "Mission"}};
+    emit(encode(partner));
+    emit(encode(PartnerPick {1, 1}));
 
     emitText("ABCD-2345");
     emitText("example.org:27200");

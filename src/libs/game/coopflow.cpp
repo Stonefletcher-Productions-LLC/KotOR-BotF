@@ -62,6 +62,11 @@ void CoopReadyCheck::removePlayer(uint32_t key) {
                    _players.end());
 }
 
+void CoopReadyCheck::cancel() {
+    _active = false;
+    _lastState = net::ReadyState::Cancelled;
+}
+
 CoopReadyCheck::Outcome CoopReadyCheck::evaluate(float now) {
     if (!_active) {
         return Outcome::Pending;

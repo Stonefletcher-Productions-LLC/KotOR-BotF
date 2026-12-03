@@ -429,6 +429,7 @@ bool isClientMessage(MessageType type) {
     case MessageType::ChatSend:
     case MessageType::PingSend:
     case MessageType::Steer:
+    case MessageType::PartnerPick:
         return true;
     default:
         return false;
@@ -461,6 +462,7 @@ bool isHostMessage(MessageType type) {
     case MessageType::PingMarker:
     case MessageType::ReputationTable:
     case MessageType::MapState:
+    case MessageType::PartnerChoice:
         return true;
     default:
         return false;
@@ -477,7 +479,10 @@ std::optional<MessageType> peekType(const std::vector<uint8_t> &bytes) {
     bool chat = value >= static_cast<uint8_t>(MessageType::ChatSend) && value <= static_cast<uint8_t>(MessageType::PingMarker);
     bool factions = value == static_cast<uint8_t>(MessageType::ReputationTable);
     bool control = value == static_cast<uint8_t>(MessageType::Steer) || value == static_cast<uint8_t>(MessageType::MapState);
-    if (!completeness && !chat && !factions && !control && (value < static_cast<uint8_t>(MessageType::Hello) || value > static_cast<uint8_t>(MessageType::Events))) {
+    bool partner = value == static_cast<uint8_t>(MessageType::PartnerChoice) ||
+                   value == static_cast<uint8_t>(MessageType::PartnerPick);
+    if (!completeness && !chat && !factions && !control && !partner &&
+        (value < static_cast<uint8_t>(MessageType::Hello) || value > static_cast<uint8_t>(MessageType::Events))) {
         return std::nullopt;
     }
     return static_cast<MessageType>(value);
@@ -549,6 +554,10 @@ const char *messageTypeName(MessageType type) {
         return "steer";
     case MessageType::MapState:
         return "map_state";
+    case MessageType::PartnerChoice:
+        return "partner_choice";
+    case MessageType::PartnerPick:
+        return "partner_pick";
     }
     return "unknown";
 }
@@ -896,6 +905,74 @@ bool decode(const std::vector<uint8_t> &bytes, SlotAssign &out) {
         return false;
     }
     return finish(r);
+}
+
+// Partner choice
+
+std::vector<uint8_t> encode(const PartnerChoice &message) {
+    auto w = begin(MessageType::PartnerChoice);
+    w.u32(message.id);
+    if (message.id) {
+        for (const auto &option : message.options) {
+            w.i32(option.npc);
+            w.str(option.name);
+        }
+    }
+    return w.take();
+}
+
+bool decode(const std::vector<uint8_t> &bytes, PartnerChoice &out) {
+    if (bytes.size() > kMaxHostMessageBytes) {
+        return false;
+    }
+    ByteReader r(bytes, kMaxStringBytes);
+    if (!expect(r, MessageType::PartnerChoice)) {
+        return false;
+    }
+    PartnerChoice choice;
+    choice.id = r.u32();
+    if (choice.id) {
+        for (auto &option : choice.options) {
+            option.npc = r.i32();
+            option.name = r.str();
+            if (option.npc < 0 || option.name.empty()) {
+                return false;
+            }
+        }
+        if (choice.options[0].npc == choice.options[1].npc) {
+            return false;
+        }
+    }
+    if (!finish(r)) {
+        return false;
+    }
+    out = std::move(choice);
+    return true;
+}
+
+std::vector<uint8_t> encode(const PartnerPick &message) {
+    auto w = begin(MessageType::PartnerPick);
+    w.u32(message.choiceId);
+    w.i32(message.npc);
+    return w.take();
+}
+
+bool decode(const std::vector<uint8_t> &bytes, PartnerPick &out) {
+    if (bytes.size() > kMaxClientMessageBytes) {
+        return false;
+    }
+    ByteReader r(bytes, kMaxStringBytes);
+    if (!expect(r, MessageType::PartnerPick)) {
+        return false;
+    }
+    PartnerPick pick;
+    pick.choiceId = r.u32();
+    pick.npc = r.i32();
+    if (!finish(r) || !pick.choiceId || pick.npc < 0) {
+        return false;
+    }
+    out = pick;
+    return true;
 }
 
 // ModuleInfo

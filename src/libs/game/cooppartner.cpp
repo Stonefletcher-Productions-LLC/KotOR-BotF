@@ -1,0 +1,218 @@
+/* Copyright (c) 2026 The reone project contributors */
+
+#include "reone/game/coopsession.h"
+
+#include <algorithm>
+#include <utility>
+
+#include <boost/algorithm/string/case_conv.hpp>
+
+#include "reone/game/coopcommand.h"
+#include "reone/game/game.h"
+#include "reone/game/gui/confirmpopup.h"
+#include "reone/game/object/creature.h"
+#include "reone/game/object/module.h"
+
+namespace reone {
+namespace game {
+
+namespace {
+
+bool isCompanionHub(const std::string &module) {
+    const auto name = boost::to_lower_copy(module);
+    return name == "tar_m02af" || name.rfind("ebo_", 0) == 0 || name == "003ebo";
+}
+
+std::array<const Party::Member *, 2> selectablePartners(Game &game) {
+    const auto &party = game.party();
+    std::array<const Party::Member *, 2> partners {};
+    if (party.isSoloMode()) {
+        return partners;
+    }
+    size_t count = 0;
+    for (const auto &member : party.members()) {
+        if (member.npc < 0 || member.npc == party.controlledNpc() || !member.creature ||
+            !member.creature->isRuntimeLive() || member.creature->isDead() || member.creature->isTemporarilyDead() ||
+            member.creature->isInCombat() || member.creature->isInConversation() ||
+            !member.creature->isCommandable() || coopScriptHoldsCreature(game, *member.creature)) {
+            continue;
+        }
+        // The handover clears ordinary actions. Let locked actions finish
+        // with their original character and inventory owner first.
+        const auto &actions = member.creature->actions();
+        if (std::any_of(actions.begin(), actions.end(), [](const auto &action) { return action->locked(); })) {
+            return {};
+        }
+        if (count == partners.size()) {
+            return {};
+        }
+        partners[count++] = &member;
+    }
+    if (partners[1] && partners[1]->npc < partners[0]->npc) {
+        std::swap(partners[0], partners[1]);
+    }
+    return partners;
+}
+
+} // namespace
+
+void CoopSession::hostUpdatePartnerChoice() {
+    auto module = _game.module();
+    if (!module || !module->area() || module != _hostModule.lock()) {
+        return;
+    }
+    if (_partnerChoiceGeneration != _generation) {
+        _partnerChoicePending = isCompanionHub(_partnerChoiceModule) || isCompanionHub(module->name());
+        _partnerChoiceModule = module->name();
+        _partnerChoiceGeneration = _generation;
+    }
+
+    HostClient *guest = nullptr;
+    for (auto &[connection, client] : _clients) {
+        if (client.welcomed && client.approved && client.guestId && client.moduleGeneration == _generation) {
+            guest = &client;
+            break;
+        }
+    }
+
+    auto &party = _game.party();
+    auto partners = selectablePartners(_game);
+    auto leader = party.getLeader();
+    auto guestMain = guest ? _game.getObjectById<Creature>(guest->guestId) : nullptr;
+    const bool canOffer = _partnerChoicePending && guestMain && guestMain->isRuntimeLive() &&
+                          !guestMain->isInCombat() && !guest->viewing && !guest->storeOpen &&
+                          !guest->benchOpen && !guest->terminalControl && partners[1] && leader &&
+                          !leader->isDead() && !leader->isInCombat() && _game._nextModule.empty() &&
+                          _game.currentScreen() == Game::Screen::InGame && !_ready.active() && !hostSharedScene();
+
+    if (_partnerChoice.id) {
+        if (_partnerOfferGeneration == _generation && canOffer && guest->clientId == _partnerOfferClient &&
+            _partnerChoice.options[0].npc == partners[0]->npc && _partnerChoice.options[1].npc == partners[1]->npc) {
+            return;
+        }
+        for (auto &[connection, client] : _clients) {
+            if (client.clientId == _partnerOfferClient) {
+                send(connection, net::encode(net::PartnerChoice {}));
+                break;
+            }
+        }
+        _partnerChoice = {};
+        _partnerOfferClient = 0;
+    }
+    if (!canOffer) {
+        return;
+    }
+
+    _partnerChoice.id = _nextPartnerChoiceId++;
+    if (!_nextPartnerChoiceId) {
+        _nextPartnerChoiceId = 1;
+    }
+    for (size_t i = 0; i < partners.size(); ++i) {
+        auto name = partners[i]->creature->name();
+        if (name.empty()) {
+            name = partners[i]->creature->tag();
+        }
+        if (name.empty()) {
+            name = "Companion " + std::to_string(i + 1);
+        }
+        _partnerChoice.options[i] = {partners[i]->npc, name.substr(0, 32)};
+    }
+    _partnerOfferClient = guest->clientId;
+    _partnerOfferGeneration = _generation;
+    send(guest->connection, net::encode(_partnerChoice));
+}
+
+void CoopSession::hostHandlePartnerPick(HostClient &client, const net::PartnerPick &pick) {
+    // Receive polling can run before the first tick publishes a replacement
+    // module. An answer still in flight belongs to the old visit.
+    auto module = _game.module();
+    if (!module || module != _hostModule.lock()) {
+        return;
+    }
+    hostUpdatePartnerChoice();
+    if (_partnerOfferClient != client.clientId || _partnerChoice.id != pick.choiceId) {
+        return; // A queued answer can arrive after a transition or a combat round began.
+    }
+    const auto &options = _partnerChoice.options;
+    if (options[0].npc != pick.npc && options[1].npc != pick.npc) {
+        hostViolation(client, "a companion outside the current offer");
+        return;
+    }
+
+    auto &party = _game.party();
+    auto companion = party.getMemberByNPC(pick.npc);
+    if (companion == party.getLeader()) {
+        auto main = party.player();
+        if (!main || main == companion || !main->isCommandable() || main->isDead() || main->isTemporarilyDead() ||
+            main->isInCombat() || main->isInConversation() || coopScriptHoldsCreature(_game, *main) ||
+            !party.setPartyLeader(party.controlledNpc())) {
+            hostNotice(client, net::NoticeKind::Refusal, "The host's current character is busy. Choose the other companion.");
+            send(client.connection, net::encode(_partnerChoice));
+            return;
+        }
+    }
+
+    if (client.slot.npc != pick.npc) {
+        if (auto previous = party.getMemberByNPC(client.slot.npc)) {
+            hostTakeControl(*previous);
+            if (client.playingCompanion && client.steerApplied) {
+                previous->setMovementType(Creature::MovementType::None);
+            }
+        }
+        hostTakeControl(*companion);
+        client.playingCompanion = false;
+        client.steer.moving = false;
+        client.steerApplied = false;
+    }
+    _pairedGuestNpc = pick.npc;
+    _partnerChoicePending = false;
+    _partnerChoice = {};
+    _partnerOfferClient = 0;
+    hostUpdateSlots();
+    send(client.connection, net::encode(net::PartnerChoice {}));
+    hostNotice(client, net::NoticeKind::Info, companion->name() + " is your companion. Press Tab to switch.");
+}
+
+void CoopSession::clientReceivePartnerChoice(net::PartnerChoice choice) {
+    clientClosePartnerChoice();
+    _partnerChoice = std::move(choice);
+}
+
+void CoopSession::clientPromptPartnerChoice() {
+    if (!_partnerChoice.id || !_moduleLoaded || _loadedGeneration != _module.generation ||
+        _game.currentScreen() != Game::Screen::InGame ||
+        _clientReady.state == net::ReadyState::Active || !showsPrompts()) {
+        return;
+    }
+    if (!_game._confirmPopup) {
+        _game._confirmPopup = _game.tryLoadGUI<ConfirmPopup>();
+    }
+    if (!_game._confirmPopup || _game._confirmPopup->isVisible()) {
+        return;
+    }
+
+    std::vector<ConfirmPopup::Choice> choices;
+    auto id = _partnerChoice.id;
+    for (const auto &option : _partnerChoice.options) {
+        choices.push_back({option.name, [this, id, npc = option.npc]() {
+                               if (_partnerChoice.id == id) {
+                                   _partnerChoice = {};
+                                   _partnerPopupSerial = 0;
+                                   send(_hostConnection, net::encode(net::PartnerPick {id, npc}));
+                               }
+                           }});
+    }
+    _game._confirmPopup->showChoices("Choose your co-op companion", std::move(choices));
+    _partnerPopupSerial = _game._confirmPopup->serial();
+}
+
+void CoopSession::clientClosePartnerChoice() {
+    if (_partnerPopupSerial && _game._confirmPopup && _game._confirmPopup->isVisible() &&
+        _game._confirmPopup->serial() == _partnerPopupSerial) {
+        _game._confirmPopup->hide();
+    }
+    _partnerPopupSerial = 0;
+}
+
+} // namespace game
+} // namespace reone

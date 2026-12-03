@@ -318,11 +318,11 @@ void CoopSession::onMiniGameEnded(const MiniGameSession &session) {
         }
         std::string text = outcome.quit ? "You left the minigame" : outcome.finished ? "You finished in " + timeText(outcome.elapsed) : "The run is over";
         if (outcome.prize > 0) {
-            if (freeMode()) {
-                // Free Mode: the guest's own credits.
+            if (usesGuestCharacters()) {
+                // Guests with custom characters use their own wallet.
                 if (auto record = _guests.find(client.name); record != _guests.end()) {
                     record->second.credits = static_cast<int32_t>(std::min<int64_t>(
-                        static_cast<int64_t>(record->second.credits) + outcome.prize, 10000000));
+                        static_cast<int64_t>(record->second.credits) + outcome.prize, kCoopGuestCreditsCap));
                 }
             } else {
                 // Story Mode: the shared credits.

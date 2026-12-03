@@ -148,7 +148,7 @@ bool Game::startCoopHost(std::string &error, const std::string &mode) {
     CoopLaunch launch = coopDefaults();
     launch.role = CoopRole::Host;
     if (!mode.empty()) {
-        launch.mode = mode; // the Co-op screen's choice: Story Mode or Free Mode
+        launch.mode = mode;
     }
     if (launch.service.empty() && launch.port == 0) {
         launch.port = 27015; // no join-code service configured: direct ip:port only
@@ -186,6 +186,7 @@ void Game::endCoopSession() {
         return;
     }
     bool client = _coop->isClient();
+    _coop->removePairedGuests();
     _coop.reset();
     info("Co-op: session closed");
     if (client && _module) {
@@ -944,15 +945,14 @@ std::shared_ptr<CoopSession> startCoopSession(Game &game, const CoopLaunch &laun
     if (launch.role == CoopRole::None) {
         return nullptr;
     }
-    if (launch.mode != "story" && launch.mode != "free" && !(launch.role == CoopRole::Client && launch.mode.empty())) {
-        error = "--coop-mode must be story or free";
+    if (launch.mode != "story" && launch.mode != "paired" && launch.mode != "free" && !(launch.role == CoopRole::Client && launch.mode.empty())) {
+        error = "--coop-mode must be story, paired or free";
         return nullptr;
     }
     CoopConfig config;
     config.role = launch.role;
     config.mode = launch.mode;
-    // Story Mode: the host plus two companions. Free Mode: up to 8 players.
-    config.maxClients = launch.mode == "free" ? 7 : 2;
+    config.maxClients = launch.mode == "free" ? 7 : launch.mode == "paired" ? 1 : 2;
     if (launch.dedicated && launch.role == CoopRole::Host) {
         // No host player takes a seat: up to eight guests. A join-code service
         // caps a game at seven (its own limit, see the transport).

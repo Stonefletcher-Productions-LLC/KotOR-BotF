@@ -69,17 +69,21 @@ CommandReject CoopSession::hostCompanionCommand(HostClient &client, const Comman
     // equipment and its level-up. A stand-in has neither.
     // A Free Mode guest's own character equips from its own bag and levels
     // up to the level cap by itself (design, "Guest characters").
-    bool guest = client.guestId != 0 && client.slot.status != SlotStatus::Assigned;
-    uint32_t controlled = client.slot.status == SlotStatus::Assigned ? client.slot.creatureId : client.guestId;
+    uint32_t controlled = hostControlledId(client);
+    bool guest = controlled != 0 && controlled == client.guestId;
+    if (client.standIn && controlled == client.standIn) {
+        return CommandReject::NotSupported;
+    }
     if (!controlled) {
-        return client.standIn ? CommandReject::NotSupported : CommandReject::NoSlot;
+        return CommandReject::NoSlot;
     }
     if (command.actor != controlled) {
         return CommandReject::NotControlled;
     }
     auto &party = _game.party();
     auto actor = _game.getObjectById<Creature>(controlled);
-    std::shared_ptr<Creature> owner = guest ? actor : party.actualPlayer(); // holds the items it equips from
+    auto owner = pairedMode() ? _game.getObjectById<Creature>(client.guestId)
+                              : (guest ? actor : party.actualPlayer());
     if (!actor || !actor->isRuntimeLive() || actor->isDead() || !(guest || party.isMember(*actor)) || !owner) {
         return CommandReject::ActorUnavailable;
     }
@@ -120,7 +124,8 @@ CommandReject CoopSession::hostCompanionCommand(HostClient &client, const Comman
     if (!decodeCoopLevelUp(command.item, choice)) {
         return CommandReject::LevelUpInvalid;
     }
-    int hostLevel = guest ? kCoopGuestLevelCap : owner->attributes().getAggregateLevel();
+    auto protagonist = party.actualPlayer();
+    int hostLevel = guest ? kCoopGuestLevelCap : protagonist ? protagonist->attributes().getAggregateLevel() : 0;
     CreatureAttributes result;
     auto reason = validateCoopLevelUp(_game, *actor, hostLevel, choice, result);
     if (reason != CommandReject::None) {
@@ -134,7 +139,7 @@ CommandReject CoopSession::hostCompanionCommand(HostClient &client, const Comman
 }
 
 void CoopSession::hostSendInventories() {
-    if (freeMode()) {
+    if (usesGuestCharacters()) {
         for (auto &[connection, client] : _clients) {
             hostSendGuestInventory(client);
         }
@@ -273,8 +278,8 @@ void CoopSession::onBark(const std::string &text, float duration) {
 void CoopSession::clientHandleInventory(const SharedInventory &inventory) {
     ++_inventoryUpdates;
     _inventoryCredits = inventory.credits;
-    if (freeMode()) {
-        // A guest's own credits, as the local party's: the store screen reads them.
+    if (usesGuestCharacters()) {
+        // The local party mirrors the active character's inventory and credits.
         auto &party = _game.party();
         party.takeGold(party.gold());
         party.giveGold(inventory.credits);
@@ -296,8 +301,8 @@ void CoopSession::clientHandleInventory(const SharedInventory &inventory) {
             if (local) {
                 player->removeItemStack(local);
                 _game.destroyRuntimeObjectGraph(local);
-                _invLocal.erase(local->id());
             }
+            _invLocal.erase(it->second);
             it = _invHost.erase(it);
         } else {
             ++it;
@@ -358,6 +363,12 @@ bool CoopSession::clientUseItem(const std::shared_ptr<Item> &localItem, uint32_t
     if (!isClient()) {
         return false;
     }
+    if (pairedMode()) {
+        auto actor = localObjectForHost(controlledHostId());
+        if (!actor || actor != _game.party().getLeader()) {
+            return true;
+        }
+    }
     uint32_t hostItem = localItem ? clientHostItemId(localItem->id()) : 0;
     if (!hostItem) {
         showNotice(NoticeKind::Refusal, "That item is not in the shared inventory");
@@ -375,6 +386,12 @@ bool CoopSession::clientUseItem(const std::shared_ptr<Item> &localItem, uint32_t
 bool CoopSession::clientEquip(const std::shared_ptr<Item> &localItem, int slot) {
     if (!isClient()) {
         return false;
+    }
+    if (pairedMode()) {
+        auto actor = localObjectForHost(controlledHostId());
+        if (!actor || actor != _game.party().getLeader()) {
+            return true;
+        }
     }
     Command command;
     command.type = CommandType::Equip;

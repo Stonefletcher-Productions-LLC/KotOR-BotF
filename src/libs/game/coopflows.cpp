@@ -172,24 +172,30 @@ CommandReject CoopSession::hostSessionCommand(HostClient &client, const Command 
             return CommandReject::ContainerNotOpen;
         }
         auto container = _game.getObjectById(client.viewing);
-        auto actor = hostControlledId(client) ? _game.getObjectById<Creature>(hostControlledId(client)) : nullptr;
-        // Story Mode: loot goes to the shared inventory. Free Mode: a guest
-        // keeps its own (plot items still to come: the host's, per design).
-        std::shared_ptr<Object> player = freeMode() && actor && client.guestId == actor->id()
-                                             ? std::static_pointer_cast<Object>(actor)
-                                             : std::static_pointer_cast<Object>(_game.party().player());
-        if (!container || !container->isRuntimeLive() || !player) {
+        const uint32_t controlled = hostControlledId(client);
+        if (pairedMode() && command.actor != controlled) {
+            return CommandReject::NotControlled;
+        }
+        auto actor = _game.getObjectById<Creature>(controlled);
+        if (!container || !container->isRuntimeLive()) {
+            return CommandReject::TargetInvalid;
+        }
+        if (pairedMode() && (_game.party().isMember(*container) || pairedGuestInventoryOwner(container->id()))) {
             return CommandReject::TargetInvalid;
         }
         if (!actor || actor->isDead()) {
             return CommandReject::ActorUnavailable;
         }
-        if (freeMode() && client.guestId == actor->id()) {
+        if (freeMode() && client.guestId == controlled) {
             return hostGuestTake(client, *container, *actor, command.param);
         }
-        // The loot goes into the shared party inventory (design item 4). The
-        // host owns the contents: whoever's request arrives first gets the
-        // item, a later request for it finds it gone.
+        auto campaignOwner = pairedMode() ? _game.party().actualPlayer() : _game.party().player();
+        auto receiver = pairedMode() ? _game.getObjectById<Creature>(client.guestId) : campaignOwner;
+        if (!receiver || !campaignOwner) {
+            return CommandReject::ActorUnavailable;
+        }
+        // Both pairs claim physical items from the same chest. Plot items
+        // belong to the campaign, so story scripts keep seeing them.
         std::vector<uint32_t> ids;
         if (command.param == 0) {
             for (const auto &item : containerItems(*container)) {
@@ -202,11 +208,9 @@ CommandReject CoopSession::hostSessionCommand(HostClient &client, const Command 
         auto creature = std::dynamic_pointer_cast<Creature>(container);
         auto placeable = std::dynamic_pointer_cast<Placeable>(container);
         for (uint32_t id : ids) {
-            bool credits = false;
-            if (auto item = _game.getObjectById<Item>(id)) {
-                credits = item->isCredits();
-            }
-            if (!container->moveDropableItemTo(id, *player)) {
+            auto item = _game.getObjectById<Item>(id);
+            const bool credits = item && item->isCredits();
+            if (!container->moveDropableItemTo(id, *(item && item->plotFlag() ? campaignOwner : receiver))) {
                 continue;
             }
             ++taken;
@@ -240,6 +244,44 @@ CommandReject CoopSession::hostSessionCommand(HostClient &client, const Command 
     }
 
     case CommandType::PickSlot: {
+        if (pairedMode()) {
+            const uint32_t current = hostControlledId(client);
+            if (!current || current != command.actor) {
+                return CommandReject::NotControlled;
+            }
+            if (client.slot.status != SlotStatus::Assigned || !client.guestId ||
+                !_game._nextModule.empty() || _game.party().isSoloMode() || client.storeOpen || client.benchOpen ||
+                client.terminalControl || hostSharedScene()) {
+                return CommandReject::TargetInvalid;
+            }
+            const uint32_t next = client.playingCompanion ? client.guestId : client.slot.creatureId;
+            const auto nextActor = _game.getObjectById<Creature>(next);
+            if (!nextActor || nextActor == _game.party().getLeader() ||
+                (!command.item.empty() && !boost::iequals(nextActor->tag(), command.item))) {
+                return CommandReject::TargetInvalid;
+            }
+            Command probe;
+            probe.type = CommandType::Cancel;
+            probe.actor = next;
+            CoopCommandTargets targets;
+            auto reason = validateCoopCommand(_game, probe, next, targets, next == client.guestId, false);
+            if (reason != CommandReject::None) {
+                return reason;
+            }
+            hostSendContainer(client, false);
+            if (auto previous = _game.getObjectById<Creature>(current);
+                previous && client.steerApplied && previous->actions().empty()) {
+                previous->setMovementType(Creature::MovementType::None);
+            }
+            client.playingCompanion = !client.playingCompanion;
+            client.steer.moving = false;
+            client.steerApplied = false;
+            if (!nextActor->hasUserActionsPending()) {
+                hostTakeControl(*nextActor);
+            }
+            hostSendSlot(client, false);
+            return CommandReject::None;
+        }
         // Pick again (design, "Lost companion"): a free companion by tag.
         auto &party = _game.party();
         for (const auto &member : party.members()) {
@@ -350,6 +392,9 @@ void CoopSession::hostOpenContainer(uint32_t clientId, const std::shared_ptr<Obj
         return;
     }
     auto &client = it->second;
+    if (pairedMode() && hostControlledId(client) != actor) {
+        return;
+    }
     if (auto placeable = std::dynamic_pointer_cast<Placeable>(container)) {
         // What the container screen does on the host: OnOpen generates loot.
         placeable->openContainer(actor);
@@ -537,7 +582,7 @@ CommandReject CoopSession::hostGuestTake(HostClient &client, Object &container, 
             const auto &entry = entries[index];
             if (entry.credits) {
                 if (record != _guests.end()) {
-                    record->second.credits = std::min<int32_t>(record->second.credits + entry.stack, 10000000);
+                    record->second.credits = std::min<int32_t>(record->second.credits + entry.stack, kCoopGuestCreditsCap);
                 }
             } else if (auto item = _game.newItemFromBlueprint(entry.resref)) {
                 item->setStackSize(entry.stack);
@@ -625,7 +670,6 @@ void CoopSession::hostStartReadyCheck(uint32_t initiator, const PendingExit &exi
     }
     _pendingExit = exit;
     _ready.start(_nextReadyId++, initiator, exit.module, hostNow(), hostReadyPlayers());
-    _hostReadyPrompted = false;
     info("Co-op: ready check " + std::to_string(_ready.id()) + ": " + _ready.initiatorName() + " wants to leave for " + exit.module);
     for (auto &[connection, client] : _clients) {
         if (client.welcomed) {
@@ -649,7 +693,7 @@ void CoopSession::hostSendReady(HostClient &client, bool force) {
 void CoopSession::hostPromptReady() {
     // The host's own prompt, when a client started the check. A host in a
     // menu or conversation gets it on returning to the game.
-    if (_hostReadyPrompted || !_ready.active()) {
+    if (!_ready.active()) {
         return;
     }
     auto self = std::find_if(_ready.players().begin(), _ready.players().end(), [](const auto &player) {
@@ -667,13 +711,25 @@ void CoopSession::hostPromptReady() {
     if (!_game._confirmPopup || _game._confirmPopup->isVisible()) {
         return;
     }
-    _hostReadyPrompted = true;
     uint32_t id = _ready.id();
     _game._confirmPopup->showChoices(
         _ready.initiatorName() + " wants to leave for " + _ready.destination() + ". Ready?",
         {{"Ready", [this, id]() { if (_ready.active() && _ready.id() == id) { _ready.answer(0, true); } }},
          {"Not ready", [this, id]() { if (_ready.active() && _ready.id() == id) { _ready.answer(0, false); } }},
          {"Go now", [this, id]() { if (_ready.active() && _ready.id() == id) { _ready.force(); } }}});
+    _readyPromptSerial = _game._confirmPopup->serial();
+}
+
+bool CoopSession::hasReadyPrompt() const {
+    return _readyPromptSerial && _game._confirmPopup && _game._confirmPopup->isVisible() &&
+           _game._confirmPopup->serial() == _readyPromptSerial;
+}
+
+void CoopSession::closeReadyPrompt() {
+    if (hasReadyPrompt()) {
+        _game._confirmPopup->hide();
+    }
+    _readyPromptSerial = 0;
 }
 
 void CoopSession::hostUpdateReadyCheck() {
@@ -683,7 +739,8 @@ void CoopSession::hostUpdateReadyCheck() {
     if (_ready.active()) {
         _ready.setBusy(0, _game.currentScreen() != Game::Screen::InGame);
         hostPromptReady();
-        auto outcome = _ready.evaluate(hostNow());
+        // Keep taking answers during tactical pause. Travel starts after play resumes.
+        auto outcome = pairedMode() && _game.isPaused() ? CoopReadyCheck::Outcome::Pending : _ready.evaluate(hostNow());
         if (outcome == CoopReadyCheck::Outcome::Pending) {
             for (auto &[connection, client] : _clients) {
                 if (client.welcomed) {
@@ -700,10 +757,9 @@ void CoopSession::hostUpdateReadyCheck() {
             hostSendReady(client, true);
         }
     }
-    if (_game._confirmPopup && _game._confirmPopup->isVisible() && _hostReadyPrompted) {
-        _game._confirmPopup->hide();
-    }
+    closeReadyPrompt();
     if (!passed) {
+        _pendingExit = PendingExit();
         info("Co-op: ready check " + std::to_string(_ready.id()) + " cancelled: not enough players ready");
         bark("Not everyone is ready to leave", 4.0f);
         return;
@@ -825,7 +881,9 @@ void CoopSession::hostUpdatePause() {
     if (paused != _shownPause || (paused && _pausedBy != _shownPausedBy)) {
         _shownPause = paused;
         _shownPausedBy = _pausedBy;
-        bark(paused ? "Paused by " + _pausedBy : std::string(), paused ? 1.0e6f : 0.0f);
+        if (!pairedMode()) {
+            bark(paused ? "Paused by " + _pausedBy : std::string(), paused ? 1.0e6f : 0.0f);
+        }
     }
 }
 
@@ -930,7 +988,15 @@ void CoopSession::clientHandleContainer(const ContainerView &view) {
     for (const auto &entry : view.items) {
         std::shared_ptr<Item> item;
         try {
-            item = local->addItem(entry.resref, entry.stack, true);
+            if (pairedMode()) {
+                auto candidate = _game.newItemFromBlueprint(entry.resref);
+                candidate->setStackSize(entry.stack);
+                candidate->setDropable(true);
+                local->addItem(candidate);
+                item = std::move(candidate);
+            } else {
+                item = local->addItem(entry.resref, entry.stack, true);
+            }
         } catch (const std::exception &e) {
             warn("Co-op: cannot build item " + entry.resref + ": " + e.what());
         }
@@ -989,15 +1055,11 @@ void CoopSession::clientHandleReady(const ReadyCheck &check) {
         clientPromptReady();
         break;
     case ReadyState::Passed:
-        if (_game._confirmPopup && _game._confirmPopup->isVisible()) {
-            _game._confirmPopup->hide();
-        }
+        closeReadyPrompt();
         showNotice(NoticeKind::Info, "The party moves to " + check.destination);
         break;
     case ReadyState::Cancelled:
-        if (_game._confirmPopup && _game._confirmPopup->isVisible()) {
-            _game._confirmPopup->hide();
-        }
+        closeReadyPrompt();
         showNotice(NoticeKind::Info, "Not everyone is ready to leave");
         break;
     default:
@@ -1007,7 +1069,7 @@ void CoopSession::clientHandleReady(const ReadyCheck &check) {
 
 void CoopSession::clientPromptReady() {
     // A player in a menu or a conversation gets the prompt on returning.
-    if (_clientReady.state != ReadyState::Active || _clientReadyAnswered || _clientReadyPrompted == _clientReady.id) {
+    if (_clientReady.state != ReadyState::Active || _clientReadyAnswered) {
         return;
     }
     if (_game.currentScreen() != Game::Screen::InGame || !showsPrompts()) {
@@ -1019,12 +1081,12 @@ void CoopSession::clientPromptReady() {
     if (!_game._confirmPopup || _game._confirmPopup->isVisible()) {
         return;
     }
-    _clientReadyPrompted = _clientReady.id;
     uint32_t id = _clientReady.id;
     _game._confirmPopup->showConfirm(
         _clientReady.initiator + " wants to leave for " + _clientReady.destination + ". Ready?",
         [this, id]() { if (_clientReady.id == id) { answerReady(true); } },
         [this, id]() { if (_clientReady.id == id) { answerReady(false); } });
+    _readyPromptSerial = _game._confirmPopup->serial();
 }
 
 void CoopSession::clientHandleNotice(const Notice &notice) {

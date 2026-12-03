@@ -363,12 +363,99 @@ bool CoopSession::hostGuestPlaysShepard(const std::string &module) const {
 
 uint32_t CoopSession::hostControlledId(const HostClient &client) const {
     if (client.slot.status == SlotStatus::Assigned) {
-        return client.slot.creatureId;
+        if (!pairedMode()) {
+            return client.slot.creatureId;
+        }
+        if (client.playingCompanion && client.guestId) {
+            const auto &party = _game.party();
+            auto leader = party.getLeader();
+            for (const auto &member : party.members()) {
+                if (member.creature && member.creature->id() == client.slot.creatureId &&
+                    member.creature != leader && party.isPairedGuestMember(member)) {
+                    return client.slot.creatureId;
+                }
+            }
+        }
     }
     return client.guestId ? client.guestId : client.standIn;
 }
 
+bool CoopSession::isPairedGuestCompanion(uint32_t creatureId) const {
+    if (!pairedMode() || !isHost() || !creatureId) {
+        return false;
+    }
+    const auto &party = _game.party();
+    return std::any_of(party.members().begin(), party.members().end(), [&](const Party::Member &member) {
+        return member.creature && member.creature->id() == creatureId && party.isPairedGuestMember(member);
+    });
+}
+
+std::shared_ptr<Creature> CoopSession::pairedGuestMain() const {
+    if (!isHost() || !pairedMode()) {
+        return nullptr;
+    }
+    for (const auto &[connection, client] : _clients) {
+        if (client.welcomed && client.guestId) {
+            auto main = _game.getObjectById<Creature>(client.guestId);
+            if (main && main->isRuntimeLive()) {
+                return main;
+            }
+        }
+    }
+    return nullptr;
+}
+
+std::shared_ptr<Creature> CoopSession::pairedGuestInventoryOwner(uint32_t creatureId) const {
+    auto main = pairedGuestMain();
+    return main && (main->id() == creatureId || isPairedGuestCompanion(creatureId)) ? main : nullptr;
+}
+
+std::optional<int> CoopSession::adjustPairedGuestCredits(uint32_t creatureId, int64_t amount) {
+    if (!isHost() || !pairedMode() || !creatureId) {
+        return std::nullopt;
+    }
+    for (const auto &[connection, client] : _clients) {
+        if (!client.approved || !client.welcomed ||
+            (client.guestId != creatureId && !isPairedGuestCompanion(creatureId))) {
+            continue;
+        }
+        if (auto record = _guests.find(client.name); record != _guests.end()) {
+            auto &credits = record->second.credits;
+            const auto change = std::clamp<int64_t>(amount, -kCoopGuestCreditsCap, kCoopGuestCreditsCap);
+            credits = static_cast<int32_t>(std::clamp<int64_t>(credits + change, 0, kCoopGuestCreditsCap));
+            return credits;
+        }
+    }
+    return std::nullopt;
+}
+
+std::shared_ptr<Creature> CoopSession::pairedFollowLeader(uint32_t creatureId) const {
+    if (!pairedMode() || !isHost()) {
+        return nullptr;
+    }
+    for (const auto &[connection, client] : _clients) {
+        if (!client.welcomed || !client.guestId || client.slot.status != SlotStatus::Assigned) {
+            continue;
+        }
+        const uint32_t active = hostControlledId(client);
+        auto leader = _game.party().getLeader();
+        if ((creatureId == client.slot.creatureId || creatureId == client.guestId) &&
+            creatureId != active && (!leader || leader->id() != creatureId)) {
+            return _game.getObjectById<Creature>(active);
+        }
+    }
+    return nullptr;
+}
+
 SlotAssign CoopSession::hostEffectiveSlot(const HostClient &client) const {
+    if (pairedMode() && client.slot.status == SlotStatus::Assigned) {
+        if (client.guestId && hostControlledId(client) == client.slot.creatureId) {
+            return client.slot;
+        }
+        if (!client.guestId) {
+            return SlotAssign();
+        }
+    }
     if (client.guestId) {
         SlotAssign slot;
         slot.status = SlotStatus::Guest;
@@ -435,9 +522,12 @@ std::string CoopSession::hostStandInPause() const {
         }
         return "conversation";
     default:
-        return "screen";
+        if (!_game.isPairedPersonalMenu()) {
+            return "screen";
+        }
+        break;
     }
-    auto leader = _game.party().getLeader();
+    auto leader = hostGuestAnchor();
     if (!leader || leader->isDead()) {
         return "no_leader";
     }

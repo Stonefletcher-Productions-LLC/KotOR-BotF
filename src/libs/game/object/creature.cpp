@@ -2699,7 +2699,8 @@ void Creature::updateCombatHandover(float dt) {
     // queued (tar_m09aa: Bastila stood 4 m behind the PC for a whole fight
     // after her first target died; her end-of-round script never ran again
     // and the heartbeat branch of k_ai_master does not start a round).
-    if (coopcontrol::mayIdleEngage(control)) {
+    auto *coop = _game.coop();
+    if (coopcontrol::mayIdleEngage(control) || (coop && coop->pairedFollowLeader(id()))) {
         updateIdleEngage(dt);
     }
     if (!_combatHandoverPending) {
@@ -2745,8 +2746,10 @@ void Creature::updateIdleFollow(float dt) {
         return;
     }
     _followCheck = 0.0f;
-    auto leader = _game.party().getLeader();
-    if (!leader || isTemporarilyDead() || !coopcontrol::mayFollowLeader(controlFacts(*this))) {
+    auto *coop = _game.coop();
+    auto partner = coop ? coop->pairedFollowLeader(id()) : nullptr;
+    auto leader = partner ? partner : _game.party().getLeader();
+    if (!leader || isTemporarilyDead() || (!partner && !coopcontrol::mayFollowLeader(controlFacts(*this)))) {
         _followingLeader = false;
         return;
     }
@@ -2807,6 +2810,11 @@ void Creature::updateIdleEngage(float dt) {
             if (auto target = member.creature->getAttackTarget()) {
                 partyTargets.insert(target->id());
             }
+        }
+    }
+    if (auto partner = coop ? coop->pairedFollowLeader(id()) : nullptr) {
+        if (auto target = partner->getAttackTarget()) {
+            partyTargets.insert(target->id());
         }
     }
     std::shared_ptr<Creature> nearest;

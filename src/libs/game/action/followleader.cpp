@@ -17,6 +17,7 @@
 
 #include "reone/game/action/followleader.h"
 
+#include "reone/game/coopsession.h"
 #include "reone/game/di/services.h"
 #include "reone/game/game.h"
 #include "reone/game/object/area.h"
@@ -33,7 +34,9 @@ void FollowLeaderAction::execute(std::shared_ptr<Action> self, Object &actor, fl
     // by RemovePartyMember. A FollowLeader action queued on a creature can still
     // be executed in those windows, so there is nothing to follow and the action
     // is dropped instead of dereferencing a null leader.
-    auto leader = _game.party().getLeader();
+    auto *coop = _game.coop();
+    auto partner = coop ? coop->pairedFollowLeader(actor.id()) : nullptr;
+    auto leader = partner ? partner : _game.party().getLeader();
     if (!leader) {
         complete();
         return;
@@ -86,7 +89,11 @@ void FollowLeaderAction::execute(std::shared_ptr<Action> self, Object &actor, fl
     }
     creatureActor->clearPath();
     creatureActor->setMovementType(Creature::MovementType::None);
-    area->regroupWithLeader(creatureActor);
+    // The campaign formation is around the host, so it only applies to
+    // followers using the campaign leader.
+    if (!partner) {
+        area->regroupWithLeader(creatureActor);
+    }
 }
 
 std::optional<SavedActionRecord> FollowLeaderAction::saveFacingState() const {

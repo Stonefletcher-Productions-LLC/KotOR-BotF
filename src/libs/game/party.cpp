@@ -578,21 +578,50 @@ void Party::syncMembersXP() {
     }
 }
 
+bool Party::isPairedGuestMember(const Member &member) const {
+    if (!member.creature || member.npc == kNpcPlayer || member.npc == controlledNpc()) {
+        return false;
+    }
+    const auto *coop = _game.coop();
+    const int preferred = coop ? coop->pairedGuestNpc() : kNpcPlayer;
+    const bool hasPreference = preferred >= 0 && preferred != controlledNpc() && getMemberByNPC(preferred);
+    // A pair needs two companions. With no valid preference, give the guest
+    // the higher roster slot independently of who leads the campaign.
+    return std::any_of(_members.begin(), _members.end(), [&](const Member &candidate) {
+        return candidate.creature && candidate.npc >= 0 && candidate.npc != controlledNpc() &&
+               candidate.npc != member.npc && (hasPreference ? member.npc == preferred : candidate.npc < member.npc);
+    });
+}
+
 bool Party::canPlayerLead(const Creature &creature) const {
+    if (auto *coop = _game.coop(); coop && coop->isHost() && coop->pairedMode()) {
+        auto member = std::find_if(_members.begin(), _members.end(), [&creature](const Member &member) {
+            return member.creature.get() == &creature;
+        });
+        if (creature.isDead() || (member != _members.end() && isPairedGuestMember(*member))) {
+            return false;
+        }
+    }
     // The rule is the control policy's (coopcontrol::mayLeadParty).
     return coopcontrol::mayLeadParty(coopcontrol::observe(_game, creature), coopcontrol::observeWorld(_game));
 }
 
 void Party::playerSwitchLeader() {
-    // Rotate as Tab always has, past members the player may not lead.
-    for (size_t turn = 1; turn < _members.size(); ++turn) {
-        switchLeader();
-        if (_members[0].creature && canPlayerLead(*_members[0].creature)) {
-            return;
-        }
+    if (auto *coop = _game.coop(); coop && coop->isClient()) {
+        coop->requestCompanionSwitch();
+        return;
     }
-    if (_members.size() > 1) {
-        switchLeader(); // all the way round: back to where it started
+    // Rotate once, after finding a member the player may lead.
+    if (_members.size() < 2) {
+        return;
+    }
+    auto member = std::find_if(_members.begin() + 1, _members.end(),
+                               [this](const Member &member) {
+                                   return member.creature && canPlayerLead(*member.creature);
+                               });
+    if (member != _members.end()) {
+        std::rotate(_members.begin(), member, _members.end());
+        onLeaderChanged();
     }
 }
 
@@ -620,13 +649,19 @@ void Party::onLeaderChanged() {
     auto entry = static_cast<resource::SoundSetEntry>(static_cast<int>(resource::SoundSetEntry::Select1) + cosmeticRandomInt(0, 2));
     _members[0].creature->playSound(entry, false);
 
+    auto *coop = _game.coop();
+    const bool pairedHost = coop && coop->isHost() && coop->pairedMode();
     for (auto &member : _members) {
+        if (pairedHost &&
+            (coop->isPlayerControlled(member.creature->id()) || coop->pairedFollowLeader(member.creature->id()))) {
+            continue;
+        }
         bool fighting = member.creature->isInCombat();
         // Retail's leader switch clears no queue: an order the player gave a
         // character out of combat (Carth picking a lock, walking to a door)
         // goes on after control moves to someone else. Queues that hold only
         // automatic actions (following) are reset for the new formation.
-        if (!fighting && member.creature->hasUserActionsPending()) {
+        if ((!fighting || pairedHost) && member.creature->hasUserActionsPending()) {
             continue;
         }
         member.creature->clearAllActions();
@@ -791,6 +826,12 @@ bool Party::isRetainedRuntimeRepresentation(const Creature &creature) const {
 }
 
 std::shared_ptr<Object> Party::sharedInventoryReceiver(const std::shared_ptr<Object> &receiver) const {
+    if (auto *coop = _game.coop(); receiver && coop && coop->isPairedGuestCompanion(receiver->id())) {
+        if (auto owner = coop->pairedGuestInventoryOwner(receiver->id())) {
+            return owner;
+        }
+        return receiver;
+    }
     auto inventoryOwner = actualPlayer();
     // A party member's non-equipped items belong to the shared party inventory
     // (the actual player creature). Non-party receivers keep their own inventory.
@@ -801,6 +842,9 @@ std::shared_ptr<Object> Party::sharedInventoryReceiver(const std::shared_ptr<Obj
 }
 
 std::shared_ptr<Creature> Party::sharedItemHolder(const Creature &member) const {
+    if (auto *coop = _game.coop(); coop && coop->isPairedGuestCompanion(member.id())) {
+        return coop->pairedGuestInventoryOwner(member.id());
+    }
     auto holder = actualPlayer();
     if (!holder || holder.get() == &member || !isMember(member)) {
         return nullptr;

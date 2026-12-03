@@ -281,7 +281,9 @@ public:
         auto reject = [&]() { _result = EquipmentRequestResult {revision, EquipmentRequestOutcome::Rejected}; };
         auto subject = _subject.resolve();
         auto owner = _owner.resolve();
-        if (revision != _revision || slot != _slot || slot < 0 || !subject || !owner ||
+        auto *coop = _game.coop();
+        if ((subject && coop && coop->isPairedGuestCompanion(subject->id())) ||
+            revision != _revision || slot != _slot || slot < 0 || !subject || !owner ||
             subject != _game.party().getLeader() || owner != _game.party().player()) {
             reject();
             return;
@@ -309,7 +311,7 @@ public:
         // Invalidate all selections before calling authority, including on failure.
         ++_revision;
         _items.clear();
-        if (auto *coop = _game.coop(); coop && coop->isClient()) {
+        if (coop && coop->isClient()) {
             // Co-op: the host is the authority. The request goes to it and
             // the screen follows the sheet the host sends back.
             coop->clientEquip(item, slot);
@@ -363,6 +365,13 @@ private:
         _owner = _game.party().player();
         _equipment.clear();
         if (auto subject = _subject.resolve()) {
+            if (auto *coop = _game.coop(); coop && coop->pairedMode()) {
+                if (coop->isPairedGuestCompanion(subject->id()) ||
+                    (coop->isClient() && coop->localObjectForHost(coop->controlledHostId()) != subject)) {
+                    _subject = {};
+                    return;
+                }
+            }
             for (const auto &[slot, item] : subject->equipment())
                 _equipment.emplace(slot, RuntimeObjectRef<Item>(item));
         }

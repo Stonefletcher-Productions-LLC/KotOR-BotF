@@ -23,7 +23,30 @@ refusal has a `CommandReject` reason).
 The host's simulation runs at a fixed 30 ticks per second (see
 [DETERMINISM.md](DETERMINISM.md)).
 
-## Story Mode and Free Mode
+## Co-op, Three-Player, and Free Mode
+
+Choose **Host Co-op** at the main menu for two players. The host runs the campaign
+as the story protagonist. The guest creates or reuses a custom character, whose
+progress is saved separately on the guest's machine. The guest character steps
+out of shared scenes and rejoins when play resumes.
+
+Once the campaign party has two companions, each player gets one AI partner.
+The guest can pick between the two active companions around the Taris hideout
+and Ebon Hawk. The host gets the other companion. Until the guest chooses, the
+host gets the lower roster slot. Press **Tab** to switch between your main
+character and your partner.
+
+Each pair has a shared inventory and credit pool. Equipment stays on the
+character who wears it, including when the guest assigns a different partner
+at a hideout. Campaign plot loot goes to the campaign's inventory.
+
+Personal menus keep the world running and leave existing action queues intact.
+Explicit pause freezes the shared simulation, shows who paused, and lets either
+player resume. A ready check waits for both players at ordinary area exits,
+with the existing host override.
+
+**Host Three-Player** uses Story Mode, where the host plays the main character
+and up to two guests play one campaign companion each.
 
 | | Story Mode | Free Mode |
 |---|---|---|
@@ -32,7 +55,7 @@ The host's simulation runs at a fixed 30 ticks per second (see
 | inventory | the party's shared inventory | each guest's own items, credits and crafting materials |
 | saving | the host's save | the host's save, plus each guest's character on both machines |
 
-`--coop-mode story|free` picks the mode. A dedicated host (`engine --dedicated`, see
+`--coop-mode story|paired|free` picks the mode. A dedicated host (`engine --dedicated`, see
 [dedicated_host.md](dedicated_host.md)) runs Free Mode with no local player and takes
 up to 8 guests.
 
@@ -62,7 +85,7 @@ or headless).
 and decodes them, with hard size limits (a client message is at most 2 KiB, except a
 guest's character, 16 KiB) and every enum checked on decode.
 
-**Versioning.** `kProtocolVersion` (now **6**) goes in `Hello`. The host also compares the
+**Versioning.** `kProtocolVersion` (now **16**) goes in `Hello`. The host also compares the
 build and fingerprints of both players' game files, and rejects a mismatch with a reason
 the guest sees (`ProtocolMismatch`, `BuildMismatch`, `FilesMismatchK1`, `FilesMismatchK2`,
 `ModeMismatch`, `SessionFull`, `Declined`, `Kicked`, `BadPassword`, ...). In practice the
@@ -78,6 +101,7 @@ encoding changes; the comment beside `kProtocolVersion` lists what each version 
 | 20-27 | `SharedInventory`, `CharacterSheet`, `Bark`, `GuestCharacter`, `StoreView`, `GuestRoster`, `Offer`, `BenchView` |
 | 28-29 | `MiniGameControl` (a guest's minigame input), `MiniGameState` |
 | 100-103 | `ChatSend`, `ChatMessage`, `PingSend`, `PingMarker` |
+| 171-172 | `PartnerChoice` (host to guest), `PartnerPick` (guest to host) |
 
 `Command` carries a `CommandType` (32 types: movement, combat, items, feats, powers,
 skills, ready check, pause, containers, equipment, level-up, stores, offers, Pazaak,

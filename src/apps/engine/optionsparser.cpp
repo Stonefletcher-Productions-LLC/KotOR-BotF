@@ -139,7 +139,7 @@ std::unique_ptr<Options> OptionsParser::parse() {
         ("dedicated-autosave", value<float>()->default_value(static_cast<float>(game::kDedicatedDefaultAutosaveSeconds)), "dedicated host: seconds between autosaves, 0 for none (it still saves on shutdown)") //
         ("dedicated-start-module", value<std::string>()->default_value(""), "dedicated host: with no save, the module a new game starts in (default: the game's first)") //
         ("dedicated-stdin", value<bool>()->default_value(true), "dedicated host: read admin commands (players, kick, save, shutdown) from standard input") //
-        ("coop-mode", value<std::string>()->default_value("story"), "co-op session mode: story")                              //
+        ("coop-mode", value<std::string>()->default_value("story"), "co-op session mode: story, paired or free")                              //
         ("coop-name", value<std::string>()->default_value(""), "co-op player name")                                            //
         ("coop-slot", value<std::string>()->default_value(""), "co-op client: the companion tag to ask for; empty for any")    //
         ("coop-host-only-transitions", value<bool>()->default_value(false)->implicit_value(true), "co-op host: only the host's exit moves the party (no ready check)") //
@@ -449,8 +449,8 @@ std::unique_ptr<Options> OptionsParser::parse() {
         options->coop.joinCode = code;
         options->coop.joinAddress.clear();
     }
-    if (options->coop.mode != "story" && options->coop.mode != "free") {
-        throw std::invalid_argument("coop-mode must be story or free");
+    if (options->coop.mode != "story" && options->coop.mode != "paired" && options->coop.mode != "free") {
+        throw std::invalid_argument("coop-mode must be story, paired or free");
     }
     options->coop.password = vars["coop-password"].as<std::string>();
 

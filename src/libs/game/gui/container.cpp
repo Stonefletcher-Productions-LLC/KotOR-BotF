@@ -227,7 +227,14 @@ void ContainerGUI::transferItemsToPlayer() {
         close();
         return;
     }
-    std::shared_ptr<Creature> player = _game.party().player();
+    auto *coop = _game.coop();
+    const bool pairedHost = coop && coop->isHost() && coop->pairedMode();
+    if (pairedHost && (coop->isPairedGuestCompanion(container->id()) ||
+                       coop->pairedGuestInventoryOwner(container->id()))) {
+        close();
+        return;
+    }
+    auto player = pairedHost ? _game.party().actualPlayer() : _game.party().player();
     // A creature container sees one REMOVED event per item taken. Credits
     // fold into the party gold and stop existing, so they report no item.
     std::vector<uint32_t> takenIds;

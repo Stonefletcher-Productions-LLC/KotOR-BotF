@@ -133,6 +133,34 @@ TEST(NetRoundTrip, slot_request_and_assign) {
     }
 }
 
+TEST(NetRoundTrip, paired_companion_offer_and_pick) {
+    PartnerChoice choice;
+    expectRoundTrip(choice, "close the current offer");
+    choice.id = UINT32_MAX;
+    choice.options = {PartnerOption {0, kLongest}, PartnerOption {INT32_MAX, "Mission"}};
+    expectRoundTrip(choice, "offer two companions");
+    expectRoundTrip(PartnerPick {choice.id, INT32_MAX}, "pick a companion");
+    EXPECT_TRUE(isHostMessage(MessageType::PartnerChoice));
+    EXPECT_FALSE(isClientMessage(MessageType::PartnerChoice));
+    EXPECT_TRUE(isClientMessage(MessageType::PartnerPick));
+    EXPECT_FALSE(isHostMessage(MessageType::PartnerPick));
+
+    PartnerChoice out;
+    auto invalid = choice;
+    invalid.options[1].npc = invalid.options[0].npc;
+    EXPECT_FALSE(decode(encode(invalid), out));
+    invalid = choice;
+    invalid.options[1].name.clear();
+    EXPECT_FALSE(decode(encode(invalid), out));
+    invalid = choice;
+    invalid.options[0].npc = -1;
+    EXPECT_FALSE(decode(encode(invalid), out));
+
+    PartnerPick pick;
+    EXPECT_FALSE(decode(encode(PartnerPick {0, 0}), pick));
+    EXPECT_FALSE(decode(encode(PartnerPick {1, -1}), pick));
+}
+
 TEST(NetRoundTrip, module_info_at_its_limits) {
     ModuleInfo m;
     m.generation = UINT32_MAX;
