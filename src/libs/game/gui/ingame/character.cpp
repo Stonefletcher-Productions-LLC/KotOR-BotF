@@ -175,16 +175,20 @@ void CharacterMenu::onGUILoaded() {
         _controls.BTN_CHANGE2->setOnClick([this]() { changeCharacter(2); });
         // The arrows step through the party: left to the member before the
         // leader, right to the next.
-        findControl<Button>("BTN_CHARLEFT")->setOnClick([this]() {
-            if (_game.party().selectPreviousStandingMember()) {
-                refreshControls();
-            }
-        });
-        findControl<Button>("BTN_CHARRIGHT")->setOnClick([this]() {
-            if (_game.party().selectNextStandingMember()) {
-                refreshControls();
-            }
-        });
+        if (auto left = findControl<Button>("BTN_CHARLEFT")) {
+            left->setOnClick([this]() {
+                if (_game.party().selectPreviousStandingMember()) {
+                    refreshControls();
+                }
+            });
+        }
+        if (auto right = findControl<Button>("BTN_CHARRIGHT")) {
+            right->setOnClick([this]() {
+                if (_game.party().selectNextStandingMember()) {
+                    refreshControls();
+                }
+            });
+        }
         // KotOR's Scripts button opens the party AI script selection;
         // co-op: the party AI runs on the host, so a client's does nothing.
         _controls.BTN_SCRIPTS->setOnClick([this]() {

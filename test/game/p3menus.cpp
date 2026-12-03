@@ -28,6 +28,7 @@
 #include "../fixtures/engine.h"
 #include "../fixtures/game.h"
 #include "reone/game/game.h"
+#include "reone/game/gui/ingame/equip.h"
 #include "reone/game/gui/optionspanels.h"
 #include "reone/game/gui/partyselect.h"
 #include "reone/gui/control/slider.h"
@@ -95,6 +96,13 @@ public:
             definition.EXTENT.WIDTH = entry.extent.width;
             definition.EXTENT.HEIGHT = entry.extent.height;
             definition.HILIGHT.emplace();
+            if (entry.type == ControlType::ListBox) {
+                definition.PROTOITEM.emplace();
+                definition.PROTOITEM->CONTROLTYPE = static_cast<int>(ControlType::Button);
+                definition.PROTOITEM->TAG = entry.tag + "_PROTO";
+                definition.PROTOITEM->EXTENT.WIDTH = 100;
+                definition.PROTOITEM->EXTENT.HEIGHT = 20;
+            }
             auto control = std::shared_ptr<Control>(gui->newControl(entry.type, entry.tag));
             control->load(definition);
             gui->addControlToBack(control, IGUI::ControlCoordinates::Authored);
@@ -414,4 +422,36 @@ TEST_F(P3Menus, party_picker_honors_script_cancel_flag_and_restores_ordinary_bac
     EXPECT_TRUE(screen.activateCancel());
     EXPECT_EQ(Game::Screen::InGame, session.game.currentScreen());
     EXPECT_EQ(0, session.game.party().getSize());
+}
+
+TEST_F(P3Menus, k1_equipment_menu_loads_when_modded_layout_omits_party_arrows) {
+    // Modded K1 UI layouts (e.g. widescreen / K1CP Override/equip.gui) may omit
+    // BTN_CHARLEFT and BTN_CHARRIGHT. Equipment::onGUILoaded and
+    // PresentationGUI::turnK1PartyArrowRight must tolerate their absence.
+    std::vector<LayoutGUIs::Entry> equipEntries;
+    for (auto tag : {"BTN_BACK", "BTN_EQUIP", "BTN_CHANGE1", "BTN_CHANGE2",
+                     "BTN_INV_IMPLANT", "BTN_INV_HEAD", "BTN_INV_HANDS", "BTN_INV_ARM_L",
+                     "BTN_INV_BODY", "BTN_INV_ARM_R", "BTN_INV_WEAP_L", "BTN_INV_BELT",
+                     "BTN_INV_WEAP_R"}) {
+        equipEntries.push_back({tag, ControlType::Button, {10, 10, 56, 56}});
+    }
+    for (auto tag : {"LBL_CANTEQUIP", "LBL_SLOTNAME",
+                     "LBL_INV_IMPLANT", "LBL_INV_HEAD", "LBL_INV_HANDS", "LBL_INV_ARM_L",
+                     "LBL_INV_BODY", "LBL_INV_ARM_R", "LBL_INV_WEAP_L", "LBL_INV_BELT",
+                     "LBL_INV_WEAP_R"}) {
+        equipEntries.push_back({tag, ControlType::Label, {10, 10, 56, 56}});
+    }
+    equipEntries.push_back({"LB_DESC", ControlType::ListBox, {10, 200, 200, 100}});
+    equipEntries.push_back({"LB_ITEMS", ControlType::ListBox, {220, 200, 200, 100}});
+
+    LayoutGUIs guis(engine, {{"equip", equipEntries}});
+    PresentationServices presentation {
+        guis,
+        engine.services().resource.textures,
+        engine.services().audio.mixer,
+        engine.services().game.guiSounds};
+
+    Equipment screen(GameID::KotOR, engine.options().graphics, presentation,
+                     engine.services().resource.strings, nullptr, {});
+    EXPECT_NO_THROW(screen.init());
 }
