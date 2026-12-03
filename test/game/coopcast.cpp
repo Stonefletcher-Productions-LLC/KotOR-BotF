@@ -34,7 +34,7 @@ constexpr int kMission = 6;
 constexpr int kT3M4 = 7;
 constexpr int kZaalbar = 8;
 
-CoopCastInput input(const std::string &module) {
+CoopCastInput makeCastInput(const std::string &module) {
     CoopCastInput result;
     result.module = module;
     return result;
@@ -52,7 +52,7 @@ bool skipped(const CoopCastChoice &choice, const std::string &name, const std::s
 } // namespace
 
 TEST(CoopCast, the_endar_spire_has_no_companion_to_copy_so_shepard_turns_up_as_a_republic_soldier) {
-    auto choice = chooseCoopCast(input("end_m01aa"));
+    auto choice = chooseCoopCast(makeCastInput("end_m01aa"));
     EXPECT_EQ(CoopCastKind::Generic, choice.kind);
     EXPECT_EQ(kCoopShepardTemplate, choice.templ);
     EXPECT_EQ("Republic soldier", choice.name);
@@ -80,7 +80,7 @@ TEST(CoopCast, shepard_is_one_identity_and_only_the_outfit_changes_by_area) {
 }
 
 TEST(CoopCast, taris_copies_the_first_companion_who_fits_preferring_a_role_the_party_lacks) {
-    auto in = input("tar_m02aa");
+    auto in = makeCastInput("tar_m02aa");
     in.partyNpcs = {kCarth};
     in.partyRoles = {CoopPartyRole::Tank}; // a soldier PC and Carth
     auto choice = chooseCoopCast(in);
@@ -100,7 +100,7 @@ TEST(CoopCast, taris_copies_the_first_companion_who_fits_preferring_a_role_the_p
 }
 
 TEST(CoopCast, a_copy_is_never_in_the_party_another_guests_or_present_in_the_module) {
-    auto in = input("tar_m04aa");
+    auto in = makeCastInput("tar_m04aa");
     in.partyNpcs = {kMission};
     in.takenNpcs = {kZaalbar};
     in.presentNpcs = {kCanderous};
@@ -121,15 +121,15 @@ TEST(CoopCast, a_copy_is_never_in_the_party_another_guests_or_present_in_the_mod
 
 TEST(CoopCast, story_clashes_keep_companions_out_and_globals_lift_them) {
     // Bastila is never copied on Taris (a captive until rescued) nor on the Leviathan.
-    EXPECT_FALSE(coopCopyExclusion(input("tar_m02aa"), kBastila).empty());
-    EXPECT_FALSE(coopCopyExclusion(input("lev_m40aa"), kBastila).empty());
-    EXPECT_FALSE(coopCopyExclusion(input("lev_m40aa"), kCarth).empty());
-    EXPECT_FALSE(coopCopyExclusion(input("end_m01aa"), kCarth).empty());
-    EXPECT_TRUE(coopCopyExclusion(input("danm13"), kBastila).empty());
+    EXPECT_FALSE(coopCopyExclusion(makeCastInput("tar_m02aa"), kBastila).empty());
+    EXPECT_FALSE(coopCopyExclusion(makeCastInput("lev_m40aa"), kBastila).empty());
+    EXPECT_FALSE(coopCopyExclusion(makeCastInput("lev_m40aa"), kCarth).empty());
+    EXPECT_FALSE(coopCopyExclusion(makeCastInput("end_m01aa"), kCarth).empty());
+    EXPECT_TRUE(coopCopyExclusion(makeCastInput("danm13"), kBastila).empty());
 
     // Juhani waits in the grove until DAN_JUHANI_DONE; Zaalbar is a prisoner while kas_ZaalbarPris.
     std::map<std::string, bool> globals;
-    auto in = input("danm14aa");
+    auto in = makeCastInput("danm14aa");
     in.globalBoolean = [&globals](const std::string &name) { return globals[name]; };
     EXPECT_NE(std::string::npos, coopCopyExclusion(in, kJuhani).find("grove"));
     globals["DAN_JUHANI_DONE"] = true;
@@ -144,21 +144,21 @@ TEST(CoopCast, story_clashes_keep_companions_out_and_globals_lift_them) {
     EXPECT_TRUE(coopCopyExclusion(in, kJolee).empty());
 
     // HK-47 is for sale on Tatooine, so not copied there; Korriban takes him.
-    EXPECT_FALSE(coopCopyExclusion(input("tat_m17aa"), kHK47).empty());
-    auto korriban = chooseCoopCast(input("korr_m33aa"));
+    EXPECT_FALSE(coopCopyExclusion(makeCastInput("tat_m17aa"), kHK47).empty());
+    auto korriban = chooseCoopCast(makeCastInput("korr_m33aa"));
     EXPECT_EQ(kCanderous, korriban.npc);
     EXPECT_EQ(2, korriban.tier);
 }
 
 TEST(CoopCast, modules_the_tables_do_not_know_copy_the_solo_character_as_before) {
-    auto choice = chooseCoopCast(input("001ebo"));
+    auto choice = chooseCoopCast(makeCastInput("001ebo"));
     EXPECT_EQ(CoopCastKind::Clone, choice.kind);
     EXPECT_NE(std::string::npos, choice.reason.find("001ebo"));
-    EXPECT_EQ(CoopCastKind::Clone, chooseCoopCast(input("")).kind);
+    EXPECT_EQ(CoopCastKind::Clone, chooseCoopCast(makeCastInput("")).kind);
 }
 
 TEST(CoopCast, the_choice_is_deterministic) {
-    auto in = input("manm26aa");
+    auto in = makeCastInput("manm26aa");
     in.partyNpcs = {kCarth, kBastila};
     in.partyRoles = {CoopPartyRole::Tank, CoopPartyRole::Caster};
     auto first = chooseCoopCast(in);
