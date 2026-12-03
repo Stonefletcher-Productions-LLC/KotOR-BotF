@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "repository": "stonefletcher/KotOR-BotF",
-  "generatedAt": "2026-12-03T16:57:31.141Z",
-  "source": "Authenticated GitHub snapshot",
+  "generatedAt": "2026-12-03T18:39:31.168Z",
+  "source": "GitHub Actions snapshot",
   "baselineAccepted": false,
   "acceptedRevision": null,
   "acceptedManifest": null,
@@ -863,7 +863,7 @@
         "area:network",
         "type:validation"
       ],
-      "updatedAt": "2026-12-03T16:57:28Z",
+      "updatedAt": "2026-12-03T18:27:10Z",
       "closedAt": null,
       "checklist": {
         "done": 2,
@@ -932,6 +932,16 @@
         "done": 0,
         "total": 4
       }
+    },
+    {
+      "number": 46,
+      "title": "Offer temporary UPnP port mapping for self-hosted internet invites",
+      "state": "open",
+      "url": "https://github.com/stonefletcher/KotOR-BotF/issues/46",
+      "labels": [],
+      "updatedAt": "2026-12-03T18:39:17Z",
+      "closedAt": null,
+      "checklist": null
     }
   ]
 }
