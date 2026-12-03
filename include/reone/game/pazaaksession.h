@@ -108,7 +108,6 @@ struct PazaakBoardProjection {
     bool opponentStood {false};
     bool canEndTurn {false};
     bool canStand {false};
-    bool forfeitRequested {false};
     PazaakBoardState state {PazaakBoardState::PlayerTurn};
     pazaak::SetResult setResult {pazaak::SetResult::InProgress};
 
@@ -144,18 +143,12 @@ public:
         MainDeckFactory mainDeckFactory,
         FirstParticipantSelector firstParticipantSelector = {});
 
-    /// Development-only K1 card pool; it does not read or mutate inventory.
-    static std::vector<PazaakCollectionCard> temporaryK1TestCollection();
-    /// Development-only opponent deck used by the startpazaak console route.
-    static pazaak::SideDeck temporaryK1OpponentSideDeck();
-    /// KotOR II title-default card pool (all 23 card types). Used where the
-    /// clean save does not yet persist owned KotOR II cards; never mutates a save.
-    static std::vector<PazaakCollectionCard> k2DefaultCollection();
-    /// Development-only KotOR II opponent deck (mixes numbered and special cards).
-    static pazaak::SideDeck temporaryK2OpponentSideDeck();
-    /// Development-only deterministic KotOR II showcase selection: indices into
-    /// k2DefaultCollection covering every supported card family.
-    static std::vector<size_t> k2ShowcaseChosenCards();
+    /** Development-only card pool; TSL adds its special cards. It does not read or change the inventory. */
+    static std::vector<PazaakCollectionCard> makeDebugCollection(bool tsl);
+    /** Development-only opponent side deck; it does not change the saved inventory. */
+    static pazaak::SideDeck makeDebugOpponentSideDeck(bool tsl);
+    /** A fixed selection from the TSL debug collection covering every special-card family. */
+    static std::vector<size_t> specialCardShowcaseSelection();
 
     PazaakFlowScreen screen() const { return _screen; }
     int opponentDeck() const { return _params.opponentDeck; }
@@ -166,6 +159,8 @@ public:
 
     int wager() const { return _wager; }
     int wagerLimit() const { return _wagerLimit; }
+    /** The credits the player had when the session opened. */
+    int availableCredits() const { return _params.availableCredits; }
     void increaseWager();
     void decreaseWager();
     bool confirmWager();
@@ -189,14 +184,29 @@ public:
     pazaak::ActionError playPlayerHandCard(size_t handIndex);
     pazaak::ActionError endPlayerTurn();
     pazaak::ActionError standPlayer();
-    bool requestForfeit();
-    bool cancelForfeitRequest();
-    bool confirmForfeit();
+    /**
+     * Gives the match up at once, on either participant's turn, while a set
+     * is being played. The match ends lost, with no result to present.
+     */
+    bool forfeit();
 
     // Explicit development seam for deterministic integration tests.
     pazaak::ActionError applyOpponentCommand(const pazaak::Command &command);
+    /**
+     * Whether a paced step is due: the player's automatic draw, or the
+     * opponent's draw or action, in a set being played.
+     */
+    bool opponentStepDue() const;
     PazaakOpponentEvent advanceOpponentEvent();
     bool advanceResultPresentation(float dt);
+    /** Ends a pending result presentation now, as its full time passing would. */
+    bool finishResultPresentation();
+    /**
+     * Ends the match while a set's result is presented, before the next set:
+     * won when the player has won more sets than the opponent, otherwise
+     * lost.
+     */
+    bool quitBetweenSets();
     std::vector<PazaakPresentationEvent> takePresentationEvents();
 
     const std::optional<PazaakCompletedResult> &completedResult() const { return _completedResult; }
@@ -217,7 +227,6 @@ private:
     std::array<pazaak::CardSign, pazaak::kHandSize> _selectedSigns;
     std::array<int, pazaak::kHandSize> _selectedValues;
     size_t _setIndex {0};
-    bool _forfeitRequested {false};
     bool _resultPresentationPending {false};
     float _resultPresentationElapsed {0.0f};
     std::vector<PazaakPresentationEvent> _presentationEvents;

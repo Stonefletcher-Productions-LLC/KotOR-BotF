@@ -48,6 +48,7 @@ void Waypoint::deserialize(
         gff.readResRef(templateRes, "TemplateResRef")) {
         if (auto utw = _services.resource.gffs.get(templateRes, ResType::Utw)) {
             deserializeAll(*utw, SerializedIdentityContext::templateResource(templateRes));
+            captureAuthoredRecord(*utw, gff);
         }
     }
     deserializeAll(gff, identityContext);
@@ -59,6 +60,7 @@ void Waypoint::deserializeAll(
     const SerializedIdentityContext &identityContext) {
     deserializeRuntimeState(gff, identityContext);
     if (gff.readString(_tag, "Tag")) {
+        _scriptTag = _tag;
         boost::to_lower(_tag);
     }
     gff.readLocString(_locName, "LocalizedName", _services.resource.strings);

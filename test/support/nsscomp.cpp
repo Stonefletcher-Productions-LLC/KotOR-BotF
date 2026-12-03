@@ -1575,9 +1575,9 @@ private:
         _depth -= argSlots;
         Ty ret = fromVariableType(routine.returnType());
         _depth += slotsOf(ret);
-        // A vector lies on the stack with x deepest and z on top, whichever
-        // instruction produced it: literals, arithmetic, arguments and returns
-        // all agree, so a returned vector needs no shuffling here.
+        // A returned vector lies x, y, z with z on top, as every other vector
+        // does (upstream #399 fixed the VM's return push; the turn-around this
+        // compiler used to emit went with it).
         return ret;
     }
 

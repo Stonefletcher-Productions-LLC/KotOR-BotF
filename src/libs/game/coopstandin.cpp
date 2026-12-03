@@ -1,6 +1,6 @@
 /* Copyright (c) 2026 The reone project contributors */
 
-// Co-op stand-ins (co-op design notes item 12, design note coop_standins). The
+// Co-op stand-ins (CO-OP_DESIGN.md item 12, eval/spec/coop_standins.md). The
 // host decides when a player gets one, builds it, and removes it; a client
 // only builds the look of the stand-in the host announced.
 
@@ -12,6 +12,7 @@
 #include <cstring>
 
 #include <boost/algorithm/string.hpp>
+#include <boost/format.hpp>
 #include <boost/json.hpp>
 
 #include "reone/game/action.h"
@@ -26,9 +27,11 @@
 #include "reone/game/object/creature.h"
 #include "reone/game/object/item.h"
 #include "reone/game/object/module.h"
+#include "reone/game/object/trigger.h"
 #include "reone/game/d20/class.h"
 #include "reone/game/d20/classes.h"
 #include "reone/game/party.h"
+#include "reone/game/pathfinder.h"
 #include "reone/game/saveprovenance.h"
 #include "reone/resource/gff.h"
 #include "reone/resource/provider/gffs.h"
@@ -43,11 +46,30 @@ namespace game {
 // Rules and helpers
 
 const std::vector<CoopStandInSection> &coopStandInSections() {
-    // From the survey of the K1 data (design note coop_standins). A section
+    // From the survey of the K1 data (eval/spec/coop_standins.md). A section
     // not listed plays: stand-ins spawn and fight beside the solo character.
     static const std::vector<CoopStandInSection> sections {
         {"tar_m02ae", CoopStandInRule::Watch, "Taris Upper City cantina: the refereed one-on-one duel ring"},
+        // Owner 2026-11-25: the guest spectates Malak's one-on-one duel. The
+        // hangar's scripts take Carth and Bastila out of the party for it
+        // (k_plev_combtlk0 RemovePartyMember), so lev_m40ac leaves the PC with
+        // no companion only for the duel and its finale; before it the guest
+        // holds a companion and the rule does not apply.
+        {"lev_m40ac", CoopStandInRule::Watch, "Leviathan hangar: Malak's one-on-one duel"},
+        // Owner rule: the guest spectates story solos. Naga Sadow's tomb is
+        // Korriban's final test, which the PC takes alone: Uthar's talk at the
+        // academy takes the companions out of the party before it (E93,
+        // k_pkor_partyleav), so korr_m39aa leaves the PC with no companion
+        // for the whole module. Before the test the guest holds a companion
+        // and the rule does not apply.
+        {"korr_m39aa", CoopStandInRule::Watch, "Naga Sadow's tomb: Korriban's final test, the PC alone"},
         {"sta_m45ac", CoopStandInRule::Watch, "Star Forge: the final duel"},
+        // Owner rule: the guest spectates story solos. Bastila's talk on the
+        // Star Forge (E70, k_psta_door) removes and destroys every companion,
+        // the guest's included, so the PC is alone from her duel to the end:
+        // sta_m45ad, Malak's duel, leaves the PC with no companion for the
+        // whole module, as sta_m45ac does.
+        {"sta_m45ad", CoopStandInRule::Watch, "Star Forge: Malak's duel"},
         {"unk_m44ab", CoopStandInRule::Watch, "Rakatan Temple: the forced duel with Bastila"},
         {"unk_m44ac", CoopStandInRule::Watch, "Rakatan Temple: the forced duel with Bastila"},
         {"stunt_*", CoopStandInRule::Watch, "cutscene modules: no gameplay"},
@@ -70,6 +92,12 @@ CoopStandInRule coopStandInRule(const std::string &module) {
 
 const char *coopStandInRuleName(CoopStandInRule rule) {
     return rule == CoopStandInRule::Watch ? "watch" : "play";
+}
+
+CoopStandInRule coopSwitchedControlRule() {
+    // Owner 2026-11-25: in a story solo the guest spectates (eval/spec/
+    // module_gates.md, Leviathan fault 1): the switched-to character acts alone.
+    return CoopStandInRule::Watch;
 }
 
 std::string coopStandInResRef(int appearance, int gender, uint32_t sourceHostId, const std::string &templ) {
@@ -148,6 +176,47 @@ std::vector<glm::vec2> coopStandInOffsets(float facing, int index) {
         -forward * (back + 1.5f) + right * (1.5f * side),
     };
     return result;
+}
+
+float coopDistanceToOutline(const std::vector<glm::vec2> &outline, const glm::vec2 &point) {
+    const size_t count = outline.size();
+    if (count == 0) {
+        return 1e9f;
+    }
+    bool inside = false;
+    float nearest2 = 1e18f;
+    for (size_t i = 0, j = count - 1; i < count; j = i++) {
+        const glm::vec2 &a = outline[i];
+        const glm::vec2 &b = outline[j];
+        if ((a.y > point.y) != (b.y > point.y) && point.x < (b.x - a.x) * (point.y - a.y) / (b.y - a.y) + a.x) {
+            inside = !inside;
+        }
+        const glm::vec2 edge = b - a;
+        const float length2 = glm::dot(edge, edge);
+        const float t = length2 > 0.0f ? std::clamp(glm::dot(point - a, edge) / length2, 0.0f, 1.0f) : 0.0f;
+        const glm::vec2 delta = point - (a + edge * t);
+        nearest2 = std::min(nearest2, glm::dot(delta, delta));
+    }
+    return inside ? 0.0f : std::sqrt(nearest2);
+}
+
+float coopExitClearance(float placedSpace, float leaderSpace) {
+    // Inradius to circumradius of a regular hexagon.
+    return (placedSpace + leaderSpace + kAvoidanceSpace) * 2.0f / std::sqrt(3.0f);
+}
+
+int coopPickPlacementSpot(const std::vector<CoopSpotFacts> &spots, float clearance) {
+    for (size_t i = 0; i < spots.size(); ++i) {
+        if (spots[i].landed && !spots[i].insideExit && spots[i].exitDistance >= clearance) {
+            return static_cast<int>(i);
+        }
+    }
+    for (size_t i = 0; i < spots.size(); ++i) {
+        if (spots[i].landed && !spots[i].insideExit) {
+            return static_cast<int>(i);
+        }
+    }
+    return -1;
 }
 
 namespace {
@@ -306,6 +375,7 @@ std::shared_ptr<Creature> buildCoopShepard(
         return nullptr;
     }
     auto shepard = game.newCreature();
+    shepard->setPC(false); // MERGE-NOTE(tests): upstream creatures start as PCs, whose maximum is a level history we do not build
     try {
         shepard->deserialize(*shepardGff(*creatureClass), SerializedIdentityContext::templateResource(kCoopShepardTemplate));
     } catch (const std::exception &e) {
@@ -529,7 +599,13 @@ std::string CoopSession::hostStandInPause() const {
     case Game::Screen::Container:
     case Game::Screen::Store:
     case Game::Screen::Upgrade:
+    case Game::Screen::UpgradeSelection: // upstream's workbench and lab (#449)
+    case Game::Screen::LabStation:
     case Game::Screen::SaveLoad:
+    // Party selection changes the party only when it closes (Done); while it
+    // is open the guest keeps its stand-in. A companion the host then adds is
+    // handed to the guest by hostUpdateSlots, which retires the stand-in.
+    case Game::Screen::PartySelection:
         break;
     case Game::Screen::Conversation:
         if (personal) {
@@ -552,6 +628,11 @@ std::string CoopSession::hostStandInPause() const {
     }
     if (coopStandInRule(module->name()) == CoopStandInRule::Watch) {
         return "watch";
+    }
+    if (_game.party().controlledNpc() != kNpcPlayer && coopSwitchedControlRule() == CoopStandInRule::Watch) {
+        // A script handed the host's control to another character (a story
+        // solo such as T3-M4's escape): the guest watches it.
+        return "switched_control";
     }
     if (_game.party().isSoloMode()) {
         // SetSoloMode: the story means the solo character to be alone here
@@ -649,6 +730,7 @@ std::shared_ptr<Creature> CoopSession::hostSpawnStandIn(HostClient &client, cons
     }
     if (!standIn) try {
         standIn = _game.newCreature();
+        standIn->setPC(false); // MERGE-NOTE(tests): upstream creatures start as PCs, whose maximum is a level history we do not build
         standIn->setTag("coop_standin_" + std::to_string(client.clientId));
         // The guest's own name: tags, hover and the HUD show who plays it.
         standIn->setName(client.name);
@@ -691,19 +773,7 @@ std::shared_ptr<Creature> CoopSession::hostSpawnStandIn(HostClient &client, cons
     // Back after a scene or a save: where it stood, while that spot still
     // joins the solo character; else beside the solo character.
     bool returned = hostPlaceAtAwaySpot(client, *standIn, source);
-    bool placed = returned;
-    for (const auto &offset : coopStandInOffsets(source.getFacing(), index)) {
-        if (placed) {
-            break;
-        }
-        standIn->setPosition(source.position() + glm::vec3(offset, 0.0f));
-        if (area.landObject(*standIn)) {
-            placed = true;
-        }
-    }
-    if (!placed) {
-        standIn->setPosition(source.position());
-    }
+    bool placed = returned || hostPlaceBesideLeader(*standIn, source, index, client.name + "'s stand-in");
     if (!returned) {
         standIn->setFacing(source.getFacing());
     }
@@ -734,6 +804,88 @@ std::shared_ptr<Creature> CoopSession::hostSpawnStandIn(HostClient &client, cons
         }
     }
     return standIn;
+}
+
+// The exits: a transition, or a trigger whose script leaves the module (the
+// Ebon Hawk's ramp). Inside one, the first step of the character's player
+// would take it; by one's mouth, it stands in the party's way out.
+std::vector<CoopSession::HostExit> CoopSession::hostAreaExits(Area &area) const {
+    std::vector<HostExit> exits;
+    for (const auto &object : area.getObjectsByType(ObjectType::Trigger)) {
+        const auto &trigger = static_cast<const Trigger &>(*object);
+        if (trigger.linkedToModule().empty() && !coopScriptLeavesModule(_game, trigger.getOnEnter())) {
+            continue;
+        }
+        HostExit exit {&trigger, {}};
+        for (const auto &vertex : trigger.geometry()) {
+            exit.outline.emplace_back(glm::vec2(trigger.position() + vertex));
+        }
+        exits.push_back(std::move(exit));
+    }
+    return exits;
+}
+
+CoopSpotFacts CoopSession::hostSpotExitFacts(const std::vector<HostExit> &exits, const glm::vec3 &position,
+                                             const Trigger *&nearest) {
+    CoopSpotFacts spot;
+    nearest = nullptr;
+    for (const auto &exit : exits) {
+        spot.insideExit = spot.insideExit || exit.trigger->isIn(position);
+        float distance = exit.outline.empty() ? 1e9f : coopDistanceToOutline(exit.outline, glm::vec2(position));
+        if (distance < spot.exitDistance) {
+            spot.exitDistance = distance;
+            nearest = exit.trigger;
+        }
+    }
+    return spot;
+}
+
+void CoopSession::logPassedOverSpots(const std::string &who, const std::vector<glm::vec3> &positions,
+                                     const std::vector<CoopSpotFacts> &spots,
+                                     const std::vector<const Trigger *> &nearestExits, int pick, float clearance) {
+    for (int i = 0; i < static_cast<int>(spots.size()) && (pick < 0 || i < pick); ++i) {
+        if (spots[i].landed && nearestExits[i] && spots[i].exitDistance < clearance) {
+            info(str(boost::format("Co-op: %s passes over (%.2f, %.2f): %.2f m from exit %s (clearance %.2f m)") % who %
+                     positions[i].x % positions[i].y % spots[i].exitDistance % nearestExits[i]->tag() % clearance));
+        }
+    }
+}
+
+bool CoopSession::hostPlaceBesideLeader(Creature &creature, const Creature &leader, int index, const std::string &who) {
+    auto module = _game.module();
+    if (!module || !module->area()) {
+        creature.setPosition(leader.position());
+        return false;
+    }
+    auto &area = *module->area();
+    const auto exits = hostAreaExits(area);
+    const float clearance = coopExitClearance(creature.creaturePersonalSpace(), leader.creaturePersonalSpace());
+    std::vector<glm::vec3> positions;
+    std::vector<CoopSpotFacts> spots;
+    std::vector<const Trigger *> nearestExits;
+    for (const auto &offset : coopStandInOffsets(leader.getFacing(), index)) {
+        creature.setPosition(leader.position() + glm::vec3(offset, 0.0f));
+        const bool landed = area.landObject(creature);
+        const Trigger *nearest = nullptr;
+        CoopSpotFacts spot = hostSpotExitFacts(exits, creature.position(), nearest);
+        spot.landed = landed;
+        positions.push_back(creature.position());
+        spots.push_back(spot);
+        nearestExits.push_back(nearest);
+    }
+    const int pick = coopPickPlacementSpot(spots, clearance);
+    logPassedOverSpots(who, positions, spots, nearestExits, pick, clearance);
+    if (pick < 0) {
+        creature.setPosition(leader.position());
+        return false;
+    }
+    creature.setPosition(positions[pick]);
+    area.landObject(creature);
+    if (pick > 0) {
+        info(str(boost::format("Co-op: %s stands at (%.2f, %.2f), spot %d beside the leader") % who % positions[pick].x %
+                 positions[pick].y % pick));
+    }
+    return true;
 }
 
 void CoopSession::hostDespawnStandIn(HostClient &client, bool remember) {
@@ -871,6 +1023,7 @@ std::shared_ptr<Creature> CoopSession::hostBuildCastStandIn(HostClient &client, 
                 return nullptr;
             }
             standIn = _game.newCreature();
+            standIn->setPC(false); // MERGE-NOTE(tests): upstream creatures start as PCs, whose maximum is a level history we do not build
             try {
                 standIn->loadFromBlueprint(cast.templ);
             } catch (const std::exception &e) {
@@ -1015,6 +1168,7 @@ std::shared_ptr<Object> CoopSession::clientSpawnStandIn(Replica &replica) {
         } else if (!templ.empty() && _game.services().resource.gffs.get(templ, resource::ResType::Utc)) {
             // A companion copy: name, portrait, sound set from this install's template.
             standIn = _game.newCreature();
+            standIn->setPC(false); // MERGE-NOTE(tests): upstream creatures start as PCs, whose maximum is a level history we do not build
             standIn->loadFromBlueprint(templ);
             clearItems(_game, *standIn);
         }
@@ -1022,6 +1176,7 @@ std::shared_ptr<Object> CoopSession::clientSpawnStandIn(Replica &replica) {
             scrubStandIn(*standIn);
         } else {
             standIn = _game.newCreature();
+            standIn->setPC(false); // MERGE-NOTE(tests): upstream creatures start as PCs, whose maximum is a level history we do not build
             auto local = std::dynamic_pointer_cast<Creature>(localObjectForHost(source));
             // The player who plays it; the host's copy of the look follows in apply().
             standIn->setName(!s.look.playerName.empty() ? s.look.playerName : (local ? local->name() : std::string("Stand-in")));

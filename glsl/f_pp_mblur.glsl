@@ -1,6 +1,6 @@
 #include "u_screeneffect.glsl"
 
-// Camera motion blur (design note graphics_preset): each pixel's position
+// Camera motion blur (eval/spec/graphics_preset.md): each pixel's position
 // last frame comes from its depth and uReprojection (this frame's clip
 // space to the previous frame's, unjittered); the colour is averaged along
 // that screen-space motion, centred on the pixel and clamped in length.

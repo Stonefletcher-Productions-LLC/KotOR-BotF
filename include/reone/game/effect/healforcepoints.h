@@ -23,19 +23,15 @@ namespace reone {
 
 namespace game {
 
-class HealForcePointsEffect : public Effect {
+/** Restores Force points: the amount is integer 0. */
+class HealForcePointsEffect : public CopyableEffect<HealForcePointsEffect> {
 public:
     HealForcePointsEffect(int heal) :
-        Effect(EffectType::HealForcePoints),
-        _heal(heal) {
+        CopyableEffect(EffectType::HealForcePoints) {
+        setSaveFacingInteger(0, heal);
     }
 
-    void applyTo(Object &object) override;
-    /** Restores the points and, in TSL, tells the healed creature's player. */
-    bool onApply(Object &object, const EffectInstance &instance) override;
-
-private:
-    int _heal;
+    EffectApplicationResult onApply(Object &object, EffectInstance &) override;
 };
 
 } // namespace game

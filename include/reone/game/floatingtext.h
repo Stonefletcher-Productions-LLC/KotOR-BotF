@@ -51,12 +51,24 @@ public:
     void addDamage(const Object &object, int amount, int adjustedAmount, uint32_t damager);
     void addHeal(const Object &object, int amount);
     void addMiss(const Creature &attacker, const Object &target);
-    /** XP the party got for killing `victim`, floated over it (design note p2_ui). */
-    void addExperience(const Object &victim, int amount);
+    /**
+     * Shows the experience a kill awarded, over the creature killed.
+     *
+     * @param object the object the text is shown over
+     * @param amount the experience awarded
+     */
+    void addExperience(const Object &object, int amount);
     /** A line of script-supplied text floated over `object` (FloatingText*OnCreature). */
     void addMessage(const Object &object, const std::string &text);
     /** Whether `object` currently has `text` floating over it. */
     bool hasText(uint32_t objectId, const std::string &text) const;
+    /**
+     * Shows the level a creature has reached by levelling up by itself.
+     *
+     * @param object the object the text is shown over
+     * @param level the creature's new level
+     */
+    void addLevelUp(const Object &object, int level);
 
     void update(float dt);
     void render();
@@ -68,6 +80,7 @@ private:
         Heal,
         Miss,
         Experience,
+        LevelUp,
     };
 
     struct Entry {
@@ -75,7 +88,6 @@ private:
         std::string text;
         Style style;
         float remaining;
-        float duration;
         int stack;
         std::optional<glm::vec2> anchorOffset;
     };
@@ -87,7 +99,10 @@ private:
     std::shared_ptr<graphics::Font> _font;
     std::string _fontResRef;
 
-    void add(const Object &object, std::string text, Style style, float duration);
+    void add(const Object &object, std::string text, Style style);
+
+    /** How long text of the style stays up, in seconds. */
+    static float getDuration(Style style);
 };
 
 } // namespace game

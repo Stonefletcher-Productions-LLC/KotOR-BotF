@@ -1,7 +1,7 @@
 /* Copyright (c) 2026 The reone project contributors */
 
-// Co-op Free Mode (co-op design notes, "Session modes: Free Mode";
-// design note coop_net, "Free Mode"). Each guest plays their own character,
+// Co-op Free Mode (CO-OP_DESIGN.md, "Session modes: Free Mode";
+// eval/spec/coop_net.md, "Free Mode"). Each guest plays their own character,
 // made with character generation and saved on the guest's machine. On the
 // host it is a puppet outside the party table, as the stand-ins are; the
 // host keeps its full AI party and owns the story. Guests get every XP award
@@ -354,6 +354,7 @@ std::shared_ptr<Creature> CoopSession::hostSpawnGuest(HostClient &client, const 
     std::shared_ptr<Creature> creature;
     try {
         creature = _game.newCreature();
+        creature->setPC(false); // MERGE-NOTE(tests): upstream creatures start as PCs, whose maximum is a level history we do not build
         creature->setTag("coop_guest_" + std::to_string(client.clientId));
         creature->setName(guest.name);
         creature->setGender(static_cast<Gender>(guest.gender));
@@ -379,7 +380,7 @@ std::shared_ptr<Creature> CoopSession::hostSpawnGuest(HostClient &client, const 
             }
             item->setStackSize(entry.stack);
             if (entry.upgrades != 0) {
-                item->setUpgrades(entry.upgrades);
+                item->setRecordedUpgrades(entry.upgrades);
             }
             if (entry.modelVariation >= 0) {
                 item->setModelVariation(entry.modelVariation);
@@ -402,20 +403,8 @@ std::shared_ptr<Creature> CoopSession::hostSpawnGuest(HostClient &client, const 
     // Back after a scene or a save: where it stood, while that spot still
     // joins the leader; else beside the leader.
     bool returned = hostPlaceAtAwaySpot(client, *creature, leader);
-    bool placed = returned;
-    for (const auto &offset : coopStandInOffsets(leader.getFacing(), index)) {
-        if (placed) {
-            break;
-        }
-        creature->setPosition(leader.position() + glm::vec3(offset, 0.0f));
-        if (area.landObject(*creature)) {
-            placed = true;
-        }
-    }
-    if (!placed) {
-        creature->setPosition(leader.position());
-    }
     if (!returned) {
+        hostPlaceBesideLeader(*creature, leader, index, client.name + "'s character");
         creature->setFacing(leader.getFacing());
     }
     area.add(creature);
@@ -445,14 +434,14 @@ void CoopSession::hostSyncGuest(HostClient &client, bool sendIt) {
             auto resref = item ? itemResRef(*item) : std::string();
             if (!resref.empty() && slot >= 0 && slot <= 30 && guest.items.size() < kMaxGuestItems) {
                 guest.items.push_back({resref, static_cast<uint16_t>(std::clamp(item->stackSize(), 1, 65535)), static_cast<uint8_t>(slot),
-                                       item->upgrades(), static_cast<int16_t>(std::clamp(item->modelVariation(), -1, 1000))});
+                                       item->recordedUpgrades(), static_cast<int16_t>(std::clamp(item->modelVariation(), -1, 1000))});
             }
         }
         for (const auto &item : creature->items()) {
             auto resref = item ? itemResRef(*item) : std::string();
             if (!resref.empty() && guest.items.size() < kMaxGuestItems) {
                 guest.items.push_back({resref, static_cast<uint16_t>(std::clamp(item->stackSize(), 1, 65535)), kGuestInventory,
-                                       item->upgrades(), static_cast<int16_t>(std::clamp(item->modelVariation(), -1, 1000))});
+                                       item->recordedUpgrades(), static_cast<int16_t>(std::clamp(item->modelVariation(), -1, 1000))});
             }
         }
     }
@@ -593,23 +582,23 @@ void CoopSession::hostSendStore(HostClient &client, bool open) {
         return;
     }
     if (store && actor && inventoryOwner) {
-        StoreSession session(_game);
-        session.open(store, actor, 0, 0);
+        // Prices are the store's own (mark-ups, script bonuses, ChangeItemCost).
         for (const auto &item : store->items()) {
-            auto resref = item ? itemResRef(*item) : std::string();
-            if (resref.empty() || view.stock.size() >= kMaxStoreItems) {
+            auto resref = item && !item->plotFlag() ? itemResRef(*item) : std::string();
+            if (resref.empty() || store->onlyBuys() || view.stock.size() >= kMaxStoreItems) {
                 continue;
             }
             view.stock.push_back({item->id(), resref, static_cast<uint16_t>(std::clamp(item->stackSize(), 1, 65535)),
-                                  session.buyPrice(*item)});
+                                  store->buyPrice(*item)});
         }
         for (const auto &item : inventoryOwner->items()) {
             auto resref = item ? itemResRef(*item) : std::string();
-            if (resref.empty() || !session.isSellable(*item) || view.sellable.size() >= kMaxStoreItems) {
+            if (resref.empty() || !StoreSession::isSellable(*item) || !StoreSession::buysFromParty(*store) ||
+                view.sellable.size() >= kMaxStoreItems) {
                 continue;
             }
             view.sellable.push_back({item->id(), resref, static_cast<uint16_t>(std::clamp(item->stackSize(), 1, 65535)),
-                                     session.sellPrice(*item)});
+                                     store->sellPrice(*item)});
         }
     } else {
         view.open = false;
@@ -645,18 +634,16 @@ CommandReject CoopSession::hostStoreCommand(HostClient &client, const Command &c
     // Story Mode debits/credits the shared party pool and inventory
     // (Party::sharedInventoryReceiver); Free Mode uses the guest's own.
     auto inventoryOwner = story ? _game.party().sharedInventoryReceiver(actor) : actor;
-    StoreSession session(_game);
-    session.open(store, actor, 0, 0);
     auto item = _game.getObjectById<Item>(static_cast<uint32_t>(command.param));
     if (command.type == CommandType::StoreBuy) {
         const auto &stock = store->items();
-        if (!store->sellsToPlayer()) {
+        if (store->onlyBuys()) {
             return CommandReject::StoreClosed;
         }
-        if (!item || std::find(stock.begin(), stock.end(), item) == stock.end()) {
+        if (!item || item->plotFlag() || std::find(stock.begin(), stock.end(), item) == stock.end()) {
             return CommandReject::ItemUnavailable; // someone else bought it first
         }
-        int price = session.buyPrice(*item);
+        int price = store->buyPrice(*item);
         int credits = story ? _game.party().gold() : record->second.credits;
         if (credits < price) {
             return CommandReject::NotEnoughCredits;
@@ -666,45 +653,38 @@ CommandReject CoopSession::hostStoreCommand(HostClient &client, const Command &c
         } else {
             record->second.credits -= price;
         }
-        auto bought = _game.newItemClone(*item);
-        bought->setStackSize(1);
-        bought->setInfinite(false);
-        bought->setOwner(0);
-        inventoryOwner->addItem(bought);
-        if (!item->isInfinite()) {
-            bool last = false;
-            store->removeItem(item, last);
-            if (last) {
-                _game.destroyRuntimeObjectGraph(item);
-            }
-        }
-        info("Co-op: " + client.name + " bought " + bought->tag() + " for " + std::to_string(price) + " (" +
+        // The store sells one unit into the buyer's items: the shared party
+        // inventory in Story Mode, the guest's own in Free Mode.
+        const std::string tag = item->tag();
+        store->sellItem(item, actor);
+        info("Co-op: " + client.name + " bought " + tag + " for " + std::to_string(price) + " (" +
              std::to_string(credits - price) + " left)");
     } else {
         const auto &owned = inventoryOwner->items();
-        if (!store->buysFromPlayer()) {
+        if (!StoreSession::buysFromParty(*store)) {
             return CommandReject::StoreClosed;
         }
-        if (!item || std::find(owned.begin(), owned.end(), item) == owned.end() || !session.isSellable(*item)) {
+        if (!item || std::find(owned.begin(), owned.end(), item) == owned.end() || !StoreSession::isSellable(*item)) {
             return CommandReject::ItemUnavailable;
         }
-        int price = session.sellPrice(*item);
-        auto sold = _game.newItemClone(*item);
-        sold->setStackSize(1);
-        sold->setInfinite(false);
-        sold->setOwner(0);
-        store->addItem(sold);
-        bool last = false;
-        inventoryOwner->removeItem(item, last);
-        if (last) {
-            _game.destroyRuntimeObjectGraph(item);
+        int price = store->sellPrice(*item);
+        const std::string tag = item->tag();
+        // One of a stack is sold, or else the whole item (upstream's StoreGUI::sell).
+        std::shared_ptr<Item> sold = item;
+        if (item->stackSize() > 1) {
+            sold = _game.newItemClone(*item);
+            sold->setStackSize(1);
+            item->setStackSize(item->stackSize() - 1);
+        } else {
+            inventoryOwner->removeItemStack(item);
         }
+        store->acquireItem(sold);
         if (story) {
             _game.party().giveGold(price);
         } else {
             record->second.credits = std::min(kMaxGuestCredits, record->second.credits + price);
         }
-        info("Co-op: " + client.name + " sold " + sold->tag() + " for " + std::to_string(price));
+        info("Co-op: " + client.name + " sold " + tag + " for " + std::to_string(price));
     }
     hostSendStore(client, true);
     // Every other guest trading here sees the stock change.
@@ -1204,6 +1184,8 @@ void CoopSession::clientOpenGuestCreation() {
         _game._charGen = _game.tryLoadGUI<CharacterGeneration>();
     }
     if (_game._charGen) {
+        // A fresh creation sets up the class buttons (only startCreation does).
+        _game._charGen->startCreation();
         _game.changeScreen(Game::Screen::CharacterGeneration);
     }
 }
@@ -1261,6 +1243,8 @@ void CoopSession::clientHandleStore(const StoreView &view) {
     if (_game.currentScreen() != Game::Screen::Store) {
         auto leader = _game.party().getLeader();
         _game.openStore(store, leader, 0, 0);
+    } else if (auto *gui = _game.storeGUI()) {
+        gui->relistAll();
     }
 }
 

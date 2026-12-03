@@ -119,6 +119,7 @@ enum class KeyCode {
     Delete = '\x7F',
     End = 77 | (1 << 30),
     PageDown = 78 | (1 << 30),
+    KeypadEnter = 88 | (1 << 30),
     Right = 79 | (1 << 30),
     Left = 80 | (1 << 30),
     Down = 81 | (1 << 30),
@@ -156,15 +157,23 @@ struct KeyEvent {
     KeyCode code;
     uint16_t mod;
     bool repeat;
+    /**
+     * The character a key pressed types with the modifiers held, as a
+     * Unicode code point, or 0 when it types none or the modifiers make a
+     * shortcut.
+     */
+    uint32_t character;
 
     KeyEvent(bool pressed,
              KeyCode code,
              uint16_t mod,
-             bool repeat) :
+             bool repeat,
+             uint32_t character = 0) :
         pressed(pressed),
         code(code),
         mod(mod),
-        repeat(repeat) {
+        repeat(repeat),
+        character(character) {
     }
 };
 
@@ -214,6 +223,16 @@ struct MouseButtonEvent {
     }
 };
 
+/** One character of text the system translated from the keyboard. */
+struct TextInputEvent {
+    /** The character's Unicode code point. */
+    uint32_t codePoint;
+
+    TextInputEvent(uint32_t codePoint) :
+        codePoint(codePoint) {
+    }
+};
+
 enum class MouseWheelDirection {
     Normal,
     Flipped
@@ -231,6 +250,44 @@ struct MouseWheelEvent {
         y(y),
         direction(direction) {
     }
+
+    /**
+     * The notches the wheel itself turned up, or down when negative, with
+     * the system's reversed ("natural") scrolling undone; may be a fraction.
+     * For what the wheel moves physically, as a camera's zoom; content that
+     * scrolls takes y as it is, the system's setting included.
+     */
+    float physicalNotchesY() const { return direction == MouseWheelDirection::Flipped ? -y : y; }
+};
+
+/**
+ * Gathers a wheel's scrolling, which precise wheels and touch pads send in
+ * fractions, into whole steps for content that scrolls: x and y as the
+ * system reports them, so its reversed ("natural") scrolling applies as in
+ * other applications. SDL accumulates whole ticks itself only from 3.2.12.
+ */
+class WheelSteps {
+public:
+    struct Steps {
+        int x {0}; /**< steps right, or left when negative */
+        int y {0}; /**< steps up, or down when negative */
+    };
+
+    /** Adds the event's scrolling and takes the whole steps gathered, keeping the rest for later events. */
+    Steps take(const MouseWheelEvent &event) {
+        _restX += event.x;
+        _restY += event.y;
+        Steps steps;
+        steps.x = static_cast<int>(_restX);
+        steps.y = static_cast<int>(_restY);
+        _restX -= static_cast<float>(steps.x);
+        _restY -= static_cast<float>(steps.y);
+        return steps;
+    }
+
+private:
+    float _restX {0.0f};
+    float _restY {0.0f};
 };
 
 /**
@@ -330,7 +387,9 @@ enum class EventType {
     GamepadButtonUp,
     GamepadAxisMotion,
     GamepadDevice,
-    Navigate
+    Navigate,
+    /** A character of text the system translated from the keyboard (TextInputEvent). */
+    TextInput
 };
 
 struct Event {
@@ -344,6 +403,7 @@ struct Event {
         GamepadAxisEvent padAxis;
         GamepadDeviceEvent padDevice;
         NavigateEvent navigate;
+        TextInputEvent text;
     };
 
     Event(EventType type) :
@@ -413,6 +473,16 @@ struct Event {
     bool isGamepad() const {
         return type == EventType::GamepadButtonDown || type == EventType::GamepadButtonUp ||
                type == EventType::GamepadAxisMotion || type == EventType::GamepadDevice;
+    }
+
+    /**
+     * @param text the character the system translated from the keyboard
+     * @return an event of type TextInput carrying it
+     */
+    inline static Event newTextInput(TextInputEvent text) {
+        Event event {EventType::TextInput};
+        event.text = std::move(text);
+        return event;
     }
 };
 

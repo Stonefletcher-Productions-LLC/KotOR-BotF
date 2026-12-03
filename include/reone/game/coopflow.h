@@ -16,7 +16,7 @@ namespace game {
 constexpr float kCoopReadyTimeout = 30.0f;
 
 /**
- * The area-exit ready check (co-op design notes, "Area-exit ready check").
+ * The area-exit ready check (CO-OP_DESIGN.md, "Area-exit ready check").
  *
  * The party moves when every player is ready, or once the timeout passes if
  * more than half are ready; the host can force it. Time is host simulation

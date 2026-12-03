@@ -19,11 +19,19 @@
 
 #include <algorithm>
 
+#include "reone/game/di/services.h"
+#include "reone/game/game.h"
+#include "reone/game/object/areaofeffect.h"
+#include "reone/game/object/creature.h"
+#include "reone/game/object/door.h"
+#include "reone/game/object/encounter.h"
+#include "reone/game/object/placeable.h"
+#include "reone/game/object/trigger.h"
+#include "reone/game/party.h"
+#include "reone/game/twodautil.h"
 #include "reone/resource/2da.h"
 #include "reone/resource/gff.h"
 #include "reone/resource/provider/2das.h"
-
-#include "reone/game/object/creature.h"
 
 using namespace reone::resource;
 
@@ -31,34 +39,45 @@ namespace reone {
 
 namespace game {
 
-static constexpr int kDefaultRepute = 50;
-static constexpr int kMinRepute = 0;
-static constexpr int kMaxRepute = IReputes::kMaxReputation;
+// Row r holds faction r's standings and column c, after the label column, the
+// standing toward faction c. A blank label ends the table, as does a blank
+// standing, which is read as 0.
+static std::vector<std::vector<int>> readBaseStandings(const TwoDA &repute) {
+    std::vector<std::vector<int>> standings;
+    const int columnCount = static_cast<int>(repute.columns().size());
+    for (int row = 0; row < repute.getRowCount(); ++row) {
+        if (repute.getString(row, 0).empty()) {
+            break;
+        }
+        auto &faction = standings.emplace_back(columnCount, kMaxReputation);
+        for (int column = 1; column < columnCount; ++column) {
+            const auto reputation = repute.getIntOpt(row, column);
+            faction[column] = std::clamp(reputation.value_or(0), kMinReputation, kMaxReputation);
+            if (!reputation) {
+                return standings;
+            }
+        }
+    }
+    return standings;
+}
 
 void Reputes::init() {
+    auto repute = getRequiredTwoDA(_twoDas, "repute");
+    _baseLabels.clear();
+    for (int row = 0; row < repute->getRowCount(); ++row) {
+        _baseLabels.push_back(boost::to_lower_copy(repute->getString(row, "label")));
+    }
+    _baseStandings = readBaseStandings(*repute);
     replace(baseState());
 }
 
 IReputes::State Reputes::baseState() const {
-    std::shared_ptr<TwoDA> repute(_twoDas.get("repute"));
-    if (!repute) {
-        return State();
-    }
-
     std::vector<FactionDefinition> factions;
-    std::vector<std::string> labels;
-    factions.reserve(repute->getRowCount());
-    labels.reserve(repute->getRowCount());
-    for (int row = 0; row < repute->getRowCount(); ++row) {
-        std::string label = boost::to_lower_copy(repute->getString(row, "label"));
+    factions.reserve(_baseLabels.size());
+    for (const auto &label : _baseLabels) {
         factions.push_back({label});
-        labels.push_back(std::move(label));
     }
-
-    std::vector<std::vector<int>> values;
-    loadBase(*repute, factions.size(), values);
-
-    return {std::move(factions), std::move(labels), std::move(values)};
+    return {std::move(factions), _baseLabels, baseValues(_baseLabels.size())};
 }
 
 IReputes::State Reputes::state() const {
@@ -66,11 +85,6 @@ IReputes::State Reputes::state() const {
 }
 
 std::optional<IReputes::State> Reputes::parse(const resource::Gff &gff) const {
-    std::shared_ptr<TwoDA> repute(_twoDas.get("repute"));
-    if (!repute) {
-        return std::nullopt;
-    }
-
     auto hasList = [&gff](std::string_view label) {
         return std::any_of(gff.fields().begin(), gff.fields().end(), [label](const Gff::Field &field) {
             return field.type == Gff::FieldType::List && boost::iequals(field.label, label);
@@ -87,8 +101,8 @@ std::optional<IReputes::State> Reputes::parse(const resource::Gff &gff) const {
 
     std::vector<FactionDefinition> factions;
     std::vector<std::string> labels;
-    factions.reserve(std::max<size_t>(factionList.size(), repute->getRowCount()));
-    labels.reserve(std::max<size_t>(factionList.size(), repute->getRowCount()));
+    factions.reserve(std::max(factionList.size(), _baseLabels.size()));
+    labels.reserve(std::max(factionList.size(), _baseLabels.size()));
 
     for (const auto &saved : factionList) {
         std::string name;
@@ -103,36 +117,34 @@ std::optional<IReputes::State> Reputes::parse(const resource::Gff &gff) const {
         labels.push_back(boost::to_lower_copy(name));
     }
 
-    // Odyssey preserves saved faction IDs by list order, then appends only the
-    // base-table rows beyond the saved list's length.
-    for (int row = static_cast<int>(factions.size()); row < repute->getRowCount(); ++row) {
-        std::string label = boost::to_lower_copy(repute->getString(row, "label"));
-        factions.push_back({label});
-        labels.push_back(std::move(label));
+    // Saved factions keep their IDs in list order; only the base rows beyond
+    // the saved list's length are appended.
+    for (size_t row = factions.size(); row < _baseLabels.size(); ++row) {
+        factions.push_back({_baseLabels[row]});
+        labels.push_back(_baseLabels[row]);
     }
 
-    std::vector<std::vector<int>> values;
-    loadBase(*repute, factions.size(), values);
+    auto values = baseValues(factions.size());
 
     for (const auto &saved : repList) {
-        uint32_t factionId1 = 0;
-        uint32_t factionId2 = 0;
+        uint32_t source = 0;
+        uint32_t target = 0;
         uint32_t reputation = 0;
-        if (!saved->readDword(factionId1, "FactionID1") ||
-            !saved->readDword(factionId2, "FactionID2") ||
+        if (!saved->readDword(source, "FactionID1") ||
+            !saved->readDword(target, "FactionID2") ||
             !saved->readDword(reputation, "FactionRep")) {
             return std::nullopt;
         }
 
-        // FAC stores the target as ID1 and the NPC source as ID2. Player (0)
-        // is not an NPC source; invalid pairs are ignored by the retail setter.
-        if (factionId1 >= values.size() || factionId2 == 0 || factionId2 >= values.size()) {
+        // FAC uses source rows and NPC target columns; player-target values
+        // remain derived from the base table.
+        if (source >= values.size() || target == 0 || target >= values.size()) {
             continue;
         }
-        values[factionId2][factionId1] = std::clamp(
+        values[source][target] = std::clamp(
             static_cast<int64_t>(reputation),
-            static_cast<int64_t>(kMinRepute),
-            static_cast<int64_t>(kMaxRepute));
+            static_cast<int64_t>(kMinReputation),
+            static_cast<int64_t>(kMaxReputation));
     }
 
     return State {std::move(factions), std::move(labels), std::move(values)};
@@ -145,49 +157,33 @@ void Reputes::replace(State state) {
     _factionValues = std::move(state.values);
 }
 
-void Reputes::loadBase(
-    const TwoDA &repute,
-    size_t factionCount,
-    std::vector<std::vector<int>> &values) const {
-
-    values.assign(factionCount, std::vector<int>(factionCount, kMaxRepute));
-    size_t baseCount = std::min(factionCount, static_cast<size_t>(repute.getRowCount()));
-    std::vector<std::string> baseLabels;
-    baseLabels.reserve(baseCount);
-    for (size_t index = 0; index < baseCount; ++index) {
-        baseLabels.push_back(boost::to_lower_copy(repute.getString(static_cast<int>(index), "label")));
+// Standings beyond the factions are ignored.
+std::vector<std::vector<int>> Reputes::baseValues(size_t factionCount) const {
+    std::vector<std::vector<int>> values(factionCount, std::vector<int>(factionCount, kMaxReputation));
+    for (size_t row = 0; row < std::min(factionCount, _baseStandings.size()); ++row) {
+        const auto &standings = _baseStandings[row];
+        std::copy_n(standings.begin(), std::min(factionCount, standings.size()), values[row].begin());
     }
-
-    // Preserve Reone's established source-row/target-column runtime contract
-    // for authored base relationships. Cells outside the base table retain the
-    // retail faction-manager initialization value of 100.
-    for (size_t row = 0; row < baseCount; ++row) {
-        for (size_t column = 0; column < baseCount; ++column) {
-            const std::string &label = baseLabels[column];
-            if (label == "player") {
-                // repute.2da has a Player row but no Player column. Retail
-                // treats a faction's view of the player as the player's view
-                // of that faction (retail K1 repute.fac is symmetric here).
-                values[row][column] = row == column
-                                          ? kMaxRepute
-                                          : repute.getInt(static_cast<int>(column), baseLabels[row], kDefaultRepute);
-            } else if (label == "glb_xor") {
-                values[row][column] = kDefaultRepute;
-            } else {
-                values[row][column] = repute.getInt(
-                    static_cast<int>(row), label, kDefaultRepute);
-            }
-        }
-    }
+    return values;
 }
 
 int Reputes::getReputation(Faction sourceFaction, Faction targetFaction) const {
     int source = static_cast<int>(sourceFaction);
     int target = static_cast<int>(targetFaction);
+    const auto isNPC = [this](int id) { return id > 0 && id < static_cast<int>(_factionValues.size()); };
 
+    // Only NPC factions are regarded. When the target is not one, the
+    // relationship is read from the target's side; between two factions that
+    // are not NPC factions the standing is the default.
+    if (!isNPC(target)) {
+        if (!isNPC(source)) {
+            return kNeutralReputation;
+        }
+        std::swap(source, target);
+    }
     if (source < 0 || source >= static_cast<int>(_factionValues.size()) ||
-        target < 0 || target >= static_cast<int>(_factionValues[source].size()))
-        return kDefaultRepute;
+        target >= static_cast<int>(_factionValues[source].size()))
+        return kNeutralReputation;
 
     return _factionValues[source][target];
 }
@@ -206,23 +202,91 @@ void Reputes::adjustReputation(Faction sourceFaction, Faction targetFaction, int
 
     int64_t adjusted = static_cast<int64_t>(_factionValues[source][target]) + adjustment;
     _factionValues[source][target] = static_cast<int>(
-        std::clamp(adjusted, static_cast<int64_t>(kMinRepute), static_cast<int64_t>(kMaxRepute)));
+        std::clamp(adjusted, static_cast<int64_t>(kMinReputation), static_cast<int64_t>(kMaxReputation)));
 }
 
 bool Reputes::getIsEnemy(const Creature &source, const Creature &target) const {
-    return getIsEnemy(source.reputationFaction(), target.reputationFaction());
-}
-
-bool Reputes::getIsEnemy(Faction sourceFaction, Faction targetFaction) const {
-    return getReputation(sourceFaction, targetFaction) < 50;
+    return isEnemyReputation(getObjectReputation(source, target, source.game()));
 }
 
 bool Reputes::getIsFriend(const Creature &source, const Creature &target) const {
-    return getReputation(source.reputationFaction(), target.reputationFaction()) > 50;
+    return isFriendReputation(getObjectReputation(source, target, source.game()));
 }
 
 bool Reputes::getIsNeutral(const Creature &source, const Creature &target) const {
-    return getReputation(source.reputationFaction(), target.reputationFaction()) == 50;
+    return isNeutralReputation(getObjectReputation(source, target, source.game()));
+}
+
+std::optional<Faction> getObjectFaction(const Object &object) {
+    switch (object.type()) {
+    case ObjectType::Creature:
+        return static_cast<const Creature &>(object).faction();
+    case ObjectType::Door:
+        return static_cast<const Door &>(object).faction();
+    case ObjectType::Placeable:
+        return static_cast<const Placeable &>(object).faction();
+    case ObjectType::Trigger:
+        return static_cast<const Trigger &>(object).faction();
+    case ObjectType::Encounter:
+        return static_cast<const Encounter &>(object).faction();
+    default:
+        return std::nullopt;
+    }
+}
+
+int getObjectReputation(const Object &receiver, const Object &other, const Game &game) {
+    // An area of effect stands for its creator, on either side.
+    std::shared_ptr<Object> receiverCreator;
+    std::shared_ptr<Object> otherCreator;
+    const Object *source = &receiver;
+    const Object *target = &other;
+    if (const auto *areaOfEffect = dyn_cast<AreaOfEffect>(target)) {
+        otherCreator = areaOfEffect->creator();
+        if (!otherCreator) {
+            return kNeutralReputation;
+        }
+        target = otherCreator.get();
+    }
+    if (const auto *areaOfEffect = dyn_cast<AreaOfEffect>(source)) {
+        receiverCreator = areaOfEffect->creator();
+        if (!receiverCreator) {
+            return kNeutralReputation;
+        }
+        source = receiverCreator.get();
+    }
+    auto sourceFaction = getObjectFaction(*source);
+    auto targetFaction = getObjectFaction(*target);
+    if (!sourceFaction || !targetFaction) {
+        return kNeutralReputation;
+    }
+    if (source == target) {
+        return kMaxReputation;
+    }
+
+    const auto &reputes = receiver.services().game.reputes;
+    const size_t factionCount = reputes.state().factions.size();
+    const auto isNPCFaction = [factionCount](Faction faction) {
+        const int id = static_cast<int>(faction);
+        return id > 0 && static_cast<size_t>(id) < factionCount;
+    };
+    // A relationship involving the player faction is evaluated from its side.
+    if (!isNPCFaction(*targetFaction) && isNPCFaction(*sourceFaction)) {
+        std::swap(source, target);
+        std::swap(sourceFaction, targetFaction);
+    }
+
+    if (const auto *creature = dyn_cast<Creature>(source)) {
+        if (const auto *otherCreature = dyn_cast<Creature>(target)) {
+            return creature->getReputationToward(*otherCreature);
+        }
+        if (game.party().isMember(*creature)) {
+            sourceFaction = Faction::Player;
+        }
+    }
+    if (!isNPCFaction(*targetFaction)) {
+        return kNeutralReputation;
+    }
+    return reputes.getReputation(*sourceFaction, *targetFaction);
 }
 
 } // namespace game

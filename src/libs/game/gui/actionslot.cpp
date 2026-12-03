@@ -16,6 +16,11 @@
  */
 
 #include "reone/game/gui/actionslot.h"
+
+#include <algorithm>
+#include <tuple>
+
+#include "reone/audio/mixer.h"
 #include "reone/game/contextaction.h"
 #include "reone/game/d20/feat.h"
 #include "reone/game/d20/feats.h"
@@ -23,27 +28,148 @@
 #include "reone/game/d20/skills.h"
 #include "reone/game/d20/spell.h"
 #include "reone/game/di/services.h"
+#include "reone/game/game.h"
+#include "reone/game/gui/sounds.h"
 #include "reone/game/object/item.h"
 #include "reone/game/types.h"
-#include "reone/graphics/context.h"
-#include "reone/graphics/meshregistry.h"
+#include "reone/graphics/imagequad.h"
 #include "reone/graphics/shaderregistry.h"
 #include "reone/graphics/texture.h"
-#include "reone/graphics/uniforms.h"
 #include "reone/resource/provider/textures.h"
+#include "reone/resource/strings.h"
 
 namespace reone {
 namespace game {
 
 static std::string g_attackIcon("i_attack");
+static constexpr char kDoorSaberIcon[] = "i_doorsaber";
 
-void renderContextActionIcon(const ContextAction &action, glm::mat4 transform, ServicesView &services,
+/** The menu messages of a refused power. */
+static constexpr uint32_t kInsufficientForceMessage = 38613;
+static constexpr uint32_t kForbiddenEquipmentMessage = 38614;
+static constexpr uint32_t kRequiredEquipmentMessage = 38615;
+static constexpr uint32_t kMinimumRangeMessage = 42422;
+static constexpr uint32_t kNoOneToHealMessage = 42498;
+static constexpr uint32_t kPlayerCharacterDownMessage = 47936;
+/** The seconds a rejection message is shown. */
+static constexpr float kRejectionDuration = 5.0f;
+/** The seconds a form, implant-mode or behaviour selection announces itself. */
+static constexpr float kAnnouncementDuration = 4.0f;
+/** The opacity of an icon that cannot be used. */
+static constexpr float kUnavailableIconOpacity = 0.25f;
+
+void ActionMenuFeedback::reject(PowerUnavailableReason reason, ServicesView &services) {
+    switch (reason) {
+    case PowerUnavailableReason::InsufficientForce:
+        _message = kInsufficientForceMessage;
+        break;
+    case PowerUnavailableReason::ForbiddenEquipment:
+        _message = kForbiddenEquipmentMessage;
+        break;
+    case PowerUnavailableReason::RequiredEquipment:
+        _message = kRequiredEquipmentMessage;
+        break;
+    case PowerUnavailableReason::MinimumRange:
+        _message = kMinimumRangeMessage;
+        break;
+    case PowerUnavailableReason::NoOneToHeal:
+        _message = kNoOneToHealMessage;
+        break;
+    case PowerUnavailableReason::PlayerCharacterDown:
+        _message = kPlayerCharacterDownMessage;
+        break;
+    case PowerUnavailableReason::InsufficientVitality:
+    case PowerUnavailableReason::None:
+        // These reasons have no message of their own: the last one shows
+        // again, and none before shows an empty line.
+        break;
+    }
+    if (reason != PowerUnavailableReason::None) {
+        _remaining = kRejectionDuration;
+    }
+    _sound = services.game.guiSounds.play(services.game.guiSounds.getActionUnavailable());
+}
+
+void ActionMenuFeedback::accept(ServicesView &services) {
+    _sound = services.game.guiSounds.play(services.game.guiSounds.getActionAccepted());
+}
+
+void ActionMenuFeedback::scroll(ServicesView &services) {
+    _sound = services.game.guiSounds.play(services.game.guiSounds.getActionMenuScroll());
+}
+
+void ActionMenuFeedback::announce(std::optional<uint32_t> message) {
+    _announcement = message;
+    _announcementRemaining = kAnnouncementDuration;
+}
+
+void ActionMenuFeedback::update(float dt) {
+    if (_remaining > 0.0f) {
+        _remaining -= dt;
+    }
+    if (_announcementRemaining > 0.0f) {
+        _announcementRemaining -= dt;
+    }
+}
+
+std::string ActionMenuFeedback::text(const Game &game) const {
+    return _message ? game.getInterfaceText(*_message) : std::string();
+}
+
+std::string ActionMenuFeedback::announcementText(const Game &game) const {
+    return _announcement ? game.getInterfaceText(*_announcement) : std::string();
+}
+
+float ActionMenuFeedback::descriptionOpacity() const {
+    // The line holds for the first half of the rejection, then fades.
+    return active() ? std::min(1.0f, 2.0f * _remaining / kRejectionDuration) : 1.0f;
+}
+
+EntryIdentity::EntryIdentity(const ContextAction &entry) :
+    type(entry.type),
+    feat(entry.feat),
+    skill(entry.skill),
+    subSkill(entry.subSkill),
+    form(entry.form) {
+    if (entry.spell) {
+        spell = entry.spell->type;
+    }
+    if (entry.item) {
+        item = entry.item->id();
+    }
+    if (entry.implant) {
+        implantMode = entry.implant->mode;
+    }
+    if (entry.behavior) {
+        behavior = entry.behavior->style;
+    }
+}
+
+bool EntryIdentity::operator==(const EntryIdentity &other) const {
+    return std::tie(type, feat, skill, subSkill, spell, item, form, implantMode, behavior) ==
+           std::tie(other.type, other.feat, other.skill, other.subSkill, other.spell, other.item, other.form, other.implantMode, other.behavior);
+}
+
+bool isSameEntry(const ContextAction &left, const ContextAction &right) {
+    return EntryIdentity(left) == EntryIdentity(right);
+}
+
+void renderContextActionIcon(const ContextAction &action, glm::mat4 transform, bool enabled, ServicesView &services,
                              resource::ITextures &guiTextures) {
     std::shared_ptr<graphics::Texture> texture;
 
+    if (action.implant) {
+        texture = guiTextures.get(action.implant->icon, graphics::TextureUsage::GUI);
+    }
+    if (action.behavior) {
+        texture = guiTextures.get(action.behavior->icon, graphics::TextureUsage::GUI);
+    }
     switch (action.type) {
     case ActionType::AttackObject:
         texture = guiTextures.get(g_attackIcon, graphics::TextureUsage::GUI);
+        break;
+    case ActionType::DoorSaber:
+        texture = guiTextures.get(kDoorSaberIcon, graphics::TextureUsage::GUI);
         break;
     case ActionType::UseFeat: {
         std::shared_ptr<Feat> feat(services.game.feats.get(action.feat));
@@ -55,9 +181,12 @@ void renderContextActionIcon(const ContextAction &action, glm::mat4 transform, S
     case ActionType::DisableTrap:
     case ActionType::RecoverTrap:
     case ActionType::UseSkill: {
-        SkillType skillType = action.type == ActionType::UseSkill ? action.skill : SkillType::Demolitions;
-        std::shared_ptr<Skill> skill(services.game.skills.get(skillType));
-        if (skill) {
+        if (action.item) {
+            texture = action.item->icon();
+        } else if (action.skill == SkillType::Demolitions) {
+            const bool recover = action.subSkill == static_cast<int>(SubSkill::RecoverTrap);
+            texture = guiTextures.get(recover ? "i_recovermine" : "i_disablemine", graphics::TextureUsage::GUI);
+        } else if (std::shared_ptr<Skill> skill = services.game.skills.get(action.skill)) {
             texture = skill->icon;
         }
         break;
@@ -68,7 +197,12 @@ void renderContextActionIcon(const ContextAction &action, glm::mat4 transform, S
         }
         break;
     case ActionType::CastSpellAtObject: {
-        if (const auto &spellIcon = action.spell->icon) {
+        // A power a feat grants shows its feat's icon.
+        if (action.feat != FeatType::Invalid) {
+            if (std::shared_ptr<Feat> feat = services.game.feats.get(action.feat)) {
+                texture = feat->icon;
+            }
+        } else if (const auto &spellIcon = action.spell->icon) {
             texture = spellIcon;
         } else if (action.item) {
             texture = action.item->icon();
@@ -81,14 +215,11 @@ void renderContextActionIcon(const ContextAction &action, glm::mat4 transform, S
     if (!texture)
         return;
 
-    services.graphics.context.bindTexture(*texture);
-
-    services.graphics.uniforms.setLocals([transform](auto &locals) {
-        locals.reset();
-        locals.model = transform;
-    });
-    services.graphics.context.useProgram(services.graphics.shaderRegistry.get(graphics::ShaderProgramId::mvpIcon));
-    services.graphics.meshRegistry.get(graphics::MeshName::quad).draw(services.graphics.statistic);
+    // An icon whose TXI blends it additively is added onto what lies behind
+    // it, as a control's fill is, so its dark ground does not show.
+    graphics::drawImageQuad(services.graphics, *texture, transform,
+                            glm::vec4(1.0f, 1.0f, 1.0f, enabled ? 1.0f : kUnavailableIconOpacity),
+                            graphics::ShaderProgramId::mvpIcon);
 }
 
 } // namespace game

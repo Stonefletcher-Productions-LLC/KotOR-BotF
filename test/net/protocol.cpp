@@ -67,6 +67,7 @@ Snapshot sampleSnapshot() {
     snapshot.world.fadeColor = {0.0f, 0.0f, 0.0f};
     snapshot.world.movie = false;
     snapshot.world.cameraType = 1;
+    snapshot.world.battleMusic = true;
     snapshot.world.conversation.active = true;
     snapshot.world.conversation.dialog = "end_trask01";
     snapshot.world.conversation.entry = 3;
@@ -80,6 +81,16 @@ Snapshot sampleSnapshot() {
     snapshot.world.movieName = "01a";
     snapshot.world.paused = true;
     snapshot.world.pausedBy = "Guest";
+    snapshot.world.areaMusic.musicDay = 12;
+    snapshot.world.areaMusic.musicNight = 13;
+    snapshot.world.areaMusic.musicBattle = 30;
+    snapshot.world.areaMusic.musicDelay = 90000;
+    snapshot.world.areaMusic.musicPlaying = true;
+    snapshot.world.areaMusic.ambientDay = 7;
+    snapshot.world.areaMusic.ambientNight = 8;
+    snapshot.world.areaMusic.ambientDayVolume = 60;
+    snapshot.world.areaMusic.ambientPlaying = true;
+    snapshot.world.traps = {{77, 3, {1.0f, 2.0f, 0.5f}}, {78, 0, {-4.0f, 0.0f, 0.0f}}};
     EntityRecord full;
     full.fields = static_cast<uint16_t>(kFieldAllMask & ~kFieldRemoved);
     full.state = sampleEntity();
@@ -316,9 +327,12 @@ TEST(NetProtocol, snapshot_round_trips_every_field) {
     EXPECT_EQ(snapshot.world.conversation, out.world.conversation);
     EXPECT_EQ(snapshot.world.party, out.world.party);
     EXPECT_EQ(3u, out.world.leader);
+    EXPECT_TRUE(out.world.battleMusic);
     EXPECT_EQ("01a", out.world.movieName);
     EXPECT_TRUE(out.world.paused);
     EXPECT_EQ("Guest", out.world.pausedBy);
+    EXPECT_EQ(snapshot.world.areaMusic, out.world.areaMusic);
+    EXPECT_EQ(snapshot.world.traps, out.world.traps);
 
     ASSERT_EQ(3u, out.entities.size());
     const auto &a = out.entities[0].state;
@@ -369,7 +383,7 @@ TEST(NetProtocol, events_travel_on_their_own_and_are_checked) {
 }
 
 TEST(NetProtocol, a_vfx_begin_carries_its_beam_source_and_body_node) {
-    // Design note v14_programmed_effects, section 6: guests draw beams.
+    // eval/spec/v14_programmed_effects.md, section 6: guests draw beams.
     EventBatch batch;
     batch.generation = 1;
     batch.tick = 5;
@@ -447,6 +461,43 @@ TEST(NetProtocol, exact_diffs_see_every_change_and_restarts) {
     mergeWorld(w, v, kWorldPause);
     EXPECT_EQ("Guest", w.pausedBy);
     EXPECT_EQ(0.0f, w.fadeOpacity);
+
+    // Battle music on/off (17).
+    v = w;
+    v.battleMusic = true;
+    EXPECT_EQ(kWorldBattleMusic, exactDiffWorld(w, v));
+    mergeWorld(w, v, kWorldBattleMusic);
+    EXPECT_TRUE(w.battleMusic);
+
+    // The area's music and ambient tracks, and the traps the party sees (17).
+    v = w;
+    v.areaMusic.musicBattle = 31;
+    v.traps.push_back({5, 2, {1.0f, 1.0f, 0.0f}});
+    EXPECT_EQ(kWorldAreaMusic | kWorldTraps, exactDiffWorld(w, v));
+    mergeWorld(w, v, kWorldAreaMusic);
+    EXPECT_EQ(31, w.areaMusic.musicBattle);
+    EXPECT_TRUE(w.traps.empty());
+    mergeWorld(w, v, kWorldTraps);
+    EXPECT_EQ(v.traps, w.traps);
+}
+
+TEST(NetProtocol, world_area_music_and_traps_refuse_bad_values) {
+    Snapshot snapshot;
+    snapshot.tick = 5;
+    snapshot.worldFields = kWorldAreaMusic | kWorldTraps;
+    snapshot.world.areaMusic.ambientDayVolume = 101;
+    Snapshot out;
+    EXPECT_FALSE(decode(encode(snapshot), out)) << "ambient volume above 100";
+    snapshot.world.areaMusic.ambientDayVolume = 100;
+    snapshot.world.traps = {{1, -1, {0.0f, 0.0f, 0.0f}}};
+    EXPECT_FALSE(decode(encode(snapshot), out)) << "negative trap type";
+    snapshot.world.traps[0].trapType = 4;
+    ASSERT_TRUE(decode(encode(snapshot), out));
+    EXPECT_EQ(snapshot.world.traps, out.world.traps);
+    // Over the cap: the writer sends the first kMaxTrapMarkers.
+    snapshot.world.traps.assign(kMaxTrapMarkers + 3, TrapMarker {2, 1, {0.0f, 0.0f, 0.0f}});
+    ASSERT_TRUE(decode(encode(snapshot), out));
+    EXPECT_EQ(kMaxTrapMarkers, out.world.traps.size());
 }
 
 TEST(NetJoinCode, codes_ignore_case_and_one_dash_and_refuse_look_alikes) {
@@ -465,16 +516,6 @@ TEST(NetJoinCode, codes_ignore_case_and_one_dash_and_refuse_look_alikes) {
     EXPECT_TRUE(looksLikeAddress("host.example:1"));
     EXPECT_FALSE(looksLikeAddress("K7QM-4TXR"));
     EXPECT_FALSE(looksLikeAddress("host:"));
-}
-
-TEST(NetJoinCode, default_port_for_bare_hosts) {
-    EXPECT_EQ("1.2.3.4:27015", withDefaultPort("1.2.3.4", 27015));
-    EXPECT_EQ("host.example:27015", withDefaultPort("host.example", 27015));
-    EXPECT_EQ("localhost:27015", withDefaultPort("localhost", 27015));
-    EXPECT_EQ("1.2.3.4:5000", withDefaultPort("1.2.3.4:5000", 27015));
-    EXPECT_EQ("K7QM-4TXR", withDefaultPort("K7QM-4TXR", 27015));
-    EXPECT_EQ("k7qm4txr", withDefaultPort("k7qm4txr", 27015));
-    EXPECT_EQ("", withDefaultPort("", 27015));
 }
 
 TEST(NetJoinCode, service_addresses_and_base64) {
@@ -547,6 +588,65 @@ TEST(NetProtocol, snapshot_rejects_invalid_fields) {
     auto tooManyReplies = snapshot;
     tooManyReplies.world.conversation.replies.assign(kMaxReplies + 1, 1);
     EXPECT_FALSE(decode(encode(tooManyReplies), out));
+}
+
+TEST(NetProtocol, snapshot_carries_every_door_transition_including_the_second_side) {
+    // Upstream's two-sided doors (#357) gave a door four transitions; the
+    // reader stopped at 2, so a door swinging shut (sent as 3) or open to its
+    // second side dropped every snapshot that carried it.
+    auto snapshot = sampleSnapshot();
+    Snapshot out;
+    for (uint8_t transition : {kDoorStill, kDoorOpening1, kDoorClosing, kDoorOpening2}) {
+        for (uint8_t state = 0; state <= kMaxDoorState; ++state) {
+            auto door = snapshot;
+            door.entities[0].state.doorState = state;
+            door.entities[0].state.doorTransition = transition;
+            ASSERT_TRUE(decode(encode(door), out)) << int(state) << "/" << int(transition) << ": " << lastSnapshotDecodeError();
+            EXPECT_EQ(state, out.entities[0].state.doorState);
+            EXPECT_EQ(transition, out.entities[0].state.doorTransition);
+            EXPECT_EQ("", lastSnapshotDecodeError());
+        }
+    }
+    auto bad = snapshot;
+    bad.entities[0].state.doorTransition = kMaxDoorTransition + 1;
+    EXPECT_FALSE(decode(encode(bad), out));
+}
+
+TEST(NetProtocol, a_failed_snapshot_decode_names_the_entity_and_field) {
+    auto snapshot = sampleSnapshot();
+    Snapshot out;
+    auto id = std::to_string(snapshot.entities[0].state.id);
+
+    auto badDoor = snapshot;
+    badDoor.entities[0].state.doorTransition = kMaxDoorTransition + 1;
+    ASSERT_FALSE(decode(encode(badDoor), out));
+    EXPECT_NE(std::string::npos, lastSnapshotDecodeError().find("entity " + id + " door: door state out of range"))
+        << lastSnapshotDecodeError();
+
+    auto longAnim = snapshot;
+    longAnim.entities[0].state.anim = std::string(kMaxStringBytes + 1, 'a');
+    ASSERT_FALSE(decode(encode(longAnim), out));
+    EXPECT_NE(std::string::npos, lastSnapshotDecodeError().find("entity " + id + " anim: string over the length limit"))
+        << lastSnapshotDecodeError();
+    EXPECT_NE(std::string::npos, lastSnapshotDecodeError().find("(length 129)")) << lastSnapshotDecodeError();
+
+    auto nanFade = snapshot;
+    nanFade.world.fadeOpacity = std::numeric_limits<float>::quiet_NaN();
+    ASSERT_FALSE(decode(encode(nanFade), out));
+    EXPECT_NE(std::string::npos, lastSnapshotDecodeError().find("world fade: non-finite float")) << lastSnapshotDecodeError();
+
+    auto replies = snapshot;
+    replies.world.conversation.replies.assign(kMaxReplies + 1, 1);
+    ASSERT_FALSE(decode(encode(replies), out));
+    EXPECT_NE(std::string::npos, lastSnapshotDecodeError().find("world conversation: too many replies")) << lastSnapshotDecodeError();
+
+    auto bytes = encode(snapshot);
+    bytes.push_back(0);
+    ASSERT_FALSE(decode(bytes, out));
+    EXPECT_NE(std::string::npos, lastSnapshotDecodeError().find("left over")) << lastSnapshotDecodeError();
+
+    ASSERT_TRUE(decode(encode(snapshot), out));
+    EXPECT_EQ("", lastSnapshotDecodeError()) << "a success clears the reason";
 }
 
 TEST(NetProtocol, command_round_trips_and_is_bounded) {
@@ -838,6 +938,19 @@ TEST(NetFingerprint, covers_key_modules_and_tlk) {
     std::filesystem::remove(root / "Override" / "nested" / "script.ncs");
     EXPECT_EQ(edited, fingerprintInstall(root)) << "empty directories do not alter content";
 
+    for (const auto *extension : {"nwm", "mod", "sav", "erf", "hak"}) {
+        const auto archive = root / (std::string("players.") + extension);
+        const auto beforeArchive = fingerprintInstall(root);
+        write(archive, "archive A");
+        const auto withArchive = fingerprintInstall(root);
+        EXPECT_TRUE(withArchive.present) << extension;
+        EXPECT_FALSE(installsCompatible(beforeArchive, withArchive)) << "root archive " << extension;
+        write(archive, "archive B");
+        EXPECT_FALSE(installsCompatible(withArchive, fingerprintInstall(root))) << "same-sized root archive edit " << extension;
+        std::filesystem::remove(archive);
+        EXPECT_EQ(beforeArchive, fingerprintInstall(root)) << extension;
+    }
+
     std::filesystem::create_directories(root / "nwm");
     write(root / "nwm" / "custom.nwm", "module A");
     auto nwm = fingerprintInstall(root);
@@ -927,6 +1040,128 @@ TEST(NetFingerprint, ambiguous_case_collisions_fail_closed) {
     std::filesystem::remove(root / "CHITIN.KEY");
     write(root / "override" / "SCRIPT.NCS", "other script");
     EXPECT_FALSE(fingerprintInstall(root).present) << "colliding resource names fail closed";
+    std::filesystem::remove_all(root);
+}
+
+TEST(NetFingerprint, persistent_cache_matches_uncached_skips_rehash_and_invalidates_edits) {
+    auto root = std::filesystem::temp_directory_path() / "reone_coop_fingerprint_cache";
+    std::filesystem::remove_all(root);
+    auto game = root / "game";
+    auto cacheFile = root / "cache" / "coop-fingerprint-k1.cache";
+    std::filesystem::create_directories(game / "Override");
+    auto write = [](const std::filesystem::path &path, const std::string &text) {
+        std::ofstream out(path, std::ios::binary | std::ios::trunc);
+        out << text;
+    };
+    write(game / "chitin.key", "key-bytes-v1");
+    write(game / "dialog.tlk", "tlk-bytes-v1");
+    write(game / "Override" / "k_mod.ncs", "mod-bytes-v1");
+
+    // Last-write times may be restored by installers; change time cannot be backdated
+    // through that API. Let the real metadata change age out of the reuse window.
+    auto older = std::filesystem::file_time_type::clock::now() - std::chrono::seconds(30);
+    for (const auto &p : {game / "chitin.key", game / "dialog.tlk", game / "Override" / "k_mod.ncs"}) {
+        std::filesystem::last_write_time(p, older);
+    }
+
+    std::this_thread::sleep_for(std::chrono::milliseconds(3100));
+    auto uncached = fingerprintInstall(game);
+    ASSERT_TRUE(uncached.present);
+
+    uint64_t coldBytes = 0;
+    auto cold = fingerprintInstall(game, [&](uint64_t b) { coldBytes += b; return true; }, cacheFile);
+    EXPECT_EQ(uncached, cold);
+    EXPECT_GT(coldBytes, 0u);
+    // Unsupported filesystems need not create an empty cache.
+    EXPECT_FALSE(std::filesystem::exists(game / "coop-fingerprint-k1.cache")) << "cache must stay outside game install";
+
+    // Second scan reuses cached digests without re-reading file bytes.
+    uint64_t warmBytes = 0;
+    auto warm = fingerprintInstall(game, [&](uint64_t b) { warmBytes += b; return true; }, cacheFile);
+    EXPECT_EQ(uncached, warm);
+    std::ifstream cached(cacheFile);
+    std::string cacheLine;
+    size_t cacheLines = 0;
+    while (std::getline(cached, cacheLine)) ++cacheLines;
+    cached.close();
+    // Unsupported filesystems deliberately store no entries and re-read bytes.
+    EXPECT_EQ(cacheLines > 2 ? 0u : coldBytes, warmBytes);
+#ifdef _WIN32
+    // This test's standard Windows scratch volume is NTFS: retain its benefit.
+    EXPECT_EQ(0u, warmBytes);
+#endif
+
+    // Same-size edit inside the racy window must re-hash and detect the change immediately.
+    write(game / "Override" / "k_mod.ncs", "mod-bytes-v2");
+    auto edited = fingerprintInstall(game, {}, cacheFile);
+    EXPECT_NE(uncached, edited);
+    EXPECT_EQ(fingerprintInstall(game), edited);
+
+    // Populate a reusable cache, then simulate an installer overwriting bytes
+    // while preserving file length and last-write time. Wait out the window so
+    // this tests change identity rather than just recent-write protection.
+    const auto mod = game / "Override" / "k_mod.ncs";
+    std::filesystem::last_write_time(mod, older);
+    std::this_thread::sleep_for(std::chrono::milliseconds(3100));
+    edited = fingerprintInstall(game, {}, cacheFile);
+    write(mod, "mod-bytes-v3");
+    std::filesystem::last_write_time(mod, older);
+    std::this_thread::sleep_for(std::chrono::milliseconds(3100));
+    auto preservedTimeEdit = fingerprintInstall(game, {}, cacheFile);
+    EXPECT_TRUE(preservedTimeEdit.present);
+    EXPECT_NE(edited, preservedTimeEdit);
+    EXPECT_EQ(fingerprintInstall(game), preservedTimeEdit);
+
+    // Atomic replacement is another common installer path. The path and mtime
+    // remain unchanged; file identity must invalidate the previous entry.
+    const auto replacement = root / "replacement.ncs";
+    write(replacement, "mod-bytes-v4");
+    std::filesystem::last_write_time(replacement, older);
+    std::filesystem::remove(mod);
+    std::filesystem::rename(replacement, mod);
+    std::this_thread::sleep_for(std::chrono::milliseconds(3100));
+    edited = fingerprintInstall(game, {}, cacheFile);
+    EXPECT_TRUE(edited.present);
+    EXPECT_NE(preservedTimeEdit, edited);
+    EXPECT_EQ(fingerprintInstall(game), edited);
+
+    // Corrupted cache file falls back cleanly to full hashing.
+    write(cacheFile, "corrupted-garbage\n");
+    auto recovered = fingerprintInstall(game, {}, cacheFile);
+    EXPECT_EQ(edited, recovered);
+
+    std::filesystem::remove_all(root);
+}
+
+TEST(NetFingerprint, changing_file_during_hash_is_not_published) {
+    const auto root = std::filesystem::temp_directory_path() / "reone_coop_fingerprint_race";
+    std::filesystem::remove_all(root);
+    const auto game = root / "game";
+    std::filesystem::create_directories(game);
+    const auto key = game / "chitin.key";
+    const auto cache = root / "digest.cache";
+    { std::ofstream out(key, std::ios::binary); out << std::string(131072, 'A'); }
+    { std::ofstream out(game / "dialog.tlk"); out << "tlk"; }
+    const auto originalTime = std::filesystem::last_write_time(key);
+    bool changed = false;
+    const auto result = fingerprintInstall(game, [&](uint64_t bytes) {
+        if (bytes && !changed) {
+            changed = true;
+            // Alter the unread half while preserving length and last-write time.
+            // A digest assembled during this change must not be published.
+            {
+                std::fstream out(key, std::ios::in | std::ios::out | std::ios::binary);
+                out.seekp(65536);
+                out << std::string(65536, 'B');
+            }
+            std::filesystem::last_write_time(key, originalTime);
+        }
+        return true;
+    }, cache);
+    EXPECT_TRUE(changed);
+    EXPECT_FALSE(result.present);
+    EXPECT_FALSE(std::filesystem::exists(cache));
+    EXPECT_TRUE(fingerprintInstall(game).present);
     std::filesystem::remove_all(root);
 }
 

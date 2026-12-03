@@ -1,25 +1,11 @@
 #include <gtest/gtest.h>
 
-#include <filesystem>
-#include <fstream>
-#include <iterator>
 #include <string>
-#include <string_view>
 
-namespace {
-
-std::string readShader(std::string_view name) {
-    auto path = std::filesystem::path(__FILE__).parent_path().parent_path().parent_path() / "glsl" / name;
-    std::ifstream stream(path);
-    return std::string(
-        std::istreambuf_iterator<char>(stream),
-        std::istreambuf_iterator<char>());
-}
-
-} // namespace
+#include "embedded.h"
 
 TEST(OITModelShader, transparent_material_keeps_authored_alpha_and_lighting) {
-    auto shader = readShader("f_oit_model.glsl");
+    const std::string shader = reone::testfixtures::oitModelShader;
     ASSERT_FALSE(shader.empty());
 
     auto textureAlpha = shader.find("float diffuseAlpha = mainTexSample.a;");

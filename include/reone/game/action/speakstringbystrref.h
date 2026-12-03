@@ -18,6 +18,7 @@
 #pragma once
 
 #include "../action.h"
+#include "../object/creature.h"
 
 namespace reone {
 
@@ -39,8 +40,16 @@ public:
     }
 
     void execute(std::shared_ptr<Action> self, Object &actor, float dt) override {
+        // A creature that speaks gives up stealth.
+        if (auto *creature = dyn_cast<Creature>(&actor)) {
+            creature->setStealthMode(false);
+        }
         complete();
     }
+    std::optional<SavedActionRecord> saveFacingState() const override;
+
+    /** A saved SpeakStringByStrRef command: the string reference and the chat channel. */
+    static std::shared_ptr<Action> restore(const SavedActionRecord &record, Game &game);
 
 private:
     int _strRef;

@@ -16,7 +16,7 @@
  */
 
 // Campaign batch C04: audio, music and cinematic camera routines.
-// Behaviour notes: design note c04_audio.
+// Behaviour notes: eval/spec/c04_audio.md.
 
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
@@ -26,7 +26,7 @@
 #include "../fixtures/scene.h"
 
 #include "reone/audio/clip.h"
-#include "reone/game/areamusic.h"
+#include "reone/audio/source.h"
 #include "reone/scene/node/sound.h"
 #include "reone/game/game.h"
 #include "reone/game/location.h"
@@ -84,14 +84,40 @@ protected:
 
         auto &twoDas = _engine.resourceModule().twoDas();
         ON_CALL(twoDas, get("ambientmusic")).WillByDefault(Return(makeTable(
-            {"description", "resource"},
-            {{"0", ""}, {"1", "mus_area_one"}, {"2", "mus_area_two"}, {"3", "mus_bat_three"}})));
+            {"description", "resource", "stinger1", "stinger2", "stinger3"},
+            {{"0", "", "", "", ""},
+             {"1", "mus_area_one", "", "", ""},
+             {"2", "mus_area_two", "", "", ""},
+             {"3", "mus_bat_three", "mus_sting_three", "", ""}})));
         ON_CALL(twoDas, get("ambientsound")).WillByDefault(Return(makeTable(
             {"description", "resource"},
             {{"0", "al_en_zero"}, {"1", "al_en_one"}})));
+        ON_CALL(twoDas, get("prioritygroups")).WillByDefault(Return(makeTable(
+            {"label", "volume", "volume_pc"},
+            {{"0", "", ""}, {"1", "", ""}, {"2", "", ""}, {"3", "", ""}, {"4", "", ""}})));
         ON_CALL(twoDas, get("excitedduration")).WillByDefault(Return(makeTable(
             {"label", "duration"},
             {{"None", "0"}, {"Damage", "10000"}, {"SpellCast", "10000"}})));
+        // Only Hostile1 is hostile, to everyone else.
+        auto &reputes = static_cast<MockReputes &>(_engine.services().game.reputes);
+        ON_CALL(reputes, getReputation(_, _)).WillByDefault(Invoke([](Faction source, Faction target) {
+            return (source == Faction::Hostile1) != (target == Faction::Hostile1) ? 0 : 100;
+        }));
+    }
+
+    /**
+     * Enter the area with upstream's player: day track 2 and battle track 3
+     * (which has a stinger), background music on.
+     */
+    void startAreaMusic() {
+        _game->areaMusic().unload();
+        _game->areaMusic().init(false);
+        _area->setMusicDayTrack(2, false);
+        _area->setBattleMusicTrack(3);
+        _area->playBattleMusic(false);
+        _area->playMusic(true);
+        _game->areaMusic().load(_area);
+        _game->areaMusic().start();
     }
 
     Variable call(const std::string &name, std::vector<Variable> args, std::shared_ptr<Object> caller = nullptr) {
@@ -138,6 +164,7 @@ protected:
         auto gff = Gff::Builder().type(6)
                        .field(Gff::Field::newCExoString("Tag", "wind"))
                        .field(Gff::Field::newByte("Active", 1))
+                       .field(Gff::Field::newByte("Times", 3)) // always (upstream reads the times of day)
                        .field(Gff::Field::newByte("Volume", 100))
                        .field(Gff::Field::newByte("VolumeVrtn", static_cast<uint32_t>(volumeVariation)))
                        .field(Gff::Field::newFloat("PitchVariation", pitchVariation))
@@ -159,67 +186,31 @@ protected:
 
 } // namespace
 
-// Area music controller.
-
-TEST(C04AreaMusic, stopping_battle_music_brings_the_background_back) {
-    AreaMusic music;
-    music.setTracks("mus_area_endar", "mus_bat_endar");
-    music.setBackgroundPlaying(false);
-    music.setBattlePlaying(true);
-    EXPECT_EQ("mus_bat_endar", music.current());
-    music.setBattlePlaying(false);
-    EXPECT_TRUE(music.isBackgroundPlaying());
-    EXPECT_EQ("mus_area_endar", music.current());
-    // Stopping battle music that was not playing changes nothing.
-    music.setBackgroundPlaying(false);
-    music.setBattlePlaying(false);
-    EXPECT_EQ("", music.current());
-}
-
-TEST(C04AreaMusic, day_tracks_play_unless_the_area_is_night) {
-    AreaMusic music;
-    music.setDay({1, "mus_day"});
-    music.setNight({2, "mus_night"});
-    music.setAmbientDay({3, "al_day"});
-    music.setAmbientNight({4, "al_night"});
-    music.setAmbientDayVolume(80);
-    music.setAmbientNightVolume(20);
-    EXPECT_EQ("mus_day", music.current());
-    EXPECT_EQ("al_day", music.currentAmbient());
-    EXPECT_EQ(80, music.currentAmbientVolume());
-    music.setNightArea(true);
-    EXPECT_EQ("mus_night", music.current());
-    EXPECT_EQ("al_night", music.currentAmbient());
-    EXPECT_EQ(20, music.currentAmbientVolume());
-}
-
-TEST(C04AreaMusic, ambient_volume_outside_0_to_100_is_ignored) {
-    AreaMusic music;
-    music.setAmbientDayVolume(50);
-    music.setAmbientDayVolume(101);
-    music.setAmbientDayVolume(-1);
-    EXPECT_EQ(50, music.ambientDayVolume());
-}
+// Area music: upstream's AreaMusicPlayer, which the area tells of its changes.
+// The mixer plays nothing in tests, so what the player has on is read from it.
 
 // MusicBackgroundChangeDay / Night, getters, SetMusicVolume.
 
 TEST_F(C04Test, music_background_change_day_switches_the_track_and_starts_it) {
+    startAreaMusic();
     call("MusicBackgroundStop", {areaArg()});
-    EXPECT_EQ("", _area->music());
+    EXPECT_FALSE(_area->ambientAudio().musicPlaying);
+    call("MusicBackgroundChangeDay", {areaArg(), Variable::ofInt(1)});
+    EXPECT_EQ(1, call("MusicBackgroundGetDayTrack", {areaArg()}).intValue);
+    EXPECT_EQ("mus_area_one", _game->areaMusic().playingResRef());
     call("MusicBackgroundChangeDay", {areaArg(), Variable::ofInt(2)});
-    EXPECT_EQ("mus_area_two", _area->music());
-    EXPECT_TRUE(_area->musicState().isBackgroundPlaying());
-    EXPECT_EQ(2, call("MusicBackgroundGetDayTrack", {areaArg()}).intValue);
-    EXPECT_EQ("mus_area_two", _game->musicResRef());
+    EXPECT_EQ("mus_area_two", _game->areaMusic().playingResRef());
 }
 
-TEST_F(C04Test, music_background_change_night_is_stored_and_not_heard_in_a_day_area) {
+TEST_F(C04Test, music_background_change_night_is_stored_and_not_heard) {
+    startAreaMusic();
     call("MusicBackgroundChangeDay", {areaArg(), Variable::ofInt(1)});
     call("MusicBackgroundChangeNight", {areaArg(), Variable::ofInt(2)});
     EXPECT_EQ(2, call("MusicBackgroundGetNightTrack", {areaArg()}).intValue);
-    EXPECT_EQ("mus_area_one", _area->music());
-    call("MusicBattleChange", {areaArg(), Variable::ofInt(3)});
-    EXPECT_EQ(3, call("MusicBackgroundGetBattleTrack", {areaArg()}).intValue);
+    // There is no time of day: the day track stays the background music.
+    EXPECT_EQ("mus_area_one", _game->areaMusic().playingResRef());
+    call("MusicBattleChange", {areaArg(), Variable::ofInt(1)});
+    EXPECT_EQ(1, call("MusicBackgroundGetBattleTrack", {areaArg()}).intValue);
 }
 
 TEST_F(C04Test, music_routines_ignore_objects_that_are_not_areas) {
@@ -240,57 +231,141 @@ TEST_F(C04Test, set_music_volume_clamps_to_0_1) {
 // AmbientSoundPlay / Stop and the ambient setters.
 
 TEST_F(C04Test, ambient_sound_stop_and_play_switch_the_ambient_bed) {
-    _area->musicState().setAmbientDay(_area->ambientTrack(1));
-    _area->musicState().setAmbientDayVolume(60);
-    EXPECT_EQ("al_en_one", _area->musicState().currentAmbient());
-
+    call("AmbientSoundSetDayVolume", {areaArg(), Variable::ofInt(60)});
     call("AmbientSoundStop", {areaArg()});
-    EXPECT_EQ("", _area->musicState().currentAmbient());
-    EXPECT_EQ("", _game->ambientResRef());
-
+    EXPECT_FALSE(_area->ambientAudio().ambientSoundPlaying);
     call("AmbientSoundPlay", {areaArg()});
-    EXPECT_EQ("al_en_one", _game->ambientResRef());
-
+    EXPECT_TRUE(_area->ambientAudio().ambientSoundPlaying);
     call("AmbientSoundChangeDay", {areaArg(), Variable::ofInt(0)});
-    EXPECT_EQ("al_en_zero", _game->ambientResRef());
+    EXPECT_EQ(0, _area->ambientAudio().ambientSoundDay);
+    // Volumes outside 0-100 are ignored.
     call("AmbientSoundSetDayVolume", {areaArg(), Variable::ofInt(150)});
-    EXPECT_EQ(60, _area->musicState().ambientDayVolume());
+    EXPECT_EQ(60, _area->ambientAudio().ambientSoundDayVolume);
 }
 
-// Battle music on combat.
+// A room's AmbientScale (are Rooms) scales upstream's area-wide ambient loop.
+TEST_F(C04Test, the_leaders_room_scales_upstreams_area_ambient_loop) {
+    startAreaMusic();
+    call("AmbientSoundSetDayVolume", {areaArg(), Variable::ofInt(64)});
+    auto &music = _game->areaMusic();
+    EXPECT_FLOAT_EQ(1.0f, music.roomAmbientScale());
+    EXPECT_FLOAT_EQ(64.0f / 127.0f, music.ambientGainScale()) << "upstream's volume";
+    music.setRoomAmbientScale(0.25f);
+    EXPECT_FLOAT_EQ(0.25f, music.roomAmbientScale());
+    EXPECT_FLOAT_EQ(0.25f * 64.0f / 127.0f, music.ambientGainScale());
+    music.setRoomAmbientScale(2.0f);
+    EXPECT_FLOAT_EQ(1.0f, music.roomAmbientScale()) << "kept within 0..1";
+}
 
-TEST_F(C04Test, party_damage_near_an_enemy_plays_battle_music_for_ten_seconds) {
-    hostile(Faction::Friendly1, Faction::Hostile1);
-    _area->musicState().setTracks("mus_area", "mus_bat");
+// Battle music.
+
+TEST_F(C04Test, battle_music_play_and_stop_switch_the_player_and_end_on_a_stinger) {
+    startAreaMusic();
+    EXPECT_EQ("mus_area_two", _game->areaMusic().playingResRef());
+    call("MusicBattlePlay", {areaArg()});
+    EXPECT_TRUE(_area->ambientAudio().battleMusicPlaying);
+    EXPECT_TRUE(_game->areaMusic().battleOn());
+    EXPECT_EQ("mus_bat_three", _game->areaMusic().playingResRef());
+    EXPECT_EQ(0, _game->areaMusic().stingersPlayed());
+
+    call("MusicBattleStop", {areaArg()});
+    EXPECT_FALSE(_game->areaMusic().battleOn());
+    EXPECT_EQ("mus_area_two", _game->areaMusic().playingResRef());
+    EXPECT_EQ(1, _game->areaMusic().stingersPlayed());
+    EXPECT_EQ("mus_sting_three", _game->areaMusic().lastStinger());
+}
+
+// Battle music that ends fades out and the background music waits for the
+// area's music delay: in between nothing sounds, and the player does not
+// report the battle track as playing.
+TEST_F(C04Test, after_battle_music_fades_out_no_track_is_reported_until_the_background_returns) {
+    auto &mixer = _engine.audioModule().mixer();
+    std::vector<std::shared_ptr<AudioSource>> music;
+    ON_CALL(mixer, play(_, AudioType::Music, _, _, _, _, _, _))
+        .WillByDefault(Invoke([&music](std::shared_ptr<AudioClip> clip, AudioType, std::optional<int>, float, bool, std::optional<glm::vec3>, std::optional<SoundDistances>, std::optional<float>) {
+            auto source = std::make_shared<AudioSource>(std::move(clip));
+            source->startPaused(); // counts as playing without a device
+            music.push_back(source);
+            return source;
+        }));
+    startAreaMusic();
+    auto &player = _game->areaMusic();
+    EXPECT_EQ("mus_area_two", player.playingResRef());
+
+    // With the background track over, battle music starts at once (the mock
+    // clock stands still, so no fade or countdown runs out by itself).
+    music.back()->stop();
+    call("MusicBattlePlay", {areaArg()});
+    ASSERT_TRUE(player.battleOn());
+    ASSERT_EQ("mus_bat_three", player.playingResRef());
+    auto battle = music.back();
+
+    call("MusicBattleStop", {areaArg()});
+    EXPECT_FALSE(player.battleOn());
+    EXPECT_EQ("mus_bat_three", player.playingResRef()) << "still fading out";
+
+    battle->stop(); // the fade has ended
+    player.update(0.0f);
+    EXPECT_EQ("", player.playingResRef()) << "nothing sounds before the music delay has run";
+}
+
+TEST_F(C04Test, combat_excitement_near_an_enemy_starts_battle_music_and_its_end_stops_it) {
+    _engine.initCombatTables();
+    startAreaMusic();
     auto leader = addLeader();
     auto enemy = addCreature(Faction::Hostile1, glm::vec3(10.0f, 0.0f, 0.0f));
+    leader->setObjectSeen(enemy, true);
 
-    leader->damage(1, enemy);
-    EXPECT_TRUE(_area->musicState().isBattlePlaying());
-    EXPECT_EQ("mus_bat", _game->musicResRef());
+    leader->setExcitedState(1);
+    EXPECT_TRUE(_area->ambientAudio().battleMusicPlaying);
+    EXPECT_TRUE(_game->areaMusic().battleOn());
+    EXPECT_EQ("mus_bat_three", _game->areaMusic().playingResRef());
 
-    _area->update(9.0f);
-    EXPECT_TRUE(_area->musicState().isBattlePlaying());
-    // Fresh damage extends the timer.
-    enemy->damage(1, leader);
-    _area->update(9.5f);
-    EXPECT_TRUE(_area->musicState().isBattlePlaying());
-    _area->update(0.6f);
-    EXPECT_FALSE(_area->musicState().isBattlePlaying());
-    EXPECT_EQ("mus_area", _game->musicResRef());
+    // A creature's update covers its own clock's time since the last one
+    // (upstream #556), so the world clock moves between updates.
+    leader->update(0.0f);
+    TestGameModule::advanceWorldTime(*_game, 9.0f);
+    leader->update(9.0f);
+    EXPECT_TRUE(_game->areaMusic().battleOn());
+    // The excitement runs out ten seconds on: battle music ends on a stinger.
+    TestGameModule::advanceWorldTime(*_game, 1.0f);
+    leader->update(1.0f);
+    EXPECT_FALSE(_area->ambientAudio().battleMusicPlaying);
+    EXPECT_FALSE(_game->areaMusic().battleOn());
+    EXPECT_EQ("mus_area_two", _game->areaMusic().playingResRef());
+    EXPECT_EQ(1, _game->areaMusic().stingersPlayed());
 }
 
-TEST_F(C04Test, no_battle_music_without_an_enemy_within_30m_or_outside_the_party) {
-    hostile(Faction::Friendly1, Faction::Hostile1);
-    _area->musicState().setTracks("mus_area", "mus_bat");
+TEST_F(C04Test, no_battle_music_without_an_enemy_within_30m_or_for_one_outside_the_party) {
+    _engine.initCombatTables();
+    startAreaMusic();
     auto leader = addLeader();
-    auto farEnemy = addCreature(Faction::Hostile1, glm::vec3(31.0f, 0.0f, 0.0f));
-    leader->damage(1, farEnemy);
-    EXPECT_FALSE(_area->musicState().isBattlePlaying());
+    auto farEnemy = addCreature(Faction::Hostile1, glm::vec3(40.0f, 0.0f, 0.0f));
+    leader->setObjectSeen(farEnemy, true);
+    leader->setExcitedState(1);
+    EXPECT_FALSE(_area->ambientAudio().battleMusicPlaying);
 
-    auto stranger = addCreature(Faction::Friendly1, glm::vec3(30.0f, 0.0f, 0.0f));
-    stranger->damage(1, farEnemy);
-    EXPECT_FALSE(_area->musicState().isBattlePlaying());
+    auto stranger = addCreature(Faction::Friendly1, glm::vec3(35.0f, 0.0f, 0.0f));
+    stranger->setObjectSeen(farEnemy, true);
+    stranger->setExcitedState(1);
+    EXPECT_FALSE(_area->ambientAudio().battleMusicPlaying);
+    EXPECT_FALSE(_game->areaMusic().battleOn());
+}
+
+// The stinger that ends battle music is upstream's in K1 as in K2 (K1's
+// ambientmusic.2da has stinger1), so k2_content_in_k1 does not gate it:
+// toggle off is upstream, and on adds nothing to it.
+TEST_F(C04Test, the_battle_stinger_plays_in_k1_with_k2_content_in_k1_off_and_on) {
+    for (bool on : {false, true}) {
+        _game->userSettings().setBool("content.k2_content_in_k1", on);
+        _game->refreshContentToggles();
+        startAreaMusic();
+        int before = _game->areaMusic().stingersPlayed();
+        call("MusicBattlePlay", {areaArg()});
+        call("MusicBattleStop", {areaArg()});
+        EXPECT_EQ(before + 1, _game->areaMusic().stingersPlayed()) << "k2_content_in_k1 " << on;
+        EXPECT_EQ("mus_sting_three", _game->areaMusic().lastStinger());
+    }
 }
 
 // Sound objects.
@@ -322,15 +397,26 @@ TEST_F(C04Test, sound_object_getters_answer_zero_for_other_objects) {
     EXPECT_EQ(0, call("SoundObjectGetVolume", {Variable::ofObject(creature->id())}).intValue);
 }
 
-TEST_F(C04Test, sound_object_fade_and_stop_deactivates_at_once) {
+// Upstream's fade (edcd2be87): the sound plays on while it fades, and stops
+// when the fade is over.
+TEST_F(C04Test, sound_object_fade_and_stop_stops_when_the_fade_is_over) {
     auto sound = newSound(0.0f, 0);
     ASSERT_TRUE(sound->isActive());
     call("SoundObjectFadeAndStop", {Variable::ofObject(sound->id()), Variable::ofFloat(1.5f)});
+    EXPECT_TRUE(sound->isActive());
+    EXPECT_TRUE(sound->isFading());
+    sound->advanceFade(1.5f);
     EXPECT_FALSE(sound->isActive());
 }
 
+// Upstream plays a sound only once the scene has told it is audible.
 TEST_F(C04Test, sound_variance_draws_from_the_cosmetic_stream_only) {
+    // Upstream draws the variance only for a sound whose clip loads.
+    EXPECT_CALL(_engine.resourceModule().audioClips(), get("as_test")).WillRepeatedly(Return(std::make_shared<AudioClip>()));
     auto sound = newSound(0.2f, 10);
+    auto node = std::dynamic_pointer_cast<scene::SoundSceneNode>(sound->sceneNode());
+    ASSERT_TRUE(node);
+    node->setAudible(true);
     uint64_t gameplayBefore = gameplayRandom().draws();
     uint64_t cosmeticBefore = cosmeticRandom().draws();
     sound->update(0.1f);
@@ -346,14 +432,14 @@ TEST_F(C04Test, play_sound_plays_once_at_the_caller) {
     EXPECT_CALL(clips, get("cs_puzzledone")).WillRepeatedly(Return(clip));
     auto &mixer = _engine.audioModule().mixer();
     auto creature = addCreature(Faction::Friendly1, glm::vec3(1.0f, 2.0f, 3.0f));
-    EXPECT_CALL(mixer, play(_, AudioType::Sound, 1.0f, false, Optional(glm::vec3(1.0f, 2.0f, 4.7f))))
-        .Times(1)
-        .WillOnce(Return(nullptr));
+    // Upstream (#477): the sound is queued as the creature's action, and plays
+    // once the action runs.
     call("PlaySound", {Variable::ofString("cs_puzzledone")}, creature);
+    EXPECT_EQ(1u, creature->actions().size());
     Mock::VerifyAndClearExpectations(&mixer);
 
     // Areas and the module have no place in the world: silent.
-    EXPECT_CALL(mixer, play(_, _, _, _, _)).Times(0);
+    EXPECT_CALL(mixer, play(_, _, _, _, _, _, _, _)).Times(0);
     call("PlaySound", {Variable::ofString("cs_puzzledone")}, _area);
 }
 

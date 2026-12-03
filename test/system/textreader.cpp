@@ -46,27 +46,7 @@ TEST(TextReader, should_read_lines_from_byte_buffer) {
     line = reader.readLine();
     EXPECT_FALSE(line);
 }
-// Found by fuzzing: a line of 256 bytes or more with no terminator indexed one
-// past the end of the read buffer, and a lone CR swallowed the byte after it.
-TEST(TextReader, should_split_a_line_longer_than_the_buffer_without_reading_past_it) {
-    // given
-    auto bytes = std::string(300, 'x');
-    auto stream = MemoryInputStream(bytes);
-    auto reader = TextReader(stream);
-
-    // when
-    auto first = reader.readLine();
-    auto second = reader.readLine();
-    auto third = reader.readLine();
-
-    // then
-    ASSERT_TRUE(first.has_value());
-    EXPECT_EQ(256ll, first->size());
-    ASSERT_TRUE(second.has_value());
-    EXPECT_EQ(44ll, second->size());
-    EXPECT_FALSE(third.has_value());
-}
-
+// Found by fuzzing (ours): a lone CR swallowed the byte after it.
 TEST(TextReader, should_treat_a_lone_cr_as_a_line_terminator_without_dropping_the_next_byte) {
     // given
     auto bytes = std::string("ab\rcd\r\nef");
@@ -77,4 +57,69 @@ TEST(TextReader, should_treat_a_lone_cr_as_a_line_terminator_without_dropping_th
     EXPECT_EQ("ab", reader.readLine().value());
     EXPECT_EQ("cd", reader.readLine().value());
     EXPECT_EQ("ef", reader.readLine().value());
+}
+
+TEST(TextReader, should_read_lines_longer_than_the_read_chunk) {
+    // given
+    auto first = std::string(1000, 'a');
+    auto second = std::string(300, 'b');
+    auto text = first + "\r\n" + second + "\n" + "short";
+    auto bytes = ByteBuffer {text.begin(), text.end()};
+    auto stream = MemoryInputStream(bytes);
+    auto reader = TextReader(stream);
+    std::optional<std::string> line;
+
+    // expect
+    line = reader.readLine();
+    EXPECT_TRUE(line);
+    EXPECT_EQ(*line, first);
+
+    line = reader.readLine();
+    EXPECT_TRUE(line);
+    EXPECT_EQ(*line, second);
+
+    line = reader.readLine();
+    EXPECT_TRUE(line);
+    EXPECT_EQ(*line, std::string("short"));
+
+    line = reader.readLine();
+    EXPECT_FALSE(line);
+}
+
+TEST(TextReader, should_tolerate_a_bare_carriage_return) {
+    // given
+    auto bytes = ByteBuffer {'a', '\r', 'b', '\n'};
+    auto stream = MemoryInputStream(bytes);
+    auto reader = TextReader(stream);
+
+    // expect
+    auto line = reader.readLine();
+    EXPECT_TRUE(line);
+    EXPECT_EQ(*line, std::string("a"));
+
+    line = reader.readLine();
+    EXPECT_TRUE(line);
+    EXPECT_EQ(*line, std::string("b"));
+}
+TEST(TextReader, should_consume_a_crlf_split_across_chunks) {
+    // given
+    // The reader takes 256 bytes at a time, so the CR ends the first chunk and
+    // the LF starts the second.
+    auto first = std::string(255, 'a');
+    auto text = first + "\r\n" + "b";
+    auto bytes = ByteBuffer {text.begin(), text.end()};
+    auto stream = MemoryInputStream(bytes);
+    auto reader = TextReader(stream);
+
+    // expect
+    auto line = reader.readLine();
+    EXPECT_TRUE(line);
+    EXPECT_EQ(*line, first);
+
+    line = reader.readLine();
+    EXPECT_TRUE(line);
+    EXPECT_EQ(*line, std::string("b"));
+
+    line = reader.readLine();
+    EXPECT_FALSE(line);
 }

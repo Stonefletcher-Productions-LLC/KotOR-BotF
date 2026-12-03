@@ -275,7 +275,8 @@ ByteBuffer Gff::getData(const std::string &name) const {
 
 std::shared_ptr<Gff> Gff::findStruct(std::string_view name) const {
     const Field *field = get(name);
-    if (!field)
+    // A field of another type (a damaged save) has no struct to give.
+    if (!field || field->type != FieldType::Struct || field->children.empty())
         return nullptr;
 
     return field->children[0];

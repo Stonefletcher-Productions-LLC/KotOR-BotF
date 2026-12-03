@@ -15,7 +15,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-// Player settings, key bindings and selection cycling (design note p1_ui).
+// Player settings, key bindings and selection cycling (eval/spec/p1_ui.md).
 
 #include "reone/game/game.h"
 #include "reone/game/action/switchweapons.h"
@@ -38,6 +38,8 @@
 #include "reone/system/logutil.h"
 
 #include <algorithm>
+
+#include "reone/game/menupresentation.h"
 
 #include <boost/format.hpp>
 
@@ -63,6 +65,15 @@ void Game::loadUserSettings() {
         warn(std::string("Keymap: keymap.2da did not load: ") + e.what());
     }
     _keymap.loadDefaults(rows);
+    // Upstream's reone.cfg keybinds (#372), read only: the adapter.
+    if (!_options.game.configurationPath.empty()) {
+        try {
+            const int index = std::clamp(_options.game.activeKeybindsIndex, 0, static_cast<int>(_options.game.keybinds.size()) - 1);
+            _keymap.seedDefaults(KeybindOptions::load(_options.game.configurationPath, index));
+        } catch (const std::exception &e) {
+            warn(std::string("Keymap: reone.cfg keybinds did not load: ") + e.what());
+        }
+    }
 
     _launchOptions.audio = _options.audio;
     _launchOptions.difficulty = _options.game.clientDifficulty;
@@ -77,6 +88,7 @@ void Game::loadUserSettings() {
         _userSettings.load(_options.game.configurationPath.parent_path() / UserSettings::kFilename);
     }
     applyUserSettings(false);
+    refreshContentToggles();
     // What the player's settings (or the built-in defaults) put in force at
     // startup, in the log: the same values the options screens show.
     info(str(boost::format("Settings: smart companions %d, bloom %d, ambient occlusion %d, anti-aliasing %d, volumes music %d voice %d sound %d movie %d") %
@@ -280,6 +292,9 @@ bool Game::dispatchKeyAction(KeyAction action) {
     case KeyAction::TargetLeftAct:
     case KeyAction::TargetMiddleAct:
     case KeyAction::TargetRightAct:
+        if (!k1HudParityKeys()) {
+            return false;
+        }
         if (_hud) {
             _hud->activateTargetAction(static_cast<int>(action) - static_cast<int>(KeyAction::TargetLeftAct));
         }
@@ -288,6 +303,9 @@ bool Game::dispatchKeyAction(KeyAction action) {
     case KeyAction::PersonalMedicalAct:
     case KeyAction::PersonalOtherAct:
     case KeyAction::PersonalMinesAct:
+        if (!k1HudParityKeys()) {
+            return false;
+        }
         if (_hud) {
             _hud->activatePersonalAction(static_cast<int>(action) - static_cast<int>(KeyAction::PersonalPowerAct));
         }
@@ -308,6 +326,9 @@ bool Game::dispatchKeyAction(KeyAction action) {
         return true;
     case KeyAction::SwitchWeapons:
         // As the HUD's swap button (both layouts).
+        if (!k1HudParityKeys()) {
+            return false;
+        }
         if (leader && ((_coop && _coop->isClient()) || _party.canPlayerLead(*leader))) {
             requestWeaponSwitch(*this, *leader);
         }
@@ -329,7 +350,7 @@ bool Game::dispatchKeyAction(KeyAction action) {
         pingAtCursor();
         return true;
     default:
-        // Bound but not acted on yet (Quickload): design note p1_ui.
+        // Bound but not acted on yet (Quickload): p1_ui.md.
         return false;
     }
 }
@@ -384,8 +405,8 @@ bool Game::pingAtCursor() {
         return false;
     }
     auto area = _module->area();
-    if (auto *object = area->getObjectAt(_cursorPosition.x, _cursorPosition.y)) {
-        return _coop->pingAt(object->position(), object->id());
+    if (auto object = area->getObjectAt(_cursorPosition.x, _cursorPosition.y)) {
+        return _coop->pingAt(object->get().position(), object->get().id());
     }
     // The ground under the cursor: the camera ray meets the leader's height,
     // then the walkmesh gives the elevation there.

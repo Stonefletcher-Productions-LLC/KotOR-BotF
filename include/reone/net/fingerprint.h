@@ -23,7 +23,8 @@ using FingerprintProgress = std::function<bool(uint64_t)>;
  *  - key: FNV-1a 64 over chitin.key (the BIF index, so every BIF entry)
  *  - modules: sorted, lower-cased resource paths and their byte hashes across
  *    data, modules, nwm, override, lips, rims, texturepacks, textures, streammusic,
- *    streamsounds, streamwaves, streamvoice, movies, and optional patch.erf
+ *    streamsounds, streamwaves, streamvoice, movies, optional patch.erf, and root players
+ *    archives (.nwm/.mod/.sav/.erf/.hak)
  *  - tlk: FNV-1a 64 over dialog.tlk
  *
  * Missing required files, unreadable resources and ambiguous case-colliding
@@ -33,8 +34,17 @@ using FingerprintProgress = std::function<bool(uint64_t)>;
  * its gameplay merge is active and rejects merge/content mismatches; a K2 path
  * used solely for HUD presentation is not gameplay input.
  * FNV is an accidental-mismatch check, not a security/authenticity guarantee.
+ *
+ * When \p cachePath is non-empty, per-file byte digests may be memoized in that
+ * external cache file keyed by normalized install path, relative resource key,
+ * file size, write/change timestamps and stable volume/file identity (NTFS or
+ * supported POSIX stat metadata). Unsupported filesystems are always hashed.
+ * Recent changes skip reuse, and metadata must remain stable across hashing. Ambiguity checks, case-collision checks, and the
+ * final tree digest always run fresh, and \p gamePath is never written to.
  */
-Fingerprint fingerprintInstall(const std::filesystem::path &gamePath, const FingerprintProgress &progress = {});
+Fingerprint fingerprintInstall(const std::filesystem::path &gamePath,
+                               const FingerprintProgress &progress = {},
+                               const std::filesystem::path &cachePath = {});
 
 /** Hash one file's bytes; 0 when unreadable or cancelled. Polls between 64 KiB reads. */
 uint64_t hashFile(const std::filesystem::path &path, const FingerprintProgress &progress = {});

@@ -17,6 +17,8 @@
 
 #include "reone/graphics/window.h"
 
+#include <cmath>
+
 #include "SDL3/SDL.h"
 
 #include "reone/system/checkutil.h"
@@ -25,6 +27,28 @@
 namespace reone {
 
 namespace graphics {
+
+std::vector<DisplayMode> Window::displayModes() {
+    std::vector<DisplayMode> result;
+    int count = 0;
+    SDL_DisplayMode **modes = SDL_GetFullscreenDisplayModes(SDL_GetPrimaryDisplay(), &count);
+    if (!modes) {
+        return result;
+    }
+    for (int i = 0; i < count; ++i) {
+        result.push_back({modes[i]->w, modes[i]->h, static_cast<int>(std::lround(modes[i]->refresh_rate))});
+    }
+    SDL_free(modes);
+    return result;
+}
+
+DisplayMode Window::desktopMode() {
+    const SDL_DisplayMode *mode = SDL_GetDesktopDisplayMode(SDL_GetPrimaryDisplay());
+    if (!mode) {
+        return {};
+    }
+    return {mode->w, mode->h, static_cast<int>(std::lround(mode->refresh_rate))};
+}
 
 void Window::init() {
     checkThat(!_inited, "Must not be initialized");
@@ -53,10 +77,15 @@ void Window::init() {
         throw std::runtime_error("SDL_CreateWindow failed: " + std::string(SDL_GetError()));
     }
     if (fullscreen) {
+        // Exclusive fullscreen takes the display mode nearest the size and
+        // the refresh rate option (upstream); without a rate, the nearest
+        // mode at the size.
         SDL_DisplayMode mode;
         bool exclusive = !_options.borderless &&
                          SDL_GetClosestFullscreenDisplayMode(SDL_GetDisplayForWindow(_window),
-                                                             _options.width, _options.height, 0.0f, false, &mode);
+                                                             _options.width, _options.height,
+                                                             static_cast<float>(std::max(0, _options.refreshRate)),
+                                                             false, &mode);
         SDL_SetWindowFullscreenMode(_window, exclusive ? &mode : nullptr);
         SDL_SetWindowFullscreen(_window, true);
         SDL_SyncWindow(_window);
@@ -66,7 +95,11 @@ void Window::init() {
     if (!_context) {
         throw std::runtime_error("SDL_GL_CreateContext failed: " + std::string(SDL_GetError()));
     }
-    SDL_GL_SetSwapInterval(_options.vsync ? 1 : 0);
+    // Headless runs use a fixed frame time (engine.cpp, headlessFrameTime), so
+    // nothing needs wall pacing: vsync would only pin scripted runs to the
+    // display rate. Windowed runs keep the vsync option.
+    _vsync = _options.vsync && !_options.headless;
+    SDL_GL_SetSwapInterval(_vsync ? 1 : 0);
 
     _inited = true;
 }
@@ -78,6 +111,21 @@ void Window::deinit() {
     SDL_GL_DestroyContext(_context);
     SDL_DestroyWindow(_window);
     _inited = false;
+}
+
+void Window::setTextInputActive(bool active) {
+    if (!_inited || active == isTextInputActive()) {
+        return;
+    }
+    if (active) {
+        SDL_StartTextInput(_window);
+    } else {
+        SDL_StopTextInput(_window);
+    }
+}
+
+bool Window::isTextInputActive() const {
+    return _inited && SDL_TextInputActive(_window);
 }
 
 bool Window::isAssociatedWith(const SDL_Event &event) const {
@@ -98,6 +146,8 @@ bool Window::isAssociatedWith(const SDL_Event &event) const {
         return event.button.windowID == _windowID;
     case SDL_EVENT_MOUSE_WHEEL:
         return event.wheel.windowID == _windowID;
+    case SDL_EVENT_TEXT_INPUT:
+        return event.text.windowID == _windowID;
     default:
         return false;
     }
@@ -139,12 +189,34 @@ bool Window::handleKeyDownEvent(const SDL_KeyboardEvent &event) {
     return false;
 }
 
+// V-Sync follows the option as the options pages change it.
 void Window::swap() {
+    bool vsync = _options.vsync && !_options.headless;
+    if (_vsync != vsync) {
+        _vsync = vsync;
+        SDL_GL_SetSwapInterval(_vsync ? 1 : 0);
+    }
     SDL_GL_SwapWindow(_window);
 }
 
 void Window::setRelativeMouseMode(bool isRelative) {
     SDL_SetWindowRelativeMouseMode(_window, isRelative);
+}
+
+glm::ivec2 Window::size() const {
+    glm::ivec2 size {0};
+    SDL_GetWindowSize(_window, &size.x, &size.y);
+    return size;
+}
+
+glm::ivec2 Window::pixelSize() const {
+    glm::ivec2 size {0};
+    SDL_GetWindowSizeInPixels(_window, &size.x, &size.y);
+    return size;
+}
+
+void Window::warpMouse(float x, float y) {
+    SDL_WarpMouseInWindow(_window, x, y);
 }
 
 } // namespace graphics

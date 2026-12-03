@@ -23,17 +23,15 @@ namespace reone {
 
 namespace game {
 
-class ResurrectionEffect : public Effect {
+/** Resurrects a creature: the hit point percentage is integer 0. */
+class ResurrectionEffect : public CopyableEffect<ResurrectionEffect> {
 public:
     ResurrectionEffect(int hpPercent) :
-        Effect(EffectType::Resurrection),
-        _hpPercent(hpPercent) {
+        CopyableEffect(EffectType::Resurrection) {
+        setSaveFacingInteger(0, hpPercent);
     }
 
-    void applyTo(Object &object) override;
-
-private:
-    int _hpPercent;
+    EffectApplicationResult onApply(Object &object, EffectInstance &) override;
 };
 
 } // namespace game

@@ -15,16 +15,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-// Adapted from modawan/reone, glsl/f_pp_distortion.glsl (upstream #356):
-// https://github.com/modawan/reone/blob/a8e0fa927f0802ac320f2895e829da72807ee1ee/glsl/f_pp_distortion.glsl
-
 #include "u_screeneffect.glsl"
-
-// A distortion overlay (clairvoyance, Fury; upstream #356): the finished frame
-// (sMainTex) with an overlay texture (sNormalMap) laid over it by the
-// overlay's alpha. Wherever the overlay is not fully transparent it also shows
-// the 128x128 copy of the frame (sLightmap), displaced by the signed normals
-// of the distortion texture (sEnvMap).
 
 uniform sampler2D sMainTex;
 uniform sampler2D sLightmap;
@@ -40,6 +31,10 @@ out vec4 fragColor;
 const float OVERLAY_MARGIN = 25.0;
 const float DISTORTION_REACH = 0.15625;
 
+// The finished frame (sMainTex) with an overlay texture (sNormalMap) laid over
+// it by the overlay's alpha. Wherever the overlay is not fully transparent it
+// also shows the 128x128 copy of the frame (sLightmap), displaced by the
+// signed normals of the distortion texture (sEnvMap).
 void main() {
     vec4 frame = texture(sMainTex, fragUV1);
     vec2 pixel = fragUV1 * uScreenResolution;

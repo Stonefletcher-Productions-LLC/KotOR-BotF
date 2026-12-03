@@ -23,11 +23,17 @@ namespace game {
 
 struct Surface {
     std::string label;
-    bool walk {false};
+    /**
+     * The walk cell. A room's walkable faces are those of surfaces whose cell
+     * is 1; a position stands on walkable ground when its surface's cell is
+     * not zero.
+     */
+    int walk {0};
     bool walkcheck {false};
     bool lineOfSight {false};
     bool grass {false};
-    std::string sound;
+    /** Names the footstep sounds of the surface; a surface without a name is silent underfoot. */
+    std::string name;
 };
 
 } // namespace game

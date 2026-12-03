@@ -37,7 +37,7 @@ public:
         ++_generation;
         static bool loggerInitialized = false;
         if (!loggerInitialized) {
-            Logger::instance.init(LogSeverity::Error, {}, std::nullopt);
+            Logger::instance.init(LogSeverity::None, {}, std::nullopt);
             loggerInitialized = true;
         }
 
@@ -77,6 +77,52 @@ public:
             _scriptModule->services(),
             _resourceModule->services(),
             _systemModule->services());
+
+        // Tables the game always reads. Empty, every row reads as blank; a
+        // test that needs rows mocks the table itself.
+        EXPECT_CALL(_resourceModule->twoDas(), get(testing::_)).Times(testing::AnyNumber());
+        std::shared_ptr<resource::TwoDA> empty(resource::TwoDA::Builder().build());
+        // Every companion row and the general row pay experience in full.
+        resource::TwoDA::Builder fullShares;
+        fullShares.columns({"percentxp"});
+        for (int row = 0; row < 14; ++row) {
+            fullShares.row({"100"});
+        }
+        ON_CALL(_resourceModule->twoDas(), get(std::string("npc"))).WillByDefault(testing::Return(std::shared_ptr<resource::TwoDA>(fullShares.build())));
+        for (const char *table : {"ranges", "traps", "skills", "animations", "dialoganimations", "tutorial",
+                                  "encdifficulty", "ambientmusic", "ambientsound", "prioritygroups", "influence",
+                                  "appearancesndset", "placeableobjsnds", "videoeffects", "stringtokens",
+                                  "feedbacktext", "aiscripts", "plot"}) {
+            ON_CALL(_resourceModule->twoDas(), get(std::string(table))).WillByDefault(testing::Return(empty));
+        }
+        // The races the game reads at start; every adjustment is blank.
+        resource::TwoDA::Builder races;
+        races.columns({"stradjust", "dexadjust", "conadjust", "intadjust", "wisadjust", "chaadjust"});
+        for (int race = 0; race < kRacialTypeCount; ++race) {
+            races.row({"", "", "", "", "", ""});
+        }
+        std::shared_ptr<resource::TwoDA> racialTypes(races.build());
+        ON_CALL(_resourceModule->twoDas(), get(std::string("racialtypes"))).WillByDefault(testing::Return(racialTypes));
+        _gameModule->races().init(_resourceModule->twoDas());
+        // The combat tables the game loads at start, with no rows but an
+        // excitement of no duration and KotOR's experience table.
+        testing::NiceMock<resource::MockTwoDAs> combatTables;
+        ON_CALL(combatTables, get(testing::_)).WillByDefault(testing::Invoke(&TestEngine::defaultCombatTable));
+        _gameModule->combatTables().init(combatTables, resource::GameID::KotOR);
+    }
+
+    /**
+     * Load the combat tables again from the tables the test gives; a table
+     * the test does not give reads as at start.
+     */
+    void initCombatTables() {
+        testing::NiceMock<resource::MockTwoDAs> combatTables;
+        ON_CALL(combatTables, get(testing::_)).WillByDefault([this](const std::string &resRef) {
+            auto table = _resourceModule->twoDas().get(resRef);
+            return table ? table : defaultCombatTable(resRef);
+        });
+        _gameModule->combatTables() = game::CombatTables();
+        _gameModule->combatTables().init(combatTables, resource::GameID::KotOR);
     }
 
     /** Fresh mocks, services and options, as a newly constructed engine has after init(). */
@@ -139,6 +185,57 @@ public:
     }
 
 private:
+    /** The rows of racialtypes.2da a creature may name. */
+    static constexpr int kRacialTypeCount = 9;
+
+    /**
+     * A combat table as the game loads it at start: no rows, but an excitement
+     * of no duration and KotOR's experience table, which also covers the TSL
+     * levels the tests reach.
+     */
+    static std::shared_ptr<resource::TwoDA> defaultCombatTable(const std::string &resRef) {
+        if (resRef == "excitedduration") {
+            return resource::TwoDA::Builder().columns({"duration"}).row({"0"}).row({"0"}).row({"0"}).build();
+        }
+        // Every effect row the game names, with no immunities (retail's gameeffects.2da has fewer
+        // than 64 rows): an effect applied in a test reads a blank row instead of throwing.
+        if (resRef == "gameeffects") {
+            resource::TwoDA::Builder builder;
+            builder.columns({"label"});
+            for (int row = 0; row < 64; ++row) {
+                builder.row({""});
+            }
+            return builder.build();
+        }
+        if (resRef == "exptable") {
+            return resource::TwoDA::Builder()
+                .columns({"level", "xp"})
+                .row({"1", "0"})
+                .row({"2", "1000"})
+                .row({"3", "3000"})
+                .row({"4", "6000"})
+                .row({"5", "10000"})
+                .row({"6", "15000"})
+                .row({"7", "21000"})
+                .row({"8", "28000"})
+                .row({"9", "36000"})
+                .row({"10", "45000"})
+                .row({"11", "55000"})
+                .row({"12", "66000"})
+                .row({"13", "78000"})
+                .row({"14", "91000"})
+                .row({"15", "105000"})
+                .row({"16", "120000"})
+                .row({"17", "136000"})
+                .row({"18", "153000"})
+                .row({"19", "171000"})
+                .row({"20", "190000"})
+                .row({"21", "0xFFFFFFFF"})
+                .build();
+        }
+        return resource::TwoDA::Builder().build();
+    }
+
     unsigned _generation {0};
 
     // Unit tests drive Game::update frame by frame and expect each call to

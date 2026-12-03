@@ -1,6 +1,6 @@
 /* Copyright (c) 2026 The reone project contributors */
 
-// Co-op progression (co-op design notes items 4 and 5): the character sheet a
+// Co-op progression (CO-OP_DESIGN.md items 4 and 5): the character sheet a
 // client needs for its companion's screens, and the client's level-up, which
 // the host checks against its own rules before applying.
 
@@ -98,7 +98,7 @@ bool isClassSkill(const CreatureClass &clazz, const CreatureAttributes &attribut
 // K2 Force forms due at the new Force-class level (K2 merge only), as the
 // level-up screen grants them.
 void grantDueForms(Game &game, CreatureAttributes &attributes, int goodEvil) {
-    if (!game.services().resource.k2Merge) {
+    if (!game.k2ContentInK1()) { // the merge mounted and k2_content_in_k1 on
         return;
     }
     ClassType line = ClassType::Invalid;
@@ -304,7 +304,7 @@ CommandReject validateCoopLevelUp(Game &game, const Creature &companion, int hos
     }
     for (int feat : picks) {
         auto type = static_cast<FeatType>(feat);
-        if (result.hasFeat(type) || !services.feats.isLevelUpCandidate(type, result, *clazz)) {
+        if (result.hasFeat(type) || !isLevelUpFeatCandidate(services.feats, type, result, *clazz)) {
             return CommandReject::LevelUpInvalid;
         }
         result.addFeat(type);

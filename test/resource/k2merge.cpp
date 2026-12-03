@@ -16,7 +16,7 @@
  */
 
 /**
- * The K2 systems merge, data layer (design note k2_merge): K1 rows keep
+ * The K2 systems merge, data layer (eval/spec/k2_merge.md): K1 rows keep
  * their indices, K2 rows are appended with an explicit map, strrefs of
  * appended rows resolve through K2's talk table and their scripts through
  * K2's script set.
@@ -112,6 +112,8 @@ TEST(K2Merge, index_aligned_counts_shared_rows_whose_labels_differ) {
     EXPECT_EQ("EVASION", merged->getString(2, "label"));
 }
 
+// Upstream reads an int cell of "****" as 0 and an empty one as none: the cells a
+// merged row has no value for are empty, as binary 2DAs store blanks (owner decision).
 TEST(K2Merge, k1_only_columns_are_blank_on_appended_rows) {
     auto k1 = table({"label", "effcrlvl01"}, {{"Soldier", "1"}});
     auto k2 = table({"label"}, {{"Soldier"}, {"JediMaster"}});
@@ -121,6 +123,8 @@ TEST(K2Merge, k1_only_columns_are_blank_on_appended_rows) {
 
     EXPECT_EQ(1, merged->getInt(0, "effcrlvl01"));
     EXPECT_FALSE(merged->getIntOpt(1, "effcrlvl01").has_value());
+    EXPECT_EQ(7, merged->getInt(1, "effcrlvl01", 7)) << "the default, not 0";
+    EXPECT_EQ("", merged->rows()[1].values[1]) << "an empty cell, as a binary 2DA stores a blank";
 }
 
 TEST(K2Merge, label_matched_maps_shared_labels_and_appends_the_rest) {
@@ -294,8 +298,8 @@ TEST(K2Merge, flagged_strrefs_resolve_through_k2_talk_table_only) {
 
 TEST(K2Merge, script_names_with_the_k2_prefix_never_read_k1_scripts) {
     Resources k1;
-    ResourceReplacements replacements;
-    Scripts scripts(k1, replacements);
+
+    Scripts scripts(k1);
 
     // No K2 set: the prefixed name resolves to nothing.
     EXPECT_EQ(nullptr, scripts.get("k2:k_sp1_generic"));

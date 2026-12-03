@@ -43,35 +43,30 @@ std::shared_ptr<Model> Models::get(const std::string &resRef) {
     if (resRef.empty() || resRef == "null" || resRef == "NULL" || resRef == "****") {
         return nullptr;
     }
-    auto lcResRef = boost::to_lower_copy(resRef);
-    auto maybeModel = _cache.find(lcResRef);
-    if (maybeModel != _cache.end()) {
-        return maybeModel->second;
-    }
-    auto inserted = _cache.insert(std::make_pair(lcResRef, doGet(lcResRef)));
-    return inserted.first->second;
+    return entry(resRef).value;
 }
 
 std::shared_ptr<Model> Models::getOptional(const std::string &resRef) {
     if (resRef.empty() || resRef == "null" || resRef == "NULL" || resRef == "****") {
         return nullptr;
     }
-    auto lcResRef = boost::to_lower_copy(resRef);
-    auto maybeModel = _cache.find(lcResRef);
-    if (maybeModel != _cache.end()) {
-        return maybeModel->second;
-    }
-    auto inserted = _cache.insert(std::make_pair(lcResRef, doGet(lcResRef, /*reportMissing=*/false)));
-    return inserted.first->second;
+    return entry(resRef, /*reportMissing=*/false).value;
 }
 
-std::shared_ptr<Model> Models::doGet(const std::string &resRef, bool reportMissing) {
+const Models::ModelCache::Entry &Models::entry(const std::string &resRef, bool reportMissing) {
+    auto lcResRef = boost::to_lower_copy(resRef);
+    return _cache.get(lcResRef, [this, &lcResRef, reportMissing](ResourceReads &reads) {
+        return doGet(lcResRef, reads, reportMissing);
+    });
+}
+
+std::shared_ptr<Model> Models::doGet(const std::string &resRef, ResourceReads &reads, bool reportMissing) {
     std::string perfName = resRef + ".mdl";
     frameperf::Scope perfScope(frameperf::Phase::Resource, perfName);
     debug("Load model " + resRef, LogChannel::Graphics);
 
-    auto mdlRes = _resources.find(ResourceId(resRef, ResType::Mdl));
-    auto mdxRes = _resources.find(ResourceId(resRef, ResType::Mdx));
+    auto mdlRes = reads.find(_resources, ResourceId(resRef, ResType::Mdl));
+    auto mdxRes = reads.find(_resources, ResourceId(resRef, ResType::Mdx));
     std::shared_ptr<Model> model;
 
     if (mdlRes && mdxRes) {
@@ -82,12 +77,14 @@ std::shared_ptr<Model> Models::doGet(const std::string &resRef, bool reportMissi
             reader.load();
             model = reader.model();
             if (!model->superModelName().empty()) {
-                auto superModel = get(model->superModelName());
-                if (!superModel && model->superModelName() != "null") {
+                // A model is only as current as the supermodel it was built on.
+                auto &superModel = entry(model->superModelName());
+                reads.add(superModel.reads);
+                if (!superModel.value && model->superModelName() != "null") {
                     renderdiag::report("supermodel", resRef + ">" + model->superModelName(),
                                        "Supermodel " + model->superModelName() + " of " + resRef + " not found");
                 }
-                model->setSuperModel(std::move(superModel));
+                model->setSuperModel(superModel.value);
             }
             model->init();
         } catch (const ValidationException &e) {

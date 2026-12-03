@@ -21,7 +21,7 @@ namespace game {
 
 namespace {
 
-constexpr Ability kAbilities[] {Ability::Strength, Ability::Dexterity, Ability::Constitution,
+constexpr Ability kAutoLevelAbilities[] {Ability::Strength, Ability::Dexterity, Ability::Constitution,
                                 Ability::Intelligence, Ability::Wisdom, Ability::Charisma};
 
 // The class's own skill list, or a Class Skill: <skill> feat (K2 merge) the character owns.
@@ -43,7 +43,7 @@ Ability autoLevelAbility(const CreatureClass &clazz) {
     // default spread favours most (the first of equals).
     const auto &defaults = clazz.defaultAttributes();
     Ability best = Ability::Strength;
-    for (Ability ability : kAbilities) {
+    for (Ability ability : kAutoLevelAbilities) {
         if (defaults.getAbilityScore(ability) > defaults.getAbilityScore(best)) {
             best = ability;
         }
@@ -56,7 +56,8 @@ AutoLevelPicks autoLevelPicks(
     const ISpells &spells,
     const CreatureClass &clazz,
     const CreatureAttributes &attributes,
-    bool darkSide) {
+    bool darkSide,
+    const std::function<bool(const std::string &, int)> &hiddenRow) {
 
     AutoLevelPicks picks;
     picks.clazz = clazz.type();
@@ -73,10 +74,17 @@ AutoLevelPicks autoLevelPicks(
     // Skills: this level's points in the recommended order.
     int points = std::max(1, (clazz.skillPointBase() + working.getAbilityModifier(Ability::Intelligence)) / 2);
     picks.skillPoints = points;
+    // A skill hiddenRow refuses ("skills" table) is passed over.
+    std::vector<SkillType> skillOrder;
+    for (SkillType skill : clazz.recommendedSkills()) {
+        if (!hiddenRow || !hiddenRow("skills", static_cast<int>(skill))) {
+            skillOrder.push_back(skill);
+        }
+    }
     std::map<SkillType, int> ranks(working.skillRanks());
     std::map<SkillType, int> before(ranks);
     picks.skillPointsLeft = allocateRecommendedSkills(
-        clazz.recommendedSkills(),
+        skillOrder,
         ranks,
         points,
         [&](SkillType skill) { return classSkill(clazz, working, skill) ? 1 : 2; },
@@ -92,7 +100,11 @@ AutoLevelPicks autoLevelPicks(
     // Feats: as many as the new class level grants.
     picks.featChoices = feats.getLevelUpChoiceCount(working, clazz);
     if (picks.featChoices > 0) {
-        picks.feats = pickRecommendedFeats(feats, working, clazz, picks.featChoices);
+        std::function<bool(FeatType)> hiddenFeat;
+        if (hiddenRow) {
+            hiddenFeat = [&hiddenRow](FeatType feat) { return hiddenRow("feat", static_cast<int>(feat)); };
+        }
+        picks.feats = pickRecommendedFeats(feats, working, clazz, picks.featChoices, hiddenFeat);
         for (auto feat : picks.feats) {
             working.addFeat(feat);
         }
@@ -101,7 +113,11 @@ AutoLevelPicks autoLevelPicks(
     // Powers: as many as the class gains at its new level.
     picks.powerChoices = std::max(0, clazz.getPowerGain(working.getClassLevel(clazz.type()) + 1));
     if (picks.powerChoices > 0) {
-        picks.powers = pickRecommendedPowers(spells, working, clazz, picks.powerChoices, darkSide);
+        std::function<bool(SpellType)> hiddenPower;
+        if (hiddenRow) {
+            hiddenPower = [&hiddenRow](SpellType power) { return hiddenRow("spells", static_cast<int>(power)); };
+        }
+        picks.powers = pickRecommendedPowers(spells, working, clazz, picks.powerChoices, darkSide, hiddenPower);
     }
     return picks;
 }
@@ -131,6 +147,18 @@ CreatureAttributes applyAutoLevelPicks(
     return result;
 }
 
+bool autoLevelRefuses(const ISkills &skills, const LevellingCreature &creature, bool tsl, const std::string &table, int row) {
+    if (table == "skills") {
+        auto type = static_cast<SkillType>(row);
+        auto skill = skills.get(type);
+        return skill && !canRaiseSkill(*skill, type, creature, tsl);
+    }
+    if (table == "spells") {
+        return ISpells::isPickDenied(static_cast<SpellType>(row), creature.pcRules);
+    }
+    return false;
+}
+
 int autoLevelCreature(Game &game, Creature &creature, int targetLevel) {
     auto &services = game.services().game;
     int added = 0;
@@ -147,7 +175,14 @@ int autoLevelCreature(Game &game, Creature &creature, int targetLevel) {
         if (!clazz) {
             break;
         }
-        auto picks = autoLevelPicks(services.feats, services.spells, *clazz, creature.attributes(), creature.goodEvil() < 50);
+        // K2 merge rows stay out with k2_content_in_k1 off, as on the level-up screens,
+        // and so does what upstream's #584/#591 keep from the creature.
+        const LevellingCreature levelled {creature.levelsAsPlayerCharacter(), creature.racialType() == RacialType::Droid, creature.tag()};
+        const bool tsl = game.isTSL();
+        auto picks = autoLevelPicks(services.feats, services.spells, *clazz, creature.attributes(), creature.goodEvil() < 50,
+                                    [&](const std::string &table, int row) {
+                                        return game.hidesK2Row(table, row) || autoLevelRefuses(services.skills, levelled, tsl, table, row);
+                                    });
         creature.attributes() = applyAutoLevelPicks(*clazz, creature.attributes(), picks);
         creature.setMaxHitPoints(creature.hitPoints() + clazz->hitdie());
         creature.addBaseForcePoints(clazz->forcePointsPerLevel());

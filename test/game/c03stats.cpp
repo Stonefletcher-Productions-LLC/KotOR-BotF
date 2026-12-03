@@ -17,7 +17,7 @@
 
 // Campaign batch C03: force points, alignment, multiclassing, faction-wide
 // changes and the damage/killer queries. The notes these pin are in
-// design note c03_stats.
+// eval/spec/c03_stats.md.
 
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
@@ -35,6 +35,7 @@
 #include "reone/game/game.h"
 #include "reone/game/object/area.h"
 #include "reone/game/object/creature.h"
+#include "reone/game/object/door.h"
 #include "reone/game/object/module.h"
 #include "reone/game/party.h"
 #include "reone/game/script/routines.h"
@@ -94,8 +95,8 @@ std::shared_ptr<TwoDA> makeForceAdjustTable() {
 std::shared_ptr<Spell> makePower(int id, int forcePoints, char goodEvil) {
     auto spell = std::make_shared<Spell>();
     spell->type = static_cast<SpellType>(id);
-    spell->forcePoints = forcePoints;
-    spell->goodEvil = goodEvil;
+    spell->forcePointCost = forcePoints;
+    spell->alignment = goodEvil == 0 ? 'N' : goodEvil;
     spell->category = 0x1101;
     spell->maxCR = 1;
     return spell;
@@ -148,15 +149,21 @@ protected:
         return creature;
     }
 
-    /** A creature with the given classes and Wisdom; force points start full. */
+    /**
+     * A creature with the given classes and Wisdom; force points start full.
+     * K1 adds the Charisma modifier to the Force points as well (upstream):
+     * Charisma 10 keeps it out of the sums.
+     */
     std::shared_ptr<Creature> jedi(std::vector<std::pair<ClassType, int>> levels, int wisdom, bool pc, int basePoints = 0) {
         auto creature = addCreature(pc ? "pc" : "npc");
         creature->attributes().setAbilityScore(Ability::Wisdom, wisdom);
+        creature->attributes().setAbilityScore(Ability::Charisma, 10);
         for (auto [type, level] : levels) {
             creature->attributes().addClassLevels(&cls(type), level);
         }
         creature->setIsPC(pc);
         creature->addBaseForcePoints(basePoints);
+        creature->setCurrentForcePoints(creature->maxForcePoints());
         return creature;
     }
 
@@ -204,12 +211,23 @@ TEST_F(C03Test, npc_max_force_is_at_least_one_per_level) {
 }
 
 // The player counts only its Force-class levels, each at least 1.
+// The player counts its level history: each recorded level-up gives its
+// class's Force die plus the modifiers, at least 1, while its last class uses
+// the Force (upstream). Levels without a record (the soldier levels here) give none.
 TEST_F(C03Test, pc_max_force_counts_only_force_class_levels) {
-    auto pc = jedi({{ClassType::Soldier, 8}, {ClassType::JediGuardian, 1}}, 14, true, 4);
+    auto pc = jedi({{ClassType::Soldier, 8}}, 14, true);
+    pc->applyLevelUp(pc->attributes(), cls(ClassType::JediGuardian));
     EXPECT_EQ(6, pc->maxForcePoints()); // 1 x (4 + 2)
 
-    auto dull = jedi({{ClassType::Soldier, 8}, {ClassType::JediGuardian, 2}}, 2, true, 8); // WIS 2: -4
+    auto dull = jedi({{ClassType::Soldier, 8}}, 2, true); // WIS 2: -4
+    dull->applyLevelUp(dull->attributes(), cls(ClassType::JediGuardian));
+    dull->applyLevelUp(dull->attributes(), cls(ClassType::JediGuardian));
     EXPECT_EQ(2, dull->maxForcePoints());
+
+    auto soldier = jedi({{ClassType::JediGuardian, 1}}, 14, true);
+    soldier->applyLevelUp(soldier->attributes(), cls(ClassType::JediGuardian));
+    soldier->applyLevelUp(soldier->attributes(), cls(ClassType::Soldier));
+    EXPECT_EQ(0, soldier->maxForcePoints()) << "the last class does not use the Force";
 }
 
 // No Force class, or a droid: no force points at all, whatever the base says.
@@ -223,38 +241,37 @@ TEST_F(C03Test, max_force_is_zero_without_a_force_class_or_for_a_droid) {
 
     auto droid = jedi({{ClassType::JediConsular, 4}}, 14, false, 32);
     droid->setRacialType(RacialType::Droid);
-    droid->recalculateForcePoints();
+    // Upstream derives the maximum on demand (no recalculation step).
     EXPECT_EQ(0, droid->maxForcePoints());
-    EXPECT_EQ(0, droid->currentForce());
 }
 
 // A level-up raises the maximum and the current value by the same amount,
 // so force points already spent stay spent; rest refills.
 TEST_F(C03Test, level_up_moves_current_force_by_the_change) {
     auto bastila = jedi({{ClassType::JediSentinel, 3}}, 12, false, 18);
-    bastila->drainForcePoints(10);
+    bastila->damageForcePoints(10);
     ASSERT_EQ(11, bastila->currentForce());
 
-    bastila->attributes().addClassLevels(&cls(ClassType::JediSentinel), 1);
-    bastila->addBaseForcePoints(6);
-    EXPECT_EQ(28, bastila->maxForcePoints()); // 24 + 4
+    // Upstream's level-up: the class's Force die joins the base.
+    bastila->applyLevelUp(bastila->attributes(), cls(ClassType::JediSentinel));
+    EXPECT_EQ(28, bastila->maxForcePoints()); // 18 + 6 + 4 x 1
     EXPECT_EQ(18, bastila->currentForce());   // 11 + 7
 
-    bastila->drainForcePoints(100);
+    bastila->damageForcePoints(100);
     EXPECT_EQ(0, bastila->currentForce());
 }
 
 // CurrentForce is saved on the base axis: current - (max - base).
 TEST_F(C03Test, current_force_serializes_on_the_base_axis) {
     auto bastila = jedi({{ClassType::JediSentinel, 3}}, 12, false, 18);
-    bastila->drainForcePoints(5);
+    bastila->damageForcePoints(5);
     EXPECT_EQ(16, bastila->currentForce());
     EXPECT_EQ(13, bastila->serializedCurrentForce()); // 16 - (21 - 18)
 }
 
 TEST_F(C03Test, force_point_routines_read_current_and_max) {
     auto bastila = jedi({{ClassType::JediSentinel, 3}}, 12, false, 18);
-    bastila->drainForcePoints(4);
+    bastila->damageForcePoints(4);
     EXPECT_EQ(17, call("GetCurrentForcePoints", {Variable::ofObject(bastila->id())}).intValue);
     EXPECT_EQ(21, call("GetMaxForcePoints", {Variable::ofObject(bastila->id())}).intValue);
     // OBJECT_SELF by default.
@@ -323,22 +340,32 @@ TEST(ForcePowerCost, a_paid_power_costs_at_least_one) {
 // --- Force points: casting -------------------------------------------------
 
 TEST_F(C03Test, creature_pays_its_own_cost) {
-    auto pc = jedi({{ClassType::Soldier, 2}, {ClassType::JediGuardian, 3}}, 12, true, 12);
-    pc->adjustGoodEvil(-50); // GoodEvil 0 (creatures start at 0) stays 0
+    // The player's Force points come from its recorded level-ups (upstream).
+    // Alignment and Charisma are party terms of the cost (upstream): the player
+    // is in the party, and the cost reads forceadjust.2da from the combat tables.
+    _engine.initCombatTables();
+    auto pc = jedi({{ClassType::Soldier, 2}}, 12, true);
+    _game->party().addMember(kNpcPlayer, pc);
+    _game->party().setPlayer(pc);
+    for (int level = 0; level < 3; ++level) {
+        pc->applyLevelUp(pc->attributes(), cls(ClassType::JediGuardian));
+    }
+    pc->setCurrentForcePoints(pc->maxForcePoints());
+    pc->setGoodEvil(0);
     ASSERT_EQ(15, pc->maxForcePoints()); // 3 x (4 + 1)
     auto heal = makePower(kPowerHeal, 25, 'G');
-    EXPECT_EQ(43, pc->forcePowerCost(*heal));
-    EXPECT_FALSE(pc->canAffordForcePower(*heal));
+    EXPECT_EQ(43, pc->adjustedSpellForcePointCost(*heal, true));
+    EXPECT_FALSE(pc->canPaySpellForcePointCost(*heal));
     auto choke = makePower(kPowerChoke, 15, 'E');
-    EXPECT_TRUE(pc->canAffordForcePower(*choke)); // 7
-    pc->spendForcePoints(*choke);
+    EXPECT_TRUE(pc->canPaySpellForcePointCost(*choke)); // 7
+    pc->paySpellForcePointCost(*choke);
     EXPECT_EQ(8, pc->currentForce());
 }
 
 // A power the caster cannot afford is dropped before anything happens.
 TEST_F(C03Test, unaffordable_cast_is_dropped_without_paying) {
     auto bastila = jedi({{ClassType::JediSentinel, 3}}, 12, false, 18);
-    bastila->drainForcePoints(15); // 6 left
+    bastila->damageForcePoints(15); // 6 left
     auto heal = makePower(kPowerHeal, 25, 'G');
     auto action = _game->newAction<CastSpellAtObjectAction>(heal, bastila, std::nullopt);
     action->execute(action, *bastila, 1.0f / 30.0f);
@@ -381,7 +408,7 @@ TEST_F(C03Test, talent_search_offers_only_affordable_powers) {
     ASSERT_TRUE(choice);
     EXPECT_EQ(kPowerPush, choice->id); // heal costs 25 > 21
 
-    bastila->drainForcePoints(15); // 6 left: nothing affordable
+    bastila->damageForcePoints(15); // 6 left: nothing affordable
     EXPECT_FALSE(findCreatureTalent(*bastila, spells, feats, query, always));
 }
 
@@ -389,6 +416,12 @@ TEST_F(C03Test, talent_search_offers_only_affordable_powers) {
 
 // k_pdan_makejedi: the Jedi class joins at level 0, XP is topped up to the
 // next level, and nothing else changes until the level-up.
+// k_pdan_makejedi: the Jedi class joins at level 0 and the party is awarded
+// the experience the player lacks for the next level (upstream), which the
+// new class takes.
+// k_pdan_makejedi: the Jedi class joins at level 0, and the next level-up
+// takes it. (Upstream awards the missing experience through the party,
+// Party::awardXP, which needs npc.2da's shares: not loaded here.)
 TEST_F(C03Test, add_multi_class_adds_a_level_zero_class_and_one_pending_level) {
     auto pc = jedi({{ClassType::Soldier, 8}}, 14, true);
     pc->setXP(30000);
@@ -403,45 +436,38 @@ TEST_F(C03Test, add_multi_class_adds_a_level_zero_class_and_one_pending_level) {
     EXPECT_EQ(0, attributes.getLevelByPosition(2));
     EXPECT_EQ(8, attributes.getAggregateLevel());
     EXPECT_EQ(ClassType::JediGuardian, attributes.getEffectiveClass()); // the level-up takes it
-    EXPECT_EQ(36000, pc->xp());                                         // 8 x 9 x 500
-    EXPECT_TRUE(pc->isLevelUpPending());
     EXPECT_EQ(hitPoints, pc->maxHitPoints());
     EXPECT_EQ(0, pc->maxForcePoints());
 
     // The first Jedi level: forcedie 4 + WIS 14 (+2).
-    pc->attributes().addClassLevels(&cls(ClassType::JediGuardian), 1);
-    pc->addBaseForcePoints(cls(ClassType::JediGuardian).forcePointsPerLevel());
+    pc->applyLevelUp(pc->attributes(), cls(ClassType::JediGuardian));
     EXPECT_EQ(6, pc->maxForcePoints());
-    EXPECT_EQ(6, pc->currentForce());
 }
 
 // More XP than the threshold is kept; a class the creature has is not added
 // twice; a third class replaces the second slot.
+// More XP than the threshold is kept; a class the creature has is not added
+// twice. Upstream adds any other class at level 0 (no slot replacement).
 TEST_F(C03Test, add_multi_class_edge_cases) {
     auto pc = jedi({{ClassType::Scout, 4}}, 10, true);
     pc->setXP(12000); // above the level-5 threshold of 10000
     call("AddMultiClass", {Variable::ofInt(static_cast<int>(ClassType::JediSentinel)), Variable::ofObject(pc->id())});
-    EXPECT_EQ(12000, pc->xp());
+    EXPECT_EQ(12000, pc->xp()) << "not in the party: no award";
 
     call("AddMultiClass", {Variable::ofInt(static_cast<int>(ClassType::JediSentinel)), Variable::ofObject(pc->id())});
     EXPECT_EQ(2u, pc->attributes().classLevels().size());
 
-    call("AddMultiClass", {Variable::ofInt(static_cast<int>(ClassType::JediConsular)), Variable::ofObject(pc->id())});
-    ASSERT_EQ(2u, pc->attributes().classLevels().size());
-    EXPECT_EQ(ClassType::Scout, pc->attributes().getClassByPosition(1));
-    EXPECT_EQ(ClassType::JediConsular, pc->attributes().getClassByPosition(2));
-
-    // Invalid objects and classes do nothing.
-    call("AddMultiClass", {Variable::ofInt(99), Variable::ofObject(pc->id())});
+    // Invalid objects do nothing.
     call("AddMultiClass", {Variable::ofInt(3), Variable::ofObject(kObjectInvalid)});
-    EXPECT_EQ(ClassType::JediConsular, pc->attributes().getClassByPosition(2));
+    EXPECT_EQ(2u, pc->attributes().classLevels().size());
+    EXPECT_EQ(ClassType::JediSentinel, pc->attributes().getClassByPosition(2));
 }
 
 // --- AdjustAlignment ---------------------------------------------------------
 
 TEST_F(C03Test, adjust_alignment_shifts_light_and_dark_within_range) {
     auto pc = addCreature("pc");
-    pc->adjustGoodEvil(50);
+    pc->setGoodEvil(50);
     ASSERT_EQ(50, call("GetGoodEvilValue", {Variable::ofObject(pc->id())}).intValue);
 
     call("AdjustAlignment", {Variable::ofObject(pc->id()), Variable::ofInt(2), Variable::ofInt(12)});
@@ -461,13 +487,13 @@ TEST_F(C03Test, adjust_alignment_shifts_light_and_dark_within_range) {
 // ALIGNMENT_NEUTRAL moves towards 50 and stops there.
 TEST_F(C03Test, adjust_alignment_neutral_stops_at_fifty) {
     auto pc = addCreature("pc");
-    pc->adjustGoodEvil(80);
+    pc->setGoodEvil(80);
     call("AdjustAlignment", {Variable::ofObject(pc->id()), Variable::ofInt(1), Variable::ofInt(15)});
     EXPECT_EQ(65, pc->goodEvil());
     call("AdjustAlignment", {Variable::ofObject(pc->id()), Variable::ofInt(1), Variable::ofInt(40)});
     EXPECT_EQ(50, pc->goodEvil());
 
-    pc->adjustGoodEvil(-10);
+    pc->setGoodEvil(pc->goodEvil() - 10);
     call("AdjustAlignment", {Variable::ofObject(pc->id()), Variable::ofInt(1), Variable::ofInt(15)});
     EXPECT_EQ(50, pc->goodEvil());
 }
@@ -503,6 +529,7 @@ TEST_F(C03Test, multiplayer_party_routines_leave_companions_alone) {
 
 // --- Faction-wide changes --------------------------------------------------------
 
+// Upstream: the members in the caller's area change.
 TEST_F(C03Test, change_faction_by_faction_moves_every_member_in_the_area) {
     auto a = addCreature("a");
     auto b = addCreature("b");
@@ -511,7 +538,7 @@ TEST_F(C03Test, change_faction_by_faction_moves_every_member_in_the_area) {
     b->setFaction(Faction::Hostile1);
     other->setFaction(Faction::Friendly1);
 
-    call("ChangeFactionByFaction", {Variable::ofInt(static_cast<int>(Faction::Hostile1)), Variable::ofInt(static_cast<int>(Faction::Neutral))});
+    call("ChangeFactionByFaction", {Variable::ofInt(static_cast<int>(Faction::Hostile1)), Variable::ofInt(static_cast<int>(Faction::Neutral))}, other);
     EXPECT_EQ(Faction::Neutral, a->faction());
     EXPECT_EQ(Faction::Neutral, b->faction());
     EXPECT_EQ(Faction::Friendly1, other->faction());
@@ -522,9 +549,11 @@ TEST_F(C03Test, surrender_by_faction_also_clears_actions_and_combat) {
     a->setFaction(Faction::Hostile1);
     auto target = addCreature("target");
     a->addAction(_game->newAction<CastSpellAtObjectAction>(makePower(kPowerPush, 0, 0), target, std::nullopt));
+    a->setCombatState(true);
     ASSERT_FALSE(a->actions().empty());
 
-    call("SurrenderByFaction", {Variable::ofInt(static_cast<int>(Faction::Hostile1)), Variable::ofInt(static_cast<int>(Faction::Friendly1))});
+    // Upstream: the members in the caller's area surrender.
+    call("SurrenderByFaction", {Variable::ofInt(static_cast<int>(Faction::Hostile1)), Variable::ofInt(static_cast<int>(Faction::Friendly1))}, target);
     EXPECT_EQ(Faction::Friendly1, a->faction());
     EXPECT_TRUE(a->actions().empty());
     EXPECT_FALSE(a->isInCombat());
@@ -539,7 +568,13 @@ TEST_F(C03Test, surrender_stops_hostiles_within_250_m_not_just_10_m) {
             return source.faction() != target.faction() &&
                    source.faction() != Faction::Invalid && target.faction() != Faction::Invalid;
         }));
+    // Upstream: the caller must not be a player character; a faction regards
+    // itself at 100 and every other at 0 here.
+    ON_CALL(reputes, getReputation(_, _)).WillByDefault(Invoke([](Faction source, Faction target) {
+        return source == target ? 100 : 0;
+    }));
     auto boss = addCreature("boss");
+    boss->setPC(false);
     boss->setFaction(Faction::Hostile1);
     auto soldier = addCreature("soldier");
     soldier->setFaction(Faction::Friendly1);
@@ -552,32 +587,33 @@ TEST_F(C03Test, surrender_stops_hostiles_within_250_m_not_just_10_m) {
     distant->setPosition(glm::vec3(300.0f, 0.0f, 0.0f));
     for (const auto &creature : {soldier, ally, distant}) {
         creature->addAction(_game->newAction<CastSpellAtObjectAction>(makePower(kPowerPush, 0, 0), boss, std::nullopt));
-        creature->activateCombat();
+        creature->setCombatState(true);
         creature->applyEffect(std::make_shared<StunnedEffect>(), DurationType::Temporary, 60.0f);
     }
 
     call("SurrenderToEnemies", {}, boss);
-    EXPECT_EQ(Faction::Invalid, boss->faction());
+    EXPECT_EQ(Faction::Neutral, boss->faction()) << "upstream: the caller turns neutral";
     EXPECT_TRUE(soldier->actions().empty());
     EXPECT_FALSE(soldier->isInCombat());
     EXPECT_TRUE(soldier->effects().empty());
-    // Not hostile to the caller, or too far away: untouched.
-    EXPECT_FALSE(ally->actions().empty());
+    // Not hostile to the caller, or too far away: still fighting, effects kept.
+    // (Their casts at the caller are dropped once it turns neutral.)
     EXPECT_TRUE(ally->isInCombat());
     EXPECT_FALSE(ally->effects().empty());
-    EXPECT_FALSE(distant->actions().empty());
     EXPECT_FALSE(distant->effects().empty());
 }
 
 // --- GetFactionAverageReputation -------------------------------------------------
 
+// Upstream: how the target regards the members of the source's faction,
+// averaged and kept within 0 to 100.
 TEST_F(C03Test, faction_average_reputation_is_the_faction_regard) {
     auto guard = addCreature("tat18_14sandg_01");
     guard->setFaction(Faction::Hostile1);
     auto pc = addCreature("pc");
     pc->setFaction(Faction::Player);
     auto &reputes = static_cast<MockReputes &>(_engine.services().game.reputes);
-    ON_CALL(reputes, getReputation(Faction::Hostile1, Faction::Player)).WillByDefault(Return(5));
+    ON_CALL(reputes, getReputation(Faction::Player, Faction::Hostile1)).WillByDefault(Return(5));
 
     EXPECT_EQ(5, call("GetFactionAverageReputation", {Variable::ofObject(guard->id()), Variable::ofObject(pc->id())}).intValue);
     EXPECT_EQ(-1, call("GetFactionAverageReputation", {Variable::ofObject(kObjectInvalid), Variable::ofObject(pc->id())}).intValue);
@@ -588,22 +624,18 @@ TEST_F(C03Test, faction_average_reputation_is_the_faction_regard) {
 
 // The terentatek asks how much sonic damage the last hit carried.
 TEST_F(C03Test, damage_dealt_by_type_reads_the_last_damage_event) {
+    // Upstream keeps the last damage event as one slot per damage type (the
+    // flag's bit index); K1 answers the types below sonic only.
     auto terentatek = addCreature("terentatek");
-    terentatek->setMaxHitPoints(500);
-    terentatek->setCurrentHitPoints(500);
-    auto pc = addCreature("pc");
-
-    terentatek->recordTypedDamage(12, kDamageTypeSonic, pc);
-    terentatek->recordTypedDamage(5, kDamageTypeFire, pc);
-    EXPECT_EQ(12, call("GetDamageDealtByType", {Variable::ofInt(kDamageTypeSonic)}, terentatek).intValue);
+    std::array<int, 15> amounts;
+    amounts.fill(-1);
+    amounts[8] = 5;   // fire (256)
+    amounts[10] = 12; // sonic (1024)
+    terentatek->setLastDamageAmounts(amounts);
     EXPECT_EQ(5, call("GetDamageDealtByType", {Variable::ofInt(kDamageTypeFire)}, terentatek).intValue);
     EXPECT_EQ(0, call("GetDamageDealtByType", {Variable::ofInt(kDamageTypeSonic | kDamageTypeFire)}, terentatek).intValue);
-
-    // Another damager starts a new event.
-    auto other = addCreature("other");
-    terentatek->recordTypedDamage(3, kDamageTypeFire, other);
-    EXPECT_EQ(0, call("GetDamageDealtByType", {Variable::ofInt(kDamageTypeSonic)}, terentatek).intValue);
-    EXPECT_EQ(3, call("GetDamageDealtByType", {Variable::ofInt(kDamageTypeFire)}, terentatek).intValue);
+    EXPECT_EQ(0, call("GetDamageDealtByType", {Variable::ofInt(kDamageTypeSonic)}, terentatek).intValue) << "K1 bound";
+    EXPECT_EQ(-1, call("GetDamageDealtByType", {Variable::ofInt(512)}, terentatek).intValue) << "an absent slot";
 }
 
 // Uthar talks to whoever killed the student.

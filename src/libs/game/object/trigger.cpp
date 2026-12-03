@@ -18,25 +18,34 @@
 #include "reone/game/object/trigger.h"
 
 #include <algorithm>
+#include <utility>
 
-#include "reone/game/di/services.h"
+#include "reone/game/animations.h"
 #include "reone/game/coopsession.h"
+#include "reone/game/d20/spells.h"
+#include "reone/game/di/services.h"
+#include "reone/game/event.h"
 #include "reone/game/game.h"
+#include "reone/game/messagelog.h"
 #include "reone/game/object/area.h"
 #include "reone/game/object/creature.h"
-#include "reone/game/object/door.h"
+#include "reone/game/object/item.h"
 #include "reone/game/object/module.h"
 #include "reone/game/party.h"
 #include "reone/game/reputes.h"
 #include "reone/game/script/runner.h"
+#include "reone/game/shaperules.h"
+#include "reone/game/twodautil.h"
+#include "reone/resource/2da.h"
 #include "reone/resource/di/services.h"
+#include "reone/resource/exception/notfound.h"
+#include "reone/resource/provider/2das.h"
 #include "reone/resource/provider/gffs.h"
+#include "reone/resource/provider/models.h"
 #include "reone/resource/resources.h"
 #include "reone/resource/strings.h"
 #include "reone/scene/di/services.h"
 #include "reone/scene/graphs.h"
-#include "reone/resource/provider/2das.h"
-#include "reone/resource/provider/models.h"
 #include "reone/scene/node/model.h"
 #include "reone/scene/node/trigger.h"
 #include "reone/system/logutil.h"
@@ -48,6 +57,17 @@ using namespace reone::scene;
 namespace reone {
 
 namespace game {
+
+// The ranges.2da row of a trap's radius.
+static constexpr int kTrapRadiusRange = 17;
+// The reach of a trap when ranges.2da gives none.
+static constexpr float kDefaultTrapRadius = 1.0f;
+// The animations.2da rows of a trap model hidden and shown.
+static constexpr int kTrapHiddenAnimation = 347;
+static constexpr int kTrapShownAnimation = 350;
+// A mine goes off on a creature that regards its setter at this standing or below.
+static constexpr int kMineTriggerStanding = 10;
+static constexpr float kMineHalfSize = 2.0f;
 
 static constexpr float kDebugTestDuration = 0.25f;
 static constexpr float kDebugInsideDuration = 0.25f;
@@ -74,33 +94,38 @@ void Trigger::loadFromBlueprint(const std::string &resRef) {
     deserialize(*utt, SerializedIdentityContext::templateResource(resRef));
 }
 
+// The fields a trigger placed from its template takes from its area entry.
+static const std::vector<std::string> kEntryFields {
+    "LinkedToModule", "TransitionDestin", "LinkedTo", "LinkedToFlags", "XPosition", "YPosition", "ZPosition", "Geometry"};
+
+// A trigger placed from its template takes everything from the template but
+// what its entry gives: its linked module, link and link flags, none where the
+// entry has none; its transition's destination name when the entry has one;
+// its position, 0 where the entry has none; and its geometry when the entry
+// has one. A saved trigger takes everything from its record.
 void Trigger::deserialize(
     const resource::Gff &gff,
     const SerializedIdentityContext &identityContext) {
     std::string templateRes;
+    std::shared_ptr<Gff> utt;
     if (!identityContext.isSerializedState() &&
         gff.readResRef(templateRes, "TemplateResRef")) {
-        if (auto utt = _services.resource.gffs.get(templateRes, ResType::Utt)) {
-            deserializeAll(*utt, SerializedIdentityContext::templateResource(templateRes));
-        }
+        utt = _services.resource.gffs.get(templateRes, ResType::Utt);
     }
-    deserializeAll(gff, identityContext);
-    loadAppearance();
-    updateTransform();
-}
-
-void Trigger::configureLinkedDoorTransition(const std::shared_ptr<Door> &door) {
-    _linkedDoor = door;
-    _linkedDoorTransition = true;
-    _linkedToModule = door->linkedToModule();
-    _linkedTo = door->linkedTo();
-    _linkedToFlags = door->linkedToFlags();
-    _transitionDestin = door->transitionDestination();
-    _name = _transitionDestin.str();
-    _geometry = door->linkedTransitionGeometry();
-
-    setPosition(door->position());
-    setFacing(door->getFacing());
+    if (utt) {
+        deserializeAll(*utt, SerializedIdentityContext::templateResource(templateRes));
+        captureAuthoredRecord(*utt, gff, kEntryFields);
+        _linkedToModule.clear();
+        gff.readResRef(_linkedToModule, "LinkedToModule");
+        gff.readLocString(_transitionDestin, "TransitionDestin", _services.resource.strings);
+        _linkedTo = boost::to_lower_copy(gff.getString("LinkedTo"));
+        _linkedToFlags = 0;
+        gff.readByte(_linkedToFlags, "LinkedToFlags");
+        placeAtEntryPosition(gff);
+        deserializeGeometry(gff);
+    } else {
+        deserializeAll(gff, identityContext);
+    }
     loadAppearance();
     updateTransform();
 }
@@ -112,12 +137,12 @@ void Trigger::deserializeAll(
     gff.readResRef(_onHeartbeat, "ScriptHeartbeat");
     gff.readResRef(_onEnter, "ScriptOnEnter");
     gff.readResRef(_onExit, "ScriptOnExit");
-    gff.readResRef(_onClick, "OnClick");
+    if (!gff.readResRef(_onClick, "OnClick")) {
+        // A trigger without its own click script answers clicks with its OnEnter script.
+        _onClick = _onEnter;
+    }
     gff.readResRef(_onUserDefined, "ScriptUserDefine");
-    gff.readResRef(_onTrapTriggered, "OnTrapTriggered");
-    gff.readResRef(_onDisarm, "OnDisarm");
-    gff.readByte(_trapType, "TrapType");
-    gff.readBool(_trapOneShot, "TrapOneShot");
+    _trap.deserialize(gff);
     if (gff.readString(_linkedTo, "LinkedTo")) {
         boost::to_lower(_linkedTo);
     }
@@ -125,6 +150,7 @@ void Trigger::deserializeAll(
     gff.readResRef(_linkedToModule, "LinkedToModule");
     gff.readBool(_autoRemoveKey, "AutoRemoveKey");
     if (gff.readString(_tag, "Tag")) {
+        _scriptTag = _tag;
         boost::to_lower(_tag);
     }
     if (gff.readLocString(_locName, "LocalizedName", _services.resource.strings)) {
@@ -132,14 +158,25 @@ void Trigger::deserializeAll(
     }
     gff.readEnum(_faction, "Faction");
     gff.readString(_keyName, "KeyName");
-    gff.readBool(_trapDisarmable, "TrapDisarmable");
-    gff.readBool(_trapDetectable, "TrapDetectable");
-    gff.readByte(_trapFlag, "TrapFlag");
-    gff.readByte(_trapDetectDC, "TrapDetectDC");
-    gff.readByte(_disarmDC, "DisarmDC");
-    gff.readBool(_trapDetectedByParty, "TrapDetected");
-    gff.readBool(_trapFlagged, "TrapFlagged");
-    gff.readInt(_triggerType, "Type");
+    // The detect and disarm DCs come from traps.2da, not from the record.
+    _trap.loadTypeDCs(_game);
+    // An empty or "default" trap script means the trap type's own script.
+    static const std::string kDefaultTrapScript {"default"};
+    if (_trap.triggeredScript().empty() || _trap.triggeredScript() == kDefaultTrapScript) {
+        _trap.setTriggeredScript(_game.trapType(_trap.type()).script);
+    }
+    uint32_t creatorId = 0;
+    if (gff.readDword(creatorId, "CreatorId")) {
+        _creator = SavedObjectReference::fromSerializedId(creatorId, identityContext);
+    }
+    int32_t triggerType = 0;
+    if (gff.readInt(triggerType, "Type")) {
+        _triggerType = triggerType;
+        // A trap stays a trap even if a later record gives another type.
+        if (triggerType == kTrapType) {
+            _isTrap = true;
+        }
+    }
     gff.readByte(_cursor, "Cursor");
     gff.readFloat(_highlightHeight, "HighlightHeight");
 
@@ -149,7 +186,7 @@ void Trigger::deserializeAll(
 
     // Ignore XOrientation and YOrientation.
     //
-    // The vanilla engine applies orientation only when instantiating
+    // The game applies orientation only when instantiating
     // from a template, and it does not apply orientation when loading
     // from a savegame. It also uses script Facing only to the Trigger
     // object and not to the corresponding mesh.
@@ -162,22 +199,25 @@ void Trigger::deserializeAll(
     gff.readBool(_setByPlayerParty, "SetByPlayerParty");
     gff.readBool(_commandable, "Commandable");
 
-    auto geometry = gff.getList("Geometry");
-    if (!geometry.empty()) {
-        _geometry.clear();
-        for (auto &point : geometry) {
-            float x = point->getFloat("PointX");
-            float y = point->getFloat("PointY");
-            float z = point->getFloat("PointZ");
-            _geometry.push_back(glm::vec3(x, y, z));
-        }
-    }
+    deserializeGeometry(gff);
 
     // Not handled:
-    // - CreatorId (IDs are not deserialized; a loaded mine keeps its faction)
     // - PortraitId
     // - VarTable
     // - SWVarTable
+}
+
+void Trigger::deserializeGeometry(const resource::Gff &gff) {
+    if (!gff.has("Geometry")) {
+        return;
+    }
+    _geometry.clear();
+    for (auto &point : gff.getList("Geometry")) {
+        float x = point->getFloat("PointX");
+        float y = point->getFloat("PointY");
+        float z = point->getFloat("PointZ");
+        _geometry.push_back(glm::vec3(x, y, z));
+    }
 }
 
 void Trigger::loadAppearance() {
@@ -188,30 +228,364 @@ void Trigger::loadAppearance() {
     }
     _sceneNode->setLocalTransform(glm::translate(_position));
     syncDebugVisual();
-    if (_trapDetectedByParty && isTrap()) {
-        showTrapMarker();
+    loadTrapModel();
+}
+
+void Trigger::loadTrapModel() {
+    if (!_isTrap || _trapModel) {
+        return;
+    }
+    const std::string &modelName = _game.trapType(_trap.type()).model;
+    auto model = _services.resource.models.get(modelName);
+    if (!model) {
+        throw ResourceNotFoundException("Trap model not found: " + modelName);
+    }
+    auto &sceneGraph = _services.scene.graphs.get(_sceneName);
+    _trapModel = sceneGraph.newModel(model, ModelUsage::Placeable);
+    _trapModel->setLocalTransform(glm::translate(trapModelPosition()));
+    _trapModel->setDrawDistance(_game.options().graphics.drawDistance);
+    _trapShown = false;
+    _trapModel->playAnimation(
+        _services.game.animations.getNameById(kTrapHiddenAnimation),
+        nullptr,
+        AnimationProperties::fromFlags(AnimationFlags::loop));
+}
+
+std::shared_ptr<scene::ModelSceneNode> Trigger::newShownTrapModel(
+    Game &game, ServicesView &services, const std::string &sceneName, int trapType, const glm::vec3 &position) {
+    const std::string &modelName = game.trapType(trapType).model;
+    if (modelName.empty()) {
+        return nullptr;
+    }
+    auto model = services.resource.models.get(modelName);
+    if (!model) {
+        return nullptr;
+    }
+    auto &sceneGraph = services.scene.graphs.get(sceneName);
+    auto node = sceneGraph.newModel(model, ModelUsage::Placeable);
+    if (!node) {
+        return nullptr;
+    }
+    node->setLocalTransform(glm::translate(position));
+    node->setDrawDistance(game.options().graphics.drawDistance);
+    node->playAnimation(
+        services.game.animations.getNameById(kTrapShownAnimation),
+        nullptr,
+        AnimationProperties::fromFlags(AnimationFlags::loop));
+    return node;
+}
+
+const std::string &Trigger::trapExplosionSound() const {
+    return _game.trapType(_trap.type()).explosionSound;
+}
+
+glm::vec3 Trigger::nearestPoint(const glm::vec3 &from) const {
+    if (_isTrap) {
+        const glm::vec3 offset {from - _position};
+        if (glm::dot(offset, offset) <= 1e-4f) {
+            return from;
+        }
+        return _position + glm::normalize(offset) * trapRadius();
+    }
+    // Nearest point on the outline, edge by edge in vertex order.
+    glm::vec3 nearest {0.0f};
+    float nearestDistance2 = 1e8f;
+    const size_t count = _geometry.size();
+    for (size_t i = 0; i < count; ++i) {
+        const glm::vec3 start {_position + _geometry[i]};
+        const glm::vec3 edge {_position + _geometry[(i + 1) % count] - start};
+        const float t = glm::dot(from - start, edge) / glm::dot(edge, edge);
+        glm::vec3 point {start};
+        if (t > 1.0f) {
+            point += edge;
+        } else if (t >= 0.0f) {
+            point += edge * t;
+        }
+        const glm::vec3 delta {from - point};
+        const float distance2 = glm::dot(delta, delta);
+        if (distance2 < nearestDistance2) {
+            nearestDistance2 = distance2;
+            nearest = point;
+        }
+    }
+    return nearest;
+}
+
+// A trigger is marked at its trap model's look-at hook, or else at the centre
+// of its outline's bounds, or at its position when it has no outline. A trap
+// model's own bounds are no guide: it keeps the effects it shows once
+// detected far below the ground until then.
+glm::vec3 Trigger::getSelectablePosition() const {
+    if (_trapModel) {
+        if (auto *hook = _trapModel->getNodeByName("lookathook")) {
+            return hook->origin();
+        }
+    }
+    if (_geometry.empty()) {
+        return _position;
+    }
+    glm::vec3 low {_geometry.front()};
+    glm::vec3 high {low};
+    for (const glm::vec3 &point : _geometry) {
+        low = glm::min(low, point);
+        high = glm::max(high, point);
+    }
+    return _position + 0.5f * (low + high);
+}
+
+std::shared_ptr<Creature> Trigger::trapCreator() const {
+    return std::dynamic_pointer_cast<Creature>(_creator.boundObject());
+}
+
+uint32_t Trigger::trapCreatorId() const {
+    if (_creator.isInvalid()) {
+        return script::kObjectInvalid;
+    }
+    if (auto creator = _creator.boundObject()) {
+        return creator->id();
+    }
+    return _creator.isSerializedIdentity() ? script::kObjectInvalid : _creator.id;
+}
+
+void Trigger::setTrapCreator(const std::shared_ptr<Object> &creator) {
+    _creator = creator ? SavedObjectReference::fromRuntimeId(creator->id()) : SavedObjectReference {};
+    if (creator) {
+        _game.bindSavedObjectReference(_creator);
+    }
+    auto *creature = creator ? dyn_cast<Creature>(creator.get()) : nullptr;
+    _setByPlayerParty = creature && (_game.party().player().get() == creature || _game.party().isMember(*creature));
+}
+
+void Trigger::initMine(
+    const Area &area,
+    int trapType,
+    const glm::vec3 &position,
+    const std::shared_ptr<Object> &creator,
+    Faction faction,
+    int detectDC,
+    int disarmDC,
+    int ownerDemolitionsSkill) {
+    setTrapCreator(creator);
+    _isTrap = true;
+    // Saved as a trap trigger, so a reload keeps the mine.
+    _triggerType = kTrapType;
+    _trap.setUpMine(_game, trapType, detectDC, disarmDC, ownerDemolitionsSkill);
+    _faction = faction;
+    if (auto nameStrRef = _game.trapType(trapType).nameStrRef) {
+        _locName = LocString(*nameStrRef, "", _services.resource.strings);
+        _name = _locName.str();
+    }
+    // A square four metres across, each corner on the ground beneath it (found
+    // from Area::roomLookupHeight of the mine's height), or level with the mine
+    // where there is no room or the ground is at height zero.
+    _position = position;
+    auto corner = [&](float x, float y) {
+        glm::vec3 point {x, y, 0.0f};
+        const float ground = area.groundHeight(glm::vec3(position.x + x, position.y + y, area.roomLookupHeight(position.z)), Area::GroundFace::Locating);
+        if (ground != 0.0f) {
+            point.z = ground - position.z;
+        }
+        return point;
+    };
+    _geometry = {
+        corner(-kMineHalfSize, kMineHalfSize),
+        corner(-kMineHalfSize, -kMineHalfSize),
+        corner(kMineHalfSize, -kMineHalfSize),
+        corner(kMineHalfSize, kMineHalfSize)};
+    loadAppearance();
+    updateTransform();
+}
+
+bool Trigger::canFireMineOn(const Creature &creature, bool force) const {
+    bool fire = true;
+    if (!force) {
+        // How the creature regards the mine's creator, or the mine itself
+        // without one.
+        auto creator = trapCreator();
+        const Object &setter = creator ? static_cast<const Object &>(*creator) : *this;
+        fire = getObjectReputation(creature, setter, _game) <= kMineTriggerStanding &&
+               _faction != creature.faction();
+    }
+    if (creature.hasEffectImmunity(ImmunityType::Trap)) {
+        fire = false;
+    }
+    if (_game.isTSL()) {
+        if (creature.hasEffectiveFeat(FeatType::MineImmunity)) {
+            fire = false;
+        }
+        // A party walks over mines when its first character knows how.
+        auto first = _game.party().getLeader();
+        if (fire && _game.party().isMember(creature) && first && first->hasEffectiveFeat(FeatType::PartyMineImmunity)) {
+            fire = false;
+        }
+    }
+    return fire;
+}
+
+void Trigger::enterMine(const std::shared_ptr<Creature> &creature, bool force) {
+    _lastEnteredId = creature->id();
+    fireMine(force);
+}
+
+void Trigger::fireMine(bool force) {
+    stepOnMine(force);
+    // Set after the trap's scripts, so it holds over any removal they gave.
+    _mineRemoval = MineRemoval::Explosion;
+}
+
+void Trigger::stepOnMine(bool force) {
+    auto creature = _game.getObjectById<Creature>(_lastEnteredId);
+    if (!creature || !canFireMineOn(*creature, force)) {
+        return;
+    }
+    auto area = _game.module()->area();
+
+    // Carrying the trap's key disarms it instead. A party member's key may be
+    // anywhere in the party's inventory.
+    const std::string keyTag = boost::to_lower_copy(_keyName);
+    auto repository = _game.party().sharedInventoryReceiver(creature);
+    std::shared_ptr<Item> key = repository->getItemByTag(keyTag);
+    bool equippedKey = false;
+    if (!key) {
+        // The last item worn with the tag is the key.
+        for (const auto &[slot, item] : creature->equipment()) {
+            if (item && item->tag() == keyTag) {
+                key = item;
+                equippedKey = true;
+            }
+        }
+    }
+    if (key) {
+        // An auto-remove key is destroyed at once, and announced lost to no
+        // one.
+        if (_autoRemoveKey) {
+            if (equippedKey) {
+                creature->takeEquippedItem(key);
+                _game.destroyRuntimeObjectGraph(key);
+            } else {
+                // A carried key goes whole, from wherever it is, which may
+                // be inside an item.
+                if (const auto holder = _game.getObjectById(key->owner())) {
+                    holder->removeItemStack(key);
+                }
+                _game.destroyRuntimeObjectGraph(key);
+            }
+        }
+        _trap.receiveDisarmSignal(*this, creature->id());
+        area->destroyObject(*this);
+        return;
+    }
+
+    if (_game.party().getLeader() == creature) {
+        Trap::reportTriggered(_game);
+    }
+    _game.scriptRunner().run(_trap.triggeredScript(), _id);
+    _game.scriptRunner().run(_onEnter, _id);
+    if (_trap.isOneShot()) {
+        area->destroyObject(*this);
+    }
+}
+
+static constexpr uint32_t kFadeExplosion = 1;
+static constexpr uint32_t kFadeDisarmed = 2;
+
+void Trigger::setMineRemovalFromFade(uint32_t fadeMilliseconds) {
+    switch (fadeMilliseconds) {
+    case kFadeExplosion:
+        _mineRemoval = MineRemoval::Explosion;
+        break;
+    case kFadeDisarmed:
+        _mineRemoval = MineRemoval::Disarmed;
+        break;
+    default:
+        _mineRemoval = MineRemoval::Plain;
+        break;
+    }
+}
+
+std::shared_ptr<ModelSceneNode> Trigger::releaseTrapModel() {
+    return std::exchange(_trapModel, nullptr);
+}
+
+void Trigger::lowerTrapModel(float depth) {
+    _trapModelDepth = depth;
+    if (_trapModel) {
+        _trapModel->setLocalTransform(glm::translate(trapModelPosition()));
+    }
+}
+
+glm::vec3 Trigger::trapModelPosition() const {
+    return _position - glm::vec3 {0.0f, 0.0f, _trapModelDepth};
+}
+
+// A trap's model exists only while the trap exists for the player (see
+// Area::updatePresence): within the farther of the controlled creature's spot
+// and listen ranges, measured across the ground, once it is found or flagged
+// or while it is no enemy, or in TSL while it is always updated. It leaves the
+// scene when the trap stops existing and comes back, hidden until shown, when
+// it exists again.
+void Trigger::updateTrapPresentation() {
+    if (!_isTrap) {
+        return;
+    }
+    // The trap's model exists while the trigger exists for the player.
+    auto &sceneGraph = _services.scene.graphs.get(_sceneName);
+    if (!_present && _trapModel) {
+        sceneGraph.removeRoot(*_trapModel);
+        _trapModel.reset();
+    } else if (_present && !_trapModel) {
+        loadTrapModel();
+        sceneGraph.addRoot(_trapModel);
+    }
+    auto viewer = _game.party().getLeader();
+    if (!_trapModel) {
+        return;
+    }
+    const auto &detection = _trap.detection();
+    const bool shown = detection.flagged ||
+                       (viewer && (!isTrapHostileTo(*viewer) || detection.isDetectedBy(viewer->id())));
+    if (shown == _trapShown) {
+        return;
+    }
+    _trapShown = shown;
+    _trapModel->playAnimation(
+        _services.game.animations.getNameById(shown ? kTrapShownAnimation : kTrapHiddenAnimation),
+        nullptr,
+        AnimationProperties::fromFlags(AnimationFlags::loop));
+}
+
+void Trigger::resolveSavedReferences(
+    const std::function<std::shared_ptr<Object>(uint32_t)> &resolver) {
+    Object::resolveSavedReferences(resolver);
+    // The recorded creator binds with the rest of the loaded references.
+    if (!_creator.isInvalid()) {
+        _game.bindSavedObjectReference(_creator);
     }
 }
 
 void Trigger::update(float dt) {
+    // A trigger runs every due heartbeat, the first check included.
+    if (isHeartbeatDueSince(_heartbeatDay, _heartbeatTime)) {
+        stampHeartbeat();
+        if (!_onHeartbeat.empty()) {
+            _game.scriptRunner().run(_onHeartbeat, _id);
+        }
+    }
     Object::update(dt);
+    if (_isTrap && !_creator.isInvalid() && !_creator.boundObject()) {
+        _game.bindSavedObjectReference(_creator);
+    }
+    updateTrapPresentation();
 
     _debugTestAge = glm::max(0.0f, _debugTestAge - dt);
     _debugInsideAge = glm::max(0.0f, _debugInsideAge - dt);
     _debugEnterAge = glm::max(0.0f, _debugEnterAge - dt);
 
-    if (!isActive()) {
-        _tenants.clear();
-        syncDebugVisual();
-        return;
-    }
-
+    // A vector, sorted below, so exit scripts run in a stable order.
     std::vector<std::shared_ptr<Object>> tenantsToRemove;
     for (auto &tenant : _tenants) {
-        if (tenant) {
-            glm::vec2 position2d(tenant->position());
-            if (isIn(position2d))
-                continue;
+        if (tenant && isIn(tenant->position())) {
+            continue;
         }
         tenantsToRemove.push_back(tenant);
     }
@@ -221,76 +595,144 @@ void Trigger::update(float dt) {
         return (a ? a->id() : 0u) < (b ? b->id() : 0u);
     });
     for (auto &tenant : tenantsToRemove) {
-        _tenants.erase(tenant);
-
-        if (tenant) {
-            setLastLeft(tenant->id());
-        }
-        if (_onExit.empty() || !tenant) {
+        if (!tenant) {
+            _tenants.erase(tenant);
             continue;
         }
-
-        _game.scriptRunner().run(
-            _onExit,
-            {{script::ArgKind::Caller, script::Variable::ofObject(_id)},
-             {script::ArgKind::ExitingObject, script::Variable::ofObject(tenant->id())}});
+        removeTenant(tenant.get(), true);
     }
 
     syncDebugVisual();
 }
 
-void Trigger::addTenant(const std::shared_ptr<Object> &object) {
+void Trigger::recordTenant(const std::shared_ptr<Object> &object) {
     _tenants.insert(object);
     syncDebugVisual();
-    uint32_t entering = object ? object->id() : script::kObjectInvalid;
+}
+
+void Trigger::addTenant(const std::shared_ptr<Object> &object) {
+    recordTenant(object);
+    _lastEnteredId = object ? object->id() : script::kObjectInvalid;
+    // An area transition runs no enter script.
+    if (isAreaTransition()) {
+        return;
+    }
+    // Stepping on a trap goes through the trap, which runs the enter script
+    // itself. The trap's victim is the creature that stepped on it, so no
+    // co-op mapping here.
+    if (_isTrap) {
+        fireMine(false);
+        return;
+    }
     bool held = false;
     if (auto *coop = _game.coop()) {
         // Host-only scenes: a guest's creature does not start this trigger's
         // conversation or cutscene; it starts when the host's character arrives.
-        held = coop->hostHoldsScene(entering, _onEnter);
-        // a player's creature counts as the PC (a held scene's script does not run: no need to read it)
-        entering = held ? coop->scriptActor(entering) : coop->scriptActor(entering, _onEnter);
-    }
-    // Kept before a trap goes off, so its script reads the victim.
-    setLastEntered(entering);
-    if (object && isTrap() && trapFiresOn(*object)) {
-        if (partyHoldsTrapKey()) {
-            // The trap's key, held by the party, disarms it instead.
-            disarmTrap(object->id());
-        } else {
-            fireTrap(object->id());
+        held = coop->hostHoldsScene(_lastEnteredId, _onEnter);
+        // A guest's creature does not take the party off the module: its exit
+        // waits for a ready check, as an exit trigger's does.
+        if (!held && !_onEnter.empty() && coop->hostHoldsScriptedExit(*this, _lastEnteredId)) {
+            return;
         }
+        // A player's creature counts as the PC (a held scene's script does not
+        // run: no need to read it).
+        _lastEnteredId = held ? coop->scriptActor(_lastEnteredId) : coop->scriptActor(_lastEnteredId, _onEnter);
     }
     if (_onEnter.empty() || held) {
         return;
     }
 
-    _game.scriptRunner().run(
-        _onEnter,
-        {{script::ArgKind::Caller, script::Variable::ofObject(_id)},
-         {script::ArgKind::EnteringObject,
-          script::Variable::ofObject(entering)}});
+    _game.scriptRunner().run(_onEnter, _id);
+}
+
+// The click script an area transition takes when it has none of its own, and
+// the name that stands for none.
+static constexpr char kTransitionClickScript[] = "nw_g0_transition";
+static constexpr char kDefaultClickScript[] = "default";
+
+void Trigger::receiveClick(const std::shared_ptr<Object> &clicker) {
+    clickBy(clicker ? clicker->id() : script::kObjectInvalid);
+}
+
+bool Trigger::hasClickScript() const {
+    // MERGE-NOTE: upstream rewrites an empty or "default" OnClick of an area
+    // transition to the stock transition script on first click. The co-op
+    // exit flow (coopflows) asks this to choose between the trigger's own
+    // script and its own party transition, so the stock script does not
+    // count as the trigger's own.
+    return !_onClick.empty() && _onClick != kDefaultClickScript && _onClick != kTransitionClickScript;
 }
 
 void Trigger::runClickScript(uint32_t clickerId) {
+    if (!hasClickScript()) {
+        return;
+    }
+    clickBy(clickerId);
+}
+
+void Trigger::runEnterScript(uint32_t entererId) {
+    if (_onEnter.empty()) {
+        return;
+    }
+    _lastEnteredId = entererId;
+    if (auto *coop = _game.coop()) {
+        _lastEnteredId = coop->scriptActor(entererId, _onEnter); // a player's creature counts as the PC
+    }
+    _game.scriptRunner().run(_onEnter, _id);
+}
+
+void Trigger::clickBy(uint32_t clickerId) {
+    _lastEnteredId = clickerId;
+    if ((_onClick.empty() || _onClick == kDefaultClickScript) && isAreaTransition()) {
+        _onClick = kTransitionClickScript;
+    }
     if (_onClick.empty()) {
         return;
     }
     if (auto *coop = _game.coop()) {
-        if (coop->hostHoldsScene(clickerId, _onClick)) {
+        if (coop->hostHoldsScene(_lastEnteredId, _onClick)) {
             return; // host-only scenes: the host's character starts it
         }
-        clickerId = coop->scriptActor(clickerId, _onClick); // a player's creature counts as the PC
+        _lastEnteredId = coop->scriptActor(_lastEnteredId, _onClick); // a player's creature counts as the PC
     }
-    setLastEntered(clickerId);
     _game.scriptRunner().run(
         _onClick,
-        {{script::ArgKind::Caller, script::Variable::ofObject(_id)},
-         {script::ArgKind::ClickingObject, script::Variable::ofObject(clickerId)},
-         {script::ArgKind::EnteringObject, script::Variable::ofObject(clickerId)}});
+        {{script::ArgKind::Caller, script::Variable::ofObject(_id)}});
 }
 
-void Trigger::removeTenant(const Object *object) {
+static constexpr int kEnteredEvent = static_cast<int>(SavedSignalEventType::Entered);
+
+void Trigger::receiveEntered(const std::shared_ptr<Object> &enterer, std::optional<int> transition, bool force) {
+    _lastEnteredId = enterer ? enterer->id() : script::kObjectInvalid;
+    if (!isAreaTransition()) {
+        if (_isTrap) {
+            fireMine(force);
+        } else if (!_onEnter.empty()) {
+            _game.scriptRunner().run(_onEnter, _id);
+        }
+        return;
+    }
+    auto area = spatialArea();
+    if (!area) {
+        return;
+    }
+    // The trigger signals the entry to itself again: the one who entered is
+    // its first object, and the transition's number its second integer.
+    area->get().passTransition(enterer, transition, _linkedToModule, _linkedTo,
+                               [this](const Creature &traveller, int id, uint32_t delay) {
+                                   _game.queueScriptEvent(*this, *this,
+                                                          Event(kEnteredEvent, {0, id}, {}, {}, {_game.getObjectById(traveller.id())}), delay);
+                               });
+}
+
+void Trigger::receiveExited(const std::shared_ptr<Object> &exiter) {
+    _lastLeftId = exiter ? exiter->id() : script::kObjectInvalid;
+    if (!_onExit.empty()) {
+        _game.scriptRunner().run(_onExit, _id);
+    }
+}
+
+void Trigger::removeTenant(const Object *object, bool announce) {
     for (auto it = _tenants.begin(); it != _tenants.end();) {
         if (it->get() == object) {
             it = _tenants.erase(it);
@@ -299,53 +741,47 @@ void Trigger::removeTenant(const Object *object) {
             ++it;
         }
     }
+    if (!announce) {
+        return;
+    }
+    _lastLeftId = object->id();
+    if (_onExit.empty()) {
+        return;
+    }
+    _game.scriptRunner().run(_onExit, _id);
 }
 
-bool Trigger::isIn(const glm::vec2 &point) const {
+bool Trigger::isIn(const glm::vec3 &point) const {
+    if (_isTrap) {
+        const glm::vec3 offset {point - _position};
+        const float radius = trapRadius();
+        return glm::dot(offset, offset) <= radius * radius;
+    }
     auto sceneNode = std::static_pointer_cast<TriggerSceneNode>(_sceneNode);
-    return sceneNode && sceneNode->isIn(point);
+    return sceneNode && sceneNode->isIn(glm::vec2(point)) && isAtLevel(point);
+}
+
+bool Trigger::crosses(const glm::vec3 &from, const glm::vec3 &to) const {
+    if (_isTrap) {
+        return shape::crossesSphere(from, to, _position, trapRadius());
+    }
+    return shape::crossesOutline(glm::vec2(from - _position), glm::vec2(to - _position), _geometry) &&
+           (isAtLevel(from) || isAtLevel(to));
+}
+
+bool Trigger::isAtLevel(const glm::vec3 &point) const {
+    const auto area = spatialArea();
+    return !area || area->get().isAtLevelOf(point, _position.z);
+}
+
+float Trigger::trapRadius() const {
+    const auto row = _services.game.spells.findRange(kTrapRadiusRange);
+    return row && row->get().primary ? *row->get().primary : kDefaultTrapRadius;
 }
 
 bool Trigger::isTenant(const std::shared_ptr<Object> &object) const {
     auto maybeTenant = find(_tenants.begin(), _tenants.end(), object);
     return maybeTenant != _tenants.end();
-}
-
-bool Trigger::isActive() const {
-    if (!_linkedDoorTransition) {
-        return true;
-    }
-    auto door = _linkedDoor.resolve();
-    return door && door->isOpen();
-}
-
-bool Trigger::acceptsTransitionActivator(const std::shared_ptr<Object> &activator) const {
-    if (_linkedToModule.empty() || !isActive()) {
-        return false;
-    }
-    if (!activator) {
-        return false;
-    }
-    // Only the player character or the current party leader moves the party
-    // between modules; a following companion crossing a transition is ignored.
-    // Taking control of a companion makes it the leader, so it keeps the
-    // ability to transition and stays controlled in the destination.
-    const Party &party = _game.party();
-    return activator == party.actualPlayer() || activator == party.getLeader();
-}
-
-bool Trigger::detachLinkedDoorTransition(const Door &door) {
-    auto linkedDoor = _linkedDoor.resolve();
-    if (!_linkedDoorTransition || linkedDoor.get() != &door) {
-        return false;
-    }
-
-    _linkedDoor.reset();
-    _linkedToModule.clear();
-    _linkedTo.clear();
-    _tenants.clear();
-    syncDebugVisual();
-    return true;
 }
 
 Trigger::DebugState Trigger::debugState() const {
@@ -378,223 +814,36 @@ void Trigger::markDebugEntered() {
     syncDebugVisual();
 }
 
-void Trigger::syncDebugVisual() {
-    if (!_sceneNode) {
-        return;
+int Trigger::cursorRow() const {
+    if (_isTrap) {
+        return 10;
     }
-    static_cast<TriggerSceneNode *>(_sceneNode.get())->setDebugColor(debugColor());
+    if (_triggerType == kAreaTransitionType) {
+        return 1;
+    }
+    return _cursor;
 }
 
-// Traps ----------------------------------------------------------------------
-
-TrapFields Trigger::trapFields() const {
-    TrapFields fields;
-    fields.trapped = isTrap();
-    fields.detectable = _trapDetectable;
-    fields.disarmable = _trapDisarmable;
-    fields.oneShot = _trapOneShot;
-    fields.baseType = _trapType;
-    fields.detectDC = _trapDetectDC;
-    fields.disarmDC = _disarmDC;
-    fields.keyTag = _keyName;
-    return fields;
-}
-
-glm::vec3 Trigger::trapCenter() const {
-    if (_geometry.empty()) {
-        return _position;
-    }
-    glm::vec3 sum(0.0f);
-    for (const auto &point : _geometry) {
-        sum += point;
-    }
-    return _position + sum / static_cast<float>(_geometry.size());
-}
-
-bool Trigger::isTrapDetectedBy(const Object &creature) const {
-    if (_trapDetectedBy.count(creature.id()) != 0) {
+bool Trigger::isTrapDetectedByParty() const {
+    const TrapDetection &detection = _trap.detection();
+    if (detection.flagged) {
         return true;
-    }
-    return _trapDetectedByParty && _game.party().isMember(creature);
-}
-
-void Trigger::setTrapDetectedBy(uint32_t creatureId, bool byParty) {
-    _trapDetectedBy.insert(creatureId);
-    if (byParty && !_trapDetectedByParty) {
-        _trapDetectedByParty = true;
-        if (isTrap()) {
-            showTrapMarker();
-        }
-    }
-}
-
-bool Trigger::trapFiresOn(const Object &object) const {
-    auto creature = dyn_cast<Creature>(&object);
-    if (!creature || creature->isDead()) {
-        return false;
-    }
-    // A mine is hostile to whoever is hostile to its creator.
-    Faction trapFaction = _faction;
-    if (auto creator = _game.getObjectById(_creatorId)) {
-        if (auto creatorCreature = dyn_cast<Creature>(creator.get())) {
-            trapFaction = creatorCreature->faction();
-        }
-    }
-    int reputation = _services.game.reputes.getReputation(creature->faction(), trapFaction);
-    return game::trapFiresOn(reputation, trapFaction, creature->faction());
-}
-
-bool Trigger::partyHoldsTrapKey() const {
-    if (_keyName.empty()) {
-        return false;
     }
     const Party &party = _game.party();
     for (int i = 0; i < party.getSize(); ++i) {
         auto member = party.getMember(i);
-        if (member && member->getItemByTag(_keyName)) {
+        if (member && detection.isDetectedBy(member->id())) {
             return true;
         }
     }
     return false;
 }
 
-void Trigger::fireTrap(uint32_t victimId) {
-    if (!isTrap()) {
+void Trigger::syncDebugVisual() {
+    if (!_sceneNode) {
         return;
     }
-    std::string script = _onTrapTriggered;
-    if (script.empty()) {
-        if (auto row = loadTrapRow(_services.resource.twoDas, _trapType)) {
-            script = row->script;
-        }
-    }
-    bool oneShot = _trapOneShot;
-    if (oneShot) {
-        // Off before the script runs, so the script cannot set it off again.
-        _trapFlag = 0;
-        removeTrapMarker();
-    }
-    if (!script.empty()) {
-        setLastEntered(victimId);
-        _game.scriptRunner().run(
-            script,
-            {{script::ArgKind::Caller, script::Variable::ofObject(_id)},
-             {script::ArgKind::EnteringObject, script::Variable::ofObject(victimId)}});
-    }
-    if (oneShot) {
-        removeTrapFromArea();
-    }
-}
-
-void Trigger::disarmTrap(uint32_t disarmerId) {
-    _lastDisarmedBy = disarmerId;
-    _trapFlag = 0;
-    removeTrapMarker();
-    if (!_onDisarm.empty()) {
-        _game.scriptRunner().run(
-            _onDisarm,
-            {{script::ArgKind::Caller, script::Variable::ofObject(_id)}});
-    }
-    removeTrapFromArea();
-}
-
-void Trigger::disableTrap() {
-    _trapFlag = 0;
-    removeTrapMarker();
-    removeTrapFromArea();
-}
-
-void Trigger::removeTrapFromArea() {
-    // A trap trigger that also carries OnEnter/OnExit scripts stays, disarmed.
-    if (!_onEnter.empty() || !_onExit.empty() || !_onHeartbeat.empty()) {
-        return;
-    }
-    if (auto module = _game.module()) {
-        if (auto area = module->area()) {
-            area->destroyObject(*this);
-        }
-    }
-}
-
-void Trigger::configureMine(int trapRow, const glm::vec3 &position, Faction faction,
-                            uint32_t creatorId, int detectDC, int disarmDC) {
-    _triggerType = kTriggerTypeTrap;
-    _trapFlag = 1;
-    _trapType = static_cast<uint8_t>(trapRow);
-    _trapOneShot = true;
-    _trapDetectable = true;
-    _trapDisarmable = true;
-    _trapDetectDC = static_cast<uint8_t>(glm::clamp(detectDC, 0, 255));
-    _disarmDC = static_cast<uint8_t>(glm::clamp(disarmDC, 0, 255));
-    _faction = faction;
-    _creatorId = creatorId;
-    if (auto creator = _game.getObjectById(creatorId)) {
-        _setByPlayerParty = _game.party().isMember(*creator);
-    }
-    if (auto row = loadTrapRow(_services.resource.twoDas, trapRow)) {
-        if (row->nameStrRef >= 0) {
-            _name = _services.resource.strings.getText(row->nameStrRef);
-        }
-    }
-    _geometry = {
-        glm::vec3(-kMineHalfSize, -kMineHalfSize, 0.0f),
-        glm::vec3(kMineHalfSize, -kMineHalfSize, 0.0f),
-        glm::vec3(kMineHalfSize, kMineHalfSize, 0.0f),
-        glm::vec3(-kMineHalfSize, kMineHalfSize, 0.0f)};
-    _position = position;
-    loadAppearance();
-    updateTransform();
-}
-
-void Trigger::showTrapMarker() {
-    if (_trapMarker) {
-        return;
-    }
-    auto row = loadTrapRow(_services.resource.twoDas, _trapType);
-    std::string modelName = row && !row->model.empty() ? row->model : "v_mnfrag";
-    auto model = _services.resource.models.get(modelName);
-    if (!model) {
-        return;
-    }
-    auto &sceneGraph = _services.scene.graphs.get(_sceneName);
-    _trapMarker = sceneGraph.newModel(*model, ModelUsage::Placeable);
-    if (!_trapMarker) {
-        return;
-    }
-    _trapMarker->setUser(*this);
-    _trapMarker->setPickable(true);
-    _trapMarker->setLocalTransform(glm::translate(trapCenter()));
-    sceneGraph.addRoot(_trapMarker);
-}
-
-void Trigger::removeTrapMarker() {
-    if (!_trapMarker) {
-        return;
-    }
-    _services.scene.graphs.get(_sceneName).removeRoot(*_trapMarker);
-    _trapMarker.reset();
-}
-
-int Trigger::cursorRow() const {
-    switch (_triggerType) {
-    case 1:
-        return 1;
-    case kTriggerTypeTrap:
-        return 10;
-    default:
-        return _cursor;
-    }
-}
-
-bool Trigger::isSelectable() const {
-    return isTrap() && _trapDetectedByParty;
-}
-
-glm::vec3 Trigger::getSelectablePosition() const {
-    if (_trapMarker) {
-        return _trapMarker->getWorldCenterOfAABB();
-    }
-    return trapCenter();
+    static_cast<TriggerSceneNode *>(_sceneNode.get())->setDebugColor(debugColor());
 }
 
 } // namespace game

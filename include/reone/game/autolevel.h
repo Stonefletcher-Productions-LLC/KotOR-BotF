@@ -2,10 +2,13 @@
 
 #pragma once
 
+#include <functional>
 #include <map>
+#include <string>
 #include <vector>
 
 #include "reone/game/d20/attributes.h"
+#include "reone/game/d20/skills.h"
 #include "reone/game/types.h"
 
 namespace reone {
@@ -19,7 +22,7 @@ class IFeats;
 class ISpells;
 
 /**
- * Automatic level-ups (design note companion_standins, "Auto-level").
+ * Automatic level-ups (eval/spec/companion_standins.md, "Auto-level").
  *
  * K1 has no scripted level-up for party members: the level-up screens'
  * Recommended buttons and the "Auto Level Up" gameplay option both take the
@@ -55,13 +58,19 @@ struct AutoLevelPicks {
 /** The ability a class raises every fourth level. */
 Ability autoLevelAbility(const CreatureClass &clazz);
 
-/** The next level's picks in the class, from attributes before the level. */
+/**
+ * The next level's picks in the class, from attributes before the level. A
+ * feat.2da or spells.2da row \p hiddenRow answers true for is never picked:
+ * autoLevelCreature passes Game::hidesK2Row, as the level-up screens hide the
+ * K2 merge's rows with k2_content_in_k1 off.
+ */
 AutoLevelPicks autoLevelPicks(
     const IFeats &feats,
     const ISpells &spells,
     const CreatureClass &clazz,
     const CreatureAttributes &attributes,
-    bool darkSide);
+    bool darkSide,
+    const std::function<bool(const std::string &, int)> &hiddenRow = {});
 
 /** The attributes after the level the picks make (the class level added, its granted feats). */
 CreatureAttributes applyAutoLevelPicks(
@@ -74,15 +83,22 @@ CreatureAttributes applyAutoLevelPicks(
  * targetLevel, as the level-up screen's finish does (hit die, force die).
  * Returns the levels added.
  */
+/**
+ * Upstream's refusals (#584, #591) for a creature levelled automatically, as
+ * an autoLevelPicks hiddenRow answer: a "skills" row the creature may not
+ * raise (canRaiseSkill), a "spells" row it is kept from (ISpells::isPickDenied
+ * unless it levels as the player character).
+ */
+bool autoLevelRefuses(const ISkills &skills, const LevellingCreature &creature, bool tsl, const std::string &table, int row);
+
 int autoLevelCreature(Game &game, Creature &creature, int targetLevel);
 
-/** User setting behind Options > Gameplay > "Auto Level Up" (CB_LEVELUP). */
-constexpr const char *kAutoLevelUpSetting = "optgameplay.CB_LEVELUP";
-
 /**
- * Single player with "Auto Level Up" on: every companion in the party with a
- * level pending takes it (and any further ones) by itself; the player
- * character still levels through the screen. Returns the levels added.
+ * Every companion in the party with a level pending takes it (and any further
+ * ones) by our routine; the player character still levels through the
+ * screen. Returns the levels added. Options > Gameplay > Auto Level Up NPCs
+ * (CB_LEVELUP) now runs upstream's Party::levelUpByItself instead; this stays
+ * for tests of the routine.
  */
 int autoLevelPartyCompanions(Game &game);
 

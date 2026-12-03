@@ -98,8 +98,8 @@ Decoded decode(const ByteBuffer &file) {
                                                    reinterpret_cast<const uint8_t *>(data.data()), data.size()));
     };
     one(*layer.pixels, 0);
-    for (size_t i = 0; i < layer.mipMaps.size(); ++i) {
-        one(*layer.mipMaps[i], static_cast<int>(i) + 1);
+    for (size_t i = 0; i < layer.mips.size(); ++i) {
+        one(*layer.mips[i], static_cast<int>(i) + 1);
     }
     return out;
 }

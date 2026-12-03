@@ -17,6 +17,7 @@
 
 #pragma once
 
+#include "../decodedcache.h"
 #include "../dialog.h"
 #include "../parser/gff/dlg.h"
 
@@ -27,6 +28,8 @@ namespace resource {
 class Gffs;
 class Gff;
 class Strings;
+class TwoDA;
+class TwoDAs;
 
 class IDialogs {
 public:
@@ -39,9 +42,15 @@ public:
 
 class Dialogs : public IDialogs {
 public:
-    Dialogs(Gffs &gffs, Strings &strings) :
+    /**
+     * @param twoDas the tables TSL's alien speech is looked up in
+     * @param game the title the dialogs are read for
+     */
+    Dialogs(Gffs &gffs, Strings &strings, TwoDAs &twoDas, GameID game) :
         _gffs(gffs),
-        _strings(strings) {
+        _strings(strings),
+        _twoDas(twoDas),
+        _game(game) {
     }
 
     void clear() override {
@@ -49,26 +58,48 @@ public:
     }
 
     std::shared_ptr<Dialog> get(const std::string &key) override {
-        auto maybeObject = _objects.find(key);
-        if (maybeObject != _objects.end()) {
-            return maybeObject->second;
-        }
-        auto object = doGet(key);
-        return _objects.insert(make_pair(key, std::move(object))).first->second;
+        return _objects.get(key, [this, &key](ResourceReads &reads) {
+            return doGet(key, reads);
+        }).value;
     }
 
 private:
+    /** TSL: the tables alien speech is looked up in. */
+    struct AlienSpeechTables {
+        std::shared_ptr<TwoDA> emotions;
+        std::shared_ptr<TwoDA> voices;
+    };
+
+    /** TSL: the tables a node's alien speech is looked up in, and the race of the dialog's owner. */
+    struct AlienSpeech {
+        AlienSpeechTables tables;
+        int ownerRace {0};
+    };
+
     Gffs &_gffs;
     Strings &_strings;
+    TwoDAs &_twoDas;
+    GameID _game;
 
-    std::unordered_map<std::string, std::shared_ptr<Dialog>> _objects;
+    DecodedCache<std::string, Dialog> _objects;
 
-    std::shared_ptr<Dialog> doGet(std::string resRef);
+    std::shared_ptr<Dialog> doGet(const std::string &resRef, ResourceReads &reads);
 
-    std::unique_ptr<Dialog> loadDialog(const generated::DLG &dlg);
+    std::unique_ptr<Dialog> loadDialog(const generated::DLG &dlg, ResourceReads &reads);
+    /** TSL: the alien speech tables, recording the lookups they were read from. */
+    AlienSpeechTables alienSpeechTables(ResourceReads &reads);
 
     Dialog::EntryReplyLink getEntryReplyLink(const generated::DLG_EntryReplyList_EntriesRepliesList &dlg) const;
-    Dialog::EntryReply getEntryReply(const generated::DLG_EntryReplyList &dlg) const;
+    /**
+     * @param alienSpeech TSL: where the node's sound is looked up; KotOR
+     *        reads the node's own Sound field instead
+     */
+    Dialog::EntryReply getEntryReply(const generated::DLG_EntryReplyList &dlg, const std::optional<AlienSpeech> &alienSpeech) const;
+    /**
+     * TSL: the alien speech of \p dlg, from the alien voice table's row for
+     * its race and the column its emotion names; empty when there is none.
+     */
+    std::string getAlienSpeech(const generated::DLG_EntryReplyList &dlg, const AlienSpeech &alienSpeech) const;
     Dialog::Stunt getStunt(const generated::DLG_StuntList &dlg) const;
     Dialog::ParticipantAnimation getParticipantAnimation(const generated::DLG_EntryReplyList_AnimList &dlg) const;
 };

@@ -2,24 +2,17 @@
 
 Bonds of the Force builds on McChaffeeFAF's host-authoritative co-op implementation for reone. That fork supplied multiplayer replication, guest commands, direct-IP hosting, join codes and optional relay support. Our focus is a faithful KotOR 1 campaign with the Community Portal's mod setup. Development is solo and AI-assisted, with automated checks and gameplay testing on a second Windows PC. [Starting revision](https://github.com/McChaffeeFAF/kotor-coop/tree/36afec05e1395d3ec84be32dbab357e2116f27be) | [Full downstream diff](https://github.com/stonefletcher/KotOR-BotF/compare/36afec05e1395d3ec84be32dbab357e2116f27be...main)
 
-## Current base and upstream trial
+## Engine lineage
 
-The implemented campaign behavior and test receipts below belong to our existing
-**v0.5.2-derived branch**, whose starting revision is
-[`36afec05`](https://github.com/McChaffeeFAF/kotor-coop/tree/36afec05e1395d3ec84be32dbab357e2116f27be).
-They do not certify a migration to a newer engine.
+The original downstream branch started from McChaffeeFAF/kotor-coop v0.5.2
+(`36afec05`). The current branch carries the Bonds changes onto
+McChaffeeFAF/reone's modawan-based `coop/next` through `63574680c`.
+The verified integration checkpoint is `e91578834` and uses protocol 21.
+Both Windows machines passed 4,151 tests. The physical replay covered
+the earned Hawk banter, companion reassignment, save/reload and normal departure.
 
-McChaffeeFAF now develops co-op in
-[`McChaffeeFAF/reone`, default branch `coop/next`](https://github.com/McChaffeeFAF/reone/tree/coop/next).
-GitHub identifies that repository as a fork of **modawan/reone**, whose original
-source is **seedhartha/reone**. This is the active co-op upstream to evaluate,
-rather than treating the old `kotor-coop` v0.5.2 repository as its current development line.
-
-The migration candidate is based on [`4b0f05cf`](https://github.com/McChaffeeFAF/reone/commit/4b0f05cfa11aa048a88e3e7b14626d722b2f154f), which includes McChaffee's co-op guide. The first attempted commit replay hit documentation conflicts. A three-way port on isolated branch `migration/mcchaffee-reone` (`a95979aa5`) uses v0.5.2 as the baseline to isolate the Bonds changes and reserves protocol 21 for matching host and guest builds. The trial builds cleanly, passes 4,142 local native tests (13 skipped, 0 failed), 13/13 Python `coopserver` tests, and `SF-NODE-01` validation, fixes a core modded K1 UI crash (`BTN_CHARLEFT`/`BTN_CHARRIGHT` null guards for `Override/equip.gui`), and clears the `#41` courtyard rubble stall in local two-process testing.
-
-GitHub lists this repository as a fork of McChaffeeFAF/reone. The project URL and issue tracker are still here. The default branch uses the original v0.5.2 code lineage pending acceptance of the migration branch. The old stonefletcher/reone URL redirects here. Contributors can use topic branches in this fork to open focused pull requests against McChaffeeFAF/reone or modawan/reone.
-**Migration is not merged or accepted.** Two-PC LAN campaign re-validation (including natural Enclave -> Hawk boarding/banter, `#35`, `#37`, and Endar Spire) must complete before any replacement becomes the supported base.
-[Integration scope and acceptance checks: #40](https://github.com/stonefletcher/KotOR-BotF/issues/40).
+[Initial migration](https://github.com/stonefletcher/KotOR-BotF/issues/40) |
+[Upstream sync and validation](upstream-integration-42.md)
 
 ## Changes on the current base
 

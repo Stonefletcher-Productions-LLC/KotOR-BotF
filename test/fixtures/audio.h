@@ -19,6 +19,7 @@
 
 #include <gmock/gmock.h>
 
+#include "reone/audio/clip.h"
 #include "reone/audio/context.h"
 #include "reone/audio/di/services.h"
 #include "reone/audio/format/mp3reader.h"
@@ -30,26 +31,78 @@ namespace audio {
 
 class MockMp3Reader : public Mp3Reader {
 public:
+    MockMp3Reader();
+    ~MockMp3Reader();
+
     MOCK_METHOD(void, load, (IInputStream & stream), (override));
 };
 
 class MockMp3ReaderFactory : public IMp3ReaderFactory, boost::noncopyable {
 public:
+    MockMp3ReaderFactory();
+    ~MockMp3ReaderFactory();
+
     MOCK_METHOD(std::shared_ptr<Mp3Reader>, create, (), (override));
 };
 
 class MockContext : public IContext, boost::noncopyable {
 public:
+    MockContext();
+    ~MockContext() override;
+
+    MOCK_METHOD(glm::vec3, listenerPosition, (), (const, override));
     MOCK_METHOD(void, setListenerPosition, (glm::vec3), (override));
+    MOCK_METHOD(glm::vec3, listenerForward, (), (const, override));
+    MOCK_METHOD(void, stopDistanceAttenuation, (AudioSource &), (override));
+    MOCK_METHOD(void, setListenerOrientation, (glm::vec3, glm::vec3), (override));
+    MOCK_METHOD(void, setListenerGain, (float), (override));
+    MOCK_METHOD(void, setEnvironment, (Environment), (override));
+    MOCK_METHOD(void, setReverbSend, (AudioSource &, float), (override));
+    MOCK_METHOD(bool, rendersObstruction, (), (const, override));
+    MOCK_METHOD(void, setObstruction, (AudioSource &, float), (override));
+    MOCK_METHOD(void, setAirAbsorption, (AudioSource &, float), (override));
+    MOCK_METHOD(ReverbTier, reverbTier, (), (const, override));
 };
+
+/**
+ * Opens \p context for a test that needs a real one. OpenAL Soft opens its
+ * null backend, which renders nothing, so no sound hardware is needed; any
+ * other OpenAL opens its default device. Returns false when no device opens,
+ * and the test should then skip.
+ */
+bool openTestContext(Context &context);
+
+/** A short silent mono clip, for a source a test plays without listening to it. */
+std::shared_ptr<AudioClip> silentClip();
 
 class MockAudioMixer : public IAudioMixer, boost::noncopyable {
 public:
+    MockAudioMixer();
+    ~MockAudioMixer() override;
+
     MOCK_METHOD(void, render, (), (override));
     MOCK_METHOD(void, stop, (AudioType), (override));
     MOCK_METHOD(void, stopAll, (), (override));
-    MOCK_METHOD(void, setSoundsHeldForMovie, (bool), (override));
-    MOCK_METHOD(std::shared_ptr<AudioSource>, play, (std::shared_ptr<AudioClip>, AudioType, float, bool, std::optional<glm::vec3>), (override));
+    MOCK_METHOD(void, setSoundsHeldForMovie, (bool, const std::shared_ptr<AudioSource> &), (override));
+    MOCK_METHOD(void, pauseSources, (const std::set<int> &), (override));
+    MOCK_METHOD(void, resumeSources, (), (override));
+    MOCK_METHOD(void, setPriorityGroups, (std::vector<PriorityGroup>), (override));
+    MOCK_METHOD(void, setStreamedGroups, (std::set<int>), (override));
+    MOCK_METHOD(void, setDryGroups, (std::set<int>), (override));
+    MOCK_METHOD(void, setRoomReverb, (bool), (override));
+    MOCK_METHOD(void, setReverbEnabled, (bool), (override));
+    MOCK_METHOD(void, setObstructionTest, (ObstructionTest), (override));
+    MOCK_METHOD(void, invalidateObstruction, (), (override));
+    MOCK_METHOD(void, setAmbientGroups, (std::set<int>), (override));
+    MOCK_METHOD(void, setAmbientScale, (float), (override));
+    MOCK_METHOD(void, jumpAmbientScale, (float), (override));
+    MOCK_METHOD(PriorityGroup, priorityGroup, (int), (const, override));
+    MOCK_METHOD(void, setFocusLost, (bool), (override));
+    MOCK_METHOD(void, setMuted, (bool), (override));
+    MOCK_METHOD(void, setVolume, (AudioType, int), (override));
+    MOCK_METHOD(void, setMusicVolume, (float), (override));
+    MOCK_METHOD(void, setDucked, (bool, const std::set<int> &), (override));
+    MOCK_METHOD(std::shared_ptr<AudioSource>, play, (std::shared_ptr<AudioClip>, AudioType, std::optional<int>, float, bool, std::optional<glm::vec3>, std::optional<SoundDistances>, std::optional<float>), (override));
 };
 
 class TestAudioModule : boost::noncopyable {

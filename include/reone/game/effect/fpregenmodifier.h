@@ -23,18 +23,17 @@ namespace reone {
 
 namespace game {
 
-class FPRegenModifierEffect : public Effect {
+/** Modifies Force point regeneration: the percentage is integer 0. */
+class FPRegenModifierEffect : public CopyableEffect<FPRegenModifierEffect> {
 public:
     FPRegenModifierEffect(int percent) :
-        Effect(EffectType::FPRegenModifier),
-        _percent(percent) {
+        CopyableEffect(EffectType::FPRegenModifier) {
         setSaveFacingInteger(0, percent);
     }
 
-    int percent() const { return _percent; }
-
-private:
-    int _percent;
+    EffectApplicationResult onApply(Object &object, EffectInstance &) override {
+        return EffectApplicationResult::Retained;
+    }
 };
 
 } // namespace game

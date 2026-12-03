@@ -17,11 +17,16 @@
 
 #pragma once
 
+#include <map>
+#include <optional>
+#include <utility>
+
 #include "reone/graphics/types.h"
 #include "reone/input/event.h"
 #include "reone/resource/format/gffreader.h"
 #include "reone/resource/parser/gff/ifo.h"
 #include "reone/resource/types.h"
+
 
 #include "../contextaction.h"
 #include "../object.h"
@@ -48,59 +53,61 @@ struct ModuleInfo {
     std::string onActivateItem;
     std::string onAcquireItem;
     std::string onUnacquireItem;
+    std::string onEquipItem;
+    std::string onPlayerDeath;
+    /** The script run when the player's character enters the module. */
     std::string onClientEnter;
     std::string onClientLeave;
-    std::string onHeartbeat;
-    std::string onPlayerDeath;
     std::string onPlayerDying;
     std::string onRespawnButton;
     std::string onPlayerRest;
     // Mod_XPScale, in tenths: 10 is 100 %.
     int xpScale {10};
-    // The IFO game clock (design note c11_data, "Clock").
+    // The IFO game clock (eval/spec/c11_data.md, "Clock").
     int minutesPerHour {0};
     uint32_t startYear {0};
     int startMonth {1};
     int startDay {1};
     int startHour {0};
+    /** The script run when a player character levels up. */
+    std::string onPlayerLevelUp;
+    /** The hours the day starts and ends at; the hours outside them are night. */
     int dawnHour {0};
     int duskHour {0};
 };
 
 /**
- * The values the module stored when it last handled each kind of event, as
- * the GetLastPlayerDied / GetModuleItemAcquired / ... routines read them.
- * Each stays until the next event of its kind replaces it.
+ * What the last item events told the module scripts. Each event overwrites
+ * its own fields; nothing here is saved.
  */
-struct ModuleEventRecord {
-    uint32_t lastPlayerDied {script::kObjectInvalid};
-    uint32_t lastPlayerDying {script::kObjectInvalid};
-    uint32_t lastRespawnButtonPresser {script::kObjectInvalid};
-    uint32_t itemAcquired {script::kObjectInvalid};
-    uint32_t itemAcquiredFrom {script::kObjectInvalid};
-    uint32_t itemLost {script::kObjectInvalid};
-    uint32_t itemLostBy {script::kObjectInvalid};
-};
-
-/** Where the party stands in the defeat flow (every party member dead). */
-enum class PartyDefeatState {
-    None,
-    // Everyone is down; the screen is fading to black.
-    Fading,
-    // The game is over; Game shows the death screen at the next tick.
-    Ended
+struct ModuleItemEvents {
+    uint32_t activated {script::kObjectInvalid};
+    uint32_t activator {script::kObjectInvalid};
+    uint32_t activatedTarget {script::kObjectInvalid};
+    glm::vec3 activatedPosition {0.0f};
+    uint32_t acquired {script::kObjectInvalid};
+    /** The item's holder the acquisition event named, which GetModuleItemAcquiredFrom returns. */
+    uint32_t acquiredBy {script::kObjectInvalid};
+    uint32_t lost {script::kObjectInvalid};
+    uint32_t lostBy {script::kObjectInvalid};
+    uint32_t equipped {script::kObjectInvalid};
 };
 
 /**
- * The last item activation, as the module's OnActivateItem script and the
- * GetItemActivated* routines see it. It stays until the next activation.
+ * An entry of the module's world journal: one keyed by its index with its own
+ * entry and title, or one keyed by the string reference of its entry with the
+ * string reference of its title. Nothing shows the world journal, and it is
+ * not saved.
  */
-struct ItemActivation {
-    uint32_t item {script::kObjectInvalid};
-    uint32_t activator {script::kObjectInvalid};
-    uint32_t target {script::kObjectInvalid};
-    glm::vec3 targetPosition {0.0f};
-    float targetFacing {0.0f};
+struct WorldJournalEntry {
+    int32_t id {0};
+    bool byStrRef {false};
+    std::string entry;
+    std::string title;
+    int32_t titleStrRef {0};
+    /** The calendar day and the time of day it was added. */
+    uint32_t day {0};
+    uint32_t time {0};
 };
 
 class Door;
@@ -127,9 +134,10 @@ public:
     }
 
     void load(std::string name, const resource::Gff &ifo, bool restoreSavedWorld = false);
-    // Structural load from records already validated by Game. Fresh-world
-    // spawn scripts are deliberately dispatched later via runSpawnScripts(),
-    // after the destination has crossed its publication boundary.
+    /**
+     * Structural load from records already validated by Game. The creatures
+     * run their creation scripts on the area's first update.
+     */
     void load(
         std::string name,
         const resource::Gff &ifo,
@@ -137,21 +145,16 @@ public:
         const resource::Gff &git,
         bool restoreSavedWorld = false);
     void activate();
-    void preparePartyArrival(const std::string &entry);
     void loadParty(
         const std::string &entry = "",
         bool preserveSavedPlacement = false);
-    void runOnLoadScript();
-    void runOnStartScript();
-    void runSpawnScripts();
-
     /**
-     * An item's Activate Item property was used by activator on target.
-     * Records the activation, then runs the module's OnActivateItem script.
+     * Announces that the module has finished loading. Its load script runs
+     * when the event is due, after the entries already queued, and the player
+     * then enters the area.
      */
-    void runOnActivateItem(const Object &item, const Object &activator, const Object &target);
-
-    const ItemActivation &itemActivation() const { return _itemActivation; }
+    void signalLoaded();
+    void runOnStartScript();
 
     /** GetLastItemEquipped: the item most recently equipped by a creature. */
     uint32_t lastItemEquipped() const { return _lastItemEquipped; }
@@ -160,10 +163,6 @@ public:
     // Module events. Raising one queues it; updateEvents() (the simulation
     // tick) records its values and runs the module's script for it.
 
-    /** A party member reached 0 hit points and died: dying, then death. */
-    void raisePlayerDeath(const Creature &creature);
-    /** The player asked to respawn (the death screen's respawn button). */
-    void raiseRespawnButton(const Object &presser);
     /** item came into the party's hands; from is where it came from. */
     void raiseItemAcquired(const Object &item, uint32_t from);
     /** item left the party member lostBy. */
@@ -176,14 +175,11 @@ public:
     void runOnClientLeaveScript(const Object &exiting);
 
     /**
-     * One simulation step of the module's own events: the heartbeat, the
-     * queued events in order, and the party's death/recovery/defeat flow.
+     * One simulation step of the module's own queued events, in order.
      */
     void updateEvents(float dt);
 
     size_t pendingModuleEventCount() const { return _moduleEvents.size(); }
-    const ModuleEventRecord &eventRecord() const { return _eventRecord; }
-    PartyDefeatState defeatState() const { return _defeat; }
 
     /** Mod_XPScale in tenths (10 is 100 %). */
     int xpScale() const { return _info.xpScale; }
@@ -198,8 +194,32 @@ public:
 
     bool handle(const input::Event &event);
     void update(float dt);
+    /**
+     * Picks what is under the pointer where the last mouse move this frame
+     * left it, then highlights it and sets the cursor. Runs once a frame,
+     * paused or not, however many moves arrived: picking tests room
+     * geometry, and a high-polling mouse sends many moves a frame. It also
+     * picks again where the pointer is once a conversation starts or ends,
+     * and on the first frame play is back on the screen.
+     */
+    void updateHover();
+    /** Play is off the screen, or under a message box, this frame: the next pick is made afresh. */
+    void markHoverStale();
+    /** The module's and its area's actions run with the clock stopped. */
+    void runObjectActions();
+    /**
+     * A companion or puppet that stands outside the area runs its creation
+     * script on the first frame after it comes into being, as one in the area
+     * does, and also while the game is paused or a menu is open.
+     */
+    void runSpawnScriptsOutsideArea();
 
+    /** The entries the action menus offer the party leader for an object. */
     std::vector<ContextAction> getContextActions(const std::shared_ptr<Object> &object) const;
+    /** The entries the action menus offer \p actor for an object. */
+    std::vector<ContextAction> getContextActions(const std::shared_ptr<Creature> &actor, const std::shared_ptr<Object> &object) const;
+    /** The droid power the leader can use against a mine (TSL), by the mine's type; none in KotOR. */
+    std::shared_ptr<Spell> mineForcePower(const Trigger &trigger, const Creature &leader) const;
 
     // Reputation is directed, so how the player may interact with a creature
     // follows that creature's own view of the party leader, not the reverse
@@ -216,9 +236,10 @@ public:
 
     /**
      * Act on an object as a click on the selected object does: attack, loot,
-     * talk, open or use it with the party leader.
+     * talk, open or use it with the party leader. A click plays the accepted
+     * sound; the default action key does not.
      */
-    void onObjectClick(const std::shared_ptr<Object> &object);
+    void onObjectClick(const std::shared_ptr<Object> &object, bool sound = true);
 
     /**
      * The party leader goes through a transition door: in co-op this starts
@@ -233,6 +254,22 @@ public:
     void useTransitionDoorOnArrival(const std::shared_ptr<Door> &door, const std::shared_ptr<Creature> &user);
 
     const std::string &name() const { return _name; }
+    const ModuleItemEvents &itemEvents() const { return _itemEvents; }
+    void addWorldJournalEntry(WorldJournalEntry entry) { _worldJournal.push_back(std::move(entry)); }
+    /**
+     * Removes the last entry with the id, of the entries keyed by a string
+     * reference or of the others.
+     */
+    void removeWorldJournalEntry(int32_t id, bool byStrRef);
+    void clearWorldJournal() { _worldJournal.clear(); }
+    /** The party member whose death last reached the module's player-death script. */
+    uint32_t lastPlayerDied() const { return _lastPlayerDied; }
+    /** The player's character as it last entered the module. */
+    uint32_t lastEnteredId() const { return _lastEnteredId; }
+    /** Ours (co-op OnClientLeave): the player's character that last left the module. */
+    uint32_t lastLeftId() const { return _lastLeftId; }
+    /** The player character whose level-up last reached the module's level-up script. */
+    uint32_t pcLevellingUp() const { return _pcLevellingUp; }
 
     /**
      * The module's localized name, as authored in the module IFO's Mod_Name.
@@ -241,28 +278,38 @@ public:
      */
     const std::string &localizedName() const { return _localizedName; }
 
-    /** The map screen's "return to base" option (SetReturnStrref). */
-    struct ReturnOption {
-        // Offered unless a script turns it off (the Endar Spire does).
-        bool show {true};
-        int strref {0};
-        int queryStrref {0};
-    };
-    const ReturnOption &returnOption() const { return _returnOption; }
-    void setReturnOption(ReturnOption option) { _returnOption = option; }
-
     const ModuleInfo &info() const { return _info; }
     std::shared_ptr<Area> area() const { return _area; }
     Player &player() { return *_player; }
+    bool isPlayerMoving() const { return _player && _player->isMoving(); }
     bool hasPlayer() const { return _player != nullptr; }
+    /** The player's drive starts again from rest; a module without player controls has none. */
+    void resetPlayerDrive() {
+        if (_player) {
+            _player->resetDriveAcceleration();
+        }
+    }
     bool isSaveGame() const { return _isSaveGame; }
     const std::vector<std::shared_ptr<Creature>> &limboCreatures() const { return _limboCreatures; }
-    const SavedEventQueue &savedEventQueue() const { return _savedEventQueue; }
+    /**
+     * Diagnostic snapshot of pending records; runtime handles are not offsets
+     * into this compact, serialized-order view.
+     */
+    SavedEventQueue savedEventQueue() const { return SavedEventQueue {saveEventSnapshot()}; }
     size_t pendingSavedEventCount() const;
     std::vector<SavedEventRecord> saveEventSnapshot() const;
-    size_t enqueueSaveEvent(SavedEventRecord event);
+    /**
+     * Queues a timed module event. A command is the live continuation of a
+     * DelayCommand: it runs as the event's target when the event is due, and
+     * its script situation is exported only when the queue is saved.
+     */
+    size_t enqueueSaveEvent(
+        SavedEventRecord event, std::shared_ptr<Action> command = nullptr,
+        bool keepsCallerFade = false);
     size_t enqueueBoundSaveEvent(
-        SavedEventRecord event, bool referencesBound);
+        SavedEventRecord event,
+        std::shared_ptr<Action> command = nullptr,
+        bool keepsCallerFade = false);
     bool cancelSaveEvent(size_t index);
 
     void deserializeSavedEventQueue(
@@ -270,7 +317,14 @@ public:
         const SerializedIdentityContext &identityContext);
     void bindSavedEventQueue();
     void publishSavedEventQueue();
+    /** Shows again the projectiles the loaded save had in flight. */
+    void restoreProjectilePresentations();
     void dispatchDueSavedEvents();
+    /**
+     * Drops every event still pending for target, whatever its kind: an
+     * object that ceases to exist receives none of them, and none is saved.
+     */
+    void dropPendingEvents(const Object &target);
 
 private:
     friend class ModuleSnapshotBuilder;
@@ -279,16 +333,41 @@ private:
     std::string _name;
     std::string _localizedName;
     ModuleInfo _info;
-    ReturnOption _returnOption;
-    ItemActivation _itemActivation;
+    ModuleItemEvents _itemEvents;
+    std::vector<WorldJournalEntry> _worldJournal;
+    uint32_t _lastPlayerDied {script::kObjectInvalid};
+    uint32_t _lastEnteredId {script::kObjectInvalid};
+    uint32_t _lastLeftId {script::kObjectInvalid};
     uint32_t _lastItemEquipped {script::kObjectInvalid};
+    uint32_t _pcLevellingUp {script::kObjectInvalid};
     std::shared_ptr<Area> _area;
     std::unique_ptr<Player> _player;
     bool _isSaveGame {false};
     std::vector<std::shared_ptr<Creature>> _limboCreatures;
-    SavedEventQueue _savedEventQueue;
-    std::vector<bool> _savedEventLive;
-    std::vector<bool> _savedEventReferencesBound;
+    struct PendingSavedEvent {
+        /**
+         * Delivery looks up only the target. References in the caller or the
+         * payload that do not resolve are delivered as invalid objects.
+         */
+        SavedEventRecord record;
+        /** The target was found, or the event has none, when the event was queued or loaded. */
+        bool targetBound {false};
+        std::optional<uint64_t> publishedDueMilliseconds;
+        std::shared_ptr<Action> command;
+        /**
+         * A script's destruction keeps the fade its call set. Any other
+         * destruction, and every one loaded from a save, takes the death fade.
+         */
+        bool keepsCallerFade {false};
+    };
+    /**
+     * Monotonic module-lifetime handles stay valid when other records retire.
+     * Only pending records own storage.
+     */
+    std::map<size_t, PendingSavedEvent> _pendingSavedEvents;
+    size_t _nextSavedEventIndex {0};
+    std::vector<SavedProjectile> _savedProjectiles;
+    bool _projectilesAwaitingRestore {false};
 
     struct PublishedSavedEvent {
         size_t savedIndex {0};
@@ -299,46 +378,39 @@ private:
          */
         uint64_t dueMilliseconds {0};
         std::shared_ptr<SavedScriptContinuation> continuation;
-        bool delivered {false};
+        std::shared_ptr<Action> command;
+        bool keepsCallerFade {false};
     };
 
-    std::vector<PublishedSavedEvent> _publishedSavedEvents;
+    using SavedEventDeadline = std::pair<uint64_t, size_t>;
+    std::map<SavedEventDeadline, PublishedSavedEvent> _publishedSavedEvents;
     bool _savedEventsPublished {false};
+    bool _dispatchingSavedEvents {false};
+    /**
+     * The module's own update and its area's take turns, one per frame; the
+     * module's comes first.
+     */
+    bool _moduleTurn {true};
 
     struct ModuleEvent {
         enum class Kind {
-            PlayerDying,
-            PlayerDeath,
-            RespawnButton,
             ItemAcquired,
             ItemLost,
             PlayerRest
         };
-        Kind kind {Kind::PlayerDeath};
+        Kind kind {Kind::ItemAcquired};
         uint32_t object {script::kObjectInvalid};
         uint32_t other {script::kObjectInvalid};
     };
 
     std::vector<ModuleEvent> _moduleEvents;
-    ModuleEventRecord _eventRecord;
-    float _heartbeatElapsed {0.0f};
-    PartyDefeatState _defeat {PartyDefeatState::None};
-    bool _defeatReported {false};
-    float _defeatElapsed {0.0f};
 
     void dispatchModuleEvent(const ModuleEvent &event);
-    void runHeartbeatScript();
-    void runPlayerDyingScript(uint32_t creature);
-    void runPlayerDeathScript(uint32_t creature);
-    void runRespawnButtonScript(uint32_t presser);
     void runAcquireItemScript(uint32_t item, uint32_t from);
     void runUnacquireItemScript(uint32_t item, uint32_t lostBy);
     void runPlayerRestScript(uint32_t creature);
-    void updatePartyVitality(float dt);
-    bool fightGoingOn(const std::vector<std::shared_ptr<Creature>> &standing) const;
-    bool hasLiveAttack(const Creature &member) const;
 
-    void onCreatureClick(const std::shared_ptr<Creature> &creature);
+    void onCreatureClick(const std::shared_ptr<Creature> &creature, bool sound = true);
     void onDoorClick(const std::shared_ptr<Door> &door);
     void onPlaceableClick(const std::shared_ptr<Placeable> &placeable);
 
@@ -354,9 +426,65 @@ private:
         bool restoreSavedWorld = false);
     void loadPlayer();
     void loadLimboCreatures(const resource::Gff &ifo);
+    /**
+     * Schedules a pending event for its due time. One that cannot run -
+     * its target not found, its kind not run, or a timed event whose script
+     * situation cannot be resumed - stays pending without being scheduled,
+     * to be saved again as it was loaded.
+     */
+    void publishSavedEvent(size_t index);
     void deliverSavedEvent(PublishedSavedEvent &event);
+    /** Delivers a spell impact, or the weapon on-hit work an item on-hit impact carries. */
+    void deliverSpellImpact(const SavedEventRecord &event, Object &target);
+    /** Delivers a script event to the door, placeable, encounter, area or object it signals. */
+    void deliverSignalEvent(const SavedEventRecord &event, const std::shared_ptr<Object> &target);
+    void deliverSpellCastAtSignal(const SavedScriptEvent &event, Object &target);
+    /** Tells a creature, door or placeable that it was attacked. */
+    void deliverAttackedEvent(const SavedEventRecord &event, Object &target);
+    /** Shows a loaded broadcast bolt. */
+    void deliverSafeProjectile(const SavedEventRecord &event);
+    /**
+     * Destroys the target. A destruction a script did not order takes the
+     * death fade; \p keepsCallerFade keeps the fade the script set.
+     */
+    void deliverDestruction(const std::shared_ptr<Object> &target, bool keepsCallerFade);
+    void deliverBodyBag(const SavedBodyBag &spawn, Area &area);
+    void deliverAppliedEffect(const EffectInstance &effect, Object &target);
+    /** Takes a creature or placeable out of its area, into no area. */
+    void deliverRemovalFromArea(const SavedEventRecord &event, const std::shared_ptr<Object> &target);
+    /** Shows the animation the event names on its creature, door or placeable. */
+    void deliverAnimation(const SavedEventRecord &event, Object &target);
+    /**
+     * Makes the body bag a dead creature or a destroyed placeable leaves and
+     * queues its appearance. Returns the bag, or the invalid object when none
+     * is left.
+     */
+    uint32_t spawnBodyBag(Object &source);
+    void receiveItemEvent(const SavedScriptEvent &event, const SavedObjectReference &caller);
+    void receivePlayerDeathEvent(const SavedObjectReference &caller);
+    /**
+     * Records the player character that levelled up for GetPCLevellingUp,
+     * then runs the module's player level-up script.
+     */
+    void receivePlayerLevelUpEvent(const SavedObjectReference &caller);
+    /**
+     * Runs the module's load script, which is never told the module came from
+     * a save, then announces the arrival of the controlled creature with the
+     * load-from-save answer the loaded signal carries.
+     */
+    void receiveLoadedSignal(bool loadFromSaveGame);
+    void runOnLoadScript();
+    /** The player's character enters the module: it is kept as the entrant and the client-enter script runs. */
+    void receiveClientEntered(const Creature &player);
 
     // END Loading
+
+    /** Where the last mouse move left the pointer, until updateHover picks there. */
+    std::optional<glm::ivec2> _hoverPoint;
+    /** Whether a conversation was under way at the last pick. */
+    bool _hoverDialogUnderWay {false};
+    /** Play was off the screen since the last pick. */
+    bool _hoverStale {true};
 
     // User input
 

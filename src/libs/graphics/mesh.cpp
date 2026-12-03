@@ -327,18 +327,20 @@ void Mesh::computeVerticesFromVertexData() {
 
 void Mesh::computeFaceData() {
     for (auto &face : _faces) {
-        std::vector<glm::vec3> verts(faceVertexCoords(face));
+        const auto &a = _vertices[face.vertices[0]].position;
+        const auto &b = _vertices[face.vertices[1]].position;
+        const auto &c = _vertices[face.vertices[2]].position;
         // Normal
         if (face.normal[0] == 0.0f && face.normal[1] == 0.0f && face.normal[2] == 0.0f) {
-            face.normal = calculateTriangleNormal(verts);
+            face.normal = calculateTriangleNormal(a, b, c);
         }
         // Centroid
         if (face.centroid[0] == 0.0f || face.centroid[1] == 0.0f || face.centroid[2] == 0.0f) {
-            face.centroid = (verts[0] + verts[1] + verts[2]) / 3.0f;
+            face.centroid = (a + b + c) / 3.0f;
         }
         // Area
         if (face.area == 0.0f) {
-            face.area = calculateTriangleArea(verts);
+            face.area = calculateTriangleArea(a, b, c);
         }
     }
 }

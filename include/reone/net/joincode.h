@@ -13,7 +13,7 @@ namespace reone {
 namespace net {
 
 /**
- * Join codes (co-op design notes, "Hosting and joining a session"): eight
+ * Join codes (CO-OP_DESIGN.md, "Hosting and joining a session"): eight
  * characters from an alphabet without look-alikes (no 0/O, 1/I/L), shown
  * as XXXX-XXXX. Typed codes are case-insensitive and the dash is optional.
  * tools/coopserver/joincode.py has the same rules.
@@ -31,21 +31,12 @@ std::string displayJoinCode(const std::string &code);
 bool looksLikeAddress(std::string_view text);
 
 /**
- * "ip" or "host.name" with no port becomes "ip:port" (also "localhost"); anything
- * else, including text that already has a port and join codes, is returned as is.
- */
-std::string withDefaultPort(std::string_view text, uint16_t port);
-
-/**
  * The join-code service address from --coop-server: "host", "host:port",
  * "tcp://host:port" or "kc://host:port". The default port is 27200.
  */
 bool parseServiceAddress(std::string_view text, std::string &host, uint16_t &port);
 
 constexpr uint16_t kDefaultServicePort = 27200;
-
-/** The UDP port a co-op host listens on, and what a join address without a port gets. */
-constexpr uint16_t kDefaultCoopPort = 27015;
 
 std::string base64Encode(const uint8_t *data, size_t size);
 /** Strict: false for anything but canonical, padded base64. */

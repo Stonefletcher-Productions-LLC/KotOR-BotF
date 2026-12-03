@@ -18,7 +18,7 @@
 #include "reone/game/minigame.h"
 
 #include <algorithm>
-#include <set>
+#include <cmath>
 
 #include <boost/algorithm/string.hpp>
 
@@ -64,57 +64,95 @@ MinigameBulletSpec parseBullet(const TBullet &bullet) {
 }
 
 template <class TScripts>
-MiniGameScripts parseFollowerSlots(const TScripts &s) {
-    MiniGameScripts slots;
-    slots[static_cast<size_t>(MiniGameSlot::OnCreate)] = s.OnCreate;
-    slots[static_cast<size_t>(MiniGameSlot::OnHitBullet)] = s.OnHitBullet;
-    slots[static_cast<size_t>(MiniGameSlot::OnHitFollower)] = s.OnHitFollower;
-    slots[static_cast<size_t>(MiniGameSlot::OnAnimEvent)] = s.OnAnimEvent;
-    slots[static_cast<size_t>(MiniGameSlot::OnHeartbeat)] = s.OnHeartbeat;
-    slots[static_cast<size_t>(MiniGameSlot::OnDamage)] = s.OnDamage;
-    slots[static_cast<size_t>(MiniGameSlot::OnDeath)] = s.OnDeath;
-    slots[static_cast<size_t>(MiniGameSlot::OnFire)] = s.OnFire;
-    slots[static_cast<size_t>(MiniGameSlot::OnHitObstacle)] = s.OnHitObstacle;
-    slots[static_cast<size_t>(MiniGameSlot::OnTrackLoop)] = s.OnTrackLoop;
-    slots[static_cast<size_t>(MiniGameSlot::OnAccelerate)] = s.OnAccelerate;
-    slots[static_cast<size_t>(MiniGameSlot::OnBrake)] = s.OnBrake;
-    slots[static_cast<size_t>(MiniGameSlot::OnHitWorld)] = s.OnHitWorld;
-    return slots;
+MinigameFollowerScriptSpec parseFollowerScripts(const TScripts &scripts) {
+    MinigameFollowerScriptSpec spec;
+    spec.onCreate = scripts.OnCreate;
+    spec.onHitBullet = scripts.OnHitBullet;
+    spec.onHitFollower = scripts.OnHitFollower;
+    spec.onAnimEvent = scripts.OnAnimEvent;
+    spec.onHeartbeat = scripts.OnHeartbeat;
+    spec.onDamage = scripts.OnDamage;
+    spec.onDeath = scripts.OnDeath;
+    spec.onFire = scripts.OnFire;
+    spec.onHitObstacle = scripts.OnHitObstacle;
+    spec.onTrackLoop = scripts.OnTrackLoop;
+    spec.onAccelerate = scripts.OnAccelerate;
+    spec.onBrake = scripts.OnBrake;
+    spec.onHitWorld = scripts.OnHitWorld;
+    return spec;
 }
 
 } // namespace
 
-const char *miniGameSlotName(MiniGameSlot slot) {
+const char *minigameSlotName(MinigameSlot slot) {
     switch (slot) {
-    case MiniGameSlot::OnCreate:
+    case MinigameSlot::OnCreate:
         return "OnCreate";
-    case MiniGameSlot::OnHitBullet:
+    case MinigameSlot::OnHitBullet:
         return "OnHitBullet";
-    case MiniGameSlot::OnHitFollower:
+    case MinigameSlot::OnHitFollower:
         return "OnHitFollower";
-    case MiniGameSlot::OnAnimEvent:
+    case MinigameSlot::OnAnimEvent:
         return "OnAnimEvent";
-    case MiniGameSlot::OnHeartbeat:
+    case MinigameSlot::OnHeartbeat:
         return "OnHeartbeat";
-    case MiniGameSlot::OnDamage:
+    case MinigameSlot::OnDamage:
         return "OnDamage";
-    case MiniGameSlot::OnDeath:
+    case MinigameSlot::OnDeath:
         return "OnDeath";
-    case MiniGameSlot::OnFire:
+    case MinigameSlot::OnFire:
         return "OnFire";
-    case MiniGameSlot::OnHitObstacle:
+    case MinigameSlot::OnHitObstacle:
         return "OnHitObstacle";
-    case MiniGameSlot::OnTrackLoop:
+    case MinigameSlot::OnTrackLoop:
         return "OnTrackLoop";
-    case MiniGameSlot::OnAccelerate:
+    case MinigameSlot::OnAccelerate:
         return "OnAccelerate";
-    case MiniGameSlot::OnBrake:
+    case MinigameSlot::OnBrake:
         return "OnBrake";
-    case MiniGameSlot::OnHitWorld:
+    case MinigameSlot::OnHitWorld:
         return "OnHitWorld";
     default:
         return "?";
     }
+}
+
+MinigameScripts minigameScripts(const MinigameFollowerScriptSpec &spec) {
+    MinigameScripts scripts;
+    scripts[static_cast<size_t>(MinigameSlot::OnCreate)] = spec.onCreate;
+    scripts[static_cast<size_t>(MinigameSlot::OnHitBullet)] = spec.onHitBullet;
+    scripts[static_cast<size_t>(MinigameSlot::OnHitFollower)] = spec.onHitFollower;
+    scripts[static_cast<size_t>(MinigameSlot::OnAnimEvent)] = spec.onAnimEvent;
+    scripts[static_cast<size_t>(MinigameSlot::OnHeartbeat)] = spec.onHeartbeat;
+    scripts[static_cast<size_t>(MinigameSlot::OnDamage)] = spec.onDamage;
+    scripts[static_cast<size_t>(MinigameSlot::OnDeath)] = spec.onDeath;
+    scripts[static_cast<size_t>(MinigameSlot::OnFire)] = spec.onFire;
+    scripts[static_cast<size_t>(MinigameSlot::OnHitObstacle)] = spec.onHitObstacle;
+    scripts[static_cast<size_t>(MinigameSlot::OnTrackLoop)] = spec.onTrackLoop;
+    scripts[static_cast<size_t>(MinigameSlot::OnAccelerate)] = spec.onAccelerate;
+    scripts[static_cast<size_t>(MinigameSlot::OnBrake)] = spec.onBrake;
+    scripts[static_cast<size_t>(MinigameSlot::OnHitWorld)] = spec.onHitWorld;
+    return scripts;
+}
+
+MinigameScripts minigameScripts(const MinigameObstacleScriptSpec &spec) {
+    MinigameScripts scripts;
+    scripts[static_cast<size_t>(MinigameSlot::OnCreate)] = spec.onCreate;
+    scripts[static_cast<size_t>(MinigameSlot::OnHitBullet)] = spec.onHitBullet;
+    scripts[static_cast<size_t>(MinigameSlot::OnHitFollower)] = spec.onHitFollower;
+    scripts[static_cast<size_t>(MinigameSlot::OnAnimEvent)] = spec.onAnimEvent;
+    scripts[static_cast<size_t>(MinigameSlot::OnHeartbeat)] = spec.onHeartbeat;
+    return scripts;
+}
+
+float minigameAccelerationPerSecond(float minimumSpeed, float maximumSpeed, float accelSecs) {
+    if (accelSecs == 0.0f) {
+        return maximumSpeed - minimumSpeed;
+    }
+    if (accelSecs < 0.0f) {
+        return 1.0f;
+    }
+    return (maximumSpeed - minimumSpeed) / accelSecs;
 }
 
 std::optional<MinigameSpec> parseMinigameSpec(const resource::generated::ARE &are) {
@@ -133,8 +171,9 @@ std::optional<MinigameSpec> parseMinigameSpec(const resource::generated::ARE &ar
     spec.depthOfField = are.MiniGame.DOF;
     spec.doBumping = are.MiniGame.DoBumping != 0;
     spec.music = are.MiniGame.Music;
-    spec.mouse.axisX = are.MiniGame.Mouse.AxisX;
-    spec.mouse.axisY = are.MiniGame.Mouse.AxisY;
+    // A binding beyond the three axes binds none.
+    spec.mouse.axisX = are.MiniGame.Mouse.AxisX <= 3 ? are.MiniGame.Mouse.AxisX : 0;
+    spec.mouse.axisY = are.MiniGame.Mouse.AxisY <= 3 ? are.MiniGame.Mouse.AxisY : 0;
     spec.mouse.flipAxisX = are.MiniGame.Mouse.FlipAxisX != 0;
     spec.mouse.flipAxisY = are.MiniGame.Mouse.FlipAxisY != 0;
 
@@ -144,6 +183,7 @@ std::optional<MinigameSpec> parseMinigameSpec(const resource::generated::ARE &ar
     spec.player.minimumSpeed = src.Minimum_Speed;
     spec.player.maximumSpeed = src.Maximum_Speed;
     spec.player.accelSecs = src.Accel_Secs;
+    spec.player.accelPerSecond = minigameAccelerationPerSecond(src.Minimum_Speed, src.Maximum_Speed, src.Accel_Secs);
     spec.player.sphereRadius = src.Sphere_Radius;
     spec.player.hitPoints = src.Hit_Points;
     spec.player.maxHitPoints = src.Max_HPs;
@@ -162,17 +202,7 @@ std::optional<MinigameSpec> parseMinigameSpec(const resource::generated::ARE &ar
     spec.player.tunnelZPos = src.TunnelZPos;
     spec.player.tunnelZNeg = src.TunnelZNeg;
     spec.player.tunnelInfinite = src.TunnelInfinite;
-    spec.player.scripts.onCreate = src.Scripts.OnCreate;
-    spec.player.scripts.onDeath = src.Scripts.OnDeath;
-    spec.player.scripts.onTrackLoop = src.Scripts.OnTrackLoop;
-    spec.player.scripts.onDamage = src.Scripts.OnDamage;
-    spec.player.scripts.onAccelerate = src.Scripts.OnAccelerate;
-    spec.player.scripts.onHeartbeat = src.Scripts.OnHeartbeat;
-    spec.player.scripts.onFire = src.Scripts.OnFire;
-    spec.player.scripts.onHitBullet = src.Scripts.OnHitBullet;
-    spec.player.scripts.onHitFollower = src.Scripts.OnHitFollower;
-    spec.player.scripts.onHitObstacle = src.Scripts.OnHitObstacle;
-    spec.player.slots = parseFollowerSlots(src.Scripts);
+    spec.player.scripts = parseFollowerScripts(src.Scripts);
     spec.player.models = parseModels(src.Models);
     for (const auto &b : src.Gun_Banks) {
         MinigameGunBankSpec bank;
@@ -203,13 +233,8 @@ std::optional<MinigameSpec> parseMinigameSpec(const resource::generated::ARE &ar
         enemy.trigger = e.Trigger != 0;
         enemy.sounds.death = e.Sounds.Death;
         enemy.sounds.engine = e.Sounds.Engine;
-        enemy.scripts.onCreate = e.Scripts.OnCreate;
-        enemy.scripts.onDeath = e.Scripts.OnDeath;
-        enemy.scripts.onDamage = e.Scripts.OnDamage;
-        enemy.scripts.onHeartbeat = e.Scripts.OnHeartbeat;
-        enemy.scripts.onTrackLoop = e.Scripts.OnTrackLoop;
+        enemy.scripts = parseFollowerScripts(e.Scripts);
         enemy.onCreate = e.Scripts.OnCreate;
-        enemy.slots = parseFollowerSlots(e.Scripts);
         enemy.models = parseModels(e.Models);
         for (const auto &b : e.Gun_Banks) {
             MinigameGunBankSpec bank;
@@ -230,24 +255,42 @@ std::optional<MinigameSpec> parseMinigameSpec(const resource::generated::ARE &ar
     for (const auto &o : are.MiniGame.Obstacles) {
         MinigameObstacleSpec obs;
         obs.name = o.Name;
-        obs.onCreate = o.Scripts.OnCreate;
-        obs.slots[static_cast<size_t>(MiniGameSlot::OnCreate)] = o.Scripts.OnCreate;
-        obs.slots[static_cast<size_t>(MiniGameSlot::OnHitBullet)] = o.Scripts.OnHitBullet;
-        obs.slots[static_cast<size_t>(MiniGameSlot::OnHitFollower)] = o.Scripts.OnHitFollower;
-        obs.slots[static_cast<size_t>(MiniGameSlot::OnAnimEvent)] = o.Scripts.OnAnimEvent;
-        obs.slots[static_cast<size_t>(MiniGameSlot::OnHeartbeat)] = o.Scripts.OnHeartbeat;
+        obs.scripts.onCreate = o.Scripts.OnCreate;
+        obs.scripts.onHitBullet = o.Scripts.OnHitBullet;
+        obs.scripts.onHitFollower = o.Scripts.OnHitFollower;
+        obs.scripts.onAnimEvent = o.Scripts.OnAnimEvent;
+        obs.scripts.onHeartbeat = o.Scripts.OnHeartbeat;
         spec.obstacles.push_back(std::move(obs));
     }
 
     return spec;
 }
 
-// Tracks
+MinigameTrack::MinigameTrack(glm::mat4 base,
+                             glm::vec3 restPosition,
+                             glm::quat restOrientation,
+                             graphics::KeyframeTrack<glm::vec3> positions,
+                             graphics::KeyframeTrack<glm::quat> orientations,
+                             float length) :
+    _base(base),
+    _restPosition(restPosition),
+    _restOrientation(restOrientation),
+    _positions(std::move(positions)),
+    _orientations(std::move(orientations)),
+    _length(length) {
+    _positions.update();
+    _orientations.update();
+}
+
+MinigameTrack MinigameTrack::fixed(const glm::vec3 &position) {
+    return MinigameTrack(glm::translate(position), glm::vec3(0.0f), glm::quat(1.0f, 0.0f, 0.0f, 0.0f), {}, {}, 0.0f);
+}
 
 namespace {
 
 // glm::slerp calls the C library's acos and sin, which differ between
-// platforms; track hooks place the actors the collisions are tested against.
+// platforms; track hooks place the actors the collisions are tested against,
+// and a co-op race must step the same on every peer.
 glm::quat portableSlerp(const glm::quat &x, glm::quat y, float t) {
     float cosine = glm::dot(x, y);
     if (cosine < 0.0f) {
@@ -265,13 +308,10 @@ glm::quat portableSlerp(const glm::quat &x, glm::quat y, float t) {
     return glm::quat(a * x.w + b * y.w, a * x.x + b * y.x, a * x.y + b * y.y, a * x.z + b * y.z);
 }
 
-constexpr float kTrackRateDivisor = 100.0f; // speed 100 plays a track as authored
-constexpr float kDefaultSwoopMovementPerSec = 6.0f;
-constexpr float kTunnelWallTolerance = 0.01f;
-constexpr float kBumpClearance = 0.1f;
-
-template <class Key, class Value, class Mix>
-bool sampleKeys(const std::vector<Key> &keys, float time, Value &out, Mix mix) {
+// Linear sampling of a sorted keyframe track, with mix() between keys.
+template <class Value, class Mix>
+bool sampleKeys(const graphics::KeyframeTrack<Value> &track, float time, Value &out, Mix mix) {
+    const auto &keys = track.keyframes();
     if (keys.empty()) {
         return false;
     }
@@ -283,7 +323,7 @@ bool sampleKeys(const std::vector<Key> &keys, float time, Value &out, Mix mix) {
         out = keys.back().value;
         return true;
     }
-    auto right = std::upper_bound(keys.begin(), keys.end(), time, [](float t, const Key &k) {
+    auto right = std::upper_bound(keys.begin(), keys.end(), time, [](float t, const auto &k) {
         return t < k.time;
     });
     auto left = right - 1;
@@ -295,79 +335,57 @@ bool sampleKeys(const std::vector<Key> &keys, float time, Value &out, Mix mix) {
 
 } // namespace
 
-MiniGameTrack::MiniGameTrack(glm::mat4 base,
-                             glm::vec3 restPosition,
-                             glm::quat restOrientation,
-                             std::vector<PositionKey> positions,
-                             std::vector<OrientationKey> orientations,
-                             float length) :
-    _base(base),
-    _restPosition(restPosition),
-    _restOrientation(restOrientation),
-    _positions(std::move(positions)),
-    _orientations(std::move(orientations)),
-    _length(length) {
-    std::stable_sort(_positions.begin(), _positions.end(), [](const auto &a, const auto &b) { return a.time < b.time; });
-    std::stable_sort(_orientations.begin(), _orientations.end(), [](const auto &a, const auto &b) { return a.time < b.time; });
-}
-
-MiniGameTrack MiniGameTrack::fixed(const glm::vec3 &position) {
-    return MiniGameTrack(glm::translate(position), glm::vec3(0.0f), glm::quat(1.0f, 0.0f, 0.0f, 0.0f), {}, {}, 0.0f);
-}
-
-glm::mat4 MiniGameTrack::hookAt(float time) const {
-    glm::vec3 delta(0.0f);
-    sampleKeys(_positions, time, delta, [](const glm::vec3 &a, const glm::vec3 &b, float f) {
-        return glm::mix(a, b, f);
-    });
+glm::mat4 MinigameTrack::hookAt(float time) const {
+    glm::vec3 offset(0.0f);
+    // Positions are plain arithmetic (linear or curved), the same everywhere.
+    _positions.valueAtTime(time, offset);
     glm::quat orientation(_restOrientation);
     sampleKeys(_orientations, time, orientation, [](const glm::quat &a, const glm::quat &b, float f) {
         return portableSlerp(a, b, f);
     });
-    return _base * glm::translate(_restPosition + delta) * glm::mat4_cast(orientation);
+    return _base * glm::translate(_restPosition + offset) * glm::mat4_cast(orientation);
 }
 
-MiniGameTrack buildMiniGameTrack(const graphics::Model *model, const glm::vec3 &placement) {
-    if (!model) {
-        return MiniGameTrack::fixed(placement);
-    }
-    auto hook = model->getNodeByNameRecursive("modelhook");
+std::optional<MinigameTrack> buildMinigameTrack(const graphics::Model &model, const glm::vec3 &placement) {
+    auto hook = model.getNodeByNameRecursive("modelhook");
     if (!hook) {
-        return MiniGameTrack::fixed(placement);
+        return std::nullopt;
     }
-    glm::mat4 base = glm::translate(placement);
+    glm::mat4 base(glm::translate(placement));
     if (hook->parent()) {
         base *= hook->parent()->absoluteTransform();
     }
-    std::vector<MiniGameTrack::PositionKey> positions;
-    std::vector<MiniGameTrack::OrientationKey> orientations;
+    graphics::KeyframeTrack<glm::vec3> positions;
+    graphics::KeyframeTrack<glm::quat> orientations;
     float length = 0.0f;
-    if (auto anim = model->getAnimation("track")) {
-        length = anim->length();
+    if (auto anim = model.getAnimation("track")) {
         if (auto animHook = anim->getNodeByName("modelhook")) {
+            length = anim->length();
             auto &vectors = animHook->vectorTracks();
-            auto pos = vectors.find(graphics::ControllerTypes::position);
-            if (pos != vectors.end()) {
-                for (const auto &kf : pos->second.keyframes()) {
-                    positions.push_back({kf.time, kf.value});
-                }
+            if (auto it = vectors.find(graphics::ControllerTypes::position); it != vectors.end()) {
+                positions = it->second;
             }
-            auto &quats = animHook->quaternionTracks();
-            auto ori = quats.find(graphics::ControllerTypes::orientation);
-            if (ori != quats.end()) {
-                for (const auto &kf : ori->second.keyframes()) {
-                    orientations.push_back({kf.time, kf.value});
-                }
+            auto &quaternions = animHook->quaternionTracks();
+            if (auto it = quaternions.find(graphics::ControllerTypes::orientation); it != quaternions.end()) {
+                orientations = it->second;
             }
         }
     }
-    return MiniGameTrack(base, hook->restPosition(), hook->restOrientation(),
+    return MinigameTrack(base, hook->restPosition(), hook->restOrientation(),
                          std::move(positions), std::move(orientations), length);
 }
 
+namespace {
+
+constexpr float kDefaultSwoopMovementPerSec = 6.0f;
+constexpr float kTunnelWallTolerance = 0.01f;
+constexpr float kBumpClearance = 0.1f;
+
+} // namespace
+
 // Geometry
 
-float miniGameSegmentDistance(const glm::vec3 &p0, const glm::vec3 &p1, const glm::vec3 &q0, const glm::vec3 &q1) {
+float minigameSegmentDistance(const glm::vec3 &p0, const glm::vec3 &p1, const glm::vec3 &q0, const glm::vec3 &q1) {
     glm::vec3 d1 = p1 - p0;
     glm::vec3 d2 = q1 - q0;
     glm::vec3 r = p0 - q0;
@@ -403,7 +421,7 @@ float miniGameSegmentDistance(const glm::vec3 &p0, const glm::vec3 &p1, const gl
     return glm::length((p0 + d1 * s) - (q0 + d2 * t));
 }
 
-bool miniGameSegmentHitsBox2D(const glm::vec3 &p0, const glm::vec3 &p1, const glm::vec3 &boxMin, const glm::vec3 &boxMax) {
+bool minigameSegmentHitsBox2D(const glm::vec3 &p0, const glm::vec3 &p1, const glm::vec3 &boxMin, const glm::vec3 &boxMax) {
     float tmin = 0.0f;
     float tmax = 1.0f;
     for (int axis = 0; axis < 2; ++axis) {
@@ -429,6 +447,28 @@ bool miniGameSegmentHitsBox2D(const glm::vec3 &p0, const glm::vec3 &p1, const gl
     return true;
 }
 
+float minigameCurveDrift(const glm::mat4 &previousHook, const glm::mat4 &hook, float dt) {
+    if (dt <= 0.0f) {
+        return 0.0f;
+    }
+    // The hook's X axis is the steering axis and its Z axis is up: the turn
+    // is the angle the X axis swept about Z. A left turn is positive, and
+    // its outside is +X.
+    glm::vec3 x0 = glm::vec3(previousHook[0]);
+    glm::vec3 x1 = glm::vec3(hook[0]);
+    glm::vec3 up = glm::vec3(hook[2]);
+    if (glm::length(x0) < 1e-6f || glm::length(x1) < 1e-6f || glm::length(up) < 1e-6f) {
+        return 0.0f;
+    }
+    x0 = glm::normalize(x0);
+    x1 = glm::normalize(x1);
+    up = glm::normalize(up);
+    // The C library's atan2 differs between platforms (co-op determinism).
+    float turn = portable::atan2f(glm::dot(glm::cross(x0, x1), up), glm::dot(x0, x1));
+    float forward = glm::length(glm::vec3(hook[3]) - glm::vec3(previousHook[3])) / dt;
+    return kMinigameCurveDrift * forward * turn / dt;
+}
+
 int pazaakCardIndexForModelVariation(int modelVariation, bool tsl) {
     if (modelVariation >= 1 && modelVariation <= 18) {
         return (modelVariation + 11) % 18;
@@ -452,11 +492,16 @@ int pazaakCardIndexForModelVariation(int modelVariation, bool tsl) {
     }
 }
 
+void setMinigameShiftKey(MinigameInput &input, bool held, bool tsl) {
+    input.fire = held && !tsl;
+    input.accelerate = held && tsl;
+}
+
 // Session
 
-void MiniGameSession::load(const MinigameSpec &spec,
-                           MiniGameTrack playerTrack,
-                           std::vector<MiniGameTrack> enemyTracks,
+void MinigameSession::load(const MinigameSpec &spec,
+                           MinigameTrack playerTrack,
+                           std::vector<MinigameTrack> enemyTracks,
                            std::vector<ObstaclePlacement> obstacles) {
     _actors.clear();
     _enemyList.clear();
@@ -466,8 +511,13 @@ void MiniGameSession::load(const MinigameSpec &spec,
     _scriptsRun = 0;
     _started = false;
     _speedHeld = false;
+    _fireHeld = false;
+    _accelerateHeld = false;
+    _brakeHeld = false;
     _lateralVelocity = glm::vec3(0.0f);
     _previousInput = glm::vec3(0.0f);
+    _lean = 0.0f;
+    _jumpSpeed = 0.0f;
 
     _type = spec.type;
     _lateralAccel = spec.lateralAccel;
@@ -482,7 +532,7 @@ void MiniGameSession::load(const MinigameSpec &spec,
     _speedBlur = false;
     _speedBlurRatio = 0.0f;
 
-    auto applyFollower = [](MiniGameActor &actor,
+    auto applyFollower = [](MinigameActor &actor,
                             uint32_t hitPoints,
                             uint32_t maxHitPoints,
                             float sphereRadius,
@@ -507,11 +557,11 @@ void MiniGameSession::load(const MinigameSpec &spec,
     };
 
     // Player
-    MiniGameActor player;
-    player.kind = MiniGameActorKind::Player;
+    MinigameActor player;
+    player.kind = MinigameActorKind::Player;
     player.models = spec.player.models;
     player.name = spec.player.models.empty() ? std::string() : spec.player.models.front().resRef;
-    player.scripts = spec.player.slots;
+    player.scripts = minigameScripts(spec.player.scripts);
     player.sounds = spec.player.sounds;
     applyFollower(player, spec.player.hitPoints, spec.player.maxHitPoints, spec.player.sphereRadius,
                   spec.player.invincePeriod, spec.player.bumpDamage, spec.player.numLoops);
@@ -526,14 +576,7 @@ void MiniGameSession::load(const MinigameSpec &spec,
     if (spec.player.maximumSpeed >= 0.0f) {
         _maxSpeed = spec.player.maximumSpeed;
     }
-    float accelSecs = spec.player.accelSecs;
-    if (accelSecs == 0.0f) {
-        _accelPerSecond = _maxSpeed - _minSpeed;
-    } else if (accelSecs < 0.0f) {
-        _accelPerSecond = -1.0f;
-    } else {
-        _accelPerSecond = (_maxSpeed - _minSpeed) / accelSecs;
-    }
+    _accelPerSecond = spec.player.accelPerSecond;
     _tunnelPos = glm::vec3(spec.player.tunnelXPos, spec.player.tunnelYPos, spec.player.tunnelZPos);
     _tunnelNeg = glm::vec3(spec.player.tunnelXNeg, spec.player.tunnelYNeg, spec.player.tunnelZNeg);
     _tunnelInfinite = spec.player.tunnelInfinite;
@@ -544,12 +587,12 @@ void MiniGameSession::load(const MinigameSpec &spec,
     // Enemies
     for (size_t i = 0; i < spec.enemies.size(); ++i) {
         const auto &enemySpec = spec.enemies[i];
-        MiniGameActor enemy;
-        enemy.kind = MiniGameActorKind::Enemy;
+        MinigameActor enemy;
+        enemy.kind = MinigameActorKind::Enemy;
         enemy.specIndex = i;
         enemy.models = enemySpec.models;
         enemy.name = enemySpec.models.empty() ? enemySpec.trackResRef : enemySpec.models.front().resRef;
-        enemy.scripts = enemySpec.slots;
+        enemy.scripts = minigameScripts(enemySpec.scripts);
         enemy.sounds = enemySpec.sounds;
         enemy.trigger = enemySpec.trigger;
         applyFollower(enemy, enemySpec.hitPoints, enemySpec.maxHitPoints, enemySpec.sphereRadius,
@@ -567,14 +610,14 @@ void MiniGameSession::load(const MinigameSpec &spec,
     // Obstacles
     for (size_t i = 0; i < obstacles.size(); ++i) {
         auto &placement = obstacles[i];
-        MiniGameActor obstacle;
-        obstacle.kind = MiniGameActorKind::Obstacle;
+        MinigameActor obstacle;
+        obstacle.kind = MinigameActorKind::Obstacle;
         obstacle.specIndex = i;
         obstacle.name = placement.name;
         if (i < spec.obstacles.size()) {
-            obstacle.scripts = spec.obstacles[i].slots;
+            obstacle.scripts = minigameScripts(spec.obstacles[i].scripts);
         }
-        obstacle.track = MiniGameTrack::fixed(placement.position);
+        obstacle.track = MinigameTrack::fixed(placement.position);
         obstacle.hasHitbump = placement.hasHitbump;
         obstacle.hitbumpMin = placement.hitbumpMin;
         obstacle.hitbumpMax = placement.hitbumpMax;
@@ -588,7 +631,7 @@ void MiniGameSession::load(const MinigameSpec &spec,
     }
 }
 
-void MiniGameSession::start() {
+void MinigameSession::start() {
     if (_started || _actors.empty()) {
         return;
     }
@@ -600,11 +643,11 @@ void MiniGameSession::start() {
     order.insert(order.end(), _enemyList.begin(), _enemyList.end());
     order.insert(order.end(), _obstacleList.begin(), _obstacleList.end());
     for (size_t index : order) {
-        runScriptSlot(_actors[index], MiniGameSlot::OnCreate);
+        runScriptSlot(_actors[index], MinigameSlot::OnCreate);
     }
 }
 
-bool MiniGameSession::runScriptSlot(MiniGameActor &actor, MiniGameSlot slot) {
+bool MinigameSession::runScriptSlot(MinigameActor &actor, MinigameSlot slot) {
     // Every slot runs from here: OnCreate OnHitBullet OnHitFollower
     // OnAnimEvent OnHeartbeat OnDamage OnDeath OnFire OnHitObstacle
     // OnTrackLoop OnAccelerate OnBrake OnHitWorld.
@@ -619,7 +662,7 @@ bool MiniGameSession::runScriptSlot(MiniGameActor &actor, MiniGameSlot slot) {
     return true;
 }
 
-void MiniGameSession::update(float dt, const MiniGameInput &input) {
+void MinigameSession::update(float dt, const MinigameInput &input) {
     if (_actors.empty() || dt <= 0.0f) {
         return;
     }
@@ -627,8 +670,26 @@ void MiniGameSession::update(float dt, const MiniGameInput &input) {
     _elapsed += dt;
 
     auto &playerActor = _actors.front();
+    // A press of accelerate or brake runs the player's slot once; holding the
+    // key does not run it again.
+    bool accelerate = input.accelerate && !_accelerateHeld;
+    bool brake = input.brake && !_brakeHeld;
+    _accelerateHeld = input.accelerate;
+    _brakeHeld = input.brake;
+    if (!playerActor.dead && accelerate) {
+        runScriptSlot(playerActor, MinigameSlot::OnAccelerate);
+    }
+    if (!playerActor.dead && brake) {
+        runScriptSlot(playerActor, MinigameSlot::OnBrake);
+    }
     if (!playerActor.dead) {
         updatePlayerMotion(dt, input);
+    }
+    if (_type == MinigameType::SwoopRace) {
+        // A wrecked bike lets go of the steering, and a TSL race without
+        // lateral acceleration has no lean to follow it.
+        bool leans = !playerActor.dead && !(_tsl && _lateralAccel == 0.0f);
+        updateLean(dt, leans ? input.steer : 0.0f);
     }
 
     // Object updates: the player and every listed enemy run their heartbeat
@@ -649,10 +710,16 @@ void MiniGameSession::update(float dt, const MiniGameInput &input) {
     }
     std::vector<size_t> obstacles(_obstacleList);
     for (size_t index : obstacles) {
-        runScriptSlot(_actors[index], MiniGameSlot::OnHeartbeat);
+        runScriptSlot(_actors[index], MinigameSlot::OnHeartbeat);
     }
 
-    updatePlayerGuns(dt, input.fire);
+    // The swoop's shoot key is not repeatable: a press fires once, and holding
+    // the key does not fire again on every gun cooldown. The turret (which
+    // runs on this session in the fork) keeps firing while fire is held, at
+    // each gun's rate.
+    bool fire = _type == MinigameType::Turret ? input.fire : input.fire && !_fireHeld;
+    _fireHeld = input.fire;
+    updatePlayerGuns(dt, fire);
 
     if (!_actors.front().dead) {
         collideObstacles();
@@ -662,14 +729,24 @@ void MiniGameSession::update(float dt, const MiniGameInput &input) {
     }
 }
 
-void MiniGameSession::updateFollower(MiniGameActor &actor, float dt) {
-    runScriptSlot(actor, MiniGameSlot::OnHeartbeat);
+void MinigameSession::updateLean(float dt, float steer) {
+    float target = glm::clamp(steer, -1.0f, 1.0f);
+    // Steering the other way starts from level on the new side.
+    if (target * _lean < 0.0f) {
+        _lean = 0.0f;
+    }
+    float step = dt / kMinigameLeanTime;
+    _lean = target > _lean ? glm::min(_lean + step, target) : glm::max(_lean - step, target);
+}
+
+void MinigameSession::updateFollower(MinigameActor &actor, float dt) {
+    runScriptSlot(actor, MinigameSlot::OnHeartbeat);
     if (actor.invulnerableTime > 0.0f) {
         actor.invulnerableTime = glm::max(0.0f, actor.invulnerableTime - dt);
     }
 }
 
-void MiniGameSession::updatePlayerMotion(float dt, const MiniGameInput &input) {
+void MinigameSession::updatePlayerMotion(float dt, const MinigameInput &input) {
     auto &p = _actors.front();
     p.previousPosition = p.position;
 
@@ -685,54 +762,97 @@ void MiniGameSession::updatePlayerMotion(float dt, const MiniGameInput &input) {
     }
     _speedHeld = false;
 
-    // Lateral steering (translation minigames). The turret reports its aim
-    // through setPlayerAim instead.
-    if (_type == MinigameType::SwoopRace) {
-        glm::vec3 in(glm::clamp(input.steer, -1.0f, 1.0f), 0.0f, 0.0f);
-        glm::vec3 delta(0.0f);
-        float top = _movementPerSec;
-        if (_useInertia && top > 0.0f) {
-            // dv/dt = L * u - (L / M) * v, the input blended from the previous
-            // update's to this one's; 4th-order Runge-Kutta.
-            float L = _lateralAccel;
-            float damping = L / top;
-            glm::vec3 u0 = _previousInput;
-            glm::vec3 um = (_previousInput + in) * 0.5f;
-            glm::vec3 u1 = in;
-            glm::vec3 v = _lateralVelocity;
-            auto accel = [&](const glm::vec3 &vel, const glm::vec3 &u) {
-                return L * u - damping * vel;
-            };
-            glm::vec3 k1v = accel(v, u0);
-            glm::vec3 k1x = v;
-            glm::vec3 k2v = accel(v + 0.5f * dt * k1v, um);
-            glm::vec3 k2x = v + 0.5f * dt * k1v;
-            glm::vec3 k3v = accel(v + 0.5f * dt * k2v, um);
-            glm::vec3 k3x = v + 0.5f * dt * k2v;
-            glm::vec3 k4v = accel(v + dt * k3v, u1);
-            glm::vec3 k4x = v + dt * k3v;
-            _lateralVelocity = v + (dt / 6.0f) * (k1v + 2.0f * k2v + 2.0f * k3v + k4v);
-            delta = (dt / 6.0f) * (k1x + 2.0f * k2x + 2.0f * k3x + k4x);
-        } else {
-            _lateralVelocity = in * top;
-            delta = _lateralVelocity * dt;
-        }
-        _previousInput = in;
-
-        glm::vec3 unclamped = _offset + delta;
-        glm::vec3 clamped = unclamped;
-        clampOffset(clamped);
-        if (glm::abs(unclamped.x - clamped.x) > kTunnelWallTolerance) {
-            _lateralVelocity = glm::vec3(0.0f);
-        }
-        _offset = clamped;
-    }
-
+    // The track moves first: the steering reads how it turned this update.
+    glm::mat4 previousHook = p.hook;
+    float previousTrackTime = p.trackTime;
     advanceTrack(p, dt);
+    if (_type == MinigameType::SwoopRace) {
+        float drift = 0.0f;
+        // A track that looped this update jumped back to its start: no curve.
+        if (_useInertia && p.trackTime >= previousTrackTime) {
+            drift = minigameCurveDrift(previousHook, p.track.hookAt(p.trackTime), dt);
+        }
+        steerPlayer(dt, input, drift);
+        updateJump(dt);
+    }
     placeActor(p);
 }
 
-void MiniGameSession::clampOffset(glm::vec3 &offset) const {
+void MinigameSession::steerPlayer(float dt, const MinigameInput &input, float drift) {
+    // The lateral speed follows the steering through a lag:
+    //   dv/dt = L * u - (L / M) * v + drift
+    // with L the lateral acceleration, M the top lateral speed (MovementPerSec)
+    // and u the steering, blended from the previous update's to this one's.
+    // At full steering the speed settles at M, in a time of about M / L. The
+    // drift is the outward push of a curve (UseInertia). On TSL, a bike
+    // that is not steered damps its lateral speed at a fixed rate instead and
+    // stays where it is, and steering against a fast slide brakes it. 4th-order Runge-Kutta.
+    glm::vec3 in(glm::clamp(input.steer, -1.0f, 1.0f), 0.0f, 0.0f);
+    float top = _movementPerSec;
+    glm::vec3 delta(0.0f);
+    if (top > 0.0f) {
+        float L = _lateralAccel;
+        bool idle = _tsl && in.x == 0.0f;
+        float damping = idle ? kMinigameIdleDamping : L / top;
+        glm::vec3 u0 = _previousInput;
+        glm::vec3 um = (_previousInput + in) * 0.5f;
+        glm::vec3 u1 = in;
+        glm::vec3 v = _lateralVelocity;
+        if (_tsl && in.x * v.x < 0.0f && glm::abs(v.x) > kMinigameSlideBrakeShare * top) {
+            v.x *= portable::expf(-kMinigameSlideBrakeRate * dt);
+        }
+        auto accel = [&](const glm::vec3 &vel, const glm::vec3 &u) {
+            glm::vec3 a = L * u - damping * vel;
+            a.x += drift;
+            return a;
+        };
+        glm::vec3 k1v = accel(v, u0);
+        glm::vec3 k1x = v;
+        glm::vec3 k2v = accel(v + 0.5f * dt * k1v, um);
+        glm::vec3 k2x = v + 0.5f * dt * k1v;
+        glm::vec3 k3v = accel(v + 0.5f * dt * k2v, um);
+        glm::vec3 k3x = v + 0.5f * dt * k2v;
+        glm::vec3 k4v = accel(v + dt * k3v, u1);
+        glm::vec3 k4x = v + dt * k3v;
+        _lateralVelocity = v + (dt / 6.0f) * (k1v + 2.0f * k2v + 2.0f * k3v + k4v);
+        delta = (dt / 6.0f) * (k1x + 2.0f * k2x + 2.0f * k3x + k4x);
+    } else {
+        _lateralVelocity = glm::vec3(0.0f);
+    }
+    _previousInput = in;
+
+    glm::vec3 unclamped = _offset + delta;
+    glm::vec3 clamped = unclamped;
+    clampOffset(clamped);
+    if (glm::abs(unclamped.x - clamped.x) > kTunnelWallTolerance) {
+        _lateralVelocity = glm::vec3(0.0f);
+    }
+    _offset = clamped;
+}
+
+void MinigameSession::updateJump(float dt) {
+    // A jump (TSL): the vertical speed lifts the bike off the track and
+    // gravity brings it back. The tunnel's Z limit is the ceiling: the bike
+    // stops rising there. It lands at its starting height.
+    if (_jumpSpeed == 0.0f && _offset.z <= _startOffset.z) {
+        return;
+    }
+    glm::vec3 lifted = _offset;
+    lifted.z += _jumpSpeed * dt;
+    _jumpSpeed -= kMinigameGravity * dt;
+    glm::vec3 held = lifted;
+    clampOffset(held);
+    if (held.z < lifted.z - kTunnelWallTolerance) {
+        _jumpSpeed = glm::min(_jumpSpeed, 0.0f);
+    }
+    if (held.z <= _startOffset.z) {
+        held.z = _startOffset.z;
+        _jumpSpeed = 0.0f;
+    }
+    _offset.z = held.z;
+}
+
+void MinigameSession::clampOffset(glm::vec3 &offset) const {
     for (int axis = 0; axis < 3; ++axis) {
         if (_tunnelInfinite[axis] == 0.0f) {
             float hi = _startOffset[axis] + _tunnelPos[axis];
@@ -752,7 +872,7 @@ void MiniGameSession::clampOffset(glm::vec3 &offset) const {
     }
 }
 
-void MiniGameSession::advanceTrack(MiniGameActor &actor, float dt) {
+void MinigameSession::advanceTrack(MinigameActor &actor, float dt) {
     if (actor.drivenExternally || !actor.trackRunning) {
         return;
     }
@@ -760,7 +880,7 @@ void MiniGameSession::advanceTrack(MiniGameActor &actor, float dt) {
     if (length <= 0.0f) {
         return;
     }
-    actor.trackTime += dt * actor.speed / kTrackRateDivisor;
+    actor.trackTime += dt * actor.speed / kMinigameTrackRateDivisor;
     while (actor.trackTime >= length) {
         if (actor.numLoops < 0) {
             actor.trackTime -= length;
@@ -771,58 +891,58 @@ void MiniGameSession::advanceTrack(MiniGameActor &actor, float dt) {
             actor.trackTime = length;
             break;
         }
-        runScriptSlot(actor, MiniGameSlot::OnTrackLoop);
+        runScriptSlot(actor, MinigameSlot::OnTrackLoop);
     }
     while (actor.trackTime < 0.0f) {
         actor.trackTime += length;
     }
 }
 
-void MiniGameSession::placeActor(MiniGameActor &actor) {
+void MinigameSession::placeActor(MinigameActor &actor) {
     if (actor.drivenExternally) {
         return;
     }
     actor.hook = actor.track.hookAt(actor.trackTime);
-    if (actor.kind == MiniGameActorKind::Player && _type == MinigameType::SwoopRace) {
+    if (actor.kind == MinigameActorKind::Player && _type == MinigameType::SwoopRace) {
         actor.position = glm::vec3(actor.hook * glm::vec4(_offset, 1.0f));
     } else {
         actor.position = glm::vec3(actor.hook[3]);
     }
 }
 
-void MiniGameSession::setActorPosition(MiniGameActor &actor, const glm::vec3 &position, const glm::quat &orientation) {
+void MinigameSession::setActorPosition(MinigameActor &actor, const glm::vec3 &position, const glm::quat &orientation) {
     actor.drivenExternally = true;
     actor.previousPosition = actor.position;
     actor.position = position;
     actor.hook = glm::translate(position) * glm::mat4_cast(orientation);
 }
 
-void MiniGameSession::updatePlayerGuns(float dt, bool fire) {
+void MinigameSession::updatePlayerGuns(float dt, bool press) {
     auto &p = _actors.front();
     for (size_t i = 0; i < p.gunBanks.size(); ++i) {
         auto &bank = p.gunBanks[i];
         if (bank.cooldown > 0.0f) {
             bank.cooldown = glm::max(0.0f, bank.cooldown - dt);
         }
-        if (!fire || p.dead || bank.cooldown > 0.0f) {
+        if (!press || p.dead || bank.cooldown > 0.0f) {
             continue;
         }
         bank.cooldown = bank.spec.bullet.rateOfFire;
-        _host.onMiniGameGunFired(p, i);
+        _host.onMinigameGunFired(p, i);
         gunFired(p, i);
     }
 }
 
-void MiniGameSession::gunFired(MiniGameActor &actor, size_t bankIndex) {
+void MinigameSession::gunFired(MinigameActor &actor, size_t bankIndex) {
     if (bankIndex < actor.gunBanks.size()) {
         const auto &bullet = actor.gunBanks[bankIndex].spec.bullet;
         actor.lastBulletFiredDamage = static_cast<int>(bullet.damage);
         actor.lastBulletFiredTarget = static_cast<int>(bullet.targetType);
     }
-    runScriptSlot(actor, MiniGameSlot::OnFire);
+    runScriptSlot(actor, MinigameSlot::OnFire);
 }
 
-void MiniGameSession::collideObstacles() {
+void MinigameSession::collideObstacles() {
     auto &p = _actors.front();
     std::vector<size_t> obstacles(_obstacleList);
     for (size_t index : obstacles) {
@@ -830,16 +950,36 @@ void MiniGameSession::collideObstacles() {
         if (!o.hasHitbump) {
             continue;
         }
+        // A hitbump that starts above the bike is a roof or an arch over the
+        // track (the TSL courses have them): the bike passes under it. A bike
+        // in the air above a hitbump passes over it.
+        bool airborne = _offset.z > _startOffset.z;
+        if (_type == MinigameType::SwoopRace &&
+            (o.hitbumpMin.z > p.position.z || (airborne && o.hitbumpMax.z < p.position.z))) {
+            continue;
+        }
         // A hit is the bike's movement this update entering the hitbump.
         bool wasInside = p.previousPosition.x >= o.hitbumpMin.x && p.previousPosition.x <= o.hitbumpMax.x &&
                          p.previousPosition.y >= o.hitbumpMin.y && p.previousPosition.y <= o.hitbumpMax.y;
-        if (wasInside || !miniGameSegmentHitsBox2D(p.previousPosition, p.position, o.hitbumpMin, o.hitbumpMax)) {
+        if (wasInside || !minigameSegmentHitsBox2D(p.previousPosition, p.position, o.hitbumpMin, o.hitbumpMax)) {
             continue;
         }
         p.lastObstacleHit = o.objectId;
         o.lastFollowerHit = p.objectId;
-        if (!runScriptSlot(o, MiniGameSlot::OnHitFollower) && !runScriptSlot(p, MiniGameSlot::OnHitObstacle)) {
-            defaultObstacleHit(p);
+        if (_tsl) {
+            // TSL: the obstacle's OnHitFollower, else the bike's OnHitObstacle.
+            if (!runScriptSlot(o, MinigameSlot::OnHitFollower) && !runScriptSlot(p, MinigameSlot::OnHitObstacle)) {
+                defaultObstacleHit(p);
+            }
+        } else {
+            // KotOR: the bike's OnHitObstacle (or the default) and the
+            // obstacle's OnHitFollower both run.
+            if (!runScriptSlot(p, MinigameSlot::OnHitObstacle)) {
+                defaultObstacleHit(p);
+            }
+            if (!p.dead) {
+                runScriptSlot(o, MinigameSlot::OnHitFollower);
+            }
         }
         if (p.dead) {
             return;
@@ -847,15 +987,12 @@ void MiniGameSession::collideObstacles() {
     }
 }
 
-void MiniGameSession::defaultObstacleHit(MiniGameActor &follower) {
-    // A swoop bike shrugs an obstacle off by default; anything else dies.
-    if (_type == MinigameType::SwoopRace) {
-        return;
-    }
+void MinigameSession::defaultObstacleHit(MinigameActor &follower) {
+    // An obstacle wrecks what hits it, a swoop bike included.
     kill(follower);
 }
 
-void MiniGameSession::collideFollowers() {
+void MinigameSession::collideFollowers() {
     auto &p = _actors.front();
     std::vector<size_t> enemies(_enemyList);
     glm::vec3 push(0.0f);
@@ -866,7 +1003,7 @@ void MiniGameSession::collideFollowers() {
         if (e.dead || !(e.trigger || _doBumping)) {
             continue;
         }
-        float distance = miniGameSegmentDistance(p.previousPosition, p.position, e.previousPosition, e.position);
+        float distance = minigameSegmentDistance(p.previousPosition, p.position, e.previousPosition, e.position);
         float reach = p.sphereRadius + e.sphereRadius;
         if (distance >= reach) {
             continue;
@@ -885,9 +1022,9 @@ void MiniGameSession::collideFollowers() {
             bump = glm::max(bump, e.bumpDamage);
         }
         p.lastFollowerHit = e.objectId;
-        runScriptSlot(p, MiniGameSlot::OnHitFollower);
+        runScriptSlot(p, MinigameSlot::OnHitFollower);
         e.lastFollowerHit = p.objectId;
-        runScriptSlot(e, MiniGameSlot::OnHitFollower);
+        runScriptSlot(e, MinigameSlot::OnHitFollower);
         ++contacts;
         if (p.dead) {
             return;
@@ -910,17 +1047,17 @@ void MiniGameSession::collideFollowers() {
     }
 }
 
-void MiniGameSession::changeHitPoints(MiniGameActor &actor, int delta) {
+void MinigameSession::changeHitPoints(MinigameActor &actor, int delta) {
     if (!actor.follower()) {
         return;
     }
     actor.lastHPChange = delta;
-    if (!runScriptSlot(actor, MiniGameSlot::OnDamage)) {
+    if (!runScriptSlot(actor, MinigameSlot::OnDamage)) {
         defaultDamage(actor);
     }
 }
 
-void MiniGameSession::defaultDamage(MiniGameActor &actor) {
+void MinigameSession::defaultDamage(MinigameActor &actor) {
     if (!actor.follower()) {
         return;
     }
@@ -937,28 +1074,34 @@ void MiniGameSession::defaultDamage(MiniGameActor &actor) {
     }
 }
 
-void MiniGameSession::kill(MiniGameActor &actor) {
+void MinigameSession::kill(MinigameActor &actor) {
     if (actor.dead) {
         return;
     }
     actor.dead = true;
-    if (!runScriptSlot(actor, MiniGameSlot::OnDeath)) {
+    if (!runScriptSlot(actor, MinigameSlot::OnDeath)) {
         defaultDeath(actor);
     }
 }
 
-void MiniGameSession::defaultDeath(MiniGameActor &actor) {
+void MinigameSession::defaultDeath(MinigameActor &actor) {
     actor.dead = true;
     actor.trackRunning = false;
     if (!actor.sounds.death.empty()) {
-        _host.playMiniGameSound(actor.sounds.death, actor.position);
+        _host.playMinigameSound(actor.sounds.death, actor.position);
     }
-    _host.onMiniGameActorDied(actor);
+    _host.onMinigameActorDied(actor);
     actor.gunBanks.clear();
     unlist(actor);
 }
 
-void MiniGameSession::unlist(MiniGameActor &actor) {
+void MinigameSession::destroy(MinigameActor &actor) {
+    actor.dead = true;
+    actor.trackRunning = false;
+    unlist(actor);
+}
+
+void MinigameSession::unlist(MinigameActor &actor) {
     size_t index = static_cast<size_t>(&actor - _actors.data());
     auto drop = [index](std::vector<size_t> &list) {
         list.erase(std::remove(list.begin(), list.end(), index), list.end());
@@ -968,43 +1111,43 @@ void MiniGameSession::unlist(MiniGameActor &actor) {
     actor.listed = false;
 }
 
-void MiniGameSession::bulletHit(MiniGameActor &target, int damage, int targetType, uint32_t shooter, const std::string &part) {
+void MinigameSession::bulletHit(MinigameActor &target, int damage, int targetType, uint32_t shooter, const std::string &part) {
     target.lastBulletHitDamage = damage;
     target.lastBulletHitTarget = targetType;
     target.lastBulletHitShooter = shooter;
     target.lastBulletHitPart = part;
-    if (!runScriptSlot(target, MiniGameSlot::OnHitBullet)) {
+    if (!runScriptSlot(target, MinigameSlot::OnHitBullet)) {
         defaultBulletHit(target);
     }
 }
 
-void MiniGameSession::defaultBulletHit(MiniGameActor &target) {
+void MinigameSession::defaultBulletHit(MinigameActor &target) {
     if (target.follower()) {
         changeHitPoints(target, -target.lastBulletHitDamage);
     }
 }
 
-void MiniGameSession::playAnimation(MiniGameActor &actor, const std::string &name, bool looping, bool queue, bool overlay) {
-    _host.playMiniGameAnimation(actor, name, looping, queue, overlay);
+void MinigameSession::playAnimation(MinigameActor &actor, const std::string &name, bool looping, bool queue, bool overlay) {
+    _host.playMinigameAnimation(actor, name, looping, queue, overlay);
 }
 
-void MiniGameSession::removeAnimation(MiniGameActor &actor, const std::string &name) {
-    _host.removeMiniGameAnimation(actor, name);
+void MinigameSession::removeAnimation(MinigameActor &actor, const std::string &name) {
+    _host.removeMinigameAnimation(actor, name);
 }
 
-void MiniGameSession::setPlayerSpeed(float speed) {
+void MinigameSession::setPlayerSpeed(float speed) {
     if (!_actors.empty()) {
         _actors.front().speed = speed;
     }
 }
 
-void MiniGameSession::setPlayerMaxSpeed(float speed) {
+void MinigameSession::setPlayerMaxSpeed(float speed) {
     if (speed >= 0.0f) {
         _maxSpeed = speed;
     }
 }
 
-void MiniGameSession::setPlayerOffset(const glm::vec3 &offset) {
+void MinigameSession::setPlayerOffset(const glm::vec3 &offset) {
     _offset = offset;
     clampOffset(_offset);
     if (!_actors.empty()) {
@@ -1012,18 +1155,18 @@ void MiniGameSession::setPlayerOffset(const glm::vec3 &offset) {
     }
 }
 
-void MiniGameSession::setPlayerOrigin(const glm::vec3 &origin) {
+void MinigameSession::setPlayerOrigin(const glm::vec3 &origin) {
     _startOffset = origin;
     if (!_started) {
         _offset = origin;
     }
 }
 
-float MiniGameSession::playerSpeed() const {
+float MinigameSession::playerSpeed() const {
     return _actors.empty() ? 0.0f : _actors.front().speed;
 }
 
-MiniGameActor *MiniGameSession::actorByObjectId(uint32_t id) {
+MinigameActor *MinigameSession::actorByObjectId(uint32_t id) {
     for (auto &actor : _actors) {
         if (actor.objectId == id) {
             return &actor;
@@ -1032,29 +1175,29 @@ MiniGameActor *MiniGameSession::actorByObjectId(uint32_t id) {
     return nullptr;
 }
 
-MiniGameActor *MiniGameSession::player() {
+MinigameActor *MinigameSession::player() {
     return _actors.empty() ? nullptr : &_actors.front();
 }
 
-const MiniGameActor *MiniGameSession::player() const {
+const MinigameActor *MinigameSession::player() const {
     return _actors.empty() ? nullptr : &_actors.front();
 }
 
-MiniGameActor *MiniGameSession::enemy(int index) {
+MinigameActor *MinigameSession::enemy(int index) {
     if (index < 0 || index >= static_cast<int>(_enemyList.size())) {
         return nullptr;
     }
     return &_actors[_enemyList[index]];
 }
 
-MiniGameActor *MiniGameSession::obstacle(int index) {
+MinigameActor *MinigameSession::obstacle(int index) {
     if (index < 0 || index >= static_cast<int>(_obstacleList.size())) {
         return nullptr;
     }
     return &_actors[_obstacleList[index]];
 }
 
-MiniGameActor *MiniGameSession::findByName(const std::string &name) {
+MinigameActor *MinigameSession::findByName(const std::string &name) {
     for (auto &actor : _actors) {
         if (boost::iequals(actor.name, name)) {
             return &actor;

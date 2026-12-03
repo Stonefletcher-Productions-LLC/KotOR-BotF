@@ -2,7 +2,6 @@
 
 #pragma once
 
-#include "../coopprompts.h"
 #include "../gui.h"
 
 #include "reone/gui/textinput.h"
@@ -19,16 +18,15 @@ class ListBox;
 namespace game {
 
 /**
- * The Co-op screen (co-op design notes, "Hosting and joining a session";
- * design note coop_online). It is drawn with the game's own options panel
+ * The Co-op screen (CO-OP_DESIGN.md, "Hosting and joining a session";
+ * eval/spec/coop_online.md). It is drawn with the game's own options panel
  * (optionsmain, a private copy) and its name-entry popup (savename, also a
  * private copy), so it looks right under the K1 and K2 layouts alike.
  *
  * From the main menu: Host (then New Game or Load Game; the join code shows
  * here and in-game) and Join (a code box: typed or pasted, any case, dash
  * optional; ip:port works too), with Connecting... and the reason when a
- * join fails. Without a join-code service (CoopPrompts) Join asks for the
- * host's IP:port and Host shows the UDP port to forward. In game, from Options: the join code with Copy and New code,
+ * join fails. In game, from Options: the join code with Copy and New code,
  * the players, Stop hosting or Leave; a single-player game can start
  * hosting from here.
  */
@@ -46,6 +44,8 @@ public:
     void open();
     void close();
     bool isOpen() const { return _open; }
+    /** The join box is open: the system's typed characters are wanted (upstream #543 text input). */
+    bool wantsTextInput() const override { return _open && _entryOpen; }
 
     /** Main menu: what New Game and Load Game do once hosting. */
     void setHostActions(std::function<void()> newGame, std::function<void()> loadGame) {
@@ -90,7 +90,6 @@ private:
 
     // The code box (savename popup)
     std::shared_ptr<gui::IGUI> _entryGUI;
-    std::shared_ptr<gui::Label> _entryTitle;
     std::shared_ptr<gui::Label> _entryText;
     std::shared_ptr<gui::Button> _entryOk;
     std::shared_ptr<gui::Button> _entryCancel;
@@ -101,7 +100,6 @@ private:
     void onGUILoaded() override;
     void preload(gui::IGUI &gui) override;
 
-    CoopPrompts prompts() const;
     View currentView();
     void refresh();
     void layout(const std::string &key, std::vector<std::pair<std::string, std::function<void()>>> buttons,

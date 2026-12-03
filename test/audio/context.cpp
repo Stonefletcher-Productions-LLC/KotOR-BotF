@@ -1,27 +1,176 @@
-/*
- * Copyright (c) 2026 The reone project contributors
- *
- * This program is free software: you can redistribute it and/or modify
- * it under the terms of the GNU General Public License as published by
- * the Free Software Foundation, either version 3 of the License, or
- * (at your option) any later version.
- *
- * This program is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- * GNU General Public License for more details.
- *
- * You should have received a copy of the GNU General Public License
- * along with this program.  If not, see <https://www.gnu.org/licenses/>.
- */
+/* Copyright (c) 2026 The reone project contributors */
 
 #include <gtest/gtest.h>
 
-#include <AL/alext.h>
+#include "../fixtures/audio.h"
 
 #include "reone/audio/context.h"
+#include "reone/audio/source.h"
 
+#include "al.h"
+#ifdef R_ENABLE_EFX
+#define AL_ALEXT_PROTOTYPES
+#include "alext.h"
+#include "efx-presets.h"
+#include "efx.h"
+#endif
+#include "alext.h"
+
+using namespace reone;
 using namespace reone::audio;
+
+TEST(AudioContext, opens_the_fullest_reverb_the_device_renders_and_frees_it) {
+#ifndef R_ENABLE_EFX
+    GTEST_SKIP() << "the OpenAL found has no effects extension";
+#endif
+    Context context;
+    if (!openTestContext(context)) {
+        GTEST_SKIP() << "no OpenAL device opens";
+    }
+    EXPECT_EQ(context.reverbTier(), ReverbTier::EaxReverb);
+    EXPECT_EQ(alGetError(), AL_NO_ERROR);
+
+    context.deinit();
+    EXPECT_EQ(context.reverbTier(), ReverbTier::None);
+}
+
+TEST(AudioContext, turns_the_listener_to_the_orientation_given) {
+    Context context;
+    if (!openTestContext(context)) {
+        GTEST_SKIP() << "no OpenAL device opens";
+    }
+
+    context.setListenerOrientation(glm::vec3(0.0f, 1.0f, 0.0f), glm::vec3(0.0f, 0.0f, 1.0f));
+
+    float orientation[6] {};
+    alGetListenerfv(AL_ORIENTATION, orientation);
+    EXPECT_FLOAT_EQ(orientation[1], 1.0f);
+    EXPECT_FLOAT_EQ(orientation[2], 0.0f);
+    EXPECT_FLOAT_EQ(orientation[5], 1.0f);
+}
+
+#ifdef R_ENABLE_EFX
+static float eaxReverbProperty(ALuint effect, ALenum param) {
+    float value = 0.0f;
+    alGetEffectf(effect, param, &value);
+    return value;
+}
+#endif
+
+TEST(AudioContext, loads_an_environment_s_preset_into_the_reverb) {
+#ifndef R_ENABLE_EFX
+    GTEST_SKIP() << "the OpenAL found has no effects extension";
+#else
+    Context context;
+    if (!openTestContext(context)) {
+        GTEST_SKIP() << "no OpenAL device opens";
+    }
+    ASSERT_EQ(context.reverbTier(), ReverbTier::EaxReverb);
+    // OpenAL Soft names effects per device from 1, and this device holds only the reverb.
+    const ALuint effect = 1;
+    ASSERT_TRUE(alIsEffect(effect));
+    const EFXEAXREVERBPROPERTIES generic = EFX_REVERB_PRESET_GENERIC;
+    EXPECT_FLOAT_EQ(eaxReverbProperty(effect, AL_EAXREVERB_DECAY_TIME), generic.flDecayTime);
+
+    context.setEnvironment(Environment::Underwater);
+
+    const EFXEAXREVERBPROPERTIES underwater = EFX_REVERB_PRESET_UNDERWATER;
+    EXPECT_FLOAT_EQ(eaxReverbProperty(effect, AL_EAXREVERB_GAINHF), underwater.flGainHF);
+    EXPECT_FLOAT_EQ(eaxReverbProperty(effect, AL_EAXREVERB_MODULATION_DEPTH), underwater.flModulationDepth);
+    EXPECT_EQ(alGetError(), AL_NO_ERROR);
+#endif
+}
+
+// The highs end up at the filter's overall gain times its high-frequency one.
+TEST(AudioContext, obstruction_takes_the_highs_down_twenty_decibels_and_the_lows_five) {
+    auto decibels = [](float gain) { return 20.0f * std::log10(gain); };
+    const ObstructionLowpass clear = obstructionLowpass(0.0f);
+    EXPECT_FLOAT_EQ(clear.gain, 1.0f);
+    EXPECT_FLOAT_EQ(clear.gainHF, 1.0f);
+
+    const ObstructionLowpass wall = obstructionLowpass(0.4f);
+    EXPECT_NEAR(decibels(wall.gain), -2.0f, 1e-4f);
+    EXPECT_NEAR(decibels(wall.gain * wall.gainHF), -8.0f, 1e-4f);
+
+    const ObstructionLowpass blocked = obstructionLowpass(1.0f);
+    EXPECT_NEAR(decibels(blocked.gain), -5.0f, 1e-4f);
+    EXPECT_NEAR(decibels(blocked.gain * blocked.gainHF), -20.0f, 1e-4f);
+
+    const ObstructionLowpass beyond = obstructionLowpass(2.0f);
+    EXPECT_FLOAT_EQ(beyond.gain, blocked.gain);
+    EXPECT_FLOAT_EQ(beyond.gainHF, blocked.gainHF);
+}
+
+TEST(AudioContext, attaches_and_detaches_a_source_s_reverb_send_and_obstruction) {
+    Context context;
+    if (!openTestContext(context)) {
+        GTEST_SKIP() << "no OpenAL device opens";
+    }
+    AudioSource source(silentClip(), 1.0f, false, glm::vec3(0.0f));
+    source.init();
+    ASSERT_NE(source.alSource(), 0u);
+
+    context.setReverbSend(source, 0.5f);
+    EXPECT_EQ(alGetError(), AL_NO_ERROR);
+    context.setReverbSend(source, 0.0f);
+    EXPECT_EQ(alGetError(), AL_NO_ERROR);
+#ifdef R_ENABLE_EFX
+    EXPECT_TRUE(context.rendersObstruction());
+#else
+    EXPECT_FALSE(context.rendersObstruction());
+#endif
+    context.setObstruction(source, 0.4f);
+    EXPECT_EQ(alGetError(), AL_NO_ERROR);
+    context.setObstruction(source, 0.0f);
+    EXPECT_EQ(alGetError(), AL_NO_ERROR);
+}
+
+TEST(AudioContext, gives_a_source_air_absorption) {
+#ifndef R_ENABLE_EFX
+    GTEST_SKIP() << "the OpenAL found has no effects extension";
+#else
+    Context context;
+    if (!openTestContext(context)) {
+        GTEST_SKIP() << "no OpenAL device opens";
+    }
+    AudioSource source(silentClip(), 1.0f, false, glm::vec3(0.0f));
+    source.init();
+    ASSERT_NE(source.alSource(), 0u);
+
+    context.setAirAbsorption(source, 1.0f);
+
+    float factor = 0.0f;
+    alGetSourcef(source.alSource(), AL_AIR_ABSORPTION_FACTOR, &factor);
+    EXPECT_FLOAT_EQ(factor, 1.0f);
+    EXPECT_EQ(alGetError(), AL_NO_ERROR);
+#endif
+}
+
+// OpenAL Soft lets each source have a distance model, which keeps its rolloff
+// for air absorption; elsewhere the rolloff goes instead.
+TEST(AudioContext, stops_a_source_attenuating_with_distance) {
+    Context context;
+    if (!openTestContext(context)) {
+        GTEST_SKIP() << "no OpenAL device opens";
+    }
+    AudioSource source(silentClip(), 1.0f, false, glm::vec3(5.0f, 0.0f, 0.0f));
+    source.init();
+    ASSERT_NE(source.alSource(), 0u);
+
+    context.stopDistanceAttenuation(source);
+
+    float rolloff = -1.0f;
+    alGetSourcef(source.alSource(), AL_ROLLOFF_FACTOR, &rolloff);
+#ifdef R_ENABLE_EFX
+    ALint model = 0;
+    alGetSourcei(source.alSource(), AL_DISTANCE_MODEL, &model);
+    EXPECT_EQ(model, AL_NONE);
+    EXPECT_FLOAT_EQ(rolloff, 1.0f);
+#else
+    EXPECT_FLOAT_EQ(rolloff, 0.0f);
+#endif
+    EXPECT_EQ(alGetError(), AL_NO_ERROR);
+}
 
 TEST(AudioContext, hrtf_is_off_by_default) {
     auto attributes = contextAttributes(false);

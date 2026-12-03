@@ -15,9 +15,6 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-// Adapted from modawan/reone, glsl/f_oit_projbeam.glsl (upstream #356):
-// https://github.com/modawan/reone/blob/a8e0fa927f0802ac320f2895e829da72807ee1ee/glsl/f_oit_projbeam.glsl
-
 #include "u_globals.glsl"
 #include "u_locals.glsl"
 

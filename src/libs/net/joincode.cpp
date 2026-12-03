@@ -57,22 +57,6 @@ bool looksLikeAddress(std::string_view text) {
     return std::all_of(port.begin(), port.end(), [](char c) { return std::isdigit(static_cast<unsigned char>(c)); });
 }
 
-std::string withDefaultPort(std::string_view text, uint16_t port) {
-    if (text.empty() || looksLikeAddress(text) || text.find(':') != std::string_view::npos) {
-        return std::string(text);
-    }
-    bool hostName = std::all_of(text.begin(), text.end(), [](char c) {
-        return std::isalnum(static_cast<unsigned char>(c)) || c == '.' || c == '-' || c == '_';
-    });
-    std::string lower(text);
-    std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-    bool dotted = text.front() != '.' && text.back() != '.' && text.find('.') != std::string_view::npos;
-    if (!hostName || !(dotted || lower == "localhost")) {
-        return std::string(text);
-    }
-    return std::string(text) + ":" + std::to_string(port);
-}
-
 bool parseServiceAddress(std::string_view text, std::string &host, uint16_t &port) {
     for (std::string_view scheme : {"kc://", "tcp://"}) {
         if (text.size() > scheme.size() && text.substr(0, scheme.size()) == scheme) {

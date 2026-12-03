@@ -17,11 +17,10 @@
 
 #pragma once
 
+#include <map>
 #include <optional>
-
-#include <functional>
-#include <memory>
-#include <set>
+#include <string>
+#include <unordered_map>
 #include <vector>
 
 #include "reone/graphics/texture.h"
@@ -36,28 +35,49 @@ struct Feat {
     std::string name;
     std::string description;
     std::shared_ptr<graphics::Texture> icon;
-    uint32_t minCharLevel {0};
-    FeatType preReqFeat1 {FeatType::Invalid};
-    FeatType preReqFeat2 {FeatType::Invalid};
+    /** The feat's name (its feat.2da name string). */
+    int nameStrRef {-1};
+    int category {0}; /**< talent category */
+    /** The uses a day; zero for a feat whose uses are not counted. */
+    int usesPerDay {0};
+    /** The challenge rating that ranks the feat as a talent. */
+    int maxCR {0};
+    /** The talent inclusion mask. */
+    uint32_t exclusion {0};
+    /** The character level a character must reach to choose the feat. */
+    int minCharLevel {0};
+    /** The feat that must be held to choose this one; none when the table names none. */
+    std::optional<FeatType> preReqFeat1;
+    /** A second feat that must be held to choose this one; none when the table names none. */
+    std::optional<FeatType> preReqFeat2;
+    /**
+     * The feats of which one must be held to choose this one; none of them is
+     * needed when the list is empty.
+     */
+    std::vector<FeatType> alternativePrerequisites;
+    /** The base attack bonus a character must have to choose the feat. */
+    int minAttackBonus {0};
+    /**
+     * The base ability scores a character must have to choose the feat. The
+     * table gives a minimum for Strength, Dexterity, Intelligence and Wisdom
+     * only.
+     */
+    std::map<Ability, int> minAbilityScores;
+    /** The skill a character must be able to use to choose the feat; none for no skill. */
+    std::optional<SkillType> requiredSkill;
+    /** The next rank of the feat's chain; Invalid for none. */
     FeatType successor {FeatType::Invalid};
-    uint32_t pips {1}; // 1-3, position in a feat chain
-    uint32_t category {0};  // talent category code (feat.2da category), 0 if none
-    int maxCR {0};          // feat.2da maxcr, used to rank talents
-    uint32_t exclusion {0}; // feat.2da exclusion bits
-    int useType {-1};       // feat.2da usetype: 0 melee attack feat, 1 ranged, -1 neither
-    std::optional<int> spellId; /**< feat.2da spellid: the spell whose effects count as this feat's effects */
+    /** The feat's position in its chain, from 1. */
+    int pips {1};
+    std::optional<int> spellId; /**< the spell whose effects count as this feat's effects */
+    int useType {-1};           /**< ours: feat.2da usetype: 0 melee attack feat, 1 ranged, -1 neither */
+    /**
+     * TSL companion columns by lower-case companion tag: the character level
+     * at which the companion gains the feat, or none for a class feat the
+     * companion is never granted. Only marked cells are kept.
+     */
+    std::unordered_map<std::string, std::optional<int>> companionLevels;
 };
-
-/**
- * The attack feats a creature can pick from the target menu for its weapon
- * type: feats whose usetype matches (0 melee, 1 ranged), showing only the
- * highest owned tier of each chain (a feat whose successor is also owned is
- * left out). Sorted by feat id.
- */
-std::vector<FeatType> selectAttackFeats(
-    const std::set<FeatType> &owned,
-    bool rangedWeapon,
-    const std::function<std::shared_ptr<Feat>(FeatType)> &lookup);
 
 } // namespace game
 

@@ -71,7 +71,20 @@ public:
     bool ok() const { return !_failed; }
     bool atEnd() const { return _offset == _size; }
     size_t remaining() const { return _failed ? 0 : _size - _offset; }
-    void fail() { _failed = true; }
+    void fail(const char *why = "invalid value") {
+        if (!_failed) {
+            _failed = true;
+            _why = why;
+            _whyOffset = _offset;
+        }
+    }
+
+    /** Why the reader failed ("" while ok): for diagnostics only. */
+    const char *failure() const { return _why; }
+    /** The read offset when the reader failed. */
+    size_t failureOffset() const { return _whyOffset; }
+    /** For a too-long string: its declared length. */
+    size_t failureLength() const { return _whyLength; }
 
 private:
     const uint8_t *_data;
@@ -79,6 +92,9 @@ private:
     size_t _maxString;
     size_t _offset {0};
     bool _failed {false};
+    const char *_why {""};
+    size_t _whyOffset {0};
+    size_t _whyLength {0};
 
     bool need(size_t count);
 };

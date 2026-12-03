@@ -49,6 +49,13 @@ TEST(ArrayRef, std_vector) {
     check(vec, vec.data(), vec.data() + vec.size());
 }
 
+TEST(ArrayRef, empty) {
+    EXPECT_TRUE(ArrayRef<int>(std::vector<int>()).empty());
+    EXPECT_TRUE(ArrayRef<int>(std::array<int, 0>()).empty());
+    EXPECT_TRUE(ArrayRef<int>(SmallVector<int, 2>()).empty());
+    EXPECT_TRUE(ArrayRef<int>(SmallSet<int, 2>()).empty());
+}
+
 TEST(ArrayRef, smallvector) {
     SmallVector<int, 2> vec;
     vec.push_back(1);

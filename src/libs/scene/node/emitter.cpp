@@ -608,7 +608,12 @@ void EmitterSceneNode::detonate() {
 void EmitterSceneNode::rearmSingle() {
     auto emitter = _modelNode.emitter();
     if (emitter && emitter->updateMode == ModelNode::Emitter::UpdateMode::Single) {
-        _spawned = false;
+        for (SceneNode *child : _children) {
+            auto *particle = static_cast<ParticleSceneNode *>(child);
+            _particlePool.push_back(particle);
+        }
+        _children.clear();
+        doSpawnParticle();
     }
 }
 
@@ -626,7 +631,7 @@ void EmitterSceneNode::renderLeafs(IRenderPass &pass, const std::vector<SceneNod
         return;
     }
     auto emitter = _modelNode.emitter();
-    auto texture = _resourceSvc.textures.get(emitter->textureName, TextureUsage::MainTex);
+    auto texture = _resourceSvc.textures.get(emitter->textureName, TextureUsage::Sprite);
     if (!texture) {
         return;
     }
@@ -803,7 +808,7 @@ void EmitterSceneNode::renderLeafs(IRenderPass &pass, const std::vector<SceneNod
     // texture's own alpha test (TPC header) decides which texels show, and
     // those show at full strength. Blended by alpha instead, the ion ray 02
     // rings (fx_LensRing: alpha at most 16/255, alpha test 1/255) drew
-    // nothing visible (design note v15_vfx_leftovers).
+    // nothing visible (eval/spec/v15_vfx_leftovers.md).
     float cutout = emitter->blendMode == ModelNode::Emitter::BlendMode::PunchThrough ? texture->features().alphaTest : -1.0f;
     pass.drawParticles(*texture, faceCulling, premultipliedAlpha, cutout, emitter->gridSize, particles);
 }

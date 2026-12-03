@@ -19,7 +19,7 @@ class Creature;
 class Game;
 
 /**
- * Co-op stand-ins (co-op design notes item 12, design note coop_standins).
+ * Co-op stand-ins (CO-OP_DESIGN.md item 12, eval/spec/coop_standins.md).
  *
  * When the story leaves a player without a companion (a solo section, or
  * the story takes theirs away), the host gives that player a stand-in: a
@@ -49,6 +49,19 @@ CoopStandInRule coopStandInRule(const std::string &module);
 const char *coopStandInRuleName(CoopStandInRule rule);
 
 /**
+ * The policy point for a story-solo section: what a guest plays while a script
+ * has handed the host's control to another character (SwitchPlayerCharacter:
+ * K1's T3-M4 escape on the Leviathan, K2's T3 prologue). The guest is never
+ * given the character the host now controls (CoopSession::hostUpdateSlots).
+ *
+ * Watch (the safe default until the owner rules otherwise): no stand-in; the
+ * guest has no character of its own and watches, following the host's
+ * character. A companion the script puts in the party is still handed out.
+ * Play: a stand-in, a copy of the character in control, joins it.
+ */
+CoopStandInRule coopSwitchedControlRule();
+
+/**
  * Template field of a stand-in: "@standin:<appearance>:<gender>:<source host id>",
  * and since protocol 12 ":<template>" after it when the stand-in was built from
  * a creature template (a companion copy, a character of the place).
@@ -73,6 +86,40 @@ std::string coopStandInLabel(const std::string &creatureName, const std::string 
  * first, behind and to the side so the stand-in never blocks the way ahead.
  */
 std::vector<glm::vec2> coopStandInOffsets(float facing, int index);
+
+/**
+ * How far a point on the ground is from an outline on the ground (world xy,
+ * in vertex order): 0 inside it, else the distance to its nearest edge.
+ * Heights are left out on purpose: an exit on a ramp lies above the floor a
+ * creature stands on in front of it.
+ */
+float coopDistanceToOutline(const std::vector<glm::vec2> &outline, const glm::vec2 &point);
+
+/**
+ * How far from an exit a stand-in or a guest's character is placed: the
+ * circumradius of the hexagon a walker goes round a creature by
+ * (Creature::plotPathAroundCreature, both personal spaces and
+ * kAvoidanceSpace from its centre to each edge). A walk into the exit that
+ * ends within it ends at the creature, short of the exit.
+ */
+float coopExitClearance(float placedSpace, float leaderSpace);
+
+/** What is known of a spot offered for a stand-in or a guest's character. */
+struct CoopSpotFacts {
+    bool landed {false};        // Area::landObject found ground for it
+    bool insideExit {false};    // inside an exit (Trigger::isIn)
+    float exitDistance {1e9f};  // to the nearest exit's outline on the ground (coopDistanceToOutline)
+};
+
+/**
+ * Which of the spots offered, best first, a stand-in or a guest's character
+ * takes: the first that landed and keeps the clearance from every exit; else
+ * the first that landed outside every exit; else none (-1: the leader's own
+ * spot). A spot by an exit's mouth stands between the party and the exit, as
+ * a stand-in on the Ebon Hawk's ramp foot held the leader short of
+ * ebn12_ebonexit for good (co-op side gate tat_worthy).
+ */
+int coopPickPlacementSpot(const std::vector<CoopSpotFacts> &spots, float clearance);
 
 /**
  * John Shepard (coopShepard in coopcast.h): a new creature with his identity

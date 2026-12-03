@@ -31,11 +31,17 @@ open, gets `BenchClosed`):
 | `BenchBreak` | param: item id | `NotBreakable` (not in the bag, equipped, plot, not breakable, or not chemical at a lab) |
 | `BenchClose` | | |
 
-A rejected command changes nothing. An accepted one is carried out by the single-player rules
-(`UpgradeBench`, `CraftingBench`) on the guest's inventory, then the view is sent again (to every
+A rejected command changes nothing. An accepted one is carried out by the co-op rules layer
+(`UpgradeBench`, `CraftingBench`; single player uses upstream's crafting screens, #449, and these
+keep their rules without a screen) on the guest's inventory, then the view is sent again (to every
 guest at a bench in Story Mode, since they share the inventory), and in Free Mode the guest's
 character is sent so its machine's file follows. Skill checks use the guest's character.
-K1/K2 upgrades and crafting cost no credits, so no credit check applies.
+K1/K2 upgrades and crafting cost no credits, so no credit check applies (upstream's #449 screens
+charge none either). Material values, breakdown yields and skill checks follow upstream's rules:
+`Item::componentValue`/`chemicalValue` with ChangeItemCost, the unopposed skill rank. Components
+and chemicals are held as upstream holds them (`Party::creatureCount`): the party's in Story
+Mode; in Free Mode the guest's character holds its own while the bench works, loaded from and
+saved back to its `GuestCharacter` record.
 
 **Persistence.** A Free Mode guest's items keep their installed upgrades and a saber's blade
 colour, and the guest keeps its own components and chemicals. `GuestCharacter` ends with an
@@ -43,8 +49,8 @@ optional extension for these; files saved before it decode with none.
 
 ## The guest's screen
 
-The guest's client draws the view on the single-player upgrade screen (`UpgradeGUI`, the
-`ShowUpgradeScreen` screens: category page, items page, slots page, and the crafting page).
+The guest's client draws the view on our bench screen (`GuestBenchGUI`, which single player no
+longer opens; it keeps the layout of the `ShowUpgradeScreen` screens: category page, items page, slots page, and the crafting page).
 Each `BenchView` rebuilds local stand-in items from this install's templates (with the host's
 upgrade bits and blade colour) in a hidden store shell, and the screen's `UpgradeBench` and
 `CraftingBench` work on that holder, so the guest picks and stages slots exactly as in single
@@ -76,7 +82,7 @@ conversation: K1's Taris apartment workbench talks once before its script opens 
 Harness: `coopbench [state|item <tpl>|install <part tpl>|remove <slot>|assemble|craft <tpl>|break
 <tpl>|close]` drives the guest's screen as its buttons do (`send remove|upgrade <item> <n>` sends a
 raw request, as a stale screen would). The host's `netstatus` lists each guest's `bench` and its
-`upgraded` items. An integration probe (not included) runs it end to end (Free Mode, tar_m02af).
+`upgraded` items. `eval/probes/coop_bench.py` runs it end to end (Free Mode, tar_m02af).
 
 ## Not done
 

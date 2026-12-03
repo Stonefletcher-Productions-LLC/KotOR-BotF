@@ -229,3 +229,61 @@ TEST(CoopJoinQueue, same_tick_requests_queue_in_the_order_their_messages_arrived
     queue.request(4, 1.0, 13);
     EXPECT_EQ((std::vector<uint32_t> {1, 7, 2, 3, 9, 4}), queue.clients());
 }
+
+TEST(CoopJoinQueue, a_prompt_waits_until_the_host_has_settled_in_play_with_no_conversation_coming) {
+    CoopJoinQueue queue;
+    const double settle = 1.0;
+    const double maxDefer = 10.0;
+    // A load or a movie: no prompt.
+    EXPECT_FALSE(queue.mayPrompt(false, false, 0.0, settle, maxDefer));
+    // Back in the game: not at once (the opening scene's conversation came
+    // a tenth of a second later and took the prompt down).
+    EXPECT_FALSE(queue.mayPrompt(true, false, 10.0, settle, maxDefer));
+    EXPECT_FALSE(queue.mayPrompt(true, false, 10.5, settle, maxDefer));
+    // A conversation is on its way, then runs: the clock starts again after it.
+    EXPECT_FALSE(queue.mayPrompt(true, true, 10.6, settle, maxDefer));
+    EXPECT_FALSE(queue.mayPrompt(true, true, 15.0, settle, maxDefer));
+    EXPECT_FALSE(queue.mayPrompt(true, false, 15.5, settle, maxDefer));
+    EXPECT_FALSE(queue.mayPrompt(true, false, 16.4, settle, maxDefer));
+    EXPECT_TRUE(queue.mayPrompt(true, false, 16.5, settle, maxDefer)) << "a second of play with nothing coming";
+    // Another screen resets it.
+    EXPECT_FALSE(queue.mayPrompt(false, false, 17.0, settle, maxDefer));
+    EXPECT_FALSE(queue.mayPrompt(true, false, 17.5, settle, maxDefer));
+    EXPECT_TRUE(queue.mayPrompt(true, false, 18.5, settle, maxDefer));
+}
+
+TEST(CoopJoinQueue, a_conversation_said_to_be_coming_that_never_comes_does_not_hold_the_prompt_for_good) {
+    CoopJoinQueue queue;
+    EXPECT_FALSE(queue.mayPrompt(true, true, 0.0, 1.0, 10.0));
+    EXPECT_FALSE(queue.mayPrompt(true, true, 9.9, 1.0, 10.0));
+    EXPECT_FALSE(queue.mayPrompt(true, true, 10.0, 1.0, 10.0)) << "then it settles as play with nothing coming";
+    EXPECT_TRUE(queue.mayPrompt(true, true, 11.0, 1.0, 10.0));
+}
+
+// coop_join_race (next_coop_5): after a load the opening conversation was held
+// for the players loading, a joiner still waiting for the host among them; the
+// next prompt waited out the 10 s cap, went up 1.6 s before the hold timed
+// out, and the conversation took it down unanswered.
+TEST(CoopJoinQueue, a_conversation_held_for_loading_players_does_not_hold_the_prompt_back) {
+    CoopJoinQueue queue;
+    EXPECT_FALSE(queue.mayPrompt(true, false, 0.0, 1.0, 10.0));
+    EXPECT_TRUE(queue.mayPrompt(true, false, 1.0, 1.0, 10.0));
+    EXPECT_TRUE(queue.mayPrompt(true, true, 1.5, 1.0, 10.0, true)) << "held for the players: the host may answer now";
+    EXPECT_TRUE(queue.mayPrompt(true, true, 5.0, 1.0, 10.0, true));
+    // Released, it runs: no prompt over it, and a second of play after it.
+    EXPECT_FALSE(queue.mayPrompt(true, true, 6.0, 1.0, 10.0, false));
+    EXPECT_FALSE(queue.mayPrompt(true, false, 20.0, 1.0, 10.0));
+    EXPECT_TRUE(queue.mayPrompt(true, false, 21.0, 1.0, 10.0));
+}
+
+TEST(CoopJoinQueue, a_held_conversation_waits_while_a_prompt_is_up_but_not_for_good) {
+    CoopJoinQueue queue;
+    EXPECT_FALSE(queue.keepsConversationHeld(12.0, 60.0)) << "no prompt up";
+    queue.request(3, 0.0);
+    queue.request(4, 0.0);
+    queue.shown(3, 7);
+    EXPECT_TRUE(queue.keepsConversationHeld(12.0, 60.0)) << "past the loading hold, the host is answering";
+    EXPECT_FALSE(queue.keepsConversationHeld(60.0, 60.0)) << "a host who never answers";
+    queue.remove(3);
+    EXPECT_FALSE(queue.keepsConversationHeld(12.0, 60.0)) << "answered: the next prompt waits for the conversation";
+}

@@ -50,9 +50,27 @@ public:
 
     void reset();
 
-    /** The Recommended button. */
-    void applyRecommended();
-    /** The Accept button; false until every pick is made. */
+    /**
+     * Chooses the powers recommended for the character's side, taking back
+     * those chosen on the screen.
+     */
+    void recommend(bool fillWithUnranked = false);
+    /** The Recommended button (ours; harness build plans): recommend(). */
+    void applyRecommended() { recommend(); }
+    /**
+     * Harness build plans: start the picks over and choose the planned powers
+     * that are selectable, in order, while picks remain; the rest go to the
+     * Recommended choice. @return the powers chosen, planned ones first
+     */
+    std::vector<SpellType> applyPlan(const std::vector<SpellType> &plan);
+    /** @return the powers still to choose */
+    int remainingPicks() const;
+    /** Learns the chosen powers and goes on to the next step. */
+    void learnChosenPowers();
+    /**
+     * Learns the chosen powers and goes on to the next step, unless powers
+     * are still to choose and one can be chosen. False when it did not go on.
+     */
     bool accept();
     int powerGain() const { return _powerGain; }
 
@@ -85,6 +103,13 @@ private:
     std::set<SpellType> _selectedPowers;
     std::string _defaultPowerNameText;
     int _powerGain {0};
+    /**
+     * The character is flagged as the player character, also a companion
+     * standing in for it: only it may pick Affect Mind and Dominate.
+     */
+    bool _isPC {true};
+    /** The character levels as the player character: only it is recommended those powers. */
+    bool _playerCharacter {true};
 
     void onGUILoaded() override;
 
@@ -113,6 +138,10 @@ private:
     void refreshIconChainLinks(const std::map<SpellType, glm::ivec2> &positions);
     void updateCharacter();
     void toggleSelectedPower(SpellType power);
+    /** Whether the entry is a power the character could pick but is kept from (ISpells::isPickDenied). */
+    bool isRefusedPick(const SpellDisplayEntry &entry) const;
+    /** Whether a power the character may take is still offered (isRefusedPick aside). */
+    bool hasChoosablePower() const;
     void removeInvalidSelectedPowers();
     void showPowerDescription(SpellType type);
     void resetFocusedPowerName();

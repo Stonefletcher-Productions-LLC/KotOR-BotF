@@ -31,6 +31,12 @@ namespace reone {
 
 namespace resource {
 
+// A cell the merge has no value for (a column the row's own game lacks, or
+// one of our own rows leaves unset) is truly empty, as a binary 2DA stores a
+// blank: upstream's TwoDA::getIntOpt reads "****" as 0 but an empty cell as
+// none, so getInt(row, column, default) keeps its default there.
+static constexpr char kBlankCell[] = "";
+// What a source 2DA may hold for a blank.
 static constexpr char kDeletedCell[] = "****";
 
 static std::string lowerAscii(std::string value) {
@@ -200,7 +206,7 @@ static std::vector<std::string> convertK2Row(
     for (size_t column = 0; column < mergedColumns.size(); ++column) {
         int k2Column = findColumn(k2Columns, mergedColumns[column]);
         if (k2Column < 0) {
-            values[column] = kDeletedCell;
+            values[column] = kBlankCell;
             continue;
         }
         std::string value = k2Values[k2Column];
@@ -225,7 +231,7 @@ static std::vector<std::string> convertK1Row(
     const TwoDAMergeRule &rule) {
 
     std::vector<std::string> values = k1.rows()[k1Row].values;
-    values.resize(mergedColumns.size(), kDeletedCell);
+    values.resize(mergedColumns.size(), kBlankCell);
     size_t k1ColumnCount = k1.columns().size();
     if (k2Row < 0) {
         return values;
@@ -423,7 +429,7 @@ void K2MergedTwoDAs::ensureMerged(const std::string &table) {
         if (own.table != table) {
             continue;
         }
-        std::vector<std::string> values(merged->columns().size(), kDeletedCell);
+        std::vector<std::string> values(merged->columns().size(), kBlankCell);
         for (const auto &[column, value] : own.cells) {
             int index = findColumn(merged->columns(), column);
             if (index >= 0) {
@@ -512,7 +518,9 @@ void mountK2DataSources(Resources &set, const std::filesystem::path &k2Path) {
     auto keyPath = findFileIgnoreCase(k2Path, "chitin.key");
     auto key = std::make_unique<KeyBifResourceContainer>(*keyPath);
     key->init();
-    set.add(std::make_unique<TypeFilteredResourceContainer>(std::move(key), kKeyTypes),
+    set.addContainer(std::make_unique<TypeFilteredResourceContainer>(std::move(key), kKeyTypes),
+            ResourceSourceForm::KeyBif,
+            *keyPath,
             ResourceOwner::Global,
             ResourceSourceBucket::KeyBif);
 
@@ -521,7 +529,9 @@ void mountK2DataSources(Resources &set, const std::filesystem::path &k2Path) {
         if (auto pack = findFileIgnoreCase(k2Path, name)) {
             auto erf = std::make_unique<ErfResourceContainer>(*pack);
             erf->init();
-            set.add(std::make_unique<TypeFilteredResourceContainer>(std::move(erf), kTextureTypes),
+            set.addContainer(std::make_unique<TypeFilteredResourceContainer>(std::move(erf), kTextureTypes),
+                    ResourceSourceForm::Erf,
+                    *pack,
                     ResourceOwner::Global,
                     ResourceSourceBucket::EncapsulatedClass2);
         }
@@ -531,7 +541,9 @@ void mountK2DataSources(Resources &set, const std::filesystem::path &k2Path) {
     if (auto soundsPath = findFileIgnoreCase(k2Path, "streamsounds")) {
         auto folder = std::make_unique<FolderResourceContainer>(*soundsPath);
         folder->init();
-        set.add(std::make_unique<TypeFilteredResourceContainer>(std::move(folder), kSoundTypes),
+        set.addContainer(std::make_unique<TypeFilteredResourceContainer>(std::move(folder), kSoundTypes),
+                ResourceSourceForm::Folder,
+                *soundsPath,
                 ResourceOwner::Global,
                 ResourceSourceBucket::LooseDirectory);
     }
@@ -557,18 +569,6 @@ std::optional<Resource> K2FallbackResources::find(const ResourceId &id) {
         _hits.insert(id);
     }
     return found;
-}
-
-std::optional<Resource> K2FallbackResources::findExcludingOwners(
-    const ResourceId &id,
-    const std::set<ResourceOwner> &excludedOwners) {
-    if (auto found = _primary->findExcludingOwners(id, excludedOwners)) {
-        return found;
-    }
-    if (_types.count(id.type) == 0) {
-        return std::nullopt;
-    }
-    return _fallback.find(id);
 }
 
 } // namespace resource

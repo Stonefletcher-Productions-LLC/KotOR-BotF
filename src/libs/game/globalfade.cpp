@@ -66,6 +66,7 @@ void GlobalFade::update(float dt) {
     if (_hasDialog && _dialog.expired()) {
         consumeHold();
         _hasDialog = false;
+        _dialogAbandoned = true;
     }
 }
 
@@ -118,6 +119,7 @@ void GlobalFade::invalidateModule() {
     _arrivalConsumed = false;
     _dialog.reset();
     _hasDialog = false;
+    _dialogAbandoned = false;
 }
 
 GlobalFade::DialogTicket GlobalFade::admitDialog(bool replace, bool playerOrder) {

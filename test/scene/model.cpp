@@ -21,14 +21,18 @@
 #include "reone/graphics/animation.h"
 #include "reone/graphics/camera/orthographic.h"
 #include "reone/graphics/camera/perspective.h"
+#include "reone/graphics/format/bwmreader.h"
 #include "reone/graphics/lipanimation.h"
 #include "reone/graphics/mesh.h"
 #include "reone/graphics/options.h"
 #include "reone/gui/sceneinitializer.h"
 #include "reone/scene/animeventlistener.h"
+#include "reone/scene/collision.h"
 #include "reone/scene/graphs.h"
 #include "reone/scene/node/model.h"
 #include "reone/scene/node/modelnode.h"
+#include "reone/scene/node/walkmesh.h"
+#include "reone/system/stream/memoryinput.h"
 
 #include "../fixtures/audio.h"
 #include "../fixtures/graphics.h"
@@ -61,8 +65,8 @@ TEST(SceneInitializer, defaults_to_orthographic_projection_and_default_depth) {
     auto scene = std::make_unique<SceneGraph>("test", pipelineFactory, graphicsOpt, graphicsModule.services(), audioModule.services(), resourceModule.services());
 
     auto rootNode = std::make_shared<ModelNode>(0, "root_node", glm::vec3(0.0f), glm::quat(1.0f, 0.0f, 0.0f, 0.0f), true, nullptr);
-    auto model = Model("gui_model", 0, rootNode, std::vector<std::shared_ptr<Animation>>(), "", 1.0f);
-    model.init();
+    auto model = std::make_shared<Model>("gui_model", 0, rootNode, std::vector<std::shared_ptr<Animation>>(), "", 1.0f);
+    model->init();
 
     gui::SceneInitializer(*scene)
         .aspect(2.5f)
@@ -92,8 +96,8 @@ TEST(SceneInitializer, perspective_uses_requested_fov_aspect_and_depth) {
     auto scene = std::make_unique<SceneGraph>("test", pipelineFactory, graphicsOpt, graphicsModule.services(), audioModule.services(), resourceModule.services());
 
     auto rootNode = std::make_shared<ModelNode>(0, "root_node", glm::vec3(0.0f), glm::quat(1.0f, 0.0f, 0.0f, 0.0f), true, nullptr);
-    auto model = Model("gui_model", 0, rootNode, std::vector<std::shared_ptr<Animation>>(), "", 1.0f);
-    model.init();
+    auto model = std::make_shared<Model>("gui_model", 0, rootNode, std::vector<std::shared_ptr<Animation>>(), "", 1.0f);
+    model->init();
     constexpr float kVerticalFov = glm::radians(35.0f);
 
     gui::SceneInitializer(*scene)
@@ -129,8 +133,8 @@ TEST(SceneInitializer, camera_tracks_authored_model_hook_after_initialization) {
     auto rootNode = std::make_shared<ModelNode>(0, "root_node", glm::vec3(0.0f), glm::quat(1.0f, 0.0f, 0.0f, 0.0f), true, nullptr);
     auto cameraHook = std::make_shared<ModelNode>(1, "camerahook", glm::vec3(3.0f, 4.0f, 5.0f), glm::quat(1.0f, 0.0f, 0.0f, 0.0f), true, rootNode.get());
     rootNode->addChild(cameraHook);
-    auto model = Model("gui_model", 0, rootNode, std::vector<std::shared_ptr<Animation>>(), "", 1.0f);
-    model.init();
+    auto model = std::make_shared<Model>("gui_model", 0, rootNode, std::vector<std::shared_ptr<Animation>>(), "", 1.0f);
+    model->init();
     std::shared_ptr<ModelSceneNode> sceneModel;
 
     gui::SceneInitializer(*scene)
@@ -167,8 +171,8 @@ TEST(SceneInitializer, static_camera_hook_preserves_local_camera_transform) {
     auto rootNode = std::make_shared<ModelNode>(0, "root_node", glm::vec3(0.0f), glm::quat(1.0f, 0.0f, 0.0f, 0.0f), true, nullptr);
     auto cameraHook = std::make_shared<ModelNode>(1, "camerahook", glm::vec3(3.0f, 4.0f, 5.0f), glm::quat(1.0f, 0.0f, 0.0f, 0.0f), true, rootNode.get());
     rootNode->addChild(cameraHook);
-    auto model = Model("gui_model", 0, rootNode, std::vector<std::shared_ptr<Animation>>(), "", 1.0f);
-    model.init();
+    auto model = std::make_shared<Model>("gui_model", 0, rootNode, std::vector<std::shared_ptr<Animation>>(), "", 1.0f);
+    model->init();
 
     gui::SceneInitializer(*scene)
         .modelSupplier([&model](ISceneGraph &graph) {
@@ -218,7 +222,7 @@ TEST(ModelSceneNode, should_build_from_model) {
     emitterNode->setEmitter(emitter);
     rootNode->addChild(emitterNode);
 
-    auto model = Model("some_model", 0, rootNode, std::vector<std::shared_ptr<Animation>>(), "", 1.0f);
+    auto model = std::make_shared<Model>("some_model", 0, rootNode, std::vector<std::shared_ptr<Animation>>(), "", 1.0f);
     auto modelSceneNode = std::make_shared<ModelSceneNode>(
         model,
         ModelUsage::Creature,
@@ -266,7 +270,7 @@ struct OverlayModelFixture {
     std::unique_ptr<SceneGraph> scene;
     std::shared_ptr<ModelNode> rootNode;
     std::vector<std::shared_ptr<Animation>> animations;
-    std::unique_ptr<Model> model;
+    std::shared_ptr<Model> model;
     std::shared_ptr<ModelSceneNode> node;
 
     explicit OverlayModelFixture(const std::vector<std::string> &names) {
@@ -285,8 +289,8 @@ struct OverlayModelFixture {
             animations.push_back(std::make_shared<Animation>(
                 name, 0.0f, 0.0f, "", animRoot, std::vector<Animation::Event>()));
         }
-        model = std::make_unique<Model>("hud_model", 0, rootNode, animations, "", 1.0f);
-        node = std::make_shared<ModelSceneNode>(*model, ModelUsage::Placeable, *scene,
+        model = std::make_shared<Model>("hud_model", 0, rootNode, animations, "", 1.0f);
+        node = std::make_shared<ModelSceneNode>(model, ModelUsage::Placeable, *scene,
                                                 graphicsModule.services(),
                                                 audioModule.services(),
                                                 resourceModule.services());
@@ -399,7 +403,7 @@ TEST(ModelSceneNode, should_play_single_fire_forget_animation) {
     auto animations = std::vector<std::shared_ptr<Animation>> {
         std::make_shared<Animation>("some_animation", 1.0f, 0.5f, "root_node", animRootNode, std::vector<Animation::Event>())};
 
-    auto model = Model("some_model", 0, rootNode, animations, "", 1.0f);
+    auto model = std::make_shared<Model>("some_model", 0, rootNode, animations, "", 1.0f);
 
     auto modelSceneNode = std::make_shared<ModelSceneNode>(
         model,
@@ -457,7 +461,7 @@ TEST(ModelSceneNode, should_retarget_external_animation_root_to_live_model_root)
     auto external = std::make_shared<Animation>(
         "cut003w", 1.0f, 0.0f, "", proxyRoot,
         std::vector<Animation::Event>());
-    auto model = Model(
+    auto model = std::make_shared<Model>(
         "pmbbs", 0, liveRoot,
         std::vector<std::shared_ptr<Animation>>(), "", 1.0f);
     auto modelSceneNode = std::make_shared<ModelSceneNode>(
@@ -468,11 +472,11 @@ TEST(ModelSceneNode, should_retarget_external_animation_root_to_live_model_root)
         audioModule.services(),
         resourceModule.services());
 
-    // when
+    // when: a clip of another model carries that model's scale
     modelSceneNode->init();
-    modelSceneNode->playAnimation(
-        *external, nullptr,
-        AnimationProperties::fromFlags(AnimationFlags::retargetRoot));
+    auto properties = AnimationProperties::fromFlags(AnimationFlags::external);
+    properties.scale = 1.0f;
+    modelSceneNode->playAnimation(*external, nullptr, properties);
     modelSceneNode->update(1.0f);
 
     // then
@@ -482,6 +486,203 @@ TEST(ModelSceneNode, should_retarget_external_animation_root_to_live_model_root)
     EXPECT_NEAR(4.0f, rootPosition.x, 1e-5);
     EXPECT_NEAR(5.0f, rootPosition.y, 1e-5);
     EXPECT_NEAR(6.0f, rootPosition.z, 1e-5);
+}
+
+TEST(ModelSceneNode, should_animate_whole_model_when_animation_root_names_a_missing_node) {
+    // given: TSL's planet_04 was copied from planet_03: its animations are
+    // still rooted at planet_03, a node planet_04 does not contain, and their
+    // node tree, copied with them, is still named after it.
+    auto graphicsOpt = GraphicsOptions();
+    auto pipelineFactory = MockRenderPipelineFactory();
+
+    auto graphicsModule = TestGraphicsModule();
+    graphicsModule.init();
+
+    auto audioModule = TestAudioModule();
+    audioModule.init();
+
+    auto resourceModule = TestResourceModule();
+    resourceModule.init();
+
+    auto scene = std::make_unique<SceneGraph>("test", pipelineFactory, graphicsOpt, graphicsModule.services(), audioModule.services(), resourceModule.services());
+
+    auto rootNode = std::make_shared<ModelNode>(
+        0, "planet_04", glm::vec3(0.0f),
+        glm::quat(1.0f, 0.0f, 0.0f, 0.0f), true, nullptr);
+    auto animRootNode = std::make_shared<ModelNode>(
+        0, "planet_03", glm::vec3(0.0f),
+        glm::quat(1.0f, 0.0f, 0.0f, 0.0f), false, nullptr);
+    animRootNode->vectorTracks()[ControllerTypes::position].add(0.0f, glm::vec3(0.0f));
+    animRootNode->vectorTracks()[ControllerTypes::position].add(1.0f, glm::vec3(1.0f, 2.0f, 3.0f));
+
+    auto animations = std::vector<std::shared_ptr<Animation>> {
+        std::make_shared<Animation>("zoomin", 1.0f, 0.0f, "planet_03", animRootNode, std::vector<Animation::Event>())};
+    auto model = std::make_shared<Model>("planet_04", 0, rootNode, animations, "", 1.0f);
+    auto modelSceneNode = std::make_shared<ModelSceneNode>(
+        model,
+        ModelUsage::Placeable,
+        *scene,
+        graphicsModule.services(),
+        audioModule.services(),
+        resourceModule.services());
+
+    // when
+    modelSceneNode->init();
+    modelSceneNode->playAnimation("zoomin", nullptr, AnimationProperties());
+    modelSceneNode->update(0.5f);
+
+    // then
+    auto rootSceneNode = modelSceneNode->getNodeByName("planet_04");
+    ASSERT_TRUE(static_cast<bool>(rootSceneNode));
+    const auto &rootPosition = rootSceneNode->localTransform()[3];
+    EXPECT_NEAR(0.5f, rootPosition.x, 1e-5);
+    EXPECT_NEAR(1.0f, rootPosition.y, 1e-5);
+    EXPECT_NEAR(1.5f, rootPosition.z, 1e-5);
+}
+
+TEST(ModelSceneNode, should_animate_only_the_branch_an_animation_tree_holds) {
+    // given: an animation rooted at "arm" holds, as a made animation does,
+    // only the branch from the root down to "arm" and below it, with tracks
+    // on "arm" and its child "hand"; the model also has a "leg".
+    auto graphicsOpt = GraphicsOptions();
+    auto pipelineFactory = MockRenderPipelineFactory();
+
+    auto graphicsModule = TestGraphicsModule();
+    graphicsModule.init();
+
+    auto audioModule = TestAudioModule();
+    audioModule.init();
+
+    auto resourceModule = TestResourceModule();
+    resourceModule.init();
+
+    auto scene = std::make_unique<SceneGraph>("test", pipelineFactory, graphicsOpt, graphicsModule.services(), audioModule.services(), resourceModule.services());
+
+    auto makeNode = [](uint16_t number, const std::string &name, bool animated, ModelNode *parent) {
+        auto node = std::make_shared<ModelNode>(
+            number, name, glm::vec3(0.0f),
+            glm::quat(1.0f, 0.0f, 0.0f, 0.0f), animated, parent);
+        if (parent) {
+            parent->addChild(node);
+        }
+        return node;
+    };
+    auto addPositionTrack = [](ModelNode &node, glm::vec3 end) {
+        node.vectorTracks()[ControllerTypes::position].add(0.0f, glm::vec3(0.0f));
+        node.vectorTracks()[ControllerTypes::position].add(1.0f, end);
+    };
+
+    auto rootNode = makeNode(0, "root_node", true, nullptr);
+    auto arm = makeNode(1, "arm", true, rootNode.get());
+    makeNode(2, "hand", true, arm.get());
+    makeNode(3, "leg", true, rootNode.get());
+
+    auto animRootNode = makeNode(0, "root_node", false, nullptr);
+    auto animArm = makeNode(1, "arm", false, animRootNode.get());
+    auto animHand = makeNode(2, "hand", false, animArm.get());
+    addPositionTrack(*animArm, glm::vec3(1.0f, 2.0f, 3.0f));
+    addPositionTrack(*animHand, glm::vec3(4.0f, 5.0f, 6.0f));
+
+    auto animations = std::vector<std::shared_ptr<Animation>> {
+        std::make_shared<Animation>("wave", 1.0f, 0.0f, "arm", animRootNode, std::vector<Animation::Event>())};
+    auto model = std::make_shared<Model>("some_model", 0, rootNode, animations, "", 1.0f);
+    auto modelSceneNode = std::make_shared<ModelSceneNode>(
+        model,
+        ModelUsage::Creature,
+        *scene,
+        graphicsModule.services(),
+        audioModule.services(),
+        resourceModule.services());
+
+    // when
+    modelSceneNode->init();
+    modelSceneNode->playAnimation("wave", nullptr, AnimationProperties());
+    modelSceneNode->update(1.0f);
+
+    // then
+    auto armSceneNode = modelSceneNode->getNodeByName("arm");
+    auto handSceneNode = modelSceneNode->getNodeByName("hand");
+    auto legSceneNode = modelSceneNode->getNodeByName("leg");
+    ASSERT_TRUE(static_cast<bool>(armSceneNode));
+    ASSERT_TRUE(static_cast<bool>(handSceneNode));
+    ASSERT_TRUE(static_cast<bool>(legSceneNode));
+    EXPECT_NEAR(1.0f, armSceneNode->localTransform()[3].x, 1e-5);
+    EXPECT_NEAR(2.0f, armSceneNode->localTransform()[3].y, 1e-5);
+    EXPECT_NEAR(3.0f, armSceneNode->localTransform()[3].z, 1e-5);
+    EXPECT_NEAR(4.0f, handSceneNode->localTransform()[3].x, 1e-5);
+    EXPECT_NEAR(5.0f, handSceneNode->localTransform()[3].y, 1e-5);
+    EXPECT_NEAR(6.0f, handSceneNode->localTransform()[3].z, 1e-5);
+    EXPECT_NEAR(0.0f, legSceneNode->localTransform()[3].x, 1e-5);
+    EXPECT_NEAR(0.0f, legSceneNode->localTransform()[3].y, 1e-5);
+    EXPECT_NEAR(0.0f, legSceneNode->localTransform()[3].z, 1e-5);
+}
+
+TEST(ModelSceneNode, should_not_animate_nodes_above_the_models_animation_root) {
+    // given: a model whose animation root is its "body", below its root; the
+    // animation carries tracks on both.
+    auto graphicsOpt = GraphicsOptions();
+    auto pipelineFactory = MockRenderPipelineFactory();
+
+    auto graphicsModule = TestGraphicsModule();
+    graphicsModule.init();
+
+    auto audioModule = TestAudioModule();
+    audioModule.init();
+
+    auto resourceModule = TestResourceModule();
+    resourceModule.init();
+
+    auto scene = std::make_unique<SceneGraph>("test", pipelineFactory, graphicsOpt, graphicsModule.services(), audioModule.services(), resourceModule.services());
+
+    auto makeNode = [](uint16_t number, const std::string &name, bool animated, ModelNode *parent) {
+        auto node = std::make_shared<ModelNode>(
+            number, name, glm::vec3(0.0f),
+            glm::quat(1.0f, 0.0f, 0.0f, 0.0f), animated, parent);
+        if (parent) {
+            parent->addChild(node);
+        }
+        return node;
+    };
+    auto addPositionTrack = [](ModelNode &node, glm::vec3 end) {
+        node.vectorTracks()[ControllerTypes::position].add(0.0f, glm::vec3(0.0f));
+        node.vectorTracks()[ControllerTypes::position].add(1.0f, end);
+    };
+
+    auto rootNode = makeNode(0, "root_node", false, nullptr);
+    makeNode(1, "body", true, rootNode.get());
+
+    auto animRootNode = makeNode(0, "root_node", false, nullptr);
+    auto animBody = makeNode(1, "body", false, animRootNode.get());
+    addPositionTrack(*animRootNode, glm::vec3(7.0f, 8.0f, 9.0f));
+    addPositionTrack(*animBody, glm::vec3(1.0f, 2.0f, 3.0f));
+
+    auto animations = std::vector<std::shared_ptr<Animation>> {
+        std::make_shared<Animation>("move", 1.0f, 0.0f, "", animRootNode, std::vector<Animation::Event>())};
+    auto model = std::make_shared<Model>("some_model", 0, rootNode, animations, "", 1.0f);
+    auto modelSceneNode = std::make_shared<ModelSceneNode>(
+        model,
+        ModelUsage::Creature,
+        *scene,
+        graphicsModule.services(),
+        audioModule.services(),
+        resourceModule.services());
+
+    // when
+    modelSceneNode->init();
+    modelSceneNode->playAnimation("move", nullptr, AnimationProperties());
+    modelSceneNode->update(1.0f);
+
+    // then
+    auto rootSceneNode = modelSceneNode->getNodeByName("root_node");
+    auto bodySceneNode = modelSceneNode->getNodeByName("body");
+    ASSERT_TRUE(static_cast<bool>(rootSceneNode));
+    ASSERT_TRUE(static_cast<bool>(bodySceneNode));
+    EXPECT_NEAR(0.0f, rootSceneNode->localTransform()[3].x, 1e-5);
+    EXPECT_NEAR(0.0f, rootSceneNode->localTransform()[3].y, 1e-5);
+    EXPECT_NEAR(0.0f, rootSceneNode->localTransform()[3].z, 1e-5);
+    EXPECT_NEAR(1.0f, bodySceneNode->localTransform()[3].x, 1e-5);
+    EXPECT_NEAR(2.0f, bodySceneNode->localTransform()[3].y, 1e-5);
+    EXPECT_NEAR(3.0f, bodySceneNode->localTransform()[3].z, 1e-5);
 }
 
 TEST(ModelSceneNode, should_apply_external_stunt_tracks_to_an_attached_appearance_head) {
@@ -513,9 +714,10 @@ TEST(ModelSceneNode, should_apply_external_stunt_tracks_to_an_attached_appearanc
         glm::quat(1.0f, 0.0f, 0.0f, 0.0f), false, bodyRoot.get());
     bodyRoot->addChild(accessoryHook);
 
+    // A head animates from its neck down, not at its root.
     auto headRoot = std::make_shared<ModelNode>(
         0, "pmhb05", glm::vec3(0.0f),
-        glm::quat(1.0f, 0.0f, 0.0f, 0.0f), true, nullptr);
+        glm::quat(1.0f, 0.0f, 0.0f, 0.0f), false, nullptr);
     auto eyelid = std::make_shared<ModelNode>(
         1, "eyeLid", glm::vec3(0.0f),
         glm::quat(1.0f, 0.0f, 0.0f, 0.0f), true, headRoot.get());
@@ -534,10 +736,10 @@ TEST(ModelSceneNode, should_apply_external_stunt_tracks_to_an_attached_appearanc
     auto external = std::make_shared<Animation>(
         "cut003w", 1.0f, 0.0f, "", proxyRoot,
         std::vector<Animation::Event>());
-    auto bodyModel = Model(
+    auto bodyModel = std::make_shared<Model>(
         "pmbbs", 0, bodyRoot,
         std::vector<std::shared_ptr<Animation>>(), "", 1.0f);
-    auto headModel = Model(
+    auto headModel = std::make_shared<Model>(
         "pmhb05", 0, headRoot,
         std::vector<std::shared_ptr<Animation>>(), "", 1.0f);
     auto accessoryRoot = std::make_shared<ModelNode>(
@@ -549,7 +751,7 @@ TEST(ModelSceneNode, should_apply_external_stunt_tracks_to_an_attached_appearanc
     auto accessoryOverlay = std::make_shared<Animation>(
         "local_overlay", 1.0f, 0.0f, "", accessoryAnimRoot,
         std::vector<Animation::Event>());
-    auto accessoryModel = Model(
+    auto accessoryModel = std::make_shared<Model>(
         "unrelated_creature_attachment", 0, accessoryRoot,
         std::vector<std::shared_ptr<Animation>> {accessoryOverlay}, "", 1.0f);
     auto body = std::make_shared<ModelSceneNode>(
@@ -571,9 +773,10 @@ TEST(ModelSceneNode, should_apply_external_stunt_tracks_to_an_attached_appearanc
     accessory->playAnimation(
         "local_overlay", nullptr,
         AnimationProperties::fromFlags(AnimationFlags::loopOverlay));
-    body->playAnimation(
-        *external, nullptr,
-        AnimationProperties::fromFlags(AnimationFlags::propagate | AnimationFlags::retargetRoot));
+    // A clip of another model carries that model's scale.
+    auto properties = AnimationProperties::fromFlags(AnimationFlags::propagate | AnimationFlags::external);
+    properties.scale = 1.0f;
+    body->playAnimation(*external, nullptr, properties);
     body->update(1.0f);
 
     // then
@@ -617,7 +820,7 @@ TEST(ModelSceneNode, should_play_single_looping_animation) {
     auto animations = std::vector<std::shared_ptr<Animation>> {
         std::make_shared<Animation>("some_animation", 1.0f, 0.5f, "root_node", animRootNode, std::vector<Animation::Event>())};
 
-    auto model = Model("some_model", 0, rootNode, animations, "", 1.0f);
+    auto model = std::make_shared<Model>("some_model", 0, rootNode, animations, "", 1.0f);
     auto modelSceneNode = std::make_shared<ModelSceneNode>(
         model,
         ModelUsage::Creature,
@@ -631,17 +834,109 @@ TEST(ModelSceneNode, should_play_single_looping_animation) {
     modelSceneNode->playAnimation("some_animation", nullptr, AnimationProperties::fromFlags(AnimationFlags::loop));
     modelSceneNode->update(1.25f);
 
-    // then
+    // then: the loop carries the time it ran over into its next round
     auto &channels = modelSceneNode->animationChannels();
     EXPECT_EQ(1ll, channels.size());
-    EXPECT_NEAR(0.0f, channels[0].time, 1e-5);
+    EXPECT_NEAR(0.25f, channels[0].time, 1e-5);
     EXPECT_TRUE(!channels[0].finished);
     auto rootSceneNode = modelSceneNode->getNodeByName("root_node");
     EXPECT_TRUE(static_cast<bool>(rootSceneNode));
     auto &rootPosition = rootSceneNode->localTransform()[3];
-    EXPECT_NEAR(1.0f, rootPosition.x, 1e-5);
-    EXPECT_NEAR(2.0f, rootPosition.y, 1e-5);
-    EXPECT_NEAR(3.0f, rootPosition.z, 1e-5);
+    EXPECT_NEAR(0.25f, rootPosition.x, 1e-5);
+    EXPECT_NEAR(0.5f, rootPosition.y, 1e-5);
+    EXPECT_NEAR(0.75f, rootPosition.z, 1e-5);
+}
+
+TEST(ModelSceneNode, should_compose_world_transforms_of_animated_chain_and_attachment) {
+    // given
+    auto graphicsOpt = GraphicsOptions();
+    auto pipelineFactory = MockRenderPipelineFactory();
+
+    auto graphicsModule = TestGraphicsModule();
+    graphicsModule.init();
+    auto audioModule = TestAudioModule();
+    audioModule.init();
+    auto resourceModule = TestResourceModule();
+    resourceModule.init();
+
+    auto scene = std::make_unique<SceneGraph>(
+        "test", pipelineFactory, graphicsOpt,
+        graphicsModule.services(), audioModule.services(), resourceModule.services());
+
+    auto root = std::make_shared<ModelNode>(
+        0, "root", glm::vec3(0.0f),
+        glm::quat(1.0f, 0.0f, 0.0f, 0.0f), true, nullptr);
+    auto spine = std::make_shared<ModelNode>(
+        1, "spine", glm::vec3(0.0f, 0.0f, 1.0f),
+        glm::quat(1.0f, 0.0f, 0.0f, 0.0f), true, root.get());
+    root->addChild(spine);
+    auto hook = std::make_shared<ModelNode>(
+        2, "hook", glm::vec3(0.0f, 1.0f, 0.0f),
+        glm::quat(1.0f, 0.0f, 0.0f, 0.0f), true, spine.get());
+    spine->addChild(hook);
+
+    // Both the root and a node beneath it move, so the hook's world position
+    // depends on two animated ancestors.
+    auto animRoot = std::make_shared<ModelNode>(
+        0, "root", glm::vec3(0.0f),
+        glm::quat(1.0f, 0.0f, 0.0f, 0.0f), false, nullptr);
+    animRoot->vectorTracks()[ControllerTypes::position].add(0.0f, glm::vec3(2.0f, 0.0f, 0.0f));
+    auto animSpine = std::make_shared<ModelNode>(
+        1, "spine", glm::vec3(0.0f),
+        glm::quat(1.0f, 0.0f, 0.0f, 0.0f), false, animRoot.get());
+    animSpine->vectorTracks()[ControllerTypes::position].add(0.0f, glm::vec3(0.0f, 0.0f, 3.0f));
+    animSpine->quaternionTracks()[ControllerTypes::orientation].add(
+        0.0f, glm::angleAxis(glm::half_pi<float>(), glm::vec3(0.0f, 0.0f, 1.0f)));
+    animRoot->addChild(animSpine);
+    auto animation = std::make_shared<Animation>(
+        "pose", 1.0f, 0.0f, "root", animRoot, std::vector<Animation::Event>());
+
+    auto bodyModel = std::make_shared<Model>(
+        "body", 0, root,
+        std::vector<std::shared_ptr<Animation>> {animation}, "", 1.0f);
+    auto propRoot = std::make_shared<ModelNode>(
+        0, "prop", glm::vec3(0.0f),
+        glm::quat(1.0f, 0.0f, 0.0f, 0.0f), true, nullptr);
+    auto propModel = std::make_shared<Model>(
+        "prop", 0, propRoot,
+        std::vector<std::shared_ptr<Animation>>(), "", 1.0f);
+    auto body = std::make_shared<ModelSceneNode>(
+        bodyModel, ModelUsage::Creature, *scene,
+        graphicsModule.services(), audioModule.services(), resourceModule.services());
+    auto prop = std::make_shared<ModelSceneNode>(
+        propModel, ModelUsage::Creature, *scene,
+        graphicsModule.services(), audioModule.services(), resourceModule.services());
+
+    // when
+    body->init();
+    prop->init();
+    body->attach("hook", *prop);
+    body->setLocalTransform(glm::translate(glm::vec3(10.0f, 0.0f, 0.0f)));
+    body->playAnimation("pose", nullptr, AnimationProperties::fromFlags(AnimationFlags::loop));
+    body->update(0.5f);
+
+    // then
+    auto rootNode = body->getNodeByName("root");
+    auto spineNode = body->getNodeByName("spine");
+    auto hookNode = body->getNodeByName("hook");
+    ASSERT_TRUE(static_cast<bool>(rootNode));
+    ASSERT_TRUE(static_cast<bool>(spineNode));
+    ASSERT_TRUE(static_cast<bool>(hookNode));
+    for (const SceneNode *node : std::initializer_list<const SceneNode *> {rootNode, spineNode, hookNode, prop.get()}) {
+        const glm::mat4 expected = node->parent()->absoluteTransform() * node->localTransform();
+        for (int column = 0; column < 4; ++column) {
+            for (int row = 0; row < 4; ++row) {
+                EXPECT_NEAR(expected[column][row], node->absoluteTransform()[column][row], 1e-5);
+            }
+        }
+    }
+    // Animated positions add to the rest position, so the spine sits at
+    // z = 1 + 3. It turns a quarter about Z, so the hook's offset along +Y
+    // lands along -X: (10 + 2 - 1, 0, 4).
+    const glm::vec3 propOrigin {prop->absoluteTransform()[3]};
+    EXPECT_NEAR(11.0f, propOrigin.x, 1e-5);
+    EXPECT_NEAR(0.0f, propOrigin.y, 1e-5);
+    EXPECT_NEAR(4.0f, propOrigin.z, 1e-5);
 }
 
 TEST(ModelSceneNode, should_restart_a_completed_queued_animation_explicitly) {
@@ -660,8 +955,8 @@ TEST(ModelSceneNode, should_restart_a_completed_queued_animation_explicitly) {
     animRootNode->vectorTracks()[ControllerTypes::position].add(0.0f, glm::vec3(0.0f));
     animRootNode->vectorTracks()[ControllerTypes::position].add(1.0f, glm::vec3(4.0f, 0.0f, 0.0f));
     auto animation = std::make_shared<Animation>("presentation", 1.0f, 0.0f, "root_node", animRootNode, std::vector<Animation::Event>());
-    auto model = Model("animated_model", 0, rootNode, std::vector<std::shared_ptr<Animation>> {animation}, "", 1.0f);
-    model.init();
+    auto model = std::make_shared<Model>("animated_model", 0, rootNode, std::vector<std::shared_ptr<Animation>> {animation}, "", 1.0f);
+    model->init();
 
     auto modelSceneNode = scene->newModel(model, ModelUsage::GUI);
     modelSceneNode->init();
@@ -698,8 +993,8 @@ TEST(ModelSceneNode, should_not_restart_an_animation_that_is_not_queued) {
     auto rootNode = std::make_shared<ModelNode>(0, "root_node", glm::vec3(0.0f), glm::quat(1.0f, 0.0f, 0.0f, 0.0f), true, nullptr);
     auto queued = std::make_shared<Animation>("queued", 1.0f, 0.0f, "root_node", nullptr, std::vector<Animation::Event>());
     auto notQueued = std::make_shared<Animation>("not_queued", 1.0f, 0.0f, "root_node", nullptr, std::vector<Animation::Event>());
-    auto model = Model("animated_model", 0, rootNode, std::vector<std::shared_ptr<Animation>> {queued, notQueued}, "", 1.0f);
-    model.init();
+    auto model = std::make_shared<Model>("animated_model", 0, rootNode, std::vector<std::shared_ptr<Animation>> {queued, notQueued}, "", 1.0f);
+    model->init();
 
     auto modelSceneNode = scene->newModel(model, ModelUsage::GUI);
     modelSceneNode->init();
@@ -726,8 +1021,8 @@ TEST(ModelSceneNode, should_restart_only_the_requested_overlay_channel) {
     auto rootNode = std::make_shared<ModelNode>(0, "root_node", glm::vec3(0.0f), glm::quat(1.0f, 0.0f, 0.0f, 0.0f), true, nullptr);
     auto first = std::make_shared<Animation>("first", 2.0f, 0.0f, "root_node", nullptr, std::vector<Animation::Event>());
     auto second = std::make_shared<Animation>("second", 2.0f, 0.0f, "root_node", nullptr, std::vector<Animation::Event>());
-    auto model = Model("animated_model", 0, rootNode, std::vector<std::shared_ptr<Animation>> {first, second}, "", 1.0f);
-    model.init();
+    auto model = std::make_shared<Model>("animated_model", 0, rootNode, std::vector<std::shared_ptr<Animation>> {first, second}, "", 1.0f);
+    model->init();
 
     auto modelSceneNode = scene->newModel(model, ModelUsage::GUI);
     modelSceneNode->init();
@@ -778,7 +1073,7 @@ TEST(ModelSceneNode, should_play_two_overlayed_animations) {
         std::make_shared<Animation>("animation1", 1.0f, 0.5f, "root_node", anim1RootNode, std::vector<Animation::Event>()),
         std::make_shared<Animation>("animation2", 2.0f, 0.5f, "root_node", anim2RootNode, std::vector<Animation::Event>())};
 
-    auto model = Model("some_model", 0, rootNode, animations, "", 1.0f);
+    auto model = std::make_shared<Model>("some_model", 0, rootNode, animations, "", 1.0f);
     auto modelSceneNode = std::make_shared<ModelSceneNode>(
         model,
         ModelUsage::Creature,
@@ -793,19 +1088,19 @@ TEST(ModelSceneNode, should_play_two_overlayed_animations) {
     modelSceneNode->playAnimation("animation2", nullptr, AnimationProperties::fromFlags(AnimationFlags::loopOverlay));
     modelSceneNode->update(1.25f);
 
-    // then
+    // then: the one-second loop carries the time it ran over into its next round
     auto &channels = modelSceneNode->animationChannels();
     EXPECT_EQ(2ll, channels.size());
     EXPECT_NEAR(1.25f, channels[0].time, 1e-5);
-    EXPECT_NEAR(0.0f, channels[1].time, 1e-5);
+    EXPECT_NEAR(0.25f, channels[1].time, 1e-5);
     EXPECT_TRUE(!channels[0].finished);
     EXPECT_TRUE(!channels[1].finished);
     auto rootSceneNode = modelSceneNode->getNodeByName("root_node");
     EXPECT_TRUE(static_cast<bool>(rootSceneNode));
     auto &rootPosition = rootSceneNode->localTransform()[3];
-    EXPECT_NEAR(1.0f, rootPosition.x, 1e-5);
-    EXPECT_NEAR(2.0f, rootPosition.y, 1e-5);
-    EXPECT_NEAR(3.0f, rootPosition.z, 1e-5);
+    EXPECT_NEAR(0.25f, rootPosition.x, 1e-5);
+    EXPECT_NEAR(0.5f, rootPosition.y, 1e-5);
+    EXPECT_NEAR(0.75f, rootPosition.z, 1e-5);
     auto dummySceneNode = modelSceneNode->getNodeByName("dummy_node");
     EXPECT_TRUE(static_cast<bool>(dummySceneNode));
     auto &dummyPosition = dummySceneNode->localTransform()[3];
@@ -844,7 +1139,7 @@ TEST(ModelSceneNode, hould_transition_between_two_animations) {
         std::make_shared<Animation>("animation1", 1.0f, 0.5f, "root_node", anim1RootNode, std::vector<Animation::Event>()),
         std::make_shared<Animation>("animation2", 2.0f, 0.5f, "root_node", anim2RootNode, std::vector<Animation::Event>())};
 
-    auto model = Model("some_model", 0, rootNode, animations, "", 1.0f);
+    auto model = std::make_shared<Model>("some_model", 0, rootNode, animations, "", 1.0f);
     auto modelSceneNode = std::make_shared<ModelSceneNode>(
         model,
         ModelUsage::Creature,
@@ -862,16 +1157,16 @@ TEST(ModelSceneNode, hould_transition_between_two_animations) {
     // then
     auto &channels = modelSceneNode->animationChannels();
     EXPECT_EQ(2ll, channels.size());
-    EXPECT_NEAR(1.5f, channels[0].time, 1e-5);
+    EXPECT_NEAR(1.25f, channels[0].time, 1e-5);
     EXPECT_NEAR(0.0f, channels[1].time, 1e-5);
     EXPECT_TRUE(!channels[0].finished);
     EXPECT_TRUE(!channels[1].finished);
     auto rootSceneNode = modelSceneNode->getNodeByName("root_node");
     EXPECT_TRUE(static_cast<bool>(rootSceneNode));
     auto &rootPosition = rootSceneNode->localTransform()[3];
-    EXPECT_NEAR(3.0f, rootPosition.x, 1e-5);
-    EXPECT_NEAR(3.75f, rootPosition.y, 1e-5);
-    EXPECT_NEAR(4.5f, rootPosition.z, 1e-5);
+    EXPECT_NEAR(2.5f, rootPosition.x, 1e-5);
+    EXPECT_NEAR(3.125f, rootPosition.y, 1e-5);
+    EXPECT_NEAR(3.75f, rootPosition.z, 1e-5);
 }
 
 TEST(ModelSceneNode, pick_model_at) {
@@ -895,7 +1190,7 @@ TEST(ModelSceneNode, pick_model_at) {
     rootNode->addChild(dummyNode);
 
     std::vector<std::shared_ptr<Animation>> animations;
-    auto dummyModel = Model("dummy1", 0, rootNode, animations, "", 1.0f);
+    auto dummyModel = std::make_shared<Model>("dummy1", 0, rootNode, animations, "", 1.0f);
 
     auto dummy1 = std::make_shared<ModelSceneNode>(
         dummyModel,
@@ -947,6 +1242,160 @@ TEST(ModelSceneNode, pick_model_at) {
     EXPECT_EQ(dummy1.get(), picked1);
 }
 
+namespace {
+
+// A walkmesh holding one Nonwalk wall across the plane x = 1, |y| and |z|
+// up to 5: as a room walkmesh (WOK), or as a door or placeable one.
+std::shared_ptr<Walkmesh> loadWallWalkmesh(bool room) {
+    std::string bytes;
+    auto u32 = [&bytes](uint32_t value) { bytes.append(reinterpret_cast<const char *>(&value), 4); };
+    auto f32 = [&bytes](float value) { bytes.append(reinterpret_cast<const char *>(&value), 4); };
+    const uint32_t kData = 136;
+    bytes.append("BWM V1.0");
+    u32(room ? 1 : 0);
+    for (int i = 0; i < 15; ++i) {
+        f32(0.0f); // use positions and position
+    }
+    u32(3);          // vertices
+    u32(kData);      // offset to vertices
+    u32(1);          // faces
+    u32(kData + 36); // offset to faces
+    u32(kData + 48); // offset to materials
+    u32(kData + 52); // offset to normals
+    u32(0);          // offset to planar distances
+    u32(1);          // AABB nodes
+    u32(kData + 64); // offset to AABB nodes
+    u32(0);          // unknown
+    for (int i = 0; i < 6; ++i) {
+        u32(0); // adjacencies, edges and perimeters: none
+    }
+    for (float v : {1.0f, -5.0f, -5.0f, 1.0f, 5.0f, -5.0f, 1.0f, 0.0f, 5.0f}) {
+        f32(v);
+    }
+    u32(0);
+    u32(1);
+    u32(2);
+    u32(7); // Nonwalk, which blocks line of sight
+    f32(-1.0f);
+    f32(0.0f);
+    f32(0.0f);
+    for (float v : {-10.0f, -10.0f, -10.0f, 10.0f, 10.0f, 10.0f}) {
+        f32(v);
+    }
+    u32(0);          // the leaf's face
+    u32(0);          // unknown
+    u32(0);          // most significant plane
+    u32(0xFFFFFFFF); // no children
+    u32(0xFFFFFFFF);
+    auto stream = MemoryInputStream(bytes);
+    auto reader = BwmReader(stream);
+    reader.load();
+    return reader.walkmesh();
+}
+
+enum class Wall {
+    // A room walkmesh wall with nothing drawn there: an invisible barrier.
+    RoomBarrier,
+    // A room walkmesh wall with the room's own geometry drawn over it.
+    DrawnRoomWall,
+    // A room walkmesh wall over room geometry that is not drawn.
+    UndrawnRoomWall,
+    // A door or placeable walkmesh wall.
+    ObjectWalkmesh
+};
+
+// Whether a model straight ahead at x = 2 is picked with a wall at x = 1
+// between it and the camera.
+bool pickModelBehindWall(Wall kind) {
+    auto graphicsOpt = GraphicsOptions();
+    auto pipelineFactory = MockRenderPipelineFactory();
+    auto graphicsModule = TestGraphicsModule();
+    graphicsModule.init();
+    auto audioModule = TestAudioModule();
+    audioModule.init();
+    auto resourceModule = TestResourceModule();
+    resourceModule.init();
+    auto scene = std::make_unique<SceneGraph>("test", pipelineFactory, graphicsOpt, graphicsModule.services(), audioModule.services(), resourceModule.services());
+    scene->setLineOfSightSurfaces({7});
+
+    auto rootNode = std::make_shared<ModelNode>(0, "root_node", glm::vec3(0.0f), glm::quat(1.0f, 0.0f, 0.0f, 0.0f), true, nullptr);
+    std::vector<std::shared_ptr<Animation>> animations;
+    auto model = std::make_shared<Model>("target", 0, rootNode, animations, "", 1.0f);
+    auto target = std::make_shared<ModelSceneNode>(
+        model, ModelUsage::Placeable, *scene, graphicsModule.services(), audioModule.services(), resourceModule.services());
+    scene->addRoot(target);
+    target->setLocalTransform(glm::translate(glm::mat4(1.0f), glm::vec3(2.0f, 0.0f, 0.0f)));
+    target->setPickable(true);
+    MockUser targetUser;
+    target->setUser(targetUser);
+
+    const bool roomWall = kind != Wall::ObjectWalkmesh;
+    auto walkmesh = loadWallWalkmesh(roomWall);
+    EXPECT_EQ(roomWall, walkmesh->isAreaWalkmesh());
+    // Built without init(), which would upload a GPU mesh the test does not need.
+    auto wall = std::make_shared<WalkmeshSceneNode>(
+        walkmesh, *scene, graphicsModule.services(), audioModule.services(), resourceModule.services());
+    MockUser wallUser;
+    wall->setUser(wallUser);
+    scene->addRoot(wall);
+
+    // The room's geometry over the wall: a square across x = 1, |y| and |z|
+    // up to 5, kept on the CPU only.
+    auto roomRootNode = std::make_shared<ModelNode>(0, "room_root", glm::vec3(0.0f), glm::quat(1.0f, 0.0f, 0.0f, 0.0f), true, nullptr);
+    auto roomMesh = std::make_shared<ModelNode::TriangleMesh>();
+    roomMesh->render = kind != Wall::UndrawnRoomWall;
+    Mesh::VertexLayout layout;
+    layout.stride = 3 * sizeof(float);
+    layout.offPosition = 0;
+    std::vector<Mesh::Vertex> vertices(4);
+    vertices[0].position = glm::vec3(1.0f, -5.0f, -5.0f);
+    vertices[1].position = glm::vec3(1.0f, 5.0f, -5.0f);
+    vertices[2].position = glm::vec3(1.0f, 5.0f, 5.0f);
+    vertices[3].position = glm::vec3(1.0f, -5.0f, 5.0f);
+    std::vector<Mesh::Face> faces {Mesh::Face({0, 1, 2}), Mesh::Face({0, 2, 3})};
+    roomMesh->mesh = std::make_shared<Mesh>(std::move(vertices), layout, std::move(faces));
+    auto roomMeshNode = std::make_shared<ModelNode>(1, "room_wall", glm::vec3(0.0f), glm::quat(1.0f, 0.0f, 0.0f, 0.0f), true, roomRootNode.get());
+    roomMeshNode->setMesh(roomMesh);
+    roomRootNode->addChild(roomMeshNode);
+    auto roomModel = std::make_shared<Model>("room", 0, roomRootNode, animations, "", 1.0f);
+    std::shared_ptr<ModelSceneNode> room;
+    if (kind == Wall::DrawnRoomWall || kind == Wall::UndrawnRoomWall) {
+        room = std::make_shared<ModelSceneNode>(
+            roomModel, ModelUsage::Room, *scene, graphicsModule.services(), audioModule.services(), resourceModule.services());
+        room->init();
+        scene->addRoot(room);
+    }
+
+    std::shared_ptr<CameraSceneNode> camera = scene->newCamera();
+    camera->setLocalTransform(glm::lookAt(glm::vec3(0.0f), glm::vec3(1.0f, 0.0f, 0.0f), glm::vec3(0.0f, 1.0f, 0.0f)));
+    camera->setOrthographicProjection(-1.0f, 1.0f, -1.0f, 1.0f, 0.0f, -3.0f);
+    scene->setActiveCamera(camera.get());
+
+    Collision collision;
+    EXPECT_TRUE(scene->testLineOfSight(glm::vec3(0.0f), glm::vec3(2.0f, 0.0f, 0.0f), collision))
+        << "the wall must block line of sight for the test to mean anything";
+
+    return scene->pickModelAt(graphicsOpt.width / 2, graphicsOpt.height / 2, nullptr) == target.get();
+}
+
+} // namespace
+
+TEST(ModelSceneNode, pick_model_at_reaches_an_object_behind_a_room_walkmesh_barrier) {
+    EXPECT_TRUE(pickModelBehindWall(Wall::RoomBarrier));
+}
+
+TEST(ModelSceneNode, pick_model_at_does_not_reach_an_object_behind_a_drawn_room_wall) {
+    EXPECT_FALSE(pickModelBehindWall(Wall::DrawnRoomWall));
+}
+
+TEST(ModelSceneNode, pick_model_at_reaches_an_object_behind_room_geometry_that_is_not_drawn) {
+    EXPECT_TRUE(pickModelBehindWall(Wall::UndrawnRoomWall));
+}
+
+TEST(ModelSceneNode, pick_model_at_does_not_reach_an_object_behind_a_door_or_placeable_walkmesh) {
+    EXPECT_FALSE(pickModelBehindWall(Wall::ObjectWalkmesh));
+}
+
 TEST(ModelSceneNode, should_propagate_animation_object_to_creature_attachment) {
     // given
     auto graphicsOpt = GraphicsOptions();
@@ -978,14 +1427,14 @@ TEST(ModelSceneNode, should_propagate_animation_object_to_creature_attachment) {
     auto bodyAnimations = std::vector<std::shared_ptr<Animation>> {
         std::make_shared<Animation>("some_animation", 1.0f, 0.5f, "root_node", animRootNode, std::vector<Animation::Event>())};
 
-    auto bodyModel = Model("some_body", 0, bodyRootNode, bodyAnimations, "", 1.0f);
+    auto bodyModel = std::make_shared<Model>("some_body", 0, bodyRootNode, bodyAnimations, "", 1.0f);
 
     // head model, without any animation of its own
     auto headRootNode = std::make_shared<ModelNode>(0, "root_node", glm::vec3(0.0f), glm::quat(1.0f, 0.0f, 0.0f, 0.0f), true, nullptr);
     auto eyelidNode = std::make_shared<ModelNode>(1, "eyelid_node", glm::vec3(0.0f), glm::quat(1.0f, 0.0f, 0.0f, 0.0f), true, headRootNode.get());
     headRootNode->addChild(eyelidNode);
 
-    auto headModel = Model("some_head", 0, headRootNode, std::vector<std::shared_ptr<Animation>>(), "", 1.0f);
+    auto headModel = std::make_shared<Model>("some_head", 0, headRootNode, std::vector<std::shared_ptr<Animation>>(), "", 1.0f);
 
     auto bodySceneNode = std::make_shared<ModelSceneNode>(
         bodyModel,
@@ -1013,7 +1462,7 @@ TEST(ModelSceneNode, should_propagate_animation_object_to_creature_attachment) {
     // then: the head plays the body animation object, not a lookup by name
     auto &headChannels = headSceneNode->animationChannels();
     ASSERT_EQ(1ll, headChannels.size());
-    EXPECT_EQ(bodyModel.getAnimation("some_animation").get(), headChannels[0].anim);
+    EXPECT_EQ(bodyModel->getAnimation("some_animation").get(), headChannels[0].anim);
 
     // then: the body controller reaches the node that only the head owns
     auto eyelidSceneNode = headSceneNode->getNodeByName("eyelid_node");
@@ -1055,7 +1504,7 @@ TEST(ModelSceneNode, should_keep_equipment_attachment_animation_local) {
     auto bodyAnimations = std::vector<std::shared_ptr<Animation>> {
         std::make_shared<Animation>("some_animation", 1.0f, 0.5f, "root_node", animRootNode, std::vector<Animation::Event>())};
 
-    auto bodyModel = Model("some_body", 0, bodyRootNode, bodyAnimations, "", 1.0f);
+    auto bodyModel = std::make_shared<Model>("some_body", 0, bodyRootNode, bodyAnimations, "", 1.0f);
 
     // weapon model, with a local retracted blade animation
     auto weaponRootNode = std::make_shared<ModelNode>(0, "root_node", glm::vec3(0.0f), glm::quat(1.0f, 0.0f, 0.0f, 0.0f), true, nullptr);
@@ -1070,7 +1519,7 @@ TEST(ModelSceneNode, should_keep_equipment_attachment_animation_local) {
     auto weaponAnimations = std::vector<std::shared_ptr<Animation>> {
         std::make_shared<Animation>("off", 1.0f, 0.5f, "root_node", offAnimRootNode, std::vector<Animation::Event>())};
 
-    auto weaponModel = Model("some_weapon", 0, weaponRootNode, weaponAnimations, "", 1.0f);
+    auto weaponModel = std::make_shared<Model>("some_weapon", 0, weaponRootNode, weaponAnimations, "", 1.0f);
 
     auto bodySceneNode = std::make_shared<ModelSceneNode>(
         bodyModel,
@@ -1100,7 +1549,7 @@ TEST(ModelSceneNode, should_keep_equipment_attachment_animation_local) {
     EXPECT_EQ("off", weaponSceneNode->activeAnimationName());
     auto &weaponChannels = weaponSceneNode->animationChannels();
     ASSERT_EQ(1ll, weaponChannels.size());
-    EXPECT_EQ(weaponModel.getAnimation("off").get(), weaponChannels[0].anim);
+    EXPECT_EQ(weaponModel->getAnimation("off").get(), weaponChannels[0].anim);
 
     // then: the body controller does not reach the weapon blade
     auto bladeSceneNode = weaponSceneNode->getNodeByName("blade_node");
@@ -1136,7 +1585,7 @@ TEST(ModelSceneNode, should_keep_lip_animation_alive_for_channel_lifetime) {
     auto animations = std::vector<std::shared_ptr<Animation>> {
         std::make_shared<Animation>("talk", 1.0f, 0.5f, "root_node", animRootNode, std::vector<Animation::Event>())};
 
-    auto model = Model("some_model", 0, rootNode, animations, "", 1.0f);
+    auto model = std::make_shared<Model>("some_model", 0, rootNode, animations, "", 1.0f);
     auto modelSceneNode = std::make_shared<ModelSceneNode>(
         model,
         ModelUsage::Creature,
@@ -1195,8 +1644,8 @@ TEST(ModelSceneNode, event_keyed_at_the_start_fires_once_as_the_animation_starts
     std::vector<Animation::Event> events {{0.0f, "start"}, {0.5f, "middle"}};
     auto once = std::make_shared<Animation>("once", 1.0f, 0.0f, "root_node", nullptr, events);
     auto looped = std::make_shared<Animation>("looped", 1.0f, 0.0f, "root_node", nullptr, events);
-    auto model = Model("fx_model", 0, rootNode, std::vector<std::shared_ptr<Animation>> {once, looped}, "", 1.0f);
-    model.init();
+    auto model = std::make_shared<Model>("fx_model", 0, rootNode, std::vector<std::shared_ptr<Animation>> {once, looped}, "", 1.0f);
+    model->init();
     auto node = scene->newModel(model, ModelUsage::Projectile);
     node->init();
     EventLog log;
@@ -1213,8 +1662,10 @@ TEST(ModelSceneNode, event_keyed_at_the_start_fires_once_as_the_animation_starts
 
     log.names.clear();
     node->playAnimation("looped", nullptr, AnimationProperties::fromFlags(AnimationFlags::loop));
-    for (int i = 0; i < 20; ++i) {
-        node->update(0.1f); // two full loops
+    // Into the second loop and past its middle; a loop that wraps fires its
+    // start event (upstream #455), so the run stops short of a third.
+    for (int i = 0; i < 17; ++i) {
+        node->update(0.1f);
     }
     EXPECT_EQ((std::vector<std::string> {"start", "middle", "start", "middle"}), log.names);
 }
@@ -1232,7 +1683,7 @@ struct LayerFixture {
     TestResourceModule resourceModule;
     std::unique_ptr<SceneGraph> scene;
     std::shared_ptr<ModelNode> rootNode;
-    std::unique_ptr<Model> model;
+    std::shared_ptr<Model> model;
     std::shared_ptr<ModelSceneNode> node;
     EventLog log;
 
@@ -1249,9 +1700,9 @@ struct LayerFixture {
             std::make_shared<Animation>("run", 1.0f, 0.0f, "root_node", nullptr, std::vector<Animation::Event>()),
             std::make_shared<Animation>("wave", 1.0f, 0.5f, "root_node", nullptr, std::vector<Animation::Event>()),
             std::make_shared<Animation>("rewind", 1.0f, 0.0f, "root_node", nullptr, std::vector<Animation::Event> {{0.25f, "early"}, {0.75f, "late"}})};
-        model = std::make_unique<Model>("layered", 0, rootNode, anims, "", 1.0f);
+        model = std::make_shared<Model>("layered", 0, rootNode, anims, "", 1.0f);
         model->init();
-        node = scene->newModel(*model, ModelUsage::Creature);
+        node = scene->newModel(model, ModelUsage::Creature);
         node->init();
         node->setAnimationEventListener(log);
     }
@@ -1310,7 +1761,7 @@ struct TalkFixture {
     TestResourceModule resourceModule;
     std::unique_ptr<SceneGraph> scene;
     std::shared_ptr<ModelNode> rootNode;
-    std::unique_ptr<Model> model;
+    std::shared_ptr<Model> model;
     std::shared_ptr<ModelSceneNode> node;
     EventLog log;
 
@@ -1325,9 +1776,9 @@ struct TalkFixture {
             std::make_shared<Animation>("run", 1.0f, 0.0f, "root_node", nullptr, steps),
             std::make_shared<Animation>("tlknorm", 2.0f, 0.0f, "root_node", nullptr, std::vector<Animation::Event>()),
             std::make_shared<Animation>("talk", 1.0f, 0.0f, "root_node", nullptr, std::vector<Animation::Event>())};
-        model = std::make_unique<Model>("speaker", 0, rootNode, anims, "", 1.0f);
+        model = std::make_shared<Model>("speaker", 0, rootNode, anims, "", 1.0f);
         model->init();
-        node = scene->newModel(*model, ModelUsage::Creature);
+        node = scene->newModel(model, ModelUsage::Creature);
         node->init();
         node->setAnimationEventListener(log);
     }
@@ -1457,4 +1908,46 @@ TEST(SceneGraph, force_sight_is_a_video_effect_and_its_glow_pulses_between_half_
     EXPECT_FALSE(f.scene->isSpeedBlurEnabled());
     f.scene->setSpeedBlur(true);
     EXPECT_TRUE(f.scene->isSpeedBlurEnabled());
+}
+
+TEST(ModelSceneNode, a_look_at_ends_when_a_new_model_has_no_such_bone) {
+    // given
+    auto graphicsOpt = GraphicsOptions();
+    auto pipelineFactory = MockRenderPipelineFactory();
+
+    auto graphicsModule = TestGraphicsModule();
+    graphicsModule.init();
+
+    auto audioModule = TestAudioModule();
+    audioModule.init();
+
+    auto resourceModule = TestResourceModule();
+    resourceModule.init();
+
+    auto scene = std::make_unique<SceneGraph>("test", pipelineFactory, graphicsOpt, graphicsModule.services(), audioModule.services(), resourceModule.services());
+
+    // A body with a head bone, swapped mid-look for a suit without one, as a
+    // disguise does. The look is only applied while an animation plays.
+    const glm::quat identity {1.0f, 0.0f, 0.0f, 0.0f};
+    auto bodyRoot = std::make_shared<ModelNode>(0, "body", glm::vec3(0.0f), identity, true, nullptr);
+    bodyRoot->addChild(std::make_shared<ModelNode>(1, "hturn_g", glm::vec3(0.0f), identity, true, bodyRoot.get()));
+    auto body = std::make_shared<Model>("body", 0, bodyRoot, std::vector<std::shared_ptr<Animation>>(), "", 1.0f);
+    body->init();
+    auto suitRoot = std::make_shared<ModelNode>(0, "suit", glm::vec3(0.0f), identity, true, nullptr);
+    std::vector<std::shared_ptr<Animation>> suitAnimations;
+    suitAnimations.push_back(std::make_shared<Animation>("default", 1.0f, 0.0f, "", nullptr, std::vector<Animation::Event>()));
+    auto suit = std::make_shared<Model>("suit", 0, suitRoot, suitAnimations, "", 1.0f);
+    suit->init();
+
+    auto modelSceneNode = scene->newModel(body, ModelUsage::Creature);
+    ASSERT_TRUE(modelSceneNode->beginLookAt("hturn_g", 60.0f, 30.0f));
+    modelSceneNode->setLookAtPoint(glm::vec3(10.0f, 0.0f, 0.0f));
+
+    // when
+    modelSceneNode->setModel(suit);
+    // The first frame on the new model starts its default animation.
+    modelSceneNode->update(1.0f / 60.0f);
+
+    // then
+    EXPECT_NO_THROW(modelSceneNode->update(1.0f / 60.0f));
 }

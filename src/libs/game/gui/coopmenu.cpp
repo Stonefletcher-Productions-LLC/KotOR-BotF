@@ -5,7 +5,6 @@
 #include <algorithm>
 #include <cctype>
 
-#include "reone/game/coopprompts.h"
 #include "reone/game/coopsession.h"
 #include "reone/game/game.h"
 #include "reone/gui/control/button.h"
@@ -103,9 +102,8 @@ void CoopMenu::onGUILoaded() {
         _entryText = std::static_pointer_cast<Label>(_entryGUI->findControl("EDITBOX"));
         _entryOk = std::static_pointer_cast<Button>(_entryGUI->findControl("BTN_OK"));
         _entryCancel = std::static_pointer_cast<Button>(_entryGUI->findControl("BTN_CANCEL"));
-        _entryTitle = std::static_pointer_cast<Label>(_entryGUI->findControl("LBL_TITLE"));
-        if (_entryTitle) {
-            _entryTitle->setTextMessage(prompts().entryTitle());
+        if (auto title = std::static_pointer_cast<Label>(_entryGUI->findControl("LBL_TITLE"))) {
+            title->setTextMessage("Type or paste the join code:");
         }
         if (_entryOk) {
             _entryOk->setTextMessage("Connect");
@@ -200,7 +198,10 @@ std::string CoopMenu::hostText() {
     auto online = coop->onlineStatus();
     std::string text;
     if (!online.online) {
-        text = prompts().hostWithoutService();
+        int port = _game.coopDefaults().port ? _game.coopDefaults().port : 27015;
+        text = "Hosting on UDP port " + std::to_string(port) +
+               ". No co-op service is set up, so there is no join code: friends join with your address, ip:port "
+               "(you may need to forward the port).";
     } else if (online.state == "hosted" && !online.code.empty()) {
         text = "Join code:   " + net::displayJoinCode(online.code) +
                "\n\nGive this code to your friends. It works while you host; New code cancels it.";
@@ -258,7 +259,7 @@ std::string CoopMenu::connectingText() {
 void CoopMenu::refresh() {
     auto view = currentView();
     _view = view;
-    auto prompts = this->prompts();
+    bool service = !_game.coopDefaults().service.empty();
     switch (view) {
     case View::Idle: {
         std::string text;
@@ -270,13 +271,13 @@ void CoopMenu::refresh() {
         if (_place == Place::MainMenu) {
             layout("idle-main-story",
                    {{"Host campaign", [this]() { host("story"); }},
-                    {prompts.joinButton(), [this]() { openEntry(); }}},
+                    {service ? "Join by code" : "Join by address", [this]() { openEntry(); }}},
                    "Back");
             text += "Play the campaign together.\n\nFriends play your companions.\n\n" +
-                    prompts.idleHelp(true);
+                    (service ? std::string("Host a new or saved game, then share its join code.") : std::string("Host a new or saved game. Friends join your address on UDP port 27015."));
         } else {
             layout("idle-game", {{"Host this game", [this]() { host("story"); }}}, "Close");
-            text += prompts.idleHelp(false);
+            text += service ? "Host this campaign, then share its join code." : "Host this campaign. Friends join your address on UDP port 27015.";
         }
         showText(text);
         break;
@@ -355,9 +356,6 @@ void CoopMenu::openEntry() {
         return;
     }
     _entryOpen = true;
-    if (_entryTitle) {
-        _entryTitle->setTextMessage(prompts().entryTitle());
-    }
     _entryInput.clear();
     refreshEntry();
 }
@@ -383,15 +381,10 @@ void CoopMenu::connect() {
     closeEntry();
     _message.clear();
     std::string error;
-    if (!_game.startCoopJoin(prompts().joinTarget(text), error)) {
+    if (!_game.startCoopJoin(text, error)) {
         _message = error;
     }
     refresh();
-}
-
-CoopPrompts CoopMenu::prompts() const {
-    const auto &defaults = _game.coopDefaults();
-    return CoopPrompts::forServer(defaults.service, defaults.port);
 }
 
 void CoopMenu::copyCode() {
@@ -437,14 +430,16 @@ bool CoopMenu::handle(const input::Event &event) {
                 }
                 return true;
             }
-            if (_entryInput.handle(event)) {
-                auto text = sanitizeEntry(_entryBuffer.empty() ? std::string_view() : _entryBuffer.str());
-                if (text != std::string(_entryBuffer.empty() ? std::string_view() : _entryBuffer.str())) {
-                    _entryInput.setText(text);
-                }
-                refreshEntry();
-                return true;
+        }
+        // Characters arrive as text input since upstream #543; Backspace as a key.
+        if ((event.type == input::EventType::KeyDown || event.type == input::EventType::TextInput) &&
+            _entryInput.handle(event)) {
+            auto text = sanitizeEntry(_entryBuffer.empty() ? std::string_view() : _entryBuffer.str());
+            if (text != std::string(_entryBuffer.empty() ? std::string_view() : _entryBuffer.str())) {
+                _entryInput.setText(text);
             }
+            refreshEntry();
+            return true;
         }
         return _entryGUI->handle(event);
     }

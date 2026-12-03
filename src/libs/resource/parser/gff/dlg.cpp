@@ -29,6 +29,7 @@ static DLG_EntryReplyList_EntriesRepliesList parseDLG_EntryReplyList_EntriesRepl
     DLG_EntryReplyList_EntriesRepliesList strct;
     strct.Active = gff.getString("Active");
     strct.Active2 = gff.getString("Active2");
+    strct.DisplayInactive = gff.getUint("DisplayInactive");
     strct.Index = gff.getUint("Index");
     strct.IsChild = gff.getUint("IsChild");
     strct.LinkComment = gff.getString("LinkComment");
@@ -84,7 +85,7 @@ static DLG_EntryReplyList parseDLG_EntryReplyList(const Gff &gff) {
     }
     strct.CamFieldOfView = gff.getFloat("CamFieldOfView");
     strct.CamHeightOffset = gff.getFloat("CamHeightOffset");
-    strct.CamVidEffect = gff.getInt("CamVidEffect", -1); // absent: no effect
+    strct.CamVidEffect = gff.getInt("CamVidEffect", -1);
     strct.CameraAngle = gff.getUint("CameraAngle");
     strct.CameraAnimation = gff.getUint("CameraAnimation");
     strct.CameraID = gff.getInt("CameraID");

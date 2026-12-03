@@ -20,16 +20,12 @@ with the KotOR look.
    Run ./setup.sh to choose again.
 
 2. To host: choose "Host a co-op game" (or ./host.sh), then New Game or Load
-   Game as usual. The host listens on UDP port 27015. Forward UDP 27015 on
-   your router to this machine, then send your friend your public IP and
-   the port, like 203.0.113.7:27015.
-   (Builds made with a join-code server show a join code like K7QM-4TXR
-   instead, on the main menu's Co-op screen and in game under Options >
-   Co-op. Send that to your friend; no port forwarding is needed.)
+   Game as usual. Your join code (like K7QM-4TXR) shows on the main menu's
+   Co-op screen and in game under Options > Co-op. Send it to your friend.
 
-3. To join: choose "Join a co-op game" and type the host's IP:port (or
-   ./join.sh 203.0.113.7:27015). In a build with a join-code server, type
-   the code instead.
+3. To join: choose "Join a co-op game" and type the code (or ./join.sh CODE,
+   or an ip:port). Co-op uses UDP; if you host on your own network, forward
+   the host port (27015) or use a join code.
 
 4. Steam Deck: the engine notices a Deck (Gaming Mode, or the user "deck") and
    starts at the panel's 1280x800, fullscreen, with a larger interface. To
@@ -66,11 +62,12 @@ graphics stack (OpenGL via Mesa or a vendor driver, X11 or Wayland, ALSA/
 PulseAudio/PipeWire); nothing needs installing on a normal desktop or a Deck.
 If the engine does not start, run "ldd bin/engine" and look for "not found".
 
-Needs: a 64-bit Linux with OpenGL 3.3+ (Mesa or a vendor driver), glibc 2.38
+Needs: a 64-bit Linux with OpenGL 4.0+ (Mesa or a vendor driver), glibc 2.38
 or newer (VERSION.txt names the exact need). Other libraries (SDL3,
 networking, FFmpeg, OpenAL) are bundled in lib/.
 
 Engine license and credits
 
-This package includes the GNU General Public License in COPYING and the
-project credits in CONTRIBUTORS. Source: https://github.com/stonefletcher/KotOR-BotF
+This package includes the GNU General Public License in COPYING, project
+credits in AUTHORS.md and CONTRIBUTORS, and bundled third-party notices in
+licenses/. Source: https://github.com/stonefletcher/KotOR-BotF

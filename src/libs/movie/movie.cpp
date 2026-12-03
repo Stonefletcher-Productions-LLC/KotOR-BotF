@@ -51,9 +51,6 @@ void Movie::init() {
         _texture->clear(1, 1, PixelFormat::RGB8);
         _texture->init();
     }
-    if (!_audioSource && _audioStream) {
-        _audioSource = _audioPlayer.play(_audioStream, AudioType::Movie);
-    }
     _inited = true;
 }
 
@@ -86,8 +83,16 @@ void Movie::finish() {
     stopAudio();
 }
 
+// The sound starts with the picture, on the first update, however long the
+// movie waited after it was loaded.
 void Movie::update(float dt) {
-    if (!_videoStream || _finished) {
+    if (_finished) {
+        return;
+    }
+    if (!_audioSource && _audioStream) {
+        _audioSource = _audioPlayer.play(_audioStream, AudioType::Movie, std::nullopt);
+    }
+    if (!_videoStream) {
         return;
     }
     _time += dt;
@@ -101,9 +106,11 @@ void Movie::render() {
     if (!_videoStream) {
         return;
     }
+    // Other passes bind their own textures between frames, so the movie's
+    // is bound every frame, whether or not a new picture came.
+    _graphicsSvc.context.bindTexture(*_texture);
     auto &frame = _videoStream->frame();
     if (frame.pixels) {
-        _graphicsSvc.context.bindTexture(*_texture);
         _texture->setPixels(_width, _height, PixelFormat::RGB8, Texture::Layer {frame.pixels}, true);
     }
     _graphicsSvc.uniforms.setLocals([](auto &locals) {

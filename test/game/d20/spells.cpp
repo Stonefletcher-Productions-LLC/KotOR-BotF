@@ -20,6 +20,7 @@
 
 #include "../../fixtures/resource.h"
 
+#include "reone/game/d20/attributes.h"
 #include "reone/game/d20/classes.h"
 #include "reone/game/d20/spells.h"
 #include "reone/resource/2da.h"
@@ -66,12 +67,14 @@ protected:
     std::unique_ptr<Classes> classes;
     std::unique_ptr<CreatureClass> guardian;
 
-    void load(std::shared_ptr<TwoDA> table) {
+    void load(std::shared_ptr<TwoDA> table, GameID gameId = GameID::KotOR) {
         EXPECT_CALL(twoDas, get("spells")).WillOnce(Return(std::move(table)));
-        // Spells::init also resolves range letters through ranges.2da.
-        EXPECT_CALL(twoDas, get("ranges")).Times(AnyNumber());
+        // Spell ranges are outside these tests.
+        EXPECT_CALL(twoDas, get("ranges"))
+            .Times(AnyNumber())
+            .WillRepeatedly(Return(std::shared_ptr<TwoDA>(TwoDA::Builder().build())));
         spells = std::make_unique<Spells>(textures, audioClips, models, strings, twoDas);
-        spells->init();
+        spells->init(gameId);
     }
 
     CreatureClass &getGuardian() {
@@ -91,18 +94,47 @@ protected:
     }
 };
 
+class GrantedPowersTest : public SpellsTest {
+protected:
+    Classes classList {strings, twoDas};
+    std::map<ClassType, std::unique_ptr<CreatureClass>> classObjects;
+
+    void SetUp() override {
+        loadGrantedPowers(GameID::TSL);
+    }
+
+    // A spell table with a row for every granted power.
+    void loadGrantedPowers(GameID gameId) {
+        load(makeSpellsTable({"usertype"}, static_cast<int>(SpellType::FormForceIChannel) + 1, {}), gameId);
+    }
+
+    CreatureClass &getClass(ClassType type) {
+        auto &clazz = classObjects[type];
+        if (!clazz) {
+            clazz = std::make_unique<CreatureClass>(type, classList, strings, twoDas);
+        }
+        return *clazz;
+    }
+
+    // Gains a level in the character's newest class, with the powers it grants.
+    void levelUp(CreatureAttributes &attributes) {
+        attributes = attributes.withComingLevel();
+        spells->addGrantedPowers(attributes);
+    }
+};
+
 } // namespace
 
 TEST_F(SpellsTest, should_load_k1_force_power_chain_metadata_and_base_class_requirements) {
     auto table = makeSpellsTable(
-        {"pips", "prerequisites", "masterspell", "usertype", "guardian", "consular", "sentinel", "category", "hostilesetting"},
+        {"name", "pips", "prerequisites", "masterspell", "usertype", "guardian", "consular", "sentinel", "category", "hostilesetting"},
         51,
-        {{static_cast<int>(SpellType::ForcePush), {{"pips", "1"}, {"usertype", "1"}, {"guardian", "0"}, {"consular", "0"}, {"sentinel", "0"}, {"category", "0x1301"}, {"hostilesetting", "1"}}},
-         {static_cast<int>(SpellType::ForceWhirlwind), {{"pips", "2"}, {"prerequisites", "23"}, {"usertype", "1"}}},
-         {static_cast<int>(SpellType::ForceWave), {{"pips", "3"}, {"prerequisites", "23_27"}, {"masterspell", "23"}, {"usertype", "1"}}},
-         {static_cast<int>(SpellType::Shock), {{"pips", "1"}, {"usertype", "1"}}},
-         {static_cast<int>(SpellType::Lightning), {{"pips", "2"}, {"prerequisites", "43"}, {"usertype", "1"}}},
-         {static_cast<int>(SpellType::ForceStorm), {{"pips", "3"}, {"prerequisites", "43_35"}, {"usertype", "1"}}}});
+        {{static_cast<int>(SpellType::ForcePush), {{"name", "1"}, {"pips", "1"}, {"usertype", "1"}, {"guardian", "0"}, {"consular", "0"}, {"sentinel", "0"}, {"category", "0x1301"}, {"hostilesetting", "1"}}},
+         {static_cast<int>(SpellType::ForceWhirlwind), {{"name", "1"}, {"pips", "2"}, {"prerequisites", "23"}, {"usertype", "1"}}},
+         {static_cast<int>(SpellType::ForceWave), {{"name", "1"}, {"pips", "3"}, {"prerequisites", "23_27"}, {"masterspell", "23"}, {"usertype", "1"}}},
+         {static_cast<int>(SpellType::Shock), {{"name", "1"}, {"pips", "1"}, {"usertype", "1"}}},
+         {static_cast<int>(SpellType::Lightning), {{"name", "1"}, {"pips", "2"}, {"prerequisites", "43"}, {"usertype", "1"}}},
+         {static_cast<int>(SpellType::ForceStorm), {{"name", "1"}, {"pips", "3"}, {"prerequisites", "43_35"}, {"usertype", "1"}}}});
 
     load(std::move(table));
 
@@ -126,7 +158,7 @@ TEST_F(SpellsTest, should_load_k1_force_power_chain_metadata_and_base_class_requ
     ASSERT_TRUE(wave);
     EXPECT_THAT(whirlwind->prerequisites, ElementsAre(SpellType::ForcePush));
     EXPECT_THAT(wave->prerequisites, ElementsAre(SpellType::ForcePush, SpellType::ForceWhirlwind));
-    EXPECT_EQ(wave->masterSpell, SpellType::ForcePush);
+    EXPECT_THAT(wave->masterSpells, ElementsAre(SpellType::ForcePush));
 
     ASSERT_TRUE(lightning);
     ASSERT_TRUE(storm);
@@ -136,15 +168,15 @@ TEST_F(SpellsTest, should_load_k1_force_power_chain_metadata_and_base_class_requ
 
 TEST_F(SpellsTest, should_load_tsl_chain_metadata_and_prestige_class_requirements) {
     auto table = makeSpellsTable(
-        {"pips", "prerequisites", "usertype", "guardian", "consular", "sentinel", "weapmstr", "jedimaster", "watchman", "marauder", "sithlord", "assassin"},
+        {"name", "pips", "prerequisites", "usertype", "guardian", "consular", "sentinel", "weapmstr", "jedimaster", "watchman", "marauder", "sithlord", "assassin"},
         201,
-        {{static_cast<int>(SpellType::Cure), {{"pips", "2"}, {"usertype", "1"}}},
-         {static_cast<int>(SpellType::Heal), {{"pips", "3"}, {"prerequisites", "10"}, {"usertype", "1"}}},
-         {static_cast<int>(SpellType::MasterHeal), {{"pips", "3"}, {"prerequisites", "10_28"}, {"usertype", "1"}}},
-         {static_cast<int>(SpellType::ForceBarrier), {{"pips", "3"}, {"usertype", "1"}}},
-         {static_cast<int>(SpellType::ImprovedForceBarrier), {{"pips", "3"}, {"prerequisites", "135"}, {"usertype", "1"}}},
-         {static_cast<int>(SpellType::MasterForceBarrier), {{"pips", "3"}, {"prerequisites", "135_136"}, {"usertype", "1"}}},
-         {200, {{"pips", "3"}, {"prerequisites", "181"}, {"usertype", "1"}, {"guardian", "-1"}, {"consular", "-1"}, {"sentinel", "-1"}, {"weapmstr", "1"}, {"jedimaster", "1"}, {"watchman", "1"}, {"marauder", "1"}, {"sithlord", "1"}, {"assassin", "1"}}}});
+        {{static_cast<int>(SpellType::Cure), {{"name", "1"}, {"pips", "2"}, {"usertype", "1"}}},
+         {static_cast<int>(SpellType::Heal), {{"name", "1"}, {"pips", "3"}, {"prerequisites", "10"}, {"usertype", "1"}}},
+         {static_cast<int>(SpellType::MasterHeal), {{"name", "1"}, {"pips", "3"}, {"prerequisites", "10_28"}, {"usertype", "1"}}},
+         {static_cast<int>(SpellType::ForceBarrier), {{"name", "1"}, {"pips", "3"}, {"usertype", "1"}}},
+         {static_cast<int>(SpellType::ImprovedForceBarrier), {{"name", "1"}, {"pips", "3"}, {"prerequisites", "135"}, {"usertype", "1"}}},
+         {static_cast<int>(SpellType::MasterForceBarrier), {{"name", "1"}, {"pips", "3"}, {"prerequisites", "135_136"}, {"usertype", "1"}}},
+         {200, {{"name", "1"}, {"pips", "3"}, {"prerequisites", "181"}, {"usertype", "1"}, {"guardian", "-1"}, {"consular", "-1"}, {"sentinel", "-1"}, {"weapmstr", "1"}, {"jedimaster", "1"}, {"watchman", "1"}, {"marauder", "1"}, {"sithlord", "1"}, {"assassin", "1"}}}});
 
     load(std::move(table));
 
@@ -170,11 +202,11 @@ TEST_F(SpellsTest, should_load_tsl_chain_metadata_and_prestige_class_requirement
     EXPECT_EQ(prestigePower->getClassLevelRequirement(ClassType::SithAssassin), 1);
 }
 
-TEST_F(SpellsTest, should_ignore_blank_and_malformed_prerequisites) {
+TEST_F(SpellsTest, should_split_prerequisites_on_underscores_and_colons_and_ignore_blanks) {
     auto table = makeSpellsTable(
         {"prerequisites"},
         2,
-        {{0, {{"prerequisites", "23_bad__27"}}},
+        {{0, {{"prerequisites", "_23:27"}}},
          {1, {{"prerequisites", "****"}}}});
 
     load(std::move(table));
@@ -185,14 +217,14 @@ TEST_F(SpellsTest, should_ignore_blank_and_malformed_prerequisites) {
 
 TEST_F(SpellsTest, should_build_k1_display_chains_from_prerequisites_in_source_root_order) {
     auto table = makeSpellsTable(
-        {"prerequisites", "usertype", "guardian"},
+        {"name", "prerequisites", "usertype", "guardian"},
         51,
-        {{static_cast<int>(SpellType::ForcePush), {{"usertype", "1"}, {"guardian", "0"}}},
-         {static_cast<int>(SpellType::ForceWhirlwind), {{"prerequisites", "23"}, {"usertype", "1"}, {"guardian", "0"}}},
-         {static_cast<int>(SpellType::ForceWave), {{"prerequisites", "23_27"}, {"usertype", "1"}, {"guardian", "0"}}},
-         {static_cast<int>(SpellType::Shock), {{"usertype", "1"}, {"guardian", "0"}}},
-         {static_cast<int>(SpellType::Lightning), {{"prerequisites", "43"}, {"usertype", "1"}, {"guardian", "0"}}},
-         {static_cast<int>(SpellType::ForceStorm), {{"prerequisites", "43_35"}, {"usertype", "1"}, {"guardian", "0"}}}});
+        {{static_cast<int>(SpellType::ForcePush), {{"name", "1"}, {"usertype", "1"}, {"guardian", "0"}}},
+         {static_cast<int>(SpellType::ForceWhirlwind), {{"name", "1"}, {"prerequisites", "23"}, {"usertype", "1"}, {"guardian", "0"}}},
+         {static_cast<int>(SpellType::ForceWave), {{"name", "1"}, {"prerequisites", "23_27"}, {"usertype", "1"}, {"guardian", "0"}}},
+         {static_cast<int>(SpellType::Shock), {{"name", "1"}, {"usertype", "1"}, {"guardian", "0"}}},
+         {static_cast<int>(SpellType::Lightning), {{"name", "1"}, {"prerequisites", "43"}, {"usertype", "1"}, {"guardian", "0"}}},
+         {static_cast<int>(SpellType::ForceStorm), {{"name", "1"}, {"prerequisites", "43_35"}, {"usertype", "1"}, {"guardian", "0"}}}});
     load(std::move(table));
 
     CreatureAttributes attributes;
@@ -225,11 +257,11 @@ TEST_F(SpellsTest, should_build_k1_display_chains_from_prerequisites_in_source_r
 
 TEST_F(SpellsTest, should_expose_known_and_chosen_prerequisites_as_candidate_context) {
     auto table = makeSpellsTable(
-        {"prerequisites", "usertype", "guardian"},
+        {"name", "prerequisites", "usertype", "guardian"},
         28,
-        {{static_cast<int>(SpellType::ForcePush), {{"usertype", "1"}, {"guardian", "0"}}},
-         {static_cast<int>(SpellType::ForceWhirlwind), {{"prerequisites", "23"}, {"usertype", "1"}, {"guardian", "0"}}},
-         {static_cast<int>(SpellType::ForceWave), {{"prerequisites", "23_27"}, {"usertype", "1"}, {"guardian", "0"}}}});
+        {{static_cast<int>(SpellType::ForcePush), {{"name", "1"}, {"usertype", "1"}, {"guardian", "0"}}},
+         {static_cast<int>(SpellType::ForceWhirlwind), {{"name", "1"}, {"prerequisites", "23"}, {"usertype", "1"}, {"guardian", "0"}}},
+         {static_cast<int>(SpellType::ForceWave), {{"name", "1"}, {"prerequisites", "23_27"}, {"usertype", "1"}, {"guardian", "0"}}}});
     load(std::move(table));
 
     CreatureAttributes attributes;
@@ -256,14 +288,14 @@ TEST_F(SpellsTest, should_expose_known_and_chosen_prerequisites_as_candidate_con
 
 TEST_F(SpellsTest, should_build_tsl_chains_from_prerequisites_when_pips_do_not_express_depth) {
     auto table = makeSpellsTable(
-        {"pips", "prerequisites", "usertype", "guardian"},
+        {"name", "pips", "prerequisites", "usertype", "guardian"},
         138,
-        {{static_cast<int>(SpellType::Cure), {{"pips", "2"}, {"usertype", "1"}, {"guardian", "0"}}},
-         {static_cast<int>(SpellType::Heal), {{"pips", "3"}, {"prerequisites", "10"}, {"usertype", "1"}, {"guardian", "0"}}},
-         {static_cast<int>(SpellType::MasterHeal), {{"pips", "3"}, {"prerequisites", "10_28"}, {"usertype", "1"}, {"guardian", "0"}}},
-         {static_cast<int>(SpellType::ForceBarrier), {{"pips", "3"}, {"usertype", "1"}, {"guardian", "0"}}},
-         {static_cast<int>(SpellType::ImprovedForceBarrier), {{"pips", "3"}, {"prerequisites", "135"}, {"usertype", "1"}, {"guardian", "0"}}},
-         {static_cast<int>(SpellType::MasterForceBarrier), {{"pips", "3"}, {"prerequisites", "135_136"}, {"usertype", "1"}, {"guardian", "0"}}}});
+        {{static_cast<int>(SpellType::Cure), {{"name", "1"}, {"pips", "2"}, {"usertype", "1"}, {"guardian", "0"}}},
+         {static_cast<int>(SpellType::Heal), {{"name", "1"}, {"pips", "3"}, {"prerequisites", "10"}, {"usertype", "1"}, {"guardian", "0"}}},
+         {static_cast<int>(SpellType::MasterHeal), {{"name", "1"}, {"pips", "3"}, {"prerequisites", "10_28"}, {"usertype", "1"}, {"guardian", "0"}}},
+         {static_cast<int>(SpellType::ForceBarrier), {{"name", "1"}, {"pips", "3"}, {"usertype", "1"}, {"guardian", "0"}}},
+         {static_cast<int>(SpellType::ImprovedForceBarrier), {{"name", "1"}, {"pips", "3"}, {"prerequisites", "135"}, {"usertype", "1"}, {"guardian", "0"}}},
+         {static_cast<int>(SpellType::MasterForceBarrier), {{"name", "1"}, {"pips", "3"}, {"prerequisites", "135_136"}, {"usertype", "1"}, {"guardian", "0"}}}});
     load(std::move(table));
 
     CreatureAttributes attributes;
@@ -280,13 +312,13 @@ TEST_F(SpellsTest, should_build_tsl_chains_from_prerequisites_when_pips_do_not_e
 
 TEST_F(SpellsTest, should_filter_non_picker_rows_and_preserve_class_gate_locking) {
     auto table = makeSpellsTable(
-        {"usertype", "guardian"},
+        {"name", "usertype", "guardian"},
         5,
-        {{0, {{"usertype", "1"}, {"guardian", "2"}}},
-         {1, {{"usertype", "4"}, {"guardian", "0"}}},
-         {2, {{"usertype", "6"}, {"guardian", "0"}}},
-         {3, {{"usertype", "-2"}, {"guardian", "0"}}},
-         {4, {{"usertype", "1"}, {"guardian", "-1"}}}});
+        {{0, {{"name", "1"}, {"usertype", "1"}, {"guardian", "2"}}},
+         {1, {{"name", "1"}, {"usertype", "4"}, {"guardian", "0"}}},
+         {2, {{"name", "1"}, {"usertype", "6"}, {"guardian", "0"}}},
+         {3, {{"name", "1"}, {"usertype", "-2"}, {"guardian", "0"}}},
+         {4, {{"name", "1"}, {"usertype", "1"}, {"guardian", "-1"}}}});
     load(std::move(table));
 
     CreatureAttributes attributes;
@@ -302,4 +334,167 @@ TEST_F(SpellsTest, should_filter_non_picker_rows_and_preserve_class_gate_locking
     entries = spells->getLevelUpDisplayEntries(attributes, getGuardian(), {});
     EXPECT_EQ(getEntry(entries, static_cast<SpellType>(0)).availability, SpellAvailability::Selectable);
     EXPECT_TRUE(spells->isLevelUpCandidate(static_cast<SpellType>(0), attributes, getGuardian(), {}));
+}
+
+TEST_F(SpellsTest, should_measure_a_powers_level_by_the_total_level_after_the_level_up) {
+    load(makeSpellsTable({"name", "usertype", "guardian"}, 1, {{0, {{"name", "1"}, {"usertype", "1"}, {"guardian", "5"}}}}));
+    CreatureClass &guardian = getGuardian();
+    CreatureClass soldier(ClassType::Soldier, *classes, strings, twoDas);
+
+    // A soldier who took up the Jedi path: level 4 after this level-up.
+    CreatureAttributes jedi;
+    jedi.addClassLevels(&soldier, 2);
+    jedi.addClassLevels(&guardian, 1);
+    EXPECT_FALSE(spells->isLevelUpCandidate(static_cast<SpellType>(0), jedi, guardian, {}));
+    EXPECT_EQ(getEntry(spells->getLevelUpDisplayEntries(jedi, guardian, {}), static_cast<SpellType>(0)).availability, SpellAvailability::LockedClassLevel);
+
+    // Level 5 after it, though only the second level in the class.
+    jedi.addClassLevels(&soldier, 1);
+    EXPECT_TRUE(spells->isLevelUpCandidate(static_cast<SpellType>(0), jedi, guardian, {}));
+    EXPECT_EQ(getEntry(spells->getLevelUpDisplayEntries(jedi, guardian, {}), static_cast<SpellType>(0)).availability, SpellAvailability::Selectable);
+}
+
+TEST_F(SpellsTest, should_offer_a_force_power_of_user_type_5_on_level_up) {
+    load(makeSpellsTable({"name", "usertype", "guardian"}, 1, {{0, {{"name", "1"}, {"usertype", "5"}, {"guardian", "0"}}}}));
+    CreatureAttributes attributes;
+    attributes.addClassLevels(&getGuardian(), 1);
+
+    EXPECT_TRUE(getEntry(spells->getLevelUpDisplayEntries(attributes, getGuardian(), {}), static_cast<SpellType>(0)).visible);
+    EXPECT_TRUE(spells->isLevelUpCandidate(static_cast<SpellType>(0), attributes, getGuardian(), {}));
+}
+
+TEST_F(SpellsTest, should_keep_affect_mind_and_dominate_from_a_creature_that_may_not_take_them) {
+    EXPECT_TRUE(ISpells::isPickDenied(SpellType::AffectMind, false));
+    EXPECT_TRUE(ISpells::isPickDenied(SpellType::Dominate, false));
+    EXPECT_FALSE(ISpells::isPickDenied(SpellType::AffectMind, true));
+    EXPECT_FALSE(ISpells::isPickDenied(SpellType::Dominate, true));
+    EXPECT_FALSE(ISpells::isPickDenied(SpellType::ForcePush, false));
+}
+
+TEST_F(GrantedPowersTest, should_grant_each_jedi_base_class_its_forms_at_jedi_levels_11_to_14) {
+    const std::map<ClassType, std::vector<SpellType>> forms {
+        {ClassType::JediGuardian, {SpellType::FormSaberIShiiCho, SpellType::FormSaberIIMakashi, SpellType::FormSaberIIISoresu, SpellType::FormForceIChannel}},
+        {ClassType::JediConsular, {SpellType::FormSaberIShiiCho, SpellType::FormForceIChannel, SpellType::FormSaberIIMakashi, SpellType::FormSaberIIISoresu}},
+        {ClassType::JediSentinel, {SpellType::FormSaberIShiiCho, SpellType::FormSaberIIISoresu, SpellType::FormForceIChannel, SpellType::FormSaberIIMakashi}}};
+    for (auto &[type, order] : forms) {
+        CreatureAttributes jedi;
+        jedi.addClassLevels(&getClass(type), 9);
+        levelUp(jedi);
+        EXPECT_TRUE(jedi.spells().empty()) << static_cast<int>(type);
+
+        for (size_t gained = 1; gained <= order.size(); ++gained) {
+            levelUp(jedi);
+            std::vector<SpellType> expected(order.begin(), order.begin() + gained);
+            EXPECT_EQ(jedi.spellsForClass(type), expected) << static_cast<int>(type) << " level " << (10 + gained);
+        }
+
+        levelUp(jedi);
+        EXPECT_EQ(jedi.spellsForClass(type), order) << static_cast<int>(type);
+    }
+}
+
+TEST_F(GrantedPowersTest, should_grant_the_forms_at_the_characters_jedi_level_to_its_newest_class) {
+    CreatureAttributes jedi;
+    jedi.addClassLevels(&getClass(ClassType::JediGuardian), 10);
+    jedi.addClassLevels(&getClass(ClassType::SithMarauder), 1);
+    spells->addGrantedPowers(jedi);
+
+    EXPECT_TRUE(jedi.spellsForClass(ClassType::JediGuardian).empty());
+    EXPECT_THAT(jedi.spellsForClass(ClassType::SithMarauder), ElementsAre(SpellType::FormSaberIShiiCho, SpellType::Fury));
+}
+
+TEST_F(GrantedPowersTest, should_grant_prestige_class_powers_at_their_class_levels) {
+    const std::map<ClassType, std::map<int, SpellType>> grants {
+        {ClassType::JediWeaponMaster, {}},
+        {ClassType::JediMaster, {{1, SpellType::InspireFollowersI}, {5, SpellType::InspireFollowersII}, {9, SpellType::InspireFollowersIII}, {13, SpellType::InspireFollowersIV}, {17, SpellType::InspireFollowersV}}},
+        {ClassType::JediWatchman, {{1, SpellType::ForceCamouflage}, {7, SpellType::ImprovedForceCamouflage}, {13, SpellType::MasterForceCamouflage}}},
+        {ClassType::SithMarauder, {{1, SpellType::Fury}, {5, SpellType::ImprovedFury}, {9, SpellType::MasterFury}}},
+        {ClassType::SithLord, {{1, SpellType::CrushOppositionI}, {5, SpellType::CrushOppositionII}, {9, SpellType::CrushOppositionIII}, {13, SpellType::CrushOppositionIV}, {17, SpellType::CrushOppositionV}}},
+        {ClassType::SithAssassin, {{1, SpellType::ForceCamouflage}, {7, SpellType::ImprovedForceCamouflage}, {13, SpellType::MasterForceCamouflage}}}};
+    for (auto &[type, byLevel] : grants) {
+        CreatureAttributes prestige;
+        prestige.addClassLevels(&getClass(type), 1);
+        spells->addGrantedPowers(prestige);
+        std::vector<SpellType> expected;
+        for (int level = 1; level <= 20; ++level) {
+            if (level > 1) {
+                levelUp(prestige);
+            }
+            auto grant = byLevel.find(level);
+            if (grant != byLevel.end()) {
+                expected.push_back(grant->second);
+            }
+            EXPECT_EQ(prestige.spellsForClass(type), expected) << static_cast<int>(type) << " level " << level;
+        }
+    }
+}
+
+TEST_F(GrantedPowersTest, should_grant_nothing_to_a_new_character) {
+    for (auto type : {ClassType::Soldier, ClassType::Scout, ClassType::Scoundrel, ClassType::JediGuardian, ClassType::JediConsular, ClassType::JediSentinel}) {
+        CreatureAttributes attributes;
+        attributes.addClassLevels(&getClass(type), 1);
+        spells->addGrantedPowers(attributes);
+        EXPECT_TRUE(attributes.spells().empty()) << static_cast<int>(type);
+    }
+}
+
+TEST_F(GrantedPowersTest, should_grant_no_powers_in_k1) {
+    loadGrantedPowers(GameID::KotOR);
+    CreatureAttributes guardian;
+    guardian.addClassLevels(&getClass(ClassType::JediGuardian), 10);
+    for (int level = 11; level <= 20; ++level) {
+        levelUp(guardian);
+    }
+    EXPECT_TRUE(guardian.spells().empty());
+}
+
+TEST_F(GrantedPowersTest, should_show_a_granted_power_as_known_on_the_powers_screen) {
+    auto table = makeSpellsTable(
+        {"name", "usertype", "sithlord"},
+        static_cast<int>(SpellType::CrushOppositionI) + 1,
+        {{static_cast<int>(SpellType::CrushOppositionI), {{"name", "1"}, {"usertype", "1"}, {"sithlord", "1"}}}});
+    load(std::move(table), GameID::TSL);
+
+    CreatureAttributes sithLord;
+    sithLord.addClassLevels(&getClass(ClassType::SithLord), 1);
+    spells->addGrantedPowers(sithLord);
+
+    auto entries = spells->getLevelUpDisplayEntries(sithLord, getClass(ClassType::SithLord), {});
+    EXPECT_EQ(getEntry(entries, SpellType::CrushOppositionI).availability, SpellAvailability::Known);
+    EXPECT_TRUE(spells->getLevelUpCandidates(sithLord, getClass(ClassType::SithLord), {}).empty());
+}
+
+TEST_F(GrantedPowersTest, should_neither_grant_nor_list_a_power_without_a_row) {
+    load(makeSpellsTable({"usertype"}, 1, {}), GameID::TSL);
+    CreatureAttributes guardian;
+    guardian.addClassLevels(&getClass(ClassType::JediGuardian), 11);
+
+    EXPECT_TRUE(spells->addGrantedPowers(guardian).empty());
+    EXPECT_TRUE(guardian.spells().empty());
+}
+
+TEST_F(GrantedPowersTest, should_add_the_coming_levels_powers_only_where_the_class_can_learn_them) {
+    CreatureAttributes guardian;
+    guardian.addClassLevels(&getClass(ClassType::JediGuardian), 10);
+
+    addLevelGrantedPowers(guardian, *spells, [](SpellType, ClassType) { return false; });
+    EXPECT_TRUE(guardian.spells().empty());
+
+    addLevelGrantedPowers(guardian, *spells, [](SpellType power, ClassType clazz) {
+        return power == SpellType::FormSaberIShiiCho && clazz == ClassType::JediGuardian;
+    });
+    EXPECT_THAT(guardian.spellsForClass(ClassType::JediGuardian), ElementsAre(SpellType::FormSaberIShiiCho));
+    // The level itself is not added.
+    EXPECT_EQ(guardian.getAggregateLevel(), 10);
+}
+
+TEST_F(GrantedPowersTest, should_add_a_granted_power_through_the_newest_class_when_another_knows_it) {
+    CreatureAttributes jedi;
+    jedi.addClassLevels(&getClass(ClassType::JediGuardian), 9);
+    jedi.addClassLevels(&getClass(ClassType::JediConsular), 1);
+    jedi.addSpell(SpellType::FormSaberIShiiCho, ClassType::JediGuardian);
+
+    addLevelGrantedPowers(jedi, *spells, [](SpellType, ClassType) { return true; });
+    EXPECT_THAT(jedi.spellsForClass(ClassType::JediConsular), ElementsAre(SpellType::FormSaberIShiiCho));
+    EXPECT_THAT(jedi.spellsForClass(ClassType::JediGuardian), ElementsAre(SpellType::FormSaberIShiiCho));
 }

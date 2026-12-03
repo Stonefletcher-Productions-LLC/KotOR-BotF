@@ -110,7 +110,6 @@ void K1HUDControls::build(const Control::Extent &firstQuickSlot,
     _stowedSetFrame = addLabel("LBL_K1WEAPONSET_STOWED_FRAME", layout.stowedSet, kSetFrameStowed);
     _activeSet = addLabel("LBL_K1WEAPONSET_ACTIVE", layout.activeSet, "");
     _stowedSet = addLabel("LBL_K1WEAPONSET_STOWED", layout.stowedSet, "");
-    _stowedSet->setTintBorderFill(true);
     _stowedSet->setBorderColor(glm::vec3(kStowedDim));
 
     _autoCombat = std::static_pointer_cast<Button>(std::shared_ptr<Control>(_gui.newControl(ControlType::Button, "BTN_AUTOCOMBAT")));
@@ -121,7 +120,6 @@ void K1HUDControls::build(const Control::Extent &firstQuickSlot,
     _autoCombat->setOnClick(std::move(onAutoCombat));
     _gui.addControlToBack(_autoCombat, IGUI::ControlCoordinates::Authored);
     _autoCombatIcon = addLabel("LBL_AUTOCOMBAT", layout.autoCombatIcon, kAutoCombatIcon);
-    _autoCombatIcon->setTintBorderFill(true);
 
     update(nullptr, false);
 }

@@ -17,6 +17,8 @@
 
 #pragma once
 
+#include <array>
+
 #include "reone/audio/clip.h"
 
 namespace reone {
@@ -27,15 +29,49 @@ constexpr int kNpcPlayer = -1;
 constexpr int kEngineTypeInvalid = -1;
 constexpr float kDefaultFollowDistance = 5.0f;
 constexpr char kObjectTagPlayer[] = "player";
+/** The tag and blueprint of the clothing a creature without a body item is dressed in. */
+constexpr char kDefaultClothingTag[] = "g_a_clothes01";
 constexpr int kNumClasses = 6;
+/** The good/evil value of pure evil, the dark side's end. */
+constexpr int kMinGoodEvil = 0;
+/** The good/evil value of pure good, the light side's end. */
+constexpr int kMaxGoodEvil = 100;
+/** The good/evil value halfway between the two, neither side's. */
+constexpr int kNeutralGoodEvil = 50;
+/** The highest good/evil value on the dark side. */
+constexpr int kDarkSideMaxGoodEvil = 40;
+/** The lowest good/evil value on the light side. */
+constexpr int kLightSideMinGoodEvil = 60;
+/**
+ * The tops of the dark side's good/evil bands, from the most evil up: a
+ * portrait or head has a variant for each, and the TSL body's evil texture
+ * shows through all of them, KotOR's below the top one.
+ */
+constexpr int kVeryVeryVeryEvilMaxGoodEvil = 10;
+constexpr int kVeryVeryEvilMaxGoodEvil = 20;
+constexpr int kVeryEvilMaxGoodEvil = 30;
+constexpr int kEvilMaxGoodEvil = kDarkSideMaxGoodEvil;
+/**
+ * The bottoms of the light side's good/evil bands, from the least good up: a
+ * TSL head has a variant for each.
+ */
+constexpr int kGoodMinGoodEvil = 70;
+constexpr int kVeryGoodMinGoodEvil = 90;
 
 // Upstream reone's pick and keep-selected range, metres from the camera.
 constexpr float kSelectionDistance = 16.0f;
 constexpr float kSelectionDistance2 = kSelectionDistance * kSelectionDistance;
-// The P1 default (option "select.radius", design note p1_ui): 2.5x upstream.
+// The P1 default (option "select.radius", eval/spec/p1_ui.md): 2.5x upstream.
 constexpr float kDefaultSelectionRadius = 40.0f;
 constexpr float kMinSelectionRadius = 8.0f;
 constexpr float kMaxSelectionRadius = 100.0f;
+
+/** The name of the Security skill, which also names its use on a lock in the log and the target menu. */
+constexpr int kSecurityStrRef = 329;
+/** The name of recovering a mine, in the log and the target menu. */
+constexpr int kRecoverActionStrRef = 1531;
+/** The question asked before the game ends or quits. */
+constexpr int kExitGameQuestionStrRef = 42348;
 
 constexpr char kSceneMain[] = "main";
 constexpr char kSceneMainMenu[] = "mainmenu";
@@ -44,21 +80,73 @@ constexpr char kSceneClassSelect[] = "classselect";
 constexpr char kScenePortraitSelect[] = "portraitselect";
 constexpr char kSceneCharacter[] = "character";
 constexpr char kScenePartySelect[] = "partyselect";
+constexpr char kSceneUpgrade[] = "upgrade";
+constexpr char kSceneUpgradeLightsaber[] = "upgradelightsaber";
 
 constexpr glm::vec3 kGUIColorBase = glm::vec3(0.0f, 0.639216f, 0.952941f);
 constexpr glm::vec3 kGUIColorHilight = glm::vec3(0.980392f, 1.0f, 0.0f);
 constexpr glm::vec3 kGUIColorDisabled = glm::vec3(0.0f, 0.349020f, 0.549020f);
+/** KotOR's colour for what the player has not looked at yet: a new item or quest. */
+constexpr glm::vec3 kGUIColorNew = glm::vec3(0.95f, 0.0f, 0.85f);
 
 constexpr glm::vec3 kTSLGUIColorBase = glm::vec3(0.192157f, 0.768627f, 0.647059f);
 constexpr glm::vec3 kTSLGUIColorHilight = glm::vec3(0.768627f, 0.768627f, 0.686275f);
 constexpr glm::vec3 kTSLGUIColorDisabled = glm::vec3(0.513725f, 0.513725f, 0.415686f);
 
+// The colours of a control that leads to travel or a party change: KotOR's
+// while it is open and while it is refused, and TSL's refused text.
+constexpr glm::vec3 kTravelOpenTextColor {0.0f, 0.66f, 0.98f};
+constexpr glm::vec3 kTravelOpenBorderColor {1.0f, 1.0f, 1.0f};
+constexpr glm::vec3 kTravelRefusedTextColor {0.0f, 0.33f, 0.49f};
+constexpr glm::vec3 kTravelRefusedBorderColor {0.35f, 0.35f, 0.35f};
+constexpr glm::vec3 kTSLTravelRefusedTextColor {0.4f, 0.4f, 0.3f};
+
+/** KotOR's in-game screens show plain values in blue. */
+constexpr glm::vec3 kK1ColorBlue = glm::vec3(0.0f, 0.66f, 0.98f);
+/** KotOR: a workbench button's text with nothing to act on. */
+constexpr glm::vec3 kK1ColorDisabledText = glm::vec3(0.0f, 0.33f, 0.49f);
+/** KotOR: a workbench button's frame with something to act on. */
+constexpr glm::vec3 kK1ColorEnabledIcon = glm::vec3(1.0f);
+/** KotOR: a workbench button's frame with nothing to act on. */
+constexpr glm::vec3 kK1ColorDisabledIcon = glm::vec3(0.35f);
+/** KotOR's in-game screens light the active entry in yellow. */
+constexpr glm::vec3 kK1ColorYellow = glm::vec3(0.98f, 1.0f, 0.0f);
+/** KotOR's in-game screens show raised values, and lowered costs, in green. */
+constexpr glm::vec3 kK1ColorGreen = glm::vec3(0.28f, 0.92f, 0.11f);
+
+/** The colour of lowered values on TSL's in-game screens. */
+constexpr glm::vec3 kTSLColorRed = glm::vec3(0.74f, 0.11f, 0.0f);
+/** The colour of the active entry's text on TSL's in-game screens. */
+constexpr glm::vec3 kTSLColorNewHighlight = glm::vec3(0.7f, 0.7f, 0.6f);
+/** The text colour of the entries on TSL's crafting screens. */
+constexpr glm::vec3 kTSLColorUpgradeText = glm::vec3(0.0f, 0.66f, 0.98f);
+/** The border colour of the entries on TSL's crafting screens. */
+constexpr glm::vec3 kTSLColorUpgradeBorder = glm::vec3(0.0f, 0.33f, 0.5f);
+/** The text colour of an entry that can't be chosen on TSL's crafting screens. */
+constexpr glm::vec3 kTSLColorDisabledText = glm::vec3(0.4f, 0.4f, 0.3f);
+/** TSL's interface green: frames, and the colour a message box takes when it closes. */
+constexpr glm::vec3 kTSLColorNewGreen = glm::vec3(0.05f, 0.35f, 0.27f);
+/** The frame of TSL's store message boxes. */
+constexpr glm::vec3 kTSLColorDarkGold = glm::vec3(0.31f, 0.25f, 0.09f);
+/** The colour of plain values on TSL's in-game screens. */
+constexpr glm::vec3 kTSLColorNewText = glm::vec3(0.1f, 0.7f, 0.55f);
+/** The colour of raised values, and lowered costs, on TSL's in-game screens. */
+constexpr glm::vec3 kTSLColorBonus = glm::vec3(0.95f, 0.66f, 0.3f);
+
+/** Whether an item joins a matching stack where it lands, or keeps a stack of its own. */
+enum class ItemStacking {
+    Join,
+    Own
+};
+
 enum class BackgroundType {
     None,
     Menu,
     Load,
-    Computer0,
-    Computer1
+    Computer,
+    Store,
+    /** The upgrade bench's panels: the menu backdrop, which TSL looks for too. */
+    Upgrade
 };
 
 enum class WeaponType {
@@ -74,7 +162,9 @@ enum class WeaponWield {
     DoubleBladedSword = 3,
     BlasterPistol = 4,
     BlasterRifle = 5,
-    HeavyWeapon = 6
+    HeavyWeapon = 6,
+    /** A weapon its user may wield whatever its size. */
+    AnySize = 8
 };
 
 enum class CreatureWieldType {
@@ -91,6 +181,18 @@ enum class CreatureWieldType {
     HandToHandComplex = 10,
 };
 
+/** The weapon or hand a physical attack is made with. */
+enum class PhysicalAttackKind {
+    /** Also creature weapons with an empty left creature slot, which attack with no weapon. */
+    None = 0,
+    MainHand = 1,
+    Offhand = 2,
+    CreatureWeapon = 3,
+    ExtraMainHand = 6,
+    Unarmed = 7,
+    ExtraUnarmed = 8,
+};
+
 enum class DamageType {
     Bludgeoning = 1,
     Piercing = 2,
@@ -105,7 +207,15 @@ enum class DamageType {
     DarkSide = 512,
     Sonic = 1024,
     Ion = 2048,
-    Blaster = 4096
+    Blaster = 4096,
+    Poison = 8192
+};
+
+/** How the dice of a damage amount are taken: rolled, or every die at its highest or lowest face. */
+enum class DamageDiceRoll {
+    Rolled,
+    Highest,
+    Lowest
 };
 
 enum class AttackResultType {
@@ -117,12 +227,15 @@ enum class AttackResultType {
     AttackResisted = 5,
     AttackFailed = 6,
     Parried = 8,
-    Deflected = 9
+    Deflected = 9,
+    ShieldHit = 10
 };
 
-enum class CameraStyleType {
-    Default,
-    Combat
+/** The reaction of an attack's target, by its animation id. */
+enum class AttackReaction {
+    Dodge = 10011,
+    Parry = 10012,
+    Damage = 10014,
 };
 
 enum class DurationType {
@@ -197,7 +310,6 @@ enum class EffectType {
     ElementalShield = 60,
     NegativeLevel = 61,
     Disguise = 62,
-    Sanctuary = 63,
     TrueSeeing = 64,
     SeeInvisible = 65,
     TimeStop = 66,
@@ -253,7 +365,16 @@ enum class EffectType {
     VPRegenModifier = 0x11f,
     Crush = 0x120,
     ForceSight = 0x121,
-    FactionModifier = 0x122
+    FactionModifier = 0x122,
+
+    // TSL
+
+    PureGoodPowers = 0x124,
+    PureEvilPowers = 0x125,
+    DestroyShields = 0x126,
+    Assassinate = 0x127
+
+    // END TSL
 };
 
 enum class ObjectType {
@@ -272,7 +393,8 @@ enum class ObjectType {
     Area = 0x1001,
     Room = 0x1002,
     Camera = 0x1003,
-    MiniGame = 0x1004,
+    /** A minigame's player, enemy or obstacle, as its scripts see it. */
+    MinigameObject = 0x1004,
 
     All = 0x7fff,
     Invalid = 0x7fff
@@ -465,6 +587,93 @@ enum class Ability {
     Charisma = 5
 };
 
+/** Every ability, in Ability order. */
+constexpr std::array<Ability, 6> kAbilities {
+    Ability::Strength, Ability::Dexterity, Ability::Constitution,
+    Ability::Intelligence, Ability::Wisdom, Ability::Charisma};
+
+/** The most credits, components or chemicals a creature or the party holds. */
+constexpr int kMaxHeldCount = 999999999;
+
+/**
+ * The counts a creature holds itself, and the party holds for its members:
+ * credits, and TSL's components and chemicals, which the crafting stations
+ * make items from and break items down into.
+ */
+enum class HeldCount {
+    Credits,
+    Components,
+    Chemicals
+};
+
+// Sound priority groups
+
+/** The sound priority group of sounds no other sound masks, such as a creature hitting the ground. */
+constexpr int kUnmaskableSoundGroup = 0;
+/** The sound priority group of music stingers, which every pause but a full one keeps playing. */
+constexpr int kStingerSoundGroup = 1;
+/** The sound priority group of music, which every pause but a full one keeps playing. */
+constexpr int kMusicSoundGroup = 2;
+/** The sound priority group of area-wide ambients, which the player's pause keeps playing. */
+constexpr int kAreaWideAmbientSoundGroup = 4;
+/** The sound priority group of looping positional ambients. */
+constexpr int kLoopingPositionalAmbientSoundGroup = 5;
+/** The sound priority group of the controlled creature's own loops: its creature loop and a lit light source. */
+constexpr int kLoopingPlayerSoundGroup = 6;
+/** The sound priority group of other creatures' loops. */
+constexpr int kLoopingNonPlayerSoundGroup = 7;
+/** The sound priority group of the controlled creature's sound set. */
+constexpr int kPlayerChatSoundGroup = 8;
+/** The sound priority group of conversation voices and other players' creatures' chat. */
+constexpr int kNonPlayerChatSoundGroup = 9;
+/** The sound priority group of the sounds scripts play. */
+constexpr int kScriptedPlaySoundGroup = 10;
+/** The sound priority group of the GUI's sounds, which every pause but a full one keeps playing. */
+constexpr int kGuiSoundGroup = 11;
+/** The sound priority group of an area of effect's sounds. */
+constexpr int kAreaOfEffectSoundGroup = 12;
+/** The sound priority group of visual effects', spell casts' and conjuring sounds. */
+constexpr int kSpellEffectSoundGroup = 13;
+/** The sound priority group of a projectile's flight and impact. */
+constexpr int kProjectileSoundGroup = 14;
+/** The sound priority group of combat: swings, hits, shots and bouncing grenades. */
+constexpr int kCombatSoundGroup = 15;
+/** The sound priority group of a large creature's sound set. */
+constexpr int kLargeCreatureVocalizationSoundGroup = 16;
+/** The sound priority group of a medium or small creature's sound set. */
+constexpr int kCreatureVocalizationSoundGroup = 17;
+/** The sound priority group of a large creature's footsteps. */
+constexpr int kLargeCreatureFootstepSoundGroup = 18;
+/** The sound priority group of the controlled creature's footsteps. */
+constexpr int kPlayerFootstepSoundGroup = 19;
+/** The sound priority group of a medium or small creature's footsteps. */
+constexpr int kCreatureFootstepSoundGroup = 20;
+/** The sound priority group of one-shot sounds heard everywhere. */
+constexpr int kSingleShotGlobalSoundGroup = 21;
+/** The sound priority group of one-shot positional sounds. */
+constexpr int kSingleShotPositionalSoundGroup = 22;
+/**
+ * The default sound priority group: the group a sound has until one is set.
+ * The player's minigame sounds stay in it.
+ */
+constexpr int kDefaultSoundGroup = 23;
+/** The sound priority group of the minigame enemies' sounds. */
+constexpr int kMinigameEnemySoundGroup = 24;
+/** The sound priority group of the sounds rooms loop where parts of their models are. */
+constexpr int kRoomSoundGroup = 25;
+/** The sound priority group of barked lines, which every sound mode pauses. */
+constexpr int kBarkSoundGroup = 26;
+
+// END Sound priority groups
+
+/**
+ * How far above its place a spell cast's sound, a conjure's sounds, an area
+ * of effect's sounds, and a visual effect's impact and cessation sounds,
+ * play; a visual at a point also loops its duration sound this high, and a
+ * projectile its flight sound.
+ */
+constexpr float kEffectSoundHeight = 1.5f;
+
 enum class SkillType {
     Invalid = -1,
     ComputerUse = 0,
@@ -476,6 +685,14 @@ enum class SkillType {
     Security = 6,
     TreatInjury = 7
 };
+
+/** Every skill, in SkillType order. */
+constexpr std::array<SkillType, 8> kSkills {
+    SkillType::ComputerUse, SkillType::Demolitions, SkillType::Stealth, SkillType::Awareness,
+    SkillType::Persuade, SkillType::Repair, SkillType::Security, SkillType::TreatInjury};
+
+/** A skill effect on this skill applies to every skill. */
+constexpr int kAllSkills = 255;
 
 enum class FeatType {
     Invalid = 0,
@@ -530,7 +747,9 @@ enum class FeatType {
     WeaponSpecializationLightsaber = 50,
     WeaponSpecializationMeleeWeapons = 51,
     WeaponSpecializationSimpleWeapons = 52,
-    WhirlwindAttack = 53,
+    /** Feat 53 is Master Flurry in TSL and Whirlwind Attack in KotOR. */
+    MasterFlurry = 53,
+    WhirlwindAttack = MasterFlurry,
     GuardStance = 54,
     JediDefense = 55,
     UncannyDodge1 = 56,
@@ -572,11 +791,22 @@ enum class FeatType {
     ProficiencyAll = 93,
     BattleMeditation = 94,
     WookieEndurance = 95,
+    ForceImmunityFear = 98,
     ForceImmunityStun = 99,
     ForceImmunityParalysis = 100,
+    ForceJump = 101,
+    ForceJumpAdvanced = 102,
+    ForceJumpMastery = 103,
     Dueling = 113,
     ImprovedDueling = 114,
     MasterDueling = 115,
+    ForceSensitive = 116,
+    ImprovedCaution = 117,
+    MasterCaution = 118,
+    GearHeadAdept = 119,
+    GearHeadMaster = 120,
+    ImprovedEmpathy = 121,
+    MasterEmpathy = 122,
     ImprovedToughness = 123,
     MasterToughness = 124,
 
@@ -652,10 +882,22 @@ enum class FeatType {
     ForceChain = 205,
     WarVeteran = 206,
     ComplexUnarmedAnims = 207,
+    /** The first of three unarmed damage feats (209-211), each adding 1d4 to an unarmed hit. */
+    UnarmedDamageThreeRanks1 = 209,
+    /** The first of eight unarmed damage feats (212-219), each adding 1d4 to an unarmed hit. */
+    UnarmedDamageEightRanks1 = 212,
+    ShieldBreaker = 220,
     ImprovedWookieEndurance = 224,
     MasterWookieEndurance = 225,
+    WookieeRageI = 231,
+    WookieeRageII = 232,
+    WookieeRageIII = 233,
+    DroidTrick = 234,
+    DroidConfusion = 235,
     FightingSpirit = 236,
     HeroicResolve = 237,
+    MineImmunity = 238,
+    PartyMineImmunity = 239,
     PreciseShot = 240,
     ImprovedPreciseShot = 241,
     MasterPreciseShot = 242,
@@ -787,6 +1029,17 @@ enum class SpellType {
     BeastTrick = 182,
     BeastConfusion = 184,
     DroidTrick = 201,
+    FormSaberIShiiCho = 258,
+    FormSaberIIMakashi = 259,
+    FormSaberIIISoresu = 260,
+    FormSaberIVAtaru = 261,
+    FormSaberVShien = 262,
+    FormSaberVINiman = 263,
+    FormSaberVIIJuyo = 264,
+    FormForceIChannel = 265,
+    FormForceIIPotency = 266,
+    FormForceIIIAffinity = 267,
+    FormForceIVMastery = 268,
     DroidConfusion = 269,
     BreathControl = 270,
     WookieeRageI = 271,
@@ -794,6 +1047,41 @@ enum class SpellType {
     WookieeRageIII = 273
 
     // END TSL
+};
+
+/** How a creature takes part in combat: not at all, directly, or indirectly. */
+enum class CombatActivation {
+    None = 0,
+    Direct = 1,
+    Indirect = 2,
+};
+
+/** A TSL lightsaber or Force form, numbered as the spell that adopts it. */
+enum class CombatForm : uint32_t {
+    None = 0,
+    SaberIShiiCho = static_cast<uint32_t>(SpellType::FormSaberIShiiCho),
+    SaberIIMakashi = static_cast<uint32_t>(SpellType::FormSaberIIMakashi),
+    SaberIIISoresu = static_cast<uint32_t>(SpellType::FormSaberIIISoresu),
+    SaberIVAtaru = static_cast<uint32_t>(SpellType::FormSaberIVAtaru),
+    SaberVShien = static_cast<uint32_t>(SpellType::FormSaberVShien),
+    SaberVINiman = static_cast<uint32_t>(SpellType::FormSaberVINiman),
+    SaberVIIJuyo = static_cast<uint32_t>(SpellType::FormSaberVIIJuyo),
+    ForceIChannel = static_cast<uint32_t>(SpellType::FormForceIChannel),
+    ForceIIPotency = static_cast<uint32_t>(SpellType::FormForceIIPotency),
+    ForceIIIAffinity = static_cast<uint32_t>(SpellType::FormForceIIIAffinity),
+    ForceIVMastery = static_cast<uint32_t>(SpellType::FormForceIVMastery)
+};
+
+/** Whether a form is one of the seven lightsaber forms. */
+constexpr bool isSaberForm(CombatForm form) {
+    return form >= CombatForm::SaberIShiiCho &&
+           form <= CombatForm::SaberVIIJuyo;
+}
+
+/** A stance a creature holds instead of attacking. */
+enum class CombatStance {
+    None = -1,
+    Meditative = 1
 };
 
 enum class CreatureType {
@@ -929,19 +1217,19 @@ enum class ActionType {
     UseSkill = 0x1016,
     UseTalentOnObject = 0x1017,
     UseTalentAtLocation = 0x1018,
-    InteractObject = 0x1019,
     MoveAwayFromLocation = 0x101a,
     SurrenderToEnemies = 0x101b,
-    EquipMostDamagingMelee = 0x101c,
-    EquipMostDamagingRanged = 0x101d,
-    EquipMostEffectiveArmor = 0x101e,
-    CastFakeSpellAtObject = 0x1021,
-    CastFakeSpellAtLocation = 0x1022,
     BarkString = 0x1023,
     SwitchWeapons = 0x1024,
     PutDownItem = 0x1025,
-
-    CutsceneAttack = 0x5000,
+    CombatDispatch = 0x1026,
+    CombatStance = 0x1027,
+    Appear = 0x1028,
+    DoorSaber = 0x1029,
+    ChangeFacing = 0x102a,
+    OrientCamera = 0x102b,
+    PlaySound = 0x102c,
+    Drive = 0x102d,
 
     Invalid = 0xffff,
     QueueEmpty = 0xfffe
@@ -952,8 +1240,7 @@ enum class TalkVolume {
     Whisper = 1,
     Shout = 2,
     SilentTalk = 3,
-    SilentShout = 4,
-    Last = 4
+    SilentShout = 4
 };
 
 enum class ProjectilePathType {
@@ -961,7 +1248,12 @@ enum class ProjectilePathType {
     Homing = 1,
     Ballistic = 2,
     HighBallistic = 3,
-    Accelerating = 4
+    Accelerating = 5,
+    Spiral = 6,
+    Linked = 7,
+    Bounce = 8,
+    Burst = 9,
+    Grenade = 11
 };
 
 enum class SubSkill {
@@ -976,6 +1268,21 @@ enum class TalentType {
     Feat = 1,
     Skill = 2,
     Invalid = 3
+};
+
+/** A saving throw, as scripts number it. */
+enum class SavingThrow {
+    None = 0,
+    Fortitude = 1,
+    Reflex = 2,
+    Will = 3
+};
+
+/** The outcome of a saving throw, as scripts number it. */
+enum class SavingThrowResult {
+    Failed = 0,
+    Saved = 1,
+    Immune = 2
 };
 
 enum class SavingThrowType {
@@ -1009,6 +1316,41 @@ enum class Shape {
     Sphere = 4
 };
 
+/** An event that can pause play, as the autopause options name it. */
+enum class AutoPauseReason {
+    EnemySighted,
+    EndOfCombatRound,
+    ActionMenu,
+    PartyKilled,
+    MineSighted,
+    NewTargetSelected
+};
+
+/** A perception change, in the order of its script event numbers. */
+enum class PerceptionEvent {
+    Heard,
+    Inaudible,
+    Seen,
+    Vanished
+};
+
+/**
+ * Why play is paused. The pause indicator shows only for the player's own
+ * pause and the autopauses; any other pause shows no indicator.
+ */
+enum class PauseReason {
+    Other,
+    Player,
+    EnemySighted,
+    EndOfCombatRound,
+    ActionMenu,
+    NewTargetSelected,
+    PartyKilled,
+    MineSighted,
+    /** A combat menu entry taken in combat mode during an autopause. */
+    CombatOrder
+};
+
 enum class InGameMenuTab {
     None,
     Equipment,
@@ -1025,7 +1367,9 @@ enum class InGameMenuTab {
 enum class SaveLoadMode {
     Save,
     LoadFromMainMenu,
-    LoadFromInGame
+    LoadFromInGame,
+    /** Loading instead of ending the game after the party has fallen; backing out ends it. */
+    LoadAfterDeath
 };
 
 enum class MovementSpeed {
@@ -1094,7 +1438,15 @@ enum class Alignment {
     All = 0,
     Neutral = 1,
     LightSide = 2,
-    DarkSide = 3
+    DarkSide = 3,
+
+    // TSL
+
+    /** Item limits only: a good-evil score of exactly 0 or 100. */
+    PureDarkSide = 4,
+    PureLightSide = 5
+
+    // END TSL
 };
 
 enum class ItemProperty {
@@ -1166,7 +1518,11 @@ enum class ItemProperty {
     LimitUseByPc = 62,
     DampenSound = 63,
     Doorcutting = 64,
-    Doorsabering = 65
+    Doorsabering = 65,
+    SniperBonus = 66,
+    RapidShotBonus = 67,
+    MaxDexterityBonus = 68,
+    LimitUseByAttribute = 69
 
     // END TSL
 };
@@ -1177,7 +1533,7 @@ enum class PersistentZone {
 };
 
 enum class ImmunityType {
-    None = 0,
+    All = 0,
     MindSpells = 1,
     Poison = 2,
     Disease = 3,
@@ -1213,6 +1569,11 @@ enum class ImmunityType {
     DroidConfused = 33
 };
 
+/** The number of immunity types, All included: TSL adds Droid Confused. */
+constexpr int immunityTypeCount(bool tsl) {
+    return static_cast<int>(ImmunityType::DroidConfused) + (tsl ? 1 : 0);
+}
+
 enum class InventoryDisturbType {
     Added = 0,
     Removed = 1,
@@ -1237,13 +1598,17 @@ enum class DoorAction {
 enum class DoorState {
     Closed = 0,
     Opened1 = 1,
-    Opened2 = 2
+    Opened2 = 2,
+    Destroyed = 3
 };
 
 /** Transition a door is playing towards its next resting state, if any. */
 enum class DoorTransition {
     None,
-    Opening,
+    /** Swinging open to the first side (Opened1). */
+    Opening1,
+    /** Swinging open to the second side (Opened2). */
+    Opening2,
     Closing
 };
 
@@ -1266,10 +1631,18 @@ enum class ACBonus {
     Deflection = 4
 };
 
+/** The attack an attack modifier effect is for. */
 enum class AttackBonus {
     Misc = 0,
     Onhand = 1,
-    Offhand = 2
+    Offhand = 2,
+    /** An attack with the left creature weapon. */
+    CreatureWeapon = 3,
+    /** An on-hand attack with a weapon while the on-hand attack count is below zero. */
+    ExtraOnhand = 6,
+    Unarmed = 7,
+    /** An unarmed attack while the on-hand attack count is below zero. */
+    ExtraUnarmed = 8
 };
 
 enum class BodyNode {
@@ -1324,6 +1697,9 @@ struct InventorySlots {
     static constexpr int cArmour = 17;
     static constexpr int rightWeapon2 = 18;
     static constexpr int leftWeapon2 = 19;
+
+    /** The number of inventory slots. */
+    static constexpr int count = 20;
 };
 
 struct Forfeit {
@@ -1341,7 +1717,46 @@ struct PartySelectionContext {
     std::string exitScript;
     int forceNpc1 {-1};
     int forceNpc2 {-2};
-    bool allowCancel {true}; // ordinary menus retain Back; scripts supply their flag
+    /** A script opened the selection: TSL then lets the party change whatever its state. */
+    bool openedByScript {false};
+    /**
+     * Back (and Escape) may leave the screen. TSL's ShowPartySelectionGUI
+     * passes nAllowCancel; every other opening keeps Back.
+     */
+    bool allowCancel {true};
+};
+
+/**
+ * The class index a spell-like ability is cast through, and that of a spell
+ * whose class is left for the caster to choose, as scripts and saved commands
+ * give them.
+ */
+constexpr int kSpellLikeAbilityClass = 254;
+constexpr int kUnselectedCastingClass = 255;
+/** The caster level of a cast that leaves it to the caster. */
+constexpr int kUnspecifiedCasterLevel = 255;
+
+/** What a spell is cast through. */
+enum class CastingSourceKind {
+    Class,
+    SpellLikeAbility,
+    UnselectedClass,
+};
+
+/** What a spell cast through \p classIndex is cast through. */
+constexpr CastingSourceKind castingSourceKind(int classIndex) {
+    return classIndex == kSpellLikeAbilityClass    ? CastingSourceKind::SpellLikeAbility
+           : classIndex == kUnselectedCastingClass ? CastingSourceKind::UnselectedClass
+                                                   : CastingSourceKind::Class;
+}
+
+/** The class a spell is cast through and its caster level. */
+struct SpellSelection {
+    int classIndex {kUnselectedCastingClass};
+    int casterLevel {kUnspecifiedCasterLevel};
+
+    CastingSourceKind sourceKind() const { return castingSourceKind(classIndex); }
+    bool hasExplicitLevel() const { return casterLevel != kUnspecifiedCasterLevel; }
 };
 
 } // namespace game

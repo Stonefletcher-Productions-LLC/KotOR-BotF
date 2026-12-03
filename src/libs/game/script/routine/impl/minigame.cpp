@@ -16,12 +16,14 @@
  */
 
 // SWMG_ routines: the script interface of the swoop and turret minigames.
-// Behaviour: design note minigames. Every routine works on the active
-// MiniGameSession; outside a minigame the getters answer 0 / invalid and the
+// Behaviour: eval/spec/minigames.md. Every routine works on the active
+// MinigameSession; outside a minigame the getters answer 0 / invalid and the
 // setters change nothing.
 
 #include "reone/game/game.h"
 #include "reone/game/minigame.h"
+#include "reone/game/object/creature.h"
+#include "reone/game/party.h"
 #include "reone/game/script/routine/argutil.h"
 #include "reone/game/script/routine/context.h"
 #include "reone/game/script/routines.h"
@@ -49,7 +51,7 @@ namespace game {
 
 namespace {
 
-MiniGameSession *mgSession(const RoutineContext &ctx) {
+MinigameSession *mgSession(const RoutineContext &ctx) {
     return ctx.game.miniGame();
 }
 
@@ -61,7 +63,7 @@ uint32_t mgCallerId(const RoutineContext &ctx) {
 }
 
 // The minigame actor an object argument names; OBJECT_SELF is the caller.
-MiniGameActor *mgActor(const std::vector<Variable> &args, int index, const RoutineContext &ctx) {
+MinigameActor *mgActor(const std::vector<Variable> &args, int index, const RoutineContext &ctx) {
     auto session = mgSession(ctx);
     if (!session || index >= static_cast<int>(args.size()) || args[index].type != VariableType::Object) {
         return nullptr;
@@ -73,23 +75,23 @@ MiniGameActor *mgActor(const std::vector<Variable> &args, int index, const Routi
     return session->actorByObjectId(id);
 }
 
-MiniGameActor *mgCaller(const RoutineContext &ctx) {
+MinigameActor *mgCaller(const RoutineContext &ctx) {
     auto session = mgSession(ctx);
     return session ? session->actorByObjectId(mgCallerId(ctx)) : nullptr;
 }
 
-MiniGameActor *mgFollower(MiniGameActor *actor) {
+MinigameActor *mgFollower(MinigameActor *actor) {
     return (actor && actor->follower()) ? actor : nullptr;
 }
 
-MiniGameGunBank *mgGunBank(MiniGameActor *actor, int bank) {
+MinigameGunBank *mgGunBank(MinigameActor *actor, int bank) {
     if (!actor || bank < 0 || bank >= static_cast<int>(actor->gunBanks.size())) {
         return nullptr;
     }
     return &actor->gunBanks[bank];
 }
 
-Variable mgObject(const MiniGameActor *actor) {
+Variable mgObject(const MinigameActor *actor) {
     return Variable::ofObject(actor ? actor->objectId : kObjectInvalid);
 }
 
@@ -102,6 +104,15 @@ int mgSoundSlot(int sound) {
 static Variable SWMG_SetLateralAccelerationPerSecond(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
     auto fLAPS = getFloat(args, 0);
+
+    // Transform
+    // TSL scales the acceleration by the player's dexterity.
+    if (ctx.game.isTSL()) {
+        if (auto leader = ctx.game.party().getLeader()) {
+            int dexterity = leader->attributes().getAbilityModifier(Ability::Dexterity);
+            fLAPS += fLAPS * static_cast<float>(dexterity) * 0.3f;
+        }
+    }
 
     // Execute
     if (auto session = mgSession(ctx)) {
@@ -121,7 +132,10 @@ static Variable SWMG_SetSpeedBlurEffect(const std::vector<Variable> &args, const
     auto bEnabled = getInt(args, 0);
     auto fRatio = getFloatOrElse(args, 1, 0.75f);
 
-    // Execute: presentation reads the blur state from the session each frame.
+    // Execute: presentation reads the blur state from the session each frame
+    // (Game::updateVisualEffects), and the session carries it to co-op guests.
+    // MERGE-NOTE: upstream sets the blur on Game (setSpeedBlur/-Ratio) instead;
+    // the per-frame session read in game.cpp overrides that path.
     if (auto session = mgSession(ctx)) {
         session->setSpeedBlur(bEnabled != 0, fRatio);
     }
@@ -181,7 +195,7 @@ static Variable SWMG_GetLastBulletHitShooter(const std::vector<Variable> &args, 
     // Execute
     auto actor = mgCaller(ctx);
     auto session = mgSession(ctx);
-    MiniGameActor *shooter = (actor && session) ? session->actorByObjectId(actor->lastBulletHitShooter) : nullptr;
+    MinigameActor *shooter = (actor && session) ? session->actorByObjectId(actor->lastBulletHitShooter) : nullptr;
     return mgObject(shooter);
 }
 
@@ -223,7 +237,7 @@ static Variable SWMG_GetLastFollowerHit(const std::vector<Variable> &args, const
     // Execute
     auto session = mgSession(ctx);
     auto actor = mgCaller(ctx);
-    MiniGameActor *hit = (session && actor) ? session->actorByObjectId(actor->lastFollowerHit) : nullptr;
+    MinigameActor *hit = (session && actor) ? session->actorByObjectId(actor->lastFollowerHit) : nullptr;
     return mgObject(mgFollower(hit));
 }
 
@@ -231,8 +245,8 @@ static Variable SWMG_GetLastObstacleHit(const std::vector<Variable> &args, const
     // Execute
     auto session = mgSession(ctx);
     auto actor = mgCaller(ctx);
-    MiniGameActor *hit = (session && actor) ? session->actorByObjectId(actor->lastObstacleHit) : nullptr;
-    return mgObject((hit && hit->kind == MiniGameActorKind::Obstacle) ? hit : nullptr);
+    MinigameActor *hit = (session && actor) ? session->actorByObjectId(actor->lastObstacleHit) : nullptr;
+    return mgObject((hit && hit->kind == MinigameActorKind::Obstacle) ? hit : nullptr);
 }
 
 static Variable SWMG_GetLastBulletFiredDamage(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -278,7 +292,7 @@ static Variable SWMG_IsPlayer(const std::vector<Variable> &args, const RoutineCo
     auto oid = args.empty() ? mgCaller(ctx) : mgActor(args, 0, ctx);
 
     // Execute
-    return Variable::ofInt((oid && oid->kind == MiniGameActorKind::Player) ? 1 : 0);
+    return Variable::ofInt((oid && oid->kind == MinigameActorKind::Player) ? 1 : 0);
 }
 
 static Variable SWMG_IsEnemy(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -286,7 +300,7 @@ static Variable SWMG_IsEnemy(const std::vector<Variable> &args, const RoutineCon
     auto oid = args.empty() ? mgCaller(ctx) : mgActor(args, 0, ctx);
 
     // Execute
-    return Variable::ofInt((oid && oid->kind == MiniGameActorKind::Enemy) ? 1 : 0);
+    return Variable::ofInt((oid && oid->kind == MinigameActorKind::Enemy) ? 1 : 0);
 }
 
 static Variable SWMG_IsTrigger(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -294,7 +308,7 @@ static Variable SWMG_IsTrigger(const std::vector<Variable> &args, const RoutineC
     auto oid = args.empty() ? mgCaller(ctx) : mgActor(args, 0, ctx);
 
     // Execute
-    return Variable::ofInt((oid && oid->kind == MiniGameActorKind::Enemy && oid->trigger) ? 1 : 0);
+    return Variable::ofInt((oid && oid->kind == MinigameActorKind::Enemy && oid->trigger) ? 1 : 0);
 }
 
 static Variable SWMG_IsObstacle(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -302,7 +316,7 @@ static Variable SWMG_IsObstacle(const std::vector<Variable> &args, const Routine
     auto oid = args.empty() ? mgCaller(ctx) : mgActor(args, 0, ctx);
 
     // Execute
-    return Variable::ofInt((oid && oid->kind == MiniGameActorKind::Obstacle) ? 1 : 0);
+    return Variable::ofInt((oid && oid->kind == MinigameActorKind::Obstacle) ? 1 : 0);
 }
 
 static Variable SWMG_SetFollowerHitPoints(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -479,7 +493,11 @@ static Variable SWMG_GetPosition(const std::vector<Variable> &args, const Routin
     auto oFollower = mgActor(args, 0, ctx);
 
     // Execute
-    return Variable::ofVector(oFollower ? oFollower->position : glm::vec3(0.0f));
+    // KotOR has no position for an obstacle.
+    if (!oFollower || (!oFollower->follower() && !ctx.game.isTSL())) {
+        return Variable::ofVector(glm::vec3(0.0f));
+    }
+    return Variable::ofVector(oFollower->position);
 }
 
 static Variable SWMG_GetGunBankCount(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -642,7 +660,7 @@ static Variable SWMG_IsGunBankTargetting(const std::vector<Variable> &args, cons
     auto bank = mgGunBank(oFollower, getInt(args, 1));
 
     // Execute: enemy banks aim at the player; player banks fire where aimed.
-    return Variable::ofInt((bank && oFollower->kind == MiniGameActorKind::Enemy) ? 1 : 0);
+    return Variable::ofInt((bank && oFollower->kind == MinigameActorKind::Enemy) ? 1 : 0);
 }
 
 static Variable SWMG_GetPlayerOffset(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -1020,9 +1038,9 @@ static Variable SWMG_DestroyMiniGameObject(const std::vector<Variable> &args, co
     auto oObject = mgActor(args, 0, ctx);
 
     // Execute: takes the object out of play and out of the enemy / obstacle lists without running its OnDeath.
-    if (oObject) {
-        oObject->dead = true;
-        oObject->listed = false;
+    auto session = mgSession(ctx);
+    if (session && oObject) {
+        session->destroy(*oObject);
     }
     return Variable::ofNull();
 }
@@ -1030,10 +1048,11 @@ static Variable SWMG_DestroyMiniGameObject(const std::vector<Variable> &args, co
 static Variable SWMG_SetJumpSpeed(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
     auto fSpeed = getFloat(args, 0);
-    (void)fSpeed;
 
     // Execute
-    // intentionally stubbed: the swoop model has no vertical motion for a jump speed to drive
+    if (auto session = mgSession(ctx)) {
+        session->setJumpSpeed(fSpeed);
+    }
     return Variable::ofNull();
 }
 

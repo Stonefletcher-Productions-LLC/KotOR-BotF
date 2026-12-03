@@ -29,23 +29,20 @@ void BwmReader::load() {
 
     _type = static_cast<WalkmeshType>(_bwm.readUint32());
 
-    std::vector<float> relUsePosition1(_bwm.readFloatArray(3));
-    std::vector<float> relUsePosition2(_bwm.readFloatArray(3));
-    std::vector<float> absUsePosition1(_bwm.readFloatArray(3));
-    std::vector<float> absUsePosition2(_bwm.readFloatArray(3));
-
-    std::vector<float> position(_bwm.readFloatArray(3));
-    _position = glm::make_vec3(&position[0]);
-
     // The header, use points included, is kept even for a walkmesh without
-    // faces (upstream #356).
+    // faces.
     _walkmesh = std::make_shared<Walkmesh>();
     _walkmesh->_area = _type == WalkmeshType::WOK;
-    _walkmesh->relativeUsePositions = {glm::make_vec3(relUsePosition1.data()), glm::make_vec3(relUsePosition2.data())};
-    _walkmesh->absoluteUsePositions = {glm::make_vec3(absUsePosition1.data()), glm::make_vec3(absUsePosition2.data())};
-    _walkmesh->position = _position;
-    for (const auto *use : {&relUsePosition1, &relUsePosition2}) {
-        glm::vec3 point(glm::make_vec3(use->data()));
+    for (auto &usePosition : _walkmesh->relativeUsePositions) {
+        usePosition = readVector();
+    }
+    for (auto &usePosition : _walkmesh->absoluteUsePositions) {
+        usePosition = readVector();
+    }
+    _walkmesh->position = readVector();
+
+    // The use points a door offers, without the unset ones (door.cpp).
+    for (const auto &point : _walkmesh->relativeUsePositions) {
         if (point != glm::vec3(0.0f)) {
             _walkmesh->usePositions.push_back(point);
         }
@@ -86,7 +83,14 @@ void BwmReader::load() {
 
     if (_type == WalkmeshType::WOK) {
         loadAABB();
+        loadAdjacency();
+        loadPerimeter();
     }
+}
+
+glm::vec3 BwmReader::readVector() {
+    auto values = _bwm.readFloatArray(3);
+    return glm::make_vec3(values.data());
 }
 
 void BwmReader::loadVertices() {
@@ -94,16 +98,14 @@ void BwmReader::loadVertices() {
     auto &array = _walkmesh->vertices;
     _bwm.checkCount(_numVertices);
     array.reserve(_numVertices);
-    // A door or placeable walkmesh places its vertices by its position offset
-    // (upstream #356): K1's open-door walkmeshes are authored at the hinge
-    // origin and offset to the jamb (dor_lhr011: -2.79 m). An area
-    // walkmesh's vertices are already where they lie.
-    const glm::vec3 offset = _type == WalkmeshType::PWK_DWK ? _position : glm::vec3(0.0f);
+    // A door or placeable walkmesh places its vertices by its position
+    // offset; an area walkmesh's vertices are already where they lie.
+    const glm::vec3 offset = _type == WalkmeshType::PWK_DWK ? _walkmesh->position : glm::vec3(0.0f);
     for (uint32_t i = 0; i < _numVertices; ++i) {
-        float x = _bwm.readFloat() + offset.x;
-        float y = _bwm.readFloat() + offset.y;
-        float z = _bwm.readFloat() + offset.z;
-        array.emplace_back(x, y, z);
+        float x = _bwm.readFloat();
+        float y = _bwm.readFloat();
+        float z = _bwm.readFloat();
+        array.emplace_back(glm::vec3(x, y, z) + offset);
     }
 }
 
@@ -212,6 +214,26 @@ void BwmReader::loadAABB() {
 
     if (!aabbs.empty()) {
         _walkmesh->_rootAabb = aabbs[0];
+    }
+}
+
+void BwmReader::loadAdjacency() {
+    _bwm.seek(_offAdjacencies);
+    auto &array = _walkmesh->adjacency;
+    array.reserve(3 * _numAdjacencies);
+    for (uint32_t i = 0; i < 3 * _numAdjacencies; ++i) {
+        array.push_back(_bwm.readInt32());
+    }
+}
+
+void BwmReader::loadPerimeter() {
+    _bwm.seek(_offsetEdges);
+    auto &array = _walkmesh->perimeter;
+    array.reserve(_numEdges);
+    for (uint32_t i = 0; i < _numEdges; ++i) {
+        uint32_t index = _bwm.readUint32();
+        int transition = _bwm.readInt32();
+        array.push_back(Walkmesh::PerimeterEdge {index, transition});
     }
 }
 

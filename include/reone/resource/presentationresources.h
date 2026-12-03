@@ -108,9 +108,38 @@ public:
 
     Resource get(const ResourceId &id) override;
     std::optional<Resource> find(const ResourceId &id) override;
-    std::optional<Resource> findExcludingOwners(
-        const ResourceId &id,
-        const std::set<ResourceOwner> &excludedOwners) override;
+    /**
+     * A detached presentation set over the same main sources (upstream #609).
+     * The main sources are borrowed, so their outgoing module is not left out;
+     * no module is prepared through this facade.
+     */
+    std::unique_ptr<IResources> detached(const std::set<ResourceOwner> &excludedOwners) const override {
+        return std::make_unique<LayeredPresentationResources>(_primary->detached(excludedOwners), _fallback, _types);
+    }
+
+    // The source lookups (upstream #518), in find's order: the presentation
+    // set first for its types, then the main sources.
+    std::optional<ResourceSourceRef> locate(const ResourceId &id) const override {
+        if (_types.count(id.type) != 0) {
+            if (auto source = _primary->locate(id)) {
+                return source;
+            }
+        }
+        return _fallback.locate(id);
+    }
+    std::vector<ResourceSourceRef> explain(const ResourceId &id) const override {
+        std::vector<ResourceSourceRef> sources;
+        if (_types.count(id.type) != 0) {
+            sources = _primary->explain(id);
+        }
+        for (auto &source : _fallback.explain(id)) {
+            sources.push_back(std::move(source));
+        }
+        return sources;
+    }
+    std::uint64_t generation() const override {
+        return _primary->generation() + _fallback.generation();
+    }
 
     IResources &primary() { return *_primary; }
 

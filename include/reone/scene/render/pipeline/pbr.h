@@ -48,7 +48,7 @@ public:
 
     void init() override;
 
-    graphics::Texture &render() override;
+    graphics::Texture &render(const FrameEffects &effects) override;
 
     graphics::Texture *sceneDepth() override { return _targets.dbGBuffer.get(); }
 
@@ -103,7 +103,7 @@ private:
 
     // Render Passes
 
-    void combineOpaqueGeometry();
+    void combineOpaqueGeometry(const glm::vec3 &clearColor);
     void blendTransparentGeometry();
 
     void beginDirLightShadowsPass();

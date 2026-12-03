@@ -30,6 +30,7 @@ namespace reone {
 
 namespace game {
 
+class Creature;
 class InGameMenu;
 
 class CharacterMenu : public GameGUI {
@@ -43,9 +44,14 @@ public:
         _resRef = guiResRef("character");
     }
 
+    bool handle(const input::Event &event) override;
     void update(float dt) override;
+    void render() override;
+    void clearSelection() override;
 
     void refreshControls();
+    /** The script selection panel has its title where the in-game menu's navigation is. */
+    bool coversInGameMenu() const override { return _scriptSelectOpen; }
 
     /**
      * The backdrop model's pose for a good/evil value (0 to 100): "evil",
@@ -56,7 +62,7 @@ public:
     /**
      * Party AI style (GetPartyAIStyle / SetPartyAIStyle): 0 aggressive,
      * 1 defensive, 2 passive, as the companion brain reads it. The character
-     * screen's Scripts button cycles it (design note k1hud_parity_2, follow-up).
+     * screen's Scripts button cycles it (k1hud_parity_2.md, follow-up).
      */
     static constexpr int kPartyAIStyleCount = 3;
     static int nextPartyAIStyle(int style) { return (style < 0 || style >= kPartyAIStyleCount - 1) ? 0 : style + 1; }
@@ -66,7 +72,7 @@ public:
     static gui::Control::Extent k2ScriptsButtonExtent() { return {205, 516, 160, 28}; }
 
 private:
-    std::shared_ptr<gui::Button> _scripts; // BTN_SCRIPTS (K1) or the added K2 button
+    std::shared_ptr<gui::Button> _scripts; // the K2 layout's added Scripts button (cycles the party AI style)
     void refreshPartyAIStyle();
 
     static constexpr int kNumControlsGood = 10;
@@ -152,6 +158,25 @@ private:
         std::shared_ptr<gui::Slider> SLD_ALIGN;
     };
 
+    /**
+     * KotOR's AI script panel, opened over the screen from BTN_SCRIPTS. Its
+     * rows are the aiscripts table, one per AI style the leader may take.
+     */
+    struct ScriptSelectControls {
+        std::shared_ptr<gui::Button> BTN_Accept;
+        std::shared_ptr<gui::Button> BTN_Back;
+        std::shared_ptr<gui::Label> LBL_TITLE;
+        std::shared_ptr<gui::ListBox> LB_DESC;
+        std::shared_ptr<gui::ListBox> LST_AIState;
+    };
+
+    /** A row of the AI script panel: an AI style, its name and its description. */
+    struct ScriptRow {
+        NPCAIStyle style {NPCAIStyle::DefaultAttack};
+        int nameStrRef {-1};
+        int descriptionStrRef {-1};
+    };
+
     Controls _controls;
 
     std::vector<std::shared_ptr<gui::Button>> _lblGood;
@@ -159,7 +184,25 @@ private:
 
     InGameMenu &_inGameMenu;
 
+    std::shared_ptr<gui::IGUI> _scriptSelectGUI;
+    ScriptSelectControls _scriptSelectControls;
+    std::vector<ScriptRow> _scriptRows;
+    /** The creature whose AI style the open panel sets. */
+    uint32_t _scriptSubject {0};
+    bool _scriptSelectOpen {false};
+    /** The row whose description the panel shows, or -1 before any. */
+    int _scriptDescribedRow {-1};
+
     void onGUILoaded() override;
+
+    /** Load the AI script panel, one row per aiscripts row, and wire its buttons. */
+    void loadScriptSelectPanel();
+    /** Open the AI script panel for the leader, its current style marked and focused. */
+    void openScriptSelectPanel();
+    void closeScriptSelectPanel();
+    /** The row's style becomes the panel's creature's AI style, and the panel closes. */
+    void selectScript(int row);
+    void showScriptDescription(int row);
 
     void bindControls() {
         _controls.BTN_3DCHAR = findControl<gui::Button>("BTN_3DCHAR");
@@ -242,7 +285,16 @@ private:
     }
 
     void refreshPortraits();
+    /**
+     * Asks whether the leader should take every level its experience allows
+     * by itself, and on Yes levels it (Creature::autoLevelUp).
+     */
+    void confirmAutoLevelUp();
+    /** Hands control to a party member, whom the screen then shows. */
+    void changeCharacter(int member);
     void refresh3D();
+    /** Show, in TSL, the line describing the leader's Pure Good or Pure Evil Force mastery. */
+    void refreshForceMastery(const Creature &leader);
 
     std::shared_ptr<scene::ModelSceneNode> getSceneModel(scene::ISceneGraph &sceneGraph) const;
     std::string describeClass(ClassType clazz) const;

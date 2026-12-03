@@ -24,9 +24,13 @@
 #include "reone/game/gui/chargen/iconselection.h"
 
 #include "reone/game/d20/classes.h"
+#include "reone/game/d20/recommended.h"
+#include "reone/game/d20/skills.h"
 #include "reone/game/di/services.h"
 #include "reone/game/game.h"
 #include "reone/game/gui/chargen.h"
+#include "reone/game/object/creature.h"
+#include "reone/game/party.h"
 #include "reone/gui/control/button.h"
 #include "reone/gui/control/label.h"
 #include "reone/gui/control/listbox.h"
@@ -42,6 +46,11 @@ namespace reone {
 
 namespace game {
 
+// Ours: the K2 Class Skill feats count in a K1 game too (the K2 systems merge
+// gives K1 characters K2's feats, at K2's feat numbers), where upstream counts
+// them in TSL only.
+static constexpr bool kClassSkillFeatsCount = true;
+
 static const std::unordered_map<SkillType, int> g_descStrRefBySkill {
     {SkillType::ComputerUse, 244},
     {SkillType::Demolitions, 246},
@@ -52,8 +61,24 @@ static const std::unordered_map<SkillType, int> g_descStrRefBySkill {
     {SkillType::Security, 256},
     {SkillType::TreatInjury, 258}};
 
+/** The controls the panel shows in both titles. */
+static const std::unordered_set<std::string> kPanelControls {
+    "BTN_ACCEPT", "BTN_BACK", "BTN_RECOMMENDED", "CLASSSKL_LBL", "COST_LBL", "COST_POINTS_LBL",
+    "LB_DESC", "MAIN_TITLE_LBL", "REMAINING_BOX_LBL", "REMAINING_SELECTIONS_LBL", "SELECTIONS_REMAINING_LBL", "SUB_TITLE_LBL",
+    "COMPUTER_USE_LBL", "COMPUTER_USE_POINTS_BTN", "COM_MINUS_BTN", "COM_PLUS_BTN", "DEMOLITIONS_LBL", "DEMOLITIONS_POINTS_BTN",
+    "DEM_MINUS_BTN", "DEM_PLUS_BTN", "STEALTH_LBL", "STEALTH_POINTS_BTN", "STE_MINUS_BTN", "STE_PLUS_BTN",
+    "AWARENESS_LBL", "AWARENESS_POINTS_BTN", "AWA_MINUS_BTN", "AWA_PLUS_BTN", "PERSUADE_LBL", "PERSUADE_POINTS_BTN",
+    "PER_MINUS_BTN", "PER_PLUS_BTN", "REPAIR_LBL", "REPAIR_POINTS_BTN", "REP_MINUS_BTN", "REP_PLUS_BTN",
+    "SECURITY_LBL", "SECURITY_POINTS_BTN", "SEC_MINUS_BTN", "SEC_PLUS_BTN", "TREAT_INJURY_LBL", "TREAT_INJURY_POINTS_BTN",
+    "TRE_MINUS_BTN", "TRE_PLUS_BTN"};
+/** The controls the panel also shows in KotOR. */
+static const std::unordered_set<std::string> kK1PanelControls {"DESC_LBL"};
+/** The controls the panel also shows in TSL. */
+static const std::unordered_set<std::string> kTSLPanelControls {"LBL_BAR1", "LBL_BAR2"};
+
 void CharGenSkills::onGUILoaded() {
     bindControls();
+    showOnlyNamedControls(kPanelControls, _game.isTSL() ? kTSLPanelControls : kK1PanelControls);
 
     std::vector<Label *> skillLabels {
         _controls.COMPUTER_USE_LBL.get(),
@@ -83,9 +108,8 @@ void CharGenSkills::onGUILoaded() {
 
     _controls.COST_POINTS_LBL->setTextMessage("");
     _controls.BTN_RECOMMENDED->setOnClick([this]() {
-        applyRecommended();
+        recommend();
     });
-
     _controls.BTN_ACCEPT->setOnClick([this]() {
         accept();
     });
@@ -94,28 +118,28 @@ void CharGenSkills::onGUILoaded() {
     });
 
     _controls.COMPUTER_USE_LBL->setOnSelectionChanged([this](bool selected) {
-        onSkillLabelSelectionChanged(SkillType::ComputerUse, selected);
+        onSkillLabelSelectionChanged(SkillType::ComputerUse, *_controls.COMPUTER_USE_LBL, *_controls.COMPUTER_USE_POINTS_BTN, selected);
     });
     _controls.DEMOLITIONS_LBL->setOnSelectionChanged([this](bool selected) {
-        onSkillLabelSelectionChanged(SkillType::Demolitions, selected);
+        onSkillLabelSelectionChanged(SkillType::Demolitions, *_controls.DEMOLITIONS_LBL, *_controls.DEMOLITIONS_POINTS_BTN, selected);
     });
     _controls.STEALTH_LBL->setOnSelectionChanged([this](bool selected) {
-        onSkillLabelSelectionChanged(SkillType::Stealth, selected);
+        onSkillLabelSelectionChanged(SkillType::Stealth, *_controls.STEALTH_LBL, *_controls.STEALTH_POINTS_BTN, selected);
     });
     _controls.AWARENESS_LBL->setOnSelectionChanged([this](bool selected) {
-        onSkillLabelSelectionChanged(SkillType::Awareness, selected);
+        onSkillLabelSelectionChanged(SkillType::Awareness, *_controls.AWARENESS_LBL, *_controls.AWARENESS_POINTS_BTN, selected);
     });
     _controls.PERSUADE_LBL->setOnSelectionChanged([this](bool selected) {
-        onSkillLabelSelectionChanged(SkillType::Persuade, selected);
+        onSkillLabelSelectionChanged(SkillType::Persuade, *_controls.PERSUADE_LBL, *_controls.PERSUADE_POINTS_BTN, selected);
     });
     _controls.REPAIR_LBL->setOnSelectionChanged([this](bool selected) {
-        onSkillLabelSelectionChanged(SkillType::Repair, selected);
+        onSkillLabelSelectionChanged(SkillType::Repair, *_controls.REPAIR_LBL, *_controls.REPAIR_POINTS_BTN, selected);
     });
     _controls.SECURITY_LBL->setOnSelectionChanged([this](bool selected) {
-        onSkillLabelSelectionChanged(SkillType::Security, selected);
+        onSkillLabelSelectionChanged(SkillType::Security, *_controls.SECURITY_LBL, *_controls.SECURITY_POINTS_BTN, selected);
     });
     _controls.TREAT_INJURY_LBL->setOnSelectionChanged([this](bool selected) {
-        onSkillLabelSelectionChanged(SkillType::TreatInjury, selected);
+        onSkillLabelSelectionChanged(SkillType::TreatInjury, *_controls.TREAT_INJURY_LBL, *_controls.TREAT_INJURY_POINTS_BTN, selected);
     });
 
     _controls.COM_MINUS_BTN->setOnClick([this]() {
@@ -179,13 +203,23 @@ bool CharGenSkills::accept() {
 void CharGenSkills::reset(bool newGame) {
     const CreatureAttributes &attributes = _charGen.character().attributes;
     std::shared_ptr<CreatureClass> clazz(_services.game.classes.get(attributes.getEffectiveClass()));
+    // A level-up starts from the leader's ranks and unspent points, so opening
+    // the screen again during the level-up starts the level's skills over.
+    const CreatureAttributes &start = newGame ? attributes : _game.party().getLeader()->attributes();
 
-    _points = glm::max(1, (clazz->skillPointBase() + attributes.getAbilityModifier(Ability::Intelligence)) / 2);
     _allocationLevel = attributes.getAggregateLevel() + (newGame ? 0 : 1);
+    // A level that makes the total level 1 gives the first level's points in
+    // place of any left unspent; a later level adds its points to those left
+    // unspent before.
+    const bool firstLevel = _allocationLevel == 1;
+    const int levelPoints = clazz->skillPointsForLevel(
+        attributes.getAbilityModifier(Ability::Intelligence), firstLevel, _game.isTSL());
+    _points = firstLevel ? levelPoints : start.unspentSkillPoints() + levelPoints;
 
+    _attributes = start;
     if (newGame) {
-        _points *= 4;
-
+        _effectFeats.clear();
+        _levelled = kNewCharacterLevelling;
         _attributes.setSkillRank(SkillType::ComputerUse, 0);
         _attributes.setSkillRank(SkillType::Demolitions, 0);
         _attributes.setSkillRank(SkillType::Stealth, 0);
@@ -195,11 +229,30 @@ void CharGenSkills::reset(bool newGame) {
         _attributes.setSkillRank(SkillType::Security, 0);
         _attributes.setSkillRank(SkillType::TreatInjury, 0);
     } else {
-        _attributes = attributes;
+        // A creature other than the player character in control levels
+        // under the non-player rules.
+        // Ours: in co-op the member levelling up is not always the leader.
+        std::shared_ptr<Creature> creature(_charGen.levelUpMember());
+        _levelled = LevellingCreature {creature->levelsAsPlayerCharacter(), creature->racialType() == RacialType::Droid, creature->tag()};
+        _effectFeats = creature->effectFeats();
     }
-    _baseRanks = _attributes.skillRanks();
-    _initialPoints = _points;
+    _startAttributes = _attributes;
+    _startPoints = _points;
 
+    refreshControls();
+}
+
+void CharGenSkills::recommend() {
+    // The recommendation starts over from the screen's opening ranks.
+    _attributes = _startAttributes;
+    _points = _startPoints;
+    const ClassType clazz = _charGen.character().attributes.getEffectiveClass();
+    // Ours: the K2 Class Skill feats count in a K1 game too (kClassSkillFeatsCount).
+    recommendSkills(*_services.game.classes.get(clazz), _points, [this](SkillType skill, int &points) {
+        const Skill &rules = *_services.game.skills.get(skill);
+        return canRaiseSkill(rules, skill, _levelled, _game.isTSL()) &&
+               _attributes.increaseSkillRank(rules, skill, points, _allocationLevel, _effectFeats, kClassSkillFeatsCount);
+    });
     refreshControls();
 }
 
@@ -215,14 +268,17 @@ void CharGenSkills::refreshControls() {
     _controls.SECURITY_POINTS_BTN->setTextMessage(std::to_string(_attributes.getSkillRank(SkillType::Security)));
     _controls.TREAT_INJURY_POINTS_BTN->setTextMessage(std::to_string(_attributes.getSkillRank(SkillType::TreatInjury)));
 
-    _controls.COM_MINUS_BTN->setVisible(_attributes.getSkillRank(SkillType::ComputerUse) > 0);
-    _controls.DEM_MINUS_BTN->setVisible(_attributes.getSkillRank(SkillType::Demolitions) > 0);
-    _controls.STE_MINUS_BTN->setVisible(_attributes.getSkillRank(SkillType::Stealth) > 0);
-    _controls.AWA_MINUS_BTN->setVisible(_attributes.getSkillRank(SkillType::Awareness) > 0);
-    _controls.PER_MINUS_BTN->setVisible(_attributes.getSkillRank(SkillType::Persuade) > 0);
-    _controls.REP_MINUS_BTN->setVisible(_attributes.getSkillRank(SkillType::Repair) > 0);
-    _controls.SEC_MINUS_BTN->setVisible(_attributes.getSkillRank(SkillType::Security) > 0);
-    _controls.TRE_MINUS_BTN->setVisible(_attributes.getSkillRank(SkillType::TreatInjury) > 0);
+    // Minus takes back only the ranks this screen placed: a new character's
+    // start at zero, a level-up's at the character's own, so a level-up
+    // cannot trade one skill's ranks for another's.
+    _controls.COM_MINUS_BTN->setVisible(canDecreaseSkill(SkillType::ComputerUse));
+    _controls.DEM_MINUS_BTN->setVisible(canDecreaseSkill(SkillType::Demolitions));
+    _controls.STE_MINUS_BTN->setVisible(canDecreaseSkill(SkillType::Stealth));
+    _controls.AWA_MINUS_BTN->setVisible(canDecreaseSkill(SkillType::Awareness));
+    _controls.PER_MINUS_BTN->setVisible(canDecreaseSkill(SkillType::Persuade));
+    _controls.REP_MINUS_BTN->setVisible(canDecreaseSkill(SkillType::Repair));
+    _controls.SEC_MINUS_BTN->setVisible(canDecreaseSkill(SkillType::Security));
+    _controls.TRE_MINUS_BTN->setVisible(canDecreaseSkill(SkillType::TreatInjury));
 
     _controls.COM_PLUS_BTN->setVisible(canIncreaseSkill(SkillType::ComputerUse));
     _controls.DEM_PLUS_BTN->setVisible(canIncreaseSkill(SkillType::Demolitions));
@@ -234,38 +290,19 @@ void CharGenSkills::refreshControls() {
     _controls.TRE_PLUS_BTN->setVisible(canIncreaseSkill(SkillType::TreatInjury));
 }
 
-bool CharGenSkills::canIncreaseSkill(SkillType skill) const {
-    ClassType clazz = _charGen.character().attributes.getEffectiveClass();
-
-    std::shared_ptr<CreatureClass> creatureClass(_services.game.classes.get(clazz));
-    int maxClassSkillRank = _allocationLevel + 3;
-    int maxSkillRank = isClassSkill(*creatureClass, skill) ? maxClassSkillRank : maxClassSkillRank / 2;
-    int pointCost = isClassSkill(*creatureClass, skill) ? 1 : 2;
-
-    return _points >= pointCost && _attributes.getSkillRank(skill) < maxSkillRank;
+bool CharGenSkills::canDecreaseSkill(SkillType skill) const {
+    return _attributes.getSkillRank(skill) > _startAttributes.getSkillRank(skill);
 }
 
-void CharGenSkills::applyRecommended() {
-    // Start over from the ranks and points the screen opened with.
-    const CreatureAttributes &attributes = _charGen.character().attributes;
-    std::shared_ptr<CreatureClass> clazz(_services.game.classes.get(attributes.getEffectiveClass()));
-    if (!clazz) {
-        return;
+bool CharGenSkills::canIncreaseSkill(SkillType skill) const {
+    if (isRestricted(skill)) {
+        return false;
     }
-    std::map<SkillType, int> ranks(_baseRanks);
-    _points = allocateRecommendedSkills(
-        clazz->recommendedSkills(),
-        ranks,
-        _initialPoints,
-        [this](SkillType skill) { return getPointCost(skill); },
-        [this, &clazz](SkillType skill) {
-            int maxClassSkillRank = _allocationLevel + 3;
-            return isClassSkill(*clazz, skill) ? maxClassSkillRank : maxClassSkillRank / 2;
-        });
-    for (auto &[skill, rank] : ranks) {
-        _attributes.setSkillRank(skill, rank);
-    }
-    refreshControls();
+    // A skill the creature's classes cannot use takes no rank.
+    const Skill &rules = *_services.game.skills.get(skill);
+    const bool classSkill = _attributes.isClassSkill(skill, _effectFeats, kClassSkillFeatsCount);
+    return canClassesUseSkill(rules, _attributes) &&
+           _attributes.canRaiseSkillRank(skill, classSkill, _allocationLevel, _points);
 }
 
 void CharGenSkills::updateCharacter() {
@@ -273,23 +310,17 @@ void CharGenSkills::updateCharacter() {
     for (auto &skillRank : _attributes.skillRanks()) {
         character.attributes.setSkillRank(skillRank.first, skillRank.second);
     }
+    character.attributes.setUnspentSkillPoints(_points);
     _charGen.setCharacter(std::move(character));
 }
 
-int CharGenSkills::getPointCost(SkillType skill) const {
-    ClassType clazz = _charGen.character().attributes.getEffectiveClass();
-    std::shared_ptr<CreatureClass> creatureClass(_services.game.classes.get(clazz));
-    return isClassSkill(*creatureClass, skill) ? 1 : 2;
+bool CharGenSkills::isRestricted(SkillType skill) const {
+    const Skill &rules = *_services.game.skills.get(skill);
+    return !canRaiseSkill(rules, skill, _levelled, _game.isTSL());
 }
 
-// The class's own skill list, or a Class Skill: <skill> feat (a K2 feat the
-// K2 systems merge adds) the character owns.
-bool CharGenSkills::isClassSkill(const CreatureClass &clazz, SkillType skill) const {
-    if (clazz.isClassSkill(skill)) {
-        return true;
-    }
-    auto feat = k2feats::classSkillFeat(skill);
-    return feat != FeatType::Invalid && _charGen.character().attributes.hasFeat(feat);
+int CharGenSkills::getPointCost(SkillType skill) const {
+    return _attributes.getSkillPointCost(*_services.game.skills.get(skill), skill, _effectFeats, kClassSkillFeatsCount);
 }
 
 void CharGenSkills::onMinusButtonClick(SkillType skill) {
@@ -298,13 +329,23 @@ void CharGenSkills::onMinusButtonClick(SkillType skill) {
     refreshControls();
 }
 
+bool CharGenSkills::addPoint(SkillType skill) {
+    if (!canIncreaseSkill(skill)) {
+        return false;
+    }
+    onPlusButtonClick(skill);
+    return true;
+}
+
 void CharGenSkills::onPlusButtonClick(SkillType skill) {
-    _points -= getPointCost(skill);
-    _attributes.setSkillRank(skill, _attributes.getSkillRank(skill) + 1);
+    _attributes.increaseSkillRank(*_services.game.skills.get(skill), skill, _points, _allocationLevel, _effectFeats, kClassSkillFeatsCount);
     refreshControls();
 }
 
-void CharGenSkills::onSkillLabelSelectionChanged(SkillType skill, bool selected) {
+void CharGenSkills::onSkillLabelSelectionChanged(SkillType skill, Label &label, Button &points, bool selected) {
+    // The hovered row's name and points pulse.
+    label.setTextPulsing(selected);
+    points.setTextPulsing(selected);
     if (!selected)
         return;
 

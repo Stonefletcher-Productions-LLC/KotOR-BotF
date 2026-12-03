@@ -30,10 +30,12 @@
 #include "coopidmap.h"
 #include "coopjoinqueue.h"
 #include "guestbenchscreen.h"
+#include "coopvisual.h"
 #include "visualeffectpresenter.h"
 
 #include "reone/game/coopcast.h"
 #include "reone/game/coopchat.h"
+#include "reone/game/coopstandin.h"
 
 namespace reone {
 
@@ -53,6 +55,7 @@ class Game;
 class Module;
 class Object;
 class Projectile;
+class Trigger;
 
 /** Free Mode: guests level up to the game's cap, independently of the host. */
 constexpr int kCoopGuestLevelCap = 50;
@@ -74,7 +77,7 @@ struct CoopConfig {
     net::Fingerprint k1;
     net::Fingerprint k2;
     int maxClients {2}; // Story Mode: the host plus two companions
-    // Host options (co-op design notes)
+    // Host options (CO-OP_DESIGN.md)
     bool hostOnlyTransitions {false}; // only the host's exit moves the party
     bool hostOnlyTrading {false};     // Story Mode: only the host may open stores
     bool hostOnlyScenes {true};       // only the host's character starts scripted conversations and cutscenes (both modes)
@@ -102,6 +105,14 @@ struct CoopConfig {
     // keeps the token in memory only.
     std::filesystem::path rejoinStore;
     std::string sessionKey;
+    // Host: snapshots are superseded state, so none is queued to a guest whose
+    // send queue already holds more than this many bytes (the link is capped,
+    // 256 KB/s): the next goes once it drains, and is fresh.
+    size_t snapshotBacklogBytes {32 * 1024};
+    // Host: a guest still loading the module (no state of this visit
+    // acknowledged) drops every snapshot it gets; it is sent a full one at
+    // most this often instead of every tick.
+    float loadingSnapshotSeconds {0.25f};
 };
 
 /** How long a saved rejoin token stays good. */
@@ -158,7 +169,7 @@ using CoopJoinApprover = std::function<bool(const CoopJoinRequest &)>;
 using CoopTransportFactory = std::function<std::unique_ptr<net::ITransport>(std::string &error)>;
 
 /**
- * A co-op session in Story Mode (design note coop_net).
+ * A co-op session in Story Mode (eval/spec/coop_net.md).
  *
  * Host: runs the full single-player simulation untouched. Between ticks it
  * applies the input commands its clients sent, after validating each
@@ -194,6 +205,8 @@ public:
     bool restorePartyPreferences(const std::string &text);
     static constexpr const char *kPartyPreferencesFile = "coop_party.json";
     bool isClient() const { return _config.role == CoopRole::Client; }
+    /** Client: the content toggles the host's last ModuleInfo carried (game::ContentToggles bits), if any. */
+    std::optional<uint8_t> hostContentToggleBits() const { return _module.contentToggles; }
 
     // Game hooks
 
@@ -211,8 +224,25 @@ public:
     void onModuleStructureLoaded();
     /** Client: a world click turns into a command. True when consumed. */
     bool interceptClick(const std::shared_ptr<Object> &object);
-    /** Host: a visual effect started; replicated with its target. */
+    /** Host: one of our fire-and-forget rows started (hit sparks); replicated with its target. */
     void onVisualEffectBegin(const std::shared_ptr<VisualEffectPresenter::Request> &request);
+    /** Host: upstream's VisualEffect was applied; guests present it with the same code (VfxApply). */
+    void onVisualEffectApplied(const std::shared_ptr<CoopVisualApplication> &application);
+    /**
+     * Client: the visualeffects.2da rows it presents from the host's
+     * applications on \p localId and not yet ended (inspection).
+     */
+    std::vector<uint32_t> clientVisualRows(uint32_t localId) const;
+    /** Client: the kept copy under the host's handle shows nothing (a second Speed Knight visual; inspection). */
+    bool clientVisualPassedOver(uint32_t handle) const;
+    /**
+     * The trap and mine triggers the host's party sees (kWorldTraps): on the
+     * host those of its current area now, on a guest the host's last list,
+     * which it draws (inspection).
+     */
+    std::vector<net::TrapMarker> visibleTraps() const;
+    /** Client: the host's traps it draws a model for (none without a model to draw). */
+    int clientTrapModelsDrawn() const;
     /** Host: a projectile left a weapon. */
     void onProjectileFired(const Creature &attacker, const Object &target, bool offhand, bool miss);
     /**
@@ -223,6 +253,8 @@ public:
     bool holdConversation(const std::shared_ptr<Object> &owner, const std::string &resRef, const GlobalFade::DialogTicket &admission);
     /** Host: a conversation waits for guests to load (statusJson "heldConversation"). */
     bool conversationHeld() const { return _heldConversation.active; }
+    /** Host: a module's opening conversation is under way but not started (its speaker walks up); it will be held. */
+    bool openingConversationPending() const;
     /** Host: a movie started; clients play the same one from their install. */
     void onMovieStarted(const std::string &name);
     /**
@@ -320,6 +352,19 @@ public:
     /** Host: a player's stand-in (design item 12): outside the party, driven by its player. */
     bool isStandIn(uint32_t creatureId) const;
 
+    /** Host: every connected player's character (a slot's companion, a stand-in, a Free Mode guest), host ids. */
+    std::vector<uint32_t> playerCreatureIds() const;
+
+    /**
+     * The map's return button pressed and confirmed (KotOR). A client asks the
+     * host (Command ReturnTrip); a host with guests starts the trip's ready
+     * check, as an exit does. False when the trip should simply run here (single
+     * player in effect, or the host option "Host-only transitions").
+     */
+    bool requestReturnTrip();
+    /** Return trips the host has started after a ready check, this session. */
+    uint32_t returnTripsStarted() const { return _returnTripsStarted; }
+
     /**
      * Host: a Shepard cameo (cameo.h) goes out to guests as a stand-in-like
      * entity (the same look, no owner). Forget it when it is removed.
@@ -367,11 +412,11 @@ public:
     bool handMiniGame(uint32_t clientId, bool on);
     /** Host: the game started / ended a minigame; the session decides who drives it and what its end means. */
     void onMiniGameStarted(MinigameType type, const std::string &module);
-    void onMiniGameEnded(const MiniGameSession &session);
+    void onMiniGameEnded(const MinigameSession &session);
     /** Host: a guest drives the running minigame, so the host's own keys are ignored. */
     bool miniGameRemoteOwned() const { return isHost() && _miniGame.remoteOwned(); }
     /** Host: once per minigame tick, before the simulation reads its input. */
-    void applyMiniGameInput(MiniGameInput &input);
+    void applyMiniGameInput(MinigameInput &input);
     const CoopMiniGame &miniGame() const { return _miniGame; }
     /** Client: the newest state of the running minigame the host sent (active false once it ended). */
     const net::MiniGameState &miniGameState() const { return _miniGameState; }
@@ -391,7 +436,7 @@ public:
      * Client, once a tick: the owner's local input goes to the host as MiniGameControl (one-shot
      * aim deltas are then spent); nothing is sent for a minigame this player only watches.
      */
-    void clientMiniGameInput(MiniGameInput &input, glm::vec2 rateStep = glm::vec2(0.0f));
+    void clientMiniGameInput(MinigameInput &input, glm::vec2 rateStep = glm::vec2(0.0f));
     /** Host: a sound the running minigame played; it goes out with the next state. */
     void onMiniGameSound(const std::string &resRef);
     /** Client: the host's minigame sounds received since the last call. */
@@ -415,6 +460,8 @@ public:
     bool clientLevelUp(const CreatureAttributes &before, const CreatureAttributes &after, int clazz);
     /** Client: the host id of a local copy of a shared inventory item, 0 for none. */
     uint32_t clientHostItemId(uint32_t localItemId) const;
+    /** The host id of an item the controlled creature wears on an arm or the belt (0 when it is not worn there). */
+    uint32_t clientWornHostItemId(const Item &localItem) const;
 
     // Free Mode (coopfree.cpp)
 
@@ -449,6 +496,13 @@ public:
      * the scene starts when the host's character arrives.
      */
     bool hostHoldsScene(uint32_t objectId, const std::string &script) const;
+    /**
+     * Host: a player's creature (a guest's companion or stand-in, never the host's own)
+     * walked into a trigger whose enter script takes the party to another module (the
+     * Ebon Hawk's ramp). It goes as any guest exit does: the script waits for a ready
+     * check, which runs it when it passes. True when the trigger must not run it now.
+     */
+    bool hostHoldsScriptedExit(const Trigger &trigger, uint32_t enteredId);
     /** Client: the host says this local creature is in combat. */
     bool clientInCombat(uint32_t localId) const;
     /** The host's combat queue for a creature this client sees (net::QueueEntry slots), empty when none. */
@@ -510,7 +564,7 @@ public:
 
     // Harness
 
-    /** A character the map marks beyond the local party (design note p2_ui). */
+    /** A character the map marks beyond the local party (p2_ui.md). */
     struct MapMarker {
         std::shared_ptr<Object> object;
         bool player {false}; // a player's character; else a party member
@@ -594,6 +648,19 @@ private:
         std::chrono::steady_clock::time_point lastSnapshotSent;
         uint64_t acks {0};
         uint64_t resends {0};
+        // Send queue (statusJson "sendQueue", the "netq" log line): what was
+        // sent by message type, in all and since the last netq line.
+        struct TypeTally {
+            uint64_t bytes {0};
+            uint64_t messages {0};
+        };
+        std::map<uint8_t, TypeTally> sentByType;
+        std::map<uint8_t, TypeTally> sentSinceLog;
+        size_t pendingBytes {0};    // queued to this client, not yet on the wire (the last afterTick)
+        size_t maxPendingBytes {0}; // the most ever queued
+        bool queueLogged {false};   // the last netq line showed a backlog: the next shows its drain
+        uint64_t sendsRefused {0};  // messages the transport would not queue (its buffer was full)
+        uint64_t snapshotsHeld {0}; // ticks whose snapshot was not sent: the queue was backed up, or the client was loading
         uint64_t rejoinToken {0};
         bool trusted {false};  // came back with the token of a join the host approved: no prompt
         bool replaced {false}; // dropped because the same player reconnected: its token stays
@@ -664,6 +731,8 @@ private:
         uint64_t steersForeign {0};
         std::map<std::string, uint64_t> steerRefused; // ticks a steer could not move the creature, by reason
         uint64_t steerTicks {0};     // ticks a creature moved under steering
+        uint64_t steerTurned {0};    // of those, ticks something in the way turned its step (driveLeader slid it)
+        uint64_t steerStayed {0};    // of those, ticks it did not move at all
         uint64_t slotResendTick {0}; // the last time a stale actor id made the host repeat the slot
         // Stand-ins this player had earlier in this module visit: a steer or
         // command still naming one (in flight across a respawn) is for the new one.
@@ -691,8 +760,9 @@ private:
         uint32_t animTried {0};
     };
 
+    // MERGE-NOTE: a host bolt is drawn through upstream's IProjectiles
+    // (launchSafeProjectile); this only ages it to cap how many are in flight.
     struct ClientProjectile {
-        std::unique_ptr<Projectile> projectile;
         float age {0.0f};
     };
 
@@ -744,7 +814,9 @@ private:
         std::string module;
         std::string entry;
         uint32_t clickTrigger {0};
+        uint32_t enterTrigger {0}; // a trigger whose enter script leaves the module (hostHoldsScriptedExit)
         uint32_t triggerer {0};
+        bool returnTrip {false}; // the map's return: module is the button's caption, the script picks the destination
     };
     PendingExit _pendingExit;
     bool _hostReadyPrompted {false};
@@ -769,6 +841,11 @@ private:
         std::shared_ptr<VisualEffectPresenter::Request> request;
     };
     std::vector<HostVfx> _hostVfx;
+    struct HostVisual {
+        uint32_t handle {0};
+        std::shared_ptr<CoopVisualApplication> application;
+    };
+    std::vector<HostVisual> _hostVisuals;
     uint32_t _nextVfxHandle {1};
     // A conversation held at a module load until guests have loaded (holdConversation).
     struct HeldConversation {
@@ -778,10 +855,13 @@ private:
         std::string resRef;
         GlobalFade::DialogTicket admission;
         std::chrono::steady_clock::time_point since;
+        bool waitedForPrompt {false};
     };
     HeldConversation _heldConversation;
     bool _releasingConversation {false};
     uint64_t _conversationsHeld {0};
+    /** Opening conversations (soon after a load) that found every player loaded: nothing held. */
+    uint64_t _openingsAllLoaded {0};
     std::chrono::steady_clock::time_point _moduleChangedAt;
     bool hostGuestsLoading() const;
     void hostUpdateHeldConversation();
@@ -980,6 +1060,14 @@ private:
     uint32_t _nextSeq {1};
     std::deque<net::CommandResult> _results;
     std::map<uint32_t, std::shared_ptr<VisualEffectPresenter::Request>> _clientVfx; // by host handle
+    /** The host's kept VisualEffect applications this guest presents, by host handle (coopsession.cpp). */
+    struct ClientVisual;
+    std::map<uint32_t, std::shared_ptr<ClientVisual>> _clientVisuals;
+    /** Local objects showing visuals this guest presents (shown-once ones run on the object itself). */
+    std::set<uint32_t> _clientVisualHolders;
+    void clientApplyVisual(const net::NetEvent &event);
+    void clientUpdateVisuals(float dt);
+    void clientClearVisuals();
     std::vector<ClientProjectile> _projectiles;
     uint32_t _unmatchedSpawns {0};
     uint32_t _spawnFailures {0};
@@ -1062,6 +1150,37 @@ private:
     void hostUpdateStandIns();
     std::string hostStandInPause() const;
     std::shared_ptr<Creature> hostSpawnStandIn(HostClient &client, const Creature &source, int index);
+    /**
+     * Host: puts a stand-in or a guest's character, not yet in the area, at
+     * its spot beside the leader (coopStandInOffsets, chosen by
+     * coopPickPlacementSpot: clear of the area's exits). False when no spot
+     * landed: it is left on the leader's spot.
+     */
+    bool hostPlaceBesideLeader(Creature &creature, const Creature &leader, int index, const std::string &who);
+    /** An exit of the area (a transition, or a trigger whose script leaves the module) and its outline on the ground. */
+    struct HostExit {
+        const Trigger *trigger;
+        std::vector<glm::vec2> outline;
+    };
+    std::vector<HostExit> hostAreaExits(Area &area) const;
+    /** What the exits make of a spot (landed is left false); nearest is the nearest exit, if any. */
+    static CoopSpotFacts hostSpotExitFacts(const std::vector<HostExit> &exits, const glm::vec3 &position,
+                                           const Trigger *&nearest);
+    /** Logs the spots before pick (every one when none was picked) passed over for an exit's mouth. */
+    static void logPassedOverSpots(const std::string &who, const std::vector<glm::vec3> &positions,
+                                   const std::vector<CoopSpotFacts> &spots,
+                                   const std::vector<const Trigger *> &nearestExits, int pick, float clearance);
+    /**
+     * Host: where a guest's character goes with a scene to anchor (the
+     * leader's destination, or the leader's spot after a scene): the first of
+     * the stand-ins' formation spots round anchor, each made free of other
+     * creatures, that the anchor joins and that keeps clear of the area's
+     * exits (coopPickPlacementSpot), else the free spot nearest the anchor.
+     * With anchorFirst that nearest free spot is offered first (it was the
+     * only spot before), and the formation only when it lies by an exit.
+     */
+    glm::vec3 hostSceneSpot(Area &area, Creature &creature, const Creature &leader, const glm::vec3 &anchor, int index,
+                            bool anchorFirst, const std::string &who);
     void hostDespawnStandIn(HostClient &client, bool remember);
     std::shared_ptr<Object> clientSpawnStandIn(Replica &replica);
     // Who a stand-in is (coopcast.h): the decision, what it rests on, the build.
@@ -1131,6 +1250,15 @@ private:
     // Shared map (coopmap.cpp)
     void hostSendMap();
     void clientApplyMap();
+    // The map's return button (returntrip.h): the host runs k_sup_guiopen when
+    // the module or the globals it reads change, so the world state carries the
+    // button guests see.
+    void hostRefreshReturn();
+    uint64_t _returnCheckTick {0};
+    std::string _returnKey;
+    uint32_t _returnTripsStarted {0};
+    /** Host: start the trip's ready check for initiator (0: the host). */
+    void hostStartReturnTrip(uint32_t initiator);
     void clientApplyReputation();
     bool hostOfferGuest(HostClient &client, const std::shared_ptr<Object> &npc);
     // Would npc's conversation, as things stand, reach its store (or Pazaak)
@@ -1183,10 +1311,17 @@ private:
     std::vector<uint8_t> hostEncodeSnapshot(const HostClient &client, const HostClient::Sent &target) const;
     void hostHandleAck(HostClient &client, const net::SnapshotAck &ack);
     void hostResendSnapshots();
+    bool hostHoldsSnapshot(const HostClient &client) const;
+    bool hostSend(HostClient &client, const std::vector<uint8_t> &data, net::SendMode mode);
+    void hostLogSendQueues();
     void hostDropClient(net::ConnectionId connection, const std::string &reason);
     void hostPromptJoin();
     /** How often a player whose join request waits hears that it still does. */
     static constexpr double kJoinReminderSeconds = 60.0;
+    /** The host is in play this long, with no conversation coming, before a join prompt goes up. */
+    static constexpr double kJoinPromptSettleSeconds = 1.0;
+    /** A conversation said to be coming holds a join prompt back this long at most. */
+    static constexpr double kJoinPromptMaxDeferSeconds = 10.0;
     void hostUpdateServiceLock();
     void hostPartyDefeated();
     void hostCollectVfxEnds();
@@ -1215,6 +1350,21 @@ private:
     void clientShowConversation(const net::ConversationState &conversation);
     void clientShowMovie();
     void clientShowPause();
+    /** Battle music follows the host's: upstream's area music API, on the client's current area. */
+    void clientShowBattleMusic();
+    /** The area's music and ambient tracks follow the host's: upstream's Area setters, on a change only. */
+    void clientShowAreaMusic();
+    /** Draws the host party's traps (a guest runs no trigger updates, so its own stay hidden). */
+    void clientShowTraps();
+    void clientClearTraps();
+    struct ClientTrap {
+        net::TrapMarker marker;
+        std::shared_ptr<scene::ModelSceneNode> model;
+    };
+    std::map<uint32_t, ClientTrap> _clientTraps;
+    std::vector<net::TrapMarker> hostCaptureTraps() const;
+    /** Upstream's area music starts on the guest's arrival: the host's first state of the visit. */
+    void clientStartAreaMusic();
     void clientCloseContainerScreen(bool silent);
     void showNotice(net::NoticeKind kind, const std::string &text);
 };

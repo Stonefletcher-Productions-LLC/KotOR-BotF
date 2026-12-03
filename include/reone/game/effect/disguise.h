@@ -23,20 +23,17 @@ namespace reone {
 
 namespace game {
 
-class DisguiseEffect : public Effect {
+/** Disguises a creature: the appearance is integer 0. */
+class DisguiseEffect : public CopyableEffect<DisguiseEffect> {
 public:
     DisguiseEffect(int appearance) :
-        Effect(EffectType::Disguise),
-        _appearance(appearance) {
+        CopyableEffect(EffectType::Disguise) {
+        setSaveFacingInteger(0, appearance);
+        setSaveFacingInteger(1, 0);
     }
 
-    bool onApply(Object &object, const EffectInstance &instance) override;
+    EffectApplicationResult onApply(Object &object, EffectInstance &instance) override;
     void onRemove(Object &object, const EffectInstance &instance) override;
-
-    int appearance() const { return _appearance; }
-
-private:
-    int _appearance;
 };
 
 } // namespace game

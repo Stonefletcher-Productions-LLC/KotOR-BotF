@@ -23,13 +23,13 @@ namespace reone {
 
 namespace game {
 
-class PsychicStaticEffect : public Effect {
+class PsychicStaticEffect : public CopyableEffect<PsychicStaticEffect> {
 public:
     PsychicStaticEffect() :
-        Effect(EffectType::PsychicStatic) {
+        CopyableEffect(EffectType::PsychicStatic) {
     }
 
-    bool onApply(Object &object, const EffectInstance &instance) override;
+    EffectApplicationResult onApply(Object &object, EffectInstance &) override;
 };
 
 } // namespace game

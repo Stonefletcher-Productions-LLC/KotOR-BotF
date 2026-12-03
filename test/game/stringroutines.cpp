@@ -173,3 +173,17 @@ TEST(FloatToString, is_right_justified_in_its_width_with_its_decimals) {
     EXPECT_EQ("-2.25", fixture.floatToString(-2.25f, 0, 2));
     EXPECT_EQ("12.000000000", fixture.floatToString(12.0f, 99, 99).substr(6)) << "width and decimals are bounded";
 }
+
+// ExecuteScript on a target that is gone (OBJECT_INVALID) runs the script with no owner. The co-op guard before it
+// asked dyn_cast for the target's type without a target and crashed the host (Dantooine grove gate, 2026-11-15:
+// an entry script of a conversation started from a creature's OnDialogue).
+TEST(ExecuteScript, an_invalid_target_does_not_crash) {
+    StringRoutineFixture fixture(GameID::KotOR);
+    fixture.game.initLocalServices(); // the script runner ExecuteScript hands the script to
+    EXPECT_CALL(fixture.engine.resourceModule().scripts(), get(_)).WillRepeatedly(Return(nullptr));
+    auto &routine = fixture.routines.get(fixture.routines.getIndexByName("ExecuteScript"));
+    EXPECT_NO_FATAL_FAILURE(routine.invoke({script::Variable::ofString("k_ai_master"),
+                                            script::Variable::ofObject(script::kObjectInvalid),
+                                            script::Variable::ofInt(-1)},
+                                           fixture.ctx));
+}

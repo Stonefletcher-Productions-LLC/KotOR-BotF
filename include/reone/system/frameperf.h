@@ -25,7 +25,7 @@
 namespace reone {
 
 /**
- * Frame-time instrumentation (design note p2_timing): per-frame phase times,
+ * Frame-time instrumentation (eval/spec/p2_timing.md): per-frame phase times,
  * rolling frame-time statistics and a hitch log.
  *
  * Only the thread that calls beginFrame (the main thread) records; scopes and

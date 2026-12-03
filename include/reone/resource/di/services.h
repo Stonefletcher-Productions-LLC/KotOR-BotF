@@ -70,7 +70,7 @@ struct ResourceServices {
     IResourceDirector &director;
 
     /**
-     * The K2 systems merge (design note k2_merge), when a K2 install is
+     * The K2 systems merge (eval/spec/k2_merge.md), when a K2 install is
      * configured: the merged table set behind `twoDas`, with its row maps.
      * Null in a plain K1 session, which then behaves exactly as before.
      */

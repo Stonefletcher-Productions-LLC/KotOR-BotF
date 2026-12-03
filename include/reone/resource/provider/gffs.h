@@ -17,8 +17,7 @@
 
 #pragma once
 
-#include "reone/system/cache.h"
-
+#include "../decodedcache.h"
 #include "../gff.h"
 #include "../id.h"
 #include "../types.h"
@@ -26,8 +25,6 @@
 namespace reone {
 
 namespace resource {
-
-class IResources;
 
 class IGffs {
 public:
@@ -49,7 +46,12 @@ public:
         _k2Cache.clear();
     }
 
-    std::shared_ptr<Gff> get(const std::string &resRef, ResType type) override;
+    std::shared_ptr<Gff> get(const std::string &resRef, ResType type) override {
+        return entry(resRef, type).value;
+    }
+
+    /// The cached GFF with the lookups it was read from, for a value built from it.
+    const DecodedCache<ResourceId, Gff>::Entry &entry(const std::string &resRef, ResType type);
 
     /**
      * K2's GFF resources (item templates for the K2 systems merge's
@@ -65,8 +67,8 @@ private:
     IResources &_resources;
     IResources *_k2Resources {nullptr};
 
-    Cache<ResourceId, Gff> _cache;
-    Cache<ResourceId, Gff> _k2Cache;
+    DecodedCache<ResourceId, Gff> _cache;
+    DecodedCache<ResourceId, Gff> _k2Cache;
 };
 
 } // namespace resource

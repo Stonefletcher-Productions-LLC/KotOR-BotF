@@ -23,20 +23,26 @@ namespace reone {
 
 namespace game {
 
-class BlasterDeflectionDecreaseEffect : public Effect {
+class BlasterDeflectionDecreaseEffect : public CopyableEffect<BlasterDeflectionDecreaseEffect> {
 public:
     BlasterDeflectionDecreaseEffect(int change) :
-        Effect(EffectType::BlasterDeflectionDecrease),
-        _change(change) {
+        CopyableEffect(EffectType::BlasterDeflectionDecrease) {
         setSaveFacingInteger(0, change);
     }
 
-    bool onApply(Object &object, const EffectInstance &instance) override;
+    /**
+     * The deflection roll reads integer 1; integer 0 carries the item
+     * property's subtype.
+     */
+    BlasterDeflectionDecreaseEffect(int subtype, int deflection) :
+        CopyableEffect(EffectType::BlasterDeflectionDecrease) {
+        setSaveFacingInteger(0, subtype);
+        setSaveFacingInteger(1, deflection);
+    }
 
-    int change() const { return _change; }
-
-private:
-    int _change;
+    EffectApplicationResult onApply(Object &object, EffectInstance &) override {
+        return EffectApplicationResult::Retained;
+    }
 };
 
 } // namespace game

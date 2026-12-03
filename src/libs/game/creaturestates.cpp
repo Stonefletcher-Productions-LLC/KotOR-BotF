@@ -122,10 +122,9 @@ std::vector<EffectIconEntry> creatureEffectIcons(resource::ITwoDAs &twoDas, cons
     if (!table) {
         return result;
     }
-    std::set<int> seen;
-    for (const auto &effect : creature.effects()) {
-        int row = effect.effect ? effect.effect->effectIcon() : 0;
-        if (row <= 0 || row >= table->getRowCount() || !seen.insert(row).second) {
+    // MERGE-NOTE: upstream counts the icons on the creature (addEffectIcon).
+    for (const auto &[row, count] : creature.effectIconCounts()) {
+        if (count <= 0 || row <= 0 || row >= table->getRowCount()) {
             continue;
         }
         EffectIconEntry entry;

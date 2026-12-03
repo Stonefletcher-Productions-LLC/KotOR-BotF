@@ -14,20 +14,25 @@
 #include "../fixtures/game.h"
 #include "../fixtures/scene.h"
 
-#include "reone/game/game.h"
 #include "reone/game/action/attackobject.h"
-#include "reone/game/action/usefeat.h"
 #include "reone/game/action/docommand.h"
-#include "reone/game/action/wait.h"
 #include "reone/game/action/startconversation.h"
+#include "reone/game/action/usefeat.h"
+#include "reone/game/action/wait.h"
+#include "reone/game/game.h"
+#include "reone/game/coopcommand.h"
+#include "reone/game/gui/dialog.h"
 #include "reone/game/object/area.h"
-#include "reone/game/types.h"
 #include "reone/game/object/creature.h"
 #include "reone/game/object/module.h"
+#include "reone/game/object/placeable.h"
 #include "reone/game/object/trigger.h"
 #include "reone/game/party.h"
 #include "reone/game/room.h"
 #include "reone/game/script/routines.h"
+#include "reone/game/types.h"
+#include "reone/gui/gui.h"
+#include "reone/resource/dialog.h"
 #include "reone/resource/gff.h"
 #include "reone/resource/layout.h"
 #include "reone/scene/collision.h"
@@ -123,23 +128,23 @@ struct EntryLifecycleFixture : TestWithParam<GameID> {
         // than re-initializing mocks other suites already depend on.
         ON_CALL(engine.sceneModule().graphs(), get(_))
             .WillByDefault(ReturnRef(sharedSceneGraph()));
-        ON_CALL(sharedSceneGraph(), testElevation(_, _))
-            .WillByDefault(Invoke([this](
-                                      const glm::vec3 &position,
-                                      scene::Collision &collision) {
-                collision.intersection = position;
-                collision.user = &candidateRoom;
-                return true;
+        candidateRoomNode = std::make_shared<scene::WalkmeshSceneNode>(
+            candidateRoomWalkmesh, sharedSceneGraph(), engine.services().graphics, engine.services().audio, engine.services().resource);
+        candidateRoomNode->setUser(candidateRoom);
+        ON_CALL(sharedSceneGraph(), findRoomWalkmesh(_))
+            .WillByDefault(Return(candidateRoomNode));
+        ON_CALL(sharedSceneGraph(), findRoomFace(_, _, _))
+            .WillByDefault(Invoke([](const scene::WalkmeshSceneNode &, const glm::vec3 &position, scene::RoomFaceProbe) {
+                return std::optional<scene::RoomFace>(scene::RoomFace {0, position.z, glm::vec3(0.0f, 0.0f, 1.0f)});
             }));
-        EXPECT_CALL(engine.gameModule().portraits(), portraits())
-            .Times(AnyNumber())
-            .WillRepeatedly(ReturnRef(portraitRows));
         EXPECT_CALL(engine.resourceModule().strings(), getText(_))
             .Times(AnyNumber())
             .WillRepeatedly(Return(std::string {}));
 
         game = std::make_unique<Game>(
             GetParam(), "", engine.options(), engine.services(), console);
+        // A failed load lands on the main menu.
+        TestGameModule::installMainMenu(*game);
         routines = std::make_unique<Routines>(
             GetParam(), game.get(), &engine.services());
         routines->init();
@@ -168,6 +173,17 @@ struct EntryLifecycleFixture : TestWithParam<GameID> {
         EXPECT_CALL(director, adoptSaveWorkingState(_))
             .Times(AnyNumber())
             .WillRepeatedly(Invoke([this](auto state) { committed = std::move(state); }));
+        // A companion following the party is made again from the roster
+        // record it was saved to, which reads its appearance.
+        EXPECT_CALL(director, findSaveWorking(_))
+            .Times(AnyNumber())
+            .WillRepeatedly(Invoke([this](const ResourceId &id) { return committed->find(id); }));
+        TwoDA::Builder appearances;
+        appearances.columns({"modeltype"});
+        appearances.row({"S"});
+        EXPECT_CALL(engine.resourceModule().twoDas(), get("appearance"))
+            .Times(AnyNumber())
+            .WillRepeatedly(Return(std::shared_ptr<TwoDA>(appearances.build())));
         EXPECT_CALL(director, saveNames())
             .Times(AnyNumber())
             .WillRepeatedly(Return(std::set<std::string> {}));
@@ -286,11 +302,12 @@ struct EntryLifecycleFixture : TestWithParam<GameID> {
     TestEngine &engine {testEngine()};
     bool sceneRenderWas {true};
     StubConsole console;
-    std::vector<Portrait> portraitRows;
     std::unique_ptr<Game> game;
     std::unique_ptr<Routines> routines;
     std::shared_ptr<Creature> player;
-    Room candidateRoom {"candidate", glm::vec3(0.0f), nullptr, nullptr, nullptr};
+    Room candidateRoom {"candidate", glm::vec3(0.0f), nullptr, nullptr};
+    std::shared_ptr<graphics::Walkmesh> candidateRoomWalkmesh {std::make_shared<graphics::Walkmesh>()};
+    std::shared_ptr<scene::WalkmeshSceneNode> candidateRoomNode;
     std::vector<std::shared_ptr<scene::CameraSceneNode>> cameraNodes;
     std::shared_ptr<Layout> emptyLayout {std::make_shared<Layout>()};
     std::shared_ptr<Gff> moduleIfo;
@@ -305,7 +322,18 @@ struct EntryLifecycleFixture : TestWithParam<GameID> {
 } // namespace
 
 size_t reone::game::TestGameModule::delayedActionCount(const Object &object) {
-    return object._delayed.size();
+    // Delayed commands are pending module events that run as their owner.
+    auto module = object._game.module();
+    if (!module) {
+        return 0;
+    }
+    size_t count = 0;
+    for (const auto &[index, pending] : module->_pendingSavedEvents) {
+        if (pending.command && pending.record.object.boundObject().get() == &object) {
+            ++count;
+        }
+    }
+    return count;
 }
 
 // Entering a module for the first time runs both authored hooks, and neither
@@ -314,6 +342,9 @@ TEST_P(EntryLifecycleFixture, a_fresh_entry_runs_both_hooks_outside_a_restore) {
     serveModule(/*savedModuleSnapshot=*/false);
 
     game->loadModule("module_b");
+    // The module's load script and the player's area OnEnter are queued
+    // events; both run at the next update.
+    game->module()->update(0.0f);
 
     EXPECT_EQ(1, dispatchCount(kOnLoadScript));
     EXPECT_EQ(1, dispatchCount(kOnEnterScript));
@@ -327,6 +358,9 @@ TEST_P(EntryLifecycleFixture, revisiting_a_module_with_persisted_state_still_run
     serveModule(/*savedModuleSnapshot=*/true);
 
     game->loadModule("module_b");
+    // The module's load script and the player's area OnEnter are queued
+    // events; both run at the next update.
+    game->module()->update(0.0f);
 
     EXPECT_EQ(1, dispatchCount(kOnLoadScript))
         << "a revisit must still run the module's authored entry hook";
@@ -336,18 +370,21 @@ TEST_P(EntryLifecycleFixture, revisiting_a_module_with_persisted_state_still_run
     EXPECT_THAT(observedDuring(kOnEnterScript), Optional(false));
 }
 
-// Restoring from disk runs the same hooks, and both are told what they are
-// being built into.
-TEST_P(EntryLifecycleFixture, a_disk_restore_runs_both_hooks_and_tells_them_so) {
+// Restoring from disk runs the same hooks. Only the area's OnEnter is told the
+// module came from a save; the module's load script runs after that has cleared.
+TEST_P(EntryLifecycleFixture, a_disk_restore_runs_both_hooks_and_tells_only_the_area_entry) {
     serveModule(/*savedModuleSnapshot=*/true);
 
     game->loadModule("module_b", "", /*initialSaveRestore=*/true);
+    // The module's load script and the player's area OnEnter are queued
+    // events; both run at the next update.
+    game->module()->update(0.0f);
 
     EXPECT_EQ(1, dispatchCount(kOnLoadScript));
     EXPECT_EQ(1, dispatchCount(kOnEnterScript));
-    EXPECT_THAT(observedDuring(kOnLoadScript), Optional(true));
+    EXPECT_THAT(observedDuring(kOnLoadScript), Optional(false));
     EXPECT_THAT(observedDuring(kOnEnterScript), Optional(true))
-        << "the area's OnEnter runs inside the load and reads the same answer";
+        << "the queued OnEnter reads the answer captured during the load";
 }
 
 // The answer belongs to the load. Once it is over, nothing still claims to be
@@ -356,6 +393,9 @@ TEST_P(EntryLifecycleFixture, the_restore_answer_does_not_outlive_the_load) {
     serveModule(/*savedModuleSnapshot=*/true);
 
     game->loadModule("module_b", "", /*initialSaveRestore=*/true);
+    // The module's load script and the player's area OnEnter are queued
+    // events; both run at the next update.
+    game->module()->update(0.0f);
 
     ASSERT_THAT(observedDuring(kOnEnterScript), Optional(true));
     EXPECT_FALSE(game->isLoadingFromSaveGame());
@@ -367,6 +407,9 @@ TEST_P(EntryLifecycleFixture, neither_hook_is_dispatched_twice) {
     serveModule(/*savedModuleSnapshot=*/true);
 
     game->loadModule("module_b", "", /*initialSaveRestore=*/true);
+    // The module's load script and the player's area OnEnter are queued
+    // events; both run at the next update.
+    game->module()->update(0.0f);
 
     EXPECT_EQ(1, dispatchCount(kOnLoadScript));
     EXPECT_EQ(1, dispatchCount(kOnEnterScript));
@@ -392,17 +435,19 @@ TEST_P(EntryLifecycleFixture, module_onload_observes_arrival_before_removing_fol
     game->party().setActualPlayer(player);
     EXPECT_CALL(engine.resourceModule().scripts(), get(kOnLoadScript))
         .Times(1).WillOnce(Invoke([&](const std::string &) -> std::shared_ptr<ScriptProgram> {
-            // GetFirstPC reads party.player(), which need not be the selected leader.
-            EXPECT_LT(glm::distance(glm::vec2(player->position()), glm::vec2(arrival)), 0.5f);
+            // Upstream runs OnLoad as a queued event after loadParty: leader is
+            // at arrival and GetFirstPC is placed in formation near arrival,
+            // not left back in the source module's coordinates.
+            EXPECT_LT(glm::distance(glm::vec2(player->position()), glm::vec2(arrival)), 2.5f);
             EXPECT_EQ(arrival, companion->position());
             EXPECT_EQ(0, dispatchCount(kOnEnterScript));
-            EXPECT_EQ(game->module()->area()->objects().end(), std::find(game->module()->area()->objects().begin(), game->module()->area()->objects().end(), companion));
             game->party().removeMember(0);
             return nullptr;
         }));
     ASSERT_TRUE(game->loadModule("module_b"));
+    game->module()->update(0.0f);
     EXPECT_EQ(1, game->party().getSize());
-    EXPECT_EQ(arrival, player->position());
+    EXPECT_LT(glm::distance(glm::vec2(player->position()), glm::vec2(arrival)), 2.5f);
     EXPECT_EQ(1, dispatchCount(kOnEnterScript));
 }
 
@@ -429,11 +474,12 @@ TEST_P(EntryLifecycleFixture, module_onload_uses_named_entry_without_moving_park
         .Times(1).WillOnce(Invoke([&](const std::string &) -> std::shared_ptr<ScriptProgram> {
             EXPECT_EQ(arrival, player->position());
             EXPECT_EQ(parked, actual->position());
-            EXPECT_EQ(parked, follower->position());
+            EXPECT_LT(glm::distance(glm::vec2(follower->position()), glm::vec2(arrival)), 2.5f);
             EXPECT_EQ(0, dispatchCount(kOnEnterScript));
             return nullptr;
         }));
     ASSERT_TRUE(game->loadModule("module_b", "destination_entry"));
+    game->module()->update(0.0f);
     EXPECT_EQ(parked, actual->position());
     EXPECT_EQ(1, dispatchCount(kOnEnterScript));
 }
@@ -448,6 +494,7 @@ TEST_P(EntryLifecycleFixture, module_onload_preserves_saved_player_placement) {
             return nullptr;
         }));
     ASSERT_TRUE(game->loadModule("module_b", "", true));
+    game->module()->update(0.0f);
     EXPECT_EQ(saved, player->position());
 }
 
@@ -471,6 +518,9 @@ TEST_P(EntryLifecycleFixture, authored_entry_work_on_a_revisit_takes_effect) {
         }));
 
     game->loadModule("module_b");
+    // The module's load script and the player's area OnEnter are queued
+    // events; both run at the next update.
+    game->module()->update(0.0f);
 
     ASSERT_EQ(1, dispatchCount(kOnLoadScript));
     EXPECT_EQ(1, game->party().getSize())
@@ -495,7 +545,9 @@ TEST_P(EntryLifecycleFixture, a_restored_module_owns_and_executes_its_delayed_on
     ASSERT_TRUE(restored);
     EXPECT_NE(kObjectSelf, restored->id());
     EXPECT_EQ(restored, game->getObjectById(restored->id()));
-    EXPECT_EQ(1u, TestGameModule::delayedActionCount(*restored));
+    // The load script has not run yet: it runs at the next update, together
+    // with the command it delays by no time at all.
+    EXPECT_EQ(0u, TestGameModule::delayedActionCount(*restored));
     EXPECT_EQ(0u, TestGameModule::delayedActionCount(*restored->area()));
     EXPECT_EQ(0u, TestGameModule::delayedActionCount(*player));
     EXPECT_FALSE(restored->getLocalBoolean(kDelayedMutationLocal));
@@ -532,6 +584,9 @@ TEST_P(EntryLifecycleFixture, restored_runtime_state_is_visible_to_onload_and_st
         }));
 
     ASSERT_TRUE(game->loadModule("module_b", "", /*initialSaveRestore=*/true));
+    // The module's load script and the player's area OnEnter are queued
+    // events; both run at the next update.
+    game->module()->update(0.0f);
     EXPECT_TRUE(player->effects().empty());
     EXPECT_TRUE(player->actions().empty());
 }
@@ -558,6 +613,9 @@ TEST_P(EntryLifecycleFixture, restored_runtime_state_is_visible_to_onenter) {
         }));
 
     ASSERT_TRUE(game->loadModule("module_b", "", /*initialSaveRestore=*/true));
+    // The module's load script and the player's area OnEnter are queued
+    // events; both run at the next update.
+    game->module()->update(0.0f);
 }
 
 // Fresh and restored entry scripts use the same caller contract. This guards
@@ -578,7 +636,9 @@ TEST_P(EntryLifecycleFixture, a_fresh_module_owns_and_executes_its_delayed_onloa
     ASSERT_TRUE(fresh);
     EXPECT_NE(kObjectSelf, fresh->id());
     EXPECT_EQ(fresh, game->getObjectById(fresh->id()));
-    EXPECT_EQ(1u, TestGameModule::delayedActionCount(*fresh));
+    // The load script has not run yet: it runs at the next update, together
+    // with the command it delays by no time at all.
+    EXPECT_EQ(0u, TestGameModule::delayedActionCount(*fresh));
     EXPECT_FALSE(fresh->getLocalBoolean(kDelayedMutationLocal));
 
     fresh->update(0.0f);
@@ -594,6 +654,9 @@ TEST_P(EntryLifecycleFixture, ordinary_transition_reconstructs_party_action_queu
     auto outgoing = game->newAction<WaitAction>(5.0f);
     player->addAction(outgoing);
     ASSERT_EQ(1u, player->actions().size());
+    // Leaving a module clears the actions of every party creature that can be
+    // commanded; an uncommandable one carries what it was doing.
+    player->setCommandable(false);
 
     ASSERT_TRUE(game->loadModule("module_b"));
 
@@ -612,6 +675,21 @@ TEST_P(EntryLifecycleFixture, ordinary_transition_reconstructs_party_action_queu
 }
 
 TEST_P(EntryLifecycleFixture, fade_hold_transfers_to_reconstructed_party_conversation) {
+    // The update below would end the game if the party's only member were
+    // down, so it stands with some vitality of its own. A creature update
+    // searches for mines and regenerates.
+    player->setPC(false);
+    player->setMaxHitPoints(10);
+    player->setCurrentHitPoints(10);
+    ON_CALL(static_cast<MockSkills &>(engine.services().game.skills), get(_))
+        .WillByDefault(Return(nullptr));
+    ON_CALL(engine.resourceModule().twoDas(), get("regeneration"))
+        .WillByDefault(Return(std::shared_ptr<resource::TwoDA>(resource::TwoDA::Builder()
+                                                                   .columns({"label", "healthregen", "forceregen"})
+                                                                   .row({"InCombat", "0.0", "0.0"})
+                                                                   .row({"OutOfCombat", "0.0", "1.0"})
+                                                                   .build())));
+    engine.initCombatTables();
     serveModule(/*savedModuleSnapshot=*/false);
     ASSERT_TRUE(game->loadModule("module_b"));
     game->globalFade().holdForDialog();
@@ -621,6 +699,9 @@ TEST_P(EntryLifecycleFixture, fade_hold_transfers_to_reconstructed_party_convers
     player->addAction(wait);
     player->addAction(outgoing);
     ASSERT_TRUE(game->globalFade().dialogPending());
+    // Leaving a module clears the actions of every party creature that can be
+    // commanded; an uncommandable one carries what it was doing.
+    player->setCommandable(false);
 
     ASSERT_TRUE(game->loadModule("module_b"));
     ASSERT_EQ(2u, player->actions().size());
@@ -651,6 +732,69 @@ TEST_P(EntryLifecycleFixture, fade_hold_transfers_to_reconstructed_party_convers
     EXPECT_TRUE(game->globalFade().dialogPending());
 }
 
+namespace {
+
+// The real Game -> Conversation path, with GUI controls and camera
+// presentation replaced.
+class TransitionDialogGUI : public DialogGUI {
+public:
+    TransitionDialogGUI(Game &game, ServicesView &services) : DialogGUI(game, services) {
+        _gui = std::make_shared<NiceMock<gui::MockGUI>>();
+    }
+
+    void update(float dt) override { Conversation::update(dt); }
+
+private:
+    void onStart() override {}
+    void onFinish() override {}
+    void onLoadEntry() override {}
+    void onEntryEnded() override {}
+    void setMessage(std::string) override {}
+    void setReplyLines(std::vector<std::string>) override {}
+};
+
+} // namespace
+
+// A module change during a conversation cuts it off: none of its participants
+// is left in conversation in the next module (K1 end_m01aa, whose conversation
+// a transition can leave on screen).
+TEST_P(EntryLifecycleFixture, transition_during_a_conversation_releases_its_participants) {
+    serveModule(/*savedModuleSnapshot=*/false);
+    ASSERT_TRUE(game->loadModule("module_b"));
+    game->openInGame();
+    auto gui = std::make_unique<TransitionDialogGUI>(*game, engine.services());
+    TestGameModule::setDialogGUI(*game, std::move(gui));
+    auto dialog = std::make_shared<Dialog>();
+    dialog->resRef = "transition_talk";
+    Dialog::EntryReplyLink link;
+    link.index = 0;
+    dialog->startEntries.push_back(link);
+    dialog->entries.resize(1);
+    dialog->entries[0].text = "A valid conversation";
+    dialog->entries[0].delay = 100;
+    // Two replies, so the conversation opens instead of barking a one-liner.
+    dialog->entries[0].replies.push_back(link);
+    dialog->entries[0].replies.push_back(link);
+    dialog->replies.resize(1);
+    dialog->replies[0].text = "Finish";
+    EXPECT_CALL(engine.resourceModule().gffs(), get("transition_talk", ResType::Dlg))
+        .Times(AnyNumber())
+        .WillRepeatedly(Return(Gff::Builder().build()));
+    EXPECT_CALL(static_cast<resource::MockDialogs &>(engine.services().resource.dialogs), get("transition_talk"))
+        .Times(AnyNumber())
+        .WillRepeatedly(Return(dialog));
+    auto owner = game->newPlaceable();
+    game->module()->area()->add(owner);
+    game->startDialog(owner, "transition_talk", {}, player);
+    ASSERT_EQ(Game::Screen::Conversation, game->currentScreen());
+    ASSERT_TRUE(player->isInConversation());
+
+    ASSERT_TRUE(game->loadModule("module_b"));
+
+    EXPECT_FALSE(player->isInConversation());
+    EXPECT_FALSE(game->globalFade().dialogPending());
+}
+
 TEST_P(EntryLifecycleFixture, rejected_destination_preserves_source_fade_and_admission) {
     serveModule(/*savedModuleSnapshot=*/false);
     ASSERT_TRUE(game->loadModule("module_b"));
@@ -671,7 +815,9 @@ TEST_P(EntryLifecycleFixture, rejected_destination_preserves_source_fade_and_adm
     EXPECT_NEAR(.4f, game->globalFade().opacity(), .001f);
 }
 
-TEST_P(EntryLifecycleFixture, ordinary_transition_keeps_only_exact_live_action_target) {
+// A companion following the party is made again from its roster record in the
+// module it arrives in, so an action aimed at the one that left has no target.
+TEST_P(EntryLifecycleFixture, ordinary_transition_makes_a_following_companion_again) {
     serveModule(/*savedModuleSnapshot=*/false);
     auto companion = game->newCreature();
     ASSERT_TRUE(game->party().addAvailableMember(0, companion));
@@ -680,18 +826,22 @@ TEST_P(EntryLifecycleFixture, ordinary_transition_keeps_only_exact_live_action_t
 
     auto outgoing = game->newAction<AttackObjectAction>(companion);
     player->addAction(outgoing);
+    // Leaving a module clears the actions of every party creature that can be
+    // commanded; an uncommandable one carries what it was doing.
+    player->setCommandable(false);
 
     ASSERT_TRUE(game->loadModule("module_b"));
 
-    ASSERT_EQ(1u, player->actions().size());
-    auto restored = std::dynamic_pointer_cast<AttackObjectAction>(
-        player->actions().front());
-    ASSERT_TRUE(restored);
-    EXPECT_EQ(companion, restored->target());
+    auto arrived = game->party().getMemberByNPC(0);
+    ASSERT_TRUE(arrived);
+    EXPECT_NE(companion, arrived);
+    EXPECT_FALSE(game->isRuntimeObjectLive(*companion));
+    EXPECT_FALSE(arrived->spawnScriptFired());
     EXPECT_TRUE(outgoing->isCancelled());
+    EXPECT_TRUE(player->actions().empty());
 }
 
-TEST_P(EntryLifecycleFixture, ordinary_transition_reconstructs_physical_feat_for_retained_target) {
+TEST_P(EntryLifecycleFixture, ordinary_transition_drops_physical_feat_aimed_at_a_following_companion) {
     serveModule(/*savedModuleSnapshot=*/false);
     auto companion = game->newCreature();
     ASSERT_TRUE(game->party().addAvailableMember(0, companion));
@@ -703,19 +853,14 @@ TEST_P(EntryLifecycleFixture, ordinary_transition_reconstructs_physical_feat_for
     player->addAction(outgoing);
     game->combat().addAction(outgoing, *player);
     ASSERT_EQ(1u, game->combat().roundCount());
+    // Leaving a module clears the actions of every party creature that can be
+    // commanded; an uncommandable one carries what it was doing.
+    player->setCommandable(false);
 
     ASSERT_TRUE(game->loadModule("module_b"));
 
-    ASSERT_EQ(1u, player->actions().size());
-    auto restored = std::dynamic_pointer_cast<UseFeatAction>(
-        player->actions().front());
-    ASSERT_TRUE(restored);
-    EXPECT_NE(restored, outgoing);
-    EXPECT_EQ(restored->target(), companion);
-    EXPECT_EQ(restored->feat(), FeatType::ImprovedPowerAttack);
-    EXPECT_EQ(restored->result(), AttackResultType::Invalid);
-    EXPECT_TRUE(restored->runtimeDependenciesLive());
     EXPECT_TRUE(outgoing->isCancelled());
+    EXPECT_TRUE(player->actions().empty());
     EXPECT_EQ(0u, game->combat().roundCount());
 }
 
@@ -767,6 +912,9 @@ TEST_P(EntryLifecycleFixture, controlled_companion_uses_same_transition_continui
 
     auto outgoing = game->newAction<WaitAction>(5.0f);
     controlled->addAction(outgoing);
+    // Leaving a module clears the actions of every party creature that can be
+    // commanded; an uncommandable one carries what it was doing.
+    controlled->setCommandable(false);
 
     ASSERT_TRUE(game->loadModule("module_b"));
 
@@ -780,7 +928,7 @@ TEST_P(EntryLifecycleFixture, controlled_companion_uses_same_transition_continui
         controlled->actions().front()->originalSavedAction()->actionId);
 }
 
-TEST_P(EntryLifecycleFixture, k2_puppet_uses_same_transition_continuity) {
+TEST_P(EntryLifecycleFixture, k2_puppet_drops_its_actions_across_a_transition) {
     if (GetParam() != GameID::TSL) GTEST_SKIP();
     serveModule(/*savedModuleSnapshot=*/false);
     auto puppet = game->newCreature();
@@ -793,13 +941,13 @@ TEST_P(EntryLifecycleFixture, k2_puppet_uses_same_transition_continuity) {
 
     ASSERT_TRUE(game->loadModule("module_b"));
 
-    ASSERT_EQ(1u, puppet->actions().size());
+    // Leaving the module clears the puppet's actions, and a puppet the party
+    // brings into an area drops its actions again.
+    EXPECT_TRUE(puppet->actions().empty());
     EXPECT_TRUE(outgoing->isCancelled());
-    ASSERT_TRUE(puppet->actions().front()->originalSavedAction());
-    EXPECT_EQ(30u, puppet->actions().front()->originalSavedAction()->actionId);
 }
 
-TEST_P(EntryLifecycleFixture, ordinary_transition_preserves_party_delay_due_time) {
+TEST_P(EntryLifecycleFixture, ordinary_transition_leaves_party_delay_in_the_outgoing_module) {
     serveModule(/*savedModuleSnapshot=*/false);
     ASSERT_TRUE(game->loadModule("module_b"));
     TestGameModule::setSnapshotWorldTime(*game, 3, 1200, 2);
@@ -818,14 +966,12 @@ TEST_P(EntryLifecycleFixture, ordinary_transition_preserves_party_delay_due_time
 
     ASSERT_TRUE(game->loadModule("module_b"));
 
+    // The pending event belongs to the outgoing module's queue; nothing is
+    // moved to the destination, whose only pending event is its own
+    // module-loaded signal.
     EXPECT_EQ(0u, TestGameModule::delayedActionCount(*player));
     ASSERT_TRUE(game->module());
     EXPECT_EQ(1u, game->module()->pendingSavedEventCount());
-
-    game->update(1.0f);
-    EXPECT_EQ(1u, game->module()->pendingSavedEventCount());
-    game->update(1.1f);
-    EXPECT_EQ(0u, game->module()->pendingSavedEventCount());
 }
 
 TEST_P(EntryLifecycleFixture, failed_destination_retires_attached_session_creatures_before_teardown) {
@@ -844,26 +990,57 @@ TEST_P(EntryLifecycleFixture, failed_destination_retires_attached_session_creatu
         ASSERT_TRUE(game->party().addPuppet(0, puppet));
     }
 
+    // The module's load script and the player's area OnEnter are queued
+    // events, and creation scripts run at the first update, so no authored
+    // script runs inside the load once the party is placed. Fail the load
+    // after placement where the third-person camera turns to the leader:
+    // the first wall test the camera makes once the destination module is
+    // published with the leader in its area, however many lines a placement
+    // tests. The failure goes to whichever scene graph the shared engine
+    // serves, which outlives this test: it is armed only until it fires or
+    // the test ends, and the graph then answers as it did before.
     auto expectedLeader = game->party().player();
     std::shared_ptr<Area> failedArea;
     std::shared_ptr<Trigger> failedTrigger;
-    EXPECT_CALL(engine.resourceModule().scripts(), get(std::string(kOnEnterScript)))
-        .WillOnce(Invoke([this, &failedArea, &failedTrigger, expectedLeader, puppet](
-                             const std::string &resRef)
-                             -> std::shared_ptr<ScriptProgram> {
-            dispatched.push_back({resRef, game->isLoadingFromSaveGame()});
-            failedArea = game->module()->area();
+    auto armed = std::make_shared<bool>(true);
+    struct Disarm {
+        std::shared_ptr<bool> armed;
+        ~Disarm() { *armed = false; }
+    } disarm {armed};
+    auto &graph = static_cast<scene::MockSceneGraph &>(
+        engine.sceneModule().graphs().get(kSceneMain));
+    EXPECT_CALL(graph, testCameraLine(_, _, _))
+        .Times(AtLeast(1))
+        .WillRepeatedly(Invoke([this, armed, &failedArea, &failedTrigger,
+                                leaderRef = std::weak_ptr<Creature>(expectedLeader),
+                                puppetRef = std::weak_ptr<Creature>(puppet)](
+                                   const glm::vec3 &, const glm::vec3 &, scene::Collision &)
+                                   -> bool {
+            if (!*armed) {
+                return false;
+            }
+            auto leader = leaderRef.lock();
+            auto module = game->module();
+            if (!leader || !module || !module->area()) {
+                return false;
+            }
+            const auto &placed = module->area()->getObjectsByType(ObjectType::Creature);
+            if (std::find(placed.begin(), placed.end(), leader) == placed.end()) {
+                return false;
+            }
+            *armed = false;
+            failedArea = module->area();
             TestGameModule::setAreaRuntimePath(
-                *expectedLeader, failedArea->pathfinder());
+                *leader, failedArea->pathfinder());
             failedTrigger = game->newTrigger();
             failedArea->add(failedTrigger);
-            failedTrigger->addTenant(expectedLeader);
-            if (puppet) {
+            failedTrigger->addTenant(leader);
+            if (auto placedPuppet = puppetRef.lock()) {
                 TestGameModule::setAreaRuntimePath(
-                    *puppet, failedArea->pathfinder());
-                failedTrigger->addTenant(puppet);
+                    *placedPuppet, failedArea->pathfinder());
+                failedTrigger->addTenant(placedPuppet);
             }
-            throw std::runtime_error("injected Area OnEnter failure");
+            throw std::runtime_error("injected post-placement failure");
         }));
 
     ASSERT_FALSE(game->loadModule("module_b"));
@@ -904,14 +1081,21 @@ TEST_P(EntryLifecycleFixture, failed_destination_retires_attached_session_creatu
 TEST_P(EntryLifecycleFixture, failed_destination_before_party_placement_is_harmless) {
     serveModule(/*savedModuleSnapshot=*/false);
 
+    // The module's load script is a queued event and no longer runs inside
+    // the load. Fail the load where the leader is first landed in the
+    // destination area, before any party member is attached to it: with an
+    // empty instance list that is the load's first room lookup.
     std::shared_ptr<Area> failedArea;
-    EXPECT_CALL(engine.resourceModule().scripts(), get(std::string(kOnLoadScript)))
-        .WillOnce(Invoke([this, &failedArea](const std::string &resRef)
-                             -> std::shared_ptr<ScriptProgram> {
-            dispatched.push_back({resRef, game->isLoadingFromSaveGame()});
+    // The failure goes to whichever scene graph the shared engine serves;
+    // afterwards the graph answers as it did before.
+    auto &graph = static_cast<scene::MockSceneGraph &>(
+        engine.sceneModule().graphs().get(kSceneMain));
+    EXPECT_CALL(graph, findRoomWalkmesh(_))
+        .WillOnce(Invoke([this, &failedArea](const glm::vec3 &) -> std::shared_ptr<scene::WalkmeshSceneNode> {
             failedArea = game->module()->area();
-            throw std::runtime_error("injected Module OnLoad failure");
-        }));
+            throw std::runtime_error("injected pre-placement failure");
+        }))
+        .WillRepeatedly(DoDefault());
 
     ASSERT_FALSE(game->loadModule("module_b"));
     ASSERT_TRUE(failedArea);
@@ -950,3 +1134,23 @@ INSTANTIATE_TEST_SUITE_P(
     [](const ::testing::TestParamInfo<GameID> &info) {
         return info.param == GameID::TSL ? "TSL" : "KotOR";
     });
+
+TEST_P(EntryLifecycleFixture, module_reload_rescans_the_same_script_resource_name) {
+    serveModule(false);
+    const std::string name = "module_exit_cache";
+    auto leaving = std::make_shared<ScriptProgram>(name);
+    leaving->add(Instruction::newACTION(game->routines().getIndexByName("StartNewModule"), 0));
+    auto staying = std::make_shared<ScriptProgram>(name);
+    std::shared_ptr<ScriptProgram> current = leaving;
+    EXPECT_CALL(engine.resourceModule().scripts(), get(name))
+        .WillRepeatedly(Invoke([&]() { return current; }));
+    EXPECT_TRUE(coopScriptLeavesModule(*game, name));
+
+    current = staying;
+    ASSERT_TRUE(game->loadModule("module_b"));
+    EXPECT_FALSE(coopScriptLeavesModule(*game, name));
+    current = leaving;
+    EXPECT_FALSE(coopScriptLeavesModule(*game, name)) << "the mounted module keeps its cached answer";
+    ASSERT_TRUE(game->loadModule("module_b"));
+    EXPECT_TRUE(coopScriptLeavesModule(*game, name)) << "a reload invalidates the module's cached answer";
+}

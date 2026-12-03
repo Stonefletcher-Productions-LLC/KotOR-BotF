@@ -26,10 +26,10 @@ class TwoDA;
 namespace game {
 
 class CreatureAttributes;
-class Spell;
+struct Spell;
 
 /**
- * Who a creature's force-point maximum is computed for (design note c03_stats).
+ * Who a creature's force-point maximum is computed for (eval/spec/c03_stats.md).
  */
 struct ForcePointSubject {
     int basePoints {0};             // ForcePoints: the stored base, raised by forcedie per spellcaster level

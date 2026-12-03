@@ -19,21 +19,25 @@
 
 #include "../control.h"
 
-#include <functional>
-
 namespace reone {
-
-namespace graphics {
-class Texture;
-}
 
 namespace gui {
 
 /**
- * A slider (options volume, gamma, ...). Its value is 0..1; a click or a
- * drag along the track sets it, and the thumb is drawn at it. A track taller
- * than it is wide is vertical (the character screens' alignment bar), with
- * its maximum at the top.
+ * A value from 0 to the authored maximum, shown by a thumb along a track.
+ *
+ * A wide slider runs left to right, a tall one top to bottom. Dragging the
+ * thumb moves the value with the pointer, the point pressed staying under it;
+ * a press on the track either side of the thumb moves it by one toward the
+ * press; the arrow keys along the track step it by one while the slider
+ * holds the keyboard; the wheel steps it by its notches, turned up moving
+ * the thumb up or right. Every step announces itself (setOnStep), which the
+ * GUI sounds.
+ * A key or wheel step reports the value at once; what a press and a drag
+ * leave is reported on the release, when they moved it or the release is
+ * over the slider.
+ *
+ * Ours: on a gamepad, Left and Right step the value by a tenth of its range.
  */
 class Slider : public Control {
 public:
@@ -48,36 +52,77 @@ public:
             sceneGraphs,
             graphicsSvc,
             resourceSvc) {
+
+        _takesKeyboardOnHover = true;
         _selectable = true;
     }
 
-    void load(const resource::generated::GUI_BASECONTROL &gui, bool protoItem) override;
+    void load(const resource::generated::GUI_BASECONTROL &gui, bool protoItem = false) override;
     void render(const glm::ivec2 &screenSize, const glm::ivec2 &offset, scene::IRenderPass &pass) override;
-    bool handleClick(int x, int y, int clicks = 1) override;
+
+    bool handleMouseDown(int x, int y) override;
+    /** The slider takes every move while it keeps the mouse. */
     bool handleMouseDrag(int x, int y) override;
-    /** Left and right move the value a tenth of the track. */
+    /**
+     * The release ends a drag and reports the value when the press moved it,
+     * or over the slider when it did not; it never clicks the slider.
+     */
+    bool handleMouseUp(int x, int y, bool over, int clicks) override;
+    bool handleKeyDown(input::KeyCode key) override;
+    /** The wheel steps the value by its notches, turned up moving the thumb up or right. */
+    bool handleMouseWheel(int x, int y) override;
+    /** Ours: Left and Right step the value a tenth of its range. */
     bool handlePadDirection(input::NavigateAction direction) override;
     bool handlePadAccept() override { return false; }
 
-    float value() const { return _value; }
-    /** Set the value (clamped to 0..1) without notifying. */
-    void setValue(float value);
-    /** Called when a click or drag changes the value. */
-    void setOnValueChanged(std::function<void(float)> fn) { _onValueChanged = std::move(fn); }
+    /** The value, from 0 to maxValue. */
+    int value() const { return _value; }
+    /** The authored maximum value, the slider's length in steps. */
+    int maxValue() const { return _maxValue; }
 
-    /** The value a control-local x position selects. */
-    float valueAt(int x) const;
-    /** The value a point selects: x on a horizontal track, y on a vertical one. */
-    float valueAt(int x, int y) const;
+    /** Clamps the value to the range without reporting it. */
+    void setValue(int value);
+    /** Ours: the value as a share of the range, 0..1 (0 when the range is empty). */
+    float fraction() const { return _maxValue > 0 ? static_cast<float>(_value) / _maxValue : 0.0f; }
+    /** Ours: show a share of the range, 0..1, without reporting it as a change. */
+    void setFraction(float fraction);
+    /** A track taller than it is wide runs top to bottom. */
     bool isVertical() const { return _extent.height > _extent.width; }
+    /**
+     * Steps the value on by \p steps, or back for a negative count, within
+     * its range; announces the step and reports the value when it changed.
+     */
+    void step(int steps);
+
+    /** Called with the value when a key or wheel step moves it, and on a release (handleMouseUp). */
+    void setOnValueChanged(std::function<void(int)> fn) { _onValueChanged = std::move(fn); }
+    /** Called on each step of the value, by a key, the wheel or a track press; a drag is no step. */
+    void setOnStep(std::function<void()> fn) { _onStep = std::move(fn); }
 
 private:
-    std::shared_ptr<graphics::Texture> _thumb;
-    float _value {0.0f};
-    std::function<void(float)> _onValueChanged;
+    enum class Press {
+        None,
+        Thumb,
+        TrackBefore,
+        TrackAfter
+    };
 
-    int thumbWidth() const;
-    int thumbHeight() const;
+    int _maxValue {0};
+    int _value {0};
+    std::shared_ptr<graphics::Texture> _thumb;
+    bool _dragging {false};
+    /** The value when the left button was pressed. */
+    int _pressValue {0};
+    /** Where along the track the thumb was pressed. */
+    int _thumbPressAlong {0};
+
+    std::function<void(int)> _onValueChanged;
+    std::function<void()> _onStep;
+
+    /** Moves the value by \p steps within its range, announcing the move; whether it moved. */
+    bool moveThumb(int steps);
+    Extent thumbExtent() const;
+    Press pressAt(int x, int y) const;
 };
 
 } // namespace gui

@@ -179,14 +179,6 @@ check "host: --host first" "--host" "$(sed -n 1p "$root/args.txt")"
 check "host: records the session" "--coop-record" "$(sed -n 2p "$root/args.txt")"
 HOME="$h" "$root/join.sh" "k7qm-4txr!" >/dev/null 2>&1
 check "join: code cleaned and passed" "k7qm-4txr" "$(sed -n 2p "$root/args.txt")"
-HOME="$h" "$root/join.sh" "203.0.113.7" >/dev/null 2>&1
-check "join with a server: a bare address is passed as typed" "203.0.113.7" "$(sed -n 2p "$root/args.txt")"
-# Without a join-code server (a public build): join by IP:port.
-grep -v '^coop-server=' "$root/reone.cfg" >"$root/reone.cfg.tmp" && mv "$root/reone.cfg.tmp" "$root/reone.cfg"
-HOME="$h" "$root/join.sh" "203.0.113.7" >/dev/null 2>&1
-check "join without a server: a bare IP gets the default port" "203.0.113.7:27015" "$(sed -n 2p "$root/args.txt")"
-HOME="$h" "$root/join.sh" "203.0.113.7:28000" >/dev/null 2>&1
-check "join without a server: ip:port is passed as typed" "203.0.113.7:28000" "$(sed -n 2p "$root/args.txt")"
 HOME="$h" "$root/play.sh" solo >/dev/null 2>&1
 check "solo: no --host or --join" "--coop-record" "$(sed -n 1p "$root/args.txt")"
 

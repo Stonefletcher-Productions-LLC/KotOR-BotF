@@ -716,16 +716,16 @@ TEST_F(TSLGalaxyMapFixture, a_locked_out_physical_planet_is_still_soft_selected)
     EXPECT_EQ(0, galaxyMap().selectedPlanet());
 }
 
-TEST_F(TSLGalaxyMapFixture, an_unavailable_physical_planet_selects_nothing_when_nothing_was_selected) {
+TEST_F(TSLGalaxyMapFixture, an_unavailable_physical_planet_opens_on_the_first_open_planet) {
     galaxyMap().setAvailable(3, true);
     galaxyMap().setSelectable(3, true);
     ASSERT_EQ(-1, galaxyMap().selectedPlanet());
 
-    // Row 0 is not on the map at all, so it cannot be the opening selection,
-    // and row 3 is not hunted down to stand in for it.
+    // Row 0 is not on the map at all, so it cannot be the opening selection;
+    // with nothing chosen, the first planet travel is open to is.
     _map->prepare(0);
 
-    EXPECT_EQ(-1, galaxyMap().selectedPlanet());
+    EXPECT_EQ(3, galaxyMap().selectedPlanet());
 }
 
 TEST_F(GalaxyMapFixture, k1_still_opens_on_the_planet_the_routine_names) {
@@ -924,21 +924,21 @@ TEST_F(TSLGalaxyMapFixture, escape_leaves_the_map_without_travelling_or_rolling_
 }
 
 TEST(GalaxyMapShowGuards, the_map_only_takes_over_a_screen_it_can_return_to) {
-    EXPECT_TRUE(Game::canOpenGalaxyMapFrom(Game::Screen::None));
-    EXPECT_TRUE(Game::canOpenGalaxyMapFrom(Game::Screen::InGame));
-    EXPECT_TRUE(Game::canOpenGalaxyMapFrom(Game::Screen::InGameMenu));
-    EXPECT_TRUE(Game::canOpenGalaxyMapFrom(Game::Screen::Conversation));
+    EXPECT_TRUE(Game::canPanelTakeScreenFrom(Game::Screen::None));
+    EXPECT_TRUE(Game::canPanelTakeScreenFrom(Game::Screen::InGame));
+    EXPECT_TRUE(Game::canPanelTakeScreenFrom(Game::Screen::InGameMenu));
+    EXPECT_TRUE(Game::canPanelTakeScreenFrom(Game::Screen::Conversation));
 
-    EXPECT_FALSE(Game::canOpenGalaxyMapFrom(Game::Screen::GalaxyMap));
-    EXPECT_FALSE(Game::canOpenGalaxyMapFrom(Game::Screen::MainMenu));
-    EXPECT_FALSE(Game::canOpenGalaxyMapFrom(Game::Screen::Loading));
-    EXPECT_FALSE(Game::canOpenGalaxyMapFrom(Game::Screen::CharacterGeneration));
-    EXPECT_FALSE(Game::canOpenGalaxyMapFrom(Game::Screen::SaveLoad));
-    EXPECT_FALSE(Game::canOpenGalaxyMapFrom(Game::Screen::Container));
-    EXPECT_FALSE(Game::canOpenGalaxyMapFrom(Game::Screen::PartySelection));
-    EXPECT_FALSE(Game::canOpenGalaxyMapFrom(Game::Screen::PazaakBoard));
-    EXPECT_FALSE(Game::canOpenGalaxyMapFrom(Game::Screen::SwoopRace));
-    EXPECT_FALSE(Game::canOpenGalaxyMapFrom(Game::Screen::Turret));
+    EXPECT_FALSE(Game::canPanelTakeScreenFrom(Game::Screen::GalaxyMap));
+    EXPECT_FALSE(Game::canPanelTakeScreenFrom(Game::Screen::MainMenu));
+    EXPECT_FALSE(Game::canPanelTakeScreenFrom(Game::Screen::Loading));
+    EXPECT_FALSE(Game::canPanelTakeScreenFrom(Game::Screen::CharacterGeneration));
+    EXPECT_FALSE(Game::canPanelTakeScreenFrom(Game::Screen::SaveLoad));
+    EXPECT_FALSE(Game::canPanelTakeScreenFrom(Game::Screen::Container));
+    EXPECT_FALSE(Game::canPanelTakeScreenFrom(Game::Screen::PartySelection));
+    EXPECT_FALSE(Game::canPanelTakeScreenFrom(Game::Screen::PazaakBoard));
+    EXPECT_FALSE(Game::canPanelTakeScreenFrom(Game::Screen::SwoopRace));
+    EXPECT_FALSE(Game::canPanelTakeScreenFrom(Game::Screen::Turret));
 }
 
 TEST_F(TSLGalaxyMapFixture, a_panel_that_will_not_load_leaves_the_screen_alone) {

@@ -13,6 +13,7 @@
 #include "i_shadowmap.glsl"
 
 uniform sampler2D sMainTex;
+uniform sampler2DArray sMainTexArray;
 uniform sampler2D sNormalMap;
 uniform sampler2D sMaterialMap;
 uniform sampler2D sLightmap;
@@ -36,7 +37,9 @@ layout(location = 1) out vec4 fragHilights;
 
 void main() {
     vec2 uv = vec2(uUV * vec3(fragUV1, 1.0));
-    vec4 mainTexSample = texture(sMainTex, uv);
+    vec4 mainTexSample = isFeatureEnabled(FEATURE_MAINTEXARRAY)
+                             ? texture(sMainTexArray, vec3(uv, uMainTexFrame))
+                             : texture(sMainTex, uv);
     if (!isFeatureEnabled(FEATURE_ENVMAP)) {
         if (isFeatureEnabled(FEATURE_HASHEDALPHATEST)) {
             hashedAlphaTest(mainTexSample.a, fragPosWorld.xyz);
@@ -133,6 +136,11 @@ void main() {
     vec3 litSum = ambient + (1.0 - shadow) * max(vec3(0.0), diffuse);
     float headroom = max(uLightClamp - 1.0, 1e-4);
     vec3 lit = min(litSum, vec3(1.0)) + headroom * (1.0 - exp(-max(litSum - 1.0, vec3(0.0)) / headroom));
+    // An object's illumination colour moves the lighting (upstream: placeable
+    // and door tint).
+    if (uIllumination.a > 0.0) {
+        lit = max(vec3(0.0), lit + 2.0 * uIllumination.rgb - 1.0);
+    }
     vec3 color = lit * mainTexSample.rgb;
     float envScale = 1.0;
     if (surfaceDetail && isFeatureEnabled(FEATURE_MATERIALMAP)) {

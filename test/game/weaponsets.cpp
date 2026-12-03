@@ -18,19 +18,23 @@
 /**
  * K2's two weapon sets, available in K1 sessions: the swap itself, who may
  * request it and when it runs, and K1 save persistence of the second set.
- * Rules: design note weapon_sets.
+ * Rules: eval/spec/weapon_sets.md.
  */
 
 #include "../fixtures/engine.h"
 #include "reone/game/action/switchweapons.h"
 #include "reone/game/action/wait.h"
+#include "reone/game/combat.h"
 #include "reone/game/game.h"
 #include "reone/game/modulesnapshot.h"
 #include "reone/game/object/area.h"
 #include "reone/game/object/creature.h"
 #include "reone/game/object/item.h"
+#include "reone/game/party.h"
+#include "reone/game/savedruntime.h"
 #include "reone/resource/2da.h"
 #include "reone/resource/gff.h"
+#include "reone/system/smallvector.h"
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
 
@@ -41,7 +45,7 @@ using namespace testing;
 
 void reone::game::TestGameModule::deserializeSavedEquipment(
     Creature &creature, const Gff &gff, const SerializedIdentityContext &identityContext) {
-    creature.deserializeOwnedItemsAndEquipment(gff, identityContext);
+    creature.deserializeOwnedItemsAndEquipment(gff, identityContext, false);
 }
 
 namespace {
@@ -96,10 +100,25 @@ protected:
 
     std::shared_ptr<Creature> armedCreature() {
         auto creature = game.newCreature();
+        // Upstream creatures start as IsPC=1, whose equip level gate a level-0 creature fails.
+        creature->setPC(false);
         EXPECT_TRUE(creature->equip(InventorySlots::rightWeapon, makeItem(game, "pistol_a", kPistol)));
         EXPECT_TRUE(creature->equip(InventorySlots::leftWeapon, makeItem(game, "pistol_b", kPistol)));
         EXPECT_TRUE(creature->equip(InventorySlots::rightWeapon2, makeItem(game, "saber", kSaber)));
         return creature;
+    }
+
+    /** Upstream queues the swap as a SwitchWeapons action (swapWeaponSets clears the queue first); run it. */
+    static bool swapNow(Creature &creature) {
+        if (!creature.swapWeaponSets()) {
+            return false;
+        }
+        auto action = creature.getCurrentAction();
+        if (!action || action->type() != ActionType::SwitchWeapons) {
+            return false;
+        }
+        action->execute(action, creature, 0.0f);
+        return true;
     }
 
     /** Runs the front action once, as the action queue would. */
@@ -121,7 +140,7 @@ TEST_F(WeaponSets, k1_session_equips_the_second_set) {
 
 TEST_F(WeaponSets, swap_exchanges_sets_including_empty_slots) {
     auto creature = armedCreature();
-    ASSERT_TRUE(creature->swapWeaponSets());
+    ASSERT_TRUE(swapNow(*creature));
     EXPECT_EQ("saber", tagAt(*creature, InventorySlots::rightWeapon));
     EXPECT_EQ("", tagAt(*creature, InventorySlots::leftWeapon));
     EXPECT_EQ("pistol_a", tagAt(*creature, InventorySlots::rightWeapon2));
@@ -131,7 +150,7 @@ TEST_F(WeaponSets, swap_exchanges_sets_including_empty_slots) {
         EXPECT_EQ(creature->id(), item->owner()) << slot;
     }
 
-    ASSERT_TRUE(creature->swapWeaponSets());
+    ASSERT_TRUE(swapNow(*creature));
     EXPECT_EQ("pistol_a", tagAt(*creature, InventorySlots::rightWeapon));
     EXPECT_EQ("pistol_b", tagAt(*creature, InventorySlots::leftWeapon));
     EXPECT_EQ("saber", tagAt(*creature, InventorySlots::rightWeapon2));
@@ -161,6 +180,13 @@ TEST_F(WeaponSets, script_switch_does_not_clear_queue) {
 
 TEST_F(WeaponSets, player_request_out_of_combat_clears_queue_and_swaps) {
     auto creature = armedCreature();
+    // Upstream's request reads the module's area (its player restrict mode).
+    auto area = game.newArea();
+    TestGameModule::setActiveModuleArea(game, area);
+    area->add(creature);
+    // The player's request is the leader's: out of combat upstream clears the leader's queue first.
+    ASSERT_TRUE(game.party().addMember(kNpcPlayer, creature));
+    game.party().setPlayer(creature);
     creature->addAction(game.newAction<WaitAction>(5.0f));
     requestWeaponSwitch(game, *creature);
     ASSERT_EQ(1u, creature->actions().size());
@@ -172,20 +198,36 @@ TEST_F(WeaponSets, player_request_out_of_combat_clears_queue_and_swaps) {
 TEST_F(WeaponSets, player_request_in_combat_waits_behind_current_action_then_resumes_attack) {
     auto creature = armedCreature();
     auto enemy = game.newCreature();
-    creature->activateCombat();
-    creature->beginCombatAttack(enemy, FeatType::Invalid);
+    // Upstream's combat works on creatures standing in the module's area.
+    auto area = game.newArea();
+    TestGameModule::setActiveModuleArea(game, area);
+    area->add(creature);
+    area->add(enemy);
+    creature->setCombatState(true);
+    creature->beginCombatAttack(*enemy, FeatType::Invalid);
     creature->addAction(game.newAction<WaitAction>(5.0f));
     requestWeaponSwitch(game, *creature);
+    // Upstream's request: the swap waits on the round dispatcher behind the Wait.
     ASSERT_EQ(2u, creature->actions().size());
     EXPECT_EQ(ActionType::Wait, creature->actions().front()->type());
-    EXPECT_EQ(ActionType::SwitchWeapons, creature->actions().back()->type());
+    EXPECT_EQ(SavedActionType::CombatDispatch, creature->actions().nodes.back()->type());
+    SmallVector<Combat::PendingEntry, 4> pending;
+    game.combat().pendingScheduled(*creature, pending);
+    ASSERT_EQ(1u, pending.size());
+    EXPECT_EQ(SavedScheduledAction::kSwitchWeaponsType, pending.front().type);
     EXPECT_EQ("pistol_a", tagAt(*creature, InventorySlots::rightWeapon));
 
-    auto swap = creature->actions().back();
+    // The entry's swap, as the dispatcher runs it (Combat: addSwitchWeaponsAction(true)).
+    ASSERT_TRUE(creature->addSwitchWeaponsAction(true));
+    auto swap = creature->actions().front();
+    ASSERT_EQ(ActionType::SwitchWeapons, swap->type());
     swap->execute(swap, *creature, 0.0f);
     EXPECT_EQ("saber", tagAt(*creature, InventorySlots::rightWeapon));
-    ASSERT_EQ(3u, creature->actions().size());
-    EXPECT_EQ(ActionType::AttackObject, creature->actions().back()->type());
+    // Upstream's swap clears the queue (the Wait goes too) and resumes the fight
+    // with an attack entry on the round of the creature's last round target
+    // (swapWeaponSets in items.cpp), where ours queued an AttackObject behind the
+    // swap. This fixture runs no round, so there is no round target to resume.
+    EXPECT_TRUE(creature->actions().empty());
 }
 
 TEST_F(WeaponSets, k1_save_round_trips_second_set) {
@@ -236,12 +278,13 @@ TEST_F(WeaponSets, old_k1_save_without_second_set_loads_empty) {
                       .field(Gff::Field::newList("ItemList", {}))
                       .build();
     auto loaded = game.newCreature();
+    loaded->setPC(false); // upstream's IsPC=1 equip level gate
     TestGameModule::deserializeSavedEquipment(*loaded, *record, SerializedIdentityContext::moduleGraph("end_m01aa"));
     EXPECT_EQ("pistol_a", tagAt(*loaded, InventorySlots::rightWeapon));
     EXPECT_FALSE(loaded->getEquippedItem(InventorySlots::rightWeapon2));
     EXPECT_FALSE(loaded->getEquippedItem(InventorySlots::leftWeapon2));
     // Swapping into the empty set leaves the creature unarmed, and back again.
-    ASSERT_TRUE(loaded->swapWeaponSets());
+    ASSERT_TRUE(swapNow(*loaded));
     EXPECT_FALSE(loaded->getEquippedItem(InventorySlots::rightWeapon));
     EXPECT_EQ("pistol_a", tagAt(*loaded, InventorySlots::rightWeapon2));
 }

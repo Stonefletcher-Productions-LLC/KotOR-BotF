@@ -24,7 +24,7 @@ namespace reone {
 namespace graphics {
 
 /**
- * Graphics presets (design note graphics_scope, Tier 1).
+ * Graphics presets (eval/spec/graphics_scope.md, Tier 1).
  *
  * Retail is the default look and the defaults of GraphicsOptions. Enhanced
  * turns on the opt-in features: bloom, SMAA (over FXAA), soft shadows (PCSS),
@@ -33,7 +33,7 @@ namespace graphics {
  * which need a texgen folder to show anything), and keeps sharpening as it is. Neither touches the shadow-map
  * resolution (4096 maps are a separate opt-in for their VRAM), anisotropic
  * filtering, pbr, ssao or ssr, nor anything outside rendering
- * (design note graphics_preset).
+ * (eval/spec/graphics_preset.md).
  */
 enum class GraphicsPreset {
     Retail,
@@ -48,7 +48,7 @@ enum class AntiAliasing {
 };
 
 /**
- * The Tier 2 on/off features, one row each (design note graphics_preset):
+ * The Tier 2 on/off features, one row each (eval/spec/graphics_preset.md):
  * the `gfx` name (also the command-line and reone.cfg key), the check box on
  * Options > Graphics > Advanced (stored as optgraphicsadv.<tag>), and whether
  * Enhanced turns it on. Every one defaults to off.

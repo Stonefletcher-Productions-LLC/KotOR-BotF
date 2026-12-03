@@ -6,13 +6,18 @@
 #include <iomanip>
 #include <sstream>
 
+#include <boost/algorithm/string.hpp>
+
 #include "reone/game/game.h"
 #include "reone/graphics/font.h"
 #include "reone/graphics/format/tgareader.h"
 #include "reone/graphics/texture.h"
 #include "reone/gui/guis.h"
-#include "reone/resource/strings.h"
+#include "reone/resource/exception/notfound.h"
+#include "reone/resource/parser/gff/gui.h"
+#include "reone/resource/provider/gffs.h"
 #include "reone/resource/provider/textures.h"
+#include "reone/resource/strings.h"
 #include "reone/system/logutil.h"
 #include "reone/system/stream/memoryinput.h"
 
@@ -29,6 +34,13 @@ constexpr int kStrRefSaveGame = 1588;
 constexpr int kStrRefLoad = 1589;
 constexpr int kStrRefConfirmOverwrite = 1591;
 constexpr int kStrRefConfirmDelete = 1592;
+constexpr int kStrRefChangeCharacter = 38693;
+
+// KotOR's arrows that change the character, in the layout's units: at the
+// ends of the title bar, level with the title.
+constexpr int kCharacterArrowLeft = 130;
+constexpr int kCharacterArrowRight = 490;
+constexpr int kCharacterArrowTop = 40;
 
 std::string playedTime(uint32_t seconds) {
     std::ostringstream out;
@@ -135,8 +147,10 @@ SaveBrowserActivation evaluateSaveBrowserActivation(
 void SaveLoad::onGUILoaded() {
     if (!isTSL()) loadBackground(BackgroundType::Menu);
     bindControls();
-    // K2-only: cloud saves and the per-character save filter.
-    hideK2OnlyControls({"CB_CLOUDSAVE", "BTN_FILTER"});
+    // K2-only: cloud saves. Switch Characters (BTN_FILTER) works in both
+    // games since upstream #550, so the K2 layout in a K1 game keeps it.
+    hideK2OnlyControls({"CB_CLOUDSAVE"});
+    if (!_controls.BTN_FILTER) addCharacterArrows();
     _controls.LBL_PLANETNAME->setVisible(false);
     _controls.LBL_AREANAME->setVisible(false);
     _controls.LB_GAMES->setSelectionMode(ListBox::SelectionMode::OnClick);
@@ -144,15 +158,11 @@ void SaveLoad::onGUILoaded() {
     _controls.LB_GAMES->protoItem().setUseBorderColorOverride(true);
     _controls.LB_GAMES->protoItem().setBorderColorOverride(_baseColor);
     _controls.LB_GAMES->protoItem().setHilightColor(_hilightColor);
+    if (_controls.CB_CLOUDSAVE) {
+        _controls.CB_CLOUDSAVE->showAsCheckBox(_baseColor, _hilightColor);
+    }
     _controls.LB_GAMES->setOnItemClick([this](const std::string &tag) {
-        _selectedSaveSlot.reset();
-        if (tag != "new") {
-            try {
-                _selectedSaveSlot = static_cast<uint32_t>(std::stoul(tag));
-            } catch (const std::exception &) {
-            }
-        }
-        refreshSelection();
+        chooseGame(tag);
     });
     _controls.LB_GAMES->setOnItemDoubleClick([this](const std::string &) {
         activateSelection();
@@ -165,12 +175,31 @@ void SaveLoad::onGUILoaded() {
         int selected = getSelectedSaveNumber();
         if (selected >= 0 && !_pendingRequestId) deleteGame(static_cast<uint32_t>(selected));
     });
+    if (_controls.BTN_FILTER) {
+        _controls.BTN_FILTER->setOnClick([this]() {
+            if (!_pendingRequestId) showNextCharacter(1);
+        });
+    }
+    if (_controls.BTN_CHARLEFT) {
+        _controls.BTN_CHARLEFT->setOnClick([this]() {
+            if (!_pendingRequestId) showNextCharacter(-1);
+        });
+    }
+    if (_controls.BTN_CHARRIGHT) {
+        _controls.BTN_CHARRIGHT->setOnClick([this]() {
+            if (!_pendingRequestId) showNextCharacter(1);
+        });
+    }
     _controls.BTN_BACK->setOnClick([this]() {
         if (_saveNameVisible) {
             hideSaveName();
         } else if (_mode == SaveLoadMode::LoadFromMainMenu) {
             dismissTransientState();
             _game.openMainMenu();
+        } else if (_mode == SaveLoadMode::LoadAfterDeath) {
+            // Backing out of the load after the party has fallen ends the game.
+            dismissTransientState();
+            _game.requestEndGame();
         } else {
             dismissTransientState();
             _game.openInGame();
@@ -180,6 +209,7 @@ void SaveLoad::onGUILoaded() {
     _saveNameGUI = _presentation.guis.get(guiResRef("savename"), [this](IGUI &gui) {
         gui.setResolution(isTSL() ? 800 : 640, isTSL() ? 600 : 480);
         gui.setScaling(GUI::ScalingMode::Center);
+        gui.setImageButtonTextPulses(_game.isTSL());
     });
     if (_saveNameGUI) {
         _saveNameControls.BTN_CANCEL = std::static_pointer_cast<Button>(_saveNameGUI->findControl("BTN_CANCEL"));
@@ -211,11 +241,17 @@ bool SaveLoad::handle(const input::Event &event) {
             hideSaveName();
             return true;
         }
-        if (event.type == input::EventType::KeyDown && _saveNameInput.handle(event)) {
+        if (_saveNameInput.handle(event)) {
             _saveNameControls.EDITBOX->setTextMessage(std::string(_saveNameBuffer.str()));
             return true;
         }
         return _saveNameGUI->handle(event);
+    }
+    // Left and right change the character, as the arrows do.
+    if (event.type == input::EventType::KeyDown && !_pendingRequestId &&
+        (event.key.code == input::KeyCode::Left || event.key.code == input::KeyCode::Right)) {
+        showNextCharacter(event.key.code == input::KeyCode::Left ? -1 : 1);
+        return true;
     }
     return GameGUI::handle(event);
 }
@@ -250,14 +286,88 @@ void SaveLoad::render() {
     if (_saveNameVisible && _saveNameGUI) _saveNameGUI->render();
 }
 
+void SaveLoad::addCharacterArrows() {
+    const auto gff = _services.resource.gffs.get(guiResRef("map"), resource::ResType::Gui);
+    if (!gff) {
+        throw resource::ResourceNotFoundException("GUI not found: " + guiResRef("map"));
+    }
+    const auto layout = resource::generated::parseGUI(*gff);
+    auto up = std::find_if(layout.CONTROLS.begin(), layout.CONTROLS.end(), [](const auto &control) {
+        return control.TAG == "BTN_UP";
+    });
+    if (up == layout.CONTROLS.end()) {
+        throw resource::ResourceNotFoundException("GUI control not found: BTN_UP");
+    }
+    // The arrows are the map's, which step through its notes, turned to
+    // point sideways and drawn in this screen's colours.
+    auto addArrow = [this, &up](std::string tag, int left, Control::Border::FillTransform turn) {
+        auto arrow = *up;
+        arrow.TAG = std::move(tag);
+        arrow.EXTENT.LEFT = left;
+        arrow.EXTENT.TOP = kCharacterArrowTop;
+        auto control = std::shared_ptr<Control>(_gui->newControl(ControlType::Button, arrow.TAG));
+        control->load(arrow);
+        control->setBorderFillTransform(turn);
+        control->setHilightFillTransform(turn);
+        control->setBorderColor(_baseColor);
+        control->setHilightColor(_hilightColor);
+        _gui->addControlToFront(control, IGUI::ControlCoordinates::Authored);
+        return std::static_pointer_cast<Button>(control);
+    };
+    _controls.BTN_CHARLEFT = addArrow("BTN_CHARLEFT", kCharacterArrowLeft, Control::Border::FillTransform::Rotate270);
+    _controls.BTN_CHARRIGHT = addArrow("BTN_CHARRIGHT", kCharacterArrowRight, Control::Border::FillTransform::Rotate90);
+}
+
 void SaveLoad::refresh() {
     dismissTransientState();
-    _controls.LBL_PANELNAME->setTextMessage(_services.resource.strings.getText(
-        _mode == SaveLoadMode::Save ? kStrRefSaveGame : kStrRefLoadGame));
     _controls.BTN_SAVELOAD->setTextMessage(_services.resource.strings.getText(
         _mode == SaveLoadMode::Save ? kStrRefSave : kStrRefLoad));
     _controls.LBL_AREANAME->setVisible(false);
+    _character.reset();
     refreshSavedGames();
+}
+
+// The saves name their characters. The list opens on the party's character
+// when a game is in progress, whether or not a save names it yet, and
+// otherwise on the character of the first save.
+void SaveLoad::refreshCharacters() {
+    _characters.clear();
+    for (const auto &save : _saves) {
+        const auto &name = save.metadata.pcName;
+        if (!name.empty() && std::find(_characters.begin(), _characters.end(), name) == _characters.end()) {
+            _characters.push_back(name);
+        }
+    }
+    std::string current;
+    if (_mode != SaveLoadMode::LoadFromMainMenu) {
+        current = _game.party().playerCharacterName();
+        if (!current.empty() && std::find(_characters.begin(), _characters.end(), current) == _characters.end()) {
+            _characters.insert(_characters.begin(), current);
+        }
+    }
+    if (_character && std::find(_characters.begin(), _characters.end(), *_character) != _characters.end()) {
+        return;
+    }
+    if (!current.empty()) {
+        _character = std::move(current);
+    } else if (!_characters.empty()) {
+        _character = _characters.front();
+    } else {
+        _character.reset();
+    }
+}
+
+void SaveLoad::showNextCharacter(int step) {
+    if (_characters.empty()) return;
+    const int count = static_cast<int>(_characters.size());
+    auto shown = std::find(_characters.begin(), _characters.end(), _character.value_or(std::string()));
+    const int index = shown == _characters.end() ? 0 : static_cast<int>(shown - _characters.begin());
+    _character = _characters[((index + step) % count + count) % count];
+    listSavedGames(0);
+}
+
+bool SaveLoad::isListed(const SavedGame &save) const {
+    return !_character || save.metadata.pcName.empty() || save.metadata.pcName == *_character;
 }
 
 void SaveLoad::activateSelection() {
@@ -281,9 +391,37 @@ void SaveLoad::activateSelection() {
     }
 }
 
-void SaveLoad::refreshSavedGames() {
+void SaveLoad::refreshSavedGames(int row) {
     _saves = detail::prepareSaveBrowserEntries(
         _game.savedGames(), _game.isTSL(), _mode);
+    if (!_game.isTSL()) {
+        for (auto &save : _saves) {
+            if (!save.metadata.pcName.empty()) continue;
+            std::error_code ec;
+            const auto written = std::filesystem::last_write_time(save.descriptor.archive, ec);
+            auto known = _archivedCharacters.find(save.descriptor.directory);
+            if (ec || known == _archivedCharacters.end() || known->second.written != written) {
+                known = _archivedCharacters.insert_or_assign(
+                    save.descriptor.directory, ArchivedCharacter {written, savedGameCharacterName(save)}).first;
+            }
+            save.metadata.pcName = known->second.name;
+        }
+    }
+    refreshCharacters();
+    listSavedGames(row);
+}
+
+void SaveLoad::listSavedGames(int row) {
+    // TSL names the shown character above the screenshot; KotOR's layout has
+    // no such label, and names it in the title.
+    std::string title = _services.resource.strings.getText(
+        _mode == SaveLoadMode::Save ? kStrRefSaveGame : kStrRefLoadGame);
+    if (_controls.LBL_PCNAME) {
+        _controls.LBL_PCNAME->setTextMessage(_character.value_or(std::string()));
+    } else if (_character) {
+        title += " - " + *_character;
+    }
+    _controls.LBL_PANELNAME->setTextMessage(std::move(title));
     _selectedSaveSlot.reset();
     _controls.LBL_AREANAME->setTextMessage("");
     _controls.LBL_AREANAME->setVisible(false);
@@ -297,6 +435,7 @@ void SaveLoad::refreshSavedGames() {
         _controls.LB_GAMES->addItem(std::move(item));
     }
     for (const auto &save : _saves) {
+        if (!isListed(save)) continue;
         ListBox::Item item;
         item.tag = std::to_string(save.slot);
         auto &proto = _controls.LB_GAMES->protoItem();
@@ -321,6 +460,28 @@ void SaveLoad::refreshSavedGames() {
     _controls.BTN_DELETE->setDisabled(true);
     _controls.BTN_SAVELOAD->setDisabled(_mode != SaveLoadMode::Save);
     _controls.BTN_SAVELOAD->setVisible(_mode == SaveLoadMode::Save);
+    // The game at the row is selected and shown, the last when the list is
+    // shorter; the list then takes the keyboard afresh, which shows its first
+    // game when none is selected.
+    const int count = _controls.LB_GAMES->getItemCount();
+    if (row > 0 && count > 0) {
+        const int selected = std::min(row, count - 1);
+        _controls.LB_GAMES->setSelectedItemIndex(selected);
+        chooseGame(_controls.LB_GAMES->getItemAt(selected).tag);
+    }
+    _gui->clearActiveControl();
+    _gui->setActiveControl(*_controls.LB_GAMES);
+}
+
+void SaveLoad::chooseGame(const std::string &tag) {
+    _selectedSaveSlot.reset();
+    if (tag != "new") {
+        try {
+            _selectedSaveSlot = static_cast<uint32_t>(std::stoul(tag));
+        } catch (const std::exception &) {
+        }
+    }
+    refreshSelection();
 }
 
 void SaveLoad::refreshSelection() {
@@ -380,9 +541,6 @@ void SaveLoad::refreshSelection() {
     if (_controls.LBL_PLANETNAME) {
         _controls.LBL_PLANETNAME->setTextMessage(std::move(planetName));
         _controls.LBL_PLANETNAME->setVisible(true);
-    }
-    if (_controls.LBL_PCNAME) {
-        _controls.LBL_PCNAME->setTextMessage(save->metadata.pcName);
     }
     if (_controls.LBL_TIMEPLAYED) {
         _controls.LBL_TIMEPLAYED->setTextMessage(playedTime(save->metadata.timePlayed));
@@ -462,10 +620,30 @@ void SaveLoad::saveGame(uint32_t number, std::string name) {
     }
 }
 
+// The last save is the first one the load list offers for the current
+// character: the list starts with that character's saves and those naming no
+// character, most recent first. Only a save naming the character, in any
+// case, can be launched.
+bool SaveLoad::launchMostRecentSave() {
+    const std::string pcName = _game.party().playerCharacterName();
+    auto first = std::find_if(_saves.begin(), _saves.end(), [&pcName](const SavedGame &save) {
+        return save.metadata.pcName == pcName || save.metadata.pcName.empty();
+    });
+    if (first == _saves.end() || !boost::iequals(first->metadata.pcName, pcName)) {
+        return false;
+    }
+    loadGame(first->slot);
+    return true;
+}
+
 void SaveLoad::loadGame(uint32_t number) {
     auto save = findSave(number);
     if (!save) return;
     try {
+        // A load from the main menu first fades the menu music out.
+        if (_mode == SaveLoadMode::LoadFromMainMenu) {
+            _game.fadeOutMenuMusic();
+        }
         // Hand over the slot discovered by indexing. Reducing it to a name here
         // would make the loader resolve the directory a second time, and the
         // entity it found need not be the one the player selected.
@@ -522,20 +700,22 @@ void SaveLoad::deleteGame(uint32_t number) {
             _services.resource.strings.getText(kStrRefConfirmDelete),
             [this, number]() {
                 auto confirmed = findSave(number);
+                const int row = _controls.LB_GAMES->selectedItemIndex();
                 if (!confirmed ||
                     !deleteSavedGame(_game.gamePath(), confirmed->descriptor)) {
                     showStatus("The selected save could not be deleted.");
                     return;
                 }
-                refreshSavedGames();
+                refreshSavedGames(row);
             });
         return;
     }
+    const int row = _controls.LB_GAMES->selectedItemIndex();
     if (!deleteSavedGame(_game.gamePath(), save->descriptor)) {
         showStatus("The selected save could not be deleted.");
         return;
     }
-    refreshSavedGames();
+    refreshSavedGames(row);
 }
 
 } // namespace game

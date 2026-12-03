@@ -17,8 +17,13 @@
 
 #pragma once
 
+#include <optional>
+#include <string>
+#include <string_view>
+
 #include "reone/audio/source.h"
 #include "reone/graphics/options.h"
+#include "reone/gui/control/listbox.h"
 #include "reone/gui/gui.h"
 #include "reone/input/event.h"
 #include "reone/resource/types.h"
@@ -76,16 +81,22 @@ public:
      */
     virtual bool activateCancel();
 
-    /**
-     * True while this in-game menu page shows a full-screen panel of its
-     * own (K2's options pages), which the menu host must not draw over.
-     */
-    virtual bool coversMenuHost() const { return false; }
-
     virtual void clearSelection() {
         if (_gui)
             _gui->clearSelection();
     }
+
+    /**
+     * Acts as a click on the named control, whatever its state: the click
+     * sound, then the control's click handler.
+     */
+    void clickControl(const std::string &tag);
+
+    /** The screen comes up with the pointer at \p pointer: its GUI hovers what is under it, as IGUI::hoverOnOpening does. */
+    virtual void hoverOnOpening(glm::ivec2 pointer);
+
+    /** Where the named control is drawn on screen; none when the layout lacks it. */
+    std::optional<gui::Control::Extent> screenExtentOf(const std::string &tag) const;
 
     std::shared_ptr<gui::Control> k2InGameTitleControl() const { return _k2InGameTitleControl; }
 
@@ -102,6 +113,8 @@ public:
 
     /** Screen pixels of this GUI's control-space origin. Harness use. */
     glm::ivec2 guiControlOffset() const;
+    /** Whether the screen now covers the whole in-game menu, whose navigation is then not drawn. */
+    virtual bool coversInGameMenu() const { return false; }
 
 protected:
     friend class HUDTestAccess;
@@ -110,6 +123,12 @@ protected:
     const graphics::GraphicsOptions &_graphicsOptions;
     const PresentationServices _presentation;
     std::string _resRef;
+    /**
+     * The screen loads a GUI of its own rather than the one the cache keeps,
+     * as it binds the layout's controls to itself while other screens bind
+     * the same layout.
+     */
+    bool _ownGUI {false};
 
     std::shared_ptr<gui::IGUI> _gui;
     std::shared_ptr<audio::AudioSource> _audioSource;
@@ -126,7 +145,13 @@ protected:
     virtual void preload(gui::IGUI &gui);
     virtual void onGUILoaded() {}
 
-    void loadBackground(BackgroundType type);
+    /**
+     * Shows the full-screen backdrop of \p type behind the GUI.
+     *
+     * @param computerType for a computer backdrop, the computer type that
+     *        numbers KotOR's backdrop
+     */
+    void loadBackground(BackgroundType type, int computerType = 0);
 
     /** Centers the root panel in its authored canvas and reapplies layout. */
     void centerRootInCanvas(int canvasWidth, int canvasHeight);
@@ -147,17 +172,54 @@ protected:
      * this; calling it there is a no-op.
      */
     void useBakedItemSlotArt(gui::ListBox &listBox);
-    void tintK2InGameFooter();
-    void tintK2InGameHeader();
-    void enableK2ButtonBodyFill(gui::Control &control);
-    void enableK2ButtonBodyFill(const std::shared_ptr<gui::Control> &control);
+    /**
+     * KotOR draws the entries of its item and quest lists, item icon frames
+     * included, in the GUI's base colour, and in its hilight colour while
+     * selected, whatever colours the list's prototype is authored in.
+     */
+    void useK1ListEntryColors(gui::Control &protoItem);
+    /**
+     * KotOR draws a list entry the player has not looked at yet in its new
+     * colour, selected or not, with its frames at half opacity while
+     * unselected.
+     */
+    void useK1NewEntryStyle(gui::ListBox::Item &entry) const;
+    /**
+     * An item list's rows are item entries: KotOR's 56 high, TSL's 36, each
+     * stack count in its font, in the variant the GUIs show, and in its box
+     * at the icon's lower right.
+     */
+    void useItemEntryLayout(gui::ListBox &listBox) const;
+    /**
+     * The rows of the workbench's item and upgrade lists: an item list's rows
+     * and count font, each stack count in a box of its own at the icon's
+     * lower right, centred whatever its length.
+     */
+    void useUpgradeListLayout(gui::ListBox &listBox) const;
+
     void fillK2SectionStrip(const std::shared_ptr<gui::Control> &topBar, const std::shared_ptr<gui::Control> &bottomBar);
     void useK2ShellTitle(const std::shared_ptr<gui::Control> &control);
     void updateK2FilterButton(const std::shared_ptr<gui::Control> &button, bool selected);
+    /**
+     * Turns KotOR's right party arrow to point right: the layouts give both
+     * arrows beside the party portraits the left-pointing art.
+     */
+    void turnK1PartyArrowRight();
 
     virtual void configureControls() {}
+    /**
+     * The hilight of a control of \p gui that takes the keyboard on hover follows the keyboard, and
+     * the controls of the tags never take the keyboard as the pointer comes
+     * onto them: they are hilighted only while the pointer is on them.
+     */
+    static void followKeyboard(gui::IGUI &gui, std::initializer_list<std::string_view> noKeyboardOnHover);
+    /** Plays the sound of an entry gaining focus. */
+    void playEnterSound();
+
     void onClick(const std::string &control) override;
     void onSelectionChanged(const std::string &control, bool selected) override;
+    /** Entering a control, or a list's row, plays the enter sound. */
+    void onEntered(const std::string &control) override;
 
     std::string guiResRef(const std::string &base) const;
 

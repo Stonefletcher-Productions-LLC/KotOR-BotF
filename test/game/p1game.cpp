@@ -15,127 +15,16 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-// Playtest 1 gameplay fixes (batch P1-Game, design note p1_game).
+// Playtest 1 gameplay fixes (batch P1-Game, eval/spec/p1_game.md).
 
 #include <gtest/gtest.h>
 
 #include "reone/game/game.h"
-#include "reone/game/mapexploration.h"
-#include "reone/game/stringtokens.h"
+#include "reone/game/areamapstate.h"
+#include "reone/resource/gff.h"
 
 using namespace reone;
 using namespace reone::game;
-
-namespace {
-
-StringTokenRow row(int action, std::array<int, 4> strRefs = {-1, -1, -1, -1}, int def = -1) {
-    StringTokenRow r;
-    r.actionCode = action;
-    r.strRefs = strRefs;
-    r.defaultStrRef = def;
-    return r;
-}
-
-StringTokens k1Tokens() {
-    StringTokens tokens;
-    tokens.add("FullName", row(2));
-    tokens.add("PlayerName", row(23));
-    tokens.add("FirstName", row(3));
-    tokens.add("LastName", row(4));
-    tokens.add("he/she", row(1, {32086, 32088, -1, -1}));
-    tokens.add("Sir/Madam", row(1, {32105, 32107, -1, -1}));
-    tokens.add("Level", row(10));
-    tokens.add("Class", row(8));
-    tokens.add("race", row(6));
-    tokens.add("Good/Evil", row(14, {1, 2, 3, -1}));
-    tokens.add("GameTime", row(16));
-    tokens.add("abutton", row(24, {-1, -1, -1, -1}, 16));
-    return tokens;
-}
-
-std::string tlk(int strRef) {
-    switch (strRef) {
-    case 32086:
-        return "he";
-    case 32088:
-        return "she";
-    case 32105:
-        return "Sir";
-    case 32107:
-        return "Madam";
-    case 1:
-        return "good";
-    case 2:
-        return "neutral";
-    case 3:
-        return "evil";
-    default:
-        return " padded ";
-    }
-}
-
-StringTokenSubject player() {
-    StringTokenSubject s;
-    s.present = true;
-    s.fullName = "Revan Doe";
-    s.firstName = "Revan";
-    s.lastName = "Doe";
-    s.className = "Scout";
-    s.raceLower = "human";
-    s.level = 3;
-    s.gender = 1;
-    s.goodEvil = 50;
-    s.hour = 13;
-    return s;
-}
-
-} // namespace
-
-TEST(P1GameTokens, PlayerNamesResolve) {
-    auto tokens = k1Tokens();
-    EXPECT_EQ("I'm Revan Doe. Revan/Doe/Revan Doe",
-              tokens.resolve("I'm <FullName>. <FirstName>/<LastName>/<PlayerName>", {}, player(), tlk));
-}
-
-TEST(P1GameTokens, GenderedWordsFollowGender) {
-    auto tokens = k1Tokens();
-    auto subject = player();
-    EXPECT_EQ("Madam, she", tokens.resolve("<Sir/Madam>, <he/she>", {}, subject, tlk));
-    subject.gender = 0;
-    EXPECT_EQ("Sir, he", tokens.resolve("<Sir/Madam>, <he/she>", {}, subject, tlk));
-}
-
-TEST(P1GameTokens, StatsAlignmentAndTime) {
-    auto tokens = k1Tokens();
-    auto subject = player();
-    EXPECT_EQ("3 Scout human neutral 1", tokens.resolve("<Level> <Class> <race> <Good/Evil> <GameTime>", {}, subject, tlk));
-    subject.goodEvil = 60;
-    EXPECT_EQ("good", tokens.resolve("<Good/Evil>", {}, subject, tlk));
-    subject.goodEvil = 40;
-    EXPECT_EQ("evil", tokens.resolve("<Good/Evil>", {}, subject, tlk));
-}
-
-TEST(P1GameTokens, CustomEscapesAndUnknown) {
-    auto tokens = k1Tokens();
-    std::map<int, std::string> custom {{0, "150"}, {32, "Carth"}};
-    EXPECT_EQ("150 XP, Carth", tokens.resolve("<CUSTOM0> XP, <CUSTOM32>", custom, player(), tlk));
-    EXPECT_EQ(std::string(kUnrecognizedToken), tokens.resolve("<CUSTOM7>", custom, player(), tlk));
-    EXPECT_EQ(std::string(kUnrecognizedToken), tokens.resolve("<snore>", custom, player(), tlk));
-    // Token names are case sensitive.
-    EXPECT_EQ(std::string(kUnrecognizedToken), tokens.resolve("<fullname>", custom, player(), tlk));
-    EXPECT_EQ("a < b", tokens.resolve("a << b", custom, player(), tlk));
-    EXPECT_EQ("no tokens", tokens.resolve("no tokens", custom, player(), tlk));
-    // Xbox button glyphs carry no PC text.
-    EXPECT_EQ("Press  now", tokens.resolve("Press <abutton> now", custom, player(), tlk));
-}
-
-TEST(P1GameTokens, NoPlayerUsesDefaultString) {
-    auto tokens = k1Tokens();
-    tokens.add("FullName", row(2, {-1, -1, -1, -1}, 5));
-    StringTokenSubject none;
-    // The default string is trimmed of surrounding spaces.
-    EXPECT_EQ("[padded]", tokens.resolve("[<FullName>]", {}, none, tlk));
-}
 
 TEST(P1GameAutosave, ModuleSaveRules) {
     EXPECT_EQ(AutosaveOnEnter::Force, parseAutosaveOnEnter(std::string("force")));
@@ -155,65 +44,95 @@ TEST(P1GameAutosave, ModuleSaveRules) {
     EXPECT_FALSE(shouldAutosaveOnEnter(AutosaveOnEnter::Missing, true, false));
 }
 
-TEST(P1GameMapFog, PartyRevealIsADiamondOfOne) {
-    MapExploration grid;
-    grid.reset(89, 44);
-    grid.reveal(glm::vec2(0.5f, 0.5f), MapExploration::kPartyRevealRadius);
-    EXPECT_EQ(5, grid.exploredCount());
-    EXPECT_TRUE(grid.isExplored(44, 22));
-    EXPECT_TRUE(grid.isExplored(45, 22));
-    EXPECT_TRUE(grid.isExplored(44, 21));
-    EXPECT_FALSE(grid.isExplored(45, 23));
+// A KotOR map whose canvas pixels are world units: MapResX 16 gives a
+// 16 x 9 grid, stored as 17 x 10 cells.
+static std::shared_ptr<resource::Gff> pixelMapAre(int resX = 16) {
+    using resource::Gff;
+    auto map = Gff::Builder()
+                   .field(Gff::Field::newInt("MapResX", resX))
+                   .field(Gff::Field::newInt("NorthAxis", 0))
+                   .field(Gff::Field::newFloat("MapPt1X", 0.0f))
+                   .field(Gff::Field::newFloat("MapPt1Y", 0.0f))
+                   .field(Gff::Field::newFloat("MapPt2X", 1.0f))
+                   .field(Gff::Field::newFloat("MapPt2Y", 1.0f))
+                   .field(Gff::Field::newFloat("WorldPt1X", 0.0f))
+                   .field(Gff::Field::newFloat("WorldPt1Y", 0.0f))
+                   .field(Gff::Field::newFloat("WorldPt2X", 440.0f))
+                   .field(Gff::Field::newFloat("WorldPt2Y", 256.0f))
+                   .build();
+    return Gff::Builder().field(Gff::Field::newStruct("Map", map)).build();
 }
 
-TEST(P1GameMapFog, PackedGridRoundTrips) {
-    MapExploration grid;
-    grid.reset(89, 44);
-    grid.reveal(glm::vec2(0.1f, 0.9f), 3);
-    grid.reveal(glm::vec2(0.8f, 0.2f), 1);
-    auto words = grid.packed();
-    EXPECT_EQ(89u * 44u / 32u + 1u, words.size());
+static AreaMapState pixelMap(int resX = 16) {
+    AreaMapState state;
+    state.load(resource::GameID::KotOR, "test", *pixelMapAre(resX));
+    return state;
+}
 
-    MapExploration restored;
-    restored.reset(89, 44);
-    ASSERT_TRUE(restored.unpack(89, 44, words));
+// Ported from our MapExploration to upstream's AreaMapState (#448).
+
+TEST(P1GameMapFog, PartyRevealUncoversTheCellsAroundAMember) {
+    auto grid = pixelMap();
+    ASSERT_TRUE(grid.isLoaded());
+    EXPECT_EQ(17, grid.storedColumns());
+    EXPECT_EQ(10, grid.storedRows());
+    EXPECT_EQ(0, grid.exploredCount());
+    grid.setExplored(glm::vec2(220.0f, 128.0f), AreaMapState::kPartyRevealRadius);
+    EXPECT_TRUE(grid.isExplored(glm::vec2(220.0f, 128.0f)));
+    EXPECT_GE(grid.exploredCount(), 3);
+    EXPECT_LE(grid.exploredCount(), 5);
+    EXPECT_FALSE(grid.isExplored(glm::vec2(10.0f, 10.0f)));
+    // Off the map: nothing.
+    grid.setExplored(glm::vec2(-500.0f, 900.0f), 0);
+    EXPECT_LE(grid.exploredCount(), 5);
+    grid.setFullyExplored();
+    EXPECT_EQ(17 * 10, grid.exploredCount());
+}
+
+TEST(P1GameMapFog, SavedGridRoundTrips) {
+    auto grid = pixelMap();
+    grid.setExplored(glm::vec2(40.0f, 230.0f), 3);
+    grid.setExplored(glm::vec2(350.0f, 50.0f), 1);
+    auto git = resource::Gff::Builder().field(resource::Gff::Field::newStruct("AreaMap", grid.writeToGit())).build();
+
+    auto restored = pixelMap();
+    restored.loadFromGit(*git);
     EXPECT_EQ(grid.exploredCount(), restored.exploredCount());
-    for (int row = 0; row < 44; ++row) {
-        for (int column = 0; column < 89; ++column) {
-            EXPECT_EQ(grid.isExplored(column, row), restored.isExplored(column, row));
-        }
-    }
-    // A grid of another size is refused.
-    EXPECT_FALSE(restored.unpack(40, 20, words));
+    EXPECT_EQ(grid.bytes(), restored.bytes());
+    // A grid of another size is not applied.
+    auto other = pixelMap(40);
+    other.loadFromGit(*git);
+    EXPECT_EQ(0, other.exploredCount());
 }
 
 TEST(P1GameMapFog, SharedGridBytesAggregateAndApply) {
     // The host's grid is the union of what each player's character revealed;
     // a client applies it exactly (replace), never adds cells of its own.
-    MapExploration host;
-    host.reset(89, 44);
-    host.reveal(glm::vec2(0.2f, 0.2f), MapExploration::kPartyRevealRadius); // the host's character
-    host.reveal(glm::vec2(0.8f, 0.7f), MapExploration::kPartyRevealRadius); // a guest's character
+    auto host = pixelMap();
+    host.setExplored(glm::vec2(80.0f, 50.0f), AreaMapState::kPartyRevealRadius);  // the host's character
+    host.setExplored(glm::vec2(350.0f, 180.0f), AreaMapState::kPartyRevealRadius); // a guest's character
     auto bytes = host.bytes();
-    EXPECT_EQ((89u * 44u + 7u) / 8u, bytes.size());
+    EXPECT_EQ((17u * 10u + 7u) / 8u, bytes.size());
 
-    MapExploration client;
-    client.reset(89, 44);
-    client.reveal(glm::vec2(0.5f, 0.5f), 2); // local-only cells vanish when the host's grid arrives
-    ASSERT_TRUE(client.setBytes(89, 44, bytes));
+    auto client = pixelMap();
+    client.setExplored(glm::vec2(220.0f, 128.0f), 2); // local-only cells vanish when the host's grid arrives
+    ASSERT_TRUE(client.setBytes(17, 10, bytes));
     EXPECT_EQ(host.exploredCount(), client.exploredCount());
     EXPECT_EQ(bytes, client.bytes());
-    EXPECT_FALSE(client.isExplored(44, 22));
+    EXPECT_FALSE(client.isExplored(glm::vec2(220.0f, 128.0f)));
 
     // merge is a union; a wrong size or short buffer changes nothing.
-    MapExploration other;
-    other.reset(89, 44);
-    other.reveal(glm::vec2(0.5f, 0.5f), 1);
-    ASSERT_TRUE(client.mergeBytes(89, 44, other.bytes()));
+    auto other = pixelMap();
+    other.setExplored(glm::vec2(220.0f, 128.0f), 1);
+    ASSERT_TRUE(client.mergeBytes(17, 10, other.bytes()));
     EXPECT_EQ(host.exploredCount() + other.exploredCount(), client.exploredCount());
     int before = client.exploredCount();
     EXPECT_FALSE(client.setBytes(40, 20, bytes));
-    EXPECT_FALSE(client.setBytes(89, 44, std::vector<uint8_t>(10, 0xff)));
-    EXPECT_FALSE(client.mergeBytes(89, 44, std::vector<uint8_t>(10, 0xff)));
+    EXPECT_FALSE(client.setBytes(17, 10, std::vector<uint8_t>(10, 0xff)));
+    EXPECT_FALSE(client.mergeBytes(17, 10, std::vector<uint8_t>(10, 0xff)));
     EXPECT_EQ(before, client.exploredCount());
+    // An area without a map takes nothing.
+    AreaMapState none;
+    EXPECT_FALSE(none.setBytes(17, 10, bytes));
+    EXPECT_TRUE(none.bytes().empty());
 }

@@ -17,31 +17,12 @@
 
 #pragma once
 
-#include "../types.h"
-
 namespace reone {
 
 namespace game {
 
-class ISpells;
-class Spell;
-
 /** spells.2da usertype of a Force power. */
 constexpr int kForcePowerUserType = 1;
-
-/**
- * Whether a known spell is a Force power the HUD offers (design note k1hud_parity_2):
- * a usertype 1 row with a talent category. The conversation-only powers
- * (Affect Mind, Dominate) have no category and are never offered.
- */
-bool isHUDForcePower(const Spell &spell);
-
-/**
- * The Force powers a creature knows that the HUD offers, in spells.2da row
- * order. hostile: the target menu's powers (hostilesetting 1); otherwise
- * the quick bar's personal powers, cast on the user.
- */
-std::vector<std::shared_ptr<Spell>> hudForcePowers(const std::set<SpellType> &known, const ISpells &spells, bool hostile);
 
 } // namespace game
 

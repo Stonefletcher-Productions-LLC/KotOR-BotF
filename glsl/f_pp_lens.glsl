@@ -1,6 +1,6 @@
 #include "u_screeneffect.glsl"
 
-// Lens effects (design note graphics_preset), each its own toggle in
+// Lens effects (eval/spec/graphics_preset.md), each its own toggle in
 // uLensFlags: x lens ghosts and halo from bright parts of the frame, y film
 // grain, z vignette, w chromatic aberration. uLensParams: x noise frame.
 

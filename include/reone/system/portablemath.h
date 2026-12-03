@@ -136,7 +136,30 @@ inline double atan2(double y, double x) {
     return y < 0.0 ? -angle : angle;
 }
 
+// exp(x): x = k ln2 + r with |r| <= ln2 / 2, e^r by its Taylor series, times
+// 2^k (exact, std::ldexp). Underflows to 0 and overflows to inf like exp.
+inline double exp(double x) {
+    if (!(x == x)) {
+        return x; // NaN
+    }
+    if (x > 709.0) {
+        return HUGE_VAL;
+    }
+    if (x < -745.0) {
+        return 0.0;
+    }
+    constexpr double kLn2 = 0.69314718055994530942;
+    double k = std::floor(x / kLn2 + 0.5);
+    double r = x - k * kLn2;
+    double p = 0.0;
+    for (int i = 18; i >= 1; --i) {
+        p = 1.0 + r * p / static_cast<double>(i);
+    }
+    return std::ldexp(p, static_cast<int>(k));
+}
+
 inline float sinf(float x) { return static_cast<float>(sin(static_cast<double>(x))); }
+inline float expf(float x) { return static_cast<float>(exp(static_cast<double>(x))); }
 inline float cosf(float x) { return static_cast<float>(cos(static_cast<double>(x))); }
 inline float atan2f(float y, float x) { return static_cast<float>(atan2(static_cast<double>(y), static_cast<double>(x))); }
 

@@ -21,11 +21,14 @@
 #include "reone/game/event.h"
 #include "reone/game/game.h"
 #include "reone/game/location.h"
+#include "reone/game/object/area.h"
 #include "reone/game/object/creature.h"
 #include "reone/game/object/door.h"
+#include "reone/game/object/placeable.h"
 #include "reone/game/object/sound.h"
 #include "reone/game/script/routine/context.h"
 #include "reone/game/talent.h"
+#include "reone/game/types.h"
 #include "reone/script/executioncontext.h"
 #include "reone/script/routine/exception/argmissing.h"
 #include "reone/script/routine/exception/argument.h"
@@ -170,7 +173,9 @@ std::shared_ptr<Effect> getEffect(const std::vector<Variable> &args, int index) 
     throwIfUnexpectedType(VariableType::Effect, args[index].type);
     auto effect = std::static_pointer_cast<Effect>(args[index].engineType);
     throwIfInvalidEffect(effect);
-    return effect;
+    // A script effect is passed by value: a routine that transforms it must
+    // not change the caller's effect.
+    return effect->cloneEffect();
 }
 
 std::shared_ptr<Event> getEvent(const std::vector<Variable> &args, int index) {
@@ -260,6 +265,10 @@ std::shared_ptr<Object> getObjectOrCaller(const std::vector<Variable> &args, int
     } else {
         return getObject(args, index, ctx);
     }
+}
+
+bool isScriptAbility(int ability) {
+    return ability >= static_cast<int>(Ability::Strength) && ability <= static_cast<int>(Ability::Charisma);
 }
 
 std::shared_ptr<Creature> checkCreature(const std::shared_ptr<Object> &object) {

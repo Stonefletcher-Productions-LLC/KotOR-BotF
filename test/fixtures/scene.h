@@ -30,6 +30,9 @@ namespace scene {
 
 class MockSceneGraph : public ISceneGraph, boost::noncopyable {
 public:
+    MockSceneGraph();
+    ~MockSceneGraph() override;
+
     MOCK_METHOD(void, update, (float dt), (override));
     MOCK_METHOD(void, updateModelRoots, (float dt), (override));
     MOCK_METHOD(void, updatePresentation, (float dt), (override));
@@ -40,8 +43,10 @@ public:
     MOCK_METHOD(void, setSpeedBlurRatio, (float), (override));
     MOCK_METHOD(bool, isSpeedBlurEnabled, (), (const, override));
     MOCK_METHOD(void, setVideoEffect, (std::optional<VideoEffect>), (override));
-    MOCK_METHOD(bool, isForceSightEnabled, (), (const, override));
-    MOCK_METHOD(float, forceSightPulse, (), (const, override));
+    MOCK_METHOD(bool, isForceSightEnabled, (), (const override));
+    MOCK_METHOD(void, clearForceSight, (), (override));
+    MOCK_METHOD(float, forceSightPulse, (), (const override));
+    MOCK_METHOD(double, textureTime, (), (const override));
 
     MOCK_METHOD(void, addRoot, (std::shared_ptr<ModelSceneNode>), (override));
     MOCK_METHOD(void, addRoot, (std::shared_ptr<WalkmeshSceneNode>), (override));
@@ -57,7 +62,15 @@ public:
 
     MOCK_METHOD(bool, testElevation, (const glm::vec3 &, Collision &), (const override));
     MOCK_METHOD(bool, testLineOfSight, (const glm::vec3 &, const glm::vec3 &, Collision &), (const override));
+    MOCK_METHOD(uint32_t, walkmeshRevision, (), (const override));
+    MOCK_METHOD(bool, testSceneHit, (const glm::vec3 &, const glm::vec3 &, const std::vector<const IUser *> &, const std::string &, Collision &), (const override));
     MOCK_METHOD(bool, testWalk, (const glm::vec3 &, const glm::vec3 &, const IUser *, Collision &), (const override));
+    MOCK_METHOD(bool, testCameraLine, (const glm::vec3 &, const glm::vec3 &, Collision &), (const override));
+    MOCK_METHOD(std::shared_ptr<WalkmeshSceneNode>, findRoomWalkmesh, (const glm::vec3 &), (const override));
+    MOCK_METHOD(std::optional<RoomFace>, findRoomFace, (const WalkmeshSceneNode &, const glm::vec3 &, RoomFaceProbe), (const override));
+    MOCK_METHOD(bool, testRoomWalk, (const glm::vec3 &, const glm::vec3 &, float, float, std::optional<int>, std::vector<float> &, Collision &), (const override));
+    MOCK_METHOD(bool, hasStackedFloors, (), (const override));
+    MOCK_METHOD(RoomWalkEnd, walkRooms, (const glm::vec3 &, const glm::vec3 &, std::optional<int>, bool, std::vector<RoomStretch> &, Collision &), (const override));
 
     MOCK_METHOD(ModelSceneNode *, pickModelAt, (int, int, IUser *, float), (const override));
     MOCK_METHOD(std::optional<std::reference_wrapper<ModelSceneNode>>, pickModelRay, (const glm::vec3 &, const glm::vec3 &), (const override));
@@ -70,7 +83,10 @@ public:
 
     MOCK_METHOD(void, setWalkableSurfaces, (std::set<uint32_t>), (override));
     MOCK_METHOD(void, setWalkcheckSurfaces, (std::set<uint32_t>), (override));
+    MOCK_METHOD(void, setRoomWalkmeshes, (std::vector<std::shared_ptr<WalkmeshSceneNode>>), (override));
+    MOCK_METHOD(void, setRoomTest, (std::weak_ptr<const RoomTest>), (override));
     MOCK_METHOD(void, setLineOfSightSurfaces, (std::set<uint32_t>), (override));
+    MOCK_METHOD(void, setCameraSurfaces, (std::set<uint32_t>), (override));
 
     MOCK_METHOD(void, setActiveCamera, (CameraSceneNode *), (override));
     MOCK_METHOD(void, setUpdateRoots, (bool), (override));
@@ -80,8 +96,8 @@ public:
     MOCK_METHOD(void, setRenderTriggers, (bool), (override));
 
     MOCK_METHOD(std::shared_ptr<CameraSceneNode>, newCamera, (), (override));
-    MOCK_METHOD(std::shared_ptr<ModelSceneNode>, newModel, (graphics::Model &, ModelUsage), (override));
-    MOCK_METHOD(std::shared_ptr<WalkmeshSceneNode>, newWalkmesh, (graphics::Walkmesh & walkmesh), (override));
+    MOCK_METHOD(std::shared_ptr<ModelSceneNode>, newModel, (std::shared_ptr<graphics::Model>, ModelUsage), (override));
+    MOCK_METHOD(std::shared_ptr<WalkmeshSceneNode>, newWalkmesh, (std::shared_ptr<graphics::Walkmesh> walkmesh), (override));
     MOCK_METHOD(std::shared_ptr<TriggerSceneNode>, newTrigger, (std::vector<glm::vec3> geometry), (override));
     MOCK_METHOD(std::shared_ptr<SoundSceneNode>, newSound, (), (override));
     MOCK_METHOD(std::shared_ptr<DummySceneNode>, newDummy, (graphics::ModelNode & modelNode), (override));
@@ -111,6 +127,9 @@ public:
 
 class MockSceneGraphs : public ISceneGraphs, boost::noncopyable {
 public:
+    MockSceneGraphs();
+    ~MockSceneGraphs() override;
+
     MOCK_METHOD(void, reserve, (std::string name), (override));
     MOCK_METHOD(void, reset, (std::string name), (override));
     MOCK_METHOD(ISceneGraph &, get, (const std::string &name), (override));
@@ -119,16 +138,22 @@ public:
 
 class MockRenderPipeline : public IRenderPipeline, boost::noncopyable {
 public:
+    MockRenderPipeline();
+    ~MockRenderPipeline() override;
+
     MOCK_METHOD(void, init, (), (override));
 
     MOCK_METHOD(void, reset, (), (override));
     MOCK_METHOD(void, inRenderPass, (RenderPassName, std::function<void(IRenderPass &)>), (override));
 
-    MOCK_METHOD(graphics::Texture &, render, (), (override));
+    MOCK_METHOD(graphics::Texture &, render, (const FrameEffects &), (override));
 };
 
 class MockRenderPipelineFactory : public IRenderPipelineFactory, boost::noncopyable {
 public:
+    MockRenderPipelineFactory();
+    ~MockRenderPipelineFactory() override;
+
     MOCK_METHOD(std::unique_ptr<IRenderPipeline>, create, (RendererType, glm::ivec2), (override));
 };
 

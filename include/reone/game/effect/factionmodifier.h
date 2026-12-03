@@ -23,21 +23,19 @@ namespace reone {
 
 namespace game {
 
-class FactionModifierEffect : public Effect {
+/**
+ * Moves the object to a faction: the new faction is integer 0, and integer 1
+ * keeps the old one while it lasts.
+ */
+class FactionModifierEffect : public CopyableEffect<FactionModifierEffect> {
 public:
     FactionModifierEffect(int newFaction) :
-        Effect(EffectType::FactionModifier),
-        _newFaction(newFaction) {
+        CopyableEffect(EffectType::FactionModifier) {
         setSaveFacingInteger(0, newFaction);
     }
 
-    int newFaction() const { return _newFaction; }
-
-    bool onApply(Object &object, const EffectInstance &instance) override;
-    void onRemove(Object &object, const EffectInstance &instance) override;
-
-private:
-    int _newFaction;
+    EffectApplicationResult onApply(Object &object, EffectInstance &) override;
+    void onRemove(Object &object, const EffectInstance &) override;
 };
 
 } // namespace game

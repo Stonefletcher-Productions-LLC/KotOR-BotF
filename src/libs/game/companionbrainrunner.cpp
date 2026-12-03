@@ -16,12 +16,14 @@
  */
 
 // "Smarter companions" (C13): the snapshot the brain decides on, and the
-// actions its decision queues. Behaviour notes: design note c13_companions.
+// actions its decision queues. Behaviour notes: eval/spec/c13_companions.md.
 
 #include "reone/game/companionbrain.h"
+#include "reone/game/castspell.h"
 
 #include "reone/game/action/attackobject.h"
 #include "reone/game/action/castspellatobject.h"
+#include "reone/game/action/followleader.h"
 #include "reone/game/action/movetopoint.h"
 #include "reone/game/action/usetalentonobject.h"
 #include "reone/game/coopcontrol_policy.h"
@@ -41,7 +43,6 @@
 #include "reone/game/party.h"
 #include "reone/game/reputes.h"
 #include "reone/game/talent.h"
-#include "reone/game/traps.h"
 #include "reone/system/logutil.h"
 #include "reone/system/randomutil.h"
 
@@ -54,8 +55,8 @@ namespace companion {
 namespace {
 
 constexpr float kShortRange = 10.0f;    // an area power with a range this short is centred on the caster
-constexpr float kKnownEnemyRange = 30.0f;
-constexpr float kMineRadius = kMineHalfSize + 0.5f;
+// A mine trigger's half size (upstream trigger.cpp) plus a margin.
+constexpr float kMineRadius = 2.0f + 0.5f;
 constexpr int kPartyStyleDefensive = 1;
 constexpr int kPartyStylePassive = 2;
 constexpr int kMaxPrerequisiteDepth = 8;
@@ -167,7 +168,7 @@ std::optional<Talent> spellTalent(const Creature &creature, ISpells &spells, con
     talent.type = TalentType::Spell;
     talent.id = static_cast<int>(spell.type);
     talent.item = item ? item->id() : 0;
-    talent.forceCost = item ? 0 : creature.forcePowerCost(spell);
+    talent.forceCost = item ? 0 : creature.adjustedSpellForcePointCost(spell, true);
     talent.exclusion = spell.exclusion;
     talent.rank = spell.maxCR;
     talent.itemKind = traits.itemKind;
@@ -176,7 +177,7 @@ std::optional<Talent> spellTalent(const Creature &creature, ISpells &spells, con
     talent.rare = traits.rare;
     talent.droidItem = traits.droidItem;
     talent.family = familyOf(spells, spell, traits);
-    talent.value = item ? static_cast<int>(item->cost()) : 0;
+    talent.value = item ? static_cast<int>(item->templateCost()) : 0;
     bool area = ((spell.category >> 12) & 0xf) == 2;
     switch (talent.role) {
     case TalentRole::Heal:
@@ -215,7 +216,7 @@ void collectTalents(CompanionView &view, Game &game, const Creature &creature, S
     auto &spells = services.game.spells;
     for (SpellType type : creature.attributes().spells()) {
         auto spell = spells.get(type);
-        if (!spell || !creature.canAffordForcePower(*spell)) {
+        if (!spell || !creature.canPaySpellForcePointCost(*spell)) {
             continue;
         }
         if (auto talent = spellTalent(creature, spells, *spell, nullptr)) {
@@ -317,7 +318,7 @@ bool partyMemberId(Game &game, uint32_t id) {
 void collectClaims(CompanionView &view, Game &game, const Creature &creature, ISpells &spells) {
     for (const auto &member : game.party().members()) {
         auto other = member.creature;
-        if (!other || other->id() == creature.id() || other->isDead()) {
+        if (!other || other->id() == creature.id() || other->isDead() || other->isTemporarilyDead()) {
             continue;
         }
         for (const auto &action : other->actions()) {
@@ -378,7 +379,12 @@ void runCompanionBrainRound(Game &game, Creature &creature) {
     int style = game.party().aiStyle();
     view.hold = game.party().isSoloMode() || style == kPartyStyleDefensive;
     view.passive = style == kPartyStylePassive;
-    view.attackRange = creature.getAttackRange();
+    // Ours (dropped from upstream's creature): the right-hand weapon's
+    // range, at least the default melee range.
+    view.attackRange = 2.0f;
+    if (auto weapon = creature.getEquippedItem(InventorySlots::rightWeapon); weapon && weapon->attackRange() > view.attackRange) {
+        view.attackRange = weapon->attackRange();
+    }
     if (auto weapon = creature.getEquippedItem(InventorySlots::rightWeapon); weapon && weapon->isRanged()) {
         view.preferredDistance = weapon->preferredAttackDistance();
     }
@@ -391,13 +397,16 @@ void runCompanionBrainRound(Game &game, Creature &creature) {
     } else {
         view.leaderPosition = creature.position();
     }
+    view.followLeader = followsLeaderWithoutTarget(
+        game.party().isInCombat(), game.party().isSoloMode(),
+        coopcontrol::mayFollowLeader(coopcontrol::observe(game, creature)), leader && leader.get() != &creature);
 
     for (const auto &member : game.party().members()) {
         auto ally = member.creature;
         if (!ally || ally->id() == creature.id()) {
             continue;
         }
-        if (ally->isDead()) {
+        if (ally->isDead() || ally->isTemporarilyDead()) { // upstream: a downed member is not isDead
             ++view.partyDown;
             continue;
         }
@@ -417,12 +426,13 @@ void runCompanionBrainRound(Game &game, Creature &creature) {
             known.insert(id);
         }
     }
+    const float knownRange = knownEnemyRange(game.party().isInCombat(), game.party().isSoloMode());
     for (uint32_t id : known) {
         auto other = game.getObjectById<Creature>(id);
         if (!other || other->isDead() || !services.game.reputes.getIsEnemy(creature, *other)) {
             continue;
         }
-        if (glm::distance(other->position(), creature.position()) > kKnownEnemyRange) {
+        if (glm::distance(other->position(), creature.position()) > knownRange) {
             continue;
         }
         Actor actor;
@@ -448,6 +458,18 @@ void runCompanionBrainRound(Game &game, Creature &creature) {
     if (decision.kind == DecisionKind::None && !decision.moveFirst) {
         return;
     }
+    creature.setBrainFollowBack(decision.kind == DecisionKind::FollowLeader);
+    if (decision.kind == DecisionKind::FollowLeader) {
+        // Retail k_ai_master: ClearAllActions, then ActionFollowLeader. A
+        // follow already under way is left to run.
+        auto current = creature.getCurrentAction();
+        if (current && current->type() == ActionType::FollowLeader) {
+            return;
+        }
+        creature.clearAllActions();
+        creature.addAction(game.newAction<FollowLeaderAction>());
+        return;
+    }
     creature.clearAllActions();
     if (decision.moveFirst) {
         creature.addAction(game.newAction<MoveToPointAction>(*decision.moveFirst));
@@ -464,14 +486,20 @@ void runCompanionBrainRound(Game &game, Creature &creature) {
             break;
         }
         if (givenItem(decision, creature.id())) {
-            // The companion walks to the ally and uses the item; its effect
-            // lands on the ally (the retail script heals OBJECT_SELF).
+            // The companion walks to the ally and uses the item through
+            // upstream's item use (the item's own property, the ally's spot
+            // as the command location, as Game::useMenuItem gives a party
+            // item on another member). The retail item script (k_sup_healing)
+            // heals or cures OBJECT_SELF, so the impact runs as the ally.
             auto spell = spells.get(static_cast<SpellType>(decision.talent.id));
             auto item = game.getObjectById<Item>(decision.talent.item);
-            if (spell && item) {
+            auto property = item && spell ? item->spellProperty(spell->type) : std::nullopt;
+            if (spell && item && property) {
                 auto cast = game.newAction<CastSpellAtObjectAction>(
-                    std::move(spell), target, std::optional<std::shared_ptr<Item>>(std::move(item)), /*cheat=*/false);
-                cast->setImpactCaller(target);
+                    std::move(spell), target, std::optional<std::shared_ptr<Item>>(item), /*cheat=*/false,
+                    ProjectilePathType::Default, /*instantSpell=*/false, property);
+                cast->setCommandLocation(menuItemLocation(creature, *target));
+                cast->setImpactCaller(target->id());
                 creature.addAction(std::move(cast));
             }
             break;
@@ -480,7 +508,7 @@ void runCompanionBrainRound(Game &game, Creature &creature) {
             auto talent = decision.talent.item != 0
                               ? std::make_shared<game::Talent>(decision.talent.type, decision.talent.id, 0, decision.talent.item)
                               : std::make_shared<game::Talent>(decision.talent.type, decision.talent.id);
-            creature.addAction(game.newAction<UseTalentOnObjectAction>(std::move(talent), std::move(target)));
+            creature.addAction(game.newAction<UseTalentOnObjectAction>(std::move(talent), std::move(target), creature));
         }
         break;
     default:

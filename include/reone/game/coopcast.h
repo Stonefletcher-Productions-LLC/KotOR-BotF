@@ -15,7 +15,7 @@ namespace game {
 
 /**
  * Who a Story Mode guest plays when no companion of the party is free
- * (design note companion_standins). The host decides, for each guest, once
+ * (eval/spec/companion_standins.md). The host decides, for each guest, once
  * per module visit:
  *
  * 1. a real companion of the party nobody controls: the slot system

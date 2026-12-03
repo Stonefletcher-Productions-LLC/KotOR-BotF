@@ -23,10 +23,16 @@ namespace reone {
 
 namespace game {
 
+/**
+ * An endless wander about the spot the walker stood on when it was given the
+ * walk: a short walk to a random point near that spot, then a pause, over and
+ * over, until the walk is cleared.
+ */
 class RandomWalkAction : public Action {
 public:
-    RandomWalkAction(Game &game, ServicesView &services) :
-        Action(game, services, ActionType::RandomWalk) {
+    RandomWalkAction(Game &game, ServicesView &services, glm::vec3 home) :
+        Action(game, services, ActionType::RandomWalk),
+        _home(std::move(home)) {
     }
 
     static bool classof(Action *from) {
@@ -34,24 +40,15 @@ public:
     }
 
     void execute(std::shared_ptr<Action> self, Object &actor, float dt) override;
-    void cancel(std::shared_ptr<Action> self, Object &actor) override;
+    std::optional<SavedActionRecord> saveFacingState() const override;
 
-    // Heartbeat and spawn scripts re-issue random walks, so saves skip them.
-    // Without this a module transition failed while a creature was wandering.
-    bool isEphemeral() const override { return true; }
+    /** A saved RandomWalk command; none unless its area is the current one. */
+    static std::shared_ptr<Action> restore(const SavedActionRecord &record, Game &game);
 
-    /** Destinations stay within this distance of where the walk began. */
-    static constexpr float kRadius = 5.0f;
-
-    const std::optional<glm::vec3> &anchor() const { return _anchor; }
-    const std::optional<glm::vec3> &destination() const { return _destination; }
+    const glm::vec3 &home() const { return _home; }
 
 private:
-    std::optional<glm::vec3> _anchor;
-    std::optional<glm::vec3> _destination;
-    int _failedLegs {0};
-
-    std::optional<glm::vec3> chooseDestination();
+    glm::vec3 _home;
 };
 
 } // namespace game

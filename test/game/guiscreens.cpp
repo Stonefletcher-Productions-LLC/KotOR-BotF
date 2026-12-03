@@ -17,7 +17,7 @@
 
 // Gameplay screens: the store's prices and trades, item upgrades and the
 // upgrade bench, and the screen-opening routines. The notes these pin are in
-// design note gui_screens.
+// eval/spec/gui_screens.md.
 
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
@@ -26,6 +26,7 @@
 #include "../fixtures/game.h"
 #include "../fixtures/resource.h"
 
+#include "reone/game/d20/skill.h"
 #include "reone/game/game.h"
 #include "reone/game/guestbench.h"
 #include "reone/game/gui/confirmpopup.h"
@@ -164,12 +165,16 @@ protected:
         return _player->getItemByTag(tag);
     }
 
+    // A store as its template gives it (upstream's Store has no setters).
     std::shared_ptr<Store> makeStore(int markUp, int markDown, uint8_t flag = 3) {
         auto store = _game->newStore();
-        store->setTag("merchant");
-        store->setMarkUp(markUp);
-        store->setMarkDown(markDown);
-        store->setBuySellFlag(flag);
+        auto gff = Gff::Builder()
+                       .field(Gff::Field::newCExoString("Tag", "merchant"))
+                       .field(Gff::Field::newInt("MarkUp", markUp))
+                       .field(Gff::Field::newInt("MarkDown", markDown))
+                       .field(Gff::Field::newByte("BuySellFlag", flag))
+                       .build();
+        store->deserialize(*gff, SerializedIdentityContext::templateResource("merchant"));
         _area->add(store);
         return store;
     }
@@ -205,39 +210,38 @@ protected:
 } // namespace
 
 // --- Prices -------------------------------------------------------------------
-
-TEST_F(GuiScreensTest, item_value_is_add_cost_zero_for_plot_and_at_least_one) {
-    EXPECT_EQ(250, StoreSession::itemValue(*makeItem("a", kPistol, 250)));
-    EXPECT_EQ(0, StoreSession::itemValue(*makeItem("b", kPistol, 250, /*plot=*/true)));
-    EXPECT_EQ(1, StoreSession::itemValue(*makeItem("c", kPistol, 0)));
-}
-
-TEST_F(GuiScreensTest, item_value_is_the_template_cost_not_only_add_cost) {
-    // The K1 short sword: Cost 20 (base cost + AddCost), AddCost 0.
-    auto gff = Gff::Builder()
-                   .field(Gff::Field::newCExoString("Tag", "sword"))
-                   .field(Gff::Field::newInt("BaseItem", kPistol))
-                   .field(Gff::Field::newDword("Cost", 20))
-                   .field(Gff::Field::newDword("AddCost", 0))
-                   .build();
-    auto item = _game->newItem();
-    item->deserialize(*gff, SerializedIdentityContext::templateResource("sword"));
-    EXPECT_EQ(20, StoreSession::itemValue(*item));
-}
-
-TEST(StorePrices, percent_is_integer_division_and_never_negative) {
-    EXPECT_EQ(140, StoreSession::applyPercent(100, 140));
-    EXPECT_EQ(33, StoreSession::applyPercent(99, 34));
-    EXPECT_EQ(0, StoreSession::applyPercent(100, -20));
-    EXPECT_EQ(0, StoreSession::applyPercent(0, 100));
-}
+// Prices are upstream's Store (#424); these pin what the co-op host's store
+// lists and the harness `store` command rely on.
 
 TEST_F(GuiScreensTest, bonus_mark_up_and_down_add_to_the_store_percentages) {
     auto store = makeStore(100, 40);
     auto item = makeItem("blaster", kPistol, 200);
-    _game->storeSession().open(store, _player, -20, 10);
+    store->setBonusMarks(-20, 10);
+    _game->storeSession().open(store, _player);
     EXPECT_EQ(160, _game->storeSession().buyPrice(*item)); // 200 x 80%
     EXPECT_EQ(100, _game->storeSession().sellPrice(*item)); // 200 x 50%
+}
+
+TEST_F(GuiScreensTest, a_script_bonus_is_held_to_a_hundred_either_way) {
+    auto store = makeStore(100, 40);
+    auto item = makeItem("blaster", kPistol, 200);
+    store->setBonusMarks(500, 30);
+    EXPECT_EQ(400, store->buyPrice(*item)); // 200 x (100 + 100)%
+    EXPECT_EQ(140, store->sellPrice(*item)); // 200 x (40 + 30)%
+    store->setBonusMarks(-500, 0);
+    EXPECT_EQ(0, store->buyPrice(*item)); // 200 x (100 - 100)%
+}
+
+TEST_F(GuiScreensTest, change_item_cost_scales_the_store_price_and_is_the_partys) {
+    // Ported from our StoreSession::partyItemValue: ChangeItemCost's
+    // multiplier is held by the party (saved as PT_COST_MULT_LIST) and the
+    // store prices by it.
+    auto store = makeStore(100, 100);
+    auto item = makeItem("blaster", kPistol, 200);
+    _game->setBaseItemCostMultiplier(kPistol, 1.5f);
+    EXPECT_FLOAT_EQ(1.5f, _game->party().itemCostMultiplier(kPistol));
+    EXPECT_EQ(300, store->buyPrice(*item));
+    EXPECT_EQ(300, store->sellPrice(*item));
 }
 
 // --- Trades -------------------------------------------------------------------
@@ -246,7 +250,7 @@ TEST_F(GuiScreensTest, buying_takes_gold_and_moves_one_unit_from_a_finite_stack)
     auto store = makeStore(100, 40);
     auto finite = stock(*store, "medpac", 50, 3, false);
     _game->party().giveGold(120);
-    _game->storeSession().open(store, _player, 0, 0);
+    _game->storeSession().open(store, _player);
 
     EXPECT_EQ(StoreSession::Result::Ok, _game->storeSession().buy(finite, _player.get()));
     EXPECT_EQ(70, _game->party().gold());
@@ -261,7 +265,7 @@ TEST_F(GuiScreensTest, an_infinite_entry_never_runs_out) {
     auto store = makeStore(100, 40);
     auto infinite = stock(*store, "grenade", 10, 1, true);
     _game->party().giveGold(100);
-    _game->storeSession().open(store, _player, 0, 0);
+    _game->storeSession().open(store, _player);
     for (int i = 0; i < 3; ++i) {
         ASSERT_EQ(StoreSession::Result::Ok, _game->storeSession().buy(infinite, _player.get()));
     }
@@ -274,14 +278,14 @@ TEST_F(GuiScreensTest, a_failed_buy_changes_nothing) {
     auto store = makeStore(100, 40);
     auto item = stock(*store, "rifle", 500, 1, false);
     _game->party().giveGold(100);
-    _game->storeSession().open(store, _player, 0, 0);
+    _game->storeSession().open(store, _player);
     EXPECT_EQ(StoreSession::Result::NotEnoughGold, _game->storeSession().buy(item, _player.get()));
     EXPECT_EQ(100, _game->party().gold());
     EXPECT_EQ(1u, store->items().size());
     EXPECT_FALSE(_player->getItemByTag("rifle"));
 
-    auto buyOnly = makeStore(100, 40, Store::kSellsToPlayer);
-    _game->storeSession().open(buyOnly, _player, 0, 0);
+    auto sellsOnly = makeStore(100, 40, 1); // neither kOnlyBuys nor kBuysAndSells
+    _game->storeSession().open(sellsOnly, _player);
     auto mine = give("sword", kPistol, 100);
     EXPECT_EQ(StoreSession::Result::StoreDoesNotBuy, _game->storeSession().sell(mine, _player.get()));
     EXPECT_EQ(100, _game->party().gold());
@@ -290,7 +294,7 @@ TEST_F(GuiScreensTest, a_failed_buy_changes_nothing) {
 TEST_F(GuiScreensTest, selling_pays_the_mark_down_and_the_store_keeps_the_unit) {
     auto store = makeStore(100, 40);
     auto mine = give("sword", kPistol, 100, false, {}, 2);
-    _game->storeSession().open(store, _player, 0, 0);
+    _game->storeSession().open(store, _player);
     ASSERT_EQ(StoreSession::Result::Ok, _game->storeSession().sell(mine, _player.get()));
     EXPECT_EQ(40, _game->party().gold());
     EXPECT_EQ(1, mine->stackSize());
@@ -299,11 +303,21 @@ TEST_F(GuiScreensTest, selling_pays_the_mark_down_and_the_store_keeps_the_unit) 
     EXPECT_FALSE(store->items().front()->isInfinite());
 }
 
+TEST_F(GuiScreensTest, a_store_that_only_buys_sells_nothing) {
+    auto store = makeStore(100, 40, 2);
+    auto item = stock(*store, "medpac", 10, 1, false);
+    _game->party().giveGold(100);
+    _game->storeSession().open(store, _player);
+    EXPECT_EQ(StoreSession::Result::StoreDoesNotSell, _game->storeSession().buy(item, _player.get()));
+    EXPECT_EQ(100, _game->party().gold());
+    EXPECT_EQ(StoreSession::Result::Ok, _game->storeSession().sell(give("sword", kPistol, 100), _player.get()));
+}
+
 TEST_F(GuiScreensTest, plot_items_are_not_offered_for_sale) {
     auto store = makeStore(100, 40);
     auto plot = give("datapad", kPistol, 100, /*plot=*/true);
     give("sword", kPistol, 100);
-    _game->storeSession().open(store, _player, 0, 0);
+    _game->storeSession().open(store, _player);
     auto sellable = _game->storeSession().sellable();
     ASSERT_EQ(1u, sellable.size());
     EXPECT_EQ("sword", sellable.front()->tag());
@@ -314,7 +328,7 @@ TEST_F(GuiScreensTest, only_the_host_party_may_trade) {
     auto store = makeStore(100, 40);
     auto item = stock(*store, "medpac", 10, 1, true);
     _game->party().giveGold(100);
-    _game->storeSession().open(store, _player, 0, 0);
+    _game->storeSession().open(store, _player);
     auto stranger = _game->newCreature();
     EXPECT_FALSE(_game->storeSession().mayTransact(stranger.get()));
     EXPECT_EQ(StoreSession::Result::NotAllowed, _game->storeSession().buy(item, stranger.get()));
@@ -330,7 +344,7 @@ TEST_F(GuiScreensTest, a_property_with_an_upgrade_type_is_live_only_when_install
     ASSERT_EQ(2u, saber->properties().size());
     EXPECT_TRUE(saber->isPropertyActive(saber->properties()[0]));
     EXPECT_FALSE(saber->isPropertyActive(saber->properties()[1]));
-    saber->setUpgrades(1u << 0);
+    saber->setRecordedUpgrades(1u << 0);
     EXPECT_TRUE(saber->isPropertyActive(saber->properties()[1]));
     EXPECT_TRUE(saber->isUpgradeable());
     EXPECT_EQ(std::vector<int>({0}), saber->upgradeRows());
@@ -338,7 +352,7 @@ TEST_F(GuiScreensTest, a_property_with_an_upgrade_type_is_live_only_when_install
 
 TEST_F(GuiScreensTest, upgrades_are_read_from_the_item_field) {
     auto item = makeItem("rifle", kPistol, 100, false, {{38, 1, 2}}, 1, 0x4u);
-    EXPECT_EQ(0x4u, item->upgrades());
+    EXPECT_EQ(0x4u, item->recordedUpgrades());
     EXPECT_TRUE(item->isPropertyActive(item->properties()[0]));
 }
 
@@ -379,9 +393,9 @@ TEST_F(GuiScreensTest, assembling_installs_and_consumes_the_upgrade_item) {
     EXPECT_TRUE(bench.candidates(1).empty()); // no energy cell held
     ASSERT_TRUE(bench.install(0, scope));
     EXPECT_TRUE(bench.candidates(0).empty()); // the slot is full now
-    EXPECT_EQ(0u, blaster->upgrades());       // nothing applies before Assemble
+    EXPECT_EQ(0u, blaster->recordedUpgrades());       // nothing applies before Assemble
     ASSERT_TRUE(bench.assemble());
-    EXPECT_EQ(1u << 2, blaster->upgrades());
+    EXPECT_EQ(1u << 2, blaster->recordedUpgrades());
     EXPECT_EQ(1, scope->stackSize());
     EXPECT_TRUE(blaster->isPropertyActive(blaster->properties()[0]));
     EXPECT_FALSE(blaster->isPropertyActive(blaster->properties()[1]));
@@ -395,7 +409,7 @@ TEST_F(GuiScreensTest, cancelling_the_bench_discards_staged_slots) {
     ASSERT_TRUE(bench.install(0, scope));
     EXPECT_TRUE(bench.isDirty());
     bench.cancel();
-    EXPECT_EQ(0u, blaster->upgrades());
+    EXPECT_EQ(0u, blaster->recordedUpgrades());
     EXPECT_EQ(scope, _player->getItemByTag("g_i_upgrade001"));
 }
 
@@ -403,13 +417,13 @@ TEST_F(GuiScreensTest, removing_an_installed_upgrade_returns_its_item) {
     auto uti = itemGff("g_i_upgrade001", kUpgradeItem, 200);
     ON_CALL(_engine.resourceModule().gffs(), get("g_i_upgrade001", ResType::Uti)).WillByDefault(Return(uti));
     auto blaster = give("blaster", kPistol, 100, false, {{38, 1, 2}});
-    blaster->setUpgrades(1u << 2);
+    blaster->setRecordedUpgrades(1u << 2);
     UpgradeBench bench(*_game, _engine.services());
     ASSERT_TRUE(bench.begin(blaster));
     ASSERT_EQ(2, bench.slots()[0].installedRow);
     ASSERT_TRUE(bench.remove(0));
     ASSERT_TRUE(bench.assemble());
-    EXPECT_EQ(0u, blaster->upgrades());
+    EXPECT_EQ(0u, blaster->recordedUpgrades());
     EXPECT_TRUE(_player->getItemByTag("g_i_upgrade001"));
 }
 
@@ -431,7 +445,7 @@ TEST_F(GuiScreensTest, a_colour_crystal_swaps_the_blade_colour) {
 TEST_F(GuiScreensTest, a_slot_shows_what_it_holds_as_staged_a_colour_slot_its_crystal) {
     auto saber = give("saber", kSaber, 900, false, {{38, 1, 0}});
     saber->setModelVariation(1); // blue
-    saber->setUpgrades(1u << 0);
+    saber->setRecordedUpgrades(1u << 0);
     auto red = give("g_w_sbrcrstl18", 11, 100);
     UpgradeBench bench(*_game, _engine.services());
     ASSERT_TRUE(bench.begin(saber));
@@ -510,10 +524,30 @@ TEST(UpgradeLayout, a_borrowed_proto_item_keeps_its_offset_and_narrows_with_the_
 // --- Routines -----------------------------------------------------------------
 
 TEST_F(GuiScreensTest, show_level_up_gui_answers_whether_a_level_is_pending) {
-    // Level 0 needs no XP, so the player has a level pending.
+    // Level 0 needs no XP, so the player has a level pending -- once it is
+    // standing: upstream holds a party member at 0 HP down, and a downed
+    // character has no level pending.
+    _player->setMaxHitPoints(10);
+    _player->setCurrentHitPoints(10);
     EXPECT_EQ(1, call("ShowLevelUpGUI", {}).intValue);
     _game->party().reset();
     EXPECT_EQ(0, call("ShowLevelUpGUI", {}).intValue);
+}
+
+TEST(ForcedLevelUp, the_harness_levelup_over_a_scripts_level_up_keeps_it_forced) {
+    // ShowLevelUpGUI's level-up is open for the player; the harness `levelup`
+    // (or the Auto button) asks for the same member: it takes that level-up
+    // over and stays forced, so finishing lifts the pause the script put on.
+    // Started over as an ordinary level-up it closed to play, still paused
+    // (danm13: Dorak's class change, the Dantooine council gate).
+    Creature *player = reinterpret_cast<Creature *>(0x10);
+    Creature *bastila = reinterpret_cast<Creature *>(0x20);
+    EXPECT_TRUE(Game::levelUpTakesOverForced(false, true, player, player));
+    // Another member, no forced level-up open, or a forced request: unchanged.
+    EXPECT_FALSE(Game::levelUpTakesOverForced(false, true, player, bastila));
+    EXPECT_FALSE(Game::levelUpTakesOverForced(false, false, nullptr, player));
+    EXPECT_FALSE(Game::levelUpTakesOverForced(true, true, player, player));
+    EXPECT_FALSE(Game::levelUpTakesOverForced(false, true, player, nullptr));
 }
 
 TEST_F(GuiScreensTest, set_map_pin_enabled_shows_a_waypoint_note) {
@@ -574,6 +608,21 @@ protected:
         _guest = _game->newCreature();
         _guest->setTag("guest");
         _area->add(_guest);
+        // Upstream's skill rank reads the skills table: Repair and Treat
+        // Injury, keyed on abilities left at 10 (no modifier).
+        auto &skills = static_cast<MockSkills &>(_engine.services().game.skills);
+        auto skill = [](Ability keyAbility) {
+            auto result = std::make_shared<Skill>();
+            result->untrained = true;
+            result->keyAbility = keyAbility;
+            return result;
+        };
+        ON_CALL(skills, get(SkillType::Repair)).WillByDefault(Return(skill(Ability::Intelligence)));
+        ON_CALL(skills, get(SkillType::TreatInjury)).WillByDefault(Return(skill(Ability::Wisdom)));
+        for (const auto &crafter : {_guest, _player}) {
+            crafter->attributes().setAbilityScore(Ability::Intelligence, 10);
+            crafter->attributes().setAbilityScore(Ability::Wisdom, 10);
+        }
     }
 
     GuestBench::Context story() {
@@ -588,8 +637,7 @@ protected:
         context.own = true;
         context.inventory = _guest;
         context.wearers = {_guest->id()};
-        context.components = &_components;
-        context.chemicals = &_chemicals;
+        context.materialHolder = _guest;
         return context;
     }
 
@@ -603,9 +651,12 @@ protected:
         return _guest->getItemByTag(tag);
     }
 
+    // The Free Mode guest's own material: its character holds it, as upstream
+    // holds counts for a creature outside the party (Party::creatureCount).
+    int guestCount(HeldCount count) const { return _game->party().creatureCount(*_guest, count); }
+    void setGuestCount(HeldCount count, int value) { _game->party().setCreatureCount(*_guest, count, value); }
+
     std::shared_ptr<Creature> _guest;
-    int _components {0};
-    int _chemicals {0};
 };
 
 } // namespace
@@ -660,7 +711,7 @@ TEST_F(GuestBenchTest, upgrading_installs_the_part_for_a_free_mode_guest) {
     auto scope = giveGuest("g_i_upgrade001", kUpgradeItem, 200);
     auto guestBench = bench(own());
     EXPECT_EQ(net::CommandReject::None, guestBench.upgrade(blaster->id(), scope->id()));
-    EXPECT_EQ(1u << 2, blaster->upgrades());
+    EXPECT_EQ(1u << 2, blaster->recordedUpgrades());
     EXPECT_FALSE(_guest->getItemByTag("g_i_upgrade001")) << "the part is used up";
 }
 
@@ -668,7 +719,7 @@ TEST_F(GuestBenchTest, upgrading_uses_the_shared_inventory_in_story_mode) {
     auto blaster = give("blaster", kPistol, 100, false, {{38, 1, 2}});
     auto scope = give("g_i_upgrade001", kUpgradeItem, 200);
     EXPECT_EQ(net::CommandReject::None, bench(story()).upgrade(blaster->id(), scope->id()));
-    EXPECT_EQ(1u << 2, blaster->upgrades());
+    EXPECT_EQ(1u << 2, blaster->recordedUpgrades());
 }
 
 TEST_F(GuestBenchTest, an_upgrade_is_refused_for_an_item_a_part_or_a_bench_that_does_not_fit) {
@@ -685,8 +736,8 @@ TEST_F(GuestBenchTest, an_upgrade_is_refused_for_an_item_a_part_or_a_bench_that_
     EXPECT_EQ(net::CommandReject::UpgradeIncompatible, guestBench.upgrade(mine->id(), cell->id())) << "the blaster has no energy cell slot";
     EXPECT_EQ(net::CommandReject::UpgradeIncompatible, guestBench.upgrade(armor->id(), scope->id())) << "a scope is not armour plating";
     EXPECT_EQ(net::CommandReject::UpgradeIncompatible, guestBench.upgrade(mine->id(), mine->id())) << "the item is not a part";
-    EXPECT_EQ(0u, mine->upgrades());
-    EXPECT_EQ(0u, armor->upgrades());
+    EXPECT_EQ(0u, mine->recordedUpgrades());
+    EXPECT_EQ(0u, armor->recordedUpgrades());
     EXPECT_TRUE(_guest->getItemByTag("g_i_upgrade001")) << "a refusal keeps the part";
 
     EXPECT_EQ(net::CommandReject::BenchClosed, bench(own(), net::BenchKind::Lab).upgrade(mine->id(), scope->id())) << "a lab does not upgrade";
@@ -696,17 +747,17 @@ TEST_F(GuestBenchTest, an_upgrade_is_refused_for_an_item_a_part_or_a_bench_that_
 
 TEST_F(GuestBenchTest, removing_an_upgrade_returns_the_part_and_refuses_empty_or_missing_slots) {
     auto blaster = giveGuest("blaster", kPistol, 100, false, {{38, 1, 2}, {11, 1, 3}});
-    blaster->setUpgrades(1u << 2);
+    blaster->setRecordedUpgrades(1u << 2);
     auto guestBench = bench(own());
     EXPECT_EQ(net::CommandReject::UpgradeIncompatible, guestBench.remove(blaster->id(), 1)) << "nothing in the second slot";
     EXPECT_EQ(net::CommandReject::UpgradeIncompatible, guestBench.remove(blaster->id(), 7)) << "no such slot";
     EXPECT_EQ(net::CommandReject::UpgradeIncompatible, guestBench.remove(blaster->id(), -1));
     EXPECT_EQ(net::CommandReject::ItemUnavailable, guestBench.remove(424242, 0));
     EXPECT_EQ(net::CommandReject::BenchClosed, bench(own(), net::BenchKind::Lab).remove(blaster->id(), 0));
-    EXPECT_EQ(1u << 2, blaster->upgrades());
+    EXPECT_EQ(1u << 2, blaster->recordedUpgrades());
 
     EXPECT_EQ(net::CommandReject::None, guestBench.remove(blaster->id(), 0));
-    EXPECT_EQ(0u, blaster->upgrades());
+    EXPECT_EQ(0u, blaster->recordedUpgrades());
     EXPECT_TRUE(_guest->getItemByTag("g_i_upgrade001")) << "the part is back in the bag";
 }
 
@@ -722,9 +773,9 @@ TEST_F(GuestBenchTest, a_saber_keeps_its_colour_crystal_but_swaps_it_for_another
 
 TEST_F(GuestBenchTest, crafting_spends_the_guests_own_material_in_free_mode) {
     _guest->attributes().setSkillRank(SkillType::Repair, 5);
-    _components = 25;
+    setGuestCount(HeldCount::Components, 25);
     EXPECT_EQ(net::CommandReject::None, bench(own()).craft("g_w_crafted01", 0));
-    EXPECT_EQ(5, _components) << "400 credits of item is 20 components";
+    EXPECT_EQ(5, guestCount(HeldCount::Components)) << "400 credits of item is 20 components";
     EXPECT_TRUE(_guest->getItemByTag("g_w_crafted01"));
     EXPECT_FALSE(_player->getItemByTag("g_w_crafted01"));
     EXPECT_EQ(0u, _game->party().persistedState().itemComponent) << "the party's material is untouched";
@@ -740,7 +791,7 @@ TEST_F(GuestBenchTest, crafting_spends_the_partys_material_in_story_mode) {
 
 TEST_F(GuestBenchTest, crafting_is_refused_without_the_skill_the_material_or_a_recipe) {
     _guest->attributes().setSkillRank(SkillType::Repair, 5);
-    _components = 25;
+    setGuestCount(HeldCount::Components, 25);
     auto guestBench = bench(own());
     EXPECT_EQ(net::CommandReject::SkillTooLow, guestBench.craft("g_w_hardcraft", 0));
     EXPECT_EQ(net::CommandReject::ItemUnavailable, guestBench.craft("g_w_nosuchthing", 0));
@@ -748,21 +799,21 @@ TEST_F(GuestBenchTest, crafting_is_refused_without_the_skill_the_material_or_a_r
     EXPECT_EQ(net::CommandReject::ItemUnavailable, guestBench.craft("g_w_crafted01", 1)) << "right item, wrong material";
     EXPECT_EQ(net::CommandReject::BenchClosed, guestBench.craft("g_w_crafted01", 2));
     EXPECT_EQ(net::CommandReject::BenchClosed, guestBench.craft("g_w_crafted01", -1));
-    _components = 19;
+    setGuestCount(HeldCount::Components, 19);
     EXPECT_EQ(net::CommandReject::NotEnoughMaterial, guestBench.craft("g_w_crafted01", 0));
-    EXPECT_EQ(19, _components);
+    EXPECT_EQ(19, guestCount(HeldCount::Components));
     EXPECT_FALSE(_guest->getItemByTag("g_w_crafted01"));
     EXPECT_EQ(net::CommandReject::BenchClosed, bench(own(), net::BenchKind::Lab).craft("g_w_crafted01", 0)) << "a lab makes chemicals only";
 }
 
 TEST_F(GuestBenchTest, a_lab_makes_chemical_items_from_chemicals_and_the_treat_injury_skill) {
     _guest->attributes().setSkillRank(SkillType::TreatInjury, 1);
-    _chemicals = 10;
+    setGuestCount(HeldCount::Chemicals, 60);
     auto lab = bench(own(), net::BenchKind::Lab);
     EXPECT_EQ(net::CommandReject::SkillTooLow, lab.craft("g_i_medkit01", 1));
     _guest->attributes().setSkillRank(SkillType::TreatInjury, 3);
     EXPECT_EQ(net::CommandReject::None, lab.craft("g_i_medkit01", 1));
-    EXPECT_EQ(5, _chemicals) << "100 credits of item is 5 chemicals";
+    EXPECT_EQ(10, guestCount(HeldCount::Chemicals)) << "100 credits of item is 50 chemicals (upstream's Item::chemicalValue: cost / 2)";
     EXPECT_TRUE(_guest->getItemByTag("g_i_medkit01"));
 }
 
@@ -770,7 +821,7 @@ TEST_F(GuestBenchTest, breaking_an_item_down_gives_material_by_the_crafters_skil
     _guest->attributes().setSkillRank(SkillType::Repair, 10);
     auto pistol = giveGuest("pistol", kPistol, 400);
     EXPECT_EQ(net::CommandReject::None, bench(own()).breakDown(pistol->id()));
-    EXPECT_EQ(10, _components) << "20 components at half the skill needed";
+    EXPECT_EQ(10, guestCount(HeldCount::Components)) << "20 components at half the skill needed";
     EXPECT_FALSE(_guest->getItemByTag("pistol"));
 }
 
@@ -778,8 +829,8 @@ TEST_F(GuestBenchTest, a_chemical_item_breaks_down_into_chemicals_with_treat_inj
     _guest->attributes().setSkillRank(SkillType::TreatInjury, 20);
     auto grenade = giveGuest("grenade", kGrenade, 400);
     EXPECT_EQ(net::CommandReject::None, bench(own(), net::BenchKind::Lab).breakDown(grenade->id()));
-    EXPECT_EQ(20, _chemicals);
-    EXPECT_EQ(0, _components);
+    EXPECT_EQ(200, guestCount(HeldCount::Chemicals)) << "400 credits of item is 200 chemicals at full skill (cost / 2)";
+    EXPECT_EQ(0, guestCount(HeldCount::Components));
 }
 
 TEST_F(GuestBenchTest, breaking_down_is_refused_for_plot_items_missing_items_other_bags_and_the_wrong_bench) {
@@ -791,7 +842,7 @@ TEST_F(GuestBenchTest, breaking_down_is_refused_for_plot_items_missing_items_oth
     EXPECT_EQ(net::CommandReject::NotBreakable, guestBench.breakDown(hosts->id())) << "it is in the host's bag";
     EXPECT_EQ(net::CommandReject::NotBreakable, guestBench.breakDown(31337));
     EXPECT_EQ(net::CommandReject::NotBreakable, bench(own(), net::BenchKind::Lab).breakDown(pistol->id())) << "a lab breaks down chemicals only";
-    EXPECT_EQ(0, _components);
+    EXPECT_EQ(0, guestCount(HeldCount::Components));
     EXPECT_TRUE(_guest->getItemByTag("pistol"));
     EXPECT_TRUE(_player->getItemByTag("host_pistol"));
 }

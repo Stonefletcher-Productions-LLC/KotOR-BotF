@@ -17,7 +17,9 @@
 
 #include "reone/scene/graph.h"
 
+#include "reone/audio/context.h"
 #include "reone/audio/di/services.h"
+#include "reone/audio/source.h"
 #include "reone/graphics/camera/perspective.h"
 #include "reone/graphics/context.h"
 #include "reone/graphics/di/services.h"
@@ -51,7 +53,6 @@ namespace reone {
 namespace scene {
 
 static constexpr int kMaxFlareLights = 4;
-static constexpr int kMaxSoundCount = 4;
 
 static constexpr float kShadowFadeSpeed = 2.0f;
 
@@ -77,15 +78,31 @@ void SceneGraph::clear() {
     _modelRoots.clear();
     _walkmeshRoots.clear();
     _triggerRoots.clear();
-    // A sound leaves the scene silent (#356): the mixer would otherwise keep
-    // playing a looping source no node owns any more.
+    // A sound leaves the scene silent.
     for (auto &root : _soundRoots) {
         root->stopSound();
     }
     _soundRoots.clear();
     _grassRoots.clear();
+    _roomWalkmeshes.clear();
+    _floorStacking.reset();
+    _roomTest.reset();
     _activeLights.clear();
     _fadingModels.clear();
+    // An emptied scene has no fog, and the frame is black where nothing is
+    // drawn until the next area sets its fog.
+    setFog(FogProperties());
+
+    // Clear nodes by type: opaque, transparent, blended, shell, etc.
+    refresh();
+    // These also point into the scene, and update() rebuilds them only once a
+    // camera is active.
+    _opaqueLeafs.clear();
+    _transparentLeafs.clear();
+    _flareLights.clear();
+    _shadowLight = nullptr;
+    _shadowActive = false;
+    _shadowStrength = 0.0f;
 }
 
 static void startLightPresence(SceneNode &node) {
@@ -189,13 +206,10 @@ void SceneGraph::removeRoot(SoundSceneNode &node) {
 static constexpr float kForceSightPulsePeriod = 2.048f;
 
 void SceneGraph::update(float dt) {
+    updateWalkmeshRevision();
     _forceSightPhase = std::fmod(_forceSightPhase + dt, kForceSightPulsePeriod);
     updateModelRoots(dt);
     updatePresentation(dt);
-}
-
-float SceneGraph::forceSightPulse() const {
-    return 0.75f + 0.25f * std::sin(glm::two_pi<float>() * _forceSightPhase / kForceSightPulsePeriod);
 }
 
 void SceneGraph::updateModelRoots(float dt) {
@@ -212,6 +226,8 @@ void SceneGraph::updateModelRoots(float dt) {
 static constexpr float kToneMappedLightClamp = 2.0f;
 
 void SceneGraph::updatePresentation(float dt) {
+    // Texture frame cycling (upstream #420) runs on presentation time.
+    _textureTime += dt;
     // Lights of removed models fade out, then go.
     for (auto it = _fadingModels.begin(); it != _fadingModels.end();) {
         bool lit = false;
@@ -237,8 +253,12 @@ void SceneGraph::updatePresentation(float dt) {
     _presentationTime = dt;
     _trailFrameTime = dt;
     if (_updateRoots) {
-        for (auto &root : _grassRoots) {
-            root->update(dt);
+        // Grass is kept round the camera only while the option shows it; it
+        // grows back where the camera is once the option is turned on again.
+        if (_graphicsOpt.grass) {
+            for (auto &root : _grassRoots) {
+                root->update(dt);
+            }
         }
         for (auto &root : _soundRoots) {
             root->update(dt);
@@ -266,9 +286,15 @@ void SceneGraph::updatePresentation(float dt) {
     }
 }
 
+// The glow pulses between half and full strength.
+float SceneGraph::forceSightPulse() const {
+    return 0.75f + 0.25f * std::sin(glm::two_pi<float>() * _forceSightPhase / kForceSightPulsePeriod);
+}
+
 void SceneGraph::cullRoots() {
+    const auto roomTest = _roomTest.lock();
     for (auto &root : _modelRoots) {
-        if (!root->isEnabled()) {
+        if (!root->isEnabled() || !root->isRendered() || (roomTest && root->usage() != ModelUsage::Room && !roomTest->model(*root))) {
             root->setCulled(true);
             continue;
         }
@@ -283,6 +309,25 @@ void SceneGraph::cullRoots() {
 
         bool culled = (distanceToCamera > drawDistance) || (!_activeCamera->isInFrustum(*root));
         root->setCulled(culled);
+    }
+}
+
+void SceneGraph::updateWalkmeshRevision() {
+    size_t signature = 0;
+    for (const auto &root : _walkmeshRoots) {
+        boost::hash_combine(signature, root.get());
+        boost::hash_combine(signature, &root->walkmesh());
+        boost::hash_combine(signature, root->isEnabled());
+        const glm::mat4 &transform = root->absoluteTransform();
+        for (int column = 0; column < 4; ++column) {
+            for (int row = 0; row < 4; ++row) {
+                boost::hash_combine(signature, transform[column][row]);
+            }
+        }
+    }
+    if (signature != _walkmeshSignature) {
+        _walkmeshSignature = signature;
+        ++_walkmeshRevision;
     }
 }
 
@@ -445,48 +490,15 @@ void SceneGraph::updateFlareLights() {
     });
 }
 
+// A sound is audible while it is enabled and, when positional, within its
+// maximum distance of the listener, as when it plays. Which audible sounds
+// play is the mixer's to share out, by their groups and the voices.
 void SceneGraph::updateSounds() {
-    std::vector<std::pair<SoundSceneNode *, float>> distances;
-    glm::vec3 cameraPos(_activeCamera->localTransform()[3]);
-
-    // For each sound, calculate its distance to the camera
+    const glm::vec3 listener {_audioSvc.context.listenerPosition()};
     for (auto &root : _soundRoots) {
-        if (!root->isEnabled()) {
-            continue;
-        }
-        float dist2 = root->getSquareDistanceTo(cameraPos);
-        float maxDist2 = root->maxDistance() * root->maxDistance();
-        if (dist2 > maxDist2) {
-            continue;
-        }
-        distances.push_back(std::make_pair(root.get(), dist2));
-    }
-
-    // Take up to N most closest sounds to the camera
-    sort(distances.begin(), distances.end(), [](auto &left, auto &right) {
-        int leftPriority = left.first->priority();
-        int rightPriority = right.first->priority();
-        if (leftPriority < rightPriority) {
-            return true;
-        }
-        if (leftPriority > rightPriority) {
-            return false;
-        }
-        return left.second < right.second;
-    });
-    if (distances.size() > kMaxSoundCount) {
-        distances.erase(distances.begin() + kMaxSoundCount, distances.end());
-    }
-
-    // Mark closest sounds as audible and the rest inaudible. Decide first and
-    // apply once: turning a sound inaudible stops it, so clearing every flag
-    // before setting the chosen ones would restart each sound every frame.
-    std::set<SoundSceneNode *> audible;
-    for (auto &pair : distances) {
-        audible.insert(pair.first);
-    }
-    for (auto &root : _soundRoots) {
-        root->setAudible(audible.count(root.get()) != 0);
+        const bool audible = root->isEnabled() &&
+                             (!root->isPositional() || audio::AudioSource::isWithinRange(root->origin(), root->maxDistance(), listener));
+        root->setAudible(audible);
     }
 }
 
@@ -495,16 +507,21 @@ void SceneGraph::refresh() {
     _transparentMeshes.clear();
     _glowMeshes.clear();
     _overlayMeshes.clear();
+    _blendedDepthMeshes.clear();
     _shadowMeshes.clear();
     _lights.clear();
     _emitters.clear();
 
+    // A room's lights go with the room, which is disabled while hidden; an
+    // object's light goes with the room it stands in itself.
+    const auto roomTest = _roomTest.lock();
     for (auto &root : _modelRoots) {
-        refreshFromNode(*root);
+        const bool room = root->usage() == ModelUsage::Room;
+        refreshFromNode(*root, room ? nullptr : roomTest.get(), false);
     }
 }
 
-void SceneGraph::refreshFromNode(SceneNode &node) {
+void SceneGraph::refreshFromNode(SceneNode &node, const RoomTest *roomTest, bool lightsOnly) {
     // A disabled node (and its subtree) is skipped from the render lists, so
     // callers can suppress a specific mesh or emitter. The renderer otherwise
     // ignores isEnabled on child nodes.
@@ -516,22 +533,31 @@ void SceneGraph::refreshFromNode(SceneNode &node) {
 
     switch (node.type()) {
     case SceneNodeType::Model: {
-        // Ignore models that have been culled
+        // A culled model is not drawn, but its lights shine whether it is
+        // drawn or not; one that is not rendered gives nothing.
         auto &model = static_cast<ModelSceneNode &>(node);
         if (model.isCulled()) {
-            propagate = false;
+            propagate = model.isRendered();
+            lightsOnly = true;
         }
         break;
     }
     case SceneNodeType::Mesh: {
+        if (lightsOnly) {
+            break;
+        }
         // For model nodes, determine whether they should be rendered and cast shadows
         auto &modelNode = static_cast<MeshSceneNode &>(node);
-        if (modelNode.shouldRender()) {
+        bool shouldRender = modelNode.shouldRender();
+        if (shouldRender) {
             // Sort model nodes into transparent and opaque
             if (modelNode.isTransparent()) {
                 _transparentMeshes.push_back(&modelNode);
                 if (modelNode.isGlowMesh()) {
                     _glowMeshes.push_back(&modelNode);
+                }
+                if (modelNode.writesBlendedDepth()) {
+                    _blendedDepthMeshes.push_back(&modelNode);
                 }
             } else {
                 _opaqueMeshes.push_back(&modelNode);
@@ -546,10 +572,14 @@ void SceneGraph::refreshFromNode(SceneNode &node) {
         break;
     }
     case SceneNodeType::Light:
-        _lights.push_back(static_cast<LightSceneNode *>(&node));
+        if (!roomTest || roomTest->point(node.origin())) {
+            _lights.push_back(static_cast<LightSceneNode *>(&node));
+        }
         break;
     case SceneNodeType::Emitter:
-        _emitters.push_back(static_cast<EmitterSceneNode *>(&node));
+        if (!lightsOnly) {
+            _emitters.push_back(static_cast<EmitterSceneNode *>(&node));
+        }
         break;
     default:
         break;
@@ -557,7 +587,7 @@ void SceneGraph::refreshFromNode(SceneNode &node) {
 
     if (propagate) {
         for (auto &child : node.children()) {
-            refreshFromNode(*child);
+            refreshFromNode(*child, roomTest, lightsOnly);
         }
     }
 }
@@ -568,9 +598,10 @@ void SceneGraph::prepareOpaqueLeafs() {
     std::vector<SceneNode *> bucket;
     auto camera = _activeCamera->camera();
 
-    // Group grass clusters into buckets without sorting
+    // Group grass clusters into buckets without sorting. The grass option
+    // decides each frame whether grass is drawn.
     for (auto &grass : _grassRoots) {
-        if (!grass->isEnabled()) {
+        if (!_graphicsOpt.grass || !grass->isEnabled()) {
             continue;
         }
         for (auto &child : grass->children()) {
@@ -715,9 +746,10 @@ void SceneGraph::captureReflectionProbe(const glm::vec3 &position, const glm::iv
 
 Texture &SceneGraph::render(const glm::ivec2 &dim) {
     // Options that change render targets make a new pipeline (Options >
-    // Graphics applies at once). The same options keep the same pipeline.
+    // Graphics applies at once). The same options keep the same pipeline. A
+    // pipeline's targets have one size, so another size takes a new one too.
     auto key = renderPipelineKey(_graphicsOpt);
-    if (_renderPipeline && key != _renderPipelineKey) {
+    if (_renderPipeline && (key != _renderPipelineKey || dim != _renderPipelineSize)) {
         _graphicsSvc.context.resetDrawFramebuffer();
         _graphicsSvc.context.resetReadFramebuffer();
         _renderPipeline.reset();
@@ -727,6 +759,7 @@ Texture &SceneGraph::render(const glm::ivec2 &dim) {
         _renderPipeline = _renderPipelineFactory.create(rendererType, dim);
         _renderPipeline->init();
         _renderPipelineKey = std::move(key);
+        _renderPipelineSize = dim;
     }
     auto &pipeline = *_renderPipeline;
     pipeline.reset();
@@ -782,6 +815,9 @@ Texture &SceneGraph::render(const glm::ivec2 &dim) {
                 globals.shadowCascadeFarPlanes = _shadowCascadeFarPlanes;
                 globals.shadowStrength = shadowStrength();
                 globals.shadowRadius = shadowRadius();
+                // The fork's softShadows is PCSS (shadowSoftness); the retail
+                // path always filters (upstream's single-sample hard shadow is unused).
+                globals.shadowSoft = 1;
             }
             globals.forceSight = glm::vec4(isForceSightEnabled() ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f);
             if (isFogEnabled()) {
@@ -824,6 +860,11 @@ Texture &SceneGraph::render(const glm::ivec2 &dim) {
                 renderGlow(pass);
             });
         }
+        pipeline.inRenderPass(RenderPassName::BlendedGeometryDepth, [this](auto &pass) {
+            for (auto &mesh : _blendedDepthMeshes) {
+                mesh->renderBlendedDepth(pass);
+            }
+        });
         pipeline.inRenderPass(RenderPassName::TransparentGeometry, [this](auto &pass) {
             renderTransparent(pass);
         });
@@ -837,8 +878,7 @@ Texture &SceneGraph::render(const glm::ivec2 &dim) {
         });
     }
 
-    pipeline.setFrameEffects(_frameEffects);
-    return pipeline.render();
+    return pipeline.render(_frameEffects);
 }
 
 void SceneGraph::renderShadows(IRenderPass &pass) {
@@ -905,7 +945,7 @@ void SceneGraph::renderTransparent(IRenderPass &pass) {
     for (auto &[node, leafs] : _transparentLeafs) {
         node->renderLeafs(pass, leafs);
     }
-    // Programmed body overlays: additive passes over the meshes beneath.
+    // Bumped-out shells: passes over the meshes beneath.
     for (auto &mesh : _overlayMeshes) {
         mesh->renderOverlays(pass);
     }
@@ -1138,7 +1178,7 @@ bool SceneGraph::testElevation(const glm::vec3 &position, Collision &outCollisio
         }
         uint32_t material = root->walkmesh().materials[raycast.face];
         glm::vec3 normal = root->walkmesh().normals[raycast.face];
-        walkable = _walkableSurfaces.count(material) > 0;
+        walkable = Walkmesh::hasSurfaceMaterial(_walkableSurfaces, material);
         if (walkable) {
             outCollision.user = root->user();
             outCollision.intersection = origin + raycast.distance * down;
@@ -1152,11 +1192,21 @@ bool SceneGraph::testElevation(const glm::vec3 &position, Collision &outCollisio
 }
 
 bool SceneGraph::testLineOfSight(const glm::vec3 &origin, const glm::vec3 &dest, Collision &outCollision) const {
-    auto originToDest = dest - origin;
-    auto dir = glm::normalize(originToDest);
-    float maxDistance = glm::length(originToDest);
+    return testLineOfSight(origin, dest, LineOfSightScope::AllWalkmeshes, outCollision);
+}
+
+bool SceneGraph::testLineOfSight(const glm::vec3 &origin, const glm::vec3 &dest, LineOfSightScope scope, Collision &outCollision) const {
+    const auto originToDest = dest - origin;
+    const float maxDistance = glm::length(originToDest);
+    // A line of no length meets nothing.
+    if (maxDistance == 0.0f) {
+        return false;
+    }
+    const auto dir = originToDest / maxDistance;
     float minDistance = std::numeric_limits<float>::max();
 
+    // Every room and every object walkmesh is tested, however far the line
+    // runs from its ends.
     for (auto &root : _walkmeshRoots) {
         if (!root->isEnabled()) {
             continue;
@@ -1164,16 +1214,12 @@ bool SceneGraph::testLineOfSight(const glm::vec3 &origin, const glm::vec3 &dest,
         glm::vec3 originLocal;
         glm::vec3 dirLocal;
         if (root->walkmesh().isAreaWalkmesh()) {
-            if (!root->walkmesh().contains(origin) &&
-                !root->walkmesh().contains(dest)) {
+            if (scope == LineOfSightScope::ObjectWalkmeshesOnly) {
                 continue;
             }
             originLocal = origin;
             dirLocal = dir;
         } else {
-            if (root->getSquareDistanceTo(origin) > kMaxCollisionDistanceLineOfSight2) {
-                continue;
-            }
             originLocal = root->absoluteTransformInverse() * glm::vec4 {origin, 1.0f};
             dirLocal = root->absoluteTransformInverse() * glm::vec4 {dir, 0.0f};
         }
@@ -1193,38 +1239,620 @@ bool SceneGraph::testLineOfSight(const glm::vec3 &origin, const glm::vec3 &dest,
     return minDistance != std::numeric_limits<float>::max();
 }
 
+// The inverse of a unit direction for a box test, a zero component taken as
+// the largest float, so that a line starting on a box face still has a
+// number for its distance to it.
+static glm::vec3 inverseDirection(const glm::vec3 &dir) {
+    glm::vec3 inverse;
+    for (int i = 0; i < 3; ++i) {
+        inverse[i] = dir[i] != 0.0f ? 1.0f / dir[i] : std::numeric_limits<float>::max();
+    }
+    return inverse;
+}
+
+// Co-op fork: walk lines are tested a tenth of a metre above the ground
+// (Area). A low sill of walkable ground in a room, met from its upper side,
+// is a step up, not a wall: the line goes on from where it meets the sill, as
+// far above it again, as a walker stepping up it would test. A sill higher
+// and steeper than that tenth stopped every walk up it while walks down
+// crossed (co-op gates: the Hrakert suit room, manm28aa, a 0.22 m sill over
+// 0.15 m). Only a steep, low face is stepped up: one whose normal lies
+// between kSteepestStep and kGentlestStep from upright and that tops out no
+// more than kMaxStepUp over the ground the line set out from. Anything else
+// still stops the line as before: gentler slopes (a walk's own steps go up
+// them, while a long line meeting one stays blocked), higher or steeper
+// walkable ground, faces of other materials, faces met from below, and door
+// and placeable walkmeshes.
+//
+// Co-op fork: a creature's own step is a short line (a run's step at the
+// fixed 30 Hz tick is about 0.18 m), and a step up walkable ground no steeper
+// than kSteepestStep is a step up a slope, however large the face it meets:
+// the line goes on when the ground there, at the line's end, is no more than
+// kMaxStepUp over the ground it set out from. A walkable slope of about 36
+// degrees met a step 0.16 m or longer as a wall, so no creature could walk up
+// it, while the pathfinder, which plans over every walkable face, sent walks
+// up it (korr_m34aa: the mounds of the shyracks' nest and the renegades'
+// camp; the party's attacks on the wyrms on top gave up at their foot). A
+// line longer than kMaxStepLine, such as a test of a whole walk, is still
+// stopped by such a slope, as before.
 bool SceneGraph::testWalk(const glm::vec3 &origin, const glm::vec3 &dest, const IUser *excludeUser, Collision &outCollision) const {
+    static constexpr float kClimbLift = 0.1f;
+    static constexpr float kMaxStepUp = 0.3f;
+    // The least and most upright a stepped-up face's normal may be (about 60
+    // and 37 degrees of slope).
+    static constexpr float kSteepestStep = 0.5f;
+    static constexpr float kGentlestStep = 0.8f;
+    // The longest line taken as a creature's own step up a slope.
+    static constexpr float kMaxStepLine = 0.5f;
+
     glm::vec3 originToDest(dest - origin);
     glm::vec3 dir(glm::normalize(originToDest));
-    float maxDistance = glm::length(originToDest);
-    float minDistance = std::numeric_limits<float>::max();
-
-    for (auto &root : _walkmeshRoots) {
-        if (!root->isEnabled() || root->user() == excludeUser) {
-            continue;
-        }
-        if (!root->walkmesh().isAreaWalkmesh()) {
-            float distance2 = root->getSquareDistanceTo(origin);
-            if (distance2 > kMaxCollisionDistanceWalk2) {
+    const float length = glm::length(originToDest);
+    glm::vec3 from {origin};
+    float travelled = 0.0f;
+    // The ground the line set out from.
+    const float ground = origin.z - kClimbLift;
+    for (;;) {
+        const float maxDistance = length - travelled;
+        float minDistance = std::numeric_limits<float>::max();
+        Collision nearest;
+        bool climbable = false;
+        for (auto &root : _walkmeshRoots) {
+            if (!root->isEnabled() || root->user() == excludeUser) {
                 continue;
             }
+            glm::vec3 objSpaceOrigin(root->absoluteTransformInverse() * glm::vec4(from, 1.0f));
+            glm::vec3 objSpaceDir(root->absoluteTransformInverse() * glm::vec4(dir, 0.0f));
+            // An object's walkmesh is passed over when the segment misses its box.
+            float boxDistance = 0.0f;
+            if (!root->walkmesh().isAreaWalkmesh() &&
+                !root->aabb().raycast(objSpaceOrigin, inverseDirection(objSpaceDir), maxDistance, boxDistance)) {
+                continue;
+            }
+            auto raycast = root->walkmesh().raycast(_walkcheckSurfaces, objSpaceOrigin, objSpaceDir, maxDistance, /*ignoreBackface=*/false);
+            if (raycast.fail || raycast.distance > maxDistance || raycast.distance > minDistance) {
+                continue;
+            }
+            uint32_t material = root->walkmesh().materials[raycast.face];
+            glm::vec3 normal = root->walkmesh().normals[raycast.face];
+            nearest.user = root->user();
+            nearest.intersection = from + raycast.distance * dir;
+            nearest.normal = root->absoluteTransform() * glm::vec4(normal, 0.0f);
+            nearest.material = material;
+            climbable = false;
+            if (root->walkmesh().isAreaWalkmesh() && Walkmesh::hasSurfaceMaterial(_walkableSurfaces, material) &&
+                nearest.normal.z >= kSteepestStep && nearest.normal.z < kGentlestStep && glm::dot(nearest.normal, dir) < 0.0f) {
+                const auto &face = root->walkmesh().faces[raycast.face];
+                float top = -std::numeric_limits<float>::max();
+                for (uint32_t index : face.indices) {
+                    const glm::vec3 vertex {root->absoluteTransform() * glm::vec4(root->walkmesh().vertices[index], 1.0f)};
+                    top = std::max(top, vertex.z);
+                }
+                climbable = top <= ground + kMaxStepUp;
+            }
+            if (!climbable && root->walkmesh().isAreaWalkmesh() && Walkmesh::hasSurfaceMaterial(_walkableSurfaces, material) &&
+                nearest.normal.z >= kSteepestStep && glm::dot(nearest.normal, dir) < 0.0f &&
+                glm::length(glm::vec2(originToDest)) <= kMaxStepLine) {
+                // The face's height under the line's end, on its plane.
+                const glm::vec2 toEnd {glm::vec2(dest) - glm::vec2(nearest.intersection)};
+                const float endHeight = nearest.intersection.z -
+                                        (nearest.normal.x * toEnd.x + nearest.normal.y * toEnd.y) / nearest.normal.z;
+                climbable = endHeight <= ground + kMaxStepUp;
+            }
+            minDistance = raycast.distance;
         }
-        glm::vec3 objSpaceOrigin(root->absoluteTransformInverse() * glm::vec4(origin, 1.0f));
-        glm::vec3 objSpaceDir(root->absoluteTransformInverse() * glm::vec4(dir, 0.0f));
-        auto raycast = root->walkmesh().raycast(_walkcheckSurfaces, objSpaceOrigin, objSpaceDir, kMaxCollisionDistanceWalk, /*ignoreBackface=*/false);
-        if (raycast.fail || raycast.distance > maxDistance || raycast.distance > minDistance) {
+        if (minDistance == std::numeric_limits<float>::max()) {
+            return false;
+        }
+        if (!climbable) {
+            outCollision = nearest;
+            return true;
+        }
+        travelled += minDistance;
+        from = nearest.intersection + glm::vec3(0.0f, 0.0f, kClimbLift);
+    }
+}
+
+// How far along a line, in an AABB mesh's space and along a unit direction,
+// it first meets a face of one of the surfaces, from either side, within its
+// length; and which face. The tree's boxes pass over what the line misses and
+// what lies beyond the nearest face found.
+static std::optional<float> raycastAABBMesh(const ModelNode::TriangleMesh &mesh, const std::set<uint32_t> &surfaces,
+                                            const glm::vec3 &origin, const glm::vec3 &dir, float maxDistance, uint32_t &outFace) {
+    const auto &faces = mesh.mesh->faces();
+    const auto &vertices = mesh.mesh->vertices();
+    const glm::vec3 invDir {inverseDirection(dir)};
+    std::optional<float> nearest;
+    std::stack<const ModelNode::AABBTree *> nodes;
+    nodes.push(mesh.aabbTree.get());
+    while (!nodes.empty()) {
+        const auto *node = nodes.top();
+        nodes.pop();
+        const float reach = nearest.value_or(maxDistance);
+        float boxDistance = 0.0f;
+        if (!node->aabb.raycast(origin, invDir, reach, boxDistance)) {
             continue;
         }
-        uint32_t material = root->walkmesh().materials[raycast.face];
-        glm::vec3 normal = root->walkmesh().normals[raycast.face];
-        outCollision.user = root->user();
-        outCollision.intersection = origin + raycast.distance * dir;
-        outCollision.normal = root->absoluteTransform() * glm::vec4(normal, 0.0f);
-        outCollision.material = material;
-        minDistance = raycast.distance;
+        if (node->faceIndex < 0) {
+            if (node->left) {
+                nodes.push(node->left.get());
+            }
+            if (node->right) {
+                nodes.push(node->right.get());
+            }
+            continue;
+        }
+        const auto faceIndex = static_cast<size_t>(node->faceIndex);
+        if (faceIndex >= faces.size()) {
+            continue;
+        }
+        const auto &face = faces[faceIndex];
+        if (surfaces.count(face.material) == 0 ||
+            std::any_of(face.vertices.begin(), face.vertices.end(), [&vertices](uint16_t vertex) {
+                return vertex >= vertices.size();
+            })) {
+            continue;
+        }
+        glm::vec2 baryPosition {0.0f};
+        float distance = 0.0f;
+        if (glm::intersectRayTriangle(origin, dir,
+                                      vertices[face.vertices[0]].position,
+                                      vertices[face.vertices[1]].position,
+                                      vertices[face.vertices[2]].position,
+                                      baryPosition, distance) &&
+            distance > 0.0f && distance < reach) {
+            nearest = distance;
+            outFace = static_cast<uint32_t>(faceIndex);
+        }
     }
+    return nearest;
+}
 
-    return minDistance != std::numeric_limits<float>::max();
+// A door's or placeable's model stops a camera unless the object lets it
+// through, it takes no scene hits, or the model is classified as a
+// character or a lightsaber, or as a placeable without the hit filter
+// override of its subclassification.
+static bool modelStopsCamera(const ModelSceneNode &root) {
+    static constexpr int kPassedClassifications = MdlClassification::character | MdlClassification::lightsaber;
+    const auto usage = root.usage();
+    if ((usage != ModelUsage::Door && usage != ModelUsage::Placeable) || !root.isEnabled() || root.cameraPassesThrough() ||
+        !root.takesSceneHits()) {
+        return false;
+    }
+    const int classification = root.model().classification();
+    if ((classification & kPassedClassifications) != 0) {
+        return false;
+    }
+    return (classification & MdlClassification::placeable) == 0 ||
+           (root.model().subclassification() & MdlSubclassification::hitFilterOverride) != 0;
+}
+
+// A room stops a camera by the AABB mesh of its model, every room whether it
+// is shown or not. A door or placeable that does stops it by the triangles of
+// its model's meshes as they are posed.
+bool SceneGraph::testCameraLine(const glm::vec3 &origin, const glm::vec3 &dest, Collision &outCollision) const {
+    const glm::vec3 originToDest {dest - origin};
+    const float maxDistance = glm::length(originToDest);
+    // A line of no length meets nothing.
+    if (maxDistance == 0.0f) {
+        return false;
+    }
+    const glm::vec3 dir {originToDest / maxDistance};
+    float nearest = std::numeric_limits<float>::max();
+    for (auto &root : _modelRoots) {
+        if (!modelStopsCamera(*root)) {
+            continue;
+        }
+        const auto share = root->intersectSegment(origin, dest);
+        if (!share || *share * maxDistance >= nearest) {
+            continue;
+        }
+        outCollision.user = root->user();
+        outCollision.intersection = origin + *share * originToDest;
+        outCollision.normal = -dir;
+        outCollision.material = -1;
+        nearest = *share * maxDistance;
+    }
+    testRoomModels(origin, dest, nearest, outCollision);
+    return nearest != std::numeric_limits<float>::max();
+}
+
+void SceneGraph::testRoomModels(const glm::vec3 &origin, const glm::vec3 &dest, float &nearest, Collision &outCollision) const {
+    const glm::vec3 dir {glm::normalize(dest - origin)};
+    for (auto &root : _modelRoots) {
+        if (root->usage() != ModelUsage::Room) {
+            continue;
+        }
+        const auto aabbNode = root->model().getAABBNode();
+        if (!aabbNode || !aabbNode->mesh()->mesh) {
+            continue;
+        }
+        // A room stands still: a line that misses its model's box misses its
+        // mesh, and is let go before its mesh's space is worked out.
+        const glm::vec3 roomOrigin {root->absoluteTransformInverse() * glm::vec4 {origin, 1.0f}};
+        const glm::vec3 roomDest {root->absoluteTransformInverse() * glm::vec4 {dest, 1.0f}};
+        const float roomLength = glm::length(roomDest - roomOrigin);
+        float boxDistance = 0.0f;
+        if (roomLength == 0.0f ||
+            !root->aabb().raycast(roomOrigin, inverseDirection((roomDest - roomOrigin) / roomLength), roomLength, boxDistance)) {
+            continue;
+        }
+        // The line is taken into the mesh's space and its hit brought back.
+        const glm::mat4 toWorld {root->absoluteTransform() * aabbNode->absoluteTransform()};
+        const glm::vec3 meshOrigin {aabbNode->absoluteTransformInverse() * glm::vec4 {roomOrigin, 1.0f}};
+        const glm::vec3 meshDest {aabbNode->absoluteTransformInverse() * glm::vec4 {roomDest, 1.0f}};
+        const float meshLength = glm::length(meshDest - meshOrigin);
+        if (meshLength == 0.0f) {
+            continue;
+        }
+        const glm::vec3 meshDir {(meshDest - meshOrigin) / meshLength};
+        uint32_t faceIndex = 0;
+        const auto hit = raycastAABBMesh(*aabbNode->mesh(), _cameraSurfaces, meshOrigin, meshDir, meshLength, faceIndex);
+        if (!hit) {
+            continue;
+        }
+        const glm::vec3 intersection {toWorld * glm::vec4 {meshOrigin + *hit * meshDir, 1.0f}};
+        const float distance = glm::length(intersection - origin);
+        if (distance >= nearest) {
+            continue;
+        }
+        const auto &face = aabbNode->mesh()->mesh->faces()[faceIndex];
+        // A face met from behind still turns its normal back along the line.
+        glm::vec3 normal {glm::normalize(glm::vec3 {toWorld * glm::vec4 {face.normal, 0.0f}})};
+        if (glm::dot(normal, dir) > 0.0f) {
+            normal = -normal;
+        }
+        outCollision.user = root->user();
+        outCollision.intersection = intersection;
+        outCollision.normal = normal;
+        outCollision.material = static_cast<int>(face.material);
+        nearest = distance;
+    }
+}
+
+// The rooms, and the posed models of creatures, placeables and doors, and of
+// what is attached to them, that take scene hits. Of the excluded objects
+// only the models attached to them count, except the one at the excluded hook.
+bool SceneGraph::testSceneHit(const glm::vec3 &origin, const glm::vec3 &dest, const std::vector<const IUser *> &excluded, const std::string &excludedHook, Collision &outCollision) const {
+    const glm::vec3 originToDest {dest - origin};
+    const float maxDistance = glm::length(originToDest);
+    if (maxDistance == 0.0f) {
+        return false;
+    }
+    float nearest = std::numeric_limits<float>::max();
+    testRoomModels(origin, dest, nearest, outCollision);
+    for (auto &root : _modelRoots) {
+        const auto usage = root->usage();
+        if (!root->isEnabled() || (usage != ModelUsage::Creature && usage != ModelUsage::Placeable && usage != ModelUsage::Door) ||
+            !root->takesSceneHits()) {
+            continue;
+        }
+        std::optional<float> share;
+        if (std::find(excluded.begin(), excluded.end(), root->user()) != excluded.end()) {
+            share = root->intersectAttachments(origin, dest, excludedHook);
+        } else {
+            share = root->intersectSegment(origin, dest);
+            if (auto attached = root->intersectAttachments(origin, dest); attached && (!share || *attached < *share)) {
+                share = attached;
+            }
+        }
+        if (!share || *share * maxDistance >= nearest) {
+            continue;
+        }
+        outCollision.user = root->user();
+        outCollision.intersection = origin + *share * originToDest;
+        outCollision.normal = -originToDest / maxDistance;
+        outCollision.material = -1;
+        nearest = *share * maxDistance;
+    }
+    return nearest != std::numeric_limits<float>::max();
+}
+
+void SceneGraph::setWalkableSurfaces(std::set<uint32_t> surfaces) {
+    _walkableSurfaces = std::move(surfaces);
+    updateBlockingSurfaces();
+    _floorStacking.reset();
+}
+
+void SceneGraph::setWalkcheckSurfaces(std::set<uint32_t> surfaces) {
+    _walkcheckSurfaces = std::move(surfaces);
+    updateBlockingSurfaces();
+}
+
+void SceneGraph::updateBlockingSurfaces() {
+    _blockingSurfaces.clear();
+    for (uint32_t material : _walkcheckSurfaces) {
+        if (_walkableSurfaces.count(material) == 0) {
+            _blockingSurfaces.insert(material);
+        }
+    }
+}
+
+void SceneGraph::setRoomWalkmeshes(std::vector<std::shared_ptr<WalkmeshSceneNode>> rooms) {
+    // An area made active again sets the same rooms, whose floors are known.
+    if (rooms == _roomWalkmeshes) {
+        return;
+    }
+    _roomWalkmeshes = std::move(rooms);
+    _floorStacking.reset();
+}
+
+const SceneGraph::FloorStacking &SceneGraph::floorStacking() const {
+    if (_floorStacking) {
+        return *_floorStacking;
+    }
+    FloorStacking stacking;
+    // The rooms with walkable faces, each with the level box round them and
+    // its floor normals, worked out once for every pair it is in.
+    struct Floors {
+        const WalkmeshSceneNode *room {nullptr};
+        glm::vec2 low {std::numeric_limits<float>::max()};
+        glm::vec2 high {-std::numeric_limits<float>::max()};
+        Walkmesh::FloorNormals normals;
+    };
+    std::vector<Floors> floors;
+    for (const auto &room : _roomWalkmeshes) {
+        if (!room) {
+            continue;
+        }
+        const Walkmesh &walkmesh = room->walkmesh();
+        Floors box {room.get()};
+        for (size_t index = 0; index < walkmesh.faces.size(); ++index) {
+            if (!Walkmesh::hasSurfaceMaterial(_walkableSurfaces, walkmesh.materials[index])) {
+                continue;
+            }
+            for (uint32_t vertex : walkmesh.faces[index].indices) {
+                const glm::vec2 point {room->absoluteTransform() * glm::vec4(walkmesh.vertices[vertex], 1.0f)};
+                box.low = glm::min(box.low, point);
+                box.high = glm::max(box.high, point);
+            }
+        }
+        if (box.low.x > box.high.x) {
+            continue;
+        }
+        box.normals = walkmesh.floorNormals(_walkableSurfaces);
+        if (walkmesh.hasFloorOverFloor(box.normals)) {
+            stacking.rooms.insert(room.get());
+        }
+        floors.push_back(std::move(box));
+    }
+    stacking.area = !stacking.rooms.empty();
+    for (size_t i = 0; i < floors.size() && !stacking.area; ++i) {
+        for (size_t j = i + 1; j < floors.size() && !stacking.area; ++j) {
+            const Floors &a = floors[i];
+            const Floors &b = floors[j];
+            if (a.high.x < b.low.x || b.high.x < a.low.x || a.high.y < b.low.y || b.high.y < a.low.y) {
+                continue;
+            }
+            stacking.area = a.room->walkmesh().hasFloorOver(a.normals, b.room->walkmesh(), b.normals,
+                                                            a.room->absoluteTransformInverse() * b.room->absoluteTransform());
+        }
+    }
+    if (stacking.area) {
+        debug("Scene '" + _name + "' lays floors over floors: " +
+              (stacking.rooms.empty() ? std::string("rooms lay floors over one another")
+                                      : std::to_string(stacking.rooms.size()) + " rooms lay floors over their own"));
+    }
+    _floorStacking = std::move(stacking);
+    return *_floorStacking;
+}
+
+// Room surfaces are looked for from this high above a point down to as far
+// below it.
+static constexpr float kRoomSurfaceReach = 1000.0f;
+
+// The face of the given materials of a room walkmesh that a point, in the
+// walkmesh's own coordinates, stands on (see Walkmesh::standingFace), going
+// down from a height over twice kRoomSurfaceReach; a vertical that meets none
+// is tried once more, shifted 0.001 along the diagonal of x and y.
+static std::optional<Walkmesh::Standing> standingRoomFace(const WalkmeshSceneNode &room, const std::set<uint32_t> &surfaces,
+                                                          const std::set<uint32_t> &walkable, const glm::vec3 &point, float top,
+                                                          bool stacked) {
+    static const glm::vec3 kRetryShift {0.001f * glm::normalize(glm::vec3 {1.0f, 1.0f, 0.0f})};
+    auto found = room.walkmesh().standingFace(surfaces, walkable, point, top, 2.0f * kRoomSurfaceReach, stacked);
+    if (!found) {
+        found = room.walkmesh().standingFace(surfaces, walkable, point + kRetryShift, top, 2.0f * kRoomSurfaceReach, stacked);
+    }
+    return found;
+}
+
+std::shared_ptr<WalkmeshSceneNode> SceneGraph::findRoomWalkmesh(const glm::vec3 &position) const {
+    // The first room met; where floors lie over others, the first whose floor
+    // under the point is at its level comes before it. Where rooms meet, a
+    // point on their shared edge lies over the faces of both: a room whose
+    // face there is not walkable gives way to one whose face, at the same
+    // height, is (see graphics::Walkmesh::standingFace).
+    const bool stacked = hasStackedFloors();
+    struct Found {
+        std::shared_ptr<WalkmeshSceneNode> room;
+        float height {0.0f};
+        bool walkable {false};
+        bool atLevel {false};
+    };
+    std::optional<Found> picked;
+    std::vector<Found> floors;
+    for (const auto &room : _roomWalkmeshes) {
+        if (!room) {
+            continue;
+        }
+        const glm::mat4 &toLocal = room->absoluteTransformInverse();
+        const glm::vec3 local {toLocal * glm::vec4(position, 1.0f)};
+        const float top = (toLocal * glm::vec4(position + glm::vec3 {0.0f, 0.0f, kRoomSurfaceReach}, 1.0f)).z;
+        const auto face = standingRoomFace(*room, _walkcheckSurfaces, _walkableSurfaces, local, top, isStacked(*room));
+        if (!face) {
+            continue;
+        }
+        const Found found {
+            room,
+            face->height - (local.z - position.z),
+            Walkmesh::hasSurfaceMaterial(_walkableSurfaces, room->walkmesh().materials[face->face]),
+            !stacked || std::abs(face->height - local.z) <= Walkmesh::kFloorHeadroom};
+        if (found.walkable) {
+            floors.push_back(found);
+        }
+        if (!picked || (found.atLevel && !picked->atLevel)) {
+            picked = found;
+        }
+        if (picked->atLevel && picked->walkable) {
+            return picked->room;
+        }
+    }
+    if (!picked) {
+        return nullptr;
+    }
+    if (!picked->walkable) {
+        for (const Found &floor : floors) {
+            if (std::abs(floor.height - picked->height) <= Walkmesh::kSharedEdgeTolerance) {
+                return floor.room;
+            }
+        }
+    }
+    return picked->room;
+}
+
+std::optional<RoomFace> SceneGraph::findRoomFace(const WalkmeshSceneNode &room, const glm::vec3 &position, RoomFaceProbe probe) const {
+    static const std::set<uint32_t> kAllSurfaces = [] {
+        std::set<uint32_t> all;
+        for (uint32_t material = 0; material < Walkmesh::kSurfaceMaterialCount; ++material) {
+            all.insert(material);
+        }
+        return all;
+    }();
+    const glm::vec3 local {room.absoluteTransformInverse() * glm::vec4(position, 1.0f)};
+    const float top = probe == RoomFaceProbe::Locating
+                          ? (room.absoluteTransformInverse() * glm::vec4(position + glm::vec3 {0.0f, 0.0f, kRoomSurfaceReach}, 1.0f)).z
+                          : kRoomSurfaceReach;
+    const auto standing = standingRoomFace(room, probe == RoomFaceProbe::Any ? kAllSurfaces : _walkcheckSurfaces, _walkableSurfaces, local, top,
+                                           isStacked(room));
+    if (!standing) {
+        return std::nullopt;
+    }
+    const Walkmesh::Face face {room.walkmesh().getFace(standing->face)};
+    // The face's plane is taken at the point itself; an upright plane gives
+    // height 0.
+    float localHeight = 0.0f;
+    if (face.normal.z != 0.0f) {
+        const float distance = -glm::dot(face.normal, face.vertices[0]);
+        localHeight = -(face.normal.x * local.x + face.normal.y * local.y + distance) / face.normal.z;
+    }
+    const glm::vec3 point {room.absoluteTransform() * glm::vec4(local.x, local.y, localHeight, 1.0f)};
+    return RoomFace {face.material, point.z, glm::vec3 {room.absoluteTransform() * glm::vec4(face.normal, 0.0f)}};
+}
+
+RoomWalkEnd SceneGraph::walkRooms(const glm::vec3 &origin, const glm::vec3 &dest, std::optional<int> maxRooms, bool withBands,
+                                  std::vector<RoomStretch> &outStretches, Collision &outCollision) const {
+    // A perimeter crossing this close to where the walk entered a room, or to
+    // where it ends, is that point itself.
+    static constexpr float kPerimeterTolerance = 1e-4f;
+
+    const glm::vec3 line {dest - origin};
+    const glm::vec2 level {line};
+    const float length = glm::length(level);
+    const glm::vec3 back {length > 0.0f ? glm::vec3(-level / length, 0.0f) : glm::vec3(0.0f)};
+    auto room = findRoomWalkmesh(origin);
+    if (!room) {
+        outCollision.user = nullptr;
+        outCollision.intersection = origin;
+        outCollision.normal = back;
+        return RoomWalkEnd::OffRooms;
+    }
+    const float tolerance = length > kPerimeterTolerance ? kPerimeterTolerance / length : 1.0f;
+    float entered = 0.0f;
+    // The height of the floor at the perimeter edge the walk last crossed,
+    // where the faces it walked across give it.
+    std::optional<float> edgeHeight;
+    for (int rooms = 1;; ++rooms) {
+        glm::vec3 entry {origin + line * entered};
+        if (edgeHeight) {
+            entry.z = *edgeHeight;
+        }
+        if (maxRooms && rooms > *maxRooms) {
+            outCollision.user = room->user();
+            outCollision.intersection = entry;
+            outCollision.normal = back;
+            return RoomWalkEnd::RoomLimit;
+        }
+        const glm::mat4 &toLocal = room->absoluteTransformInverse();
+        const glm::vec3 localEntry {toLocal * glm::vec4(entry, 1.0f)};
+        const glm::vec3 localDest {toLocal * glm::vec4(dest, 1.0f)};
+        const float shift = localEntry.z - entry.z;
+        // In a room that lays floors over floors, the walk leaves it where it
+        // leaves the faces it crosses, not where its level line first meets
+        // the perimeter of any.
+        const bool stacked = isStacked(*room);
+        std::optional<graphics::Walkmesh::FaceWalk> faceWalk;
+        if (withBands || stacked) {
+            faceWalk = room->walkmesh().walkFaces(_walkcheckSurfaces, _walkableSurfaces, localEntry, localDest, stacked);
+        }
+        std::optional<graphics::Walkmesh::HeightBand> band;
+        if (withBands && faceWalk) {
+            band = graphics::Walkmesh::HeightBand {faceWalk->band.low - shift, faceWalk->band.high - shift};
+        }
+        outStretches.push_back(RoomStretch {room, entered, band});
+        if (length <= kPerimeterTolerance) {
+            return RoomWalkEnd::Dest;
+        }
+        // A face walk that leaves the faces no further on than where it
+        // entered the room gives way to the level line.
+        std::optional<graphics::Walkmesh::PerimeterCrossing> crossing;
+        bool walked = stacked && faceWalk;
+        edgeHeight.reset();
+        if (walked && faceWalk->exit) {
+            crossing = faceWalk->exit;
+            crossing->fraction = entered + (1.0f - entered) * crossing->fraction;
+            if (crossing->fraction > entered + tolerance) {
+                edgeHeight = faceWalk->exitHeight - shift;
+            } else {
+                crossing.reset();
+                walked = false;
+            }
+        }
+        if (!walked) {
+            crossing = room->walkmesh().findPerimeterCrossing(
+                glm::vec2(toLocal * glm::vec4(origin, 1.0f)),
+                glm::vec2(localDest),
+                entered + tolerance);
+        }
+        if (!crossing || crossing->fraction >= 1.0f - tolerance) {
+            return RoomWalkEnd::Dest;
+        }
+        const int next = crossing->transition;
+        if (next >= 0 && next < static_cast<int>(_roomWalkmeshes.size()) && _roomWalkmeshes[next]) {
+            room = _roomWalkmeshes[next];
+            entered = crossing->fraction;
+            continue;
+        }
+        outCollision.user = room->user();
+        outCollision.intersection = origin + line * crossing->fraction;
+        if (edgeHeight) {
+            outCollision.intersection.z = *edgeHeight;
+        }
+        outCollision.normal = room->absoluteTransform() * glm::vec4(crossing->normal, 0.0f, 0.0f);
+        return RoomWalkEnd::Edge;
+    }
+}
+
+bool SceneGraph::testRoomWalk(const glm::vec3 &origin, const glm::vec3 &dest, float radius, float height,
+                              std::optional<int> maxRooms, std::vector<float> &outCrossings, Collision &outCollision) const {
+    // Blocking faces are looked for this far beyond the heights the walk spans.
+    static constexpr float kBandMargin = 0.1f;
+
+    std::vector<RoomStretch> stretches;
+    const RoomWalkEnd end = walkRooms(origin, dest, maxRooms, /*withBands=*/false, stretches, outCollision);
+    for (size_t i = 1; i < stretches.size(); ++i) {
+        outCrossings.push_back(stretches[i].from);
+    }
+    if (end != RoomWalkEnd::Edge) {
+        return end != RoomWalkEnd::Dest;
+    }
+    const auto &room = stretches.back().room;
+    const glm::vec3 entry {origin + (dest - origin) * stretches.back().from};
+    const glm::vec3 exit {outCollision.intersection};
+    const glm::vec3 localExit {room->absoluteTransformInverse() * glm::vec4(exit, 1.0f)};
+    const float shift = localExit.z - exit.z;
+    const float minZ = std::min(entry.z, exit.z) - kBandMargin + shift;
+    const float maxZ = std::max(entry.z, exit.z) + height + kBandMargin + shift;
+    return !room->walkmesh().hasFaceWithin(_blockingSurfaces, localExit, localExit, radius, minZ, maxZ);
 }
 
 ModelSceneNode *SceneGraph::pickModelAt(int x, int y, IUser *except, float maxDistance) const {
@@ -1239,6 +1867,9 @@ ModelSceneNode *SceneGraph::pickModelAt(int x, int y, IUser *except, float maxDi
     glm::vec3 end(glm::unProject(glm::vec3(x, _graphicsOpt.height - y, 1.0f), camera->view(), camera->projection(), viewport));
     glm::vec3 dir(glm::normalize(end - start));
 
+    // Collect the pickable models whose bounding boxes the ray enters,
+    // nearest first. No triangle or walkmesh test runs here, so pointing
+    // at empty space costs none; this runs on every mouse move.
     std::vector<std::pair<ModelSceneNode *, float>> distances;
     for (auto &model : _modelRoots) {
         if (!model->isPickable() || (except == model->user())) {
@@ -1251,10 +1882,6 @@ ModelSceneNode *SceneGraph::pickModelAt(int x, int y, IUser *except, float maxDi
         auto objSpaceInvDir = 1.0f / (model->absoluteTransformInverse() * glm::vec4(dir, 0.0f));
         float distance;
         if (model->aabb().raycast(objSpaceStart, objSpaceInvDir, range, distance) && distance > 0.0f) {
-            Collision collision;
-            if (testLineOfSight(start, start + distance * dir, collision) && collision.user != model->user()) {
-                continue;
-            }
             distances.push_back(std::make_pair(model.get(), distance));
         }
     }
@@ -1263,7 +1890,64 @@ ModelSceneNode *SceneGraph::pickModelAt(int x, int y, IUser *except, float maxDi
     }
     sort(distances.begin(), distances.end(), [](auto &left, auto &right) { return left.second < right.second; });
 
-    return distances[0].first;
+    // Rooms hide an object from the pointer by what they draw, not by their
+    // walkmeshes: a room walkmesh also holds invisible barriers, and a module
+    // can put an object to use behind one. The Ebon Hawk's ramp in Davik's
+    // hangar (tar_m08aa) stands past a Nonwalk wall the player cannot cross.
+    // Candidates are nearest first, so once a drawn room hit is found it
+    // stands in front of every later candidate and no further room search
+    // is needed; until then, rooms are searched only as far as the
+    // candidate being tested.
+    std::optional<float> roomHit;
+    float roomSearchedTo = 0.0f;
+
+    for (auto &[model, distance] : distances) {
+        if (roomHit && *roomHit < distance) {
+            continue;
+        }
+        if (roomSearchedTo < distance) {
+            roomHit = nearestDrawnRoomHit(start, dir, distance);
+            roomSearchedTo = distance;
+            if (roomHit && *roomHit < distance) {
+                continue;
+            }
+        }
+        // A closed door still stands in the way through its walkmesh.
+        Collision collision;
+        if (testLineOfSight(start, start + distance * dir, LineOfSightScope::ObjectWalkmeshesOnly, collision) && collision.user != model->user()) {
+            continue;
+        }
+        return model;
+    }
+    return nullptr;
+}
+
+std::optional<float> SceneGraph::nearestDrawnRoomHit(const glm::vec3 &origin, const glm::vec3 &dir, float maxDistance) const {
+    std::optional<float> nearest;
+    for (auto &room : _modelRoots) {
+        if (room->usage() != ModelUsage::Room || !room->isEnabled()) {
+            continue;
+        }
+        // Only rooms whose box the ray enters before the nearest hit found
+        // so far can hold a nearer drawn hit. The segment shortens as that
+        // hit shrinks, so meshes past it are rejected by their bounding
+        // boxes inside intersectSegment.
+        const float bound = nearest ? *nearest : maxDistance;
+        auto objSpaceStart = room->absoluteTransformInverse() * glm::vec4(origin, 1.0f);
+        auto objSpaceInvDir = 1.0f / (room->absoluteTransformInverse() * glm::vec4(dir, 0.0f));
+        float boxDistance;
+        if (!room->aabb().raycast(objSpaceStart, objSpaceInvDir, bound, boxDistance)) {
+            continue;
+        }
+        auto share = room->intersectSegment(origin, origin + bound * dir, /*opaqueOnly=*/true);
+        if (share) {
+            float hit = *share * bound;
+            if (!nearest || hit < *nearest) {
+                nearest = hit;
+            }
+        }
+    }
+    return nearest;
 }
 
 std::optional<std::reference_wrapper<ModelSceneNode>> SceneGraph::pickModelRay(const glm::vec3 &origin, const glm::vec3 &dir) const {
@@ -1297,14 +1981,14 @@ std::shared_ptr<DummySceneNode> SceneGraph::newDummy(ModelNode &modelNode) {
     return std::move(node);
 }
 
-std::shared_ptr<ModelSceneNode> SceneGraph::newModel(Model &model, ModelUsage usage) {
-    auto node = newSceneNode<ModelSceneNode, Model &, ModelUsage>(model, usage);
+std::shared_ptr<ModelSceneNode> SceneGraph::newModel(std::shared_ptr<Model> model, ModelUsage usage) {
+    auto node = newSceneNode<ModelSceneNode, std::shared_ptr<Model>, ModelUsage>(std::move(model), usage);
     node->init();
     return std::move(node);
 }
 
-std::shared_ptr<WalkmeshSceneNode> SceneGraph::newWalkmesh(Walkmesh &walkmesh) {
-    auto node = newSceneNode<WalkmeshSceneNode, Walkmesh &>(walkmesh);
+std::shared_ptr<WalkmeshSceneNode> SceneGraph::newWalkmesh(std::shared_ptr<Walkmesh> walkmesh) {
+    auto node = newSceneNode<WalkmeshSceneNode, std::shared_ptr<Walkmesh>>(std::move(walkmesh));
     node->init();
     return std::move(node);
 }

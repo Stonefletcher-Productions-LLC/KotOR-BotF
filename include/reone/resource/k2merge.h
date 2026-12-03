@@ -17,8 +17,6 @@
 
 #pragma once
 
-#include "reone/system/cache.h"
-
 #include "2da.h"
 #include "provider/2das.h"
 #include "resources.h"
@@ -31,7 +29,7 @@ namespace reone {
 namespace resource {
 
 /**
- * K2 systems merged into K1's data (design note k2_merge).
+ * K2 systems merged into K1's data (eval/spec/k2_merge.md).
  *
  * Built at run time from the player's own K1 and K2 installs; nothing is
  * copied or written. K1 rows keep their indices, K2-only rows are appended
@@ -264,9 +262,32 @@ public:
 
     Resource get(const ResourceId &id) override;
     std::optional<Resource> find(const ResourceId &id) override;
-    std::optional<Resource> findExcludingOwners(
-        const ResourceId &id,
-        const std::set<ResourceOwner> &excludedOwners) override;
+    /// A detached K1 list with the same K2 data behind it (upstream #609).
+    std::unique_ptr<IResources> detached(const std::set<ResourceOwner> &excludedOwners) const override {
+        return std::make_unique<K2FallbackResources>(_primary->detached(excludedOwners), _fallback, _types);
+    }
+
+    // The source lookups (upstream #518), in find's order: K1 first, then K2
+    // for a fallback type.
+    std::optional<ResourceSourceRef> locate(const ResourceId &id) const override {
+        if (auto source = _primary->locate(id)) {
+            return source;
+        }
+        return _types.count(id.type) != 0 ? _fallback.locate(id) : std::nullopt;
+    }
+    std::vector<ResourceSourceRef> explain(const ResourceId &id) const override {
+        auto sources = _primary->explain(id);
+        if (_types.count(id.type) != 0) {
+            for (auto &source : _fallback.explain(id)) {
+                sources.push_back(std::move(source));
+            }
+        }
+        return sources;
+    }
+    std::uint64_t generation() const override {
+        // Both counters only ever grow, so their sum changes whenever either does.
+        return _primary->generation() + _fallback.generation();
+    }
 
     IResources &primary() { return *_primary; }
 

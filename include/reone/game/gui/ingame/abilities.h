@@ -17,6 +17,8 @@
 
 #pragma once
 
+#include "reone/gui/control.h"
+
 #include "../../gui.h"
 #include "../../types.h"
 
@@ -25,6 +27,7 @@ namespace reone {
 namespace gui {
 
 class Button;
+class IconChain;
 class Label;
 class ListBox;
 
@@ -36,9 +39,16 @@ class IFeats;
 class ISpells;
 class CreatureAttributes;
 
+class Creature;
+
+/**
+ * The party leader's skills, Force powers and feats, one view at a time. The
+ * powers and feats are shown as chains of icons; the powers view is offered
+ * to a character whose newest class is a Jedi one.
+ */
 class AbilitiesMenu : public GameGUI {
 public:
-    /** The three tabs (K1 and K2 both author BTN_SKILLS / BTN_POWERS / BTN_FEATS). */
+    /** Ours: the three views, as entriesFor lists them (k1hud tests). */
     enum class Tab {
         Skills,
         Powers,
@@ -61,17 +71,21 @@ public:
     static std::vector<Entry> entriesFor(Tab tab, const CreatureAttributes &attributes,
                                          const ISpells &spells, const IFeats &feats);
 
-    Tab tab() const { return _tab; }
-    void selectTab(Tab tab);
-
     AbilitiesMenu(Game &game, ServicesView &services) :
         GameGUI(game, services) {
         _resRef = guiResRef("abilities");
     }
 
+    /** Show the party leader, in the view last chosen. */
     void refreshControls();
 
 private:
+    enum class View {
+        Skills,
+        Powers,
+        Feats
+    };
+
     struct SkillInfo {
         SkillType skill;
         std::string name;
@@ -109,10 +123,31 @@ private:
     };
 
     Controls _controls;
+    /** The powers or feats of the views that show them. */
+    std::shared_ptr<gui::IconChain> _chain;
+    /**
+     * The skill list and the chain share the list's scroll bar, each placing
+     * it where its own layout puts it.
+     */
+    gui::Control::Extent _listScrollBarExtent;
+    gui::Control::Extent _chainScrollBarExtent;
 
     std::unordered_map<SkillType, SkillInfo> _skills;
+    View _view {View::Skills};
 
     void onGUILoaded() override;
+
+    void setView(View view);
+    void showSkillsView();
+    void showFeatsView(const Creature &character);
+    void showPowersView(const Creature &character);
+    void showSkill(SkillType skill);
+    void showFeat(FeatType feat);
+    void showPower(SpellType power);
+    /** Name what is shown, with its description in the view's description box. */
+    void describe(const std::string &name, const std::string &description);
+    /** Show a change to a value: \p better is whether it is for the better. */
+    void showChange(const std::string &text, int better);
 
     void bindControls() {
         _controls.BTN_CHANGE1 = findControl<gui::Button>("BTN_CHANGE1");
@@ -143,15 +178,10 @@ private:
         _controls.LB_DESC_FEATS = findControl<gui::ListBox>("LB_DESC_FEATS");
     }
 
-    Tab _tab {Tab::Skills};
-    std::vector<Entry> _entries;
-
     void loadSkills();
     void refreshPortraits();
-    void refreshList();
-    void showSkillInfo(bool show);
-    void onListItemClick(const std::string &item);
-
+    /** Hands control to a party member, whom the screen then shows. */
+    void changeCharacter(int member);
 };
 
 } // namespace game

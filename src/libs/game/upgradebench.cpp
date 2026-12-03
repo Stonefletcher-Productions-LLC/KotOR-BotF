@@ -259,7 +259,7 @@ bool UpgradeBench::begin(const std::shared_ptr<Item> &item) {
         _crystals = ColorCrystalTable();
     }
     _item = item;
-    _staged = item->upgrades();
+    _staged = item->recordedUpgrades();
     _stagedModelVariation = item->modelVariation();
     return true;
 }
@@ -434,7 +434,7 @@ bool UpgradeBench::remove(int slotIndex) {
 
 bool UpgradeBench::isDirty() const {
     auto target = _item.resolve();
-    return target && (_staged != target->upgrades() || _stagedModelVariation != target->modelVariation());
+    return target && (_staged != target->recordedUpgrades() || _stagedModelVariation != target->modelVariation());
 }
 
 bool UpgradeBench::assemble() {
@@ -444,7 +444,7 @@ bool UpgradeBench::assemble() {
         cancel();
         return false;
     }
-    uint32_t original = target->upgrades();
+    uint32_t original = target->recordedUpgrades();
     uint32_t removed = original & ~_staged;
     int originalVariation = target->modelVariation();
 
@@ -476,7 +476,7 @@ bool UpgradeBench::assemble() {
         }
         target->setModelVariation(_stagedModelVariation);
     }
-    target->setUpgrades(_staged);
+    target->setRecordedUpgrades(_staged);
 
     if (target->isEquipped()) {
         if (auto owner = _game.getObjectById<Creature>(target->owner())) {

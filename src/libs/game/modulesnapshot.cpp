@@ -12,21 +12,21 @@
 
 #include "reone/system/portablemath.h"
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <map>
 #include <set>
-#include <sstream>
 
 #include "reone/game/action.h"
-#include "reone/game/di/services.h"
 #include "reone/game/d20/class.h"
+#include "reone/game/di/services.h"
 #include "reone/game/effect.h"
 #include "reone/game/event.h"
 #include "reone/game/game.h"
 #include "reone/game/location.h"
-#include "reone/game/talent.h"
 #include "reone/game/object/area.h"
+#include "reone/game/object/areaofeffect.h"
 #include "reone/game/object/camera/static.h"
 #include "reone/game/object/creature.h"
 #include "reone/game/object/door.h"
@@ -39,8 +39,10 @@
 #include "reone/game/object/trigger.h"
 #include "reone/game/object/waypoint.h"
 #include "reone/game/party.h"
+#include "reone/game/projectiles.h"
 #include "reone/game/saveprovenance.h"
 #include "reone/game/script/savedsituation.h"
+#include "reone/game/talent.h"
 #include "reone/resource/format/erfreader.h"
 #include "reone/resource/format/erfwriter.h"
 #include "reone/resource/format/gffreader.h"
@@ -57,6 +59,16 @@ namespace game {
 
 namespace {
 
+// A current hit point or Force value is a Short in the save, but damage can
+// take it far below what a Short holds: the console's kill deals 100000.
+// Saved as it is, -99975 would come back as 31097 and the dead would rise.
+// Clamping keeps the sign, and with it whether the object is dead.
+int32_t currentPointsField(int value) {
+    return std::clamp(value,
+                      static_cast<int>(std::numeric_limits<int16_t>::min()),
+                      static_cast<int>(std::numeric_limits<int16_t>::max()));
+}
+
 using resource::Gff;
 using resource::ResType;
 
@@ -70,6 +82,42 @@ struct Overloaded : Visitors... {
 template <class... Visitors>
 Overloaded(Visitors...) -> Overloaded<Visitors...>;
 
+// The struct types of a combat round and of its scheduled entries, and of a
+// creature's special ability.
+constexpr uint32_t kCombatRoundStructType = 0xcada;
+constexpr uint32_t kScheduledActionStructType = 0xdaea;
+constexpr uint32_t kSpecialAbilityStructType = 4;
+// The struct type of an area's AreaProperties.
+constexpr uint32_t kAreaPropertiesStructType = 100;
+// The struct types of a queued event's data: an effect applied or removed, a
+// script event signalled, a creature summoned, an area transition and a
+// controller rumble.
+constexpr uint32_t kEffectEventStructType = 0x1111;
+constexpr uint32_t kSignalEventStructType = 0x4444;
+constexpr uint32_t kSummonCreatureEventStructType = 0xdddd;
+constexpr uint32_t kAreaTransitionEventStructType = 0xeeee;
+constexpr uint32_t kControllerRumbleEventStructType = 0xffff;
+// The struct type of each parameter in a script event's lists.
+constexpr uint32_t kScriptEventParameterStructType = 0x69;
+// The struct type of a script situation an action takes as a parameter.
+constexpr uint32_t kActionSituationStructType = 2;
+// The struct type of a creature's ExpressionList entry: a listen pattern and its number.
+constexpr uint32_t kListenExpressionStructType = 5;
+
+// The pose a saved creature was last given (its Animation): one of the three
+// dead poses, a damage flinch, ready in combat, or the pause, injured or not.
+constexpr int kDeadAnimation = 10006;
+constexpr int kDead1Animation = 10008;
+constexpr int kDead3Animation = 10156;
+constexpr int kDamageFlinchAnimation = 10302;
+constexpr int kReadyAnimation = 10001;
+constexpr int kPauseAnimation = 10000;
+
+// The bits of a perception record's PerceptionData that say the object is seen
+// and heard.
+constexpr uint32_t kPerceptionSeenBit = 0x1;
+constexpr uint32_t kPerceptionHeardBit = 0x2;
+
 std::shared_ptr<Gff> emptyRecord(uint32_t type) {
     return Gff::Builder().type(type).build();
 }
@@ -78,8 +126,8 @@ std::shared_ptr<Gff> emptyRecord(uint32_t type) {
  * Whether an area object owns an identity in the module's saved object
  * namespace.
  *
- * Saves keep placeable cameras out of the object table, so they never
- * receive a server ObjectId: a GIT CameraList entry carries CameraID,
+ * Placeable cameras are no objects of the module's object table and never
+ * receive an ObjectId: a GIT CameraList entry carries CameraID,
  * Position, Orientation, Pitch, Height, FieldOfView and MicRange and nothing
  * else, in both games, and no script routine can resolve a camera as an
  * object. They are presentation records rebuilt from module data, addressed
@@ -95,71 +143,10 @@ void put(Gff &record, Gff::Field field) {
     replaceSaveField(record, std::move(field));
 }
 
-std::shared_ptr<Gff> savedStructToGff(const SavedStruct &saved);
-
-Gff::Field savedFieldToGff(const SavedField &saved) {
-    switch (saved.type) {
-    case Gff::FieldType::Byte:
-        return Gff::Field::newByte(saved.label, static_cast<uint32_t>(std::get<uint64_t>(saved.value)));
-    case Gff::FieldType::Char:
-        return Gff::Field::newChar(saved.label, static_cast<int32_t>(std::get<int64_t>(saved.value)));
-    case Gff::FieldType::Word:
-        return Gff::Field::newWord(saved.label, static_cast<uint32_t>(std::get<uint64_t>(saved.value)));
-    case Gff::FieldType::Short:
-        return Gff::Field::newShort(saved.label, static_cast<int32_t>(std::get<int64_t>(saved.value)));
-    case Gff::FieldType::Dword:
-        return Gff::Field::newDword(saved.label, static_cast<uint32_t>(std::get<uint64_t>(saved.value)));
-    case Gff::FieldType::Int:
-        return Gff::Field::newInt(saved.label, static_cast<int32_t>(std::get<int64_t>(saved.value)));
-    case Gff::FieldType::Dword64:
-        return Gff::Field::newDword64(saved.label, std::get<uint64_t>(saved.value));
-    case Gff::FieldType::Int64:
-        return Gff::Field::newInt64(saved.label, std::get<int64_t>(saved.value));
-    case Gff::FieldType::Float:
-        return Gff::Field::newFloat(saved.label, static_cast<float>(std::get<double>(saved.value)));
-    case Gff::FieldType::Double:
-        return Gff::Field::newDouble(saved.label, std::get<double>(saved.value));
-    case Gff::FieldType::CExoString:
-        return Gff::Field::newCExoString(saved.label, std::get<std::string>(saved.value));
-    case Gff::FieldType::ResRef:
-        return Gff::Field::newResRef(saved.label, std::get<std::string>(saved.value));
-    case Gff::FieldType::CExoLocString: {
-        const auto &value = std::get<SavedLocString>(saved.value);
-        return Gff::Field::newCExoLocString(saved.label, value.strRef, value.text);
-    }
-    case Gff::FieldType::Void:
-        return Gff::Field::newVoid(saved.label, std::get<ByteBuffer>(saved.value));
-    case Gff::FieldType::Orientation:
-        return Gff::Field::newOrientation(saved.label, std::get<glm::quat>(saved.value));
-    case Gff::FieldType::Vector:
-        return Gff::Field::newVector(saved.label, std::get<glm::vec3>(saved.value));
-    case Gff::FieldType::StrRef:
-        return Gff::Field::newStrRef(saved.label, static_cast<int32_t>(std::get<int64_t>(saved.value)));
-    case Gff::FieldType::Struct:
-    case Gff::FieldType::List: {
-        std::vector<std::shared_ptr<Gff>> children;
-        for (const auto &child : std::get<SavedStructChildren>(saved.value)) {
-            children.push_back(savedStructToGff(*child));
-        }
-        return saved.type == Gff::FieldType::Struct
-                   ? Gff::Field::newStruct(saved.label, children.empty() ? emptyRecord(0) : children.front())
-                   : Gff::Field::newList(saved.label, std::move(children));
-    }
-    }
-    throw ValidationException("unsupported saved GFF field type");
-}
-
-std::shared_ptr<Gff> savedStructToGff(const SavedStruct &saved) {
-    auto result = emptyRecord(saved.type);
-    for (const auto &field : saved.fields) {
-        put(*result, savedFieldToGff(field));
-    }
-    return result;
-}
-
-void putUnsupported(Gff &record, const std::vector<SavedField> &fields) {
+// Writes back, unchanged, the fields of a loaded record that are not read.
+void putUnknown(Gff &record, const std::vector<Gff::Field> &fields) {
     for (const auto &field : fields) {
-        put(record, savedFieldToGff(field));
+        put(record, field.deepCopy());
     }
 }
 
@@ -200,120 +187,96 @@ std::shared_ptr<Gff> effectToGff(
     const Game *game = nullptr) {
     uint32_t expiryDay = effect.expiryDay;
     uint32_t expiryTime = effect.expiryTime;
-    if (effect.durationType() == DurationType::Temporary && effect.remainingDuration) {
-        // A Game is still needed to read the canonical clock. Mod_MinPerHour
-        // no longer enters the conversion: it only sets the day length that
-        // splits the absolute expiry into the retail day/time pair.
+    if (effect.durationType() == DurationType::Temporary && effect.remainingDuration &&
+        effect.expiryOrigin == EffectExpiryOrigin::RuntimeCountdown) {
+        // Only a pending relative lifetime is anchored here. Retained and
+        // loaded absolute deadlines already belong to the canonical clock;
+        // the conversion uses its configured day length.
         if (!game) {
             throw ValidationException("temporary effect lacks a game-time conversion context");
         }
-        uint64_t delta = static_cast<uint64_t>(std::llround(
-            std::max(0.0f, *effect.remainingDuration) * 1000.0));
-        uint64_t expiry = game->worldTimeMilliseconds() + delta;
-        uint64_t millisecondsPerDay = game->millisecondsPerWorldDay();
-        expiryDay = static_cast<uint32_t>(expiry / millisecondsPerDay);
-        expiryTime = static_cast<uint32_t>(expiry % millisecondsPerDay);
+        const uint64_t expiry = getEffectExpiryMilliseconds(game->worldTimeMilliseconds(), *effect.remainingDuration,
+                                                            game->millisecondsPerWorldDay());
+        expiryDay = game->calendarDay(expiry);
+        expiryTime = game->calendarTimeOfDay(expiry);
     } else if (!effect.hasSerializableTemporalProvenance()) {
         throw ValidationException("temporary effect lacks save-facing expiry provenance");
     }
 
-    uint16_t retailType = effect.retailType;
-    if (retailType == 0 && effect.effect) {
-        retailType = static_cast<uint16_t>(effect.effect->type());
-    }
-    auto result = Gff::Builder().type(2)
-        .field(Gff::Field::newDword64("Id", effect.id))
-        .field(Gff::Field::newWord("Type", retailType))
-        .field(Gff::Field::newWord("SubType", effect.subType))
-        .field(Gff::Field::newFloat("Duration", effect.duration))
-        .field(Gff::Field::newByte("SkipOnLoad", effect.skipOnLoad))
-        .field(Gff::Field::newDword("ExpireDay", expiryDay))
-        .field(Gff::Field::newDword("ExpireTime", expiryTime))
-        .field(Gff::Field::newDword("CreatorId", effect.creatorId))
-        .field(Gff::Field::newDword("SpellId", effect.spellId))
-        .field(Gff::Field::newInt("IsExposed", effect.exposed))
-        .field(Gff::Field::newInt("NumIntegers", static_cast<int32_t>(effect.integerParameters.size())))
-        .build();
-
-    std::vector<std::shared_ptr<Gff>> ints;
-    for (int32_t value : effect.integerParameters) {
-        ints.push_back(Gff::Builder().type(3).field(Gff::Field::newInt("Value", value)).build());
-    }
-    std::vector<std::shared_ptr<Gff>> floats;
-    for (float value : effect.floatParameters) {
-        floats.push_back(Gff::Builder().type(4).field(Gff::Field::newFloat("Value", value)).build());
-    }
-    std::vector<std::shared_ptr<Gff>> strings;
-    for (const auto &value : effect.stringParameters) {
-        strings.push_back(Gff::Builder().type(5).field(Gff::Field::newCExoString("Value", value)).build());
-    }
-    std::vector<std::shared_ptr<Gff>> objects;
-    for (uint32_t value : effect.objectParameters) {
-        objects.push_back(Gff::Builder().type(6).field(Gff::Field::newDword("Value", value)).build());
-    }
-    put(*result, Gff::Field::newList("IntList", std::move(ints)));
-    put(*result, Gff::Field::newList("FloatList", std::move(floats)));
-    put(*result, Gff::Field::newList("StringList", std::move(strings)));
-    put(*result, Gff::Field::newList("ObjectList", std::move(objects)));
-    return result;
+    auto record = effect;
+    record.expiryDay = expiryDay;
+    record.expiryTime = expiryTime;
+    return record.toGff();
 }
 
 std::shared_ptr<Gff> scriptEventToGff(const SavedScriptEvent &event) {
-    auto result = Gff::Builder().type(0x4444)
-        .field(Gff::Field::newWord("EventType", event.type)).build();
+    auto result = Gff::Builder().type(kSignalEventStructType).field(Gff::Field::newWord("EventType", event.type)).build();
     auto makeIntList = [](const std::vector<int32_t> &values) {
         std::vector<std::shared_ptr<Gff>> result;
-        for (auto value : values) result.push_back(Gff::Builder().type(0).field(Gff::Field::newInt("Parameter", value)).build());
+        for (auto value : values)
+            result.push_back(Gff::Builder().type(kScriptEventParameterStructType).field(Gff::Field::newInt("Parameter", value)).build());
         return result;
     };
     std::vector<std::shared_ptr<Gff>> floats, strings, objects;
-    for (auto value : event.floats) floats.push_back(Gff::Builder().type(0).field(Gff::Field::newFloat("Parameter", value)).build());
-    for (const auto &value : event.strings) strings.push_back(Gff::Builder().type(0).field(Gff::Field::newCExoString("Parameter", value)).build());
-    for (const auto &value : event.objects) objects.push_back(Gff::Builder().type(0).field(Gff::Field::newDword("Parameter", value.id)).build());
-    put(*result, Gff::Field::newList("IntList", makeIntList(event.integers)));
-    put(*result, Gff::Field::newList("FloatList", std::move(floats)));
-    put(*result, Gff::Field::newList("StringList", std::move(strings)));
-    put(*result, Gff::Field::newList("ObjectList", std::move(objects)));
+    for (auto value : event.floats)
+        floats.push_back(Gff::Builder().type(kScriptEventParameterStructType).field(Gff::Field::newFloat("Parameter", value)).build());
+    for (const auto &value : event.strings)
+        strings.push_back(Gff::Builder().type(kScriptEventParameterStructType).field(Gff::Field::newCExoString("Parameter", value)).build());
+    for (const auto &value : event.objects)
+        objects.push_back(Gff::Builder().type(kScriptEventParameterStructType).field(Gff::Field::newDword("Parameter", value.id)).build());
+    // Only the parameter lists that hold something are written.
+    if (!event.integers.empty()) {
+        put(*result, Gff::Field::newList("IntList", makeIntList(event.integers)));
+    }
+    if (!floats.empty()) {
+        put(*result, Gff::Field::newList("FloatList", std::move(floats)));
+    }
+    if (!strings.empty()) {
+        put(*result, Gff::Field::newList("StringList", std::move(strings)));
+    }
+    if (!objects.empty()) {
+        put(*result, Gff::Field::newList("ObjectList", std::move(objects)));
+    }
     return result;
 }
 
-std::shared_ptr<Gff> talentToGff(const SavedTalentValue &talent, const Game *game) {
-    auto result = Gff::Builder().type(3)
+std::shared_ptr<Gff> talentToGff(const SavedTalentValue &talent) {
+    return Gff::Builder()
+        .field(Gff::Field::newInt("ID", talent.id))
+        .field(Gff::Field::newInt("Type", talent.type))
         .field(Gff::Field::newByte("MultiClass", talent.multiClass))
         .field(Gff::Field::newDword("Item", talent.item.id))
+        .field(Gff::Field::newInt("ItemPropertyInde", talent.itemPropertyIndex))
         .field(Gff::Field::newByte("CasterLevel", talent.casterLevel))
         .field(Gff::Field::newByte("MetaType", talent.metaType))
         .build();
-    if (game && !game->isTSL()) {
-        put(*result, Gff::Field::newDword("ID", static_cast<uint32_t>(talent.id)));
-        put(*result, Gff::Field::newDword("Type", static_cast<uint32_t>(talent.type)));
-        put(*result, Gff::Field::newDword(
-            "ItemPropertyInde", static_cast<uint32_t>(talent.itemPropertyIndex)));
-    } else {
-        put(*result, Gff::Field::newInt("ID", talent.id));
-        put(*result, Gff::Field::newInt("Type", talent.type));
-        put(*result, Gff::Field::newInt("ItemPropertyInde", talent.itemPropertyIndex));
-    }
-    return result;
 }
 
 std::shared_ptr<Gff> situationToGff(
     const SerializedScriptSituation &situation, const Game *game = nullptr) {
-    auto result = Gff::Builder().type(0x7777)
-        .field(Gff::Field::newInt("CodeSize", situation.codeSize))
-        .field(Gff::Field::newVoid("Code", situation.code))
-        .field(Gff::Field::newDword("CRC", situation.crc))
-        .field(Gff::Field::newInt("InstructionPtr", situation.instructionPointer))
-        .field(Gff::Field::newInt("SecondaryPtr", situation.secondaryPointer))
-        .field(Gff::Field::newCExoString("Name", situation.scriptName))
-        .field(Gff::Field::newInt("StackSize", situation.stackSize))
-        .build();
-    putUnsupported(*result, situation.unsupportedFields);
+    auto result = Gff::Builder().type(0x7777).field(Gff::Field::newInt("CodeSize", situation.codeSize)).field(Gff::Field::newVoid("Code", situation.code)).field(Gff::Field::newDword("CRC", situation.crc)).field(Gff::Field::newInt("InstructionPtr", situation.instructionPointer)).field(Gff::Field::newInt("SecondaryPtr", situation.secondaryPointer)).field(Gff::Field::newCExoString("Name", situation.scriptName)).field(Gff::Field::newInt("StackSize", situation.stackSize)).build();
 
+    putUnknown(*result, situation.unknownFields);
+
+    // Each stack entry is numbered by its place, and the game-defined value
+    // of an effect, event, location or talent by its kind: 0 to 3, its stack
+    // type from 16 on.
+    static constexpr int8_t kFirstGameDefinedStackType = static_cast<int8_t>(SavedVmStackType::Effect);
     std::vector<std::shared_ptr<Gff>> values;
     for (const auto &saved : situation.stack) {
-        auto value = Gff::Builder().type(0)
-            .field(Gff::Field::newChar("Type", saved.type)).build();
+        // A value that was not read goes back as it was saved, numbered by
+        // its place.
+        if (saved.unread) {
+            auto value = saved.unread->deepCopy();
+            value->setType(static_cast<uint32_t>(values.size()));
+            values.push_back(std::move(value));
+            continue;
+        }
+        auto value = Gff::Builder().type(static_cast<uint32_t>(values.size())).field(Gff::Field::newChar("Type", saved.type)).build();
+        const auto gameDefined = [&saved](std::shared_ptr<Gff> payload) {
+            payload->setType(static_cast<uint32_t>(saved.type - kFirstGameDefinedStackType));
+            return Gff::Field::newStruct("GameDefinedStrct", std::move(payload));
+        };
         switch (static_cast<SavedVmStackType>(saved.type)) {
         case SavedVmStackType::Integer:
             put(*value, Gff::Field::newInt("Value", std::get<int32_t>(saved.payload)));
@@ -328,34 +291,29 @@ std::shared_ptr<Gff> situationToGff(
             put(*value, Gff::Field::newDword("Value", std::get<SavedObjectReference>(saved.payload).id));
             break;
         case SavedVmStackType::Effect:
-            put(*value, Gff::Field::newStruct("GameDefinedStrct", effectToGff(std::get<EffectInstance>(saved.payload), game)));
+            put(*value, gameDefined(effectToGff(std::get<EffectInstance>(saved.payload), game)));
             break;
         case SavedVmStackType::Event:
-            put(*value, Gff::Field::newStruct("GameDefinedStrct", scriptEventToGff(std::get<SavedScriptEvent>(saved.payload))));
+            put(*value, gameDefined(scriptEventToGff(std::get<SavedScriptEvent>(saved.payload))));
             break;
         case SavedVmStackType::Location: {
             const auto &location = std::get<SavedLocationValue>(saved.payload);
-            auto payload = Gff::Builder().type(0)
-                .field(Gff::Field::newFloat("PositionX", location.position.x))
-                .field(Gff::Field::newFloat("PositionY", location.position.y))
-                .field(Gff::Field::newFloat("PositionZ", location.position.z))
-                .field(Gff::Field::newFloat("OrientationX", location.orientation.x))
-                .field(Gff::Field::newFloat("OrientationY", location.orientation.y))
-                .field(Gff::Field::newFloat("OrientationZ", location.orientation.z)).build();
-            put(*value, Gff::Field::newStruct("GameDefinedStrct", std::move(payload)));
+            auto payload = Gff::Builder()
+                               .field(Gff::Field::newFloat("PositionX", location.position.x))
+                               .field(Gff::Field::newFloat("PositionY", location.position.y))
+                               .field(Gff::Field::newFloat("PositionZ", location.position.z))
+                               .field(Gff::Field::newFloat("OrientationX", location.orientation.x))
+                               .field(Gff::Field::newFloat("OrientationY", location.orientation.y))
+                               .field(Gff::Field::newFloat("OrientationZ", location.orientation.z))
+                               .build();
+            put(*value, gameDefined(std::move(payload)));
             break;
         }
         case SavedVmStackType::Talent:
-            put(*value, Gff::Field::newStruct(
-                "GameDefinedStrct", talentToGff(std::get<SavedTalentValue>(saved.payload), game)));
+            put(*value, gameDefined(talentToGff(std::get<SavedTalentValue>(saved.payload))));
             break;
         default:
-            if (auto unsupported = std::get_if<UnsupportedSavedPayload>(&saved.payload)) {
-                value = savedStructToGff(unsupported->data);
-            } else {
-                throw ValidationException("unsupported live VM stack value");
-            }
-            break;
+            throw ValidationException("unsupported live VM stack value");
         }
         values.push_back(std::move(value));
     }
@@ -370,81 +328,93 @@ std::shared_ptr<Gff> situationToGff(
 
 std::shared_ptr<Gff> actionToGff(
     const SavedActionRecord &action, const Game *game = nullptr) {
-    auto result = Gff::Builder().type(0)
-        .field(Gff::Field::newDword("ActionId", action.actionId))
-        .field(Gff::Field::newWord("GroupActionId", action.groupActionId))
-        .field(Gff::Field::newWord("NumParams", static_cast<uint16_t>(action.parameters.size())))
-        .build();
-    putUnsupported(*result, action.unsupportedFields);
+    auto result = Gff::Builder().type(0).field(Gff::Field::newDword("ActionId", action.actionId)).field(Gff::Field::newWord("GroupActionId", static_cast<uint16_t>(action.groupActionId))).field(Gff::Field::newWord("NumParams", static_cast<uint16_t>(action.parameters.size()))).build();
+    if (action.cast) {
+        put(*result, Gff::Field::newStruct("CastState", action.cast->toGff()));
+    }
+    if (action.scheduled) {
+        put(*result, Gff::Field::newByte("Scheduled", 1));
+    }
+    if (action.round) {
+        put(*result, Gff::Field::newStruct("RoundState", action.round->toGff()));
+    }
+    if (action.physical) {
+        put(*result, Gff::Field::newStruct("PhysicalState", action.physical->toGff()));
+    }
+    putUnknown(*result, action.unknownFields);
     std::vector<std::shared_ptr<Gff>> parameters;
     for (const auto &parameter : action.parameters) {
+        // A parameter that was not read goes back as it was saved.
+        if (parameter.unread) {
+            parameters.push_back(parameter.unread->deepCopy());
+            continue;
+        }
+        // A parameter read as another type is saved again with its own.
+        const auto savedType = parameter.savedType.value_or(parameter.type);
         auto record = Gff::Builder().type(1)
-            .field(Gff::Field::newDword("Type", parameter.type)).build();
+            .field(Gff::Field::newDword("Type", savedType)).build();
         if (auto value = std::get_if<int32_t>(&parameter.payload)) put(*record, Gff::Field::newInt("Value", *value));
         else if (auto value = std::get_if<float>(&parameter.payload)) put(*record, Gff::Field::newFloat("Value", *value));
+        else if (auto value = std::get_if<SavedObjectReference>(&parameter.payload); value && savedType == static_cast<uint32_t>(SavedActionParameterType::Integer))
+            put(*record, Gff::Field::newInt("Value", static_cast<int32_t>(value->id)));
         else if (auto value = std::get_if<SavedObjectReference>(&parameter.payload)) put(*record, Gff::Field::newDword("Value", value->id));
         else if (auto value = std::get_if<std::string>(&parameter.payload)) put(*record, Gff::Field::newCExoString("Value", *value));
-        else if (auto value = std::get_if<SerializedScriptSituation>(&parameter.payload)) put(*record, Gff::Field::newStruct("Value", situationToGff(*value, game)));
-        else if (auto value = std::get_if<UnsupportedSavedPayload>(&parameter.payload)) record = savedStructToGff(value->data);
+        else if (auto value = std::get_if<SerializedScriptSituation>(&parameter.payload)) {
+            auto situation = situationToGff(*value, game);
+            situation->setType(kActionSituationStructType);
+            put(*record, Gff::Field::newStruct("Value", std::move(situation)));
+        }
         parameters.push_back(std::move(record));
     }
-    put(*result, Gff::Field::newList("Paramaters", std::move(parameters)));
+    // An action without parameters has no parameter list.
+    if (!parameters.empty()) {
+        put(*result, Gff::Field::newList("Paramaters", std::move(parameters)));
+    }
     return result;
 }
 
 std::shared_ptr<Gff> eventToGff(
     const SavedEventRecord &event, const Game *game = nullptr) {
-    auto result = Gff::Builder().type(0xabcd)
-        .field(Gff::Field::newDword("Day", event.day))
-        .field(Gff::Field::newDword("Time", event.time))
-        .field(Gff::Field::newDword("ObjectId", event.object.id))
-        .field(Gff::Field::newDword("CallerId", event.caller.id))
-        .field(Gff::Field::newDword("EventId", event.eventId)).build();
-    putUnsupported(*result, event.unsupportedFields);
+    auto result = Gff::Builder().type(0xabcd).field(Gff::Field::newDword("Day", event.day)).field(Gff::Field::newDword("Time", event.time)).field(Gff::Field::newDword("ObjectId", event.object.id)).field(Gff::Field::newDword("CallerId", event.caller.id)).field(Gff::Field::newDword("EventId", event.eventId)).build();
+    putUnknown(*result, event.unknownFields);
     std::shared_ptr<Gff> data;
-    if (auto value = std::get_if<UnsupportedSavedPayload>(&event.payload)) data = savedStructToGff(value->data);
-    else if (auto value = std::get_if<SerializedScriptSituation>(&event.payload)) data = situationToGff(*value, game);
-    else if (auto value = std::get_if<EffectInstance>(&event.payload)) data = effectToGff(*value, game);
-    else if (auto value = std::get_if<SavedBytePayload>(&event.payload)) data = Gff::Builder().type(0x9999).field(Gff::Field::newByte("Value", value->value)).build();
-    else if (auto value = std::get_if<SavedIntPayload>(&event.payload)) data = Gff::Builder().type(0x3333).field(Gff::Field::newInt("Value", value->value)).build();
-    else if (auto value = std::get_if<SavedScriptEvent>(&event.payload)) data = scriptEventToGff(*value);
-    else if (auto value = std::get_if<SavedBodyBag>(&event.payload)) data = Gff::Builder().type(0x5555)
-        .field(Gff::Field::newDword("BodyBagId", value->object.id))
-        .field(Gff::Field::newFloat("PositionX", value->position.x))
-        .field(Gff::Field::newFloat("PositionY", value->position.y))
-        .field(Gff::Field::newFloat("PositionZ", value->position.z)).build();
-    else if (auto value = std::get_if<SavedBroadcastAoo>(&event.payload)) data = Gff::Builder().type(0x3333)
+    if (event.unreadData) {
+        data = event.unreadData->deepCopy();
+    } else if (auto value = std::get_if<SerializedScriptSituation>(&event.payload)) {
+        data = situationToGff(*value, game);
+    } else if (auto value = std::get_if<EffectInstance>(&event.payload)) {
+        data = value->toGff();
+        data->setType(kEffectEventStructType);
+    } else if (auto value = std::get_if<SavedBytePayload>(&event.payload))
+        data = Gff::Builder().type(0x9999).field(Gff::Field::newByte("Value", value->value)).build();
+    else if (auto value = std::get_if<SavedIntPayload>(&event.payload)) {
+        const bool rumble = event.eventId == static_cast<uint32_t>(SavedEventType::ControllerRumble);
+        data = Gff::Builder().type(rumble ? kControllerRumbleEventStructType : 0x3333).field(Gff::Field::newInt("Value", value->value)).build();
+    } else if (auto value = std::get_if<SavedScriptEvent>(&event.payload)) {
+        data = scriptEventToGff(*value);
+        switch (static_cast<SavedEventType>(event.eventId)) {
+        case SavedEventType::SummonCreature:
+            data->setType(kSummonCreatureEventStructType);
+            break;
+        case SavedEventType::AreaTransition:
+            data->setType(kAreaTransitionEventStructType);
+            break;
+        default:
+            break;
+        }
+    } else if (auto value = std::get_if<SavedBodyBag>(&event.payload))
+        data = Gff::Builder().type(0x5555).field(Gff::Field::newDword("BodyBagId", value->object.id)).field(Gff::Field::newFloat("PositionX", value->position.x)).field(Gff::Field::newFloat("PositionY", value->position.y)).field(Gff::Field::newFloat("PositionZ", value->position.z)).build();
+    else if (auto value = std::get_if<SavedAttackOfOpportunity>(&event.payload)) data = Gff::Builder().type(0x3333)
         .field(Gff::Field::newDword("Value", value->target.id)).build();
     else if (auto value = std::get_if<SavedCombatAttack>(&event.payload)) {
-        data = savedStructToGff(value->data);
-        put(*data, Gff::Field::newDword(
-                       "ReactObject", value->reactionObject.id));
-        put(*data, Gff::Field::newDword("AmmoItem", value->ammoItem.id));
-    } else if (auto value = std::get_if<SavedFeedbackMessage>(&event.payload)) {
-        data = savedStructToGff(value->data);
-        auto objects = data->getList("ObjectIDList");
-        if (objects.size() != value->objects.size()) {
-            throw ValidationException(
-                "feedback message object-reference shadow changed shape");
-        }
-        for (size_t index = 0; index < objects.size(); ++index) {
-            put(*objects[index], Gff::Field::newDword(
-                                     "ObjectValue", value->objects[index].id));
-        }
-        put(*data, Gff::Field::newList(
-                       "ObjectIDList", std::move(objects)));
+        data = value->toGff();
+    } else if (auto value = std::get_if<CombatFeedbackMessage>(&event.payload)) {
+        data = value->toGff(event.object.id, event.caller.id);
+    } else if (auto value = std::get_if<SavedWeaponImpact>(&event.payload)) {
+        data = value->toGff();
+    } else if (auto value = std::get_if<SavedSpellImpact>(&event.payload)) {
+        data = value->toGff();
     }
-    else if (auto value = std::get_if<SavedSpellImpact>(&event.payload)) data = Gff::Builder().type(0x6666)
-        .field(Gff::Field::newInt("SpellId", value->spellId))
-        .field(Gff::Field::newDword("CasterId", value->caster.id))
-        .field(Gff::Field::newDword("TargetId", value->target.id))
-        .field(Gff::Field::newDword("AreaId", value->area.id))
-        .field(Gff::Field::newDword("ItemId", value->item.id))
-        .field(Gff::Field::newCExoString("Script", value->script))
-        .field(Gff::Field::newFloat("TargetPosX", value->targetPosition.x))
-        .field(Gff::Field::newFloat("TargetPosY", value->targetPosition.y))
-        .field(Gff::Field::newFloat("TargetPosZ", value->targetPosition.z))
-        .field(Gff::Field::newInt("FinalForceCost", value->finalForceCost)).build();
     if (data) put(*result, Gff::Field::newStruct("EventData", std::move(data)));
     return result;
 }
@@ -493,7 +463,7 @@ void ModuleObjectIdContext::retainObject(
     }
     uint32_t id = identity->id;
     if (partyIdentity && id >= kSavedRuntimeInvalidObjectId) {
-        if (id > 0x7fffffffu || !_reservedPartyIds.insert(id).second) {
+        if (id > kSavedRuntimeMaxCharacterObjectId || !_characterIds.insert(id).second) {
             throw ValidationException(
                 "saved party creature uses an invalid or duplicate reserved ID");
         }
@@ -514,8 +484,8 @@ void ModuleObjectIdContext::allocateObject(
     if (_objectIds.count(&object) != 0) return;
     const uint32_t preferred = object.id();
     if (partyIdentity && preferred > kSavedRuntimeInvalidObjectId &&
-        preferred <= 0x7fffffffu &&
-        _reservedPartyIds.insert(preferred).second) {
+        preferred <= kSavedRuntimeMaxCharacterObjectId &&
+        _characterIds.insert(preferred).second) {
         _objectIds.emplace(&object, preferred);
         return;
     }
@@ -562,12 +532,67 @@ uint32_t ModuleObjectIdContext::nextId(uint32_t retainedCursor) const {
     return next;
 }
 
+uint32_t ModuleObjectIdContext::nextCharacterId(uint32_t retainedCursor) const {
+    // The character cursor descends: it stays below every character identity
+    // held by the graph, as placing a saved character lowers it on load.
+    if (_characterIds.empty()) {
+        return retainedCursor;
+    }
+    return std::min(retainedCursor, *_characterIds.begin() - 1);
+}
+
+std::vector<std::shared_ptr<Creature>>
+ModuleSnapshotBuilder::rosterRepresentations(const Module &module) const {
+    std::vector<std::shared_ptr<Creature>> result;
+    auto modulePlayer = _game._party.player();
+    for (const auto &object : _game._party.runtimeObjects()) {
+        auto creature = std::dynamic_pointer_cast<Creature>(object);
+        if (!creature || creature == modulePlayer) {
+            continue;
+        }
+        // A creature already written as a record owns its own identity there.
+        const auto limbo = std::find(
+            module._limboCreatures.begin(), module._limboCreatures.end(), creature);
+        if (limbo != module._limboCreatures.end()) {
+            continue;
+        }
+        // A representation the Area still writes as a record - an inactive
+        // bound puppet, for one - owns its identity there. Only the ones the
+        // record lists leave out need the graph to name them.
+        if (!_game._party.isRetainedRuntimeRepresentation(*creature)) {
+            continue;
+        }
+        const bool roster = _game._party.rosterIdentity(*creature).has_value();
+        const bool canonicalPlayer = creature == _game._party.actualPlayer();
+        if (!roster && !canonicalPlayer) {
+            continue;
+        }
+        result.push_back(std::move(creature));
+    }
+    return result;
+}
+
+void ModuleSnapshotBuilder::putPartyIdentity(
+    Gff &record, const Creature &creature) const {
+    auto identity = _game._party.rosterIdentity(creature);
+    if (!identity && &creature != _game._party.actualPlayer().get()) {
+        return;
+    }
+    const uint32_t kind =
+        !identity ? kSavedPartyIdentityCanonicalPlayer
+                  : identity->kind == RosterKind::Puppet
+                        ? kSavedPartyIdentityPuppet
+                        : kSavedPartyIdentityNpc;
+    put(record, Gff::Field::newDword("PartyIdKind", kind));
+    put(record, Gff::Field::newInt("PartyIdSlot", identity ? identity->slot : -1));
+}
+
 ModuleObjectIdContext ModuleSnapshotBuilder::buildObjectIdContext(
     const Module &module, const Area &area) const {
     ModuleObjectIdContext ids(
         SerializedIdentityContext::moduleGraph(_saveGroup));
-    // Retail creates the structural Module before loading the owned IFO/GIT
-    // graph. Slot 0 is consequently a contextual reference target, not an
+    // A load creates the structural Module before the owned IFO/GIT graph.
+    // Slot 0 is consequently a contextual reference target, not an
     // ObjectId persisted by an owned Module record.
     ids.assignContextObject(module, kSavedRuntimeModuleObjectId);
     std::vector<std::pair<const Object *, bool>> objects;
@@ -627,6 +652,18 @@ ModuleObjectIdContext ModuleSnapshotBuilder::buildObjectIdContext(
         if (!creature) continue;
         addObject(*creature, true);
         addCreatureItems(*creature, true);
+    }
+    // A roster-bound companion or puppet, and the canonical player while a
+    // companion is controlled, keep their runtime representation across the
+    // save without being Area or limbo records: the roster record holds them.
+    // They still need an identity in this graph. Without one, every saved
+    // value that names them - a VM object on a delayed command's stack, an
+    // action parameter, an Effect creator, a timed event's target - has
+    // nothing to point at and is written as the invalid object. The identity
+    // is written beside the roster slot it belongs to, so the slot claims the
+    // same identity when its representation is rebuilt.
+    for (const auto &object : rosterRepresentations(module)) {
+        addObject(*object, true);
     }
     // Reserve every identity already authoritative in this exact destination
     // graph before importing anything. Detached/local numbers never enter the
@@ -707,7 +744,7 @@ std::optional<SerializedScriptSituation> exportScriptSituation(
         case script::VariableType::Location: {
             auto location = std::dynamic_pointer_cast<Location>(value.engineType);
             if (!value.engineType) {
-                // Retail K1 normalizes an uninitialized VM location to a
+                // K1 normalizes an uninitialized VM location to a
                 // discriminator-18 structure whose six components are zero.
                 saved.type = static_cast<int8_t>(SavedVmStackType::Location);
                 saved.payload = SavedLocationValue {};
@@ -731,11 +768,12 @@ std::optional<SerializedScriptSituation> exportScriptSituation(
             saved.payload = SavedTalentValue {
                 talent->value(),
                 static_cast<int32_t>(talent->type()),
-                talent->multiClass(),
+                // The saved talent keeps its class, caster level and meta type as bytes.
+                static_cast<uint8_t>(talent->castingClass()),
                 SavedObjectReference::fromRuntimeId(talent->item()),
                 talent->itemPropertyIndex(),
-                talent->casterLevel(),
-                talent->metaType()};
+                static_cast<uint8_t>(talent->casterLevel()),
+                static_cast<uint8_t>(talent->metaType())};
             break;
         }
         default:
@@ -806,13 +844,28 @@ void ModuleSnapshotBuilder::writeObjectState(
     } else {
         removeSaveField(record, "ObjectId");
     }
-    put(record, Gff::Field::newCExoString("Tag", object._tag));
+    // The data's spelling, so that GetTag keeps it after a load (Object::deserialize lowers tag() again).
+    put(record, Gff::Field::newCExoString("Tag", object.scriptTag()));
     if (!object._blueprintResRef.empty()) {
         put(record, Gff::Field::newResRef("TemplateResRef", object._blueprintResRef));
     }
     put(record, Gff::Field::newByte("Commandable", object._commandable));
     put(record, Gff::Field::newByte("Min1HP", object._minOneHP));
-    put(record, Gff::Field::newByte("Plot", object._plot));
+    // Only creatures, items, doors and placeables record their plot flag; no
+    // other record carries one. An input-only Invulnerable value is removed
+    // from the resource shadow so it cannot override Plot on the next load.
+    switch (object._type) {
+    case ObjectType::Creature:
+    case ObjectType::Item:
+    case ObjectType::Door:
+    case ObjectType::Placeable:
+        put(record, Gff::Field::newByte("Plot", object._plot));
+        break;
+    default:
+        removeSaveField(record, "Plot");
+        break;
+    }
+    removeSaveField(record, "Invulnerable");
     put(record, Gff::Field::newStruct("SWVarTable", writeLocals(object)));
 
     std::vector<std::shared_ptr<Gff>> effects;
@@ -836,6 +889,14 @@ void ModuleSnapshotBuilder::writeObjectState(
         actions.push_back(actionToGff(action, &_game));
     }
     put(record, Gff::Field::newList("ActionList", std::move(actions)));
+
+    writeCombatRound(record, object, ids);
+
+    if (auto spell = object._spellScriptContext.save([&](const Object &referenced) {
+            return ids.contains(referenced) ? ids.objectId(referenced) : kSavedRuntimeInvalidObjectId;
+        })) {
+        put(record, Gff::Field::newStruct("SpellContext", std::move(spell)));
+    }
 
     static const std::array<std::string, 8> references {
         "AreaId", "CreatorId", "LastAttacker",
@@ -884,10 +945,67 @@ void ModuleSnapshotBuilder::writeObjectState(
     }
 }
 
+void ModuleSnapshotBuilder::writeCombatRound(
+    Gff &record, const Object &object, const ModuleObjectIdContext &ids) const {
+    auto scheduled = _game.combat().saveScheduled(object);
+    const auto creature = Creature::asCreature(object);
+    const bool weaponIneffectiveReported = creature && creature->get().weaponIneffectiveReported();
+    const bool roundMaster = creature && creature->get().roundMaster();
+    // The hold an engagement put on a creature owning no round is its round's pause.
+    const auto hold = _game.combat().savedOwnerHold(object);
+    const float scheduledTime = _game.combat().scheduledTime(object);
+    // The creature's rounds that no queued command carries are kept here.
+    auto rounds = _game.combat().saveRounds(object);
+    if (scheduled.empty() && !weaponIneffectiveReported && !roundMaster && !hold && scheduledTime == 0.0f && rounds.empty()) {
+        removeSaveField(record, "CombatRoundData");
+        return;
+    }
+    std::vector<std::shared_ptr<Gff>> entries;
+    for (auto &action : scheduled) {
+        auto entry = Gff::Builder().type(kScheduledActionStructType).field(Gff::Field::newInt("ActionTimer", action.timer)).field(Gff::Field::newWord("Animation", action.animation)).field(Gff::Field::newInt("AnimationTime", action.animationTime)).field(Gff::Field::newInt("NumAttacks", action.numAttacks)).field(Gff::Field::newByte("ActionType", action.type)).field(Gff::Field::newDword("Target", serializedReferenceId(action.target, ids))).field(Gff::Field::newByte("Retargettable", action.retargettable)).field(Gff::Field::newDword("InventorySlot", action.inventorySlot)).field(Gff::Field::newDword("TargetRepository", serializedReferenceId(action.repository, ids))).field(Gff::Field::newByte("Applied", action.applied)).field(Gff::Field::newFloat("PauseRemaining", action.remainingPause)).build();
+        if (action.command) {
+            normalizeActionReferences(*action.command, ids);
+            put(*entry, Gff::Field::newStruct("Command", actionToGff(*action.command, &_game)));
+        }
+        entries.push_back(std::move(entry));
+    }
+    const auto holder = hold ? hold->pausedBy : nullptr;
+    auto round = Gff::Builder().type(kCombatRoundStructType).field(Gff::Field::newInt("Timer", static_cast<int>(std::lround(scheduledTime * 1000.0f)))).field(Gff::Field::newList("SchedActionList", std::move(entries))).build();
+    if (creature) {
+        put(*round, Gff::Field::newByte("WeaponSucks", weaponIneffectiveReported ? 1 : 0));
+        put(*round, Gff::Field::newInt("Master", roundMaster ? 1 : 0));
+    }
+    put(*round, Gff::Field::newByte("RoundPaused", hold ? 1 : 0));
+    put(*round, Gff::Field::newDword("RoundPausedBy",
+                                     holder && ids.contains(*holder) ? ids.objectId(*holder) : kSavedRuntimeInvalidObjectId));
+    put(*round, Gff::Field::newInt("PauseTimer", hold ? static_cast<int>(std::lround(hold->remaining * 1000.0f)) : 0));
+    put(*round, Gff::Field::newByte("InfinitePause", hold && hold->openEnded ? 1 : 0));
+    std::vector<std::shared_ptr<Gff>> roundEntries;
+    for (auto &saved : rounds) {
+        saved.clock.pauseOwner.id = serializedReferenceId(saved.clock.pauseOwner, ids);
+        saved.clock.master.id = serializedReferenceId(saved.clock.master, ids);
+        saved.clock.engaged.id = serializedReferenceId(saved.clock.engaged, ids);
+        saved.target.id = serializedReferenceId(saved.target, ids);
+        auto entry = saved.clock.toGff();
+        put(*entry, Gff::Field::newByte("SpellCastRound", saved.spellRound ? 1 : 0));
+        put(*entry, Gff::Field::newDword("RoundTarget", saved.target.id));
+        if (saved.command) {
+            normalizeActionReferences(*saved.command, ids);
+            put(*entry, Gff::Field::newStruct("Command", actionToGff(*saved.command, &_game)));
+        }
+        roundEntries.push_back(std::move(entry));
+    }
+    put(*round, Gff::Field::newList("RoundList", std::move(roundEntries)));
+    put(record, Gff::Field::newStruct("CombatRoundData", std::move(round)));
+}
+
 uint32_t ModuleSnapshotBuilder::serializedReferenceId(
     const SavedObjectReference &reference,
     const ModuleObjectIdContext &ids) const {
     if (reference.isInvalid()) return kSavedRuntimeInvalidObjectId;
+    if (reference.isRawValue()) {
+        return reference.id;
+    }
     auto bound = reference.boundObject();
     if (bound) {
         return ids.contains(*bound)
@@ -940,7 +1058,7 @@ void ModuleSnapshotBuilder::normalizeSituationReferences(
     for (auto &value : situation.stack) {
         std::visit(
             Overloaded {
-                [](UnsupportedSavedPayload &) {},
+                [](std::monostate &) {},
                 [](int32_t &) {},
                 [](float &) {},
                 [](std::string &) {},
@@ -967,11 +1085,30 @@ void ModuleSnapshotBuilder::normalizeSituationReferences(
 void ModuleSnapshotBuilder::normalizeActionReferences(
     SavedActionRecord &action,
     const ModuleObjectIdContext &ids) const {
+    if (action.round) {
+        action.round->pauseOwner.id = serializedReferenceId(action.round->pauseOwner, ids);
+        action.round->master.id = serializedReferenceId(action.round->master, ids);
+        action.round->engaged.id = serializedReferenceId(action.round->engaged, ids);
+    }
+    if (action.physical) {
+        for (auto &source : action.physical->sources) {
+            source.id = serializedReferenceId(source, ids);
+        }
+        for (auto &list : action.physical->targetEffects)
+            for (auto &effect : list) {
+                effect = normalizeEffectReferences(std::move(effect), ids);
+            }
+        for (auto &history : action.physical->histories) {
+            history.reactionObject.id = serializedReferenceId(history.reactionObject, ids);
+            history.ammoItem.id = serializedReferenceId(history.ammoItem, ids);
+        }
+        if (auto &record = action.physical->roundRecord) {
+            record->reactionObject.id = serializedReferenceId(record->reactionObject, ids);
+            record->ammoItem.id = serializedReferenceId(record->ammoItem, ids);
+        }
+    }
     for (size_t index = 0; index < action.parameters.size(); ++index) {
         auto &parameter = action.parameters[index];
-        // Retail stores PlayAnimation's animation identifier in its generic
-        // type-3/DWORD slot. It is not an object reference.
-        if (action.actionId == 6 && index == 0) continue;
         if (auto reference = std::get_if<SavedObjectReference>(&parameter.payload)) {
             reference->id = serializedReferenceId(*reference, ids);
         } else if (auto situation = std::get_if<SerializedScriptSituation>(&parameter.payload)) {
@@ -989,6 +1126,8 @@ void ModuleSnapshotBuilder::normalizeEventReferences(
         normalizeSituationReferences(*situation, ids);
     } else if (auto effect = std::get_if<EffectInstance>(&event.payload)) {
         *effect = normalizeEffectReferences(std::move(*effect), ids);
+    } else if (auto hit = std::get_if<SavedWeaponImpact>(&event.payload)) {
+        hit->source.id = serializedReferenceId(hit->source, ids);
     } else if (auto spell = std::get_if<SavedSpellImpact>(&event.payload)) {
         spell->caster.id = serializedReferenceId(spell->caster, ids);
         spell->target.id = serializedReferenceId(spell->target, ids);
@@ -1000,72 +1139,12 @@ void ModuleSnapshotBuilder::normalizeEventReferences(
         }
     } else if (auto bag = std::get_if<SavedBodyBag>(&event.payload)) {
         bag->object.id = serializedReferenceId(bag->object, ids);
-    } else if (auto broadcast = std::get_if<SavedBroadcastAoo>(&event.payload)) {
-        broadcast->target.id = serializedReferenceId(broadcast->target, ids);
+    } else if (auto opportunity = std::get_if<SavedAttackOfOpportunity>(&event.payload)) {
+        opportunity->target.id = serializedReferenceId(opportunity->target, ids);
     } else if (auto combat = std::get_if<SavedCombatAttack>(&event.payload)) {
         combat->reactionObject.id = serializedReferenceId(
             combat->reactionObject, ids);
         combat->ammoItem.id = serializedReferenceId(combat->ammoItem, ids);
-    } else if (auto feedback = std::get_if<SavedFeedbackMessage>(&event.payload)) {
-        for (auto &reference : feedback->objects) {
-            reference.id = serializedReferenceId(reference, ids);
-        }
-    }
-}
-
-void ModuleSnapshotBuilder::appendRuntimeDelayedEvents(
-    std::vector<SavedEventRecord> &events,
-    const Object &owner,
-    const ModuleObjectIdContext &ids) const {
-    for (size_t index = 0; index < owner._delayed.size(); ++index) {
-        const auto &delayed = owner._delayed[index];
-        if (!delayed.action || delayed.action->isCompleted() ||
-            delayed.action->isCancelled()) {
-            continue;
-        }
-
-        auto savedAction = delayed.action->saveFacingState();
-        if (!savedAction || savedAction->actionId != 37 ||
-            savedAction->parameters.size() != 1) {
-            std::ostringstream message;
-            message << "live delayed action has no retail timed-event representation"
-                    << ": ownerId=" << owner.id()
-                    << " ownerType=" << static_cast<int>(owner.type())
-                    << " ownerTag=\"" << owner.tag() << '"'
-                    << " delayedIndex=" << index
-                    << " actionType=" << static_cast<int>(delayed.action->type());
-            throw ValidationException(message.str());
-        }
-        auto situation = std::get_if<SerializedScriptSituation>(
-            &savedAction->parameters.front().payload);
-        if (!situation) {
-            throw ValidationException(
-                "live delayed DoCommand action lacks a script situation"
-                ": ownerId=" + std::to_string(owner.id()) +
-                " delayedIndex=" + std::to_string(index));
-        }
-
-        // Object::_delayed counts stable-frame simulation seconds and the
-        // canonical clock counts world milliseconds, so the two share a unit.
-        // EventQueue stores an absolute timestamp as a day/time pair, split
-        // here at the serialization boundary. Snapshotting reads but never
-        // resets the live Timer.
-        const double remainingSeconds = delayed.timer
-                                            ? std::max(0.0f, delayed.timer->remaining())
-                                            : 0.0f;
-        const uint64_t absolute = _game._worldTimeMilliseconds +
-            static_cast<uint64_t>(std::floor(remainingSeconds * 1000.0));
-        const uint64_t millisecondsPerDay = _game.millisecondsPerWorldDay();
-
-        SavedEventRecord event;
-        event.day = static_cast<uint32_t>(absolute / millisecondsPerDay);
-        event.time = static_cast<uint32_t>(absolute % millisecondsPerDay);
-        event.object = SavedObjectReference::fromRuntimeId(owner.id());
-        event.caller = SavedObjectReference::fromRuntimeId(owner.id());
-        event.eventId = static_cast<uint32_t>(SavedEventType::Timed);
-        event.payload = *situation;
-        normalizeEventReferences(event, ids);
-        events.push_back(std::move(event));
     }
 }
 
@@ -1088,42 +1167,86 @@ std::shared_ptr<Gff> ModuleSnapshotBuilder::writeItem(
         removeSaveField(*result, "ObjectId");
     }
     put(*result, Gff::Field::newInt("BaseItem", item._baseItem));
+    put(*result, Gff::Field::newCExoLocString("LocalizedName", item._localizedName.id(), item._localizedName.str()));
+    put(*result, Gff::Field::newCExoLocString("Description", item._description.id(), item._description.str()));
+    put(*result, Gff::Field::newCExoLocString("DescIdentified", item._descIdentified.id(), item._descIdentified.str()));
     put(*result, Gff::Field::newByte("Charges", item._charges));
-    put(*result, Gff::Field::newDword("Cost", item._cost));
+    put(*result, Gff::Field::newByte("MaxCharges", item._maxCharges));
+    put(*result, Gff::Field::newDword("Cost", item.cost(_game.baseItemCostMultiplier(item.baseItemType()))));
     put(*result, Gff::Field::newDword("AddCost", item._addCost));
     put(*result, Gff::Field::newByte("Stolen", item._stolen));
     put(*result, Gff::Field::newWord("StackSize", item._stackSize));
+    // Upgrades holds the installed rows 0 to 31, a bit each; a row past them
+    // is listed in UpgradeRows, which a record has only when such a row is
+    // installed.
+    uint32_t recordedUpgrades = 0;
+    std::vector<std::shared_ptr<Gff>> upgradeRows;
+    for (int row = 0; row < Item::kUpgradeRowCount; ++row) {
+        if (!item._upgrades.test(static_cast<size_t>(row))) {
+            continue;
+        }
+        if (row < Item::kRecordedUpgradeBits) {
+            recordedUpgrades |= uint32_t {1} << row;
+        } else {
+            upgradeRows.push_back(Gff::Builder().type(0).field(Gff::Field::newInt("Row", row)).build());
+        }
+    }
+    put(*result, Gff::Field::newDword("Upgrades", recordedUpgrades));
+    if (upgradeRows.empty()) {
+        removeSaveField(*result, "UpgradeRows");
+    } else {
+        put(*result, Gff::Field::newList("UpgradeRows", std::move(upgradeRows)));
+    }
+    if (_game.isTSL()) {
+        put(*result, Gff::Field::newByte("UpgradeLevel", static_cast<uint8_t>(item._upgradeLevel)));
+        // Every slot is saved, an empty one as kSavedEmptyUpgradeSlot, so an
+        // upgrade of upgrade.2da row 0 comes back from a save as well.
+        for (size_t slot = 0; slot < item._upgradeSlots.size(); ++slot) {
+            const int row = item._upgradeSlots[slot].value_or(Item::kSavedEmptyUpgradeSlot);
+            put(*result, Gff::Field::newInt("UpgradeSlot" + std::to_string(slot), row));
+        }
+    }
     put(*result, Gff::Field::newByte("Identified", item._identified));
     put(*result, Gff::Field::newByte("ModelVariation", item._modelVariation));
-    put(*result, Gff::Field::newByte("BodyVariation", item._bodyVariation));
-    put(*result, Gff::Field::newByte("TextureVar", item._textureVariation));
+    // Only an item drawn as its wearer's body model records its body and
+    // texture variations.
+    if (item.isBodyModel()) {
+        put(*result, Gff::Field::newByte("BodyVariation", item._bodyVariation));
+        put(*result, Gff::Field::newByte("TextureVar", item._textureVariation));
+    } else {
+        removeSaveField(*result, "BodyVariation");
+        removeSaveField(*result, "TextureVar");
+    }
     put(*result, Gff::Field::newByte("Dropable", item._dropable));
+    put(*result, Gff::Field::newByte("Pickpocketable", item._pickpocketable));
+    put(*result, Gff::Field::newByte("NonEquippable", item._nonEquippable));
+    put(*result, Gff::Field::newByte("NewItem", item._newlyAcquired));
     std::vector<std::shared_ptr<Gff>> properties;
     for (const auto &property : item._properties) {
-        auto entry = Gff::Builder().type(0);
-        entry.field(Gff::Field::newByte("ChanceAppear", property.chanceAppear))
+        Gff::Builder record;
+        record.type(0)
+            .field(Gff::Field::newByte("ChanceAppear", property.chanceAppear))
             .field(Gff::Field::newByte("CostTable", property.costTable))
             .field(Gff::Field::newWord("CostValue", property.costValue))
             .field(Gff::Field::newByte("Param1", property.paramTable))
             .field(Gff::Field::newByte("Param1Value", property.paramValue))
             .field(Gff::Field::newWord("PropertyName", property.propertyName))
-            .field(Gff::Field::newWord("Subtype", property.subtype));
-        // 255 marks a base property; row 0 is a real upgrade.
-        entry.field(Gff::Field::newByte("UpgradeType", property.upgradeType));
-        properties.push_back(entry.build());
+            .field(Gff::Field::newWord("Subtype", property.subtype))
+            .field(Gff::Field::newByte("UpgradeType", property.upgradeType))
+            .field(Gff::Field::newByte("UsesPerDay", property.usesPerDay.value_or(Item::PropertyEntry::kUnrecordedUsesPerDay)))
+            .field(Gff::Field::newByte("Useable", property.usable))
+            .field(Gff::Field::newDword("UsedDay", property.usedDay))
+            .field(Gff::Field::newDword("UsedTime", property.usedTime));
+        if (_game.isTSL()) {
+            record.field(Gff::Field::newWord("PropUpgrade", property.upgradeMark));
+        }
+        properties.push_back(record.build());
     }
     put(*result, Gff::Field::newList("PropertiesList", std::move(properties)));
-    put(*result, Gff::Field::newDword("Upgrades", item._upgrades));
     if (item._infinite) {
         put(*result, Gff::Field::newByte("Infinite", 1));
     } else {
         removeSaveField(*result, "Infinite");
-    }
-    // SetItemNonEquippable (design note c11_data): written only while set.
-    if (item._nonEquippable) {
-        put(*result, Gff::Field::newByte("NonEquippable", 1));
-    } else {
-        removeSaveField(*result, "NonEquippable");
     }
     return result;
 }
@@ -1161,99 +1284,219 @@ std::shared_ptr<Gff> ModuleSnapshotBuilder::writeCreature(
     } else {
         removeSaveField(*result, "ObjectId");
     }
-    // Ours: K2 does not save a spawned creature's link to its encounter.
-    // Reone keeps it, so the encounter still exhausts and resets after a load.
-    {
-        auto encounter = _game.getObjectById(creature.encounterId());
-        if (encounter && ids.contains(*encounter)) {
-            put(*result, Gff::Field::newDword("ReoneEncounter", ids.objectId(*encounter)));
-        } else {
-            removeSaveField(*result, "ReoneEncounter");
-        }
-    }
-    putTransform(*result, creature);
+    writeCreatureState(*result, creature);
+    writeCreatureAttributes(*result, creature);
+    writeCreatureScripts(*result, creature);
+    writeCreatureItems(*result, creature, ids, includeInventory);
+    writeCreaturePerception(*result, creature, ids);
+    return result;
+}
+
+// The single player's community name is the talk table's first string, and
+// the single player is the primary one, whichever creature it controls.
+void ModuleSnapshotBuilder::writePlayerEntry(Gff &record, const Creature &player) const {
+    put(record, Gff::Field::newCExoString("Mod_CommntyName", _game._services.resource.strings.getText(0)));
+    put(record, Gff::Field::newByte("Mod_IsPrimaryPlr", 1));
+    put(record, Gff::Field::newCExoLocString("Mod_FirstName", player._firstName.id(), player._firstName.str()));
+    put(record, Gff::Field::newCExoLocString("Mod_LastName", player._lastName.id(), player._lastName.str()));
+}
+
+void ModuleSnapshotBuilder::writeCreatureState(Gff &record, const Creature &creature) const {
+    putTransform(record, creature);
     const auto direction = glm::vec3(
         -portable::sinf(creature.getFacing()), portable::cosf(creature.getFacing()), 0.0f);
-    put(*result, Gff::Field::newFloat("XOrientation", direction.x));
-    put(*result, Gff::Field::newFloat("YOrientation", direction.y));
-    put(*result, Gff::Field::newFloat("ZOrientation", direction.z));
-    put(*result, Gff::Field::newByte("IsPC", creature._isPC));
+    put(record, Gff::Field::newFloat("XOrientation", direction.x));
+    put(record, Gff::Field::newFloat("YOrientation", direction.y));
+    put(record, Gff::Field::newFloat("ZOrientation", direction.z));
+    // A creature made in play, such as a new player character, has no record
+    // or template to give its name back. One that holds no name keeps its
+    // record's.
+    if (!creature._firstName.str().empty() || !creature._lastName.str().empty()) {
+        put(record, Gff::Field::newCExoLocString("FirstName", creature._firstName.id(), creature._firstName.str()));
+        put(record, Gff::Field::newCExoLocString("LastName", creature._lastName.id(), creature._lastName.str()));
+    }
+    put(record, Gff::Field::newByte("IsPC", creature._isPC));
+    // The party identity is written by the module's player and party lists
+    // alone, after this; a record read from one of them carries none into
+    // any other record.
+    removeSaveField(record, "PartyIdKind");
+    removeSaveField(record, "PartyIdSlot");
+    // A party member's follow state: whether it was within 5 m of the leader.
+    if (_game.party().isMember(creature)) {
+        auto followInfo = Gff::Builder().field(Gff::Field::newByte("InSafetyRange", creature._withinSafetyRange)).build();
+        put(record, Gff::Field::newStruct("FollowInfo", std::move(followInfo)));
+    }
+    put(record, Gff::Field::newInt("PlayerCreated", creature._playerCreated));
+    put(record, Gff::Field::newByte("StealthMode", creature._stealthMode));
     if (_game.isTSL()) {
-        put(*result, Gff::Field::newInt(
-            "AssignedPup", creature._assignedPuppet));
+        put(record, Gff::Field::newInt(
+                        "AssignedPup", creature._assignedPuppet));
     }
-    put(*result, Gff::Field::newWord("FactionID", static_cast<uint16_t>(creature.serializedFaction())));
-    put(*result, Gff::Field::newWord("Appearance_Type", creature._appearance));
-    put(*result, Gff::Field::newByte("Gender", static_cast<uint8_t>(creature._gender)));
-    put(*result, Gff::Field::newShort("HitPoints", creature._hitPoints));
-    put(*result, Gff::Field::newShort("MaxHitPoints", creature._maxHitPoints));
-    put(*result, Gff::Field::newShort(
-        "CurrentHitPoints", creature.serializedCurrentHitPoints()));
-    put(*result, Gff::Field::newByte("Dead", creature._dead));
-    put(*result, Gff::Field::newShort("ForcePoints", creature._forcePoints));
-    // CurrentForce is on the base axis, like CurrentHitPoints; MaxForcePoints
-    // is the retail cache of the derived maximum.
-    put(*result, Gff::Field::newShort("CurrentForce", creature.serializedCurrentForce()));
-    put(*result, Gff::Field::newShort("MaxForcePoints", creature._maxForcePoints));
-    put(*result, Gff::Field::newDword("Experience", creature._xp));
-    put(*result, Gff::Field::newByte("GoodEvil", creature._goodEvil));
-    if (creature._activeForm != 0) {
-        // K2 systems merge: the active Force form, as K2 saves name it.
-        put(*result, Gff::Field::newInt("CurrentForm", creature._activeForm));
-    }
-    put(*result, Gff::Field::newByte("Race", static_cast<uint8_t>(creature._race)));
-    put(*result, Gff::Field::newByte("SubraceIndex", static_cast<uint8_t>(creature._subrace)));
-    put(*result, Gff::Field::newByte("Disarmable", creature._disarmable));
-    put(*result, Gff::Field::newByte("NoPermDeath", creature._noPermDeath));
-    put(*result, Gff::Field::newByte("NotReorienting", creature._notReorienting));
-    put(*result, Gff::Field::newByte("BodyVariation", creature._bodyVariation));
-    put(*result, Gff::Field::newByte("TextureVar", creature._textureVar));
-    put(*result, Gff::Field::newByte("PartyInteract", creature._partyInteract));
-    // Stealth Mode, as the creature's StealthMode byte; written only while on.
-    if (creature._stealthMode) {
-        put(*result, Gff::Field::newByte("StealthMode", 1));
+    put(record, Gff::Field::newWord("FactionID", static_cast<uint16_t>(creature._faction)));
+    put(record, Gff::Field::newWord("Appearance_Type", creature._appearance));
+    put(record, Gff::Field::newByte("UseBackupHead", creature._useBackupHead));
+    // A portrait row a word can name is saved as the portrait ID; any other
+    // portrait is saved as its resref, under the ID naming no row.
+    const auto &portraitId = creature._portraitId;
+    if (portraitId && *portraitId >= 0 && *portraitId < Creature::kFirstResRefPortraitId) {
+        put(record, Gff::Field::newWord("PortraitId", static_cast<uint16_t>(*portraitId)));
     } else {
-        removeSaveField(*result, "StealthMode");
+        put(record, Gff::Field::newWord("PortraitId", static_cast<uint16_t>(Creature::kNoPortraitId)));
+        put(record, Gff::Field::newResRef("Portrait", creature.basePortraitResRef()));
     }
-    put(*result, Gff::Field::newByte(
-        "CreatnScrptFird", creature._spawnScriptFired));
-    put(*result, Gff::Field::newByte(
-        "MovementRate", static_cast<uint8_t>(std::clamp(creature._walkRate, 0, 255))));
-    put(*result, Gff::Field::newByte("Listening", creature._isListening));
-    put(*result, Gff::Field::newByte("NaturalAC", creature._naturalAC));
-    put(*result, Gff::Field::newShort("refbonus", creature._refBonus));
-    put(*result, Gff::Field::newShort("willbonus", creature._willBonus));
-    put(*result, Gff::Field::newShort("fortbonus", creature._fortBonus));
-    put(*result, Gff::Field::newFloat("ChallengeRating", creature._challengeRating));
-    put(*result, Gff::Field::newWord("SoundSetFile", creature._soundSetId));
-    put(*result, Gff::Field::newByte("BodyBag", creature._bodyBagId));
-    put(*result, Gff::Field::newByte("PerceptionRange", creature._perceptionId));
+    put(record, Gff::Field::newByte("PM_IsDisguised", creature._disguised));
+    if (creature._disguised) {
+        put(record, Gff::Field::newWord("PM_Appearance", creature._appearanceBeforeDisguise));
+    }
+    put(record, Gff::Field::newByte("Gender", static_cast<uint8_t>(creature._gender)));
+    put(record, Gff::Field::newShort("HitPoints", creature._hitPoints));
+    put(record, Gff::Field::newShort("MaxHitPoints", creature.maxHitPoints()));
+    put(record, Gff::Field::newShort(
+                    "CurrentHitPoints", currentPointsField(creature.serializedCurrentHitPoints())));
+    put(record, Gff::Field::newByte("Dead", creature._dead));
+    put(record, Gff::Field::newShort("ForcePoints", creature._forcePoints));
+    put(record, Gff::Field::newShort("CurrentForce", currentPointsField(creature.serializedCurrentForce())));
+    put(record, Gff::Field::newShort("MaxForcePoints", creature.maxForcePoints()));
+    if (_game.isTSL()) {
+        put(record, Gff::Field::newChar("FuryDamageBonus", creature._furyDamageBonus));
+    }
+    // The level history is kept for a player character while no companion is
+    // controlled in the player character's place. The player character
+    // waiting for control back keeps the history it had when it gave control
+    // up.
+    if (creature._isPC &&
+        (_game.party().controlledNpc() == kNpcPlayer || &creature == _game.party().actualPlayer().get())) {
+        std::vector<std::shared_ptr<Gff>> levels;
+        for (const auto &level : creature._levelStats) {
+            levels.push_back(Gff::Builder().type(0).field(Gff::Field::newByte("LvlStatHitDie", level.hitDie)).field(Gff::Field::newByte("LvlStatForce", level.forcePoints)).build());
+        }
+        put(record, Gff::Field::newList("LvlStatList", std::move(levels)));
+    } else {
+        removeSaveField(record, "LvlStatList");
+    }
+    put(record, Gff::Field::newInt("TemporaryHP", creature._temporaryHitPoints));
+    put(record, Gff::Field::newInt("TemporaryFP", creature._temporaryForcePoints));
+    if (_game.isTSL()) {
+        put(record, Gff::Field::newInt("BonusForcePoints", creature._bonusForcePoints));
+    }
+    put(record, Gff::Field::newDword("Experience", static_cast<uint32_t>(creature._xp)));
+    put(record, Gff::Field::newInt("JoiningXP", creature._joiningXP));
+    // A record holds the creature's own counts, never the party's.
+    put(record, Gff::Field::newDword("Gold", static_cast<uint32_t>(creature._gold)));
+    if (_game.isTSL()) {
+        put(record, Gff::Field::newDword("ItemComponent", static_cast<uint32_t>(creature._components)));
+        put(record, Gff::Field::newDword("Chemicals", static_cast<uint32_t>(creature._chemicals)));
+    }
+    put(record, Gff::Field::newByte("GoodEvil", creature._goodEvil));
+    // A field label holds sixteen characters, so the base alignment's is cut short.
+    if (_game.isTSL()) {
+        put(record, Gff::Field::newChar("BaseCNPCAlignmen", creature._baseCNPCAlignment));
+    }
+    put(record, Gff::Field::newByte("Race", static_cast<uint8_t>(creature._race)));
+    put(record, Gff::Field::newByte("SubraceIndex", static_cast<uint8_t>(creature._subrace)));
+    put(record, Gff::Field::newByte("Disarmable", creature._disarmable));
+    put(record, Gff::Field::newByte("NoPermDeath", creature._noPermDeath));
+    put(record, Gff::Field::newByte("IsDestroyable", creature._destroyable));
+    put(record, Gff::Field::newByte("IsRaiseable", creature._raiseable));
+    put(record, Gff::Field::newByte("DeadSelectable", creature._selectableWhenDead));
+    put(record, Gff::Field::newByte("NotReorienting", creature._notReorienting));
+    put(record, Gff::Field::newByte("BodyVariation", creature._bodyVariation));
+    put(record, Gff::Field::newByte("TextureVar", creature._textureVar));
+    put(record, Gff::Field::newByte("PartyInteract", creature._partyInteract));
+    if (_game.isTSL()) {
+        put(record, Gff::Field::newByte("WillNotRender", !creature.visible()));
+    }
+    // The ambient state and the pose the creature was last given.
+    put(record, Gff::Field::newByte("AmbientAnimState", static_cast<uint8_t>(creature._effectAmbientState)));
+    const auto deadAnimation = [&creature]() {
+        switch (creature._deathPose.value_or(Creature::DeathPose::Dead)) {
+        case Creature::DeathPose::Dead1:
+            return kDead1Animation;
+        case Creature::DeathPose::Dead3:
+            return kDead3Animation;
+        default:
+            return kDeadAnimation;
+        }
+    };
+    const auto heldLoop = creature.heldScriptLoop();
+    put(record, Gff::Field::newInt("Animation",
+                                   creature.liesDead()            ? deadAnimation()
+                                   : creature._damageFlinchHeld   ? kDamageFlinchAnimation
+                                   : creature._combatState.active ? kReadyAnimation
+                                   : heldLoop                     ? *heldLoop
+                                                                  : kPauseAnimation));
+    put(record, Gff::Field::newByte(
+                    "CreatnScrptFird", creature._spawnScriptFired));
+    if (_game.isTSL()) {
+        put(record, Gff::Field::newDword(
+                        "CurrentForm", static_cast<uint32_t>(creature._currentForm)));
+        put(record, Gff::Field::newByte(
+                        "MultiplierSet", creature._autoBalanceContext.multiplierSet));
+        if (creature._autoBalancePlayerLevelAtSpawnSet) {
+            put(record, Gff::Field::newByte(
+                            "PCLevelAtSpawn", creature._autoBalanceContext.playerLevelAtSpawn));
+        } else {
+            removeSaveField(record, "PCLevelAtSpawn");
+        }
+    } else if (_game.k2ContentInK1() && creature._currentForm != CombatForm::None) {
+        // K2 systems merge: the active Force form in K1, as K2 saves name it.
+        put(record, Gff::Field::newDword("CurrentForm", static_cast<uint32_t>(creature._currentForm)));
+    }
+    put(record, Gff::Field::newByte(
+                    "MovementRate", static_cast<uint8_t>(std::clamp(creature._walkRate, 0, 255))));
+    put(record, Gff::Field::newByte("Listening", creature._listening));
+    if (creature._listenExpressions.empty()) {
+        removeSaveField(record, "ExpressionList");
+    } else {
+        std::vector<std::shared_ptr<Gff>> expressions;
+        for (const auto &expression : creature._listenExpressions) {
+            expressions.push_back(Gff::Builder().type(kListenExpressionStructType).field(Gff::Field::newInt("ExpressionId", expression.number)).field(Gff::Field::newCExoString("ExpressionString", expression.pattern)).build());
+        }
+        put(record, Gff::Field::newList("ExpressionList", std::move(expressions)));
+    }
+    put(record, Gff::Field::newByte("NaturalAC", creature._naturalAC));
+    put(record, Gff::Field::newShort("refbonus", creature._refBonus));
+    put(record, Gff::Field::newShort("willbonus", creature._willBonus));
+    put(record, Gff::Field::newShort("fortbonus", creature._fortBonus));
+    put(record, Gff::Field::newFloat("ChallengeRating", creature._challengeRating));
+    put(record, Gff::Field::newInt("AIState", static_cast<int>(creature._aiStyle)));
+    // A sound set row a word can name is saved as its row; any other as none.
+    const auto &soundSetId = creature._soundSetId;
+    const bool soundSetSaved = soundSetId && *soundSetId >= 0 && *soundSetId < Creature::kNoSoundSetId;
+    put(record, Gff::Field::newWord(
+                    "SoundSetFile", static_cast<uint16_t>(soundSetSaved ? *soundSetId : Creature::kNoSoundSetId)));
+    put(record, Gff::Field::newByte("BodyBag", creature._bodyBagId));
+}
 
-    put(*result, Gff::Field::newByte("Str", creature._attributes.strength()));
-    put(*result, Gff::Field::newByte("Dex", creature._attributes.dexterity()));
-    put(*result, Gff::Field::newByte("Con", creature._attributes.constitution()));
-    put(*result, Gff::Field::newByte("Int", creature._attributes.intelligence()));
-    put(*result, Gff::Field::newByte("Wis", creature._attributes.wisdom()));
-    put(*result, Gff::Field::newByte("Cha", creature._attributes.charisma()));
-    auto oldSkills = result->getList("SkillList");
+void ModuleSnapshotBuilder::writeCreatureAttributes(Gff &record, const Creature &creature) const {
+    put(record, Gff::Field::newByte("Str", creature._attributes.strength()));
+    put(record, Gff::Field::newByte("Dex", creature._attributes.dexterity()));
+    put(record, Gff::Field::newByte("Con", creature._attributes.constitution()));
+    put(record, Gff::Field::newByte("Int", creature._attributes.intelligence()));
+    put(record, Gff::Field::newByte("Wis", creature._attributes.wisdom()));
+    put(record, Gff::Field::newByte("Cha", creature._attributes.charisma()));
+    auto oldSkills = record.getList("SkillList");
     std::vector<std::shared_ptr<Gff>> skills;
     for (int index = 0; index <= static_cast<int>(SkillType::TreatInjury); ++index) {
         auto skill = static_cast<size_t>(index) < oldSkills.size()
                          ? oldSkills[static_cast<size_t>(index)]->deepCopy()
                          : emptyRecord(0);
+        // A rank is saved held within -127 to 127.
         put(*skill, Gff::Field::newByte(
-            "Rank", creature._attributes.getSkillRank(
-                        static_cast<SkillType>(index))));
+                        "Rank", static_cast<uint8_t>(std::clamp(creature._attributes.getSkillRank(static_cast<SkillType>(index)), -127, 127))));
         skills.push_back(std::move(skill));
     }
-    put(*result, Gff::Field::newList("SkillList", std::move(skills)));
+    put(record, Gff::Field::newList("SkillList", std::move(skills)));
+    const int skillPoints = std::clamp(
+        creature._attributes.unspentSkillPoints(), 0, static_cast<int>(std::numeric_limits<uint16_t>::max()));
+    put(record, Gff::Field::newWord("SkillPoints", static_cast<uint16_t>(skillPoints)));
     std::map<uint16_t, std::shared_ptr<Gff>> oldFeats;
-    for (const auto &feat : result->getList("FeatList")) {
+    for (const auto &feat : record.getList("FeatList")) {
         oldFeats.emplace(
             static_cast<uint16_t>(feat->getUint("Feat")), feat->deepCopy());
     }
     std::vector<std::shared_ptr<Gff>> feats;
-    for (auto feat : creature._attributes.feats()) {
+    for (auto feat : creature._attributes.featOrder()) {
         auto type = static_cast<uint16_t>(feat);
         auto found = oldFeats.find(type);
         auto featRecord = found != oldFeats.end()
@@ -1262,13 +1505,12 @@ std::shared_ptr<Gff> ModuleSnapshotBuilder::writeCreature(
         put(*featRecord, Gff::Field::newWord("Feat", type));
         feats.push_back(std::move(featRecord));
     }
-    put(*result, Gff::Field::newList("FeatList", std::move(feats)));
+    put(record, Gff::Field::newList("FeatList", std::move(feats)));
     std::map<int32_t, std::shared_ptr<Gff>> oldClasses;
-    for (const auto &clazz : result->getList("ClassList")) {
+    for (const auto &clazz : record.getList("ClassList")) {
         oldClasses.emplace(clazz->getInt("Class"), clazz->deepCopy());
     }
     std::vector<std::shared_ptr<Gff>> classes;
-    bool firstClass = true;
     for (const auto &[clazz, level] : creature._attributes.classLevels()) {
         if (!clazz) continue;
         auto classType = static_cast<int32_t>(clazz->type());
@@ -1279,34 +1521,41 @@ std::shared_ptr<Gff> ModuleSnapshotBuilder::writeCreature(
         put(*classRecord, Gff::Field::newInt("Class", classType));
         put(*classRecord, Gff::Field::newShort("ClassLevel", level));
         std::vector<std::shared_ptr<Gff>> spells;
-        if (firstClass) {
-            for (auto spell : creature._attributes.spells()) {
-                spells.push_back(Gff::Builder().type(3)
-                    .field(Gff::Field::newWord(
-                        "Spell", static_cast<uint16_t>(spell))).build());
-            }
+        for (auto spell : creature._attributes.spellsForClass(clazz->type())) {
+            spells.push_back(Gff::Builder().type(3).field(Gff::Field::newWord(
+                                                              "Spell", static_cast<uint16_t>(spell)))
+                                 .build());
         }
         put(*classRecord, Gff::Field::newList("KnownList0", std::move(spells)));
         classes.push_back(std::move(classRecord));
-        firstClass = false;
     }
-    put(*result, Gff::Field::newList("ClassList", std::move(classes)));
+    put(record, Gff::Field::newList("ClassList", std::move(classes)));
+    std::vector<std::shared_ptr<Gff>> abilities;
+    for (const auto &ability : creature._spellLikeAbilities) {
+        abilities.push_back(Gff::Builder().type(kSpecialAbilityStructType).field(Gff::Field::newWord("Spell", ability.spell)).field(Gff::Field::newByte("SpellFlags", ability.flags)).field(Gff::Field::newByte("SpellCasterLevel", ability.casterLevel)).build());
+    }
+    put(record, Gff::Field::newList("SpecAbilityList", std::move(abilities)));
+}
 
-    put(*result, Gff::Field::newResRef("ScriptHeartbeat", creature._onHeartbeat));
-    put(*result, Gff::Field::newResRef("ScriptUserDefine", creature._onUserDefined));
-    put(*result, Gff::Field::newResRef("ScriptOnNotice", creature._onNotice));
-    put(*result, Gff::Field::newResRef("ScriptSpellAt", creature._onSpellAt));
-    put(*result, Gff::Field::newResRef("ScriptAttacked", creature._onAttacked));
-    put(*result, Gff::Field::newResRef("ScriptDamaged", creature._onDamaged));
-    put(*result, Gff::Field::newResRef("ScriptDisturbed", creature._onDisturbed));
-    put(*result, Gff::Field::newResRef("ScriptEndRound", creature._onEndRound));
-    put(*result, Gff::Field::newResRef("ScriptEndDialogu", creature._onEndDialogue));
-    put(*result, Gff::Field::newResRef("ScriptRested", creature._onRested));
-    put(*result, Gff::Field::newResRef("ScriptDialogue", creature._onDialogue));
-    put(*result, Gff::Field::newResRef("ScriptSpawn", creature._onSpawn));
-    put(*result, Gff::Field::newResRef("ScriptDeath", creature._onDeath));
-    put(*result, Gff::Field::newResRef("ScriptOnBlocked", creature._onBlocked));
+void ModuleSnapshotBuilder::writeCreatureScripts(Gff &record, const Creature &creature) const {
+    put(record, Gff::Field::newResRef("ScriptHeartbeat", creature._onHeartbeat));
+    put(record, Gff::Field::newResRef("ScriptUserDefine", creature._onUserDefined));
+    put(record, Gff::Field::newResRef("ScriptOnNotice", creature._onNotice));
+    put(record, Gff::Field::newResRef("ScriptSpellAt", creature._onSpellAt));
+    put(record, Gff::Field::newResRef("ScriptAttacked", creature._onAttacked));
+    put(record, Gff::Field::newResRef("ScriptDamaged", creature._onDamaged));
+    put(record, Gff::Field::newResRef("ScriptDisturbed", creature._onDisturbed));
+    put(record, Gff::Field::newResRef("ScriptEndRound", creature._onEndRound));
+    put(record, Gff::Field::newResRef("ScriptEndDialogu", creature._onEndDialogue));
+    put(record, Gff::Field::newResRef("ScriptRested", creature._onRested));
+    put(record, Gff::Field::newResRef("ScriptDialogue", creature._onDialogue));
+    put(record, Gff::Field::newResRef("ScriptSpawn", creature._onSpawn));
+    put(record, Gff::Field::newResRef("ScriptDeath", creature._onDeath));
+    put(record, Gff::Field::newResRef("ScriptOnBlocked", creature._onBlocked));
+}
 
+void ModuleSnapshotBuilder::writeCreatureItems(
+    Gff &record, const Creature &creature, const ModuleObjectIdContext &ids, bool includeInventory) const {
     std::set<const Item *> equipped;
     std::vector<std::shared_ptr<Gff>> equipList;
     for (const auto &[slot, item] : creature._equipment) {
@@ -1325,24 +1574,24 @@ std::shared_ptr<Gff> ModuleSnapshotBuilder::writeCreature(
                 *item, 0, ids.objectId(*item), &ids));
         }
     }
-    put(*result, Gff::Field::newList("Equip_ItemList", std::move(equipList)));
-    put(*result, Gff::Field::newList("ItemList", std::move(inventory)));
+    put(record, Gff::Field::newList("Equip_ItemList", std::move(equipList)));
+    put(record, Gff::Field::newList("ItemList", std::move(inventory)));
+}
 
+void ModuleSnapshotBuilder::writeCreaturePerception(
+    Gff &record, const Creature &creature, const ModuleObjectIdContext &ids) const {
     std::map<uint32_t, std::shared_ptr<Gff>> oldPerceptions;
-    for (const auto &perception : result->getList("PerceptionList")) {
+    for (const auto &perception : record.getList("PerceptionList")) {
         oldPerceptions.emplace(
             perception->getUint("ObjectId", kSavedRuntimeInvalidObjectId),
             perception->deepCopy());
     }
-    std::set<uint32_t> perceived;
-    for (const auto &[id, reference] : creature._perception.seen) {
-        if (reference.resolve()) perceived.insert(id);
-    }
-    for (const auto &[id, reference] : creature._perception.heard) {
-        if (reference.resolve()) perceived.insert(id);
-    }
+    // The list keeps the order the creatures were first perceived in.
     std::vector<std::shared_ptr<Gff>> perceptions;
-    for (uint32_t id : perceived) {
+    for (uint32_t id : creature._perception.order) {
+        if (!creature._perception.has(id)) {
+            continue;
+        }
         auto objectIt = _game._objectById.find(id);
         if (objectIt == _game._objectById.end() ||
             !ids.contains(*objectIt->second)) continue;
@@ -1352,46 +1601,75 @@ std::shared_ptr<Gff> ModuleSnapshotBuilder::writeCreature(
                               ? found->second
                               : emptyRecord(0);
         uint8_t data = static_cast<uint8_t>(
-            perception->getUint("PerceptionData") & ~0x3u);
-        if (creature._perception.sees(id)) data |= 0x1;
-        if (creature._perception.hears(id)) data |= 0x2;
+            perception->getUint("PerceptionData") & ~(kPerceptionSeenBit | kPerceptionHeardBit));
+        if (creature._perception.sees(id)) {
+            data |= kPerceptionSeenBit;
+        }
+        // The invisible mark is written into the heard bit.
+        if (creature._perception.hears(id) || creature._perception.isInvisible(id)) {
+            data |= kPerceptionHeardBit;
+        }
         put(*perception, Gff::Field::newDword("ObjectId", savedId));
         put(*perception, Gff::Field::newByte("PerceptionData", data));
         perceptions.push_back(std::move(perception));
     }
-    put(*result, Gff::Field::newList("PerceptionList", std::move(perceptions)));
-    return result;
+    put(record, Gff::Field::newList("PerceptionList", std::move(perceptions)));
+}
+
+// TSL keeps how a lock's DC to open it is counted: the kind, its modifier and
+// the PC level the object took.
+static void putLockDifficulty(Gff &record, const Lock &lock) {
+    put(record, Gff::Field::newByte("OpenLockDiff", static_cast<uint32_t>(lock.difficulty())));
+    put(record, Gff::Field::newChar("OpenLockDiffMod", lock.difficultyModifier()));
+    put(record, Gff::Field::newByte("PCLevelAtSpawn", lock.pcLevelAtSpawn()));
 }
 
 std::shared_ptr<Gff> ModuleSnapshotBuilder::writeDoor(
     const Door &door, const ModuleObjectIdContext &ids) const {
     auto result = objectBase(door, ResType::Utd, 8);
     writeObjectState(*result, door, ids);
+    put(*result, Gff::Field::newByte("Static", door._static));
     putTransform(*result, door, true);
     put(*result, Gff::Field::newDword("Appearance", door._appearance));
     put(*result, Gff::Field::newByte("GenericType", door._genericType));
-    put(*result, Gff::Field::newByte("OpenState", static_cast<uint8_t>(door._state)));
-    put(*result, Gff::Field::newByte("Locked", door._locked));
-    put(*result, Gff::Field::newByte("Lockable", door._lockable));
+    put(*result, Gff::Field::newDword("Faction", static_cast<uint32_t>(door._faction)));
+    // A door standing in a resting state saves that state. One still swinging
+    // saves the state it is swinging to: the record has one OpenState field
+    // and no slot for a transition, the OnOpen/OnClosed script for the swing
+    // has already run and must not run again, so the door comes back at the
+    // pose the finished swing leaves it in.
+    put(*result, Gff::Field::newByte(
+                     "OpenState", static_cast<uint8_t>(door.actionState())));
+    put(*result, Gff::Field::newByte("Locked", door.lock().isLocked()));
+    put(*result, Gff::Field::newByte("Lockable", door.lock().isLockable()));
     put(*result, Gff::Field::newShort("HP", door._hitPoints));
-    put(*result, Gff::Field::newShort("CurrentHP", door._currentHitPoints));
-    put(*result, Gff::Field::newByte("Dead", door._dead));
-    put(*result, Gff::Field::newByte("TrapFlag", door._trapFlag));
-    put(*result, Gff::Field::newByte("TrapType", door._trapType));
-    put(*result, Gff::Field::newByte("TrapDisarmable", door._trapDisarmable));
-    put(*result, Gff::Field::newByte("TrapDetectable", door._trapDetectable));
-    put(*result, Gff::Field::newByte("DisarmDC", door._disarmDC));
-    put(*result, Gff::Field::newByte("TrapDetectDC", door._trapDetectDC));
-    put(*result, Gff::Field::newByte("TrapOneShot", door._trapOneShot));
-    put(*result, Gff::Field::newByte("KeyRequired", door._keyRequired));
-    put(*result, Gff::Field::newByte("AutoRemoveKey", door._autoRemoveKey));
-    put(*result, Gff::Field::newByte("OpenLockDC", door._openLockDC));
-    put(*result, Gff::Field::newByte("CloseLockDC", door._closeLockDC));
+    put(*result, Gff::Field::newShort("CurrentHP", currentPointsField(door._currentHitPoints)));
+    put(*result, Gff::Field::newByte("Dead", door.isDead()));
+    put(*result, Gff::Field::newByte("TrapFlag", door.trapFlag()));
+    put(*result, Gff::Field::newByte("TrapType", door.trapBaseType()));
+    put(*result, Gff::Field::newByte("TrapDisarmable", door.trapDisarmable()));
+    put(*result, Gff::Field::newByte("TrapDetectable", door.trapDetectable()));
+    // Saved DCs are the difficulty-shifted values, so they shift again on every save.
+    put(*result, Gff::Field::newByte("DisarmDC", static_cast<uint8_t>(door.trapDisarmDC())));
+    put(*result, Gff::Field::newByte("TrapDetectDC", static_cast<uint8_t>(door.trapDetectDC())));
+    put(*result, Gff::Field::newByte("TrapOneShot", door.trapOneShot()));
+    if (_game.isTSL()) {
+        put(*result, Gff::Field::newInt("OwnerDemolitions", door.ownerDemolitionsSkill()));
+    }
+    put(*result, Gff::Field::newByte("KeyRequired", door.lock().isKeyRequired()));
+    put(*result, Gff::Field::newByte("AutoRemoveKey", door.lock().isAutoRemoveKey()));
+    put(*result, Gff::Field::newByte("OpenLockDC", door.lock().openDC()));
+    if (_game.isTSL()) {
+        putLockDifficulty(*result, door.lock());
+    }
+    put(*result, Gff::Field::newByte("CloseLockDC", door.lock().closeDC()));
     put(*result, Gff::Field::newByte("LinkedToFlags", door._linkedToFlags));
     put(*result, Gff::Field::newCExoString("LinkedTo", door._linkedTo));
     put(*result, Gff::Field::newResRef("LinkedToModule", door._linkedToModule));
     put(*result, Gff::Field::newCExoLocString(
         "TransitionDestin", -1, door._transitionDestin.str()));
+    put(*result, Gff::Field::newByte("UseTweakColor", door._useTweakColor));
+    put(*result, Gff::Field::newDword("TweakColor", door._tweakColor));
     return result;
 }
 
@@ -1400,23 +1678,56 @@ std::shared_ptr<Gff> ModuleSnapshotBuilder::writePlaceable(
     auto result = objectBase(placeable, ResType::Utp, 9);
     writeObjectState(*result, placeable, ids);
     putTransform(*result, placeable, true);
-    put(*result, Gff::Field::newDword("Appearance", placeable._appearance));
+    put(*result, Gff::Field::newInt("Animation", placeable._animation));
     put(*result, Gff::Field::newByte("Open", placeable._open));
-    put(*result, Gff::Field::newByte("AnimationState", static_cast<uint8_t>(placeable._animationState)));
-    put(*result, Gff::Field::newByte("Locked", placeable._locked));
-    put(*result, Gff::Field::newByte("Lockable", placeable._lockable));
+    put(*result, Gff::Field::newDword("Faction", static_cast<uint32_t>(placeable._faction)));
+    put(*result, Gff::Field::newByte("Locked", placeable.lock().isLocked()));
+    put(*result, Gff::Field::newByte("Lockable", placeable.lock().isLockable()));
     put(*result, Gff::Field::newShort("HP", placeable._hitPoints));
-    put(*result, Gff::Field::newShort("CurrentHP", placeable._currentHitPoints));
-    put(*result, Gff::Field::newByte("Dead", placeable._dead));
+    put(*result, Gff::Field::newShort("CurrentHP", currentPointsField(placeable._currentHitPoints)));
+    put(*result, Gff::Field::newByte("Dead", placeable.isDead()));
     put(*result, Gff::Field::newByte("Useable", placeable._usable));
+    put(*result, Gff::Field::newByte("Static", placeable._static));
     put(*result, Gff::Field::newByte("HasInventory", placeable._hasInventory));
-    put(*result, Gff::Field::newByte("TrapFlag", placeable._trapFlag));
-    put(*result, Gff::Field::newByte("TrapType", placeable._trapType));
-    put(*result, Gff::Field::newByte("TrapDisarmable", placeable._trapDisarmable));
-    put(*result, Gff::Field::newByte("TrapDetectable", placeable._trapDetectable));
-    put(*result, Gff::Field::newByte("DisarmDC", placeable._disarmDC));
-    put(*result, Gff::Field::newByte("TrapDetectDC", placeable._trapDetectDC));
-    put(*result, Gff::Field::newByte("TrapOneShot", placeable._trapOneShot));
+    put(*result, Gff::Field::newByte("TrapFlag", placeable.trapFlag()));
+    put(*result, Gff::Field::newByte("TrapType", placeable.trapBaseType()));
+    put(*result, Gff::Field::newByte("TrapDisarmable", placeable.trapDisarmable()));
+    put(*result, Gff::Field::newByte("TrapDetectable", placeable.trapDetectable()));
+    // Saved DCs are the difficulty-shifted values, so they shift again on every save.
+    put(*result, Gff::Field::newByte("DisarmDC", static_cast<uint8_t>(placeable.trapDisarmDC())));
+    put(*result, Gff::Field::newByte("TrapDetectDC", static_cast<uint8_t>(placeable.trapDetectDC())));
+    put(*result, Gff::Field::newByte("TrapOneShot", placeable.trapOneShot()));
+    if (_game.isTSL()) {
+        put(*result, Gff::Field::newInt("OwnerDemolitions", placeable.ownerDemolitionsSkill()));
+        putLockDifficulty(*result, placeable.lock());
+    }
+    put(*result, Gff::Field::newByte("UseTweakColor", placeable._useTweakColor));
+    put(*result, Gff::Field::newDword("TweakColor", placeable._tweakColor));
+    // A portrait ID naming a row is saved in place of the portrait resref.
+    if (placeable._portraitId != Placeable::kNoPortraitId) {
+        put(*result, Gff::Field::newWord("PortraitId", placeable._portraitId));
+    } else {
+        put(*result, Gff::Field::newResRef("Portrait", placeable._portrait));
+    }
+    put(*result, Gff::Field::newByte("LightState", static_cast<uint8_t>(placeable.lightState())));
+    // A body bag is made at runtime with no blueprint, so it carries all of
+    // its own fields.
+    if (placeable._isBodyBag) {
+        put(*result, Gff::Field::newDword("Appearance", placeable._appearance));
+        put(*result, Gff::Field::newCExoLocString("LocName", placeable._locName.id(), placeable._locName.str()));
+        put(*result, Gff::Field::newCExoLocString("Description", placeable._description.id(), placeable._description.str()));
+        put(*result, Gff::Field::newByte("OpenLockDC", placeable.lock().openDC()));
+        put(*result, Gff::Field::newByte("Hardness", placeable._hardness));
+        put(*result, Gff::Field::newByte("Fort", placeable._fort));
+        put(*result, Gff::Field::newByte("Will", placeable._will));
+        put(*result, Gff::Field::newByte("Ref", placeable._ref));
+        put(*result, Gff::Field::newByte("PartyInteract", placeable._partyInteract));
+        put(*result, Gff::Field::newByte("BodyBag", placeable._bodyBagId));
+        put(*result, Gff::Field::newByte("DieWhenEmpty", placeable._dieWhenEmpty));
+        put(*result, Gff::Field::newByte("IsBodyBag", placeable._isBodyBag));
+        put(*result, Gff::Field::newByte("IsBodyBagVisible", placeable._isBodyBagVisible));
+        put(*result, Gff::Field::newByte("IsCorpse", placeable._isCorpse));
+    }
     std::vector<std::shared_ptr<Gff>> items;
     for (const auto &item : placeable._items) if (item) items.push_back(
         writeItem(*item, 0, ids.objectId(*item), &ids));
@@ -1430,24 +1741,21 @@ std::shared_ptr<Gff> ModuleSnapshotBuilder::writeTrigger(
     writeObjectState(*result, trigger, ids);
     putTransform(*result, trigger);
     put(*result, Gff::Field::newResRef("ScriptOnEnter", trigger._onEnter));
-    put(*result, Gff::Field::newResRef("OnClick", trigger._onClick));
     put(*result, Gff::Field::newResRef("ScriptOnExit", trigger._onExit));
-    put(*result, Gff::Field::newResRef("OnDisarm", trigger._onDisarm));
-    put(*result, Gff::Field::newResRef("OnTrapTriggered", trigger._onTrapTriggered));
-    put(*result, Gff::Field::newByte("TrapType", trigger._trapType));
-    put(*result, Gff::Field::newByte("TrapOneShot", trigger._trapOneShot));
-    put(*result, Gff::Field::newByte("TrapDisarmable", trigger._trapDisarmable));
-    put(*result, Gff::Field::newByte("TrapDetectable", trigger._trapDetectable));
-    put(*result, Gff::Field::newByte("TrapFlag", trigger._trapFlag));
-    put(*result, Gff::Field::newByte("TrapDetectDC", trigger._trapDetectDC));
-    put(*result, Gff::Field::newByte("DisarmDC", trigger._disarmDC));
-    put(*result, Gff::Field::newCExoString("KeyName", trigger._keyName));
-    put(*result, Gff::Field::newDword("Faction", static_cast<uint32_t>(trigger._faction)));
-    // reone-only trap state (design note c11_data).
-    put(*result, Gff::Field::newByte("TrapDetected", trigger._trapDetectedByParty));
-    put(*result, Gff::Field::newByte("TrapFlagged", trigger._trapFlagged));
+    put(*result, Gff::Field::newResRef("OnClick", trigger._onClick));
+    put(*result, Gff::Field::newResRef("OnDisarm", trigger.trap().disarmScript()));
+    put(*result, Gff::Field::newResRef("OnTrapTriggered", trigger.trap().triggeredScript()));
+    put(*result, Gff::Field::newByte("TrapType", trigger.trapBaseType()));
+    put(*result, Gff::Field::newByte("TrapOneShot", trigger.trapOneShot()));
+    put(*result, Gff::Field::newByte("TrapDisarmable", trigger.trapDisarmable()));
+    put(*result, Gff::Field::newByte("TrapDetectable", trigger.trapDetectable()));
     put(*result, Gff::Field::newInt("Type", trigger._triggerType));
+    put(*result, Gff::Field::newDword("Faction", static_cast<uint32_t>(trigger._faction)));
     put(*result, Gff::Field::newByte("SetByPlayerParty", trigger._setByPlayerParty));
+    put(*result, Gff::Field::newDword("CreatorId", serializedReferenceId(trigger._creator, ids)));
+    if (_game.isTSL()) {
+        put(*result, Gff::Field::newInt("OwnerDemolitions", trigger.ownerDemolitionsSkill()));
+    }
     std::vector<std::shared_ptr<Gff>> geometry;
     for (const auto &point : trigger._geometry) {
         geometry.push_back(Gff::Builder().type(3)
@@ -1489,8 +1797,11 @@ std::shared_ptr<Gff> ModuleSnapshotBuilder::writeEncounter(
     put(*result, Gff::Field::newByte("Exhausted", state.exhausted));
     put(*result, Gff::Field::newDword("HeartbeatDay", state.heartbeatDay));
     put(*result, Gff::Field::newDword("HeartbeatTime", state.heartbeatTime));
-    put(*result, Gff::Field::newDword("LastEntered", state.lastEntered));
-    put(*result, Gff::Field::newDword("LastLeft", state.lastLeft));
+    auto savedId = [&](const std::shared_ptr<Object> &object) {
+        return object && ids.contains(*object) ? ids.objectId(*object) : kSavedRuntimeInvalidObjectId;
+    };
+    put(*result, Gff::Field::newDword("LastEntered", savedId(encounter.lastEntered())));
+    put(*result, Gff::Field::newDword("LastLeft", savedId(encounter.lastLeft())));
     put(*result, Gff::Field::newDword("LastSpawnDay", state.lastSpawnDay));
     put(*result, Gff::Field::newDword("LastSpawnTime", state.lastSpawnTime));
     put(*result, Gff::Field::newInt("NumberSpawned", state.numberSpawned));
@@ -1509,25 +1820,16 @@ std::shared_ptr<Gff> ModuleSnapshotBuilder::writeEncounter(
     }
     put(*result, Gff::Field::newList("AreaList", std::move(areaList)));
 
-    // Chosen but unplaced creatures (K2 SpawnList).
-    std::vector<std::shared_ptr<Gff>> spawnList;
-    for (size_t index = 0; index < encounter._pendingSpawns.size(); ++index) {
-        float cr = index < encounter._pendingSpawnCRs.size() ? encounter._pendingSpawnCRs[index] : 0.0f;
-        spawnList.push_back(Gff::Builder().type(0)
-            .field(Gff::Field::newResRef("SpawnResRef", encounter._pendingSpawns[index]))
-            .field(Gff::Field::newFloat("SpawnCR", cr)).build());
-    }
-    put(*result, Gff::Field::newList("SpawnList", std::move(spawnList)));
-
     std::vector<std::shared_ptr<Gff>> creatures;
     for (const auto &creature : encounter._creatures) {
-        creatures.push_back(Gff::Builder().type(0)
-            .field(Gff::Field::newDword("Appearance", creature._appearance))
-            .field(Gff::Field::newFloat("CR", creature._cr))
-            .field(Gff::Field::newResRef("ResRef", creature._resRef))
-            .field(Gff::Field::newByte("SingleSpawn", creature._singleSpawn)).build());
+        creatures.push_back(Gff::Builder().type(0).field(Gff::Field::newDword("Appearance", creature._appearance)).field(Gff::Field::newFloat("CR", creature._cr)).field(Gff::Field::newResRef("ResRef", creature._resRef)).field(Gff::Field::newByte("SingleSpawn", creature._singleSpawn)).field(Gff::Field::newInt("GuaranteedCount", creature._guaranteedCount)).build());
     }
     put(*result, Gff::Field::newList("CreatureList", std::move(creatures)));
+    std::vector<std::shared_ptr<Gff>> pendingSpawns;
+    for (const auto &entry : encounter._pendingSpawns) {
+        pendingSpawns.push_back(Gff::Builder().type(0).field(Gff::Field::newResRef("SpawnResRef", entry.resRef)).field(Gff::Field::newFloat("SpawnCR", entry.challengeRating)).build());
+    }
+    put(*result, Gff::Field::newList("SpawnList", std::move(pendingSpawns)));
     std::vector<std::shared_ptr<Gff>> geometry;
     for (const auto &point : encounter._geometry) {
         geometry.push_back(Gff::Builder().type(0)
@@ -1548,6 +1850,49 @@ std::shared_ptr<Gff> ModuleSnapshotBuilder::writeEncounter(
     return result;
 }
 
+std::shared_ptr<Gff> ModuleSnapshotBuilder::writeAreaOfEffect(
+    const AreaOfEffect &areaOfEffect, const ModuleObjectIdContext &ids) const {
+    auto result = objectBase(areaOfEffect, ResType::Invalid, AreaOfEffect::kSaveStructType);
+    writeObjectState(*result, areaOfEffect, ids);
+    auto savedId = [&](const std::shared_ptr<Object> &object) {
+        return object && ids.contains(*object) ? ids.objectId(*object) : kSavedRuntimeInvalidObjectId;
+    };
+    put(*result, Gff::Field::newInt("AreaEffectId", areaOfEffect._areaEffectId));
+    put(*result, Gff::Field::newDword("SpellId", areaOfEffect.effectSpellId()));
+    put(*result, Gff::Field::newByte("Shape", static_cast<uint8_t>(areaOfEffect._shape)));
+    put(*result, Gff::Field::newByte("MetaMagicType", static_cast<uint8_t>(areaOfEffect._metaMagic)));
+    put(*result, Gff::Field::newInt("SpellSaveDC", areaOfEffect._spellSaveDC));
+    put(*result, Gff::Field::newInt("SpellLevel", areaOfEffect._spellLevel));
+    if (areaOfEffect._shape == AreaOfEffect::Shape::Rectangle) {
+        put(*result, Gff::Field::newFloat("Length", areaOfEffect._length));
+        put(*result, Gff::Field::newFloat("Width", areaOfEffect._width));
+    } else {
+        put(*result, Gff::Field::newFloat("Radius", areaOfEffect._radius));
+    }
+    put(*result, Gff::Field::newDword("LinkedToObject", savedId(areaOfEffect.carrier())));
+    put(*result, Gff::Field::newDword("LastEntered", savedId(areaOfEffect.lastEntered())));
+    put(*result, Gff::Field::newDword("LastLeft", savedId(areaOfEffect.lastLeft())));
+    put(*result, Gff::Field::newDword("Duration",
+                                      static_cast<uint32_t>(std::min<uint64_t>(areaOfEffect._remainingMilliseconds,
+                                                                               std::numeric_limits<uint32_t>::max()))));
+    put(*result, Gff::Field::newByte("DurationType", static_cast<uint8_t>(areaOfEffect._durationType)));
+    put(*result, Gff::Field::newDword("LastHrtbtDay", areaOfEffect._heartbeatDay));
+    put(*result, Gff::Field::newDword("LastHrtbtTime", areaOfEffect._heartbeatTime));
+    put(*result, Gff::Field::newCExoString("OnHeartbeat", areaOfEffect.getOnHeartbeat()));
+    put(*result, Gff::Field::newCExoString("OnUserDefined", areaOfEffect.getOnUserDefined()));
+    put(*result, Gff::Field::newCExoString("OnObjEnter", areaOfEffect._onEnter));
+    put(*result, Gff::Field::newCExoString("OnObjExit", areaOfEffect._onExit));
+    const auto &position = areaOfEffect.position();
+    put(*result, Gff::Field::newFloat("PositionX", position.x));
+    put(*result, Gff::Field::newFloat("PositionY", position.y));
+    put(*result, Gff::Field::newFloat("PositionZ", position.z));
+    const float facing = scriptFacingFromObject(areaOfEffect.getFacing());
+    put(*result, Gff::Field::newFloat("OrientationX", std::cos(facing)));
+    put(*result, Gff::Field::newFloat("OrientationY", std::sin(facing)));
+    put(*result, Gff::Field::newFloat("OrientationZ", 0.0f));
+    return result;
+}
+
 std::shared_ptr<Gff> ModuleSnapshotBuilder::writeStore(
     const Store &store, const ModuleObjectIdContext &ids) const {
     auto result = objectBase(store, ResType::Utm, 11);
@@ -1556,13 +1901,19 @@ std::shared_ptr<Gff> ModuleSnapshotBuilder::writeStore(
     const auto direction = glm::vec3(-portable::sinf(store.getFacing()), portable::cosf(store.getFacing()), 0.0f);
     put(*result, Gff::Field::newFloat("XOrientation", direction.x));
     put(*result, Gff::Field::newFloat("YOrientation", direction.y));
+    put(*result, Gff::Field::newCExoLocString("LocName", store._locName.id(), store._locName.str()));
     put(*result, Gff::Field::newInt("MarkDown", store._markDown));
     put(*result, Gff::Field::newInt("MarkUp", store._markUp));
     put(*result, Gff::Field::newResRef("OnOpenStore", store._onOpenStore));
     put(*result, Gff::Field::newByte("BuySellFlag", store._buySellFlag));
     std::vector<std::shared_ptr<Gff>> items;
-    for (const auto &item : store._items) if (item) items.push_back(
-        writeItem(*item, 0, ids.objectId(*item), &ids));
+    for (const auto &item : store._items) {
+        if (item) {
+            auto entry = writeItem(*item, 0, ids.objectId(*item), &ids);
+            put(*entry, Gff::Field::newByte("Infinite", item->isInfinite()));
+            items.push_back(std::move(entry));
+        }
+    }
     put(*result, Gff::Field::newList("ItemList", std::move(items)));
     return result;
 }
@@ -1641,11 +1992,6 @@ std::shared_ptr<Gff> ModuleSnapshotBuilder::buildAre(const Area &area) const {
         result = emptyRecord(std::numeric_limits<uint32_t>::max());
     }
     put(*result, Gff::Field::newCExoString("Tag", area._tag));
-    put(*result, Gff::Field::newByte("StealthXPEnabled", area._stealthXPEnabled));
-    put(*result, Gff::Field::newDword("StealthXPMax", static_cast<uint32_t>(std::max(0, area._maxStealthXP))));
-    put(*result, Gff::Field::newDword("StealthXPCurrent", static_cast<uint32_t>(std::max(0, area._currentStealthXP))));
-    put(*result, Gff::Field::newDword("StealthXPLoss", static_cast<uint32_t>(std::max(0, area._stealthXPDecrement))));
-    put(*result, Gff::Field::newStruct("SWVarTable", writeLocals(area)));
     return result;
 }
 
@@ -1667,10 +2013,38 @@ std::shared_ptr<Gff> ModuleSnapshotBuilder::buildGit(
     // shadow originated in an installed template GIT.
     put(*result, Gff::Field::newByte("UseTemplates", 0));
 
+    // The area's locals are kept with its instances.
+    put(*result, Gff::Field::newStruct("SWVarTable", writeLocals(area)));
+
+    // The pending transition is recorded at the top level too.
+    put(*result, Gff::Field::newByte("TransPending", area._transitionPending));
+    put(*result, Gff::Field::newByte("TransPendNextID", area._transitionPendingNextId));
+    put(*result, Gff::Field::newByte("TransPendCurrID", area._transitionPendingCurrentId));
+
+    // The area properties carry the music and ambient sound settings and the
+    // stealth experience, then the area flags and the fog colour; what is
+    // playing is not saved. Whether stealth experience is paid is saved as on
+    // or off.
+    const auto &audio = area._ambientAudio;
+    auto properties = Gff::Builder().type(kAreaPropertiesStructType).field(Gff::Field::newInt("MusicDelay", audio.musicDelay)).field(Gff::Field::newInt("MusicDay", audio.musicDay)).field(Gff::Field::newInt("MusicNight", audio.musicNight)).field(Gff::Field::newInt("MusicBattle", audio.musicBattle)).field(Gff::Field::newInt("AmbientSndDay", audio.ambientSoundDay)).field(Gff::Field::newInt("AmbientSndNight", audio.ambientSoundNight)).field(Gff::Field::newInt("AmbientSndDayVol", audio.ambientSoundDayVolume)).field(Gff::Field::newInt("AmbientSndNitVol", audio.ambientSoundNightVolume)).field(Gff::Field::newDword("StealthXPMax", area._maxStealthXP)).field(Gff::Field::newDword("StealthXPCurrent", area._currentStealthXP)).field(Gff::Field::newDword("StealthXPLoss", area._stealthXPDecrement)).field(Gff::Field::newByte("StealthXPEnabled", area.isStealthXPEnabled() ? 1 : 0)).build();
+    put(*properties, Gff::Field::newByte("Unescapable", area._unescapable));
+    if (_game.isTSL()) {
+        put(*properties, Gff::Field::newByte("DisableTransit", area._transitDisabled));
+    }
+    put(*properties, Gff::Field::newByte("RestrictMode", area._playerRestrictMode));
+    put(*properties, Gff::Field::newByte("TransPending", area._transitionPending));
+    put(*properties, Gff::Field::newByte("TransPendNextID", area._transitionPendingNextId));
+    put(*properties, Gff::Field::newByte("TransPendCurrID", area._transitionPendingCurrentId));
+    put(*properties, Gff::Field::newDword("SunFogColor", area._sunFogColor));
+    put(*result, Gff::Field::newStruct("AreaProperties", std::move(properties)));
+
+    // An area carrying a map records what the party has explored of it.
+    if (auto areaMap = area._mapState.writeToGit()) {
+        put(*result, Gff::Field::newStruct("AreaMap", std::move(areaMap)));
+    }
+
     std::map<std::string, std::vector<std::shared_ptr<Gff>>> lists {
-        {"Creature List", {}}, {"Door List", {}}, {"Placeable List", {}},
-        {"TriggerList", {}}, {"Encounter List", {}}, {"StoreList", {}},
-        {"WaypointList", {}}, {"SoundList", {}}, {"List", {}}};
+        {"Creature List", {}}, {"Door List", {}}, {"Placeable List", {}}, {"TriggerList", {}}, {"Encounter List", {}}, {"StoreList", {}}, {"WaypointList", {}}, {"SoundList", {}}, {"List", {}}, {"AreaEffectList", {}}};
     lists["CameraList"] = {};
     for (const auto &object : area._objects) {
         if (!object || area._objectsToDestroy.count(object->id()) != 0) continue;
@@ -1692,13 +2066,8 @@ std::shared_ptr<Gff> ModuleSnapshotBuilder::buildGit(
             lists["Placeable List"].push_back(writePlaceable(*static_cast<Placeable *>(object.get()), ids));
             break;
         case ObjectType::Trigger:
-            // Linked-door thresholds are runtime collision helpers derived
-            // from the durable door linkage. Persisting them as authored GIT
-            // triggers reconstructs stale ordinary triggers on the next load.
-            if (!static_cast<Trigger *>(object.get())->isLinkedDoorTransition()) {
-                lists["TriggerList"].push_back(
-                    writeTrigger(*static_cast<Trigger *>(object.get()), ids));
-            }
+            lists["TriggerList"].push_back(
+                writeTrigger(*static_cast<Trigger *>(object.get()), ids));
             break;
         case ObjectType::Encounter:
             lists["Encounter List"].push_back(
@@ -1728,7 +2097,9 @@ std::shared_ptr<Gff> ModuleSnapshotBuilder::buildGit(
             break;
         }
         case ObjectType::AreaOfEffect:
-            throw ValidationException("live area-of-effect objects have no E3d save representation");
+            lists["AreaEffectList"].push_back(
+                writeAreaOfEffect(*static_cast<AreaOfEffect *>(object.get()), ids));
+            break;
         default:
             throw ValidationException("active area contains an unsupported save object type");
         }
@@ -1736,46 +2107,6 @@ std::shared_ptr<Gff> ModuleSnapshotBuilder::buildGit(
     for (auto &[label, list] : lists) {
         put(*result, Gff::Field::newList(label, std::move(list)));
     }
-    // E2 has no published runtime AreaEffectList representation. Keeping an
-    // authored/shadow list here would resurrect state absent from the graph.
-    removeSaveField(*result, "AreaEffectList");
-
-    // The music and ambient controller: scripts change these rows.
-    const AreaMusic &music = area._musicState;
-    auto authoredProps = result->findStruct("AreaProperties");
-    auto props = authoredProps ? authoredProps->deepCopy() : emptyRecord(100);
-    put(*props, Gff::Field::newInt("MusicDay", music.day().row));
-    put(*props, Gff::Field::newInt("MusicNight", music.night().row));
-    put(*props, Gff::Field::newInt("MusicBattle", music.battleTrack().row));
-    put(*props, Gff::Field::newInt("MusicDelay", music.delay()));
-    put(*props, Gff::Field::newInt("AmbientSndDay", music.ambientDay().row));
-    put(*props, Gff::Field::newInt("AmbientSndNight", music.ambientNight().row));
-    put(*props, Gff::Field::newInt("AmbientSndDayVol", music.ambientDayVolume()));
-    put(*props, Gff::Field::newInt("AmbientSndNitVol", music.ambientNightVolume()));
-    // The area flags, where the game keeps them. (Saves of older builds kept
-    // Unescapable in the ARE; Area::loadGIT still reads that when the GIT has none.)
-    put(*props, Gff::Field::newByte("Unescapable", area._unescapable));
-    if (_game.isTSL()) {
-        put(*props, Gff::Field::newByte("DisableTransit", _game.module() && _game.module()->scriptSetting("DisableTransit") != 0));
-    }
-    put(*props, Gff::Field::newByte("RestrictMode", _game.module() && _game.module()->hasPlayer() && _game.module()->player().isRestrictMode()));
-    put(*result, Gff::Field::newStruct("AreaProperties", std::move(props)));
-
-    // The explored map grid, as retail saves it (design note p1_game).
-    const auto &exploration = area._mapExploration;
-    auto words = exploration.packed();
-    ByteBuffer data(words.size() * 4);
-    for (size_t i = 0; i < words.size(); ++i) {
-        for (int b = 0; b < 4; ++b) {
-            data[4 * i + b] = static_cast<char>((words[i] >> (8 * b)) & 0xffu);
-        }
-    }
-    auto areaMap = emptyRecord(0x65);
-    put(*areaMap, Gff::Field::newInt("AreaMapResX", exploration.columns() - 1));
-    put(*areaMap, Gff::Field::newInt("AreaMapResY", exploration.rows() - 1));
-    put(*areaMap, Gff::Field::newDword("AreaMapDataSize", static_cast<uint32_t>(data.size())));
-    put(*areaMap, Gff::Field::newVoid("AreaMapData", std::move(data)));
-    put(*result, Gff::Field::newStruct("AreaMap", std::move(areaMap)));
     return result;
 }
 
@@ -1798,20 +2129,13 @@ std::shared_ptr<Gff> ModuleSnapshotBuilder::buildIfo(
     put(*result, Gff::Field::newCExoString("Mod_Tag", module._tag.empty() ? module._name : module._tag));
     put(*result, Gff::Field::newResRef("Mod_Entry_Area", area._name));
     put(*result, Gff::Field::newDword("Mod_Area", ids.objectId(area)));
-    // A short-lived local A2 draft wrote this private extension. It is not a
-    // retail field and the contextual Module target needs no on-disk carrier.
-    removeSaveField(*result, "ReoneModObjId");
     put(*result, Gff::Field::newFloat("Mod_Entry_X", module._info.entryPosition.x));
     put(*result, Gff::Field::newFloat("Mod_Entry_Y", module._info.entryPosition.y));
     put(*result, Gff::Field::newFloat("Mod_Entry_Z", module._info.entryPosition.z));
     put(*result, Gff::Field::newFloat("Mod_Entry_Dir_X", -portable::sinf(module._info.entryFacing)));
     put(*result, Gff::Field::newFloat("Mod_Entry_Dir_Y", portable::cosf(module._info.entryFacing)));
-    // Split the canonical clock into the retail pair. Records written here are
+    // Split the canonical clock into the day/time pair. Records written here are
     // therefore always normalized: Mod_PauseTime is below one day length.
-    // Remove fields emitted by the short-lived Reone naming mistake so a
-    // shadow merge cannot leave two competing clock representations.
-    removeSaveField(*result, "Mod_CalendarDay");
-    removeSaveField(*result, "Mod_TimeOfDay");
     put(*result, Gff::Field::newDword("Mod_PauseDay", _game.worldTimeDay()));
     put(*result, Gff::Field::newDword("Mod_PauseTime", _game.worldTimeOfDay()));
     put(*result, Gff::Field::newByte("Mod_MinPerHour", _game._minutesPerHour));
@@ -1823,13 +2147,29 @@ std::shared_ptr<Gff> ModuleSnapshotBuilder::buildIfo(
         .field(Gff::Field::newDword("ObjectId", ids.objectId(area))).build();
     put(*result, Gff::Field::newList("Mod_Area_list", {areaEntry}));
 
+    // Four allocation cursors: ordinary identities count up from the bottom of
+    // the namespace, character identities count down from its ceiling, each
+    // for local and for external objects. An absent retained cursor is the
+    // initial value of a module never saved before.
     uint32_t shadowNext = result->getUint("Mod_NextObjId0", 2);
     put(*result, Gff::Field::newDword(
         "Mod_NextObjId0", ids.nextId(shadowNext)));
+    uint32_t shadowNextCharacter = result->getUint(
+        "Mod_NextCharId0", kSavedRuntimeMaxCharacterObjectId);
+    put(*result, Gff::Field::newDword(
+                     "Mod_NextCharId0", ids.nextCharacterId(shadowNextCharacter)));
+    // External identities name objects owned by another simulation. A saved
+    // module graph holds none, so both external cursors keep their initial
+    // values.
+    put(*result, Gff::Field::newDword("Mod_NextObjId1", 0));
+    put(*result, Gff::Field::newDword(
+                     "Mod_NextCharId1", kSavedRuntimeMaxCharacterObjectId));
 
     std::vector<std::shared_ptr<Gff>> tokens;
     for (const auto &[number, value] : _game._customTokens) {
-        if (number < 0) continue;
+        if (number <= Game::kLastReservedCustomToken) {
+            continue;
+        }
         tokens.push_back(Gff::Builder().type(7)
             .field(Gff::Field::newDword("Mod_TokensNumber", static_cast<uint32_t>(number)))
             .field(Gff::Field::newCExoString("Mod_TokensValue", value)).build());
@@ -1838,36 +2178,6 @@ std::shared_ptr<Gff> ModuleSnapshotBuilder::buildIfo(
 
     std::vector<std::shared_ptr<Gff>> events;
     std::vector<SavedEventRecord> eventSnapshot = module.saveEventSnapshot();
-    std::set<const Object *> delayedOwners;
-    auto appendOwner = [&](const std::shared_ptr<Object> &owner) {
-        if (owner && delayedOwners.insert(owner.get()).second) {
-            appendRuntimeDelayedEvents(eventSnapshot, *owner, ids);
-        }
-    };
-    appendOwner(_game._module);
-    appendOwner(module._area);
-    for (const auto &object : area._objects) {
-        if (object && area._objectsToDestroy.count(object->id()) == 0) {
-            appendOwner(object);
-        }
-    }
-    appendOwner(_game._party.player());
-    appendOwner(_game._party.actualPlayer());
-    for (const auto &creature : module._limboCreatures) appendOwner(creature);
-    // Queued script events (SignalEvent) not yet run.
-    for (const auto &entry : _game._scriptEvents.entries()) {
-        const uint64_t millisecondsPerDay = _game.millisecondsPerWorldDay();
-        SavedEventRecord event;
-        event.day = static_cast<uint32_t>(entry.dueMilliseconds / millisecondsPerDay);
-        event.time = static_cast<uint32_t>(entry.dueMilliseconds % millisecondsPerDay);
-        event.object = SavedObjectReference::fromRuntimeId(entry.target);
-        event.caller = entry.caller == script::kObjectInvalid
-                           ? SavedObjectReference {}
-                           : SavedObjectReference::fromRuntimeId(entry.caller);
-        event.eventId = static_cast<uint32_t>(SavedEventType::SignalEvent);
-        event.payload = savedScriptEventOf(*entry.event);
-        eventSnapshot.push_back(std::move(event));
-    }
     std::stable_sort(
         eventSnapshot.begin(), eventSnapshot.end(),
         [](const SavedEventRecord &left, const SavedEventRecord &right) {
@@ -1878,13 +2188,40 @@ std::shared_ptr<Gff> ModuleSnapshotBuilder::buildIfo(
         events.push_back(eventToGff(event, &_game));
     }
     put(*result, Gff::Field::newList("EventQueue", std::move(events)));
+    std::vector<std::shared_ptr<Gff>> projectiles;
+    for (auto state : _game._services.game.projectiles.savePresentations()) {
+        state.caster.id = serializedReferenceId(state.caster, ids);
+        state.weapon.id = serializedReferenceId(state.weapon, ids);
+        for (auto &leg : state.legs) {
+            leg.source.id = serializedReferenceId(leg.source, ids);
+            leg.target.id = serializedReferenceId(leg.target, ids);
+        }
+        projectiles.push_back(state.toGff());
+    }
+    put(*result, Gff::Field::newList("ProjectileState", std::move(projectiles)));
+
+    // The identities of the roster-bound representations this graph names,
+    // each beside the party identity it stands for. A reader that does not
+    // know the list does not resolve references to a companion.
+    std::vector<std::shared_ptr<Gff>> rosterIds;
+    for (const auto &creature : rosterRepresentations(module)) {
+        auto entry = Gff::Builder()
+                         .type(kSavedPartyIdentityStructType)
+                         .field(Gff::Field::newDword("ObjectId", ids.objectId(*creature)))
+                         .build();
+        putPartyIdentity(*entry, *creature);
+        rosterIds.push_back(std::move(entry));
+    }
+    put(*result, Gff::Field::newList("Mod_PartyObjIds", std::move(rosterIds)));
 
     auto modulePlayer = _game._party.player();
     if (!modulePlayer) throw ValidationException("module has no controlled player creature");
     auto player = writeCreature(
-        *modulePlayer, 4, ids.objectId(*modulePlayer), ids, false);
-    put(*player, Gff::Field::newByte(
-        "Mod_IsPrimaryPlr", modulePlayer == _game._party.actualPlayer()));
+        *modulePlayer, kPlayerEntryStructType, ids.objectId(*modulePlayer), ids, false);
+    writePlayerEntry(*player, *modulePlayer);
+    // The controlled creature is named the same way, so a later visit, whose
+    // party may be controlled by someone else, finds who this record was.
+    putPartyIdentity(*player, *modulePlayer);
     put(*result, Gff::Field::newList("Mod_PlayerList", {player}));
 
     std::vector<std::shared_ptr<Gff>> limbo;
@@ -1986,7 +2323,10 @@ void ModuleSnapshotBuilder::validate(const SavedModuleSnapshot &snapshot) const 
         throw ValidationException("IFO active-area identity is inconsistent");
     }
     uint32_t nextId = ifo->getUint("Mod_NextObjId0");
+    uint32_t nextCharacterId = ifo->getUint("Mod_NextCharId0");
     if (nextId < 2 || nextId >= kSavedRuntimeInvalidObjectId ||
+        nextCharacterId <= kSavedRuntimeInvalidObjectId ||
+        nextCharacterId > kSavedRuntimeMaxCharacterObjectId ||
         ifo->getUint64("Mod_Effect_NxtId") == kUnassignedEffectId) {
         throw ValidationException("IFO runtime cursors are invalid");
     }
@@ -2002,7 +2342,8 @@ void ModuleSnapshotBuilder::validate(const SavedModuleSnapshot &snapshot) const 
                                                          const char *kind) {
         if (id < kSavedRuntimeInvalidObjectId) {
             addOrdinaryId(id, kind);
-        } else if (id == kSavedRuntimeInvalidObjectId || id > 0x7fffffffu ||
+        } else if (id == kSavedRuntimeInvalidObjectId ||
+                   id > kSavedRuntimeMaxCharacterObjectId ||
                    !reservedPartyIds.insert(id).second) {
             throw ValidationException(std::string(kind) +
                                       " has an invalid or duplicate reserved ID");
@@ -2023,9 +2364,10 @@ void ModuleSnapshotBuilder::validate(const SavedModuleSnapshot &snapshot) const 
 
     addOrdinaryId(ifo->getUint("Mod_Area", kSavedRuntimeInvalidObjectId),
                   "saved area");
-    static const std::array<const char *, 9> authoritativeLists {
+    static const std::array<const char *, 10> authoritativeLists {
         "Creature List", "Door List", "Placeable List", "TriggerList",
-        "Encounter List", "StoreList", "WaypointList", "SoundList", "List"};
+        "Encounter List", "StoreList", "WaypointList", "SoundList", "List",
+        "AreaEffectList"};
     for (const char *label : authoritativeLists) {
         for (const auto &object : git->getList(label)) {
             addOrdinaryId(object->getUint("ObjectId", kSavedRuntimeInvalidObjectId),
@@ -2056,6 +2398,10 @@ void ModuleSnapshotBuilder::validate(const SavedModuleSnapshot &snapshot) const 
     if (!ordinaryIds.empty() && nextId <= *ordinaryIds.rbegin()) {
         throw ValidationException(
             "Mod_NextObjId0 does not advance beyond the ordinary saved object graph");
+    }
+    if (!reservedPartyIds.empty() && nextCharacterId >= *reservedPartyIds.begin()) {
+        throw ValidationException(
+            "Mod_NextCharId0 does not descend below the character saved object graph");
     }
     (void)are;
 }

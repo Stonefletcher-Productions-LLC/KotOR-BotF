@@ -1,0 +1,80 @@
+# Co-op join-code service
+
+A small service for the co-op mode of this fork. It is one Python 3.9+ process that uses only the standard library.
+
+It does three things:
+
+- **Join codes.** A host registers and gets an 8-character code. The code lives only while the host stays registered. The host can reissue it (the old one stops working) and lock it while the session is full. Codes also expire after `--code-ttl`.
+- **Signalling.** A joining player resolves a code. The service then passes the connection set-up messages between that player and the host. It never sees game traffic.
+- **ICE settings.** Every host and player gets the STUN server list and short-lived TURN credentials, so a relay can carry the game when a direct connection fails. The relay can be coturn, or the built-in one (`--builtin-turn`, `turnrelay.py`).
+
+Nothing is stored. There are no accounts, no database and no files. Logs carry no addresses and only a redacted code.
+
+## Run it for tests (Windows)
+
+    powershell -ExecutionPolicy Bypass -File run_local.ps1
+
+This starts the service and the built-in relay in one process, listening on 127.0.0.1. Options:
+
+- `-Lan` puts the relay on this machine's LAN address, so a relay-forced test works. Signalling stays on 127.0.0.1.
+- `-LanSignal` also puts signalling on the LAN address.
+- `-SignalPort` (default 27200), `-TurnPort` (default 27210) and `-RelayPorts` (default 27211-27240) change the ports.
+
+`run_local.cmd` is also provided.
+
+## Run it for real (Docker)
+
+You need a small Linux server with a public IPv4 address and Docker.
+
+    cp .env.example .env
+    # edit .env
+    docker compose up -d --build
+
+Set these in `.env`:
+
+- `PUBLIC_HOST`: the name or IP that games use to reach the server, for example `coop.example.org`.
+- `EXTERNAL_IP`: the server's public IPv4 address. Behind 1:1 NAT (many clouds), give `PUBLIC/PRIVATE`. See the comments in `.env.example` and `turnserver.conf`.
+- `TURN_SECRET`: a long random secret shared by the service and coturn, for example from `openssl rand -hex 32`.
+- Optional: `TURN_REALM`, `CODE_TTL` (seconds, default 43200), `MAX_SESSIONS` (default 200).
+
+Never commit your real `.env`.
+
+`docker-compose.yml` starts two containers: the signalling service, and coturn for STUN and the TURN relay. Neither keeps data on disk.
+
+## Ports to open
+
+Docker setup:
+
+| Port | Protocol | Used for |
+|---|---|---|
+| 27200 | TCP | Join codes and signalling. |
+| 3478 | UDP and TCP | STUN and TURN (coturn). |
+| 49160-49200 | UDP | TURN relay ports. |
+
+Local setup (`run_local.ps1`): TCP 27200 for signalling, port 27210 for the built-in STUN/TURN, and 27211-27240 for relay ports. By default everything stays on 127.0.0.1, so nothing needs opening. These ports matter only with `-Lan` or `-LanSignal`.
+
+Game traffic does not go through the signalling port. Players connect to each other directly if they can, or through the relay.
+
+## Point the game at the service
+
+Set `coop-server` to the service's host, with an optional port (default 27200):
+
+    engine --game GAME_DIR --coop-server coop.example.org
+
+or in `reone.cfg`:
+
+    coop-server=coop.example.org
+
+Then host from the Co-op menu to get a join code, or start a game with `--host`. Players join with `--join CODE` or the **Join a game** button. See [doc/coop.md](../../doc/coop.md).
+
+## Settings
+
+Run `python coopserver.py --help`. Every setting also has a `COOP_*` environment variable, which is what Docker uses.
+
+## Wire protocol
+
+The protocol is one JSON object per line over TCP. It is documented at the top of `coopserver.py`.
+
+## Tests
+
+`test_coopserver.py` tests the service.

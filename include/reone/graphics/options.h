@@ -34,10 +34,27 @@ struct GraphicsOptions {
      * resolution. Takes precedence over fullscreen.
      */
     bool borderless {false};
+    /**
+     * The refresh rate of the display mode fullscreen takes, at width by
+     * height; none keeps the desktop's mode.
+     */
+    int refreshRate {0};
     /** Hide the presentation window while retaining a renderable surface. */
     bool headless {false};
     /** Draw 3D scene content: the world and scene-backed GUI panels. */
     bool sceneRender {true};
+    /**
+     * Draw the world at the window's pixels, which a high-density display, or
+     * fullscreen on a larger desktop, has more of than width by height; off,
+     * the world is drawn at width by height and stretched to them.
+     */
+    bool worldFullResolution {false};
+    /**
+     * Stretch the screen to the window's shape where the two differ; off,
+     * the screen keeps its shape, as large as fits and centred between black
+     * bars.
+     */
+    bool stretch {false};
     bool vsync {true};
     bool grass {true};
     /**
@@ -124,7 +141,7 @@ struct GraphicsOptions {
     bool filmGrain {false};
     bool vignette {false};
     bool chromaticAberration {false};
-    // Tier 4 (design note graphics_preset, "Tier 4: surface detail").
+    // Tier 4 (eval/spec/graphics_preset.md, "Tier 4: surface detail").
     /**
      * Surface detail: generated normal and material maps (<texture>_n.tga,
      * <texture>_m.tga) from normalMapFolder, on meshes without a game bump
@@ -147,6 +164,11 @@ struct GraphicsOptions {
      */
     std::string gradingProfile;
     std::string gradingOverride {"auto"};
+    /**
+     * Each colour channel of the finished frame is raised to this power; 1
+     * leaves the frame as drawn, less brightens it and more darkens it.
+     */
+    float gamma {1.0f};
     TextureQuality textureQuality {TextureQuality::High};
     int shadowResolution {2048};
     /** log2 of the anisotropy: 0 is off, 2 is 4x, 4 is 16x. */

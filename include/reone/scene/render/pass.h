@@ -48,6 +48,8 @@ enum class RenderPassName {
     OpaqueGeometry,
     /** Additive blades added to the opaque pass's glow (hilights) buffer. */
     GlowGeometry,
+    /** The blended model meshes write their depth, so what they cover stays hidden. */
+    BlendedGeometryDepth,
     TransparentGeometry,
     PostProcessing,
     Debug
@@ -98,7 +100,7 @@ public:
                            graphics::Material &material,
                            const glm::mat4 &transform,
                            const glm::mat4 &transformInv,
-                           const glm::vec4 &displacement) = 0;
+                           const glm::mat4 &trailEnd) = 0;
 
     virtual void drawBillboard(graphics::Texture &texture,
                                const glm::vec4 &color,
@@ -107,7 +109,7 @@ public:
                                std::optional<float> size) = 0;
 
     // cutout >= 0: a "Punch-Through" emitter, drawn where the texel's alpha
-    // exceeds it, at the particle's own alpha (design note v15_vfx_leftovers).
+    // exceeds it, at the particle's own alpha (eval/spec/v15_vfx_leftovers.md).
     virtual void drawParticles(graphics::Texture &texture,
                                graphics::FaceCullMode faceCulling,
                                bool premultipliedAlpha,
@@ -115,7 +117,7 @@ public:
                                const glm::ivec2 &gridSize,
                                const std::vector<ParticleInstance> &particles) = 0;
 
-    /** Draws a projected beam's geometry in a flat translucent colour (upstream #356). */
+    /** Draws a projected beam's geometry in a flat translucent colour. */
     virtual void drawProjectedBeam(graphics::Mesh &mesh,
                                    const glm::mat4 &transform,
                                    const glm::mat4 &transformInv,
@@ -129,12 +131,17 @@ public:
 
     virtual void drawAABB(const std::vector<glm::vec4> &corners) = 0;
 
+    /** A texture that cycles through frames shows \p frame. */
     virtual void drawImage(graphics::Texture &texture,
                            const glm::ivec2 &position,
                            const glm::ivec2 &scale,
                            glm::vec4 color = glm::vec4(1.0f),
                            glm::mat3x4 uv = glm::mat3x4(1.0f),
-                           ImageAlphaMode alphaMode = ImageAlphaMode::Default) = 0;
+                           ImageAlphaMode alphaMode = ImageAlphaMode::Default,
+                           int frame = 0) = 0;
+
+    /** A plain quad in \p color, at \p position, \p scale across. */
+    virtual void drawQuad(const glm::ivec2 &position, const glm::ivec2 &scale, glm::vec4 color) = 0;
 
     void drawIcon(graphics::Texture &texture,
                   const glm::ivec2 &position,

@@ -19,6 +19,8 @@
 
 #include "reone/input/event.h"
 
+#include "menupresentation.h"
+
 #include <optional>
 #include <string>
 #include <utility>
@@ -32,7 +34,7 @@ class UserSettings;
 
 /**
  * In-game keyboard actions: the rows of keymap.2da the engine acts on
- * (design note p1_ui, "Key bindings").
+ * (eval/spec/p1_ui.md, "Key bindings").
  */
 enum class KeyAction {
     ActionUp,
@@ -72,6 +74,9 @@ enum class KeyAction {
     Stealth,
     SwitchWeapons,
     GameMenu,
+    // Upstream's walk key (#372; TSL keymap.2da "WALKMODIFY"): held, the
+    // movement keys walk.
+    Walk,
     // Co-op only, not keymap.2da rows: the chat line and a ping at the cursor.
     CoopChat,
     CoopPing,
@@ -99,8 +104,23 @@ class Keymap {
 public:
     Keymap();
 
-    /** Defaults: fallbacks overridden by (2da name, 2da character) rows. */
+    /**
+     * Defaults: fallbacks overridden by (2da name, 2da character) rows, then
+     * by upstream's default layout (KeybindOptions, #372) for every action
+     * both have: the owner chose modawan's defaults (2026-11-08).
+     */
     void loadDefaults(const std::vector<std::pair<std::string, std::string>> &rows);
+    /**
+     * The adapter for upstream's keybinds: the primary keys a reone.cfg
+     * "Keybinds N" section changes from upstream's defaults become the
+     * defaults of the matching actions (a
+     * key another action holds swaps with it; a fixed action's key is not
+     * taken). The player's own bindings still apply on top. Nothing is ever
+     * written back to reone.cfg.
+     */
+    void seedDefaults(const KeybindOptions &binds);
+    /** Our action for each of upstream's KeybindOptions keys. */
+    static const std::vector<std::pair<KeyAction, Keybind KeybindOptions::*>> &upstreamActions();
     /** Player bindings stored as "key.<Name>=<key>". */
     void applySettings(const UserSettings &settings);
     void storeSettings(UserSettings &settings) const;

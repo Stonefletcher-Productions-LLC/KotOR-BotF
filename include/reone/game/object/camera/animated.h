@@ -46,15 +46,31 @@ public:
 
     void update(float dt) override;
 
-    void playAnimation(int animNumber);
+    /**
+     * Plays the clip a conversation camera ordinal names: once for 1000-1327,
+     * looping for 1400-1727. An ordinal that names no clip leaves the camera
+     * on its current clip.
+     */
+    void playAnimation(int ordinal);
 
-    bool isAnimationFinished() const;
+    /**
+     * The camera clip a conversation camera ordinal names, or empty when it
+     * names none. Ordinals 1000-1127, 1200-1327, 1400-1527 and 1600-1727 name
+     * cutNNN, cutNNNw, cutNNNl and cutNNNwl, NNN counting from 001 within the
+     * band, except that the 29th ordinal of every band names clip 039.
+     */
+    static std::string getShotClipName(int ordinal);
+
+    /** Whether the clip the last request named is playing; a request whose clip is missing plays nothing. */
+    bool isRequestedClipPlaying() const;
 
     void setModel(std::shared_ptr<graphics::Model> model);
     void setFieldOfView(float fovy);
 
 private:
     std::shared_ptr<scene::ModelSceneNode> _model;
+    /** The clip the last request named; empty when it named none. */
+    std::string _requestedClip;
     float _fovy {kDefaultAnimCamFOV};
 
     float projectionFovy() const override;

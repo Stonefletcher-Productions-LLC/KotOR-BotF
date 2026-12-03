@@ -23,17 +23,15 @@ namespace reone {
 
 namespace game {
 
-class DamageForcePointsEffect : public Effect {
+/** Takes Force points: the amount is integer 0. */
+class DamageForcePointsEffect : public CopyableEffect<DamageForcePointsEffect> {
 public:
     DamageForcePointsEffect(int damage) :
-        Effect(EffectType::DamageForcePoints),
-        _damage(damage) {
+        CopyableEffect(EffectType::DamageForcePoints) {
+        setSaveFacingInteger(0, damage);
     }
 
-    void applyTo(Object &object) override;
-
-private:
-    int _damage;
+    EffectApplicationResult onApply(Object &object, EffectInstance &) override;
 };
 
 } // namespace game

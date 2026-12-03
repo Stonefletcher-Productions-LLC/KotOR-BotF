@@ -17,6 +17,8 @@
 
 #include "reone/graphics/font.h"
 
+#include <cmath>
+
 #include "reone/graphics/context.h"
 #include "reone/graphics/mesh.h"
 #include "reone/graphics/meshregistry.h"
@@ -29,17 +31,27 @@ namespace reone {
 
 namespace graphics {
 
+// One glyph for each value of a byte.
+static constexpr std::size_t kGlyphCount = 256;
+
 void Font::load(std::shared_ptr<Texture> texture) {
     _texture = texture;
 
     const Texture::Features &features = texture->features();
     _height = features.fontHeight * 100.0f;
     _spacingR = features.spacingR * 100.0f;
-    _glyphs.reserve(features.numChars);
+    _lineSpan = (features.fontHeight + features.spacingB) * 100.0f;
+    // Every byte has a glyph: those past the font's characters, or past the
+    // coordinates its TXI gives, are blank.
+    const std::size_t charCount = std::min({static_cast<std::size_t>(std::max(features.numChars, 0)),
+                                            features.upperLeftCoords.size(),
+                                            features.lowerRightCoords.size()});
+    _glyphs.clear();
+    _glyphs.reserve(std::max(charCount, kGlyphCount));
 
     float textureAspect = static_cast<float>(texture->width()) / texture->height();
 
-    for (int i = 0; i < features.numChars; ++i) {
+    for (std::size_t i = 0; i < charCount; ++i) {
         glm::vec2 ul(features.upperLeftCoords[i]);
         glm::vec2 lr(features.lowerRightCoords[i]);
         float w = lr.x - ul.x;
@@ -53,6 +65,8 @@ void Font::load(std::shared_ptr<Texture> texture) {
 
         _glyphs.push_back(std::move(glyph));
     }
+    _glyphs.resize(std::max(charCount, kGlyphCount));
+    _charCount = charCount;
 }
 
 void Font::render(std::string_view text, const glm::vec3 &position, const glm::vec3 &color, TextGravity gravity, float scale) {
@@ -85,7 +99,9 @@ void Font::render(std::string_view text, const glm::vec3 &position, const glm::v
 }
 
 uint8_t Font::glyphIndexFor(uint32_t codePoint) const {
-    return reone::glyphIndexFor(activeCodePage(), codePoint, _glyphs.size());
+    // Ours: a character the font has no real glyph for (one of the blank
+    // glyphs past its characters) takes its fallback.
+    return reone::glyphIndexFor(activeCodePage(), codePoint, _charCount);
 }
 
 std::vector<uint8_t> Font::glyphIndices(std::string_view text) const {
@@ -109,6 +125,8 @@ glm::vec2 Font::getTextOffset(std::string_view text, TextGravity gravity, float 
     float h = _height * scale;
 
     switch (gravity) {
+    case TextGravity::LeftBottom:
+        return glm::vec2(-w, 0.0f);
     case TextGravity::LeftCenter:
         return glm::vec2(-w, -0.5f * h);
     case TextGravity::LeftTop:
@@ -129,6 +147,16 @@ glm::vec2 Font::getTextOffset(std::string_view text, TextGravity gravity, float 
     }
 };
 
+int Font::blockHeight(int lineCount, float scale) const {
+    return static_cast<int>(std::lround(_lineSpan * scale * static_cast<float>(lineCount)));
+}
+
+float Font::lineAdvance(float scale) const {
+    return _lineSpan * scale;
+}
+
+// Text is measured as it is drawn, so that aligned text sits on its anchor
+// and wrapped text fills the width it was wrapped to.
 float Font::measure(std::string_view text, float scale) const {
     return measureGlyphs(glyphIndices(text), scale);
 }

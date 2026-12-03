@@ -142,7 +142,7 @@ std::shared_ptr<Gff> SaveWideSnapshotBuilder::buildGlobals() const {
         numbers.size() > kMaxGlobalNumbers ||
         strings.size() > kMaxGlobalStrings ||
         locations.size() > kMaxGlobalLocations) {
-        throw ValidationException("global-variable category exceeds retail capacity");
+        throw ValidationException("global-variable category exceeds saved-format capacity");
     }
 
     ByteBuffer booleanValues(booleans.size() / 8 + 1, 0);
@@ -161,10 +161,10 @@ std::shared_ptr<Gff> SaveWideSnapshotBuilder::buildGlobals() const {
     for (const auto &[name, value] : numbers) {
         (void)name;
         if (value < -128 || value > 127) {
-            throw ValidationException("global number is outside retail signed-byte range");
+            throw ValidationException("global number is outside the signed-byte range");
         }
         // Conversion to uint8_t is defined modulo 256 and therefore preserves
-        // the retail two's-complement byte for every validated signed value.
+        // the two's-complement byte for every validated signed value.
         numberValues.push_back(static_cast<uint8_t>(value));
     }
 
@@ -229,8 +229,8 @@ std::shared_ptr<Gff> SaveWideSnapshotBuilder::buildPartyTable() const {
                 "PT_SWOOP" + std::to_string(i + 1), state.swoopUpgrades[i]));
         }
     } else {
-        static const std::array<const char *, 10> k2Only {
-            "PT_PCNAME", "PT_ITEM_COMPONEN", "PT_ITEM_COMPONENT",
+        static const std::array<const char *, 9> k2Only {
+            "PT_PCNAME", "PT_ITEM_COMPONEN",
             "PT_ITEM_CHEMICAL", "PT_SWOOP1", "PT_SWOOP2", "PT_SWOOP3",
             "PT_NUM_PUPPETS", "PT_PUPPETS", "PT_AVAIL_PUPS"};
         for (const char *field : k2Only) removeSaveField(*result, field);
@@ -249,7 +249,7 @@ std::shared_ptr<Gff> SaveWideSnapshotBuilder::buildPartyTable() const {
         "PT_GOLD", static_cast<uint32_t>(std::max(0, party.gold()))));
     put(*result, Gff::Field::newInt("PT_XP_POOL", party.xp()));
     // ChangeItemCost multipliers, one struct per baseitems.2da row (K2
-    // behaviour, design note c11_data); written only once a script has set one.
+    // behaviour, c11_data.md); written only once a script has set one.
     if (!party.itemCostMultipliers().empty()) {
         std::vector<std::shared_ptr<Gff>> multipliers;
         for (float value : party.itemCostMultipliers()) {
@@ -302,7 +302,7 @@ std::shared_ptr<Gff> SaveWideSnapshotBuilder::buildPartyTable() const {
         std::set<int> puppetIds;
         for (int puppet : state.puppetIds) {
             if (puppet < 0 || puppet >= static_cast<int>(Party::kMaxPuppetCount)) {
-                throw ValidationException("party puppet is outside retail range");
+                throw ValidationException("party puppet is outside the supported range");
             }
             if (!puppetIds.insert(puppet).second) {
                 throw ValidationException("party contains a duplicate active puppet");
@@ -338,8 +338,19 @@ std::shared_ptr<Gff> SaveWideSnapshotBuilder::buildPartyTable() const {
         put(*result, Gff::Field::newInt("PT_DISABLEMAP", state.mapDisabled));
         put(*result, Gff::Field::newInt(
             "PT_DISABLEREGEN", state.regenerationDisabled));
+        put(*result, Gff::Field::newInt("FORFEITVIOL", state.forfeitViolation));
+        put(*result, Gff::Field::newInt("FORFEITCONDS", state.forfeitConditions));
     }
 
+    const size_t tutorialBytes = tsl ? Party::kTutorialShownBytes : Party::kK1TutorialShownBytes;
+    // Each tutorial shown is one bit of the field, by its row.
+    ByteBuffer tutorialsShown(tutorialBytes, 0);
+    for (int id : state.tutorialsShown) {
+        if (id / 8 < static_cast<int>(tutorialBytes)) {
+            tutorialsShown[id / 8] |= static_cast<char>(1 << (id % 8));
+        }
+    }
+    put(*result, Gff::Field::newVoid("PT_TUT_WND_SHOWN", std::move(tutorialsShown)));
     put(*result, Gff::Field::newInt("PT_AISTATE", state.aiState));
     put(*result, Gff::Field::newInt("PT_FOLLOWSTATE", state.followState));
     const auto &galaxyState = party.galaxyMap();
@@ -404,8 +415,9 @@ std::shared_ptr<Gff> SaveWideSnapshotBuilder::buildPartyTable() const {
     }
     put(*result, Gff::Field::newList("JNL_Entries", std::move(journal)));
 
+    const MessageLog &log = _game._messageLog;
     std::vector<std::shared_ptr<Gff>> dialogMessages;
-    for (const auto &message : state.dialogMessages) {
+    for (const MessageLog::DialogEntry &message : log.dialogEntries()) {
         dialogMessages.push_back(Gff::Builder().type(0)
                                      .field(Gff::Field::newCExoString(
                                          "PT_DLG_MSG_SPKR", message.speaker))
@@ -414,22 +426,27 @@ std::shared_ptr<Gff> SaveWideSnapshotBuilder::buildPartyTable() const {
                                      .build());
     }
     put(*result, Gff::Field::newList("PT_DLG_MSG_LIST", std::move(dialogMessages)));
-    auto logMessages = [](const auto &messages, const std::string &colorLabel) {
+    // The log holds the loaded lists and every line since. The saved colour is
+    // the highlight flag.
+    auto logMessages = [&log](MessageLog::Buffer buffer, const std::string &colorLabel) {
         std::vector<std::shared_ptr<Gff>> records;
-        for (const auto &message : messages) {
-            records.push_back(Gff::Builder().type(0)
-                                  .field(Gff::Field::newByte(colorLabel, message.color))
-                                  .field(Gff::Field::newDword("PT_FB_MSG_TYPE", message.type))
+        for (const MessageLog::Entry &entry : log.entries()) {
+            if (entry.buffer != buffer) {
+                continue;
+            }
+            records.push_back(Gff::Builder().type(0).field(Gff::Field::newByte(
+                                                               colorLabel, entry.style == MessageLog::Style::Combat ? 1 : 0))
+                                  .field(Gff::Field::newDword("PT_FB_MSG_TYPE", entry.type))
                                   .field(Gff::Field::newCExoString(
-                                      "PT_FB_MSG_MSG", message.text))
+                                      "PT_FB_MSG_MSG", entry.text))
                                   .build());
         }
         return records;
     };
     put(*result, Gff::Field::newList(
-        "PT_FB_MSG_LIST", logMessages(state.feedbackMessages, "PT_FB_MSG_COLOR")));
+                     "PT_FB_MSG_LIST", logMessages(MessageLog::Buffer::Messages, "PT_FB_MSG_COLOR")));
     if (tsl) {
-        auto combat = logMessages(state.combatMessages, "PT_COM_MSG_COOR");
+        auto combat = logMessages(MessageLog::Buffer::Combat, "PT_COM_MSG_COOR");
         for (auto &record : combat) {
             auto type = record->getUint("PT_FB_MSG_TYPE");
             auto text = record->getString("PT_FB_MSG_MSG");
@@ -473,22 +490,17 @@ std::shared_ptr<Gff> SaveWideSnapshotBuilder::buildFactions() const {
             throw ValidationException("faction reputation matrix is not square");
         }
     }
-    // Retail FAC cannot apply records whose source faction is player (ID2=0),
-    // but the authored base table can legitimately give that runtime row
-    // non-100 values. Omit the derived base row; reject only an actual runtime
-    // mutation that a retail reload would lose.
+    // Player-target values come from the base table and are not stored in
+    // RepList. Reject changes to that column rather than losing them on reload.
     auto baseState = _game._services.game.reputes.baseState();
-    if (!state.values.empty()) {
-        for (size_t target = 0; target < state.values.front().size(); ++target) {
-            int baseReputation = 100;
-            if (!baseState.values.empty() &&
-                target < baseState.values.front().size()) {
-                baseReputation = baseState.values.front()[target];
-            }
-            if (state.values.front()[target] != baseReputation) {
-                throw ValidationException(
-                    "modified player-source reputation cannot be represented by retail FAC");
-            }
+    for (size_t source = 0; source < state.values.size(); ++source) {
+        int baseReputation = kMaxReputation;
+        if (source < baseState.values.size() && !baseState.values[source].empty()) {
+            baseReputation = baseState.values[source].front();
+        }
+        if (state.values[source].front() != baseReputation) {
+            throw ValidationException(
+                "modified player-target reputation cannot be represented in FAC");
         }
     }
 
@@ -507,19 +519,19 @@ std::shared_ptr<Gff> SaveWideSnapshotBuilder::buildFactions() const {
     put(*result, Gff::Field::newList("FactionList", std::move(factions)));
 
     std::vector<std::shared_ptr<Gff>> reputations;
-    for (size_t target = 0; target < state.factions.size(); ++target) {
-        for (size_t source = 1; source < state.factions.size(); ++source) {
+    for (size_t source = 0; source < state.factions.size(); ++source) {
+        for (size_t target = 1; target < state.factions.size(); ++target) {
             int reputation = state.values[source][target];
-            if (reputation < 0 || reputation > 100) {
-                throw ValidationException("faction reputation is outside 0..100");
+            if (reputation < kMinReputation || reputation > kMaxReputation) {
+                throw ValidationException("faction reputation is outside the reputation range");
             }
-            if (reputation == 100) continue;
+            if (reputation == kMaxReputation) continue;
             reputations.push_back(Gff::Builder()
                                       .type(static_cast<uint32_t>(reputations.size()))
                                       .field(Gff::Field::newDword(
-                                          "FactionID1", static_cast<uint32_t>(target)))
+                                          "FactionID1", static_cast<uint32_t>(source)))
                                       .field(Gff::Field::newDword(
-                                          "FactionID2", static_cast<uint32_t>(source)))
+                                          "FactionID2", static_cast<uint32_t>(target)))
                                       .field(Gff::Field::newDword(
                                           "FactionRep", static_cast<uint32_t>(reputation)))
                                       .build());
@@ -529,15 +541,37 @@ std::shared_ptr<Gff> SaveWideSnapshotBuilder::buildFactions() const {
     return result;
 }
 
+/**
+ * The controlled creature as a player list of its own, read as a detached
+ * record. A save without state for its module rebuilds the player from it.
+ */
+std::shared_ptr<Gff> SaveWideSnapshotBuilder::buildPlayerInfo() const {
+    const auto &player = _game._party.player();
+    ModuleSnapshotBuilder records(_game, {});
+    auto record = records.writeCreature(
+        *player,
+        ModuleSnapshotBuilder::kPlayerEntryStructType,
+        std::nullopt,
+        SerializedIdentityContext::detachedRecord("pifo.ifo"));
+    records.writePlayerEntry(*record, *player);
+    return Gff::Builder()
+        .type(0xffffffff)
+        .field(Gff::Field::newList("Mod_PlayerList", {record}))
+        .build();
+}
+
 std::shared_ptr<Gff> SaveWideSnapshotBuilder::buildNfo() const {
     auto result = rootFromShadow(_game, SaveResourceKind::Nfo);
     const auto &state = _game._party.persistedState();
     const auto &area = *_game._module->area();
-    const std::string areaName = area.localizedName().empty()
-                                     ? area.name()
-                                     : area.localizedName();
+    const auto &templateWorld = _metadata.templateWorld;
+    const std::string areaName = templateWorld        ? templateWorld->areaDisplayName
+                                 : area.localizedName().empty() ? area.name()
+                                                                : area.localizedName();
     put(*result, Gff::Field::newCExoString("AREANAME", areaName));
-    put(*result, Gff::Field::newCExoString("LASTMODULE", _game._module->name()));
+    put(*result, Gff::Field::newCExoString(
+                     "LASTMODULE",
+                     templateWorld ? templateWorld->moduleName : _game._module->name()));
     put(*result, Gff::Field::newDword("TIMEPLAYED", state.playedSeconds));
     put(*result, Gff::Field::newByte("CHEATUSED", _metadata.cheatUsed));
     put(*result, Gff::Field::newCExoString("SAVEGAMENAME", _metadata.displayName));
@@ -556,16 +590,28 @@ std::shared_ptr<Gff> SaveWideSnapshotBuilder::buildNfo() const {
         }
     }
     removeSaveField(*result, "PCAUTOSAVE");
-    removeSaveField(*result, "AUTOSAVEPARAMS");
+    // A save without state for its module says where a load starts the party
+    // in the freshly built module and when its world time resumes.
+    if (templateWorld) {
+        put(*result, Gff::Field::newStruct(
+                         "AUTOSAVEPARAMS",
+                         Gff::Builder()
+                             .field(Gff::Field::newCExoString("STARTWAYPOINT", templateWorld->startWaypoint))
+                             .field(Gff::Field::newCExoString("LOADMUSIC", templateWorld->loadMusic))
+                             .field(Gff::Field::newDword("TIME_PAUSEDAY", templateWorld->pauseDay))
+                             .field(Gff::Field::newDword("TIME_PAUSETIME", templateWorld->pauseTime))
+                             .build()));
+    } else {
+        removeSaveField(*result, "AUTOSAVEPARAMS");
+    }
 
+    // Both titles' saves name their character, which the save list shows
+    // them by; KotOR's own saves leave it out, and the list reads theirs from
+    // the save's archive.
+    put(*result, Gff::Field::newCExoString("PCNAME", _game._party.playerCharacterName()));
     if (_game.isTSL()) {
         removeSaveField(*result, "STORYHINT");
         put(*result, Gff::Field::newDword64("TIMESTAMP", _metadata.timestamp));
-        std::string pcName = state.pcName;
-        if (pcName.empty() && _game._party.actualPlayer()) {
-            pcName = _game._party.actualPlayer()->name();
-        }
-        put(*result, Gff::Field::newCExoString("PCNAME", pcName));
         put(*result, Gff::Field::newDword("SAVENUMBER", _metadata.saveNumber));
         for (size_t i = 0; i < _metadata.storyHints.size(); ++i) {
             put(*result, Gff::Field::newByte(
@@ -574,7 +620,6 @@ std::shared_ptr<Gff> SaveWideSnapshotBuilder::buildNfo() const {
     } else {
         put(*result, Gff::Field::newByte("STORYHINT", _metadata.storyHint));
         removeSaveField(*result, "TIMESTAMP");
-        removeSaveField(*result, "PCNAME");
         removeSaveField(*result, "SAVENUMBER");
         for (size_t i = 0; i < 10; ++i) {
             removeSaveField(*result, "STORYHINT" + std::to_string(i));
@@ -631,8 +676,12 @@ SaveWideSnapshotResult SaveWideSnapshotBuilder::build() const noexcept {
 
         SaveWideSnapshot snapshot;
         snapshot.gameId = _game._gameId;
-        snapshot.moduleName = _game._module->name();
-        snapshot.areaName = _game._module->area()->name();
+        snapshot.moduleName = _metadata.templateWorld
+                                  ? _metadata.templateWorld->moduleName
+                                  : _game._module->name();
+        snapshot.areaName = _metadata.templateWorld
+                                ? _metadata.templateWorld->areaName
+                                : _game._module->area()->name();
         snapshot.managedOuterResources = managedOuterResourceIds();
 
         auto add = [&](ResourceId id, std::shared_ptr<Gff> gff,
@@ -649,6 +698,9 @@ SaveWideSnapshotResult SaveWideSnapshotBuilder::build() const noexcept {
         add({"globalvars", ResType::Res}, buildGlobals(), "GVT ", true);
         add({"partytable", ResType::Res}, buildPartyTable(), "PT  ", true);
         add({"savenfo", ResType::Res}, buildNfo(), "NFO ", true);
+        if (_metadata.templateWorld) {
+            add({"pifo", ResType::Ifo}, buildPlayerInfo(), "IFO ", true);
+        }
         add({"inventory", ResType::Res}, buildInventory(), "INV ", false);
         add({"repute", ResType::Fac}, buildFactions(), "FAC ", false);
 
@@ -657,7 +709,7 @@ SaveWideSnapshotResult SaveWideSnapshotBuilder::build() const noexcept {
                                const std::shared_ptr<Creature> &creature,
                                bool sharedInventoryOwner = false) {
             if (!creature) {
-                // Retail keeps the last AVAILNPC/AVAILPUP record when its
+                // The last AVAILNPC/AVAILPUP record is kept when its
                 // transient runtime object is killed. An available but unbound
                 // slot therefore persists that detached record unchanged.
                 auto working =
@@ -680,7 +732,7 @@ SaveWideSnapshotResult SaveWideSnapshotBuilder::build() const noexcept {
                 0xffffffff,
                 std::nullopt,
                 SerializedIdentityContext::detachedRecord(name + ".utc"));
-            // Reone models the retail party repository as the actual player's
+            // The party repository is modelled as the actual player's
             // non-equipped ItemList. inventory.res owns that topology; pc.utc
             // retains equipment but must not duplicate the shared repository.
             if (sharedInventoryOwner) removeSaveField(*utc, "ItemList");
@@ -749,7 +801,11 @@ void SaveWideSnapshotBuilder::validate(const SaveWideSnapshot &snapshot) const {
             throw ValidationException("save-wide GFF signature mismatch: " + id.string());
         }
     }
-    if (snapshot.looseSlotResources.size() != 3) {
+    if (_metadata.templateWorld &&
+        !snapshot.looseSlotResources.count({"pifo", ResType::Ifo})) {
+        throw ValidationException("a save without its module's state lacks pifo.ifo");
+    }
+    if (snapshot.looseSlotResources.size() != (_metadata.templateWorld ? 4u : 3u)) {
         throw ValidationException("loose save-wide resource placement is invalid");
     }
     if (snapshot.semanticResources.size() !=
@@ -841,10 +897,10 @@ void SaveWideSnapshotBuilder::validate(const SaveWideSnapshot &snapshot) const {
     std::set<std::pair<uint32_t, uint32_t>> pairs;
     const size_t factionCount = factions->getList("FactionList").size();
     for (const auto &entry : factions->getList("RepList")) {
-        uint32_t target = entry->getUint("FactionID1", UINT32_MAX);
-        uint32_t source = entry->getUint("FactionID2", UINT32_MAX);
-        if (target >= factionCount || source == 0 || source >= factionCount ||
-            !pairs.emplace(target, source).second) {
+        uint32_t source = entry->getUint("FactionID1", UINT32_MAX);
+        uint32_t target = entry->getUint("FactionID2", UINT32_MAX);
+        if (source >= factionCount || target == 0 || target >= factionCount ||
+            !pairs.emplace(source, target).second) {
             throw ValidationException("FAC contains an invalid or duplicate pair");
         }
     }
@@ -881,7 +937,9 @@ void SaveWideSnapshotBuilder::validate(const SaveWideSnapshot &snapshot) const {
         }
     }
     auto nfo = readGff(snapshot.looseSlotResources.at({"savenfo", ResType::Res}));
-    const std::string areaDisplayName = _game._module->area()->localizedName().empty()
+    const std::string areaDisplayName = _metadata.templateWorld
+                                            ? _metadata.templateWorld->areaDisplayName
+                                        : _game._module->area()->localizedName().empty()
                                             ? _game._module->area()->name()
                                             : _game._module->area()->localizedName();
     if (nfo->getString("LASTMODULE") != snapshot.moduleName ||

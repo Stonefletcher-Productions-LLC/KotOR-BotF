@@ -48,7 +48,10 @@ $cfg["hud"] = $(if ($k2 -and $hud -eq "k2") { "k2" } else { "k1" })
 $server = Get-DefaultServer $Root
 if ($server) { $cfg["coop-server"] = $server }
 Write-Config $Config $cfg
+# The package's default game options (coop-defaults.cfg), only where the player has not chosen yet.
+$added = Add-ConfigDefaults $Config (Join-Path $Root "coop-defaults.cfg")
 Write-Host "Saved $Config" -ForegroundColor Green
+if ($added) { Write-Host ("Default game options set: " + ($added -join ", ")) -ForegroundColor DarkGray }
 if (-not $cfg["coop-server"]) {
-    Write-Host "Co-op in this build is by IP:port (no join-code server). To host, forward UDP 27015 on your router and share your public IP and port." -ForegroundColor Yellow
+    Write-Host "Note: this build has no co-op service address, so join codes will not work (ip:port joins still do)." -ForegroundColor Yellow
 }

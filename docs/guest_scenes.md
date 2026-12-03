@@ -101,7 +101,7 @@ bump, uses none of these: entity flag bit 6 (`kFlagStealthed`), command 33
 ## Protocol 11
 
 Guest control, co-op scenes and co-op presence (playtest 2026-10-22,
-`design note coop_playtest_1022`) were each protocol 10 on their own branch;
+`eval/spec/coop_playtest_1022.md`) were each protocol 10 on their own branch;
 the merged build (alpha-0.4.7) is protocol 11 and refuses any 10 build.
 
 | addition | |
@@ -117,7 +117,7 @@ free but 130, rejects 40-42 named.
 
 ## Protocol 14
 
-Guest NPC scripts (`design note guest_npc_scripts`) and the shared area map
+Guest NPC scripts (`eval/spec/guest_npc_scripts.md`) and the shared area map
 were each protocol 13 on their own branch; the merged build (alpha-0.4.9) is
 protocol 14 and refuses any 13 build.
 
@@ -171,7 +171,7 @@ a request that is pending: a harness waits for `approval` to be `pending` first.
   - `the_leader_s_scripted_jump_in_a_scene_takes_the_guest_along`
   - `a_jump_soon_after_a_scene_s_fade_still_belongs_to_it`
   - `outside_a_scene_and_for_other_creatures_or_short_moves_guests_stay`
-- an integration probe (not included): a two-engine Free Mode run. The host plays
+- `eval/probes/coop_cutfaction.py`: a two-engine Free Mode run. The host plays
   the Endar Spire to `end_door02`, and its scene fades and jumps the party into
   `end_room3`. The run checks that the guest's character ends up in the room
   beside the leader. On the guest's client, every Sith there must be hostile to

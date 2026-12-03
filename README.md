@@ -43,19 +43,14 @@ Two players tested the first Dantooine Star Map over Ethernet. On the migration 
 
 For the current playtest results and remaining campaign checks, open the [baseline tracker](https://github.com/stonefletcher/KotOR-BotF/issues/1). For the interactive tracker, open the latest successful [tracker run](https://github.com/stonefletcher/KotOR-BotF/actions/workflows/project-tracker.yml), download the **coop-progress-tracker** artifact while signed in to GitHub, and open the extracted **index.html**. The [party design](docs/dev/campaign-party-design.md) covers companion ownership, saves, dialogue, and the planned four-character party.
 
-The current campaign build remains based on McChaffeeFAF's KotOR Co-op v0.5.2.
-An isolated migration trial onto the newer, modawan-based
-[McChaffeeFAF/reone `coop/next`](https://github.com/McChaffeeFAF/reone/tree/coop/next)
-line at pinned revision `4b0f05cf` (`migration/mcchaffee-reone` at `a95979aa5`,
-protocol 21) now builds cleanly, passes 4,142 local native tests and `SF-NODE-01`
-checks, fixes a modded K1 UI crash, and clears the `#41` courtyard rubble stall
-in local two-process testing. Two-PC campaign re-validation and explicit
-acceptance are still pending before replacing the supported base.
-[Lineage and downstream changes](docs/dev/fork-changes.md) |
-[Integration trial #40](https://github.com/stonefletcher/KotOR-BotF/issues/40)
+The campaign engine uses McChaffeeFAF/reone's modawan-based `coop/next`
+through `63574680c`. The combined protocol 21 build passed 4,151 native tests
+on both Windows PCs and replayed the earned Dantooine-to-Hawk sequence on
+physical Ethernet. [Lineage and downstream changes](docs/dev/fork-changes.md) |
+[Integration evidence](https://github.com/stonefletcher/KotOR-BotF/issues/42)
 
 ## Credits
 
-Stonefletcher Productions develops **Bonds of the Force** from [McChaffeeFAF's KotOR Co-op](https://github.com/McChaffeeFAF/kotor-coop), built on [reone](https://github.com/seedhartha/reone) by seedhartha and its contributors. The current co-op base is McChaffeeFAF's v0.5.2; its newer active co-op line is [McChaffeeFAF/reone `coop/next`](https://github.com/McChaffeeFAF/reone/tree/coop/next), forked from modawan/reone. The modawan fork contributed engine and shader work, including Vriff's visual effects. BruhfessorX contributed packaging fixes. [modawan/reone](https://github.com/modawan/reone) | [Upstream integration tracking](https://github.com/stonefletcher/KotOR-BotF/issues/40) The KOTOR Community Portal authors and individual mod makers created the guide and mods used for testing. [Full contributors](CONTRIBUTORS) | [Contributing](CONTRIBUTING.md) | [Artwork](docs/assets/README.md)
+Stonefletcher Productions develops **Bonds of the Force** from [McChaffeeFAF's KotOR Co-op](https://github.com/McChaffeeFAF/kotor-coop), built on [reone](https://github.com/seedhartha/reone) by seedhartha and its contributors. The current co-op base is [McChaffeeFAF/reone `coop/next`](https://github.com/McChaffeeFAF/reone/tree/coop/next), forked from modawan/reone. The modawan fork contributed engine and shader work, including Vriff's visual effects. BruhfessorX contributed packaging fixes. [modawan/reone](https://github.com/modawan/reone) | [Upstream integration tracking](https://github.com/stonefletcher/KotOR-BotF/issues/40) The KOTOR Community Portal authors and individual mod makers created the guide and mods used for testing. [Full contributors](CONTRIBUTORS) | [Contributing](CONTRIBUTING.md) | [Artwork](docs/assets/README.md)
 
 This is an unofficial, non-commercial fan project, unaffiliated with Lucasfilm, Disney, BioWare, Aspyr, or Electronic Arts. Star Wars and KotOR belong to their respective owners. Players supply their own game and mod files. The engine source is licensed under [GPL-3.0](COPYING).

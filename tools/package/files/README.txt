@@ -17,13 +17,17 @@ powers and classes; without it the game plays KotOR 1 with the KotOR look.
    your desktop resolution, easy to Alt+Tab), "Fullscreen" (switches the
    screen to the Size you pick) or "Windowed" (a window of that Size).
 
-2. To host: click "Host a co-op game", then New Game or Load Game as usual.
-   Your join code (like K7QM-4TXR) shows on the main menu's Co-op screen
-   and in game under Options > Co-op, with a Copy button. Send the code to
-   your friend however you like. When they connect you get an Accept /
-   Decline prompt.
+2. To host on a LAN, click "Host a co-op game", then start or load a
+   campaign. Share your LAN IPv4 address with your guests. The default
+   game port is UDP 27015. Accept each guest's request in the game.
 
-3. To join: paste the code into the launcher and click Join.
+3. To join, enter your host's LAN IP address in the launcher, with
+   :27015 if needed, then click Join. All players need the same engine
+   build and matching KotOR mods. The first content check can take
+   several minutes with a large install.
+
+   If your build has a join-code service configured, the host can also
+   share the code shown in the game's Co-op screen.
 
    The first time, Windows may warn that engine.exe is an unrecognised app
    (it isn't code-signed): click "More info", then "Run anyway". Windows
@@ -47,5 +51,6 @@ powers and classes; without it the game plays KotOR 1 with the KotOR look.
 
 Engine license and credits
 
-This package includes the GNU General Public License in COPYING and the
-project credits in CONTRIBUTORS. Source: https://github.com/stonefletcher/KotOR-BotF
+This package includes the GNU General Public License in COPYING, project
+credits in AUTHORS.md and CONTRIBUTORS, and bundled third-party notices in
+licenses/. Source: https://github.com/stonefletcher/KotOR-BotF

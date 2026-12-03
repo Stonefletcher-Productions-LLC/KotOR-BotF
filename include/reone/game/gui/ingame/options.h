@@ -35,26 +35,39 @@ class Button;
 
 namespace game {
 
+/**
+ * MERGE-NOTE (sync 1114): upstream rebuilt this screen as a full options
+ * implementation (pages for autopause, feedback, gameplay, graphics,
+ * resolution, advanced graphics, sound, advanced sound and mouse, written to
+ * reone.cfg). Ours keeps OptionsPanels, which already has those pages plus
+ * the Content page, the Enhanced preset, key and pad binding and the K2 GUI
+ * profile layouts; re-attaching all of that to upstream's pages is a port of
+ * its own. Upstream's constructor and coversInGameMenu are kept so its
+ * callers (InGameMenu, Game::openMainMenuOptions) build.
+ */
 class OptionsMenu : public GameGUI {
 public:
-    OptionsMenu(Game &game, ServicesView &services) :
+    OptionsMenu(Game &game, ServicesView &services, bool inGame = true) :
         GameGUI(game, services),
-        _panels(game, services) {
-        _resRef = guiResRef("optionsingame");
+        _panels(game, services),
+        _inGame(inGame) {
+        _resRef = guiResRef(inGame ? "optionsingame" : "optionsmain");
     }
 
     bool handle(const input::Event &event) override;
     void update(float dt) override;
     void render() override;
-    bool coversMenuHost() const override { return (_panels.isOpen() || (_coop && _coop->isOpen())); }
+    /** An open page has its own title and buttons where the in-game menu's navigation and footer are. */
+    bool coversInGameMenu() const override { return (_panels.isOpen() || (_coop && _coop->isOpen())); }
 
     /** The sub-panels (Gameplay, Feedback, ...) opened over this page. */
     OptionsPanels &panels() { return _panels; }
 
-    /** The Co-op page (design note coop_online): the join code, Copy, New code, players. */
+    /** The Co-op page (eval/spec/coop_online.md): the join code, Copy, New code, players. */
     void openCoop();
     void closeCoop();
     CoopMenu *coopMenu() { return _coop.get(); }
+    bool wantsTextInput() const override;
     PresentationGUI *inputPage() override { return _coop && _coop->isOpen() ? _coop->inputPage() : this; }
 
 private:
@@ -79,10 +92,13 @@ private:
 
     Controls _controls;
     OptionsPanels _panels;
+    /** The in-game options tab, rather than the main menu's options screen. */
+    bool _inGame {true};
     std::unique_ptr<CoopMenu> _coop;
     std::shared_ptr<gui::Button> _coopButton;
 
     void addCoopButton();
+    void addContentButton();
 
     void onGUILoaded() override;
 

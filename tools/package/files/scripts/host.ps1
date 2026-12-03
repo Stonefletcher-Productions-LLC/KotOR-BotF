@@ -2,11 +2,5 @@
 . (Join-Path $PSScriptRoot "common.ps1")
 Test-Setup
 $record = Get-RecordPath "host"
-. (Join-Path $PSScriptRoot "detect.ps1")
-if ((Read-Config $Config)["coop-server"]) {
-    Write-Host "Starting the game as host. Your join code shows in the Co-op screen and in game under Options > Co-op."
-} else {
-    Write-Host "Starting the game as host on UDP port $DefaultCoopPort."
-    Write-Host (Get-PortForwardHint $DefaultCoopPort)
-}
+Write-Host "Starting the game as host. On LAN, share your IP address and UDP port 27015. If a co-op service is configured, you can also share the code shown in the Co-op screen."
 Start-Engine @("--host", "--coop-record", $record)

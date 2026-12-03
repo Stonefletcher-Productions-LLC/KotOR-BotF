@@ -29,16 +29,22 @@ namespace reone::game {
 struct InGameMenuFooter {
     struct Member {
         bool present {false};
-        std::shared_ptr<graphics::Texture> portrait;
+        /** The member's portrait, by name; empty for none. */
+        std::string portrait;
         bool levelUp {false};
     };
     std::array<Member, 3> members;
     bool subjectPresent {false};
+    bool subjectDebilitated {false};
     std::string name;
     /** Positions 1-3: base class, second class, and a K2 prestige class. */
     std::array<std::string, 3> classes;
     std::array<std::string, 3> levels;
     int vitalityPercent {0};
+    /** Whether the party's items hold one not yet seen, which pulses the inventory's plate. */
+    bool newItems {false};
+    /** Whether the journal has a quest not yet read, which pulses the journal's plate. */
+    bool newJournalEntries {false};
 };
 
 /** Common menu chrome and routing. The owner supplies availability and policy. */
@@ -47,14 +53,17 @@ public:
     InGameMenuHost(resource::GameID gameId, const graphics::GraphicsOptions &options,
                    PresentationServices services,
                    std::function<void(InGameMenuTab)> navigate,
-                   std::function<InGameMenuFooter()> footer = {}) :
-        PresentationGUI(gameId, options, services), _navigate(std::move(navigate)), _footer(std::move(footer)) {
+                   std::function<InGameMenuFooter()> footer = {},
+                   std::function<void(int)> changeCharacter = {}) :
+        PresentationGUI(gameId, options, services), _navigate(std::move(navigate)), _footer(std::move(footer)), _changeCharacter(std::move(changeCharacter)) {
         _resRef = guiResRef("top");
     }
 
     bool handle(const input::Event &event) override;
     void update(float dt) override;
     void render() override;
+    /** Leaving the menu also leaves its active tab. */
+    void clearSelection() override;
 
     void registerScreen(InGameMenuTab tab, std::shared_ptr<PresentationGUI> screen);
     void setEnabled(InGameMenuTab tab, bool enabled);
@@ -100,6 +109,9 @@ private:
         std::shared_ptr<gui::Label> LBL_DEBILATATED1;
         std::shared_ptr<gui::Label> LBL_DEBILATATED2;
         std::shared_ptr<gui::Label> LBL_DEBILATATED3;
+        std::shared_ptr<gui::Label> LBL_DISABLED1;
+        std::shared_ptr<gui::Label> LBL_DISABLED2;
+        std::shared_ptr<gui::Label> LBL_DISABLED3;
         std::shared_ptr<gui::Label> LBL_DISABLE1;
         std::shared_ptr<gui::Label> LBL_DISABLE2;
         std::shared_ptr<gui::Label> LBL_DISABLE3;
@@ -116,7 +128,7 @@ private:
         /**
          * Retail's top.gui has no third class line: K2 prestige classes
          * (the K2 systems merge's third class slot) get one cloned from
-         * LBL_TOP_CLASS2 / LBL_TOP_CLASS2LEVEL (design note third_class_line).
+         * LBL_TOP_CLASS2 / LBL_TOP_CLASS2LEVEL (eval/local_data/briefs/third_class_line.md).
          */
         std::shared_ptr<gui::Label> LBL_TOP_CLASS3;
         std::shared_ptr<gui::Label> LBL_TOP_CLASS3LEVEL;
@@ -134,6 +146,8 @@ private:
     InGameMenuTab _tab {InGameMenuTab::None};
     std::function<void(InGameMenuTab)> _navigate;
     std::function<InGameMenuFooter()> _footer;
+    /** Hands control to the party member a footer portrait shows. */
+    std::function<void(int)> _changeCharacter;
 
     void preload(gui::IGUI &gui) override;
     void onGUILoaded() override;
@@ -172,6 +186,9 @@ private:
         _controls.LBL_DEBILATATED1 = findControl<gui::Label>("LBL_DEBILATATED1");
         _controls.LBL_DEBILATATED2 = findControl<gui::Label>("LBL_DEBILATATED2");
         _controls.LBL_DEBILATATED3 = findControl<gui::Label>("LBL_DEBILATATED3");
+        _controls.LBL_DISABLED1 = findControl<gui::Label>("LBL_DISABLED1");
+        _controls.LBL_DISABLED2 = findControl<gui::Label>("LBL_DISABLED2");
+        _controls.LBL_DISABLED3 = findControl<gui::Label>("LBL_DISABLED3");
         _controls.LBL_DISABLE1 = findControl<gui::Label>("LBL_DISABLE1");
         _controls.LBL_DISABLE2 = findControl<gui::Label>("LBL_DISABLE2");
         _controls.LBL_DISABLE3 = findControl<gui::Label>("LBL_DISABLE3");
@@ -192,7 +209,11 @@ private:
     void navigate(InGameMenuTab tab);
     void updateTabButtons();
     void updateK2SectionTitle();
-    void refreshK2Footer();
+    /** The footer the owner supplies; an empty one without an owner's. */
+    InGameMenuFooter currentFooter() const;
+    void refreshK2Footer(const InGameMenuFooter &footer);
+    /** The inventory's and the journal's plates pulse their fill while there is something new. */
+    void pulseNewIndicators(const InGameMenuFooter &footer);
     PresentationGUI *getActiveTabGUI() const;
 };
 

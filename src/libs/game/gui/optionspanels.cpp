@@ -23,6 +23,7 @@
 #include "reone/gui/control/togglebutton.h"
 #include "reone/system/logutil.h"
 
+#include "reone/game/contenttoggles.h"
 #include "reone/game/coopsession.h"
 #include "reone/game/game.h"
 #include "reone/game/keymap.h"
@@ -69,6 +70,88 @@ std::string panelStem(const std::string &base) {
     return base;
 }
 
+// MERGE-NOTE: upstream keeps the autopause, feedback, mouse-look and
+// difficulty options in the configuration (Game::save*Options); these panels
+// read and write those options, not our user settings, for the controls
+// upstream's options menu had.
+std::optional<bool> upstreamToggle(const Game &game, const std::string &stem, const std::string &tag) {
+    if (stem == "optautopause") {
+        const auto &options = game.autoPauseOptions();
+        if (tag == "CB_ENDROUND") return options.endOfCombatRound;
+        if (tag == "CB_ENEMYSIGHTED") return options.enemySighted;
+        if (tag == "CB_MINESIGHTED") return options.mineSighted;
+        if (tag == "CB_PARTYKILLED") return options.partyKilled;
+        if (tag == "CB_ACTIONMENU") return options.actionMenu;
+        if (tag == "CB_TRIGGERS") return options.newTargetSelected;
+    }
+    if (stem == "optgameplay" && tag == "CB_INVERTCAM") {
+        return game.mouseLook(); // upstream: the box is mouse look
+    }
+    if (stem == "optgameplay" && tag == "CB_LEVELUP") {
+        return game.autoLevelUpNPCs(); // upstream: Auto Level Up NPCs
+    }
+    return std::nullopt;
+}
+
+bool writeUpstreamToggle(Game &game, const std::string &stem, const std::string &tag, bool on) {
+    if (stem == "optautopause") {
+        auto options = game.autoPauseOptions();
+        if (tag == "CB_ENDROUND") {
+            options.endOfCombatRound = on;
+        } else if (tag == "CB_ENEMYSIGHTED") {
+            options.enemySighted = on;
+        } else if (tag == "CB_MINESIGHTED") {
+            options.mineSighted = on;
+        } else if (tag == "CB_PARTYKILLED") {
+            options.partyKilled = on;
+        } else if (tag == "CB_ACTIONMENU") {
+            options.actionMenu = on;
+        } else if (tag == "CB_TRIGGERS") {
+            options.newTargetSelected = on;
+        } else {
+            return false;
+        }
+        game.setAutoPauseOptions(options);
+        game.saveAutoPauseOptions();
+        return true;
+    }
+    if (stem == "optgameplay" && tag == "CB_INVERTCAM") {
+        game.setMouseLook(on);
+        game.saveMouseOptions();
+        return true;
+    }
+    if (stem == "optgameplay" && tag == "CB_LEVELUP") {
+        game.setAutoLevelUpNPCs(on);
+        game.saveGameplayOptions();
+        return true;
+    }
+    return false;
+}
+
+// Upstream's feedback rows: the option, its name and its description.
+struct FeedbackRow {
+    bool FeedbackOptions::*option;
+    int nameStrRef;
+    int descriptionStrRef;
+};
+
+std::vector<FeedbackRow> feedbackRows(bool tsl) {
+    std::vector<FeedbackRow> rows {
+        {&FeedbackOptions::hideUnequippable, 42279, 42286},
+        {&FeedbackOptions::tutorialPopups, 42280, 42287},
+        {&FeedbackOptions::subtitles, 42281, 42288},
+        {&FeedbackOptions::miniMap, 42283, 42289},
+        {&FeedbackOptions::floatingNumbers, 42285, 42291},
+        {&FeedbackOptions::statusSummary, 42450, 42451},
+        {&FeedbackOptions::hideInGameGui, tsl ? 48693 : 49061, tsl ? 48700 : 49065},
+    };
+    if (!tsl) {
+        rows.push_back({&FeedbackOptions::smallFonts, 49062, 49066});
+    }
+    rows.push_back({&FeedbackOptions::tooltips, tsl ? 48696 : 49115, tsl ? 48703 : 49114});
+    return rows;
+}
+
 bool isPopup(const std::string &base) {
     return base.rfind("optresolution", 0) == 0 || base.rfind("optkeyentry", 0) == 0;
 }
@@ -80,7 +163,6 @@ constexpr float kToggleTextFit = 0.52f;
 void styleToggleLabel(ToggleButton &toggle, bool tsl, const glm::vec3 &baseColor) {
     toggle.setTextFitWidth(kToggleTextFit);
     if (!tsl) {
-        toggle.setTintBorderFill(true); // the ring and blob take the on tint
         toggle.setOnColor(glm::vec3(0.25f, 0.6f, 1.0f));
         toggle.setOnTextColor(glm::vec3(1.0f));
     } else {
@@ -189,7 +271,6 @@ OptionsScroll addGameplayToggle(IGUI &gui, const char *newTag, const char *text,
     toggle->setText(last.text());
     toggle->setTextMessage(text);
     toggle->setPadding(last.padding());
-    toggle->setTintBorderFill(gui.tintBorderFills()); // as loaded controls are
     toggle->setAuthoredExtent(extent);
     toggle->setExtent(extent);
     toggle->setDisabled(disabled);
@@ -229,7 +310,7 @@ OptionsScroll addGameplayToggle(IGUI &gui, const char *newTag, const char *text,
     return result;
 }
 
-// Enhanced preset controls (design note graphics_scope, Tier 1).
+// Enhanced preset controls (eval/spec/graphics_scope.md, Tier 1).
 const char *const kEnhancedTag = "CB_ENHANCED";
 struct AddedToggle {
     const char *tag;
@@ -333,7 +414,6 @@ void addColumnToggles(IGUI &gui, const std::vector<AddedToggle> &additions) {
         toggle->setText(lastToggle->text());
         toggle->setTextMessage(addition.text);
         toggle->setPadding(lastToggle->padding());
-        toggle->setTintBorderFill(gui.tintBorderFills());
         toggle->setAuthoredExtent(extent);
         toggle->setExtent(extent);
         auto added = std::static_pointer_cast<ToggleButton>(toggle);
@@ -380,7 +460,6 @@ OptionsScroll addSideColumnToggles(IGUI &gui, const std::vector<AddedToggle> &ad
         toggle->setText(lower->text());
         toggle->setTextMessage(addition.text);
         toggle->setPadding(lower->padding());
-        toggle->setTintBorderFill(gui.tintBorderFills());
         toggle->setAuthoredExtent(extent);
         toggle->setExtent(extent);
         if (style) {
@@ -403,6 +482,101 @@ OptionsScroll addSideColumnToggles(IGUI &gui, const std::vector<AddedToggle> &ad
     return result;
 }
 
+// The Content page (content_toggles.md) has no layout of its own: it uses the
+// auto-pause panel's, whose column of check boxes takes our toggles.
+const char *const kContentPanel = "optcontent";
+const char *const kContentLayout = "optautopause";
+const char *const kContentButtonTag = "BTN_CONTENT";
+const char *const kContentDescription =
+    "Our content on top of upstream reone. Every box off plays as upstream does. "
+    "A change applies on the next module load. The graphics preset is on the Graphics page.";
+
+// One more button under a column of panel buttons, styled as the last one,
+// a row further down.
+void addColumnButton(IGUI &gui, const std::vector<const char *> &columnTags, const char *newTag, const char *text) {
+    if (gui.findControl(newTag)) {
+        return;
+    }
+    std::vector<std::shared_ptr<Control>> column;
+    for (const char *tag : columnTags) {
+        if (auto control = gui.findControl(tag)) {
+            column.push_back(std::move(control));
+        }
+    }
+    if (column.empty()) {
+        return;
+    }
+    std::stable_sort(column.begin(), column.end(), [](const auto &a, const auto &b) {
+        return a->authoredExtent().top < b->authoredExtent().top;
+    });
+    const Control &last = *column.back();
+    int pitch = column.size() >= 2
+                    ? last.authoredExtent().top - column[column.size() - 2]->authoredExtent().top
+                    : last.authoredExtent().height + 4;
+    Control::Extent extent = last.authoredExtent();
+    extent.top += pitch;
+    auto button = std::shared_ptr<Control>(gui.newControl(ControlType::Button, newTag));
+    button->setBorder(last.border());
+    button->setHilight(last.hilight());
+    button->setText(last.text());
+    button->setTextMessage(text);
+    button->setPadding(last.padding());
+    button->setAuthoredExtent(extent);
+    button->setExtent(extent);
+    gui.addControlToBack(button, IGUI::ControlCoordinates::Authored);
+    gui.refreshLayout();
+}
+
+// The Content page's rows: one check box per content toggle, in the places
+// (and art) of the layout's own check boxes, which are hidden.
+std::vector<std::shared_ptr<ToggleButton>> addContentToggles(IGUI &gui, bool disabled) {
+    std::vector<std::shared_ptr<ToggleButton>> result;
+    std::vector<std::shared_ptr<Control>> rows;
+    for (const char *tag : {"CB_ENDROUND", "CB_ENEMYSIGHTED", "CB_MINESIGHTED", "CB_PARTYKILLED", "CB_ACTIONMENU", "CB_TRIGGERS"}) {
+        if (auto control = gui.findControl(tag)) {
+            rows.push_back(std::move(control));
+        }
+    }
+    if (rows.empty()) {
+        return result;
+    }
+    std::stable_sort(rows.begin(), rows.end(), [](const auto &a, const auto &b) {
+        return a->authoredExtent().top < b->authoredExtent().top;
+    });
+    int pitch = rows.size() >= 2
+                    ? (rows.back()->authoredExtent().top - rows.front()->authoredExtent().top) / static_cast<int>(rows.size() - 1)
+                    : rows.front()->authoredExtent().height + 4;
+    const auto &infos = contentToggleInfos();
+    for (size_t i = 0; i < infos.size(); ++i) {
+        const Control &style = *rows[std::min(i, rows.size() - 1)];
+        Control::Extent extent = style.authoredExtent();
+        if (i >= rows.size()) {
+            extent.top += pitch * static_cast<int>(i - rows.size() + 1);
+        }
+        auto control = std::shared_ptr<Control>(gui.newControl(ControlType::ToggleButton, infos[i].key));
+        control->setBorder(style.border());
+        control->setHilight(style.hilight());
+        control->setText(style.text());
+        control->setTextMessage(infos[i].label);
+        control->setPadding(style.padding());
+        control->setAuthoredExtent(extent);
+        control->setExtent(extent);
+        control->setDisabled(disabled);
+        auto toggle = std::static_pointer_cast<ToggleButton>(control);
+        if (auto source = std::dynamic_pointer_cast<ToggleButton>(rows.front()); source && source->hasCheckedFill()) {
+            toggle->copyCheckedFill(*source);
+        }
+        gui.addControlToBack(control, IGUI::ControlCoordinates::Authored);
+        result.push_back(std::move(toggle));
+    }
+    for (auto &row : rows) {
+        row->setVisible(false);
+        row->setDisabled(true);
+    }
+    gui.refreshLayout();
+    return result;
+}
+
 } // namespace
 
 OptionsPanel::OptionsPanel(OptionsPanels &stack, Game &game, ServicesView &services, std::string base) :
@@ -410,10 +584,19 @@ OptionsPanel::OptionsPanel(OptionsPanels &stack, Game &game, ServicesView &servi
     _stack(stack),
     _base(std::move(base)) {
     _resRef = _base;
+    if (panelStem(_base) == kContentPanel) {
+        // "optcontent" or "optcontent_p": the auto-pause layout of the same profile.
+        _resRef = std::string(kContentLayout) + _base.substr(std::string(kContentPanel).size());
+    }
 }
 
 std::string OptionsPanel::settingKey(const Control &control) const {
     std::string stem = panelStem(_base);
+    if (stem == kContentPanel) {
+        if (const auto *info = findContentToggle(control.tag().c_str())) {
+            return info->settingKey;
+        }
+    }
     if (isAdvancedGraphics(stem)) {
         stem = "optgraphicsadv"; // K2's panel drops the "s"; one setting for both
     }
@@ -448,6 +631,7 @@ void OptionsPanel::onGUILoaded() {
         {"optionsmain", "BTN_AUTOPAUSE", guiResRef("optautopause")},
         {"optionsmain", "BTN_GRAPHICS", guiResRef("optgraphics")},
         {"optionsmain", "BTN_SOUND", guiResRef("optsound")},
+        {"optionsmain", kContentButtonTag, guiResRef(kContentPanel)},
         {"optgameplay", "BTN_KEYMAP", guiResRef("optkeymapping")},
         {"optgameplay", "BTN_MOUSE", guiResRef("optmouse")},
         {"optgraphics", "BTN_RESOLUTION", guiResRef("optresolution")},
@@ -455,6 +639,10 @@ void OptionsPanel::onGUILoaded() {
         {"optgraphics", "BTN_ADVANCED", isTSL() ? guiResRef("optgraphicadv") : guiResRef("optgraphicsadv")},
         {"optsound", "BTN_ADVANCED", guiResRef("optsoundadv")},
     };
+    if (panelStem(_base) == "optionsmain") {
+        addColumnButton(*_gui, {"BTN_GAMEPLAY", "BTN_FEEDBACK", "BTN_AUTOPAUSE", "BTN_GRAPHICS", "BTN_SOUND"},
+                        kContentButtonTag, "Content");
+    }
     for (const auto &link : links) {
         if (_base.rfind(link.panel, 0) != 0) {
             continue;
@@ -472,6 +660,34 @@ void OptionsPanel::onGUILoaded() {
             button->setOnClick([this]() {
                 _stack.back();
             });
+        }
+    }
+
+    if (panelStem(_base) == kContentPanel) {
+        // Content toggles: the host's in co-op, so a client sees them but cannot change them.
+        auto *coop = _game.coop();
+        for (auto &toggle : addContentToggles(*_gui, coop && coop->isClient())) {
+            if (isTSL()) {
+                toggle->setBorderColor(_baseColor);
+                toggle->setHilightColor(_hilightColor);
+                toggle->setOnColor(_baseColor);
+            }
+            toggle->setShowCheckedFill(true);
+            styleToggleLabel(*toggle, isTSL(), _baseColor);
+            _toggles.push_back(toggle);
+            ToggleButton *raw = toggle.get();
+            toggle->setOnClick([this, raw]() {
+                raw->toggle();
+                _game.userSettings().setBool(settingKey(*raw), raw->isOn());
+                _game.applyUserSettings(false); // saved; read at the next module load
+            });
+        }
+        if (auto title = _gui->findControl("LBL_TITLE")) {
+            title->setTextMessage("Content");
+        }
+        if (auto desc = findControl<ListBox>("LB_DESC")) {
+            desc->clearItems();
+            desc->addTextLinesAsItems(kContentDescription);
         }
     }
 
@@ -564,8 +780,8 @@ void OptionsPanel::onGUILoaded() {
     }
     for (const char *tag : toggleTags) {
         auto toggle = std::dynamic_pointer_cast<ToggleButton>(_gui->findControl(tag));
-        if (!toggle) {
-            continue;
+        if (!toggle || panelStem(_base) == kContentPanel) {
+            continue; // the Content page binds its own rows (above)
         }
         if (isTSL()) {
             // K2 authors its check-box art as white masks with a white
@@ -581,9 +797,42 @@ void OptionsPanel::onGUILoaded() {
         ToggleButton *raw = toggle.get();
         toggle->setOnClick([this, raw]() {
             raw->toggle();
+            if (writeUpstreamToggle(_game, panelStem(_base), raw->tag(), raw->isOn())) {
+                return;
+            }
             _game.userSettings().setBool(settingKey(*raw), raw->isOn());
             _game.applyUserSettings(false);
         });
+    }
+    // Feedback: upstream's option list (a click flips a row and saves it).
+    if (panelStem(_base) == "optfeedback") {
+        if (auto list = findControl<ListBox>("LB_OPTIONS")) {
+            auto rows = feedbackRows(isTSL());
+            list->clearItems();
+            for (size_t i = 0; i < rows.size(); ++i) {
+                ListBox::Item item;
+                item.tag = std::to_string(i);
+                item.text = _services.resource.strings.getText(rows[i].nameStrRef);
+                item.on = _game.feedbackOptions().*rows[i].option;
+                list->addItem(std::move(item));
+            }
+            ListBox *rawList = list.get();
+            list->setOnItemClick([this, rawList, rows](const std::string &tag) {
+                const size_t index = static_cast<size_t>(std::stoi(tag));
+                if (index >= rows.size()) {
+                    return;
+                }
+                auto options = _game.feedbackOptions();
+                options.*rows[index].option = !(options.*rows[index].option);
+                _game.setFeedbackOptions(options);
+                _game.saveFeedbackOptions();
+                rawList->setItemOn(static_cast<int>(index), options.*rows[index].option);
+                if (auto desc = findControl<ListBox>("LB_DESC")) {
+                    desc->clearItems();
+                    desc->addTextLinesAsItems(_services.resource.strings.getText(rows[index].descriptionStrRef));
+                }
+            });
+        }
     }
     // Volume sliders move and apply at once; the file is written on close.
     for (const auto &setting : kSliders) {
@@ -593,8 +842,9 @@ void OptionsPanel::onGUILoaded() {
         }
         std::string key = setting.key;
         _sliders.push_back({slider, key});
-        slider->setOnValueChanged([this, key](float value) {
-            _game.userSettings().setInt(key, static_cast<int>(value * 100.0f + 0.5f));
+        Slider *raw = slider.get();
+        slider->setOnValueChanged([this, key, raw](int) {
+            _game.userSettings().setInt(key, static_cast<int>(raw->fraction() * 100.0f + 0.5f));
             _game.applyUserSettings(false);
         });
     }
@@ -606,6 +856,7 @@ void OptionsPanel::onGUILoaded() {
             value = std::clamp(value + delta, 0, 2);
             _game.userSettings().setInt("gameplay.difficulty", value);
             _game.applyUserSettings(false);
+            _game.saveDifficultyLevel(); // upstream's configuration too
             refresh();
         };
         if (auto left = findControl<Button>("BTN_DIFFLEFT")) {
@@ -698,13 +949,14 @@ void OptionsPanel::refreshKeyList() {
 void OptionsPanel::refresh() {
     auto &settings = _game.userSettings();
     for (auto &toggle : _toggles) {
-        bool on = settings.getBool(settingKey(*toggle), toggleDefault(toggle->tag()));
+        auto upstream = upstreamToggle(_game, panelStem(_base), toggle->tag());
+        bool on = upstream ? *upstream : settings.getBool(settingKey(*toggle), toggleDefault(toggle->tag()));
         if (toggle->isOn() != on) {
             toggle->toggle();
         }
     }
     for (auto &slider : _sliders) {
-        slider.control->setValue(currentVolume(slider.key) / 100.0f);
+        slider.control->setFraction(currentVolume(slider.key) / 100.0f);
     }
     if (panelStem(_base) == "optgameplay") {
         if (auto label = findControl<Button>("BTN_DIFFICULTY")) {
@@ -753,6 +1005,7 @@ bool OptionsPanel::toggleDefault(const std::string &tag) const {
     if (tag == "CB_SHARPEN") return graphics.sharpen;
     if (tag == kSmartCompanionsTag) return _game.options().game.smartCompanions;
     if (tag == kCameosTag) return true; // on unless the player turned it off
+    if (findContentToggle(tag.c_str())) return true; // content toggles default on
     for (const auto &feature : graphics::graphicsFeatureToggles()) {
         if (tag == feature.settingTag) return graphics.*feature.field;
     }
@@ -787,7 +1040,6 @@ void OptionsPanel::installScroll(OptionsScroll scroll) {
             control->setBorder(style->border());
             control->setHilight(style->hilight());
             control->setPadding(0);
-            control->setTintBorderFill(true);
             control->setAuthoredExtent(extent);
             control->setExtent(extent);
             _gui->addControlToBack(control, IGUI::ControlCoordinates::Authored);

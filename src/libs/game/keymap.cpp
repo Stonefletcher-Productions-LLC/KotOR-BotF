@@ -17,6 +17,7 @@
 
 #include "reone/game/keymap.h"
 
+#include "reone/game/menupresentation.h"
 #include "reone/game/usersettings.h"
 
 #include <cctype>
@@ -65,9 +66,11 @@ const std::vector<KeyActionInfo> &keyActionInfos() {
         {KeyAction::CancelCombat, "CancleCombat", KeyCode::F, KeyCode::Unknown, true},
         {KeyAction::ClearOneAction, "ClearOneAction", KeyCode::Y, KeyCode::Unknown, true},
         {KeyAction::Stealth, "STEALTH", KeyCode::G, KeyCode::Unknown, true},
-        // K2 keymap.2da "SwitchWeaps" (H); K1 has no row (design note k1hud_parity_2).
+        // K2 keymap.2da "SwitchWeaps" (H); K1 has no row (k1hud_parity_2.md).
         {KeyAction::SwitchWeapons, "SwitchWeaps", KeyCode::H, KeyCode::Unknown, true},
         {KeyAction::GameMenu, "GUI", KeyCode::Escape, KeyCode::Unknown, false},
+        // The key upstream's walk handler (Player, KeybindOptions::walk) reacts to.
+        {KeyAction::Walk, "WALKMODIFY", KeyCode::B, KeyCode::B, true},
         {KeyAction::CoopChat, "CoopChat", KeyCode::Return, KeyCode::Unknown, true},
         {KeyAction::CoopPing, "CoopPing", KeyCode::N, KeyCode::Unknown, true},
     };
@@ -171,6 +174,68 @@ void Keymap::loadDefaults(const std::vector<std::pair<std::string, std::string>>
         if (action && code != KeyCode::Unknown) {
             _defaults[static_cast<size_t>(*action)] = code;
         }
+    }
+    // Upstream's default layout wins for the actions both have.
+    const KeybindOptions upstream;
+    for (const auto &[action, member] : upstreamActions()) {
+        if ((upstream.*member).keyCode != KeyCode::Unknown) {
+            _defaults[static_cast<size_t>(action)] = (upstream.*member).keyCode;
+        }
+    }
+    _keys = _defaults;
+}
+
+const std::vector<std::pair<KeyAction, Keybind KeybindOptions::*>> &Keymap::upstreamActions() {
+    // Upstream's pause alternate (the Pause key) is our fixed PauseKey row.
+    static const std::vector<std::pair<KeyAction, Keybind KeybindOptions::*>> actions {
+        {KeyAction::ActionUp, &KeybindOptions::moveForward},
+        {KeyAction::ActionDown, &KeybindOptions::moveBackward},
+        {KeyAction::ActionLeft, &KeybindOptions::moveLeft},
+        {KeyAction::ActionRight, &KeybindOptions::moveRight},
+        {KeyAction::Flourish, &KeybindOptions::flourish},
+        {KeyAction::Walk, &KeybindOptions::walk},
+        {KeyAction::CameraRotateLeft, &KeybindOptions::cameraRotateLeft},
+        {KeyAction::CameraRotateRight, &KeybindOptions::cameraRotateRight},
+        {KeyAction::SelectPrev, &KeybindOptions::cycleTargetLeft},
+        {KeyAction::SelectNext, &KeybindOptions::cycleTargetRight},
+        {KeyAction::Stealth, &KeybindOptions::toggleStealth},
+        {KeyAction::ClearOneAction, &KeybindOptions::clearOneAction},
+        {KeyAction::CancelCombat, &KeybindOptions::cancelCombat},
+        {KeyAction::DefaultAction, &KeybindOptions::defaultAction},
+        {KeyAction::Pause, &KeybindOptions::pause},
+    };
+    return actions;
+}
+
+void Keymap::seedDefaults(const KeybindOptions &binds) {
+    // Only what the file changed from upstream's defaults: a key left at its
+    // default would otherwise take back one another action was moved to.
+    const KeybindOptions upstream;
+    for (const auto &[action, member] : upstreamActions()) {
+        const KeyCode code = (binds.*member).keyCode;
+        if (code == (upstream.*member).keyCode) {
+            continue;
+        }
+        const size_t index = static_cast<size_t>(action);
+        if (code == KeyCode::Unknown || code == _defaults[index] || !keyActionInfo(action).remappable) {
+            continue;
+        }
+        bool fixedHolder = false;
+        for (size_t i = 0; i < _defaults.size(); ++i) {
+            if (i != index && _defaults[i] == code && !keyActionInfos()[i].remappable) {
+                fixedHolder = true;
+            }
+        }
+        if (fixedHolder) {
+            continue; // Escape and the Pause key stay put
+        }
+        const KeyCode old = _defaults[index];
+        for (size_t i = 0; i < _defaults.size(); ++i) {
+            if (i != index && _defaults[i] == code) {
+                _defaults[i] = old;
+            }
+        }
+        _defaults[index] = code;
     }
     _keys = _defaults;
 }

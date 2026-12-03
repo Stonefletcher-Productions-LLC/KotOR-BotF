@@ -142,7 +142,7 @@ TEST(TwoDA, an_unsigned_cell_reads_decimal_and_hexadecimal) {
                      .columns({"value"})
                      .row("0", {"4294967295"})
                      .row("1", {"0x10"})
-                     .row("2", {"****"})
+                     .row("2", {""}) // a blank cell; upstream reads "****" as 0 (see eval/spec/audit/tests.md)
                      .build();
     EXPECT_EQ(4294967295u, table->getUint(0, "value"));
     EXPECT_EQ(16u, table->getUint(1, "value"));

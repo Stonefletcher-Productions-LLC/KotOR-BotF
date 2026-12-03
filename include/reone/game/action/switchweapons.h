@@ -25,14 +25,17 @@ namespace game {
 
 class Creature;
 
+/** Moves each weapon set into the other's slots and resumes a direct attack. */
+void swapWeaponSets(Game &game, Creature &creature);
+
 /**
- * Switch between the two weapon sets (ActionSwitchWeapons).
- *
- * The items in the main- and off-hand slots trade places with the second
- * set's. Afterwards, a creature that is in combat with a live attack target
- * goes back to attacking it. Queued from script, it waits its turn like any
- * other action; it does nothing while a conversation runs.
+ * The player's swap request (the HUD's swap-weapons button). Out of combat the
+ * creature drops what it was doing and switches at once; in combat the switch
+ * is queued behind the actions already queued. A co-op client asks the host.
+ * Ignored during a conversation.
  */
+void requestWeaponSwitch(Game &game, Creature &creature);
+
 class SwitchWeaponsAction : public Action {
 public:
     SwitchWeaponsAction(Game &game, ServicesView &services) :
@@ -43,17 +46,13 @@ public:
         return from->type() == ActionType::SwitchWeapons;
     }
 
+    uint32_t serializedActionId() const override { return static_cast<uint32_t>(SavedActionType::SwitchWeapons); }
     void execute(std::shared_ptr<Action> self, Object &actor, float dt) override;
+    bool cancel(std::shared_ptr<Action> self, Object &actor) override;
+    std::optional<SavedActionRecord> saveFacingState() const override;
+    /** A saved SwitchWeapons command. */
+    static std::shared_ptr<Action> restore(const SavedActionRecord &record, Game &game);
 };
-
-/**
- * The player's swap request (the HUD's swap-weapons button).
- *
- * Out of combat the creature drops what it was doing and switches at once. In
- * combat the switch is queued behind the actions already queued, so the round
- * in progress finishes first. Ignored during a conversation.
- */
-void requestWeaponSwitch(Game &game, Creature &creature);
 
 } // namespace game
 

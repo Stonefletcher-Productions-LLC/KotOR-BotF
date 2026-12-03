@@ -30,7 +30,7 @@ namespace reone {
 
 namespace resource {
 
-std::optional<Resource> AudioClips::findClipData(const std::string &resRef, ResType type) {
+std::optional<Resource> AudioClips::findClipData(const std::string &resRef, ResType type, ResourceReads &reads) {
     auto id = ResourceId(resRef, type);
     // The streaming directories answer for a streamed asset before the ordinary
     // sources do. The traced engine reaches them by path rather than through
@@ -42,11 +42,11 @@ std::optional<Resource> AudioClips::findClipData(const std::string &resRef, ResT
     // This is the streaming subsystem's own rule, not a bucket. It does mean an
     // ordinary source cannot shadow a streamed asset of the same name, which
     // should be revisited if audio moves onto a path provider.
-    auto res = _streamResources.find(id);
+    auto res = reads.find(_streamResources, id);
     if (res) {
         return res;
     }
-    return _resources.find(id);
+    return reads.find(_resources, id);
 }
 
 namespace {
@@ -68,66 +68,61 @@ std::shared_ptr<AudioClip> decodeWav(ByteBuffer &data) {
 
 } // namespace
 
-std::shared_ptr<AudioClip> AudioClips::get(const std::string &key) {
-    auto maybeObject = _objects.find(key);
-    if (maybeObject != _objects.end()) {
-        return maybeObject->second;
-    }
-    std::shared_ptr<AudioClip> object;
-    auto decoding = _decoding.find(key);
-    if (decoding != _decoding.end()) {
-        // Asked for synchronously while a background decode runs: wait for it.
-        object = decoding->second.get();
-        _decoding.erase(decoding);
-    } else {
-        object = doGet(key);
-    }
-    return _objects.insert(make_pair(key, std::move(object))).first->second;
+const DecodedCache<std::string, AudioClip>::Entry &AudioClips::entry(const std::string &key) {
+    return _objects.get(key, [this, &key](ResourceReads &reads) {
+        auto decoding = _decoding.find(key);
+        if (decoding != _decoding.end()) {
+            // Asked for synchronously while a background decode runs: wait for it.
+            reads.add(decoding->second.reads);
+            auto clip = decoding->second.clip.get();
+            _decoding.erase(decoding);
+            return clip;
+        }
+        return doGet(key, reads);
+    });
 }
 
 std::shared_ptr<AudioClip> AudioClips::getInBackground(const std::string &key, bool &pending) {
     pending = false;
-    auto maybeObject = _objects.find(key);
-    if (maybeObject != _objects.end()) {
-        return maybeObject->second;
+    if (auto cached = _objects.find(key)) {
+        return cached->value;
     }
     auto decoding = _decoding.find(key);
     if (decoding == _decoding.end()) {
         // The archive read stays here (the resource containers are not
         // thread-safe); only the decode, a whole music track through libmad
         // (hundreds of milliseconds), moves to a worker.
-        std::future<std::shared_ptr<AudioClip>> future;
-        if (auto mp3 = findClipData(key, ResType::Mp3)) {
-            future = std::async(std::launch::async, [data = std::move(mp3->data)]() mutable {
+        Decoding started;
+        if (auto mp3 = findClipData(key, ResType::Mp3, started.reads)) {
+            started.clip = std::async(std::launch::async, [data = std::move(mp3->data)]() mutable {
                 return decodeMp3(data);
             });
-        } else if (auto wav = findClipData(key, ResType::Wav)) {
-            future = std::async(std::launch::async, [data = std::move(wav->data)]() mutable {
+        } else if (auto wav = findClipData(key, ResType::Wav, started.reads)) {
+            started.clip = std::async(std::launch::async, [data = std::move(wav->data)]() mutable {
                 return decodeWav(data);
             });
         } else {
-            return _objects.insert(make_pair(key, nullptr)).first->second;
+            return entry(key).value;
         }
-        decoding = _decoding.emplace(key, std::move(future)).first;
+        decoding = _decoding.emplace(key, std::move(started)).first;
     }
-    if (decoding->second.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
+    if (decoding->second.clip.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
         pending = true;
         return nullptr;
     }
-    auto clip = decoding->second.get();
-    _decoding.erase(decoding);
-    return _objects.insert(make_pair(key, std::move(clip))).first->second;
+    // Decoded: entry takes it from the decoding list with its lookups.
+    return entry(key).value;
 }
 
-std::shared_ptr<AudioClip> AudioClips::doGet(std::string resRef) {
+std::shared_ptr<AudioClip> AudioClips::doGet(const std::string &resRef, ResourceReads &reads) {
     frameperf::Scope perfScope(frameperf::Phase::Resource, resRef);
     std::shared_ptr<AudioClip> clip;
-    auto m3pRes = findClipData(resRef, ResType::Mp3);
+    auto m3pRes = findClipData(resRef, ResType::Mp3, reads);
     if (m3pRes) {
         clip = decodeMp3(m3pRes->data);
     }
     if (!clip) {
-        auto wavRes = findClipData(resRef, ResType::Wav);
+        auto wavRes = findClipData(resRef, ResType::Wav, reads);
         if (wavRes) {
             clip = decodeWav(wavRes->data);
         }

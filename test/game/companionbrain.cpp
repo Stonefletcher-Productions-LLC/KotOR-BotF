@@ -15,7 +15,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-// C13 "Smarter companions": the pure decision. design note c13_companions.
+// C13 "Smarter companions": the pure decision. eval/spec/c13_companions.md.
 
 #include <cmath>
 
@@ -23,6 +23,7 @@
 #include <gtest/gtest.h>
 
 #include "reone/game/companionbrain.h"
+#include "reone/game/coopcontrol_policy.h"
 
 using namespace reone;
 using namespace reone::game;
@@ -294,6 +295,69 @@ TEST(CompanionBrain, does_not_chase_across_the_map) {
     view.enemies = {actor(10, {40.0f, 0.0f, 0.0f})};
     EXPECT_EQ(0u, chooseTarget(view));
     EXPECT_EQ(DecisionKind::None, decide(view, first()).kind);
+}
+
+// Retail k_ai_master: "no target: follow leader" (a party member, the leader valid, solo mode off).
+TEST(CompanionBrain, in_combat_with_no_allowed_target_follows_the_leader) {
+    CompanionView view = baseView();
+    view.followLeader = followsLeaderWithoutTarget(true, false, true, true);
+    view.enemies = {actor(10, {40.0f, 0.0f, 0.0f})}; // past the chase limit
+    Decision decision = decide(view, first());
+    EXPECT_EQ(DecisionKind::FollowLeader, decision.kind);
+    EXPECT_EQ(0u, decision.target);
+    EXPECT_EQ("follow-leader:no-target", decision.reason);
+    view.enemies.clear(); // in a fight, none known to it
+    EXPECT_EQ(DecisionKind::FollowLeader, decide(view, first()).kind);
+    // A known mine to step off comes first.
+    view.hazards = {Hazard {{0.5f, 0.0f, 0.0f}, 2.5f}};
+    EXPECT_NE(DecisionKind::FollowLeader, decide(view, first()).kind);
+}
+
+TEST(CompanionBrain, in_combat_with_a_target_still_attacks) {
+    CompanionView view = baseView();
+    view.followLeader = followsLeaderWithoutTarget(true, false, true, true);
+    Decision decision = decide(view, first());
+    EXPECT_EQ(DecisionKind::Attack, decision.kind);
+    EXPECT_EQ(10u, decision.target);
+}
+
+TEST(CompanionBrain, follow_back_only_in_a_fight_for_a_host_companion) {
+    EXPECT_TRUE(followsLeaderWithoutTarget(true, false, true, true));
+    EXPECT_FALSE(followsLeaderWithoutTarget(false, false, true, true)); // out of combat: the idle follow does it
+    EXPECT_FALSE(followsLeaderWithoutTarget(true, true, true, true));   // solo mode: stays put
+    EXPECT_FALSE(followsLeaderWithoutTarget(true, false, true, false)); // no leader, or it is the leader
+
+    // The co-op guest's companion: the brain never runs for it, and it is never sent after the host's leader.
+    coopcontrol::CreatureFacts guest;
+    guest.partyMember = true;
+    guest.guestControlled = true;
+    guest.genericRoundScript = true;
+    coopcontrol::WorldFacts world;
+    world.coopHost = true;
+    world.smartCompanions = true;
+    EXPECT_FALSE(coopcontrol::mayBrainAct(guest, world));
+    EXPECT_FALSE(coopcontrol::mayFollowLeader(guest));
+    // The host's leader on auto-combat uses the brain but follows nobody.
+    coopcontrol::CreatureFacts leader;
+    leader.partyMember = true;
+    leader.hostLeader = true;
+    leader.autoCombat = true;
+    leader.genericRoundScript = true;
+    EXPECT_TRUE(coopcontrol::mayBrainAct(leader, world));
+    EXPECT_FALSE(coopcontrol::mayFollowLeader(leader));
+    CompanionView view = baseView();
+    view.followLeader = followsLeaderWithoutTarget(true, false, coopcontrol::mayFollowLeader(guest), true);
+    view.enemies = {actor(10, {40.0f, 0.0f, 0.0f})};
+    EXPECT_EQ(DecisionKind::None, decide(view, first()).kind); // as before: no-target, nothing queued
+}
+
+TEST(CompanionBrain, known_enemy_range_follows_combat_and_solo) {
+    EXPECT_FLOAT_EQ(30.0f, knownEnemyRange(true, false));  // in combat, solo off
+    EXPECT_FLOAT_EQ(15.0f, knownEnemyRange(false, false)); // out of combat: no 27 m charge
+    EXPECT_LT(27.0f, knownEnemyRange(true, false));
+    EXPECT_GT(27.0f, knownEnemyRange(false, false));
+    EXPECT_FLOAT_EQ(15.0f, knownEnemyRange(true, true));   // solo on: no 30 m range, even in combat
+    EXPECT_FLOAT_EQ(15.0f, knownEnemyRange(false, true));
 }
 
 TEST(CompanionBrain, hold_only_fights_within_reach) {

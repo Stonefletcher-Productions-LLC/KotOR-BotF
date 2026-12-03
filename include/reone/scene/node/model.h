@@ -48,25 +48,6 @@ class Uniforms;
 
 namespace scene {
 
-/**
- * A programmed body effect (visualeffects.2da progfx 14xx): a second,
- * slightly inflated, additive pass over every mesh of a model and the models
- * attached to it. See design note v14_programmed_effects.
- */
-struct BodyOverlay {
-    graphics::Texture *texture {nullptr}; /**< drawn on the mesh UVs, with its own TXI (cycle, blending, decal) */
-    float strength {0.0f};                /**< 0-1: fade in and out */
-    float time {0.0f};                    /**< seconds since it started: the cycle frame */
-
-    // An afterimage (the speed effect, progfx 1500/1601): the mesh's own
-    // texture, tinted and added, drawn moved by offset and pushed out along
-    // the normals by inflate. Its texture is ignored.
-    bool ghost {false};
-    glm::vec3 offset {0.0f}; /**< world space */
-    glm::vec3 tint {1.0f};
-    float inflate {0.0f}; /**< metres */
-};
-
 class ModelSceneNode : public SceneNode {
 public:
     enum class AnimationBlendMode {
@@ -77,7 +58,7 @@ public:
 
     /**
      * How the model looks under Force Sight: grey, grey and see-through, or
-     * glowing in its glow colour (upstream #356).
+     * glowing in its glow colour.
      */
     enum class ForceSightStyle {
         Grey,
@@ -110,23 +91,26 @@ public:
         float time {0.0f};
         std::unordered_map<uint16_t, AnimationState> stateByNodeNumber;
         bool freeze {false};     /**< channel time is not to be updated */
-        bool transition {false}; /**< when computing states, use animation transition time as channel time */
+        bool transition {false}; /**< blending in over the channel beneath */
         bool finished {false};   /**< finished channels will be erased from the queue */
-        float weight {1.0f};     /**< how far a layer pulls the nodes it animates toward its own state */
+        float weight {1.0f};     /**< how far a layer, or a channel blending in, pulls the nodes toward its own state */
 
         AnimationChannel(graphics::Animation &anim, std::shared_ptr<graphics::LipAnimation> lipAnim, AnimationProperties properties) :
             anim(&anim),
             lipAnim(std::move(lipAnim)),
             properties(std::move(properties)) {
-            // A channel played backwards starts at its end.
-            if (this->properties.speed < 0.0f) {
+            // A channel starts at its start time; without one, a channel played
+            // backwards starts at its end.
+            if (this->properties.startTime > 0.0f) {
+                time = this->properties.startTime;
+            } else if (this->properties.speed < 0.0f) {
                 time = this->lipAnim ? this->lipAnim->length() : anim.length();
             }
         }
     };
 
     ModelSceneNode(
-        graphics::Model &model,
+        std::shared_ptr<graphics::Model> model,
         ModelUsage usage,
         ISceneGraph &sceneGraph,
         graphics::GraphicsServices &graphicsSvc,
@@ -138,7 +122,7 @@ public:
             graphicsSvc,
             audioSvc,
             resourceSvc),
-        _model(&model),
+        _model(std::move(model)),
         _usage(usage) {
     }
 
@@ -162,19 +146,55 @@ public:
     void prewarmEmitters();
 
     bool isPickable() const { return _pickable; }
+    /**
+     * Whether a camera passes through the model whatever it is classified
+     * as: an open door's, or a placeable's whose appearance is not hit
+     * checked.
+     */
+    bool cameraPassesThrough() const { return _cameraPassesThrough; }
 
     ModelNodeSceneNode *getNodeByNumber(uint16_t number);
     ModelNodeSceneNode *getNodeByName(const std::string &name);
+
+    /**
+     * Where the segment from \p from to \p to first meets a triangle of the
+     * model's own meshes as they are posed, as a share of its length; none
+     * when it meets none. Skinned meshes, lightsaber blades and attached
+     * models are not tested; with \p opaqueOnly, neither are meshes that are
+     * not drawn or are drawn see-through. Alpha-tested (punch-through)
+     * meshes count as opaque here: the triangle test has no per-pixel alpha,
+     * so skipping such a mesh would let a segment through its solid parts
+     * as well as its holes.
+     */
+    std::optional<float> intersectSegment(const glm::vec3 &from, const glm::vec3 &to, bool opaqueOnly = false) const;
+    /**
+     * Where the segment first meets one of the shown models attached to this
+     * one that take scene hits, and theirs in turn, as intersectSegment gives
+     * it; the model attached at \p skipped, when given, left out.
+     */
+    std::optional<float> intersectAttachments(const glm::vec3 &from, const glm::vec3 &to, const std::string &skipped = "") const;
+    /**
+     * Whether a scene hit test, a camera's or a conversation shot's, can meet
+     * the model: not one classified as an effect or a tile or excluded from
+     * scene hits, nor one that stands in every room, nor one faded to a
+     * quarter or less.
+     */
+    bool takesSceneHits() const;
 
     const graphics::Model &model() const { return *_model; }
     ModelUsage usage() const { return _usage; }
     float drawDistance() const { return _drawDistance; }
 
-    void setModel(graphics::Model &model);
+    /**
+     * Shows \p model in place of the current one. A look-at carries over
+     * when the new model has its bone and ends otherwise.
+     */
+    void setModel(std::shared_ptr<graphics::Model> model);
     void setDrawDistance(float distance) { _drawDistance = distance; }
-    void setMainTexture(graphics::Texture *texture);
-    void setEnvironmentMap(graphics::Texture *texture);
+    void setMainTexture(std::shared_ptr<graphics::Texture> texture);
+    void setEnvironmentMap(std::shared_ptr<graphics::Texture> texture);
     void setPickable(bool pickable) { _pickable = pickable; }
+    void setCameraPassesThrough(bool passes) { _cameraPassesThrough = passes; }
     void setAnimationEventListener(IAnimationEventListener &listener) { _animEventListener = &listener; }
     /** Stops sending animation events to the listener. */
     void clearAnimationEventListener() { _animEventListener = nullptr; }
@@ -206,6 +226,11 @@ public:
     void pauseAnimation();
     void resumeAnimation();
     void setAnimationTime(float time);
+    /**
+     * Change the speed of the channels under the layers that play the named
+     * animation, here and on the attachments, without starting them over.
+     */
+    void setAnimationSpeed(const std::string &name, float speed);
 
     /**
      * Stop the channel playing the named animation, leaving every other channel
@@ -260,6 +285,8 @@ public:
     // Attachments
 
     void attach(const std::string &parentName, SceneNode &node);
+    /** Takes the node off the part it is attached to; a node not attached to this model stays where it is. */
+    void detach(SceneNode &node);
 
     SceneNode *getAttachment(const std::string &parentName);
 
@@ -288,7 +315,8 @@ public:
      * included (they read it from their lighting root).
      */
     float fadeAlpha() const { return _fadeAlpha; }
-    void setFadeAlpha(float alpha) { _fadeAlpha = alpha; }
+    /** Sets the fade on the model and its attached models (upstream). */
+    void setFadeAlpha(float alpha);
 
     // END Attachments
 
@@ -296,15 +324,17 @@ public:
 
     /**
      * Turn the named bone toward a world point, within the horizontal and
-     * vertical arcs (degrees), closing a quarter-second of the gap each frame.
-     * False when this model has no such bone.
+     * vertical arcs (degrees), easing toward it over a quarter-second time
+     * constant. False when this model has no such bone. The look ends if
+     * setModel swaps in a model without the bone.
      */
     bool beginLookAt(const std::string &bone, float arcH, float arcV);
+    /** Whether a look-at runs, one returning to rest not counted. */
+    bool isLookingAt() const { return _lookAt && !_lookAt->returning; }
     /** Moves the world point a running look-at turns toward. */
     void setLookAtPoint(const glm::vec3 &point);
     /** Return the bone to rest over a quarter second. */
     void endLookAt();
-    bool isLookingAt() const { return _lookAt.has_value() && !_lookAt->returning; }
 
     // END Head look-at
 
@@ -316,6 +346,13 @@ public:
      */
     void setHiliteColor(std::optional<glm::vec3> color) { _hiliteColor = color; }
     const std::optional<glm::vec3> &hiliteColor() const { return _hiliteColor; }
+
+    /**
+     * The model's own illumination colour: its lighting moves by twice the
+     * colour less one. Attachments keep theirs.
+     */
+    void setIllumination(std::optional<glm::vec3> color) { _illumination = std::move(color); }
+    const std::optional<glm::vec3> &illumination() const { return _illumination; }
 
     /** Sets how the model looks under Force Sight and, for a glowing model, its glow colour. */
     void setForceSightStyle(ForceSightStyle style, glm::vec4 glowColor = glm::vec4 {0.0f}) {
@@ -348,21 +385,6 @@ public:
 
     // END Object lighting
 
-    // Programmed body effects
-
-    /**
-     * Overlays drawn over this model's meshes and its attachments', and the
-     * opacity they leave the model at (a cloak). Presentation only.
-     */
-    void setBodyOverlays(std::vector<BodyOverlay> overlays, float opacity) {
-        _bodyOverlays = std::move(overlays);
-        _bodyOpacity = opacity;
-    }
-    const std::vector<BodyOverlay> &bodyOverlays() const { return _bodyOverlays; }
-    float bodyOpacity() const { return _bodyOpacity; }
-
-    // END Programmed body effects
-
 private:
     /** A bone turned toward a world point, or returning to rest from one. */
     struct LookAt {
@@ -376,18 +398,16 @@ private:
         glm::quat returnFrom {1.0f, 0.0f, 0.0f, 0.0f};
     };
 
-    std::vector<BodyOverlay> _bodyOverlays;
-    float _bodyOpacity {1.0f};
-
     float _fadeAlpha {1.0f};
     std::optional<glm::vec3> _hiliteColor;
+    std::optional<glm::vec3> _illumination;
     ForceSightStyle _forceSightStyle {ForceSightStyle::Grey};
     glm::vec4 _forceGlowColor {0.0f};
     std::shared_ptr<graphics::Texture> _bumpedOutShellTexture;
     float _bumpedOutShellOffset {0.0f};
     std::optional<LookAt> _lookAt;
 
-    graphics::Model *_model;
+    std::shared_ptr<graphics::Model> _model;
     ModelUsage _usage;
 
     IAnimationEventListener *_animEventListener {nullptr};
@@ -420,6 +440,7 @@ private:
     // Flags
 
     bool _pickable {false};
+    bool _cameraPassesThrough {false};
 
     // END Flags
 
@@ -447,7 +468,7 @@ private:
     void updateAnimations(float dt);
     void updateAnimationChannel(AnimationChannel &channel, float dt);
     void rearmSingleEmitters(const std::string &animationRoot);
-    void computeAnimationStates(AnimationChannel &channel, float time, const graphics::ModelNode &modelNode);
+    void computeAnimationStates(AnimationChannel &channel, float time, const graphics::ModelNode &modelNode, const graphics::ModelNode &animNode);
     void applyAnimationStates(const graphics::ModelNode &modelNode, size_t layers);
 
     /** Turns the look-at bone, if any, by one frame. */
