@@ -4101,6 +4101,33 @@ std::shared_ptr<Object> CoopSession::localObjectForHost(uint32_t hostId) const {
     return local ? _game.getObjectById(*local) : nullptr;
 }
 
+std::vector<CoopSession::CompanionChoice> CoopSession::clientCompanionChoices() const {
+    std::vector<CompanionChoice> choices;
+    if (!isClient() || freeMode() || !_moduleLoaded || _world.movie || _world.conversation.active) {
+        return choices;
+    }
+    for (const auto &member : _world.party) {
+        if (member.npc < 0 || member.id == controlledHostId()) {
+            continue;
+        }
+        auto replica = _replicas.find(member.id);
+        if (replica == _replicas.end()) {
+            continue;
+        }
+        const auto &state = replica->second.state;
+        if (state.type != static_cast<uint8_t>(ObjectType::Creature) || state.dead || state.hp <= 0 ||
+            (state.flags & (kFlagPlayer | kFlagInConversation)) != 0 || !state.look.playerName.empty() ||
+            state.tag.empty() || state.tag.size() > 32) {
+            continue;
+        }
+        auto actor = localObjectForHost(member.id);
+        if (actor && actor->isRuntimeLive()) {
+            choices.push_back({member.id, state.tag, state.displayName.empty() ? actor->name() : state.displayName});
+        }
+    }
+    return choices;
+}
+
 uint32_t CoopSession::resolveHostId(const std::string &idOrTag) const {
     if (idOrTag.empty()) {
         return 0;

@@ -7988,6 +7988,52 @@ TEST_F(CoopHostileTest, story_two_guests_receive_distinct_real_companions_as_the
     EXPECT_FALSE(_session->isPlayerControlled(_player->id()));
 }
 
+TEST_F(CoopHostileTest, a_guest_switches_only_to_the_requested_free_party_companion) {
+    bothJoinTheParty();
+    ASSERT_NE(0u, join(1, "Alice"));
+    say(1, net::SlotRequest {});
+    exchange();
+    tick();
+    ASSERT_TRUE(lastSlot(1));
+    ASSERT_EQ(_trask->id(), lastSlot(1)->creatureId);
+
+    net::Command pick;
+    pick.type = net::CommandType::PickSlot;
+    pick.item = _mission->tag();
+    auto request = [&](uint32_t actor) {
+        pick.target = actor;
+        ++pick.seq;
+        say(1, pick);
+        exchange();
+        tick();
+        auto results = _fake->received<net::CommandResult>(1, net::MessageType::CommandResult);
+        EXPECT_FALSE(results.empty());
+        return results.empty() ? net::CommandReject::NoSlot : results.back().reason;
+    };
+
+    EXPECT_EQ(net::CommandReject::TargetInvalid, request(_trask->id()));
+    EXPECT_EQ(_trask->id(), lastSlot(1)->creatureId);
+    TestGameModule::setCurrentScreen(*_game, static_cast<int>(Game::Screen::Conversation));
+    EXPECT_EQ(net::CommandReject::Busy, request(_mission->id()));
+    EXPECT_EQ(_trask->id(), lastSlot(1)->creatureId);
+    TestGameModule::setCurrentScreen(*_game, static_cast<int>(Game::Screen::InGame));
+
+    EXPECT_EQ(net::CommandReject::None, request(_mission->id()));
+    EXPECT_EQ(_mission->id(), lastSlot(1)->creatureId);
+    EXPECT_FALSE(_session->isPlayerControlled(_trask->id()));
+
+    ASSERT_NE(0u, join(2, "Bob"));
+    say(2, net::SlotRequest {});
+    exchange();
+    tick();
+    ASSERT_TRUE(lastSlot(2));
+    ASSERT_EQ(_trask->id(), lastSlot(2)->creatureId);
+    pick.item = _trask->tag();
+    EXPECT_EQ(net::CommandReject::TargetInvalid, request(_trask->id()));
+    EXPECT_EQ(_mission->id(), lastSlot(1)->creatureId);
+    EXPECT_EQ(_trask->id(), lastSlot(2)->creatureId);
+}
+
 TEST_F(CoopHostileTest, ordinary_hubs_lease_only_bound_roster_actors_without_growing_the_party) {
     bothJoinTheParty();
     join(1, "Alice"); join(2, "Bob");
