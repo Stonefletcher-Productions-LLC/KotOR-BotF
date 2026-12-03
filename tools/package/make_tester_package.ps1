@@ -114,6 +114,7 @@ $thirdPartyLicenses = @{
     "dearimgui-LICENSE.txt" = "extern\dearimgui\LICENSE.txt"
     "glm-copying.txt"       = "extern\glm\copying.txt"
     "bcenc-LICENSE.txt"     = "extern\bcenc\LICENSE"
+    "miniupnpc-LICENSE.txt" = "tools\package\miniupnpc-LICENSE.txt"
 }
 foreach ($entry in $thirdPartyLicenses.GetEnumerator()) {
     $src = Join-Path $repo $entry.Value

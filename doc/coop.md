@@ -29,13 +29,17 @@ The launcher preserves `k2merge=0` when it saves settings. It may still detect o
 
 1. Start the package launcher or `Host.cmd` on the host. Choose **Host a co-op game** (or **Host campaign** in the game's co-op menu).
 2. Wait for the installed-file check to finish. A cold check of the large mod setup can take several minutes; a later unchanged scan can reuse its cache. Then start a new campaign or load the copied checkpoint.
-3. Open **Co-op** on the host and choose **Copy invite**. The guest chooses **Join by invite** and pastes it. The launcher or `Join.cmd` also accepts the invite. The guest checks its own files before connecting.
+3. Open **Co-op** on the host and choose **Invite players ? Copy direct invite**. The guest chooses **Join by invite** and pastes it. The launcher or `Join.cmd` also accepts the invite. The guest checks its own files before connecting.
 4. Allow `engine.exe` through Windows Firewall for the network being used. Accept each guest's request on the host; ordinary interactive hosting asks for approval by default.
 5. Guests take available companions. For an immediate three-player test, use a save with two recruited companions in the active party. During normal area transitions, respond to the ready prompt on each computer.
 
 Keep the host running throughout the session. If a guest cannot connect, check that the host has finished preparing, the address/port is correct, the exact executable path is allowed through the firewall, and both engine and content checks agree. Do not disable the firewall as a troubleshooting shortcut.
 
 A direct invite contains the host's IP address and UDP port. It prefers an internet-routable address when the host has one. A local address works on the same network. If your friend cannot reach the direct address, connect both computers in Tailscale and use **Tailscale invite** on the host. The guest pastes it in the same join box. This does not require router changes. Share invites only with the people you want to play with.
+
+To try automatic router setup, start or load the campaign and open **Options ? Co-op ? Invite players ? Internet invite**. The game asks a compatible UPnP IGD v2 router for a temporary UDP mapping and copies the internet invite when the router confirms it. BoTF renews the lease while the host plays and removes its mapping when hosting stops. If the router cannot supply a mapping or has no public IPv4 address, use the Tailscale invite. Windows may still ask you to allow the game through its local firewall.
+
+Open **Connection help** in the Co-op menu for the in-game steps on inviting, router setup, Tailscale and connection errors.
 
 Join codes work only when a join-code service is configured with `coop-server`; the package does not supply a public service by default. Direct internet play additionally needs a reachable UDP port. See [the join-code service](../tools/coopserver/README.md) and [internet play validation](https://github.com/stonefletcher/KotOR-BotF/issues/38).
 

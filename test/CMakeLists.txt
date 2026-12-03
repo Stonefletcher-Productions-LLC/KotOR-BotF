@@ -370,3 +370,23 @@ endif()
 add_test(NAME UnitTests COMMAND tests --gmock_verbose=error)
 # Every test must pass whatever ran before it: random order, several seeds.
 add_test(NAME UnitTestsShuffled COMMAND tests --gmock_verbose=error --gtest_shuffle --gtest_repeat=3)
+
+
+if(REONE_HAVE_GNS)
+    find_package(miniupnpc CONFIG QUIET)
+    if(TARGET miniupnpc::miniupnpc)
+        # Link the mapping implementation against fake router calls. CI must
+        # never discover or modify a real gateway.
+        add_executable(port_mapping_test
+            ${TESTS_SOURCE_DIR}/net/portmapping_mock.cpp
+            ${CMAKE_SOURCE_DIR}/src/libs/net/portmapping.cpp)
+        target_include_directories(port_mapping_test PRIVATE ${REONE_INCLUDE_DIR}
+            $<TARGET_PROPERTY:miniupnpc::miniupnpc,INTERFACE_INCLUDE_DIRECTORIES>)
+        target_compile_definitions(port_mapping_test PRIVATE REONE_HAVE_MINIUPNPC=1 MINIUPNP_STATICLIB)
+        if(WIN32)
+            target_link_libraries(port_mapping_test PRIVATE ws2_32)
+        endif()
+        add_test(NAME PortMappingMock COMMAND port_mapping_test)
+        set_tests_properties(PortMappingMock PROPERTIES TIMEOUT 30)
+    endif()
+endif()
