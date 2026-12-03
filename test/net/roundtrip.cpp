@@ -201,6 +201,8 @@ TEST(NetRoundTrip, credits_sequence_is_replicated_on_start_restart_and_close) {
     EXPECT_EQ(kWorldCredits, exactDiffWorld(closed, active));
 
     Snapshot snapshot;
+    snapshot.tick = 2;
+    snapshot.baseTick = 1;
     snapshot.worldFields = kWorldCredits;
     snapshot.world = active;
     expectRoundTrip(snapshot, "active credits");
