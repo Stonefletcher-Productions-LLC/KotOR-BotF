@@ -1094,10 +1094,13 @@ TEST(NetFingerprint, persistent_cache_matches_uncached_skips_rehash_and_invalida
     // Unsupported filesystems need not create an empty cache.
     EXPECT_FALSE(std::filesystem::exists(game / "coop-fingerprint-k1.cache")) << "cache must stay outside game install";
 
-    // Second scan reuses cached digests without re-reading file bytes.
+    // Warm scans still verify each file, even when hashing reads no bytes.
     uint64_t warmBytes = 0;
-    auto warm = fingerprintInstall(game, [&](uint64_t b) { warmBytes += b; return true; }, cacheFile);
+    uint64_t warmFiles = 0;
+    auto warm = fingerprintInstall(
+        game, [&](uint64_t b) { warmBytes += b; return true; }, cacheFile, [&]() { ++warmFiles; });
     EXPECT_EQ(uncached, warm);
+    EXPECT_EQ(3u, warmFiles);
     std::ifstream cached(cacheFile);
     std::string cacheLine;
     size_t cacheLines = 0;
