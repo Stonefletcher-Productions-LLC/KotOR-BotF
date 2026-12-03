@@ -22,6 +22,7 @@ public:
 
     void start(uint16_t port);
     void stop();
+    bool discovering() const;
     std::string invite() const;
     std::string status() const;
 

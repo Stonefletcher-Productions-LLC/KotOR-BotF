@@ -74,6 +74,11 @@ void PortMapping::stop() {
     _changed.notify_one();
 }
 
+bool PortMapping::discovering() const {
+    std::lock_guard lock(_mutex);
+    return _port && _invite.empty();
+}
+
 std::string PortMapping::invite() const {
     std::lock_guard lock(_mutex);
     return std::chrono::steady_clock::now() < _expires ? _invite : std::string();

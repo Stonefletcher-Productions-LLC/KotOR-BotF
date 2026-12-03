@@ -264,7 +264,7 @@ function Start-Game([string]$Role, [string[]]$EngineArgs) {
 
 $hostButton.Add_Click({ Start-Game "host" @("--host") })
 $joinButton.Add_Click({
-    $code = ($codeBox.Text -replace '[^A-Za-z0-9\-\.:\[\]]', '').Trim()
+    $code = ($codeBox.Text -replace '[^A-Za-z0-9,\-\.:\[\]]', '').Trim()
     if (-not $code) { [System.Windows.Forms.MessageBox]::Show("Paste an invite from the host or enter the host address.", "Join co-op") | Out-Null; return }
     Start-Game "join" @("--join", $code)
 })
