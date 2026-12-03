@@ -55,6 +55,16 @@ Local setup (`run_local.ps1`): TCP 27200 for signalling, port 27210 for the buil
 
 Game traffic does not go through the signalling port. Players connect to each other directly if they can, or through the relay.
 
+## Check the endpoint from outside its network
+
+From a player computer on another internet connection, run:
+
+    python tools/coopserver/check_endpoint.py coop.example.org
+
+The check registers a temporary code, resolves it as a guest, forwards a signalling message, and checks UDP STUN at the advertised address. It prints neither the code nor the credentials. If signalling succeeds but STUN fails, check the advertised hostname and UDP 3478 on the service host.
+
+Then run an actual campaign join with both players using the packaged endpoint. Repeat with `--coop-relay-only 1` on both engines and verify the guest can move a companion. The endpoint check alone does not exercise TURN allocations or the relay UDP port range.
+
 ## Point the game at the service
 
 Set `coop-server` to the service's host, with an optional port (default 27200):
