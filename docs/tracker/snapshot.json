@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "repository": "stonefletcher/KotOR-BotF",
-  "generatedAt": "2026-12-03T15:33:11.035Z",
+  "generatedAt": "2026-12-03T15:48:44.178Z",
   "source": "Authenticated GitHub snapshot",
   "baselineAccepted": false,
   "acceptedRevision": null,
@@ -89,6 +89,12 @@
     }
   ],
   "receipts": [
+    {
+      "title": "Combined migration passed the physical Ethernet campaign replay",
+      "issue": 42,
+      "state": "verified",
+      "detail": "Packaged e91578834 on the workstation and SF-NODE-01. An earned Star Map save progressed through the Enclave and normal Hawk boarding. The guest watched wk_canbas as a spectator, automatically regained Canderous and moved him, kept ownership through Hawk save/reload, and returned to Dantooine with Canderous still assigned. The first connection timed out from a new directory and the same host binary worked from the previous LAN test directory."
+    },
     {
       "title": "Combined Windows migration build and tester package",
       "issue": 42,
@@ -914,7 +920,7 @@
       "state": "open",
       "url": "https://github.com/stonefletcher/KotOR-BotF/issues/42",
       "labels": [],
-      "updatedAt": "2026-12-03T15:33:09Z",
+      "updatedAt": "2026-12-03T15:48:41Z",
       "closedAt": null,
       "checklist": {
         "done": 0,
