@@ -26,8 +26,8 @@
 #include "reone/game/coopcontrol_policy.h"
 
 using namespace reone;
-using namespace reone::game;
 using namespace reone::game::companion;
+namespace coopcontrol = reone::game::coopcontrol;
 
 namespace {
 
