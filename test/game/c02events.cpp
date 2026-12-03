@@ -18,6 +18,7 @@
 // Campaign batch C02: module and object events K1 data fills. The notes
 // these pin are in eval/spec/c02_events.md.
 
+#include <boost/json.hpp>
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
 
@@ -425,6 +426,34 @@ TEST_F(C02EventsTest, player_death_fallen_stay_down_while_a_hostile_sees_a_stand
     recoverFor(8000);
 
     EXPECT_TRUE(player->isTemporarilyDead());
+}
+
+TEST_F(C02EventsTest, recovery_diagnostics_belong_to_each_game_and_retire_with_its_session) {
+    loadModuleInfo({});
+    auto player = addPartyMember("player", kNpcPlayer);
+    auto companion = addPartyMember("companion", 0);
+    auto enemy = addCreature("enemy");
+    enemy->setObjectSeen(companion, true);
+    player->damage(100, nullptr);
+    recoverFor(8000);
+    ASSERT_TRUE(player->isTemporarilyDead());
+    auto heldBy = [](const Game &game) {
+        return boost::json::parse(game.dumpStateJson(100.0f)).as_object().at("recoveryHeldBy");
+    };
+    ASSERT_EQ(enemy->id(), heldBy(*_game).to_number<uint32_t>());
+
+    // Constructing another game must neither inherit the first game's blocker
+    // nor erase it from the still-live first game.
+    {
+        Game other(GameID::KotOR, {}, _engine.options(), *_services, _console);
+        EXPECT_TRUE(heldBy(other).is_null());
+        EXPECT_EQ(enemy->id(), heldBy(*_game).to_number<uint32_t>());
+    }
+    EXPECT_EQ(enemy->id(), heldBy(*_game).to_number<uint32_t>());
+    _game->retireActiveModuleRuntime();
+    EXPECT_TRUE(heldBy(*_game).is_null());
+    _game->resetGame();
+    EXPECT_TRUE(heldBy(*_game).is_null());
 }
 
 // --- defeat, ifo:Mod_OnSpawnBtnDn, EndGame --------------------------------

@@ -367,6 +367,6 @@ if(MSVC)
     target_compile_options(tests PRIVATE /bigobj)
 endif()
 
-add_test(NAME UnitTests COMMAND tests)
+add_test(NAME UnitTests COMMAND tests --gmock_verbose=error)
 # Every test must pass whatever ran before it: random order, several seeds.
-add_test(NAME UnitTestsShuffled COMMAND tests --gtest_shuffle --gtest_repeat=3)
+add_test(NAME UnitTestsShuffled COMMAND tests --gmock_verbose=error --gtest_shuffle --gtest_repeat=3)
