@@ -4907,6 +4907,8 @@ TEST_F(CoopHostileTest, a_join_waiting_for_the_host_cannot_pause_or_answer_a_rea
     exchange();
     tick();
     ASSERT_TRUE(_session->players()[0].waiting);
+    EXPECT_FALSE(_session->interceptTransition("test_next", "", 0, 0));
+    EXPECT_FALSE(_session->requestReturnTrip());
 
     net::Command pause;
     pause.seq = 1;
@@ -4928,6 +4930,53 @@ TEST_F(CoopHostileTest, a_join_waiting_for_the_host_cannot_pause_or_answer_a_rea
     exchange();
     tick();
     EXPECT_TRUE(_game->isPaused()) << "an accepted player pauses as before";
+}
+
+TEST_F(CoopHostileTest, approved_spectators_can_vote_without_waiting_for_pending_joins) {
+    auto fake = std::make_unique<FakeHostTransport>();
+    _fake = fake.get();
+    CoopConfig config;
+    config.role = CoopRole::Host;
+    config.build = "build-A";
+    config.k1 = {true, 1, 2, 3};
+    config.askToJoin = true;
+    _session = std::make_shared<CoopSession>(*_game, config, std::move(fake));
+    _session->pollNetwork();
+
+    ASSERT_NE(0u, join(1, "Alice"));
+    say(1, net::SlotRequest {});
+    exchange();
+    tick();
+    ASSERT_TRUE(_session->answerJoin(_session->players()[0].clientId, true));
+    tick();
+    ASSERT_TRUE(lastSlot(1));
+    EXPECT_EQ(0u, lastSlot(1)->creatureId) << "Alice is an approved spectator";
+
+    ASSERT_NE(0u, join(2, "Bob"));
+    say(2, net::SlotRequest {});
+    exchange();
+    tick();
+    ASSERT_TRUE(_session->interceptTransition("test_next", "", 0, 0));
+
+    auto checks = _fake->received<net::ReadyCheck>(1, net::MessageType::ReadyCheck);
+    ASSERT_FALSE(checks.empty());
+    ASSERT_EQ(2u, checks.back().players.size());
+    EXPECT_TRUE(_fake->received<net::ReadyCheck>(2, net::MessageType::ReadyCheck).empty());
+    net::Command answer;
+    answer.seq = 1;
+    answer.type = net::CommandType::Ready;
+    answer.target = checks.back().id;
+    answer.param = 1;
+    say(1, answer);
+    exchange();
+    tick();
+
+    const auto results = _fake->received<net::CommandResult>(1, net::MessageType::CommandResult);
+    ASSERT_FALSE(results.empty());
+    EXPECT_TRUE(results.back().accepted);
+    checks = _fake->received<net::ReadyCheck>(1, net::MessageType::ReadyCheck);
+    ASSERT_FALSE(checks.empty());
+    EXPECT_EQ(net::ReadyState::Passed, checks.back().state);
 }
 
 TEST_F(CoopHostileTest, a_stolen_token_with_another_name_does_not_throw_the_owner_off) {
@@ -7867,6 +7916,44 @@ TEST_F(CoopHostileTest, story_solo_guests_spectate_without_clones_and_cannot_com
     EXPECT_FALSE(_session->isPlayerControlled(_trask->id()));
     EXPECT_EQ(Creature::MovementType::None, _player->movementType());
     EXPECT_EQ(Creature::MovementType::None, _trask->movementType());
+}
+
+TEST_F(CoopHostileTest, story_enemy_scaling_follows_companion_control_and_ignores_spectators) {
+    ON_CALL(_engine.gameModule().reputes(), getIsEnemy(An<const Creature &>(), An<const Creature &>()))
+        .WillByDefault(Invoke([](const Creature &creature, const Creature &) {
+            return creature.faction() == Faction::Hostile1;
+        }));
+    ASSERT_NE(0u, join(1, "Alice"));
+    ASSERT_NE(0u, join(2, "Bob"));
+    say(1, net::SlotRequest {});
+    say(2, net::SlotRequest {});
+    exchange();
+    tick();
+    EXPECT_EQ(10, _sith->hitPoints());
+    EXPECT_EQ(100, _session->scaleEnemyDamage(_sith.get(), *_player, 100));
+    EXPECT_EQ(3, _session->statusJson().at("players").to_number<int>());
+
+    traskJoins();
+    tick();
+    EXPECT_TRUE(_session->isPlayerControlled(_trask->id()));
+    EXPECT_EQ(15, _sith->hitPoints());
+    EXPECT_EQ(105, _session->scaleEnemyDamage(_sith.get(), *_player, 100));
+
+    _game->party().addAvailableMember(1, _mission);
+    ASSERT_TRUE(_game->party().addMember(1, _mission));
+    tick();
+    EXPECT_TRUE(_session->isPlayerControlled(_mission->id()));
+    EXPECT_EQ(20, _sith->hitPoints());
+    EXPECT_EQ(110, _session->scaleEnemyDamage(_sith.get(), *_player, 100));
+
+    _sith->setCurrentHitPoints(16);
+    ASSERT_TRUE(_game->party().removeMember(0));
+    ASSERT_TRUE(_game->party().removeMember(1));
+    tick();
+    EXPECT_EQ(10, _sith->hitPoints());
+    EXPECT_EQ(6, _sith->currentHitPoints()) << "keep the damage already dealt";
+    EXPECT_EQ(100, _session->scaleEnemyDamage(_sith.get(), *_player, 100));
+    EXPECT_EQ(3, _session->statusJson().at("players").to_number<int>());
 }
 
 TEST_F(CoopHostileTest, story_two_guests_receive_distinct_real_companions_as_the_roster_grows) {

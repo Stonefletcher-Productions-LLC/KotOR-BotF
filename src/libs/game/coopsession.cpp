@@ -948,7 +948,7 @@ void CoopSession::hostHandleHello(HostClient &client, const Hello &hello) {
     welcome.rejoinToken = client.rejoinToken;
     send(client.connection, encode(welcome));
     info("Co-op: welcomed client " + std::to_string(client.clientId) + " (" + client.name + ")");
-    if (_ready.active()) {
+    if (_ready.active() && hostApproved(client)) {
         CoopReadyCheck::Player player;
         player.key = client.clientId;
         player.name = client.name;
@@ -1131,9 +1131,17 @@ void CoopSession::hostIssueRejoinToken(HostClient &client) {
 }
 
 void CoopSession::hostMarkApproved(HostClient &client) {
+    const bool wasApproved = hostApproved(client);
     client.approved = true;
     if (auto token = _rejoinTokens.find(client.rejoinToken); token != _rejoinTokens.end() && token->second.name == client.name) {
         token->second.approved = true;
+    }
+    if (_ready.active() && !wasApproved) {
+        CoopReadyCheck::Player player;
+        player.key = client.clientId;
+        player.name = client.name;
+        _ready.addPlayer(player);
+        hostSendReady(client, true);
     }
 }
 

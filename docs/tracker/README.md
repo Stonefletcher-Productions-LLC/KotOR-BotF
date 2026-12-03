@@ -32,8 +32,8 @@ and evidence timestamps are preserved; issue closure never grants acceptance.
 The optional dashboard below supports searching and filtering the same data.
 
 The tracker is a self-contained, dependency-free HTML dashboard. It shows baseline
-acceptance gates including three-player control of real companions, the deferred
-two-player/four-character layout, scoped evidence and
+acceptance gates including three-player control of real companions, the draft
+two-player/four-character implementation, scoped evidence and
 filterable GitHub issues. Issue closure and task checkboxes are not campaign
 acceptance. There is no estimated completion percentage or delivery date.
 
@@ -56,7 +56,7 @@ theme, a transparent canvas and no outer page banner/padding.
 
 ## Privacy and updates
 
-The repository is public (`stonefletcher/KotOR-BotF`). The browser makes no API requests and receives no token.
+The repository is public (`Stonefletcher-Productions-LLC/KotOR-BotF`). The browser makes no API requests and receives no token.
 The artifact job uses its short-lived `GITHUB_TOKEN` with read-only issues/content
 access to fetch the GraphQL repository `issues` connection with cursor pagination.
 This avoids stale REST list responses observed after new issue events. The query
@@ -94,7 +94,7 @@ say **Bundled snapshot (offline)**. Curated gate/receipt fields remain unchanged
 `snapshot.json` contains curated gate states and limited evidence receipts. Update
 `evidenceUpdatedAt` and the relevant gate only when the recorded acceptance evidence
 supports it; closed issues do not update gates. Use `verified`, `test-pending` or
-`not-tested`. The second stage is released only when `baselineAccepted` is true,
+`not-tested`. The four-character mode still awaits its port to current main and repeat campaign playtests. The baseline gate clears only when `baselineAccepted` is true,
 every gate is verified, and both `acceptedRevision` and `acceptedManifest` exist.
 This is an explicit acceptance record, not a calculation from unit-test counts.
 

@@ -1,0 +1,28 @@
+name: Report a playtest bug
+description: Report a campaign, compatibility, or connection problem in Bonds of the Force.
+title: "[Playtest]: "
+body:
+  - type: input
+    id: build
+    attributes:
+      label: Bonds of the Force build
+      description: Enter the revision or test package name if you know it.
+  - type: input
+    id: setup
+    attributes:
+      label: Setup and campaign location
+      description: Include your operating system, mod setup, host or guest role, connection type, and active party.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: What happened?
+      description: List the steps, what you expected, and what each player actually saw. Include the exact error if there was one.
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Logs or screenshots
+      description: Remove personal details, addresses, invite codes, and credentials before attaching anything.

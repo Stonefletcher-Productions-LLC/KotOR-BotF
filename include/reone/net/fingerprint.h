@@ -15,6 +15,9 @@ namespace net {
 /** Byte delta since last callback; false cancels. Zero is a cancellation poll. */
 using FingerprintProgress = std::function<bool(uint64_t)>;
 
+/** Called once per successfully checked resource, including cache hits. */
+using FingerprintFileVerified = std::function<void()>;
+
 /**
  * Fingerprint of a game install, compared in the co-op handshake.
  *
@@ -46,7 +49,8 @@ using FingerprintProgress = std::function<bool(uint64_t)>;
  */
 Fingerprint fingerprintInstall(const std::filesystem::path &gamePath,
                                const FingerprintProgress &progress = {},
-                               const std::filesystem::path &cachePath = {});
+                               const std::filesystem::path &cachePath = {},
+                               const FingerprintFileVerified &fileVerified = {});
 
 /** Hash one file's bytes; 0 when unreadable or cancelled. Polls between 64 KiB reads. */
 uint64_t hashFile(const std::filesystem::path &path, const FingerprintProgress &progress = {});

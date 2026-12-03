@@ -144,7 +144,9 @@ CommandReject CoopSession::hostSessionCommand(HostClient &client, const Command 
         if (command.param != 0 && command.param != 1) {
             return CommandReject::PointInvalid;
         }
-        _ready.answer(client.clientId, command.param == 1);
+        if (!_ready.answer(client.clientId, command.param == 1)) {
+            return CommandReject::NoReadyCheck;
+        }
         info("Co-op: " + client.name + " is " + (command.param == 1 ? "ready" : "not ready") + " for " + _ready.destination());
         return CommandReject::None;
 
@@ -692,7 +694,7 @@ std::vector<CoopReadyCheck::Player> CoopSession::hostReadyPlayers() const {
         players.push_back(host);
     }
     for (const auto &[connection, client] : _clients) {
-        if (client.welcomed) {
+        if (client.welcomed && hostApproved(client)) {
             CoopReadyCheck::Player player;
             player.key = client.clientId;
             player.name = client.name;
@@ -706,8 +708,8 @@ bool CoopSession::interceptTransition(const std::string &module, const std::stri
     if (!isHost() || _config.hostOnlyTransitions || module.empty()) {
         return false;
     }
-    bool anyClient = std::any_of(_clients.begin(), _clients.end(), [](const auto &entry) {
-        return entry.second.welcomed;
+    bool anyClient = std::any_of(_clients.begin(), _clients.end(), [this](const auto &entry) {
+        return entry.second.welcomed && hostApproved(entry.second);
     });
     if (!anyClient) {
         return false;
@@ -742,6 +744,9 @@ void CoopSession::hostStartReadyCheck(uint32_t initiator, const PendingExit &exi
 }
 
 void CoopSession::hostSendReady(HostClient &client, bool force) {
+    if (!hostApproved(client)) {
+        return;
+    }
     auto message = _ready.message(hostNow());
     if (!force && client.readySent == message.id && client.readyStateSent == message.state &&
         client.readySecondsSent == message.secondsLeft) {
@@ -1023,11 +1028,21 @@ void CoopSession::hostUpdateScaling() {
     if (!module || !module->area() || !player) {
         return;
     }
+    // A spectator has no actor to help the host, especially between Trask's
+    // departure and Carth joining. Keep the session's player count separate.
     int players = hostPlayerCount();
+    if (!freeMode()) {
+        players = 1;
+        for (const auto &[connection, client] : _clients) {
+            if (hostControlledId(client)) {
+                ++players;
+            }
+        }
+    }
     if (players != _scalePlayers) {
         _scalePlayers = players;
         _scale = coopEnemyScale(players, _config.enemyScaling);
-        info("Co-op: " + std::to_string(players) + " players: enemies at x" + std::to_string(_scale.hp) + " hit points, x" +
+        info("Co-op: " + std::to_string(players) + " active players: enemies at x" + std::to_string(_scale.hp) + " hit points, x" +
              std::to_string(_scale.damage) + " damage");
     }
     auto &reputes = _game.services().game.reputes;

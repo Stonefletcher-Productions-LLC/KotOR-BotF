@@ -5,6 +5,8 @@ import { renderStatusMap } from './status-map.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2);
+const canonicalRepository = 'Stonefletcher-Productions-LLC/KotOR-BotF';
+const [owner, name] = canonicalRepository.split('/');
 const offline = args.includes('--offline');
 const refreshSnapshot = args.includes('--refresh-snapshot');
 if (offline && refreshSnapshot) throw new Error('--refresh-snapshot requires a live GitHub refresh');
@@ -18,7 +20,7 @@ export function sanitizeIssue(issue) {
     number: issue.number,
     title: String(issue.title || ''),
     state: issue.state === 'closed' ? 'closed' : 'open',
-    url: `https://github.com/stonefletcher/KotOR-BotF/issues/${issue.number}`,
+    url: `https://github.com/${canonicalRepository}/issues/${issue.number}`,
     labels: (issue.labels || []).map(label => typeof label === 'string' ? label : label.name).filter(Boolean),
     updatedAt: issue.updated_at || null,
     closedAt: issue.closed_at || null,
@@ -27,12 +29,13 @@ export function sanitizeIssue(issue) {
 }
 
 export async function fetchIssues(repository, token, fetcher = fetch) {
-  if (String(repository).toLowerCase() !== 'stonefletcher/kotor-botf') throw new Error('Unexpected repository');
+  const canonicalIdentity = canonicalRepository.toLowerCase();
+  if (String(repository).toLowerCase() !== canonicalIdentity) throw new Error('Unexpected repository');
   if (!token) throw new Error('Authenticated refresh requires a server-side token');
   // The repository connection excludes pull requests and avoids stale REST
   // issue-list responses observed immediately after issue creation/events.
-  const query = `query TrackerIssues($after: String) {
-    repository(owner: "stonefletcher", name: "KotOR-BotF") {
+  const query = `query TrackerIssues($owner: String!, $name: String!, $after: String) {
+    repository(owner: $owner, name: $name) {
       nameWithOwner
       issues(first: 100, after: $after, states: [OPEN, CLOSED], orderBy: {field: CREATED_AT, direction: ASC}) {
         totalCount
@@ -47,7 +50,7 @@ export async function fetchIssues(repository, token, fetcher = fetch) {
     const response = await fetcher('https://api.github.com/graphql', {
       method: 'POST', redirect: 'error',
       headers: { Accept: 'application/vnd.github+json', 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ query, variables: { after } }),
+      body: JSON.stringify({ query, variables: { owner, name, after } }),
       signal: AbortSignal.timeout(20000)
     });
     if (!response.ok) throw new Error(`GitHub returned HTTP ${response.status}`);
@@ -56,7 +59,7 @@ export async function fetchIssues(repository, token, fetcher = fetch) {
     // GraphQL can return HTTP 200 with partial data and errors. Never publish it.
     if (payload.errors?.length) throw new Error('GitHub GraphQL returned errors; refusing partial issue data');
     const repo = payload.data?.repository;
-    if (repo?.nameWithOwner?.toLowerCase() !== 'stonefletcher/kotor-botf') throw new Error('Unexpected response repository');
+    if (repo?.nameWithOwner?.toLowerCase() !== canonicalIdentity) throw new Error('Unexpected response repository');
     const connection = repo.issues;
     if (!connection || !Number.isSafeInteger(connection.totalCount) || connection.totalCount < 0 ||
         !Array.isArray(connection.nodes) || typeof connection.pageInfo?.hasNextPage !== 'boolean') throw new Error('Malformed issue connection');
