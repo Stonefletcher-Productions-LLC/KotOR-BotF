@@ -234,6 +234,8 @@ void ConfirmPopup::show(const std::string &message, const std::string &iconResRe
     _onThird = {};
     _onFourth = {};
     _nextPage = {};
+    _onWithdraw = {};
+    _placement = PopupPlacement::MidScreen;
     _message = message;
     _iconResRef = iconResRef;
     _controls.BTN_CANCEL->setVisible(false);
@@ -247,9 +249,14 @@ void ConfirmPopup::show(const std::string &message, const std::string &iconResRe
         _thirdButton->setVisible(false);
     }
     applyGrowth(0);
-    if (_gui->rootControl().authoredExtent().height != _trimmedRootExtent.height) {
-        _gui->rootControl().setAuthoredExtent(_trimmedRootExtent);
-        _gui->refreshLayout();
+    {
+        // The trimmed box, mid-screen: a box placed beside a control moved it.
+        const auto &authored = _gui->rootControl().authoredExtent();
+        if (authored.height != _trimmedRootExtent.height || authored.left != _trimmedRootExtent.left ||
+            authored.top != _trimmedRootExtent.top) {
+            _gui->rootControl().setAuthoredExtent(_trimmedRootExtent);
+            _gui->refreshLayout();
+        }
     }
     // Reserve a gutter for the icon, if any, before the message is broken
     // into lines.
@@ -348,6 +355,7 @@ void ConfirmPopup::hide() {
     _onThird = {};
     _onFourth = {};
     _nextPage = {};
+    _onWithdraw = {};
     // The message takes the box's own font and alignment again.
     auto &proto = _controls.LB_MESSAGE->protoItem();
     if (!_messageFont.empty()) {
@@ -391,16 +399,23 @@ void ConfirmPopup::setMessage(const std::string &message) {
     auto onConfirm = std::move(_onConfirm);
     auto onCancel = std::move(_onCancel);
     auto nextPage = std::move(_nextPage);
+    auto onWithdraw = std::move(_onWithdraw);
+    const auto placement = _placement;
     const bool cancel = _controls.BTN_CANCEL->isVisible();
     const std::string okText = _controls.BTN_OK->text().text;
+    const std::string cancelText = _controls.BTN_CANCEL->text().text;
     show(message, _iconResRef, std::move(onConfirm));
     _onCancel = std::move(onCancel);
     _nextPage = std::move(nextPage);
+    _onWithdraw = std::move(onWithdraw);
     _controls.BTN_OK->setTextMessage(okText);
+    _controls.BTN_CANCEL->setTextMessage(cancelText);
     if (cancel) {
         _controls.BTN_CANCEL->setVisible(true);
         fitPanelForTwoButtons();
     }
+    _placement = placement;
+    applyPlacement();
 }
 
 void ConfirmPopup::setIcon(const std::string &iconResRef) {
@@ -412,7 +427,60 @@ void ConfirmPopup::setMessageFont(std::string baseFont) {
     _controls.LB_MESSAGE->protoItem().setTextFont(std::move(baseFont));
 }
 
+void ConfirmPopup::setOnWithdraw(std::function<void()> onWithdraw) {
+    _onWithdraw = std::move(onWithdraw);
+}
+
+void ConfirmPopup::setCancelText(const std::string &text) {
+    _controls.BTN_CANCEL->setTextMessage(text);
+}
+
+void ConfirmPopup::placeBeside(PopupPlacement placement, const gui::Control::Extent &target) {
+    _placement = placement;
+    _placementTarget = target;
+    applyPlacement();
+}
+
+// Ours: the box is laid out in authored units, so the move on screen is
+// worked out from where the box stands now and turned back into authored
+// units at the box's own scale.
+void ConfirmPopup::applyPlacement() {
+    if (_placement == PopupPlacement::MidScreen) {
+        return;
+    }
+    auto &root = _gui->rootControl();
+    Control::Extent screen = root.extent();
+    screen.left += _gui->rootOffset().x;
+    screen.top += _gui->rootOffset().y;
+    const auto &target = _placementTarget;
+    glm::ivec2 want;
+    switch (_placement) {
+    case PopupPlacement::RightOf:
+        want = {target.left + target.width, target.top + target.height / 2 - screen.height / 2};
+        break;
+    case PopupPlacement::Above:
+        want = {target.left, target.top - screen.height};
+        break;
+    default:
+        return;
+    }
+    auto authored = root.authoredExtent();
+    const float scale = authored.width > 0 && screen.width > 0
+                            ? static_cast<float>(screen.width) / static_cast<float>(authored.width)
+                            : 1.0f;
+    authored.left += static_cast<int>(std::lround((want.x - screen.left) / scale));
+    authored.top += static_cast<int>(std::lround((want.y - screen.top) / scale));
+    root.setAuthoredExtent(std::move(authored));
+    _gui->refreshLayout();
+}
+
 void ConfirmPopup::withdraw() {
+    if (_onWithdraw) {
+        auto callback = std::move(_onWithdraw);
+        hide();
+        callback();
+        return;
+    }
     auto callback = _controls.BTN_CANCEL->isVisible() ? std::move(_onCancel) : std::function<void()>();
     hide();
     if (callback) {

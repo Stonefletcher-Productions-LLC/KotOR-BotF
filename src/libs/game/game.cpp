@@ -134,8 +134,10 @@
 #include "reone/graphics/model.h"
 #include "reone/graphics/modelnode.h"
 #include "reone/graphics/renderbuffer.h"
+#include "reone/graphics/shaderprogram.h"
 #include "reone/graphics/shaderregistry.h"
 #include "reone/graphics/texture.h"
+#include "reone/graphics/textureutil.h"
 #include "reone/graphics/uniforms.h"
 #include "reone/gui/gui.h"
 #include "reone/gui/guis.h"
@@ -962,6 +964,11 @@ void Game::init() {
     setSceneSurfaces();
     setCursorType(CursorType::Default);
     loadUserSettings();
+    // The frame is drawn at the brightness's gamma, and the sound runs at the
+    // EAX level asked for, as far as the device renders it (upstream; after
+    // our user settings, so the audio options they set are the ones used).
+    setBrightness(_options.game.brightness);
+    setEAXLevel(_options.audio.eaxLevel);
 
     _moduleNames = _services.resource.director.moduleNames();
     _saveNames = _services.resource.director.saveNames();
@@ -1669,9 +1676,18 @@ void Game::applyPadOutput(const PadOutput &output) {
     }
 }
 
-// The pointer is on the control the screens shown find under it, or on
-// none; a move no screen follows starts the tooltip's wait again.
+// The mouse buttons act as the player has them. The pointer is on the
+// control the screens shown find under it, or on none; a move no screen
+// follows starts the tooltip's wait again.
 bool Game::handle(const input::Event &event) {
+    // With the mouse buttons reversed, each acts as the other.
+    const bool button = event.type == input::EventType::MouseButtonDown || event.type == input::EventType::MouseButtonUp;
+    if (button && _options.game.mouse.reverseButtons &&
+        (event.button.button == input::MouseButton::Left || event.button.button == input::MouseButton::Right)) {
+        input::Event reversed = event;
+        reversed.button.button = event.button.button == input::MouseButton::Left ? input::MouseButton::Right : input::MouseButton::Left;
+        return handleInput(reversed);
+    }
     if (event.type == input::EventType::MouseMotion) {
         auto &tooltip = _services.gui.guis.tooltip();
         tooltip.beginPointerMove();
@@ -2194,25 +2210,50 @@ void Game::tick(float dt) {
         _cameos.update(*this);
     }
 
-    if (_screen == Screen::PazaakBoard && _pazaakSession) {
+    // Pazaak's boxes that waited behind a box over them, as the window's
+    // close question, show once nothing is over them, the one put aside
+    // first.
+    const bool pazaakScreen =
+        _screen == Screen::PazaakWager || _screen == Screen::PazaakSetup || _screen == Screen::PazaakBoard;
+    if (pazaakScreen && _pazaakSession && !_pazaakBoxes.empty() && !topShownPopup()) {
+        showNextPazaakBox();
+    }
+    // A box over the board, a question or a result, holds it until it
+    // closes.
+    if (_screen == Screen::PazaakBoard && _pazaakSession && !topShownPopup()) {
         static constexpr float kPazaakOpponentEventDelay = 0.45f;
         if (_pazaakSession->advanceResultPresentation(dt)) {
             if (_pazaakBoard) {
                 _pazaakBoard->refresh();
             }
             completePazaakIfReady();
-        } else if (_pazaakSession && !_pazaakSession->presentationPending()) {
-            _pazaakOpponentEventElapsed += dt;
-            if (_pazaakOpponentEventElapsed >= kPazaakOpponentEventDelay) {
-                _pazaakOpponentEventElapsed = 0.0f;
-                PazaakOpponentEvent event = _pazaakSession->advanceOpponentEvent();
-                if (event != PazaakOpponentEvent::None) {
-                    if (_pazaakBoard) {
-                        _pazaakBoard->refresh();
-                    }
-                    completePazaakIfReady();
-                }
+        } else if (_pazaakSession && _pazaakSession->opponentStepDue()) {
+            // Each paced step is due a delay after the one before, however
+            // long the frame, until one opens a box or starts a result. A
+            // step that became due since the last frame, as after the
+            // player's End Turn at this frame's start, counts no time until
+            // the next, so its wait is never short.
+            if (_pazaakStepWasDue) {
+                _pazaakOpponentEventElapsed += dt;
             }
+            _pazaakStepWasDue = true;
+            while (_pazaakSession && _pazaakSession->opponentStepDue() && !topShownPopup() &&
+                   _pazaakOpponentEventElapsed >= kPazaakOpponentEventDelay) {
+                _pazaakOpponentEventElapsed -= kPazaakOpponentEventDelay;
+                if (_pazaakSession->advanceOpponentEvent() == PazaakOpponentEvent::None) {
+                    break;
+                }
+                if (_pazaakBoard) {
+                    _pazaakBoard->refresh();
+                }
+                completePazaakIfReady();
+            }
+        }
+        // While no step is due, as on the player's own turn, the wait starts
+        // afresh, so the next step waits the whole delay.
+        if (_pazaakSession && !_pazaakSession->opponentStepDue()) {
+            _pazaakOpponentEventElapsed = 0.0f;
+            _pazaakStepWasDue = false;
         }
     }
 
@@ -2451,8 +2492,37 @@ void Game::render() {
             renderGUI();
         }
     }
+    renderGamma();
     // The frame is drawn: put the simulated transforms back.
     scene::interp::restore();
+}
+
+// The finished frame is drawn over itself with each colour channel raised to
+// the gamma, unless that leaves it unchanged.
+void Game::renderGamma() {
+    const float exponent = _options.graphics.gamma;
+    if (exponent == 1.0f) {
+        return;
+    }
+    auto &graphics = _services.graphics;
+    auto &context = graphics.context;
+    const glm::ivec4 viewport = context.viewport();
+    if (!_gammaFrame || _gammaFrame->width() != viewport[2] || _gammaFrame->height() != viewport[3]) {
+        _gammaFrame = std::make_shared<Texture>("gamma_frame", TextureType::TwoDim, getTextureProperties(TextureUsage::ColorBuffer));
+        _gammaFrame->clear(viewport[2], viewport[3], PixelFormat::RGB8);
+        _gammaFrame->init();
+    }
+    context.resetDrawFramebuffer();
+    context.copyBackBuffer(*_gammaFrame);
+    auto &program = graphics.shaderRegistry.get(ShaderProgramId::postGamma);
+    context.useProgram(program);
+    program.setUniform("uGammaExponent", exponent);
+    context.bindTexture(*_gammaFrame);
+    context.withDepthTestMode(DepthTestMode::None, [&graphics]() {
+        graphics.context.withBlendMode(BlendMode::None, [&graphics]() {
+            graphics.meshRegistry.get(MeshName::quadNDC).draw(graphics.statistic);
+        });
+    });
 }
 
 float Game::presentationAlpha() const {
@@ -2822,6 +2892,10 @@ void Game::endSourceSession(const std::string &destination) {
     // listed, it could not be opened again until a load.
     _stationReturnScreens.clear();
     releasePopupsUnderStation();
+    // Every module starts the conversation's top panel afresh.
+    if (_dialog) {
+        _dialog->resetTopPanel();
+    }
 
     if (_module) {
         // The source snapshot is already frozen. Module retirement now owns
@@ -3067,7 +3141,9 @@ bool Game::loadPreparedModule(
                     _services.resource.director.commitModuleLoad(
                         std::move(prepared.resources));
                 }
-                _coopScriptAnalysisCache.reset();
+                // The module's resources are now the destination's: a resref
+                // scanned before may name other content.
+                _coopScriptAnalysis.reset();
 
                 // Resource publication is the only fallible destination commit.
                 // Adopt the frozen source snapshot only after it succeeds, so a
@@ -3306,6 +3382,7 @@ void Game::retireActiveModuleRuntime() {
         if (object) sessionObjectIds.insert(object->id());
     }
 
+    _coopScriptAnalysis.reset();
     _combat.reset();
     // Leaving a module ends the player's pause and a time stop, and the stop's
     // exclusions go with it. A Time Stop effect applied again afterwards, a
@@ -3366,6 +3443,7 @@ void Game::retireRuntimeSession() {
         finalizeSaveRequest(request, std::move(cancelled));
     }
     ++_runtimeSessionGeneration;
+    _coopScriptAnalysis.reset();
     // Sounds played outside a session, the credits' music among them, play
     // at full.
     _services.audio.mixer.jumpAmbientScale(1.0f);
@@ -3480,7 +3558,7 @@ void Game::retireRuntimeSession() {
     _noClickDay = 0;
     _noClickTime = 0;
     _noClickMilliseconds = 0;
-    _coopScriptAnalysisCache.reset();
+    _coopScriptAnalysis.reset();
     _minutesPerHour = kDefaultMinutesPerHour;
     _worldTimeFraction = 0.0;
     _worldClockSample.reset();
@@ -4962,8 +5040,16 @@ void Game::startCreditSequence(bool transparentBackground, const std::string &mu
     if (_credits) {
         return;
     }
-    _credits = std::make_unique<CreditsGUI>(*this, _services, transparentBackground, music);
-    _credits->init();
+    // Credits that cannot be loaded are not shown, so nothing is left up to
+    // take the input.
+    auto credits = std::make_unique<CreditsGUI>(*this, _services, transparentBackground, music);
+    try {
+        credits->init();
+    } catch (const std::exception &e) {
+        error("Game: unable to load the credits: " + std::string(e.what()));
+        return;
+    }
+    _credits = std::move(credits);
     _areaMusic.fadeOutSounds();
 }
 
@@ -6181,8 +6267,42 @@ void Game::setAutoLevelUpNPCs(bool on) {
     }
 }
 
+void Game::setBrightness(int brightness) {
+    _options.game.brightness = brightness;
+    _options.graphics.gamma = gammaForBrightness(brightness, isTSL());
+}
+
+// The speed blur asked for stays asked for while Force Speed is off, so
+// turning the option back on draws it again.
+void Game::setForceSpeed(bool on) {
+    _options.game.forceSpeed = on;
+    _services.scene.graphs.get(kSceneMain).setSpeedBlur(on && _speedBlurWanted);
+}
+
+int Game::bestEAXLevel() const {
+    static constexpr int kStandardReverbEAXLevel = 2;
+    switch (_services.audio.context.reverbTier()) {
+    case ReverbTier::EaxReverb:
+        return AudioOptions::kMaxEAXLevel;
+    case ReverbTier::Reverb:
+        return kStandardReverbEAXLevel;
+    case ReverbTier::None:
+    default:
+        return 0;
+    }
+}
+
+void Game::setEAXLevel(int level) {
+    auto &audio = _options.audio;
+    audio.eaxLevel = std::clamp(level, 0, AudioOptions::kMaxEAXLevel);
+    const int effectiveLevel = audio.forceSoftware ? 0 : std::min(audio.eaxLevel, bestEAXLevel());
+    _services.audio.mixer.setReverbEnabled(effectiveLevel > 0);
+}
+
+// TSL draws the blur only while Force Speed is on.
 void Game::setSpeedBlur(bool enabled) {
-    _services.scene.graphs.get(kSceneMain).setSpeedBlur(enabled);
+    _speedBlurWanted = enabled;
+    _services.scene.graphs.get(kSceneMain).setSpeedBlur(enabled && _options.game.forceSpeed);
 }
 
 void Game::setSpeedBlurRatio(float ratio) {
@@ -6207,17 +6327,17 @@ void Game::enableVideoEffect(int row) {
         _videoEffectType = row;
     }
     if (video.scanNoise) {
-        effect.scanNoise = _services.resource.textures.get("filmnoisetex", TextureUsage::MainTex);
+        effect.scanNoise = _services.resource.textures.get("filmnoisetex", TextureUsage::Sprite);
     }
     effect.forceSight = video.forceSight;
     if (video.clairvoyance || furyLevel > 0) {
-        effect.distortion = _services.resource.textures.get("distortiontex", TextureUsage::MainTex);
+        effect.distortion = _services.resource.textures.get("distortiontex", TextureUsage::Sprite);
     }
     if (video.clairvoyance) {
-        effect.clairvoyance = _services.resource.textures.get("fx_clair01", TextureUsage::MainTex);
+        effect.clairvoyance = _services.resource.textures.get("fx_clair01", TextureUsage::Sprite);
     }
     if (furyLevel > 0) {
-        effect.fury = _services.resource.textures.get("fx_fury0" + std::to_string(furyLevel), TextureUsage::MainTex);
+        effect.fury = _services.resource.textures.get("fx_fury0" + std::to_string(furyLevel), TextureUsage::Sprite);
     }
     if (video.saturation) {
         effect.saturation = true;
@@ -6402,7 +6522,10 @@ void Game::renderGUI() {
     }
     if (!gameplayHUD) {
         // A station is drawn alone, over its own backdrop: the screen it
-        // covers is not.
+        // covers is not. Pazaak's wager is a box over the side deck.
+        if (_screen == Screen::PazaakWager && _pazaakSetup) {
+            _pazaakSetup->render();
+        }
         auto gui = getScreenGUI();
         if (gui) {
             gui->render();
@@ -7361,10 +7484,6 @@ void Game::advanceToTime(int hours, int minutes, int seconds, int milliseconds) 
     _worldTimeMilliseconds = toWorldMilliseconds(static_cast<uint32_t>(day), timeOfDay);
 }
 
-// The good-evil forms of a token: evil below 41, neutral below 60, good from 60.
-static constexpr int kLowestNeutralGoodEvil = 41;
-static constexpr int kLowestGoodGoodEvil = 60;
-
 // What a token of stringtokens.2da stands for, by its actioncode.
 enum class StringTokenAction {
     Deity = 0,
@@ -7397,9 +7516,12 @@ enum class StringTokenAction {
     Bounty = 27
 };
 
-// The mouse-button texts a MouseButton token picks by its default value.
+// The mouse-button texts a MouseButton token picks by its default value,
+// with the buttons as they are and with them reversed.
 static constexpr std::array<int, 4> kMouseButtonStrRefsK1 {48483, 48482, 48485, 48484};
 static constexpr std::array<int, 4> kMouseButtonStrRefsTSL {48726, 48725, 48728, 48727};
+static constexpr std::array<int, 4> kReversedMouseButtonStrRefsK1 {48482, 48483, 48484, 48485};
+static constexpr std::array<int, 4> kReversedMouseButtonStrRefsTSL {48725, 48726, 48727, 48728};
 // The bounty token reads this global number and names that many times this
 // amount of credits.
 static constexpr char kBountyGlobal[] = "300NAR_Bounty";
@@ -7718,11 +7840,14 @@ std::string Game::getTokenValue(const std::string &name, const std::map<int, std
         case StringTokenAction::AlignmentLower:
             value = strings.getText(0);
             break;
-        case StringTokenAction::GoodEvil:
-            value = guiText(strRef(subject->get().goodEvil() < kLowestNeutralGoodEvil ? 2
-                                   : subject->get().goodEvil() < kLowestGoodGoodEvil  ? 1
-                                                                                      : 0));
+        case StringTokenAction::GoodEvil: {
+            // The good-evil forms: the evil one, the neutral one and the good one.
+            const Alignment alignment = subject->get().alignment();
+            value = guiText(strRef(alignment == Alignment::DarkSide  ? 2
+                                   : alignment == Alignment::Neutral ? 1
+                                                                     : 0));
             break;
+        }
         case StringTokenAction::GameYear: {
             const uint32_t year = worldTimeDay() / (kCalendarDaysInMonth * kCalendarMonthsInYear);
             value = std::to_string(year > kCalendarLastYear ? kCalendarYearPastLast : year);
@@ -7784,7 +7909,9 @@ std::string Game::getTokenValue(const std::string &name, const std::map<int, std
         }
         case StringTokenAction::MouseButton: {
             // A default outside the four texts reads string 0.
-            const auto &mouseButtons = isTSL() ? kMouseButtonStrRefsTSL : kMouseButtonStrRefsK1;
+            const bool reversed = _options.game.mouse.reverseButtons;
+            const auto &mouseButtons = isTSL() ? (reversed ? kReversedMouseButtonStrRefsTSL : kMouseButtonStrRefsTSL)
+                                               : (reversed ? kReversedMouseButtonStrRefsK1 : kMouseButtonStrRefsK1);
             const bool known = defaultValue >= 0 && defaultValue < static_cast<int>(mouseButtons.size());
             value = strings.getText(known ? mouseButtons[defaultValue] : 0);
             break;
@@ -8468,6 +8595,8 @@ void Game::saveSoundOptions() const {
 
 void Game::saveGraphicsOptions() const {
     reone::game::saveGraphicsOptions(_options.game.configurationPath, _options.graphics);
+    saveDisplayOptions(_options.game.configurationPath, _options.game.brightness,
+                       isTSL() ? std::optional<bool>(_options.game.forceSpeed) : std::nullopt);
 }
 
 void Game::unlockPlanetSongs(int songs) {
@@ -10804,6 +10933,11 @@ bool Game::startPazaakFlow(
     _pazaakSelectionPersisted = false;
     _pazaakSettlementApplied = false;
     _pazaakOpponentEventElapsed = 0.0f;
+    _pazaakStepWasDue = false;
+    _pazaakBoxes.clear();
+    _pazaakBoxShown = false;
+    _pazaakBoxesHeld = false;
+    _pazaakTutorial = {};
     params.availableCredits = _party.gold();
     params.paceAutomaticDraws = _pazaakPaceAutomaticDraws;
     if (auto player = _party.player()) {
@@ -10860,10 +10994,15 @@ bool Game::startPazaakFlow(
     setRelativeMouseMode(false);
     setCursorType(CursorType::Default);
     if (_pazaakSession->screen() == PazaakFlowScreen::Wager) {
+        // The wager is asked over the side deck, which shows beneath it.
+        if (_pazaakSetup) {
+            _pazaakSetup->refresh();
+        }
         if (_pazaakWager) {
             _pazaakWager->refresh();
         }
         changeScreen(Screen::PazaakWager);
+        introducePazaakSideDeck();
     } else {
         showPazaakSetup();
     }
@@ -10888,6 +11027,22 @@ bool Game::loadPazaakGUIs() {
     return _pazaakGUIsReady;
 }
 
+// The tutorial's buttons and pages, the same in both games.
+static constexpr int kPazaakContinueStrRef = 38623;
+static constexpr int kPazaakBackStrRef = 38624;
+static constexpr int kPazaakQuitTutorialStrRef = 38625;
+static constexpr int kPazaakCancelStrRef = 38626;
+static const std::vector<int> kPazaakSideDeckHelp {38627, 38628, 38629};
+static const std::vector<int> kPazaakStartHelp {38631, 38632};
+static constexpr int kPazaakFirstDrawHelp = 38633;
+static const std::vector<int> kPazaakHandHelp {38634, 38635, 38636, 38643, 38644};
+static const std::vector<int> kPazaakTurnHelp {38637, 38638, 38639};
+static constexpr int kPazaakOpponentTurnHelp = 38645;
+static constexpr int kPazaakTwentyHelp = 38646;
+static constexpr int kPazaakBustHelp = 38647;
+static constexpr int kPazaakNextSetHelp = 38648;
+static constexpr int kPazaakMatchOverHelp = 38649;
+
 void Game::showPazaakSetup() {
     if (!_pazaakSession ||
         !_pazaakGUIsReady ||
@@ -10898,6 +11053,16 @@ void Game::showPazaakSetup() {
         _pazaakSetup->refresh();
     }
     changeScreen(Screen::PazaakSetup);
+    introducePazaakSideDeck();
+}
+
+// The tutorial introduces the side deck as it first opens, over the wager
+// when one is asked.
+void Game::introducePazaakSideDeck() {
+    if (!_pazaakTutorial.sideDeck) {
+        _pazaakTutorial.sideDeck = true;
+        queuePazaakHelp({kPazaakSideDeckHelp});
+    }
 }
 
 void Game::showPazaakBoard() {
@@ -10926,21 +11091,309 @@ void Game::showPazaakBoard() {
         _party.setPazaakSideDeck(std::move(selected));
         _pazaakSelectionPersisted = true;
     }
+    // The boxes the board's opening brings wait for its screen, which puts
+    // away a box shown before it. The tutorial gives the game's object and
+    // its sets before the match's first draw.
+    _pazaakBoxesHeld = true;
+    if (!_pazaakTutorial.start) {
+        _pazaakTutorial.start = true;
+        queuePazaakHelp({kPazaakStartHelp});
+    }
     if (_pazaakBoard) {
         _pazaakBoard->refresh();
     }
     changeScreen(Screen::PazaakBoard);
+    _pazaakBoxesHeld = false;
+    if (!_pazaakBoxShown || !_confirmPopup || !_confirmPopup->isVisible()) {
+        showNextPazaakBox();
+    }
     completePazaakIfReady();
 }
 
-void Game::cancelPazaak() {
+// Both games end a match quit before the board as lost, for no credits, and
+// run its end script.
+void Game::quitPazaak() {
     if (!_pazaakSession || _pazaakSession->screen() == PazaakFlowScreen::Board) {
         return;
     }
-    bool developmentLaunch = _pazaakDevelopmentLaunch;
-    releasePazaakFlow(true);
-    if (developmentLaunch) {
-        _console.printLine("pazaak: development match cancelled");
+    _pazaakSettlementApplied = true;
+    finishPazaak(PazaakCompletedResult::PlayerForfeited);
+}
+
+// The questions and results of pazaak, in TSL's dark gold.
+static constexpr int kPazaakQuitStrRef = 42424;
+static constexpr int kPazaakForfeitStrRef = 42425;
+static const PopupColors kTSLPazaakPopupColors {kTSLColorDarkGold, kTSLColorNewHighlight};
+
+std::optional<PopupColors> Game::pazaakPopupColors() const {
+    return isTSL() ? std::optional<PopupColors>(kTSLPazaakPopupColors) : std::nullopt;
+}
+
+// Quitting forfeits; a box that cannot be shown leaves no way to ask, so the
+// match is quit at once.
+void Game::queryPazaakQuit() {
+    if (!_pazaakSession || _pazaakSession->screen() == PazaakFlowScreen::Board) {
+        return;
+    }
+    const bool asked = showConfirmPopup(
+        _services.resource.strings.getText(kPazaakQuitStrRef),
+        [this]() { quitPazaak(); },
+        {},
+        pazaakPopupColors());
+    if (!asked) {
+        quitPazaak();
+    }
+}
+
+// The match can be given up on either participant's turn while a set is
+// played; it ends lost at once, with no result box.
+bool Game::queryPazaakForfeit() {
+    if (!_pazaakSession || _pazaakSession->screen() != PazaakFlowScreen::Board || _pazaakSession->terminal() ||
+        _pazaakSession->presentationPending()) {
+        return false;
+    }
+    auto forfeit = [this]() {
+        if (_pazaakSession && _pazaakSession->forfeit()) {
+            completePazaakIfReady();
+        }
+    };
+    const bool asked = showConfirmPopup(
+        _services.resource.strings.getText(kPazaakForfeitStrRef),
+        forfeit,
+        {},
+        pazaakPopupColors());
+    if (!asked) {
+        forfeit();
+    }
+    return true;
+}
+
+// A box put away without closing, as a change of screen does, no longer
+// holds the others back.
+void Game::queuePazaakBox(std::function<bool(std::function<void()>)> box) {
+    _pazaakBoxes.push_back(std::move(box));
+    if (!_pazaakBoxesHeld && (!_pazaakBoxShown || !_confirmPopup || !_confirmPopup->isVisible())) {
+        showNextPazaakBox();
+    }
+}
+
+// Until it shows, no other pazaak box is let out over the box that put it
+// aside.
+void Game::requeuePazaakBox(std::function<bool(std::function<void()>)> box) {
+    _pazaakBoxes.push_front(std::move(box));
+    _pazaakBoxShown = true;
+}
+
+// A box that cannot be shown is passed over.
+void Game::showNextPazaakBox() {
+    while (!_pazaakBoxes.empty()) {
+        auto box = std::move(_pazaakBoxes.front());
+        _pazaakBoxes.pop_front();
+        _pazaakBoxShown = true;
+        if (box([this]() {
+                _pazaakBoxShown = false;
+                showNextPazaakBox();
+            })) {
+            return;
+        }
+        _pazaakBoxShown = false;
+    }
+}
+
+void Game::queuePazaakHelp(std::vector<std::vector<int>> groups, std::vector<PazaakHelpPlace> places) {
+    if (!_pazaakSession || !_pazaakSession->tutorialRequested()) {
+        return;
+    }
+    queuePazaakBox([this, groups = std::move(groups), places = std::move(places)](std::function<void()> closed) {
+        auto help = std::make_shared<PazaakHelp>();
+        help->groups = groups;
+        help->places = places;
+        help->onDone = std::move(closed);
+        return showPazaakHelpPage(help, 0);
+    });
+}
+
+// A run's page that cannot be shown ends it.
+bool Game::showPazaakHelpPage(const std::shared_ptr<PazaakHelp> &help, size_t page) {
+    const auto &pages = help->groups[help->group];
+    const bool first = help->group == 0 && page == 0;
+    auto &strings = _services.resource.strings;
+    auto turn = [this, help](size_t to) {
+        if (!showPazaakHelpPage(help, to) && help->onDone) {
+            help->onDone();
+        }
+    };
+    auto next = [this, help, page, turn]() {
+        if (page + 1 < help->groups[help->group].size()) {
+            turn(page + 1);
+        } else if (help->group + 1 < help->groups.size()) {
+            ++help->group;
+            turn(0);
+        } else if (help->onDone) {
+            help->onDone();
+        }
+    };
+    const std::string text(strings.getText(pages[page]));
+    bool shown;
+    if (page > 0 || (first && help->cancelStrRef >= 0)) {
+        auto back = [help, page, turn]() {
+            if (page > 0) {
+                turn(page - 1);
+            } else if (help->onCancel) {
+                help->onCancel();
+            }
+        };
+        shown = showConfirmPopup(text, next, back);
+        if (shown) {
+            _confirmPopup->setCancelText(strings.getText(page > 0 ? kPazaakBackStrRef : help->cancelStrRef));
+        }
+    } else {
+        shown = showMessagePopup(text, "", next);
+    }
+    if (shown) {
+        _confirmPopup->setConfirmText(strings.getText(kPazaakContinueStrRef));
+        // A group placed beside a board control keeps that place on each of
+        // its pages.
+        if (help->group < help->places.size() && _pazaakBoard) {
+            const auto &place = help->places[help->group];
+            if (auto target = _pazaakBoard->screenExtentOf(place.control)) {
+                _confirmPopup->placeBeside(place.placement, *target);
+            }
+        }
+        // Put aside by another box, the page is neither turned nor quit: it
+        // shows again once that box has closed.
+        _confirmPopup->setOnWithdraw([this, help, page]() {
+            requeuePazaakBox([this, help, page](std::function<void()>) { return showPazaakHelpPage(help, page); });
+        });
+    }
+    return shown;
+}
+
+void Game::showPazaakResult(int strRef) {
+    queuePazaakBox([this, strRef](std::function<void()> closed) { return showPazaakResultBox(strRef, std::move(closed)); });
+}
+
+// A result whose set has passed while it waited is not shown. Put aside by
+// another box, it shows again once that box has closed.
+bool Game::showPazaakResultBox(int strRef, std::function<void()> closed) {
+    if (!_pazaakSession || !_pazaakSession->presentationPending()) {
+        return false;
+    }
+    const bool shown = showMessagePopup(
+        _services.resource.strings.getText(strRef), "",
+        [this, closed]() { followPazaakResult(closed); },
+        pazaakPopupColors());
+    if (shown) {
+        _confirmPopup->setOnWithdraw([this, strRef]() {
+            requeuePazaakBox([this, strRef](std::function<void()> closed) {
+                return showPazaakResultBox(strRef, std::move(closed));
+            });
+        });
+    }
+    return shown;
+}
+
+// With the tutorial on, the match's end says so before it comes; between
+// sets the player may go on or quit, which ends the match on the sets won.
+// The box counts as closed once the board has moved on, so the boxes the
+// next set brings wait for it, and before the match ends, whose end script
+// may start another match.
+void Game::followPazaakResult(std::function<void()> closed) {
+    auto finish = [this, closed]() {
+        _pazaakBoxesHeld = true;
+        if (_pazaakSession && _pazaakSession->finishResultPresentation() && _pazaakBoard) {
+            _pazaakBoard->refresh();
+        }
+        _pazaakBoxesHeld = false;
+        closed();
+        completePazaakIfReady();
+    };
+    if (!_pazaakSession || !_pazaakSession->tutorialRequested()) {
+        finish();
+        return;
+    }
+    auto help = std::make_shared<PazaakHelp>();
+    help->onDone = finish;
+    if (_pazaakSession->completedResult()) {
+        help->groups = {{kPazaakMatchOverHelp}};
+    } else {
+        help->groups = {{kPazaakNextSetHelp}};
+        help->cancelStrRef = kPazaakQuitTutorialStrRef;
+        help->onCancel = [this, closed]() {
+            const bool quit = _pazaakSession && _pazaakSession->quitBetweenSets();
+            closed();
+            if (quit) {
+                completePazaakIfReady();
+            }
+        };
+    }
+    if (!showPazaakHelpPage(help, 0)) {
+        finish();
+    }
+}
+
+void Game::askPazaakTutorial(int helpStrRef, int actionStrRef, std::function<void()> action) {
+    if (!_pazaakSession || !_pazaakSession->tutorialRequested() ||
+        !showConfirmPopup(_services.resource.strings.getText(helpStrRef), action)) {
+        action();
+        return;
+    }
+    _confirmPopup->setConfirmText(_services.resource.strings.getText(actionStrRef));
+    _confirmPopup->setCancelText(_services.resource.strings.getText(kPazaakCancelStrRef));
+}
+
+// The player's turn ending says so for a bust, and once a set for twenty;
+// the player's first draw of the match and the opponent's first turn bring
+// their help, and the opponent reaching twenty brings twenty's.
+void Game::notePazaakTutorial(const std::vector<PazaakPresentationEvent> &events) {
+    if (!_pazaakSession || !_pazaakSession->tutorialRequested()) {
+        return;
+    }
+    const auto projection = _pazaakSession->boardProjection();
+    const bool playerTurn = projection.playerActive && projection.setResult == pazaak::SetResult::InProgress;
+    if (_pazaakTutorial.playerTurn && !playerTurn) {
+        if (projection.playerTotal > pazaak::kTargetTotal) {
+            queuePazaakHelp({{kPazaakBustHelp}});
+        } else if (projection.playerTotal == pazaak::kTargetTotal && !_pazaakTutorial.twenty) {
+            _pazaakTutorial.twenty = true;
+            queuePazaakHelp({{kPazaakTwentyHelp}});
+        }
+    }
+    _pazaakTutorial.playerTurn = playerTurn;
+    for (const auto &event : events) {
+        const bool opponent = event.participant == pazaak::Participant::Two;
+        switch (event.type) {
+        case PazaakPresentationEventType::TurnStarted:
+            if (opponent && !_pazaakTutorial.opponentTurn) {
+                _pazaakTutorial.opponentTurn = true;
+                queuePazaakHelp({{kPazaakOpponentTurnHelp}});
+            }
+            break;
+        case PazaakPresentationEventType::MainDeckDrawn:
+            if (!opponent && !_pazaakTutorial.firstDraw) {
+                _pazaakTutorial.firstDraw = true;
+                // The first draw's box sits right of the board's first card,
+                // the hand's above the first hand card and the turn's above
+                // End Turn.
+                queuePazaakHelp({{kPazaakFirstDrawHelp}, kPazaakHandHelp, kPazaakTurnHelp},
+                                {{PopupPlacement::RightOf, "BTN_PLR0"},
+                                 {PopupPlacement::Above, "BTN_PLRSIDE0"},
+                                 {PopupPlacement::Above, "BTN_XTEXT"}});
+            }
+            [[fallthrough]];
+        case PazaakPresentationEventType::HandCardPlayed:
+            if (opponent && projection.opponentTotal == pazaak::kTargetTotal && !_pazaakTutorial.twenty) {
+                _pazaakTutorial.twenty = true;
+                queuePazaakHelp({{kPazaakTwentyHelp}});
+            }
+            break;
+        default:
+            break;
+        }
+    }
+    // Twenty's help is given once a set.
+    if (projection.setResult != pazaak::SetResult::InProgress) {
+        _pazaakTutorial.twenty = false;
     }
 }
 
@@ -11047,8 +11500,13 @@ void Game::releasePazaakFlow(bool restoreOrigin) {
     _pazaakDevelopmentLaunch = false;
     _pazaakSelectionPersisted = false;
     _pazaakSettlementApplied = false;
+    _pazaakBoxes.clear();
+    _pazaakBoxShown = false;
+    _pazaakBoxesHeld = false;
+    _pazaakTutorial = {};
     _pazaakShowcaseHands = false;
     _pazaakOpponentEventElapsed = 0.0f;
+    _pazaakStepWasDue = false;
     if (restoreOrigin) {
         changeScreen(restore);
     }
@@ -11113,7 +11571,7 @@ bool Game::isForcedLevelUpOpen() const {
 // the player had put on stays.
 void Game::closeLevelUp(bool forced) {
     if (!forced) {
-        openInGame();
+        openInGameMenu(InGameMenuTab::Character);
         return;
     }
     if (_levelUpPaused) {
@@ -11587,6 +12045,11 @@ void Game::setBaseItemCostMultiplier(int baseItem, float multiplier) {
 // open message box or tutorial window stays up. Its close returns to the
 // screen the same way (closeStation).
 void Game::changeScreen(Screen screen) {
+    // In TSL a screen opening over play ends a mouse look the right button
+    // toggled on; the Mouse Look option holds.
+    if (isTSL() && screen != _screen && screen != Screen::InGame) {
+        _mouseLookHeld = false;
+    }
     if (isStationScreen(screen)) {
         _screen = screen;
         return;

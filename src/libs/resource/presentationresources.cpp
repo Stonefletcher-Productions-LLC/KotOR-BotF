@@ -69,17 +69,6 @@ std::optional<Resource> LayeredPresentationResources::find(const ResourceId &id)
     return _fallback.find(id);
 }
 
-std::optional<Resource> LayeredPresentationResources::findExcludingOwners(
-    const ResourceId &id,
-    const std::set<ResourceOwner> &excludedOwners) {
-    if (_types.count(id.type) != 0) {
-        if (auto found = _primary->findExcludingOwners(id, excludedOwners)) {
-            return found;
-        }
-    }
-    return _fallback.findExcludingOwners(id, excludedOwners);
-}
-
 bool isK2Install(const std::filesystem::path &path) {
     std::error_code ec;
     if (path.empty() || !std::filesystem::is_directory(path, ec)) {

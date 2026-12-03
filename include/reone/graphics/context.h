@@ -68,6 +68,8 @@ public:
 
     /** Reads the back buffer before presentation for automated screenshots. */
     virtual std::shared_ptr<Texture> captureScreen(int width, int height) = 0;
+    /** Copies the back buffer, from its lower left corner, into the texture at its size. */
+    virtual void copyBackBuffer(Texture &destination) = 0;
 
     /** The window's depth buffer, bottom row first, as floats in [0, 1]; empty when unreadable. */
     virtual std::vector<float> captureScreenDepth(int width, int height) { return {}; }
@@ -186,6 +188,7 @@ public:
     void pushDebugGroup(const std::string &name) override;
     void popDebugGroup() override;
     void withColorWrites(bool enabled, const std::function<void()> &block) override;
+    void copyBackBuffer(Texture &destination) override;
 
     void bindUniformBuffer(UniformBuffer &buffer, int index) override;
     void bindTexture(Texture &texture, int unit = TextureUnits::mainTex) override;

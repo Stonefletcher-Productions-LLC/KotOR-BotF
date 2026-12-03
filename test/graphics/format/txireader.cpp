@@ -46,13 +46,16 @@ TEST(TxiReader, should_load_txi) {
 
 // Found by fuzzing: a value that is not a number escaped as std::invalid_argument,
 // a key with no value read past the token list, and a huge coordinate count was
-// handed to vector::reserve.
-TEST(TxiReader, should_reject_a_value_that_is_not_a_number) {
-    auto txiBytes = std::string("spacingr zzz\n");
+// handed to vector::reserve. Since upstream's TXI reader (sync 1202) such a
+// line is passed over, or its missing numbers read as 0, rather than the
+// whole TXI refused; none of them escapes as an exception.
+TEST(TxiReader, should_pass_over_a_value_that_is_not_a_number) {
+    auto txiBytes = std::string("spacingr zzz\nspacingb 2.5\n");
     auto txi = MemoryInputStream(txiBytes);
     auto reader = TxiReader();
 
-    EXPECT_THROW(reader.load(txi), ValidationException);
+    EXPECT_NO_THROW(reader.load(txi));
+    EXPECT_FLOAT_EQ(2.5f, reader.features().spacingB);
 }
 
 TEST(TxiReader, fractional_cycle_fps_preserves_subframe_rates) {
@@ -80,20 +83,24 @@ TEST(TxiReader, fractional_fps_does_not_accept_malformed_negative_or_nonfinite_r
     }
 }
 
-TEST(TxiReader, should_reject_a_key_without_a_value) {
-    auto txiBytes = std::string("fps\n");
+TEST(TxiReader, should_pass_over_a_key_without_a_value) {
+    auto txiBytes = std::string("fps\ndecal 1\n");
     auto txi = MemoryInputStream(txiBytes);
     auto reader = TxiReader();
 
-    EXPECT_THROW(reader.load(txi), ValidationException);
+    EXPECT_NO_THROW(reader.load(txi));
+    EXPECT_TRUE(reader.features().decal);
 }
 
-TEST(TxiReader, should_reject_a_coordinate_line_with_too_few_components) {
-    auto txiBytes = std::string("upperleftcoords 1\n0.0 1.0\n");
+TEST(TxiReader, should_read_missing_coordinate_components_as_zero) {
+    auto txiBytes = std::string("upperleftcoords 1\n0.5 1.0\n");
     auto txi = MemoryInputStream(txiBytes);
     auto reader = TxiReader();
 
-    EXPECT_THROW(reader.load(txi), ValidationException);
+    EXPECT_NO_THROW(reader.load(txi));
+    ASSERT_EQ(1u, reader.features().upperLeftCoords.size());
+    EXPECT_FLOAT_EQ(0.5f, reader.features().upperLeftCoords[0].x);
+    EXPECT_FLOAT_EQ(0.0f, reader.features().upperLeftCoords[0].z);
 }
 
 TEST(TxiReader, should_not_size_an_allocation_from_a_coordinate_count) {
@@ -111,7 +118,10 @@ TEST(TxiReader, fractional_cycle_fps_advances_the_current_renderer_frame) {
     MemoryInputStream stream(bytes);
     TxiReader reader;
     reader.load(stream);
-    Texture texture("fractional-cycle", TextureType::TwoDim, {});
+    Texture texture("fractional-cycle", TextureType::TwoDimArray, {});
+    std::vector<Texture::Layer> frames(4);
+    for (auto &frame : frames) frame.pixels = std::make_shared<ByteBuffer>(4, 255);
+    texture.setPixels(1, 1, PixelFormat::RGBA8, std::move(frames));
     texture.setFeatures(reader.features());
     EXPECT_EQ(0, getCycleFrame(texture, 1.99));
     EXPECT_EQ(1, getCycleFrame(texture, 2.01));

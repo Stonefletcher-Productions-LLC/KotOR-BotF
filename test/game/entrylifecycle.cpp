@@ -20,6 +20,7 @@
 #include "reone/game/action/usefeat.h"
 #include "reone/game/action/wait.h"
 #include "reone/game/game.h"
+#include "reone/game/coopcommand.h"
 #include "reone/game/gui/dialog.h"
 #include "reone/game/object/area.h"
 #include "reone/game/object/creature.h"
@@ -1133,3 +1134,23 @@ INSTANTIATE_TEST_SUITE_P(
     [](const ::testing::TestParamInfo<GameID> &info) {
         return info.param == GameID::TSL ? "TSL" : "KotOR";
     });
+
+TEST_P(EntryLifecycleFixture, module_reload_rescans_the_same_script_resource_name) {
+    serveModule(false);
+    const std::string name = "module_exit_cache";
+    auto leaving = std::make_shared<ScriptProgram>(name);
+    leaving->add(Instruction::newACTION(game->routines().getIndexByName("StartNewModule"), 0));
+    auto staying = std::make_shared<ScriptProgram>(name);
+    std::shared_ptr<ScriptProgram> current = leaving;
+    EXPECT_CALL(engine.resourceModule().scripts(), get(name))
+        .WillRepeatedly(Invoke([&]() { return current; }));
+    EXPECT_TRUE(coopScriptLeavesModule(*game, name));
+
+    current = staying;
+    ASSERT_TRUE(game->loadModule("module_b"));
+    EXPECT_FALSE(coopScriptLeavesModule(*game, name));
+    current = leaving;
+    EXPECT_FALSE(coopScriptLeavesModule(*game, name)) << "the mounted module keeps its cached answer";
+    ASSERT_TRUE(game->loadModule("module_b"));
+    EXPECT_TRUE(coopScriptLeavesModule(*game, name)) << "a reload invalidates the module's cached answer";
+}

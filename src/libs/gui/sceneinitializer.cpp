@@ -70,6 +70,7 @@ void SceneInitializer::invoke() {
         model->attach(_cameraNodeName, *cameraNode);
         cameraNode->setLocalTransform(_cameraTransform);
     }
+    cameraNode->setWorldOffset(_cameraWorldOffset);
     _sceneGraph.setActiveCamera(cameraNode.get());
 }
 
@@ -121,6 +122,11 @@ SceneInitializer &SceneInitializer::cameraTransform(glm::mat4 transform) {
 
 SceneInitializer &SceneInitializer::cameraFromModelNode(std::string nodeName) {
     _cameraNodeName = std::move(nodeName);
+    return *this;
+}
+
+SceneInitializer &SceneInitializer::cameraWorldOffset(glm::vec3 offset) {
+    _cameraWorldOffset = std::move(offset);
     return *this;
 }
 

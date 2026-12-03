@@ -145,7 +145,10 @@ void PartySelection::bindEventHandlers() {
         onDoneButtonClick();
     });
     _controls.BTN_BACK->setOnClick([this]() {
-        if (!_context.allowCancel) return;
+        // A script that forbids cancelling leaves Done as the only way out.
+        if (!_context.allowCancel) {
+            return;
+        }
         releaseMaterialized();
         _game.openInGame();
         runExitScript(false);
@@ -177,6 +180,7 @@ void PartySelection::prepare(const PartySelectionContext &ctx) {
     }
 
     _context = ctx;
+    // Disabled, Back is also passed over by Escape (activateCancel).
     _controls.BTN_BACK->setDisabled(!ctx.allowCancel);
     _availableCount = kMaxFollowerCount;
     _selectedNpc = -1;

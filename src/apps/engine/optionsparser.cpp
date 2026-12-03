@@ -17,6 +17,7 @@
 
 #include "optionsparser.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <fstream>
@@ -116,6 +117,7 @@ std::unique_ptr<Options> OptionsParser::parse() {
         ("k2game", value<std::string>()->default_value(""), "path to a K2 install: its GUI resources (--hud k2) and the K2 systems merge") //
         ("k2merge", value<bool>()->default_value(true), "with --k2game, merge K2's feats, powers, classes, forms, crafting and the level-50 table into K1's data; 0 keeps K1 data only") //
         ("hud", value<std::string>()->default_value("k1"), "HUD presentation: k1 (default) or k2; empty follows the game")                //
+        ("root", value<std::vector<std::string>>(), "further TSL content folder laid out like the game's; repeat, later wins")  //
         ("commands-file", value<std::string>()->default_value(""), "execute console commands from a file at startup")           //
         ("control-port", value<int>()->default_value(0), "accept console commands on 127.0.0.1 at this port; 0 disables")       //
         ("tickrate", value<int>()->default_value(options->game.tickRate), "fixed simulation rate, ticks per second")             //
@@ -167,6 +169,8 @@ std::unique_ptr<Options> OptionsParser::parse() {
         ("stretch", value<bool>()->default_value(options->graphics.stretch), "stretch to the window's shape")                   //
         ("wheelzoom", value<bool>()->default_value(options->game.wheelZoom), "zoom the follow camera with the mouse wheel")     //
         ("grass", value<bool>()->default_value(options->graphics.grass), "enable grass")                                        //
+        ("brightness", value<int>()->default_value(options->game.brightness), "brightness, from 0 to 100")                      //
+        ("forcespeed", value<bool>()->default_value(options->game.forceSpeed), "draw the speed blur (TSL)")                     //
         ("shadows", value<bool>()->default_value(options->graphics.shadows), "enable shadows")                                  //
         ("particles", value<bool>()->default_value(options->graphics.particles), "enable emitter particles")                    //
         ("pbr", value<bool>()->default_value(options->graphics.pbr), "enable physically-based rendering")                       //
@@ -201,6 +205,7 @@ std::unique_ptr<Options> OptionsParser::parse() {
         ("soundvol", value<int>()->default_value(options->audio.soundVolume), "sound volume in percents")                       //
         ("movievol", value<int>()->default_value(options->audio.movieVolume), "movie volume in percents")                       //
         ("forcesoftware", value<bool>()->default_value(options->audio.forceSoftware), "force software sound")                   //
+        ("eaxlevel", value<int>()->default_value(options->audio.eaxLevel), "EAX level, from 0 to 3")                            //
         ("voices2d", value<int>()->default_value(options->audio.voices2D), "number of 2D voices, half for streams")             //
         ("voices3d", value<int>()->default_value(options->audio.voices3D), "number of 3D voices")                               //
         ("envstreaming", value<bool>()->default_value(options->audio.streamedReverb), "reverb streamed 3D sounds")              //
@@ -258,6 +263,11 @@ std::unique_ptr<Options> OptionsParser::parse() {
             }
         }
     }
+    if (vars.count("root") > 0) {
+        for (const auto &root : vars["root"].as<std::vector<std::string>>()) {
+            options->game.contentRoots.emplace_back(root);
+        }
+    }
     options->game.developer = vars["dev"].as<bool>();
     options->game.autoCombat = vars["autocombat"].as<bool>();
     options->game.smartCompanions = vars["smart-companions"].as<bool>();
@@ -267,6 +277,8 @@ std::unique_ptr<Options> OptionsParser::parse() {
     options->game.k2Merge = vars["k2merge"].as<bool>();
     options->game.hud = game::parseHudProfile(vars["hud"].as<std::string>());
     options->game.wheelZoom = vars["wheelzoom"].as<bool>();
+    options->game.brightness = std::clamp(vars["brightness"].as<int>(), 0, game::kMaxBrightness);
+    options->game.forceSpeed = vars["forcespeed"].as<bool>();
     options->game.configurationPath = std::filesystem::absolute(kConfigFilename);
     options->game.menuPresentation = game::MenuPresentation::load(options->game.configurationPath);
     options->game.feedback = game::FeedbackOptions::load(options->game.configurationPath);
@@ -355,6 +367,7 @@ std::unique_ptr<Options> OptionsParser::parse() {
     options->audio.soundVolume = vars["soundvol"].as<int>();
     options->audio.movieVolume = vars["movievol"].as<int>();
     options->audio.forceSoftware = vars["forcesoftware"].as<bool>();
+    options->audio.eaxLevel = std::clamp(vars["eaxlevel"].as<int>(), 0, audio::AudioOptions::kMaxEAXLevel);
     options->audio.voices2D = vars["voices2d"].as<int>();
     options->audio.voices3D = vars["voices3d"].as<int>();
     options->audio.streamedReverb = vars["envstreaming"].as<bool>();

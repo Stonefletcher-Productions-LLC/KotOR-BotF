@@ -150,18 +150,6 @@ std::shared_ptr<Gff> decodeModuleGff(
     return reader.root();
 }
 
-ModuleLoadPlan temporaryModulePlan(ModuleLoadPlan plan) {
-    for (auto &family : plan.families) {
-        for (auto &attempt : family.attempts) {
-            attempt.metadata.owner = ResourceOwner::TemporaryDiscovery;
-        }
-    }
-    plan.activeState.owner = ResourceOwner::TemporaryDiscovery;
-    plan.activeState.encapsulatedArchive.owner = ResourceOwner::TemporaryDiscovery;
-    plan.activeState.resourceImage.owner = ResourceOwner::TemporaryDiscovery;
-    return plan;
-}
-
 } // namespace
 
 std::unique_ptr<PreparedModuleLoad> ResourceDirector::prepareModuleLoad(
@@ -169,22 +157,22 @@ std::unique_ptr<PreparedModuleLoad> ResourceDirector::prepareModuleLoad(
     std::shared_ptr<const SaveWorkingState> workingState) {
     auto candidate = planModuleLoad(name, std::move(workingState));
 
-    // The outgoing module stays mounted while the candidate is inspected.
-    // Candidate sources use their real buckets but a temporary owner; filtered
-    // lookup therefore sees globals/overrides plus the candidate, never the
-    // outgoing module's generic module.ifo.
-    ResourceMountTransaction transaction(_resources);
-    auto report = mountModuleLoad(*candidate, /*temporary=*/true);
+    // The candidate is inspected in a list of its own: the sources mounted
+    // here, open as they are, without the outgoing module's, and the
+    // candidate's on top. A lookup there sees globals and overrides plus the
+    // candidate, never the outgoing module's generic module.ifo, and the list
+    // the game reads from is not touched until the commit.
+    static const std::set<ResourceOwner> kOutgoingModuleOwners {
+        ResourceOwner::ActiveModule,
+        ResourceOwner::ActiveModuleState};
+    auto view = _resources.detached(kOutgoingModuleOwners);
+    auto report = mountModuleLoad(*view, *candidate);
     if (report.outcome == ModuleLoadOutcome::Failed) {
         throw ResourceNotFoundException(
             "Module resources could not be prepared: " + candidate->_moduleName);
     }
-
-    static const std::set<ResourceOwner> kOutgoingModuleOwners {
-        ResourceOwner::ActiveModule,
-        ResourceOwner::ActiveModuleState};
-    auto findCandidate = [this](const ResourceId &id) {
-        return _resources.findExcludingOwners(id, kOutgoingModuleOwners);
+    auto findCandidate = [&view](const ResourceId &id) {
+        return view->find(id);
     };
 
     candidate->_moduleIfo = decodeModuleGff(
@@ -231,7 +219,7 @@ void ResourceDirector::commitModuleLoad(
     _resources.clearOwner(ResourceOwner::ActiveModuleState);
 
     ResourceMountTransaction transaction(_resources);
-    auto report = mountModuleLoad(*candidate, /*temporary=*/false);
+    auto report = mountModuleLoad(_resources, *candidate);
     if (report.outcome != ModuleLoadOutcome::Failed) {
         transaction.commit();
     } else if (candidate->_structurallyValidated) {
@@ -387,19 +375,12 @@ void ResourceDirector::loadStreamResources() {
         loadK1StreamResources();
         return;
     }
-    // K2 keeps its streamed audio out of the raw lookup order. Its own startup
-    // is not traced here, so this is left exactly as it was.
-    auto musicPath = findFileIgnoreCase(_gamePath, kMusicDirectoryName);
-    if (musicPath) {
-        _auxResources.addFolder(*musicPath);
-    }
-    auto soundsPath = findFileIgnoreCase(_gamePath, kSoundsDirectoryName);
-    if (soundsPath) {
-        _auxResources.addFolder(*soundsPath);
-    }
-    auto voicePath = findFileIgnoreCase(_gamePath, kVoiceDirectoryName);
-    if (voicePath) {
-        _auxResources.addFolder(*voicePath);
+    // K2 keeps its streamed audio out of the raw lookup order. Each configured
+    // root's folder is tried before the game's own.
+    for (auto name : {kMusicDirectoryName, kSoundsDirectoryName, kVoiceDirectoryName}) {
+        for (const auto &folder : contentFolders(_gameId, _gamePath, _odysseyRoots, name)) {
+            _auxResources.addFolder(folder);
+        }
     }
 }
 
@@ -524,20 +505,23 @@ void ResourceDirector::loadOverrideTexturesResource() {
  * hands it to AddEncapsulatedResourceFile with source id 2 into a four-slot
  * table; K2 does the same. They are not startup-table sources in either game,
  * but they are ordinary resource-manager sources.
+ *
+ * The quality pack is mounted before the GUI pack, so a texture both hold is
+ * read from the GUI pack.
  */
 void ResourceDirector::loadTexturePackResources() {
     auto texPacksPath = findFileIgnoreCase(_gamePath, kTexturePackDirectoryName);
     if (!texPacksPath) {
         return;
     }
-    if (auto guiPackPath = findFileIgnoreCase(*texPacksPath, kTexturePackFilenameGUI)) {
-        _resources.addERF(*guiPackPath,
-                          ResourceOwner::Global,
-                          bucketOf(ResourceSourceBucket::EncapsulatedClass2));
-    }
     auto &texPack = kTexQualityToTexPack.at(_graphicsOpt.textureQuality);
     if (auto texPackPath = findFileIgnoreCase(*texPacksPath, texPack)) {
         _resources.addERF(*texPackPath,
+                          ResourceOwner::Global,
+                          bucketOf(ResourceSourceBucket::EncapsulatedClass2));
+    }
+    if (auto guiPackPath = findFileIgnoreCase(*texPacksPath, kTexturePackFilenameGUI)) {
+        _resources.addERF(*guiPackPath,
                           ResourceOwner::Global,
                           bucketOf(ResourceSourceBucket::EncapsulatedClass2));
     }
@@ -851,13 +835,10 @@ std::unique_ptr<PreparedModuleLoad> ResourceDirector::planModuleLoad(
 }
 
 ModuleMountReport ResourceDirector::mountModuleLoad(
-    const PreparedModuleLoad &candidate,
-    bool temporary) {
-    auto plan = temporary
-                    ? temporaryModulePlan(candidate._plan)
-                    : candidate._plan;
-    ModuleMountExecutor executor(_resources, candidate._sources);
-    return executor.run(plan);
+    IResources &resources,
+    const PreparedModuleLoad &candidate) {
+    ModuleMountExecutor executor(resources, candidate._sources);
+    return executor.run(candidate._plan);
 }
 
 void ResourceDirector::logModuleMount(

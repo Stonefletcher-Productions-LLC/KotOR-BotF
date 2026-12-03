@@ -571,18 +571,6 @@ std::optional<Resource> K2FallbackResources::find(const ResourceId &id) {
     return found;
 }
 
-std::optional<Resource> K2FallbackResources::findExcludingOwners(
-    const ResourceId &id,
-    const std::set<ResourceOwner> &excludedOwners) {
-    if (auto found = _primary->findExcludingOwners(id, excludedOwners)) {
-        return found;
-    }
-    if (_types.count(id.type) == 0) {
-        return std::nullopt;
-    }
-    return _fallback.find(id);
-}
-
 } // namespace resource
 
 } // namespace reone

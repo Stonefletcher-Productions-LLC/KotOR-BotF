@@ -460,9 +460,7 @@ void VirtualMachine::executeACTION(const Instruction &ins) {
 
         case VariableType::Action: {
             // A stored command runs on its own later and never waits. Its run
-            // is a new top-level run: it counts its instructions afresh rather
-            // than adding to the count of the run that stored it (and of every
-            // command stored from that one).
+            // is a new top-level run, counting its instructions afresh.
             auto ctx = std::make_shared<ExecutionContext>(*_context);
             ctx->savedState = std::make_shared<ExecutionState>(_savedState);
             ctx->yield.reset();

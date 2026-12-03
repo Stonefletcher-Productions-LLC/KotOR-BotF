@@ -164,6 +164,11 @@ struct GraphicsOptions {
      */
     std::string gradingProfile;
     std::string gradingOverride {"auto"};
+    /**
+     * Each colour channel of the finished frame is raised to this power; 1
+     * leaves the frame as drawn, less brightens it and more darkens it.
+     */
+    float gamma {1.0f};
     TextureQuality textureQuality {TextureQuality::High};
     int shadowResolution {2048};
     /** log2 of the anisotropy: 0 is off, 2 is 4x, 4 is 16x. */

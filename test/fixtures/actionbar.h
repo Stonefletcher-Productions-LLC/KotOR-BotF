@@ -22,10 +22,11 @@
 namespace reone::game {
 class ActionBarTestAccess {
 public:
-    static void addAttackAction(ActionBar &bar, const std::shared_ptr<gui::Button> &button) {
+    static void addAttackAction(ActionBar &bar, const std::shared_ptr<gui::Button> &button, const std::shared_ptr<gui::Button> &icon = nullptr) {
         ActionBar::Slot slot;
         slot.slot.actions.emplace_back(ActionType::AttackObject);
         slot.button = button;
+        slot.action = icon;
         bar._slots.push_back(std::move(slot));
     }
     static void addContextAction(ActionBar &bar, ContextAction action) {

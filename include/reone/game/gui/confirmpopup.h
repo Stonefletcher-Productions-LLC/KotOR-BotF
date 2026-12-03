@@ -95,10 +95,22 @@ public:
     /** Sets the font the message is drawn in, from the next message laid out; the box's own font returns when it closes. */
     void setMessageFont(std::string baseFont);
     /**
-     * The box shown gives way to another: one offering Cancel is cancelled,
-     * as its question goes unanswered; an OK box closes without confirming.
+     * The box shown gives way to another: one given a call for that makes
+     * it; otherwise one offering Cancel is cancelled, as its question goes
+     * unanswered, and an OK box closes without confirming.
      */
     void withdraw();
+    /** Made in place of Cancel when the box shown gives way to another, until the next show (upstream). */
+    void setOnWithdraw(std::function<void()> onWithdraw);
+    /** Relabel Cancel until the next show (upstream). */
+    void setCancelText(const std::string &text);
+    /**
+     * Places the box shown beside \p target, a control's extent on screen,
+     * until the next show: right of it, centred on it from top to bottom, or
+     * above it, flush with its left edge. Mid-screen places it as laid out
+     * (upstream).
+     */
+    void placeBeside(PopupPlacement placement, const gui::Control::Extent &target);
 
     /**
      * Up to four stacked buttons, top to bottom, each running its action
@@ -131,6 +143,11 @@ private:
     bool _datapad {false};
     /** Turns a box with pages to its next page; false when none follows. */
     std::function<bool()> _nextPage;
+    /** Made when the box shown gives way to another; none to cancel it. */
+    std::function<void()> _onWithdraw;
+    /** Where the box shown is placed, and the extent on screen it is placed beside. */
+    PopupPlacement _placement {PopupPlacement::MidScreen};
+    gui::Control::Extent _placementTarget;
     /** The message and icon shown, as given. */
     std::string _message;
     std::string _iconResRef;
@@ -173,6 +190,8 @@ private:
     int _growth {0};
 
     void applyGrowth(int growth);
+    /** Moves the box beside its placement target; a mid-screen box stays as laid out. */
+    void applyPlacement();
     void fitPanelForTwoButtons();
     int growthForMessageLines(size_t lines) const;
 

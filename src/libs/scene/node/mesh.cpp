@@ -293,7 +293,10 @@ void MeshSceneNode::render(IRenderPass &pass) {
     }
     if (_nodeTextures.envmap) {
         if (_nodeTextures.envmap->isCubeMap()) {
-            material.textures.insert({TextureUnits::envMapCube, *_nodeTextures.envmap});
+            // A cube map that cycles through frames shows the one the scene's
+            // texture clock is at (upstream).
+            auto &envmap = _nodeTextures.envmap->cubeFrame(getCycleFrame(*_nodeTextures.envmap, _sceneGraph.textureTime()));
+            material.textures.insert({TextureUnits::envMapCube, envmap});
         } else {
             material.textures.insert({TextureUnits::envMap, *_nodeTextures.envmap});
         }
@@ -323,6 +326,11 @@ void MeshSceneNode::render(IRenderPass &pass) {
     if (const auto &hilite = _model.lightingRoot().hiliteColor()) {
         material.diffuseColor *= *hilite;
         material.selfIllumColor += *hilite;
+    }
+    // The model's own illumination colour (upstream: a placeable's or door's
+    // tint); attachments keep theirs.
+    if (const auto &illumination = _model.illumination()) {
+        material.illumination = glm::vec4(*illumination, 1.0f);
     }
     material.staticObject = _static;
     const auto &lightingRoot = _model.lightingRoot();

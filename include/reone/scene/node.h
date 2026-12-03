@@ -122,6 +122,13 @@ public:
      */
     void setLocalTransformDeferred(glm::mat4 transform);
 
+    /**
+     * Sets a translation along the world axes that the absolute transform
+     * takes after the parent's and the local transform: the node keeps the
+     * orientation they give it and is moved by \p offset in world space.
+     */
+    void setWorldOffset(glm::vec3 offset);
+
     // END Transformations
 
     // Render interpolation (reone/scene/interp.h)
@@ -172,6 +179,7 @@ protected:
     glm::mat4 _localTransform {1.0f};
     glm::mat4 _absTransform {1.0f};
     glm::mat4 _absTransformInv {1.0f};
+    glm::vec3 _worldOffset {0.0f};
 
     // END Transformations
 

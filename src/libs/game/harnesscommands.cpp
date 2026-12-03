@@ -2591,7 +2591,8 @@ void Game::consolePazaakForfeit(const ConsoleArgs &args) {
     if (!_pazaakSession || _pazaakSession->screen() != PazaakFlowScreen::Board) {
         throw std::runtime_error("No Pazaak board is open");
     }
-    bool ok = _pazaakSession->requestForfeit() && _pazaakSession->confirmForfeit();
+    // Upstream's one-step forfeit (the board's box asks first; the console does not).
+    bool ok = _pazaakSession->forfeit();
     completePazaakIfReady();
     _console.printLine(str(boost::format("pazaakforfeit %d") % static_cast<int>(ok)));
 }

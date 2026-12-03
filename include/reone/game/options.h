@@ -90,6 +90,8 @@ struct GameOptions {
     /// With a K2 install, merge K2's systems into K1's data (default on).
     bool k2Merge {true};
     HudProfile hud {HudProfile::Default};
+    /** Further TSL content folders, each laid out like the game folder; a later one wins. */
+    std::vector<std::filesystem::path> contentRoots;
     bool developer {false};
     /// P1 item 10: the player character starts with auto-combat on (default off).
     bool autoCombat {false};
@@ -99,6 +101,10 @@ struct GameOptions {
     FeedbackOptions feedback;
     int clientDifficulty {1}; /**< Easy=0, Normal=1, Difficult=2, Default=3 */
     int activeKeybindsIndex {0};
+    /** The graphics page's brightness, from 0 to kMaxBrightness; the renderer's gamma follows it. */
+    int brightness {kDefaultBrightness};
+    /** TSL's Force Speed option: an asked-for speed blur is drawn. */
+    bool forceSpeed {true};
     MenuPresentation menuPresentation;
     AutoPauseOptions autoPause;
     /** How the mouse turns the camera. */

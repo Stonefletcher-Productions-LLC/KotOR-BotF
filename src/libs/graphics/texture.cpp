@@ -19,6 +19,7 @@
 
 #include "reone/graphics/pixelutil.h"
 #include "reone/graphics/textureutil.h"
+#include "reone/graphics/uniforms.h"
 #include "reone/system/exception/notimplemented.h"
 #include "reone/system/threadutil.h"
 
@@ -113,6 +114,10 @@ static uint32_t getFilterGL(Texture::Filtering filter) {
     }
 }
 
+int Texture::imageFeatureMask() const {
+    return _features.blending == Blending::PunchThrough ? UniformsFeatureFlags::punchthrough : 0;
+}
+
 void Texture::init() {
     if (_inited) {
         return;
@@ -125,6 +130,23 @@ void Texture::init() {
     refresh();
 
     _inited = true;
+    for (auto &frame : _cubeFrames) {
+        frame->init();
+    }
+}
+
+void Texture::setAnisotropy(float anisotropy) {
+    _properties.anisotropy = anisotropy;
+    for (auto &frame : _cubeFrames) {
+        frame->setAnisotropy(anisotropy);
+    }
+}
+
+Texture &Texture::cubeFrame(int index) {
+    if (index <= 0 || index > static_cast<int>(_cubeFrames.size())) {
+        return *this;
+    }
+    return *_cubeFrames[index - 1];
 }
 
 void Texture::deinit() {
@@ -226,6 +248,9 @@ static float maxAnisotropy() {
 
 void Texture::applyAnisotropy(float anisotropy) {
     anisotropy = std::clamp(anisotropy, 1.0f, maxAnisotropy());
+    for (auto &frame : _cubeFrames) {
+        frame->applyAnisotropy(anisotropy);
+    }
     if (_properties.anisotropy == anisotropy) {
         return;
     }

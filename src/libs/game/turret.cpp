@@ -1330,16 +1330,23 @@ bool Turret::handle(const input::Event &event) {
     }
 }
 
+// The minigame reverse option swaps up and down for aiming, from the keys
+// and the mouse alike (upstream). Each player's own option turns their own
+// input before it is published.
+int Turret::pitchSign() const {
+    return _game.options().game.gameplay.reverseMinigameYAxis ? -1 : 1;
+}
+
 bool Turret::handleKeyDown(const input::KeyEvent &event) {
     auto &input = _game.miniGameInput();
     switch (event.code) {
     case input::KeyCode::Up:
     case input::KeyCode::W:
-        _keyPitch = 1;
+        _keyPitch = pitchSign();
         break;
     case input::KeyCode::Down:
     case input::KeyCode::S:
-        _keyPitch = -1;
+        _keyPitch = -pitchSign();
         break;
     case input::KeyCode::Left:
     case input::KeyCode::A:
@@ -1376,13 +1383,13 @@ bool Turret::handleKeyUp(const input::KeyEvent &event) {
     switch (event.code) {
     case input::KeyCode::Up:
     case input::KeyCode::W:
-        if (_keyPitch == 1) {
+        if (_keyPitch == pitchSign()) {
             _keyPitch = 0;
         }
         break;
     case input::KeyCode::Down:
     case input::KeyCode::S:
-        if (_keyPitch == -1) {
+        if (_keyPitch == -pitchSign()) {
             _keyPitch = 0;
         }
         break;
@@ -1419,7 +1426,7 @@ bool Turret::handleMouseMotion(const input::MouseMotionEvent &event) {
         return true;
     }
     float yaw = glm::degrees(-event.xrel * kMouseAimRadiansPerPixel);
-    float pitch = glm::degrees(-event.yrel * kMouseAimRadiansPerPixel);
+    float pitch = glm::degrees(-event.yrel * kMouseAimRadiansPerPixel) * pitchSign();
     if (_spec.mouse.flipAxisX) {
         yaw = -yaw;
     }

@@ -109,6 +109,16 @@ void PresentationGUI::preload(IGUI &gui) {
     }
 }
 
+// A tag the layout has no control of names nothing to change.
+void PresentationGUI::followKeyboard(IGUI &gui, std::initializer_list<std::string_view> noKeyboardOnHover) {
+    gui.setHilightFollowsKeyboard(true);
+    for (std::string_view tag : noKeyboardOnHover) {
+        if (auto control = gui.findControl(std::string(tag))) {
+            control->setTakesKeyboardOnHover(false);
+        }
+    }
+}
+
 bool PresentationGUI::handle(const input::Event &event) {
     if (!_gui) {
         return false;
@@ -360,6 +370,19 @@ void PresentationGUI::centerRootInCanvas(int canvasWidth, int canvasHeight) {
     _gui->refreshLayout();
 }
 
+// A control is drawn its extent from the offset of the controls under the
+// root.
+std::optional<Control::Extent> PresentationGUI::screenExtentOf(const std::string &tag) const {
+    auto control = _gui ? _gui->findControl(tag) : nullptr;
+    if (!control) {
+        return std::nullopt;
+    }
+    Control::Extent extent = control->extent();
+    extent.left += _gui->controlOffset().x;
+    extent.top += _gui->controlOffset().y;
+    return extent;
+}
+
 std::shared_ptr<Texture> PresentationGUI::itemFrameTexture(int stackSize) const {
     // The wider plates exist to carry the stack count. Picking one for a
     // stack that does not need it puts a three-digit plate behind a single
@@ -453,11 +476,15 @@ void PresentationGUI::onClick(const std::string &control) {
     _audioSource = _presentation.sounds.play(_presentation.sounds.getOnClick());
 }
 
+void PresentationGUI::playEnterSound() {
+    _audioSource = _presentation.sounds.play(_presentation.sounds.getOnEnter());
+}
+
 void PresentationGUI::onSelectionChanged(const std::string &control, bool selected) {
 }
 
 void PresentationGUI::onEntered(const std::string &control) {
-    _audioSource = _presentation.sounds.play(_presentation.sounds.getOnEnter());
+    playEnterSound();
 }
 
 } // namespace game

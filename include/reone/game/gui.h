@@ -37,6 +37,14 @@ public:
     virtual bool wantsTextInput() const { return false; }
 
 protected:
+    /**
+     * The screen's safe margin, in screen pixels: panels that keep clear of
+     * the screen's edges stay this far in from its left and right sides, and
+     * from its top.
+     */
+    static constexpr int kSafeMarginX = 48;
+    static constexpr int kSafeMarginY = 36;
+
     Game &_game;
     ServicesView &_services;
     /**
@@ -45,6 +53,9 @@ protected:
      * strings in code) still comes from _services.
      */
     resource::ResourceServices &_presentationResources;
+
+    /** No controls, for a title that names none of its own (showOnlyNamedControls). */
+    static const std::unordered_set<std::string> kNoTitleControls;
 
     GameGUI(Game &game, ServicesView &services);
 
@@ -57,7 +68,7 @@ protected:
      */
     void showOnlyNamedControls(
         const std::unordered_set<std::string> &controls,
-        const std::unordered_set<std::string> &titleControls);
+        const std::unordered_set<std::string> &titleControls = kNoTitleControls);
     GameGUI(Game &game, ServicesView &services, PresentationFamily family);
     GameGUI(Game &game, ServicesView &services, const HudPresentationServices &presentation);
 

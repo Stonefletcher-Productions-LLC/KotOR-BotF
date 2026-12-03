@@ -239,7 +239,6 @@ private:
     std::uint32_t _hostileScanElapsed {0};
     std::uint32_t _safeElapsed {0};
 };
-struct CoopScriptAnalysisCache;
 
 enum class ModuleLoadContext {
     FreshModule,
@@ -264,6 +263,7 @@ class CoopSession;
 class CoopPreparation;
 struct CoopPreparedFiles;
 struct CoopLaunch;
+struct CoopScriptAnalysis;
 
 /**
  * A deliberate build for the level-up screen (harness): each step spends its
@@ -407,6 +407,12 @@ public:
      */
     void setCoopSession(std::shared_ptr<CoopSession> session);
     CoopSession *coop() const { return _coop.get(); }
+    /**
+     * What the co-op scans found in this game's scripts and dialogues
+     * (coopcommand.cpp). Forgotten when a module is left or loaded and when
+     * the runtime session retires: a resref may then name other content.
+     */
+    CoopScriptAnalysis &coopScriptAnalysis();
     /** Shepard cameos (cameo.h). */
     CameoDirector &cameos() { return _cameos; }
     /** The co-op chat line the player types into, for the HUD to draw. */
@@ -524,8 +530,8 @@ public:
      * Whether the right button or a Ctrl key holds mouse look. The hold
      * outlasts areas and modules. In KotOR only the right button and the Ctrl
      * keys change it, and the right button's press and release reach it on
-     * every screen. In TSL stopping play's camera and starting a module end
-     * it too.
+     * every screen. In TSL stopping play's camera, a screen opening over play
+     * and starting a module end it too.
      */
     bool isMouseLookHeld() const { return _mouseLookHeld; }
     /** Starts or ends the mouse-look hold of the right button or a Ctrl key. */
@@ -985,9 +991,10 @@ public:
      */
     bool openLevelUp(bool forced = false);
     /**
-     * Leave a finished or cancelled level-up: back to play, or after a forced
-     * level-up, which lifts the pause it put on, to the screen it was opened
-     * over, or to play when that was a conversation that has ended meanwhile.
+     * Leave a finished or cancelled level-up: back to the Character screen,
+     * or after a forced level-up, which lifts the pause it put on, to the
+     * screen it was opened over, or to play when that was a conversation that
+     * has ended meanwhile.
      */
     void closeLevelUp(bool forced);
     /**
@@ -1196,7 +1203,39 @@ public:
 
     void showPazaakSetup();
     void showPazaakBoard();
-    void cancelPazaak();
+    /**
+     * Quits before the board is reached: the match counts as lost, no
+     * credits change hands and the end script runs.
+     */
+    void quitPazaak();
+    /** Asks whether to quit before the board, and quits if the player agrees. */
+    void queryPazaakQuit();
+    /**
+     * Asks whether to forfeit the match being played, and forfeits it if the
+     * player agrees.
+     * @return whether the match could be forfeited, so was asked about
+     */
+    bool queryPazaakForfeit();
+    /**
+     * Shows a set's or the match's result, after any box before it. The next
+     * set, or the match's end, waits for the box to close; with the tutorial
+     * on, a help box follows it first, which may end the match between sets.
+     */
+    void showPazaakResult(int strRef);
+    /**
+     * Pazaak's tutorial, on when the match's script asked for it: asks
+     * \p helpStrRef before the player's action, with the action's name
+     * \p actionStrRef on OK beside Cancel, and takes the action on OK. With
+     * the tutorial off, or no box to ask in, the action is taken at once.
+     */
+    void askPazaakTutorial(int helpStrRef, int actionStrRef, std::function<void()> action);
+    /**
+     * Queues the tutorial help the board's latest events bring, and the help
+     * for a player's turn they end, in the order they arose.
+     */
+    void notePazaakTutorial(const std::vector<PazaakPresentationEvent> &events);
+    /** The colours of pazaak's message boxes: TSL's own, KotOR's default. */
+    std::optional<PopupColors> pazaakPopupColors() const;
     void abortPazaak();
     void completePazaakIfReady();
 
@@ -1624,6 +1663,8 @@ public:
     /** Whether the mouse turns the camera unless the right button or a Ctrl key is held. */
     bool mouseLook() const { return _options.game.mouse.mouseLook; }
     void setMouseLook(bool on) { _options.game.mouse.mouseLook = on; }
+    /** The left and right mouse buttons trade places, or not. */
+    void setReverseMouseButtons(bool on) { _options.game.mouse.reverseButtons = on; }
     /** Write the mouse options to the configuration. */
     void saveMouseOptions() const;
     /** Whether a busy leader in combat mode may be steered. */
@@ -1633,6 +1674,36 @@ public:
     bool autoLevelUpNPCs() const { return _options.game.gameplay.autoLevelUpNPCs; }
     /** Turning the option on levels up at once every companion who can. */
     void setAutoLevelUpNPCs(bool on);
+    /** Whether entering a module may save the game automatically. */
+    bool autoSave() const { return _options.game.gameplay.autoSave; }
+    void setAutoSave(bool on) { _options.game.gameplay.autoSave = on; }
+    /** Up and down are swapped for aiming in the minigames. */
+    bool reverseMinigameYAxis() const { return _options.game.gameplay.reverseMinigameYAxis; }
+    void setReverseMinigameYAxis(bool on) { _options.game.gameplay.reverseMinigameYAxis = on; }
+    /** Up and down are swapped for tilting the camera (TSL). */
+    bool reverseInGameYAxis() const { return _options.game.gameplay.reverseInGameYAxis; }
+    void setReverseInGameYAxis(bool on) { _options.game.gameplay.reverseInGameYAxis = on; }
+    /** The brightness, from 0 to kMaxBrightness. */
+    int brightness() const { return _options.game.brightness; }
+    /** Set the brightness, from 0 to kMaxBrightness; the frame's gamma follows at once. */
+    void setBrightness(int brightness);
+    /** TSL's Force Speed option: whether an asked-for speed blur is drawn. */
+    bool forceSpeed() const { return _options.game.forceSpeed; }
+    /** Off takes the speed blur away at once; on draws one already asked for. */
+    void setForceSpeed(bool on);
+    /**
+     * The highest EAX level the sound device renders: EAX 3 with EFX's EAX
+     * reverb, EAX 2 with its standard reverb, which carries EAX 2's
+     * properties, and none without effects.
+     */
+    int bestEAXLevel() const;
+    /**
+     * Keeps EAX level \p level as the player's choice and runs the sound at
+     * it, as far as the device renders it, or at none while software sound is
+     * forced. Any level but 0 renders the rooms' environments; levels 1 to 3
+     * all render them at the device's fullest reverb.
+     */
+    void setEAXLevel(int level);
     /** Write the gameplay options to the configuration. */
     void saveGameplayOptions() const;
     /**
@@ -1645,7 +1716,7 @@ public:
     void saveKeybindOptions() const;
     /** Write the sound options to the configuration. */
     void saveSoundOptions() const;
-    /** Write the graphics options to the configuration. */
+    /** Write the graphics options, the brightness and TSL's Force Speed to the configuration. */
     void saveGraphicsOptions() const;
     /** Open these planet groups of the main menu's music list, and record them in the configuration. */
     void unlockPlanetSongs(int songs);
@@ -2063,6 +2134,11 @@ public:
      */
     void addMotionBlurProgram(bool onPlayer);
     void removeMotionBlurProgram();
+    /**
+     * Asks for the speed blur or takes it away. An asked-for blur is drawn
+     * only while the Force Speed option is on; only TSL's options page
+     * offers that option.
+     */
     void setSpeedBlur(bool enabled);
     void setSpeedBlurRatio(float ratio);
     /**
@@ -2549,7 +2625,6 @@ private:
     friend class Object;
     friend class CoopSession;
     friend class Store;
-    friend CoopScriptAnalysisCache &coopScriptAnalysisCache(Game &);
     friend std::shared_ptr<CoopSession> startCoopSession(Game &, const CoopLaunch &, std::string &);
     friend class TestGameModule;
     friend class ModuleSnapshotBuilder;
@@ -2732,6 +2807,8 @@ private:
     /** The sound mode the world's sounds were last paused or resumed for. */
     SoundMode _soundMode {SoundMode::Playing};
     int _motionBlurPrograms {0};
+    /** The speed blur is asked for, whether or not it is drawn. */
+    bool _speedBlurWanted {false};
     bool _autoPaused {false};
     PauseReason _pauseReason {PauseReason::Other};
 
@@ -2943,9 +3020,9 @@ private:
     std::shared_ptr<CoopPreparation> _coopPreparation;
     std::shared_ptr<CoopLaunch> _coopPendingLaunch;
     std::shared_ptr<CoopPreparedFiles> _coopPreparedFiles;
-    std::shared_ptr<CoopScriptAnalysisCache> _coopScriptAnalysisCache;
     std::string _coopPreparationError;
     std::chrono::steady_clock::time_point _coopPreparationStarted;
+    std::shared_ptr<CoopScriptAnalysis> _coopScriptAnalysis; // shared: incomplete here
     std::shared_ptr<std::ofstream> _coopRecord;
     double _coopRecordClock {0.0};
     double _coopRecordNext {0.0};
@@ -3106,6 +3183,8 @@ private:
     bool _atStableSavePoint {false};
     SaveOrchestrationSeams _saveSeams;
     graphics::Texture *_lastRenderedSceneOutput {nullptr};
+    /** The finished frame, copied to be drawn again at the chosen gamma. */
+    std::shared_ptr<graphics::Texture> _gammaFrame;
 
     // Services
 
@@ -3251,8 +3330,49 @@ private:
     bool _pazaakDevelopmentLaunch {false};
     bool _pazaakSelectionPersisted {false};
     bool _pazaakSettlementApplied {false};
+    // Pazaak's boxes waiting their turn, and whether one is up or waits
+    // behind a box that put it aside (queuePazaakBox). A box is shown by a
+    // function given the call to make as it closes, which returns false when
+    // the box cannot be shown.
+    std::deque<std::function<bool(std::function<void()>)>> _pazaakBoxes;
+    bool _pazaakBoxShown {false};
+    // While the board opens, its boxes wait.
+    bool _pazaakBoxesHeld {false};
+    // What the pazaak tutorial has shown this match.
+    struct PazaakTutorialProgress {
+        bool sideDeck {false};
+        bool start {false};
+        bool firstDraw {false};
+        bool opponentTurn {false};
+        // Twenty's help, once a set.
+        bool twenty {false};
+        // Whether it was the player's turn at the board's last refresh.
+        bool playerTurn {false};
+    };
+    PazaakTutorialProgress _pazaakTutorial;
+    // Where a group's box sits: beside the board control named, or
+    // mid-screen.
+    struct PazaakHelpPlace {
+        PopupPlacement placement {PopupPlacement::MidScreen};
+        std::string control;
+    };
+    // A run of tutorial pages, in groups: Continue turns to the next page,
+    // Back from a group's second page on turns back, and the last page's
+    // Continue goes on to the next group, or ends the run.
+    struct PazaakHelp {
+        std::vector<std::vector<int>> groups;
+        // Each group's place, mid-screen for a group past the list's end.
+        std::vector<PazaakHelpPlace> places;
+        size_t group {0};
+        // Offered on the run's first page instead of nothing, with its label.
+        int cancelStrRef {-1};
+        std::function<void()> onCancel;
+        std::function<void()> onDone;
+    };
     bool _pazaakShowcaseHands {false};
     float _pazaakOpponentEventElapsed {0.0f};
+    // A paced step was due at the last board frame.
+    bool _pazaakStepWasDue {false};
 
     // Narrow injectable seams used by focused lifecycle tests.
     PazaakSession::HandSelector _pazaakPlayerHandSelector;
@@ -3646,7 +3766,9 @@ private:
     void updateConversationFocus();
     float _dofFrameTime {0.0f};
     void renderGUI();
-    /** Handle an event; true when it was taken. */
+    /** Apply the brightness's gamma to the finished frame; nothing at an exponent of 1. */
+    void renderGamma();
+    /** Handle an event with the mouse buttons as the player has them; true when it was taken. */
     bool handleInput(const input::Event &event);
     void renderFade(const GlobalFade &fade);
     void settleFadeArrival();
@@ -3671,6 +3793,24 @@ private:
         bool developmentLaunch);
     bool startDevelopmentPazaak(std::string opponentName, int maximumWager = 0);
     void finishPazaak(PazaakCompletedResult result);
+    void queuePazaakBox(std::function<bool(std::function<void()>)> box);
+    /** A box another box put aside goes first in the queue, to show again once nothing is over it. */
+    void requeuePazaakBox(std::function<bool(std::function<void()>)> box);
+    void showNextPazaakBox();
+    /**
+     * Queues a run of tutorial pages, the groups in turn, when the tutorial
+     * is on; each group's box sits at its place in \p places, mid-screen past
+     * its end.
+     */
+    void queuePazaakHelp(std::vector<std::vector<int>> groups, std::vector<PazaakHelpPlace> places = {});
+    /** The tutorial introduces the side deck once a match, as it first opens. */
+    void introducePazaakSideDeck();
+    /** Shows page \p page of the run's current group; false when the box cannot be shown. */
+    bool showPazaakHelpPage(const std::shared_ptr<PazaakHelp> &help, size_t page);
+    /** Shows a set's or the match's result; false when it cannot be shown or its set has passed. */
+    bool showPazaakResultBox(int strRef, std::function<void()> closed);
+    /** A result box closed: the tutorial's help for the next set or the match's end, then either. */
+    void followPazaakResult(std::function<void()> closed);
     void releasePazaakFlow(bool restoreOrigin);
     Screen safePazaakOriginScreen() const;
 

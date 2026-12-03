@@ -542,24 +542,21 @@ void Control::renderBorder(const Border &border,
         }
         // A fill that cycles through frames shows the one the GUIs' clock is at.
         const int frame {border.fill ? getCycleFrame(*border.fill, _gui.textureTime()) : 0};
-        // The whole fill is drawn in one blending.
-        const bool additive {border.fill && border.fill->features().blending == Texture::Blending::Additive};
-        _graphicsSvc.context.withBlendMode(additive ? BlendMode::Additive : BlendMode::Normal, [&]() {
-            forEachFillRect(border, size, [&](const Extent &rect) {
-                const glm::ivec2 position {_extent.left + rect.left + offset.x, _extent.top + rect.top + offset.y};
-                if (!border.fill) {
-                    pass.drawQuad(position, {rect.width, rect.height}, fillColor);
-                    return;
-                }
-                pass.drawImage(
-                    *border.fill,
-                    position,
-                    {rect.width, rect.height},
-                    fillColor,
-                    uv,
-                    _sharpenBorderFillAlpha ? ImageAlphaMode::Sharpen : ImageAlphaMode::Default,
-                    frame);
-            });
+        // The fill's pieces take the blending their TXI asks for.
+        forEachFillRect(border, size, [&](const Extent &rect) {
+            const glm::ivec2 position {_extent.left + rect.left + offset.x, _extent.top + rect.top + offset.y};
+            if (!border.fill) {
+                pass.drawQuad(position, {rect.width, rect.height}, fillColor);
+                return;
+            }
+            pass.drawImage(
+                *border.fill,
+                position,
+                {rect.width, rect.height},
+                fillColor,
+                uv,
+                _sharpenBorderFillAlpha ? ImageAlphaMode::Sharpen : ImageAlphaMode::Default,
+                frame);
         });
     }
 }
@@ -1033,6 +1030,13 @@ void Control::setHilightFill(std::string resRef) {
 void Control::setHilightFill(std::shared_ptr<Texture> texture) {
     _hilightFillResRef.clear();
     giveFill(_hilight, std::move(texture), false);
+}
+
+void Control::setHilightFillStyle(Border::FillStyle style) {
+    if (!_hilight) {
+        _hilight = std::make_shared<Border>();
+    }
+    _hilight->fillStyle = style;
 }
 
 void Control::setHilightFillTransform(Border::FillTransform transform) {

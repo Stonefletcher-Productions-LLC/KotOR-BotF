@@ -5051,6 +5051,38 @@ std::shared_ptr<script::ScriptProgram> scriptCalling(Game &game, const std::stri
 
 } // namespace
 
+// The co-op scans of a script are kept per game and forgotten with its module:
+// the same resref names other content in another game (K1 and K2), or once a
+// module is left or the runtime session retires.
+TEST_F(CoopNetTest, script_scans_belong_to_one_game_and_its_module) {
+    const std::string name = "scan_scope";
+    auto opens = scriptCalling(*_game, name, "ShowUpgradeScreen");
+    auto locks = scriptCalling(*_game, name, "SetLocked");
+    auto &scripts = _engine.resourceModule().scripts();
+    EXPECT_CALL(scripts, get(name)).WillRepeatedly(Return(opens));
+    EXPECT_TRUE(coopScriptOpensScreen(*_game, name));
+    EXPECT_EQ(CoopBench::Workbench, coopScriptBench(*_game, name));
+    EXPECT_FALSE(coopScriptChangesStory(*_game, name));
+
+    Game other(GameID::KotOR, std::filesystem::path {}, _engine.options(), _engine.services(), _console);
+    other.initLocalServices();
+    EXPECT_CALL(scripts, get(name)).WillRepeatedly(Return(locks));
+    EXPECT_FALSE(coopScriptOpensScreen(other, name)) << "another game's script of the same name";
+    EXPECT_EQ(CoopBench::None, coopScriptBench(other, name));
+    EXPECT_TRUE(coopScriptChangesStory(other, name));
+    EXPECT_TRUE(coopScriptOpensScreen(*_game, name)) << "the first game keeps its own answer";
+    EXPECT_FALSE(coopScriptChangesStory(*_game, name));
+
+    EXPECT_CALL(scripts, get(name)).WillRepeatedly(Return(opens));
+    EXPECT_FALSE(coopScriptOpensScreen(other, name)) << "kept while the module stays";
+    other.retireActiveModuleRuntime();
+    EXPECT_TRUE(coopScriptOpensScreen(other, name)) << "a module left is scanned again";
+
+    EXPECT_CALL(scripts, get(name)).WillRepeatedly(Return(locks));
+    other.retireRuntimeSession();
+    EXPECT_FALSE(coopScriptOpensScreen(other, name)) << "a retired session is scanned again";
+}
+
 TEST_F(CoopNetTest, workbench_and_lab_placeables_are_bench_uses_where_other_screens_stay_refused) {
     traskJoins();
     auto makeUsable = [&](const std::string &tag, const std::string &onUsed, float x) {
@@ -7848,10 +7880,12 @@ TEST_F(CoopNetTest, script_classifications_belong_to_the_game_and_reset_with_its
     auto scripted = scriptCalling(*_game, name, "ActionStartConversation");
     scripted->add(script::Instruction::newCONSTS("context_tag"));
     scripted->add(script::Instruction::newACTION(_game->routines().getIndexByName("ShowUpgradeScreen"), 0));
+    scripted->add(script::Instruction::newACTION(_game->routines().getIndexByName("StartNewModule"), 0));
     auto empty = std::make_shared<script::ScriptProgram>(name);
     EXPECT_CALL(_engine.resourceModule().scripts(), get(name)).WillRepeatedly(Return(scripted));
     auto verify = [&](Game &game, bool active) {
         EXPECT_EQ(active, coopScriptStartsScene(game, name));
+        EXPECT_EQ(active, coopScriptLeavesModule(game, name));
         EXPECT_EQ(active, coopScriptOpensScreen(game, name));
         EXPECT_EQ(active ? CoopBench::Workbench : CoopBench::None, coopScriptBench(game, name));
         EXPECT_EQ(active, coopScriptNamesTag(game, name, "context_tag"));

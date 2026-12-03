@@ -71,7 +71,7 @@ void ResourceModule::init() {
         _graphics.uniforms(),
         _graphics.statistic());
     _audioClips = std::make_unique<AudioClips>(*_resources, *_auxResources);
-    _movies = std::make_unique<Movies>(_gamePath, _graphics.services(), _audio.mixer());
+    _movies = std::make_unique<Movies>(contentFolders(_gameId, _gamePath, _odysseyRoots, "movies"), _graphics.services(), _audio.mixer());
     _scripts = std::make_unique<Scripts>(*_resources);
     _scripts->setK2Resources(_k2DataResources.get());
     _gffs->setK2Resources(_k2DataResources.get());
@@ -90,7 +90,7 @@ void ResourceModule::init() {
         twoDaSet,
         _odysseyRoots);
 
-    _strings->init(_gamePath);
+    _strings->init(talkTableRoot(_gameId, _gamePath, _odysseyRoots));
     loadLiveTalkTables(*_strings, _odysseyRoots);
     if (_k2DataResources) {
         _strings->loadK2TalkTable(_k2DataPath);

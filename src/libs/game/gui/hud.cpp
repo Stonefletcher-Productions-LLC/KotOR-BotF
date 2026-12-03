@@ -456,6 +456,14 @@ void HUD::onGUILoaded() {
         }
     }
 
+    // TSL's party bars show their art at the bar's size, cut to the value.
+    if (_game.isTSL()) {
+        for (auto &bar : {_controls.PB_VIT1, _controls.PB_VIT2, _controls.PB_VIT3,
+                          _controls.PB_FORCE1, _controls.PB_FORCE2, _controls.PB_FORCE3}) {
+            bar->setRevealsArt(true);
+        }
+    }
+
     // The menu strip and the action queue are icon artwork, magnified on any
     // modern screen, so they get their alpha edge reconstructed.
     for (auto &icon : {_controls.BTN_EQU, _controls.BTN_INV, _controls.BTN_CHAR,
@@ -501,7 +509,7 @@ void HUD::onGUILoaded() {
              _controls.LBL_CMBTMODEMSG, _controls.LBL_CMBTMSGBG, _controls.LBL_COMBATBG3,
              _controls.LBL_DARKSHIFT, _controls.LBL_DEBILATATED1, _controls.LBL_DEBILATATED2,
              _controls.LBL_DEBILATATED3, _controls.LBL_DISABLE1, _controls.LBL_DISABLE2, _controls.LBL_DISABLE3,
-             _controls.LBL_JOURNAL, _controls.LBL_HEALTHBG, _controls.LBL_ITEMRCVD, _controls.LBL_ITEMLOST,
+             _controls.LBL_JOURNAL, _controls.LBL_HEALTHBG, _controls.PB_HEALTH, _controls.LBL_ITEMRCVD, _controls.LBL_ITEMLOST,
              _controls.LBL_LIGHTSHIFT, _controls.LBL_MAP, _controls.LBL_MOULDING1, _controls.LBL_MOULDING3,
              _controls.LBL_NAME, _controls.LBL_NAMEBG, _controls.LBL_PLOTXP, _controls.LBL_STEALTHXP,
              _controls.LBL_ARROW}) {
@@ -685,7 +693,11 @@ void HUD::onGUILoaded() {
     setOnClick(_controls.BTN_CHAR2, [selectMember]() { selectMember(1); });
     setOnClick(_controls.BTN_CHAR3, [selectMember]() { selectMember(2); });
 
-    _select.init(_controls.LBL_ARROW_MARGIN);
+    // The target menu's columns stand as the layout places them.
+    _select.init(_controls.LBL_ARROW_MARGIN,
+                 {SelectionOverlay::ColumnControls {_controls.BTN_TARGET0, _controls.BTN_TARGETUP0, _controls.BTN_TARGETDOWN0, _controls.LBL_TARGET0},
+                  SelectionOverlay::ColumnControls {_controls.BTN_TARGET1, _controls.BTN_TARGETUP1, _controls.BTN_TARGETDOWN1, _controls.LBL_TARGET1},
+                  SelectionOverlay::ColumnControls {_controls.BTN_TARGET2, _controls.BTN_TARGETUP2, _controls.BTN_TARGETDOWN2, _controls.LBL_TARGET2}});
 
     _barkBubble = std::make_unique<BarkBubble>(_game, _services);
     if (isTSL() && _controls.LBL_MAPBORDER) {
@@ -1301,7 +1313,7 @@ void HUD::update(float dt) {
         setVisible(_controls.LBL_CHAR1, true);
         setVisible(_controls.LBL_BACK1, true);
         for (auto [bar, value] : std::initializer_list<std::pair<ProgressBar *, int>> {
-                 {_controls.PB_HEALTH.get(), 65}, {_controls.PB_VIT1.get(), 65}, {_controls.PB_FORCE1.get(), 45}}) {
+                 {_controls.PB_VIT1.get(), 65}, {_controls.PB_FORCE1.get(), 45}}) {
             if (bar) {
                 bar->setVisible(true);
                 bar->setMaxValue(100);
@@ -1403,7 +1415,7 @@ void HUD::render() {
         _areaTransition->render();
     }
     _select.render(_actionBar.isLeaderDown());
-    _actionBar.render(_gui->scale());
+    _actionBar.render();
     _game.floatingText().render();
     renderCoopNameTags();
     renderCoopChat();

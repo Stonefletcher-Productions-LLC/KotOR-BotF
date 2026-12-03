@@ -236,6 +236,26 @@ TEST_F(P3Menus, k2_session_keeps_its_own_seats) {
     EXPECT_FALSE(screen.controlByTag("LBL_TITLE")->isVisible());
 }
 
+// TSL's ShowPartySelectionGUI can forbid cancelling: Back is disabled and
+// Escape passes it over. The next ordinary opening has Back again.
+TEST_F(P3Menus, party_selection_honours_the_scripts_cancel_flag) {
+    Session session(engine, GameID::TSL, HudProfile::Default, false);
+    PartySelection screen(session.game, session.services);
+    screen.init();
+
+    PartySelectionContext forced;
+    forced.openedByScript = true;
+    forced.allowCancel = false;
+    screen.prepare(forced);
+    EXPECT_TRUE(screen.controlByTag("BTN_BACK")->isDisabled());
+    EXPECT_FALSE(screen.activateCancel());
+
+    PartySelectionContext ordinary;
+    EXPECT_TRUE(ordinary.allowCancel);
+    screen.prepare(ordinary);
+    EXPECT_FALSE(screen.controlByTag("BTN_BACK")->isDisabled());
+}
+
 // Item 27: the alignment bar is vertical; its marker was sized from the track
 // height as if horizontal and drew as a bar across the screen.
 TEST_F(P3Menus, vertical_slider_moves_along_its_height) {

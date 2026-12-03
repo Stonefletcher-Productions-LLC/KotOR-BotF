@@ -48,6 +48,7 @@ set(GRAPHICS_HEADERS
     ${GRAPHICS_INCLUDE_DIR}/gputimer.h
     ${GRAPHICS_INCLUDE_DIR}/preset.h
     ${GRAPHICS_INCLUDE_DIR}/grading.h
+    ${GRAPHICS_INCLUDE_DIR}/imagequad.h
     ${GRAPHICS_INCLUDE_DIR}/keyframetrack.h
     ${GRAPHICS_INCLUDE_DIR}/lipanimation.h
     ${GRAPHICS_INCLUDE_DIR}/lumautil.h
@@ -103,6 +104,7 @@ set(GRAPHICS_SOURCES
     ${GRAPHICS_SOURCE_DIR}/preset.cpp
     ${GRAPHICS_SOURCE_DIR}/surfacedetail.cpp
     ${GRAPHICS_SOURCE_DIR}/grading.cpp
+    ${GRAPHICS_SOURCE_DIR}/imagequad.cpp
     ${GRAPHICS_SOURCE_DIR}/lipanimation.cpp
     ${GRAPHICS_SOURCE_DIR}/gamepadevents.cpp
     ${GRAPHICS_SOURCE_DIR}/mesh.cpp

@@ -2797,17 +2797,21 @@ TEST(GUIListScale, should_change_row_density_without_changing_the_list_viewport)
 
     EXPECT_EQ(listBox.extent().width, 200);
     EXPECT_EQ(listBox.extent().height, 240);
-    EXPECT_EQ(listBox.protoItem().extent().width, 160);
+    // The rows are laid out inside the list, the padding in from its left
+    // and top, whatever place the prototype is authored at.
+    EXPECT_EQ(listBox.protoItem().extent().left, 44);
+    EXPECT_EQ(listBox.protoItem().extent().top, 64);
+    EXPECT_EQ(listBox.protoItem().extent().width, 192);
     EXPECT_EQ(listBox.protoItem().extent().height, 20);
     // The 50% row density changes row art and pitch, but text follows the
     // regular GUI layout scale and its own text setting.
     EXPECT_FLOAT_EQ(listBox.protoItem().scale(), 1.5f);
     EXPECT_EQ(listBox.protoItem().border().dimension, 2);
-    listBox.handleMouseMotion(listBox.protoItem().extent().left, 110);
+    listBox.handleMouseMotion(listBox.protoItem().extent().left, 170);
     EXPECT_EQ(listBox.selectedItemIndex(), 4);
 }
 
-TEST(GUIExternalRendererGeometry, should_scale_action_icons_to_their_button_rect) {
+TEST(GUIExternalRendererGeometry, should_fit_action_icons_to_their_icon_control) {
     // The throwing uniform callback captures this test's stack. Do not leave it
     // on the shared engine for later loading/fade presentation to invoke.
     TestEngine engine;
@@ -2820,9 +2824,15 @@ TEST(GUIExternalRendererGeometry, should_scale_action_icons_to_their_button_rect
         engine.services().scene.graphs,
         engine.services().graphics,
         engine.services().resource);
-    button->setExtent({900, 360, 72, 72});
+    button->setExtent({900, 360, 72, 120});
+    auto iconControl = std::make_shared<gui::Button>(
+        *gui,
+        engine.services().scene.graphs,
+        engine.services().graphics,
+        engine.services().resource);
+    iconControl->setExtent({906, 390, 60, 60});
     ActionBar actionBar(game, engine.services());
-    ActionBarTestAccess::addAttackAction(actionBar, button);
+    ActionBarTestAccess::addAttackAction(actionBar, button, iconControl);
     auto icon = std::make_shared<graphics::Texture>("action", graphics::TextureType::TwoDim, graphics::Texture::Properties {});
     ON_CALL(engine.resourceModule().textures(), get(_, _)).WillByDefault(Return(icon));
 
@@ -2835,11 +2845,11 @@ TEST(GUIExternalRendererGeometry, should_scale_action_icons_to_their_button_rect
             throw std::runtime_error("captured action icon geometry");
         }));
 
-    EXPECT_THROW(actionBar.render(1.8f), std::runtime_error);
-    EXPECT_FLOAT_EQ(model[0][0], 46.8f);
-    EXPECT_FLOAT_EQ(model[1][1], 46.8f);
-    EXPECT_FLOAT_EQ(model[3][0], 912.6f);
-    EXPECT_FLOAT_EQ(model[3][1], 372.6f);
+    EXPECT_THROW(actionBar.render(), std::runtime_error);
+    EXPECT_FLOAT_EQ(model[0][0], 60.0f);
+    EXPECT_FLOAT_EQ(model[1][1], 60.0f);
+    EXPECT_FLOAT_EQ(model[3][0], 906.0f);
+    EXPECT_FLOAT_EQ(model[3][1], 390.0f);
 }
 
 TEST(CameraProjection, should_follow_a_resolution_change_after_all_camera_types_load) {
@@ -8651,6 +8661,7 @@ public:
     std::string getSound(int strRef) override { return ""; }
     float getSoundDuration(int strRef) override { return 0.0f; }
     resource::Language language() const override { return resource::Language::English; }
+    std::string getCustomText(int id) override { return ""; }
 };
 
 } // namespace

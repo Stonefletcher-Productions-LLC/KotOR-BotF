@@ -186,7 +186,6 @@ bool CharGenAbilities::accept() {
     if (_points > 0) {
         return false;
     }
-    _charGen.acceptAbilities();
     updateCharacter();
     _charGen.goToNextStep();
     _charGen.openSteps();

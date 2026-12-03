@@ -60,6 +60,7 @@ struct UniformsFeatureFlags {
     static constexpr int cutout = 1 << 19;        /**< a Punch-Through particle: alpha test at surfaceParams.x */
     static constexpr int forceglow = 1 << 20;     /**< under Force Sight the surface glows (forceSightColor) */
     static constexpr int maintexarray = 1 << 21;  /**< the main texture cycles through frames (upstream) */
+    static constexpr int punchthrough = 1 << 22;  /**< a GUI texture's TXI punch-through blending (upstream) */
 };
 
 struct alignas(16) GlobalUniformsLight {
@@ -147,6 +148,7 @@ struct LocalUniforms {
     int padding1[2];
     glm::vec4 forceSightColor; /**< under Force Sight: a glowing surface's glow colour, or the alpha of a grey one */
     glm::vec4 surfaceParams; /**< x: surface-detail strength (0-1), or a cut-out particle's alpha test; yzw: body overlay (FEATURE_SHELL, Material::shell) */
+    glm::vec4 illumination; /**< rgb an object's illumination colour, a 1 when it is on (upstream) */
 
     LocalUniforms() {
         reset();
@@ -176,6 +178,7 @@ struct LocalUniforms {
         padding1[0] = padding1[1] = 0;
         forceSightColor = glm::vec4(0.0f, 0.0f, 0.0f, 1.0f);
         surfaceParams = glm::vec4(0.0f);
+        illumination = glm::vec4(0.0f);
     }
 };
 
@@ -185,6 +188,7 @@ static_assert(offsetof(LocalUniforms, objectLights) == 272, "Locals layout");
 static_assert(offsetof(LocalUniforms, numObjectLights) == 416, "Locals layout");
 static_assert(offsetof(LocalUniforms, forceSightColor) == 432, "Locals layout");
 static_assert(offsetof(LocalUniforms, surfaceParams) == 448, "Locals layout");
+static_assert(offsetof(LocalUniforms, illumination) == 464, "Locals layout");
 
 struct BoneUniforms {
     glm::mat4 bones[kMaxBones] {glm::mat4(1.0f)};

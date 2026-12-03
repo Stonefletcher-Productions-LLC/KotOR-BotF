@@ -32,11 +32,9 @@
 #include "reone/game/gui/sounds.h"
 #include "reone/game/object/item.h"
 #include "reone/game/types.h"
-#include "reone/graphics/context.h"
-#include "reone/graphics/meshregistry.h"
+#include "reone/graphics/imagequad.h"
 #include "reone/graphics/shaderregistry.h"
 #include "reone/graphics/texture.h"
-#include "reone/graphics/uniforms.h"
 #include "reone/resource/provider/textures.h"
 #include "reone/resource/strings.h"
 
@@ -52,6 +50,7 @@ static constexpr uint32_t kForbiddenEquipmentMessage = 38614;
 static constexpr uint32_t kRequiredEquipmentMessage = 38615;
 static constexpr uint32_t kMinimumRangeMessage = 42422;
 static constexpr uint32_t kNoOneToHealMessage = 42498;
+static constexpr uint32_t kPlayerCharacterDownMessage = 47936;
 /** The seconds a rejection message is shown. */
 static constexpr float kRejectionDuration = 5.0f;
 /** The seconds a form, implant-mode or behaviour selection announces itself. */
@@ -75,6 +74,9 @@ void ActionMenuFeedback::reject(PowerUnavailableReason reason, ServicesView &ser
         break;
     case PowerUnavailableReason::NoOneToHeal:
         _message = kNoOneToHealMessage;
+        break;
+    case PowerUnavailableReason::PlayerCharacterDown:
+        _message = kPlayerCharacterDownMessage;
         break;
     case PowerUnavailableReason::InsufficientVitality:
     case PowerUnavailableReason::None:
@@ -213,15 +215,11 @@ void renderContextActionIcon(const ContextAction &action, glm::mat4 transform, b
     if (!texture)
         return;
 
-    services.graphics.context.bindTexture(*texture);
-
-    services.graphics.uniforms.setLocals([transform, enabled](auto &locals) {
-        locals.reset();
-        locals.model = transform;
-        locals.color.a = enabled ? 1.0f : kUnavailableIconOpacity;
-    });
-    services.graphics.context.useProgram(services.graphics.shaderRegistry.get(graphics::ShaderProgramId::mvpIcon));
-    services.graphics.meshRegistry.get(graphics::MeshName::quad).draw(services.graphics.statistic);
+    // An icon whose TXI blends it additively is added onto what lies behind
+    // it, as a control's fill is, so its dark ground does not show.
+    graphics::drawImageQuad(services.graphics, *texture, transform,
+                            glm::vec4(1.0f, 1.0f, 1.0f, enabled ? 1.0f : kUnavailableIconOpacity),
+                            graphics::ShaderProgramId::mvpIcon);
 }
 
 } // namespace game

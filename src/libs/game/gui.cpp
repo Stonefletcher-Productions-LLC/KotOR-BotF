@@ -63,6 +63,8 @@ void GameGUI::hideK2OnlyControls(std::initializer_list<const char *> tags) {
     }
 }
 
+const std::unordered_set<std::string> GameGUI::kNoTitleControls;
+
 void GameGUI::showOnlyNamedControls(
     const std::unordered_set<std::string> &controls,
     const std::unordered_set<std::string> &titleControls) {

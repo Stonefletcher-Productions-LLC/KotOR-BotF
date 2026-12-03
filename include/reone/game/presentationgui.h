@@ -17,7 +17,9 @@
 
 #pragma once
 
+#include <optional>
 #include <string>
+#include <string_view>
 
 #include "reone/audio/source.h"
 #include "reone/graphics/options.h"
@@ -92,6 +94,9 @@ public:
 
     /** The screen comes up with the pointer at \p pointer: its GUI hovers what is under it, as IGUI::hoverOnOpening does. */
     virtual void hoverOnOpening(glm::ivec2 pointer);
+
+    /** Where the named control is drawn on screen; none when the layout lacks it. */
+    std::optional<gui::Control::Extent> screenExtentOf(const std::string &tag) const;
 
     std::shared_ptr<gui::Control> k2InGameTitleControl() const { return _k2InGameTitleControl; }
 
@@ -202,6 +207,15 @@ protected:
     void turnK1PartyArrowRight();
 
     virtual void configureControls() {}
+    /**
+     * The hilight of a control of \p gui that takes the keyboard on hover follows the keyboard, and
+     * the controls of the tags never take the keyboard as the pointer comes
+     * onto them: they are hilighted only while the pointer is on them.
+     */
+    static void followKeyboard(gui::IGUI &gui, std::initializer_list<std::string_view> noKeyboardOnHover);
+    /** Plays the sound of an entry gaining focus. */
+    void playEnterSound();
+
     void onClick(const std::string &control) override;
     void onSelectionChanged(const std::string &control, bool selected) override;
     /** Entering a control, or a list's row, plays the enter sound. */

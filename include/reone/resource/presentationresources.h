@@ -108,9 +108,14 @@ public:
 
     Resource get(const ResourceId &id) override;
     std::optional<Resource> find(const ResourceId &id) override;
-    std::optional<Resource> findExcludingOwners(
-        const ResourceId &id,
-        const std::set<ResourceOwner> &excludedOwners) override;
+    /**
+     * A detached presentation set over the same main sources (upstream #609).
+     * The main sources are borrowed, so their outgoing module is not left out;
+     * no module is prepared through this facade.
+     */
+    std::unique_ptr<IResources> detached(const std::set<ResourceOwner> &excludedOwners) const override {
+        return std::make_unique<LayeredPresentationResources>(_primary->detached(excludedOwners), _fallback, _types);
+    }
 
     // The source lookups (upstream #518), in find's order: the presentation
     // set first for its types, then the main sources.

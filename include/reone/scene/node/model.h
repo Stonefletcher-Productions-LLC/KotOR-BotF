@@ -185,6 +185,10 @@ public:
     ModelUsage usage() const { return _usage; }
     float drawDistance() const { return _drawDistance; }
 
+    /**
+     * Shows \p model in place of the current one. A look-at carries over
+     * when the new model has its bone and ends otherwise.
+     */
     void setModel(std::shared_ptr<graphics::Model> model);
     void setDrawDistance(float distance) { _drawDistance = distance; }
     void setMainTexture(std::shared_ptr<graphics::Texture> texture);
@@ -320,16 +324,17 @@ public:
 
     /**
      * Turn the named bone toward a world point, within the horizontal and
-     * vertical arcs (degrees), closing a quarter-second of the gap each frame.
-     * False when this model has no such bone. The look ends if setModel swaps
-     * in a model without the bone.
+     * vertical arcs (degrees), easing toward it over a quarter-second time
+     * constant. False when this model has no such bone. The look ends if
+     * setModel swaps in a model without the bone.
      */
     bool beginLookAt(const std::string &bone, float arcH, float arcV);
+    /** Whether a look-at runs, one returning to rest not counted. */
+    bool isLookingAt() const { return _lookAt && !_lookAt->returning; }
     /** Moves the world point a running look-at turns toward. */
     void setLookAtPoint(const glm::vec3 &point);
     /** Return the bone to rest over a quarter second. */
     void endLookAt();
-    bool isLookingAt() const { return _lookAt.has_value() && !_lookAt->returning; }
 
     // END Head look-at
 
@@ -341,6 +346,13 @@ public:
      */
     void setHiliteColor(std::optional<glm::vec3> color) { _hiliteColor = color; }
     const std::optional<glm::vec3> &hiliteColor() const { return _hiliteColor; }
+
+    /**
+     * The model's own illumination colour: its lighting moves by twice the
+     * colour less one. Attachments keep theirs.
+     */
+    void setIllumination(std::optional<glm::vec3> color) { _illumination = std::move(color); }
+    const std::optional<glm::vec3> &illumination() const { return _illumination; }
 
     /** Sets how the model looks under Force Sight and, for a glowing model, its glow colour. */
     void setForceSightStyle(ForceSightStyle style, glm::vec4 glowColor = glm::vec4 {0.0f}) {
@@ -388,6 +400,7 @@ private:
 
     float _fadeAlpha {1.0f};
     std::optional<glm::vec3> _hiliteColor;
+    std::optional<glm::vec3> _illumination;
     ForceSightStyle _forceSightStyle {ForceSightStyle::Grey};
     glm::vec4 _forceGlowColor {0.0f};
     std::shared_ptr<graphics::Texture> _bumpedOutShellTexture;
