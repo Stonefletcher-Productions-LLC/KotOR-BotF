@@ -6,7 +6,7 @@
   "baselineAccepted": false,
   "acceptedRevision": null,
   "acceptedManifest": null,
-  "evidenceUpdatedAt": "2026-12-03T21:37:54.712Z",
+  "evidenceUpdatedAt": "2026-12-03T22:51:14.750Z",
   "summary": "Paired co-op passed a scoped Taris hideout playtest on two Windows PCs. The early Endar Spire opening passed through Starboard, and two PCs passed the earned Dantooine courtyard-to-Hawk replay, save/reload and departure. Full campaign and mod validation, cross-household internet play, and installer acceptance are pending.",
   "gates": [
     {
@@ -107,10 +107,10 @@
       "detail": "On c36b773f9, a two-PC replay from copied genuine save 38 resumed the Enclave door path on the second click and walked through the threshold. The guest voted ready to board, watched the authored Hawk banter and regained control of Canderous. The party preserved its assignment through save/reload, departure and guest reconnect. The original collider cause remains unknown."
     },
     {
-      "title": "Four-character mode verified in the Taris hideout draft",
+      "title": "Paired co-op passed the two-PC Taris hideout scenario",
       "issue": 8,
       "state": "verified",
-      "detail": "Draft PR #61 on the older v0.5.2 baseline passed a two-PC hideout scenario covering guest character creation, companion selection, switching, loot and credit ownership, shared pause and reconnect. The trial merge conflicted with current main. Porting and repeat campaign validation are pending."
+      "detail": "The protocol 22 KotOR I test verified guest character creation, companion selection, independent pair switching, shared loot and credits, tactical pause and reconnect. The playtest used a diagnostic hideout checkpoint and headless GUI input. See PR #61 for the test record."
     },
     {
       "title": "Peer invitations and dual-route fallback verified in controlled tests",
@@ -1046,6 +1046,72 @@
       "updatedAt": "2026-12-03T21:09:29Z",
       "closedAt": null,
       "checklist": null
+    }
+  ],
+  "pairedGates": [
+    {
+      "id": "paired-roster",
+      "name": "Four-character party and ownership",
+      "state": "verified",
+      "issues": [
+        8,
+        26,
+        27
+      ],
+      "detail": "On two Windows PCs running KotOR I over direct IPv4 LAN, the guest created a character and selected Carth through the Taris hideout companion picker. The host and guest each switched between their own characters with Tab."
+    },
+    {
+      "id": "paired-inventory",
+      "name": "Loot, credits and tactical pause",
+      "state": "verified",
+      "issues": [
+        27,
+        29
+      ],
+      "detail": "Both guest characters shared loot and 25 credits while the host wallet stayed unchanged. Tab kept the active character steady while the loot screen was open. Tactical pause and resume synchronized across both PCs."
+    },
+    {
+      "id": "paired-reconnect",
+      "name": "Reconnect and assignment persistence",
+      "state": "test-pending",
+      "issues": [
+        28,
+        29
+      ],
+      "detail": "The guest rejoined after a simulated disconnect with Carth available. Full save/reload, party changes and story-driven reassignment still need paired-mode playtests."
+    },
+    {
+      "id": "paired-campaign",
+      "name": "Complete paired campaign",
+      "state": "not-tested",
+      "issues": [
+        7,
+        29,
+        38
+      ],
+      "detail": "The scoped test used a diagnostic Taris hideout checkpoint and headless GUI input. A natural KotOR I campaign from the opening through the finale, including play between households, is still pending. KotOR II remains unverified."
+    }
+  ],
+  "threePlayerGates": [
+    {
+      "name": "Companion assignments through saves and hub visits",
+      "state": "test-pending",
+      "issues": [
+        25,
+        28,
+        35
+      ],
+      "detail": "A three-player session on two PCs kept assignments through an Ebon Hawk save and reload. Natural forced-party and hub transitions still need coverage with three physical peers."
+    },
+    {
+      "name": "Complete three-player campaign",
+      "state": "not-tested",
+      "issues": [
+        7,
+        25,
+        29
+      ],
+      "detail": "The full KotOR I campaign with three players on three physical PCs remains pending, including story-controlled party changes and later campaign areas."
     }
   ]
 }

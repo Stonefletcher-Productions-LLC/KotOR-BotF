@@ -27,7 +27,7 @@ export function renderStatusMap(snapshot) {
   const text = (x,y,value,size=20,color='#b7c9df',weight=400) => {svg += `<text x="${x}" y="${y}" font-size="${size}" fill="${color}" font-weight="${weight}">${escape(value)}</text>`;};
   text(40,49,'BONDS OF THE FORCE',18,'#8be4d2',700);
   text(40,86,'Two players, four characters',30,'#f2f6fc',700);
-  text(40,116,'Draft playtest · Taris hideout passed on two PCs',20,'#f7ce7c',600);
+  text(40,116,'Taris hideout playtest passed on two PCs',20,'#f7ce7c',600);
   text(40,146,accepted ? 'Campaign baseline accepted' : 'Campaign baseline validation ongoing',18);
   groups.forEach(([key,label,color], index) => {
     const x=28+(index%2)*278, y=164+Math.floor(index/2)*51;

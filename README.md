@@ -2,7 +2,7 @@
 
 **Two players, four characters.** Play *Star Wars: Knights of the Old Republic* together. The host plays the protagonist, the guest creates their own character, and each player controls one recruited companion. Press **Tab** to switch within your pair.
 
-**Windows development alpha.** Paired co-op passed a scoped Taris hideout playtest on two Windows PCs. Full-campaign validation is pending. [Paired co-op draft](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/pull/61)
+**Windows development alpha.** Paired co-op passed a scoped Taris hideout playtest on two Windows PCs. Full-campaign validation is pending. [Paired co-op playtest](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/pull/61)
 
 ![Three travelers meet beside a freighter on an orbital dock overlooking a blue planet. Original cover illustration.](docs/assets/orbital-dock.png)
 
@@ -10,11 +10,10 @@
 
 ## Who plays whom?
 
-![Party layouts. Today: the host plays the protagonist and up to two guests play one recruited companion each. Four-character test branch: each player controls their character and one companion.](docs/assets/party-lineup.svg)
+- **Host Co-op** starts a paired campaign. Each player controls their main character and one recruited companion when both companions are available. Items and credits are shared within each pair. [Two-player roadmap](docs/tracker/ROADMAPS.md#two-players-four-characters)
+- **Host Three-Player** lets up to two guests control recruited companions. Guests can spectate before recruitment or during forced solo scenes. [Three-player roadmap](docs/tracker/ROADMAPS.md#three-players-three-characters)
 
-**Today**, you can host with one or two friends. Each guest controls one available party companion. Before recruitment or during a forced solo scene, a guest can watch until a companion becomes available. The host chooses the story replies and keeps the campaign save.
-
-**Two players with four characters** is implemented on a separate test branch. Each player controls their character and one companion and can switch within the pair. The Taris hideout scenario passed on two Windows PCs. The port to the current engine passed a scoped two-PC Windows hideout test. Wider campaign testing is pending. On the draft build, select **Host Co-op** for paired play or **Host Three-Player** for the standard campaign. Press **Tab** to switch within your pair. [Four-character test build](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/pull/61)
+The host chooses story replies and keeps the campaign save.
 
 **Aboard the Ebon Hawk and in the Taris hideout**, guests can keep playing their companions during ordinary visits. If the host speaks to a guest's companion, the guest spectates until the conversation ends. In a three-player test across two PCs, the party also kept its assignments through a shipboard save and reload.
 
@@ -49,7 +48,7 @@ Captured in the Windows development build of Bonds of the Force with the KOTOR C
 ## Start a campaign test
 
 1. **Match your installs.** Each player needs a PC copy of KotOR 1, the same community mods and options, and the same Bonds of the Force build. The Windows installer is nearing completion. Use a matching test build or [build from source](docs/BUILDING.md).
-2. **Host a campaign.** Open **Co-op ? Host campaign**, let file verification finish, then start a game or load a copied save. The host keeps the save and makes story choices.
+2. **Host a campaign.** Open **Co-op**, select **Host Co-op** or **Host Three-Player**, let file verification finish, then start a game or load a copied save. The host keeps the save and makes story choices.
 3. **Invite a friend on the same network.** Choose **Invite players ? Copy direct invite**. Your friend pastes it into **Join by invite**. Approve the guest on the host. For a quick movement test, load a save with a recruited companion in the active party.
 
 **Playing from different homes.** Choose **Internet invite** to try automatic router mapping, or **Tailscale invite** if both PCs have Tailscale access. One internet invite can include IPv6 and a mapped IPv4 route when both are available. Players host their own games. Open **Connection help** for setup and troubleshooting. A campaign playtest between separate households is still pending. [Playtest guide](docs/PLAYTEST.md) ? [Internet play milestone](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/38)
@@ -58,9 +57,11 @@ Captured in the Windows development build of Bonds of the Force with the KOTOR C
 
 ## Current development and progress
 
-[![Two players, four characters. Draft playtest status, campaign validation gates, and GitHub issue counts.](docs/assets/coop-status.svg)](docs/assets/coop-status.svg)
+[![Two players, four characters. Playtest status, campaign validation gates, and GitHub issue counts.](docs/assets/coop-status.svg)](docs/assets/coop-status.svg)
 
-**[Open the tracker downloads](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/actions/workflows/project-tracker.yml)**. Open the newest successful run, download **coop-progress-tracker** while signed in, then extract and open **index.html**. For the live work queue, see the [campaign roadmap](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/1). GitHub Actions refreshes the card after tracked issue changes and checks for updates daily.
+**[Read both roadmaps, playtest evidence, and issue status](docs/tracker/ROADMAPS.md)** on GitHub.
+
+**[Open the interactive tracker downloads](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/actions/workflows/project-tracker.yml)**. Open the newest successful run, download **coop-progress-tracker** while signed in, then extract and open **index.html**. For the live work queue, see the [campaign roadmap](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/1). GitHub Actions refreshes the roadmaps and card after tracked issue changes and checks for updates daily.
 
 A fresh Endar Spire co-op test on one PC verified Trask's recruitment, guest control, and the transition to the Starboard Section. The remaining route through the escape pod to the Taris apartment still needs a complete co-op test. [Campaign validation](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/7)
 

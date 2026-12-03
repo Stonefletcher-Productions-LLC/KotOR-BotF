@@ -13,6 +13,11 @@ on:
       - 'docs/dev/coop-baseline-validation.md'
       - 'docs/dev/mod-compatibility.md'
       - '.github/workflows/project-tracker.yml'
+  pull_request:
+    paths:
+      - 'README.md'
+      - 'docs/tracker/**'
+      - '.github/workflows/project-tracker.yml'
   issues:
     types: [opened, edited, closed, reopened, labeled, unlabeled, assigned, unassigned, milestoned, demilestoned]
 
@@ -46,6 +51,7 @@ jobs:
           path: |
             ${{ runner.temp }}/coop-tracker/index.html
             ${{ runner.temp }}/coop-tracker/coop-status.svg
+            ${{ runner.temp }}/coop-tracker/ROADMAPS.md
           if-no-files-found: error
           retention-days: 30
 
@@ -63,15 +69,15 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Refresh the README image from current issues
+      - name: Refresh the public tracker from current issues
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           node docs/tracker/build.mjs --refresh-snapshot --write-status
           node docs/tracker/test.mjs
-          git add -- docs/tracker/snapshot.json docs/assets/coop-status.svg
+          git add -- docs/tracker/ROADMAPS.md docs/tracker/snapshot.json docs/assets/coop-status.svg
           git diff --cached --quiet && exit 0
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git commit -m 'Refresh campaign progress image'
+          git commit -m 'Refresh co-op progress tracker'
           git push origin HEAD:main
