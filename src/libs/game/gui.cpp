@@ -32,6 +32,8 @@
 #include "reone/scene/node/model.h"
 #include "reone/scene/types.h"
 
+#include <algorithm>
+
 using namespace reone::scene;
 
 namespace reone::game {
@@ -52,6 +54,20 @@ static constexpr int kViewAlignmentStep = 5;
 
 // A creature view hangs its creature from this light model.
 static constexpr char kViewLightModel[] = "charrec_light";
+
+// Bonds: both games name the light model's alignment poses evil, align1 at 5
+// up to align19 at 95, and good at 100; each covers the five points from its
+// step.
+std::string viewAlignmentAnimation(int goodEvil) {
+    const int band = std::clamp(goodEvil, kMinGoodEvil, kMaxGoodEvil) / kViewAlignmentStep;
+    if (band == 0) {
+        return "evil";
+    }
+    if (band == kMaxGoodEvil / kViewAlignmentStep) {
+        return "good";
+    }
+    return "align" + std::to_string(band);
+}
 
 GameGUI::GameGUI(Game &game, ServicesView &services) :
     GameGUI(game, services, PresentationFamily::Menu) {
@@ -149,14 +165,7 @@ void GameGUI::poseView(ModelSceneNode &light, ModelSceneNode &creature, int good
         creature.playAnimation(creatureAnimation, nullptr,
                                AnimationProperties::fromFlags(AnimationFlags::loop | AnimationFlags::propagate));
     }
-    std::string lightAnimation;
-    if (goodEvil == kMaxGoodEvil) {
-        lightAnimation = "good";
-    } else if (goodEvil == kMinGoodEvil) {
-        lightAnimation = "evil";
-    } else {
-        lightAnimation = "align" + std::to_string(goodEvil / kViewAlignmentStep + 1);
-    }
+    std::string lightAnimation = viewAlignmentAnimation(goodEvil);
     // Without that step the light plays the pose of the creature's side; a
     // droid's own pose is not one the light model has.
     if (!light.model().getAnimation(lightAnimation)) {

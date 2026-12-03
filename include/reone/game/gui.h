@@ -45,6 +45,14 @@ namespace reone::game {
 class Creature;
 class Game;
 
+/**
+ * The name of the animation a creature view's light model plays for the
+ * good/evil \p goodEvil: good at 100, evil at 0 and below, and between them
+ * the alignment step of every five (align1 at 5, align19 at 95), as both
+ * games' charrec_light poses are named.
+ */
+std::string viewAlignmentAnimation(int goodEvil);
+
 /** Strong gameplay facade for existing screen constructors and subclasses. */
 class GameGUI : public PresentationGUI {
 public:
