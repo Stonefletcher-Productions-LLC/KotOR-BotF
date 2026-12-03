@@ -33,6 +33,8 @@ Our recorded setup has **200 installation steps**, including patches and optiona
 
 **Playing from different homes.** Direct IP can work when the host's UDP port is reachable from the internet. The optional join-code service can connect peers directly or relay traffic when a direct route fails. Players need a configured service for codes. The Windows transport has passed controlled direct and relay tests. A campaign session across two independent internet connections is still an open release check. [Internet play milestone](https://github.com/stonefletcher/KotOR-BotF/issues/38)
 
+**Join-code playtest packages.** When you receive a Windows playtest package with a configured service, run its launcher, select your KotOR install, then use **Host campaign** or **Join by code**. The host shares the code from the Co-op screen. Guests paste it and select **Connect**. Maintainers can build this ZIP from the Windows release workflow by supplying the test service address. [Join-code guide](doc/coop.md)
+
 If a join fails, first check that the host has finished preparing, then compare engine builds and mod choices. For a bug report, include the area, active party, who hosted, and what each player saw. [Report a problem](https://github.com/stonefletcher/KotOR-BotF/issues/new?template=bug_report.md)
 
 ## Current development and progress
