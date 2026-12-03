@@ -217,3 +217,17 @@ roles, exact command sequence, expected versus actual assertions, terminal outco
 linked bug numbers and final original-save verification. Separate diagnostic
 teleports/forced quest changes from playable progression. A missing receipt is
 untested, even if a scenario appeared to work interactively.
+
+## Windows LAN playtest
+
+The private playtest package uses engine da6c2409a and launcher dc55ccd12.
+Extract it on each PC and open Play KotOR Co-op.cmd. Select matching KotOR
+installs and mods. Start or load a campaign as host, then share the host's
+LAN IP address. Guests enter that address in the launcher. The game uses
+UDP 27015 by default.
+
+The packaged engine joined over Ethernet from SF-NODE-01 and accepted
+Canderous movement. Both peers bound all 46 replicas without snapshot
+drops or protocol violations. The guest joined after 541 seconds cold
+while the full native suite ran concurrently, then 6 seconds warm.
+The node suite passed 4,145 tests, with 12 skipped and no failures.
