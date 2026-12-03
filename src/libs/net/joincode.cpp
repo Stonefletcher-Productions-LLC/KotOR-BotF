@@ -118,11 +118,9 @@ bool hasPeerInvitePrefix(std::string_view text) {
     });
 }
 
-std::string peerInviteAddress(std::string_view text) {
-    if (!hasPeerInvitePrefix(text)) {
-        return {};
-    }
-    text.remove_prefix(5);
+namespace {
+
+std::string parsePeerEndpoint(std::string_view text) {
     std::string host;
     uint16_t port;
     if (!looksLikeAddress(text) || text.find('/') != std::string_view::npos || !parseServiceAddress(text, host, port)) {
@@ -139,6 +137,28 @@ std::string peerInviteAddress(std::string_view text) {
     return {};
 }
 
+} // namespace
+
+std::vector<std::string> peerInviteAddresses(std::string_view text) {
+    if (!hasPeerInvitePrefix(text)) {
+        return {};
+    }
+    text.remove_prefix(5);
+    const auto separator = text.find(',');
+    auto first = parsePeerEndpoint(text.substr(0, separator));
+    if (first.empty()) return {};
+    if (separator == std::string_view::npos) return {std::move(first)};
+    auto second = parsePeerEndpoint(text.substr(separator + 1));
+    if (second.empty() || (first.front() == '[') == (second.front() == '[')) return {};
+    return {std::move(first), std::move(second)};
+}
+
+std::string combinePeerInvites(const std::string &ipv6, const std::string &mappedIpv4) {
+    if (ipv6.empty()) return mappedIpv4;
+    if (mappedIpv4.empty()) return ipv6;
+    return ipv6 + "," + mappedIpv4.substr(5);
+}
+
 namespace {
 
 void addPeerInvite(PeerInvites &invites, bool &hasGlobalAddress, const sockaddr *address, uint16_t port, bool overlayInterface) {
@@ -147,8 +167,10 @@ void addPeerInvite(PeerInvites &invites, bool &hasGlobalAddress, const sockaddr 
         const auto &ip = reinterpret_cast<const sockaddr_in6 *>(address)->sin6_addr;
         // Only advertise globally scoped IPv6. Link-local addresses need a zone
         // on the guest and cannot be used across networks.
-        if ((ip.s6_addr[0] & 0xe0) == 0x20 && !hasGlobalAddress && inet_ntop(AF_INET6, &ip, buffer, sizeof(buffer))) {
-            invites.direct = "BOTF-[" + std::string(buffer) + "]:" + std::to_string(port);
+        if (!overlayInterface && (ip.s6_addr[0] & 0xe0) == 0x20 && invites.globalIpv6.empty() &&
+            inet_ntop(AF_INET6, &ip, buffer, sizeof(buffer))) {
+            invites.globalIpv6 = "BOTF-[" + std::string(buffer) + "]:" + std::to_string(port);
+            invites.direct = invites.globalIpv6;
             hasGlobalAddress = true;
         }
         return;

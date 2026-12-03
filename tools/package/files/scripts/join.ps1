@@ -3,7 +3,7 @@ param([string]$Code)
 . (Join-Path $PSScriptRoot "common.ps1")
 Test-Setup
 if (-not $Code) { $Code = Read-Host "BoTF invite, host address or join code" }
-$Code = ($Code -replace '[^A-Za-z0-9\-\.:\[\]]', '').Trim()
+$Code = ($Code -replace '[^A-Za-z0-9,\-\.:\[\]]', '').Trim()
 $record = Get-RecordPath "join"
 if ($Code) {
     Write-Host "Joining $Code ..."

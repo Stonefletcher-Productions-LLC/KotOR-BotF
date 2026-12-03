@@ -64,6 +64,7 @@ void Game::setCoopSession(std::shared_ptr<CoopSession> session) {
         _coopPortMapping->stop();
     }
     _coopHostPort = 0;
+    _coopInternetIpv6.clear();
     _coop = std::move(session);
     if (_coop && _coop->isHost()) {
         // Hosting can start after a save/module has already loaded.
@@ -201,12 +202,12 @@ bool Game::startCoopJoin(const std::string &codeOrAddress, std::string &error) {
     launch.role = CoopRole::Client;
     launch.port = 0;
     launch.mode.clear(); // a joiner from the Co-op screen plays the host's mode
-    auto inviteAddress = net::peerInviteAddress(codeOrAddress);
-    if (!inviteAddress.empty()) {
-        launch.address = std::move(inviteAddress);
-    } else if (net::hasPeerInvitePrefix(codeOrAddress)) {
-        error = "The invite is invalid. Ask the host to copy it again.";
-        return false;
+    if (net::hasPeerInvitePrefix(codeOrAddress)) {
+        if (net::peerInviteAddresses(codeOrAddress).empty()) {
+            error = "The invite is invalid. Ask the host to copy it again.";
+            return false;
+        }
+        launch.address = codeOrAddress;
     } else if (net::looksLikeAddress(codeOrAddress)) {
         launch.address = codeOrAddress;
     } else {
@@ -377,6 +378,7 @@ void Game::endCoopSession() {
         _coopPortMapping->stop();
     }
     _coopHostPort = 0;
+    _coopInternetIpv6.clear();
     _coop->removePairedGuests();
     _coop.reset();
     info("Co-op: session closed");
@@ -393,15 +395,23 @@ void Game::requestInternetInvite() {
     if (!_coopPortMapping) {
         _coopPortMapping = std::make_shared<net::PortMapping>();
     }
+    _coopInternetIpv6 = net::localPeerInvites(_coopHostPort).globalIpv6;
     _coopPortMapping->start(_coopHostPort);
 }
 
 std::string Game::internetInvite() const {
-    return _coopPortMapping ? _coopPortMapping->invite() : std::string();
+    if (!_coopHostPort || !_coopPortMapping || _coopPortMapping->discovering()) {
+        return {};
+    }
+    return net::combinePeerInvites(_coopInternetIpv6, _coopPortMapping->invite());
 }
 
 std::string Game::internetInviteStatus() const {
-    return _coopPortMapping ? _coopPortMapping->status() : std::string();
+    if (!_coopPortMapping) return {};
+    if (!_coopInternetIpv6.empty() && !internetInvite().empty() && _coopPortMapping->invite().empty()) {
+        return "IPv6 invite ready. If your friend cannot connect, try a Tailscale invite.";
+    }
+    return _coopPortMapping->status();
 }
 
 void Game::tickCoopClient(float dt) {
@@ -1304,7 +1314,9 @@ std::shared_ptr<CoopSession> startCoopSession(Game &game, const CoopLaunch &laun
 
     if (launch.role == CoopRole::Client && !game.options().game.configurationPath.empty()) {
         config.rejoinStore = game.options().game.configurationPath.parent_path() / "coop_rejoin.json";
-        config.sessionKey = !launch.code.empty() ? "code:" + launch.code : "addr:" + launch.address;
+        const auto inviteAddresses = net::peerInviteAddresses(launch.address);
+        const auto &address = inviteAddresses.size() == 1 ? inviteAddresses.front() : launch.address;
+        config.sessionKey = !launch.code.empty() ? "code:" + launch.code : "addr:" + address;
     }
     config.askToJoin = launch.askToJoin < 0 ? !game.options().graphics.headless : launch.askToJoin == 1;
     if (config.dedicated) {

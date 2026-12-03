@@ -26,13 +26,13 @@ namespace game {
 
 namespace {
 
-// An invite can contain a bracketed IPv6 address.
-constexpr size_t kMaxEntry = 64;
+// An internet invite can contain both a bracketed IPv6 and a mapped IPv4 endpoint.
+constexpr size_t kMaxEntry = 96;
 
 std::string sanitizeEntry(std::string_view text) {
     std::string out;
     for (char c : text) {
-        if (std::isalnum(static_cast<unsigned char>(c)) || c == '-' || c == ':' || c == '.' || c == '[' || c == ']') {
+        if (std::isalnum(static_cast<unsigned char>(c)) || c == '-' || c == ':' || c == '.' || c == '[' || c == ']' || c == ',') {
             out.push_back(static_cast<char>(std::toupper(static_cast<unsigned char>(c))));
         }
         if (out.size() >= kMaxEntry) {
@@ -283,8 +283,8 @@ void CoopMenu::refresh() {
             "The host starts or loads the campaign and keeps the save. Choose Host Co-op or Host Three-Player, then Invite players. "
             "For friends on the same home network, choose Copy direct invite. Send it to them to paste into Join by invite. "
             "When asked, accept your friend's request on the host. Guests can watch until a companion is available.",
-            "Choose Internet invite to let BoTF ask a compatible router to open a temporary UDP port. "
-            "If it works, the invite is copied. If it fails or your friend still cannot connect, use Tailscale. "
+            "Choose Internet invite for friends in another home. It uses your public IPv6 address and asks a compatible router to open a temporary UDP port. "
+            "If both are available, your friend's game tries both automatically. If they still cannot connect, use Tailscale. "
             "For manual setup, forward the game's UDP port (27015 by default) to the host PC's local IP in the router settings. Send your public IP and port "
             "to your friend, for example 203.0.113.27:27015. Only forward the game port. If the ISP does not give you a reachable "
             "public address, use Tailscale. The guest does not need to forward a port.",
@@ -320,7 +320,7 @@ void CoopMenu::refresh() {
                 {"Connection help", [this]() { openHelp(); }}
             }, "Back");
             std::string text = "Direct invite: use it on the same network or when your address is reachable.\n\n"
-                               "Internet invite: try automatic router setup for friends in another home.\n\n"
+                               "Internet invite: try IPv6 and automatic router setup for friends in another home.\n\n"
                                "Tailscale invite: use it after both PCs are connected in Tailscale.";
             const auto status = _game.internetInviteStatus();
             if (!status.empty()) {

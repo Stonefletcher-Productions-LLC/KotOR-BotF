@@ -3025,6 +3025,7 @@ private:
     // Co-op (coopgame.cpp)
     std::shared_ptr<CoopSession> _coop;
     std::shared_ptr<net::PortMapping> _coopPortMapping;
+    std::string _coopInternetIpv6;
     uint16_t _coopHostPort {0};
     std::shared_ptr<CoopLaunch> _coopDefaults; // shared: CoopLaunch is incomplete here
     std::shared_ptr<CoopPreparation> _coopPreparation;

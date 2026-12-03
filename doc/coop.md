@@ -40,7 +40,7 @@ Keep the host running throughout the session. If a guest cannot connect, check t
 
 A direct invite contains the host's IP address and UDP port. It prefers an internet-routable address when the host has one. A local address works on the same network. If your friend cannot reach the direct address, connect both computers in Tailscale and use **Tailscale invite** on the host. The guest pastes it in the same join box. This does not require router changes. Share invites only with the people you want to play with.
 
-To try automatic router setup, start or load the campaign and open **Options ? Co-op ? Invite players ? Internet invite**. The game asks a compatible UPnP IGD v2 router for a temporary UDP mapping and copies the internet invite when the router confirms it. BoTF renews the lease while the host plays and removes its mapping when hosting stops. If the router cannot supply a mapping or has no public IPv4 address, use the Tailscale invite. Windows may still ask you to allow the game through its local firewall.
+To try automatic router setup, start or load the campaign and open **Options ? Co-op ? Invite players ? Internet invite**. The game asks a compatible UPnP IGD v2 router for a temporary UDP mapping and combines it with the host?s public IPv6 address when both are available. The guest starts with IPv6 and tries IPv4 if needed. Either address can also work on its own. BoTF renews the lease while the host plays and removes its mapping when hosting stops. If neither route connects, use the Tailscale invite. Windows may still ask you to allow the game through its local firewall.
 
 Open **Connection help** in the Co-op menu for the in-game steps on inviting, router setup, Tailscale and connection errors.
 
