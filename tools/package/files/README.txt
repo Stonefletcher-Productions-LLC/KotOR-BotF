@@ -1,4 +1,4 @@
-KotOR co-op test build
+KotOR: Bonds of the Force playtest
 ======================
 
 This folder holds the game engine only. It contains no game files: it

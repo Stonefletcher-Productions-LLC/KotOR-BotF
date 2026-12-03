@@ -32,7 +32,7 @@ function Ask-Folder([string]$Which, [bool]$Optional = $false) {
     }
 }
 
-Write-Host "KotOR co-op test build: setup" -ForegroundColor Cyan
+Write-Host "KotOR: Bonds of the Force playtest: setup" -ForegroundColor Cyan
 $cfg = Read-Config $Config
 $cfg["game"] = Ask-Folder "k1"
 # KotOR II is optional: without it the game plays KotOR 1 with the KotOR HUD.

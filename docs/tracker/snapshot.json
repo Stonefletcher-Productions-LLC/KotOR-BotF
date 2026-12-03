@@ -1,25 +1,25 @@
 {
   "schemaVersion": 1,
   "repository": "stonefletcher/KotOR-BotF",
-  "generatedAt": "2026-12-03T15:48:44.178Z",
+  "generatedAt": "2026-12-03T16:04:56.142Z",
   "source": "Authenticated GitHub snapshot",
   "baselineAccepted": false,
   "acceptedRevision": null,
   "acceptedManifest": null,
   "evidenceUpdatedAt": "2026-12-03T00:55:00.000Z",
-  "summary": "Baseline validation covers three humans controlling the protagonist and two real companions. An isolated McChaffeeFAF/reone (4b0f05cf, p21) migration trial built cleanly, passed 4,143 local native tests on c36b773f9 and earlier SF-NODE-01 checks, fixed a modded K1 UI crash, and cleared the #41 courtyard rubble stall in local two-process testing. The p21 candidate joined over physical LAN on cold and warm launches. The earned Hawk banter sequence also passed over Ethernet. Full campaign, mod compatibility, internet play and three physical peers remain open. Four-character play is deferred.",
+  "summary": "The combined migration passed Windows native tests on both PCs and a physical Ethernet replay from the earned Star Map through Hawk banter, save/reload and departure. Opening recruitment and transition passed on SF-NODE-01. Complete campaign, full mod coverage and internet play remain open. Four-character play is deferred until baseline acceptance.",
   "gates": [
     {
       "id": "tutorial",
       "name": "Opening progression",
-      "state": "test-pending",
+      "state": "verified",
       "issues": [
         2,
         3,
         10,
         31
       ],
-      "detail": "p16 passed opening through normal Endar combat, K1CP bridge scene, level-up and Trask departure; both clients reached end_m01ab. Final p17 retest remains."
+      "detail": "Combined e91578834 on SF-NODE-01 passed fresh Endar Spire recruitment, guest Trask movement, the first door, and the normal transition to the Starboard Section after Trask was released."
     },
     {
       "id": "three-player",
@@ -32,18 +32,18 @@
         37,
         41
       ],
-      "detail": "Three players on two PCs retained companion ownership through the ordinary Hawk and Taris hideout. Crew dialogue, departure choices and onboard save/reload passed. A two-player run verified the first Dantooine landing and automatic return to companion control after the Council. Two PCs also verified automatic modded crew banter with seeded prerequisites. Natural late-story visits, campaign-earned banter and three physical PCs remain open. A later genuine checkpoint earned the first Dantooine map with a physical guest; return navigation blocked before natural Hawk banter (#41). Knockout ownership fix #37 has separate focused evidence."
+      "detail": "Local installed tests verified two distinct guest companions, exclusive recruitment when only Trask is available, and release and reclaim. Three physical PCs and natural later-story variants remain open."
     },
     {
       "id": "save",
-      "name": "Save & reconnect",
-      "state": "test-pending",
+      "name": "Save & LAN reconnect",
+      "state": "verified",
       "issues": [
         4,
         5,
         7
       ],
-      "detail": "Local retail-save binding, courtyard persistence and same-session earlier-save guest attack passed. Final-candidate and scene-boundary acceptance remain."
+      "detail": "The hardware LAN tests verified same-companion reassignment after saving and reloading, normal hub departure and reconnect. The combined build repeated save/reload and departure. Larger save and story coverage remains tracked in the campaign."
     },
     {
       "id": "mods",
@@ -54,7 +54,7 @@
         9,
         36
       ],
-      "detail": "Source and both test copies match across 21,398 resources / 26.4 GB. 200 recorded install steps are catalogued; runtime compatibility and fingerprint hardening remain open. On the #40 trial (p21), a core modded K1 UI crash (missing BTN_CHARLEFT/BTN_CHARRIGHT in Override/equip.gui) was fixed and verified on both Windows PCs."
+      "detail": "The pinned KotOR Community Portal stack passed the opening and Dantooine-to-Hawk checkpoints. The node rejected a changed Override file even with a warm cache and preserved modification time. Additional mod features and later game sections remain open."
     },
     {
       "id": "campaign",
@@ -65,27 +65,27 @@
         30,
         41
       ],
-      "detail": "Genuine checkpoint progression on v0.5.2 earned the first Dantooine Star Map with a physical guest, then hit a courtyard return blocker (#41). The isolated #40 trial (p21, not yet accepted) cleared the rubble stall on copied save 38 in local two-process testing. The physical guest subsequently reached the Hawk, observed earned banter and regained Canderous. Full campaign validation remains open."
+      "detail": "The combined build cleared the courtyard exit and replayed the earned Hawk scene over physical LAN. The full campaign from new game to finale remains untested."
     },
     {
       "id": "network",
-      "name": "Two-computer play",
-      "state": "test-pending",
+      "name": "Two-computer LAN play",
+      "state": "verified",
       "issues": [
         7,
         38
       ],
-      "detail": "Two physical PCs passed LAN campaign play and reconnect. Direct join-code and forced TURN transports exchanged payloads on a private network. Gameplay across independent internet connections, three physical computers and campaign-length stability remain open."
+      "detail": "The exact combined build passed physical Ethernet join, movement, story transitions and save/reload on two PCs. Internet gameplay and three-PC validation remain open."
     },
     {
       "id": "release",
       "name": "Reproducible release",
-      "state": "not-tested",
+      "state": "test-pending",
       "issues": [
         7,
         39
       ],
-      "detail": "Source-matching package, fresh installation and original-save safety checks are required."
+      "detail": "The Windows tester ZIP and portable test runner were verified on both PCs. The Linux synthetic package check passed. Fresh-install and public release acceptance remain open."
     }
   ],
   "receipts": [
@@ -920,7 +920,7 @@
       "state": "open",
       "url": "https://github.com/stonefletcher/KotOR-BotF/issues/42",
       "labels": [],
-      "updatedAt": "2026-12-03T15:48:41Z",
+      "updatedAt": "2026-12-03T15:59:22Z",
       "closedAt": null,
       "checklist": {
         "done": 0,

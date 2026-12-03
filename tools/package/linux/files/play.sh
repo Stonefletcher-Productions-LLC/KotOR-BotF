@@ -16,7 +16,7 @@ mode=${1:-}
 if [ -z "$mode" ]; then
     ensure_setup
     name=$(cfg_get "$CONFIG" coop-name)
-    say "KotOR co-op — playing as ${name:-Player}"
+    say "KotOR: Bonds of the Force — playing as ${name:-Player}"
     say "  1) Host a co-op game"
     say "  2) Join a co-op game"
     say "  3) Play solo"

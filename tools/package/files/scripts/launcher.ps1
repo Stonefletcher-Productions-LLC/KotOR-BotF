@@ -80,7 +80,7 @@ $null = Add-ConfigDefaults $Config (Join-Path $Root "coop-defaults.cfg")
 
 # The window.
 $form = New-Object System.Windows.Forms.Form
-$form.Text = "KotOR Co-op (test build)"
+$form.Text = "KotOR: Bonds of the Force"
 $form.StartPosition = "CenterScreen"
 $form.FormBorderStyle = "FixedDialog"
 $form.MaximizeBox = $false
