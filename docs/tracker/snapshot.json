@@ -1,13 +1,13 @@
 {
   "schemaVersion": 1,
   "repository": "stonefletcher/KotOR-BotF",
-  "generatedAt": "2026-12-03T10:23:19.738Z",
+  "generatedAt": "2026-12-03T10:32:36.337Z",
   "source": "Authenticated GitHub snapshot",
   "baselineAccepted": false,
   "acceptedRevision": null,
   "acceptedManifest": null,
   "evidenceUpdatedAt": "2026-12-03T00:55:00.000Z",
-  "summary": "Baseline validation covers three humans controlling the protagonist and two real companions. An isolated McChaffeeFAF/reone (4b0f05cf, p21) migration trial built cleanly, passed 4,143 local native tests on c36b773f9 and earlier SF-NODE-01 checks, fixed a modded K1 UI crash, and cleared the #41 courtyard rubble stall in local two-process testing. Two-PC LAN replay on p21, full campaign, mod compatibility, internet play and three physical peers remain open. Four-character play is deferred.",
+  "summary": "Baseline validation covers three humans controlling the protagonist and two real companions. An isolated McChaffeeFAF/reone (4b0f05cf, p21) migration trial built cleanly, passed 4,143 local native tests on c36b773f9 and earlier SF-NODE-01 checks, fixed a modded K1 UI crash, and cleared the #41 courtyard rubble stall in local two-process testing. The p21 candidate joined over physical LAN on cold and warm launches. Natural Hawk sequence replay, full campaign, mod compatibility, internet play and three physical peers remain open. Four-character play is deferred.",
   "gates": [
     {
       "id": "tutorial",
@@ -89,6 +89,12 @@
     }
   ],
   "receipts": [
+    {
+      "title": "Migration trial v4 verified on physical LAN",
+      "issue": 40,
+      "state": "verified",
+      "detail": "c36b773f9 joined from SF-NODE-01 and applied a snapshot in danm14aa on both launches. Fingerprint preparation took 392.765 seconds cold and 4.860 seconds warm. Local suite: 4,143 passed, 13 skipped, 0 failed. Node suite: 4,141 passed, 13 skipped, 2 fixture-path failures. Natural Enclave-to-Hawk travel remains pending."
+    },
     {
       "title": "Migration trial (#40): build, native suites and modded K1 UI crash fix (p21)",
       "issue": 40,
@@ -571,7 +577,7 @@
         "area:network",
         "status:in-progress"
       ],
-      "updatedAt": "2026-12-03T01:15:04Z",
+      "updatedAt": "2026-12-03T10:32:27Z",
       "closedAt": null,
       "checklist": null
     },
@@ -819,7 +825,7 @@
         "enhancement",
         "status:in-progress"
       ],
-      "updatedAt": "2026-12-03T10:19:12Z",
+      "updatedAt": "2026-12-03T10:32:26Z",
       "closedAt": null,
       "checklist": {
         "done": 6,
