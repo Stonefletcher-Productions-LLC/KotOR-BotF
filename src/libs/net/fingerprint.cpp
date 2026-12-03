@@ -11,6 +11,19 @@
 #include <system_error>
 #include <unordered_map>
 #include <vector>
+#include <array>
+#include <optional>
+
+#ifdef _WIN32
+#include <windows.h>
+#else
+#include <sys/stat.h>
+#if defined(__linux__)
+#include <sys/vfs.h>
+#elif defined(__APPLE__)
+#include <sys/mount.h>
+#endif
+#endif
 
 #include "reone/net/bytes.h"
 
@@ -20,14 +33,94 @@ namespace net {
 
 namespace {
 
-constexpr char kCacheHeader[] = "reone-fp-cache-v1";
+constexpr char kCacheHeader[] = "reone-fp-cache-v2";
 constexpr auto kRacyWriteWindow = std::chrono::seconds(2);
 
+// Size, write seconds/nanoseconds, change seconds/nanoseconds, volume/device,
+// file ID low/high. Change time is independent of a restored last-write time.
+struct FileStamp {
+    std::array<uint64_t, 8> fields {};
+    bool cacheable {false};
+    bool operator==(const FileStamp &other) const { return fields == other.fields; }
+};
+
 struct CachedFileDigest {
-    uint64_t size {0};
-    int64_t mtimeTicks {0};
+    FileStamp stamp;
     uint64_t digest {0};
 };
+
+std::optional<FileStamp> fileStamp(const std::filesystem::path &path) {
+    FileStamp stamp;
+#ifdef _WIN32
+    HANDLE file = CreateFileW(path.c_str(), FILE_READ_ATTRIBUTES,
+                             FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                             nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE) return std::nullopt;
+    BY_HANDLE_FILE_INFORMATION info {};
+    FILE_BASIC_INFO basic {};
+    wchar_t filesystem[32] {};
+    const bool valid = GetFileInformationByHandle(file, &info) &&
+                       GetFileInformationByHandleEx(file, FileBasicInfo, &basic, sizeof(basic));
+    const bool ntfs = GetVolumeInformationByHandleW(file, nullptr, 0, nullptr, nullptr, nullptr,
+                                                   filesystem, 32) && _wcsicmp(filesystem, L"NTFS") == 0;
+    CloseHandle(file);
+    if (!valid || (info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) return std::nullopt;
+    constexpr uint64_t epoch = 116444736000000000ULL;
+    if (basic.LastWriteTime.QuadPart < epoch || basic.ChangeTime.QuadPart < epoch) return std::nullopt;
+    const auto write = static_cast<uint64_t>(basic.LastWriteTime.QuadPart) - epoch;
+    const auto change = static_cast<uint64_t>(basic.ChangeTime.QuadPart) - epoch;
+    stamp.fields = {(uint64_t(info.nFileSizeHigh) << 32) | info.nFileSizeLow,
+                    write / 10000000, (write % 10000000) * 100,
+                    change / 10000000, (change % 10000000) * 100,
+                    info.dwVolumeSerialNumber,
+                    (uint64_t(info.nFileIndexHigh) << 32) | info.nFileIndexLow, 0};
+    stamp.cacheable = ntfs && stamp.fields[6] != 0;
+#else
+    struct stat info {};
+    if (::stat(path.c_str(), &info) != 0 || !S_ISREG(info.st_mode)) return std::nullopt;
+#if defined(__APPLE__)
+    const auto write = info.st_mtimespec;
+    const auto change = info.st_ctimespec;
+#elif defined(__linux__) || defined(__FreeBSD__) || defined(__NetBSD__) || defined(__OpenBSD__)
+    const auto write = info.st_mtim;
+    const auto change = info.st_ctim;
+#else
+    // No supported high-resolution change identity: hash, never memoize.
+    return std::nullopt;
+#endif
+#if defined(__APPLE__) || defined(__linux__) || defined(__FreeBSD__) || defined(__NetBSD__) || defined(__OpenBSD__)
+    if (write.tv_sec < 0 || change.tv_sec < 0) return std::nullopt;
+    stamp.fields = {static_cast<uint64_t>(info.st_size),
+                    static_cast<uint64_t>(write.tv_sec), static_cast<uint64_t>(write.tv_nsec),
+                    static_cast<uint64_t>(change.tv_sec), static_cast<uint64_t>(change.tv_nsec),
+                    static_cast<uint64_t>(info.st_dev), static_cast<uint64_t>(info.st_ino), 0};
+    // Only local filesystems with independent, high-resolution change metadata
+    // are eligible. FAT, network and unknown filesystems still get full hashes.
+#if defined(__linux__)
+    struct statfs filesystem {};
+    if (::statfs(path.c_str(), &filesystem) == 0) {
+        const auto type = static_cast<uint64_t>(filesystem.f_type);
+        stamp.cacheable = info.st_ino != 0 &&
+                          (type == 0xef53 || type == 0x58465342 ||
+                           type == 0x9123683e || type == 0x01021994);
+    }
+#elif defined(__APPLE__)
+    struct statfs filesystem {};
+    if (::statfs(path.c_str(), &filesystem) == 0) {
+        stamp.cacheable = info.st_ino != 0 && std::string(filesystem.f_fstypename) == "apfs";
+    }
+#endif
+#endif
+#endif
+    return stamp;
+}
+
+bool outsideWriteWindow(const FileStamp &stamp, std::chrono::system_clock::time_point scanStart) {
+    const auto latest = (std::max)(stamp.fields[1], stamp.fields[3]);
+    const auto now = std::chrono::duration_cast<std::chrono::seconds>(scanStart.time_since_epoch()).count();
+    return now > 0 && latest < static_cast<uint64_t>(now) &&
+           static_cast<uint64_t>(now) - latest > kRacyWriteWindow.count();
+}
 
 std::string lower(std::string text) {
     std::transform(text.begin(), text.end(), text.begin(), [](unsigned char c) {
@@ -76,24 +169,21 @@ std::unordered_map<std::string, CachedFileDigest> loadDigestCache(
         if (!line.empty() && line.back() == '\r') {
             line.pop_back();
         }
-        auto t1 = line.find('\t');
-        if (t1 == std::string::npos) continue;
-        auto t2 = line.find('\t', t1 + 1);
-        if (t2 == std::string::npos) continue;
-        auto t3 = line.find('\t', t2 + 1);
-        if (t3 == std::string::npos) continue;
-        try {
-            CachedFileDigest item;
-            item.size = std::stoull(line.substr(0, t1));
-            item.mtimeTicks = std::stoll(line.substr(t1 + 1, t2 - t1 - 1));
-            item.digest = std::stoull(line.substr(t2 + 1, t3 - t2 - 1), nullptr, 16);
-            std::string key = line.substr(t3 + 1);
-            if (item.digest != 0 && validCacheKey(key)) {
-                entries.emplace(std::move(key), item);
-            }
-        } catch (const std::exception &) {
-            // Ignore malformed lines; missing entries simply re-hash from disk.
+        const auto separator = line.rfind('\t');
+        if (separator == std::string::npos) continue;
+        const std::string key = line.substr(separator + 1);
+        if (!validCacheKey(key)) continue;
+        std::istringstream fields(line.substr(0, separator));
+        CachedFileDigest item;
+        bool valid = true;
+        for (auto &value : item.stamp.fields) {
+            if (!(fields >> value)) { valid = false; break; }
         }
+        if (!valid || !(fields >> std::hex >> item.digest) || item.digest == 0) continue;
+        fields >> std::ws;
+        if (!fields.eof()) continue;
+        item.stamp.cacheable = true;
+        entries.emplace(key, item);
     }
     return entries;
 }
@@ -123,7 +213,8 @@ void saveDigestCache(const std::filesystem::path &cachePath,
             char digestHex[17];
             std::snprintf(digestHex, sizeof(digestHex), "%016llx",
                           static_cast<unsigned long long>(item.digest));
-            out << item.size << '\t' << item.mtimeTicks << '\t' << digestHex << '\t' << key << '\n';
+            for (const auto value : item.stamp.fields) out << value << '\t';
+            out << digestHex << '\t' << key << '\n';
         }
         out.flush();
         if (!out.good()) {
@@ -214,35 +305,33 @@ Fingerprint fingerprintInstall(const std::filesystem::path &gamePath,
     if (!cachePath.empty()) {
         nextCache.reserve(priorCache.size() + 64);
     }
-    const auto scanStart = std::filesystem::file_time_type::clock::now();
+    const auto scanStart = std::chrono::system_clock::now();
     bool cacheDirty = false;
 
     auto hashMaybeCached = [&](const std::string &cacheKey, const std::filesystem::path &path) -> uint64_t {
         if (path.empty()) {
             return 0;
         }
-        if (cachePath.empty() || !validCacheKey(cacheKey)) {
-            return hashFile(path, progress);
-        }
-        if (progress && !progress(0)) {
-            return 0;
-        }
-        std::error_code sizeEc;
-        std::error_code timeEc;
-        const uint64_t size = std::filesystem::file_size(path, sizeEc);
-        const auto mtime = std::filesystem::last_write_time(path, timeEc);
-        const bool safeToCache = !sizeEc && !timeEc && (mtime + kRacyWriteWindow < scanStart);
-        const int64_t mtimeTicks = timeEc ? 0 : static_cast<int64_t>(mtime.time_since_epoch().count());
+        if (progress && !progress(0)) return 0;
+        const auto before = fileStamp(path);
+        const bool safeToCache = before && before->cacheable && !cachePath.empty() &&
+                                 validCacheKey(cacheKey) && outsideWriteWindow(*before, scanStart);
         if (safeToCache) {
             if (auto it = priorCache.find(cacheKey);
-                it != priorCache.end() && it->second.size == size && it->second.mtimeTicks == mtimeTicks && it->second.digest != 0) {
+                it != priorCache.end() && it->second.stamp == *before && it->second.digest != 0) {
+                const auto after = fileStamp(path);
+                if (!after || !(*before == *after)) return 0;
                 nextCache.emplace(cacheKey, it->second);
                 return it->second.digest;
             }
         }
         const uint64_t digest = hashFile(path, progress);
-        if (digest != 0 && safeToCache) {
-            nextCache.emplace(cacheKey, CachedFileDigest {size, mtimeTicks, digest});
+        const auto after = fileStamp(path);
+        // Reject a changing/replaced file rather than publish a partial digest.
+        // Unsupported metadata falls back to hashing and is never persisted.
+        if (before && (!after || !(*before == *after))) return 0;
+        if (digest != 0 && safeToCache && after && after->cacheable) {
+            nextCache.emplace(cacheKey, CachedFileDigest {*after, digest});
             cacheDirty = true;
         }
         return digest;

@@ -37,8 +37,9 @@ using FingerprintProgress = std::function<bool(uint64_t)>;
  *
  * When \p cachePath is non-empty, per-file byte digests may be memoized in that
  * external cache file keyed by normalized install path, relative resource key,
- * file size, and last-write timestamp (skipping entries within a racy-write
- * window of the scan start). Ambiguity checks, case-collision checks, and the
+ * file size, write/change timestamps and stable volume/file identity (NTFS or
+ * supported POSIX stat metadata). Unsupported filesystems are always hashed.
+ * Recent changes skip reuse, and metadata must remain stable across hashing. Ambiguity checks, case-collision checks, and the
  * final tree digest always run fresh, and \p gamePath is never written to.
  */
 Fingerprint fingerprintInstall(const std::filesystem::path &gamePath,

@@ -1057,12 +1057,14 @@ TEST(NetFingerprint, persistent_cache_matches_uncached_skips_rehash_and_invalida
     write(game / "dialog.tlk", "tlk-bytes-v1");
     write(game / "Override" / "k_mod.ncs", "mod-bytes-v1");
 
-    // Backdate mtimes outside the 2-second racy-write window so entries are eligible for caching.
+    // Last-write times may be restored by installers; change time cannot be backdated
+    // through that API. Let the real metadata change age out of the reuse window.
     auto older = std::filesystem::file_time_type::clock::now() - std::chrono::seconds(30);
     for (const auto &p : {game / "chitin.key", game / "dialog.tlk", game / "Override" / "k_mod.ncs"}) {
         std::filesystem::last_write_time(p, older);
     }
 
+    std::this_thread::sleep_for(std::chrono::milliseconds(3100));
     auto uncached = fingerprintInstall(game);
     ASSERT_TRUE(uncached.present);
 
@@ -1070,14 +1072,24 @@ TEST(NetFingerprint, persistent_cache_matches_uncached_skips_rehash_and_invalida
     auto cold = fingerprintInstall(game, [&](uint64_t b) { coldBytes += b; return true; }, cacheFile);
     EXPECT_EQ(uncached, cold);
     EXPECT_GT(coldBytes, 0u);
-    EXPECT_TRUE(std::filesystem::exists(cacheFile));
+    // Unsupported filesystems need not create an empty cache.
     EXPECT_FALSE(std::filesystem::exists(game / "coop-fingerprint-k1.cache")) << "cache must stay outside game install";
 
     // Second scan reuses cached digests without re-reading file bytes.
     uint64_t warmBytes = 0;
     auto warm = fingerprintInstall(game, [&](uint64_t b) { warmBytes += b; return true; }, cacheFile);
     EXPECT_EQ(uncached, warm);
-    EXPECT_EQ(0u, warmBytes) << "unchanged files outside racy window should hit cache";
+    std::ifstream cached(cacheFile);
+    std::string cacheLine;
+    size_t cacheLines = 0;
+    while (std::getline(cached, cacheLine)) ++cacheLines;
+    cached.close();
+    // Unsupported filesystems deliberately store no entries and re-read bytes.
+    EXPECT_EQ(cacheLines > 2 ? 0u : coldBytes, warmBytes);
+#ifdef _WIN32
+    // This test's standard Windows scratch volume is NTFS: retain its benefit.
+    EXPECT_EQ(0u, warmBytes);
+#endif
 
     // Same-size edit inside the racy window must re-hash and detect the change immediately.
     write(game / "Override" / "k_mod.ncs", "mod-bytes-v2");
@@ -1085,11 +1097,71 @@ TEST(NetFingerprint, persistent_cache_matches_uncached_skips_rehash_and_invalida
     EXPECT_NE(uncached, edited);
     EXPECT_EQ(fingerprintInstall(game), edited);
 
+    // Populate a reusable cache, then simulate an installer overwriting bytes
+    // while preserving file length and last-write time. Wait out the window so
+    // this tests change identity rather than just recent-write protection.
+    const auto mod = game / "Override" / "k_mod.ncs";
+    std::filesystem::last_write_time(mod, older);
+    std::this_thread::sleep_for(std::chrono::milliseconds(3100));
+    edited = fingerprintInstall(game, {}, cacheFile);
+    write(mod, "mod-bytes-v3");
+    std::filesystem::last_write_time(mod, older);
+    std::this_thread::sleep_for(std::chrono::milliseconds(3100));
+    auto preservedTimeEdit = fingerprintInstall(game, {}, cacheFile);
+    EXPECT_TRUE(preservedTimeEdit.present);
+    EXPECT_NE(edited, preservedTimeEdit);
+    EXPECT_EQ(fingerprintInstall(game), preservedTimeEdit);
+
+    // Atomic replacement is another common installer path. The path and mtime
+    // remain unchanged; file identity must invalidate the previous entry.
+    const auto replacement = root / "replacement.ncs";
+    write(replacement, "mod-bytes-v4");
+    std::filesystem::last_write_time(replacement, older);
+    std::filesystem::remove(mod);
+    std::filesystem::rename(replacement, mod);
+    std::this_thread::sleep_for(std::chrono::milliseconds(3100));
+    edited = fingerprintInstall(game, {}, cacheFile);
+    EXPECT_TRUE(edited.present);
+    EXPECT_NE(preservedTimeEdit, edited);
+    EXPECT_EQ(fingerprintInstall(game), edited);
+
     // Corrupted cache file falls back cleanly to full hashing.
     write(cacheFile, "corrupted-garbage\n");
     auto recovered = fingerprintInstall(game, {}, cacheFile);
     EXPECT_EQ(edited, recovered);
 
+    std::filesystem::remove_all(root);
+}
+
+TEST(NetFingerprint, changing_file_during_hash_is_not_published) {
+    const auto root = std::filesystem::temp_directory_path() / "reone_coop_fingerprint_race";
+    std::filesystem::remove_all(root);
+    const auto game = root / "game";
+    std::filesystem::create_directories(game);
+    const auto key = game / "chitin.key";
+    const auto cache = root / "digest.cache";
+    { std::ofstream out(key, std::ios::binary); out << std::string(131072, 'A'); }
+    { std::ofstream out(game / "dialog.tlk"); out << "tlk"; }
+    const auto originalTime = std::filesystem::last_write_time(key);
+    bool changed = false;
+    const auto result = fingerprintInstall(game, [&](uint64_t bytes) {
+        if (bytes && !changed) {
+            changed = true;
+            // Alter the unread half while preserving length and last-write time.
+            // A digest assembled during this change must not be published.
+            {
+                std::fstream out(key, std::ios::in | std::ios::out | std::ios::binary);
+                out.seekp(65536);
+                out << std::string(65536, 'B');
+            }
+            std::filesystem::last_write_time(key, originalTime);
+        }
+        return true;
+    }, cache);
+    EXPECT_TRUE(changed);
+    EXPECT_FALSE(result.present);
+    EXPECT_FALSE(std::filesystem::exists(cache));
+    EXPECT_TRUE(fingerprintInstall(game).present);
     std::filesystem::remove_all(root);
 }
 
