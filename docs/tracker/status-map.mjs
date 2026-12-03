@@ -51,7 +51,7 @@ export function renderStatusMap(snapshot) {
   });
   svg+=`<path d="M28 ${footer+8}H572" stroke="#34516a"/>`;
   text(28,footer+37,'Closed issues are not campaign acceptance.',18,'#d2ddeb');
-  text(28,footer+64,`2 players / 4 characters: ${accepted?'eligible to begin':'blocked by baseline'}`,18,'#f7ce7c');
+  text(28,footer+64,`2 players / 4 characters: ${accepted?'draft, baseline gate cleared':'draft, baseline gate pending'}`,18,'#f7ce7c');
   text(28,footer+92,`Issues ${date(snapshot.generatedAt)} / Evidence ${date(snapshot.evidenceUpdatedAt)}`,15);
   text(28,footer+115,'Full backlog and evidence: README links / dashboard',15,'#8ca7bd');
   return svg+'</g></svg>\n';

@@ -1,10 +1,11 @@
 # Campaign party design: Bonds of the Force
 
-Design checkpoint: 2026-12-02. This is a source audit and proposed design, not
-implemented expanded-party functionality or campaign acceptance. Stabilize and
-accept the modded baseline first, then create a separate feature branch. Free Mode
-is outside this fork's player-facing design; this proposal keeps one host-owned
-campaign, one story protagonist and shared campaign progression.
+Original design checkpoint: 2026-12-02. The source constraints and proposed
+layouts below record the original design. [Draft PR #61](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/pull/61)
+implements two-player, four-character co-op on a separate branch. Its guest
+creates a character and chooses a companion, and each player can switch within
+their pair. The draft passed a two-PC Taris hideout test. Porting it to the
+current engine and validating the wider campaign remain open.
 
 ## Observed source constraints
 
