@@ -1285,8 +1285,8 @@ TEST(NetCoverage, protocol_14_carries_level_up_state_and_the_shared_map_without_
     EXPECT_EQ((1 << 15) - 1, static_cast<int>(kFieldAllMask));
     EXPECT_EQ(1, static_cast<int>(kProgressLevelUp));
 
-    // Messages: 170 is the map, host to client only; 130 steering is unchanged,
-    // and nothing else between 131 and 200 decodes as a type.
+    // Messages: 170 is the map and 130 is steering. Later paired companion
+    // messages are the only other types in this range.
     EXPECT_EQ(170, static_cast<int>(MessageType::MapState));
     EXPECT_EQ(130, static_cast<int>(MessageType::Steer));
     EXPECT_TRUE(isHostMessage(MessageType::MapState));
@@ -1294,7 +1294,7 @@ TEST(NetCoverage, protocol_14_carries_level_up_state_and_the_shared_map_without_
     EXPECT_STREQ("map_state", messageTypeName(MessageType::MapState));
     for (int value = 131; value <= 200; ++value) {
         bool named = peekType(std::vector<uint8_t> {static_cast<uint8_t>(value)}).has_value();
-        EXPECT_EQ(value == 170, named) << value;
+        EXPECT_EQ(value == 170 || value == 171 || value == 172, named) << value;
     }
 
     // Rejects: neither branch added one; anything past the last named one (43

@@ -3416,6 +3416,37 @@ TEST_F(CoopNetTest, paired_client_preserves_each_authoritative_stack_and_its_hos
     _game->setCoopSession(nullptr);
 }
 
+TEST_F(CoopNetTest, paired_guest_tab_requests_a_switch_from_the_host) {
+    auto [host, client] = net::createLoopbackPair();
+    RawClient peer;
+    peer.transport = std::move(host);
+    _engine.options().graphics.headless = true;
+    CoopConfig config;
+    config.role = CoopRole::Client;
+    config.playerName = "PairTabTest";
+    auto session = std::make_shared<CoopSession>(*_game, config, std::move(client));
+    _game->setCoopSession(session);
+    session->pollNetwork();
+    peer.poll();
+
+    net::Welcome welcome;
+    welcome.clientId = 1;
+    welcome.mode = "paired";
+    peer.send(welcome);
+    session->pollNetwork();
+    constexpr uint32_t kGuestId = 7000;
+    TestCoopSession::receiveSlotInLoadedModule(*session, {net::SlotStatus::Guest, -1, kGuestId, "coop_guest_1"});
+
+    const auto tab = input::Event::newKeyDown({true, input::KeyCode::Tab, 0, false});
+    EXPECT_TRUE(_game->handle(tab));
+    peer.poll();
+    auto requests = peer.take<net::Command>(net::MessageType::Command);
+    ASSERT_EQ(1u, requests.size());
+    EXPECT_EQ(net::CommandType::PickSlot, requests[0].type);
+    EXPECT_EQ(kGuestId, requests[0].actor);
+    _game->setCoopSession(nullptr);
+}
+
 TEST_F(CoopPairedSessionTest, both_guest_characters_loot_into_the_same_wallet) {
     traskJoins();
     auto mission = addCreature("end_mission", glm::vec3(3.0f, 0.0f, 0.0f), Faction::Friendly1);
@@ -3433,7 +3464,9 @@ TEST_F(CoopPairedSessionTest, both_guest_characters_loot_into_the_same_wallet) {
     auto creditsTemplate = Gff::Builder()
                                .field(Gff::Field::newInt("BaseItem", 0))
                                .build();
-    auto baseItems = std::shared_ptr<TwoDA>(TwoDA::Builder().columns({"itemclass"}).row({"i_credits"}).build());
+    auto baseItems = std::shared_ptr<TwoDA>(TwoDA::Builder().columns({"itemtype"})
+                                                .row({std::to_string(Item::kCreditsItemType)})
+                                                .build());
     ON_CALL(_engine.resourceModule().gffs(), get("test_credits", ResType::Uti)).WillByDefault(Return(creditsTemplate));
     ON_CALL(_engine.resourceModule().twoDas(), get("baseitems")).WillByDefault(Return(baseItems));
 
@@ -3481,13 +3514,17 @@ TEST_F(CoopPairedSessionTest, a_disconnected_guest_does_not_count_as_ready_to_tr
     join(sampleGuest());
     tick();
     ASSERT_TRUE(_session->interceptTransition("test_next", "", 0, 0));
-    _game->setPaused(true);
+    ASSERT_TRUE(_session->statusJson().at("readyCheck").as_object().at("active").as_bool());
+    _game->setPausedNow(true);
     _client.transport->close(_client.connection, "gone");
     tick();
     EXPECT_TRUE(_game->isPaused());
     EXPECT_TRUE(TestGameModule::scheduledTransition(*_game).first.empty());
+    const auto ready = _session->statusJson().at("readyCheck").as_object();
+    EXPECT_FALSE(ready.at("active").as_bool());
+    EXPECT_EQ(static_cast<int>(net::ReadyState::Cancelled), ready.at("state").to_number<int>());
 
-    _game->setPaused(false);
+    _game->setPausedNow(false);
     tick();
     EXPECT_TRUE(TestGameModule::scheduledTransition(*_game).first.empty());
 }
@@ -3556,7 +3593,7 @@ TEST_F(CoopPairedSessionTest, players_can_switch_only_within_their_own_pair) {
     EXPECT_FALSE(_game->party().isMember(*guest));
     EXPECT_EQ(guest, _session->pairedFollowLeader(mission->id()));
 
-    _game->setPaused(true);
+    _game->setPausedNow(true);
     _game->party().playerSwitchLeader();
     EXPECT_EQ(_trask, _game->party().getLeader());
     _game->party().playerSwitchLeader();
@@ -3590,6 +3627,7 @@ TEST_F(CoopPairedSessionTest, players_can_switch_only_within_their_own_pair) {
 }
 
 TEST_F(CoopPairedSessionTest, the_guest_can_choose_a_companion_at_the_hideout) {
+    _player->setPC(true);
     auto ifo = resource::Gff::Builder()
                    .field(resource::Gff::Field::newCExoLocString("Mod_Name", -1, "tar_m02af"))
                    .field(resource::Gff::Field::newResRef("Mod_Entry_Area", "entryarea"))
@@ -3638,11 +3676,10 @@ TEST_F(CoopPairedSessionTest, the_guest_can_choose_a_companion_at_the_hideout) {
     EXPECT_FALSE(_game->party().canPlayerLead(*_trask));
 
     auto visit = [&](const std::string &name) {
-        auto destination = _game->newArea();
-        destination->add(_player);
-        destination->add(_trask);
-        destination->add(mission);
-        TestGameModule::replaceActiveModule(*_game, destination);
+        // Travel retires the guest actor and publishes a new module generation.
+        // Keep the fixture's runtime party and its area to isolate that generation change.
+        _session->removePairedGuests();
+        TestGameModule::replaceActiveModule(*_game, _area);
         TestGameModule::loadModuleInfo(*_game->module(), name, *ifo);
     };
 

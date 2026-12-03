@@ -148,7 +148,7 @@ bool Party::handleKeyDown(const input::KeyEvent &event) {
     case input::KeyCode::Tab:
         // The change-character key sounds the accepted cue whether or not
         // the lead moved.
-        selectNextStandingMember();
+        playerSwitchLeader();
         _game.services().game.guiSounds.play(_game.services().game.guiSounds.getActionAccepted());
         return true;
     }
