@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "repository": "Stonefletcher-Productions-LLC/KotOR-BotF",
-  "generatedAt": "2026-12-03T22:54:20.713Z",
+  "generatedAt": "2026-12-03T22:56:18.654Z",
   "source": "GitHub Actions snapshot",
   "baselineAccepted": false,
   "acceptedRevision": null,
@@ -486,9 +486,9 @@
       "url": "https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/8",
       "labels": [
         "enhancement",
-        "status:blocked"
+        "status:in-progress"
       ],
-      "updatedAt": "2026-12-03T22:22:52Z",
+      "updatedAt": "2026-12-03T22:56:05Z",
       "closedAt": null,
       "checklist": null
     },
