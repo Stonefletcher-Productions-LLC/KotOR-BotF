@@ -7,11 +7,11 @@
   "acceptedRevision": null,
   "acceptedManifest": null,
   "evidenceUpdatedAt": "2026-12-03T00:55:00.000Z",
-  "summary": "The combined migration passed Windows native tests on both PCs and a physical Ethernet replay from the earned Star Map through Hawk banter, save/reload and departure. Opening recruitment and transition passed on SF-NODE-01. Complete campaign, full mod coverage and internet play remain open. Four-character play is deferred until baseline acceptance.",
+  "summary": "The combined migration passed Windows native tests on both PCs and a physical Ethernet replay from the earned Star Map through Hawk banter, save/reload and departure. The early Endar Spire checkpoint through the Starboard Section passed on SF-NODE-01. The escape pod and Taris arrival still need a complete opening replay. Complete campaign, full mod coverage and internet play remain open. Four-character play is deferred until baseline acceptance.",
   "gates": [
     {
       "id": "tutorial",
-      "name": "Opening progression",
+      "name": "Early Endar Spire checkpoint",
       "state": "verified",
       "issues": [
         2,
@@ -19,7 +19,7 @@
         10,
         31
       ],
-      "detail": "Combined e91578834 on SF-NODE-01 passed fresh Endar Spire recruitment, guest Trask movement, the first door, and the normal transition to the Starboard Section after Trask was released."
+      "detail": "Combined e91578834 passed fresh recruitment, guest Trask movement, the first door, and the normal transition to the Starboard Section after Trask was released. Both peers ran on SF-NODE-01. The escape pod and Taris arrival still need a complete opening replay."
     },
     {
       "id": "three-player",
@@ -54,7 +54,7 @@
         9,
         36
       ],
-      "detail": "The pinned KotOR Community Portal stack passed the opening and Dantooine-to-Hawk checkpoints. The node rejected a changed Override file even with a warm cache and preserved modification time. Additional mod features and later game sections remain open."
+      "detail": "The pinned KotOR Community Portal stack passed the early Endar Spire and Dantooine-to-Hawk checkpoints. The node rejected a changed Override file even with a warm cache and preserved modification time. Additional mod features and later game sections remain open."
     },
     {
       "id": "campaign",

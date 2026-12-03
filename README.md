@@ -43,6 +43,8 @@ If a join fails, first check that the host has finished preparing, then compare 
 
 **[Open the tracker downloads](https://github.com/stonefletcher/KotOR-BotF/actions/workflows/project-tracker.yml)**. Open the newest successful run, download **coop-progress-tracker** while signed in, then extract and open **index.html**. For the live work queue, see the [campaign roadmap](https://github.com/stonefletcher/KotOR-BotF/issues/1). GitHub Actions refreshes the card after tracked issue changes and checks for updates daily.
 
+A fresh Endar Spire co-op test on one PC verified Trask's recruitment, guest control, and the transition to the Starboard Section. The remaining route through the escape pod to the Taris apartment still needs a complete co-op test. [Campaign validation](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/7)
+
 Two players tested the first Dantooine Star Map over Ethernet. On the migration build, they continued from that campaign save through the Jedi Enclave and boarded the Ebon Hawk. Both saw Canderous and Bastila's conversation. The guest watched while the scene controlled Canderous and regained him automatically afterward. [Campaign test record](https://github.com/stonefletcher/KotOR-BotF/issues/30)
 
 The latest Windows playtest candidate, `e91578834`, uses protocol 21 and is based on McChaffeeFAF/reone's modawan-based `coop/next`. Both Windows PCs passed 4,151 native tests, and the same package passed the physical Ethernet Enclave-to-Hawk replay. The migration remains on `integration/coop-next-42` while cloud checks finish. [Migration and CI status](https://github.com/stonefletcher/KotOR-BotF/issues/42) ? [Party design](docs/dev/campaign-party-design.md)
