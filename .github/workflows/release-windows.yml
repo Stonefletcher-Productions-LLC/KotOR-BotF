@@ -3,6 +3,11 @@ on:
   push:
     tags: ["*"]
   workflow_dispatch:
+    inputs:
+      join_code_server:
+        description: "Service hostname or IPv4 with optional port. Creates a BoTF playtest artifact."
+        type: string
+        required: false
 env:
   VCPKG_ROOT: C:/vcpkg
   RELEASE: reone-${{ github.ref_name }}
@@ -12,10 +17,42 @@ jobs:
   build:
     runs-on: windows-2022
     steps:
+      - name: Validate playtest service address
+        if: inputs.join_code_server != ''
+        shell: pwsh
+        env:
+          BOTF_JOIN_CODE_SERVER: ${{ inputs.join_code_server }}
+        run: |
+          $match = [regex]::Match($env:BOTF_JOIN_CODE_SERVER, '\A([a-zA-Z0-9.-]+)(?::([0-9]{1,5}))?\z')
+          if (-not $match.Success -or [Uri]::CheckHostName($match.Groups[1].Value) -notin @('Dns', 'IPv4')) {
+            throw 'Enter a service hostname or IPv4 address with an optional port.'
+          }
+          if ($match.Groups[2].Success -and ([int]$match.Groups[2].Value -lt 1 -or [int]$match.Groups[2].Value -gt 65535)) {
+            throw 'The service port must be between 1 and 65535.'
+          }
+
       - uses: actions/checkout@v4
       - uses: ./.github/actions/build-windows
 
+      - name: Package BoTF join-code playtest
+        if: inputs.join_code_server != ''
+        shell: pwsh
+        env:
+          BOTF_JOIN_CODE_SERVER: ${{ inputs.join_code_server }}
+        run: |
+          $revision = $env:GITHUB_SHA.Substring(0, 9)
+          ./tools/package/make_tester_package.ps1 -Release "BoTF-Online-$revision" -Server $env:BOTF_JOIN_CODE_SERVER
+
+      - name: Upload BoTF playtest ZIP
+        if: inputs.join_code_server != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: botf-windows-join-code-playtest
+          path: build/package/KotOR-Coop-BoTF-Online-*.zip
+          if-no-files-found: error
+
       - name: Zip
+        if: inputs.join_code_server == ''
         shell: bash
         working-directory: ${{github.workspace}}/build
         run: |-
@@ -24,6 +61,7 @@ jobs:
           7z a -r $RELEASE.zip $RELEASE
 
       - name: Tag a release
+        if: inputs.join_code_server == ''
         shell: bash
         working-directory: ${{github.workspace}}/build
         run: |-

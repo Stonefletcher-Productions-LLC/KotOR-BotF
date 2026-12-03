@@ -35,6 +35,8 @@ Our recorded setup has **200 installation steps**, including patches and optiona
 
 **Playing from different homes.** Start or load a co-op campaign, then choose **Options ? Co-op ? Invite players ? Internet invite**. Your friend pastes it into **Join by invite**. The host runs the campaign and keeps the save. **Internet invite** copies an invite with the available public IPv6 address and a temporary UDP port on a compatible UPnP router. The guest automatically tries both routes when available. If neither connects, connect both computers in Tailscale and send a **Tailscale invite**. These invites work without a BoTF server. See **Connection help** in the Co-op menu for setup and troubleshooting. [Internet play milestone](https://github.com/stonefletcher/KotOR-BotF/issues/38)
 
+**Join-code playtest packages.** When you receive a Windows playtest package with a configured service, run its launcher, select your KotOR install, then use **Host campaign** or **Join by code**. The host shares the code from the Co-op screen. Guests paste it and select **Connect**. Maintainers can build this ZIP from the Windows release workflow by supplying the test service address. [Join-code guide](doc/coop.md)
+
 If a join fails, first check that the host has finished preparing, then compare engine builds and mod choices. For a bug report, include the area, active party, who hosted, and what each player saw. [Report a problem](https://github.com/stonefletcher/KotOR-BotF/issues/new?template=bug_report.md)
 
 ## Current development and progress
