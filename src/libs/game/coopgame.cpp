@@ -196,12 +196,18 @@ bool Game::startCoopJoin(const std::string &codeOrAddress, std::string &error) {
     launch.role = CoopRole::Client;
     launch.port = 0;
     launch.mode.clear(); // a joiner from the Co-op screen plays the host's mode
-    if (net::looksLikeAddress(codeOrAddress)) {
+    auto inviteAddress = net::peerInviteAddress(codeOrAddress);
+    if (!inviteAddress.empty()) {
+        launch.address = std::move(inviteAddress);
+    } else if (codeOrAddress.rfind("BOTF-", 0) == 0 || codeOrAddress.rfind("botf-", 0) == 0) {
+        error = "The invite is invalid. Ask the host to copy it again.";
+        return false;
+    } else if (net::looksLikeAddress(codeOrAddress)) {
         launch.address = codeOrAddress;
     } else {
         launch.code = net::normalizeJoinCode(codeOrAddress);
         if (launch.code.empty()) {
-            error = "That is not a join code. Codes have 8 letters and digits, like K7QM-4TXR.";
+            error = "Paste a BoTF invite, enter an address, or enter a join code such as K7QM-4TXR.";
             return false;
         }
         if (launch.service.empty()) {

@@ -525,6 +525,17 @@ TEST(NetJoinCode, codes_ignore_case_and_one_dash_and_refuse_look_alikes) {
     EXPECT_FALSE(looksLikeAddress("host:"));
 }
 
+TEST(NetJoinCode, peer_invites_carry_numeric_addresses_without_a_service) {
+    EXPECT_EQ("192.168.1.8:27015", peerInviteAddress("BOTF-192.168.1.8:27015"));
+    EXPECT_EQ("100.77.158.113:27015", peerInviteAddress("botf-100.77.158.113:27015"));
+    EXPECT_EQ("[2001:DB8::12]:27015", peerInviteAddress("BOTF-[2001:DB8::12]:27015"));
+    EXPECT_TRUE(peerInviteAddress("BOTF-example.org:27015").empty());
+    EXPECT_TRUE(peerInviteAddress("BOTF-127.0.0.1:65536").empty());
+    EXPECT_TRUE(peerInviteAddress("BOTF-127.0.0.1:0").empty());
+    EXPECT_TRUE(peerInviteAddress("BOTF-2001:DB8::12:27015").empty());
+    EXPECT_TRUE(peerInviteAddress("K7QM-4TXR").empty());
+}
+
 TEST(NetJoinCode, service_addresses_and_base64) {
     std::string host;
     uint16_t port = 0;
