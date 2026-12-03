@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "repository": "stonefletcher/KotOR-BotF",
-  "generatedAt": "2026-12-03T01:16:58.715Z",
+  "generatedAt": "2026-12-03T01:17:52.424Z",
   "source": "GitHub Actions snapshot",
   "baselineAccepted": false,
   "acceptedRevision": null,
@@ -713,6 +713,101 @@
       ],
       "updatedAt": "2026-12-03T01:16:54Z",
       "closedAt": "2026-12-02T14:55:49Z",
+      "checklist": null
+    },
+    {
+      "number": 33,
+      "title": "Bug: fractional TXI FPS blocks modded Taris cantina load",
+      "state": "closed",
+      "url": "https://github.com/stonefletcher/KotOR-BotF/issues/33",
+      "labels": [
+        "bug",
+        "area:compatibility"
+      ],
+      "updatedAt": "2026-12-03T01:17:04Z",
+      "closedAt": "2026-12-02T16:21:24Z",
+      "checklist": {
+        "done": 5,
+        "total": 5
+      }
+    },
+    {
+      "number": 34,
+      "title": "Bug: leased Canderous accepts moves but stays stationary in Ebon Hawk",
+      "state": "closed",
+      "url": "https://github.com/stonefletcher/KotOR-BotF/issues/34",
+      "labels": [],
+      "updatedAt": "2026-12-03T01:17:10Z",
+      "closedAt": "2026-12-02T16:54:07Z",
+      "checklist": {
+        "done": 5,
+        "total": 5
+      }
+    },
+    {
+      "number": 35,
+      "title": "Hub departure can confirm a companion made unselectable while the picker is open",
+      "state": "closed",
+      "url": "https://github.com/stonefletcher/KotOR-BotF/issues/35",
+      "labels": [
+        "bug"
+      ],
+      "updatedAt": "2026-12-03T01:17:17Z",
+      "closedAt": "2026-12-02T18:32:03Z",
+      "checklist": null
+    },
+    {
+      "number": 36,
+      "title": "Investigate missing automatic Canderous and Bastila banter on Hawk boarding",
+      "state": "closed",
+      "url": "https://github.com/stonefletcher/KotOR-BotF/issues/36",
+      "labels": [
+        "bug",
+        "area:compatibility"
+      ],
+      "updatedAt": "2026-12-03T01:17:28Z",
+      "closedAt": "2026-12-02T18:57:09Z",
+      "checklist": null
+    },
+    {
+      "number": 37,
+      "title": "Host input can reach a guest-owned companion after a party knockout",
+      "state": "closed",
+      "url": "https://github.com/stonefletcher/KotOR-BotF/issues/37",
+      "labels": [
+        "bug"
+      ],
+      "updatedAt": "2026-12-03T01:17:35Z",
+      "closedAt": "2026-12-02T20:17:19Z",
+      "checklist": null
+    },
+    {
+      "number": 38,
+      "title": "Support internet campaign invites with direct and relayed connections",
+      "state": "open",
+      "url": "https://github.com/stonefletcher/KotOR-BotF/issues/38",
+      "labels": [
+        "enhancement",
+        "area:network",
+        "type:validation"
+      ],
+      "updatedAt": "2026-12-03T01:17:39Z",
+      "closedAt": null,
+      "checklist": {
+        "done": 2,
+        "total": 5
+      }
+    },
+    {
+      "number": 39,
+      "title": "Preserve upstream shader notices and ship the GPL text with engine packages",
+      "state": "closed",
+      "url": "https://github.com/stonefletcher/KotOR-BotF/issues/39",
+      "labels": [
+        "bug"
+      ],
+      "updatedAt": "2026-12-03T01:17:48Z",
+      "closedAt": "2026-12-02T20:16:21Z",
       "checklist": null
     },
     {
