@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "repository": "Stonefletcher-Productions-LLC/KotOR-BotF",
-  "generatedAt": "2026-12-03T22:56:18.654Z",
+  "generatedAt": "2026-12-03T22:59:22.297Z",
   "source": "GitHub Actions snapshot",
   "baselineAccepted": false,
   "acceptedRevision": null,
@@ -436,14 +436,14 @@
     {
       "number": 5,
       "title": "Bug: guests fail to bind template-less creatures, equipment and doors from retail saves",
-      "state": "open",
+      "state": "closed",
       "url": "https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/5",
       "labels": [
         "bug",
         "status:validation-needed"
       ],
-      "updatedAt": "2026-12-03T01:13:50Z",
-      "closedAt": null,
+      "updatedAt": "2026-12-03T22:58:56Z",
+      "closedAt": "2026-12-03T22:58:56Z",
       "checklist": null
     },
     {
@@ -717,14 +717,14 @@
     {
       "number": 25,
       "title": "Bind three players to the protagonist and two real companions",
-      "state": "open",
+      "state": "closed",
       "url": "https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/25",
       "labels": [
         "status:validation-needed",
         "type:validation"
       ],
-      "updatedAt": "2026-12-03T20:26:42Z",
-      "closedAt": null,
+      "updatedAt": "2026-12-03T22:58:58Z",
+      "closedAt": "2026-12-03T22:58:58Z",
       "checklist": null
     },
     {
