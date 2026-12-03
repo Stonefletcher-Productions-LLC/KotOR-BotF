@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "repository": "stonefletcher/KotOR-BotF",
-  "generatedAt": "2026-12-03T16:04:56.142Z",
-  "source": "Authenticated GitHub snapshot",
+  "generatedAt": "2026-12-03T16:07:58.027Z",
+  "source": "GitHub Actions snapshot",
   "baselineAccepted": false,
   "acceptedRevision": null,
   "acceptedManifest": null,
@@ -388,14 +388,14 @@
     {
       "number": 4,
       "title": "Bug: loading an earlier world clock revives expired click lock and rejects guest commands as busy",
-      "state": "open",
+      "state": "closed",
       "url": "https://github.com/stonefletcher/KotOR-BotF/issues/4",
       "labels": [
         "bug",
         "status:validation-needed"
       ],
-      "updatedAt": "2026-12-03T13:37:51Z",
-      "closedAt": null,
+      "updatedAt": "2026-12-03T16:07:35Z",
+      "closedAt": "2026-12-03T16:07:35Z",
       "checklist": null
     },
     {
@@ -490,15 +490,15 @@
     {
       "number": 11,
       "title": "Bug: delayed guest commands and steering cross save/module generations",
-      "state": "open",
+      "state": "closed",
       "url": "https://github.com/stonefletcher/KotOR-BotF/issues/11",
       "labels": [
         "bug",
         "area:network",
         "status:in-progress"
       ],
-      "updatedAt": "2026-12-03T13:37:47Z",
-      "closedAt": null,
+      "updatedAt": "2026-12-03T16:07:38Z",
+      "closedAt": "2026-12-03T16:07:38Z",
       "checklist": null
     },
     {
@@ -614,14 +614,14 @@
     {
       "number": 19,
       "title": "README progress image, public dashboard and baseline skill",
-      "state": "open",
+      "state": "closed",
       "url": "https://github.com/stonefletcher/KotOR-BotF/issues/19",
       "labels": [
         "documentation",
         "status:in-progress"
       ],
-      "updatedAt": "2026-12-03T01:14:58Z",
-      "closedAt": null,
+      "updatedAt": "2026-12-03T16:07:44Z",
+      "closedAt": "2026-12-03T16:07:44Z",
       "checklist": {
         "done": 9,
         "total": 9
