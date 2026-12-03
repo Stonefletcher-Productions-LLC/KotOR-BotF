@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "repository": "stonefletcher/KotOR-BotF",
-  "generatedAt": "2026-12-03T01:14:50.005Z",
+  "generatedAt": "2026-12-03T01:16:08.381Z",
   "source": "GitHub Actions snapshot",
   "baselineAccepted": false,
   "acceptedRevision": null,
@@ -518,13 +518,145 @@
       "title": "Compatibility validation: duplicate texture winners and repaired HQ Blasters assets",
       "state": "open",
       "url": "https://github.com/stonefletcher/KotOR-BotF/issues/17",
-      "labels": [],
+      "labels": [
+        "area:compatibility",
+        "type:validation"
+      ],
       "updatedAt": "2026-12-03T01:14:48Z",
       "closedAt": null,
       "checklist": {
         "done": 0,
         "total": 5
       }
+    },
+    {
+      "number": 18,
+      "title": "Compatibility validation: UniWS, HR Menus and 4GB patch equivalents in the replacement engine",
+      "state": "open",
+      "url": "https://github.com/stonefletcher/KotOR-BotF/issues/18",
+      "labels": [
+        "area:compatibility",
+        "type:validation"
+      ],
+      "updatedAt": "2026-12-03T01:14:54Z",
+      "closedAt": null,
+      "checklist": {
+        "done": 0,
+        "total": 6
+      }
+    },
+    {
+      "number": 19,
+      "title": "README progress image, public dashboard and baseline skill",
+      "state": "open",
+      "url": "https://github.com/stonefletcher/KotOR-BotF/issues/19",
+      "labels": [
+        "documentation",
+        "status:in-progress"
+      ],
+      "updatedAt": "2026-12-03T01:14:58Z",
+      "closedAt": null,
+      "checklist": {
+        "done": 9,
+        "total": 9
+      }
+    },
+    {
+      "number": 20,
+      "title": "Performance: content fingerprinting blocks host/join startup on the large mod stack",
+      "state": "open",
+      "url": "https://github.com/stonefletcher/KotOR-BotF/issues/20",
+      "labels": [
+        "bug",
+        "area:network",
+        "status:in-progress"
+      ],
+      "updatedAt": "2026-12-03T01:15:04Z",
+      "closedAt": null,
+      "checklist": null
+    },
+    {
+      "number": 21,
+      "title": "Bug: K2 merge mode and mismatched K2 resources are not enforced at co-op join",
+      "state": "closed",
+      "url": "https://github.com/stonefletcher/KotOR-BotF/issues/21",
+      "labels": [],
+      "updatedAt": "2026-12-03T01:15:10Z",
+      "closedAt": "2026-12-02T06:24:52Z",
+      "checklist": {
+        "done": 0,
+        "total": 5
+      }
+    },
+    {
+      "number": 22,
+      "title": "Bug: configured external Odyssey resource roots are omitted from co-op fingerprints",
+      "state": "closed",
+      "url": "https://github.com/stonefletcher/KotOR-BotF/issues/22",
+      "labels": [],
+      "updatedAt": "2026-12-03T01:15:17Z",
+      "closedAt": "2026-12-02T06:24:54Z",
+      "checklist": {
+        "done": 0,
+        "total": 5
+      }
+    },
+    {
+      "number": 24,
+      "title": "Retire Free Mode and enforce host plus two guests",
+      "state": "closed",
+      "url": "https://github.com/stonefletcher/KotOR-BotF/issues/24",
+      "labels": [
+        "type:validation"
+      ],
+      "updatedAt": "2026-12-03T01:15:38Z",
+      "closedAt": "2026-12-02T05:46:44Z",
+      "checklist": null
+    },
+    {
+      "number": 25,
+      "title": "Bind three players to the protagonist and two real companions",
+      "state": "open",
+      "url": "https://github.com/stonefletcher/KotOR-BotF/issues/25",
+      "labels": [
+        "status:validation-needed",
+        "type:validation"
+      ],
+      "updatedAt": "2026-12-03T01:15:44Z",
+      "closedAt": null,
+      "checklist": null
+    },
+    {
+      "number": 26,
+      "title": "Support four active actors in the two-player campaign roster",
+      "state": "open",
+      "url": "https://github.com/stonefletcher/KotOR-BotF/issues/26",
+      "labels": [
+        "enhancement"
+      ],
+      "updatedAt": "2026-12-03T01:15:52Z",
+      "closedAt": null,
+      "checklist": null
+    },
+    {
+      "number": 27,
+      "title": "Assign two actors per player with authoritative switching",
+      "state": "open",
+      "url": "https://github.com/stonefletcher/KotOR-BotF/issues/27",
+      "labels": [],
+      "updatedAt": "2026-12-03T01:16:08Z",
+      "closedAt": null,
+      "checklist": null
+    },
+    {
+      "number": 23,
+      "title": "Historical PR #23 marker (archived in KotOR-BotF-legacy)",
+      "state": "closed",
+      "url": "https://github.com/stonefletcher/KotOR-BotF/issues/23",
+      "labels": [],
+      "updatedAt": "2026-12-03T01:15:29Z",
+      "closedAt": "2026-12-03T01:15:29Z",
+      "checklist": null
     }
   ]
 }
