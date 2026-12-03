@@ -15,9 +15,9 @@ services:
     restart: unless-stopped
     environment:
       COOP_LISTEN: "0.0.0.0:27200"
-      COOP_STUN_URLS: "${PUBLIC_HOST}:3478"
-      COOP_TURN_URL: "${PUBLIC_HOST}:3478"
-      COOP_TURN_SECRET: "${TURN_SECRET}"
+      COOP_STUN_URLS: "${PUBLIC_HOST:?Set PUBLIC_HOST in .env}:3478"
+      COOP_TURN_URL: "${PUBLIC_HOST:?Set PUBLIC_HOST in .env}:3478"
+      COOP_TURN_SECRET: "${TURN_SECRET:?Set TURN_SECRET in .env}"
       COOP_REALM: "${TURN_REALM:-kotor-coop}"
       COOP_CODE_TTL: "${CODE_TTL:-43200}"
       COOP_MAX_SESSIONS: "${MAX_SESSIONS:-200}"
@@ -42,9 +42,9 @@ services:
     command:
       - "-c"
       - "/etc/coturn/turnserver.conf"
-      - "--static-auth-secret=${TURN_SECRET}"
+      - "--static-auth-secret=${TURN_SECRET:?Set TURN_SECRET in .env}"
       - "--realm=${TURN_REALM:-kotor-coop}"
-      - "--external-ip=${EXTERNAL_IP}"
+      - "--external-ip=${EXTERNAL_IP:?Set EXTERNAL_IP in .env}"
     logging:
       driver: json-file
       options: {max-size: "5m", max-file: "2"}

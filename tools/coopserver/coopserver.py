@@ -65,6 +65,7 @@ import turnrelay  # noqa: E402
 PROTOCOL = 1
 MAX_LINE = 16 * 1024
 MAX_SIGNAL_BYTES = 8 * 1024
+MAX_PENDING_WRITE_BYTES = 256 * 1024
 MAX_PEERS = 2  # Bonds of the Force: player host plus at most two guests
 IDENTITY = re.compile(r"^kc-[0-9a-f]{16}$")
 
@@ -105,9 +106,16 @@ class Connection:
         if self.closed:
             return
         try:
-            self.writer.write((json.dumps(message, separators=(",", ":")) + "\n").encode())
+            payload = (json.dumps(message, separators=(",", ":")) + "\n").encode()
+            transport = self.writer.transport
+            # Forwarded messages bypass the recipient's read loop and its drain.
+            if transport.get_write_buffer_size() + len(payload) > MAX_PENDING_WRITE_BYTES:
+                transport.abort()
+                self.closed = True
+                return
+            self.writer.write(payload)
         except (ConnectionError, RuntimeError):
-            self.closed = True
+            self.close()
 
     def error(self, reason, detail=""):
         self.send({"op": "error", "error": reason, "detail": detail[:200]})

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "repository": "Stonefletcher-Productions-LLC/KotOR-BotF",
-  "generatedAt": "2026-12-03T21:37:55.475Z",
+  "generatedAt": "2026-12-03T22:18:30.634Z",
   "source": "Authenticated GitHub snapshot",
   "baselineAccepted": false,
   "acceptedRevision": null,
@@ -96,7 +96,7 @@
         7,
         39
       ],
-      "detail": "The Windows tester ZIP passed checks on both PCs, and a Linux package smoke passed. Join-code packaging is in open PR #44. The Windows installer is nearing completion; fresh-install and public release acceptance remain open."
+      "detail": "The Windows tester ZIP passed checks on both PCs, and a Linux package smoke passed. PR #44 merged opt-in join-code configuration for Windows playtest ZIPs and passed native CI. Shared service provisioning, fresh installer validation and public release acceptance remain open."
     }
   ],
   "receipts": [
@@ -512,14 +512,14 @@
     {
       "number": 10,
       "title": "Bug: queued Security action can open a locked container over an active conversation",
-      "state": "open",
+      "state": "closed",
       "url": "https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/10",
       "labels": [
         "bug",
         "status:validation-needed"
       ],
-      "updatedAt": "2026-12-03T20:26:38Z",
-      "closedAt": null,
+      "updatedAt": "2026-12-03T21:56:32Z",
+      "closedAt": "2026-12-03T21:56:32Z",
       "checklist": null
     },
     {
@@ -672,7 +672,7 @@
         "area:network",
         "status:in-progress"
       ],
-      "updatedAt": "2026-12-03T19:15:14Z",
+      "updatedAt": "2026-12-03T21:44:04Z",
       "closedAt": null,
       "checklist": null
     },
@@ -1018,7 +1018,7 @@
       "labels": [
         "status:in-progress"
       ],
-      "updatedAt": "2026-12-03T20:48:36Z",
+      "updatedAt": "2026-12-03T21:56:25Z",
       "closedAt": null,
       "checklist": null
     },

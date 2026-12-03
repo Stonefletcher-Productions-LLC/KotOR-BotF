@@ -10,6 +10,7 @@ import struct
 import sys
 import time
 import unittest
+from unittest.mock import Mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import coopserver  # noqa: E402
@@ -42,6 +43,23 @@ class JoinCodeTest(unittest.TestCase):
         self.assertIsNone(joincode.normalize(None))
         self.assertIsNone(joincode.normalize("K7QM4TXRK7QM4TXRZ"))
         self.assertEqual(joincode.display("K7QM4TXR"), "K7QM-4TXR")
+
+
+class ConnectionTest(unittest.TestCase):
+    def test_forwarded_messages_disconnect_a_stalled_recipient(self):
+        writer = Mock()
+        server = coopserver.Server(coopserver.parse_args([]))
+        connection = coopserver.Connection(server, None, writer, "127.0.0.1")
+        writer.transport.get_write_buffer_size.return_value = 0
+        connection.send({"op": "pong"})
+        writer.write.assert_called_once_with(b'{"op":"pong"}\n')
+
+        writer.write.reset_mock()
+        writer.transport.get_write_buffer_size.return_value = coopserver.MAX_PENDING_WRITE_BYTES
+        connection.send({"op": "signal", "data": "AA=="})
+        self.assertTrue(connection.closed)
+        writer.transport.abort.assert_called_once_with()
+        writer.write.assert_not_called()
 
 
 class Line:

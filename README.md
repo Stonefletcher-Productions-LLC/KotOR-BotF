@@ -34,6 +34,8 @@ Our recorded setup has **200 installation steps**, including patches and optiona
 
 **Playing from different homes.** Choose **Internet invite** to try automatic router mapping, or **Tailscale invite** if both PCs have Tailscale access. One internet invite can include IPv6 and a mapped IPv4 route when both are available. Players host their own games. Open **Connection help** for setup and troubleshooting. A campaign playtest between separate households is still pending. [Playtest guide](docs/PLAYTEST.md) ? [Internet play milestone](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/38)
 
+**Join-code playtest packages.** When you receive a Windows playtest package with a configured service, run its launcher, select your KotOR install, then use **Host campaign** or **Join by code**. The host shares the code from the Co-op screen. Guests paste it and select **Connect**. Maintainers can build this ZIP from the Windows release workflow by supplying the test service address. [Join-code guide](doc/coop.md)
+
 ## Current development and progress
 
 [![Bonds of the Force campaign readiness and GitHub issue counts](docs/assets/coop-status.svg)](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/blob/main/docs/assets/coop-status.svg)
