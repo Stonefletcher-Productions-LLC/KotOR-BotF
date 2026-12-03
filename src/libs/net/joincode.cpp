@@ -111,14 +111,21 @@ bool parseServiceAddress(std::string_view text, std::string &host, uint16_t &por
     return true;
 }
 
+bool hasPeerInvitePrefix(std::string_view text) {
+    constexpr std::string_view prefix = "BOTF-";
+    return text.size() >= prefix.size() && std::equal(prefix.begin(), prefix.end(), text.begin(), [](char expected, char actual) {
+        return expected == std::toupper(static_cast<unsigned char>(actual));
+    });
+}
+
 std::string peerInviteAddress(std::string_view text) {
-    if (text.size() < 6 || (text.substr(0, 5) != "BOTF-" && text.substr(0, 5) != "botf-")) {
+    if (!hasPeerInvitePrefix(text)) {
         return {};
     }
     text.remove_prefix(5);
     std::string host;
     uint16_t port;
-    if (!looksLikeAddress(text) || !parseServiceAddress(text, host, port)) {
+    if (!looksLikeAddress(text) || text.find('/') != std::string_view::npos || !parseServiceAddress(text, host, port)) {
         return {};
     }
     in_addr ipv4 {};

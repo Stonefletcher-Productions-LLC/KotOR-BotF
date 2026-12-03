@@ -437,8 +437,8 @@ bool CoopMenu::handle(const input::Event &event) {
                 closeEntry();
                 return true;
             }
-            if ((key.mod & input::KeyModifiers::control) && key.code == input::KeyCode::V) {
-                // Paste, any format: the box keeps what a code or ip:port can hold.
+            if ((key.mod & (input::KeyModifiers::control | input::KeyModifiers::gui)) && key.code == input::KeyCode::V) {
+                // Replace the previous invite when retrying from the clipboard.
                 if (!key.repeat) {
                     std::string pasted = clipboardText();
                     _entryInput.setText(sanitizeEntry(pasted));

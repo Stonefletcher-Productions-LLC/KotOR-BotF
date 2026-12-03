@@ -3,5 +3,5 @@
 set -u
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)/scripts/common.sh"
 ensure_setup
-say "Starting the game as host. Your join code shows in the Co-op screen and in game under Options > Co-op."
+say "Starting the game as host. Open Co-op to copy an invite or a configured service code."
 start_engine --host --coop-record "$(record_path host)"
