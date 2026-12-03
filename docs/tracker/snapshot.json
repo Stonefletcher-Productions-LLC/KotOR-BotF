@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "repository": "stonefletcher/KotOR-BotF",
-  "generatedAt": "2026-12-03T13:42:28.117Z",
-  "source": "Authenticated GitHub snapshot",
+  "generatedAt": "2026-12-03T13:45:49.963Z",
+  "source": "GitHub Actions snapshot",
   "baselineAccepted": false,
   "acceptedRevision": null,
   "acceptedManifest": null,
@@ -308,27 +308,27 @@
     {
       "number": 2,
       "title": "Bug: tutorial party selection swaps position axes and places characters off the floor",
-      "state": "open",
+      "state": "closed",
       "url": "https://github.com/stonefletcher/KotOR-BotF/issues/2",
       "labels": [
         "bug",
         "status:validation-needed"
       ],
-      "updatedAt": "2026-12-03T01:13:40Z",
-      "closedAt": null,
+      "updatedAt": "2026-12-03T13:45:33Z",
+      "closedAt": "2026-12-03T13:45:33Z",
       "checklist": null
     },
     {
       "number": 3,
       "title": "Bug investigation: Trask remains in conversation after opening dialogue",
-      "state": "open",
+      "state": "closed",
       "url": "https://github.com/stonefletcher/KotOR-BotF/issues/3",
       "labels": [
         "bug",
         "status:validation-needed"
       ],
-      "updatedAt": "2026-12-03T01:13:44Z",
-      "closedAt": null,
+      "updatedAt": "2026-12-03T13:45:36Z",
+      "closedAt": "2026-12-03T13:45:36Z",
       "checklist": null
     },
     {
@@ -831,7 +831,7 @@
         "enhancement",
         "status:in-progress"
       ],
-      "updatedAt": "2026-12-03T13:36:36Z",
+      "updatedAt": "2026-12-03T13:45:08Z",
       "closedAt": null,
       "checklist": {
         "done": 6,
@@ -846,7 +846,7 @@
       "labels": [
         "bug"
       ],
-      "updatedAt": "2026-12-03T01:18:00Z",
+      "updatedAt": "2026-12-03T13:45:09Z",
       "closedAt": null,
       "checklist": null
     },
