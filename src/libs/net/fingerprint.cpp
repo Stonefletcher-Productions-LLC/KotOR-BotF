@@ -49,6 +49,37 @@ struct CachedFileDigest {
     uint64_t digest {0};
 };
 
+#ifdef _WIN32
+// Hold this across metadata lookup, cache reuse and reads. NTFS change times
+// alone cannot establish that an open writer has finished updating a file.
+class StableReadHandle {
+public:
+    explicit StableReadHandle(const std::filesystem::path &path) :
+        _handle(CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ,
+                            nullptr, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, nullptr)) {}
+    ~StableReadHandle() { if (_handle != INVALID_HANDLE_VALUE) CloseHandle(_handle); }
+    StableReadHandle(const StableReadHandle &) = delete;
+    StableReadHandle &operator=(const StableReadHandle &) = delete;
+    HANDLE get() const { return _handle; }
+    explicit operator bool() const { return _handle != INVALID_HANDLE_VALUE; }
+private:
+    HANDLE _handle;
+};
+
+uint64_t hashReadHandle(HANDLE file, const FingerprintProgress &progress) {
+    Fnv1a64 hash;
+    std::array<char, 1 << 16> buffer;
+    for (;;) {
+        if (progress && !progress(0)) return 0;
+        DWORD count = 0;
+        if (!ReadFile(file, buffer.data(), static_cast<DWORD>(buffer.size()), &count, nullptr)) return 0;
+        if (count == 0) return hash.value();
+        hash.update(buffer.data(), count);
+        if (progress && !progress(count)) return 0;
+    }
+}
+#endif
+
 std::optional<FileStamp> fileStamp(const std::filesystem::path &path) {
     FileStamp stamp;
 #ifdef _WIN32
@@ -269,6 +300,10 @@ uint64_t hashFile(const std::filesystem::path &path, const FingerprintProgress &
     if (path.empty() || (progress && !progress(0))) {
         return 0;
     }
+#ifdef _WIN32
+    StableReadHandle file(path);
+    return file ? hashReadHandle(file.get(), progress) : 0;
+#else
     std::ifstream in(path, std::ios::binary);
     if (!in) {
         return 0;
@@ -289,6 +324,7 @@ uint64_t hashFile(const std::filesystem::path &path, const FingerprintProgress &
         }
     }
     return in.bad() ? 0 : hash.value();
+#endif
 }
 
 Fingerprint fingerprintInstall(const std::filesystem::path &gamePath,
@@ -313,6 +349,10 @@ Fingerprint fingerprintInstall(const std::filesystem::path &gamePath,
             return 0;
         }
         if (progress && !progress(0)) return 0;
+#ifdef _WIN32
+        StableReadHandle file(path);
+        if (!file) return 0; // An active writer/deleter cannot yield a stable fingerprint.
+#endif
         const auto before = fileStamp(path);
         const bool safeToCache = before && before->cacheable && !cachePath.empty() &&
                                  validCacheKey(cacheKey) && outsideWriteWindow(*before, scanStart);
@@ -325,7 +365,11 @@ Fingerprint fingerprintInstall(const std::filesystem::path &gamePath,
                 return it->second.digest;
             }
         }
+#ifdef _WIN32
+        const uint64_t digest = hashReadHandle(file.get(), progress);
+#else
         const uint64_t digest = hashFile(path, progress);
+#endif
         const auto after = fileStamp(path);
         // Reject a changing/replaced file rather than publish a partial digest.
         // Unsupported metadata falls back to hashing and is never persisted.
