@@ -1,13 +1,13 @@
 {
   "schemaVersion": 1,
   "repository": "stonefletcher/KotOR-BotF",
-  "generatedAt": "2026-12-03T01:18:14.873Z",
-  "source": "GitHub Actions snapshot",
+  "generatedAt": "2026-12-03T10:23:19.738Z",
+  "source": "Authenticated GitHub snapshot",
   "baselineAccepted": false,
   "acceptedRevision": null,
   "acceptedManifest": null,
   "evidenceUpdatedAt": "2026-12-03T00:55:00.000Z",
-  "summary": "Baseline validation covers three humans controlling the protagonist and two real companions. An isolated McChaffeeFAF/reone (4b0f05cf, p21) migration trial built cleanly, passed 4,142 local native tests and SF-NODE-01 checks, fixed a modded K1 UI crash, and cleared the #41 courtyard rubble stall in local two-process testing. Two-PC LAN replay on p21, full campaign, mod compatibility, internet play and three physical peers remain open. Four-character play is deferred.",
+  "summary": "Baseline validation covers three humans controlling the protagonist and two real companions. An isolated McChaffeeFAF/reone (4b0f05cf, p21) migration trial built cleanly, passed 4,143 local native tests on c36b773f9 and earlier SF-NODE-01 checks, fixed a modded K1 UI crash, and cleared the #41 courtyard rubble stall in local two-process testing. Two-PC LAN replay on p21, full campaign, mod compatibility, internet play and three physical peers remain open. Four-character play is deferred.",
   "gates": [
     {
       "id": "tutorial",
@@ -93,7 +93,7 @@
       "title": "Migration trial (#40): build, native suites and modded K1 UI crash fix (p21)",
       "issue": 40,
       "state": "verified",
-      "detail": "Trial only (unmerged branch migration/mcchaffee-reone on McChaffeeFAF/reone 4b0f05cf, commits b9822f474 and a95979aa5, runtime reone-coop/p21/28dc7cfaedeed13e). Fixed upstream 0xC0000005 crash when modded K1 Override/equip.gui omits BTN_CHARLEFT/BTN_CHARRIGHT. Local workstation passed 4,142 native tests (13 skipped, 0 failed), 13/13 Python coopserver tests, and tracker/CLI policy checks. SF-NODE-01 validated b9822f474: focused filter 361/361 (1 skip), P3Menus 8/8, standalone suite 4,139 passed with 2 build-path skips, and staged two-process tar_m03aa loopback (115 snapshots, 0 violations, guest t3m4 moved 2.0000 m). Two-PC LAN campaign re-validation and explicit acceptance remain open."
+      "detail": "Trial only (unmerged branch migration/mcchaffee-reone on McChaffeeFAF/reone 4b0f05cf, commits b9822f474 and a95979aa5, runtime reone-coop/p21/28dc7cfaedeed13e). Fixed upstream 0xC0000005 crash when modded K1 Override/equip.gui omits BTN_CHARLEFT/BTN_CHARRIGHT. Local workstation passed 4,142 native tests (13 skipped, 0 failed), 13/13 Python coopserver tests, and tracker/CLI policy checks. SF-NODE-01 validated b9822f474: focused filter 361/361 (1 skip), P3Menus 8/8, standalone suite 4,139 passed with 2 failures caused by missing build-path fixtures, and staged two-process tar_m03aa loopback (115 snapshots, 0 violations, guest t3m4 moved 2.0000 m). Two-PC LAN campaign re-validation and explicit acceptance remain open."
     },
     {
       "title": "Migration trial (#40/#41): save 38 courtyard rubble cleared in two-process loopback (p21)",
@@ -819,7 +819,7 @@
         "enhancement",
         "status:in-progress"
       ],
-      "updatedAt": "2026-12-03T01:17:55Z",
+      "updatedAt": "2026-12-03T10:19:12Z",
       "closedAt": null,
       "checklist": {
         "done": 6,
