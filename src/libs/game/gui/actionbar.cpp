@@ -431,12 +431,18 @@ void ActionBar::selectPartyItemTarget(const std::shared_ptr<Creature> &leader, c
 }
 
 void ActionBar::usePartyItemOn(int memberIndex) {
+    if (!_partyItemTarget) {
+        return;
+    }
     PartyItemTarget target = std::move(*_partyItemTarget);
     cancelPartyItemTarget();
     std::shared_ptr<Creature> leader = _game.viewedCreature();
     std::shared_ptr<Creature> member = _game.party().getMember(memberIndex);
+    if (!leader || !member || !_game.party().canPlayerLead(*leader)) {
+        return;
+    }
     // An item used up meanwhile is no longer there to use.
-    if (!target.item->isRuntimeLive() || !canUseItem(*member, *target.item, true)) {
+    if (!target.item || !target.spell || !target.item->isRuntimeLive() || !canUseItem(*member, *target.item, true)) {
         return;
     }
     _game.useMenuItem(*leader, target.item, target.item->spellProperty(target.spell->type), member,

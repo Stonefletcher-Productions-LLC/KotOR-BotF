@@ -535,7 +535,8 @@ void UnlockObjectAction::execute(std::shared_ptr<Action> self, Object &actor, fl
     auto *placeable = dyn_cast<Placeable>(_target.get());
     // A queued lockpick must not open a container over a dialogue
     // that started while the actor was approaching it.
-    if (placeable && placeable->hasInventory() && _game.isConversationActive()) {
+    if (placeable && placeable->hasInventory() &&
+        (_game.isConversationActive() || (_game.isDialogUnderWay() && _game.party().isMember(actor)))) {
         if (creature) {
             creature->setMovementType(Creature::MovementType::None);
         }
@@ -558,7 +559,8 @@ void UnlockObjectAction::execute(std::shared_ptr<Action> self, Object &actor, fl
     if (isCancelled()) {
         return;
     }
-    if (placeable && placeable->hasInventory() && _game.isConversationActive()) {
+    if (placeable && placeable->hasInventory() &&
+        (_game.isConversationActive() || (_game.isDialogUnderWay() && _game.party().isMember(actor)))) {
         if (creature) {
             creature->setMovementType(Creature::MovementType::None);
         }
@@ -823,13 +825,18 @@ static constexpr float kHeldUpUseReach = 1.0f;
 // hears it open. No party member uses anything while a conversation is under
 // way.
 void OpenContainerAction::execute(std::shared_ptr<Action> self, Object &actor, float dt) {
-    if (!_object || !isa<Creature>(actor) || (_game.isDialogUnderWay() && _game.party().isMember(actor))) {
+    if (!_object || !isa<Creature>(actor)) {
         complete();
         return;
     }
     auto *placeable = dyn_cast<Placeable>(_object.get());
 
     auto &creatureActor = cast<Creature>(actor);
+    if (_game.isDialogUnderWay() && _game.party().isMember(actor)) {
+        creatureActor.setMovementType(Creature::MovementType::None);
+        complete();
+        return;
+    }
     // Walking to a container can trigger a tutorial conversation. Keep the
     // pending click, but do not let it replace the dialogue's screen before
     // its replies and end scripts have run (Trask's opening tutorial).
@@ -838,6 +845,11 @@ void OpenContainerAction::execute(std::shared_ptr<Action> self, Object &actor, f
         return;
     }
     if (!_usedFromHere && !creatureActor.navigateToUse(*_object, 0.0f, dt)) {
+        if (_game.isDialogUnderWay() && _game.party().isMember(actor)) {
+            creatureActor.setMovementType(Creature::MovementType::None);
+            complete();
+            return;
+        }
         if (isCancelled() || _game.isConversationActive()) {
             creatureActor.setMovementType(Creature::MovementType::None);
             return;
@@ -864,6 +876,11 @@ void OpenContainerAction::execute(std::shared_ptr<Action> self, Object &actor, f
     }
     // Navigation can itself enter a trigger that starts a conversation or
     // clears this action, so recheck after the movement as well.
+    if (_game.isDialogUnderWay() && _game.party().isMember(actor)) {
+        creatureActor.setMovementType(Creature::MovementType::None);
+        complete();
+        return;
+    }
     if (isCancelled() || _game.isConversationActive()) {
         creatureActor.setMovementType(Creature::MovementType::None);
         return;

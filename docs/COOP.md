@@ -34,4 +34,4 @@ Relay counters confirmed traffic in both directions. Independent residential
 internet connections, gameplay under WAN conditions and a publicly operated
 default service remain open. [Internet play milestone](https://github.com/stonefletcher/KotOR-BotF/issues/38)
 
-See the [upstream co-op guide](../doc/coop.md) for network setup and controls.
+See the [upstream co-op guide](../doc/coop.md) for network setup and controls (note: upstream documents Free Mode and `--dedicated`, which are retired in Bonds of the Force; see [dedicated_host.md](dedicated_host.md)).

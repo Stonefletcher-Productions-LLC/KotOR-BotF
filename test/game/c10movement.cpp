@@ -1157,6 +1157,27 @@ TEST(C10DoorBetween, a_queued_container_click_waits_for_the_tutorial_conversatio
     EXPECT_GE(harness.pc->position().x, 8.0f);
 }
 
+TEST(C10DoorBetween, a_queued_container_click_stops_when_a_dialog_is_under_way) {
+    MovementHarness harness;
+    auto box = harness.game->newPlaceable();
+    box->setPosition(glm::vec3(10.0f, 0.0f, 0.0f));
+    box->setHasInventory(true);
+    box->setUsable(true);
+    harness.area->add(box);
+    TestGameModule::setCurrentScreen(*harness.game, static_cast<int>(Game::Screen::InGame));
+    auto action = harness.game->newAction<OpenContainerAction>(box);
+    harness.pc->addAction(action);
+    harness.pc->update(kTick);
+    ASSERT_FALSE(action->isCompleted());
+
+    harness.game->setDialogUnderWay(true);
+    harness.pc->update(kTick);
+    EXPECT_TRUE(action->isCompleted());
+    EXPECT_EQ(Creature::MovementType::None, harness.pc->movementType());
+    EXPECT_EQ(Game::Screen::InGame, harness.game->currentScreen());
+    EXPECT_FALSE(box->isOpen());
+}
+
 // MERGE-NOTE(t5): kept off, the give-up of BUG-c10movement-1 is restored, so the action now ends; what is left is the fixture gap: the placeable's use point is its own origin, off the walkmesh, without the pwk use point the fixture cannot give it (no model mocks), so the walk to it finds no path and gives up where it stands
 #if 0
 TEST(C10DoorBetween, clicking_a_container_off_the_walkmesh_walks_to_the_ground_beside_it) {

@@ -32,7 +32,7 @@ validated on the trial before any replacement becomes the supported base.
 | Saves and replication | Improved matching of saved creatures, doors with repeated tags, and equipped items. Discard stale commands and held movement across module transitions. Reject late answers to previous ready checks. Publish changes in guest ownership around the opening movie. |
 | Gameplay | Fixed guest movement stopping short in hubs, room collision outside the host camera, and host input reaching a guest-owned surviving companion after a knockout. Fixed tutorial interactions racing dialogue, module-specific co-op script classification, and an NWScript VM case involving returned vectors. |
 | Mod compatibility | Strengthened install fingerprinting, including merged K2 resources when used. Fixed fractional animation frame rates in modded Taris textures. Exposed the destination position to module load scripts so installed Hawk banter can start on ordinary boarding. |
-| Packaging and project | Restored upstream notices in five adapted shaders and added the full GPL text and contributor credits to Windows and Linux packaging. Added player-facing setup and mod guidance, branding, a public issue roadmap and an interactive tracker. |
+| Packaging and project | Restored upstream notices in five adapted shaders on the v0.5.2 branch (already present in `4b0f05cf`) and added the full GPL text and contributor credits to Windows and Linux packaging. Added player-facing setup and mod guidance, branding, a public issue roadmap and an interactive tracker. |
 
 ## Test coverage
 

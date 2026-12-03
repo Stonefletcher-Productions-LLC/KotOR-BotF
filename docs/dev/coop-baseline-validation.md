@@ -176,8 +176,9 @@ boundaries before claiming general persistence acceptance.
 - Keep raw VM vector return tests independent of the test NSS compiler; otherwise
   compensating compiler behavior can hide retail-bytecode bugs again.
 - A passing old fuzz/coverage report in `protocol_coverage.md` does not certify the
-  new protocol-16 identity fields. Keep malformed identity/delta cases in current
-  tests and run current protocol fuzzing when its supported toolchain is available.
+  current protocol-21 identity, generation, and ready-check fields. Keep malformed
+  identity/delta cases in current tests and run current protocol fuzzing when its
+  supported toolchain is available.
 
 ## Evidence receipt for every accepted row
 

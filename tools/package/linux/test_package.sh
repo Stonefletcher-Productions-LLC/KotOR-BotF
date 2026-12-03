@@ -59,6 +59,9 @@ for libraries in system-only bundled; do
         # Exact bytes from repository root, checked in the extracted archive.
         cmp "$REPO/COPYING" "$unpacked/COPYING"
         cmp "$REPO/CONTRIBUTORS" "$unpacked/CONTRIBUTORS"
+        cmp "$REPO/AUTHORS.md" "$unpacked/AUTHORS.md"
+        cmp "$REPO/extern/libbacktrace/LICENSE" "$unpacked/licenses/libbacktrace-LICENSE.txt"
+        cmp "$REPO/extern/dearimgui/LICENSE.txt" "$unpacked/licenses/dearimgui-LICENSE.txt"
         test -s "$unpacked/shaderpack.erf"
         test -x "$unpacked/play.sh"
         test -s "$unpacked/VERSION.txt"

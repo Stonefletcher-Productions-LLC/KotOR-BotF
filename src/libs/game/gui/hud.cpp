@@ -661,7 +661,8 @@ void HUD::onGUILoaded() {
         }
         // The controlled character's portrait opens the character sheet
         // while a level-up is due, the equipment otherwise.
-        const bool levelUp = _game.viewedCreature()->isLevelUpPending();
+        auto viewed = _game.viewedCreature();
+        const bool levelUp = viewed && viewed->isLevelUpPending();
         _game.openInGameMenu(levelUp ? InGameMenuTab::Character : InGameMenuTab::Equipment);
     });
     // Otherwise a member who is down cannot take control. The player's
@@ -927,7 +928,7 @@ void HUD::presentAlignmentShift(const StatusSummaryBatch &batch) {
     }
     _services.game.guiSounds.play(_services.game.guiSounds.getAlignmentShift(light > dark));
     auto leader = _game.viewedCreature();
-    if (!leader->isPlayerCreated()) {
+    if (!leader || !leader->isPlayerCreated()) {
         return;
     }
     auto visual = std::make_shared<VisualEffect>(light > dark ? kLightSideVisual : kDarkSideVisual, false, _services);

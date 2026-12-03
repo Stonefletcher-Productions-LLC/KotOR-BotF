@@ -37,12 +37,16 @@ New-Item -ItemType Directory -Force $stage | Out-Null
 
 # The engine and what it loads at run time. Test-only DLLs stay out.
 Copy-Item (Join-Path $Bin "engine.exe") $stage
-# The shader pack is rebuilt from glsl/ every time: the build doesn't
-# regenerate it, and a stale copy in bin shipped old shaders once.
-& (Join-Path $Bin "shaderpack.exe") (Join-Path $repo "glsl") $stage
-if ($LASTEXITCODE -ne 0 -or -not (Test-Path (Join-Path $stage "shaderpack.erf"))) { throw "shaderpack.exe failed" }
+# The shader pack is rebuilt from glsl/ every time so multi-config builds never ship stale shaders.
+$shaderpackExe = Join-Path $Bin "shaderpack.exe"
+if (-not (Test-Path $shaderpackExe)) { throw "shaderpack.exe not found in $Bin" }
+& $shaderpackExe (Join-Path $repo "glsl") $stage
+if ($LASTEXITCODE -ne 0 -or -not (Test-Path (Join-Path $stage "shaderpack.erf")) -or (Get-Item (Join-Path $stage "shaderpack.erf")).Length -eq 0) { throw "shaderpack.exe failed" }
 Copy-Item (Join-Path $stage "shaderpack.erf") (Join-Path $Bin "shaderpack.erf") -Force
-Get-ChildItem $Bin -Filter "*.dll" | Where-Object { $_.Name -notmatch '^(gtest|gmock)' } | Copy-Item -Destination $stage
+Get-ChildItem $Bin -Filter "*.dll" | Where-Object { $_.Name -notmatch '^(gtest|gmock|wxbase|wxmsw)' } | Copy-Item -Destination $stage
+if (-not (Test-Path (Join-Path $stage "GameNetworkingSockets.dll"))) {
+    throw "GameNetworkingSockets.dll not found in $Bin (co-op transport requires REONE_HAVE_GNS=ON)"
+}
 
 # The NSS compiler is a developer tool, never part of the player package. texgen ships: the launcher's
 # "Generate enhanced textures" button runs it, and it only reads the player's own game files.
@@ -103,7 +107,18 @@ if ($binCrt -and $crt) {
 }
 
 Copy-Item (Join-Path $files "*") $stage -Recurse
-Copy-Item -LiteralPath (Join-Path $repo "COPYING"), (Join-Path $repo "CONTRIBUTORS") -Destination $stage
+Copy-Item -LiteralPath (Join-Path $repo "COPYING"), (Join-Path $repo "CONTRIBUTORS"), (Join-Path $repo "AUTHORS.md") -Destination $stage
+$licensesDir = Join-Path $stage "licenses"
+New-Item -ItemType Directory -Force $licensesDir | Out-Null
+$thirdPartyLicenses = @{
+    "dearimgui-LICENSE.txt" = "extern\dearimgui\LICENSE.txt"
+    "glm-copying.txt"       = "extern\glm\copying.txt"
+    "bcenc-LICENSE.txt"     = "extern\bcenc\LICENSE"
+}
+foreach ($entry in $thirdPartyLicenses.GetEnumerator()) {
+    $src = Join-Path $repo $entry.Value
+    if (Test-Path $src) { Copy-Item -LiteralPath $src -Destination (Join-Path $licensesDir $entry.Key) }
+}
 $defaults = @("# Written by make_tester_package.ps1. Setup copies coop-server into reone.cfg;",
     "# a [Section] key below is copied only when reone.cfg does not set it yet.")
 # Top-level keys first: a key after a [Section] header belongs to that section.

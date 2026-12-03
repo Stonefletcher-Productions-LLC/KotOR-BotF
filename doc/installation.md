@@ -15,10 +15,15 @@ Dependencies:
   * Boost.Exception
   * Boost.JSON
   * Boost.Program_options
+  * Boost.Regex
+  * Boost.Stacktrace
 * [SDL 3](https://www.libsdl.org/)
 * [GLM](https://glm.g-truc.net/) (bundled in `extern/glm`)
 * [glad](https://github.com/Dav1dde/glad) (bundled in `extern/glad`)
 * [Dear ImGui](https://github.com/ocornut/imgui) (bundled in `extern/dearimgui`)
+* [bcenc](https://github.com/richgel999/bc7enc_rdo) (bundled in `extern/bcenc`)
+* [libbacktrace](https://github.com/ianlancetaylor/libbacktrace) (bundled in `extern/libbacktrace`, non-MSVC)
+* [GameNetworkingSockets](https://github.com/ValveSoftware/GameNetworkingSockets) (for co-op transport)
 * [OpenAL](https://github.com/kcat/openal-soft)
 * [MAD](https://www.underbit.com/products/mad/)
 * [FFmpeg](https://ffmpeg.org/download.html#releases) (unless `ENABLE_MOVIE=OFF`)
@@ -34,7 +39,7 @@ Bundled dependencies do not need to be installed separately. wxWidgets must incl
 1. Install Visual Studio 2019 or later
 1. Install CMake
 1. Install [vcpkg](https://github.com/microsoft/vcpkg)
-1. Install dependencies: `./vcpkg install --triplet x64-windows boost-algorithm boost-endian boost-format boost-functional boost-exception boost-program-options boost-json sdl3 openal-soft libmad ffmpeg wxwidgets gtest`
+1. Install dependencies: `./vcpkg install --triplet x64-windows boost-algorithm boost-endian boost-format boost-functional boost-exception boost-program-options boost-json boost-regex boost-stacktrace gamenetworkingsockets sdl3 openal-soft libmad ffmpeg wxwidgets gtest`
 1. Generate project files: `cmake -B build -S . -A x64 -DCMAKE_TOOLCHAIN_FILE=[path to vcpkg]\scripts\buildsystems\vcpkg.cmake -DVCPKG_TARGET_TRIPLET=x64-windows`
 1. Build: `cmake --build build --config RelWithDebInfo`
 

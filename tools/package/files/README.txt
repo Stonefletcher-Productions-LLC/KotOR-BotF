@@ -47,5 +47,6 @@ powers and classes; without it the game plays KotOR 1 with the KotOR look.
 
 Engine license and credits
 
-This package includes the GNU General Public License in COPYING and the
-project credits in CONTRIBUTORS. Source: https://github.com/stonefletcher/KotOR-BotF
+This package includes the GNU General Public License in COPYING, project
+credits in AUTHORS.md and CONTRIBUTORS, and bundled third-party notices in
+licenses/. Source: https://github.com/stonefletcher/KotOR-BotF

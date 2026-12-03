@@ -11,3 +11,30 @@ Luis Cáceres
 Martin Hauke <mardnh@gmx.de>
 Thomas Gao <thomasgaozx@gmail.com>
 Ziemas
+
+Based on reone by seedhartha (https://github.com/seedhartha/reone), continued
+by modawan/reone (https://github.com/modawan/reone) and McChaffeeFAF/reone
+(https://github.com/McChaffeeFAF/reone). See AUTHORS.md for the upstream
+authors list.
+
+Credited for work that came in through forks and ports:
+
+modawan <modawan42@proton.me>
+McChaffee
+Eldbury
+CrispyW0nton (also commits as ShaolinGhost)
+Mykhailo Moroz (MichaelMoroz)
+vrifftech (Vriff)
+bobberb
+loudbytes
+Nicholas Hugi
+Synchro
+uwadmin12 (UW Admin)
+Jack Greiner
+Fernando Urbano
+User Sergey
+
+Contributors to the co-op project:
+
+McChaffeeFAF
+BruhfessorX (packaging fixes)
