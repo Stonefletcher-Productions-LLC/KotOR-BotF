@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "repository": "stonefletcher/KotOR-BotF",
-  "generatedAt": "2026-12-03T13:57:01.614Z",
-  "source": "Authenticated GitHub snapshot",
+  "generatedAt": "2026-12-03T14:00:42.048Z",
+  "source": "GitHub Actions snapshot",
   "baselineAccepted": false,
   "acceptedRevision": null,
   "acceptedManifest": null,
@@ -883,6 +883,19 @@
       "updatedAt": "2026-12-03T01:15:29Z",
       "closedAt": "2026-12-03T01:15:29Z",
       "checklist": null
+    },
+    {
+      "number": 42,
+      "title": "Integrate subsequent coop/next updates through 63574680c",
+      "state": "open",
+      "url": "https://github.com/stonefletcher/KotOR-BotF/issues/42",
+      "labels": [],
+      "updatedAt": "2026-12-03T14:00:28Z",
+      "closedAt": null,
+      "checklist": {
+        "done": 0,
+        "total": 4
+      }
     }
   ]
 }
