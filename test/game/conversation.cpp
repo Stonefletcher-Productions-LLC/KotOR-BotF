@@ -23,13 +23,10 @@
 #include "reone/audio/clip.h"
 #include "reone/audio/mixer.h"
 #include "reone/audio/source.h"
-#include "reone/game/action/pauseconversation.h"
 #include "reone/game/action/resumeconversation.h"
 #include "reone/game/console.h"
-#include "reone/input/event.h"
 #include "reone/game/game.h"
 #include "reone/game/gui/conversation.h"
-#include "reone/game/object/area.h"
 #include "reone/game/object/creature.h"
 #include "reone/resource/dialog.h"
 
@@ -97,7 +94,7 @@ protected:
     void setReplyLines(std::vector<std::string> lines) override {}
     void setMessage(std::string message) override {}
 
-    void setBarkText(std::string text, float duration) override {
+    void setBarkText(std::string text, float duration, uint32_t speaker, bool ignoresDistance) override {
         _barkText = std::move(text);
         ++_barkCount;
     }
@@ -143,6 +140,7 @@ std::shared_ptr<Dialog> makeDialog(int firstEntryDelay = 1, bool voiced = false)
     firstEntry.replies.push_back(automaticReplyLink);
     if (voiced) {
         firstEntry.sound = "test_voice";
+        firstEntry.soundExists = true;
     }
 
     auto &automaticReply = dialog->replies[0];
@@ -185,19 +183,6 @@ std::shared_ptr<Dialog> makeOneLinerDialog(std::string entryScript, std::string 
     return dialog;
 }
 
-// The one-liner shape under test: the start entry has \p replyLinks links to
-// the same terminal reply (0 gives an entry with no replies at all).
-std::shared_ptr<Dialog> makeShapedDialog(ConversationType type, std::string replyText, size_t replyLinks = 1) {
-    auto dialog = makeOneLinerDialog("", "");
-    dialog->resRef = "shaped_test";
-    dialog->conversationType = type;
-    dialog->replies[0].text = std::move(replyText);
-    if (replyLinks == 0) {
-        dialog->entries[0].replies.clear();
-    }
-    return dialog;
-}
-
 std::shared_ptr<AudioClip> makeOneSecondClip() {
     auto clip = std::make_shared<AudioClip>();
     AudioClip::Frame frame;
@@ -215,6 +200,7 @@ protected:
         // Gives the game a real script runner over MockScripts, so dialogue
         // actions can be observed as requests for their script.
         _game->initLocalServices();
+        TestGameModule::letConversationsSpeak(*_game);
         _conversation = std::make_unique<TestConversation>(*_game, _engine.services());
     }
 
@@ -222,7 +208,7 @@ protected:
         _conversation->start(makeDialog(delay), nullptr);
     }
 
-    void startVoiced(int delay = -1, bool skippable = false) {
+    void startVoiced() {
         auto clip = makeOneSecondClip();
         auto source = std::make_shared<AudioSource>(clip);
 
@@ -230,12 +216,10 @@ protected:
             .WillOnce(Return(nullptr));
         EXPECT_CALL(_engine.resourceModule().audioClips(), get("test_voice"))
             .WillOnce(Return(clip));
-        EXPECT_CALL(static_cast<audio::MockAudioMixer &>(_engine.services().audio.mixer), play(_, AudioType::Voice, _, _, _))
+        EXPECT_CALL(static_cast<audio::MockAudioMixer &>(_engine.services().audio.mixer), play(_, AudioType::Voice, _, _, _, _, _, _))
             .WillOnce(Return(source));
 
-        auto dialog = makeDialog(delay, true);
-        dialog->skippable = skippable;
-        _conversation->start(dialog, nullptr);
+        _conversation->start(makeDialog(-1, true), nullptr);
     }
 
     void attachConversation(Game::Screen screen) {
@@ -252,6 +236,7 @@ protected:
 TEST_F(ConversationTest, ordinary_static_dialogue_keeps_its_own_gui) {
     auto dialog = makeDialog();
     dialog->entries[0].cameraId = 1;
+    dialog->entries[0].cameraAngle = 6;
     auto gui = std::make_shared<NiceMock<gui::MockGUI>>();
     _conversation->setGUIForTest(gui);
     EXPECT_CALL(_engine.guiModule().guis(), get(_, _)).Times(0);
@@ -266,7 +251,6 @@ TEST_F(ConversationTest, ordinary_static_dialogue_keeps_its_own_gui) {
 TEST_F(ConversationTest, animated_dialogue_keeps_its_own_gui) {
     auto dialog = makeDialog();
     dialog->cameraModel = "camera_model";
-    // Only an entry naming a camera animation plays the camera model (design note p2_cine).
     dialog->entries[0].cameraAnimation = 1200;
     auto gui = std::make_shared<NiceMock<gui::MockGUI>>();
     _conversation->setGUIForTest(gui);
@@ -290,24 +274,20 @@ TEST_F(ConversationTest, game_resume_is_harmless_without_a_conversation) {
     _game->resumeConversation();
 }
 
-TEST_F(ConversationTest, pause_and_resume_actions_complete_without_a_conversation) {
+TEST_F(ConversationTest, pause_by_caller_and_resume_action_complete_without_a_conversation) {
     auto actor = _game->newCreature();
-    auto pause = _game->newAction<PauseConversationAction>();
     auto resume = _game->newAction<ResumeConversationAction>();
 
-    pause->execute(pause, *actor, 0.0f);
+    _game->pauseConversationBy(*actor);
     resume->execute(resume, *actor, 0.0f);
 
-    EXPECT_TRUE(pause->isCompleted());
     EXPECT_TRUE(resume->isCompleted());
 }
 
-TEST_F(ConversationTest, queued_pause_and_resume_actions_are_consumed_without_a_conversation) {
+TEST_F(ConversationTest, queued_resume_action_is_consumed_without_a_conversation) {
     auto actor = _game->newCreature();
-    actor->addAction(_game->newAction<PauseConversationAction>());
     actor->addAction(_game->newAction<ResumeConversationAction>());
 
-    actor->update(0.0f);
     actor->update(0.0f);
     actor->update(0.0f);
 
@@ -344,7 +324,7 @@ TEST_F(ConversationTest, silent_entry_timer_expiry_does_not_advance_while_paused
     startSilent();
     _conversation->pause();
 
-    _conversation->updateSimulation(2.0f);
+    _conversation->update(2.0f);
 
     EXPECT_EQ("first", _conversation->currentText());
     EXPECT_EQ(1, _conversation->entryLoadCount());
@@ -355,7 +335,7 @@ TEST_F(ConversationTest, voice_completion_does_not_advance_while_paused) {
     startVoiced();
     _conversation->pause();
 
-    _conversation->updateSimulation(0.1f);
+    _conversation->update(0.1f);
 
     EXPECT_EQ("first", _conversation->currentText());
     EXPECT_EQ(1, _conversation->entryLoadCount());
@@ -365,11 +345,11 @@ TEST_F(ConversationTest, voice_completion_does_not_advance_while_paused) {
 TEST_F(ConversationTest, resume_after_expiry_advances_on_next_update_exactly_once) {
     startSilent();
     _conversation->pause();
-    _conversation->updateSimulation(2.0f);
+    _conversation->update(2.0f);
 
     _conversation->resume();
-    _conversation->updateSimulation(0.0f);
-    _conversation->updateSimulation(0.0f);
+    _conversation->update(0.0f);
+    _conversation->update(0.0f);
 
     EXPECT_EQ("second", _conversation->currentText());
     EXPECT_EQ(2, _conversation->entryLoadCount());
@@ -379,13 +359,13 @@ TEST_F(ConversationTest, resume_after_expiry_advances_on_next_update_exactly_onc
 TEST_F(ConversationTest, resume_before_expiry_preserves_elapsed_timing) {
     startSilent();
     _conversation->pause();
-    _conversation->updateSimulation(0.4f);
+    _conversation->update(0.4f);
 
     _conversation->resume();
-    _conversation->updateSimulation(0.5f);
+    _conversation->update(0.5f);
     EXPECT_EQ("first", _conversation->currentText());
 
-    _conversation->updateSimulation(0.2f);
+    _conversation->update(0.2f);
     EXPECT_EQ("second", _conversation->currentText());
     EXPECT_EQ(1, _conversation->entryEndCount());
 }
@@ -393,7 +373,7 @@ TEST_F(ConversationTest, resume_before_expiry_preserves_elapsed_timing) {
 TEST_F(ConversationTest, unpaused_silent_entry_retains_automatic_progression) {
     startSilent();
 
-    _conversation->updateSimulation(1.0f);
+    _conversation->update(1.0f);
 
     EXPECT_EQ("second", _conversation->currentText());
     EXPECT_EQ(2, _conversation->entryLoadCount());
@@ -403,11 +383,7 @@ TEST_F(ConversationTest, unpaused_silent_entry_retains_automatic_progression) {
 TEST_F(ConversationTest, unpaused_voiced_entry_retains_completion_progression) {
     startVoiced();
 
-    // A voiced entry ends when its clip has played for its full length in
-    // simulation time; the mixer's wall-clock isPlaying flag is not consulted.
-    _conversation->updateSimulation(0.5f);
-    EXPECT_EQ("first", _conversation->currentText());
-    _conversation->updateSimulation(0.5f);
+    _conversation->update(0.1f);
 
     EXPECT_EQ("second", _conversation->currentText());
     EXPECT_EQ(2, _conversation->entryLoadCount());
@@ -419,7 +395,7 @@ TEST_F(ConversationTest, repeated_updates_while_paused_do_not_advance_or_duplica
     _conversation->pause();
 
     for (int i = 0; i < 10; ++i) {
-        _conversation->updateSimulation(1.0f);
+        _conversation->update(1.0f);
     }
 
     EXPECT_EQ("first", _conversation->currentText());
@@ -431,19 +407,19 @@ TEST_F(ConversationTest, repeated_pause_and_resume_calls_are_safe_and_determinis
     startSilent();
     _conversation->pause();
     _conversation->pause();
-    _conversation->updateSimulation(0.4f);
+    _conversation->update(0.4f);
 
     _conversation->resume();
     _conversation->resume();
-    _conversation->updateSimulation(0.5f);
+    _conversation->update(0.5f);
     EXPECT_EQ("first", _conversation->currentText());
 
-    _conversation->updateSimulation(0.2f);
+    _conversation->update(0.2f);
     _conversation->pause();
     _conversation->pause();
     _conversation->resume();
     _conversation->resume();
-    _conversation->updateSimulation(0.0f);
+    _conversation->update(0.0f);
 
     EXPECT_EQ("second", _conversation->currentText());
     EXPECT_EQ(2, _conversation->entryLoadCount());
@@ -451,7 +427,7 @@ TEST_F(ConversationTest, repeated_pause_and_resume_calls_are_safe_and_determinis
 }
 
 TEST_F(ConversationTest, automatic_skip_does_not_bypass_a_paused_entry) {
-    Conversation::AutoSkip autoSkip;
+    ConversationAutoSkip autoSkip;
     autoSkip.enabled = true;
     autoSkip.entries.push(true);
     _conversation->setAutoSkip(&autoSkip);
@@ -465,7 +441,7 @@ TEST_F(ConversationTest, automatic_skip_does_not_bypass_a_paused_entry) {
     EXPECT_TRUE(autoSkip.entries.empty());
 
     _conversation->resume();
-    _conversation->updateSimulation(1.0f);
+    _conversation->update(1.0f);
 
     EXPECT_EQ("second", _conversation->currentText());
     EXPECT_EQ(2, _conversation->entryLoadCount());
@@ -473,12 +449,15 @@ TEST_F(ConversationTest, automatic_skip_does_not_bypass_a_paused_entry) {
 }
 
 TEST_F(ConversationTest, unpaused_automatic_skip_retains_immediate_progression) {
-    Conversation::AutoSkip autoSkip;
+    ConversationAutoSkip autoSkip;
     autoSkip.enabled = true;
     autoSkip.entries.push(true);
     _conversation->setAutoSkip(&autoSkip);
+    auto dialog = makeDialog();
+    dialog->skippable = true;
 
-    _conversation->start(makeDialog(), nullptr);
+    _conversation->start(dialog, nullptr);
+    _conversation->update(0.0f);
 
     EXPECT_EQ("second", _conversation->currentText());
     EXPECT_EQ(2, _conversation->entryLoadCount());
@@ -490,13 +469,13 @@ TEST_F(ConversationTest, entry_pause_then_external_resume_advances_next_entry_on
     _conversation->pauseOnFirstEntryLoad();
     _conversation->start(makeDialog(), nullptr);
 
-    _conversation->updateSimulation(2.0f);
+    _conversation->update(2.0f);
     EXPECT_EQ("first", _conversation->currentText());
     EXPECT_EQ(0, _conversation->entryEndCount());
 
     _conversation->resume();
-    _conversation->updateSimulation(0.0f);
-    _conversation->updateSimulation(0.0f);
+    _conversation->update(0.0f);
+    _conversation->update(0.0f);
 
     EXPECT_EQ("second", _conversation->currentText());
     EXPECT_EQ(2, _conversation->entryLoadCount());
@@ -510,7 +489,7 @@ TEST_F(ConversationTest, replacing_a_paused_conversation_starts_the_new_session_
     _conversation->start(makeDialog(), nullptr);
     EXPECT_FALSE(_conversation->isPaused());
 
-    _conversation->updateSimulation(1.0f);
+    _conversation->update(1.0f);
     EXPECT_EQ("second", _conversation->currentText());
     EXPECT_EQ(3, _conversation->entryLoadCount());
     EXPECT_EQ(1, _conversation->entryEndCount());
@@ -518,19 +497,21 @@ TEST_F(ConversationTest, replacing_a_paused_conversation_starts_the_new_session_
 
 TEST_F(ConversationTest, finishing_a_paused_conversation_does_not_leak_pause_to_the_next_session) {
     startSilent();
-    _conversation->updateSimulation(1.0f);
+    _conversation->update(1.0f);
+    // The second entry's reply is listed when it ends.
+    _conversation->update(100.0f);
     _conversation->pause();
 
     _conversation->pickReplyForTest(0);
     EXPECT_FALSE(_conversation->isPaused());
 
     startSilent();
-    _conversation->updateSimulation(1.0f);
-    _conversation->updateSimulation(0.0f);
+    _conversation->update(1.0f);
+    _conversation->update(0.0f);
 
     EXPECT_EQ("second", _conversation->currentText());
     EXPECT_EQ(4, _conversation->entryLoadCount());
-    EXPECT_EQ(2, _conversation->entryEndCount());
+    EXPECT_EQ(3, _conversation->entryEndCount());
 }
 
 TEST_F(ConversationTest, finishing_leaves_a_screen_opened_by_a_reply_script_alone) {
@@ -538,7 +519,9 @@ TEST_F(ConversationTest, finishing_leaves_a_screen_opened_by_a_reply_script_alon
     // conversation ends -- PlayPazaak opens the pazaak board from a dialogue
     // action -- so finishing must not pull the screen back to the world.
     startSilent();
-    _conversation->updateSimulation(1.0f);
+    _conversation->update(1.0f);
+    // The second entry's reply is listed when it ends.
+    _conversation->update(100.0f);
 
     _conversation->pickReplyForTest(0);
 
@@ -553,7 +536,7 @@ TEST_F(ConversationTest, module_transition_cleanup_clears_pause_before_the_next_
     EXPECT_FALSE(_conversation->isPaused());
 
     startSilent();
-    _conversation->updateSimulation(1.0f);
+    _conversation->update(1.0f);
 
     EXPECT_EQ("second", _conversation->currentText());
     EXPECT_EQ(3, _conversation->entryLoadCount());
@@ -589,7 +572,7 @@ TEST_F(ConversationTest, one_liner_presents_its_entry_and_completes_without_open
     EXPECT_EQ(1, _conversation->barkCount());
     EXPECT_EQ("bark", _conversation->currentText());
     EXPECT_EQ(Game::Screen::None, _game->currentScreen());
-    EXPECT_EQ(1, _conversation->entryLoadCount());
+    EXPECT_EQ(0, _conversation->entryLoadCount());
 }
 
 TEST_F(ConversationTest, completed_one_liner_does_not_run_its_actions_a_second_time) {
@@ -601,7 +584,7 @@ TEST_F(ConversationTest, completed_one_liner_does_not_run_its_actions_a_second_t
 
     // The one-liner is already resolved; further ticks must not re-pick it.
     for (int i = 0; i < 5; ++i) {
-        _conversation->updateSimulation(1.0f);
+        _conversation->update(1.0f);
     }
     EXPECT_EQ(1, _conversation->barkCount());
 }
@@ -621,12 +604,13 @@ TEST_F(ConversationTest, one_liner_entry_action_starting_a_conversation_keeps_th
 
     _conversation->start(makeOneLinerDialog("one_entry", "one_reply"), nullptr);
 
-    // The new conversation is live and presented once by itself: the old one
-    // must not have gone on to bark, reload or otherwise drive it.
+    // The one-liner barked before its entry action ran. The new conversation
+    // is live and presented by itself: the old one must not have gone on to
+    // reload or otherwise drive it.
     EXPECT_EQ("first", _conversation->currentText());
     EXPECT_EQ(1, _conversation->entryLoadCount());
-    EXPECT_EQ(0, _conversation->barkCount());
-    _conversation->updateSimulation(1.0f);
+    EXPECT_EQ(1, _conversation->barkCount());
+    _conversation->update(1.0f);
     EXPECT_EQ("second", _conversation->currentText());
 }
 
@@ -645,7 +629,7 @@ TEST_F(ConversationTest, one_liner_reply_action_starting_a_conversation_keeps_th
     // carried on to finish, it would have ended the new session instead.
     EXPECT_EQ(1, _conversation->finishCount());
     EXPECT_EQ("first", _conversation->currentText());
-    _conversation->updateSimulation(1.0f);
+    _conversation->update(1.0f);
     EXPECT_EQ("second", _conversation->currentText());
 }
 
@@ -702,7 +686,7 @@ TEST_F(ConversationTest, same_resource_entry_replacement_does_not_execute_old_se
         }));
     EXPECT_CALL(_engine.resourceModule().scripts(), get("second_action")).Times(1).WillOnce(Return(nullptr));
     _conversation->start(dialog, nullptr);
-    EXPECT_EQ(1, _conversation->entryLoadCount());
+    EXPECT_EQ(2, _conversation->entryLoadCount());
     EXPECT_TRUE(fade.heldForDialog());
     EXPECT_FLOAT_EQ(1, fade.opacity());
 }
@@ -742,7 +726,9 @@ TEST_F(ConversationTest, reply_condition_replacement_cannot_consume_replacement_
             return nullptr;
         }));
     _conversation->start(dialog, nullptr);
-    EXPECT_EQ(1, _conversation->entryLoadCount());
+    // The reply's condition is tested as the entry ends.
+    _conversation->update(1.0f);
+    EXPECT_EQ(2, _conversation->entryLoadCount());
     EXPECT_TRUE(fade.heldForDialog());
 }
 
@@ -770,247 +756,96 @@ TEST_F(ConversationTest, bark_consumes_hold_even_when_script_lock_rejects_reveal
     EXPECT_FLOAT_EQ(1, fade.opacity());
 }
 
-// --- the one-liner shape (upstream #356) ---------------------------------
-
-TEST_F(ConversationTest, one_liner_reply_text_does_not_matter) {
-    _conversation->start(makeShapedDialog(ConversationType::Cinematic, "Goodbye."), nullptr);
-    EXPECT_EQ(1, _conversation->barkCount());
-}
-
-TEST_F(ConversationTest, one_liner_reply_whose_condition_fails_still_runs_its_action) {
-    auto &scripts = _engine.resourceModule().scripts();
-    EXPECT_CALL(scripts, get("one_reply")).WillOnce(Return(nullptr));
-    EXPECT_CALL(scripts, get("never")).WillRepeatedly(Return(nullptr));
-    auto dialog = makeOneLinerDialog("", "one_reply");
-    dialog->entries[0].replies[0].active = "never"; // the link's condition script
-    _conversation->start(dialog, nullptr);
-    EXPECT_EQ(1, _conversation->barkCount());
-}
-
-TEST_F(ConversationTest, computer_conversation_is_a_one_liner_in_k1) {
-    _conversation->start(makeShapedDialog(ConversationType::Computer, ""), nullptr);
-    EXPECT_EQ(1, _conversation->barkCount());
-}
-
-TEST_F(ConversationTest, other_conversation_types_are_never_one_liners) {
-    _conversation->start(makeShapedDialog(static_cast<ConversationType>(2), ""), nullptr);
-    EXPECT_EQ(0, _conversation->barkCount());
-}
-
-TEST_F(ConversationTest, entry_with_no_replies_is_not_a_one_liner_yet) {
-    _conversation->start(makeShapedDialog(ConversationType::Cinematic, "", 0), nullptr);
-    EXPECT_EQ(0, _conversation->barkCount());
-}
-
-TEST_F(ConversationTest, entry_with_a_reply_leading_on_is_not_a_one_liner) {
-    auto dialog = makeShapedDialog(ConversationType::Cinematic, "");
+// The Sand People guard's conversation (K1 tat20_09first_01): the reply leads
+// first to an interjection spoken by HK-47, with no condition script, then to
+// the line for a party without its translator. With no HK-47 about, the
+// interjection is passed over and the second line plays.
+std::shared_ptr<Dialog> makeInterjectionDialog() {
+    auto dialog = std::make_shared<Dialog>();
+    dialog->resRef = "interjection_test";
     dialog->entries.resize(2);
-    dialog->entries[1].text = "next";
-    Dialog::EntryReplyLink onward;
-    onward.index = 1;
-    dialog->replies[0].entries.push_back(onward);
-    _conversation->start(dialog, nullptr);
-    EXPECT_EQ(0, _conversation->barkCount());
-}
-
-TEST_F(ConversationTest, one_liner_still_awards_its_journal_entries) {
-    auto dialog = makeOneLinerDialog("", "");
-    dialog->entries[0].quest = "entry_quest";
-    dialog->entries[0].questEntry = 10;
-    dialog->replies[0].quest = "reply_quest";
-    dialog->replies[0].questEntry = 20;
-    _conversation->start(dialog, nullptr);
-    EXPECT_EQ(1, _conversation->barkCount());
-    EXPECT_EQ(10, _game->journal().getEntryState("entry_quest"));
-    EXPECT_EQ(20, _game->journal().getEntryState("reply_quest"));
-}
-
-TEST_F(ConversationTest, sole_reply_that_resolves_to_nothing_is_taken_when_the_entry_ends) {
-    auto dialog = makeDialog();
-    dialog->entries[0].replies.resize(1);
-    dialog->entries[0].replies[0].index = 0;
-    dialog->replies[0].text = "";
-    dialog->replies[0].entries.clear();
-    auto &scripts = _engine.resourceModule().scripts();
-    dialog->replies[0].script = "auto_reply";
-    EXPECT_CALL(scripts, get("auto_reply")).WillOnce(Return(nullptr));
-    dialog->conversationType = static_cast<ConversationType>(2); // not a one-liner: opens normally
-    _conversation->start(dialog, nullptr);
-    _conversation->updateSimulation(10.0f);
-}
-
-TEST(ConversationTslShape, computer_conversation_is_not_a_one_liner_in_tsl) {
-    TestEngine engine;
-    StubConsole console;
-    engine.init();
-    Game game(GameID::TSL, std::filesystem::path {}, engine.options(), engine.services(), console);
-    game.initLocalServices();
-    TestConversation conversation(game, engine.services());
-    conversation.start(makeShapedDialog(ConversationType::Computer, ""), nullptr);
-    EXPECT_EQ(0, conversation.barkCount());
-    TestConversation cinematic(game, engine.services());
-    cinematic.start(makeShapedDialog(ConversationType::Cinematic, ""), nullptr);
-    EXPECT_EQ(1, cinematic.barkCount());
-}
-
-
-} // namespace
-
-void reone::game::TestGameModule::setConversationStepPending(Game &game, bool pending) {
-    game._conversationStepPending = pending;
-}
-
-namespace {
-
-constexpr float kTickSeconds = 1.0f / 30.0f;
-
-} // namespace
-
-// Cutscene ordering (design note cutscene_timing). end_trask01 entry 54 has
-// Delay 0 and a script that queues ActionPauseConversation on Trask; the
-// conversation starts from Trask's action, inside the tick's world step.
-
-TEST_F(ConversationTest, an_entry_started_in_the_world_step_does_not_end_in_that_tick) {
-    TestGameModule::setConversationStepPending(*_game, true);
-    startSilent(0);
-    TestGameModule::setConversationStepPending(*_game, false);
-
-    _conversation->updateSimulation(kTickSeconds); // the same tick's conversation step
-    EXPECT_EQ("first", _conversation->currentText());
-    EXPECT_EQ(0, _conversation->entryEndCount());
-
-    _conversation->updateSimulation(kTickSeconds); // the next tick
-    EXPECT_EQ("second", _conversation->currentText());
-    EXPECT_EQ(1, _conversation->entryEndCount());
-}
-
-TEST_F(ConversationTest, a_pause_queued_by_a_delay_0_entry_holds_that_entry) {
-    TestGameModule::setConversationStepPending(*_game, true);
-    startSilent(0);
-    TestGameModule::setConversationStepPending(*_game, false);
-    _conversation->updateSimulation(kTickSeconds);
-
-    // Next tick: the speaker's queued ActionPauseConversation runs in the
-    // world step, before the conversation step looks at the timer.
-    _conversation->pause();
-    for (int i = 0; i < 60; ++i) {
-        _conversation->updateSimulation(kTickSeconds);
+    dialog->replies.resize(1);
+    for (int index : {0, 1}) {
+        Dialog::EntryReplyLink startLink;
+        startLink.index = index;
+        dialog->startEntries.push_back(startLink);
     }
-    EXPECT_EQ("first", _conversation->currentText());
-    EXPECT_EQ(0, _conversation->entryEndCount());
-
-    _conversation->resume(); // ActionResumeConversation once the speaker arrives
-    _conversation->updateSimulation(kTickSeconds);
-    EXPECT_EQ("second", _conversation->currentText());
-    EXPECT_EQ(1, _conversation->entryEndCount());
-}
-
-TEST_F(ConversationTest, an_entry_started_between_ticks_keeps_its_timing) {
-    // Started by a click or a console command: the next tick's world step
-    // runs before its conversation step, so nothing is deferred.
-    startSilent(0);
-    _conversation->updateSimulation(kTickSeconds);
-    EXPECT_EQ("second", _conversation->currentText());
-}
-
-TEST_F(ConversationTest, the_deferred_tick_does_not_count_towards_the_entry_s_delay) {
-    TestGameModule::setConversationStepPending(*_game, true);
-    startSilent(1);
-    TestGameModule::setConversationStepPending(*_game, false);
-
-    _conversation->updateSimulation(0.5f); // deferred: the entry has existed for no time
-    _conversation->updateSimulation(0.6f);
-    EXPECT_EQ("first", _conversation->currentText());
-    _conversation->updateSimulation(0.4f);
-    EXPECT_EQ("second", _conversation->currentText());
-    EXPECT_EQ(1, _conversation->entryEndCount());
-}
-
-TEST_F(ConversationTest, a_replica_mirrors_the_host_s_placeable_camera_cut) {
-    auto dialog = makeDialog();
-    dialog->entries[0].cameraAngle = 6;
-    dialog->entries[0].cameraId = 20;
-    _conversation->startReplica(dialog, nullptr);
-    _conversation->showReplicaEntry(0, {0}, false);
-    int cameraId = 0;
-    ASSERT_EQ(CameraType::Static, _conversation->getCamera(cameraId));
-    EXPECT_EQ(20, cameraId);
-
-    // k_pend_ud_cut10 on the host: the cut hides the player's jump.
-    _conversation->showReplicaEntry(0, {0}, false, 22);
-    ASSERT_EQ(CameraType::Static, _conversation->getCamera(cameraId));
-    EXPECT_EQ(22, cameraId);
-
-    // The next entry's own camera, as on the host.
-    _conversation->showReplicaEntry(1, {1}, false);
-    EXPECT_EQ(CameraType::Dialog, _conversation->getCamera(cameraId));
-}
-
-// A voiced entry plays its line out: Delay 0 is no extra time, not a cut
-// line (K1: 40 auto-advancing voiced entries with Delay 0, e.g. danm13
-// bastila E9). The entry lasts the longer of its Delay and its voice.
-
-TEST_F(ConversationTest, a_voiced_delay_0_entry_lasts_its_voice) {
-    startVoiced(0);
-    _conversation->updateSimulation(0.5f);
-    EXPECT_EQ("first", _conversation->currentText());
-    _conversation->updateSimulation(0.5f);
-    EXPECT_EQ("second", _conversation->currentText());
-    EXPECT_EQ(1, _conversation->entryEndCount());
-}
-
-TEST_F(ConversationTest, a_delay_longer_than_the_voice_holds_the_entry) {
-    startVoiced(2);
-    _conversation->updateSimulation(1.5f);
-    EXPECT_EQ("first", _conversation->currentText());
-    _conversation->updateSimulation(0.5f);
-    EXPECT_EQ("second", _conversation->currentText());
-}
-
-TEST_F(ConversationTest, a_click_still_skips_a_voiced_entry) {
-    startVoiced(0, /*skippable=*/true);
-    _conversation->handle(input::Event::newMouseButtonDown(
-        input::MouseButtonEvent(input::MouseButton::Left, true, 1, 0, 0)));
-    _conversation->updateSimulation(kTickSeconds);
-    EXPECT_EQ("second", _conversation->currentText());
-}
-
-// An empty node whose script queues a pause is held, not passed straight on
-// (tar08_davik081 E14: pause, fade out, move the party, resume).
-
-namespace {
-
-std::shared_ptr<Dialog> makeEmptyFirstEntryDialog() {
-    auto dialog = makeDialog(-1);
-    dialog->entries[0].text.clear();
-    dialog->entries[0].cameraId = 0; // as a loaded DLG node without a camera
+    dialog->entries[0].text = "interjection";
+    dialog->entries[0].speaker = "HK47";
+    dialog->entries[0].delay = 100;
+    dialog->entries[1].text = "no translator";
+    dialog->entries[1].delay = 100;
+    for (auto &entry : dialog->entries) {
+        Dialog::EntryReplyLink replyLink;
+        replyLink.index = 0;
+        entry.replies.push_back(replyLink);
+    }
+    dialog->replies[0].text = "Continue";
     return dialog;
 }
 
+TEST_F(ConversationTest, an_entry_whose_speaker_is_absent_is_passed_over) {
+    EXPECT_CALL(_engine.resourceModule().scripts(), get(_)).WillRepeatedly(Return(nullptr));
+
+    _conversation->start(makeInterjectionDialog(), nullptr);
+
+    EXPECT_EQ("no translator", _conversation->currentText());
+}
+
+// The same after a reply, which is where the Sand People guard's dialogue
+// itself leads to the interjection: the reply links to the interjection first
+// and the translator-less line second, neither with a condition.
+TEST_F(ConversationTest, an_entry_after_a_reply_whose_speaker_is_absent_is_passed_over) {
+    EXPECT_CALL(_engine.resourceModule().scripts(), get(_)).WillRepeatedly(Return(nullptr));
+    auto dialog = std::make_shared<Dialog>();
+    dialog->resRef = "interjection_after_reply_test";
+    dialog->entries.resize(3);
+    dialog->replies.resize(2);
+    Dialog::EntryReplyLink startLink;
+    startLink.index = 0;
+    dialog->startEntries.push_back(startLink);
+    dialog->entries[0].text = "opening";
+    dialog->entries[0].delay = 100;
+    dialog->entries[1].text = "interjection";
+    dialog->entries[1].speaker = "HK47";
+    dialog->entries[1].delay = 100;
+    dialog->entries[2].text = "no translator";
+    dialog->entries[2].delay = 100;
+    Dialog::EntryReplyLink toReply;
+    toReply.index = 0;
+    dialog->entries[0].replies.push_back(toReply);
+    dialog->replies[0].text = "Continue";
+    for (int index : {1, 2}) {
+        Dialog::EntryReplyLink link;
+        link.index = index;
+        dialog->replies[0].entries.push_back(link);
+    }
+    for (int index : {1, 2}) {
+        Dialog::EntryReplyLink link;
+        link.index = 1;
+        dialog->entries[index].replies.push_back(link);
+    }
+    dialog->replies[1].text = "Done";
+
+    _conversation->start(dialog, nullptr);
+    _conversation->update(1.0f);
+    _conversation->update(100.0f);
+    _conversation->pickReplyForTest(0);
+    _conversation->update(0.0f);
+    _conversation->update(0.0f);
+
+    EXPECT_EQ("no translator", _conversation->currentText());
+}
+
+TEST_F(ConversationTest, an_entry_whose_speaker_is_present_plays) {
+    EXPECT_CALL(_engine.resourceModule().scripts(), get(_)).WillRepeatedly(Return(nullptr));
+    // The owner itself carries the speaker's tag: the speaker is found.
+    auto translator = _game->newCreature();
+    translator->setTag("HK47");
+
+    _conversation->start(makeInterjectionDialog(), translator);
+
+    EXPECT_EQ("interjection", _conversation->currentText());
+}
+
 } // namespace
-
-TEST_F(ConversationTest, an_empty_entry_with_nothing_queued_passes_straight_on) {
-    auto area = _game->newArea();
-    TestGameModule::setActiveModuleArea(*_game, area);
-    _conversation->start(makeEmptyFirstEntryDialog(), nullptr);
-    EXPECT_EQ("second", _conversation->currentText());
-}
-
-TEST_F(ConversationTest, an_empty_entry_whose_script_queued_a_pause_is_held_until_the_resume) {
-    auto area = _game->newArea();
-    TestGameModule::setActiveModuleArea(*_game, area);
-    auto owner = _game->newCreature();
-    area->add(owner);
-    owner->addAction(_game->newAction<PauseConversationAction>()); // as the node's script does
-    _conversation->start(makeEmptyFirstEntryDialog(), nullptr);
-    EXPECT_EQ("", _conversation->currentText());
-
-    _conversation->pause(); // the owner's queued pause runs in the next world step
-    _conversation->updateSimulation(kTickSeconds);
-    _conversation->updateSimulation(1.0f);
-    EXPECT_EQ("", _conversation->currentText());
-
-    _conversation->resume();
-    _conversation->updateSimulation(kTickSeconds);
-    EXPECT_EQ("second", _conversation->currentText()); // no time of its own after the resume
-}

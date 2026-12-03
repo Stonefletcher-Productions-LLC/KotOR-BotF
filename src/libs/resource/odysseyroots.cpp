@@ -69,6 +69,31 @@ OdysseyResourceRoots defaultOdysseyResourceRoots(const std::filesystem::path &ga
     return roots;
 }
 
+std::string unsupportedCoopResourceRoot(GameID game, const std::filesystem::path &gamePath,
+                                        const OdysseyResourceRoots &roots) {
+    if (roots.nwmFiles) {
+        std::error_code rootError, gameError;
+        auto configured = roots.nwmFiles->lexically_normal();
+        if (configured.filename().empty()) configured = configured.parent_path();
+        auto parent = std::filesystem::weakly_canonical(configured.parent_path(), rootError);
+        auto install = std::filesystem::weakly_canonical(gamePath, gameError);
+        if (rootError || gameError || parent != install ||
+            !boost::iequals(configured.filename().string(), "nwm")) {
+            return "nwmFiles uses a nonstandard resource root";
+        }
+    }
+    for (std::size_t i = 0; i < roots.livePackages.size(); ++i) {
+        if (roots.livePackages[i]) {
+            return "live package " + std::to_string(i + 1) + " is outside co-op fingerprint coverage";
+        }
+    }
+    // These roots are ignored by K1's director; reject only an active override.
+    if (game == GameID::TSL && !roots.k2OverrideRoots.empty()) {
+        return "configured K2 override roots are outside co-op fingerprint coverage";
+    }
+    return {};
+}
+
 void loadLiveTalkTables(Strings &strings, const OdysseyResourceRoots &roots) {
     for (std::size_t i = 0; i < roots.livePackages.size(); ++i) {
         if (!roots.livePackages[i]) {
@@ -80,17 +105,18 @@ void loadLiveTalkTables(Strings &strings, const OdysseyResourceRoots &roots) {
     }
 }
 
-std::vector<std::filesystem::path> looseOverrideRoots(
+std::vector<std::filesystem::path> contentFolders(
     GameID game,
     const std::filesystem::path &gamePath,
-    const OdysseyResourceRoots &roots) {
+    const OdysseyResourceRoots &roots,
+    std::string_view name) {
     std::vector<std::filesystem::path> result;
-    if (auto base = child(gamePath, "override")) {
+    if (auto base = child(gamePath, name)) {
         appendDistinct(result, *base);
     }
     if (game == GameID::TSL) {
         for (const auto &configured : roots.k2OverrideRoots) {
-            if (auto path = child(configured, "override")) {
+            if (auto path = child(configured, name)) {
                 appendDistinct(result, *path);
             }
         }
@@ -98,22 +124,32 @@ std::vector<std::filesystem::path> looseOverrideRoots(
     return result;
 }
 
+std::filesystem::path talkTableRoot(
+    GameID game,
+    const std::filesystem::path &gamePath,
+    const OdysseyResourceRoots &roots) {
+    if (game == GameID::TSL) {
+        for (auto root = roots.k2OverrideRoots.rbegin(); root != roots.k2OverrideRoots.rend(); ++root) {
+            if (child(*root, "dialog.tlk")) {
+                return *root;
+            }
+        }
+    }
+    return gamePath;
+}
+
+std::vector<std::filesystem::path> looseOverrideRoots(
+    GameID game,
+    const std::filesystem::path &gamePath,
+    const OdysseyResourceRoots &roots) {
+    return contentFolders(game, gamePath, roots, "override");
+}
+
 std::vector<std::filesystem::path> lipsRoots(
     GameID game,
     const std::filesystem::path &gamePath,
     const OdysseyResourceRoots &roots) {
-    std::vector<std::filesystem::path> result;
-    if (auto base = child(gamePath, "lips")) {
-        appendDistinct(result, *base);
-    }
-    if (game == GameID::TSL) {
-        for (const auto &configured : roots.k2OverrideRoots) {
-            if (auto path = child(configured, "lips")) {
-                appendDistinct(result, *path);
-            }
-        }
-    }
-    return result;
+    return contentFolders(game, gamePath, roots, "lips");
 }
 
 std::vector<ModuleSearchRoot> primaryModuleSearchRoots(

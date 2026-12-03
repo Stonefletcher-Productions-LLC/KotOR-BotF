@@ -29,28 +29,19 @@ struct Skill {
     std::string name;
     std::string description;
     std::shared_ptr<graphics::Texture> icon;
-    bool untrained {true};                  // usable with no ranks (skills.2da untrained)
-    Ability keyAbility {Ability::Intelligence}; // modifier added to ranks (keyability)
-    bool armorCheckPenalty {false};         // body armour penalty applies (armorcheckpenalty)
-    bool droidCanUse {true};                // droids have the skill (droidcanuse)
-    bool npcCanUse {true};                  // creatures outside the party have it (npccanuse)
+    /** A creature without ranks may use the skill. */
+    bool untrained {false};
+    /** A creature of any class may use the skill untrained, whether or not its class names a skills table. */
+    bool allClassesCanUse {false};
+    /** The ability whose modifier the skill adds. */
+    Ability keyAbility {Ability::Strength};
+    /** The skill is not turned on a creature that regards its user as a friend. */
+    bool hostile {false};
+    /** Creatures other than the player character may put ranks into the skill. */
+    bool npcCanUse {true};
+    /** Droids may put ranks into the skill. */
+    bool droidCanUse {true};
 };
-
-struct SkillUser {
-    int ranks {0};
-    int keyAbilityModifier {0};
-    bool droid {false};
-    bool partyMember {true};
-    int armorCheckPenalty {0}; // of the equipped body armour, >= 0
-};
-
-/**
- * The value GetSkillRank reports: -1 when the creature cannot have the
- * skill at all (a droid and droidcanuse=0, or a non-party creature and
- * npccanuse=0), 0 when the skill needs training and the creature has no
- * ranks, otherwise ranks + key ability modifier - armour check penalty.
- */
-int computeSkillValue(const Skill &skill, const SkillUser &user);
 
 } // namespace game
 

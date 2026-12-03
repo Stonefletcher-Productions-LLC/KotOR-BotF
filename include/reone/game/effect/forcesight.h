@@ -23,13 +23,13 @@ namespace reone {
 
 namespace game {
 
-class ForceSightEffect : public Effect {
+class ForceSightEffect : public CopyableEffect<ForceSightEffect> {
 public:
     ForceSightEffect() :
-        Effect(EffectType::ForceSight) {
+        CopyableEffect(EffectType::ForceSight) {
     }
 
-    bool onApply(Object &object, const EffectInstance &instance) override;
+    EffectApplicationResult onApply(Object &object, EffectInstance &) override;
 };
 
 } // namespace game

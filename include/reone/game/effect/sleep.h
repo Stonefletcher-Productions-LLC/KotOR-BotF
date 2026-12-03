@@ -17,21 +17,17 @@
 
 #pragma once
 
-#include "../effect.h"
+#include "creaturestate.h"
 
 namespace reone {
 
 namespace game {
 
-/** Asleep: loops the sleep clip, cannot act or move. */
-class SleepEffect : public Effect {
+class SleepEffect : public CreatureStateEffect {
 public:
-    SleepEffect() :
-        Effect(EffectType::Sleep) {
-    }
+    SleepEffect();
 
-    bool onApply(Object &object, const EffectInstance &instance) override;
-    void onRemove(Object &object, const EffectInstance &instance) override;
+    std::shared_ptr<script::EngineType> cloneForScript() const override;
 };
 
 } // namespace game

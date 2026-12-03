@@ -11,17 +11,20 @@
 #include <set>
 
 #include <boost/algorithm/string.hpp>
+#include <glm/gtx/intersect.hpp>
 
 #include "reone/game/action/attackobject.h"
 #include "reone/game/action/castspellatobject.h"
 #include "reone/game/action/movetolocation.h"
 #include "reone/game/action/opendoor.h"
 #include "reone/game/action/switchweapons.h"
-#include "reone/game/action/trap.h"
-#include "reone/game/traps.h"
-#include "reone/game/action/usefeat.h"
+#include "reone/game/action/unlockobject.h"
 #include "reone/game/action/useskill.h"
+#include "reone/game/action/usefeat.h"
+#include "reone/game/combat.h"
+#include "reone/game/contextaction.h"
 #include "reone/game/d20/spells.h"
+#include "reone/game/equipmentrules.h"
 #include "reone/game/game.h"
 #include "reone/game/script/runner.h"
 #include "reone/game/location.h"
@@ -33,6 +36,7 @@
 #include "reone/game/object/placeable.h"
 #include "reone/game/object/trigger.h"
 #include "reone/game/party.h"
+#include "reone/game/pathfinder.h"
 #include "reone/game/reputes.h"
 #include "reone/game/stealth.h"
 #include "reone/resource/dialog.h"
@@ -44,6 +48,7 @@
 #include "reone/scene/collision.h"
 #include "reone/scene/graph.h"
 #include "reone/scene/graphs.h"
+#include "reone/system/logutil.h"
 
 using namespace reone::net;
 using reone::resource::Dialog;
@@ -51,6 +56,26 @@ using reone::resource::Dialog;
 namespace reone {
 
 namespace game {
+
+// What the co-op scans found in each script and dialogue, by resref. A resref
+// names different content in K1 and K2 and from one module to the next, so
+// the answers belong to one game and the module it has loaded.
+struct CoopScriptAnalysis {
+    std::map<std::string, bool> dialogOffers;
+    std::map<std::string, bool> opensScreen;
+    std::map<std::string, CoopBench> bench;
+    std::map<std::string, bool> startsScene;
+    std::map<std::string, bool> leavesModule;
+    std::map<std::string, std::set<std::string>> namedTags;
+    std::map<std::string, bool> changesStory;
+};
+
+CoopScriptAnalysis &Game::coopScriptAnalysis() {
+    if (!_coopScriptAnalysis) {
+        _coopScriptAnalysis = std::make_shared<CoopScriptAnalysis>();
+    }
+    return *_coopScriptAnalysis;
+}
 
 namespace {
 
@@ -62,6 +87,8 @@ bool acceptsInput(Game::Screen screen) {
     case Game::Screen::Container:
     case Game::Screen::Store:
     case Game::Screen::Upgrade:
+    case Game::Screen::UpgradeSelection: // upstream's workbench and lab (#449)
+    case Game::Screen::LabStation:
         return true;
     default:
         return false;
@@ -123,8 +150,27 @@ bool mayUseInventoryItem(Game &game, const Creature &actor, const std::shared_pt
 bool resolveItemById(Game &game, const Creature &actor, uint32_t itemId, bool shared,
                      std::shared_ptr<Item> &item, std::shared_ptr<Spell> &spell) {
     item = game.getObjectById<Item>(itemId);
-    if (!mayUseInventoryItem(game, actor, item, shared)) {
+    if (!item || !item->isRuntimeLive()) {
         return false;
+    }
+    // Worn items use the action bar's restrictions and stay equipped.
+    const bool worn = wearsActivatableItem(actor, *item);
+    if (worn) {
+        if (!isLeaderUsableItem(actor, *item, LeaderUsableFlags::healing | LeaderUsableFlags::self)) {
+            return false;
+        }
+    } else if (!mayUseInventoryItem(game, actor, item, shared)) {
+        return false;
+    } else {
+        // Droid utilities and shields and forearm bands work only while worn (the bar's rule).
+        switch (item->itemType()) {
+        case Item::kDroidUtilityItemType:
+        case Item::kDroidShieldItemType:
+        case Item::kForearmBandsItemType:
+            return false;
+        default:
+            break;
+        }
     }
     auto type = item->activateSpell();
     spell = type ? game.services().game.spells.get(*type) : nullptr;
@@ -136,21 +182,46 @@ bool resolveItemSpell(const Creature &actor, const std::string &which,
     if (which.empty()) {
         return false;
     }
-    const auto &healing = actor.itemAttributes().healingSpells();
-    auto it = findItemSpell(healing, which);
-    if (it != healing.end()) {
-        item = it->first;
-        spell = it->second;
-        return true;
+    // The pack's healing and attacking items, then the defensive ones (stims,
+    // shields) and what is worn on the arms and belt.
+    auto &party = actor.game().party();
+    for (auto kind : {ItemAttributes::Kind::Healing, ItemAttributes::Kind::Attacking}) {
+        const auto &list = actor.itemAttributes().spells(kind);
+        auto it = findItemSpell(list, which);
+        if (it != list.end()) {
+            item = it->first;
+            spell = it->second;
+            return true;
+        }
     }
-    const auto &attacking = actor.itemAttributes().attackingSpells();
-    auto at = findItemSpell(attacking, which);
-    if (at != attacking.end()) {
-        item = at->first;
-        spell = at->second;
-        return true;
+    {
+        const auto &list = actor.itemAttributes().defensiveSpells();
+        auto it = findItemSpell(list, which);
+        // An unworn forearm band, droid utility or droid shield is not usable (isLeaderUsableItem).
+        if (it != list.end() && isLeaderUsableItem(actor, *it->first, LeaderUsableFlags::healing | LeaderUsableFlags::self)) {
+            item = it->first;
+            spell = it->second;
+            return true;
+        }
+    }
+    for (auto kind : {ItemAttributes::Kind::Defensive, ItemAttributes::Kind::Healing, ItemAttributes::Kind::Attacking}) {
+        auto worn = party.wornItemSpells(actor, kind);
+        auto it = findItemSpell(worn, which);
+        if (it != worn.end() && isLeaderUsableItem(actor, *it->first, LeaderUsableFlags::healing | LeaderUsableFlags::self)) {
+            item = it->first;
+            spell = it->second;
+            return true;
+        }
     }
     return false;
+}
+
+constexpr float kMoveSnapStep = 0.25f;
+constexpr int kMoveSnapDirections = 16;
+
+/** The point a guest's walk goes to in \p area (coopWalkTarget from the actor). */
+std::optional<glm::vec3> snapMoveTarget(Area &area, const Creature &actor, const glm::vec3 &point) {
+    return coopWalkTarget(area.pathfinder(), actor.position(), point);
 }
 
 std::optional<glm::vec3> floorUnder(Game &game, ServicesView &services, const glm::vec3 &point, float actorZ) {
@@ -162,6 +233,62 @@ std::optional<glm::vec3> floorUnder(Game &game, ServicesView &services, const gl
         return glm::vec3(point.x, point.y, collision.intersection.z);
     }
     return std::nullopt;
+}
+
+bool isFormRow(int32_t id) {
+    return id >= static_cast<int32_t>(SpellType::FormSaberIShiiCho) && id <= static_cast<int32_t>(SpellType::FormForceIVMastery);
+}
+
+bool isPartyBehavior(int32_t style) {
+    switch (static_cast<NPCAIStyle>(style)) {
+    case NPCAIStyle::PartyAggro:
+    case NPCAIStyle::PartyRanged:
+    case NPCAIStyle::PartyStationary:
+    case NPCAIStyle::PartySupport:
+        return true;
+    default:
+        return false;
+    }
+}
+
+/**
+ * A mode the action bar selects at once: a form (UsePower with a form row),
+ * an implant mode or a behaviour (SelectMode). As upstream's bar, it takes
+ * effect whatever the creature's state, so it is checked before the
+ * commandable and script checks. nullopt: not a mode command.
+ */
+std::optional<CommandReject> modeReject(Game &game, const net::Command &command, const Creature &actor, const Area &area) {
+    if (command.type == CommandType::UsePower && isFormRow(command.param)) {
+        // Upstream's form menu offers nothing while the area restricts the player.
+        if (area.playerRestrictMode() || !actor.attributes().hasSpell(static_cast<SpellType>(command.param))) {
+            return CommandReject::PowerUnavailable;
+        }
+        return CommandReject::None;
+    }
+    if (command.type != CommandType::SelectMode) {
+        return std::nullopt;
+    }
+    if (command.item == "implant") {
+        if (!actor.attributes().hasFeat(FeatType::ImplantSwitching)) {
+            return CommandReject::FeatUnavailable;
+        }
+        bool known = std::any_of(kImplantModes.begin(), kImplantModes.end(), [&command](const ImplantMode &mode) {
+            return mode.mode == command.param;
+        });
+        return known ? CommandReject::None : CommandReject::PointInvalid;
+    }
+    if (command.item == "behavior") {
+        return isPartyBehavior(command.param) ? CommandReject::None : CommandReject::PointInvalid;
+    }
+    return CommandReject::NotSupported;
+}
+
+// A player's attack order, as upstream's Game::sendAttack gives it (without
+// its TSL party join, which is the host's leader's).
+void queuePlayerAttack(Game &game, Creature &actor, const std::shared_ptr<Object> &target) {
+    if (auto action = game.combat().scheduleAttack(actor, target)) {
+        action->setUserAction(true);
+    }
 }
 
 } // namespace
@@ -189,9 +316,16 @@ net::CommandReject validateCoopCommand(
     }
     auto &area = *module->area();
     auto actor = game.getObjectById<Creature>(controlledId);
-    if (!actor || !actor->isRuntimeLive() || actor->isDead() || !inArea(area, *actor) ||
+    // Upstream never marks a party member dead: a downed one is temporarily dead.
+    if (!actor || !actor->isRuntimeLive() || actor->isDead() || actor->isTemporarilyDead() || !inArea(area, *actor) ||
         !(standIn || game.party().isMember(*actor))) {
         return CommandReject::ActorUnavailable;
+    }
+    if (auto mode = modeReject(game, command, *actor, area)) {
+        if (*mode == CommandReject::None) {
+            targets.actor = actor;
+        }
+        return *mode;
     }
     if (!actor->isCommandable()) {
         // A script took the creature for a scene (SetCommandable FALSE).
@@ -228,12 +362,15 @@ net::CommandReject validateCoopCommand(
     case CommandType::SwitchWeapons:
         return CommandReject::None;
 
+    case CommandType::SelectMode:
+        return CommandReject::NotSupported; // modeReject answered it
+
     case CommandType::AutoCombat:
         return command.param == 0 || command.param == 1 ? CommandReject::None : CommandReject::PointInvalid;
 
     case CommandType::Stealth: {
         // A player toggles Stealth Mode for its own character; the host
-        // checks the rules (design note stealth). Leaving is always allowed.
+        // checks the rules (eval/spec/stealth.md). Leaving is always allowed.
         if (command.param != 0 && command.param != 1) {
             return CommandReject::PointInvalid;
         }
@@ -256,7 +393,7 @@ net::CommandReject validateCoopCommand(
         std::shared_ptr<Spell> spell;
         bool shared = !ownItemsOnly && (standIn || game.party().isMember(*actor));
         item = command.param > 0 ? game.getObjectById<Item>(static_cast<uint32_t>(command.param)) : nullptr;
-        if (!mayUseInventoryItem(game, *actor, item, shared) || mineTrapRow(*item) < 0) {
+        if (!mayUseInventoryItem(game, *actor, item, shared) || !item->isMineKit()) {
             return CommandReject::ItemUnavailable;
         }
         glm::vec3 point(command.point.x, command.point.y, command.point.z);
@@ -269,6 +406,11 @@ net::CommandReject validateCoopCommand(
     case CommandType::MoveTo: {
         glm::vec3 point(command.point.x, command.point.y, command.point.z);
         if (distance2d(actor->position(), point) > kCoopMaxCommandRange) {
+            return CommandReject::PointInvalid;
+        }
+        if (!snapMoveTarget(area, *actor, point)) {
+            info("Co-op: refused a walk to (" + std::to_string(point.x) + ", " + std::to_string(point.y) +
+                 "): no walkable ground within " + std::to_string(kCoopMoveSnapRadius) + " m");
             return CommandReject::PointInvalid;
         }
         return CommandReject::None;
@@ -460,6 +602,14 @@ void executeCoopCommand(Game &game, const net::Command &command, const CoopComma
         break;
 
     case CommandType::SwitchWeapons:
+        // The guest's creature is its player's controlled one: out of combat its
+        // queue goes first, as upstream clears the leader's (Combat::
+        // clearControlledActions), and the swap is made at once. A request the
+        // cooldown or restrict mode refuses leaves the queue as it is.
+        if (!actor->isDead() && !game.isConversationActive() && !actor->isInCombat() &&
+            !game.combat().hasScheduled(*actor) && !actor->isSwitchWeaponsRequestRefused()) {
+            actor->clearAllActions(true);
+        }
         requestWeaponSwitch(game, *actor);
         break;
 
@@ -474,7 +624,15 @@ void executeCoopCommand(Game &game, const net::Command &command, const CoopComma
     case CommandType::SetMine: {
         auto item = game.getObjectById<Item>(static_cast<uint32_t>(command.param));
         if (item) {
-            auto action = game.newAction<SetTrapAction>(item, glm::vec3(command.point.x, command.point.y, command.point.z));
+            // Upstream's mine set (UseSkillAction Demolitions with the kit),
+            // at the guest's chosen spot (checked within reach): the setter
+            // walks up to it and the mine goes there, as OLD's SetTrapAction.
+            glm::vec3 point(command.point.x, command.point.y, command.point.z);
+            if (auto floor = floorUnder(game, game.services(), point, actor->position().z)) {
+                point = *floor;
+            }
+            auto action = game.newAction<UseSkillAction>(SkillType::Demolitions, actor, 0, item);
+            action->setMinePoint(point);
             action->setUserAction(true);
             actor->addAction(std::move(action));
         }
@@ -483,25 +641,42 @@ void executeCoopCommand(Game &game, const net::Command &command, const CoopComma
 
     case CommandType::MoveTo: {
         glm::vec3 point(command.point.x, command.point.y, command.point.z);
-        if (auto floor = floorUnder(game, game.services(), point, actor->position().z)) {
+        if (auto module = game.module(); module && module->area()) {
+            if (auto snapped = snapMoveTarget(*module->area(), *actor, point)) {
+                point = *snapped;
+            }
+        }
+        // The floor at the walk's own height (a raised or lowered floor the
+        // target resolved to), not at the walker's.
+        if (auto floor = floorUnder(game, game.services(), point, point.z)) {
             point = *floor;
         }
         // As a player click: drop what the creature was doing, then walk.
+        // The walk is the player's order, as every other guest order is: the
+        // AI's fight-back (idle engage, an auto-combat round) waits until it
+        // has run, and it ends Cancel Combat's hold.
         actor->clearAllActions();
-        auto action = game.newAction<MoveToLocationAction>(
-            std::make_shared<Location>(point, actor->getFacing()), command.run);
-        if (auto *coop = game.coop(); coop && coop->pairedMode()) {
-            action->setUserAction(true);
-        }
-        actor->addAction(std::move(action));
+        auto walk = game.newAction<MoveToLocationAction>(std::make_shared<Location>(point, actor->getFacing()), command.run);
+        walk->setUserAction(true);
+        actor->addAction(std::move(walk));
         break;
     }
 
     case CommandType::Attack: {
+        // As upstream's own attack order (Game::sendAttack): an entry on the
+        // creature's round, a player's, then the round's dispatcher. A bare
+        // AttackObjectAction sat behind the round, and a scene's ActionAttack
+        // given a moment later (end_room3's end on the Endar Spire) was
+        // dispatched in front of it: the guest's pick was never fought.
+        // A re-send of the foe the creature is already after, with its orders
+        // still queued, changes nothing: clearing and queueing again restarted
+        // the walk to it every time (a guest client re-sent "attack 4733"
+        // about every 90 ticks in g35_vulkar while its Carth stood at a door).
+        if (targets.target && actor->getAttemptedAttackTarget() == targets.target->id() && !actor->actions().empty()) {
+            break;
+        }
         actor->clearAllActions();
-        auto action = game.newAction<AttackObjectAction>(targets.target);
-        action->setUserAction(true);
-        actor->addAction(std::move(action));
+        queuePlayerAttack(game, *actor, targets.target);
         break;
     }
 
@@ -513,15 +688,15 @@ void executeCoopCommand(Game &game, const net::Command &command, const CoopComma
         if (auto door = std::dynamic_pointer_cast<Door>(targets.target)) {
             if (!door->isOpen()) {
                 actor->clearAllActions();
-                actor->addAction(game.newAction<OpenDoorAction>(door));
+                auto open = game.newAction<OpenDoorAction>(door);
+                open->setUserAction(true); // the player's order, as MoveTo
+                actor->addAction(std::move(open));
             }
             break;
         }
         if (auto creature = std::dynamic_pointer_cast<Creature>(targets.target)) {
             actor->clearAllActions();
-            auto action = game.newAction<AttackObjectAction>(creature);
-            action->setUserAction(true);
-            actor->addAction(std::move(action));
+            queuePlayerAttack(game, *actor, creature);
         }
         break;
     }
@@ -549,7 +724,21 @@ void executeCoopCommand(Game &game, const net::Command &command, const CoopComma
         break;
     }
 
+    case CommandType::SelectMode:
+        // As the bar does for the host's leader (ActionBar::handleMouseButtonDown).
+        if (command.item == "implant") {
+            actor->switchImplantMode(command.param);
+        } else if (command.item == "behavior") {
+            actor->setAIStyle(static_cast<NPCAIStyle>(command.param));
+        }
+        break;
+
     case CommandType::UsePower: {
+        if (isFormRow(command.param)) {
+            // A form takes effect at once, as the bar's form entry.
+            actor->setCurrentForm(static_cast<CombatForm>(command.param));
+            break;
+        }
         auto spell = game.services().game.spells.get(static_cast<SpellType>(command.param));
         if (!spell) {
             break;
@@ -562,8 +751,19 @@ void executeCoopCommand(Game &game, const net::Command &command, const CoopComma
     }
 
     case CommandType::UseSkill: {
-        // As the target menu does (SelectionOverlay): queue after what is running.
-        auto action = game.newAction<UseSkillAction>(static_cast<SkillType>(command.param), targets.target);
+        // As the target menu does for the host's leader (SelectionOverlay,
+        // Creature::useSkill): the guest's order clears what its creature was
+        // doing unless it is busy (attacking, casting), so a skill never waits
+        // behind a walk or a FollowLeader that does not end.
+        // Security works at the lock with upstream's UnlockObjectAction (#425).
+        actor->clearOrdersUnlessBusy();
+        const auto skill = static_cast<SkillType>(command.param);
+        std::shared_ptr<Action> action;
+        if (skill == SkillType::Security) {
+            action = game.newAction<UnlockObjectAction>(targets.target);
+        } else {
+            action = game.newAction<UseSkillAction>(skill, targets.target);
+        }
         action->setUserAction(true);
         actor->addAction(std::move(action));
         break;
@@ -571,7 +771,10 @@ void executeCoopCommand(Game &game, const net::Command &command, const CoopComma
 
     case CommandType::DisarmTrap: {
         // As the target menu's direct disarm item does (SelectionOverlay).
-        auto action = game.newAction<TrapSkillAction>(ActionType::DisableTrap, targets.target);
+        // Upstream's disarm: Demolitions on the mine, sub-skill 0. It clears
+        // what the creature was doing unless it is busy, as above.
+        actor->clearOrdersUnlessBusy();
+        auto action = game.newAction<UseSkillAction>(SkillType::Demolitions, targets.target);
         action->setUserAction(true);
         actor->addAction(std::move(action));
         break;
@@ -585,7 +788,7 @@ bool coopDialogOffersStoreOrMinigame(Game &game, const std::string &dialogResRef
     static constexpr int kOpenStore = 378;
     static constexpr int kPlayPazaak = 364;
     static constexpr int kStartNewModule = 509;
-    static std::map<std::string, bool> cache;
+    auto &cache = game.coopScriptAnalysis().dialogOffers;
     if (dialogResRef.empty()) {
         return false;
     }
@@ -755,7 +958,7 @@ bool coopDialogReachesOffer(Game &game, const Object &npc, OfferKind kind) {
 }
 
 bool coopScriptOpensScreen(Game &game, const std::string &script) {
-    static std::map<std::string, bool> cache;
+    auto &cache = game.coopScriptAnalysis().opensScreen;
     auto key = boost::to_lower_copy(script);
     auto cached = cache.find(key);
     if (cached != cache.end()) {
@@ -785,7 +988,7 @@ bool coopScriptOpensScreen(Game &game, const std::string &script) {
 }
 
 CoopBench coopScriptBench(Game &game, const std::string &script) {
-    static std::map<std::string, CoopBench> cache;
+    auto &cache = game.coopScriptAnalysis().bench;
     auto key = boost::to_lower_copy(script);
     auto cached = cache.find(key);
     if (cached != cache.end()) {
@@ -827,7 +1030,7 @@ bool coopPersonalConversation(Game &game) {
 namespace {
 
 bool scriptStartsScene(Game &game, const std::string &script, int depth) {
-    static std::map<std::string, bool> cache;
+    auto &cache = game.coopScriptAnalysis().startsScene;
     auto key = boost::to_lower_copy(script);
     if (key.empty() || depth > 3) {
         return false;
@@ -870,14 +1073,64 @@ bool scriptStartsScene(Game &game, const std::string &script, int depth) {
     return scene;
 }
 
+bool scriptLeavesModule(Game &game, const std::string &script, int depth) {
+    auto &cache = game.coopScriptAnalysis().leavesModule;
+    auto key = boost::to_lower_copy(script);
+    if (key.empty() || depth > 3) {
+        return false;
+    }
+    auto cached = cache.find(key);
+    if (cached != cache.end()) {
+        return cached->second;
+    }
+    cache[key] = false; // a script that executes itself ends here
+    bool leaves = false;
+    try {
+        if (auto program = game.services().resource.scripts.get(key)) {
+            auto &routines = game.routines();
+            std::string lastString;
+            for (const auto &instruction : program->instructions()) {
+                if (instruction.type == script::InstructionType::CONSTS) {
+                    lastString = instruction.strValue;
+                    continue;
+                }
+                if (instruction.type != script::InstructionType::ACTION || instruction.routine < 0 ||
+                    instruction.routine >= routines.getNumRoutines()) {
+                    continue;
+                }
+                const auto &name = routines.get(instruction.routine).name();
+                if (name == "StartNewModule") {
+                    leaves = true;
+                    break;
+                }
+                // ExecuteScript(sScript, ...) and ShowPartySelectionGUI(sExitScript, ...): the
+                // script's name is pushed last, so a literal is the string just before the call.
+                if ((name == "ExecuteScript" || name == "ShowPartySelectionGUI") && !lastString.empty() &&
+                    scriptLeavesModule(game, lastString, depth + 1)) {
+                    leaves = true;
+                    break;
+                }
+            }
+        }
+    } catch (const std::exception &) {
+        leaves = false;
+    }
+    cache[key] = leaves;
+    return leaves;
+}
+
 } // namespace
+
+bool coopScriptLeavesModule(Game &game, const std::string &script) {
+    return scriptLeavesModule(game, script, 0);
+}
 
 bool coopScriptStartsScene(Game &game, const std::string &script) {
     return scriptStartsScene(game, script, 0);
 }
 
 bool coopScriptNamesTag(Game &game, const std::string &script, const std::string &tag) {
-    static std::map<std::string, std::set<std::string>> cache;
+    auto &cache = game.coopScriptAnalysis().namedTags;
     auto key = boost::to_lower_copy(script);
     auto want = boost::to_lower_copy(tag);
     if (key.empty() || want.empty()) {
@@ -930,7 +1183,7 @@ bool coopScriptChangesStory(Game &game, const std::string &script) {
         "ActionCastSpellAtLocation", "ActionAttack", "SetIsDestroyable", "SetMinOneHP", "SetMaxHitPoints",
         "ChangeObjectAppearance", "AddBonusForcePoints", "SetPlayerRestrictMode", "SetSoloMode", "PlayMovie",
         "ShowGalaxyMap", "SetFacing", "JumpToLocation", "JumpToObject", "ActionJumpToObject", "ActionJumpToLocation"};
-    static std::map<std::string, bool> cache;
+    auto &cache = game.coopScriptAnalysis().changesStory;
     auto key = boost::to_lower_copy(script);
     if (key.empty()) {
         return false;
@@ -965,6 +1218,67 @@ bool coopScriptChangesStory(Game &game, const std::string &script) {
     }
     cache[key] = story;
     return story;
+}
+
+std::vector<float> coopWalkableHeightsAt(const Pathfinder &pathfinder, float x, float y) {
+    std::vector<float> heights;
+    const Uniwalk &uni = pathfinder.uni;
+    const glm::vec3 down(0.0f, 0.0f, -1.0f);
+    for (const Uniroom &room : uni.rooms) {
+        if (x > room.max.x || y > room.max.y || x < room.min.x || y < room.min.y) {
+            continue;
+        }
+        const glm::vec3 top(x, y, room.max.z + 1.0f);
+        for (uint32_t i = room.begin; i < room.end && i < uni.faces.size(); ++i) {
+            const uint32_t *v = uni.faces[i].vertices;
+            glm::vec2 bary(0.0f);
+            float distance = 0.0f;
+            if (glm::intersectRayTriangle(top, down, uni.vertices[v[0]], uni.vertices[v[1]], uni.vertices[v[2]], bary, distance)) {
+                heights.push_back(top.z - distance);
+            }
+        }
+    }
+    std::sort(heights.begin(), heights.end());
+    // Faces that share an edge both answer for a point on it: one height each.
+    heights.erase(std::unique(heights.begin(), heights.end(), [](float a, float b) { return std::fabs(a - b) < 0.01f; }),
+                  heights.end());
+    return heights;
+}
+
+std::optional<glm::vec3> coopWalkTarget(const Pathfinder &pathfinder, const glm::vec3 &from, const glm::vec3 &point) {
+    if (pathfinder.uni.regions.empty() || !pathExists(pathfinder, from, from)) {
+        return point;
+    }
+    // (x, y) at the sent height, then on each floor under it, nearest first.
+    auto reachableAt = [&](float x, float y) -> std::optional<glm::vec3> {
+        glm::vec3 sent(x, y, point.z);
+        if (pathExists(pathfinder, from, sent)) {
+            return sent;
+        }
+        auto heights = coopWalkableHeightsAt(pathfinder, x, y);
+        std::stable_sort(heights.begin(), heights.end(), [&](float a, float b) {
+            return std::fabs(a - point.z) < std::fabs(b - point.z);
+        });
+        for (float z : heights) {
+            glm::vec3 floor(x, y, z);
+            if (pathExists(pathfinder, from, floor)) {
+                return floor;
+            }
+        }
+        return std::nullopt;
+    };
+    if (auto hit = reachableAt(point.x, point.y)) {
+        return hit;
+    }
+    for (float radius = kMoveSnapStep; radius <= kCoopMoveSnapRadius + 1e-4f; radius += kMoveSnapStep) {
+        for (int i = 0; i < kMoveSnapDirections; ++i) {
+            float angle = i * glm::two_pi<float>() / kMoveSnapDirections;
+            if (auto hit = reachableAt(point.x + radius * std::sin(angle), point.y + radius * std::cos(angle))) {
+                return hit;
+            }
+        }
+    }
+    return std::nullopt;
 }
 
 bool CoopRateLimiter::allow(uint64_t tick, int tickRate, int perSecond) {

@@ -17,10 +17,11 @@
 
 #pragma once
 
-#include "../object.h"
+#include <set>
+
 #include "reone/resource/gff.h"
 
-#include <set>
+#include "../object.h"
 
 namespace reone {
 
@@ -28,11 +29,17 @@ namespace game {
 
 class Creature;
 
+/**
+ * A region that spawns a wave of creatures when a creature hostile to its
+ * faction is inside it, and may re-arm once the wave has been destroyed.
+ */
 class Encounter : public Object {
 public:
+    /** Runtime state, saved with the encounter. */
     struct SavedRuntimeState {
         int32_t areaListMaxSize {0};
         int32_t areaListSize {0};
+        /** AreaList as read; bookkeeping only, written back unchanged. */
         std::vector<uint32_t> areaObjectIds;
         float areaPoints {0.0f};
         int32_t currentSpawns {0};
@@ -40,13 +47,23 @@ public:
         bool exhausted {false};
         uint32_t heartbeatDay {0};
         uint32_t heartbeatTime {0};
+        /** LastEntered and LastLeft as read; the live references are lastEntered() and lastLeft(). */
         uint32_t lastEntered {0};
         uint32_t lastLeft {0};
+        /** When the last wave was destroyed, if the encounter resets. */
         uint32_t lastSpawnDay {0};
         uint32_t lastSpawnTime {0};
+        /** Spawned creatures still counted against the wave. */
         int32_t numberSpawned {0};
         float spawnPoolActive {0.0f};
+        /** A wave has been chosen; cleared when it is destroyed. */
         bool started {false};
+    };
+
+    /** A chosen creature still to be spawned. */
+    struct PendingSpawn {
+        std::string resRef;
+        float challengeRating {0.0f};
     };
 
     Encounter(
@@ -66,65 +83,77 @@ public:
         return from->type() == ObjectType::Encounter;
     }
 
+    void update(float dt) override;
+
+    Faction faction() const { return _faction; }
+
     void deserialize(
         const resource::Gff &gff,
         const SerializedIdentityContext &identityContext);
     const SavedRuntimeState &savedRuntimeState() const { return _savedRuntimeState; }
     std::shared_ptr<Object> savedAreaObject(size_t index) const;
-
-    /**
-     * Track the creatures inside the encounter's polygon: OnEntered for each
-     * that comes in, OnExit for each that leaves. Active or not (a script on
-     * an inactive encounter's OnEntered is what activates it).
-     */
-    void update(float dt) override;
-
-    /** Whether a point (world x, y) lies inside the encounter's polygon. */
-    bool contains(const glm::vec2 &point) const;
-    bool isOccupant(uint32_t objectId) const;
-    bool isPlayerOnly() const { return _playerOnly; }
-
-    // Spawning (design note c09_ai_combat, "Encounters")
-
-    /** How many times the encounter may spawn (Respawns; -1 for no limit) and how often it has (CurrentSpawns). */
-    int maxSpawns() const { return _respawns; }
-    void setMaxSpawns(int spawns) { _respawns = spawns; }
-    int currentSpawns() const { return _savedRuntimeState.currentSpawns; }
-    void setCurrentSpawns(int spawns) { _savedRuntimeState.currentSpawns = spawns; }
-
-    int difficulty() const { return _difficulty; }
-    void setDifficulty(int difficulty) { _difficulty = difficulty; }
+    const std::vector<PendingSpawn> &pendingSpawns() const { return _pendingSpawns; }
 
     bool isActive() const { return _active; }
-    /**
-     * SetEncounterActive. Switching on also runs the trigger check at once,
-     * so a qualifying creature already inside spawns the encounter.
-     */
+    /** Activating the encounter spawns at once when a hostile creature is already inside. */
     void setActive(bool active);
+    int respawns() const { return _respawns; }
+    void setRespawns(int respawns) { _respawns = respawns; }
+    int currentSpawns() const { return _savedRuntimeState.currentSpawns; }
+    void setCurrentSpawns(int spawns) { _savedRuntimeState.currentSpawns = spawns; }
+    /** The difficulty value of the encdifficulty row the encounter was given. */
+    int difficulty() const { return _difficulty; }
+    void setDifficulty(int difficultyIndex);
+
+    std::shared_ptr<Object> lastEntered() const { return savedReference(kLastEnteredReference); }
+    std::shared_ptr<Object> lastLeft() const { return savedReference(kLastLeftReference); }
+
+    /** Outline of the encounter's area, relative to its position. */
+    const std::vector<glm::vec3> &geometry() const { return _geometry; }
+    /**
+     * Whether a point lies within the encounter's area, in the XY plane, and
+     * where floors lie over others (see Area::hasStackedFloors), at the level
+     * of the encounter's position (see Area::isAtLevelOf).
+     */
+    bool contains(const glm::vec3 &point) const;
+    /**
+     * Whether the step from \p from to \p to crosses the outline of the
+     * encounter's area, in the XY plane, and where floors lie over others,
+     * with one end at the level of the encounter's position.
+     */
+    bool crosses(const glm::vec3 &from, const glm::vec3 &to) const;
+    /**
+     * Note where a creature now stands. Entering or leaving the area signals
+     * the encounter when announce is set; entering may start a wave. A step
+     * from \p from that crosses the outline and ends on the side it began on
+     * signals an entry and an exit: an exit first for a creature inside.
+     */
+    void updateOccupancy(const std::shared_ptr<Creature> &creature, bool announce,
+                         std::optional<glm::vec3> from = std::nullopt);
+    /** Forget a creature leaving the world, without running OnExit. */
+    void forgetOccupant(uint32_t objectId) { _occupants.erase(objectId); }
+
+    // MERGE-NOTE: upstream's encounter replaces ours wholesale. These alias
+    // names our routines and tests used; drop them once callers use
+    // respawns() and savedRuntimeState() directly.
+    int maxSpawns() const { return _respawns; }
+    void setMaxSpawns(int spawns) { _respawns = spawns; }
     bool isStarted() const { return _savedRuntimeState.started; }
-    /** Living creatures this encounter spawned (NumberSpawned). */
     int numberSpawned() const { return _savedRuntimeState.numberSpawned; }
-    /** Creatures chosen by the trigger but not placed yet. */
-    const std::vector<std::string> &pendingSpawns() const { return _pendingSpawns; }
-    /** Whether the reset timer is running (exhausted, waiting to re-arm). */
-    bool isResetPending() const { return _resetPending; }
-
+    bool isOccupant(uint32_t objectId) const { return _occupants.count(objectId) > 0; }
     /**
-     * K2 behaviour: free walkable ground for a creature near \p origin. The
-     * point itself, then square rings from 1 m out, growing by \p radius,
-     * up to 20 m. Returns false when nothing is free.
+     * One of the encounter's creatures no longer counts against its wave. The
+     * last one exhausts the encounter: it deactivates, may be re-armed later,
+     * and signals itself to run OnExhausted.
      */
-    bool findSpawnSpot(const Creature &creature, const glm::vec3 &origin, float radius, glm::vec3 &spot) const;
+    void removeSpawnedCreature(float challengeRating);
+    void receiveEnteredSignal(const std::shared_ptr<Object> &entering);
+    void receiveExitedSignal(const std::shared_ptr<Object> &exiting);
+    void receiveExhaustedSignal();
+    void receiveHeartbeatSignal();
 
-    /**
-     * A creature this encounter spawned died (died=true) or was removed
-     * alive (died=false). The last death exhausts the encounter: OnExhausted
-     * runs and the encounter switches itself off.
-     */
-    void onSpawnedCreatureGone(bool died);
-
-    /** The creature resrefs a trigger would spawn, drawn with randomInt. */
-    std::vector<std::string> chooseSpawns() const;
+protected:
+    bool canExecuteActions() const override { return _active; }
 
 private:
     friend class ModuleSnapshotBuilder;
@@ -139,7 +168,15 @@ private:
         std::string _resRef;
         bool _singleSpawn {false};
         int32_t _guaranteedCount {0};
+        /** Choice marks for the first title's wave budget. */
+        bool _used {false};
+        bool _tried {false};
+
+        PendingSpawn pendingSpawn() const { return PendingSpawn {_resRef, _cr}; }
     };
+
+    static constexpr const char *kLastEnteredReference = "LastEntered";
+    static constexpr const char *kLastLeftReference = "LastLeft";
 
     // Serializable
     resource::LocString _locName;
@@ -152,53 +189,68 @@ private:
     int32_t _recCreatures {0};
     bool _playerOnly {false};
     Faction _faction {Faction::Invalid};
-    int32_t _difficultyIndex {0};
+    int32_t _difficultyIndex {-1};
     int32_t _difficulty {0};
 
     std::string _onEntered;
     std::string _onExit;
     std::string _onExhausted;
-    std::string _onHeartbeat;
-    std::string _onUserDefined;
 
     std::vector<EncounterCreature> _creatures;
     std::vector<glm::vec3> _geometry;
     std::vector<SpawnPoint> _spawnPoints;
+    std::vector<PendingSpawn> _pendingSpawns;
     SavedRuntimeState _savedRuntimeState;
     // END Serializable
 
-    // Creatures inside the polygon, by object id (ordered, so the scripts
-    // fire in a stable order from run to run).
     std::set<uint32_t> _occupants;
-
-    // Spawning runtime (not serialized beyond _savedRuntimeState).
-    // The queue of chosen, unplaced creatures is saved (SpawnList); the
-    // spawn-point rotation is not, as in K2.
-    std::vector<std::string> _pendingSpawns;
-    std::vector<float> _pendingSpawnCRs;
-    int _pendingTotal {0};
+    /** The sequel's spawn points each take an equal share of a wave in turn. */
     int _spawnPointIndex {0};
-    int _spawnPointCount {0};
-    // Reset timer: runs from LastSpawnDay/LastSpawnTime, which are saved.
-    bool _resetPending {false};
-
-    void runEnteredScript(uint32_t entering);
-    void runExitScript(uint32_t exiting);
-    void runExhaustedScript();
-
-    bool qualifiesAsTrigger(const Creature &creature) const;
-    void checkTrigger(uint32_t entering);
-    void spawnNext();
-    void updateReset(float dt);
-    float spawnCR(const std::string &resRef) const;
+    int _spawnsAtPoint {0};
+    int _spawnsPerPoint {0};
+    /** The first title's wave budget, in creature points. */
+    float _spawnPool {0.0f};
 
     void deserializeAll(
         const resource::Gff &gff,
         const SerializedIdentityContext &identityContext);
     void deserializeSavedRuntimeState(const resource::Gff &gff);
     void deserializeCreatures(const resource::Gff &gff);
+    /** Takes the record's geometry list, when it has one, even empty, in place of the encounter's. */
     void deserializeGeometry(const resource::Gff &gff);
+    /** Takes the record's spawn point list, when it has one, even empty, in place of the encounter's. */
     void deserializeSpawnPoints(const resource::Gff &gff);
+    void deserializePendingSpawns(const resource::Gff &gff);
+
+    /** Choose a wave, once per activation, when a hostile creature stands inside. */
+    void spawnIfAppropriate(uint32_t triggeringId);
+    /** Whether a living creature hostile to the encounter stands inside it. */
+    bool updateActivation(uint32_t triggeringId);
+    bool isHostileTo(const Creature &creature) const;
+    /** The sequel's wave: a count between the recommended and the maximum. */
+    void chooseWaveByCount();
+    /** Place the next chosen creature, at most one an update. */
+    void spawnNext();
+    /** Re-arm a continuous encounter that resets once its reset time has passed. */
+    void updateRespawn();
+    /** Whether a point stands at the level of the encounter's position (see Area::isAtLevelOf); every point does outside an area. */
+    bool isAtLevel(const glm::vec3 &point) const;
+    void updateHeartbeat();
+
+    // The first title's wave budget
+
+    /** A creature's points in the budget for its challenge rating. */
+    float creaturePoints(float challengeRating) const;
+    /** The points of the cheapest creature. */
+    float minimumCreaturePoints() const;
+    void addToSpawnPool();
+    /** The points of the hostile creatures around whoever entered. */
+    float tallyHostilePoints() const;
+    /** The first title's wave: spent from the budget, then filled up to the recommended count. */
+    void chooseWaveByPoints();
+    void chooseInitialWave(std::vector<PendingSpawn> &wave);
+    void replaceWithCheaper(std::vector<PendingSpawn> &wave, size_t index);
+    void padWave(std::vector<PendingSpawn> &wave);
 };
 
 } // namespace game

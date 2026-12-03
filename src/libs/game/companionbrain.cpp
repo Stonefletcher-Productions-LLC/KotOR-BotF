@@ -16,7 +16,7 @@
  */
 
 // The pure decision of the "Smarter companions" brain (C13).
-// Behaviour notes: design note c13_companions.
+// Behaviour notes: eval/spec/c13_companions.md.
 
 #include "reone/game/companionbrain.h"
 
@@ -897,6 +897,14 @@ bool catchesAllies(const CompanionView &view, const glm::vec3 &point, float radi
     return false;
 }
 
+bool followsLeaderWithoutTarget(bool partyInCombat, bool soloMode, bool mayFollowLeader, bool hasLeader) {
+    return partyInCombat && !soloMode && mayFollowLeader && hasLeader;
+}
+
+float knownEnemyRange(bool partyInCombat, bool soloMode) {
+    return (partyInCombat && !soloMode) ? kKnownEnemyRangeInCombat : kKnownEnemyRangeIdle;
+}
+
 uint32_t chooseTarget(const CompanionView &view) {
     uint32_t best = 0;
     float bestScore = 0.0f;
@@ -968,9 +976,17 @@ Decision decide(const CompanionView &view, const Random &random) {
         return withEscape(*cure);
     }
     decision.moveFirst = escape;
+    // Retail k_ai_master: with no enemy, a party member follows the leader.
+    auto followBack = [&view, &escape](Decision result) {
+        if (view.followLeader && !escape) {
+            result.kind = DecisionKind::FollowLeader;
+            result.reason = "follow-leader:" + result.reason;
+        }
+        return result;
+    };
     if (view.enemies.empty()) {
         decision.reason = escape ? "hazard" : "no-enemies";
-        return decision;
+        return followBack(decision);
     }
     if (view.passive) {
         decision.reason = "passive";
@@ -980,7 +996,7 @@ Decision decide(const CompanionView &view, const Random &random) {
     const Actor *target = findEnemy(view, targetId);
     if (!target) {
         decision.reason = "no-target";
-        return decision;
+        return followBack(decision);
     }
     int reserve = forceReserve(view);
     bool tough = toughFight(view);

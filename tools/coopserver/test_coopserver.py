@@ -134,6 +134,32 @@ class ServiceTest(unittest.IsolatedAsyncioTestCase):
         await c.send(b"x" * (coopserver.MAX_LINE + 10) + b"\n")
         self.assertEqual((await c.recv())["error"], "bad_request")
 
+    async def test_three_person_limit_rejects_third_guest_and_allows_replacement(self):
+        self.assertEqual(coopserver.MAX_PEERS, 2)
+        invalid, reply = await self.host(peers=3)
+        self.assertEqual(reply["error"], "bad_request")
+        h, hosted = await self.host(peers=2)
+        guests = []
+        for suffix in (1, 2):
+            guest = await self.connect()
+            await guest.send({"op": "join", "v": 1, "id": "kc-%016x" % suffix, "code": hosted["code"]})
+            self.assertEqual((await guest.recv())["op"], "joined")
+            await h.recv()
+            guests.append(guest)
+        extra = await self.connect()
+        await extra.send({"op": "join", "v": 1, "id": "kc-0000000000000003", "code": hosted["code"]})
+        self.assertEqual((await extra.recv())["error"], "host_full")
+        guests[0].writer.close()
+        self.assertEqual((await h.recv())["op"], "peer_left")
+        replacement = await self.connect()
+        await replacement.send({"op": "join", "v": 1, "id": "kc-0000000000000004", "code": hosted["code"]})
+        self.assertEqual((await replacement.recv())["op"], "joined")
+        self.assertEqual((await h.recv())["op"], "peer")
+        for client in (invalid, h, guests[1], extra, replacement):
+            client.writer.close()
+            await client.writer.wait_closed()
+        await guests[0].writer.wait_closed()
+
     async def test_full_lock_reissue_and_host_left(self):
         h, hosted = await self.host(peers=1)
         code = hosted["code"]

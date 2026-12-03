@@ -17,7 +17,7 @@
 
 #pragma once
 
-#include "../resource.h"
+#include "../decodedcache.h"
 #include "../types.h"
 
 #include <future>
@@ -31,8 +31,6 @@ class AudioClip;
 }
 
 namespace resource {
-
-class IResources;
 
 class IAudioClips {
 public:
@@ -52,6 +50,8 @@ public:
         pending = false;
         return get(key);
     }
+    /** Whether an MP3 named \p resRef is there, streamed or not; nothing is decoded. */
+    virtual bool hasMp3(const std::string &resRef) = 0;
 };
 
 /**
@@ -74,7 +74,17 @@ public:
         _objects.clear();
     }
 
-    std::shared_ptr<audio::AudioClip> get(const std::string &key) override;
+    bool hasMp3(const std::string &resRef) override {
+        ResourceId id(resRef, ResType::Mp3);
+        return _streamResources.locate(id) || _resources.locate(id);
+    }
+
+    std::shared_ptr<audio::AudioClip> get(const std::string &key) override {
+        return entry(key).value;
+    }
+
+    /// The cached clip with the lookups it was read from, for a value built from it.
+    const DecodedCache<std::string, audio::AudioClip>::Entry &entry(const std::string &key);
 
     std::shared_ptr<audio::AudioClip> getInBackground(const std::string &key, bool &pending) override;
 
@@ -82,11 +92,16 @@ private:
     IResources &_resources;
     IResources &_streamResources;
 
-    std::unordered_map<std::string, std::shared_ptr<audio::AudioClip>> _objects;
-    std::unordered_map<std::string, std::future<std::shared_ptr<audio::AudioClip>>> _decoding;
+    DecodedCache<std::string, audio::AudioClip> _objects;
+    /** Ours: clips decoding off the main thread, with the lookups they were read from. */
+    struct Decoding {
+        std::future<std::shared_ptr<audio::AudioClip>> clip;
+        ResourceReads reads;
+    };
+    std::unordered_map<std::string, Decoding> _decoding;
 
-    std::shared_ptr<audio::AudioClip> doGet(std::string resRef);
-    std::optional<Resource> findClipData(const std::string &resRef, ResType type);
+    std::shared_ptr<audio::AudioClip> doGet(const std::string &resRef, ResourceReads &reads);
+    std::optional<Resource> findClipData(const std::string &resRef, ResType type, ResourceReads &reads);
 };
 
 } // namespace resource

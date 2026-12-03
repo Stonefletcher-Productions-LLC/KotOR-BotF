@@ -17,11 +17,17 @@
 
 #pragma once
 
+#include <array>
+#include <map>
+#include <optional>
+
 #include "reone/graphics/font.h"
 #include "reone/graphics/texture.h"
+#include "reone/gui/control.h"
 #include "reone/input/event.h"
 
 #include "../contextaction.h"
+
 #include "actionslot.h"
 
 namespace reone {
@@ -65,13 +71,36 @@ public:
         Game &game,
         ServicesView &services);
 
-    void init();
+    /** The target menu's columns. */
+    static constexpr int kNumActionSlots = 3;
+
+    /** A target menu column's controls in the HUD's layout. */
+    struct ColumnControls {
+        /** The column's frame (BTN_TARGETn). */
+        std::shared_ptr<gui::Control> frame;
+        /** The arrow to the previous entry (BTN_TARGETUPn). */
+        std::shared_ptr<gui::Control> previous;
+        /** The arrow to the next entry (BTN_TARGETDOWNn). */
+        std::shared_ptr<gui::Control> next;
+        /** The entry's icon (LBL_TARGETn). */
+        std::shared_ptr<gui::Control> icon;
+    };
+
+    /**
+     * \p arrowMargin is the HUD control whose edges bound where the hover
+     * reticle may show. The target menu's columns stand as \p columns do in
+     * the HUD's layout; without all of them, as 35-unit frames 3 apart.
+     */
+    void init(std::shared_ptr<gui::Control> arrowMargin, const std::array<ColumnControls, kNumActionSlots> &columns = {});
 
     bool handle(const input::Event &event);
+    /** Drop the pointer's hover of a target menu column, as when it moves off the menu. */
+    void clearHover();
+    void update(float dt);
     /** Act with a target action slot's current choice, as clicking it does. */
     bool activateActionSlot(int index);
-    void update();
-    void render();
+    /** Draw the reticles and the target menu, whose icons all grey while \p leaderDown. */
+    void render(bool leaderDown);
 
 private:
     enum class ActionBand {
@@ -79,6 +108,23 @@ private:
         Previous,
         Icon,
         Next
+    };
+
+    /** Targets that share a column memory. */
+    enum class SelectionGroup {
+        HostileCreature,
+        OtherCreatureOrFixture,
+        DoorOrContainer,
+        Mine,
+        None
+    };
+
+    /** A column's parts in layout units, from the columns' top left: left, top, width, height. */
+    struct ColumnLayout {
+        glm::ivec4 frame {0};
+        glm::ivec4 previous {0};
+        glm::ivec4 next {0};
+        glm::ivec4 icon {0};
     };
 
     Game &_game;
@@ -94,33 +140,73 @@ private:
     std::shared_ptr<graphics::Texture> _hilightedScroll;
     std::shared_ptr<graphics::Texture> _actionArrow;
     std::shared_ptr<graphics::Texture> _hilightedActionArrow;
+    /** The HUD control whose edges bound where the hover reticle shows. */
+    std::shared_ptr<gui::Control> _arrowMargin;
+    std::array<ColumnLayout, kNumActionSlots> _columns;
+    /** The columns' width and height in layout units. */
+    glm::ivec2 _columnsSize {0};
     std::shared_ptr<Object> _hilightedObject;
     std::shared_ptr<Object> _selectedObject;
     std::vector<ActionSlot> _actionSlots;
     glm::vec3 _hilightedScreenCoords {0.0f};
     glm::vec3 _selectedScreenCoords {0.0f};
+    /** Where the action menu of the selected object stands on screen. */
+    glm::vec3 _menuScreenCoords {0.0f};
+    /** The object the action menu last stood over. */
+    uint32_t _menuObjectId {0};
+    /** How much longer the action menu stays where it is after the pointer left it. */
+    float _menuHoldSeconds {0.0f};
     int _reticleHeight {0};
+    /** The hover reticle's size in pixels, by the object's distance from the leader. */
+    int _hilightedReticleSize {0};
     int _selectedActionSlot {-1};
     ActionBand _hilightedActionBand {ActionBand::None};
     bool _hilightedHostile {false};
+    /**
+     * Whether the selected target is a creature shown and offered as hostile:
+     * one hostile to the leader, or any while the dead-target hold runs.
+     */
     bool _selectedHostile {false};
     bool _hasActions {false};
+    /** The group of the selected target, whose entries the columns show. */
+    SelectionGroup _selectionGroup {SelectionGroup::None};
+    /**
+     * For each group of targets, the entry each column is set to. While a
+     * column does not offer its entry, it shows its first.
+     */
+    std::map<SelectionGroup, std::array<std::optional<EntryIdentity>, kNumActionSlots>> _selections;
+    ActionMenuFeedback _feedback;
     /// Whether the HUD presents as K2 (colours and title text scale).
     bool _presentationTSL {false};
+    /** The wheel's turns over a slot, gathered into whole steps. */
+    input::WheelSteps _wheelSteps;
+    /** The slot the wheel's turns were gathered over. */
+    int _wheelSlot {-1};
 
     bool handleMouseMotion(const input::MouseMotionEvent &event);
     bool handleMouseButtonDown(const input::MouseButtonEvent &event);
     bool handleMouseWheel(const input::MouseWheelEvent &event);
 
-    void renderReticle(std::shared_ptr<graphics::Texture> texture, const glm::vec3 &screenCoords);
+    void renderReticle(graphics::Texture &texture, const glm::vec3 &screenCoords, float width, float height, float alpha);
+    void updateMenuScreenCoords(const Object &object, const glm::mat4 &projection, const glm::mat4 &view, float dt);
     void renderTitleBar();
+    /** The name the title bar gives \p object. */
+    std::string nameLabel(const Object &object) const;
     void renderHealthBar();
-    void renderActionBar();
+    void renderActionBar(bool leaderDown);
 
     void renderActionFrame(int index);
     void renderActionArrows(int index);
     void renderActionArrow(int index, bool previous);
-    void renderActionIcon(int index);
+    void renderActionIcon(int index, bool leaderDown);
+
+    void layOutColumns(const std::array<ColumnControls, kNumActionSlots> &columns);
+    /** Where a part of a column stands on screen: left, top, width, height. */
+    glm::vec4 getColumnScreenRect(const glm::ivec4 &part) const;
+    /** The part of column \p index under the point, None between its parts. */
+    ActionBand getColumnBand(int index, float x, float y) const;
+    /** Whether the target menu's columns are shown, and so take the pointer. */
+    bool columnsShown() const;
 
     bool getActionScreenCoords(int index, float &x, float &y) const;
     /** Screen point the target action frames hang from: the reticle, or the fixed dock. */

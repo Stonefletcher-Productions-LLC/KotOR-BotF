@@ -1,6 +1,6 @@
 #include "u_screeneffect.glsl"
 
-// Conversation depth of field (design note graphics_preset): the speaker
+// Conversation depth of field (eval/spec/graphics_preset.md): the speaker
 // stays sharp and what lies well behind (and very close in front of) the
 // focus distance blurs, by a circle of confusion from linear depth. A
 // 24-tap two-ring disk gathers the blur; a sample only counts as far as its

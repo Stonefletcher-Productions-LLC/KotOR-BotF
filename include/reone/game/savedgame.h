@@ -41,7 +41,7 @@ struct SavedGame {
 /**
  * Resolve the installation's save root.
  *
- * Retail ships this directory under either casing, so it must be discovered
+ * An installation has this directory under either casing, so it must be discovered
  * rather than spelled. Indexing, deletion and writing all have to agree with
  * ResourceDirector on the one directory a slot lives in: resolving it
  * separately lets the list offer a save the loader cannot mount. Falls back to
@@ -52,6 +52,14 @@ std::filesystem::path savedGamesDirectory(const std::filesystem::path &gamePath)
 
 /** Discover structurally usable durable slots below one installation root. */
 std::vector<SavedGame> discoverSavedGames(const std::filesystem::path &gamePath);
+
+/**
+ * The player character's name as the slot's archive records it. KotOR's own
+ * save metadata names no character: the name is that of the canonical player kept
+ * aside while another party member is controlled, and otherwise of the
+ * player in the last module's state. Empty when the archive holds neither.
+ */
+std::string savedGameCharacterName(const SavedGame &save);
 
 /** Presentation label only; never use it to target durable storage. */
 std::string saveGameNumberLabel(const SavedGame &save);

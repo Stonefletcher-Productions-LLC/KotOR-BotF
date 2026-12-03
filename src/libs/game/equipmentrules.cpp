@@ -17,6 +17,19 @@
 
 #include "reone/game/equipmentrules.h"
 
+#include <algorithm>
+#include <functional>
+#include <iterator>
+
+#include <boost/algorithm/string.hpp>
+
+#include "reone/game/combattables.h"
+#include "reone/game/d20/class.h"
+#include "reone/game/d20/skills.h"
+#include "reone/game/d20/spell.h"
+#include "reone/game/d20/spells.h"
+#include "reone/game/di/services.h"
+#include "reone/game/equipmentoperation.h"
 #include "reone/game/game.h"
 #include "reone/game/minigame.h"
 #include "reone/game/object.h"
@@ -31,26 +44,6 @@
 namespace reone {
 
 namespace game {
-
-EquipmentCandidateReason getItemUseRestriction(const Creature &creature, const Item &item) {
-    if (item.isNonEquippable()) {
-        return EquipmentCandidateReason::NonEquippable;
-    }
-    for (auto feat : item.requiredFeats()) {
-        if (!creature.hasEffectiveFeat(feat)) {
-            return EquipmentCandidateReason::MissingRequiredFeat;
-        }
-    }
-    bool droid = creature.racialType() == RacialType::Droid;
-    if ((item.droidOrHuman() == 1 && droid) || (item.droidOrHuman() == 2 && !droid)) {
-        return EquipmentCandidateReason::WrongBodyType;
-    }
-    int subrace = static_cast<int>(creature.subrace());
-    if (subrace > 0 && subrace < 32 && (item.denySubraceMask() & (1u << subrace)) != 0) {
-        return EquipmentCandidateReason::SubraceDenied;
-    }
-    return EquipmentCandidateReason::None;
-}
 
 bool isMainHandWeaponSlot(int slot) {
     return slot == InventorySlots::rightWeapon || slot == InventorySlots::rightWeapon2;
@@ -90,39 +83,415 @@ bool isTwoHandedWeapon(const Item &item) {
     }
 }
 
-bool weaponRequiresEmptyPairedSlot(const Item &item) {
-    return isTwoHandedWeapon(item) || item.weaponWield() == WeaponWield::StunBaton;
-}
-
-bool areWeaponsCompatible(const Item &mainHand, const Item &offHand) {
-    return isOneHandedWeapon(mainHand) &&
-           isOneHandedWeapon(offHand) &&
-           !weaponRequiresEmptyPairedSlot(mainHand) &&
-           !weaponRequiresEmptyPairedSlot(offHand) &&
-           mainHand.weaponType() == offHand.weaponType() &&
-           mainHand.weaponType() != WeaponType::None;
-}
-
-static int getCandidateEquipSlot(int requestedSlot) {
-    switch (requestedSlot) {
+// Alternate hands share the equipable-slot entries of the primary hands.
+static int getCandidateEquipSlot(int slot) {
+    switch (slot) {
     case InventorySlots::rightWeapon2:
         return InventorySlots::rightWeapon;
     case InventorySlots::leftWeapon2:
         return InventorySlots::leftWeapon;
     default:
-        return requestedSlot;
+        return slot;
     }
 }
 
-static int resolveActualEquipSlot(int requestedSlot, const Item &item, const Creature &creature) {
-    if (!isOffHandWeaponSlot(requestedSlot))
-        return requestedSlot;
+// A cast-spell property of this spell lets anyone use a droid- or human-only item.
+static constexpr int kRaceExemptCastSpell = 129;
+// The iprp_costtable row of the minimum ability scores of Limit Use By Attribute.
+static constexpr int kAttributeLimitCostTable = 26;
 
-    int mainHandSlot = getPairedMainHandSlot(requestedSlot);
-    if (creature.getEquippedItem(mainHandSlot) || creature.getEquippedItem(requestedSlot))
-        return requestedSlot;
+// The feedback lines of refused equipment.
+static constexpr int kAlignmentRefusalStrRef = 1512;
+static constexpr int kClassRefusalStrRef = 1513;
+static constexpr int kRaceRefusalStrRef = 1514;
+static constexpr int kFeatRefusalStrRef = 0;
+static constexpr int kGenderRefusalStrRef = 47993;
+static constexpr int kAttributeRefusalStrRef = 117590;
+static constexpr int kExcludedForCreatureRefusalStrRef = 130591;
+static constexpr int kMinimumLevelRefusalStrRef = 1470;
 
-    return isOneHandedWeapon(item) && item.isEquippable(getCandidateEquipSlot(mainHandSlot)) ? mainHandSlot : requestedSlot;
+std::optional<int> equipmentRefusalFeedback(EquipmentCandidateReason reason) {
+    switch (reason) {
+    case EquipmentCandidateReason::Alignment:
+        return kAlignmentRefusalStrRef;
+    case EquipmentCandidateReason::Class:
+        return kClassRefusalStrRef;
+    case EquipmentCandidateReason::Race:
+        return kRaceRefusalStrRef;
+    case EquipmentCandidateReason::Feat:
+        return kFeatRefusalStrRef;
+    case EquipmentCandidateReason::Gender:
+        return kGenderRefusalStrRef;
+    case EquipmentCandidateReason::Attribute:
+        return kAttributeRefusalStrRef;
+    case EquipmentCandidateReason::ExcludedForCreature:
+        return kExcludedForCreatureRefusalStrRef;
+    case EquipmentCandidateReason::MinimumLevel:
+        return kMinimumLevelRefusalStrRef;
+    default:
+        return std::nullopt;
+    }
+}
+
+int minimumEquipLevel(const Creature &creature, const Item &item) {
+    const int cost = item.cost(creature.game().baseItemCostMultiplier(item.baseItemType()));
+    const auto &limits = creature.services().game.combatTables.itemValueLimits();
+    const int rows = static_cast<int>(limits.size());
+    int row = 0;
+    while (row < rows && cost > limits[row]) {
+        ++row;
+    }
+    return row + 1;
+}
+
+bool hasEquipmentProficiency(const Creature &creature, const Item &item) {
+    if (!item.isEquippable()) {
+        return false;
+    }
+    if (creature.hasEffectiveFeat(FeatType::ProficiencyAll)) {
+        return true;
+    }
+    return std::all_of(item.requiredFeats().begin(), item.requiredFeats().end(), [&creature](FeatType feat) {
+        return creature.hasEffectiveFeat(feat);
+    });
+}
+
+template <class Pred>
+static bool anyActiveProperty(const Item &item, ItemProperty type, Pred pred) {
+    return std::any_of(item.properties().begin(), item.properties().end(), [&](const Item::PropertyEntry &property) {
+        return property.type() == type && item.isPropertyActive(property) && pred(property);
+    });
+}
+
+template <class Pred>
+static bool allActiveProperties(const Item &item, ItemProperty type, Pred pred) {
+    return std::all_of(item.properties().begin(), item.properties().end(), [&](const Item::PropertyEntry &property) {
+        return property.type() != type || !item.isPropertyActive(property) || pred(property);
+    });
+}
+
+// Whether the item has a property of the type that its upgrades leave in force.
+static bool hasProperty(const Item &item, ItemProperty type) {
+    return item.hasActiveProperty(type);
+}
+
+// TSL passes when any limit matches the good-evil score; KotOR needs every
+// limit to name the creature's alignment.
+static bool meetsAlignmentLimits(const Creature &creature, const Item &item, bool tsl) {
+    if (!hasProperty(item, ItemProperty::UseLimitationAlignmentGroup) || creature.hasEffectiveFeat(FeatType::ProficiencyAll)) {
+        return true;
+    }
+    const Alignment alignment = creature.alignment();
+    if (!tsl) {
+        return allActiveProperties(item, ItemProperty::UseLimitationAlignmentGroup, [alignment](const Item::PropertyEntry &property) {
+            return static_cast<Alignment>(property.subtype) == alignment;
+        });
+    }
+    const int goodEvil = creature.goodEvil();
+    return anyActiveProperty(item, ItemProperty::UseLimitationAlignmentGroup, [&](const Item::PropertyEntry &property) {
+        switch (static_cast<Alignment>(property.subtype)) {
+        case Alignment::All:
+            return true;
+        case Alignment::Neutral:
+        case Alignment::LightSide:
+        case Alignment::DarkSide:
+            return static_cast<Alignment>(property.subtype) == alignment;
+        case Alignment::PureDarkSide:
+            return goodEvil == kMinGoodEvil;
+        case Alignment::PureLightSide:
+            return goodEvil == kMaxGoodEvil;
+        default:
+            return false;
+        }
+    });
+}
+
+static bool meetsClassLimits(const Creature &creature, const Item &item) {
+    if (!hasProperty(item, ItemProperty::UseLimitationClass) || creature.hasEffectiveFeat(FeatType::ProficiencyAll)) {
+        return true;
+    }
+    const auto &classes = creature.attributes().classLevels();
+    return anyActiveProperty(item, ItemProperty::UseLimitationClass, [&classes](const Item::PropertyEntry &property) {
+        return std::any_of(classes.begin(), classes.end(), [&property](const auto &entry) {
+            return entry.first && static_cast<int>(entry.first->type()) == property.subtype;
+        });
+    });
+}
+
+// A droid- or human-only base item refuses anyone else outright, except that
+// in TSL a lenient check lets the wrong race through every race limit.
+static bool meetsRaceLimits(const Creature &creature, const Item &item, bool tsl, bool strict) {
+    const int race = static_cast<int>(creature.racialType());
+    const int subrace = static_cast<int>(creature.subrace());
+    const bool exempt = anyActiveProperty(item, ItemProperty::ActivateItem, [](const Item::PropertyEntry &property) {
+        return property.subtype == kRaceExemptCastSpell;
+    });
+    if (item.droidOrHuman() != Item::DroidOrHuman::Anyone && !exempt) {
+        bool matches = false;
+        if (item.droidOrHuman() == Item::DroidOrHuman::DroidOnly) {
+            matches = creature.racialType() == RacialType::Droid;
+        } else if (item.droidOrHuman() == Item::DroidOrHuman::HumanOnly) {
+            matches = creature.racialType() == RacialType::Human;
+        } else {
+            return false;
+        }
+        if (!matches) {
+            return tsl && !strict;
+        }
+    }
+    if (subrace >= 0 && subrace < 32 && (item.deniedSubraces() & (1u << subrace)) != 0) {
+        return false;
+    }
+    const bool subraceLimits = tsl && hasProperty(item, ItemProperty::LimitUseBySubrace);
+    if (!hasProperty(item, ItemProperty::UseLimitationRacialType) && !subraceLimits) {
+        return true;
+    }
+    return std::any_of(item.properties().begin(), item.properties().end(), [&](const Item::PropertyEntry &property) {
+        if (!item.isPropertyActive(property)) {
+            return false;
+        }
+        if (property.type() == ItemProperty::UseLimitationRacialType) {
+            return race == property.subtype;
+        }
+        return tsl && property.type() == ItemProperty::LimitUseBySubrace &&
+               creature.racialType() != RacialType::Droid && subrace == property.subtype;
+    });
+}
+
+static bool meetsFeatLimits(const Creature &creature, const Item &item) {
+    if (!hasProperty(item, ItemProperty::UseLimitationFeat) || creature.hasEffectiveFeat(FeatType::ProficiencyAll)) {
+        return true;
+    }
+    return allActiveProperties(item, ItemProperty::UseLimitationFeat, [&creature](const Item::PropertyEntry &property) {
+        return creature.featRemainingUses(static_cast<FeatType>(property.subtype)) != 0;
+    });
+}
+
+static bool meetsGenderLimits(const Creature &creature, const Item &item) {
+    const int gender = static_cast<int>(creature.gender());
+    return allActiveProperties(item, ItemProperty::LimitUseByGender, [gender](const Item::PropertyEntry &property) {
+        return property.subtype == gender ||
+               (property.subtype <= static_cast<int>(Gender::Female) && gender == static_cast<int>(Gender::Both));
+    });
+}
+
+// Limited to named characters by tag (iprp_pc), or, by the first row, to the
+// player's own character.
+static bool meetsPlayerCharacterLimits(const Creature &creature, const Item &item) {
+    static constexpr int kPlayerCreatedRow = 0;
+    if (!hasProperty(item, ItemProperty::LimitUseByPc)) {
+        return true;
+    }
+    const auto &tables = creature.services().game.combatTables;
+    return anyActiveProperty(item, ItemProperty::LimitUseByPc, [&](const Item::PropertyEntry &property) {
+        if (property.subtype == kPlayerCreatedRow) {
+            return creature.isPlayerCreated();
+        }
+        return boost::iequals(tables.playerCharacterLimitTag(property.subtype), creature.tag());
+    });
+}
+
+// Each limit names an ability (the intelligence limit reads constitution) and
+// a minimum base score; a blank score, or one outside the table, is zero.
+static bool meetsAttributeLimits(const Creature &creature, const Item &item) {
+    if (!hasProperty(item, ItemProperty::LimitUseByAttribute)) {
+        return true;
+    }
+    const auto &values = creature.services().game.combatTables.costTableAt(kAttributeLimitCostTable);
+    return allActiveProperties(item, ItemProperty::LimitUseByAttribute, [&](const Item::PropertyEntry &property) {
+        if (property.subtype > static_cast<int>(Ability::Charisma)) {
+            return true;
+        }
+        auto ability = static_cast<Ability>(property.subtype);
+        if (ability == Ability::Intelligence) {
+            ability = Ability::Constitution;
+        }
+        const int required = values.row(property.costValue).value.value_or(0);
+        return creature.attributes().getAbilityScore(ability) >= required;
+    });
+}
+
+// Bao-Dur cannot equip the Jedi robes (baseitems.2da rows).
+static bool isExcludedForCreature(const Creature &creature, const Item &item) {
+    static constexpr int kJediRobeBaseItems[] = {35, 36, 37, 97, 98, 99, 100, 102};
+    if (!boost::iequals(creature.tag(), "baodur")) {
+        return false;
+    }
+    return std::find(std::begin(kJediRobeBaseItems), std::end(kJediRobeBaseItems), item.baseItemType()) !=
+           std::end(kJediRobeBaseItems);
+}
+
+bool canUseItem(const Creature &creature, const Item &item, bool menuCheck) {
+    const bool tsl = creature.game().isTSL();
+    if (!meetsAlignmentLimits(creature, item, tsl) || !meetsClassLimits(creature, item) ||
+        !meetsRaceLimits(creature, item, tsl, menuCheck))
+        return false;
+    // TSL menus offer no healing kit to a creature at full vitality.
+    if (tsl && menuCheck && (item.itemType() == Item::kDroidRepairItemType || item.itemType() == Item::kMedicalItemType) &&
+        creature.currentHitPoints() == creature.maxHitPoints())
+        return false;
+    if (!meetsFeatLimits(creature, item)) {
+        return false;
+    }
+    if (tsl && (!meetsGenderLimits(creature, item) || !meetsPlayerCharacterLimits(creature, item) ||
+                !meetsAttributeLimits(creature, item) || isExcludedForCreature(creature, item)))
+        return false;
+    if (creature.isPC() && creature.attributes().getAggregateLevel() < minimumEquipLevel(creature, item)) {
+        return false;
+    }
+    // A weapon may be at most one size larger than its user, unless it may be
+    // wielded at any size.
+    if (item.weaponType() != WeaponType::None && item.weaponWield() != WeaponWield::AnySize &&
+        static_cast<int>(item.weaponSize()) - static_cast<int>(creature.size()) >= 2)
+        return false;
+    return !item.isEquippable() || hasEquipmentProficiency(creature, item);
+}
+
+// The first property of a type that the item's upgrades leave in force.
+static std::optional<std::reference_wrapper<const Item::PropertyEntry>> firstActiveProperty(const Item &item, ItemProperty type) {
+    for (const auto &property : item.properties()) {
+        if (property.type() == type && item.isPropertyActive(property)) {
+            return std::cref(property);
+        }
+    }
+    return std::nullopt;
+}
+
+static bool partyHasRace(Game &game, RacialType race) {
+    return std::any_of(game.party().members().begin(), game.party().members().end(), [race](const auto &member) {
+        return member.creature && member.creature->racialType() == race;
+    });
+}
+
+static bool isEquippedBy(const Creature &creature, const Item &item) {
+    return std::any_of(creature.equipment().begin(), creature.equipment().end(), [&item](const auto &entry) {
+        return entry.second.get() == &item;
+    });
+}
+
+bool isWornActivationSlot(int slot) {
+    return slot == InventorySlots::leftArm || slot == InventorySlots::rightArm || slot == InventorySlots::belt;
+}
+
+bool wearsActivatableItem(const Creature &creature, const Item &item) {
+    return std::any_of(creature.equipment().begin(), creature.equipment().end(), [&item](const auto &entry) {
+        return entry.second.get() == &item && isWornActivationSlot(entry.first);
+    });
+}
+
+bool isLeaderUsableItem(const Creature &leader, const Item &item, int flags) {
+    Game &game = leader.game();
+    const bool tsl = game.isTSL();
+    const bool mineKit = (flags & LeaderUsableFlags::mines) && item.itemType() == Item::kTrapKitItemType;
+    // A mine kit asks for a usable trap and a leader who can use the
+    // Demolitions skill.
+    auto trapUsable = [&]() {
+        const auto trap = firstActiveProperty(item, ItemProperty::Trap);
+        if (!trap) {
+            return canUseItem(leader, item, true);
+        }
+        return trap->get().usable && leader.canUseSkill(SkillType::Demolitions) && canUseItem(leader, item, true);
+    };
+    const auto castSpell = firstActiveProperty(item, ItemProperty::ActivateItem);
+    if (item.plotFlag()) {
+        if (mineKit) {
+            return trapUsable();
+        }
+        if (!castSpell) {
+            return false;
+        }
+    } else {
+        if (game.module()->area()->playerRestrictMode()) {
+            return false;
+        }
+        const int type = item.itemType();
+        const bool kit = type == Item::kMedicalItemType || type == Item::kSquadRecoveryItemType || type == Item::kDroidRepairItemType;
+        if (tsl) {
+            if (mineKit) {
+                return trapUsable();
+            }
+            // TSL offers stims and healing kits whenever someone in the party
+            // can take them: droids for repair kits, humans for the rest.
+            if ((flags & LeaderUsableFlags::healing) && (kit || type == Item::kStimItemType)) {
+                if (castSpell && !castSpell->get().usable) {
+                    return false;
+                }
+                return partyHasRace(game, type == Item::kDroidRepairItemType ? RacialType::Droid : RacialType::Human);
+            }
+        } else {
+            if ((flags & LeaderUsableFlags::healing) && kit) {
+                return castSpell ? castSpell->get().usable && canUseItem(leader, item, true) : canUseItem(leader, item, true);
+            }
+            if ((flags & LeaderUsableFlags::self) && type == Item::kStimItemType) {
+                if (castSpell && !castSpell->get().usable) {
+                    return false;
+                }
+                return canUseItem(leader, item, true);
+            }
+            if (mineKit) {
+                return trapUsable();
+            }
+        }
+        if (!castSpell || !castSpell->get().usable) {
+            return false;
+        }
+    }
+    // Droid utilities and shields and forearm bands work only while worn.
+    switch (item.itemType()) {
+    case Item::kDroidUtilityItemType:
+    case Item::kDroidShieldItemType:
+    case Item::kForearmBandsItemType:
+        if (!isEquippedBy(leader, item)) {
+            return false;
+        }
+        break;
+    default:
+        break;
+    }
+    // Only a spell aimed at its user can be used from the inventory.
+    static constexpr int kSelfItemTargeting = 1;
+    if (!(flags & LeaderUsableFlags::self)) {
+        return false;
+    }
+    auto spell = leader.services().game.spells.get(static_cast<SpellType>(castSpell->get().subtype));
+    return spell && spell->itemTargeting == kSelfItemTargeting && canUseItem(leader, item, true);
+}
+
+EquipmentCandidateReason evaluateEquipmentAdmission(const Creature &creature, const Item &item) {
+    const bool tsl = creature.game().isTSL();
+    if (item.isNonEquippable()) {
+        return EquipmentCandidateReason::NonEquippable;
+    }
+    if (!hasEquipmentProficiency(creature, item)) {
+        return EquipmentCandidateReason::Proficiency;
+    }
+    if (!meetsAlignmentLimits(creature, item, tsl)) {
+        return EquipmentCandidateReason::Alignment;
+    }
+    if (!meetsClassLimits(creature, item)) {
+        return EquipmentCandidateReason::Class;
+    }
+    if (!meetsRaceLimits(creature, item, tsl, true)) {
+        return EquipmentCandidateReason::Race;
+    }
+    if (!meetsFeatLimits(creature, item)) {
+        return EquipmentCandidateReason::Feat;
+    }
+    if (tsl) {
+        if (!meetsGenderLimits(creature, item)) {
+            return EquipmentCandidateReason::Gender;
+        }
+        if (!meetsPlayerCharacterLimits(creature, item)) {
+            return EquipmentCandidateReason::PlayerCharacter;
+        }
+        if (!meetsAttributeLimits(creature, item)) {
+            return EquipmentCandidateReason::Attribute;
+        }
+        if (isExcludedForCreature(creature, item)) {
+            return EquipmentCandidateReason::ExcludedForCreature;
+        }
+    }
+    return EquipmentCandidateReason::None;
 }
 
 EquipmentSlotActivationDecision evaluateEquipmentSlotActivation(
@@ -132,17 +501,58 @@ EquipmentSlotActivationDecision evaluateEquipmentSlotActivation(
     EquipmentSlotActivationDecision result;
     result.requestedSlot = requestedSlot;
 
-    if (!isOffHandWeaponSlot(requestedSlot))
+    if (requestedSlot != InventorySlots::leftWeapon) {
         return result;
+    }
 
-    result.pairedSlot = getPairedMainHandSlot(requestedSlot);
+    result.pairedSlot = InventorySlots::rightWeapon;
     auto mainHand = creature.getEquippedItem(result.pairedSlot);
-    if (mainHand && weaponRequiresEmptyPairedSlot(*mainHand)) {
+    if (mainHand && mainHand->weaponSize() == CreatureSize::Large) {
         result.available = false;
-        result.reason = EquipmentSlotActivationReason::OffHandBlockedByMainHandWeapon;
+        result.reason = EquipmentSlotActivationReason::OffHandBlockedByLargeMainHandWeapon;
     }
 
     return result;
+}
+
+static void decideWeaponPair(
+    const Creature &creature,
+    const Item &item,
+    EquipmentCandidateDecision &result) {
+
+    const int requested = result.requestedSlot;
+    const int mainSlot = isMainHandWeaponSlot(requested) ? requested : getPairedMainHandSlot(requested);
+    const int offSlot = getPairedOffHandSlot(mainSlot);
+    const auto mainHand = creature.getEquippedItem(mainSlot);
+    const auto offHand = creature.getEquippedItem(offSlot);
+
+    if (!mainHand && !offHand) {
+        result.actualSlot = mainSlot;
+        result.action = EquipmentCandidateAction::Equip;
+        return;
+    }
+    if (!mainHand) {
+        result.action = EquipmentCandidateAction::Reject;
+        result.reason = EquipmentCandidateReason::OffHandWithoutMainHand;
+        return;
+    }
+    const bool rangedChange = mainHand->isRanged() != item.isRanged();
+    if (isTwoHandedWeapon(item) || (offHand && rangedChange)) {
+        result.actualSlot = mainSlot;
+        result.pairedSlot = offSlot;
+        result.action = EquipmentCandidateAction::ClearPairAndEquip;
+        return;
+    }
+    if (offHand) {
+        result.action = EquipmentCandidateAction::Replace;
+        return;
+    }
+    if (!rangedChange && isOneHandedWeapon(*mainHand) && requested == offSlot) {
+        result.action = EquipmentCandidateAction::Equip;
+        return;
+    }
+    result.actualSlot = mainSlot;
+    result.action = EquipmentCandidateAction::Replace;
 }
 
 EquipmentCandidateDecision evaluateEquipmentCandidate(
@@ -166,82 +576,31 @@ EquipmentCandidateDecision evaluateEquipmentCandidate(
         return result;
     }
 
-    if (!item->isEquippable(getCandidateEquipSlot(requestedSlot))) {
+    // Screens list the items whose equipable slots include the requested slot.
+    result.visible = item->isEquippable(getCandidateEquipSlot(requestedSlot));
+    result.reason = evaluateEquipmentAdmission(creature, *item);
+    if (result.reason != EquipmentCandidateReason::None) {
         result.action = EquipmentCandidateAction::Reject;
-        result.reason = EquipmentCandidateReason::NotEquippableInRequestedSlot;
+        return result;
+    }
+    if (isMainHandWeaponSlot(requestedSlot) || isOffHandWeaponSlot(requestedSlot)) {
+        decideWeaponPair(creature, *item, result);
+    } else {
+        result.slotOccupied = static_cast<bool>(creature.getEquippedItem(requestedSlot));
+        result.action = result.slotOccupied
+                            ? EquipmentCandidateAction::Replace
+                            : EquipmentCandidateAction::Equip;
+    }
+    if (result.action == EquipmentCandidateAction::Reject) {
         return result;
     }
 
-    result.visible = true;
-    result.actualSlot = resolveActualEquipSlot(requestedSlot, *item, creature);
-    // The equipment screen lists an item the creature cannot use, but will
-    // not equip it.
-    auto restriction = getItemUseRestriction(creature, *item);
-    if (restriction != EquipmentCandidateReason::None) {
+    if (!item->isEquippable(getCandidateEquipSlot(result.actualSlot))) {
         result.action = EquipmentCandidateAction::Reject;
-        result.reason = restriction;
+        result.reason = EquipmentCandidateReason::NotEquippableInActualSlot;
         return result;
     }
     result.valid = true;
-    result.action = result.actualSlot != requestedSlot ? EquipmentCandidateAction::EquipMainHandFromOffHand : EquipmentCandidateAction::Equip;
-
-    if (isOffHandWeaponSlot(result.actualSlot)) {
-        if (isTwoHandedWeapon(*item)) {
-            result.valid = false;
-            result.action = EquipmentCandidateAction::Reject;
-            result.reason = EquipmentCandidateReason::TwoHandedInOffHand;
-            return result;
-        }
-        if (weaponRequiresEmptyPairedSlot(*item)) {
-            result.valid = false;
-            result.action = EquipmentCandidateAction::Reject;
-            result.reason = EquipmentCandidateReason::WeaponRequiresEmptyPairedSlot;
-            return result;
-        }
-
-        result.pairedSlot = getPairedMainHandSlot(result.actualSlot);
-        auto mainHand = creature.getEquippedItem(result.pairedSlot);
-        if (!mainHand) {
-            result.valid = false;
-            result.action = EquipmentCandidateAction::Reject;
-            result.reason = EquipmentCandidateReason::OffHandRequiresMainHand;
-            return result;
-        }
-
-        if (weaponRequiresEmptyPairedSlot(*mainHand)) {
-            result.valid = false;
-            result.action = EquipmentCandidateAction::Reject;
-            result.reason = EquipmentCandidateReason::IncompatibleWithMainHand;
-            return result;
-        }
-
-        if (!areWeaponsCompatible(*mainHand, *item)) {
-            result.valid = false;
-            result.action = EquipmentCandidateAction::Reject;
-            result.reason = EquipmentCandidateReason::IncompatibleWithMainHand;
-        }
-        return result;
-    }
-
-    if (isMainHandWeaponSlot(result.actualSlot)) {
-        result.pairedSlot = getPairedOffHandSlot(result.actualSlot);
-        auto offHand = creature.getEquippedItem(result.pairedSlot);
-        if (!offHand)
-            return result;
-
-        if (weaponRequiresEmptyPairedSlot(*item)) {
-            result.action = EquipmentCandidateAction::EquipAndClearOffHand;
-            result.reason = EquipmentCandidateReason::MainHandWeaponClearsOffHand;
-            return result;
-        }
-
-        if (!areWeaponsCompatible(*item, *offHand)) {
-            result.valid = false;
-            result.action = EquipmentCandidateAction::Reject;
-            result.reason = EquipmentCandidateReason::IncompatibleWithOffHand;
-        }
-    }
-
     return result;
 }
 
@@ -260,6 +619,7 @@ std::shared_ptr<Item> takeEquipmentCandidate(
 
     auto split = game.newItemClone(*item);
     split->setStackSize(1);
+    split->keepMarksOf(*item);
     return split;
 }
 
@@ -289,56 +649,151 @@ bool releaseAreaOwnedItem(
     const std::shared_ptr<Item> &item) {
     if (!item || !item->isRuntimeLive() || item->isPresentationOnly() ||
         item->isEquipped() ||
-        (item->owner() != 0 && item->owner() != script::kObjectInvalid)) {
+        item->isHeld()) {
         return false;
     }
     auto area = activeAreaOwningItem(game, item);
     return area && area->releaseObject(item);
 }
 
-bool transferItemTo(
+std::shared_ptr<Item> releaseHeldItem(
+    Game &game,
+    const std::shared_ptr<Item> &item) {
+    auto owner = game.getObjectById(item->owner());
+    if (!owner) {
+        return nullptr;
+    }
+    auto leaving = item;
+    if (auto creature = std::dynamic_pointer_cast<Creature>(owner);
+        creature && item->isEquipped()) {
+        leaving = runUnequip(game, *creature, item, nullptr, ItemStacking::Own, false);
+        if (!leaving) {
+            return nullptr;
+        }
+        owner = game.getObjectById(leaving->owner());
+        if (!owner) {
+            return nullptr;
+        }
+    }
+    return owner->removeItemStack(leaving) ? leaving : nullptr;
+}
+
+ItemTransfer transferItemTo(
     Game &game,
     const std::shared_ptr<Item> &item,
-    Object &receiver) {
+    Object &receiver,
+    ItemLossNotice loss) {
     if (!item || (!item->isRuntimeLive() && !item->isPresentationOnly()) ||
         (!receiver.isRuntimeLive() && !receiver.isPresentationOnly()) ||
         (item->isPresentationOnly() != receiver.isPresentationOnly()) ||
         item.get() == &receiver) {
-        return false;
+        return {};
     }
 
     uint32_t ownerId = item->owner();
-    if (ownerId == receiver.id() && !item->isEquipped()) return true;
+    if (ownerId == receiver.id() && !item->isEquipped()) {
+        // A placeable takes back an item it holds: the item leaves its list
+        // and is added again, as its newest item or joining a stack there.
+        if (receiver.type() == ObjectType::Placeable) {
+            receiver.removeItemStack(item);
+            return {true, receiver.addItem(item)};
+        }
+        return {true, item};
+    }
 
-    if (ownerId == 0 || ownerId == script::kObjectInvalid) {
+    if (!item->isHeld()) {
         // owner() describes nested inventory/equipment ownership; it does not
         // encode Area residency. Only an exact active-Area ownership edge makes
-        // an ownerless-numbered Item transferable. Everything else fails
-        // closed rather than treating owner()==0 as freely claimable.
+        // an unheld Item transferable. Everything else fails closed rather
+        // than treating an unheld Item as freely claimable.
         if (item->isPresentationOnly() || item->isEquipped() ||
             std::find(receiver.items().begin(), receiver.items().end(), item) !=
                 receiver.items().end()) {
-            return false;
+            return {};
         }
         if (!releaseAreaOwnedItem(game, item)) {
-            return false;
+            return {};
         }
-        receiver.addItem(item);
-        return true;
+        game.party().noteItemReceived(*item, receiver, nullptr);
+        return {true, receiver.addItem(item)};
     }
 
-    auto owner = game.getObjectById(ownerId);
-    if (!owner) return false;
+    auto giver = game.getObjectById(ownerId);
+    if (!giver)
+        return {};
 
-    if (auto creature = std::dynamic_pointer_cast<Creature>(owner);
-        creature && item->isEquipped()) {
-        if (!creature->takeEquippedItem(item)) return false;
-    } else if (!owner->removeItemStack(item)) {
-        return false;
+    auto moving = releaseHeldItem(game, item);
+    if (!moving)
+        return {};
+
+    if (loss != ItemLossNotice::None) {
+        moving->announceLoss(loss == ItemLossNotice::Told);
     }
 
-    receiver.addItem(item);
-    return true;
+    game.party().noteItemReceived(*moving, receiver, giver.get());
+    return {true, receiver.addItem(moving)};
+}
+
+void announceAcquiredBy(
+    const std::shared_ptr<Item> &item,
+    const std::shared_ptr<Item> &held,
+    const Object &creature,
+    bool feedback) {
+    if (!held) {
+        return;
+    }
+    bool announced = true;
+    if (held != item) {
+        held->announceKept();
+    } else if (const auto possessor = held->inSharedInventory() ? held->possessor() : nullptr) {
+        held->announceAcquisition(script::kObjectInvalid, *possessor, feedback, feedback);
+    } else {
+        announced = false;
+    }
+    // Announced once, it is not announced again to the creature possessing it.
+    if (!announced || held->possessorId() != creature.id()) {
+        held->passTo(creature, true, feedback);
+    }
+}
+
+void announceStoredFor(
+    const std::shared_ptr<Item> &item,
+    const std::shared_ptr<Item> &held,
+    uint32_t previousPossessor,
+    const Object &creature) {
+    if (!held) {
+        return;
+    }
+    if (held != item) {
+        held->announceKept();
+    } else if (const auto possessor = held->possessor()) {
+        held->announceAcquisition(previousPossessor, *possessor, true, true);
+    }
+    if (held->possessorId() != creature.id()) {
+        held->passTo(creature, true, true);
+    }
+}
+
+ItemTransfer giveItemToCreature(
+    Game &game,
+    const std::shared_ptr<Item> &item,
+    Object &receiver,
+    const Object &creature,
+    bool feedback) {
+    const bool heldAlready = item->owner() == receiver.id() && !item->isEquipped();
+    auto transfer = transferItemTo(game, item, receiver);
+    if (!transfer) {
+        return transfer;
+    }
+    if (heldAlready) {
+        // An item the receiver holds already stays where it is and passes to
+        // the creature: kept when it possesses it, else lost by the one that
+        // did and acquired by the creature.
+        item->passTo(creature, true, feedback);
+    } else {
+        announceAcquiredBy(item, transfer.held, creature, feedback);
+    }
+    return transfer;
 }
 
 static void signalDisturbed(Object &object, InventoryDisturbType type, uint32_t actorId, uint32_t itemId) {
@@ -363,9 +818,12 @@ bool transferItemAndSignalDisturbed(
     uint32_t previousOwnerId = item->owner();
     bool alreadyThere = previousOwnerId == receiver.id() && !item->isEquipped();
     std::string tag = item->tag();
-    if (!transferItemTo(game, item, receiver)) {
+    ItemTransfer transfer = transferItemTo(game, item, receiver);
+    if (!transfer) {
         return false;
     }
+    // MERGE-NOTE: transferItemTo now reports the receiver's stack the item merged into; signal that one.
+    const std::shared_ptr<Item> &moved = transfer.held ? transfer.held : item;
     if (alreadyThere) {
         return true;
     }
@@ -379,10 +837,10 @@ bool transferItemAndSignalDisturbed(
     if (previousOwnerId != 0 && previousOwnerId != script::kObjectInvalid &&
         previousOwnerId != receiver.id()) {
         if (auto previousOwner = game.getObjectById(previousOwnerId)) {
-            signalDisturbed(*previousOwner, InventoryDisturbType::Removed, actorId, item->id());
+            signalDisturbed(*previousOwner, InventoryDisturbType::Removed, actorId, moved->id());
         }
     }
-    signalDisturbed(receiver, InventoryDisturbType::Added, actorId, item->id());
+    signalDisturbed(receiver, InventoryDisturbType::Added, actorId, moved->id());
     return true;
 }
 

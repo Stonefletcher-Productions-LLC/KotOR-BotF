@@ -17,29 +17,35 @@
 
 #include "reone/game/gui/conversation.h"
 
-#include "reone/game/conversationleader.h"
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <limits>
+
+#include <boost/algorithm/string/predicate.hpp>
 
 #include "reone/audio/di/services.h"
 #include "reone/audio/mixer.h"
-#include "reone/graphics/animation.h"
-#include "reone/graphics/di/services.h"
-#include "reone/gui/control/listbox.h"
-#include "reone/resource/provider/audioclips.h"
-#include "reone/resource/provider/lips.h"
-#include "reone/resource/provider/models.h"
-#include "reone/resource/resources.h"
-#include "reone/system/logutil.h"
-
 #include "reone/game/di/services.h"
-#include "reone/game/coopsession.h"
 #include "reone/game/game.h"
-#include "reone/game/messagelog.h"
-#include "reone/game/party.h"
+#include "reone/game/gui/sounds.h"
 #include "reone/game/object/area.h"
 #include "reone/game/object/creature.h"
 #include "reone/game/object/module.h"
 #include "reone/game/object/placeable.h"
 #include "reone/game/script/runner.h"
+#include "reone/graphics/animation.h"
+#include "reone/graphics/di/services.h"
+#include "reone/gui/control/listbox.h"
+#include "reone/resource/provider/audioclips.h"
+#include "reone/resource/provider/dialogs.h"
+#include "reone/resource/provider/lips.h"
+#include "reone/resource/provider/models.h"
+#include "reone/resource/resources.h"
+#include "reone/resource/resref.h"
+#include "reone/resource/strings.h"
+#include "reone/system/logutil.h"
+#include "reone/system/randomutil.h"
 
 using namespace reone::audio;
 
@@ -51,7 +57,33 @@ namespace reone {
 
 namespace game {
 
-static constexpr float kDefaultEntryDuration = 3.0f;
+// The time a line takes to speak: a second, and a little more for each
+// character.
+static constexpr float kSpokenTimeBase = 1.0f;
+static constexpr float kSpokenTimePerCharacter = 0.11f;
+
+// The participants that name the owner, the player and the party's second
+// and third members.
+static const char kParticipantOwner[] = "OWNER";
+static const char kParticipantPlayer[] = "PLAYER";
+static const char kParticipantFirstCompanion[] = "NPC1";
+static const char kParticipantSecondCompanion[] = "NPC2";
+
+// Camera shots: the placed camera and same-pair angles, the animated shot
+// range, and the videoeffects.2da row of the security camera look.
+static constexpr int kPlacedCameraAngle = 6;
+static constexpr int kSamePairCameraAngle = 5;
+static constexpr int kFirstCameraAnimation = 1000;
+static constexpr int kLastCameraAnimation = 1727;
+static constexpr int kSecurityCameraVideoEffect = 0;
+// The angles an entry or reply without one takes in turn, and the angle of
+// the first entry and the first list of replies without one.
+static constexpr std::array<int, 19> kCameraAngleCycle {1, 3, 1, 3, 2, 2, 1, 3, 1, 2, 1, 2, 1, 3, 2, 3, 1, 1, 1};
+static constexpr int kFirstShotCameraAngle = 2;
+// The variation numbers the entries whose sound takes one draw in turn, and
+// the highest number a barked one-liner's sound takes at random.
+static constexpr std::array<int, 19> kSoundVariationCycle {1, 1, 2, 3, 1, 2, 1, 2, 2, 3, 3, 3, 1, 3, 2, 1, 3, 2, 2};
+static constexpr int kBarkSoundVariations = 3;
 
 static bool g_allEntriesSkippable = false;
 
@@ -84,84 +116,271 @@ static std::vector<script::Argument> makeScriptArgs(uint32_t callerId, const Par
     return args;
 }
 
+bool speakOneLiner(Game &game, ServicesView &services, Object &speaker, const std::string &resRef) {
+    auto dialog = services.resource.dialogs.get(resRef);
+    if (!dialog) {
+        return false;
+    }
+    auto conditionHolds = [&](const std::string &script, bool negated, const Dialog::EntryReplyLink::ConditionParams &params) {
+        return (game.scriptRunner().run(script, makeScriptArgs(speaker.id(), params)) != 0) != negated;
+    };
+    for (const auto &link : dialog->startEntries) {
+        const auto &entry = dialog->getEntry(link.index);
+        if (!entry.speaker.empty()) {
+            continue;
+        }
+        std::optional<bool> active;
+        std::optional<bool> active2;
+        if (!link.active.empty()) {
+            active = conditionHolds(link.active, link.notActive, link.params);
+        }
+        if (!link.active2.empty()) {
+            active2 = conditionHolds(link.active2, link.notActive2, link.params2);
+        }
+        const bool holds = active && active2 ? (link.logic == 1 ? *active || *active2 : *active && *active2)
+                                             : active.value_or(true) && active2.value_or(true);
+        if (!holds || !entry.replies.empty()) {
+            continue;
+        }
+        // The line is heard only; no text shows.
+        game.playBarkSound(speaker, entry.voResRef.empty() ? services.resource.strings.getSound(entry.textStrRef) : entry.voResRef);
+        if (!entry.script.empty()) {
+            game.scriptRunner().run(entry.script, speaker.id());
+        }
+        return true;
+    }
+    return false;
+}
+
 bool Conversation::isCurrent(uint64_t generation) const {
     return generation == _generation && _game.globalFade().isCurrentDialog(_fadeDialog);
 }
 
 void Conversation::start(const std::shared_ptr<Dialog> &dialog, const std::shared_ptr<Object> &owner,
-                          GlobalFade::DialogTicket admission) {
+                         GlobalFade::DialogTicket admission, const std::shared_ptr<Object> &listener,
+                         const std::function<void()> &opening) {
     if (!admission) {
         admission = _game.globalFade().admitDialog(/*replace=*/true);
     }
     if (!_game.globalFade().isCurrentDialog(admission)) {
+        // Co-op fork: Game::startDialog checked this admission just before
+        // and nothing between replaces one, so this should not happen; if it
+        // does, the conversation it set under way is let go by
+        // Game::updateDialogLocks.
+        warn("Conversation: start refused, its admission is no longer current");
         return;
     }
     auto generation = ++_generation;
+    _heldSteps = 0;
     _fadeDialog = std::move(admission);
-    // Each conversation starts with its own fade layer clear.
-    _game.dialogFade().resetSession();
     if (_dialog) {
-        auto oldDialog = _dialog;
-        auto oldOwner = _owner.resolve();
-        bool wasRunning = !_ended;
-        _ended = true;
+        stopVoice();
+        resetEntryFade();
         onFinish();
         if (!isCurrent(generation)) {
             return;
         }
-        if (oldOwner) {
-            oldOwner->setIsInConversation(false);
-        }
-        // Replacing a conversation that had not reached its end cuts it off.
-        if (wasRunning && oldOwner && !oldDialog->abortScript.empty()) {
-            _game.scriptRunner().run(oldDialog->abortScript, oldOwner->id());
-            if (!isCurrent(generation)) {
-                return;
-            }
-        }
+        releaseDialogParticipants(_owner.resolve());
     }
+    _pendingEntry.reset();
+    _unspokenStartEntry.reset();
+    // Nothing of the previous dialog stays shown: its entry points into that
+    // dialog, which a first line held by the dialog gate would expose.
+    _currentEntry = nullptr;
+    _replies.clear();
     debug("Start " + dialog->resRef, LogChannel::Conversation);
 
     _paused = false;
-    _ended = false;
-    _oneLinerEnding = false;
+    _endReached = false;
     _dialog = dialog;
     _owner = owner;
+    _partner = listener;
+    _shotCamera = CameraType::Dialog;
+    _animatedView = false;
+    seedCameraAngles();
 
     if (owner) {
-        owner->setIsInConversation(true);
+        attachDialogParticipant(owner);
+        attachDialogParticipant(listener);
     }
 
-    if (_ambientTrack) {
-        _ambientTrack->stop();
-        _ambientTrack.reset();
-    }
-    if (!dialog->ambientTrack.empty()) {
-        // K2 behaviour: plays beside the area music, not instead of it.
-        _ambientTrack = _game.playSoundCue("dialogambient", dialog->ambientTrack, std::nullopt, AudioType::Music, /*loop=*/true);
-    }
-    loadConversationBackground();
     loadCameraModel();
     onStart();
     if (isCurrent(generation)) {
-        loadStartEntry();
+        loadStartEntry(opening);
     }
 }
 
-static BackgroundType getBackgroundType(ComputerType compType) {
-    switch (compType) {
-    case ComputerType::Rakatan:
-        return BackgroundType::Computer1;
-    default:
-        return BackgroundType::Computer0;
+std::shared_ptr<Object> Conversation::resolveParticipantObject(const std::string &participant, ParticipantSite site) const {
+    switch (site) {
+    case ParticipantSite::Speaker:
+        if (boost::iequals(participant, kParticipantOwner)) {
+            return owner();
+        }
+        if (!_game.isTSL() && boost::iequals(participant, kParticipantPlayer)) {
+            return _game.party().player();
+        }
+        break;
+    case ParticipantSite::Animation:
+        if (participant == kParticipantOwner) {
+            return owner();
+        }
+        if (participant == kParticipantPlayer) {
+            return _game.party().player();
+        }
+        if (participant == kParticipantFirstCompanion) {
+            return _game.party().getMember(1);
+        }
+        if (participant == kParticipantSecondCompanion) {
+            return _game.party().getMember(2);
+        }
+        break;
+    case ParticipantSite::Stunt:
+        if (participant == kParticipantPlayer) {
+            return _game.party().player();
+        }
+        if (participant == kParticipantOwner || participant.empty()) {
+            return owner();
+        }
+        break;
+    }
+    // Any other participant is the object with its tag nearest the owner,
+    // the owner itself first; a dead one counts as much as a living one.
+    auto owner = this->owner();
+    if (!owner) {
+        return nullptr;
+    }
+    if (boost::iequals(owner->tag(), participant)) {
+        return owner;
+    }
+    const auto &area = *_game.module()->area();
+    auto nearest = area.getNearestObject(*owner, 0, [&participant](const Object &object) {
+        return boost::iequals(object.tag(), participant);
+    });
+    return nearest ? _game.getObjectById(nearest->get().id()) : nullptr;
+}
+
+void Conversation::attachDialogParticipant(const std::shared_ptr<Object> &object) {
+    // A conversation without a listener, or an entry whose speaker tag names
+    // no object, attaches no one.
+    const auto dialogOwner = _owner.resolve();
+    if (!object || !dialogOwner) {
+        return;
+    }
+    const auto previous = object->dialogOwner();
+    // A speaker stays with another conversation that still owns it.
+    if (previous && previous != dialogOwner && previous->dialogOwner() == previous) {
+        return;
+    }
+    object->setDialogOwner(dialogOwner);
+    object->setIsInConversation(true);
+    const auto found = std::find_if(_dialogParticipants.begin(), _dialogParticipants.end(),
+                                    [&](const auto &ref) { return ref.resolve() == object; });
+    if (found == _dialogParticipants.end()) {
+        _dialogParticipants.emplace_back(object);
     }
 }
 
-void Conversation::loadConversationBackground() {
-    if (_dialog->conversationType == ConversationType::Computer) {
-        loadBackground(getBackgroundType(_dialog->computerType));
-    } else {
-        loadBackground(BackgroundType::None);
+void Conversation::releaseDialogParticipants(const std::shared_ptr<Object> &dialogOwner) {
+    auto participants = std::move(_dialogParticipants);
+    _dialogParticipants.clear();
+    for (const auto &reference : participants) {
+        if (const auto object = reference.resolve(); object && object->dialogOwner() == dialogOwner) {
+            object->setDialogOwner(nullptr);
+            object->setIsInConversation(false);
+        }
+    }
+    auto unequipped = std::move(_unequippedCreatures);
+    _unequippedCreatures.clear();
+    for (const auto &reference : unequipped) {
+        if (const auto creature = reference.resolve()) {
+            creature->setHandItemsPutAwayForConversation(false);
+            creature->setHeadItemPutAwayForConversation(false);
+        }
+    }
+}
+
+void Conversation::unequipEntryParticipants() {
+    if (!_dialog->unequipItems && !_dialog->unequipHeadItem) {
+        return;
+    }
+    unequipNodeParticipant(currentEntrySpeaker());
+    if (!_currentEntry->listener.empty()) {
+        unequipNodeParticipant(resolveParticipantObject(_currentEntry->listener, ParticipantSite::Speaker));
+    }
+    unequipNodeParticipant(_game.party().player());
+    unequipNodeAnimationParticipants(*_currentEntry);
+}
+
+void Conversation::unequipReplyParticipants() {
+    if (!_dialog->unequipItems && !_dialog->unequipHeadItem) {
+        return;
+    }
+    for (const auto *reply : _replies) {
+        if (!reply->listener.empty()) {
+            unequipNodeParticipant(resolveParticipantObject(reply->listener, ParticipantSite::Speaker));
+        }
+        unequipNodeAnimationParticipants(*reply);
+    }
+}
+
+void Conversation::unequipNodeAnimationParticipants(const Dialog::EntryReply &node) {
+    for (const auto &animation : node.animations) {
+        unequipNodeParticipant(resolveParticipantObject(animation.participant, ParticipantSite::Animation));
+    }
+}
+
+// Only a creature holds items to put away, and a participant who is not
+// there holds none. A creature's items are put away the first time a line
+// involves it, and not again: an item equipped into its hands later in the
+// conversation shows.
+void Conversation::unequipNodeParticipant(const std::shared_ptr<Object> &object) {
+    if (!object) {
+        return;
+    }
+    auto creature = dyn_cast<Creature>(object);
+    if (!creature) {
+        return;
+    }
+    const auto found = std::find_if(_unequippedCreatures.begin(), _unequippedCreatures.end(),
+                                    [&](const auto &ref) { return ref.resolve() == creature; });
+    if (found != _unequippedCreatures.end()) {
+        return;
+    }
+    _unequippedCreatures.emplace_back(creature);
+    if (_dialog->unequipItems) {
+        creature->setHandItemsPutAwayForConversation(true);
+    }
+    if (_dialog->unequipHeadItem) {
+        creature->setHeadItemPutAwayForConversation(true);
+    }
+}
+
+// An object's end-dialogue script: a creature's or a placeable's. Other
+// objects have none.
+static void runObjectEndDialogScript(const std::shared_ptr<Object> &object) {
+    if (auto creature = std::dynamic_pointer_cast<Creature>(object)) {
+        creature->runEndDialogScript();
+    } else if (auto placeable = std::dynamic_pointer_cast<Placeable>(object)) {
+        placeable->runEndDialogScript();
+    }
+}
+
+void Conversation::runAreaEndDialogScripts(const Object &dialogOwner) {
+    // The end of a conversation runs the end-dialogue script of every creature
+    // and placeable in the owner's area, not only the speaker's. An owner in
+    // no area has none to run. The scripts may add or remove objects, so the
+    // area's objects are taken before any runs.
+    auto area = dialogOwner.spatialArea();
+    if (!area) {
+        return;
+    }
+    std::vector<RuntimeObjectRef<Object>> objects;
+    for (const auto &object : area->get().objects()) {
+        objects.emplace_back(object);
+    }
+    for (const auto &reference : objects) {
+        runObjectEndDialogScript(reference.resolve());
     }
 }
 
@@ -170,14 +389,17 @@ void Conversation::loadCameraModel() {
     _cameraModel = modelResRef.empty() ? nullptr : _services.resource.models.get(modelResRef);
 }
 
-void Conversation::setBarkText(std::string text, float duration) {
-    _game.setBarkBubbleText(std::move(text), duration);
+void Conversation::setBarkText(std::string text, float duration, uint32_t speaker, bool ignoresDistance) {
+    _game.setBarkBubbleText(std::move(text), duration, speaker, ignoresDistance);
 }
 
 void Conversation::onStart() {
 }
 
-void Conversation::loadStartEntry() {
+// The start entry is chosen before the conversation opens: one that is a
+// one-liner is barked, and no start entry ends the conversation, both without
+// it opening.
+void Conversation::loadStartEntry(const std::function<void()> &opening) {
     auto generation = _generation;
     auto dialog = _dialog;
     int entryIdx = indexOfFirstActive(dialog->startEntries);
@@ -185,18 +407,63 @@ void Conversation::loadStartEntry() {
         return;
     }
     if (entryIdx == -1) {
-        // Nothing was ever shown, so the conversation never stood at an end
-        // node: this is an abort, not a normal end.
-        debug("Abort (no active start entry)", LogChannel::Conversation);
-        end(/*normal=*/false);
+        debug("Finish (no active start entry)", LogChannel::Conversation);
+        finish();
+        return;
+    }
+    const bool oneLiner = opening && isOneLiner(dialog->getEntry(entryIdx));
+    if (opening && !oneLiner) {
+        opening();
+    }
+    // A conversation that opens waits to speak until conversations may
+    // (Game::passDialogGate); a one-liner is barked over play at once.
+    if (!oneLiner && !_game.passDialogGate()) {
+        _unspokenStartEntry = entryIdx;
         return;
     }
     loadEntry(entryIdx, true);
 }
 
+// Nothing is drawn until the first line is spoken.
+void Conversation::render() {
+    if (!_unspokenStartEntry) {
+        GameGUI::render();
+    }
+}
+
+// A conversation is a one-liner when it opens on an entry with no replies, or
+// with one reply that leads to no entry; the reply's text and condition play
+// no part. Cinematic conversations can be one-liners, and so can computer ones
+// in KotOR.
+bool Conversation::isOneLiner(const Dialog::EntryReply &entry) const {
+    const ConversationType type = _dialog->conversationType;
+    if (type != ConversationType::Cinematic && (type != ConversationType::Computer || _game.isTSL())) {
+        return false;
+    }
+    const auto &links = entry.replies;
+    return links.empty() || (links.size() == 1ll && _dialog->getReply(links.front().index).entries.empty());
+}
+
+// An entry whose speaker tag names no object the conversation can find is
+// passed over, as if its condition failed, and the next link is tried: an
+// entry's speaker is part of what makes it available. KotOR authors party
+// interjections this way, with no condition script: the Sand People guard's
+// "Interjection" line spoken by HK-47 comes first, and the line for a party
+// without its translator second (tat20_09first_01).
+bool Conversation::isEntrySpeakerPresent(int entryIndex) const {
+    if (!_dialog || entryIndex < 0 || entryIndex >= static_cast<int>(_dialog->entries.size())) {
+        return true;
+    }
+    const auto &speaker = _dialog->entries[entryIndex].speaker;
+    return speaker.empty() || resolveParticipantObject(speaker, ParticipantSite::Speaker) != nullptr;
+}
+
 int Conversation::indexOfFirstActive(const std::vector<Dialog::EntryReplyLink> &links) {
     auto generation = _generation;
     for (auto &link : links) {
+        if (!isEntrySpeakerPresent(link.index)) {
+            continue;
+        }
         bool active = isLinkActive(link);
         if (!isCurrent(generation)) {
             return -1;
@@ -242,6 +509,7 @@ bool Conversation::isLinkActive(const Dialog::EntryReplyLink &link) {
     return link.logic == 1 ? active.value() || active2.value() : active.value() && active2.value();
 }
 
+// A condition script that stops to wait at a movie gives -1, and so holds.
 bool Conversation::evaluateCondition(const std::string &scriptResRef, const Dialog::EntryReplyLink::ConditionParams &params) {
     auto owner = _owner.resolve();
     return _game.scriptRunner().run(
@@ -258,25 +526,39 @@ void Conversation::runScript(const std::string &scriptResRef, const Dialog::Entr
     }
 }
 
-void Conversation::runScripts(const Dialog::EntryReply &node) {
-    auto generation = _generation;
-    runScript(node.script, node.actionParams);
-    if (isCurrent(generation)) {
-        runScript(node.script2, node.actionParams2);
-    }
-}
-
-void Conversation::applyNodeFade(const Dialog::EntryReply &node) {
-    if (node.fadeType == 0) {
+// While a step is held the conversation stands still: its entry neither ends
+// nor takes a reply.
+void Conversation::runScripts(const Dialog::EntryReply &node, std::function<void()> rest) {
+    // A node without scripts has nothing to wait for.
+    if (node.script.empty() && node.script2.empty()) {
+        if (rest) {
+            rest();
+        }
         return;
     }
-    // Types 1 and 4 fade out to the colour; every other type fades in from it.
-    bool out = node.fadeType == 1 || node.fadeType == 4;
-    _game.dialogFade().request(
-        out ? GlobalFade::Direction::Out : GlobalFade::Direction::In,
-        node.fadeDelay,
-        node.fadeLength,
-        node.fadeColor);
+    auto generation = _generation;
+    auto dialog = _dialog; // keeps the node while its scripts wait
+    auto &runner = _game.scriptRunner();
+    ++_heldSteps;
+    runScript(node.script, node.actionParams);
+    auto release = [this, generation]() {
+        if (_generation == generation) {
+            _heldSteps = std::max(0, _heldSteps - 1);
+        }
+    };
+    runner.whenNoRunsWait([this, generation, dialog, &node, &runner, release, rest = std::move(rest)]() mutable {
+        if (!isCurrent(generation)) {
+            release();
+            return;
+        }
+        runScript(node.script2, node.actionParams2);
+        runner.whenNoRunsWait([this, generation, release, rest = std::move(rest)]() {
+            release();
+            if (rest && isCurrent(generation)) {
+                rest();
+            }
+        });
+    });
 }
 
 void Conversation::applyStatusSummaryEntries(const Dialog::EntryReply &node) {
@@ -286,53 +568,28 @@ void Conversation::applyStatusSummaryEntries(const Dialog::EntryReply &node) {
     _game.awardPlotXPByIndex(node.plotIndex, node.plotXPPercentage);
 }
 
-void Conversation::finish() {
-    end(/*normal=*/true);
-}
-
-void Conversation::abort() {
-    if (!isRunning()) {
-        return;
-    }
-    debug("Abort", LogChannel::Conversation);
-    end(/*normal=*/false);
-}
-
-void Conversation::end(bool normal) {
+void Conversation::finish(bool runsEndScript, bool aborted) {
+    recordEnd(aborted); // co-op fork: diagnostics
+    _placeableCamera.reset(); // co-op fork
     auto generation = ++_generation;
+    _heldSteps = 0;
     auto dialog = _dialog;
     auto ownerRef = _owner;
-    bool wasRunning = !_ended;
-    bool oneLiner = _oneLinerEnding;
-    _ended = true;
-    _oneLinerEnding = false;
-    if (wasRunning && dialog) {
-        EndRecord record;
-        record.dialog = dialog->resRef;
-        if (_currentEntry && !dialog->entries.empty() && _currentEntry >= dialog->entries.data() &&
-            _currentEntry < dialog->entries.data() + dialog->entries.size()) {
-            record.entry = static_cast<int>(_currentEntry - dialog->entries.data());
-        }
-        record.normal = normal;
-        record.tick = _game.tickCount();
-        static constexpr size_t kMaxEndHistory = 256;
-        if (_endHistory.size() >= kMaxEndHistory) {
-            _endHistory.erase(_endHistory.begin());
-        }
-        _endHistory.push_back(std::move(record));
-    }
     _game.globalFade().finishDialog(_fadeDialog);
     _fadeDialog.reset();
-    _game.dialogFade().resetSession();
+    // A conversation ending takes the video effect away, and any script's
+    // request that the leader answer.
     _game.disableVideoEffect();
-    if (_ambientTrack) {
-        _game.fadeOutSoundCue(std::move(_ambientTrack), 0.5f);
-        _ambientTrack.reset();
-    }
+    _game.setLeaderAnswersInDialog(false);
+    _game.setDialogUnderWay(false);
     _paused = false;
     _entryEnded = true;
-    _placeableCamera.reset();
-    _game.dialogLocks().clear();
+    _pendingEntry.reset();
+    _unspokenStartEntry.reset();
+    // A closed conversation keeps no replies to take.
+    _replies.clear();
+    stopVoice();
+    resetEntryFade();
     onFinish();
     if (_generation != generation) {
         return;
@@ -344,226 +601,378 @@ void Conversation::end(bool normal) {
     if (_game.currentScreen() == Game::Screen::Conversation) {
         _game.openInGame();
     }
+    // A conversation a companion handed on returns control to it.
+    _game.finishPostDialogCharacterSwitch();
 
-    // A normal end runs EndConversation, an abort EndConverAbort; either
-    // needs the owner as the script's caller.
-    auto owner = ownerRef.resolve();
-    if (wasRunning && owner && dialog) {
-        const std::string &script = normal ? dialog->endScript : dialog->abortScript;
-        if (!script.empty()) {
-            _game.scriptRunner().run(script, owner->id());
-        }
-    }
-
-    // Then every creature in the area hears that the dialogue is over (only
-    // the owner for a one-liner). The events are queued on the creatures and
-    // run in their next simulation update.
-    if (wasRunning && normal) {
-        if (oneLiner) {
-            auto oneLinerOwner = ownerRef.resolve();
-            if (auto creature = oneLinerOwner ? dyn_cast<Creature>(oneLinerOwner) : nullptr) {
-                creature->signalEndDialogue();
-            } else if (auto placeable = oneLinerOwner ? dyn_cast<Placeable>(oneLinerOwner) : nullptr) {
-                placeable->signalEndDialogue();
+    // Run EndConversation script, or EndConverAbort for a conversation cut
+    // off before its last entry
+    if (auto owner = ownerRef.resolve(); owner && runsEndScript) {
+        if (aborted) {
+            if (!dialog->abortScript.empty()) {
+                _game.scriptRunner().run(dialog->abortScript, owner->id());
             }
         } else {
-            signalEndDialogue(ownerRef.resolve());
+            runEndScript(*dialog, *owner);
+            runAreaEndDialogScripts(*owner);
         }
     }
 
     if (_generation == generation) {
-        if (auto owner = ownerRef.resolve()) {
-            owner->setIsInConversation(false);
-        }
-        switchBackAfterConversation(_game);
+        releaseDialogParticipants(ownerRef.resolve());
     }
 }
 
 void Conversation::onFinish() {
 }
 
-void Conversation::signalEndDialogue(const std::shared_ptr<Object> &owner) {
-    auto module = _game.module();
-    auto area = module ? module->area() : nullptr;
-    if (!area) {
-        if (auto creature = owner ? dyn_cast<Creature>(owner) : nullptr) {
-            creature->signalEndDialogue();
-        } else if (auto placeable = owner ? dyn_cast<Placeable>(owner) : nullptr) {
-            placeable->signalEndDialogue();
-        }
-        return;
-    }
-    for (const auto &object : area->getObjectsByType(ObjectType::Creature)) {
-        if (auto creature = dyn_cast<Creature>(object)) {
-            creature->signalEndDialogue();
-        }
-    }
-    for (const auto &object : area->getObjectsByType(ObjectType::Placeable)) {
-        if (auto placeable = dyn_cast<Placeable>(object)) {
-            placeable->signalEndDialogue();
-        }
+void Conversation::runEndScript(const Dialog &dialog, const Object &owner) {
+    if (!dialog.endScript.empty()) {
+        _game.scriptRunner().run(dialog.endScript, owner.id());
     }
 }
 
 void Conversation::cleanupForModuleTransition() {
+    _placeableCamera.reset(); // co-op fork
     auto generation = ++_generation;
-    // The area is being unloaded: neither end script runs.
-    _ended = true;
-    _oneLinerEnding = false;
+    _heldSteps = 0;
     _game.globalFade().finishDialog(_fadeDialog);
     _fadeDialog.reset();
-    _game.dialogFade().resetSession();
     _game.disableVideoEffect();
-    if (_ambientTrack) {
-        _game.fadeOutSoundCue(std::move(_ambientTrack), 0.5f);
-        _ambientTrack.reset();
-    }
+    _game.setLeaderAnswersInDialog(false);
     _paused = false;
     _entryEnded = true;
-    _placeableCamera.reset();
-    _game.dialogLocks().clear();
     if (!_dialog) {
         return;
     }
-    if (_currentVoice) {
-        _currentVoice->stop();
-        _currentVoice.reset();
-    }
+    _pendingEntry.reset();
+    _unspokenStartEntry.reset();
+    _replies.clear();
+    stopVoice();
+    resetEntryFade();
     _lipAnimation.reset();
     onFinish();
     if (_generation == generation) {
-        if (auto owner = _owner.resolve()) {
-            owner->setIsInConversation(false);
-        }
+        releaseDialogParticipants(_owner.resolve());
     }
+}
+
+// The sound a variation number is added to: the node's sound, or else its
+// voice-over.
+static std::string getVariedSound(const Dialog::EntryReply &node, int variation) {
+    const std::string &sound = node.sound.empty() ? node.voResRef : node.sound;
+    return ResRef(sound + std::to_string(variation)).value();
 }
 
 void Conversation::loadEntry(int index, bool start) {
     auto generation = _generation;
     auto dialog = _dialog; // retain nodes across callbacks, including conditions
-    debug(str(boost::format("Cutscene: tick %u load entry %d of %s") % _game.tickCount() % index % _dialog->resRef),
-          LogChannel::Conversation);
+    debug("Load entry " + std::to_string(index), LogChannel::Conversation);
+    if (start) {
+        _game.areaMusic().playDialogAmbientTrack(_dialog->ambientTrack);
+    }
+    _game.endConversationStealth(_owner.resolve(), _partner.resolve());
     _currentEntry = &_dialog->getEntry(index);
-    // A placeable camera cut lasts for the entry whose script asked for it.
-    _placeableCamera.reset();
+    _placeableCamera.reset(); // co-op fork: a placeable camera cut lasts for its entry
+    // An entry keeps the camera angle it is given while the conversation lasts.
+    const int drawnAngle = drawCameraAngle();
+    // Each entry shown draws a sound variation number; only TSL marks a sound
+    // to take one.
+    const int drawnSoundVariation = _soundVariationCycle.draw(kSoundVariationCycle);
+    int &angle = _entryCameraAngles.try_emplace(index, _currentEntry->cameraAngle).first->second;
+    if (angle == 0) {
+        angle = _firstEntryShot ? kFirstShotCameraAngle : drawnAngle;
+    }
+    _firstEntryShot = false;
+    _entryCameraAngle = angle;
+    if (!_currentEntry->speaker.empty()) {
+        attachDialogParticipant(resolveParticipantObject(_currentEntry->speaker, ParticipantSite::Speaker));
+    }
 
-    applyStatusSummaryEntries(*_currentEntry);
+    // A one-liner is barked instead of opened: it lists no replies, and
+    // neither its entry nor its reply adds a journal entry or plot experience.
+    const bool oneLiner = start && isOneLiner(*_currentEntry);
+
+    // An entry's replies are listed when it ends.
+    _replies.clear();
+    _autoPickFirstReply = false;
 
     std::string entryText(_game.substituteCustomTokens(_currentEntry->text));
-    setMessage(entryText);
-    loadReplies();
-    if (!isCurrent(generation)) {
-        return;
-    }
-    loadVoiceOver();
+    if (oneLiner) {
+        debug("Dialog: finish (one-liner)");
 
-    // Entry publication consumes only the current handoff. An entry action
-    // below can immediately replace this automatic reveal with its own fade.
-    _game.globalFade().revealDialog(_fadeDialog);
-    applyNodeFade(*_currentEntry);
-    // A node framed by the dialog camera applies its video effect; an animated
-    // camera keeps whatever effect is showing.
-    if (!usesCameraAnimation(_currentEntry)) {
-        _game.applyDialogVideoEffect(_currentEntry->camVidEffect);
-    }
-
-    // Run entry scripts. An entry action can start another conversation, which
-    // replaces this one outright. Holding the dialogue keeps this entry and its
-    // replies alive for the script to act on, and tells us to stop rather than
-    // carry on driving the new session with the old one's state.
-    runScripts(*_currentEntry);
-    if (!isCurrent(generation)) {
-        return;
-    }
-
-    // A conversation is a one-liner when it opens on an entry with one reply
-    // that leads to no entry; the reply's text and condition play no part
-    // (upstream #356). Only cinematic conversations qualify, and computer
-    // ones in KotOR; TSL computer conversations and other types never do.
-    // An entry with no replies at all keeps being a full conversation.
-    bool oneLiner = false;
-    if (start) {
-        const auto type = _dialog->conversationType;
-        const bool typeAllows = type == ConversationType::Cinematic ||
-                                (type == ConversationType::Computer && !_game.isTSL());
-        const auto &links = _currentEntry->replies;
-        const int replyIndex = links.size() == 1 ? links.front().index : -1;
-        if (typeAllows && replyIndex >= 0 && replyIndex < static_cast<int>(_dialog->replies.size())) {
-            const Dialog::EntryReply &reply = _dialog->getReply(replyIndex);
-            if (reply.entries.empty()) {
-                oneLiner = true;
-                if (_replies.empty()) {
-                    // Its condition failed; the reply's action still runs.
-                    _replies.push_back(&reply);
+        // A one-liner is not shown in the conversation's panel. A line with
+        // text is barked, and the conversation's end script runs then, with
+        // the owner's own end-dialogue script but no other's; a line without
+        // text shows and plays nothing and runs no end script. The entry's
+        // actions follow, then the sole reply's, whether or not its condition
+        // holds, all with the owner as the caller. An action can start another
+        // conversation, which then stands. Ending the entry first stops the
+        // update timer from ending it again.
+        _endReached = true;
+        _game.globalFade().revealDialog(_fadeDialog);
+        _entryEnded = true;
+        if (!_currentEntry->text.empty()) {
+            // The bark shows for the time its line takes to speak, and its
+            // sound plays as any bark's does: the conversation ending does not
+            // stop it. A sound that takes a variation number takes one at
+            // random. A line with neither a sound nor a voice-over plays its
+            // talk table sound.
+            std::string barkSound = _currentEntry->soundTakesVariation
+                                        ? getVariedSound(*_currentEntry, randomInt(1, kBarkSoundVariations))
+                                        : _currentEntry->sound;
+            if (barkSound.empty()) {
+                barkSound = _currentEntry->voResRef.empty()
+                                ? _services.resource.strings.getSound(_currentEntry->textStrRef)
+                                : _currentEntry->voResRef;
+            }
+            const auto speaker = currentEntrySpeaker();
+            if (speaker) {
+                _game.playBarkSound(*speaker, barkSound);
+            }
+            // The bark shows only near its speaker, unless the conversation
+            // ignores its start range.
+            const float barkDuration = spokenLineSeconds(entryText);
+            setBarkText(std::move(entryText), barkDuration, speaker ? speaker->id() : script::kObjectInvalid,
+                        _game.conversationIgnoresStartRange());
+            if (auto owner = _owner.resolve()) {
+                runEndScript(*_dialog, *owner);
+                if (!isCurrent(generation)) {
+                    return;
+                }
+                runObjectEndDialogScript(owner);
+                if (!isCurrent(generation)) {
+                    return;
                 }
             }
         }
-    }
-    // A node with nothing to show passes straight on, unless its script has
-    // queued a pause: then it is held like any entry (and ends at once on
-    // the resume). tar08_davik081 E14 pauses, fades out and moves the party
-    // behind the black before Davik resumes; passing it on let E15's fade-in
-    // and the jumps play in view.
-    _heldEmptyEntry = false;
-    if (!oneLiner && isNonPresentationalEntry()) {
-        if (!_game.conversationPauseQueued()) {
-            pickReply(0);
-            return;
-        }
-        _heldEmptyEntry = true;
+        const Dialog::EntryReply *entry = _currentEntry;
+        runScripts(*entry, [this, entry]() {
+            if (entry->replies.empty()) {
+                finish(/*runsEndScript=*/false);
+                return;
+            }
+            runScripts(_dialog->getReply(entry->replies.front().index), [this]() {
+                finish(/*runsEndScript=*/false);
+            });
+        });
+        return;
     }
 
+    // The entry is shown before its scripts run: its message, its line in the
+    // dialogue list, its voice, its camera shot and its participants. Its
+    // journal entry and plot experience follow.
+    setMessage(entryText);
+    logEntryLine(entryText);
+    unequipEntryParticipants();
+    // An entry whose sound takes a variation number keeps the number drawn
+    // the first time it shows while the conversation lasts.
+    std::string sound = _currentEntry->sound;
+    if (_currentEntry->soundTakesVariation && !_currentEntry->soundVariationAdded) {
+        sound = _entrySounds.try_emplace(index, getVariedSound(*_currentEntry, drawnSoundVariation)).first->second;
+    }
+    loadVoiceOver(sound);
     scheduleEndOfEntry();
+    _game.coolDownConversationClicks();
+    if (isAnimatedCameraShot()) {
+        _animatedView = true;
+    } else {
+        takeCameraShot(*_currentEntry, _entryCameraAngle);
+    }
     onLoadEntry();
     if (!isCurrent(generation)) {
         return;
     }
+    applyShotVideoEffect();
+    resetEntryFade();
+    startEntryFade(*_currentEntry);
+    applyStatusSummaryEntries(*_currentEntry);
 
-    if (oneLiner) {
-        setBarkText(std::move(entryText), _entryDuration);
-        debug("Dialog: finish (one-liner)");
+    // Entry publication consumes only the current handoff. An entry action
+    // below can immediately replace this automatic reveal with its own fade.
+    _game.globalFade().revealDialog(_fadeDialog);
 
-        // Barking the entry instead of opening the conversation GUI is a
-        // presentation choice, not a reason to drop the sole terminal reply's
-        // action. Resolving that reply through pickReply keeps the usual
-        // ordering and lets it terminate the conversation, so nothing here
-        // finishes it a second time. Ending the entry first stops the update
-        // timer from auto-picking the same reply again afterwards, and leaves
-        // a replacement conversation's own entry state untouched.
-        _entryEnded = true;
-        _oneLinerEnding = true;
-        pickReply(0);
-        _oneLinerEnding = false;
-        return;
-    }
-
-    if (_autoSkip) {
-        if (std::optional<bool> skip = _autoSkip->trySkipEntry()) {
-            if (skip.value() && !_paused) {
-                endCurrentEntry();
+    // Run entry scripts. An entry action can start another conversation, which
+    // replaces this one outright. Holding the dialogue keeps this entry alive
+    // for the script to act on, and tells us to stop rather than carry on
+    // driving the new session with the old one's state. The replies are
+    // listed when the entry ends, so their conditions see what its scripts
+    // did.
+    runScripts(*_currentEntry, [this]() {
+        if (_autoSkip) {
+            if (std::optional<bool> skip = _autoSkip->trySkipEntry()) {
+                if (skip.value()) {
+                    requestSkip();
+                }
             }
         }
-    }
+    });
 }
 
 void Conversation::onLoadEntry() {
 }
 
-void Conversation::loadVoiceOver() {
-    // Stop previous voice, if any
-    if (_currentVoice) {
-        _currentVoice->stop();
-        _currentVoice.reset();
+// The shown entry's camera shot sets the video effect.
+//  - A computer conversation takes it only from a placed camera (angle 6),
+//    where no effect of its own means the security camera look (row 0).
+//    KotOR leaves the effect as it is for -2.
+//  - A cinematic conversation leaves it as it is for an animated shot, and
+//    otherwise sets it as any cinematic shot does.
+void Conversation::applyShotVideoEffect() {
+    const Dialog::EntryReply &entry = *_currentEntry;
+    if (_dialog->conversationType == ConversationType::Computer) {
+        const int effect = entry.camVidEffect;
+        if (entry.cameraAngle != kPlacedCameraAngle) {
+            return;
+        }
+        if (effect == kNoShotVideoEffect) {
+            _game.enableVideoEffect(kSecurityCameraVideoEffect);
+        } else if (_game.isTSL() || effect != kKeepShotVideoEffect) {
+            _game.enableVideoEffect(effect);
+        }
+        return;
     }
-    // A line with no mouth data of its own must not move the mouth with the
-    // previous line's.
+    if (isAnimatedCameraShot()) {
+        return;
+    }
+    applyCinematicShotVideoEffect(entry);
+}
+
+// A cinematic shot, an entry's or the first listed reply's, sets the video
+// effect unless it keeps the previous pair. TSL shows the shot's effect, or
+// clears it unless a script holds it; KotOR shows it on a placed camera and
+// clears it otherwise.
+void Conversation::applyCinematicShotVideoEffect(const Dialog::EntryReply &shot) {
+    if (keepsPreviousSpeakerPair(shot)) {
+        return;
+    }
+    const int effect = shot.camVidEffect;
+    const bool none = effect == kNoShotVideoEffect || effect == kKeepShotVideoEffect;
+    const bool placed = shot.cameraAngle == kPlacedCameraAngle;
+    if (_game.isTSL()) {
+        if (!none) {
+            _game.enableVideoEffect(effect);
+        } else if (!_game.isVideoEffectHeldByScript()) {
+            _game.disableVideoEffect();
+        }
+    } else if (!placed) {
+        _game.disableVideoEffect();
+    } else if (!none) {
+        _game.enableVideoEffect(effect);
+    }
+}
+
+void Conversation::showPlacedCamera(int cameraId) {
+    if (!takePlacedCameraView(cameraId)) {
+        return;
+    }
+    if (_dialog->conversationType == ConversationType::Computer) {
+        _game.enableVideoEffect(kSecurityCameraVideoEffect);
+    }
+}
+
+bool Conversation::takePlacedCameraView(int cameraId) {
+    _shotCamera = CameraType::Static;
+    _shotCameraId = cameraId;
+    return true;
+}
+
+// A shot after an animated one starts on the dialog camera.
+void Conversation::takeCameraShot(const Dialog::EntryReply &shot, int angle) {
+    if (_animatedView) {
+        _animatedView = false;
+        _shotCamera = CameraType::Dialog;
+    }
+    if (angle == kPlacedCameraAngle) {
+        _shotCamera = CameraType::Static;
+        _shotCameraId = shot.cameraId;
+        return;
+    }
+    if (angle == kSamePairCameraAngle && _dialog->conversationType != ConversationType::Computer) {
+        return;
+    }
+    _shotCamera = CameraType::Dialog;
+}
+
+// Each character of the dialog's name weighs itself plus itself times ten to
+// the power of its place, in 32-bit arithmetic; a power beyond 32 bits weighs
+// as the least 32-bit integer. The sum starts the cycles of camera angles and
+// sound variation numbers alike.
+void Conversation::seedCameraAngles() {
+    static constexpr double kFirstOutOfRangePower = 2147483648.0;
+    uint32_t seed = 0;
+    const std::string &name = _dialog->resRef;
+    for (size_t place = 0; place < name.size(); ++place) {
+        const auto weight = static_cast<uint32_t>(static_cast<int32_t>(static_cast<signed char>(name[place])));
+        const double power = std::pow(10.0, static_cast<double>(place));
+        const int32_t scale = power < kFirstOutOfRangePower ? static_cast<int32_t>(power) : std::numeric_limits<int32_t>::min();
+        seed += weight + weight * static_cast<uint32_t>(scale);
+    }
+    _angleCycle.seed(seed);
+    _soundVariationCycle.seed(seed);
+    _firstEntryShot = true;
+    _firstReplyShot = true;
+    _entryCameraAngles.clear();
+    _replyCameraAngles.clear();
+    _entrySounds.clear();
+}
+
+int Conversation::drawCameraAngle() {
+    return _angleCycle.draw(kCameraAngleCycle);
+}
+
+// The seed gives the place, a step of 1 to 5 and the direction.
+void Conversation::DrawCycle::seed(uint32_t seed) {
+    static constexpr uint32_t kStepCount = 5;
+    place = static_cast<int>(seed % kLength);
+    step = static_cast<int>(seed % kStepCount) + 1;
+    forward = (seed & 1) != 0;
+}
+
+// A step past either end of the cycle stops at the other end.
+int Conversation::DrawCycle::draw(const Values &values) {
+    const int last = kLength - 1;
+    const int value = values[place];
+    int next = place + (forward ? step : -step);
+    if (next > last) {
+        next = 0;
+    }
+    if (next < 0) {
+        next = last;
+    }
+    place = next;
+    return value;
+}
+
+bool Conversation::isAnimatedCameraShot() const {
+    const int animation = _currentEntry->cameraAnimation;
+    return !_dialog->cameraModel.empty() && animation >= kFirstCameraAnimation && animation <= kLastCameraAnimation;
+}
+
+bool Conversation::keepsPreviousSpeakerPair(const Dialog::EntryReply &shot) {
+    return shot.cameraAngle == kSamePairCameraAngle;
+}
+
+std::optional<std::reference_wrapper<const Dialog::EntryReply>> Conversation::firstReply() const {
+    if (_replies.empty()) {
+        return std::nullopt;
+    }
+    return std::cref(*_replies.front());
+}
+
+// An entry with a sound stops the voice before it; one without leaves it
+// playing.
+void Conversation::loadVoiceOver(const std::string &sound) {
     _lipAnimation.reset();
+    if (sound.empty() && _currentEntry->voResRef.empty()) {
+        return;
+    }
+    stopVoice();
 
     // Play current voice over either from Sound or from VO_ResRef
     std::string voiceResRef;
-    if (!_currentEntry->sound.empty()) {
-        voiceResRef = _currentEntry->sound;
-        _lipAnimation = _services.resource.lips.get(_currentEntry->sound);
+    if (!sound.empty()) {
+        voiceResRef = sound;
+        _lipAnimation = _services.resource.lips.get(sound);
     }
     if (!_currentEntry->voResRef.empty()) {
         if (voiceResRef.empty()) {
@@ -576,51 +985,202 @@ void Conversation::loadVoiceOver() {
     if (!voiceResRef.empty()) {
         auto clip = _services.resource.audioClips.get(voiceResRef);
         if (clip) {
-            _currentVoice = _services.audio.mixer.play(std::move(clip), AudioType::Voice);
-            _voiceElapsed = 0.0f;
+            // A line's voice is heard everywhere: the controlled creature's
+            // in the player chat group, any other speaker's in the non-player
+            // chat group.
+            const auto speaker = currentEntrySpeaker();
+            const bool player = speaker && speaker == _game.party().getLeader();
+            _currentVoice = _services.audio.mixer.play(
+                std::move(clip), AudioType::Voice, player ? kPlayerChatSoundGroup : kNonPlayerChatSoundGroup);
         }
     }
 }
 
-static std::string getCameraAnimationName(int ordinal) {
-    return str(boost::format("cut%03dw") % (ordinal - 1200 + 1));
+// The time a node's text takes to speak, in whole seconds; an empty line takes
+// none. TSL measures the text with its tokens resolved and its leading and
+// trailing spaces trimmed.
+static float getSpokenTime(const std::string &text, const Game &game) {
+    std::string spoken(text);
+    if (game.isTSL()) {
+        spoken = game.substituteCustomTokens(spoken);
+        spoken.erase(0, spoken.find_first_not_of(' '));
+        spoken.erase(spoken.find_last_not_of(' ') + 1);
+    }
+    if (spoken.empty()) {
+        return 0.0f;
+    }
+    return std::trunc(Conversation::spokenLineSeconds(spoken));
 }
 
-void Conversation::scheduleEndOfEntry() {
-    float duration = kDefaultEntryDuration;
-    _entryTimedByAnimation = false;
-    _skipRequested = false;
-    _entryLoadTick = _game.tickCount();
+float Conversation::spokenLineSeconds(const std::string &text) {
+    return kSpokenTimeBase + kSpokenTimePerCharacter * static_cast<float>(text.size());
+}
 
-    if (_cameraModel && usesCameraAnimation(_currentEntry) && (_currentEntry->waitFlags & Dialog::WaitFlags::waitAnimFinish)) {
-        _entryTimedByAnimation = true;
-        std::string animName(getCameraAnimationName(_currentEntry->cameraAnimation));
-        std::shared_ptr<Animation> animation(_cameraModel->getAnimation(animName));
-        if (animation) {
-            duration = animation->length();
+static bool hasSound(const Dialog::EntryReply &node) {
+    return !node.sound.empty() || !node.voResRef.empty();
+}
+
+// A node with a sound and no delay or wait flags of its own waits for its
+// sound.
+static int getWaitFlags(const Dialog::EntryReply &node) {
+    if (node.delay == -1 && hasSound(node) && node.waitFlags == 0) {
+        return Dialog::WaitFlags::waitSoundFinish;
+    }
+    return node.waitFlags;
+}
+
+// A node's own delay, or, for one with a sound and no delay of its own, the
+// dialog's entry delay.
+static float getAuthoredDelay(const Dialog::EntryReply &node, const Dialog &dialog) {
+    return node.delay != -1 ? static_cast<float>(node.delay) : static_cast<float>(dialog.entryDelay);
+}
+
+// An entry stays for its delay: its own; else, with a sound, the dialog's
+// entry delay when the sound is a recorded voice; else none when it waits for
+// something; else none in an animated cutscene, and otherwise the time its
+// text takes to speak. Past its delay, it stays while what it waits for goes
+// on: its camera animation, its sound and its participants' dialog
+// animations.
+void Conversation::scheduleEndOfEntry() {
+    const Dialog::EntryReply &entry = *_currentEntry;
+    const int waitFlags = getWaitFlags(entry);
+    float duration = 0.0f;
+    if (entry.delay != -1 || (hasSound(entry) && entry.soundExists)) {
+        duration = getAuthoredDelay(entry, *_dialog);
+    } else if (!_dialog->isAnimatedCutscene() && (hasSound(entry) || waitFlags == 0)) {
+        duration = getSpokenTime(entry.text, _game);
+    }
+
+    if (_cameraModel && (waitFlags & Dialog::WaitFlags::waitAnimFinish)) {
+        std::string animName(AnimatedCamera::getShotClipName(entry.cameraAnimation));
+        if (std::shared_ptr<Animation> animation = _cameraModel->getAnimation(animName)) {
+            duration = std::max(duration, animation->length());
         }
-    } else if (_heldEmptyEntry) {
-        duration = 0.0f;
-    } else if (_currentEntry->delay != -1) {
-        duration = static_cast<float>(_currentEntry->delay);
-    } else if (_currentVoice) {
-        duration = _currentVoice->duration();
     }
 
     _entryEnded = false;
-    _entryDuration = duration;
+    _entrySkipped = false;
     _endEntryTimer.reset(duration);
-    _entryEndDeferred = _game.conversationStepPending();
-    debug(str(boost::format("Cutscene: tick %u entry duration %.3f (delay %d, voice %.3f)%s") % _game.tickCount() %
-              duration % _currentEntry->delay % (_currentVoice ? _currentVoice->duration() : 0.0f) %
-              (_entryEndDeferred ? " deferred" : "")),
-          LogChannel::Conversation);
+    _waitFlags = waitFlags;
 }
 
+// A reply taken without a choice holds the next entry back: for its delay
+// when it waits for its sound; else not at all when it waits for something
+// else or in an animated cutscene; else for the time its text takes to speak.
+// Past that, the next entry waits for what the reply waits for, except in an
+// animated cutscene.
+void Conversation::scheduleTakenReply(const Dialog::EntryReply &reply) {
+    const int waitFlags = getWaitFlags(reply);
+    float duration = 0.0f;
+    if (waitFlags & Dialog::WaitFlags::waitSoundFinish) {
+        duration = getAuthoredDelay(reply, *_dialog);
+    } else if (!_dialog->isAnimatedCutscene() && (reply.delay != -1 || hasSound(reply) || waitFlags == 0)) {
+        duration = getSpokenTime(reply.text, _game);
+    }
+    _endEntryTimer.reset(duration);
+    _waitFlags = _dialog->isAnimatedCutscene() ? 0 : waitFlags;
+}
+
+bool Conversation::isWaiting() const {
+    if ((_waitFlags & Dialog::WaitFlags::waitSoundFinish) && isVoicePlaying()) { // co-op fork hook
+        return true;
+    }
+    if ((_waitFlags & Dialog::WaitFlags::waitFadeFinish) && !isEntryFadeDone()) {
+        return true;
+    }
+    if ((_waitFlags & Dialog::WaitFlags::waitAnimFinish) && isCameraAnimationPlaying()) {
+        return true;
+    }
+    return (_waitFlags & Dialog::WaitFlags::waitParticipantAnimFinish) && isDialogAnimationPlaying();
+}
+
+// Fade types 1 and 4 go towards the colour; the others come away from it.
+void Conversation::startEntryFade(const Dialog::EntryReply &entry) {
+    static constexpr int kCutToColorFade = 1;
+    static constexpr int kFadeToColor = 4;
+    static constexpr float kFadeClockStart = 0.1f;
+    if (entry.fadeType == 0) {
+        return;
+    }
+    _entryFade.fromColor = entry.fadeType != kCutToColorFade && entry.fadeType != kFadeToColor;
+    _entryFade.color = entry.fadeColor;
+    _entryFade.alpha = _entryFade.fromColor ? 1.0f : 0.0f;
+    _entryFade.delay = entry.fadeDelay;
+    _entryFade.length = entry.fadeLength;
+    _entryFade.clock = kFadeClockStart;
+}
+
+// The clock skips a frame of five seconds or more. Past its delay the fade
+// moves by the share of its length gone by.
+void Conversation::advanceEntryFade(float dt) {
+    static constexpr float kLongestFadeFrame = 5.0f;
+    if (_entryFade.clock <= 0.0f) {
+        return;
+    }
+    if (dt < kLongestFadeFrame) {
+        _entryFade.clock += dt;
+    }
+    if (_entryFade.clock <= _entryFade.delay) {
+        return;
+    }
+    const float progress = (_entryFade.clock - _entryFade.delay) / _entryFade.length;
+    const float alpha = _entryFade.fromColor ? std::max(0.0f, 1.0f - progress) : std::min(1.0f, progress);
+    _entryFade.alpha = std::clamp(alpha, 0.0f, 1.0f);
+}
+
+void Conversation::resetEntryFade() {
+    _entryFade = EntryFade();
+}
+
+bool Conversation::isEntryFadeDone() const {
+    return _entryFade.clock == 0.0f || _entryFade.clock > _entryFade.delay + _entryFade.length;
+}
+
+bool Conversation::isDialogAnimationPlaying() const {
+    return false;
+}
+
+void Conversation::onReplyTaken(const Dialog::EntryReply &) {
+}
+
+// The camera plays a clip only in a conversation with a camera model.
+bool Conversation::isCameraAnimationPlaying() const {
+    if (!_cameraModel) {
+        return false;
+    }
+    auto camera = _game.module()->area()->getCamera<AnimatedCamera>(CameraType::Animated);
+    return camera->isRequestedClipPlaying();
+}
+
+void Conversation::stopVoice() {
+    if (_currentVoice) {
+        _currentVoice->stop();
+        _currentVoice.reset();
+    }
+}
+
+// A reply as listed and logged: its tokens resolved and, in TSL, its leading
+// and trailing spaces trimmed.
+static std::string getParsedReplyText(const Dialog::EntryReply &reply, const Game &game) {
+    std::string text(game.substituteCustomTokens(reply.text));
+    if (game.isTSL()) {
+        text.erase(0, text.find_first_not_of(' '));
+        text.erase(text.find_last_not_of(' ') + 1);
+    }
+    return text;
+}
+
+// The replies whose condition holds are listed first. A reply whose condition
+// fails is listed after them when its link displays it inactive, the last
+// such reply first; it can be chosen like any other.
 void Conversation::loadReplies() {
     auto generation = _generation;
     auto dialog = _dialog;
+    _game.endConversationStealth(_owner.resolve(), _partner.resolve());
     _replies.clear();
+    std::vector<const Dialog::EntryReply *> inactive;
+    std::vector<int> listedIndices;
+    std::vector<int> inactiveIndices;
     for (auto &link : _currentEntry->replies) {
         bool active = isLinkActive(link);
         if (!isCurrent(generation)) {
@@ -628,125 +1188,298 @@ void Conversation::loadReplies() {
         }
         if (active) {
             _replies.push_back(&_dialog->getReply(link.index));
+            listedIndices.push_back(link.index);
+        } else if (link.displayInactive) {
+            inactive.push_back(&_dialog->getReply(link.index));
+            inactiveIndices.push_back(link.index);
         }
     }
+    const size_t activeCount = _replies.size();
+    _replies.insert(_replies.end(), inactive.rbegin(), inactive.rend());
+    listedIndices.insert(listedIndices.end(), inactiveIndices.rbegin(), inactiveIndices.rend());
 
-    // If there is only one empty reply, pick it automatically when the current entry ends
-    // A sole reply whose text resolves to nothing is taken when the entry
-    // ends (upstream #356): a reply holding only a {note} still advances.
-    _autoPickFirstReply = _replies.size() == 1ll && _game.substituteCustomTokens(_replies.front()->text).empty();
+    // A list of replies draws one camera angle, which each listed reply
+    // without one keeps while the conversation lasts. A list that mixes
+    // replies with text and replies without draws none: those without an
+    // angle of their own keep the entry's.
+    const auto withoutText = [](const Dialog::EntryReply *reply) { return reply->text.empty(); };
+    const bool anyWithText = !std::all_of(_replies.begin(), _replies.end(), withoutText);
+    const bool anyWithoutText = std::any_of(_replies.begin(), _replies.end(), withoutText);
+    const int drawnAngle = anyWithText && anyWithoutText ? _entryCameraAngle : drawCameraAngle();
+    for (size_t place = 0; place < listedIndices.size(); ++place) {
+        const int index = listedIndices[place];
+        int &angle = _replyCameraAngles.try_emplace(index, _dialog->getReply(index).cameraAngle).first->second;
+        if (angle == 0) {
+            angle = _firstReplyShot ? kFirstShotCameraAngle : drawnAngle;
+        }
+        if (place == 0) {
+            _firstReplyCameraAngle = angle;
+        }
+    }
+    _firstReplyShot = false;
 
+    // A sole reply whose text resolves to nothing is taken when the entry ends.
+    _autoPickFirstReply = _replies.size() == 1ll && getParsedReplyText(*_replies.front(), _game).empty();
+    // The conversation ends on an entry that lists no reply, or whose sole
+    // reply with a holding condition leads nowhere.
+    _endReached = _replies.empty() || (activeCount == 1ll && _replies.front()->entries.empty());
+
+    unequipReplyParticipants();
     refreshReplies();
 }
 
+// A reply as listed: numbered by its place among the replies, or, in KotOR,
+// "-" from the tenth on. A reply whose text resolves to nothing is not listed
+// and gets an empty line, which keeps the numbers of the others.
 static std::string getReplyText(const Dialog::EntryReply &reply, int index, const Game &game) {
-    std::string text(game.substituteCustomTokens(reply.text));
-    return str(boost::format("%d. %s") % (index + 1) % (text.empty() ? "[empty]" : text));
+    static constexpr int kLastNumberedK1Reply = 8;
+    std::string text(getParsedReplyText(reply, game));
+    if (text.empty()) {
+        return text;
+    }
+    if (!game.isTSL() && index > kLastNumberedK1Reply) {
+        return "-. " + text;
+    }
+    return str(boost::format("%d. %s") % (index + 1) % text);
+}
+
+// TSL lists up to 30 replies, KotOR up to 20.
+size_t Conversation::listedReplyCount() const {
+    static constexpr size_t kMaxListedRepliesTSL = 30;
+    static constexpr size_t kMaxListedRepliesK1 = 20;
+    return std::min(_replies.size(), _game.isTSL() ? kMaxListedRepliesTSL : kMaxListedRepliesK1);
 }
 
 void Conversation::refreshReplies() {
     std::vector<std::string> lines;
     if (!_autoPickFirstReply) {
-        for (size_t i = 0; i < _replies.size(); ++i) {
+        const size_t listed = listedReplyCount();
+        for (size_t i = 0; i < listed; ++i) {
             lines.push_back(getReplyText(*_replies[i], static_cast<int>(i), _game));
         }
     }
     setReplyLines(std::move(lines));
 }
 
-bool Conversation::pickReplyAtRow(int row) {
-    if (row < 0 || row >= static_cast<int>(_replies.size())) {
-        return false;
-    }
-    pickReply(row);
-    return true;
-}
-
+// A reply is taken by its place among the replies listed: none while an
+// entry shows, none once the conversation has closed, and no place past the
+// last one listed.
 void Conversation::pickReply(int index) {
-    if (_replica) {
-        // A co-op client watches: the host picks, unless the host handed
-        // this player the terminal (then the pick goes to the host).
-        if (auto *coop = _game.coop()) {
-            coop->clientPickReply(index);
-        }
+    if (_replica) { // co-op fork: the host picks
+        pickReplicaReply(index);
+        return;
+    }
+    // Once a reply is taken, the next entry is on its way.
+    if (_pendingEntry || _heldSteps > 0 || index >= static_cast<int>(listedReplyCount())) {
         return;
     }
     auto generation = _generation;
-    debug("Pick reply " + std::to_string(index), LogChannel::Conversation);
     const Dialog::EntryReply &reply = *_replies[index];
-    if (!reply.text.empty()) {
-        auto pc = _game.party().player();
-        _game.messageLog().addDialog(pc ? pc->name() : std::string(), _game.substituteCustomTokens(reply.text));
+    debug("Pick reply " + std::to_string(index), LogChannel::Conversation);
+
+    // The chosen reply goes to the dialog list under the party leader's name.
+    if (auto leader = _game.party().getLeader()) {
+        _game.messageLog().addDialog(leader->name(), getParsedReplyText(reply, _game));
+    }
+    // A sole reply taken when the entry ends is not chosen by the player.
+    if (!_autoPickFirstReply) {
+        onReplyPicked(reply);
+        if (!isCurrent(generation)) {
+            return;
+        }
     }
 
+    // A reply taken without a choice sets its letterbox fade and its own
+    // delay and waits. A chosen reply keeps the entry's waits.
     applyStatusSummaryEntries(reply);
-    applyNodeFade(reply);
+    const bool taken = _autoPickFirstReply;
+    if (taken) {
+        setMessage(getParsedReplyText(reply, _game));
+        startEntryFade(reply);
+        onReplyTaken(reply);
+        scheduleTakenReply(reply);
+    }
 
-    // Run reply scripts
+    // Run reply scripts. A reply action can start another conversation,
+    // replacing this one; going on would advance or finish the new session in
+    // place of the old one, and runScripts goes on only while this one stands.
     auto dialog = _dialog;
-    runScripts(reply);
-
-    // A reply action can start another conversation, replacing this one. Going
-    // on would advance or finish the new session in place of the old one.
-    if (!isCurrent(generation)) {
-        return;
-    }
-
-    int entryIdx = indexOfFirstActive(reply.entries);
-    if (!isCurrent(generation)) {
-        return;
-    }
-    if (entryIdx == -1) {
-        debug("Finish (no active entries)", LogChannel::Conversation);
-        finish();
-        return;
-    }
-    loadEntry(entryIdx);
+    runScripts(reply, [this, generation, dialog, &reply]() {
+        int entryIdx = indexOfFirstActive(reply.entries);
+        if (!isCurrent(generation)) {
+            return;
+        }
+        if (entryIdx == -1) {
+            debug("Finish (no active entries)", LogChannel::Conversation);
+            finish();
+            return;
+        }
+        // The next entry waits for the reply's own hold and for a screen the
+        // reply's script opened that pauses the world, such as a station or
+        // party selection, to close; a reply leading nowhere has ended the
+        // conversation regardless.
+        if (_game.holdsConversation() || !_endEntryTimer.elapsed() || isWaiting()) {
+            _pendingEntry = entryIdx;
+            return;
+        }
+        loadEntry(entryIdx);
+    });
 }
 
 bool Conversation::handle(const input::Event &event) {
-    switch (event.type) {
-    case input::EventType::MouseButtonDown:
-        if (handleMouseButtonDown(event.button))
-            return true;
-        break;
-    case input::EventType::KeyUp:
-        if (handleKeyUp(event.key))
-            return true;
-        break;
-    default:
-        break;
+    // Input waits until the first line is spoken.
+    if (_unspokenStartEntry) {
+        return false;
     }
-
+    if (handleConversationInput(event)) {
+        return true;
+    }
     return GameGUI::handle(event);
 }
 
-bool Conversation::handleMouseButtonDown(const input::MouseButtonEvent &event) {
-    if (_replica) {
-        return event.button == input::MouseButton::Left;
+bool Conversation::handleConversationInput(const input::Event &event) {
+    if (_replica) { // co-op fork: the host leads
+        return handleReplicaInput(event);
     }
-    if (event.button == input::MouseButton::Left && !_entryEnded && isSkippableEntry()) {
-        _endEntryTimer.reset(0);
-        _skipRequested = true;
+    switch (event.type) {
+    case input::EventType::MouseButtonDown:
+        return handleMouseButtonDown(event.button);
+    case input::EventType::KeyDown:
+        return handleKeyDown(event.key);
+    default:
+        return false;
+    }
+}
+
+// The press is used up, so that its release cannot choose a reply listed
+// meanwhile.
+bool Conversation::handleMouseButtonDown(const input::MouseButtonEvent &event) {
+    if (event.button == input::MouseButton::Left && acceptsSkip()) {
+        requestSkip();
         return true;
     }
     return false;
 }
 
-bool Conversation::isSkippableEntry() const {
-    return g_allEntriesSkippable || (_dialog->isSkippable() && !_paused);
+// The keys act once per press. A number key chooses the reply of its number,
+// with the click sound, when there is one.
+bool Conversation::handleKeyDown(const input::KeyEvent &event) {
+    if (event.repeat) {
+        return false;
+    }
+    switch (event.code) {
+    case input::KeyCode::Return:
+    case input::KeyCode::KeypadEnter:
+        if (acceptsSkip()) {
+            requestSkip();
+        } else {
+            pickSelectedReply();
+        }
+        return true;
+    case input::KeyCode::Up:
+    case input::KeyCode::Down:
+        if (!_entryEnded) {
+            return false;
+        }
+        moveReplySelection(event.code == input::KeyCode::Down ? 1 : -1);
+        return true;
+    default:
+        break;
+    }
+
+    using IntKeyCode = std::underlying_type_t<input::KeyCode>;
+    const auto code = static_cast<IntKeyCode>(event.code);
+    const auto key1 = static_cast<IntKeyCode>(input::KeyCode::Key1);
+    const auto key9 = static_cast<IntKeyCode>(input::KeyCode::Key9);
+    if (!_entryEnded || code < key1 || code > key9) {
+        return false;
+    }
+    const auto index = static_cast<size_t>(code - key1);
+    if (index < listedReplyCount()) {
+        _services.game.guiSounds.play(_services.game.guiSounds.getOnClick());
+        pickReply(static_cast<int>(index));
+    }
+    return true;
 }
 
-bool Conversation::isNonPresentationalEntry() const {
-    return _autoPickFirstReply &&
-           _currentEntry->text.empty() &&
-           _currentEntry->sound.empty() &&
-           _currentEntry->voResRef.empty() &&
-           _currentEntry->cameraAnimation == 0 &&
-           _currentEntry->cameraId == 0 &&
-           _currentEntry->cameraAngle == 0 &&
-           _currentEntry->animations.empty() &&
-           _currentEntry->delay == -1;
+std::shared_ptr<ListBox> Conversation::replyList() const {
+    return nullptr;
+}
+
+// The selected row's reply is chosen with the click sound.
+void Conversation::pickSelectedReply() {
+    const auto list = replyList();
+    if (!list || list->selectedItemIndex() == -1) {
+        return;
+    }
+    _services.game.guiSounds.play(_services.game.guiSounds.getOnClick());
+    pickReply(std::stoi(list->getItemAt(list->selectedItemIndex()).tag));
+}
+
+// The list moves its selection as an arrow key moves any list's, and the
+// newly selected row sounds. With no row selected, either arrow selects the
+// first row, and only the down arrow sounds.
+void Conversation::moveReplySelection(int step) {
+    const auto list = replyList();
+    if (!list) {
+        return;
+    }
+    const bool sounds = step > 0 || list->selectedItemIndex() >= 0;
+    if (list->selectAdjacentItem(step > 0, false) && sounds) {
+        _services.game.guiSounds.play(_services.game.guiSounds.getOnEnter());
+    }
+}
+
+void Conversation::requestSkip() {
+    if (!acceptsSkip()) {
+        return;
+    }
+    _entrySkipped = true;
+}
+
+// While a reply taken without a choice holds the next entry back, the panel
+// shows the reply's own empty text as its message, as for an entry.
+bool Conversation::acceptsSkip() const {
+    return !_entryEnded || (_autoPickFirstReply && _pendingEntry);
+}
+
+// The row under a resting pointer is selected; the list sounds a newly
+// selected row as it does for any move of the pointer.
+void Conversation::selectReplyUnderPointer() {
+    if (!replyList()) {
+        return;
+    }
+    const glm::ivec2 pointer = _game.pointerPosition();
+    _gui->handle(input::Event::newMouseMotion({pointer.x, pointer.y, 0.0f, 0.0f}));
+}
+
+// A skip takes effect only in a skippable conversation and, in TSL, on an
+// entry not marked unskippable.
+bool Conversation::isSkippableEntry() const {
+    if (g_allEntriesSkippable) {
+        return true;
+    }
+    const bool nodeUnskippable = _game.isTSL() && _currentEntry && _currentEntry->nodeUnskippable;
+    return _dialog->isSkippable() && !nodeUnskippable;
+}
+
+std::shared_ptr<Object> Conversation::currentEntrySpeaker() const {
+    std::shared_ptr<Object> speaker;
+    if (!_currentEntry->speaker.empty()) {
+        speaker = resolveParticipantObject(_currentEntry->speaker, ParticipantSite::Speaker);
+    }
+    return speaker ? speaker : owner();
+}
+
+// An entry shown in the conversation goes to the dialog list under its
+// speaker's name.
+void Conversation::logEntryLine(const std::string &text) {
+    if (text.empty()) {
+        return;
+    }
+    if (auto speaker = currentEntrySpeaker()) {
+        _game.messageLog().addDialog(speaker->name(), text);
+    }
 }
 
 void Conversation::endCurrentEntry() {
@@ -755,22 +1488,26 @@ void Conversation::endCurrentEntry() {
     }
     auto generation = _generation;
     _entryEnded = true;
-    debug(str(boost::format("Cutscene: tick %u entry ended") % _game.tickCount()), LogChannel::Conversation);
-    if (_game.cutsceneAuditEnabled() && _entryLoadTick == _game.tickCount() && !_skipRequested && !(_autoSkip && _autoSkip->enabled)) {
-        info(str(boost::format("Cutscene audit: tick %u entry %d of %s ended on its start tick") % _game.tickCount() %
-                 currentEntryIndex() % _dialog->resRef));
-    }
+    _entrySkipped = false;
+    // An entry ends once its time is up.
+    _endEntryTimer.reset(0);
 
-    // Stop voice over, if any
-    if (_currentVoice) {
-        _currentVoice->stop();
-        _currentVoice.reset();
+    // The entry's replies arrive as it ends: their conditions are tested and
+    // they are listed now, and the letterbox fade clears.
+    loadReplies();
+    if (!isCurrent(generation)) {
+        return;
     }
+    if (!_replies.empty()) {
+        _game.coolDownConversationClicks();
+    }
+    resetEntryFade();
 
     onEntryEnded();
     if (!isCurrent(generation)) {
         return;
     }
+    selectReplyUnderPointer();
 
     if (_autoPickFirstReply) {
         pickReply(0);
@@ -787,237 +1524,108 @@ void Conversation::endCurrentEntry() {
 void Conversation::onEntryEnded() {
 }
 
-bool Conversation::handleKeyUp(const input::KeyEvent &event) {
-    if (_replica) {
-        return false;
-    }
-    if (!_entryEnded) {
-        return false;
-    }
-
-    using IntKeyCode = std::underlying_type_t<input::KeyCode>;
-    auto code = static_cast<IntKeyCode>(event.code);
-    auto key1 = static_cast<IntKeyCode>(input::KeyCode::Key1);
-    auto key9 = static_cast<IntKeyCode>(input::KeyCode::Key9);
-
-    if (code < key1 || code > key9) {
-        return false;
-    }
-
-    size_t index = code - key1;
-    if (index < _replies.size()) {
-        pickReply(index);
-    } else {
-        debug("Invalid reply index: " + std::to_string(index), LogChannel::Conversation);
-    }
-    return true;
+void Conversation::onReplyPicked(const Dialog::EntryReply &) {
 }
 
 void Conversation::update(float dt) {
-    GameGUI::update(dt);
-}
-
-// Co-op replica
-
-void Conversation::startReplica(const std::shared_ptr<Dialog> &dialog, const std::shared_ptr<Object> &owner) {
-    if (_dialog && !_ended) {
-        endReplica();
-    }
-    ++_generation;
-    debug("Start replica " + dialog->resRef, LogChannel::Conversation);
-    _replica = true;
-    _paused = false;
-    _ended = false;
-    _oneLinerEnding = false;
-    _dialog = dialog;
-    _owner = owner;
-    _currentEntry = nullptr;
-    _replies.clear();
-    _entryEnded = false;
-    if (owner) {
-        owner->setIsInConversation(true);
-    }
-    if (_ambientTrack) {
-        _ambientTrack->stop();
-        _ambientTrack.reset();
-    }
-    if (!dialog->ambientTrack.empty()) {
-        _ambientTrack = _game.playSoundCue("dialogambient", dialog->ambientTrack, std::nullopt, AudioType::Music, /*loop=*/true);
-    }
-    loadConversationBackground();
-    loadCameraModel();
-    onStart();
-}
-
-int Conversation::currentEntryIndex() const {
-    if (!_dialog || !_currentEntry || _dialog->entries.empty() || _currentEntry < _dialog->entries.data() ||
-        _currentEntry >= _dialog->entries.data() + _dialog->entries.size()) {
-        return -1;
-    }
-    return static_cast<int>(_currentEntry - _dialog->entries.data());
-}
-
-void Conversation::showReplicaEntry(int entry, const std::vector<int> &replies, bool entryEnded,
-                                    std::optional<int> placeableCamera) {
-    if (!_replica || !_dialog || entry < 0 || entry >= static_cast<int>(_dialog->entries.size())) {
+    if (_fixedStepTiming || _replica) { // co-op fork: timing runs in updateSimulation(); a replica has none
+        GameGUI::update(dt);
         return;
     }
-    bool newEntry = entry != currentEntryIndex();
-    if (newEntry) {
-        _currentEntry = &_dialog->getEntry(entry);
-        _placeableCamera.reset();
-        _entryEnded = false;
-        setMessage(_game.substituteCustomTokens(_currentEntry->text));
-    }
-    _placeableCamera = placeableCamera;
-    _replies.clear();
-    for (int index : replies) {
-        if (index >= 0 && index < static_cast<int>(_dialog->replies.size())) {
-            _replies.push_back(&_dialog->getReply(index));
-        }
-    }
-    // A sole reply whose text resolves to nothing is taken when the entry
-    // ends (upstream #356): a reply holding only a {note} still advances.
-    _autoPickFirstReply = _replies.size() == 1ll && _game.substituteCustomTokens(_replies.front()->text).empty();
-    refreshReplies();
-    if (newEntry) {
-        loadVoiceOver();
-        if (!usesCameraAnimation(_currentEntry)) {
-            _game.applyDialogVideoEffect(_currentEntry->camVidEffect);
-        }
-        onLoadEntry();
-    }
-    if (entryEnded && !_entryEnded) {
-        _entryEnded = true;
-        if (_currentVoice) {
-            _currentVoice->stop();
-            _currentVoice.reset();
-        }
-        onEntryEnded();
-    }
-}
-
-void Conversation::endReplica() {
-    if (!_replica) {
-        return;
-    }
-    ++_generation;
-    _ended = true;
-    _entryEnded = true;
-    _paused = false;
-    _placeableCamera.reset();
-    if (_currentVoice) {
-        _currentVoice->stop();
-        _currentVoice.reset();
-    }
-    _lipAnimation.reset();
-    _game.disableVideoEffect();
-    if (_ambientTrack) {
-        _game.fadeOutSoundCue(std::move(_ambientTrack), 0.5f);
-        _ambientTrack.reset();
-    }
-    if (_dialog) {
-        onFinish();
-    }
-    if (auto owner = _owner.resolve()) {
-        owner->setIsInConversation(false);
-    }
-    _replica = false;
-    if (_game.currentScreen() == Game::Screen::Conversation) {
-        _game.openInGame();
-    }
-}
-
-void Conversation::updateSimulation(float dt) {
     if (_dialog && !_owner.empty() && !_owner.resolve()) {
-        // The owner vanished mid-conversation: it is cut off.
-        if (isRunning()) {
-            abort();
-        } else {
-            finish();
+        finish();
+        return;
+    }
+    if (_unspokenStartEntry) {
+        if (_game.passDialogGate()) {
+            const int entry = *_unspokenStartEntry;
+            _unspokenStartEntry.reset();
+            loadEntry(entry, true);
         }
         return;
     }
-    if (_entryEndDeferred) {
-        // Started earlier in this tick: the entry has existed for no time yet,
-        // and its participants' queued actions have not run. Retail content
-        // relies on this: a Delay 0 entry whose script queues
-        // ActionPauseConversation must be held, not ended, by it.
-        _entryEndDeferred = false;
+    GameGUI::update(dt);
+    updateEntryTiming(dt);
+}
+
+void Conversation::updateEntryTiming(float dt) {
+    if (_heldSteps > 0) {
         return;
     }
     if (!_entryEnded) {
         _endEntryTimer.update(dt);
-        if (_currentVoice) {
-            _voiceElapsed += dt;
+        // A pause holds the entry, and a skip asked for meanwhile, until the
+        // conversation resumes. A skip stops the voice and ends the entry,
+        // whatever it waits for.
+        if (!_paused) {
+            if (_entrySkipped && isSkippableEntry()) {
+                stopVoice();
+                endCurrentEntry();
+            } else if (_endEntryTimer.elapsed() && !isWaiting()) {
+                endCurrentEntry();
+            }
         }
-        bool voiceDone = _currentVoice && _voiceElapsed >= _currentVoice->duration();
-        // A voiced line plays out: the entry lasts its Delay or its voice,
-        // whichever is longer (Delay 0 on a voiced entry means no extra
-        // time, not a cut line). A camera-animation entry keeps its own
-        // timing, and a click skips either way.
-        bool due = _entryTimedByAnimation || _skipRequested
-                       ? (_endEntryTimer.elapsed() || voiceDone)
-                       : (_endEntryTimer.elapsed() && (!_currentVoice || voiceDone));
-        if (!_paused && due) {
-            endCurrentEntry();
+    } else if (_pendingEntry) {
+        _endEntryTimer.update(dt);
+        // A skip ends the hold of a reply taken without a choice in the same
+        // way.
+        if (!_paused) {
+            const bool skipped = _entrySkipped && isSkippableEntry();
+            if (skipped || (_endEntryTimer.elapsed() && !isWaiting())) {
+                if (skipped) {
+                    stopVoice();
+                }
+                const int index = *_pendingEntry;
+                _pendingEntry.reset();
+                loadEntry(index);
+            }
         }
     }
-}
-
-// Cut ordinals a camera animation can be named by.
-static constexpr int kMinCameraAnimation = 1000;
-static constexpr int kMaxCameraAnimation = 1727;
-static constexpr int kStaticCameraAngle = 6;
-
-bool Conversation::isReplyListShown() const {
-    return _entryEnded && !_autoPickFirstReply && !_replies.empty();
-}
-
-const resource::Dialog::EntryReply *Conversation::cameraNode() const {
-    if (isReplyListShown()) {
-        return _replies.front();
-    }
-    return _currentEntry;
-}
-
-bool Conversation::usesCameraAnimation(const resource::Dialog::EntryReply *node) const {
-    // Only entries play camera animations, and only in a conversation that
-    // names a camera model; any other node is framed by the dialog camera.
-    return _dialog && node && node == _currentEntry && !_dialog->cameraModel.empty() &&
-           node->cameraAnimation >= kMinCameraAnimation && node->cameraAnimation <= kMaxCameraAnimation;
 }
 
 CameraType Conversation::getCamera(int &cameraId) const {
-    if (_placeableCamera) {
+    if (_placeableCamera) { // co-op fork: SetDialogPlaceableCamera
         cameraId = *_placeableCamera;
         return CameraType::Static;
     }
-    auto node = cameraNode();
-    if (!_dialog || !node) {
-        return CameraType::Dialog; // a co-op replica before its first entry
-    }
-    if (usesCameraAnimation(node)) {
+    if (_animatedView) {
         return CameraType::Animated;
     }
-    if (node->cameraAngle == kStaticCameraAngle || node->cameraId > 0) {
-        cameraId = node->cameraId;
-        return CameraType::Static;
+    if (_shotCamera == CameraType::Static) {
+        cameraId = _shotCameraId;
     }
-    return CameraType::Dialog;
+    return _shotCamera;
+}
+
+void Conversation::stopParticipant(const Object &object) {
+    const auto dialogOwner = _owner.resolve();
+    if (!_dialog || _entryEnded || !dialogOwner || object.dialogOwner() != dialogOwner) {
+        return;
+    }
+    if (&object == dialogOwner.get()) {
+        finish(true, !_endReached);
+        return;
+    }
+    auto found = std::find_if(_dialogParticipants.begin(), _dialogParticipants.end(),
+                              [&](const auto &ref) { return ref.resolve().get() == &object; });
+    if (found == _dialogParticipants.end()) {
+        return;
+    }
+    const auto participant = found->resolve();
+    _dialogParticipants.erase(found);
+    participant->setDialogOwner(nullptr);
+    participant->setIsInConversation(false);
 }
 
 void Conversation::pause() {
-    debug(str(boost::format("Cutscene: tick %u pause") % _game.tickCount()), LogChannel::Conversation);
     _paused = true;
 }
 
 void Conversation::resume() {
-    debug(str(boost::format("Cutscene: tick %u resume") % _game.tickCount()), LogChannel::Conversation);
     _paused = false;
 }
 
-std::optional<int> Conversation::AutoSkip::trySkipReply() {
+std::optional<int> ConversationAutoSkip::trySkipReply() {
     if (!enabled || replies.empty()) {
         return std::optional<int>();
     }
@@ -1026,7 +1634,7 @@ std::optional<int> Conversation::AutoSkip::trySkipReply() {
     return reply;
 }
 
-std::optional<bool> Conversation::AutoSkip::trySkipEntry() {
+std::optional<bool> ConversationAutoSkip::trySkipEntry() {
     if (!enabled || entries.empty()) {
         return std::optional<bool>();
     }

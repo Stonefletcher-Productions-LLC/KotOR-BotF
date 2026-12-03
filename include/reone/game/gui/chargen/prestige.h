@@ -38,7 +38,7 @@ class CharacterGeneration;
 
 /**
  * Prestige class selection, the first step of a level-up once the K2
- * prestige classes are unlocked (design note k2_merge, "Prestige classes").
+ * prestige classes are unlocked (eval/spec/k2_merge.md, "Prestige classes").
  *
  * It uses the feat selection layout of the running HUD profile (ftchrgen or
  * ftchrgen_p), so the K1 layout keeps K1 art: the offered classes are the

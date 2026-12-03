@@ -19,7 +19,6 @@
 
 #include "reone/game/d20/classes.h"
 #include "reone/game/d20/feats.h"
-#include "reone/game/d20/spells.h"
 #include "reone/game/game.h"
 #include "reone/game/gui/chargen.h"
 #include "reone/gui/control/button.h"
@@ -35,23 +34,17 @@ namespace reone {
 
 namespace game {
 
+/** The controls the panel shows in both titles. */
+static const std::unordered_set<std::string> kPanelControls {
+    "BTN_BACK", "BTN_CANCEL", "BTN_STEPNAME1", "BTN_STEPNAME2", "BTN_STEPNAME3", "BTN_STEPNAME4",
+    "BTN_STEPNAME5", "LBL_1", "LBL_2", "LBL_3", "LBL_4", "LBL_5",
+    "LBL_NUM1", "LBL_NUM2", "LBL_NUM3", "LBL_NUM4", "LBL_NUM5"};
+/** The controls the panel also shows in KotOR. */
+static const std::unordered_set<std::string> kK1PanelControls {"LBL_BG"};
+
 void LevelUpMenu::onGUILoaded() {
     bindControls();
-
-    if (isTSL()) {
-        for (auto &control : {_controls.LBL_1, _controls.LBL_2, _controls.LBL_3, _controls.LBL_4, _controls.LBL_5}) {
-            control->setTintBorderFill(true);
-        }
-        for (auto &button : {
-                 _controls.BTN_BACK,
-                 _controls.BTN_STEPNAME1,
-                 _controls.BTN_STEPNAME2,
-                 _controls.BTN_STEPNAME3,
-                 _controls.BTN_STEPNAME4,
-                 _controls.BTN_STEPNAME5}) {
-            enableK2ButtonBodyFill(button);
-        }
-    }
+    showOnlyNamedControls(kPanelControls, _game.isTSL() ? kNoTitleControls : kK1PanelControls);
 
     doSetStep(0);
 
@@ -75,9 +68,13 @@ void LevelUpMenu::onGUILoaded() {
     });
 }
 
+void LevelUpMenu::setCanCancel(bool canCancel) {
+    _controls.BTN_BACK->setDisabled(!canCancel);
+}
+
 void LevelUpMenu::reset() {
     int nextLevel = _charGen.character().attributes.getAggregateLevel() + 1;
-    _hasAttributes = nextLevel % 4 == 0;
+    _hasAttributes = gainsAbilityPoint(nextLevel);
     _hasFeats = hasFeatChoices();
     _hasPowers = hasPowerChoices();
 
@@ -119,6 +116,11 @@ void LevelUpMenu::setStep(int step) {
 
 void LevelUpMenu::doSetStep(int step) {
     _step = step;
+    // Entering the feats step, the first time or again, takes back the
+    // level's granted and chosen feats.
+    if (_step == 2) {
+        _charGen.resetLevelFeats();
+    }
 
     _controls.LBL_1->setDisabled(_step != 0);
     _controls.LBL_2->setDisabled(_step != 1);
@@ -146,6 +148,18 @@ void LevelUpMenu::doSetStep(int step) {
     _controls.BTN_STEPNAME3->setSelected(_step == 2);
     _controls.BTN_STEPNAME4->setSelected(_step == 3);
     _controls.BTN_STEPNAME5->setSelected(_step == 4);
+
+    // The current step's number and name pulse.
+    _controls.LBL_NUM1->setTextPulsing(_step == 0);
+    _controls.LBL_NUM2->setTextPulsing(_step == 1);
+    _controls.LBL_NUM3->setTextPulsing(_step == 2);
+    _controls.LBL_NUM4->setTextPulsing(_step == 3);
+    _controls.LBL_NUM5->setTextPulsing(_step == 4);
+    _controls.BTN_STEPNAME1->setTextPulsing(_step == 0);
+    _controls.BTN_STEPNAME2->setTextPulsing(_step == 1);
+    _controls.BTN_STEPNAME3->setTextPulsing(_step == 2);
+    _controls.BTN_STEPNAME4->setTextPulsing(_step == 3);
+    _controls.BTN_STEPNAME5->setTextPulsing(_step == 4);
 }
 
 bool LevelUpMenu::hasFeatChoices() const {
@@ -155,21 +169,11 @@ bool LevelUpMenu::hasFeatChoices() const {
 }
 
 bool LevelUpMenu::hasPowerChoices() const {
+    // A level offers powers when the newest class is a Jedi class that gains
+    // powers at its new level, whether or not any power can be shown.
     const CreatureAttributes &attributes = _charGen.character().attributes;
     std::shared_ptr<CreatureClass> clazz(_services.game.classes.get(attributes.getEffectiveClass()));
-    if (!clazz) {
-        return false;
-    }
-
-    int targetClassLevel = attributes.getClassLevel(clazz->type()) + 1;
-    if (clazz->getPowerGain(targetClassLevel) <= 0) {
-        return false;
-    }
-
-    auto entries = _services.game.spells.getLevelUpDisplayEntries(attributes, *clazz, {});
-    return std::any_of(entries.begin(), entries.end(), [](const SpellDisplayEntry &entry) {
-        return entry.visible;
-    });
+    return clazz->getPowerGain(attributes.getClassLevel(clazz->type()) + 1) > 0;
 }
 
 } // namespace game

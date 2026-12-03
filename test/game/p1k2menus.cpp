@@ -15,7 +15,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-// P1-K2 menus: main-menu themes and the character lineup (design note p1_k2menus).
+// P1-K2 menus: main-menu themes and the character lineup (eval/spec/p1_k2menus.md).
 
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
@@ -54,6 +54,13 @@ class NullGUIs : public IGUIs {
 public:
     void clear() override {}
     std::shared_ptr<IGUI> get(const std::string &, std::function<void(IGUI &)>) override { return nullptr; }
+    void updateClock(float) override {}
+    void setFillRules(FillRules) override {}
+    void setSmallFonts(bool) override {}
+    std::string fontName(const std::string &baseFont) const override { return Control::fontName(baseFont, false); }
+    Tooltip &tooltip() override { return _tooltipState; }
+    graphics::GraphicsOptions _tooltipOptions;
+    Tooltip _tooltipState{_tooltipOptions};
 };
 
 struct MenuSession {

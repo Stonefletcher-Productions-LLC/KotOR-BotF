@@ -715,7 +715,14 @@ TEST(NetRoundTrip, minigame_control_at_its_limits) {
     c.yawRate = -1.0f;
     c.pitchDelta = kMaxMiniGameDelta;
     c.yawDelta = -kMaxMiniGameDelta;
+    c.brake = true;
     expectRoundTrip(c, "extreme control");
+    MiniGameControl back;
+    ASSERT_TRUE(decode(encode(c), back));
+    EXPECT_TRUE(back.brake) << "the brake key (the TSL jump) since protocol 19";
+    auto bytes = encode(c);
+    bytes.pop_back();
+    EXPECT_FALSE(decode(bytes, back)) << "an 18 control, without brake, is refused";
     expectRoundTrip(MiniGameControl {}, "neutral control");
     EXPECT_TRUE(isClientMessage(MessageType::MiniGameControl));
     EXPECT_FALSE(isHostMessage(MessageType::MiniGameControl));
@@ -923,7 +930,7 @@ TEST(NetCoverage, notice_offer_event_and_ready_values_decode_only_in_their_range
         event.handle = 1;
         batch.events.push_back(event);
         EventBatch batchOut;
-        EXPECT_EQ(value >= 1 && value <= 3, decode(encode(batch), batchOut)) << "event kind " << value;
+        EXPECT_EQ(value >= 1 && value <= 4, decode(encode(batch), batchOut)) << "event kind " << value;
 
         ReadyCheck check;
         check.id = 1;
@@ -974,6 +981,46 @@ TEST(NetCoverage, a_message_type_byte_is_a_message_exactly_when_the_protocol_nam
     EXPECT_GE(named, 30);
     EXPECT_TRUE(isHostMessage(MessageType::ReputationTable));
     EXPECT_FALSE(isClientMessage(MessageType::ReputationTable));
+}
+
+TEST(NetCoverage, a_vfx_apply_event_round_trips_and_bad_modes_are_refused) {
+    EventBatch batch;
+    batch.tick = 3;
+    NetEvent event;
+    event.kind = EventKind::VfxApply;
+    event.handle = 11;
+    event.row = 2038;
+    event.a = 5;
+    event.b = 6;
+    event.flags = 3;
+    event.mode = 2 | kVfxApplyMiss;
+    event.duration = 2.5f;
+    event.location = {1.0f, 2.0f, 3.0f};
+    batch.events.push_back(event);
+    EventBatch back;
+    ASSERT_TRUE(decode(encode(batch), back));
+    ASSERT_EQ(1u, back.events.size());
+    const auto &got = back.events[0];
+    EXPECT_EQ(EventKind::VfxApply, got.kind);
+    EXPECT_EQ(11u, got.handle);
+    EXPECT_EQ(2038u, got.row);
+    EXPECT_EQ(5u, got.a);
+    EXPECT_EQ(6u, got.b);
+    EXPECT_EQ(3, got.flags);
+    EXPECT_EQ(2 | kVfxApplyMiss, got.mode);
+    EXPECT_FLOAT_EQ(2.5f, got.duration);
+    EXPECT_FLOAT_EQ(3.0f, got.location.z);
+
+    batch.events[0].mode = 3; // no duration type 3
+    EXPECT_FALSE(decode(encode(batch), back));
+    batch.events[0].mode = 0x08;
+    EXPECT_FALSE(decode(encode(batch), back));
+    batch.events[0].mode = 0;
+    batch.events[0].duration = -1.0f;
+    EXPECT_FALSE(decode(encode(batch), back));
+    batch.events[0].duration = 0.0f;
+    batch.events[0].flags = 9; // no such body node
+    EXPECT_FALSE(decode(encode(batch), back));
 }
 
 TEST(NetCoverage, protocol_9_carries_factions_and_stealth_without_colliding) {
@@ -1029,7 +1076,7 @@ TEST(NetCoverage, auto_combat_flag_and_the_bench_refusal_round_trip) {
     CommandResult out;
     ASSERT_TRUE(decode(encode(refused), out));
     EXPECT_EQ(CommandReject::ItemEquippedByPlayer, out.reason);
-    refused.reason = static_cast<CommandReject>(43);
+    refused.reason = static_cast<CommandReject>(44);
     EXPECT_FALSE(decode(encode(refused), out)) << "nothing past the last named refusal";
 }
 
@@ -1101,8 +1148,8 @@ TEST(NetCoverage, a_look_with_too_many_slots_or_bad_values_is_rejected) {
 
 TEST(NetCoverage, protocol_11_carries_control_scenes_and_presence_without_colliding) {
     // Guest control, co-op scenes and presence were each protocol 10 on their own branches.
-    // 12 adds a stand-in template to the template field (design note companion_standins), no new ids.
-    // 13 was two branch builds: the host's level-up state (kFieldProgress, design note guest_npc_scripts)
+    // 12 adds a stand-in template to the template field (eval/spec/companion_standins.md), no new ids.
+    // 13 was two branch builds: the host's level-up state (kFieldProgress, eval/spec/guest_npc_scripts.md)
     // and MapState (id 170), the shared area map; 14 carries both (pinned below).
     EXPECT_GE(kProtocolVersion, 14);
 
@@ -1141,7 +1188,7 @@ TEST(NetCoverage, protocol_11_carries_control_scenes_and_presence_without_collid
         EXPECT_FALSE(peekType(std::vector<uint8_t> {static_cast<uint8_t>(value)})) << value;
     }
 
-    // Refusals: 40-42 named and distinct, nothing past 42.
+    // Refusals: 40-42 named and distinct (43 came with protocol 20), nothing past the last.
     EXPECT_EQ(40, static_cast<int>(CommandReject::StealthUnavailable));
     EXPECT_EQ(41, static_cast<int>(CommandReject::StealthInCombat));
     EXPECT_EQ(42, static_cast<int>(CommandReject::ItemEquippedByPlayer));
@@ -1150,7 +1197,7 @@ TEST(NetCoverage, protocol_11_carries_control_scenes_and_presence_without_collid
     EXPECT_STREQ("item_equipped_by_player", commandRejectName(CommandReject::ItemEquippedByPlayer));
     CommandResult refused;
     refused.seq = 1;
-    refused.reason = static_cast<CommandReject>(43);
+    refused.reason = static_cast<CommandReject>(44);
     CommandResult result;
     EXPECT_FALSE(decode(encode(refused), result));
 
@@ -1250,10 +1297,11 @@ TEST(NetCoverage, protocol_14_carries_level_up_state_and_the_shared_map_without_
         EXPECT_EQ(value == 170, named) << value;
     }
 
-    // Rejects: neither branch added one; anything past 42 still fails to decode.
+    // Rejects: neither branch added one; anything past the last named one (43
+    // since protocol 20) still fails to decode.
     CommandResult refused;
     refused.seq = 1;
-    refused.reason = static_cast<CommandReject>(43);
+    refused.reason = static_cast<CommandReject>(44);
     CommandResult result;
     EXPECT_FALSE(decode(encode(refused), result));
 
@@ -1285,4 +1333,61 @@ TEST(NetCoverage, protocol_14_carries_level_up_state_and_the_shared_map_without_
     ASSERT_TRUE(decode(encode(map), mapBack));
     EXPECT_EQ(map.cells, mapBack.cells);
     EXPECT_EQ(map.notes, mapBack.notes);
+}
+
+TEST(NetCoverage, protocol_20_carries_the_return_trip) {
+    // The map's return trip: a guest's request, the host's refusal and the
+    // button the host's scripts set, each past every earlier number.
+    EXPECT_GE(kProtocolVersion, 20);
+    EXPECT_EQ(35, static_cast<int>(CommandType::ReturnTrip));
+    EXPECT_STREQ("return_trip", commandTypeName(CommandType::ReturnTrip));
+    EXPECT_EQ(43, static_cast<int>(CommandReject::TravelRefused));
+    EXPECT_STREQ("travel_refused", commandRejectName(CommandReject::TravelRefused));
+    EXPECT_EQ(1 << 10, static_cast<int>(kWorldReturn));
+    EXPECT_EQ(0, static_cast<int>(kWorldReturn & kWorldTraps));
+    EXPECT_EQ((1 << 11) - 1, static_cast<int>(kWorldAllMask));
+
+    Command press;
+    press.seq = 3;
+    press.type = CommandType::ReturnTrip;
+    Command pressBack;
+    ASSERT_TRUE(decode(encode(press), pressBack));
+    EXPECT_EQ(CommandType::ReturnTrip, pressBack.type);
+
+    CommandResult refused;
+    refused.seq = 3;
+    refused.reason = CommandReject::TravelRefused;
+    CommandResult refusedBack;
+    ASSERT_TRUE(decode(encode(refused), refusedBack));
+    EXPECT_EQ(CommandReject::TravelRefused, refusedBack.reason);
+
+    // "Return to Hideout", asking "Are you sure you wish to return to the hideout?".
+    Snapshot s;
+    s.tick = 20;
+    s.worldFields = kWorldReturn;
+    s.world.returnOption.offered = true;
+    s.world.returnOption.strRef = 32228;
+    s.world.returnOption.queryStrRef = 42465;
+    expectRoundTrip(s, "return option");
+    Snapshot back;
+    ASSERT_TRUE(decode(encode(s), back));
+    EXPECT_EQ(s.world.returnOption, back.world.returnOption);
+
+    // "Transit Disabled" has no question.
+    s.world.returnOption = {false, 38550, 0};
+    ASSERT_TRUE(decode(encode(s), back));
+    EXPECT_FALSE(back.world.returnOption.offered);
+    EXPECT_EQ(38550, back.world.returnOption.strRef);
+
+    // A string reference the TLK can't have is refused.
+    s.world.returnOption.strRef = -1;
+    EXPECT_FALSE(decode(encode(s), back));
+
+    // The world diff and merge carry it like any other world field.
+    WorldState before;
+    WorldState after;
+    after.returnOption = {true, 32227, 42467};
+    EXPECT_EQ(kWorldReturn, exactDiffWorld(before, after));
+    mergeWorld(before, after, kWorldReturn);
+    EXPECT_EQ(after.returnOption, before.returnOption);
 }

@@ -82,7 +82,7 @@ int colorCrystalModelVariation(const std::string &templateResRef);
 std::string colorCrystalForModelVariation(int modelVariation);
 
 /**
- * upcrystals.2da (design note c11_data): each colour crystal names the saber template
+ * upcrystals.2da (c11_data.md): each colour crystal names the saber template
  * whose blade it gives, per saber kind (shortmdlvar, longmdlvar,
  * doublemdlvar); the blade is that template's ModelVariation. Without the
  * table, the five K1 colour crystals above apply to every saber kind.
@@ -116,7 +116,7 @@ private:
     static int variationFor(const Crystal &crystal, int saberBaseItem);
 };
 
-/** The slots of an item holding the given installed rows (design note gui_screens). */
+/** The slots of an item holding the given installed rows (gui_screens.md). */
 std::vector<UpgradeSlot> upgradeSlotsFor(const Item &item, uint32_t installed, const UpgradeTable &table);
 
 /**

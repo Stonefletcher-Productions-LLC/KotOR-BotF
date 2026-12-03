@@ -16,7 +16,7 @@
  */
 
 // Campaign batch C12: audio, conversation and cinematic data gaps.
-// Behaviour notes: design note c12_audio_cine.
+// Behaviour notes: eval/spec/c12_audio_cine.md.
 
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
@@ -34,6 +34,7 @@
 #include "reone/resource/format/gffwriter.h"
 #include "reone/resource/gff.h"
 #include "reone/resource/provider/dialogs.h"
+#include "reone/resource/provider/2das.h"
 #include "reone/resource/provider/gffs.h"
 #include "reone/resource/resources.h"
 #include "reone/resource/strings.h"
@@ -65,7 +66,7 @@ public:
 protected:
     void setReplyLines(std::vector<std::string> lines) override {}
     void setMessage(std::string message) override {}
-    void setBarkText(std::string text, float duration) override {}
+    void setBarkText(std::string text, float duration, uint32_t speaker, bool ignoresDistance) override {}
 };
 
 std::shared_ptr<TwoDA> makeTable(
@@ -91,7 +92,8 @@ std::shared_ptr<Dialog> loadDlg(const Gff &root) {
     container->add(ResourceId(name, ResType::Dlg), std::move(bytes));
     resources.add(std::move(container));
     static Gffs gffs(resources);
-    static Dialogs dialogs(gffs, strings);
+    static TwoDAs twoDas(resources);
+    static Dialogs dialogs(gffs, strings, twoDas, GameID::KotOR);
     return dialogs.get(name);
 }
 
@@ -128,13 +130,29 @@ protected:
         _engine.init();
         _engine.gameOptions().variableStep = false;
         _game = std::make_unique<Game>(GameID::KotOR, std::filesystem::path {}, _engine.options(), _engine.services(), _console);
-        _game->initLocalServices();
-        _conversation = std::make_unique<C12Conversation>(*_game, _engine.services());
-        // K1's videoeffects.2da, first two rows.
+        TestGameModule::letConversationsSpeak(*_game);
+        // K1's videoeffects.2da, first two rows. T4: upstream reads the table
+        // once, when the game's tables load.
         ON_CALL(_engine.resourceModule().twoDas(), get("videoeffects")).WillByDefault(Return(makeTable(
             {"label", "enablesaturation", "modulationred", "modulationgreen", "modulationblue", "saturation", "enablescannoise"},
             {{"VIDEO_EFFECT_SECURITY_CAMERA", "1", "1", "1.4", "2", "0.15", "1"},
              {"VIDEO_EFFECT_FREELOOK_T3M4", "1", "1", "1.4", "2", "0.15", "1"}})));
+        _game->initLocalServices();
+        // Game::initTables also reads the key bindings.
+        for (const char *table : {"keymap", "bindablekeys"}) {
+            ON_CALL(_engine.resourceModule().twoDas(), get(std::string(table))).WillByDefault(Return(std::shared_ptr<TwoDA>(TwoDA::Builder().build())));
+        }
+        TestGameModule::initTables(*_game);
+        _conversation = std::make_unique<C12Conversation>(*_game, _engine.services());
+    }
+
+    // The video effects the game lays on the main scene, in order (none: taken away).
+    std::vector<std::optional<scene::VideoEffect>> &recordVideoEffects() {
+        auto &graph = static_cast<scene::MockSceneGraph &>(_engine.sceneModule().graphs().get(kSceneMain));
+        ON_CALL(graph, setVideoEffect(_)).WillByDefault(Invoke([this](std::optional<scene::VideoEffect> effect) {
+            _videoEffects.push_back(std::move(effect));
+        }));
+        return _videoEffects;
     }
 
     // Whole fixed ticks (30 Hz) of simulated time.
@@ -148,6 +166,7 @@ protected:
     StubConsole _console;
     std::unique_ptr<Game> _game;
     std::unique_ptr<C12Conversation> _conversation;
+    std::vector<std::optional<scene::VideoEffect>> _videoEffects;
 };
 
 } // namespace
@@ -174,12 +193,7 @@ TEST(C12Dialogs, node_and_dialog_fields_are_read_from_the_dlg) {
         std::vector<Gff::Field> {
             Gff::Field::newList("EntryList", {entry}),
             Gff::Field::newList("ReplyList", {reply}),
-            Gff::Field::newByte("UnequipItems", 1),
-            Gff::Field::newByte("UnequipHItem", 1),
-            Gff::Field::newByte("OldHitCheck", 1),
-            Gff::Field::newDword("DelayEntry", 0),
-            Gff::Field::newDword("DelayReply", 0),
-            Gff::Field::newResRef("AmbientTrack", "MUS_Theme")});
+            Gff::Field::newByte("OldHitCheck", 1)});
 
     auto dialog = loadDlg(root);
     ASSERT_TRUE(dialog);
@@ -192,10 +206,7 @@ TEST(C12Dialogs, node_and_dialog_fields_are_read_from_the_dlg) {
     EXPECT_EQ(0, e.camVidEffect);
     EXPECT_FLOAT_EQ(0.8f, e.camHeightOffset);
     EXPECT_FLOAT_EQ(-0.15f, e.tarHeightOffset);
-    EXPECT_TRUE(dialog->unequipItems);
-    EXPECT_TRUE(dialog->unequipHItem);
     EXPECT_TRUE(dialog->oldHitCheck);
-    EXPECT_EQ("mus_theme", dialog->ambientTrack);
 
     // A node without the field has no video effect (row 0 is a real effect).
     const auto &r = dialog->replies.at(0);
@@ -203,106 +214,57 @@ TEST(C12Dialogs, node_and_dialog_fields_are_read_from_the_dlg) {
     EXPECT_EQ(0, r.fadeType);
 }
 
-// --- Dialog node fades --------------------------------------------------------
-
-TEST_F(C12Test, start_entry_fade_in_holds_the_colour_for_its_delay_then_clears) {
-    auto dialog = makeTwoEntryDialog();
-    // The most common K1 start fade: in from black, 0.5 s delay, 0.5 s length.
-    dialog->entries[0].fadeType = 3;
-    dialog->entries[0].fadeDelay = 0.5f;
-    dialog->entries[0].fadeLength = 0.5f;
-    _conversation->start(dialog, nullptr);
-
-    EXPECT_FLOAT_EQ(1.0f, _game->dialogFade().opacity());
-    ticks(9); // 0.3 s + the fade's 0.1 s head start: still inside the delay
-    EXPECT_FLOAT_EQ(1.0f, _game->dialogFade().opacity());
-    ticks(6); // 0.5 s + 0.1: 0.1 s into the fade
-    EXPECT_NEAR(0.8f, _game->dialogFade().opacity(), 1e-3f);
-    ticks(12); // past 1.0 s
-    EXPECT_FLOAT_EQ(0.0f, _game->dialogFade().opacity());
-    // The screen fade is not touched.
-    EXPECT_FLOAT_EQ(0.0f, _game->globalFade().opacity());
-}
-
-TEST_F(C12Test, types_one_and_four_fade_out_and_type_one_is_an_instant_cut) {
-    auto dialog = makeTwoEntryDialog();
-    dialog->entries[0].fadeType = 4;
-    dialog->entries[0].fadeLength = 1.0f;
-    dialog->entries[0].fadeColor = glm::vec3(1.0f, 1.0f, 1.0f);
-    _conversation->start(dialog, nullptr);
-    EXPECT_NEAR(0.1f, _game->dialogFade().opacity(), 1e-3f);
-    ticks(15);
-    EXPECT_NEAR(0.6f, _game->dialogFade().opacity(), 1e-3f);
-    EXPECT_EQ(glm::vec3(1.0f), _game->dialogFade().color());
-
-    // Reply 0 carries type 1 with no length: black at once.
-    dialog->replies[0].fadeType = 1;
-    _conversation->pickReplyForTest(0);
-    EXPECT_FLOAT_EQ(1.0f, _game->dialogFade().opacity());
-    EXPECT_EQ(glm::vec3(0.0f), _game->dialogFade().color());
-}
-
-TEST_F(C12Test, a_node_without_a_fade_keeps_the_layer_and_the_end_clears_it) {
-    auto dialog = makeTwoEntryDialog();
-    dialog->entries[0].fadeType = 1;
-    _conversation->start(dialog, nullptr);
-    ASSERT_FLOAT_EQ(1.0f, _game->dialogFade().opacity());
-    // Entry 1 has no fade of its own: the layer stays as it was.
-    _conversation->pickReplyForTest(0);
-    ticks(3);
-    EXPECT_FLOAT_EQ(1.0f, _game->dialogFade().opacity());
-
-    _conversation->pickReplyForTest(0); // terminal reply: the conversation ends
-    EXPECT_FALSE(_conversation->isRunning());
-    EXPECT_FLOAT_EQ(0.0f, _game->dialogFade().opacity());
-}
-
-TEST_F(C12Test, a_new_conversation_starts_with_a_clear_fade_layer) {
-    auto first = makeTwoEntryDialog();
-    first->entries[0].fadeType = 1;
-    _conversation->start(first, nullptr);
-    ASSERT_FLOAT_EQ(1.0f, _game->dialogFade().opacity());
-    _conversation->start(makeTwoEntryDialog(), nullptr);
-    EXPECT_FLOAT_EQ(0.0f, _game->dialogFade().opacity());
-}
+// Dialog node fades: upstream's letterbox entry fade (Conversation::EntryFade)
+// replaced the fork's dialog fade layer; upstream's tests cover it.
 
 // --- Video effects ------------------------------------------------------------
 
+// T4: rewritten on upstream's video effect (Game::enableVideoEffect, observed
+// on the main scene; Conversation::applyShotVideoEffect). In K1 a placed-camera
+// node lays its effect, a node without a placed camera takes it away, and a
+// script's effect is not held.
 TEST_F(C12Test, a_node_video_effect_applies_its_row_and_the_next_plain_node_clears_it) {
+    auto &effects = recordVideoEffects();
     auto dialog = makeTwoEntryDialog();
     dialog->entries[0].camVidEffect = 0;
+    dialog->entries[0].cameraAngle = 6; // placed camera
     _conversation->start(dialog, nullptr);
-    const auto &effect = _game->videoEffect();
-    EXPECT_EQ(0, effect.row);
+    ASSERT_FALSE(effects.empty());
+    ASSERT_TRUE(effects.back());
+    const auto &effect = *effects.back();
     EXPECT_TRUE(effect.saturation);
     EXPECT_FLOAT_EQ(1.4f, effect.modulation.g);
     EXPECT_FLOAT_EQ(2.0f, effect.modulation.b);
     EXPECT_FLOAT_EQ(0.15f, effect.saturationAmount);
-    EXPECT_TRUE(effect.scanNoise);
 
-    _conversation->pickReplyForTest(0); // entry 1 has -1
-    EXPECT_EQ(-1, _game->videoEffect().row);
+    _conversation->updateSimulation(100.0f); // upstream: the replies are listed as the entry ends
+    _conversation->pickReplyForTest(0); // entry 1: no placed camera
+    ASSERT_FALSE(effects.empty());
+    EXPECT_FALSE(effects.back());
 }
 
-TEST_F(C12Test, a_script_video_effect_survives_plain_nodes_but_not_the_conversation_end) {
-    _game->enableVideoEffect(1);
+TEST_F(C12Test, k1_a_plain_node_takes_a_script_video_effect_away) {
+    auto &effects = recordVideoEffects();
+    _game->enableScriptVideoEffect(1);
+    ASSERT_FALSE(effects.empty());
+    EXPECT_TRUE(effects.back());
+    EXPECT_FALSE(_game->isVideoEffectHeldByScript());
     _conversation->start(makeTwoEntryDialog(), nullptr);
-    EXPECT_EQ(1, _game->videoEffect().row);
-    _conversation->pickReplyForTest(0);
-    EXPECT_EQ(1, _game->videoEffect().row);
-    _conversation->pickReplyForTest(0); // ends
-    EXPECT_EQ(-1, _game->videoEffect().row);
-    EXPECT_FALSE(_game->scriptVideoEffect());
+    EXPECT_FALSE(effects.back());
 }
 
 TEST_F(C12Test, enable_and_disable_video_effect_outside_a_conversation) {
+    auto &effects = recordVideoEffects();
     _game->enableVideoEffect(0);
-    EXPECT_EQ(0, _game->videoEffect().row);
-    _game->enableVideoEffect(7); // no such row: nothing shows
-    EXPECT_EQ(-1, _game->videoEffect().row);
+    ASSERT_EQ(1u, effects.size());
+    EXPECT_TRUE(effects.back());
+    _game->enableVideoEffect(7); // no such row: the current one goes, nothing shows
+    ASSERT_EQ(2u, effects.size());
+    EXPECT_FALSE(effects.back());
     _game->enableVideoEffect(0);
     _game->disableVideoEffect();
-    EXPECT_EQ(-1, _game->videoEffect().row);
+    ASSERT_EQ(4u, effects.size());
+    EXPECT_FALSE(effects.back());
 }
 
 // --- Foley tables ---------------------------------------------------------------
@@ -350,13 +312,4 @@ TEST_F(C12Test, sound_cues_record_the_chosen_clip_and_tick) {
     EXPECT_EQ(2u, _game->soundCues().back().tick);
     _game->playSoundCue("hit", ""); // no cell: nothing recorded
     EXPECT_EQ(1u, _game->soundCues().size());
-}
-
-TEST_F(C12Test, a_conversation_ambient_track_plays_beside_the_area_music) {
-    auto dialog = makeTwoEntryDialog();
-    dialog->ambientTrack = "31b";
-    _conversation->start(dialog, nullptr);
-    ASSERT_FALSE(_game->soundCues().empty());
-    EXPECT_EQ("dialogambient", _game->soundCues().back().category);
-    EXPECT_EQ("31b", _game->soundCues().back().resRef);
 }

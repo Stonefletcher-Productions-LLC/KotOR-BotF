@@ -25,7 +25,7 @@ class SceneNode;
 
 /**
  * Render interpolation between the last two simulation ticks
- * (design note render_interp).
+ * (eval/spec/render_interp.md).
  *
  * The simulation writes scene-node transforms inside Game::tick. The first
  * write a node receives in a tick records the transform it had before (the

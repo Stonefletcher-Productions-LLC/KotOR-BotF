@@ -20,6 +20,7 @@
 #include "types.h"
 
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -40,7 +41,7 @@ class Object;
 struct ServicesView;
 
 /**
- * K2 crafting and breakdown at the upgrade bench (design note k2_merge,
+ * K2 crafting and breakdown at the upgrade bench (eval/spec/k2_merge.md,
  * "Crafting"). K2 behaviour: K2's workbench makes items from components and
  * breaks items down into them; K2's lab station does the same with
  * chemicals. K1 has no lab station, so its workbench does both.
@@ -92,8 +93,15 @@ std::vector<Recipe> loadRecipes(resource::ITwoDAs &twoDas);
 } // namespace crafting
 
 /**
- * The bench's crafting operations for one crafter. Components and chemicals
- * are party-wide counts (saved as K2's party table fields).
+ * Co-op fork: the guest bench's crafting rules (docs/guest_workbench.md).
+ * Single player uses upstream's ItemCreationPanel and LabStationPanel
+ * (#449); this keeps their rules without a screen, for a guest's commands
+ * on the host: an item's material value is upstream's Item::componentValue
+ * or chemicalValue (ChangeItemCost applies), a breakdown yields that value
+ * times the unopposed Repair or Treat Injury rank / 20 (at most 1, at
+ * least 1 piece), and a recipe needs its skill rank. Components and
+ * chemicals are held as upstream holds them (Party::creatureCount): the
+ * party's for a party member, the creature's own otherwise.
  */
 class CraftingBench {
 public:
@@ -111,11 +119,15 @@ public:
     }
 
     /**
-     * Work for one holder instead of the party (co-op guests): its inventory is broken down
-     * from and made into, and the material counts are the given variables (the guest's own in
-     * Free Mode) rather than the party's. Both counts must outlive the bench.
+     * Work for one holder instead of the party (co-op Free Mode guests): its inventory is
+     * broken down from and made into, and the material is the counts \p materialHolder holds.
      */
-    void useHolder(std::shared_ptr<Object> inventory, int *components, int *chemicals);
+    void useHolder(std::shared_ptr<Object> inventory, std::shared_ptr<Creature> materialHolder);
+    /**
+     * Co-op client: the guest's screen works on stand-ins in \p inventory and
+     * shows the counts the host sent; nothing it does here is kept.
+     */
+    void useHolderView(std::shared_ptr<Object> inventory, int components, int chemicals);
     /** Back to the party's inventory and material (undoes useHolder). */
     void useParty();
 
@@ -139,9 +151,15 @@ private:
     Game &_game;
     ServicesView &_services;
     std::shared_ptr<Object> _holder;
-    int *_components {nullptr};
-    int *_chemicals {nullptr};
+    std::shared_ptr<Creature> _materialHolder;
     bool _hasHolder {false};
+    std::optional<std::pair<int, int>> _viewCounts; ///< useHolderView: components, chemicals
+
+    /// Whose counts the material is: the holder's, else the party leader's (the party's).
+    std::shared_ptr<Creature> materialHolder() const;
+    int materialCount(crafting::Material material) const;
+    /// An item's material value, as upstream's crafting screens give it.
+    int itemMaterialValue(const Item &item, crafting::Material material) const;
 
     /// The inventory items are taken from and made into.
     std::shared_ptr<Object> inventoryHolder() const;

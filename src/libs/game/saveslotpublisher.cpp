@@ -23,7 +23,6 @@
 #include <Windows.h>
 #endif
 
-#include "reone/resource/container/erf.h"
 #include "reone/resource/format/erfreader.h"
 #include "reone/resource/format/erfwriter.h"
 #include "reone/resource/format/gffreader.h"
@@ -42,7 +41,6 @@ namespace game {
 namespace {
 
 using resource::ErfReader;
-using resource::ErfResourceContainer;
 using resource::ErfWriter;
 using resource::Gff;
 using resource::GffReader;
@@ -51,14 +49,15 @@ using resource::ResourceId;
 using resource::SaveSlotDescriptor;
 using resource::SaveWorkingState;
 using resource::SaveWorkingStateCandidate;
-using resource::Storage;
+using resource::openErf;
 
 constexpr const char *kArchiveName = "SAVEGAME.sav";
 constexpr const char *kGlobalsName = "GLOBALVARS.res";
 constexpr const char *kPartyName = "PARTYTABLE.res";
 constexpr const char *kNfoName = "savenfo.res";
+constexpr const char *kPlayerInfoName = "pifo.ifo";
 constexpr const char *kScreenshotName = "Screen.tga";
-constexpr const char *kMarkerMagic = "REONE_SAVE_TXN_V1";
+constexpr const char *kMarkerMagic = "SAVE_TRANSACTION";
 
 enum class TransactionPhase {
     CandidateValidated = 1,
@@ -77,7 +76,7 @@ struct TransactionMarker {
 struct ExpectedSlot {
     std::map<std::string, ByteBuffer> files;
     std::set<ResourceId> outerIds;
-    ResourceId activeModule;
+    std::optional<ResourceId> activeModule;
     std::string moduleName;
     std::string areaName;
     resource::GameID gameId {resource::GameID::KotOR};
@@ -180,7 +179,7 @@ std::filesystem::path markerPath(const SaveSlotDescriptor &target) {
     std::ostringstream hash;
     hash << std::hex << fnv1a(name.data(), name.size());
     return target.directory.parent_path() /
-           (".reone-save-txn-" + hash.str() + ".marker");
+           (".save-transaction-" + hash.str() + ".marker");
 }
 
 bool isSafeSiblingName(const std::string &name) {
@@ -207,16 +206,14 @@ void validateDescriptor(const SaveSlotDescriptor &target) {
         throw std::invalid_argument("Save target must be one direct child directory");
     }
     auto parent = normalizedDirectory.parent_path();
-    if (!std::filesystem::is_directory(parent) ||
-        std::filesystem::is_symlink(parent)) {
+    if (!std::filesystem::is_directory(parent)) {
         throw std::invalid_argument(
-            "Save target parent must be an existing non-symlink directory");
+            "Save target parent must be a directory");
     }
     if (std::filesystem::exists(normalizedDirectory) &&
-        (!std::filesystem::is_directory(normalizedDirectory) ||
-         std::filesystem::is_symlink(normalizedDirectory))) {
+        (!std::filesystem::is_directory(normalizedDirectory))) {
         throw std::invalid_argument(
-            "Save target must be absent or an existing non-symlink directory");
+            "Save target must be absent or an existing directory");
     }
 }
 
@@ -271,9 +268,8 @@ size_t validateNestedModule(const ByteBuffer &bytes) {
             "Saved module must contain exactly module.ifo, one ARE and one GIT");
     }
 
-    ErfResourceContainer container {Storage(ByteBuffer(bytes))};
-    container.init();
-    auto ifo = container.findResourceData({"module", ResType::Ifo});
+    auto container = openErf(ByteBuffer(bytes));
+    auto ifo = container->findResourceData({"module", ResType::Ifo});
     auto areId = *std::find_if(ids.begin(), ids.end(), [](const ResourceId &id) {
         return id.type == ResType::Are;
     });
@@ -281,8 +277,8 @@ size_t validateNestedModule(const ByteBuffer &bytes) {
         return id.type == ResType::Git;
     });
     auto ifoGff = readGff(*ifo, "IFO V3.2");
-    auto areGff = readGff(*container.findResourceData(areId), "ARE V3.2");
-    auto gitGff = readGff(*container.findResourceData(gitId), "GIT V3.2");
+    auto areGff = readGff(*container->findResourceData(areId), "ARE V3.2");
+    auto gitGff = readGff(*container->findResourceData(gitId), "GIT V3.2");
     (void)resource::generated::parseIFO(*ifoGff);
     (void)resource::generated::parseARE(*areGff);
     (void)resource::generated::parseGIT(*gitGff);
@@ -334,7 +330,7 @@ void validatePassthrough(const std::map<std::string, ByteBuffer> &files) {
         (void)bytes;
         auto folded = lower(name);
         if (!isSafeSiblingName(name) || managed.count(folded) ||
-            folded.find(".reone-") != std::string::npos ||
+            folded.find(".save-") != std::string::npos ||
             !seen.insert(folded).second) {
             throw std::invalid_argument(
                 "Unsafe or managed loose passthrough filename: " + name);
@@ -368,14 +364,18 @@ void validateExpectedInput(const SaveSlotPackageInput &input) {
     if (!input.committedWorkingState) {
         throw std::invalid_argument("A committed save working state is required");
     }
-    if (input.currentModule.target.type != ResType::Sav ||
-        input.currentModule.archiveBytes.empty() || !input.currentModule.ifo ||
-        !input.currentModule.are || !input.currentModule.git) {
+    if (input.saveWide.moduleName.empty() || input.saveWide.areaName.empty()) {
+        throw std::invalid_argument("Save-wide active module is not named");
+    }
+    const auto &current = input.currentModule;
+    if (current &&
+        (current->target.type != ResType::Sav ||
+         current->archiveBytes.empty() || !current->ifo ||
+         !current->are || !current->git)) {
         throw std::invalid_argument("Current module snapshot is incomplete");
     }
-    if (input.saveWide.moduleName.empty() || input.saveWide.areaName.empty() ||
-        input.currentModule.target.resRef.value() !=
-            lower(input.saveWide.moduleName)) {
+    if (current &&
+        current->target.resRef.value() != lower(input.saveWide.moduleName)) {
         throw std::invalid_argument(
             "Save-wide active module does not match the current module artifact");
     }
@@ -384,30 +384,30 @@ void validateExpectedInput(const SaveSlotPackageInput &input) {
         throw std::invalid_argument(
             "Save-wide snapshot lacks inventory.res or repute.fac");
     }
-    validateNestedModule(input.currentModule.archiveBytes);
-    ErfResourceContainer currentArchive {
-        Storage(ByteBuffer(input.currentModule.archiveBytes))};
-    currentArchive.init();
-    auto archiveIfo = currentArchive.findResourceData({"module", ResType::Ifo});
-    auto archiveAre = currentArchive.findResourceData(
-        {input.saveWide.areaName, ResType::Are});
-    auto archiveGit = currentArchive.findResourceData(
-        {input.saveWide.areaName, ResType::Git});
-    if (!archiveIfo || !archiveAre || !archiveGit ||
-        *archiveIfo != input.currentModule.ifoBytes ||
-        *archiveAre != input.currentModule.areBytes ||
-        *archiveGit != input.currentModule.gitBytes ||
-        resource::GffWriter(
-            resource::GffFileFormat::v32("IFO "),
-            *input.currentModule.ifo).toBytes() != input.currentModule.ifoBytes ||
-        resource::GffWriter(
-            resource::GffFileFormat::v32("ARE "),
-            *input.currentModule.are).toBytes() != input.currentModule.areBytes ||
-        resource::GffWriter(
-            resource::GffFileFormat::v32("GIT "),
-            *input.currentModule.git).toBytes() != input.currentModule.gitBytes) {
-        throw std::invalid_argument(
-            "Current module semantic, encoded and nested archive forms disagree");
+    if (current) {
+        validateNestedModule(current->archiveBytes);
+        auto currentArchive = openErf(ByteBuffer(current->archiveBytes));
+        auto archiveIfo = currentArchive->findResourceData({"module", ResType::Ifo});
+        auto archiveAre = currentArchive->findResourceData(
+            {input.saveWide.areaName, ResType::Are});
+        auto archiveGit = currentArchive->findResourceData(
+            {input.saveWide.areaName, ResType::Git});
+        if (!archiveIfo || !archiveAre || !archiveGit ||
+            *archiveIfo != current->ifoBytes ||
+            *archiveAre != current->areBytes ||
+            *archiveGit != current->gitBytes ||
+            resource::GffWriter(
+                resource::GffFileFormat::v32("IFO "),
+                *current->ifo).toBytes() != current->ifoBytes ||
+            resource::GffWriter(
+                resource::GffFileFormat::v32("ARE "),
+                *current->are).toBytes() != current->areBytes ||
+            resource::GffWriter(
+                resource::GffFileFormat::v32("GIT "),
+                *current->git).toBytes() != current->gitBytes) {
+            throw std::invalid_argument(
+                "Current module semantic, encoded and nested archive forms disagree");
+        }
     }
     if (input.screenshot) {
         validateTga(*input.screenshot);
@@ -418,13 +418,18 @@ void validateExpectedInput(const SaveSlotPackageInput &input) {
         {kPartyName, {"partytable", ResType::Res}},
         {kNfoName, {"savenfo", ResType::Res}},
     };
-    for (const auto &[name, id] : loose) {
+    auto required = loose;
+    // A save without its module's state rebuilds the player from its own list.
+    if (!current) {
+        required.emplace(kPlayerInfoName, ResourceId("pifo", ResType::Ifo));
+    }
+    for (const auto &[name, id] : required) {
         auto found = input.saveWide.looseSlotResources.find(id);
         if (found == input.saveWide.looseSlotResources.end()) {
             throw std::invalid_argument("Save-wide snapshot lacks " + name);
         }
     }
-    if (input.saveWide.looseSlotResources.size() != loose.size()) {
+    if (input.saveWide.looseSlotResources.size() != required.size()) {
         throw std::invalid_argument(
             "Save-wide snapshot contains an unsupported loose managed resource");
     }
@@ -443,6 +448,10 @@ void validateExpectedInput(const SaveSlotPackageInput &input) {
             "Save metadata does not identify the active module");
     }
     (void)resource::parseNFO(*nfo);
+    if (!current && !nfo->findStruct("AUTOSAVEPARAMS")) {
+        throw std::invalid_argument(
+            "A save without its module's state lacks AUTOSAVEPARAMS");
+    }
 
     std::set<ResourceId> encodedIds;
     for (const auto &[id, bytes] : input.saveWide.looseSlotResources) {
@@ -475,6 +484,7 @@ void validateExpectedInput(const SaveSlotPackageInput &input) {
         if (id == ResourceId("globalvars", ResType::Res)) signature = "GVT ";
         else if (id == ResourceId("partytable", ResType::Res)) signature = "PT  ";
         else if (id == ResourceId("savenfo", ResType::Res)) signature = "NFO ";
+        else if (id == ResourceId("pifo", ResType::Ifo)) signature = "IFO ";
         else if (id == ResourceId("inventory", ResType::Res)) signature = "INV ";
         else if (id == ResourceId("repute", ResType::Fac)) signature = "FAC ";
         else if (id.type == ResType::Utc) signature = "UTC ";
@@ -519,12 +529,23 @@ void validateExpectedInput(const SaveSlotPackageInput &input) {
         pcExpected) {
         throw std::invalid_argument("PARTYTABLE and pc.utc topology disagree");
     }
-    auto players = input.currentModule.ifo->getList("Mod_PlayerList");
-    if (players.size() != 1 ||
-        players.front()->getUint("ObjectId", UINT32_MAX) == UINT32_MAX ||
-        players.front()->getBool("Mod_IsPrimaryPlr") != (controlled == -1)) {
-        throw std::invalid_argument(
-            "Current module player topology disagrees with PARTYTABLE");
+    // The single player is the primary one, whichever creature it controls.
+    // A save of the template world lists it in the player info instead.
+    if (current) {
+        auto players = current->ifo->getList("Mod_PlayerList");
+        if (players.size() != 1 ||
+            players.front()->getUint("ObjectId", UINT32_MAX) == UINT32_MAX ||
+            !players.front()->getBool("Mod_IsPrimaryPlr")) {
+            throw std::invalid_argument(
+                "The current module's player list is not a single primary player");
+        }
+    } else {
+        auto playerInfo = readGff(
+            input.saveWide.looseSlotResources.at({"pifo", ResType::Ifo}), "IFO V3.2");
+        auto listedPlayers = playerInfo->getList("Mod_PlayerList");
+        if (listedPlayers.size() != 1 || !listedPlayers.front()->getBool("Mod_IsPrimaryPlr")) {
+            throw std::invalid_argument("The player info is not a single primary player");
+        }
     }
     if (input.saveWide.gameId == resource::GameID::TSL) {
         auto availablePuppets = party->getList("PT_AVAIL_PUPS");
@@ -550,10 +571,10 @@ void validateExpectedInput(const SaveSlotPackageInput &input) {
     auto factionCount = factions->getList("FactionList").size();
     std::set<std::pair<uint32_t, uint32_t>> pairs;
     for (const auto &entry : factions->getList("RepList")) {
-        auto target = entry->getUint("FactionID1", UINT32_MAX);
-        auto source = entry->getUint("FactionID2", UINT32_MAX);
-        if (target >= factionCount || source == 0 || source >= factionCount ||
-            !pairs.emplace(target, source).second) {
+        auto source = entry->getUint("FactionID1", UINT32_MAX);
+        auto target = entry->getUint("FactionID2", UINT32_MAX);
+        if (source >= factionCount || target == 0 || target >= factionCount ||
+            !pairs.emplace(source, target).second) {
             throw std::invalid_argument("FAC contains an invalid reputation reference");
         }
     }
@@ -574,13 +595,16 @@ void validateExpectedInput(const SaveSlotPackageInput &input) {
 ExpectedSlot compose(const SaveSlotPackageInput &input) {
     auto candidate = SaveWorkingStateCandidate::fromCommitted(
         input.committedWorkingState);
-    candidate.replaceModule(
-        input.currentModule.target,
-        input.currentModule.archiveBytes,
-        ResourceId(input.currentModule.target.resRef, ResType::Rsv));
+    const auto &current = input.currentModule;
+    if (current) {
+        candidate.replaceModule(
+            current->target,
+            current->archiveBytes,
+            ResourceId(current->target.resRef, ResType::Rsv));
+    }
     input.saveWide.applyTo(candidate);
 
-    auto validation = candidate.validate([&input](
+    auto validation = candidate.validate([&input, &current](
         const SaveWorkingStateCandidate &value,
         resource::SaveWorkingStateCandidateValidation &result) {
         if (!value.contains({"inventory", ResType::Res})) {
@@ -589,11 +613,10 @@ ExpectedSlot compose(const SaveSlotPackageInput &input) {
         if (!value.contains({"repute", ResType::Fac})) {
             result.addError("Missing repute.fac");
         }
-        if (!value.contains(input.currentModule.target)) {
+        if (current && !value.contains(current->target)) {
             result.addError("Missing active saved module");
         }
-        if (value.contains(
-                {input.currentModule.target.resRef, ResType::Rsv})) {
+        if (current && value.contains({current->target.resRef, ResType::Rsv})) {
             result.addError("Matching active module .rsv was not tombstoned");
         }
         for (const auto &id : {
@@ -634,6 +657,11 @@ ExpectedSlot compose(const SaveSlotPackageInput &input) {
     expected.files.emplace(
         kNfoName,
         input.saveWide.looseSlotResources.at({"savenfo", ResType::Res}));
+    if (!current) {
+        expected.files.emplace(
+            kPlayerInfoName,
+            input.saveWide.looseSlotResources.at({"pifo", ResType::Ifo}));
+    }
     if (input.screenshot) {
         expected.files.emplace(kScreenshotName, *input.screenshot);
     }
@@ -641,7 +669,9 @@ ExpectedSlot compose(const SaveSlotPackageInput &input) {
         input.loosePassthrough.begin(), input.loosePassthrough.end());
     auto finalIds = candidate.deterministicResourceIds();
     expected.outerIds = std::set<ResourceId>(finalIds.begin(), finalIds.end());
-    expected.activeModule = input.currentModule.target;
+    if (current) {
+        expected.activeModule = current->target;
+    }
     expected.moduleName = input.saveWide.moduleName;
     expected.areaName = input.saveWide.areaName;
     expected.gameId = input.saveWide.gameId;
@@ -691,7 +721,7 @@ ValidatedSlot validateSlot(
             nestedModules += validateNestedModule(state->find(id)->data);
         }
     }
-    if (nestedModules == 0) {
+    if (nestedModules == 0 && !nfo->findStruct("AUTOSAVEPARAMS")) {
         throw std::runtime_error("Published outer archive contains no saved module");
     }
 
@@ -709,22 +739,27 @@ ValidatedSlot validateSlot(
         if (actual != expected->outerIds) {
             throw std::runtime_error("Published outer archive identity set differs");
         }
-        if (!state->contains(expected->activeModule) ||
-            state->contains(
-                {expected->activeModule.resRef, ResType::Rsv})) {
-            throw std::runtime_error("Published active module topology is invalid");
-        }
         if (lower(nfo->getString("LASTMODULE")) != lower(expected->moduleName)) {
             throw std::runtime_error("Published metadata cross-link is invalid");
         }
-        auto active = state->find(expected->activeModule);
-        ErfResourceContainer module {Storage(ByteBuffer(active->data))};
-        module.init();
-        auto ifoBytes = module.findResourceData({"module", ResType::Ifo});
+        auto screenshot = std::filesystem::exists(directory / kScreenshotName);
+        if (screenshot != expected->screenshotPresent) {
+            throw std::runtime_error("Published screenshot presence is wrong");
+        }
+    }
+    if (expected && expected->activeModule) {
+        const auto &activeModule = *expected->activeModule;
+        if (!state->contains(activeModule) ||
+            state->contains({activeModule.resRef, ResType::Rsv})) {
+            throw std::runtime_error("Published active module topology is invalid");
+        }
+        auto active = state->find(activeModule);
+        auto module = openErf(ByteBuffer(active->data));
+        auto ifoBytes = module->findResourceData({"module", ResType::Ifo});
         auto ifo = readGff(*ifoBytes, "IFO V3.2");
         ResourceId areId;
         ResourceId gitId;
-        for (const auto &id : module.resourceIds()) {
+        for (const auto &id : module->resourceIds()) {
             if (id.type == ResType::Are) areId = id;
             if (id.type == ResType::Git) gitId = id;
         }
@@ -733,8 +768,8 @@ ValidatedSlot validateSlot(
             throw std::runtime_error(
                 "Published active ARE/GIT identity is inconsistent");
         }
-        auto are = readGff(*module.findResourceData(areId), "ARE V3.2");
-        auto git = readGff(*module.findResourceData(gitId), "GIT V3.2");
+        auto are = readGff(*module->findResourceData(areId), "ARE V3.2");
+        auto git = readGff(*module->findResourceData(gitId), "GIT V3.2");
         (void)resource::generated::parseIFO(*ifo);
         (void)resource::generated::parseARE(*are);
         (void)resource::generated::parseGIT(*git);
@@ -790,9 +825,10 @@ ValidatedSlot validateSlot(
             !ordinaryIds.insert(areaObjectId).second) {
             throw std::runtime_error("Published active area has an invalid world ID");
         }
-        static const std::array<const char *, 9> lists {
+        static const std::array<const char *, 10> lists {
             "Creature List", "Door List", "Placeable List", "TriggerList",
-            "Encounter List", "StoreList", "WaypointList", "SoundList", "List"};
+            "Encounter List", "StoreList", "WaypointList", "SoundList", "List",
+            "AreaEffectList"};
         for (const char *label : lists) {
             for (const auto &record : git->getList(label)) {
                 addOrdinaryId(record, "GIT object");
@@ -820,9 +856,9 @@ ValidatedSlot validateSlot(
             throw std::runtime_error(
                 "Published Mod_NextObjId0 does not advance beyond ordinary object IDs");
         }
-        auto screenshot = std::filesystem::exists(directory / kScreenshotName);
-        if (screenshot != expected->screenshotPresent) {
-            throw std::runtime_error("Published screenshot presence is wrong");
+        if (!reservedPartyIds.empty() && ifo->getUint("Mod_NextCharId0") >= *reservedPartyIds.begin()) {
+            throw std::runtime_error(
+                "Published Mod_NextCharId0 does not descend below reserved party IDs");
         }
     }
     return {std::move(state), nestedModules};
@@ -836,7 +872,7 @@ SaveSlotManifest makeManifest(
     }
     manifest.outerResourceCount = expected.outerIds.size();
     manifest.nestedModuleCount = nestedModules;
-    manifest.activeModule = expected.activeModule;
+    manifest.activeModule = expected.activeModule.value_or(ResourceId());
     manifest.gameId = expected.gameId;
     manifest.screenshotPresent = expected.screenshotPresent;
     return manifest;
@@ -910,8 +946,8 @@ TransactionMarker readMarker(const std::filesystem::path &path) {
         (!marker.backupName.empty() && !isSafeSiblingName(marker.backupName))) {
         throw std::runtime_error("Unsafe path in save transaction marker");
     }
-    auto candidatePrefix = "." + marker.targetName + ".reone-tmp-";
-    auto backupPrefix = "." + marker.targetName + ".reone-bak-";
+    auto candidatePrefix = "." + marker.targetName + ".save-staging-";
+    auto backupPrefix = "." + marker.targetName + ".save-backup-";
     if (marker.candidateName.rfind(candidatePrefix, 0) != 0) {
         throw std::runtime_error("Candidate path is not bound to marker target");
     }
@@ -1140,8 +1176,8 @@ SaveSlotPublishResult SaveSlotPublisher::publish(
         auto parent = input.target.directory.parent_path();
         auto suffix = uniqueSuffix();
         auto targetName = input.target.directory.filename().string();
-        candidatePath = parent / ("." + targetName + ".reone-tmp-" + suffix);
-        backupPath = parent / ("." + targetName + ".reone-bak-" + suffix);
+        candidatePath = parent / ("." + targetName + ".save-staging-" + suffix);
+        backupPath = parent / ("." + targetName + ".save-backup-" + suffix);
         if (std::filesystem::exists(candidatePath) ||
             std::filesystem::exists(backupPath) ||
             !std::filesystem::create_directory(candidatePath)) {
@@ -1241,10 +1277,12 @@ SaveSlotPublishResult SaveSlotPublisher::publish(
 
         // The returned state above was constructed from the durable target.
         // Representative reads ensure it is usable before old bytes disappear.
-        auto active = published.state->find(expected.activeModule);
+        // A save without its module's state has no active module to read.
+        const bool activeReadable =
+            !expected.activeModule || published.state->find(*expected.activeModule);
         auto inventory = published.state->find({"inventory", ResType::Res});
         auto repute = published.state->find({"repute", ResType::Fac});
-        if (!active || !inventory || !repute) {
+        if (!activeReadable || !inventory || !repute) {
             auto recovered = recoverInternal(input.target);
             (void)recovered;
             return failure(

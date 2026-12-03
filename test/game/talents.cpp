@@ -16,7 +16,7 @@
  */
 
 // Routines batch 1: talents, spell events, AI and scene routines.
-// Behaviour notes: design note routines_batch1.
+// Behaviour notes: eval/spec/routines_batch1.md.
 
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
@@ -25,6 +25,7 @@
 #include "../fixtures/game.h"
 
 #include "reone/game/action/movetoobject.h"
+#include "reone/game/castspell.h"
 #include "reone/game/d20/feat.h"
 #include "reone/game/d20/spell.h"
 #include "reone/game/effect.h"
@@ -32,6 +33,7 @@
 #include "reone/game/game.h"
 #include "reone/game/object/creature.h"
 #include "reone/game/party.h"
+#include "reone/game/savedruntime.h"
 #include "reone/game/script/routines.h"
 #include "reone/game/talent.h"
 #include "reone/game/talents.h"
@@ -380,9 +382,11 @@ TEST(TalentRoutines, creature_talent_best_random_and_has_talent) {
         EXPECT_EQ(kFeatPowerAttack, harness.call("GetIdFromTalent", {melee}).intValue);
         EXPECT_EQ(1, harness.callAs(npc, "GetCreatureHasTalent", {melee}).intValue);
 
+        // Upstream (Creature::selectTalent): a power is a talent only through a
+        // Force-using class, so this classless NPC's known power is none (was:
+        // any known spell).
         auto debilitate = harness.callAs(npc, "GetCreatureTalentRandom", {Variable::ofInt(0xf2ff)});
-        EXPECT_EQ(kForcePowerStun, harness.call("GetIdFromTalent", {debilitate}).intValue);
-        EXPECT_EQ(0, harness.call("GetTypeFromTalent", {debilitate}).intValue);
+        EXPECT_EQ(0, harness.call("GetIsTalentValid", {debilitate}).intValue);
 
         auto none = harness.callAs(npc, "GetCreatureTalentBest", {Variable::ofInt(0x8000), Variable::ofInt(20)});
         EXPECT_EQ(0, harness.call("GetIsTalentValid", {none}).intValue);
@@ -409,35 +413,35 @@ TEST(TalentRoutines, tsl_best_honours_exclusion_parameters) {
 }
 
 // Spell events.
+// Upstream names the event by its number (SavedSignalEventType::SpellCastAt).
 TEST(SpellEvents, spell_cast_at_event_carries_caster_spell_and_harm) {
     RoutineHarness harness(GameID::KotOR);
     auto caster = harness.game().newCreature();
     auto event = harness.call("EventSpellCastAt", {Variable::ofObject(caster->id()), Variable::ofInt(kForcePowerStun), Variable::ofInt(1)});
     auto payload = std::static_pointer_cast<Event>(event.engineType);
     ASSERT_TRUE(payload);
-    EXPECT_EQ(EventKind::SpellCastAt, payload->kind());
+    EXPECT_EQ(static_cast<int>(SavedSignalEventType::SpellCastAt), payload->number());
     EXPECT_EQ(std::vector<uint32_t> {caster->id()}, payload->objects());
     EXPECT_EQ((std::vector<int32_t> {kForcePowerStun, 1}), payload->integers());
 }
 
+// Upstream reads the last spell cast at the caller from the object itself
+// (Object::setLastSpellCast, set as a spell-cast-at event is handled) and the
+// impact's target from its spell script context, not from script arguments.
 TEST(SpellEvents, spell_cast_at_queries_read_the_event_arguments) {
     RoutineHarness harness(GameID::KotOR);
     auto caster = harness.game().newCreature();
     auto target = harness.game().newCreature();
-    std::vector<Argument> eventArgs {
-        {ArgKind::LastSpellCaster, Variable::ofObject(caster->id())},
-        {ArgKind::LastSpell, Variable::ofInt(kForcePowerStun)},
-        {ArgKind::LastSpellHarmful, Variable::ofInt(1)}};
-
-    EXPECT_EQ(caster->id(), harness.callAs(target, "GetLastSpellCaster", {}, eventArgs).objectId);
-    EXPECT_EQ(kForcePowerStun, harness.callAs(target, "GetLastSpell", {}, eventArgs).intValue);
-    EXPECT_EQ(1, harness.callAs(target, "GetLastSpellHarmful", {}, eventArgs).intValue);
-
     EXPECT_EQ(kObjectInvalid, harness.callAs(target, "GetLastSpellCaster", {}).objectId);
     EXPECT_EQ(0, harness.callAs(target, "GetLastSpellHarmful", {}).intValue);
 
-    std::vector<Argument> impactArgs {{ArgKind::SpellTargetObject, Variable::ofObject(target->id())}};
-    EXPECT_EQ(target->id(), harness.callAs(caster, "GetSpellTargetObject", {}, impactArgs).objectId);
+    target->setLastSpellCast(caster->id(), kForcePowerStun, 1);
+    EXPECT_EQ(caster->id(), harness.callAs(target, "GetLastSpellCaster", {}).objectId);
+    EXPECT_EQ(kForcePowerStun, harness.callAs(target, "GetLastSpell", {}).intValue);
+    EXPECT_EQ(1, harness.callAs(target, "GetLastSpellHarmful", {}).intValue);
+
+    caster->spellScriptContext().setImpact(SpellCastContext {}, target, nullptr, std::nullopt);
+    EXPECT_EQ(target->id(), harness.callAs(caster, "GetSpellTargetObject", {}).objectId);
 }
 
 TEST(SpellEvents, attempted_spell_target_lasts_until_combat_is_cancelled) {
@@ -446,7 +450,9 @@ TEST(SpellEvents, attempted_spell_target_lasts_until_combat_is_cancelled) {
     auto target = harness.game().newCreature();
     EXPECT_EQ(kObjectInvalid, harness.callAs(caster, "GetAttemptedSpellTarget", {}).objectId);
 
-    caster->setAttemptedSpellTarget(target);
+    caster->setAttemptedSpellTarget(target->id());
+    // Upstream's GetSpellTarget reads the target of the cast under way.
+    caster->spellScriptContext().setActiveTarget(target);
     EXPECT_EQ(target->id(), harness.callAs(caster, "GetAttemptedSpellTarget", {}).objectId);
     EXPECT_EQ(target->id(), harness.call("GetSpellTarget", {Variable::ofObject(caster->id())}).objectId);
 
@@ -455,22 +461,22 @@ TEST(SpellEvents, attempted_spell_target_lasts_until_combat_is_cancelled) {
     EXPECT_EQ(kObjectInvalid, harness.call("GetSpellTarget", {Variable::ofObject(caster->id())}).objectId);
 }
 
+// Upstream: a spell round leaves its power as the last used when the round
+// finishes (Creature::finishCombatRound), leaving combat forgets it, and no
+// power records an outcome, so GetWasForcePowerSuccessful answers -1 for any
+// creature (was: ours recorded the use and its success).
 TEST(SpellEvents, last_force_power_and_success) {
     RoutineHarness harness(GameID::KotOR);
     auto caster = harness.game().newCreature();
     EXPECT_EQ(-1, harness.callAs(caster, "GetLastForcePowerUsed", {}).intValue);
-    EXPECT_EQ(0, harness.callAs(caster, "GetWasForcePowerSuccessful", {}).intValue);
+    EXPECT_EQ(-1, harness.callAs(caster, "GetWasForcePowerSuccessful", {}).intValue);
 
-    caster->recordForcePowerUsed(static_cast<SpellType>(kForcePowerStun));
-    EXPECT_EQ(kForcePowerStun, harness.callAs(caster, "GetLastForcePowerUsed", {}).intValue);
-    EXPECT_EQ(1, harness.callAs(caster, "GetWasForcePowerSuccessful", {}).intValue);
-    EXPECT_EQ(ActionType::CastSpell, caster->getLastAttackAction());
-
-    caster->setLastForcePowerFailed();
-    EXPECT_EQ(0, harness.callAs(caster, "GetWasForcePowerSuccessful", {}).intValue);
-
-    caster->cancelCombat();
+    // Leaving combat (upstream: with a module, whose rounds it ends) forgets it.
+    TestGameModule::setActiveModuleArea(harness.game(), harness.game().newArea());
+    caster->setCombatState(true);
+    caster->setCombatState(false);
     EXPECT_EQ(-1, harness.callAs(caster, "GetLastForcePowerUsed", {}).intValue);
+    EXPECT_EQ(-1, harness.callAs(caster, "GetWasForcePowerSuccessful", {}).intValue);
 }
 
 namespace {
@@ -478,7 +484,11 @@ namespace {
 class SpellTaggedEffect : public Effect {
 public:
     SpellTaggedEffect() : Effect(EffectType::Haste) {}
-    void applyTo(Object &) override {}
+
+    // Upstream's base Effect rejects itself; this one stays on its object.
+    EffectApplicationResult onApply(Object &, EffectInstance &) override {
+        return EffectApplicationResult::Retained;
+    }
 };
 
 } // namespace
@@ -503,19 +513,20 @@ TEST(AiEvents, party_ai_style) {
     EXPECT_EQ(2, harness.call("GetPartyAIStyle", {}).intValue);
 }
 
+// Upstream sets the blocking and found-enemy creatures only from a walk that
+// bumps into one (Creature::bumpIntoCreature; C10GiveUp covers that walk), so
+// only the defaults are read here.
 TEST(AiEvents, blocking_and_found_enemy_default_invalid) {
     RoutineHarness harness(GameID::KotOR);
     auto walker = harness.game().newCreature();
-    auto blocker = harness.game().newCreature();
-    EXPECT_EQ(kObjectInvalid, harness.callAs(walker, "GetBlockingCreature", {}).objectId);
-    EXPECT_EQ(kObjectInvalid, harness.callAs(walker, "GetFoundEnemyCreature", {}).objectId);
-
-    walker->setBlockingCreature(blocker);
-    walker->setFoundEnemyCreature(blocker);
-    EXPECT_EQ(blocker->id(), harness.callAs(walker, "GetBlockingCreature", {}).objectId);
-    EXPECT_EQ(blocker->id(), harness.callAs(walker, "GetFoundEnemyCreature", {}).objectId);
+    EXPECT_EQ(kObjectInvalid, harness.callAs(walker, "GetBlockingCreature", {Variable::ofObject(walker->id())}).objectId);
+    EXPECT_EQ(kObjectInvalid, harness.callAs(walker, "GetFoundEnemyCreature", {Variable::ofObject(walker->id())}).objectId);
+    EXPECT_EQ(kObjectInvalid, walker->blockingCreature());
+    EXPECT_EQ(kObjectInvalid, walker->foundEnemyCreature());
 }
 
+// Upstream records the target as the walk plans its path (Creature::navigateTo),
+// not as the move is queued; that walk is C10GiveUp.a_walk_to_an_object_records_its_attempted_movement_target.
 TEST(AiEvents, attempted_movement_target) {
     RoutineHarness harness(GameID::KotOR);
     auto walker = harness.game().newCreature();
@@ -523,7 +534,7 @@ TEST(AiEvents, attempted_movement_target) {
     EXPECT_EQ(kObjectInvalid, harness.callAs(walker, "GetAttemptedMovementTarget", {}).objectId);
 
     walker->addAction(harness.game().newAction<MoveToObjectAction>(destination, true, 1.0f));
-    EXPECT_EQ(destination->id(), harness.callAs(walker, "GetAttemptedMovementTarget", {}).objectId);
+    EXPECT_EQ(kObjectInvalid, harness.callAs(walker, "GetAttemptedMovementTarget", {}).objectId);
 }
 
 TEST(AiEvents, total_damage_dealt_starts_at_zero) {
@@ -536,8 +547,10 @@ TEST(AiEvents, total_damage_dealt_starts_at_zero) {
 TEST(SceneRoutines, pause_game) {
     RoutineHarness harness(GameID::KotOR);
     harness.call("PauseGame", {Variable::ofInt(1)});
+    TestGameModule::applyPauseRequest(harness.game());
     EXPECT_TRUE(harness.game().isPaused());
     harness.call("PauseGame", {Variable::ofInt(0)});
+    TestGameModule::applyPauseRequest(harness.game());
     EXPECT_FALSE(harness.game().isPaused());
 }
 
@@ -555,12 +568,7 @@ TEST(SceneRoutines, good_evil_value) {
     EXPECT_EQ(-1, harness.call("GetGoodEvilValue", {Variable::ofObject(kObjectInvalid)}).intValue);
 }
 
-TEST(SceneRoutines, aur_post_string_reaches_the_console) {
-    RoutineHarness harness(GameID::KotOR);
-    harness.call("AurPostString", {Variable::ofString("hello"), Variable::ofInt(0), Variable::ofInt(15), Variable::ofFloat(2.0f)});
-    ASSERT_FALSE(harness.console().lines.empty());
-    EXPECT_THAT(harness.console().lines.back(), HasSubstr("hello"));
-}
+// T4: retired SceneRoutines.aur_post_string_reaches_the_console: upstream implements AurPostString as a no-op on purpose (main.cpp: reads its arguments, posts nothing), so there is no console line to read
 
 TEST(SceneRoutines, begin_conversation_without_a_dialog_returns_false) {
     RoutineHarness harness(GameID::KotOR);

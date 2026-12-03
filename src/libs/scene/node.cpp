@@ -48,6 +48,7 @@ void SceneNode::computeAbsoluteTransforms() {
     } else {
         _absTransform = _localTransform;
     }
+    _absTransform[3] += glm::vec4(_worldOffset, 0.0f);
     _absTransformInv = glm::inverse(_absTransform);
 
     for (auto &child : _children) {
@@ -133,6 +134,18 @@ void SceneNode::setLocalTransform(glm::mat4 transform) {
     }
     interp::onWrite(*this, _localTransform);
     _localTransform = std::move(transform);
+    computeAbsoluteTransforms();
+}
+
+void SceneNode::setLocalTransformDeferred(glm::mat4 transform) {
+    // Ours: a deferred write is a simulation write too; render interpolation
+    // keeps the transform it replaces.
+    interp::onWrite(*this, _localTransform);
+    _localTransform = std::move(transform);
+}
+
+void SceneNode::setWorldOffset(glm::vec3 offset) {
+    _worldOffset = std::move(offset);
     computeAbsoluteTransforms();
 }
 

@@ -18,6 +18,8 @@
 #pragma once
 
 #include <map>
+#include <optional>
+#include <utility>
 #include <memory>
 
 #include "../types.h"
@@ -27,7 +29,7 @@ namespace reone {
 namespace game {
 
 class Item;
-class Spell;
+struct Spell;
 struct GameServices;
 
 class ItemAttributes {
@@ -52,6 +54,9 @@ public:
         Attacking
     };
     const ItemSpells &spells(Kind kind) const;
+
+    /** The kind of use an item's Activate Item power has, and its spell; none for an item without one. */
+    static std::optional<std::pair<Kind, std::shared_ptr<Spell>>> classify(const Item &item, GameServices &game);
 
     /** own and, when given, shared in one list (still ordered by item id). */
     static ItemSpells merge(const ItemSpells &own, const ItemSpells *shared);

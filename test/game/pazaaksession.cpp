@@ -26,7 +26,7 @@ PazaakSession makeSession(
     int maximumWager = 0,
     int credits = 0,
     PazaakSession::HandSelector playerSelector = firstFour,
-    std::vector<PazaakCollectionCard> collection = PazaakSession::temporaryK1TestCollection(),
+    std::vector<PazaakCollectionCard> collection = PazaakSession::makeDebugCollection(false),
     PazaakSession::HandSelector opponentSelector = firstFour,
     PazaakSession::MainDeckFactory mainDeckFactory = []() {
         return MainDeck::standardOrdered();
@@ -39,7 +39,7 @@ PazaakSession makeSession(
     params.playerName = "Player";
     params.opponentName = "Opponent";
     params.collection = std::move(collection);
-    params.opponentSideDeck = PazaakSession::temporaryK1OpponentSideDeck();
+    params.opponentSideDeck = PazaakSession::makeDebugOpponentSideDeck(false);
     return PazaakSession(
         std::move(params),
         std::move(playerSelector),
@@ -241,13 +241,11 @@ TEST(PazaakFlowBoard, ForfeitCompletesSemanticallyOnce) {
     chooseTen(session);
     ASSERT_TRUE(session.confirmSetup());
 
-    EXPECT_TRUE(session.requestForfeit());
-    EXPECT_TRUE(session.boardProjection().forfeitRequested);
-    EXPECT_TRUE(session.confirmForfeit());
+    EXPECT_TRUE(session.forfeit());
     ASSERT_TRUE(session.completedResult().has_value());
     EXPECT_EQ(PazaakCompletedResult::PlayerForfeited, *session.completedResult());
-    EXPECT_FALSE(session.confirmForfeit());
-    EXPECT_FALSE(session.requestForfeit());
+    EXPECT_FALSE(session.presentationPending());
+    EXPECT_FALSE(session.forfeit());
 }
 
 TEST(PazaakFlowBoard, ParticipantTwoCanStartAndEventsDrawExactlyOneCardAtATime) {
@@ -255,7 +253,7 @@ TEST(PazaakFlowBoard, ParticipantTwoCanStartAndEventsDrawExactlyOneCardAtATime) 
         0,
         0,
         firstFour,
-        PazaakSession::temporaryK1TestCollection(),
+        PazaakSession::makeDebugCollection(false),
         firstFour,
         []() { return makeMainDeck({8, 9}); },
         [](size_t) { return Participant::Two; }));
@@ -289,7 +287,7 @@ TEST(PazaakFlowBoard, AutoStandAtTwentyQueuesEachPlacementAndTurnOnce) {
         0,
         0,
         firstFour,
-        PazaakSession::temporaryK1TestCollection(),
+        PazaakSession::makeDebugCollection(false),
         firstFour,
         []() { return makeMainDeck({10, 1, 10}); }));
     chooseTen(session);
@@ -373,7 +371,7 @@ TEST(PazaakFlowBoard, SetCompletionAutoAdvancesAfterReadableIntervalAndPreserves
         0,
         0,
         firstFour,
-        PazaakSession::temporaryK1TestCollection(),
+        PazaakSession::makeDebugCollection(false),
         firstFour,
         []() { return makeMainDeck({10, 9}); },
         [](size_t) { return Participant::One; }));
@@ -409,7 +407,7 @@ TEST(PazaakFlowBoard, TiedSetAutoTransitionsWithoutPipOrInventedCue) {
         0,
         0,
         firstFour,
-        PazaakSession::temporaryK1TestCollection(),
+        PazaakSession::makeDebugCollection(false),
         firstFour,
         []() { return makeMainDeck({10, 10}); }));
     chooseTen(session);
@@ -444,7 +442,7 @@ TEST(PazaakFlowBoard, CompletedSetRejectsCommandsWithCompleteStateEquality) {
         0,
         0,
         firstFour,
-        PazaakSession::temporaryK1TestCollection(),
+        PazaakSession::makeDebugCollection(false),
         firstFour,
         []() { return makeMainDeck({10, 9}); }));
     chooseTen(session);
@@ -460,7 +458,7 @@ TEST(PazaakFlowBoard, CompletedSetRejectsCommandsWithCompleteStateEquality) {
     EXPECT_EQ(ActionError::SetComplete, session.standPlayer());
     EXPECT_EQ(ActionError::SetComplete, session.playPlayerHandCard(0));
     EXPECT_FALSE(session.selectPlayerCardSign(0, CardSign::Negative));
-    EXPECT_FALSE(session.requestForfeit());
+    EXPECT_FALSE(session.forfeit());
     EXPECT_EQ(before, *session.match());
     EXPECT_EQ(projectionBefore, session.boardProjection());
 }
@@ -469,8 +467,7 @@ TEST(PazaakFlowBoard, ForfeitMakesEveryMutationTerminalAndStatePreserving) {
     PazaakSession session(makeSession());
     chooseTen(session);
     ASSERT_TRUE(session.confirmSetup());
-    ASSERT_TRUE(session.requestForfeit());
-    ASSERT_TRUE(session.confirmForfeit());
+    ASSERT_TRUE(session.forfeit());
 
     MatchState before(*session.match());
     PazaakBoardProjection projectionBefore(session.boardProjection());
@@ -484,9 +481,7 @@ TEST(PazaakFlowBoard, ForfeitMakesEveryMutationTerminalAndStatePreserving) {
         session.applyOpponentCommand(DrawCommand {Participant::Two}));
     EXPECT_EQ(PazaakOpponentEvent::None, session.advanceOpponentEvent());
     EXPECT_FALSE(session.selectPlayerCardSign(0, CardSign::Negative));
-    EXPECT_FALSE(session.requestForfeit());
-    EXPECT_FALSE(session.cancelForfeitRequest());
-    EXPECT_FALSE(session.confirmForfeit());
+    EXPECT_FALSE(session.forfeit());
     EXPECT_EQ(before, *session.match());
     EXPECT_EQ(projectionBefore, session.boardProjection());
     EXPECT_EQ(resultBefore, session.completedResult());
@@ -561,7 +556,7 @@ TEST(PazaakOpponentPolicy, ResultPresentationBlocksPolicyAndAdvancesOnlyAfterDur
         0,
         0,
         firstFour,
-        PazaakSession::temporaryK1TestCollection(),
+        PazaakSession::makeDebugCollection(false),
         firstFour,
         []() { return makeMainDeck({10, 9, 2}); }));
     chooseTen(session);
@@ -625,8 +620,8 @@ TEST(PazaakOpponentPolicy, DeterministicPolicyTerminatesACompleteMatch) {
 TEST(PazaakFlowBoard, CompletedRulesMatchProducesSemanticPlayerWin) {
     auto setNumber = std::make_shared<int>(0);
     PazaakSessionParams params;
-    params.collection = PazaakSession::temporaryK1TestCollection();
-    params.opponentSideDeck = PazaakSession::temporaryK1OpponentSideDeck();
+    params.collection = PazaakSession::makeDebugCollection(false);
+    params.opponentSideDeck = PazaakSession::makeDebugOpponentSideDeck(false);
     PazaakSession session(
         std::move(params),
         firstFour,

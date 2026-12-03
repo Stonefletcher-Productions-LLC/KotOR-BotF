@@ -28,6 +28,8 @@ namespace reone {
 namespace game {
 
 class Action;
+class Creature;
+class Game;
 class Object;
 
 /**
@@ -44,8 +46,12 @@ net::QueueKind kindForActionType(ActionType type);
 /** The slot one action shows. */
 net::QueueEntry entryFor(const Action &action);
 
-/** The first kMaxQueueEntries actions of an object's queue, as HUD slots. */
-std::vector<net::QueueEntry> entriesOf(const Object &object);
+/**
+ * The creature's combat queue as the host's HUD shows it (upstream's model:
+ * the round action under way, then the round dispatcher's pending entries),
+ * at most kMaxQueueEntries slots.
+ */
+std::vector<net::QueueEntry> entriesOf(const Game &game, const Creature &creature);
 
 } // namespace combatqueue
 

@@ -17,11 +17,14 @@
 
 #pragma once
 
+#include <set>
+
 #include "reone/gui/control/button.h"
 #include "reone/gui/control/label.h"
 #include "reone/gui/control/listbox.h"
 
 #include "../../d20/attributes.h"
+#include "../../d20/skills.h"
 #include "../../gui.h"
 
 namespace reone {
@@ -40,6 +43,8 @@ class CreatureClass;
 
 class CharacterGeneration;
 
+inline const LevellingCreature kNewCharacterLevelling {true, false, kObjectTagPlayer};
+
 class CharGenSkills : public GameGUI {
 public:
     CharGenSkills(
@@ -53,11 +58,15 @@ public:
 
     void reset(bool newGame);
 
-    /** The Recommended button. */
-    void applyRecommended();
-    /** The Accept button. */
+    /** Spends the screen's points as the class recommends, taking back the changes made on it. */
+    void recommend();
+    /** The Recommended button (ours; harness build plans): recommend(). */
+    void applyRecommended() { recommend(); }
+    /** Accepts the ranks and goes on to the next step. */
     bool accept();
     int points() const { return _points; }
+    /** A click on the skill's plus button (harness build plans): false when the button is not shown. */
+    bool addPoint(SkillType skill);
 
     void selectFirstEntryForCapture();
 
@@ -115,10 +124,15 @@ private:
 
     CharacterGeneration &_charGen;
     CreatureAttributes _attributes;
-    std::map<SkillType, int> _baseRanks;
     int _points {0};
-    int _initialPoints {0};
+    /** The ranks and points the screen opened with. */
+    CreatureAttributes _startAttributes;
+    int _startPoints {0};
     int _allocationLevel {1};
+    /** The feats the levelled creature's effects give it; none for a new character. */
+    std::set<FeatType> _effectFeats;
+    /** The creature levelled, as the rules that refuse a raise see it. */
+    LevellingCreature _levelled {kNewCharacterLevelling};
 
     void onGUILoaded() override;
 
@@ -174,14 +188,18 @@ private:
     void refreshControls();
     void updateCharacter();
 
+    /** @return whether the skill has a rank this screen placed, which minus can take back */
+    bool canDecreaseSkill(SkillType skill) const;
     bool canIncreaseSkill(SkillType skill) const;
+    /** @return whether the creature levelled may not raise the skill at all */
+    bool isRestricted(SkillType skill) const;
 
     int getPointCost(SkillType skill) const;
-    bool isClassSkill(const CreatureClass &clazz, SkillType skill) const;
 
     void onMinusButtonClick(SkillType skill);
     void onPlusButtonClick(SkillType skill);
-    void onSkillLabelSelectionChanged(SkillType skill, bool selected);
+    /** Pulses the row's name and points while the row is hovered, and describes its skill. */
+    void onSkillLabelSelectionChanged(SkillType skill, gui::Label &label, gui::Button &points, bool selected);
 };
 
 } // namespace game

@@ -186,7 +186,7 @@ void makeCameo(Game &game, Creature &creature, const CameoRow *row) {
     AnimationType animation;
     if (row && cameoPoseAnimation(row->pose, animation)) {
         // An hour of it: the pose holds until the area unloads.
-        creature.addAction(game.newAction<PlayAnimationAction>(animation, 1.0f, 3600.0f));
+        creature.addAction(game.newAction<PlayAnimationAction>(static_cast<int>(animation), 1.0f, 3600.0f));
     }
 }
 
@@ -252,7 +252,8 @@ void CameoDirector::update(Game &game) {
     }
     CameoInput input;
     input.module = _module;
-    input.enabled = game.options().game.cameos;
+    // The cameos content toggle (read at module load) and the live Gameplay option (the same setting).
+    input.enabled = game.contentToggles().cameos && game.options().game.cameos;
     input.guestPlaysShepard = coop && coop->isHost() && coop->hostGuestPlaysShepard(_module);
     input.globalBoolean = [&game](const std::string &name) { return game.getGlobalBoolean(name); };
     input.globalNumber = [&game](const std::string &name) { return game.getGlobalNumber(name); };

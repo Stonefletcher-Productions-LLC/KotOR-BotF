@@ -23,6 +23,7 @@ class Item;
 class Object;
 class Module;
 class Area;
+class AreaOfEffect;
 class Creature;
 class Door;
 class Placeable;
@@ -80,11 +81,12 @@ public:
     uint32_t objectId(const Object &object) const;
     bool contains(const Object &object) const;
     uint32_t nextId(uint32_t retainedCursor) const;
+    uint32_t nextCharacterId(uint32_t retainedCursor) const;
 
 private:
     SerializedIdentityContext _outputIdentityContext;
     std::set<uint32_t> _used;
-    std::set<uint32_t> _reservedPartyIds;
+    std::set<uint32_t> _characterIds;
     std::map<const Object *, uint32_t> _objectIds;
 };
 
@@ -115,6 +117,9 @@ public:
     }
 
 private:
+    /** The struct type of a player list entry. */
+    static constexpr uint32_t kPlayerEntryStructType = 0xbead;
+
     friend class SaveWideSnapshotBuilder;
 
     const Game &_game;
@@ -135,15 +140,53 @@ private:
         resource::Gff &record,
         const Object &object,
         const ModuleObjectIdContext &ids) const;
+    /**
+     * Writes the object's combat round (CombatRoundData): its scheduled entries,
+     * its clock and its pause. An object with no round state has none.
+     */
+    void writeCombatRound(
+        resource::Gff &record,
+        const Object &object,
+        const ModuleObjectIdContext &ids) const;
+    /** Writes a creature's identity, hit and Force points, level history, flags and pose. */
+    void writeCreatureState(resource::Gff &record, const Creature &creature) const;
+    /** Writes a creature's ability scores, skills, feats, classes and special abilities. */
+    void writeCreatureAttributes(resource::Gff &record, const Creature &creature) const;
+    void writeCreatureScripts(resource::Gff &record, const Creature &creature) const;
+    /** Writes a creature's equipment and, when \p includeInventory is set, its other items. */
+    void writeCreatureItems(
+        resource::Gff &record, const Creature &creature,
+        const ModuleObjectIdContext &ids, bool includeInventory) const;
+    /** Writes the objects a creature sees or hears. */
+    void writeCreaturePerception(
+        resource::Gff &record, const Creature &creature, const ModuleObjectIdContext &ids) const;
     std::shared_ptr<resource::Gff> writeCreature(
         const Creature &creature, uint32_t structType,
         std::optional<uint32_t> serializedId,
         const SerializedIdentityContext &outputIdentityContext) const;
+    /**
+     * The party's roster-bound runtime representations that this graph has to
+     * name itself: no Area record and no limbo record holds them.
+     */
+    std::vector<std::shared_ptr<Creature>> rosterRepresentations(
+        const Module &module) const;
+    /**
+     * Writes which party identity creature stands for - its roster slot, or
+     * the canonical player - into a record that carries its saved identity.
+     * Writes nothing for a creature that stands for neither.
+     */
+    void putPartyIdentity(resource::Gff &record, const Creature &creature) const;
     std::shared_ptr<resource::Gff> writeCreature(
         const Creature &creature, uint32_t structType,
         std::optional<uint32_t> serializedId,
         const ModuleObjectIdContext &ids,
         bool includeInventory = true) const;
+    /**
+     * Writes what a player list entry adds to the player creature's record:
+     * the player's community name, the primary-player flag, which the single
+     * player always carries, and the creature's first and last names.
+     */
+    void writePlayerEntry(resource::Gff &record, const Creature &player) const;
     std::shared_ptr<resource::Gff> writeDoor(
         const Door &door, const ModuleObjectIdContext &ids) const;
     std::shared_ptr<resource::Gff> writePlaceable(
@@ -157,6 +200,8 @@ private:
         const Trigger &trigger, const ModuleObjectIdContext &ids) const;
     std::shared_ptr<resource::Gff> writeEncounter(
         const Encounter &encounter, const ModuleObjectIdContext &ids) const;
+    std::shared_ptr<resource::Gff> writeAreaOfEffect(
+        const AreaOfEffect &areaOfEffect, const ModuleObjectIdContext &ids) const;
     std::shared_ptr<resource::Gff> writeStore(
         const Store &store, const ModuleObjectIdContext &ids) const;
     std::shared_ptr<resource::Gff> writeWaypoint(
@@ -176,10 +221,6 @@ private:
         SavedActionRecord &action, const ModuleObjectIdContext &ids) const;
     void normalizeEventReferences(
         SavedEventRecord &event, const ModuleObjectIdContext &ids) const;
-    void appendRuntimeDelayedEvents(
-        std::vector<SavedEventRecord> &events,
-        const Object &owner,
-        const ModuleObjectIdContext &ids) const;
     void validate(const SavedModuleSnapshot &snapshot) const;
 };
 

@@ -21,16 +21,21 @@
 #include <boost/json.hpp>
 
 #include "../fixtures/engine.h"
+#include "../fixtures/game.h"
 #include "reone/game/action/attackobject.h"
 #include "reone/game/action/movetopoint.h"
 #include "reone/game/action/wait.h"
 #include "reone/game/game.h"
+#include "reone/game/equipmentrules.h"
 #include "reone/game/gui/conversation.h"
 #include "reone/game/object/area.h"
 #include "reone/game/object/creature.h"
 #include "reone/game/object/placeable.h"
 #include "reone/game/party.h"
+#include "reone/game/object/item.h"
 #include "reone/resource/dialog.h"
+#include "reone/resource/gff.h"
+#include "reone/resource/2da.h"
 #include "reone/scene/graph.h"
 
 using namespace reone;
@@ -83,12 +88,14 @@ protected:
         ON_CALL(_engine.sceneModule().graphs(), get(_))
             .WillByDefault(ReturnRef(_sceneGraph));
         _game = std::make_unique<Game>(GameID::KotOR, "", _engine.options(), _engine.services(), _console);
+        TestGameModule::letConversationsSpeak(*_game);
         _game->initLocalServices();
         TestGameModule::initConsole(*_game);
 
         _player = _game->newCreature();
         _player->setTag("player");
         _player->setPosition(glm::vec3(1.0f, 2.0f, 0.0f));
+        _player->setPC(false); // upstream: a PC's maximum is its level history; the base counts for an NPC record
         _player->setMaxHitPoints(30);
         _player->setCurrentHitPoints(25);
         _area = _game->newArea();
@@ -130,6 +137,19 @@ protected:
     std::shared_ptr<Creature> _farCreature;
 };
 
+std::shared_ptr<Item> makeChargedItem(Game &game, const std::string &tag, int charges, int maxCharges) {
+    auto gff = resource::Gff::Builder()
+                   .field(resource::Gff::Field::newCExoString("Tag", tag))
+                   .field(resource::Gff::Field::newInt("BaseItem", 30))
+                   .field(resource::Gff::Field::newWord("StackSize", 1))
+                   .field(resource::Gff::Field::newByte("Charges", static_cast<uint8_t>(charges)))
+                   .field(resource::Gff::Field::newByte("MaxCharges", static_cast<uint8_t>(maxCharges)))
+                   .build();
+    auto item = game.newItem();
+    item->deserialize(*gff, SerializedIdentityContext::templateResource());
+    return item;
+}
+
 const json::object *findById(const json::array &objects, uint32_t id) {
     for (auto &value : objects) {
         auto &object = value.as_object();
@@ -157,7 +177,9 @@ TEST_F(StateDumpTest, dumpstate_reports_party_actions_and_nearby_objects) {
     EXPECT_EQ(_player->id(), root.at("player").to_number<uint32_t>());
     EXPECT_TRUE(root.at("conversation").is_null());
     EXPECT_TRUE(root.at("selected").is_null());
-    EXPECT_TRUE(root.at("combat").as_array().empty());
+    // Upstream's combat model: {rounds, party:[{id, ownsRound, roundAction}]}; no rounds yet.
+    EXPECT_EQ(0, root.at("combat").as_object().at("rounds").to_number<int64_t>());
+    EXPECT_TRUE(root.at("combat").as_object().at("party").is_array());
 
     auto &party = root.at("party").as_array();
     ASSERT_EQ(1u, party.size());
@@ -170,7 +192,8 @@ TEST_F(StateDumpTest, dumpstate_reports_party_actions_and_nearby_objects) {
     ASSERT_EQ(3u, pos.size());
     EXPECT_DOUBLE_EQ(1.0, pos[0].to_number<double>());
     EXPECT_DOUBLE_EQ(2.0, pos[1].to_number<double>());
-    EXPECT_EQ(1u, leader.at("delayed").to_number<size_t>());
+    // (No "delayed": upstream keeps delayed commands in the module's timed events.)
+    EXPECT_FALSE(leader.contains("delayed"));
 
     auto &actions = leader.at("actions").as_array();
     ASSERT_EQ(2u, actions.size());
@@ -223,6 +246,7 @@ TEST_F(StateDumpTest, dumpstate_is_read_only) {
 TEST_F(StateDumpTest, dumpstate_reports_conversation_replies_by_list_row) {
     DumpConversation conversation(*_game, _engine.services());
     conversation.start(makeTwoReplyDialog(), _nearCreature);
+    conversation.updateSimulation(100.0f); // upstream: the replies are listed as the entry ends
     TestGameModule::setConversation(*_game, &conversation);
     TestGameModule::setCurrentScreen(*_game, static_cast<int>(Game::Screen::Conversation));
 
@@ -266,4 +290,46 @@ TEST_F(StateDumpTest, dumpobject_resolves_id_and_tag_with_locals) {
     EXPECT_EQ("footlocker", byId.at("tag").as_string());
 
     EXPECT_THROW(_console.execute("dumpobject", {"no_such_tag"}), std::runtime_error);
+}
+
+TEST_F(StateDumpTest, dumpstate_reports_charged_items_carried_and_worn) {
+    resource::TwoDA::Builder baseItems;
+    baseItems.columns({"equipableslots"});
+    for (int i = 0; i <= 30; ++i) {
+        baseItems.row({"0"});
+    }
+    ON_CALL(_engine.resourceModule().twoDas(), get("baseitems"))
+        .WillByDefault(Return(std::shared_ptr<resource::TwoDA>(baseItems.build())));
+    auto carried = makeChargedItem(*_game, "pack_shield", 7, 20);
+    _player->addItem(carried);
+    auto worn = makeChargedItem(*_game, "worn_shield", 12, 30);
+    TestGameModule::equipForTest(*_player, InventorySlots::leftArm, worn);
+    auto plain = makeChargedItem(*_game, "plain_item", 0, 0);
+    _player->addItem(plain);
+
+    auto root = dump();
+
+    auto &leader = root.at("party").as_array().front().as_object();
+    auto &charges = leader.at("charges").as_array();
+    ASSERT_EQ(2u, charges.size());
+    auto &pack = charges[0].as_object();
+    EXPECT_EQ("pack_shield", pack.at("item").as_string());
+    EXPECT_TRUE(pack.at("slot").is_null());
+    EXPECT_EQ(7, pack.at("charges").to_number<int>());
+    EXPECT_EQ(20, pack.at("max").to_number<int>());
+    auto &slot = charges[1].as_object();
+    EXPECT_EQ("worn_shield", slot.at("item").as_string());
+    EXPECT_EQ(InventorySlots::leftArm, slot.at("slot").to_number<int>());
+    EXPECT_EQ(12, slot.at("charges").to_number<int>());
+    EXPECT_EQ(30, slot.at("max").to_number<int>());
+    // Existing fields are untouched.
+    EXPECT_EQ(2u, leader.at("itemCount").to_number<size_t>());
+    EXPECT_TRUE(leader.at("equipped").as_object().contains(std::to_string(InventorySlots::leftArm)));
+}
+
+TEST_F(StateDumpTest, dumpstate_reports_an_empty_charges_array_without_charged_items) {
+    auto root = dump();
+    auto &leader = root.at("party").as_array().front().as_object();
+    ASSERT_TRUE(leader.at("charges").is_array());
+    EXPECT_TRUE(leader.at("charges").as_array().empty());
 }

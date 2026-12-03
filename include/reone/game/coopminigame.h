@@ -65,7 +65,7 @@ void restoreStory(Game &game, const StoryState &state);
  *
  * Inputs from the owner are validated by their decoder (finite, in range); here they are
  * checked for the right owner and for order, held for a short time, and written to the single
- * input seam (MiniGameInput) once per tick, so a run is a function of the owner's inputs and
+ * input seam (MinigameInput) once per tick, so a run is a function of the owner's inputs and
  * the tick they were applied on.
  */
 class CoopMiniGame {
@@ -114,8 +114,11 @@ public:
     /** The owner lets go: the controls go back to the host, who plays the minigame out. */
     Verdict quit(uint32_t client);
 
-    /** Write the owner's input for this tick into the seam; does nothing for the host's own minigame. */
-    void apply(MiniGameInput &input, uint64_t tick);
+    /**
+     * Write the owner's input for this tick into the seam; does nothing for the host's own minigame.
+     * \p tsl picks the swoop's shift key: fire on KotOR, accelerate on TSL.
+     */
+    void apply(MinigameInput &input, uint64_t tick, bool tsl = false);
 
     /**
      * It ended. `playerDead` is whether the player's actor was destroyed; `racePrize` the
@@ -140,6 +143,11 @@ private:
     uint32_t _lastSeq {0};
     uint64_t _lastTick {0};
     net::MiniGameControl _control;
+    // A shift or brake press the owner made since the last tick used its input. The swoop runs
+    // OnFire/OnAccelerate/OnBrake once per press: a press let go again before the host's next
+    // tick still reaches the simulation, as one tick held.
+    bool _firePressed {false};
+    bool _brakePressed {false};
     float _pendingPitch {0.0f};
     float _pendingYaw {0.0f};
 };
@@ -148,8 +156,8 @@ private:
  * What a client needs to draw the running minigame, from the simulation: every actor's place
  * and track frame, and (with \p input) whether the player's fire is held, for the shots.
  */
-net::MiniGameState captureMiniGameState(const MiniGameSession &session, const std::string &module, const std::string &owner,
-                                        const MiniGameInput *input = nullptr);
+net::MiniGameState captureMiniGameState(const MinigameSession &session, const std::string &module, const std::string &owner,
+                                        const MinigameInput *input = nullptr);
 
 /** The credits a minigame paid: a swoop race the player finished alive pays the prize, nothing else does. */
 int miniGamePrize(net::MiniGameKind kind, bool finished, bool quit, int racePrize);
@@ -203,7 +211,7 @@ net::MiniGameState blendMiniGameStates(const net::MiniGameState &a, const net::M
  * points follow too. Returns the indices of the actors that died since the last call, for the
  * view to play their deaths.
  */
-std::vector<size_t> applyMiniGameState(MiniGameSession &session, const net::MiniGameState &state);
+std::vector<size_t> applyMiniGameState(MinigameSession &session, const net::MiniGameState &state);
 
 /**
  * Client: the owner's turret aim, ahead of the host's state by the one-shot aim it has sent and the
@@ -230,7 +238,7 @@ private:
 };
 
 /** The message an owner sends for its local input: rates and fire as they are, aim deltas clamped. */
-net::MiniGameControl miniGameControlFrom(const MiniGameInput &input);
+net::MiniGameControl miniGameControlFrom(const MinigameInput &input);
 
 /** The line a client shows when its minigame ends: time, prize, or how the run went. */
 std::string miniGameResultText(const net::MiniGameState &final, bool own);

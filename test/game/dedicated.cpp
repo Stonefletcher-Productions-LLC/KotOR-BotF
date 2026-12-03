@@ -1,6 +1,8 @@
 /* Copyright (c) 2026 The reone project contributors */
 
-// The dedicated host's rules without a game (docs/dedicated_host.md): who
+// Historical controller compatibility tests. Production dedicated startup is
+// rejected by the engine and DedicatedGameBackend. These tests preserve the
+// dedicated host's rules without a game (docs/dedicated_host.md): who
 // drives the story, when it autosaves, how it resumes and shuts down, and the
 // admin commands. The backend is a fake that records what it was asked.
 
@@ -26,6 +28,8 @@ public:
         return true;
     }
     bool saveExists(uint32_t slot) override { return savesPresent && slot == existingSlot; }
+    bool hostReady() override { return preparationReady; }
+    std::string hostPreparationError() override { return preparationError; }
     bool loadSave(uint32_t slot, std::string &error) override {
         loadedSlot = static_cast<int64_t>(slot);
         if (failLoad) {
@@ -72,6 +76,8 @@ public:
 
     DedicatedSettings hosted;
     bool failHost {false};
+    bool preparationReady {true};
+    std::string preparationError;
     bool failLoad {false};
     bool savesPresent {false};
     uint32_t existingSlot {kDedicatedDefaultSaveSlot};
@@ -220,18 +226,63 @@ TEST_F(DedicatedTest, an_interval_of_zero_never_autosaves) {
 
 // The controller
 
+TEST_F(DedicatedTest, preparation_keeps_admin_responsive_and_delays_world_start) {
+    FakeBackend backend;
+    backend.preparationReady = false;
+    DedicatedHost host(settings(), backend);
+    host.update(0.1);
+    EXPECT_EQ(DedicatedState::Preparing, host.state());
+    EXPECT_EQ(0, backend.newGames);
+    EXPECT_EQ(-1, backend.loadedSlot);
+    EXPECT_NE(std::string::npos, host.statusJson().find("\"state\":\"preparing\""));
+    for (int frame = 0; frame < 50; ++frame) {
+        host.update(0.01);
+        EXPECT_FALSE(host.finished());
+    }
+    backend.preparationReady = true;
+    host.update(0.1);
+    EXPECT_EQ(DedicatedState::Loading, host.state());
+    EXPECT_EQ(1, backend.hostStarts);
+    EXPECT_EQ(1, backend.newGames);
+}
+
+TEST_F(DedicatedTest, preparation_failure_timeout_and_shutdown_do_not_start_or_save_a_world) {
+    for (int scenario = 0; scenario < 3; ++scenario) {
+        FakeBackend backend;
+        backend.preparationReady = false;
+        DedicatedHost host(settings(), backend);
+        host.update(0.1);
+        if (scenario == 0) {
+            backend.preparationError = "unreadable resources";
+            host.update(0.1);
+            EXPECT_TRUE(host.failed());
+            EXPECT_NE(std::string::npos, host.error().find("unreadable resources"));
+        } else if (scenario == 1) {
+            host.update(DedicatedHost::kLoadTimeoutSeconds + 1.0);
+            EXPECT_TRUE(host.failed());
+        } else {
+            host.shutdown();
+            EXPECT_EQ(DedicatedState::Done, host.state());
+        }
+        EXPECT_EQ(1, backend.hostStops);
+        EXPECT_EQ(0, backend.newGames);
+        EXPECT_EQ(-1, backend.loadedSlot);
+        EXPECT_TRUE(backend.saveRequests.empty());
+    }
+}
+
 TEST_F(DedicatedTest, with_no_save_it_starts_a_new_game_in_the_chosen_module_and_hosts_free_mode_settings) {
     FakeBackend backend;
     auto config = settings();
     config.startModule = "end_m01aa";
     config.port = 28000;
-    config.maxPlayers = 4;
+    config.maxPlayers = 2;
     config.password = "hunter2";
     DedicatedHost host(config, backend);
     host.update(0.1);
     EXPECT_EQ(DedicatedState::Loading, host.state());
     EXPECT_EQ(28000, backend.hosted.port);
-    EXPECT_EQ(4, backend.hosted.maxPlayers);
+    EXPECT_EQ(2, backend.hosted.maxPlayers);
     EXPECT_EQ("hunter2", backend.hosted.password);
     EXPECT_EQ(1, backend.newGames);
     EXPECT_EQ("end_m01aa", backend.newGameModule);
@@ -507,7 +558,7 @@ TEST_F(DedicatedAdminTest, status_help_and_unknown_commands) {
     auto status = parse(executeDedicatedAdmin(*host, "status"));
     EXPECT_EQ("running", status.at("state").as_string());
     EXPECT_EQ(2, status.at("players").as_int64());
-    EXPECT_EQ(8, status.at("maxPlayers").as_int64());
+    EXPECT_EQ(3, status.at("maxPlayers").as_int64());
     EXPECT_EQ(3, status.at("storyDriver").as_int64());
     EXPECT_TRUE(status.at("autosave").as_object().at("enabled").as_bool());
     EXPECT_TRUE(executeDedicatedAdmin(*host, "help").ok);

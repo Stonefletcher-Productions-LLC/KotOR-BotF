@@ -85,19 +85,43 @@ constexpr const char *kGraphicsAnisotropySetting = "graphics.anisotropy";     /*
 struct GameOptions {
     std::filesystem::path path;
     /// Optional K2 install: its GUI resources for the K2 HUD, and the data
-    /// the K2 systems merge reads (design note k2_merge).
+    /// the K2 systems merge reads (eval/spec/k2_merge.md).
     std::filesystem::path k2Path;
     /// With a K2 install, merge K2's systems into K1's data (default on).
     bool k2Merge {true};
     HudProfile hud {HudProfile::Default};
+    /** Further TSL content folders, each laid out like the game folder; a later one wins. */
+    std::vector<std::filesystem::path> contentRoots;
     bool developer {false};
     /// P1 item 10: the player character starts with auto-combat on (default off).
     bool autoCombat {false};
     bool neo {false};
-    uint8_t clientDifficulty {1}; // Easy=0, Normal=1, Difficult=2, Default=3
+    /** The mouse wheel moves the follow camera in and out. */
+    bool wheelZoom {false};
+    FeedbackOptions feedback;
+    int clientDifficulty {1}; /**< Easy=0, Normal=1, Difficult=2, Default=3 */
+    int activeKeybindsIndex {0};
+    /** The graphics page's brightness, from 0 to kMaxBrightness; the renderer's gamma follows it. */
+    int brightness {kDefaultBrightness};
+    /** TSL's Force Speed option: an asked-for speed blur is drawn. */
+    bool forceSpeed {true};
     MenuPresentation menuPresentation;
-    FeedbackOptions feedback;    /**< the feedback options page (upstream #356) */
-    AutoPauseOptions autoPause; /**< the autopause options page (upstream #356) */
+    AutoPauseOptions autoPause;
+    /** How the mouse turns the camera. */
+    MouseOptions mouse;
+    /** The other switches of the Gameplay panel. */
+    GameplayOptions gameplay;
+    /** The movies the main menu's movie list offers beyond those it always shows. */
+    MoviesShown moviesShown;
+    /** The planet groups of the main menu's music list that are open, one bit each (TSL). */
+    int unlockedPlanetSongs {0};
+    /**
+     * TSL: the completion record the end scripts leave in GBL_GAME_COMPLETE (1
+     * the light side finished, 2 the dark side, 3 and above both, or the light
+     * side again), which every new game is told.
+     */
+    int gameCompleted {0};
+    std::array<KeybindOptions, 1> keybinds;
     std::filesystem::path configurationPath; // Empty for embedded/test hosts.
     // Fixed simulation rate, in ticks per second.
     int tickRate {30};
@@ -120,14 +144,14 @@ struct GameOptions {
     // Most ticks one frame may run (scaled by game speed); overdue ticks past
     // this are dropped, so a stall cannot snowball.
     int maxTicksPerFrame {5};
-    // Draw between the last two ticks (design note render_interp). Off, the
+    // Draw between the last two ticks (eval/spec/render_interp.md). Off, the
     // world is drawn as the last tick left it: motion steps at the tick rate.
     bool interpolate {true};
     // Test hosts only: every Game::update runs exactly one simulation step of
     // the frame's own length, as before the fixed step existed. Unit tests of
     // game logic drive time that way; the engine never sets this.
     bool variableStep {false};
-    // Natural regeneration speed (design note regeneration): multiplies the
+    // Natural regeneration speed (eval/spec/regeneration.md): multiplies the
     // out-of-combat hit point and force point rates. 1 is retail. In co-op
     // this becomes a host setting.
     float regenRate {1.0f};
@@ -139,6 +163,10 @@ struct GameOptions {
     // Shepard cameos (cameo.h, Options > Gameplay > "Cameos"): John Shepard
     // stands in the background of a few places. On by default; a host setting in co-op.
     bool cameos {true};
+
+    KeybindOptions &activeKeybinds() {
+        return keybinds.at(activeKeybindsIndex);
+    }
 };
 
 struct OptionsView {

@@ -10,6 +10,7 @@
 #include "i_envmap.glsl"
 
 uniform sampler2D sMainTex;
+uniform sampler2DArray sMainTexArray;
 uniform sampler2D sLightmap;
 uniform sampler2D sEnvMap;
 uniform sampler2D sNormalMap;
@@ -46,7 +47,9 @@ vec3 getNormal(vec2 uv) {
 void main() {
     vec2 uv = vec2(uUV * vec3(fragUV1, 1.0));
     vec3 normal = getNormal(uv);
-    vec4 mainTexSample = texture(sMainTex, uv);
+    vec4 mainTexSample = isFeatureEnabled(FEATURE_MAINTEXARRAY)
+                             ? texture(sMainTexArray, vec3(uv, uMainTexFrame))
+                             : texture(sMainTex, uv);
 
     if (!isFeatureEnabled(FEATURE_ENVMAP)) {
         if (isFeatureEnabled(FEATURE_HASHEDALPHATEST)) {
@@ -59,6 +62,11 @@ void main() {
     vec4 diffuseColor = mainTexSample;
     if (isFeatureEnabled(FEATURE_WATER)) {
         diffuseColor *= uWaterAlpha;
+    }
+    // An object's illumination colour moves the lighting; at full light that
+    // is the surface colour scaled by twice the illumination.
+    if (uIllumination.a > 0.0) {
+        diffuseColor.rgb *= 2.0 * uIllumination.rgb;
     }
 
     float features = packGeometryFeatures(isFeatureEnabled(FEATURE_ENVMAPCUBE),

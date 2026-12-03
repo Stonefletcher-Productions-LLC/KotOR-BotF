@@ -1,131 +1,55 @@
-# KotOR Co-op
+# KotOR: Bonds of the Force
 
-Play Star Wars: Knights of the Old Republic's campaign online with friends. KotOR Co-op
-is a fan-made, open-source engine based on [reone](https://github.com/seedhartha/reone)
-(GPL-3.0). It plays the game from your own installed copy and adds host-authoritative
-co-op: friends join your game by IP address and take over your companions, or bring
-characters of their own.
+![Three travelers meet beside a freighter on an orbital dock overlooking a blue planet. Original cover illustration.](docs/assets/orbital-dock.png)
 
-## Download and play
+Play *Star Wars: Knights of the Old Republic* with friends. One of you plays the protagonist and hosts the campaign. The others take control of companions you recruit along the way. When Carth joins the party, a friend can play **your save's Carth**, with his equipment, combat abilities, and place in the story.
 
-1. Download the latest release from
-   **[Releases](https://github.com/McChaffeeFAF/kotor-coop/releases)** and unzip it
-   anywhere (not inside your game folder).
-2. Double-click **Play KotOR Co-op.cmd**. The first time, it finds your game installs by
-   itself (Steam, including libraries on other drives, and GOG). If it can't, click
-   *Change...* and pick the folder that has `swkotor.exe`.
-3. Choose *Play solo*, *Host a co-op game* or *Join by IP:port*.
+**Development alpha for PC.** Three players have shared a modded Dantooine save in local testing. In a separate two-PC LAN test, a guest joined that area and moved Canderous on the host. A full campaign across separate computers is still being tested. [See current progress](#current-development-and-progress).
 
-The first time, Windows may warn that `engine.exe` is an unrecognised app (it is not
-code-signed): click *More info*, then *Run anyway*. Allow it through Windows Firewall
-when asked, or co-op cannot connect. On Linux, run `./play.sh` from the Linux package
-instead.
+**[Progress card](#current-development-and-progress) ? [Interactive tracker downloads](https://github.com/stonefletcher/KotOR-BotF/actions/workflows/project-tracker.yml) ? [Campaign roadmap](https://github.com/stonefletcher/KotOR-BotF/issues/1)**
 
-**What you need**
+## Who plays whom?
 
-- **Your own copy of Star Wars: Knights of the Old Republic**, ideally the Steam version
-  (other versions such as GOG may work but are untested). No game files are included or
-  downloaded; the engine reads your install and never changes it.
-- **Knights of the Old Republic II is optional.** If you have it installed, the engine
-  can use its interface look, and merges KotOR II's feats, Force powers and classes into
-  the KotOR campaign.
+- **Host Co-op** supports two players and up to four characters. The host plays the protagonist and the guest creates their own character. With two recruited companions in the active party, each player gets one companion. Press **Tab** to switch within your pair. Each pair shares its items and credits.
+- **Host Three-Player** supports one main character and up to two guests. Each guest plays an available recruited companion and spectates during scenes that take control away.
 
-## Host and join by IP
+The host chooses the story replies and keeps the campaign save.
 
-- **Host:** open *Co-op* at the main menu, choose a hosting mode, then start a new game or load a save. You host on
-  **UDP port 27015**. For friends outside your home network, **forward UDP 27015** on
-  your router to your PC and allow `engine.exe` through your firewall. Then send them
-  your **public IP** address and the port, for example `203.0.113.7:27015`.
-- **Join:** type the host's IP:port into the launcher and click *Join by IP:port*. An
-  address without a port uses 27015.
-- **Same network (LAN):** use the host's local IP address (for example `192.168.1.10`);
-  no port forwarding is needed.
-- When someone connects, the host gets an **Accept / Decline** prompt.
+**Aboard the Ebon Hawk and in the Taris hideout**, guests can keep playing their companions during ordinary visits. If the host speaks to a guest's companion, the guest spectates until the conversation ends. In a three-player test across two PCs, the party also kept its assignments through a shipboard save and reload.
 
-- **Host Co-op** is for two players and up to four characters. Player One plays the
-  campaign protagonist and Player Two makes a custom character. Once two campaign
-  companions join the party, each player gets a partner. Press **Tab** to switch to
-  your partner. Each pair shares its own items and credits.
-- **Host Three-Player** is for one main character and up to two guests, each playing
-  a campaign companion.
-- **Host Free Mode** is for up to eight players, each with their own character.
+**When the story requires the protagonist to go alone**, guests can follow the scene as spectators. On the first Dantooine landing, a guest watched the Jedi Council and automatically regained Canderous when the host could choose companions again. On departure, the party picker rechecks who can travel before the host's choices take effect. [Hub playtests and remaining scenarios](docs/dev/campaign-hubs.md)
 
-In two-player Co-op, inventory and other personal menus leave the world running.
-Either player can pause or resume for both. Ordinary exits ask both players to be
-ready before they move the party.
+## Mod compatibility
 
-## Known issues
+**Bonds of the Force is being built for the KOTOR 1 PC setup from the KOTOR Community Portal's mod builds guide.** Pick the spoiler-free guide for a first playthrough or the full guide if you already know the story. Follow the guide's installation order and coordinate optional choices with everyone who will join. [Mod builds guide](https://kotor.neocities.org/modding/mod_builds/) | [KOTOR 1 spoiler-free](https://kotor.neocities.org/modding/mod_builds/k1/spoiler-free) | [KOTOR 1 full](https://kotor.neocities.org/modding/mod_builds/k1/full)
 
-This is an alpha. Known problems in v0.5.2:
+Our recorded setup has **200 installation steps**, including patches and optional choices. We checked that **21,398 game resource files** matched across the source installation and both test copies. On that setup, two guests moved Carth and Canderous independently, saw one another move, and kept their assignments after the host saved and reloaded. Other combinations of mods and the rest of the campaign still need playtesting. [Tested setup and known gaps](docs/dev/mod-compatibility.md)
 
-- **KotOR II tables for guest stand-ins** aren't written yet: in a KotOR II game a guest
-  with no free companion plays a copy of the host's character.
-- **Free Mode map:** a guest exploring a different area from the host doesn't reveal that
-  area's map.
-- **Gamepad support** is lightly tested.
-- All players must run the same version (network protocol 15: v0.5.2 does not play with v0.5.0 or v0.5.1).
+## Start a campaign test
 
-## Reporting bugs
+1. **Prepare each computer.** Each player needs their own installed PC copy of KotOR 1, the same mods and options, and the same Bonds of the Force engine build. This fork currently ships as development source. [Build instructions](docs/BUILDING.md)
+2. **Host first.** Launch the engine against your modded installation, open **Co-op** from the main menu, and choose **Host Co-op** or **Host Three-Player**. Wait for the file check to finish, then start a new campaign or load a copy of a save. Keep a separate save slot for testing.
+3. **Invite your friends.** Guests choose the join option and enter the host's IP address and UDP port (default `27015`). On the same network, use the host computer's local address. For direct play over the internet the host needs a reachable UDP port. Each guest also checks their files, which can take several minutes with the full mod setup.
+4. **Take your places.** Accept the guests on the host. For a quick three-player test, load a save with two recruited companions in the active party. On a new game, guests can watch the opening until the story gives them someone to play.
 
-- Open an issue on **[GitHub Issues](https://github.com/McChaffeeFAF/kotor-coop/issues)**
-  with the *Bug report* template.
-- Right after the problem happens, click *Report a bug* in the launcher (or run
-  **ReportBug.cmd**; `./report-bug.sh` on Linux). It packs the game's log, the co-op
-  recording and your settings (no game files, no saves) into the `reports` folder.
-  Attach that file to the issue.
-- Questions and ideas: use
-  **[Discussions](https://github.com/McChaffeeFAF/kotor-coop/discussions)**.
+**Playing from different homes.** Direct IP can work when the host's UDP port is reachable from the internet. The optional join-code service can connect peers directly or relay traffic when a direct route fails. Players need a configured service for codes. The Windows transport has passed controlled direct and relay tests. A campaign session across two independent internet connections is still an open release check. [Internet play milestone](https://github.com/stonefletcher/KotOR-BotF/issues/38)
 
-## Features
+If a join fails, first check that the host has finished preparing, then compare engine builds and mod choices. For a bug report, include the area, active party, who hosted, and what each player saw. [Report a problem](https://github.com/stonefletcher/KotOR-BotF/issues/new?template=bug_report.md)
 
-- **Host-authoritative co-op**: the host runs the game, and guests send what they do and
-  see the host's world.
-- **Connect by IP:port** over UDP; no account or server needed.
-- **Co-op chat and pings.**
-- **Dedicated host**: `engine --dedicated` runs a Free Mode session with no local player
-  ([docs/dedicated_host.md](docs/dedicated_host.md)).
-- **KotOR II systems in KotOR** (optional, with a KotOR II install): KotOR II's feats,
-  Force powers and prestige classes in the KotOR campaign.
-- **Enhanced graphics**: bloom, soft shadows, ambient occlusion, tone mapping,
-  reflections and more, each effect switchable in *Options > Graphics*. A fresh install
-  starts with a tuned selection on, and the Retail preset gives the original look.
-  *Surface Detail* maps can be generated on your PC from your own textures
-  ([docs/texgen.md](docs/texgen.md)).
-- **Gamepad support** with rebinding ([docs/gamepad.md](docs/gamepad.md)).
-- **Linux and Steam Deck**: finds Steam (including Flatpak), GOG, Heroic and Lutris
-  installs.
+## Current development and progress
 
-## Building from source
+[![Bonds of the Force campaign readiness and GitHub issue counts](docs/assets/coop-status.svg)](https://github.com/stonefletcher/KotOR-BotF/blob/main/docs/assets/coop-status.svg)
 
-CMake and a C++17 compiler on Windows (Visual Studio and vcpkg) or Linux. See
-**[docs/BUILDING.md](docs/BUILDING.md)**. The unit tests need no game files
-([docs/TESTING.md](docs/TESTING.md)). How the engine and co-op are put together:
-[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [docs/COOP.md](docs/COOP.md).
-Contributions are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md).
+**[Open the tracker downloads](https://github.com/stonefletcher/KotOR-BotF/actions/workflows/project-tracker.yml)**. Open the newest successful run, download **coop-progress-tracker** while signed in, then extract and open **index.html**. For the live work queue, see the [campaign roadmap](https://github.com/stonefletcher/KotOR-BotF/issues/1). GitHub Actions refreshes the card after tracked issue changes and checks for updates daily.
+
+A fresh Endar Spire co-op test on one PC verified Trask's recruitment, guest control, and the transition to the Starboard Section. The remaining route through the escape pod to the Taris apartment still needs a complete co-op test. [Campaign validation](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/7)
+
+Two players tested the first Dantooine Star Map over Ethernet. On the migration build, they continued from that campaign save through the Jedi Enclave and boarded the Ebon Hawk. Both saw Canderous and Bastila's conversation. The guest watched while the scene controlled Canderous and regained him automatically afterward. [Campaign test record](https://github.com/stonefletcher/KotOR-BotF/issues/30)
+
+The latest Windows playtest candidate, `e91578834`, uses protocol 21 and is based on McChaffeeFAF/reone's modawan-based `coop/next`. Both Windows PCs passed 4,151 native tests, and the same package passed the physical Ethernet Enclave-to-Hawk replay. The migrated engine is the current development base. [Migration and CI status](https://github.com/stonefletcher/KotOR-BotF/issues/42) ? [Party design](docs/dev/campaign-party-design.md)
 
 ## Credits
 
-This project builds on the work of:
+Stonefletcher Productions develops **Bonds of the Force** from [McChaffeeFAF's KotOR Co-op](https://github.com/McChaffeeFAF/kotor-coop), built on [reone](https://github.com/seedhartha/reone) by seedhartha and its contributors. The current co-op base is [McChaffeeFAF/reone `coop/next`](https://github.com/McChaffeeFAF/reone/tree/coop/next), forked from modawan/reone. The modawan fork contributed engine and shader work, including Vriff's visual effects. BruhfessorX contributed packaging fixes. [modawan/reone](https://github.com/modawan/reone) | [Upstream integration tracking](https://github.com/stonefletcher/KotOR-BotF/issues/40) The KOTOR Community Portal authors and individual mod makers created the guide and mods used for testing. [Full contributors](CONTRIBUTORS) | [Contributing](CONTRIBUTING.md) | [Artwork](docs/assets/README.md)
 
-- **reone** by seedhartha and its contributors, the engine this project is based on;
-- the **modawan** fork, whose commits form a large part of this tree;
-- the forks and ports credited in [CONTRIBUTORS](CONTRIBUTORS);
-- contributors to this project, including **BruhfessorX** (packaging fixes).
-
-Thank you to all of them. The full list is in [CONTRIBUTORS](CONTRIBUTORS).
-
-## This is a fan project
-
-This is an unofficial, non-commercial fan project. It is not affiliated with, endorsed
-by or connected to Lucasfilm, Disney, BioWare, Aspyr or Electronic Arts. Star Wars,
-Knights of the Old Republic and related names are trademarks of their respective
-owners. You need your own, legally obtained copy of the game. This repository contains
-no game files.
-
-Licence: GPL-3.0, see [COPYING](COPYING). Source files keep their copyright headers.
-
-## How this was made
-
-The engine's behaviour was matched using public file-format documentation, observation
-of the original games, and clean-room research notes. No original game code or assets
-are included or distributed.
+This is an unofficial, non-commercial fan project, unaffiliated with Lucasfilm, Disney, BioWare, Aspyr, or Electronic Arts. Star Wars and KotOR belong to their respective owners. Players supply their own game and mod files. The engine source is licensed under [GPL-3.0](COPYING).

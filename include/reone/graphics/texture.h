@@ -33,7 +33,7 @@ enum class TextureType {
     CubeMapArray
 };
 
-class Texture : public IAttachment, boost::noncopyable {
+class Texture : public IAttachment, public std::enable_shared_from_this<Texture>, boost::noncopyable {
 public:
     enum class Filtering {
         Nearest,
@@ -94,6 +94,8 @@ public:
         int numChars {0};
         float fontHeight {0.0f};
         float spacingR {0.0f};
+        /** The spacing below each line of text, in the font height's units. */
+        float spacingB {0.0f};
         std::vector<glm::vec3> upperLeftCoords;
         std::vector<glm::vec3> lowerRightCoords;
 
@@ -104,7 +106,8 @@ public:
         ProcedureType procedureType {ProcedureType::Invalid};
         int numX {1};
         int numY {1};
-        int fps {0};
+        /** Frames a second; a texture that cycles without one cycles at one. */
+        float fps {1.0f};
 
         // END Animation
     };
@@ -112,8 +115,11 @@ public:
     struct Layer {
         std::shared_ptr<ByteBuffer> pixels;
 
-        /** Pre-built levels 1..n of a block-compressed 2D texture (level 0 is `pixels`); empty to let the GPU generate them. */
-        std::vector<std::shared_ptr<ByteBuffer>> mipMaps;
+        /**
+         * Levels 1 and beyond, when the file shipped them. Level i is
+         * max(1, width >> i) by max(1, height >> i).
+         */
+        std::vector<std::shared_ptr<ByteBuffer>> mips;
     };
 
     Texture(std::string name,
@@ -151,14 +157,41 @@ public:
     std::vector<Layer> &layers() { return _layers; }
     const std::vector<Layer> &layers() const { return _layers; }
     const Features &features() const { return _features; }
+    /**
+     * The blending an image of the texture is drawn with: additive when its
+     * TXI asks for it, normal otherwise.
+     */
+    BlendMode imageBlendMode() const {
+        return _features.blending == Blending::Additive ? BlendMode::Additive : BlendMode::Normal;
+    }
+    /**
+     * The shader features an image of the texture is drawn with: punching
+     * through when its TXI asks for it, so that it is opaque where its alpha
+     * is above the threshold and not drawn elsewhere.
+     */
+    int imageFeatureMask() const;
     PixelFormat pixelFormat() const { return _pixelFormat; }
 
     void setType(TextureType type) { _type = type; }
     void setFeatures(Features features) { _features = std::move(features); }
     void setPixelFormat(PixelFormat format) { _pixelFormat = format; }
-    void setAnisotropy(float anisotropy) { _properties.anisotropy = anisotropy; }
-    /** Change the anisotropy of an initialized, mipmapped texture. */
+    void setAnisotropy(float anisotropy);
+    /** Change the anisotropy of an initialized, mipmapped texture (and its cube frames). */
     void applyAnisotropy(float anisotropy);
+
+    // Cube map frames
+
+    /**
+     * Frame \p index of a cube map that cycles through frames, the first
+     * being this one; past its frames, this one.
+     */
+    Texture &cubeFrame(int index);
+    /** The frames a cube map cycles through, this one included. */
+    int numCubeFrames() const { return 1 + static_cast<int>(_cubeFrames.size()); }
+    /** Sets the frames after this one of a cube map that cycles through frames, each a cube map of its own. */
+    void setCubeFrames(std::vector<std::shared_ptr<Texture>> frames) { _cubeFrames = std::move(frames); }
+
+    // END Cube map frames
 
     // Pixels
 
@@ -190,6 +223,8 @@ private:
     PixelFormat _pixelFormat {PixelFormat::BGR8};
     std::vector<Layer> _layers; /**< either one for 2D textures, or six for cube maps */
     Features _features;
+    /** A cube map's frames after this one (setCubeFrames). */
+    std::vector<std::shared_ptr<Texture>> _cubeFrames;
 
     // OpenGL
 
@@ -203,10 +238,16 @@ private:
     void configure2D();
     void configureCubeMap();
 
-    void refresh2D();
+    int refresh2D();
     void refresh2DArray();
-    void refreshCubeMap();
+    int refreshCubeMap();
     void refreshCubeMapArray();
+    /**
+     * Uploads a layer's base level and any levels it shipped, and returns how
+     * many. A null layer allocates an empty base level.
+     */
+    int uploadLayer(uint32_t target, const Layer *layer);
+    void uploadLevel(uint32_t target, int level, int width, int height, const ByteBuffer *pixels);
 
     uint32_t getTargetGL() const;
 };

@@ -17,6 +17,7 @@
 
 #pragma once
 
+#include "../decodedcache.h"
 #include "../types.h"
 
 namespace reone {
@@ -30,7 +31,6 @@ class Model;
 
 namespace resource {
 
-class IResources;
 class Textures;
 
 class IModels {
@@ -63,13 +63,16 @@ public:
     std::shared_ptr<graphics::Model> getOptional(const std::string &resRef);
 
 private:
+    using ModelCache = DecodedCache<std::string, graphics::Model>;
+
     Textures &_textures;
     IResources &_resources;
     graphics::IStatistic &_statistic;
 
-    std::unordered_map<std::string, std::shared_ptr<graphics::Model>> _cache;
+    ModelCache _cache;
 
-    std::shared_ptr<graphics::Model> doGet(const std::string &resRef, bool reportMissing = true);
+    const ModelCache::Entry &entry(const std::string &resRef, bool reportMissing = true);
+    std::shared_ptr<graphics::Model> doGet(const std::string &resRef, ResourceReads &reads, bool reportMissing = true);
 };
 
 } // namespace resource

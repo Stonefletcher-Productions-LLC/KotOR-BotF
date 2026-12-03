@@ -62,6 +62,33 @@ public:
      */
     uint32_t checkPrompt(bool popupVisible, uint64_t popupSerial);
 
+    /**
+     * May a prompt go up now? Only once the host has been in the game for
+     * `settle` seconds with no conversation starting or running: a prompt
+     * raised as the game comes back from a load or a movie was taken down by
+     * the opening scene's conversation a tenth of a second later, a flash the
+     * host could not answer. A conversation said to be coming that has not
+     * come for `maxDefer` seconds no longer holds the prompt back. Called on
+     * every host update.
+     *
+     * `heldForPlayers`: the conversation under way is one the session holds
+     * at a module load until the players loading it are in. It does not hold
+     * the prompt back: a joiner waiting for the host's answer is one of the
+     * players it waits for (it loads once accepted), and the held conversation
+     * waits while a prompt is up (keepsConversationHeld). Deferring the prompt
+     * to its own 10 s cap left the host answering only as the hold timed out
+     * and its conversation took the prompt down.
+     */
+    bool mayPrompt(bool inGame, bool conversationComing, double now, double settle, double maxDefer,
+                   bool heldForPlayers = false);
+
+    /**
+     * Does a conversation held for loading players (held `waited` seconds so
+     * far) keep waiting because a join prompt is up? It would take the prompt
+     * down unanswered. At most `maxHold` seconds, for a host who never answers.
+     */
+    bool keepsConversationHeld(double waited, double maxHold) const { return _prompted != 0 && waited < maxHold; }
+
     /** The request whose prompt is up, 0 for none, and that pop-up's serial. */
     uint32_t prompted() const { return _prompted; }
     uint64_t promptSerial() const { return _serial; }
@@ -92,6 +119,8 @@ private:
     uint32_t _prompted {0};
     uint64_t _serial {0};
     uint64_t _lost {0};
+    double _quietSince {-1.0};
+    double _comingSince {-1.0};
 };
 
 } // namespace game

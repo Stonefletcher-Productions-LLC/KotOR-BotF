@@ -1,0 +1,40 @@
+name: Linux package smoke (synthetic binaries)
+
+on:
+  push:
+    branches: [main, 'codex/**']
+    paths:
+      - 'tools/package/make_linux_package.sh'
+      - 'tools/package/linux/**'
+      - 'COPYING'
+      - 'CONTRIBUTORS'
+      - '.github/workflows/linux-package-smoke.yml'
+  pull_request:
+    paths:
+      - 'tools/package/make_linux_package.sh'
+      - 'tools/package/linux/**'
+      - 'COPYING'
+      - 'CONTRIBUTORS'
+      - '.github/workflows/linux-package-smoke.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linux-package-smoke-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  package-smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install packaging tools (no engine dependencies)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends gcc binutils patchelf
+      - name: Package synthetic ELF fixtures and inspect extracted archives
+        shell: bash
+        run: bash tools/package/linux/test_package.sh

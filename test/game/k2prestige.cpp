@@ -16,7 +16,7 @@
  */
 
 /**
- * The K2 systems merge (design note k2_merge): prestige classes, Force
+ * The K2 systems merge (eval/spec/k2_merge.md): prestige classes, Force
  * forms and the level-50 table.
  */
 
@@ -130,8 +130,8 @@ TEST(K2Prestige, the_force_point_surcharge_is_waived_for_a_neutral_pc) {
                            .row({"0.5", "1.75"})
                            .build();
     Spell heal;
-    heal.forcePoints = 20;
-    heal.goodEvil = 'G';
+    heal.forcePointCost = 20;
+    heal.alignment = 'G';
     ForcePowerPayer payer;
     payer.playerCharacter = true;
     payer.goodEvil = 45; // row 4: light powers cost 1.25x
@@ -140,8 +140,8 @@ TEST(K2Prestige, the_force_point_surcharge_is_waived_for_a_neutral_pc) {
     EXPECT_EQ(20, computeForcePowerCost(heal, payer, forceAdjust.get()));
     // A discount is kept.
     Spell drain;
-    drain.forcePoints = 20;
-    drain.goodEvil = 'E';
+    drain.forcePointCost = 20;
+    drain.alignment = 'E';
     EXPECT_EQ(18, computeForcePowerCost(drain, payer, forceAdjust.get()));
     // Force Potency / Mastery: +20% on top.
     payer.formMultiplier = forms::forcePointCostMultiplier(forms::kPotency);

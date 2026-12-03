@@ -13,7 +13,7 @@ namespace reone {
 namespace net {
 
 /**
- * Co-op wire protocol (design note coop_net).
+ * Co-op wire protocol (eval/spec/coop_net.md).
  *
  * Host-authoritative: the host simulates, clients send input commands and
  * render the snapshots the host sends back. Every message starts with a
@@ -22,7 +22,7 @@ namespace net {
  * floats, so nothing malformed reaches the game.
  */
 
-constexpr uint16_t kProtocolVersion = 16; // 16: paired-mode companion offers and replies (171/172); 15: creatures carry their combat queue (kFieldQueue, entity field bit 14) so a guest sees its own queued actions; 14: creatures carry the host's level-up state (kFieldProgress, entity field bit 13), so a client's HUD level-up icons match the host's, and the shared area map (MapState, id 170: the explored grid and the enabled map notes); 13: (two branch builds, never released: level-up-state-only or map-only); 12: a stand-in's template field may end in :<template> (a companion copy, or coop_shepard for the generic character), which the client builds it from; 4: VfxBegin carries a beam source; 5: guest minigames (MiniGameControl/State, MiniGameQuit); 6: text chat and pings (ChatSend/ChatMessage/PingSend/PingMarker, ids 100+), optional Hello password and Reject BadPassword (dedicated hosts); 7: the conversation carries the script's placeable camera (SetDialogPlaceableCamera); 8: (two branch builds, never released: faction-only or stealth-only); 9: creatures carry their faction (kFieldFaction, entity field bit 11) and the host sends its reputation table (ReputationTable, id 120), plus Stealth Mode (Command Stealth 33, entity flag Stealthed bit 6, rejects StealthUnavailable 40/StealthInCombat 41); 10: (three branch builds, never released: control-only, scenes-only or presence-only); 11: direct steering for a guest's movement keys (Steer, id 130), entity flag AutoCombat bit 7, creatures carry a look (kFieldLook, entity field bit 12: a player's name and chat colour, and the head, body and extra equipment of a stand-in), reject ItemEquippedByPlayer 42
+constexpr uint16_t kProtocolVersion = 22; // 22: paired co-op mode and companion offers and replies (171/172); 21: Bonds commands and steering carry the module generation, ready votes identify their check, and replicated identities describe saved creatures; 20: the map's return trip: a player asks for it (Command ReturnTrip 35, reject TravelRefused 43) and the world state carries the return button as the host's scripts set it (kWorldReturn, world field bit 10), which a 19 peer would refuse as an unknown command or world field; 19: MiniGameControl ends in brake (the TSL swoop jump), which an 18 peer would refuse as trailing bytes; 18: MapState's cells are upstream's AreaMapState grid (#448: (MapResX + 1) x (rows + 1) as stored, its own cell order), which a 17 peer would draw at the wrong place; 17: the world state carries the host area's battle music on/off (kWorldBattleMusic, world field bit 7), its music and ambient tracks (kWorldAreaMusic, bit 8) and the traps and mines the host's party sees (kWorldTraps, bit 9), which a 16 peer would refuse as unknown world fields; 16: the move onto upstream (modawan/master): ModuleInfo may end in the content-toggle pair (kContentTogglesMarker 0x43, the bits), and a door's transition on the wire may be kDoorOpening2 (3, upstream's second door side), so a 15 peer would refuse both as malformed; 15: creatures carry their combat queue (kFieldQueue, entity field bit 14) so a guest sees its own queued actions; 14: creatures carry the host's level-up state (kFieldProgress, entity field bit 13), so a client's HUD level-up icons match the host's, and the shared area map (MapState, id 170: the explored grid and the enabled map notes); 13: (two branch builds, never released: level-up-state-only or map-only); 12: a stand-in's template field may end in :<template> (a companion copy, or coop_shepard for the generic character), which the client builds it from; 4: VfxBegin carries a beam source; 5: guest minigames (MiniGameControl/State, MiniGameQuit); 6: text chat and pings (ChatSend/ChatMessage/PingSend/PingMarker, ids 100+), optional Hello password and Reject BadPassword (dedicated hosts); 7: the conversation carries the script's placeable camera (SetDialogPlaceableCamera); 8: (two branch builds, never released: faction-only or stealth-only); 9: creatures carry their faction (kFieldFaction, entity field bit 11) and the host sends its reputation table (ReputationTable, id 120), plus Stealth Mode (Command Stealth 33, entity flag Stealthed bit 6, rejects StealthUnavailable 40/StealthInCombat 41); 10: (three branch builds, never released: control-only, scenes-only or presence-only); 11: direct steering for a guest's movement keys (Steer, id 130), entity flag AutoCombat bit 7, creatures carry a look (kFieldLook, entity field bit 12: a player's name and chat colour, and the head, body and extra equipment of a stand-in), reject ItemEquippedByPlayer 42
 
 /** A client message is small: a hello, a slot request or one command. */
 constexpr size_t kMaxClientMessageBytes = 2048;
@@ -33,6 +33,7 @@ constexpr size_t kMaxEntities = 4096;
 constexpr size_t kMaxEvents = 1024;
 constexpr size_t kMaxReplies = 64;
 constexpr size_t kMaxPartyEntries = 16;
+constexpr size_t kMaxTrapMarkers = 64;
 constexpr size_t kMaxContainerItems = 256;
 constexpr size_t kMaxReadyPlayers = 16;
 constexpr size_t kMaxInventoryItems = 1024;
@@ -57,16 +58,16 @@ enum class MessageType : uint8_t {
     Notice = 11,       // host -> client: a line for the player (refusals, who paused)
     ContainerView = 12, // host -> client: a container this client has open, and its contents
     ReadyCheck = 13,   // host -> client: the area-exit ready check
-    // N3 (design note coop_online): snapshots travel unreliably, deltas
+    // N3 (eval/spec/coop_online.md): snapshots travel unreliably, deltas
     // against the last one the client acknowledged; events stay reliable.
     SnapshotAck = 14,  // client -> host, unreliable: the newest snapshot the client holds
     Events = 15,       // host -> client, reliable: one tick's VFX and projectile events
-    // Co-op completeness (design note coop_net): numbered apart from the
+    // Co-op completeness (eval/spec/coop_net.md): numbered apart from the
     // online work's so the two can grow side by side.
     SharedInventory = 20, // host -> client: the shared party inventory (Story Mode), when it changes
     CharacterSheet = 21,  // host -> client: the sheet of the creature the client controls
     Bark = 22,            // host -> client: a one-line bark the host's HUD shows
-    // Free Mode (design note coop_net, "Free Mode")
+    // Free Mode (eval/spec/coop_net.md, "Free Mode")
     GuestCharacter = 23,  // either way: a guest's own character (client: at join; host: its saved state)
     StoreView = 24,       // host -> client: the store a guest trades with, priced for them
     GuestRoster = 25,     // host -> client: every guest's name, hit points and level, for the HUD list
@@ -224,10 +225,20 @@ struct PlayerLook {
 };
 
 /** The host entered a module: the client loads it from its own install. */
+/** Marks ModuleInfo's optional trailing content-toggle byte ('C'). */
+constexpr uint8_t kContentTogglesMarker = 0x43;
+
 struct ModuleInfo {
     uint32_t generation {0};
     std::string module;
     PlayerLook player;
+    /**
+     * The host's content toggles for this module (game::ContentToggles::toBits),
+     * optional trailing bytes (kContentTogglesMarker, the bits) sent only when
+     * set (protocol 16: a 15 peer rejects the pair, eval/spec/protocol_registry.md);
+     * absent, a guest uses its own settings.
+     */
+    std::optional<uint8_t> contentToggles;
 };
 
 // Snapshots
@@ -264,12 +275,12 @@ enum EntityFlag : uint8_t {
     kFlagSelectable = 1 << 1,
     kFlagInCombat = 1 << 2,
     kFlagInConversation = 1 << 3,
-    // Map markers (design note p2_ui, "Party markers"): a member of the
+    // Map markers (eval/spec/p2_ui.md, "Party markers"): a member of the
     // host's party, and a player's character (the host's leader or a
     // connected client's).
     kFlagPartyMember = 1 << 4,
     kFlagPlayer = 1 << 5,
-    kFlagStealthed = 1 << 6, // in Stealth Mode (design note stealth)
+    kFlagStealthed = 1 << 6, // in Stealth Mode (eval/spec/stealth.md)
     kFlagAutoCombat = 1 << 7 // auto-combat is on: the player's HUD toggle shows it lit (protocol 11)
 };
 
@@ -282,6 +293,21 @@ enum QueueKind : uint8_t {
     kQueueSwap = 4,  // a queued weapon switch
     kQueueOther = 5  // an order with no icon of its own
 };
+
+/**
+ * A door's transition on the wire (kFieldDoor, second byte). Fixed values,
+ * not the game's DoorTransition: 0..2 keep their meaning from before
+ * upstream's two-sided doors (#357), Opening2 took the next free value.
+ */
+enum DoorTransitionWire : uint8_t {
+    kDoorStill = 0,
+    kDoorOpening1 = 1,
+    kDoorClosing = 2,
+    kDoorOpening2 = 3
+};
+
+constexpr uint8_t kMaxDoorState = 3;      // Closed, Opened1, Opened2, Destroyed
+constexpr uint8_t kMaxDoorTransition = kDoorOpening2;
 
 /** The HUD shows four queue slots. */
 constexpr size_t kMaxQueueEntries = 4;
@@ -331,6 +357,9 @@ struct EntityState {
     std::string key;  // stable load key: matches the client's own copy
     std::string tag;
     std::string resref;
+    int32_t appearance {-1}; // creature appearance.2da row; -1 for non-creatures
+    uint8_t gender {0};
+    std::string displayName; // creature name, independent of the controlling player
     Vec3 position;
     float facing {0.0f};
     std::string anim;
@@ -376,7 +405,45 @@ enum WorldField : uint16_t {
     kWorldConversation = 1 << 4,
     kWorldParty = 1 << 5,
     kWorldPause = 1 << 6, // tactical pause and who paused
-    kWorldAllMask = (1 << 7) - 1
+    kWorldBattleMusic = 1 << 7, // the host area's battle music on or off
+    kWorldAreaMusic = 1 << 8,   // the host area's music and ambient tracks (17)
+    kWorldTraps = 1 << 9,       // the traps and mines the host's party sees (17)
+    kWorldReturn = 1 << 10,     // the map's return button as the host's scripts set it (20)
+    kWorldAllMask = (1 << 11) - 1
+};
+
+/**
+ * The host area's music and ambient settings as upstream's Area holds them
+ * (ambientmusic.2da / ambientsound.2da rows), which scripts change
+ * (MusicBackgroundChangeDay, MusicBattleChange, AmbientSoundChangeDay...).
+ */
+struct AreaMusicState {
+    int32_t musicDay {0};
+    int32_t musicNight {0};
+    int32_t musicBattle {0};
+    int32_t musicDelay {0};
+    bool musicPlaying {false};
+    int32_t ambientDay {0};
+    int32_t ambientNight {0};
+    int32_t ambientDayVolume {0};
+    bool ambientPlaying {false};
+
+    bool operator==(const AreaMusicState &o) const {
+        return musicDay == o.musicDay && musicNight == o.musicNight && musicBattle == o.musicBattle &&
+               musicDelay == o.musicDelay && musicPlaying == o.musicPlaying && ambientDay == o.ambientDay &&
+               ambientNight == o.ambientNight && ambientDayVolume == o.ambientDayVolume && ambientPlaying == o.ambientPlaying;
+    }
+    bool operator!=(const AreaMusicState &o) const { return !(*this == o); }
+};
+
+/** A trap or mine trigger the host's party sees: shown on every guest. */
+struct TrapMarker {
+    uint32_t id {0};       // the host's trigger
+    int16_t trapType {0};  // traps.2da row
+    Vec3 position;
+
+    bool operator==(const TrapMarker &o) const { return id == o.id && trapType == o.trapType && position == o.position; }
+    bool operator!=(const TrapMarker &o) const { return !(*this == o); }
 };
 
 struct ConversationState {
@@ -396,6 +463,18 @@ struct ConversationState {
                placeableCamera == o.placeableCamera;
     }
     bool operator!=(const ConversationState &o) const { return !(*this == o); }
+};
+
+/** The map's return button (SetReturnStrref), as the host's scripts last set it (kWorldReturn). */
+struct ReturnOption {
+    bool offered {true};
+    int32_t strRef {0};
+    int32_t queryStrRef {0};
+
+    bool operator==(const ReturnOption &o) const {
+        return offered == o.offered && strRef == o.strRef && queryStrRef == o.queryStrRef;
+    }
+    bool operator!=(const ReturnOption &o) const { return !(*this == o); }
 };
 
 struct PartyEntry {
@@ -418,14 +497,26 @@ struct WorldState {
     uint32_t leader {0};
     bool paused {false};
     std::string pausedBy; // player name
+    bool battleMusic {false}; // the host's current area has its battle music on
+    AreaMusicState areaMusic; // the host's current area's music and ambient tracks
+    std::vector<TrapMarker> traps; // at most kMaxTrapMarkers, by host id
+    ReturnOption returnOption; // the map's return button
 };
 
 enum class EventKind : uint8_t {
-    VfxBegin = 1,  // handle, row, a: target (0: at location), location, facing,
-                   // b: beam source (0: none), flags: the source's BodyNode (0-4)
-    VfxEnd = 2,    // handle
-    Projectile = 3 // a: attacker, b: target, flags: bit0 offhand, bit1 miss
+    VfxBegin = 1,  // one of our fire-and-forget rows (hit sparks): handle, row, a: target (0: at location),
+                   // location, facing; b and flags are 0 (since 16; they named a beam source before)
+    VfxEnd = 2,    // handle: a VfxBegin's request or a VfxApply's application ended
+    Projectile = 3, // a: attacker, b: target, flags: bit0 offhand, bit1 miss
+    VfxApply = 4   // upstream's VisualEffect applied on the host (16): handle, row, a: target (0: the area),
+                   // b: its source (beam effector or creator, 0: none), flags: the source's BodyNode (0-4),
+                   // mode: bits 0-1 duration type (0 instant, 1 temporary, 2 permanent), bit 2 a miss,
+                   // duration: seconds, location: a miss's point
 };
+
+/** VfxApply mode bits. */
+constexpr uint8_t kVfxApplyDurationMask = 0x03;
+constexpr uint8_t kVfxApplyMiss = 0x04;
 
 /** The largest BodyNode a VfxBegin may name (game::BodyNode::HandRight). */
 constexpr uint8_t kMaxVfxBodyNode = 4;
@@ -439,6 +530,8 @@ struct NetEvent {
     Vec3 location;
     float facing {0.0f};
     uint8_t flags {0};
+    uint8_t mode {0};       // VfxApply
+    float duration {0.0f};  // VfxApply
 };
 
 /**
@@ -500,7 +593,7 @@ enum class CommandType : uint8_t {
     OfferAnswer = 20,    // target: the NPC of the pending offer; param: 1 yes, 0 no
     PazaakResult = 21,   // param: the credits the guest won (+) or lost (-) at its own Pazaak table
     PickReply = 22,      // param: the reply row, in a terminal session the host handed to this player
-    // Orders from the HUD and key binds (input audit, design note coop_input_audit)
+    // Orders from the HUD and key binds (input audit, eval/spec/coop_input_audit.md)
     SwitchWeapons = 23,  // the weapon-set swap
     AutoCombat = 24,     // param: 1 on, 0 off (the HUD's AI toggle)
     SetMine = 25,        // param: host item id of the mine; point: where to lay it
@@ -512,7 +605,9 @@ enum class CommandType : uint8_t {
     BenchBreak = 30,     // param: host id of the item to break down
     BenchClose = 31,
     MiniGameQuit = 32,   // the owner of the running minigame leaves it
-    Stealth = 33         // param: 1 enter Stealth Mode, 0 leave it (design note stealth)
+    Stealth = 33,        // param: 1 enter Stealth Mode, 0 leave it (eval/spec/stealth.md)
+    SelectMode = 34,     // item: "implant" (param: implant mode 1-4) or "behavior" (param: party AI style); a form is UsePower with a form row
+    ReturnTrip = 35      // the map's return button pressed and confirmed: the host starts the trip's ready check (protocol 20)
 };
 
 const char *commandTypeName(CommandType type);
@@ -527,6 +622,7 @@ struct Command {
     bool run {true};
     int32_t param {0};  // feat, spell or skill id
     std::string item;   // item tag or template for UseItem
+    uint32_t generation {0}; // module visit that supplied actor/target IDs
 };
 
 enum class CommandReject : uint8_t {
@@ -572,7 +668,8 @@ enum class CommandReject : uint8_t {
     MiniGameBusy = 39,          // a minigame is running already, or the host does not allow guest minigames now
     StealthUnavailable = 40,    // no stealth unit equipped, or no points in Stealth (TLK 38062)
     StealthInCombat = 41,       // "You cannot enter stealth mode while in combat." (TLK 1452)
-    ItemEquippedByPlayer = 42   // Story Mode bench: another player has that item equipped (protocol 11)
+    ItemEquippedByPlayer = 42,  // Story Mode bench: another player has that item equipped (protocol 11)
+    TravelRefused = 43          // the map's return: travel is refused on the host or the return is not offered (protocol 20)
 };
 
 const char *commandRejectName(CommandReject reason);
@@ -823,7 +920,7 @@ constexpr size_t kMaxMiniGameSounds = 16;
 /**
  * Client -> host: the input of the player who owns the running minigame (a guest racing
  * a swoop or aiming a turret the host handed over). The host uses the newest one it has;
- * input that stops arriving decays to neutral. Mirrors MiniGameInput (steer, fire, turret
+ * input that stops arriving decays to neutral. Mirrors MinigameInput (steer, fire, turret
  * aim directions and one-shot aim deltas).
  */
 struct MiniGameControl {
@@ -834,6 +931,7 @@ struct MiniGameControl {
     float yawRate {0.0f};
     float pitchDelta {0.0f}; // degrees, one shot (mouse)
     float yawDelta {0.0f};
+    bool brake {false};   // the swoop's brake key held: the TSL jump (OnBrake runs once per press)
 };
 
 /**
@@ -850,6 +948,7 @@ struct Steer {
     bool moving {false};  // false: stop
     float facing {0.0f};  // radians, as Player::requestedMove: direction (-sin, cos)
     bool run {true};
+    uint32_t generation {0}; // module visit that supplied the actor ID
 };
 
 /** A steering creature with no update for this long stops on its own. */
@@ -1019,7 +1118,7 @@ struct MapState {
     std::string area;
     uint16_t columns {0};
     uint16_t rows {0};
-    std::vector<uint8_t> cells; // one bit per cell, row-major, least significant bit first: (columns * rows + 7) / 8 bytes
+    std::vector<uint8_t> cells; // AreaMapState::bytes(): one bit per stored cell, row-major, least significant bit first: (columns * rows + 7) / 8 bytes
     std::vector<std::string> notes; // tags of enabled map notes
 };
 
@@ -1080,6 +1179,11 @@ bool decode(const std::vector<uint8_t> &bytes, PartnerChoice &out);
 bool decode(const std::vector<uint8_t> &bytes, PartnerPick &out);
 bool decode(const std::vector<uint8_t> &bytes, ModuleInfo &out);
 bool decode(const std::vector<uint8_t> &bytes, Snapshot &out);
+/**
+ * Why the last decode(Snapshot) on this thread failed: the section, entity
+ * and field, and the reader's reason ("" after a success). For the log.
+ */
+const std::string &lastSnapshotDecodeError();
 bool decode(const std::vector<uint8_t> &bytes, Command &out);
 bool decode(const std::vector<uint8_t> &bytes, CommandResult &out);
 bool decode(const std::vector<uint8_t> &bytes, Bye &out);

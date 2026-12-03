@@ -27,7 +27,7 @@ class ITwoDAs;
 
 namespace game {
 
-// Experience rules read from the game's tables (design note c11_data).
+// Experience rules read from the game's tables (eval/spec/c11_data.md).
 
 /**
  * exptable.2da: row i holds the experience a creature needs to reach level
@@ -52,7 +52,7 @@ int experienceForNextLevel(resource::ITwoDAs &twoDas, int currentLevel);
 int levelForExperience(resource::ITwoDAs &twoDas, int experience);
 
 /**
- * XP for killing a creature (K2 behaviour, design note c11_data): the xptable cell at
+ * XP for killing a creature (K2 behaviour, c11_data.md): the xptable cell at
  * row referenceLevel - 1 (clamped to the table) and column position CR + 1
  * (the CR truncated toward zero; column 0 is the level label, so CR 0 reads
  * "c0"), times npc.2da's GAME_XP_General percent when the table has that

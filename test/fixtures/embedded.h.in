@@ -1,0 +1,7 @@
+// Generated from the exact source fixtures by test/CMakeLists.txt.
+#pragma once
+
+namespace reone::testfixtures {
+inline constexpr char determinismGolden[] = R"FIXTURE(@DETERMINISM_GOLDEN@)FIXTURE";
+inline constexpr char oitModelShader[] = R"FIXTURE(@OIT_MODEL_SHADER@)FIXTURE";
+} // namespace reone::testfixtures

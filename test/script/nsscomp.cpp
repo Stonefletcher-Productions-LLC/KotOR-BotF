@@ -101,6 +101,7 @@ public:
     }
 
     Routine &get(int index) override { return _routines[index]; }
+    bool contains(int index) const override { return index >= 0 && index < static_cast<int>(_routines.size()); }
     int getNumRoutines() const override { return static_cast<int>(_routines.size()); }
     int getIndexByName(const std::string &name) const override {
         for (size_t i = 0; i < _routines.size(); ++i) {

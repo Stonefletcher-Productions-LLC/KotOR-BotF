@@ -50,8 +50,9 @@
 
    == Omissions
 
-   1. Dynamic objects (creatures) are not handled. Each creature has a "personal
-   space" radius that must be taken into account for pathfinding.
+   1. Dynamic objects (creatures) are not handled by the global pathfinding.
+   A creature met on the way is walked round instead: a way along a hexagon
+   around it is spliced into the path as explicit points.
 
    2. Static objects that do not have a carve-out for them in the room walkmesh
       are not reflected in the Uniwalk yet. Each object has it is own
@@ -61,8 +62,12 @@
 #include "reone/game/pathfinder.h"
 
 #include <algorithm>
+#include <cassert>
+#include <cmath>
+#include <map>
 
 #include "reone/game/debug.h"
+#include "reone/game/shaperules.h"
 #include "reone/scene/drawdebug.h"
 
 namespace reone {
@@ -71,9 +76,88 @@ namespace game {
 
 static const uint32_t kTriangleEdges[3][2] = {{0, 1}, {1, 2}, {2, 0}};
 
+// Co-op fork: how near a wall's foot lies to a face's edge to stand on it, and
+// how far over the edge the wall rises at least. A step's wall test runs a
+// tenth of a metre over the ground (Area::findWalkLineWall), so a wall this
+// tall stops every step across the edge.
+static constexpr float kWallFootReach2 = 0.1f * 0.1f;
+static constexpr float kWallRise = 0.2f;
+// A wall's face is steeper than this (its normal's height from upright).
+static constexpr float kWallNormalZ = 0.5f;
+
+// Co-op fork: an edge of a walkable face that joins no other walkable face of
+// its room, with a wall of the room standing on it (a non-walkable face that
+// is steep, has an edge with its ends on the edge's ends and rises over it),
+// is marked walled. uniwalkFinalize welds vertices within a tenth of a metre
+// of each other, which joins rooms but also joined faces of one room that the
+// room's own mesh keeps apart by a wall between them: the hulls of the wreck
+// in the Unknown World's south beach (unk_m41ab) stand on such seams, so plans
+// ran through them while every step met the wall and ended the walk at once.
+static void markWalledEdges(Uniwalk &uni, const graphics::Walkmesh &data, const std::set<uint32_t> &walkableMaterial,
+                            const std::set<uint32_t> *walkcheckMaterial, uint32_t beginFace, uint32_t endFace) {
+    struct WallEdge {
+        glm::vec3 a;
+        glm::vec3 b;
+        float top;
+    };
+    std::vector<WallEdge> walls;
+    for (uint32_t i = 0; i < data.faces.size(); ++i) {
+        if (graphics::Walkmesh::hasSurfaceMaterial(walkableMaterial, data.materials[i]) ||
+            (walkcheckMaterial && !graphics::Walkmesh::hasSurfaceMaterial(*walkcheckMaterial, data.materials[i])) || i >= data.normals.size() ||
+            std::fabs(data.normals[i].z) >= kWallNormalZ) {
+            continue;
+        }
+        const auto &indices = data.faces[i].indices;
+        float top = -FLT_MAX;
+        for (uint32_t index : indices) {
+            top = std::max(top, data.vertices[index].z);
+        }
+        for (const auto &edge : kTriangleEdges) {
+            walls.push_back({data.vertices[indices[edge[0]]], data.vertices[indices[edge[1]]], top});
+        }
+    }
+    if (walls.empty()) {
+        return;
+    }
+    // How many walkable faces of the room have each edge, by its vertices.
+    std::map<std::pair<uint32_t, uint32_t>, int> shared;
+    const auto edgeKey = [](uint32_t a, uint32_t b) {
+        return std::make_pair(std::min(a, b), std::max(a, b));
+    };
+    for (uint32_t f = beginFace; f < endFace; ++f) {
+        for (const auto &edge : kTriangleEdges) {
+            ++shared[edgeKey(uni.faces[f].vertices[edge[0]], uni.faces[f].vertices[edge[1]])];
+        }
+    }
+    for (uint32_t f = beginFace; f < endFace; ++f) {
+        Uniface &face = uni.faces[f];
+        for (uint32_t e = 0; e < 3; ++e) {
+            const uint32_t i0 = face.vertices[kTriangleEdges[e][0]];
+            const uint32_t i1 = face.vertices[kTriangleEdges[e][1]];
+            if (shared[edgeKey(i0, i1)] > 1) {
+                continue;
+            }
+            const glm::vec3 &p = uni.vertices[i0];
+            const glm::vec3 &q = uni.vertices[i1];
+            const float rise = std::max(p.z, q.z) + kWallRise;
+            const bool walled = std::any_of(walls.begin(), walls.end(), [&](const WallEdge &wall) {
+                if (wall.top < rise) {
+                    return false;
+                }
+                return (glm::distance2(wall.a, p) <= kWallFootReach2 && glm::distance2(wall.b, q) <= kWallFootReach2) ||
+                       (glm::distance2(wall.a, q) <= kWallFootReach2 && glm::distance2(wall.b, p) <= kWallFootReach2);
+            });
+            if (walled) {
+                face.walledEdges |= static_cast<uint8_t>(1u << e);
+            }
+        }
+    }
+}
+
 // Import a walkmesh of a single room into Uniwalk structure. Once all rooms are
 // imported, call uniwalkFinalize to establish connections between rooms.
-void uniwalkLoadRoom(struct Uniwalk &uni, graphics::Walkmesh &data, std::set<uint32_t> &walkableMaterial) {
+void uniwalkLoadRoom(struct Uniwalk &uni, graphics::Walkmesh &data, std::set<uint32_t> &walkableMaterial,
+                     const std::set<uint32_t> *walkcheckMaterial) {
     // Base of the vertex array for this room.
     uint32_t beginVertex = uni.vertices.size();
 
@@ -100,7 +184,7 @@ void uniwalkLoadRoom(struct Uniwalk &uni, graphics::Walkmesh &data, std::set<uin
     uni.faces.reserve(uni.faces.size() + data.faces.size());
     for (uint32_t i = 0; i < data.faces.size(); ++i) {
         uint32_t material = data.materials[i];
-        if (!walkableMaterial.count(material)) {
+        if (!graphics::Walkmesh::hasSurfaceMaterial(walkableMaterial, material)) {
             continue;
         }
 
@@ -118,6 +202,7 @@ void uniwalkLoadRoom(struct Uniwalk &uni, graphics::Walkmesh &data, std::set<uin
     }
 
     uint32_t endFace = uni.faces.size();
+    markWalledEdges(uni, data, walkableMaterial, walkcheckMaterial, beginFace, endFace);
     Uniroom room = {
         beginFace,
         endFace,
@@ -178,7 +263,7 @@ static void drawDebugUniwalk(const Uniwalk &uni) {
 }
 
 /// Mark edges that are shared between two faces.
-static void markAdjecent(Uniwalk &uni, uint32_t faceA, uint32_t faceB) {
+static void markAdjecent(Uniwalk &uni, uint32_t faceA, uint32_t faceB, bool sameRoom) {
     Uniface &a = uni.faces[faceA];
     Uniface &b = uni.faces[faceB];
 
@@ -192,6 +277,11 @@ static void markAdjecent(Uniwalk &uni, uint32_t faceA, uint32_t faceB) {
             uint32_t j1 = b.vertices[kTriangleEdges[j][1]];
 
             if (i0 != j1 || i1 != j0) {
+                continue;
+            }
+            // Co-op fork: faces of one room that its mesh keeps apart, with a
+            // wall standing on the edge the weld gave them, stay apart.
+            if (sameRoom && (((a.walledEdges >> i) & 1u) != 0 || ((b.walledEdges >> j) & 1u) != 0)) {
                 continue;
             }
 
@@ -228,15 +318,40 @@ void uniwalkFinalize(struct Uniwalk &uni) {
         }
     }
 
+    // The room of each face, for walled edges.
+    std::vector<uint32_t> faceRooms(uni.faces.size(), UINT32_MAX);
+    for (uint32_t r = 0; r < uni.rooms.size(); ++r) {
+        for (uint32_t f = uni.rooms[r].begin; f < uni.rooms[r].end && f < uni.faces.size(); ++f) {
+            faceRooms[f] = r;
+        }
+    }
+
     // For each faces, find faces that are adjecent to it.
     for (uint32_t i = 0; i < uni.faces.size(); ++i) {
         for (uint32_t j = i + 1; j < uni.faces.size(); ++j) {
-            markAdjecent(uni, i, j);
+            markAdjecent(uni, i, j, faceRooms[i] == faceRooms[j]);
+        }
+    }
+
+    // A face its neighbour does not name back is still entered from it: the
+    // regions below join the two, and a plan must too (korr_m38ab, Korriban
+    // gates fault 5: the PC stood on such a face and every walk was refused).
+    uni.backLinks.assign(uni.faces.size(), {});
+    for (uint32_t i = 0; i < uni.faces.size(); ++i) {
+        for (int edge = 0; edge < 3; ++edge) {
+            const uint32_t adj = uni.faces[i].adjecent[edge];
+            if (adj == UINT32_MAX || adj >= uni.faces.size()) {
+                continue;
+            }
+            const auto &back = uni.faces[adj].adjecent;
+            if (std::find(std::begin(back), std::end(back), i) == std::end(back)) {
+                uni.backLinks[adj].emplace_back(i, edge);
+            }
         }
     }
 
     // Faces joined through shared edges form one region; a path exists
-    // between two faces exactly when they share a region (upstream #356).
+    // between two faces exactly when they share a region.
     uni.regions.resize(uni.faces.size());
     for (uint32_t i = 0; i < uni.faces.size(); ++i) {
         uni.regions[i] = i;
@@ -268,9 +383,12 @@ struct CastResult {
     bool intersects;
 };
 
+// How far above a position the downward cast onto a face starts.
+static constexpr float kFaceCastLift = 0.1f;
+
 static CastResult castFace(const Uniwalk &uni, uint32_t face, glm::vec3 position) {
     // Offset position slightly to prevent rounding errors.
-    glm::vec3 castPosition = position + glm::vec3(0.0f, 0.0f, 0.1f);
+    glm::vec3 castPosition = position + glm::vec3(0.0f, 0.0f, kFaceCastLift);
     float maxDistance = 100.0f;
     float distance = 0.0f;
     glm::vec2 baryPosition(0.0f);
@@ -286,10 +404,13 @@ static CastResult castFace(const Uniwalk &uni, uint32_t face, glm::vec3 position
     return {intersection, intersects};
 }
 
-static uint32_t findFaceAt(const Uniwalk &uni, glm::vec3 position) {
+static uint32_t findFaceAtExactly(const Uniwalk &uni, glm::vec3 position) {
     for (const Uniroom &room : uni.rooms) {
-        // Skip the room if the if the position is not in its AABB.
-        if (glm::any(glm::greaterThan(position, room.max)) || glm::any(glm::lessThan(position, room.min))) {
+        // Skip the room if the position is not in its AABB, lengthened up and
+        // down by the cast's lift: a flat room's box has no height, and a
+        // position a hair above or below its floor still lies on it.
+        const glm::vec3 lift {0.0f, 0.0f, kFaceCastLift};
+        if (glm::any(glm::greaterThan(position, room.max + lift)) || glm::any(glm::lessThan(position, room.min - lift))) {
             continue;
         }
 
@@ -302,6 +423,27 @@ static uint32_t findFaceAt(const Uniwalk &uni, glm::vec3 position) {
         }
     }
 
+    return UINT32_MAX;
+}
+
+// A position on an edge or corner two faces share, as where a walk stops on a
+// path corner (path corners are walkmesh vertices), can miss both faces' ray
+// tests. It is looked for again a centimetre off in each of eight directions.
+static constexpr float kFaceNudge = 0.01f;
+
+static uint32_t findFaceAt(const Uniwalk &uni, glm::vec3 position) {
+    uint32_t face = findFaceAtExactly(uni, position);
+    if (face != UINT32_MAX) {
+        return face;
+    }
+    static constexpr glm::vec2 kNudges[] = {{1.0f, 0.0f}, {-1.0f, 0.0f}, {0.0f, 1.0f}, {0.0f, -1.0f},
+                                            {1.0f, 1.0f}, {-1.0f, -1.0f}, {1.0f, -1.0f}, {-1.0f, 1.0f}};
+    for (const glm::vec2 &nudge : kNudges) {
+        face = findFaceAtExactly(uni, position + glm::vec3(nudge * kFaceNudge, 0.0f));
+        if (face != UINT32_MAX) {
+            return face;
+        }
+    }
     return UINT32_MAX;
 }
 
@@ -372,18 +514,75 @@ static std::vector<const PathBarrier *> activeBarriers(const Pathfinder &pf, con
     return result;
 }
 
-static bool crossesBarrier(const std::vector<const PathBarrier *> &barriers, const glm::vec3 &a, const glm::vec3 &b) {
-    for (const PathBarrier *barrier : barriers) {
-        if (segmentsCross(glm::vec2(a), glm::vec2(b), barrier->a, barrier->b)) {
-            return true;
+bool barrierCrossesFaceEdge(const Uniwalk &uni, uint32_t face, int edge, const PathBarrier &barrier) {
+    const Uniface &f = uni.faces[face];
+    const glm::vec3 &a = uni.vertices[f.vertices[edge]];
+    const glm::vec3 &b = uni.vertices[f.vertices[(edge + 1) % 3]];
+    return segmentsCross(glm::vec2(a), glm::vec2(b), barrier.a, barrier.b);
+}
+
+// Which side of a barrier's line a point is on: 1 or -1, 0 on the line.
+static int barrierSide(const PathBarrier &barrier, const glm::vec2 &point) {
+    const glm::vec2 along = barrier.b - barrier.a;
+    const glm::vec2 to = point - barrier.a;
+    const float cross = along.x * to.y - along.y * to.x;
+    constexpr float kOnLine = 1e-4f;
+    return cross > kOnLine ? 1 : (cross < -kOnLine ? -1 : 0);
+}
+
+/// The ends of a planned walk, with the faces they stand on.
+struct PlanEnds {
+    uint32_t fromFace {UINT32_MAX};
+    uint32_t toFace {UINT32_MAX};
+    glm::vec2 from {0.0f};
+    glm::vec2 to {0.0f};
+    bool known {false};
+
+    // Where a face is judged from: the end of the walk on it, else its centroid.
+    glm::vec2 point(const Uniwalk &uni, uint32_t face) const {
+        if (known && face == fromFace) {
+            return from;
         }
+        if (known && face == toFace) {
+            return to;
+        }
+        return glm::vec2(uni.faces[face].centroid);
     }
-    return false;
+};
+
+// Whether a closed door's barrier refuses the step from a face into an
+// adjacent one through their shared edge.
+//
+// Away from the ends of the walk: whenever the barrier crosses that edge.
+// A face holding an end of the walk can reach under the door (a big face
+// straddling the door's line, as at the Leviathan's airlock waypoint): every
+// edge the line touches would seal it, and a creature standing on it could
+// plan no walk at all. Such a step is refused only when it really crosses the
+// door: the end of the walk and the face beyond lie on opposite sides of the
+// barrier's line.
+static bool barrierRefusesStep(const Uniwalk &uni, uint32_t face, int edge, uint32_t adj, const PathBarrier &barrier,
+                               const PlanEnds &ends) {
+    if (!barrierCrossesFaceEdge(uni, face, edge, barrier)) {
+        return false;
+    }
+    const bool endFace = ends.known && (face == ends.fromFace || face == ends.toFace || adj == ends.fromFace ||
+                                        adj == ends.toFace);
+    if (!endFace) {
+        return true;
+    }
+    const int here = barrierSide(barrier, ends.point(uni, face));
+    const int there = barrierSide(barrier, ends.point(uni, adj));
+    return here != 0 && there != 0 && here != there;
+}
+
+bool hasFreePathSlot(const Pathfinder &pf) {
+    return std::any_of(pf.paths.begin(), pf.paths.end(), [](const AStarPath &path) { return !path.active; });
 }
 
 static bool findPathAStar(AStarPath &path, AStarContext &ctx, const Uniwalk &uni,
                           uint32_t fromFace, uint32_t toFace,
-                          const std::vector<const PathBarrier *> &barriers) {
+                          const std::vector<const PathBarrier *> &barriers,
+                          const PlanEnds &ends) {
     // Reset the context.
     ctx.state.resize(uni.faces.size());
     memset(&ctx.state[0], 0xFF, sizeof(ctx.state[0]) * ctx.state.size());
@@ -412,19 +611,20 @@ static bool findPathAStar(AStarPath &path, AStarContext &ctx, const Uniwalk &uni
             return true;
         }
 
-        for (uint32_t adj : uni.faces[current.index].adjecent) {
-            if (adj == UINT32_MAX) {
-                continue;
-            }
-
+        // A step into a neighbour crosses the edge the two faces share: the
+        // edge of \p crossFace numbered \p crossEdge.
+        auto consider = [&](uint32_t adj, uint32_t crossFace, int crossEdge) {
             // Skip adjacent vertex if it is closed.
             if (ctx.state[adj].flag == AStarFace::Closed) {
-                continue;
+                return;
             }
-            // Never step through an impassable doorway.
-            if (!barriers.empty() &&
-                crossesBarrier(barriers, uni.faces[current.index].centroid, uni.faces[adj].centroid)) {
-                continue;
+            // Never step through an impassable doorway: the step crosses the
+            // edge the two faces share, so that edge is what is tested.
+            const uint32_t other = crossFace == current.index ? adj : current.index;
+            if (std::any_of(barriers.begin(), barriers.end(), [&](const PathBarrier *barrier) {
+                    return barrierRefusesStep(uni, crossFace, crossEdge, other, *barrier, ends);
+                })) {
+                return;
             }
 
             glm::vec3 currentCentroid = uni.faces[current.index].centroid;
@@ -453,6 +653,17 @@ static bool findPathAStar(AStarPath &path, AStarContext &ctx, const Uniwalk &uni
                 // Open the adjecent face.
                 ctx.open.push_back({adj, cost});
                 ctx.state[adj] = {AStarFace::Open, current.index};
+            }
+        };
+        for (int edge = 0; edge < 3; ++edge) {
+            const uint32_t adj = uni.faces[current.index].adjecent[edge];
+            if (adj != UINT32_MAX) {
+                consider(adj, current.index, edge);
+            }
+        }
+        if (current.index < uni.backLinks.size()) {
+            for (const auto &[face, edge] : uni.backLinks[current.index]) {
+                consider(face, face, edge);
             }
         }
     }
@@ -669,7 +880,8 @@ static bool findPath(AStarPath &path, Pathfinder &pf,
         return false;
     }
 
-    bool found = findPathAStar(path, astar, uni, fromFace, toFace, activeBarriers(pf, from, to));
+    const PlanEnds ends {fromFace, toFace, glm::vec2(from), glm::vec2(to), true};
+    bool found = findPathAStar(path, astar, uni, fromFace, toFace, activeBarriers(pf, from, to), ends);
     if (!found) {
         return false;
     }
@@ -691,7 +903,10 @@ static bool findPath(AStarPath &path, Pathfinder &pf,
     path.to = to;
     path.next = 0;
     path.active = true;
-    path.nextPoint = funnelPath(path, uni, from);
+    const glm::vec3 first = funnelPath(path, uni, from);
+    path.points = {from, first};
+    path.pointNext = 1;
+    path.followsFaces = true;
     return true;
 }
 
@@ -702,6 +917,54 @@ bool pathExists(const Pathfinder &pf, const glm::vec3 &from, const glm::vec3 &to
         return false;
     }
     return pf.uni.regions[fromFace] == pf.uni.regions[toFace];
+}
+
+std::string describePlan(Pathfinder &pf, const glm::vec3 &from, const glm::vec3 &to) {
+    const uint32_t fromFace = findFaceAt(pf.uni, from);
+    const uint32_t toFace = findFaceAt(pf.uni, to);
+    std::string out = "fromFace=" + std::to_string(fromFace) + " toFace=" + std::to_string(toFace) +
+                      " sameRegion=" + (pathExists(pf, from, to) ? "1" : "0");
+    if (fromFace == UINT32_MAX || toFace == UINT32_MAX) {
+        return out;
+    }
+    const auto barriers = activeBarriers(pf, from, to);
+    out += " barriers=" + std::to_string(pf.barriers.size()) + " active=" + std::to_string(barriers.size());
+    for (const PathBarrier *barrier : barriers) {
+        const float d = std::sqrt(distanceToSegment2(glm::vec2(from), barrier->a, barrier->b));
+        if (d < 6.0f) {
+            out += " [door " + std::to_string(barrier->objectId) + " fromDist=" + std::to_string(d) + "]";
+        }
+    }
+    AStarPath scratch;
+    AStarContext ctx;
+    const PlanEnds ends {fromFace, toFace, glm::vec2(from), glm::vec2(to), true};
+    const bool withBarriers = findPathAStar(scratch, ctx, pf.uni, fromFace, toFace, barriers, ends);
+    const bool without = findPathAStar(scratch, ctx, pf.uni, fromFace, toFace, {}, ends);
+    out += std::string(" planWithBarriers=") + (withBarriers ? "1" : "0") + " planWithout=" + (without ? "1" : "0");
+    if (!withBarriers && without) {
+        // The doors that refuse it on their own: the plan goes without any one of them.
+        for (const PathBarrier *barrier : barriers) {
+            std::vector<const PathBarrier *> others;
+            for (const PathBarrier *other : barriers) {
+                if (other != barrier) {
+                    others.push_back(other);
+                }
+            }
+            if (findPathAStar(scratch, ctx, pf.uni, fromFace, toFace, others, ends)) {
+                out += " refusedBy=[door " + std::to_string(barrier->objectId) + " (" + std::to_string(barrier->a.x) + "," +
+                       std::to_string(barrier->a.y) + ")-(" + std::to_string(barrier->b.x) + "," +
+                       std::to_string(barrier->b.y) + ")]";
+            }
+        }
+    }
+    out += " fromLinks=";
+    for (uint32_t adj : pf.uni.faces[fromFace].adjecent) {
+        out += (adj == UINT32_MAX ? std::string("-") : std::to_string(adj)) + ",";
+    }
+    out += " intoFrom=" + std::to_string(fromFace < pf.uni.backLinks.size() ? pf.uni.backLinks[fromFace].size() : 0);
+    out += " fromCentroid=(" + std::to_string(pf.uni.faces[fromFace].centroid.x) + "," +
+           std::to_string(pf.uni.faces[fromFace].centroid.y) + ")";
+    return out;
 }
 
 std::optional<Path> createPath(Pathfinder &pf, const glm::vec3 &from, const glm::vec3 &to) {
@@ -744,8 +1007,24 @@ void releasePath(Pathfinder &pf, Path path) {
     }
 }
 
+// Explicit points are walked in order and never planned again. A point
+// counts as reached from above, whatever its height, and points reached
+// together are passed together.
+static void updatePathPoints(AStarPath &path, const glm::vec3 &current) {
+    const float eps2 = 0.01f;
+    while (path.pointNext + 1 < path.points.size() &&
+           glm::distance2(glm::vec2(path.points[path.pointNext]), glm::vec2(current)) < eps2) {
+        ++path.pointNext;
+    }
+}
+
 bool updatePath(Pathfinder &pf, Path p, const glm::vec3 &current) {
     AStarPath &path = pf.paths[p.index];
+
+    if (!path.followsFaces) {
+        updatePathPoints(path, current);
+        return true;
+    }
 
     uint32_t checkFrom = (path.next == 0) ? path.next : path.next - 1;
     uint32_t checkTo = path.next + 1;
@@ -769,9 +1048,11 @@ bool updatePath(Pathfinder &pf, Path p, const glm::vec3 &current) {
 
     float eps2 = 0.01f;
     if (path.next < path.faces.size()) {
-        if (glm::distance2(path.nextPoint, current) < eps2) {
+        if (glm::distance2(path.points[path.pointNext], current) < eps2) {
             // Reached an intermediate point, move to the next.
-            path.nextPoint = funnelPath(path, pf.uni, current);
+            const glm::vec3 reached = path.points[path.pointNext];
+            path.points = {reached, funnelPath(path, pf.uni, current)};
+            path.pointNext = 1;
         }
     }
 
@@ -780,7 +1061,7 @@ bool updatePath(Pathfinder &pf, Path p, const glm::vec3 &current) {
     drawdebug::clear();
 
     if (isShowPathEnabled()) {
-        drawdebug::line(current, path.nextPoint, 0xF0E68CFF, 0.05);
+        drawdebug::line(current, path.points[path.pointNext], 0xF0E68CFF, 0.05);
     }
 
     drawdebug::popId();
@@ -791,11 +1072,189 @@ bool updatePath(Pathfinder &pf, Path p, const glm::vec3 &current) {
 
 glm::vec3 getNextPathPoint(Pathfinder &pf, Path p) {
     AStarPath &path = pf.paths[p.index];
-    return path.nextPoint;
+    return path.points[path.pointNext];
 }
 
-glm::vec3 getLastPathPoint(Pathfinder &pf, Path path) {
-    return pf.paths[path.index].to;
+glm::vec3 getLastPathPoint(Pathfinder &pf, Path p) {
+    const AStarPath &path = pf.paths[p.index];
+    return path.followsFaces ? path.to : path.points.back();
+}
+
+bool followsPathPoints(Pathfinder &pf, Path p) {
+    return !pf.paths[p.index].followsFaces;
+}
+
+std::vector<glm::vec3> pathPoints(Pathfinder &pf, Path p, uint32_t &next) {
+    const AStarPath &path = pf.paths[p.index];
+    if (!path.followsFaces) {
+        next = path.pointNext;
+        return path.points;
+    }
+    // The funnel is walked ahead on a copy of the path, each point taken from
+    // the one before, until it yields the destination. Every step either
+    // passes a portal or yields the destination, so this ends.
+    AStarPath ahead = path;
+    std::vector<glm::vec3> points = path.points;
+    while (points.back() != path.to) {
+        points.push_back(funnelPath(ahead, pf.uni, points.back()));
+    }
+    next = 1;
+    return points;
+}
+
+void setPathPoints(Pathfinder &pf, Path p, std::vector<glm::vec3> points, uint32_t next) {
+    AStarPath &path = pf.paths[p.index];
+    assert(next < points.size());
+    path.points = std::move(points);
+    path.pointNext = next;
+    path.followsFaces = false;
+}
+
+// An edge's distance from the centre of a hexagon over a corner's.
+static constexpr float kHexLineFactor = 0.866025f;
+// A sixth of a turn, clockwise seen from above.
+static constexpr float kHexStep = -1.0471976f;
+// A path point this near a corner, squared, lies on it.
+static constexpr float kHexCornerEps2 = 0.001f;
+
+AvoidanceHex computeAvoidanceHex(const glm::vec3 &center, const glm::vec3 &moverDir, float inradius,
+                                 const std::function<float(const glm::vec2 &)> &height) {
+    const glm::quat step = glm::angleAxis(kHexStep, glm::vec3(0.0f, 0.0f, 1.0f));
+    glm::vec3 offset = glm::normalize(-moverDir) * (inradius / kHexLineFactor);
+    AvoidanceHex hex;
+    hex.v[0] = center + offset;
+    for (int k = 1; k < 6; ++k) {
+        offset = step * offset;
+        hex.v[k] = center + offset;
+        hex.v[k].z = height(glm::vec2(hex.v[k]));
+    }
+    return hex;
+}
+
+bool isPointInAvoidanceHex(const AvoidanceHex &hex, const glm::vec3 &point) {
+    for (int e = 0; e < 6; ++e) {
+        const glm::vec3 &corner = hex.v[e];
+        const glm::vec3 edge = hex.v[(e + 1) % 6] - corner;
+        // The right-hand normal of an edge of a clockwise hexagon points in.
+        const glm::vec2 inward {edge.y, -edge.x};
+        if (glm::dot(inward, glm::vec2(point - corner)) < 0.0f) {
+            return false;
+        }
+    }
+    return true;
+}
+
+int closestAvoidanceHexCorner(const AvoidanceHex &hex, const glm::vec3 &point) {
+    int closest = 0;
+    float closestDistance2 = FLT_MAX;
+    for (int i = 0; i < 6; ++i) {
+        // Seen from above, as the rest of the hexagon is: the corners stand on
+        // the ground (the first at the blocker's own height) while the point
+        // is taken flat, so a distance in three dimensions picked the lowest
+        // corner, not the nearest, anywhere off zero height.
+        const float distance2 = glm::distance2(glm::vec2(hex.v[i]), glm::vec2(point));
+        if (distance2 < closestDistance2) {
+            closest = i;
+            closestDistance2 = distance2;
+        }
+    }
+    return closest;
+}
+
+bool findAvoidanceEntryAndExit(const AvoidanceHex &hex, const std::vector<glm::vec3> &points, uint32_t next,
+                               AvoidanceCrossing &entry, AvoidanceCrossing &exit) {
+    entry = AvoidanceCrossing();
+    exit = AvoidanceCrossing();
+    if (points.empty()) {
+        return false;
+    }
+
+    // Path points are taken on the ground plane.
+    const auto flat = [](const glm::vec3 &p) { return glm::vec3(p.x, p.y, 0.0f); };
+    const auto nearCorner = [](const glm::vec3 &p, const glm::vec3 &corner) {
+        return glm::distance2(p, corner) < kHexCornerEps2;
+    };
+    int found = 0;
+    glm::vec3 a = flat(points[0]);
+    for (int k = 1; k < static_cast<int>(points.size()); ++k) {
+        const glm::vec3 b = flat(points[k]);
+        for (int e = 0; e < 6; ++e) {
+            const glm::vec3 &corner = hex.v[e];
+            const glm::vec3 &nextCorner = hex.v[(e + 1) % 6];
+            const bool a0 = nearCorner(a, corner);
+            const bool a1 = nearCorner(a, nextCorner);
+            const bool b0 = nearCorner(b, corner);
+            const bool b1 = nearCorner(b, nextCorner);
+            if (a0 + a1 + b0 + b1 >= 2) {
+                // The segment runs along this edge.
+                if (found == 0 && (a0 || a1)) {
+                    exit = {e, k, a};
+                    found = 1;
+                }
+                if (b0 || b1) {
+                    exit = {e, k, b};
+                    ++found;
+                }
+            }
+            if (auto along = shape::meetSegments(glm::vec2(a), glm::vec2(b), glm::vec2(corner), glm::vec2(nextCorner))) {
+                if (found > 0) {
+                    entry = exit;
+                }
+                exit = {e, k, glm::vec3(glm::vec2(a) + glm::vec2(b - a) * *along, 0.0f)};
+                ++found;
+                break;
+            }
+        }
+        a = b;
+    }
+    if (entry.edge == -1) {
+        if (exit.edge == -1) {
+            return false;
+        }
+        const int left = next > 0 ? static_cast<int>(next) - 1 : 0;
+        entry.edge = closestAvoidanceHexCorner(hex, flat(points[left]));
+        entry.index = left;
+        entry.point = hex.v[entry.edge];
+        ++found;
+    }
+    return found > 1;
+}
+
+std::vector<glm::vec3> findAvoidanceWay(const AvoidanceHex &hex, const AvoidanceCrossing &entry,
+                                        const AvoidanceCrossing &exit, bool left) {
+    std::vector<glm::vec3> way {entry.point};
+    if (entry.edge == exit.edge) {
+        way.push_back(exit.point);
+        return way;
+    }
+    if (left) {
+        const int last = (exit.edge + 1) % 6;
+        int corner = entry.edge;
+        way.push_back(hex.v[corner]);
+        while (corner != last) {
+            corner = (corner + 5) % 6;
+            way.push_back(hex.v[corner]);
+        }
+    } else {
+        int corner = (entry.edge + 1) % 6;
+        way.push_back(hex.v[corner]);
+        while (corner != exit.edge) {
+            corner = (corner + 1) % 6;
+            way.push_back(hex.v[corner]);
+        }
+    }
+    way.push_back(exit.point);
+    return way;
+}
+
+void insertAvoidanceWay(std::vector<glm::vec3> &points, uint32_t &next, int entryIndex, int exitIndex,
+                        const std::vector<glm::vec3> &way) {
+    const int rejoin = exitIndex + (entryIndex == exitIndex ? 1 : 0);
+    std::vector<glm::vec3> spliced(points.begin(), points.begin() + entryIndex);
+    spliced.insert(spliced.end(), way.begin(), way.end());
+    spliced.insert(spliced.end(), points.begin() + rejoin, points.end());
+    points = std::move(spliced);
+    next = std::min(next, static_cast<uint32_t>(entryIndex));
 }
 
 float getRemainingPathLength(Pathfinder &pf, Path p, const glm::vec3 &current) {

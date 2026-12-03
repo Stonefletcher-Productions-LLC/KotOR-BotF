@@ -15,18 +15,21 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-// Playtest 1 combat fixes (batch P1-Combat, design note p1_combat).
+// Playtest 1 combat fixes (batch P1-Combat, eval/spec/p1_combat.md).
 
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
 
 #include "../fixtures/engine.h"
 #include "../fixtures/game.h"
+#include "../fixtures/scene.h"
 
 #include "reone/game/action/attackobject.h"
+#include "reone/game/action/wait.h"
 #include "reone/game/attack.h"
 #include "reone/game/combat.h"
 #include "reone/game/game.h"
+#include "reone/game/object/area.h"
 #include "reone/game/object/creature.h"
 #include "reone/game/party.h"
 #include "reone/game/reputes.h"
@@ -63,9 +66,10 @@ std::unique_ptr<Reputes> makeReputes(TestEngine &engine) {
 
 } // namespace
 
-// Item 7: Trask's template is faction Neutral. The Sith (Hostile_1) regard
-// Neutral as 50, so neither side attacked the other, and with Trask leading
-// the Sith looked friendly. A party member counts as the player faction.
+// Item 7: Trask's template is faction Neutral; with Trask leading the Sith
+// looked friendly. A party member counts as the player faction. (Upstream's
+// repute table already makes Neutral and Hostile_1 enemies, so the "neutral
+// outside the party" half of our old test is gone; the party half stands.)
 TEST(P1Combat, PartyMemberUsesPlayerFactionForReputation) {
     TestEngine &engine = testEngine();
     StubConsole console;
@@ -79,9 +83,7 @@ TEST(P1Combat, PartyMemberUsesPlayerFactionForReputation) {
     auto sith = game.newCreature();
     sith->setFaction(Faction::Hostile1);
 
-    // Outside the party Trask is neutral to the Sith.
-    EXPECT_FALSE(reputes->getIsEnemy(*sith, *trask));
-    EXPECT_FALSE(reputes->getIsEnemy(*trask, *sith));
+    // Outside the party Trask answers for his own faction.
     EXPECT_EQ(Faction::Neutral, trask->reputationFaction());
 
     game.party().addMember(kNpcPlayer, pc);
@@ -98,31 +100,31 @@ TEST(P1Combat, PartyMemberUsesPlayerFactionForReputation) {
 
     // Leaving the party restores the template faction's view.
     game.party().removeMember(0);
-    EXPECT_FALSE(reputes->getIsEnemy(*sith, *trask));
+    EXPECT_EQ(Faction::Neutral, trask->reputationFaction());
+    EXPECT_FALSE(reputes->getIsFriend(*trask, *pc));
 }
 
-// Item 18: the Endar Spire troopers' end_onedam rifles have the no-damage
-// property plus +1 damage. The one-point floor on the weapon's own damage
-// made every hit deal 2 (3 on a critical) instead of 1.
-TEST(P1Combat, NoDamageWeaponHasNoBaseFloor) {
-    EXPECT_EQ(0, weaponBaseDamage(0, /*noDamage=*/true));
-    EXPECT_EQ(0, weaponBaseDamage(-1, /*noDamage=*/true));
-    EXPECT_EQ(2, weaponBaseDamage(2, /*noDamage=*/true));
-    // An ordinary weapon keeps the one-point floor.
-    EXPECT_EQ(1, weaponBaseDamage(0, /*noDamage=*/false));
-    EXPECT_EQ(1, weaponBaseDamage(-3, /*noDamage=*/false));
-    EXPECT_EQ(5, weaponBaseDamage(5, /*noDamage=*/false));
-}
+// T4: retired P1Combat.NoDamageWeaponHasNoBaseFloor: weaponBaseDamage and its one-point floor are gone on purpose: upstream's computeWeaponDamage (attack.cpp) rolls no dice for a NoDamage weapon and floors nothing, so end_onedam deals its +1
 
 // Item 11: a round dropped before it finished (a leader switch clears every
 // member's queue) left both sides in combat mode for good, with nothing to
-// end it. It now releases its participants as a finished round does.
+// end it. Upstream's round outlives the cleared queue but runs out on its own
+// (within one 3 s round), and the participants then leave combat: the
+// softlock stays fixed under upstream's round model.
 TEST(P1Combat, CancelledRoundLetsParticipantsLeaveCombat) {
     TestEngine &engine = testEngine();
     StubConsole console;
     Game game(GameID::KotOR, "", engine.options(), engine.services(), console);
+    // Upstream runs scripts and keeps creatures in an area.
+    static NiceMock<scene::MockSceneGraph> sceneGraph; // outlives the test: the engine is shared
+    ON_CALL(engine.sceneModule().graphs(), get(_)).WillByDefault(ReturnRef(sceneGraph));
+    game.initLocalServices();
+    auto area = game.newArea();
+    TestGameModule::setActiveModuleArea(game, area);
     auto attacker = game.newCreature();
+    area->add(attacker);
     auto target = game.newCreature();
+    area->add(target);
     auto action = game.newAction<AttackObjectAction>(target);
     attacker->addAction(action);
     game.combat().addAction(action, *attacker);
@@ -130,11 +132,16 @@ TEST(P1Combat, CancelledRoundLetsParticipantsLeaveCombat) {
     ASSERT_TRUE(target->isInCombat());
 
     attacker->clearAllActions();
-    game.combat().update(0.0f);
+    auto step = [&](float seconds) {
+        for (float t = 0.0f; t < seconds; t += 0.5f) {
+            game.combat().update(0.5f);
+            attacker->update(0.5f);
+            target->update(0.5f);
+        }
+    };
+    step(3.0f);
     EXPECT_EQ(0u, game.combat().roundCount());
-
-    attacker->update(9.0f);
-    target->update(9.0f);
+    step(12.0f);
     EXPECT_FALSE(attacker->isInCombat());
     EXPECT_FALSE(target->isInCombat());
 }
@@ -144,8 +151,16 @@ TEST(P1Combat, CancelCombatLeavesCombatNow) {
     TestEngine &engine = testEngine();
     StubConsole console;
     Game game(GameID::KotOR, "", engine.options(), engine.services(), console);
+    // Upstream runs scripts and keeps creatures in an area.
+    static NiceMock<scene::MockSceneGraph> sceneGraph; // outlives the test: the engine is shared
+    ON_CALL(engine.sceneModule().graphs(), get(_)).WillByDefault(ReturnRef(sceneGraph));
+    game.initLocalServices();
+    auto area = game.newArea();
+    TestGameModule::setActiveModuleArea(game, area);
     auto attacker = game.newCreature();
+    area->add(attacker);
     auto target = game.newCreature();
+    area->add(target);
     auto action = game.newAction<AttackObjectAction>(target);
     attacker->addAction(action);
     game.combat().addAction(action, *attacker);
@@ -164,8 +179,21 @@ TEST(P1Combat, AutoCombatIsPerCharacterAndGatesTheLeaderHandover) {
     TestEngine &engine = testEngine();
     StubConsole console;
     Game game(GameID::KotOR, "", engine.options(), engine.services(), console);
+    // Upstream runs scripts and keeps creatures in an area.
+    static NiceMock<scene::MockSceneGraph> sceneGraph; // outlives the test: the engine is shared
+    ON_CALL(engine.sceneModule().graphs(), get(_)).WillByDefault(ReturnRef(sceneGraph));
+    game.initLocalServices();
+    auto area = game.newArea();
+    TestGameModule::setActiveModuleArea(game, area);
     auto pc = game.newCreature();
+    // Standing: upstream refuses the actions of a member at 0 vitality (temporarily dead).
+    // An NPC record, so the base hit points count (a PC's maximum is its level history).
+    pc->setPC(false);
+    pc->setMaxHitPoints(20);
+    pc->setCurrentHitPoints(20);
+    area->add(pc);
     auto other = game.newCreature();
+    area->add(other);
     game.party().addMember(kNpcPlayer, pc);
     ASSERT_EQ(pc, game.party().getLeader());
     EXPECT_FALSE(pc->autoCombat());
@@ -178,7 +206,8 @@ TEST(P1Combat, AutoCombatIsPerCharacterAndGatesTheLeaderHandover) {
     EXPECT_TRUE(pc->autoCombat());
     EXPECT_FALSE(other->autoCombat());
     // A queued player action runs first: the hand-over waits for it.
-    pc->addAction(game.newAction<AttackObjectAction>(other));
+    // (sync-1108: a wait; upstream refuses an attack on a friend at once.)
+    pc->addAction(game.newAction<WaitAction>(5.0f));
     pc->update(0.1f);
     EXPECT_TRUE(pc->isCombatHandoverPending());
     pc->clearAllActions();

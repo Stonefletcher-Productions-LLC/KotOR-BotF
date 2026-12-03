@@ -1,0 +1,452 @@
+{
+  "audit_utc": "2026-12-02T05:07:42Z",
+  "scope": [
+    "chitin.key",
+    "data",
+    "dialog.tlk",
+    "lips",
+    "modules",
+    "movies",
+    "override",
+    "patch.erf",
+    "rims",
+    "streammusic",
+    "streamsounds",
+    "streamwaves",
+    "texturepacks"
+  ],
+  "exclusions": [
+    "saves",
+    "logs",
+    "launcher",
+    "utils",
+    "miles",
+    "root executables and DLLs",
+    "runtime configuration"
+  ],
+  "algorithm": "SHA-256 of UTF-8 sorted JSON lines [lowercase relative path, byte length, SHA-256 content] with compact separators and LF",
+  "install_state_sha256": "814e6b64e5bed38006c8c4375dee743b351fb5d1b69ff110a8b6b11f290a6549",
+  "recorded_install_steps": [
+    "KOTOR Dialogue Fixes (PC Response Moderation)",
+    "Character Startup Changes",
+    "Character Startup Changes Patch",
+    "Thematic KOTOR Companions",
+    "JC's Minor Fixes",
+    "Ajunta Pall Appearance - patch (run first)",
+    "Ajunta Pall Appearance - transparent textures",
+    "KOTOR Community Patch",
+    "KOTOR Community Patch - patch",
+    "Droid Claw Fix",
+    "Ported VO - main",
+    "Ported VO - K1CP compat",
+    "Ultimate Korriban",
+    "Ultimate Korriban patch",
+    "Ultimate Kashyyyk",
+    "Ultimate Tatooine",
+    "Ultimate Dantooine",
+    "Ultimate Endar Spire+",
+    "Ultimate Manaan",
+    "Ultimate Taris",
+    "Ultimate Character Overhaul",
+    "Ultimate Unknown World",
+    "Korriban Sith Art (both files)",
+    "Deadeye Duncan on Manaan",
+    "Consistent Conditioning Icons",
+    "HD Pazaak Cards",
+    "HD PC Portraits",
+    "PMHA05 HD",
+    "PMHA02 HD",
+    "PMHA01 HD",
+    "PFHC05 HD",
+    "PFHB02 Eye Fix (upscaled)",
+    "High-Poly Grenades",
+    "HD Gizka",
+    "Gammorean Reskin Pack",
+    "War Droids HD",
+    "HD Cleaning Droids",
+    "HD Jawas",
+    "HD Sand People + patch",
+    "Better Twi'lek Heads (slim necks)",
+    "HD Twi'lek Females",
+    "Thigh-High Boots (NPC Replacement)",
+    "Shaleena/Lashowe Mouth",
+    "Calo Nord Recolor",
+    "HD Darth Malak (red eyes head)",
+    "CineMalak",
+    "Detran's Darth Revan (+PMBJ01 copy)",
+    "Darth Bandon HD",
+    "HD Vrook",
+    "Random HD UI Elements",
+    "HD NPC Portraits V2",
+    "Male NPC Clothing",
+    "Juhani Appearance Overhaul (body & saber)",
+    "Juhani Appearance Overhaul patch",
+    "Juhani Real Cathar Head",
+    "Korriban Back in Black (K1CP option)",
+    "Cloaked Jedi Robes (Brown-Red-Blue Alternative)",
+    "JC's Jedi Tailor",
+    "Robes with Shadows",
+    "Qel-Droma Robes Reskin",
+    "Quanon's HK-47",
+    "PLC_Sign",
+    "Kiosk HD + model fix",
+    "PLC_Desk",
+    "Escape Pod HD",
+    "HD Non-Game Weapons",
+    "K2 Swoops to K1 (vanilla + K2 shield)",
+    "Stunbaton HD",
+    "Unique Sith Governor",
+    "Ithorians HD",
+    "Duros HD",
+    "Quarren HD",
+    "Davik HD",
+    "Doctors HD",
+    "Kebla Yurt HD",
+    "Deadeye Duncan HD",
+    "N_oldAMH01 HD",
+    "HD Astromech Droids",
+    "Protocol Droids HD",
+    "Davik's Trophies",
+    "HD Carth Onasi",
+    "HD Canderous + patch",
+    "Quanon's Canderous (head only)",
+    "Jolee Bindo HD",
+    "Fen's Jolee (head only)",
+    "Zaalbar HD",
+    "Sith Uniform Reformation Revised (K1CP option)",
+    "Star Map Revamp",
+    "Background Ship Improvements",
+    "Kebla Yurt Renovation",
+    "Vurt's Hi-Res Ebon Hawk",
+    "Ultimate Ebon Hawk Repairs",
+    "HQ Cockpit Skyboxes (Medium)",
+    "Yavin Station Hangar",
+    "Yavin Station Hangar - HQ cockpit (M) textures",
+    "Ebon Hawk Cockpit Upgrade I",
+    "Ebon Hawk Cockpit Upgrade II (no overlays)",
+    "Taris Reskin (Part 1 + 2)",
+    "High Quality Starfields",
+    "HQ Skyboxes II + model fix patch",
+    "Ebon Hawk Transparent Cockpit Windows + compat",
+    "Hi-Res Beam Effects",
+    "HD Fire and Ice",
+    "Animated Energy Shields",
+    "Animated Cantina Sign",
+    "Revamped FX (no overwrite, keeps Fire&Ice/Beam)",
+    "Terminal Texture",
+    "RepTab HD",
+    "Animated Swoop Monitors",
+    "Loadscreens in Color",
+    "New Lightsaber Blade Models (standard)",
+    "Darth Malak's Lightsaber",
+    "Blaster Visual Effects",
+    "Wookiee Warblade Fix",
+    "Kill the Czerka Jerk",
+    "Korriban Academy Workbench",
+    "Senni Vek Restoration",
+    "Male Twi'lek Diversity - main",
+    "Male Twi'lek Diversity - upscaled textures",
+    "Male Twi'lek Diversity - Senni Vek Restoration compat",
+    "Ixgil the Bith",
+    "Hidden Bek Control Room",
+    "Swoop Bike Upgrades",
+    "Jedi Choice Dialogue Enhancement",
+    "Juhani Dialogue Restoration",
+    "Vision Enhancement",
+    "Leviathan Differentiated Dialogue",
+    "Balanced Pazaak",
+    "Ebon Hawk Camera Replacement",
+    "Rebalanced Grenades",
+    "Grenades and Mines HD",
+    "Ain't No Air in Space",
+    "Party Conversations on the Ebon Hawk (K1CP)",
+    "Dark Sacrifice",
+    "Saber Throw Knockdown",
+    "Sunry Murder Recording Enhancement",
+    "Davik's Slaves Change (option 2)",
+    "Taris Rapid Transit (Full)",
+    "Manaan Fast Travel",
+    "Security Spikes (usable)",
+    "High Quality Blasters",
+    "Crashed Republic Cruiser - main",
+    "Crashed Republic Cruiser - HQ Blasters option",
+    "Crashed Republic Cruiser - Loadscreens option",
+    "Trandoshans Rescaled",
+    "Custom Selkath Animation",
+    "Bastila TSL Battle Meditation",
+    "Sneak Attack 10 Restoration",
+    "Sentinel Sneak Attack",
+    "Thematic The One",
+    "Sherruk with Lightsabers + patch",
+    "Improved Cantina Sitters",
+    "Helena Shan Improvement",
+    "Bastila's Dark Bodysuit (regular)",
+    "Taris Dueling Arena Adjustment",
+    "Bendak Non-Darkside Option",
+    "Kashyyyk Forcefield Rework",
+    "Swoop Platform Repair (Full)",
+    "Engine Lab Bench",
+    "Missing Lamps Fix (pillar fix only)",
+    "Czerka Business Attire",
+    "Sith Soldier Texture Restoration",
+    "Diversified Wounded Republic Soldiers",
+    "Diversified Jedi Captives",
+    "Juhani Romance Enhancement",
+    "Dodonna's Transmission (Revisited)",
+    "Movie-Style Endgame Holograms",
+    "Movie-Style Twisted Rancor Holograms",
+    "Movie-Style Rakatan Holograms",
+    "Elder Droid Unique VO",
+    "Ajunta Pall's Swords (non-WMO)",
+    "Ajunta Pall's Blade (compat install)",
+    "JC's Mandalorian Armor (Option A)",
+    "Multifire and Autofire (option 2)",
+    "Gaffi Stick Improvement",
+    "Quarterstaff Replacement Pack",
+    "Dantooine Training Lightsabers",
+    "Logical Datapads",
+    "Realistic Visual Effects",
+    "Minor Music Tweaks",
+    "NPC Alignment Fix",
+    "Repair Affects Stun Droid",
+    "Alignment Affects Force Powers (+Treat Injury)",
+    "Galaxy Map Fix Pack (no widescreen)",
+    "Remove Duplicate TGA/TPC (delete TPC)",
+    "Republic Soldier Fix (override + soldier clothing)",
+    "Republic Soldier's New Shade - option 3",
+    "Republic Soldier's New Shade - option 5",
+    "Character Textures & Model Fixes (Redrob, cleaned)",
+    "Turret Minigame Remover",
+    "Recruit T3-M4 Early",
+    "All Hands on Deck - Leviathan Prison Break",
+    "Czerka Business Attire - HD Ithorian patch",
+    "Dark-Side Ending Cutscene Enhancement",
+    "Yavin Hangar - Vurt Ebon Hawk patch",
+    "UCO patch - JC Minor Fixes",
+    "UCO patch - K1CP",
+    "UCO patch - Juhani Cathar Head",
+    "UCO patch - Sherruk",
+    "UCO patch - Thigh-High Boots (+Optional)"
+  ],
+  "receipts": [
+    {
+      "role": "source",
+      "files": 21398,
+      "bytes": 26409689855,
+      "manifest_sha256": "24647c2dc0bb0eebde70b4f7cb512ebbef3700dc52753f0c672d3b022a12cb59",
+      "seconds": 321.91,
+      "groups": {
+        "<root>": {
+          "files": 3,
+          "bytes": 13219179,
+          "manifest_sha256": "28d11e1fd7b5123f93bcbd9e320aa1c47978f99b6e2918611007e06d794b6c94"
+        },
+        "data": {
+          "files": 26,
+          "bytes": 1316112080,
+          "manifest_sha256": "686be2450e2e7efcbd5577a3906f59f069fde08051f4e4b6c37e5dd30be9fb3e"
+        },
+        "lips": {
+          "files": 123,
+          "bytes": 5626670,
+          "manifest_sha256": "32225ba1f269137b59a56c6c4c2a92063d34bd6197812a8b9aefd3dab3b16a32"
+        },
+        "modules": {
+          "files": 344,
+          "bytes": 148899707,
+          "manifest_sha256": "19bd1537200e77b3a3ebc9993764a64d4ad3770878e72a05c9412143d2ce1700"
+        },
+        "movies": {
+          "files": 61,
+          "bytes": 12130444080,
+          "manifest_sha256": "b6996dd64bb4f8a1a9abe6ba74d145e6c82051ebf9e0d7b36f6268096db5743e"
+        },
+        "override": {
+          "files": 5817,
+          "bytes": 11165199382,
+          "manifest_sha256": "27165c1ce4aadfdca69d4310b0b0fbdf8dd8a5befad111f8deb4c1b5a12a70fd"
+        },
+        "rims": {
+          "files": 12,
+          "bytes": 39034549,
+          "manifest_sha256": "fb9a594455e8e9b2baec2ffcf1c1fe4422919af0be5403d8e63323b72a851fcb"
+        },
+        "streammusic": {
+          "files": 120,
+          "bytes": 205955360,
+          "manifest_sha256": "b043416b6b6b6ab996ab3b01e0f25e2560ae6905d66ba77535552574e2f14bc3"
+        },
+        "streamsounds": {
+          "files": 974,
+          "bytes": 117819200,
+          "manifest_sha256": "52cef5f5de91522c94bb558a3c05154fdc283643da1b1eaf1b8d1a81341d7c4d"
+        },
+        "streamwaves": {
+          "files": 13914,
+          "bytes": 594972061,
+          "manifest_sha256": "41266d2ebfe8ad52c7b36acfe43722eee454157a2aeb375612d3ac9c99a9b2a3"
+        },
+        "texturepacks": {
+          "files": 4,
+          "bytes": 672407587,
+          "manifest_sha256": "f460f52a6c5fd1833c9d9a265a5ee172efb3bf58c67d22aae46186bbfbd992c7"
+        }
+      }
+    },
+    {
+      "role": "host_copy",
+      "files": 21398,
+      "bytes": 26409689855,
+      "manifest_sha256": "24647c2dc0bb0eebde70b4f7cb512ebbef3700dc52753f0c672d3b022a12cb59",
+      "seconds": 197.22,
+      "groups": {
+        "<root>": {
+          "files": 3,
+          "bytes": 13219179,
+          "manifest_sha256": "28d11e1fd7b5123f93bcbd9e320aa1c47978f99b6e2918611007e06d794b6c94"
+        },
+        "data": {
+          "files": 26,
+          "bytes": 1316112080,
+          "manifest_sha256": "686be2450e2e7efcbd5577a3906f59f069fde08051f4e4b6c37e5dd30be9fb3e"
+        },
+        "lips": {
+          "files": 123,
+          "bytes": 5626670,
+          "manifest_sha256": "32225ba1f269137b59a56c6c4c2a92063d34bd6197812a8b9aefd3dab3b16a32"
+        },
+        "modules": {
+          "files": 344,
+          "bytes": 148899707,
+          "manifest_sha256": "19bd1537200e77b3a3ebc9993764a64d4ad3770878e72a05c9412143d2ce1700"
+        },
+        "movies": {
+          "files": 61,
+          "bytes": 12130444080,
+          "manifest_sha256": "b6996dd64bb4f8a1a9abe6ba74d145e6c82051ebf9e0d7b36f6268096db5743e"
+        },
+        "override": {
+          "files": 5817,
+          "bytes": 11165199382,
+          "manifest_sha256": "27165c1ce4aadfdca69d4310b0b0fbdf8dd8a5befad111f8deb4c1b5a12a70fd"
+        },
+        "rims": {
+          "files": 12,
+          "bytes": 39034549,
+          "manifest_sha256": "fb9a594455e8e9b2baec2ffcf1c1fe4422919af0be5403d8e63323b72a851fcb"
+        },
+        "streammusic": {
+          "files": 120,
+          "bytes": 205955360,
+          "manifest_sha256": "b043416b6b6b6ab996ab3b01e0f25e2560ae6905d66ba77535552574e2f14bc3"
+        },
+        "streamsounds": {
+          "files": 974,
+          "bytes": 117819200,
+          "manifest_sha256": "52cef5f5de91522c94bb558a3c05154fdc283643da1b1eaf1b8d1a81341d7c4d"
+        },
+        "streamwaves": {
+          "files": 13914,
+          "bytes": 594972061,
+          "manifest_sha256": "41266d2ebfe8ad52c7b36acfe43722eee454157a2aeb375612d3ac9c99a9b2a3"
+        },
+        "texturepacks": {
+          "files": 4,
+          "bytes": 672407587,
+          "manifest_sha256": "f460f52a6c5fd1833c9d9a265a5ee172efb3bf58c67d22aae46186bbfbd992c7"
+        }
+      }
+    },
+    {
+      "role": "guest_copy",
+      "files": 21398,
+      "bytes": 26409689855,
+      "manifest_sha256": "24647c2dc0bb0eebde70b4f7cb512ebbef3700dc52753f0c672d3b022a12cb59",
+      "seconds": 155.31,
+      "groups": {
+        "<root>": {
+          "files": 3,
+          "bytes": 13219179,
+          "manifest_sha256": "28d11e1fd7b5123f93bcbd9e320aa1c47978f99b6e2918611007e06d794b6c94"
+        },
+        "data": {
+          "files": 26,
+          "bytes": 1316112080,
+          "manifest_sha256": "686be2450e2e7efcbd5577a3906f59f069fde08051f4e4b6c37e5dd30be9fb3e"
+        },
+        "lips": {
+          "files": 123,
+          "bytes": 5626670,
+          "manifest_sha256": "32225ba1f269137b59a56c6c4c2a92063d34bd6197812a8b9aefd3dab3b16a32"
+        },
+        "modules": {
+          "files": 344,
+          "bytes": 148899707,
+          "manifest_sha256": "19bd1537200e77b3a3ebc9993764a64d4ad3770878e72a05c9412143d2ce1700"
+        },
+        "movies": {
+          "files": 61,
+          "bytes": 12130444080,
+          "manifest_sha256": "b6996dd64bb4f8a1a9abe6ba74d145e6c82051ebf9e0d7b36f6268096db5743e"
+        },
+        "override": {
+          "files": 5817,
+          "bytes": 11165199382,
+          "manifest_sha256": "27165c1ce4aadfdca69d4310b0b0fbdf8dd8a5befad111f8deb4c1b5a12a70fd"
+        },
+        "rims": {
+          "files": 12,
+          "bytes": 39034549,
+          "manifest_sha256": "fb9a594455e8e9b2baec2ffcf1c1fe4422919af0be5403d8e63323b72a851fcb"
+        },
+        "streammusic": {
+          "files": 120,
+          "bytes": 205955360,
+          "manifest_sha256": "b043416b6b6b6ab996ab3b01e0f25e2560ae6905d66ba77535552574e2f14bc3"
+        },
+        "streamsounds": {
+          "files": 974,
+          "bytes": 117819200,
+          "manifest_sha256": "52cef5f5de91522c94bb558a3c05154fdc283643da1b1eaf1b8d1a81341d7c4d"
+        },
+        "streamwaves": {
+          "files": 13914,
+          "bytes": 594972061,
+          "manifest_sha256": "41266d2ebfe8ad52c7b36acfe43722eee454157a2aeb375612d3ac9c99a9b2a3"
+        },
+        "texturepacks": {
+          "files": 4,
+          "bytes": 672407587,
+          "manifest_sha256": "f460f52a6c5fd1833c9d9a265a5ee172efb3bf58c67d22aae46186bbfbd992c7"
+        }
+      }
+    }
+  ],
+  "comparisons": [
+    {
+      "against": "source",
+      "copy": "host_copy",
+      "missing": [],
+      "extra": [],
+      "changed": []
+    },
+    {
+      "against": "source",
+      "copy": "guest_copy",
+      "missing": [],
+      "extra": [],
+      "changed": []
+    }
+  ],
+  "auxiliary_executable": {
+    "file": "swkotor.exe",
+    "roles": [
+      "source",
+      "host_copy",
+      "guest_copy",
+      "ws_build"
+    ],
+    "sha256": "a927d56acb9afd9ae90009824c1c8cbd411cceb8c3bd17f1e7cb31d249043d33",
+    "note": "Measured separately; original executable is read for cursor resources, not executed. Not part of resource aggregate."
+  }
+}

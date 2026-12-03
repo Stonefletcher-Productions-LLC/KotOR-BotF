@@ -36,8 +36,11 @@
 #include "reone/system/renderdiag.h"
 #include "reone/system/stream/fileoutput.h"
 #include "reone/system/stringutil.h"
+#include "reone/system/unicodeutil.h"
 
 #include <chrono>
+#include <algorithm>
+#include <cmath>
 #include <iomanip>
 #include <iostream>
 #include <set>
@@ -110,6 +113,9 @@ void Engine::init() {
     if (!SDL_Init(SDL_INIT_VIDEO)) {
         throw std::runtime_error("SDL_Init failed: " + std::string(SDL_GetError()));
     }
+    // Closing the window asks the game before anything quits.
+    SDL_SetHint(SDL_HINT_QUIT_ON_LAST_WINDOW_CLOSE, "0");
+
     // Gamepads are optional: a machine without them (or without the means to look) plays on.
     if (!SDL_InitSubSystem(SDL_INIT_GAMEPAD)) {
         warn("Gamepad support is unavailable: " + std::string(SDL_GetError()));
@@ -137,6 +143,8 @@ void Engine::init() {
     _audioModule = std::make_unique<AudioModule>(_options.audio);
     _movieModule = std::make_unique<MovieModule>();
     _scriptModule = std::make_unique<ScriptModule>();
+    OdysseyResourceRoots roots;
+    roots.k2OverrideRoots = _options.game.contentRoots;
     _resourceModule = std::make_unique<ResourceModule>(
         gameId,
         _options.game.path,
@@ -144,7 +152,7 @@ void Engine::init() {
         _options.audio,
         *_graphicsModule,
         *_audioModule,
-        *_scriptModule);
+        std::move(roots));
     configureHudPresentation(gameId);
     configureK2Merge(gameId);
     _sceneModule = std::make_unique<SceneModule>(
@@ -174,6 +182,9 @@ void Engine::init() {
     _sceneModule->init();
     _guiModule->init();
     _gameModule->init();
+    // The screen covers the window's pixels, which a high-density display
+    // has more of than the window has units.
+    _graphicsModule->context().setScreenPixelSize(_window->pixelSize());
 
     _services = std::make_unique<ServicesView>(
         _gameModule->services(),
@@ -264,7 +275,7 @@ void Engine::init() {
             launch.port = 0;
         }
         std::string error;
-        if (!startCoopSession(*_game, launch, error)) {
+        if (!_game->beginCoopSession(launch, error)) {
             throw std::runtime_error("co-op: " + error);
         }
     }
@@ -294,7 +305,7 @@ void Engine::configureHudPresentation(resource::GameID gameId) {
 }
 
 /**
- * The K2 systems merge (design note k2_merge) needs a K2 install; it is on
+ * The K2 systems merge (eval/spec/k2_merge.md) needs a K2 install; it is on
  * whenever a K1 session names one, unless --k2merge 0. A named install that
  * is not a K2 install is an error at startup, not a half-merged game.
  */
@@ -342,6 +353,10 @@ int Engine::run() {
     // system boot, so it was routinely days.
     _ticks = clock.micros();
 
+    // Wall pacing for free-running headless engines (see the end of the loop).
+    using PaceClock = std::chrono::steady_clock;
+    auto paceDeadline = PaceClock::now();
+
     bool quit = false;
     while (!quit) {
         frameperf::beginFrame(_frame + 1);
@@ -354,7 +369,13 @@ int Engine::run() {
         }
         bool focused = _window->isInFocus();
         bool serving = _options.dedicated.enabled || (_game->coop() && _game->coop()->isHost());
-        if (input::FocusTracker::sleepsUnfocused(focused, _options.graphics.headless, _harnessFocusLost, _options.runUnfocused, serving)) {
+        const bool sleeps = input::FocusTracker::sleepsUnfocused(focused, _options.graphics.headless, _harnessFocusLost, _options.runUnfocused, serving);
+        // Sounds wait while the world waits for focus (upstream: while the
+        // window has lost focus; a co-op host keeps running, and sounding).
+        if (!_options.graphics.headless) {
+            _services->audio.mixer.setFocusLost(sleeps);
+        }
+        if (sleeps) {
             std::this_thread::sleep_for(std::chrono::milliseconds {100});
             if (_channel && !_pendingReply && !_captureRequest && _scriptPauseFrames <= 0 && !_game->hasCommandBlocker()) {
                 // The harness can still ask and give focus back ("focus
@@ -366,6 +387,8 @@ int Engine::run() {
                     }
                 }
             }
+            // Time spent without focus is not charged to the next frame.
+            _ticks = clock.micros();
             continue;
         }
         if (input::FocusTracker::throttlesUnfocused(focused, serving) && !_options.graphics.headless) {
@@ -430,12 +453,25 @@ int Engine::run() {
                 imguiNewFrame();
             }
             _game->update(frameTime);
+            // The system translates keys into text only while the console, a
+            // text box or the developer overlay takes typing.
+            _window->setTextInputActive(_console->isOpen() || _game->wantsTextInput() ||
+                                        ImGui::GetIO().WantTextInput);
             if (auto capture = _game->takeAuditCapture()) {
                 if (!_captureRequest) {
                     _captureRequest = CaptureRequest {std::filesystem::path(*capture), 1, 0};
                 }
             }
             syncPointer(false);
+            // The cursor is moved once the mouse is free to go there (upstream).
+            // Only while the window has focus: a headless or background engine
+            // never moves the desktop's pointer.
+            if (auto warp = _game->consumePointerWarp()) {
+                if (_focus.focused()) {
+                    const glm::vec2 position = windowFromScreen(warp->x, warp->y);
+                    _window->warpMouse(position.x, position.y);
+                }
+            }
             _profiler->update(frameTime);
         });
         if (_options.dedicated.enabled) {
@@ -471,6 +507,40 @@ int Engine::run() {
             _services->audio.mixer.render();
         });
         frameperf::endFrame();
+        // Headless swaps never wait for the display (window.cpp). Pacing instead:
+        // - a free-running engine (a co-op guest, an ungated host) has no gate to
+        //   hold it, so it keeps the pace vsync gave it: one frame of
+        //   headlessFrameTime per frame of wall time; its game time stays wall time.
+        // - a tick-gated engine runs granted ticks (a step) and a reply it owes
+        //   unpaced. Otherwise it is waiting for the harness (or in a `pause`): it
+        //   also takes the vsync pace, so idle engines do not spin the GPU against
+        //   the busy ones, but a newly queued command ends the wait at once.
+        // --vsync 0 runs every headless engine unpaced.
+        bool gated = _game->isTickGateClosed();
+        bool busy = gated && (_game->hasCommandBlocker() || _pendingReply || _captureRequest ||
+                              !_scriptedCommands.empty() || (_channel && _channel->hasPending()));
+        if (_options.graphics.headless && _options.graphics.vsync && !busy) {
+            auto frame = std::chrono::duration_cast<PaceClock::duration>(
+                std::chrono::duration<double>(_options.headlessFrameTime));
+            paceDeadline += frame;
+            auto now = PaceClock::now();
+            if (paceDeadline < now - frame) {
+                paceDeadline = now; // a long frame (a load): do not race to catch up
+            } else if (gated) {
+                // Nothing advances while it waits: poll for the next command. SDL's
+                // delays use a high-resolution timer; std::this_thread::sleep_for
+                // rounds up to the 15.6 ms system tick on Windows.
+                while (PaceClock::now() < paceDeadline && !(_channel && _channel->hasPending())) {
+                    SDL_DelayNS(250000);
+                }
+                paceDeadline = std::min(paceDeadline, PaceClock::now());
+            } else if (paceDeadline > now) {
+                SDL_DelayPrecise(static_cast<Uint64>(
+                    std::chrono::duration_cast<std::chrono::nanoseconds>(paceDeadline - now).count()));
+            }
+        } else {
+            paceDeadline = PaceClock::now();
+        }
     }
 
     imguiShutdown();
@@ -799,8 +869,9 @@ void Engine::captureDepth(const std::filesystem::path &path) {
 }
 
 void Engine::captureFrame(const std::filesystem::path &path) {
-    auto screenshot = _services->graphics.context.captureScreen(
-        _options.graphics.width, _options.graphics.height);
+    // The window's pixels, more than its size on a high-density display.
+    const glm::ivec4 &viewport = _services->graphics.context.viewport();
+    auto screenshot = _services->graphics.context.captureScreen(viewport[2], viewport[3]);
     auto stream = FileOutputStream(path);
     TgaWriter(screenshot).save(stream);
     info("Wrote screenshot: " + path.string());
@@ -823,6 +894,8 @@ void Engine::processEvents(bool &quit) {
     std::queue<input::Event> unhandled;
     SDL_Event sdlEvent;
     while (SDL_PollEvent(&sdlEvent)) {
+        // Quitting the application, as a signal or the system asks, quits at
+        // once; closing the window asks the game first.
         if (sdlEvent.type == SDL_EVENT_QUIT) {
             quit = true;
             break;
@@ -851,6 +924,10 @@ void Engine::processEvents(bool &quit) {
             }
             continue;
         }
+        if (sdlEvent.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED && _window->isAssociatedWith(sdlEvent)) {
+            _game->queryExit();
+            continue;
+        }
         if (imguiHandle(sdlEvent)) {
             continue;
         }
@@ -858,12 +935,45 @@ void Engine::processEvents(bool &quit) {
             imguiHandle(sdlEvent);
             continue;
         }
+        // While the window is out of focus the world waits. None of that time
+        // is charged to it: the frame clock and the world clock start again
+        // from the moment the window is back.
+        if (sdlEvent.type == SDL_EVENT_WINDOW_FOCUS_GAINED) {
+            _ticks = _services->system.clock.micros();
+            _game->holdWorldClock();
+        }
+        // Moving to a display of another density, or in or out of
+        // fullscreen, changes the window's pixels.
+        if (sdlEvent.type == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED) {
+            _services->graphics.context.setScreenPixelSize({sdlEvent.window.data1, sdlEvent.window.data2});
+        }
         if (_window->handle(sdlEvent)) {
             if (_window->isCloseRequested()) {
                 quit = true;
                 break;
             }
             continue;
+        }
+        // Text arrives one character at a time.
+        if (sdlEvent.type == SDL_EVENT_TEXT_INPUT) {
+            for (uint32_t codePoint : codePointsFromUTF8(sdlEvent.text.text)) {
+                unhandled.push(input::Event::newTextInput(input::TextInputEvent {codePoint}));
+            }
+            continue;
+        }
+        // A press over a black bar presses nothing, and its release releases
+        // nothing. A relative mouse's position is not the pointer shown, so
+        // then every press counts.
+        if (sdlEvent.type == SDL_EVENT_MOUSE_BUTTON_DOWN || sdlEvent.type == SDL_EVENT_MOUSE_BUTTON_UP) {
+            const uint32_t bit = sdlEvent.button.button < 32 ? 1u << sdlEvent.button.button : 0u;
+            if (sdlEvent.button.down && !_relativeMouseMode && !isOverScreen(sdlEvent.button.x, sdlEvent.button.y)) {
+                _barPresses |= bit;
+                continue;
+            }
+            if (!sdlEvent.button.down && (_barPresses & bit) != 0) {
+                _barPresses &= ~bit;
+                continue;
+            }
         }
         auto event = eventFromSDLEvent(sdlEvent);
         if (!event) {
@@ -874,6 +984,13 @@ void Engine::processEvents(bool &quit) {
         }
         _focus.observe(*event);
         unhandled.push(*event);
+        // While nothing takes typing the system translates no text, but a key
+        // pressed still gives the character it types, so that the console
+        // character opens the console.
+        if (event->type == input::EventType::KeyDown && !event->key.repeat && event->key.character != 0 &&
+            !_window->isTextInputActive()) {
+            unhandled.push(input::Event::newTextInput(input::TextInputEvent {event->key.character}));
+        }
     }
     while (!unhandled.empty()) {
         _events.push(std::move(unhandled.front()));
@@ -948,8 +1065,82 @@ void Engine::setRelativeMouseMode(bool relative) {
     _relativeMouseMode = relative;
 }
 
-static constexpr int scaleWinCoord(int coord, int winScale) {
-    return coord * 100 / winScale;
+// The character a key types with the modifiers \p mod, or 0 for none.
+// Command and Control make shortcuts, and so does Alt, unless it changes the
+// key's character, as Option does. AltGr arrives as Mode, as Control and Alt
+// together, or as right Alt alone where the system drops the Control it
+// sends; the keymap holds its characters for Mode.
+static uint32_t typedCharacter(SDL_Scancode scancode, SDL_Keymod mod) {
+    if ((mod & SDL_KMOD_GUI) != 0) {
+        return 0;
+    }
+    const bool control = (mod & SDL_KMOD_CTRL) != 0;
+    const SDL_Keymod alt = mod & SDL_KMOD_ALT;
+    SDL_Keycode typed = SDLK_UNKNOWN;
+    if (alt == 0) {
+        if (!control) {
+            typed = SDL_GetKeyFromScancode(scancode, mod, false);
+        }
+    } else {
+        const auto others = static_cast<SDL_Keymod>(mod & ~(SDL_KMOD_CTRL | SDL_KMOD_ALT));
+        const SDL_Keycode plain = SDL_GetKeyFromScancode(scancode, others, false);
+        if (control || alt == SDL_KMOD_RALT) {
+            typed = SDL_GetKeyFromScancode(scancode, static_cast<SDL_Keymod>(others | SDL_KMOD_MODE), false);
+        }
+        if ((typed == SDLK_UNKNOWN || typed == plain) && !control) {
+            typed = SDL_GetKeyFromScancode(scancode, static_cast<SDL_Keymod>(others | alt), false);
+        }
+        if (typed == plain) {
+            typed = SDLK_UNKNOWN;
+        }
+    }
+    const bool isCharacter = typed >= 0x20 && typed != 0x7f && (typed & SDLK_SCANCODE_MASK) == 0;
+    return isCharacter ? static_cast<uint32_t>(typed) : 0;
+}
+
+// The mouse is reported in the window's coordinates. The screen lies in
+// the window where its viewport lies in the window's pixels: the whole
+// window when stretched, between black bars otherwise. A position over a
+// bar is taken to the screen's nearest edge.
+glm::ivec2 Engine::screenFromWindow(float x, float y) const {
+    const glm::vec4 area = screenAreaInWindow();
+    const auto &graphics = _options.graphics;
+    const float screenX = area.z > 0.0f ? (x - area.x) * graphics.width / area.z : x;
+    const float screenY = area.w > 0.0f ? (y - area.y) * graphics.height / area.w : y;
+    return {
+        std::clamp(static_cast<int>(std::floor(screenX)), 0, std::max(0, graphics.width - 1)),
+        std::clamp(static_cast<int>(std::floor(screenY)), 0, std::max(0, graphics.height - 1))};
+}
+
+// The middle of the screen's unit at x, y, in the window's coordinates.
+glm::vec2 Engine::windowFromScreen(int x, int y) const {
+    const glm::vec4 area = screenAreaInWindow();
+    const auto &graphics = _options.graphics;
+    return {
+        area.x + (graphics.width > 0 ? (x + 0.5f) * area.z / graphics.width : static_cast<float>(x)),
+        area.y + (graphics.height > 0 ? (y + 0.5f) * area.w / graphics.height : static_cast<float>(y))};
+}
+
+// The screen's place in the window's coordinates, from the window's top
+// left: left, top, width and height.
+glm::vec4 Engine::screenAreaInWindow() const {
+    const glm::ivec2 windowSize = _window->size();
+    const glm::ivec2 pixelSize = _window->pixelSize();
+    if (pixelSize.x <= 0 || pixelSize.y <= 0) {
+        return {0.0f, 0.0f, static_cast<float>(windowSize.x), static_cast<float>(windowSize.y)};
+    }
+    const glm::ivec4 &viewport = _services->graphics.context.viewport();
+    const glm::vec2 scale {
+        windowSize.x / static_cast<float>(pixelSize.x),
+        windowSize.y / static_cast<float>(pixelSize.y)};
+    const int top = pixelSize.y - (viewport.y + viewport.w);
+    return {viewport.x * scale.x, top * scale.y, viewport.z * scale.x, viewport.w * scale.y};
+}
+
+// Whether the window's point x, y lies on the screen rather than a black bar.
+bool Engine::isOverScreen(float x, float y) const {
+    const glm::vec4 area = screenAreaInWindow();
+    return x >= area.x && x < area.x + area.z && y >= area.y && y < area.y + area.w;
 }
 
 std::optional<input::Event> Engine::eventFromSDLEvent(const SDL_Event &sdlEvent) const {
@@ -959,33 +1150,40 @@ std::optional<input::Event> Engine::eventFromSDLEvent(const SDL_Event &sdlEvent)
             sdlEvent.key.down,
             static_cast<input::KeyCode>(sdlEvent.key.key),
             sdlEvent.key.mod,
-            sdlEvent.key.repeat});
+            sdlEvent.key.repeat,
+            typedCharacter(sdlEvent.key.scancode, sdlEvent.key.mod)});
     case SDL_EVENT_KEY_UP:
         return input::Event::newKeyUp(input::KeyEvent {
             sdlEvent.key.down,
             static_cast<input::KeyCode>(sdlEvent.key.key),
             sdlEvent.key.mod,
             sdlEvent.key.repeat});
-    case SDL_EVENT_MOUSE_MOTION:
+    case SDL_EVENT_MOUSE_MOTION: {
+        const glm::ivec2 position = screenFromWindow(sdlEvent.motion.x, sdlEvent.motion.y);
         return input::Event::newMouseMotion(input::MouseMotionEvent {
-            scaleWinCoord(sdlEvent.motion.x, _options.graphics.winScale),
-            scaleWinCoord(sdlEvent.motion.y, _options.graphics.winScale),
+            position.x,
+            position.y,
             sdlEvent.motion.xrel,
             sdlEvent.motion.yrel});
-    case SDL_EVENT_MOUSE_BUTTON_DOWN:
+    }
+    case SDL_EVENT_MOUSE_BUTTON_DOWN: {
+        const glm::ivec2 position = screenFromWindow(sdlEvent.button.x, sdlEvent.button.y);
         return input::Event::newMouseButtonDown(input::MouseButtonEvent {
             static_cast<input::MouseButton>(sdlEvent.button.button),
             sdlEvent.button.down,
             sdlEvent.button.clicks,
-            scaleWinCoord(sdlEvent.button.x, _options.graphics.winScale),
-            scaleWinCoord(sdlEvent.button.y, _options.graphics.winScale)});
-    case SDL_EVENT_MOUSE_BUTTON_UP:
+            position.x,
+            position.y});
+    }
+    case SDL_EVENT_MOUSE_BUTTON_UP: {
+        const glm::ivec2 position = screenFromWindow(sdlEvent.button.x, sdlEvent.button.y);
         return input::Event::newMouseButtonUp(input::MouseButtonEvent {
             static_cast<input::MouseButton>(sdlEvent.button.button),
             sdlEvent.button.down,
             sdlEvent.button.clicks,
-            scaleWinCoord(sdlEvent.button.x, _options.graphics.winScale),
-            scaleWinCoord(sdlEvent.button.y, _options.graphics.winScale)});
+            position.x,
+            position.y});
+    }
     case SDL_EVENT_MOUSE_WHEEL: {
         return input::Event::newMouseWheel(input::MouseWheelEvent {
             sdlEvent.wheel.x,

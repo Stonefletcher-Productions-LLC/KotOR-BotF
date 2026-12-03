@@ -36,6 +36,7 @@
 #include "scene.h"
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
+#include <set>
 
 using namespace reone;
 using namespace reone::game;
@@ -48,9 +49,23 @@ namespace {
 
 class SilentSounds : public IGUISounds {
 public:
-    std::shared_ptr<audio::AudioClip> getOnClick() const override { return nullptr; }
-    std::shared_ptr<audio::AudioClip> getOnEnter() const override { return nullptr; }
-    std::shared_ptr<audio::AudioClip> getOnLevelUpNotify() const override { return nullptr; }
+    GUISound getOnClick() const override { return {}; }
+    GUISound getOnEnter() const override { return {}; }
+    GUISound getActionAccepted() const override { return {}; }
+    GUISound getActionUnavailable() const override { return {}; }
+    GUISound getActionMenuScroll() const override { return {}; }
+    GUISound getOnLevelUpNotify() const override { return {}; }
+    GUISound getQuestNewNotify() const override { return {}; }
+    GUISound getQuestCompleteNotify() const override { return {}; }
+    GUISound getCheckboxCheck() const override { return {}; }
+    GUISound getInventoryAdd() const override { return {}; }
+    GUISound getInventorySelect() const override { return {}; }
+    GUISound getUpgrade() const override { return {}; }
+    GUISound getInventoryDrop() const override { return {}; }
+    GUISound getAlignmentShift(bool) const override { return {}; }
+    GUISound getPanelAdded() const override { return {}; }
+    GUISound getPanelRemoved() const override { return {}; }
+    std::shared_ptr<audio::AudioSource> play(GUISound) override { return nullptr; }
 };
 
 // Real controls, layout, list rows and input, with a recording test renderer.
@@ -62,6 +77,8 @@ public:
     bool consume {false};
     std::vector<std::string> *trace {nullptr};
     std::string name;
+    // Tags a screen does not define, as a shipped GUI omits optional controls.
+    std::set<std::string> absent;
 
     void render() override {
         ++renders;
@@ -76,6 +93,8 @@ public:
         auto found = GUI::findControl(tag);
         if (found)
             return found;
+        if (absent.count(tag) > 0)
+            return nullptr;
         auto self = const_cast<RecordingGUI *>(this);
         ControlType type = ControlType::Label;
         if (tag.rfind("BTN_", 0) == 0)
@@ -114,11 +133,16 @@ class ScreenResources : public IGUIs {
 public:
     ScreenResources(GraphicsOptions &options, scene::TestSceneModule &scene,
                     TestGraphicsModule &graphics, TestResourceModule &resources) :
-        options(options), scene(scene), graphics(graphics), resources(resources) {}
+        tooltipState(options), options(options), scene(scene), graphics(graphics), resources(resources) {}
     void clear() override { screens.clear(); }
+    void updateClock(float) override {}
+    void setFillRules(FillRules) override {}
+    void setSmallFonts(bool) override {}
+    std::string fontName(const std::string &baseFont) const override { return Control::fontName(baseFont, false); }
     std::shared_ptr<IGUI> get(const std::string &name, std::function<void(IGUI &)> preload) override {
-        auto gui = std::make_shared<RecordingGUI>(options, scene.graphs(), graphics.services(), resources.services());
+        auto gui = std::make_shared<RecordingGUI>(options, scene.graphs(), graphics.services(), resources.services(), clock, tooltipState);
         gui->name = name;
+        gui->absent = absent;
         if (preload)
             preload(*gui);
         auto extent = Gff::Builder().field(Gff::Field::newInt("WIDTH", 640)).field(Gff::Field::newInt("HEIGHT", 480)).build();
@@ -127,7 +151,15 @@ public:
         screens[name] = gui;
         return gui;
     }
+    std::shared_ptr<IGUI> load(const std::string &name, std::function<void(IGUI &)> preload) override {
+        return get(name, std::move(preload));
+    }
+    GUIClock clock;
+    Tooltip &tooltip() override { return tooltipState; }
+    Tooltip tooltipState;
     std::unordered_map<std::string, std::shared_ptr<RecordingGUI>> screens;
+    // Tags the screens built here do not define.
+    std::set<std::string> absent;
 
 private:
     GraphicsOptions &options;
@@ -146,12 +178,28 @@ public:
         int slot;
     };
     std::vector<Request> requests;
+    void beginEquipment() override { ++begins; }
+    void endEquipment() override { ++ends; }
+    void nextCharacter() override { ++nextRequests; }
+    void previousCharacter() override { ++previousRequests; }
+    bool browsingRoster() const override { return equipment.canBrowseCharacters; }
+    std::shared_ptr<Creature> browsedCharacter() const override { return nullptr; }
+    int browsedRosterIndex() const override { return -1; }
+    void changeCharacter(int) override {}
+    int begins {0}, ends {0}, nextRequests {0}, previousRequests {0};
     InventoryView readInventory(InventoryFilter) override { return inventory; }
+    std::optional<int> useItem(uint64_t) override { return std::nullopt; }
+    void noteItemViewed(uint64_t) override {}
+    void markViewedItemsSeen() override {}
+    EquipmentView readEquipmentOverview() override { return equipment; }
     EquipmentView readEquipment(int) override { return equipment; }
     void equip(uint64_t revision, uint64_t handle, int slot) override {
         requests.push_back({revision, handle, slot});
     }
     std::optional<EquipmentRequestResult> equipmentResult() const override { return result; }
+    void switchWeapons() override { ++switchRequests; }
+    int switchRequests {0};
+    std::string interfaceText(int) const override { return std::string(); }
 };
 
 class SharedPresentation : public Test {

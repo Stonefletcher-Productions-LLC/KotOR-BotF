@@ -1575,16 +1575,9 @@ private:
         _depth -= argSlots;
         Ty ret = fromVariableType(routine.returnType());
         _depth += slotsOf(ret);
-        if (ret == Ty::Vector) {
-            // The VM pushes a returned vector as z, y, x, while every other vector on the
-            // stack (literals, arguments, arithmetic) is x, y, z with z on top. Turn the
-            // result around so that .x of a returned vector is its x.
-            emit(Instruction::newCPTOPSP(-4, 4));
-            emit(Instruction::newCPTOPSP(-12, 4));
-            emit(Instruction::newCPTOPSP(-20, 4));
-            emit(Instruction::newCPDOWNSP(-24, 12));
-            emit(Instruction::newMOVSP(-12));
-        }
+        // A returned vector lies x, y, z with z on top, as every other vector
+        // does (upstream #399 fixed the VM's return push; the turn-around this
+        // compiler used to emit went with it).
         return ret;
     }
 

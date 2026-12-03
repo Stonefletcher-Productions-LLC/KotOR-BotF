@@ -201,7 +201,7 @@ TEST(TurretAimRate, an_idle_axis_does_not_move) {
     EXPECT_FLOAT_EQ(rate.rate(), 0.0f);
 }
 
-TEST(TurretAimRate, a_full_turn_axis_reproduces_reone_turn_rates) {
+TEST(TurretAimRate, a_full_turn_axis_reproduces_keyboard_turn_rates) {
     TurretAimRate rate;
     rate.configure(glm::two_pi<float>());
 
@@ -821,12 +821,12 @@ struct FighterFixture {
     std::unique_ptr<SceneGraph> scene;
 
     std::shared_ptr<ModelNode> root;
-    std::unique_ptr<Model> model;
+    std::shared_ptr<Model> model;
     std::shared_ptr<ModelSceneNode> node;
 
-    std::unique_ptr<Model> flareModel;
+    std::shared_ptr<Model> flareModel;
     std::shared_ptr<ModelSceneNode> flare;
-    std::unique_ptr<Model> gunModel;
+    std::shared_ptr<Model> gunModel;
     std::shared_ptr<ModelSceneNode> gun;
 
     FighterFixture() {
@@ -863,28 +863,28 @@ struct FighterFixture {
                                                    glm::quat(1.0f, 0.0f, 0.0f, 0.0f), true, root.get());
         root->addChild(gunHook);
 
-        model = std::make_unique<Model>("fighter", 0, root,
+        model = std::make_shared<Model>("fighter", 0, root,
                                         std::vector<std::shared_ptr<Animation>>(), "", 1.0f);
-        node = makeModelSceneNode(*model);
+        node = makeModelSceneNode(model);
 
         flareModel = makeSimpleModel("fx_ref");
-        flare = makeModelSceneNode(*flareModel);
+        flare = makeModelSceneNode(flareModel);
         node->attach("omenref05", *flare);
 
         gunModel = makeSimpleModel("mgg_null");
-        gun = makeModelSceneNode(*gunModel);
+        gun = makeModelSceneNode(gunModel);
         node->attach("gunbank0", *gun);
     }
 
-    std::unique_ptr<Model> makeSimpleModel(const std::string &name) {
+    std::shared_ptr<Model> makeSimpleModel(const std::string &name) {
         auto modelRoot = std::make_shared<ModelNode>(0, name, glm::vec3(0.0f),
                                                      glm::quat(1.0f, 0.0f, 0.0f, 0.0f), true, nullptr);
         modelRoot->setMesh(std::make_shared<ModelNode::TriangleMesh>());
-        return std::make_unique<Model>(name, 0, modelRoot,
+        return std::make_shared<Model>(name, 0, modelRoot,
                                        std::vector<std::shared_ptr<Animation>>(), "", 1.0f);
     }
 
-    std::shared_ptr<ModelSceneNode> makeModelSceneNode(Model &m) {
+    std::shared_ptr<ModelSceneNode> makeModelSceneNode(std::shared_ptr<Model> m) {
         auto n = std::make_shared<ModelSceneNode>(m, ModelUsage::Creature, *scene,
                                                   graphicsModule.services(),
                                                   audioModule.services(),
@@ -905,7 +905,7 @@ namespace {
 
 // A rail carrying a fighter on its "modelhook", the way loadEnemies builds it.
 struct RailFixture : FighterFixture {
-    std::unique_ptr<Model> railModel;
+    std::shared_ptr<Model> railModel;
     std::shared_ptr<ModelSceneNode> rail;
 
     RailFixture() {
@@ -914,9 +914,9 @@ struct RailFixture : FighterFixture {
         auto hook = std::make_shared<ModelNode>(1, "modelhook", glm::vec3(0.0f),
                                                 glm::quat(1.0f, 0.0f, 0.0f, 0.0f), true, railRoot.get());
         railRoot->addChild(hook);
-        railModel = std::make_unique<Model>("m12ab_mgt02", 0, railRoot,
+        railModel = std::make_shared<Model>("m12ab_mgt02", 0, railRoot,
                                             std::vector<std::shared_ptr<Animation>>(), "", 1.0f);
-        rail = makeModelSceneNode(*railModel);
+        rail = makeModelSceneNode(railModel);
         rail->attach("modelhook", *node);
     }
 
@@ -1049,4 +1049,59 @@ TEST(TurretDestruction, death_effects_of_separate_fighters_are_independent) {
     }
     EXPECT_TRUE(turretDeathEffectComplete(first, duration));
     EXPECT_FALSE(turretDeathEffectComplete(second, duration));
+}
+
+// T4: the turret HUD, hit point and session-lifecycle helpers of upstream's turret are
+// not merged: MinigameSession runs the module scripts, which own HP, gauge, alarm, radar
+// and the return (eval/spec/minigames.md 'Our design'). Retired here:
+// T4: retired TurretDestruction.the_hawk_is_lost_below_the_gauge_floor_not_at_zero: HP/loss floor are k_pebo_hawkhit's; MinigameSession.damage_defaults_and_scripted_overrides
+// T4: retired TurretDestruction.the_authored_survivable_band_is_one_thousand_points: HP/loss floor are k_pebo_hawkhit's; MinigameSession.damage_defaults_and_scripted_overrides
+// T4: retired TurretDestruction.the_destruction_band_selects_the_empty_gauge: HP/loss floor are k_pebo_hawkhit's; MinigameSession.damage_defaults_and_scripted_overrides
+// T4: retired TurretHealthGauge.an_undamaged_hawk_reads_full: HealthNN gauge is k_pebo_hawkhit's; MinigameSession.damage_defaults_and_scripted_overrides
+// T4: retired TurretHealthGauge.the_destruction_floor_reads_the_lowest_live_state: HealthNN gauge is k_pebo_hawkhit's; MinigameSession.damage_defaults_and_scripted_overrides
+// T4: retired TurretHealthGauge.below_the_floor_reads_empty: HealthNN gauge is k_pebo_hawkhit's; MinigameSession.damage_defaults_and_scripted_overrides
+// T4: retired TurretHealthGauge.every_authored_state_band_is_reachable: HealthNN gauge is k_pebo_hawkhit's; MinigameSession.damage_defaults_and_scripted_overrides
+// T4: retired TurretHealthGauge.state_boundaries_match_the_shipped_arithmetic: HealthNN gauge is k_pebo_hawkhit's; MinigameSession.damage_defaults_and_scripted_overrides
+// T4: retired TurretHealthGauge.the_gauge_never_rises_as_hit_points_fall: HealthNN gauge is k_pebo_hawkhit's; MinigameSession.damage_defaults_and_scripted_overrides
+// T4: retired TurretHealthGauge.values_beyond_the_authored_range_clamp: HealthNN gauge is k_pebo_hawkhit's; MinigameSession.damage_defaults_and_scripted_overrides
+// T4: retired TurretHealthGauge.unchanged_hit_points_select_the_same_state: HealthNN gauge is k_pebo_hawkhit's; MinigameSession.damage_defaults_and_scripted_overrides
+// T4: retired TurretAlarm.it_triggers_only_on_the_authored_state: Alarm01 is started by k_pebo_hawkhit; no engine code left
+// T4: retired TurretAlarm.the_trigger_band_matches_the_shipped_hit_points: Alarm01 is started by k_pebo_hawkhit; no engine code left
+// T4: retired TurretAlarm.it_uses_the_authored_module_sound_object_tag: Alarm01 is started by k_pebo_hawkhit; no engine code left
+// T4: retired TurretRadar.every_enemy_maps_to_its_authored_contact_loop: contact loops are k_heartbeat/k_pebo_sthdeathN's; MinigameSession.the_heartbeat_runs_every_update
+// T4: retired TurretRadar.each_contact_has_a_matching_removal_pose: contact loops are k_heartbeat/k_pebo_sthdeathN's; MinigameSession.the_heartbeat_runs_every_update
+// T4: retired TurretRadar.an_index_beyond_the_authored_contacts_has_no_channel: contact loops are k_heartbeat/k_pebo_sthdeathN's; MinigameSession.the_heartbeat_runs_every_update
+// T4: retired TurretHeading.zero_yaw_selects_the_authored_forward_pose: heading is k_heartbeat's; MinigameSession.the_turret_offset_wraps_on_an_infinite_axis
+// T4: retired TurretHeading.positive_yaw_counts_up_in_whole_degrees: heading is k_heartbeat's; MinigameSession.the_turret_offset_wraps_on_an_infinite_axis
+// T4: retired TurretHeading.negative_yaw_wraps_into_the_authored_range: heading is k_heartbeat's; MinigameSession.the_turret_offset_wraps_on_an_infinite_axis
+// T4: retired TurretHeading.it_wraps_cleanly_across_the_seam: heading is k_heartbeat's; MinigameSession.the_turret_offset_wraps_on_an_infinite_axis
+// T4: retired TurretHeading.several_full_rotations_stay_in_range: heading is k_heartbeat's; MinigameSession.the_turret_offset_wraps_on_an_infinite_axis
+// T4: retired TurretHeading.a_yaw_within_the_same_degree_does_not_change_state: heading is k_heartbeat's; MinigameSession.the_turret_offset_wraps_on_an_infinite_axis
+// T4: retired TurretRequest.a_valid_request_from_a_gameplay_module_is_accepted: startturretgame lifecycle not merged (game.cpp MERGE-NOTE); start on module load
+// T4: retired TurretRequest.the_module_argument_is_required: startturretgame lifecycle not merged (game.cpp MERGE-NOTE); start on module load
+// T4: retired TurretRequest.an_unknown_module_is_rejected: startturretgame lifecycle not merged (game.cpp MERGE-NOTE); start on module load
+// T4: retired TurretRequest.requesting_the_current_module_is_rejected: startturretgame lifecycle not merged (game.cpp MERGE-NOTE); start on module load
+// T4: retired TurretRequest.a_request_without_an_origin_module_is_rejected: startturretgame lifecycle not merged (game.cpp MERGE-NOTE); start on module load
+// T4: retired TurretRequest.a_second_request_is_rejected_while_one_is_active: startturretgame lifecycle not merged (game.cpp MERGE-NOTE); start on module load
+// T4: retired TurretRequest.every_rejection_carries_a_message: startturretgame lifecycle not merged (game.cpp MERGE-NOTE); start on module load
+// T4: retired TurretRequest.a_loaded_turret_module_starts_the_minigame: startturretgame lifecycle not merged (game.cpp MERGE-NOTE); start on module load
+// T4: retired TurretRequest.a_module_without_a_minigame_aborts_the_session: startturretgame lifecycle not merged (game.cpp MERGE-NOTE); start on module load
+// T4: retired TurretRequest.a_module_with_a_different_minigame_aborts_the_session: startturretgame lifecycle not merged (game.cpp MERGE-NOTE); start on module load
+// T4: retired TurretRequest.an_unrelated_module_load_leaves_the_request_alone: startturretgame lifecycle not merged (game.cpp MERGE-NOTE); start on module load
+// T4: retired TurretRequest.only_the_aborting_resolutions_carry_a_message: startturretgame lifecycle not merged (game.cpp MERGE-NOTE); start on module load
+// T4: retired TurretReturn.an_authored_destination_overrides_the_captured_origin: no engine-side return; the scripts' StartNewModule
+// T4: retired TurretReturn.the_captured_origin_is_used_when_no_destination_is_authored: no engine-side return; the scripts' StartNewModule
+// T4: retired TurretReturn.with_neither_destination_no_module_is_named: no engine-side return; the scripts' StartNewModule
+// T4: retired TurretReturn.an_authored_destination_still_applies_with_no_captured_origin: no engine-side return; the scripts' StartNewModule
+// T4: retired TurretReturn.both_launch_routes_resolve_a_win_the_same_way: no engine-side return; the scripts' StartNewModule
+// T4: retired TurretReturn.a_direct_session_stays_put_only_when_nothing_is_authored: no engine-side return; the scripts' StartNewModule
+// T4: retired TurretOutcome.only_a_victory_is_a_success: lifecycle helpers gone; TurretOutcome.every_outcome_reports_a_distinct_name
+// T4: retired TurretOutcome.an_abandoned_session_is_neither_a_win_nor_a_loss: lifecycle helpers gone; TurretOutcome.every_outcome_reports_a_distinct_name
+// T4: retired TurretOutcome.a_defeat_does_not_masquerade_as_a_victory: lifecycle helpers gone; TurretOutcome.every_outcome_reports_a_distinct_name
+// T4: retired TurretOutcome.a_defeat_and_an_abort_still_name_a_return_destination: lifecycle helpers gone; TurretOutcome.every_outcome_reports_a_distinct_name
+
+TEST(TurretOutcome, every_outcome_reports_a_distinct_name) {
+    EXPECT_STREQ(turretOutcomeName(Turret::Outcome::Won), "won");
+    EXPECT_STREQ(turretOutcomeName(Turret::Outcome::Lost), "lost");
+    EXPECT_STREQ(turretOutcomeName(Turret::Outcome::InProgress), "aborted");
 }

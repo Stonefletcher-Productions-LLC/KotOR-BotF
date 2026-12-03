@@ -21,36 +21,12 @@
 #include "reone/game/game.h"
 #include "reone/game/object/creature.h"
 #include "reone/game/object/item.h"
-#include "reone/game/object/module.h"
 #include "reone/game/object/store.h"
 #include "reone/game/party.h"
 
 namespace reone {
 
 namespace game {
-
-int StoreSession::itemValue(const Item &item, float costMultiplier) {
-    if (item.plotFlag()) {
-        return 0;
-    }
-    // The item's cost (the template's computed Cost, which already holds
-    // AddCost), scaled by the party's per-base-item cost multiplier that
-    // ChangeItemCost sets (1.0 until then; design note c11_data).
-    uint32_t cost = item.cost() > 0 ? item.cost() : item.addCost();
-    auto scaled = static_cast<long long>(std::llround(static_cast<double>(cost) * costMultiplier));
-    return static_cast<int>(std::clamp<long long>(scaled, 1, std::numeric_limits<int>::max()));
-}
-
-int StoreSession::partyItemValue(const Item &item) const {
-    return itemValue(item, _game.party().itemCostMultiplier(item.baseItemType()));
-}
-
-int StoreSession::applyPercent(int value, int percent) {
-    if (value <= 0 || percent <= 0) {
-        return 0;
-    }
-    return static_cast<int>(static_cast<int64_t>(value) * percent / 100);
-}
 
 const char *StoreSession::describe(Result result) {
     switch (result) {
@@ -74,19 +50,22 @@ const char *StoreSession::describe(Result result) {
     return "unknown";
 }
 
-void StoreSession::open(const std::shared_ptr<Store> &store, const std::shared_ptr<Creature> &customer,
-                        int bonusMarkUp, int bonusMarkDown) {
+bool StoreSession::isSellable(const Item &item) {
+    return !item.isEquipped() && !item.plotFlag() && !item.isCredits();
+}
+
+bool StoreSession::buysFromParty(const Store &store) {
+    return store.buysAndSells() || store.onlyBuys();
+}
+
+void StoreSession::open(const std::shared_ptr<Store> &store, const std::shared_ptr<Creature> &customer) {
     _store = store;
     _customer = customer;
-    _bonusMarkUp = bonusMarkUp;
-    _bonusMarkDown = bonusMarkDown;
 }
 
 void StoreSession::close() {
     _store.reset();
     _customer.reset();
-    _bonusMarkUp = 0;
-    _bonusMarkDown = 0;
 }
 
 bool StoreSession::isOpen() const {
@@ -103,22 +82,26 @@ std::shared_ptr<Creature> StoreSession::customer() const {
 
 int StoreSession::buyPrice(const Item &item) const {
     auto store = _store.resolve();
-    int markUp = (store ? store->markUp() : 100) + _bonusMarkUp;
-    return applyPercent(partyItemValue(item), markUp);
+    return store ? store->buyPrice(item) : 0;
 }
 
 int StoreSession::sellPrice(const Item &item) const {
     auto store = _store.resolve();
-    int markDown = (store ? store->markDown() : 100) + _bonusMarkDown;
-    return applyPercent(partyItemValue(item), markDown);
+    return store ? store->sellPrice(item) : 0;
 }
 
 std::vector<std::shared_ptr<Item>> StoreSession::stock() const {
+    std::vector<std::shared_ptr<Item>> result;
     auto store = _store.resolve();
     if (!store) {
-        return {};
+        return result;
     }
-    return store->items();
+    for (const auto &item : store->items()) {
+        if (item && !item->plotFlag()) {
+            result.push_back(item);
+        }
+    }
+    return result;
 }
 
 std::shared_ptr<Object> StoreSession::partyInventory() const {
@@ -127,10 +110,6 @@ std::shared_ptr<Object> StoreSession::partyInventory() const {
         return nullptr;
     }
     return _game.party().sharedInventoryReceiver(player);
-}
-
-bool StoreSession::isSellable(const Item &item) const {
-    return !item.isEquipped() && !item.plotFlag() && !item.isCredits() && partyItemValue(item) > 0;
 }
 
 std::vector<std::shared_ptr<Item>> StoreSession::sellable() const {
@@ -158,6 +137,8 @@ bool StoreSession::mayTransact(const Creature *requester) const {
     return _game.party().isMember(*requester);
 }
 
+// The trade is upstream's StoreGUI::buy: the party pays the price and the
+// store sells the buyer one unit.
 StoreSession::Result StoreSession::buy(const std::shared_ptr<Item> &storeItem, const Creature *requester) {
     if (auto *coop = _game.coop(); coop && coop->isClient()) {
         if (storeItem && coop->clientStoreBuy(storeItem->id())) {
@@ -174,54 +155,32 @@ StoreSession::Result StoreSession::buy(const std::shared_ptr<Item> &storeItem, c
     if (!mayTransact(requester)) {
         return Result::NotAllowed;
     }
-    if (!store->sellsToPlayer()) {
+    if (store->onlyBuys()) {
         return Result::StoreDoesNotSell;
     }
     const auto &items = store->items();
-    if (!storeItem || std::find(items.begin(), items.end(), storeItem) == items.end()) {
+    if (!storeItem || storeItem->plotFlag() || std::find(items.begin(), items.end(), storeItem) == items.end()) {
         return Result::NoSuchItem;
     }
-    auto inventory = partyInventory();
-    if (!inventory) {
+    auto buyer = _customer.resolve();
+    if (!buyer) {
+        buyer = _game.party().getLeader();
+    }
+    if (!buyer || !partyInventory()) {
         return Result::NoSuchItem;
     }
-    int price = buyPrice(*storeItem);
+    const int price = store->buyPrice(*storeItem);
     if (_game.party().gold() < price) {
         return Result::NotEnoughGold;
     }
-
     _game.party().takeGold(price);
-    auto bought = _game.newItemClone(*storeItem);
-    bought->setStackSize(1);
-    bought->setInfinite(false);
-    bought->setOwner(0);
-    inventory->addItem(bought);
-    // The new unit may have merged into a stack the party already had.
-    std::shared_ptr<Item> held;
-    const auto &owned = inventory->items();
-    if (std::find(owned.begin(), owned.end(), bought) != owned.end()) {
-        held = bought;
-    } else {
-        auto it = std::find_if(owned.begin(), owned.end(), [&bought](const std::shared_ptr<Item> &item) {
-            return item && item->isStackCompatibleWith(*bought);
-        });
-        if (it != owned.end()) {
-            held = *it;
-        }
-    }
-    if (!storeItem->isInfinite()) {
-        bool last = false;
-        store->removeItem(storeItem, last);
-        if (last) {
-            _game.destroyRuntimeObjectGraph(storeItem);
-        }
-    }
-    if (auto module = _game.module(); module && held) {
-        module->raiseItemAcquired(*held, store->id());
-    }
+    store->sellItem(storeItem, buyer);
     return Result::Ok;
 }
 
+// Upstream's StoreGUI::sell, less the unequip (the screen unequips first; an
+// equipped item is not sellable here). One of a stack is sold, or else the
+// whole item.
 StoreSession::Result StoreSession::sell(const std::shared_ptr<Item> &partyItem, const Creature *requester) {
     if (auto *coop = _game.coop(); coop && coop->isClient()) {
         if (partyItem && coop->clientStoreSell(partyItem->id())) {
@@ -238,7 +197,7 @@ StoreSession::Result StoreSession::sell(const std::shared_ptr<Item> &partyItem, 
     if (!mayTransact(requester)) {
         return Result::NotAllowed;
     }
-    if (!store->buysFromPlayer()) {
+    if (!buysFromParty(*store)) {
         return Result::StoreDoesNotBuy;
     }
     auto inventory = partyInventory();
@@ -252,23 +211,20 @@ StoreSession::Result StoreSession::sell(const std::shared_ptr<Item> &partyItem, 
     if (!isSellable(*partyItem)) {
         return Result::NotSellable;
     }
-    int price = sellPrice(*partyItem);
-
-    auto sold = _game.newItemClone(*partyItem);
-    sold->setStackSize(1);
-    sold->setInfinite(false);
-    sold->setOwner(0);
-    store->addItem(sold);
-
-    bool last = false;
-    inventory->removeItem(partyItem, last);
-    if (auto module = _game.module()) {
-        module->raiseItemLost(*partyItem, inventory->id());
-    }
-    if (last) {
-        _game.destroyRuntimeObjectGraph(partyItem);
-    }
+    const int price = store->sellPrice(*partyItem);
     _game.party().giveGold(price);
+    std::shared_ptr<Item> sold = partyItem;
+    if (partyItem->stackSize() > 1) {
+        sold = _game.newItemClone(*partyItem);
+        sold->setStackSize(1);
+        sold->keepMarksOf(*partyItem);
+        partyItem->setStackSize(partyItem->stackSize() - 1);
+        sold->announceSplitLoss(*partyItem, true);
+    } else {
+        inventory->removeItemStack(partyItem);
+        partyItem->announceLoss(true);
+    }
+    store->acquireItem(sold);
     return Result::Ok;
 }
 

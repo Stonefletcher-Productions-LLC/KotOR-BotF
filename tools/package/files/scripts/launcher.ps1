@@ -74,10 +74,13 @@ if (-not $cfg["width"] -or -not $cfg["height"]) { $cfg["width"] = $desktop[0]; $
 $server = Get-DefaultServer $Root
 if ($server) { $cfg["coop-server"] = $server }
 Write-Config $Config $cfg
+# The package's default game options (coop-defaults.cfg, e.g. Auto Level Up NPCs),
+# each only when reone.cfg does not set it yet, so the player's own choice is kept.
+$null = Add-ConfigDefaults $Config (Join-Path $Root "coop-defaults.cfg")
 
 # The window.
 $form = New-Object System.Windows.Forms.Form
-$form.Text = "KotOR Co-op (test build)"
+$form.Text = "KotOR: Bonds of the Force"
 $form.StartPosition = "CenterScreen"
 $form.FormBorderStyle = "FixedDialog"
 $form.MaximizeBox = $false
@@ -161,7 +164,7 @@ $hostButton.Text = "Host a co-op game"
 $hostButton.Font = New-Object System.Drawing.Font("Segoe UI", 11, [System.Drawing.FontStyle]::Bold)
 $y += 50
 $codeLabel = Add-Control (New-Object System.Windows.Forms.Label) 14 ($y + 8) 150 18
-$codeLabel.Text = "Join code from your host:"
+$codeLabel.Text = "Host address or code:"
 $codeBox = Add-Control (New-Object System.Windows.Forms.TextBox) 170 ($y + 4) 180 22
 $codeBox.CharacterCasing = "Upper"
 $joinButton = Add-Control (New-Object System.Windows.Forms.Button) 364 $y 182 32
@@ -262,7 +265,7 @@ function Start-Game([string]$Role, [string[]]$EngineArgs) {
 $hostButton.Add_Click({ Start-Game "host" @("--host") })
 $joinButton.Add_Click({
     $code = ($codeBox.Text -replace '[^A-Za-z0-9\-\.:]', '').Trim()
-    if (-not $code) { [System.Windows.Forms.MessageBox]::Show("Paste the join code your host sent (like K7QM-4TXR).", "Join code") | Out-Null; return }
+    if (-not $code) { [System.Windows.Forms.MessageBox]::Show("Enter the host IP address, or a join code if a co-op service is configured.", "Join co-op") | Out-Null; return }
     Start-Game "join" @("--join", $code)
 })
 $codeBox.Add_KeyDown({ if ($_.KeyCode -eq "Enter" -and $joinButton.Enabled) { $joinButton.PerformClick() } })

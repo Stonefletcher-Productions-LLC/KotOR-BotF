@@ -207,7 +207,7 @@ WorldFacts observeWorld(Game &game) {
 CreatureFacts observe(Game &game, const Creature &creature) {
     CreatureFacts facts;
     auto &party = game.party();
-    facts.dead = creature.isDead();
+    facts.dead = creature.isDead() || creature.isTemporarilyDead(); // upstream: a downed party member is not isDead
     facts.partyMember = party.isMember(creature);
     auto leader = party.getLeader();
     facts.hostLeader = leader && leader.get() == &creature;

@@ -23,13 +23,23 @@ namespace reone {
 
 namespace game {
 
+std::string coopItemResRef(const Item &item) {
+    auto ref = boost::to_lower_copy(item.blueprintResRef().empty() ? item.tag() : item.blueprintResRef());
+    if (ref.empty() || ref.size() > 16 || !std::all_of(ref.begin(), ref.end(), [](unsigned char c) {
+            return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_';
+        })) {
+        return {};
+    }
+    return ref;
+}
+
 namespace {
 
 std::string itemRef(const std::shared_ptr<Item> &item) {
     if (!item) {
         return std::string();
     }
-    return item->blueprintResRef().empty() ? item->tag() : item->blueprintResRef();
+    return coopItemResRef(*item);
 }
 
 int16_t clamp16(int value) {
@@ -80,6 +90,31 @@ static const scene::ModelSceneNode::AnimationChannel *replicatedChannel(const sc
     return channel->anim ? channel : nullptr;
 }
 
+/**
+ * The body talk loop a client shows for a creature that talks standing in its
+ * pause, or empty. The host shows that pause under the head's talk layer
+ * (upstream's rule); a client is sent the body clip alone and would show an
+ * idle creature with a still mouth, so it gets the talk loop the pause stands
+ * for (tlknorm, or talkinj for the injured pause) when the model has it.
+ */
+std::string replicatedTalkPose(const Creature &creature, const scene::ModelSceneNode &model, const std::string &body) {
+    if (!creature.isTalking() || creature.movementType() != Creature::MovementType::None || creature.isDead() ||
+        creature.isInCombat()) {
+        return std::string();
+    }
+    const Object &object = creature;
+    std::string talk;
+    if (boost::iequals(body, object.getAnimationName(AnimationType::LoopingPause))) {
+        talk = object.getAnimationName(AnimationType::LoopingTalkNormal);
+    } else if (boost::iequals(body, "pauseinj")) {
+        talk = object.getAnimationName(AnimationType::LoopingTalkInjured);
+    }
+    if (talk.empty() || !model.model().getAnimation(talk)) {
+        return std::string();
+    }
+    return talk;
+}
+
 bool CoopReplication::isReplicated(const Object &object) {
     switch (object.type()) {
     case ObjectType::Creature:
@@ -91,22 +126,58 @@ bool CoopReplication::isReplicated(const Object &object) {
     }
 }
 
+uint8_t CoopReplication::wireDoorTransition(DoorTransition transition) {
+    switch (transition) {
+    case DoorTransition::Opening1:
+        return kDoorOpening1;
+    case DoorTransition::Opening2:
+        return kDoorOpening2;
+    case DoorTransition::Closing:
+        return kDoorClosing;
+    default:
+        return kDoorStill;
+    }
+}
+
+DoorTransition CoopReplication::doorTransitionFromWire(uint8_t value) {
+    switch (value) {
+    case kDoorOpening1:
+        return DoorTransition::Opening1;
+    case kDoorOpening2:
+        return DoorTransition::Opening2;
+    case kDoorClosing:
+        return DoorTransition::Closing;
+    default:
+        return DoorTransition::None;
+    }
+}
+
 EntityState CoopReplication::capture(const Object &object, const std::string &key) {
     EntityState s;
     s.id = object.id();
     s.type = static_cast<uint8_t>(object.type());
-    s.key = key;
-    s.tag = object.tag();
-    s.resref = object.blueprintResRef();
+    // Strings over the wire limit would make the client drop the whole snapshot.
+    s.key = key.substr(0, kMaxStringBytes);
+    s.tag = object.tag().substr(0, kMaxStringBytes);
+    s.resref = object.blueprintResRef().substr(0, kMaxStringBytes);
     s.position = {object.position().x, object.position().y, object.position().z};
     s.facing = dequantizeFacing(quantizeFacing(object.getFacing()));
     if (auto model = modelOf(object)) {
         if (const auto *body = replicatedChannel(*model)) {
             const auto &channel = *body;
-            s.anim = channel.anim->name();
-            s.animTime = std::max(0.0f, channel.time);
+            s.anim = channel.anim->name().substr(0, kMaxStringBytes);
+            // The reader's bounds (and no NaN): an out-of-range clip time drops the snapshot.
+            s.animTime = std::isfinite(channel.time) ? std::clamp(channel.time, 0.0f, 3600.0f) : 0.0f;
             s.animFlags = static_cast<uint16_t>(channel.properties.flags & 0xffff);
-            s.animSpeed = std::clamp(channel.properties.speed, 0.0f, 100.0f);
+            s.animSpeed = std::isfinite(channel.properties.speed) ? std::clamp(channel.properties.speed, 0.0f, 100.0f) : 1.0f;
+            if (object.type() == ObjectType::Creature) {
+                const auto talk = replicatedTalkPose(static_cast<const Creature &>(object), *model, s.anim);
+                if (!talk.empty()) {
+                    s.anim = talk.substr(0, kMaxStringBytes);
+                    const float length = model->model().getAnimation(talk)->length();
+                    s.animTime = length > 0.0f ? std::fmod(s.animTime, length) : 0.0f;
+                }
+            }
         }
     }
     uint8_t flags = 0;
@@ -119,6 +190,9 @@ EntityState CoopReplication::capture(const Object &object, const std::string &ke
     switch (object.type()) {
     case ObjectType::Creature: {
         auto &creature = static_cast<const Creature &>(object);
+        s.appearance = creature.appearance();
+        s.gender = static_cast<uint8_t>(creature.gender());
+        s.displayName = creature.name().substr(0, kMaxStringBytes);
         s.hp = clamp16(creature.currentHitPoints());
         s.maxHp = clamp16(creature.maxHitPoints());
         s.dead = creature.isDead();
@@ -155,7 +229,7 @@ EntityState CoopReplication::capture(const Object &object, const std::string &ke
         // The HUD's combat queue of a player's character: a guest's client
         // runs none of its actions, so the host says what is queued.
         if (creature.isInCombat() && creature.reputationFaction() == Faction::Player) {
-            s.queue = combatqueue::entriesOf(creature);
+            s.queue = combatqueue::entriesOf(creature.game(), creature);
         }
         break;
     }
@@ -163,8 +237,11 @@ EntityState CoopReplication::capture(const Object &object, const std::string &ke
         auto &door = static_cast<const Door &>(object);
         s.open = door.isOpen();
         s.locked = door.isLocked();
-        s.doorState = static_cast<uint8_t>(door.state());
-        s.doorTransition = static_cast<uint8_t>(door.transition());
+        {
+            int state = static_cast<int>(door.state());
+            s.doorState = state >= 0 && state <= kMaxDoorState ? static_cast<uint8_t>(state) : 0;
+        }
+        s.doorTransition = wireDoorTransition(door.transition());
         s.hp = clamp16(door.currentHitPoints());
         s.maxHp = clamp16(door.maxHitPoints());
         s.dead = door.isDead();
@@ -191,7 +268,24 @@ EntityState CoopReplication::capture(const Object &object, const std::string &ke
     return s;
 }
 
+bool CoopReplication::updateShownVisuals(Object &object, float dt) {
+    if (object._shownVisuals.empty()) {
+        return false;
+    }
+    object.updateShownVisuals(dt);
+    return !object._shownVisuals.empty();
+}
+
 void CoopReplication::apply(Game &game, Object &object, const EntityState &state, uint16_t fields) {
+    if ((fields & kFieldIdentity) && object.type() == ObjectType::Creature && state.appearance >= 0) {
+        auto &creature = static_cast<Creature &>(object);
+        creature.setName(state.displayName);
+        creature.setGender(static_cast<Gender>(state.gender));
+        if (creature.appearance() != state.appearance) {
+            creature.setAppearance(state.appearance);
+            creature.loadAppearance();
+        }
+    }
     if (fields & kFieldPosition) {
         object.setPosition(glm::vec3(state.position.x, state.position.y, state.position.z));
     }
@@ -216,7 +310,7 @@ void CoopReplication::apply(Game &game, Object &object, const EntityState &state
     if (fields & kFieldOpenLock) {
         object._open = state.open;
         if (auto *door = dynamic_cast<Door *>(&object)) {
-            door->_locked = state.locked;
+            door->setLocked(state.locked);
         } else if (auto *placeable = dynamic_cast<Placeable *>(&object)) {
             placeable->setLocked(state.locked);
         }
@@ -259,18 +353,10 @@ void CoopReplication::apply(Game &game, Object &object, const EntityState &state
     }
     if ((fields & kFieldDoor) && object.type() == ObjectType::Door) {
         auto &door = static_cast<Door &>(object);
-        auto transition = static_cast<DoorTransition>(state.doorTransition);
+        auto transition = doorTransitionFromWire(state.doorTransition);
         auto resting = static_cast<DoorState>(state.doorState);
-        if (transition == DoorTransition::Opening && door._transition != DoorTransition::Opening) {
-            door.open(nullptr, false);
-        } else if (transition == DoorTransition::Closing && door._transition != DoorTransition::Closing) {
-            door.close(false);
-        } else if (transition == DoorTransition::None &&
-                   (door._state != resting || door._transition != DoorTransition::None)) {
-            door._transition = DoorTransition::None;
-            door._state = resting;
-            door.applyRestingState();
-        }
+        // Upstream's door has two opening sides; the door swings or rests itself.
+        door.applyReplicatedState(resting, transition);
     }
     if (fields & kFieldAnim) {
         auto model = modelOf(object);

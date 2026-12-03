@@ -39,32 +39,37 @@ set(TESTS_HEADERS
     ${TESTS_SOURCE_DIR}/support/nsscomp.h)
 
 set(TESTS_SOURCES
-    ${TESTS_SOURCE_DIR}/audio/mixer.cpp
+    ${TESTS_SOURCE_DIR}/audio/arbiter.cpp
     ${TESTS_SOURCE_DIR}/audio/context.cpp
+    ${TESTS_SOURCE_DIR}/audio/mixer.cpp
     ${TESTS_SOURCE_DIR}/audio/format/wavreader.cpp
     ${TESTS_SOURCE_DIR}/engine/controlprotocol.cpp
     ${TESTS_SOURCE_DIR}/engine/dedicatedoptions.cpp
     ${TESTS_SOURCE_DIR}/engine/graphicsoptions.cpp
     ${TESTS_SOURCE_DIR}/engine/steamdeck.cpp
-    ${TESTS_SOURCE_DIR}/extract/capsule.cpp
-    ${TESTS_SOURCE_DIR}/extract/chitin.cpp
-    ${TESTS_SOURCE_DIR}/extract/fileresource.cpp
-    ${TESTS_SOURCE_DIR}/extract/finder.cpp
-    ${TESTS_SOURCE_DIR}/extract/installation.cpp
-    ${TESTS_SOURCE_DIR}/extract/modulealignment.cpp
+    ${TESTS_SOURCE_DIR}/fixtures/audio.cpp
     ${TESTS_SOURCE_DIR}/fixtures/engine.cpp
     ${TESTS_SOURCE_DIR}/support/nsscomp.cpp
     ${TESTS_SOURCE_DIR}/script/nsscomp.cpp
     ${TESTS_SOURCE_DIR}/texgen/compress.cpp
     ${TESTS_SOURCE_DIR}/texgen/texgen.cpp
     ${TESTS_SOURCE_DIR}/input/focus.cpp
+    ${TESTS_SOURCE_DIR}/fixtures/game.cpp
+    ${TESTS_SOURCE_DIR}/fixtures/graphics.cpp
+    ${TESTS_SOURCE_DIR}/fixtures/gui.cpp
+    ${TESTS_SOURCE_DIR}/fixtures/movie.cpp
+    ${TESTS_SOURCE_DIR}/fixtures/resource.cpp
+    ${TESTS_SOURCE_DIR}/fixtures/scene.cpp
+    ${TESTS_SOURCE_DIR}/fixtures/script.cpp
     ${TESTS_SOURCE_DIR}/game/action.cpp
     ${TESTS_SOURCE_DIR}/game/charactermenu.cpp
+    ${TESTS_SOURCE_DIR}/game/chargenabilities.cpp
     ${TESTS_SOURCE_DIR}/game/coopnet.cpp
+    ${TESTS_SOURCE_DIR}/game/coopwalktarget.cpp
     ${TESTS_SOURCE_DIR}/game/cameo.cpp
     ${TESTS_SOURCE_DIR}/game/coopcast.cpp
     ${TESTS_SOURCE_DIR}/game/cooploot.cpp
-    ${TESTS_SOURCE_DIR}/game/coopprompts.cpp
+    ${TESTS_SOURCE_DIR}/game/cooppreparation.cpp
     ${TESTS_SOURCE_DIR}/game/dedicated.cpp
     ${TESTS_SOURCE_DIR}/game/guestbenchscreen.cpp
     ${TESTS_SOURCE_DIR}/game/forkports.cpp
@@ -81,13 +86,20 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/game/p2ui.cpp
     ${TESTS_SOURCE_DIR}/game/k2reconcile.cpp
     ${TESTS_SOURCE_DIR}/game/assigncommand.cpp
+    ${TESTS_SOURCE_DIR}/game/avoidance.cpp
+    ${TESTS_SOURCE_DIR}/game/cheats.cpp
+    ${TESTS_SOURCE_DIR}/game/classselect.cpp
+    ${TESTS_SOURCE_DIR}/game/console.cpp
     ${TESTS_SOURCE_DIR}/game/d20/class.cpp
     ${TESTS_SOURCE_DIR}/game/determinism.cpp
+    ${TESTS_SOURCE_DIR}/game/d20/recommended.cpp
     ${TESTS_SOURCE_DIR}/game/d20/spells.cpp
     ${TESTS_SOURCE_DIR}/game/c01rules.cpp
     ${TESTS_SOURCE_DIR}/game/conversation.cpp
+    ${TESTS_SOURCE_DIR}/game/conversationcoop.cpp
     ${TESTS_SOURCE_DIR}/game/computer.cpp
     ${TESTS_SOURCE_DIR}/game/globalnumber.cpp
+    ${TESTS_SOURCE_DIR}/game/iconselection.cpp
     ${TESTS_SOURCE_DIR}/game/mainmenu.cpp
     ${TESTS_SOURCE_DIR}/game/globalfade.cpp
     ${TESTS_SOURCE_DIR}/game/p1ui.cpp
@@ -95,12 +107,18 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/game/p2combat.cpp
     ${TESTS_SOURCE_DIR}/game/p1k2menus.cpp
     ${TESTS_SOURCE_DIR}/game/p3menus.cpp
+    ${TESTS_SOURCE_DIR}/game/k2workbench.cpp
+    ${TESTS_SOURCE_DIR}/game/hudinput.cpp
     ${TESTS_SOURCE_DIR}/game/interaction.cpp
+    ${TESTS_SOURCE_DIR}/game/itempossession.cpp
+    ${TESTS_SOURCE_DIR}/game/inventorydisturbed.cpp
     ${TESTS_SOURCE_DIR}/game/equipmentoperation.cpp
     ${TESTS_SOURCE_DIR}/game/hudtags.cpp
     ${TESTS_SOURCE_DIR}/game/k1hud.cpp
+    ${TESTS_SOURCE_DIR}/game/returntrip.cpp
     ${TESTS_SOURCE_DIR}/game/stealth.cpp
     ${TESTS_SOURCE_DIR}/game/weaponsets.cpp
+    ${TESTS_SOURCE_DIR}/game/equipmentweaponsetlabels.cpp
     ${TESTS_SOURCE_DIR}/game/effect.cpp
     ${TESTS_SOURCE_DIR}/game/visualeffects.cpp
     ${TESTS_SOURCE_DIR}/game/entrylifecycle.cpp
@@ -112,6 +130,7 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/game/c03stats.cpp
     ${TESTS_SOURCE_DIR}/game/k2merge.cpp
     ${TESTS_SOURCE_DIR}/game/k2prestige.cpp
+    ${TESTS_SOURCE_DIR}/game/contenttoggles.cpp
     ${TESTS_SOURCE_DIR}/game/guiscreens.cpp
     ${TESTS_SOURCE_DIR}/game/c04audio.cpp
     ${TESTS_SOURCE_DIR}/game/startupsettings.cpp
@@ -123,19 +142,22 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/game/p1combat.cpp
     ${TESTS_SOURCE_DIR}/game/c08beffects.cpp
     ${TESTS_SOURCE_DIR}/game/galaxymaproutines.cpp
+    ${TESTS_SOURCE_DIR}/game/soundobject.cpp
     ${TESTS_SOURCE_DIR}/game/partycontrol.cpp
     ${TESTS_SOURCE_DIR}/game/galaxymapstate.cpp
+    ${TESTS_SOURCE_DIR}/game/inventoryroutines.cpp
     ${TESTS_SOURCE_DIR}/game/worldtime.cpp
     ${TESTS_SOURCE_DIR}/game/savedruntime.cpp
     ${TESTS_SOURCE_DIR}/game/saveprovenance.cpp
     ${TESTS_SOURCE_DIR}/game/savedsituation.cpp
     ${TESTS_SOURCE_DIR}/game/journal.cpp
-    ${TESTS_SOURCE_DIR}/game/messagebus.cpp
+    ${TESTS_SOURCE_DIR}/game/listenpattern.cpp
     ${TESTS_SOURCE_DIR}/game/minigame.cpp
     ${TESTS_SOURCE_DIR}/game/coopminigame.cpp
     ${TESTS_SOURCE_DIR}/game/coopchat.cpp
     ${TESTS_SOURCE_DIR}/game/coopchatui.cpp
     ${TESTS_SOURCE_DIR}/game/coopjoinqueue.cpp
+    ${TESTS_SOURCE_DIR}/game/minigameview.cpp
     ${TESTS_SOURCE_DIR}/game/minigamesession.cpp
     ${TESTS_SOURCE_DIR}/game/padinput.cpp
     ${TESTS_SOURCE_DIR}/game/modulename.cpp
@@ -148,16 +170,20 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/game/saveslotpublisher.cpp
     ${TESTS_SOURCE_DIR}/game/savewidesnapshot.cpp
     ${TESTS_SOURCE_DIR}/game/object.cpp
+    ${TESTS_SOURCE_DIR}/game/options.cpp
     ${TESTS_SOURCE_DIR}/game/runtimesession.cpp
     ${TESTS_SOURCE_DIR}/game/pazaak.cpp
     ${TESTS_SOURCE_DIR}/game/pazaakintegration.cpp
     ${TESTS_SOURCE_DIR}/game/pazaaksession.cpp
     ${TESTS_SOURCE_DIR}/game/presentationpointer.cpp
+    ${TESTS_SOURCE_DIR}/game/queryroutines.cpp
     ${TESTS_SOURCE_DIR}/game/partyroutines.cpp
     ${TESTS_SOURCE_DIR}/game/gateg1.cpp
     ${TESTS_SOURCE_DIR}/game/talents.cpp
     ${TESTS_SOURCE_DIR}/game/companionbrain.cpp
     ${TESTS_SOURCE_DIR}/game/coopcontrol_policy.cpp
+    ${TESTS_SOURCE_DIR}/game/partyselection.cpp
+    ${TESTS_SOURCE_DIR}/game/platformroutines.cpp
     ${TESTS_SOURCE_DIR}/game/pathfinder.cpp
     ${TESTS_SOURCE_DIR}/game/regeneration.cpp
     ${TESTS_SOURCE_DIR}/game/routines1.cpp
@@ -167,19 +193,23 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/game/rulesaudit.cpp
     ${TESTS_SOURCE_DIR}/game/routines4.cpp
     ${TESTS_SOURCE_DIR}/game/reputes.cpp
+    ${TESTS_SOURCE_DIR}/game/room.cpp
     ${TESTS_SOURCE_DIR}/game/rostermaterialization.cpp
+    ${TESTS_SOURCE_DIR}/game/runscriptvar.cpp
     ${TESTS_SOURCE_DIR}/game/itemmenubacking.cpp
     ${TESTS_SOURCE_DIR}/game/sharedpresentation.cpp
     ${TESTS_SOURCE_DIR}/game/spitempresentation.cpp
     ${TESTS_SOURCE_DIR}/game/statussummary.cpp
     ${TESTS_SOURCE_DIR}/game/statedump.cpp
     ${TESTS_SOURCE_DIR}/game/stringroutines.cpp
+    # sync-1108: game/swooprace.cpp (upstream #389) tests upstream's SwoopRace::start and buildMinigameTrack, which our session-driven swoop replaces
     ${TESTS_SOURCE_DIR}/game/timingepoch.cpp
     ${TESTS_SOURCE_DIR}/game/transitioncandidate.cpp
     ${TESTS_SOURCE_DIR}/game/transitions.cpp
     ${TESTS_SOURCE_DIR}/game/turret.cpp
     ${TESTS_SOURCE_DIR}/graphics/aabb.cpp
     ${TESTS_SOURCE_DIR}/graphics/context.cpp
+    ${TESTS_SOURCE_DIR}/graphics/dxtutil.cpp
     ${TESTS_SOURCE_DIR}/graphics/format/bwmreader.cpp
     ${TESTS_SOURCE_DIR}/graphics/format/ddsreader.cpp
     ${TESTS_SOURCE_DIR}/graphics/format/malformed.cpp
@@ -195,14 +225,23 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/graphics/surfacedetail.cpp
     ${TESTS_SOURCE_DIR}/graphics/grading.cpp
     ${TESTS_SOURCE_DIR}/graphics/walkmesh.cpp
+    ${TESTS_SOURCE_DIR}/gui/control/listbox.cpp
+    ${TESTS_SOURCE_DIR}/gui/control/imagebutton.cpp
     ${TESTS_SOURCE_DIR}/gui/control/progressbar.cpp
     ${TESTS_SOURCE_DIR}/gui/control/togglebutton.cpp
+    ${TESTS_SOURCE_DIR}/gui/control/border.cpp
+    ${TESTS_SOURCE_DIR}/gui/control/slider.cpp
     ${TESTS_SOURCE_DIR}/gui/scrollview.cpp
     ${TESTS_SOURCE_DIR}/gui/controlrender.cpp
+    ${TESTS_SOURCE_DIR}/gui/gui.cpp
     ${TESTS_SOURCE_DIR}/gui/navigation.cpp
+    ${TESTS_SOURCE_DIR}/gui/guiinput.cpp
+    ${TESTS_SOURCE_DIR}/gui/keys.cpp
+    ${TESTS_SOURCE_DIR}/gui/textinput.cpp
+    ${TESTS_SOURCE_DIR}/gui/tooltip.cpp
     ${TESTS_SOURCE_DIR}/json/gff.cpp
     ${TESTS_SOURCE_DIR}/resource/archivevalidation.cpp
-    ${TESTS_SOURCE_DIR}/resource/extractresources.cpp
+    ${TESTS_SOURCE_DIR}/resource/gameprobe.cpp
     ${TESTS_SOURCE_DIR}/resource/modulediscovery.cpp
     ${TESTS_SOURCE_DIR}/resource/moduleloading.cpp
     ${TESTS_SOURCE_DIR}/resource/modulemount.cpp
@@ -234,6 +273,7 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/resource/provider/dialogs.cpp
     ${TESTS_SOURCE_DIR}/resource/provider/gffs.cpp
     ${TESTS_SOURCE_DIR}/resource/provider/scripts.cpp
+    ${TESTS_SOURCE_DIR}/resource/provider/textures.cpp
     ${TESTS_SOURCE_DIR}/resource/2da.cpp
     ${TESTS_SOURCE_DIR}/resource/resources.cpp
     ${TESTS_SOURCE_DIR}/resource/resref.cpp
@@ -245,12 +285,14 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/scene/emitter.cpp
     ${TESTS_SOURCE_DIR}/scene/emitterbehaviour.cpp
     ${TESTS_SOURCE_DIR}/scene/interp.cpp
+    ${TESTS_SOURCE_DIR}/scene/graph.cpp
     ${TESTS_SOURCE_DIR}/scene/mesh.cpp
     ${TESTS_SOURCE_DIR}/scene/meshdetails.cpp
     ${TESTS_SOURCE_DIR}/scene/model.cpp
     ${TESTS_SOURCE_DIR}/scene/objectlights.cpp
     ${TESTS_SOURCE_DIR}/scene/p1render.cpp
     ${TESTS_SOURCE_DIR}/scene/particleutil.cpp
+    ${TESTS_SOURCE_DIR}/scene/walk.cpp
     ${TESTS_SOURCE_DIR}/script/format/ncsreader.cpp
     ${TESTS_SOURCE_DIR}/script/format/ncswriter.cpp
     ${TESTS_SOURCE_DIR}/script/virtualmachine.cpp
@@ -258,14 +300,15 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/system/arrayref.cpp
     ${TESTS_SOURCE_DIR}/system/binaryreader.cpp
     ${TESTS_SOURCE_DIR}/system/binarywriter.cpp
-    ${TESTS_SOURCE_DIR}/system/cache.cpp
     ${TESTS_SOURCE_DIR}/system/cast.cpp
+    ${TESTS_SOURCE_DIR}/system/crashreport.cpp
     ${TESTS_SOURCE_DIR}/system/fileutil.cpp
     ${TESTS_SOURCE_DIR}/system/gamedetect.cpp
     ${TESTS_SOURCE_DIR}/system/fixedstep.cpp
     ${TESTS_SOURCE_DIR}/system/hexutil.cpp
     ${TESTS_SOURCE_DIR}/system/portablemath.cpp
     ${TESTS_SOURCE_DIR}/system/randomutil.cpp
+    ${TESTS_SOURCE_DIR}/system/logger.cpp
     ${TESTS_SOURCE_DIR}/system/smallset.cpp
     ${TESTS_SOURCE_DIR}/system/smallvector.cpp
     ${TESTS_SOURCE_DIR}/system/stream/fileinput.cpp
@@ -291,17 +334,39 @@ set(TESTS_SOURCES
 list(APPEND TESTS_SOURCES ${CMAKE_SOURCE_DIR}/src/apps/engine/controlprotocol.cpp)
 list(APPEND TESTS_SOURCES ${CMAKE_SOURCE_DIR}/src/apps/engine/optionsparser.cpp)
 
+# Embed source-owned text fixtures so copied tests.exe works without a checkout.
+# Reconfigure whenever either source changes, including edits to the shader under test.
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+    "${TESTS_SOURCE_DIR}/data/determinism_golden.txt"
+    "${CMAKE_SOURCE_DIR}/glsl/f_oit_model.glsl")
+file(READ "${TESTS_SOURCE_DIR}/data/determinism_golden.txt" DETERMINISM_GOLDEN)
+file(READ "${CMAKE_SOURCE_DIR}/glsl/f_oit_model.glsl" OIT_MODEL_SHADER)
+configure_file(fixtures/embedded.h.in generated/embedded.h @ONLY)
+
 add_executable(tests ${TESTS_HEADERS} ${TESTS_SOURCES} ${CLANG_FORMAT_PATH})
+target_include_directories(tests PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
 set_target_properties(tests PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}$<$<CONFIG:Debug>:/debug>/bin)
 target_include_directories(tests PRIVATE ${GTEST_INCLUDE_DIRS})
 
-target_precompile_headers(tests PRIVATE ${CMAKE_SOURCE_DIR}/src/pch.h)
-target_link_libraries(tests PRIVATE tools texgen json ${Boost_JSON_LIBRARY} ${Boost_PROGRAM_OPTIONS_LIBRARY} GTest::gmock_main)
+# Clang keeps template instantiations in the PCH. GCC does not, and builds
+# slower with the larger one.
+if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+    target_precompile_headers(tests PRIVATE
+        ${CMAKE_SOURCE_DIR}/src/pch.h
+        <gtest/gtest.h>
+        <gmock/gmock.h>
+        ${REONE_INCLUDE_DIR}/reone/game/game.h
+        ${TESTS_SOURCE_DIR}/fixtures/engine.h
+        ${TESTS_SOURCE_DIR}/fixtures/game.h)
+else()
+    target_precompile_headers(tests PRIVATE ${CMAKE_SOURCE_DIR}/src/pch.h)
+endif()
+target_link_libraries(tests PRIVATE tools texgen json ${Boost_JSON_LIBRARY} ${Boost_PROGRAM_OPTIONS_LIBRARY} GTest::gmock_main OpenAL::OpenAL)
 
 if(MSVC)
     target_compile_options(tests PRIVATE /bigobj)
 endif()
 
-add_test(NAME UnitTests COMMAND tests)
+add_test(NAME UnitTests COMMAND tests --gmock_verbose=error)
 # Every test must pass whatever ran before it: random order, several seeds.
-add_test(NAME UnitTestsShuffled COMMAND tests --gtest_shuffle --gtest_repeat=3)
+add_test(NAME UnitTestsShuffled COMMAND tests --gmock_verbose=error --gtest_shuffle --gtest_repeat=3)

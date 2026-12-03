@@ -23,21 +23,16 @@ namespace reone {
 
 namespace game {
 
-class TemporaryForcePointsEffect : public Effect {
+/** Grants temporary Force points: the amount is integer 0. */
+class TemporaryForcePointsEffect : public CopyableEffect<TemporaryForcePointsEffect> {
 public:
     TemporaryForcePointsEffect(int tempForce) :
-        Effect(EffectType::TemporaryForcePoints),
-        _tempForce(tempForce) {
+        CopyableEffect(EffectType::TemporaryForcePoints) {
         setSaveFacingInteger(0, tempForce);
     }
 
-    bool onApply(Object &object, const EffectInstance &instance) override;
-    void onRemove(Object &object, const EffectInstance &instance) override;
-
-    int amount() const { return _tempForce; }
-
-private:
-    int _tempForce;
+    EffectApplicationResult onApply(Object &object, EffectInstance &) override;
+    void onRemove(Object &object, const EffectInstance &) override;
 };
 
 } // namespace game

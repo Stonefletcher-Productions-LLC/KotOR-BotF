@@ -15,11 +15,12 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-// P1-UI: key bindings and player settings (design note p1_ui).
+// P1-UI: key bindings and player settings (eval/spec/p1_ui.md).
 
 #include <gtest/gtest.h>
 
 #include "reone/game/keymap.h"
+#include "reone/game/menupresentation.h"
 #include "reone/game/types.h"
 #include "reone/game/usersettings.h"
 
@@ -36,10 +37,61 @@ TEST(P1UiKeymap, defaults_follow_k1_and_keymap_rows) {
     EXPECT_EQ(KeyCode::Escape, keymap.keyFor(KeyAction::GameMenu));
     EXPECT_EQ(KeyCode::Q, keymap.keyFor(KeyAction::SelectPrev));
 
-    keymap.loadDefaults({{"SelectPrev", "F6"}, {"CAPTLOCKX", "Q"}, {"Freelook", "CAPTLOCK"}, {"Map", "bogus"}});
-    EXPECT_EQ(KeyCode::F6, keymap.keyFor(KeyAction::SelectPrev));
+    keymap.loadDefaults({{"Equip", "F6"}, {"CAPTLOCKX", "Q"}, {"Freelook", "CAPTLOCK"}, {"Map", "bogus"}, {"SelectPrev", "F7"}});
+    EXPECT_EQ(KeyCode::F6, keymap.keyFor(KeyAction::Equip));
     EXPECT_EQ(KeyCode::CapsLock, keymap.keyFor(KeyAction::Freelook));
     EXPECT_EQ(KeyCode::M, keymap.keyFor(KeyAction::Map));
+    // An action upstream's keybinds (#372) also have keeps upstream's default
+    // whatever the row says (owner decision 2026-11-08: modawan's layout).
+    EXPECT_EQ(KeyCode::Q, keymap.keyFor(KeyAction::SelectPrev));
+}
+
+TEST(P1UiKeymap, shared_actions_default_to_upstreams_layout) {
+    Keymap keymap;
+    const KeybindOptions upstream;
+    for (const auto &[action, member] : Keymap::upstreamActions()) {
+        EXPECT_EQ((upstream.*member).keyCode, keymap.keyFor(action)) << keyActionInfo(action).name;
+    }
+    EXPECT_EQ(KeyCode::Z, keymap.keyFor(KeyAction::ActionLeft));
+    EXPECT_EQ(KeyCode::C, keymap.keyFor(KeyAction::ActionRight));
+    EXPECT_EQ(KeyCode::B, keymap.keyFor(KeyAction::Walk));
+    // Walk forwards the key upstream's walk handler reacts to.
+    EXPECT_EQ(KeyCode::B, keymap.translate(KeyCode::B).forward);
+    // No action of ours alone shares a default key with one of upstream's.
+    for (const auto &info : keyActionInfos()) {
+        bool shared = false;
+        for (const auto &[action, member] : Keymap::upstreamActions()) {
+            shared = shared || action == info.action;
+        }
+        if (shared || info.action == KeyAction::PauseKey) {
+            continue; // PauseKey is upstream's pause alternate
+        }
+        for (const auto &[action, member] : Keymap::upstreamActions()) {
+            EXPECT_NE(keymap.keyFor(info.action), keymap.keyFor(action)) << info.name << " vs " << keyActionInfo(action).name;
+        }
+    }
+}
+
+TEST(P1UiKeymap, reone_cfg_keybinds_seed_the_defaults_and_settings_win) {
+    Keymap keymap;
+    KeybindOptions cfg;
+    cfg.moveLeft.keyCode = KeyCode::Q;   // SelectPrev's: the two swap
+    cfg.walk.keyCode = KeyCode::Escape;  // the game menu's key is fixed: not taken
+    cfg.flourish.keyCode = KeyCode::Unknown; // none: the default stays
+    keymap.seedDefaults(cfg);
+    EXPECT_EQ(KeyCode::Q, keymap.keyFor(KeyAction::ActionLeft));
+    EXPECT_EQ(KeyCode::Z, keymap.keyFor(KeyAction::SelectPrev));
+    EXPECT_EQ(KeyCode::B, keymap.keyFor(KeyAction::Walk));
+    EXPECT_EQ(KeyCode::X, keymap.keyFor(KeyAction::Flourish));
+    // The seed is the default a reset returns to; the player's own binding
+    // goes on top of it.
+    keymap.bind(KeyAction::ActionLeft, KeyCode::K);
+    EXPECT_EQ(KeyCode::K, keymap.keyFor(KeyAction::ActionLeft));
+    keymap.resetToDefaults();
+    EXPECT_EQ(KeyCode::Q, keymap.defaultKeyFor(KeyAction::ActionLeft));
+    EXPECT_EQ(KeyCode::Q, keymap.keyFor(KeyAction::ActionLeft));
+    // The pressed key still reaches upstream's handlers as the key they know.
+    EXPECT_EQ(KeyCode::Z, keymap.translate(KeyCode::Q).forward);
 }
 
 TEST(P1UiKeymap, translate_forwards_engine_keys_and_dispatches_the_rest) {
@@ -57,7 +109,7 @@ TEST(P1UiKeymap, translate_forwards_engine_keys_and_dispatches_the_rest) {
     EXPECT_EQ(KeyAction::Inventory, *i.dispatch);
 
     // Keys the keymap does not know pass through.
-    EXPECT_EQ(KeyCode::B, keymap.translate(KeyCode::B).forward);
+    EXPECT_EQ(KeyCode::T, keymap.translate(KeyCode::T).forward);
 }
 
 TEST(P1UiKeymap, rebinding_swaps_and_moves_the_engine_key) {

@@ -17,6 +17,8 @@
 
 #include "reone/gui/control/togglebutton.h"
 
+#include <cmath>
+
 #include "reone/graphics/renderbuffer.h"
 #include "reone/graphics/texture.h"
 #include "reone/resource/parser/gff/gui.h"
@@ -27,30 +29,129 @@ namespace reone {
 
 namespace gui {
 
+// A checkbox's box is 25 pixels square, at the button's left and two pixels
+// below its middle; the text starts 30 pixels in.
+static constexpr int kCheckBoxSize = 25;
+static constexpr int kCheckBoxDrop = 2;
+static constexpr int kCheckBoxTextInset = 30;
+
 void ToggleButton::load(const resource::generated::GUI_BASECONTROL &gui, bool protoItem) {
     Button::load(gui, protoItem);
     if (protoItem) {
-        return;
-    }
-    const auto &controlStruct = *static_cast<const resource::generated::GUI_CONTROLS *>(&gui);
-    auto texture = [this](const std::string &resRef) -> std::shared_ptr<graphics::Texture> {
-        if (resRef.empty() || resRef == "0") {
-            return nullptr;
+        // A list prototype keeps its on frames for rows that carry a state;
+        // it starts off, since every row shares it.
+        auto &proto = static_cast<const resource::generated::GUI_CONTROLS_PROTOITEM &>(gui);
+        if (namesArt(proto.SELECTED)) {
+            _onBorder = createBorder(proto.SELECTED);
         }
-        return _resourceSvc.textures.get(resRef, graphics::TextureUsage::GUI);
-    };
-    _offFill = _border ? _border->fill : nullptr;
-    _offHilightFill = _hilight ? _hilight->fill : nullptr;
-    if (controlStruct.SELECTED) {
-        _onFill = texture(controlStruct.SELECTED->FILL);
+        if (namesArt(proto.HILIGHTSELECTED)) {
+            _onHilight = createBorder(proto.HILIGHTSELECTED);
+        }
+    } else {
+        auto &controlStruct = static_cast<const resource::generated::GUI_CONTROLS &>(gui);
+        if (controlStruct.SELECTED) {
+            _onBorder = createBorder(*controlStruct.SELECTED);
+        }
+        if (controlStruct.HILIGHTSELECTED) {
+            _onHilight = createBorder(*controlStruct.HILIGHTSELECTED);
+        }
+        _on = controlStruct.ISSELECTED != 0;
+        // Our checked-fill art: the fills of the four authored frames.
+        auto texture = [this](const std::string &resRef) -> std::shared_ptr<graphics::Texture> {
+            if (resRef.empty() || resRef == "0") {
+                return nullptr;
+            }
+            return _resourceSvc.textures.get(resRef, graphics::TextureUsage::GUI);
+        };
+        _offFill = _border ? _border->fill : nullptr;
+        _offHilightFill = _hilight ? _hilight->fill : nullptr;
+        if (controlStruct.SELECTED) {
+            _onFill = texture(controlStruct.SELECTED->FILL);
+        }
+        if (controlStruct.HILIGHTSELECTED) {
+            _onHilightFill = texture(controlStruct.HILIGHTSELECTED->FILL);
+        }
     }
-    if (controlStruct.HILIGHTSELECTED) {
-        _onHilightFill = texture(controlStruct.HILIGHTSELECTED->FILL);
+    scaleOwnFrames();
+}
+
+void ToggleButton::setPresentationScale(float frameLayoutScale, float textLayoutScale) {
+    // A checkbox lays its text out beside the box, so the box must be sized
+    // before the text is broken into lines.
+    _layoutScale = frameLayoutScale;
+    Button::setPresentationScale(frameLayoutScale, textLayoutScale);
+}
+
+void ToggleButton::showAsCheckBox(const glm::vec3 &color, const glm::vec3 &hilightColor) {
+    _checkBox = true;
+    for (auto *border : {&_border, &_onBorder}) {
+        if (*border) {
+            (*border)->color = color;
+        }
+    }
+    for (auto *border : {&_hilight, &_onHilight}) {
+        if (*border) {
+            (*border)->color = hilightColor;
+        }
+    }
+    _text.color = color;
+    setSelectedTextColor(hilightColor);
+    updateTextLines();
+}
+
+Control::Extent ToggleButton::borderExtent() const {
+    if (!_checkBox) {
+        return Button::borderExtent();
+    }
+    const int size = static_cast<int>(std::lround(kCheckBoxSize * _layoutScale));
+    const int drop = static_cast<int>(std::lround(kCheckBoxDrop * _layoutScale));
+    return Extent(_extent.left, _extent.top + (_extent.height - size) / 2 + drop, size, size);
+}
+
+Control::Extent ToggleButton::textExtent() const {
+    if (!_checkBox) {
+        return Button::textExtent();
+    }
+    const int inset = static_cast<int>(std::lround(kCheckBoxTextInset * _layoutScale));
+    return Extent(_extent.left + inset, _extent.top, _extent.width - inset, _extent.height);
+}
+
+void ToggleButton::scaleOwnFrames() {
+    if (_onBorder && _border) {
+        _onBorder->dimension = _border->dimension;
+        _onBorder->innerOffset = _border->innerOffset;
+        _onBorder->innerOffsetY = _border->innerOffsetY;
+    }
+    if (_onHilight && _hilight) {
+        _onHilight->dimension = _hilight->dimension;
+        _onHilight->innerOffset = _hilight->innerOffset;
+        _onHilight->innerOffsetY = _hilight->innerOffsetY;
     }
 }
 
+Control::Extent ToggleButton::innerExtent(const Extent &area) const {
+    // A checkbox's frames are its box, which its text sits beside.
+    if (_checkBox) {
+        return area;
+    }
+    Extent inner = Button::innerExtent(area);
+    for (const Border *frame : {_onBorder.get(), _onHilight.get()}) {
+        if (frame) {
+            inner = intersection(inner, borderInnerExtent(*frame, area));
+        }
+    }
+    return inner;
+}
+
+const std::shared_ptr<Control::Border> &ToggleButton::shownBorder() const {
+    return _on && _onBorder && !_showCheckedFill ? _onBorder : _border;
+}
+
+const std::shared_ptr<Control::Border> &ToggleButton::shownHilight() const {
+    return _on && _onHilight && !_showCheckedFill ? _onHilight : _hilight;
+}
 const glm::vec3 &ToggleButton::getBorderColor() const {
-    return _on ? _onColor : Button::getBorderColor();
+    return _on && _onColor ? *_onColor : Button::getBorderColor();
 }
 
 void ToggleButton::toggle() {

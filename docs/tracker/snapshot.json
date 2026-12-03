@@ -1,0 +1,957 @@
+{
+  "schemaVersion": 1,
+  "repository": "stonefletcher/KotOR-BotF",
+  "generatedAt": "2026-12-03T19:23:19.540Z",
+  "source": "GitHub Actions snapshot",
+  "baselineAccepted": false,
+  "acceptedRevision": null,
+  "acceptedManifest": null,
+  "evidenceUpdatedAt": "2026-12-03T00:55:00.000Z",
+  "summary": "The combined migration passed Windows native tests on both PCs and a physical Ethernet replay from the earned Star Map through Hawk banter, save/reload and departure. The early Endar Spire checkpoint through the Starboard Section passed on SF-NODE-01. The escape pod and Taris arrival still need a complete opening replay. Complete campaign, full mod coverage and internet play remain open. Four-character play is deferred until baseline acceptance.",
+  "gates": [
+    {
+      "id": "tutorial",
+      "name": "Early Endar Spire checkpoint",
+      "state": "verified",
+      "issues": [
+        2,
+        3,
+        10,
+        31
+      ],
+      "detail": "Combined e91578834 passed fresh recruitment, guest Trask movement, the first door, and the normal transition to the Starboard Section after Trask was released. Both peers ran on SF-NODE-01. The escape pod and Taris arrival still need a complete opening replay."
+    },
+    {
+      "id": "three-player",
+      "name": "Three-player real companions",
+      "state": "test-pending",
+      "issues": [
+        25,
+        30,
+        35,
+        37,
+        41
+      ],
+      "detail": "Local installed tests verified two distinct guest companions, exclusive recruitment when only Trask is available, and release and reclaim. Three physical PCs and natural later-story variants remain open."
+    },
+    {
+      "id": "save",
+      "name": "Save & LAN reconnect",
+      "state": "verified",
+      "issues": [
+        4,
+        5,
+        7
+      ],
+      "detail": "The hardware LAN tests verified same-companion reassignment after saving and reloading, normal hub departure and reconnect. The combined build repeated save/reload and departure. Larger save and story coverage remains tracked in the campaign."
+    },
+    {
+      "id": "mods",
+      "name": "Full mod compatibility",
+      "state": "test-pending",
+      "issues": [
+        6,
+        9,
+        36
+      ],
+      "detail": "The pinned KotOR Community Portal stack passed the early Endar Spire and Dantooine-to-Hawk checkpoints. The node rejected a changed Override file even with a warm cache and preserved modification time. Additional mod features and later game sections remain open."
+    },
+    {
+      "id": "campaign",
+      "name": "Complete campaign",
+      "state": "not-tested",
+      "issues": [
+        7,
+        30,
+        41
+      ],
+      "detail": "The combined build cleared the courtyard exit and replayed the earned Hawk scene over physical LAN. The full campaign from new game to finale remains untested."
+    },
+    {
+      "id": "network",
+      "name": "Two-computer LAN play",
+      "state": "verified",
+      "issues": [
+        7,
+        38
+      ],
+      "detail": "The exact combined build passed physical Ethernet join, movement, story transitions and save/reload on two PCs. Internet gameplay and three-PC validation remain open."
+    },
+    {
+      "id": "release",
+      "name": "Reproducible release",
+      "state": "test-pending",
+      "issues": [
+        7,
+        39
+      ],
+      "detail": "The Windows tester ZIP and portable test runner were verified on both PCs. The Linux synthetic package check passed. Fresh-install and public release acceptance remain open."
+    }
+  ],
+  "receipts": [
+    {
+      "title": "Join-code campaign movement through a forced relay",
+      "issue": 38,
+      "state": "verified",
+      "detail": "Packaged 245f4be70 ran two installed K1 processes on one Windows PC with the built-in TURN relay forced. Both joined by code and the guest moved a companion about 2.57 units on the host. The relay recorded two allocations and traffic in both directions. Direct Tailscale attempts timed out on the current test infrastructure. Separate household validation remains open."
+    },
+    {
+      "title": "Combined migration passed the physical Ethernet campaign replay",
+      "issue": 42,
+      "state": "verified",
+      "detail": "Packaged e91578834 on the workstation and SF-NODE-01. An earned Star Map save progressed through the Enclave and normal Hawk boarding. The guest watched wk_canbas as a spectator, automatically regained Canderous and moved him, kept ownership through Hawk save/reload, and returned to Dantooine with Canderous still assigned. The first connection timed out from a new directory and the same host binary worked from the previous LAN test directory."
+    },
+    {
+      "title": "Combined Windows migration build and tester package",
+      "issue": 42,
+      "state": "verified",
+      "detail": "Revision e91578834 combines the newer engine, preserved-timestamp fingerprint invalidation and recovery-state isolation. Windows passed 4,151 tests, with 12 skipped and zero failures. The private tester archive passed extracted executable and license checks. SF-NODE-01 matched the full-suite counts and passed installed loopback recruitment and normal exit to end_m01ab. Both peers continued applying game state through the transition. Combined cloud CI is in progress."
+    },
+    {
+      "title": "Newer upstream merge passed the Windows native suite",
+      "issue": 42,
+      "state": "verified",
+      "detail": "Initial integration checkpoint a39126e66 merges McChaffee coop/next through 63574680c. All 20 focused tests passed, including loading two modules with differently implemented scripts sharing the same name. The default suite and shuffled seeds 78063 and 78064 each passed 4,149 tests, with 12 skipped and zero failures. Combined-candidate Linux and installed testing remain pending."
+    },
+    {
+      "title": "Packaged Windows playtest with hardened fingerprint cache",
+      "issue": 20,
+      "state": "verified",
+      "detail": "Packaged engine da6c2409a joined SF-NODE-01 over Ethernet with matching fingerprints and 46/46 replicas. Cold launch joined at 541.159 seconds and warm launch at 6.048 seconds. Guest movement replicated, with zero dropped snapshots or violations. Node native suite passed 4,145 tests, with 12 skipped and zero failures. A separate installed loopback rejected a same-size Override edit with unchanged modification time from a warm cache and joined again after restoration."
+    },
+    {
+      "title": "Three-player recruitment and companion scarcity on SF-NODE-01",
+      "issue": 25,
+      "state": "verified",
+      "detail": "Installed migration v4 loopback with three peers. Both guests spectated before natural recruitment. Only one received Trask and opened the first door. The second guest could not issue actor commands. A diagnostic call to the authored removal script released both guests. Reload verified exclusive reclaim and correct spectator state from the two scratch saves."
+    },
+    {
+      "title": "Host controls respected guest ownership after a knockout",
+      "issue": 37,
+      "state": "verified",
+      "detail": "In a staged v4 loopback on SF-NODE-01, Carth became the host party leader after a diagnostic knockout. Host movement and medical-slot input left him stationary and consumed no medpac. The guest moved him 7.56 units, with final positions agreeing on both peers."
+    },
+    {
+      "title": "Portable native test runner verified on both Windows PCs",
+      "issue": 40,
+      "state": "verified",
+      "detail": "At 041c80288 the native test runner embeds the golden simulation trace and shader fixture. SF-NODE-01 ran it outside the source tree and without external fixtures. Both machines reported 4,144 passed, 12 skipped, zero failures and zero errors."
+    },
+    {
+      "title": "Endar Spire recruitment and first door on the migration build",
+      "issue": 3,
+      "state": "verified",
+      "detail": "On SF-NODE-01 two v4 processes completed natural dialogue, looting, equipment and party selection. Both peers agreed on Trask?s floor position and door state. The guest opened the locked first door and stayed attached after dialogue."
+    },
+    {
+      "title": "Two guests moved distinct companions on the migration build",
+      "issue": 25,
+      "state": "verified",
+      "detail": "Three local installed-game processes on v4 loaded a Dantooine save. Guests controlled Bastila and Canderous, moved each about 3 units, and agreed with the host within 0.00005 units."
+    },
+    {
+      "title": "Earned Ebon Hawk banter over physical LAN",
+      "issue": 30,
+      "state": "verified",
+      "detail": "On migration v4, two PCs traveled from the earned first Star Map checkpoint through the Enclave to the Hawk. Both observed wk_canbas. While the scene used Canderous, the guest spectated. Afterward the guest automatically regained actor 2262 and moved him about 1.9 units. G_Banter6 was set and K_STAR_MAP remained 10. Save/reload restored Canderous. After normal party selection and reconnect the guest regained Canderous and moved him 3 units on both peers."
+    },
+    {
+      "title": "Migration trial v4 verified on physical LAN",
+      "issue": 40,
+      "state": "verified",
+      "detail": "c36b773f9 joined from SF-NODE-01 and applied a snapshot in danm14aa on both launches. Fingerprint preparation took 392.765 seconds cold and 4.860 seconds warm. Local suite: 4,143 passed, 13 skipped, 0 failed. Node suite: 4,141 passed, 13 skipped, 2 fixture-path failures. Natural Enclave-to-Hawk travel remains pending."
+    },
+    {
+      "title": "Migration trial (#40): build, native suites and modded K1 UI crash fix (p21)",
+      "issue": 40,
+      "state": "verified",
+      "detail": "Trial only (unmerged branch migration/mcchaffee-reone on McChaffeeFAF/reone 4b0f05cf, commits b9822f474 and a95979aa5, runtime reone-coop/p21/28dc7cfaedeed13e). Fixed upstream 0xC0000005 crash when modded K1 Override/equip.gui omits BTN_CHARLEFT/BTN_CHARRIGHT. Local workstation passed 4,142 native tests (13 skipped, 0 failed), 13/13 Python coopserver tests, and tracker/CLI policy checks. SF-NODE-01 validated b9822f474: focused filter 361/361 (1 skip), P3Menus 8/8, standalone suite 4,139 passed with 2 failures caused by missing build-path fixtures, and staged two-process tar_m03aa loopback (115 snapshots, 0 violations, guest t3m4 moved 2.0000 m). Two-PC LAN campaign re-validation and explicit acceptance remain open."
+    },
+    {
+      "title": "Migration trial (#40/#41): save 38 courtyard rubble cleared in two-process loopback (p21)",
+      "issue": 41,
+      "state": "verified",
+      "detail": "Trial only (a95979aa5, reone-coop/p21/28dc7cfaedeed13e, copied genuine save 38 danm14aa). Ordinary ground-Z movement cleared the previously blocking rubble to (257.19, 117.657) in 2s, and click man14aa_door03 walked Bastila ~140 m continuously across the courtyard to (122.29, 98.79) where Bastila's k_hbas_dialog fired and replicated cleanly to the guest controlling Canderous (3,879 snapshots applied, 0 dropped, 0 violations, 46/46 bound replicas). Separate check confirmed native K1 map Return enforces party proximity. Natural Enclave -> Hawk boarding/banter with a physical guest remains open."
+    },
+    {
+      "title": "Earned first Dantooine Star Map with a physical guest",
+      "issue": 30,
+      "state": "verified",
+      "detail": "On C2F49 (p17/781e651087df7c22), the host continued genuine save 25 through Padawan promotion and the ruins mission. A second PC joined the guardian fights, terminal puzzles and K1CP Star Map scene. Normal guest retreat allowed knocked-out companions to recover. K_STAR_MAP became 10, DAN_STARMAP_DONE true and DAN_BASTILA_AT_JEDI false; G_Banter6 remained false. Saves 33?37 published durably. No plot edits, warps, forced wins or early dialogue skips. Return navigation blocked before Hawk boarding (#41), so natural banter remains unverified."
+    },
+    {
+      "title": "Courtyard return blocked near rubble",
+      "issue": 41,
+      "state": "failed",
+      "detail": "After the earned map, normal return navigation stalled near courtyard rubble around (261, 107). Valid nearby waypoints, host leader switching and direct keyboard movement did not resolve it. Reloading genuine save 37 and targeting the known outbound route reproduced the stall. Save 38 and before/after/replay snapshots retain the case. Root cause is unconfirmed; no travel bypass was used and the host stopped cleanly."
+    },
+    {
+      "title": "Guest ownership during automatic knockout leadership",
+      "issue": 37,
+      "state": "verified",
+      "detail": "The organic C2F49 ruins run exposed host item input reaching guest-owned Canderous when both host actors fell. Fix 71b4b10 blocks the native host action-bar path while accepting guest and scripted actions; both Windows PCs passed 4,011 tests with 14 skipped. A separate two-process installed diagnostic knockout preserved guest control and 2.88 units of W-key movement. This is focused UI and diagnostic evidence, not a corrected organic campaign replay."
+    },
+    {
+      "title": "Leviathan rescuer handoff on the node",
+      "issue": 30,
+      "state": "verified",
+      "detail": "Two headless processes used a seeded roster and a warp on df56fdf. The Hawk released the guest's Canderous. The tester restarted the dialogue once, then chose Canderous through its replies. The game moved both peers into the capture sequence and made him the host's sole party leader. Guest movement and fresh claims stayed blocked. The original campaign approach and later rescue still need a playtest."
+    },
+    {
+      "title": "Direct join code and forced TURN transport",
+      "issue": 38,
+      "state": "verified",
+      "detail": "Two Windows native processes exchanged checked payloads using the game's transport library. With TURN forced on a private interface, both peers selected relay candidates; the service recorded two authenticated allocations and traffic in both directions. No external internet route or campaign session was exercised."
+    },
+    {
+      "title": "Reone notices in portable engine packages",
+      "issue": 39,
+      "state": "verified",
+      "detail": "Five adapted shaders retain the verified upstream notices from modawan PR 356. A regenerated Windows ZIP contained exact COPYING and CONTRIBUTORS files. Ubuntu ran the Linux packager with synthetic binaries and checked these files inside four archives."
+    },
+    {
+      "title": "Changing guest-controlled crew preserved the shipboard save",
+      "issue": 30,
+      "state": "verified",
+      "detail": "On df56fdf a workstation host and guest used a restored ordinary Hawk. Canderous and Carth both came under guest control, the host refused a claim on absent Bastila, and the guest disconnected. Two saves retained identical shared inventory bytes, credits, pooled XP, 11 journal entries and roster records. All 1,189 reported globals and six actors' XP, items and equipment matched across the session."
+    },
+    {
+      "title": "Remembered hub companion unavailable across reconnect",
+      "issue": 30,
+      "state": "verified",
+      "detail": "On 4910de9 a synthetic test restored saved ownership preferences with a remembered companion unavailable. In both ordinary hubs, the reconnecting guest left other companions free or with their existing owner until their own companion returned. The regression passed three times on SF-NODE-01. Both Windows PCs passed 4,010 native tests with 14 skipped."
+    },
+    {
+      "title": "Automatic Canderous and Bastila banter on the Ebon Hawk",
+      "issue": 36,
+      "state": "verified",
+      "detail": "On df56fdf the installed banter mod ran on normal boarding with a guest on a second PC. The checkpoint had two plot prerequisites enabled for testing. The guest saw the full scene, received busy on a mid-dialogue move, and moved Canderous 1.62 units after it ended. Both Windows PCs passed 4,009 native tests with 14 skips. A later campaign-earned map checkpoint exists, but natural boarding is blocked by #41 and remains unverified."
+    },
+    {
+      "title": "Hub departure rechecks story restrictions",
+      "issue": 35,
+      "state": "verified",
+      "detail": "On 6477aef the corrected party picker kept valid manual choices, accepted a revised party, and rejected an unavailable forced companion on repeated confirmation. The regression passed three times on SF-NODE-01. Both Windows machines passed 4,003 tests with 14 skips and zero failures."
+    },
+    {
+      "title": "Guest control on the ordinary and Lehon Hawks",
+      "issue": 30,
+      "state": "verified",
+      "detail": "Two headless processes on SF-NODE-01 used a developer-seeded roster on f86f90c. The guest controlled T3-M4 in the ordinary hub. Lehon released him and denied fresh requests for both crew during dialogue and again after returning. Both peers saw the scripted landing conversation. Natural campaign entry and completion remain open."
+    },
+    {
+      "title": "Leviathan departure dialogue with Canderous",
+      "issue": 30,
+      "state": "verified",
+      "detail": "A solo workstation run warped a copied Dantooine checkpoint to the Leviathan-era Hawk and explicitly started lev40_carth. Choosing Canderous through dialogue triggered travel to lev_m40aa and the Sith capture report. This is a reference for the campaign and multiplayer comparison."
+    },
+    {
+      "title": "From Davik's hangar through the first Jedi Council party selection",
+      "issue": 30,
+      "state": "verified",
+      "detail": "One host and one physical LAN guest started at a retained Davik estate save on f86f90c. They fought in the hangar, boarded the Hawk, cleared the scripted turret encounter with ordinary aim/fire inputs, and reached Dantooine. The host rejected a guest move during Bastila's ship dialogue. After the forced solo landing, the spectator saw the Council dialogue and could not move a companion. The saved Taris escape journal advanced from 50 to 99. When party selection returned, the guest automatically regained Canderous and moved him 1.080 units. The node recorded 109 dropped snapshots and zero reconnects or dropped inputs."
+    },
+    {
+      "title": "Lehon scripted movement regression",
+      "issue": 30,
+      "state": "verified",
+      "detail": "On ee5597e, an automated test modeled Mission leaving the expedition party during a documented Lehon ship dialogue. Stale guest movement and a new claim both left her scripted action intact. The focused test passed three times and the full workstation suite passed 4,002 tests with 14 skipped. The installed Lehon scene still needs a campaign playtest."
+    },
+    {
+      "title": "Guest movement outside the host camera",
+      "issue": 34,
+      "state": "verified",
+      "detail": "On f86f90c the host loaded an onboard save and stayed in the cockpit. On a second PC Canderous moved 1.62 units to within 0.884 units of the waypoint and held position for over ten seconds. All 30 guest samples retained the same actor. Both Windows machines passed 4,001 native tests with 14 skipped."
+    },
+    {
+      "title": "Taris hideout visit with two guests",
+      "issue": 30,
+      "state": "verified",
+      "detail": "On 9938933 the modded cantina save loaded on two PCs. Three players reached the hideout through the Upper City and apartments. Bastila and Carth stayed assigned. Bastila moved, yielded to her native dialogue, then returned to her guest. The host saved, confirmed the same two companions and left the hideout."
+    },
+    {
+      "title": "Modded Taris cantina and Upper City load",
+      "issue": 33,
+      "state": "verified",
+      "detail": "On 9938933 both PCs loaded the cantina with a modded texture running at half a frame per second, then continued into Upper City South. Each PC passed 4,000 native tests with 14 skipped and zero failures."
+    },
+    {
+      "title": "Three-player Ebon Hawk visit on LAN",
+      "issue": 30,
+      "state": "verified",
+      "detail": "On bf6423e the host boarded from Dantooine with two guests on two PCs. Carth yielded to native dialogue and returned after the host replied. A guest reconnected, both regained the same companions after loading an onboard save, and the departure picker retained Carth and Canderous. Movement stopped short in this build."
+    },
+    {
+      "title": "Both guest roles clear during the opening movie",
+      "issue": 31,
+      "state": "verified",
+      "detail": "On 28ba01c a host started a new campaign with two assigned guests. The local guest released Canderous and followed the protagonist. A guest on a second PC released Carth and reported spectator in the new area while the host was still playing the opening movie."
+    },
+    {
+      "title": "Host-only conversation triggers across game sessions",
+      "state": "verified",
+      "issue": 32,
+      "detail": "On ba35daf the original regression passed three times in one process on each of two Windows PCs. On each PC, the default native suite and shuffled seeds 78063 and 78064 each passed 3,985 tests with 14 skipped and zero failures."
+    },
+    {
+      "title": "Two-PC LAN companion movement",
+      "state": "verified",
+      "issue": 7,
+      "detail": "On ccb8d82 a separate Windows PC joined danm13 over LAN UDP and received Canderous. A guest movement command moved him 1.73 m on both machines. Host recorded zero rejected commands or protocol violations. After a forced disconnect, the guest automatically rejoined, regained the same companion and moved him again."
+    },
+    {
+      "title": "Endar Spire companion handoff",
+      "issue": 25,
+      "state": "verified",
+      "detail": "Three processes on one PC, build 34d0be6. Both guests spectated before recruitment; one received Trask and opened the first door. Loading a post-Trask checkpoint returned both to spectating. The opening movie was skipped."
+    },
+    {
+      "title": "Three-player Dantooine save and movement",
+      "state": "verified",
+      "issue": 25,
+      "detail": "One PC, three processes, 34d0be6. Both guests moved their distinct real companions; both replicas matched. A guest could not take the other companion. Loading a new save preserved assignments, with zero unmatched objects or protocol violations."
+    },
+    {
+      "title": "Opening tutorial regression",
+      "state": "verified",
+      "detail": "Candidate p16/b62c692b214a22ee: normal dialogue, locker, party placement and guest Trask opening the first door passed without reload or teleport. Not a full Endar Spire run.",
+      "issue": 3
+    },
+    {
+      "title": "Natural Endar first-area progression",
+      "state": "verified",
+      "detail": "p16/b62c692b214a22ee: normal combat, medpacs, K1CP bridge dialogue, level-up gate, Trask departure and guest reassignment passed. Both clients reached end_m01ab generation2 through a ready check with zero guest unmatched objects or protocol violations. Taris, full campaign and final p17 candidate remain unvalidated.",
+      "issue": 7
+    },
+    {
+      "title": "Mod-copy content parity",
+      "state": "verified",
+      "detail": "SHA-256 audit:21,398 resources/26,409,689,855 bytes identical in source and both copies, zero differences. Same files do not prove every mod works.",
+      "issue": 6
+    },
+    {
+      "title": "Retail-save synchronization",
+      "state": "verified",
+      "detail": "Local build p16/168fa2aa0499ba81: Carth model, equipment and movement matched; no unbound objects or protocol violations.",
+      "issue": 5
+    },
+    {
+      "title": "Combat & normal area travel",
+      "state": "verified",
+      "detail": "Historical local checkpoint evidence: guest damage mirrored and Enclave-to-courtyard ready check passed. Not a full-playthrough result.",
+      "issue": 7
+    },
+    {
+      "title": "Original-save integrity",
+      "state": "verified",
+      "detail": "Historical receipt: 125 original files matched their initial hashes. Repeat for the final acceptance run.",
+      "issue": 7
+    }
+  ],
+  "issues": [
+    {
+      "number": 1,
+      "title": "Stable modded co-op baseline: acceptance tracker before 2-player/4-character work",
+      "state": "open",
+      "url": "https://github.com/stonefletcher/KotOR-BotF/issues/1",
+      "labels": [
+        "status:in-progress",
+        "type:validation"
+      ],
+      "updatedAt": "2026-12-03T01:13:36Z",
+      "closedAt": null,
+      "checklist": {
+        "done": 11,
+        "total": 47
+      }
+    },
+    {
+      "number": 2,
+      "title": "Bug: tutorial party selection swaps position axes and places characters off the floor",
+      "state": "closed",
+      "url": "https://github.com/stonefletcher/KotOR-BotF/issues/2",
+      "labels": [
+        "bug",
+        "status:validation-needed"
+      ],
+      "updatedAt": "2026-12-03T13:45:33Z",
+      "closedAt": "2026-12-03T13:45:33Z",
+      "checklist": null
+    },
+    {
+      "number": 3,
+      "title": "Bug investigation: Trask remains in conversation after opening dialogue",
+      "state": "closed",
+      "url": "https://github.com/stonefletcher/KotOR-BotF/issues/3",
+      "labels": [
+        "bug",
+        "status:validation-needed"
+      ],
+      "updatedAt": "2026-12-03T13:45:36Z",
+      "closedAt": "2026-12-03T13:45:36Z",
+      "checklist": null
+    },
+    {
+      "number": 4,
+      "title": "Bug: loading an earlier world clock revives expired click lock and rejects guest commands as busy",
+      "state": "closed",
+      "url": "https://github.com/stonefletcher/KotOR-BotF/issues/4",
+      "labels": [
+        "bug",
+        "status:validation-needed"
+      ],
+      "updatedAt": "2026-12-03T16:07:35Z",
+      "closedAt": "2026-12-03T16:07:35Z",
+      "checklist": null
+    },
+    {
+      "number": 5,
+      "title": "Bug: guests fail to bind template-less creatures, equipment and doors from retail saves",
+      "state": "open",
+      "url": "https://github.com/stonefletcher/KotOR-BotF/issues/5",
+      "labels": [
+        "bug",
+        "status:validation-needed"
+      ],
+      "updatedAt": "2026-12-03T01:13:50Z",
+      "closedAt": null,
+      "checklist": null
+    },
+    {
+      "number": 6,
+      "title": "Compatibility: inventory and validate Alex's full installed mod setup",
+      "state": "open",
+      "url": "https://github.com/stonefletcher/KotOR-BotF/issues/6",
+      "labels": [
+        "area:compatibility",
+        "status:in-progress",
+        "type:validation"
+      ],
+      "updatedAt": "2026-12-03T01:13:52Z",
+      "closedAt": null,
+      "checklist": {
+        "done": 0,
+        "total": 13
+      }
+    },
+    {
+      "number": 7,
+      "title": "Validation: modded full campaign, two-computer networking and safe release package",
+      "state": "open",
+      "url": "https://github.com/stonefletcher/KotOR-BotF/issues/7",
+      "labels": [
+        "status:in-progress",
+        "type:validation"
+      ],
+      "updatedAt": "2026-12-03T01:13:57Z",
+      "closedAt": null,
+      "checklist": {
+        "done": 0,
+        "total": 6
+      }
+    },
+    {
+      "number": 8,
+      "title": "Campaign party layouts: two players control four characters, three players control three",
+      "state": "open",
+      "url": "https://github.com/stonefletcher/KotOR-BotF/issues/8",
+      "labels": [
+        "enhancement",
+        "status:blocked"
+      ],
+      "updatedAt": "2026-12-03T01:14:02Z",
+      "closedAt": null,
+      "checklist": null
+    },
+    {
+      "number": 9,
+      "title": "Bug: join fingerprint misses Override and same-size module changes",
+      "state": "open",
+      "url": "https://github.com/stonefletcher/KotOR-BotF/issues/9",
+      "labels": [
+        "bug",
+        "area:network",
+        "status:validation-needed"
+      ],
+      "updatedAt": "2026-12-03T01:14:07Z",
+      "closedAt": null,
+      "checklist": {
+        "done": 0,
+        "total": 6
+      }
+    },
+    {
+      "number": 10,
+      "title": "Bug: queued Security action can open a locked container over an active conversation",
+      "state": "open",
+      "url": "https://github.com/stonefletcher/KotOR-BotF/issues/10",
+      "labels": [
+        "bug",
+        "status:validation-needed"
+      ],
+      "updatedAt": "2026-12-03T01:14:11Z",
+      "closedAt": null,
+      "checklist": null
+    },
+    {
+      "number": 11,
+      "title": "Bug: delayed guest commands and steering cross save/module generations",
+      "state": "closed",
+      "url": "https://github.com/stonefletcher/KotOR-BotF/issues/11",
+      "labels": [
+        "bug",
+        "area:network",
+        "status:in-progress"
+      ],
+      "updatedAt": "2026-12-03T16:07:38Z",
+      "closedAt": "2026-12-03T16:07:38Z",
+      "checklist": null
+    },
+    {
+      "number": 12,
+      "title": "Bug: steering a stunned idle guest dereferences an empty action queue",
+      "state": "closed",
+      "url": "https://github.com/stonefletcher/KotOR-BotF/issues/12",
+      "labels": [
+        "bug",
+        "area:network",
+        "status:in-progress"
+      ],
+      "updatedAt": "2026-12-03T13:36:04Z",
+      "closedAt": "2026-12-03T13:36:04Z",
+      "checklist": null
+    },
+    {
+      "number": 13,
+      "title": "Compatibility validation: forced-party scripts, early T3 recruitment and companion ownership",
+      "state": "open",
+      "url": "https://github.com/stonefletcher/KotOR-BotF/issues/13",
+      "labels": [
+        "area:compatibility",
+        "type:validation"
+      ],
+      "updatedAt": "2026-12-03T01:14:24Z",
+      "closedAt": null,
+      "checklist": {
+        "done": 0,
+        "total": 6
+      }
+    },
+    {
+      "number": 14,
+      "title": "Compatibility validation: Dark Sacrifice, ending scenes and hologram replacements",
+      "state": "open",
+      "url": "https://github.com/stonefletcher/KotOR-BotF/issues/14",
+      "labels": [
+        "area:compatibility",
+        "type:validation"
+      ],
+      "updatedAt": "2026-12-03T01:14:27Z",
+      "closedAt": null,
+      "checklist": {
+        "done": 0,
+        "total": 6
+      }
+    },
+    {
+      "number": 15,
+      "title": "Compatibility validation: turret bypass, swoop upgrades and Balanced Pazaak",
+      "state": "open",
+      "url": "https://github.com/stonefletcher/KotOR-BotF/issues/15",
+      "labels": [
+        "area:compatibility",
+        "type:validation"
+      ],
+      "updatedAt": "2026-12-03T01:14:33Z",
+      "closedAt": null,
+      "checklist": {
+        "done": 0,
+        "total": 6
+      }
+    },
+    {
+      "number": 16,
+      "title": "Compatibility validation: final Override winners for K1CP dialogue and item patches",
+      "state": "open",
+      "url": "https://github.com/stonefletcher/KotOR-BotF/issues/16",
+      "labels": [
+        "area:compatibility",
+        "type:validation"
+      ],
+      "updatedAt": "2026-12-03T01:14:46Z",
+      "closedAt": null,
+      "checklist": {
+        "done": 0,
+        "total": 6
+      }
+    },
+    {
+      "number": 17,
+      "title": "Compatibility validation: duplicate texture winners and repaired HQ Blasters assets",
+      "state": "open",
+      "url": "https://github.com/stonefletcher/KotOR-BotF/issues/17",
+      "labels": [
+        "area:compatibility",
+        "type:validation"
+      ],
+      "updatedAt": "2026-12-03T01:14:48Z",
+      "closedAt": null,
+      "checklist": {
+        "done": 0,
+        "total": 5
+      }
+    },
+    {
+      "number": 18,
+      "title": "Compatibility validation: UniWS, HR Menus and 4GB patch equivalents in the replacement engine",
+      "state": "open",
+      "url": "https://github.com/stonefletcher/KotOR-BotF/issues/18",
+      "labels": [
+        "area:compatibility",
+        "type:validation"
+      ],
+      "updatedAt": "2026-12-03T01:14:54Z",
+      "closedAt": null,
+      "checklist": {
+        "done": 0,
+        "total": 6
+      }
+    },
+    {
+      "number": 19,
+      "title": "README progress image, public dashboard and baseline skill",
+      "state": "closed",
+      "url": "https://github.com/stonefletcher/KotOR-BotF/issues/19",
+      "labels": [
+        "documentation",
+        "status:in-progress"
+      ],
+      "updatedAt": "2026-12-03T16:07:44Z",
+      "closedAt": "2026-12-03T16:07:44Z",
+      "checklist": {
+        "done": 9,
+        "total": 9
+      }
+    },
+    {
+      "number": 20,
+      "title": "Performance: content fingerprinting blocks host/join startup on the large mod stack",
+      "state": "open",
+      "url": "https://github.com/stonefletcher/KotOR-BotF/issues/20",
+      "labels": [
+        "bug",
+        "area:network",
+        "status:in-progress"
+      ],
+      "updatedAt": "2026-12-03T19:15:14Z",
+      "closedAt": null,
+      "checklist": null
+    },
+    {
+      "number": 21,
+      "title": "Bug: K2 merge mode and mismatched K2 resources are not enforced at co-op join",
+      "state": "closed",
+      "url": "https://github.com/stonefletcher/KotOR-BotF/issues/21",
+      "labels": [],
+      "updatedAt": "2026-12-03T01:15:10Z",
+      "closedAt": "2026-12-02T06:24:52Z",
+      "checklist": {
+        "done": 0,
+        "total": 5
+      }
+    },
+    {
+      "number": 22,
+      "title": "Bug: configured external Odyssey resource roots are omitted from co-op fingerprints",
+      "state": "closed",
+      "url": "https://github.com/stonefletcher/KotOR-BotF/issues/22",
+      "labels": [],
+      "updatedAt": "2026-12-03T01:15:17Z",
+      "closedAt": "2026-12-02T06:24:54Z",
+      "checklist": {
+        "done": 0,
+        "total": 5
+      }
+    },
+    {
+      "number": 24,
+      "title": "Retire Free Mode and enforce host plus two guests",
+      "state": "closed",
+      "url": "https://github.com/stonefletcher/KotOR-BotF/issues/24",
+      "labels": [
+        "type:validation"
+      ],
+      "updatedAt": "2026-12-03T01:15:38Z",
+      "closedAt": "2026-12-02T05:46:44Z",
+      "checklist": null
+    },
+    {
+      "number": 25,
+      "title": "Bind three players to the protagonist and two real companions",
+      "state": "open",
+      "url": "https://github.com/stonefletcher/KotOR-BotF/issues/25",
+      "labels": [
+        "status:validation-needed",
+        "type:validation"
+      ],
+      "updatedAt": "2026-12-03T16:57:29Z",
+      "closedAt": null,
+      "checklist": null
+    },
+    {
+      "number": 26,
+      "title": "Support four active actors in the two-player campaign roster",
+      "state": "open",
+      "url": "https://github.com/stonefletcher/KotOR-BotF/issues/26",
+      "labels": [
+        "enhancement"
+      ],
+      "updatedAt": "2026-12-03T16:48:36Z",
+      "closedAt": null,
+      "checklist": null
+    },
+    {
+      "number": 27,
+      "title": "Assign two actors per player with authoritative switching",
+      "state": "open",
+      "url": "https://github.com/stonefletcher/KotOR-BotF/issues/27",
+      "labels": [
+        "enhancement"
+      ],
+      "updatedAt": "2026-12-03T01:16:08Z",
+      "closedAt": null,
+      "checklist": null
+    },
+    {
+      "number": 28,
+      "title": "Preserve campaign party assignments across sessions and player-count changes",
+      "state": "open",
+      "url": "https://github.com/stonefletcher/KotOR-BotF/issues/28",
+      "labels": [
+        "enhancement"
+      ],
+      "updatedAt": "2026-12-03T01:16:15Z",
+      "closedAt": null,
+      "checklist": null
+    },
+    {
+      "number": 29,
+      "title": "Validate both party layouts against quests, combat and the installed mods",
+      "state": "open",
+      "url": "https://github.com/stonefletcher/KotOR-BotF/issues/29",
+      "labels": [
+        "enhancement"
+      ],
+      "updatedAt": "2026-12-03T01:16:26Z",
+      "closedAt": null,
+      "checklist": null
+    },
+    {
+      "number": 30,
+      "title": "Preserve companion ownership through Taris hideout and Ebon Hawk visits",
+      "state": "open",
+      "url": "https://github.com/stonefletcher/KotOR-BotF/issues/30",
+      "labels": [
+        "enhancement",
+        "status:in-progress",
+        "type:validation"
+      ],
+      "updatedAt": "2026-12-03T13:45:54Z",
+      "closedAt": null,
+      "checklist": {
+        "done": 15,
+        "total": 17
+      }
+    },
+    {
+      "number": 31,
+      "title": "Guest shows previous companion during opening movie after new game",
+      "state": "closed",
+      "url": "https://github.com/stonefletcher/KotOR-BotF/issues/31",
+      "labels": [
+        "bug"
+      ],
+      "updatedAt": "2026-12-03T01:16:44Z",
+      "closedAt": "2026-12-02T15:48:56Z",
+      "checklist": null
+    },
+    {
+      "number": 32,
+      "title": "Guest conversation-trigger regression fails in shuffled native test runs",
+      "state": "closed",
+      "url": "https://github.com/stonefletcher/KotOR-BotF/issues/32",
+      "labels": [
+        "bug"
+      ],
+      "updatedAt": "2026-12-03T01:16:54Z",
+      "closedAt": "2026-12-02T14:55:49Z",
+      "checklist": null
+    },
+    {
+      "number": 33,
+      "title": "Bug: fractional TXI FPS blocks modded Taris cantina load",
+      "state": "closed",
+      "url": "https://github.com/stonefletcher/KotOR-BotF/issues/33",
+      "labels": [
+        "bug",
+        "area:compatibility"
+      ],
+      "updatedAt": "2026-12-03T01:17:04Z",
+      "closedAt": "2026-12-02T16:21:24Z",
+      "checklist": {
+        "done": 5,
+        "total": 5
+      }
+    },
+    {
+      "number": 34,
+      "title": "Bug: leased Canderous accepts moves but stays stationary in Ebon Hawk",
+      "state": "closed",
+      "url": "https://github.com/stonefletcher/KotOR-BotF/issues/34",
+      "labels": [],
+      "updatedAt": "2026-12-03T01:17:10Z",
+      "closedAt": "2026-12-02T16:54:07Z",
+      "checklist": {
+        "done": 5,
+        "total": 5
+      }
+    },
+    {
+      "number": 35,
+      "title": "Hub departure can confirm a companion made unselectable while the picker is open",
+      "state": "closed",
+      "url": "https://github.com/stonefletcher/KotOR-BotF/issues/35",
+      "labels": [
+        "bug"
+      ],
+      "updatedAt": "2026-12-03T01:17:17Z",
+      "closedAt": "2026-12-02T18:32:03Z",
+      "checklist": null
+    },
+    {
+      "number": 36,
+      "title": "Investigate missing automatic Canderous and Bastila banter on Hawk boarding",
+      "state": "closed",
+      "url": "https://github.com/stonefletcher/KotOR-BotF/issues/36",
+      "labels": [
+        "bug",
+        "area:compatibility"
+      ],
+      "updatedAt": "2026-12-03T01:17:28Z",
+      "closedAt": "2026-12-02T18:57:09Z",
+      "checklist": null
+    },
+    {
+      "number": 37,
+      "title": "Host input can reach a guest-owned companion after a party knockout",
+      "state": "closed",
+      "url": "https://github.com/stonefletcher/KotOR-BotF/issues/37",
+      "labels": [
+        "bug"
+      ],
+      "updatedAt": "2026-12-03T01:17:35Z",
+      "closedAt": "2026-12-02T20:17:19Z",
+      "checklist": null
+    },
+    {
+      "number": 38,
+      "title": "Support internet campaign invites with direct and relayed connections",
+      "state": "open",
+      "url": "https://github.com/stonefletcher/KotOR-BotF/issues/38",
+      "labels": [
+        "enhancement",
+        "area:network",
+        "type:validation"
+      ],
+      "updatedAt": "2026-12-03T18:52:15Z",
+      "closedAt": null,
+      "checklist": {
+        "done": 2,
+        "total": 5
+      }
+    },
+    {
+      "number": 39,
+      "title": "Preserve upstream shader notices and ship the GPL text with engine packages",
+      "state": "closed",
+      "url": "https://github.com/stonefletcher/KotOR-BotF/issues/39",
+      "labels": [
+        "bug"
+      ],
+      "updatedAt": "2026-12-03T01:17:48Z",
+      "closedAt": "2026-12-02T20:16:21Z",
+      "checklist": null
+    },
+    {
+      "number": 40,
+      "title": "Trial migration to active McChaffeeFAF/reone coop/next upstream",
+      "state": "open",
+      "url": "https://github.com/stonefletcher/KotOR-BotF/issues/40",
+      "labels": [
+        "enhancement",
+        "status:in-progress"
+      ],
+      "updatedAt": "2026-12-03T14:04:14Z",
+      "closedAt": null,
+      "checklist": {
+        "done": 7,
+        "total": 8
+      }
+    },
+    {
+      "number": 41,
+      "title": "Dantooine courtyard return path stalls near rubble after the earned Star Map",
+      "state": "open",
+      "url": "https://github.com/stonefletcher/KotOR-BotF/issues/41",
+      "labels": [
+        "bug"
+      ],
+      "updatedAt": "2026-12-03T13:45:09Z",
+      "closedAt": null,
+      "checklist": null
+    },
+    {
+      "number": 23,
+      "title": "Historical PR #23 marker (archived in KotOR-BotF-legacy)",
+      "state": "closed",
+      "url": "https://github.com/stonefletcher/KotOR-BotF/issues/23",
+      "labels": [],
+      "updatedAt": "2026-12-03T01:15:29Z",
+      "closedAt": "2026-12-03T01:15:29Z",
+      "checklist": null
+    },
+    {
+      "number": 42,
+      "title": "Integrate subsequent coop/next updates through 63574680c",
+      "state": "open",
+      "url": "https://github.com/stonefletcher/KotOR-BotF/issues/42",
+      "labels": [],
+      "updatedAt": "2026-12-03T16:48:37Z",
+      "closedAt": null,
+      "checklist": {
+        "done": 0,
+        "total": 4
+      }
+    },
+    {
+      "number": 46,
+      "title": "Offer temporary UPnP port mapping for self-hosted internet invites",
+      "state": "open",
+      "url": "https://github.com/stonefletcher/KotOR-BotF/issues/46",
+      "labels": [],
+      "updatedAt": "2026-12-03T18:52:17Z",
+      "closedAt": null,
+      "checklist": null
+    },
+    {
+      "number": 49,
+      "title": "Try multiple direct routes before asking players to use Tailscale",
+      "state": "open",
+      "url": "https://github.com/stonefletcher/KotOR-BotF/issues/49",
+      "labels": [],
+      "updatedAt": "2026-12-03T19:23:06Z",
+      "closedAt": null,
+      "checklist": null
+    }
+  ]
+}

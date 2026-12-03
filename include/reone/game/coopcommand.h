@@ -6,7 +6,11 @@
 #include <deque>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
+#include <vector>
+
+#include <glm/vec3.hpp>
 
 #include "reone/net/protocol.h"
 #include "reone/resource/dialog.h"
@@ -18,6 +22,7 @@ namespace game {
 class Creature;
 class Game;
 class Object;
+struct Pathfinder;
 
 /** How far, in metres, a command may reach from the actor. */
 constexpr float kCoopMaxCommandRange = 60.0f;
@@ -75,6 +80,12 @@ bool coopPersonalConversation(Game &game);
  * its ACTION instructions, never run. Cached per script.
  */
 bool coopScriptStartsScene(Game &game, const std::string &script);
+/**
+ * Whether a script takes the party to another module: it calls StartNewModule,
+ * or names a script that does in ExecuteScript or as the party selection's
+ * exit script (ShowPartySelectionGUI: the Ebon Hawk's ramp, k_pebn_leavhawk).
+ */
+bool coopScriptLeavesModule(Game &game, const std::string &script);
 
 /**
  * Does this compiled script name the tag (a string constant, any case)? A door,
@@ -87,7 +98,7 @@ bool coopScriptNamesTag(Game &game, const std::string &script, const std::string
 constexpr float kCoopScriptHoldSeconds = 20.0f;
 
 /**
- * Is a script driving this player's creature (design note guest_npc_scripts)?
+ * Is a script driving this player's creature (eval/spec/guest_npc_scripts.md)?
  * Its player's input waits while it is: the queue holds a script's sequence
  * (a move, jump, door, animation, conversation, wait), or NoClicksFor runs.
  * One script action holding the front for longer than kCoopScriptHoldSeconds
@@ -148,6 +159,25 @@ net::CommandReject validateCoopCommand(
  * the same actions Module::onObjectClick and the action bar queue. Uses the
  * session carries out itself (containers, exits) are left alone.
  */
+/** A guest's walk to a point off the walkmesh is moved to the nearest walkable point within this far (metres). */
+constexpr float kCoopMoveSnapRadius = 2.0f;
+
+/**
+ * The point a guest's walk to \p point goes to, from \p from. A walk names a
+ * floor by (x, y); its z is the height the guest picked, or the guest
+ * creature's own height from a client that sends no picked height. Tried in
+ * turn, the first one the walkmesh joins to \p from wins:
+ *   1. (x, y) at the sent z, then (x, y) on each walkable floor under it,
+ *      nearest the sent z first (a raised or lowered floor of the same area);
+ *   2. the same around (x, y), ring by ring out to kCoopMoveSnapRadius.
+ * The z of a floor hit is that floor's height. nullopt: nothing reachable that
+ * near. No walkmesh to ask, or \p from off it, leaves the point as it is.
+ */
+std::optional<glm::vec3> coopWalkTarget(const Pathfinder &pathfinder, const glm::vec3 &from, const glm::vec3 &point);
+
+/** Heights of the walkable faces under (x, y), every room, lowest first. */
+std::vector<float> coopWalkableHeightsAt(const Pathfinder &pathfinder, float x, float y);
+
 void executeCoopCommand(Game &game, const net::Command &command, const CoopCommandTargets &targets);
 
 /** A sliding one-second window over simulation ticks. */

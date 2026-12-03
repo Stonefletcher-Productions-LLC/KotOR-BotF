@@ -8,19 +8,18 @@
 
 using namespace reone;
 using namespace reone::game;
-using input::Event;
 using input::KeyCode;
 using input::KeyEvent;
 using Result = CoopChatInput::Result;
 
 namespace {
 
-Event down(KeyCode code, uint16_t mod = 0, bool repeat = false) {
-    return Event::newKeyDown(KeyEvent(true, code, mod, repeat));
+reone::input::Event down(KeyCode code, uint16_t mod = 0, bool repeat = false) {
+    return reone::input::Event::newKeyDown(KeyEvent(true, code, mod, repeat));
 }
 
-Event up(KeyCode code) {
-    return Event::newKeyUp(KeyEvent(false, code, 0, false));
+reone::input::Event up(KeyCode code) {
+    return reone::input::Event::newKeyUp(KeyEvent(false, code, 0, false));
 }
 
 ChatLine lineAt(double time, const std::string &text) {
@@ -66,7 +65,7 @@ TEST(CoopChatInput, open_it_takes_every_key_press_so_game_keys_do_not_fire) {
     // A release passes through: a key held when the line opened is still let go.
     EXPECT_EQ(Result::Ignored, input.handle(up(KeyCode::W), KeyCode::Return));
     // The mouse is not the chat line's.
-    auto motion = Event::newMouseMotion(input::MouseMotionEvent(10, 10, 0.0f, 0.0f));
+    auto motion = reone::input::Event::newMouseMotion(input::MouseMotionEvent(10, 10, 0.0f, 0.0f));
     EXPECT_EQ(Result::Ignored, input.handle(motion, KeyCode::Return));
 }
 

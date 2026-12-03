@@ -25,25 +25,41 @@ std::string MessageLog::dialogLine(const std::string &speaker, const std::string
     return speaker.empty() ? text : speaker + ": " + text;
 }
 
-// Whitespace: a node with only these says nothing.
-static const std::string kBlank {' ', '\t', '\r', '\n'};
-
-void MessageLog::addDialog(const std::string &speaker, const std::string &text) {
-    if (text.find_first_not_of(kBlank) == std::string::npos) {
-        return; // a silent node (camera or script only)
-    }
-    add(kDialogMessageType, Style::Normal, dialogLine(speaker, text));
-}
-
-void MessageLog::add(uint32_t type, Style style, std::string text) {
-    // A line without text (a talk-table row the game does not ship) is not written.
+void MessageLog::add(uint32_t type, Style style, std::string text, Buffer buffer) {
+    // An empty line is not written.
     if (text.empty()) {
         return;
     }
-    while (_entries.size() >= kMaxEntries) {
-        _entries.pop_front();
+    if (!_combatBufferEnabled) {
+        buffer = Buffer::Messages;
     }
-    _entries.push_back({type, style, std::move(text)});
+    std::size_t count = 0;
+    for (const Entry &entry : _entries) {
+        if (entry.buffer == buffer) {
+            ++count;
+        }
+    }
+    // A full list drops its own oldest line.
+    for (auto it = _entries.begin(); count >= kMaxEntries && it != _entries.end();) {
+        if (it->buffer == buffer) {
+            it = _entries.erase(it);
+            --count;
+        } else {
+            ++it;
+        }
+    }
+    _entries.push_back({type, style, std::move(text), buffer});
+}
+
+void MessageLog::addDialog(std::string speaker, std::string text) {
+    // MERGE-NOTE: a node with only whitespace says nothing (silent camera/script node); upstream only skipped empty text.
+    if (text.find_first_not_of(" \t\r\n") == std::string::npos) {
+        return;
+    }
+    if (_dialogEntries.size() >= kMaxEntries) {
+        _dialogEntries.pop_front();
+    }
+    _dialogEntries.push_back({std::move(speaker), std::move(text)});
 }
 
 } // namespace game

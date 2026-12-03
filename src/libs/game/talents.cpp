@@ -125,8 +125,8 @@ std::optional<TalentChoice> searchSpellPool(
         if (!spell) {
             continue;
         }
-        // Only powers the creature can pay for (design note c03_stats).
-        if (!creature.canAffordForcePower(*spell)) {
+        // Only powers the creature can pay for (eval/spec/c03_stats.md).
+        if (!creature.canPaySpellForcePointCost(*spell)) {
             continue;
         }
         known.offer(TalentChoice {TalentType::Spell, id, nullptr}, spell->category, spell->maxCR, spell->exclusion);
@@ -235,7 +235,7 @@ bool creatureHasTalent(const Creature &creature, TalentType type, int id) {
     case TalentType::Feat:
         return creature.attributes().hasFeat(static_cast<FeatType>(id));
     case TalentType::Skill:
-        return creature.attributes().hasSkill(static_cast<SkillType>(id));
+        return creature.attributes().getSkillRank(static_cast<SkillType>(id)) > 0;
     default:
         return false;
     }

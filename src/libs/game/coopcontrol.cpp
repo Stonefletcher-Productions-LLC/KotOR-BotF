@@ -1,6 +1,6 @@
 /* Copyright (c) 2026 The reone project contributors */
 
-// Guest control (playtest 2026-10-22, design note coop_playtest_1022 rows
+// Guest control (playtest 2026-10-22, eval/spec/coop_playtest_1022.md rows
 // 1, 2/3, 12, 13): a guest's movement keys steer its creature directly on
 // the host, the guest sees its own creature from the newest state the host
 // sent (with a short, presentation-only prediction while the keys are held),
@@ -67,6 +67,11 @@ const char *coopNoControlNotice(uint32_t controlled, bool hasActor) {
 
 void CoopSession::hostHandleSteer(HostClient &client, const Steer &steer) {
     ++client.steersReceived;
+    if (steer.generation != _generation) {
+        ++client.steersDropped;
+        ++client.steersStale;
+        return;
+    }
     uint64_t tick = _game.tickCount();
     if (client.steerSeen && steer.seq <= client.steer.seq) {
         // Updates travel unreliably: an older one arriving late is spent.
@@ -137,8 +142,9 @@ void CoopSession::hostApplySteering() {
             probe.type = CommandType::Cancel;
             probe.actor = controlled;
             CoopCommandTargets targets;
-            bool own = controlled == client.standIn || controlled == client.guestId;
-            auto reason = validateCoopCommand(_game, probe, controlled, targets, own, controlled == client.guestId);
+            bool own = controlled != 0 && (controlled == client.standIn || controlled == client.guestId);
+            auto reason = validateCoopCommand(_game, probe, controlled, targets, own || ordinaryHub(),
+                                              freeMode() || (pairedMode() && controlled == client.guestId));
             coopcontrol::FrontAction front;
             if (targets.actor) {
                 front.present = !targets.actor->actions().empty();
@@ -162,8 +168,25 @@ void CoopSession::hostApplySteering() {
                 actor->noteDirectControl();
                 actor->clearAllActions();
                 actor->clearPath();
-                area.moveCreature(actor, glm::normalize(steerDirection(client.steer.facing)), client.steer.run, dt, FLT_MAX);
-                actor->setMovementType(client.steer.run ? Creature::MovementType::Run : Creature::MovementType::Walk);
+                // Driven as the host's keys drive its leader (driveLeader):
+                // pushed past companions, slid along walls and the edges of
+                // ground it cannot walk on, never stepped onto it.
+                const bool run = client.steer.run && !actor->isRunLimited();
+                if ((actor->effectAIStateMask() & Creature::kAIStateMove) != 0) {
+                    const glm::vec2 dir {glm::normalize(steerDirection(client.steer.facing))};
+                    actor->setFacing(-portable::atan2f(dir.x, dir.y));
+                    switch (driveLeader(_game, area, actor, dir, (run ? actor->runSpeed() : actor->walkSpeed()) * dt)) {
+                    case DriveStep::Turned:
+                        ++client.steerTurned;
+                        break;
+                    case DriveStep::Stayed:
+                        ++client.steerStayed;
+                        break;
+                    default:
+                        break;
+                    }
+                }
+                actor->setMovementType(run ? Creature::MovementType::Run : Creature::MovementType::Walk);
                 moved = true;
                 ++client.steerTicks;
             } else if (reason != CommandReject::None) {
@@ -182,7 +205,7 @@ void CoopSession::hostApplySteering() {
                 }
                 if (client.steerRefused[reasonText] == 0) {
                     auto target = a.getAttackTarget();
-                    info("Co-op: " + client.name + "'s steering waits on " + reasonText + (a.actions().front()->isUserAction() ? " (a player order)" : " (not a player order)") +
+                    info("Co-op: " + client.name + "'s steering waits on " + reasonText + (!a.actions().empty() && a.actions().front()->isUserAction() ? " (a player order)" : " (not a player order)") +
                          (target ? " at " + target->tag() : std::string()));
                 }
                 ++client.steerRefused[reasonText];
@@ -207,6 +230,7 @@ void CoopSession::clientSendSteer(bool moving, float facing, bool run, bool reli
     }
     Steer steer;
     steer.seq = ++_steerSeq;
+    steer.generation = _module.generation;
     steer.actor = controlledHostId();
     steer.moving = moving;
     steer.facing = std::remainder(facing, 2.0f * glm::pi<float>());

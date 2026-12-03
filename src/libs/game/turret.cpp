@@ -51,30 +51,27 @@ namespace game {
 
 namespace {
 
-// Odyssey models look down +Y.
+// Models look down +Y.
 const glm::vec3 kModelForward(0.0f, 1.0f, 0.0f);
 
-// reone's existing keyboard rotation rates (ThirdPersonCamera), used here as the
-// calibration point for a full-turn axis. MiniGame.LateralAccel is deliberately
-// not used: the swoop race authors 300 and steers laterally with it, the turret
-// authors 1200 and never translates at all, and KotOR.js ignores it for the
-// turret too, so it has no confirmed turret aim meaning.
+// Use the existing ThirdPersonCamera rotation rates for turret aiming.
+// MiniGame.LateralAccel controls translation, not angular speed here.
 constexpr float kTurnRateMin = 1.0f;      // radians per second
 constexpr float kTurnRateMax = 2.5f;      // radians per second
 constexpr float kTurnAcceleration = 1.0f; // radians per second squared
 
 // Mouse aim sensitivity, matching FirstPersonCamera's kMouseMultiplier so the
-// turret feels like the rest of the engine.
+// turret aims like the first-person camera.
 const float kMouseAimRadiansPerPixel = glm::pi<float>() / 4000.0f;
 
-// Engine default field of view, restored to the reused first-person camera on
+// Default field of view, restored to the reused first-person camera on
 // exit (mirrors Area's default camera FOV).
 constexpr float kDefaultCameraFovDegrees = 75.0f;
 
 // Distance an enemy shoots from when its gun bank declares no sensing radius.
 constexpr float kFallbackSensingRadius = 200.0f;
 
-// Names of the hook nodes vanilla uses to assemble a minigame actor.
+// Hook names used to assemble a minigame actor.
 const std::string kModelHookName("modelhook");
 const std::string kCameraHookName("camerahook");
 const std::string kBulletHookName("bullethook0");
@@ -117,18 +114,11 @@ void playIdleAnimation(ModelSceneNode &node) {
 }
 
 /**
- * Silence a projectile's emitters for ordinary flight.
+ * Suppress free-running projectile emitters during flight.
  *
- * EmitterSceneNode latches its birth rate from the model at time zero and, in
- * Fountain mode, then emits for as long as the node lives - no animation is
- * involved. The shipped bolt models carry the explosion presentation as
- * emitters (mgb_ebonleft has plume, rim and inner nodes textured
- * LMG_explplume01 / LMG_explrim01), so left alone every bolt trails an
- * explosion for its whole flight and sustained fire fills the cockpit. Vanilla
- * only shows those on the authored explosion event, which reone reaches through
- * ModelSceneNode::signalEvent("detonate"), so free-running emission on a bolt in
- * flight is never wanted. Mesh geometry - the visible bolt itself - is
- * untouched.
+ * The bolt model's explosion emitters activate on the detonate event. Leaving their birth
+ * rate active throughout flight would create a continuous explosion trail. Keep the visible
+ * bolt mesh unchanged.
  */
 void silenceEmitters(SceneNode &node) {
     for (auto &child : node.children()) {
@@ -198,7 +188,7 @@ float TurretAim::yawTravel() const {
 }
 
 void TurretAimRate::configure(float travelRadians) {
-    // Scale reone's full-turn rates by how much travel this axis actually has,
+    // Scale the camera's full-turn rates by how much travel this axis actually has,
     // so a narrow axis is proportionally gentler and every axis crosses its
     // authored range in about the same time.
     float scale = travelRadians > 0.0f
@@ -425,7 +415,7 @@ std::shared_ptr<ModelSceneNode> Turret::loadModel(const std::string &resRef) {
         return nullptr;
     }
     auto &sceneGraph = _services.scene.graphs.get(kSceneMain);
-    auto node = sceneGraph.newModel(*model, ModelUsage::Placeable);
+    auto node = sceneGraph.newModel(model, ModelUsage::Placeable);
     node->setDrawDistance(_game.options().graphics.drawDistance);
     playIdleAnimation(*node);
     return node;
@@ -577,7 +567,7 @@ void Turret::loadEnemies(const MinigameSpec &spec) {
     }
 }
 
-bool Turret::start(MiniGameSession &session, const MinigameSpec &spec, FirstPersonCamera *camera, const std::string &areaName) {
+bool Turret::start(MinigameSession &session, const MinigameSpec &spec, FirstPersonCamera *camera, const std::string &areaName) {
     if (_active) {
         return false;
     }
@@ -628,8 +618,8 @@ bool Turret::start(MiniGameSession &session, const MinigameSpec &spec, FirstPers
     }
     loadEnemies(_spec);
 
-    // The camera mount model is not added to the scene: only its static
-    // "camerahook" transform is needed, and vanilla hides the mount anyway.
+    // The camera mount supplies only its static camerahook transform
+    // and is not added to the scene.
     _cameraHookLocal = glm::mat4(1.0f);
     _haveCameraHook = false;
     if (!_spec.player.cameraResRef.empty()) {
@@ -846,7 +836,7 @@ std::vector<ModelSceneNode *> Turret::playerModels() {
     return models;
 }
 
-Turret::Enemy *Turret::enemyForActor(const MiniGameActor &actor) {
+Turret::Enemy *Turret::enemyForActor(const MinigameActor &actor) {
     if (!_session) {
         return nullptr;
     }
@@ -935,12 +925,12 @@ void Turret::prepareReplica(float dt, bool firing) {
         auto &timer = _gunBanks[b].timer;
         timer.update(dt);
         if (firing && player && !player->dead && timer.tryFire()) {
-            onMiniGameGunFired(*player, b);
+            onMinigameGunFired(*player, b);
         }
     }
 }
 
-glm::vec2 Turret::replicaRateStep(const MiniGameInput &input, float dt) {
+glm::vec2 Turret::replicaRateStep(const MinigameInput &input, float dt) {
     _pitchRate.setDirection(directionOf(input.pitchRate));
     _yawRate.setDirection(directionOf(input.yawRate));
     if (dt <= 0.0f) {
@@ -1024,8 +1014,8 @@ float Turret::cameraAspect() const {
     return graphicsOpts.width / static_cast<float>(graphicsOpts.height);
 }
 
-void Turret::onMiniGameGunFired(const MiniGameActor &actor, size_t bankIndex) {
-    if (actor.kind != MiniGameActorKind::Player || !_turretRoot || bankIndex >= _gunBanks.size()) {
+void Turret::onMinigameGunFired(const MinigameActor &actor, size_t bankIndex) {
+    if (actor.kind != MinigameActorKind::Player || !_turretRoot || bankIndex >= _gunBanks.size()) {
         return;
     }
     auto &bank = _gunBanks[bankIndex];
@@ -1193,7 +1183,7 @@ void Turret::updateBullets(float dt) {
 
         // Target type: 1 = the player, 2 = the enemies, 3 = both. A co-op client's bolts
         // are only drawn: the host decides what they hit.
-        MiniGameActor *target = nullptr;
+        MinigameActor *target = nullptr;
         if (_session && !_replica) {
             if ((bullet.targetType & 2) != 0 || (bullet.targetType == 0 && bullet.sim.fromPlayer)) {
                 for (auto &enemy : _enemies) {
@@ -1221,7 +1211,7 @@ void Turret::updateBullets(float dt) {
             uint32_t shooter = bullet.shooterActor < _session->actors().size()
                                    ? _session->actors()[bullet.shooterActor].objectId
                                    : 0;
-            if (target->kind == MiniGameActorKind::Player) {
+            if (target->kind == MinigameActorKind::Player) {
                 ++_hitsTaken;
             } else {
                 ++_hitsLanded;
@@ -1263,12 +1253,12 @@ void Turret::suppressCanopyGlass() {
     }
 }
 
-void Turret::playMiniGameAnimation(const MiniGameActor &actor,
+void Turret::playMinigameAnimation(const MinigameActor &actor,
                                    const std::string &name,
                                    bool looping,
                                    bool queue,
                                    bool overlay) {
-    if (actor.kind == MiniGameActorKind::Player) {
+    if (actor.kind == MinigameActorKind::Player) {
         for (auto *model : playerModels()) {
             _animator.play(*model, name, looping, queue, overlay);
         }
@@ -1284,8 +1274,8 @@ void Turret::playMiniGameAnimation(const MiniGameActor &actor,
     }
 }
 
-void Turret::removeMiniGameAnimation(const MiniGameActor &actor, const std::string &name) {
-    if (actor.kind == MiniGameActorKind::Player) {
+void Turret::removeMinigameAnimation(const MinigameActor &actor, const std::string &name) {
+    if (actor.kind == MinigameActorKind::Player) {
         for (auto *model : playerModels()) {
             _animator.remove(*model, name);
         }
@@ -1298,11 +1288,11 @@ void Turret::removeMiniGameAnimation(const MiniGameActor &actor, const std::stri
     _animator.remove(*enemy->modelNode, name);
 }
 
-void Turret::playMiniGameSound(const std::string &resRef, const glm::vec3 &position) {
+void Turret::playMinigameSound(const std::string &resRef, const glm::vec3 &position) {
     playSound(resRef);
 }
 
-void Turret::onMiniGameActorDied(const MiniGameActor &actor) {
+void Turret::onMinigameActorDied(const MinigameActor &actor) {
     if (auto enemy = enemyForActor(actor)) {
         enemy->alive = false;
     }
@@ -1313,7 +1303,7 @@ void Turret::playSound(const std::string &resRef) {
     if (!clip) {
         return;
     }
-    _services.audio.mixer.play(std::move(clip), AudioType::Sound);
+    _services.audio.mixer.play(std::move(clip), AudioType::Sound, kSingleShotGlobalSoundGroup);
 }
 
 void Turret::publishInput() {
@@ -1340,16 +1330,23 @@ bool Turret::handle(const input::Event &event) {
     }
 }
 
+// The minigame reverse option swaps up and down for aiming, from the keys
+// and the mouse alike (upstream). Each player's own option turns their own
+// input before it is published.
+int Turret::pitchSign() const {
+    return _game.options().game.gameplay.reverseMinigameYAxis ? -1 : 1;
+}
+
 bool Turret::handleKeyDown(const input::KeyEvent &event) {
     auto &input = _game.miniGameInput();
     switch (event.code) {
     case input::KeyCode::Up:
     case input::KeyCode::W:
-        _keyPitch = 1;
+        _keyPitch = pitchSign();
         break;
     case input::KeyCode::Down:
     case input::KeyCode::S:
-        _keyPitch = -1;
+        _keyPitch = -pitchSign();
         break;
     case input::KeyCode::Left:
     case input::KeyCode::A:
@@ -1360,10 +1357,18 @@ bool Turret::handleKeyDown(const input::KeyEvent &event) {
         _keyYaw = -1;
         break;
     case input::KeyCode::Space:
-        _fireKey = true;
-        input.fire = true;
+        // Fire input is dropped while paused.
+        if (!_game.isPaused()) {
+            _fireKey = true;
+            input.fire = true;
+        }
         return true;
     case input::KeyCode::Escape:
+    case input::KeyCode::Pause:
+        // Escape pauses the minigame; it does not leave it.
+        if (!event.repeat) {
+            _game.pressPauseKey();
+        }
         return true;
     default:
         return false;
@@ -1378,13 +1383,13 @@ bool Turret::handleKeyUp(const input::KeyEvent &event) {
     switch (event.code) {
     case input::KeyCode::Up:
     case input::KeyCode::W:
-        if (_keyPitch == 1) {
+        if (_keyPitch == pitchSign()) {
             _keyPitch = 0;
         }
         break;
     case input::KeyCode::Down:
     case input::KeyCode::S:
-        if (_keyPitch == -1) {
+        if (_keyPitch == -pitchSign()) {
             _keyPitch = 0;
         }
         break;
@@ -1416,8 +1421,12 @@ bool Turret::handleMouseMotion(const input::MouseMotionEvent &event) {
     if (!_active) {
         return false;
     }
+    // The mouse does not aim while paused.
+    if (_game.isPaused()) {
+        return true;
+    }
     float yaw = glm::degrees(-event.xrel * kMouseAimRadiansPerPixel);
-    float pitch = glm::degrees(-event.yrel * kMouseAimRadiansPerPixel);
+    float pitch = glm::degrees(-event.yrel * kMouseAimRadiansPerPixel) * pitchSign();
     if (_spec.mouse.flipAxisX) {
         yaw = -yaw;
     }
@@ -1433,6 +1442,10 @@ bool Turret::handleMouseMotion(const input::MouseMotionEvent &event) {
 bool Turret::handleMouseButton(const input::MouseButtonEvent &event) {
     if (event.button != input::MouseButton::Left) {
         return false;
+    }
+    // MERGE-NOTE: fire input is dropped while paused (upstream rule); a release still stops firing.
+    if (event.pressed && _game.isPaused()) {
+        return true;
     }
     _fireButton = event.pressed;
     _game.miniGameInput().fire = _fireKey || _fireButton;

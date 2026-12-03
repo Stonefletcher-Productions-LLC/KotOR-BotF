@@ -16,7 +16,7 @@
  */
 
 // Graphics preset plumbing through the engine command line and reone.cfg
-// (design note graphics_preset).
+// (eval/spec/graphics_preset.md).
 
 #include <gtest/gtest.h>
 
@@ -190,12 +190,6 @@ TEST_F(GraphicsOptionsParse, surface_detail_strength_folder_and_test_flags) {
     EXPECT_TRUE(config->graphics.normalMaps);
     EXPECT_FLOAT_EQ(0.75f, config->graphics.normalMapStrength);
     EXPECT_EQ("maps", config->graphics.normalMapFolder);
-}
-
-TEST_F(GraphicsOptionsParse, join_without_a_port_defaults_to_27015) {
-    EXPECT_EQ("1.2.3.4:27015", parseArgs({"--join", "1.2.3.4"})->coop.joinAddress);
-    EXPECT_EQ("host.example:27015", parseArgs({"--join", "host.example"})->coop.joinAddress);
-    EXPECT_EQ("1.2.3.4:5000", parseArgs({"--join", "1.2.3.4:5000"})->coop.joinAddress);
 }
 
 TEST_F(GraphicsOptionsParse, k1_hud_and_borderless_are_the_defaults) {

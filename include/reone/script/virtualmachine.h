@@ -20,6 +20,7 @@
 #include "executionstate.h"
 #include "types.h"
 
+#include <array>
 #include <sstream>
 
 namespace reone {
@@ -36,7 +37,7 @@ class ScriptProgram;
 
 /**
  * Instructions one top-level script run may execute, nested runs included,
- * before the run is ended (see design note d1_autoplay).
+ * before the run is ended (see eval spec d1_autoplay.md).
  */
 constexpr int kMaxInstructionsPerRun = 131071;
 
@@ -45,6 +46,13 @@ public:
     VirtualMachine(std::shared_ptr<ScriptProgram> program, std::unique_ptr<ExecutionContext> context);
 
     int run();
+    /**
+     * Goes on from where the run stopped to wait (isWaiting), as the run
+     * would have.
+     */
+    int resume();
+    /** Whether the run stopped, its context's yield set, and waits to go on. */
+    bool isWaiting() const { return _waiting; }
 
     void stackPush(Variable var) {
         _stack.push_back(std::move(var));
@@ -55,6 +63,20 @@ public:
 
     void dump() const;
 
+    /**
+     * The most recent routine call sites of the run, oldest first, as
+     * "offset Routine(args) -> result xN"; logged when a run is ended for
+     * running too many instructions.
+     */
+    std::string describeRecentCalls() const;
+
+    /**
+     * The instructions among the last the run executed, in program order,
+     * then the top of the stack: what an endless loop does between routine
+     * calls.
+     */
+    std::string describeRecentInstructions() const;
+
 private:
     std::shared_ptr<ScriptProgram> _program;
     std::unique_ptr<ExecutionContext> _context;
@@ -63,12 +85,41 @@ private:
     uint32_t _nextInstruction {0};
     int _globalCount {0};
     ExecutionState _savedState;
+    bool _waiting {false};
     std::stringstream _logStream;
     bool _logEnabled {false};
+
+    /**
+     * The most recent routine call sites of this run, oldest first: per call
+     * site the last call (arguments and result) and how many calls it made.
+     * A loop that never ends shows once, with the call that led into it.
+     */
+    struct RoutineCall {
+        uint32_t offset {0};
+        int routine {-1};
+        int count {0};
+        std::vector<Variable> args;
+        Variable result;
+    };
+    static constexpr int kRecentCallSites = 12;
+    std::vector<RoutineCall> _recentCalls;
+
+    void recordRoutineCall(const Instruction &ins, std::vector<Variable> args, const Variable &result);
+
+    /** The offsets of the last instructions the run executed. */
+    static constexpr uint32_t kRecentInstructionCount = 32;
+    std::array<uint32_t, kRecentInstructionCount> _recentInstructions {};
+    uint32_t _instructionsExecuted {0};
 
     using Handler = void (VirtualMachine::*)(const Instruction &);
     static const std::unordered_map<InstructionType, Handler> &handlers();
     void executeNOP(const Instruction &);
+
+    /**
+     * Runs the program from \p insOff until it ends, halts or stops to wait;
+     * a run whose context's yield is set already waits at once.
+     */
+    int execute(uint32_t insOff);
 
     int getIntFromStack();
     float getFloatFromStack();

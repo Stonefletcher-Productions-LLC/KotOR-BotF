@@ -17,6 +17,8 @@
 
 #pragma once
 
+#include <optional>
+
 #include "../object.h"
 #include "reone/resource/strings.h"
 
@@ -60,7 +62,6 @@ public:
 
     glm::vec3 getPosition() const;
 
-    int priority() const { return _priority; }
     float maxDistance() const { return _maxDistance; }
     float minDistance() const { return _minDistance; }
     bool continuous() const { return _continuous; }
@@ -88,17 +89,24 @@ public:
     /** Random pitch spread applied to each later play. */
     void setPitchVariation(float variation);
 
-    /**
-     * Stop now (the object becomes inactive) and fade the sound playing now
-     * out over the given seconds.
-     */
-    void fadeAndStop(float seconds);
-
     /** Rate a play starts at, before the random pitch spread. */
     float basePitch() const;
 
+    /**
+     * Fades the sound out over \p seconds, then stops it, as
+     * SoundObjectFadeAndStop does. A sound that is not playing, or a fade of
+     * no length, stops at once. Stopping or playing the sound ends the fade.
+     */
+    void fadeAndStop(float seconds);
+    bool isFading() const { return _fade.has_value(); }
+    /** How far the fade has brought the volume down: 1 before a fade, towards 0 during one. */
+    float fadeScale() const;
+    /** Moves a fade on by \p dt seconds, stopping the sound when it ends. */
+    void advanceFade(float dt);
+
 private:
     friend class ModuleSnapshotBuilder;
+    friend class TestGameModule;
     // Serializable
     resource::LocString _locName;
     bool _active {false};
@@ -124,9 +132,39 @@ private:
     float _elevation {0.0f};
     // END Serializable
 
-    int _priority {0};
     int _soundIdx {-1};
+    /** The next sound is the list's first. */
+    bool _restartList {true};
+    /** Seconds until the next sound: what is left of the playing one, then the interval. */
     float _timeout {0.0f};
+
+    /** The random change to the volume of the clip on show (see nextVolumeShift). */
+    int _clipVolumeShift {0};
+    /** The gain the clip on show was started with, to scale it from. */
+    float _playedGain {0.0f};
+
+    struct Fade {
+        float duration {0.0f};
+        float remaining {0.0f};
+    };
+    // Not saved: a sound saved part way through a fade loads at its full
+    // volume and still playing. These fades last a few seconds at most.
+    std::optional<Fade> _fade;
+
+    /** Whether the part of the day, or the hour, lets the sound play. */
+    bool playsAtThisTime() const;
+    /** Whether the sound plays its first sound as one loop rather than its list one by one. */
+    bool loops() const;
+    /** The interval before the next sound, varied at random by up to the interval variation either way. */
+    float nextInterval() const;
+    /** A random change to the volume for the next sound, by up to the volume variation either way. */
+    int nextVolumeShift() const;
+    /** The pitch for the next one-shot: the fixed variance, strayed by the pitch variation. */
+    float nextPitch() const;
+    /** The gain for the clip on show now: its volume, with its random change, scaled by any fade. */
+    float currentGain() const;
+    /** Makes a playing clip follow a change of volume or the fade. */
+    void applyGainToPlayingClip();
     std::vector<std::string> _sounds;
 
     void deserializeAll(

@@ -56,6 +56,13 @@ public:
         TextGravity align = TextGravity::CenterCenter,
         float scale = 1.0f);
 
+    /**
+     * Draws \p text at \p position, placed by \p align against its width
+     * (measure), each glyph a glyph advance (glyphAdvance) after the one
+     * before.
+     *
+     * @param scale multiplies glyph size and advance, for scaled layouts
+     */
     void render(
         std::string_view text,
         const glm::vec3 &position,
@@ -63,8 +70,10 @@ public:
         TextGravity align = TextGravity::CenterCenter,
         float scale = 1.0f);
 
+    /** The width \p text takes when drawn at \p scale: the sum of its glyph advances. */
     float measure(std::string_view text, float scale = 1.0f) const;
 
+    /** Draws \p line from \p position offset by \p textOffset, which each glyph moves on by its glyph advance. */
     void renderLine(std::string_view line,
                     const glm::vec3 &position,
                     glm::vec3 &textOffset,
@@ -81,6 +90,22 @@ public:
      */
     std::vector<uint8_t> glyphIndices(std::string_view text) const;
 
+    /**
+     * The height of \p lineCount lines of text measured as one block, in
+     * whole pixels: the glyphs' height and the spacing below a line, scaled,
+     * over all the lines, rounded once.
+     *
+     * @param lineCount the number of lines
+     * @param scale the scale the text is drawn at
+     */
+    int blockHeight(int lineCount, float scale) const;
+
+    /**
+     * How far each line of drawn text is below the one before, unrounded:
+     * the glyphs' height and the spacing below a line, at \p scale.
+     */
+    float lineAdvance(float scale) const;
+
     Texture &texture() { return *_texture; }
 
 private:
@@ -93,7 +118,11 @@ private:
     std::shared_ptr<Texture> _texture;
     float _height {0.0f};
     float _spacingR {0.0f};
+    /** The height a line takes unscaled, the spacing below it included. */
+    float _lineSpan {0.0f};
     std::vector<Glyph> _glyphs;
+    /** The glyphs the font itself has; _glyphs is padded past them to every byte. */
+    std::size_t _charCount {0};
 
     // Services
 
@@ -110,6 +139,7 @@ private:
     void renderGlyphs(const uint8_t *glyphs, size_t count, const glm::vec3 &position, glm::vec3 &textOffset, float scale);
 
     glm::vec2 getTextOffset(std::string_view text, TextGravity gravity, float scale = 1.0f) const;
+    /** How far the pen moves on after drawing \p glyph, unrounded: its width and the spacing after it, at \p scale. */
     float glyphAdvance(const Glyph &glyph, float scale) const;
 };
 

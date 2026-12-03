@@ -16,7 +16,7 @@
  */
 
 // The gameplay screens scripts open (store, level-up, upgrade bench,
-// credits) and the movie queue. Behaviour notes: design note gui_screens.
+// credits) and the movie queue. Behaviour notes: eval/spec/gui_screens.md.
 //
 // A script asks for a screen from inside a tick; the request is honoured at
 // the start of a later tick (processPendingScreens), once the world view is
@@ -53,24 +53,6 @@ void Game::processPendingScreens() {
     if (!pendingScreenMayOpen()) {
         return;
     }
-    if (_pendingStore) {
-        PendingStore request = std::move(*_pendingStore);
-        _pendingStore.reset();
-        if (auto store = request.store.resolve()) {
-            openStore(store, request.customer.resolve(), request.bonusMarkUp, request.bonusMarkDown);
-            return;
-        }
-    }
-    if (_pendingUpgrade) {
-        auto item = _pendingUpgrade->resolve();
-        bool named = !_pendingUpgrade->empty();
-        _pendingUpgrade.reset();
-        // A named item that is gone opens nothing; no item opens the bench.
-        if (item || !named) {
-            openUpgradeScreen(item);
-            return;
-        }
-    }
     if (_pendingLevelUp) {
         _pendingLevelUp = false;
         auto player = _party.player();
@@ -91,7 +73,8 @@ bool Game::requestLevelUpScreen() {
     return true;
 }
 
-std::string Game::levelUpThroughScreen(const std::shared_ptr<Creature> &member, bool recommended, int prestigeClass) {
+std::string Game::levelUpThroughScreen(const std::shared_ptr<Creature> &member, bool recommended, int prestigeClass,
+                                       const LevelUpPlan *plan) {
     if (!member || !member->isLevelUpPending()) {
         return "";
     }
@@ -118,22 +101,52 @@ std::string Game::levelUpThroughScreen(const std::shared_ptr<Creature> &member, 
     // Each step as a player takes it: open it, Recommended, Accept.
     if (menu.hasAttributes()) {
         charGen.openAbilities();
-        charGen.abilities().applyRecommended();
+        if (plan && !plan->attributes.empty()) {
+            std::string raised;
+            for (auto ability : plan->attributes) {
+                while (charGen.abilities().addPoint(ability)) {
+                    raised += (raised.empty() ? "" : ",") + std::to_string(static_cast<int>(ability));
+                }
+            }
+            steps += " attributes[" + raised + "]";
+        } else {
+            charGen.abilities().applyRecommended();
+            steps += " attributes";
+        }
         if (!charGen.abilities().accept()) {
             charGen.openSteps();
         }
-        steps += " attributes";
     }
     charGen.openSkills();
-    if (recommended) {
-        charGen.skills().applyRecommended();
+    if (plan && !plan->skills.empty()) {
+        std::string raised;
+        for (auto skill : plan->skills) {
+            while (charGen.skills().addPoint(skill)) {
+                raised += (raised.empty() ? "" : ",") + std::to_string(static_cast<int>(skill));
+            }
+        }
+        steps += " skills[" + raised + "]";
+    } else {
+        if (recommended) {
+            charGen.skills().applyRecommended();
+        }
+        steps += " skills";
     }
     charGen.skills().accept();
-    steps += " skills";
     if (menu.hasFeats()) {
         charGen.openFeats();
-        charGen.feats().applyRecommended();
-        if (charGen.feats().accept()) {
+        if (plan && !plan->feats.empty()) {
+            std::string chosen;
+            for (auto feat : charGen.feats().applyPlan(plan->feats)) {
+                chosen += (chosen.empty() ? "" : ",") + std::to_string(static_cast<int>(feat));
+            }
+            steps += " feats[" + chosen + "]";
+        } else {
+            charGen.feats().applyRecommended();
+        }
+        // Upstream's accept() says when picks are left; ask first.
+        if (charGen.feats().remainingPicks() == 0) {
+            charGen.feats().accept();
             steps += " feats";
         } else {
             charGen.openSteps();
@@ -141,7 +154,15 @@ std::string Game::levelUpThroughScreen(const std::shared_ptr<Creature> &member, 
     }
     if (menu.hasPowers()) {
         charGen.openPowers();
-        charGen.powers().applyRecommended();
+        if (plan && !plan->powers.empty()) {
+            std::string chosen;
+            for (auto power : charGen.powers().applyPlan(plan->powers)) {
+                chosen += (chosen.empty() ? "" : ",") + std::to_string(static_cast<int>(power));
+            }
+            steps += " powers[" + chosen + "]";
+        } else {
+            charGen.powers().applyRecommended();
+        }
         if (charGen.powers().accept()) {
             steps += " powers";
         } else {
@@ -159,89 +180,29 @@ std::string Game::levelUpThroughScreen(const std::shared_ptr<Creature> &member, 
 
 // --- Store ------------------------------------------------------------------
 
-void Game::requestOpenStore(const std::shared_ptr<Store> &store, const std::shared_ptr<Creature> &customer,
-                            int bonusMarkUp, int bonusMarkDown) {
-    if (!store) {
-        return;
-    }
-    PendingStore request;
-    request.store = store;
-    request.customer = customer;
-    request.bonusMarkUp = bonusMarkUp;
-    request.bonusMarkDown = bonusMarkDown;
-    _pendingStore = std::move(request);
-}
-
 void Game::openStore(const std::shared_ptr<Store> &store, const std::shared_ptr<Creature> &customer,
                      int bonusMarkUp, int bonusMarkDown) {
     if (!store) {
         return;
     }
-    if (!_store) {
-        _store = tryLoadGUI<StoreGUI>();
-    }
-    if (!_store) {
-        return;
-    }
-    auto buyer = customer ? customer : _party.getLeader();
-    if (!store->onOpenStore().empty() && _scriptRunner) {
-        _scriptRunner->run(store->onOpenStore(), store->id());
-    }
-    stopMovement();
-    setRelativeMouseMode(false);
-    setCursorType(resource::CursorType::Default);
-    _storeSession.open(store, buyer, bonusMarkUp, bonusMarkDown);
-    _store->open();
-    changeScreen(Screen::Store);
-}
-
-void Game::closeStore() {
-    if (_coop && _coop->isClient()) {
-        _coop->clientStoreClosed();
-    }
-    _storeSession.close();
-    if (_screen == Screen::Store) {
-        openInGame();
+    store->setBonusMarks(bonusMarkUp, bonusMarkDown);
+    openStore(store);
+    if (_screen == Screen::Store && customer) {
+        _storeSession.open(store, customer);
     }
 }
 
 StoreSession::Result Game::storeBuy(const std::shared_ptr<Item> &item) {
     // The local player is the host (co-op item 4); a networked client's
     // request would name its own creature here.
-    auto result = _storeSession.buy(item, _party.getLeader().get());
-    if (result == StoreSession::Result::Ok) {
-        _services.audio.mixer.play(_services.game.guiSounds.getOnClick(), audio::AudioType::Sound);
-    }
-    return result;
+    return _storeSession.buy(item, _party.getLeader().get());
 }
 
 StoreSession::Result Game::storeSell(const std::shared_ptr<Item> &item) {
-    auto result = _storeSession.sell(item, _party.getLeader().get());
-    if (result == StoreSession::Result::Ok) {
-        _services.audio.mixer.play(_services.game.guiSounds.getOnClick(), audio::AudioType::Sound);
-    }
-    return result;
+    return _storeSession.sell(item, _party.getLeader().get());
 }
 
 // --- Upgrade bench ----------------------------------------------------------
-
-void Game::requestUpgradeScreen(const std::shared_ptr<Item> &item) {
-    _pendingUpgrade = RuntimeObjectRef<Item>(item);
-}
-
-void Game::openUpgradeScreen(const std::shared_ptr<Item> &item) {
-    if (!_upgrade) {
-        _upgrade = tryLoadGUI<UpgradeGUI>();
-    }
-    if (!_upgrade) {
-        return;
-    }
-    stopMovement();
-    setRelativeMouseMode(false);
-    setCursorType(resource::CursorType::Default);
-    _upgrade->open(item);
-    changeScreen(Screen::Upgrade);
-}
 
 void Game::closeUpgradeScreen() {
     if (_upgrade && _upgrade->guest()) {
@@ -264,7 +225,7 @@ void Game::showGuestBench() {
         return;
     }
     if (!_upgrade) {
-        _upgrade = tryLoadGUI<UpgradeGUI>();
+        _upgrade = tryLoadGUI<GuestBenchGUI>();
     }
     if (!_upgrade) {
         return;
@@ -303,71 +264,7 @@ bool Game::assembleUpgrades() {
     return bench.assemble();
 }
 
-// --- Credits ----------------------------------------------------------------
-
-void Game::startCreditSequence(bool transparentBackground) {
-    if (!_credits) {
-        _credits = tryLoadGUI<CreditsGUI>();
-    }
-    if (!_credits) {
-        return;
-    }
-    stopMovement();
-    setRelativeMouseMode(false);
-    _credits->start(transparentBackground);
-    if (_screen != Screen::Credits) {
-        _creditsOriginScreen = _screen;
-    }
-    changeScreen(Screen::Credits);
-}
-
-bool Game::isCreditSequenceInProgress() const {
-    return _credits && _credits->isRunning();
-}
-
-void Game::endCreditSequence() {
-    if (_credits) {
-        _credits->finish();
-    }
-    if (_screen == Screen::Credits) {
-        if (_creditsOriginScreen == Screen::InGame || _creditsOriginScreen == Screen::None) {
-            openInGame();
-        } else {
-            changeScreen(_creditsOriginScreen);
-        }
-    }
-    _creditsOriginScreen = Screen::None;
-}
-
 // --- Movie queue ------------------------------------------------------------
-
-void Game::queueMovie(const std::string &name, bool skippable) {
-    _scriptMovieQueue.push_back({name, skippable});
-}
-
-void Game::playMovieQueue(bool allowSeparateSkips) {
-    for (auto &movie : _scriptMovieQueue) {
-        _playingMovieQueue.push_back(std::move(movie));
-    }
-    _scriptMovieQueue.clear();
-    _movieQueueSeparateSkips = allowSeparateSkips;
-    if (!_movie) {
-        playNextQueuedMovie();
-    }
-}
-
-bool Game::playNextQueuedMovie() {
-    while (!_playingMovieQueue.empty()) {
-        QueuedMovie next = std::move(_playingMovieQueue.front());
-        _playingMovieQueue.pop_front();
-        if (startVideo(next.name)) {
-            _movieSkippable = next.skippable;
-            return true;
-        }
-    }
-    _movieSkippable = true;
-    return false;
-}
 
 void Game::skipMovie() {
     if (!_movie) {
@@ -377,12 +274,9 @@ void Game::skipMovie() {
         // Design item 7: only the host can skip.
         return;
     }
+    // A queued movie flagged not skippable ignores the skip.
     if (!_movieSkippable) {
         return;
-    }
-    if (!_movieQueueSeparateSkips) {
-        // Without separate skips, a skip drops the rest of the queue too.
-        _playingMovieQueue.clear();
     }
     _movie->finish();
 }

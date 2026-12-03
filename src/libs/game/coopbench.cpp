@@ -55,7 +55,7 @@ void CoopSession::hostUseBench(HostClient &client, const std::shared_ptr<Creatur
             return entry.second.clientId == clientId;
         });
         auto user = _game.getObjectById<Creature>(actorId);
-        if (it == _clients.end() || !object || !user || user->isDead() ||
+        if (it == _clients.end() || !object || !user || user->isDead() || user->isTemporarilyDead() ||
             (pairedMode() && hostControlledId(it->second) != actorId)) {
             return;
         }
@@ -85,24 +85,51 @@ namespace {
 
 // The host-side context of one guest's bench: who crafts, and whose bag and material.
 bool benchContext(Game &game, uint32_t controlled, std::shared_ptr<Creature> inventory, uint32_t companion,
-                  int *components, int *chemicals, GuestBench::Context &out) {
+                  GuestBench::Context &out) {
     auto actor = controlled ? game.getObjectById<Creature>(controlled) : nullptr;
-    if (!actor || actor->isDead()) {
+    if (!actor || actor->isDead() || actor->isTemporarilyDead()) {
         return false;
     }
     out.crafter = actor;
     if (inventory) {
         out.own = true;
-        out.inventory = std::move(inventory);
+        out.inventory = inventory;
         out.wearers = {out.inventory->id()};
         if (companion) {
             out.wearers.push_back(companion);
         }
-        out.components = components;
-        out.chemicals = chemicals;
+        out.materialHolder = std::move(inventory);
     }
     return true;
 }
+
+/**
+ * Free Mode: the guest's components and chemicals are kept in its record
+ * (GuestCharacter) and held by its character while the bench works, as
+ * upstream holds them for a creature outside the party; what the bench left
+ * goes back to the record.
+ */
+class GuestMaterialScope {
+public:
+    GuestMaterialScope(Game &game, Creature *holder, GuestCharacter *record) :
+        _game(game), _holder(holder), _record(record) {
+        if (_holder && _record) {
+            _game.party().setCreatureCount(*_holder, HeldCount::Components, _record->components);
+            _game.party().setCreatureCount(*_holder, HeldCount::Chemicals, _record->chemicals);
+        }
+    }
+    ~GuestMaterialScope() {
+        if (_holder && _record) {
+            _record->components = _game.party().creatureCount(*_holder, HeldCount::Components);
+            _record->chemicals = _game.party().creatureCount(*_holder, HeldCount::Chemicals);
+        }
+    }
+
+private:
+    Game &_game;
+    Creature *_holder;
+    GuestCharacter *_record;
+};
 
 } // namespace
 
@@ -122,11 +149,10 @@ void CoopSession::hostSendBench(HostClient &client, bool open) {
         GuestBench::Context context;
         if (own && (!bag || record == _guests.end())) {
             view.open = false;
-        } else if (!benchContext(_game, hostControlledId(client), std::move(bag), companion,
-                                 own ? &record->second.components : nullptr,
-                                 own ? &record->second.chemicals : nullptr, context)) {
+        } else if (!benchContext(_game, hostControlledId(client), std::move(bag), companion, context)) {
             view.open = false;
         } else {
+            GuestMaterialScope material(_game, own ? context.materialHolder.get() : nullptr, own ? &record->second : nullptr);
             view = GuestBench(_game, _game.services(), client.benchKind, std::move(context)).view(client.benchOpen);
         }
     }
@@ -168,8 +194,7 @@ CommandReject CoopSession::hostBenchCommand(HostClient &client, const Command &c
     auto record = _guests.find(client.name);
     GuestBench::Context context;
     if ((own && (!bag || record == _guests.end())) ||
-        !benchContext(_game, controlled, std::move(bag), companion, own ? &record->second.components : nullptr,
-                      own ? &record->second.chemicals : nullptr, context)) {
+        !benchContext(_game, controlled, std::move(bag), companion, context)) {
         return CommandReject::BenchClosed;
     }
     auto placeable = _game.getObjectById<Placeable>(client.benchOpen);
@@ -189,6 +214,11 @@ CommandReject CoopSession::hostBenchCommand(HostClient &client, const Command &c
             return CommandReject::ItemEquippedByPlayer;
         }
     }
+    CommandReject reason = CommandReject::None;
+    uint32_t value = 0;
+    {
+    // Free Mode: the guest's material is its character's while the bench works.
+    GuestMaterialScope material(_game, own ? context.materialHolder.get() : nullptr, own ? &record->second : nullptr);
     GuestBench bench(_game, _game.services(), client.benchKind, std::move(context));
     // A number in a command's text: digits only, so nothing else is read as one.
     auto number = [](const std::string &text, uint32_t &value) {
@@ -198,8 +228,6 @@ CommandReject CoopSession::hostBenchCommand(HostClient &client, const Command &c
         value = static_cast<uint32_t>(std::stoul(text));
         return true;
     };
-    CommandReject reason = CommandReject::None;
-    uint32_t value = 0;
     switch (command.type) {
     case CommandType::BenchUpgrade:
         reason = command.param > 0 && number(command.item, value) && value > 0
@@ -219,6 +247,7 @@ CommandReject CoopSession::hostBenchCommand(HostClient &client, const Command &c
         break;
     default:
         break;
+    }
     }
     if (reason != CommandReject::None) {
         return reason;
@@ -321,7 +350,7 @@ void CoopSession::clientHandleBench(const BenchView &view) {
             continue;
         }
         item->setStackSize(entry.stack);
-        item->setUpgrades(entry.upgrades);
+        item->setRecordedUpgrades(entry.upgrades);
         if (entry.modelVariation >= 0) {
             item->setModelVariation(entry.modelVariation);
         }

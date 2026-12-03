@@ -15,7 +15,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-// Render interpolation between simulation ticks (design note render_interp).
+// Render interpolation between simulation ticks (eval/spec/render_interp.md).
 // Visual census tag: VC_K_cadence.
 
 #include <gtest/gtest.h>
@@ -53,7 +53,7 @@ struct InterpFixture {
 
     std::shared_ptr<ModelNode> rootNode;
     std::vector<std::shared_ptr<Animation>> animations;
-    std::unique_ptr<Model> model;
+    std::shared_ptr<Model> model;
 
     InterpFixture() {
         interp::resetForTest();
@@ -72,7 +72,7 @@ struct InterpFixture {
         otherRoot->vectorTracks()[ControllerTypes::position].add(1.0f, glm::vec3(0.0f, 5.0f, 0.0f));
         animations.push_back(std::make_shared<Animation>("walk", 1.0f, 0.0f, "root_node", walkRoot, std::vector<Animation::Event>()));
         animations.push_back(std::make_shared<Animation>("other", 1.0f, 0.0f, "root_node", otherRoot, std::vector<Animation::Event>()));
-        model = std::make_unique<Model>("interp_model", 0, rootNode, animations, "", 1.0f);
+        model = std::make_shared<Model>("interp_model", 0, rootNode, animations, "", 1.0f);
         model->init();
     }
 
@@ -81,7 +81,7 @@ struct InterpFixture {
     }
 
     std::shared_ptr<ModelSceneNode> newModel() {
-        auto node = scene->newModel(*model, ModelUsage::Creature);
+        auto node = scene->newModel(model, ModelUsage::Creature);
         node->init();
         return node;
     }
@@ -305,7 +305,7 @@ TEST(RenderInterp, a_presentation_write_takes_the_node_out_of_the_blend) {
 TEST(RenderInterp, a_node_destroyed_after_its_tick_is_forgotten) {
     InterpFixture f;
     // Owned here only (the graph keeps the nodes it makes).
-    auto model = std::make_shared<ModelSceneNode>(*f.model, ModelUsage::Creature, *f.scene,
+    auto model = std::make_shared<ModelSceneNode>(f.model, ModelUsage::Creature, *f.scene,
                                                   f.graphicsModule.services(), f.audioModule.services(), f.resourceModule.services());
     f.tick([&] { model->setLocalTransform(glm::translate(glm::vec3(0.0f))); });
     f.tick([&] { model->setLocalTransform(glm::translate(glm::vec3(1.0f, 0.0f, 0.0f))); });

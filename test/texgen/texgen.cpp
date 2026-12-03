@@ -794,7 +794,7 @@ TEST(TexgenJob, writes_dds_maps_by_default_and_they_load_as_bc5_and_bc7) {
     EXPECT_EQ(PixelFormat::BC5, normal->pixelFormat());
     EXPECT_EQ(PixelFormat::BC7, material->pixelFormat());
     EXPECT_EQ(32, normal->width());
-    EXPECT_EQ(5u, normal->layers().front().mipMaps.size());
+    EXPECT_EQ(5u, normal->layers().front().mips.size());
 }
 
 TEST(TexgenJob, switching_formats_replaces_the_other_files_and_regenerates) {

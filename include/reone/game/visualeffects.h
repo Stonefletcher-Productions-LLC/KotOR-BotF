@@ -17,7 +17,17 @@
 
 #pragma once
 
+#include <algorithm>
+#include <array>
+#include <functional>
+#include <map>
+#include <memory>
+#include <optional>
+#include <string>
+#include <utility>
+
 #include "reone/game/types.h"
+#include "reone/resource/types.h"
 
 namespace reone {
 
@@ -42,6 +52,135 @@ class Textures;
 namespace game {
 
 /**
+ * Whether \p visualId is one of the visual effects that are beams: those of
+ * both games, and two more in TSL. A death leaves such a beam in place, and
+ * EffectBeam takes no other visual.
+ */
+inline bool isBeamVisual(bool tsl, int visualId) {
+    static constexpr std::array<int, 16> kBeamVisualEffects {
+        2026, 2027, 2028, 2029, 2037, 2038, 2049, 2050,
+        2051, 2052, 2053, 2061, 2065, 2066, 4037, 6000};
+    static constexpr std::array<int, 2> kTSLBeamVisualEffects {2068, 2069};
+    const auto contains = [visualId](const auto &visuals) {
+        return std::find(visuals.begin(), visuals.end(), visualId) != visuals.end();
+    };
+    return contains(kBeamVisualEffects) || (tsl && contains(kTSLBeamVisualEffects));
+}
+
+/** The visual effect of the stealth field. */
+constexpr int kStealthFieldVisual = 8002;
+
+/**
+ * The beam model a visual program draws: programs 608-621 in KotOR and
+ * 608-623 in TSL each draw one beam.
+ *
+ * @return the model name, or an empty string when the program draws no beam
+ */
+inline std::string beamModelForProgram(int program, bool tsl) {
+    static constexpr int kFirstBeamProgram = 608;
+    static constexpr int kLastBeamProgram = 621;
+    static constexpr int kLastBeamProgramTSL = 623;
+    static constexpr const char *kBeamModels[] = {
+        "v_lightns_dur", "v_lightnx_dur", "v_drddisab_dur", "v_drdkill_dur",
+        "v_deathfld_dur", "v_drain_dur", "v_flame_dur", "v_stunray_dur",
+        "v_coldray_dur", "v_ionray01_dur", "v_ionray02_dur", "v_fstorm_dur",
+        "v_drdstun_dur", "v_fshock_dur", "v_flamep_dur", "v_flamepl_dur"};
+    const int lastProgram = tsl ? kLastBeamProgramTSL : kLastBeamProgram;
+    return program >= kFirstBeamProgram && program <= lastProgram ? kBeamModels[program - kFirstBeamProgram] : "";
+}
+
+/**
+ * The shell texture a visual program lays over a model. Program 1426 lays
+ * the stealth texture; programs 1401-1412 lay fx_tex_01 to fx_tex_12 and
+ * 1413-1425 lay fx_tex_14 to fx_tex_26, there being no texture 13.
+ *
+ * @return the texture name, or an empty string when the program lays no shell
+ */
+inline std::string shieldTextureForProgram(int program) {
+    static constexpr int kStealthProgram = 1426;
+    static constexpr int kFirstShieldProgram = 1401;
+    static constexpr int kLastShieldProgram = 1425;
+    static constexpr int kMissingShieldTexture = 13;
+    if (program == kStealthProgram) {
+        return "fx_tex_stealth";
+    }
+    if (program < kFirstShieldProgram || program > kLastShieldProgram) {
+        return "";
+    }
+    int texture = program - kFirstShieldProgram + 1;
+    if (texture >= kMissingShieldTexture) {
+        ++texture;
+    }
+    return "fx_tex_" + std::string(texture < 10 ? "0" : "") + std::to_string(texture);
+}
+
+/** A model a visual program attaches, and the node it attaches it to. */
+struct SpellVisualProgram {
+    std::string model;
+    std::string hook;
+};
+
+/** The spell visual of programs 1200-1202, or none for any other program. */
+inline std::optional<SpellVisualProgram> spellVisualForProgram(int program) {
+    static constexpr int kFirstSpellVisualProgram = 1200;
+    static constexpr int kLastSpellVisualProgram = 1202;
+    static constexpr std::pair<const char *, const char *> kSpellVisuals[] = {
+        {"v_fizzle_imp", "headconjure"}, {"v_fizzle_imp", "handconjure"}, {"v_fresist_imp", "impact"}};
+    if (program < kFirstSpellVisualProgram || program > kLastSpellVisualProgram) {
+        return std::nullopt;
+    }
+    const auto &[model, hook] = kSpellVisuals[program - kFirstSpellVisualProgram];
+    return SpellVisualProgram {model, hook};
+}
+
+/**
+ * The model attachment of programs 1700-1702, and in TSL also 1703, which
+ * hooks the head model first; none for any other program.
+ */
+inline std::optional<SpellVisualProgram> modelAttachmentForProgram(int program, bool tsl) {
+    static constexpr int kFirstAttachmentProgram = 1700;
+    static constexpr int kLastAttachmentProgram = 1702;
+    static constexpr int kLastAttachmentProgramTSL = 1703;
+    static constexpr std::pair<const char *, const char *> kAttachments[] = {
+        {"v_medal_dur", "medalhook"}, {"v_revmask1_dur", "revmask1hook"}, {"v_revmask2_dur", "revmask2hook"}, {"v_MthMst", "maskhook"}};
+    const int lastProgram = tsl ? kLastAttachmentProgramTSL : kLastAttachmentProgram;
+    if (program < kFirstAttachmentProgram || program > lastProgram) {
+        return std::nullopt;
+    }
+    const auto &[model, hook] = kAttachments[program - kFirstAttachmentProgram];
+    return SpellVisualProgram {model, hook};
+}
+
+/**
+ * The node of a creature a beam starts from, by body part; any other part
+ * starts it from the root.
+ */
+inline std::string beamSourceHook(BodyNode part) {
+    switch (part) {
+    case BodyNode::Hand:
+        return "handconjure";
+    case BodyNode::Chest:
+        return "impact";
+    case BodyNode::Head:
+        return "headconjure";
+    case BodyNode::HandLeft:
+        return "lhand";
+    case BodyNode::HandRight:
+        return "rhand";
+    default:
+        return "root";
+    }
+}
+
+/** A root model cell of visualeffects.2da. */
+struct VisualRootModel {
+    /** Whether the cell names a model. */
+    bool named {false};
+    /** The named model; none when the cell is blank or the model is missing. */
+    std::shared_ptr<graphics::Model> model;
+};
+
+/**
  * One row of visualeffects.2da, found by its row label (the id scripts pass).
  * Presentation data only: nothing here decides whether an effect exists.
  */
@@ -53,9 +192,71 @@ struct VisualEffectDesc {
 
     uint32_t id {0};
     std::string label;
+    /**
+     * Models attached to an object at its root, chosen by the object's size;
+     * see rootModel().
+     */
+    VisualRootModel rootHugeModel;
+    VisualRootModel rootLargeModel;
+    VisualRootModel rootMediumModel;
+    /** The model attached at the object's impact node. */
+    std::shared_ptr<graphics::Model> impactModel;
+    /** The model attached at the object's head. */
+    std::shared_ptr<graphics::Model> headModel;
+    /** Attached models follow their node's position but not its rotation. */
+    bool orientationOff {false};
+    /**
+     * The one model a visual shown at a point in the world uses: the first of
+     * the head, impact and root models the row names.
+     */
+    std::shared_ptr<graphics::Model> locationModel;
+    std::shared_ptr<audio::AudioClip> soundImpact;
+    /**
+     * The visual program run on impact, or -1 for none. A visual whose root
+     * cell for its target names a model runs no programs.
+     */
+    int progFXImpact {-1};
+    /**
+     * The visual program run for the effect's duration, or -1 for none. A
+     * visual whose root cell for its target names a model runs no programs.
+     */
+    int progFXDuration {-1};
+    /**
+     * The visual program a kept application runs as it ends, or -1 for none.
+     * A visual whose root cell for its target names a model runs no programs.
+     */
+    int progFXCessation {-1};
+    /** Type_FD "F": the row is only ever presented as an impact. */
+    bool fireAndForget {false};
+    std::shared_ptr<audio::AudioClip> soundDuration;
+    /** Played once as a kept application ends, such as a shield going down. */
+    std::shared_ptr<audio::AudioClip> soundCessation;
+
+    /**
+     * The root model cell for an object of this size category: from huge up,
+     * the huge cell if it names a model, then the large, then the medium
+     * one; a large object the large cell if it names a model, then the medium
+     * one; any other positive size the medium cell. Size 0 or less takes no
+     * cell.
+     */
+    const VisualRootModel &rootModel(int sizeCategory) const {
+        static const VisualRootModel kNoRootModel {};
+        if (sizeCategory >= static_cast<int>(CreatureSize::Huge) && rootHugeModel.named) {
+            return rootHugeModel;
+        }
+        if (sizeCategory >= static_cast<int>(CreatureSize::Large) && rootLargeModel.named) {
+            return rootLargeModel;
+        }
+        if (sizeCategory > 0) {
+            return rootMediumModel;
+        }
+        return kNoRootModel;
+    }
+
+    // --- Our K1 presentation data (cessation, shake) ---
+
     Kind kind {Kind::FireAndForget};
     bool orientWithGround {false}; /**< root model tilts to the ground normal */
-    bool orientationOff {false};   /**< models keep world orientation */
 
     // Impact models, by attach point on the target
 
@@ -74,9 +275,8 @@ struct VisualEffectDesc {
 
     // Sounds
 
-    std::shared_ptr<audio::AudioClip> soundImpact;
-    std::shared_ptr<audio::AudioClip> soundDuration;  /**< loops while the effect is shown */
-    std::shared_ptr<audio::AudioClip> soundCessation; /**< column "soundcessastion" */
+    // soundImpact and soundDuration are above; the duration sound loops while the effect is shown
+    // soundCessation is above too (column "soundcessastion").
 
     // Camera shake and controller rumble
 
@@ -86,104 +286,41 @@ struct VisualEffectDesc {
     int rumblePattern {0}; /**< read only: reone drives no rumble device */
     float rumbleCutoff {0.0f};
 
-    // Programmed effects (progfx_*): numbers the engine draws by its own
-    // means rather than through a model column.
-
-    int progfxImpact {0};
-    int progfxDuration {0};
-
-    /**
-     * The beam model of a programmed beam (progfx_duration 608-621). It sits
-     * on the beam's source and its reattachable references are moved onto
-     * the target, so its lightning emitters reach from one to the other.
-     */
-    std::shared_ptr<graphics::Model> beamModel;
-
-    /** The model K1 ships for a programmed beam number, or empty. */
-    static std::string beamModelResRef(int progfx);
-
-    /**
-     * A programmed body effect (progfx 14xx, the cloaks 1800/2000/2001): an
-     * overlay drawn over the target's own meshes, and how see-through it
-     * leaves them. See design note v14_programmed_effects.
-     */
-    struct BodyLook {
-        std::string texture;  /**< fx_tex_NN, fx_tex_stealth, fx_distortion */
-        float opacity {1.0f}; /**< a cloak leaves the body this opaque */
-    };
-
-    /** The body look of a programmed effect number, or none. */
-    static std::optional<BodyLook> bodyLookFor(int progfx);
-
-    std::optional<BodyLook> bodyLook;
-    std::shared_ptr<graphics::Texture> bodyTexture;
-
-    /**
-     * The speed effect (progfx 1500 impact, 1601 duration): afterimages of
-     * the target trail behind it as it moves, a pulse when it stands
-     * (design note v15_vfx_leftovers). Drawn as a body overlay.
-     */
-    bool speedTrail {false};
-
-    static bool isSpeedProgfx(int progfx) { return progfx == 1500 || progfx == 1601; }
-
-    /** Where a programmed effect's own model goes on the target. */
-    enum class ProgfxPlace {
-        Impact,      /**< the impact node, like imp_impact_node */
-        AboveHead,   /**< just over the head (the fizzle: at the impact node its flares are inside the body) */
-        Chest,  /**< pinned to the front of the chest (the medal) */
-        Head    /**< over the head, turning with it (the masks) */
-    };
-
-    /**
-     * Programmed effects that K1 draws with a model no table names
-     * (progfx 1201, 1700-1702): v_fizzle_imp, v_medal_dur,
-     * v_revmask1/2_dur (design note v15_vfx_leftovers).
-     */
-    std::shared_ptr<graphics::Model> progfxModel;
-    ProgfxPlace progfxPlace {ProgfxPlace::Impact};
-
-    /** The model K1 ships for such a programmed effect number, or empty. */
-    static std::string programmedModelResRef(int progfx, ProgfxPlace &place);
-
-    /**
-     * A spell's cast-hand visual (spells.2da casthandvisual), presented as a
-     * visual effect of its own so that co-op guests get it through the same
-     * events. Its id is castHandId(spell row); it is not a visualeffects row.
-     */
-    std::shared_ptr<graphics::Model> handModel;
-
-    static constexpr uint32_t kCastHandBase = 0x40000000u;
-    static uint32_t castHandId(int spellRow) { return kCastHandBase + static_cast<uint32_t>(spellRow); }
-
     /** The root model for the target's size (medium in every K1 row). */
     std::shared_ptr<graphics::Model> rootModel() const;
 };
 
 class IVisualEffects {
 public:
-    virtual std::optional<const VisualEffectDesc *> get(uint32_t id) const = 0;
+    virtual std::optional<std::reference_wrapper<const VisualEffectDesc>> get(uint32_t id) const = 0;
+
+    /**
+     * The visual effect a hit dealing damage of the given slot shows
+     * (damagehitvisual.2da).
+     *
+     * @param ranged whether the hit is ranged, which reads the ranged column
+     * @return the visual effect, or 0 when the slot names none
+     */
+    virtual int hitVisual(int damageSlot, bool ranged) const = 0;
 };
 
 class VisualEffects : public IVisualEffects {
 public:
     using ModelLoader = std::function<std::shared_ptr<graphics::Model>(const std::string &)>;
     using SoundLoader = std::function<std::shared_ptr<audio::AudioClip>(const std::string &)>;
-    using TextureLoader = std::function<std::shared_ptr<graphics::Texture>(const std::string &)>;
 
     VisualEffects(resource::ITwoDAs &twoDas,
                   resource::AudioClips &audioClips,
-                  resource::Models &models,
-                  resource::Textures *textures = nullptr) :
+                  resource::Models &models) :
         _twoDas(twoDas),
         _audioClips(audioClips),
-        _models(models),
-        _textures(textures) {}
+        _models(models) {}
 
     void init();
     void clear();
 
-    std::optional<const VisualEffectDesc *> get(uint32_t id) const override;
+    std::optional<std::reference_wrapper<const VisualEffectDesc>> get(uint32_t id) const override;
+    int hitVisual(int damageSlot, bool ranged) const override;
 
     /**
      * Read every row of a visualeffects table, keyed by its row label. Rows
@@ -192,24 +329,22 @@ public:
     static std::map<uint32_t, VisualEffectDesc> parse(
         const resource::TwoDA &twoDa,
         const ModelLoader &loadModel,
-        const SoundLoader &loadSound,
-        const TextureLoader &loadTexture = nullptr);
-
-    /**
-     * The cast-hand visuals of spells.2da (casthandvisual, else
-     * conjhandvisual), one per spell row that names a model that loads,
-     * keyed by VisualEffectDesc::castHandId.
-     */
-    static std::map<uint32_t, VisualEffectDesc> parseCastHands(
-        const resource::TwoDA &spells,
-        const ModelLoader &loadModel);
+        const SoundLoader &loadSound);
 
 private:
+    static constexpr int kDamageSlotCount = 14;
+
+    /** A damage slot's hit visuals; 0 names none. */
+    struct HitVisuals {
+        int melee {0};
+        int ranged {0};
+    };
+
     resource::ITwoDAs &_twoDas;
     resource::AudioClips &_audioClips;
     resource::Models &_models;
-    resource::Textures *_textures;
     std::map<uint32_t, VisualEffectDesc> _effects;
+    std::array<HitVisuals, kDamageSlotCount> _hitVisuals;
 };
 
 } // namespace game

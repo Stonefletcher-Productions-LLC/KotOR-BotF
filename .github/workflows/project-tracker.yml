@@ -1,0 +1,77 @@
+name: Co-op progress tracker
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 11 * * *'
+  push:
+    branches: [main, codex/stable-coop-baseline]
+    paths:
+      - 'README.md'
+      - 'docs/tracker/**'
+      - 'docs/assets/coop-status.svg'
+      - 'docs/dev/coop-baseline-validation.md'
+      - 'docs/dev/mod-compatibility.md'
+      - '.github/workflows/project-tracker.yml'
+  issues:
+    types: [opened, edited, closed, reopened, labeled, unlabeled, assigned, unassigned, milestoned, demilestoned]
+
+permissions:
+  contents: read
+  issues: read
+
+concurrency:
+  group: coop-progress-tracker-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  snapshot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Check tracker behavior and data boundaries
+        run: node docs/tracker/test.mjs
+      - name: Build public progress snapshot
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node docs/tracker/build.mjs --output "$RUNNER_TEMP/coop-tracker"
+      - name: Upload self-contained tracker
+        uses: actions/upload-artifact@v4
+        with:
+          name: coop-progress-tracker
+          path: |
+            ${{ runner.temp }}/coop-tracker/index.html
+            ${{ runner.temp }}/coop-tracker/coop-status.svg
+          if-no-files-found: error
+          retention-days: 30
+
+
+  update-readme-image:
+    if: github.event_name == 'issues' || github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      issues: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Refresh the README image from current issues
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          node docs/tracker/build.mjs --refresh-snapshot --write-status
+          node docs/tracker/test.mjs
+          git add -- docs/tracker/snapshot.json docs/assets/coop-status.svg
+          git diff --cached --quiet && exit 0
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'Refresh campaign progress image'
+          git push origin HEAD:main

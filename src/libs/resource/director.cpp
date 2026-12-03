@@ -18,7 +18,6 @@
 #include "reone/resource/director.h"
 #include "reone/resource/savesroot.h"
 
-#include "reone/graphics/di/services.h"
 #include "reone/graphics/options.h"
 #include "reone/graphics/types.h"
 #include "reone/resource/di/services.h"
@@ -33,13 +32,7 @@
 #include "reone/resource/parser/gff/git.h"
 #include "reone/resource/parser/gff/ifo.h"
 #include "reone/resource/provider/2das.h"
-#include "reone/resource/provider/dialogs.h"
-#include "reone/resource/provider/gffs.h"
-#include "reone/resource/provider/lips.h"
-#include "reone/resource/provider/paths.h"
-#include "reone/resource/provider/scripts.h"
 #include "reone/resource/resources.h"
-#include "reone/script/di/services.h"
 #include "reone/system/fileutil.h"
 #include "reone/system/logutil.h"
 #include "reone/system/stream/memoryinput.h"
@@ -85,8 +78,13 @@ static constexpr char kStagedRootId[] = "currentgame";
 
 static constexpr char kModuleSaveTableName[] = "modulesave";
 static constexpr char kIncludeInSaveColumn[] = "includeinsave";
+static constexpr char kAutoSaveOnEnterColumn[] = "autosaveonenter";
+static constexpr char kSaveGroupColumn[] = "savegroup";
+static constexpr char kDeleteSaveGroupOnEnterColumn[] = "deletesavegrouponenter";
+static constexpr char kModuleNameColumn[] = "modulename";
 
 static const std::vector<std::string> g_globalLipFiles {"global.mod", "localization.mod"};
+static constexpr char kK1LipFilename[] = "localization.mod";
 
 static const std::unordered_map<TextureQuality, std::string> kTexQualityToTexPack {
     {TextureQuality::High, kTexturePackFilenameHigh},
@@ -117,8 +115,8 @@ void ResourceDirector::onModuleLoad(const std::string &name) {
  * Validate and atomically replace the loaded save session.
  *
  * Candidate construction validates the working-state archive first. Committing
- * retires decoded GFF entries from the prior session; a rejected candidate
- * leaves the active session and cache untouched.
+ * retires the prior session's sources, and with them every decoded value read
+ * from them; a rejected candidate leaves the active session untouched.
  */
 void ResourceDirector::onGameLoad(std::string_view name) {
     commitSaveSession(buildSaveSession(name));
@@ -152,18 +150,6 @@ std::shared_ptr<Gff> decodeModuleGff(
     return reader.root();
 }
 
-ModuleLoadPlan temporaryModulePlan(ModuleLoadPlan plan) {
-    for (auto &family : plan.families) {
-        for (auto &attempt : family.attempts) {
-            attempt.metadata.owner = ResourceOwner::TemporaryDiscovery;
-        }
-    }
-    plan.activeState.owner = ResourceOwner::TemporaryDiscovery;
-    plan.activeState.encapsulatedArchive.owner = ResourceOwner::TemporaryDiscovery;
-    plan.activeState.resourceImage.owner = ResourceOwner::TemporaryDiscovery;
-    return plan;
-}
-
 } // namespace
 
 std::unique_ptr<PreparedModuleLoad> ResourceDirector::prepareModuleLoad(
@@ -171,22 +157,22 @@ std::unique_ptr<PreparedModuleLoad> ResourceDirector::prepareModuleLoad(
     std::shared_ptr<const SaveWorkingState> workingState) {
     auto candidate = planModuleLoad(name, std::move(workingState));
 
-    // The outgoing module stays mounted while the candidate is inspected.
-    // Candidate sources use their real buckets but a temporary owner; filtered
-    // lookup therefore sees globals/overrides plus the candidate, never the
-    // outgoing module's generic module.ifo.
-    ResourceMountTransaction transaction(_resources);
-    auto report = mountModuleLoad(*candidate, /*temporary=*/true);
+    // The candidate is inspected in a list of its own: the sources mounted
+    // here, open as they are, without the outgoing module's, and the
+    // candidate's on top. A lookup there sees globals and overrides plus the
+    // candidate, never the outgoing module's generic module.ifo, and the list
+    // the game reads from is not touched until the commit.
+    static const std::set<ResourceOwner> kOutgoingModuleOwners {
+        ResourceOwner::ActiveModule,
+        ResourceOwner::ActiveModuleState};
+    auto view = _resources.detached(kOutgoingModuleOwners);
+    auto report = mountModuleLoad(*view, *candidate);
     if (report.outcome == ModuleLoadOutcome::Failed) {
         throw ResourceNotFoundException(
             "Module resources could not be prepared: " + candidate->_moduleName);
     }
-
-    static const std::set<ResourceOwner> kOutgoingModuleOwners {
-        ResourceOwner::ActiveModule,
-        ResourceOwner::ActiveModuleState};
-    auto findCandidate = [this](const ResourceId &id) {
-        return _resources.findExcludingOwners(id, kOutgoingModuleOwners);
+    auto findCandidate = [&view](const ResourceId &id) {
+        return view->find(id);
     };
 
     candidate->_moduleIfo = decodeModuleGff(
@@ -225,16 +211,15 @@ void ResourceDirector::commitModuleLoad(
         throw ValidationException("Prepared module load is missing");
     }
 
-    _dialogs.clear();
-    _paths.clear();
-    _scripts.clear();
-    _lips.clear();
-    _gffs.clear();
+    // Retiring the outgoing module's sources is what retires everything
+    // decoded from them: provider caches stop serving a value once a lookup
+    // it was read from would be answered differently. Values read from
+    // global sources stay cached across the transition.
     _resources.clearOwner(ResourceOwner::ActiveModule);
     _resources.clearOwner(ResourceOwner::ActiveModuleState);
 
     ResourceMountTransaction transaction(_resources);
-    auto report = mountModuleLoad(*candidate, /*temporary=*/false);
+    auto report = mountModuleLoad(_resources, *candidate);
     if (report.outcome != ModuleLoadOutcome::Failed) {
         transaction.commit();
     } else if (candidate->_structurallyValidated) {
@@ -251,14 +236,12 @@ void ResourceDirector::commitModuleLoad(
 void ResourceDirector::commitSaveSession(std::unique_ptr<SaveSessionState> candidate) {
     _resources.clearOwner(ResourceOwner::SaveSlot);
     _saveSession = std::move(candidate);
-    _gffs.clear();
 }
 
 void ResourceDirector::onNewGame() {
     _resources.clearOwner(ResourceOwner::SaveSlot);
     _resources.clearOwner(ResourceOwner::ActiveModuleState);
     _saveSession = std::make_unique<SaveSessionState>();
-    _gffs.clear();
 }
 
 std::optional<Resource> ResourceDirector::findSaveMetadata(const ResourceId &id) {
@@ -392,19 +375,12 @@ void ResourceDirector::loadStreamResources() {
         loadK1StreamResources();
         return;
     }
-    // K2 keeps its streamed audio out of the raw lookup order. Its own startup
-    // is not traced here, so this is left exactly as it was.
-    auto musicPath = findFileIgnoreCase(_gamePath, kMusicDirectoryName);
-    if (musicPath) {
-        _auxResources.addFolder(*musicPath);
-    }
-    auto soundsPath = findFileIgnoreCase(_gamePath, kSoundsDirectoryName);
-    if (soundsPath) {
-        _auxResources.addFolder(*soundsPath);
-    }
-    auto voicePath = findFileIgnoreCase(_gamePath, kVoiceDirectoryName);
-    if (voicePath) {
-        _auxResources.addFolder(*voicePath);
+    // K2 keeps its streamed audio out of the raw lookup order. Each configured
+    // root's folder is tried before the game's own.
+    for (auto name : {kMusicDirectoryName, kSoundsDirectoryName, kVoiceDirectoryName}) {
+        for (const auto &folder : contentFolders(_gameId, _gamePath, _odysseyRoots, name)) {
+            _auxResources.addFolder(folder);
+        }
     }
 }
 
@@ -529,20 +505,23 @@ void ResourceDirector::loadOverrideTexturesResource() {
  * hands it to AddEncapsulatedResourceFile with source id 2 into a four-slot
  * table; K2 does the same. They are not startup-table sources in either game,
  * but they are ordinary resource-manager sources.
+ *
+ * The quality pack is mounted before the GUI pack, so a texture both hold is
+ * read from the GUI pack.
  */
 void ResourceDirector::loadTexturePackResources() {
     auto texPacksPath = findFileIgnoreCase(_gamePath, kTexturePackDirectoryName);
     if (!texPacksPath) {
         return;
     }
-    if (auto guiPackPath = findFileIgnoreCase(*texPacksPath, kTexturePackFilenameGUI)) {
-        _resources.addERF(*guiPackPath,
-                          ResourceOwner::Global,
-                          bucketOf(ResourceSourceBucket::EncapsulatedClass2));
-    }
     auto &texPack = kTexQualityToTexPack.at(_graphicsOpt.textureQuality);
     if (auto texPackPath = findFileIgnoreCase(*texPacksPath, texPack)) {
         _resources.addERF(*texPackPath,
+                          ResourceOwner::Global,
+                          bucketOf(ResourceSourceBucket::EncapsulatedClass2));
+    }
+    if (auto guiPackPath = findFileIgnoreCase(*texPacksPath, kTexturePackFilenameGUI)) {
+        _resources.addERF(*guiPackPath,
                           ResourceOwner::Global,
                           bucketOf(ResourceSourceBucket::EncapsulatedClass2));
     }
@@ -606,6 +585,14 @@ void ResourceDirector::loadK1GlobalResources() {
     loadGlobalRimResource();
     loadTexturePackResources();
     loadPlayerSupportResource();
+    // The lips of lines heard in any module, the party's among them.
+    for (const auto &lipsPath : lipsRoots(_gameId, _gamePath, _odysseyRoots)) {
+        if (auto localizationPath = findFileIgnoreCase(lipsPath, kK1LipFilename)) {
+            _resources.addERF(*localizationPath,
+                              ResourceOwner::Global,
+                              bucketOf(ResourceSourceBucket::EncapsulatedClass2));
+        }
+    }
 }
 
 void ResourceDirector::loadLiveResources() {
@@ -755,25 +742,49 @@ void ResourceDirector::addStagedModuleSources(const std::string &moduleRoot,
 }
 
 /**
- * Whether saved state for this module may be selected at all.
+ * A module's part in saved games.
  *
- * The table is keyed by row label, which is the module root. Every way of
- * failing to find an exclusion means include: no table, no row, or no cell.
+ * The table is keyed by row label, which is the module root. A module the
+ * table does not describe - no table, no row, or no cell - is included in
+ * saves and autosaves on every entry.
  */
-bool ResourceDirector::includeModuleInSave(const std::string &moduleRoot) {
+ModuleSaveRules ResourceDirector::moduleSaveRules(const std::string &module) {
+    ModuleSaveRules rules;
+    rules.autosaveOnEnter = ModuleAutosave::Always;
     auto table = _twoDas.get(kModuleSaveTableName);
     if (!table) {
-        return true;
+        return rules;
     }
-    int row = table->indexByLabel(moduleRoot);
+    int row = table->indexByLabel(module);
     if (row == -1) {
-        return true;
+        return rules;
     }
-    auto include = table->getIntOpt(row, kIncludeInSaveColumn);
-    if (!include) {
-        return true;
+    rules.includeInSave = table->getIntOpt(row, kIncludeInSaveColumn).value_or(1) != 0;
+    rules.deleteSaveGroupOnEnter = table->getIntOpt(row, kDeleteSaveGroupOnEnterColumn);
+    auto autosave = boost::to_lower_copy(table->getString(row, kAutoSaveOnEnterColumn));
+    if (autosave == "no") {
+        rules.autosaveOnEnter = ModuleAutosave::Never;
+    } else if (autosave == "yes") {
+        rules.autosaveOnEnter = ModuleAutosave::WhenEnabledAndDue;
+    } else if (!autosave.empty() && autosave != "force") {
+        rules.autosaveOnEnter = ModuleAutosave::WhenDue;
     }
-    return *include != 0;
+    return rules;
+}
+
+std::vector<std::string> ResourceDirector::saveGroupModules(int group) {
+    std::vector<std::string> modules;
+    auto table = _twoDas.get(kModuleSaveTableName);
+    if (!table) {
+        return modules;
+    }
+    for (int row = 0; row < table->getRowCount(); ++row) {
+        if (table->getIntOpt(row, kSaveGroupColumn) == group) {
+            modules.push_back(
+                boost::to_lower_copy(table->getString(row, kModuleNameColumn)));
+        }
+    }
+    return modules;
 }
 
 std::unique_ptr<PreparedModuleLoad> ResourceDirector::planModuleLoad(
@@ -797,7 +808,7 @@ std::unique_ptr<PreparedModuleLoad> ResourceDirector::planModuleLoad(
     ModulePolicyRequest request;
     request.game = _gameId;
     request.moduleName = discovered.moduleRoot;
-    request.includeInSave = includeModuleInSave(discovered.moduleRoot);
+    request.includeInSave = moduleSaveRules(discovered.moduleRoot).includeInSave;
 
     auto inventory = index.inventory();
     // Saved mode is a property of the form the active table takes, not of the
@@ -824,13 +835,10 @@ std::unique_ptr<PreparedModuleLoad> ResourceDirector::planModuleLoad(
 }
 
 ModuleMountReport ResourceDirector::mountModuleLoad(
-    const PreparedModuleLoad &candidate,
-    bool temporary) {
-    auto plan = temporary
-                    ? temporaryModulePlan(candidate._plan)
-                    : candidate._plan;
-    ModuleMountExecutor executor(_resources, candidate._sources);
-    return executor.run(plan);
+    IResources &resources,
+    const PreparedModuleLoad &candidate) {
+    ModuleMountExecutor executor(resources, candidate._sources);
+    return executor.run(candidate._plan);
 }
 
 void ResourceDirector::logModuleMount(

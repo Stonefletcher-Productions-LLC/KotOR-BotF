@@ -114,9 +114,9 @@ TEST_P(DdsFormats, a_written_file_reads_back_with_every_level) {
         ASSERT_EQ(1u, texture->layers().size());
         const auto &layer = texture->layers().front();
         EXPECT_EQ(levels[0], *layer.pixels) << "level 0 is untouched";
-        ASSERT_EQ(static_cast<size_t>(count - 1), layer.mipMaps.size()) << w << "x" << h;
+        ASSERT_EQ(static_cast<size_t>(count - 1), layer.mips.size()) << w << "x" << h;
         for (int i = 1; i < count; ++i) {
-            EXPECT_EQ(levels[i], *layer.mipMaps[i - 1]) << "level " << i;
+            EXPECT_EQ(levels[i], *layer.mips[i - 1]) << "level " << i;
         }
     }
 }
@@ -124,9 +124,9 @@ TEST_P(DdsFormats, a_written_file_reads_back_with_every_level) {
 TEST_P(DdsFormats, a_partial_mip_chain_and_no_chain_are_kept_as_they_are) {
     auto format = GetParam().format;
     auto some = read(writeDds(format, 32, 32, randomLevels(format, 32, 32, 3, 1)));
-    EXPECT_EQ(2u, some->layers().front().mipMaps.size());
+    EXPECT_EQ(2u, some->layers().front().mips.size());
     auto none = read(writeDds(format, 32, 32, randomLevels(format, 32, 32, 1, 1)));
-    EXPECT_TRUE(none->layers().front().mipMaps.empty());
+    EXPECT_TRUE(none->layers().front().mips.empty());
 }
 
 TEST_P(DdsFormats, every_truncation_is_rejected_cleanly) {
@@ -169,12 +169,12 @@ TEST(DdsReader, bc7_is_decoded_to_rgba8_when_the_gpu_lacks_it) {
     auto texture = read(file, false);
     EXPECT_EQ(PixelFormat::RGBA8, texture->pixelFormat());
     const auto &layer = texture->layers().front();
-    ASSERT_EQ(static_cast<size_t>(fullMipCount(20, 12) - 1), layer.mipMaps.size());
+    ASSERT_EQ(static_cast<size_t>(fullMipCount(20, 12) - 1), layer.mips.size());
     EXPECT_EQ(20u * 12u * 4u, layer.pixels->size());
     auto expected = decodeBlockCompressed(PixelFormat::BC7, 20, 12, reinterpret_cast<const uint8_t *>(levels[0].data()), levels[0].size());
     EXPECT_TRUE(std::equal(expected.begin(), expected.end(), reinterpret_cast<const uint8_t *>(layer.pixels->data())));
-    EXPECT_EQ(10u * 6u * 4u, layer.mipMaps[0]->size());
-    EXPECT_EQ(4u, layer.mipMaps.back()->size());
+    EXPECT_EQ(10u * 6u * 4u, layer.mips[0]->size());
+    EXPECT_EQ(4u, layer.mips.back()->size());
 }
 
 TEST(DdsReader, legacy_fourcc_headers_are_understood) {
@@ -183,7 +183,7 @@ TEST(DdsReader, legacy_fourcc_headers_are_understood) {
     EXPECT_EQ(PixelFormat::BC5, read(legacy("ATI2", 8, 8, 1, 64))->pixelFormat());
     EXPECT_EQ(PixelFormat::BC5, read(legacy("BC5U", 8, 8, 1, 64))->pixelFormat());
     auto chain = read(legacy("DXT1", 8, 8, 4, 32 + 8 + 8 + 8));
-    EXPECT_EQ(3u, chain->layers().front().mipMaps.size());
+    EXPECT_EQ(3u, chain->layers().front().mips.size());
 }
 
 TEST(DdsReader, data_past_the_last_level_is_ignored) {

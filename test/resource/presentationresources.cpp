@@ -22,6 +22,7 @@
 
 #include <gtest/gtest.h>
 
+#include "reone/resource/container/memory.h"
 #include "reone/resource/presentationresources.h"
 #include "reone/resource/replacementresources.h"
 #include "reone/resource/replacements.h"
@@ -31,28 +32,14 @@ using namespace reone::resource;
 
 namespace {
 
-class MemoryContainer : public IResourceContainer {
+// Upstream's Resources::add takes a MemoryResourceContainer; this one adds a
+// chained add for the tests.
+class MemoryContainer : public MemoryResourceContainer {
 public:
     MemoryContainer &add(const std::string &resRef, ResType type, const std::string &value) {
-        ResourceId id(resRef, type);
-        _data[id] = ByteBuffer(value.begin(), value.end());
-        _ids.insert(id);
+        MemoryResourceContainer::add(ResourceId(resRef, type), ByteBuffer(value.begin(), value.end()));
         return *this;
     }
-
-    std::optional<ByteBuffer> findResourceData(const ResourceId &id) override {
-        auto it = _data.find(id);
-        if (it == _data.end()) {
-            return std::nullopt;
-        }
-        return it->second;
-    }
-
-    const std::unordered_set<ResourceId> &resourceIds() const override { return _ids; }
-
-private:
-    std::unordered_map<ResourceId, ByteBuffer> _data;
-    std::unordered_set<ResourceId> _ids;
 };
 
 std::unique_ptr<IResourceContainer> filtered(std::unique_ptr<MemoryContainer> inner,
@@ -90,21 +77,21 @@ protected:
             .add("equip_p", ResType::Gui, "k2key:equip_p")
             .add("baseitems", ResType::TwoDA, "k2key:baseitems")
             .add("keyonly", ResType::Tpc, "k2key:keyonly");
-        set->add(filtered(std::move(key), {ResType::Gui}), ResourceOwner::Global, ResourceSourceBucket::KeyBif);
+        set->addContainer(filtered(std::move(key), {ResType::Gui}), ResourceSourceForm::Memory, {}, ResourceOwner::Global, ResourceSourceBucket::KeyBif);
 
         auto pack = std::make_unique<MemoryContainer>();
         pack->add("lbl_mibox00", ResType::Tpc, "k2pack:lbl_mibox00")
             .add("i_swtchwpn1_p", ResType::Tpc, "k2pack:i_swtchwpn1_p")
             .add("uibit_brdr_man1p", ResType::Tpc, "k2pack:uibit_brdr_man1p")
             .add("iw_blstrpstl", ResType::Tpc, "k2pack:iw_blstrpstl");
-        set->add(filtered(std::move(pack)), ResourceOwner::Global, ResourceSourceBucket::EncapsulatedClass2);
+        set->addContainer(filtered(std::move(pack)), ResourceSourceForm::Memory, {}, ResourceOwner::Global, ResourceSourceBucket::EncapsulatedClass2);
 
         auto override = std::make_unique<MemoryContainer>();
         override->add("equip_p", ResType::Gui, "k2override:equip_p")
             .add("uibit_brdr_man1p", ResType::Tga, "k2override:uibit_brdr_man1p")
             .add("lbl_mibox00", ResType::Tpc, "k2override:lbl_mibox00")
             .add("appearance", ResType::TwoDA, "k2override:appearance");
-        set->add(filtered(std::move(override)), ResourceOwner::Global, ResourceSourceBucket::LooseDirectory);
+        set->addContainer(filtered(std::move(override)), ResourceSourceForm::Memory, {}, ResourceOwner::Global, ResourceSourceBucket::LooseDirectory);
 
         k2 = std::make_unique<LayeredPresentationResources>(std::move(set), k1);
     }
@@ -166,7 +153,7 @@ TEST_F(PresentationResourcesTest, replacements_apply_to_the_set) {
     auto set = std::make_unique<Resources>();
     auto pack = std::make_unique<MemoryContainer>();
     pack->add("lbl_mibox00", ResType::Tpc, "k2pack:lbl_mibox00");
-    set->add(filtered(std::move(pack)), ResourceOwner::Global, ResourceSourceBucket::EncapsulatedClass2);
+    set->addContainer(filtered(std::move(pack)), ResourceSourceForm::Memory, {}, ResourceOwner::Global, ResourceSourceBucket::EncapsulatedClass2);
     LayeredPresentationResources layered(
         std::make_unique<ReplacementResources>(std::move(set), replacements), k1);
     std::string value = "harness:lbl_mibox00";

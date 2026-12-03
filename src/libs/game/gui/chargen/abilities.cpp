@@ -41,7 +41,21 @@ namespace game {
 
 static constexpr int kStartingPoints = 30;
 static constexpr int kMinAbilityScore = 8;
-static constexpr int kMaxAbilityScore = 18;
+// The highest score a new character can buy. A level-up's point raises any
+// score.
+static constexpr int kMaxNewCharacterAbilityScore = 18;
+
+int abilityPlusCost(int abilityModifier, bool levelUp) {
+    return levelUp ? 1 : glm::clamp(abilityModifier, 1, 3);
+}
+
+bool abilityPlusShown(int score, int points, int cost, bool levelUp) {
+    return points >= cost && (levelUp || score < kMaxNewCharacterAbilityScore);
+}
+
+bool abilityMinusShown(int score, int startScore, bool levelUp) {
+    return score > (levelUp ? startScore : kMinAbilityScore);
+}
 
 static const std::unordered_map<std::string, Ability> g_abilityByAlias {
     {"STR", Ability::Strength},
@@ -59,8 +73,24 @@ static const std::unordered_map<Ability, int> g_descStrRefByAbility {
     {Ability::Wisdom, 225},
     {Ability::Charisma, 227}};
 
+/** The controls the panel shows in both titles. */
+static const std::unordered_set<std::string> kPanelControls {
+    "BTN_ACCEPT", "BTN_BACK", "BTN_RECOMMENDED", "STR_LBL", "STR_MINUS_BTN", "STR_PLUS_BTN",
+    "STR_POINTS_BTN", "DEX_LBL", "DEX_MINUS_BTN", "DEX_PLUS_BTN", "DEX_POINTS_BTN", "CON_LBL",
+    "CON_MINUS_BTN", "CON_PLUS_BTN", "CON_POINTS_BTN", "INT_LBL", "INT_MINUS_BTN", "INT_PLUS_BTN",
+    "INT_POINTS_BTN", "WIS_LBL", "WIS_MINUS_BTN", "WIS_PLUS_BTN", "WIS_POINTS_BTN", "CHA_LBL",
+    "CHA_MINUS_BTN", "CHA_PLUS_BTN", "CHA_POINTS_BTN", "COST_LBL", "COST_POINTS_LBL", "LB_DESC",
+    "MAIN_TITLE_LBL", "REMAINING_BOX_LBL", "REMAINING_SELECTIONS_LBL", "SELECTIONS_REMAINING_LBL", "SUB_TITLE_LBL"};
+/** The controls the panel also shows in KotOR. */
+static const std::unordered_set<std::string> kK1PanelControls {"DESC_LBL", "LBL_ABILITY_MOD", "LBL_MODIFIER"};
+/** The controls the panel also shows in TSL. */
+static const std::unordered_set<std::string> kTSLPanelControls {
+    "LBL_BAR1", "LBL_BAR2", "LBL_BAR3", "LBL_BAR4", "LBL_BONUS_STR", "LBL_BONUS_DEX",
+    "LBL_BONUS_CON", "LBL_BONUS_INT", "LBL_BONUS_WIS", "LBL_BONUS_CHA", "LBL_PORTRAIT"};
+
 void CharGenAbilities::onGUILoaded() {
     bindControls();
+    showOnlyNamedControls(kPanelControls, _game.isTSL() ? kTSLPanelControls : kK1PanelControls);
 
     styleChargenTitles(isTSL(), *_controls.SELECTIONS_REMAINING_LBL, *_controls.LB_DESC);
     _controls.LB_DESC->setProtoMatchContent(true);
@@ -91,26 +121,26 @@ void CharGenAbilities::onGUILoaded() {
         _charGen.openSteps();
     });
     _controls.BTN_RECOMMENDED->setOnClick([this]() {
-        applyRecommended();
+        recommend();
     });
 
     _controls.STR_LBL->setOnSelectionChanged([this](bool selected) {
-        onAbilityLabelSelectionChanged(Ability::Strength, selected);
+        onAbilityLabelSelectionChanged(Ability::Strength, *_controls.STR_LBL, *_controls.STR_POINTS_BTN, selected);
     });
     _controls.DEX_LBL->setOnSelectionChanged([this](bool selected) {
-        onAbilityLabelSelectionChanged(Ability::Dexterity, selected);
+        onAbilityLabelSelectionChanged(Ability::Dexterity, *_controls.DEX_LBL, *_controls.DEX_POINTS_BTN, selected);
     });
     _controls.CON_LBL->setOnSelectionChanged([this](bool selected) {
-        onAbilityLabelSelectionChanged(Ability::Constitution, selected);
+        onAbilityLabelSelectionChanged(Ability::Constitution, *_controls.CON_LBL, *_controls.CON_POINTS_BTN, selected);
     });
     _controls.INT_LBL->setOnSelectionChanged([this](bool selected) {
-        onAbilityLabelSelectionChanged(Ability::Intelligence, selected);
+        onAbilityLabelSelectionChanged(Ability::Intelligence, *_controls.INT_LBL, *_controls.INT_POINTS_BTN, selected);
     });
     _controls.WIS_LBL->setOnSelectionChanged([this](bool selected) {
-        onAbilityLabelSelectionChanged(Ability::Wisdom, selected);
+        onAbilityLabelSelectionChanged(Ability::Wisdom, *_controls.WIS_LBL, *_controls.WIS_POINTS_BTN, selected);
     });
     _controls.CHA_LBL->setOnSelectionChanged([this](bool selected) {
-        onAbilityLabelSelectionChanged(Ability::Charisma, selected);
+        onAbilityLabelSelectionChanged(Ability::Charisma, *_controls.CHA_LBL, *_controls.CHA_POINTS_BTN, selected);
     });
 
     _controls.STR_MINUS_BTN->setOnClick([this]() {
@@ -162,36 +192,10 @@ bool CharGenAbilities::accept() {
     return true;
 }
 
-void CharGenAbilities::applyRecommended() {
-    ClassType classType = _charGen.character().attributes.getEffectiveClass();
-    std::shared_ptr<CreatureClass> clazz(_services.game.classes.get(classType));
-    if (!clazz) {
-        return;
-    }
-    if (_charGen.type() != CharacterGeneration::Type::LevelUp) {
-        _attributes = clazz->defaultAttributes();
-        _points = 0;
-        refreshControls();
-        return;
-    }
-    // A level-up has one point: it goes to the ability the class's
-    // recommended spread favours most.
-    _attributes = _charGen.character().attributes;
-    const CreatureAttributes &recommended = clazz->defaultAttributes();
-    Ability best = Ability::Strength;
-    for (Ability ability : {Ability::Strength, Ability::Dexterity, Ability::Constitution,
-                            Ability::Intelligence, Ability::Wisdom, Ability::Charisma}) {
-        if (recommended.getAbilityScore(ability) > recommended.getAbilityScore(best)) {
-            best = ability;
-        }
-    }
-    _attributes.setAbilityScore(best, _attributes.getAbilityScore(best) + 1);
-    _points = 0;
-    refreshControls();
-}
-
 void CharGenAbilities::reset(bool newGame) {
+    _newGame = newGame;
     _attributes = _charGen.character().attributes;
+    _levelUp = !newGame;
     _points = newGame ? kStartingPoints : 1;
 
     if (newGame) {
@@ -202,7 +206,33 @@ void CharGenAbilities::reset(bool newGame) {
         _attributes.setAbilityScore(Ability::Wisdom, kMinAbilityScore);
         _attributes.setAbilityScore(Ability::Charisma, kMinAbilityScore);
     }
+    _startAttributes = _attributes;
+    _startPoints = _points;
 
+    refreshControls();
+}
+
+void CharGenAbilities::recommend() {
+    ClassType classType = _charGen.character().attributes.getEffectiveClass();
+    std::shared_ptr<CreatureClass> clazz(_services.game.classes.get(classType));
+    if (!clazz) {
+        return;
+    }
+    if (_newGame) {
+        _attributes = clazz->defaultAttributes();
+        _points = 0;
+    } else {
+        // A level-up's point goes to the class's primary ability, from the
+        // scores the screen opened with, at the plus button's cost.
+        _attributes = _startAttributes;
+        _points = _startPoints;
+        if (const auto primary = clazz->primaryAbility()) {
+            while (_points >= getPointCost(*primary)) {
+                _points -= getPointCost(*primary);
+                _attributes.setAbilityScore(*primary, _attributes.getAbilityScore(*primary) + 1);
+            }
+        }
+    }
     refreshControls();
 }
 
@@ -220,23 +250,22 @@ void CharGenAbilities::refreshControls() {
     _controls.WIS_POINTS_BTN->setTextMessage(std::to_string(_attributes.wisdom()));
     _controls.CHA_POINTS_BTN->setTextMessage(std::to_string(_attributes.charisma()));
 
-    _controls.STR_MINUS_BTN->setVisible(_attributes.strength() > kMinAbilityScore);
-    _controls.DEX_MINUS_BTN->setVisible(_attributes.dexterity() > kMinAbilityScore);
-    _controls.CON_MINUS_BTN->setVisible(_attributes.constitution() > kMinAbilityScore);
-    _controls.INT_MINUS_BTN->setVisible(_attributes.intelligence() > kMinAbilityScore);
-    _controls.WIS_MINUS_BTN->setVisible(_attributes.wisdom() > kMinAbilityScore);
-    _controls.CHA_MINUS_BTN->setVisible(_attributes.charisma() > kMinAbilityScore);
-
-    _controls.STR_PLUS_BTN->setVisible(_points >= getPointCost(Ability::Strength) && _attributes.strength() < kMaxAbilityScore);
-    _controls.DEX_PLUS_BTN->setVisible(_points >= getPointCost(Ability::Dexterity) && _attributes.dexterity() < kMaxAbilityScore);
-    _controls.CON_PLUS_BTN->setVisible(_points >= getPointCost(Ability::Constitution) && _attributes.constitution() < kMaxAbilityScore);
-    _controls.INT_PLUS_BTN->setVisible(_points >= getPointCost(Ability::Intelligence) && _attributes.intelligence() < kMaxAbilityScore);
-    _controls.WIS_PLUS_BTN->setVisible(_points >= getPointCost(Ability::Wisdom) && _attributes.wisdom() < kMaxAbilityScore);
-    _controls.CHA_PLUS_BTN->setVisible(_points >= getPointCost(Ability::Charisma) && _attributes.charisma() < kMaxAbilityScore);
+    _controls.STR_MINUS_BTN->setVisible(abilityMinusShown(_attributes.strength(), _startAttributes.strength(), _levelUp));
+    _controls.DEX_MINUS_BTN->setVisible(abilityMinusShown(_attributes.dexterity(), _startAttributes.dexterity(), _levelUp));
+    _controls.CON_MINUS_BTN->setVisible(abilityMinusShown(_attributes.constitution(), _startAttributes.constitution(), _levelUp));
+    _controls.INT_MINUS_BTN->setVisible(abilityMinusShown(_attributes.intelligence(), _startAttributes.intelligence(), _levelUp));
+    _controls.WIS_MINUS_BTN->setVisible(abilityMinusShown(_attributes.wisdom(), _startAttributes.wisdom(), _levelUp));
+    _controls.CHA_MINUS_BTN->setVisible(abilityMinusShown(_attributes.charisma(), _startAttributes.charisma(), _levelUp));
+    _controls.STR_PLUS_BTN->setVisible(abilityPlusShown(_attributes.strength(), _points, getPointCost(Ability::Strength), _levelUp));
+    _controls.DEX_PLUS_BTN->setVisible(abilityPlusShown(_attributes.dexterity(), _points, getPointCost(Ability::Dexterity), _levelUp));
+    _controls.CON_PLUS_BTN->setVisible(abilityPlusShown(_attributes.constitution(), _points, getPointCost(Ability::Constitution), _levelUp));
+    _controls.INT_PLUS_BTN->setVisible(abilityPlusShown(_attributes.intelligence(), _points, getPointCost(Ability::Intelligence), _levelUp));
+    _controls.WIS_PLUS_BTN->setVisible(abilityPlusShown(_attributes.wisdom(), _points, getPointCost(Ability::Wisdom), _levelUp));
+    _controls.CHA_PLUS_BTN->setVisible(abilityPlusShown(_attributes.charisma(), _points, getPointCost(Ability::Charisma), _levelUp));
 }
 
 int CharGenAbilities::getPointCost(Ability ability) const {
-    return glm::clamp(_attributes.getAbilityModifier(ability), 1, 3);
+    return abilityPlusCost(_attributes.getAbilityModifier(ability), _levelUp);
 }
 
 static Ability getAbilityByAlias(const std::string &alias) {
@@ -251,7 +280,10 @@ void CharGenAbilities::updateCharacter() {
     _charGen.setCharacter(std::move(character));
 }
 
-void CharGenAbilities::onAbilityLabelSelectionChanged(Ability ability, bool selected) {
+void CharGenAbilities::onAbilityLabelSelectionChanged(Ability ability, Label &label, Button &points, bool selected) {
+    // The hovered row's name and points pulse.
+    label.setTextPulsing(selected);
+    points.setTextPulsing(selected);
     if (!selected)
         return;
 
@@ -268,6 +300,35 @@ void CharGenAbilities::onMinusButtonClick(Ability ability) {
     _attributes.setAbilityScore(ability, _attributes.getAbilityScore(ability) - 1);
     _points += getPointCost(ability);
     refreshControls();
+}
+
+bool CharGenAbilities::addPoint(Ability ability) {
+    std::shared_ptr<gui::Button> plus;
+    switch (ability) {
+    case Ability::Strength:
+        plus = _controls.STR_PLUS_BTN;
+        break;
+    case Ability::Dexterity:
+        plus = _controls.DEX_PLUS_BTN;
+        break;
+    case Ability::Constitution:
+        plus = _controls.CON_PLUS_BTN;
+        break;
+    case Ability::Intelligence:
+        plus = _controls.INT_PLUS_BTN;
+        break;
+    case Ability::Wisdom:
+        plus = _controls.WIS_PLUS_BTN;
+        break;
+    case Ability::Charisma:
+        plus = _controls.CHA_PLUS_BTN;
+        break;
+    }
+    if (!plus || !plus->isVisible()) {
+        return false;
+    }
+    onPlusButtonClick(ability);
+    return true;
 }
 
 void CharGenAbilities::onPlusButtonClick(Ability ability) {

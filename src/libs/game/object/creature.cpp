@@ -15,57 +15,68 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-#include "reone/system/portablemath.h"
-#include "reone/game/creaturestates.h"
+#include "reone/game/k1regen.h"
 #include "reone/game/object/creature.h"
-
-#include "reone/game/d20/forms.h"
-#include "reone/game/d20/k2feats.h"
-#include "reone/game/d20/prestige.h"
-#include "reone/resource/k2merge.h"
-#include "reone/game/hitvisuals.h"
-
-#include "reone/game/companionbrain.h"
-#include "reone/game/coopcontrol_policy.h"
-#include "reone/game/coopsession.h"
-
-#include "reone/game/d20/skills.h"
-#include "reone/game/stealth.h"
-#include "reone/game/visualeffects.h"
 
 #include <algorithm>
 #include <array>
-#include <set>
+#include <cmath>
+#include <limits>
+#include <unordered_set>
+#include <utility>
+#include <vector>
+
+#include <glm/gtx/quaternion.hpp>
 
 #include "reone/audio/di/services.h"
 #include "reone/audio/mixer.h"
 #include "reone/game/action.h"
-#include "reone/game/action/followleader.h"
-#include "reone/game/action/castspellatobject.h"
 #include "reone/game/action/attackobject.h"
+#include "reone/game/action/castspellatlocation.h"
+#include "reone/game/action/castspellatobject.h"
+#include "reone/game/action/followleader.h"
+#include "reone/game/action/changefacing.h"
+#include "reone/game/action/drive.h"
+#include "reone/game/action/movetoobject.h"
+#include "reone/game/action/movetopoint.h"
+#include "reone/game/action/switchweapons.h"
+#include "reone/game/action/unlockobject.h"
 #include "reone/game/action/usefeat.h"
+#include "reone/game/action/useskill.h"
+#include "reone/game/animations.h"
 #include "reone/game/animationutil.h"
 #include "reone/game/attack.h"
+#include "reone/game/combat.h"
+#include "reone/game/combatfeedback.h"
+#include "reone/game/combattables.h"
+#include "reone/game/contextaction.h"
+#include "reone/game/companionbrain.h"
+#include "reone/game/coopcontrol_policy.h"
+#include "reone/game/coopsession.h"
+#include "reone/game/creaturespeeds.h"
+#include "reone/game/d20/class.h"
 #include "reone/game/d20/classes.h"
+#include "reone/game/d20/feats.h"
+#include "reone/game/d20/forms.h"
+#include "reone/resource/k2merge.h"
+#include "reone/game/d20/races.h"
+#include "reone/game/d20/skills.h"
+#include "reone/game/d20/spell.h"
+#include "reone/game/d20/spells.h"
 #include "reone/game/debug.h"
 #include "reone/game/di/services.h"
-#include "reone/game/equipmentrules.h"
-#include "reone/game/experience.h"
-#include "reone/game/effect/acdecrease.h"
-#include "reone/game/effect/blasterdeflectiondecrease.h"
-#include "reone/game/effect/blasterdeflectionincrease.h"
-#include "reone/game/effect/factionmodifier.h"
-#include "reone/game/effect/forcebody.h"
-#include "reone/game/effect/forceresistancedecrease.h"
-#include "reone/game/effect/forceresistanceincrease.h"
-#include "reone/game/effect/fpregenmodifier.h"
-#include "reone/game/effect/vpregenmodifier.h"
-#include "reone/game/effect/acincrease.h"
+#include "reone/game/difficultyoptions.h"
 #include "reone/game/effect/abilitydecrease.h"
 #include "reone/game/effect/abilityincrease.h"
+#include "reone/game/effect/acdecrease.h"
+#include "reone/game/effect/acincrease.h"
 #include "reone/game/effect/attackdecrease.h"
 #include "reone/game/effect/attackincrease.h"
+#include "reone/game/effect/blasterdeflectiondecrease.h"
+#include "reone/game/effect/blasterdeflectionincrease.h"
 #include "reone/game/effect/bonusfeat.h"
+#include "reone/game/effect/creaturestate.h"
+#include "reone/game/effect/knockdown.h"
 #include "reone/game/effect/damage.h"
 #include "reone/game/effect/damagedecrease.h"
 #include "reone/game/effect/damageimmunitydecrease.h"
@@ -73,34 +84,45 @@
 #include "reone/game/effect/damageincrease.h"
 #include "reone/game/effect/damagereduction.h"
 #include "reone/game/effect/damageresistance.h"
+#include "reone/game/effect/damageshield.h"
+#include "reone/game/effect/death.h"
+#include "reone/game/effect/disguise.h"
+#include "reone/game/effect/forceresistanceincrease.h"
+#include "reone/game/effect/forceshield.h"
 #include "reone/game/effect/immunity.h"
 #include "reone/game/effect/invisibility.h"
+#include "reone/game/effect/linkeffects.h"
+#include "reone/game/effect/purealignmentpowers.h"
+#include "reone/game/effect/regenerate.h"
 #include "reone/game/effect/savingthrowdecrease.h"
 #include "reone/game/effect/savingthrowincrease.h"
-#include "reone/game/effect/disguise.h"
-#include "reone/game/effect/linkeffects.h"
-#include "reone/game/effect/movementspeeddecrease.h"
-#include "reone/game/effect/movementspeedincrease.h"
 #include "reone/game/effect/skilldecrease.h"
 #include "reone/game/effect/skillincrease.h"
 #include "reone/game/effect/source.h"
-#include "reone/game/effect/temporaryforcepoints.h"
 #include "reone/game/effect/trueseeing.h"
-#include "reone/game/d20/forcepoints.h"
-#include "reone/game/d20/spell.h"
-#include "reone/game/d20/classes.h"
-#include "reone/game/combatsounds.h"
+#include "reone/game/effect/visual.h"
+#include "reone/game/equipmentrules.h"
+#include "reone/game/hitvisuals.h"
 #include "reone/game/footstepsounds.h"
+#include "reone/game/forcerules.h"
 #include "reone/game/game.h"
 #include "reone/game/object/area.h"
+#include "reone/game/object/areaofeffect.h"
+#include "reone/game/object/door.h"
 #include "reone/game/object/encounter.h"
 #include "reone/game/object/module.h"
+#include "reone/game/object/placeable.h"
+#include "reone/game/object/trigger.h"
 #include "reone/game/party.h"
-#include "reone/game/reputes.h"
+#include "reone/game/physicalcombatrules.h"
 #include "reone/game/portraits.h"
+#include "reone/game/projectiles.h"
+#include "reone/game/reputes.h"
 #include "reone/game/script/runner.h"
 #include "reone/game/surfaces.h"
+#include "reone/game/talent.h"
 #include "reone/game/twodautil.h"
+#include "reone/game/visualeffects.h"
 #include "reone/graphics/animation.h"
 #include "reone/graphics/context.h"
 #include "reone/graphics/di/services.h"
@@ -110,6 +132,7 @@
 #include "reone/resource/exception/notfound.h"
 #include "reone/resource/gff.h"
 #include "reone/resource/provider/2das.h"
+#include "reone/resource/provider/audioclips.h"
 #include "reone/resource/provider/gffs.h"
 #include "reone/resource/provider/models.h"
 #include "reone/resource/provider/soundsets.h"
@@ -127,6 +150,8 @@
 #include "reone/system/logutil.h"
 #include "reone/system/randomutil.h"
 #include "reone/system/timer.h"
+
+#include "../action/commonactions.h"
 
 using namespace reone::audio;
 using namespace reone::graphics;
@@ -147,39 +172,540 @@ static coopcontrol::CreatureFacts controlFacts(const Creature &creature) {
     return coopcontrol::observe(creature.game(), creature);
 }
 
-// ClassList/KnownList0 SpellFlags: the power is ready for use.
-static constexpr uint8_t kKnownSpellReady = 0x1;
+// Auto-combat asks the AI again after this long with nothing queued.
+static constexpr float kAutoCombatRetry = 3.0f;
+// A co-op guest's character asks again sooner: a try that found no target (a
+// hostile that only just appeared) is not left standing for a whole round.
+// Once a second, about the next round boundary of the fight around it, so the
+// round script does not run every tick either.
+static constexpr float kGuestAutoCombatRetry = 1.0f;
+// The party follow between heartbeats (see setFollowingLeader).
+static constexpr float kIdleFollowCheckInterval = 0.2f;
+// A follower that arrived goes after the leader again, without waiting for
+// its heartbeat to re-issue the follow, once the leader is this far.
+// MERGE-NOTE: was FollowLeaderAction::kResumeDistance (ours); upstream's
+// followleader.h has no such constant, so it lives here now.
+static constexpr float kIdleFollowResumeDistance = 4.0f;
+// Co-op idle engage: a client's character joins a fight it stands in.
+static constexpr float kIdleEngageDelay = 1.0f;
+static constexpr float kIdleEngageRange = 15.0f;
+
+namespace {
+
+// The vitality a resurrection restores: a creature still above zero keeps
+// its own. In TSL the percentage of the maximum is restored, one point when
+// that share is less than a whole point; KotOR restores one point.
+constexpr int getResurrectionHitPoints(bool tsl, int current, int maximum, int percentage) {
+    if (current > 0) {
+        return current;
+    }
+    if (!tsl || percentage <= 0) {
+        return 1;
+    }
+    const int product = maximum * percentage;
+    return product <= -100 || product >= 100 ? product / 100 : 1;
+}
+
+// A death cast by a spell checks death immunity when it is magical.
+constexpr bool shouldCheckDeathImmunity(uint32_t spellId, EffectCategory category) {
+    return spellId != UINT32_MAX && category == EffectCategory::Magical;
+}
+
+inline bool isEffectPreservedOnDeath(const EffectInstance &record,
+                                     const std::vector<int> &keptTypes, bool tsl) {
+    if (record.durationType() == DurationType::Innate ||
+        record.durationType() == DurationType::Equipped)
+        return true;
+    const int scriptType = record.scriptEffectType(tsl);
+    for (int kept : keptTypes) {
+        if (kept == scriptType) {
+            return true;
+        }
+        if (kept == static_cast<int>(EffectType::Beam) && record.serializedType == SavedEffectTypes::visualEffect &&
+            isBeamVisual(tsl, record.integerParameter(0)))
+            return true;
+    }
+    return false;
+}
+
+// Advance the live-array index even after removing the current entry.
+// Do not restart the scan or consume the shifted entry at the same index.
+template <class Collection, class RemovePackage>
+void removeResurrectionEffects(Collection &effects, RemovePackage removePackage) {
+    for (std::size_t index = 0; index < effects.size(); ++index) {
+        const auto &record = effects[index];
+        if (record.serializedType > SavedEffectTypes::hitPointChangeWhenDying) {
+            break;
+        }
+        if (record.serializedType == SavedEffectTypes::hitPointChangeWhenDying && record.durationType() == DurationType::Temporary) {
+            removePackage(record.id);
+        }
+    }
+}
+
+// The gameeffects.2da row an effect-immunity query of a saved effect type
+// reads; a state effect picks its row by its state. Mind Trick and Droid
+// Scramble are K2's states, so their rows follow K2's rules (k2Rules():
+// TSL, or K1 with k2_content_in_k1).
+constexpr std::optional<int> getEffectImmunityRow(bool k2Rules, int type, int state = 0) {
+    switch (type) {
+    case SavedEffectTypes::setState:
+        switch (static_cast<CreatureState>(state)) {
+        case CreatureState::Confusion:
+            return 22;
+        case CreatureState::Fear:
+            return 24;
+        case CreatureState::DroidStun:
+            return 21;
+        case CreatureState::Stun:
+            return 19;
+        case CreatureState::Paralysis:
+            return 18;
+        case CreatureState::Sleep:
+            return 23;
+        case CreatureState::Choke:
+            return 15;
+        case CreatureState::Horrified:
+            return 13;
+        case CreatureState::MindTrick:
+            return k2Rules ? std::optional<int>(26) : std::nullopt;
+        case CreatureState::DroidScramble:
+            return k2Rules ? std::optional<int>(25) : std::nullopt;
+        default:
+            return std::nullopt;
+        }
+    case SavedEffectTypes::attackDecrease:
+        return 4;
+    case SavedEffectTypes::damageDecrease:
+        return 5;
+    case SavedEffectTypes::damageImmunityDecrease:
+        return 6;
+    case SavedEffectTypes::entangle:
+        return 1;
+    case SavedEffectTypes::death:
+        return 20;
+    case SavedEffectTypes::savingThrowDecrease:
+        return 9;
+    case SavedEffectTypes::movementSpeedDecrease:
+        return 8;
+    case SavedEffectTypes::forceResistanceDecrease:
+        return 10;
+    case SavedEffectTypes::poison:
+        return 2;
+    case SavedEffectTypes::abilityDecrease:
+        return 3;
+    case SavedEffectTypes::acDecrease:
+        return 7;
+    case SavedEffectTypes::skillDecrease:
+        return 11;
+    case SavedEffectTypes::blasterDeflectionDecrease:
+        return 12;
+    case SavedEffectTypes::horrified:
+        return 13;
+    case SavedEffectTypes::damageForcePoints:
+        return 14;
+    case SavedEffectTypes::choke:
+        return 15;
+    case SavedEffectTypes::psychicStatic:
+        return 16;
+    case SavedEffectTypes::lightsaberThrow:
+        return 17;
+    // A Force push has no row of its own; its child effects are queried instead.
+    default:
+        return std::nullopt;
+    }
+}
+
+// Stun, paralysis and sleep hold a creature where it stands.
+bool isImmobilizingState(CreatureState state) {
+    return state == CreatureState::Stun || state == CreatureState::Paralysis || state == CreatureState::Sleep;
+}
+
+using OptionalCreature = std::optional<std::reference_wrapper<const Creature>>;
+using OptionalItem = std::optional<std::reference_wrapper<const Item>>;
+using OptionalObject = std::optional<std::reference_wrapper<const Object>>;
+
+// Whether the weapon of an attack, if any, is this very item.
+bool isAttackWeapon(const std::shared_ptr<Item> &weapon, const Item &item) {
+    return weapon.get() == &item;
+}
+
+struct DeathExperience {
+    int row {-1};
+    int column {-1};
+    float amount {0.0f};
+    int awarded {0};  // ceilf: party award and world floaty
+    int reported {0}; // truncate: death feedback packet
+};
+
+inline int getDeathExperienceRow(
+    const ICombatTables &tables, std::uint32_t experience, bool tsl) {
+    const int top = tsl ? 50 : 20;
+    for (int row = top; row >= 0; --row) {
+        if (experience >= tables.experienceThreshold(row)) {
+            return tsl ? std::min(row, 30) : row;
+        }
+    }
+    return -1;
+}
+
+inline int getDeathExperienceColumn(bool tsl, float challengeRating,
+                                    bool autoBalance, int spawnLevel, int challengeModifier) {
+    int challenge = static_cast<int>(challengeRating);
+    if (tsl && autoBalance) {
+        int level = spawnLevel;
+        if (!level) {
+            level = 1;
+        }
+        challenge = std::max(0, level + challengeModifier);
+    }
+    if (tsl && challenge > 30) {
+        return 31;
+    }
+    return challenge + 1;
+}
+
+// The kill's share is the npc.2da general share row; each companion adds the
+// bonus row's share.
+inline DeathExperience resolveDeathExperience(
+    const ICombatTables &tables, const Party &party, int row, int column, bool tsl, int companionCount) {
+    DeathExperience result;
+    result.row = row;
+    result.column = column;
+    const float base = tables.killExperience(row, column);
+    const float percent = party.percentXPFraction(tsl ? 13 : 9);
+    result.amount = (percent / 100.0f) * base;
+    const int bonus = party.percentXP(tsl ? 14 : 10);
+    if (bonus > 0) {
+        const float perCompanion = static_cast<float>(bonus) / 100.0f;
+        const float factor = static_cast<float>(companionCount) * perCompanion + 1.0f;
+        result.amount *= factor;
+    }
+    result.awarded = static_cast<int>(std::ceil(result.amount));
+    result.reported = static_cast<int>(result.amount);
+    return result;
+}
+
+inline int calculateSpellLevel(int classLevels, bool autoBalance, int spawnLevel,
+                               int globalPlayerLevel, float multiplier) {
+    if (autoBalance) {
+        int level = spawnLevel == 0 ? globalPlayerLevel : spawnLevel;
+        if (level <= 0) {
+            level = 1;
+        }
+        classLevels += static_cast<int>(static_cast<float>(level) * multiplier) - 1;
+        if (classLevels < 0) {
+            classLevels = 1;
+        }
+    }
+    return classLevels;
+}
+
+inline int calculateSpellSaveDC(bool tsl, int spell, int level,
+                                int wisdom, int charisma,
+                                bool sense, bool advanced, bool mastery) {
+    // The Force Scream powers of TSL start from a higher base.
+    const bool scream = tsl && spell >= static_cast<int>(SpellType::ForceScream) &&
+                        spell <= static_cast<int>(SpellType::MasterForceScream);
+    int base = scream ? 10 : 5;
+    int focus = mastery ? 4 : advanced ? (tsl ? 3 : 2)
+                          : sense      ? (tsl ? 2 : 1)
+                                       : 0;
+    return level + wisdom + charisma + base + focus;
+}
+
+template <class Roll>
+int rollDamageShieldDice(const DamageCost &cost, Roll roll) {
+    int result = 0;
+    for (int index = 0; index < cost.numDice; ++index) {
+        result += roll(1, cost.die);
+    }
+    return result;
+}
+// The loop a footstep type plays in place of steps; empty for a type that steps.
+static std::string rollingFootstepSound(const FootstepTypeSounds &sounds) {
+    auto rolling = sounds.cells.find("rolling");
+    return rolling != sounds.cells.end() ? rolling->second : std::string();
+}
+
+// The sound set entry a creature falling onto a surface material sounds
+// from; none for a surface with no fall sound.
+inline std::string Creature::AppearanceSoundSet::*fallSound(int material) {
+    switch (material) {
+    case 1:  // Dirt
+    case 3:  // Grass
+    case 14: // Leaves
+        return &Creature::AppearanceSoundSet::fallDirt;
+    case 4:  // Stone
+    case 5:  // Wood
+    case 9:  // Carpet
+    case 15: // Lava
+        return &Creature::AppearanceSoundSet::fallHard;
+    case 6:  // Water
+    case 11: // Puddles
+    case 12: // Swamp
+    case 13: // Mud
+        return &Creature::AppearanceSoundSet::fallWater;
+    case 10: // Metal
+        return &Creature::AppearanceSoundSet::fallMetal;
+    default:
+        return nullptr;
+    }
+}
+
+} // namespace
+
+// A heartbeat comes every three to a little over four seconds.
+static constexpr int kMinHeartbeatIntervalMilliseconds = 3000;
+static constexpr int kMaxHeartbeatIntervalMilliseconds = 4199;
 
 static constexpr int kStrRefRemains = 38151;
-static constexpr int kMaximumDodgeBonus = 10;
-static constexpr int kMaximumSavingThrowModifier = 20;
+static constexpr uint64_t kSwitchWeaponsCooldownMicros = 1000000;
+static constexpr float kItemUseCooldown = 3.0f;
+static constexpr float kRangedEnemySearchRange = 20.0f;
+// A choreographed exchange is fought from 1.4 metres in TSL; in KotOR from
+// the two creature personal spaces with half a metre and a fifth of a metre
+// more.
+static constexpr float kChoreographedAttackRange = 1.4f;
+static constexpr float kChoreographedAttackLead = 0.5f;
+static constexpr float kChoreographedAttackTail = 0.2f;
+// Use ranges: a creature in TSL; the spacing added to the two creature
+// personal spaces in KotOR; beyond the personal space for a trigger and for a
+// door or placeable; a precise use; a door while a door saber is queued in
+// TSL; the extra reach of a corpse.
+static constexpr float kCreatureUseRange = 1.4f;
+static constexpr float kCreatureUseSpacing = 0.3f;
+static constexpr float kTriggerUseSpacing = 0.5f;
+static constexpr float kObjectUseSpacing = 0.75f;
+static constexpr float kPreciseUseRange = 0.1f;
+static constexpr float kDoorSaberUseRange = 1.0f;
+static constexpr float kCorpseUseSpacing = 5.0f;
+// A use range is met a tenth of a metre beyond it, along a line at eye height.
+static constexpr float kUseRangeAllowance = 0.1f;
+// A walk that ends in a clear line also needs no wall of a door or placeable
+// within the walker's personal space of that line, this far either side of
+// the walker's eye height.
+static constexpr float kClearLineWallBand = 0.01f;
+// The height above the ground at which a walk tests its line to where it goes.
+static constexpr float kGroundLineHeight = 0.1f;
+// A walk to a use point keeps its point while the current one lies within a
+// millimetre of it.
+static constexpr float kUsePointTolerance = 0.001f;
+// The ground beside a placeable's use point that no path reaches is looked for
+// within two metres of it, in rings a quarter of a metre apart, sixteen
+// directions each, and walked to within a quarter of a metre.
+static constexpr float kUseBesideRadius = 2.0f;
+static constexpr float kUseBesideStep = 0.25f;
+static constexpr int kUseBesideDirections = 16;
+static constexpr float kUseBesideArrival = 0.25f;
+// Walking into other creatures: five blocked steps are planned round, the
+// sixth ends the walk.
+static constexpr int kMaxPathBumps = 5;
+static constexpr float kSameBlockerDistance2 = 1e-5f;
+// How far a walk's destination may move from where its path was planned to
+// before the walk plans again: a share of the distance left, never under a
+// floor. Tuning values. The share keeps a far target shuffling about from
+// costing a plan every frame, and the floor does the same for a near one.
+static constexpr float kReplanShareOfDistance = 0.4f;
+static constexpr float kReplanFloor = 2.0f;
+// A wall that stops a leg of a way round this near its start, squared, is
+// met at the start.
+static constexpr float kWayStartContact2 = 1e-6f;
+static constexpr int kStrRefCannotGetAround = 47859;
+static constexpr char kPathFailScript[] = "k_def_pathfail01";
+static constexpr float kPushAsideSpace = 0.1f;      // kept beyond both personal spaces by a creature pushed aside
+static constexpr float kPushAsideSpotRadius = 5.0f; // how far round its spot a pushed creature's place is looked for
+static constexpr float kPushBehindRadius = 4.0f;    // how far behind the pusher a creature that cannot step aside goes
+static constexpr float kPushAsideDoorBand = 0.1f;   // how far under its floor a pushed creature's way is kept clear of door walls
+// Below this run distance an appearance cannot move.
+static constexpr float kImmobileRunSpeed = 0.0001f;
+// The slowest run, as a share of the distance one loop of the run clip covers
+// in a second, that still shows the run clip.
+static constexpr float kRunClipMinimumPace = 0.37f;
+// A path walk slows over its last half second of travel, to no less than a
+// tenth of its speed, which it keeps for the last hundredth of that stretch.
+// It gains at most its full speed in a second; its clips gain twice as fast.
+// A run going at under half its speed shows the walk clip.
+static constexpr float kWalkBrakeTime = 0.5f;
+static constexpr float kWalkBrakeEndFraction = 0.01f;
+static constexpr float kMinimumWalkPace = 0.1f;
+static constexpr float kWalkPaceGain = 1.0f;
+static constexpr float kClipPaceGain = 2.0f;
+static constexpr float kRunClipMinimumWalkPace = 0.5f;
+// A walk given no more range than this goes onto its point: it ends on the
+// step that reaches the end of its path.
+static constexpr float kNoMoveRange = 0.001f;
+// How long a path walk is watched before judging whether it is getting
+// anywhere. Arbitrary, but it must span several frames at the highest frame
+// rate played and stay short enough for a blocked creature to react quickly.
+static constexpr float kProgressCheckInterval = 0.1f;
+// A path walk slower than this, in metres a second, is getting nowhere. One
+// centimetre per frame at 60 frames a second.
+static constexpr float kMinimumProgressSpeed = 0.6f;
+// Frames a walk may take no step before navigateTo reports it (3 s at 30 Hz).
+static constexpr int kRefusedStepsReported = 90;
+// Frames a walk along explicit points may take no step on ground or wall
+// refusals before it drops them and plans again (half a second at 30 Hz).
+static constexpr int kRefusedStepsReplanned = 15;
+// A walk that sets out within a tenth of a metre of its point steps onto it at
+// once, whatever its range.
+static constexpr float kArrivalSnapDistance2 = 0.01f;
+// Co-op fork: a walk whose own point is ground no step can stand on ends
+// where its step toward that point is refused, within this many metres of it
+// (squared).
+static constexpr float kUnstandablePointReach2 = 0.25f;
 static constexpr int kMaximumDamageEffectModifier = 36;
+static constexpr int kMaximumElementalDamageBonus = 108;
+static constexpr int kBaseDamageFlag = 0x4000;
 static constexpr int kAllSavingThrows = 0;
 static constexpr int kFortitudeSavingThrow = 1;
 static constexpr int kReflexSavingThrow = 2;
 static constexpr int kWillSavingThrow = 3;
-static constexpr int kSituationalAttackBonus = 10;
-// Auto-combat asks the AI again after this long with nothing queued.
-static constexpr float kAutoCombatRetry = 3.0f;
-static constexpr float kCloseRangeAttackDistance2 = 25.0f;
-static constexpr size_t kACBonusTypeCount = static_cast<size_t>(ACBonus::Deflection) + 1;
-static constexpr float kKeepPathDuration = 1000.0f;
-static constexpr float kPathPointTolerance = 0.5f;
+// The kinds of action a combat round takes.
+static constexpr int kAttackRoundAction = 1;
+static constexpr int kCastRoundAction = 9;
+static constexpr int kItemCastRoundAction = 10;
+// A Force push carries a creature at 25 metres a second; a leap covers its
+// ground distance in 0.33 seconds, however far it goes.
+static constexpr float kForcePushSpeed = 25.0f;
+static constexpr float kLeapDuration = 0.33f;
 
-static constexpr char kItemPropertyCostTable[] = "iprp_costtable";
+// Animation IDs of the poses, fidgets and turns a creature shows.
+static constexpr int kPauseAnimationId = 10000;
+static constexpr int kReadyAnimationId = 10001;
+// The second ready, which shows the ready as the first does.
+static constexpr int kSecondReadyAnimationId = 10148;
+// The one animation ID that names no clip shows nothing rather than the pause.
+static constexpr int kNoPauseFallbackAnimationId = 10098;
+static constexpr int kWalkAnimationId = 10002;
+static constexpr int kRunAnimationId = 10004;
+static constexpr int kStealthWalkAnimationId = 10133;
+static constexpr int kInjuredWalkAnimationId = 10093;
+static constexpr int kInjuredRunAnimationId = 10094;
+static constexpr int kWalkBackAnimationId = 10003;
+// Steps on wood may creak; footstep types with wings never do.
+static constexpr int kWoodSurfaceMaterial = 5;
+static constexpr int kWingsFootstepType = 6;
+static constexpr int kHugeWingsFootstepType = 7;
+static constexpr int kFloorCreakPercent = 5;
+static const std::string kFloorCreakResRef {"as_cv_florcreak"};
+// Clips of a creature the player steers that turns as it goes: in place,
+// walking or running, to the left or to the right.
+static constexpr int kTurnInPlaceLeftAnimationId = 10078;
+static constexpr int kTurnInPlaceRightAnimationId = 10079;
+static constexpr int kWalkTurnLeftAnimationId = 10084;
+static constexpr int kWalkTurnRightAnimationId = 10085;
+static constexpr int kRunTurnLeftAnimationId = 10086;
+static constexpr int kRunTurnRightAnimationId = 10087;
+static constexpr int kDeadAnimationId = 10006;
+static constexpr int kDead1AnimationId = 10008;
+static constexpr int kDead3AnimationId = 10156;
+static constexpr int kHeadTurnLeftAnimationId = 10053;
+static constexpr int kHeadTurnRightAnimationId = 10054;
+static constexpr int kPauseScratchHeadAnimationId = 10055;
+static constexpr int kPauseBoredAnimationId = 10056;
+static constexpr int kInjuredPauseAnimationId = 10092;
+static constexpr int kFidgetPauseAnimationId = 10147;
+static constexpr int kTurnLeftAnimationId = 367;
+static constexpr int kTurnRightAnimationId = 368;
+static constexpr int kForceResistedAnimationId = 10145;
+static constexpr int kWeaponFlourishAnimationId = 10158;
+static constexpr int kWeaponDrawAnimationId = 10246;
+static constexpr int kDamageFlinchAnimationId = 10302;
+static constexpr int kWeaponDrawMilliseconds = 1500;
+
+static std::string formatCombatAnimation(const std::string &format, CreatureWieldType wield, int variant) {
+    return str(boost::format(format) % static_cast<int>(wield) % variant);
+}
+
+static constexpr uint32_t kMoveToPointActionId = 1;
+static constexpr uint32_t kMoveToObjectActionId = 17;
+static constexpr uint32_t kFollowLeaderActionId = 61;
+
+static int rollDamageShieldContribution(ServicesView &services, int selector) {
+    if (selector <= 5) {
+        return selector;
+    }
+    return rollDamageShieldDice(services.game.combatTables.damageCost(selector),
+                                [](int low, int high) { return randomInt(low, high); });
+}
+
+static int getHighestOwnedFeatRank(
+    const Creature &creature,
+    FeatType firstRank,
+    int rankCount) {
+
+    int first = static_cast<int>(firstRank);
+    for (int rank = rankCount; rank >= 1; --rank) {
+        if (creature.hasEffectiveFeat(static_cast<FeatType>(first + rank - 1))) {
+            return rank;
+        }
+    }
+    return 0;
+}
+
+// Stealth
+static constexpr FeatType kStealthFeat = FeatType::PersonalCloakingShield;
+
+static constexpr int kStealthInCombatStrRef = 1452;
+static constexpr int kSkillUnusableStrRef = 1435;
+/** The message for a hostile skill refused against a friendly target: string 0 of the talk table. */
+static constexpr int kHostileSkillRefusedStrRef = 0;
+static constexpr int kCloakRemovalVisual = 8001;
+static constexpr char kStealthCue[] = "sdr_invisible";
+
+// Movement rates, in metres per second
+static constexpr float kMinimumWalkSpeed = 0.1f;
+static constexpr float kMinimumRunSpeed = 1.0f;
+
+// Seconds between a creature's end-of-round scripts in combat
+static constexpr float kEndRoundScriptInterval = 3.0f;
+
+// Perception and stealth detection
+static constexpr float kPerceptionRollInterval = 20.0f;
+static constexpr int kPlayerPerceptionRangeRow = 12;
+static constexpr int kCombatPerceptionRangeRow = 18;
+static constexpr int kAppearancePerceptionRange = 11;
+static constexpr int kStealthSpottedStrRef = 38023;
+static constexpr int kStealthObserverStrRef = 42123;
+static constexpr int kStealthHiderStrRef = 42122;
+static constexpr int kStealthStationaryStrRef = 42125;
+static constexpr int kStealthDistanceStrRef = 42126;
+static constexpr int kStealthFacingStrRef = 42127;
+static constexpr int kStealthRunningStrRef = 42128;
+static constexpr int kStealthCombatStrRef = 42129;
+
+static constexpr float kCloseRangeAttackDistance2 = 25.0f;
+
 static constexpr char kBonusCostTable[] = "iprp_bonuscost";
 static constexpr char kMeleeCostTable[] = "iprp_meleecost";
 static constexpr char kDecreaseCostTable[] = "iprp_neg5cost";
-static constexpr char kDamageCostTable[] = "iprp_damagecost";
 static constexpr char kResistanceCostTable[] = "iprp_resistcost";
 static constexpr char kReductionCostTable[] = "iprp_soakcost";
 static constexpr char kVulnerabilityCostTable[] = "iprp_damvulcost";
 static constexpr char kDamageTypeTable[] = "iprp_damagetype";
 static constexpr char kProtectionTable[] = "iprp_protection";
+/** A creature record's skill list holds the ranks of the eight skills. */
+static constexpr int kSkillListSize = 8;
+static constexpr int kImprovedForceResistanceCostTable = 11;
+/** The iprp_costtable row of the Decreased Ability Score amounts (iprp_neg10cost). */
+static constexpr int kDecreasedAbilityCostTable = 21;
+/** The iprp_costtable row of the Improved Saving Throw amounts (iprp_bonuscost). */
+static constexpr int kImprovedSavingThrowCostTable = 1;
+/** The iprp_costtable row a decreased-skill property takes its amount from. */
+static constexpr int kDecreasedSkillCostTable = 21;
+static constexpr int kItemLightVisualEffect = 5000;
+
+/** The ability an ability property's subtype names; a subtype past Charisma names Strength. */
+static Ability getPropertyAbility(uint16_t subtype) {
+    return subtype <= static_cast<uint16_t>(Ability::Charisma) ? static_cast<Ability>(subtype) : Ability::Strength;
+}
 
 static std::string g_talkDummyNode("talkdummy");
 
-static const std::string g_headHookNode("headhook");
+static const std::string g_headHookNode(Creature::kHeadHookNode);
+// The talking head plays once as a layer over the body's pose, on the head too.
+static constexpr int kHeadTalkFlags = AnimationFlags::layer | AnimationFlags::propagate;
 static const std::string g_maskHookNode("gogglehook");
 static const std::string g_rightHandNode("rhand");
 static const std::string g_leftHandNode("lhand");
@@ -195,83 +721,60 @@ static int getEquipabilitySlot(int slot) {
     }
 }
 
-static bool attackModifierApplies(
-    AttackBonus modifierType,
-    const Item *weapon,
-    bool offHand) {
-
-    switch (modifierType) {
-    case AttackBonus::Misc:
-        return true;
-    case AttackBonus::Onhand:
-        return weapon && !offHand;
-    case AttackBonus::Offhand:
-        return weapon && offHand;
-    default:
-        return false;
-    }
+/**
+ * Whether an attack modifier is for every attack or for attacks of
+ * \p attackType. An extra on-hand attack also takes the on-hand and creature
+ * weapon modifiers, an extra unarmed attack the unarmed ones.
+ */
+static bool attackModifierApplies(AttackBonus modifierType, AttackBonus attackType) {
+    return modifierType == AttackBonus::Misc || modifierType == attackType ||
+           (attackType == AttackBonus::ExtraOnhand &&
+            (modifierType == AttackBonus::Onhand || modifierType == AttackBonus::CreatureWeapon)) ||
+           (attackType == AttackBonus::ExtraUnarmed && modifierType == AttackBonus::Unarmed);
 }
 
-static bool racialTypeMatches(uint16_t racialType, const Creature &target) {
+static bool racialTypeMatches(int racialType, const Creature &target) {
     auto type = static_cast<RacialType>(racialType);
     return type == RacialType::All || type == target.racialType();
 }
 
-static bool attackAlignmentGroupMatches(uint16_t alignment, const Creature &target) {
+/**
+ * Whether an attack or damage property against an alignment group applies:
+ * one against every group or the Neutral group applies always, even without
+ * a target; another needs a target of its group.
+ */
+static bool attackAlignmentGroupMatches(int alignment, const OptionalCreature &target) {
     auto group = static_cast<Alignment>(alignment);
-    // The native attack-property handler stores Neutral in the unused
-    // law/chaos qualifier, so it applies to every target.
     return group == Alignment::All ||
            group == Alignment::Neutral ||
-           group == target.alignment();
+           (target && group == target->get().alignment());
 }
 
-static bool defenseAlignmentGroupMatches(uint16_t alignment, const Creature &attacker) {
+static bool defenseAlignmentGroupMatches(int alignment, const Creature &attacker) {
     auto group = static_cast<Alignment>(alignment);
     return group == Alignment::All || group == attacker.alignment();
 }
 
 static DamageType getItemPropertyDamageType(
     ServicesView &services,
-    uint16_t subtype) {
+    int subtype) {
 
-    auto table = getRequiredTwoDA(
-        services.resource.twoDas,
-        kDamageTypeTable);
-    validateTwoDARow(*table, kDamageTypeTable, subtype);
+    validateTwoDARowIndex(kDamageTypeTable, subtype, services.game.combatTables.damageTypeCount());
     return static_cast<DamageType>(1 << subtype);
 }
 
 static DamagePower getDamageReductionPower(
     ServicesView &services,
-    uint16_t subtype) {
+    int subtype) {
 
-    auto table = getRequiredTwoDA(
-        services.resource.twoDas,
-        kProtectionTable);
-    validateTwoDARow(*table, kProtectionTable, subtype);
+    validateTwoDARowIndex(kProtectionTable, subtype, services.game.combatTables.protectionCount());
     return static_cast<DamagePower>(subtype + 1);
-}
-
-static bool acDamageTypePropertyApplies(uint16_t subtype, int damageFlags) {
-    // KOTOR 1 stores the raw IPRP_COMBATDAM row in the effect qualifier, then
-    // compares it directly with runtime damage flags. Preserve that mismatch.
-    switch (subtype) {
-    case 1:
-        return damageFlags == 0;
-    case 2:
-        return damageFlags == static_cast<int>(DamageType::Bludgeoning);
-    case 4:
-        return damageFlags == static_cast<int>(DamageType::Piercing);
-    default:
-        return false;
-    }
 }
 
 static bool attackPropertyApplies(
     ItemProperty property,
-    uint16_t subtype,
-    const Creature *target) {
+    int subtype,
+    const OptionalCreature &target) {
 
     switch (property) {
     case ItemProperty::EnhancementBonus:
@@ -279,7 +782,7 @@ static bool attackPropertyApplies(
         return true;
     case ItemProperty::EnhancementBonusVsAlignmentGroup:
     case ItemProperty::AttackBonusVsAlignmentGroup:
-        return target && attackAlignmentGroupMatches(subtype, *target);
+        return attackAlignmentGroupMatches(subtype, target);
     case ItemProperty::EnhancementBonusVsRacialGroup:
     case ItemProperty::AttackBonusVsRacialGroup:
         return target && racialTypeMatches(subtype, *target);
@@ -288,65 +791,63 @@ static bool attackPropertyApplies(
     }
 }
 
-static bool defensePropertyApplies(
-    ItemProperty property,
-    uint16_t subtype,
-    const Creature *attacker,
-    int damageFlags) {
-
-    switch (property) {
-    case ItemProperty::AcBonus:
-        return true;
-    case ItemProperty::AcBonusVsAlignmentGroup:
-        return attacker && defenseAlignmentGroupMatches(subtype, *attacker);
-    case ItemProperty::AcBonusVsDamageType:
-        return acDamageTypePropertyApplies(subtype, damageFlags);
-    case ItemProperty::AcBonusVsRacialGroup:
-        return attacker && racialTypeMatches(subtype, *attacker);
-    default:
-        return false;
-    }
-}
-
 static void getSituationalAttackBonuses(
     const Creature &attacker,
     const Creature &target,
-    const Item *weapon,
+    const std::shared_ptr<Item> &weapon,
     int &closeProximityRangedBonus,
     int &meleeOnRangedBonus) {
 
     closeProximityRangedBonus = 0;
     meleeOnRangedBonus = 0;
+    // K2's Close Combat feats in K1 (k2_content_in_k1): K1 keeps its own
+    // bonus and adds TSL's feat terms, +1 each to the shooter and -2 each to a
+    // melee attacker's bonus against their owner, so a K1 creature without
+    // them is unchanged.
+    const bool k2Feats = attacker.game().k2ContentInK1();
 
     if (weapon && weapon->isRanged()) {
-        if (attacker.getSquareDistanceTo(target) <= kCloseRangeAttackDistance2) {
-            closeProximityRangedBonus = kSituationalAttackBonus;
+        const bool close = attacker.getSquareDistanceTo(target) <= kCloseRangeAttackDistance2;
+        const bool closeCombat = attacker.hasEffectiveFeat(FeatType::CloseCombat);
+        const bool improved = attacker.hasEffectiveFeat(FeatType::ImprovedCloseCombat);
+        closeProximityRangedBonus = getCloseProximityRangedAttackBonus(
+            attacker.game().isTSL(), close, closeCombat, improved);
+        if (k2Feats) {
+            closeProximityRangedBonus += getCloseProximityRangedAttackBonus(true, close, closeCombat, improved);
         }
         return;
     }
 
     auto targetWeapon = target.getEquippedItem(InventorySlots::rightWeapon);
-    if (targetWeapon && targetWeapon->isRanged()) {
-        meleeOnRangedBonus = k2feats::meleeOnRangedAttackBonus(
-            [&attacker](FeatType feat) { return attacker.hasEffectiveFeat(feat); });
+    const bool rangedTarget = targetWeapon && targetWeapon->isRanged();
+    const bool closeCombat = target.hasEffectiveFeat(FeatType::CloseCombat);
+    const bool improved = target.hasEffectiveFeat(FeatType::ImprovedCloseCombat);
+    meleeOnRangedBonus = getMeleeOnRangedAttackBonus(
+        attacker.game().isTSL(), rangedTarget, closeCombat, improved);
+    if (k2Feats) {
+        meleeOnRangedBonus += getMeleeOnRangedAttackBonus(true, rangedTarget, closeCombat, improved) -
+                              getMeleeOnRangedAttackBonus(true, rangedTarget, false, false);
     }
 }
 
-static bool equippedItemAppliesToAttack(
-    int slot,
-    const Item &item,
-    const Item *weapon,
-    bool offHand) {
-
+/**
+ * Whether the attack modifiers of an item worn in \p slot count for an
+ * attack of \p attackType: a hand's for attacks of that hand (a
+ * double-bladed weapon's for both hands), the gloves' for unarmed attacks,
+ * the left creature weapon's for its attacks, and those of an item worn
+ * elsewhere for every attack.
+ */
+static bool equippedItemAppliesToAttack(int slot, const Item &item, AttackBonus attackType) {
     switch (slot) {
     case InventorySlots::rightWeapon:
-        return weapon == &item &&
-               (!offHand || item.weaponWield() == WeaponWield::DoubleBladedSword);
+        return attackModifierApplies(AttackBonus::Onhand, attackType) ||
+               (item.weaponWield() == WeaponWield::DoubleBladedSword && attackModifierApplies(AttackBonus::Offhand, attackType));
     case InventorySlots::leftWeapon:
-        return weapon == &item && offHand;
+        return attackModifierApplies(AttackBonus::Offhand, attackType);
     case InventorySlots::hands:
-        return !weapon && !offHand;
+        return attackModifierApplies(AttackBonus::Unarmed, attackType);
     case InventorySlots::cWeaponL:
+        return attackModifierApplies(AttackBonus::CreatureWeapon, attackType);
     case InventorySlots::cWeaponR:
     case InventorySlots::cWeaponB:
     case InventorySlots::rightWeapon2:
@@ -357,11 +858,32 @@ static bool equippedItemAppliesToAttack(
     }
 }
 
+// Only the left creature weapon attacks.
+static bool isCreatureWeaponAttack(const Creature &attacker, const std::shared_ptr<Item> &weapon) {
+    const auto creatureWeapon = attacker.getEquippedItem(InventorySlots::cWeaponL);
+    return creatureWeapon && isAttackWeapon(weapon, *creatureWeapon);
+}
+
+/**
+ * Whether an attack without a weapon is one of a creature whose creature
+ * weapons are all in the right or bite slot, so that no item attacks. KotOR
+ * takes such an attack as a main-hand attack, TSL as an unarmed one.
+ */
+static bool isEmptyCreatureWeaponAttack(const Creature &attacker, const std::shared_ptr<Item> &weapon) {
+    return !weapon && !attacker.getEquippedItem(InventorySlots::rightWeapon) &&
+           !attacker.getEquippedItem(InventorySlots::leftWeapon) &&
+           !attacker.getEquippedItem(InventorySlots::cWeaponL) &&
+           (attacker.getEquippedItem(InventorySlots::cWeaponR) || attacker.getEquippedItem(InventorySlots::cWeaponB));
+}
+
 static bool isHandSpecificAttackModifierSlot(int slot) {
     switch (slot) {
     case InventorySlots::rightWeapon:
     case InventorySlots::leftWeapon:
     case InventorySlots::hands:
+    case InventorySlots::cWeaponL:
+    case InventorySlots::cWeaponR:
+    case InventorySlots::cWeaponB:
         return true;
     default:
         return false;
@@ -376,77 +898,94 @@ static void addAttackModifier(int modifier, int &bonus, int &penalty) {
     }
 }
 
+enum class CostColumn {
+    Value,
+    Amount
+};
+
+static int costCell(const CostTable &table, int row, CostColumn column, int blankValue) {
+    const auto entry = table.row(row);
+    return (column == CostColumn::Amount ? entry.amount : entry.value).value_or(blankValue);
+}
+
 static int getCostTableValue(
     ServicesView &services,
     const std::string &resRef,
     int row,
-    const std::string &column,
+    CostColumn column,
     int blankValue) {
 
-    auto table = getRequiredTwoDA(services.resource.twoDas, resRef);
-    return table->getInt(row, column, blankValue);
-}
-
-struct NamedTwoDA {
-    std::string resRef;
-    std::shared_ptr<TwoDA> table;
-};
-
-static NamedTwoDA getItemPropertyCostTable(
-    ServicesView &services,
-    int index) {
-
-    auto costTables = getRequiredTwoDA(
-        services.resource.twoDas,
-        kItemPropertyCostTable);
-    std::string resRef = boost::to_lower_copy(
-        costTables->getString(index, "name"));
-    return {resRef, getRequiredTwoDA(services.resource.twoDas, resRef)};
+    return costCell(services.game.combatTables.costTable(resRef), row, column, blankValue);
 }
 
 static int getItemPropertyValue(
     ServicesView &services,
     const Item::PropertyEntry &property,
-    const std::string &column,
+    CostColumn column,
     int blankValue) {
 
-    auto costTable = getItemPropertyCostTable(
-        services,
-        property.costTable);
-    return costTable.table->getInt(
-        property.costValue,
-        column,
-        blankValue);
+    return costCell(services.game.combatTables.costTableAt(property.costTable), property.costValue, column, blankValue);
 }
 
 static bool savingThrowModifierApplies(
-    int save,
+    int modifierSave,
     SavingThrowType modifierType,
     int requestedSave,
     SavingThrowType requestedType) {
 
-    return (save == kAllSavingThrows || save == requestedSave) &&
+    return (modifierSave == kAllSavingThrows ||
+            modifierSave == requestedSave) &&
            (modifierType == SavingThrowType::All ||
             modifierType == requestedType);
 }
 
+/**
+ * Whether a saving throw item property changes the requested save. Each of
+ * the four kinds changes the save its subtype numbers when that is
+ * Fortitude, Reflex or Will, and every save otherwise, against every kind of
+ * threat.
+ */
 static bool savingThrowPropertyApplies(
-    ItemProperty property,
-    uint16_t subtype,
-    int requestedSave,
-    SavingThrowType requestedType) {
+    ItemProperty propertyType,
+    int subtype,
+    int requestedSave) {
 
-    switch (property) {
+    switch (propertyType) {
     case ItemProperty::ImprovedSavingThrow:
-    case ItemProperty::DecreasedSavingThrows:
-        return subtype == static_cast<uint16_t>(SavingThrowType::All) ||
-               subtype == static_cast<uint16_t>(requestedType);
     case ItemProperty::ImprovedSavingThrowSpecific:
-    case ItemProperty::DecreasedSavingThrowsSpecific:
-        return subtype == kAllSavingThrows || subtype == requestedSave;
+    case ItemProperty::DecreasedSavingThrows:
+    case ItemProperty::DecreasedSavingThrowsSpecific: {
+        const bool oneSave = subtype >= kFortitudeSavingThrow && subtype <= kWillSavingThrow;
+        return !oneSave || subtype == requestedSave;
+    }
     default:
         return false;
     }
+}
+
+enum class DamageBonusHand {
+    Misc = 0,
+    MainHand = 1,
+    OffHand = 2,
+    CreatureWeapon = 3,
+    /** An on-hand attack with a weapon while the on-hand attack count is below zero. */
+    ExtraMainHand = 6,
+    Unarmed = 7,
+    /** An unarmed attack while the on-hand attack count is below zero. */
+    ExtraUnarmed = 8,
+};
+
+/**
+ * Whether a damage modifier for \p modifierHand counts for an attack of
+ * \p attackHand: a miscellaneous one always, a hand's for its attacks; an
+ * extra on-hand attack also takes the main-hand and creature weapon ones, an
+ * extra unarmed attack the unarmed ones.
+ */
+static bool damageHandApplies(DamageBonusHand modifierHand, DamageBonusHand attackHand) {
+    return modifierHand == DamageBonusHand::Misc || modifierHand == attackHand ||
+           (attackHand == DamageBonusHand::ExtraMainHand &&
+            (modifierHand == DamageBonusHand::MainHand || modifierHand == DamageBonusHand::CreatureWeapon)) ||
+           (attackHand == DamageBonusHand::ExtraUnarmed && modifierHand == DamageBonusHand::Unarmed);
 }
 
 struct DamageModifier {
@@ -455,89 +994,60 @@ struct DamageModifier {
     int die;
     int flat;
     DamageType type;
+    int rank {0};
+    bool usesDice {false};
 };
 
-static std::optional<DamageModifier> getDamageModifier(
+static DamageModifier getDamageModifier(
     ServicesView &services,
-    uint16_t costValue,
+    int costValue,
     DamageType type) {
 
-    auto table = getRequiredTwoDA(services.resource.twoDas, kDamageCostTable);
-
-    DamageModifier result {costValue, 0, 0, 0, type};
-
-    auto numDice = table->getIntOpt(costValue, "numdice");
-    if (!numDice) {
-        result.flat = costValue;
-    } else {
-        auto die = table->getIntOpt(costValue, "die");
-        if (!die) {
-            throw ValidationException(
-                "Missing die in iprp_damagecost row " +
-                std::to_string(costValue));
-        }
-        result.numDice = *numDice;
-        result.die = *die;
-    }
-
-    if (result.numDice <= 0 && result.flat <= 0) {
-        return std::nullopt;
+    const auto cost = services.game.combatTables.damageCost(costValue);
+    DamageModifier result {costValue, 0, 0, costValue, type};
+    result.rank = cost.rank;
+    result.usesDice = costValue >= 6;
+    if (result.usesDice) {
+        result.flat = 0;
+        result.numDice = cost.numDice;
+        result.die = cost.die;
     }
     return result;
 }
 
-static std::optional<DamageModifier> getFlatDamageModifier(
-    ServicesView &services,
-    const std::string &resRef,
-    uint16_t costValue,
-    DamageType type) {
-
-    int value = getCostTableValue(
-        services,
-        resRef,
-        costValue,
-        "value",
-        0);
-    if (value == 0) {
-        return std::nullopt;
-    }
-
-    return DamageModifier {costValue, 0, 0, value, type};
-}
-
 static int rollDamageModifier(
     const DamageModifier &modifier,
-    int multiplier) {
+    int multiplier,
+    DamageDiceRoll dice = DamageDiceRoll::Rolled) {
 
-    if (modifier.numDice <= 0 || modifier.die <= 0) {
+    if (!modifier.usesDice) {
         return multiplier * modifier.flat;
     }
 
     int result = 0;
     for (int multiple = 0; multiple < multiplier; ++multiple) {
         for (int die = 0; die < modifier.numDice; ++die) {
-            result += randomInt(1, modifier.die);
+            result += dice == DamageDiceRoll::Highest  ? modifier.die
+                      : dice == DamageDiceRoll::Lowest ? 1
+                                                       : randomInt(1, modifier.die);
         }
     }
     return result;
 }
 
-static void selectDamageModifier(
-    std::map<int, DamageModifier> &modifiers,
-    DamageModifier modifier) {
+/** A hand-specific damage increase of an attack: its dice roll once a critical multiple, its flat amount once. */
+static int rollHandDamageModifier(
+    const DamageModifier &modifier,
+    int criticalMultiplier,
+    DamageDiceRoll dice) {
 
-    int type = static_cast<int>(modifier.type);
-    auto it = modifiers.find(type);
-    if (it == modifiers.end() ||
-        modifier.costValue > it->second.costValue) {
-        modifiers.insert_or_assign(type, std::move(modifier));
-    }
+    return rollDamageModifier(modifier, modifier.usesDice ? criticalMultiplier : 1, dice);
 }
 
 static bool damagePropertyApplies(
     ItemProperty property,
-    uint16_t subtype,
-    const Creature *target) {
+    int subtype,
+    const OptionalCreature &target) {
 
     switch (property) {
     case ItemProperty::EnhancementBonus:
@@ -546,7 +1056,7 @@ static bool damagePropertyApplies(
         return true;
     case ItemProperty::EnhancementBonusVsAlignmentGroup:
     case ItemProperty::DamageBonusVsAlignmentGroup:
-        return target && attackAlignmentGroupMatches(subtype, *target);
+        return attackAlignmentGroupMatches(subtype, target);
     case ItemProperty::EnhancementBonusVsRacialGroup:
     case ItemProperty::DamageBonusVsRacialGroup:
         return target && racialTypeMatches(subtype, *target);
@@ -560,38 +1070,271 @@ static bool equippedItemPropertiesAreActive(int slot) {
            slot != InventorySlots::leftWeapon2;
 }
 
-static void addDefenseModifier(
-    int value,
-    ACBonus modifierType,
-    std::array<int, kACBonusTypeCount> &modifiers) {
+/** A damage increase or decrease that an item property or an effect gives an attack. */
+struct DamageModifierEntry {
+    bool increase {true};
+    /** An iprp_damagecost row from 6 up, else a flat amount. */
+    int code {0};
+    int flags {0};
+    /** For one kind of attack rather than every attack. */
+    bool handSpecific {false};
+    /** Whether it is for this attack and its target. */
+    bool applies {true};
+    /** Entries of one spell share a miscellaneous slot; an entry without one keeps its own. */
+    uint32_t spellId {std::numeric_limits<uint32_t>::max()};
+};
 
-    int index = static_cast<int>(modifierType);
-    if (value <= 0 || index < 0 || index >= static_cast<int>(modifiers.size())) {
-        return;
+/** An attack's damage modifiers after merging, increases before decreases. */
+struct MergedDamageModifiers {
+    std::vector<DamageModifierEntry> handIncreases;
+    /** The hand-specific decrease kept for each damage type. */
+    std::map<int, int> handDecreases;
+    std::vector<DamageModifierEntry> miscellaneousIncreases;
+    std::vector<DamageModifierEntry> miscellaneousDecreases;
+};
+
+/**
+ * The damage type a modifier's flags give it: the highest flag in KotOR; in
+ * TSL the flag nearest the logarithm of the flags, so mixed flags may round up.
+ */
+static DamageType getDamageModifierType(bool tsl, int flags) {
+    if (!tsl) {
+        return getPrimaryDamageType(flags);
     }
+    const int index = static_cast<int>(std::log10(static_cast<float>(flags)) * 3.321928f + 0.5f);
+    return static_cast<DamageType>(1 << index);
+}
 
-    if (modifierType == ACBonus::Dodge) {
-        modifiers[index] += value;
-    } else {
-        modifiers[index] = std::max(modifiers[index], value);
+/**
+ * Merges an attack's damage modifiers, increases before decreases, of those
+ * \p counts admits. Hand-specific increases are all kept, and each sets the
+ * rank the following entries are measured against. A hand-specific decrease
+ * takes its type's place only when that rank exceeds the rank of the decrease
+ * already there. A miscellaneous entry takes a slot of its own, unless one of
+ * the same spell and flags holds a slot, which it takes over only when that
+ * rank exceeds the slot's; KotOR has 36 slots each for increases and
+ * decreases, TSL 108.
+ */
+static MergedDamageModifiers mergeDamageModifiers(
+    ServicesView &services,
+    bool tsl,
+    const std::vector<DamageModifierEntry> &entries,
+    const std::function<bool(const DamageModifierEntry &)> &counts) {
+
+    const int slots = getEffectSourceCapacity(tsl);
+    const auto &tables = services.game.combatTables;
+    MergedDamageModifiers result;
+    int rank = 0;
+    for (const bool increases : {true, false}) {
+        for (const auto &entry : entries) {
+            if (entry.increase != increases || !counts(entry)) {
+                continue;
+            }
+            if (entry.handSpecific) {
+                if (entry.increase) {
+                    result.handIncreases.push_back(entry);
+                    rank = tables.damageCost(entry.code).rank;
+                    continue;
+                }
+                auto &kept = result.handDecreases[static_cast<int>(getDamageModifierType(tsl, entry.flags))];
+                if (rank > tables.damageCost(kept).rank) {
+                    kept = entry.code;
+                }
+                continue;
+            }
+            auto &list = entry.increase ? result.miscellaneousIncreases : result.miscellaneousDecreases;
+            if (entry.spellId != std::numeric_limits<uint32_t>::max()) {
+                auto shared = std::find_if(list.begin(), list.end(), [&](const DamageModifierEntry &held) {
+                    return held.spellId == entry.spellId && held.flags == entry.flags;
+                });
+                if (shared != list.end()) {
+                    if (rank > tables.damageCost(shared->code).rank) {
+                        shared->code = entry.code;
+                    }
+                    continue;
+                }
+            }
+            if (static_cast<int>(list.size()) < slots) {
+                list.push_back(entry);
+            }
+        }
+    }
+    return result;
+}
+
+/**
+ * Whether the damage properties of an item worn in \p slot are for an attack
+ * of \p attackHand: those of a hand for its attacks, a double-bladed weapon's
+ * for both hands, the left creature weapon's for its attacks, and those of an
+ * item worn elsewhere for every attack.
+ */
+static bool itemDamageAppliesToHand(int slot, const Item &item, DamageBonusHand attackHand) {
+    switch (slot) {
+    case InventorySlots::rightWeapon:
+        return damageHandApplies(DamageBonusHand::MainHand, attackHand) ||
+               (item.weaponWield() == WeaponWield::DoubleBladedSword && damageHandApplies(DamageBonusHand::OffHand, attackHand));
+    case InventorySlots::leftWeapon:
+        return damageHandApplies(DamageBonusHand::OffHand, attackHand);
+    case InventorySlots::hands:
+        return damageHandApplies(DamageBonusHand::Unarmed, attackHand);
+    case InventorySlots::cWeaponL:
+        return damageHandApplies(DamageBonusHand::CreatureWeapon, attackHand);
+    case InventorySlots::cWeaponR:
+    case InventorySlots::cWeaponB:
+    case InventorySlots::rightWeapon2:
+    case InventorySlots::leftWeapon2:
+        return false;
+    default:
+        return true;
     }
 }
 
-static int getDefenseModifier(
-    const std::array<int, kACBonusTypeCount> &bonuses,
-    const std::array<int, kACBonusTypeCount> &penalties) {
+/**
+ * Appends a damage modifier for each active damage property of an item: an
+ * enhancement or a damage decrease typed by the item's damage flags, a damage
+ * bonus typed by its property. One limited to an alignment or racial group
+ * applies against a target of that group only.
+ */
+static void appendItemDamageModifiers(
+    ServicesView &services,
+    const Item &item,
+    int itemFlags,
+    const OptionalCreature &target,
+    bool forAttack,
+    bool handSpecific,
+    std::vector<DamageModifierEntry> &entries) {
 
-    int result = std::min(
-        bonuses[static_cast<int>(ACBonus::Dodge)] -
-            penalties[static_cast<int>(ACBonus::Dodge)],
-        kMaximumDodgeBonus);
-
-    for (int i = static_cast<int>(ACBonus::Natural);
-         i <= static_cast<int>(ACBonus::Deflection);
-         ++i) {
-        result += bonuses[i] - penalties[i];
+    for (const auto &property : item.properties()) {
+        if (!item.isPropertyActive(property)) {
+            continue;
+        }
+        DamageModifierEntry entry;
+        entry.handSpecific = handSpecific;
+        entry.applies = forAttack && damagePropertyApplies(property.type(), property.subtype, target);
+        switch (property.type()) {
+        case ItemProperty::EnhancementBonus:
+        case ItemProperty::EnhancementBonusVsAlignmentGroup:
+        case ItemProperty::EnhancementBonusVsRacialGroup:
+            entry.code = getCostTableValue(services, kMeleeCostTable, property.costValue, CostColumn::Value, 0);
+            entry.flags = itemFlags;
+            break;
+        case ItemProperty::DamageBonus:
+            entry.code = property.costValue;
+            entry.flags = static_cast<int>(getItemPropertyDamageType(services, property.subtype));
+            break;
+        case ItemProperty::DamageBonusVsAlignmentGroup:
+        case ItemProperty::DamageBonusVsRacialGroup:
+            entry.code = property.costValue;
+            entry.flags = static_cast<int>(getItemPropertyDamageType(services, property.paramValue));
+            break;
+        case ItemProperty::DecreasedDamage:
+            // The cost table holds the decrease as a negative value.
+            entry.increase = false;
+            entry.code = -getCostTableValue(services, kDecreaseCostTable, property.costValue, CostColumn::Value, 0);
+            entry.flags = itemFlags;
+            break;
+        default:
+            continue;
+        }
+        if (entry.code != 0) {
+            entries.push_back(entry);
+        }
     }
-    return result;
+}
+
+/**
+ * The damage modifiers of the creature's items and effects for an attack of
+ * \p attackHand against \p target, items before effects, each marked with
+ * whether it applies to that attack.
+ */
+static std::vector<DamageModifierEntry> collectDamageModifiers(
+    const Creature &creature,
+    const OptionalCreature &target,
+    DamageBonusHand attackHand) {
+
+    std::vector<DamageModifierEntry> entries;
+    // The weapon set not in use gives no modifiers.
+    for (const auto &[slot, item] : creature.equipment()) {
+        if (!item || !equippedItemPropertiesAreActive(slot)) {
+            continue;
+        }
+        appendItemDamageModifiers(creature.services(), *item, item->damageFlags(), target,
+                                  itemDamageAppliesToHand(slot, *item, attackHand),
+                                  isHandSpecificAttackModifierSlot(slot), entries);
+    }
+    for (const auto &applied : creature.effects()) {
+        if (!applied.hasLiveRuntimeSource() ||
+            (applied.type() != EffectType::DamageIncrease && applied.type() != EffectType::DamageDecrease)) {
+            continue;
+        }
+        const auto hand = static_cast<DamageBonusHand>(applied.integerParameter(5));
+        DamageModifierEntry entry;
+        entry.increase = applied.type() == EffectType::DamageIncrease;
+        entry.code = applied.integerParameter(0);
+        entry.flags = applied.integerParameter(1);
+        entry.handSpecific = hand != DamageBonusHand::Misc;
+        entry.applies = applied.appliesVersus(target) && damageHandApplies(hand, attackHand);
+        entry.spellId = applied.spellId;
+        entries.push_back(entry);
+    }
+    return entries;
+}
+
+static void applyDeathExperience(
+    Creature &victim, const std::shared_ptr<Object> &damager, const std::string &victimName,
+    Game &game, ServicesView &services) {
+
+    // A player character or party member is worth nothing. Reputation queries
+    // from an NPC faction to faction zero use the player row.
+    if (victim.actsAsPC() || game.party().isMember(victim) ||
+        !isEnemyReputation(services.game.reputes.getReputation(Faction::Player, victim.faction())))
+        return;
+    // The award is measured against the experience of the creature under the
+    // player's control.
+    const auto player = game.party().player();
+    if (!player) {
+        return;
+    }
+    const auto &tables = services.game.combatTables;
+    const auto &context = victim.autoBalanceContext();
+    const bool autoBalance = game.isTSL() && context.multiplierSet != 0 &&
+                             !game.party().isMember(victim);
+    const int challengeModifier = autoBalance
+                                      ? tables.autoBalance(context.multiplierSet).challengeRatingModifier
+                                      : 0;
+    const int row = getDeathExperienceRow(tables, std::uint32_t(player->xp()), game.isTSL());
+    const int column = getDeathExperienceColumn(game.isTSL(), victim.challengeRating(),
+                                                autoBalance, context.playerLevelAtSpawn, challengeModifier);
+    const auto xp = resolveDeathExperience(tables, game.party(), row, column, game.isTSL(),
+                                           game.party().companionCount());
+
+    // Kill experience goes to the party without the experience-gained line.
+    // The killer is only credited in the death message.
+    if (xp.awarded > 0) {
+        game.party().awardXP(xp.awarded, XPSource::Combat);
+    }
+
+    // A trap's kill is credited to its creator; without a creature to credit,
+    // the controlled creature takes it.
+    std::shared_ptr<Creature> recipient;
+    if (damager) {
+        if (auto *trap = dyn_cast<Trigger>(damager.get())) {
+            recipient = trap->trapCreator();
+        } else {
+            recipient = dyn_cast<Creature>(damager);
+        }
+    }
+    if (!recipient) {
+        recipient = game.party().getLeader();
+    }
+    // The controlled creature hears of the kill when it is on the killer's
+    // side and within 30 m of it.
+    const auto leader = game.party().getLeader();
+    if (recipient && leader && leader->faction() == recipient->faction() &&
+        leader->getSquareDistanceTo(*recipient) <= 900.0f) {
+        addDeathExperienceFeedback(game, recipient->name(), victimName, xp.reported);
+    }
+    game.floatingText().addExperience(victim, xp.awarded);
 }
 
 Creature::Creature(
@@ -601,380 +1344,332 @@ Creature::Creature(
     ServicesView &services) :
     Object(id, ObjectType::Creature, std::move(sceneName), game, services) {
 
-    // Workaround: the original engine does not retain perception range in
-    // savegames. Set default ranges to match PercepRngDefault from ranges.2da.
-    _perception.sightRange = 20.0f;
-    _perception.hearingRange = 20.0f;
+    // Perception ranges come only from data.
+    _perception.sightRange = 0.0f;
+    _perception.hearingRange = 0.0f;
+    startUnsavedCounters();
+    // A creature's destroyed body waits 8 s before it fades.
+    _fadeOutTime = 8000;
+}
+
+void Creature::startUnsavedCounters() {
+    // Detection rolls start at d10 and are refreshed at the first check.
+    _perceptionRolls.hide = randomInt(1, 10);
+    _perceptionRolls.moveSilently = randomInt(1, 10);
+    _perceptionRolls.spot = randomInt(1, 10);
+    _perceptionRolls.listen = randomInt(1, 10);
+    _perceptionRolls.age = kPerceptionRollInterval;
+    _perceptionThrottle = randomInt(0, 99);
+    _heartbeatInterval = randomInt(kMinHeartbeatIntervalMilliseconds, kMaxHeartbeatIntervalMilliseconds);
+    _heartbeatSkipped = randomInt(0, 1) == 1;
+    // The first idle fidget waits one to two and a half minutes.
+    _fidgetTime = 0;
+    _fidgetDelay = 60000 + 30000 * randomInt(0, 3);
+}
+
+// The first heartbeat due after the creation script has run only starts the
+// interval over, without scripts. A state the creature holds makes the
+// heartbeat due at once.
+void Creature::startUnstampedHeartbeat() {
+    if (_internalStateEffectId != kUnassignedEffectId) {
+        _heartbeatStamp.reset();
+    } else if (_spawnScriptFired) {
+        _heartbeatSkipped = false;
+        _heartbeatInterval = randomInt(kMinHeartbeatIntervalMilliseconds, kMaxHeartbeatIntervalMilliseconds);
+        _heartbeatStamp = _game.activeTimeMilliseconds(*this);
+    } else {
+        _heartbeatStamp.reset();
+    }
 }
 
 void Creature::retireAreaRuntime(
     Pathfinder &pathfinder,
-    const std::set<const Object *> &retainedObjects) {
-    retireAreaRuntimeState(retainedObjects);
+    const std::set<uint32_t> &retainedObjectIds) {
+    retireAreaRuntimeState(retainedObjectIds);
 
     if (_path) {
         releasePath(pathfinder, *_path);
         _path.reset();
+        _pathNode.reset();
     }
     _pathVelocity = glm::vec3(0.0f);
     _previousPosition = _position;
+    _progressTime = 0.0f;
+    _stuckTimer.reset(0.0f);
     _stuckForce = glm::vec3(0.0f);
-    _sideStepTime = 0.0f;
-    _sideStepCount = 0;
-    _replanPending = false;
-    _steeringStarted = false;
     setMovementType(MovementType::None);
-    _blockingDoorId = script::kObjectInvalid;
-    _blockedEventDoorId = script::kObjectInvalid;
+    _lastBlockingDoorId = script::kObjectInvalid;
 
-    deactivateCombat(0.0f);
-    _combatState.attackTarget.reset();
-    _combatState.attemptedAttackTarget.reset();
-    _combatState.attemptedSpellTarget.reset();
-    _combatState.attackAction = ActionType::QueueEmpty;
-    _combatState.combatFeat = FeatType::Invalid;
-    _combatState.deactivationTimer.reset(0.0f);
-    _lastHostileTarget.reset();
-    _lastAttackAction = ActionType::QueueEmpty;
-    _lastCombatFeat = FeatType::Invalid;
-    _lastForcePower = -1;
-    _lastForcePowerSuccess = false;
-    _blockingCreature.reset();
-    _foundEnemyCreature.reset();
+    setCombatState(false);
+    // What the creature's record does not keep starts over, as it does for a
+    // creature built from its record: the excitement, the item-use timer, the
+    // stance, the kind of the round's last action, the end-of-round decision
+    // timer, the orientation lock, the spot it could not see its attack target
+    // from, the last projectile time and the fractions of regeneration.
+    _excitedMilliseconds = 0;
+    _itemUseCooldown = 0.0f;
+    _combatStance = CombatStance::None;
+    _roundActionKind = 0;
+    _combatState.decisionScriptTime = kEndRoundScriptInterval;
+    _orientationLock = script::kObjectInvalid;
+    _blockedAttackSight.reset();
+    _lastSpellProjectileMilliseconds = 0;
+    _hitPointAccumulator = 0.0f;
+    _forcePointAccumulator = 0.0f;
+    // Its next update covers no time, whatever the clock does meanwhile.
+    _lastUpdateMilliseconds.reset();
+    // So do its detection rolls and its perception, heartbeat and fidget
+    // counters, and its heartbeat has not been stamped.
+    startUnsavedCounters();
+    startUnstampedHeartbeat();
+    // Its presentation starts over too: no queued or running one-shot, no
+    // loop to return to, no overlay layers, no engaged swing, no head look
+    // and no cast visuals, the weapon swap ready and the next pose chosen
+    // afresh.
+    flushFireForgetQueue();
+    _oneShot.reset();
+    _animFireForget = false;
+    _storedLoop.reset();
+    _overlayLoop.reset();
+    _swingAttack.reset();
+    _weaponDrawPending = false;
+    _injuredIdle = false;
+    _lastMeleeAttackVariant = -1;
+    _engagedExchange = false;
+    _switchWeaponsReadyAt = 0;
+    if (auto model = std::static_pointer_cast<ModelSceneNode>(_sceneNode)) {
+        model->removeLayers();
+    }
+    if (_lookAtRunning) {
+        for (auto &model : lookAtModels()) {
+            model.get().endLookAt();
+        }
+    }
+    _lookAtId = script::kObjectInvalid;
+    _lookAtTarget.reset();
+    _lookAtRunning = false;
+    _spellCastVisuals.clear();
+    _specialAttackVisuals.clear();
+    _animDirty = true;
+    _currentCombatAction.reset();
     _lastAttackResult = AttackResultType::Invalid;
+    _incomingAttacker = SavedObjectReference {};
+    _attackerList.clear();
+    _receivedAttack = {};
+    _lastWeaponUsed = script::kObjectInvalid;
+    _partyCombatMode = false;
 
-    _perception.seen.clear();
-    _perception.heard.clear();
+    // What it perceived starts over too, but for its view of the player
+    // character: a party member keeps its id into the next module, yet
+    // forgets the other members all the same. Its stealth experience timer
+    // starts over.
+    const auto player = _game.party().player();
+    const uint32_t playerId = player ? player->id() : script::kObjectInvalid;
+    for (auto *entries : {&_perception.seen, &_perception.heard, &_perception.invisible}) {
+        for (auto it = entries->begin(); it != entries->end();) {
+            it = it->first == playerId ? std::next(it) : entries->erase(it);
+        }
+    }
+    auto &order = _perception.order;
+    order.erase(std::remove_if(order.begin(), order.end(), [playerId](uint32_t id) { return id != playerId; }), order.end());
+    _perceptionStarted = false;
+    _stealthXPTimer.reset();
     stopTalking();
     stopStuntMode();
-    if (_audioSourceVoice) _audioSourceVoice->stop();
-    if (_audioSourceFootstep) _audioSourceFootstep->stop();
-    _audioSourceVoice.reset();
-    _audioSourceFootstep.reset();
+    stopVoiceAndFootsteps();
 }
 
-void Creature::loadFromBlueprint(const std::string &resRef) {
-    auto utc = _services.resource.gffs.get(resRef, ResType::Utc);
+std::optional<std::reference_wrapper<const Creature>> Creature::asCreature(const Object &object) {
+    const auto *creature = dyn_cast<Creature>(&object);
+    if (!creature) {
+        return std::nullopt;
+    }
+    return std::cref(*creature);
+}
+
+std::optional<std::reference_wrapper<const Creature>> Creature::asCreature(const std::shared_ptr<Object> &object) {
+    if (!object) {
+        return std::nullopt;
+    }
+    return asCreature(*object);
+}
+
+std::shared_ptr<Gff> Creature::findTemplate(resource::IGffs &gffs, std::string &resRef) {
+    static constexpr char kSubstituteTemplate[] = "nw_badger";
+    if (auto utc = gffs.get(resRef, ResType::Utc)) {
+        return utc;
+    }
+    auto substitute = gffs.get(kSubstituteTemplate, ResType::Utc);
+    if (substitute) {
+        resRef = kSubstituteTemplate;
+    }
+    return substitute;
+}
+
+bool Creature::loadFromBlueprint(const std::string &blueprintResRef) {
+    std::string resRef(blueprintResRef);
+    auto utc = findTemplate(_services.resource.gffs, resRef);
     if (!utc) {
-        return;
+        return false;
     }
     // A blueprint is a single source, so deserialize it once. Routing through
     // deserialize() would re-read the self-referential TemplateResRef and
     // deserialize the same data twice, doubling accumulated class levels.
     deserializeAll(*utc, SerializedIdentityContext::templateResource(resRef));
     restoreSerializedVitality();
+    deserializeHeldCounts(*utc);
+    const auto pools = loadedPools();
+    deserializeOwnedItemsAndEquipment(*utc, SerializedIdentityContext::templateResource(resRef), false);
+    followWornMaxima(pools);
+    countLoadedItems(false);
     updateTransform();
     loadAppearance();
-}
-
-void Creature::resolveMovementSpeeds() const {
-    if (_resolvedForRate == _walkRate && _resolvedForAppearance == static_cast<int>(_appearance)) {
-        return;
+    // A creature that comes into the world in stealth shows it arriving.
+    if (_stealthMode) {
+        presentStealthChange(true, false);
     }
-    _resolvedForRate = _walkRate;
-    _resolvedForAppearance = static_cast<int>(_appearance);
-    // Fallback: the clip loop distances, which is what reone used before.
-    _resolvedWalkSpeed = _walkSpeed;
-    _resolvedRunSpeed = _runSpeed;
-
-    std::shared_ptr<TwoDA> speeds(_services.resource.twoDas.get("creaturespeed"));
-    if (!speeds) {
-        return;
-    }
-    static constexpr int kDefaultMovementRate = 7;
-    int row = _walkRate;
-    if (row == kDefaultMovementRate) {
-        // "Default": the creaturespeed row named by the appearance's moverate.
-        row = 0;
-        for (int i = 0; i < speeds->getRowCount(); ++i) {
-            if (boost::iequals(speeds->getString(i, "2daname"), _appearanceMoveRate)) {
-                row = i;
-                break;
-            }
-        }
-    }
-    if (row < 0 || row >= speeds->getRowCount()) {
-        return;
-    }
-    _resolvedWalkSpeed = speeds->getFloat(row, "walkrate", _walkSpeed);
-    _resolvedRunSpeed = speeds->getFloat(row, "runrate", _runSpeed);
+    return true;
 }
 
-namespace {
+// The sneaking pace, the top driving speed and the driving acceleration of an
+// appearance whose cell is blank or zero.
+static constexpr float kDefaultStealthWalkSpeed = 2.0f;
+static constexpr float kDefaultDriveMaxSpeed = 6.0f;
+static constexpr float kDefaultDriveAcceleration = 25.0f;
+static constexpr float kDefaultDriveRunClipSpeed = 4.0f;
 
-/** Visit an applied effect's payload and, through links, every payload in it. */
-template <class F>
-void forEachPayload(const std::shared_ptr<Effect> &effect, EffectId instanceId, F &&fn) {
-    if (!effect) {
-        return;
-    }
-    if (auto link = std::dynamic_pointer_cast<LinkEffectsEffect>(effect)) {
-        // A child the target refused at apply contributes nothing.
-        for (const auto &child : {link->childEffect(), link->parentEffect()}) {
-            if (child && link->accepts(instanceId, *child)) {
-                forEachPayload(child, instanceId, fn);
-            }
-        }
-        return;
-    }
-    fn(*effect);
-}
-
-template <class T, class F>
-void forEachLiveEffect(const std::deque<EffectInstance> &effects, F &&fn) {
-    for (const EffectInstance &applied : effects) {
-        if (!applied.hasLiveRuntimeSource()) {
-            continue;
-        }
-        forEachPayload(applied.effect, applied.id, [&fn](Effect &payload) {
-            if (auto *typed = dynamic_cast<T *>(&payload)) {
-                fn(*typed);
-            }
-        });
-    }
-}
-
-} // namespace
-
-float Creature::getMovementSpeedFactor() const {
-    // The largest increase and the largest decrease apply (nwscript notes:
-    // an increase under 100 adds to 100 %; a decrease of 100 or more does
-    // nothing, a negative one is an increase).
-    int increase = 100;
-    int decrease = 0;
-    forEachLiveEffect<MovementSpeedIncreaseEffect>(effects(), [&](const MovementSpeedIncreaseEffect &effect) {
-        int percent = effect.newSpeedPercent();
-        percent = percent < 100 ? 100 + percent : percent;
-        increase = std::max(increase, percent);
-    });
-    forEachLiveEffect<MovementSpeedDecreaseEffect>(effects(), [&](const MovementSpeedDecreaseEffect &effect) {
-        int change = effect.percentChange();
-        if (change < 0) {
-            increase = std::max(increase, 100 - change);
-        } else if (change < 100) {
-            decrease = std::max(decrease, change);
-        }
-    });
-    return (increase / 100.0f) * ((100 - decrease) / 100.0f);
-}
-
-void Creature::surrender(bool retainOwnEffects) {
-    // K2 behaviour, owner decision (design note c08_effects): the caller and
-    // every creature it is hostile to within 250 m stop fighting.
-    static constexpr float kSurrenderRadius = 250.0f;
-    if (_isPC || _dead) {
-        return;
-    }
-    // Hostility is judged before the caller's faction changes.
-    std::vector<Creature *> affected {this};
-    if (auto module = _game.module(); module && module->area()) {
-        for (const auto &object : module->area()->getObjectsByType(ObjectType::Creature)) {
-            auto *other = static_cast<Creature *>(object.get());
-            if (other == this || other->isDead() ||
-                glm::distance2(other->position(), _position) > kSurrenderRadius * kSurrenderRadius ||
-                !_services.game.reputes.getIsEnemy(*this, *other)) {
-                continue;
-            }
-            affected.push_back(other);
-        }
-    }
-    for (Creature *creature : affected) {
-        creature->clearAllActions();
-        creature->cancelCombat();
-        if (creature != this) {
-            creature->clearHostileActionsAgainst(*this);
-        }
-        // Strip temporary and permanent effects; item and innate ones stay.
-        // The retain form keeps what each creature made on itself.
-        std::vector<EffectId> stripped;
-        for (const EffectInstance &applied : creature->effects()) {
-            if (applied.durationType() == DurationType::Equipped ||
-                applied.durationType() == DurationType::Innate) {
-                continue;
-            }
-            if (retainOwnEffects && applied.boundCreator().get() == creature) {
-                continue;
-            }
-            stripped.push_back(applied.id);
-        }
-        for (EffectId id : stripped) {
-            creature->removeEffectsById(id);
-        }
-    }
-    // Invalid faction is neutral to every faction, whatever reputes.2da says.
-    setFaction(Faction::Invalid);
-}
-
-bool Creature::isEntangled() const {
-    return hasEffect(EffectType::Entangle);
-}
-
-bool Creature::isBlind() const {
-    return hasEffect(EffectType::Blindness);
-}
-
-bool Creature::isDistracted() const {
-    return hasEffect(EffectType::MindTrick) || hasEffect(EffectType::DroidScramble);
-}
-
-bool Creature::isConfused() const {
-    return hasEffect(EffectType::PsychicStatic);
-}
-
-bool Creature::hasBodyFuel() const {
-    return hasEffect(EffectType::BodyFuel);
-}
-
-bool Creature::isInFury() const {
-    return hasEffect(EffectType::Fury);
-}
-
-void Creature::addFuryKill() {
-    if (isInFury()) {
-        _furyDamageBonus = std::min(_furyDamageBonus + 1, kMaximumFuryDamageBonus);
-    }
-}
-
-void Creature::refreshFactionModifier() {
-    std::optional<Faction> modified;
-    forEachLiveEffect<FactionModifierEffect>(effects(), [&](const FactionModifierEffect &effect) {
-        modified = static_cast<Faction>(effect.newFaction()); // the latest applied wins
-    });
-    if (modified) {
-        if (!_factionBeforeModifier) {
-            _factionBeforeModifier = _faction;
-        }
-        _faction = *modified;
-    } else if (_factionBeforeModifier) {
-        _faction = *_factionBeforeModifier;
-        _factionBeforeModifier.reset();
-    }
-}
-
-Faction Creature::serializedFaction() const {
-    return _factionBeforeModifier.value_or(_faction);
-}
-
-int Creature::getForceResistance() const {
-    // Resistances do not stack: the best increase counts, every decrease
-    // lowers it.
-    int best = 0;
-    int decrease = 0;
-    forEachLiveEffect<ForceResistanceIncreaseEffect>(effects(), [&](const ForceResistanceIncreaseEffect &effect) {
-        best = std::max(best, effect.value());
-    });
-    forEachLiveEffect<ForceResistanceDecreaseEffect>(effects(), [&](const ForceResistanceDecreaseEffect &effect) {
-        decrease += std::max(0, effect.value());
-    });
-    return std::max(0, best - decrease);
-}
-
-int Creature::getBlasterDeflectionModifier() const {
-    int result = 0;
-    forEachLiveEffect<BlasterDeflectionIncreaseEffect>(effects(), [&](const BlasterDeflectionIncreaseEffect &effect) {
-        result += effect.change();
-    });
-    forEachLiveEffect<BlasterDeflectionDecreaseEffect>(effects(), [&](const BlasterDeflectionDecreaseEffect &effect) {
-        result -= effect.change();
-    });
-    return result;
-}
-
-int Creature::getVitalityRegenPercent() const {
-    int result = 0;
-    forEachLiveEffect<VPRegenModifierEffect>(effects(), [&](const VPRegenModifierEffect &effect) {
-        result += effect.percent();
-    });
-    return result;
-}
-
-int Creature::getForcePointRegenPercent() const {
-    int result = 0;
-    forEachLiveEffect<FPRegenModifierEffect>(effects(), [&](const FPRegenModifierEffect &effect) {
-        result += effect.percent();
-    });
-    return result;
-}
-
-int Creature::getVitalityRegenModifierCount() const {
-    int result = 0;
-    forEachLiveEffect<VPRegenModifierEffect>(effects(), [&](const VPRegenModifierEffect &) {
-        ++result;
-    });
-    return result;
-}
-
-int Creature::getItemRegeneration(bool forcePoints) const {
-    const auto wanted = forcePoints ? ItemProperty::RegenerationForcePoints : ItemProperty::Regeneration;
-    int result = 0;
-    for (const auto &[slot, item] : _equipment) {
-        if (!item || !equippedItemPropertiesAreActive(slot)) {
-            continue;
-        }
-        for (const auto &property : item->properties()) {
-            if (static_cast<ItemProperty>(property.propertyName) != wanted || !item->isPropertyActive(property)) {
-                continue;
-            }
-            result += std::max(0, getItemPropertyValue(_services, property, "value", property.costValue));
-        }
-    }
-    return result;
-}
-
-int Creature::getForceBodyLevel() const {
-    int level = -1;
-    forEachLiveEffect<ForceBodyEffect>(effects(), [&](const ForceBodyEffect &effect) {
-        if (effect.level() >= 0 && effect.level() <= 2) {
-            level = std::max(level, effect.level());
-        }
-    });
-    return level;
-}
-
-float gaitPlaybackRate(float groundSpeed, float clipLength, float clipDistance) {
-    if (groundSpeed <= 0.0f || clipLength <= 0.0f || clipDistance <= 0.0f) {
-        return 1.0f;
-    }
-    return groundSpeed * clipLength / clipDistance;
-}
-
-float Creature::walkSpeed() const {
-    resolveMovementSpeeds();
-    return _resolvedWalkSpeed * getMovementSpeedFactor();
-}
-
-float Creature::runSpeed() const {
-    resolveMovementSpeeds();
-    return _resolvedRunSpeed * getMovementSpeedFactor();
-}
+// The appearance.2da columns of the body's evil textures: the unarmoured
+// body's, then those of armour of body variation B, I, L and N.
+static constexpr std::array<const char *, 5> kEvilBodyTextureColumns {"texaevil", "texbevil", "texievil", "texlevil", "texnevil"};
+// The heads.2da columns of the head's textures for good/evil of 10, 20, 30
+// and 40 and below, then of 70 and 90 and above.
+static constexpr std::array<const char *, 6> kHeadAlignmentTextureColumns {"headtexvvve", "headtexvve", "headtexve", "headtexe", "headtexg", "headtexvg"};
 
 void Creature::loadAppearanceProperties() {
-    std::shared_ptr<TwoDA> appearances(_services.resource.twoDas.get("appearance"));
-    if (!appearances) {
-        throw ResourceNotFoundException("appearance 2DA not found");
+    auto appearances = getRequiredTwoDA(_services.resource.twoDas, "appearance");
+
+    const auto modelType = parseModelType(appearances->getString(_appearance, "modeltype"));
+    // Which hands are powered belongs to the model's kind of animations: a
+    // model of another kind starts with no hand powered.
+    if (modelType != _modelType) {
+        _poweredHands = PoweredHands {};
     }
-
-    _modelType = parseModelType(appearances->getString(_appearance, "modeltype"));
-    // walkdist/rundist are the ground one loop of the walk/run clip covers
-    // (design note p2_timing). The driveanim* columns belong to direct
-    // (keyboard) driving and are not the clip distances.
-    _walkSpeed = appearances->getFloat(_appearance, "walkdist", 1.0f);
-    _runSpeed = appearances->getFloat(_appearance, "rundist", 1.0f);
-    _appearanceMoveRate = boost::to_lower_copy(appearances->getString(_appearance, "moverate"));
-    _resolvedForAppearance = -1;
-    float personalSpace = appearances->getFloat(_appearance, "perspace", 0.6f);
-    _creaturePersonalSpace = appearances->getFloat(_appearance, "creperspace", personalSpace);
-    _size = static_cast<CreatureSize>(appearances->getInt(
-        _appearance,
-        "sizecategory",
-        static_cast<int>(CreatureSize::Invalid)));
+    _modelType = modelType;
+    _walkDistance = appearances->getFloat(_appearance, "walkdist", 1.0f);
+    _runDistance = appearances->getFloat(_appearance, "rundist", 1.0f);
+    _stealthWalkSpeed = appearances->getFloat(_appearance, "driveanimwalk", 0.0f);
+    if (_stealthWalkSpeed == 0.0f) {
+        _stealthWalkSpeed = kDefaultStealthWalkSpeed;
+    }
+    _driveRunClipSpeed = appearances->getFloat(_appearance, _game.isTSL() ? "driveanimrun_pc" : "driveanimrun", 0.0f);
+    if (_driveRunClipSpeed == 0.0f) {
+        _driveRunClipSpeed = kDefaultDriveRunClipSpeed;
+    }
+    _driveMaxSpeed = appearances->getFloat(_appearance, "drivemaxspeed", 0.0f);
+    if (_driveMaxSpeed == 0.0f) {
+        _driveMaxSpeed = kDefaultDriveMaxSpeed;
+    }
+    _driveAcceleration = appearances->getFloat(_appearance, "driveaccl", 0.0f);
+    if (_driveAcceleration == 0.0f) {
+        _driveAcceleration = kDefaultDriveAcceleration;
+    }
+    _personalSpace = appearances->getFloat(_appearance, "perspace", 0.6f);
+    // A blank space kept from other creatures is no space at all.
+    _creaturePersonalSpace = appearances->getFloat(_appearance, "creperspace", 0.0f);
+    // A blank height is zero where the head falls back on it, while the
+    // walking space of such an appearance reaches a metre up.
+    const auto height = appearances->getFloatOpt(_appearance, "height");
+    _height = height.value_or(0.0f);
+    _collisionHeight = height.value_or(kBlankCollisionHeight);
+    const auto sizeCategory = appearances->getIntOpt(_appearance, "sizecategory");
+    _size = static_cast<CreatureSize>(sizeCategory.value_or(static_cast<int>(CreatureSize::Invalid)));
+    _hasSizeCategory = sizeCategory.has_value();
     _footstepType = appearances->getInt(_appearance, "footsteptype", -1);
+    _disableInjuredAnim = appearances->getInt(_appearance, "disableinjuredanim") != 0;
+    _abortOnParry = appearances->getInt(_appearance, "abortonparry") != 0;
+    _groundTiltAppearance = appearances->getBool(_appearance, "groundtilt");
     _envmap = boost::to_lower_copy(appearances->getString(_appearance, "envmap"));
+    _deathVisual = appearances->getIntOpt(_appearance, "deathvfx");
+    // A death visual without a node of its own goes off at the impact node.
+    _deathVisualNode = appearances->getString(_appearance, "deathvfxnode", "impact");
+    _appearanceBodyBag = appearances->getIntOpt(_appearance, "body_bag");
+    _fadeDelayOnDeath = appearances->getIntOpt(_appearance, "fadedelayondeath");
+    _hitRadius = appearances->getFloat(_appearance, "hitradius");
+    loadAppearanceSoundSet(appearances->getInt(_appearance, "soundapptype"));
+    _destroyObjectDelay = appearances->getFloat(_appearance, "destroyobjectdelay", kDefaultDestroyObjectDelay);
+    _appearanceRace = appearances->getString(_appearance, "race");
+    loadAppearanceMoveRate(*appearances);
+    _bloodColour = appearances->getString(_appearance, "bloodcolr");
+    _headTrack = appearances->getBool(_appearance, "headtrack");
+    _headBone = boost::to_lower_copy(appearances->getString(_appearance, "headbone"));
+    if (_headBone.empty()) {
+        _headBone = kDefaultHeadBone;
+    }
+    _headArcH = appearances->getFloat(_appearance, "head_arc_h", kDefaultHeadArcH);
+    _headArcV = appearances->getFloat(_appearance, "head_arc_v", kDefaultHeadArcV);
+    // A blank cell shows no video effect.
+    _freeLookEffect = appearances->getInt(_appearance, "freelookeffect", -1);
+    _equipSlotsLocked = static_cast<uint32_t>(appearances->getInt(_appearance, "equipslotslocked"));
+    // An appearance hands the model of a body variation over to another
+    // appearance by naming it as "&N".
+    for (size_t variation = 0; variation < _armourAppearances.size(); ++variation) {
+        const auto model = appearances->getString(_appearance, std::string("model") + static_cast<char>('a' + variation));
+        _armourAppearances[variation] = !model.empty() && model.front() == '&' ? std::stoi(model.substr(1)) : 0;
+    }
+    _appearancePerceptionRange = appearances->getInt(_appearance, "perceptiondist");
+    // The body's evil textures, by column, the head's model and its good/evil
+    // textures, from the most evil band up.
+    _evilBodyTextures.clear();
+    for (const char *column : kEvilBodyTextureColumns) {
+        _evilBodyTextures[column] = boost::to_lower_copy(appearances->getString(_appearance, column));
+    }
+    loadHeadProperties(*appearances);
 
-    if (_portraitId > 0) {
-        _portrait = _services.game.portraits.getTextureByIndex(_portraitId);
-    } else {
-        _portrait = _services.game.portraits.getTextureByAppearance(_appearance);
+    // A creature without a portrait row shows the record's resref; an empty
+    // resref shows none. A row shows its portrait, none for a blank cell or
+    // past the table, and only a row gives good/evil variants.
+    const auto &portraitRows = _services.game.portraits.portraits();
+    _portraitRow.reset();
+    if (_portraitId && *_portraitId >= 0 && *_portraitId < static_cast<int>(portraitRows.size())) {
+        _portraitRow = portraitRows[*_portraitId];
+    }
+}
+
+void Creature::loadHeadProperties(const TwoDA &appearances) {
+    // Ours: a co-op stand-in's DuplicateHeadAppearance head comes first.
+    const int head = _headOverride ? *_headOverride : headRow(appearances);
+    // Without heads.2da a head row names no head.
+    auto heads = head == -1 ? nullptr : _services.resource.twoDas.get("heads");
+    _headModelName = heads ? boost::to_lower_copy(heads->getString(head, "head")) : std::string();
+    for (size_t band = 0; band < kHeadAlignmentTextureColumns.size(); ++band) {
+        _headAlignmentTextures[band] = heads ? boost::to_lower_copy(heads->getString(head, kHeadAlignmentTextureColumns[band])) : std::string();
+    }
+}
+
+std::string Creature::portraitResRefForGoodEvil() const {
+    return _portraitRow ? _portraitRow->resRefForGoodEvil(_goodEvil) : basePortraitResRef();
+}
+
+void Creature::loadAppearanceMoveRate(const TwoDA &appearances) {
+    _appearanceMoveRate = appearances.getString(_appearance, "moverate");
+}
+
+void Creature::loadAppearanceSoundSet(int row) {
+    auto soundSets = getRequiredTwoDA(_services.resource.twoDas, "appearancesndset");
+    _appearanceSoundSet.weapon = soundSets->getInt(row, "weapon");
+    _appearanceSoundSet.armorType = boost::to_lower_copy(soundSets->getString(row, "armortype"));
+    _appearanceSoundSet.fallDirt = boost::to_lower_copy(soundSets->getString(row, "falldirt"));
+    _appearanceSoundSet.fallHard = boost::to_lower_copy(soundSets->getString(row, "fallhard"));
+    _appearanceSoundSet.fallMetal = boost::to_lower_copy(soundSets->getString(row, "fallmetal"));
+    _appearanceSoundSet.fallWater = boost::to_lower_copy(soundSets->getString(row, "fallwater"));
+    // A new appearance drops the old appearance's loop.
+    _appearanceSoundSet.looping = boost::to_lower_copy(soundSets->getString(row, "looping"));
+    if (_loopingSoundResRef != _appearanceSoundSet.looping) {
+        if (_loopingSound) {
+            _loopingSound->stop();
+            _loopingSound.reset();
+        }
+        _loopingSoundResRef.clear();
     }
 }
 
@@ -987,8 +1682,18 @@ void Creature::loadAppearance() {
         _sceneNode = std::move(modelSceneNode);
         _sceneNode->setUser(*this);
         _sceneNode->setLocalTransform(_transform);
+        updateSceneNodeEnabled();
+        _stealthShell.reset();
+        // A rebuilt model keeps the stealth field.
+        if (_stealthMode) {
+            presentStealth(true, false);
+        }
+        // Its walk and run clips pick up their pace from nothing.
+        _clipPace = 0.0f;
     }
 
+    // A new model ends the running one-shot.
+    _oneShot.reset();
     _animDirty = true;
 }
 
@@ -1016,13 +1721,38 @@ void Creature::updateModel() {
     if (!replacement) {
         return;
     }
+    // A loop a script has the creature hold carries over to the new model, at
+    // the speed it was playing.
+    const auto heldLoop = heldScriptLoop();
+    const float heldSpeed = _animationSource.speed;
     auto model = std::static_pointer_cast<ModelSceneNode>(_sceneNode);
-    model->setModel(*replacement);
-    finalizeModel(*model);
-    if (!_stunt) {
-        model->setLocalTransform(_transform);
+    // Visual effects and special-attack weapon visuals carry over to the new
+    // model without starting over, and the latest shell covers its new head
+    // and weapons.
+    for (const auto &applied : effects()) {
+        if (auto *visual = dynamic_cast<VisualEffect *>(applied.effect.get())) {
+            visual->detachFromBody();
+        }
     }
+    _specialAttackVisuals.detachFromBody();
+    model->setModel(replacement);
+    finalizeModel(*model);
+    // The new model shows the presented facing and ground tilt.
+    updateTransform();
+    for (const auto &applied : effects()) {
+        if (auto *visual = dynamic_cast<VisualEffect *>(applied.effect.get())) {
+            visual->reattachToBody(*this, *model);
+        }
+    }
+    _specialAttackVisuals.reattachToBody(*this, *model);
+    VisualEffect::showLatestShell(*this);
+    // A head look carries over to the new model, if it has the bone.
+    restartLookAt();
+    _oneShot.reset();
     _animDirty = true;
+    if (heldLoop) {
+        playScriptAnimation(getScriptAnimation(*heldLoop), heldSpeed);
+    }
 }
 
 void Creature::loadTransformFromGIT(const resource::generated::GIT_Creature_List &git) {
@@ -1032,25 +1762,253 @@ void Creature::loadTransformFromGIT(const resource::generated::GIT_Creature_List
 
     float cosine = git.XOrientation;
     float sine = git.YOrientation;
-    _orientation = yawQuat(-portable::atan2f(cosine, sine));
-
-    updateTransform();
+    setFacing(-glm::atan(cosine, sine));
 }
 
-bool Creature::isDebilitated() const {
-    return _combatState.debilitated || hasEffect(EffectType::Stunned);
+bool Creature::isDebilitated(bool meditating) const {
+    if (isTemporarilyDead()) {
+        return true;
+    }
+    const auto state = static_cast<CreatureState>(_effectState);
+    if (!_game.isTSL()) {
+        return state != CreatureState::None;
+    }
+    return (state != CreatureState::None && state != CreatureState::Confusion && state != CreatureState::DroidConfused) ||
+           (meditating && combatStance() == CombatStance::Meditative);
 }
 
 bool Creature::isTemporarilyDead() const {
-    return _game.party().isMember(*this) && currentHitPoints() <= 0;
+    if (currentHitPoints() > 0) {
+        return false;
+    }
+    auto *coop = _game.coop();
+    return _game.party().isMember(*this) || (coop && coop->pairedGuestMain().get() == this);
+}
+
+bool Creature::hasForceShield() const {
+    const auto shield = std::find_if(effects().begin(), effects().end(), [](const EffectInstance &effect) {
+        return effect.type() == EffectType::ForceShield;
+    });
+    return shield != effects().end() && shield->integerParameter(0) != 0;
+}
+
+bool Creature::isUnableToReact() const {
+    return isDead() || isDebilitated() || combatStance() == CombatStance::Meditative;
+}
+
+static constexpr int kLargeSparksVisual = 4003;
+static constexpr int kLightsaberSparksVisual = 4004;
+static constexpr int kMetalParrySparksVisual = 4011;
+
+// A hit, a critical hit, an automatic hit or a resisted attack of a melee
+// swing lands; a parried or missed one clashes against a parrying target.
+void Creature::presentSwingHit() {
+    if (!_swingAttack || _swingAttack->ranged) {
+        return;
+    }
+    auto target = _game.getObjectById(_swingAttack->targetId);
+    if (!target) {
+        return;
+    }
+    auto *creature = dyn_cast<Creature>(target.get());
+    switch (_swingAttack->result) {
+    case AttackResultType::HitSuccessful:
+    case AttackResultType::CriticalHit:
+    case AttackResultType::AutomaticHit:
+    case AttackResultType::AttackResisted:
+        playHitSound(*target, false);
+        if (creature) {
+            if (creature->_modelType == ModelType::Creature && !creature->isDebilitated(true)) {
+                creature->playOverlayAnimation(creature->getDamageFlinchAnimation());
+            }
+            // A living target the blow does not kill grunts in pain: the leader
+            // always, anyone else one time in five.
+            if (creature->currentHitPoints() > 0 && !_swingAttack->killingBlow &&
+                (_game.party().getLeader().get() == creature || randomInt(0, 4) == 0)) {
+                creature->playSound(randomInt(0, 1) == 1 ? SoundSetEntry::PainGrunt1 : SoundSetEntry::PainGrunt2);
+            }
+        }
+        presentSwingSparks(*target);
+        return;
+    case AttackResultType::Parried:
+    case AttackResultType::Miss:
+        if (creature && creature->isShowingParry()) {
+            playHitSound(*target, true);
+            // An appearance that aborts on parry breaks off its swing.
+            if (_abortOnParry) {
+                cutOneShot();
+            }
+        }
+        return;
+    default:
+        return;
+    }
+}
+
+// A creature struck by the blow shows sparks at its impact node, turned
+// towards the attacker: large sparks for a bare-handed blow, lightsaber sparks
+// otherwise. A door shows large sparks and metal parry sparks at its look-at
+// hook, or at the world's origin when it has none. Nothing else shows sparks.
+void Creature::presentSwingSparks(Object &target) {
+    // A target taken out of the world before the blow lands shows none.
+    const auto area = target.spatialArea();
+    if (!area) {
+        return;
+    }
+    if (auto *creature = dyn_cast<Creature>(&target)) {
+        const int visual = _swingAttack->weaponKind == PhysicalAttackKind::Unarmed ? kLargeSparksVisual
+                                                                                   : kLightsaberSparksVisual;
+        area->get().presentHitSpark(*creature, visual, _position - creature->position(), "impact");
+        return;
+    }
+    if (!isa<Door>(&target)) {
+        return;
+    }
+    glm::vec3 position {0.0f};
+    if (auto body = std::dynamic_pointer_cast<ModelSceneNode>(target.sceneNode())) {
+        if (auto *hook = body->getNodeByName("lookathook")) {
+            position = hook->origin();
+        }
+    }
+    area->get().presentVisualAt(kLargeSparksVisual, position);
+    area->get().presentVisualAt(kMetalParrySparksVisual, position);
+}
+
+void Creature::playHitSound(const Object &target, bool parried) {
+    // The attacker's appearance may name its own weapon sounds; otherwise the
+    // item the attack struck with does.
+    int row = _appearanceSoundSet.weapon;
+    if (row == 0) {
+        if (auto weapon = weaponForHitSound(_swingAttack->weaponKind)) {
+            row = weapon->weaponMaterialType();
+        }
+    }
+    const std::string sound = parried ? "parry" : hitSoundMaterial(target);
+    playWeaponSound(row, sound + std::to_string(randomInt(0, 1)));
+}
+
+// The main hand swings the right weapon, as both hands of a double-bladed
+// wield do; the off hand swings the left one.
+std::shared_ptr<Item> Creature::weaponForHitSound(PhysicalAttackKind kind) const {
+    if (kind == PhysicalAttackKind::MainHand || kind == PhysicalAttackKind::ExtraMainHand ||
+        getWieldType() == CreatureWieldType::DoubleBladedSword) {
+        return getEquippedItem(InventorySlots::rightWeapon);
+    }
+    return kind == PhysicalAttackKind::Offhand ? getEquippedItem(InventorySlots::leftWeapon) : nullptr;
+}
+
+// A creature sounds as its force shield, else as its appearance's armour,
+// else as its body armour, else as leather. A door or placeable sounds as the
+// armour of its sound type.
+std::string Creature::hitSoundMaterial(const Object &target) const {
+    if (const auto *creature = dyn_cast<const Creature>(&target)) {
+        if (creature->hasForceShield()) {
+            return "forcefield";
+        }
+        auto material = creature->_appearanceSoundSet.armorType;
+        if (material.empty()) {
+            if (auto armor = creature->getEquippedItem(InventorySlots::body)) {
+                material = armor->armorType();
+            }
+        }
+        return material.empty() ? "leather" : material;
+    }
+    if (const auto *door = dyn_cast<const Door>(&target)) {
+        return door->soundArmorType();
+    }
+    if (const auto *placeable = dyn_cast<const Placeable>(&target)) {
+        return placeable->soundArmorType();
+    }
+    return "";
+}
+
+// The creature swings its right weapon, or a lightsaber in its left hand,
+// in any clip that marks a swing: an attack, a flourish or a scripted one.
+void Creature::playSwingSound(const std::string &name, int variants) {
+    int row = 0;
+    if (auto right = getEquippedItem(InventorySlots::rightWeapon)) {
+        row = right->weaponMaterialType();
+    }
+    auto left = getEquippedItem(InventorySlots::leftWeapon);
+    if (left && left->isLightsaber()) {
+        row = left->weaponMaterialType();
+    }
+    playWeaponSound(row, name + std::to_string(randomInt(0, variants - 1)));
+}
+
+// A weapon sound plays once, 1.5 m above the creature's feet, among the
+// combat sounds, straying in pitch by the weapon's offset, or by the group's
+// variance when it has none; a weapon with no sound in the column, or a
+// creature the player does not perceive, plays nothing.
+void Creature::playWeaponSound(int weaponSoundRow, const std::string &column) {
+    if (!isPresent()) {
+        return;
+    }
+    const auto &resRef = _services.game.combatTables.weaponSound(weaponSoundRow, column);
+    if (resRef.empty()) {
+        return;
+    }
+    if (auto clip = _services.resource.audioClips.get(resRef)) {
+        std::optional<float> pitchVariance;
+        if (const float offset = _services.game.combatTables.weaponSoundPitchOffset(weaponSoundRow); offset != 0.0f) {
+            pitchVariance = offset;
+        }
+        _services.audio.mixer.play(std::move(clip),
+                                   AudioType::Sound,
+                                   kCombatSoundGroup,
+                                   1.0f,
+                                   false,
+                                   _position + glm::vec3(0.0f, 0.0f, 1.5f),
+                                   std::nullopt,
+                                   pitchVariance);
+    }
+}
+
+// A creature hitting the ground plays its sound set's fall sound for the
+// surface under its feet once, at its feet, unmasked by other sounds; another
+// surface, or a sound set with no sound for the surface, plays nothing.
+void Creature::playFallSound() {
+    // A creature outside an area falls without a sound, as it steps without one.
+    const auto area = spatialArea();
+    if (!area) {
+        return;
+    }
+    const auto sound = fallSound(area->get().getSurfaceMaterial(_position));
+    if (!sound) {
+        return;
+    }
+    const auto &resRef = _appearanceSoundSet.*sound;
+    if (resRef.empty()) {
+        return;
+    }
+    if (auto clip = _services.resource.audioClips.get(resRef)) {
+        _services.audio.mixer.play(std::move(clip), AudioType::Sound, kUnmaskableSoundGroup, 1.0f, false, _position);
+    }
+}
+
+bool Creature::isShowingParry() const {
+    return _oneShot && _services.game.animations.isParry(_oneShot->clip);
+}
+
+bool Creature::isHeardByLeader() const {
+    auto leader = _game.party().getLeader();
+    auto area = _game.module()->area();
+    return leader && area->isObjectResident(*leader) && area->isObjectResident(*this) &&
+           getSquareDistanceTo(*leader) <= 900.0f;
+}
+
+void Creature::playBattleCry() {
+    if (isHeardByLeader()) {
+        playSound(static_cast<SoundSetEntry>(randomInt(static_cast<int>(SoundSetEntry::BattleCry1),
+                                                       static_cast<int>(SoundSetEntry::BattleCry5))));
+    }
 }
 
 bool Creature::isInvisibleTo(const Creature &observer) const {
-    for (const EffectInstance *appliedPtr : flatEffects()) {
-        const EffectInstance &applied = *appliedPtr;
+    for (const EffectInstance &applied : effects()) {
         if (!applied.hasLiveRuntimeSource() ||
             applied.type() != EffectType::Invisibility ||
-            !applied.appliesVersus(&observer)) {
+            !applied.appliesVersus(std::cref(observer))) {
             continue;
         }
 
@@ -1075,47 +2033,70 @@ bool Creature::isInvisibleTo(const Creature &observer) const {
     return false;
 }
 
-void Creature::setVisibilityCounter(uint8_t bit) {
+void Creature::setVisibilityCounter(int bit) {
     _visibilityCounterBits |= bit;
 }
 
-bool Creature::hasVisibilityCounter(uint8_t bits) const {
-    uint8_t effective = _visibilityCounterBits;
-    if (!hasEffect(EffectType::SeeInvisible)) {
-        effective &= ~kSeeInvisibleCounter;
+void Creature::restoreBlindnessCounter(int mask, uint64_t removedApplication) {
+    int remaining = _visibilityCounterBits & ~mask;
+    for (const auto &effect : effects()) {
+        if (effect.serializedType > SavedEffectTypes::blindness) {
+            break;
+        }
+        if (effect.serializedType == SavedEffectTypes::blindness && effect.applicationOrder != removedApplication) {
+            remaining |= effect.integerParameter(0);
+        }
     }
-    if (!hasEffect(EffectType::TrueSeeing)) {
-        effective &= ~kTrueSeeingCounter;
-    }
-    if (!hasEffect(EffectType::Ultravision) &&
-        !_trueSeeingUltravisionQuirk) {
-        effective &= ~kUltravisionCounter;
+    _visibilityCounterBits = remaining;
+}
+
+bool Creature::hasVisibilityCounter(int bits) const {
+    // An equipped effect whose item is gone counts as removed: a counter that
+    // only such effects of its type give is off.
+    int effective = _visibilityCounterBits;
+    const std::array<std::pair<EffectType, int>, 3> grants {{
+        {EffectType::SeeInvisible, kSeeInvisibleCounter},
+        {EffectType::TrueSeeing, kTrueSeeingCounter},
+        {EffectType::Ultravision, kUltravisionCounter},
+    }};
+    for (const auto &[type, bit] : grants) {
+        bool retired = false;
+        bool live = false;
+        for (const auto &applied : effects()) {
+            if (applied.type() != type) {
+                continue;
+            }
+            if (applied.hasLiveRuntimeSource()) {
+                live = true;
+            } else {
+                retired = true;
+            }
+        }
+        if (retired && !live) {
+            effective &= ~bit;
+        }
     }
     return (effective & bits) != 0;
 }
 
 void Creature::restoreVisibilityCounter(
     EffectType type,
-    uint8_t bit,
-    EffectId removedEffect,
-    bool trueSeeingRemovalQuirk) {
+    int bit,
+    uint64_t removedApplication,
+    bool trueSeeingGivesUltravision) {
 
     _visibilityCounterBits &= ~bit;
-    if (bit == kUltravisionCounter) {
-        _trueSeeingUltravisionQuirk = false;
-    }
     bool another = std::any_of(
         effects().begin(),
         effects().end(),
-        [type, removedEffect](const EffectInstance &applied) {
-            return applied.id != removedEffect &&
+        [type, removedApplication](const EffectInstance &applied) {
+            return applied.applicationOrder != removedApplication &&
                    applied.hasLiveRuntimeSource() &&
                    applied.type() == type;
         });
     if (another) {
-        if (trueSeeingRemovalQuirk) {
+        if (trueSeeingGivesUltravision) {
             _visibilityCounterBits |= kUltravisionCounter;
-            _trueSeeingUltravisionQuirk = true;
         } else {
             _visibilityCounterBits |= bit;
         }
@@ -1130,872 +2111,2459 @@ void Creature::refreshVisibilityPerception() {
     }
 }
 
-void Creature::clearHostileActionsAgainst(const Object &object) {
-    auto attackTarget = _combatState.attackTarget.resolve();
-    if (attackTarget.get() == &object) {
-        _combatState.attackTarget.reset();
-        _combatState.shouldDeactivate = true;
-    }
-
-    for (auto it = _actions.begin(); it != _actions.end();) {
-        const std::shared_ptr<Action> &action = *it;
-        std::shared_ptr<Object> target;
-        if (action && action->type() == ActionType::AttackObject) {
-            target = static_cast<AttackObjectAction &>(*action).target();
-        } else if (action && action->type() == ActionType::UseFeat) {
-            auto &featAction = static_cast<UseFeatAction &>(*action);
-            if (isPhysicalAttackFeat(featAction.feat())) {
-                target = featAction.target();
+// The creature keeps its own entry.
+void Creature::perceiveAfresh() {
+    std::vector<uint32_t> perceived;
+    for (const auto *entries : {&_perception.seen, &_perception.heard, &_perception.invisible}) {
+        for (const auto &entry : *entries) {
+            if (entry.first != _id) {
+                perceived.push_back(entry.first);
             }
-        } else if (action && action->type() == ActionType::CastSpellAtObject && action != getCurrentAction()) {
-            // A queued cast or item use at it; one already under way plays out.
-            target = static_cast<CastSpellAtObjectAction &>(*action).target();
         }
-
-        if (target.get() != &object) {
-            ++it;
-            continue;
-        }
-        action->cancel(action, *this);
-        action->markCancelled();
-        it = _actions.erase(it);
     }
+    for (const uint32_t id : perceived) {
+        forgetPerceived(id);
+    }
+    if (!actsAsPC() && isDead()) {
+        return;
+    }
+    _game.module()->area()->perceiveNow(_game.getObjectById<Creature>(_id));
 }
 
+// The hostile action groups removed when the object turns invisible or the
+// creature is pacified: an attack, a cast or an item cast aimed at it.
+void Creature::clearHostileActionsAgainst(const Object &object) {
+    std::vector<OrdinaryActionQueue::Node> nodes(_actions.nodes.begin(), _actions.nodes.end());
+    detail::discardCombatActionGroups(nodes, _game.isTSL(), [](const auto &node) { return node->groupId; }, [](const auto &node) { return node->actionId; }, [&object](uint32_t action, const OrdinaryActionQueue::Node &node) {
+            if (!node->action) {
+                return false;
+            }
+            const auto type = static_cast<SavedActionType>(action);
+            auto &command = node->action->combatAction();
+            if (type == SavedActionType::AttackObject) {
+                if (const auto *attack = dyn_cast<AttackObjectAction>(&command)) {
+                    return attack->target().get() == &object;
+                }
+                const auto *feat = dyn_cast<UseFeatAction>(&command);
+                return feat && feat->target().get() == &object;
+            }
+            if (type == SavedActionType::CastSpell || type == SavedActionType::ItemCastSpell) {
+                const auto *cast = dyn_cast<CastSpellAction>(&command);
+                return cast && cast->target().get() == &object;
+            }
+            return false; }, [this](const OrdinaryActionQueue::Node &node) { discardGroupNode(node); });
+}
+
+bool Creature::keepsItemsInOrder() const {
+    return _game.party().actualPlayer().get() == this;
+}
+
+// A Force push holds only the creature's moves, through its AI state.
+// So does every other state: a creature acts while it is neither dead nor
+// down, and what a state keeps it from doing, its AI state keeps it from. A
+// stun, paralysis or sleep also holds the body, and what the creature does
+// with it waits (waitsForBody).
 bool Creature::canExecuteActions() const {
-    return !hasEffect(EffectType::Stunned) &&
-           !hasEffect(EffectType::CutSceneStunned) &&
-           !isChoked() &&
-           !isHeldInPose();
+    return !_dead && !isTemporarilyDead();
 }
 
-bool Creature::isChoked() const {
-    return hasEffect(EffectType::Choke);
+bool Creature::isBodyHeld() const {
+    return hasEffect(EffectType::Stunned) || isImmobilizingState(static_cast<CreatureState>(_effectState));
 }
 
-std::string Creature::getHeldPoseAnimation() const {
-    if (hasEffect(EffectType::Crush)) {
-        return "forcecrush";
+bool Creature::waitsForBody(const Action &action) const {
+    if (!isBodyHeld()) {
+        return false;
     }
-    if (hasEffect(EffectType::WhirlWind)) {
-        return "whirlwind";
-    }
-    if (hasEffect(EffectType::Paralyze) || hasEffect(EffectType::CutSceneParalyze)) {
-        return "paralyzed";
-    }
-    if (hasEffect(EffectType::Sleep)) {
-        return "sleep";
-    }
-    if (hasEffect(EffectType::Horrified) || hasEffect(EffectType::CutSceneHorrified)) {
-        return "horror";
-    }
-    if (hasEffect(EffectType::DroidStun)) {
-        // Droids shut down; a droid model without the clip twitches instead.
-        auto model = std::static_pointer_cast<ModelSceneNode>(_sceneNode);
-        if (model && !model->model().getAnimation("disabled")) {
-            return getFirstIfCreatureModel("cspasm", "spasm");
-        }
-        return "disabled";
-    }
-    if (hasEffect(EffectType::LightsaberThrow)) {
-        // The saber is out: the thrower waits, hand raised, for it to return.
-        return "throwsablp";
-    }
-    return "";
-}
-
-bool Creature::isHeldInPose() const {
-    return isKnockedDown() || !getHeldPoseAnimation().empty();
-}
-
-void Creature::enterHeldPose() {
-    setMovementType(MovementType::None);
-    if (!isKnockedDown()) {
-        resumeStateDrivenAnimation();
-    }
-}
-
-void Creature::leaveHeldPose() {
-    if (!isKnockedDown()) {
-        resumeStateDrivenAnimation();
-    }
-}
-
-bool Creature::isKnockdownHeld() const {
-    return hasEffect(EffectType::Knockdown) ||
-           hasEffect(EffectType::ForcePushed) ||
-           hasEffect(EffectType::ForcePushTargeted);
-}
-
-void Creature::knockDown() {
-    if (_dead || isKnockedDown()) {
-        return;
-    }
-    static constexpr float kDefaultFallLength = 1.0f;
-    static constexpr float kDefaultGetUpLength = 1.5f;
-
-    // Humanoid supermodels fall with g1y1 and get up with g1z1, holding the
-    // last frame of the fall while down. Creature and droid models have a
-    // fall, a lying loop and a get-up of their own.
-    auto model = std::static_pointer_cast<ModelSceneNode>(_sceneNode);
-    bool humanoid = _modelType == ModelType::Character;
-    if (model) {
-        if (model->model().getAnimation("g1y1")) {
-            humanoid = true;
-        } else if (model->model().getAnimation("ckdbck")) {
-            humanoid = false;
-        }
-    }
-    if (humanoid) {
-        _knockdown.fallAnim = "g1y1";
-        _knockdown.downAnim.clear();
-        _knockdown.getUpAnim = "g1z1";
-    } else {
-        _knockdown.fallAnim = "ckdbck";
-        _knockdown.downAnim = "ckdbcklp";
-        _knockdown.getUpAnim = "cgustandb";
-    }
-    auto clipLength = [&model](const std::string &name, float fallback) {
-        auto anim = model ? model->model().getAnimation(name) : nullptr;
-        return anim && anim->length() > 0.0f ? anim->length() : fallback;
-    };
-    _knockdown.fallLength = clipLength(_knockdown.fallAnim, kDefaultFallLength);
-    _knockdown.getUpLength = clipLength(_knockdown.getUpAnim, kDefaultGetUpLength);
-
-    setMovementType(MovementType::None);
-    setKnockdownPhase(KnockdownPhase::Falling);
-    updateModelAnimation();
-}
-
-void Creature::startKnockback(const glm::vec2 &direction, float distance, bool ignoreObstacles) {
-    if (_dead || distance <= 0.0f || glm::length(direction) < 1e-4f) {
-        return;
-    }
-    _knockback.direction = glm::normalize(direction);
-    snapPresentation();
-    _knockback.remaining = distance;
-    _knockback.ignoreObstacles = ignoreObstacles;
-}
-
-void Creature::setKnockdownPhase(KnockdownPhase phase) {
-    _knockdown.phase = phase;
-    _knockdown.phaseTime = 0.0f;
-    _knockdown.clipStarted = false;
-    _animFireForget = false;
-    _animDirty = true;
-}
-
-void Creature::updateKnockdown(float dt) {
-    if (_dead) {
-        _knockback.remaining = 0.0f;
-        _knockdown.phase = KnockdownPhase::None;
-        return;
-    }
-
-    if (_knockback.remaining > 0.0f) {
-        float step = std::min(kKnockbackSpeed * dt, _knockback.remaining);
-        bool moved = true;
-        auto module = _game.module();
-        auto area = module ? module->area() : nullptr;
-        if (area) {
-            moved = area->knockbackCreature(*this, _knockback.direction, step, _knockback.ignoreObstacles);
-        } else {
-            setPosition(_position + glm::vec3(_knockback.direction * step, 0.0f));
-        }
-        _knockback.remaining = moved ? _knockback.remaining - step : 0.0f;
-    }
-
-    if (_knockdown.phase == KnockdownPhase::None) {
-        return;
-    }
-    _knockdown.phaseTime += dt;
-    switch (_knockdown.phase) {
-    case KnockdownPhase::Falling:
-        if (_knockdown.phaseTime >= _knockdown.fallLength) {
-            setKnockdownPhase(isKnockdownHeld() ? KnockdownPhase::Down : KnockdownPhase::GettingUp);
-        }
-        break;
-    case KnockdownPhase::Down:
-        if (!isKnockdownHeld()) {
-            setKnockdownPhase(KnockdownPhase::GettingUp);
-        }
-        break;
-    case KnockdownPhase::GettingUp:
-        if (_knockdown.phaseTime >= _knockdown.getUpLength) {
-            setKnockdownPhase(KnockdownPhase::None);
-        }
-        break;
+    switch (action.combatAction().type()) {
+    case ActionType::PickUpItem:
+    case ActionType::DropItem:
+    case ActionType::PutDownItem:
+    case ActionType::AttackObject:
+    case ActionType::CastSpell:
+    case ActionType::CastSpellAtObject:
+    case ActionType::CastSpellAtLocation:
+    case ActionType::ItemCastSpell:
+    case ActionType::CounterSpell:
+    case ActionType::OpenDoor:
+    case ActionType::CloseDoor:
+    case ActionType::DoorSaber:
+    case ActionType::DisableTrap:
+    case ActionType::RecoverTrap:
+    case ActionType::FlagTrap:
+    case ActionType::ExamineTrap:
+    case ActionType::SetTrap:
+    case ActionType::OpenLock:
+    case ActionType::Lock:
+    case ActionType::UseObject:
+    case ActionType::OpenContainer:
+    case ActionType::AnimalEmpathy:
+    case ActionType::Taunt:
+    case ActionType::Heal:
+    case ActionType::PickPocket:
+    case ActionType::EquipItem:
+    case ActionType::UnequipItem:
+    case ActionType::SwitchWeapons:
+    case ActionType::GiveItem:
+    case ActionType::TakeItem:
+    case ActionType::UseFeat:
+    case ActionType::UseSkill:
+    case ActionType::UseTalentOnObject:
+    case ActionType::UseTalentAtLocation:
+        return true;
     default:
-        break;
+        return false;
     }
 }
 
-void Creature::setDestroyable(bool destroyable, bool raiseable, bool selectableWhenDead) {
-    _destroyable = destroyable;
-    _raiseable = raiseable;
-    _selectableWhenDead = selectableWhenDead;
+// The commands a party member at zero vitality still carries out; it fails
+// every other.
+static bool runsWhileDown(SavedActionType type) {
+    switch (type) {
+    case SavedActionType::SpeakString:
+    case SavedActionType::OrientCamera:
+    case SavedActionType::StartConversation:
+    case SavedActionType::DisarmMine:
+    case SavedActionType::RecoverMine:
+    case SavedActionType::FlagMine:
+    case SavedActionType::ExamineMine:
+    case SavedActionType::SetMine:
+    case SavedActionType::SpeakStringByStrRef:
+    case SavedActionType::GiveItem:
+    case SavedActionType::TakeItem:
+    case SavedActionType::RandomWalk:
+    case SavedActionType::Appear:
+    case SavedActionType::FollowCheck:
+    case SavedActionType::BarkString:
+    case SavedActionType::CombatDispatch:
+    case SavedActionType::SurrenderToEnemies:
+    case SavedActionType::SwitchWeapons:
+        return true;
+    default:
+        return false;
+    }
 }
 
-bool Creature::resurrect(int hpPercent) {
-    if (!_dead || !_raiseable) {
+bool Creature::takesUpActions() const {
+    return canExecuteActions() || isTemporarilyDead();
+}
+
+bool Creature::permitsAction(const Action &action) const {
+    const Action &command = action.combatAction();
+    if (isTemporarilyDead()) {
+        return runsWhileDown(static_cast<SavedActionType>(command.serializedActionId()));
+    }
+    // What is done with a held body is refused where it cannot wait.
+    if (waitsForBody(action)) {
         return false;
     }
-    int hitPoints = 1;
-    if (hpPercent > 0) {
-        hitPoints = std::max(1, static_cast<int>(
-                                    (static_cast<int64_t>(maxHitPoints()) * hpPercent) / 100));
+    // A walk to a point, or one heading for an object, fails a creature that
+    // cannot move unless its goal is a trigger or a linked door already in
+    // reach, which it clicks or is blocked by; a walk to a location, a
+    // follow of the leader or of the owner and a drive fail it too. A walk to
+    // an object that checks its reach, a move away and a follow of another
+    // creature keep their order: only death or going down ends them. A random
+    // walk asks nothing.
+    switch (command.type()) {
+    case ActionType::MoveToObject: {
+        const auto &move = static_cast<const MoveToObjectAction &>(command);
+        if (!move.usesPointPath()) {
+            return canExecuteActions();
+        }
+        return canMove() || isWalkGoalInReach(*move.target(), move.pathOffset());
     }
-    setCurrentHitPoints(hitPoints);
-    if (_dead) {
-        // Min-HP rules or a TSL PC threshold kept it down.
-        return false;
+    case ActionType::MoveToPoint: {
+        const auto &goal = static_cast<const MoveToPointAction &>(command).goal();
+        return canMove() || (goal && isWalkGoalInReach(*goal));
     }
-    // Death renamed the creature "Remains".
-    _name = _firstName.str();
-    const std::string &lastName = _lastName.str();
-    if (!_name.empty() && !lastName.empty()) {
-        _name += ' ';
+    case ActionType::MoveToLocation:
+    case ActionType::FollowLeader:
+    case ActionType::FollowOwner:
+    case ActionType::Drive:
+        return canMove();
+    case ActionType::RandomWalk:
+        return true;
+    case ActionType::AttackObject:
+        return canAttack();
+    case ActionType::UseFeat:
+        return !isPhysicalAttackFeat(static_cast<const UseFeatAction &>(command).feat()) || canAttack();
+    default:
+        return canExecuteActions();
     }
-    _name += lastName;
-    _animFireForget = false;
-    _animDirty = true;
-    playAnimation("getupdead", AnimationProperties::fromFlags(AnimationFlags::blend));
-    return true;
+}
+
+bool Creature::clicksTriggerInReach(const Object &target) const {
+    const auto *trigger = dyn_cast<Trigger>(&target);
+    return trigger && !trigger->isTrap() && !isDead() && !isTemporarilyDead() && isInUseRange(*trigger, 0.0f);
+}
+
+bool Creature::isLinkedDoorInReach(const Object &goal, std::optional<float> pathOffset) const {
+    const auto *door = dyn_cast<const Door>(&goal);
+    return door && door->isLinked() && isInUseRange(*door, 0.0f, pathOffset);
+}
+
+bool Creature::isWalkGoalInReach(const Object &goal, std::optional<float> pathOffset) const {
+    return clicksTriggerInReach(goal) || isLinkedDoorInReach(goal, pathOffset);
 }
 
 bool Creature::isSelectable() const {
-    bool hasDropableItems = false;
-    for (auto &item : _items) {
-        if (item->isDropable()) {
-            hasDropableItems = true;
+    // A creature the player's side has not detected cannot be picked. Its
+    // items are never looted from it directly, but from its body bag.
+    return _present && !isTemporarilyDead() && (!_dead || _selectableWhenDead);
+}
+
+bool Creature::isRunLimited() const {
+    return _runLimited || movesStealthily();
+}
+
+bool Creature::movesStealthily() const {
+    return _stealthMode && (!_game.k2Rules() || !hasEffectiveFeat(FeatType::StealthRun)); // K2 feat: k2Rules()
+}
+
+// A sneaking creature gathers speed slowly, whatever its appearance.
+float Creature::driveAcceleration() const {
+    static constexpr float kStealthDriveAcceleration = 15.0f;
+    return movesStealthily() ? kStealthDriveAcceleration : _driveAcceleration;
+}
+
+float Creature::drivenClipSpeed() const {
+    return movesStealthily() ? std::min(driveSpeed(), _stealthWalkSpeed) : driveSpeed();
+}
+
+bool Creature::drivesAtRun() const {
+    static constexpr float kDriveWalkThreshold = 0.6f;
+    return drivenClipSpeed() > kDriveWalkThreshold * driveTopSpeed();
+}
+
+// The top speed follows the movement rate as speed effects come and go.
+float Creature::driveTopSpeed() const {
+    return _driveMaxSpeed * movementRate(true);
+}
+
+void Creature::setCombatStance(CombatStance stance) {
+    if (_combatStance == stance) {
+        return;
+    }
+    _combatStance = stance;
+    _animDirty = true;
+}
+
+void Creature::cancelAllCombatModes() {
+    setOrientationLock(script::kObjectInvalid);
+    // The ready pose is refused while dead or, for party members, at zero vitality.
+    if (!isDead() && (!_game.party().isMember(*this) || currentHitPoints() > 0)) {
+        resumeStateDrivenAnimation();
+    }
+    if (auto action = _currentCombatAction.lock()) {
+        action->combatAction().clearSpecialAttacks();
+    }
+}
+
+bool Creature::addStanceActions(CombatStance stance) {
+    if (!isCommandable()) {
+        return false;
+    }
+    if (stance == CombatStance::Meditative) {
+        addAction(_game.newAction<CombatStanceAction>());
+    }
+    return true;
+}
+
+bool Creature::addSwitchWeaponsAction(bool immediate) {
+    if (!isCommandable()) {
+        return false;
+    }
+    if (!immediate) {
+        if (!isInCombat() && !_game.combat().hasScheduled(*this)) {
+            _game.combat().clearControlledActions(*this);
+        }
+        if (!actions().nodes.empty()) {
+            _game.combat().scheduleSwitchWeapons(*this);
+            return true;
+        }
+    }
+    // A swap taken at once, or asked for with nothing queued, clears the
+    // queue forced, whoever the creature is and whether or not it fights.
+    clearAllActions(true);
+    addAction(_game.newAction<SwitchWeaponsAction>());
+    return true;
+}
+
+bool Creature::isSwitchWeaponsCoolingDown() const {
+    return _services.system.clock.micros() < _switchWeaponsReadyAt;
+}
+
+void Creature::startSwitchWeaponsCooldown() {
+    _switchWeaponsReadyAt = _services.system.clock.micros() + kSwitchWeaponsCooldownMicros;
+}
+
+void Creature::startItemUseCooldown() {
+    _itemUseCooldown = kItemUseCooldown;
+}
+
+bool Creature::isSwitchWeaponsRequestRefused() const {
+    if (isSwitchWeaponsCoolingDown()) {
+        return true;
+    }
+    auto module = _game.module();
+    return module && module->area() && module->area()->playerRestrictMode();
+}
+
+bool Creature::requestSwitchWeapons(bool immediate) {
+    if (isSwitchWeaponsCoolingDown()) {
+        return false;
+    }
+    if (_game.module()->area()->playerRestrictMode()) {
+        return false;
+    }
+    startSwitchWeaponsCooldown();
+    // A swap asked for at once clears the queue, forced, and is made as the
+    // creature next runs its actions, also under an open menu.
+    return addSwitchWeaponsAction(immediate);
+}
+
+void Creature::beginSpellActivity(int spellId, bool itemCast) {
+    _roundActionKind = itemCast ? kItemCastRoundAction : kCastRoundAction;
+    // A cast round, a power or an item, is a spell-cast round.
+    _combatState.attackAction = ActionType::CastSpell;
+    // The round remembers its power; an item use counts as power 0.
+    _combatState.roundSpell = itemCast ? 0 : spellId;
+}
+
+void Creature::interruptForSpell(int spellId, bool itemCast, bool hostile) {
+    if (itemCast) {
+        // Only a hostile item spell gives the user away.
+        if (hostile) {
+            interruptActivities();
+        }
+        return;
+    }
+    // TSL casts leave activities alone while a conversation is under way,
+    // and a stealthed caster keeps stealth through its stealth-compatible powers.
+    if (_game.isTSL() && _game.isDialogUnderWay()) {
+        return;
+    }
+    bool keepStealth = false;
+    if (_game.isTSL() && _stealthMode) {
+        switch (static_cast<SpellType>(spellId)) {
+        case SpellType::MindTrick:
+        case SpellType::BeastTrick:
+        case SpellType::BeastConfusion:
+        case SpellType::Confusion:
+        case SpellType::DroidTrick:
+        case SpellType::DroidConfusion:
+            keepStealth = true;
+            break;
+        default:
             break;
         }
     }
-    return !_dead || hasDropableItems || _selectableWhenDead;
+    interruptActivities(keepStealth);
+}
+
+void Creature::interruptActivities(bool keepStealth) {
+    if (!keepStealth) {
+        setStealthMode(false);
+    }
+    if (isInConversation() && !_conversationPaused) {
+        _game.stopConversationParticipation(*this);
+    }
+}
+
+void Creature::setStealthMode(bool enabled, bool quiet) {
+    if (_stealthMode == enabled) {
+        return;
+    }
+    _stealthMode = enabled;
+    _animDirty = true;
+    if (isRunLimited() && _movementType == MovementType::Run) {
+        setMovementType(MovementType::Walk);
+    }
+    presentStealthChange(enabled, quiet);
+}
+
+// KotOR plays the activate clip on entering and leaving stealth alike.
+void Creature::presentStealthChange(bool enabled, bool quiet) {
+    presentStealth(enabled, true);
+    if (!_game.isTSL() && !quiet) {
+        playFireForgetAnimation(getAnimationName(AnimationType::FireForgetActivate),
+                                AnimationSource {kCreatureActivateAnimationId, false, true});
+    }
+}
+
+// Entering stealth plays the BeginStealth sound and wraps the creature in the
+// stealth field; leaving it removes the field with the cloak-removal effect.
+// The controlled creature also hears the stealth cue both ways, among the
+// GUI's sounds.
+void Creature::presentStealth(bool enabled, bool announce) {
+    // A creature loaded in stealth has no model yet; its model takes up the
+    // field once built.
+    if (!_sceneNode) {
+        return;
+    }
+    if (enabled && announce) {
+        playSound(SoundSetEntry::BeginStealth);
+    }
+    presentStealthField(enabled, announce);
+    if (announce && _game.party().getLeader().get() == this) {
+        if (auto cue = _services.resource.audioClips.get(kStealthCue)) {
+            _services.audio.mixer.play(std::move(cue), AudioType::Sound, kGuiSoundGroup, 1.0f, false, _position);
+        }
+    }
+    // TSL shows the field on an owner's puppet too, and the owner's stealth
+    // sound again; the puppet itself does not stealth.
+    if (announce && _game.isTSL() && _assignedPuppet != -1) {
+        if (auto puppet = _game.party().getAvailablePuppet(_assignedPuppet)) {
+            if (enabled) {
+                playSound(SoundSetEntry::BeginStealth);
+            }
+            puppet->presentStealthField(enabled, true);
+        }
+    }
+}
+
+void Creature::presentStealthField(bool enabled, bool announce) {
+    // An owner's puppet that is not spawned has no model to show the field on.
+    if (!_sceneNode) {
+        return;
+    }
+    auto &effects = _services.game.visualEffects;
+    // Each shell shares the body's one shell slot with the visual effects'
+    // shells: the latest one live shows.
+    if (enabled) {
+        const VisualEffectDesc &field = effects.get(kStealthFieldVisual).value();
+        const auto texture = shieldTextureForProgram(field.progFXDuration);
+        _stealthShell = texture.empty() ? nullptr : _services.resource.textures.get(texture, TextureUsage::MainTex);
+        _stealthShellOrder = _nextEffectApplicationOrder;
+    } else {
+        _stealthShell.reset();
+        if (announce) {
+            // The cloak removal is shown as an impact: its impact program's
+            // shell for one second, with the row's impact sound above it.
+            const VisualEffectDesc &removal = effects.get(kCloakRemovalVisual).value();
+            const auto texture = shieldTextureForProgram(removal.progFXImpact);
+            _cloakRemovalShell = texture.empty() ? nullptr : _services.resource.textures.get(texture, TextureUsage::MainTex);
+            _cloakRemovalShellOrder = _nextEffectApplicationOrder;
+            _cloakRemovalTime = _cloakRemovalShell ? 1.0f : 0.0f;
+            if (removal.soundImpact) {
+                const glm::vec3 soundPosition {_position + glm::vec3 {0.0f, 0.0f, kEffectSoundHeight}};
+                _services.audio.mixer.play(removal.soundImpact, AudioType::Sound, kSpellEffectSoundGroup, 1.0f, false, soundPosition);
+            }
+        }
+    }
+    VisualEffect::showLatestShell(*this);
+}
+
+// A live stealth field always began after the last exit flash.
+std::shared_ptr<graphics::Texture> Creature::latestOwnShell(uint64_t &order) const {
+    if (_cloakRemovalShell && !_stealthShell) {
+        order = _cloakRemovalShellOrder;
+        return _cloakRemovalShell;
+    }
+    order = _stealthShellOrder;
+    return _stealthShell;
+}
+
+bool Creature::canUseSkill(int skill) const {
+    auto hasFeat = [this](FeatType feat) {
+        return hasEffectiveFeat(feat);
+    };
+    return canCreatureUseSkill(_services.game.skills, skill, _attributes, hasFeat, _game.isTSL());
+}
+
+bool Creature::hasTSLStealthTalent() const {
+    return hasEffectiveFeat(kStealthFeat) || _attributes.hasSpell(SpellType::ForceCamouflage) ||
+           _attributes.hasSpell(SpellType::ImprovedForceCamouflage) ||
+           _attributes.hasSpell(SpellType::MasterForceCamouflage);
+}
+
+// Outside restrict mode, with the skill, and with a stealth unit worn (or, in
+// TSL, the stealth feat or powers).
+bool Creature::isStealthCapable() const {
+    if (_game.module()->area()->playerRestrictMode()) {
+        return false;
+    }
+    if (!canUseSkill(SkillType::Stealth)) {
+        return false;
+    }
+    for (int slot : {InventorySlots::belt, InventorySlots::cArmour}) {
+        auto item = getEquippedItem(slot);
+        if (item && item->itemType() == Item::kStealthUnitItemType) {
+            return true;
+        }
+    }
+    return _game.isTSL() && hasTSLStealthTalent();
+}
+
+void Creature::toggleStealth() {
+    if (isDead() || (isPartyMember() && currentHitPoints() <= 0)) {
+        return;
+    }
+    if (!canUseSkill(SkillType::Stealth)) {
+        return;
+    }
+    if (_stealthMode) {
+        setStealthMode(false);
+    } else if (_combatState.active) {
+        if (_game.party().getLeader().get() == this) {
+            _game.addFeedbackMessage(kStealthInCombatStrRef);
+        }
+    } else if (!isInConversation()) {
+        setStealthMode(true);
+    }
+}
+
+// The controlled creature is told it cannot use a skill.
+static void tellSkillUnusable(Game &game, const Creature &creature) {
+    if (game.party().getLeader().get() == &creature) {
+        game.addFeedbackMessage(kSkillUnusableStrRef);
+    }
+}
+
+bool Creature::admitSkillUse(SkillType skill) const {
+    if (canUseSkill(skill)) {
+        return true;
+    }
+    tellSkillUnusable(_game, *this);
+    return false;
+}
+
+bool Creature::admitSkillUse(SkillType skill, const Object &target) const {
+    if (!admitSkillUse(skill)) {
+        return false;
+    }
+    // A skill with no row, as a Demolitions sub-skill, is not hostile.
+    const auto rules = _services.game.skills.get(skill);
+    const auto *creature = dyn_cast<const Creature>(&target);
+    if (!rules || !rules->hostile || !creature ||
+        !isFriendReputation(creature->getReputationToward(*this))) {
+        return true;
+    }
+    if (_game.party().getLeader().get() == this) {
+        _game.addFeedbackMessage(kHostileSkillRefusedStrRef);
+    }
+    return false;
+}
+
+std::shared_ptr<Action> Creature::useSkill(SkillType skill, std::shared_ptr<Object> target, int subSkill, std::shared_ptr<Item> item) {
+    if (!admitSkillUse(skill, *target)) {
+        return nullptr;
+    }
+    const bool controlled = _game.party().getLeader().get() == this;
+    switch (skill) {
+    case SkillType::Stealth:
+        toggleStealth();
+        return nullptr;
+    case SkillType::Security:
+        // Security is an unlock, with a spike when an item is given. The
+        // creature the player controls first clears its actions unless it is
+        // busy, whether or not it then takes the unlock.
+        if (controlled) {
+            clearOrdersUnlessBusy();
+        }
+        return _game.newAction<UnlockObjectAction>(std::move(target), std::move(item));
+    case SkillType::Demolitions:
+        // Mine work by the creature the player controls first clears its
+        // actions unless it is busy, when it can be commanded.
+        if (controlled && isCommandable()) {
+            clearOrdersUnlessBusy();
+        }
+        return _game.newAction<UseSkillAction>(skill, std::move(target), subSkill, std::move(item));
+    case SkillType::TreatInjury:
+        return _game.newAction<UseSkillAction>(skill, std::move(target), subSkill, std::move(item));
+    default:
+        // Computer Use, Awareness, Persuade and Repair have no use of their own.
+        return nullptr;
+    }
+}
+
+void Creature::updateMindTrickPerception(const Creature &target, bool heard, bool seen) {
+    if (!_game.k2Rules() || (!heard && !seen) || target.isStealthed()) {
+        return;
+    }
+    if (_effectState != static_cast<int>(CreatureState::MindTrick) &&
+        _effectState != static_cast<int>(CreatureState::DroidScramble))
+        return;
+    if (isEnemyReputation(getReputationToward(target)) && getSquareDistanceTo(target) <= 10.0f) {
+        removeMindTrickEffects();
+    }
+}
+
+std::shared_ptr<Area> Creature::battleMusicArea() const {
+    if (_game.party().getLeader().get() != this) {
+        return nullptr;
+    }
+    auto area = _game.module()->area();
+    return area->isObjectResident(*this) ? area : nullptr;
+}
+
+void Creature::setExcitedState(int row) {
+    static constexpr float kBattleMusicEnemyRange = 30.0f;
+    const auto duration = _services.game.combatTables.excitedDuration(row);
+    if (duration <= _excitedMilliseconds) {
+        return;
+    }
+    _excitedMilliseconds = duration;
+    auto area = battleMusicArea();
+    if (!area || !Combat::findNearestEnemy(*area, *this, *this, kBattleMusicEnemyRange)) {
+        return;
+    }
+    area->playBattleMusic(true);
+}
+
+// Excitement counts down by the frame time and runs out, once no more than a
+// frame is left, without looking for enemies.
+void Creature::updateExcitement() {
+    if (_excitedMilliseconds == 0) {
+        return;
+    }
+    const auto frame = static_cast<uint32_t>(std::max(0, _frameMilliseconds));
+    if (_excitedMilliseconds > frame) {
+        _excitedMilliseconds -= frame;
+        return;
+    }
+    _excitedMilliseconds = 0;
+    if (auto area = battleMusicArea()) {
+        area->playBattleMusic(false);
+    }
+}
+
+void Creature::updateReplicaPresentation(float dt) {
+    if (_cloakRemovalTime > 0.0f) {
+        _cloakRemovalTime -= dt;
+        if (_cloakRemovalTime <= 0.0f) {
+            _cloakRemovalShell.reset();
+            VisualEffect::showLatestShell(*this);
+        }
+    }
 }
 
 void Creature::update(float dt) {
+    // The update covers the creature's own time since the last one, whole,
+    // so what counts it loses nothing at any frame rate; a clock that went
+    // back, as one leaving a time stop does, covers none.
+    const uint64_t now = _game.activeTimeMilliseconds(*this);
+    const uint64_t frame = _lastUpdateMilliseconds ? Game::millisecondsSince(now, *_lastUpdateMilliseconds) : 0;
+    _lastUpdateMilliseconds = now;
+    _frameMilliseconds = static_cast<int>(std::min<uint64_t>(frame, std::numeric_limits<int>::max()));
+    updateExcitement();
+    _itemUseCooldown = std::max(0.0f, _itemUseCooldown - dt);
+    _perceptionRolls.age += dt;
+    if (_cloakRemovalTime > 0.0f) {
+        _cloakRemovalTime -= dt;
+        if (_cloakRemovalTime <= 0.0f) {
+            _cloakRemovalShell.reset();
+            VisualEffect::showLatestShell(*this);
+        }
+    }
     Object::update(dt);
     runPendingScriptEvents();
-    // Movement restriction belongs to an action in progress. With no action
-    // left nothing can release it, so never let it outlive the queue.
-    if (_movementRestricted && actions().empty()) {
-        _movementRestricted = false;
+    releaseOrphanedPath();
+    standOnGround();
+    updateMineCheck(dt);
+    updateForcedMove(dt);
+    updateStateHeartbeat();
+    updateFidget();
+    updateTurning();
+    if (_weaponDrawPending && !_game.isPaused()) {
+        playWeaponDraw();
     }
-    updateKnockdown(dt);
-    updateModelAnimation();
+    animateFireAndForget(dt);
+    _spellCastVisuals.update(dt);
+    _specialAttackVisuals.update();
+    updateGroundTilt();
+    updateLookAt();
     updateCombat(dt);
     updateCombatHandover(dt);
     updateIdleFollow(dt);
+    updateRegeneration(dt);
     updateLightsaberSoundPositions();
-    updateDecay(dt);
-    updateStealth();
+    updateRollingFootstep();
+    updateLoopingSounds();
+    updateStealthXPTimer();
+    updateAlignmentTextures();
 }
 
-// Body decay and body bags (engine design notes "Loot on death and body bags").
-static constexpr float kDefaultDestroyObjectDelay = 3.0f;
-static constexpr int kBodyBagFallbackAppearance = 3; // placeables.2da Backpack
-static constexpr char kBodyBagTag[] = "Body Bag";
-static constexpr char kCreditsTemplate[] = "g_i_credits001";
+// A creature that newly sees the player's creature costs the area stealth
+// experience six seconds later.
+static constexpr int kStealthXPSightingMilliseconds = 6000;
 
-void Creature::updateDecay(float dt) {
-    if (!_dead) {
-        _decayTimer.reset();
+// The player's creature, for stealth experience: the player character or the
+// controlled creature.
+static bool isPlayersCreature(Game &game, const Creature &creature) {
+    return creature.isPC() || game.party().getLeader().get() == &creature;
+}
+
+void Creature::startStealthXPTimer(const Creature &seen) {
+    if (isPlayersCreature(_game, seen)) {
+        _stealthXPTimer = kStealthXPSightingMilliseconds;
+    }
+}
+
+void Creature::hastenStealthXPTimer(const Creature &victim) {
+    if (_stealthXPTimer && isPlayersCreature(_game, victim)) {
+        _stealthXPTimer = 0;
+    }
+}
+
+// The timer counts down by the frame time. A creature outside any area keeps
+// its timer as it is.
+void Creature::updateStealthXPTimer() {
+    auto area = spatialArea();
+    if (!area) {
         return;
     }
-    if (_decayed || !_destroyable || _plot || _game.party().isMember(*this)) {
+    if (!area->get().isStealthXPEnabled()) {
+        _stealthXPTimer.reset();
         return;
     }
-    if (!_decayTimer) {
-        // Removal waits appearance.2da DestroyObjectDelay; blank means 3 s.
-        float delay = kDefaultDestroyObjectDelay;
-        if (auto appearances = _services.resource.twoDas.get("appearance")) {
-            if (auto value = appearances->getFloatOpt(static_cast<int>(_appearance), "destroyobjectdelay")) {
-                delay = *value;
+    if (!_stealthXPTimer) {
+        return;
+    }
+    if (*_stealthXPTimer <= _frameMilliseconds) {
+        area->get().loseStealthXP();
+        _stealthXPTimer.reset();
+    } else {
+        *_stealthXPTimer -= _frameMilliseconds;
+    }
+}
+
+// With the clock stopped the frame takes no time, so nothing turns.
+void Creature::runActions() {
+    _frameMilliseconds = 0;
+    Object::runActions();
+    standOnGround();
+}
+
+void Creature::standOnGround() {
+    if (auto area = spatialArea()) {
+        area->get().groundCreature(*this);
+    }
+}
+
+// A dead creature follows the ground only on a slope of 10 to 25 degrees; a
+// living one whose appearance tilts follows any slope under 50 degrees. Each
+// update shows the tilt half way between the last aim and the new one.
+void Creature::updateGroundTilt() {
+    if (!_sceneNode || _stunt) {
+        return;
+    }
+    const glm::vec3 up {0.0f, 0.0f, 1.0f};
+    glm::vec3 axis {up};
+    const bool dead = _dead || isTemporarilyDead();
+    if (dead || _groundTiltAppearance) {
+        // Outside an area the ground is level.
+        const auto area = spatialArea();
+        const glm::vec3 normal {area ? area->get().groundNormal(_position) : up};
+        const float pitch = glm::degrees(std::atan2(normal.z, glm::length(glm::vec2(normal))));
+        if (dead ? (pitch >= 65.0f && pitch <= 80.0f) : pitch > 40.0f) {
+            axis = glm::normalize(normal);
+        }
+    }
+    const glm::quat target = glm::rotation(up, axis);
+    const glm::quat level {1.0f, 0.0f, 0.0f, 0.0f};
+    if (target == level && _groundTiltTarget == level && _groundTilt == level) {
+        return;
+    }
+    _groundTilt = glm::slerp(_groundTiltTarget, target, 0.5f);
+    _groundTiltTarget = target;
+    updateTransform();
+}
+
+// The ground tilt turns the model only; the creature keeps its facing.
+void Creature::updateTransform() {
+    Object::updateTransform();
+    if (_sceneNode && !_stunt) {
+        _sceneNode->setLocalTransform(glm::translate(glm::mat4(1.0f), _position) * glm::mat4_cast(_groundTilt * presentedOrientation()));
+    }
+}
+
+static constexpr int kPartyMemberDiedTutorial = 15;
+// Script event type that runs the module's player-death script.
+static constexpr int kPlayerDeathEvent = 10;
+static constexpr int kSpectacularDeathVisual = 6003;
+
+// Head look-at
+
+static const std::string kCameraHookNode("camerahook");
+static const std::string kFreeLookHookNode("freelookhook");
+static const std::string kHeadNode("head_g");
+
+static std::shared_ptr<ModelSceneNode> objectModel(const Object &object) {
+    auto node = object.sceneNode();
+    return node && node->type() == SceneNodeType::Model ? std::static_pointer_cast<ModelSceneNode>(node) : nullptr;
+}
+
+// The body model and a separate head model; the look runs in whichever has the bone.
+const std::vector<std::reference_wrapper<ModelSceneNode>> &Creature::lookAtModels() const {
+    _lookAtModels.clear();
+    auto body = objectModel(*this);
+    // A creature that has not built its model has nothing to turn.
+    if (!body) {
+        return _lookAtModels;
+    }
+    _lookAtModels.push_back(*body);
+    auto head = body->getAttachment(g_headHookNode);
+    if (head && head->type() == SceneNodeType::Model) {
+        _lookAtModels.push_back(static_cast<ModelSceneNode &>(*head));
+    }
+    return _lookAtModels;
+}
+
+// The point looked at: a creature's camera hook, or the root of anything else.
+static glm::vec3 lookAtAimPoint(const Object &target) {
+    auto model = objectModel(target);
+    if (model && target.type() == ObjectType::Creature) {
+        if (auto hook = model->getNodeByName(kCameraHookNode)) {
+            return glm::vec3(hook->absoluteTransform()[3]);
+        }
+    }
+    return model ? glm::vec3(model->absoluteTransform()[3]) : target.position();
+}
+
+float Creature::headTurnHorizontal() const {
+    return _headArcH;
+}
+
+float Creature::headHeight() const {
+    auto model = objectModel(*this);
+    float headZ = 0.0f;
+    if (auto head = model->getNodeByName(kHeadNode)) {
+        headZ = head->absoluteTransform()[3].z;
+    }
+    if (headZ != 0.0f) {
+        const float height = headZ - _position.z;
+        if (!(height < 0.0f)) {
+            return height;
+        }
+    }
+    return _height;
+}
+
+glm::vec3 Creature::freeLookPoint() const {
+    if (auto model = objectModel(*this)) {
+        for (const auto &name : {kFreeLookHookNode, kCameraHookNode}) {
+            if (auto hook = model->getNodeByName(name)) {
+                return glm::vec3(hook->absoluteTransform()[3]);
             }
         }
-        _decayTimer = delay;
     }
-    *_decayTimer -= dt;
-    if (*_decayTimer > 0.0f) {
-        return;
-    }
-    auto module = _game.module();
-    if (!module || !module->area()) {
-        return;
-    }
-    _decayed = true;
-    spawnBodyBag();
-    module->area()->destroyObject(*this);
+    return _position + glm::vec3(0.0f, 0.0f, 2.0f);
 }
 
-void Creature::spawnBodyBag() {
-    auto bodyBags = _services.resource.twoDas.get("bodybag");
-    if (!bodyBags) {
-        return;
+int Creature::freeLookVideoEffect() const {
+    return _freeLookEffect;
+}
+
+float Creature::cameraHookHeight() const {
+    auto model = objectModel(*this);
+    if (auto hook = model->getNodeByName(kCameraHookNode)) {
+        return hook->localTransform()[3].z;
     }
-    // The creature's BodyBag row, else its appearance's.
-    int row = _bodyBagId == 0xFF ? 0 : _bodyBagId;
-    if (row == 0) {
-        if (auto appearances = _services.resource.twoDas.get("appearance")) {
-            row = appearances->getInt(static_cast<int>(_appearance), "body_bag", 0);
+    return headHeight();
+}
+
+bool Creature::lookAt(const std::shared_ptr<Object> &target, float maxDistance) {
+    const uint32_t id = target ? target->id() : script::kObjectInvalid;
+    if (_combatState.active || _headLookSuspended || id == _lookAtId) {
+        return false;
+    }
+    const auto &models = lookAtModels();
+    if (models.empty()) {
+        return false;
+    }
+    if (!_headTrack || !target) {
+        _lookAtId = script::kObjectInvalid;
+        _lookAtTarget.reset();
+        _lookAtRunning = false;
+        for (auto &model : models) {
+            model.get().endLookAt();
+        }
+        return false;
+    }
+    if (!objectModel(*target)) {
+        return false;
+    }
+    // Out of reach: whatever look runs carries on.
+    const glm::vec3 offset {target->position() - _position};
+    if (glm::dot(offset, offset) > maxDistance * maxDistance) {
+        return false;
+    }
+    _lookAtId = id;
+    _lookAtTarget = RuntimeObjectRef<Object>(target);
+    _lookAtDistance = maxDistance;
+    _lookAtRunning = false;
+    const glm::vec3 aim {lookAtAimPoint(*target)};
+    for (auto &model : models) {
+        if (model.get().beginLookAt(_headBone, _headArcH, _headArcV)) {
+            model.get().setLookAtPoint(aim);
+            _lookAtRunning = true;
         }
     }
-    if (row < 0 || row >= bodyBags->getRowCount()) {
-        row = 0;
-    }
-    bool corpse = bodyBags->getBool(row, "corpse");
-    bool loot = _gold > 0 || std::any_of(_items.begin(), _items.end(), [](const auto &item) { return item->isDropable(); });
-    if (!corpse && !loot) {
-        return;
-    }
-    int appearance = bodyBags->getInt(row, "appearance", -1);
-    if (appearance < 0) {
-        appearance = kBodyBagFallbackAppearance;
-    }
-    int nameStrRef = bodyBags->getInt(row, "name", kStrRefRemains);
-    auto gff = Gff::Builder()
-                   .field(Gff::Field::newCExoString("Tag", kBodyBagTag))
-                   .field(Gff::Field::newCExoLocString("LocName", nameStrRef, ""))
-                   .field(Gff::Field::newDword("Appearance", static_cast<uint32_t>(appearance)))
-                   .field(Gff::Field::newByte("Useable", 1))
-                   .field(Gff::Field::newByte("HasInventory", 1))
-                   .field(Gff::Field::newByte("PartyInteract", 1))
-                   .field(Gff::Field::newByte("IsBodyBag", 1))
-                   .field(Gff::Field::newByte("IsCorpse", corpse ? 1 : 0))
-                   .field(Gff::Field::newByte("DieWhenEmpty", corpse ? 0 : 1))
-                   .field(Gff::Field::newByte("Plot", corpse ? 0 : 1))
-                   .field(Gff::Field::newByte("Faction", 1))
-                   .field(Gff::Field::newShort("HP", 15))
-                   .field(Gff::Field::newByte("Hardness", 5))
-                   .field(Gff::Field::newByte("Fort", 16))
-                   .field(Gff::Field::newFloat("Bearing", getFacing()))
-                   .field(Gff::Field::newFloat("X", _position.x))
-                   .field(Gff::Field::newFloat("Y", _position.y))
-                   .field(Gff::Field::newFloat("Z", _position.z))
-                   .build();
-    auto bag = _game.newPlaceableFromGff(*gff, "bodybag", _sceneName);
-    if (!bag) {
-        return;
-    }
-    // The loot moves now: droppable items, then the gold as one credits item.
-    moveDropableItemsTo(*bag);
-    if (_gold > 0) {
-        bag->addItem(kCreditsTemplate, _gold, true);
-        _gold = 0;
-    }
-    _game.module()->area()->add(bag);
-    debug("Creature " + _tag + " left a body bag");
+    return true;
 }
 
-void Creature::syncTalkLayer(ModelSceneNode &model) {
-    // The state-driven path below plays the talk overlay along with the body
-    // clip. It does not run while an explicitly played clip (a dialogue
-    // gesture, a stunt) owns the body, and playing that clip drops the overlay
-    // too: the speaker's mouth then stays shut. A layer sits on top of any
-    // body clip and so covers that gap.
-    const bool statePathRuns = _animFireForget ? model.isAnimationFinished() : _animDirty;
-    auto talkAnim = model.model().getAnimation(getHeadTalkAnimation());
-    if (!talkAnim) {
-        _talkLayerOn = false;
+// A look ends by itself once its object is gone or out of reach; the object
+// is still remembered, so asking again for it does nothing.
+void Creature::updateLookAt() {
+    if (!_lookAtRunning) {
         return;
     }
-    if (_talking && !_dead && !statePathRuns) {
-        if (!_talkLayerOn || _talkLayerLip != _lipAnimation) {
-            if (_talkLayerOn) {
-                model.fadeOutLayer(talkAnim->name(), true);
+    auto target = _lookAtTarget.resolve();
+    const auto &models = lookAtModels();
+    const glm::vec3 offset {target ? target->position() - _position : glm::vec3(0.0f)};
+    if (!target || glm::dot(offset, offset) > _lookAtDistance * _lookAtDistance) {
+        _lookAtRunning = false;
+        for (auto &model : models) {
+            model.get().endLookAt();
+        }
+        return;
+    }
+    const glm::vec3 aim {lookAtAimPoint(*target)};
+    for (auto &model : models) {
+        model.get().setLookAtPoint(aim);
+    }
+}
+
+void Creature::restartLookAt() {
+    if (!_lookAtRunning) {
+        return;
+    }
+    _lookAtRunning = false;
+    const auto target = _lookAtTarget.resolve();
+    for (auto &model : lookAtModels()) {
+        if (model.get().isLookingAt()) {
+            _lookAtRunning = true;
+        } else if (target && model.get().beginLookAt(_headBone, _headArcH, _headArcV)) {
+            model.get().setLookAtPoint(lookAtAimPoint(*target));
+            _lookAtRunning = true;
+        }
+    }
+    if (!_lookAtRunning) {
+        _lookAtId = script::kObjectInvalid;
+        _lookAtTarget.reset();
+    }
+}
+
+// END Head look-at
+
+static constexpr float kMineCheckInterval = 0.1f;
+static constexpr float kMineCheckRange = 20.0f;
+static constexpr int kMineDetectionSummaryStrRef = 42132;
+static constexpr int kMineDetectionRollStrRef = 42123;
+
+// Every creature searches for traps it does not know about ten times a second.
+// Each search rolls d20 (d10 + 10) plus Awareness per candidate, 5 less while running.
+namespace {
+
+// What the mine check reads of an object's trap: the trap, whether it is set
+// (a trap trigger's always is, a door's or placeable's while armed), the point
+// it is measured to (a trigger's nearest point, or else the object's position)
+// and the faction it belongs to.
+struct MineCheckTarget {
+    std::reference_wrapper<Trap> trap;
+    bool set;
+    glm::vec3 point;
+    Faction faction;
+};
+
+std::optional<MineCheckTarget> findMineCheckTarget(Object &object, const glm::vec3 &from) {
+    const auto trap = object.findTrap();
+    if (!trap) {
+        return std::nullopt;
+    }
+    if (auto *trigger = dyn_cast<Trigger>(&object)) {
+        return MineCheckTarget {*trap, trigger->isTrapped(), trigger->nearestPoint(from), trigger->faction()};
+    }
+    const bool armed = trap->get().isArmed();
+    if (auto *door = dyn_cast<Door>(&object)) {
+        return MineCheckTarget {*trap, armed, object.position(), door->faction()};
+    }
+    return MineCheckTarget {*trap, armed, object.position(), static_cast<const Placeable &>(object).faction()};
+}
+
+} // namespace
+
+void Creature::updateMineCheck(float dt) {
+    if (isPresentationOnly()) {
+        return;
+    }
+    _mineCheckTime += dt;
+    if (_mineCheckTime < kMineCheckInterval) {
+        return;
+    }
+    auto area = _game.module()->area();
+    // The next check is due an interval after this one was; after two
+    // intervals or more it counts from now.
+    _mineCheckTime = _mineCheckTime < 2.0f * kMineCheckInterval ? _mineCheckTime - kMineCheckInterval : 0.0f;
+
+    const int rank = getUnopposedSkillRank(SkillType::Awareness);
+    auto &reputes = _services.game.reputes;
+    for (const auto &object : area->objects()) {
+        // Only the area's set traps are searched.
+        const auto target = findMineCheckTarget(*object, _position);
+        if (!target) {
+            continue;
+        }
+        auto &trap = target->trap.get();
+        auto &detection = trap.detection();
+        if (detection.isDetectedBy(_id) || !target->set || !trap.isDetectable()) {
+            continue;
+        }
+        const glm::vec3 offset {target->point - _position};
+        if (glm::dot(offset, offset) > kMineCheckRange * kMineCheckRange) {
+            continue;
+        }
+        // A trap of the creature's own faction, or of one it regards as friendly, is not searched for.
+        if (reputes.getReputation(target->faction, faction()) > Trap::kHostileStanding || target->faction == faction()) {
+            continue;
+        }
+        const int dc = trap.detectDC(_game);
+        const int roll = randomInt(1, 10) + 10 - (_movementType == MovementType::Run ? 5 : 0);
+        const bool found = rank + roll >= dc;
+        if (!found && !detection.flagged) {
+            continue;
+        }
+        if (auto *trigger = dyn_cast<Trigger>(object.get()); found && !detection.flagged && trigger) {
+            reportMineDetection(*trigger, roll, rank, dc);
+        }
+        // A party member finds the trap for the whole party.
+        if (isPartyMember()) {
+            for (const auto &member : _game.party().members())
+                if (member.creature) {
+                    detection.addDetectedBy(member.creature->id());
+                }
+        } else {
+            detection.addDetectedBy(_id);
+        }
+    }
+}
+
+// The detector's side is told when its controlled creature shares the detector's faction.
+void Creature::reportMineDetection(const Trigger &trap, int roll, int rank, int dc) {
+    auto viewer = _game.party().getLeader();
+    if (!viewer || viewer->faction() != faction()) {
+        return;
+    }
+    const int total = roll + rank;
+    _game.setCustomToken(0, _name);
+    _game.setCustomToken(1, trap.name());
+    _game.setCustomToken(2, std::to_string(total));
+    _game.setCustomToken(3, std::to_string(dc));
+    _game.messageLog().add(
+        MessageLog::kFeedbackMessageType,
+        MessageLog::Style::Combat,
+        _game.getFeedbackText(kMineDetectionSummaryStrRef));
+    _game.setCustomToken(0, _name);
+    _game.setCustomToken(1, std::to_string(total));
+    _game.setCustomToken(2, std::to_string(roll));
+    _game.setCustomToken(3, std::to_string(rank));
+    _game.messageLog().add(
+        MessageLog::kFeedbackMessageType,
+        MessageLog::Style::Normal,
+        _game.getFeedbackText(kMineDetectionRollStrRef));
+}
+
+// The leader looking around in free-look keeps the plain pause, walk and run.
+static bool isFreeLookLeader(const Game &game, const Creature &creature) {
+    return game.isFreeLook() && game.party().getLeader().get() == &creature;
+}
+
+// The pause poses of animations.2da (rows 6-9, 12-15, 72, 256, 257, 264, 304,
+// 326 and 357-359, and in TSL also 457, 458, 465 and 471).
+static bool isPauseAnimation(const std::string &name) {
+    static const std::unordered_set<std::string> kNames {
+        "pause1", "pause2", "pauseinj", "pausestl", "pausesh", "pausebrd", "pausetrd", "pausepsn", "choke",
+        "cpause1", "cpause2", "default", "pause", "pause3", "meditatesit", "meditatestand", "standstill", "scanning"};
+    return kNames.count(name) > 0;
+}
+
+// A cast that has reached its end no longer occupies its creature.
+static bool isEndedCast(const OrdinaryActionQueue::Node &node) {
+    if (!node->action) {
+        return false;
+    }
+    auto &command = node->action->combatAction();
+    if (command.isCompleted() || command.isCancelled()) {
+        return true;
+    }
+    if (const auto *cast = dyn_cast<CastSpellAction>(&command)) {
+        return cast->castEnded();
+    }
+    return false;
+}
+
+// The queue read from the front: 1 moving, 2 attacking (an attack or
+// counter-spell with at most movement before it), 14 casting (a spell or item
+// cast before any other busy action), 10 another busy action, 33 in a stance,
+// and 0 for none of these. A queue above kLastFreeQueueState is busy and
+// keeps its actions when the player gives an order.
+static constexpr int kLastFreeQueueState = 9;
+
+static int queueState(const OrdinaryActionQueue &queue) {
+    int state = 0;
+    for (const auto &node : queue.nodes) {
+        switch (node->actionId) {
+        case 1:
+        case 51:
+            if (state == 0) {
+                state = 1;
             }
-            model.playAnimation(*talkAnim, _lipAnimation,
-                                AnimationProperties::fromFlags(AnimationFlags::loopOverlay | AnimationFlags::layer | AnimationFlags::propagate));
-            _talkLayerOn = true;
-            _talkLayerLip = _lipAnimation;
+            break;
+        case 12:
+        case 50:
+            if (state <= 1) {
+                state = 2;
+            }
+            break;
+        case 15:
+        case 46:
+            if (state <= 9 && !isEndedCast(node)) {
+                state = 14;
+            }
+            break;
+        case 68:
+            if (state <= 1) {
+                state = 33;
+            }
+            break;
+        case 69:
+            if (state == 0) {
+                state = 33;
+            }
+            break;
+        case 7:
+        case 8:
+        case 9:
+        case 11:
+        case 20:
+        case 21:
+        case 25:
+        case 26:
+        case 27:
+        case 28:
+        case 29:
+        case 34:
+        case 35:
+        case 38:
+        case 39:
+        case 40:
+        case 41:
+        case 42:
+        case 54:
+        case 56:
+        case 67:
+            if (state <= 9) {
+                state = 10;
+            }
+            break;
+        default:
+            break;
         }
-    } else if (_talkLayerOn) {
-        model.fadeOutLayer(talkAnim->name(), true);
-        _talkLayerOn = false;
-        _talkLayerLip.reset();
     }
+    return state;
+}
+
+// Whether the queue leaves the creature attacking or casting.
+static bool isAttackingOrCasting(const OrdinaryActionQueue &queue) {
+    const int state = queueState(queue);
+    return state == 2 || state == 14;
+}
+
+// The controlled leader acting freely shows its ready or injured pose, or any
+// pose while looking around in free-look, over whatever loop it holds, and
+// otherwise keeps a pause loop and drops any other. A following party member
+// in the first two follow slots shows its pose over any loop, except a
+// dialog animation while a conversation is under way.
+//
+// Everyone else follows the default rules. The ready loop falls back to the
+// pause once the creature neither fights nor attacks or casts. A pause loop
+// becomes the ready loop while it attacks or casts, and otherwise the injured
+// pause while it is injured, except a choke and except for the leader looking
+// around in free-look. The injured pause then stays until another loop is
+// chosen.
+//
+// The flinch pose of hands with no flinch is no pause: the leader and a
+// following member leave it for their pose, and everyone else keeps it.
+void Creature::updateIdleLoop(const std::string &active) {
+    const bool flinchPose = showsDamageFlinchPose();
+    switch (animationUpdater()) {
+    case AnimationUpdater::Drive: {
+        if (isDebilitated() || !canMove()) {
+            return;
+        }
+        const bool injured = !_combatState.active && isInjured() && !isFreeLookLeader(_game, *this);
+        const std::string pose = _combatState.active ? getReadyAnimation() : getPauseAnimation(injured);
+        const bool force = _combatState.active || injured || _game.isFreeLook();
+        if (flinchPose || (active != pose && (force || !isPauseAnimation(active)))) {
+            _injuredPause = false;
+            _injuredIdle = injured;
+            _castAnimation.reset();
+            _animDirty = true;
+        }
+        return;
+    }
+    case AnimationUpdater::Follow: {
+        if (isDebilitated() || followSlot() == -1) {
+            return;
+        }
+        if (_game.isDialogUnderWay() && isPlayingDialogAnimation()) {
+            return;
+        }
+        const bool injured = !_combatState.active && isInjured();
+        const std::string pose = _combatState.active ? getReadyAnimation() : getPauseAnimation(injured);
+        if (flinchPose || active != pose) {
+            _injuredPause = false;
+            _injuredIdle = injured;
+            _castAnimation.reset();
+            _animDirty = true;
+        }
+        return;
+    }
+    case AnimationUpdater::Default:
+        break;
+    }
+    if (flinchPose) {
+        return;
+    }
+    const bool attackingOrCasting = isAttackingOrCasting(_actions);
+    if (active == getReadyAnimation()) {
+        if (!_combatState.active && !attackingOrCasting) {
+            _animDirty = true;
+        }
+    } else if (isPauseAnimation(active)) {
+        if (attackingOrCasting) {
+            _animDirty = true;
+        } else if (active != "choke" && isInjured() && !isFreeLookLeader(_game, *this) &&
+                   active != getPauseAnimation(true)) {
+            _injuredIdle = true;
+            _animDirty = true;
+        }
+    }
+}
+
+namespace {
+// The pose a creature held by a state keeps, by its ambient animation state:
+// its animation ID and the animations.2da rows that ID names on a character
+// and on a creature model, where the model has one.
+struct StatePose {
+    int ambient;
+    int id;
+    int characterRow;
+    std::optional<int> creatureRow;
+};
+
+// The ambient animation state of a choking creature.
+constexpr int kChokedAmbientState = 5;
+
+constexpr std::array<StatePose, 10> kStatePoses {{
+    {2, 10058, 15, 256},                   // stunned: pausepsn / cpause1
+    {kChokedAmbientState, 10150, 72, 264}, // choked
+    {6, 10117, 75, 266},                   // whirlwind
+    {7, 10124, 74, 74},                    // horrified
+    {8, 10118, 270, 270},                  // disabled droid
+    {9, 10400, 84, 271},                   // force pushed: g1x1 / ckdbcklp
+    {11, 10137, 76, 267},                  // asleep
+    {12, 10138, 78, 269},                  // paralyzed
+    {15, 10139, 79, std::nullopt},         // knocked down, prone
+    {16, 10416, 460, 460},                 // crushed
+}};
+} // namespace
+
+static std::optional<std::reference_wrapper<const StatePose>> findStatePose(int ambient) {
+    for (const auto &pose : kStatePoses) {
+        if (pose.ambient == ambient) {
+            return std::cref(pose);
+        }
+    }
+    return std::nullopt;
 }
 
 void Creature::updateModelAnimation() {
-    auto model = std::static_pointer_cast<ModelSceneNode>(_sceneNode);
-    if (!model)
+    // A world-space animation of an animated cutscene holds the creature.
+    if (holdsCutsceneAnimation()) {
         return;
-
-    // While a stunt or gesture clip owns the body, the mouth still moves.
-    syncTalkLayer(*model);
+    }
+    auto model = std::static_pointer_cast<ModelSceneNode>(_sceneNode);
+    if (!model) {
+        return;
+    }
 
     if (_animFireForget) {
-        if (!model->isAnimationFinished())
+        const auto base = model->baseAnimationChannel();
+        if (base && !base->get().finished) {
             return;
+        }
 
         _animFireForget = false;
-        _animDirty = true;
+        returnToStoredLoop();
     }
-    if (!_animDirty)
+    // A queued one-shot holds any new pose until its time runs out.
+    if (_oneShot) {
         return;
+    }
+    // An injured creature limps, except the leader looking around in free-look.
+    const auto limps = [this] { return isInjured() && !isFreeLookLeader(_game, *this); };
+    if (!_animDirty && _movementType == MovementType::None && !liesDead()) {
+        updateIdleLoop(getActiveAnimationName());
+    }
+    // A walker or runner starts or stops limping as soon as its injury changes,
+    // swaps between the walk and run clips as soon as its speed calls for the
+    // other, and otherwise its clip follows its speed without starting over.
+    else if (!_animDirty && _movementType != MovementType::None) {
+        const int id = currentAnimationId();
+        if (limps() != (id == kInjuredWalkAnimationId || id == kInjuredRunAnimationId)) {
+            _animDirty = true;
+        } else if (id == kWalkAnimationId || id == kRunAnimationId || id == kStealthWalkAnimationId ||
+                   id == kInjuredWalkAnimationId || id == kInjuredRunAnimationId) {
+            const MovementClip clip = movementClip(*model);
+            const auto base = model->baseAnimationChannel();
+            if (clip.id != id || (clip.anim && base && base->get().anim != clip.anim.get())) {
+                _animDirty = true;
+            } else if (clip.anim) {
+                model->setAnimationSpeed(clip.anim->name(), clip.speed);
+            }
+        }
+    }
+    if (!_animDirty) {
+        return;
+    }
 
     std::shared_ptr<Animation> anim;
-    std::shared_ptr<Animation> talkAnim;
-    // Knockdown fall and get-up play once and hold their last frame.
-    bool playOnce = false;
+    // Each pose is known by its animation ID.
+    AnimationSource source;
+    // The corpse, and a state's pose that does not loop, hold their last frame.
+    bool holdLastFrame = liesDead();
+    // Under the default rules a state's pose that is a pause gives way, as the
+    // pause does, to the ready loop while attacking or casting and to the
+    // injured pause, choking excepted.
+    auto statePose = findStatePose(_effectAmbientState);
+    std::optional<int> statePoseRow;
+    if (statePose) {
+        statePoseRow = _modelType == ModelType::Creature ? statePose->get().creatureRow
+                                                         : std::optional<int>(statePose->get().characterRow);
+        const std::string clip = statePoseRow
+                                     ? _services.game.animations.getNameById(static_cast<uint32_t>(*statePoseRow))
+                                     : std::string();
+        if (animationUpdater() == AnimationUpdater::Default && isPauseAnimation(clip) &&
+            (isAttackingOrCasting(_actions) || (_injuredIdle && statePose->get().ambient != kChokedAmbientState)))
+            statePose.reset();
+    }
 
+    // Walk and run clips play so that the feet keep pace with the ground.
+    float movementClipSpeed = 1.0f;
     switch (_movementType) {
     case MovementType::Run:
-        anim = model->model().getAnimation(getRunAnimation());
-        if (_talking && !_dead) {
-            // The mouth moves while the speaker walks or runs (a soldier
-            // delivering a line as he storms in).
-            talkAnim = model->model().getAnimation(getHeadTalkAnimation());
-        }
-        break;
-    case MovementType::Walk:
-        anim = model->model().getAnimation(getWalkAnimation());
-        if (_talking && !_dead) {
-            talkAnim = model->model().getAnimation(getHeadTalkAnimation());
-        }
-        break;
-    default:
-        if (_dead) {
-            anim = model->model().getAnimation(getDeadAnimation());
-        } else if (isKnockedDown() && _knockdown.clipStarted) {
-            // Other state changes (combat, equipment) must not restart the
-            // fall or get-up clip part way through.
-        } else if (isKnockedDown()) {
-            _knockdown.clipStarted = true;
-            switch (_knockdown.phase) {
-            case KnockdownPhase::Falling:
-                anim = model->model().getAnimation(_knockdown.fallAnim);
-                playOnce = true;
-                break;
-            case KnockdownPhase::Down:
-                // With no lying loop, the last frame of the fall still holds.
-                if (!_knockdown.downAnim.empty()) {
-                    anim = model->model().getAnimation(_knockdown.downAnim);
-                }
-                break;
-            default:
-                anim = model->model().getAnimation(_knockdown.getUpAnim);
-                playOnce = true;
-                break;
-            }
-        } else if (isChoked()) {
-            anim = model->model().getAnimation("choke");
-        } else if (auto held = getHeldPoseAnimation(); !held.empty()) {
-            anim = model->model().getAnimation(held);
-        } else if (_talking) {
-            anim = model->model().getAnimation(getTalkNormalAnimation());
-            talkAnim = model->model().getAnimation(getHeadTalkAnimation());
-        } else {
-            anim = model->model().getAnimation(getPauseAnimation());
-        }
-        break;
-    }
-
-    if (_talking) {
-        debug(str(boost::format("Lip: %s talking lip=%d body=%s talk=%d move=%d held=%d") % _tag % (_lipAnimation ? 1 : 0) %
-                  (anim ? anim->name() : std::string("-")) % (talkAnim ? 1 : 0) % static_cast<int>(_movementType) %
-                  (getHeldPoseAnimation().empty() ? 0 : 1)));
-    }
-    if (talkAnim && anim) {
-        // The body clip starts a new overlay set: the clips of the last one
-        // (a run the speaker has since stopped, the last line's talk) go.
-        AnimationProperties bodyProperties = AnimationProperties::fromFlags(AnimationFlags::loopOverlay | AnimationFlags::newOverlaySet | AnimationFlags::propagate);
-        // The gait still matches the ground speed under the talking overlay.
-        if (_movementType == MovementType::Run) {
-            bodyProperties.speed = gaitPlaybackRate(runSpeed(), anim->length(), _runSpeed);
-        } else if (_movementType == MovementType::Walk) {
-            bodyProperties.speed = gaitPlaybackRate(walkSpeed(), anim->length(), _walkSpeed);
-        }
-        model->playAnimation(*anim, nullptr, std::move(bodyProperties));
-        model->playAnimation(*talkAnim, _lipAnimation, AnimationProperties::fromFlags(AnimationFlags::loopOverlay | AnimationFlags::propagate));
-    } else {
+    case MovementType::Walk: {
+        const MovementClip clip = movementClip(*model);
+        anim = clip.anim;
+        source.id = clip.id;
+        movementClipSpeed = clip.speed;
+        // A clip already playing takes its new speed without starting over.
         if (anim) {
-            // The corpse pose is a short clip; looping/blending it makes the
-            // model jerk and never settle, so play it once and hold the final
-            // frame. Living poses keep looping and blending.
-            int animFlags = (_dead || playOnce)
-                                ? AnimationFlags::propagate
-                                : (AnimationFlags::loopBlend | AnimationFlags::propagate);
-            AnimationProperties properties = AnimationProperties::fromFlags(animFlags);
-            // One loop of the walk/run clip covers walkdist/rundist metres;
-            // scale playback to the creature's actual speed so the feet match
-            // the ground.
-            if (_movementType == MovementType::Run) {
-                properties.speed = gaitPlaybackRate(runSpeed(), anim->length(), _runSpeed);
-            } else if (_movementType == MovementType::Walk) {
-                properties.speed = gaitPlaybackRate(walkSpeed(), anim->length(), _walkSpeed);
+            model->setAnimationSpeed(anim->name(), movementClipSpeed);
+        }
+        break;
+    }
+    default:
+        if (liesDead()) {
+            // Each dead pose is its own loop, which a raised creature gets up from.
+            anim = model->model().getAnimation(getDeadAnimation());
+            source.id = _deathPose == DeathPose::Dead1   ? kDead1AnimationId
+                        : _deathPose == DeathPose::Dead3 ? kDead3AnimationId
+                                                         : kDeadAnimationId;
+        } else if (statePose) {
+            if (statePoseRow) {
+                const auto row = static_cast<uint32_t>(*statePoseRow);
+                anim = model->model().getAnimation(_services.game.animations.getNameById(row));
+                holdLastFrame = !_services.game.animations.isLoopingById(row);
             }
-            model->playAnimation(*anim, nullptr, properties);
+            source.id = statePose->get().id;
+        } else if (_castAnimation && !_castAnimation->empty()) {
+            anim = model->model().getAnimation(*_castAnimation);
+        } else {
+            // An idle pause turns into the injured pause while the creature is
+            // injured, and stays so until another pose is chosen.
+            const bool freeLookLeader = isFreeLookLeader(_game, *this);
+            if (!_combatState.active && !freeLookLeader && isInjured()) {
+                _injuredIdle = true;
+            }
+            const bool injured = !freeLookLeader && (_injuredPause || _injuredIdle);
+            anim = model->model().getAnimation(getPauseAnimation(injured));
+            // The pose is the ready one by the creature's state, whatever its
+            // clip: a class-0 ready pose shows the pause clip.
+            source.id = (_combatState.active || isAttackingOrCasting(_actions))
+                            ? kReadyAnimationId
+                            : (injured ? kInjuredPauseAnimationId : kPauseAnimationId);
         }
+        break;
+    }
+    setAnimationSource(source);
+    // A pose shown standing is the loop one-shots return to. A loop that went
+    // on under a one-shot comes back as it was; only a new one is shown anew.
+    const bool newLoop = anim && !(_storedLoop && boost::iequals(_storedLoop->clip, anim->name()));
+    if (anim && _movementType == MovementType::None) {
+        storeLoop(anim->name(), AnimationProperties(), true, source);
+    }
 
-        if (talkAnim) {
-            model->playAnimation(*talkAnim, _lipAnimation, AnimationProperties::fromFlags(AnimationFlags::loopBlend | AnimationFlags::propagate));
+    if (anim) {
+        // The corpse pose is a short clip; looping/blending it makes the
+        // model jerk and never settle, so play it once and hold the final
+        // frame. Living poses keep looping and blending.
+        int animFlags = holdLastFrame ? AnimationFlags::propagate
+                                      : (AnimationFlags::loopBlend | AnimationFlags::propagate);
+        auto properties = AnimationProperties::fromFlags(animFlags);
+        properties.speed = movementClipSpeed;
+        // A new loop starts as far through as the loop it replaces was.
+        const auto base = model->baseAnimationChannel();
+        if (base && base->get().anim != anim.get() && (base->get().properties.flags & AnimationFlags::loop) &&
+            base->get().anim->length() > 0.0f) {
+            properties.startTime = base->get().time / base->get().anim->length() * anim->length();
         }
+        model->playAnimation(*anim, nullptr, properties);
+    }
+    if (newLoop) {
+        presentEquippedItems(anim->name());
     }
 
     _animDirty = false;
 }
 
-int Creature::derivePermanentMaxHitPoints() const {
-    int result = _attributes.getPermanentMaxHitPoints(_hitPoints);
-    return std::clamp<int>(
-        result,
-        0,
-        std::numeric_limits<int16_t>::max());
+// Walk and run clips play so that the feet keep pace with the ground. On a
+// path they also go at their own pace, which picks up and falls off with the
+// walk; before it has any, they play at their natural speed. The leader the
+// player drives shows the clip its drive speed calls for, at that speed.
+Creature::MovementClip Creature::movementClip(const ModelSceneNode &model) const {
+    MovementClip clip;
+    const bool driven = _game.party().getLeader().get() == this && _game.module() && _game.module()->isPlayerMoving();
+    const bool running = driven ? drivesAtRun() : _movementType == MovementType::Run && !movesStealthily();
+    const float speed = driven ? drivenClipSpeed() : (running ? runSpeed() : walkSpeed());
+    // A run slowed well below its clip's pace shows the walk instead, as does
+    // a run on a path while it goes at under half its speed.
+    const bool runClip = running && (driven || (speed >= _runDistance * kRunClipMinimumPace &&
+                                                !(_path && _walkPace < kRunClipMinimumWalkPace)));
+    // Limping comes before sneaking. Creature models have no injured run,
+    // and a run too slow for its clip shows the walk: the plain walk on
+    // creature models. A clip the model lacks leaves the last one playing.
+    const bool injured = isInjured() && !isFreeLookLeader(_game, *this);
+    if (injured && running) {
+        clip.anim = model.model().getAnimation(runClip ? getFirstIfCreatureModel("crun", "runinj")
+                                                       : getFirstIfCreatureModel("cwalk", "walkinj"));
+        clip.id = kInjuredRunAnimationId;
+    } else if (injured) {
+        clip.anim = model.model().getAnimation(getFirstIfCreatureModel("cwalkinj", "walkinj"));
+        clip.id = kInjuredWalkAnimationId;
+    } else if (movesStealthily()) {
+        // Walking and running alike, a stealthy creature sneaks.
+        clip.anim = model.model().getAnimation(getStealthWalkAnimation());
+        clip.id = kStealthWalkAnimationId;
+    } else if (runClip) {
+        clip.anim = model.model().getAnimation(getRunAnimation());
+        clip.id = kRunAnimationId;
+    } else {
+        clip.anim = model.model().getAnimation(getWalkAnimation());
+        clip.id = kWalkAnimationId;
+    }
+    const float loopDistance = driven ? (runClip ? _driveRunClipSpeed : _stealthWalkSpeed)
+                                      : (runClip ? _runDistance : _walkDistance);
+    const float pace = _path && !driven ? _clipPace : 1.0f;
+    if (clip.anim && speed > 0.0f && loopDistance > 0.0f && clip.anim->length() > 0.0f && pace > 0.0f) {
+        clip.speed = pace * speed * clip.anim->length() / loopDistance;
+    }
+    return clip;
 }
 
-void Creature::updateDeathFromCurrentHitPoints() {
-    if (_minOneHP && _currentHitPoints < 1) {
-        _currentHitPoints = 1;
-    }
-    _dead = _currentHitPoints <= (_game.isTSL() && _isPC ? -10 : 0);
-}
-
-void Creature::restoreSerializedVitality() {
-    // MaxHitPoints is a retail cache. HitPoints and CurrentHitPoints are both
-    // serialized on the base-vitality axis, so reconstruct the runtime value
-    // only after permanent attributes, levels and feats have been read.
-    if (_hitPoints <= 0 && _maxHitPoints > 0) {
-        // Preserve the long-standing tolerance for malformed/mod records that
-        // omit HitPoints but provide the cached maximum.
-        _hitPoints = _maxHitPoints;
-    }
-
-    // CurrentForce, like CurrentHitPoints, is stored on the base axis.
-    _maxForcePoints = static_cast<int16_t>(deriveMaxForcePoints());
-    _currentForce = static_cast<int16_t>(std::clamp(
-        _currentForce + _maxForcePoints - _forcePoints,
-        0,
-        static_cast<int>(_maxForcePoints)));
-
-    const int serializedCurrent = _currentHitPoints;
-    _maxHitPoints = derivePermanentMaxHitPoints();
-    if (serializedCurrent > 0) {
-        const int damage = static_cast<int>(_hitPoints) - serializedCurrent;
-        _currentHitPoints = static_cast<int16_t>(std::clamp(
-            static_cast<int>(_maxHitPoints) - damage,
-            static_cast<int>(std::numeric_limits<int16_t>::min()),
-            static_cast<int>(std::numeric_limits<int16_t>::max())));
-    }
-    updateDeathFromCurrentHitPoints();
-}
-
-int Creature::serializedCurrentHitPoints() const {
-    // The temporary pool is not saved; the effect restores it on load.
-    const int current = _currentHitPoints - _temporaryHitPoints;
-    if (current <= 0) {
-        return current;
-    }
-    const int damage = static_cast<int>(_maxHitPoints) - current;
-    return std::clamp(
-        static_cast<int>(_hitPoints) - damage,
-        static_cast<int>(std::numeric_limits<int16_t>::min()),
-        static_cast<int>(std::numeric_limits<int16_t>::max()));
-}
-
-void Creature::recalculatePermanentVitality() {
-    recalculateForcePoints();
-    const int oldMaximum = _maxHitPoints;
-    const int oldCurrent = _currentHitPoints;
-    _maxHitPoints = derivePermanentMaxHitPoints();
-    if (oldCurrent > 0) {
-        _currentHitPoints = static_cast<int16_t>(std::clamp(
-            oldCurrent + static_cast<int>(_maxHitPoints) - oldMaximum,
-            static_cast<int>(std::numeric_limits<int16_t>::min()),
-            static_cast<int>(std::numeric_limits<int16_t>::max())));
-    }
-    updateDeathFromCurrentHitPoints();
-}
-
-void Creature::setMaxHitPoints(int baseHitPoints) {
-    const int oldMaximum = _maxHitPoints;
-    const int oldCurrent = _currentHitPoints;
-    _hitPoints = static_cast<int16_t>(std::clamp(
-        baseHitPoints,
-        0,
-        static_cast<int>(std::numeric_limits<int16_t>::max())));
-    _maxHitPoints = derivePermanentMaxHitPoints();
-    if (oldCurrent > 0) {
-        _currentHitPoints = static_cast<int16_t>(std::clamp(
-            oldCurrent + static_cast<int>(_maxHitPoints) - oldMaximum,
-            static_cast<int>(std::numeric_limits<int16_t>::min()),
-            static_cast<int>(std::numeric_limits<int16_t>::max())));
-    }
-    updateDeathFromCurrentHitPoints();
-}
-
-void Creature::setCurrentHitPoints(int hitPoints) {
-    _currentHitPoints = static_cast<int16_t>(std::clamp(
-        hitPoints,
-        static_cast<int>(std::numeric_limits<int16_t>::min()),
-        static_cast<int>(std::numeric_limits<int16_t>::max())));
-    updateDeathFromCurrentHitPoints();
-}
-
-void Creature::initializeGeneratedVitality() {
-    _hitPoints = static_cast<int16_t>(std::clamp(
-        _attributes.getAggregateHitDie(),
-        0,
-        static_cast<int>(std::numeric_limits<int16_t>::max())));
-    _maxHitPoints = derivePermanentMaxHitPoints();
-    _currentHitPoints = _maxHitPoints;
-    updateDeathFromCurrentHitPoints();
-    _forcePoints = static_cast<int16_t>(std::clamp(
-        _attributes.getAggregateForceDie(),
-        0,
-        static_cast<int>(std::numeric_limits<int16_t>::max())));
-    _maxForcePoints = static_cast<int16_t>(deriveMaxForcePoints());
-    _currentForce = _maxForcePoints;
-}
-
-int Creature::getSkillValue(SkillType skill) const {
-    SkillUser user;
-    user.ranks = _attributes.getSkillRank(skill);
-    user.droid = _race == RacialType::Droid;
-    user.partyMember = _game.party().isMember(*this);
-    if (auto armor = getEquippedItem(InventorySlots::body)) {
-        user.armorCheckPenalty = armor->armorCheckPenalty();
-    }
-    std::shared_ptr<Skill> info(_services.game.skills.get(skill));
-    int value = user.ranks;
-    if (info) {
-        user.keyAbilityModifier = getEffectiveAbilityModifier(info->keyAbility);
-        value = computeSkillValue(*info, user);
-    }
-    if (value < 0) {
-        return value; // unusable untrained: effects do not make it usable
-    }
-    // One spell's effects do not add up with themselves; different sources do.
-    EffectModifierReducer reducer;
-    for (const EffectInstance *appliedPtr : flatEffects()) {
-        const EffectInstance &applied = *appliedPtr;
-        if (!applied.hasLiveRuntimeSource() ||
-            applied.integerParameter(0, -1) != static_cast<int>(skill)) {
-            continue;
-        }
-        if (applied.type() == EffectType::SkillIncrease) {
-            reducer.addIncrease(getEffectSourceKey(applied), 0, applied.integerParameter(1));
-        } else if (applied.type() == EffectType::SkillDecrease) {
-            reducer.addDecrease(getEffectSourceKey(applied), 0, applied.integerParameter(1));
+void Creature::animateFireAndForget(float dt) {
+    // The flinch pose keeps the time left of the one-shot it cut, without
+    // counting it down.
+    if (_oneShot && _oneShot->id != kDamageFlinchAnimationId) {
+        _oneShot->remainingMilliseconds -= dt * 1000.0f;
+        if (_oneShot->remainingMilliseconds < 0.0f) {
+            if (_oneShot->overlayRow) {
+                switchOffOverlay(*_oneShot);
+            }
+            _oneShot.reset();
+            returnToStoredLoop();
         }
     }
-    constexpr int kUncapped = std::numeric_limits<int>::max() / 2;
-    int modifier = reducer.totalIncrease(kUncapped) - reducer.totalDecrease(kUncapped);
-    return std::max(0, value + modifier);
+    updateModelAnimation();
+    if (!_fireForgetQueue.empty() && currentClipLoops()) {
+        playTopFireForgetAnimation();
+    }
 }
 
-void Creature::drainForcePoints(int amount) {
-    _currentForce = static_cast<int16_t>(std::max(0, _currentForce - std::max(0, amount)));
-}
-
-static int16_t clampForceShort(int value) {
-    return static_cast<int16_t>(std::clamp(
-        value,
-        0,
-        static_cast<int>(std::numeric_limits<int16_t>::max())));
-}
-
-int Creature::deriveMaxForcePoints() const {
-    ForcePointSubject subject;
-    subject.basePoints = _forcePoints;
-    subject.droid = _race == RacialType::Droid;
-    subject.playerProgression = _isPC;
-    // Temporary force points are a separate pool, not part of the maximum.
-    return std::min(
-        computeMaxForcePoints(_attributes, subject),
-        static_cast<int>(std::numeric_limits<int16_t>::max()));
-}
-
-void Creature::addBaseForcePoints(int amount) {
-    _forcePoints = clampForceShort(_forcePoints + amount);
-    recalculateForcePoints();
-}
-
-void Creature::recalculateForcePoints() {
-    const int oldMaximum = _maxForcePoints;
-    const int newMaximum = deriveMaxForcePoints();
-    _maxForcePoints = static_cast<int16_t>(newMaximum);
-    _currentForce = static_cast<int16_t>(std::clamp(
-        _currentForce + newMaximum - oldMaximum,
-        0,
-        static_cast<int>(clampForceShort(newMaximum + _temporaryForce))));
-}
-
-void Creature::setCurrentForcePoints(int value) {
-    _currentForce = static_cast<int16_t>(std::clamp(
-        value, 0, static_cast<int>(clampForceShort(_maxForcePoints + _temporaryForce))));
-}
-
-void Creature::addTemporaryForcePoints(int amount) {
-    if (amount <= 0) {
+// The first queued clip starts. One that waited is sped up to end on time,
+// and runs for at least 50 ms; one given no speed plays at its natural speed.
+// A layer plays at its natural speed over the loop, so its time only paces
+// the queue. A swing starting carries its attack to its hit.
+void Creature::playTopFireForgetAnimation() {
+    // A world-space animation of an animated cutscene holds the creature.
+    if (holdsCutsceneAnimation()) {
         return;
     }
-    _temporaryForce += amount;
-    _currentForce = clampForceShort(_currentForce + amount);
+    static constexpr int kMinFireForgetMilliseconds = 50;
+    const FireForgetEntry entry = std::move(_fireForgetQueue.front());
+    _fireForgetQueue.pop_front();
+    // The wait is on the creature's own time. A start still ahead has no
+    // wait; a wait past the length leaves the least.
+    const uint64_t waited = Game::millisecondsSince(_game.activeTimeMilliseconds(*this), entry.start);
+    const int full = std::max(entry.lengthMilliseconds, 0);
+    const int left = waited >= static_cast<uint64_t>(full) ? 0 : full - static_cast<int>(waited);
+    const int length = std::max(kMinFireForgetMilliseconds, left);
+    const bool overlayRow = _services.game.animations.isOverlay(entry.clip);
+    const bool layered = entry.layered || overlayRow;
+    AnimationProperties properties;
+    if (layered) {
+        properties.flags = AnimationFlags::overlay | AnimationFlags::layer | AnimationFlags::fireForget |
+                           AnimationFlags::propagate;
+    } else {
+        // A one-shot of the body takes the talk or listen loop away.
+        stopOverlayLoop();
+        properties.flags = AnimationFlags::blend | AnimationFlags::propagate;
+        properties.speed = static_cast<float>(entry.lengthMilliseconds) * entry.rate / static_cast<float>(length);
+        if (properties.speed == 0.0f) {
+            properties.speed = 1.0f;
+        }
+        if (playsBackwards(entry.source.id)) {
+            properties.speed = -properties.speed;
+        }
+    }
+    std::static_pointer_cast<ModelSceneNode>(_sceneNode)->playAnimation(entry.clip, nullptr, properties);
+    presentEquippedItems(entry.clip);
+    _oneShot = RunningOneShot {entry.clip, entry.source.id, layered, overlayRow, static_cast<float>(length)};
+    setAnimationSource(entry.source);
+    if (entry.attack) {
+        _swingAttack = entry.attack;
+    }
 }
 
-void Creature::removeTemporaryForcePoints(int amount) {
-    amount = std::min(std::max(0, amount), _temporaryForce);
-    _temporaryForce -= amount;
-    _currentForce = clampForceShort(_currentForce - amount);
-}
-
-void Creature::addTemporaryHitPoints(int amount) {
-    if (amount <= 0 || _dead) {
+// A one-shot ends in the loop it interrupted or the loop that arrived while
+// it ran; a loop still running under a layer carries on. A pose chosen
+// meanwhile goes through the pose path.
+void Creature::returnToStoredLoop() {
+    // A world-space animation of an animated cutscene holds the creature.
+    if (holdsCutsceneAnimation()) {
         return;
     }
-    _temporaryHitPoints += amount;
-    _currentHitPoints = static_cast<int16_t>(std::min(
-        _currentHitPoints + amount,
-        static_cast<int>(std::numeric_limits<int16_t>::max())));
-}
-
-void Creature::removeTemporaryHitPoints(int amount) {
-    amount = std::min(std::max(0, amount), _temporaryHitPoints);
-    _temporaryHitPoints -= amount;
-    if (_dead || amount == 0) {
+    // Returning to the loop shows again the items a one-shot put away.
+    presentEquippedItems(_storedLoop ? _storedLoop->clip : getActiveAnimationName());
+    if (_animDirty) {
+        showWaitingOverlayLoop();
         return;
     }
-    int remaining = _currentHitPoints - amount;
-    if (remaining >= 1 || _minOneHP || _immortal) {
-        _currentHitPoints = static_cast<int16_t>(std::max(1, remaining));
+    const bool current = _storedLoop && boost::iequals(getActiveAnimationName(), _storedLoop->clip);
+    if (_storedLoop) {
+        setAnimationSource(_storedLoop->source);
+    }
+    if (!current && (!_storedLoop || _storedLoop->stateDriven)) {
+        _animDirty = true;
+        showWaitingOverlayLoop();
         return;
     }
-    // Damage taken while the pool held the creature up is real: losing the
-    // pool kills it.
-    damage(std::numeric_limits<int>::max(), nullptr);
-}
-
-int Creature::serializedCurrentForce() const {
-    // The temporary pool is not saved; the effect restores it on load.
-    return std::clamp(
-        _currentForce - _temporaryForce - (_maxForcePoints - _forcePoints),
-        static_cast<int>(std::numeric_limits<int16_t>::min()),
-        static_cast<int>(std::numeric_limits<int16_t>::max()));
-}
-
-void Creature::setIsPC(bool isPC) {
-    _isPC = isPC;
-    recalculateForcePoints();
-}
-
-int Creature::forcePowerCost(const Spell &spell) const {
-    ForcePowerPayer payer;
-    payer.playerCharacter = _isPC;
-    payer.goodEvil = _goodEvil;
-    payer.charismaModifier = _attributes.getAbilityModifier(Ability::Charisma);
-    payer.waiveOppositeSurcharge = prestige::waivesOppositeAlignmentSurcharge(
-        _services.resource.k2Merge != nullptr, _goodEvil);
-    payer.formMultiplier = forms::forcePointCostMultiplier(_activeForm);
-    std::shared_ptr<TwoDA> forceAdjust;
-    if (spell.forcePoints > 0 && _isPC && (spell.goodEvil == 'G' || spell.goodEvil == 'E')) {
-        forceAdjust = _services.resource.twoDas.get("forceadjust");
+    if (!current) {
+        auto model = std::static_pointer_cast<ModelSceneNode>(_sceneNode);
+        if (_storedLoop->external) {
+            model->playAnimation(*_storedLoop->external, nullptr, _storedLoop->properties);
+        } else {
+            model->playAnimation(_storedLoop->clip, nullptr, _storedLoop->properties);
+        }
     }
-    int cost = computeForcePowerCost(spell, payer, forceAdjust.get());
-    // Force Body (K2): the force point part of the cost; the same part is
-    // paid in hit points (forceBodyHitPointCost).
-    return forceBodyShare(cost);
+    showWaitingOverlayLoop();
 }
 
-int Creature::forceBodyShare(int cost) const {
-    static constexpr int kForceBodyPercent[] {50, 40, 30};
-    int level = getForceBodyLevel();
-    return level < 0 ? cost : cost * kForceBodyPercent[level] / 100;
-}
-
-bool Creature::canAffordForcePower(const Spell &spell) const {
-    return forcePowerCost(spell) <= _currentForce;
-}
-
-void Creature::spendForcePoints(const Spell &spell) {
-    int cost = forcePowerCost(spell);
-    drainForcePoints(cost);
-    // Force Body pays the same share in hit points; Body Fuel costs hit
-    // points equal to the force points paid. Neither kills: the creature
-    // keeps at least 1 hit point.
-    int hitPointCost = getForceBodyLevel() >= 0 ? cost : 0;
-    if (hasBodyFuel()) {
-        hitPointCost += cost;
+void Creature::playOverlayLoop(const std::string &clip, AnimationProperties properties, AnimationSource source) {
+    if (_movementType != MovementType::None) {
+        return;
     }
-    if (hitPointCost > 0 && !_dead) {
-        _currentHitPoints = static_cast<int16_t>(std::max(1, _currentHitPoints - hitPointCost));
+    stopOverlayLoop();
+    properties.flags |= AnimationFlags::loop | AnimationFlags::overlay | AnimationFlags::layer | AnimationFlags::propagate;
+    _overlayLoop = OverlayLoop {clip, std::move(properties), source};
+    if (!isPlayingOneShotAnimation()) {
+        showWaitingOverlayLoop();
     }
 }
 
-void Creature::recordSpellForcePointCost(const Spell &spell) {
-    _recordedSpellCost = std::make_pair(spell.type, forcePowerCost(spell));
-}
-
-std::optional<int> Creature::recordedSpellForcePointCost(SpellType spell) const {
-    if (!_recordedSpellCost || _recordedSpellCost->first != spell) {
-        return std::nullopt;
+void Creature::showWaitingOverlayLoop() {
+    if (!_overlayLoop || _overlayLoop->shown) {
+        return;
     }
-    return _recordedSpellCost->second;
+    auto model = std::static_pointer_cast<ModelSceneNode>(_sceneNode);
+    if (!model) {
+        return;
+    }
+    model->playAnimation(_overlayLoop->clip, nullptr, _overlayLoop->properties);
+    _overlayLoop->shown = true;
+    setAnimationSource(_overlayLoop->source);
+    // The lip sync of a line still being spoken stays on top of it.
+    const std::string headTalk = getHeadTalkAnimation();
+    const auto &channels = model->animationChannels();
+    auto speaking = std::find_if(channels.begin(), channels.end(), [&headTalk](const ModelSceneNode::AnimationChannel &channel) {
+        return channel.lipAnim && !channel.finished && channel.anim->name() == headTalk;
+    });
+    if (speaking != channels.end()) {
+        auto lipAnim = speaking->lipAnim;
+        model->playAnimation(headTalk, std::move(lipAnim), AnimationProperties::fromFlags(kHeadTalkFlags));
+    }
 }
 
-bool Creature::addMultiClass(ClassType classType) {
-    std::shared_ptr<CreatureClass> clazz;
-    try {
-        clazz = _services.game.classes.get(classType);
-    } catch (const std::exception &) {
-        // A row classes.2da does not define.
+void Creature::stopOverlayLoop() {
+    if (!_overlayLoop) {
+        return;
+    }
+    auto body = std::static_pointer_cast<ModelSceneNode>(_sceneNode);
+    if (_overlayLoop->shown && body && body->fadeOutLayer(_overlayLoop->clip)) {
+        if (auto head = static_cast<ModelSceneNode *>(body->getAttachment(g_headHookNode))) {
+            head->fadeOutLayer(_overlayLoop->clip);
+        }
+    }
+    _overlayLoop.reset();
+}
+
+void Creature::presentEquippedItems(const std::string &clip) {
+    const bool hides = _services.game.animations.hidesEquippedItems(clip);
+    if (!hides && (!_equipmentHidden || _game.isDialogUnderWay())) {
+        return;
+    }
+    _equipmentHidden = hides;
+    presentHandItems(*std::static_pointer_cast<ModelSceneNode>(_sceneNode));
+    if (!hides) {
+        _services.game.projectiles.dropThrownLightsaber(*this);
+    }
+}
+
+void Creature::presentHandItems(ModelSceneNode &body) const {
+    const bool shown = !_equipmentHidden && !_handWeaponsStripped;
+    if (auto *item = body.getAttachment(g_rightHandNode)) {
+        item->setEnabled(shown && !_rightHandPutAwayForConversation);
+    }
+    if (auto *item = body.getAttachment(g_leftHandNode)) {
+        item->setEnabled(shown && !_leftHandPutAwayForConversation);
+    }
+}
+
+void Creature::bringOutHandForConversation(int slot) {
+    if (slot == InventorySlots::rightWeapon) {
+        _rightHandPutAwayForConversation = false;
+    } else if (slot == InventorySlots::leftWeapon) {
+        _leftHandPutAwayForConversation = false;
+    }
+}
+
+void Creature::presentHeadItem(ModelSceneNode &body) const {
+    auto *head = static_cast<ModelSceneNode *>(body.getAttachment(g_headHookNode));
+    if (!head) {
+        return;
+    }
+    if (auto *item = head->getAttachment(g_maskHookNode)) {
+        item->setEnabled(!_headItemPutAwayForConversation);
+    }
+}
+
+// A creature without a model has no items to show.
+void Creature::setHandItemsPutAwayForConversation(bool putAway) {
+    _rightHandPutAwayForConversation = putAway;
+    _leftHandPutAwayForConversation = putAway;
+    if (auto body = std::static_pointer_cast<ModelSceneNode>(_sceneNode)) {
+        presentHandItems(*body);
+    }
+}
+
+void Creature::setHeadItemPutAwayForConversation(bool putAway) {
+    _headItemPutAwayForConversation = putAway;
+    if (auto body = std::static_pointer_cast<ModelSceneNode>(_sceneNode)) {
+        presentHeadItem(*body);
+    }
+}
+
+bool Creature::storeLoop(const std::string &clip, const AnimationProperties &properties, bool stateDriven,
+                         AnimationSource source, std::shared_ptr<Animation> external) {
+    // Any loop asked for takes the talk or listen loop away.
+    if (!stateDriven) {
+        stopOverlayLoop();
+    }
+    if (!_storedLoop || !boost::iequals(_storedLoop->clip, clip)) {
+        flushFireForgetQueue();
+        if (_storedLoop) {
+            queueLoopTransition(source.id, _storedLoop->source.id, properties.speed);
+        }
+    }
+    _storedLoop = StoredLoop {clip, properties, stateDriven, source, std::move(external)};
+    if (isPlayingOneShotAnimation()) {
+        // A loop held behind the one-shot still places the model at once:
+        // back where the creature stands, or at the world origin for a loop
+        // played there.
+        setPlacedAtOrigin(isWorldSpaceCutClip(source.id));
         return false;
-    }
-    if (!clazz || !_attributes.addMultiClass(clazz.get())) {
-        return false;
-    }
-    // The class arrives at level 0: nothing is gained until the level-up,
-    // which always takes the latest class slot.
-    recalculateForcePoints();
-    int threshold = getNeededXP();
-    if (_xp < threshold) {
-        setXP(threshold);
     }
     return true;
 }
 
-void Creature::adjustGoodEvil(int delta) {
-    _goodEvil = static_cast<uint8_t>(std::clamp(static_cast<int>(_goodEvil) + delta, 0, 100));
+// A loop taking over from another may first show the clip leading from one to
+// the other, lasting its length at the loop's speed, or that clip and a second
+// one-shot.
+void Creature::queueLoopTransition(int newId, int oldId, float speed) {
+    const bool characterModel = _modelType != ModelType::Creature;
+    const LoopTransition transition = loopTransition(newId, oldId, currentAnimationId(), characterModel);
+    if (transition.cutsOneShot) {
+        cutOneShot();
+        _animFireForget = false;
+    }
+    const int row = loopTransitionRow(transition.clip, characterModel);
+    if (row < 0) {
+        return;
+    }
+    const std::string clip = _services.game.animations.getNameById(static_cast<uint32_t>(row));
+    const int followRow = loopTransitionRow(transition.follow, characterModel);
+    if (followRow < 0) {
+        addFireForgetAnimation(clip, false, AnimationSource {transition.clip}, speed);
+        return;
+    }
+    queueTransitionPair(clip, transition.clip, _services.game.animations.getNameById(static_cast<uint32_t>(followRow)),
+                        transition.follow);
 }
 
-static int damageTypeIndex(int damageTypeBit) {
-    for (int i = 0; i < 15; ++i) {
-        if ((1 << i) == damageTypeBit) {
-            return i;
+// A transition clip followed by a second one-shot. The first lasts its own
+// length, or a second for the die and knock-down clips; the second lasts twice
+// the first's length. A clip the model lacks has no length.
+void Creature::queueTransitionPair(const std::string &clip, int clipId, const std::string &follow, int followId) {
+    static constexpr int kSecondMilliseconds = 1000;
+    auto model = std::static_pointer_cast<ModelSceneNode>(_sceneNode);
+    auto anim = model->model().getAnimation(clip);
+    const float clipLength = anim ? anim->length() * 1000.0f : 0.0f;
+    const bool timed = clipId >= 10219 && clipId <= 10222;
+    const float length = timed ? static_cast<float>(kSecondMilliseconds) : clipLength;
+    addFireForgetAnimation(clip, static_cast<int>(length), length != 0.0f ? clipLength / length : 0.0f, false,
+                           AnimationSource {clipId});
+    auto followAnim = model->model().getAnimation(follow);
+    const float followClipLength = followAnim ? followAnim->length() * 1000.0f : 0.0f;
+    const float followLength = 2.0f * clipLength;
+    addFireForgetAnimation(follow, static_cast<int>(followLength),
+                           followLength != 0.0f ? followClipLength / followLength : 0.0f, false,
+                           AnimationSource {followId});
+}
+
+// An overlay row is switched off on the body and then the head: the overlays
+// that fade out do so from where they are, the others stop at once.
+void Creature::switchOffOverlay(const RunningOneShot &oneShot) {
+    auto body = std::static_pointer_cast<ModelSceneNode>(_sceneNode);
+    auto head = static_cast<ModelSceneNode *>(body->getAttachment(g_headHookNode));
+    if (overlayFadesOut(oneShot.id)) {
+        if (body->fadeOutLayer(oneShot.clip) && head) {
+            head->fadeOutLayer(oneShot.clip);
+        }
+    } else {
+        if (body->removeAnimation(oneShot.clip) && head) {
+            head->removeAnimation(oneShot.clip);
         }
     }
-    return -1;
 }
 
-int Creature::lastDamageOfType(int damageTypeBit) const {
-    int index = damageTypeIndex(damageTypeBit);
-    return index >= 0 ? _lastDamageByType[static_cast<size_t>(index)] : 0;
-}
-
-void Creature::recordTypedDamage(int amount, int damageFlags, const std::shared_ptr<Object> &damager) {
-    uint64_t tick = _game.tickCount();
-    uint32_t damagerId = damager ? damager->id() : script::kObjectInvalid;
-    if (!_lastDamageEventOpen || tick != _lastDamageEventTick || damagerId != _lastDamageEventDamager) {
-        _lastDamageByType.fill(0);
-        _lastDamageEventOpen = true;
-        _lastDamageEventTick = tick;
-        _lastDamageEventDamager = damagerId;
+void Creature::setAnimationSource(AnimationSource source) {
+    if (source.id != kPauseAnimationId) {
+        _fidgetTime = 0;
     }
-    int index = damageTypeIndex(damageFlags);
-    if (index >= 0 && amount > 0) {
-        _lastDamageByType[static_cast<size_t>(index)] += amount;
+    _animationSource = source;
+    const bool worldSpace = isWorldSpaceCutClip(source.id);
+    setPlacedAtOrigin(worldSpace);
+    if (worldSpace) {
+        _headLookSuspended = true;
     }
 }
 
-uint32_t Creature::lastKiller() const {
-    auto killer = _lastKiller.resolve();
-    return killer ? killer->id() : script::kObjectInvalid;
+// A creature still loading has no model yet; it shows nothing, so it queues nothing.
+void Creature::addFireForgetAnimation(const std::string &clip, int lengthMilliseconds, float rate, bool layered,
+                                      AnimationSource source, std::optional<SwingAttack> attack) {
+    // A world-space animation of an animated cutscene holds the creature.
+    if (holdsCutsceneAnimation()) {
+        return;
+    }
+    if (!_sceneNode) {
+        return;
+    }
+    _fireForgetQueue.push_back(FireForgetEntry {clip, _game.activeTimeMilliseconds(*this), lengthMilliseconds,
+                                                rate, layered, source, attack});
+}
+
+// Without a speed the clip lasts its natural length. A clip the model lacks
+// has no length, so it holds the queue for the shortest time and shows
+// nothing.
+bool Creature::addFireForgetAnimation(const std::string &clip, bool layered, AnimationSource source, float speed) {
+    auto model = std::static_pointer_cast<ModelSceneNode>(_sceneNode);
+    // A creature still loading has no model yet, and queues nothing.
+    if (!model) {
+        return false;
+    }
+    auto anim = model->model().getAnimation(clip);
+    float length = anim ? anim->length() * 1000.0f : 0.0f;
+    if (speed != 0.0f) {
+        length /= std::abs(speed);
+    }
+    addFireForgetAnimation(clip, static_cast<int>(length), speed, layered, source);
+    return true;
+}
+
+void Creature::abortFireForgetAnimation(bool clearLayers) {
+    // A world-space animation of an animated cutscene holds the creature.
+    if (holdsCutsceneAnimation()) {
+        return;
+    }
+    auto model = std::static_pointer_cast<ModelSceneNode>(_sceneNode);
+    if (clearLayers && model) {
+        // The talk or listen loop leaves the head too.
+        stopOverlayLoop();
+        model->removeLayers();
+    }
+    // The running one-shot, or the flinch pose, ends in the stored loop; with
+    // neither the loop is already current. The class-0 ready pose, which
+    // does not loop, then gives way to the pause it shows.
+    if (_oneShot || _animFireForget || showsDamageFlinchPose()) {
+        _oneShot.reset();
+        _animFireForget = false;
+        returnToStoredLoop();
+    }
+    if (showsClassZeroReady()) {
+        setAnimationSource(AnimationSource {kPauseAnimationId});
+    }
+}
+
+void Creature::cutOneShot() {
+    if (_oneShot) {
+        _oneShot->remainingMilliseconds = 0.0f;
+    }
+}
+
+void Creature::flushFireForgetQueue() {
+    _fireForgetQueue.clear();
+}
+
+// The dead pose is a loop, though it is shown held on its last frame. The
+// class-0 ready pose and the flinch pose are not looping rows, though they
+// show the pause clip.
+bool Creature::currentClipLoops() const {
+    if (_movementType != MovementType::None || isPlayingOneShotAnimation()) {
+        return false;
+    }
+    if (showsClassZeroReady() || showsDamageFlinchPose()) {
+        return false;
+    }
+    auto model = std::static_pointer_cast<ModelSceneNode>(_sceneNode);
+    const auto base = model->baseAnimationChannel();
+    if (!base) {
+        return false;
+    }
+    if (liesDead() && boost::iequals(base->get().anim->name(), getDeadAnimation())) {
+        return true;
+    }
+    return (base->get().properties.flags & AnimationFlags::loop) != 0;
+}
+
+bool Creature::levelsAsPlayerCharacter() const {
+    return _isPC && _game.party().controlledNpc() == kNpcPlayer;
+}
+
+int Creature::maxHitPoints() const {
+    return maxHitPointsWith(_attributes, 0, _vitalityConstitutionModifier, [this](FeatType feat) { return hasEffectiveFeat(feat); });
+}
+
+int Creature::maxHitPointsWith(const CreatureAttributes &attributes, int addedHitDie, int constitutionModifier,
+                               const std::function<bool(FeatType)> &hasVitalityFeat) const {
+    // The player character's level history holds while no companion is
+    // controlled in its place.
+    if (levelsAsPlayerCharacter()) {
+        const auto recorded = _levelStats.size();
+        return attributes.getLevelHistoryMaxHitPoints(
+            [this, recorded, addedHitDie](int level) {
+                // The level after the recorded ones grants the added hit die;
+                // any other level without a recorded entry grants none.
+                const auto index = static_cast<size_t>(level);
+                return index < recorded ? _levelStats[index].hitDie : (index == recorded ? addedHitDie : 0);
+            },
+            constitutionModifier, hasVitalityFeat);
+    }
+    return attributes.getMaxHitPoints(_hitPoints + addedHitDie, constitutionModifier, hasVitalityFeat);
+}
+
+void Creature::refreshVitalityConstitution() {
+    // A creature without levels has no Constitution term.
+    _vitalityConstitutionModifier = _attributes.getAggregateLevel() > 0
+                                        ? getEffectiveAbilityModifier(Ability::Constitution)
+                                        : 0;
+}
+
+bool Creature::hitPointsAtDeathThreshold() const {
+    // A party member is never dead by its vitality alone; a player character
+    // dies at -10, any other creature at 0.
+    return !_game.party().isMember(*this) && currentHitPoints() <= (actsAsPC() ? -10 : 0);
+}
+
+void Creature::updateDeathFromCurrentHitPoints() {
+    if (_minOneHP && currentHitPoints() < 1) {
+        _currentHitPoints = 1;
+    }
+    refreshDeath();
+}
+
+void Creature::refreshDeath() {
+    _dead = hitPointsAtDeathThreshold();
+}
+
+void Creature::followMaximumHitPoints(int previousMaximum) {
+    Object::setCurrentHitPoints(currentHitPointsWithoutTemporary() + maxHitPoints() - previousMaximum);
+}
+
+std::optional<int> Creature::abilityPoolMaximum(const EffectInstance &effect) const {
+    if (effect.type() != EffectType::AbilityIncrease && effect.type() != EffectType::AbilityDecrease) {
+        return std::nullopt;
+    }
+    const int ability = effect.integerParameter(0, -1);
+    if (ability == static_cast<int>(Ability::Constitution)) {
+        return maxHitPoints();
+    }
+    if (ability == static_cast<int>(Ability::Wisdom) || ability == static_cast<int>(Ability::Charisma)) {
+        return maxForcePoints();
+    }
+    return std::nullopt;
+}
+
+void Creature::followAbilityPool(const EffectInstance &effect, int previousMaximum) {
+    if (effect.integerParameter(0, -1) != static_cast<int>(Ability::Constitution)) {
+        // Wisdom and Charisma move current Force points with their maximum.
+        _currentForce += maxForcePoints() - previousMaximum;
+        return;
+    }
+    // A party member at zero or less is dying rather than dead.
+    const bool partyMember = _game.party().isMember(*this);
+    const bool deadBefore = !partyMember && hitPointsAtDeathThreshold();
+    const bool dyingBefore = isTemporarilyDead();
+    refreshVitalityConstitution();
+    followMaximumHitPoints(previousMaximum);
+    const bool killed = isTemporarilyDead()
+                            ? !dyingBefore
+                            : !partyMember && !deadBefore && hitPointsAtDeathThreshold();
+    if (!killed) {
+        return;
+    }
+    auto death = std::make_shared<DeathEffect>(false, true, false);
+    auto instance = death->saveFacingInstance();
+    instance.effect = std::move(death);
+    instance.setDuration(DurationType::Instant, 0.0f);
+    instance.creatorId = effect.creatorId;
+    instance.creator = effect.creator;
+    _game.queueEffectApplication(*this, std::move(instance));
+}
+
+void Creature::adjustBaseAbilityScore(Ability ability, int amount) {
+    const auto setBase = [&]() {
+        _attributes.setAbilityScore(ability, _attributes.getAbilityScore(ability) + amount);
+    };
+    if (ability != Ability::Constitution) {
+        setBase();
+        return;
+    }
+    const int previousMaximum = maxHitPoints();
+    setBase();
+    refreshVitalityConstitution();
+    followMaximumHitPoints(previousMaximum);
+}
+
+void Creature::restoreSerializedVitality() {
+    // Current vitality and Force points are serialized relative to their
+    // maxima (current - maximum + base). Rebuild them once attributes,
+    // levels and feats are known and before equipment and effects apply.
+    refreshVitalityConstitution();
+    const int savedHitPoints = currentHitPointsWithoutTemporary();
+    const int savedForce = _currentForce;
+    if (_isPC) {
+        Object::setCurrentHitPoints(savedHitPoints + maxHitPoints() - _hitPoints);
+        _currentForce = savedForce + maxForcePoints() - _forcePoints;
+    } else {
+        // Other creatures take back the ability terms, and with them what
+        // else their maximum counts: a feat's vitality, a bonus to the Force
+        // pool. The record leaves out the whole maximum, so a pool rebuilt
+        // from the ability terms alone would come back short by the rest on
+        // every load.
+        const int level = _attributes.getAggregateLevel();
+        const auto beyondAbilityTerms = [level](int maximum, int base, int modifier) {
+            return level > 0 ? maximum - std::max(level, base + modifier * level) : 0;
+        };
+        Object::setCurrentHitPoints(
+            rebuildSavedPool(savedHitPoints, _hitPoints, _vitalityConstitutionModifier, level) +
+            beyondAbilityTerms(maxHitPoints(), _hitPoints, _vitalityConstitutionModifier));
+        // A creature without a Force pool has no maximum to count from, and
+        // takes back no ability term either: its record holds its points as
+        // they are, so adding the term would grow them on every load. The
+        // game's own saves show that growth (a level 1 droid at 9, a medic
+        // droid at 240); it is left out here.
+        const int maximumForce = maxForcePoints();
+        int forceModifier = 0;
+        if (level > 0 && maximumForce > 0) {
+            forceModifier = getEffectiveAbilityModifier(Ability::Wisdom);
+            if (!_game.isTSL()) {
+                forceModifier += getEffectiveAbilityModifier(Ability::Charisma);
+            }
+        }
+        _currentForce = rebuildSavedPool(savedForce, _forcePoints, forceModifier, level) +
+                        (maximumForce > 0 ? beyondAbilityTerms(maximumForce, _forcePoints, forceModifier) : 0);
+    }
+    updateDeathFromCurrentHitPoints();
+}
+
+Creature::LoadedPools Creature::loadedPools() const {
+    return {currentHitPointsWithoutTemporary(), maxHitPoints(), _currentForce, maxForcePoints()};
+}
+
+void Creature::followWornMaxima(const LoadedPools &before) {
+    Object::setCurrentHitPoints(before.hitPoints + maxHitPoints() - before.maxHitPoints);
+    _currentForce = before.force + maxForcePoints() - before.maxForce;
+    updateDeathFromCurrentHitPoints();
+    // A feat an item grants counts only once the item is bound to its effect,
+    // and a saved effect is back only once the creature's state is published:
+    // the pools follow again then.
+    _poolsAwaitingEffects = loadedPools();
+}
+
+int Creature::serializedCurrentHitPoints() const {
+    return currentHitPointsWithoutTemporary() - maxHitPoints() + _hitPoints;
+}
+
+int Creature::serializedCurrentForce() const {
+    // A creature other than the player without a Force pool has no maximum
+    // to leave out, and a load reads its points as they are: they are
+    // written as they are. Leaving out a maximum of none would add its
+    // base on at every save (the game's own saves hold Bao-Dur, base 48,
+    // at 4664).
+    const int maximum = maxForcePoints();
+    if (!_isPC && maximum == 0) {
+        return _currentForce;
+    }
+    return _currentForce - maximum + _forcePoints;
+}
+
+void Creature::recalculatePermanentVitality() {
+    const int previousMaximum = maxHitPoints();
+    refreshVitalityConstitution();
+    followMaximumHitPoints(previousMaximum);
+    updateDeathFromCurrentHitPoints();
+}
+
+void Creature::setMaxHitPoints(int baseHitPoints) {
+    const int previousMaximum = maxHitPoints();
+    const int oldCurrent = _currentHitPoints;
+    _hitPoints = baseHitPoints;
+    refreshVitalityConstitution();
+    if (oldCurrent > 0) {
+        _currentHitPoints = oldCurrent + maxHitPoints() - previousMaximum;
+    }
+    updateDeathFromCurrentHitPoints();
+}
+
+int Creature::getUnopposedSkillRank(SkillType skill, bool baseOnly) const {
+    return skillRank(skill, baseOnly, std::nullopt);
+}
+
+int Creature::getSkillRankVersus(SkillType skill, const Creature &versus) const {
+    return skillRank(skill, false, std::cref(versus));
+}
+
+int Creature::skillRank(SkillType skill, bool baseOnly, const OptionalCreature &versus) const {
+    // A skill the skills table has no row for, as a script may ask, has no rank.
+    const auto rules = _services.game.skills.get(skill);
+    if (!rules) {
+        return 0;
+    }
+    const int row = static_cast<int>(skill);
+    int rank = _attributes.getSkillRank(skill);
+    if (baseOnly) {
+        return rank;
+    }
+    if (_game.isTSL() && skill == SkillType::Stealth && rank == 0 &&
+        _attributes.hasSpell(SpellType::ForceCamouflage))
+        rank = 1;
+    if (rank == 0 && !rules->untrained) {
+        return 0;
+    }
+
+    auto reducer = EffectBonusReducer::forSkill(_game.isTSL());
+    for (const auto &effect : effects()) {
+        if (!effect.hasLiveRuntimeSource()) {
+            continue;
+        }
+        if (effect.type() != EffectType::SkillIncrease && effect.type() != EffectType::SkillDecrease) {
+            continue;
+        }
+        const int selectedSkill = effect.integerParameter(0);
+        if (selectedSkill != kAllSkills && selectedSkill != row) {
+            continue;
+        }
+        if (versus) {
+            if (!effect.appliesVersus(versus)) {
+                continue;
+            }
+        } else if (effect.integerParameter(2) != static_cast<int>(RacialType::All) ||
+                   effect.integerParameter(4) != 0) {
+            // An unopposed query has no versus object.
+            continue;
+        }
+        if (effect.type() == EffectType::SkillIncrease) {
+            reducer.addIncrease(getEffectSourceKey(effect), effect.integerParameter(1));
+        } else {
+            reducer.addDecrease(getEffectSourceKey(effect), effect.integerParameter(1));
+        }
+    }
+    rank += reducer.total();
+
+    const Ability ability = rules->keyAbility;
+    rank += ability == Ability::Dexterity ? getDexterityModifier(false) : getEffectiveAbilityModifier(ability);
+    if ((ability == Ability::Strength || ability == Ability::Dexterity) && isBlind()) {
+        rank -= 4;
+    }
+
+    switch (skill) {
+    case SkillType::ComputerUse:
+    case SkillType::Repair:
+    case SkillType::Security:
+        if (hasEffectiveFeat(FeatType::GearHeadMaster)) {
+            rank += 3;
+        } else if (hasEffectiveFeat(FeatType::GearHeadAdept)) {
+            rank += 2;
+        } else if (hasEffectiveFeat(FeatType::GearHead)) {
+            ++rank;
+        }
+        break;
+    case SkillType::Demolitions:
+    case SkillType::Stealth:
+        if (hasEffectiveFeat(FeatType::MasterCaution)) {
+            rank += 3;
+        } else if (hasEffectiveFeat(FeatType::ImprovedCaution)) {
+            rank += 2;
+        } else if (hasEffectiveFeat(FeatType::Cautious)) {
+            ++rank;
+        }
+        break;
+    case SkillType::Awareness:
+    case SkillType::Persuade:
+    case SkillType::TreatInjury:
+        if (hasEffectiveFeat(FeatType::MasterEmpathy)) {
+            rank += 3;
+        } else if (hasEffectiveFeat(FeatType::ImprovedEmpathy)) {
+            rank += 2;
+        } else if (hasEffectiveFeat(FeatType::Empathy)) {
+            ++rank;
+        }
+        break;
+    default:
+        break;
+    }
+    if (_game.isTSL() && skill == SkillType::Stealth) {
+        if (_attributes.hasSpell(SpellType::MasterForceCamouflage)) {
+            rank += 8;
+        } else if (_attributes.hasSpell(SpellType::ImprovedForceCamouflage)) {
+            rank += 4;
+        }
+    }
+    return rank;
+}
+
+void Creature::runEndDialogScript() {
+    _game.scriptRunner().run(_onEndDialogue, id());
+}
+
+void Creature::updateRegeneration(float dt) {
+    if (!isPartyMember() || isDead() || isTemporarilyDead() || currentHitPoints() <= 0) {
+        return;
+    }
+    if (_game.isTSL()) {
+        updateHitPointRegeneration(dt);
+        updateForcePointRegeneration(dt);
+    } else {
+        updateK1HitPointRegeneration(dt);
+        updateK1ForcePointRegeneration(dt);
+    }
+}
+
+float Creature::k1HitPointRegenPercent(const RegenerationRates &rates, bool inCombat) const {
+    float rate = rates.healthRegen[inCombat ? RegenerationRates::kInCombatRow : RegenerationRates::kOutOfCombatRow];
+    if (_game.k2ContentInK1() && hasEffectiveFeat(FeatType::RegenerateVitalityPoints)) {
+        rate += 0.5f * rates.healthRegen[RegenerationRates::kOutOfCombatRow];
+    }
+    return rate;
+}
+
+float Creature::k1ForcePointRegenPercent(const RegenerationRates &rates, bool inCombat) const {
+    const float outOfCombat = rates.forceRegen[RegenerationRates::kOutOfCombatRow];
+    if (!_game.k2ContentInK1()) {
+        return inCombat ? rates.forceRegen[RegenerationRates::kInCombatRow] : outOfCombat;
+    }
+    float rate = inCombat ? forms::inCombatForceRegenBase(activeForm(), wieldsLightsaber(),
+                                                          rates.forceRegen[RegenerationRates::kInCombatRow], outOfCombat)
+                          : outOfCombat;
+    float bonus = forms::forceRegenBonus(activeForm());
+    if (hasEffectiveFeat(FeatType::RegenerateForcePoints)) {
+        bonus += 0.25f;
+    }
+    return rate + bonus * outOfCombat;
+}
+
+void Creature::updateK1HitPointRegeneration(float dt) {
+    const int maximum = maxHitPoints();
+    const bool inCombat = _combatState.active && _combatState.activationType != CombatActivation::Indirect;
+    // --regen-rate scales the out-of-combat rate only (eval/spec/regeneration.md).
+    const auto &table = _services.game.combatTables.regeneration();
+    const float rate = k1HitPointRegenPercent(table, inCombat) * (inCombat ? 1.0f : _game.options().game.regenRate);
+    float pointsPerSecond = std::max(0.0001f, static_cast<float>(maximum) * rate / 100.0f);
+    // Fork override, kept local (k1regen.h): K1's zero healthregen rows mean K2's rule, not no regeneration.
+    if (table.healthRegen[RegenerationRates::kInCombatRow] == 0.0f &&
+        table.healthRegen[RegenerationRates::kOutOfCombatRow] == 0.0f) {
+        const auto skill = racialType() == RacialType::Droid ? SkillType::Repair : SkillType::TreatInjury;
+        pointsPerSecond = k1FallbackHitPointsPerSecond(inCombat, getEffectiveAbilityModifier(Ability::Constitution),
+                                                       getUnopposedSkillRank(skill), _game.options().game.regenRate);
+    }
+
+    _hitPointAccumulator += pointsPerSecond * dt;
+    const float rounded = _hitPointAccumulator < 0.0f
+                              ? std::ceil(_hitPointAccumulator)
+                              : std::floor(_hitPointAccumulator);
+    const int whole = static_cast<int>(rounded);
+    _hitPointAccumulator -= whole;
+
+    const int current = currentHitPointsWithoutTemporary();
+    setCurrentHitPoints(std::min(maximum, current + whole));
+}
+
+void Creature::updateHitPointRegeneration(float dt) {
+    if (maxHitPoints() == currentHitPointsWithoutTemporary() ||
+        _game.party().isHealthRegenerationDisabled())
+        return;
+    const auto &rates = _services.game.combatTables.regeneration();
+    const float timePerPoint = rates.timePerHitPoint;
+    const bool outOfCombat = !_combatState.active || _combatState.activationType == CombatActivation::Indirect;
+    float rate = outOfCombat ? rates.outOfCombatHitPointBase : rates.inCombatHitPointBase;
+    rate += getEffectiveAbilityModifier(Ability::Constitution) * rates.constitutionBonus;
+    const auto skill = racialType() == RacialType::Droid ? SkillType::Repair : SkillType::TreatInjury;
+    rate += getUnopposedSkillRank(skill) * rates.skillRankBonus;
+    if (hasEffectiveFeat(FeatType::RegenerateVitalityPoints)) {
+        rate += 0.5f;
+    }
+    for (const auto &effect : effects()) {
+        // Each vitality regeneration modifier doubles the rate, whatever its amount.
+        if (effect.type() == EffectType::VPRegenModifier) {
+            rate += rate;
+        }
+    }
+    // --regen-rate scales the out-of-combat rate only (eval/spec/regeneration.md).
+    if (outOfCombat) {
+        rate *= _game.options().game.regenRate;
+    }
+    const float change = dt * std::max(0.0001f, 1.0f / std::max(0.0001f, timePerPoint)) * rate;
+    if (change != 0.0f) {
+        _hitPointAccumulator += change;
+        const int whole = static_cast<int>(std::floor(_hitPointAccumulator));
+        _hitPointAccumulator -= whole;
+        const int value = std::max(1, std::min(maxHitPoints(), currentHitPointsWithoutTemporary() + whole));
+        setCurrentHitPoints(value);
+    }
+}
+
+void Creature::updateK1ForcePointRegeneration(float dt) {
+    const int maximum = maxForcePoints();
+    if (maximum <= 0) {
+        return;
+    }
+
+    const bool inCombat = _combatState.active && _combatState.activationType != CombatActivation::Indirect;
+    const float rate = k1ForcePointRegenPercent(_services.game.combatTables.regeneration(), inCombat) *
+                       (inCombat ? 1.0f : _game.options().game.regenRate);
+    const int totalMaximum = maximum + _temporaryForcePoints;
+    const float pointsPerSecond = std::max(
+        0.0001f,
+        static_cast<float>(totalMaximum) * rate / 100.0f);
+
+    _forcePointAccumulator += pointsPerSecond * dt;
+    const float rounded = _forcePointAccumulator < 0.0f
+                              ? std::ceil(_forcePointAccumulator)
+                              : std::floor(_forcePointAccumulator);
+    const int whole = static_cast<int>(rounded);
+    _forcePointAccumulator -= whole;
+
+    const int current = _currentForce + _temporaryForcePoints;
+    _currentForce = std::min(totalMaximum, current + whole);
+}
+
+void Creature::updateForcePointRegeneration(float dt) {
+    const auto area = spatialArea();
+    if (!area) {
+        return;
+    }
+    const int maximum = maxForcePoints();
+    if (maximum <= 0) {
+        return;
+    }
+    const int totalMaximum = maximum + _temporaryForcePoints;
+    const int roomRating = area->get().getRoomForceRating(position());
+    const auto &rates = _services.game.combatTables.regeneration();
+    const float time = rates.forcePointTime;
+    float rate;
+    // Niman needs a lightsaber in the right hand.
+    const auto right = getEquippedItem(InventorySlots::rightWeapon);
+    const bool lightsaber = right && right->isLightsaber();
+    const bool outOfCombat = !_combatState.active || _combatState.activationType == CombatActivation::Indirect;
+    if (outOfCombat) {
+        rate = rates.outOfCombatForcePointBase;
+    } else if (_currentForm == CombatForm::SaberVINiman && lightsaber) {
+        rate = rates.outOfCombatForcePointBase * 0.3f;
+    } else if (_currentForm == CombatForm::ForceIIIAffinity) {
+        rate = rates.outOfCombatForcePointBase * 0.6f;
+    } else {
+        rate = rates.inCombatForcePointBase;
+    }
+    rate += getEffectiveAbilityModifier(Ability::Wisdom) * rates.wisdomBonus;
+    if (hasEffectiveFeat(FeatType::RegenerateForcePoints)) {
+        rate += 0.25f;
+    }
+    for (const auto &effect : effects()) {
+        if (effect.type() == EffectType::FPRegenModifier) {
+            rate += static_cast<float>(effect.integerParameter(0)) / 100.0f;
+        }
+    }
+    if (_currentForm == CombatForm::ForceIChannel) {
+        rate += 0.5f;
+    }
+    const float roomChange = roomRating * rate / 100.0f;
+    if (alignment() == Alignment::DarkSide) {
+        rate -= roomChange;
+    } else if (alignment() == Alignment::LightSide) {
+        rate += roomChange;
+    }
+    if (outOfCombat) {
+        rate *= _game.options().game.regenRate;
+    }
+    const float change = dt * (rate / std::max(0.0001f, time) * totalMaximum);
+    if (change != 0.0f) {
+        _forcePointAccumulator += change;
+        const float rounded = _forcePointAccumulator < 0.0f
+                                  ? std::ceil(_forcePointAccumulator)
+                                  : std::floor(_forcePointAccumulator);
+        const int whole = static_cast<int>(rounded);
+        _forcePointAccumulator -= whole;
+        const int current = _currentForce + _temporaryForcePoints;
+        // The result is written to ordinary FP; the separate temporary pool is
+        // not debited or refilled by this update.
+        _currentForce = std::min(totalMaximum, std::max(0, current + whole));
+    }
+}
+
+void Creature::setCurrentHitPoints(int hitPoints) {
+    _currentHitPoints = hitPoints;
+    updateDeathFromCurrentHitPoints();
+}
+
+void Creature::initializeGeneratedVitality() {
+    _hitPoints = _attributes.getAggregateHitDie();
+    // A generated character's levels record only their hit die: they grant
+    // no Force points, and the base Force points start at zero. Force points
+    // come from later level-ups.
+    _levelStats.clear();
+    for (const auto &[clazz, level] : _attributes.classLevels()) {
+        for (int i = 0; i < level; ++i) {
+            _levelStats.push_back({clazz->hitdie(), 0});
+        }
+    }
+    refreshVitalityConstitution();
+    _currentHitPoints = maxHitPoints();
+    _forcePoints = 0;
+    _currentForce = maxForcePoints();
+    updateDeathFromCurrentHitPoints();
+}
+
+void Creature::applyLevelUp(CreatureAttributes attributes, CreatureClass &clazz) {
+    const int oldMaximumForce = maxForcePoints();
+    const int forceGain = clazz.forcedie();
+
+    _levelStats.push_back({clazz.hitdie(), forceGain});
+    _forcePoints += forceGain;
+
+    attributes.addClassLevels(&clazz, 1);
+    _attributes = std::move(attributes);
+
+    setMaxHitPoints(hitPoints() + clazz.hitdie());
+    setCurrentHitPoints(maxHitPoints());
+
+    const int forceIncrease = maxForcePoints() - oldMaximumForce;
+    _currentForce += forceIncrease;
+    // A creature able to level up again chimes again.
+    _levelUpChimeArmed = true;
+}
+
+void Creature::autoLevelUp(bool showLevel) {
+    AutoLevelUpCreature creature;
+    creature.pcRules = levelsAsPlayerCharacter();
+    creature.droid = _race == RacialType::Droid;
+    creature.tag = _tag;
+    creature.alignment = alignment();
+    creature.effectFeats = effectFeats();
+    // Ours: the K2 merge's rows stay out with k2_content_in_k1 off, as on
+    // the level-up screens.
+    creature.canLearnPower = [this](SpellType power, ClassType clazz) {
+        return !_game.hidesK2Row("spells", static_cast<int>(power)) && canLearnPower(power, clazz);
+    };
+    creature.knowsAffordablePower = [this](SpellType power) {
+        const auto spell = _services.game.spells.get(power);
+        return spell && hasAffordableSpell(*spell);
+    };
+    creature.hiddenRow = [this](const std::string &table, int row) {
+        return _game.hidesK2Row(table, row);
+    };
+    const int levelBefore = _attributes.getAggregateLevel();
+    int levels = 0;
+    while (isLevelUpPending()) {
+        CreatureAttributes attributes(_attributes);
+        chooseAutoLevelUp(attributes, _services.game.feats, _services.game.spells, _services.game.skills, creature, _game.isTSL());
+        CreatureClass &clazz = *attributes.classLevels().back().first;
+        applyLevelUp(std::move(attributes), clazz);
+        ++levels;
+    }
+    if (levels == 0) {
+        return;
+    }
+    if (_playerCreated) {
+        _game.party().recomputeCompanionInfluence();
+    }
+    if (showLevel) {
+        _game.floatingText().addLevelUp(*this, _attributes.getAggregateLevel());
+    }
+    info("Auto level-up: " + _tag + " " + std::to_string(levelBefore) + " -> " + std::to_string(_attributes.getAggregateLevel()));
+    for (int i = 0; i < levels; ++i) {
+        _game.signalPlayerLevelUp(*this);
+    }
+}
+
+void Creature::addClass(CreatureClass &clazz) {
+    _attributes.addClassLevels(&clazz, 0);
+    updatePureGoodEvilPowers();
 }
 
 void Creature::damage(
     int amount,
     const std::shared_ptr<Object> &damager) {
+    if (!_dead && amount >= 0) {
+        // Direct damage has no typed packet. Publish a complete observation
+        // here; effect damage has already published one before retaliation.
+        std::array<int, 15> amounts;
+        amounts.fill(-1);
+        if (amount != std::numeric_limits<int>::max()) {
+            amounts.back() = amount;
+        }
+        setLastDamager(damager);
+        setLastDamageAmounts(amounts);
+    }
+    applyHitPointDamage(amount, amount, damager);
+}
+
+void Creature::applyHitPointDamage(
+    int amount,
+    int dealt,
+    const std::shared_ptr<Object> &damager,
+    std::optional<DamageReaction> reaction) {
     if (_dead) {
         return;
     }
@@ -2003,106 +4571,658 @@ void Creature::damage(
     if (amount < 0) {
         // Heal instead of damage.
         int previousHitPoints = _currentHitPoints;
-        // Healing restores real hit points only: up to the maximum plus the
-        // temporary pool, and never lowers the current value.
-        _currentHitPoints = static_cast<int16_t>(std::max(
-            static_cast<int>(_currentHitPoints),
-            std::min(maxHitPoints() + _temporaryHitPoints, _currentHitPoints - amount)));
+        _currentHitPoints = std::min(maxHitPoints(), _currentHitPoints - amount);
         _game.floatingText().addHeal(*this, _currentHitPoints - previousHitPoints);
         return;
     }
 
     bool deathEffect = amount == std::numeric_limits<int>::max();
-    int previousHitPoints = _currentHitPoints;
-    setLastDamager(damager);
-    uint32_t damagerId = getLastDamager();
-    _lastDamageTotal = deathEffect ? previousHitPoints : amount;
+    // Attribution belongs to this application, even when a nested hit has
+    // replaced the public last-damage observation.
+    const uint32_t damagerId = damager ? damager->id() : script::kObjectInvalid;
     if (deathEffect) {
+        consumeTemporaryHitPoints(_temporaryHitPoints);
+        if (_dead) {
+            return; // A removal callback may already have killed us.
+        }
         _currentHitPoints = 0; // special case for Death effect
     } else {
-        int adjustedAmount = applyDamageToHitPoints(amount, _currentHitPoints);
-        if (amount > 0) {
-            _game.floatingText().addDamage(
-                *this, amount, adjustedAmount, damagerId);
+        const int hitPointDamage = consumeTemporaryHitPoints(amount);
+        if (_dead) {
+            return;
         }
+        // The difficulty settings may set a floor of 1 hit point under the
+        // player character; what the floor holds back is not shown as damage
+        // taken.
+        int hitPoints = _currentHitPoints - hitPointDamage;
+        if (difficultyKeepsAtOneHitPoint()) {
+            hitPoints = std::max(hitPoints, std::min(1, _currentHitPoints));
+        }
+        const int remainingDamage = _currentHitPoints - hitPoints;
+        _currentHitPoints = hitPoints;
+        // A min-1-HP creature stops at 1 hit point once temporary hit points
+        // have taken their share; the damage shown is not reduced for it.
+        if (isMinOneHP()) {
+            _currentHitPoints = std::max(_currentHitPoints, 1);
+        }
+        // The controlled creature is shown the damage it dealt, before the
+        // difficulty weighs it. The player is shown the damage that got past
+        // temporary hit points, 0 when they took all of it.
+        _game.floatingText().addDamage(*this, dealt, remainingDamage, damagerId);
     }
 
-    // Taking damage excites the party: battle music (excitedduration.2da
-    // row 1). Area::exciteCombat keeps only party members near an enemy.
-    if (auto module = _game.module(); module && module->area()) {
-        auto &area = *module->area();
-        area.exciteCombat(*this, 1);
-        if (auto attacker = damager ? dyn_cast<Creature>(damager) : nullptr) {
-            area.exciteCombat(*attacker, 1);
-        }
+    // The reaction comes after the vitality change and before the damaged script.
+    if (reaction) {
+        _game.combat().reactToDamage(*this, damager, *reaction);
     }
-
     runDamagedScript();
 
-    if (_immortal || _currentHitPoints > 0) {
-        if (amount > 0 && !deathEffect && damager && dyn_cast<Creature>(damager) && _currentHitPoints > 0) {
-            bark(cosmeticRandomInt(0, 1) == 0 ? SoundSetEntry::PainGrunt1 : SoundSetEntry::PainGrunt2, 20);
-        }
+    if (_immortal || currentHitPoints() > 0) {
         return;
     }
 
-    _dead = true;
-    // Blades retract on death, as in retail, whatever held them lit: combat
-    // stays active until the round ends, and a script override no longer
-    // applies to a corpse.
-    _lightsaberIdlePowerDownPending = false;
-    _lightsaberPowerOverride.reset();
-    setLightsabersPowered(false, true);
-    // Death takes every effect but the equipped, innate and removefxondeath ones.
-    removeEffectsOnDeath(_services.resource.twoDas, *this);
-    // GetLastKiller: recorded with the death, kept after the death script.
-    _lastKiller = damager;
-    if (auto *killer = damager ? dyn_cast<Creature>(damager.get()) : nullptr) {
-        killer->addFuryKill();
+    // A creature's kill is spectacular unless its current attack is ranged.
+    const auto killer = asCreature(damager);
+    (void)applyDeathEffect(damager, killer && !killer->get().isCurrentAttackRanged(), false);
+}
+
+int Creature::getReputationToward(const Creature &target) const {
+    const bool sourceParty = _game.party().isMember(*this);
+    if (&target == this || (sourceParty && _game.party().isMember(target))) {
+        return kMaxReputation;
     }
-    awardKillExperience();
-    _name = _services.resource.strings.getText(kStrRefRemains);
-    // A creature that dies mid-walk would otherwise hold its path slot.
-    clearPath();
-    setMovementType(MovementType::None);
+    return target.getReputationFrom(sourceParty ? Faction::Player : faction());
+}
 
-    debug(str(boost::format("Creature %s is dead") % _tag));
-
-    playSound(SoundSetEntry::Dead);
-    playAnimation(getDieAnimation());
-    runDeathScript();
-    notifyEncounterGone(true);
-
-    // A party member's death is also the module's player-death event.
+int Creature::getReputationFrom(Faction sourceFaction) const {
     if (_game.party().isMember(*this)) {
-        if (auto module = _game.module()) {
-            module->raisePlayerDeath(*this);
+        return _services.game.reputes.getReputation(Faction::Player, sourceFaction);
+    }
+    return _services.game.reputes.getReputation(sourceFaction, faction());
+}
+
+void Creature::joinEncounter(const Encounter &encounter) {
+    _encounterId = encounter.id();
+    _actsAsPC = false;
+}
+
+void Creature::leaveEncounter() {
+    if (auto encounter = _game.getObjectById<Encounter>(_encounterId)) {
+        encounter->removeSpawnedCreature(_challengeRating);
+    }
+    _leftEncounter = true;
+}
+
+// An area of effect whose object is not in the area is placed there anew and
+// the effect takes the new object.
+void Creature::placeCarriedAreasOfEffect(Area &area) {
+    auto self = _game.getObjectById<Creature>(_id);
+    for (auto &effect : _effects) {
+        if (effect.type() != EffectType::AreaOfEffect) {
+            continue;
+        }
+        auto carried = effect.boundObjectParameter(0);
+        if (carried && area.isObjectResident(*carried)) {
+            continue;
+        }
+        auto areaOfEffect = area.spawnAreaOfEffect(effect, _position, objectFacingFromScript(0.0f), self);
+        effect.objectParameters[0] = areaOfEffect->id();
+        effect.objectParameterObjects[0] = std::static_pointer_cast<Object>(areaOfEffect);
+    }
+}
+
+void Creature::setOrientationLock(uint32_t objectId, bool force) {
+    if (!force && (isDead() || isTemporarilyDead())) {
+        return;
+    }
+    if (objectId == script::kObjectInvalid && _orientationLock != script::kObjectInvalid && _orientationLock != _id) {
+        auto target = _game.getObjectById(_orientationLock);
+        if (target && target->type() != ObjectType::Module && target->type() != ObjectType::Area) {
+            turnToward(*target);
+        }
+    }
+    _orientationLock = objectId;
+}
+
+void Creature::dropOrientationLock() {
+    if (isDead() || isTemporarilyDead()) {
+        return;
+    }
+    _orientationLock = script::kObjectInvalid;
+}
+
+void Creature::setIsInConversation(bool isInConversation) {
+    const bool leaving = this->isInConversation() && !isInConversation;
+    Object::setIsInConversation(isInConversation);
+    if (leaving) {
+        setOrientationLock(script::kObjectInvalid);
+    }
+}
+
+// Facings are yaws within (-pi, pi].
+static float wrapFacing(float facing) {
+    facing = std::remainder(facing, glm::two_pi<float>());
+    return facing <= -glm::pi<float>() ? facing + glm::two_pi<float>() : facing;
+}
+
+static float facingToward(const glm::vec3 &from, const glm::vec3 &to) {
+    return -std::atan2(to.x - from.x, to.y - from.y);
+}
+
+void Creature::setFacing(float facing) {
+    _presentationFacing = _desiredFacing = _movementFacing = wrapFacing(facing);
+    Object::setFacing(facing);
+}
+
+glm::quat Creature::presentedOrientation() const {
+    return glm::quat(glm::vec3(0.0f, 0.0f, _presentationFacing));
+}
+
+void Creature::turnTo(float facing) {
+    _orientation = glm::quat(glm::vec3(0.0f, 0.0f, facing));
+    _desiredFacing = _movementFacing = wrapFacing(facing);
+    rotateStep(_desiredFacing);
+}
+
+void Creature::turnToward(const glm::vec3 &point) {
+    if (point == _position) {
+        return;
+    }
+    turnTo(facingToward(_position, point));
+}
+
+void Creature::turnToward(const Object &object) {
+    if (object.id() != _id) {
+        turnToward(object.position());
+    }
+}
+
+void Creature::turnAwayFrom(const Object &object) {
+    if (object.id() == _id || object.position() == _position) {
+        return;
+    }
+    turnTo(facingToward(object.position(), _position));
+}
+
+void Creature::turnAlongStep(const glm::vec2 &step) {
+    if (_movementType != MovementType::None) {
+        rotateStep(_movementFacing);
+    }
+    turnTo(-std::atan2(step.x, step.y));
+}
+
+void Creature::setDesiredFacing(float facing) {
+    _desiredFacing = wrapFacing(facing);
+}
+
+void Creature::setDesiredFacingToward(const glm::vec3 &point) {
+    const glm::vec3 offset {point - _position};
+    if (glm::dot(offset, offset) > 1e-5f) {
+        setDesiredFacing(facingToward(_position, point));
+    }
+}
+
+Creature::AnimationUpdater Creature::animationUpdater() const {
+    auto &party = _game.party();
+    const bool leader = party.getLeader().get() == this;
+    // The leader acts freely with nothing queued or under the player's drive.
+    // In a conversation it is driven only when it neither speaks nor listens;
+    // in TSL not at all. Nor is it driven after an engaged swing.
+    if (leader && !isDriveBlocked() &&
+        !(_game.isTSL() ? _game.isConversationActive() : _game.isConversationSpeakerOrListener(*this))) {
+        return AnimationUpdater::Drive;
+    }
+    if (!leader && party.isMember(*this) && currentSerializedActionId() == kFollowLeaderActionId) {
+        return AnimationUpdater::Follow;
+    }
+    return AnimationUpdater::Default;
+}
+
+int Creature::followSlot() const {
+    auto &party = _game.party();
+    for (int slot = 1; slot < kPartyFollowSlots; ++slot) {
+        if (party.getMember(slot).get() == this) {
+            return slot;
+        }
+    }
+    return -1;
+}
+
+// Each frame the model turns. A following party member turns toward the
+// facing its follow slot keeps. Anyone else standing still turns toward the
+// facing it wants, which a lock points at the locked object, and moving
+// other than by an action toward its movement. The controlled leader acting
+// freely turns only as its facing is set.
+void Creature::updateTurning() {
+    switch (animationUpdater()) {
+    case AnimationUpdater::Drive:
+        return;
+    case AnimationUpdater::Follow: {
+        const int slot = followSlot();
+        if (slot != -1) {
+            const glm::vec3 forward {_game.party().followerFacing(slot)};
+            rotateStep(-std::atan2(forward.x, forward.y));
+        }
+        return;
+    }
+    case AnimationUpdater::Default:
+        break;
+    }
+    if (_movementType != MovementType::None && hasOrdinaryActionsPending()) {
+        return;
+    }
+    if (_orientationLock != script::kObjectInvalid) {
+        if (auto target = _game.getObjectById(_orientationLock)) {
+            setDesiredFacingToward(target->position());
+        }
+    }
+    rotateStep(_movementType == MovementType::None ? _desiredFacing : _movementFacing);
+}
+
+// In combat, with no move ordered, a creature trying to attack or cast at an
+// object it regards as hostile turns its facing at once.
+bool Creature::isHostileCombatTurn() const {
+    if (!_combatState.active) {
+        return false;
+    }
+    if (std::any_of(_actions.nodes.begin(), _actions.nodes.end(),
+                    [](const OrdinaryActionQueue::Node &node) { return node->actionId == kMoveToPointActionId; })) {
+        return false;
+    }
+    auto hostile = [this](const std::shared_ptr<Object> &target) {
+        if (!target) {
+            return false;
+        }
+        if (auto *creature = dyn_cast<Creature>(target.get())) {
+            return isEnemyReputation(getReputationToward(*creature));
+        }
+        return isEnemyReputation(getObjectReputation(*this, *target, _game));
+    };
+    return hostile(_combatState.attemptedAttackTarget.resolve()) || hostile(_combatState.attemptedSpellTarget.resolve());
+}
+
+// One frame's turn of the model toward a facing. A dead creature, or one
+// held by a state, does not turn. In hostile combat the facing itself turns,
+// by up to 900 degrees a millisecond, and the model with it. Otherwise the
+// model turns at 2.2 to 4 radians a second, faster the farther off it is
+// (reaching full speed sooner running), and settles once within a step.
+void Creature::rotateStep(float target) {
+    static constexpr float kCombatTurnSpeed = 900.0f; // degrees per millisecond
+    if (isDead() || isDebilitated()) {
+        return;
+    }
+    target = wrapFacing(target);
+    const float milliseconds = static_cast<float>(_frameMilliseconds);
+    if (isHostileCombatTurn()) {
+        const float cap = kCombatTurnSpeed * milliseconds;
+        const float turn = glm::clamp(glm::degrees(wrapFacing(target - getFacing())), -cap, cap);
+        const float facing = wrapFacing(getFacing() + glm::radians(turn));
+        _orientation = glm::quat(glm::vec3(0.0f, 0.0f, facing));
+        _presentationFacing = _desiredFacing = _movementFacing = facing;
+        updateTransform();
+        return;
+    }
+    const float theta = wrapFacing(target - _presentationFacing);
+    const float dot = std::cos(theta);
+    const float sign = theta >= 0.0f ? 1.0f : -1.0f;
+    // The turn animation compares the yaws as they are, without wrapping.
+    if (dot < 1.0f && std::abs(glm::degrees(_presentationFacing) - glm::degrees(target)) > 15.0f) {
+        playTurnAnimation(sign);
+    }
+    float speed = (1.0f - dot) * 3.0f;
+    if (currentAnimationId() == kRunAnimationId) {
+        speed += speed;
+    }
+    speed = speed <= 0.55f ? 0.55f : std::min(speed, 1.0f);
+    const float step = milliseconds * speed * 4000.0f / 1000000.0f;
+    const float facing = static_cast<double>(dot) >= std::cos(static_cast<double>(step))
+                             ? target
+                             : wrapFacing(_presentationFacing + sign * step);
+    if (facing == _presentationFacing) {
+        return;
+    }
+    _presentationFacing = facing;
+    updateTransform();
+}
+
+// Standing in a pause, ready, listen or talk pose, a creature turning plays
+// a turn to its left or right, cutting a head-turn fidget first. Only models
+// with the character animations turn so from poses other than ready.
+void Creature::playTurnAnimation(float sign) {
+    auto standing = [](int id) {
+        return id == kPauseAnimationId || id == 10030 || (id >= 10038 && id <= 10042) || id == 10154 || id == 10155;
+    };
+    int current = currentAnimationId();
+    const bool headTurn = current == kHeadTurnLeftAnimationId || current == kHeadTurnRightAnimationId;
+    if (!headTurn && current != kReadyAnimationId && !standing(current)) {
+        return;
+    }
+    if (headTurn) {
+        abortFireForgetAnimation();
+        current = currentAnimationId();
+    }
+    if (current != kReadyAnimationId && (!standing(current) || _modelType == ModelType::Creature)) {
+        return;
+    }
+    if (sign < 0.0f) {
+        addFireForgetAnimation("turnright", false, AnimationSource {kTurnRightAnimationId});
+    } else {
+        addFireForgetAnimation("turnleft", false, AnimationSource {kTurnLeftAnimationId});
+    }
+}
+
+void Creature::removeEffectsOnDeath() {
+    const auto &keptTypes = _services.game.combatTables.deathKeptEffectTypes();
+    std::vector<uint64_t> refused;
+    for (;;) {
+        auto found = std::find_if(_effects.begin(), _effects.end(), [&](const EffectInstance &record) {
+            return std::find(refused.begin(), refused.end(), record.applicationOrder) == refused.end() &&
+                   !isEffectPreservedOnDeath(record, keptTypes, _game.isTSL());
+        });
+        if (found == _effects.end()) {
+            break;
+        }
+        const auto id = found->id;
+        const auto order = found->applicationOrder;
+        removeEffectsById(id); // package removal can also remove exempt siblings
+        if (findEffectApplication(order)) {
+            refused.push_back(order);
         }
     }
 }
 
-uint32_t Creature::encounterId() const {
-    if (_encounterId != script::kObjectInvalid) {
-        return _encounterId;
-    }
-    // Loaded from a save: the encounter link travels in ReoneEncounter.
-    auto saved = savedReference("ReoneEncounter");
-    return saved && saved->type() == ObjectType::Encounter ? saved->id() : script::kObjectInvalid;
+void Creature::onDestroyabilityChanged() {
+    if (_destroyable && _dead && !_game.party().isMember(*this) &&
+        _game.party().actualPlayer().get() != this)
+        _game.postObjectDestruction(*this, getLastKiller(), 3.0f);
 }
 
-void Creature::notifyEncounterGone(bool died) {
-    uint32_t encounterObject = encounterId();
-    if (_encounterNotified || encounterObject == script::kObjectInvalid) {
+bool Creature::applyDeathEffect(const std::shared_ptr<Object> &damager, bool spectacular,
+                                bool noFadeAway, std::optional<std::reference_wrapper<const EffectInstance>> operation) {
+    if (_dead || _immortal || plotFlag()) {
+        return false;
+    }
+    if (_minOneHP) {
+        _currentHitPoints = 1;
+        return false;
+    }
+    setOrientationLock(script::kObjectInvalid, true);
+    // The actions, and with them the round's attacks, go before the immunity
+    // test, and only for a creature that can be commanded; the round itself
+    // only ends once the creature is known to die, so an immune one keeps it.
+    if (isCommandable()) {
+        clearAllActions(true);
+        _game.combat().cancelActions(*this);
+    }
+    _game.setLastPartyMemberTempKilled(*this);
+    if (operation && shouldCheckDeathImmunity(operation->get().spellId, operation->get().category())) {
+        auto creator = operation->get().boundCreator();
+        if (hasEffectImmunity(ImmunityType::Death, asCreature(creator))) {
+            addLinkImmunityFeedback(_game, creator, *this, ImmunityType::Death);
+            return false;
+        }
+    }
+    const bool partyDeath = _game.party().isMember(*this);
+    auto *coop = _game.coop();
+    const bool playerDown = partyDeath || (coop && coop->pairedGuestMain().get() == this);
+    // A standalone Death effect is a new observation; HP depletion is not.
+    // Keep a newer nested hit intact while attributing death to this source.
+    if (operation) {
+        std::array<int, 15> amounts;
+        amounts.fill(-1);
+        setLastDamager(damager);
+        setLastDamageAmounts(amounts);
+    }
+    setLastKiller(damager ? damager->id() : script::kObjectInvalid);
+    // K2's third Death parameter suppresses both XP and fade-away. K1 has
+    // no third-parameter XP gate.
+    if (!_game.isTSL() || !noFadeAway) {
+        applyDeathExperience(*this, damager, _name, _game, _services);
+    }
+    // A creature outside the party joins the neutral faction when it dies.
+    if (!playerDown) {
+        setFaction(Faction::Neutral);
+    }
+    // Death ends a running round without its end-of-round script; without
+    // one, the creature's round is only finished.
+    if (_game.combat().ownsRound(*this)) {
+        _game.combat().endRound(*this, 0);
+    } else {
+        finishCombatRound();
+    }
+    _combatState.active = false;
+    _combatState.activationType = CombatActivation::None;
+    setPartyCombatMode(false);
+    _combatState.expiryHeld = false;
+    _combatState.attackTarget.reset();
+    _combatState.roundTarget.reset();
+    _combatState.attackAction = ActionType::QueueEmpty;
+    _combatState.combatFeat = FeatType::Invalid;
+    runDeathScript();
+    // A party member is never dead: it lies downed, at zero vitality.
+    _dead = !playerDown;
+    if (!_deathPose) {
+        _deathPose = isInFallenLoop()       ? DeathPose::Dead3
+                     : randomInt(0, 1) == 1 ? DeathPose::Dead1
+                                            : DeathPose::Dead;
+    }
+    // The dead stop listening, lose every AI capability and put out the
+    // lightsabers in their hands.
+    _listening = false;
+    _effectAIStateMask = kAIStateNone;
+    setLightsabersPowered(false, true);
+    _currentHitPoints = std::min(-11, static_cast<int>(_currentHitPoints));
+    if (!playerDown) {
+        if (!_livingName) {
+            _livingName = _name;
+        }
+        _name = _services.resource.strings.getText(kStrRefRemains);
+    }
+    // The death cry reaches the leader within 30 m of the same area.
+    if (isHeardByLeader()) {
+        playSound(SoundSetEntry::Dead);
+    }
+    // The dead pose leads in from the loop the creature stood in: it stops
+    // first, and no queued clip or stored loop outlasts the death. Dying into
+    // a die clip ends the running one-shot at once; the fall into the third
+    // dead pose waits for it.
+    setMovementType(MovementType::None);
+    const int leftLoopId = _storedLoop ? _storedLoop->source.id : -1;
+    if (_deathPose != DeathPose::Dead3) {
+        _oneShot.reset();
+    }
+    flushFireForgetQueue();
+    _storedLoop.reset();
+    stopOverlayLoop();
+    playDieTransition(leftLoopId);
+    removeEffectsOnDeath();
+    _currentHitPoints = std::min(-11, static_cast<int>(_currentHitPoints));
+    _dead = !playerDown;
+    const auto leader = _game.party().getLeader();
+    if (leader.get() == this) {
+        _game.party().changeToNextLivingMember(true);
+        // The controlled creature's death closes any popup it had open.
+        _game.closeMessagePopup();
+    }
+    // A party member's death asks for its tutorial window while the party has company.
+    if (partyDeath && _game.party().getSize() >= 2) {
+        _game.requestTutorialWindow(kPartyMemberDiedTutorial);
+    }
+    if (partyDeath) {
+        // Losing one companion pauses play only while someone still stands.
+        for (int index = 0; index < _game.party().getSize(); ++index) {
+            const auto member = _game.party().getMember(index);
+            if (member && member->currentHitPoints() > 0) {
+                _game.requestAutoPause(AutoPauseReason::PartyKilled);
+                break;
+            }
+        }
+    }
+    // A fallen party member tells the module, whose player-death script runs;
+    // a spectacular death of a destroyable creature outside the party shows
+    // its visual.
+    if (partyDeath) {
+        _game.queueScriptEvent(*_game.module(), *this, Event(kPlayerDeathEvent));
+    } else if (!playerDown && spectacular && (_destroyable || !_game.isTSL())) {
+        applyEffect(_game.newEffect<VisualEffect>(kSpectacularDeathVisual, false, _services), DurationType::Instant);
+        // A spectacular death leaves the creature's encounter at once.
+        if (isEncounterCreature()) {
+            leaveEncounter();
+        }
+    }
+    // Destroyability is tested when the destruction is delivered. A death
+    // leaves a destruction an earlier death queued pending.
+    if (!playerDown && !noFadeAway) {
+        _game.postObjectDestruction(*this, damager ? damager->id() : script::kObjectInvalid, _destroyObjectDelay);
+    }
+    return true;
+}
+
+void Creature::applyHealingEffect(int amount, const std::shared_ptr<Object> &creator, bool quiet) {
+    if (isDead() || isTemporarilyDead()) {
         return;
     }
-    _encounterNotified = true;
-    if (auto encounter = _game.getObjectById<Encounter>(encounterObject)) {
-        encounter->onSpawnedCreatureGone(died);
+    const int current = currentHitPointsWithoutTemporary();
+    const int maximum = maxHitPoints();
+    const int sum = current + amount;
+    if (sum > maximum) {
+        amount = maximum - current;
     }
+    _game.floatingText().addHeal(*this, amount);
+    // The effect uses the direct HP setter; it is not a damage event.
+    Object::setCurrentHitPoints(currentHitPointsWithoutTemporary() + amount);
+    if (!_game.isTSL() || !quiet) {
+        addHitPointHealingFeedback(_game, creator, *this, amount);
+    }
+    // Heal restarts this live, sorted walk after each temporary Wounding package.
+    for (size_t index = 0; index < _effects.size();) {
+        const auto record = _effects[index];
+        if (record.serializedType > SavedEffectTypes::wounding) {
+            break;
+        }
+        if (record.serializedType == SavedEffectTypes::wounding && record.durationType() == DurationType::Temporary) {
+            if (!removeEffectsById(record.id)) {
+                break; // A reentrant removal may own it already.
+            }
+            index = 0;
+        } else {
+            ++index;
+        }
+    }
+}
+
+bool Creature::applyResurrectionEffect(int hpPercent) {
+    if (!_raiseable) {
+        return false;
+    }
+    // Skip the write when the combined pool is already positive.
+    // Writing that combined value to the ordinary pool would credit temp HP twice.
+    if (currentHitPoints() <= 0) {
+        Object::setCurrentHitPoints(getResurrectionHitPoints(
+            _game.isTSL(), currentHitPoints(), maxHitPoints(), hpPercent));
+    }
+    // The raised choose a new dead pose when they next die. They get up from
+    // the one they lay in as the pause takes over from its loop. A party
+    // member is never dead.
+    _dead = currentHitPoints() <= 0 && !_game.party().isMember(*this);
+    if (currentHitPoints() > 0) {
+        _deathPose.reset();
+    }
+    // A destruction its death queued still comes.
+    clearAllActions(true);
+    _game.combat().cancelActions(*this);
+    finishCombatRound();
+    _combatState.active = false;
+    _combatState.activationType = CombatActivation::None;
+    setPartyCombatMode(false);
+    _combatState.expiryHeld = false;
+    _combatState.attackTarget.reset();
+    _combatState.roundTarget.reset();
+    _combatState.attackAction = ActionType::QueueEmpty;
+    _combatState.combatFeat = FeatType::Invalid;
+    // The raised listen again, take commands and regain their AI capabilities.
+    _listening = true;
+    _effectAIStateMask = kAIStateUnrestricted;
+    setCommandable(true);
+    resumeStateDrivenAnimation();
+    if (!_dead && _livingName) {
+        _name = *_livingName;
+        _livingName.reset();
+    }
+    removeResurrectionEffects(_effects, [this](EffectId id) { removeEffectsById(id); });
+    _animDirty = true;
+    return true;
+}
+
+// The party always runs at the top priority; combat raises the lower
+// priorities to 2, and leaving combat drops 2 to 1.
+void Creature::updateAILevel() {
+    if (_isPC || isPartyMember()) {
+        _aiLevel = 4;
+    } else if (_combatState.active && _aiLevel <= 1) {
+        _aiLevel = 2;
+    } else if (!_combatState.active && _aiLevel == 2) {
+        _aiLevel = 1;
+    }
+}
+
+void Creature::setScriptAILevel(int level) {
+    _savedAILevel = _aiLevel;
+    _aiLevel = level >= 0 && level <= 4 ? level : 3;
+}
+
+void Creature::resetScriptAILevel() {
+    if (_savedAILevel >= 0 && _savedAILevel <= 4) {
+        _aiLevel = _savedAILevel;
+    }
+}
+
+bool Creature::throttlesPerceptionPass() {
+    if (_aiLevel != 0) {
+        return false;
+    }
+    if (_perceptionThrottle++ <= 148) {
+        return true;
+    }
+    _perceptionThrottle = randomInt(0, 49);
+    return false;
 }
 
 void Creature::updateCombat(float dt) {
-    _combatState.deactivationTimer.update(dt);
+    updateAILevel();
+    if (_combatState.active) {
+        // The expiry test precedes subtraction. A timer exhausted by this
+        // update leaves combat on the next update unless activation refreshes it.
+        if (_combatState.expiryTimer.elapsed()) {
+            setCombatState(false, _combatState.activationType);
+        } else if (!_combatState.expiryHeld) {
+            _combatState.expiryTimer.update(dt);
+        }
+    }
+    // A directly engaged combatant cannot stay hidden.
+    if (_combatState.active && _combatState.activationType == CombatActivation::Direct) {
+        setStealthMode(false);
+    }
+    // TSL combat decisions use a separate ScriptEndRound counter. Activation,
+    // expiry holds, and individual round completion do not reset it.
+    if (_game.isTSL() && _combatState.active) {
+        if (_combatState.decisionScriptTime <= 0.0f) {
+            if (!isDead()) {
+                runEndRoundScript();
+            }
+            // The next is due an interval after this one was; after two
+            // intervals or more it counts from now.
+            _combatState.decisionScriptTime =
+                _combatState.decisionScriptTime > -kEndRoundScriptInterval
+                    ? _combatState.decisionScriptTime + kEndRoundScriptInterval
+                    : kEndRoundScriptInterval;
+        }
+        _combatState.decisionScriptTime -= dt;
+    }
+    // In TSL a living creature in combat state keeps its hand items lit.
+    if (_game.isTSL() && _combatState.active && currentHitPoints() > 0) {
+        setLightsabersPowered(true, true);
+    }
     _lightsaberIdlePowerDownTimer.update(dt);
     if (_lightsaberIdlePowerDownPending &&
         !_combatState.active &&
@@ -2110,64 +5230,93 @@ void Creature::updateCombat(float dt) {
         _lightsaberIdlePowerDownPending = false;
         setLightsabersPowered(false, true);
     }
-    if (_combatState.shouldDeactivate && _combatState.deactivationTimer.elapsed()) {
-        _combatState.active = false;
-        _combatState.shouldDeactivate = false;
-        _combatState.debilitated = false;
-        _combatState.attackTarget.reset();
-        _combatState.attemptedAttackTarget.reset();
-        _combatState.attemptedSpellTarget.reset();
-        _combatState.attackAction = ActionType::QueueEmpty;
-        _combatState.combatFeat = FeatType::Invalid;
-        _lastHostileTarget.reset();
-        _lastAttackAction = ActionType::QueueEmpty;
-        _lastCombatFeat = FeatType::Invalid;
-        _lastForcePower = -1;
-        _lastForcePowerSuccess = false;
-        setLastHostileActor(script::kObjectInvalid);
+}
 
-        _animDirty = true;
-        setLightsabersPowered(false, true);
+void Creature::clearAllActions(bool force, bool evenUncommandable) {
+    if (!isCommandable() && !evenUncommandable) {
+        return;
+    }
+    Object::clearAllActions(force, true);
+    _followingLeader = false;
+    _game.combat().discardSwingHits(*this);
+    setMovementType(MovementType::None);
+    // Co-op fork: the cleared walk's path goes with it, and its pathfinder
+    // slot is released; navigateTo would otherwise carry the next walk on
+    // along it, the old way, before planning its own.
+    if (_path && _game.module() && _game.module()->area()) {
+        clearPath();
+    }
+    _useWalk.reset();
+    _attemptedMovementTarget.reset();
+    resetBlockingCreature();
+    // Clearing the actions also ends a push or leap carrying the creature.
+    endForcedMove();
+    releaseOrphanedPath();
+}
+
+void Creature::clearOrdersUnlessBusy() {
+    if (queueState(_actions) <= kLastFreeQueueState) {
+        clearAllActions(true);
     }
 }
 
-void Creature::clearAllActions(bool force) {
-    Object::clearAllActions(force);
-    _followingLeader = false;
+void Creature::teardownActions() {
+    Object::teardownActions();
     setMovementType(MovementType::None);
-    // The area's path pool is fixed-size; a path abandoned here would never
-    // be released and would eventually starve every creature of paths.
-    clearPath();
+    _useWalk.reset();
 }
 
 void Creature::playAnimation(AnimationType type, AnimationProperties properties) {
-    // If animation is looping by type and duration is -1.0, set flags accordingly
-    bool looping = isAnimationLooping(type) && properties.duration == -1.0f;
-    if (looping) {
+    playAnimation(type, std::move(properties), AnimationSource());
+}
+
+void Creature::playAnimation(AnimationType type, AnimationProperties properties, AnimationSource source) {
+    if (isAnimationLooping(type)) {
         properties.flags |= AnimationFlags::loop;
     }
 
     std::string animName(getAnimationName(type));
-    if (animName.empty())
-        return;
-
-    playAnimation(animName, std::move(properties));
-}
-
-void Creature::playAnimation(const std::string &name, AnimationProperties properties) {
-    // A knocked-down or held creature keeps its pose: no combat reactions or
-    // other clips over it. Dying still plays.
-    if (!_dead && isHeldInPose()) {
+    if (animName.empty()) {
         return;
     }
+
+    playAnimation(animName, std::move(properties), source);
+}
+
+void Creature::playAnimation(const std::string &name, AnimationProperties properties, AnimationSource source) {
+    // A world-space animation of an animated cutscene holds the creature.
+    if (holdsCutsceneAnimation()) {
+        return;
+    }
+    // A creature's clip plays on its head along with its body: a looping
+    // pose, a scripted loop and a conversation's cut clip alike.
+    properties.flags |= AnimationFlags::propagate;
+    bool fireForget = !(properties.flags & AnimationFlags::loop);
+    // A clip the model lacks shows nothing and leaves the current one running.
     auto model = std::static_pointer_cast<ModelSceneNode>(_sceneNode);
-    auto animation = model ? model->model().getAnimation(name) : nullptr;
-    if (animation) {
-        playAnimation(animation, std::move(properties));
-    } else if (model) {
-        // Unknown clip: only the scene node's missing-animation report runs,
-        // so a pending state refresh and the current pose stay intact.
-        model->playAnimation(name, nullptr, properties);
+    if (model && !model->model().getAnimation(name)) {
+        return;
+    }
+    // The talk and listen loops go over the loop beneath them, as layers.
+    if (!fireForget && playsAsOverlay(source.id, _game.isTSL())) {
+        playOverlayLoop(name, std::move(properties), source);
+        return;
+    }
+
+    const bool started = doPlayAnimation(fireForget, [&]() {
+        if (!fireForget && !storeLoop(name, properties, false, source)) {
+            return;
+        }
+        if (model) {
+            model->playAnimation(name, nullptr, properties);
+            presentEquippedItems(name);
+        }
+        setAnimationSource(source);
+    });
+    // A loop chosen while a state-driven refresh is pending is the pose: the
+    // refresh must not put the idle back over it.
+    if (started && !fireForget) {
+        _animDirty = false;
     }
 }
 
@@ -2177,44 +5326,83 @@ bool Creature::doPlayAnimation(bool fireForget, const std::function<void()> &cal
     }
 
     callback();
+    markAnimationChosen();
 
-    // An accepted explicit request owns the channel until a later state
-    // change or its own fire-and-forget completion. Do not let an older
-    // pending idle refresh (or an older clip's completion) replace it.
-    _animDirty = false;
-    _animFireForget = fireForget;
+    if (fireForget) {
+        // A clip played directly takes the place of a queued one-shot, and
+        // of the talk or listen loop.
+        stopOverlayLoop();
+        _oneShot.reset();
+        _animFireForget = true;
+    } else {
+        // A new loop replaces the injured pause.
+        _injuredPause = false;
+        _injuredIdle = false;
+    }
     return true;
 }
 
 bool Creature::playAnimation(const std::shared_ptr<Animation> &anim, AnimationProperties properties) {
-    if (!anim) {
-        return false;
-    }
-    if (!_dead && isHeldInPose()) {
+    // A world-space animation of an animated cutscene holds the creature.
+    if (holdsCutsceneAnimation()) {
         return false;
     }
     bool fireForget = !(properties.flags & AnimationFlags::loop);
 
     return doPlayAnimation(fireForget, [&]() {
+        if (!fireForget && !storeLoop(anim->name(), properties, false, AnimationSource())) {
+            return;
+        }
         auto model = std::static_pointer_cast<ModelSceneNode>(_sceneNode);
         if (model) {
             model->playAnimation(*anim, nullptr, properties);
+            presentEquippedItems(anim->name());
         }
+        setAnimationSource(AnimationSource());
     });
 }
 
-bool Creature::playExternalAnimation(const std::shared_ptr<Animation> &anim, AnimationProperties properties) {
-    properties.flags |= AnimationFlags::retargetRoot;
-    bool started = doPlayAnimation(false, [&]() {
+// A loop the conversation gives becomes the loop, and waits for a running
+// one-shot. A one-shot first makes the pause the loop, ends the running
+// one-shot, empties the queue and starts at once; when it ends the creature
+// returns to the loop.
+bool Creature::playExternalAnimation(const std::shared_ptr<Animation> &anim, AnimationProperties properties,
+                                     AnimationSource source) {
+    // A world-space animation of an animated cutscene holds the creature.
+    if (holdsCutsceneAnimation()) {
+        return false;
+    }
+    const bool fireForget = !(properties.flags & AnimationFlags::loop);
+    if (fireForget) {
+        showDialogPause();
+        abortFireForgetAnimation();
+        flushFireForgetQueue();
+    }
+    // The clip plays on the creature's head too, as any of its clips does.
+    properties.flags |= AnimationFlags::external | AnimationFlags::propagate;
+    bool started = doPlayAnimation(fireForget, [&]() {
+        if (!fireForget && !storeLoop(anim->name(), properties, false, source, anim)) {
+            return;
+        }
         auto model = std::static_pointer_cast<ModelSceneNode>(_sceneNode);
         if (model) {
+            // The one-shot played again starts over. The ended one is still
+            // the model's clip when no pause went on in its place (the stored
+            // loop is state-driven, or the pause names no clip the model has),
+            // and the model would keep a clip it already runs going on.
+            const auto base = model->baseAnimationChannel();
+            if (fireForget && base && boost::iequals(base->get().anim->name(), anim->name())) {
+                model->removeAnimation(anim->name());
+            }
             model->playAnimation(*anim, nullptr, properties);
+            presentEquippedItems(anim->name());
         }
+        // A clip the conversation owns counts as a dialog animation.
+        setAnimationSource(source);
     });
     if (started) {
-        // Dialogue owns the external clip until it explicitly releases the
-        // participant. A pending state-driven refresh must not install an idle
-        // or locomotion channel before the first stunt render update.
+        // A pending state-driven refresh must not install an idle or
+        // locomotion channel over the clip before its first render update.
         _animDirty = false;
     }
     return started;
@@ -2225,6 +5413,14 @@ void Creature::playOverlayAnimation(AnimationType type) {
     if (animName.empty()) {
         return;
     }
+    playOverlayAnimation(animName);
+}
+
+void Creature::playOverlayAnimation(const std::string &clip) {
+    // A world-space animation of an animated cutscene holds the creature.
+    if (holdsCutsceneAnimation()) {
+        return;
+    }
     auto model = std::static_pointer_cast<ModelSceneNode>(_sceneNode);
     if (!model) {
         return;
@@ -2233,9 +5429,10 @@ void Creature::playOverlayAnimation(AnimationType type) {
     // anything while the creature is moving, which is the one case an overlay
     // exists to cover. _animFireForget is left alone too, so
     // updateModelAnimation goes on driving locomotion underneath the layer,
-    // and the layer erases itself once it has finished.
+    // later poses and locomotion replace only what lies beneath it, and the
+    // layer erases itself once it has finished.
     model->playAnimation(
-        animName,
+        clip,
         nullptr,
         AnimationProperties::fromFlags(
             AnimationFlags::overlay |
@@ -2244,17 +5441,457 @@ void Creature::playOverlayAnimation(AnimationType type) {
             AnimationFlags::propagate));
 }
 
+// Any clip replaces what the creature was last given.
+void Creature::markAnimationChosen() {
+    _damageFlinchHeld = false;
+    _castAnimation.reset();
+}
+
+// The one-shot waits in the fire-and-forget queue, lasting its length at the
+// speed given. The one-shot already shown is not queued again, and the
+// animations that play as overlays go over the loop.
+void Creature::playFireForgetAnimation(const std::string &clip, AnimationSource source, float speed) {
+    if (source.id >= 0 && source.id == currentAnimationId()) {
+        return;
+    }
+    addFireForgetAnimation(clip, playsAsOverlay(source.id, _game.isTSL()), source, speed);
+}
+
+// A dialog loop plays at once. A dialog one-shot makes the pause the loop
+// first, then waits in the fire-and-forget queue.
+void Creature::playDialogAnimation(const std::string &clip, bool looping, AnimationSource source) {
+    if (clip.empty()) {
+        return;
+    }
+    if (looping) {
+        playAnimation(clip, AnimationProperties::fromFlags(AnimationFlags::loop), source);
+        return;
+    }
+    showDialogPause();
+    addFireForgetAnimation(clip, playsAsOverlay(source.id, _game.isTSL()), source);
+}
+
+// The pause becomes the loop, unless it shows already.
+void Creature::showDialogPause() {
+    if (currentAnimationId() != kPauseAnimationId) {
+        playScriptAnimation(getScriptAnimation(kPauseAnimationId), 1.0f);
+    }
+}
+
+// While play is paused the draw waits. While the player drives the leader the
+// draw plays as a layer over the movement, and waits on; otherwise it is
+// queued for a second and a half at its natural speed.
+void Creature::playWeaponDraw() {
+    // A model without the draw clip draws nothing.
+    const std::string clip = getAnimationName(CombatAnimation::Draw, getWieldType(), 1);
+    auto model = std::static_pointer_cast<ModelSceneNode>(_sceneNode);
+    if (!model || clip.empty() || !model->model().getAnimation(clip)) {
+        return;
+    }
+    if (_game.isPaused()) {
+        _weaponDrawPending = true;
+        return;
+    }
+    if (_game.module()->isPlayerMoving()) {
+        playOverlayAnimation(getWeaponDrawOverlayAnimation());
+        return;
+    }
+    addFireForgetAnimation(clip, kWeaponDrawMilliseconds, 1.0f, false, AnimationSource {kWeaponDrawAnimationId});
+    _weaponDrawPending = false;
+}
+
+// The flourish is the draw of the weapon classes that have one, played as a
+// layer while the player drives the leader.
+void Creature::playWeaponFlourish() {
+    if (_game.module()->isPlayerMoving()) {
+        playOverlayAnimation(getWeaponDrawOverlayAnimation());
+        return;
+    }
+    std::string clip;
+    switch (getWieldType()) {
+    case CreatureWieldType::SingleSword:
+    case CreatureWieldType::DoubleBladedSword:
+    case CreatureWieldType::DualSwords:
+        clip = getAnimationName(CombatAnimation::Draw, getWieldType(), 1);
+        break;
+    case CreatureWieldType::BlasterPistol:
+    case CreatureWieldType::DualPistols:
+    case CreatureWieldType::BlasterRifle:
+    case CreatureWieldType::HeavyWeapon:
+        if (_game.isTSL()) {
+            clip = getAnimationName(CombatAnimation::Draw, getWieldType(), 1);
+        }
+        break;
+    default:
+        break;
+    }
+    // A weapon class without a flourish, or a model without its clip, holds
+    // the queue for as long and shows nothing.
+    addFireForgetAnimation(clip, kWeaponDrawMilliseconds, 1.0f, false, AnimationSource {kWeaponFlourishAnimationId});
+}
+
+bool Creature::isFlourishing() const {
+    if (_oneShot && _oneShot->id == kWeaponFlourishAnimationId) {
+        return true;
+    }
+    const bool queued = std::any_of(_fireForgetQueue.begin(), _fireForgetQueue.end(), [](const FireForgetEntry &entry) {
+        return entry.source.id == kWeaponFlourishAnimationId;
+    });
+    if (queued) {
+        return true;
+    }
+    auto model = std::static_pointer_cast<ModelSceneNode>(_sceneNode);
+    const std::string layer = getWeaponDrawOverlayAnimation();
+    return model && !layer.empty() && model->isAnimationPlaying(layer);
+}
+
+// A living creature that can flourish powers its lightsabers and enters combat
+// state; alive or dead, the flourish then plays. In TSL a flourish waits for
+// the weapon-switch cooldown and starts it, the player's is refused in
+// restricted areas, and stun batons and empty hands do not flourish; in KotOR
+// only the melee weapon classes flourish. The player's flourishes run one at a
+// time: a press while one plays or waits shows no other. A script's flourish
+// always queues.
+void Creature::flourishWeapons(bool playerCommand) {
+    const bool tsl = _game.isTSL();
+    if (tsl && isSwitchWeaponsCoolingDown()) {
+        return;
+    }
+    if (!_dead && !isTemporarilyDead()) {
+        if (tsl && playerCommand && _game.module()->area()->playerRestrictMode()) {
+            return;
+        }
+        switch (getWieldType()) {
+        case CreatureWieldType::StunBaton:
+        case CreatureWieldType::HandToHand:
+        case CreatureWieldType::HandToHandComplex:
+            return;
+        case CreatureWieldType::SingleSword:
+        case CreatureWieldType::DoubleBladedSword:
+        case CreatureWieldType::DualSwords:
+            break;
+        default:
+            if (!tsl) {
+                return;
+            }
+            break;
+        }
+        setLightsabersPowered(true, true);
+        setCombatState(true, CombatActivation::Indirect, false);
+    }
+    if (!playerCommand || !isFlourishing()) {
+        playWeaponFlourish();
+    }
+    if (tsl) {
+        startSwitchWeaponsCooldown();
+    }
+}
+
+// The melee weapon classes, and in TSL the ranged ones, draw as a layer.
+std::string Creature::getWeaponDrawOverlayAnimation() const {
+    if (_modelType == ModelType::Creature) {
+        return "";
+    }
+    const CreatureWieldType wield = getWieldType();
+    switch (wield) {
+    case CreatureWieldType::SingleSword:
+    case CreatureWieldType::DoubleBladedSword:
+    case CreatureWieldType::DualSwords:
+        return formatCombatAnimation("g%df%d", wield, 1);
+    case CreatureWieldType::BlasterPistol:
+    case CreatureWieldType::DualPistols:
+    case CreatureWieldType::BlasterRifle:
+    case CreatureWieldType::HeavyWeapon:
+        return _game.isTSL() ? formatCombatAnimation("g%df%d", wield, 1) : "";
+    default:
+        return "";
+    }
+}
+
+bool Creature::isPlayingOneShotAnimation() const {
+    if (_oneShot) {
+        return true;
+    }
+    // A clip played directly runs on the model it was played on.
+    if (!_animFireForget) {
+        return false;
+    }
+    auto model = std::static_pointer_cast<ModelSceneNode>(_sceneNode);
+    const auto base = model->baseAnimationChannel();
+    return base && !base->get().finished;
+}
+
 void Creature::resumeStateDrivenAnimation() {
+    // A world-space animation of an animated cutscene holds the creature.
+    if (holdsCutsceneAnimation()) {
+        return;
+    }
+    _oneShot.reset();
     _animFireForget = false;
     _animDirty = true;
     updateModelAnimation();
 }
 
-void Creature::playAnimation(CombatAnimation anim, CreatureWieldType wield, int variant) {
-    std::string animName(getAnimationName(anim, wield, variant));
-    if (!animName.empty()) {
-        playAnimation(animName, AnimationProperties::fromFlags(AnimationFlags::blend));
+bool Creature::isInjured() const {
+    return !_disableInjuredAnim &&
+           static_cast<float>(currentHitPoints()) / static_cast<float>(maxHitPoints()) < 0.2f;
+}
+
+// Combat state always shows the ready loop, and the leader looking around in
+// free-look never shows the injured pause. A running one-shot finishes first.
+void Creature::showPauseReadyAnimation(bool pauseEnd) {
+    _castAnimation.reset();
+    _injuredPause = pauseEnd && !_combatState.active && isInjured() && !isFreeLookLeader(_game, *this);
+    refreshPauseAnimation();
+}
+
+void Creature::showReadyAnimation() {
+    _castAnimation.reset();
+    _injuredPause = false;
+    playAnimation(AnimationType::LoopingReady, AnimationProperties(), AnimationSource {kReadyAnimationId});
+}
+
+// The pause or ready pose takes the talk or listen loop away.
+void Creature::refreshPauseAnimation() {
+    stopOverlayLoop();
+    _injuredIdle = false;
+    _damageFlinchHeld = false;
+    _animDirty = true;
+    updateModelAnimation();
+}
+
+// A module transition saves and spawns the party again, which regenerates
+// each Force shield's protection: its pool is full again. The party keeps its
+// live effects here, so only the pool, the generated state that differs, is
+// rebuilt.
+void Creature::refillForceShieldPools() {
+    if (std::none_of(_effects.begin(), _effects.end(),
+                     [](const EffectInstance &record) { return record.serializedType == SavedEffectTypes::forceShield; }))
+        return;
+    const auto &tables = _services.game.combatTables;
+    for (const auto &root : _effects) {
+        if (root.serializedType != SavedEffectTypes::forceShield) {
+            continue;
+        }
+        const auto shield = forceShieldDefinition(tables.forceShield(root.integerParameter(0)), _appearance);
+        for (auto &child : _effects) {
+            if (child.id == root.id && child.serializedType == SavedEffectTypes::damageResistance && child.skipOnLoad) {
+                child.setIntegerParameter(2, shield.amount);
+            }
+        }
     }
+}
+
+void Creature::holdCastAnimation(std::string loop) {
+    // An unchanged cast animation is not sent again.
+    if (_castAnimation == loop) {
+        return;
+    }
+    // It replaces the pose the creature was given, and a loop the idle.
+    _injuredPause = false;
+    _damageFlinchHeld = false;
+    if (!loop.empty()) {
+        _injuredIdle = false;
+    }
+    _castAnimation = std::move(loop);
+    _animDirty = true;
+    updateModelAnimation();
+}
+
+void Creature::releaseCastAnimation() {
+    if (!_castAnimation) {
+        return;
+    }
+    _castAnimation.reset();
+    _animDirty = true;
+}
+
+// Every flinch row plays as a layer; a clip the model lacks shows nothing.
+// Hands with no flinch row take the pose again each time, unless it still
+// shows. The flinch replaces what the creature was last given.
+void Creature::playDamageFlinch() {
+    // A world-space animation of an animated cutscene holds the creature.
+    if (holdsCutsceneAnimation()) {
+        return;
+    }
+    const std::string name = getDamageFlinchAnimation();
+    if (name.empty()) {
+        if (!showsDamageFlinchPose()) {
+            holdDamageFlinchPose();
+        }
+    } else {
+        if (_damageFlinchHeld) {
+            return;
+        }
+        addFireForgetAnimation(name, true);
+    }
+    _castAnimation.reset();
+    _damageFlinchHeld = true;
+}
+
+// The flinch pose shows the pause clip at once, cutting the running one-shot,
+// and neither loops nor runs out: the queue waits behind it, and it holds
+// until another animation is chosen. The loop to return to and the queue stay.
+// The time left of a cut queued one-shot stays too, without counting down, and
+// a new loop then waits for the pose to be ended otherwise.
+void Creature::holdDamageFlinchPose() {
+    // A world-space animation of an animated cutscene holds the creature.
+    if (holdsCutsceneAnimation()) {
+        return;
+    }
+    static const std::string kPoseClip("pause1");
+    auto model = std::static_pointer_cast<ModelSceneNode>(_sceneNode);
+    if (!model || !model->model().getAnimation(kPoseClip)) {
+        return;
+    }
+    if (_oneShot) {
+        _oneShot = RunningOneShot {kPoseClip, kDamageFlinchAnimationId, false, false, _oneShot->remainingMilliseconds};
+    }
+    _animFireForget = false;
+    model->playAnimation(kPoseClip, nullptr,
+                         AnimationProperties::fromFlags(AnimationFlags::loopBlend | AnimationFlags::propagate));
+    presentEquippedItems(kPoseClip);
+    setAnimationSource(AnimationSource {kDamageFlinchAnimationId});
+}
+
+bool Creature::showsDamageFlinchPose() const {
+    return _animationSource.id == kDamageFlinchAnimationId;
+}
+
+bool Creature::showsPauseReadyAnimation() const {
+    return _movementType == MovementType::None && !liesDead() && !_injuredPause && !_damageFlinchHeld && !_castAnimation &&
+           !isPlayingOneShotAnimation() &&
+           getActiveAnimationName() == getPauseAnimation(_injuredIdle && !isFreeLookLeader(_game, *this));
+}
+
+// The ready loop follows the creature's state. Any other animation ID shows
+// the animations.2da row it names on the creature's kind of model, the rows
+// below 10000 directly, or else its cut clip; a row that is not
+// fire-and-forget plays as a loop. An ID with neither shows the pause row,
+// except 10098, which shows nothing.
+Creature::ScriptAnimation Creature::getScriptAnimation(int id) const {
+    ScriptAnimation result;
+    const bool characterModel = _modelType != ModelType::Creature;
+    if (id == kReadyAnimationId || id == kSecondReadyAnimationId) {
+        result.clip = getAnimationName(AnimationType::LoopingReady);
+        result.loop = true;
+    } else {
+        const int row = id < kPauseAnimationId ? id : scriptAnimationRow(id, characterModel, getWieldType());
+        if (row >= 0) {
+            result.clip = _services.game.animations.getNameById(static_cast<uint32_t>(row));
+        }
+        // An ID whose row names no clip may name a cut clip; one that names
+        // neither shows the pause, except 10098.
+        if (result.clip.empty()) {
+            result.clip = cutClipName(id);
+        }
+        if (result.clip.empty() && id != kNoPauseFallbackAnimationId) {
+            result.clip = _services.game.animations.getNameById(
+                static_cast<uint32_t>(scriptAnimationRow(kPauseAnimationId, characterModel, getWieldType())));
+        }
+        result.loop = !isFireForgetCutClip(id) &&
+                      (row < 0 || !_services.game.animations.isFireForgetById(static_cast<uint32_t>(row)));
+    }
+    if (id >= 0) {
+        result.source = AnimationSource {id, _services.game.animations.isDialogAnimation(id)};
+    }
+    auto model = std::static_pointer_cast<ModelSceneNode>(_sceneNode);
+    auto anim = model && !result.clip.empty() ? model->model().getAnimation(result.clip) : nullptr;
+    if (anim) {
+        result.length = anim->length();
+    }
+    return result;
+}
+
+// A loop plays at once; a one-shot waits in the fire-and-forget queue.
+std::optional<int> Creature::heldScriptLoop() const {
+    // A loop the creature's state shows - an effect's sleep, the stance of a
+    // fight - follows that state and comes back with it; only a loop asked
+    // for is held. It is held from the moment it is asked for: while the clip
+    // leading into it plays, the clip shown is not yet it.
+    if (!_storedLoop || _storedLoop->stateDriven) {
+        return std::nullopt;
+    }
+    const AnimationSource &source = _storedLoop->source;
+    const int id = source.id;
+    if (id < 0 || id == kPauseAnimationId || source.dialog ||
+        _movementType != MovementType::None) {
+        return std::nullopt;
+    }
+    const auto animation = getScriptAnimation(id);
+    if (animation.clip.empty() || !animation.loop) {
+        return std::nullopt;
+    }
+    return id;
+}
+
+void Creature::resumeSavedScriptLoop() {
+    if (!_savedScriptLoop) {
+        return;
+    }
+    const auto animation = getScriptAnimation(*_savedScriptLoop);
+    _savedScriptLoop.reset();
+    // Only a loop is held; a one-shot has played out.
+    if (animation.loop) {
+        playScriptAnimation(animation, 1.0f);
+    }
+}
+
+void Creature::playScriptAnimation(const ScriptAnimation &animation, float speed) {
+    if (animation.clip.empty()) {
+        return;
+    }
+    if (!animation.loop) {
+        markAnimationChosen();
+        playFireForgetAnimation(animation.clip, animation.source, speed);
+        return;
+    }
+    AnimationProperties properties;
+    properties.speed = speed;
+    properties.flags |= AnimationFlags::loop;
+    auto source = animation.source;
+    source.speed = speed;
+    playAnimation(animation.clip, std::move(properties), source);
+}
+
+// A creature idling in its plain pause glances or fidgets now and then: first
+// after one to two and a half minutes, then every fifteen to thirty seconds.
+// The time goes on while a conversation is under way, but no fidget starts.
+// Models with the creature animations have fewer fidgets.
+void Creature::updateFidget() {
+    if (!_sceneNode) {
+        return;
+    }
+    if (currentAnimationId() != kPauseAnimationId) {
+        _fidgetTime = 0;
+        return;
+    }
+    _fidgetTime += _frameMilliseconds;
+    if (_fidgetTime < _fidgetDelay || _game.isDialogUnderWay()) {
+        return;
+    }
+    struct Fidget {
+        const char *clip;
+        int id;
+    };
+    static const std::array<Fidget, 7> kCharacterFidgets {{{"hturnl", kHeadTurnLeftAnimationId},
+                                                           {"hturnr", kHeadTurnRightAnimationId},
+                                                           {"pausesh", kPauseScratchHeadAnimationId},
+                                                           {"pausebrd", kPauseBoredAnimationId},
+                                                           {"pause2", kFidgetPauseAnimationId},
+                                                           {"pause2", kFidgetPauseAnimationId},
+                                                           {"pause2", kFidgetPauseAnimationId}}};
+    static const std::array<Fidget, 5> kCreatureFidgets {{{"chturnl", kHeadTurnLeftAnimationId},
+                                                          {"chturnr", kHeadTurnRightAnimationId},
+                                                          {"cpause2", kFidgetPauseAnimationId},
+                                                          {"cpause2", kFidgetPauseAnimationId},
+                                                          {"cpause2", kFidgetPauseAnimationId}}};
+    const Fidget &fidget = _modelType == ModelType::Creature
+                               ? kCreatureFidgets[randomInt(0, static_cast<int>(kCreatureFidgets.size()) - 1)]
+                               : kCharacterFidgets[randomInt(0, static_cast<int>(kCharacterFidgets.size()) - 1)];
+    addFireForgetAnimation(fidget.clip, false, AnimationSource {fidget.id});
+    _fidgetTime = 0;
+    _fidgetDelay = 15000 + 5000 * randomInt(0, 3);
 }
 
 bool Creature::equip(const std::string &resRef) {
@@ -2281,16 +5918,153 @@ bool Creature::equip(const std::string &resRef) {
     return equipped;
 }
 
-void Creature::updateDisguise() {
-    int disguiseAppearance = -1;
-    // A Disguise effect (the last applied) wins over a disguise item.
-    forEachLiveEffect<DisguiseEffect>(effects(), [&](const DisguiseEffect &effect) {
-        disguiseAppearance = effect.appearance();
-    });
-    for (auto &[slot, item] : _equipment) {
-        if (disguiseAppearance >= 0) {
-            break;
+// The creaturespeed.2da rows of a creature that cannot move and of one that
+// moves as its appearance does.
+static constexpr int kImmobileMovementRate = 1;
+static constexpr int kDefaultMovementRate = 7;
+// Every AI state but moving.
+static constexpr int kImmobileAIStateMask = Creature::kAIStateUnrestricted & Creature::kAIStateMaskRooted;
+
+void Creature::setMovementRate(int row) {
+    if (row == kDefaultMovementRate) {
+        row = _services.game.creatureSpeeds.find(_appearanceMoveRate);
+    }
+    _walkRate = row;
+    const auto &speed = _services.game.creatureSpeeds.get(row);
+    _walkSpeed = speed.walkRate;
+    _runSpeed = speed.runRate;
+    if (row == kImmobileMovementRate) {
+        _effectAIStateMask = kImmobileAIStateMask;
+    }
+}
+
+void Creature::applyDisguiseAppearance(int appearance, bool place) {
+    if (_disguised) {
+        return;
+    }
+    _appearanceBeforeDisguise = _appearance;
+    _appearance = appearance;
+    _disguised = true;
+    loadAppearanceProperties();
+    setMovementRate(kDefaultMovementRate);
+    if (_sceneNode) {
+        updateModel();
+    }
+    if (place) {
+        standWhereAppearanceFits();
+    }
+}
+
+void Creature::removeDisguiseAppearance() {
+    if (!_disguised) {
+        return;
+    }
+    _appearance = _appearanceBeforeDisguise;
+    loadAppearanceProperties();
+    setMovementRate(kDefaultMovementRate);
+    if (_sceneNode) {
+        updateModel();
+    }
+    _disguised = false;
+    standWhereAppearanceFits();
+}
+
+// Handmaiden wears her own looks: one in her clothing, a darker one in it once
+// she has turned to the dark side, and in any other armour the appearance
+// whose models fit the player's armour.
+static constexpr char kHandmaidenTag[] = "handmaiden";
+static constexpr int kHandmaidenClothingVariation = 1;
+static constexpr int kHandmaidenAppearance = 454;
+static constexpr int kHandmaidenDarkAppearance = 669;
+static constexpr int kHandmaidenArmouredAppearance = 638;
+// Body variations past L use the L models.
+static constexpr int kLastArmourModelVariation = 11;
+
+// The body variation a worn body item gives, 0 for the first (A); an item
+// with none gives the first.
+static int wornBodyVariation(const Item &item) {
+    return std::max(item.bodyVariation(), 1) - 1;
+}
+
+void Creature::noteBodyLook(int slot, const Item &item) {
+    if (slot == InventorySlots::body && item.isBodyModel()) {
+        _shownTextureVariation = item.textureVariation();
+    }
+}
+
+// A body item of the body model type is drawn with its own look; any other
+// with the first body model and the texture variation shown.
+std::pair<int, int> Creature::bodyLookOf(const Item &body) const {
+    if (body.isBodyModel()) {
+        return {wornBodyVariation(body), body.textureVariation()};
+    }
+    return {0, _shownTextureVariation};
+}
+
+void Creature::updateArmourAppearance(const std::shared_ptr<Item> &armour) {
+    if (!_game.isTSL()) {
+        return;
+    }
+    int variation = 0;
+    if (armour) {
+        variation = std::min(wornBodyVariation(*armour), kLastArmourModelVariation);
+    }
+    if (armour && boost::iequals(_tag, kHandmaidenTag)) {
+        if (variation == kHandmaidenClothingVariation) {
+            const int appearance = alignment() == Alignment::DarkSide ? kHandmaidenDarkAppearance : kHandmaidenAppearance;
+            if (_appearance != appearance) {
+                changeAppearance(appearance);
+            }
+            return;
         }
+        if (_appearance != kHandmaidenArmouredAppearance) {
+            changeAppearance(kHandmaidenArmouredAppearance);
+        }
+    }
+    const int appearance = _armourAppearances[variation];
+    if (appearance != 0 && appearance != _appearance) {
+        changeAppearance(appearance);
+    }
+}
+
+void Creature::changeAppearance(int appearance) {
+    // A disguise holds the appearance as it is.
+    if (_disguised) {
+        return;
+    }
+    _appearance = appearance;
+    loadAppearanceProperties();
+    setMovementRate(kDefaultMovementRate);
+    if (_sceneNode) {
+        updateModel();
+    }
+    standWhereAppearanceFits();
+}
+
+// A creature whose appearance has just changed stands, if it can, where its
+// new size fits within this distance.
+static constexpr float kAppearanceChangePlacementRadius = 20.0f;
+
+void Creature::standWhereAppearanceFits() {
+    // Outside an area the creature stays where it is.
+    const auto area = spatialArea();
+    if (!area) {
+        return;
+    }
+    if (auto spot = area->get().computeSafeLocation(_position, kAppearanceChangePlacementRadius, *this, true)) {
+        setPosition(*spot);
+        area->get().determineObjectRoom(*this);
+    }
+}
+
+void Creature::updateDisguise() {
+    // Presentation-only snapshots cannot admit effects. Live equipment instead
+    // uses the same Disguise records as scripts, avoiding a second override.
+    if (!isPresentationOnly()) {
+        return;
+    }
+    int disguiseAppearance = -1;
+    for (auto &[slot, item] : _equipment) {
         if (item->hasDisguise()) {
             disguiseAppearance = item->disguiseAppearance();
             break;
@@ -2301,7 +6075,7 @@ void Creature::updateDisguise() {
             _appearanceBeforeDisguise = _appearance;
             _disguised = true;
         }
-        _appearance = static_cast<uint32_t>(disguiseAppearance);
+        _appearance = disguiseAppearance;
     } else if (_disguised) {
         _appearance = _appearanceBeforeDisguise;
         _disguised = false;
@@ -2326,15 +6100,12 @@ bool Creature::canEquip(
         }
     }
     auto previous = getEquippedItem(slot);
-    // SetItemNonEquippable leaves a worn item on, but it cannot go back on.
-    if (previous != item && item->isNonEquippable()) {
+    if (previous != item && item->isHeld()) {
         return false;
     }
-    if (previous != item && item->owner() != 0 &&
-        item->owner() != script::kObjectInvalid) {
+    if (previous && previous != item) {
         return false;
     }
-    if (previous && previous != item) return false;
     return true;
 }
 
@@ -2345,31 +6116,27 @@ bool Creature::equip(int slot, const std::shared_ptr<Item> &item) {
     if (getEquippedItem(slot) == item) {
         return true;
     }
-    auto replacementEffects = effectsWithoutEquippedSource(nullptr);
+    putInSlot(slot, item);
+    return true;
+}
+
+void Creature::putInSlot(int slot, const std::shared_ptr<Item> &item) {
+    auto replacementEffects = effectsWithoutEquippedSource(std::nullopt);
     appendEquippedItemEffects(replacementEffects, slot, item);
 
     _equipment[slot] = item;
     item->setEquipped(true);
-    item->setOwner(_id);
+    item->setOwner(*this);
+    noteBodyLook(slot, *item);
     replaceEffectState(std::move(replacementEffects));
-    if (auto module = _game.module()) {
-        module->setLastItemEquipped(item->id());
-    }
+    bringOutHandForConversation(slot);
 
     updateEquipmentPresentation();
     if (_sceneNode && _combatState.active &&
         (slot == InventorySlots::rightWeapon ||
          slot == InventorySlots::leftWeapon)) {
         setLightsabersPowered(true, true);
-    } else if (_sceneNode && _lightsaberPowerOverride &&
-               (slot == InventorySlots::rightWeapon ||
-                slot == InventorySlots::leftWeapon)) {
-        // SetLightsaberPowered can run before the saber reaches the hand
-        // (k_pend_cut23 queues the equip and powers it at once).
-        setLightsabersPowered(*_lightsaberPowerOverride, false);
     }
-
-    return true;
 }
 
 bool Creature::canReplaceEquipment(
@@ -2377,15 +6144,19 @@ bool Creature::canReplaceEquipment(
     const std::shared_ptr<Item> &item,
     const Object &displacedReceiver) const {
     auto previous = getEquippedItem(slot);
-    if (!previous || previous == item) return canEquip(slot, item);
+    if (!previous || previous == item) {
+        return canEquip(slot, item);
+    }
     if (!item || (!item->isRuntimeLive() && !item->isPresentationOnly()) ||
         !item->isEquippable(getEquipabilitySlot(slot)) ||
         std::find(_items.begin(), _items.end(), item) != _items.end() ||
-        (item->owner() != 0 && item->owner() != script::kObjectInvalid)) {
+        item->isHeld()) {
         return false;
     }
     for (const auto &[equippedSlot, equipped] : _equipment) {
-        if (equipped == item && equippedSlot != slot) return false;
+        if (equipped == item && equippedSlot != slot) {
+            return false;
+        }
     }
     if ((!previous->isRuntimeLive() && !previous->isPresentationOnly()) ||
         (!displacedReceiver.isRuntimeLive() &&
@@ -2401,62 +6172,93 @@ bool Creature::replaceEquipment(
     const std::shared_ptr<Item> &item,
     Object &displacedReceiver) {
     auto previous = getEquippedItem(slot);
-    if (!previous || previous == item) return equip(slot, item);
+    if (!previous || previous == item) {
+        return equip(slot, item);
+    }
     if (!canReplaceEquipment(slot, item, displacedReceiver) ||
         isActiveAreaOwnedItem(_game, item)) {
         return false;
     }
-    auto replacementEffects = effectsWithoutEquippedSource(previous.get());
+    auto replacementEffects = effectsWithoutEquippedSource(std::cref(*previous));
     appendEquippedItemEffects(replacementEffects, slot, item);
 
     // All ordinary recoverable validation is complete. The remainder is one
     // synchronous ownership move; only exceptional allocation failure remains.
-    previous->powerDown(_position);
+    // A hand item held by a script stays as it is when it leaves the hand.
+    if (!_handPowerHeld) {
+        if (slot == InventorySlots::rightWeapon || slot == InventorySlots::leftWeapon) {
+            updatePoweredHands(*previous, false);
+        }
+        previous->powerDown(_position, true, isPresent());
+    }
     previous->setEquipped(false);
-    previous->setOwner(0);
+    previous->clearOwner();
     _equipment[slot] = item;
     item->setEquipped(true);
-    item->setOwner(_id);
+    item->setOwner(*this);
+    // Worn straight over the last, an item keeps or takes the look as an
+    // equip does; nothing was unequipped.
+    noteBodyLook(slot, *item);
     displacedReceiver.addItem(previous);
     replaceEffectState(std::move(replacementEffects));
+    bringOutHandForConversation(slot);
     updateEquipmentPresentation();
+    if (previous->itemType() == Item::kStealthUnitItemType && _stealthMode) {
+        toggleStealth();
+    }
     return true;
 }
 
 std::shared_ptr<Item> Creature::takeEquippedItem(
-    const std::shared_ptr<Item> &item) {
+    const std::shared_ptr<Item> &item, bool updatePresentation) {
     auto equipped = std::find_if(
         _equipment.begin(), _equipment.end(),
         [&item](const auto &entry) { return entry.second == item; });
-    if (equipped == _equipment.end()) return nullptr;
+    if (equipped == _equipment.end()) {
+        return nullptr;
+    }
 
     auto result = equipped->second;
-    auto replacementEffects = effectsWithoutEquippedSource(result.get());
-    result->powerDown(_position);
+    auto replacementEffects = effectsWithoutEquippedSource(std::cref(*result));
+    // A hand item held by a script stays as it is when it leaves the hand.
+    if (!_handPowerHeld) {
+        if (equipped->first == InventorySlots::rightWeapon || equipped->first == InventorySlots::leftWeapon) {
+            updatePoweredHands(*result, false);
+        }
+        result->powerDown(_position, true, isPresent());
+    }
     result->setEquipped(false);
-    result->setOwner(0);
+    result->clearOwner();
     _equipment.erase(equipped);
     replaceEffectState(std::move(replacementEffects));
-    updateEquipmentPresentation();
+    if (updatePresentation) {
+        updateEquipmentPresentation();
+    }
+    // Taking off a stealth unit uses the skill again, as the creature now is.
+    if (result->itemType() == Item::kStealthUnitItemType && _stealthMode) {
+        toggleStealth();
+    }
     return result;
 }
 
-bool Creature::moveEquippedItemTo(
+std::shared_ptr<Item> Creature::moveEquippedItemTo(
     const std::shared_ptr<Item> &item,
-    Object &receiver) {
+    Object &receiver,
+    ItemStacking stacking) {
     if (!item ||
         (!receiver.isRuntimeLive() && !receiver.isPresentationOnly()) ||
         (isPresentationOnly() != receiver.isPresentationOnly())) {
-        return false;
+        return nullptr;
     }
     auto taken = takeEquippedItem(item);
-    if (!taken) return false;
-    receiver.addItem(taken);
-    return true;
+    if (!taken) {
+        return nullptr;
+    }
+    return receiver.addItem(taken, stacking);
 }
 
 void Creature::updateEquipmentPresentation() {
-    uint32_t prevAppearance = _appearance;
+    int prevAppearance = _appearance;
     updateDisguise();
     if (_appearance != prevAppearance) {
         // Refresh appearance-derived state so the in-place model swap below picks
@@ -2464,7 +6266,36 @@ void Creature::updateEquipmentPresentation() {
         // orphan it from the area scene graph.
         loadAppearanceProperties();
     }
-    if (_sceneNode) updateModel();
+    if (_sceneNode) {
+        updateModel();
+    }
+}
+
+// Only the first fourteen equipment slots leave items in a body bag, sixteen
+// in TSL.
+static constexpr int kBodyBagEquipmentSlots = 14;
+static constexpr int kTslBodyBagEquipmentSlots = 16;
+
+std::vector<std::shared_ptr<Item>> Creature::dropableItems() const {
+    std::vector<std::shared_ptr<Item>> result;
+    const int bodyBagSlots = _game.isTSL() ? kTslBodyBagEquipmentSlots : kBodyBagEquipmentSlots;
+    for (const auto &[slot, item] : _equipment) {
+        if (slot < bodyBagSlots && item->isDropable()) {
+            result.push_back(item);
+        }
+    }
+    for (const auto &item : _items) {
+        if (item->isDropable()) {
+            result.push_back(item);
+        }
+    }
+    return result;
+}
+
+void Creature::stripHandWeapons() {
+    // Stripped weapons stay away whatever the body shows next.
+    _handWeaponsStripped = true;
+    presentHandItems(*std::static_pointer_cast<ModelSceneNode>(_sceneNode));
 }
 
 std::shared_ptr<Item> Creature::getEquippedItem(int slot) const {
@@ -2472,76 +6303,42 @@ std::shared_ptr<Item> Creature::getEquippedItem(int slot) const {
     return equipped != _equipment.end() ? equipped->second : nullptr;
 }
 
-bool Creature::swapWeaponSets() {
-    static constexpr std::array<std::pair<int, int>, 2> kPairs {{
-        {InventorySlots::rightWeapon, InventorySlots::rightWeapon2},
-        {InventorySlots::leftWeapon, InventorySlots::leftWeapon2},
-    }};
-    std::set<const Object *> moved;
-    auto replacementEquipment = _equipment;
-    for (auto [active, stowed] : kPairs) {
-        auto activeItem = getEquippedItem(active);
-        auto stowedItem = getEquippedItem(stowed);
-        replacementEquipment.erase(active);
-        replacementEquipment.erase(stowed);
-        if (activeItem) {
-            moved.insert(activeItem.get());
-            replacementEquipment[stowed] = activeItem;
-        }
-        if (stowedItem) {
-            moved.insert(stowedItem.get());
-            replacementEquipment[active] = stowedItem;
+std::shared_ptr<Item> Creature::getEquippedItemByTag(const std::string &tag) const {
+    const int slots = _game.isTSL() ? InventorySlots::count : InventorySlots::rightWeapon2;
+    for (int slot = 0; slot < slots; ++slot) {
+        auto item = getEquippedItem(slot);
+        if (item && item->tag() == tag) {
+            return item;
         }
     }
-    if (moved.empty()) {
-        return false;
-    }
-
-    // Item properties are live only in the active set, so every moved item's
-    // equipped effects are rebuilt from its new slot.
-    std::deque<EffectInstance> replacementEffects;
-    for (const EffectInstance &effect : effects()) {
-        auto creator = effect.boundCreator();
-        if (effect.durationType() == DurationType::Equipped && creator &&
-            moved.count(creator.get()) != 0) {
-            continue;
-        }
-        replacementEffects.push_back(effect);
-    }
-    for (auto [active, stowed] : kPairs) {
-        if (auto item = replacementEquipment.count(active) ? replacementEquipment.at(active) : nullptr) {
-            appendEquippedItemEffects(replacementEffects, active, item);
-        }
-    }
-
-    for (auto [active, stowed] : kPairs) {
-        if (auto stowedNow = replacementEquipment.count(stowed) ? replacementEquipment.at(stowed) : nullptr) {
-            stowedNow->powerDown(_position);
-        }
-    }
-    _equipment = std::move(replacementEquipment);
-    replaceEffectState(std::move(replacementEffects));
-    updateEquipmentPresentation();
-    if (_sceneNode && _combatState.active) {
-        setLightsabersPowered(true, true);
-    }
-    return true;
+    return nullptr;
 }
 
-bool Creature::isSlotEquipped(int slot) const {
-    return _equipment.find(slot) != _equipment.end();
-}
-
-void Creature::setMovementType(MovementType type) {
-    if (type == MovementType::Run && stealthWalkOnly()) {
-        type = MovementType::Walk; // Stealth Mode: run disabled (TLK 1464)
-    }
-    if (_movementType == type)
+void Creature::setFaction(Faction faction) {
+    if (faction == _faction) {
         return;
+    }
+    _faction = faction;
+    _factionJoinOrder = _game.nextFactionJoinOrder();
+}
+void Creature::setMovementType(MovementType type) {
+    if (_movementType == type) {
+        return;
+    }
 
     _movementType = type;
     _animDirty = true;
+    // A walk or run ends the running one-shot, though a layer goes on over
+    // it, and takes the talk or listen loop away; the queue waits until the
+    // creature stands again.
+    _oneShot.reset();
     _animFireForget = false;
+    _damageFlinchHeld = false;
+    _castAnimation.reset();
+    if (type != MovementType::None) {
+        _injuredPause = _injuredIdle = false;
+        stopOverlayLoop();
+    }
 }
 
 glm::vec3 Creature::getSelectablePosition() const {
@@ -2549,7 +6346,7 @@ glm::vec3 Creature::getSelectablePosition() const {
     if (!model) {
         return _position;
     }
-    if (_dead) {
+    if (liesDead()) {
         return model->getWorldCenterOfAABB();
     }
     auto headModel = static_cast<ModelSceneNode *>(model->getAttachment(g_headHookNode));
@@ -2562,356 +6359,166 @@ glm::vec3 Creature::getSelectablePosition() const {
     }
 }
 
-float Creature::getAttackRange() const {
-    float result = kDefaultAttackRange;
-
-    std::shared_ptr<Item> item(getEquippedItem(InventorySlots::rightWeapon));
-    if (item && item->attackRange() > kDefaultAttackRange) {
-        result = item->attackRange();
+void Creature::setAttemptedSpellTarget(uint32_t id) {
+    _combatState.attemptedSpellTarget = _game.getObjectById(id);
+}
+float Creature::maxCleaveRange(std::optional<std::reference_wrapper<const Creature>> target) const {
+    auto weapon = getEquippedItem(InventorySlots::rightWeapon);
+    if (weapon && weapon->isRanged()) {
+        return 22.0f;
     }
+    return target ? _hitRadius + target->get()._hitRadius + 4.1f : 4.0f;
+}
 
-    return result;
+static int maxCharacterLevel(bool tsl) {
+    return tsl ? 50 : 20;
+}
+
+// The experience table's row is the level; experience and the table's
+// amounts compare unsigned. K1 with the second game's content (k2_content_in_k1)
+// goes on to level 50, past its own table, by the formula the table follows.
+uint32_t Creature::levelThreshold(int level) const {
+    if (_game.k2ContentInK1() && !_game.isTSL()) {
+        return level >= maxCharacterLevel(true) ? 0xffffffffu : static_cast<uint32_t>(level * (level + 1) * 500);
+    }
+    return _services.game.combatTables.experienceThreshold(level);
 }
 
 bool Creature::isLevelUpPending() const {
     if (_replicaLevelUp) {
         return *_replicaLevelUp;
     }
-    return _xp >= getNeededXP();
+    if (isDead() || isTemporarilyDead()) {
+        return false;
+    }
+    return levelReachedByExperience() > _attributes.getAggregateLevel();
 }
 
-int Creature::getNeededXP() const {
-    // exptable.2da, sized from the data (design note c11_data).
-    return experienceForNextLevel(_services.resource.twoDas, _attributes.getAggregateLevel());
+int Creature::levelReachedByExperience() const {
+    return levelReachedFrom(_attributes.getAggregateLevel());
+}
+
+// Ours: the K2 rules' level cap and our experience threshold (levelThreshold).
+int Creature::levelReachedFrom(int level) const {
+    while (level < maxCharacterLevel(_game.k2Rules()) && static_cast<uint32_t>(_xp) >= levelThreshold(level)) {
+        ++level;
+    }
+    return level;
+}
+
+// Only a player character walks the table; any other creature keeps its
+// level.
+int Creature::potentialLevel() const {
+    const int level = getSpellLevel(false);
+    return _isPC ? levelReachedFrom(level) : level;
+}
+
+std::optional<uint32_t> Creature::getNeededXP() const {
+    const int level = _attributes.getAggregateLevel();
+    if (level > maxCharacterLevel(_game.k2Rules())) {
+        return std::nullopt;
+    }
+    return levelThreshold(level);
+}
+
+int Creature::experienceToNextLevel() const {
+    const auto xp = static_cast<uint32_t>(_xp);
+    if (_game.isTSL()) {
+        const int level = std::min(getSpellLevel(false), maxCharacterLevel(true));
+        return static_cast<int>(levelThreshold(level) - xp);
+    }
+    if (_game.k2ContentInK1()) {
+        const int level = potentialLevel();
+        // The threshold of the maximum level is the unreachable amount.
+        return static_cast<int>(levelThreshold(std::min(level, maxCharacterLevel(true))) - xp);
+    }
+    for (int row = 0; row <= maxCharacterLevel(false); ++row) {
+        const uint32_t threshold = levelThreshold(row);
+        if (xp < threshold) {
+            return static_cast<int>(threshold - xp);
+        }
+    }
+    return static_cast<int>(0u - xp);
 }
 
 void Creature::runSpawnScript() {
-    // Retail gates the creation script on CreatnScrptFird, so it fires at most
-    // once per creature rather than once per area attachment. A party member
-    // carried through an ordinary module transition is the same creature
-    // object: the destination area takes it in without recreating it, and its
-    // OnSpawn must not run a second time. Retail also latches the flag
-    // regardless of whether a script was authored.
+    // The creation script fires at most once per creature rather than once
+    // per area attachment. The player character, and a companion under
+    // control, carried through an ordinary module transition is the same
+    // creature: the destination area takes it in without recreating it, and
+    // its OnSpawn does not run a second time. A companion or puppet made from
+    // its roster record takes the record's flag. The flag is set whether or
+    // not a script was authored.
     if (_spawnScriptFired) {
         return;
     }
     _spawnScriptFired = true;
+    // Just before its creation script, a balanced creature outside the party
+    // records the player character's level and scales its hit points to it,
+    // then heals to the new maximum. The scaled total is what gets saved, so a
+    // restored creature is never scaled twice.
+    if (isAutoBalanceEligible(_game.isTSL(), isPartyMember(), _autoBalanceContext.multiplierSet)) {
+        _autoBalanceContext.playerLevelAtSpawn = _game.getGlobalNumber("G_PC_LEVEL");
+        _autoBalancePlayerLevelAtSpawnSet = true;
+        const AutoBalanceRow row = _services.game.combatTables.autoBalance(_autoBalanceContext.multiplierSet);
+        const int factor = getAutoBalanceVitalityFactor(_autoBalanceContext.playerLevelAtSpawn, row.vitalityMultiplier);
+        _hitPoints = static_cast<int16_t>(factor * hitPoints());
+        setCurrentHitPoints(maxHitPoints());
+    }
     if (!_onSpawn.empty()) {
         _game.scriptRunner().run(_onSpawn, _id);
+    }
+    // The heartbeat follows at once, whatever the throttle, and its interval
+    // starts over. Outside TSL only a party member or an encounter's creature
+    // gets it; any other creature counts as spawned straight after its
+    // creation script, so its first due heartbeat only starts the interval
+    // and its first look around waits a full interval.
+    if (_game.isTSL() || isPartyMember() || isEncounterCreature()) {
+        _heartbeatSkipped = false;
+        runHeartbeat();
+        _heartbeatInterval = randomInt(kMinHeartbeatIntervalMilliseconds, kMaxHeartbeatIntervalMilliseconds);
+        _heartbeatStamp = _game.activeTimeMilliseconds(*this);
+    } else {
+        startUnstampedHeartbeat();
+        _firstLookWaits = true;
     }
 }
 
 void Creature::runBlockedScript(uint32_t blockingDoorId) {
+    if (_game.party().getLeader().get() == this) {
+        return;
+    }
+    // The creature keeps the door until its next blocked event; every run
+    // asking for it, this one's continuations included, sees the latest.
+    _lastBlockingDoorId = blockingDoorId;
     if (_onBlocked.empty()) {
         return;
     }
-    // The obstructing door travels with the run as an argument, so every
-    // continuation and delayed action started from it goes on seeing the door
-    // this event was raised for, whatever the creature has run into since.
-    _game.scriptRunner().run(
-        _onBlocked,
-        {{script::ArgKind::Caller, Variable::ofObject(_id)},
-         {script::ArgKind::BlockingDoor, Variable::ofObject(blockingDoorId)}});
+    _game.scriptRunner().run(_onBlocked, _id);
 }
 
-void Creature::cancelCombatNow() {
-    // A swing already under way is locked and finishes (its rolls are made);
-    // the cancel then holds until the queue is empty, see updateCombatHandover.
-    clearAllActions();
-    _cancelledActions.clear();
-    for (const auto &action : _actions) {
-        _cancelledActions.push_back(action);
+void Creature::setFormation(const Object &anchor, int formation, int slot) {
+    auto formations = _services.resource.twoDas.get("formations");
+    if (!formations || formation < 0 || formation >= formations->getRowCount()) {
+        return;
     }
-    _cancelCombatPending = !_actions.empty();
-    _combatHeld = true;
-    _engageIdle = 0.0f;
-    _combatHandoverPending = false;
-    deactivateCombat(0.0f);
-    _combatState.attackTarget.reset();
-    _combatState.attemptedAttackTarget.reset();
-    _combatState.attemptedSpellTarget.reset();
-    _combatState.attackAction = ActionType::QueueEmpty;
-    _combatState.combatFeat = FeatType::Invalid;
-    _combatState.deactivationTimer.reset(0.0f);
+    auto angle = formations->getIntOpt(formation, "angle_" + std::to_string(slot));
+    auto distance = formations->getIntOpt(formation, "distance_" + std::to_string(slot));
+    if (!angle || !distance) {
+        return;
+    }
+    const float facing = anchor.getFacing();
+    const float slotAngle = glm::radians(static_cast<float>(*angle)) + facing;
+    const glm::vec3 point = anchor.position() + static_cast<float>(*distance) * glm::vec3(std::cos(slotAngle), std::sin(slotAngle), 0.0f);
+    const glm::vec3 ahead(-std::sin(facing), std::cos(facing), 0.0f);
+    auto move = _game.newAction<MoveToPointAction>(point, true, 0.0f);
+    addAction(move);
+    addAction(_game.newAction<ChangeFacingAction>(point + ahead), actionGroup(*move));
 }
 
-bool Creature::seesLiveEnemy() const {
-    for (const auto &[id, reference] : _perception.seen) {
-        auto object = reference.resolve();
-        auto *other = object ? dyn_cast<Creature>(object.get()) : nullptr;
-        if (other && !other->isDead() && _services.game.reputes.getIsEnemy(*this, *other)) {
-            return true;
-        }
-    }
-    return false;
-}
-
-void Creature::updateCombatHandover(float dt) {
-    if (_cancelCombatPending) {
-        // Drop what was queued at the cancel once its swing unlocks; actions
-        // the player queued since are kept.
-        bool waiting = false;
-        for (const auto &weak : _cancelledActions) {
-            auto action = weak.lock();
-            auto it = action ? std::find(_actions.begin(), _actions.end(), action) : _actions.end();
-            if (it == _actions.end()) {
-                continue;
-            }
-            if (action->locked()) {
-                waiting = true;
-                continue;
-            }
-            action->cancel(action, *this);
-            action->markCancelled();
-            _actions.erase(it);
-        }
-        if (waiting) {
-            return;
-        }
-        _cancelledActions.clear();
-        _cancelCombatPending = false;
-        deactivateCombat(0.0f);
-        _combatState.attackTarget.reset();
-        _combatState.attemptedAttackTarget.reset();
-        _combatState.attackAction = ActionType::QueueEmpty;
-    }
-    // Cancel Combat's hold lasts until the player orders something again or
-    // the fight is out of sight.
-    if (_combatHeld && (hasUserActionsPending() || _dead || !seesLiveEnemy())) {
-        _combatHeld = false;
-    }
-    // A player's hand: the host's leader, or a creature a co-op client
-    // controls. Neither takes the party AI's orders.
-    auto control = controlFacts(*this);
-    bool playerHand = coopcontrol::isPlayerHand(control);
-    // Auto-combat on a player's hand: with its queue empty and a fight on,
-    // ask the AI for a round, at most once per round length.
-    if (_autoCombat) {
-        _autoCombatIdle += dt;
-    }
-    // Stealth Mode: party members do not enter combat on their own (TLK 248).
-    if (_autoCombat && !_combatHandoverPending && !_dead && _actions.empty() &&
-        _autoCombatIdle >= kAutoCombatRetry && playerHand && !_stealthMode &&
-        (isInCombat() || seesLiveEnemy())) {
-        _combatHandoverPending = true;
-    }
-    // An AI companion idles the same way when its round ended with nothing
-    // queued (tar_m09aa: Bastila stood 4 m behind the PC for a whole fight
-    // after her first target died; her end-of-round script never ran again
-    // and the heartbeat branch of k_ai_master does not start a round).
-    auto *coop = _game.coop();
-    if (coopcontrol::mayIdleEngage(control) || (coop && coop->pairedFollowLeader(id()))) {
-        updateIdleEngage(dt);
-    }
-    if (!_combatHandoverPending) {
-        return;
-    }
-    if (_dead) {
-        _combatHandoverPending = false;
-        return;
-    }
-    if (!_actions.empty()) {
-        return;
-    }
-    if (playerHand && !_autoCombat) {
-        // Under the player's hand: nothing to hand over.
-        _combatHandoverPending = false;
-        return;
-    }
-    _combatHandoverPending = false;
-    _autoCombatIdle = 0.0f;
-    if (playerHand) {
-        runAutoCombatRound();
-    } else {
-        runEndRoundScript();
-    }
-}
-
-// The party follow between heartbeats (see setFollowingLeader).
-static constexpr float kIdleFollowCheckInterval = 0.2f;
-
-void Creature::updateIdleFollow(float dt) {
-    if (!_followingLeader) {
-        return;
-    }
-    if (!_actions.empty()) {
-        // Following again, or ordered to do something else.
-        if (_actions.front()->type() != ActionType::FollowLeader) {
-            _followingLeader = false;
-        }
-        return;
-    }
-    _followCheck += dt;
-    if (_followCheck < kIdleFollowCheckInterval) {
-        return;
-    }
-    _followCheck = 0.0f;
-    auto *coop = _game.coop();
-    auto partner = coop ? coop->pairedFollowLeader(id()) : nullptr;
-    auto leader = partner ? partner : _game.party().getLeader();
-    if (!leader || isTemporarilyDead() || (!partner && !coopcontrol::mayFollowLeader(controlFacts(*this)))) {
-        _followingLeader = false;
-        return;
-    }
-    // A fight, a conversation, solo mode or a held creature: the scripts and
-    // the combat AI decide; the follow resumes when the heartbeat issues one.
-    if (!_commandable || isInCombat() || leader->isInCombat() || leader->isDead() || _game.isConversationActive() ||
-        _game.party().isSoloMode()) {
-        _followingLeader = false;
-        return;
-    }
-    glm::vec2 toLeader(glm::vec2(leader->position()) - glm::vec2(_position));
-    if (glm::dot(toLeader, toLeader) <= FollowLeaderAction::kResumeDistance * FollowLeaderAction::kResumeDistance) {
-        return;
-    }
-    addAction(_game.newAction<FollowLeaderAction>());
-}
-
-// Co-op idle engage: a client's character joins a fight it stands in.
-static constexpr float kIdleEngageDelay = 1.0f;
-static constexpr float kIdleEngageRange = 15.0f;
-
-void Creature::updateIdleEngage(float dt) {
-    // Only a character with nothing to do: any order of its own (a walk, an
-    // attack, a skill, a following step) is left to run.
-    if (!_actions.empty() || _dead || isTemporarilyDead()) {
-        _engageIdle = 0.0f;
-        return;
-    }
-    _engageIdle += dt;
-    if (_engageIdle < kIdleEngageDelay) {
-        return;
-    }
-    _engageIdle = 0.0f;
-    // Auto-combat decides its rounds itself; Cancel Combat holds it back;
-    // solo mode and stealth keep the party's other characters still.
-    if (_autoCombat || isCombatHeld() || _combatHandoverPending || _game.party().isSoloMode() ||
-        _stealthMode || hasEffect(EffectType::Invisibility) || hasEffect(EffectType::ImprovedInvisibility) ||
-        _game.isConversationActive()) {
-        return;
-    }
-    auto module = _game.module();
-    auto area = module ? module->area() : nullptr;
-    if (!area) {
-        return;
-    }
-    auto *coop = _game.coop();
-    auto ownSide = [&](const Object *object) {
-        auto *creature = object ? dyn_cast<Creature>(object) : nullptr;
-        return creature && !creature->isDead() &&
-               (creature == this || _game.party().isMember(*creature) ||
-                (coop && coop->isPlayerControlled(creature->id())));
-    };
-    // The party is fighting nearby: an enemy in sight is attacking one of
-    // the players' characters, or one of the party is attacking it.
-    std::set<uint32_t> partyTargets;
-    for (const auto &member : _game.party().members()) {
-        if (member.creature && !member.creature->isDead()) {
-            if (auto target = member.creature->getAttackTarget()) {
-                partyTargets.insert(target->id());
-            }
-        }
-    }
-    if (auto partner = coop ? coop->pairedFollowLeader(id()) : nullptr) {
-        if (auto target = partner->getAttackTarget()) {
-            partyTargets.insert(target->id());
-        }
-    }
-    std::shared_ptr<Creature> nearest;
-    float nearestDistance = kIdleEngageRange;
-    bool fighting = false;
-    for (const auto &[id, reference] : _perception.seen) {
-        auto object = reference.resolve();
-        auto enemy = object ? std::dynamic_pointer_cast<Creature>(object) : nullptr;
-        if (!enemy || enemy->isDead() || enemy->isTemporarilyDead() ||
-            !_services.game.reputes.getIsEnemy(*this, *enemy)) {
-            continue;
-        }
-        float distance = getDistanceTo(*enemy);
-        if (distance > kIdleEngageRange) {
-            continue;
-        }
-        if (ownSide(enemy->getAttackTarget().get()) || partyTargets.count(enemy->id()) > 0) {
-            fighting = true;
-        }
-        if (distance < nearestDistance) {
-            nearest = enemy;
-            nearestDistance = distance;
-        }
-    }
-    if (!fighting || !nearest) {
-        return;
-    }
-    debug("Idle " + tag() + " engages " + nearest->tag(), LogChannel::Combat);
-    if (coopcontrol::idleEngageAsksRoundScript(controlFacts(*this))) {
-        // A companion under the party AI: let its own round script choose
-        // (talents, the target it prefers) and fall back on a plain attack.
-        runEndRoundScript();
-        if (!_actions.empty()) {
-            return;
-        }
-    }
-    addAction(_game.newAction<AttackObjectAction>(std::move(nearest)));
-}
-
-void Creature::runAutoCombatRound() {
-    // A player's hand (the host's leader, a co-op player's character) on
-    // auto-combat fights only while there is a fight: out of combat it stays
-    // under its player's control, with no follow and no wandering.
-    auto control = controlFacts(*this);
-    if (!coopcontrol::mayAutoCombatAct(control, isInCombat() || seesLiveEnemy())) {
-        return;
-    }
-    std::vector<std::shared_ptr<Action>> before(_actions.begin(), _actions.end());
-    if (companion::usesBrain(_game, *this)) {
-        companion::runCompanionBrainRound(_game, *this);
-    } else {
-        uint32_t previous = _game.autoCombatScriptCaller();
-        _game.setAutoCombatScriptCaller(_id);
-        runEndRoundScript();
-        _game.setAutoCombatScriptCaller(previous);
-    }
-    if (coopcontrol::autoRoundDropsFollow(control)) {
-        // The generic round script walks a companion after its leader when it
-        // has no target; a co-op player's character goes where its player
-        // sends it.
-        for (auto it = _actions.begin(); it != _actions.end();) {
-            auto action = *it;
-            auto type = action->type();
-            bool follow = type == ActionType::FollowLeader || type == ActionType::Follow || type == ActionType::FollowOwner ||
-                          type == ActionType::ForceFollowObject || type == ActionType::RandomWalk;
-            if (!follow || action->locked() || std::find(before.begin(), before.end(), action) != before.end()) {
-                ++it;
-                continue;
-            }
-            action->cancel(action, *this);
-            action->markCancelled();
-            it = _actions.erase(it);
-        }
-    }
-    // A round script that queued nothing (a stand-in runs none, a scripted
-    // character's may hold back) must not leave auto-combat standing in a
-    // fight: fall back on a plain attack on the nearest enemy in sight.
-    if (_actions.empty() && !_dead) {
-        std::shared_ptr<Creature> nearest;
-        float nearestDistance = kIdleEngageRange;
-        for (const auto &[id, reference] : _perception.seen) {
-            auto object = reference.resolve();
-            auto enemy = object ? std::dynamic_pointer_cast<Creature>(object) : nullptr;
-            if (!enemy || enemy->isDead() || enemy->isTemporarilyDead() ||
-                !_services.game.reputes.getIsEnemy(*this, *enemy)) {
-                continue;
-            }
-            float distance = getDistanceTo(*enemy);
-            if (distance < nearestDistance) {
-                nearest = enemy;
-                nearestDistance = distance;
-            }
-        }
-        if (nearest) {
-            debug("Auto-combat " + tag() + " attacks " + nearest->tag(), LogChannel::Combat);
-            addAction(_game.newAction<AttackObjectAction>(std::move(nearest)));
-        }
+void Creature::refreshCombatDecisionTimer() {
+    if (_game.isTSL()) {
+        _combatState.decisionScriptTime = kEndRoundScriptInterval;
     }
 }
 
@@ -2927,198 +6534,125 @@ void Creature::runEndRoundScript() {
     }
 }
 
-void Creature::runDialogueScript(uint32_t speakerId, int32_t listenNumber) {
-    _game.scriptRunner().run(
-        _onDialogue,
-        {{script::ArgKind::Caller, Variable::ofObject(_id)},
-         {script::ArgKind::LastSpeaker, Variable::ofObject(speakerId)},
-         {script::ArgKind::ListenPatternNumber, Variable::ofInt(listenNumber)}});
-}
-
-void Creature::signalInventoryDisturbed(InventoryDisturbType type, uint32_t disturberId, uint32_t itemId) {
-    PendingScriptEvent event;
-    event.kind = PendingScriptEvent::Kind::Disturbed;
-    event.disturbType = type;
-    event.disturberId = disturberId;
-    event.itemId = itemId;
-    _pendingScriptEvents.push_back(event);
-}
-
-void Creature::signalEndDialogue() {
-    PendingScriptEvent event;
-    event.kind = PendingScriptEvent::Kind::EndDialogue;
-    _pendingScriptEvents.push_back(event);
-}
-
-void Creature::runPendingScriptEvents() {
-    if (!isRuntimeLive()) {
-        _pendingScriptEvents.clear();
-        return;
+void Creature::runConversationScript() {
+    // A creature with no conversation script, or "default", runs the fallback
+    // one, which stays its own.
+    if (_onDialogue.empty() || _onDialogue == "default") {
+        _onDialogue = kFallbackConversationScript;
     }
-    // A script run below may raise further events on this creature; those
-    // wait for the next update, so one update never loops on its own events.
-    auto events = std::move(_pendingScriptEvents);
-    _pendingScriptEvents.clear();
-    for (const auto &event : events) {
-        switch (event.kind) {
-        case PendingScriptEvent::Kind::Disturbed:
-            runDisturbedScript(event.disturbType, event.disturberId, event.itemId);
-            break;
-        case PendingScriptEvent::Kind::EndDialogue:
-            runEndDialogueScript();
-            break;
-        }
-        if (!isRuntimeLive()) {
-            return;
-        }
-    }
+    _game.scriptRunner().run(_onDialogue, _id);
 }
 
-void Creature::runDisturbedScript(InventoryDisturbType type, uint32_t disturberId, uint32_t itemId) {
-    if (_onDisturbed.empty()) {
-        return;
-    }
-    _game.scriptRunner().run(
-        _onDisturbed,
-        {{script::ArgKind::Caller, Variable::ofObject(_id)},
-         {script::ArgKind::LastDisturbed, Variable::ofObject(disturberId)},
-         {script::ArgKind::InventoryDisturbItem, Variable::ofObject(itemId)},
-         {script::ArgKind::InventoryDisturbType, Variable::ofInt(static_cast<int>(type))}});
-}
-
-void Creature::finishRest() {
-    if (_currentHitPoints < maxHitPoints()) {
-        setCurrentHitPoints(maxHitPoints());
-    }
-    if (_currentForce < _maxForcePoints) {
-        _currentForce = _maxForcePoints;
-    }
-    runRestedScript();
-}
-
-void Creature::runRestedScript() {
-    if (_onRested.empty()) {
-        return;
-    }
-    _game.scriptRunner().run(_onRested, _id);
-}
-
-void Creature::runEndDialogueScript() {
-    if (_onEndDialogue.empty()) {
-        return;
-    }
-    _game.scriptRunner().run(_onEndDialogue, _id);
-}
-
-void Creature::setReplicaLevelUp(bool due) {
-    // The level-up sound as the host's own XP change plays it, once a first state is in.
-    bool rising = _replicaLevelUp && !*_replicaLevelUp && due;
-    _replicaLevelUp = due;
-    if (rising) {
-        _game.notifyLevelUpPending(*this);
-    }
-}
-
+// An addition that would lower the experience, or pass the most it holds,
+// is refused. A total held past the most, read from a save, takes no
+// positive addition.
 void Creature::giveXP(int amount) {
-    setXP(_xp + amount);
+    if (amount < 0) {
+        return;
+    }
+    const auto &classes = _attributes.classLevels();
+    int behind = 0;
+    if (classes.size() >= 2) {
+        // Without a favoured class the highest class is favoured.
+        ClassType favored;
+        if (const auto raceFavored = race().favoredClass) {
+            favored = *raceFavored;
+        } else {
+            const auto highest = std::max_element(classes.begin(), classes.end(),
+                                                  [](const auto &a, const auto &b) { return a.second < b.second; });
+            favored = highest->first->type();
+        }
+        int highestLevel = 0;
+        for (const auto &[clazz, level] : classes) {
+            if (clazz->type() != favored) {
+                highestLevel = std::max(highestLevel, level);
+            }
+        }
+        for (const auto &[clazz, level] : classes) {
+            if (clazz->type() != favored && highestLevel - level >= 2) {
+                ++behind;
+            }
+        }
+    }
+    behind = std::min(behind, 5);
+    const auto kept = static_cast<int>(int64_t {amount} * (5 - behind) / 5);
+    if (kept > 0 && (_xp < 0 || kept > kMaxExperience - _xp)) {
+        return;
+    }
+    setXP(_xp + kept);
 }
 
 void Creature::setXP(int xp) {
     bool wasLevelUpPending = isLevelUpPending();
     _xp = xp;
 
-    if (!wasLevelUpPending && isLevelUpPending()) {
-        _game.notifyLevelUpPending(*this);
+    if (isLevelUpPending()) {
+        _game.notifyLevelUpAvailable(*this, !wasLevelUpPending);
     }
-}
-
-void Creature::presentBladeContact() {
-    auto model = std::dynamic_pointer_cast<scene::ModelSceneNode>(_sceneNode);
-    if (!model) {
-        return;
-    }
-    auto hook = model->getNodeByName("lightsaberhook");
-    if (!hook) {
-        return;
-    }
-    hitvisuals::presentAt(_game, _services, hitvisuals::kSparksParry, hook->origin(), getFacing());
-}
-
-bool Creature::playFoleyEvent(const std::string &name) {
-    // Presentation: swing, clash and parry events on the attack animations
-    // pick a weaponsounds.2da cell; the body-fall event picks the
-    // appearance's fall sound for the surface underfoot.
-    auto &twoDas = _services.resource.twoDas;
-    int variants = 0;
-    std::string family(combatsounds::eventFamily(name, variants));
-    if (!family.empty()) {
-        int row = combatsounds::weaponSoundRow(twoDas, *this);
-        std::string sound(combatsounds::weaponSound(twoDas, row, family, cosmeticRandomInt(0, variants - 1)));
-        _game.playSoundCue(family, sound, _position + glm::vec3(0.0f, 0.0f, 1.0f));
-        return true;
-    }
-    if (!boost::iequals(name, "snd_hitground")) {
-        return false;
-    }
-    auto appearance = twoDas.get("appearance");
-    auto sets = twoDas.get("appearancesndset");
-    if (!appearance || !sets || _appearance < 0 || _appearance >= appearance->getRowCount()) {
-        return true;
-    }
-    int soundSet = appearance->getInt(_appearance, "soundapptype", -1);
-    if (soundSet < 0 || soundSet >= sets->getRowCount()) {
-        return true;
-    }
-    std::string surfaceSound;
-    if (_walkmeshMaterial != -1) {
-        surfaceSound = _services.game.surfaces.getSurface(_walkmeshMaterial).sound;
-    }
-    _game.playSoundCue("fall", sets->getString(soundSet, combatsounds::fallColumn(surfaceSound)), _position);
-    return true;
-}
-
-bool Creature::bark(SoundSetEntry entry, int othersPercent) {
-    // Sound-set barks (K2 behaviour): the controlled leader always barks,
-    // anyone else by chance; only within 30 m of the leader.
-    auto leader = _game.party().getLeader();
-    if (!leader) {
-        return false;
-    }
-    if (leader.get() != this) {
-        if (getSquareDistanceTo(*leader) > 900.0f) {
-            return false;
-        }
-        if (othersPercent < 100 && cosmeticRandomInt(0, 99) >= othersPercent) {
-            return false;
-        }
-    }
-    playSound(entry);
-    return true;
 }
 
 void Creature::playSound(SoundSetEntry entry, bool positional) {
-    if (!_soundSet) {
+    // A creature the player does not perceive is not heard.
+    if (!_soundSet || !isPresent()) {
         return;
     }
     auto maybeSound = _soundSet->find(entry);
     if (maybeSound == _soundSet->end()) {
         return;
     }
-    // One bark per creature: a new one cuts off the last.
+    if (entry != SoundSetEntry::Dead && (isDead() || isTemporarilyDead())) {
+        return;
+    }
+    std::optional<glm::vec3> position;
+    if (positional) {
+        position = _position;
+    }
+    // The creature speaks with one voice at a time.
     if (_audioSourceVoice) {
         _audioSourceVoice->stop();
     }
-    _game.recordSoundCue("bark", str(boost::format("%s:%d") % _tag % static_cast<int>(entry)));
-    std::optional<glm::vec3> position;
-    if (positional) {
-        position = _position + glm::vec3 {0.0f, 0.0f, 1.7f};
+    // The controlled creature speaks as the player; any other as a large
+    // creature from the large size up, and as a medium or small one below it.
+    int group = kPlayerChatSoundGroup;
+    if (_game.party().getLeader().get() != this) {
+        group = _size < CreatureSize::Large ? kCreatureVocalizationSoundGroup : kLargeCreatureVocalizationSoundGroup;
     }
+    // A vocalization keeps its pitch, and follows the voice volume.
     _audioSourceVoice = _services.audio.mixer.play(
         maybeSound->second,
-        AudioType::Sound,
+        AudioType::Voice,
+        group,
         1.0f,
         false,
-        std::move(position));
+        std::move(position),
+        std::nullopt,
+        0.0f);
+}
+
+void Creature::setPresent(bool present) {
+    if (present == isPresent()) {
+        return;
+    }
+    Object::setPresent(present);
+    if (!present) {
+        stopVoiceAndFootsteps();
+    }
+    for (const auto &[slot, item] : _equipment) {
+        present ? item->startPoweredSound(_position) : item->stopPoweredSound();
+    }
+}
+
+void Creature::stopVoiceAndFootsteps() {
+    if (_audioSourceVoice) {
+        _audioSourceVoice->stop();
+    }
+    if (_audioSourceFootstep) {
+        _audioSourceFootstep->stop();
+    }
+    _audioSourceVoice.reset();
+    _audioSourceFootstep.reset();
+    stopRollingFootstep();
+    stopLoopingSounds();
 }
 
 void Creature::runAttackedScript(uint32_t attackerId) {
@@ -3132,7 +6666,12 @@ void Creature::runAttackedScript(uint32_t attackerId) {
 }
 
 void Creature::runDamagedScript() {
-    if (_onDamaged.empty() || !coopcontrol::mayRunReactionScripts(controlFacts(*this))) {
+    // HP has already changed, but the death lifecycle may not have run yet.
+    // A creature acting as the player character runs no damaged script, even
+    // while a companion is controlled in its place.
+    if (_onDamaged.empty() || actsAsPC() || currentHitPoints() <= 0 ||
+        _game.party().getLeader().get() == this ||
+        !coopcontrol::mayRunReactionScripts(controlFacts(*this))) {
         return;
     }
     _game.scriptRunner().run(
@@ -3140,31 +6679,6 @@ void Creature::runDamagedScript() {
         {{script::ArgKind::Caller, Variable::ofObject(_id)},
          {script::ArgKind::LastAttacker, Variable::ofObject(getLastDamager())},
          {script::ArgKind::LastDamager, Variable::ofObject(getLastDamager())}});
-}
-
-Faction Creature::reputationFaction() const {
-    return _game.party().isMember(*this) ? Faction::Player : _faction;
-}
-
-void Creature::awardKillExperience() {
-    // K2 behaviour (design note c11_data): a death outside the party that the player
-    // faction is hostile to (reputation 10 or less) gives the party the
-    // xptable award, read at the level of the party's experience.
-    if (_game.party().isMember(*this)) {
-        return;
-    }
-    int reputation = _services.game.reputes.getReputation(Faction::Player, _faction);
-    if (reputation > 10) {
-        return;
-    }
-    auto &twoDas = _services.resource.twoDas;
-    int level = levelForExperience(twoDas, _game.party().xp());
-    int amount = killExperience(twoDas, level, _challengeRating);
-    if (amount > 0) {
-        int awarded = _game.party().awardXP(amount, XPSource::Combat);
-        // Floated over the body for the player to see (design note p2_ui).
-        _game.floatingText().addExperience(*this, awarded);
-    }
 }
 
 void Creature::runDeathScript() {
@@ -3178,50 +6692,77 @@ void Creature::runDeathScript() {
          {script::ArgKind::LastDamager, Variable::ofObject(getLastDamager())}});
 }
 
+// The wield type is the weapon class of the hands, with empty hands under the
+// complex unarmed feat shown as their own type.
 CreatureWieldType Creature::getWieldType() const {
-    auto rightWeapon = getEquippedItem(InventorySlots::rightWeapon);
-    auto leftWeapon = getEquippedItem(InventorySlots::leftWeapon);
-
-    if (rightWeapon && leftWeapon) {
-        return (rightWeapon->weaponWield() == WeaponWield::BlasterPistol) ? CreatureWieldType::DualPistols : CreatureWieldType::DualSwords;
-    } else if (rightWeapon) {
-        switch (rightWeapon->weaponWield()) {
-        case WeaponWield::SingleSword:
-            return CreatureWieldType::SingleSword;
-        case WeaponWield::DoubleBladedSword:
-            return CreatureWieldType::DoubleBladedSword;
-        case WeaponWield::BlasterPistol:
-            return CreatureWieldType::BlasterPistol;
-        case WeaponWield::BlasterRifle:
-            return CreatureWieldType::BlasterRifle;
-        case WeaponWield::HeavyWeapon:
-            return CreatureWieldType::HeavyWeapon;
-        case WeaponWield::StunBaton:
-        default:
-            return CreatureWieldType::StunBaton;
-        }
-    }
-
-    if (hasEffectiveFeat(FeatType::ComplexUnarmedAnims)) {
+    const int weaponClass = getReadyWeaponClass();
+    if (weaponClass == static_cast<int>(CreatureWieldType::HandToHand) &&
+        hasEffectiveFeat(FeatType::ComplexUnarmedAnims)) {
         return CreatureWieldType::HandToHandComplex;
     }
-
-    return CreatureWieldType::HandToHand;
+    return static_cast<CreatureWieldType>(weaponClass);
 }
 
+bool Creature::hasAssassinateWeaponPresentation() const {
+    // Use the live model's weapon class: a pistol, a pair of pistols or a
+    // rifle. Heavy weapons are class 9 and do not qualify.
+    if (!std::dynamic_pointer_cast<scene::ModelSceneNode>(_sceneNode)) {
+        return false;
+    }
+    const int weaponClass = getReadyWeaponClass();
+    return weaponClass >= static_cast<int>(CreatureWieldType::BlasterPistol) &&
+           weaponClass <= static_cast<int>(CreatureWieldType::BlasterRifle);
+}
+
+// The head talks the line's lip sync once, as a layer over whatever the body
+// shows; a line without lip sync moves no lips. A new line starts over.
 void Creature::startTalking(const std::shared_ptr<LipAnimation> &animation) {
-    if (!_talking || _lipAnimation != animation) {
-        _lipAnimation = animation;
-        _talking = true;
-        _animDirty = true;
+    if (_talking && _lipAnimation == animation) {
+        return;
+    }
+    removeHeadTalk(false);
+    _lipAnimation = animation;
+    _talking = true;
+    auto model = std::static_pointer_cast<ModelSceneNode>(_sceneNode);
+    if (model && _lipAnimation) {
+        model->playAnimation(getHeadTalkAnimation(), _lipAnimation, AnimationProperties::fromFlags(kHeadTalkFlags));
     }
 }
 
+void Creature::talkOnce(const std::shared_ptr<LipAnimation> &animation) {
+    _lipAnimation.reset();
+    _talking = false;
+    if (auto model = std::static_pointer_cast<ModelSceneNode>(_sceneNode)) {
+        model->playAnimation(getHeadTalkAnimation(), animation, AnimationProperties::fromFlags(kHeadTalkFlags));
+    }
+}
+
+// The talking head blends out.
 void Creature::stopTalking() {
-    if (_talking || _lipAnimation) {
-        _lipAnimation.reset();
-        _talking = false;
-        _animDirty = true;
+    if (!_talking && !_lipAnimation) {
+        return;
+    }
+    removeHeadTalk(true);
+    _lipAnimation.reset();
+    _talking = false;
+}
+
+void Creature::removeHeadTalk(bool fade) {
+    auto body = std::static_pointer_cast<ModelSceneNode>(_sceneNode);
+    if (!body) {
+        return;
+    }
+    const std::string clip = getHeadTalkAnimation();
+    auto head = static_cast<ModelSceneNode *>(body->getAttachment(g_headHookNode));
+    for (auto *model : {body.get(), head}) {
+        if (!model) {
+            continue;
+        }
+        if (fade) {
+            model->fadeOutLayer(clip);
+        } else {
+            model->removeAnimation(clip);
+        }
     }
 }
 
@@ -3231,6 +6772,7 @@ void Creature::setObjectSeen(const std::shared_ptr<Object> &object, bool seen) {
     } else {
         _perception.seen.erase(object->id());
     }
+    _perception.reorder(object->id());
 }
 
 void Creature::setObjectHeard(const std::shared_ptr<Object> &object, bool heard) {
@@ -3239,98 +6781,623 @@ void Creature::setObjectHeard(const std::shared_ptr<Object> &object, bool heard)
     } else {
         _perception.heard.erase(object->id());
     }
+    _perception.reorder(object->id());
 }
 
-void Creature::runOnNotice(const Object &object, bool heard, bool seen) {
-    // Execute onNotice once to handle both "heard" and "seen" perception
-    // checks. k_ai_master script checks them in sequence, and performs
-    // differently when an object is just "heard" assuming that it is not
-    // "seen".
+void Creature::setObjectInvisible(const std::shared_ptr<Object> &object, bool invisible) {
+    if (invisible) {
+        _perception.invisible[object->id()] = object;
+    } else {
+        _perception.invisible.erase(object->id());
+    }
+    _perception.reorder(object->id());
+}
 
+void Creature::perceiveAtOnce(const std::shared_ptr<Object> &object) {
+    if (!_perception.has(object->id())) {
+        setObjectSeen(object, true);
+        setObjectHeard(object, true);
+    }
+}
+
+void Creature::forgetPerceived(uint32_t id) {
+    _perception.seen.erase(id);
+    _perception.heard.erase(id);
+    _perception.invisible.erase(id);
+    _perception.reorder(id);
+}
+
+// Each change is its own notice: the perceived creature and exactly one kind
+// of change stay on the creature for the perception routines.
+void Creature::runOnNotice(const std::shared_ptr<Object> &object, PerceptionEvent event) {
+    // A notice is an event to the creature, which runs its creation script
+    // first if it has not yet.
+    runSpawnScript();
+    _savedReferences["LastPerceived"] = object;
+    _lastPerception = event;
     if (_onNotice.empty() || !coopcontrol::mayRunReactionScripts(controlFacts(*this))) {
         return;
     }
-
-    _game.scriptRunner().run(
-        _onNotice,
-        {{script::ArgKind::Caller, Variable::ofObject(_id)},
-         {script::ArgKind::LastPerceived, Variable::ofObject(object.id())},
-         {script::ArgKind::LastPerceptionHeard, Variable::ofInt(heard)},
-         {script::ArgKind::LastPerceptionInaudible, Variable::ofInt(!heard)},
-         {script::ArgKind::LastPerceptionSeen, Variable::ofInt(seen)},
-         {script::ArgKind::LastPerceptionVanished, Variable::ofInt(!seen)}});
+    _game.scriptRunner().run(_onNotice, _id);
 }
 
-void Creature::activateCombat() {
-    _lightsaberIdlePowerDownPending = false;
-    if (_combatState.active) {
-        _combatState.shouldDeactivate = false;
+// Blinded, or in darkness without Ultravision.
+bool Creature::isBlind() const {
+    return (_visibilityCounterBits & kBlindnessCounter) != 0 ||
+           (_visibilityCounterBits & (kDarknessCounter | kUltravisionCounter)) == kDarknessCounter;
+}
+
+// In combat a creature other than the controlled one sees and hears as far as
+// the party combat ranges reach; a range left blank is 0.
+float Creature::spotRange() const {
+    if (_combatState.active && _game.party().getLeader().get() != this) {
+        return _services.game.spells.range(kCombatPerceptionRangeRow).primary.value_or(0.0f);
+    }
+    return _perception.sightRange;
+}
+
+float Creature::listenRange() const {
+    if (_combatState.active && _game.party().getLeader().get() != this) {
+        return _services.game.spells.range(kCombatPerceptionRangeRow).secondary.value_or(0.0f);
+    }
+    return _perception.hearingRange;
+}
+
+void Creature::setPerceptionRangeRow(int row) {
+    _pendingPerceptionRangeRow = row;
+    _pendingPerceptionRangeByAppearance = false;
+}
+
+// A creature's own default row defers to its appearance's row.
+void Creature::resolvePerceptionRanges() {
+    if (!_pendingPerceptionRangeRow) {
         return;
     }
-    _combatState.active = true;
-    _combatState.shouldDeactivate = false;
-    _animDirty = true;
-    setLightsabersPowered(true, true);
-    // Battle cry: party members 75%, others 30%; one of BattleCry1-5.
-    if (!_dead) {
-        int chance = _game.party().isMember(*this) ? 75 : 30;
-        if (cosmeticRandomInt(0, 99) < chance) {
-            auto cry = static_cast<SoundSetEntry>(static_cast<int>(SoundSetEntry::BattleCry1) + cosmeticRandomInt(0, 4));
-            bark(cry, 100);
+    int row = *_pendingPerceptionRangeRow;
+    const bool byAppearance = _pendingPerceptionRangeByAppearance;
+    _pendingPerceptionRangeRow.reset();
+    _pendingPerceptionRangeByAppearance = false;
+    if (byAppearance) {
+        row = _appearancePerceptionRange;
+    }
+    // A row outside the ranges table gives no ranges.
+    const auto range = _services.game.spells.findRange(row);
+    if (!range) {
+        return;
+    }
+    _perception.sightRange = range->get().primary.value_or(0.0f);
+    _perception.hearingRange = range->get().secondary.value_or(0.0f);
+}
+
+// Stealth rolls are rerolled only while stealthed; awareness rolls always.
+void Creature::refreshPerceptionRolls() {
+    if (_perceptionRolls.age < kPerceptionRollInterval) {
+        return;
+    }
+    if (_stealthMode) {
+        _perceptionRolls.hide = randomInt(11, 20);
+        _perceptionRolls.moveSilently = randomInt(11, 20);
+    }
+    _perceptionRolls.spot = randomInt(1, 20);
+    _perceptionRolls.listen = randomInt(1, 20);
+    _perceptionRolls.age = 0.0f;
+}
+
+// A creature counts as still unless it shows one of its moving animations.
+// Under a clip that is only shown it is still unless it walks or runs.
+bool Creature::isStationaryForDetection() const {
+    if (_animationSource.shownOnly) {
+        return _movementType == MovementType::None;
+    }
+    switch (currentAnimationId()) {
+    case kWalkAnimationId:
+    case kWalkBackAnimationId:
+    case kRunAnimationId:
+    case kTurnInPlaceLeftAnimationId:
+    case kTurnInPlaceRightAnimationId:
+    case kWalkTurnLeftAnimationId:
+    case kWalkTurnRightAnimationId:
+    case kRunTurnLeftAnimationId:
+    case kRunTurnRightAnimationId:
+    case kInjuredWalkAnimationId:
+    case kInjuredRunAnimationId:
+    case kStealthWalkAnimationId:
+        return false;
+    default:
+        return true;
+    }
+}
+
+float Creature::maxAttackRange(const Object &target, bool choreographed, bool enemySearch) const {
+    auto weapon = getEquippedItem(InventorySlots::rightWeapon);
+    if (weapon && weapon->isRanged()) {
+        if (enemySearch) {
+            return kRangedEnemySearchRange;
+        }
+        float range = weapon->attackRange() == 0.0f ? 30.0f : weapon->attackRange();
+        if (_game.isTSL()) {
+            const int awareness = getUnopposedSkillRank(SkillType::Awareness);
+            if (awareness > 0) {
+                range += static_cast<float>(awareness);
+            }
+        }
+        return range;
+    }
+    if (!_game.isTSL()) {
+        return desiredAttackRange(target, choreographed) + 0.5f;
+    }
+    if (choreographed) {
+        return kChoreographedAttackRange + 0.1f;
+    }
+    return desiredAttackRange(target) + 0.5f;
+}
+
+float Creature::desiredAttackRange(const Object &target, bool choreographed) const {
+    if (auto *creature = dyn_cast<Creature>(&target)) {
+        if (choreographed) {
+            return _game.isTSL() ? kChoreographedAttackRange
+                                 : kChoreographedAttackLead + _creaturePersonalSpace +
+                                       creature->_creaturePersonalSpace + kChoreographedAttackTail;
+        }
+        return _hitRadius + 1.6f + creature->_hitRadius;
+    }
+    if (target.type() == ObjectType::Door) {
+        return 2.0f * _personalSpace;
+    }
+    if (target.type() == ObjectType::Placeable) {
+        return useRange(target).range;
+    }
+    return 1.5f;
+}
+
+bool Creature::isImmobile() const {
+    return _runDistance < kImmobileRunSpeed;
+}
+
+// Spotting a creature: an unstealthed one within spot range is always seen; a
+// stealthed one is seen when awareness and the spot roll beat its stealth and
+// hide roll, with the running, combat, stillness, facing and distance terms.
+bool Creature::detectsBySight(const Creature &target, bool invisible) const {
+    if (isBlind() || invisible) {
+        return false;
+    }
+    const float spot = spotRange();
+    const glm::vec3 offset {target._position - _position};
+    if (glm::dot(offset, offset) > spot * spot &&
+        !(_game.isTSL() && target.forceAlwaysUpdate())) {
+        return false;
+    }
+    if (hasVisibilityCounter(kTrueSeeingCounter)) {
+        return true;
+    }
+    if (!target._stealthMode) {
+        return true;
+    }
+    const int rank = target.getSkillRankVersus(SkillType::Stealth, *this);
+    if (rank == 0) {
+        return true;
+    }
+
+    const int hide = target._perceptionRolls.hide;
+    const int aware = getSkillRankVersus(SkillType::Awareness, target);
+    int total = aware + _perceptionRolls.spot - (rank + hide);
+    const int run = _movementType == MovementType::Run ? -5 : 0;
+    total += run;
+    int facing = 0;
+    auto leader = _game.party().getLeader();
+    const glm::vec3 toTarget {target._position - _position};
+    const float yaw = getFacing();
+    const glm::vec3 forward {-std::sin(yaw), std::cos(yaw), 0.0f};
+    const float cosine = glm::dot(glm::length(toTarget) > 0.0f ? glm::normalize(toTarget) : toTarget, forward);
+    // An NPC is worse at spotting the controlled creature behind it: TSL
+    // has a rear blind spot, KotOR a rear arc.
+    if (leader.get() != this && leader.get() == &target) {
+        if (_game.isTSL()) {
+            const float angle = glm::degrees(std::acos(std::clamp(cosine, -1.0f, 1.0f)));
+            if (angle >= std::max(0.0f, 180.0f - _blindSpot / 2.0f)) {
+                facing = -10;
+            }
+        } else if (cosine <= -0.707f) {
+            facing = -5;
+        }
+    }
+    total += facing;
+    const int combat = _combatState.active ? -10 : 0;
+    total += combat;
+    const int targetStill = target.isStationaryForDetection() ? 5 : 0;
+    const int observerStill = isStationaryForDetection() ? 5 : 0;
+    total += observerStill - targetStill;
+    const float third = glm::length(toTarget) / 3.0f;
+    const int distance = third > 2.0f ? static_cast<int>(third - 2.0f) : 0;
+    // TSL counts distance in the spotter's favour; KotOR against it.
+    total += _game.isTSL() ? distance : -distance;
+    if (total <= 0) {
+        return false;
+    }
+
+    if (leader.get() == this || leader.get() == &target) {
+        reportStealthDetection(target, _perceptionRolls.spot, hide, aware, rank,
+                               observerStill, targetStill, -distance, facing, run, combat);
+    }
+    return true;
+}
+
+// Hearing a creature: within listen range and not walled off, an unstealthed
+// one is always heard; a stealthed one when awareness and the listen roll beat
+// its stealth and move-silently roll, with the area, occlusion, running,
+// combat, stillness, distance and size terms.
+bool Creature::detectsBySound(const Creature &target, bool invisible) const {
+    // A silenced creature makes no sound.
+    if (target.isSilenced()) {
+        return false;
+    }
+    auto area = _game.module()->area();
+    const glm::vec3 lift {0.0f, 0.0f, Object::kEyeHeight};
+    const glm::vec3 eye {_position + lift};
+    const glm::vec3 targetEye {target._position + lift};
+    const glm::vec3 offset {targetEye - eye};
+    const float distance2 = glm::dot(offset, offset);
+    if (invisible || isBlind()) {
+        const float reach = maxAttackRange(target);
+        if (distance2 > reach * reach) {
+            return false;
+        }
+    }
+    const float listen = listenRange();
+    if (distance2 > listen * listen) {
+        return false;
+    }
+    // Sound always gets through, so a creature not hiding is heard.
+    if (!target._stealthMode) {
+        return true;
+    }
+    const int rank = target.getSkillRankVersus(SkillType::Stealth, *this);
+    if (rank == 0) {
+        return true;
+    }
+    const int occlusion = area->soundOcclusion(*this, target, eye, targetEye);
+
+    const int aware = getSkillRankVersus(SkillType::Awareness, target);
+    int total = occlusion - (rank + target._perceptionRolls.moveSilently) + aware + _perceptionRolls.listen +
+                area->modListenCheck();
+    if (_movementType == MovementType::Run) {
+        total -= 5;
+    }
+    if (_combatState.active) {
+        total -= 10;
+    }
+    if (target.isStationaryForDetection()) {
+        total -= 5;
+    }
+    if (isStationaryForDetection()) {
+        total += 5;
+    }
+    total -= static_cast<int>(glm::distance(_position, target._position) / 3.0f);
+    switch (target.size()) {
+    case CreatureSize::Tiny:
+        total -= 8;
+        break;
+    case CreatureSize::Small:
+        total -= 4;
+        break;
+    case CreatureSize::Large:
+        total += 4;
+        break;
+    case CreatureSize::Huge:
+        total += 8;
+        break;
+    default:
+        break;
+    }
+    return total > 0;
+}
+
+bool Creature::hasDetectedTarget(const Object &target) const {
+    if (target.type() != ObjectType::Creature || isPartyMember()) {
+        return true;
+    }
+    return _perception.sees(target.id()) && !_perception.isInvisible(target.id());
+}
+
+// The spotter's side reads the two totals, then how each side's total is made.
+void Creature::reportStealthDetection(const Creature &target, int spotRoll, int hideRoll, int aware, int rank,
+                                      int observerStill, int targetStill, int distance, int facing, int run, int combat) const {
+    auto text = [this](int strref) {
+        return _game.getFeedbackText(strref);
+    };
+    const int observerTotal = aware + spotRoll + observerStill + distance + facing + run + combat;
+    const int hiderTotal = rank + hideRoll + targetStill;
+    _game.setCustomToken(0, _name);
+    _game.setCustomToken(1, target.name());
+    _game.setCustomToken(2, std::to_string(observerTotal));
+    _game.setCustomToken(3, std::to_string(hiderTotal));
+    _game.messageLog().add(MessageLog::kFeedbackMessageType, MessageLog::Style::Combat, text(kStealthSpottedStrRef));
+
+    _game.setCustomToken(0, _name);
+    _game.setCustomToken(1, std::to_string(observerTotal));
+    _game.setCustomToken(2, std::to_string(spotRoll));
+    _game.setCustomToken(3, std::to_string(aware));
+    std::string observerLine = text(kStealthObserverStrRef);
+    const std::array<std::pair<int, int>, 5> terms {{
+        {observerStill, kStealthStationaryStrRef},
+        {distance, kStealthDistanceStrRef},
+        {facing, kStealthFacingStrRef},
+        {run, kStealthRunningStrRef},
+        {combat, kStealthCombatStrRef},
+    }};
+    for (const auto &[value, strref] : terms) {
+        if (value == 0) {
+            continue;
+        }
+        _game.setCustomToken(0, std::to_string(value));
+        observerLine += " + " + text(strref);
+    }
+    _game.messageLog().add(MessageLog::kFeedbackMessageType, MessageLog::Style::Normal, observerLine);
+
+    _game.setCustomToken(0, target.name());
+    _game.setCustomToken(1, std::to_string(hiderTotal));
+    _game.setCustomToken(2, std::to_string(hideRoll));
+    _game.setCustomToken(3, std::to_string(rank));
+    std::string hiderLine = text(kStealthHiderStrRef);
+    // The hider's stillness is listed when the spotter stands still.
+    if (observerStill != 0) {
+        _game.setCustomToken(0, std::to_string(targetStill));
+        hiderLine += " + " + text(kStealthStationaryStrRef);
+    }
+    _game.messageLog().add(MessageLog::kFeedbackMessageType, MessageLog::Style::Normal, hiderLine);
+}
+
+uint32_t Creature::lastPerceivedId() const {
+    auto object = savedReference("LastPerceived");
+    return object ? object->id() : script::kObjectInvalid;
+}
+
+// The other creature's own place in its list comes across with the list.
+void Creature::takePerception(Creature &other) {
+    _perception.seen = std::move(other._perception.seen);
+    _perception.heard = std::move(other._perception.heard);
+    _perception.invisible = std::move(other._perception.invisible);
+    _perception.order = std::move(other._perception.order);
+    other._perception.clear();
+    forgetPerceived(_id);
+    if (auto previous = _game.getObjectById(other.id())) {
+        setObjectSeen(previous, true);
+        setObjectHeard(previous, true);
+    }
+}
+
+// Saved bits: 0 seen, 1 heard, 3 invisible.
+void Creature::restoreSavedPerception(const std::vector<uint8_t> &data) {
+    for (size_t index = 0; index < data.size(); ++index) {
+        auto object = savedReference("Perception/" + std::to_string(index));
+        if (!object || object.get() == this) {
+            continue;
+        }
+        setObjectSeen(object, (data[index] & 0x1) != 0);
+        setObjectHeard(object, (data[index] & 0x2) != 0);
+        setObjectInvisible(object, (data[index] & 0x8) != 0);
+    }
+}
+
+/** The local number a TSL party member clears whenever it is set out of combat. */
+static constexpr int kCombatLocalNumber = 8;
+
+void Creature::setCombatState(bool active, CombatActivation activationType, bool holdExpiry) {
+    // Faction 5 cannot enter combat. The TSL expiry-hold input does not lock a round.
+    if (faction() == Faction::Neutral) {
+        active = false;
+    }
+    // In TSL a party member set out of combat clears its local number 8.
+    if (_game.isTSL() && !active && isPartyMember()) {
+        setLocalNumber(kCombatLocalNumber, 0);
+    }
+    const bool wasActive = _combatState.active;
+    // Entering combat state ends any head look.
+    if (active && !wasActive) {
+        lookAt(nullptr, 0.0f);
+    }
+    // A creature drawn directly into combat may shout a battle cry that the
+    // controlled creature hears within 30 m of the same area.
+    if (active && !wasActive && activationType == CombatActivation::Direct &&
+        !isPartyMember() && _game.party().player().get() != this && randomInt(0, 9) <= 2) {
+        playBattleCry();
+    }
+    _combatState.active = active;
+    _combatState.expiryHeld = active && _game.isTSL() && holdExpiry;
+    const bool drawnBladesLit = _lightsaberIdlePowerDownPending;
+    _lightsaberIdlePowerDownPending = false;
+
+    if (active) {
+        _combatState.expiryTimer.reset(8.0f);
+        // A direct activation stays direct until the state-zero transition.
+        if (_combatState.activationType != CombatActivation::Direct) {
+            _combatState.activationType = activationType;
+        }
+    } else {
+        _combatState.expiryTimer.reset(0.0f);
+        _combatState.activationType = CombatActivation::None;
+        _combatState.attackTarget.reset();
+        _combatState.roundTarget.reset();
+        _combatState.attemptedAttackTarget.reset();
+        _combatState.attemptedSpellTarget.reset();
+        spellScriptContext().clearActiveTarget();
+        _combatState.attackAction = ActionType::QueueEmpty;
+        _combatState.combatFeat = FeatType::Invalid;
+        _lastHostileTarget.reset();
+        _lastAttackAction = -1;
+        _lastCombatFeat = FeatType::Invalid;
+        _combatState.roundSpell.reset();
+        _lastForcePowerUsed = -1;
+        setLastHostileActor(script::kObjectInvalid, true);
+        // Leaving combat state clears the current round's attack records.
+        if (auto action = _currentCombatAction.lock()) {
+            action->combatAction().retireCombatRound();
+        }
+        // It also drops the round's scheduled work and ends a running round
+        // without its end-of-round script.
+        _game.combat().discardEquipment(*this);
+        // The leader's continuation attack goes with the round's scheduled work.
+        for (const auto &node : actions().nodes) {
+            auto *continuation = node->action ? dyn_cast<AttackObjectAction>(node->action.get()) : nullptr;
+            if (!continuation || !continuation->isPendingRoundContinuation()) {
+                continue;
+            }
+            continuation->cancel(node->action, *this);
+            continuation->markCancelled();
+        }
+        if (_game.combat().ownsRound(*this)) {
+            _game.combat().endRound(*this, 0);
+        }
+    }
+
+    // Entering combat state does not enter party combat mode; that follows
+    // the member's own attempted target. A direct exit still leaves it.
+    if (!active && activationType == CombatActivation::Direct) {
+        setPartyCombatMode(false);
+    }
+    // Only a change of combat state powers the hand items on or off; leaving
+    // it again puts out only the blades a weapon draw lit.
+    if (!active || !wasActive) {
+        _animDirty = true;
+        if (active != wasActive || drawnBladesLit) {
+            setLightsabersPowered(active, true);
         }
     }
 }
 
-void Creature::setLightsaberPowerOverride(bool override, bool powered, bool showTransition) {
-    if (!override) {
-        _lightsaberPowerOverride.reset();
+void Creature::applyFuryState(int spellId) {
+    _furyDamageBonus = 0;
+    switch (spellId) {
+    case static_cast<int>(SpellType::Fury):
+    case static_cast<int>(SpellType::WookieeRageI):
+        _furySpellState = 7;
+        break;
+    case static_cast<int>(SpellType::ImprovedFury):
+    case static_cast<int>(SpellType::WookieeRageII):
+        _furySpellState = 8;
+        break;
+    case static_cast<int>(SpellType::MasterFury):
+    case static_cast<int>(SpellType::WookieeRageIII):
+        _furySpellState = 9;
+        break;
+    default:
+        break;
+    }
+}
+
+void Creature::clearFuryState() {
+    _furyDamageBonus = kNoFuryDamageBonus;
+    _furySpellState = 0;
+}
+
+void Creature::incrementFuryDamageBonus() {
+    if (!_game.isTSL()) {
         return;
     }
-    _lightsaberPowerOverride = powered;
-    _lightsaberIdlePowerDownPending = false;
-    setLightsabersPowered(powered, showTransition);
+    if (_furyDamageBonus != kNoFuryDamageBonus && _furyDamageBonus <= 5) {
+        ++_furyDamageBonus;
+    }
 }
 
 void Creature::setLightsabersPowered(bool powered, bool animate) {
-    // A script override holds the blades in its state against every
-    // game-driven change (combat start/end, drawing, idle power-down).
-    if (_lightsaberPowerOverride) {
-        powered = *_lightsaberPowerOverride;
+    if (_handPowerHeld) {
+        return;
     }
-    // A dead creature's blades stay off (a corpse can still be the target of
-    // a round that is starting, which would otherwise light them again).
-    if (_dead) {
-        powered = false;
+    powerHandItems(powered, animate);
+}
+
+void Creature::overrideLightsabers(int override, bool powered, bool animate) {
+    // A KotOR script holds the hands only with exactly TRUE, and lets go with FALSE.
+    if (!_game.isTSL()) {
+        _handPowerHeld = override == 1;
     }
+    if (override == 0) {
+        return;
+    }
+    powerHandItems(powered, animate);
+}
+
+void Creature::putOutItemLeavingSlot(int slot) {
+    if (_handPowerHeld) {
+        return;
+    }
+    powerSlotItem(slot, false, false);
+}
+
+void Creature::resetHandPower() {
+    _handPowerHeld = false;
+    powerHandItems(false, false);
+    _poweredHands = PoweredHands {};
+}
+
+void Creature::powerHandItems(bool powered, bool animate) {
+    powerSlotItem(InventorySlots::rightWeapon, powered, animate);
+    powerSlotItem(InventorySlots::leftWeapon, powered, animate);
+}
+
+// Without the transition a lightsaber goes straight to lit or out, its hum
+// starting or stopping, with no power-up or power-down clip or sound.
+void Creature::powerSlotItem(int slot, bool powered, bool animate) {
     auto model = std::static_pointer_cast<ModelSceneNode>(_sceneNode);
     if (!model) {
         return;
     }
-
-    const std::array<std::pair<int, std::string>, 2> weaponSlots {{
-        {InventorySlots::rightWeapon, g_rightHandNode},
-        {InventorySlots::leftWeapon, g_leftHandNode},
-    }};
-    for (auto [slot, attachment] : weaponSlots) {
-        auto weapon = static_cast<ModelSceneNode *>(model->getAttachment(attachment));
-        if (!weapon || weapon->model().classification() != MdlClassification::lightsaber) {
-            continue;
-        }
-
-        const auto activeAnimation = weapon->activeAnimationName();
-        if ((powered && (activeAnimation == "powerup" || activeAnimation == "powered")) ||
-            (!powered && (activeAnimation == "powerdown" || activeAnimation == "off"))) {
-            continue;
-        }
-        weapon->playAnimation(animate ? (powered ? "powerup" : "powerdown") : (powered ? "powered" : "off"));
-        if (!animate) {
-            continue;
-        }
-        auto item = getEquippedItem(slot);
-        if (item) {
-            powered ? item->powerUp(_position) : item->powerDown(_position);
-        }
+    // Every item counts, lit or not, lightsaber or not, whatever its slot.
+    auto item = getEquippedItem(slot);
+    if (item) {
+        updatePoweredHands(*item, powered);
     }
+
+    // Only a hand holds a lightsaber that lights.
+    if (slot != InventorySlots::rightWeapon && slot != InventorySlots::leftWeapon) {
+        return;
+    }
+    const auto &attachment = slot == InventorySlots::rightWeapon ? g_rightHandNode : g_leftHandNode;
+    auto weapon = static_cast<ModelSceneNode *>(model->getAttachment(attachment));
+    if (!weapon || weapon->model().classification() != MdlClassification::lightsaber) {
+        return;
+    }
+
+    const auto activeAnimation = weapon->activeAnimationName();
+    if ((powered && (activeAnimation == "powerup" || activeAnimation == "powered")) ||
+        (!powered && (activeAnimation == "powerdown" || activeAnimation == "off"))) {
+        return;
+    }
+    weapon->playAnimation(animate ? (powered ? "powerup" : "powerdown") : (powered ? "powered" : "off"));
+    if (item) {
+        powered ? item->powerUp(_position, animate, isPresent()) : item->powerDown(_position, animate, isPresent());
+    }
+}
+
+// A hand counts while the lightsaber in it is lit. Any other item powered on
+// or off, whichever hand it is in, keeps the hands powered until a lightsaber
+// is powered on or off again.
+void Creature::updatePoweredHands(const Item &item, bool on) {
+    // Hands count only while the creature has a model.
+    if (!_sceneNode) {
+        return;
+    }
+    const bool right = getEquippedItem(InventorySlots::rightWeapon).get() == &item;
+    const bool left = !right && getEquippedItem(InventorySlots::leftWeapon).get() == &item;
+    // A lit item powered on again counts only its own hand; an unlit item
+    // powered off counts none.
+    if (on) {
+        if (item.isPowered()) {
+            _poweredHands.right = right;
+            _poweredHands.left = left;
+        } else {
+            _poweredHands.right = _poweredHands.right || right;
+            _poweredHands.left = _poweredHands.left || left;
+        }
+    } else if (item.isPowered()) {
+        _poweredHands.right = _poweredHands.right && !right;
+        _poweredHands.left = _poweredHands.left && !left;
+    } else {
+        _poweredHands.right = false;
+        _poweredHands.left = false;
+    }
+    const int itemType = item.itemType();
+    _poweredHands.notLightsaber = itemType < Item::kDoubleLightsaberItemType || itemType > Item::kLightsaberItemType;
 }
 
 void Creature::updateLightsaberSoundPositions() {
@@ -3342,21 +7409,12 @@ void Creature::updateLightsaberSoundPositions() {
     }
 }
 
-void Creature::deactivateCombat(float delay) {
-    if (delay <= 0.0f) {
-        _lightsaberIdlePowerDownPending = false;
-        _combatState.active = false;
-        _combatState.shouldDeactivate = false;
-        _combatState.debilitated = false;
-        _animDirty = true;
-        setLightsabersPowered(false, true);
-        return;
+std::shared_ptr<Item> Creature::getEquippedOffhandWeapon() const {
+    auto right = getEquippedItem(InventorySlots::rightWeapon);
+    if (right && right->weaponWield() == WeaponWield::DoubleBladedSword) {
+        return right;
     }
-    if (!_combatState.active) {
-        return;
-    }
-    _combatState.shouldDeactivate = true;
-    _combatState.deactivationTimer.reset(delay);
+    return getEquippedItem(InventorySlots::leftWeapon);
 }
 
 bool Creature::isTwoWeaponFighting() const {
@@ -3386,8 +7444,26 @@ std::shared_ptr<Item> Creature::getOffhandAttackWeapon() const {
     return offhand;
 }
 
-void Creature::beginCombatAttack(std::shared_ptr<Object> target, FeatType feat) {
-    _combatState.attackTarget = target;
+int Creature::currentCombatAttackType() const {
+    const auto action = _currentCombatAction.lock();
+    return action ? action->combatAction().currentCombatAttackType() : 0;
+}
+
+AttackResultType Creature::currentCombatAttackResult() const {
+    const auto action = _currentCombatAction.lock();
+    return action ? action->combatAction().currentCombatAttackResult() : AttackResultType::Invalid;
+}
+
+bool Creature::isCurrentAttackRanged() const {
+    const auto action = _currentCombatAction.lock();
+    const auto attacks = action ? action->combatAction().combatAttacks() : std::nullopt;
+    return attacks && attacks->get().recordRanged();
+}
+
+void Creature::beginCombatAttack(Object &targetObject, FeatType feat) {
+    _roundActionKind = kAttackRoundAction;
+    interruptActivities();
+    _combatState.attackTarget = _game.getObjectById(targetObject.id());
     _combatState.attackAction = ActionType::AttackObject;
     _combatState.combatFeat = feat;
 }
@@ -3396,53 +7472,422 @@ void Creature::setAttemptedAttackTarget(uint32_t target) {
     _combatState.attemptedAttackTarget = _game.getObjectById(target);
 }
 
-void Creature::setAttemptedSpellTarget(const std::shared_ptr<Object> &target) {
-    _combatState.attemptedSpellTarget = target;
+void Creature::setOrderedAttackTarget(uint32_t target) {
+    _combatState.orderedAttackTarget = _game.getObjectById(target);
 }
 
-void Creature::recordForcePowerUsed(SpellType spell) {
-    _lastForcePower = static_cast<int>(spell);
-    _lastForcePowerSuccess = true;
-    _lastAttackAction = ActionType::CastSpell;
+void Creature::forgetFallenCombatTargets() {
+    // A target that is gone or dead is forgotten: a dead creature, or a door or
+    // container that is not plot at no hit points.
+    const auto fallen = [](const std::shared_ptr<Object> &object) {
+        return !object || object->isDead();
+    };
+    if (fallen(_combatState.attackTarget.resolve())) {
+        _combatState.attackTarget.reset();
+    }
+    if (fallen(_combatState.attemptedAttackTarget.resolve())) {
+        _combatState.attemptedAttackTarget.reset();
+    }
+    auto &spellContext = spellScriptContext();
+    if (fallen(spellContext.activeTarget())) {
+        spellContext.clearActiveTarget();
+    }
+    if (fallen(_combatState.attemptedSpellTarget.resolve())) {
+        _combatState.attemptedSpellTarget.reset();
+    }
+    releaseRoundAttackers();
 }
 
-void Creature::cancelCombat() {
-    _combatState.active = false;
-    _combatState.shouldDeactivate = false;
-    _combatState.debilitated = false;
+void Creature::recordQueuedAttack(Object &target) {
+    if (auto *creature = dyn_cast<Creature>(&target)) {
+        const auto leader = _game.party().getLeader();
+        if (creature->actsAsPC() || leader.get() == creature) {
+            creature->_incomingAttacker = SavedObjectReference::fromRuntimeId(id());
+            _game.bindSavedObjectReference(creature->_incomingAttacker);
+        }
+    }
+    // Accepted ordinary attack submission broadcasts the actor's own ID,
+    // including when the target is a door or placeable. Intent is initialized
+    // afterward and does not replace the intent of an already queued attack.
+    broadcastCombatState(id());
+    // A party member taking up an attack shouts a battle cry one time in ten.
+    if (isPartyMember() && randomInt(0, 9) == 0) {
+        playBattleCry();
+    }
+    if (!_combatState.attemptedAttackTarget.resolve()) {
+        setAttemptedAttackTarget(target.id());
+    }
+    // A plot door, or in TSL a plot placeable, fails to open for the attacker
+    // when told it is attacked.
+    if ((isa<Door>(&target) || (_game.isTSL() && isa<Placeable>(&target))) && target.plotFlag()) {
+        signalFailToOpen(target, *this);
+    }
+}
+
+uint32_t Creature::getFirstAttacker() {
+    // A creature outside the area has no attackers to find; the walk it holds
+    // is kept as it is.
+    auto area = _game.module()->area();
+    if (!area->isObjectResident(*this)) {
+        return script::kObjectInvalid;
+    }
+    return _attackerList.first(area->objects(), [this](const auto &object) {
+            const auto creature = dyn_cast<Creature>(object);
+            return creature && creature->getAttackTarget().get() == this; }, [](const auto &object) { return object->id(); });
+}
+
+void Creature::setPartyCombatMode(bool active) {
+    _partyCombatMode = active;
+    _game.syncPartyCombatMode();
+}
+
+void Creature::removeCombatInvisibilityEffects() {
+    std::vector<EffectId> packages;
+    for (const auto &effect : effects()) {
+        if (effect.type() == EffectType::Invisibility &&
+            effect.integerParameter(0) == static_cast<int>(InvisibilityType::Normal)) {
+            if (std::find(packages.begin(), packages.end(), effect.id) == packages.end()) {
+                packages.push_back(effect.id);
+            }
+        }
+    }
+    for (auto id : packages) {
+        removeEffectsById(id);
+    }
+}
+
+void Creature::removeMindTrickEffects() {
+    if (!_game.isTSL()) {
+        return;
+    }
+    // The live list is walked by position, which moves on after a removal:
+    // a record that a removal shifts into the freed position is passed over.
+    for (size_t index = 0; index < effects().size(); ++index) {
+        const auto &effect = effects()[index];
+        if (effect.serializedType > SavedEffectTypes::setState) {
+            break;
+        }
+        if (effect.serializedType != SavedEffectTypes::setState) {
+            continue;
+        }
+        const auto state = static_cast<CreatureState>(effect.integerParameter(0));
+        if (state != CreatureState::MindTrick && state != CreatureState::DroidScramble) {
+            continue;
+        }
+        const EffectId id = effect.id;
+        removeEffectsById(id);
+    }
+}
+
+void Creature::disturbCast(int damage) {
+    const auto current = getCurrentAction();
+    const auto *cast = current ? dyn_cast<CastSpellAction>(&current->combatAction()) : nullptr;
+    if (!cast || !cast->breaksConcentration(*this, damage)) {
+        return;
+    }
+    debug(str(boost::format("Concentration lost: actor=%u spell=%d") % id() % static_cast<int>(cast->spell()->type)), LogChannel::Combat);
+    // The cast ends where it stands, unless it can no longer be cleared, and
+    // leaves the queue as a finished action does.
+    if (current->isClearable()) {
+        current->cancel(current, *this);
+        current->markCancelled();
+        releaseOrientationLock();
+    }
+    playDamageFlinch();
+    // A special ability of no explicit level is used up; a power costs its
+    // Force points.
+    if (spellCastContext().castingClass == kSpellLikeAbilityClass) {
+        consumeSpellLikeAbility(cast->spell()->type, kUnspecifiedCasterLevel);
+    } else {
+        paySpellForcePointCost(*cast->spell());
+    }
+}
+
+void Creature::broadcastCombatState(uint32_t opponentId) {
+    auto opponent = _game.getObjectById<Creature>(opponentId);
+    if (!opponent) {
+        return;
+    }
+    const auto attemptedAttack = opponent->_combatState.attemptedAttackTarget.resolve();
+    const auto attemptedSpell = opponent->_combatState.attemptedSpellTarget.resolve();
+    auto activationType = [&](const Creature &member) {
+        return attemptedAttack.get() == &member || attemptedSpell.get() == &member
+                   ? CombatActivation::Direct
+                   : CombatActivation::Indirect;
+    };
+    if (opponent.get() == this || isEnemyReputation(getReputationToward(*opponent))) {
+        setCombatState(true, activationType(*this), false);
+    }
+    // A plot creature does not rouse its faction.
+    if (plotFlag()) {
+        return;
+    }
+    // The faction pass includes this creature, which is always within range.
+    if (isEnemyReputation(getReputationToward(*opponent))) {
+        setCombatState(true, activationType(*this), false);
+        setExcitedState(1);
+    }
+    auto area = _game.module()->area();
+    if (!area->isObjectResident(*this)) {
+        return;
+    }
+    // Snapshot membership before any presentation or script can change the area.
+    const auto members = area->getObjectsByType(ObjectType::Creature);
+    const bool alwaysInRange = _game.isTSL() && forceAlwaysUpdate();
+    for (const auto &object : members) {
+        auto member = std::static_pointer_cast<Creature>(object);
+        if (!member->isRuntimeLive() || member.get() == this || member->faction() != faction()) {
+            continue;
+        }
+        const float range = isPartyMember() ? 30.0f : member->spotRange();
+        if (!alwaysInRange && getSquareDistanceTo(*member) > range * range) {
+            continue;
+        }
+        if (isEnemyReputation(member->getReputationToward(*opponent))) {
+            member->setCombatState(true, activationType(*member), false);
+            member->setExcitedState(1);
+        }
+    }
+}
+
+static std::shared_ptr<Item> attackWeapon(const Creature &attacker, int weaponAttackType) {
+    switch (weaponAttackType) {
+    case 1:
+    case 6:
+        return attacker.getEquippedItem(InventorySlots::rightWeapon);
+    case 2:
+        return attacker.getEquippedItem(InventorySlots::leftWeapon);
+    case 3:
+        return attacker.getEquippedItem(InventorySlots::cWeaponL);
+    case 4:
+        return attacker.getEquippedItem(InventorySlots::cWeaponR);
+    case 5:
+        return attacker.getEquippedItem(InventorySlots::cWeaponB);
+    case 7:
+    case 8:
+        return attacker.getEquippedItem(InventorySlots::hands);
+    default:
+        return nullptr;
+    }
+}
+
+void Creature::recordAttackWeapon(int weaponAttackType) {
+    const auto weapon = attackWeapon(*this, weaponAttackType);
+    _lastWeaponUsed = weapon ? weapon->id() : script::kObjectInvalid;
+}
+
+void Creature::receiveAttackEvent(std::optional<std::reference_wrapper<const AttackHistory>> history, uint32_t attackerId,
+                                  std::optional<std::reference_wrapper<const AttackEventFields>> fields) {
+    // Capture borrowed values before callbacks can retire their owning round.
+    if (history) {
+        _receivedAttack = history->get();
+    }
+    const int weaponType = fields ? fields->get().weaponAttackType : 0;
+    auto attacker = _game.getObjectById<Creature>(attackerId);
+    const auto weapon = attacker ? attackWeapon(*attacker, weaponType) : nullptr;
+    _savedReferences["LastAttacker"] = _game.getObjectById(attackerId);
+    setLastHostileActor(attackerId);
+    if (attacker) {
+        attacker->broadcastCombatState(id());
+        attacker->removeCombatInvisibilityEffects();
+        attacker->_lastWeaponUsed = weapon ? weapon->id() : script::kObjectInvalid;
+    }
+    if (!isRuntimeLive()) {
+        return;
+    }
+    broadcastCombatState(attackerId);
+    // Neither a dead creature nor an incapacitated party member reacts.
+    if (!isDead() && !isTemporarilyDead()) {
+        runAttackedScript(attackerId);
+        if (isRuntimeLive()) {
+            removeMindTrickEffects();
+        }
+    }
+}
+
+void Creature::receiveSpellCastAt(uint32_t casterId, int spell, int harmful) {
+    // A creature records a creature caster as itself and an area of effect as
+    // the creature that created it; any other caster is recorded as no object.
+    auto casterObject = _game.getObjectById(casterId);
+    if (auto areaOfEffect = casterObject ? dyn_cast<AreaOfEffect>(casterObject.get()) : nullptr) {
+        casterObject = areaOfEffect->creator();
+    }
+    if (casterObject && !isa<Creature>(casterObject.get())) {
+        casterObject.reset();
+    }
+    casterId = casterObject ? casterObject->id() : script::kObjectInvalid;
+    setLastSpellCast(casterId, spell, harmful);
+    if (harmful == 1) {
+        setLastHostileActor(casterId);
+    }
+    if (!isDead() && !isTemporarilyDead()) {
+        _game.scriptRunner().run(getOnSpellCastAt(), {{script::ArgKind::Caller, Variable::ofObject(_id)}});
+    }
+    if (!isRuntimeLive() || harmful == 0) {
+        return;
+    }
+    auto caster = _game.getObjectById<Creature>(casterId);
+    if (!caster) {
+        return;
+    }
+    // A harmful spell engages both sides and excites the caster's spell row.
+    caster->broadcastCombatState(id());
+    caster->setExcitedState(2);
+    caster->removeCombatInvisibilityEffects();
+    if (!isRuntimeLive()) {
+        return;
+    }
+    broadcastCombatState(casterId);
+    setExcitedState(1);
+}
+
+bool Creature::updatePartyCombatMode(const Creature *storedCreature, const Object *carriedObject, bool holdDeadTarget) {
+    if (!isPartyMember()) {
+        return false;
+    }
+    const auto attack = _combatState.attemptedAttackTarget.resolve();
+    const auto spell = _combatState.attemptedSpellTarget.resolve();
+    const bool attacking = attack && !attack->isDead();
+    if (!_partyCombatMode) {
+        const bool casting = spell && spell.get() != this && spell != attack && !spell->isDead();
+        if (attacking || casting) {
+            setPartyCombatMode(true);
+        }
+        return false;
+    }
+    auto leader = _game.party().getLeader();
+    auto isHostile = [&](const Creature &creature) {
+        return leader && _services.game.reputes.getIsEnemy(creature, *leader);
+    };
+    if (holdDeadTarget) {
+        return false;
+    }
+    // A hostile stored creature keeps the mode even once it is dead, as does a
+    // locked door or placeable carried to this member.
+    if (storedCreature && isHostile(*storedCreature)) {
+        return false;
+    }
+    if (carriedObject) {
+        if (auto *door = dyn_cast<Door>(carriedObject); door && door->isLocked()) {
+            return false;
+        }
+        if (auto *placeable = dyn_cast<Placeable>(carriedObject); placeable && placeable->isLocked()) {
+            return false;
+        }
+    }
+    if (attacking) {
+        return false;
+    }
+    if (spell && spell != attack && !spell->isDead()) {
+        return false;
+    }
+    const auto incoming = _incomingAttacker.boundObject();
+    if (incoming && incoming != attack && incoming != spell && !incoming->isDead()) {
+        auto *incomingCreature = dyn_cast<Creature>(incoming.get());
+        if (!incomingCreature || isHostile(*incomingCreature)) {
+            return false;
+        }
+    }
+    setPartyCombatMode(false);
+    return true;
+}
+
+void Creature::cancelCombat(int runEndRound) {
+    // An attack its round has taken up ends with the round below.
+    clearAllActions();
+    setCombatState(false);
+    setLastHostileActor(script::kObjectInvalid, true);
+    discardHostileActionGroups();
+    _game.combat().endRound(*this, runEndRound);
     _combatState.attackTarget.reset();
-    _combatState.attemptedAttackTarget.reset();
-    _combatState.attemptedSpellTarget.reset();
-    _combatState.attackAction = ActionType::QueueEmpty;
-    _combatState.combatFeat = FeatType::Invalid;
-    _combatState.deactivationTimer.reset(0.0f);
-    _lastHostileTarget.reset();
-    _lastAttackAction = ActionType::QueueEmpty;
-    _lastCombatFeat = FeatType::Invalid;
-    _lastForcePower = -1;
-    _lastForcePowerSuccess = false;
-    _animDirty = true;
+    _combatState.roundTarget.reset();
+    setPartyCombatMode(false);
+}
+
+// The farthest an object can be seen in an area.
+static constexpr float kMaxObjectVisibleDistance = 250.0f;
+
+void Creature::surrenderToEnemies(bool retainOwnEffects) {
+    cancelCombat();
+    clearAllEffects(retainOwnEffects);
+    if (auto area = spatialArea()) {
+        const ObjectList creatures = area->get().getObjectsByType(ObjectType::Creature);
+        for (const auto &object : creatures) {
+            auto &other = static_cast<Creature &>(*object);
+            if (&other == this ||
+                getSquareDistanceTo(other) > kMaxObjectVisibleDistance * kMaxObjectVisibleDistance ||
+                !isEnemyReputation(getReputationToward(other)))
+                continue;
+            other.cancelCombat();
+            other.clearAllEffects(retainOwnEffects);
+        }
+    }
+    setFaction(Faction::Neutral);
+}
+
+void Creature::pacify() {
+    auto area = spatialArea();
+    if (!area) {
+        return;
+    }
+    const ObjectList creatures = area->get().getObjectsByType(ObjectType::Creature);
+    for (const auto &object : creatures) {
+        auto &other = static_cast<Creature &>(*object);
+        if (other.getAttemptedAttackTarget() != _id && other.getAttackTarget().get() != this &&
+            other.attemptedSpellTarget().get() != this &&
+            other.spellScriptContext().activeTarget().get() != this &&
+            other.getLastHostileActor() != _id)
+            continue;
+        // Leaving combat state also forgets the last hostile actor.
+        other.setCombatState(false);
+        other.clearHostileActionsAgainst(*this);
+    }
+}
+
+void Creature::refreshBodyFuel() {
+    if (_bodyFuel) {
+        _currentForce = maxForcePoints();
+    }
 }
 
 void Creature::finishCombatRound() {
+    releaseRoundAttackers();
+    recordCombatRound();
+}
+
+void Creature::releaseRoundAttackers() {
+    const auto incoming = _incomingAttacker.boundObject();
+    if (!incoming || incoming->isDead()) {
+        _incomingAttacker = SavedObjectReference {};
+    }
+    _attackerList.clear();
+}
+
+void Creature::recordCombatRound() {
     if (auto target = _combatState.attackTarget.resolve()) {
         _lastHostileTarget = target;
     } else {
         _lastHostileTarget.reset();
     }
-    _lastAttackAction = _combatState.attackAction;
+    // A round without an action, as when leaving combat ends one, leaves -1.
+    _lastAttackAction = _combatState.attackAction == ActionType::QueueEmpty ? -1 : static_cast<int>(_combatState.attackAction);
     if (_combatState.combatFeat != FeatType::Invalid) {
         _lastCombatFeat = _combatState.combatFeat;
     }
+    // A spell round leaves its power as the last one used.
+    if (_combatState.roundSpell) {
+        _lastForcePowerUsed = *_combatState.roundSpell;
+    }
+    _combatState.roundSpell.reset();
 }
 
 void Creature::adjustModifiedAttacks(int amount) {
-    _modifiedAttacks = std::clamp(_modifiedAttacks + amount, 0, 2);
-}
-
-void Creature::onEffectsCleared() {
-    _modifiedAttacks = 0;
-    _assuredHit = false;
+    _modifiedAttacks += amount;
+    // KotOR saturates this value on writes. TSL retains the raw value and caps
+    // its contribution when constructing on-hand attacks.
+    if (!_game.isTSL()) {
+        _modifiedAttacks = std::clamp(_modifiedAttacks, 0, 2);
+    }
 }
 
 bool Creature::applyAssuredHit() {
@@ -3453,25 +7898,225 @@ bool Creature::applyAssuredHit() {
     return true;
 }
 
+bool Creature::applyAssuredDeflection(int returnDamage) {
+    if (_assuredDeflection || _assuredReturn) {
+        return false;
+    }
+    _assuredDeflection = true;
+    _assuredReturn = returnDamage != 0;
+    return true;
+}
+
 Alignment Creature::alignment() const {
-    if (_goodEvil <= 40) {
+    if (_goodEvil <= kDarkSideMaxGoodEvil) {
         return Alignment::DarkSide;
     }
-    if (_goodEvil >= 60) {
+    if (_goodEvil >= kLightSideMinGoodEvil) {
         return Alignment::LightSide;
     }
     return Alignment::Neutral;
 }
 
+namespace {
+
+constexpr char kPlayerAlignmentGlobal[] = "G_PC_Align_Val";
+
+// Mastery of a side of the Force strengthens influence by the level held in
+// its prestige class.
+float influenceFactor(int classLevel) {
+    if (classLevel > 18) {
+        return 2.0f;
+    }
+    if (classLevel > 14) {
+        return 1.8f;
+    }
+    if (classLevel > 10) {
+        return 1.6f;
+    }
+    if (classLevel > 6) {
+        return 1.4f;
+    }
+    if (classLevel >= 1) {
+        return 1.2f;
+    }
+    return 1.0f;
+}
+
+// Influence above 50 pulls the companion's own alignment toward the player
+// character's side, influence below 50 pushes it away; the further the player
+// character is from balance, the stronger the pull.
+int influenceAlignment(int base, int influence, int charismaBonus, float factor, int playerAlignment) {
+    const int total = influence + charismaBonus;
+    const float lean = total > 100 ? 50.0f : (total < 0 ? -50.0f : static_cast<float>(total - 50));
+    const float pull = factor * lean / 50.0f;
+    const float push = static_cast<float>(playerAlignment - 50) / 50.0f * pull;
+    const float value = push <= 0.0f
+                            ? static_cast<float>(base) * (1.0f + push)
+                            : static_cast<float>(base) + static_cast<float>(kMaxGoodEvil - base) * push;
+    if (value > static_cast<float>(kMaxGoodEvil)) {
+        return kMaxGoodEvil;
+    }
+    if (value < static_cast<float>(kMinGoodEvil)) {
+        return kMinGoodEvil;
+    }
+    return static_cast<int>(value);
+}
+
+} // namespace
+
+void Creature::modifyAlignment(int shift, bool dontModifyNPCs) {
+    const auto clampGoodEvil = [](int value) {
+        return std::clamp(value, kMinGoodEvil, kMaxGoodEvil);
+    };
+    const auto shifted = [&]() {
+        return clampGoodEvil(_goodEvil + shift);
+    };
+    Party &party = _game.party();
+    if (!_game.isTSL()) {
+        _goodEvil = shifted();
+    } else if (_playerCreated) {
+        _goodEvil = shifted();
+        if (!dontModifyNPCs) {
+            _game.setGlobalNumber(kPlayerAlignmentGlobal, _goodEvil);
+            party.recomputeCompanionInfluence();
+        }
+    } else if (party.isMember(*this)) {
+        _baseCNPCAlignment = clampGoodEvil(_baseCNPCAlignment + shift);
+        recomputeInfluenceAlignment();
+    } else {
+        _goodEvil = shifted();
+    }
+    updatePureGoodEvilPowers();
+}
+
+void Creature::updatePureGoodEvilPowers() {
+    if (_goodEvil == kMaxGoodEvil) {
+        removePureAlignmentPowers(false);
+        addPureAlignmentPowers(true);
+    } else if (_goodEvil == kMinGoodEvil) {
+        removePureAlignmentPowers(true);
+        addPureAlignmentPowers(false);
+    } else {
+        removePureAlignmentPowers(true);
+        removePureAlignmentPowers(false);
+    }
+}
+
+void Creature::removePureAlignmentPowers(bool good) {
+    const EffectType type = good ? EffectType::PureGoodPowers : EffectType::PureEvilPowers;
+    const auto found = std::find_if(effects().begin(), effects().end(),
+                                    [type](const EffectInstance &effect) { return effect.type() == type; });
+    if (found != effects().end()) {
+        removeEffectsById(found->id);
+    }
+}
+
+void Creature::addPureAlignmentPowers(bool good) {
+    removePureAlignmentPowers(good);
+    auto powers = std::make_shared<PureAlignmentPowersEffect>(good);
+    auto instance = powers->saveFacingInstance();
+    instance.effect = powers;
+    instance.creatorId = id();
+    _game.bindEffectCreator(instance);
+    instance.setDuration(DurationType::Innate, 0.0f);
+    instance.restoring = false;
+    applyEffect(std::move(instance));
+}
+
+void Creature::recomputeInfluenceAlignment() {
+    if (!_game.isTSL()) {
+        return;
+    }
+    // Kreia's alignment is her own, whatever her influence.
+    if (boost::iequals(_tag, "kreia")) {
+        _goodEvil = std::clamp(_baseCNPCAlignment, kMinGoodEvil, kMaxGoodEvil);
+        return;
+    }
+    // Influence belongs to a companion's roster slot, and its base to the
+    // companion's row of influence.2da; a creature with neither has none.
+    Party &party = _game.party();
+    const auto identity = party.rosterIdentity(*this);
+    if (!identity || identity->kind != RosterKind::Npc) {
+        return;
+    }
+    const auto baseInfluence = party.baseInfluence(_tag);
+    if (!baseInfluence) {
+        return;
+    }
+
+    const int playerAlignment = _game.getGlobalNumber(kPlayerAlignmentGlobal);
+    std::shared_ptr<Creature> player;
+    for (int index = 0; index < 3 && !player; ++index) {
+        auto member = party.getMember(index);
+        if (member && member->isPlayerCreated()) {
+            player = std::move(member);
+        }
+    }
+    if (!player) {
+        player = party.player();
+    }
+    float factor = 1.0f;
+    int charismaBonus = 0;
+    if (player) {
+        charismaBonus = 3 * player->getEffectiveAbilityModifier(Ability::Charisma);
+        const auto &attributes = player->attributes();
+        if (player->hasEffectiveFeat(FeatType::DarkSideCorruption)) {
+            if (player->alignment() == Alignment::DarkSide) {
+                factor = influenceFactor(attributes.getClassLevel(ClassType::SithLord));
+            }
+        } else if (player->hasEffectiveFeat(FeatType::LightSideEnlightenment) && player->alignment() == Alignment::LightSide) {
+            factor = influenceFactor(attributes.getClassLevel(ClassType::JediMaster));
+        }
+    }
+
+    const int npc = identity->slot;
+    auto influence = party.influence(npc);
+    // Influence never set starts at the companion's base influence.
+    if (!influence) {
+        influence = *baseInfluence;
+        party.setInfluence(npc, *influence);
+    }
+    _goodEvil = influenceAlignment(_baseCNPCAlignment, *influence, charismaBonus, factor, playerAlignment);
+    updatePureGoodEvilPowers();
+}
+
+bool Creature::isEffectLinkImmune(const Effect &effect) const {
+    if (const auto *link = dynamic_cast<const LinkEffectsEffect *>(&effect)) {
+        return isEffectLinkImmune(*link->childEffect()) ||
+               isEffectLinkImmune(*link->parentEffect());
+    }
+    EffectInstance record = effect.saveFacingInstance();
+    int state = record.serializedType == SavedEffectTypes::setState ? record.integerParameter(0) : 0;
+    auto row = getEffectImmunityRow(_game.k2Rules(), record.serializedType, state);
+    // K1's own gameeffects.2da may stop short of K2's state rows (the merge
+    // does not extend it): a row it does not have reads as no immunity.
+    if (!row || *row >= _services.game.combatTables.gameEffectRowCount()) {
+        return false;
+    }
+    // An immunity the table has no column or no value for reads as none, as
+    // a failed table lookup leaves it.
+    const int count = immunityTypeCount(_game.isTSL());
+    for (int immunity : _services.game.combatTables.gameEffectImmunities(*row)) {
+        // Immunity is judged without an opposing creature; the creator is
+        // only told of it.
+        const auto type = static_cast<ImmunityType>(immunity);
+        if (immunity < count && hasEffectImmunity(type)) {
+            addLinkImmunityFeedback(_game, record.boundCreator(), *this, type);
+            return true;
+        }
+    }
+    return false;
+}
+
 bool Creature::hasEffectImmunity(
-    ImmunityType immunityType, const Creature *creator) const {
-    for (const EffectInstance *appliedPtr : flatEffects()) {
-        const EffectInstance &applied = *appliedPtr;
+    ImmunityType immunityType, std::optional<std::reference_wrapper<const Creature>> creator) const {
+    for (const EffectInstance &applied : effects()) {
         if (!applied.hasLiveRuntimeSource()) {
             continue;
         }
         if (applied.type() == EffectType::Immunity &&
-            applied.integerParameter(0) == static_cast<int>(immunityType) &&
+            (applied.integerParameter(0) == static_cast<int>(immunityType) ||
+             applied.integerParameter(0) == static_cast<int>(ImmunityType::All)) &&
             applied.appliesVersus(creator)) {
             return true;
         }
@@ -3480,64 +8125,111 @@ bool Creature::hasEffectImmunity(
 }
 
 int Creature::getAbilityEffectModifier(Ability ability) const {
-    static constexpr int kMaximumAbilityEffectModifier = 30;
-    EffectModifierReducer reducer;
-    int subtype = static_cast<int>(ability);
-
-    for (const EffectInstance *appliedPtr : flatEffects()) {
-        const EffectInstance &applied = *appliedPtr;
-        if (!applied.hasLiveRuntimeSource()) {
+    auto reducer = EffectBonusReducer::forAbility(_game.isTSL());
+    for (const EffectInstance &effect : effects()) {
+        if (!effect.hasLiveRuntimeSource() ||
+            effect.integerParameter(0, -1) != static_cast<int>(ability))
             continue;
-        }
-        if (applied.integerParameter(0, -1) != subtype) {
-            continue;
-        }
-        int amount = applied.integerParameter(1);
-        switch (applied.type()) {
-        case EffectType::AbilityIncrease:
-            reducer.addIncrease(getEffectSourceKey(applied), subtype, amount);
-            break;
-        case EffectType::AbilityDecrease:
-            reducer.addDecrease(getEffectSourceKey(applied), subtype, amount);
-            break;
-        default:
-            break;
+        if (effect.type() == EffectType::AbilityIncrease) {
+            reducer.addIncrease(getEffectSourceKey(effect), effect.integerParameter(1));
+        } else if (effect.type() == EffectType::AbilityDecrease) {
+            reducer.addDecrease(getEffectSourceKey(effect), effect.integerParameter(1));
         }
     }
-    return reducer.totalIncrease(kMaximumAbilityEffectModifier) -
-           reducer.totalDecrease(kMaximumAbilityEffectModifier);
+    return reducer.total();
+}
+
+const Race &Creature::race() const {
+    return _services.game.races.get(_race);
+}
+
+bool Creature::hasPlayerRace() const {
+    return race().playerRace;
+}
+
+void Creature::setRacialType(RacialType race) {
+    // Only a race of the race table can be set.
+    _services.game.races.get(race);
+    _race = race;
+}
+
+int Creature::racialAbilityAdjustment(Ability ability) const {
+    return race().abilityAdjustments[static_cast<int>(ability)];
 }
 
 int Creature::getEffectiveAbilityScore(Ability ability) const {
-    return std::max(
-        3,
-        _attributes.getAbilityScore(ability) +
-            getAbilityEffectModifier(ability));
+    return effectiveAbilityScoreWith(_attributes, ability);
+}
+
+int Creature::effectiveAbilityScoreWith(const CreatureAttributes &attributes, Ability ability) const {
+    return getAbilityScoreFromParts(attributes.getAbilityScore(ability),
+                                    getAbilityEffectModifier(ability), racialAbilityAdjustment(ability));
 }
 
 int Creature::getEffectiveAbilityModifier(Ability ability) const {
-    int score = getEffectiveAbilityScore(ability);
-    return score >= 10 ? (score - 10) / 2 : (score - 11) / 2;
+    return effectiveAbilityModifierWith(_attributes, ability);
+}
+
+int Creature::effectiveAbilityModifierWith(const CreatureAttributes &attributes, Ability ability) const {
+    return getAbilityModifierFromScore(effectiveAbilityScoreWith(attributes, ability));
+}
+
+int Creature::getDexterityModifier(bool armourCapped) const {
+    return dexterityModifierWith(getEffectiveAbilityModifier(Ability::Dexterity), armourCapped);
+}
+
+int Creature::dexterityModifierWith(int modifier, bool armourCapped) const {
+    if (isDebilitated(true)) {
+        return std::min(modifier, 0);
+    }
+    if (!armourCapped) {
+        return modifier;
+    }
+    // Only armour drawn as the body model with an armour class limits Dexterity.
+    auto armor = getEquippedItem(InventorySlots::body);
+    if (!armor || armor->bodyArmorClass() <= 0) {
+        return modifier;
+    }
+    const int cap = getEffectiveArmorMaxDexterityBonus(_game.isTSL(), armor->maxDexterityBonus(),
+                                                       armor->maxDexterityBonusAdjustment());
+    return cap >= 0 ? std::min(modifier, cap) : modifier;
+}
+
+// A live bonus feat effect gives the creature its feat.
+static bool isLiveBonusFeat(const EffectInstance &effect) {
+    return effect.hasLiveRuntimeSource() && effect.type() == EffectType::BonusFeat;
 }
 
 bool Creature::hasEffectiveFeat(FeatType feat) const {
-    if (_attributes.hasFeat(feat)) {
-        return true;
-    }
+    return _attributes.hasFeat(feat) || hasBonusFeatEffect(feat);
+}
+
+bool Creature::hasBonusFeatEffect(FeatType feat) const {
     return std::any_of(
         effects().begin(), effects().end(),
         [feat](const EffectInstance &effect) {
-            return effect.hasLiveRuntimeSource() &&
-                   effect.type() == EffectType::BonusFeat &&
-                   effect.integerParameter(0, static_cast<int>(FeatType::Invalid)) ==
-                       static_cast<int>(feat);
+            return isLiveBonusFeat(effect) && effect.integerParameter(0) == static_cast<int>(feat);
         });
+}
+
+std::set<FeatType> Creature::effectFeats() const {
+    std::set<FeatType> result;
+    for (const auto &effect : effects()) {
+        if (isLiveBonusFeat(effect)) {
+            result.insert(static_cast<FeatType>(effect.integerParameter(0)));
+        }
+    }
+    return result;
+}
+
+int Creature::sneakAttackDice() const {
+    return getHighestOwnedFeatRank(*this, FeatType::SneakAttack1d6, 10);
 }
 
 void Creature::appendEquippedItemEffects(
     std::deque<EffectInstance> &effects,
     int slot,
-    const std::shared_ptr<Item> &item) const {
+    const std::shared_ptr<Item> &item, bool onlyDeferredEffects) const {
     if (!item || !equippedItemPropertiesAreActive(slot)) {
         return;
     }
@@ -3550,11 +8242,12 @@ void Creature::appendEquippedItemEffects(
         EffectInstance instance = effect->saveFacingInstance();
         instance.effect = std::move(effect);
         instance.id = _game.allocateEffectId();
-        instance.subType = static_cast<uint16_t>(
-            (instance.subType & ~static_cast<uint16_t>(0x7)) |
-            static_cast<uint16_t>(DurationType::Equipped));
+        instance.setDurationType(DurationType::Equipped);
         instance.creatorId = item->id();
         instance.exposed = 1;
+        // Item-property effects retain load mode. Equipped duration does not
+        // bypass application checks.
+        instance.restoring = isRestoringSavedRuntime();
         effects.push_back(std::move(instance));
     };
 
@@ -3562,37 +8255,164 @@ void Creature::appendEquippedItemEffects(
         if (!item->isPropertyActive(property)) {
             continue;
         }
-        switch (static_cast<ItemProperty>(property.propertyName)) {
+        const auto propertyType = property.type();
+        const bool armorClass = propertyType == ItemProperty::AcBonus ||
+                                propertyType == ItemProperty::AcBonusVsAlignmentGroup ||
+                                propertyType == ItemProperty::AcBonusVsDamageType ||
+                                propertyType == ItemProperty::AcBonusVsRacialGroup ||
+                                propertyType == ItemProperty::DecreasedAc;
+        const bool deferred = armorClass || propertyType == ItemProperty::Disguise;
+        if (onlyDeferredEffects && !deferred) {
+            continue;
+        }
+        // While a save loads, the armour class and disguise effects wait for
+        // the saved effects; onEffectsRestored adds them.
+        if (!onlyDeferredEffects && deferred && isRestoringSavedRuntime()) {
+            continue;
+        }
+        switch (propertyType) {
+        case ItemProperty::SniperBonus:
+            if (_game.isTSL()) {
+                item->enableSniperBonus();
+            }
+            break;
+        case ItemProperty::RapidShotBonus:
+            if (_game.isTSL()) {
+                item->enableRapidShotBonus();
+            }
+            break;
+        case ItemProperty::Doorcutting:
+            if (_game.isTSL()) {
+                item->enableDoorCutting();
+            }
+            break;
+        case ItemProperty::Doorsabering:
+            if (_game.isTSL()) {
+                item->enableDoorSabering();
+            }
+            break;
+        case ItemProperty::AcBonus:
+        case ItemProperty::AcBonusVsAlignmentGroup:
+        case ItemProperty::AcBonusVsDamageType:
+        case ItemProperty::AcBonusVsRacialGroup: {
+            int amount = getCostTableValue(_services, kBonusCostTable, property.costValue, CostColumn::Value, 0);
+            if (amount == 0) {
+                break;
+            }
+            const int selector = propertyType == ItemProperty::AcBonusVsDamageType
+                                     ? property.subtype
+                                     : kPhysicalDamageTypeFlags;
+            auto effect = _game.newEffect<ACIncreaseEffect>(amount, item->acBonusType(), selector);
+            if (propertyType == ItemProperty::AcBonusVsRacialGroup) {
+                effect->setVersusRacialType(property.subtype);
+            } else if (propertyType == ItemProperty::AcBonusVsAlignmentGroup &&
+                       property.subtype >= 1 && property.subtype <= 3)
+                effect->setVersusAlignment(0, property.subtype);
+            append(std::move(effect));
+            break;
+        }
+        case ItemProperty::DecreasedAc: {
+            int amount = getCostTableValue(_services, kDecreaseCostTable, property.costValue, CostColumn::Value, 0);
+            if (amount != 0)
+                append(_game.newEffect<ACDecreaseEffect>(
+                    -amount,
+                    static_cast<ACBonus>(property.subtype), kPhysicalDamageTypeFlags));
+            break;
+        }
         case ItemProperty::AbilityBonus: {
             int amount = getItemPropertyValue(
-                _services, property, "value", 0);
+                _services, property, CostColumn::Value, 0);
             if (amount > 0) {
                 append(_game.newEffect<AbilityIncreaseEffect>(
-                    static_cast<Ability>(property.subtype), amount));
+                    getPropertyAbility(property.subtype), amount));
             }
             break;
         }
         case ItemProperty::DecreasedAbilityScore: {
-            // The cost table (iprp_neg10cost) holds the decrease as a negative value.
-            int amount = std::abs(getItemPropertyValue(
-                _services, property, "value", 0));
-            if (amount > 0) {
+            // The cost table holds the decrease as a negative value.
+            const int amount = -costCell(_services.game.combatTables.costTableAt(kDecreasedAbilityCostTable),
+                                         property.costValue, CostColumn::Value, 0);
+            if (amount != 0) {
                 append(_game.newEffect<AbilityDecreaseEffect>(
-                    static_cast<Ability>(property.subtype), amount));
+                    getPropertyAbility(property.subtype), amount));
             }
             break;
         }
+        case ItemProperty::SkillBonus:
+            if (property.costValue != 0)
+                append(_game.newEffect<SkillIncreaseEffect>(
+                    static_cast<SkillType>(property.subtype), property.costValue));
+            break;
+        case ItemProperty::DecreasedSkillModifier: {
+            const int amount = costCell(_services.game.combatTables.costTableAt(kDecreasedSkillCostTable),
+                                        property.costValue, CostColumn::Value, 0);
+            if (amount != 0)
+                append(_game.newEffect<SkillDecreaseEffect>(
+                    static_cast<SkillType>(property.subtype), -amount));
+            break;
+        }
+        case ItemProperty::Disguise:
+            append(_game.newEffect<DisguiseEffect>(property.subtype));
+            break;
         case ItemProperty::BonusFeat:
             append(_game.newEffect<BonusFeatEffect>(
                 static_cast<FeatType>(property.subtype)));
             break;
-        case ItemProperty::Immunity:
-            append(_game.newEffect<ImmunityEffect>(
-                static_cast<ImmunityType>(property.subtype)));
+        case ItemProperty::Immunity: {
+            // The subtype is a row of iprp_immunity; a subtype past its ten
+            // rows grants no immunity.
+            static constexpr std::array<ImmunityType, 10> immunities {
+                ImmunityType::SneakAttack, ImmunityType::AbilityDecrease,
+                ImmunityType::MindSpells, ImmunityType::Poison, ImmunityType::Disease,
+                ImmunityType::Fear, ImmunityType::Knockdown, ImmunityType::Paralysis,
+                ImmunityType::CriticalHit, ImmunityType::Death};
+            if (property.subtype >= immunities.size()) {
+                break;
+            }
+            const ImmunityType immunity = immunities[property.subtype];
+            // Immunity to ability decrease also covers negative levels, which
+            // are granted first.
+            if (immunity == ImmunityType::AbilityDecrease) {
+                append(_game.newEffect<ImmunityEffect>(ImmunityType::NegativeLevel));
+            }
+            append(_game.newEffect<ImmunityEffect>(immunity));
+            break;
+        }
+        case ItemProperty::FreedomOfMovement:
+            for (auto immunity : {ImmunityType::Paralysis, ImmunityType::Slow,
+                                  ImmunityType::Entangle, ImmunityType::MovementSpeedDecrease})
+                append(_game.newEffect<ImmunityEffect>(immunity));
+            break;
+        case ItemProperty::SpecialWalk: {
+            // Unlike the other item effects, the walk and its speed limit are magical.
+            auto walk = _game.newEffect<WalkAnimationEffect>(property.subtype);
+            walk->setCategory(EffectCategory::Magical);
+            append(std::move(walk));
+            auto limit = _game.newEffect<LimitMovementSpeedEffect>();
+            limit->setCategory(EffectCategory::Magical);
+            append(std::move(limit));
+            break;
+        }
+        case ItemProperty::Light:
+            // The wearer is lit by one fixed visual, whatever the property's
+            // parameters.
+            append(_game.newEffect<LightEffect>(kItemLightVisualEffect));
+            append(_game.newEffect<VisualEffectMarkerEffect>(kItemLightVisualEffect));
+            break;
+        // The deflection amount is the raw cost value.
+        case ItemProperty::BlasterBoltDeflectIncrease:
+            if (property.costValue != 0) {
+                append(_game.newEffect<BlasterDeflectionIncreaseEffect>(property.subtype, property.costValue));
+            }
+            break;
+        case ItemProperty::BlasterBoltDeflectDecrease:
+            if (property.costValue != 0) {
+                append(_game.newEffect<BlasterDeflectionDecreaseEffect>(property.subtype, property.costValue));
+            }
             break;
         case ItemProperty::ImmunityDamageType: {
             int amount = getItemPropertyValue(
-                _services, property, "value", 0);
+                _services, property, CostColumn::Value, 0);
             if (amount > 0) {
                 append(_game.newEffect<DamageImmunityIncreaseEffect>(
                     getItemPropertyDamageType(_services, property.subtype),
@@ -3608,7 +8428,7 @@ void Creature::appendEquippedItemEffects(
                 _services,
                 kVulnerabilityCostTable,
                 property.costValue,
-                "value",
+                CostColumn::Value,
                 0);
             if (amount > 0) {
                 append(_game.newEffect<DamageImmunityDecreaseEffect>(
@@ -3622,7 +8442,7 @@ void Creature::appendEquippedItemEffects(
                 _services,
                 kResistanceCostTable,
                 property.costValue,
-                "amount",
+                CostColumn::Amount,
                 0);
             if (amount > 0) {
                 append(_game.newEffect<DamageResistanceEffect>(
@@ -3637,7 +8457,7 @@ void Creature::appendEquippedItemEffects(
                 _services,
                 kReductionCostTable,
                 property.costValue,
-                "amount",
+                CostColumn::Amount,
                 0);
             if (amount > 0) {
                 append(_game.newEffect<DamageReductionEffect>(
@@ -3647,6 +8467,20 @@ void Creature::appendEquippedItemEffects(
             }
             break;
         }
+        case ItemProperty::ImprovedForceResistance: {
+            const int amount = costCell(_services.game.combatTables.costTableAt(kImprovedForceResistanceCostTable),
+                                        property.costValue, CostColumn::Value, 0);
+            if (amount != 0) {
+                append(_game.newEffect<ForceResistanceIncreaseEffect>(amount));
+            }
+            break;
+        }
+        case ItemProperty::Regeneration:
+        case ItemProperty::RegenerationForcePoints:
+            if (property.costValue != 0) {
+                append(_game.newEffect<RegenerateEffect>(property.costValue, 6000, property.propertyName));
+            }
+            break;
         case ItemProperty::TrueSeeing:
             append(_game.newEffect<TrueSeeingEffect>());
             break;
@@ -3657,22 +8491,17 @@ void Creature::appendEquippedItemEffects(
 }
 
 std::deque<EffectInstance> Creature::effectsWithoutEquippedSource(
-    const Item *source) const {
+    const OptionalItem &source) const {
     std::deque<EffectInstance> result;
     for (const EffectInstance &effect : effects()) {
         auto creator = effect.boundCreator();
         if (source && effect.durationType() == DurationType::Equipped &&
-            creator.get() == source) {
+            creator.get() == &source->get()) {
             continue;
         }
         result.push_back(effect);
     }
     return result;
-}
-
-void Creature::refreshEquippedItems() {
-    replaceEffectState(rebuildEquippedItemEffects(_equipment));
-    updateEquipmentPresentation();
 }
 
 std::deque<EffectInstance> Creature::rebuildEquippedItemEffects(
@@ -3692,34 +8521,82 @@ std::deque<EffectInstance> Creature::rebuildEquippedItemEffects(
     return result;
 }
 
+// TSL party leadership terms of the targeted attack modifier. The shorter
+// helpers used by touch attacks and the character sheet carry none of them.
+void Creature::addPartyLeadershipTerms(AttackBonusBreakdown &result, std::optional<std::reference_wrapper<const Creature>> target) const {
+    if (!_game.isTSL()) {
+        return;
+    }
+    // Party leadership: a light side holder of Inspire Followers lifts
+    // the party's attacks, the player character's Charisma lifts its
+    // followers' attacks, and a dark side holder of Crush Opposition
+    // lowers attacks on the party. The holders are the creature in
+    // question when it is the player character, and the party's NPCs.
+    const auto leadership = [this](const Creature &subject, SpellType high, SpellType low, bool lightSide) {
+        const auto aligned = [lightSide](const Creature &holder) {
+            return holder.alignment() == (lightSide ? Alignment::LightSide : Alignment::DarkSide);
+        };
+        int value = 0;
+        const auto consider = [&](const Creature &holder) {
+            if (!aligned(holder)) {
+                return false;
+            }
+            if (holder.attributes().hasSpell(high)) {
+                value = 2;
+                return true;
+            }
+            if (holder.attributes().hasSpell(low)) {
+                value = 1;
+            }
+            return false;
+        };
+        if (subject.isPC() && consider(subject)) {
+            return value;
+        }
+        for (const auto &member : _game.party().members()) {
+            if (member.creature && !member.creature->isPC() && consider(*member.creature)) {
+                return value;
+            }
+        }
+        return value;
+    };
+    if (isPartyMember())
+        result.inspireFollowersBonus =
+            leadership(*this, SpellType::InspireFollowersVI, SpellType::InspireFollowersIII, true);
+    if (isPartyMember() && !isPC()) {
+        for (const auto &member : _game.party().members()) {
+            if (member.creature && member.creature->isPC()) {
+                result.leaderCharismaBonus = member.creature->getEffectiveAbilityModifier(Ability::Charisma);
+                break;
+            }
+        }
+    }
+    if (target && target->get().isPartyMember())
+        result.crushOppositionPenalty =
+            -leadership(target->get(), SpellType::CrushOppositionVI, SpellType::CrushOppositionIII, false);
+}
+
 AttackBonusBreakdown Creature::getAttackBonusBreakdown(
-    const Creature *target,
-    const Item *weapon,
-    bool offHand) const {
+    std::optional<std::reference_wrapper<const Creature>> target,
+    const std::shared_ptr<Item> &weapon,
+    bool offHand,
+    std::optional<AttackBonus> handType,
+    const std::shared_ptr<Item> &unarmedGloves) const {
 
     AttackBonusBreakdown result;
 
     int strengthModifier = getEffectiveAbilityModifier(Ability::Strength);
-    int dexterityModifier = getEffectiveAbilityModifier(Ability::Dexterity);
+    int dexterityModifier = getDexterityModifier(false);
 
     if (weapon && weapon->isRanged()) {
         result.dexterityModifier = dexterityModifier;
     } else if (weapon && dexterityModifier > strengthModifier) {
-        bool finesse = !_game.isTSL() && weapon->isLightsaber();
-        if (weapon->isLightsaber() &&
-            hasEffectiveFeat(FeatType::FinesseLightsabers)) {
-            finesse = true;
-        }
-        switch (weapon->weaponWield()) {
-        case WeaponWield::StunBaton:
-        case WeaponWield::SingleSword:
-        case WeaponWield::DoubleBladedSword:
-            finesse = finesse ||
-                      hasEffectiveFeat(FeatType::FinesseMeleeWeapons);
-            break;
-        default:
-            break;
-        }
+        bool finesse = qualifiesForWeaponFinesse(
+            _game.isTSL(),
+            weapon->isLightsaber(),
+            weapon->weaponWield(),
+            hasEffectiveFeat(FeatType::FinesseLightsabers),
+            hasEffectiveFeat(FeatType::FinesseMeleeWeapons));
 
         if (finesse) {
             result.dexterityModifier = dexterityModifier;
@@ -3730,12 +8607,19 @@ AttackBonusBreakdown Creature::getAttackBonusBreakdown(
         result.strengthModifier = strengthModifier;
     }
 
+    const bool creatureWeapon = isCreatureWeaponAttack(*this, weapon);
+    // The kind of attack hand-specific modifiers must be for.
+    const auto attackType = handType                                                       ? *handType
+                            : creatureWeapon                                               ? AttackBonus::CreatureWeapon
+                            : weapon                                                       ? (offHand ? AttackBonus::Offhand : AttackBonus::Onhand)
+                            : !_game.isTSL() && isEmptyCreatureWeaponAttack(*this, weapon) ? AttackBonus::Onhand
+                                                                                           : AttackBonus::Unarmed;
     int modifierBonus = 0;
     int modifierPenalty = 0;
-    EffectModifierReducer miscModifierReducer;
+    EffectSourceSlots miscIncreases {getEffectSourceCapacity(_game.isTSL())};
+    EffectSourceSlots miscDecreases {getEffectSourceCapacity(_game.isTSL())};
 
-    for (const EffectInstance *appliedPtr : flatEffects()) {
-        const EffectInstance &applied = *appliedPtr;
+    for (const auto &applied : effects()) {
         if (!applied.hasLiveRuntimeSource()) {
             continue;
         }
@@ -3748,12 +8632,9 @@ AttackBonusBreakdown Creature::getAttackBonusBreakdown(
         case EffectType::AttackIncrease: {
             int bonus = applied.integerParameter(0);
             if (bonus > 0 &&
-                attackModifierApplies(modifierType, weapon, offHand)) {
+                attackModifierApplies(modifierType, attackType)) {
                 if (modifierType == AttackBonus::Misc) {
-                    miscModifierReducer.addIncrease(
-                        getEffectSourceKey(applied),
-                        static_cast<int>(AttackBonus::Misc),
-                        bonus);
+                    miscIncreases.add(getEffectSpellKey(applied), bonus);
                 } else {
                     modifierBonus += bonus;
                 }
@@ -3763,12 +8644,9 @@ AttackBonusBreakdown Creature::getAttackBonusBreakdown(
         case EffectType::AttackDecrease: {
             int penalty = applied.integerParameter(0);
             if (penalty > 0 &&
-                attackModifierApplies(modifierType, weapon, offHand)) {
+                attackModifierApplies(modifierType, attackType)) {
                 if (modifierType == AttackBonus::Misc) {
-                    miscModifierReducer.addDecrease(
-                        getEffectSourceKey(applied),
-                        static_cast<int>(AttackBonus::Misc),
-                        penalty);
+                    miscDecreases.add(getEffectSpellKey(applied), penalty);
                 } else {
                     modifierPenalty += penalty;
                 }
@@ -3780,26 +8658,18 @@ AttackBonusBreakdown Creature::getAttackBonusBreakdown(
         }
     }
 
-    modifierBonus += miscModifierReducer.totalIncrease(20);
-    modifierPenalty += miscModifierReducer.totalDecrease(20);
-    if (isEntangled()) {
-        modifierPenalty += 2; // EffectEntangle: -2 to all attacks
-    }
-
     for (const auto &[slot, item] : _equipment) {
-        if (!item || !equippedItemAppliesToAttack(slot, *item, weapon, offHand)) {
+        if (!item || !equippedItemAppliesToAttack(slot, *item, attackType)) {
             continue;
         }
 
-        int itemBonus = 0;
-        int itemPenalty = 0;
         for (const auto &property : item->properties()) {
             if (!item->isPropertyActive(property)) {
                 continue;
             }
 
             int modifier = 0;
-            auto propertyType = static_cast<ItemProperty>(property.propertyName);
+            auto propertyType = property.type();
             switch (propertyType) {
             case ItemProperty::EnhancementBonus:
             case ItemProperty::EnhancementBonusVsAlignmentGroup:
@@ -3817,7 +8687,7 @@ AttackBonusBreakdown Creature::getAttackBonusBreakdown(
                     _services,
                     kMeleeCostTable,
                     property.costValue,
-                    "value",
+                    CostColumn::Value,
                     0);
                 if (value <= 0) {
                     continue;
@@ -3825,13 +8695,13 @@ AttackBonusBreakdown Creature::getAttackBonusBreakdown(
                 modifier = value;
                 break;
             }
-            case ItemProperty::AttackPenalty:
-            case ItemProperty::DecreasedAttackModifier: {
+            // Decreased Attack Modifier (41) has no gameplay effect.
+            case ItemProperty::AttackPenalty: {
                 int value = getCostTableValue(
                     _services,
                     kDecreaseCostTable,
                     property.costValue,
-                    "value",
+                    CostColumn::Value,
                     0);
                 if (value >= 0) {
                     continue;
@@ -3846,38 +8716,92 @@ AttackBonusBreakdown Creature::getAttackBonusBreakdown(
             if (isHandSpecificAttackModifierSlot(slot)) {
                 addAttackModifier(modifier, modifierBonus, modifierPenalty);
             } else if (modifier > 0) {
-                itemBonus = std::max(itemBonus, modifier);
+                // Each property counts as a source of its own.
+                miscIncreases.add({}, modifier);
             } else {
-                itemPenalty = std::max(itemPenalty, -modifier);
+                miscDecreases.add({}, -modifier);
             }
         }
-        modifierBonus += itemBonus;
-        modifierPenalty += itemPenalty;
     }
 
-    result.effectBonus = std::min(modifierBonus, 20) -
-                         std::min(modifierPenalty, 20);
+    int attackEffectCap = getAttackEffectModifierCap(_game.isTSL());
+    modifierBonus += miscIncreases.total();
+    modifierPenalty += miscDecreases.total();
+    result.effectBonus = std::min(modifierBonus, attackEffectCap) -
+                         std::min(modifierPenalty, attackEffectCap);
 
-    if (weapon &&
-        weapon->weaponFocusFeat() != FeatType::Invalid &&
-        hasEffectiveFeat(weapon->weaponFocusFeat())) {
+    const auto &focusItem = weapon ? weapon : unarmedGloves;
+    if (focusItem &&
+        focusItem->weaponFocusFeat() != FeatType::Invalid &&
+        hasEffectiveFeat(focusItem->weaponFocusFeat())) {
         result.weaponFocusBonus = 1;
+    }
+
+    // K2 feats and forms (rows past K1's tables): K2's rules wherever they
+    // govern K2 content (k2_content_in_k1, content_toggles.md).
+    const bool k2Rules = _game.k2Rules();
+    result.targetingBonus = getTargetingAttackBonus(
+        k2Rules,
+        weapon && weapon->isRanged(),
+        getHighestOwnedFeatRank(*this,
+                                FeatType::Targeting1,
+                                10));
+    result.superiorWeaponFocusBonus =
+        getSuperiorWeaponFocusLightsaberBonus(
+            k2Rules,
+            weapon && weapon->isLightsaber(),
+            getHighestOwnedFeatRank(*this,
+                                    FeatType::SuperiorWeaponFocusLightsaber1,
+                                    3));
+
+    auto rightHandWeapon = getEquippedItem(InventorySlots::rightWeapon);
+    auto targetRightHandWeapon = target
+                                     ? target->get().getEquippedItem(
+                                           InventorySlots::rightWeapon)
+                                     : nullptr;
+    result.formBonus = target
+                           ? getLightsaberFormAttackBonus(
+                                 k2Rules,
+                                 rightHandWeapon && rightHandWeapon->isLightsaber(),
+                                 currentForm(),
+                                 targetRightHandWeapon && targetRightHandWeapon->isLightsaber())
+                           : 0;
+
+    if (k2Rules && target) {
+        bool rank1 = hasEffectiveFeat(FeatType::DualStrike);
+        bool rank2 = hasEffectiveFeat(FeatType::ImprovedDualStrike);
+        bool rank3 = hasEffectiveFeat(FeatType::MasterDualStrike);
+        bool qualifies = qualifiesForDualStrike(true, isPartyMember(), rank1, rank2, rank3);
+        bool matchingAlly = false;
+        if (qualifies) {
+            for (const auto &member : _game.party().members()) {
+                if (member.creature && member.creature.get() != this &&
+                    member.creature->_combatState.attemptedAttackTarget.resolve().get() == &target->get()) {
+                    matchingAlly = true;
+                    break;
+                }
+            }
+        }
+        result.dualStrikeBonus = getDualStrikeAttackBonus(
+            qualifies, matchingAlly, rank1, rank2, rank3);
     }
 
     if (target) {
         getSituationalAttackBonuses(
             *this,
-            *target,
+            target->get(),
             weapon,
             result.closeProximityRangedBonus,
             result.meleeOnRangedBonus);
     }
 
-    int twoWeaponPenalty = getTwoWeaponAttackPenalty(
-        weapon,
-        offHand,
-        &result.smallOffhandBonus);
-    result.dualWieldPenalty = -twoWeaponPenalty - result.smallOffhandBonus;
+    // Only an on-hand or off-hand attack takes the two-weapon terms; an extra
+    // attack takes none.
+    if (attackType == AttackBonus::Onhand || attackType == AttackBonus::Offhand) {
+        const auto twoWeapon = getTwoWeaponAttackPenalty(weapon, offHand);
+        result.smallOffhandBonus = twoWeapon.smallOffhandBonus;
+        result.dualWieldPenalty = -twoWeapon.penalty - result.smallOffhandBonus;
+    }
 
     if (!offHand) {
         result.duelingBonus = getDuelingBonus();
@@ -3896,46 +8820,186 @@ AttackBonusBreakdown Creature::getAttackBonusBreakdown(
         }
     }
 
-    result.k2FeatBonus = getK2FeatAttackBonus(target, weapon, offHand);
-
     result.baseAttackBonus = _attributes.getAggregateAttackBonus();
+    if (isAutoBalanceEligible(
+            _game.isTSL(),
+            isPartyMember(),
+            _autoBalanceContext.multiplierSet)) {
+        const auto row = _services.game.combatTables.autoBalance(
+            _autoBalanceContext.multiplierSet);
+        result.baseAttackBonus += getAutoBalanceLevelBonus(
+            _autoBalanceContext.playerLevelAtSpawn,
+            row.toHitMultiplier);
+    }
     return result;
 }
 
-// K2 feats merged into K1's feat table (design note k2_merge, "Feat
-// effects"): only creatures that own them get anything.
-int Creature::getK2FeatAttackBonus(const Creature *target, const Item *weapon, bool offHand) const {
-    auto hasFeat = [this](FeatType feat) { return hasEffectiveFeat(feat); };
-    int result = 0;
-    if (weapon && weapon->isRanged()) {
-        result += k2feats::targetingAttackBonus(hasFeat);
-        if (target && getSquareDistanceTo(*target) <= k2feats::kCloseCombatRange * k2feats::kCloseCombatRange) {
-            result += k2feats::closeCombatAttackBonus(hasFeat);
+bool Creature::projectileDefenseEligible(const Creature &shooter, int damageFlags,
+                                         const std::shared_ptr<Item> &weapon, bool allowShield, bool &shieldHit, bool &canReturn) const {
+    canReturn = true;
+    shieldHit = false;
+    // A party member knocked out at no vitality defends against nothing.
+    const auto state = static_cast<CreatureState>(_effectState);
+    const bool canAct = !isDead() && !isTemporarilyDead() &&
+                        (_game.isTSL()
+                             ? (state == CreatureState::None || state == CreatureState::Confusion ||
+                                state == CreatureState::DroidConfused) &&
+                                   combatStance() != CombatStance::Meditative
+                             : state == CreatureState::None);
+    const bool facingShot = std::cos(getFacing() - shooter.getFacing()) <= 0.0f;
+    const auto main = getEquippedItem(InventorySlots::rightWeapon);
+    const auto off = getEquippedItem(InventorySlots::leftWeapon);
+    const bool saber = (main && main->isLightsaber()) || (off && off->isLightsaber());
+    const bool defense = hasEffectiveFeat(FeatType::JediDefense) ||
+                         hasEffectiveFeat(FeatType::AdvancedJediDefense) || hasEffectiveFeat(FeatType::MasterJediDefense);
+    if (defense && canAct) {
+        if (!_game.isTSL()) {
+            return saber && !_throwParryBlocked && facingShot;
+        }
+        if (saber && !_throwParryBlocked && facingShot &&
+            (damageFlags & static_cast<int>(DamageType::Blaster)))
+            return true;
+    }
+    // A missed shot may strike a shield without passing an opposed defense roll.
+    if (allowShield) {
+        shieldHit = hasForceShield();
+        const auto ammunition = weapon ? weapon->ammunitionType() : nullptr;
+        if (shieldHit && ammunition && ammunition->shieldHit) {
+            return true;
         }
     }
-    if (weapon && weapon->isLightsaber()) {
-        result += k2feats::superiorLightsaberFocusBonus(hasFeat);
-        // K2 lightsaber forms.
-        bool targetSaber = target && target->wieldsLightsaber();
-        result += forms::attackModifier(saberFormInEffect(), targetSaber);
+    // Force Redirection and Force Repulsion are K2 powers: TSL's rule wherever
+    // K2's rules govern them (k2_content_in_k1).
+    if (!_game.k2Rules() || !canAct || _throwParryBlocked || !facingShot) {
+        return false;
     }
-    if (weapon && isTwoWeaponFighting()) {
-        result += k2feats::superiorTwoWeaponBonus(hasFeat, offHand);
+    const bool redirect = _attributes.hasSpell(SpellType::ForceRedirection);
+    canReturn = redirect;
+    return redirect || _attributes.hasSpell(SpellType::ForceRepulsion);
+}
+
+bool Creature::canParryRangedWeapon(const Creature &shooter, int damageFlags, bool &canReturn) const {
+    bool shieldHit = false;
+    return projectileDefenseEligible(shooter, damageFlags, nullptr, false, shieldHit, canReturn);
+}
+
+AttackResultType Creature::resolveRangedMiss(const Creature &shooter, const std::shared_ptr<Item> &weapon) const {
+    bool shieldHit = false;
+    bool canReturn = false;
+    // An empty hand has no blaster damage flags and no ammunition.
+    if (!projectileDefenseEligible(shooter, weapon ? weapon->damageFlags() : 0, weapon, true, shieldHit, canReturn)) {
+        return AttackResultType::Invalid;
     }
-    if (target) {
-        int dualStrike = k2feats::dualStrikeAttackBonus(hasFeat);
-        if (dualStrike > 0 && _game.party().isMember(*this)) {
-            for (const auto &member : _game.party().members()) {
-                if (!member.creature || member.creature.get() == this) {
-                    continue;
-                }
-                auto memberTarget = member.creature->getAttackTarget();
-                if (memberTarget && memberTarget.get() == target) {
-                    result += dualStrike;
-                    break;
-                }
+    return shieldHit ? AttackResultType::ShieldHit : AttackResultType::Parried;
+}
+
+AttackResultType Creature::resolveRangedDefense(const Creature &shooter, int damageFlags, int attackTotal,
+                                                DeflectionBreakdown &record) const {
+    bool canReturn = false;
+    if (!canParryRangedWeapon(shooter, damageFlags, canReturn)) {
+        return AttackResultType::Invalid;
+    }
+    if (_assuredDeflection) {
+        return _assuredReturn ? AttackResultType::Deflected : AttackResultType::Parried;
+    }
+    const auto weapon = getEquippedItem(InventorySlots::rightWeapon);
+    // The record keeps each part of the roll; a feat, power or form part is
+    // written only when it applies.
+    record.roll = randomInt(1, 20);
+    int bonuses = 0;
+    if (hasEffectiveFeat(FeatType::MasterJediDefense)) {
+        record.jediDefenseFeat = FeatType::MasterJediDefense;
+        record.jediDefenseBonus = 6;
+        bonuses += record.jediDefenseBonus;
+    } else if (hasEffectiveFeat(FeatType::AdvancedJediDefense)) {
+        record.jediDefenseFeat = FeatType::AdvancedJediDefense;
+        record.jediDefenseBonus = 3;
+        bonuses += record.jediDefenseBonus;
+    }
+    // Force Redirection, Deflect, the forms and Precise Shot are K2 content:
+    // TSL's terms wherever K2's rules govern it (k2_content_in_k1).
+    if (_game.k2Rules()) {
+        if (_attributes.hasSpell(SpellType::ForceRedirection)) {
+            record.redirectionBonus = 3;
+            bonuses += record.redirectionBonus;
+        }
+        // The class feat and the lightsaber form need a lightsaber in the
+        // right hand; a saber in the left hand only admits the defense.
+        const bool saber = weapon && weapon->isLightsaber();
+        if (saber && hasEffectiveFeat(FeatType::Deflect)) {
+            record.deflectFeatBonus = (_attributes.getClassLevel(ClassType::JediWeaponMaster) + 1) / 2;
+            bonuses += record.deflectFeatBonus;
+        }
+        int formBonus = 0;
+        if (saber) {
+            switch (_currentForm) {
+            case CombatForm::SaberIIMakashi:
+                formBonus = -5;
+                break;
+            case CombatForm::SaberIIISoresu:
+                formBonus = 4;
+                break;
+            case CombatForm::SaberIVAtaru:
+                formBonus = -4;
+                break;
+            case CombatForm::SaberVShien:
+                formBonus = 2;
+                break;
+            case CombatForm::SaberVINiman:
+                formBonus = 1;
+                break;
+            default:
+                break;
             }
         }
+        if (formBonus != 0) {
+            record.form = _currentForm;
+            record.formBonus = formBonus;
+            bonuses += formBonus;
+        }
+        // The shooter's highest Precise Shot rank takes two points a rank.
+        if (const int preciseShot = getHighestOwnedFeatRank(shooter, FeatType::PreciseShot, 5)) {
+            record.shooterFeat = static_cast<FeatType>(static_cast<int>(FeatType::PreciseShot) + preciseShot - 1);
+            record.shooterFeatPenalty = -2 * preciseShot;
+            bonuses += record.shooterFeatPenalty;
+        }
+    }
+    record.baseAttackBonus = getAttackBonusBreakdown(std::nullopt, weapon, false).baseAttackBonus;
+    record.effects = 0;
+    for (const auto &effect : effects()) {
+        // The deflection amount is the effect's second integer. KotOR adds a
+        // decrease's amount as it adds an increase's.
+        if (effect.serializedType == SavedEffectTypes::blasterDeflectionIncrease) {
+            record.effects += effect.integerParameter(1);
+        } else if (effect.serializedType == SavedEffectTypes::blasterDeflectionDecrease) {
+            record.effects += _game.isTSL() ? -effect.integerParameter(1) : effect.integerParameter(1);
+        }
+    }
+    const int total = record.roll + bonuses + record.baseAttackBonus + record.effects;
+    record.total = total;
+    record.attackTotal = attackTotal;
+    if (total < attackTotal) {
+        return AttackResultType::Invalid;
+    }
+    return canReturn && total >= attackTotal + 6 ? AttackResultType::Deflected : AttackResultType::Parried;
+}
+
+AttackResultType Creature::resolveTouchDeflection(const Creature &target) {
+    const auto action = _currentCombatAction.lock();
+    const auto attacks = action ? action->combatAction().combatAttacks() : std::nullopt;
+    const auto score = attacks ? attacks->get().rangedRecordScore() : std::nullopt;
+    if (!score) {
+        return AttackResultType::Invalid;
+    }
+    // The record's weapon attack type picks the hand whose weapon is tested.
+    const int hand = attacks->get().recordWeaponAttackType();
+    const auto weapon = hand == 1   ? getEquippedItem(InventorySlots::rightWeapon)
+                        : hand == 2 ? getEquippedItem(InventorySlots::leftWeapon)
+                                    : nullptr;
+    const auto result = target.resolveRangedDefense(*this, weapon ? weapon->damageFlags() : 0, *score,
+                                                    attacks->get().recordDeflection());
+    if (result != AttackResultType::Invalid) {
+        attacks->get().setRecordResult(result);
     }
     return result;
 }
@@ -3944,912 +9008,1186 @@ int Creature::getAttackBonus(bool offHand) const {
     auto weapon = offHand
                       ? getOffhandAttackWeapon()
                       : getEquippedItem(InventorySlots::rightWeapon);
-    return getAttackBonusBreakdown(nullptr, weapon.get(), offHand).total();
+    return getAttackBonusBreakdown(std::nullopt, weapon, offHand).total();
 }
 
-int Creature::getDefense(const Creature *attacker, int damageFlags) const {
-    int dexterityModifier = getEffectiveAbilityModifier(Ability::Dexterity);
+AttackBonusBreakdown Creature::getHandAttackBonusBreakdown(
+    bool ranged,
+    bool offHand,
+    bool doubleBladed,
+    bool meleeTwoWeapon) const {
+
+    auto right = getEquippedItem(InventorySlots::rightWeapon);
+    const bool tsl = _game.isTSL();
+    const auto handType = offHand && (tsl || !ranged) ? AttackBonus::Offhand
+                          : tsl && !right             ? AttackBonus::Unarmed
+                                                      : AttackBonus::Onhand;
+    if (ranged) {
+        if (right && !right->isRanged()) {
+            return {};
+        }
+        auto weapon = offHand ? getEquippedItem(InventorySlots::leftWeapon) : right;
+        AttackBonusBreakdown result = getAttackBonusBreakdown(std::nullopt, weapon, offHand, handType);
+        // A ranged attack always uses Dexterity, and targeting needs no weapon.
+        result.strengthModifier = 0;
+        result.dexterityModifier = getDexterityModifier(false);
+        result.targetingBonus = getTargetingAttackBonus(
+            _game.isTSL(),
+            true,
+            getHighestOwnedFeatRank(*this, FeatType::Targeting1, 10));
+        if (!offHand) {
+            const auto twoWeapon = getTwoWeaponAttackPenalty(weapon, false, true);
+            result.smallOffhandBonus = twoWeapon.smallOffhandBonus;
+            result.dualWieldPenalty = -twoWeapon.penalty - result.smallOffhandBonus;
+        }
+        return result;
+    }
+    auto weapon = offHand && !doubleBladed ? getEquippedItem(InventorySlots::leftWeapon) : right;
+    if (weapon && weapon->isRanged()) {
+        return {};
+    }
+    AttackBonusBreakdown result = getAttackBonusBreakdown(std::nullopt, weapon, offHand, handType);
+    if (!meleeTwoWeapon) {
+        result.dualWieldPenalty = 0;
+        result.smallOffhandBonus = 0;
+    }
+    return result;
+}
+
+int Creature::getTouchAttackBonus(bool ranged) const {
+    // A melee touch ignores two-weapon fighting.
+    return getHandAttackBonusBreakdown(ranged, false, false, false).total();
+}
+
+static bool isArmorClassEffect(const EffectInstance &effect) {
+    return effect.type() == EffectType::ACIncrease || effect.type() == EffectType::ACDecrease;
+}
+
+static ArmorClassEffectData armorClassEffectData(const EffectInstance &effect) {
+    return {effect.integerParameter(0), effect.integerParameter(1),
+            effect.integerParameter(2, static_cast<int>(RacialType::All)),
+            effect.integerParameter(3), effect.integerParameter(4),
+            effect.integerParameter(5, kPhysicalDamageTypeFlags),
+            effect.type() == EffectType::ACDecrease};
+}
+
+// The line telling the controlled creature that a natural, armour, shield or
+// deflection bonus of the same kind is already in place: this string reference
+// plus the kind's armour class bonus type.
+static constexpr int kArmorClassBonusPresentStrRef = 1501;
+
+void Creature::addArmorClassEffect(const EffectInstance &effect) {
+    if (!isArmorClassEffect(effect)) {
+        return;
+    }
+    const auto data = armorClassEffectData(effect);
+    // An unconditional increase of a kind the creature already has tells it
+    // so, whether or not the new bonus is larger.
+    if (!data.decrease && data.category > ArmorClassEffectData::kDodge &&
+        data.category <= ArmorClassEffectData::kDeflection && data.unqualified() &&
+        _armorClassCache.increases[data.category] > 0 && _game.party().getLeader().get() == this) {
+        _game.addFeedbackMessage(kArmorClassBonusPresentStrRef + data.category);
+    }
+    _armorClassCache.add(data, _game.isTSL());
+}
+
+void Creature::removeArmorClassEffect(const EffectInstance &effect) {
+    if (!isArmorClassEffect(effect)) {
+        return;
+    }
+    const auto removed = armorClassEffectData(effect);
+    const auto maximum = remainingArmorClassMaximum(_armorClassCursor, effects().size(), removed, [&](size_t i) { return effects()[i].serializedType; }, [&](size_t i) { return armorClassEffectData(effects()[i]); }, [&](size_t i) { return effects()[i].applicationOrder == effect.applicationOrder; });
+    _armorClassCache.remove(removed, _game.isTSL(), maximum);
+}
+
+void Creature::updateArmorClassEffectCursor() {
+    _armorClassCursor.update(effects().size(), [&](size_t i) { return effects()[i].serializedType; });
+}
+
+DefenseBreakdown Creature::getDefenseBreakdown(std::optional<std::reference_wrapper<const Creature>> attacker, int damageFlags, bool touch) const {
+    int dexterityModifier = getDexterityModifier(true);
     auto armor = getEquippedItem(InventorySlots::body);
     int armorDefense = armor ? armor->baseDefense() : 0;
 
-    if (isDebilitated()) {
-        dexterityModifier = std::min(dexterityModifier, 0);
-    } else if (armorDefense > 0 && armor->isBodyModel() && armor->maxDexterityBonus() >= 0) {
-        // Only armour drawn as the body model with an armour class limits Dexterity.
-        dexterityModifier = std::min(
-            dexterityModifier,
-            armor->maxDexterityBonus());
-    }
-
-    std::array<int, kACBonusTypeCount> modifierBonuses {};
-    std::array<int, kACBonusTypeCount> modifierPenalties {};
-    EffectModifierReducer dodgeEffects;
-
-    for (const EffectInstance *appliedPtr : flatEffects()) {
-        const EffectInstance &applied = *appliedPtr;
-        if (!applied.hasLiveRuntimeSource()) {
-            continue;
-        }
-        if (!applied.appliesVersus(attacker)) {
-            continue;
-        }
-        switch (applied.type()) {
-        case EffectType::ACIncrease: {
-            int effectDamageType = applied.integerParameter(5, kAllDamageTypeFlags);
-            if (damageTypeMatches(effectDamageType, damageFlags)) {
-                auto bonusType = static_cast<ACBonus>(applied.integerParameter(0));
-                if (bonusType == ACBonus::Dodge) {
-                    // The one AC type that adds up: but not one spell with itself.
-                    dodgeEffects.addIncrease(getEffectSourceKey(applied), 0, applied.integerParameter(1));
-                } else {
-                    addDefenseModifier(applied.integerParameter(1), bonusType, modifierBonuses);
-                }
+    ConditionalArmorClass conditional(_armorClassCache);
+    bool attackerSeen = true;
+    if (attacker) {
+        for (size_t i = _armorClassCursor.position; i < effects().size(); ++i) {
+            const auto &effect = effects()[i];
+            if (effect.serializedType != SavedEffectTypes::acIncrease && effect.serializedType != SavedEffectTypes::acDecrease) {
+                break;
             }
-            break;
-        }
-        case EffectType::ACDecrease: {
-            int effectDamageType = applied.integerParameter(5, kAllDamageTypeFlags);
-            if (damageTypeMatches(effectDamageType, damageFlags)) {
-                auto bonusType = static_cast<ACBonus>(applied.integerParameter(0));
-                if (bonusType == ACBonus::Dodge) {
-                    dodgeEffects.addDecrease(getEffectSourceKey(applied), 0, applied.integerParameter(1));
-                } else {
-                    addDefenseModifier(applied.integerParameter(1), bonusType, modifierPenalties);
-                }
-            }
-            break;
-        }
-        default:
-            break;
-        }
-    }
-    {
-        constexpr int kUncapped = std::numeric_limits<int>::max() / 2;
-        auto dodge = static_cast<int>(ACBonus::Dodge);
-        modifierBonuses[dodge] += dodgeEffects.totalIncrease(kUncapped);
-        modifierPenalties[dodge] += dodgeEffects.totalDecrease(kUncapped);
-    }
-    if (isEntangled()) {
-        // EffectEntangle: -4 AC.
-        addDefenseModifier(4, ACBonus::Dodge, modifierPenalties);
-    }
-
-    for (const auto &[slot, item] : _equipment) {
-        if (!item || !equippedItemPropertiesAreActive(slot)) {
-            continue;
-        }
-
-        for (const auto &property : item->properties()) {
-            if (!item->isPropertyActive(property)) {
+            if (!isArmorClassEffect(effect) || !effect.hasLiveRuntimeSource()) {
                 continue;
             }
-
-            auto propertyType = static_cast<ItemProperty>(property.propertyName);
-            switch (propertyType) {
-            case ItemProperty::AcBonus:
-            case ItemProperty::AcBonusVsAlignmentGroup:
-            case ItemProperty::AcBonusVsDamageType:
-            case ItemProperty::AcBonusVsRacialGroup: {
-                if (!defensePropertyApplies(
-                        propertyType,
-                        property.subtype,
-                        attacker,
-                        damageFlags)) {
-                    continue;
-                }
-                int value = getCostTableValue(
-                    _services,
-                    kBonusCostTable,
-                    property.costValue,
-                    "value",
-                    0);
-                addDefenseModifier(
-                    value,
-                    item->acBonusType(),
-                    modifierBonuses);
-                break;
-            }
-            case ItemProperty::DecreasedAc: {
-                int value = getCostTableValue(
-                    _services,
-                    kDecreaseCostTable,
-                    property.costValue,
-                    "value",
-                    0);
-                addDefenseModifier(
-                    -value,
-                    static_cast<ACBonus>(property.subtype),
-                    modifierPenalties);
-                break;
-            }
-            default:
-                break;
-            }
+            conditional.add(armorClassEffectData(effect), static_cast<int>(attacker->get().racialType()),
+                            static_cast<int>(attacker->get().alignment()), damageFlags);
         }
-    }
-
-    int defenseModifier = getDefenseModifier(
-        modifierBonuses,
-        modifierPenalties);
-    if (attacker) {
-        int dodgeModifier = std::min(
-            modifierBonuses[static_cast<int>(ACBonus::Dodge)] -
-                modifierPenalties[static_cast<int>(ACBonus::Dodge)],
-            kMaximumDodgeBonus);
-        bool invisible = attacker->isInvisibleTo(*this);
-        bool seen = _perception.sees(attacker->id());
+        const bool invisible = attacker->get().isInvisibleTo(*this);
+        const bool seen = _perception.sees(attacker->get().id());
+        attackerSeen = !invisible && seen;
         if (invisible) {
-            defenseModifier -= dodgeModifier;
             dexterityModifier = std::min(dexterityModifier, 0);
         } else if (!seen) {
-            defenseModifier -= dodgeModifier;
             dexterityModifier = 0;
         }
     }
-
-    int defense = 10 +
-                  _attributes.getAggregateDefenseBonus() +
-                  armorDefense +
-                  _naturalAC +
-                  dexterityModifier +
-                  defenseModifier +
-                  getDuelingBonus();
-
-    // K2 lightsaber forms: the "current target" is the creature this one is
-    // attacking (or trying to).
-    if (int form = saberFormInEffect(); form != 0) {
-        bool currentTarget = false;
-        if (attacker) {
-            auto target = getAttackTarget();
-            currentTarget = (target && target.get() == attacker) ||
-                            getAttemptedAttackTarget() == attacker->id();
-        }
-        defense += forms::defenseModifier(form, currentTarget);
+    const auto ac = armorClassParts(_armorClassCache, conditional, _naturalAC, armorDefense,
+                                    0, attacker.has_value(), attackerSeen, touch);
+    DefenseBreakdown breakdown;
+    breakdown.armor = ac.armour;
+    breakdown.dexterity = dexterityModifier;
+    breakdown.classDefense = _attributes.getAggregateDefenseBonus(_game.isTSL());
+    if (isAutoBalanceEligible(
+            _game.isTSL(),
+            isPartyMember(),
+            _autoBalanceContext.multiplierSet)) {
+        const auto row = _services.game.combatTables.autoBalance(
+            _autoBalanceContext.multiplierSet);
+        breakdown.classDefense += getAutoBalanceLevelBonus(
+            _autoBalanceContext.playerLevelAtSpawn,
+            row.armorClassMultiplier);
     }
-
-    return defense - (isDebilitated() ? 4 : 0);
+    breakdown.natural = ac.natural;
+    breakdown.dodgeAndDeflection = ac.shield + ac.dodgeAndDeflection;
+    breakdown.feat = getDuelingBonus();
+    // The lightsaber form and Battle Precognition answer an attacker; the
+    // general Defense has neither.
+    if (attacker) {
+        const bool attackerIsCombatTarget =
+            _combatState.attemptedAttackTarget.resolve().get() == &attacker->get() ||
+            _combatState.attackTarget.resolve().get() == &attacker->get();
+        auto rightHandWeapon = getEquippedItem(InventorySlots::rightWeapon);
+        breakdown.form = getLightsaberFormDefenseBonus(
+            _game.k2Rules(),
+            rightHandWeapon && rightHandWeapon->isLightsaber(),
+            currentForm(),
+            attackerIsCombatTarget);
+        // Battle Precognition adds a positive Wisdom modifier while no armour
+        // with base Defense is worn.
+        if (_game.k2Rules() && _attributes.hasSpell(SpellType::BattlePrecognition) && armorDefense == 0) {
+            const int wisdom = getEffectiveAbilityModifier(Ability::Wisdom);
+            if (wisdom > 0) {
+                breakdown.dodgeAndDeflection += wisdom;
+            }
+        }
+    }
+    breakdown.debilitationPenalty = isDebilitated(true) ? -4 : 0;
+    breakdown.total = kBaseDefense + breakdown.armor + breakdown.dexterity +
+                      breakdown.classDefense + breakdown.natural + breakdown.dodgeAndDeflection +
+                      breakdown.feat + breakdown.form + breakdown.debilitationPenalty;
+    return breakdown;
 }
 
 int Creature::getDefense() const {
-    return getDefense(nullptr, 0);
+    return getDefense(std::nullopt, 0);
 }
 
-int Creature::getSavingThrow(int savingThrow, SavingThrowType savingThrowType) const {
-    // Effects from one spell cast on this creature again do not add up; those
-    // of different spells, items and scripts do.
-    EffectModifierReducer effectModifiers;
-    for (const EffectInstance *appliedPtr : flatEffects()) {
-        const EffectInstance &applied = *appliedPtr;
-        if (!applied.hasLiveRuntimeSource()) {
+static int getClassSavingThrow(
+    const CreatureAttributes &attributes,
+    int requestedSave) {
+
+    const SavingThrows result = attributes.getAggregateSavingThrows();
+
+    switch (requestedSave) {
+    case kFortitudeSavingThrow:
+        return result.fortitude;
+    case kReflexSavingThrow:
+        return result.reflex;
+    case kWillSavingThrow:
+        return result.will;
+    default:
+        return 0;
+    }
+}
+
+int Creature::getSavingThrowEffectBonus(
+    SavingThrow savingThrow, SavingThrowType savingThrowType, const OptionalObject &versus) const {
+    const int survival = getSurvivalSavingThrowBonus(
+        _game.isTSL(), hasEffectiveFeat(FeatType::Survival), currentHitPoints(), maxHitPoints());
+    return getSavingThrowEffectBonus(savingThrow, savingThrowType, versus, survival);
+}
+
+int Creature::getSavingThrowEffectBonus(
+    SavingThrow savingThrow, SavingThrowType savingThrowType, const OptionalObject &versus, int survival) const {
+    const int save = static_cast<int>(savingThrow);
+
+    const auto versusCreature = versus ? asCreature(versus->get()) : std::nullopt;
+    EffectSourceSlots increases {getEffectSourceCapacity(_game.isTSL())};
+    EffectSourceSlots decreases {getEffectSourceCapacity(_game.isTSL())};
+    for (const EffectInstance &applied : effects()) {
+        if (!applied.hasLiveRuntimeSource() || !applied.appliesVersus(versusCreature)) {
             continue;
         }
-        switch (applied.type()) {
-        case EffectType::SavingThrowIncrease: {
-            if (savingThrowModifierApplies(
-                    applied.integerParameter(1),
-                    static_cast<SavingThrowType>(applied.integerParameter(2)),
-                    savingThrow,
-                    savingThrowType)) {
-                effectModifiers.addIncrease(
-                    getEffectSourceKey(applied), applied.integerParameter(1), applied.integerParameter(0));
-            }
-            break;
+        if (applied.type() != EffectType::SavingThrowIncrease &&
+            applied.type() != EffectType::SavingThrowDecrease)
+            continue;
+        int effectSave = applied.integerParameter(1);
+        auto effectType = static_cast<SavingThrowType>(applied.integerParameter(2));
+        if (!savingThrowModifierApplies(effectSave, effectType, save, savingThrowType)) {
+            continue;
         }
-        case EffectType::SavingThrowDecrease: {
-            if (savingThrowModifierApplies(
-                    applied.integerParameter(1),
-                    static_cast<SavingThrowType>(applied.integerParameter(2)),
-                    savingThrow,
-                    savingThrowType)) {
-                effectModifiers.addDecrease(
-                    getEffectSourceKey(applied), applied.integerParameter(1), applied.integerParameter(0));
-            }
-            break;
+        auto source = getEffectSourceKey(applied);
+        int value = applied.integerParameter(0);
+        if (value <= 0) {
+            continue;
         }
-        default:
-            break;
+        if (applied.type() == EffectType::SavingThrowIncrease) {
+            increases.add(source, value);
+        } else {
+            decreases.add(source, value);
         }
     }
-    constexpr int kUncapped = std::numeric_limits<int>::max() / 2;
-    int modifier = effectModifiers.totalIncrease(kUncapped) - effectModifiers.totalDecrease(kUncapped);
 
+    std::set<uint64_t> visitedItems;
     for (const auto &[slot, item] : _equipment) {
-        if (!item || !equippedItemPropertiesAreActive(slot)) {
+        if (!item ||
+            slot == InventorySlots::rightWeapon2 ||
+            slot == InventorySlots::leftWeapon2 ||
+            !visitedItems.insert(item->runtimeIncarnation()).second) {
             continue;
         }
 
-        int itemBonus = 0;
-        int itemPenalty = 0;
-        for (const auto &property : item->properties()) {
+        EffectSourceKey source {EffectSourceKind::Item, item->runtimeIncarnation()};
+        for (const Item::PropertyEntry &property : item->properties()) {
             if (!item->isPropertyActive(property)) {
                 continue;
             }
 
-            auto propertyType = static_cast<ItemProperty>(property.propertyName);
+            auto propertyType =
+                property.type();
             if (!savingThrowPropertyApplies(
                     propertyType,
                     property.subtype,
-                    savingThrow,
-                    savingThrowType)) {
+                    save)) {
                 continue;
             }
 
-            switch (propertyType) {
-            case ItemProperty::ImprovedSavingThrow:
-            case ItemProperty::ImprovedSavingThrowSpecific: {
-                int value = getCostTableValue(
-                    _services,
-                    kBonusCostTable,
-                    property.costValue,
-                    "value",
-                    0);
-                itemBonus = std::max(itemBonus, value);
-                break;
-            }
-            case ItemProperty::DecreasedSavingThrows:
-            case ItemProperty::DecreasedSavingThrowsSpecific: {
-                int value = getCostTableValue(
-                    _services,
-                    kDecreaseCostTable,
-                    property.costValue,
-                    "value",
-                    0);
-                itemPenalty = std::max(itemPenalty, -value);
-                break;
-            }
-            default:
-                break;
+            if (propertyType == ItemProperty::ImprovedSavingThrow ||
+                propertyType == ItemProperty::ImprovedSavingThrowSpecific) {
+                const int value = costCell(_services.game.combatTables.costTableAt(kImprovedSavingThrowCostTable),
+                                           property.costValue, CostColumn::Value, 0);
+                if (value > 0) {
+                    increases.add(source, value);
+                }
+            } else {
+                // The cost table holds the decrease as a negative value.
+                const int value = getCostTableValue(_services, kDecreaseCostTable, property.costValue, CostColumn::Value, 0);
+                if (value < 0) {
+                    decreases.add(source, -value);
+                }
             }
         }
-        modifier += itemBonus - itemPenalty;
-    }
-    modifier = std::min(modifier, kMaximumSavingThrowModifier);
-
-    int conditioningBonus = 0;
-    if (hasEffectiveFeat(FeatType::LightningReflexes)) {
-        conditioningBonus = 3;
-    } else if (hasEffectiveFeat(FeatType::IronWill)) {
-        conditioningBonus = 2;
-    } else if (hasEffectiveFeat(FeatType::GreatFortitude)) {
-        conditioningBonus = 1;
     }
 
-    // Conditioning feats apply to every save; each save adds its class base,
-    // its governing ability modifier and the creature's own bonus.
-    const SavingThrows &base = _attributes.getAggregateSavingThrows();
-    int save = 0;
-    switch (savingThrow) {
+    return getSavingThrowEffectTotal(_game.isTSL(), increases.total(), decreases.total(), survival);
+}
+
+int Creature::getSavingThrowBase(SavingThrow savingThrow) const {
+    return getSavingThrowBase(savingThrow, _attributes, [this](FeatType feat) { return hasEffectiveFeat(feat); });
+}
+
+int Creature::getSavingThrowBase(SavingThrow savingThrow, const CreatureAttributes &attributes,
+                                 const std::function<bool(FeatType)> &hasFeat) const {
+    const int save = static_cast<int>(savingThrow);
+    // Reflex counts Dexterity whatever armour is worn.
+    int abilityModifier = 0;
+    int baseBonus = 0;
+    switch (save) {
+    case kFortitudeSavingThrow:
+        abilityModifier = effectiveAbilityModifierWith(attributes, Ability::Constitution);
+        baseBonus = _fortBonus;
+        break;
     case kReflexSavingThrow:
-        save = base.reflex + getEffectiveAbilityModifier(Ability::Dexterity) + _refBonus;
+        abilityModifier = dexterityModifierWith(effectiveAbilityModifierWith(attributes, Ability::Dexterity), false);
+        baseBonus = _refBonus;
         break;
     case kWillSavingThrow:
-        save = base.will + getEffectiveAbilityModifier(Ability::Wisdom) + _willBonus;
+        abilityModifier = effectiveAbilityModifierWith(attributes, Ability::Wisdom);
+        baseBonus = _willBonus;
         break;
     default:
-        save = base.fortitude + getEffectiveAbilityModifier(Ability::Constitution) + _fortBonus;
         break;
     }
-    // K2 systems merge: Force forms against Force powers, and our Grey feat.
-    int k2Bonus = 0;
-    if (savingThrowType == SavingThrowType::ForcePower) {
-        k2Bonus += forms::forceSaveModifier(_activeForm, wieldsLightsaber());
+
+    int autoBalanceBonus = 0;
+    if (isAutoBalanceEligible(
+            _game.isTSL(),
+            isPartyMember(),
+            _autoBalanceContext.multiplierSet)) {
+        const auto row = _services.game.combatTables.autoBalance(
+            _autoBalanceContext.multiplierSet);
+        autoBalanceBonus = getAutoBalanceLevelBonus(
+            _autoBalanceContext.playerLevelAtSpawn,
+            row.savingThrowMultiplier);
     }
-    if (auto *merge = _services.resource.k2Merge) {
-        int grey = merge->ownRowIndex("feat", prestige::kGreyFeatLabel);
-        k2Bonus += prestige::greySavingThrowBonus(grey >= 0 && hasEffectiveFeat(static_cast<FeatType>(grey)), _goodEvil);
+
+    const int base = getBaseSavingThrowBonus(getClassSavingThrow(attributes, save),
+                                             conditioningSavingThrowBonus(hasFeat), autoBalanceBonus);
+    return getDerivedSavingThrowBonus(base, abilityModifier, baseBonus);
+}
+
+void Creature::modifySavingThrowBonus(SavingThrow save, int delta) {
+    switch (save) {
+    case SavingThrow::Fortitude:
+        _fortBonus += delta;
+        break;
+    case SavingThrow::Reflex:
+        _refBonus += delta;
+        break;
+    case SavingThrow::Will:
+        _willBonus += delta;
+        break;
+    default:
+        break;
     }
-    return save + conditioningBonus + modifier + k2Bonus;
 }
 
-int Creature::getFortitudeSave(SavingThrowType savingThrowType) const {
-    return getSavingThrow(kFortitudeSavingThrow, savingThrowType);
+LevelUpPreview Creature::previewLevelUp(const CreatureAttributes &levelled, int addedHitDie) const {
+    const bool tsl = _game.isTSL();
+    const auto hasFeat = [this, &levelled](FeatType feat) { return levelled.hasFeat(feat) || hasBonusFeatEffect(feat); };
+    const int dexterity = effectiveAbilityModifierWith(levelled, Ability::Dexterity);
+
+    LevelUpPreview preview;
+    // A level-up counts the Constitution modifier for every level.
+    preview.maxHitPoints = maxHitPointsWith(levelled, addedHitDie, effectiveAbilityModifierWith(levelled, Ability::Constitution), hasFeat);
+    // The Defense moves with the class defense, with the Dexterity modifier
+    // armour leaves and with the Dueling feats the level adds.
+    preview.defense = getDefense() +
+                      levelled.getAggregateDefenseBonus(tsl) - _attributes.getAggregateDefenseBonus(tsl) +
+                      dexterityModifierWith(dexterity, true) - getDexterityModifier(true) +
+                      duelingBonusWith(hasFeat) - getDuelingBonus();
+    // A level-up restores the vitality, so Survival adds nothing.
+    const auto save = [this, &levelled, &hasFeat](SavingThrow savingThrow) {
+        return getSavingThrowStat(getSavingThrowBase(savingThrow, levelled, hasFeat),
+                                  getSavingThrowEffectBonus(savingThrow, SavingThrowType::All, std::nullopt, 0));
+    };
+    preview.fortitude = save(SavingThrow::Fortitude);
+    preview.reflex = save(SavingThrow::Reflex);
+    preview.will = save(SavingThrow::Will);
+    return preview;
 }
 
-bool Creature::rollFortitudeSave(
-    int difficultyClass,
-    SavingThrowType savingThrowType) const {
-
-    return rollSavingThrow(kFortitudeSavingThrow, difficultyClass, savingThrowType);
+int Creature::getSavingThrow(SavingThrow save) const {
+    return getSavingThrowStat(getSavingThrowBase(save),
+                              getSavingThrowEffectBonus(save, SavingThrowType::All, std::nullopt)) +
+           k2ContentSaveBonus(std::nullopt);
 }
 
-bool Creature::rollSavingThrow(
-    int savingThrow,
-    int difficultyClass,
-    SavingThrowType savingThrowType) const {
-
-    return randomInt(1, 20) + getSavingThrow(savingThrow, savingThrowType) >= difficultyClass;
-}
-
-bool Creature::rollSavingThrowVersus(
-    int savingThrow,
-    int difficultyClass,
-    SavingThrowType savingThrowType,
-    const Creature *versus) const {
-
-    int modifier = 0;
-    if (versus && savingThrowType == SavingThrowType::ForcePower) {
-        modifier = forms::opponentForceSaveModifier(versus->activeForm());
+bool Creature::hasGreyFeat() const {
+    auto *merge = _services.resource.k2Merge;
+    if (!merge) {
+        return false;
     }
-    return randomInt(1, 20) + getSavingThrow(savingThrow, savingThrowType) + modifier >= difficultyClass;
+    const int row = merge->ownRowIndex("feat", prestige::kGreyFeatLabel);
+    return row >= 0 && hasEffectiveFeat(static_cast<FeatType>(row));
 }
 
-bool Creature::wieldsLightsaber() const {
-    auto weapon = getEquippedItem(InventorySlots::rightWeapon);
-    return weapon && weapon->isLightsaber();
+// K2 content in K1 (k2_content_in_k1, eval/spec/k2_merge.md): upstream has no
+// such terms. The Grey feat adds +1 to every save while its owner stays in
+// the neutral band; TSL's Survival adds its bonus while wounded, on top of
+// K1's capped effects; against a Force power the defender's form (Makashi,
+// Niman, Juyo with a lightsaber; Channel, Mastery) and the caster's Force
+// Mastery change the save.
+int Creature::k2ContentSaveBonus(std::optional<std::reference_wrapper<const Object>> versus) const {
+    if (!_game.k2ContentInK1()) {
+        return 0;
+    }
+    int bonus = prestige::greySavingThrowBonus(hasGreyFeat(), _goodEvil);
+    bonus += getSurvivalSavingThrowBonus(true, hasEffectiveFeat(FeatType::Survival), currentHitPoints(), maxHitPoints());
+    if (!versus) {
+        return bonus;
+    }
+    const auto &caster = versus->get();
+    if (caster.spellCast() == SpellType::All) {
+        return bonus;
+    }
+    auto spell = _services.game.spells.get(caster.spellCast());
+    if (!spell || spell->userType != kSpellUserTypeForcePower) {
+        return bonus;
+    }
+    bonus += forms::forceSaveModifier(activeForm(), wieldsLightsaber());
+    if (const auto *casterCreature = dyn_cast<Creature>(&caster)) {
+        bonus += forms::opponentForceSaveModifier(casterCreature->activeForm());
+    }
+    return bonus;
 }
 
-int Creature::saberFormInEffect() const {
-    return forms::saberFormInEffect(_activeForm, wieldsLightsaber());
+SavingThrowBreakdown Creature::getSavingThrowBreakdown(
+    SavingThrow save, SavingThrowType type, std::optional<std::reference_wrapper<const Object>> versus) const {
+    const int base = getSavingThrowBase(save);
+    const int effects = getSavingThrowEffectBonus(save, type, versus);
+    const int survival = getSurvivalSavingThrowBonus(
+        _game.isTSL(), hasEffectiveFeat(FeatType::Survival), currentHitPoints(), maxHitPoints());
+    int room = 0;
+    if (_game.isTSL()) {
+        room = getRoomSavingThrowModifier(true, _goodEvil,
+                                          _game.module()->area()->getRoomForceRating(position()));
+    }
+    return {base, getSavingThrowModifier(_game.isTSL(), effects, room, survival) + k2ContentSaveBonus(versus)};
 }
 
-int Creature::getPhysicalDamageBonus(
-    const Item *weapon,
-    bool offHand) const {
+SavingThrowResult Creature::getSavingThrowResult(
+    int total, int dc, SavingThrowType type, std::optional<std::reference_wrapper<const Object>> versus) const {
+    return resolveSavingThrow(total, dc, [&] {
+        int userType = -1;
+        if (type == SavingThrowType::Death && spellCast() != SpellType::All) {
+            auto spell = _services.game.spells.get(spellCast());
+            if (spell) {
+                userType = spell->userType;
+            }
+        }
+        const auto immunity = savingThrowImmunity(type, userType);
+        return immunity && hasEffectImmunity(*immunity, versus ? asCreature(versus->get()) : std::nullopt);
+    });
+}
+
+PhysicalDamageBonus Creature::getPhysicalDamageBonus(
+    const std::shared_ptr<Item> &weapon,
+    bool offHand,
+    const std::shared_ptr<Item> &unarmedGloves) const {
 
     int strengthModifier = getEffectiveAbilityModifier(Ability::Strength);
     int abilityModifier = strengthModifier;
+    const bool ranged = weapon && weapon->isRanged();
 
-    if (weapon && weapon->isRanged()) {
+    // A ranged attack adds no Strength, except a TSL off-hand shot. KotOR adds
+    // the whole Strength modifier to every melee hit. TSL halves a positive
+    // modifier for the off hand, and raises it by half for a single or
+    // double-bladed weapon held with the other hand empty.
+    if (!_game.isTSL()) {
+        if (ranged) {
+            abilityModifier = 0;
+        }
+    } else if (offHand) {
         if (strengthModifier > 0) {
-            int mighty = 0;
-            for (const auto &property : weapon->properties()) {
-                if (!weapon->isPropertyActive(property) ||
-                    property.propertyName != static_cast<uint16_t>(ItemProperty::Mighty)) {
-                    continue;
-                }
-                mighty = property.costValue;
-                break;
-            }
-            abilityModifier = std::min(strengthModifier, mighty);
-        }
-    } else if (strengthModifier > 0) {
-        if (offHand) {
             abilityModifier = strengthModifier / 2;
-        } else if (weapon &&
-                   weapon->weaponWield() != WeaponWield::DoubleBladedSword &&
-                   static_cast<int>(weapon->weaponSize()) ==
-                       static_cast<int>(_size) + 1) {
-            abilityModifier = 3 * strengthModifier / 2;
         }
+    } else if (ranged) {
+        abilityModifier = 0;
+    } else if (strengthModifier > 0) {
+        const auto right = getEquippedItem(InventorySlots::rightWeapon);
+        if (right && !getEquippedItem(InventorySlots::leftWeapon) &&
+            (right->weaponWield() == WeaponWield::SingleSword ||
+             right->weaponWield() == WeaponWield::DoubleBladedSword))
+            abilityModifier = 3 * strengthModifier / 2;
     }
 
     int specialization = 0;
-    if (weapon &&
-        weapon->weaponSpecializationFeat() != FeatType::Invalid &&
-        hasEffectiveFeat(weapon->weaponSpecializationFeat())) {
+    const auto &specializationItem = weapon ? weapon : unarmedGloves;
+    if (specializationItem &&
+        specializationItem->weaponSpecializationFeat() != FeatType::Invalid &&
+        hasEffectiveFeat(specializationItem->weaponSpecializationFeat())) {
         specialization = 2;
     }
 
-    // K2 feats (Increase Combat/Melee Damage, Precise Shot).
-    auto hasFeat = [this](FeatType feat) { return hasEffectiveFeat(feat); };
-    bool ranged = weapon && weapon->isRanged();
-    int k2Feats = k2feats::combatDamageBonus(hasFeat, ranged);
-    if (ranged) {
-        k2Feats += k2feats::preciseShotDamageBonus(hasFeat);
+    PhysicalDamageBonus result {abilityModifier, specialization};
+    if (_game.isTSL() && _furyDamageBonus > 0) {
+        result.furyDamage = _furyDamageBonus;
     }
-    if (weapon && weapon->isLightsaber()) {
-        k2Feats += forms::damageModifier(saberFormInEffect());
+    if (_game.k2Rules()) { // K2 damage feats and Makashi (k2_content_in_k1 in K1)
+        bool ranged = weapon && weapon->isRanged();
+        result.combatFeatDamage = getCombatDamageFeatBonus(true, ranged,
+                                                           getHighestOwnedFeatRank(*this, FeatType::IncreaseCombatDamage1, 3),
+                                                           getHighestOwnedFeatRank(*this, FeatType::IncreaseMeleeDamage1, 3));
+        result.preciseShotDamage = getPreciseShotDamageBonus(true, ranged,
+                                                             getHighestOwnedFeatRank(*this, FeatType::PreciseShot, 5));
+        auto rightHand = getEquippedItem(InventorySlots::rightWeapon);
+        result.formDamage = getLightsaberFormDamageBonus(true,
+                                                         rightHand && rightHand->isLightsaber(), currentForm());
+        if (!weapon) {
+            // Only unarmed attacks roll these; the caller drops them otherwise.
+            result.unarmedDice209 = getHighestOwnedFeatRank(*this, FeatType::UnarmedDamageThreeRanks1, 3);
+            result.unarmedDice212 = getHighestOwnedFeatRank(*this, FeatType::UnarmedDamageEightRanks1, 8);
+        }
+    }
+    return result;
+}
+
+int Creature::getPhysicalDamageAutoBalanceFactor() const {
+    if (!isAutoBalanceEligible(
+            _game.isTSL(),
+            isPartyMember(),
+            _autoBalanceContext.multiplierSet)) {
+        return 1;
     }
 
-    return abilityModifier + specialization + k2Feats;
+    const auto row = _services.game.combatTables.autoBalance(
+        _autoBalanceContext.multiplierSet);
+    return getAutoBalanceDamageFactor(
+        _autoBalanceContext.playerLevelAtSpawn,
+        row.damageMultiplier);
 }
 
 int Creature::getMassiveCriticalDamage(
-    const Item *weapon,
+    const std::shared_ptr<Item> &weapon,
     bool criticalHit) const {
 
     if (!criticalHit) {
         return 0;
     }
 
-    auto handItem = weapon
-                        ? std::shared_ptr<Item>()
-                        : getEquippedItem(InventorySlots::hands);
-    const Item *sourceItem = weapon ? weapon : handItem.get();
+    // An unarmed hit takes the property of the gloves worn.
+    const auto sourceItem = weapon ? weapon : getEquippedItem(InventorySlots::hands);
     if (!sourceItem) {
         return 0;
     }
 
+    // KotOR counts one Massive Criticals property; TSL counts them all once
+    // one is in force.
+    const bool tsl = _game.isTSL();
+    if (tsl && !sourceItem->hasActiveProperty(ItemProperty::MassiveCriticals)) {
+        return 0;
+    }
+    int damage = 0;
     for (const auto &property : sourceItem->properties()) {
-        if (!sourceItem->isPropertyActive(property) ||
-            property.propertyName != static_cast<uint16_t>(ItemProperty::MassiveCriticals)) {
+        if (property.type() != ItemProperty::MassiveCriticals ||
+            (!tsl && !sourceItem->isPropertyActive(property))) {
             continue;
         }
 
-        auto modifier = getDamageModifier(
-            _services,
-            property.costValue,
-            weapon
-                ? getPrimaryDamageType(sourceItem->damageFlags())
-                : DamageType::Bludgeoning);
-        return modifier
-                   ? rollDamageModifier(*modifier, 1)
-                   : 0;
+        // Massive Criticals selects dice by NumDice, not the increase-code
+        // threshold. Keep that property contract separate from bonus effects.
+        const auto cost = _services.game.combatTables.damageCost(property.costValue);
+        const int numDice = cost.numDice;
+        DamageModifier modifier {property.costValue, numDice, 0, property.costValue,
+                                 getPrimaryDamageType(sourceItem->damageFlags())};
+        modifier.usesDice = numDice != 0;
+        if (modifier.usesDice) {
+            modifier.flat = 0;
+            modifier.die = cost.die;
+        }
+        damage += rollDamageModifier(modifier, 1);
+        if (!tsl) {
+            break;
+        }
     }
 
-    return 0;
+    return damage;
 }
 
-int Creature::getDamageResistanceFeatBonus() const {
-    int result = 0;
-    if (hasEffectiveFeat(FeatType::ImprovedToughness)) {
-        result += 2;
+/** An attack's rolled damage modifiers. */
+struct RolledDamageModifiers {
+    /** The hand-specific increases and decreases by damage type. */
+    std::map<int, int> typedIncreases;
+    std::map<int, int> typedDecreases;
+    int miscellaneousIncrease {0};
+    int miscellaneousDecrease {0};
+    /** The hand-specific dice at their lowest face less at their highest. */
+    int lowestDifference {0};
+};
+
+/**
+ * Rolls the damage modifiers of one attack of \p attackHand against
+ * \p target. Hand-specific dice roll once a critical multiple, \p dice
+ * choosing a rolled or fixed face; hand-specific flat amounts and every
+ * decrease count once, and a decrease kept for a hand counts its flat value.
+ * A miscellaneous amount, its dice rolled once at their highest face for a
+ * fixed roll, counts towards the miscellaneous totals.
+ */
+static RolledDamageModifiers rollDamageModifiers(
+    const Creature &creature,
+    const OptionalCreature &target,
+    DamageBonusHand attackHand,
+    int criticalMultiplier,
+    DamageDiceRoll dice) {
+
+    auto &services = creature.services();
+    const bool tsl = creature.game().isTSL();
+    const auto merged = mergeDamageModifiers(
+        services, tsl, collectDamageModifiers(creature, target, attackHand),
+        [](const DamageModifierEntry &entry) { return entry.applies && entry.flags != 0; });
+
+    RolledDamageModifiers result;
+    for (const auto &entry : merged.handIncreases) {
+        const auto type = getDamageModifierType(tsl, entry.flags);
+        const auto modifier = getDamageModifier(services, entry.code, type);
+        result.typedIncreases[static_cast<int>(type)] += rollHandDamageModifier(modifier, criticalMultiplier, dice);
+        if (modifier.usesDice && dice == DamageDiceRoll::Highest) {
+            result.lowestDifference += modifier.numDice - modifier.numDice * modifier.die;
+        }
     }
-    if (hasEffectiveFeat(FeatType::WookieEndurance)) {
-        result += 2;
+    for (const auto &[type, code] : merged.handDecreases) {
+        if (code > 0) {
+            result.typedDecreases[type] = code;
+        }
+    }
+    auto rollMiscellaneous = [&](const DamageModifierEntry &entry) {
+        const auto modifier = getDamageModifier(services, entry.code, getDamageModifierType(tsl, entry.flags));
+        return rollDamageModifier(modifier, 1, dice == DamageDiceRoll::Rolled ? DamageDiceRoll::Rolled : DamageDiceRoll::Highest);
+    };
+    for (const auto &entry : merged.miscellaneousIncreases) {
+        result.miscellaneousIncrease += rollMiscellaneous(entry);
+    }
+    for (const auto &entry : merged.miscellaneousDecreases) {
+        result.miscellaneousDecrease += rollMiscellaneous(entry);
     }
     return result;
 }
 
-void Creature::addPhysicalDamageModifiers(
+/** The cap on the summed damage increases, and on the decreases, of an attack's total. */
+static int getDamageModifierTotalCap(bool tsl) {
+    return tsl ? kMaximumElementalDamageBonus : kMaximumDamageEffectModifier;
+}
+
+int Creature::addPhysicalDamageModifiers(
     DamagePacket &damage,
-    const Creature *target,
-    const Item *weapon,
+    DamageBreakdown &breakdown,
+    std::optional<std::reference_wrapper<const Creature>> target,
+    const std::shared_ptr<Item> &weapon,
     bool offHand,
-    int criticalMultiplier) const {
+    int criticalMultiplier,
+    DamageDiceRoll dice,
+    std::optional<AttackBonus> handType) const {
 
-    std::vector<DamageModifier> itemBonuses;
-    std::vector<DamageModifier> itemPenalties;
+    const bool emptyCreatureWeapons = !_game.isTSL() && isEmptyCreatureWeaponAttack(*this, weapon);
+    const auto attackHand = handType                                ? static_cast<DamageBonusHand>(*handType)
+                            : emptyCreatureWeapons                  ? DamageBonusHand::MainHand
+                            : !weapon                               ? DamageBonusHand::Unarmed
+                            : isCreatureWeaponAttack(*this, weapon) ? DamageBonusHand::CreatureWeapon
+                            : offHand                               ? DamageBonusHand::OffHand
+                                                                    : DamageBonusHand::MainHand;
+    const auto rolled = rollDamageModifiers(*this, target, attackHand, criticalMultiplier, dice);
 
-    auto handItem = weapon
-                        ? std::shared_ptr<Item>()
-                        : getEquippedItem(InventorySlots::hands);
-    const Item *sourceItem = weapon ? weapon : handItem.get();
-
-    for (const auto &[slot, item] : _equipment) {
-        if (!item || !equippedItemAppliesToAttack(slot, *item, weapon, offHand)) {
-            continue;
-        }
-
-        std::map<int, DamageModifier> bonuses;
-        std::map<int, DamageModifier> penalties;
-
-        for (const auto &property : item->properties()) {
-            if (!item->isPropertyActive(property)) {
-                continue;
-            }
-
-            auto propertyType = static_cast<ItemProperty>(property.propertyName);
-            if (!damagePropertyApplies(
-                    propertyType,
-                    property.subtype,
-                    target)) {
-                continue;
-            }
-
-            switch (propertyType) {
-            case ItemProperty::EnhancementBonus:
-            case ItemProperty::EnhancementBonusVsAlignmentGroup:
-            case ItemProperty::EnhancementBonusVsRacialGroup: {
-                auto modifier = getFlatDamageModifier(
-                    _services,
-                    kMeleeCostTable,
-                    property.costValue,
-                    !weapon && item.get() == sourceItem
-                        ? DamageType::Bludgeoning
-                        : getPrimaryDamageType(item->damageFlags()));
-                if (!modifier || modifier->flat <= 0) {
-                    break;
-                }
-                // Damage bonuses of a type add up across an item's properties.
-                itemBonuses.push_back(*modifier);
-                damage.setPower(static_cast<DamagePower>(modifier->flat));
-                break;
-            }
-            case ItemProperty::DamageBonus: {
-                DamageType type = getItemPropertyDamageType(
-                    _services,
-                    property.subtype);
-                auto modifier = getDamageModifier(
-                    _services,
-                    property.costValue,
-                    type);
-                if (modifier) {
-                    // Damage bonuses of a type add up across an item's properties.
-                itemBonuses.push_back(*modifier);
-                }
-                break;
-            }
-            case ItemProperty::DamageBonusVsAlignmentGroup:
-            case ItemProperty::DamageBonusVsRacialGroup: {
-                DamageType type = getItemPropertyDamageType(
-                    _services,
-                    property.paramValue);
-                auto modifier = getDamageModifier(
-                    _services,
-                    property.costValue,
-                    type);
-                if (modifier) {
-                    // Damage bonuses of a type add up across an item's properties.
-                itemBonuses.push_back(*modifier);
-                }
-                break;
-            }
-            case ItemProperty::DecreasedDamage: {
-                auto modifier = getFlatDamageModifier(
-                    _services,
-                    kDecreaseCostTable,
-                    property.costValue,
-                    !weapon && item.get() == sourceItem
-                        ? DamageType::Bludgeoning
-                        : getPrimaryDamageType(item->damageFlags()));
-                if (!modifier) {
-                    break;
-                }
-                selectDamageModifier(penalties, *modifier);
-                break;
-            }
-            default:
-                break;
-            }
-        }
-
-        for (const auto &entry : bonuses) {
-            itemBonuses.push_back(entry.second);
-        }
-        for (const auto &entry : penalties) {
-            itemPenalties.push_back(entry.second);
+    // The hand-specific amounts join the hit by type. KotOR's miscellaneous
+    // amounts never reach the hit; TSL adds them to its base damage.
+    auto addDamage = [&](int amount, DamageType type) {
+        damage.addBonus(amount, type);
+        breakdown.addRawDamage(amount, type);
+    };
+    for (const auto &[type, amount] : rolled.typedIncreases) {
+        if (amount > 0) {
+            addDamage(amount, static_cast<DamageType>(type));
         }
     }
-
-    EffectModifierReducer effectModifierReducer;
-    for (const EffectInstance *appliedPtr : flatEffects()) {
-        const EffectInstance &applied = *appliedPtr;
-        if (!applied.hasLiveRuntimeSource()) {
-            continue;
-        }
-        if (!applied.appliesVersus(target)) {
-            continue;
-        }
-        switch (applied.type()) {
-        case EffectType::DamageIncrease: {
-            int bonus = applied.integerParameter(0);
-            if (bonus > 0) {
-                int type = static_cast<int>(getPrimaryDamageType(
-                    applied.integerParameter(1)));
-                effectModifierReducer.addIncrease(
-                    getEffectSourceKey(applied),
-                    type,
-                    criticalMultiplier * bonus);
-            }
-            break;
-        }
-        case EffectType::DamageDecrease: {
-            int penalty = applied.integerParameter(0);
-            if (penalty > 0) {
-                int type = static_cast<int>(getPrimaryDamageType(
-                    applied.integerParameter(1)));
-                effectModifierReducer.addDecrease(
-                    getEffectSourceKey(applied),
-                    type,
-                    criticalMultiplier * penalty);
-            }
-            break;
-        }
-        default:
-            break;
-        }
+    for (const auto &[type, amount] : rolled.typedDecreases) {
+        addDamage(-amount, static_cast<DamageType>(type));
     }
-
-    for (const auto &[type, amount] :
-         effectModifierReducer.increasesBySubtype(kMaximumDamageEffectModifier)) {
-        damage.add(amount, static_cast<DamageType>(type));
+    int miscellaneous = 0;
+    if (_game.isTSL()) {
+        miscellaneous = rolled.miscellaneousIncrease - rolled.miscellaneousDecrease;
+        damage.addPhysicalBase(miscellaneous, getPrimaryDamageType(damage.damageFlags()));
+        breakdown.otherSpecialBonus += miscellaneous;
     }
-    if (int fury = furyDamageBonus(); fury > 0) {
-        damage.add(criticalMultiplier * fury, DamageType::Universal);
-    }
-    for (const DamageModifier &modifier : itemBonuses) {
-        damage.add(
-            rollDamageModifier(modifier, criticalMultiplier),
-            modifier.type);
-    }
-    for (const auto &[type, amount] :
-         effectModifierReducer.decreasesBySubtype(kMaximumDamageEffectModifier)) {
-        damage.add(-amount, static_cast<DamageType>(type));
-    }
-    for (const DamageModifier &modifier : itemPenalties) {
-        damage.add(
-            rollDamageModifier(modifier, criticalMultiplier),
-            modifier.type);
-    }
+    return miscellaneous;
 }
 
-void Creature::getMainHandDamage(int &min, int &max) const {
-    auto weapon = getEquippedItem(InventorySlots::rightWeapon);
-    getWeaponDamage(weapon.get(), min, max);
+bool Creature::isWeaponEffective(std::optional<std::reference_wrapper<Object>> versus, bool offHand) const {
+    // Nothing mitigates a hit without a target, and a hit deals at least one point.
+    if (!versus) {
+        return true;
+    }
+    if (versus->get().plotFlag()) {
+        return false;
+    }
+    return getMaximumWeaponDamage(versus, offHand) + getMaximumElementalDamageBonus(versus->get()) > 0;
 }
 
-void Creature::getWeaponDamage(const Item *weapon, int &min, int &max) const {
+int Creature::getMaximumWeaponDamage(std::optional<std::reference_wrapper<Object>> versus, bool offHand) const {
+    // The attack weapon is the right-hand weapon, else the left creature
+    // weapon when both hands are empty and a creature weapon is worn, else
+    // the gloves. The off hand uses whatever the left hand holds.
+    const auto rightHand = getEquippedItem(InventorySlots::rightWeapon);
+    const auto leftHand = getEquippedItem(InventorySlots::leftWeapon);
+    const bool creatureWeapons = !rightHand && !leftHand &&
+                                 (getEquippedItem(InventorySlots::cWeaponL) ||
+                                  getEquippedItem(InventorySlots::cWeaponR) ||
+                                  getEquippedItem(InventorySlots::cWeaponB));
+    const auto attackWeapon = creatureWeapons ? getEquippedItem(InventorySlots::cWeaponL)
+                              : rightHand     ? rightHand
+                                              : getEquippedItem(InventorySlots::hands);
+    const auto weapon = offHand && leftHand ? leftHand : attackWeapon;
+    const bool unarmed = !weapon ||
+                         weapon->itemType() == Item::kGauntletsItemType ||
+                         weapon->itemType() == Item::kForearmBandsItemType;
+    const auto damageWeapon = unarmed ? nullptr : weapon;
+    const bool tsl = _game.isTSL();
+
+    // Weapon dice are taken at their highest; unarmed damage is still rolled.
+    int base;
+    if (unarmed) {
+        base = randomInt(1, getOrdinaryUnarmedDamageDie(tsl, size())) * getPhysicalDamageAutoBalanceFactor();
+    } else {
+        const auto dice = creatureWeapons ? weapon->monsterDamageDice()
+                          : !rightHand    ? std::make_pair(1, getOrdinaryUnarmedDamageDie(tsl, size()))
+                                          : std::make_pair(weapon->numDice(), weapon->dieToRoll());
+        base = weapon->hasActiveProperty(ItemProperty::NoDamage) ? 0 : dice.first * dice.second;
+    }
+
+    const auto versusCreature = versus ? asCreature(versus->get()) : std::nullopt;
+    const int damageFlags = attackWeapon ? attackWeapon->damageFlags() : static_cast<int>(DamageType::Bludgeoning);
+    // Of the item and effect modifiers only the miscellaneous amount counts,
+    // with every die at its highest face.
+    DamagePacket modifiers;
+    DamageBreakdown breakdown;
+    modifiers.setDamageFlags(damageFlags);
+    const int miscellaneous = addPhysicalDamageModifiers(
+        modifiers, breakdown, versusCreature, damageWeapon, offHand, 1, DamageDiceRoll::Highest);
+
+    const int total = base + getPhysicalDamageBonus(damageWeapon, offHand).total() + miscellaneous;
+    // Nothing mitigates a hit without a target, and a hit deals at least one point.
+    if (!versus) {
+        return std::max(1, total);
+    }
+    DamagePacket damage(calculateDamagePower(versusCreature, damageWeapon, offHand));
+    damage.addPhysicalBase(total, getPrimaryDamageType(damageFlags));
+    damage.setDamageFlags(damageFlags);
+    damage.setCutsDoors(weapon && weapon->cutsDoors());
+    damage.resolvePhysical(versus->get(), *this, true);
+    return damage.resolvedDamage();
+}
+
+void Creature::evaluateWithEquipment(
+    std::map<int, std::shared_ptr<Item>> equipment,
+    const std::function<void()> &evaluate) {
+    // The creature answers from the given equipment while the evaluation
+    // runs; its effects, items and presentation stay as they are.
+    struct Restore {
+        std::map<int, std::shared_ptr<Item>> &current;
+        std::map<int, std::shared_ptr<Item>> &held;
+        ~Restore() { current.swap(held); }
+    };
+    _equipment.swap(equipment);
+    Restore restore {_equipment, equipment};
+    evaluate();
+}
+
+int Creature::getMaximumElementalDamageBonus(Object &versus) const {
+    const bool tsl = _game.isTSL();
+    const auto versusCreature = asCreature(versus);
+    // KotOR counts the main hand's modifiers; TSL those of the main hand
+    // with a right-hand weapon, else those of an unarmed attack.
+    const auto attackHand = !tsl || getEquippedItem(InventorySlots::rightWeapon) ? DamageBonusHand::MainHand
+                                                                                 : DamageBonusHand::Unarmed;
+    // A modifier without a physical type counts whoever it is against and
+    // whichever attack it is for; one that mixes in a physical type must apply.
+    const auto merged = mergeDamageModifiers(
+        _services, tsl, collectDamageModifiers(*this, versusCreature, attackHand),
+        [](const DamageModifierEntry &entry) {
+            const int physical = static_cast<int>(DamageType::Physical);
+            return entry.flags != 0 && ((entry.applies && entry.flags > physical) || (entry.flags & physical) == 0);
+        });
+
+    // Every die counts at its highest face. Typed amounts meet immunity and
+    // resistance of their own type, miscellaneous ones those of base damage.
+    std::map<int, int> typedIncreases;
+    for (const auto &entry : merged.handIncreases) {
+        const auto type = getDamageModifierType(tsl, entry.flags);
+        typedIncreases[static_cast<int>(type)] +=
+            rollDamageModifier(getDamageModifier(_services, entry.code, type), 1, DamageDiceRoll::Highest);
+    }
+    int increase = 0;
+    for (const auto &[type, amount] : typedIncreases) {
+        if (amount > 0) {
+            increase += simulateDamageBonusMitigation(versus, *this, type, amount);
+        }
+    }
+    // Only a miscellaneous increase of a type other than physical counts, and
+    // in KotOR only one of dice.
+    for (const auto &entry : merged.miscellaneousIncreases) {
+        const auto type = getDamageModifierType(tsl, entry.flags);
+        const auto modifier = getDamageModifier(_services, entry.code, type);
+        if (static_cast<int>(type) < static_cast<int>(DamageType::Universal) || (!tsl && !modifier.usesDice)) {
+            continue;
+        }
+        increase += simulateDamageBonusMitigation(
+            versus, *this, kBaseDamageFlag, rollDamageModifier(modifier, 1, DamageDiceRoll::Highest));
+    }
+    // Only the hand-specific decreases count.
+    int decrease = 0;
+    for (const auto &[type, code] : merged.handDecreases) {
+        if (code > 0) {
+            decrease += code;
+        }
+    }
+    const int cap = getDamageModifierTotalCap(tsl);
+    return std::min(increase, cap) - std::min(decrease, cap);
+}
+
+void Creature::getDamageRange(
+    const std::shared_ptr<Item> &weapon,
+    bool offHand,
+    bool includeModifiers,
+    int &minimum,
+    int &maximum) const {
+
+    const bool tsl = _game.isTSL();
+    const int strength = getEffectiveAbilityModifier(Ability::Strength);
+    const PhysicalDamageBonus bonus = getPhysicalDamageBonus(weapon, offHand);
     if (!weapon) {
-        min = 1;
-        max = 1;
+        // An unarmed hit adds the whole Strength modifier and, in TSL, the
+        // unarmed feat dice.
+        const auto lowest = rollUnarmedFeatDamage(
+            bonus.unarmedDice209, bonus.unarmedDice212, [](int) { return 1; });
+        const auto highest = rollUnarmedFeatDamage(
+            bonus.unarmedDice209, bonus.unarmedDice212, [](int die) { return die; });
+        minimum = 1 + strength + lowest.total();
+        maximum = getOrdinaryUnarmedDamageDie(tsl, size()) + strength + highest.total();
     } else {
-        min = weapon->numDice();
-        max = weapon->numDice() * weapon->dieToRoll();
+        // A ranged weapon shows no Strength. TSL halves Strength for the off
+        // hand and raises a positive modifier by half for a single or
+        // double-bladed weapon while the left hand is empty.
+        int ability = 0;
+        if (!weapon->isRanged()) {
+            ability = strength;
+            if (tsl && offHand) {
+                ability = strength / 2;
+            } else if (tsl && strength > 0 && !getEquippedItem(InventorySlots::leftWeapon) &&
+                       (weapon->weaponWield() == WeaponWield::SingleSword ||
+                        weapon->weaponWield() == WeaponWield::DoubleBladedSword)) {
+                ability = 3 * strength / 2;
+            }
+        }
+        const int flat = ability + bonus.weaponSpecialization + bonus.combatFeatDamage + bonus.preciseShotDamage;
+        minimum = weapon->numDice() + flat;
+        maximum = weapon->numDice() * weapon->dieToRoll() + flat;
     }
 
-    int modifier;
-    if (weapon && weapon->isRanged()) {
-        modifier = getEffectiveAbilityModifier(Ability::Dexterity);
-    } else {
-        modifier = getEffectiveAbilityModifier(Ability::Strength);
+    if (includeModifiers) {
+        // The item and effect modifiers of one hit against no target, every
+        // die at its highest face: the hand-specific and miscellaneous
+        // increases, capped, less the decreases, capped. The lowest bound
+        // takes the hand-specific dice at their lowest face. They are those of
+        // the equipped hand, whichever weapon is shown; in KotOR the main
+        // hand's whatever it holds.
+        const auto handWeapon = offHand ? getEquippedOffhandWeapon() : getEquippedItem(InventorySlots::rightWeapon);
+        const auto attackHand = offHand              ? DamageBonusHand::OffHand
+                                : !tsl || handWeapon ? DamageBonusHand::MainHand
+                                                     : DamageBonusHand::Unarmed;
+        const auto rolled = rollDamageModifiers(*this, std::nullopt, attackHand, 1, DamageDiceRoll::Highest);
+        int increase = rolled.miscellaneousIncrease;
+        for (const auto &[type, amount] : rolled.typedIncreases) {
+            if (amount > 0) {
+                increase += amount;
+            }
+        }
+        int decrease = rolled.miscellaneousDecrease;
+        for (const auto &[type, amount] : rolled.typedDecreases) {
+            decrease += amount;
+        }
+        const int cap = getDamageModifierTotalCap(tsl);
+        const int total = std::min(increase, cap) - std::min(decrease, cap);
+        minimum += total + rolled.lowestDifference;
+        maximum += total;
     }
-    min += modifier;
-    max += modifier;
+
+    // Each bound shows at least one point.
+    minimum = std::max(minimum, 1);
+    maximum = std::max(maximum, 1);
 }
 
-void Creature::getOffhandDamage(int &min, int &max) const {
-    auto weapon = getOffhandAttackWeapon();
-    getWeaponDamage(weapon.get(), min, max);
+bool Creature::hasSilentMove() const {
+    if (!_game.isTSL()) {
+        return false;
+    }
+    for (const auto &[slot, item] : _equipment) {
+        if (!item || slot == InventorySlots::rightWeapon2 || slot == InventorySlots::leftWeapon2) {
+            continue;
+        }
+        for (const auto &property : item->properties()) {
+            if (property.type() == ItemProperty::DampenSound &&
+                item->isPropertyActive(property))
+                return true;
+        }
+    }
+    return false;
 }
 
 void Creature::onEventSignalled(const std::string &name) {
+    if (name == "contact") {
+        // Blades meet: parry sparks at the saber hook (P2).
+        presentBladeContact();
+        return;
+    }
+    if (name == "hit") {
+        presentSwingHit();
+        return;
+    }
+    if (name == "swingshort" || name == "swinglong" || name == "swingtwirl") {
+        playSwingSound(name, 3);
+        return;
+    }
+    if (name == "clash") {
+        playSwingSound(name, 2);
+        return;
+    }
+    if (name == "hitparry") {
+        playSwingSound("parry", 2);
+        return;
+    }
+    // A draw lights the lightsabers it brings out. Outside combat they go out
+    // again eight seconds later, unless a conversation is running: a weapon
+    // brought out during one stays lit until combat comes and goes, a script
+    // puts it out, or its holder dies.
     if (name == "draw_weapon") {
         setLightsabersPowered(true, true);
-        if (!_combatState.active) {
+        if (!_combatState.active && !_game.isConversationActive()) {
             _lightsaberIdlePowerDownPending = true;
             _lightsaberIdlePowerDownTimer.reset(8.0f);
         }
         return;
     }
-    if (boost::iequals(name, "contact")) {
-        // Blades meet: parry sparks at the saber hook (P2 item 4).
-        presentBladeContact();
+    if (name == "snd_hitground") {
+        playFallSound();
         return;
     }
-    if (playFoleyEvent(name)) {
+    if (_footstepType == -1 || name != "snd_footstep") {
         return;
     }
-    if (_footstepType == -1 || _walkmeshMaterial == -1 || name != "snd_footstep") {
+    // A creature outside an area makes no step.
+    const auto area = spatialArea();
+    if (!area) {
         return;
     }
-    std::shared_ptr<FootstepTypeSounds> sounds(_services.game.footstepSounds.get(_footstepType));
+    // A rolling footstep type plays its loop in place of steps.
+    auto ownSounds = _services.game.footstepSounds.get(_footstepType);
+    if (ownSounds && !rollingFootstepSound(*ownSounds).empty()) {
+        return;
+    }
+    // A stealthed creature steps softly.
+    const int footstepType = _stealthMode ? 0 : _footstepType;
+    std::shared_ptr<FootstepTypeSounds> sounds(_services.game.footstepSounds.get(footstepType));
     if (!sounds) {
         return;
     }
-    const Surface &surface = _services.game.surfaces.getSurface(_walkmeshMaterial);
-    std::vector<std::shared_ptr<AudioClip>> materialSounds;
-    if (surface.sound == "DT") {
-        materialSounds = sounds->dirt;
-    } else if (surface.sound == "GR") {
-        materialSounds = sounds->grass;
-    } else if (surface.sound == "ST") {
-        materialSounds = sounds->stone;
-    } else if (surface.sound == "WD") {
-        materialSounds = sounds->wood;
-    } else if (surface.sound == "WT") {
-        materialSounds = sounds->water;
-    } else if (surface.sound == "CP") {
-        materialSounds = sounds->carpet;
-    } else if (surface.sound == "MT") {
-        materialSounds = sounds->metal;
-    } else if (surface.sound == "LV") {
-        materialSounds = sounds->leaves;
-    }
-    int index = cosmeticRandomInt(0, 3);
-    if (index >= static_cast<int>(materialSounds.size())) {
+    // A step sounds one of three variants of the sound of the surface under
+    // the creature, named by the surface; a surface without a name is silent.
+    const int material = area->get().getSurfaceMaterial(_position);
+    const Surface &surface = _services.game.surfaces.getSurface(material);
+    if (surface.name.empty()) {
         return;
     }
-    auto clip = materialSounds[index];
-    if (clip) {
+    const auto cell = sounds->cells.find(boost::to_lower_copy(surface.name) + std::to_string(randomInt(0, 2)));
+    auto clip = cell != sounds->cells.end() ? _services.resource.audioClips.get(cell->second) : nullptr;
+    // TSL's Dampen Sound silences a stealthed creature's steps.
+    if (clip && !(_stealthMode && hasSilentMove())) {
+        // The step's pitch strays at random by the footstep type's offset, or
+        // by its group's variance when the type has none.
+        std::optional<float> pitchVariance;
+        if (sounds->pitchOffset != 0.0f) {
+            pitchVariance = sounds->pitchOffset;
+        }
         _audioSourceFootstep = _services.audio.mixer.play(
             std::move(clip),
             AudioType::Sound,
+            footstepSoundGroup(),
             1.0f,
             false,
-            _position);
+            _position,
+            std::nullopt,
+            pitchVariance);
+    }
+    // The controlled creature's steps on wood, but for wings, creak one time
+    // in twenty.
+    const bool wings = footstepType == kWingsFootstepType || footstepType == kHugeWingsFootstepType;
+    if (material == kWoodSurfaceMaterial && !wings && _game.party().getLeader().get() == this &&
+        cosmeticRandomInt(0, 99) < kFloorCreakPercent) {
+        if (auto creak = _services.resource.audioClips.get(kFloorCreakResRef + std::to_string(cosmeticRandomInt(1, 3)))) {
+            _services.audio.mixer.play(std::move(creak), AudioType::Sound, kPlayerFootstepSoundGroup, 1.0f, false, _position);
+        }
     }
 }
 
-void Creature::giveGold(int amount) {
-    _gold += amount;
+// The controlled creature steps as the player; any other as a medium or small
+// creature when tiny, small or medium, and as a large one otherwise.
+int Creature::footstepSoundGroup() const {
+    if (_game.party().getLeader().get() == this) {
+        return kPlayerFootstepSoundGroup;
+    }
+    return _size >= CreatureSize::Tiny && _size <= CreatureSize::Medium ? kCreatureFootstepSoundGroup
+                                                                        : kLargeCreatureFootstepSoundGroup;
+}
+
+// A rolling footstep type's loop plays where the creature is while it walks,
+// and raised by the type's pitch offset while it runs; any other animation
+// stops it.
+void Creature::updateRollingFootstep() {
+    // An absent creature, or one moving silently in stealth, makes no sound.
+    if (!isPresent() || (_stealthMode && hasSilentMove())) {
+        stopRollingFootstep();
+        return;
+    }
+    auto sounds = _footstepType != -1 ? _services.game.footstepSounds.get(_footstepType) : nullptr;
+    const std::string resRef = sounds ? rollingFootstepSound(*sounds) : std::string();
+    if (resRef.empty()) {
+        return;
+    }
+    std::optional<float> pitch;
+    switch (currentAnimationId()) {
+    case kWalkAnimationId:
+    case kWalkBackAnimationId:
+    case kStealthWalkAnimationId:
+    case kInjuredWalkAnimationId:
+        pitch = 1.0f;
+        break;
+    case kRunAnimationId:
+    case kInjuredRunAnimationId:
+        pitch = 1.0f + sounds->pitchOffset;
+        break;
+    default:
+        break;
+    }
+    if (!pitch) {
+        stopRollingFootstep();
+        return;
+    }
+    if (!_rollingFootstep || !_rollingFootstep->isPlaying()) {
+        _rollingFootstep = _services.audio.mixer.play(
+            _services.resource.audioClips.get(resRef), AudioType::Sound, footstepSoundGroup(), 1.0f, true, _position, std::nullopt, 0.0f);
+        if (!_rollingFootstep) {
+            return;
+        }
+    }
+    _rollingFootstep->setPosition(_position);
+    _rollingFootstep->setPitch(*pitch);
+}
+
+// The appearance's loop is the controlled creature's own group's when it
+// starts, and every other creature's otherwise. The light source loops at a
+// tenth of full volume, in the controlled creature's group.
+void Creature::updateLoopingSounds() {
+    static constexpr float kLoopingSoundHeight = 1.5f;
+    static constexpr char kLightSourceSound[] = "al_cv_firetorch1";
+    static constexpr float kLightSourceGain = 10.0f / 127.0f;
+    static constexpr int kLightSourceItemType = 29;
+    if (!isPresent()) {
+        return;
+    }
+    const bool controlled = _game.party().getLeader().get() == this;
+    const glm::vec3 position = _position + glm::vec3(0.0f, 0.0f, kLoopingSoundHeight);
+    if (!_appearanceSoundSet.looping.empty() && !_loopingSound && _loopingSoundResRef.empty()) {
+        _loopingSoundResRef = _appearanceSoundSet.looping;
+        _loopingSound = _services.audio.mixer.play(
+            _services.resource.audioClips.get(_loopingSoundResRef), AudioType::Sound,
+            controlled ? kLoopingPlayerSoundGroup : kLoopingNonPlayerSoundGroup, 1.0f, true, position);
+    }
+    if (_loopingSound) {
+        _loopingSound->setPosition(position);
+    }
+    auto held = getEquippedItem(InventorySlots::leftWeapon);
+    const bool lit = controlled && held && held->itemType() == kLightSourceItemType;
+    if (!lit) {
+        if (_lightSourceSound) {
+            _lightSourceSound->stop();
+            _lightSourceSound.reset();
+        }
+        return;
+    }
+    // It sounds where the light source is in the hand.
+    glm::vec3 lightPosition = _position;
+    if (auto *body = dynamic_cast<ModelSceneNode *>(_sceneNode.get())) {
+        if (auto *light = body->getAttachment(g_leftHandNode)) {
+            lightPosition = light->origin();
+        }
+    }
+    if (!_lightSourceSound) {
+        _lightSourceSound = _services.audio.mixer.play(
+            _services.resource.audioClips.get(kLightSourceSound), AudioType::Sound, kLoopingPlayerSoundGroup,
+            kLightSourceGain, true, lightPosition);
+    }
+    if (_lightSourceSound) {
+        _lightSourceSound->setPosition(lightPosition);
+    }
+}
+
+// A creature that comes back starts its loop again.
+void Creature::stopLoopingSounds() {
+    _loopingSoundResRef.clear();
+    for (auto *source : {&_loopingSound, &_lightSourceSound}) {
+        if (*source) {
+            (*source)->stop();
+            source->reset();
+        }
+    }
+}
+
+Creature::~Creature() {
+    stopRollingFootstep();
+    stopLoopingSounds();
+}
+
+void Creature::stopRollingFootstep() {
+    if (_rollingFootstep) {
+        _rollingFootstep->stop();
+        _rollingFootstep.reset();
+    }
 }
 
 void Creature::takeGold(int amount) {
     _gold -= amount;
 }
 
-// Steering progress below this per tick counts as no progress (1 cm).
-static constexpr float kSteeringMinProgress2 = 0.0001f;
-// How long a side-step lasts before the path is replanned.
-static constexpr float kSideStepSeconds = 0.5f;
-// Probe distances for picking the free side of a side-step.
-static constexpr float kSideStepProbeNear = 0.75f;
-static constexpr float kSideStepProbeFar = 1.5f;
-
-glm::vec3 Creature::chooseSideStep(const Uniwalk &uni, const glm::vec3 &desired, const glm::vec3 &keepout) const {
-    glm::vec2 forward(desired);
-    if (glm::length2(forward) < 1e-8f) {
-        // No direction to go around: use the facing.
-        forward = glm::vec2(-portable::sinf(getFacing()), portable::cosf(getFacing()));
+int Creature::heldCount(HeldCount count) const {
+    switch (count) {
+    case HeldCount::Credits:
+        return _gold;
+    case HeldCount::Components:
+        return _components;
+    default:
+        return _chemicals;
     }
-    forward = glm::normalize(forward);
-    const glm::vec2 left(-forward.y, forward.x);
-    const glm::vec2 right(forward.y, -forward.x);
-
-    auto area = _game.module() ? _game.module()->area() : nullptr;
-    auto scoreSide = [&](const glm::vec2 &side) {
-        float score = 0.0f;
-        for (float probe : {kSideStepProbeNear, kSideStepProbeFar}) {
-            glm::vec3 point(glm::vec2(_position) + side * probe, _position.z);
-            if (uni.faces.empty() || isOnWalkmesh(uni, point)) {
-                score += 2.0f;
-            }
-            if (area && !area->isPointClearOfCreatures(*this, point)) {
-                score -= 1.5f;
-            }
-        }
-        // Prefer the side the walls push towards.
-        score += 0.25f * glm::clamp(glm::dot(glm::vec2(keepout), side), -1.0f, 1.0f);
-        return score;
-    };
-    float leftScore = scoreSide(left);
-    float rightScore = scoreSide(right);
-    // K2 behaviour: the higher score wins, and a tie goes to the side this
-    // creature remembers.
-    bool goRight = rightScore == leftScore ? !_passLeft : rightScore > leftScore;
-    glm::vec2 side = goRight ? right : left;
-    return glm::vec3(side, 0.0f);
 }
 
-// Local avoidance looks this far ahead for creatures in the way.
-static constexpr float kAvoidLookahead = 2.5f;
-// Clearance kept around another creature, on top of both personal spaces.
-static constexpr float kAvoidMargin = 0.2f;
-static constexpr float kAvoidGain = 1.5f;
-
-glm::vec3 Creature::computeCreatureAvoidance(const glm::vec3 &forward3) const {
-    auto module = _game.module();
-    if (!module || !module->area()) {
-        return glm::vec3(0.0f);
+void Creature::setHeldCount(HeldCount count, int value) {
+    switch (count) {
+    case HeldCount::Credits:
+        _gold = value;
+        break;
+    case HeldCount::Components:
+        _components = value;
+        break;
+    default:
+        _chemicals = value;
+        break;
     }
-    glm::vec2 forward(forward3);
-    if (glm::length2(forward) < 1e-8f) {
-        return glm::vec3(0.0f);
-    }
-    forward = glm::normalize(forward);
-    const glm::vec2 right(forward.y, -forward.x);
-    const glm::vec2 origin(_position);
-    const glm::vec2 destination(_pathDestination);
-    auto &area = *module->area();
-
-    std::vector<const Creature *> blockers;
-    for (const auto &object : area.getObjectsByType(ObjectType::Creature)) {
-        const auto *other = static_cast<const Creature *>(object.get());
-        if (other == this || other->isDead() || area.ignoresCreatureCollision(*this, *other)) {
-            continue;
-        }
-        float reach = kAvoidLookahead + _creaturePersonalSpace + other->creaturePersonalSpace() + kAvoidMargin;
-        if (glm::distance2(origin, glm::vec2(other->position())) > reach * reach) {
-            continue;
-        }
-        blockers.push_back(other);
-    }
-    std::sort(blockers.begin(), blockers.end(), [](const Creature *a, const Creature *b) {
-        return a->id() < b->id();
-    });
-
-    glm::vec2 force(0.0f);
-    for (const Creature *other : blockers) {
-        glm::vec2 rel = glm::vec2(other->position()) - origin;
-        float along = glm::dot(rel, forward);
-        float combined = _creaturePersonalSpace + other->creaturePersonalSpace() + kAvoidMargin;
-        if (along <= 0.0f || along > kAvoidLookahead + combined) {
-            continue; // behind us or too far ahead
-        }
-        float lateral = glm::dot(rel, right); // positive: the other is on our right
-        if (glm::abs(lateral) >= combined) {
-            continue; // not in the way
-        }
-        if (glm::distance2(destination, glm::vec2(other->position())) < combined * combined) {
-            continue; // standing at the destination, e.g. the creature we go to
-        }
-        if (other->movementType() != MovementType::None) {
-            // Moving the same way: it is not an obstacle.
-            float facing = other->getFacing();
-            glm::vec2 heading(-portable::sinf(facing), portable::cosf(facing));
-            if (glm::dot(heading, forward) > 0.5f) {
-                continue;
-            }
-        }
-        // Pass on the side away from it; straight ahead, keep right.
-        glm::vec2 side = lateral > 1e-3f ? -right : right;
-        float closeness = 1.0f - along / (kAvoidLookahead + combined);
-        float overlap = 1.0f - glm::abs(lateral) / combined;
-        force += side * (kAvoidGain * closeness * overlap);
-    }
-    return glm::vec3(force, 0.0f);
 }
 
-void Creature::registerBump() {
-    // K2 behaviour: count a tick whose step something blocked.
-    if (_stepBlockCreature == script::kObjectInvalid && !_stepBlockStatic) {
-        return;
-    }
-    ++_bumpCount;
-    if (_bumpCount > kMaxBumps) {
-        _bumpGiveUp = true;
-        return;
-    }
-    if (_stepBlockCreature == script::kObjectInvalid) {
-        return;
-    }
-    auto blocker = _game.getObjectById(_stepBlockCreature);
-    if (!blocker) {
-        return;
-    }
-    // The same creature again, still where it was: no way round.
-    constexpr float kSameSpot2 = 0.00001f;
-    if (_stepBlockCreature == _lastBumpCreature &&
-        glm::distance2(blocker->position(), _lastBumpCreaturePosition) <= kSameSpot2) {
-        _bumpGiveUp = true;
-        return;
-    }
-    _lastBumpCreature = _stepBlockCreature;
-    _lastBumpCreaturePosition = blocker->position();
-}
-
-void Creature::rememberPassSide() {
-    // K2 behaviour: after a detour the walker remembers the opposite of the
-    // side it started from. The creature it bumped takes the walker's new
-    // side when the two face each other, and the opposite side when they
-    // face the same way.
-    _passLeft = !_passLeft;
-    if (_stepBlockCreature == script::kObjectInvalid) {
-        return;
-    }
-    auto blocker = _game.getObjectById<Creature>(_stepBlockCreature);
-    if (!blocker) {
-        return;
-    }
-    float mine = getFacing();
-    float theirs = blocker->getFacing();
-    glm::vec2 myHeading(-portable::sinf(mine), portable::cosf(mine));
-    glm::vec2 theirHeading(-portable::sinf(theirs), portable::cosf(theirs));
-    bool sameWay = glm::dot(myHeading, theirHeading) >= 0.0f;
-    blocker->setPassesOnLeft(sameWay ? !_passLeft : _passLeft);
+void Creature::clearHeldCounts() {
+    _gold = _components = _chemicals = 0;
 }
 
 glm::vec3 Creature::computeSteeringForce(const Uniwalk &uni, const glm::vec3 &next, float dt) {
-    glm::vec3 desiredForce(glm::vec2(next - _position), 0.0f);
-    if (glm::length2(desiredForce) > 1e-8f) {
-        desiredForce = glm::normalize(desiredForce);
-    } else {
-        desiredForce = glm::vec3(0.0f);
-    }
+    // Standing on the point it heads for, a walker has no way to want: a
+    // normalised zero vector is not a number, and once in the walk's velocity
+    // it stays there, every later step refused where the walker stands.
+    const glm::vec3 toNext {next - _position};
+    glm::vec3 desiredForce = glm::length2(toNext) > 0.0f ? glm::normalize(toNext) : glm::vec3(0.0f);
     glm::vec3 keepoutForce = computeKeepoutForce(uni, _position);
-    keepoutForce.z = 0.0f;
 
-    // No progress: side-step along the walkmesh towards the free side for a
-    // moment, then replan from wherever that leaves us. Progress is measured
-    // between consecutive steering ticks of the same path.
-    bool noProgress = _steeringStarted &&
-                      glm::distance2(glm::vec2(_position), glm::vec2(_previousPosition)) < kSteeringMinProgress2;
-    if (_sideStepTime > 0.0f) {
-        _sideStepTime -= dt;
-        if (_sideStepTime <= 0.0f) {
-            _sideStepTime = 0.0f;
-            _replanPending = true;
+    // If we're not making progress - move in a random direction and
+    // hope. If we wander off too far, the path will be recalculated.
+    bool noProgress = false;
+    if (_previousPosition) {
+        _progressTime += dt;
+        if (_progressTime >= kProgressCheckInterval) {
+            noProgress = glm::length(_position - *_previousPosition) < kMinimumProgressSpeed * _progressTime;
+            _previousPosition = _position;
+            _progressTime = 0.0f;
         }
-        desiredForce = glm::vec3(0.0f);
-    } else if (noProgress) {
-        registerBump();
-        _stuckForce = chooseSideStep(uni, desiredForce, keepoutForce);
-        rememberPassSide();
-        _sideStepTime = kSideStepSeconds;
-        ++_sideStepCount;
-        // Turn at once: the smoothing below would otherwise spend most of the
-        // side-step turning.
-        _pathVelocity = _stuckForce * 0.3f;
-        desiredForce = glm::vec3(0.0f);
     } else {
-        _stuckForce = glm::vec3(0.0f);
+        _previousPosition = _position;
+        _progressTime = 0.0f;
     }
-    _previousPosition = _position;
-    _steeringStarted = true;
+    if (!_stuckTimer.elapsed() || noProgress) {
+        // Try to unstuck for some time even if we're moving
+        // again. Otherwise desiredForce kicks in again next frame.
+        if (_stuckTimer.elapsed()) {
+            _stuckTimer.reset(1.0f);
+            _stuckForce =
+                glm::normalize(glm::vec3 {
+                    randomFloat(-1.0f, 1.0f),
+                    randomFloat(-1.0f, 1.0f),
+                    randomFloat(-1.0f, 1.0f),
+                });
+        } else {
+            _stuckTimer.update(dt);
+        }
+        desiredForce = glm::vec3 {0.0f, 0.0f, 0.0f};
+    } else {
+        _stuckForce = glm::vec3 {0.0f, 0.0f, 0.0f};
+    }
 
-    glm::vec3 avoidForce = _sideStepTime > 0.0f ? glm::vec3(0.0f) : computeCreatureAvoidance(desiredForce);
-    glm::vec3 combinedForce = desiredForce + 0.1f * keepoutForce + avoidForce + _stuckForce;
+    glm::vec3 combinedForce = desiredForce + 0.1f * keepoutForce + _stuckForce;
 
     drawdebug::pushId("computeSteeringForce");
     drawdebug::pushId(_id);
@@ -4868,9 +10206,44 @@ glm::vec3 Creature::computeSteeringForce(const Uniwalk &uni, const glm::vec3 &ne
     return combinedForce;
 }
 
-bool Creature::navigateTo(const glm::vec3 &dest, bool run, float distance, float dt) {
-    if (_movementRestricted)
+// The next pace of a walk that went at \p pace: full speed until the ground
+// left is within half a second of travel, then the square root of the share
+// of that stretch still left, less the frame's time; never more than \p gain a
+// second above the pace it had, and never below a tenth.
+static float nextWalkPace(float pace, float remaining, float speed, float dt, float gain) {
+    const float brake = speed * kWalkBrakeTime;
+    float target = 1.0f;
+    if (brake >= remaining) {
+        const float fraction = remaining / brake;
+        target = (fraction < kWalkBrakeEndFraction ? kMinimumWalkPace : std::sqrt(fraction)) - dt;
+    }
+    if (pace <= 1.0f) {
+        target = std::min(target, pace + gain * dt);
+    }
+    return std::max(kMinimumWalkPace, target);
+}
+
+// The ground a path walk has left from a point: the leg to the path point
+// being walked to, then the legs between the points after it, on the ground
+// plan. With \p heightCounts the first leg also spans the point's height, as
+// if the path lay at zero height.
+static float remainingPathLength(const std::vector<glm::vec3> &points, uint32_t next, const glm::vec3 &from, bool heightCounts) {
+    const glm::vec2 first {glm::vec2(points[next]) - glm::vec2(from)};
+    float length = glm::length(glm::vec3(first, heightCounts ? from.z : 0.0f));
+    for (size_t i = next + 1; i < points.size(); ++i) {
+        length += glm::distance(glm::vec2(points[i]), glm::vec2(points[i - 1]));
+    }
+    return length;
+}
+
+bool Creature::navigateTo(const glm::vec3 &dest, bool run, float distance, float dt,
+                          std::optional<std::reference_wrapper<const Object>> pathTarget,
+                          bool straight) {
+    _navigationFailed = false;
+    if (isMovementRestricted()) {
+        setMovementType(MovementType::None);
         return false;
+    }
 
     auto module = _game.module();
     if (!module || !module->area()) {
@@ -4879,79 +10252,36 @@ bool Creature::navigateTo(const glm::vec3 &dest, bool run, float distance, float
         return true;
     }
 
-    Pathfinder &pf = module->area()->pathfinder();
+    Area &area = *module->area();
+    Pathfinder &pf = area.pathfinder();
 
-    // A new destination starts a fresh count of failed path requests.
-    constexpr float kDestinationChange2 = 1.0f;
-    if (glm::distance2(glm::vec2(dest), glm::vec2(_pathRequestDestination)) > kDestinationChange2) {
-        _pathRequestDestination = dest;
-        _pathRequestFailures = 0;
-        _sideStepCount = 0;
-        _navBestDistance = FLT_MAX;
-        _navNoProgressTime = 0.0f;
-    }
-    // K2 behaviour: the bump count starts again when the destination moves
-    // 0.1 m or more (K2 replans then).
-    constexpr float kBumpDestinationChange2 = 0.01f;
-    if (glm::distance2(dest, _bumpDestination) >= kBumpDestinationChange2) {
-        _bumpDestination = dest;
-        _bumpCount = 0;
-        _lastBumpCreature = script::kObjectInvalid;
-        _bumpGiveUp = false;
-    }
-    if (_bumpGiveUp) {
-        // Give up the walk, reported like repeated path failures.
-        _bumpGiveUp = false;
-        _bumpCount = 0;
-        _lastBumpCreature = script::kObjectInvalid;
-        _navNoProgressTime = 0.0f;
-        _navBestDistance = FLT_MAX;
-        setMovementType(Creature::MovementType::None);
+    // A path serves the walk it was planned for, and another walk plans its own.
+    const auto executing = _executingActionNode.lock();
+    if (_path && executing && _pathNode.lock() != executing) {
         clearPath();
-        _pathRequestFailures = kMaxPathRequestFailures;
-        return false;
     }
-
-    // Stop if we reached the destination.
-    float distToDest2 = getSquareDistanceTo(glm::vec2(dest));
-    if (distToDest2 <= distance * distance) {
-        setMovementType(Creature::MovementType::None);
-        clearPath();
-        _pathRequestFailures = 0;
-        _navBestDistance = FLT_MAX;
-        _navNoProgressTime = 0.0f;
-        return true;
-    }
-
-    // Give up after a while without progress: a route blocked by creatures
-    // or by a door the mover cannot open, or steering that keeps failing.
-    // Progress is getting 0.5 m shorter on the remaining route than it has
-    // been so far, so a detour along the path counts and shuffling at a
-    // blockage does not. This reports like repeated path failures, so actions
-    // finish instead of waiting forever. The window then starts again, so a
-    // caller that keeps trying (a forced move) gets another attempt.
-    constexpr float kProgressStep = 0.5f;
+    // A destination that has moved well away from where the path leads, as a
+    // creature being walked to or followed walks off, is planned for again.
     if (_path) {
-        float remaining = getRemainingPathLength(pf, *_path, _position);
-        if (remaining < _navBestDistance - kProgressStep) {
-            _navBestDistance = remaining;
-            _navNoProgressTime = 0.0f;
+        const glm::vec2 plannedTo {getLastPathPoint(pf, *_path)};
+        const float allowance = std::max(kReplanFloor, kReplanShareOfDistance * glm::distance(glm::vec2(_position), glm::vec2(dest)));
+        if (glm::distance2(plannedTo, glm::vec2(dest)) > allowance * allowance) {
+            clearPath();
         }
     }
-    _navNoProgressTime += dt;
-    if (_navNoProgressTime >= kNavigationGiveUpSeconds) {
-        _navNoProgressTime = 0.0f;
-        _navBestDistance = FLT_MAX;
-        setMovementType(Creature::MovementType::None);
-        clearPath();
-        _pathRequestFailures = kMaxPathRequestFailures;
-        return false;
-    }
 
-    // A path planned for an earlier destination leads somewhere else, e.g.
-    // after the action that requested it was cleared. Replan.
-    if (_path && glm::distance2(glm::vec2(dest), glm::vec2(_pathDestination)) > kDestinationChange2) {
-        clearPath();
+    // A creature within reach of the destination but without a clear line to
+    // it, past a wall or anything that blocks sight, walks all the way onto
+    // it, and keeps to that until the walk ends. The line is tested just above
+    // the ground.
+    if (!_path || !_walksOntoPoint) {
+        const glm::vec3 lift {0.0f, 0.0f, kGroundLineHeight};
+        _walksOntoPoint = distance > 0.0f && glm::distance2(_position, dest) < distance * distance &&
+                          (area.isWalkLineBlocked(*this, _position, dest) ||
+                           !area.isEyeLineClear(_position + lift, dest + lift, std::nullopt, std::nullopt));
+    }
+    if (_walksOntoPoint) {
+        distance = 0.0f;
     }
 
     float eps2 = std::min(0.5f * 0.5f, distance * distance);
@@ -4962,107 +10292,938 @@ bool Creature::navigateTo(const glm::vec3 &dest, bool run, float distance, float
         _path = std::nullopt;
     }
 
-    if (_path && _pathBarrierRevision != pf.barrierRevision) {
-        // A door on the level opened, closed, locked or unlocked: the path
-        // may cross a doorway that is now shut, or miss one that opened.
-        _replanPending = true;
+    // A walk that sets out within a tenth of a metre of its point ends at
+    // once, whatever its range, the creature stepping onto the point if it
+    // fits there.
+    if (!_path && getSquareDistanceTo(dest) <= kArrivalSnapDistance2) {
+        if (area.isSafeLocationPoint(dest, *this)) {
+            setPosition(dest);
+            area.determineObjectRoom(*this);
+        }
+        setMovementType(MovementType::None);
+        return true;
     }
-    if (_path && _replanPending) {
-        // A side-step has ended: plan again from where it left us.
-        releasePath(pf, *_path);
-        _path = std::nullopt;
+
+    // Stop if we reached the destination.
+    float distToDest2 = getSquareDistanceTo(glm::vec2(dest));
+    if (distToDest2 <= distance * distance) {
+        setMovementType(Creature::MovementType::None);
+        clearPath();
+        return true;
     }
-    _replanPending = false;
 
     if (_path && !updatePath(pf, *_path, position())) {
         // Lost the path and cannot recalculate.
         releasePath(pf, *_path);
         _path = std::nullopt;
+        _navigationFailed = true;
         return false;
     }
 
     // Advance on path.
     if (_path) {
-        glm::vec3 steeringForce = computeSteeringForce(pf.uni, getNextPathPoint(pf, *_path), dt);
-        _pathVelocity += steeringForce * dt;
+        const glm::vec3 nextPoint = getNextPathPoint(pf, *_path);
+        const glm::vec3 lastPoint = getLastPathPoint(pf, *_path);
+        // A walk onto its point heads straight for the end of its path once
+        // that is the next point, and ends on the step that reaches it.
+        const bool endsOnPoint = distance <= kNoMoveRange && nextPoint == lastPoint;
+        const glm::vec2 toLast {glm::vec2(lastPoint) - glm::vec2(_position)};
+        if (endsOnPoint && glm::dot(toLast, toLast) <= kNoMoveRange * kNoMoveRange) {
+            setMovementType(MovementType::None);
+            clearPath();
+            return true;
+        }
+        // With the clock stopped the walk keeps its path but takes no step.
+        if (dt <= 0.0f) {
+            return false;
+        }
+        glm::vec3 dir;
+        glm::vec3 stepLimit = dest;
+        if (endsOnPoint) {
+            dir = glm::vec3(glm::normalize(toLast), 0.0f);
+        } else if (followsPathPoints(pf, *_path)) {
+            // Explicit points are walked straight, stopping on each on the
+            // way; the last is walked to as the end of any path is.
+            dir = glm::vec3(glm::normalize(glm::vec2(nextPoint - _position)), 0.0f);
+            if (nextPoint != lastPoint) {
+                stepLimit = glm::vec3(nextPoint.x, nextPoint.y, _position.z);
+            }
+        } else {
+            glm::vec3 steeringForce = computeSteeringForce(pf.uni, nextPoint, dt);
+            _pathVelocity += steeringForce * dt;
 
-        float maxSpeed = 0.3f;
-        float speed = glm::min(glm::length(_pathVelocity), maxSpeed);
-        _pathVelocity = glm::normalize(_pathVelocity) * speed;
+            float maxSpeed = 0.3f;
+            if (!std::isfinite(_pathVelocity.x) || !std::isfinite(_pathVelocity.y) || !std::isfinite(_pathVelocity.z)) {
+                _pathVelocity = glm::vec3(0.0f);
+            }
+            float speed = glm::min(glm::length(_pathVelocity), maxSpeed);
+            // Forces that cancel out leave no velocity and no direction: the
+            // walker heads straight for its next point this frame instead.
+            if (speed <= 0.0f) {
+                const glm::vec3 toNext {nextPoint - _position};
+                _pathVelocity = glm::length2(toNext) > 0.0f ? glm::normalize(toNext) * maxSpeed : glm::vec3(0.0f);
+                speed = glm::length(_pathVelocity);
+            }
+            if (speed <= 0.0f) {
+                return false;
+            }
+            _pathVelocity = glm::normalize(_pathVelocity) * speed;
 
-        glm::vec3 dir = glm::normalize(_pathVelocity);
-        advanceOnPath(dest, dir, run, distance, dt);
+            dir = glm::normalize(_pathVelocity);
+        }
+
+        const float moveSpeed = run && !isRunLimited() ? runSpeed() : walkSpeed();
+        // The ground left from a point along the path is never less than the
+        // straight line to its end, so it is only measured along the path
+        // once that line comes within the braking stretch.
+        const glm::vec2 end {lastPoint};
+        uint32_t next = 0;
+        std::vector<glm::vec3> points;
+        const auto remaining = [&](const glm::vec3 &from, bool heightCounts) {
+            const float straight = glm::length(glm::vec3(end - glm::vec2(from), heightCounts ? from.z : 0.0f));
+            if (straight > moveSpeed * kWalkBrakeTime) {
+                return straight;
+            }
+            if (points.empty()) {
+                points = pathPoints(pf, *_path, next);
+            }
+            return remainingPathLength(points, next, from, heightCounts);
+        };
+        // A walk picks up speed from the pace its last walk ended at and slows
+        // toward the end of its path; each step goes at the mean of the pace
+        // it starts and ends at. A party member following the leader keeps an
+        // even pace, and a creature that cannot move keeps its pace.
+        float pacedStep = moveSpeed * dt;
+        const auto current = getCurrentAction();
+        if (moveSpeed > 0.0f && !(current && current->type() == ActionType::FollowLeader)) {
+            const float pace = nextWalkPace(_walkPace, remaining(_position, true), moveSpeed, dt, kWalkPaceGain);
+            pacedStep *= (_walkPace + pace) * 0.5f;
+            _walkPace = pace;
+        }
+        const float step = std::min(pacedStep, endsOnPoint ? glm::length(toLast) : getDistanceTo(stepLimit));
+        const glm::vec3 stepEnd {_position.x + dir.x * step, _position.y + dir.y * step, _position.z};
+        const glm::vec2 stepDir {glm::normalize(glm::vec2(dir))};
+        const auto test = area.testWalkStep(*this, _position, stepEnd);
+        const Area::DirectLine line = test.result;
+        const auto &door = test.door;
+
+        // A wall in the way of this step ends the walk where the creature
+        // stands. When the wall is a closed door, the creature runs its
+        // blocked script, unless the player controls it.
+        if (line == Area::DirectLine::Blocked) {
+            _previousPosition.reset();
+            setMovementType(MovementType::None);
+            clearPath();
+            if (door && door->get().state() == DoorState::Closed && !door->get().isOpening()) {
+                runBlockedScript(door->get().id());
+            }
+            return true;
+        }
+
+        // A creature in the way of this step is first pushed aside, when this
+        // creature can push it; a step that is then clear is walked.
+        // Otherwise the creature is walked into.
+        if (line == Area::DirectLine::CreatureBlocked) {
+            auto other = _game.getObjectById<Creature>(test.blocker->get().id());
+            if (!pushAside(*other, stepEnd, _position, stepDir) ||
+                area.findBlockingCreature(*this, _position, stepEnd)) {
+                const Bump bump = bumpIntoCreature(other, pf, stepDir);
+                // No step is taken this frame, so the next has none to compare
+                // with for progress.
+                _previousPosition.reset();
+                // Co-op fork: a friendly party creature with no way round it,
+                // as one standing in a narrow passage, is passed through
+                // rather than ending the walk. Its own player or AI may never
+                // move it, and every later walk ended on it the same way
+                // (co-op gates: the guest's Jolee in the mouth of a rock
+                // spur, unk_m41ab 118.7 180.7; Korriban fault 4).
+                if (bump == Bump::WalkEnded && canPassThrough(*other, dest)) {
+                    _avoidance.passed.emplace_back(other);
+                    info(str(boost::format("navigateTo: %s (%u) passes through %s (%u) at (%.2f, %.2f): no way round") %
+                             _tag % _id % other->tag() % other->id() % _position.x % _position.y));
+                    return false;
+                }
+                if (bump == Bump::WalkEnded) {
+                    _avoidance.walkEnded = true;
+                    setMovementType(MovementType::None);
+                    clearPath();
+                    return true;
+                }
+                return false;
+            }
+        }
+
+        // The creature walks the step it tested. Its walk and run clips keep
+        // a pace of their own, which follows each step it actually takes.
+        const glm::vec3 before {_position};
+        advanceOnPath(_position + dir * step, dir, run, distance, dt);
+        // Co-op fork: a walk onto a point that is itself ground no step can
+        // stand on (Area::isStepGround) never arrives: its steps onto the
+        // point are refused, and dropping its points or sliding round it kept
+        // it running about the point for good (co-op gates: Bastila in
+        // manm26ac, 20261122_191235, ordered onto Nonwalk ground). On the
+        // last leg, near the point, the refused step ends the walk where the
+        // walker stands, as a wall in the way does.
+        if (_position == before && step > 0.0f && nextPoint == lastPoint) {
+            const std::string refusal {area.lastStepRefusal()};
+            if ((refusal == "unwalkable" || refusal == "noface") &&
+                glm::distance2(glm::vec2(_position), glm::vec2(dest)) <= kUnstandablePointReach2 && !area.isStepGround(dest)) {
+                info(str(boost::format("navigateTo: %s (%u) ends its walk at (%.3f, %.3f, %.3f), short of (%.2f, %.2f, %.2f): "
+                                       "refused %s; step ground: %s") %
+                         _tag % _id % _position.x % _position.y % _position.z % dest.x % dest.y % dest.z % refusal %
+                         area.describeStepGround(dest)));
+                _previousPosition.reset();
+                _refusedSteps = 0;
+                setMovementType(MovementType::None);
+                clearPath();
+                return true;
+            }
+        }
+        // Co-op fork: a step onto ground it cannot stand on slides instead,
+        // an eighth of a turn either way and then a quarter, whichever first
+        // finds ground. The pathfinder's walkmesh, which plans and steers the
+        // walk, can hold ground where a step finds none (Area::isStepGround),
+        // and a walk held there ran in place. Explicit points are not slid
+        // round: their point itself may be where no step stands, and they are
+        // dropped instead (below).
+        if (_position == before && step > 0.0f && !followsPathPoints(pf, *_path)) {
+            const std::string firstRefusal {area.lastStepRefusal()};
+            if (firstRefusal == "unwalkable" || firstRefusal == "noface") {
+                static constexpr float kSlideTurns[] {0.7853982f, -0.7853982f, 1.5707963f, -1.5707963f};
+                for (const float turn : kSlideTurns) {
+                    const float c = std::cos(turn);
+                    const float s = std::sin(turn);
+                    const glm::vec3 slideDir {dir.x * c - dir.y * s, dir.x * s + dir.y * c, 0.0f};
+                    advanceOnPath(_position + slideDir * step, slideDir, run, distance, dt);
+                    if (_position != before) {
+                        break;
+                    }
+                }
+                if (_position == before) {
+                    // The refusal reported is that of the step itself.
+                    area.noteStepRefusal(firstRefusal == "unwalkable" ? "unwalkable" : "noface");
+                }
+            }
+        }
+        // A walk whose steps the area keeps refusing stands where it is with
+        // its run or walk playing. Say so once, after three seconds, with why
+        // (co-op gates: Bastila ran in place in tat_m17aa for 10,000 ticks).
+        if (_position == before) {
+            const std::string refusal {area.lastStepRefusal()};
+            if (++_refusedSteps == kRefusedStepsReported) {
+                warn(str(boost::format("navigateTo: %s (%u) takes no step at (%.3f, %.3f, %.3f): dir (%.3f, %.3f, %.3f) step %.4f "
+                                       "next (%.2f, %.2f, %.2f) dest (%.2f, %.2f) range %.2f points %d refused %s; step ground: %s") %
+                         _tag % _id % _position.x % _position.y % _position.z % dir.x % dir.y % dir.z % step %
+                         nextPoint.x % nextPoint.y % nextPoint.z % dest.x % dest.y % distance %
+                         static_cast<int>(followsPathPoints(pf, *_path)) % refusal %
+                         area.describeStepGround(glm::vec3(glm::vec2(stepEnd), _position.z))));
+            }
+            // Co-op fork: explicit points are walked straight, with no
+            // steering to wander off them, so a point a step cannot stand on
+            // held the walker running in place until a new walk came. The
+            // pathfinder's walkmesh, which planned the points, can hold ground
+            // where a step finds none (Area::isStepGround). After a short
+            // while the points are dropped and the walk plans again over the
+            // pathfinder's faces, whose steering gets round a refused step.
+            if (_refusedSteps >= kRefusedStepsReplanned && followsPathPoints(pf, *_path) &&
+                (refusal == "unwalkable" || refusal == "noface" || refusal == "noroom" || refusal == "wall")) {
+                info(str(boost::format("navigateTo: %s (%u) drops its points at (%.3f, %.3f, %.3f): next (%.2f, %.2f, %.2f) "
+                                       "refused %s; step ground: %s") %
+                         _tag % _id % _position.x % _position.y % _position.z % nextPoint.x % nextPoint.y % nextPoint.z % refusal %
+                         area.describeStepGround(glm::vec3(glm::vec2(stepEnd), _position.z))));
+                clearPath();
+                _previousPosition.reset();
+                _refusedSteps = 0;
+                return false;
+            }
+        } else {
+            _refusedSteps = 0;
+        }
+        if (_position != before) {
+            _clipPace = nextWalkPace(_clipPace, remaining(_position, false), moveSpeed, dt, kClipPaceGain);
+        }
+        if (endsOnPoint && glm::distance2(glm::vec2(_position), glm::vec2(lastPoint)) <= kNoMoveRange * kNoMoveRange) {
+            setMovementType(MovementType::None);
+            clearPath();
+            return true;
+        }
         return false;
     }
 
     // Find a path and start following it.
+    _avoidance.bumps = 0;
+    _avoidance.walkEnded = false;
+    _avoidance.passed.clear();
     _path = createPath(pf, position(), dest);
     if (!_path) {
-        // Either end is off the walkmesh, no route exists, or every path slot
-        // is in use. Count it so callers can give up via navigationFailed().
-        if (_pathRequestFailures < kMaxPathRequestFailures) {
-            ++_pathRequestFailures;
+        // No path is found either when none reaches the destination or when
+        // every path slot is taken. Only the first is a failure: the second
+        // plans again next frame. Co-op fork: with a slot free, a plan that
+        // only door barriers refuse (pathExists ignores them) fails too, so
+        // no action waits on it for good.
+        const bool joined = pathExists(pf, position(), dest);
+        _navigationFailed = !joined || hasFreePathSlot(pf);
+        const uint32_t targetId = pathTarget ? pathTarget->get().id() : script::kObjectInvalid;
+        if (joined && _navigationFailed &&
+            (!_loggedBarrierRefusal || _loggedBarrierRefusal->first != dest || _loggedBarrierRefusal->second != targetId)) {
+            _loggedBarrierRefusal = std::make_pair(dest, targetId);
+            info(str(boost::format("navigateTo: %s (%u) to (%.2f, %.2f, %.2f) target %u fails at once: only door barriers refuse the plan (%u in force)") %
+                     _tag % _id % dest.x % dest.y % dest.z %
+                     targetId % pf.barriers.size()));
         }
         return false;
     }
-    _pathDestination = dest;
-    _pathBarrierRevision = pf.barrierRevision;
-    _pathRequestFailures = 0;
-    if (_sideStepTime <= 0.0f) {
-        _pathVelocity = {0.0f, 0.0f, 0.0f};
+    _pathNode = walkingNode();
+    if (straight) {
+        setPathPoints(pf, *_path, {_position, dest}, 1);
     }
-    _steeringStarted = false;
+    _pathVelocity = {0.0f, 0.0f, 0.0f};
+    _refusedSteps = 0;
+    _attemptedMovementTarget = pathTarget ? _game.getObjectById(pathTarget->get().id()) : nullptr;
+    resetBlockingCreature();
 
-    return navigateTo(dest, run, distance, dt);
+    return navigateTo(dest, run, distance, dt, pathTarget, straight);
 }
 
-void Creature::advanceOnPath(const glm::vec3 &dest, const glm::vec3 &dir, bool run, float distance, float dt) {
-    setMovementType(run ? Creature::MovementType::Run : Creature::MovementType::Walk);
-    _game.module()->area()->moveCreature(
-        _game.getObjectById<Creature>(_id), dir, run, dt, getDistanceTo(dest));
+Creature::Bump Creature::bumpIntoCreature(const std::shared_ptr<Creature> &blocker, Pathfinder &pf, const glm::vec2 &stepDir) {
+    // Every blocked step counts, and the sixth since the path was planned
+    // ends the walk.
+    if (_avoidance.bumps++ >= kMaxPathBumps) {
+        return Bump::WalkEnded;
+    }
+    // Walking into the object the path heads for is arriving.
+    if (blocker->id() == attemptedMovementTarget()) {
+        return Bump::WalkEnded;
+    }
+    // A creature already looked at, still where it stood, ends the walk.
+    if (blocker->id() == blockingCreature() &&
+        glm::distance2(_avoidance.blockerPosition, blocker->position()) <= kSameBlockerDistance2) {
+        return Bump::WalkEnded;
+    }
 
-    // Report a door that obstructed this step. A door can stop the creature
-    // from making progress while the slide in moveCreature still produces
-    // some sideways motion, so this is keyed on the recorded obstruction
-    // rather than on whether the step moved the creature at all.
-    dispatchBlockedEvent();
+    bool side = _avoidance.side;
+    const Avoidance avoidance = plotPathAroundCreature(blocker, pf, stepDir, side);
+    if (avoidance == Avoidance::Failed) {
+        // No way round at all. When this is the player's character, the
+        // player is told.
+        resetBlockingCreature();
+        _game.party().setCombatMessage(*this, kStrRefCannotGetAround);
+        return Bump::WalkEnded;
+    }
+    // The walker goes round the next creature the other way first. The
+    // creature walked into takes the walker's new preference when it faces
+    // against the walker, the opposite one otherwise.
+    _avoidance.side = side;
+    const float facing = blocker->getFacing();
+    const glm::vec2 blockerDir {-glm::sin(facing), glm::cos(facing)};
+    blocker->_avoidance.side = glm::dot(stepDir, blockerDir) < 0.0f ? side : !side;
+    return avoidance == Avoidance::EndInHex ? Bump::WalkEnded : Bump::Detoured;
 }
 
-void Creature::clearPath() {
-    _sideStepTime = 0.0f;
-    _stuckForce = glm::vec3(0.0f);
-    _replanPending = false;
+Creature::Avoidance Creature::plotPathAroundCreature(const std::shared_ptr<Creature> &blocker, Pathfinder &pf, const glm::vec2 &stepDir, bool &side) {
+    _avoidance.blocker = blocker;
+    _avoidance.blockerPosition = blocker->position();
+
+    // A creature the walker regards as an enemy makes the walker run its
+    // path-failure script. Unless the script took away the walker's
+    // commandability, there is no way round it.
+    if (_services.game.reputes.getIsEnemy(*blocker, *this)) {
+        _avoidance.foundEnemy = blocker;
+        _game.scriptRunner().run(kPathFailScript, _id);
+        if (isCommandable()) {
+            return Avoidance::Failed;
+        }
+    }
+
+    // The creature is ringed by a hexagon whose edges keep both personal
+    // spaces and a little more from its centre. Each corner stands on the
+    // ground, the room under it looked for around the blocker's height, or at
+    // zero height over no room.
+    Area &area = *_game.module()->area();
+    const float blockerHeight = blocker->position().z;
+    const auto groundAt = [&area, blockerHeight](const glm::vec2 &point) {
+        return area.groundHeight(glm::vec3(point, blockerHeight), Area::GroundFace::Locating);
+    };
+    const float inradius = blocker->creaturePersonalSpace() + creaturePersonalSpace() + kAvoidanceSpace;
+    const AvoidanceHex hex = computeAvoidanceHex(blocker->position(), glm::vec3(stepDir, 0.0f), inradius, groundAt);
+
+    assert(_path);
+    uint32_t next = 0;
+    std::vector<glm::vec3> points = pathPoints(pf, *_path, next);
+    // A walk that ends inside the hexagon stops here.
+    const glm::vec3 &last = points.back();
+    if (isPointInAvoidanceHex(hex, glm::vec3(last.x, last.y, 0.0f))) {
+        return Avoidance::EndInHex;
+    }
+    AvoidanceCrossing entry;
+    AvoidanceCrossing exit;
+    if (!findAvoidanceEntryAndExit(hex, points, next, entry, exit)) {
+        return Avoidance::Failed;
+    }
+
+    // Both ways round are tried, the preferred one first. A clear way scores
+    // two, one where a creature stands scores one, one blocked otherwise
+    // nothing; a tie goes to the first. The object the path heads for never
+    // stands in the way.
+    const auto pathTarget = _attemptedMovementTarget.resolve();
+    const auto targetCreature = asCreature(pathTarget);
+    struct Way {
+        std::vector<glm::vec3> points;
+        std::optional<std::reference_wrapper<const Creature>> standing;
+        int score {0};
+    };
+    const auto planWay = [&](bool left, bool thin) {
+        Way way;
+        way.points = findAvoidanceWay(hex, entry, exit, left);
+        for (auto &point : way.points) {
+            point.z = groundAt(glm::vec2(point));
+        }
+        // A way over ground the pathfinder does not walk is blocked: walked,
+        // it would leave the walker where no path can be planned from.
+        // Co-op fork: nor is a corner a step could not stand on. The
+        // pathfinder's walkmesh joins the walkable faces of every room, while
+        // a step stands on the face found from above in the room found under
+        // it (Area::isStepGround), and explicit points are walked straight:
+        // a corner the two disagree on held the walker running in place
+        // short of it (co-op gates, tat_m17aa).
+        for (const auto &point : way.points) {
+            if (!walkmeshElevationAt(pf.uni, glm::vec2(point), point.z)) {
+                return way;
+            }
+            if (!area.isStepGround(point)) {
+                info(str(boost::format("plotPathAroundCreature: %s (%u) way corner (%.2f, %.2f, %.2f) has no step ground: %s") %
+                         _tag % _id % point.x % point.y % point.z % area.describeStepGround(point)));
+                return way;
+            }
+        }
+        for (size_t i = 1; i < way.points.size(); ++i) {
+            auto test = thin ? area.testWalkStep(*this, way.points[i - 1], way.points[i], targetCreature)
+                             : area.testDirectLine(*this, way.points[i - 1], way.points[i], targetCreature);
+            // A leg that starts with a wall within the walker's personal
+            // space meets it at its start whichever way it goes: the corner
+            // a way starts from, nearest the walker, lies behind it and can be
+            // that near a wall while the walker stands clear. Such a leg is
+            // tested by the thin line test a walking creature's step takes,
+            // as a driven leader starting by a wall steps.
+            if (test.result == Area::DirectLine::Blocked && test.contact &&
+                glm::distance2(glm::vec2(test.stopPoint), glm::vec2(way.points[i - 1])) <= kWayStartContact2) {
+                test = area.testWalkStep(*this, way.points[i - 1], way.points[i], targetCreature);
+            }
+            if (test.result == Area::DirectLine::Clear) {
+                continue;
+            }
+            if (test.result == Area::DirectLine::CreatureBlocked) {
+                way.standing = test.blocker;
+            }
+            way.score = way.standing ? 1 : 0;
+            return way;
+        }
+        way.score = 2;
+        return way;
+    };
+    const bool preferred = side;
+    Way first = planWay(preferred, false);
+    Way second = planWay(!preferred, false);
+    // With neither way clear of the walls by the walker's personal space,
+    // both are tested as the walker's steps along them will be, by the thin
+    // line. A path that runs nearer a wall than that personal space, as the
+    // pathfinder's may and a walker's steps follow, has the corner where a
+    // way rejoins it that near the wall too, so the swept test blocks the
+    // last leg of the way on the open side as well as the way between the
+    // creature and the wall, and the walk ended though the walker could
+    // step round the open side.
+    if (first.score == 0 && second.score == 0) {
+        first = planWay(preferred, true);
+        second = planWay(!preferred, true);
+    }
+    side = !preferred;
+    const Way *chosen = nullptr;
+    if (first.score < second.score) {
+        chosen = &second;
+    } else if (first.score > 0) {
+        chosen = &first;
+    }
+
+    if (!chosen) {
+        _avoidance.foundEnemy.reset();
+        _game.scriptRunner().run(kPathFailScript, _id);
+        return Avoidance::Failed;
+    }
+    insertAvoidanceWay(points, next, entry.index, exit.index, chosen->points);
+    setPathPoints(pf, *_path, std::move(points), next);
+    // A hostile creature standing on the way round is found too, and the
+    // walker runs its path-failure script, but walks on.
+    if (chosen->standing && _services.game.reputes.getIsEnemy(chosen->standing->get(), *this)) {
+        _avoidance.foundEnemy = _game.getObjectById<Creature>(chosen->standing->get().id());
+        _game.scriptRunner().run(kPathFailScript, _id);
+    }
+    return Avoidance::Planned;
+}
+
+bool Creature::canPushAside(const Creature &other) const {
+    if (!_game.isTSL() || _game.isDialogUnderWay()) {
+        return false;
+    }
+    if (_game.party().getLeader().get() != this) {
+        return false;
+    }
+    return other.isPartyMember() || other.isPuppet();
+}
+
+bool Creature::canPassThrough(const Creature &other, const glm::vec3 &dest) const {
+    if (other.isDead() || other.id() == attemptedMovementTarget() || _services.game.reputes.getIsEnemy(other, *this)) {
+        return false;
+    }
+    auto *coop = _game.coop();
+    const bool drivenByPlayer = _game.party().getLeader().get() == this || (coop && coop->isHost() && coop->isPlayerControlled(_id));
+    const auto friendly = [this](const Creature &creature) {
+        return creature.isCoopPartyCharacter() || _game.party().isMember(creature);
+    };
+    if (!drivenByPlayer || !friendly(*this) || !friendly(other)) {
+        return false;
+    }
+    // A walk that ends by the other creature, inside the ring a way round it
+    // keeps, ends there as before.
+    const float ring = other.creaturePersonalSpace() + creaturePersonalSpace() + kAvoidanceSpace;
+    return glm::distance2(glm::vec2(dest), glm::vec2(other.position())) > ring * ring;
+}
+
+bool Creature::pushAside(Creature &other, glm::vec3 a, glm::vec3 b, const glm::vec2 &moverDir) {
+    static constexpr float kDirectionEpsilon = 1e-9f;
+    if (!canPushAside(other)) {
+        return false;
+    }
+
+    // The spot looked for stands off the line through a and b, on the side
+    // the other creature already stands, far enough out for both creatures
+    // and a little more. A creature right on the line goes along +x. Its way
+    // there is kept clear of door walls up its height from the lower of where
+    // it stands and that spot, and a little below.
+    Area &area = *_game.module()->area();
+    const glm::vec3 standing {other.position()};
+    const glm::vec3 line {b - a};
+    const float length2 = glm::dot(line, line);
+    const float along = length2 > 0.0f ? glm::dot(standing - a, line) / length2 : 0.0f;
+    const glm::vec3 nearest {a + line * along};
+    const glm::vec3 offset {standing - nearest};
+    const float offsetLength = glm::length(offset);
+    const glm::vec3 away = offsetLength < kDirectionEpsilon ? glm::vec3(1.0f, 0.0f, 0.0f) : offset / offsetLength;
+    const float reach = other.creaturePersonalSpace() + kPushAsideSpace + creaturePersonalSpace();
+    const glm::vec3 wanted {nearest + away * reach};
+    const float wayFloor = std::min(wanted.z, standing.z);
+
+    // This creature stands on its line, nearest the other, while the spot is
+    // chosen, and goes back where it was once done.
+    const glm::vec3 saved {_position};
+    setPosition(nearest);
+    bool handled = false;
+    const auto spot = area.computeSafeLocation(wanted, kPushAsideSpotRadius, other, true);
+    if (spot && !area.hasDoorWallAlong(standing, *spot, other, wayFloor - kPushAsideDoorBand, wayFloor + other.collisionHeight())) {
+        // A creature already set on a move is left to it.
+        const bool moving = std::any_of(other.actions().nodes.begin(), other.actions().nodes.end(),
+                                        [](const OrdinaryActionQueue::Node &node) {
+                                            return node->actionId == kMoveToPointActionId || node->actionId == kMoveToObjectActionId;
+                                        });
+        if (!moving) {
+            other.clearAllActions(true);
+            other.addActionOnTop(_game.newAction<MoveToPointAction>(*spot, true, 0.0f));
+            other.planStraightPath(*spot);
+        }
+        handled = true;
+    } else if (auto behind = area.computeSafeLocationInDirection(b, -glm::vec3(moverDir, 0.0f), kPushBehindRadius, other, true)) {
+        other.setPosition(*behind);
+        area.determineObjectRoom(other);
+        handled = true;
+    }
+    setPosition(saved);
+    return handled;
+}
+
+void Creature::planStraightPath(const glm::vec3 &point) {
+    clearPath();
+    Pathfinder &pf = _game.module()->area()->pathfinder();
+    _avoidance.bumps = 0;
+    _avoidance.walkEnded = false;
+    _path = createPath(pf, _position, point);
     if (!_path) {
         return;
     }
-
-    auto module = _game.module();
-    if (module && module->area()) {
-        releasePath(module->area()->pathfinder(), *_path);
-    }
-    _path = std::nullopt;
+    _pathNode = walkingNode();
+    setPathPoints(pf, *_path, {_position, point}, 1);
+    _attemptedMovementTarget.reset();
+    resetBlockingCreature();
 }
 
-void Creature::dispatchBlockedEvent() {
-    if (_blockingDoorId == script::kObjectInvalid) {
-        // Nothing obstructed this step. Re-arm, so meeting the same door again
-        // later reports again.
-        _blockedEventDoorId = script::kObjectInvalid;
+Creature::UseRange Creature::useRange(const Object &target, bool ignorePreciseUse, std::optional<float> pathOffset) const {
+    UseRange use {target.position(), _personalSpace};
+    switch (target.type()) {
+    case ObjectType::Creature: {
+        const auto &creature = static_cast<const Creature &>(target);
+        use.range = _game.isTSL()
+                        ? kCreatureUseRange
+                        : (pathOffset ? *pathOffset : _creaturePersonalSpace) + creature._creaturePersonalSpace + kCreatureUseSpacing;
+        break;
+    }
+    case ObjectType::Trigger: {
+        const auto &trigger = static_cast<const Trigger &>(target);
+        if (trigger.isAreaTransition()) {
+            break;
+        }
+        use.point = trigger.nearestPoint(_position);
+        use.range += kTriggerUseSpacing;
+        break;
+    }
+    case ObjectType::Placeable: {
+        const auto &placeable = static_cast<const Placeable &>(target);
+        use.point = placeable.nearestActionPoint(_position);
+        auto area = spatialArea();
+        if (placeable.isPreciseUse() && !ignorePreciseUse && area && area->get().isSafeLocationPoint(use.point, *this)) {
+            use.range = kPreciseUseRange;
+        } else {
+            use.range += kObjectUseSpacing;
+        }
+        if (placeable.isCorpse()) {
+            use.range += kCorpseUseSpacing;
+        }
+        break;
+    }
+    case ObjectType::Door: {
+        const auto &door = static_cast<const Door &>(target);
+        use.point = door.nearestActionPoint(_position, false);
+        // The point stands on the ground of the door's area, or at zero height
+        // over no room.
+        auto doorArea = door.spatialArea();
+        use.point.z = doorArea ? doorArea->get().groundHeight(use.point, Area::GroundFace::Locating) : 0.0f;
+        // The door an attack's walk heads for is used from the walk's offset
+        // beyond the personal space.
+        if (pathOffset) {
+            use.range += *pathOffset;
+            break;
+        }
+        auto area = spatialArea();
+        // In TSL, while a door saber is anywhere in the queue, every door is
+        // used from exactly a metre.
+        const bool doorSaberQueued = _game.isTSL() && std::any_of(actions().begin(), actions().end(), [](const auto &action) {
+                                         return action->type() == ActionType::DoorSaber;
+                                     });
+        if (doorSaberQueued) {
+            use.range = kDoorSaberUseRange;
+        } else if (door.isPreciseUse() && door.isLocked() && !ignorePreciseUse && area &&
+                   area->get().isSafeLocationPoint(use.point, *this)) {
+            use.range = kPreciseUseRange;
+        } else {
+            use.range += kObjectUseSpacing;
+        }
+        break;
+    }
+    default:
+        break;
+    }
+    return use;
+}
+
+bool Creature::isInUseRange(const Object &target, float extra, std::optional<float> pathOffset) const {
+    auto area = target.spatialArea();
+    if (!area || !sharesSpatialArea(target)) {
+        return false;
+    }
+    if (auto *trigger = dyn_cast<Trigger>(&target); trigger && trigger->isAreaTransition()) {
+        return trigger->isIn(_position);
+    }
+    const UseRange use = useRange(target, false, pathOffset);
+    const glm::vec3 lift {0.0f, 0.0f, Object::kEyeHeight};
+    if (!area->get().isEyeLineClear(_position + lift, use.point + lift, *this, target)) {
+        return false;
+    }
+    const glm::vec2 offset {glm::vec2(use.point) - glm::vec2(_position)};
+    const float reach = use.range + extra + kUseRangeAllowance;
+    return glm::dot(offset, offset) <= reach * reach;
+}
+
+bool Creature::endsWalkToward(const Object &goal, float range, bool inClearLine, std::optional<float> pathOffset) const {
+    const UseRange use = useRange(goal, false, pathOffset);
+    const float distance2 = glm::distance2(_position, use.point);
+    if (distance2 <= use.range * use.range) {
+        return true;
+    }
+    // A walk all the way onto its point closes to no range.
+    if (!inClearLine || (_path && _walksOntoPoint)) {
+        return false;
+    }
+    Area &area = *_game.module()->area();
+    const glm::vec3 lift {0.0f, 0.0f, kEyeHeight};
+    const glm::vec3 eye {_position + lift};
+    auto isClearTo = [&](const glm::vec3 &point, std::optional<std::reference_wrapper<const Object>> target) {
+        const glm::vec3 to {point + lift};
+        return area.isEyeLineClear(eye, to, *this, target) &&
+               !area.findStaticWallAlong(eye, to, *this, eye.z - kClearLineWallBand, eye.z + kClearLineWallBand);
+    };
+    if (range > use.range && distance2 <= range * range && isClearTo(use.point, goal)) {
+        return true;
+    }
+    // In KotOR the walk also ends with the end of its path within range, in a
+    // clear line to the ground there.
+    if (_game.isTSL() || !_path) {
+        return false;
+    }
+    const glm::vec3 end = getLastPathPoint(area.pathfinder(), *_path);
+    const glm::vec2 toEnd {glm::vec2(end) - glm::vec2(_position)};
+    if (glm::dot(toEnd, toEnd) > range * range) {
+        return false;
+    }
+    return isClearTo(glm::vec3(end.x, end.y, area.groundHeight(end, Area::GroundFace::Locating)), std::nullopt);
+}
+
+void Creature::clickInReach(const Object &target) {
+    setMovementType(MovementType::None);
+    clearPath();
+    _game.queueClick(target, *this, *this);
+}
+
+bool Creature::reachesWalkGoal(const Object &goal, std::optional<float> pathOffset) {
+    if (clicksTriggerInReach(goal)) {
+        clickInReach(goal);
+        return true;
+    }
+    if (!isLinkedDoorInReach(goal, pathOffset)) {
+        return false;
+    }
+    const auto *door = static_cast<const Door *>(&goal);
+    if (door->isOpen()) {
+        clickInReach(*door);
+        return true;
+    }
+    runBlockedScript(door->id());
+    setMovementType(MovementType::None);
+    clearPath();
+    return true;
+}
+
+bool Creature::walkToward(std::optional<std::reference_wrapper<const Object>> goal, const glm::vec3 &dest, bool run, float range, float dt,
+                          std::optional<std::reference_wrapper<const Object>> pathTarget, bool inClearLine,
+                          std::optional<float> pathOffset) {
+    // A walk heading for a trigger that is not a mine, or for a linked door,
+    // ends once it comes within use range of it, as it sets out, on the way or
+    // with its last step.
+    if (goal && reachesWalkGoal(goal->get(), pathOffset)) {
+        return true;
+    }
+    if (goal && endsWalkToward(goal->get(), range, inClearLine, pathOffset)) {
+        setMovementType(MovementType::None);
+        clearPath();
+        return true;
+    }
+    if (!navigateTo(dest, run, range, dt, pathTarget)) {
+        return false;
+    }
+    if (goal) {
+        reachesWalkGoal(goal->get(), pathOffset);
+    }
+    return true;
+}
+
+void Creature::UseApproach::follow(const UseRange &current) {
+    if (fixed) {
         return;
     }
-    if (_blockedEventDoorId == _blockingDoorId) {
-        // Still the same obstruction that was already reported.
+    if (current.range == use.range && glm::length(current.point - use.point) <= kUsePointTolerance) {
         return;
     }
-    _blockedEventDoorId = _blockingDoorId;
-    runBlockedScript(_blockingDoorId);
+    use = current;
+    fixed = true;
+}
+
+bool Creature::navigateToUse(const Object &target, float extra, float dt, bool run, bool followsPoint, bool targetsPath,
+                             bool toGoal, float walkExtra, bool inClearLine) {
+    std::optional<std::reference_wrapper<const Object>> pathTarget;
+    if (targetsPath) {
+        pathTarget = target;
+    }
+    std::optional<std::reference_wrapper<const Object>> goal;
+    if (toGoal) {
+        goal = target;
+    }
+    // The use range is tested before a walk sets out and again once it has
+    // ended; a walk under way runs to its own end. The walk belongs to the
+    // action that set it out, and ends with it.
+    // The walks that end short of the use point, and the time without
+    // progress toward it, are counted for useApproachGaveOut, afresh for
+    // each action that walks to the target.
+    const auto walker = _executingActionNode.lock();
+    if (_shortUseWalksTarget != target.id() || _shortUseWalksWalker.lock() != walker) {
+        _shortUseWalksTarget = target.id();
+        _shortUseWalksWalker = walker;
+        _shortUseWalks = 0;
+        _useApproachNearest = -1.0f;
+        _useApproachStalled = 0.0f;
+    }
+    const bool walking = _useWalk && _useWalk->walker.lock() == walker;
+    if (!walking && isInUseRange(target, extra)) {
+        setMovementType(MovementType::None);
+        clearPath();
+        _useWalk.reset();
+        _shortUseWalks = 0;
+        _useApproachNearest = -1.0f;
+        _useApproachStalled = 0.0f;
+        return true;
+    }
+    // A walk to a door or placeable keeps the use point it set out for;
+    // anything else heads for its use point of the moment.
+    const UseRange use = useRange(target);
+    noteUseApproachProgress(use.point, dt);
+    if (!walking) {
+        _useWalk = UseWalk {walker};
+        if (target.type() == ObjectType::Door || target.type() == ObjectType::Placeable) {
+            _useWalk->kept = UseApproach {use, !followsPoint};
+        }
+        if (target.type() == ObjectType::Placeable) {
+            _useWalk->beside = walkablePointBeside(target, use.point);
+        }
+    } else if (_useWalk->kept) {
+        _useWalk->kept->follow(use);
+    }
+    // A placeable with no use point on the ground, used from its own origin
+    // inside its footprint, is used from the ground beside it. A walk to the
+    // origin itself would find no path and give up where the creature stands.
+    if (_useWalk->beside) {
+        if (!walkToward(goal, *_useWalk->beside, run, kUseBesideArrival, dt, pathTarget, inClearLine)) {
+            return false;
+        }
+        _useWalk.reset();
+        return true;
+    }
+    const UseRange &walk = _useWalk->kept ? _useWalk->kept->use : use;
+    if (!walkToward(goal, walk.point, run, walk.range + walkExtra, dt, pathTarget, inClearLine)) {
+        return false;
+    }
+    // Arriving ends the walk; the next one sets out afresh.
+    _useWalk.reset();
+    if (isInUseRange(target, extra)) {
+        return true;
+    }
+    // Ended, yet not in range: short of the point.
+    ++_shortUseWalks;
+    return false;
+}
+
+// Walks in a row that may end short of a use point before the approach gives
+// out: a walk ends at a creature in the way once it has bumped it several
+// times or finds it still standing there, so a few walks rule out one that
+// just stepped aside.
+static constexpr int kMaxShortUseWalks = 4;
+// Seconds a walk to a use point may come no nearer it (by kUseApproachStep)
+// before the approach gives out: a walk standing still, held up against a
+// creature it cannot get past, has no other end.
+static constexpr float kUseApproachPatience = 3.0f;
+static constexpr float kUseApproachStep = 0.1f;
+
+void Creature::noteUseApproachProgress(const glm::vec3 &point, float dt) {
+    const float distance = glm::distance(glm::vec2(_position), glm::vec2(point));
+    if (_useApproachNearest < 0.0f || distance < _useApproachNearest - kUseApproachStep) {
+        _useApproachNearest = distance;
+        _useApproachStalled = 0.0f;
+        return;
+    }
+    _useApproachStalled += std::max(0.0f, dt);
+}
+
+bool Creature::useApproachGaveOut(const Object &target) {
+    const bool sameTarget = _shortUseWalksTarget == target.id();
+    if (!_navigationFailed && !(sameTarget && (_shortUseWalks >= kMaxShortUseWalks || _useApproachStalled >= kUseApproachPatience))) {
+        return false;
+    }
+    _shortUseWalks = 0;
+    _useApproachNearest = -1.0f;
+    _useApproachStalled = 0.0f;
+    _useWalk.reset();
+    return true;
+}
+
+std::optional<glm::vec3> Creature::walkablePointBeside(const Object &target, const glm::vec3 &point) const {
+    if (!_game.module() || !_game.module()->area()) {
+        return std::nullopt;
+    }
+    Area &area = *_game.module()->area();
+    const Pathfinder &pf = area.pathfinder();
+    if (pf.uni.regions.empty() || !pathExists(pf, _position, _position) || pathExists(pf, _position, point)) {
+        return std::nullopt;
+    }
+    const glm::vec3 lift {0.0f, 0.0f, kEyeHeight};
+    for (float ring = kUseBesideStep; ring <= kUseBesideRadius + 1e-4f; ring += kUseBesideStep) {
+        std::optional<glm::vec3> best;
+        float bestDistance2 = 0.0f;
+        for (int i = 0; i < kUseBesideDirections; ++i) {
+            const float angle = static_cast<float>(i) * glm::two_pi<float>() / kUseBesideDirections;
+            const glm::vec3 candidate {point.x + ring * std::sin(angle), point.y + ring * std::cos(angle), _position.z};
+            if (!pathExists(pf, _position, candidate) ||
+                !area.isEyeLineClear(candidate + lift, point + lift, *this, target)) {
+                continue;
+            }
+            // Of a ring's points, the one nearest the creature: it walks round
+            // the object no farther than it must.
+            const glm::vec2 offset {glm::vec2(candidate) - glm::vec2(_position)};
+            const float distance2 = glm::dot(offset, offset);
+            if (!best || distance2 < bestDistance2) {
+                best = candidate;
+                bestDistance2 = distance2;
+            }
+        }
+        if (best) {
+            return best;
+        }
+    }
+    return std::nullopt;
+}
+
+void Creature::advanceOnPath(const glm::vec3 &dest, const glm::vec3 &dir, bool run, float distance, float dt) {
+    // A creature limited from running walks the whole way.
+    run = run && !isRunLimited();
+    setMovementType(run ? Creature::MovementType::Run : Creature::MovementType::Walk);
+    _game.module()->area()->moveCreature(
+        _game.getObjectById<Creature>(_id), dir, run, dt, getDistanceTo(dest));
+}
+
+void Creature::clearPath() {
+    if (!_path) {
+        return;
+    }
+    clearPath(_game.module()->area()->pathfinder());
+}
+
+void Creature::clearPath(Pathfinder &pathfinder) {
+    if (!_path) {
+        return;
+    }
+    releasePath(pathfinder, *_path);
+    _path = std::nullopt;
+    _pathNode.reset();
+}
+
+void Creature::releaseOrphanedPath() {
+    if (!_path) {
+        return;
+    }
+    const auto walk = _pathNode.lock();
+    const auto &nodes = _actions.nodes;
+    if (!walk || std::find(nodes.begin(), nodes.end(), walk) == nodes.end()) {
+        clearPath();
+    }
+}
+
+OrdinaryActionQueue::Node Creature::walkingNode() const {
+    // A path planned on another creature's behalf, as a creature pushed
+    // aside is given one, serves the move just put at the front of its queue.
+    if (auto executing = _executingActionNode.lock()) {
+        return executing;
+    }
+    return _actions.nodes.empty() ? nullptr : _actions.nodes.front();
 }
 
 std::string Creature::getAnimationName(AnimationType anim) const {
     std::string result;
     switch (anim) {
     case AnimationType::LoopingPause:
-        return getPauseAnimation();
+        return getPauseAnimation(false);
     case AnimationType::LoopingPause2:
         return getFirstIfCreatureModel("cpause2", "pause2");
     case AnimationType::LoopingListen:
@@ -5105,8 +11266,6 @@ std::string Creature::getAnimationName(AnimationType anim) const {
         return "weld";
     case AnimationType::LoopingDead:
         return getDeadAnimation();
-    case AnimationType::LoopingDeadProne:
-        return getFirstIfCreatureModel("cdead", "dead3");
     case AnimationType::LoopingTalkInjured:
         return "talkinj";
     case AnimationType::LoopingListenInjured:
@@ -5153,12 +11312,13 @@ std::string Creature::getAnimationName(AnimationType anim) const {
     case AnimationType::FireForgetOpen:
         return "open";
     case AnimationType::LoopingReady:
-        return getAnimationName(CombatAnimation::Ready, getWieldType(), 0);
+        return getReadyAnimation();
 
     case AnimationType::LoopingWorship:
     case AnimationType::LoopingGetLow:
     case AnimationType::LoopingGetMid:
     case AnimationType::LoopingPauseDrunk:
+    case AnimationType::LoopingDeadProne:
     case AnimationType::LoopingKneelTalkAngry:
     case AnimationType::LoopingKneelTalkSad:
     case AnimationType::LoopingCheckBody:
@@ -5187,7 +11347,69 @@ std::string Creature::getAnimationName(AnimationType anim) const {
 }
 
 std::string Creature::getDieAnimation() const {
-    return getFirstIfCreatureModel("cdie", "die");
+    if (_modelType == ModelType::Creature) {
+        return "cdie";
+    }
+    return _deathPose == DeathPose::Dead1 ? "die1" : "die";
+}
+
+// Animation IDs of the die clips of the first two dead poses.
+static constexpr int kDieAnimationId = 10221;
+static constexpr int kDie1AnimationId = 10222;
+
+// Each dead pose is led into from the loop the creature stood in, as any loop
+// is. The first two go off with the appearance's death visual, and their die
+// clip, when that is the lead-in, plays at once. Any other lead-in waits
+// behind the dead pose, which is the loop from now on, so it survives; the
+// pose shows once a running one-shot ends, and the lead-in follows it.
+void Creature::playDieTransition(int leftLoopId) {
+    const int deadId = _deathPose == DeathPose::Dead1   ? kDead1AnimationId
+                       : _deathPose == DeathPose::Dead3 ? kDead3AnimationId
+                                                        : kDeadAnimationId;
+    if (_deathPose != DeathPose::Dead3) {
+        presentDeathVisual();
+        const LoopTransition transition = loopTransition(deadId, leftLoopId, currentAnimationId(), _modelType != ModelType::Creature);
+        if (transition.clip == kDieAnimationId || transition.clip == kDie1AnimationId) {
+            playAnimation(getDieAnimation());
+            return;
+        }
+    }
+    _animFireForget = false;
+    storeLoop(getDeadAnimation(), AnimationProperties(), true, AnimationSource {deadId});
+    _animDirty = true;
+    updateModelAnimation();
+    queueLoopTransition(deadId, leftLoopId, 1.0f);
+}
+
+// In TSL a character model's knock-down fall waits in the one-shot queue. KotOR
+// shows no fall, nor does a creature model.
+bool Creature::isKnockedDown() const {
+    return std::any_of(effects().begin(), effects().end(), [](const EffectInstance &applied) {
+        const auto *knockdown = dynamic_cast<const KnockdownEffect *>(applied.effect.get());
+        return knockdown && knockdown->holdsRound() && applied.hasLiveRuntimeSource();
+    });
+}
+
+void Creature::showKnockdownFall(int animationId) {
+    if (!_game.isTSL() || _modelType == ModelType::Creature) {
+        return;
+    }
+    addFireForgetAnimation("g1y1", false, AnimationSource {animationId});
+}
+
+// The visual is presentation only. It goes off where its node on the body
+// stands, or a metre above the feet when the body has no such node. A
+// creature with no body, or outside an area, shows none.
+void Creature::presentDeathVisual() {
+    if (!_deathVisual) {
+        return;
+    }
+    auto model = std::static_pointer_cast<ModelSceneNode>(_sceneNode);
+    if (!model || !_spatialArea) {
+        return;
+    }
+    auto *node = model->getNodeByName(_deathVisualNode);
+    _spatialArea->presentVisualAt(*_deathVisual, node ? node->origin() : _position + glm::vec3(0.0f, 0.0f, 1.0f));
 }
 
 std::string Creature::getFirstIfCreatureModel(std::string creatureAnim, std::string elseAnim) const {
@@ -5195,194 +11417,297 @@ std::string Creature::getFirstIfCreatureModel(std::string creatureAnim, std::str
 }
 
 std::string Creature::getDeadAnimation() const {
-    return getFirstIfCreatureModel("cdead", "dead");
+    if (_modelType == ModelType::Creature) {
+        return "cdead";
+    }
+    if (_deathPose == DeathPose::Dead1) {
+        return "dead1";
+    }
+    if (_deathPose == DeathPose::Dead3) {
+        return "dead3";
+    }
+    return "dead";
 }
 
-std::string Creature::getPauseAnimation() const {
-    if (_modelType == Creature::ModelType::Creature)
+// Caught in a whirlwind, lying prone or in a knock-back loop.
+bool Creature::isInFallenLoop() const {
+    const auto active = getActiveAnimationName();
+    return active == "whirlwind" || active == "prone" || active == "ckdbcklp";
+}
+
+// The damage flinch follows the hands' weapon class with its own rows: the
+// double-bladed class shows the dual flinch and the dual class the
+// double-bladed one, heavy weapons the rifle one, and empty hands the creature
+// flinch (TSL complex unarmed its own). A stun baton or a class-0 hand has
+// none and holds the pause clip as a pose instead.
+std::string Creature::getDamageFlinchAnimation() const {
+    if (_modelType == ModelType::Creature) {
+        return "cdamages";
+    }
+    int weaponClass = getReadyWeaponClass();
+    switch (weaponClass) {
+    case 0:
+    case 1:
+        return "";
+    case 3:
+        weaponClass = 4;
+        break;
+    case 4:
+        weaponClass = 3;
+        break;
+    case 8:
+        return _game.isTSL() && hasEffectiveFeat(FeatType::ComplexUnarmedAnims) ? "g10d1" : "cdamages";
+    case 9:
+        weaponClass = 7;
+        break;
+    default:
+        break;
+    }
+    return getAnimationName(CombatAnimation::Damage, static_cast<CreatureWieldType>(weaponClass), 1);
+}
+
+std::string Creature::getReadyAnimation() const {
+    if (_modelType == Creature::ModelType::Creature) {
+        return "creadyr";
+    }
+    int weaponClass = getReadyWeaponClass();
+    // Class 0 has no ready pose of its own and shows the pause instead.
+    if (weaponClass == static_cast<int>(CreatureWieldType::None)) {
+        return "pause1";
+    }
+    // Heavy weapons stand ready with the rifle pose, and empty hands with the
+    // complex unarmed feat use its own.
+    if (weaponClass == 9) {
+        weaponClass = 7;
+    } else if (weaponClass == 8 && _game.isTSL() && hasEffectiveFeat(FeatType::ComplexUnarmedAnims)) {
+        weaponClass = 10;
+    }
+    return str(boost::format("g%dr1") % weaponClass);
+}
+
+bool Creature::showsClassZeroReady() const {
+    return _animationSource.id == kReadyAnimationId && _modelType != ModelType::Creature &&
+           getReadyWeaponClass() == static_cast<int>(CreatureWieldType::None);
+}
+
+std::string Creature::getPauseAnimation(bool injured) const {
+    // Combat state, or an attack or cast under way, shows the ready loop.
+    if (_combatState.active || isAttackingOrCasting(_actions)) {
+        return getReadyAnimation();
+    }
+    if (_modelType == Creature::ModelType::Creature) {
         return "cpause1";
-
-    // TODO: if (_lowHP) return "pauseinj"
-
-    if (_combatState.active) {
-        WeaponType type = WeaponType::None;
-        WeaponWield wield = WeaponWield::None;
-        getWeaponInfo(type, wield);
-
-        int wieldNumber = getWeaponWieldNumber(wield);
-        return str(boost::format("g%dr1") % wieldNumber);
     }
-
-    return "pause1";
+    return injured ? "pauseinj" : "pause1";
 }
 
-bool Creature::getWeaponInfo(WeaponType &type, WeaponWield &wield) const {
-    std::shared_ptr<Item> item(getEquippedItem(InventorySlots::rightWeapon));
-    if (item) {
-        type = item->weaponType();
-        wield = item->weaponWield();
-        return true;
+// The weapon class of the hands: empty hands are 8 and a left item alone is 0.
+// With both hands filled only the left item's wield counts; otherwise the
+// right item's wield does. A wield with no class gives 0.
+int Creature::getReadyWeaponClass() const {
+    const auto right = getEquippedItem(InventorySlots::rightWeapon);
+    const auto left = getEquippedItem(InventorySlots::leftWeapon);
+    if (!right) {
+        return left ? 0 : 8;
     }
-
-    return false;
-}
-
-int Creature::getWeaponWieldNumber(WeaponWield wield) const {
-    switch (wield) {
+    if (left) {
+        switch (left->weaponWield()) {
+        case WeaponWield::BlasterPistol:
+            return 6;
+        case WeaponWield::SingleSword:
+            return 4;
+        default:
+            return 0;
+        }
+    }
+    switch (right->weaponWield()) {
     case WeaponWield::StunBaton:
         return 1;
     case WeaponWield::SingleSword:
-        return getOffhandAttackWeapon() ? 4 : 2;
+        return 2;
     case WeaponWield::DoubleBladedSword:
         return 3;
     case WeaponWield::BlasterPistol:
-        return getOffhandAttackWeapon() ? 6 : 5;
+        return 5;
     case WeaponWield::BlasterRifle:
         return 7;
     case WeaponWield::HeavyWeapon:
         return 9;
     default:
-        return 8;
+        return 0;
     }
 }
 
-int Creature::getRelativeWeaponSize(const Item &weapon) const {
+std::optional<int> Creature::getRelativeWeaponSize(const Item &weapon) const {
     if (_size == CreatureSize::Invalid ||
         weapon.weaponSize() == CreatureSize::Invalid) {
-        return -10;
+        return std::nullopt;
     }
 
     int relativeSize = static_cast<int>(weapon.weaponSize()) -
                        static_cast<int>(_size);
-    return relativeSize >= -2 && relativeSize <= 1 ? relativeSize : -10;
+    if (relativeSize < -2 || relativeSize > 1) {
+        return std::nullopt;
+    }
+    return relativeSize;
 }
 
-int Creature::getTwoWeaponAttackPenalty(
-    const Item *weapon,
+Creature::TwoWeaponPenalty Creature::getTwoWeaponAttackPenalty(
+    const std::shared_ptr<Item> &weapon,
     bool offHand,
-    int *smallOffhandBonus) const {
-
-    if (smallOffhandBonus) {
-        *smallOffhandBonus = 0;
-    }
+    bool rangedSheet) const {
 
     auto mainHand = getEquippedItem(InventorySlots::rightWeapon);
     if (!mainHand || mainHand->weaponType() == WeaponType::None) {
-        return 0;
+        return {};
     }
 
     auto offHandWeapon = getOffhandAttackWeapon();
     bool doubleBladed = offHandWeapon == mainHand &&
                         mainHand->weaponWield() == WeaponWield::DoubleBladedSword;
     if (!offHandWeapon || offHandWeapon->weaponType() == WeaponType::None) {
-        return 0;
+        return {};
     }
+
+    int superiorRank = getHighestOwnedFeatRank(*this,
+                                               FeatType::SuperiorWeaponFocusTwoWeapon1,
+                                               3);
 
     if (offHand) {
-        if (weapon != offHandWeapon.get()) {
-            return 0;
+        if (!isAttackWeapon(weapon, *offHandWeapon)) {
+            return {};
         }
+
+        int penalty = 10;
         if (hasEffectiveFeat(FeatType::AdvancedDoubleWeaponFighting)) {
-            return 2;
+            penalty = 2;
+        } else if (hasEffectiveFeat(FeatType::DoubleWeaponFighting)) {
+            penalty = 4;
+        } else if (hasEffectiveFeat(FeatType::Ambidexterity)) {
+            penalty = 6;
         }
-        if (hasEffectiveFeat(FeatType::DoubleWeaponFighting)) {
-            return 4;
-        }
-        if (hasEffectiveFeat(FeatType::Ambidexterity)) {
-            return 6;
-        }
-        return 10;
+        return {penalty - getSuperiorTwoWeaponPenaltyReduction(_game.k2Rules(), true, superiorRank), 0};
     }
 
-    if (weapon != mainHand.get()) {
-        return 0;
+    if (!isAttackWeapon(weapon, *mainHand)) {
+        return {};
     }
 
+    // An attack eases the penalty for an off-hand weapon one size below the
+    // wielder's, or a double-bladed weapon.
     bool balanced = doubleBladed;
     if (!balanced) {
-        int relativeSize = getRelativeWeaponSize(
-            mainHand->isRanged() ? *mainHand : *offHandWeapon);
-        balanced = mainHand->isRanged() ? relativeSize <= -1 : relativeSize == -1;
+        // On the ranged sheet a main-hand size outside the span counts as
+        // smaller.
+        if (rangedSheet) {
+            const auto size = getRelativeWeaponSize(*mainHand);
+            balanced = !size || *size <= -1;
+        } else {
+            balanced = getRelativeWeaponSize(*offHandWeapon) == -1;
+        }
     }
 
-    if (balanced && smallOffhandBonus) {
-        *smallOffhandBonus = 2;
-    }
-
+    const int smallOffhandBonus = balanced ? 2 : 0;
     int penalty = balanced ? 4 : 6;
     if (hasEffectiveFeat(FeatType::AdvancedDoubleWeaponFighting)) {
         penalty -= 4;
     } else if (hasEffectiveFeat(FeatType::DoubleWeaponFighting)) {
         penalty -= 2;
     }
-    return penalty;
+    return {penalty - getSuperiorTwoWeaponPenaltyReduction(_game.k2Rules(), false, superiorRank), smallOffhandBonus};
 }
 
 int Creature::getDuelingBonus() const {
-    auto mainHand = getEquippedItem(InventorySlots::rightWeapon);
-    if (!mainHand || getEquippedItem(InventorySlots::leftWeapon)) {
-        return 0;
-    }
-    if (mainHand->weaponWield() != WeaponWield::SingleSword &&
-        mainHand->weaponWield() != WeaponWield::BlasterPistol) {
-        return 0;
-    }
-
-    if (hasEffectiveFeat(FeatType::MasterDueling)) {
-        return 3;
-    }
-    if (hasEffectiveFeat(FeatType::ImprovedDueling)) {
-        return 2;
-    }
-    return hasEffectiveFeat(FeatType::Dueling) ? 1 : 0;
+    return duelingBonusWith([this](FeatType feat) { return hasEffectiveFeat(feat); });
 }
 
+int Creature::duelingBonusWith(const std::function<bool(FeatType)> &hasFeat) const {
+    auto mainHand = getEquippedItem(InventorySlots::rightWeapon);
+    bool leftHandEquipped = static_cast<bool>(
+        getEquippedItem(InventorySlots::leftWeapon));
+    if (!qualifiesForDueling(
+            _game.isTSL(),
+            static_cast<bool>(mainHand),
+            mainHand ? mainHand->weaponWield() : WeaponWield::None,
+            leftHandEquipped)) {
+        return 0;
+    }
+
+    if (hasFeat(FeatType::MasterDueling)) {
+        return 3;
+    }
+    if (hasFeat(FeatType::ImprovedDueling)) {
+        return 2;
+    }
+    return hasFeat(FeatType::Dueling) ? 1 : 0;
+}
+
+// A character walks and runs by the weapon class of its hands: a sword, a
+// double-bladed weapon or a pair of melee weapons only while the hands are
+// powered, a rifle or heavy weapon always, in or out of combat.
 std::string Creature::getWalkAnimation() const {
-    return getFirstIfCreatureModel("cwalk", "walk");
+    if (_modelType == Creature::ModelType::Creature) {
+        return "cwalk";
+    }
+
+    switch (static_cast<CreatureWieldType>(getReadyWeaponClass())) {
+    case CreatureWieldType::SingleSword:
+        return _poweredHands.any() ? "walkss" : "walk";
+    case CreatureWieldType::DoubleBladedSword:
+        return _poweredHands.any() ? "walkst" : "walk";
+    case CreatureWieldType::DualSwords:
+        return _poweredHands.any() ? "walkds" : "walk";
+    case CreatureWieldType::BlasterRifle:
+    case CreatureWieldType::HeavyWeapon:
+        return "walkrf";
+    default:
+        return "walk";
+    }
+}
+
+// Creature models have no sneaking walk of their own and keep their walk.
+std::string Creature::getStealthWalkAnimation() const {
+    return getFirstIfCreatureModel("cwalk", "stealth");
 }
 
 std::string Creature::getRunAnimation() const {
-    if (_modelType == Creature::ModelType::Creature)
+    if (_modelType == Creature::ModelType::Creature) {
         return "crun";
-
-    // TODO: if (_lowHP) return "runinj"
-
-    if (_combatState.active) {
-        WeaponType type = WeaponType::None;
-        WeaponWield wield = WeaponWield::None;
-        getWeaponInfo(type, wield);
-
-        switch (wield) {
-        case WeaponWield::SingleSword:
-            return isSlotEquipped(InventorySlots::leftWeapon) ? "runds" : "runss";
-        case WeaponWield::DoubleBladedSword:
-            return "runst";
-        case WeaponWield::BlasterRifle:
-        case WeaponWield::HeavyWeapon:
-            return "runrf";
-        default:
-            break;
-        }
     }
 
-    return "run";
-}
-
-std::string Creature::getTalkNormalAnimation() const {
-    return "tlknorm";
+    switch (static_cast<CreatureWieldType>(getReadyWeaponClass())) {
+    case CreatureWieldType::SingleSword:
+        return _poweredHands.any() ? "runss" : "run";
+    case CreatureWieldType::DoubleBladedSword:
+        return _poweredHands.any() ? "runst" : "run";
+    case CreatureWieldType::DualSwords:
+        return _poweredHands.any() ? "runds" : "run";
+    case CreatureWieldType::BlasterRifle:
+    case CreatureWieldType::HeavyWeapon:
+        return "runrf";
+    default:
+        return "run";
+    }
 }
 
 std::string Creature::getHeadTalkAnimation() const {
     return "talk";
 }
 
-static std::string formatCombatAnimation(const std::string &format, CreatureWieldType wield, int variant) {
-    return str(boost::format(format) % static_cast<int>(wield) % variant);
-}
-
 std::string Creature::getAnimationName(CombatAnimation anim, CreatureWieldType wield, int variant) const {
     switch (anim) {
     case CombatAnimation::Draw:
+        // Heavy weapons draw as rifles; empty hands draw only in KotOR, with
+        // the equip clip. Hands without a weapon class have no draw.
+        if (wield == CreatureWieldType::None) {
+            return "";
+        }
+        if (wield == CreatureWieldType::HeavyWeapon) {
+            wield = CreatureWieldType::BlasterRifle;
+        }
+        if (wield == CreatureWieldType::HandToHand || wield == CreatureWieldType::HandToHandComplex) {
+            return getFirstIfCreatureModel("", _game.isTSL() ? "" : "equip");
+        }
         return getFirstIfCreatureModel("", formatCombatAnimation("g%dw%d", wield, 1));
     case CombatAnimation::Ready:
         return getFirstIfCreatureModel("creadyr", formatCombatAnimation("g%dr%d", wield, 1));
@@ -5413,10 +11738,12 @@ std::string Creature::getAnimationName(CombatAnimation anim, CreatureWieldType w
 
 std::string Creature::getActiveAnimationName() const {
     auto model = std::dynamic_pointer_cast<ModelSceneNode>(_sceneNode);
-    if (!model)
+    if (!model) {
         return "";
+    }
 
-    return model->activeAnimationName();
+    const auto base = model->baseAnimationChannel();
+    return base ? base->get().anim->name() : "";
 }
 
 std::shared_ptr<ModelSceneNode> Creature::buildModel() {
@@ -5429,32 +11756,63 @@ std::shared_ptr<ModelSceneNode> Creature::buildModel() {
         return nullptr;
     }
     auto &sceneGraph = _services.scene.graphs.get(_sceneName);
-    auto sceneNode = sceneGraph.newModel(*model, ModelUsage::Creature);
+    auto sceneNode = sceneGraph.newModel(model, ModelUsage::Creature);
     sceneNode->setDrawDistance(_game.options().graphics.drawDistance);
     sceneNode->setAnimationEventListener(*this);
 
     return sceneNode;
 }
 
+// The Force Sight glow of a creature's body: blue and more opaque toward
+// good, red toward evil, pale and faint around neutral.
+static glm::vec4 forceGlowColor(int goodEvil) {
+    if (goodEvil > 60) {
+        const float t = static_cast<float>(goodEvil - 60) / 40.0f;
+        return glm::vec4(0.01f * t + 0.65f * (1.0f - t), 0.05f * t + 0.65f * (1.0f - t), 1.0f, t);
+    }
+    if (goodEvil >= 50) {
+        const float t = static_cast<float>(50 - goodEvil) / 10.0f;
+        const float pale = 0.65f * (1.0f - t) + t;
+        return glm::vec4(pale, pale, 0.9f, t);
+    }
+    if (goodEvil > 40) {
+        const float t = static_cast<float>(goodEvil - 40) / 10.0f;
+        const float pale = 0.65f * (1.0f - t) + t;
+        return glm::vec4(1.0f, pale, pale, t);
+    }
+    const float t = static_cast<float>(40 - goodEvil) / 40.0f;
+    return glm::vec4(1.0f, 0.05f * t + 0.65f * (1.0f - t), 0.01f * t + 0.65f * (1.0f - t), t);
+}
+
 void Creature::finalizeModel(ModelSceneNode &body) {
     auto &sceneGraph = _services.scene.graphs.get(_sceneName);
+
+    // Under Force Sight the body glows in the colour of the alignment it has
+    // when the model is built; a droid's body is drawn see-through instead.
+    if (_race == RacialType::Droid) {
+        body.setForceSightStyle(ModelSceneNode::ForceSightStyle::Translucent);
+    } else {
+        body.setForceSightStyle(ModelSceneNode::ForceSightStyle::Glow, forceGlowColor(_goodEvil));
+    }
 
     // Body texture
 
     if (!_envmap.empty()) {
         if (_envmap == "default") {
-            body.setEnvironmentMap(&_services.graphics.textureRegistry.get(TextureName::defaultCubemapRgb));
+            body.setEnvironmentMap(_services.graphics.textureRegistry.get(TextureName::defaultCubemapRgb));
         } else {
-            body.setEnvironmentMap(_services.resource.textures.get(_envmap, TextureUsage::EnvironmentMap).get());
+            body.setEnvironmentMap(_services.resource.textures.get(_envmap, TextureUsage::EnvironmentMap));
         }
     }
     std::string bodyTextureName(getBodyTextureName());
     if (!bodyTextureName.empty()) {
         std::shared_ptr<Texture> texture(_services.resource.textures.get(bodyTextureName, TextureUsage::MainTex));
         if (texture) {
-            body.setMainTexture(texture.get());
+            body.setMainTexture(texture);
         }
     }
+    _bodyAlignmentTexture.clear();
+    applyBodyAlignment(body);
 
     // Mask
 
@@ -5470,10 +11828,12 @@ void Creature::finalizeModel(ModelSceneNode &body) {
     if (!headModelName.empty()) {
         std::shared_ptr<Model> headModel(_services.resource.models.get(headModelName));
         if (headModel) {
-            std::shared_ptr<ModelSceneNode> headSceneNode(sceneGraph.newModel(*headModel, ModelUsage::Creature));
+            std::shared_ptr<ModelSceneNode> headSceneNode(sceneGraph.newModel(headModel, ModelUsage::Creature));
             body.attach(g_headHookNode, *headSceneNode);
+            _headAlignmentTexture.clear();
+            applyHeadAlignment(*headSceneNode);
             if (maskModel) {
-                auto maskSceneNode = sceneGraph.newModel(*maskModel, ModelUsage::Equipment);
+                auto maskSceneNode = sceneGraph.newModel(maskModel, ModelUsage::Equipment);
                 headSceneNode->attach(g_maskHookNode, *maskSceneNode);
             }
         }
@@ -5485,10 +11845,10 @@ void Creature::finalizeModel(ModelSceneNode &body) {
     if (!rightWeaponModelName.empty()) {
         std::shared_ptr<Model> weaponModel(_services.resource.models.get(rightWeaponModelName));
         if (weaponModel) {
-            std::shared_ptr<ModelSceneNode> weaponSceneNode(sceneGraph.newModel(*weaponModel, ModelUsage::Equipment));
+            std::shared_ptr<ModelSceneNode> weaponSceneNode(sceneGraph.newModel(weaponModel, ModelUsage::Equipment));
             body.attach(g_rightHandNode, *weaponSceneNode);
             if (weaponModel->classification() == MdlClassification::lightsaber) {
-                weaponSceneNode->playAnimation(_combatState.active && !_dead ? "powered" : "off");
+                weaponSceneNode->playAnimation(_combatState.active ? "powered" : "off");
             }
         }
     }
@@ -5499,25 +11859,29 @@ void Creature::finalizeModel(ModelSceneNode &body) {
     if (!leftWeaponModelName.empty()) {
         std::shared_ptr<Model> weaponModel(_services.resource.models.get(leftWeaponModelName));
         if (weaponModel) {
-            std::shared_ptr<ModelSceneNode> weaponSceneNode(sceneGraph.newModel(*weaponModel, ModelUsage::Equipment));
+            std::shared_ptr<ModelSceneNode> weaponSceneNode(sceneGraph.newModel(weaponModel, ModelUsage::Equipment));
             body.attach(g_leftHandNode, *weaponSceneNode);
             if (weaponModel->classification() == MdlClassification::lightsaber) {
-                weaponSceneNode->playAnimation(_combatState.active && !_dead ? "powered" : "off");
+                weaponSceneNode->playAnimation(_combatState.active ? "powered" : "off");
             }
         }
     }
+
+    // A rebuilt body keeps whatever its hands and head have put away.
+    presentHandItems(body);
+    presentHeadItem(body);
 }
 
 CreaturePresentation Creature::presentation() const {
-    if (_presentation) return *_presentation;
+    if (_presentation) {
+        return *_presentation;
+    }
     CreaturePresentation result;
     result.gender = static_cast<int>(_gender);
     result.appearance = _appearance;
     auto body = getEquippedItem(InventorySlots::body);
-    if (body && !body->baseBodyVariation().empty()) {
-        auto variation = boost::to_lower_copy(body->baseBodyVariation());
-        result.bodyVariation = variation.front() - 'a';
-        result.textureVariation = body->textureVariation();
+    if (body) {
+        std::tie(result.bodyVariation, result.textureVariation) = bodyLookOf(*body);
     }
     return result;
 }
@@ -5537,6 +11901,17 @@ void Creature::setPresentation(const CreaturePresentation &presentation) {
     _gender = static_cast<Gender>(presentation.gender);
 }
 
+// The last body model and texture columns of appearance.2da, J in KotOR and
+// N in TSL, which every body variation past them uses.
+static constexpr int kK1LastBodyColumn = 9;
+static constexpr int kTSLLastBodyColumn = 13;
+
+// The letter of the body model and texture columns for a body variation
+// counted from 0.
+static char bodyColumnLetter(int bodyVariation, bool tsl) {
+    return static_cast<char>('a' + std::min(bodyVariation, tsl ? kTSLLastBodyColumn : kK1LastBodyColumn));
+}
+
 std::string Creature::getBodyModelName() const {
     std::string column;
 
@@ -5545,12 +11920,12 @@ std::string Creature::getBodyModelName() const {
 
         std::shared_ptr<Item> bodyItem(getEquippedItem(InventorySlots::body));
         if (_replicaBodyVariation >= 0) {
-            column += static_cast<char>('a' + _replicaBodyVariation);
+            // co-op fork: a replica draws the body variation its host sent.
+            column += bodyColumnLetter(_replicaBodyVariation, _game.isTSL());
         } else if (_presentation) {
-            column += static_cast<char>('a' + _presentation->bodyVariation);
+            column += bodyColumnLetter(_presentation->bodyVariation, _game.isTSL());
         } else if (bodyItem) {
-            std::string baseBodyVar(bodyItem->baseBodyVariation());
-            column += baseBodyVar;
+            column += bodyColumnLetter(bodyLookOf(*bodyItem).first, _game.isTSL());
         } else {
             column += "a";
         }
@@ -5578,12 +11953,12 @@ std::string Creature::getBodyTextureName() const {
         column = "tex";
 
         if (_replicaBodyVariation >= 0) {
-            column += static_cast<char>('a' + _replicaBodyVariation);
+            // co-op fork: a replica draws the body variation its host sent.
+            column += bodyColumnLetter(_replicaBodyVariation, _game.isTSL());
         } else if (_presentation) {
-            column += static_cast<char>('a' + _presentation->bodyVariation);
+            column += bodyColumnLetter(_presentation->bodyVariation, _game.isTSL());
         } else if (bodyItem) {
-            std::string baseBodyVar(bodyItem->baseBodyVariation());
-            column += baseBodyVar;
+            column += bodyColumnLetter(bodyLookOf(*bodyItem).first, _game.isTSL());
         } else {
             column += "a";
         }
@@ -5597,15 +11972,16 @@ std::string Creature::getBodyTextureName() const {
     }
 
     std::string texName(boost::to_lower_copy(appearance->getString(_appearance, column)));
-    if (texName.empty())
+    if (texName.empty()) {
         return "";
+    }
 
     if (_modelType == Creature::ModelType::Character) {
         bool texFound = false;
         if (_replicaTextureVariation >= 0 || _presentation || bodyItem) {
             auto variation = _replicaTextureVariation >= 0 ? _replicaTextureVariation
                              : _presentation               ? _presentation->textureVariation
-                                                           : bodyItem->textureVariation();
+                                                           : bodyLookOf(*bodyItem).second;
             std::string tmp(str(boost::format("%s%02d") % texName % variation));
             std::shared_ptr<Texture> texture(_services.resource.textures.get(tmp, TextureUsage::MainTex));
             if (texture) {
@@ -5622,144 +11998,322 @@ std::string Creature::getBodyTextureName() const {
 }
 
 std::string Creature::getHeadModelName() const {
+    return _modelType == Creature::ModelType::Character ? _headModelName : std::string();
+}
+
+int Creature::headRow(const TwoDA &appearances) const {
+    if (_duplicatedHead) {
+        return *_duplicatedHead;
+    }
+    // A blank backup head reads as row 0.
+    if (useBackupHead()) {
+        return appearances.getInt(_appearance, "backuphead", 0);
+    }
+    return appearances.getInt(_appearance, "normalhead", -1);
+}
+
+void Creature::refreshHead() {
+    loadHeadProperties(*getRequiredTwoDA(_services.resource.twoDas, "appearance"));
+    if (_sceneNode) {
+        updateModel();
+    }
+}
+
+void Creature::duplicateHead(int row) {
+    _duplicatedHead = row;
+    refreshHead();
+}
+
+void Creature::wearBackupHead() {
+    const bool shown = useBackupHead();
+    _wearsBackupHead = true;
+    if (!shown) {
+        refreshHead();
+    }
+}
+
+// A head has a texture for each dark side band and, in TSL, for good/evil of
+// 70 and above and of 90 and above; between them it shows its own.
+std::string Creature::getHeadAlignmentTextureName() const {
     if (_modelType != Creature::ModelType::Character) {
         return "";
     }
-    std::shared_ptr<TwoDA> appearance(_services.resource.twoDas.get("appearance"));
-    if (!appearance) {
-        throw ResourceNotFoundException("appearance 2DA not found");
+    if (_goodEvil <= kEvilMaxGoodEvil) {
+        const size_t band = _goodEvil <= kVeryVeryVeryEvilMaxGoodEvil ? 0
+                            : _goodEvil <= kVeryVeryEvilMaxGoodEvil   ? 1
+                            : _goodEvil <= kVeryEvilMaxGoodEvil       ? 2
+                                                                      : 3;
+        return _headAlignmentTextures[band];
     }
-    int headIdx = _headOverride ? *_headOverride : appearance->getInt(_appearance, "normalhead", -1);
-    if (headIdx == -1) {
+    if (_game.isTSL() && _goodEvil >= kGoodMinGoodEvil) {
+        return _headAlignmentTextures[_goodEvil >= kVeryGoodMinGoodEvil ? 5 : 4];
+    }
+    return "";
+}
+
+// TSL's evil body texture column for armour of a body variation, 0 for A:
+// those of B, I, L and N; none for the others.
+static const char *tslEvilBodyColumn(int variation) {
+    switch (variation) {
+    case 'b' - 'a':
+        return "texbevil";
+    case 'i' - 'a':
+        return "texievil";
+    case 'l' - 'a':
+        return "texlevil";
+    case 'n' - 'a':
+        return "texnevil";
+    default:
+        return nullptr;
+    }
+}
+
+std::string Creature::getEvilBodyTextureName() const {
+    // In KotOR only the unarmoured body is darkened, at 30 and below; in TSL
+    // also armour of body variation B, I, L and N, at 40 and below. A
+    // creature without a head shows no good/evil at all.
+    const bool tsl = _game.isTSL();
+    if (_goodEvil > (tsl ? kEvilMaxGoodEvil : kVeryEvilMaxGoodEvil) || getHeadModelName().empty()) {
         return "";
     }
-    std::shared_ptr<TwoDA> heads(_services.resource.twoDas.get("heads"));
-    if (!heads) {
-        throw ResourceNotFoundException("heads 2DA not found");
+    // A presented body counts as worn armour of its variation.
+    std::optional<int> variation;
+    if (_presentation) {
+        variation = _presentation->bodyVariation;
+    } else if (auto armour = getEquippedItem(InventorySlots::body)) {
+        variation = wornBodyVariation(*armour);
     }
-
-    std::string modelName(heads->getString(headIdx, "head"));
-    boost::to_lower(modelName);
-
-    return modelName;
+    const char *column = nullptr;
+    if (!variation) {
+        column = "texaevil";
+    } else if (tsl) {
+        column = tslEvilBodyColumn(*variation);
+    }
+    if (!column) {
+        return "";
+    }
+    // A column the appearance has not been read for names no texture.
+    const auto texture = _evilBodyTextures.find(column);
+    if (texture == _evilBodyTextures.end() || texture->second.empty()) {
+        return "";
+    }
+    return texture->second + "01";
 }
 
-int Creature::headRow() const {
-    if (_headOverride) {
-        return *_headOverride;
-    }
-    std::shared_ptr<TwoDA> appearance(_services.resource.twoDas.get("appearance"));
-    return appearance ? appearance->getInt(_appearance, "normalhead", -1) : -1;
-}
-
-void Creature::setHeadOverride(int headRow) {
-    if (_headOverride && *_headOverride == headRow) {
+void Creature::applyHeadAlignment(ModelSceneNode &head) {
+    auto name = getHeadAlignmentTextureName();
+    if (name.empty() || name == _headAlignmentTexture) {
         return;
     }
-    _headOverride = headRow;
-    if (_sceneNode) {
+    // A texture that doesn't exist leaves the head as it is.
+    if (auto texture = _services.resource.textures.get(name, TextureUsage::MainTex)) {
+        head.setMainTexture(texture);
+        _headAlignmentTexture = std::move(name);
+    }
+}
+
+void Creature::applyBodyAlignment(ModelSceneNode &body) {
+    _alignmentGoodEvil = _goodEvil;
+    auto name = getEvilBodyTextureName();
+    if (name.empty()) {
+        // Without an evil texture for its good/evil the body shows its own.
+        if (!_bodyAlignmentTexture.empty()) {
+            _bodyAlignmentTexture.clear();
+            const auto own = getBodyTextureName();
+            if (auto texture = own.empty() ? nullptr : _services.resource.textures.get(own, TextureUsage::MainTex)) {
+                body.setMainTexture(texture);
+            }
+        }
+        return;
+    }
+    if (name == _bodyAlignmentTexture) {
+        return;
+    }
+    // A texture that doesn't exist leaves the body as it is.
+    if (auto texture = _services.resource.textures.get(name, TextureUsage::MainTex)) {
+        body.setMainTexture(texture);
+        _bodyAlignmentTexture = std::move(name);
+    }
+}
+
+void Creature::updateAlignmentTextures() {
+    if (!_sceneNode || _goodEvil == _alignmentGoodEvil) {
+        return;
+    }
+    auto body = std::static_pointer_cast<ModelSceneNode>(_sceneNode);
+    applyBodyAlignment(*body);
+    auto *head = static_cast<ModelSceneNode *>(body->getAttachment(g_headHookNode));
+    if (!head) {
+        return;
+    }
+    if (!_headAlignmentTexture.empty() && getHeadAlignmentTextureName().empty()) {
         updateModel();
-    }
-}
-
-void Creature::setReplicaBodyLook(int bodyVariation, int textureVariation) {
-    if (_replicaBodyVariation == bodyVariation && _replicaTextureVariation == textureVariation) {
         return;
     }
-    _replicaBodyVariation = bodyVariation;
-    _replicaTextureVariation = textureVariation;
-    if (_sceneNode) {
-        updateModel();
-    }
-}
-
-void Creature::setSceneHiddenEquipment(bool weapons, bool headItem) {
-    if (_sceneHideWeapons == weapons && _sceneHideHeadItem == headItem) {
-        return;
-    }
-    _sceneHideWeapons = weapons;
-    _sceneHideHeadItem = headItem;
-    updateModel();
+    applyHeadAlignment(*head);
 }
 
 std::string Creature::getMaskModelName() const {
-    if (_sceneHideHeadItem) {
+    std::shared_ptr<Item> headItem(getEquippedItem(InventorySlots::head));
+    if (!headItem) {
         return "";
     }
-    std::shared_ptr<Item> headItem(getEquippedItem(InventorySlots::head));
-    if (!headItem)
-        return "";
 
-    std::string modelName(boost::to_lower_copy(headItem->itemClass()));
-    modelName += str(boost::format("_%03d") % headItem->modelVariation());
-
-    return modelName;
+    return headItem->modelResRef(_game.itemModelGenderLetter());
 }
 
 std::string Creature::getWeaponModelName(int slot) const {
-    if (_sceneHideWeapons) {
+    std::shared_ptr<Item> bodyItem(getEquippedItem(slot));
+    if (!bodyItem) {
         return "";
     }
-    std::shared_ptr<Item> bodyItem(getEquippedItem(slot));
-    if (!bodyItem)
-        return "";
 
-    std::string modelName(bodyItem->itemClass());
-    boost::to_lower(modelName);
-
-    modelName += str(boost::format("_%03d") % bodyItem->modelVariation());
-
-    return modelName;
+    return bodyItem->modelResRef(_game.itemModelGenderLetter());
 }
 
 void Creature::deserialize(
     const resource::Gff &gff,
     const SerializedIdentityContext &identityContext) {
+    deserializeRecord(gff, identityContext, false);
+}
+
+void Creature::deserializeAsPartyMember(
+    const resource::Gff &gff,
+    const SerializedIdentityContext &identityContext) {
+    deserializeRecord(gff, identityContext, true);
+}
+
+void Creature::deserializeRecord(
+    const resource::Gff &gff,
+    const SerializedIdentityContext &identityContext,
+    bool partyMember) {
     std::string templateRes;
+    std::shared_ptr<Gff> utc;
     if (!identityContext.isSerializedState() &&
         gff.readResRef(templateRes, "TemplateResRef")) {
-        if (auto utc = _services.resource.gffs.get(templateRes, ResType::Utc)) {
+        utc = findTemplate(_services.resource.gffs, templateRes);
+        if (utc) {
             deserializeAll(
                 *utc,
                 SerializedIdentityContext::templateResource(templateRes));
+            deserializeHeldCounts(*utc);
         }
     }
-    deserializeAll(gff, identityContext);
+    // An entry placed from a template gives only where the creature stands
+    // and which way it faces, each missing value being 0, and the creature
+    // keeps the template's counts; a party member's record holds none of its
+    // own.
+    if (utc) {
+        _position = glm::vec3(gff.getFloat("XPosition"), gff.getFloat("YPosition"), gff.getFloat("ZPosition"));
+        setFacing(-glm::atan(gff.getFloat("XOrientation"), gff.getFloat("YOrientation")));
+    } else {
+        deserializeAll(gff, identityContext);
+        if (!partyMember) {
+            deserializeHeldCounts(gff);
+        }
+    }
 
+    // Vitality is rebuilt from the record before equipment is worn, so worn
+    // Constitution, Wisdom and Charisma move the rebuilt pools.
     restoreSerializedVitality();
+    const auto pools = loadedPools();
+    if (utc) {
+        deserializeOwnedItemsAndEquipment(
+            *utc, SerializedIdentityContext::templateResource(templateRes), true);
+    } else {
+        deserializeOwnedItemsAndEquipment(gff, identityContext, false);
+    }
+    followWornMaxima(pools);
+    countLoadedItems(partyMember);
+    // A reloaded corpse lies, without dying again, in the dead pose it was
+    // saved in; one saved in no dead pose lies in the second.
+    if (_dead) {
+        int32_t animation = kDead1AnimationId;
+        gff.readInt(animation, "Animation");
+        _deathPose = animation == kDeadAnimationId    ? DeathPose::Dead
+                     : animation == kDead3AnimationId ? DeathPose::Dead3
+                                                      : DeathPose::Dead1;
+    } else if (int32_t animation = kPauseAnimationId;
+               gff.readInt(animation, "Animation") && animation != kPauseAnimationId &&
+               animation != kReadyAnimationId && animation != kDamageFlinchAnimationId) {
+        // A living creature saved holding another animation takes it up again
+        // once the world it belongs to is published. The pause and the ready
+        // stance follow the creature's state, and a flinch has passed, so a
+        // creature saved in one of them is not held in it.
+        _savedScriptLoop = animation;
+    }
 
     updateTransform();
     loadAppearance();
+    // A creature that comes into the world in stealth shows it arriving.
+    if (_stealthMode) {
+        presentStealthChange(true, false);
+    }
 }
 
 void Creature::deserializeAll(
     const resource::Gff &gff,
     const SerializedIdentityContext &identityContext) {
+    if (_game.k2ContentInK1() && gff.has("CurrentForm")) {
+        // K2 merge: a K1 save names the active form as K2's do.
+        _currentForm = static_cast<CombatForm>(gff.getUint("CurrentForm"));
+    }
+    if (_game.isTSL()) {
+        if (gff.has("CurrentForm")) {
+            _currentForm = static_cast<CombatForm>(gff.getUint("CurrentForm"));
+        }
+        // Both are saved as byte fields.
+        uint8_t value {0};
+        if (gff.readByte(value, "MultiplierSet")) {
+            _autoBalanceContext.multiplierSet = value;
+        }
+        if (gff.readByte(value, "PCLevelAtSpawn")) {
+            _autoBalanceContext.playerLevelAtSpawn = value;
+            _autoBalancePlayerLevelAtSpawnSet = true;
+        }
+    }
+
     Object::deserialize(gff, identityContext);
 
-    // Retail reads IsPC before post-processing hit points. A player character
-    // remains an incapacitated, resumable runtime object through 0..-9 HP and
-    // becomes truly dead only at -10 HP.
-    gff.readBool(_isPC, "IsPC");
+    // IsPC is read before hit points are rebuilt. A player character stays
+    // incapacitated and resumable through 0..-9 HP and is dead only at -10 HP.
+    // Any value but 0 marks a player character.
+    uint8_t isPC {0};
+    if (gff.readByte(isPC, "IsPC")) {
+        _isPC = isPC != 0;
+    }
+    if (auto followInfo = gff.findStruct("FollowInfo")) {
+        uint8_t withinSafetyRange = _withinSafetyRange;
+        followInfo->readByte(withinSafetyRange, "InSafetyRange");
+        _withinSafetyRange = withinSafetyRange != 0;
+    }
+    _actsAsPC = _isPC;
+    gff.readBool(_playerCreated, "PlayerCreated");
+    // Only the value 1 is stealth. It shows once the model is built.
+    setStealthMode(gff.getUint("StealthMode", _stealthMode ? 1 : 0) == 1, true);
     gff.readInt(_assignedPuppet, "AssignedPup");
-    gff.readBool(_stealthMode, "StealthMode");
 
     // index into racialtypes.2da
     gff.readEnum(_race, "Race");
+    setRacialType(_race);
 
     // index into subrace.2da
     gff.readEnum(_subrace, "SubraceIndex");
 
     // index into appearance.2da
     gff.readEnum(_appearance, "Appearance_Type");
+    uint8_t useBackupHead;
+    if (gff.readByte(useBackupHead, "UseBackupHead")) {
+        _useBackupHead = useBackupHead != 0;
+    }
 
     // Savegames keep the visible disguise appearance in Appearance_Type and
     // the normal appearance separately. Restore this before equipped items
     // are loaded, so equipping a saved disguise does not overwrite it.
     _disguised = false;
     _appearanceBeforeDisguise = 0;
-    bool disguised;
-    uint16_t appearanceBeforeDisguise;
+    bool disguised {false};
+    uint16_t appearanceBeforeDisguise {0};
     if (gff.readBool(disguised, "PM_IsDisguised") &&
         disguised &&
         gff.readWord(appearanceBeforeDisguise, "PM_Appearance")) {
@@ -5770,40 +12324,103 @@ void Creature::deserializeAll(
     // in dex into gender.2da
     gff.readEnum(_gender, "Gender");
 
-    // index into portrait.2da
-    gff.readWord(_portraitId, "PortraitId");
+    // index into portrait.2da; the two highest IDs name no row and leave the
+    // portrait to its resref
+    uint16_t portraitId {0};
+    if (gff.readWord(portraitId, "PortraitId")) {
+        _portraitId = portraitId < kFirstResRefPortraitId ? std::optional<int>(portraitId) : std::nullopt;
+    }
+    if (!_portraitId) {
+        gff.readResRef(_portraitResRef, "Portrait");
+    }
 
-    // index into repute.2da
+    // index into repute.2da; a player character belongs to the player faction
     gff.readEnum(_faction, "FactionID");
+    if (_isPC) {
+        _faction = Faction::Player;
+    }
+    _factionJoinOrder = _game.nextFactionJoinOrder();
 
     gff.readBool(_disarmable, "Disarmable");
     gff.readBool(_noPermDeath, "NoPermDeath");
+    if (identityContext.isSerializedState()) {
+        // Missing BYTE fields default to one during loading.
+        // These defaults differ from freshly constructed object flags.
+        _destroyable = _raiseable = _selectableWhenDead = true;
+        gff.readBool(_destroyable, "IsDestroyable");
+        gff.readBool(_raiseable, "IsRaiseable");
+        gff.readBool(_selectableWhenDead, "DeadSelectable");
+    }
     gff.readBool(_notReorienting, "NotReorienting");
     gff.readByte(_bodyVariation, "BodyVariation");
     gff.readByte(_textureVar, "TextureVar");
     gff.readBool(_partyInteract, "PartyInteract");
+    // A TSL creature can start with its rendering off.
+    uint8_t willNotRender {0};
+    if (_game.isTSL() && gff.readByte(willNotRender, "WillNotRender")) {
+        _visible = willNotRender == 0;
+    }
 
     // index into creaturespeed.2da
     gff.readInt(_walkRate, "WalkRate");
-    uint8_t movementRate;
+    uint8_t movementRate {0};
     if (gff.readByte(movementRate, "MovementRate")) {
         _walkRate = movementRate;
     }
-    gff.readBool(_isListening, "Listening");
+    // The default rate is the appearance's, which the record has just named.
+    loadAppearanceMoveRate(*getRequiredTwoDA(_services.resource.twoDas, "appearance"));
+    setMovementRate(_walkRate);
+    gff.readBool(_listening, "Listening");
+    // A saved pattern that does not parse is set as any other: it matches
+    // nothing, and a new entry is saved again with the empty pattern.
+    for (const auto &expression : gff.getList("ExpressionList")) {
+        setListenPattern(expression->getString("ExpressionString"), expression->getInt("ExpressionId"));
+    }
 
     gff.readByte(_naturalAC, "NaturalAC");
-    gff.readShort(_forcePoints, "ForcePoints");
-    if (!gff.readShort(_currentForce, "CurrentForce")) {
-        // Missing: full, i.e. the base on the serialized axis.
-        _currentForce = _forcePoints;
+    // The pools and bonuses are saved as short fields.
+    const bool hasForcePoints = gff.readShort(_forcePoints, "ForcePoints");
+    // A record without current Force points starts at its own base Force points.
+    int currentForce = _forcePoints;
+    if (gff.readShort(currentForce, "CurrentForce") || hasForcePoints) {
+        _currentForce = currentForce;
     }
+    if (_game.isTSL()) {
+        // A record without the bonus has none.
+        int8_t furyDamageBonus = kNoFuryDamageBonus;
+        gff.readChar(furyDamageBonus, "FuryDamageBonus");
+        _furyDamageBonus = furyDamageBonus;
+    }
+    _temporaryHitPointsRestored = gff.readInt(_temporaryHitPoints, "TemporaryHP");
+    _temporaryForcePointsRestored = gff.readInt(_temporaryForcePoints, "TemporaryFP");
+    gff.readInt(_bonusForcePoints, "BonusForcePoints");
     gff.readShort(_refBonus, "refbonus");
     gff.readShort(_willBonus, "willbonus");
     gff.readShort(_fortBonus, "fortbonus");
-    gff.readByte(_goodEvil, "GoodEvil");
-    gff.readInt(_activeForm, "CurrentForm");
+    // A good/evil value above the scale reads as its top.
+    uint8_t goodEvil {0};
+    if (gff.readByte(goodEvil, "GoodEvil")) {
+        _goodEvil = std::min<int>(goodEvil, kMaxGoodEvil);
+    }
+    if (_game.isTSL()) {
+        // A field label holds sixteen characters, so the base alignment's is
+        // cut short. A record without a base alignment, or with the unset
+        // value, takes its good/evil value.
+        static constexpr int8_t kUnsetBaseAlignment = -1;
+        int8_t base = kUnsetBaseAlignment;
+        gff.readChar(base, "BaseCNPCAlignmen");
+        _baseCNPCAlignment = base == kUnsetBaseAlignment ? _goodEvil : base;
+    }
     gff.readFloat(_challengeRating, "ChallengeRating");
-    gff.readDword(_xp, "Experience");
+    int aiStyle = static_cast<int>(_aiStyle);
+    if (gff.readInt(aiStyle, "AIState")) {
+        _aiStyle = static_cast<NPCAIStyle>(aiStyle);
+    }
+    uint32_t experience {0};
+    if (gff.readDword(experience, "Experience")) {
+        _xp = static_cast<int>(experience);
+    }
+    gff.readInt(_joiningXP, "JoiningXP");
 
     gff.readResRef(_onNotice, "ScriptOnNotice");
     gff.readResRef(_onSpellAt, "ScriptSpellAt");
@@ -5819,24 +12436,34 @@ void Creature::deserializeAll(
     gff.readResRef(_onBlocked, "ScriptOnBlocked");
 
     // Only a saved creature record carries CreatnScrptFird; a blueprint leaves
-    // the flag clear so a freshly materialized creature still spawns once.
+    // the flag clear so a freshly materialized creature still spawns once. A
+    // creature restored with it set waits for its first look around.
     uint8_t spawnScriptFired = 0;
     if (gff.readByte(spawnScriptFired, "CreatnScrptFird")) {
         _spawnScriptFired = spawnScriptFired != 0;
+        _firstLookWaits = _spawnScriptFired;
     }
+    // The record does not keep the heartbeat stamp.
+    startUnstampedHeartbeat();
 
     deserializeName(gff);
     deserializeSoundSet(gff);
-    deserializeBodyBag(gff);
+    gff.readByte(_bodyBagId, "BodyBag");
     deserializeAttributes(gff);
     deserializePerception(gff);
-    deserializeOwnedItemsAndEquipment(gff, identityContext);
 }
 
 void Creature::deserializeName(const resource::Gff &gff) {
-    gff.readLocString(_firstName, "FirstName", _services.resource.strings);
-    gff.readLocString(_lastName, "LastName", _services.resource.strings);
+    resource::LocString firstName = _firstName;
+    resource::LocString lastName = _lastName;
+    gff.readLocString(firstName, "FirstName", _services.resource.strings);
+    gff.readLocString(lastName, "LastName", _services.resource.strings);
+    setFirstAndLastName(std::move(firstName), std::move(lastName));
+}
 
+void Creature::setFirstAndLastName(resource::LocString firstName, resource::LocString lastName) {
+    _firstName = std::move(firstName);
+    _lastName = std::move(lastName);
     _name = _firstName.str();
     const std::string &last = _lastName.str();
     if (!_name.empty() && !last.empty()) {
@@ -5846,8 +12473,18 @@ void Creature::deserializeName(const resource::Gff &gff) {
 }
 
 void Creature::deserializeSoundSet(const resource::Gff &gff) {
-    gff.readWord(_soundSetId, "SoundSetFile");
-    if (_soundSetId == 0xffff) {
+    auto soundSetId = _soundSetId;
+    uint16_t value {0};
+    if (gff.readWord(value, "SoundSetFile")) {
+        soundSetId = value != kNoSoundSetId ? std::optional<int>(value) : std::nullopt;
+    }
+    setSoundSet(soundSetId);
+}
+
+void Creature::setSoundSet(std::optional<int> soundSetId) {
+    _soundSetId = soundSetId;
+    _soundSet.reset();
+    if (!_soundSetId) {
         return;
     }
 
@@ -5855,32 +12492,28 @@ void Creature::deserializeSoundSet(const resource::Gff &gff) {
     if (!soundSetTable) {
         return;
     }
-    std::string soundSetResRef(soundSetTable->getString(_soundSetId, "resref"));
+    std::string soundSetResRef(soundSetTable->getString(*_soundSetId, "resref"));
     if (!soundSetResRef.empty()) {
         _soundSet = _services.resource.soundSets.get(soundSetResRef);
     }
 }
 
-void Creature::deserializeBodyBag(const resource::Gff &gff) {
-    gff.readByte(_bodyBagId, "BodyBag");
-    if (_bodyBagId == 0xFF) {
-        return;
-    }
-
-    std::shared_ptr<TwoDA> bodyBags(_services.resource.twoDas.get("bodybag"));
-    if (!bodyBags) {
-        return;
-    }
-    _bodyBag.name = _services.resource.strings.getText(bodyBags->getInt(_bodyBagId, "name"));
-    _bodyBag.appearance = bodyBags->getInt(_bodyBagId, "appearance");
-    _bodyBag.corpse = bodyBags->getBool(_bodyBagId, "corpse");
-    return;
-}
-
 void Creature::deserializeAttributes(const resource::Gff &gff) {
+    // Only a player character's record gives its level history.
+    if (_isPC) {
+        _levelStats.clear();
+        for (const auto &level : gff.getList("LvlStatList")) {
+            // Both are saved as byte fields.
+            uint8_t hitDie = 0;
+            uint8_t forcePoints = 0;
+            level->readByte(hitDie, "LvlStatHitDie");
+            level->readByte(forcePoints, "LvlStatForce");
+            _levelStats.push_back({hitDie, forcePoints});
+        }
+    }
     CreatureAttributes &attributes = _attributes;
     {
-        uint8_t value;
+        uint8_t value {0};
         if (gff.readByte(value, "Str")) {
             attributes.setAbilityScore(Ability::Strength, value);
         }
@@ -5904,16 +12537,53 @@ void Creature::deserializeAttributes(const resource::Gff &gff) {
     for (const auto &clazz : gff.getList("ClassList")) {
         deserializeClass(*clazz);
     }
-
-    int skillType = 0;
-    for (const auto &skill : gff.getList("SkillList")) {
-        attributes.setSkillRank(
-            static_cast<SkillType>(skillType++), skill->getUint("Rank"));
+    _spellLikeAbilities.clear();
+    for (const auto &record : gff.getList("SpecAbilityList")) {
+        // The spell is saved as a word field, its readiness and caster level as bytes.
+        uint16_t spell = 0;
+        uint8_t flags = 0;
+        uint8_t casterLevel = 0;
+        record->readWord(spell, "Spell");
+        record->readByte(flags, "SpellFlags");
+        record->readByte(casterLevel, "SpellCasterLevel");
+        _spellLikeAbilities.push_back({spell, flags, casterLevel});
     }
 
+    // Only a feat the feat table defines is held. The feats come before the
+    // skills, whose default ranks count them.
     for (const auto &feat : gff.getList("FeatList")) {
         auto featType = static_cast<FeatType>(feat->getUint("Feat"));
-        _attributes.addFeat(featType);
+        if (_services.game.feats.get(featType)) {
+            _attributes.addFeat(featType);
+        }
+    }
+
+    // A record with a skill list sets the ranks of the eight skills, a skill
+    // the list leaves out to 0; a record without one, as a module's instance
+    // of a template, keeps the ranks it has. Skill points likewise. A saved
+    // rank from 128 up reads as that value less 256: the save writes a
+    // negative rank so. An entry without its rank gives the skill's total rank
+    // on a base of 0, at most 127 either way, and only a skill the skills
+    // table defines takes it.
+    if (gff.has("SkillList")) {
+        static constexpr int kMaxSkillRank = 127;
+        const auto skills = gff.getList("SkillList");
+        for (int index = 0; index < kSkillListSize; ++index) {
+            attributes.setSkillRank(static_cast<SkillType>(index), 0);
+        }
+        const int entries = std::min(kSkillListSize, static_cast<int>(skills.size()));
+        for (int index = 0; index < entries; ++index) {
+            const auto skill = static_cast<SkillType>(index);
+            auto rank = static_cast<uint8_t>(std::clamp(getUnopposedSkillRank(skill), -kMaxSkillRank, kMaxSkillRank));
+            skills[index]->readByte(rank, "Rank");
+            if (_services.game.skills.get(skill)) {
+                attributes.setSkillRank(skill, static_cast<int8_t>(rank));
+            }
+        }
+    }
+    uint16_t skillPoints = 0;
+    if (gff.readWord(skillPoints, "SkillPoints")) {
+        attributes.setUnspentSkillPoints(skillPoints);
     }
 }
 
@@ -5924,37 +12594,31 @@ void Creature::deserializeClass(const resource::Gff &gff) {
         return;
     }
 
-    int16_t level;
+    int16_t level {0};
     if (gff.readShort(level, "ClassLevel")) {
         _attributes.addClassLevels(clazz.get(), level);
     }
 
     for (const auto &spell : gff.getList("KnownList0")) {
         auto spellType = static_cast<SpellType>(spell->getUint("Spell"));
-        // Bit 0x1 of SpellFlags marks the power ready for use. K1 sets it on
-        // every entry; a missing field counts as ready.
-        uint8_t spellFlags = kKnownSpellReady;
-        spell->readByte(spellFlags, "SpellFlags");
-        if ((spellFlags & kKnownSpellReady) == 0) {
-            continue;
+        if (canLearnPower(spellType, clazz->type())) {
+            _attributes.addSpell(spellType, clazz->type());
         }
-        _attributes.addSpell(spellType);
     }
 }
 
 void Creature::deserializePerception(const resource::Gff &gff) {
+    gff.readFloat(_blindSpot, "BlindSpot");
+    // A player character perceives at the player range whatever its record
+    // says. Others perceive at their range row, by default the one their
+    // appearance names; a row outside the table gives no ranges.
+    if (_isPC) {
+        setPerceptionRangeRow(kPlayerPerceptionRangeRow);
+        return;
+    }
     gff.readByte(_perceptionId, "PerceptionRange");
-    if (_perceptionId == 0xFF) {
-        return;
-    }
-
-    std::shared_ptr<TwoDA> ranges(_services.resource.twoDas.get("ranges"));
-    if (!ranges) {
-        return;
-    }
-
-    _perception.sightRange = ranges->getFloat(_perceptionId, "primaryrange");
-    _perception.hearingRange = ranges->getFloat(_perceptionId, "secondaryrange");
+    setPerceptionRangeRow(_perceptionId);
+    _pendingPerceptionRangeByAppearance = _perceptionId == kAppearancePerceptionRange;
 }
 
 std::vector<std::shared_ptr<Object>> Creature::ownedRuntimeObjects() const {
@@ -5973,12 +12637,130 @@ std::vector<std::shared_ptr<Object>> Creature::ownedRuntimeObjects() const {
     return result;
 }
 
+// An equipped item on load takes the slot its entry names when this creature
+// may wear it there, judged against the items loaded before it: a weapon
+// finding both hands of its set empty goes to the main hand, and one finding
+// only the off hand held is refused. A refused item goes to the inventory,
+// and refused body armour is remembered for the party's clothing.
+std::optional<int> Creature::admitLoadedEquipment(
+    const Item &item, uint32_t slotMask,
+    const std::map<int, std::shared_ptr<Item>> &loaded, bool &bodyRefused, bool reportRefusal) {
+    const auto slot = equipmentSlotFromMask(slotMask);
+    if (!slot) {
+        return std::nullopt;
+    }
+    EquipmentCandidateDecision decision;
+    evaluateWithEquipment(loaded, [&]() { decision = evaluateEquipmentCandidate(*this, *slot, &item); });
+    if (decision.valid) {
+        return decision.action == EquipmentCandidateAction::Equip ? decision.actualSlot : *slot;
+    }
+    if (reportRefusal) {
+        if (auto strRef = equipmentRefusalFeedback(decision.reason)) {
+            _game.addFeedbackMessage(*strRef);
+        }
+    }
+    if (*slot == InventorySlots::body) {
+        bodyRefused = true;
+    }
+    return std::nullopt;
+}
+
+void Creature::forceEquipClothing() {
+    if (!_bodyRefusedOnLoad) {
+        return;
+    }
+    _bodyRefusedOnLoad = false;
+    // The party's own clothing is worn first, its whole stack, found wherever
+    // it is and taken from what holds it. Otherwise a new, droppable set.
+    auto self = _game.getObjectById(_id);
+    auto repository = self ? _game.party().sharedInventoryReceiver(self) : nullptr;
+    std::shared_ptr<Item> clothing;
+    if (repository) {
+        if (const auto found = repository->getItemByTag(kDefaultClothingTag)) {
+            const auto holder = _game.getObjectById(found->owner());
+            (holder ? *holder : *repository).removeItemStack(found);
+            clothing = found;
+        }
+    }
+    if (!clothing) {
+        clothing = _game.newItemFromBlueprint(kDefaultClothingTag);
+        if (!clothing) {
+            return;
+        }
+        clothing->setDropable(true);
+    }
+    putInSlot(InventorySlots::body, clothing);
+    // The member has already joined, so the clothing breaks a no-armour forfeit.
+    _game.finishEquip(*this, InventorySlots::body, clothing, false);
+}
+
+// The credits, components and chemicals the creature holds itself; a record
+// never holds the party's. Each is a signed count, held up to kMaxHeldCount as
+// when it is set.
+void Creature::deserializeHeldCounts(const resource::Gff &gff) {
+    auto readHeldCount = [&gff](int &count, std::string_view label) {
+        auto value = static_cast<uint32_t>(count);
+        gff.readDword(value, label);
+        count = std::min(static_cast<int>(value), kMaxHeldCount);
+    };
+    readHeldCount(_gold, "Gold");
+    if (_game.isTSL()) {
+        readHeldCount(_components, "ItemComponent");
+        readHeldCount(_chemicals, "Chemicals");
+    }
+}
+
+void Creature::countLoadedItems(bool partyMember) {
+    std::vector<std::shared_ptr<Item>> counted;
+    for (const auto &item : _items) {
+        if (_game.party().isCountedItem(*item)) {
+            counted.push_back(item);
+        }
+    }
+    if (counted.empty()) {
+        return;
+    }
+    std::vector<std::shared_ptr<Object>> obsolete(counted.begin(), counted.end());
+    std::vector<std::shared_ptr<Item>> kept;
+    ItemAttributes keptAttributes;
+    _game.replaceRuntimeObjectGraph(
+        obsolete,
+        [&]() {
+            for (const auto &item : _items) {
+                if (std::find(counted.begin(), counted.end(), item) != counted.end()) {
+                    continue;
+                }
+                kept.push_back(item);
+                keptAttributes.addItem(item, _services.game);
+            }
+        },
+        [&]() noexcept {
+            for (const auto &item : counted) {
+                item->clearOwner();
+            }
+            _items = std::move(kept);
+            _itemAttributes = std::move(keptAttributes);
+        });
+    for (const auto &item : counted) {
+        if (partyMember) {
+            _game.party().acquireCountedItemAsPlayer(*this, *item);
+        } else {
+            _game.party().acquireCountedItem(*this, *item);
+        }
+    }
+}
+
 void Creature::deserializeOwnedItemsAndEquipment(
     const resource::Gff &gff,
-    const SerializedIdentityContext &identityContext) {
+    const SerializedIdentityContext &identityContext,
+    bool placedTemplate) {
     const bool replaceItems = gff.has("ItemList");
     const bool replaceEquipment = gff.has("Equip_ItemList");
-    if (!replaceItems && !replaceEquipment) return;
+    if (!replaceItems && !replaceEquipment) {
+        return;
+    }
+    const ItemLoadScope loading(*this);
+    bool bodyRefused = false;
 
     if (!identityContext.isSerializedState()) {
         std::vector<std::shared_ptr<Object>> obsolete;
@@ -5998,36 +12780,65 @@ void Creature::deserializeOwnedItemsAndEquipment(
                 : _equipment;
         ItemAttributes replacementAttributes;
         std::deque<EffectInstance> replacementEffects;
+        // An entry is left out when the template it names does not exist. The
+        // template of a creature an area places names its list's template in
+        // each entry and takes only the entry's Dropable flag, unset when absent.
+        auto loadEntry = [&](const Gff &entry, const std::string &templateField) -> std::shared_ptr<Item> {
+            if (placedTemplate) {
+                std::string resRef;
+                if (!entry.readResRef(resRef, templateField) || !_services.resource.gffs.get(resRef, ResType::Uti)) {
+                    return nullptr;
+                }
+                auto item = _game.newItemFromBlueprint(resRef);
+                bool dropable = false;
+                entry.readBool(dropable, "Dropable");
+                item->setDropable(dropable);
+                return item;
+            }
+            if (Item::namesMissingTemplate(entry, _services.resource.gffs)) {
+                return nullptr;
+            }
+            return _game.newOwnedItem(entry, identityContext);
+        };
         _game.replaceRuntimeObjectGraph(
             obsolete,
             [&]() {
-                if (replaceItems) {
-                    for (const auto &itemGff : gff.getList("ItemList")) {
-                        auto item = _game.newOwnedItem(*itemGff, identityContext);
-                        item->setOwner(_id);
-                        appendOwnedItemCandidate(
-                            replacementItems, item, true);
-                    }
-                }
+                // Refused equipment enters the inventory before the carried items
+                // and joins a stack it matches.
                 if (replaceEquipment) {
                     for (const auto &itemGff : gff.getList("Equip_ItemList")) {
-                        auto item = _game.newOwnedItem(*itemGff, identityContext);
-                        int slot = item->isEquippable(InventorySlots::body)
-                                       ? InventorySlots::body
-                                       : InventorySlots::rightWeapon;
-                        // SetItemNonEquippable: a flagged item loads into
-                        // the backpack (K2 behaviour, design note c11_data).
-                        if (!item->isEquippable(getEquipabilitySlot(slot)) ||
-                            item->isNonEquippable() ||
-                            replacementEquipment.count(slot) != 0) {
-                            item->setOwner(_id);
-                            appendOwnedItemCandidate(
-                                replacementItems, item, true);
+                        auto item = loadEntry(*itemGff, "EquippedRes");
+                        if (!item) {
                             continue;
                         }
-                        item->setOwner(_id);
+                        const auto slot = admitLoadedEquipment(*item, itemGff->type(), replacementEquipment, bodyRefused, false);
+                        if (!slot || replacementEquipment.count(*slot) != 0) {
+                            item->setOwner(*this);
+                            _game.recordCarriedOnLoad(appendOwnedItemCandidate(
+                                replacementItems, item));
+                            continue;
+                        }
+                        // Worn first, the item stays possessed by its wearer.
                         item->setEquipped(true);
-                        replacementEquipment.emplace(slot, std::move(item));
+                        item->setOwner(*this);
+                        _game.recordEquippedOnLoad(*slot, item, true);
+                        replacementEquipment.emplace(*slot, std::move(item));
+                    }
+                }
+                if (replaceItems) {
+                    for (const auto &itemGff : gff.getList("ItemList")) {
+                        auto item = loadEntry(*itemGff, "InventoryRes");
+                        if (!item) {
+                            continue;
+                        }
+                        item->setOwner(*this);
+                        // The creature acquires what it carries, but not what
+                        // it counts, which goes as it is counted.
+                        if (!_game.party().isCountedItem(*item)) {
+                            _game.recordCarriedOnLoad(item);
+                        }
+                        // Carried items keep their own stacks.
+                        placeItem(replacementItems, std::move(item));
                     }
                 }
                 for (const auto &item : replacementItems) {
@@ -6039,6 +12850,7 @@ void Creature::deserializeOwnedItemsAndEquipment(
                 }
             },
             [&]() noexcept {
+                _bodyRefusedOnLoad = bodyRefused;
                 _items = std::move(replacementItems);
                 _equipment = std::move(replacementEquipment);
                 _itemAttributes = std::move(replacementAttributes);
@@ -6046,6 +12858,15 @@ void Creature::deserializeOwnedItemsAndEquipment(
                     replaceEffectState(std::move(replacementEffects));
                 }
             });
+        // Body armour read with the creature is put on like any other, and the
+        // body look starts from what the creature wears.
+        if (replaceEquipment) {
+            _shownTextureVariation = kFirstTextureVariation;
+        }
+        if (auto armour = replaceEquipment ? getEquippedItem(InventorySlots::body) : nullptr) {
+            noteBodyLook(InventorySlots::body, *armour);
+            updateArmourAppearance(armour);
+        }
         return;
     }
 
@@ -6069,19 +12890,8 @@ void Creature::deserializeOwnedItemsAndEquipment(
     _game.replaceRuntimeObjectGraph(
         obsolete,
         [&]() {
-            if (replaceItems) {
-                for (const auto &itemGff : gff.getList("ItemList")) {
-                    auto item = _game.newOwnedItem(*itemGff, identityContext);
-                    item->captureSaveRecord(
-                        *itemGff,
-                        identityContext,
-                        {SaveRecordOriginKind::ContainedItem, std::to_string(_id)});
-                    item->setOwner(_id);
-                    appendOwnedItemCandidate(
-                        replacementItems, item, true);
-                }
-            }
-
+            // Refused equipment enters the inventory before the carried items
+            // and joins a stack it matches.
             if (replaceEquipment) {
                 for (const auto &itemGff : gff.getList("Equip_ItemList")) {
                     auto item = _game.newOwnedItem(*itemGff, identityContext);
@@ -6090,30 +12900,12 @@ void Creature::deserializeOwnedItemsAndEquipment(
                         identityContext,
                         {SaveRecordOriginKind::EquippedItem, std::to_string(_id)});
 
-                    std::optional<int> slot;
-                    uint32_t slotMask = itemGff->type();
-                    if (slotMask != 0 && (slotMask & (slotMask - 1)) == 0) {
-                        int value = 0;
-                        while ((slotMask >>= 1) != 0) {
-                            ++value;
-                        }
-                        if (item->isEquippable(getEquipabilitySlot(value))) {
-                            slot = value;
-                        }
-                    }
-                    if (!slot && item->isEquippable(InventorySlots::body)) {
-                        slot = InventorySlots::body;
-                    } else if (!slot &&
-                               item->isEquippable(InventorySlots::rightWeapon)) {
-                        slot = InventorySlots::rightWeapon;
-                    }
-
+                    // A saved player character is told why it may no longer wear an item.
+                    const auto slot = admitLoadedEquipment(*item, itemGff->type(), replacementEquipment, bodyRefused, _isPC);
                     if (!slot) {
-                        item->setOwner(_id);
+                        item->restoreOwner(*this);
                         appendOwnedItemCandidate(
-                            replacementItems, item, true);
-                        warn(str(boost::format("item is not equippable: %s") %
-                                 replacementItems.back()->tag()));
+                            replacementItems, item);
                         continue;
                     }
                     if (replacementEquipment.count(*slot) != 0) {
@@ -6121,9 +12913,25 @@ void Creature::deserializeOwnedItemsAndEquipment(
                             "Multiple saved items occupy equipment slot " +
                             std::to_string(*slot));
                     }
-                    item->setOwner(_id);
+                    // Worn first, the item stays possessed by its wearer.
                     item->setEquipped(true);
+                    item->restoreOwner(*this);
+                    _game.recordEquippedOnLoad(*slot, item);
                     replacementEquipment.emplace(*slot, std::move(item));
+                }
+            }
+
+            // Carried items keep their own stacks.
+            if (replaceItems) {
+                for (const auto &itemGff : gff.getList("ItemList")) {
+                    auto item = _game.newOwnedItem(*itemGff, identityContext);
+                    item->captureSaveRecord(
+                        *itemGff,
+                        identityContext,
+                        {SaveRecordOriginKind::ContainedItem, std::to_string(_id)});
+                    item->restoreOwner(*this);
+                    // Carried items keep their own stacks.
+                    placeItem(replacementItems, std::move(item));
                 }
             }
             for (const auto &item : replacementItems) {
@@ -6135,18 +12943,19 @@ void Creature::deserializeOwnedItemsAndEquipment(
             }
         },
         [&]() noexcept {
+            _bodyRefusedOnLoad = bodyRefused;
             if (replaceEquipment) {
                 for (auto &[_, item] : _equipment) {
                     if (item) {
                         item->setEquipped(false);
-                        item->setOwner(0);
+                        item->clearOwner();
                     }
                 }
             }
             if (replaceItems) {
                 for (auto &item : _items) {
                     if (item) {
-                        item->setOwner(0);
+                        item->clearOwner();
                     }
                 }
             }
@@ -6162,83 +12971,2137 @@ void Creature::deserializeOwnedItemsAndEquipment(
     if (_appearance != previousAppearance) {
         loadAppearanceProperties();
     }
+    // Body armour read with the creature is put on like any other, and the
+    // body look starts from what the creature wears.
+    if (replaceEquipment) {
+        _shownTextureVariation = kFirstTextureVariation;
+    }
+    if (auto armour = replaceEquipment ? getEquippedItem(InventorySlots::body) : nullptr) {
+        noteBodyLook(InventorySlots::body, *armour);
+        updateArmourAppearance(armour);
+    }
 }
 
-// Stealth Mode (design note stealth)
+bool Creature::isPartyMember() const {
+    return _game.party().isMember(*this);
+}
 
-bool Creature::hasStealthUnitEquipped() const {
-    auto baseItems = _services.resource.twoDas.get("baseitems");
-    for (int slot : {InventorySlots::belt, InventorySlots::cArmour}) {
-        auto item = getEquippedItem(slot);
-        if (!item) {
+void Creature::applyDamageEffect(
+    int amount,
+    int dealt,
+    const std::shared_ptr<Object> &damager,
+    std::optional<DamageReaction> reaction) {
+
+    if (_dead) {
+        return;
+    }
+
+    if (amount == 0) {
+        // Damage the difficulty weighs down to nothing still shows its number.
+        if (dealt > 0) {
+            _game.floatingText().addDamage(*this, dealt, 0, damager ? damager->id() : script::kObjectInvalid);
+        }
+        if (reaction) {
+            _game.combat().reactToDamage(*this, damager, *reaction);
+        }
+        runDamagedScript();
+        return;
+    }
+
+    applyHitPointDamage(amount, dealt, damager, reaction);
+}
+
+int Creature::selectMeleeAttackVariant(bool cinematic) {
+    int variant;
+    if (cinematic) {
+        do {
+            variant = randomInt(0, 4);
+        } while (variant == _lastMeleeAttackVariant);
+    } else {
+        variant = randomInt(0, 1);
+    }
+
+    _lastMeleeAttackVariant = variant;
+    return variant + 1;
+}
+
+int Creature::getDefense(std::optional<std::reference_wrapper<const Creature>> attacker, int damageFlags) const {
+    return getDefenseBreakdown(attacker, damageFlags).total;
+}
+
+DamagePower Creature::calculateDamagePower(
+    std::optional<std::reference_wrapper<const Creature>> target,
+    const std::shared_ptr<Item> &weapon,
+    bool offHand,
+    std::optional<AttackBonus> handType) const {
+
+    int effectBonus = getAttackBonusBreakdown(
+                          target,
+                          weapon,
+                          offHand,
+                          handType)
+                          .effectBonus;
+    // The power is the low byte of the bonus, so a net penalty becomes a
+    // power above every reduction's.
+    return static_cast<DamagePower>(static_cast<uint8_t>(effectBonus));
+}
+
+void Creature::getDamageResistanceFeatBonuses(
+    int damage,
+    DamageResolution &resolution) const {
+
+    int percentageRank = 0;
+    if (_game.k2Rules()) {
+        percentageRank = std::max(
+            getHighestOwnedFeatRank(*this, FeatType::IgnorePain1, 3),
+            getHighestOwnedFeatRank(*this, FeatType::InnerStrength1, 3));
+    }
+    auto reduction = getResistanceFeatReduction(_game.isTSL(), damage, percentageRank,
+                                                hasEffectiveFeat(FeatType::ImprovedToughness),
+                                                hasEffectiveFeat(FeatType::WookieEndurance),
+                                                _game.isTSL() && hasEffectiveFeat(FeatType::ImprovedWookieEndurance),
+                                                _game.isTSL() && hasEffectiveFeat(FeatType::MasterWookieEndurance));
+    if (_game.k2ContentInK1()) {
+        // K1 keeps its flat Improved Toughness and Wookiee Endurance; the K2
+        // feats past K1's rows (Ignore Pain / Inner Strength, Wookiee
+        // Toughness II-III) take off what K2 takes, as K2 orders it.
+        reduction = getK1ResistanceWithK2Feats(damage, percentageRank,
+                                               hasEffectiveFeat(FeatType::ImprovedToughness),
+                                               hasEffectiveFeat(FeatType::WookieEndurance),
+                                               hasEffectiveFeat(FeatType::ImprovedWookieEndurance),
+                                               hasEffectiveFeat(FeatType::MasterWookieEndurance));
+    }
+    resolution.percentageResistanceBonus = reduction.percentage;
+    resolution.improvedToughnessBonus = reduction.improvedToughness;
+    resolution.wookieeEnduranceBonus = reduction.endurance;
+}
+
+float Creature::movementRate(bool applyMobility) const {
+    // Mobility is a K2 feat row: K2's rule wherever K2's rules govern K2 content.
+    return getMovementRateFactor(_movementRate, _game.k2Rules(), applyMobility,
+                                 _game.k2Rules() && applyMobility && hasEffectiveFeat(FeatType::Mobility));
+}
+
+// A walk slowed to a crawl is no walk at all. A creature sneaking where the
+// player's side knows of it walks at its appearance's own pace, whatever
+// hastens or slows it.
+float Creature::walkSpeed() const {
+    const float speed = _walkSpeed * movementRate(true);
+    if (speed <= kMinimumWalkSpeed) {
+        return 0.0f;
+    }
+    if (movesStealthily() && isPresent()) {
+        return _stealthWalkSpeed;
+    }
+    return speed;
+}
+
+// However slowed, a run covers at least a metre a second.
+float Creature::runSpeed() const {
+    return std::max(kMinimumRunSpeed, _runSpeed * movementRate(true));
+}
+
+bool Creature::isDriven() const {
+    const auto action = getCurrentAction();
+    return action && isa<DriveAction>(action);
+}
+
+float Creature::driveSpeed() const {
+    return isDriven() ? cast<DriveAction>(getCurrentAction())->speed(*this) : 0.0f;
+}
+
+int Creature::maxForcePoints() const {
+    const bool tsl = _game.isTSL();
+    if (racialType() == RacialType::Droid) {
+        return 0;
+    }
+    bool jedi = false;
+    bool mastery = false;
+    ClassType lastClass = ClassType::Invalid;
+    for (const auto &[clazz, classLevel] : _attributes.classLevels()) {
+        lastClass = clazz->type();
+        jedi |= isForceUsingClass(lastClass, tsl);
+        mastery |= lastClass == ClassType::JediConsular ||
+                   (tsl && (lastClass == ClassType::JediMaster || lastClass == ClassType::SithLord));
+    }
+    const int level = _attributes.getAggregateLevel();
+    int bonuses = hasEffectiveFeat(FeatType::ForceSensitive) ? 40 : 0;
+    if (tsl) {
+        bonuses += _bonusForcePoints;
+    }
+    if (mastery && hasEffect(EffectType::PureEvilPowers)) {
+        bonuses += 50;
+    }
+    // A creature without Force points reads no ability modifier.
+    const auto wisdom = [this]() { return getEffectiveAbilityModifier(Ability::Wisdom); };
+    const auto charisma = [this]() { return getEffectiveAbilityModifier(Ability::Charisma); };
+    if (levelsAsPlayerCharacter()) {
+        // The player character's level history counts when its last class
+        // uses the Force, whatever its earlier classes.
+        if (!isForceUsingClass(lastClass, tsl)) {
+            return 0;
+        }
+        const int modifier = wisdom() + (tsl ? 0 : charisma());
+        int total = bonuses;
+        for (int i = 0; i < level; ++i) {
+            // A level without a recorded entry grants no Force points.
+            const int gain = static_cast<size_t>(i) < _levelStats.size() ? _levelStats[i].forcePoints : 0;
+            if (gain != 0) {
+                total += std::max(1, gain + modifier);
+            }
+        }
+        // In TSL a negative total gives no Force points; KotOR keeps it.
+        if (tsl && total < 0) {
+            return 0;
+        }
+        return total;
+    }
+    if (!jedi) {
+        return 0;
+    }
+    return forcePointMaximum(_forcePoints, level, wisdom(), tsl ? 0 : charisma(), tsl, bonuses);
+}
+
+void Creature::setBonusForcePoints(int amount) {
+    if (_game.isTSL()) {
+        _bonusForcePoints = amount;
+    }
+}
+
+// A party member's cost follows its alignment and, in TSL, its Charisma; the
+// power menus count those terms for everyone.
+ForcePointCostTerms Creature::spellForcePointCostTerms(const Spell &spell, bool partyModifiers) const {
+    ForcePointCostTerms terms;
+    terms.base = spell.forcePointCost;
+    if (partyModifiers && (spell.alignment == 'G' || spell.alignment == 'E')) {
+        terms.alignmentMultiplier = _services.game.combatTables.forceCostMultiplier(
+            std::clamp(_goodEvil / 10, 0, 10), spell.alignment == 'G');
+        // K2 merge (ours): a neutral-band player character pays no
+        // opposite-alignment surcharge (k2_content_in_k1).
+        if (_isPC && terms.alignmentMultiplier > 1.0f && _game.k2ContentInK1() &&
+            prestige::waivesOppositeAlignmentSurcharge(true, _goodEvil)) {
+            terms.alignmentMultiplier = 1.0f;
+        }
+    }
+    terms.tsl = _game.isTSL();
+    terms.charismaModifier = partyModifiers ? getEffectiveAbilityModifier(Ability::Charisma) : 0;
+    terms.alignment = _goodEvil;
+    terms.roomRating = terms.tsl ? _game.module()->area()->getRoomForceRating(position()) : 0;
+    terms.form = _currentForm;
+    // K2 merge: Potency and Mastery raise costs in K1 too (k2_content_in_k1).
+    terms.formRaisesCost = terms.tsl || _game.k2ContentInK1();
+    return terms;
+}
+
+int Creature::adjustedSpellForcePointCost(const Spell &spell, bool partyModifiers) const {
+    return adjustedForcePointCost(spellForcePointCostTerms(spell, partyModifiers));
+}
+
+PowerMenuStatus Creature::powerMenuStatus(const Spell &spell, std::optional<std::reference_wrapper<const Object>> target) const {
+    // The power menu only reports a power's status; it neither admits nor
+    // pays for a cast. Menus count the party cost modifiers for every subject.
+    PowerMenuStatus status;
+    // A power offered against a mine reads Force points alone, counts a
+    // missing Force Body as its first level, and skips the range and
+    // equipment checks.
+    const bool mine = target && target->get().type() == ObjectType::Trigger;
+    const auto costTerms = spellForcePointCostTerms(spell, true);
+    const int cost = adjustedForcePointCost(costTerms);
+    const int pool = _bodyFuel && !mine ? currentHitPoints() : currentForce();
+    const int forceBody = mine ? std::max(0, forceBodyLevel()) : forceBodyLevel();
+    if (_game.isTSL() && forceBody != -1) {
+        const int percentage = static_cast<uint32_t>(forceBody) < 3
+                                   ? 50 - 10 * forceBody
+                                   : 0;
+        const int lifeShare = cost * percentage / 100;
+        if (static_cast<uint32_t>(cost - lifeShare) > static_cast<uint32_t>(pool)) {
+            status.disallow(PowerUnavailableReason::InsufficientForce);
+        } else if (currentHitPoints() - lifeShare <= 0) {
+            status.disallow(PowerUnavailableReason::InsufficientVitality);
+        }
+    } else if (static_cast<uint32_t>(cost) > static_cast<uint32_t>(pool)) {
+        status.disallow(PowerUnavailableReason::InsufficientForce);
+    }
+    if (mine) {
+        return status;
+    }
+
+    // Personal menus use a small positive squared distance. Target menus use
+    // 3-D center distance, without casting's personal-space extension or maximum-range rule.
+    float distanceSquared = 0.0001f;
+    if (target) {
+        const auto difference = target->get().position() - position();
+        distanceSquared = glm::dot(difference, difference);
+    }
+    // A power whose range tag names no range takes the minimum that working
+    // out its cost leaves behind.
+    const auto minimumRange = spell.minimumRange ? spell.minimumRange : unrangedPowerMinimumRange(costTerms);
+    if (minimumRange && *minimumRange * *minimumRange >= distanceSquared) {
+        status.disallow(PowerUnavailableReason::MinimumRange);
+    }
+
+    const uint32_t itemMask = forceItemMask();
+    if (spell.isForbiddenByEquipment(itemMask)) {
+        status.disallow(PowerUnavailableReason::ForbiddenEquipment);
+    } else if (status.available() && !spell.hasRequiredEquipment(itemMask)) {
+        status.disallow(PowerUnavailableReason::RequiredEquipment);
+    }
+    return status;
+}
+
+// An equipped item's power is ready while its use property has a use left
+// (unlimited uses always count), and is refused by the equipment masks as a
+// Force power is; the last refusal names the reason.
+static PowerMenuStatus equipmentPowerStatus(const Creature &creature, const Item &item, const Spell &spell) {
+    PowerMenuStatus status;
+    if (const auto property = item.firstUseProperty()) {
+        const int uses = item.properties()[*property].costValue;
+        if (uses != Item::kNoChargesPerUse && uses != Item::kUnlimitedUse && !item.hasSpellUse(*property)) {
+            status.disallow(PowerUnavailableReason::InsufficientForce);
+        }
+    }
+    const uint32_t itemMask = creature.forceItemMask();
+    if (spell.isForbiddenByEquipment(itemMask)) {
+        status.disallow(PowerUnavailableReason::ForbiddenEquipment);
+    }
+    if (!spell.hasRequiredEquipment(itemMask)) {
+        status.disallow(PowerUnavailableReason::RequiredEquipment);
+    }
+    return status;
+}
+
+// The powers a menu walks: each class's known powers, class by class in the
+// creature's class order, in the order that class learned them.
+static std::vector<SpellType> knownSpellsInClassOrder(const CreatureAttributes &attributes) {
+    std::vector<SpellType> result;
+    for (const auto &[clazz, level] : attributes.classLevels()) {
+        const auto &known = attributes.spellsForClass(clazz->type());
+        result.insert(result.end(), known.begin(), known.end());
+    }
+    return result;
+}
+
+static constexpr const char *kCurrentImplantGlobal = "CANDEROUS_CUR_IMPLANT";
+static constexpr const char *kPreviousImplantGlobal = "CANDEROUS_P_IMPLANT";
+static constexpr auto kImplantSwitchingFeat = FeatType::ImplantSwitching;
+
+// The kinds of target a hostile power menu names, which a power's exclusion
+// bits refuse.
+static constexpr uint32_t kHumanTargetKind = 1;
+static constexpr uint32_t kDroidTargetKind = 2;
+static constexpr uint32_t kNonCreatureTargetKind = 4;
+
+// The forms, which have a menu of their own.
+static bool isFormSpell(int id) {
+    return id >= static_cast<int>(SpellType::FormSaberIShiiCho) && id <= static_cast<int>(SpellType::FormForceIVMastery);
+}
+
+int Creature::implantMode() const {
+    return _game.getGlobalNumber(kCurrentImplantGlobal);
+}
+
+void Creature::switchImplantMode(int mode) {
+    _game.setGlobalNumber(kPreviousImplantGlobal, _game.getGlobalNumber(kCurrentImplantGlobal));
+    _game.setGlobalNumber(kCurrentImplantGlobal, mode);
+    _game.scriptRunner().run("a_swapimplant", _id);
+}
+
+std::vector<ContextAction> Creature::powerMenuActions(std::optional<std::reference_wrapper<const Object>> target, bool hostileMenu) const {
+    std::vector<ContextAction> actions;
+    // No Force power is offered while the area restricts the player; a hostile
+    // menu then offers nothing at all.
+    const bool restricted = _game.module()->area()->playerRestrictMode();
+    if (restricted && hostileMenu) {
+        return actions;
+    }
+    const bool tsl = _game.isTSL();
+    // TSL: the personal menu first offers the implant modes of the
+    // implant-switching feat. An implant mode outside 1-4 becomes 1.
+    if (tsl && !hostileMenu && _attributes.hasFeat(kImplantSwitchingFeat)) {
+        const int mode = implantMode();
+        if (mode < 1 || mode > 4) {
+            _game.setGlobalNumber(kCurrentImplantGlobal, 1);
+        }
+        for (const auto &implant : kImplantModes) {
+            actions.emplace_back(implant);
+        }
+    }
+    // A hostile menu names its target's kind.
+    uint32_t targetKind = 0;
+    bool beast = false;
+    const auto targetCreature = target ? asCreature(target->get()) : std::nullopt;
+    if (hostileMenu && target) {
+        if (!targetCreature) {
+            targetKind = kNonCreatureTargetKind;
+        } else if (targetCreature->get().racialType() == RacialType::Droid) {
+            targetKind = kDroidTargetKind;
+        } else if (targetCreature->get().racialType() == RacialType::Human) {
+            targetKind = kHumanTargetKind;
+            beast = targetCreature->get().subrace() == Subrace::Beast;
+        }
+    }
+    const auto global = [&](const char *name) { return _game.getGlobalNumber(name); };
+    // TSL: against a droid, the droid-confusing power the leader's feats grant
+    // comes first and is always ready. The feats have no name in the feat list yet.
+    if (tsl && targetKind == kDroidTargetKind) {
+        std::shared_ptr<Spell> power;
+        FeatType grantingFeat = FeatType::Invalid;
+        if (_attributes.hasFeat(FeatType::DroidConfusion) && global("000_Droid_Conf_Active") == 0) {
+            power = _services.game.spells.get(SpellType::DroidConfusion);
+            grantingFeat = FeatType::DroidConfusion;
+        } else if (_attributes.hasFeat(FeatType::DroidTrick)) {
+            power = _services.game.spells.get(SpellType::DroidTrick);
+            grantingFeat = FeatType::DroidTrick;
+        }
+        if (power) {
+            actions.emplace_back(power);
+            actions.back().feat = grantingFeat;
+        }
+    }
+    // TSL: the personal menu then offers the Wookiee Rage of the highest rank
+    // held, always ready.
+    if (tsl && !hostileMenu) {
+        static constexpr std::array<std::pair<FeatType, SpellType>, 3> kWookieeRage {{
+            {FeatType::WookieeRageIII, SpellType::WookieeRageIII},
+            {FeatType::WookieeRageII, SpellType::WookieeRageII},
+            {FeatType::WookieeRageI, SpellType::WookieeRageI},
+        }};
+        for (const auto &[feat, spell] : kWookieeRage) {
+            if (!_attributes.hasFeat(feat)) {
+                continue;
+            }
+            actions.emplace_back(_services.game.spells.get(spell));
+            actions.back().feat = feat;
+            break;
+        }
+    }
+    if (restricted) {
+        return actions;
+    }
+    // A droid's hostile menu offers the powers of its equipped items instead of
+    // Force powers: each item whose first use property casts a spell the
+    // target's kind does not exclude, in slot order, without merging tiers.
+    if (hostileMenu && racialType() == RacialType::Droid) {
+        static constexpr int kEquipmentPowerSlots = 15;
+        std::vector<SpellType> candidates;
+        std::vector<std::shared_ptr<Item>> sources;
+        for (const auto &[slot, item] : _equipment) {
+            if (slot >= kEquipmentPowerSlots || !item) {
+                continue;
+            }
+            const auto property = item->firstUseProperty();
+            if (!property) {
+                continue;
+            }
+            const auto &entry = item->properties()[*property];
+            if (entry.type() != ItemProperty::ActivateItem) {
+                continue;
+            }
+            candidates.push_back(static_cast<SpellType>(entry.subtype));
+            sources.push_back(item);
+        }
+        const auto admitted = [&](const Spell &spell) { return (spell.exclusion & targetKind) == 0; };
+        for (const auto &spell : _services.game.spells.getActionSpells(candidates, true, admitted, false)) {
+            // The entry belongs to the first item granting the power.
+            const auto source = sources[std::find(candidates.begin(), candidates.end(), spell->type) - candidates.begin()];
+            actions.emplace_back(source, spell);
+            actions.back().equipmentPower = true;
+            actions.back().availability = equipmentPowerStatus(*this, *source, *spell);
+        }
+        return actions;
+    }
+    const auto offered = [&](const Spell &spell) {
+        if (!tsl) {
+            return (spell.exclusion & targetKind) == 0;
+        }
+        const SpellType type = spell.type;
+        const int id = static_cast<int>(type);
+        if (isFormSpell(id)) {
+            return false;
+        }
+        // The mind powers come as beast powers against a beast and as the
+        // others against anything else.
+        if ((type == SpellType::MindTrick || type == SpellType::Confusion) && beast) {
+            return false;
+        }
+        if ((type == SpellType::BeastTrick || type == SpellType::BeastConfusion) && !beast) {
+            return false;
+        }
+        if ((spell.exclusion & targetKind) != 0) {
+            return false;
+        }
+        // A confusion already at work is not offered again.
+        if (type == SpellType::Confusion && global("000_Human_Conf_Active") > 0) {
+            return false;
+        }
+        if (type == SpellType::DroidConfusion && global("000_Droid_Conf_Active") > 0) {
+            return false;
+        }
+        if (type == SpellType::BeastConfusion && global("000_Beast_Conf_Active") > 0) {
+            return false;
+        }
+        // Crush Opposition answers the dark side, Inspire Followers the light.
+        if (id >= static_cast<int>(SpellType::CrushOppositionI) && id <= static_cast<int>(SpellType::CrushOppositionVI) &&
+            alignment() != Alignment::DarkSide)
+            return false;
+        if (id >= static_cast<int>(SpellType::InspireFollowersI) && id <= static_cast<int>(SpellType::InspireFollowersVI) &&
+            alignment() != Alignment::LightSide)
+            return false;
+        return true;
+    };
+    for (const auto &spell : _services.game.spells.getActionSpells(knownSpellsInClassOrder(_attributes),
+                                                                   hostileMenu, offered, tsl)) {
+        actions.emplace_back(spell);
+        actions.back().availability = powerMenuStatus(*spell, target);
+    }
+    return actions;
+}
+
+std::vector<ContextAction> Creature::formMenuActions() const {
+    std::vector<ContextAction> actions;
+    if (_game.module()->area()->playerRestrictMode()) {
+        return actions;
+    }
+    const auto isForm = [](const Spell &spell) {
+        return isFormSpell(static_cast<int>(spell.type));
+    };
+    for (const auto &spell : _services.game.spells.getActionSpells(knownSpellsInClassOrder(_attributes),
+                                                                   false, isForm, true)) {
+        actions.emplace_back(spell);
+        actions.back().form = true;
+    }
+    return actions;
+}
+
+std::vector<ContextAction> Creature::behaviorMenuActions() {
+    std::vector<ContextAction> actions;
+    switch (_aiStyle) {
+    case NPCAIStyle::PartyAggro:
+    case NPCAIStyle::PartyRanged:
+    case NPCAIStyle::PartyStationary:
+    case NPCAIStyle::PartySupport:
+        break;
+    default:
+        _aiStyle = NPCAIStyle::PartyAggro;
+        break;
+    }
+    // Every behaviour row but the defensive one is offered. The support row
+    // (the fifth) is Jedi support for a creature whose last class is a Jedi
+    // class, and grenadier support under another name for anyone else.
+    static constexpr int kSupportRow = 4;
+    static constexpr uint32_t kGrenadierSupportName = 126053;
+    const bool jedi = isForceUsingClass(_attributes.getEffectiveClass(), true);
+    const auto &scripts = _game.party().aiScripts();
+    for (int row = 0; row < static_cast<int>(scripts.size()); ++row) {
+        int nameStrRef = scripts[row].nameStrRef;
+        const auto style = static_cast<NPCAIStyle>(scripts[row].state);
+        if (style == NPCAIStyle::PartyDefense) {
             continue;
         }
-        int row = item->baseItemType();
-        std::string label = baseItems ? baseItems->getString(row, "label") : std::string();
-        int itemType = baseItems ? baseItems->getInt(row, "itemtype", -1) : -1;
-        if (stealth::isStealthUnitBaseItem(label, itemType)) {
+        if (row == kSupportRow && !jedi) {
+            nameStrRef = kGrenadierSupportName;
+        }
+        BehaviorEntry entry {style, static_cast<uint32_t>(nameStrRef), ""};
+        switch (style) {
+        case NPCAIStyle::PartyAggro:
+            entry.icon = "ib_aggressive";
+            break;
+        case NPCAIStyle::PartyRanged:
+            entry.icon = "ib_ranged";
+            break;
+        case NPCAIStyle::PartyStationary:
+            entry.icon = "ib_stationary";
+            break;
+        case NPCAIStyle::PartySupport:
+            entry.icon = jedi ? "ib_jedisupport" : "ib_grenadier";
+            break;
+        default:
+            break;
+        }
+        actions.emplace_back(std::move(entry));
+    }
+    return actions;
+}
+
+int Creature::spellCastingClass() const {
+    // Only the first two class positions cast from the power menu.
+    static constexpr size_t kMenuCastingClassCount = 2;
+    const auto &classes = _attributes.classLevels();
+    for (size_t index = 0; index < classes.size() && index < kMenuCastingClassCount; ++index) {
+        if (isForceUsingClass(classes[index].first->type(), _game.k2Rules())) {
+            return static_cast<int>(index);
+        }
+    }
+    return kUnselectedCastingClass;
+}
+
+int Creature::spellLikeAbilityCasterLevel(int spellId) const {
+    for (const auto &ability : _spellLikeAbilities)
+        if (ability.spell == spellId) {
+            return ability.casterLevel;
+        }
+    return kUnspecifiedCasterLevel;
+}
+
+int Creature::adjustedClassLevel(int classIndex) const {
+    // A class position the creature does not have, as a script may ask, has no level.
+    const auto &classes = _attributes.classLevels();
+    if (classIndex < 0 || static_cast<size_t>(classIndex) >= classes.size()) {
+        return 0;
+    }
+    int drained = 0;
+    for (const auto &effect : effects())
+        if (effect.serializedType == SavedEffectTypes::negativeLevel && effect.integerParameter(1, -1) == classIndex) {
+            drained += effect.integerParameter(0);
+        }
+    return std::max(0, classes[classIndex].second - drained);
+}
+
+int Creature::spellCasterLevel(const Spell &spell, bool itemOrCheat) const {
+    if (!itemOrCheat) {
+        const auto &classes = _attributes.classLevels();
+        for (size_t index = 0; index < classes.size(); ++index) {
+            const auto &[clazz, level] = classes[index];
+            if (!isForceUsingClass(clazz->type(), _game.k2Rules())) {
+                continue;
+            }
+            const auto required = spell.getClassLevelRequirement(clazz->type());
+            if (level > 0 && required && *required >= 0 && *required != 0xff) {
+                return adjustedClassLevel(static_cast<int>(index));
+            }
+        }
+        return -1;
+    }
+    return spell.innateCasterLevel();
+}
+
+bool Creature::readySpellLikeAbility(SpellType spell, int &casterLevel) const {
+    for (const auto &ability : _spellLikeAbilities) {
+        if (ability.spell == static_cast<int>(spell) && ability.flags == 1) {
+            casterLevel = ability.casterLevel;
             return true;
         }
     }
     return false;
 }
 
-bool Creature::stealthWalkOnly() const {
-    if (!_stealthMode) {
+uint32_t Creature::forceItemMask() const {
+    uint32_t mask = 0;
+    for (const auto &[slot, item] : _equipment) {
+        if (item) {
+            mask |= item->forceItemMask();
+        }
+    }
+    return mask;
+}
+
+void Creature::consumeSpellLikeAbility(SpellType spell, int casterLevel) {
+    // Readiness belongs to the selected spell/level entry, not the first
+    // occurrence of the spell or the level returned by a later query.
+    for (auto &ability : _spellLikeAbilities) {
+        if (ability.spell != static_cast<int>(spell) ||
+            ability.flags == 0 || ability.casterLevel != casterLevel)
+            continue;
+        ability.flags = 0;
+        return;
+    }
+}
+
+int Creature::forceBodyLevel() const {
+    if (_game.isTSL()) {
+        for (const auto &effect : effects())
+            if (effect.serializedType == SavedEffectTypes::forceBody) {
+                return effect.integerParameter(0, -1);
+            }
+    }
+    return -1;
+}
+
+ForcePointCharge Creature::spellForcePointCharge(const Spell &spell) const {
+    return forcePointCharge(adjustedSpellForcePointCost(spell, isPartyMember()), forceBodyLevel());
+}
+
+bool Creature::canPaySpellForcePointCost(const Spell &spell) const {
+    return canPayForcePointCharge(spellForcePointCharge(spell),
+                                  _currentForce + _temporaryForcePoints, _currentHitPoints + _temporaryHitPoints);
+}
+
+int Creature::recordedSpellForcePointCost(const Spell &spell) const {
+    return spellForcePointCharge(spell).spentForce;
+}
+
+void Creature::paySpellForcePointCost(const Spell &spell) {
+    ForcePointPools pools {_currentForce, _temporaryForcePoints, _currentHitPoints, _temporaryHitPoints};
+    payForcePointCharge(pools, spellForcePointCharge(spell));
+    const int spentTemporaryHitPoints = _temporaryHitPoints - pools.temporaryHitPoints;
+    _currentForce = pools.force;
+    _temporaryForcePoints = pools.temporaryForce;
+    _currentHitPoints = pools.hitPoints;
+    consumeTemporaryHitPoints(spentTemporaryHitPoints);
+}
+
+void Creature::damageForcePoints(int amount) {
+    _currentForce = damagedForcePointPool(_currentForce, _temporaryForcePoints, amount);
+}
+
+void Creature::addCurrentForcePoints(int amount) {
+    _currentForce += amount;
+}
+
+void Creature::healForcePoints(int amount) {
+    _currentForce = healedForcePointPool(_currentForce, _temporaryForcePoints, amount, maxForcePoints());
+    if (_game.isTSL()) {
+        addForceHealingFeedback(_game, *this, amount);
+    }
+}
+
+void Creature::regenerateForcePoints(int amount) {
+    // Force points restored by a Heal effect count the temporary points toward
+    // the maximum, are written to the ordinary points, and always report the
+    // gain, unlike healForcePoints.
+    const int current = _currentForce + _temporaryForcePoints;
+    const int maximum = maxForcePoints();
+    int result = current + amount;
+    if (result > maximum) {
+        amount = maximum - current;
+        result = maximum;
+    }
+    _currentForce = result;
+    addForceHealingFeedback(_game, *this, amount);
+}
+
+void Creature::addTemporaryHitPoints(int amount, bool restoring) {
+    if (!restoring || !_temporaryHitPointsRestored) {
+        _temporaryHitPoints += amount;
+    }
+}
+
+bool Creature::difficultyKeepsAtOneHitPoint() const {
+    return _isPC && _services.game.difficultyOptions.keepsPlayerCharacterAtOneHitPoint();
+}
+
+int Creature::consumeTemporaryHitPoints(int amount) {
+    amount = std::max(0, amount);
+    const int remainder = consumeTemporaryResource(_temporaryHitPoints, amount);
+    int spent = amount - remainder;
+    std::vector<EffectId> depleted;
+    // Commit every grant debit before removing packages: removal can execute
+    // callbacks, remove siblings, or add effects and invalidate collection refs.
+    for (auto &effect : _effects) {
+        if (spent == 0) {
+            break;
+        }
+        if (effect.type() != EffectType::TemporaryHitpoints ||
+            std::find(_removingEffectApplications.begin(), _removingEffectApplications.end(),
+                      effect.applicationOrder) != _removingEffectApplications.end())
+            continue;
+        const int remaining = std::max(0, effect.integerParameter(0));
+        const int debit = std::min(spent, remaining);
+        if (debit == 0) {
+            continue;
+        }
+        effect.setIntegerParameter(0, remaining - debit);
+        spent -= debit;
+        if (remaining == debit && std::find(depleted.begin(), depleted.end(), effect.id) == depleted.end()) {
+            depleted.push_back(effect.id);
+        }
+    }
+    for (const auto id : depleted) {
+        removeEffectsById(id);
+    }
+    return remainder;
+}
+
+void Creature::removeTemporaryHitPoints(int amount) {
+    const bool wasAlive = !_dead && currentHitPoints() > 0;
+    // The pool does not fall below zero.
+    _temporaryHitPoints = std::max(0, _temporaryHitPoints - amount);
+    // The creature bleeds as the loss kills it.
+    if (wasAlive && currentHitPoints() <= 0 && !_immortal) {
+        applyBloodVisual(*this);
+        (void)applyDeathEffect(nullptr, false, false);
+    }
+}
+
+void Creature::addTemporaryForcePoints(int amount, bool restoring) {
+    if (!restoring || !_temporaryForcePointsRestored) {
+        _temporaryForcePoints += amount;
+    }
+}
+
+void Creature::removeTemporaryForcePoints(int amount) {
+    // Unlike temporary HP, removal subtracts the original grant even if spent.
+    _temporaryForcePoints -= amount;
+}
+
+void Creature::multiplyMovementRate(float multiplier) {
+    _movementRate = clampMovementRate(_movementRate * multiplier);
+}
+
+void Creature::recomputeMovementRate(uint64_t removingId) {
+    float rate = 1.0f;
+    for (const auto &effect : effects()) {
+        // Removal excludes all records with the removed group ID.
+        if (effect.id == removingId) {
+            continue;
+        }
+        if (!effect.hasLiveRuntimeSource()) {
+            continue;
+        }
+        if (effect.serializedType == SavedEffectTypes::movementSpeedIncrease) {
+            rate += effect.integerParameter(0) / 100.0f;
+        } else if (effect.serializedType == SavedEffectTypes::movementSpeedDecrease) {
+            rate -= effect.integerParameter(0) / 100.0f;
+        }
+    }
+    _movementRate = clampMovementRate(rate);
+}
+
+void Creature::beginStateImmobilization() {
+    if (!_movementTypeBeforeStateImmobilization) {
+        _movementTypeBeforeStateImmobilization = _movementType;
+    }
+    setMovementType(MovementType::None);
+}
+
+void Creature::restoreMovementAfterState() {
+    if (!_movementTypeBeforeStateImmobilization) {
+        return;
+    }
+
+    MovementType previous = *_movementTypeBeforeStateImmobilization;
+    _movementTypeBeforeStateImmobilization.reset();
+    if (liesDead() || isImmobilizingState(static_cast<CreatureState>(_effectState))) {
+        setMovementType(MovementType::None);
+        return;
+    }
+    setMovementType(previous);
+}
+
+void Creature::setInternalStateEffect(
+    int state,
+    int ambientState,
+    uint64_t effectId) {
+
+    _effectState = state;
+    _effectAmbientState = ambientState;
+    _internalStateEffectId = effectId;
+    // A state makes the creature's heartbeat due at once.
+    _heartbeatStamp.reset();
+    _animDirty = true;
+}
+
+void Creature::clearInternalStateEffect(uint64_t effectId) {
+    if (_internalStateEffectId != effectId) {
+        return;
+    }
+    _internalStateEffectId = 0;
+    _effectState = 0;
+    _effectAmbientState = 0;
+    _activeStateRootId = 0;
+    resumeStateDrivenAnimation();
+    restoreMovementAfterState();
+}
+
+void Creature::addEffectIcon(int iconId) {
+    ++_effectIconCounts[iconId];
+}
+
+void Creature::removeEffectIcon(int iconId) {
+    auto it = _effectIconCounts.find(iconId);
+    if (it == _effectIconCounts.end()) {
+        return;
+    }
+    if (--it->second == 0) {
+        _effectIconCounts.erase(it);
+    }
+}
+
+void Creature::onStateRootApplied(const EffectInstance &pending) {
+    if (pending.integerParameter(0) > _effectState) {
+        rebuildStateEffects(pending);
+    }
+}
+
+void Creature::rebuildStateEffects(std::optional<std::reference_wrapper<const EffectInstance>> pending, uint64_t removingOrder) {
+    std::optional<EffectInstance> winner;
+    for (const auto &record : effects()) {
+        if (record.applicationOrder == removingOrder || record.serializedType != SavedEffectTypes::setState ||
+            !stateHasConsumer(static_cast<CreatureState>(record.integerParameter(0))))
+            continue;
+        if (!winner || record.integerParameter(0) > winner->integerParameter(0)) {
+            winner = record;
+        }
+    }
+    if (pending && (!winner || pending->get().integerParameter(0) > winner->integerParameter(0))) {
+        winner = pending->get();
+    }
+    // A removal hands the state on; an application, a restored one included,
+    // lays its own.
+    const bool removal = !pending;
+    const auto state = winner ? static_cast<CreatureState>(winner->integerParameter(0)) : CreatureState::None;
+    _internalStateEffectId = 0;
+    _effectState = static_cast<int>(state);
+    _effectAmbientState = getStateAmbientCode(state, _game.isTSL());
+    _activeStateRootId = winner ? winner->id : kUnassignedEffectId;
+    for (size_t index = 0; index < _effects.size();) {
+        const auto record = _effects[index];
+        if (record.serializedType > SavedEffectTypes::setStateInternal) {
+            break;
+        }
+        if (record.serializedType != SavedEffectTypes::setStateInternal) {
+            ++index;
+            continue;
+        }
+        const auto removed = removeEffectsById(record.id);
+        // An application advances after erasure; a removal consumes the shifted entry.
+        if (!removal || removed == 0) {
+            ++index;
+        }
+    }
+    if (!winner) {
+        restoreMovementAfterState();
+        return;
+    }
+    // The state that remains after a removal takes command back at once,
+    // whichever state it is.
+    if (removal) {
+        setCommandable(false);
+    }
+    auto internal = makeInternalStateInstance(*winner, removal);
+    if (removal) {
+        if (auto creator = winner->boundCreator()) {
+            internal.spellId = creator->effectSpellId();
+        }
+    }
+    internal.id = _game.allocateEffectId();
+    setInternalStateEffect(static_cast<int>(state), getStateAmbientCode(state, _game.isTSL()), internal.id);
+    _activeStateRootId = winner->id;
+    if (!applyEffect(internal)) {
+        clearInternalStateEffect(internal.id);
+        return;
+    }
+    // Only a state that holds the AI sets the pose afresh; any other leaves
+    // the creature the animation it is playing.
+    if (stateAppliesPose(static_cast<int>(state), _game.isTSL())) {
+        resumeStateDrivenAnimation();
+    }
+}
+
+void Creature::onInternalStateRemoved(EffectId id, bool setsPose) {
+    if (_internalStateEffectId == id) {
+        _internalStateEffectId = kUnassignedEffectId;
+    }
+    _effectAmbientState = getStateAmbientCode(static_cast<CreatureState>(_effectState), _game.isTSL());
+    if (setsPose) {
+        resumeStateDrivenAnimation();
+    }
+}
+
+void Creature::restrictAIState(int mask) {
+    _effectAIStateMask &= mask;
+    if (!canMove()) {
+        setMovementType(MovementType::None);
+    }
+}
+
+void Creature::recomputeAIStateEffects(int pendingMask, uint64_t removingOrder) {
+    int mask = pendingMask;
+    for (const auto &effect : effects()) {
+        if (effect.applicationOrder != removingOrder && effect.serializedType == SavedEffectTypes::setAIState) {
+            mask &= effect.integerParameter(0);
+        }
+    }
+    _effectAIStateMask = mask;
+    if (!canMove()) {
+        setMovementType(MovementType::None);
+    }
+}
+
+// Equipped-item effects are never saved: loading wears the items again. The
+// armour class and disguise effects of a worn item follow the saved effects,
+// so they are added once those are back.
+void Creature::onEffectsRestored() {
+    // Runs last: the pools take up what the effects now back raised their maxima by.
+    struct FollowPools {
+        Creature &creature;
+        ~FollowPools() {
+            if (auto pools = std::exchange(creature._poolsAwaitingEffects, std::nullopt)) {
+                creature.followWornMaxima(*pools);
+                creature._poolsAwaitingEffects.reset();
+            }
+        }
+    } followPools {*this};
+    std::set<const Item *> visited;
+    for (const auto &[slot, item] : _equipment) {
+        if (!item || !visited.insert(item.get()).second) {
+            continue;
+        }
+        std::deque<EffectInstance> deferred;
+        appendEquippedItemEffects(deferred, slot, item, true);
+        for (auto &effect : deferred) {
+            applyEffect(std::move(effect));
+        }
+    }
+    // The AI state and the laid state follow from the restored effects. An
+    // Immobile creature's missing legs come from its movement rate, which
+    // loads before its effects.
+    recomputeAIStateEffects(_walkRate == kImmobileMovementRate ? kImmobileAIStateMask : kAIStateUnrestricted);
+    std::optional<std::reference_wrapper<const EffectInstance>> winner;
+    for (const auto &effect : effects()) {
+        if (effect.serializedType == SavedEffectTypes::setState &&
+            (!winner || effect.integerParameter(0) > winner->get().integerParameter(0)))
+            winner = std::cref(effect);
+    }
+    if (!winner) {
+        return;
+    }
+    const int state = winner->get().integerParameter(0);
+    for (const auto &effect : effects()) {
+        if (effect.serializedType == SavedEffectTypes::setStateInternal && effect.integerParameter(0) == state) {
+            _activeStateRootId = winner->get().id;
+            setInternalStateEffect(state, getStateAmbientCode(static_cast<CreatureState>(state), _game.isTSL()), effect.id);
+            if (isImmobilizingState(static_cast<CreatureState>(state))) {
+                beginStateImmobilization();
+            }
+            break;
+        }
+    }
+}
+
+void Creature::resolveDamageShields(Creature &attacker) {
+    auto owner = _game.getObjectById(id());
+    // Advance the live index even when a callback removes the current shield;
+    // appended shields participate in this same walk. Keep no record reference
+    // across either application, since those callbacks may mutate the deque.
+    for (size_t index = 0; index < _effects.size(); ++index) {
+        const auto &shield = _effects[index];
+        if (shield.type() != EffectType::DamageShield || !shield.hasLiveRuntimeSource()) {
+            continue;
+        }
+        const int amount = shield.integerParameter(0) +
+                           rollDamageShieldContribution(_services, shield.integerParameter(1));
+        const int flags = shield.integerParameter(2);
+        auto effect = DamageEffect::fromShieldRetaliation(amount, flags);
+        effect->setSaveFacingCreator(owner);
+        attacker.applyEffect(effect, DurationType::Instant);
+        auto visual = _game.newEffect<VisualEffect>(0, false, _services);
+        visual->setSaveFacingCreator(owner);
+        attacker.applyEffect(visual, DurationType::Instant);
+    }
+}
+
+int Creature::getSpellLevel(bool applyNegativeLevels) const {
+    int level = 0;
+    size_t classIndex = 0;
+    for (const auto &[clazz, classLevel] : _attributes.classLevels()) {
+        int drained = 0;
+        if (applyNegativeLevels)
+            for (const auto &effect : effects()) {
+                if (effect.serializedType == SavedEffectTypes::negativeLevel && effect.integerParameter(1, -1) == static_cast<int>(classIndex)) {
+                    drained += effect.integerParameter(0);
+                }
+            }
+        level += std::max(0, classLevel - drained);
+        ++classIndex;
+    }
+    // A creature flagged as a player character is never balanced. The
+    // player's level, recorded at spawn or read now, is a signed byte, and
+    // the level is a byte.
+    const bool balanced = !_isPC && isAutoBalanceEligible(_game.isTSL(), isPartyMember(),
+                                                          _autoBalanceContext.multiplierSet);
+    const float multiplier = balanced
+                                 ? _services.game.combatTables.autoBalance(_autoBalanceContext.multiplierSet).levelMultiplier
+                                 : 0.0f;
+    const int spawnLevel = static_cast<int8_t>(_autoBalanceContext.playerLevelAtSpawn);
+    const int globalLevel = balanced && spawnLevel == 0
+                                ? static_cast<int8_t>(_game.getGlobalNumber("G_PC_LEVEL"))
+                                : 0;
+    return calculateSpellLevel(level, balanced, spawnLevel, globalLevel, multiplier) & 0xff;
+}
+
+int Creature::getSpellSaveDC(int spellId) const {
+    return calculateSpellSaveDC(_game.isTSL(), spellId, getSpellLevel(),
+                                getEffectiveAbilityModifier(Ability::Wisdom), getEffectiveAbilityModifier(Ability::Charisma),
+                                hasEffectiveFeat(FeatType::ForceFocusSense), hasEffectiveFeat(FeatType::ForceFocusAdvanced),
+                                hasEffectiveFeat(FeatType::ForceFocusMastery));
+}
+
+void Creature::playForceResistedAnimation() {
+    markAnimationChosen();
+    playFireForgetAnimation("fblock", AnimationSource {kForceResistedAnimationId});
+}
+
+void Creature::beginForcePush(const glm::vec3 &destination) {
+    clearPath();
+    _forcedMove = ForcedMove {destination, kForcePushSpeed, true};
+    setMovementType(MovementType::Run);
+}
+
+void Creature::beginLeap(const glm::vec3 &destination) {
+    endForcedMove();
+    const float distance = glm::length(glm::vec2(destination) - glm::vec2(position()));
+    _forcedMove = ForcedMove {destination, distance / kLeapDuration, false};
+}
+
+void Creature::endForcedMove() {
+    const bool pushed = isForcePushed();
+    _forcedMove.reset();
+    if (pushed) {
+        setMovementType(MovementType::None);
+    }
+}
+
+void Creature::updateForcedMove(float dt) {
+    if (!_forcedMove) {
+        return;
+    }
+    if (isDead() || isTemporarilyDead()) {
+        endForcedMove();
+        return;
+    }
+    auto area = _game.module()->area();
+    glm::vec2 delta = glm::vec2(_forcedMove->destination) - glm::vec2(position());
+    float distance = glm::length(delta);
+    if (distance == 0.0f) {
+        endForcedMove();
+        return;
+    }
+    float step = std::min(distance, _forcedMove->speed * dt);
+    if (step <= 0.0f) {
+        return;
+    }
+    const bool pushed = _forcedMove->pushed;
+    // Carried, the creature keeps facing where it was turned.
+    bool moved = area->moveCreatureByDistance(
+        _game.getObjectById<Creature>(id()), delta / distance, step, Area::MoveFacing::Keep);
+    if (!moved || step == distance) {
+        endForcedMove();
+    } else if (pushed) {
+        setMovementType(MovementType::Run);
+    }
+}
+
+// A heartbeat is due its interval after the last one was, on the creature's
+// own time, and one with no stamp is due at once. A level-0 creature passes
+// over every other due heartbeat.
+void Creature::updateStateHeartbeat() {
+    const uint64_t now = _game.activeTimeMilliseconds(*this);
+    // A stamp ahead of now starts the interval over from now.
+    if (_heartbeatStamp) {
+        _heartbeatStamp = getStampNotAfter(*_heartbeatStamp, now);
+    }
+    const auto interval = static_cast<uint64_t>(std::max(_heartbeatInterval, 0));
+    if (_heartbeatStamp && Game::millisecondsSince(now, *_heartbeatStamp) < interval) {
+        return;
+    }
+    _heartbeatStamp = _heartbeatStamp ? getNextStamp(*_heartbeatStamp, interval, now) : now;
+    _heartbeatInterval = randomInt(kMinHeartbeatIntervalMilliseconds, kMaxHeartbeatIntervalMilliseconds);
+    if (_aiLevel == 0 && !_heartbeatSkipped) {
+        _heartbeatSkipped = true;
+        return;
+    }
+    _heartbeatSkipped = false;
+    runHeartbeat();
+}
+
+void Creature::runHeartbeat() {
+    if (_dead) {
+        return;
+    }
+    const auto state = static_cast<CreatureState>(_effectState);
+    // A confused TSL creature takes no command from its own heartbeat.
+    if (_game.isTSL() && (state == CreatureState::Confusion || state == CreatureState::DroidConfused)) {
+        setCommandable(false);
+    }
+    // Co-op: a companion a co-op client controls is not AI-driven, so its
+    // heartbeat script does not run (the state scripts below still do).
+    auto *coop = _game.coop();
+    if (!_onHeartbeat.empty() && !(coop && coop->isPlayerControlled(_id))) {
+        _game.scriptRunner().run(_onHeartbeat, _id);
+    }
+    int row;
+    switch (state) {
+    case CreatureState::Confusion:
+    case CreatureState::DroidConfused:
+        row = 3;
+        break;
+    case CreatureState::Fear:
+        row = 2;
+        break;
+    default:
+        return;
+    }
+    const auto &script = _services.game.combatTables.stateScript(row);
+    if (!script.empty()) {
+        _game.scriptRunner().run(script, _id);
+    }
+    // Whatever the state's script commanded, the creature stays out of command.
+    setCommandable(false);
+}
+
+void Creature::forceHeartbeat() {
+    if (!_onHeartbeat.empty()) {
+        _game.scriptRunner().run(_onHeartbeat, _id);
+    }
+    _heartbeatStamp = _game.activeTimeMilliseconds(*this);
+}
+
+Creature::EffectStackCounts Creature::effectStackCounts() const {
+    EffectStackCounts result;
+    for (const auto &[iconId, count] : _effectIconCounts) {
+        const auto good = _services.game.combatTables.effectIcon(iconId).good;
+        if (count <= 0 || !good) {
+            continue;
+        }
+        if (*good) {
+            ++result.positive;
+        } else {
+            ++result.negative;
+        }
+    }
+    return result;
+}
+
+// Talent selection
+
+namespace {
+
+// A talent category of four four-bit fields; a field of all ones takes any value.
+bool categoryMatches(int requested, int actual) {
+    constexpr unsigned categoryCount = 4;
+    constexpr unsigned bitsPerCategory = 4;
+    constexpr uint32_t wildcard = 0xfu;
+    for (unsigned category = 0; category < categoryCount; ++category) {
+        const unsigned shift = category * bitsPerCategory;
+        const uint32_t selected = (static_cast<uint32_t>(requested) >> shift) & wildcard;
+        const uint32_t value = (static_cast<uint32_t>(actual) >> shift) & wildcard;
+        if (selected != wildcard && selected != value) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// A talent without exclusions passes, and so does one whose exclusions and the
+// requested inclusions are both empty; the two are not intersected.
+bool inclusionMatches(uint32_t exclusion, int inclusion) {
+    return exclusion == 0 || (static_cast<uint32_t>(inclusion) | exclusion) == 0;
+}
+
+// The challenge rating every ranked talent is first measured against.
+constexpr int kLowestChallengeRating = -100;
+
+// An invalid talent has type Talent::kNoType and id -1.
+constexpr int kInvalidTalentId = -1;
+
+struct Candidate {
+    TalentType type;
+    int id;
+    int classIndex {kUnselectedCastingClass};
+    uint32_t item {script::kObjectInvalid};
+    int property {-1};
+    int casterLevel {kUnspecifiedCasterLevel};
+};
+
+struct CandidatePool {
+    std::vector<Candidate> entries;
+    int bestCR {kLowestChallengeRating};
+
+    void add(Candidate candidate, int cr, bool ranked) {
+        if (ranked) {
+            if (cr < bestCR) {
+                return;
+            }
+            if (cr > bestCR) {
+                entries.clear();
+                bestCR = cr;
+            }
+        }
+        entries.push_back(std::move(candidate));
+    }
+
+    // Known powers are ranked against the lowest challenge rating alone: a
+    // power above it replaces those gathered so far, and the rating to beat
+    // never rises.
+    void addKnownPower(Candidate candidate, int cr, bool ranked) {
+        if (ranked) {
+            if (cr < kLowestChallengeRating) {
+                return;
+            }
+            if (cr > kLowestChallengeRating) {
+                entries.clear();
+            }
+        }
+        entries.push_back(std::move(candidate));
+    }
+
+    std::shared_ptr<Talent> choose(Game &game) const {
+        if (entries.empty()) {
+            return nullptr;
+        }
+        const auto &entry = entries[randomInt(0, static_cast<int>(entries.size()) - 1)];
+        return game.newTalent(entry.type, entry.id, entry.classIndex,
+                              entry.item, entry.property, entry.casterLevel);
+    }
+};
+
+// The share of a power's cost Force Body takes from vitality at its level.
+int bodyCostShare(int cost, int level) {
+    int percent = 0;
+    switch (level) {
+    case 0:
+        percent = 50;
+        break;
+    case 1:
+        percent = 40;
+        break;
+    case 2:
+        percent = 30;
+        break;
+    default:
+        break;
+    }
+    return cost * percent / 100;
+}
+
+} // namespace
+
+// The uses left that a feat reads as having when its uses are unlimited.
+static constexpr int kUnlimitedFeatUses = 100;
+
+int Creature::featRemainingUses(FeatType feat) const {
+    const auto definition = _services.game.feats.get(feat);
+    if (!definition || !hasEffectiveFeat(feat)) {
+        return 0;
+    }
+    const int maximum = definition->usesPerDay;
+    // Only a learned feat with uses per day counts its uses; any other feat
+    // the creature has is unlimited.
+    if (maximum == 0 || !_attributes.hasFeat(feat)) {
+        return kUnlimitedFeatUses;
+    }
+    const int spent = _attributes.spentFeatUses(feat);
+    // The uses left are a byte: spending past the maximum wraps round to a
+    // large count, which reads as unlimited.
+    const int remaining = static_cast<uint8_t>(maximum - spent);
+    return remaining < kUnlimitedFeatUses || maximum == spent ? remaining : kUnlimitedFeatUses;
+}
+
+void Creature::spendFeatUse(FeatType feat) {
+    const auto definition = _services.game.feats.get(feat);
+    if (!definition || !_attributes.hasFeat(feat)) {
+        return;
+    }
+    if (definition->usesPerDay != 0) {
+        _attributes.spendFeatUse(feat);
+    }
+}
+
+FeatType Creature::useFeat(FeatType feat) {
+    if (!hasEffectiveFeat(feat)) {
+        return FeatType::Invalid;
+    }
+    // A held rank gives way to the next rank of its chain while that is held.
+    // The chain stops at a feat the table does not define, and at a rank it
+    // has passed, so a chain that loops ends.
+    std::set<FeatType> passed {feat};
+    for (auto definition = _services.game.feats.get(feat); definition;) {
+        const FeatType successor = definition->successor;
+        if (successor == FeatType::Invalid || !hasEffectiveFeat(successor) || !passed.insert(successor).second) {
+            break;
+        }
+        feat = successor;
+        definition = _services.game.feats.get(feat);
+    }
+    if (feat == FeatType::GuardStance || feat == FeatType::AdvancedGuardStance || feat == FeatType::MasterGuardStance) {
+        _guardStanceFeat = inGuardStance() ? FeatType::Invalid : feat;
+    }
+    return isPhysicalAttackFeat(feat) ? feat : FeatType::Invalid;
+}
+
+// Under Force Body a known power is affordable when the Force points cover the
+// vitality share; asking for uses left compares the rest of the cost instead.
+bool Creature::talentPowerAffordable(const Spell &spell) const {
+    const int cost = adjustedSpellForcePointCost(spell, isPartyMember());
+    const int body = _game.isTSL() ? forceBodyLevel() : -1;
+    if (body == -1) {
+        return cost <= currentForce();
+    }
+    const int share = bodyCostShare(cost, body);
+    return share <= currentForce() && currentHitPoints() - share > 1;
+}
+
+bool Creature::hasAffordableSpell(const Spell &spell) const {
+    return _attributes.hasSpell(spell.type) && talentPowerAffordable(spell);
+}
+
+bool Creature::hasSpellUsesLeft(const Spell &spell, size_t classIndex) const {
+    if (classIndex >= _attributes.classLevels().size()) {
         return false;
     }
-    return !stealth::mayRun(true, k2feats::hasStealthRun([this](FeatType feat) { return hasEffectiveFeat(feat); }));
+    const int cost = adjustedSpellForcePointCost(spell, isPartyMember());
+    const int body = _game.isTSL() ? forceBodyLevel() : -1;
+    const int share = body == -1 ? 0 : bodyCostShare(cost, body);
+    return cost - share <= currentForce() && (body == -1 || currentHitPoints() - share > 0);
 }
 
-void Creature::setStealthMode(bool on) {
-    if (_stealthMode == on) {
+bool Creature::canLearnPower(SpellType power, ClassType owner) const {
+    return _services.game.spells.get(power) && (!_isPC || isForceUsingClass(owner, _game.k2Rules()));
+}
+
+const Object &Creature::itemRepositoryOwner(bool useParty) const {
+    if (auto *coop = _game.coop(); useParty && coop && coop->isPairedGuestCompanion(id())) {
+        if (auto owner = coop->pairedGuestInventoryOwner(id())) {
+            return *owner;
+        }
+        return *this;
+    }
+    // The party's items are held by the player character, whoever is
+    // controlled.
+    if ((isPartyMember() && useParty) || _game.inventoryMenuCharacter() != -1) {
+        return *_game.party().actualPlayer();
+    }
+    return *this;
+}
+
+std::vector<Creature::ItemPowerSource> Creature::talentItemPowers() const {
+    std::vector<ItemPowerSource> result;
+    const auto append = [&](const std::shared_ptr<Item> &item, bool equipped) {
+        if (!item || (!equipped && item->isEquippable())) {
+            return;
+        }
+        const auto &properties = item->properties();
+        for (size_t i = 0; i < properties.size(); ++i) {
+            const auto &property = properties[i];
+            if (property.type() != ItemProperty::ActivateItem) {
+                continue;
+            }
+            if (!property.usable && (equipped || item->charges() == 0)) {
+                continue;
+            }
+            if (!item->isPropertyActive(property)) {
+                continue;
+            }
+            result.push_back({item, i, equipped});
+        }
+    };
+    for (int slot = 0; slot != InventorySlots::count; ++slot) {
+        const auto found = _equipment.find(slot);
+        if (found != _equipment.end()) {
+            append(found->second, true);
+        }
+    }
+    for (const auto &item : itemRepositoryOwner().items()) {
+        append(item, false);
+    }
+    return result;
+}
+
+std::optional<std::pair<std::shared_ptr<Item>, size_t>> Creature::itemForPower(int spellId) const {
+    for (const auto &source : talentItemPowers()) {
+        if (source.item->properties()[source.property].subtype == spellId) {
+            return std::make_pair(source.item, source.property);
+        }
+    }
+    return std::nullopt;
+}
+
+bool Creature::hasTalent(TalentType type, int id) const {
+    if (type == Talent::kNoType || id == kInvalidTalentId) {
+        return false;
+    }
+    // The dead have talents only while they can still move and act.
+    constexpr int kMoveAndAct = kAIStateMove | kAIStateAct;
+    if ((_effectAIStateMask & kMoveAndAct) != kMoveAndAct && isDead()) {
+        return false;
+    }
+    if (isPartyMember() && currentHitPoints() <= 0) {
+        return false;
+    }
+    switch (type) {
+    case TalentType::Feat:
+        return featRemainingUses(static_cast<FeatType>(id)) != 0;
+    case TalentType::Skill: {
+        const int rank = getUnopposedSkillRank(static_cast<SkillType>(id));
+        if (rank > 0) {
+            return true;
+        }
+        // A skill the skills table has no row for cannot be used untrained.
+        const auto skill = _services.game.skills.get(static_cast<SkillType>(id));
+        return skill && skill->untrained;
+    }
+    case TalentType::Spell: {
+        const auto spell = _services.game.spells.get(static_cast<SpellType>(id));
+        if (!spell) {
+            return false;
+        }
+        bool found = false;
+        const auto &classes = _attributes.classLevels();
+        for (size_t index = 0; index < classes.size(); ++index) {
+            const bool known = hasAffordableSpell(*spell) && hasSpellUsesLeft(*spell, index);
+            if (isForceUsingClass(classes[index].first->type(), _game.k2Rules())) {
+                found |= known;
+            } else {
+                const bool special = std::any_of(_spellLikeAbilities.begin(), _spellLikeAbilities.end(),
+                                                 [id](const auto &ability) { return ability.spell == id && ability.flags == 1; });
+                found |= special || known || itemForPower(id).has_value();
+            }
+        }
+        return found && (_effectAIStateMask & kAIStateCastPowers) != 0;
+    }
+    default:
+        return false;
+    }
+}
+
+std::shared_ptr<Talent> Creature::selectTalent(int category, int crMax, int inclusion,
+                                               int excludeType, int excludeId) const {
+    const bool ranked = crMax != -1;
+    const int excludedSpell = excludeType == 0 ? excludeId : -1;
+    const int excludedFeat = excludeType == 1 ? excludeId : -1;
+    const auto suitable = [&](const Spell &spell, int excluded) {
+        const int id = static_cast<int>(spell.type);
+        if (id == excluded || !hasTalent(TalentType::Spell, id)) {
+            return false;
+        }
+        return !spatialArea() || categoryMatches(category, static_cast<int>(spell.category));
+    };
+
+    const auto specialAbility = [&]() -> std::shared_ptr<Talent> {
+        CandidatePool pool;
+        for (const auto &ability : _spellLikeAbilities) {
+            if (ability.flags == 0) {
+                continue;
+            }
+            const auto spell = _services.game.spells.get(static_cast<SpellType>(ability.spell));
+            if (!spell || !suitable(*spell, -1) || !inclusionMatches(spell->exclusion, inclusion)) {
+                continue;
+            }
+            pool.add({TalentType::Spell, ability.spell, kSpellLikeAbilityClass, script::kObjectInvalid, -1, ability.casterLevel},
+                     spell->maxCR, ranked);
+        }
+        return pool.choose(_game);
+    };
+    const auto knownPower = [&]() -> std::shared_ptr<Talent> {
+        const auto &classes = _attributes.classLevels();
+        for (size_t index = 0; index < classes.size(); ++index) {
+            const auto clazz = classes[index].first->type();
+            if (!isForceUsingClass(clazz, _game.k2Rules())) {
+                continue;
+            }
+            CandidatePool pool;
+            for (const auto type : _attributes.spellsForClass(clazz)) {
+                const auto spell = _services.game.spells.get(type);
+                if (!spell || !talentPowerAffordable(*spell) || !suitable(*spell, excludedSpell)) {
+                    continue;
+                }
+                const int id = static_cast<int>(type);
+                pool.addKnownPower({TalentType::Spell, id, static_cast<int>(index)},
+                                   spell->maxCR, ranked);
+            }
+            if (auto selected = pool.choose(_game)) {
+                return selected;
+            }
+        }
+        return nullptr;
+    };
+    const auto itemPower = [&]() -> std::shared_ptr<Talent> {
+        CandidatePool pool;
+        for (const auto &source : talentItemPowers()) {
+            const int id = source.item->properties()[source.property].subtype;
+            const auto spell = _services.game.spells.get(static_cast<SpellType>(id));
+            if (!spell) {
+                continue;
+            }
+            if (source.equipped) {
+                if (!suitable(*spell, -1) || !inclusionMatches(spell->exclusion, inclusion)) {
+                    continue;
+                }
+            } else if (!categoryMatches(category, static_cast<int>(spell->category))) {
+                continue;
+            }
+            pool.add({TalentType::Spell, id, kUnselectedCastingClass, source.item->id(), static_cast<int>(source.item->usePropertyPlace(source.property))},
+                     spell->maxCR, ranked);
+        }
+        return pool.choose(_game);
+    };
+    const auto feat = [&]() -> std::shared_ptr<Talent> {
+        CandidatePool pool;
+        // Feats are drawn from those the creature has learned; feats granted
+        // by effects count as held but are not drawn.
+        for (const auto type : _attributes.featOrder()) {
+            const int id = static_cast<int>(type);
+            const auto definition = _services.game.feats.get(type);
+            if (!definition || !categoryMatches(category, definition->category) ||
+                !inclusionMatches(definition->exclusion, inclusion) || id == excludedFeat ||
+                !hasTalent(TalentType::Feat, id))
+                continue;
+            pool.add({TalentType::Feat, id}, definition->maxCR, ranked);
+        }
+        return pool.choose(_game);
+    };
+
+    bool powersExhausted = false;
+    bool featsExhausted = false;
+    while (!powersExhausted || !featsExhausted) {
+        if (randomInt(0, 1) == 0) {
+            if (powersExhausted) {
+                continue;
+            }
+            if (auto selected = specialAbility()) {
+                return selected;
+            }
+            if (auto selected = knownPower()) {
+                return selected;
+            }
+            if (auto selected = itemPower()) {
+                return selected;
+            }
+            powersExhausted = true;
+        } else {
+            if (featsExhausted) {
+                continue;
+            }
+            // Excluding every feat marks the powers exhausted, yet the feats
+            // are still drawn from.
+            if (excludeType == 1 && excludeId == -1) {
+                powersExhausted = true;
+            }
+            if (auto selected = feat()) {
+                return selected;
+            }
+            featsExhausted = true;
+        }
+    }
+    return _game.newTalent(Talent::kNoType, kInvalidTalentId, kUnselectedCastingClass);
+}
+
+// END Talent selection
+
+// Co-op and P1 combat: Cancel Combat, combat handover, auto-combat, idle
+// engage and the kept party follow (ours, re-attached onto upstream's combat
+// state and action queue).
+
+void Creature::cancelCombatNow() {
+    // MERGE-NOTE: upstream's cancelCombat (the CancelCombat rule) clears the
+    // queue, ends the round and forgets the targets; a swing its round has
+    // taken up stays and finishes. Ours adds the hold on top: what is still
+    // queued is dropped once it unlocks (updateCombatHandover), and no
+    // automatic attack is queued until the player orders something.
+    cancelCombat();
+    _cancelledActions.clear();
+    for (const auto &action : actions()) {
+        _cancelledActions.push_back(action);
+    }
+    _cancelCombatPending = !_cancelledActions.empty();
+    _combatHeld = true;
+    _engageIdle = 0.0f;
+    _combatHandoverPending = false;
+    _combatState.attemptedAttackTarget.reset();
+    _combatState.attemptedSpellTarget.reset();
+    _combatState.attackAction = ActionType::QueueEmpty;
+    _combatState.combatFeat = FeatType::Invalid;
+}
+
+bool Creature::seesLiveEnemy() const {
+    for (const auto &[id, reference] : _perception.seen) {
+        auto object = reference.resolve();
+        auto *other = object ? dyn_cast<Creature>(object.get()) : nullptr;
+        if (other && !other->isDead() && _services.game.reputes.getIsEnemy(*this, *other)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void Creature::updateCombatHandover(float dt) {
+    if (_cancelCombatPending) {
+        // Drop what was queued at the cancel once its swing unlocks; actions
+        // the player queued since are kept.
+        bool waiting = false;
+        std::unordered_set<const Action *> drop;
+        for (const auto &weak : _cancelledActions) {
+            auto action = weak.lock();
+            if (!action || std::find(actions().begin(), actions().end(), action) == actions().end()) {
+                continue;
+            }
+            if (action->locked()) {
+                waiting = true;
+                continue;
+            }
+            drop.insert(action.get());
+        }
+        if (!drop.empty()) {
+            // MERGE-NOTE: upstream's queue cancels by action group.
+            cancelActionGroups([&drop](const Action &action) { return drop.count(&action) != 0; });
+        }
+        if (waiting) {
+            return;
+        }
+        _cancelledActions.clear();
+        _cancelCombatPending = false;
+        setCombatState(false);
+        _combatState.attackTarget.reset();
+        _combatState.attemptedAttackTarget.reset();
+        _combatState.attackAction = ActionType::QueueEmpty;
+    }
+    // Cancel Combat's hold lasts until the player orders something again or
+    // the fight is out of sight.
+    if (_combatHeld && (hasUserActionsPending() || _dead || !seesLiveEnemy())) {
+        _combatHeld = false;
+    }
+    // A player's hand: the host's leader, or a creature a co-op client
+    // controls. Neither takes the party AI's orders.
+    auto control = controlFacts(*this);
+    bool playerHand = coopcontrol::isPlayerHand(control);
+    // Auto-combat on a player's hand: with its queue empty and a fight on,
+    // ask the AI for a round, at most once per round length (a guest's
+    // character once a second).
+    if (_autoCombat) {
+        _autoCombatIdle += dt;
+    }
+    // Stealth Mode: party members do not enter combat on their own.
+    const float retry = control.guestControlled ? kGuestAutoCombatRetry : kAutoCombatRetry;
+    if (_autoCombat && !_combatHandoverPending && !_dead && actions().empty() &&
+        _autoCombatIdle >= retry && playerHand && !_stealthMode &&
+        (isInCombat() || seesLiveEnemy())) {
+        _combatHandoverPending = true;
+    }
+    // An AI companion idles the same way when its round ended with nothing
+    // queued.
+    auto *coop = _game.coop();
+    if (coopcontrol::mayIdleEngage(control) || (coop && coop->pairedFollowLeader(id()))) {
+        updateIdleEngage(dt);
+    }
+    if (!_combatHandoverPending) {
         return;
     }
-    _stealthMode = on;
-    if (on && _movementType == MovementType::Run && stealthWalkOnly()) {
-        setMovementType(MovementType::Walk);
+    if (_dead) {
+        _combatHandoverPending = false;
+        return;
+    }
+    if (!actions().empty()) {
+        return;
+    }
+    if (playerHand && !_autoCombat) {
+        // Under the player's hand: nothing to hand over.
+        _combatHandoverPending = false;
+        return;
+    }
+    _combatHandoverPending = false;
+    _autoCombatIdle = 0.0f;
+    if (playerHand) {
+        runAutoCombatRound();
+    } else {
+        runEndRoundScript();
+    }
+}
+
+void Creature::updateIdleFollow(float dt) {
+    // Upstream's FollowLeader (action/movement.cpp) sets _followingLeader
+    // once it has caught up; it keeps running, so this only resumes a follow
+    // that something else cleared.
+    auto *coop = _game.coop();
+    auto partner = coop ? coop->pairedFollowLeader(id()) : nullptr;
+    if (!_followingLeader && !partner) {
+        return;
+    }
+    if (!actions().empty()) {
+        // Following again, or ordered to do something else.
+        if (actions().front()->type() != ActionType::FollowLeader) {
+            _followingLeader = false;
+        }
+        return;
+    }
+    _followCheck += dt;
+    if (_followCheck < kIdleFollowCheckInterval) {
+        return;
+    }
+    _followCheck = 0.0f;
+    auto leader = partner ? partner : _game.party().getLeader();
+    if (!leader || isTemporarilyDead() || (!partner && !coopcontrol::mayFollowLeader(controlFacts(*this)))) {
+        _followingLeader = false;
+        return;
+    }
+    // A fight, a conversation, solo mode or a held creature: the scripts and
+    // the combat AI decide; the follow resumes when the heartbeat issues one.
+    if (!isCommandable() || isInCombat() || leader->isInCombat() || leader->isDead() || leader->isTemporarilyDead() ||
+        _game.isConversationActive() ||
+        _game.party().isSoloMode()) {
+        _followingLeader = false;
+        return;
+    }
+    glm::vec2 toLeader(glm::vec2(leader->position()) - glm::vec2(_position));
+    if (glm::dot(toLeader, toLeader) <= kIdleFollowResumeDistance * kIdleFollowResumeDistance) {
+        return;
+    }
+    addAction(_game.newAction<FollowLeaderAction>());
+}
+
+void Creature::updateIdleEngage(float dt) {
+    // A companion the brain sent back to the leader in a fight (no enemy it
+    // may fight) keeps that FollowLeader until something else replaces it.
+    // It counts as idle for the brain only: the scan below asks the brain
+    // again, as it does for an empty queue, but never falls back on the plain
+    // attack the brain refused.
+    if (_brainFollowBack) {
+        auto current = getCurrentAction();
+        _brainFollowBack = current && current->type() == ActionType::FollowLeader &&
+                           coopcontrol::idleEngageAsksRoundScript(controlFacts(*this));
+    }
+    // Only a character with nothing to do: any order of its own (a walk, an
+    // attack, a skill, a following step) is left to run.
+    if ((!actions().empty() && !_brainFollowBack) || _dead || isTemporarilyDead()) {
+        _engageIdle = 0.0f;
+        return;
+    }
+    _engageIdle += dt;
+    if (_engageIdle < kIdleEngageDelay) {
+        return;
+    }
+    _engageIdle = 0.0f;
+    // Auto-combat decides its rounds itself; Cancel Combat holds it back;
+    // solo mode and stealth keep the party's other characters still.
+    if (_autoCombat || isCombatHeld() || _combatHandoverPending || _game.party().isSoloMode() ||
+        _stealthMode || hasEffect(EffectType::Invisibility) || hasEffect(EffectType::ImprovedInvisibility) ||
+        _game.isConversationActive()) {
+        return;
     }
     auto module = _game.module();
-    if (auto area = module ? module->area() : nullptr) {
-        area->forgetStealthChecks(_id);
+    auto area = module ? module->area() : nullptr;
+    if (!area) {
+        return;
     }
-    updateStealth();
-    refreshVisibilityPerception();
+    auto *coop = _game.coop();
+    auto ownSide = [&](const Object *object) {
+        auto *creature = object ? dyn_cast<Creature>(object) : nullptr;
+        return creature && !creature->isDead() &&
+               (creature == this || _game.party().isMember(*creature) ||
+                (coop && coop->isPlayerControlled(creature->id())));
+    };
+    // Upstream sets the attack target only when a swing begins; a creature
+    // walking up to attack names its target as the attempted one.
+    auto fightTarget = [this](const Creature &creature) -> std::shared_ptr<Object> {
+        if (auto target = creature.getAttackTarget()) {
+            return target;
+        }
+        const uint32_t attempted = creature.getAttemptedAttackTarget();
+        return attempted != script::kObjectInvalid ? _game.getObjectById(attempted) : nullptr;
+    };
+    // The party is fighting nearby: an enemy in sight is attacking one of
+    // the players' characters, or one of the party is attacking it.
+    std::unordered_set<uint32_t> partyTargets;
+    for (const auto &member : _game.party().members()) {
+        if (member.creature && !member.creature->isDead() && !member.creature->isTemporarilyDead()) {
+            if (auto target = fightTarget(*member.creature)) {
+                partyTargets.insert(target->id());
+            }
+        }
+    }
+    if (auto partner = coop ? coop->pairedFollowLeader(id()) : nullptr) {
+        if (auto target = fightTarget(*partner)) {
+            partyTargets.insert(target->id());
+        }
+    }
+    std::shared_ptr<Creature> nearest;
+    float nearestDistance = kIdleEngageRange;
+    bool fighting = false;
+    for (const auto &[id, reference] : _perception.seen) {
+        auto object = reference.resolve();
+        auto enemy = object ? std::dynamic_pointer_cast<Creature>(object) : nullptr;
+        if (!enemy || enemy->isDead() || enemy->isTemporarilyDead() ||
+            !_services.game.reputes.getIsEnemy(*this, *enemy)) {
+            continue;
+        }
+        float distance = getDistanceTo(enemy->position());
+        if (distance > kIdleEngageRange) {
+            continue;
+        }
+        if (ownSide(fightTarget(*enemy).get()) || partyTargets.count(enemy->id()) > 0) {
+            fighting = true;
+        }
+        if (distance < nearestDistance) {
+            nearest = enemy;
+            nearestDistance = distance;
+        }
+    }
+    if (!fighting || !nearest) {
+        return;
+    }
+    debug("Idle " + tag() + " engages " + nearest->tag());
+    if (coopcontrol::idleEngageAsksRoundScript(controlFacts(*this))) {
+        // A companion under the party AI: let its own round script choose
+        // (talents, the target it prefers) and fall back on a plain attack.
+        runEndRoundScript();
+        if (!actions().empty()) {
+            return;
+        }
+    }
+    addAction(_game.newAction<AttackObjectAction>(std::move(nearest)));
 }
 
-void Creature::updateStealth() {
-    auto *coop = _game.coop();
-    bool client = coop && coop->isClient();
-    if (_stealthMode && !client && (_dead || !hasStealthUnitEquipped())) {
-        // The field needs its unit, and ends with the one wearing it.
-        _game.endStealth(*this);
+void Creature::runAutoCombatRound() {
+    // A player's hand (the host's leader, a co-op player's character) on
+    // auto-combat fights only while there is a fight: out of combat it stays
+    // under its player's control, with no follow and no wandering.
+    auto control = controlFacts(*this);
+    if (!coopcontrol::mayAutoCombatAct(control, isInCombat() || seesLiveEnemy())) {
         return;
     }
-    // The stealth field visual. A co-op client draws the host's (VfxBegin).
-    auto &presenter = _game.visualEffectPresenter();
-    bool want = _stealthMode && !client;
-    if (_stealthVisual && (!want || _stealthVisual->ended || _stealthVisualGeneration != presenter.clearCount())) {
-        _stealthVisual->ended = true;
-        _stealthVisual.reset();
+    std::unordered_set<const Action *> before;
+    for (const auto &action : actions()) {
+        before.insert(action.get());
     }
-    if (!want || _stealthVisual) {
+    if (companion::usesBrain(_game, *this)) {
+        companion::runCompanionBrainRound(_game, *this);
+    } else {
+        uint32_t previous = _game.autoCombatScriptCaller();
+        _game.setAutoCombatScriptCaller(_id);
+        runEndRoundScript();
+        _game.setAutoCombatScriptCaller(previous);
+    }
+    if (coopcontrol::autoRoundDropsFollow(control)) {
+        // The generic round script walks a companion after its leader when it
+        // has no target; a co-op player's character goes where its player
+        // sends it.
+        cancelActionGroups([&before](const Action &action) {
+            auto type = action.type();
+            bool follow = type == ActionType::FollowLeader || type == ActionType::Follow || type == ActionType::FollowOwner ||
+                          type == ActionType::ForceFollowObject || type == ActionType::RandomWalk;
+            return follow && !action.locked() && before.count(&action) == 0;
+        });
+    }
+    // A round script that queued nothing (a stand-in runs none, a scripted
+    // character's may hold back) must not leave auto-combat standing in a
+    // fight: fall back on a plain attack on the nearest enemy in sight.
+    if (actions().empty() && !_dead) {
+        std::shared_ptr<Creature> nearest;
+        float nearestDistance = kIdleEngageRange;
+        auto consider = [&](const std::shared_ptr<Creature> &enemy) {
+            if (!enemy || enemy.get() == this || enemy->isDead() || enemy->isTemporarilyDead() ||
+                !_services.game.reputes.getIsEnemy(*this, *enemy)) {
+                return;
+            }
+            float distance = getDistanceTo(enemy->position());
+            if (distance < nearestDistance) {
+                nearest = enemy;
+                nearestDistance = distance;
+            }
+        };
+        for (const auto &[id, reference] : _perception.seen) {
+            auto object = reference.resolve();
+            consider(object ? std::dynamic_pointer_cast<Creature>(object) : nullptr);
+        }
+        // A guest's character also takes on a nearer hostile it can see right
+        // now that its perception has not caught yet (one that just appeared
+        // beside it): within engage range, in a clear line, not invisible to
+        // it, and not stealthed past its spot check.
+        auto module = control.guestControlled ? _game.module() : nullptr;
+        if (auto area = module ? module->area() : nullptr; area && area->isObjectResident(*this)) {
+            for (const auto &object : area->getObjectsByType(ObjectType::Creature)) {
+                auto enemy = std::static_pointer_cast<Creature>(object);
+                if (enemy.get() == this || _perception.sees(enemy->id()) || enemy->isCameo() ||
+                    getDistanceTo(enemy->position()) >= nearestDistance) {
+                    continue;
+                }
+                if ((enemy->_stealthMode && !detectsBySight(*enemy, false)) || !area->isObjectSeen(*this, *enemy)) {
+                    continue;
+                }
+                consider(enemy);
+            }
+        }
+        if (nearest) {
+            debug("Auto-combat " + tag() + " attacks " + nearest->tag());
+            addAction(_game.newAction<AttackObjectAction>(std::move(nearest)));
+        }
+    }
+}
+
+void Creature::setReplicaLevelUp(bool due) {
+    // The level-up sound as the host's own XP change plays it, once a first state is in.
+    bool rising = _replicaLevelUp && !*_replicaLevelUp && due;
+    _replicaLevelUp = due;
+    if (rising) {
+        // MERGE-NOTE: upstream renamed notifyLevelUpPending.
+        _game.notifyLevelUpAvailable(*this, true);
+    }
+}
+
+// Co-op presence
+
+Faction Creature::reputationFaction() const {
+    return _game.party().isMember(*this) ? Faction::Player : _faction;
+}
+
+int Creature::headRow() const {
+    if (_headOverride) {
+        return *_headOverride;
+    }
+    // Upstream's head choice: a duplicated head, else the backup or normal head.
+    std::shared_ptr<TwoDA> appearance(_services.resource.twoDas.get("appearance"));
+    return appearance ? headRow(*appearance) : -1;
+}
+
+void Creature::setHeadOverride(int headRow) {
+    if (_headOverride && *_headOverride == headRow) {
         return;
     }
-    auto desc = _services.game.visualEffects.get(stealth::kStealthFieldVisual).value_or(nullptr);
-    if (!desc) {
+    _headOverride = headRow;
+    if (auto appearances = _services.resource.twoDas.get("appearance")) {
+        loadHeadProperties(*appearances);
+    }
+    if (_sceneNode) {
+        updateModel();
+    }
+}
+
+void Creature::setReplicaBodyLook(int bodyVariation, int textureVariation) {
+    if (_replicaBodyVariation == bodyVariation && _replicaTextureVariation == textureVariation) {
         return;
     }
-    auto request = std::make_shared<VisualEffectPresenter::Request>();
-    request->desc = desc;
-    request->targetId = _id;
-    request->location = _position;
-    request->facing = getFacing();
-    _stealthVisual = request;
-    _stealthVisualGeneration = presenter.clearCount();
-    if (coop) {
-        coop->onVisualEffectBegin(request);
+    _replicaBodyVariation = bodyVariation;
+    _replicaTextureVariation = textureVariation;
+    if (_sceneNode) {
+        updateModel();
     }
-    presenter.begin(std::move(request));
+}
+
+void Creature::presentBladeContact() {
+    auto model = std::dynamic_pointer_cast<scene::ModelSceneNode>(_sceneNode);
+    if (!model) {
+        return;
+    }
+    auto hook = model->getNodeByName("lightsaberhook");
+    if (!hook) {
+        return;
+    }
+    hitvisuals::presentAt(_game, _services, hitvisuals::kSparksParry, hook->origin(), getFacing());
+}
+
+// Object events that wait for the simulation tick (OnDisturbed, OnEndDialogue)
+// and OnRested; upstream runs no creature OnDisturbed or OnRested script.
+
+void Creature::signalInventoryDisturbed(InventoryDisturbType type, uint32_t disturberId, uint32_t itemId) {
+    PendingScriptEvent event;
+    event.kind = PendingScriptEvent::Kind::Disturbed;
+    event.disturbType = type;
+    event.disturberId = disturberId;
+    event.itemId = itemId;
+    _pendingScriptEvents.push_back(event);
+}
+
+void Creature::signalEndDialogue() {
+    PendingScriptEvent event;
+    event.kind = PendingScriptEvent::Kind::EndDialogue;
+    _pendingScriptEvents.push_back(event);
+}
+
+void Creature::runPendingScriptEvents() {
+    if (_pendingScriptEvents.empty()) {
+        return;
+    }
+    if (!isRuntimeLive()) {
+        _pendingScriptEvents.clear();
+        return;
+    }
+    // A script run below may raise further events on this creature; those
+    // wait for the next update, so one update never loops on its own events.
+    auto events = std::move(_pendingScriptEvents);
+    _pendingScriptEvents.clear();
+    for (const auto &event : events) {
+        switch (event.kind) {
+        case PendingScriptEvent::Kind::Disturbed:
+            runDisturbedScript(event.disturbType, event.disturberId, event.itemId);
+            break;
+        case PendingScriptEvent::Kind::EndDialogue:
+            if (!_onEndDialogue.empty()) {
+                runEndDialogScript();
+            }
+            break;
+        }
+        if (!isRuntimeLive()) {
+            return;
+        }
+    }
+}
+
+void Creature::runDisturbedScript(InventoryDisturbType type, uint32_t disturberId, uint32_t itemId) {
+    if (_onDisturbed.empty()) {
+        return;
+    }
+    _game.scriptRunner().run(
+        _onDisturbed,
+        {{script::ArgKind::Caller, Variable::ofObject(_id)},
+         {script::ArgKind::LastDisturbed, Variable::ofObject(disturberId)},
+         {script::ArgKind::InventoryDisturbItem, Variable::ofObject(itemId)},
+         {script::ArgKind::InventoryDisturbType, Variable::ofInt(static_cast<int>(type))}});
+}
+
+void Creature::finishRest() {
+    if (currentHitPoints() < maxHitPoints()) {
+        setCurrentHitPoints(maxHitPoints());
+    }
+    // MERGE-NOTE: upstream's Force points: the pool without the temporary
+    // points fills to the derived maximum.
+    if (_currentForce < maxForcePoints()) {
+        _currentForce = maxForcePoints();
+    }
+    runRestedScript();
+}
+
+void Creature::runRestedScript() {
+    if (_onRested.empty()) {
+        return;
+    }
+    _game.scriptRunner().run(_onRested, _id);
+}
+
+// Compatibility with our callers
+
+void Creature::addBaseForcePoints(int amount) {
+    // MERGE-NOTE: upstream derives the maximum from the base points (and the
+    // player character's level history) on demand; current moves by the
+    // change, as our rule had it.
+    const int before = maxForcePoints();
+    _forcePoints = std::max(0, _forcePoints + amount);
+    _currentForce = std::clamp(_currentForce + maxForcePoints() - before, 0, std::max(0, maxForcePoints()));
+}
+
+void Creature::setCurrentForcePoints(int value) {
+    // MERGE-NOTE: upstream keeps the temporary pool apart (currentForce() adds
+    // it); our callers pass the whole value.
+    _currentForce = std::clamp(value - _temporaryForcePoints, 0, std::max(0, maxForcePoints()));
+}
+
+std::string Creature::getHeldPoseAnimation() const {
+    // MERGE-NOTE: upstream poses a held creature from its creature state; our
+    // callers (co-op steering) only ask whether something holds it.
+    return isImmobilizingState(static_cast<CreatureState>(_effectState)) ? "held" : "";
+}
+
+bool Creature::swapWeaponSets() {
+    // MERGE-NOTE: upstream swaps the sets in its SwitchWeapons action; the
+    // K1 two-set HUD (ours) asks for an immediate swap.
+    if (!getEquippedItem(InventorySlots::rightWeapon) && !getEquippedItem(InventorySlots::leftWeapon) &&
+        !getEquippedItem(InventorySlots::rightWeapon2) && !getEquippedItem(InventorySlots::leftWeapon2)) {
+        return false;
+    }
+    return addSwitchWeaponsAction(true);
+}
+
+void Creature::refreshEquippedItems() {
+    replaceEffectState(rebuildEquippedItemEffects(_equipment));
+    updateEquipmentPresentation();
+}
+
+bool Creature::wieldsLightsaber() const {
+    auto weapon = getEquippedItem(InventorySlots::rightWeapon);
+    return weapon && weapon->isLightsaber();
+}
+
+int Creature::saberFormInEffect() const {
+    return forms::saberFormInEffect(activeForm(), wieldsLightsaber());
 }
 
 } // namespace game

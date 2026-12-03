@@ -21,9 +21,7 @@ static size_t categoryIndex(StatusSummaryCategory category) {
 }
 
 bool StatusSummaryBatch::empty() const {
-    return std::none_of(entries.begin(), entries.end(), [](const auto &entry) {
-        return entry.active;
-    });
+    return !requested;
 }
 
 const StatusSummaryEntry &StatusSummaryBatch::entry(StatusSummaryCategory category) const {
@@ -40,32 +38,137 @@ std::vector<StatusSummaryCategory> StatusSummaryBatch::activeCategories() const 
     return result;
 }
 
-void StatusSummaryAccumulator::submit(
+bool StatusSummaryBatch::flashes(StatusSummaryCategory category, bool tsl) const {
+    const int dark = entry(StatusSummaryCategory::DarkSideShift).amount;
+    const int light = entry(StatusSummaryCategory::LightSideShift).amount;
+    switch (category) {
+    case StatusSummaryCategory::NetShift:
+        return false;
+    case StatusSummaryCategory::DarkSideShift:
+        return !tsl || light < dark;
+    case StatusSummaryCategory::LightSideShift:
+        return !tsl || dark < light;
+    default:
+        return true;
+    }
+}
+
+bool StatusSummaryAccumulator::submit(
     StatusSummaryCategory category,
     int amount,
     std::vector<std::string> items) {
 
+    // A suppressed report is swallowed whole.
+    if (swallowedBySuppression()) {
+        return false;
+    }
     auto &entry = _pending.entries.at(categoryIndex(category));
-    entry.active = true;
-    entry.amount += amount;
-    entry.items.insert(entry.items.end(),
-                       std::make_move_iterator(items.begin()),
-                       std::make_move_iterator(items.end()));
+    switch (category) {
+    case StatusSummaryCategory::Credits:
+        // A change against the running total's sign marks gains and losses as
+        // mixed.
+        if (amount == 0) {
+            return true;
+        }
+        if ((entry.amount > 0 && amount < 0) || (entry.amount < 0 && amount > 0)) {
+            entry.mixed = true;
+        }
+        entry.amount += amount;
+        entry.active = true;
+        break;
+    case StatusSummaryCategory::PlotXP:
+    case StatusSummaryCategory::StealthXP:
+        if (amount == 0) {
+            return true;
+        }
+        entry.amount += amount;
+        entry.active = entry.amount != 0;
+        break;
+    case StatusSummaryCategory::DarkSideShift:
+    case StatusSummaryCategory::LightSideShift: {
+        if (amount == 0) {
+            return true;
+        }
+        entry.amount += amount;
+        entry.active = entry.amount != 0;
+        // Both sides moved by different totals: the net shift shows too.
+        const int dark = _pending.entry(StatusSummaryCategory::DarkSideShift).amount;
+        const int light = _pending.entry(StatusSummaryCategory::LightSideShift).amount;
+        auto &net = _pending.entries.at(categoryIndex(StatusSummaryCategory::NetShift));
+        net.amount = light - dark;
+        net.active = dark != 0 && light != 0 && dark != light;
+        break;
+    }
+    case StatusSummaryCategory::InfluenceGained:
+    case StatusSummaryCategory::InfluenceLost:
+        // Only the named party NPCs show; any other index still asks for the
+        // summary.
+        if (amount >= 0 && amount < kStatusSummaryInfluenceMemberCount) {
+            entry.npcs.insert(amount);
+            entry.active = true;
+        }
+        break;
+    case StatusSummaryCategory::MaxForcePointsGained:
+    case StatusSummaryCategory::MaxForcePointsLost:
+        entry.amount += amount;
+        entry.active = entry.amount != 0;
+        break;
+    default:
+        entry.active = true;
+        entry.amount += amount;
+        entry.items.insert(entry.items.end(),
+                           std::make_move_iterator(items.begin()),
+                           std::make_move_iterator(items.end()));
+        break;
+    }
+    _pending.requested = true;
+    return true;
 }
 
-void StatusSummaryAccumulator::submitAlignment(int shift) {
-    if (shift == 0) {
-        return;
+bool StatusSummaryAccumulator::submitLevelUpSound() {
+    // A suppression swallows the chime like any other report.
+    if (swallowedBySuppression()) {
+        return false;
     }
-    auto &light = _pending.entries.at(categoryIndex(StatusSummaryCategory::LightSideShift));
-    auto &dark = _pending.entries.at(categoryIndex(StatusSummaryCategory::DarkSideShift));
-    if (shift > 0) {
-        light.amount += shift;
+    _pending.levelUpSound = true;
+    return true;
+}
+
+bool StatusSummaryAccumulator::submitQuestSound(bool complete) {
+    // A suppression swallows the notice like any other report.
+    if (swallowedBySuppression()) {
+        return false;
+    }
+    if (complete) {
+        _pending.questCompleteSound = true;
     } else {
-        dark.amount -= shift;
+        _pending.questNewSound = true;
     }
-    light.active = light.amount > dark.amount;
-    dark.active = dark.amount > light.amount;
+    return true;
+}
+
+bool StatusSummaryAccumulator::swallowedBySuppression() {
+    if (_suppressed <= 0) {
+        return false;
+    }
+    --_suppressed;
+    return true;
+}
+
+std::optional<StatusSummaryBatch> StatusSummaryAccumulator::takeSoundBatch() {
+    if (_displayed || _pending.requested ||
+        !(_pending.levelUpSound || _pending.questNewSound || _pending.questCompleteSound)) {
+        return std::nullopt;
+    }
+    auto batch = std::move(_pending);
+    _pending = StatusSummaryBatch();
+    return batch;
+}
+
+void StatusSummaryAccumulator::suppress(int count) {
+    if (count >= 0) {
+        _suppressed = count;
+    }
 }
 
 bool StatusSummaryAccumulator::beginPresentation() {
@@ -81,29 +184,41 @@ void StatusSummaryAccumulator::acknowledge() {
     _displayed.reset();
 }
 
+void StatusSummaryAccumulator::discardPending() {
+    _pending = StatusSummaryBatch();
+}
+
 void StatusSummaryAccumulator::reset() {
     _pending = StatusSummaryBatch();
     _displayed.reset();
+    _suppressed = 0;
 }
 
 void StatusSummaryIndicator::activate() {
     _timer.reset(kStatusSummaryIndicatorDuration);
     _visible = true;
+    _starting = true;
 }
 
-void StatusSummaryIndicator::update(float dt) {
+bool StatusSummaryIndicator::update(float dt) {
     if (!_visible) {
-        return;
+        return false;
+    }
+    const bool started = _starting && dt > 0.0f;
+    if (started) {
+        _starting = false;
     }
     _timer.update(dt);
     if (_timer.elapsed()) {
         _visible = false;
     }
+    return started;
 }
 
 void StatusSummaryIndicator::reset() {
     _timer.reset(0.0f);
     _visible = false;
+    _starting = false;
 }
 
 } // namespace game

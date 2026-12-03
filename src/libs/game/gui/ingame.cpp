@@ -15,8 +15,8 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+#include "reone/game/displayname.h"
 #include "reone/game/gui/ingame.h"
-#include "reone/game/gui/ingame/itembacking.h"
 
 #include <algorithm>
 #include <array>
@@ -26,10 +26,12 @@
 #include "reone/game/d20/classes.h"
 #include "reone/game/di/services.h"
 #include "reone/game/game.h"
+#include "reone/game/gui/ingame/itembacking.h"
 #include "reone/game/object/creature.h"
 #include "reone/game/party.h"
-#include "reone/resource/provider/textures.h"
 #include "reone/game/types.h"
+#include "reone/resource/provider/textures.h"
+#include "reone/resource/strings.h"
 
 using namespace reone::audio;
 
@@ -41,9 +43,16 @@ namespace reone {
 
 namespace game {
 
+/** The tutorial windows that the in-game menu's screens bring. */
+static constexpr int kEquipSlotTutorial = 11;
+static constexpr int kMessagesTutorial = 12;
+static constexpr int kMapTutorial = 13;
+static constexpr int kInventoryTutorial = 20;
+
 void InGameMenu::init() {
-    _host = std::make_unique<InGameMenuHost>(_gameId, _game.options().graphics,
-        _presentation, [this](InGameMenuTab tab) { navigate(tab); }, [this]() { return footer(); });
+    _host = std::make_unique<InGameMenuHost>(_game.gameId(), _game.options().graphics,
+        _presentation, [this](InGameMenuTab tab) { navigate(tab); }, [this]() { return footer(); },
+        [this](int member) { changeCharacter(member); });
     _host->init();
     loadEquipment();
     loadInventory();
@@ -60,16 +69,19 @@ void InGameMenu::loadEquipment() {
     _equip = std::make_shared<Equipment>(_gameId, _game.options().graphics,
         _presentation, _services.resource.strings, newEquipmentMenuBacking(_game, _services),
         [this]() { _game.openInGame(); });
+    _equip->setOnSlotOpened([this]() { _game.requestTutorialWindow(kEquipSlotTutorial); });
+    _equip->setOnMessage([this](const std::string &message) { _game.showMessagePopup(message); });
     _equip->setOnSwapWeapons([this]() {
         // equip_p's Swap Weapons. Out of combat the swap is what the switch
         // action does on its first step, done now so the screen shows it; in
         // combat it queues, as the HUD's swap does; a co-op client asks the
         // host with the HUD's request.
-        auto leader = _game.party().getLeader();
+        auto leader = _game.viewedCreature();
         if (!leader || leader->isDead() || _game.isConversationActive()) {
             return false;
         }
         auto *coop = _game.coop();
+        if ((!coop || !coop->isClient()) && !_game.party().canPlayerLead(*leader)) return false;
         if ((coop && coop->isClient()) || leader->isInCombat()) {
             requestWeaponSwitch(_game, *leader);
             return false;
@@ -84,6 +96,7 @@ void InGameMenu::loadInventory() {
     _inventory = std::make_shared<InventoryMenu>(_gameId, _game.options().graphics,
         _presentation, newInventoryMenuBacking(_game, _services),
         [this]() { _game.openInGame(); });
+    _inventory->setOnMessage([this](int strRef) { _game.showMessagePopup(_services.resource.strings.getText(strRef)); });
     _inventory->init();
     _host->registerScreen(InGameMenuTab::Inventory, _inventory);
 }
@@ -129,59 +142,119 @@ void InGameMenu::loadMap() {
 }
 
 void InGameMenu::loadOptions() {
-    _options = std::make_shared<OptionsMenu>(_game, _services);
+    _options = std::make_shared<OptionsMenu>(_game, _services, true);
     _options->init();
     _host->registerScreen(InGameMenuTab::Options, _options);
 }
 
+void InGameMenu::leaveTab(InGameMenuTab next) {
+    if (next != InGameMenuTab::Equipment) {
+        closeEquipment();
+    }
+    const InGameMenuTab left = activeTab();
+    if (left == next) {
+        return;
+    }
+    if (left == InGameMenuTab::Inventory) {
+        _inventory->markViewedItemsSeen();
+    } else if (left == InGameMenuTab::Journal) {
+        _journal->markReadQuestsSeen();
+    }
+}
+
+void InGameMenu::closeEquipment() {
+    if (_equipmentOpen) {
+        _equip->endSession();
+    }
+    _equipmentOpen = false;
+}
+
+int InGameMenu::inventoryCharacter() const {
+    return _equipmentOpen ? _equip->browsedRosterIndex() : -1;
+}
+
+std::shared_ptr<Creature> InGameMenu::equipmentCharacter() const {
+    if (!_equipmentOpen || !_equip->browsingRoster()) {
+        return _game.viewedCreature();
+    }
+    return _equip->browsedCharacter();
+}
+
 void InGameMenu::openEquipment() {
+    leaveTab(InGameMenuTab::Equipment);
+    if (!_equipmentOpen) {
+        _equip->beginSession();
+        _equipmentOpen = true;
+    }
     _equip->update();
     _host->changeTab(InGameMenuTab::Equipment);
 }
 
 void InGameMenu::openEquipmentItems() {
+    leaveTab(InGameMenuTab::Equipment);
+    if (!_equipmentOpen) {
+        _equip->beginSession();
+        _equipmentOpen = true;
+    }
     _equip->openItems();
     _host->changeTab(InGameMenuTab::Equipment);
 }
 
 void InGameMenu::openInventory() {
+    leaveTab(InGameMenuTab::Inventory);
     _inventory->refreshPortraits();
     _inventory->refreshItems();
     _host->changeTab(InGameMenuTab::Inventory);
+    _game.requestTutorialWindow(kInventoryTutorial);
 }
 
 void InGameMenu::openCharacter() {
+    leaveTab(InGameMenuTab::Character);
     _character->refreshControls();
     _host->changeTab(InGameMenuTab::Character);
 }
 
 void InGameMenu::openAbilities() {
+    leaveTab(InGameMenuTab::Abilities);
     _abilities->refreshControls();
     _host->changeTab(InGameMenuTab::Abilities);
 }
 
 void InGameMenu::openPartySelection() {
-    _partySelect->prepare(PartySelectionContext());
+    // K1's menu has no Party tab (loadPartySelection): nothing to open.
+    if (!_partySelect) {
+        return;
+    }
+    leaveTab(InGameMenuTab::Party);
+    // The tab being left lets go of what it showed before the party screen
+    // brings its companions into being.
     _host->changeTab(InGameMenuTab::Party);
+    _partySelect->prepare(PartySelectionContext());
 }
 
 void InGameMenu::openMessages() {
+    leaveTab(InGameMenuTab::Messages);
     _messages->refresh();
     _messages->resetFilter();
     _host->changeTab(InGameMenuTab::Messages);
+    _game.requestTutorialWindow(kMessagesTutorial);
 }
 
 void InGameMenu::openJournal() {
+    leaveTab(InGameMenuTab::Journal);
     _journal->refresh();
     _host->changeTab(InGameMenuTab::Journal);
 }
 
 void InGameMenu::openMap() {
+    leaveTab(InGameMenuTab::Map);
     _map->refreshControls();
     _host->changeTab(InGameMenuTab::Map);
+    _game.requestTutorialWindow(kMapTutorial);
 }
 
 void InGameMenu::openOptions() {
+    leaveTab(InGameMenuTab::Options);
     // The Options page opens on itself, not on a page left open last time.
     _options->panels().closeAll();
     _options->closeCoop();
@@ -213,6 +286,7 @@ PresentationGUI *InGameMenu::activeTabPage() const {
 std::shared_ptr<Button> InGameMenu::getBtnChange2() { return _host->getBtnChange2(); }
 std::shared_ptr<Button> InGameMenu::getBtnChange3() { return _host->getBtnChange3(); }
 
+
 void InGameMenu::navigate(InGameMenuTab tab) {
     switch (tab) {
     case InGameMenuTab::Equipment: openEquipment(); break;
@@ -228,16 +302,49 @@ void InGameMenu::navigate(InGameMenuTab tab) {
     }
 }
 
+void InGameMenu::changeCharacter(int member) {
+    if (!_game.party().selectStandingMember(member)) {
+        return;
+    }
+    switch (activeTab()) {
+    case InGameMenuTab::Equipment:
+    case InGameMenuTab::Inventory:
+    case InGameMenuTab::Character:
+    case InGameMenuTab::Abilities:
+        navigate(activeTab());
+        break;
+    default:
+        break;
+    }
+}
+
 InGameMenuFooter InGameMenu::footer() const {
     InGameMenuFooter view;
+    view.newItems = _game.party().hasNewItems();
+    view.newJournalEntries = _game.journal().hasNewEntries();
     for (int i = 0; i < 3; ++i) {
         auto member = _game.party().getMember(i);
-        if (member) view.members[i] = {true, member->portrait(), member->isLevelUpPending()};
+        if (member)
+            view.members[i] = {true, member->portraitResRefForGoodEvil(), member->isLevelUpPending()};
     }
-    auto leader = _game.party().getLeader();
+    auto leader = equipmentCharacter();
+    if (_equipmentOpen && _equip->browsingRoster()) {
+        view.members = {};
+        if (leader) {
+            view.members[0] = {true, leader->portraitResRefForGoodEvil(), leader->isLevelUpPending()};
+        }
+    }
     if (!leader) return view;
     view.subjectPresent = true;
-    view.name = leader->name();
+    // A fallen character or one with a level-up pending shows no helpless mark.
+    view.subjectDebilitated = !leader->isDead() && !leader->isTemporarilyDead() &&
+                              !leader->isLevelUpPending() && leader->isDebilitated();
+    view.name = displayName(leader->name());
+    // TSL shows the character's name with its actions hidden, resolved for
+    // that character.
+    if (_game.isTSL()) {
+        view.name = _game.substituteLogTokens(std::move(view.name), *leader);
+    }
     auto &attributes = leader->attributes();
     for (int i = 0; i < 3; ++i) {
         auto clazz = attributes.getClassByPosition(i + 1);
@@ -248,6 +355,29 @@ InGameMenuFooter InGameMenu::footer() const {
     int hp = leader->maxHitPoints();
     view.vitalityPercent = hp > 0 ? std::clamp(100 * leader->currentHitPoints() / hp, 0, 100) : 0;
     return view;
+}
+
+int subScreenId(InGameMenuTab tab) {
+    switch (tab) {
+    case InGameMenuTab::Equipment:
+        return 1;
+    case InGameMenuTab::Inventory:
+        return 2;
+    case InGameMenuTab::Character:
+        return 3;
+    case InGameMenuTab::Abilities:
+        return 4;
+    case InGameMenuTab::Map:
+        return 5;
+    case InGameMenuTab::Journal:
+        return 6;
+    case InGameMenuTab::Options:
+        return 7;
+    case InGameMenuTab::Messages:
+        return 8;
+    default:
+        return 0;
+    }
 }
 
 } // namespace game

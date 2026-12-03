@@ -37,20 +37,20 @@ std::shared_ptr<TwoDA> makeLightsaberBaseItemsTable() {
     TwoDA::Builder builder;
     builder.columns({"maxattackrange", "crithitmult", "critthreat", "damageflags", "dietoroll",
                      "equipableslots", "itemclass", "numdice", "weapontype", "weaponwield",
-                     "ammunitiontype", "bodyvar"});
+                     "ammunitiontype", "bodyvar", "rangedweapon"});
     for (int i = 0; i <= 12; ++i) {
         if (i == 1) {
-            builder.row({"1.5", "2", "2", "2", "4", "48", "w_stunbaton", "1", "1", "1", "-1", ""});
+            builder.row({"1.5", "2", "2", "2", "4", "48", "w_stunbaton", "1", "1", "1", "-1", "", ""});
         } else if (i == 3) {
-            builder.row({"1.5", "2", "2", "2", "6", "48", "w_vbroswrd", "1", "1", "2", "-1", ""});
+            builder.row({"1.5", "2", "2", "2", "6", "48", "w_vbroswrd", "1", "1", "2", "-1", "", ""});
         } else if (i == 6) {
-            builder.row({"1.5", "2", "2", "2", "8", "48", "w_dblsbr", "1", "1", "3", "-1", ""});
+            builder.row({"1.5", "2", "2", "2", "8", "48", "w_dblsbr", "1", "1", "3", "-1", "", ""});
         } else if (i == 8) {
-            builder.row({"1.5", "2", "2", "2", "8", "48", "w_lghtsbr", "1", "1", "2", "-1", ""});
+            builder.row({"1.5", "2", "2", "2", "8", "48", "w_lghtsbr", "1", "1", "2", "-1", "", ""});
         } else if (i == 12) {
-            builder.row({"23", "2", "2", "2", "6", "48", "w_blstrpstl", "1", "4", "4", "-1", ""});
+            builder.row({"23", "2", "2", "2", "6", "48", "w_blstrpstl", "1", "4", "4", "-1", "", "1"});
         } else {
-            builder.row({"", "", "", "", "", "", "", "", "", "", "", ""});
+            builder.row({"", "", "", "", "", "", "", "", "", "", "", "", ""});
         }
     }
     return std::shared_ptr<TwoDA>(builder.build());
@@ -89,6 +89,8 @@ protected:
 TEST_F(EquipmentOperation, equips_replaces_and_returns_items_to_explicit_inventory) {
     auto owner = game.newCreature();
     auto subject = game.newCreature();
+    // Not a player character: no minimum equip level applies.
+    subject->setPC(false);
     auto first = makeItem(game, "first", 8, 1);
     auto second = makeItem(game, "second", 3, 1);
     owner->addItem(first);
@@ -113,6 +115,8 @@ TEST_F(EquipmentOperation, equips_replaces_and_returns_items_to_explicit_invento
 TEST_F(EquipmentOperation, preserves_stacked_candidates_and_clears_both_hands) {
     auto owner = game.newCreature();
     auto subject = game.newCreature();
+    // Not a player character: no minimum equip level applies.
+    subject->setPC(false);
     auto stack = makeItem(game, "saber", 8, 3);
     owner->addItem(stack);
     EXPECT_EQ(EquipmentOperationOutcome::Applied,
@@ -136,49 +140,93 @@ TEST_F(EquipmentOperation, preserves_stacked_candidates_and_clears_both_hands) {
 }
 
 TEST_F(EquipmentOperation, clears_paired_hand_for_restricted_weapons_and_supports_alternate_slots) {
-    for (int baseItem : {1, 6}) {
-        for (auto slots : {std::pair {InventorySlots::rightWeapon, InventorySlots::leftWeapon},
-                           std::pair {InventorySlots::rightWeapon2, InventorySlots::leftWeapon2}}) {
-            Game alternate(GameID::TSL, "", engine.options(), engine.services(), console);
-            Game &operationGame = slots.first == InventorySlots::rightWeapon2 ? alternate : game;
-            auto subject = operationGame.newCreature();
-            auto owner = operationGame.newCreature();
-            auto main = makeItem(operationGame, "main", 8, 1);
-            auto off = makeItem(operationGame, "off", 3, 1);
-            auto baton = makeItem(operationGame, "restricted", baseItem, 1);
-            ASSERT_TRUE(subject->equip(slots.first, main));
-            ASSERT_TRUE(subject->equip(slots.second, off));
-            owner->addItem(baton);
-            EXPECT_EQ(EquipmentOperationOutcome::Applied,
-                      applyEquipmentOperation(operationGame, *subject, *owner, baton, slots.first));
-            EXPECT_FALSE(subject->getEquippedItem(slots.second));
-            EXPECT_EQ(baton, subject->getEquippedItem(slots.first));
-            EXPECT_EQ(2u, owner->items().size());
-            EXPECT_EQ(owner->id(), main->owner());
-            EXPECT_EQ(owner->id(), off->owner());
-            EXPECT_EQ(EquipmentOperationOutcome::Applied,
-                      applyEquipmentOperation(operationGame, *subject, *owner, nullptr, slots.first));
-            EXPECT_EQ(3u, owner->items().size());
-            EXPECT_EQ(EquipmentOperationOutcome::Applied,
-                      applyEquipmentOperation(operationGame, *subject, *owner, main, slots.first));
-            EXPECT_EQ(EquipmentOperationOutcome::Applied,
-                      applyEquipmentOperation(operationGame, *subject, *owner, off, slots.second));
-            EXPECT_EQ(1u, owner->items().size());
-            EXPECT_EQ(owner->id(), baton->owner());
-        }
+    for (auto slots : {std::pair {InventorySlots::rightWeapon, InventorySlots::leftWeapon},
+                       std::pair {InventorySlots::rightWeapon2, InventorySlots::leftWeapon2}}) {
+        Game alternate(GameID::TSL, "", engine.options(), engine.services(), console);
+        Game &operationGame = slots.first == InventorySlots::rightWeapon2 ? alternate : game;
+        auto subject = operationGame.newCreature();
+        // Not a player character: no minimum equip level applies.
+        subject->setPC(false);
+        auto owner = operationGame.newCreature();
+        auto main = makeItem(operationGame, "main", 8, 1);
+        auto off = makeItem(operationGame, "off", 3, 1);
+        auto doubleBlade = makeItem(operationGame, "restricted", 6, 1);
+        ASSERT_TRUE(subject->equip(slots.first, main));
+        ASSERT_TRUE(subject->equip(slots.second, off));
+        owner->addItem(doubleBlade);
+        EXPECT_EQ(EquipmentOperationOutcome::Applied,
+                  applyEquipmentOperation(operationGame, *subject, *owner, doubleBlade, slots.first));
+        EXPECT_FALSE(subject->getEquippedItem(slots.second));
+        EXPECT_EQ(doubleBlade, subject->getEquippedItem(slots.first));
+        EXPECT_EQ(2u, owner->items().size());
+        EXPECT_EQ(owner->id(), main->owner());
+        EXPECT_EQ(owner->id(), off->owner());
+        EXPECT_EQ(EquipmentOperationOutcome::Applied,
+                  applyEquipmentOperation(operationGame, *subject, *owner, nullptr, slots.first));
+        EXPECT_EQ(3u, owner->items().size());
+        EXPECT_EQ(EquipmentOperationOutcome::Applied,
+                  applyEquipmentOperation(operationGame, *subject, *owner, main, slots.first));
+        EXPECT_EQ(EquipmentOperationOutcome::Applied,
+                  applyEquipmentOperation(operationGame, *subject, *owner, off, slots.second));
+        EXPECT_EQ(1u, owner->items().size());
+        EXPECT_EQ(owner->id(), doubleBlade->owner());
+    }
+}
+
+TEST_F(EquipmentOperation, stun_baton_keeps_the_other_hand_in_either_hand) {
+    for (auto slots : {std::pair {InventorySlots::rightWeapon, InventorySlots::leftWeapon},
+                       std::pair {InventorySlots::rightWeapon2, InventorySlots::leftWeapon2}}) {
+        Game alternate(GameID::TSL, "", engine.options(), engine.services(), console);
+        Game &operationGame = slots.first == InventorySlots::rightWeapon2 ? alternate : game;
+        auto subject = operationGame.newCreature();
+        // Not a player character: no minimum equip level applies.
+        subject->setPC(false);
+        auto owner = operationGame.newCreature();
+        auto main = makeItem(operationGame, "main", 8, 1);
+        auto off = makeItem(operationGame, "off", 3, 1);
+        auto baton = makeItem(operationGame, "baton", 1, 1);
+        ASSERT_TRUE(subject->equip(slots.first, main));
+        ASSERT_TRUE(subject->equip(slots.second, off));
+        owner->addItem(baton);
+
+        // In the main hand, beside an off-hand weapon.
+        EXPECT_EQ(EquipmentOperationOutcome::Applied,
+                  applyEquipmentOperation(operationGame, *subject, *owner, baton, slots.first));
+        EXPECT_EQ(baton, subject->getEquippedItem(slots.first));
+        EXPECT_EQ(off, subject->getEquippedItem(slots.second));
+        EXPECT_EQ(owner->id(), main->owner());
+
+        // In the off hand, beside a main-hand weapon.
+        EXPECT_EQ(EquipmentOperationOutcome::Applied,
+                  applyEquipmentOperation(operationGame, *subject, *owner, main, slots.first));
+        EXPECT_EQ(EquipmentOperationOutcome::Applied,
+                  applyEquipmentOperation(operationGame, *subject, *owner, nullptr, slots.second));
+        EXPECT_EQ(EquipmentOperationOutcome::Applied,
+                  applyEquipmentOperation(operationGame, *subject, *owner, baton, slots.second));
+        EXPECT_EQ(main, subject->getEquippedItem(slots.first));
+        EXPECT_EQ(baton, subject->getEquippedItem(slots.second));
+        EXPECT_EQ(1u, owner->items().size());
+        EXPECT_EQ(owner->id(), off->owner());
     }
 }
 
 TEST_F(EquipmentOperation, rejects_invalid_foreign_and_retired_requests_without_mutation) {
     auto subject = game.newCreature();
+    // Not a player character: no minimum equip level applies.
+    subject->setPC(false);
     auto owner = game.newCreature();
     auto foreign = game.newCreature();
     auto main = makeItem(game, "main", 8, 1);
     auto incompatible = makeItem(game, "blaster", 12, 2);
+    auto off = makeItem(game, "off", 3, 1);
     ASSERT_TRUE(subject->equip(InventorySlots::rightWeapon, main));
+    ASSERT_TRUE(subject->equip(InventorySlots::leftWeapon, off));
+    ASSERT_TRUE(subject->takeEquippedItem(main));
     owner->addItem(incompatible);
     EXPECT_EQ(EquipmentOperationOutcome::Rejected,
               applyEquipmentOperation(game, *subject, *owner, incompatible, InventorySlots::leftWeapon));
+    ASSERT_TRUE(subject->takeEquippedItem(off));
+    ASSERT_TRUE(subject->equip(InventorySlots::rightWeapon, main));
     EXPECT_EQ(EquipmentOperationOutcome::Rejected,
               applyEquipmentOperation(game, *subject, *foreign, incompatible, InventorySlots::rightWeapon));
     EXPECT_EQ(EquipmentOperationOutcome::Rejected,
@@ -200,6 +248,7 @@ TEST_F(EquipmentOperation, equip_action_with_a_two_handed_weapon_takes_the_off_h
     // on, and the creature fought with both. The equipment screen clears it.
     for (int baseItem : {1, 6}) {
         auto subject = game.newCreature();
+        subject->setPC(false); // upstream: the player character's equip level gate
         auto main = makeItem(game, "main", 12, 1);
         auto off = makeItem(game, "off", 12, 1);
         auto twoHanded = makeItem(game, "two_handed", baseItem, 1);
@@ -221,6 +270,7 @@ TEST_F(EquipmentOperation, equip_action_with_a_two_handed_weapon_takes_the_off_h
 
 TEST_F(EquipmentOperation, equip_action_with_a_one_handed_weapon_keeps_the_off_hand_weapon) {
     auto subject = game.newCreature();
+    subject->setPC(false); // upstream: the player character's equip level gate
     auto main = makeItem(game, "main", 12, 1);
     auto off = makeItem(game, "off", 12, 1);
     auto other = makeItem(game, "other", 12, 1);
@@ -258,6 +308,7 @@ TEST_F(EquipmentOperation, equips_a_busy_companion_at_once_from_the_inventory_th
     // equipment at once and leaves the creature's actions alone.
     auto holder = game.newCreature();
     auto companion = game.newCreature();
+    companion->setPC(false); // upstream creatures start IsPC=1, whose equip level gate a level-0 creature fails
     auto worn = makeItem(game, "worn", 3, 1);
     auto better = makeItem(game, "better", 8, 1);
     ASSERT_TRUE(companion->equip(InventorySlots::rightWeapon, worn));

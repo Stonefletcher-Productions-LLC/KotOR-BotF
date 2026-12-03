@@ -47,8 +47,11 @@ void ByteWriter::patchU16(size_t offset, uint16_t value) {
 }
 
 bool ByteReader::need(size_t count) {
-    if (_failed || _size - _offset < count) {
-        _failed = true;
+    if (_failed) {
+        return false;
+    }
+    if (_size - _offset < count) {
+        fail("read past the end");
         return false;
     }
     return true;
@@ -64,7 +67,7 @@ uint8_t ByteReader::u8() {
 bool ByteReader::boolean() {
     uint8_t value = u8();
     if (value > 1) {
-        _failed = true;
+        fail("boolean not 0 or 1");
         return false;
     }
     return value == 1;
@@ -108,7 +111,7 @@ float ByteReader::f32() {
     float value;
     std::memcpy(&value, &bits, sizeof(value));
     if (!std::isfinite(value)) {
-        _failed = true;
+        fail("non-finite float");
         return 0.0f;
     }
     return value;
@@ -119,8 +122,12 @@ std::string ByteReader::str() {
     if (_failed) {
         return std::string();
     }
-    if (length > _maxString || !need(length)) {
-        _failed = true;
+    if (length > _maxString) {
+        fail("string over the length limit");
+        _whyLength = length;
+        return std::string();
+    }
+    if (!need(length)) {
         return std::string();
     }
     std::string value(reinterpret_cast<const char *>(_data + _offset), length);

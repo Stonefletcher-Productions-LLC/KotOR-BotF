@@ -22,9 +22,13 @@
 
 #include "../fixtures/engine.h"
 
+#include "reone/game/action/movetoobject.h"
+#include "reone/game/action/startconversation.h"
+#include "reone/game/object/area.h"
 #include "reone/game/console.h"
 #include "reone/game/game.h"
 #include "reone/game/object/creature.h"
+#include "reone/game/object/placeable.h"
 #include "reone/game/object/module.h"
 #include "reone/game/party.h"
 #include "reone/game/reputes.h"
@@ -36,6 +40,10 @@ using namespace testing;
 
 void reone::game::TestGameModule::clickCreature(Module &module, const std::shared_ptr<Creature> &creature) {
     module.onCreatureClick(creature);
+}
+
+void reone::game::TestGameModule::clickPlaceable(Module &module, const std::shared_ptr<Placeable> &placeable) {
+    module.onPlaceableClick(placeable);
 }
 
 namespace {
@@ -59,7 +67,9 @@ protected:
     void SetUp() override {
         _engine.init();
         _game = std::make_unique<Game>(GameID::KotOR, std::filesystem::path {}, _engine.options(), _engine.services(), _console);
-        _module = _game->newModule();
+        // The context menu is the active module's.
+        TestGameModule::setActiveModuleArea(*_game, _game->newArea());
+        _module = _game->module();
 
         _leader = _game->newCreature();
         _leader->setFaction(kLeaderFaction);
@@ -123,12 +133,70 @@ TEST_F(CreatureInteractionTest, creature_that_is_hostile_to_the_leader_is_presen
     hostileOnly(kOtherFaction, kLeaderFaction);
 
     EXPECT_TRUE(_module->isHostileToPartyLeader(*_other));
-    EXPECT_EQ(ActionType::AttackObject, queuedActionType());
+    // The click orders an attack, which waits on the leader's round.
+    TestGameModule::clickCreature(*_module, _other);
+    SmallVector<Combat::PendingEntry, 4> pending;
+    _game->combat().pendingScheduled(*_leader, pending);
+    ASSERT_FALSE(pending.empty());
+    EXPECT_EQ(1, pending.front().type);
     EXPECT_THAT(contextActionTypes(), Contains(ActionType::AttackObject));
+}
+
+// A player's click on a second hostile in combat, while the leader is still on
+// its way to the first, retargets: the walk to the first goes, and the new
+// target is the one attempted. Before, the click only added a round entry
+// behind the stale walk, which went on for good when the first foe was boxed
+// in (the leader walked at a Vulkar 5 m off while another hit it from 1 m; every
+// click on that one said "no action queued (4 pending)").
+TEST_F(CreatureInteractionTest, clicking_another_hostile_in_combat_drops_the_walk_to_the_first) {
+    hostileOnly(kOtherFaction, kLeaderFaction);
+    auto second = _game->newCreature();
+    second->setFaction(kOtherFaction);
+    _leader->setCombatState(true, CombatActivation::Direct, false);
+    _leader->addAction(_game->newAction<MoveToObjectAction>(_other, true, 1.0f));
+    _leader->setAttemptedAttackTarget(_other->id());
+
+    TestGameModule::clickCreature(*_module, second);
+
+    for (const auto &action : _leader->actions()) {
+        auto *move = dyn_cast<MoveToObjectAction>(action.get());
+        EXPECT_FALSE(move && move->target() == _other) << "the walk to the first foe is still queued";
+    }
+    EXPECT_EQ(second->id(), _leader->getAttemptedAttackTarget());
+}
+
+// A click on the foe the leader is already after keeps the walk: it is not a
+// retarget.
+TEST_F(CreatureInteractionTest, clicking_the_same_hostile_in_combat_keeps_the_walk) {
+    hostileOnly(kOtherFaction, kLeaderFaction);
+    _leader->setCombatState(true, CombatActivation::Direct, false);
+    auto walk = _game->newAction<MoveToObjectAction>(_other, true, 1.0f);
+    _leader->addAction(walk);
+    _leader->setAttemptedAttackTarget(_other->id());
+
+    TestGameModule::clickCreature(*_module, _other);
+
+    ASSERT_FALSE(_leader->actions().empty());
+    EXPECT_EQ(walk.get(), _leader->actions().front().get());
 }
 
 TEST_F(CreatureInteractionTest, dead_creatures_are_never_hostile_regardless_of_disposition) {
     hostileOnly(kOtherFaction, kLeaderFaction);
+    // Dying reads the effects death keeps and the body's destroy delay.
+    ON_CALL(_engine.resourceModule().twoDas(), get("removefxondeath"))
+        .WillByDefault(Return(std::shared_ptr<resource::TwoDA>(resource::TwoDA::Builder()
+                                                                   .columns({"label", "effecttype"})
+                                                                   .row({"EFFECT_DISGUISE", "62"})
+                                                                   .row({"EFFECT_BEAM", "21"})
+                                                                   .build())));
+    ON_CALL(_engine.resourceModule().twoDas(), get("appearance"))
+        .WillByDefault(Return(std::shared_ptr<resource::TwoDA>(resource::TwoDA::Builder()
+                                                                   .columns({"destroyobjectdelay"})
+                                                                   .row({""})
+                                                                   .build())));
+    _engine.initCombatTables();
+    // The body's destruction is queued on the active module.
+    TestGameModule::setActiveModuleArea(*_game, _game->newArea());
     // Dying renames the creature to its authored "remains" string.
     EXPECT_CALL(_engine.resourceModule().strings(), getText(_))
         .Times(AnyNumber())
@@ -140,6 +208,187 @@ TEST_F(CreatureInteractionTest, dead_creatures_are_never_hostile_regardless_of_d
     EXPECT_THAT(contextActionTypes(), Not(Contains(ActionType::AttackObject)));
 }
 
+namespace {
+
+// A request to talk, as StartConversationAction sends it once the leader has
+// walked up after a click (the click set the conversation under way), and the
+// event that reaches the one talked to.
+void requestTalk(Game &game, Creature &speaker, Creature &target) {
+    game.setDialogUnderWay(true);
+    game.requestConversation(speaker, target, "", false, false, {});
+}
+
+Object::ConversationEvent requestEvent(const Creature &speaker) {
+    Object::ConversationEvent event;
+    event.speaker = speaker.id();
+    event.patternNumber = -1;
+    return event;
+}
+
+} // namespace
+
+// The host's PC clicked the companion a guest plays (Jolee on unk_m41aa): his
+// conversation script answered with neither BeginConversation nor
+// ResetDialogState, and the conversation stayed under way for good, so every
+// later click of the host's did nothing. A request its script leaves
+// unanswered now lets the clicks go.
+TEST_F(CreatureInteractionTest, a_request_to_talk_no_script_answers_lets_the_player_s_clicks_go) {
+    hostileOnly(kLeaderFaction, kOtherFaction);
+    EXPECT_CALL(_engine.resourceModule().scripts(), get(_)).Times(AnyNumber()).WillRepeatedly(Return(nullptr));
+    _game->initLocalServices(); // the conversation script runs
+    requestTalk(*_game, *_leader, *_other);
+    ASSERT_TRUE(_game->isDialogUnderWay());
+
+    _other->receiveConversationEvent(requestEvent(*_leader));
+
+    EXPECT_FALSE(_game->isDialogUnderWay());
+    EXPECT_FALSE(_game->isConversationRequestedOf(_other->id()));
+    // The next click, a select and a click as the mouse gives them, talks again.
+    EXPECT_FALSE(_module->clickObject(_other)) << "the first click selects";
+    EXPECT_TRUE(_module->clickObject(_other));
+    ASSERT_EQ(1ll, _leader->actions().size());
+    EXPECT_EQ(ActionType::StartConversation, _leader->actions().front()->type());
+}
+
+// A shout the creature hears (a matched pattern) is no request: it lets no
+// request to talk go.
+TEST_F(CreatureInteractionTest, a_shout_heard_lets_no_request_to_talk_go) {
+    EXPECT_CALL(_engine.resourceModule().scripts(), get(_)).Times(AnyNumber()).WillRepeatedly(Return(nullptr));
+    _game->initLocalServices(); // the conversation script runs
+    requestTalk(*_game, *_leader, *_other);
+    auto shout = requestEvent(*_leader);
+    shout.patternNumber = 0;
+
+    _other->receiveConversationEvent(shout);
+
+    EXPECT_TRUE(_game->isDialogUnderWay());
+    EXPECT_TRUE(_game->isConversationRequestedOf(_other->id()));
+}
+
+// The event of an earlier request, reaching another creature, leaves the
+// pending request to this one waiting for its own answer.
+TEST_F(CreatureInteractionTest, an_unanswered_event_lets_only_its_own_request_go) {
+    EXPECT_CALL(_engine.resourceModule().scripts(), get(_)).Times(AnyNumber()).WillRepeatedly(Return(nullptr));
+    _game->initLocalServices(); // the conversation script runs
+    auto third = _game->newCreature();
+    requestTalk(*_game, *_leader, *_other);
+
+    third->receiveConversationEvent(requestEvent(*_leader));
+
+    EXPECT_TRUE(_game->isDialogUnderWay());
+    EXPECT_TRUE(_game->isConversationRequestedOf(_other->id()));
+}
+
+// A request the script began is no longer pending: beginning it consumed it.
+TEST_F(CreatureInteractionTest, beginning_a_conversation_consumes_the_request) {
+    EXPECT_CALL(_engine.resourceModule().scripts(), get(_)).Times(AnyNumber()).WillRepeatedly(Return(nullptr));
+    _game->initLocalServices(); // the conversation script runs
+    requestTalk(*_game, *_leader, *_other);
+
+    _game->beginConversation(_other, "", _leader);
+
+    EXPECT_FALSE(_game->isConversationRequestedOf(_other->id()));
+}
+
+// A click to talk while another conversation's admission is pending (a
+// creature's talk that has not set off yet, with nothing under way) is
+// refused admission and starts nothing. It set the conversation under way
+// all the same, which held every later click shut until the other talk ended,
+// and for good when it never ran. It leaves it as it found it now.
+TEST_F(CreatureInteractionTest, a_click_to_talk_refused_admission_leaves_the_clicks_open) {
+    hostileOnly(kLeaderFaction, kOtherFaction);
+    auto pending = _game->globalFade().admitDialog();
+    ASSERT_TRUE(pending);
+    ASSERT_FALSE(_game->isDialogUnderWay());
+
+    TestGameModule::clickCreature(*_module, _other);
+
+    EXPECT_FALSE(_game->isDialogUnderWay()) << "the refused click leaves no conversation under way";
+    EXPECT_TRUE(_game->globalFade().isCurrentDialog(pending)) << "the pending talk keeps its admission";
+
+    // Once the other talk is done, the click talks as ever.
+    _game->globalFade().finishDialog(pending);
+    TestGameModule::clickCreature(*_module, _other);
+    EXPECT_TRUE(_game->isDialogUnderWay());
+    EXPECT_TRUE(_game->globalFade().dialogPending());
+}
+
+// A request to talk reaches its target as a conversation event. One whose
+// target left the area, or was destroyed, before the event ran never reached
+// it: its admission and the conversation under way held the clicks shut for
+// good. It is let go; one whose target is there waits for the answer.
+TEST_F(CreatureInteractionTest, a_request_to_talk_to_one_gone_from_the_area_lets_the_clicks_go) {
+    _module->area()->add(_other);
+    _game->setDialogUnderWay(true);
+    _game->requestConversation(*_leader, *_other, "", false, false, _game->globalFade().admitDialog());
+    _game->updateDialogLocks(0.1f);
+    EXPECT_TRUE(_game->isConversationRequestedOf(_other->id())) << "its target is there: it waits for the answer";
+    EXPECT_TRUE(_game->isDialogUnderWay());
+
+    // Never in the area (or left it).
+    _game->dropConversationRequest();
+    auto away = _game->newCreature();
+    _game->requestConversation(*_leader, *away, "", false, false, _game->globalFade().admitDialog());
+    ASSERT_TRUE(_game->globalFade().dialogPending());
+    _game->updateDialogLocks(0.1f);
+    EXPECT_FALSE(_game->isConversationRequestedOf(away->id()));
+    EXPECT_FALSE(_game->isDialogUnderWay());
+    EXPECT_FALSE(_game->globalFade().dialogPending()) << "its admission is let go";
+    EXPECT_EQ(1u, _game->dialogLockReleases());
+
+    // Destroyed.
+    _game->dropConversationRequest();
+    auto destroyed = _game->newCreature();
+    _game->setDialogUnderWay(true);
+    _game->requestConversation(*_leader, *destroyed, "", false, false, _game->globalFade().admitDialog());
+    const uint32_t id = destroyed->id();
+    _game->destroyRuntimeObjectGraph(destroyed);
+    _game->updateDialogLocks(0.1f);
+    EXPECT_FALSE(_game->isConversationRequestedOf(id));
+    EXPECT_FALSE(_game->isDialogUnderWay());
+}
+
+// A creature walking up to talk holds the admission of its talk, which set
+// the conversation under way. Gone with its actor, the request was never
+// cancelled: the admission expired and the conversation stayed under way.
+TEST_F(CreatureInteractionTest, a_talk_whose_request_died_with_its_actor_lets_the_clicks_go) {
+    _game->setDialogUnderWay(true);
+    auto walk = _game->newAction<StartConversationAction>(_other, "");
+    walk->admit();
+    ASSERT_TRUE(walk->holdsAdmission());
+    _game->updateDialogLocks(0.1f);
+    EXPECT_TRUE(_game->isDialogUnderWay()) << "the walk to talk owns it";
+
+    walk.reset(); // its actor is gone, and its queue with it
+    _game->globalFade().update(0.1f);
+    _game->updateDialogLocks(0.1f);
+    EXPECT_FALSE(_game->isDialogUnderWay());
+    EXPECT_EQ(1u, _game->dialogLockReleases());
+}
+
+// Backstop: a conversation under way, or the player's input shut off, with no
+// owner at all is let go after the grace; one with an owner never is.
+TEST_F(CreatureInteractionTest, a_lock_nothing_owns_is_let_go_after_a_grace_and_an_owned_one_never) {
+    auto pending = _game->globalFade().admitDialog();
+    _game->setDialogUnderWay(true);
+    _game->setPlayerInputBlocked(true);
+    for (int i = 0; i < 100; ++i) {
+        _game->updateDialogLocks(0.1f);
+    }
+    EXPECT_TRUE(_game->isDialogUnderWay()) << "an admission pending owns both";
+    EXPECT_TRUE(_game->isPlayerInputBlocked());
+    EXPECT_EQ(0u, _game->dialogLockReleases());
+
+    _game->globalFade().finishDialog(pending);
+    _game->updateDialogLocks(4.5f);
+    EXPECT_TRUE(_game->isDialogUnderWay()) << "within the grace";
+    EXPECT_TRUE(_game->isPlayerInputBlocked());
+    _game->updateDialogLocks(0.6f);
+    EXPECT_FALSE(_game->isDialogUnderWay());
+    EXPECT_FALSE(_game->isPlayerInputBlocked());
+    EXPECT_EQ(2u, _game->dialogLockReleases());
+}
+
 TEST_F(CreatureInteractionTest, clicking_a_non_hostile_creature_without_a_conversation_queues_nothing) {
     hostileOnly(kLeaderFaction, kOtherFaction);
     _other->setConversation("");
@@ -147,4 +396,98 @@ TEST_F(CreatureInteractionTest, clicking_a_non_hostile_creature_without_a_conver
     TestGameModule::clickCreature(*_module, _other);
 
     EXPECT_TRUE(_leader->actions().empty());
+}
+
+// A placeable with a dialog is used, not talked to; its used script starts
+// whichever dialog it means.
+TEST_F(CreatureInteractionTest, placeable_with_a_used_script_is_used_not_talked_to) {
+    auto placeable = _game->newPlaceable();
+    placeable->setConversation("tar05_ff_dlg");
+    placeable->setOnUsedScript("k_ptar_startconv");
+
+    TestGameModule::clickPlaceable(*_module, placeable);
+
+    ASSERT_EQ(1ll, _leader->actions().size());
+    EXPECT_EQ(ActionType::OpenContainer, _leader->actions().front()->type());
+}
+
+TEST_F(CreatureInteractionTest, placeable_with_only_a_dialog_is_used_not_talked_to) {
+    auto placeable = _game->newPlaceable();
+    placeable->setConversation("tar05_ff_dlg");
+
+    TestGameModule::clickPlaceable(*_module, placeable);
+
+    ASSERT_EQ(1ll, _leader->actions().size());
+    EXPECT_EQ(ActionType::OpenContainer, _leader->actions().front()->type());
+}
+
+namespace {
+
+std::vector<ActionType> contextActionTypesOf(Module &module, const std::shared_ptr<Object> &object) {
+    std::vector<ActionType> types;
+    for (auto &action : module.getContextActions(object)) {
+        types.push_back(action.type);
+    }
+    return types;
+}
+
+constexpr int kHostileStanding = 0;
+constexpr int kNeutralStanding = 50;
+
+} // namespace
+
+// A hostile-appearance placeable with no inventory, in a faction hostile to
+// the party, is offered the attack, plot or not: Malak's captive Jedi
+// (sta_m45ad) are plot and turn hostile when one of his drain talks ends, and
+// their OnMeleeAttacked frees them. Before, only a locked container was.
+TEST_F(CreatureInteractionTest, hostile_placeable_without_inventory_is_offered_the_attack_even_when_plot) {
+    auto &reputes = static_cast<MockReputes &>(_engine.services().game.reputes);
+    ON_CALL(reputes, getReputation(_, _)).WillByDefault(Return(kHostileStanding));
+    auto pod = _game->newPlaceable();
+    pod->setUsable(true);
+    pod->setHostileAppearance(true);
+    pod->setPlotFlag(true);
+    pod->setFaction(Faction::Hostile1);
+
+    EXPECT_THAT(contextActionTypesOf(*_module, pod), Contains(ActionType::AttackObject));
+}
+
+// The same placeable while its faction is neutral to the party is no foe.
+TEST_F(CreatureInteractionTest, hostile_appearance_placeable_in_a_neutral_faction_is_not_offered_the_attack) {
+    auto &reputes = static_cast<MockReputes &>(_engine.services().game.reputes);
+    ON_CALL(reputes, getReputation(_, _)).WillByDefault(Return(kNeutralStanding));
+    auto pod = _game->newPlaceable();
+    pod->setUsable(true);
+    pod->setHostileAppearance(true);
+    pod->setPlotFlag(true);
+    pod->setFaction(Faction::Neutral);
+
+    EXPECT_THAT(contextActionTypesOf(*_module, pod), Not(Contains(ActionType::AttackObject)));
+}
+
+// A placeable whose appearance is not hostile is no one's foe, whatever its
+// faction.
+TEST_F(CreatureInteractionTest, placeable_without_a_hostile_appearance_is_not_offered_the_attack) {
+    auto &reputes = static_cast<MockReputes &>(_engine.services().game.reputes);
+    ON_CALL(reputes, getReputation(_, _)).WillByDefault(Return(kHostileStanding));
+    auto plc = _game->newPlaceable();
+    plc->setUsable(true);
+    plc->setFaction(Faction::Hostile1);
+
+    EXPECT_THAT(contextActionTypesOf(*_module, plc), Not(Contains(ActionType::AttackObject)));
+}
+
+// A locked, breakable container is still offered the bash, in any faction.
+TEST_F(CreatureInteractionTest, locked_container_is_still_offered_the_bash) {
+    auto &reputes = static_cast<MockReputes &>(_engine.services().game.reputes);
+    ON_CALL(reputes, getReputation(_, _)).WillByDefault(Return(kNeutralStanding));
+    auto chest = _game->newPlaceable();
+    chest->setUsable(true);
+    chest->setHasInventory(true);
+    chest->setLocked(true);
+    chest->setMaxHitPoints(10);
+    chest->setCurrentHitPoints(10);
+    chest->setFaction(Faction::Neutral);
+
+    EXPECT_THAT(contextActionTypesOf(*_module, chest), Contains(ActionType::AttackObject));
 }

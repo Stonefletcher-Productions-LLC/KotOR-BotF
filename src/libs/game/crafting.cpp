@@ -120,18 +120,25 @@ std::vector<Recipe> loadRecipes(ITwoDAs &twoDas) {
 
 } // namespace crafting
 
-void CraftingBench::useHolder(std::shared_ptr<Object> inventory, int *components, int *chemicals) {
+void CraftingBench::useHolder(std::shared_ptr<Object> inventory, std::shared_ptr<Creature> materialHolder) {
     _holder = std::move(inventory);
-    _components = components;
-    _chemicals = chemicals;
+    _materialHolder = std::move(materialHolder);
     _hasHolder = true;
+    _viewCounts.reset();
+}
+
+void CraftingBench::useHolderView(std::shared_ptr<Object> inventory, int components, int chemicals) {
+    _holder = std::move(inventory);
+    _materialHolder.reset();
+    _hasHolder = true;
+    _viewCounts = std::make_pair(components, chemicals);
 }
 
 void CraftingBench::useParty() {
     _holder.reset();
-    _components = nullptr;
-    _chemicals = nullptr;
+    _materialHolder.reset();
     _hasHolder = false;
+    _viewCounts.reset();
 }
 
 std::shared_ptr<Object> CraftingBench::inventoryHolder() const {
@@ -147,36 +154,59 @@ std::shared_ptr<Object> CraftingBench::inventoryHolder() const {
 }
 
 int CraftingBench::components() const {
-    if (_hasHolder) {
-        return _components ? *_components : 0;
-    }
-    return static_cast<int>(_game.party().persistedState().itemComponent);
+    return materialCount(crafting::Material::Components);
 }
 
 int CraftingBench::chemicals() const {
+    return materialCount(crafting::Material::Chemicals);
+}
+
+std::shared_ptr<Creature> CraftingBench::materialHolder() const {
     if (_hasHolder) {
-        return _chemicals ? *_chemicals : 0;
+        return _materialHolder;
     }
-    return static_cast<int>(_game.party().persistedState().itemChemical);
+    return _game.party().getLeader();
+}
+
+static HeldCount heldCountOf(crafting::Material material) {
+    return material == crafting::Material::Chemicals ? HeldCount::Chemicals : HeldCount::Components;
+}
+
+int CraftingBench::materialCount(crafting::Material material) const {
+    if (_viewCounts) {
+        return material == crafting::Material::Chemicals ? _viewCounts->second : _viewCounts->first;
+    }
+    auto holder = materialHolder();
+    return holder ? _game.party().creatureCount(*holder, heldCountOf(material)) : 0;
 }
 
 void CraftingBench::addMaterial(crafting::Material material, int amount) {
-    if (_hasHolder) {
-        int *count = material == crafting::Material::Chemicals ? _chemicals : _components;
-        if (count) {
-            *count = std::max(0, *count + amount);
-        }
+    if (_viewCounts) {
+        int &count = material == crafting::Material::Chemicals ? _viewCounts->second : _viewCounts->first;
+        count = std::max(0, count + amount);
         return;
     }
-    auto &party = _game.party();
-    uint32_t components = party.persistedState().itemComponent;
-    uint32_t chemicals = party.persistedState().itemChemical;
-    if (material == crafting::Material::Chemicals) {
-        chemicals = static_cast<uint32_t>(std::max(0, static_cast<int>(chemicals) + amount));
-    } else {
-        components = static_cast<uint32_t>(std::max(0, static_cast<int>(components) + amount));
+    auto holder = materialHolder();
+    if (!holder) {
+        return;
     }
-    party.setCraftingMaterials(components, chemicals);
+    const int count = _game.party().creatureCount(*holder, heldCountOf(material));
+    _game.party().setCreatureCount(*holder, heldCountOf(material), std::max(0, count + amount));
+}
+
+// A made item as upstream's crafting screens look at one: a presentation
+// item loaded from its template, never placed anywhere.
+std::shared_ptr<Item> CraftingBench::previewItem(const std::string &resRef) const {
+    auto item = _game.newPresentationItem();
+    if (!item || !item->loadFromBlueprint(resRef)) {
+        return nullptr;
+    }
+    return item;
+}
+
+int CraftingBench::itemMaterialValue(const Item &item, crafting::Material material) const {
+    const float multiplier = _game.baseItemCostMultiplier(item.baseItemType());
+    return material == crafting::Material::Chemicals ? item.chemicalValue(multiplier) : item.componentValue(multiplier);
 }
 
 std::vector<std::shared_ptr<Item>> CraftingBench::breakdownCandidates() const {
@@ -197,8 +227,8 @@ std::vector<std::shared_ptr<Item>> CraftingBench::breakdownCandidates() const {
 
 int CraftingBench::breakdownYieldFor(const Item &item, const Creature &crafter) const {
     auto material = crafting::materialOfBaseItem(item.baseItemType());
-    int rank = crafter.getSkillValue(crafting::breakdownSkill(material));
-    return crafting::breakdownYield(crafting::materialValue(static_cast<int>(item.cost())), rank);
+    int rank = crafter.getUnopposedSkillRank(crafting::breakdownSkill(material));
+    return crafting::breakdownYield(itemMaterialValue(item, material), rank);
 }
 
 bool CraftingBench::breakDown(const std::shared_ptr<Item> &item, const Creature &crafter) {
@@ -246,8 +276,10 @@ std::vector<CraftingBench::RecipeEntry> CraftingBench::recipes(const Creature &c
         if (entry.name.empty()) {
             entry.name = recipe.templateResRef;
         }
-        entry.cost = crafting::materialValue(static_cast<int>(uti->getUint("Cost", 0)));
-        entry.skilled = crafter.getSkillValue(recipe.skill) >= recipe.skillRank;
+        // The cost is the made item's own material value (upstream's itemValue).
+        auto made = previewItem(resolveTemplate(recipe.templateResRef));
+        entry.cost = made ? itemMaterialValue(*made, recipe.material) : crafting::materialValue(static_cast<int>(uti->getUint("Cost", 0)));
+        entry.skilled = crafter.getUnopposedSkillRank(recipe.skill) >= recipe.skillRank;
         int available = recipe.material == crafting::Material::Chemicals ? chemicals() : components();
         entry.affordable = available >= entry.cost;
         result.push_back(std::move(entry));

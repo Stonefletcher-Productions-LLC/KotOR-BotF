@@ -34,7 +34,7 @@ constexpr int kMission = 6;
 constexpr int kT3M4 = 7;
 constexpr int kZaalbar = 8;
 
-CoopCastInput input(const std::string &module) {
+CoopCastInput makeCastInput(const std::string &module) {
     CoopCastInput result;
     result.module = module;
     return result;
@@ -52,7 +52,7 @@ bool skipped(const CoopCastChoice &choice, const std::string &name, const std::s
 } // namespace
 
 TEST(CoopCast, the_endar_spire_has_no_companion_to_copy_so_shepard_turns_up_as_a_republic_soldier) {
-    auto choice = chooseCoopCast(input("end_m01aa"));
+    auto choice = chooseCoopCast(makeCastInput("end_m01aa"));
     EXPECT_EQ(CoopCastKind::Generic, choice.kind);
     EXPECT_EQ(kCoopShepardTemplate, choice.templ);
     EXPECT_EQ("Republic soldier", choice.name);
@@ -80,7 +80,7 @@ TEST(CoopCast, shepard_is_one_identity_and_only_the_outfit_changes_by_area) {
 }
 
 TEST(CoopCast, taris_copies_the_first_companion_who_fits_preferring_a_role_the_party_lacks) {
-    auto in = input("tar_m02aa");
+    auto in = makeCastInput("tar_m02aa");
     in.partyNpcs = {kCarth};
     in.partyRoles = {CoopPartyRole::Tank}; // a soldier PC and Carth
     auto choice = chooseCoopCast(in);
@@ -100,7 +100,7 @@ TEST(CoopCast, taris_copies_the_first_companion_who_fits_preferring_a_role_the_p
 }
 
 TEST(CoopCast, a_copy_is_never_in_the_party_another_guests_or_present_in_the_module) {
-    auto in = input("tar_m04aa");
+    auto in = makeCastInput("tar_m04aa");
     in.partyNpcs = {kMission};
     in.takenNpcs = {kZaalbar};
     in.presentNpcs = {kCanderous};
@@ -121,15 +121,15 @@ TEST(CoopCast, a_copy_is_never_in_the_party_another_guests_or_present_in_the_mod
 
 TEST(CoopCast, story_clashes_keep_companions_out_and_globals_lift_them) {
     // Bastila is never copied on Taris (a captive until rescued) nor on the Leviathan.
-    EXPECT_FALSE(coopCopyExclusion(input("tar_m02aa"), kBastila).empty());
-    EXPECT_FALSE(coopCopyExclusion(input("lev_m40aa"), kBastila).empty());
-    EXPECT_FALSE(coopCopyExclusion(input("lev_m40aa"), kCarth).empty());
-    EXPECT_FALSE(coopCopyExclusion(input("end_m01aa"), kCarth).empty());
-    EXPECT_TRUE(coopCopyExclusion(input("danm13"), kBastila).empty());
+    EXPECT_FALSE(coopCopyExclusion(makeCastInput("tar_m02aa"), kBastila).empty());
+    EXPECT_FALSE(coopCopyExclusion(makeCastInput("lev_m40aa"), kBastila).empty());
+    EXPECT_FALSE(coopCopyExclusion(makeCastInput("lev_m40aa"), kCarth).empty());
+    EXPECT_FALSE(coopCopyExclusion(makeCastInput("end_m01aa"), kCarth).empty());
+    EXPECT_TRUE(coopCopyExclusion(makeCastInput("danm13"), kBastila).empty());
 
     // Juhani waits in the grove until DAN_JUHANI_DONE; Zaalbar is a prisoner while kas_ZaalbarPris.
     std::map<std::string, bool> globals;
-    auto in = input("danm14aa");
+    auto in = makeCastInput("danm14aa");
     in.globalBoolean = [&globals](const std::string &name) { return globals[name]; };
     EXPECT_NE(std::string::npos, coopCopyExclusion(in, kJuhani).find("grove"));
     globals["DAN_JUHANI_DONE"] = true;
@@ -144,21 +144,21 @@ TEST(CoopCast, story_clashes_keep_companions_out_and_globals_lift_them) {
     EXPECT_TRUE(coopCopyExclusion(in, kJolee).empty());
 
     // HK-47 is for sale on Tatooine, so not copied there; Korriban takes him.
-    EXPECT_FALSE(coopCopyExclusion(input("tat_m17aa"), kHK47).empty());
-    auto korriban = chooseCoopCast(input("korr_m33aa"));
+    EXPECT_FALSE(coopCopyExclusion(makeCastInput("tat_m17aa"), kHK47).empty());
+    auto korriban = chooseCoopCast(makeCastInput("korr_m33aa"));
     EXPECT_EQ(kCanderous, korriban.npc);
     EXPECT_EQ(2, korriban.tier);
 }
 
 TEST(CoopCast, modules_the_tables_do_not_know_copy_the_solo_character_as_before) {
-    auto choice = chooseCoopCast(input("001ebo"));
+    auto choice = chooseCoopCast(makeCastInput("001ebo"));
     EXPECT_EQ(CoopCastKind::Clone, choice.kind);
     EXPECT_NE(std::string::npos, choice.reason.find("001ebo"));
-    EXPECT_EQ(CoopCastKind::Clone, chooseCoopCast(input("")).kind);
+    EXPECT_EQ(CoopCastKind::Clone, chooseCoopCast(makeCastInput("")).kind);
 }
 
 TEST(CoopCast, the_choice_is_deterministic) {
-    auto in = input("manm26aa");
+    auto in = makeCastInput("manm26aa");
     in.partyNpcs = {kCarth, kBastila};
     in.partyRoles = {CoopPartyRole::Tank, CoopPartyRole::Caster};
     auto first = chooseCoopCast(in);
@@ -274,17 +274,21 @@ protected:
              {"demolitions", "1", "1", "0", ""},
              {"stealth", "0", "", "0", ""},
              {"awareness", "1", "2", "1", "2"}})));
-        // Feats: the soldier recommends f2 then f0 (f0 needs f2), grants f3 at class level 3.
+        // Feats: the soldier recommends f2 then f4 (f4 needs f2), grants f3 at class level 3.
         ON_CALL(twoDas, get("feat")).WillByDefault(Return(makeTable(
             {"label", "sol_list", "sol_granted", "sol_recom", "jcn_list", "jcn_granted", "jcn_recom"},
-            {{"f0", "0", "-1", "2", "0", "-1", ""},
+            {{"invalid", "", "-1", "", "", "-1", ""}, // upstream: feat 0 is FeatType::Invalid
              {"f1", "3", "1", "", "4", "-1", ""},
              {"f2", "1", "-1", "1", "0", "-1", "1"},
-             {"f3", "3", "3", "", "4", "", ""}})));
+             {"f3", "3", "3", "", "4", "", ""},
+             {"f4", "0", "-1", "2", "0", "-1", ""}})));
         ON_CALL(twoDas, get("featgain")).WillByDefault(Return(makeTable(
             {"label", "sol_reg", "jcn_reg"}, {{"1", "1", "1"}, {"2", "1", "0"}, {"3", "1", "1"}, {"4", "1", "0"}, {"5", "1", "0"}})));
         ON_CALL(twoDas, get("classpowergain")).WillByDefault(Return(makeTable(
             {"label", "jcn"}, {{"1", "2"}, {"2", "1"}, {"3", "1"}, {"4", "1"}, {"5", "2"}})));
+        // Upstream gains powers only on levels the Jedi power-level table gives a power level.
+        ON_CALL(twoDas, get("cls_spgn_jedi")).WillByDefault(Return(makeTable(
+            {"numspelllevels"}, {{"1"}, {"1"}, {"1"}, {"1"}, {"1"}})));
         ON_CALL(twoDas, get("save")).WillByDefault(Return(makeTable({"level", "fortsave", "refsave", "willsave"}, {{"1", "0", "0", "0"}})));
         ON_CALL(twoDas, get("attack")).WillByDefault(Return(makeTable({"bab"}, {{"0"}})));
         classes = std::make_unique<Classes>(strings, twoDas);
@@ -296,20 +300,28 @@ public:
     std::set<FeatType> selectable;
     std::map<FeatType, FeatType> requires;
 
-    void init() override {}
+    void init() {}
     std::shared_ptr<Feat> get(FeatType) const override { return nullptr; }
     int getLevelUpChoiceCount(const CreatureAttributes &attributes, const CreatureClass &clazz) const override {
         return clazz.getFeatGain(attributes.getClassLevel(clazz.type()) + 1);
     }
-    bool isLevelUpCandidate(FeatType type, const CreatureAttributes &attributes, const CreatureClass &) const override {
-        if (attributes.hasFeat(type) || selectable.count(type) == 0) {
-            return false;
+    // MERGE-NOTE(buildfix): upstream's IFeats choice interface.
+    std::vector<FeatType> getChoosableFeats(const FeatChoice &choice) const override {
+        std::vector<FeatType> result;
+        for (auto type : selectable) {
+            if (choice.attributes.hasFeat(type) || choice.chosen.get().count(type)) {
+                continue;
+            }
+            auto it = requires.find(type);
+            if (it == requires.end() || choice.attributes.hasFeat(it->second)) {
+                result.push_back(type);
+            }
         }
-        auto it = requires.find(type);
-        return it == requires.end() || attributes.hasFeat(it->second);
+        return result;
     }
-    std::vector<FeatType> getLevelUpCandidates(const CreatureAttributes &, const CreatureClass &) const override { return {}; }
+    bool hasPrerequisites(FeatType, const CreatureAttributes &, const std::set<FeatType> &, const std::set<FeatType> &) const override { return true; }
     std::vector<FeatDisplayEntry> getLevelUpDisplayEntries(const CreatureAttributes &, const CreatureClass &) const override { return {}; }
+    std::vector<FeatType> addGrantedFeats(CreatureAttributes &, std::optional<RacialType>, int, const std::string &, bool) const override { return {}; }
 };
 
 class FakeSpells : public ISpells {
@@ -320,6 +332,13 @@ public:
         auto it = spells.find(type);
         return it != spells.end() ? it->second : nullptr;
     }
+    const RangeRow &range(int) const override {
+        static const RangeRow kNone;
+        return kNone;
+    }
+    std::optional<std::reference_wrapper<const RangeRow>> findRange(int) const override { return std::nullopt; }
+    std::vector<SpellType> addGrantedPowers(CreatureAttributes &) const override { return {}; }
+    std::vector<SpellType> getAutoLevelUpPowers(const CreatureAttributes &, const CreatureClass &, Alignment, int, bool, const std::set<SpellType> &, const std::function<bool(SpellType)> &) const override { return {}; }
     bool isLevelUpCandidate(SpellType, const CreatureAttributes &, const CreatureClass &, const std::set<SpellType> &) const override { return false; }
     std::vector<SpellType> getLevelUpCandidates(const CreatureAttributes &attributes, const CreatureClass &, const std::set<SpellType> &chosen) const override {
         std::vector<SpellType> result;
@@ -330,7 +349,7 @@ public:
         }
         return result;
     }
-    std::vector<SpellDisplayEntry> getLevelUpDisplayEntries(const CreatureAttributes &, const CreatureClass &, const std::set<SpellType> &) const override { return {}; }
+    std::vector<SpellDisplayEntry> getLevelUpDisplayEntries(const CreatureAttributes &, const CreatureClass &, const std::set<SpellType> &, bool) const override { return {}; }
     void add(int id, int dark, int light) {
         auto spell = std::make_shared<Spell>();
         spell->darkRecommendation = dark;
@@ -355,8 +374,8 @@ TEST_F(AutoLevel, a_soldier_level_takes_the_recommended_skills_and_feats_in_orde
     auto soldier = classes->get(ClassType::Soldier);
     ASSERT_TRUE(soldier);
     FakeFeats feats;
-    feats.selectable = {static_cast<FeatType>(0), static_cast<FeatType>(2)};
-    feats.requires[static_cast<FeatType>(0)] = static_cast<FeatType>(2);
+    feats.selectable = {static_cast<FeatType>(4), static_cast<FeatType>(2)};
+    feats.requires[static_cast<FeatType>(4)] = static_cast<FeatType>(2);
     FakeSpells spells;
     CreatureAttributes attributes;
     attributes.addClassLevels(soldier.get(), 1);
@@ -376,9 +395,9 @@ TEST_F(AutoLevel, a_soldier_level_takes_the_recommended_skills_and_feats_in_orde
     EXPECT_EQ(1, after.getSkillRank(SkillType::Demolitions));
     EXPECT_TRUE(after.hasFeat(static_cast<FeatType>(2)));
 
-    // The next level: f0 (its prerequisite now owned), the class's level-3 grant, more skill.
+    // The next level: f4 (its prerequisite now owned), the class's level-3 grant, more skill.
     auto third = autoLevelPicks(feats, spells, *soldier, after, false);
-    EXPECT_THAT(third.feats, ElementsAre(static_cast<FeatType>(0)));
+    EXPECT_THAT(third.feats, ElementsAre(static_cast<FeatType>(4)));
     auto level3 = applyAutoLevelPicks(*soldier, after, third);
     EXPECT_EQ(3, level3.getAggregateLevel());
     EXPECT_TRUE(level3.hasFeat(static_cast<FeatType>(3))) << "feat.2da sol_granted at class level 3";
@@ -440,4 +459,105 @@ TEST_F(AutoLevel, a_consular_gains_the_classpowergain_count_in_the_alignment_ord
     EXPECT_TRUE(after.hasSpell(static_cast<SpellType>(10)));
     EXPECT_TRUE(after.hasSpell(static_cast<SpellType>(23)));
     EXPECT_EQ(5, after.getClassLevel(ClassType::JediConsular));
+}
+
+// With k2_content_in_k1 off the level-up screens hide the K2 merge's feat and
+// power rows (Game::hidesK2Row); companion auto-level and co-op progression
+// pass the same rule, and a hidden row gives its place to the next pick.
+TEST_F(AutoLevel, a_hidden_feat_or_power_row_is_passed_over_for_the_next_pick) {
+    auto soldier = classes->get(ClassType::Soldier);
+    ASSERT_TRUE(soldier);
+    FakeFeats feats;
+    feats.selectable = {static_cast<FeatType>(4), static_cast<FeatType>(2)};
+    FakeSpells noSpells;
+    CreatureAttributes attributes;
+    attributes.addClassLevels(soldier.get(), 1);
+    auto open = autoLevelPicks(feats, noSpells, *soldier, attributes, false);
+    ASSERT_EQ(1u, open.feats.size());
+    const FeatType first = open.feats.front();
+    const FeatType other = first == static_cast<FeatType>(2) ? static_cast<FeatType>(4) : static_cast<FeatType>(2);
+    std::vector<std::pair<std::string, int>> asked;
+    auto hiding = autoLevelPicks(feats, noSpells, *soldier, attributes, false, [&](const std::string &table, int row) {
+        asked.emplace_back(table, row);
+        return table == "feat" && row == static_cast<int>(first);
+    });
+    EXPECT_THAT(hiding.feats, ElementsAre(other));
+    EXPECT_FALSE(asked.empty());
+
+    auto consular = classes->get(ClassType::JediConsular);
+    ASSERT_TRUE(consular);
+    FakeFeats noFeats;
+    FakeSpells spells;
+    spells.add(10, 0, 1);
+    spells.add(23, 2, 2);
+    spells.add(30, 3, 3);
+    CreatureAttributes jedi;
+    jedi.addClassLevels(consular.get(), 4);
+    auto powers = autoLevelPicks(noFeats, spells, *consular, jedi, false, [](const std::string &table, int row) {
+        return table == "spells" && row == 10;
+    });
+    EXPECT_THAT(powers.powers, ElementsAre(static_cast<SpellType>(23), static_cast<SpellType>(30)));
+    // No rule: upstream's picks.
+    auto all = autoLevelPicks(noFeats, spells, *consular, jedi, false);
+    EXPECT_THAT(all.powers, ElementsAre(static_cast<SpellType>(10), static_cast<SpellType>(23)));
+}
+
+// A skill hiddenRow refuses ("skills") is passed over, as upstream's #584
+// passes over a skill the creature may not raise.
+TEST_F(AutoLevel, a_refused_skill_row_is_passed_over_for_the_next_recommended_skill) {
+    auto soldier = classes->get(ClassType::Soldier);
+    ASSERT_TRUE(soldier);
+    FakeFeats feats;
+    FakeSpells spells;
+    CreatureAttributes attributes;
+    attributes.addClassLevels(soldier.get(), 1);
+    attributes.setAbilityScore(Ability::Intelligence, 12); // one point
+    auto picks = autoLevelPicks(feats, spells, *soldier, attributes, false, [](const std::string &table, int row) {
+        return table == "skills" && row == static_cast<int>(SkillType::Demolitions);
+    });
+    EXPECT_THAT(picks.skills, ElementsAre(Pair(SkillType::Awareness, 1)));
+}
+
+class FakeSkills : public ISkills {
+public:
+    std::map<SkillType, std::shared_ptr<Skill>> skills;
+    std::shared_ptr<Skill> get(SkillType type) const override {
+        auto it = skills.find(type);
+        return it != skills.end() ? it->second : nullptr;
+    }
+};
+
+// Upstream's #584 and #591 for an automatic level-up: a creature that does not
+// level as the player character may not raise a skill the table closes to
+// non-player characters (droids also those closed to droids, but G0-T0's
+// Stealth in TSL), and is kept from Affect Mind and Dominate.
+TEST(AutoLevelRefuses, follows_canRaiseSkill_and_isPickDenied) {
+    FakeSkills skills;
+    auto open = std::make_shared<Skill>();
+    auto npcClosed = std::make_shared<Skill>();
+    npcClosed->npcCanUse = false;
+    auto droidClosed = std::make_shared<Skill>();
+    droidClosed->droidCanUse = false;
+    skills.skills[SkillType::Awareness] = open;
+    skills.skills[SkillType::Persuade] = npcClosed;
+    skills.skills[SkillType::Stealth] = droidClosed;
+    const LevellingCreature pc {true, false, "player"};
+    const LevellingCreature companion {false, false, "bastila"};
+    const LevellingCreature droid {false, true, "t3m4"};
+    const LevellingCreature g0t0 {false, true, "g0t0"};
+    const auto skill = [](SkillType type) { return static_cast<int>(type); };
+
+    EXPECT_FALSE(autoLevelRefuses(skills, pc, false, "skills", skill(SkillType::Persuade)));
+    EXPECT_TRUE(autoLevelRefuses(skills, companion, false, "skills", skill(SkillType::Persuade)));
+    EXPECT_FALSE(autoLevelRefuses(skills, companion, false, "skills", skill(SkillType::Awareness)));
+    EXPECT_FALSE(autoLevelRefuses(skills, companion, false, "skills", skill(SkillType::Stealth)));
+    EXPECT_TRUE(autoLevelRefuses(skills, droid, false, "skills", skill(SkillType::Stealth)));
+    EXPECT_TRUE(autoLevelRefuses(skills, g0t0, false, "skills", skill(SkillType::Stealth)));
+    EXPECT_FALSE(autoLevelRefuses(skills, g0t0, true, "skills", skill(SkillType::Stealth)));
+
+    EXPECT_TRUE(autoLevelRefuses(skills, companion, false, "spells", static_cast<int>(SpellType::AffectMind)));
+    EXPECT_TRUE(autoLevelRefuses(skills, companion, false, "spells", static_cast<int>(SpellType::Dominate)));
+    EXPECT_FALSE(autoLevelRefuses(skills, companion, false, "spells", static_cast<int>(SpellType::Stun)));
+    EXPECT_FALSE(autoLevelRefuses(skills, pc, false, "spells", static_cast<int>(SpellType::AffectMind)));
+    EXPECT_FALSE(autoLevelRefuses(skills, companion, false, "feat", 1));
 }

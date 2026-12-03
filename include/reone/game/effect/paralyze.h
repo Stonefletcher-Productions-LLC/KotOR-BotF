@@ -17,21 +17,17 @@
 
 #pragma once
 
-#include "../effect.h"
+#include "creaturestate.h"
 
 namespace reone {
 
 namespace game {
 
-/** Paralysed: holds the paralyzed pose, cannot act or move. */
-class ParalyzeEffect : public Effect {
+class ParalyzeEffect : public CreatureStateEffect {
 public:
-    ParalyzeEffect() :
-        Effect(EffectType::Paralyze) {
-    }
+    explicit ParalyzeEffect(bool bypassPackageInspection = false);
 
-    bool onApply(Object &object, const EffectInstance &instance) override;
-    void onRemove(Object &object, const EffectInstance &instance) override;
+    std::shared_ptr<script::EngineType> cloneForScript() const override;
 };
 
 } // namespace game

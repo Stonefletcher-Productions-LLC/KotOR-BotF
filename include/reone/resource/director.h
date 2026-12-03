@@ -29,25 +29,13 @@ namespace reone {
 namespace graphics {
 
 struct GraphicsOptions;
-struct GraphicsServices;
 
 } // namespace graphics
 
-namespace script {
-
-struct ScriptServices;
-
-}
-
 namespace resource {
 
-class IDialogs;
 class Gff;
-class IGffs;
-class ILips;
-class IPaths;
 class IResources;
-class IScripts;
 class ITwoDAs;
 class PreparedModuleLoadTestFactory;
 
@@ -114,10 +102,30 @@ private:
  */
 bool usesBucketedLookup(GameID game);
 
+/** When entering a module writes the autosave. */
+enum class ModuleAutosave {
+    Never,
+    Always,
+    /** When the player's autosave option is on and an autosave is due. */
+    WhenEnabledAndDue,
+    /** When an autosave is due. */
+    WhenDue,
+};
+
+/** How a module's state takes part in saved games, as the module save table sets it. */
+struct ModuleSaveRules {
+    /** The module's state is stored with the game and restored when it is entered again. */
+    bool includeInSave {true};
+    /** Entering the module discards the saved state of every module in this group. */
+    std::optional<int> deleteSaveGroupOnEnter;
+    ModuleAutosave autosaveOnEnter {ModuleAutosave::Never};
+};
+
 class IResourceDirector {
 public:
     virtual ~IResourceDirector() = default;
 
+    virtual std::string coopResourceRootError() const = 0;
     virtual void init() = 0;
     virtual void onModuleLoad(const std::string &name) = 0;
     virtual void onNewGame() = 0;
@@ -172,6 +180,10 @@ public:
 
     virtual std::set<std::string> moduleNames() = 0;
     virtual std::set<std::string> saveNames() = 0;
+
+    virtual ModuleSaveRules moduleSaveRules(const std::string &module) = 0;
+    /** Every module whose saved state belongs to the save group. */
+    virtual std::vector<std::string> saveGroupModules(int group) = 0;
 };
 
 class ResourceDirector : public IResourceDirector, boost::noncopyable {
@@ -179,36 +191,25 @@ public:
     ResourceDirector(GameID gameId,
                      const std::filesystem::path &gamePath,
                      const graphics::GraphicsOptions &graphicsOpt,
-                     graphics::GraphicsServices &graphicsSvc,
-                     script::ScriptServices &scriptSvc,
-                     IDialogs &dialogs,
-                     IGffs &gffs,
-                     ILips &lips,
-                     IPaths &paths,
                      IResources &resources,
                      IResources &auxResources,
-                     IScripts &scripts,
                      ITwoDAs &twoDas,
                      OdysseyResourceRoots odysseyRoots = {}) :
         _gameId(gameId),
         _gamePath(gamePath),
         _odysseyRoots(std::move(odysseyRoots)),
         _graphicsOpt(graphicsOpt),
-        _graphicsSvc(graphicsSvc),
-        _scriptSvc(scriptSvc),
-        _dialogs(dialogs),
-        _gffs(gffs),
-        _lips(lips),
-        _paths(paths),
         _resources(resources),
         _auxResources(auxResources),
-        _scripts(scripts),
         _twoDas(twoDas) {
         if (!_odysseyRoots.nwmFiles) {
             _odysseyRoots.nwmFiles = defaultOdysseyResourceRoots(_gamePath).nwmFiles;
         }
     }
 
+    std::string coopResourceRootError() const override {
+        return unsupportedCoopResourceRoot(_gameId, _gamePath, _odysseyRoots);
+    }
     void init() override;
     void onModuleLoad(const std::string &name) override;
     void onNewGame() override;
@@ -236,20 +237,16 @@ public:
     std::set<std::string> moduleNames() override;
     std::set<std::string> saveNames() override;
 
+    ModuleSaveRules moduleSaveRules(const std::string &module) override;
+    std::vector<std::string> saveGroupModules(int group) override;
+
 private:
     GameID _gameId;
     const std::filesystem::path &_gamePath;
     OdysseyResourceRoots _odysseyRoots;
     const graphics::GraphicsOptions &_graphicsOpt;
-    graphics::GraphicsServices &_graphicsSvc;
-    script::ScriptServices &_scriptSvc;
-    IDialogs &_dialogs;
-    IGffs &_gffs;
-    ILips &_lips;
-    IPaths &_paths;
     IResources &_resources;
     IResources &_auxResources;
-    IScripts &_scripts;
     ITwoDAs &_twoDas;
 
     std::unique_ptr<SaveSessionState> _saveSession;
@@ -278,9 +275,10 @@ private:
     std::unique_ptr<PreparedModuleLoad> planModuleLoad(
         const std::string &name,
         std::shared_ptr<const SaveWorkingState> workingState);
+    /** Mounts the candidate's plan into a list: the game's at a commit, a detached one while preparing. */
     ModuleMountReport mountModuleLoad(
-        const PreparedModuleLoad &candidate,
-        bool temporary);
+        IResources &resources,
+        const PreparedModuleLoad &candidate);
     void logModuleMount(
         const PreparedModuleLoad &candidate,
         const ModuleMountReport &report) const;
@@ -290,7 +288,6 @@ private:
         const std::string &moduleRoot,
         const std::shared_ptr<const SaveWorkingState> &workingState,
         RuntimeModuleSourceIndex &index);
-    bool includeModuleInSave(const std::string &moduleRoot);
 
 };
 

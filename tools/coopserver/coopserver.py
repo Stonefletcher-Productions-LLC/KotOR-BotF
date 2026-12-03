@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""kotor-coop join-code and signalling service (design note coop_online).
+"""kotor-coop join-code and signalling service (see tools/coopserver/README.md).
 
 One small process, Python 3.9+ standard library only:
 
@@ -65,7 +65,7 @@ import turnrelay  # noqa: E402
 PROTOCOL = 1
 MAX_LINE = 16 * 1024
 MAX_SIGNAL_BYTES = 8 * 1024
-MAX_PEERS = 7  # Free Mode: 8 players
+MAX_PEERS = 2  # Bonds of the Force: player host plus at most two guests
 IDENTITY = re.compile(r"^kc-[0-9a-f]{16}$")
 
 log = logging.getLogger("coopserver")

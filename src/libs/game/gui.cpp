@@ -16,6 +16,7 @@
  */
 
 #include "reone/game/gui.h"
+
 #include "reone/game/game.h"
 #include "reone/gui/control.h"
 #include "reone/gui/gui.h"
@@ -58,6 +59,19 @@ void GameGUI::hideK2OnlyControls(std::initializer_list<const char *> tags) {
         if (auto control = _gui->findControl(tag)) {
             control->setVisible(false);
             control->setDisabled(true);
+        }
+    }
+}
+
+const std::unordered_set<std::string> GameGUI::kNoTitleControls;
+
+void GameGUI::showOnlyNamedControls(
+    const std::unordered_set<std::string> &controls,
+    const std::unordered_set<std::string> &titleControls) {
+    for (auto &control : _gui->rootControl().children()) {
+        const std::string &tag = control.get().tag();
+        if (controls.count(tag) == 0 && titleControls.count(tag) == 0) {
+            control.get().setVisible(false);
         }
     }
 }

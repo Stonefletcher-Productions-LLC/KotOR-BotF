@@ -23,13 +23,13 @@ namespace reone {
 
 namespace game {
 
-class AssuredHitEffect : public Effect {
+class AssuredHitEffect : public CopyableEffect<AssuredHitEffect> {
 public:
     AssuredHitEffect() :
-        Effect(EffectType::AssuredHit) {
+        CopyableEffect(EffectType::AssuredHit) {
     }
 
-    bool onApply(Object &object, const EffectInstance &instance) override;
+    EffectApplicationResult onApply(Object &object, EffectInstance &instance) override;
     void onRemove(Object &object, const EffectInstance &instance) override;
 };
 

@@ -96,13 +96,18 @@ void reone::game::TestGameModule::configureSaveOrchestration(
     game._saveSeams = std::move(seams);
 }
 
+void reone::game::TestGameModule::setPortraitRow(Creature &creature, const Portrait &row) {
+    creature._portraitRow = row;
+}
+
 void reone::game::TestGameModule::processPendingSave(Game &game) {
     game.processPendingSave();
 }
 
 std::shared_ptr<const SaveWorkingState>
-reone::game::TestGameModule::prepareCurrentModuleWorkingState(Game &game) {
-    return game.prepareCurrentModuleWorkingState();
+reone::game::TestGameModule::prepareCurrentModuleWorkingState(
+    Game &game, const std::string &destination) {
+    return game.prepareCurrentModuleWorkingState(destination);
 }
 
 void reone::game::TestGameModule::setSnapshotModuleName(
@@ -188,14 +193,20 @@ struct SaveFixture : Test {
         engine.init();
         ON_CALL(engine.sceneModule().graphs(), get(_))
             .WillByDefault(ReturnRef(sceneGraph));
+        // The game asks for the scene graph millions of times over a sweep; an expected call keeps
+        // gmock from printing a warning for each (tests.md, slow tests).
+        EXPECT_CALL(engine.sceneModule().graphs(), get(_)).Times(AnyNumber());
         portraitRows.push_back({"po_live_player", 0, -1, -1, true, 0});
         EXPECT_CALL(engine.gameModule().portraits(), portraits())
             .Times(AnyNumber())
             .WillRepeatedly(ReturnRef(portraitRows));
         game = std::make_unique<Game>(
             GameID::KotOR, root.path, engine.options(), engine.services(), console);
+        // A failed load lands on the main menu.
+        TestGameModule::installMainMenu(*game);
         area = game->newArea();
         player = game->newCreature();
+        TestGameModule::setPortraitRow(*player, portraitRows.front());
         TestGameModule::configureModuleSnapshot(
             *game, area, player, "module_a", "module_a");
 
@@ -282,7 +293,7 @@ struct SaveFixture : Test {
         TestGameModule::configureSaveOrchestration(*game, std::move(seams));
     }
 
-    test::TmpDir root {"reone_e3g_save_orchestration"};
+    test::TmpDir root {"reone_save_coordinator_save_orchestration"};
     TestEngine engine;
     NiceMock<scene::MockSceneGraph> sceneGraph;
     StubConsole console;
@@ -434,7 +445,7 @@ TEST_F(SaveFixture, loose_passthrough_comes_only_from_the_current_source_slot) {
     std::filesystem::create_directories(source / "nested");
     test::detail::writeFile(source / "retail-extra.bin", "source-extra");
     test::detail::writeFile(source / "Screen.tga", "managed-screen");
-    test::detail::writeFile(source / ".reone-staging", "transaction-junk");
+    test::detail::writeFile(source / ".save-staging", "transaction-junk");
     test::detail::writeFile(source / "nested" / "ignored.bin", "nested");
     sourceSlot = SaveSlotDescriptor {source, source / "SAVEGAME.sav"};
 
@@ -507,6 +518,45 @@ TEST_F(SaveFixture, a_host_with_an_empty_ledger_drops_the_inherited_ledger_file)
     ASSERT_EQ(1, packageLoosePassthrough.size());
     EXPECT_THAT(packageLoosePassthrough[0],
                 UnorderedElementsAre(Pair("retail-extra.bin", test::toBytes("source-extra"))));
+    game->setCoopSession(nullptr);
+}
+
+TEST_F(SaveFixture, host_party_preferences_are_optional_and_clearing_removes_the_inherited_sidecar) {
+    auto source = root.path / "source-slot";
+    std::filesystem::create_directories(source);
+    test::detail::writeFile(source / "retail-extra.bin", "source-extra");
+    const SaveSlotDescriptor original {source, source / "SAVEGAME.sav"};
+    sourceSlot = original;
+    auto session = hostSession(*game);
+    game->setCoopSession(session);
+    ASSERT_TRUE(session->serializePartyPreferences().empty());
+    ASSERT_EQ(SaveStatus::Accepted, game->requestManualSave(13, "No preferences").status);
+    TestGameModule::processPendingSave(*game);
+    ASSERT_EQ(1u, packageLoosePassthrough.size());
+    EXPECT_THAT(packageLoosePassthrough[0],
+                UnorderedElementsAre(Pair("retail-extra.bin", test::toBytes("source-extra"))));
+
+    const std::string saved = "{\"version\":1,\"players\":{\"Alice\":1,\"Bob\":2}}";
+    test::detail::writeFile(source / CoopSession::kPartyPreferencesFile, saved);
+    sourceSlot = original;
+    game->setCoopSession(session); // real optional-file restoration into the host
+    ASSERT_EQ(saved, session->serializePartyPreferences());
+    ASSERT_EQ(SaveStatus::Accepted, game->requestManualSave(14, "With preferences").status);
+    TestGameModule::processPendingSave(*game);
+    ASSERT_EQ(2u, packageLoosePassthrough.size());
+    EXPECT_THAT(packageLoosePassthrough[1], UnorderedElementsAre(
+        Pair("retail-extra.bin", test::toBytes("source-extra")),
+        Pair(CoopSession::kPartyPreferencesFile, test::toBytes(saved))));
+
+    sourceSlot = original; // inherited bytes still exist in the source slot
+    ASSERT_TRUE(session->restorePartyPreferences(""));
+    ASSERT_EQ(SaveStatus::Accepted, game->requestManualSave(15, "Cleared preferences").status);
+    TestGameModule::processPendingSave(*game);
+    ASSERT_EQ(3u, packageLoosePassthrough.size());
+    EXPECT_THAT(packageLoosePassthrough[2],
+                UnorderedElementsAre(Pair("retail-extra.bin", test::toBytes("source-extra"))));
+    EXPECT_TRUE(std::filesystem::is_regular_file(source / CoopSession::kPartyPreferencesFile))
+        << "save-as must not mutate the original slot";
     game->setCoopSession(nullptr);
 }
 
@@ -774,6 +824,54 @@ TEST_F(SaveFixture, transition_working_state_is_normalized_across_a_b_a_without_
     EXPECT_EQ(2, committed->resourceIds().size());
 }
 
+TEST_F(SaveFixture, module_save_table_decides_what_a_transition_stores_and_discards) {
+    auto &director = engine.resourceModule().director();
+    resource::ModuleSaveRules excluded;
+    excluded.includeInSave = false;
+    resource::ModuleSaveRules discardsGroup;
+    discardsGroup.deleteSaveGroupOnEnter = 4;
+    EXPECT_CALL(director, moduleSaveRules(_))
+        .WillRepeatedly(Return(resource::ModuleSaveRules {}));
+    EXPECT_CALL(director, moduleSaveRules("module_x"))
+        .WillRepeatedly(Return(excluded));
+    EXPECT_CALL(director, moduleSaveRules("module_d"))
+        .WillRepeatedly(Return(discardsGroup));
+    EXPECT_CALL(director, saveGroupModules(4))
+        .WillRepeatedly(Return(std::vector<std::string> {"module_b", "module_c"}));
+    auto leave = [&](const std::string &module, const std::string &destination) {
+        TestGameModule::setSnapshotModuleName(*game, module);
+        committed = TestGameModule::prepareCurrentModuleWorkingState(*game, destination);
+        ASSERT_TRUE(committed);
+        director.adoptSaveWorkingState(committed);
+    };
+
+    // Each module is stored as it is left.
+    leave("module_b", "module_a");
+    leave("module_c", "module_a");
+    EXPECT_TRUE(committed->contains({"module_b", ResType::Sav}));
+    EXPECT_TRUE(committed->contains({"module_c", ResType::Sav}));
+
+    // A module left out of saved games is not, so it is built afresh next time.
+    leave("module_x", "module_a");
+    EXPECT_FALSE(committed->contains({"module_x", ResType::Sav}));
+    EXPECT_TRUE(committed->contains({"module_b", ResType::Sav}));
+
+    // Entering a module that discards a save group drops every module in the
+    // group, and the module being left is stored as usual.
+    leave("module_a", "module_d");
+    EXPECT_TRUE(committed->contains({"module_a", ResType::Sav}));
+    EXPECT_FALSE(committed->contains({"module_b", ResType::Sav}));
+    EXPECT_FALSE(committed->contains({"module_c", ResType::Sav}));
+
+    // A module in the group it discards is not stored as it is left either.
+    leave("module_b", "module_a");
+    ASSERT_TRUE(committed->contains({"module_b", ResType::Sav}));
+    EXPECT_CALL(director, moduleSaveRules("module_b"))
+        .WillRepeatedly(Return(discardsGroup));
+    leave("module_b", "module_b");
+    EXPECT_FALSE(committed->contains({"module_b", ResType::Sav}));
+}
+
 TEST_F(SaveFixture, transition_snapshot_failure_aborts_before_source_teardown) {
     auto sourceModule = game->module();
     SaveOrchestrationSeams seams;
@@ -892,6 +990,9 @@ TEST_F(SaveFixture, deferred_save_precedes_transition_snapshot_in_the_same_updat
         return result;
     };
     TestGameModule::configureSaveOrchestration(*game, std::move(seams));
+    // A standing party: a fallen one would start the death sequence.
+    player->setMaxHitPoints(10);
+    player->setCurrentHitPoints(10);
     ASSERT_EQ(SaveStatus::Accepted, game->requestAutoSave().status);
     game->scheduleModuleTransition("module_b", "");
 
@@ -933,7 +1034,7 @@ namespace {
 // The load transaction is part of the shared Game lifecycle, so both games
 // must observe the same commit boundary.
 struct LoadTransactionFixture : TestWithParam<GameID> {
-    test::TmpDir root {"reone_e3g_load_transaction"};
+    test::TmpDir root {"reone_save_coordinator_load_transaction"};
     TestEngine engine;
     NiceMock<scene::MockSceneGraph> sceneGraph;
     StubConsole console;
@@ -1145,6 +1246,9 @@ struct LoadTransactionFixture : TestWithParam<GameID> {
         engine.options().graphics.sceneRender = false;
         ON_CALL(engine.sceneModule().graphs(), get(_))
             .WillByDefault(ReturnRef(sceneGraph));
+        // The game asks for the scene graph millions of times over a sweep; an expected call keeps
+        // gmock from printing a warning for each (tests.md, slow tests).
+        EXPECT_CALL(engine.sceneModule().graphs(), get(_)).Times(AnyNumber());
         ON_CALL(sceneGraph, newCamera())
             .WillByDefault(Invoke([this]() {
                 auto node = std::make_shared<scene::CameraSceneNode>(
@@ -1162,8 +1266,7 @@ struct LoadTransactionFixture : TestWithParam<GameID> {
             .Times(AnyNumber())
             .WillRepeatedly(Return(std::string {}));
         EXPECT_CALL(engine.resourceModule().twoDas(), get(_))
-            .Times(AnyNumber())
-            .WillRepeatedly(Return(nullptr));
+            .Times(AnyNumber());
         EXPECT_CALL(engine.resourceModule().twoDas(), get("appearance"))
             .Times(AnyNumber())
             .WillRepeatedly(Return(appearanceTable()));
@@ -1185,9 +1288,12 @@ struct LoadTransactionFixture : TestWithParam<GameID> {
 
         game = std::make_unique<Game>(
             GetParam(), root.path, engine.options(), engine.services(), console);
+        // A failed load lands on the main menu.
+        TestGameModule::installMainMenu(*game);
         TestGameModule::initSnapshotLocalServices(*game);
         area = game->newArea();
         player = game->newCreature();
+        TestGameModule::setPortraitRow(*player, portraitRows.front());
         TestGameModule::configureModuleSnapshot(
             *game, area, player, "module_a", "module_a");
 
@@ -1572,17 +1678,21 @@ TEST_P(LoadTransactionFixture, retailShapedTemplateAutosaveRestoresAPlayableFres
                              "Mod_MinPerHour", 2))
                          .build();
     auto spawned = Gff::Builder()
-                       .field(Gff::Field::newCExoString("Tag", "fresh_spawn"))
                        .field(Gff::Field::newResRef(
-                           "ScriptSpawn", "spawn_probe"))
-                       .field(Gff::Field::newDword(
-                           "Appearance_Type", 0))
-                       .field(Gff::Field::newWord(
-                           "SoundSetFile", 0xffff))
-                       .field(Gff::Field::newByte("BodyBag", 0xff))
-                       .field(Gff::Field::newByte(
-                           "PerceptionRange", 0xff))
+                           "TemplateResRef", "fresh_spawn"))
                        .build();
+    auto spawnedTemplate = Gff::Builder()
+                               .field(Gff::Field::newCExoString("Tag", "fresh_spawn"))
+                               .field(Gff::Field::newResRef(
+                                   "ScriptSpawn", "spawn_probe"))
+                               .field(Gff::Field::newDword(
+                                   "Appearance_Type", 0))
+                               .field(Gff::Field::newWord(
+                                   "SoundSetFile", 0xffff))
+                               .field(Gff::Field::newByte("BodyBag", 0xff))
+                               .field(Gff::Field::newByte(
+                                   "PerceptionRange", 0xff))
+                               .build();
     auto startWaypoint = Gff::Builder()
                              .field(Gff::Field::newCExoString(
                                  "Tag", "autosave_start"))
@@ -1602,6 +1712,10 @@ TEST_P(LoadTransactionFixture, retailShapedTemplateAutosaveRestoresAPlayableFres
                          .field(Gff::Field::newList(
                              "WaypointList", {startWaypoint}))
                          .build();
+    // An instance placed from a template takes everything but where it
+    // stands from its template.
+    ON_CALL(engine.resourceModule().gffs(), get("fresh_spawn", ResType::Utc))
+        .WillByDefault(Return(spawnedTemplate));
 
     auto &director = engine.resourceModule().director();
     EXPECT_CALL(director, prepareGameLoad(_))
@@ -1625,6 +1739,8 @@ TEST_P(LoadTransactionFixture, retailShapedTemplateAutosaveRestoresAPlayableFres
     EXPECT_EQ(4321u, game->worldTimeOfDay());
     EXPECT_FLOAT_EQ(33.0f, game->party().player()->position().x);
     EXPECT_FLOAT_EQ(44.0f, game->party().player()->position().y);
+    EXPECT_EQ(0, spawnScriptLookups);
+    game->module()->area()->runSpawnScripts();
     EXPECT_EQ(1, spawnScriptLookups);
     auto fresh = game->module()->area()->getObjectByTag("fresh_spawn");
     ASSERT_TRUE(fresh);

@@ -1,6 +1,6 @@
 /* Copyright (c) 2026 The reone project contributors */
 
-// Co-op completeness (design note coop_net, "Co-op completeness"): the
+// Co-op completeness (eval/spec/coop_net.md, "Co-op completeness"): the
 // client's own use of the shared inventory (medpacs, usable items, equipping
 // its companion), its companion's level-up, placeables it may use, and the
 // host's barks. The host checks and carries out every request; a client
@@ -21,7 +21,9 @@
 #include "reone/game/d20/attributes.h"
 #include "reone/game/d20/spells.h"
 #include "reone/game/equipmentoperation.h"
+#include "reone/game/equipmentrules.h"
 #include "reone/game/game.h"
+#include "reone/game/coopreplication.h"
 #include "reone/game/gui/confirmpopup.h"
 #include "reone/game/gui/hud.h"
 #include "reone/game/object/area.h"
@@ -84,7 +86,8 @@ CommandReject CoopSession::hostCompanionCommand(HostClient &client, const Comman
     auto actor = _game.getObjectById<Creature>(controlled);
     auto owner = pairedMode() ? _game.getObjectById<Creature>(client.guestId)
                               : (guest ? actor : party.actualPlayer());
-    if (!actor || !actor->isRuntimeLive() || actor->isDead() || !(guest || party.isMember(*actor)) || !owner) {
+    if (!actor || !actor->isRuntimeLive() || actor->isDead() || actor->isTemporarilyDead() ||
+        !(guest || party.isMember(*actor)) || !owner) {
         return CommandReject::ActorUnavailable;
     }
     if (_game.movie() || (_game.currentScreen() == Game::Screen::Conversation && !coopPersonalConversation(_game))) {
@@ -154,7 +157,7 @@ void CoopSession::hostSendInventories() {
             if (!item || inventory.items.size() >= kMaxInventoryItems) {
                 continue;
             }
-            auto resref = boost::to_lower_copy(item->blueprintResRef());
+            auto resref = coopItemResRef(*item);
             if (resref.empty() || resref.size() > 16) {
                 continue; // nothing a client could build from its own install
             }
@@ -323,7 +326,7 @@ void CoopSession::clientHandleInventory(const SharedInventory &inventory) {
                 continue;
             }
             local->setStackSize(entry.stack);
-            player->addItem(local);
+            player->addItem(local, pairedMode() ? ItemStacking::Own : ItemStacking::Join);
             _invHost[entry.id] = local->id();
             _invLocal[local->id()] = entry.id;
         } else if (local->stackSize() != entry.stack) {
@@ -359,6 +362,23 @@ uint32_t CoopSession::clientHostItemId(uint32_t localItemId) const {
     return it != _invLocal.end() ? it->second : 0;
 }
 
+uint32_t CoopSession::clientWornHostItemId(const Item &localItem) const {
+    if (!_sheetValid) {
+        return 0;
+    }
+    auto creature = std::dynamic_pointer_cast<Creature>(localObjectForHost(_sheet.creature));
+    if (!creature) {
+        return 0;
+    }
+    for (const auto &[slot, worn] : creature->equipment()) {
+        if (worn.get() == &localItem && isWornActivationSlot(slot)) {
+            auto it = _equipHostIds.find(slot);
+            return it != _equipHostIds.end() ? it->second : 0;
+        }
+    }
+    return 0;
+}
+
 bool CoopSession::clientUseItem(const std::shared_ptr<Item> &localItem, uint32_t targetHostId) {
     if (!isClient()) {
         return false;
@@ -370,6 +390,11 @@ bool CoopSession::clientUseItem(const std::shared_ptr<Item> &localItem, uint32_t
         }
     }
     uint32_t hostItem = localItem ? clientHostItemId(localItem->id()) : 0;
+    if (!hostItem && localItem) {
+        // What the creature wears on an arm or the belt is used in place: the
+        // host's sheet names its worn items by slot.
+        hostItem = clientWornHostItemId(*localItem);
+    }
     if (!hostItem) {
         showNotice(NoticeKind::Refusal, "That item is not in the shared inventory");
         return true;

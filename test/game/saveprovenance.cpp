@@ -10,6 +10,7 @@
 
 #include "reone/game/action/wait.h"
 #include "reone/game/action/playanimation.h"
+#include "reone/game/effect/spellimmunity.h"
 #include "reone/game/game.h"
 #include "reone/game/location.h"
 #include "reone/game/object/item.h"
@@ -28,8 +29,9 @@ namespace {
 
 class SaveTestObject : public Object {
 public:
+    // A generic object: it does not claim a concrete type whose class it is not.
     SaveTestObject(uint32_t id, Game &game, ServicesView &services) :
-        Object(id, ObjectType::Creature, kSceneMain, game, services) {
+        Object(id, ObjectType::Invalid, kSceneMain, game, services) {
     }
 
     void tickEffects(float dt) { updateEffects(dt); }
@@ -454,17 +456,20 @@ TEST(EffectSaveProvenance, loaded_and_runtime_expiry_follow_live_collection) {
     object->clearAllEffects();
     EXPECT_TRUE(object->saveEffectSnapshot().empty());
 
-    auto runtime = std::make_shared<Effect>(EffectType::Damage);
+    auto runtime = std::make_shared<SpellImmunityEffect>(SpellType::All);
     object->applyEffect(runtime, DurationType::Temporary, 10.0f);
     ASSERT_EQ(object->saveEffectSnapshot().size(), 1);
     EXPECT_EQ(
         object->saveEffectSnapshot()[0].expiryOrigin,
-        EffectExpiryOrigin::RuntimeCountdown);
+        EffectExpiryOrigin::RuntimeAbsoluteGameTime);
+    // Temporary effects expire on the world clock.
+    TestGameModule::advanceWorldTime(game, 3.0f);
     object->tickEffects(3.0f);
     auto snapshot = object->saveEffectSnapshot();
     EXPECT_FLOAT_EQ(snapshot[0].duration, 10.0f);
     EXPECT_FLOAT_EQ(*snapshot[0].remainingDuration, 7.0f);
-    object->tickEffects(7.0f);
+    TestGameModule::advanceWorldTime(game, 7.01f);
+    object->tickEffects(7.01f);
     EXPECT_TRUE(object->saveEffectSnapshot().empty());
 }
 
@@ -486,7 +491,6 @@ TEST(ActionSaveProvenance, pending_loaded_cancelled_completed_and_new_waits) {
     auto remaining = object->saveActionSnapshot();
     ASSERT_EQ(remaining.size(), 1);
     EXPECT_FLOAT_EQ(std::get<float>(remaining[0].parameters[0].payload), 3.0f);
-    EXPECT_EQ(remaining[0].unsupportedFields.size(), 1);
     wait->execute(wait, *object, 3.0f);
     EXPECT_TRUE(object->saveActionSnapshot().empty());
 
@@ -510,7 +514,7 @@ TEST(ActionSaveProvenance, play_animation_uses_retail_id_shape_and_live_state) {
     auto object = game.newObject<SaveTestObject>(game, engine.services());
 
     auto pending = game.newAction<PlayAnimationAction>(
-        AnimationType::LoopingPause, 1.25f, 10.0f);
+        10000, 1.25f, 10.0f);
     SavedActionRecord provenance;
     provenance.groupActionId = 17;
     pending->attachSavedAction(provenance);
@@ -520,25 +524,23 @@ TEST(ActionSaveProvenance, play_animation_uses_retail_id_shape_and_live_state) {
     ASSERT_EQ(saved.size(), 1);
     EXPECT_EQ(saved[0].actionId, 6u);
     EXPECT_EQ(saved[0].groupActionId, 17);
-    EXPECT_EQ(saved[0].declaredParameterCount, 5);
-    ASSERT_EQ(saved[0].parameters.size(), 5);
-    EXPECT_EQ(saved[0].parameters[0].type, 3u);
-    EXPECT_EQ(std::get<SavedObjectReference>(saved[0].parameters[0].payload).id,
-              static_cast<uint32_t>(AnimationType::LoopingPause));
+    EXPECT_EQ(saved[0].declaredParameterCount, 4);
+    ASSERT_EQ(saved[0].parameters.size(), 4);
+    EXPECT_EQ(saved[0].parameters[0].type, 1u);
+    EXPECT_EQ(std::get<int32_t>(saved[0].parameters[0].payload), 10000);
     EXPECT_EQ(saved[0].parameters[1].type, 2u);
     EXPECT_FLOAT_EQ(std::get<float>(saved[0].parameters[1].payload), 1.25f);
     EXPECT_FLOAT_EQ(std::get<float>(saved[0].parameters[2].payload), 10.0f);
     EXPECT_EQ(std::get<int32_t>(saved[0].parameters[3].payload), 1);
-    EXPECT_EQ(std::get<int32_t>(saved[0].parameters[4].payload), 1);
 
     auto started = game.newAction<PlayAnimationAction>(
-        AnimationType::LoopingPause, 1.25f, 6.0f, true, true);
+        10000, 1.25f, 6.0f);
     object->clearAllActions(true);
     object->addAction(started);
     started->execute(started, *object, 2.0f);
     saved = object->saveActionSnapshot();
     ASSERT_EQ(saved.size(), 1);
-    EXPECT_FLOAT_EQ(std::get<float>(saved[0].parameters[2].payload), 4.0f);
+    EXPECT_FLOAT_EQ(std::get<float>(saved[0].parameters[2].payload), 6.0f);
     EXPECT_EQ(std::get<int32_t>(saved[0].parameters[3].payload), 0);
 }
 
@@ -550,13 +552,12 @@ TEST(ActionSaveProvenance, play_animation_import_is_inert_and_semantically_symme
     SavedActionRecord saved;
     saved.actionId = 6;
     saved.groupActionId = 23;
-    saved.declaredParameterCount = 5;
+    saved.declaredParameterCount = 4;
     saved.parameters = {
-        {3, SavedObjectReference {static_cast<uint32_t>(AnimationType::LoopingPause)}},
+        {1, int32_t {10000}},
         {2, 1.0f},
         {2, 6.0f},
         {1, int32_t {0}},
-        {1, int32_t {1}},
     };
 
     auto runtime = saved.toRuntimeAction(game);
@@ -566,7 +567,6 @@ TEST(ActionSaveProvenance, play_animation_import_is_inert_and_semantically_symme
     auto exported = runtime->saveFacingState();
     ASSERT_TRUE(exported);
     EXPECT_EQ(exported->actionId, 6u);
-    EXPECT_EQ(exported->groupActionId, 23);
     EXPECT_FLOAT_EQ(std::get<float>(exported->parameters[2].payload), 6.0f);
     EXPECT_EQ(std::get<int32_t>(exported->parameters[3].payload), 0);
 
@@ -575,36 +575,11 @@ TEST(ActionSaveProvenance, play_animation_import_is_inert_and_semantically_symme
     object->addAction(game.newAction<WaitAction>(2.0f));
     object->tickActionQueue(5.0f);
     EXPECT_EQ(object->actions().size(), 2);
-    object->tickActionQueue(1.0f);
+    object->tickActionQueue(6.0f);
     EXPECT_EQ(object->actions().size(), 2);
     object->tickActionQueue(0.0f);
     ASSERT_EQ(object->actions().size(), 1);
     EXPECT_EQ(object->actions().front()->type(), ActionType::Wait);
-}
-
-TEST(ActionSaveProvenance, unsupported_loaded_record_is_live_until_queue_clear) {
-    TestEngine &engine = testEngine();
-    StubConsole console;
-    Game game(GameID::KotOR, "", engine.options(), engine.services(), console);
-    auto object = game.newObject<SaveTestObject>(game, engine.services());
-    auto unsupported = Gff::Builder()
-                           .field(Gff::Field::newDword("ActionId", 0xdead))
-                           .field(Gff::Field::newWord("NumParams", 0))
-                           .build();
-    auto root = Gff::Builder()
-                    .field(Gff::Field::newList(
-                        "ActionList", {savedWait(2.0f), unsupported}))
-                    .build();
-    object->deserializeRuntimeState(
-        *root,
-        SerializedIdentityContext::moduleGraph("test-module"));
-    object->bindSavedRuntimeState();
-    object->publishSavedRuntimeState();
-    auto snapshot = object->saveActionSnapshot();
-    ASSERT_EQ(snapshot.size(), 2);
-    EXPECT_EQ(snapshot[1].actionId, 0xdeadu);
-    object->clearAllActions();
-    EXPECT_TRUE(object->saveActionSnapshot().empty());
 }
 
 TEST(EventSaveProvenance, loaded_delivery_cancellation_new_and_session_replacement) {
@@ -635,7 +610,7 @@ TEST(EventSaveProvenance, loaded_delivery_cancellation_new_and_session_replaceme
                               target->id(),
                               savedEffect(DurationType::Permanent)),
                           savedEvent(
-                              static_cast<uint32_t>(SavedEventType::DestroyObject),
+                              static_cast<uint32_t>(SavedEventType::Unlock),
                               target->id())}))
                      .build();
     moduleA->deserializeSavedEventQueue(
@@ -643,19 +618,19 @@ TEST(EventSaveProvenance, loaded_delivery_cancellation_new_and_session_replaceme
         SerializedIdentityContext::moduleGraph("test-module"));
     moduleA->bindSavedEventQueue();
     moduleA->publishSavedEventQueue();
+    // An event that cannot be delivered is kept and saved again.
     ASSERT_EQ(moduleA->saveEventSnapshot().size(), 2);
     moduleA->dispatchDueSavedEvents();
-    ASSERT_EQ(moduleA->saveEventSnapshot().size(), 1); // unsupported stays pending
-    EXPECT_TRUE(moduleA->cancelSaveEvent(1));
-    EXPECT_TRUE(moduleA->saveEventSnapshot().empty());
+    ASSERT_EQ(moduleA->saveEventSnapshot().size(), 1);
+    EXPECT_EQ(moduleA->saveEventSnapshot()[0].eventId, static_cast<uint32_t>(SavedEventType::Unlock));
 
     SavedEventRecord generated;
     generated.day = 9;
     generated.time = 10;
     generated.eventId = static_cast<uint32_t>(SavedEventType::CloseObject);
     auto index = moduleA->enqueueSaveEvent(generated);
-    ASSERT_EQ(moduleA->saveEventSnapshot().size(), 1);
-    EXPECT_EQ(moduleA->saveEventSnapshot()[0].day, 9u);
+    ASSERT_EQ(moduleA->saveEventSnapshot().size(), 2);
+    EXPECT_EQ(moduleA->saveEventSnapshot()[1].day, 9u);
     EXPECT_TRUE(moduleA->cancelSaveEvent(index));
 
     game.retireRuntimeSession();

@@ -72,7 +72,6 @@ bool PazaakBoardProjection::operator==(const PazaakBoardProjection &other) const
            opponentStood == other.opponentStood &&
            canEndTurn == other.canEndTurn &&
            canStand == other.canStand &&
-           forfeitRequested == other.forfeitRequested &&
            state == other.state &&
            setResult == other.setResult;
 }
@@ -135,21 +134,6 @@ PazaakSession::PazaakSession(
 const std::array<int, 4> &PazaakSession::valueChangeStates() {
     static const std::array<int, 4> states {1, 2, -1, -2};
     return states;
-}
-
-std::vector<PazaakCollectionCard> PazaakSession::temporaryK1TestCollection() {
-    std::vector<PazaakCollectionCard> cards;
-    cards.reserve(18);
-    for (int magnitude = 1; magnitude <= 6; ++magnitude) {
-        cards.push_back({CardDefinition::fixedPositive(magnitude), 2, magnitude - 1});
-    }
-    for (int magnitude = 1; magnitude <= 6; ++magnitude) {
-        cards.push_back({CardDefinition::fixedNegative(magnitude), 2, 6 + magnitude - 1});
-    }
-    for (int magnitude = 1; magnitude <= 6; ++magnitude) {
-        cards.push_back({CardDefinition::signSelectable(magnitude), 2, 12 + magnitude - 1});
-    }
-    return cards;
 }
 
 void PazaakSession::increaseWager() {
@@ -228,7 +212,22 @@ SideDeck PazaakSession::chosenSideDeck() const {
     };
 }
 
-SideDeck PazaakSession::temporaryK1OpponentSideDeck() {
+SideDeck PazaakSession::makeDebugOpponentSideDeck(bool tsl) {
+    if (tsl) {
+        return {
+            CardDefinition::fixedPositive(3),
+            CardDefinition::fixedPositive(4),
+            CardDefinition::fixedPositive(5),
+            CardDefinition::signSelectable(1),
+            CardDefinition::signSelectable(2),
+            CardDefinition::fixedNegative(6),
+            CardDefinition::doubleCard(),
+            CardDefinition::valueChange(),
+            CardDefinition::tiebreaker(),
+            CardDefinition::flipTwoFour(),
+        };
+    }
+
     return {
         CardDefinition::fixedPositive(1),
         CardDefinition::fixedPositive(2),
@@ -243,9 +242,9 @@ SideDeck PazaakSession::temporaryK1OpponentSideDeck() {
     };
 }
 
-std::vector<PazaakCollectionCard> PazaakSession::k2DefaultCollection() {
+std::vector<PazaakCollectionCard> PazaakSession::makeDebugCollection(bool tsl) {
     std::vector<PazaakCollectionCard> cards;
-    cards.reserve(23);
+    cards.reserve(tsl ? 23 : 18);
     int id = 0;
     for (int magnitude = 1; magnitude <= 6; ++magnitude) {
         cards.push_back({CardDefinition::fixedPositive(magnitude), 2, id++});
@@ -256,32 +255,19 @@ std::vector<PazaakCollectionCard> PazaakSession::k2DefaultCollection() {
     for (int magnitude = 1; magnitude <= 6; ++magnitude) {
         cards.push_back({CardDefinition::signSelectable(magnitude), 2, id++});
     }
-    // Specials follow the authored side-deck screen order.
-    cards.push_back({CardDefinition::tiebreaker(), 2, id++});
-    cards.push_back({CardDefinition::doubleCard(), 2, id++});
-    cards.push_back({CardDefinition::flipTwoFour(), 2, id++});
-    cards.push_back({CardDefinition::flipThreeSix(), 2, id++});
-    cards.push_back({CardDefinition::valueChange(), 2, id++});
+    if (tsl) {
+        // Specials follow the authored side-deck screen order.
+        cards.push_back({CardDefinition::tiebreaker(), 2, id++});
+        cards.push_back({CardDefinition::doubleCard(), 2, id++});
+        cards.push_back({CardDefinition::flipTwoFour(), 2, id++});
+        cards.push_back({CardDefinition::flipThreeSix(), 2, id++});
+        cards.push_back({CardDefinition::valueChange(), 2, id++});
+    }
     return cards;
 }
 
-SideDeck PazaakSession::temporaryK2OpponentSideDeck() {
-    return {
-        CardDefinition::fixedPositive(3),
-        CardDefinition::fixedPositive(4),
-        CardDefinition::fixedPositive(5),
-        CardDefinition::signSelectable(1),
-        CardDefinition::signSelectable(2),
-        CardDefinition::fixedNegative(6),
-        CardDefinition::doubleCard(),
-        CardDefinition::valueChange(),
-        CardDefinition::tiebreaker(),
-        CardDefinition::flipTwoFour(),
-    };
-}
-
-std::vector<size_t> PazaakSession::k2ShowcaseChosenCards() {
-    // Indices into k2DefaultCollection, which is ordered +1..+6, -1..-6,
+std::vector<size_t> PazaakSession::specialCardShowcaseSelection() {
+    // Indices into makeDebugCollection, which is ordered +1..+6, -1..-6,
     // +/-1..+/-6, then Tiebreaker, Double, Flip 2&4, Flip 3&6, Value Change.
     // The first four become the opening hand and deliberately cover a Value
     // Change card, a sign-selectable card, a fixed card and a non-switchable
@@ -338,7 +324,6 @@ PazaakBoardProjection PazaakSession::boardProjection() const {
     PazaakBoardProjection projection;
     projection.playerName = _params.playerName;
     projection.opponentName = _params.opponentName;
-    projection.forfeitRequested = _forfeitRequested;
     if (!_match) {
         return projection;
     }
@@ -603,37 +588,14 @@ void PazaakSession::queueTurnStarted(Participant participant) {
         {PazaakPresentationEventType::TurnStarted, participant});
 }
 
-bool PazaakSession::requestForfeit() {
+bool PazaakSession::forfeit() {
     if (_screen != PazaakFlowScreen::Board ||
         !_match ||
         terminal() ||
-        _match->set().result() != SetResult::InProgress ||
-        _match->set().activeParticipant() != Participant::One ||
-        _match->set().turnStage() != TurnStage::AwaitingAction) {
-        return false;
-    }
-    _forfeitRequested = true;
-    return true;
-}
-
-bool PazaakSession::cancelForfeitRequest() {
-    if (!_forfeitRequested || terminal()) {
-        return false;
-    }
-    _forfeitRequested = false;
-    return true;
-}
-
-bool PazaakSession::confirmForfeit() {
-    if (!_forfeitRequested || terminal()) {
+        _match->set().result() != SetResult::InProgress) {
         return false;
     }
     _completedResult = PazaakCompletedResult::PlayerForfeited;
-    _forfeitRequested = false;
-    _resultPresentationPending = true;
-    _resultPresentationElapsed = 0.0f;
-    _presentationEvents.push_back(
-        {PazaakPresentationEventType::PlayerMatchLost, std::nullopt});
     return true;
 }
 
@@ -670,11 +632,29 @@ bool PazaakSession::advanceResultPresentation(float dt) {
     }
 
     ++_setIndex;
-    _forfeitRequested = false;
     queueTurnStarted(first);
     if (!_params.paceAutomaticDraws && first == Participant::One) {
         applyAcceptedCommand(DrawCommand {Participant::One});
     }
+    return true;
+}
+
+bool PazaakSession::finishResultPresentation() {
+    if (!_resultPresentationPending) {
+        return false;
+    }
+    _resultPresentationElapsed = _params.resultPresentationDuration;
+    return advanceResultPresentation(0.0f);
+}
+
+bool PazaakSession::quitBetweenSets() {
+    if (!_resultPresentationPending || _completedResult || !_match) {
+        return false;
+    }
+    const bool won = _match->participant(Participant::One).setWins() > _match->participant(Participant::Two).setWins();
+    _completedResult = won ? PazaakCompletedResult::PlayerWon : PazaakCompletedResult::OpponentWon;
+    _resultPresentationPending = false;
+    _resultPresentationElapsed = 0.0f;
     return true;
 }
 
@@ -774,25 +754,27 @@ Command PazaakSession::chooseOpponentAction() const {
     return EndTurnCommand {Participant::Two};
 }
 
+bool PazaakSession::opponentStepDue() const {
+    if (_screen != PazaakFlowScreen::Board || !_match || _resultPresentationPending || terminal()) {
+        return false;
+    }
+    const SetState &set = _match->set();
+    if (set.result() != SetResult::InProgress) {
+        return false;
+    }
+    if (set.activeParticipant() == Participant::One) {
+        return set.turnStage() == TurnStage::AwaitingDraw;
+    }
+    return set.turnStage() == TurnStage::AwaitingDraw || set.turnStage() == TurnStage::AwaitingAction;
+}
+
 PazaakOpponentEvent PazaakSession::advanceOpponentEvent() {
-    if (_screen != PazaakFlowScreen::Board || !_match) {
-        return PazaakOpponentEvent::None;
-    }
-    if (_resultPresentationPending) {
-        return PazaakOpponentEvent::None;
-    }
-    if (terminal()) {
+    if (!opponentStepDue()) {
         return PazaakOpponentEvent::None;
     }
 
     const SetState &set = _match->set();
-    if (set.result() != SetResult::InProgress) {
-        return PazaakOpponentEvent::None;
-    }
     if (set.activeParticipant() == Participant::One) {
-        if (set.turnStage() != TurnStage::AwaitingDraw) {
-            return PazaakOpponentEvent::None;
-        }
         ActionError error = applyAcceptedCommand(DrawCommand {Participant::One});
         return error == ActionError::None
                    ? PazaakOpponentEvent::PlayerDraw

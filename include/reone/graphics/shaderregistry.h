@@ -42,21 +42,24 @@ struct ShaderProgramId {
     static constexpr char mvpIcon[] = "mvp_icon";
     static constexpr char aabbColor[] = "aabb_color";
     static constexpr char mvpTexture[] = "mvp_texture";
+    static constexpr char mvpTextureArray[] = "mvp_texture_array";
     static constexpr char ndcTexture[] = "ndc_texture";
-    static constexpr char videoEffect[] = "video_effect";
     static constexpr char oitBlend[] = "oit_blend";
     static constexpr char oitModel[] = "oit_model";
+    static constexpr char blendedModelDepth[] = "blended_model_depth";
     static constexpr char oitParticles[] = "oit_particles";
     static constexpr char oitProjectedBeam[] = "oit_projected_beam";
     static constexpr char pointLightShadows[] = "point_light_shadows";
     static constexpr char postBoxBlur4[] = "post_box_blur4";
     static constexpr char postFXAA[] = "post_fxaa";
+    static constexpr char postGamma[] = "post_gamma";
     static constexpr char postGaussianBlur13[] = "post_gaussian_blur13";
     static constexpr char postGaussianBlur9[] = "post_gaussian_blur9";
     static constexpr char postMedianFilter3[] = "post_median_filter3";
     static constexpr char postMedianFilter5[] = "post_median_filter5";
     static constexpr char postSharpen[] = "post_sharpen";
     static constexpr char postSpeedBlur[] = "post_speed_blur";
+    static constexpr char postVideoEffect[] = "post_video_effect";
     static constexpr char postDistortionOverlay[] = "post_distortion_overlay";
     // Enhanced preset
     static constexpr char postBloomExtract[] = "post_bloom_extract";

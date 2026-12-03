@@ -22,7 +22,9 @@
 #include "reone/graphics/shaderregistry.h"
 #include "reone/graphics/texture.h"
 #include "reone/graphics/uniforms.h"
+#include "reone/resource/di/services.h"
 #include "reone/resource/provider/fonts.h"
+#include "reone/resource/provider/textures.h"
 #include "reone/scene/node/camera.h"
 
 #include <algorithm>
@@ -172,7 +174,7 @@ void HUD::renderCoopPortraits(const std::vector<PortraitSource> &sources, float 
             float frame = (selected ? 3.0f : 2.0f) * scale;
             fillRect(_services, {x - frame, y - frame}, {size + 2.0f * frame, size + 2.0f * frame}, selected ? glm::vec4(1.0f) : glm::vec4(colour, 1.0f));
             fillRect(_services, {x, y}, {size, size}, glm::vec4(0.0f, 0.0f, 0.0f, 1.0f));
-            if (auto portrait = creature->portrait()) {
+            if (auto portrait = _services.resource.textures.get(creature->portraitResRefForGoodEvil(), graphics::TextureUsage::GUI)) {
                 _services.graphics.context.bindTexture(*portrait);
                 glm::mat4 transform(1.0f);
                 transform = glm::translate(transform, glm::vec3(x, y, 0.0f));

@@ -21,6 +21,9 @@
 #include "reone/resource/provider/textures.h"
 
 #include "reone/game/game.h"
+#include "reone/game/twodautil.h"
+#include "reone/resource/2da.h"
+#include "reone/resource/provider/audioclips.h"
 #include "reone/resource/resources.h"
 
 using namespace reone::audio;
@@ -59,20 +62,63 @@ void LoadingScreen::onGUILoaded() {
     }
 
     _controls.LBL_HINT->setTextMessage("");
+    // The bar counts the progress in hundredths, whatever maximum the layout
+    // gives it.
+    _controls.PB_PROGRESS->setMaxValue(100);
+    _loadScreens = getRequiredTwoDA(_services.resource.twoDas, "loadscreens");
 }
 
-void LoadingScreen::setImage(const std::string &resRef) {
+void LoadingScreen::setModuleImage(const std::string &moduleName) {
+    static constexpr char kImageColumn[] = "bmpresref";
+    static constexpr char kDefaultRow[] = "default";
+    // No module name gives no picture.
+    if (moduleName.empty()) {
+        _gui->rootControl().setBorderFill("");
+        return;
+    }
+    std::string image;
+    const int row = _loadScreens->indexByLabel(moduleName);
+    if (auto named = row != -1 ? _loadScreens->getStringOpt(row, kImageColumn) : std::nullopt) {
+        image = *named;
+    } else if (const std::string own = "load_" + moduleName;
+               _services.resource.resources.find(ResourceId(own, ResType::Tga)) ||
+               _services.resource.resources.find(ResourceId(own, ResType::Tpc))) {
+        image = own;
+    } else {
+        image = _loadScreens->getString(_loadScreens->indexByLabel(kDefaultRow), kImageColumn);
+    }
     // The load image is the module's own art: K1 content in a K1 session,
     // whatever layout frames it.
-    _gui->rootControl().setBorderFill(_services.resource.textures.get(resRef, TextureUsage::GUI));
+    _gui->rootControl().setBorderFill(_services.resource.textures.get(image, TextureUsage::GUI));
 }
 
 void LoadingScreen::setHint(const std::string &text) {
     _controls.LBL_HINT->setTextMessage(text);
 }
 
+// The music of the loading-screen table's row named by the module; failing
+// that, load_<module> when that MP3 exists; else the default row's. No module
+// name gives no music.
+std::string LoadingScreen::musicResRef(const std::string &moduleName) const {
+    static constexpr char kMusicColumn[] = "musicresref";
+    static constexpr char kDefaultRow[] = "default";
+    if (moduleName.empty()) {
+        return "";
+    }
+    const int row = _loadScreens->indexByLabel(moduleName);
+    if (auto named = row != -1 ? _loadScreens->getStringOpt(row, kMusicColumn) : std::nullopt) {
+        return *named;
+    }
+    if (const std::string own = "load_" + moduleName;
+        _services.resource.audioClips.hasMp3(own)) {
+        return own;
+    }
+    const int defaultRow = _loadScreens->indexByLabel(kDefaultRow);
+    return defaultRow != -1 ? _loadScreens->getStringOpt(defaultRow, kMusicColumn).value_or("") : "";
+}
+
 void LoadingScreen::setProgress(int progress) {
-    _controls.PB_PROGRESS->setValue(progress);
+    _controls.PB_PROGRESS->setCurValue(progress);
 }
 
 } // namespace game

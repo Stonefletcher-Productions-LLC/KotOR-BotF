@@ -192,9 +192,9 @@ void CoopSession::onMiniGameStarted(MinigameType type, const std::string &module
     hostBroadcastMiniGame();
 }
 
-void CoopSession::applyMiniGameInput(MiniGameInput &input) {
+void CoopSession::applyMiniGameInput(MinigameInput &input) {
     if (isHost()) {
-        _miniGame.apply(input, _game.tickCount());
+        _miniGame.apply(input, _game.tickCount(), _game.isTSL());
     }
 }
 
@@ -295,7 +295,7 @@ void CoopSession::hostBroadcastMiniGame() {
     hostSendMiniGame(state);
 }
 
-void CoopSession::onMiniGameEnded(const MiniGameSession &session) {
+void CoopSession::onMiniGameEnded(const MinigameSession &session) {
     if (!isHost() || !_miniGame.running()) {
         return;
     }
@@ -379,7 +379,7 @@ bool CoopSession::clientOwnsMiniGame() const {
     return isClient() && _miniGameState.active && !_miniGameState.owner.empty() && _miniGameState.owner == _config.playerName;
 }
 
-void CoopSession::clientMiniGameInput(MiniGameInput &input, glm::vec2 rateStep) {
+void CoopSession::clientMiniGameInput(MinigameInput &input, glm::vec2 rateStep) {
     if (!clientOwnsMiniGame()) {
         return;
     }

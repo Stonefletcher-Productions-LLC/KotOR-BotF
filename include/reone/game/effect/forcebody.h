@@ -23,20 +23,15 @@ namespace reone {
 
 namespace game {
 
-class ForceBodyEffect : public Effect {
+/** Force Body: the level is integer 0. */
+class ForceBodyEffect : public CopyableEffect<ForceBodyEffect> {
 public:
     ForceBodyEffect(int level) :
-        Effect(EffectType::ForceBody),
-        _level(level) {
+        CopyableEffect(EffectType::ForceBody) {
         setSaveFacingInteger(0, level);
     }
 
-    int level() const { return _level; }
-
-    bool onApply(Object &object, const EffectInstance &instance) override;
-
-private:
-    int _level;
+    EffectApplicationResult onApply(Object &object, EffectInstance &) override;
 };
 
 } // namespace game

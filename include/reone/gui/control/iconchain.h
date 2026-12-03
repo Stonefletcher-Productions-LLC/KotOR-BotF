@@ -18,12 +18,15 @@
 #pragma once
 
 #include "../control.h"
+#include "scrollbar.h"
+
+#include <unordered_map>
 
 namespace reone {
 
 namespace gui {
 
-class IconChain : public Control {
+class IconChain : public Control, private ScrollBar::IScrollable {
 public:
     enum class State {
         Owned,
@@ -69,6 +72,13 @@ public:
         int iconSize {0};
         bool dimLockedBackground {false};
         bool drawItemBorderFill {true};
+        /**
+         * Whether every item has its border; without, only the focused one
+         * has, in its focused colours (focusedBorderColors).
+         */
+        bool drawItemBorder {true};
+        /** Whether scrolling keeps the focused item focused. */
+        bool keepFocusOnScroll {false};
         bool onlyDrawItemBorderWhenBright {false};
         bool drawItemBorderBeforeIcon {false};
     };
@@ -100,9 +110,33 @@ public:
     bool handleMouseMotion(int x, int y) override;
     bool handleMouseWheel(int x, int y) override;
     bool handleClick(int x, int y, int clicks = 1) override;
+    /**
+     * The arrow keys step the focus, which the chart scrolls to show: Up and
+     * Down to the row above or below, the last row above the first and the
+     * first below the last, onto that row's nearest item at or before the
+     * focused column; Left and Right to the item beside the focused one in
+     * its row, when there is one.
+     *
+     * @return whether the key is an arrow key, with an item focused
+     */
+    bool handleKeyDown(input::KeyCode key) override;
+    /**
+     * A press on the scroll bar, shown whether or not every row fits, keeps
+     * the mouse until the release: an arrow scrolls a row as the wheel does,
+     * the track before or after the thumb a page of the rows shown back or
+     * on, and the thumb drags (ScrollBar::press). A press elsewhere is left
+     * to the click.
+     *
+     * @return whether the press was on the scroll bar
+     */
+    bool handleMouseDown(int x, int y) override;
+    /** While a press on the scroll bar keeps the mouse it takes every move; a dragged thumb scrolls the rows. */
+    bool handleMouseDrag(int x, int y) override;
+    /** The release after a press on the scroll bar clicks nothing. */
+    bool handleMouseUp(int x, int y, bool over, int clicks) override;
+    /** While the chart is shown, an arrow or the track of the scroll bar held pressed acts again (ScrollBar::hold). */
     void update(float dt) override;
     void render(const glm::ivec2 &screenSize, const glm::ivec2 &offset, scene::IRenderPass &pass) override;
-    void setSelected(bool selected) override;
 
     void setColumnCount(int count);
     void setCellSize(int size);
@@ -123,6 +157,8 @@ public:
 
 private:
     std::vector<Item> _items;
+    /** Each item's index in _items by its tag; of two with one tag, the first. */
+    std::unordered_map<std::string, size_t> _itemIndexByTag;
     std::vector<Link> _links;
     int _columnCount {0};
     int _cellSize {0};
@@ -132,9 +168,9 @@ private:
     std::vector<int> _rowOffsets;
     std::shared_ptr<Control> _scrollBar;
     CellStyle _cellStyle;
+
     int _rowOffset {0};
     int _focusedItemIndex {-1};
-    float _focusedBorderPulsePhase {0.0f};
 
     // Event listeners
 
@@ -152,7 +188,23 @@ private:
     int getCellStepY() const;
     int getVisibleRowCount() const;
     int getMaxRow() const;
+    /** The positions the rows scroll through: the rows beyond those shown, and one. */
+    int getScrollPositions() const override;
+    /** The values the scroll bar shows: the positions, the first row shown and the rows shown. */
+    ScrollBar::ScrollState getScrollState() const override;
+    /** The first row shown. */
+    int getScrollPosition() const override { return _rowOffset; }
+    /** Shows the rows from \p rowOffset on; scrolling drops the focus unless the cell style keeps it. */
+    void scrollToPosition(int rowOffset) override;
+    /** Scrolls a page of the rows shown back or on, not past the last position. */
+    void scrollPage(bool next) override;
     int getItemIndex(int x, int y) const;
+    /** The index of the item at \p column of \p row; -1 when there is none. */
+    int getItemIndexAt(int row, int column) const;
+    /** Focuses the item of \p index, scrolling its row into view. */
+    void stepFocus(int index);
+    /** The index of the item tagged \p tag, the first of two with one tag; -1 for none. */
+    int findItemIndex(const std::string &tag) const;
     const Item *findItem(const std::string &tag) const;
     void clearFocusedItem();
     Extent getItemExtent(const Item &item) const;
@@ -162,7 +214,6 @@ private:
     glm::vec3 getItemBorderColor(const Item &item, bool focused) const;
     glm::vec4 getItemIconColor(const Item &item) const;
     std::optional<glm::vec3> getFocusedBorderColor(const Item &item, bool focused) const;
-    float getFocusedBorderPulseFactor() const;
     void renderLink(
         const Link &link,
         const glm::ivec2 &offset,

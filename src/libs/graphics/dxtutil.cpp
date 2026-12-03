@@ -135,7 +135,8 @@ void decompressDXT1(uint32_t width,
     uint32_t blockCountY = (height + 3) / 4;
     for (uint32_t j = 0; j < blockCountY; j++) {
         for (uint32_t i = 0; i < blockCountX; i++) {
-            decompressDXT15Block(i * 4, j * 4, width, height, blockStorage + i * 8, false, outImage);
+            decompressDXT15Block(i * 4, j * 4, width, height,
+                                 blockStorage + i * 8, false, outImage);
         }
         blockStorage += blockCountX * 8;
     }
@@ -149,7 +150,8 @@ void decompressDXT5(uint32_t width,
     uint32_t blockCountY = (height + 3) / 4;
     for (uint32_t j = 0; j < blockCountY; j++) {
         for (uint32_t i = 0; i < blockCountX; i++) {
-            decompressDXT15Block(i * 4, j * 4, width, height, blockStorage + i * 16, true, outImage);
+            decompressDXT15Block(i * 4, j * 4, width, height,
+                                 blockStorage + i * 16, true, outImage);
         }
         blockStorage += blockCountX * 16;
     }

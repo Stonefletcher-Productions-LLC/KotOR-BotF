@@ -23,21 +23,16 @@ namespace reone {
 
 namespace game {
 
-class TemporaryHitPointsEffect : public Effect {
+/** Grants temporary hit points: the amount is integer 0, which damage uses up. */
+class TemporaryHitPointsEffect : public CopyableEffect<TemporaryHitPointsEffect> {
 public:
     TemporaryHitPointsEffect(int hitPoints) :
-        Effect(EffectType::TemporaryHitpoints),
-        _hitPoints(hitPoints) {
+        CopyableEffect(EffectType::TemporaryHitpoints) {
         setSaveFacingInteger(0, hitPoints);
     }
 
-    bool onApply(Object &object, const EffectInstance &instance) override;
-    void onRemove(Object &object, const EffectInstance &instance) override;
-
-    int amount() const { return _hitPoints; }
-
-private:
-    int _hitPoints;
+    EffectApplicationResult onApply(Object &object, EffectInstance &) override;
+    void onRemove(Object &object, const EffectInstance &) override;
 };
 
 } // namespace game

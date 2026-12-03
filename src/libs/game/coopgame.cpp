@@ -1,9 +1,10 @@
 /* Copyright (c) 2026 The reone project contributors */
 
-// Game's co-op seams (design note coop_net): the client tick, the harness
+// Game's co-op seams (eval/spec/coop_net.md): the client tick, the harness
 // commands, and starting a session from the command line.
 
 #include <algorithm>
+#include "reone/game/equipmentrules.h"
 #include "reone/game/game.h"
 
 #include <cctype>
@@ -16,6 +17,7 @@
 #include <boost/json.hpp>
 
 #include "reone/game/coopsession.h"
+#include "reone/game/cooppreparation.h"
 #include "reone/game/location.h"
 #include "reone/game/action/jumptolocation.h"
 #include "reone/resource/director.h"
@@ -42,8 +44,26 @@ namespace reone {
 
 namespace game {
 
+std::shared_ptr<Creature> Game::viewedCreature() const {
+    if (_coop && _coop->isClient() && _coop->ordinaryHub()) {
+        if (auto viewed = _coop->clientViewedCreature()) return viewed;
+    }
+    return _party.getLeader();
+}
+
+std::shared_ptr<Creature> Game::viewedPartyMember(int index) const {
+    if (_coop && _coop->isClient() && _coop->ordinaryHub()) {
+        return index == 0 ? viewedCreature() : nullptr;
+    }
+    return _party.getMember(index);
+}
+
 void Game::setCoopSession(std::shared_ptr<CoopSession> session) {
     _coop = std::move(session);
+    if (_coop && _coop->isHost()) {
+        // Hosting can start after a save/module has already loaded.
+        _coop->onModuleStructureLoaded();
+    }
     restoreCoopLootFromSave();
 }
 
@@ -52,8 +72,19 @@ void Game::restoreCoopLootFromSave() {
         return;
     }
     auto source = _services.resource.director.saveSlotDescriptor();
+    _coop->restorePartyPreferences({});
     if (!source) {
         return;
+    }
+    {
+        std::ifstream file(source->directory / CoopSession::kPartyPreferencesFile, std::ios::binary);
+        // Bounded optional metadata, never a source of join authorization.
+        std::string preferences;
+        char ch;
+        while (preferences.size() <= 16384 && file.get(ch)) preferences.push_back(ch);
+        if (preferences.size() > 16384 || !_coop->restorePartyPreferences(preferences)) {
+            warn("Co-op: ignoring invalid saved party preferences");
+        }
     }
     // A save from before the ledger existed has no such file: an empty ledger.
     auto path = source->directory / CoopLootLedger::kSaveFileName;
@@ -153,7 +184,7 @@ bool Game::startCoopHost(std::string &error, const std::string &mode) {
     if (launch.service.empty() && launch.port == 0) {
         launch.port = 27015; // no join-code service configured: direct ip:port only
     }
-    return startCoopSession(*this, launch, error) != nullptr;
+    return beginCoopSession(launch, error);
 }
 
 bool Game::startCoopJoin(const std::string &codeOrAddress, std::string &error) {
@@ -178,10 +209,155 @@ bool Game::startCoopJoin(const std::string &codeOrAddress, std::string &error) {
             return false;
         }
     }
-    return startCoopSession(*this, launch, error) != nullptr;
+    return beginCoopSession(launch, error);
+}
+
+bool Game::beginCoopSession(const CoopLaunch &launch, std::string &error) {
+    if (_coop || _coopPreparation) {
+        error = _coop ? "a co-op session is already running" : "co-op files are already being prepared (cancel or wait)";
+        return false;
+    }
+    if (launch.dedicated || launch.role == CoopRole::None ||
+        (launch.mode != "story" && launch.mode != "paired" && !(launch.role == CoopRole::Client && launch.mode.empty()))) {
+        error = "Bonds of the Force supports campaign co-op (--coop-mode story or paired)";
+        return false;
+    }
+    auto rootError = _services.resource.director.coopResourceRootError();
+    if (!rootError.empty()) {
+        error = "Cannot start co-op: " + rootError +
+                ". Use the standard installation resource roots; external roots are not yet supported.";
+        _coopPreparationError = error;
+        return false;
+    }
+    _coopPreparationError.clear();
+    _coopPreparedFiles.reset();
+    auto gamePath = launch.gamePath;
+    auto executablePath = launch.executablePath;
+    try {
+        // The initialized resource service is authoritative. A configured K2
+        // path used only for HUD presentation must not enable gameplay parity.
+        auto k2Path = coopK2GameplayPath(_services.resource.k2Merge != nullptr, options().game.k2Path);
+        // Store optional per-file fingerprint caches in the engine's working
+        // directory (never inside the player's game install directory).
+        std::error_code cwdEc;
+        auto cacheDir = std::filesystem::current_path(cwdEc);
+        auto k1CachePath = cwdEc ? std::filesystem::path {} : (cacheDir / "coop-fingerprint-k1.cache");
+        auto k2CachePath = cwdEc ? std::filesystem::path {} : (cacheDir / "coop-fingerprint-k2.cache");
+        // Only path values cross the thread boundary. Resource caches, Game,
+        // transport setup and all session callbacks stay on the main thread.
+        _coopPreparation = std::make_shared<CoopPreparation>(
+            [gamePath, k2Path, executablePath, k1CachePath, k2CachePath](const CoopPreparation::Progress &progress) {
+                CoopPreparedFiles result;
+                auto executableHash = net::hashFile(executablePath, progress);
+                if (!progress(0)) {
+                    result.cancelled = true;
+                    return result;
+                }
+                if (!executableHash) {
+                    result.error = "Cannot read the engine executable for the co-op build identity.";
+                    return result;
+                }
+                char build[64];
+                std::snprintf(build, sizeof(build), "reone-coop/p%u/%016llx", static_cast<unsigned>(net::kProtocolVersion),
+                              static_cast<unsigned long long>(executableHash));
+                result.build = build;
+                result.k1 = net::fingerprintInstall(gamePath, progress, k1CachePath);
+                if (!progress(0)) {
+                    result.cancelled = true;
+                    return result;
+                }
+                if (!result.k1.present) {
+                    result.error = "Cannot fingerprint the game resources. Check for unreadable files or case-colliding resource names.";
+                    return result;
+                }
+                if (!k2Path.empty()) {
+                    result.k2 = net::fingerprintInstall(k2Path, progress, k2CachePath);
+                    if (!progress(0)) {
+                        result.cancelled = true;
+                        return result;
+                    }
+                    if (!result.k2.present) {
+                        result.error = "Cannot fingerprint the KotOR II resources. Check for unreadable files or case-colliding resource names.";
+                    }
+                }
+                return result;
+            });
+        _coopPendingLaunch = std::make_shared<CoopLaunch>(launch);
+        _coopPreparationStarted = std::chrono::steady_clock::now();
+        info("Co-op: preparing file fingerprints in the background; cancel with coopleave");
+        return true;
+    } catch (const std::exception &e) {
+        shutdownCoopPreparation();
+        error = "Cannot prepare co-op files: " + std::string(e.what());
+        _coopPreparationError = error;
+        return false;
+    }
+}
+
+std::string Game::coopPreparationText() const {
+    if (!_coopPreparation) {
+        return _coopPreparationError;
+    }
+    if (_coopPreparation->cancelled()) {
+        return "Cancelling file verification...";
+    }
+    return "Verifying installed game files... " + std::to_string(_coopPreparation->bytes() / (1024 * 1024)) +
+           " MiB read. You can cancel; no connection is open yet.";
+}
+
+void Game::pollCoopPreparation() {
+    if (!_coopPreparation) {
+        return;
+    }
+    auto prepared = _coopPreparation->take();
+    if (!prepared) {
+        return;
+    }
+    auto launch = std::move(_coopPendingLaunch);
+    _coopPreparation.reset(); // worker is complete; no blocking join here
+    if (prepared->cancelled || !launch || _coop) {
+        info("Co-op: file preparation cancelled");
+        return;
+    }
+    if (!prepared->error.empty()) {
+        _coopPreparationError = prepared->error;
+        warn("Co-op: " + _coopPreparationError);
+        return;
+    }
+    _coopPreparedFiles = std::make_shared<CoopPreparedFiles>(std::move(*prepared));
+    std::string error;
+    try {
+        if (!startCoopSession(*this, *launch, error)) {
+            _coopPreparationError = error;
+            warn("Co-op: startup failed: " + error);
+        } else {
+            auto seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - _coopPreparationStarted).count();
+            info("Co-op: file preparation and session startup completed in " + std::to_string(seconds) + " seconds");
+        }
+    } catch (const std::exception &e) {
+        _coopPreparationError = e.what();
+        warn("Co-op: startup failed: " + _coopPreparationError);
+    }
+    // The live session owns its immutable fingerprints for reconnect. A new
+    // user-initiated session rehashes content; no metadata-only cache is used.
+    _coopPreparedFiles.reset();
+}
+
+void Game::shutdownCoopPreparation() {
+    if (_coopPreparation) {
+        _coopPreparation->cancel();
+        _coopPreparation.reset(); // shutdown waits only for cooperative worker cleanup
+    }
+    _coopPendingLaunch.reset();
+    _coopPreparedFiles.reset();
 }
 
 void Game::endCoopSession() {
+    if (_coopPreparation) {
+        _coopPreparation->cancel();
+        _coopPendingLaunch.reset(); // a late completion cannot open a session
+    }
+    _coopPreparationError.clear();
     if (!_coop) {
         return;
     }
@@ -203,12 +379,6 @@ void Game::tickCoopClient(float dt) {
     processPendingScreens();
     if (!_nextModule.empty()) {
         loadNextModule();
-    }
-    {
-        // Presentation layers the client runs itself: the conversation's own
-        // fade layer (the host's global fade arrives in the snapshots).
-        GameplayRandomForbidden fade;
-        _dialogFade.update(dt);
     }
     _coop->clientTick(dt);
     if (_miniGame && _miniGameReplica && !_movie) {
@@ -241,7 +411,16 @@ float parseFloat(const ConsoleArgs &args, size_t index, const char *name) {
 void Game::initCoopConsole() {
     _console.registerCommand("netstatus", "print the co-op session state as one line of JSON", [this](const ConsoleArgs &) {
         if (!_coop) {
-            _console.printLine("{\"role\":\"none\"}");
+            boost::json::object status {{"role", "none"}};
+            if (_coopPreparation) {
+                status["state"] = _coopPreparation->cancelled() ? "cancelling" : "preparing";
+                status["bytesHashed"] = _coopPreparation->bytes();
+                status["progress"] = coopPreparationText();
+            } else if (!_coopPreparationError.empty()) {
+                status["state"] = "failed";
+                status["error"] = _coopPreparationError;
+            }
+            _console.printLine(compact(status));
             return;
         }
         _console.printLine(compact(_coop->statusJson()));
@@ -252,7 +431,7 @@ void Game::initCoopConsole() {
         if (!startCoopHost(error)) {
             throw std::runtime_error(error);
         }
-        _console.printLine("coop hosting");
+        _console.printLine("coop preparing host; poll netstatus until role=host");
     });
     _console.registerCommand("coopjoin", "co-op: join by code or ip:port, as the Co-op screen's Connect does: coopjoin <code|ip:port>", [this](const ConsoleArgs &args) {
         auto target = args[1];
@@ -263,7 +442,7 @@ void Game::initCoopConsole() {
         if (!startCoopJoin(std::string(*target), error)) {
             throw std::runtime_error(error);
         }
-        _console.printLine("coop joining");
+        _console.printLine("coop preparing join; poll netstatus until the session connects");
     });
     _console.registerCommand("coopleave", "co-op: leave the session", [this](const ConsoleArgs &) {
         endCoopSession();
@@ -406,6 +585,15 @@ void Game::initCoopConsole() {
         command.run = args.size() < 4 || args[3].value() != "0";
         if (auto actor = clientSession().localObjectForHost(clientSession().controlledHostId())) {
             command.point.z = actor->position().z;
+            // The picked ground's own height, as the host's moveto finds it:
+            // the walkable floor under (x, y) nearest the creature's level,
+            // so a point on a raised or lowered floor names that floor.
+            if (_module && _module->area()) {
+                if (auto z = walkmeshElevationAt(_module->area()->pathfinder().uni,
+                                                 glm::vec2(command.point.x, command.point.y), command.point.z)) {
+                    command.point.z = *z;
+                }
+            }
         }
         submit(command, "move_to");
     });
@@ -463,6 +651,29 @@ void Game::initCoopConsole() {
         command.param = *spell;
         command.target = args.size() > 2 ? target(args, 2) : 0;
         submit(command, "use_power");
+    });
+    _console.registerCommand("coopmode", "co-op client: select an implant mode or behaviour: coopmode <implant|behavior> <value> (a form is cooppower <form row>)", [=](const ConsoleArgs &args) {
+        auto kind = args[1];
+        auto value = args.get<int>(2);
+        std::string which = kind ? boost::to_lower_copy(std::string(*kind)) : std::string();
+        if ((which != "implant" && which != "behavior") || !value || args.size() != 3) {
+            throw std::runtime_error("Usage: coopmode <implant|behavior> <value>");
+        }
+        net::Command command;
+        command.type = net::CommandType::SelectMode;
+        command.param = *value;
+        command.item = which;
+        submit(command, "select_mode");
+    });
+    _console.registerCommand("coopstealth", "co-op client: ask the host for Stealth Mode, as the Stealth key does: coopstealth <1|0>", [=](const ConsoleArgs &args) {
+        auto on = args.get<int>(1);
+        if (args.size() != 2 || !on || (*on != 0 && *on != 1)) {
+            throw std::runtime_error("Usage: coopstealth <1|0>");
+        }
+        net::Command command;
+        command.type = net::CommandType::Stealth;
+        command.param = *on;
+        submit(command, "stealth");
     });
     _console.registerCommand("coopskill", "co-op client: use a skill on an object: coopskill <security|computeruse|repair|demolitions> <host id|tag>", [=](const ConsoleArgs &args) {
         static const std::map<std::string, int> kSkills {
@@ -618,6 +829,15 @@ void Game::initCoopConsole() {
                 return item;
             }
         }
+        // What the controlled creature wears on an arm or the belt, as the bar offers it.
+        if (auto leader = _party.getLeader()) {
+            for (const auto &[slot, item] : leader->equipment()) {
+                if (item && isWornActivationSlot(slot) &&
+                    (boost::iequals(item->blueprintResRef(), which) || boost::iequals(item->tag(), which))) {
+                    return item;
+                }
+            }
+        }
         return nullptr;
     };
     _console.registerCommand("coopuseitem", "co-op client: use a shared inventory item as the action bar does: coopuseitem <template|tag> [host id|tag]", [=](const ConsoleArgs &args) {
@@ -632,6 +852,61 @@ void Game::initCoopConsole() {
         uint32_t targetId = args.size() > 2 ? target(args, 2) : 0;
         session.clientUseItem(item, targetId);
         _console.printLine("coop use_item host_item=" + std::to_string(session.clientHostItemId(item->id())));
+    });
+    _console.registerCommand("areamusic", "the current area's music and ambient settings through upstream's Area setters, as the music routines set them: areamusic <day|night|battle|delay|music|ambient|ambientnight|ambientvolume|ambientplay> <value>", [=](const ConsoleArgs &args) {
+        auto value = args.get<int>(2);
+        if (args.size() != 3 || !value) {
+            throw std::runtime_error("Usage: areamusic <setting> <value>");
+        }
+        if (!_module || !_module->area()) {
+            throw std::runtime_error("no area");
+        }
+        auto &area = *_module->area();
+        const std::string setting = boost::to_lower_copy(std::string(*args[1]));
+        if (setting == "day") {
+            area.setMusicDayTrack(*value, false);
+        } else if (setting == "night") {
+            area.setMusicNightTrack(*value, false);
+        } else if (setting == "battle") {
+            area.setBattleMusicTrack(*value);
+        } else if (setting == "delay") {
+            area.setMusicDelay(*value);
+        } else if (setting == "music") {
+            area.playMusic(*value != 0);
+        } else if (setting == "ambient") {
+            area.setAmbientSoundDayTrack(*value);
+        } else if (setting == "ambientnight") {
+            area.setAmbientSoundNightTrack(*value);
+        } else if (setting == "ambientvolume") {
+            area.setAmbientSoundDayVolume(*value);
+        } else if (setting == "ambientplay") {
+            area.playAmbientSound(*value != 0);
+        } else {
+            throw std::runtime_error("unknown setting " + setting);
+        }
+        const auto &audio = area.ambientAudio();
+        _console.printLine("areamusic day=" + std::to_string(audio.musicDay) + " night=" + std::to_string(audio.musicNight) +
+                           " battle=" + std::to_string(audio.musicBattle) + " ambient=" + std::to_string(audio.ambientSoundDay) +
+                           " volume=" + std::to_string(audio.ambientSoundDayVolume));
+    });
+    _console.registerCommand("coopmine", "co-op client: set a mine from the shared inventory at a point, as the mines slot does: coopmine <template|tag> <x> <y> [z]", [=](const ConsoleArgs &args) {
+        auto x = args.get<float>(2);
+        auto y = args.get<float>(3);
+        if (args.size() < 4 || args.size() > 5 || !x || !y) {
+            throw std::runtime_error("Usage: coopmine <item> <x> <y> [z]");
+        }
+        auto &session = clientSession();
+        auto item = sharedItem(std::string(*args[1]));
+        if (!item) {
+            throw std::runtime_error("no shared inventory item " + std::string(*args[1]));
+        }
+        auto leader = _party.getLeader();
+        float z = args.size() == 5 && args.get<float>(4) ? *args.get<float>(4) : (leader ? leader->position().z : 0.0f);
+        net::Command command;
+        command.type = net::CommandType::SetMine;
+        command.param = static_cast<int32_t>(session.clientHostItemId(item->id()));
+        command.point = {*x, *y, z};
+        submit(command, "set_mine");
     });
     _console.registerCommand("coopequip", "co-op client: equip a shared inventory item on the companion as the equipment screen does: coopequip <template|tag|none> <slot>", [=](const ConsoleArgs &args) {
         auto slot = args.get<int>(2);
@@ -735,6 +1010,9 @@ void Game::initCoopConsole() {
         if (!_charGen) {
             throw std::runtime_error("Character generation GUI is unavailable");
         }
+        // The class buttons are set up when a creation starts, not when the
+        // screen loads: a guest's creation starts here as a new game's does.
+        _charGen->startCreation();
         _charGen->finishQuickForAutomation(slot, name);
         _console.printLine("coop guest " + session.guestPath().string());
     });
@@ -776,7 +1054,7 @@ void Game::initCoopConsole() {
         auto &screen = session.benchScreen();
         std::string verb = args.size() > 1 ? boost::to_lower_copy(std::string(*args[1])) : std::string("state");
         std::string what = args.size() > 2 ? std::string(*args[2]) : std::string();
-        UpgradeGUI *gui = _screen == Screen::Upgrade ? _upgrade.get() : nullptr;
+        GuestBenchGUI *gui = _screen == Screen::Upgrade ? _upgrade.get() : nullptr;
         if (verb == "state") {
             boost::json::object root;
             root["screen"] = gui && gui->guest();
@@ -840,7 +1118,7 @@ void Game::initCoopConsole() {
             gui->openItem(item);
             _console.printLine("coop bench item " + what);
         } else if (verb == "install" || verb == "remove") {
-            if (gui->page() != UpgradeGUI::Page::Slots) {
+            if (gui->page() != GuestBenchGUI::Page::Slots) {
                 throw std::runtime_error("no item is open on the bench");
             }
             bool done = false;
@@ -861,20 +1139,20 @@ void Game::initCoopConsole() {
             _console.printLine(std::string("coop bench ") + verb + (done ? " staged" : " refused"));
         } else if (verb == "slot") {
             // A slot button on the slots page.
-            if (gui->page() != UpgradeGUI::Page::Slots) {
+            if (gui->page() != GuestBenchGUI::Page::Slots) {
                 throw std::runtime_error("no item is open on the bench");
             }
             gui->slotsPanel().selectSlot(std::max(0, args.get<int>(2).value_or(0)));
             _console.printLine("coop bench slot " + std::to_string(gui->slotsPanel().selectedSlot()));
         } else if (verb == "assemble") {
-            if (gui->page() != UpgradeGUI::Page::Slots) {
+            if (gui->page() != GuestBenchGUI::Page::Slots) {
                 throw std::runtime_error("no item is open on the bench");
             }
             bool sent = gui->assemble();
             _console.printLine(std::string("coop bench assemble ") + (sent ? "sent" : "nothing"));
         } else if (verb == "craft" || verb == "break") {
-            auto mode = verb == "craft" ? CraftingPanel::Mode::Create : CraftingPanel::Mode::BreakDown;
-            if (gui->page() != UpgradeGUI::Page::Crafting || gui->craftingPanel().mode() != mode) {
+            auto mode = verb == "craft" ? GuestCraftingPanel::Mode::Create : GuestCraftingPanel::Mode::BreakDown;
+            if (gui->page() != GuestBenchGUI::Page::Crafting || gui->craftingPanel().mode() != mode) {
                 gui->openCrafting(mode);
             }
             int row = gui->craftingPanel().rowOf(what);
@@ -942,23 +1220,23 @@ std::string coopBuildVersion(const std::filesystem::path &executable) {
 }
 
 std::shared_ptr<CoopSession> startCoopSession(Game &game, const CoopLaunch &launch, std::string &error) {
+    // Main-thread finalization only. Production entry points enqueue the file
+    // worker through Game::beginCoopSession instead of hashing in this function.
+    if (!game._coopPreparedFiles) {
+        error = "co-op file preparation has not completed; use beginCoopSession";
+        return nullptr;
+    }
     if (launch.role == CoopRole::None) {
         return nullptr;
     }
-    if (launch.mode != "story" && launch.mode != "paired" && launch.mode != "free" && !(launch.role == CoopRole::Client && launch.mode.empty())) {
-        error = "--coop-mode must be story, paired or free";
+    if (launch.mode != "story" && launch.mode != "paired" && !(launch.role == CoopRole::Client && launch.mode.empty())) {
+        error = "--coop-mode must be story or paired";
         return nullptr;
     }
     CoopConfig config;
     config.role = launch.role;
     config.mode = launch.mode;
-    config.maxClients = launch.mode == "free" ? 7 : launch.mode == "paired" ? 1 : 2;
-    if (launch.dedicated && launch.role == CoopRole::Host) {
-        // No host player takes a seat: up to eight guests. A join-code service
-        // caps a game at seven (its own limit, see the transport).
-        config.dedicated = true;
-        config.maxClients = std::clamp(launch.maxPlayers, 1, launch.service.empty() ? 8 : 7);
-    }
+    config.maxClients = launch.mode == "paired" ? 1 : 2;
     config.password = launch.password;
     config.playerName = launch.playerName.empty() ? std::string(launch.role == CoopRole::Host ? "Host" : "Player") : launch.playerName;
     config.preferredTag = launch.preferredTag;
@@ -968,12 +1246,10 @@ std::shared_ptr<CoopSession> startCoopSession(Game &game, const CoopLaunch &laun
     config.noPause = launch.noPause;
     config.pauseCooldown = launch.pauseCooldown;
     config.enemyScaling = launch.enemyScaling;
-    config.build = coopBuildVersion(launch.executablePath);
+    config.build = game._coopPreparedFiles->build;
     // Bring your own files: only fingerprints cross the wire.
-    config.k1 = net::fingerprintInstall(launch.gamePath);
-    if (!launch.k2Path.empty()) {
-        config.k2 = net::fingerprintInstall(launch.k2Path);
-    }
+    config.k1 = game._coopPreparedFiles->k1;
+    config.k2 = game._coopPreparedFiles->k2;
     info("Co-op: build " + config.build + "; K1 " + net::describeFingerprint(config.k1) +
          (config.k2.present ? "; K2 " + net::describeFingerprint(config.k2) : std::string()));
 

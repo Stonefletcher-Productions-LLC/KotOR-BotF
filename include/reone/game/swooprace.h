@@ -33,12 +33,6 @@ class AudioSource;
 
 }
 
-namespace graphics {
-
-class ModelNode;
-
-}
-
 namespace scene {
 
 class ModelSceneNode;
@@ -53,13 +47,13 @@ class FirstPersonCamera;
 struct ServicesView;
 
 /**
- * Presentation of the swoop race. The race itself - speed, steering, pads,
- * obstacles, the countdown, the timer and the result - is the MiniGameSession
- * running the module's scripts; this view only loads the models, places them
- * from session state each tick, plays what the scripts ask for, and turns
- * local keys into the minigame input seam.
+ * Presentation of the swoop race. The race itself (speed, steering, pads,
+ * obstacles, the countdown, the timer and the result) is the MinigameSession
+ * running the module's scripts. This view loads the models, places them from
+ * the session state after each step, plays the animations and sounds the
+ * scripts ask for, and turns the keys into the minigame input.
  */
-class SwoopRace : public IMiniGameView {
+class SwoopRace : public IMinigameView {
 public:
     SwoopRace(Game &game, ServicesView &services) :
         _game(game),
@@ -70,44 +64,47 @@ public:
      * @param obstaclePositions world placement of each session obstacle, in
      *        session obstacle order
      */
-    bool start(MiniGameSession &session,
+    bool start(MinigameSession &session,
                const MinigameSpec &spec,
                const std::vector<glm::vec3> &obstaclePositions,
                FirstPersonCamera *camera);
     void stop();
 
-    /** After each session step: place models, run queued animations, camera. */
+    /** After each session step: place the models, run queued animations, move the camera. */
     void update(float dt);
 
     bool handle(const input::Event &event);
 
     bool isActive() const { return _active; }
 
-    // IMiniGameView
+    // IMinigameView
 
-    void playMiniGameAnimation(const MiniGameActor &actor,
+    void playMinigameAnimation(const MinigameActor &actor,
                                const std::string &name,
                                bool looping,
                                bool queue,
                                bool overlay) override;
-    void removeMiniGameAnimation(const MiniGameActor &actor, const std::string &name) override;
-    void playMiniGameSound(const std::string &resRef, const glm::vec3 &position) override;
-
-    // Diagnostics
+    void removeMinigameAnimation(const MinigameActor &actor, const std::string &name) override;
+    void playMinigameSound(const std::string &resRef, const glm::vec3 &position) override;
 
     /** The animations scripts asked for lately (newest last), "!" before one no model has. */
     const std::deque<std::string> &recentAnimations() const { return _recentAnimations; }
 
     /** What an animation of the player's models drives: per model and node, its controllers (JSON). */
     std::string describeAnimation(const std::string &name) const;
-    void onMiniGameActorDied(const MiniGameActor &actor) override;
+    void onMinigameActorDied(const MinigameActor &actor) override;
 
-    // END IMiniGameView
+    // END IMinigameView
 
     // Diagnostics
 
     size_t modelCount() const;
     bool haveCameraHook() const { return _cameraHook != nullptr; }
+
+    /** The engine loop playing, "" when none. */
+    const std::string &engineSound() const { return _engineSoundResRef; }
+
+    // END Diagnostics
 
 private:
     struct ActorModels {
@@ -120,27 +117,24 @@ private:
     ServicesView &_services;
 
     bool _active {false};
-    MiniGameSession *_session {nullptr};
+    MinigameSession *_session {nullptr};
     FirstPersonCamera *_camera {nullptr};
     std::vector<ActorModels> _actors;
     scene::SceneNode *_cameraHook {nullptr};
-    MiniGameAnimator _animator;
+    MinigameAnimator _animator;
     std::deque<std::string> _recentAnimations;
-    // The bike's engine loop (the player's Sounds.Engine), pitched with its speed. Every
-    // view plays its own, the host's and a co-op guest's alike, from the session's speed.
+    std::string _bankAnimation; // the lean frame playing on the player's models, "" when level
+
+    // The bike's engine loop (the player's Sounds.Engine), pitched with its speed.
     std::shared_ptr<audio::AudioSource> _engineSound;
     std::string _engineSoundResRef;
-
-public:
-    /** The engine loop playing, "" when none (diagnostics). */
-    const std::string &engineSound() const { return _engineSoundResRef; }
-
-private:
 
     bool _steerLeft {false};
     bool _steerRight {false};
     bool _fireKey {false};
     bool _fireButton {false};
+    bool _brakeKey {false};
+    bool _brakeButton {false};
 
     std::shared_ptr<scene::ModelSceneNode> loadModel(const std::string &resRef);
     void releaseActor(ActorModels &models);
@@ -148,6 +142,7 @@ private:
     void updateCamera();
     void setCameraProjection(float fovDegrees, float nearClip, float farClip);
     void publishInput();
+    void updateBank();
 };
 
 } // namespace game

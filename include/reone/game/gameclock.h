@@ -24,7 +24,7 @@ namespace reone {
 
 namespace game {
 
-// The IFO game clock (design note c11_data, "Clock"). K1 shows no day and
+// The IFO game clock (eval/spec/c11_data.md, "Clock"). K1 shows no day and
 // night; this is only the clock scripts read.
 
 constexpr int kClockMonthsPerYear = 12;

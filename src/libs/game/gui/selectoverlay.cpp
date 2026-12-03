@@ -15,34 +15,49 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+#include "reone/game/displayname.h"
 #include "reone/game/gui/selectoverlay.h"
 
+#include <algorithm>
+#include <cmath>
+#include <functional>
+#include <limits>
+
+#include "reone/game/action/attackobject.h"
+#include "reone/game/contextorder.h"
+#include "reone/game/action/castspellatobject.h"
+#include "reone/game/action/doorsaber.h"
+#include "reone/game/action/unlockobject.h"
+#include "reone/game/action/usefeat.h"
+#include "reone/game/action/useskill.h"
+#include "reone/game/di/services.h"
+#include "reone/game/game.h"
+#include "reone/game/gui.h"
+#include "reone/game/object/area.h"
+#include "reone/game/object/creature.h"
+#include "reone/game/object/door.h"
+#include "reone/game/object/item.h"
+#include "reone/game/object/module.h"
+#include "reone/game/object/placeable.h"
+#include "reone/game/party.h"
+#include "reone/game/reputes.h"
 #include "reone/graphics/context.h"
 #include "reone/graphics/di/services.h"
 #include "reone/graphics/font.h"
+#include "reone/graphics/imagequad.h"
 #include "reone/graphics/mesh.h"
 #include "reone/graphics/meshregistry.h"
 #include "reone/graphics/shaderregistry.h"
 #include "reone/graphics/texture.h"
 #include "reone/graphics/uniforms.h"
+#include "reone/resource/di/services.h"
 #include "reone/resource/provider/fonts.h"
 #include "reone/resource/provider/textures.h"
 #include "reone/resource/k2merge.h"
 #include "reone/resource/resources.h"
 #include "reone/resource/strings.h"
 
-#include "reone/game/action/attackobject.h"
-#include "reone/game/action/castspellatobject.h"
-#include "reone/game/action/usefeat.h"
-#include "reone/game/action/trap.h"
-#include "reone/game/action/useskill.h"
-#include "reone/game/di/services.h"
 #include "reone/game/coopsession.h"
-#include "reone/game/game.h"
-#include "reone/game/gui.h"
-#include "reone/game/object/creature.h"
-#include "reone/game/object/placeable.h"
-#include "reone/game/party.h"
 
 using namespace reone::graphics;
 using namespace reone::resource;
@@ -78,7 +93,7 @@ std::string emptyWord(IStrings &strings, bool tsl) {
 }
 
 std::string title(const Object &object, const std::string &emptyWord) {
-    const std::string &name = object.name();
+    const std::string name = displayName(object.name());
     if (name.empty() || emptyWord.empty() || !isEmptyContainer(object)) {
         return name;
     }
@@ -91,19 +106,89 @@ static constexpr int kTitleBarWidth = 250;
 static constexpr int kTitleBarPadding = 6;
 static constexpr int kHealthBarHeight = 6;
 static constexpr float kObjectTitleScale = 2.0f / 3.0f;
-static constexpr int kNumActionSlots = 3;
+static constexpr float kMenuHeight = 1.75f;
+static constexpr float kTallMenuHeight = 2.0f;
+static constexpr float kMenuHoverHoldSeconds = 0.5f;
+static constexpr int kEmptyStrRef = 125550;
+static constexpr int kNothingStrRef = 125551;
 static constexpr int kActionBarMargin = 3;
 static constexpr int kActionBarPadding = 3;
 static constexpr int kActionWidth = 35;
 static constexpr int kActionHeight = 59;
 static constexpr int kActionArrowHeight = (kActionHeight - kActionWidth) / 2;
+/** The tutorial window that the first action-menu scroll brings. */
+static constexpr int kActionMenuTutorial = 5;
+// The hover reticle shows only this many pixels inside the edges of the HUD's
+// arrow margin, and at this opacity.
+static constexpr float kHoverReticleEdge = 32.0f;
+static constexpr float kHoverReticleAlpha = 0.5f;
 // Fixed action bar: the frames' bottom edge, layout pixels above the screen edge.
 static constexpr float kFixedActionDock = 130.0f;
 
-static void cycleActionSlot(ActionSlot &slot, bool previous) {
-    if (slot.actions.empty())
+// The hover reticle's sizes in pixels: near, and far for a creature and for
+// anything else.
+static constexpr int kHoverReticleNearSize = 64;
+static constexpr int kHoverReticleFarCreatureSize = 16;
+static constexpr int kHoverReticleFarSize = 32;
+// The distances in metres within which the hover reticle shows its near size,
+// and beyond which its far size: TSL shrinks it sooner for anything but a creature.
+static constexpr double kHoverReticleNearDistance = 5.0;
+static constexpr double kHoverReticleFarDistance = 30.0;
+static constexpr double kHoverReticleFarDistanceTSL = 10.0;
+
+// The hover reticle is 64 pixels across within 5 metres of the leader and
+// shrinks steadily to its far size: 16 pixels at 30 metres for a creature,
+// 32 pixels for anything else, reached at 10 metres in TSL and at 30 in KotOR.
+static int hoverReticleSize(bool creature, bool tsl, float distance2) {
+    const double farDistance = !creature && tsl ? kHoverReticleFarDistanceTSL : kHoverReticleFarDistance;
+    const int farSize = creature ? kHoverReticleFarCreatureSize : kHoverReticleFarSize;
+    const double distance = std::sqrt(static_cast<double>(distance2));
+    if (distance >= farDistance) {
+        return farSize;
+    }
+    if (distance <= kHoverReticleNearDistance) {
+        return kHoverReticleNearSize;
+    }
+    const double span = farDistance - kHoverReticleNearDistance;
+    return kHoverReticleNearSize - static_cast<int>((distance - kHoverReticleNearDistance) / span * (kHoverReticleNearSize - farSize));
+}
+
+// A trap the leader knows about, flagged or found by it, that is hostile to it.
+template <class TrappedObject>
+static bool isKnownHostileTrap(const TrappedObject &object, const Creature &leader) {
+    const TrapDetection &detection = object.trapDetection();
+    return object.isTrapped() && object.isTrapHostileTo(leader) &&
+           (detection.flagged || detection.isDetectedBy(leader.id()));
+}
+
+// The hover reticle is hostile for a hostile creature, for a door or placeable
+// whose trap is hostile to the leader and known to it, and for a placeable of
+// a hostile appearance that regards the leader at 10 or less.
+static bool isHoverHostile(const Object &object, const Creature &leader, const Module &module, const Game &game) {
+    switch (object.type()) {
+    case ObjectType::Creature:
+        return module.isHostileToPartyLeader(static_cast<const Creature &>(object));
+    case ObjectType::Door:
+        return isKnownHostileTrap(static_cast<const Door &>(object), leader);
+    case ObjectType::Placeable: {
+        const auto &placeable = static_cast<const Placeable &>(object);
+        return isKnownHostileTrap(placeable, leader) ||
+               (placeable.isHostileAppearance() && isEnemyReputation(getObjectReputation(placeable, leader, game)));
+    }
+    default:
+        return false;
+    }
+}
+
+// A slot of two or more entries scrolls to the previous or next one,
+// wrapping, sounds it, and is set to it. A slot showing its first entry
+// because it does not offer the one it is set to scrolls from that first
+// entry.
+static void cycleActionSlot(ActionSlot &slot, std::optional<EntryIdentity> &selection, bool previous, ActionMenuFeedback &feedback, ServicesView &services) {
+    if (slot.actions.size() < 2)
         return;
 
+    feedback.scroll(services);
     if (previous) {
         if (slot.indexSelected == 0) {
             slot.indexSelected = static_cast<uint32_t>(slot.actions.size() - 1);
@@ -113,6 +198,7 @@ static void cycleActionSlot(ActionSlot &slot, bool previous) {
     } else if (++slot.indexSelected == slot.actions.size()) {
         slot.indexSelected = 0;
     }
+    selection = EntryIdentity(slot.actions[slot.indexSelected]);
 }
 
 SelectionOverlay::SelectionOverlay(
@@ -121,9 +207,12 @@ SelectionOverlay::SelectionOverlay(
     _game(game),
     _services(services) {
     _actionSlots.resize(kNumActionSlots);
+    layOutColumns({});
 }
 
-void SelectionOverlay::init() {
+void SelectionOverlay::init(std::shared_ptr<gui::Control> arrowMargin, const std::array<ColumnControls, kNumActionSlots> &columns) {
+    layOutColumns(columns);
+    _arrowMargin = std::move(arrowMargin);
     // Reticles, the title scroll and the action arrows are HUD art, so they
     // follow the HUD profile (K2 art in a K2 HUD, even in a K1 session).
     auto presentation = _game.hudPresentation();
@@ -142,6 +231,77 @@ void SelectionOverlay::init() {
     _reticleHeight = _friendlyReticle2 ? _friendlyReticle2->height() : 0;
 }
 
+// The columns stand as the HUD's layout places the target menu's frames,
+// arrows and icons, from the top left of them all.
+void SelectionOverlay::layOutColumns(const std::array<ColumnControls, kNumActionSlots> &columns) {
+    const bool laidOut = std::all_of(columns.begin(), columns.end(), [](const ColumnControls &column) {
+        return column.frame && column.previous && column.next && column.icon;
+    });
+    if (!laidOut) {
+        for (int i = 0; i < kNumActionSlots; ++i) {
+            const int left = i * (kActionWidth + kActionBarMargin);
+            _columns[i] = ColumnLayout {
+                {left, 0, kActionWidth, kActionHeight},
+                {left, 0, kActionWidth, kActionArrowHeight},
+                {left, kActionHeight - kActionArrowHeight, kActionWidth, kActionArrowHeight},
+                {left, kActionArrowHeight, kActionWidth, kActionWidth}};
+        }
+        _columnsSize = {kNumActionSlots * kActionWidth + (kNumActionSlots - 1) * kActionBarMargin, kActionHeight};
+        return;
+    }
+    const auto authored = [](const gui::Control &control) {
+        const auto &extent = control.authoredExtent();
+        return glm::ivec4(extent.left, extent.top, extent.width, extent.height);
+    };
+    glm::ivec2 origin {std::numeric_limits<int>::max()};
+    glm::ivec2 end {std::numeric_limits<int>::min()};
+    for (const auto &column : columns) {
+        for (const auto *part : {column.frame.get(), column.previous.get(), column.next.get(), column.icon.get()}) {
+            const glm::ivec4 rect = authored(*part);
+            origin = glm::min(origin, glm::ivec2(rect.x, rect.y));
+            end = glm::max(end, glm::ivec2(rect.x + rect.z, rect.y + rect.w));
+        }
+    }
+    const auto fromOrigin = [&](const gui::Control &control) {
+        const glm::ivec4 rect = authored(control);
+        return glm::ivec4(rect.x - origin.x, rect.y - origin.y, rect.z, rect.w);
+    };
+    for (int i = 0; i < kNumActionSlots; ++i) {
+        const auto &column = columns[i];
+        _columns[i] = ColumnLayout {fromOrigin(*column.frame), fromOrigin(*column.previous), fromOrigin(*column.next), fromOrigin(*column.icon)};
+    }
+    _columnsSize = end - origin;
+}
+
+// The columns stand centred on the menu's point, a margin above the reticle.
+// Ours: the point is actionAnchor(), which docks the columns at the bottom
+// centre with the fixed action bar.
+glm::vec4 SelectionOverlay::getColumnScreenRect(const glm::ivec4 &part) const {
+    const float scale = layoutScale();
+    const glm::vec2 anchor = actionAnchor();
+    const float left = anchor.x - _columnsSize.x * scale / 2.0f;
+    const float top = anchor.y - (_reticleHeight / 2.0f + _columnsSize.y + kOffsetToReticle + kActionBarMargin) * scale;
+    return {left + part.x * scale, top + part.y * scale, part.z * scale, part.w * scale};
+}
+
+static bool rectContains(const glm::vec4 &rect, float x, float y) {
+    return x >= rect.x && y >= rect.y && x < rect.x + rect.z && y < rect.y + rect.w;
+}
+
+SelectionOverlay::ActionBand SelectionOverlay::getColumnBand(int index, float x, float y) const {
+    const ColumnLayout &column = _columns[index];
+    if (rectContains(getColumnScreenRect(column.previous), x, y)) {
+        return ActionBand::Previous;
+    }
+    if (rectContains(getColumnScreenRect(column.next), x, y)) {
+        return ActionBand::Next;
+    }
+    if (rectContains(getColumnScreenRect(column.icon), x, y)) {
+        return ActionBand::Icon;
+    }
+    return ActionBand::None;
+}
+
 bool SelectionOverlay::handle(const input::Event &event) {
     switch (event.type) {
     case input::EventType::MouseMotion:
@@ -155,29 +315,28 @@ bool SelectionOverlay::handle(const input::Event &event) {
     }
 }
 
-bool SelectionOverlay::handleMouseMotion(const input::MouseMotionEvent &event) {
+void SelectionOverlay::clearHover() {
     _selectedActionSlot = -1;
     _hilightedActionBand = ActionBand::None;
+}
 
-    if (!_selectedObject)
+// A target with no actions shows no columns.
+bool SelectionOverlay::columnsShown() const {
+    return _selectedObject && _hasActions;
+}
+
+bool SelectionOverlay::handleMouseMotion(const input::MouseMotionEvent &event) {
+    clearHover();
+
+    // Columns not shown take no pointer.
+    if (!columnsShown())
         return false;
 
+    // The pointer anywhere on a column's frame is on the column.
     for (int i = 0; i < kNumActionSlots; ++i) {
-        float x, y;
-        getActionScreenCoords(i, x, y);
-        float scale = layoutScale();
-        if (event.x >= x && event.y >= y &&
-            event.x < x + kActionWidth * scale &&
-            event.y < y + kActionHeight * scale) {
+        if (rectContains(getColumnScreenRect(_columns[i].frame), event.x, event.y)) {
             _selectedActionSlot = i;
-            float actionY = event.y - y;
-            if (actionY < kActionArrowHeight * scale) {
-                _hilightedActionBand = ActionBand::Previous;
-            } else if (actionY >= (kActionArrowHeight + kActionWidth) * scale) {
-                _hilightedActionBand = ActionBand::Next;
-            } else {
-                _hilightedActionBand = ActionBand::Icon;
-            }
+            _hilightedActionBand = getColumnBand(i, event.x, event.y);
             return true;
         }
     }
@@ -188,27 +347,33 @@ bool SelectionOverlay::handleMouseMotion(const input::MouseMotionEvent &event) {
 bool SelectionOverlay::handleMouseButtonDown(const input::MouseButtonEvent &event) {
     if (event.button != input::MouseButton::Left)
         return false;
-    if (_selectedActionSlot == -1 || _selectedActionSlot >= _actionSlots.size())
+    // Columns gone since the pointer last moved take no press.
+    if (!columnsShown() || _selectedActionSlot == -1 || _selectedActionSlot >= _actionSlots.size())
         return false;
 
     ActionSlot &slot = _actionSlots[_selectedActionSlot];
 
-    float frameX, frameY;
-    getActionScreenCoords(_selectedActionSlot, frameX, frameY);
-
-    float scale = layoutScale();
-    if (event.x < frameX || event.y < frameY ||
-        event.x >= frameX + kActionWidth * scale ||
-        event.y >= frameY + kActionHeight * scale)
+    if (!rectContains(getColumnScreenRect(_columns[_selectedActionSlot].frame), event.x, event.y))
         return false;
 
-    float actionY = event.y - frameY;
-    if (actionY < kActionArrowHeight * scale) {
-        cycleActionSlot(slot, true);
+    // A press on the frame between the arrows and the icon does nothing.
+    const ActionBand band = getColumnBand(_selectedActionSlot, event.x, event.y);
+    if (band == ActionBand::None) {
         return true;
     }
-    if (actionY >= (kActionArrowHeight + kActionWidth) * scale) {
-        cycleActionSlot(slot, false);
+    // The arrows and the entries end the choice of a party member to use an
+    // item on.
+    _game.cancelPartyItemTarget();
+    if (band == ActionBand::Previous) {
+        cycleActionSlot(slot, _selections[_selectionGroup][_selectedActionSlot], true, _feedback, _services);
+        _game.requestAutoPause(AutoPauseReason::ActionMenu);
+        _game.requestTutorialWindow(kActionMenuTutorial);
+        return true;
+    }
+    if (band == ActionBand::Next) {
+        cycleActionSlot(slot, _selections[_selectionGroup][_selectedActionSlot], false, _feedback, _services);
+        _game.requestAutoPause(AutoPauseReason::ActionMenu);
+        _game.requestTutorialWindow(kActionMenuTutorial);
         return true;
     }
 
@@ -221,7 +386,7 @@ bool SelectionOverlay::activateActionSlot(int index) {
         return false;
     ActionSlot &slot = _actionSlots[index];
 
-    std::shared_ptr<Creature> leader(_game.party().getLeader());
+    std::shared_ptr<Creature> leader(_game.viewedCreature());
     if (!leader)
         return false;
 
@@ -233,58 +398,46 @@ bool SelectionOverlay::activateActionSlot(int index) {
     if (slot.indexSelected >= slot.actions.size())
         return false;
 
-    const ContextAction &ctxAction = slot.actions[slot.indexSelected];
-    if (auto *coop = _game.coop(); coop && coop->clientContextAction(ctxAction, selectedObject)) {
-        // A co-op client: the host carries it out on the player's creature.
-        return true;
+    if (auto *coop = _game.coop(); !(coop && coop->isClient()) && !_game.party().canPlayerLead(*leader)) return false;
+    ContextAction &ctxAction = slot.actions[slot.indexSelected];
+    const auto outcome = giveContextOrder(_game, _services, leader, selectedObject, ctxAction, _selectedHostile,
+                                          [this]() { _feedback.accept(_services); });
+    if (!outcome.available) {
+        _feedback.reject(outcome.reason, _services);
     }
-    std::shared_ptr<Action> action;
-    switch (ctxAction.type) {
-    case ActionType::AttackObject:
-        action = _game.newAction<AttackObjectAction>(selectedObject);
-        break;
-    case ActionType::UseFeat:
-        action = _game.newAction<UseFeatAction>(ctxAction.feat, selectedObject);
-        break;
-    case ActionType::UseSkill:
-        action = _game.newAction<UseSkillAction>(ctxAction.skill, selectedObject);
-        break;
-    case ActionType::DisableTrap:
-    case ActionType::RecoverTrap:
-        action = _game.newAction<TrapSkillAction>(ctxAction.type, selectedObject);
-        break;
-    case ActionType::CastSpellAtObject: {
-        std::optional<std::shared_ptr<Item>> item =
-            ctxAction.item ? std::optional(ctxAction.item) : std::nullopt;
-
-        action = _game.newAction<CastSpellAtObjectAction>(
-            ctxAction.spell, selectedObject, item);
-        break;
-    }
-    default:
-        break;
-    }
-    if (action) {
-        action->setUserAction(true);
-        leader->addAction(std::move(action));
-    }
-
     return true;
 }
 
 bool SelectionOverlay::handleMouseWheel(const input::MouseWheelEvent &event) {
-    if (_selectedActionSlot == -1 || _selectedActionSlot >= _actionSlots.size())
+    if (!columnsShown() || _selectedActionSlot == -1 || _selectedActionSlot >= _actionSlots.size())
         return false;
 
     ActionSlot &slot = _actionSlots[_selectedActionSlot];
     if (slot.actions.empty())
         return false;
 
-    cycleActionSlot(slot, event.y > 0);
+    // Each step of the wheel over a slot scrolls it like its arrows, up to
+    // the previous entry; a fraction of a step waits for the next turn over
+    // the same slot.
+    if (_wheelSlot != _selectedActionSlot) {
+        _wheelSteps = input::WheelSteps();
+        _wheelSlot = _selectedActionSlot;
+    }
+    const auto steps = _wheelSteps.take(event);
+    if (steps.y == 0) {
+        return event.y != 0.0f;
+    }
+    _game.cancelPartyItemTarget();
+    for (int i = 0; i < std::abs(steps.y); ++i) {
+        cycleActionSlot(slot, _selections[_selectionGroup][_selectedActionSlot], steps.y > 0, _feedback, _services);
+    }
+    _game.requestAutoPause(AutoPauseReason::ActionMenu);
+    _game.requestTutorialWindow(kActionMenuTutorial);
     return true;
 }
 
-void SelectionOverlay::update() {
+void SelectionOverlay::update(float dt) {
+    _feedback.update(dt);
     // TODO: update on selection change only
 
     _hilightedObject.reset();
@@ -300,17 +453,26 @@ void SelectionOverlay::update() {
     glm::mat4 projection(camera->cameraSceneNode()->camera()->projection());
     glm::mat4 view(camera->cameraSceneNode()->camera()->view());
 
+    // The hover reticle is sized by the distance from the leader, and hides
+    // near the edges of the arrow margin.
     auto hilightedObject = area->hilightedObject();
     if (hilightedObject) {
+        const auto leader = _game.viewedCreature();
         _hilightedScreenCoords = area->getSelectableScreenCoords(hilightedObject, projection, view);
+        const GraphicsOptions &opts = _game.options().graphics;
+        const float x = opts.width * _hilightedScreenCoords.x;
+        const float y = opts.height * (1.0f - _hilightedScreenCoords.y);
+        const float edge = kHoverReticleEdge * layoutScale();
+        const auto &margin = _arrowMargin->extent();
+        const bool inside = x >= margin.left + edge && x <= margin.left + margin.width - edge &&
+                            y >= margin.top + edge && y <= margin.top + margin.height - edge;
 
-        if (_hilightedScreenCoords.z < 1.0f) {
+        if (_hilightedScreenCoords.z < 1.0f && inside) {
             _hilightedObject = hilightedObject;
-
-            auto hilightedCreature = std::dynamic_pointer_cast<Creature>(hilightedObject);
-            if (hilightedCreature) {
-                _hilightedHostile = module->isHostileToPartyLeader(*hilightedCreature);
-            }
+            _hilightedReticleSize = hoverReticleSize(
+                hilightedObject->type() == ObjectType::Creature, _game.isTSL(),
+                glm::distance2(leader->position(), hilightedObject->position()));
+            _hilightedHostile = isHoverHostile(*hilightedObject, *leader, *module, _game);
         }
     }
 
@@ -320,6 +482,7 @@ void SelectionOverlay::update() {
 
         if (_selectedScreenCoords.z < 1.0f) {
             _selectedObject = selectedObject;
+            updateMenuScreenCoords(*selectedObject, projection, view, dt);
 
             for (int i = 0; i < kNumActionSlots; ++i) {
                 _actionSlots[i].actions.clear();
@@ -331,15 +494,24 @@ void SelectionOverlay::update() {
                     switch (action.type) {
                     case ActionType::AttackObject:
                     case ActionType::UseFeat:
+                    case ActionType::DoorSaber:
                         _actionSlots[0].actions.push_back(action);
                         break;
                     case ActionType::UseSkill:
-                    case ActionType::DisableTrap:
-                    case ActionType::RecoverTrap:
-                        _actionSlots[1].actions.push_back(action);
+                        // Mine kits take the third column; spikes follow Security.
+                        if (action.item && action.skill == SkillType::Demolitions) {
+                            _actionSlots[2].actions.push_back(action);
+                        } else if (action.skill == SkillType::Demolitions && action.subSkill == 0) {
+                            _actionSlots[0].actions.push_back(action);
+                        } else {
+                            _actionSlots[1].actions.push_back(action);
+                        }
                         break;
                     case ActionType::CastSpellAtObject: {
-                        if (action.item) {
+                        // Items other than a droid's item powers, and powers
+                        // against a mine, take the third column.
+                        if ((action.item && !action.equipmentPower && !action.containerUse) ||
+                            selectedObject->type() == ObjectType::Trigger) {
                             _actionSlots[2].actions.push_back(action);
                         } else {
                             _actionSlots[1].actions.push_back(action);
@@ -350,57 +522,137 @@ void SelectionOverlay::update() {
                     }
                 }
             }
-            for (int i = 0; i < kNumActionSlots; ++i) {
-                if (_actionSlots[i].indexSelected >= _actionSlots[i].actions.size()) {
-                    _actionSlots[i].indexSelected = 0;
-                }
-            }
 
             auto selectedCreature = std::dynamic_pointer_cast<Creature>(selectedObject);
+            // While the dead-target hold runs, every creature is shown and
+            // offered as hostile.
             if (selectedCreature) {
-                _selectedHostile = module->isHostileToPartyLeader(*selectedCreature);
+                _selectedHostile = module->isHostileToPartyLeader(*selectedCreature) || _game.isDeadTargetHoldRunning();
+            }
+
+            // Hostile creatures share their column entries; so do the other
+            // creatures and the placeables without an inventory, the doors and
+            // the containers, and the mines.
+            if (selectedCreature) {
+                _selectionGroup = _selectedHostile ? SelectionGroup::HostileCreature : SelectionGroup::OtherCreatureOrFixture;
+            } else if (auto placeable = std::dynamic_pointer_cast<Placeable>(selectedObject)) {
+                _selectionGroup = placeable->hasInventory() ? SelectionGroup::DoorOrContainer : SelectionGroup::OtherCreatureOrFixture;
+            } else if (selectedObject->type() == ObjectType::Door) {
+                _selectionGroup = SelectionGroup::DoorOrContainer;
+            } else if (selectedObject->type() == ObjectType::Trigger) {
+                _selectionGroup = SelectionGroup::Mine;
+            } else {
+                _selectionGroup = SelectionGroup::None;
+            }
+            // Each column stays on the entry it was set to for the group,
+            // across its targets; while it does not offer that entry, it
+            // shows its first.
+            const auto &selections = _selections[_selectionGroup];
+            for (int i = 0; i < kNumActionSlots; ++i) {
+                ActionSlot &slot = _actionSlots[i];
+                slot.indexSelected = 0;
+                if (!selections[i]) {
+                    continue;
+                }
+                auto selected = std::find_if(slot.actions.begin(), slot.actions.end(), [&](const ContextAction &action) {
+                    return EntryIdentity(action) == *selections[i];
+                });
+                if (selected != slot.actions.end()) {
+                    slot.indexSelected = static_cast<size_t>(selected - slot.actions.begin());
+                }
             }
         }
     }
+
+    // Columns no longer shown drop the pointer's hover, so that the menu
+    // stops holding its place and no column shows as hovered.
+    if (!columnsShown()) {
+        clearHover();
+    }
 }
 
-void SelectionOverlay::render() {
-    _services.graphics.context.withBlendMode(BlendMode::Normal, [this]() {
+void SelectionOverlay::render(bool leaderDown) {
+    _services.graphics.context.withBlendMode(BlendMode::Normal, [this, leaderDown]() {
+        const float scale = layoutScale();
         if (_hilightedObject) {
-            renderReticle(_hilightedHostile ? _hostileReticle : _friendlyReticle, _hilightedScreenCoords);
+            const float size = _hilightedReticleSize * scale;
+            renderReticle(_hilightedHostile ? *_hostileReticle : *_friendlyReticle, _hilightedScreenCoords,
+                          size, size, kHoverReticleAlpha);
         }
         if (_selectedObject) {
-            renderReticle(_selectedHostile ? _hostileReticle2 : _friendlyReticle2, _selectedScreenCoords);
-            renderActionBar();
+            auto &texture = _selectedHostile ? *_hostileReticle2 : *_friendlyReticle2;
+            renderReticle(texture, _selectedScreenCoords, texture.width() * scale, texture.height() * scale, 1.0f);
+            renderActionBar(leaderDown);
             renderTitleBar();
             renderHealthBar();
         }
     });
 }
 
-void SelectionOverlay::renderReticle(std::shared_ptr<Texture> texture, const glm::vec3 &screenCoords) {
-    _services.graphics.context.bindTexture(*texture);
-
+void SelectionOverlay::renderReticle(Texture &texture, const glm::vec3 &screenCoords, float width, float height, float alpha) {
     const GraphicsOptions &opts = _game.options().graphics;
-    float scale = layoutScale();
-    float width = texture->width() * scale;
-    float height = texture->height() * scale;
 
     glm::mat4 transform(1.0f);
     transform = glm::translate(transform, glm::vec3((opts.width * screenCoords.x) - width / 2, (opts.height * (1.0f - screenCoords.y)) - height / 2, 0.0f));
     transform = glm::scale(transform, glm::vec3(width, height, 1.0f));
 
-    _services.graphics.uniforms.setLocals([this, transform](auto &locals) {
-        locals.reset();
-        locals.model = std::move(transform);
-    });
-    _services.graphics.context.useProgram(_services.graphics.shaderRegistry.get(ShaderProgramId::mvpIcon));
-    _services.graphics.meshRegistry.get(MeshName::quad).draw(_services.graphics.statistic);
+    // The reticle is drawn in the blending its texture's TXI asks for, as
+    // the action menu's frames and arrows are.
+    drawImageQuad(_services.graphics, texture, transform, glm::vec4(1.0f, 1.0f, 1.0f, alpha), ShaderProgramId::mvpIcon);
+}
+
+// A creature's action menu stands on a point above its feet, which its
+// animations do not move: 1.75 m up, or 2 m for the tall Zaalbar and HK-47.
+// Any other object's menu stands where its reticle does. While the pointer is
+// on the menu, and for half a second after it leaves, the menu stays put.
+void SelectionOverlay::updateMenuScreenCoords(const Object &object, const glm::mat4 &projection, const glm::mat4 &view,
+                                              float dt) {
+    _menuHoldSeconds = _selectedActionSlot != -1 ? kMenuHoverHoldSeconds : std::max(0.0f, _menuHoldSeconds - dt);
+    if (object.id() == _menuObjectId && _menuHoldSeconds > 0.0f) {
+        return;
+    }
+    _menuObjectId = object.id();
+    if (object.type() != ObjectType::Creature) {
+        _menuScreenCoords = _selectedScreenCoords;
+        return;
+    }
+    const bool tall = boost::iequals(object.tag(), "zaalbar") || boost::iequals(object.tag(), "hk47");
+    const glm::vec3 anchor {object.position() + glm::vec3(0.0f, 0.0f, tall ? kTallMenuHeight : kMenuHeight)};
+    static const glm::vec4 viewport(0.0f, 0.0f, 1.0f, 1.0f);
+    _menuScreenCoords = glm::project(anchor, view, projection, viewport);
+}
+
+// A placeable with an inventory that holds nothing says so after its name:
+// "(Empty)", or in TSL "(Nothing)" for one searched rather than opened. KotOR
+// has no words of its own for it, so its English names read "(Empty)" and
+// other languages mark the name with an asterisk.
+std::string SelectionOverlay::nameLabel(const Object &object) const {
+    std::string name = object.name();
+    const auto *placeable = dyn_cast<Placeable>(&object);
+    if (!placeable || !placeable->hasInventory() || !placeable->items().empty()) {
+        return name;
+    }
+    auto &strings = _services.resource.strings;
+    if (_game.isTSL()) {
+        return name + " (" + strings.getText(placeable->useSearch() ? kNothingStrRef : kEmptyStrRef) + ")";
+    }
+    return name + (strings.language() == resource::Language::English ? " (Empty)" : " *");
 }
 
 void SelectionOverlay::renderTitleBar() {
-    if (_selectedObject->name().empty())
+    // Object-local feedback has priority over the menu error. The error is
+    // UI-owned: changing it must not alter the object's script feedback text.
+    auto title = !_selectedObject->feedbackText().empty()
+                     ? _selectedObject->feedbackText()
+                 : _feedback.active() ? _feedback.text(_game)
+                                      : nameLabel(*_selectedObject);
+    // TSL shows the title with its actions hidden.
+    if (_game.isTSL()) {
+        title = _game.substituteLogTokens(std::move(title));
+    }
+    if (title.empty()) {
         return;
+    }
 
     const GraphicsOptions &opts = _game.options().graphics;
     float scale = layoutScale();
@@ -411,11 +663,11 @@ void SelectionOverlay::renderTitleBar() {
     float reticleHeight = _reticleHeight * scale;
     float offsetToReticle = kOffsetToReticle * scale;
     float healthBarHeight = kHealthBarHeight * titleScale;
-    float actionHeight = kActionHeight * scale;
+    float actionHeight = _columnsSize.y * scale;
     float actionMargin = kActionBarMargin * scale;
     {
-        float x = opts.width * _selectedScreenCoords.x - barWidth / 2;
-        float y = opts.height * (1.0f - _selectedScreenCoords.y) - reticleHeight / 2.0f - barHeight - offsetToReticle - healthBarHeight - scale;
+        float x = opts.width * _menuScreenCoords.x - barWidth / 2;
+        float y = opts.height * (1.0f - _menuScreenCoords.y) - reticleHeight / 2.0f - barHeight - offsetToReticle - healthBarHeight - scale;
 
         if (_hasActions) {
             y -= actionHeight + 2 * actionMargin;
@@ -434,15 +686,13 @@ void SelectionOverlay::renderTitleBar() {
         _services.graphics.meshRegistry.get(MeshName::quad).draw(_services.graphics.statistic);
     }
     {
-        float x = opts.width * _selectedScreenCoords.x;
-        float y = opts.height * (1.0f - _selectedScreenCoords.y) - (reticleHeight + barHeight) / 2 - offsetToReticle - healthBarHeight - scale;
+        float x = opts.width * _menuScreenCoords.x;
+        float y = opts.height * (1.0f - _menuScreenCoords.y) - (reticleHeight + barHeight) / 2 - offsetToReticle - healthBarHeight - scale;
         if (_hasActions) {
             y -= actionHeight + 2 * actionMargin;
         }
         glm::vec3 position(x, y, 0.0f);
-        // Re-read each frame: the mark appears as the last item is taken.
-        std::string text(containerlabel::title(*_selectedObject, containerlabel::emptyWord(_services.resource.strings, _game.isTSL())));
-        _font->render(text, position, getColorFromSelectedObject(), TextGravity::CenterCenter, fontScale);
+        _font->render(title, position, getColorFromSelectedObject(), TextGravity::CenterCenter, fontScale);
     }
 }
 
@@ -452,12 +702,12 @@ void SelectionOverlay::renderHealthBar() {
     float titleScale = scale * kObjectTitleScale;
     float barWidth = kTitleBarWidth * titleScale;
     float healthBarHeight = kHealthBarHeight * titleScale;
-    float x = opts.width * _selectedScreenCoords.x - barWidth / 2;
-    float y = opts.height * (1.0f - _selectedScreenCoords.y) - _reticleHeight * scale / 2.0f - healthBarHeight - kOffsetToReticle * scale;
+    float x = opts.width * _menuScreenCoords.x - barWidth / 2;
+    float y = opts.height * (1.0f - _menuScreenCoords.y) - _reticleHeight * scale / 2.0f - healthBarHeight - kOffsetToReticle * scale;
     float w = glm::clamp(_selectedObject->currentHitPoints() / static_cast<float>(_selectedObject->maxHitPoints()), 0.0f, 1.0f) * barWidth;
 
     if (_hasActions) {
-        y -= (kActionHeight + 2 * kActionBarMargin) * scale;
+        y -= (_columnsSize.y + 2 * kActionBarMargin) * scale;
     }
     glm::mat4 transform(1.0f);
     transform = glm::translate(transform, glm::vec3(x, y, 0.0f));
@@ -472,14 +722,14 @@ void SelectionOverlay::renderHealthBar() {
     _services.graphics.meshRegistry.get(MeshName::quad).draw(_services.graphics.statistic);
 }
 
-void SelectionOverlay::renderActionBar() {
+void SelectionOverlay::renderActionBar(bool leaderDown) {
     if (!_hasActions)
         return;
 
     for (int i = 0; i < kNumActionSlots; ++i) {
         renderActionFrame(i);
         renderActionArrows(i);
-        renderActionIcon(i);
+        renderActionIcon(i, leaderDown);
     }
 }
 
@@ -492,22 +742,12 @@ void SelectionOverlay::renderActionFrame(int index) {
     } else {
         frameTexture = _friendlyScroll;
     }
-    _services.graphics.context.bindTexture(*frameTexture);
-
-    float frameX, frameY;
-    getActionScreenCoords(index, frameX, frameY);
-    float scale = layoutScale();
-
+    const glm::vec4 rect = getColumnScreenRect(_columns[index].frame);
     glm::mat4 transform(1.0f);
-    transform = glm::translate(transform, glm::vec3(frameX, frameY, 0.0f));
-    transform = glm::scale(transform, glm::vec3(kActionWidth * scale, kActionHeight * scale, 1.0f));
+    transform = glm::translate(transform, glm::vec3(rect.x, rect.y, 0.0f));
+    transform = glm::scale(transform, glm::vec3(rect.z, rect.w, 1.0f));
 
-    _services.graphics.uniforms.setLocals([this, transform](auto &locals) {
-        locals.reset();
-        locals.model = std::move(transform);
-    });
-    _services.graphics.context.useProgram(_services.graphics.shaderRegistry.get(ShaderProgramId::mvpTexture));
-    _services.graphics.meshRegistry.get(MeshName::quad).draw(_services.graphics.statistic);
+    drawImageQuad(_services.graphics, *frameTexture, transform, glm::vec4(1.0f), ShaderProgramId::mvpTexture);
 }
 
 void SelectionOverlay::renderActionArrows(int index) {
@@ -522,36 +762,25 @@ void SelectionOverlay::renderActionArrow(int index, bool previous) {
     bool hilighted = index == _selectedActionSlot &&
                      _hilightedActionBand == (previous ? ActionBand::Previous : ActionBand::Next);
     auto texture = hilighted ? _hilightedActionArrow : _actionArrow;
-    _services.graphics.context.bindTexture(*texture);
 
-    float frameX, frameY;
-    getActionScreenCoords(index, frameX, frameY);
-    float scale = layoutScale();
-
+    const glm::vec4 rect = getColumnScreenRect(previous ? _columns[index].previous : _columns[index].next);
     glm::mat4 transform(1.0f);
-    transform = glm::translate(
-        transform,
-        glm::vec3(frameX, previous ? frameY : frameY + (kActionArrowHeight + kActionWidth) * scale, 0.0f));
-    transform = glm::scale(transform, glm::vec3(kActionWidth * scale, kActionArrowHeight * scale, 1.0f));
+    transform = glm::translate(transform, glm::vec3(rect.x, rect.y, 0.0f));
+    transform = glm::scale(transform, glm::vec3(rect.z, rect.w, 1.0f));
 
-    _services.graphics.uniforms.setLocals([transform, previous](auto &locals) {
-        locals.reset();
-        locals.model = transform;
-        if (!previous) {
-            locals.uv = glm::mat3x4(
-                glm::vec4(-1.0f, 0.0f, 0.0f, 0.0f),
-                glm::vec4(0.0f, -1.0f, 0.0f, 0.0f),
-                glm::vec4(1.0f, 1.0f, 0.0f, 0.0f));
-        }
-    });
-    _services.graphics.context.useProgram(_services.graphics.shaderRegistry.get(ShaderProgramId::mvpIcon));
-    _services.graphics.meshRegistry.get(MeshName::quad).draw(_services.graphics.statistic);
+    // The arrow to the next entry is the previous one's art turned over.
+    const glm::mat3x4 uv = previous ? glm::mat3x4(1.0f)
+                                    : glm::mat3x4(
+                                          glm::vec4(-1.0f, 0.0f, 0.0f, 0.0f),
+                                          glm::vec4(0.0f, -1.0f, 0.0f, 0.0f),
+                                          glm::vec4(1.0f, 1.0f, 0.0f, 0.0f));
+    drawImageQuad(_services.graphics, *texture, transform, glm::vec4(1.0f), ShaderProgramId::mvpIcon, uv);
 }
 
 glm::vec2 SelectionOverlay::actionAnchor() const {
     const GraphicsOptions &opts = _game.options().graphics;
     if (_game.fixedActionBar()) {
-        // "Fixed action bar" (design note p1_ui): the target's choices dock at the
+        // "Fixed action bar" (p1_ui.md): the target's choices dock at the
         // bottom centre, their frames' bottom edge kFixedActionDock above the
         // screen edge, clear of the HUD's own bar.
         float scale = layoutScale();
@@ -566,34 +795,29 @@ bool SelectionOverlay::getActionScreenCoords(int index, float &x, float &y) cons
     if (!_selectedObject)
         return false;
 
-    const GraphicsOptions &opts = _game.options().graphics;
-    float scale = layoutScale();
-    glm::vec2 anchor = actionAnchor();
-    x = anchor.x + ((static_cast<float>(index - 1) - 0.5f) * kActionWidth + (index - 1) * kActionBarMargin) * scale;
-    y = anchor.y - (_reticleHeight / 2.0f + kActionHeight + kOffsetToReticle + kActionBarMargin) * scale;
-
+    const glm::vec4 rect = getColumnScreenRect(_columns[index].frame);
+    x = rect.x;
+    y = rect.y;
     return true;
 }
 
-void SelectionOverlay::renderActionIcon(int index) {
+void SelectionOverlay::renderActionIcon(int index, bool leaderDown) {
     const ActionSlot &slot = _actionSlots[index];
     if (slot.indexSelected >= slot.actions.size())
         return;
 
     const ContextAction &action = slot.actions[slot.indexSelected];
 
-    float frameX, frameY;
-    getActionScreenCoords(index, frameX, frameY);
-
-    const GraphicsOptions &opts = _game.options().graphics;
-    float scale = layoutScale();
-    float y = actionAnchor().y - ((_reticleHeight + kActionHeight + kActionWidth) / 2.0f + kOffsetToReticle + kActionBarMargin) * scale;
-
+    // The icon fills the column's icon control, where and as large as the
+    // layout has it.
+    const glm::vec4 rect = getColumnScreenRect(_columns[index].icon);
     glm::mat4 transform(1.0f);
-    transform = glm::translate(transform, glm::vec3(frameX, y, 0.0f));
-    transform = glm::scale(transform, glm::vec3(kActionWidth * scale, kActionWidth * scale, 1.0f));
+    transform = glm::translate(transform, glm::vec3(rect.x, rect.y, 0.0f));
+    transform = glm::scale(transform, glm::vec3(rect.z, rect.w, 1.0f));
 
-    renderContextActionIcon(action, transform, _services, _game.hudPresentation().resource.textures);
+    // While the leader is down every entry greys, as on the action bar.
+    renderContextActionIcon(action, transform, action.availability.available() && !leaderDown, _services,
+                            _game.hudPresentation().resource.textures);
 }
 
 float SelectionOverlay::layoutScale() const {

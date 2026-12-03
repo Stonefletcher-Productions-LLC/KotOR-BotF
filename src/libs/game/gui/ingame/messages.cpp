@@ -45,14 +45,26 @@ static constexpr int kStrRefFeedback = 42167;
 static constexpr int kStrRefShowFeedback = 42142;
 static constexpr int kStrRefShowDialog = 42143;
 
+/** A feedback line's colour: KotOR's and TSL's; a highlighted line's in both. */
 static const glm::vec3 kFeedbackColor(0.0f, 0.66f, 0.98f);
+static const glm::vec3 kTSLFeedbackColor(0.1f, 0.7f, 0.55f);
 static const glm::vec3 kCombatColor(0.74f, 0.11f, 0.0f);
+
+// In TSL a feedback or combat line, or a conversation line's speaker name,
+// holding a token or a note is parsed again when the list shows it, and loses
+// its trailing spaces. K1 lists every line as it was logged.
+static std::string getTslMessageLine(const Game &game, std::string text) {
+    if (text.find_first_of("<{") == std::string::npos) {
+        return text;
+    }
+    text = game.substituteLogTokens(std::move(text));
+    text.erase(text.find_last_not_of(' ') + 1);
+    return text;
+}
 
 void MessagesMenu::onGUILoaded() {
     loadBackground(BackgroundType::Menu);
     bindControls();
-    tintK2InGameFooter();
-    tintK2InGameHeader();
 
     _controls.BTN_EXIT->setOnClick([this]() {
         if (isTSL()) {
@@ -65,8 +77,10 @@ void MessagesMenu::onGUILoaded() {
         _controls.BTN_SHOW->setOnClick([this]() {
             toggleMessages();
         });
+        // The logs' rows pulse their hilight frame.
         for (auto &list : {_controls.LB_MESSAGES, _controls.LB_DIALOG}) {
             if (list) {
+                list->protoItem().setHilightPulsing(true, false);
                 list->setItemsInteractive(false);
                 list->setProtoMatchContent(true);
             }
@@ -75,14 +89,6 @@ void MessagesMenu::onGUILoaded() {
     }
 
     useK2ShellTitle(_controls.LBL_MESSAGES);
-    enableK2ButtonBodyFill(_controls.BTN_EXIT);
-    _controls.LB_DIALOG->setTintBorderFill(true);
-    _controls.LB_MESSAGES->setTintBorderFill(true);
-    _controls.LB_COMBAT->setTintBorderFill(true);
-    _controls.LB_EFFECTS_GOOD->setTintBorderFill(true);
-    _controls.LB_EFFECTS_BAD->setTintBorderFill(true);
-    _controls.LBL_EFFECTS_GOOD->setTintBorderFill(true);
-    _controls.LBL_EFFECTS_BAD->setTintBorderFill(true);
 
     _controls.BTN_DIALOG->setOnClick([this]() {
         setFilter(Filter::Dialog);
@@ -99,6 +105,7 @@ void MessagesMenu::onGUILoaded() {
     for (auto &list : {_controls.LB_MESSAGES, _controls.LB_DIALOG, _controls.LB_COMBAT,
                        _controls.LB_EFFECTS_GOOD, _controls.LB_EFFECTS_BAD}) {
         if (list) {
+            list->protoItem().setHilightPulsing(true, false);
             list->setItemsInteractive(false);
             list->setProtoMatchContent(true);
         }
@@ -118,25 +125,6 @@ MessagesMenu::Split MessagesMenu::split(const std::deque<MessageLog::Entry> &ent
         }
     }
     return result;
-}
-
-static void fillList(const std::shared_ptr<ListBox> &list, const std::vector<const MessageLog::Entry *> &entries,
-                     std::optional<glm::vec3> color) {
-    if (!list) {
-        return;
-    }
-    list->clearItems();
-    for (const MessageLog::Entry *entry : entries) {
-        gui::ListBox::Item item;
-        item.text = entry->text;
-        if (color) {
-            item.textColor = *color;
-        } else {
-            item.textColor = entry->style == MessageLog::Style::Combat ? kCombatColor : kFeedbackColor;
-        }
-        list->addItem(std::move(item));
-    }
-    list->scrollToBottom();
 }
 
 static std::string effectName(resource::IStrings &strings, resource::ITwoDAs &twoDas, const EffectIconEntry &icon) {
@@ -170,18 +158,56 @@ static std::string effectName(resource::IStrings &strings, resource::ITwoDAs &tw
 }
 
 void MessagesMenu::refresh() {
-    Split lists = split(_game.messageLog().entries());
-    // The dialog log: K1's BTN_SHOW page and K2's Dialog filter.
-    fillList(_controls.LB_DIALOG, lists.dialog, _baseColor);
-    if (isTSL()) {
-        fillList(_controls.LB_MESSAGES, lists.general, kFeedbackColor);
-        fillList(_controls.LB_COMBAT, lists.combat, kCombatColor);
-        // Effects: the leader's effect icons, good and bad (effecticon.2da).
-        for (auto list : {_controls.LB_EFFECTS_GOOD, _controls.LB_EFFECTS_BAD}) {
-            if (list) {
-                list->clearItems();
-            }
+    // The lists the presented layout has: K2's (a K1 session can present it)
+    // adds the combat and effect lists.
+    const bool k2Layout = isTSL();
+    for (auto list : {_controls.LB_DIALOG, _controls.LB_MESSAGES, _controls.LB_COMBAT,
+                      _controls.LB_EFFECTS_GOOD, _controls.LB_EFFECTS_BAD}) {
+        if (list) {
+            list->clearItems();
         }
+    }
+
+    // A conversation line shows as "speaker: text", or the text alone. The
+    // text is shown as it was logged; in TSL the speaker's name is the part
+    // parsed as a message line.
+    if (_controls.LB_DIALOG) {
+        for (const MessageLog::DialogEntry &entry : _game.messageLog().dialogEntries()) {
+            gui::ListBox::Item item;
+            const std::string speaker = _game.isTSL() ? getTslMessageLine(_game, entry.speaker) : entry.speaker;
+            item.text = speaker.empty() ? entry.text : speaker + ": " + entry.text;
+            _controls.LB_DIALOG->addItem(std::move(item));
+        }
+        _controls.LB_DIALOG->scrollToBottom();
+    }
+
+    for (const MessageLog::Entry &entry : _game.messageLog().entries()) {
+        if ((entry.type & MessageLog::kFeedbackMessageType) == 0) {
+            continue;
+        }
+
+        gui::ListBox::Item item;
+        // Lines are resolved when they are written; K1 lists them as written.
+        item.text = _game.isTSL() ? getTslMessageLine(_game, entry.text) : entry.text;
+        item.textColor = entry.style == MessageLog::Style::Combat
+                             ? kCombatColor
+                             : (k2Layout ? kTSLFeedbackColor : kFeedbackColor);
+        // The list follows the line's buffer; the colour follows its highlight flag.
+        auto &list = k2Layout && entry.buffer == MessageLog::Buffer::Combat && _controls.LB_COMBAT
+                         ? _controls.LB_COMBAT
+                         : _controls.LB_MESSAGES;
+        if (list) {
+            list->addItem(std::move(item));
+        }
+    }
+    if (_controls.LB_MESSAGES) {
+        _controls.LB_MESSAGES->scrollToBottom();
+    }
+    if (k2Layout) {
+        if (_controls.LB_COMBAT) {
+            _controls.LB_COMBAT->scrollToBottom();
+        }
+        // Effects: the leader's effect icons, good and bad (effecticon.2da).
         if (auto leader = _game.party().getLeader()) {
             for (const auto &icon : creatureEffectIcons(_services.resource.twoDas, *leader)) {
                 auto &list = icon.good ? _controls.LB_EFFECTS_GOOD : _controls.LB_EFFECTS_BAD;
@@ -197,7 +223,6 @@ void MessagesMenu::refresh() {
         refreshFilterVisibility();
         return;
     }
-    fillList(_controls.LB_MESSAGES, lists.feedback, std::nullopt);
 
     if (_showingFeedback) {
         showFeedbackMessages();

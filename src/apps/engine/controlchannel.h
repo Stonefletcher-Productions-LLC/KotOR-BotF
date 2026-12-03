@@ -40,6 +40,10 @@ public:
         return _queue.pop();
     }
 
+    bool hasPending() const {
+        return !_queue.empty();
+    }
+
     /**
      * Sends one reply line to the connected client, if any. Called from the
      * main thread.

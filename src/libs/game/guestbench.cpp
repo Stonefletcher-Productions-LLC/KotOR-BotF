@@ -58,7 +58,7 @@ struct Benches {
         crafting(game, services) {
         if (context.own) {
             upgrades.useHolder(context.inventory, context.wearers);
-            crafting.useHolder(context.inventory, context.components, context.chemicals);
+            crafting.useHolder(context.inventory, context.materialHolder);
         }
     }
 };
@@ -95,7 +95,7 @@ BenchView GuestBench::view(uint32_t benchId) const {
             entry.resref = resref;
             entry.category = static_cast<uint8_t>(upgradeCategoryOf(*item));
             entry.equipped = item->isEquipped();
-            entry.upgrades = item->upgrades();
+            entry.upgrades = item->recordedUpgrades();
             entry.modelVariation = static_cast<int16_t>(std::clamp(item->modelVariation(), -1, 1000));
             auto slots = benches.upgrades.slots();
             for (int i = 0; i < static_cast<int>(slots.size()) && entry.slots.size() < kMaxBenchSlots; ++i) {

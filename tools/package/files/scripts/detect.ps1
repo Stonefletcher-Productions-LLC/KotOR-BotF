@@ -112,19 +112,150 @@ function Find-Install([string]$Which) {
     return $null
 }
 
-# reone.cfg as an ordered key -> value map, and back.
+# reone.cfg holds the launch options at its top level (key=value lines before
+# the first [Section]) and the game's own options in sections the engine writes
+# itself, such as [Game Options] with spaced keys like "Auto Level Up NPCs".
+# These scripts own top-level keys only: every other line (sections, their
+# keys, comments, blank lines) is written back unchanged. A top-level key must
+# stay above the first section, or the engine reads it as part of that section.
+# The file is read and written in the system ANSI code page, as the engine
+# reads it, with no byte-order mark.
+$script:ConfigKeysRead = @{}
+
+function Read-ConfigLines([string]$Path) {
+    if (-not (Test-Path -LiteralPath $Path)) { return @() }
+    $text = [System.IO.File]::ReadAllText((Resolve-Path -LiteralPath $Path).Path, [System.Text.Encoding]::Default)
+    if ($text -eq "") { return @() }
+    $lines = @($text -split '\r?\n')
+    # A final line break ends the last line; it does not start an empty one.
+    if ($text.EndsWith("`n")) { $lines = @($lines | Select-Object -SkipLast 1) }
+    return $lines
+}
+
+# A line's section header name, or $null when it is not a header.
+function Get-ConfigHeader([string]$Line) {
+    $t = $Line.Trim()
+    if (-not $t.StartsWith("[")) { return $null }
+    $t = $t.Substring(1)
+    if ($t.EndsWith("]")) { $t = $t.Substring(0, $t.Length - 1) }
+    return $t
+}
+
+# A line's key (the trimmed text before the first =), or $null for a comment
+# or a line that sets nothing.
+function Get-ConfigKey([string]$Line) {
+    $t = $Line.Trim()
+    if ($t -eq "" -or $t.StartsWith("#") -or $t.StartsWith(";")) { return $null }
+    $i = $Line.IndexOf("=")
+    if ($i -lt 0) { return $null }
+    $k = $Line.Substring(0, $i).Trim()
+    if ($k) { return $k } else { return $null }
+}
+
+# The top-level keys as an ordered key -> value map (the last setting wins).
 function Read-Config([string]$Path) {
     $cfg = [ordered]@{}
-    if (Test-Path -LiteralPath $Path) {
-        foreach ($line in Get-Content -LiteralPath $Path) {
-            if ($line -match '^\s*([\w\-]+)\s*=\s*(.*)$') { $cfg[$Matches[1]] = $Matches[2].Trim() }
-        }
+    foreach ($line in Read-ConfigLines $Path) {
+        if ($null -ne (Get-ConfigHeader $line)) { break }
+        $key = Get-ConfigKey $line
+        if ($key) { $cfg[$key] = $line.Substring($line.IndexOf("=") + 1).Trim() }
     }
+    $script:ConfigKeysRead[[System.IO.Path]::GetFullPath($Path)] = @($cfg.Keys)
     return $cfg
 }
 
+# The keys set inside sections, as @{ Section; Key; Value } in file order.
+function Read-ConfigSections([string]$Path) {
+    $section = $null
+    foreach ($line in Read-ConfigLines $Path) {
+        $header = Get-ConfigHeader $line
+        if ($null -ne $header) { $section = $header; continue }
+        $key = Get-ConfigKey $line
+        if ($section -and $key) { @{ Section = $section; Key = $key; Value = $line.Substring($line.IndexOf("=") + 1).Trim() } }
+    }
+}
+
+# Lines are written back with the file's own line breaks: the engine writes
+# bare LF, Windows tools CR LF.
+function Write-ConfigLines([string]$Path, [string[]]$Lines) {
+    $full = [System.IO.Path]::GetFullPath($Path)
+    $nl = "`r`n"
+    if (Test-Path -LiteralPath $full) {
+        $old = [System.IO.File]::ReadAllText($full, [System.Text.Encoding]::Default)
+        if ($old.Contains("`n") -and -not $old.Contains("`r`n")) { $nl = "`n" }
+    }
+    $text = ""
+    if ($Lines.Count) { $text = ($Lines -join $nl) + $nl }
+    [System.IO.File]::WriteAllText($full, $text, [System.Text.Encoding]::Default)
+}
+
+# Write the top-level keys of $Cfg into the file as it is now (the engine may
+# have changed it since Read-Config): each key replaces its line in place, a
+# new key goes at the end of the top level, a key removed from $Cfg since
+# Read-Config is dropped, and every other line is kept as it is.
 function Write-Config([string]$Path, $Cfg) {
-    Set-Content -LiteralPath $Path -Value ($Cfg.Keys | ForEach-Object { "$_=$($Cfg[$_])" }) -Encoding ascii
+    $full = [System.IO.Path]::GetFullPath($Path)
+    $removed = @($script:ConfigKeysRead[$full] | Where-Object { $_ -and -not $Cfg.Contains($_) })
+    $written = @{}
+    $out = New-Object System.Collections.Generic.List[string]
+    $inTop = $true
+    $flush = {
+        foreach ($k in $Cfg.Keys) { if (-not $written[$k]) { $out.Add("$k=$($Cfg[$k])"); $written[$k] = $true } }
+    }
+    foreach ($line in Read-ConfigLines $Path) {
+        if ($inTop -and $null -ne (Get-ConfigHeader $line)) {
+            # New keys go above the first section, before any blank lines that lead into it.
+            $blanks = 0
+            while ($out.Count -gt $blanks -and $out[$out.Count - 1 - $blanks].Trim() -eq "") { $blanks++ }
+            $tail = @(); if ($blanks) { $tail = $out.GetRange($out.Count - $blanks, $blanks).ToArray(); $out.RemoveRange($out.Count - $blanks, $blanks) }
+            & $flush
+            foreach ($b in $tail) { $out.Add($b) }
+            $inTop = $false
+        }
+        if ($inTop) {
+            $key = Get-ConfigKey $line
+            if ($key -and $Cfg.Contains($key)) {
+                if (-not $written[$key]) { $out.Add("$key=$($Cfg[$key])"); $written[$key] = $true }
+                continue
+            }
+            if ($key -and $removed -contains $key) { continue }
+        }
+        $out.Add($line)
+    }
+    if ($inTop) { & $flush }
+    Write-ConfigLines $Path $out.ToArray()
+    $script:ConfigKeysRead[$full] = @($Cfg.Keys)
+}
+
+# Apply the package's default game options (the [Section] keys of
+# coop-defaults.cfg) to reone.cfg, each only when reone.cfg does not set that
+# key in that section yet, so a player's own choice is kept. Returns the
+# "Section/Key" names it added.
+function Add-ConfigDefaults([string]$Path, [string]$DefaultsPath) {
+    if (-not (Test-Path -LiteralPath $DefaultsPath)) { return }
+    $defaults = @(Read-ConfigSections $DefaultsPath)
+    if (-not $defaults) { return }
+    $have = @{}
+    foreach ($e in Read-ConfigSections $Path) { $have["$($e.Section)`n$($e.Key)"] = $true }
+    $lines = New-Object System.Collections.Generic.List[string]
+    foreach ($l in Read-ConfigLines $Path) { $lines.Add($l) }
+    $added = @()
+    foreach ($d in $defaults) {
+        if ($have["$($d.Section)`n$($d.Key)"]) { continue }
+        $entry = "$($d.Key)=$($d.Value)"
+        $at = -1
+        for ($i = 0; $i -lt $lines.Count; $i++) { if ((Get-ConfigHeader $lines[$i]) -eq $d.Section) { $at = $i; break } }
+        if ($at -ge 0) {
+            $lines.Insert($at + 1, $entry)
+        } else {
+            if ($lines.Count -and $lines[$lines.Count - 1].Trim() -ne "") { $lines.Add("") }
+            $lines.Add("[$($d.Section)]"); $lines.Add($entry)
+        }
+        $have["$($d.Section)`n$($d.Key)"] = $true
+        $added += "$($d.Section)/$($d.Key)"
+    }
+    if ($added) { Write-ConfigLines $Path $lines.ToArray() }
+    return $added
 }
 
 # The co-op service address the developer baked into this build.

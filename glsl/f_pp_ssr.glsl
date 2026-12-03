@@ -3,7 +3,7 @@
 #include "i_coords.glsl"
 
 // Screen-space reflections for the retro pipeline, with a static reflection
-// probe behind them (design note graphics_preset). The opaque pass leaves
+// probe behind them (eval/spec/graphics_preset.md). The opaque pass leaves
 // each pixel's reflectivity in its colour's alpha (the env-map strength of
 // env-mapped surfaces, 0 elsewhere). For reflective pixels a view-space ray
 // is marched over the depth buffer (refined by bisection); a miss, or a

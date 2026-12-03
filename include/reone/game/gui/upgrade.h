@@ -33,7 +33,7 @@ namespace game {
 class Creature;
 class GuestBenchScreen;
 class Item;
-class UpgradeGUI;
+class GuestBenchGUI;
 
 /**
  * Where a list goes when its authored rectangle runs under header labels and over controls
@@ -48,9 +48,9 @@ gui::Control::Extent fitListBetween(const gui::Control::Extent &list,
                                     int gap = 3);
 
 /** upgradeitems.gui: the upgradeable items of one category. */
-class UpgradeItemsPanel : public GameGUI {
+class GuestUpgradeItemsPanel : public GameGUI {
 public:
-    UpgradeItemsPanel(UpgradeGUI &host, Game &game, ServicesView &services) :
+    GuestUpgradeItemsPanel(GuestBenchGUI &host, Game &game, ServicesView &services) :
         GameGUI(game, services),
         _host(host) {
         _resRef = guiResRef("upgradeitems");
@@ -64,7 +64,7 @@ public:
     void redescribe() { describeSelection(); }
 
 private:
-    UpgradeGUI &_host;
+    GuestBenchGUI &_host;
     UpgradeCategory _category {UpgradeCategory::None};
     std::vector<std::shared_ptr<Item>> _items;
     // With the K2 systems merged, two rows after the items open crafting.
@@ -83,19 +83,19 @@ private:
 
 /**
  * K2 crafting and breakdown at the bench (the K2 systems merge,
- * design note k2_merge "Crafting"), in the items page's layout
+ * eval/spec/k2_merge.md "Crafting"), in the items page's layout
  * (upgradeitems / upgradeitems_p): the list shows the recipes, or the items
  * that can be broken down; its first row switches between the two; the
  * action button makes or breaks down the selection.
  */
-class CraftingPanel : public GameGUI {
+class GuestCraftingPanel : public GameGUI {
 public:
     enum class Mode {
         Create,
         BreakDown
     };
 
-    CraftingPanel(UpgradeGUI &host, Game &game, ServicesView &services) :
+    GuestCraftingPanel(GuestBenchGUI &host, Game &game, ServicesView &services) :
         GameGUI(game, services),
         _host(host),
         _crafting(game, services) {
@@ -119,7 +119,7 @@ public:
     void selectRow(int row);
 
 private:
-    UpgradeGUI &_host;
+    GuestBenchGUI &_host;
     CraftingBench _crafting;
     Mode _mode {Mode::Create};
     std::vector<CraftingBench::RecipeEntry> _recipes;
@@ -140,9 +140,9 @@ private:
 };
 
 /** upgrade.gui: one item's slots and the upgrades that fit them. */
-class UpgradeSlotsPanel : public GameGUI {
+class GuestUpgradeSlotsPanel : public GameGUI {
 public:
-    UpgradeSlotsPanel(UpgradeGUI &host, Game &game, ServicesView &services) :
+    GuestUpgradeSlotsPanel(GuestBenchGUI &host, Game &game, ServicesView &services) :
         GameGUI(game, services),
         _host(host) {
         _resRef = guiResRef("upgrade");
@@ -160,7 +160,7 @@ private:
         std::shared_ptr<gui::Label> label;
     };
 
-    UpgradeGUI &_host;
+    GuestBenchGUI &_host;
     std::vector<SlotControls> _slots3;
     std::vector<SlotControls> _slots4;
     std::vector<SlotControls> *_active {nullptr};
@@ -200,7 +200,12 @@ private:
  * staged slots through UpgradeBench, which the harness `upgrade` command uses
  * too.
  */
-class UpgradeGUI : public GameGUI {
+/**
+ * Co-op fork: the co-op guest's workbench and lab screen (GuestBenchScreen,
+ * docs/guest_workbench.md). Single player uses upstream's crafting screens
+ * (#449); this screen opens only for a guest's bench.
+ */
+class GuestBenchGUI : public GameGUI {
 public:
     enum class Page {
         Select,
@@ -209,7 +214,7 @@ public:
         Crafting
     };
 
-    UpgradeGUI(Game &game, ServicesView &services);
+    GuestBenchGUI(Game &game, ServicesView &services);
 
     void init() override;
     bool handle(const input::Event &event) override;
@@ -225,9 +230,9 @@ public:
     void openCategory(UpgradeCategory category);
     void openItem(const std::shared_ptr<Item> &item);
     /** K2 crafting (only with the K2 systems merged). */
-    void openCrafting(CraftingPanel::Mode mode = CraftingPanel::Mode::Create);
+    void openCrafting(GuestCraftingPanel::Mode mode = GuestCraftingPanel::Mode::Create);
     bool craftingAvailable() const;
-    CraftingPanel &craftingPanel() { return *_craftingPanel; }
+    GuestCraftingPanel &craftingPanel() { return *_craftingPanel; }
     /** Back: from the slots page discards staged changes. */
     void back();
     /** Assemble: apply the staged slots and return. */
@@ -251,7 +256,7 @@ public:
 
     Page page() const { return _page; }
     UpgradeBench &bench() { return _bench; }
-    UpgradeSlotsPanel &slotsPanel() { return *_slotsPanel; }
+    GuestUpgradeSlotsPanel &slotsPanel() { return *_slotsPanel; }
     /** The icon and name of an upgrade.2da row's template item. */
     std::pair<std::shared_ptr<graphics::Texture>, std::string> templateLook(const std::string &resRef) const;
 
@@ -266,13 +271,11 @@ private:
     bool _guest {false};
     bool _guestLab {false};
     uint32_t _guestItem {0};
-    int _guestComponents {0};
-    int _guestChemicals {0};
     // Co-op host, Story Mode: why the item last picked was refused (a guest wears it).
     std::string _hostNote;
-    std::unique_ptr<UpgradeItemsPanel> _itemsPanel;
-    std::unique_ptr<UpgradeSlotsPanel> _slotsPanel;
-    std::unique_ptr<CraftingPanel> _craftingPanel;
+    std::unique_ptr<GuestUpgradeItemsPanel> _itemsPanel;
+    std::unique_ptr<GuestUpgradeSlotsPanel> _slotsPanel;
+    std::unique_ptr<GuestCraftingPanel> _craftingPanel;
     // K2's workbench page lists the items itself, filtered by the category
     // buttons (and All); K1's picks a category for the items page.
     std::shared_ptr<gui::ListBox> _selectList;

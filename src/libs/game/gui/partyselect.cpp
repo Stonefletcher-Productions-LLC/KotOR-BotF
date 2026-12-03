@@ -17,10 +17,13 @@
 
 #include "reone/game/gui/partyselect.h"
 
+#include <array>
 #include <utility>
 
+#include "reone/game/coopsession.h"
 #include "reone/game/di/services.h"
 #include "reone/game/game.h"
+#include "reone/game/object/module.h"
 #include "reone/game/party.h"
 #include "reone/game/portrait.h"
 #include "reone/game/portraits.h"
@@ -39,7 +42,6 @@
 #include "reone/script/types.h"
 #include "reone/system/logutil.h"
 
-
 using namespace reone::audio;
 
 using namespace reone::graphics;
@@ -52,22 +54,35 @@ namespace reone {
 
 namespace game {
 
+static constexpr int kPartySelectionTutorial = 41;
+
 static constexpr int kMaxFollowerCount = 2;
 
 static int g_strRefAdd = 38455;
 static int g_strRefRemove = 38456;
+static constexpr int kStrRefCannotChangeHere = 108426;
+static constexpr int kStrRefCannotChangeInCombat = 126692;
+static constexpr int kStrRefCannotChangeWhileUnconscious = 126693;
+static constexpr int kStrRefMustStayInParty = 42406;
+static constexpr int kStrRefUnableToJoinParty = 42376;
+static constexpr int kTSLStrRefUnableToLeaveParty = 108425;
 
-static glm::vec3 g_kotorColorOn = {0.984314f, 1.0f, 0};
-// Neither game authors an in-party colour; K1's green is the retail runtime
-// tint. TSL authors white for its buttons' selected state, and the K1 green
-// clashes with its teal-and-sand palette.
-static glm::vec3 g_kotorColorAdded = {0, 0.831373f, 0.090196f};
-static glm::vec3 g_tslColorAdded = {1.0f, 1.0f, 1.0f};
+// The portrait of a companion that cannot be selected is drawn faint.
+static constexpr float kUnselectablePortraitAlpha = 0.25f;
 
 static constexpr int kStrRefAvailableSlots = 1564;
+
+static glm::vec3 g_kotorColorOn = {0.984314f, 1.0f, 0};
+// KotOR's layout specifies no in-party colour. It uses green for an active
+// companion.
+static glm::vec3 g_kotorColorAdded = {0, 0.831373f, 0.090196f};
+// TSL tells a slot's states apart by its frame alone: the interface colour,
+// or the layout's border colour for a companion in the party, dimmed by this
+// much unless the slot is the chosen one.
+static constexpr float kTSLUnchosenFrameBrightness = 0.67f;
 static constexpr int kStrRefLevel = 32154;
 
-// K1 companions on K2's ring (design note p3_menus): each takes the seat K2 gives its
+// K1 companions on K2's ring (p3_menus.md): each takes the seat K2 gives its
 // nearest counterpart. G0-T0's seat and the two seats K2 shares
 // (Hanharr, the Disciple) stay empty.
 static constexpr int kK1NpcSeatInK2Ring[kKotorNpcCount] {
@@ -102,30 +117,21 @@ void PartySelection::onGUILoaded() {
         // LBL_BAR1 and LBL_BAR2 are not a section-title strip here: they are
         // authored twenty pixels apart with the available-slot count centred
         // between them. Collapsing them the way the in-game menus do strands
-        // the count below the strip, so the bars keep their authored places
-        // and only take the shell tint.
-        tintK2InGameHeader();
-        for (auto &control : {
-                 _controls.LBL_NA0, _controls.LBL_NA1, _controls.LBL_NA2, _controls.LBL_NA3,
-                 _controls.LBL_NA4, _controls.LBL_NA5, _controls.LBL_NA6, _controls.LBL_NA7,
-                 _controls.LBL_NA8, _controls.LBL_NA9, _controls.LBL_NA10, _controls.LBL_NA11}) {
-            control->setTintBorderFill(true);
-        }
+        // the count below the strip, so the bars keep their authored places.
         // Inside the in-game menu the host draws the title; the stand-alone
         // screen (ShowPartySelectionGUI) keeps its own.
         if (_hosted) {
             useK2ShellTitle(_controls.LBL_TITLE);
         }
-        for (auto &button : {_controls.BTN_ACCEPT, _controls.BTN_DONE, _controls.BTN_BACK}) {
-            enableK2ButtonBodyFill(button);
-        }
     }
+    _acceptTextColor = _controls.BTN_ACCEPT->text().color;
 
     for (int i = 0; i < npcCount(); ++i) {
         ToggleButton &button = getNpcButton(i);
-        button.setOnColor(g_kotorColorOn);
-        button.setBorderColorOverride(isTSL() ? g_tslColorAdded : g_kotorColorAdded);
-        button.setUseBorderColorOverride(false);
+        if (!_game.isTSL()) {
+            button.setOnColor(g_kotorColorOn);
+            button.setBorderColorOverride(g_kotorColorAdded);
+        }
     }
 
     bindEventHandlers();
@@ -139,10 +145,13 @@ void PartySelection::bindEventHandlers() {
         onDoneButtonClick();
     });
     _controls.BTN_BACK->setOnClick([this]() {
-        _game.openInGame();
-        if (!_context.exitScript.empty()) {
-            _game.scriptRunner().run(_context.exitScript);
+        // A script that forbids cancelling leaves Done as the only way out.
+        if (!_context.allowCancel) {
+            return;
         }
+        releaseMaterialized();
+        _game.openInGame();
+        runExitScript(false);
     });
     for (int slot = 0; slot < slotCount(); ++slot) {
         if (auto button = slotButton(slot)) {
@@ -157,8 +166,13 @@ void PartySelection::bindEventHandlers() {
 }
 
 void PartySelection::prepare(const PartySelectionContext &ctx) {
+    // In KotOR the screen opens with the player character leading.
+    if (!_game.isTSL()) {
+        _game.party().leadWithPlayerCharacter();
+    }
     _gui->setEventListener(*this);
     bindEventHandlers();
+    _game.requestTutorialWindow(kPartySelectionTutorial);
     if (isTSL() && _controls.LBL_TITLE) {
         // The hosted and stand-alone screens share one GUI instance: each
         // sets the title its own way when it opens.
@@ -166,29 +180,44 @@ void PartySelection::prepare(const PartySelectionContext &ctx) {
     }
 
     _context = ctx;
+    // Disabled, Back is also passed over by Escape (activateCancel).
+    _controls.BTN_BACK->setDisabled(!ctx.allowCancel);
     _availableCount = kMaxFollowerCount;
     _selectedNpc = -1;
+    _controls.BTN_ACCEPT->setTextColor(_acceptTextColor);
 
     for (int i = 0; i < kMaxNpcCount; ++i) {
         _added[i] = false;
     }
-    for (int i = 0; i < npcCount(); ++i) {
-        getNpcButton(i).setUseBorderColorOverride(false);
-    }
     refreshNpcButtons();
 
-    Party &party = _game.party();
-    for (auto &member : party.members()) {
-        if (member.npc != kNpcPlayer) {
-            addNpc(member.npc);
-        }
-    }
     if (ctx.forceNpc1 >= 0) {
         addNpc(ctx.forceNpc1);
     }
-    if (ctx.forceNpc2 >= 0) {
-        addNpc(ctx.forceNpc2);
+    if (ctx.forceNpc2 >= 0) addNpc(ctx.forceNpc2);
+
+    // Once all forced NPC are selected, add current party members until the
+    // limit.
+    Party &party = _game.party();
+    const auto *coop = _game.coop();
+    const bool hubDeparture = !_hosted && coop && coop->isHost() && coop->ordinaryHub();
+    if (hubDeparture) {
+        for (int npc : coop->hubDeparturePreferences()) {
+            if (_availableCount > 0) addNpc(npc);
+        }
     }
+    for (auto &member : party.members()) {
+        if (_availableCount <= 0) {
+            break;
+        }
+
+        int npc = member.npc;
+        if (npc != kNpcPlayer && member.creature && !isNpcAdded(npc) &&
+            (!hubDeparture || party.isRosterSelectable({RosterKind::Npc, npc}))) {
+            addNpc(npc);
+        }
+    }
+
     if (isK2LayoutInK1()) {
         // K1's roster is nine NPCs: the seats no K1 companion takes stay empty.
         for (int slot = 0; slot < slotCount(); ++slot) {
@@ -208,25 +237,33 @@ void PartySelection::prepare(const PartySelectionContext &ctx) {
         Label &LBL_CHAR = *slotPortrait(slotOf(i));
         Label &LBL_NA = *slotUnavailable(slotOf(i));
 
-        if (auto member = party.getAvailableMember(i, true)) {
-            auto portrait = member->portrait();
-            BTN_NPC.setDisabled(false);
+        // A companion with no creature yet is brought into being for its
+        // portrait, outside the area.
+        const bool existed = static_cast<bool>(party.getAvailableMember(i));
+        auto member = party.getAvailableMember(i, true);
+        _materialized[i] = _materialized[i] || (!existed && member);
+        if (member) {
+            BTN_NPC.setDisabled(hubDeparture && i != ctx.forceNpc1 && i != ctx.forceNpc2 &&
+                                !party.isRosterSelectable({RosterKind::Npc, i}));
             BTN_NPC.setVisible(true);
-            LBL_CHAR.setBorderFill(std::move(portrait));
+            // TSL shows the portrait for the companion's good/evil.
+            LBL_CHAR.setBorderFill(_game.isTSL() ? member->portraitResRefForGoodEvil() : member->basePortraitResRef());
+            LBL_CHAR.setBorderAlpha(party.isRosterSelectable({RosterKind::Npc, i}) ? 1.0f : kUnselectablePortraitAlpha);
             LBL_NA.setVisible(false);
         } else {
             BTN_NPC.setDisabled(true);
             BTN_NPC.setVisible(true);
             LBL_CHAR.setBorderFill(std::shared_ptr<Texture>(nullptr));
-            LBL_NA.setVisible(true);
+            LBL_CHAR.setBorderAlpha(1.0f);
+            // TSL shows an empty slot as its button's frame alone.
+            LBL_NA.setVisible(!_game.isTSL());
         }
     }
     if (_game.isTSL()) {
         // Handmaiden/Disciple and Mira/Hanharr are authored on one shared
-        // slot each. The not-available overlay belongs to the slot, not to
-        // each NPC: with one of the pair available, the other's overlay and
-        // disabled button frame would draw over the occupant's portrait, and
-        // with both away a single overlay is enough.
+        // slot each. With one of the pair available, the other's disabled
+        // button frame would draw over the occupant's portrait, and with both
+        // away a single frame is enough.
         static constexpr std::pair<int, int> kSharedSlots[] {
             {4, 11}, // Handmaiden, Disciple
             {7, 10}, // Mira, Hanharr
@@ -234,10 +271,9 @@ void PartySelection::prepare(const PartySelectionContext &ctx) {
         for (const auto &slot : kSharedSlots) {
             bool firstAvailable = party.isMemberAvailable(slot.first);
             bool secondAvailable = party.isMemberAvailable(slot.second);
-            slotUnavailable(slot.first)->setVisible(!firstAvailable && !secondAvailable);
-            slotUnavailable(slot.second)->setVisible(false);
-            getNpcButton(slot.first).setVisible(firstAvailable || !secondAvailable);
-            getNpcButton(slot.second).setVisible(secondAvailable);
+            const auto [firstVisible, secondVisible] = sharedSlotVisibility(firstAvailable, secondAvailable);
+            getNpcButton(slot.first).setVisible(firstVisible);
+            getNpcButton(slot.second).setVisible(secondVisible);
         }
     }
     refreshAvailableCount();
@@ -377,7 +413,7 @@ std::shared_ptr<ModelSceneNode> PartySelection::getPreviewModel(ISceneGraph &sce
     character->loadAppearance();
     character->updateModelAnimation();
 
-    auto sceneModel = sceneGraph.newModel(*light, ModelUsage::GUI);
+    auto sceneModel = sceneGraph.newModel(light, ModelUsage::GUI);
     sceneModel->attach("charrec_light", *character->sceneNode());
     return sceneModel;
 }
@@ -389,7 +425,7 @@ void PartySelection::addNpc(int npc) {
 
     --_availableCount;
     _added[npc] = true;
-    getNpcButton(npc).setUseBorderColorOverride(true);
+    refreshNpcButtons();
     refreshAvailableCount();
 }
 
@@ -406,57 +442,158 @@ int PartySelection::npcCount() const {
 }
 
 void PartySelection::onDoneButtonClick() {
+    auto *coop = _game.coop();
+    const bool hubDeparture = !_hosted && coop && coop->isHost() && coop->ordinaryHub();
     std::vector<int> selectedNpcs;
+    bool eligibilityChanged = false;
     for (int npc = 0; npc < npcCount(); ++npc) {
         if (_added[npc]) {
+            const RosterIdentity identity {RosterKind::Npc, npc};
+            const bool forced = npc == _context.forceNpc1 || npc == _context.forceNpc2;
+            if (hubDeparture && (!_game.party().isRosterAvailable(identity) ||
+                                 (!forced && !_game.party().isRosterSelectable(identity)))) {
+                // Plot flags can change while this screen is open. Rebuild the
+                // suggestions before any roster mutation or exit script runs.
+                warn("Party selection: hub departure choice is no longer eligible: " + std::to_string(npc));
+                eligibilityChanged = true;
+                continue;
+            }
             selectedNpcs.push_back(npc);
         }
     }
-    _game.reconcilePartySelection(selectedNpcs);
-    _game.openInGame();
-    if (!_context.exitScript.empty()) {
-        _game.scriptRunner().run(_context.exitScript);
+    if (eligibilityChanged) {
+        prepare(_context);
+        // Keep valid manual choices, rather than replacing them with defaults.
+        // Forced seats remain visible even when unavailable, so another Done
+        // cannot silently omit the story's required companion.
+        for (int npc = 0; npc < npcCount(); ++npc) {
+            if (_added[npc]) removeNpc(npc);
+        }
+        addNpc(_context.forceNpc1);
+        addNpc(_context.forceNpc2);
+        for (int npc : selectedNpcs) {
+            if (_availableCount > 0) addNpc(npc);
+        }
+        if (_selectedNpc >= 0) refreshAcceptButton();
+        return;
     }
+    std::array<bool, kMaxNpcCount> wasMember {};
+    for (int npc = 0; npc < npcCount(); ++npc) {
+        wasMember[npc] = _game.party().isMember(npc);
+    }
+    const bool applied = _game.reconcilePartySelection(selectedNpcs);
+    if (!applied && hubDeparture) return;
+    // A companion that left the party goes with the screen.
+    for (int npc = 0; npc < npcCount(); ++npc) {
+        if (wasMember[npc] && !_game.party().isMember(npc)) {
+            _materialized[npc] = true;
+        }
+    }
+    releaseMaterialized();
+    _game.openInGame();
+    runExitScript(true);
+}
+
+std::optional<int> PartySelection::partyLockStrRef() const {
+    if (!_game.isTSL() || _context.openedByScript) {
+        return std::nullopt;
+    }
+    const Party &party = _game.party();
+    auto player = party.player();
+    if (_game.module()->area()->isUnescapable() || (player && !player->isPlayerCreated())) {
+        return kStrRefCannotChangeHere;
+    }
+    if (!party.isReadyToTravel()) {
+        return kStrRefCannotChangeWhileUnconscious;
+    }
+    if (party.isInCombat()) {
+        return kStrRefCannotChangeInCombat;
+    }
+    return std::nullopt;
+}
+
+std::optional<int> PartySelection::companionLockStrRef(int npc) const {
+    if (npc == _context.forceNpc1 || npc == _context.forceNpc2) {
+        return kStrRefMustStayInParty;
+    }
+    if (_game.party().isRosterSelectable({RosterKind::Npc, npc})) {
+        return std::nullopt;
+    }
+    return _game.isTSL() && _added[npc] ? kTSLStrRefUnableToLeaveParty : kStrRefUnableToJoinParty;
 }
 
 void PartySelection::onAcceptButtonClick() {
+    if (auto lockStrRef = partyLockStrRef()) {
+        _game.showMessagePopup(_services.resource.strings.getText(*lockStrRef));
+        return;
+    }
     if (_selectedNpc == -1)
         return;
+    if (auto lockStrRef = companionLockStrRef(_selectedNpc)) {
+        _game.showMessagePopup(_services.resource.strings.getText(*lockStrRef));
+        return;
+    }
 
     bool added = _added[_selectedNpc];
-    if (added && _context.forceNpc1 != _selectedNpc && _context.forceNpc2 != _selectedNpc) {
+    if (added) {
         removeNpc(_selectedNpc);
         refreshAcceptButton();
 
-    } else if (!added && _availableCount > 0) {
+    } else if (_availableCount > 0) {
         addNpc(_selectedNpc);
         refreshAcceptButton();
     }
 }
 
-void PartySelection::refreshAvailableCount() {
-    // K2's layout has no Available Slots label of its own: the count reads
-    // "Available Slots <n>". K1's label sits beside a bare number.
-    std::string count = std::to_string(_availableCount);
-    if (isTSL() && !_controls.LBL_AVAILABLE) {
-        std::string label = _services.resource.strings.getText(kStrRefAvailableSlots);
-        if (!label.empty()) {
-            count = label + " " + count;
+void PartySelection::clearSelection() {
+    releaseMaterialized();
+    GameGUI::clearSelection();
+}
+
+// Leaving the screen destroys each companion it brought into being that did
+// not join the party, and each that left the party.
+void PartySelection::releaseMaterialized() {
+    for (int npc = 0; npc < npcCount(); ++npc) {
+        if (_materialized[npc] && !_game.party().isMember(npc)) {
+            _game.killRosterCreature({RosterKind::Npc, npc});
         }
+        _materialized[npc] = false;
     }
-    _controls.LBL_COUNT->setTextMessage(count);
+}
+
+// KotOR names the count in a label beside it; TSL's one label holds both.
+void PartySelection::refreshAvailableCount() {
+    // Ours: a K2 layout with an Available Slots label of its own (the K2 GUI
+    // profile) keeps the bare number.
+    const bool tsl = _game.isTSL() && !_controls.LBL_AVAILABLE;
+    const std::string label = tsl ? _services.resource.strings.getText(kStrRefAvailableSlots) : "";
+    _controls.LBL_COUNT->setTextMessage(availableCountText(_availableCount, tsl && !label.empty(), label));
 }
 
 void PartySelection::refreshAcceptButton() {
     std::string text(_services.resource.strings.getText(_added[_selectedNpc] ? g_strRefRemove : g_strRefAdd));
     _controls.BTN_ACCEPT->setTextMessage(text);
+    // The caption is greyed for a companion that cannot be changed.
+    _controls.BTN_ACCEPT->setTextColor(companionLockStrRef(_selectedNpc) ? _disabledColor : _acceptTextColor);
 }
 
 void PartySelection::removeNpc(int npc) {
     ++_availableCount;
     _added[npc] = false;
-    getNpcButton(npc).setUseBorderColorOverride(false);
+    refreshNpcButtons();
     refreshAvailableCount();
+}
+
+// TSL's selection sets the script variable as it runs its exit script: 1
+// when it was accepted and 0 when it was left. KotOR's leaves it.
+void PartySelection::runExitScript(bool accepted) {
+    if (_context.exitScript.empty()) {
+        return;
+    }
+    if (_game.isTSL()) {
+        _game.scriptRunner().setRunScriptVar(accepted ? 1 : 0);
+    }
+    _game.scriptRunner().run(_context.exitScript);
 }
 
 void PartySelection::onNpcButtonClick(int npc) {
@@ -471,15 +608,40 @@ void PartySelection::onNpcButtonClick(int npc) {
 }
 
 void PartySelection::refreshNpcButtons() {
+    const bool tsl = _game.isTSL();
     for (int i = 0; i < npcCount(); ++i) {
         ToggleButton &button = getNpcButton(i);
-
-        if ((i == _selectedNpc && !button.isOn()) ||
-            (i != _selectedNpc && button.isOn())) {
-
-            button.toggle();
+        const bool chosen = i == _selectedNpc;
+        if (tsl) {
+            button.setBorderColorOverride(tslFrameColor(_baseColor, button.border().color, _added[i], chosen));
+            button.setUseBorderColorOverride(true);
+            continue;
         }
+        button.setOn(chosen);
+        button.setUseBorderColorOverride(_added[i]);
     }
+}
+
+glm::vec3 PartySelection::tslFrameColor(
+    const glm::vec3 &baseColor,
+    const glm::vec3 &inPartyColor,
+    bool inParty,
+    bool chosen) {
+
+    const glm::vec3 color = inParty ? inPartyColor : baseColor;
+    return chosen ? color : color * kTSLUnchosenFrameBrightness;
+}
+
+std::pair<bool, bool> PartySelection::sharedSlotVisibility(bool firstAvailable, bool secondAvailable) {
+    return {firstAvailable || !secondAvailable, secondAvailable};
+}
+
+std::string PartySelection::availableCountText(int count, bool tsl, const std::string &label) {
+    std::string result(std::to_string(count));
+    if (tsl) {
+        result += " " + label;
+    }
+    return result;
 }
 
 } // namespace game

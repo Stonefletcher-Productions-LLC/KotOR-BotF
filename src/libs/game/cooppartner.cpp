@@ -3,6 +3,7 @@
 #include "reone/game/coopsession.h"
 
 #include <algorithm>
+#include <array>
 #include <utility>
 
 #include <boost/algorithm/string/case_conv.hpp>
@@ -82,7 +83,7 @@ void CoopSession::hostUpdatePartnerChoice() {
     const bool canOffer = _partnerChoicePending && guestMain && guestMain->isRuntimeLive() &&
                           !guestMain->isInCombat() && !guest->viewing && !guest->storeOpen &&
                           !guest->benchOpen && !guest->terminalControl && partners[1] && leader &&
-                          !leader->isDead() && !leader->isInCombat() && _game._nextModule.empty() &&
+                          !leader->isDead() && !leader->isInCombat() && !_game.isModuleTransitionScheduled() &&
                           _game.currentScreen() == Game::Screen::InGame && !_ready.active() && !hostSharedScene();
 
     if (_partnerChoice.id) {
@@ -180,7 +181,7 @@ void CoopSession::clientReceivePartnerChoice(net::PartnerChoice choice) {
 
 void CoopSession::clientPromptPartnerChoice() {
     if (!_partnerChoice.id || !_moduleLoaded || _loadedGeneration != _module.generation ||
-        _game.currentScreen() != Game::Screen::InGame ||
+        !_game.pendingScreenMayOpen() || _game.topShownPopup() ||
         _clientReady.state == net::ReadyState::Active || !showsPrompts()) {
         return;
     }
@@ -202,6 +203,7 @@ void CoopSession::clientPromptPartnerChoice() {
                                }
                            }});
     }
+    _game.putMessagePopupOnTop();
     _game._confirmPopup->showChoices("Choose your co-op companion", std::move(choices));
     _partnerPopupSerial = _game._confirmPopup->serial();
 }

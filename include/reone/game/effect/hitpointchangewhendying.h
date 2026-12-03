@@ -23,18 +23,19 @@ namespace reone {
 
 namespace game {
 
-class HitPointChangeWhenDyingEffect : public Effect {
+/**
+ * Changes the hit points of a dying creature each round: the change is float
+ * 0.
+ */
+class HitPointChangeWhenDyingEffect : public CopyableEffect<HitPointChangeWhenDyingEffect> {
 public:
     HitPointChangeWhenDyingEffect(float hitPointChangePerRound) :
-        Effect(EffectType::HitPointChangeWhenDying),
-        _hitPointChangePerRound(hitPointChangePerRound) {
+        CopyableEffect(EffectType::HitPointChangeWhenDying) {
+        setSaveFacingFloat(0, hitPointChangePerRound);
     }
 
-    void applyTo(Object &object) override {
-    }
-
-private:
-    float _hitPointChangePerRound;
+    EffectApplicationResult onApply(Object &object, EffectInstance &instance) override;
+    void onRemove(Object &object, const EffectInstance &instance) override;
 };
 
 } // namespace game

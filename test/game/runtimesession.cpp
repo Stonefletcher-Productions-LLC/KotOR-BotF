@@ -13,12 +13,11 @@
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
 
-#include "../fixtures/engine.h"
-
 #include "reone/game/action.h"
-#include "reone/game/action/castfakespellatobject.h"
+#include "reone/game/creaturespeeds.h"
+#include "reone/game/action/castspellatobject.h"
 #include "reone/game/action/equipitem.h"
-#include "reone/game/action/interactobject.h"
+#include "reone/game/d20/spell.h"
 #include "reone/game/action/opencontainer.h"
 #include "reone/game/action/randomwalk.h"
 #include "reone/game/effect.h"
@@ -26,8 +25,9 @@
 #include "reone/game/effect/beam.h"
 #include "reone/game/effect/damage.h"
 #include "reone/game/effect/modifyattacks.h"
-#include "reone/game/event.h"
+#include "reone/game/effect/spellimmunity.h"
 #include "reone/game/equipmentrules.h"
+#include "reone/game/event.h"
 #include "reone/game/game.h"
 #include "reone/game/gui/conversation.h"
 #include "reone/game/gui/hud.h"
@@ -42,13 +42,14 @@
 #include "reone/game/script/routines.h"
 #include "reone/graphics/model.h"
 #include "reone/graphics/modelnode.h"
-#include "reone/script/executioncontext.h"
-#include "reone/script/variable.h"
-#include "reone/scene/collision.h"
-#include "reone/scene/node/model.h"
 #include "reone/resource/2da.h"
 #include "reone/resource/gff.h"
+#include "reone/scene/node/model.h"
+#include "reone/script/executioncontext.h"
+#include "reone/script/variable.h"
 #include "reone/system/exception/validation.h"
+
+#include "../fixtures/engine.h"
 
 using namespace reone;
 using namespace reone::game;
@@ -107,12 +108,17 @@ public:
     }
 
     void bindOwner(std::shared_ptr<Object> owner) {
-        _owner = owner;
-        _dialog = std::make_shared<resource::Dialog>();
-        owner->setIsInConversation(true);
+        auto dialog = std::make_shared<resource::Dialog>();
+        dialog->startEntries.push_back(resource::Dialog::EntryReplyLink {});
+        dialog->entries.emplace_back();
+        start(dialog, owner);
     }
 
 protected:
+    // Keeps the conversation open without presenting an entry.
+    void loadEntry(int index, bool start) override {
+    }
+
     void setReplyLines(std::vector<std::string> lines) override {
     }
 
@@ -131,7 +137,7 @@ void configureRuntimeMocks(
 std::shared_ptr<resource::TwoDA> runtimeBaseItems(int maxStack = 99) {
     resource::TwoDA::Builder builder;
     builder.columns(
-        {"equipableslots", "itemclass", "ammunitiontype", "maxstack"});
+        {"equipableslots", "itemclass", "ammunitiontype", "stacking"});
     builder.row({"2", "i_test", "0", std::to_string(maxStack)});
     return std::shared_ptr<resource::TwoDA>(builder.build());
 }
@@ -181,8 +187,7 @@ std::shared_ptr<resource::Gff> runtimeItemProperty(
         .field(resource::Gff::Field::newWord("Subtype", subtype))
         .field(resource::Gff::Field::newByte("CostTable", costTable))
         .field(resource::Gff::Field::newWord("CostValue", costValue))
-        // 255: a base property; row 0 is the Rubat crystal upgrade.
-        .field(resource::Gff::Field::newByte("UpgradeType", 255))
+        .field(resource::Gff::Field::newByte("UpgradeType", 0xff))
         .build();
 }
 
@@ -214,8 +219,17 @@ std::shared_ptr<resource::TwoDA> oneValueTable(
 }
 
 void configureEquipmentEffectTables(TestEngine &engine) {
+    // The other combat tables are empty.
+    EXPECT_CALL(engine.resourceModule().twoDas(),
+                get(AnyOf(StartsWith("iprp_"), "gameeffects", "forceshields", "forceadjust",
+                          "excitedduration", "poison", "statescripts")))
+        .Times(AnyNumber())
+        .WillRepeatedly(Return(std::shared_ptr<resource::TwoDA>(resource::TwoDA::Builder().build())));
     resource::TwoDA::Builder costTables;
-    costTables.columns({"name"}).row({"iprp_test"});
+    costTables.columns({"name"});
+    for (int row = 0; row <= 11; ++row) {
+        costTables.row({"iprp_test"});
+    }
     auto costTable = std::shared_ptr<resource::TwoDA>(costTables.build());
     resource::TwoDA::Builder damageTypes;
     damageTypes.columns({"label"}).row({"bludgeoning"});
@@ -244,6 +258,51 @@ void configureEquipmentEffectTables(TestEngine &engine) {
     EXPECT_CALL(engine.resourceModule().twoDas(), get("iprp_protection"))
         .Times(AnyNumber())
         .WillRepeatedly(Return(protectionTable));
+    // The combat tables are read when the game starts.
+    engine.initCombatTables();
+}
+
+TEST(PassiveRegeneration, k1_uses_the_numeric_combat_rows_for_hit_points) {
+    TestEngine engine;
+    engine.init();
+    // The tables are read at start-up; the others are missing.
+    EXPECT_CALL(engine.resourceModule().twoDas(),
+                get(AnyOf(StartsWith("iprp_"), "gameeffects", "forceshields", "forceadjust",
+                          "excitedduration", "poison", "statescripts", "removefxondeath", "exptable",
+                          "xptable", "npc", "appearancesndset", "weaponsounds", "placeableobjsnds",
+                          "bodybag", "traps", "fractionalcr", "regeneration", "racialtypes", "ranges",
+                          "effecticon", "itemvalue", "videoeffects", "stringtokens", "tutorial", "feedbacktext",
+                          "aiscripts", "dialoganimations", "animations", "encdifficulty")))
+        .Times(AnyNumber());
+    resource::TwoDA::Builder regeneration;
+    regeneration.columns({"healthregen", "forceregen"})
+        .row({"2", "0"})
+        .row({"10", "0"});
+    EXPECT_CALL(engine.resourceModule().twoDas(), get("regeneration"))
+        .Times(AnyNumber())
+        .WillRepeatedly(Return(
+            std::shared_ptr<resource::TwoDA>(regeneration.build())));
+    engine.initCombatTables();
+
+    StubConsole console;
+    Game game(resource::GameID::KotOR, "", engine.options(), engine.services(), console);
+    // Creatures update in the active module.
+    TestGameModule::setActiveModuleArea(game, game.newArea());
+    auto creature = game.newCreature();
+    // Not a player character: its maximum is its base hit points.
+    creature->setPC(false);
+    game.party().addMember(kNpcPlayer, creature);
+    game.party().setPlayer(creature);
+    creature->setMaxHitPoints(100);
+    creature->setCurrentHitPoints(50);
+
+    creature->update(1.0f);
+    EXPECT_EQ(60, creature->currentHitPointsWithoutTemporary());
+
+    creature->setCurrentHitPoints(50);
+    creature->setCombatState(true, CombatActivation::Direct);
+    creature->update(1.0f);
+    EXPECT_EQ(52, creature->currentHitPointsWithoutTemporary());
 }
 
 void giveItemThroughRoutine(
@@ -280,6 +339,14 @@ uint32_t reone::game::TestGameModule::nextObjectId(const Game &game) {
     return game._nextObjectId;
 }
 
+void reone::game::TestGameModule::advancePlayedTime(Game &game, float dt) {
+    game.advancePlayedTime(dt);
+}
+
+bool reone::game::TestGameModule::autosavesOnEntering(Game &game, const std::string &module) {
+    return game.autosavesOnEntering(module);
+}
+
 std::shared_ptr<Item> reone::game::TestGameModule::newItemAtRuntimeId(
     Game &game, uint32_t id) {
     return game.newObjectAtId<Item>(id, false, game, game._services);
@@ -298,6 +365,11 @@ void reone::game::TestGameModule::setAreaRuntimePath(
     pathfinder.paths.emplace_back();
     pathfinder.paths.back().active = true;
     creature._path = Path {static_cast<int32_t>(pathfinder.paths.size() - 1)};
+}
+
+void reone::game::TestGameModule::setAreaRuntimeStraightPath(Creature &creature, Pathfinder &pathfinder, const glm::vec3 &to) {
+    setAreaRuntimePath(creature, pathfinder);
+    setPathPoints(pathfinder, *creature._path, {creature.position(), to}, 1);
 }
 
 bool reone::game::TestGameModule::hasAreaRuntimePath(const Creature &creature) {
@@ -615,10 +687,36 @@ TEST(RuntimeSession, full_game_reset_still_clears_logical_state) {
     game.resetGame();
 
     EXPECT_FALSE(game.getGlobalBoolean("BOOL"));
+    // An unset custom token reads as the parser's unrecognized token.
     EXPECT_EQ("<UNRECOGNIZED TOKEN>", game.substituteCustomTokens("<CUSTOM31>"));
     EXPECT_TRUE(game.party().persistedState().pcName.empty());
     EXPECT_EQ(0, game.journal().getEntryState("old_plot"));
     EXPECT_EQ(0, TestGameModule::objectRegistrySize(game));
+}
+
+TEST(RuntimeSession, full_game_reset_starts_the_autosave_interval_afresh) {
+    TestEngine engine;
+    engine.init();
+    NiceMock<scene::MockSceneGraph> sceneGraph;
+    configureRuntimeMocks(engine, sceneGraph);
+    StubConsole console;
+    Game game(resource::GameID::KotOR, "", engine.options(), engine.services(), console);
+    resource::ModuleSaveRules rules;
+    rules.autosaveOnEnter = resource::ModuleAutosave::WhenDue;
+    EXPECT_CALL(engine.resourceModule().director(), moduleSaveRules(_))
+        .WillRepeatedly(Return(rules));
+
+    // Fifteen minutes into one game, entering a module autosaves.
+    TestGameModule::advancePlayedTime(game, 15.0f * 60.0f);
+    ASSERT_TRUE(TestGameModule::autosavesOnEntering(game, "next"));
+
+    // A new game, or a load, owes nothing to the time played before it.
+    game.resetGame();
+    EXPECT_FALSE(TestGameModule::autosavesOnEntering(game, "next"));
+    TestGameModule::advancePlayedTime(game, 15.0f * 60.0f - 1.0f);
+    EXPECT_FALSE(TestGameModule::autosavesOnEntering(game, "next"));
+    TestGameModule::advancePlayedTime(game, 1.0f);
+    EXPECT_TRUE(TestGameModule::autosavesOnEntering(game, "next"));
 }
 
 TEST(RuntimeSession, saved_session_can_publish_repeated_ordinary_module_transitions_without_accumulation) {
@@ -735,15 +833,17 @@ TEST(RuntimeSession, ordinary_transition_repositions_live_party_and_rebinds_its_
     engine.init();
     NiceMock<scene::MockSceneGraph> sceneGraph;
     configureRuntimeMocks(engine, sceneGraph);
-    Room sourceRoom("source", glm::vec3(0.0f), nullptr, nullptr, nullptr);
-    Room destinationRoom("destination", glm::vec3(0.0f), nullptr, nullptr, nullptr);
-    ON_CALL(sceneGraph, testElevation(_, _))
-        .WillByDefault(Invoke([&destinationRoom](
-                                  const glm::vec3 &position,
-                                  scene::Collision &collision) {
-            collision.intersection = position;
-            collision.user = &destinationRoom;
-            return true;
+    Room sourceRoom("source", glm::vec3(0.0f), nullptr, nullptr);
+    Room destinationRoom("destination", glm::vec3(0.0f), nullptr, nullptr);
+    std::shared_ptr<graphics::Walkmesh> destinationRoomNodeWalkmesh {std::make_shared<graphics::Walkmesh>()};
+    auto destinationRoomNode = std::make_shared<scene::WalkmeshSceneNode>(
+        destinationRoomNodeWalkmesh, sceneGraph, engine.services().graphics, engine.services().audio, engine.services().resource);
+    destinationRoomNode->setUser(destinationRoom);
+    ON_CALL(sceneGraph, findRoomWalkmesh(_))
+        .WillByDefault(Return(destinationRoomNode));
+    ON_CALL(sceneGraph, findRoomFace(_, _, _))
+        .WillByDefault(Invoke([](const scene::WalkmeshSceneNode &, const glm::vec3 &position, scene::RoomFaceProbe) {
+            return std::optional<scene::RoomFace>(scene::RoomFace {0, position.z, glm::vec3(0.0f, 0.0f, 1.0f)});
         }));
     StubConsole console;
     Game game(resource::GameID::KotOR, "", engine.options(), engine.services(), console);
@@ -753,7 +853,7 @@ TEST(RuntimeSession, ordinary_transition_repositions_live_party_and_rebinds_its_
     player->setPosition(glm::vec3(91.83f, 146.54f, 3.75f));
     player->setFacing(1.25f);
     player->setCurrentHitPoints(17);
-    auto effect = std::make_shared<Effect>(EffectType::Invalid);
+    auto effect = std::make_shared<SpellImmunityEffect>(SpellType::All);
     player->applyEffect(effect, DurationType::Permanent);
     int actionExecutions = 0;
     auto action = game.newAction<CountingAction>(actionExecutions);
@@ -823,14 +923,16 @@ TEST(RuntimeSession, initial_save_restore_preserves_archived_party_placement) {
     engine.init();
     NiceMock<scene::MockSceneGraph> sceneGraph;
     configureRuntimeMocks(engine, sceneGraph);
-    Room savedRoom("saved", glm::vec3(0.0f), nullptr, nullptr, nullptr);
-    ON_CALL(sceneGraph, testElevation(_, _))
-        .WillByDefault(Invoke([&savedRoom](
-                                  const glm::vec3 &position,
-                                  scene::Collision &collision) {
-            collision.intersection = position;
-            collision.user = &savedRoom;
-            return true;
+    Room savedRoom("saved", glm::vec3(0.0f), nullptr, nullptr);
+    std::shared_ptr<graphics::Walkmesh> savedRoomNodeWalkmesh {std::make_shared<graphics::Walkmesh>()};
+    auto savedRoomNode = std::make_shared<scene::WalkmeshSceneNode>(
+        savedRoomNodeWalkmesh, sceneGraph, engine.services().graphics, engine.services().audio, engine.services().resource);
+    savedRoomNode->setUser(savedRoom);
+    ON_CALL(sceneGraph, findRoomWalkmesh(_))
+        .WillByDefault(Return(savedRoomNode));
+    ON_CALL(sceneGraph, findRoomFace(_, _, _))
+        .WillByDefault(Invoke([](const scene::WalkmeshSceneNode &, const glm::vec3 &position, scene::RoomFaceProbe) {
+            return std::optional<scene::RoomFace>(scene::RoomFace {0, position.z, glm::vec3(0.0f, 0.0f, 1.0f)});
         }));
     StubConsole console;
     Game game(resource::GameID::KotOR, "", engine.options(), engine.services(), console);
@@ -886,7 +988,9 @@ struct PartyTransferHarness {
     TestEngine engine;
     NiceMock<scene::MockSceneGraph> sceneGraph;
     StubConsole console;
-    Room room {"transfer", glm::vec3(0.0f), nullptr, nullptr, nullptr};
+    Room room {"transfer", glm::vec3(0.0f), nullptr, nullptr};
+    std::shared_ptr<graphics::Walkmesh> roomWalkmesh {std::make_shared<graphics::Walkmesh>()};
+    std::shared_ptr<scene::WalkmeshSceneNode> roomNode;
     std::unique_ptr<Game> game;
     std::shared_ptr<Creature> player;
     std::shared_ptr<Creature> companion;
@@ -895,13 +999,14 @@ struct PartyTransferHarness {
     explicit PartyTransferHarness(resource::GameID gameId) {
         engine.init();
         configureRuntimeMocks(engine, sceneGraph);
-        ON_CALL(sceneGraph, testElevation(_, _))
-            .WillByDefault(Invoke([this](
-                                      const glm::vec3 &position,
-                                      scene::Collision &collision) {
-                collision.intersection = position;
-                collision.user = &room;
-                return true;
+        roomNode = std::make_shared<scene::WalkmeshSceneNode>(
+            roomWalkmesh, sceneGraph, engine.services().graphics, engine.services().audio, engine.services().resource);
+        roomNode->setUser(room);
+        ON_CALL(sceneGraph, findRoomWalkmesh(_))
+            .WillByDefault(Return(roomNode));
+        ON_CALL(sceneGraph, findRoomFace(_, _, _))
+            .WillByDefault(Invoke([](const scene::WalkmeshSceneNode &, const glm::vec3 &position, scene::RoomFaceProbe) {
+                return std::optional<scene::RoomFace>(scene::RoomFace {0, position.z, glm::vec3(0.0f, 0.0f, 1.0f)});
             }));
         game = std::make_unique<Game>(
             gameId, "", engine.options(), engine.services(), console);
@@ -915,6 +1020,7 @@ struct PartyTransferHarness {
         game->party().setActualPlayer(player);
 
         companion = game->newCreature();
+        companion->setPC(false);
         companion->setOnSpawn("npc_spawn");
         game->party().addAvailableMember(0, companion);
         game->party().addMember(0, companion);
@@ -929,6 +1035,7 @@ struct PartyTransferHarness {
         auto previous = std::move(area);
         area = game->newArea();
         area->loadParty(entry, facing, false);
+        area->runSpawnScripts();
         return previous;
     }
 };
@@ -1065,7 +1172,7 @@ TEST(PartyTransferSpawn, transferred_party_member_keeps_durable_not_area_executi
         harness.companion->setCurrentHitPoints(19);
         harness.companion->setLocalBoolean(3, true);
         harness.companion->setLocalNumber(5, 42);
-        auto effect = std::make_shared<Effect>(EffectType::Invalid);
+        auto effect = std::make_shared<SpellImmunityEffect>(SpellType::All);
         harness.companion->applyEffect(effect, DurationType::Permanent);
         int executions = 0;
         auto action = harness.game->newAction<CountingAction>(executions);
@@ -1101,6 +1208,8 @@ TEST(AreaRuntimeRetirement, canonical_boundary_retires_every_area_owned_attachme
     configureRuntimeMocks(engine, sceneGraph);
     StubConsole console;
     Game game(resource::GameID::TSL, "", engine.options(), engine.services(), console);
+    // Combat and hostility are recorded in the active module.
+    TestGameModule::setActiveModuleArea(game, game.newArea());
 
     auto area = game.newArea();
     auto retained = game.newCreature();
@@ -1122,11 +1231,11 @@ TEST(AreaRuntimeRetirement, canonical_boundary_retires_every_area_owned_attachme
     auto root = std::make_shared<graphics::ModelNode>(
         0, "retained", glm::vec3(0.0f),
         glm::quat(1.0f, 0.0f, 0.0f, 0.0f), true, nullptr);
-    auto model = std::make_unique<graphics::Model>(
+    auto model = std::make_shared<graphics::Model>(
         "retained", 0, root,
         std::vector<std::shared_ptr<graphics::Animation>>(), "", 1.0f);
     auto sceneNode = std::make_shared<scene::ModelSceneNode>(
-        *model, scene::ModelUsage::Creature, sceneGraph,
+        model, scene::ModelUsage::Creature, sceneGraph,
         engine.graphicsModule().services(),
         engine.audioModule().services(),
         engine.resourceModule().services());
@@ -1135,24 +1244,21 @@ TEST(AreaRuntimeRetirement, canonical_boundary_retires_every_area_owned_attachme
     area->add(outgoing);
     area->add(trigger);
     area->add(retained);
-    Room room("source", glm::vec3(0.0f), nullptr, nullptr, nullptr);
+    Room room("source", glm::vec3(0.0f), nullptr, nullptr);
     retained->setRoom(&room);
     trigger->addTenant(retained);
     TestGameModule::setAreaRuntimePath(*retained, area->pathfinder());
 
-    retained->beginCombatAttack(outgoing, FeatType::Invalid);
+    retained->beginCombatAttack(*outgoing, FeatType::Invalid);
     retained->setAttemptedAttackTarget(outgoing->id());
     retained->setLastHostileActor(outgoing->id());
     retained->setObjectSeen(outgoing, true);
     retained->setObjectHeard(outgoing, true);
-    retained->setBlockingDoor(outgoing->id());
     retained->startStuntMode();
 
     int executions = 0;
     auto action = game.newAction<CountingAction>(executions);
-    auto delayed = game.newAction<CountingAction>(executions);
     retained->addAction(action);
-    retained->delayAction(delayed, 30.0f);
 
     retained->setCurrentHitPoints(19);
     retained->setLocalBoolean(3, true);
@@ -1160,8 +1266,11 @@ TEST(AreaRuntimeRetirement, canonical_boundary_retires_every_area_owned_attachme
     retained->setAppearance(42);
     auto carried = game.newOwnedItem();
     retained->addItem(carried);
-    auto durableEffect = std::make_shared<Effect>(EffectType::Invalid);
-    retained->applyEffect(durableEffect, DurationType::Permanent);
+    auto durableEffect = std::make_shared<SpellImmunityEffect>(SpellType::All);
+    EffectInstance durable;
+    durable.effect = durableEffect;
+    durable.setDurationType(DurationType::Permanent);
+    retained->applyEffect(std::move(durable));
     retained->applyEffect(
         std::make_shared<ModifyAttacksEffect>(1), DurationType::Permanent);
     retained->applyEffect(
@@ -1175,12 +1284,13 @@ TEST(AreaRuntimeRetirement, canonical_boundary_retires_every_area_owned_attachme
     retained->applyEffect(beamEffect, DurationType::Permanent);
 
     EffectInstance areaBoundEffect;
-    areaBoundEffect.effect = std::make_shared<Effect>(EffectType::Invalid);
+    areaBoundEffect.effect = std::make_shared<SpellImmunityEffect>(SpellType::All);
     areaBoundEffect.id = game.allocateEffectId();
-    areaBoundEffect.subType = static_cast<uint16_t>(DurationType::Permanent);
+    areaBoundEffect.setDurationType(DurationType::Permanent);
     areaBoundEffect.creatorId = outgoing->id();
     areaBoundEffect.objectParameters[0] = outgoing->id();
     ASSERT_TRUE(game.bindEffectCreator(areaBoundEffect));
+    const auto areaBoundId = areaBoundEffect.id;
     ASSERT_TRUE(retained->restoreEffect(std::move(areaBoundEffect)));
 
     ASSERT_EQ(&room, retained->room());
@@ -1190,7 +1300,6 @@ TEST(AreaRuntimeRetirement, canonical_boundary_retires_every_area_owned_attachme
     ASSERT_TRUE(retained->getAttackTarget());
     ASSERT_EQ(1u, TestGameModule::seenObjectCount(*retained));
     ASSERT_EQ(1u, TestGameModule::heardObjectCount(*retained));
-    ASSERT_EQ(1u, TestGameModule::delayedActionCount(*retained));
     EXPECT_CALL(sceneGraph, removeRoot(A<scene::ModelSceneNode &>()))
         .WillOnce(Invoke([expected = sceneNode.get()](scene::ModelSceneNode &node) {
             EXPECT_EQ(expected, &node);
@@ -1210,10 +1319,8 @@ TEST(AreaRuntimeRetirement, canonical_boundary_retires_every_area_owned_attachme
     EXPECT_EQ(script::kObjectInvalid, retained->getLastHostileActor());
     EXPECT_EQ(0u, TestGameModule::seenObjectCount(*retained));
     EXPECT_EQ(0u, TestGameModule::heardObjectCount(*retained));
-    EXPECT_EQ(script::kObjectInvalid, retained->blockingDoorId());
     EXPECT_TRUE(retained->actions().empty());
     EXPECT_TRUE(action->isCancelled());
-    EXPECT_EQ(0u, TestGameModule::delayedActionCount(*retained));
     EXPECT_FALSE(retained->isStuntMode());
 
     EXPECT_EQ(19, retained->currentHitPoints());
@@ -1222,16 +1329,19 @@ TEST(AreaRuntimeRetirement, canonical_boundary_retires_every_area_owned_attachme
     EXPECT_EQ(42, retained->appearance());
     ASSERT_EQ(1u, retained->items().size());
     EXPECT_EQ(carried, retained->items().front());
-    ASSERT_EQ(5u, retained->effects().size());
+    // The beam carries its visual; effects are kept in save-type order.
+    ASSERT_EQ(6u, retained->effects().size());
     EXPECT_EQ(durableEffect, retained->effects().front().effect);
     EXPECT_EQ(1, retained->modifiedAttacks());
     EXPECT_TRUE(retained->hasAssuredHit());
-    EXPECT_FALSE(retained->effects().back().boundCreator());
-    EXPECT_EQ(kSavedEffectInvalidObjectId, retained->effects().back().creatorId);
-    EXPECT_FALSE(retained->effects().back().boundObjectParameter(0));
-    EXPECT_EQ(
-        kSavedEffectInvalidObjectId,
-        retained->effects().back().objectParameters[0]);
+    auto areaBound = std::find_if(
+        retained->effects().begin(), retained->effects().end(),
+        [&](const EffectInstance &effect) { return effect.id == areaBoundId; });
+    ASSERT_NE(retained->effects().end(), areaBound);
+    EXPECT_FALSE(areaBound->boundCreator());
+    EXPECT_EQ(kSavedEffectInvalidObjectId, areaBound->creatorId);
+    EXPECT_FALSE(areaBound->boundObjectParameter(0));
+    EXPECT_EQ(kSavedEffectInvalidObjectId, areaBound->objectParameters[0]);
     EXPECT_EQ(retained, game.party().rosterCreature({RosterKind::Npc, 0}));
 
     const auto &creatures = area->getObjectsByType(ObjectType::Creature);
@@ -1366,6 +1476,9 @@ TEST(RuntimeObjectIntegrity, failed_graph_replacement_preserves_old_graph_and_cu
     EXPECT_CALL(engine.resourceModule().twoDas(), get("baseitems"))
         .Times(AnyNumber())
         .WillRepeatedly(Return(runtimeBaseItems()));
+    // The record's appearance names the creature's default movement rate.
+    ON_CALL(engine.resourceModule().twoDas(), get("appearance"))
+        .WillByDefault(Return(std::shared_ptr<resource::TwoDA>(resource::TwoDA::Builder().columns({"moverate"}).row({""}).build())));
     EXPECT_CALL(engine.resourceModule().textures(), get(_, _)).Times(AnyNumber());
     StubConsole console;
     Game game(resource::GameID::KotOR, "", engine.options(), engine.services(), console);
@@ -1491,7 +1604,7 @@ TEST(RuntimeObjectIntegrity, staged_template_container_coalesces_item_records) {
     EXPECT_EQ(registrySize + 1, TestGameModule::objectRegistrySize(game));
 }
 
-TEST(RuntimeObjectIntegrity, staged_creature_and_detached_inventory_coalesce) {
+TEST(RuntimeObjectIntegrity, staged_creature_and_detached_inventory_keep_their_stacks) {
     TestEngine engine;
     engine.init();
     EXPECT_CALL(engine.resourceModule().twoDas(), get("baseitems"))
@@ -1520,8 +1633,9 @@ TEST(RuntimeObjectIntegrity, staged_creature_and_detached_inventory_coalesce) {
         *record,
         SerializedIdentityContext::detachedRecord("availnpc0.utc"));
 
-    ASSERT_EQ(1u, creature->items().size());
-    EXPECT_EQ(5, creature->items().front()->stackSize());
+    ASSERT_EQ(2u, creature->items().size());
+    EXPECT_EQ(2, creature->items().front()->stackSize());
+    EXPECT_EQ(3, creature->items().back()->stackSize());
     ASSERT_TRUE(creature->items().front()->saveRecordProvenance());
     EXPECT_FALSE(creature->items().front()->serializedObjectIdentity());
 }
@@ -1586,7 +1700,7 @@ TEST(RuntimeObjectIntegrity, staged_stack_coalescing_obeys_retail_maximum) {
     EXPECT_EQ(1, several->items()[3]->stackSize());
 }
 
-TEST(RuntimeObjectIntegrity, staged_authoritative_item_identities_remain_distinct) {
+TEST(RuntimeObjectIntegrity, staged_identical_saved_items_join_the_first_identity) {
     TestEngine engine;
     engine.init();
     EXPECT_CALL(engine.resourceModule().twoDas(), get("baseitems"))
@@ -1611,10 +1725,12 @@ TEST(RuntimeObjectIntegrity, staged_authoritative_item_identities_remain_distinc
     placeable->deserialize(
         *record, SerializedIdentityContext::moduleGraph("saved_inventory"));
 
-    ASSERT_EQ(2u, placeable->items().size());
+    // The second item joins the first item's stack, and its saved identity
+    // names nothing.
+    ASSERT_EQ(1u, placeable->items().size());
     EXPECT_EQ(placeable->items()[0], game.getObjectBySavedId(870));
-    EXPECT_EQ(placeable->items()[1], game.getObjectBySavedId(871));
-    EXPECT_NE(placeable->items()[0], placeable->items()[1]);
+    EXPECT_EQ(2, placeable->items()[0]->stackSize());
+    EXPECT_FALSE(game.getObjectBySavedId(871));
 
     auto detached = game.newPlaceable();
     auto detachedRecord = resource::Gff::Builder()
@@ -1629,13 +1745,11 @@ TEST(RuntimeObjectIntegrity, staged_authoritative_item_identities_remain_distinc
 
     detached->deserialize(*detachedRecord, detachedContext);
 
-    ASSERT_EQ(2u, detached->items().size());
+    ASSERT_EQ(1u, detached->items().size());
     EXPECT_EQ(
         detached->items()[0]->serializedObjectIdentity(),
         std::optional<SerializedObjectIdentity>({detachedContext, 880}));
-    EXPECT_EQ(
-        detached->items()[1]->serializedObjectIdentity(),
-        std::optional<SerializedObjectIdentity>({detachedContext, 881}));
+    EXPECT_EQ(2, detached->items()[0]->stackSize());
     EXPECT_FALSE(game.getObjectBySavedId(880));
     EXPECT_FALSE(game.getObjectBySavedId(881));
 }
@@ -1696,6 +1810,8 @@ TEST(RuntimeObjectIntegrity, area_destruction_ends_registry_and_saved_visibility
     StubConsole console;
     Game game(resource::GameID::KotOR, "", engine.options(), engine.services(), console);
     auto area = game.newArea();
+    // A creature destroyed in the area signals its exit through the module.
+    TestGameModule::setActiveModuleArea(game, area);
     auto saved = resource::Gff::Builder()
                      .field(resource::Gff::Field::newDword("ObjectId", 830))
                      .build();
@@ -1794,8 +1910,9 @@ TEST(RuntimeObjectLiveness, moved_action_target_still_tracks_exact_liveness) {
     StubConsole console;
     Game game(resource::GameID::KotOR, "", engine.options(), engine.services(), console);
     auto target = game.newCreature();
-    auto action = game.newAction<CastFakeSpellAtObjectAction>(
-        SpellType::AffectMind, target, ProjectilePathType::Default);
+    auto action = game.newAction<CastSpellAtObjectAction>(
+        std::make_shared<Spell>(), target, /*item=*/std::nullopt, false, ProjectilePathType::Default,
+        false, std::nullopt, std::nullopt, std::nullopt, std::nullopt, /*fake=*/true);
 
     ASSERT_TRUE(action->runtimeDependenciesLive());
     game.destroyRuntimeObjectGraph(target);
@@ -1829,6 +1946,8 @@ TEST(RuntimeObjectLiveness, published_runtime_id_is_not_reused_within_session) {
     engine.init();
     StubConsole console;
     Game game(resource::GameID::KotOR, "", engine.options(), engine.services(), console);
+    // Combat and hostility are recorded in the active module.
+    TestGameModule::setActiveModuleArea(game, game.newArea());
     auto observer = game.newCreature();
     auto hostile = game.newCreature();
     const uint32_t hostileId = hostile->id();
@@ -1859,6 +1978,8 @@ TEST(RuntimeObjectLiveness, last_damager_query_uses_exact_live_runtime_binding) 
     engine.init();
     StubConsole console;
     Game game(resource::GameID::KotOR, "", engine.options(), engine.services(), console);
+    // Damage records its hostile actor in the active module.
+    TestGameModule::setActiveModuleArea(game, game.newArea());
     auto victim = game.newCreature();
     auto damager = game.newCreature();
     auto unrelated = game.newCreature();
@@ -2253,6 +2374,8 @@ TEST(RuntimeObjectOwnership, git_shaped_world_item_releases_every_area_edge) {
     EXPECT_CALL(engine.resourceModule().twoDas(), get("baseitems"))
         .Times(AnyNumber())
         .WillRepeatedly(Return(runtimeBaseItems()));
+    // Triggers load their trap data where present.
+    EXPECT_CALL(engine.resourceModule().twoDas(), get("traps")).Times(AnyNumber());
     StubConsole console;
     Game game(resource::GameID::KotOR, "", engine.options(), engine.services(), console);
     auto area = game.newArea();
@@ -2269,11 +2392,11 @@ TEST(RuntimeObjectOwnership, git_shaped_world_item_releases_every_area_edge) {
     auto root = std::make_shared<graphics::ModelNode>(
         0, "world_item", glm::vec3(0.0f),
         glm::quat(1.0f, 0.0f, 0.0f, 0.0f), true, nullptr);
-    auto model = std::make_unique<graphics::Model>(
+    auto model = std::make_shared<graphics::Model>(
         "world_item", 0, root,
         std::vector<std::shared_ptr<graphics::Animation>>(), "", 1.0f);
     auto sceneNode = std::make_shared<scene::ModelSceneNode>(
-        *model, scene::ModelUsage::Placeable, sceneGraph,
+        model, scene::ModelUsage::Placeable, sceneGraph,
         engine.graphicsModule().services(),
         engine.audioModule().services(),
         engine.resourceModule().services());
@@ -2286,7 +2409,7 @@ TEST(RuntimeObjectOwnership, git_shaped_world_item_releases_every_area_edge) {
             EXPECT_EQ(sceneNode.get(), &removed);
         });
     area->add(item);
-    Room room("world_room", glm::vec3(0.0f), nullptr, nullptr, nullptr);
+    Room room("world_room", glm::vec3(0.0f), nullptr, nullptr);
     item->setRoom(&room);
     trigger->addTenant(item);
     auto receiver = game.newCreature();
@@ -2327,12 +2450,12 @@ TEST(RuntimeObjectOwnership, ownerless_nonresident_item_is_not_transferable) {
     EXPECT_FALSE(transferItemTo(game, item, *receiver));
 
     EXPECT_TRUE(receiver->items().empty());
-    EXPECT_EQ(0u, item->owner());
+    EXPECT_FALSE(item->isHeld());
     EXPECT_TRUE(item->isRuntimeLive());
     EXPECT_EQ(item, game.getObjectById(item->id()));
 }
 
-TEST(RuntimeObjectOwnership, equip_action_releases_area_item_before_equipping) {
+TEST(RuntimeObjectOwnership, equip_action_refuses_area_item_and_keeps_its_area_edges) {
     TestEngine engine;
     engine.init();
     NiceMock<scene::MockSceneGraph> sceneGraph;
@@ -2340,11 +2463,15 @@ TEST(RuntimeObjectOwnership, equip_action_releases_area_item_before_equipping) {
     EXPECT_CALL(engine.resourceModule().twoDas(), get("baseitems"))
         .Times(AnyNumber())
         .WillRepeatedly(Return(runtimeBaseItems()));
+    // Triggers load their trap data where present.
+    EXPECT_CALL(engine.resourceModule().twoDas(), get("traps")).Times(AnyNumber());
     StubConsole console;
     Game game(resource::GameID::KotOR, "", engine.options(), engine.services(), console);
     auto area = game.newArea();
     TestGameModule::setActiveModuleArea(game, area);
     auto actor = game.newCreature();
+    // Not a player character: no minimum equip level applies.
+    actor->setPC(false);
     area->add(actor);
     auto trigger = game.newTrigger();
     trigger->deserialize(
@@ -2364,49 +2491,46 @@ TEST(RuntimeObjectOwnership, equip_action_releases_area_item_before_equipping) {
     auto root = std::make_shared<graphics::ModelNode>(
         0, "world_equip", glm::vec3(0.0f),
         glm::quat(1.0f, 0.0f, 0.0f, 0.0f), true, nullptr);
-    auto model = std::make_unique<graphics::Model>(
+    auto model = std::make_shared<graphics::Model>(
         "world_equip", 0, root,
         std::vector<std::shared_ptr<graphics::Animation>>(), "", 1.0f);
     auto sceneNode = std::make_shared<scene::ModelSceneNode>(
-        *model, scene::ModelUsage::Placeable, sceneGraph,
+        model, scene::ModelUsage::Placeable, sceneGraph,
         engine.graphicsModule().services(),
         engine.audioModule().services(),
         engine.resourceModule().services());
     TestGameModule::setAreaRuntimeSceneNode(*item, sceneNode);
     EXPECT_CALL(sceneGraph, addRoot(sceneNode)).Times(1);
-    EXPECT_CALL(sceneGraph, removeRoot(A<scene::ModelSceneNode &>()))
-        .WillOnce([&sceneNode](scene::ModelSceneNode &removed) {
-            EXPECT_EQ(sceneNode.get(), &removed);
-        });
+    EXPECT_CALL(sceneGraph, removeRoot(A<scene::ModelSceneNode &>())).Times(0);
     area->add(item);
-    Room room("world_room", glm::vec3(0.0f), nullptr, nullptr, nullptr);
+    Room room("world_room", glm::vec3(0.0f), nullptr, nullptr);
     item->setRoom(&room);
     trigger->addTenant(item);
     auto action = game.newAction<EquipItemAction>(
         item, InventorySlots::body, true);
 
+    // Equipping takes an item its possessor holds; one lying in the area is
+    // refused and keeps every area edge.
     action->execute(action, *actor, 0.0f);
 
-    EXPECT_EQ(item, actor->getEquippedItem(InventorySlots::body));
-    EXPECT_EQ(actor->id(), item->owner());
-    EXPECT_TRUE(item->isEquipped());
-    EXPECT_EQ(nullptr, item->room());
-    EXPECT_FALSE(trigger->isTenant(item));
-    EXPECT_EQ(
+    EXPECT_FALSE(actor->getEquippedItem(InventorySlots::body));
+    EXPECT_FALSE(item->isHeld());
+    EXPECT_FALSE(item->isEquipped());
+    EXPECT_EQ(&room, item->room());
+    EXPECT_TRUE(trigger->isTenant(item));
+    EXPECT_NE(
         area->objects().end(),
         std::find(area->objects().begin(), area->objects().end(), item));
-    EXPECT_TRUE(area->getObjectsByType(ObjectType::Item).empty());
-    EXPECT_FALSE(area->getObjectByTag("world_equip"));
+    EXPECT_EQ(item, area->getObjectByTag("world_equip"));
     EXPECT_TRUE(item->isRuntimeLive());
     EXPECT_EQ(runtimeId, item->id());
     EXPECT_EQ(incarnation, item->runtimeIncarnation());
     EXPECT_EQ(item, game.getObjectById(runtimeId));
-    EXPECT_TRUE(actor->hasEffectiveFeat(FeatType::Toughness));
-    ASSERT_EQ(1u, actor->effects().size());
-    EXPECT_EQ(item, actor->effects().front().boundCreator());
+    EXPECT_FALSE(actor->hasEffectiveFeat(FeatType::Toughness));
+    EXPECT_TRUE(actor->effects().empty());
 }
 
-TEST(RuntimeObjectOwnership, equip_action_replaces_slot_with_area_item) {
+TEST(RuntimeObjectOwnership, equip_action_refuses_area_item_for_an_occupied_slot) {
     TestEngine engine;
     engine.init();
     NiceMock<scene::MockSceneGraph> sceneGraph;
@@ -2419,6 +2543,8 @@ TEST(RuntimeObjectOwnership, equip_action_replaces_slot_with_area_item) {
     auto area = game.newArea();
     TestGameModule::setActiveModuleArea(game, area);
     auto actor = game.newCreature();
+    // Not a player character: no minimum equip level applies.
+    actor->setPC(false);
     area->add(actor);
     auto displaced = game.newItem();
     displaced->deserialize(
@@ -2433,20 +2559,19 @@ TEST(RuntimeObjectOwnership, equip_action_replaces_slot_with_area_item) {
     auto action = game.newAction<EquipItemAction>(
         incoming, InventorySlots::body, true);
 
+    // An item lying in the area is refused; the slot keeps what it holds.
     action->execute(action, *actor, 0.0f);
 
-    EXPECT_EQ(incoming, actor->getEquippedItem(InventorySlots::body));
-    EXPECT_EQ(actor->id(), incoming->owner());
-    EXPECT_TRUE(incoming->isEquipped());
-    EXPECT_EQ(
+    EXPECT_EQ(displaced, actor->getEquippedItem(InventorySlots::body));
+    EXPECT_EQ(actor->id(), displaced->owner());
+    EXPECT_TRUE(displaced->isEquipped());
+    EXPECT_TRUE(actor->items().empty());
+    EXPECT_FALSE(incoming->isHeld());
+    EXPECT_FALSE(incoming->isEquipped());
+    EXPECT_NE(
         area->objects().end(),
         std::find(area->objects().begin(), area->objects().end(), incoming));
-    EXPECT_TRUE(area->getObjectsByType(ObjectType::Item).empty());
-    ASSERT_EQ(1u, actor->items().size());
-    EXPECT_EQ(displaced, actor->items().front());
-    EXPECT_EQ(actor->id(), displaced->owner());
-    EXPECT_FALSE(displaced->isEquipped());
-    EXPECT_TRUE(displaced->isRuntimeLive());
+    EXPECT_TRUE(incoming->isRuntimeLive());
 }
 
 TEST(RuntimeObjectOwnership, rejected_area_item_equip_preserves_area_ownership) {
@@ -2462,6 +2587,8 @@ TEST(RuntimeObjectOwnership, rejected_area_item_equip_preserves_area_ownership) 
     auto area = game.newArea();
     TestGameModule::setActiveModuleArea(game, area);
     auto actor = game.newCreature();
+    // Not a player character: no minimum equip level applies.
+    actor->setPC(false);
     area->add(actor);
     auto item = game.newItem();
     item->deserialize(
@@ -2474,7 +2601,7 @@ TEST(RuntimeObjectOwnership, rejected_area_item_equip_preserves_area_ownership) 
     action->execute(action, *actor, 0.0f);
 
     EXPECT_FALSE(actor->getEquippedItem(InventorySlots::rightWeapon));
-    EXPECT_EQ(0u, item->owner());
+    EXPECT_FALSE(item->isHeld());
     EXPECT_FALSE(item->isEquipped());
     EXPECT_NE(
         area->objects().end(),
@@ -2497,6 +2624,8 @@ TEST(RuntimeObjectOwnership, equip_action_rejects_ownerless_nonresident_item) {
     auto area = game.newArea();
     TestGameModule::setActiveModuleArea(game, area);
     auto actor = game.newCreature();
+    // Not a player character: no minimum equip level applies.
+    actor->setPC(false);
     auto item = game.newItem();
     item->deserialize(
         *runtimeItem("unowned_equip"),
@@ -2507,7 +2636,7 @@ TEST(RuntimeObjectOwnership, equip_action_rejects_ownerless_nonresident_item) {
     action->execute(action, *actor, 0.0f);
 
     EXPECT_FALSE(actor->getEquippedItem(InventorySlots::body));
-    EXPECT_EQ(0u, item->owner());
+    EXPECT_FALSE(item->isHeld());
     EXPECT_FALSE(item->isEquipped());
     EXPECT_TRUE(item->isRuntimeLive());
     EXPECT_EQ(item, game.getObjectById(item->id()));
@@ -2537,7 +2666,7 @@ TEST(RuntimeObjectOwnership, direct_nested_ownership_rejects_area_item) {
 
     EXPECT_FALSE(actor->getEquippedItem(InventorySlots::body));
     EXPECT_TRUE(actor->items().empty());
-    EXPECT_EQ(0u, item->owner());
+    EXPECT_FALSE(item->isHeld());
     EXPECT_FALSE(item->isEquipped());
     EXPECT_NE(
         area->objects().end(),
@@ -2546,7 +2675,7 @@ TEST(RuntimeObjectOwnership, direct_nested_ownership_rejects_area_item) {
     EXPECT_EQ(item, area->getObjectsByType(ObjectType::Item).front());
 }
 
-TEST(RuntimeObjectOwnership, equip_action_moves_equipped_item_between_creatures) {
+TEST(RuntimeObjectOwnership, equip_action_refuses_another_creatures_equipped_item) {
     TestEngine engine;
     engine.init();
     EXPECT_CALL(engine.resourceModule().twoDas(), get("baseitems"))
@@ -2556,6 +2685,8 @@ TEST(RuntimeObjectOwnership, equip_action_moves_equipped_item_between_creatures)
     Game game(resource::GameID::KotOR, "", engine.options(), engine.services(), console);
     auto source = game.newCreature();
     auto receiver = game.newCreature();
+    // Not a player character: no minimum equip level applies.
+    receiver->setPC(false);
     auto item = game.newItem();
     item->deserialize(
         *runtimeItem("action_transfer"),
@@ -2564,11 +2695,13 @@ TEST(RuntimeObjectOwnership, equip_action_moves_equipped_item_between_creatures)
     auto action = game.newAction<EquipItemAction>(
         item, InventorySlots::body, true);
 
+    // Neither creature is in the party, so the receiver cannot take what
+    // the other wears.
     action->execute(action, *receiver, 0.0f);
 
-    EXPECT_FALSE(source->getEquippedItem(InventorySlots::body));
-    EXPECT_EQ(item, receiver->getEquippedItem(InventorySlots::body));
-    EXPECT_EQ(receiver->id(), item->owner());
+    EXPECT_EQ(item, source->getEquippedItem(InventorySlots::body));
+    EXPECT_FALSE(receiver->getEquippedItem(InventorySlots::body));
+    EXPECT_EQ(source->id(), item->owner());
     EXPECT_TRUE(item->isEquipped());
 }
 
@@ -2606,6 +2739,12 @@ TEST(RuntimeObjectOwnership, rejected_replacement_preserves_original_graph) {
 TEST(EquipmentCombatEffects, effective_stats_follow_exact_equipment_ownership) {
     TestEngine engine;
     engine.init();
+    // Effective abilities include the racial adjustments.
+    ON_CALL(engine.resourceModule().twoDas(), get("racialtypes"))
+        .WillByDefault(Return(std::shared_ptr<resource::TwoDA>(resource::TwoDA::Builder()
+                                                                   .columns({"stradjust", "dexadjust", "conadjust", "intadjust", "wisadjust", "chaadjust"})
+                                                                   .row({"0", "0", "0", "0", "0", "0"})
+                                                                   .build())));
     EXPECT_CALL(engine.resourceModule().twoDas(), get("baseitems"))
         .Times(AnyNumber())
         .WillRepeatedly(Return(runtimeBaseItems()));
@@ -2624,9 +2763,8 @@ TEST(EquipmentCombatEffects, effective_stats_follow_exact_equipment_ownership) {
              runtimeItemProperty(
                  ItemProperty::BonusFeat,
                  static_cast<uint16_t>(FeatType::Toughness)),
-             runtimeItemProperty(
-                 ItemProperty::Immunity,
-                 static_cast<uint16_t>(ImmunityType::Stun)),
+             // Immunity subtypes are iprp_immunity rows; row 7 grants paralysis immunity.
+             runtimeItemProperty(ItemProperty::Immunity, 7),
              runtimeItemProperty(ItemProperty::TrueSeeing),
              runtimeItemProperty(ItemProperty::DamageResistance),
              runtimeItemProperty(ItemProperty::DamageReduction)}),
@@ -2667,6 +2805,36 @@ TEST(EquipmentCombatEffects, effective_stats_follow_exact_equipment_ownership) {
     ASSERT_EQ(1u, receiver->items().size());
     EXPECT_EQ(item, receiver->items().front());
     EXPECT_FALSE(item->isEquipped());
+}
+
+TEST(EquipmentCombatEffects, improved_force_resistance_follows_equipped_ownership) {
+    TestEngine engine;
+    engine.init();
+    EXPECT_CALL(engine.resourceModule().twoDas(), get("baseitems"))
+        .Times(AnyNumber())
+        .WillRepeatedly(Return(runtimeBaseItems()));
+    configureEquipmentEffectTables(engine);
+    StubConsole console;
+    Game game(resource::GameID::KotOR, "", engine.options(), engine.services(), console);
+    auto owner = game.newCreature();
+    auto item = game.newItem();
+    item->deserialize(
+        *runtimeEquippedItem(
+            "force_resistance_belt",
+            {runtimeItemProperty(ItemProperty::ImprovedForceResistance)}),
+        SerializedIdentityContext::templateResource());
+
+    EXPECT_EQ(0, owner->forceResistance().value());
+    ASSERT_TRUE(owner->equip(InventorySlots::body, item));
+    EXPECT_EQ(4, owner->forceResistance().value());
+    ASSERT_EQ(1u, owner->effects().size());
+    EXPECT_EQ(EffectType::ForceResistanceIncrease, owner->effects().front().type());
+    EXPECT_EQ(item, owner->effects().front().boundCreator());
+
+    auto receiver = game.newCreature();
+    ASSERT_TRUE(owner->moveEquippedItemTo(item, *receiver));
+    EXPECT_EQ(0, owner->forceResistance().value());
+    EXPECT_TRUE(owner->effects().empty());
 }
 
 TEST(EquipmentCombatEffects, replacement_rebinds_to_the_exact_item_incarnation) {
@@ -2849,7 +3017,7 @@ TEST(RuntimeObjectOwnership, displaced_equipment_merges_and_is_finalized) {
     EXPECT_EQ(2, retained->stackSize());
     EXPECT_FALSE(displaced->isRuntimeLive());
     EXPECT_FALSE(game.getObjectById(displaced->id()));
-    EXPECT_EQ(0u, displaced->owner());
+    EXPECT_FALSE(displaced->isHeld());
 }
 
 TEST(RuntimeObjectOwnership, repeated_equip_and_unequip_preserves_one_owner_edge) {
@@ -2953,7 +3121,8 @@ TEST(RuntimeObjectPresentation, preview_objects_never_enter_gameplay_registry) {
     StubConsole console;
     Game game(resource::GameID::KotOR, "", engine.options(), engine.services(), console);
     auto gameplayItem = game.newItem();
-    gameplayItem->setOwner(77);
+    auto holder = game.newItem();
+    gameplayItem->setOwner(*holder);
     const size_t registrySize = TestGameModule::objectRegistrySize(game);
     for (int i = 0; i < 5; ++i) {
         auto preview = game.newPresentationCreature("preview");
@@ -2967,7 +3136,7 @@ TEST(RuntimeObjectPresentation, preview_objects_never_enter_gameplay_registry) {
         EXPECT_FALSE(game.getObjectById(previewItem->id()));
     }
     EXPECT_EQ(registrySize, TestGameModule::objectRegistrySize(game));
-    EXPECT_EQ(77u, gameplayItem->owner());
+    EXPECT_EQ(holder->id(), gameplayItem->owner());
 }
 
 TEST(AreaRuntimeRetirement, candidate_cleanup_handles_partial_party_placement_idempotently) {
@@ -2975,14 +3144,16 @@ TEST(AreaRuntimeRetirement, candidate_cleanup_handles_partial_party_placement_id
     engine.init();
     NiceMock<scene::MockSceneGraph> sceneGraph;
     configureRuntimeMocks(engine, sceneGraph);
-    Room room("partial", glm::vec3(0.0f), nullptr, nullptr, nullptr);
-    ON_CALL(sceneGraph, testElevation(_, _))
-        .WillByDefault(Invoke([&room](
-                                  const glm::vec3 &position,
-                                  scene::Collision &collision) {
-            collision.intersection = position;
-            collision.user = &room;
-            return true;
+    Room room("partial", glm::vec3(0.0f), nullptr, nullptr);
+    std::shared_ptr<graphics::Walkmesh> roomNodeWalkmesh {std::make_shared<graphics::Walkmesh>()};
+    auto roomNode = std::make_shared<scene::WalkmeshSceneNode>(
+        roomNodeWalkmesh, sceneGraph, engine.services().graphics, engine.services().audio, engine.services().resource);
+    roomNode->setUser(room);
+    ON_CALL(sceneGraph, findRoomWalkmesh(_))
+        .WillByDefault(Return(roomNode));
+    ON_CALL(sceneGraph, findRoomFace(_, _, _))
+        .WillByDefault(Invoke([](const scene::WalkmeshSceneNode &, const glm::vec3 &position, scene::RoomFaceProbe) {
+            return std::optional<scene::RoomFace>(scene::RoomFace {0, position.z, glm::vec3(0.0f, 0.0f, 1.0f)});
         }));
     StubConsole console;
     Game game(resource::GameID::TSL, "", engine.options(), engine.services(), console);
@@ -3137,6 +3308,7 @@ TEST(PartyTransferSpawn, session_replacement_does_not_leak_the_old_party) {
 
         harness.area = harness.game->newArea();
         harness.area->loadParty(glm::vec3(0.0f), 0.0f, false);
+        harness.area->runSpawnScripts();
 
         EXPECT_EQ(2, spawnRuns("npc_spawn"));
         EXPECT_TRUE(companion->spawnScriptFired());
@@ -3163,6 +3335,11 @@ struct NavigationHarness {
         area = game->newArea();
         TestGameModule::setActiveModuleArea(*game, area);
         pc = game->newCreature();
+        // Upstream: a party member at 0 vitality is down and cannot act; an
+        // NPC record keeps the base hit points it is given.
+        pc->setPC(false);
+        pc->setMaxHitPoints(10);
+        pc->setCurrentHitPoints(10);
         game->party().addMember(kNpcPlayer, pc);
         game->party().setPlayer(pc);
         area->add(pc);
@@ -3184,18 +3361,19 @@ TEST(CreatureNavigation, clearing_actions_releases_the_path_slot) {
     EXPECT_FALSE(pf.paths[slot].active);
 }
 
+// Upstream's rule (Creature::navigateTo): a plan that fails is reported at
+// once (ours waited for 30 failures), and each new walk starts unfailed.
 TEST(CreatureNavigation, repeated_path_failures_are_reported_and_reset_for_a_new_destination) {
     NavigationHarness harness;
     // The test area has no walkmesh, so no path can be planned.
     const glm::vec3 unreachable(50.0f, 0.0f, 0.0f);
-    for (int i = 0; i < 29; ++i) {
-        EXPECT_FALSE(harness.pc->navigateTo(unreachable, true, 2.0f, 1.0f / 60.0f));
-    }
-    EXPECT_FALSE(harness.pc->navigationFailed());
+    EXPECT_FALSE(harness.pc->navigateTo(unreachable, true, 2.0f, 1.0f / 60.0f));
+    EXPECT_TRUE(harness.pc->navigationFailed());
     EXPECT_FALSE(harness.pc->navigateTo(unreachable, true, 2.0f, 1.0f / 60.0f));
     EXPECT_TRUE(harness.pc->navigationFailed());
 
-    EXPECT_FALSE(harness.pc->navigateTo(glm::vec3(-50.0f, 0.0f, 0.0f), true, 2.0f, 1.0f / 60.0f));
+    // A walk to where the creature already stands needs no plan.
+    EXPECT_TRUE(harness.pc->navigateTo(harness.pc->position(), true, 2.0f, 1.0f / 60.0f));
     EXPECT_FALSE(harness.pc->navigationFailed());
 }
 
@@ -3220,6 +3398,8 @@ TEST(CreatureNavigation, open_container_gives_up_when_the_container_is_unreachab
 // tar_m03ab StrongBox / tar_m03ad tar03_box: a locked container whose OnUsed
 // answers the click (k_ptar_boxused, k_ptar_puzzlebox). A click uses it: walk
 // up, then OnUsed with the clicker as the user.
+// MERGE-NOTE(next/D): InteractObjectAction is gone upstream; ActionInteractObject queues
+// OpenContainerAction, so these three placeable-use tests now drive that action.
 TEST(CreatureNavigation, a_locked_container_with_onused_is_used) {
     NavigationHarness harness;
     harness.game->initLocalServices(); // OnUsed runs through the game's script runner
@@ -3228,10 +3408,11 @@ TEST(CreatureNavigation, a_locked_container_with_onused_is_used) {
     box->setHasInventory(true);
     box->setLocked(true);
     box->setOnUsed("k_box_used");
+    box->setUsable(true); // as the box templates are (Useable)
     box->setPosition(harness.pc->position());
     harness.area->add(box);
     ASSERT_EQ(Placeable::ClickAction::Use, box->clickAction());
-    auto action = harness.game->newAction<InteractObjectAction>(box);
+    auto action = harness.game->newAction<OpenContainerAction>(box);
     harness.pc->addAction(action);
 
     for (int i = 0; i < 10 && !action->isCompleted(); ++i) {
@@ -3239,7 +3420,40 @@ TEST(CreatureNavigation, a_locked_container_with_onused_is_used) {
     }
 
     EXPECT_TRUE(action->isCompleted());
+    // OnUsed is a queued event (upstream), delivered with the module's due events.
+    harness.game->module()->dispatchDueSavedEvents();
     EXPECT_EQ(1, spawnRuns("k_box_used"));
+}
+
+// tar_m02af workbench: a conversation (k_ptar_workbench) and an OnUsed. A
+// click uses it, so OnUsed runs with the clicker as the user and picks the
+// talk; only a placeable without OnUsed starts its own conversation.
+TEST(CreatureNavigation, clicking_a_placeable_with_onused_and_a_conversation_uses_it) {
+    NavigationHarness harness;
+    auto bench = harness.game->newPlaceable();
+    bench->setConversation("k_bench_talk");
+    bench->setOnUsed("k_bench_used");
+    bench->setPosition(glm::vec3(1.0f, 0.0f, 0.0f));
+    harness.area->add(bench);
+    auto talker = harness.game->newPlaceable();
+    talker->setConversation("k_talker");
+    talker->setPosition(glm::vec3(-1.0f, 0.0f, 0.0f));
+    harness.area->add(talker);
+    auto module = harness.game->module();
+    ASSERT_TRUE(module);
+
+    module->clickObject(bench); // selects
+    ASSERT_TRUE(module->clickObject(bench));
+    ASSERT_FALSE(harness.pc->actions().empty());
+    EXPECT_EQ(ActionType::OpenContainer, harness.pc->actions().back()->type());
+
+    harness.pc->clearAllActions();
+    module->clickObject(talker);
+    ASSERT_TRUE(module->clickObject(talker));
+    ASSERT_FALSE(harness.pc->actions().empty());
+    // sync-1108: upstream (#406) uses every clicked placeable; the Used event
+    // starts the conversation of one with no OnUsed.
+    EXPECT_EQ(ActionType::OpenContainer, harness.pc->actions().back()->type());
 }
 
 TEST(CreatureNavigation, using_an_unreachable_placeable_gives_up) {
@@ -3249,7 +3463,7 @@ TEST(CreatureNavigation, using_an_unreachable_placeable_gives_up) {
     panel->setOnUsed("k_far_used");
     panel->setPosition(glm::vec3(50.0f, 0.0f, 0.0f));
     harness.area->add(panel);
-    auto action = harness.game->newAction<InteractObjectAction>(panel);
+    auto action = harness.game->newAction<OpenContainerAction>(panel);
     harness.pc->addAction(action);
 
     for (int i = 0; i < 60 && !action->isCompleted(); ++i) {
@@ -3262,55 +3476,33 @@ TEST(CreatureNavigation, using_an_unreachable_placeable_gives_up) {
 
 // tar_m09aa wall1-5: the walk stops short of a wall-mounted placeable's
 // origin. Close enough, it is used from where the walk gave up.
-TEST(CreatureNavigation, a_placeable_the_walk_cannot_quite_reach_is_used_from_close_by) {
-    NavigationHarness harness;
-    harness.game->initLocalServices();
-    countSpawnRuns(harness.engine, {"k_wall_used"});
-    auto wall = harness.game->newPlaceable();
-    wall->setOnUsed("k_wall_used");
-    wall->setPosition(glm::vec3(2.5f, 0.0f, 0.0f));
-    harness.area->add(wall);
-    auto action = harness.game->newAction<InteractObjectAction>(wall);
-    harness.pc->addAction(action);
+// T5: retired CreatureNavigation.a_placeable_the_walk_cannot_quite_reach_is_used_from_close_by: the live check at tar_m09aa wall1-5 (eval probe wall_use, 2026-10-29) found every panel used from both sides; the walk stops ~1.7-1.8 m from the origin inside the wall and upstream's approach counts that as reached, so no use-from-close-by rule is needed (owner decision)
 
-    for (int i = 0; i < 60 && !action->isCompleted(); ++i) {
-        harness.pc->update(1.0f / 60.0f);
-    }
+// T4: retired CreatureNavigation.movement_restriction_does_not_outlive_the_action_queue: our queue-empty safety net is gone; upstream lifts the restriction in the actions that set it (attack, cast and feat cancels, Combat round end at combat.cpp 2032)
 
-    EXPECT_TRUE(action->isCompleted());
-    EXPECT_EQ(1, spawnRuns("k_wall_used"));
-}
-
-TEST(CreatureNavigation, movement_restriction_does_not_outlive_the_action_queue) {
-    NavigationHarness harness;
-    harness.pc->setMovementRestricted(true);
-    ASSERT_TRUE(harness.pc->actions().empty());
-
-    harness.pc->update(1.0f / 60.0f);
-
-    EXPECT_FALSE(harness.pc->isMovementRestricted());
-}
-
+// Upstream has no getFortitudeSave: every save is read through getSavingThrow.
 TEST(CreatureSavingThrows, each_save_uses_its_governing_ability) {
     NavigationHarness harness;
     auto &attributes = harness.pc->attributes();
     attributes.setAbilityScore(Ability::Constitution, 10);
     attributes.setAbilityScore(Ability::Dexterity, 16);
     attributes.setAbilityScore(Ability::Wisdom, 6);
-    const int fortitude = harness.pc->getSavingThrow(1);
+    const int fortitude = harness.pc->getSavingThrow(static_cast<SavingThrow>(1));
 
     // Class bases and bonuses are shared; only the ability modifier differs.
-    EXPECT_EQ(fortitude, harness.pc->getFortitudeSave());
-    EXPECT_EQ(harness.pc->getSavingThrow(2) - fortitude,
+    EXPECT_EQ(harness.pc->getSavingThrow(static_cast<SavingThrow>(2)) - fortitude,
               harness.pc->getEffectiveAbilityModifier(Ability::Dexterity) -
                   harness.pc->getEffectiveAbilityModifier(Ability::Constitution));
-    EXPECT_EQ(harness.pc->getSavingThrow(3) - fortitude,
+    EXPECT_EQ(harness.pc->getSavingThrow(static_cast<SavingThrow>(3)) - fortitude,
               harness.pc->getEffectiveAbilityModifier(Ability::Wisdom) -
                   harness.pc->getEffectiveAbilityModifier(Ability::Constitution));
     EXPECT_EQ(harness.pc->getEffectiveAbilityModifier(Ability::Dexterity), 3);
     EXPECT_EQ(harness.pc->getEffectiveAbilityModifier(Ability::Wisdom), -2);
 }
 
+// Upstream reads creaturespeed.2da once into the CreatureSpeeds service, which
+// Creature::setMovementRate looks the row up in (the test services stub it),
+// and the Immobile row takes the creature's move state away.
 TEST(CreatureMovementSpeed, speeds_come_from_creaturespeed_by_movement_rate) {
     NavigationHarness harness;
     resource::TwoDA::Builder builder;
@@ -3321,19 +3513,26 @@ TEST(CreatureMovementSpeed, speeds_come_from_creaturespeed_by_movement_rate) {
     EXPECT_CALL(harness.engine.resourceModule().twoDas(), get("creaturespeed"))
         .WillRepeatedly(Return(speeds));
 
-    harness.pc->setWalkRate(0); // retail saves record the PC with rate 0
-    EXPECT_FLOAT_EQ(harness.pc->runSpeed(), 5.4f);
-    EXPECT_FLOAT_EQ(harness.pc->walkSpeed(), 3.2f);
+    CreatureSpeeds table(harness.engine.resourceModule().twoDas());
+    table.init();
+    EXPECT_FLOAT_EQ(5.4f, table.get(0).runRate); // retail saves record the PC with rate 0
+    EXPECT_FLOAT_EQ(3.2f, table.get(0).walkRate);
+    EXPECT_FLOAT_EQ(0.0f, table.get(1).runRate);
+    EXPECT_EQ(1, table.find("nomove"));
 
+    ASSERT_FALSE(harness.pc->isMovementRestricted());
     harness.pc->setWalkRate(1); // Immobile
-    EXPECT_FLOAT_EQ(harness.pc->runSpeed(), 0.0f);
+    EXPECT_TRUE(harness.pc->isMovementRestricted());
 }
 
+// MERGE-NOTE(testaudit): upstream gives ActionRandomWalk a save form (SavedActionType::RandomWalk),
+// so it is saved rather than skipped; either way it must not block a transition save.
 TEST(ActionSnapshot, random_walk_is_skipped_so_transitions_are_not_blocked) {
     NavigationHarness harness;
-    harness.pc->addAction(harness.game->newAction<RandomWalkAction>());
+    harness.pc->addAction(harness.game->newAction<RandomWalkAction>(harness.pc->position()));
     ASSERT_EQ(harness.pc->actions().size(), 1u);
     std::vector<SavedActionRecord> saved;
     EXPECT_NO_THROW(saved = harness.pc->saveActionSnapshot());
-    EXPECT_TRUE(saved.empty());
+    ASSERT_EQ(1u, saved.size());
+    EXPECT_EQ(static_cast<uint32_t>(SavedActionType::RandomWalk), saved.front().actionId);
 }

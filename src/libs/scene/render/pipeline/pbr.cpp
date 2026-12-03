@@ -292,7 +292,7 @@ void PBRRenderPipeline::initSSAOSamples() {
     });
 }
 
-Texture &PBRRenderPipeline::render() {
+Texture &PBRRenderPipeline::render(const FrameEffects &effects) {
     auto pass = PBRRenderPass {_options,
                                _context,
                                _shaderRegistry,
@@ -304,7 +304,7 @@ Texture &PBRRenderPipeline::render() {
 
     gputimer::Scope pipelineTimer("pipeline");
     glm::ivec4 screenRect {0, 0, _targetSize.x, _targetSize.y};
-    _context.withViewport(screenRect, [this, &pass, &screenRect]() {
+    _context.withViewport(screenRect, [this, &pass, &screenRect, &effects]() {
         // Shadows pass
         if (_passCallbacks.count(RenderPassName::DirLightShadowsPass) > 0) {
             beginDirLightShadowsPass();
@@ -353,7 +353,7 @@ Texture &PBRRenderPipeline::render() {
         }
 
         // Blur highlights
-        combineOpaqueGeometry();
+        combineOpaqueGeometry(effects.clearColor);
         applyGaussianBlur(
             *_targets.cbDeferredOpaque2,
             *_targets.fbPing,
@@ -376,6 +376,13 @@ Texture &PBRRenderPipeline::render() {
                                  screenRect, screenRect,
                                  0, 0,
                                  FramebufferBlitFlags::depth);
+
+        // Blended model meshes write their depth first, so that what they
+        // cover stays hidden when they are blended
+        if (_passCallbacks.count(RenderPassName::BlendedGeometryDepth) > 0) {
+            _context.bindDrawFramebuffer(*_targets.fbTransparentGeometry, {});
+            _passCallbacks.at(RenderPassName::BlendedGeometryDepth)(pass);
+        }
 
         // Transparent geometry pass
         beginTransparentGeometryPass();
@@ -415,9 +422,9 @@ Texture &PBRRenderPipeline::render() {
                 *_targets.fbOutput,
                 screenRect, screenRect);
         }
-
-        // Frame effects a power or a minigame names (upstream #356).
-        applyFrameEffects(*_targets.fbOutput, *_targets.cbOutput, *_targets.fbPing);
+        applySpeedBlur(effects, *_targets.fbOutput, *_targets.cbOutput, *_targets.fbPing);
+        applyDistortionOverlays(effects, *_targets.fbOutput, *_targets.cbOutput, *_targets.fbPing);
+        applyVideoEffect(effects, *_targets.fbOutput, *_targets.cbOutput, *_targets.fbPing);
 
         // Draw debug elements (lines, points, etc.)
         beginDebugPass();
@@ -472,7 +479,7 @@ void PBRRenderPipeline::renderSSAO(float sampleRadius, float bias) {
     _context.useProgram(_shaderRegistry.get(ShaderProgramId::pbrSSAO));
     _context.bindTexture(*_targets.dbGBuffer, TextureUnits::gBufDepth);
     _context.bindTexture(*_targets.cbGBufEyeNormal, TextureUnits::gBufEyeNormal);
-    _context.bindTexture(_textureRegistry.get(TextureName::noiseRg), TextureUnits::noise);
+    _context.bindTexture(*_textureRegistry.get(TextureName::noiseRg), TextureUnits::noise);
     _context.withViewport(glm::ivec4(0, 0, size.x, size.y), [this]() {
         _context.clearColorDepth();
         _meshRegistry.get(MeshName::quadNDC).draw(_statistic);
@@ -500,7 +507,9 @@ void PBRRenderPipeline::renderSSR(float bias, float pixelStride, float maxSteps)
     });
 }
 
-void PBRRenderPipeline::combineOpaqueGeometry() {
+// The combine leaves the pixels where no geometry is drawn, which keep the
+// clear colour and no hilight.
+void PBRRenderPipeline::combineOpaqueGeometry(const glm::vec3 &clearColor) {
     _context.useProgram(_shaderRegistry.get(ShaderProgramId::pbrCombine));
     _context.bindDrawFramebuffer(*_targets.fbDeferredCombine, {0, 1});
     _context.bindTexture(*_targets.cbGBufDiffuse);
@@ -524,6 +533,9 @@ void PBRRenderPipeline::combineOpaqueGeometry() {
         _context.bindTexture(*_targets.cbSSR, TextureUnits::ssr);
     }
     _context.clearColorDepth();
+    _context.bindDrawFramebuffer(*_targets.fbDeferredCombine, {0});
+    _context.clearColor(glm::vec4(clearColor, 0.0f));
+    _context.bindDrawFramebuffer(*_targets.fbDeferredCombine, {0, 1});
     _meshRegistry.get(MeshName::quadNDC).draw(_statistic);
 }
 

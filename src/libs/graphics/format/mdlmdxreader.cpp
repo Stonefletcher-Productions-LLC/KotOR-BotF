@@ -116,6 +116,7 @@ void MdlMdxReader::load() {
         animationScale);
 
     _model->setAffectedByFog(affectedByFog != 0);
+    _model->setSubclassification(subclassification);
 }
 
 MdlMdxReader::ArrayDefinition MdlMdxReader::readArrayDefinition() {
@@ -723,7 +724,7 @@ std::shared_ptr<ModelNode::Emitter> MdlMdxReader::readEmitterHeader() {
     uint16_t renderOrder = _mdl.readUint16();
     uint8_t frameBlending = _mdl.readByte();
     std::string depthTexture(boost::to_lower_copy(_mdl.readString(32)));
-    _mdl.skipBytes(1); // padding
+    _mdl.skipBytes(1); // unknown
     uint32_t flags = _mdl.readUint32();
 
     auto emitter = std::make_shared<ModelNode::Emitter>();
@@ -840,13 +841,15 @@ void MdlMdxReader::prepareSkinMeshes() {
             if (mapped != -1.0f && !(mapped >= 0.0f && mapped <= 65535.0f)) {
                 throw ValidationException("MDL skin bone map entry is out of range");
             }
-            auto boneIdx = mapped == -1.0f ? static_cast<uint16_t>(0xffff) : static_cast<uint16_t>(mapped);
+            // A node that is not a bone is skipped (upstream), before it could
+            // size the bone tables.
+            if (mapped == -1.0f) {
+                continue;
+            }
+            auto boneIdx = static_cast<uint16_t>(mapped);
             if (boneIdx >= skin->boneNodeNumber.size()) {
                 skin->boneSerial.resize(boneIdx + 1);
                 skin->boneNodeNumber.resize(boneIdx + 1);
-            }
-            if (boneIdx == 0xffff) {
-                continue;
             }
             if (i >= _nodes.size()) {
                 throw ValidationException("MDL skin bone map is longer than the node list");

@@ -24,6 +24,10 @@
 
 namespace reone {
 
+namespace resource {
+class TwoDA;
+}
+
 namespace game {
 
 class LoadingScreen : public GameGUI {
@@ -33,7 +37,19 @@ public:
         _resRef = guiResRef("loadscreen");
     }
 
-    void setImage(const std::string &resRef);
+    /**
+     * Shows the loading picture of the module named \p moduleName: the one its
+     * row of the loading-screen table names, else its own load_ picture when
+     * there is one, else the one the table's default row names. No module
+     * name shows no picture.
+     */
+    void setModuleImage(const std::string &moduleName);
+    /**
+     * The music the loading screen of the module named \p moduleName plays:
+     * the one its row of the loading-screen table names, else its own load_
+     * track when there is one, else the one the table's default row names.
+     */
+    std::string musicResRef(const std::string &moduleName) const;
     void setProgress(int progress);
     void setHint(const std::string &text);
 
@@ -46,6 +62,8 @@ private:
     };
 
     Controls _controls;
+    /** The loading-screen table, read when the screen is loaded. */
+    std::shared_ptr<resource::TwoDA> _loadScreens;
 
 protected:
     void preload(gui::IGUI &gui) override;

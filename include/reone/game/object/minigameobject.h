@@ -25,27 +25,27 @@ namespace game {
 
 /**
  * The script identity of one minigame actor (player, enemy or obstacle). Its
- * state lives in the MiniGameSession; this object is what scripts see as
+ * state lives in the MinigameSession; this object is what scripts see as
  * OBJECT_SELF, what DelayCommand queues on, and what the SWMG_ routines
  * resolve their object arguments from.
  */
-class MiniGameObject : public Object {
+class MinigameObject : public Object {
 public:
-    MiniGameObject(
+    MinigameObject(
         uint32_t id,
         std::string sceneName,
         Game &game,
         ServicesView &services) :
         Object(
             id,
-            ObjectType::MiniGame,
+            ObjectType::MinigameObject,
             std::move(sceneName),
             game,
             services) {
     }
 
     static bool classof(const Object *from) {
-        return from->type() == ObjectType::MiniGame;
+        return from->type() == ObjectType::MinigameObject;
     }
 
     size_t actorIndex() const { return _actorIndex; }

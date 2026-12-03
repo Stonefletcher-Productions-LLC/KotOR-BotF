@@ -8,14 +8,16 @@
  */
 
 // The minigame simulation, driven through a scripted host that stands in for
-// the module scripts. Behaviour: design note minigames.
+// the module scripts.
 
 #include <gtest/gtest.h>
 
+#include <cmath>
 #include <functional>
 #include <map>
 
 #include "reone/game/minigame.h"
+#include "reone/game/swoopautopilot.h"
 #include "reone/system/fixedstep.h"
 
 using namespace reone;
@@ -25,7 +27,7 @@ namespace {
 
 constexpr float kTick = 1.0f / 30.0f;
 
-class ScriptedHost : public IMiniGameHost {
+class ScriptedHost : public IMinigameHost {
 public:
     using Script = std::function<void(uint32_t caller)>;
 
@@ -41,10 +43,10 @@ public:
             it->second(callerId);
         }
     }
-    void playMiniGameAnimation(const MiniGameActor &actor, const std::string &name, bool, bool, bool) override {
+    void playMinigameAnimation(const MinigameActor &actor, const std::string &name, bool, bool, bool) override {
         animations.push_back(name);
     }
-    void onMiniGameActorDied(const MiniGameActor &actor) override {
+    void onMinigameActorDied(const MinigameActor &actor) override {
         died.push_back(actor.name);
     }
 
@@ -59,23 +61,79 @@ public:
     }
 };
 
-MiniGameScripts slots(std::initializer_list<std::pair<MiniGameSlot, std::string>> entries) {
-    MiniGameScripts result;
-    for (const auto &entry : entries) {
-        result[static_cast<size_t>(entry.first)] = entry.second;
+MinigameFollowerScriptSpec slots(std::initializer_list<std::pair<MinigameSlot, std::string>> entries) {
+    MinigameFollowerScriptSpec result;
+    for (const auto &[slot, resRef] : entries) {
+        switch (slot) {
+        case MinigameSlot::OnCreate:
+            result.onCreate = resRef;
+            break;
+        case MinigameSlot::OnHitFollower:
+            result.onHitFollower = resRef;
+            break;
+        case MinigameSlot::OnHeartbeat:
+            result.onHeartbeat = resRef;
+            break;
+        case MinigameSlot::OnDamage:
+            result.onDamage = resRef;
+            break;
+        case MinigameSlot::OnDeath:
+            result.onDeath = resRef;
+            break;
+        case MinigameSlot::OnFire:
+            result.onFire = resRef;
+            break;
+        case MinigameSlot::OnHitObstacle:
+            result.onHitObstacle = resRef;
+            break;
+        case MinigameSlot::OnAccelerate:
+            result.onAccelerate = resRef;
+            break;
+        case MinigameSlot::OnBrake:
+            result.onBrake = resRef;
+            break;
+        default:
+            ADD_FAILURE() << "slot not used by these tests: " << minigameSlotName(slot);
+            break;
+        }
     }
     return result;
 }
 
 // A swoop course shaped like Taris: the hook runs 4980 units along +Y in 48 s
 // from a track placed at (95, 0, 0) with the hook resting at (5, 0, 2).
-MiniGameTrack tarisTrack() {
-    return MiniGameTrack(glm::translate(glm::vec3(95.0f, 0.0f, 0.0f)),
+MinigameTrack tarisTrack() {
+    graphics::KeyframeTrack<glm::vec3> positions;
+    positions.add(0.0f, glm::vec3(0.0f));
+    positions.add(48.0f, glm::vec3(0.0f, 4980.0f, 0.0f));
+    return MinigameTrack(glm::translate(glm::vec3(95.0f, 0.0f, 0.0f)),
                          glm::vec3(5.0f, 0.0f, 2.0f),
                          glm::quat(1.0f, 0.0f, 0.0f, 0.0f),
-                         {{0.0f, glm::vec3(0.0f)}, {48.0f, glm::vec3(0.0f, 4980.0f, 0.0f)}},
+                         std::move(positions),
                          {},
                          48.0f);
+}
+
+// A track that turns left (counter-clockwise seen from above) on a circle of
+// radius 200 at 0.25 radians per second, for 20 s. The hook's X axis points
+// out of the circle, its Y axis along the track and its Z axis up.
+MinigameTrack leftCurveTrack() {
+    graphics::KeyframeTrack<glm::vec3> positions;
+    graphics::KeyframeTrack<glm::quat> orientations;
+    constexpr float kRadius = 200.0f;
+    constexpr float kRate = 0.25f;
+    for (int i = 0; i <= 200; ++i) {
+        float time = 0.1f * static_cast<float>(i);
+        float angle = kRate * time;
+        positions.add(time, glm::vec3(kRadius * glm::cos(angle), kRadius * glm::sin(angle), 0.0f));
+        orientations.add(time, glm::angleAxis(angle, glm::vec3(0.0f, 0.0f, 1.0f)));
+    }
+    return MinigameTrack(glm::mat4(1.0f),
+                         glm::vec3(0.0f),
+                         glm::quat(1.0f, 0.0f, 0.0f, 0.0f),
+                         std::move(positions),
+                         std::move(orientations),
+                         20.0f);
 }
 
 MinigameSpec swoopSpec(size_t pads) {
@@ -91,11 +149,11 @@ MinigameSpec swoopSpec(size_t pads) {
     spec.player.invincePeriod = 0.3f;
     spec.player.accelSecs = 25.0f;
     spec.player.numLoops = 1;
-    spec.player.slots = slots({{MiniGameSlot::OnCreate, "oncreate"},
-                               {MiniGameSlot::OnHeartbeat, "heartbeat"},
-                               {MiniGameSlot::OnFire, "onfire"},
-                               {MiniGameSlot::OnHitFollower, "accelpad"},
-                               {MiniGameSlot::OnHitObstacle, "obstacle"}});
+    spec.player.scripts = slots({{MinigameSlot::OnCreate, "oncreate"},
+                                 {MinigameSlot::OnHeartbeat, "heartbeat"},
+                                 {MinigameSlot::OnFire, "onfire"},
+                                 {MinigameSlot::OnHitFollower, "accelpad"},
+                                 {MinigameSlot::OnHitObstacle, "obstacle"}});
     MinigameGunBankSpec bank;
     bank.bullet.rateOfFire = 0.01f;
     bank.bullet.lifespan = 0.01f;
@@ -117,7 +175,7 @@ MinigameSpec swoopSpec(size_t pads) {
 // The K1 swoop scripts, reduced to what reaches the simulation (from
 // tar_m03mg oncreate / heartbeat / onfire / accelpad / obstacle).
 struct SwoopScripts {
-    MiniGameSession *session {nullptr};
+    MinigameSession *session {nullptr};
     int gear {-6};
     float clock {0.0f}; // the game clock the heartbeat reads
     float countdownStart {0.0f};
@@ -183,11 +241,11 @@ struct SwoopScripts {
     }
 };
 
-std::unique_ptr<MiniGameSession> makeSwoop(ScriptedHost &host, size_t pads, const std::vector<glm::vec3> &padPositions) {
-    auto session = std::make_unique<MiniGameSession>(host);
-    std::vector<MiniGameTrack> padTracks;
+std::unique_ptr<MinigameSession> makeSwoop(ScriptedHost &host, size_t pads, const std::vector<glm::vec3> &padPositions) {
+    auto session = std::make_unique<MinigameSession>(host);
+    std::vector<MinigameTrack> padTracks;
     for (const auto &position : padPositions) {
-        padTracks.push_back(MiniGameTrack::fixed(position));
+        padTracks.push_back(MinigameTrack::fixed(position));
     }
     session->load(swoopSpec(pads), tarisTrack(), std::move(padTracks), {});
     for (size_t i = 0; i < session->actors().size(); ++i) {
@@ -196,7 +254,7 @@ std::unique_ptr<MiniGameSession> makeSwoop(ScriptedHost &host, size_t pads, cons
     return session;
 }
 
-// One full race through a fixed-step clock fed at a given render rate.
+// One full race in 1/30 s steps.
 struct RaceResult {
     float raceTime {-1.0f};
     uint64_t ticks {0};
@@ -204,7 +262,48 @@ struct RaceResult {
     glm::vec3 finish {0.0f};
 };
 
-RaceResult runRace(double frameSeconds) {
+RaceResult runRace() {
+    std::vector<glm::vec3> pads {{111.573f, 190.006f, 0.0f}, {81.483f, 338.016f, 0.0f}, {113.217f, 528.379f, 0.0f},
+                                 {102.557f, 582.581f, 0.0f}, {90.152f, 724.358f, 0.0f}, {107.983f, 852.101f, 0.0f}};
+    ScriptedHost host;
+    auto session = makeSwoop(host, pads.size(), pads);
+    SwoopScripts scripts;
+    scripts.session = session.get();
+    scripts.install(host);
+    session->start();
+
+    MinigameInput input;
+    input.fire = true;
+    RaceResult result;
+    for (int step = 0; step < 200000 && scripts.raceTime < 0.0f; ++step) {
+        // Steer for the next pad ahead.
+        auto player = session->player();
+        float targetX = player->position.x;
+        float bestY = 1e9f;
+        for (int i = 0; i < session->enemyCount(); ++i) {
+            auto pad = session->enemy(i);
+            if (pad->position.y > player->position.y + 2.0f && pad->position.y < bestY) {
+                bestY = pad->position.y;
+                targetX = pad->position.x;
+            }
+        }
+        float error = targetX - player->position.x;
+        input.steer = glm::clamp(error / 4.0f - session->lateralVelocity().x / 100.0f, -1.0f, 1.0f);
+        scripts.clock += kTick;
+        session->update(kTick, input);
+        // Toggle the shift key: every second update is a new press.
+        input.fire = !input.fire;
+    }
+    result.raceTime = scripts.raceTime;
+    result.ticks = session->tickCount();
+    result.boosts = scripts.boosts;
+    result.finish = session->player()->position;
+    return result;
+}
+
+// The same race through the fork's fixed-step clock fed at a given render
+// rate: the simulation steps the same at any frame rate.
+RaceResult runRaceAtFrameRate(double frameSeconds) {
     std::vector<glm::vec3> pads {{111.573f, 190.006f, 0.0f}, {81.483f, 338.016f, 0.0f}, {113.217f, 528.379f, 0.0f},
                                  {102.557f, 582.581f, 0.0f}, {90.152f, 724.358f, 0.0f}, {107.983f, 852.101f, 0.0f}};
     ScriptedHost host;
@@ -215,7 +314,7 @@ RaceResult runRace(double frameSeconds) {
     session->start();
 
     FixedStepClock clock(30);
-    MiniGameInput input;
+    MinigameInput input;
     input.fire = true;
     RaceResult result;
     for (int frame = 0; frame < 200000 && scripts.raceTime < 0.0f; ++frame) {
@@ -236,6 +335,8 @@ RaceResult runRace(double frameSeconds) {
             input.steer = glm::clamp(error / 4.0f - session->lateralVelocity().x / 100.0f, -1.0f, 1.0f);
             scripts.clock += clock.stepSeconds();
             session->update(clock.stepSeconds(), input);
+            // A press per shift: every second step is a new press.
+            input.fire = !input.fire;
         }
     }
     result.raceTime = scripts.raceTime;
@@ -247,13 +348,13 @@ RaceResult runRace(double frameSeconds) {
 
 } // namespace
 
-TEST(MiniGameSession, speed_moves_toward_the_maximum_at_the_acceleration) {
+TEST(MinigameSession, speed_moves_toward_the_maximum_at_the_acceleration) {
     ScriptedHost host;
     auto session = makeSwoop(host, 0, {});
     session->setPlayerSpeed(0.0f);
     session->setPlayerMaxSpeed(70.0f);
     session->setAccelPerSecond(20.0f);
-    MiniGameInput input;
+    MinigameInput input;
     for (int i = 0; i < 30; ++i) {
         session->update(kTick, input);
     }
@@ -271,41 +372,37 @@ TEST(MiniGameSession, speed_moves_toward_the_maximum_at_the_acceleration) {
     EXPECT_FLOAT_EQ(session->playerSpeed(), 50.0f);
 }
 
-TEST(MiniGameSession, the_minimum_speed_is_only_stored) {
+TEST(MinigameSession, the_minimum_speed_is_only_stored) {
     ScriptedHost host;
     auto session = makeSwoop(host, 0, {});
     session->setPlayerSpeed(10.0f);
     session->setPlayerMaxSpeed(10.0f);
     session->setMinSpeed(60.0f);
-    session->update(kTick, MiniGameInput());
+    session->update(kTick, MinigameInput());
     EXPECT_FLOAT_EQ(session->playerSpeed(), 10.0f);
     EXPECT_FLOAT_EQ(session->minSpeed(), 60.0f);
 }
 
-TEST(MiniGameSession, accel_secs_turns_into_acceleration_per_second) {
+TEST(MinigameSession, the_player_starts_with_the_area_speeds_and_acceleration) {
     ScriptedHost host;
     auto spec = swoopSpec(0);
     spec.player.minimumSpeed = 10.0f;
     spec.player.maximumSpeed = 60.0f;
-    spec.player.accelSecs = 25.0f;
-    MiniGameSession a(host);
-    a.load(spec, tarisTrack(), {}, {});
-    EXPECT_FLOAT_EQ(a.accelPerSecond(), 2.0f);
-    spec.player.accelSecs = 0.0f;
-    a.load(spec, tarisTrack(), {}, {});
-    EXPECT_FLOAT_EQ(a.accelPerSecond(), 50.0f);
-    spec.player.accelSecs = -1.0f;
-    a.load(spec, tarisTrack(), {}, {});
-    EXPECT_FLOAT_EQ(a.accelPerSecond(), -1.0f);
+    spec.player.accelPerSecond = minigameAccelerationPerSecond(10.0f, 60.0f, 25.0f);
+    MinigameSession session(host);
+    session.load(spec, tarisTrack(), {}, {});
+    EXPECT_FLOAT_EQ(session.minSpeed(), 10.0f);
+    EXPECT_FLOAT_EQ(session.maxSpeed(), 60.0f);
+    EXPECT_FLOAT_EQ(session.accelPerSecond(), 2.0f);
 }
 
-TEST(MiniGameSession, the_track_plays_at_speed_over_one_hundred) {
+TEST(MinigameSession, the_track_plays_at_speed_over_one_hundred) {
     ScriptedHost host;
     auto session = makeSwoop(host, 0, {});
     session->setPlayerSpeed(100.0f);
     session->setPlayerMaxSpeed(100.0f);
     for (int i = 0; i < 30; ++i) {
-        session->update(kTick, MiniGameInput());
+        session->update(kTick, MinigameInput());
     }
     // One second at speed 100 is one second of the 48 s, 4980 unit track.
     EXPECT_NEAR(session->player()->position.y, 4980.0f / 48.0f, 0.05f);
@@ -313,12 +410,12 @@ TEST(MiniGameSession, the_track_plays_at_speed_over_one_hundred) {
     EXPECT_NEAR(session->player()->position.z, 2.0f, 1e-3f);
 }
 
-TEST(MiniGameSession, steering_is_held_inside_the_signed_tunnel) {
+TEST(MinigameSession, steering_is_held_inside_the_signed_tunnel) {
     ScriptedHost host;
     auto session = makeSwoop(host, 0, {});
     session->setTunnelPos(glm::vec3(20.0f, 0.0f, 0.0f));
     session->setTunnelNeg(glm::vec3(-20.0f, 0.0f, 0.0f));
-    MiniGameInput input;
+    MinigameInput input;
     input.steer = 1.0f;
     for (int i = 0; i < 90; ++i) {
         session->update(kTick, input);
@@ -333,12 +430,12 @@ TEST(MiniGameSession, steering_is_held_inside_the_signed_tunnel) {
     EXPECT_FLOAT_EQ(session->offset().x, -20.0f);
 }
 
-TEST(MiniGameSession, with_inertia_the_lateral_speed_settles_at_movement_per_second) {
+TEST(MinigameSession, with_inertia_the_lateral_speed_settles_at_movement_per_second) {
     ScriptedHost host;
     auto session = makeSwoop(host, 0, {});
     session->setTunnelPos(glm::vec3(1e6f, 0.0f, 0.0f));
     session->setTunnelNeg(glm::vec3(-1e6f, 0.0f, 0.0f));
-    MiniGameInput input;
+    MinigameInput input;
     input.steer = 0.5f;
     session->update(kTick, input);
     EXPECT_LT(session->lateralVelocity().x, 50.0f); // it has to build up
@@ -348,13 +445,214 @@ TEST(MiniGameSession, with_inertia_the_lateral_speed_settles_at_movement_per_sec
     EXPECT_NEAR(session->lateralVelocity().x, 50.0f, 0.01f);
 }
 
-TEST(MiniGameSession, creation_scripts_run_player_first_then_enemies) {
+// The steering lag does not depend on UseInertia.
+TEST(MinigameSession, without_inertia_the_steering_is_still_smoothed) {
+    ScriptedHost host;
+    auto spec = swoopSpec(0);
+    spec.useInertia = false;
+    MinigameSession session(host);
+    session.load(spec, tarisTrack(), {}, {});
+    session.setTunnelPos(glm::vec3(1e6f, 0.0f, 0.0f));
+    session.setTunnelNeg(glm::vec3(-1e6f, 0.0f, 0.0f));
+    MinigameInput input;
+    input.steer = 0.5f;
+    session.update(kTick, input);
+    EXPECT_GT(session.lateralVelocity().x, 0.0f);
+    EXPECT_LT(session.lateralVelocity().x, 50.0f);
+    for (int i = 0; i < 300; ++i) {
+        session.update(kTick, input);
+    }
+    EXPECT_NEAR(session.lateralVelocity().x, 50.0f, 0.01f);
+}
+
+TEST(MinigameSession, the_curve_drift_is_the_centripetal_acceleration_toward_the_outside) {
+    // 10 units forward while turning 0.01 radians left, in 0.1 s: 100 units
+    // per second at 0.1 radians per second.
+    glm::mat4 before(1.0f);
+    glm::mat4 after = glm::translate(glm::vec3(0.0f, 10.0f, 0.0f)) *
+                      glm::mat4_cast(glm::angleAxis(0.01f, glm::vec3(0.0f, 0.0f, 1.0f)));
+    EXPECT_NEAR(minigameCurveDrift(before, after, 0.1f), kMinigameCurveDrift * 100.0f * 0.1f, 1e-3f);
+    // A right turn pushes the other way, and a straight track not at all.
+    glm::mat4 right = glm::translate(glm::vec3(0.0f, 10.0f, 0.0f)) *
+                      glm::mat4_cast(glm::angleAxis(-0.01f, glm::vec3(0.0f, 0.0f, 1.0f)));
+    EXPECT_NEAR(minigameCurveDrift(before, right, 0.1f), -kMinigameCurveDrift * 100.0f * 0.1f, 1e-3f);
+    EXPECT_FLOAT_EQ(minigameCurveDrift(before, glm::translate(glm::vec3(0.0f, 10.0f, 0.0f)), 0.1f), 0.0f);
+}
+
+// UseInertia: on a curve the bike drifts to the outside unless it is steered
+// against it.
+TEST(MinigameSession, with_inertia_a_curve_pushes_the_bike_outward) {
+    auto drift = [](bool inertia) {
+        ScriptedHost host;
+        auto spec = swoopSpec(0);
+        spec.useInertia = inertia;
+        MinigameSession session(host);
+        session.load(spec, leftCurveTrack(), {}, {});
+        session.setTunnelPos(glm::vec3(20.0f, 0.0f, 0.0f));
+        session.setTunnelNeg(glm::vec3(-20.0f, 0.0f, 0.0f));
+        session.setPlayerSpeed(100.0f);
+        session.setPlayerMaxSpeed(100.0f);
+        for (int i = 0; i < 60; ++i) {
+            session.update(kTick, MinigameInput());
+        }
+        return session.offset().x;
+    };
+    // 200 * 0.25 = 50 units per second at 0.25 radians per second: 12.5 units
+    // per second squared outward, against a damping of 300 / 100 per second.
+    EXPECT_GT(drift(true), 1.0f);
+    EXPECT_FLOAT_EQ(drift(false), 0.0f);
+}
+
+// TSL: a bike that is not steered damps its lateral speed at
+// kMinigameIdleDamping per second and stays where it ends up, with no pull
+// back to the centre. KotOR keeps the damping of its steering lag (L / M).
+TEST(MinigameSession, on_tsl_an_unsteered_bike_damps_its_lateral_speed_and_stays_put) {
+    struct Result {
+        float decay;
+        float offsetAtThreeSecs;
+        float offsetAtFiveSecs;
+    };
+    auto run = [](bool tsl) {
+        ScriptedHost host;
+        auto session = makeSwoop(host, 0, {});
+        session->setTSL(tsl);
+        session->setTunnelPos(glm::vec3(1e6f, 0.0f, 0.0f));
+        session->setTunnelNeg(glm::vec3(-1e6f, 0.0f, 0.0f));
+        session->setPlayerOffset(glm::vec3(10.0f, 0.0f, 0.0f));
+        MinigameInput input;
+        input.steer = 1.0f;
+        for (int i = 0; i < 30; ++i) {
+            session->update(kTick, input);
+        }
+        // One update to let the steering blend settle, then measure.
+        session->update(kTick, MinigameInput());
+        float v1 = session->lateralVelocity().x;
+        for (int i = 0; i < 30; ++i) {
+            session->update(kTick, MinigameInput());
+        }
+        Result r;
+        r.decay = session->lateralVelocity().x / v1;
+        for (int i = 0; i < 60; ++i) {
+            session->update(kTick, MinigameInput());
+        }
+        r.offsetAtThreeSecs = session->offset().x;
+        for (int i = 0; i < 60; ++i) {
+            session->update(kTick, MinigameInput());
+        }
+        r.offsetAtFiveSecs = session->offset().x;
+        return r;
+    };
+    Result tsl = run(true);
+    EXPECT_NEAR(tsl.decay, std::exp(-kMinigameIdleDamping), 0.005f);
+    // The bike stays where it ended up: off centre, and no longer moving.
+    EXPECT_GT(tsl.offsetAtFiveSecs, 20.0f);
+    EXPECT_NEAR(tsl.offsetAtFiveSecs, tsl.offsetAtThreeSecs, 0.5f);
+
+    // KotOR damps at L / M = 3 per second and does not pull either.
+    Result kotor = run(false);
+    EXPECT_NEAR(kotor.decay, std::exp(-3.0f), 0.005f);
+    EXPECT_GT(kotor.offsetAtFiveSecs, 20.0f);
+}
+
+// TSL: steering against a fast slide brakes it harder than the steering alone.
+TEST(MinigameSession, on_tsl_steering_against_a_fast_slide_brakes_it) {
+    auto speedAfterCounterSteer = [](bool tsl) {
+        ScriptedHost host;
+        auto session = makeSwoop(host, 0, {});
+        session->setTSL(tsl);
+        session->setTunnelPos(glm::vec3(1e6f, 0.0f, 0.0f));
+        session->setTunnelNeg(glm::vec3(-1e6f, 0.0f, 0.0f));
+        MinigameInput input;
+        input.steer = 1.0f;
+        for (int i = 0; i < 60; ++i) {
+            session->update(kTick, input);
+        }
+        EXPECT_GT(session->lateralVelocity().x, 90.0f);
+        input.steer = -1.0f;
+        for (int i = 0; i < 3; ++i) {
+            session->update(kTick, input);
+        }
+        return session->lateralVelocity().x;
+    };
+    float tsl = speedAfterCounterSteer(true);
+    float kotor = speedAfterCounterSteer(false);
+    EXPECT_LT(tsl, kotor - 10.0f);
+
+    // A slow slide is not braked: below the threshold both games agree.
+    auto slow = [](bool tsl) {
+        ScriptedHost host;
+        auto session = makeSwoop(host, 0, {});
+        session->setTSL(tsl);
+        session->setTunnelPos(glm::vec3(1e6f, 0.0f, 0.0f));
+        session->setTunnelNeg(glm::vec3(-1e6f, 0.0f, 0.0f));
+        MinigameInput input;
+        input.steer = 0.3f;
+        for (int i = 0; i < 90; ++i) {
+            session->update(kTick, input);
+        }
+        input.steer = -1.0f;
+        session->update(kTick, input);
+        return session->lateralVelocity().x;
+    };
+    EXPECT_FLOAT_EQ(slow(true), slow(false));
+}
+
+// The lean follows the steering at 1 / kMinigameLeanTime per second, in and out.
+TEST(MinigameSession, the_lean_ramps_in_over_a_quarter_second_and_returns_as_fast_on_release) {
+    ScriptedHost host;
+    auto session = makeSwoop(host, 0, {});
+    EXPECT_FLOAT_EQ(session->lean(), 0.0f);
+
+    // Right is positive, and the lean stops at full.
+    MinigameInput input;
+    input.steer = 1.0f;
+    session->update(0.05f, input);
+    session->update(0.05f, input);
+    EXPECT_NEAR(session->lean(), 0.4f, 1e-4f);
+    for (int i = 0; i < 4; ++i) {
+        session->update(0.05f, input);
+    }
+    EXPECT_FLOAT_EQ(session->lean(), 1.0f);
+
+    // Let go: level again in the same time.
+    input.steer = 0.0f;
+    for (int i = 0; i < 4; ++i) {
+        session->update(0.05f, input);
+    }
+    EXPECT_NEAR(session->lean(), 0.2f, 1e-4f);
+    session->update(0.05f, input);
+    EXPECT_NEAR(session->lean(), 0.0f, 1e-4f);
+
+    // Left is negative.
+    input.steer = -1.0f;
+    session->update(0.05f, input);
+    EXPECT_NEAR(session->lean(), -0.2f, 1e-4f);
+}
+
+TEST(MinigameSession, a_wrecked_bike_levels_out) {
+    ScriptedHost host;
+    auto session = makeSwoop(host, 0, {});
+    session->start();
+    MinigameInput input;
+    input.steer = 1.0f;
+    for (int i = 0; i < 10; ++i) {
+        session->update(0.05f, input);
+    }
+    ASSERT_FLOAT_EQ(session->lean(), 1.0f);
+    session->kill(*session->player());
+    for (int i = 0; i < 10; ++i) {
+        session->update(0.05f, input);
+    }
+    EXPECT_FLOAT_EQ(session->lean(), 0.0f);
+}
+
+TEST(MinigameSession, creation_scripts_run_player_first_then_enemies) {
     ScriptedHost host;
     auto spec = swoopSpec(2);
-    spec.enemies[0].slots = slots({{MiniGameSlot::OnCreate, "padcreate"}});
-    spec.enemies[1].slots = slots({{MiniGameSlot::OnCreate, "padcreate"}});
-    MiniGameSession session(host);
-    session.load(spec, tarisTrack(), {MiniGameTrack::fixed(glm::vec3(0.0f)), MiniGameTrack::fixed(glm::vec3(0.0f))}, {});
+    spec.enemies[0].scripts = slots({{MinigameSlot::OnCreate, "padcreate"}});
+    spec.enemies[1].scripts = slots({{MinigameSlot::OnCreate, "padcreate"}});
+    MinigameSession session(host);
+    session.load(spec, tarisTrack(), {MinigameTrack::fixed(glm::vec3(0.0f)), MinigameTrack::fixed(glm::vec3(0.0f))}, {});
     for (size_t i = 0; i < session.actors().size(); ++i) {
         session.setObjectId(i, static_cast<uint32_t>(10 + i));
     }
@@ -367,31 +665,105 @@ TEST(MiniGameSession, creation_scripts_run_player_first_then_enemies) {
     EXPECT_EQ(host.runs.size(), 3u);
 }
 
-TEST(MiniGameSession, the_heartbeat_runs_every_update) {
+TEST(MinigameSession, the_heartbeat_runs_every_update) {
     ScriptedHost host;
     auto session = makeSwoop(host, 0, {});
     for (int i = 0; i < 7; ++i) {
-        session->update(kTick, MiniGameInput());
+        session->update(kTick, MinigameInput());
     }
     EXPECT_EQ(host.count("heartbeat"), 7u);
 }
 
-TEST(MiniGameSession, fire_runs_the_owners_on_fire_while_the_gun_is_ready) {
+// The shoot key is not repeatable: a press runs OnFire once, however many gun
+// cooldowns pass while it is held.
+TEST(MinigameSession, fire_runs_the_owners_on_fire_once_per_press) {
     ScriptedHost host;
     auto session = makeSwoop(host, 0, {});
-    MiniGameInput input;
+    MinigameInput input;
     input.fire = true;
-    for (int i = 0; i < 5; ++i) {
+    for (int i = 0; i < 30; ++i) {
         session->update(kTick, input);
     }
-    // The 0.01 s swoop gun is ready again on every 1/30 s update.
-    EXPECT_EQ(host.count("onfire"), 5u);
+    EXPECT_EQ(host.count("onfire"), 1u);
     input.fire = false;
     session->update(kTick, input);
-    EXPECT_EQ(host.count("onfire"), 5u);
+    EXPECT_EQ(host.count("onfire"), 1u);
+    input.fire = true;
+    for (int i = 0; i < 30; ++i) {
+        session->update(kTick, input);
+    }
+    EXPECT_EQ(host.count("onfire"), 2u);
 }
 
-TEST(MiniGameSession, a_trigger_pad_raises_on_hit_follower_on_both_and_dies_to_the_script) {
+// The fork's turret runs on the session too: its guns keep firing while fire
+// is held, at the gun's rate.
+TEST(MinigameSession, the_turret_fires_at_the_gun_rate_while_fire_is_held) {
+    ScriptedHost host;
+    MinigameSpec spec;
+    spec.type = MinigameType::Turret;
+    spec.player.hitPoints = 100;
+    spec.player.maxHitPoints = 100;
+    spec.player.scripts = slots({{MinigameSlot::OnFire, "onfire"}});
+    MinigameGunBankSpec bank;
+    bank.bullet.rateOfFire = 0.1f;
+    bank.bullet.lifespan = 1.0f;
+    spec.player.gunBanks.push_back(bank);
+    MinigameSession session(host);
+    session.load(spec, MinigameTrack::fixed(glm::vec3(0.0f)), {}, {});
+    MinigameInput input;
+    input.fire = true;
+    for (int i = 0; i < 30; ++i) {
+        session.update(kTick, input);
+    }
+    // One second held at 0.1 s per shot (a shot every fourth 1/30 s update).
+    EXPECT_GE(host.count("onfire"), 7u);
+    EXPECT_LE(host.count("onfire"), 10u);
+}
+
+// The TSL races shift gear on accelerate and jump on brake: each press runs
+// the player's slot once, and holding the key does not run it again.
+TEST(MinigameSession, accelerate_and_brake_run_the_players_slots_once_per_press) {
+    ScriptedHost host;
+    auto session = std::make_unique<MinigameSession>(host);
+    auto spec = swoopSpec(0);
+    spec.player.scripts = slots({{MinigameSlot::OnAccelerate, "onaccelerate"},
+                                 {MinigameSlot::OnBrake, "onjump"}});
+    session->load(spec, tarisTrack(), {}, {});
+    session->setObjectId(0, 100);
+
+    MinigameInput input;
+    input.accelerate = true;
+    for (int i = 0; i < 3; ++i) {
+        session->update(kTick, input);
+    }
+    EXPECT_EQ(host.count("onaccelerate"), 1u);
+    input.accelerate = false;
+    session->update(kTick, input);
+    input.accelerate = true;
+    session->update(kTick, input);
+    EXPECT_EQ(host.count("onaccelerate"), 2u);
+
+    input.brake = true;
+    session->update(kTick, input);
+    session->update(kTick, input);
+    EXPECT_EQ(host.count("onjump"), 1u);
+    EXPECT_EQ(host.count("onaccelerate"), 2u);
+}
+
+TEST(MinigameSession, the_shift_key_fires_on_kotor_and_accelerates_on_tsl) {
+    MinigameInput input;
+    setMinigameShiftKey(input, true, false);
+    EXPECT_TRUE(input.fire);
+    EXPECT_FALSE(input.accelerate);
+    setMinigameShiftKey(input, true, true);
+    EXPECT_FALSE(input.fire);
+    EXPECT_TRUE(input.accelerate);
+    setMinigameShiftKey(input, false, true);
+    EXPECT_FALSE(input.fire);
+    EXPECT_FALSE(input.accelerate);
+}
+
+TEST(MinigameSession, a_trigger_pad_raises_on_hit_follower_on_both_and_dies_to_the_script) {
     ScriptedHost host;
     std::vector<glm::vec3> pads {{100.0f, 30.0f, 2.0f}};
     auto session = makeSwoop(host, 1, pads);
@@ -404,7 +776,7 @@ TEST(MiniGameSession, a_trigger_pad_raises_on_hit_follower_on_both_and_dies_to_t
     session->setAccelPerSecond(10.0f);
     int before = session->enemyCount();
     for (int i = 0; i < 30; ++i) {
-        session->update(kTick, MiniGameInput());
+        session->update(kTick, MinigameInput());
     }
     EXPECT_EQ(scripts.boosts, 1);
     EXPECT_NEAR(session->accelPerSecond(), 11.0f, 1e-4f);
@@ -416,31 +788,31 @@ TEST(MiniGameSession, a_trigger_pad_raises_on_hit_follower_on_both_and_dies_to_t
     ASSERT_EQ(host.died.size(), 1u);
 }
 
-TEST(MiniGameSession, the_invulnerability_window_counts_down_by_frame_time) {
+TEST(MinigameSession, the_invulnerability_window_counts_down_by_frame_time) {
     ScriptedHost host;
     auto session = makeSwoop(host, 0, {});
     auto player = session->player();
     player->invulnerableTime = player->invincePeriod;
     EXPECT_TRUE(player->invulnerable());
     for (int i = 0; i < 8; ++i) {
-        session->update(kTick, MiniGameInput());
+        session->update(kTick, MinigameInput());
     }
     EXPECT_TRUE(player->invulnerable()); // 0.3 s is 9 updates
-    session->update(kTick, MiniGameInput());
-    session->update(kTick, MiniGameInput());
+    session->update(kTick, MinigameInput());
+    session->update(kTick, MinigameInput());
     EXPECT_FALSE(player->invulnerable());
     EXPECT_FLOAT_EQ(player->invulnerableTime, 0.0f);
 }
 
-TEST(MiniGameSession, damage_defaults_and_scripted_overrides) {
+TEST(MinigameSession, damage_defaults_and_scripted_overrides) {
     ScriptedHost host;
     auto spec = swoopSpec(1);
     spec.enemies[0].hitPoints = 100;
     spec.enemies[0].maxHitPoints = 100;
-    spec.enemies[0].slots = slots({{MiniGameSlot::OnDeath, "sthdeath"}});
-    spec.player.slots = slots({{MiniGameSlot::OnDamage, "hawkhit"}});
-    MiniGameSession session(host);
-    session.load(spec, tarisTrack(), {MiniGameTrack::fixed(glm::vec3(0.0f))}, {});
+    spec.enemies[0].scripts = slots({{MinigameSlot::OnDeath, "sthdeath"}});
+    spec.player.scripts = slots({{MinigameSlot::OnDamage, "hawkhit"}});
+    MinigameSession session(host);
+    session.load(spec, tarisTrack(), {MinigameTrack::fixed(glm::vec3(0.0f))}, {});
     session.setObjectId(0, 1);
     session.setObjectId(1, 2);
     auto &player = session.actors()[0];
@@ -479,7 +851,7 @@ TEST(MiniGameSession, damage_defaults_and_scripted_overrides) {
     EXPECT_EQ(session.enemy(0), nullptr);
 }
 
-TEST(MiniGameSession, the_enemy_list_shifts_when_an_enemy_dies) {
+TEST(MinigameSession, the_enemy_list_shifts_when_an_enemy_dies) {
     ScriptedHost host;
     std::vector<glm::vec3> pads {{0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 0.0f}};
     auto session = makeSwoop(host, 3, pads);
@@ -490,7 +862,7 @@ TEST(MiniGameSession, the_enemy_list_shifts_when_an_enemy_dies) {
     EXPECT_EQ(session->enemy(1)->objectId, 103u);
 }
 
-TEST(MiniGameSession, bullets_hit_through_on_hit_bullet_or_the_default) {
+TEST(MinigameSession, bullets_hit_through_on_hit_bullet_or_the_default) {
     ScriptedHost host;
     std::vector<glm::vec3> pads {{0.0f, 0.0f, 0.0f}};
     auto session = makeSwoop(host, 1, pads);
@@ -503,10 +875,10 @@ TEST(MiniGameSession, bullets_hit_through_on_hit_bullet_or_the_default) {
     EXPECT_EQ(enemy.lastBulletHitPart, "hull");
 }
 
-TEST(MiniGameSession, a_swoop_obstacle_runs_on_hit_obstacle_once_per_crossing) {
+TEST(MinigameSession, a_swoop_obstacle_runs_on_hit_obstacle_once_per_crossing) {
     ScriptedHost host;
-    auto session = std::make_unique<MiniGameSession>(host);
-    MiniGameSession::ObstaclePlacement buoy;
+    auto session = std::make_unique<MinigameSession>(host);
+    MinigameSession::ObstaclePlacement buoy;
     buoy.name = "m03mg_mgo22";
     buoy.position = glm::vec3(100.0f, 60.0f, 0.0f);
     buoy.hasHitbump = true;
@@ -518,44 +890,308 @@ TEST(MiniGameSession, a_swoop_obstacle_runs_on_hit_obstacle_once_per_crossing) {
     session->setPlayerSpeed(100.0f);
     session->setPlayerMaxSpeed(100.0f);
     for (int i = 0; i < 60; ++i) {
-        session->update(kTick, MiniGameInput());
+        session->update(kTick, MinigameInput());
     }
     EXPECT_EQ(host.count("obstacle"), 1u);
     EXPECT_EQ(session->player()->lastObstacleHit, 2u);
 }
 
-TEST(MiniGameSession, a_segment_that_passes_a_follower_still_touches_it) {
+namespace {
+
+// A swoop session with one obstacle on the line of the Taris-shaped track,
+// 60 units ahead; the bike rides at speed 100.
+std::unique_ptr<MinigameSession> swoopWithObstacle(ScriptedHost &host,
+                                                   bool tsl,
+                                                   bool bikeScript,
+                                                   const std::string &obstacleScript) {
+    auto spec = swoopSpec(0);
+    if (!bikeScript) {
+        spec.player.scripts.onHitObstacle.clear();
+    }
+    MinigameObstacleSpec obstacleSpec;
+    obstacleSpec.name = "mgo01";
+    obstacleSpec.scripts.onHitFollower = obstacleScript;
+    spec.obstacles.push_back(obstacleSpec);
+    MinigameSession::ObstaclePlacement placement;
+    placement.name = "mgo01";
+    placement.position = glm::vec3(100.0f, 60.0f, 0.0f);
+    placement.hasHitbump = true;
+    placement.hitbumpMin = glm::vec3(97.0f, 58.0f, -1.0f);
+    placement.hitbumpMax = glm::vec3(103.0f, 62.0f, 1.0f);
+    auto session = std::make_unique<MinigameSession>(host);
+    session->setTSL(tsl);
+    session->load(spec, tarisTrack(), {}, {placement});
+    session->setObjectId(0, 1);
+    session->setObjectId(1, 2);
+    session->setPlayerSpeed(100.0f);
+    session->setPlayerMaxSpeed(100.0f);
+    return session;
+}
+
+} // namespace
+
+// KotOR: a hit runs the bike's OnHitObstacle and the obstacle's OnHitFollower.
+TEST(MinigameSession, a_kotor_obstacle_hit_runs_the_bikes_and_the_obstacles_scripts) {
+    ScriptedHost host;
+    auto session = swoopWithObstacle(host, false, true, "mine");
+    for (int i = 0; i < 60; ++i) {
+        session->update(kTick, MinigameInput());
+    }
+    EXPECT_EQ(host.count("obstacle"), 1u);
+    EXPECT_EQ(host.count("mine"), 1u);
+    EXPECT_FALSE(session->player()->dead);
+}
+
+// TSL: the obstacle's script, and the bike's only when the obstacle has none.
+TEST(MinigameSession, a_tsl_obstacle_hit_runs_the_obstacles_script_first) {
+    {
+        ScriptedHost host;
+        auto session = swoopWithObstacle(host, true, true, "mine");
+        for (int i = 0; i < 60; ++i) {
+            session->update(kTick, MinigameInput());
+        }
+        EXPECT_EQ(host.count("mine"), 1u);
+        EXPECT_EQ(host.count("obstacle"), 0u);
+    }
+    {
+        ScriptedHost host;
+        auto session = swoopWithObstacle(host, true, true, "");
+        for (int i = 0; i < 60; ++i) {
+            session->update(kTick, MinigameInput());
+        }
+        EXPECT_EQ(host.count("obstacle"), 1u);
+    }
+}
+
+// With no OnHitObstacle on the bike, the default wrecks it.
+TEST(MinigameSession, the_default_obstacle_hit_wrecks_the_bike) {
+    for (bool tsl : {false, true}) {
+        ScriptedHost host;
+        auto session = swoopWithObstacle(host, tsl, false, "");
+        for (int i = 0; i < 60; ++i) {
+            session->update(kTick, MinigameInput());
+        }
+        EXPECT_TRUE(session->player()->dead) << (tsl ? "TSL" : "KotOR");
+        ASSERT_EQ(host.died.size(), 1u);
+        EXPECT_EQ(host.died.front(), "v_superbike");
+    }
+}
+
+// The TSL courses put arches over the track. Their hitbump starts above the
+// bike, which passes under it.
+TEST(MinigameSession, a_hitbump_above_the_bike_is_passed_under) {
+    ScriptedHost host;
+    auto session = std::make_unique<MinigameSession>(host);
+    MinigameSession::ObstaclePlacement arch;
+    arch.name = "510ond_mgc12";
+    arch.position = glm::vec3(100.0f, 60.0f, 0.0f);
+    arch.hasHitbump = true;
+    arch.hitbumpMin = glm::vec3(90.0f, 58.0f, 7.5f);
+    arch.hitbumpMax = glm::vec3(110.0f, 92.0f, 10.0f);
+    session->load(swoopSpec(0), tarisTrack(), {}, {arch});
+    session->setObjectId(0, 1);
+    session->setObjectId(1, 2);
+    session->setPlayerSpeed(100.0f);
+    session->setPlayerMaxSpeed(100.0f);
+    for (int i = 0; i < 60; ++i) {
+        session->update(kTick, MinigameInput());
+    }
+    EXPECT_EQ(host.count("obstacle"), 0u);
+    EXPECT_EQ(session->player()->lastObstacleHit, 0u);
+}
+
+// The TSL jump: SWMG_SetJumpSpeed lifts the bike, the tunnel's Z limit is
+// the ceiling, and gravity brings it back to its starting height.
+TEST(MinigameSession, a_jump_rises_to_the_tunnel_ceiling_and_lands) {
+    ScriptedHost host;
+    auto session = makeSwoop(host, 0, {});
+    session->setTunnelPos(glm::vec3(13.0f, 3.0f, 6.0f));
+    session->setTunnelNeg(glm::vec3(-13.0f, -3.0f, 0.0f));
+    float ground = session->offset().z;
+
+    session->setJumpSpeed(30.0f);
+    session->update(kTick, MinigameInput());
+    EXPECT_NEAR(session->offset().z, ground + 1.0f, 1e-4f);
+    for (int i = 0; i < 9; ++i) {
+        session->update(kTick, MinigameInput());
+    }
+    EXPECT_GT(session->offset().z, ground + 5.0f);
+    EXPECT_LE(session->offset().z, ground + 6.0f);
+    EXPECT_LE(session->jumpSpeed(), 0.0f);
+
+    for (int i = 0; i < 60; ++i) {
+        session->update(kTick, MinigameInput());
+    }
+    EXPECT_FLOAT_EQ(session->offset().z, ground);
+    EXPECT_FLOAT_EQ(session->jumpSpeed(), 0.0f);
+}
+
+// Without a ceiling, a jump at 30 units per second (the speed the TSL jump
+// script gives) stays in the air 2 * 30 / 45.8 = 1.31 s.
+TEST(MinigameSession, a_jump_stays_in_the_air_for_the_time_gravity_gives) {
+    ScriptedHost host;
+    auto session = makeSwoop(host, 0, {});
+    session->setTunnelPos(glm::vec3(13.0f, 3.0f, 100.0f));
+    session->setTunnelNeg(glm::vec3(-13.0f, -3.0f, 0.0f));
+    float ground = session->offset().z;
+
+    session->setJumpSpeed(30.0f);
+    int airborne = 0;
+    float peak = ground;
+    for (int i = 0; i < 300; ++i) {
+        session->update(kTick, MinigameInput());
+        if (session->offset().z <= ground) {
+            break;
+        }
+        peak = glm::max(peak, session->offset().z);
+        ++airborne;
+    }
+    float expected = 2.0f * 30.0f / kMinigameGravity;
+    EXPECT_NEAR(airborne * kTick, expected, 2.0f * kTick);
+    // Stepped at 1/30 s, the peak is within one update's rise of v^2 / 2g.
+    EXPECT_NEAR(peak - ground, 30.0f * 30.0f / (2.0f * kMinigameGravity), 30.0f * kTick);
+}
+
+// A barrier across the track (the TSL courses have them) stops a bike on the
+// ground. A bike that jumps before it passes over.
+TEST(MinigameSession, a_jumping_bike_passes_over_a_hitbump) {
+    auto run = [](bool jump) {
+        ScriptedHost host;
+        auto session = std::make_unique<MinigameSession>(host);
+        MinigameSession::ObstaclePlacement barrier;
+        barrier.name = "510ond_mgc13";
+        barrier.position = glm::vec3(100.0f, 60.0f, 0.0f);
+        barrier.hasHitbump = true;
+        barrier.hitbumpMin = glm::vec3(80.0f, 58.0f, -1.0f);
+        barrier.hitbumpMax = glm::vec3(120.0f, 62.0f, 4.0f);
+        session->load(swoopSpec(0), tarisTrack(), {}, {barrier});
+        session->setObjectId(0, 1);
+        session->setObjectId(1, 2);
+        session->setTunnelPos(glm::vec3(13.0f, 3.0f, 6.0f));
+        session->setTunnelNeg(glm::vec3(-13.0f, -3.0f, 0.0f));
+        session->setPlayerSpeed(100.0f);
+        session->setPlayerMaxSpeed(100.0f);
+        if (jump) {
+            session->setJumpSpeed(30.0f);
+        }
+        for (int i = 0; i < 60; ++i) {
+            session->update(kTick, MinigameInput());
+        }
+        return host.count("obstacle");
+    };
+    EXPECT_EQ(run(false), 1u);
+    EXPECT_EQ(run(true), 0u);
+}
+
+TEST(MinigameSession, a_segment_that_passes_a_follower_still_touches_it) {
     // At speed the bike covers more than a pad's diameter in one update; the
     // test is between movement segments, not end points.
-    EXPECT_NEAR(miniGameSegmentDistance(glm::vec3(0.0f, -10.0f, 0.0f), glm::vec3(0.0f, 10.0f, 0.0f),
+    EXPECT_NEAR(minigameSegmentDistance(glm::vec3(0.0f, -10.0f, 0.0f), glm::vec3(0.0f, 10.0f, 0.0f),
                                         glm::vec3(1.0f, 0.0f, 0.0f), glm::vec3(1.0f, 0.0f, 0.0f)),
                 1.0f, 1e-5f);
-    EXPECT_TRUE(miniGameSegmentHitsBox2D(glm::vec3(0.0f, -10.0f, 5.0f), glm::vec3(0.0f, 10.0f, 5.0f),
+    EXPECT_TRUE(minigameSegmentHitsBox2D(glm::vec3(0.0f, -10.0f, 5.0f), glm::vec3(0.0f, 10.0f, 5.0f),
                                          glm::vec3(-1.0f, -1.0f, 0.0f), glm::vec3(1.0f, 1.0f, 0.0f)));
-    EXPECT_FALSE(miniGameSegmentHitsBox2D(glm::vec3(3.0f, -10.0f, 0.0f), glm::vec3(3.0f, 10.0f, 0.0f),
+    EXPECT_FALSE(minigameSegmentHitsBox2D(glm::vec3(3.0f, -10.0f, 0.0f), glm::vec3(3.0f, 10.0f, 0.0f),
                                           glm::vec3(-1.0f, -1.0f, 0.0f), glm::vec3(1.0f, 1.0f, 0.0f)));
 }
 
-TEST(MiniGameSession, the_turret_offset_wraps_on_an_infinite_axis) {
+TEST(MinigameSession, an_infinite_tunnel_axis_is_not_held) {
     ScriptedHost host;
-    MinigameSpec spec;
-    spec.type = MinigameType::Turret;
-    spec.player.tunnelXNeg = 2.0f;
-    spec.player.tunnelXPos = 45.0f;
-    spec.player.tunnelInfinite = glm::vec3(0.0f, 0.0f, 1.0f);
-    MiniGameSession session(host);
-    session.load(spec, MiniGameTrack::fixed(glm::vec3(0.0f)), {}, {});
-    session.setPlayerOffset(glm::vec3(80.0f, 0.0f, 370.0f));
-    EXPECT_FLOAT_EQ(session.offset().x, 45.0f);
-    EXPECT_FLOAT_EQ(session.offset().z, 10.0f);
-    session.setPlayerOffset(glm::vec3(0.0f, 0.0f, -20.0f));
-    EXPECT_FLOAT_EQ(session.offset().x, 2.0f);
-    EXPECT_FLOAT_EQ(session.offset().z, 340.0f);
+    auto session = makeSwoop(host, 0, {});
+    session->setTunnelPos(glm::vec3(20.0f, 0.0f, 0.0f));
+    session->setTunnelNeg(glm::vec3(-20.0f, 0.0f, 0.0f));
+    session->setPlayerOffset(glm::vec3(30.0f, 0.0f, 0.0f));
+    EXPECT_FLOAT_EQ(session->offset().x, 20.0f);
+    session->setTunnelInfinite(glm::vec3(1.0f, 0.0f, 0.0f));
+    session->setPlayerOffset(glm::vec3(30.0f, 0.0f, 0.0f));
+    EXPECT_FLOAT_EQ(session->offset().x, 30.0f);
 }
 
-TEST(MiniGameSession, a_scripted_race_finishes_with_the_same_time_at_two_frame_rates) {
-    RaceResult at60 = runRace(1.0 / 60.0);
-    RaceResult at144 = runRace(1.0 / 144.0);
+TEST(MinigameSession, a_destroyed_object_leaves_its_list_without_on_death) {
+    ScriptedHost host;
+    std::vector<glm::vec3> pads {{0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 0.0f}};
+    auto session = makeSwoop(host, 2, pads);
+    session->destroy(*session->enemy(0));
+    EXPECT_EQ(session->enemyCount(), 1);
+    EXPECT_EQ(session->enemy(0)->objectId, 102u);
+    EXPECT_TRUE(session->actors()[1].dead);
+    EXPECT_TRUE(host.died.empty());
+}
+
+TEST(MinigameSession, a_scripted_race_runs_from_the_countdown_to_the_finish) {
+    RaceResult race = runRace();
+    ASSERT_GT(race.raceTime, 0.0f);
+    EXPECT_GT(race.boosts, 0);
+    EXPECT_GT(race.finish.y, 3800.0f);
+    // Five gears and a few pads: in the range of the Taris beat time (38.43 s).
+    EXPECT_GT(race.raceTime, 25.0f);
+    EXPECT_LT(race.raceTime, 50.0f);
+    // Running it again gives the same race.
+    RaceResult again = runRace();
+    EXPECT_EQ(race.raceTime, again.raceTime);
+    EXPECT_EQ(race.ticks, again.ticks);
+    EXPECT_EQ(race.finish, again.finish);
+}
+
+// Fork-only: the fixed-step clock, the turret on the session, Pazaak cards.
+
+// The harness autopilot on the scripted K1 race: it presses the shift key
+// once per gear, at that gear's top speed, and so finishes faster than a
+// player who shifts as soon as each gear allows. An obstacle on the line of
+// a pad is steered round.
+TEST(SwoopAutopilot, shifts_once_per_gear_at_its_top_and_steers_round_obstacles) {
+    std::vector<glm::vec3> pads {{111.573f, 190.006f, 0.0f}, {81.483f, 338.016f, 0.0f}, {113.217f, 528.379f, 0.0f},
+                                 {102.557f, 582.581f, 0.0f}, {90.152f, 724.358f, 0.0f}, {107.983f, 852.101f, 0.0f}};
+    ScriptedHost host;
+    auto session = std::make_unique<MinigameSession>(host);
+    std::vector<MinigameTrack> padTracks;
+    for (const auto &position : pads) {
+        padTracks.push_back(MinigameTrack::fixed(position));
+    }
+    // An obstacle across the way to the third pad, and its hitbump.
+    MinigameObstacleSpec rock;
+    rock.name = "mgo_rock";
+    std::vector<MinigameSession::ObstaclePlacement> obstacles(1);
+    obstacles[0].name = "mgo_rock";
+    obstacles[0].position = glm::vec3(113.0f, 472.0f, 0.0f);
+    obstacles[0].hasHitbump = true;
+    obstacles[0].hitbumpMin = glm::vec3(106.0f, 470.0f, -5.0f);
+    obstacles[0].hitbumpMax = glm::vec3(120.0f, 474.0f, 5.0f);
+    auto spec = swoopSpec(pads.size());
+    spec.obstacles.push_back(rock);
+    session->load(spec, tarisTrack(), std::move(padTracks), obstacles);
+    for (size_t i = 0; i < session->actors().size(); ++i) {
+        session->setObjectId(i, static_cast<uint32_t>(100 + i));
+    }
+    SwoopScripts scripts;
+    scripts.session = session.get();
+    scripts.install(host);
+    int obstacleHits = 0;
+    host.scripts["obstacle"] = [&](uint32_t) { ++obstacleHits; };
+    session->start();
+
+    SwoopAutopilot pilot;
+    MinigameInput input;
+    for (int step = 0; step < 200000 && scripts.raceTime < 0.0f; ++step) {
+        SwoopAutopilot::Reading reading;
+        reading.countingDown = scripts.gear < 0;
+        pilot.update(*session, reading, input);
+        scripts.clock += kTick;
+        session->update(kTick, input);
+    }
+    ASSERT_GT(scripts.raceTime, 0.0f);
+    EXPECT_EQ(obstacleHits, 0);
+    EXPECT_GT(scripts.boosts, 0);
+    // Gear 0 to 5 is five presses, each one shift; none in the countdown.
+    EXPECT_EQ(scripts.gear, 6);
+    EXPECT_LE(host.count("onfire"), 7u);
+    RaceResult eager = runRace();
+    EXPECT_LT(scripts.raceTime, eager.raceTime);
+}
+
+TEST(MinigameSession, a_scripted_race_finishes_with_the_same_time_at_two_frame_rates) {
+    RaceResult at60 = runRaceAtFrameRate(1.0 / 60.0);
+    RaceResult at144 = runRaceAtFrameRate(1.0 / 144.0);
     ASSERT_GT(at60.raceTime, 0.0f);
     EXPECT_EQ(at60.raceTime, at144.raceTime);
     EXPECT_EQ(at60.ticks, at144.ticks);
@@ -566,6 +1202,23 @@ TEST(MiniGameSession, a_scripted_race_finishes_with_the_same_time_at_two_frame_r
     // Five gears and a few pads: in the range of the Taris beat time (38.43 s).
     EXPECT_GT(at60.raceTime, 25.0f);
     EXPECT_LT(at60.raceTime, 50.0f);
+}
+
+TEST(MinigameSession, the_turret_offset_wraps_on_an_infinite_axis) {
+    ScriptedHost host;
+    MinigameSpec spec;
+    spec.type = MinigameType::Turret;
+    spec.player.tunnelXNeg = 2.0f;
+    spec.player.tunnelXPos = 45.0f;
+    spec.player.tunnelInfinite = glm::vec3(0.0f, 0.0f, 1.0f);
+    MinigameSession session(host);
+    session.load(spec, MinigameTrack::fixed(glm::vec3(0.0f)), {}, {});
+    session.setPlayerOffset(glm::vec3(80.0f, 0.0f, 370.0f));
+    EXPECT_FLOAT_EQ(session.offset().x, 45.0f);
+    EXPECT_FLOAT_EQ(session.offset().z, 10.0f);
+    session.setPlayerOffset(glm::vec3(0.0f, 0.0f, -20.0f));
+    EXPECT_FLOAT_EQ(session.offset().x, 2.0f);
+    EXPECT_FLOAT_EQ(session.offset().z, 340.0f);
 }
 
 TEST(PazaakCards, model_variation_selects_the_card) {

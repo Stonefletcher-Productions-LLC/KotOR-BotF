@@ -30,6 +30,12 @@ namespace resource {
 struct Dialog {
     struct WaitFlags {
         static constexpr int waitAnimFinish = 1;
+        /** The node waits for its sound to finish. */
+        static constexpr int waitSoundFinish = 2;
+        /** The node waits for its participants' dialog animations to finish. */
+        static constexpr int waitParticipantAnimFinish = 4;
+        /** The node waits for its fade to finish. */
+        static constexpr int waitFadeFinish = 8;
     };
 
     struct Stunt {
@@ -51,6 +57,8 @@ struct Dialog {
         int logic {0};
         ConditionParams params;
         ConditionParams params2;
+        /** A reply this link leads to is listed even when its condition fails. */
+        bool displayInactive {false};
     };
 
     struct ParticipantAnimation {
@@ -66,6 +74,8 @@ struct Dialog {
 
         std::string speaker;
         std::string text;
+        /** The talk table string of the node's text, or -1 for none. */
+        int textStrRef {-1};
         std::string voResRef;
         std::string script;
         std::string script2;
@@ -77,18 +87,39 @@ struct Dialog {
         float plotXPPercentage {0.0f};
         ActionParams actionParams;
         ActionParams actionParams2;
+        /** Seconds the node stays, or -1 for none of its own. */
         int delay {0};
         int waitFlags {0};
+        /** The node's sound is a recorded voice, which times the node by the dialog's entry delay. */
+        bool soundExists {false};
+        /**
+         * TSL: the node's sound, or else its voice-over, takes a variation
+         * number added to its name, as alien speech does.
+         */
+        bool soundTakesVariation {false};
+        /**
+         * TSL: the node is authored as having its variation number already:
+         * a shown entry adds none, though a barked one-liner still does.
+         */
+        bool soundVariationAdded {false};
+        /**
+         * The node is spoken by its voice-over alone: with subtitles off, the
+         * cinematic panel does not show its text.
+         */
+        bool voiceOverOnly {false};
+        /** TSL: the entry cannot be skipped, even in a skippable conversation. */
+        bool nodeUnskippable {false};
+        /** How the entry fades the screen: 0 not at all; 1 and 4 towards the colour, others away from it. */
+        int fadeType {0};
+        glm::vec3 fadeColor {0.0f};
+        /** Seconds before the fade starts. */
+        float fadeDelay {0.0f};
+        /** Seconds the fade takes; none for types 1 and 2, which cut. */
+        float fadeLength {0.0f};
         int cameraId {-1};
         int cameraAngle {0};
         int cameraAnimation {0};
         float camFieldOfView {0.0f};
-        // Node fade: 0 none; 1 and 4 fade out to the colour, any other value
-        // fades in from it. Delay and length are seconds.
-        int fadeType {0};
-        glm::vec3 fadeColor {0.0f};
-        float fadeDelay {0.0f};
-        float fadeLength {0.0f};
         // Row of videoeffects.2da shown while the node is up; -1 is none.
         int camVidEffect {-1};
         // Metres added to the dialog camera's height and to its look-at point.
@@ -102,27 +133,27 @@ struct Dialog {
     std::string resRef;
     bool skippable {false};
     std::string cameraModel;
+    /** The music the conversation plays once from its start; empty for none. */
+    std::string ambientTrack;
     std::vector<EntryReplyLink> startEntries;
     std::vector<EntryReply> entries;
     std::vector<EntryReply> replies;
     std::string endScript;
-    // Runs instead of endScript when the conversation is cut off rather than
-    // reaching an end node (dlg EndConverAbort).
+    /** The script an interrupted conversation runs in place of endScript. */
     std::string abortScript;
     int entryIndex {-1};
     bool animatedCutscene {false};
-    std::vector<Stunt> stunts;
-    ConversationType conversationType {ConversationType::Cinematic};
-    // Participants put their weapons (UnequipItems) and head items
-    // (UnequipHItem) away for the conversation and take them back after.
-    bool unequipItems {false};
-    bool unequipHItem {false};
+    /** Seconds a voiced node without a delay of its own stays, besides waiting for its voice. */
+    uint32_t entryDelay {0};
+    /** Shots frame the participants' models where they stand, rather than their camera hooks. */
     bool oldHitCheck {false};
+    std::vector<Stunt> stunts;
+    /** The conversation puts away the items in its participants' hands while it lasts. */
+    bool unequipItems {false};
+    /** The conversation puts away the items on its participants' heads while it lasts. */
+    bool unequipHeadItem {false};
+    ConversationType conversationType {ConversationType::Cinematic};
     // Default delays for entries and replies whose own Delay is -1.
-    uint32_t delayEntry {0};
-    uint32_t delayReply {0};
-    // Music track (a music resource) played while the conversation runs.
-    std::string ambientTrack;
     ComputerType computerType {ComputerType::Normal};
 
     bool isSkippable() const { return skippable; }

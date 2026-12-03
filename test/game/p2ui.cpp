@@ -15,7 +15,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-// Playtest 1b UI fixes (batch P2-UI, design note p2_ui).
+// Playtest 1b UI fixes (batch P2-UI, eval/spec/p2_ui.md).
 
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
@@ -25,7 +25,7 @@
 #include "../fixtures/resource.h"
 
 #include "reone/game/game.h"
-#include "reone/game/mapexploration.h"
+#include "reone/game/areamapstate.h"
 #include "reone/game/object/area.h"
 #include "reone/game/object/creature.h"
 #include "reone/game/object/module.h"
@@ -69,7 +69,7 @@ protected:
         auto pc = addCreature("player");
         _game->party().addMember(kNpcPlayer, pc);
         _game->party().setPlayer(pc);
-        pc->adjustGoodEvil(50);
+        pc->modifyAlignment(50, false);
         return pc;
     }
 
@@ -100,47 +100,28 @@ constexpr int kNeutral = 1;
 
 // --- Alignment feedback (item 20) -----------------------------------------------
 
-TEST(P2UIStatusSummary, light_and_dark_gains_in_one_batch_net_out) {
-    StatusSummaryAccumulator summary;
-    summary.submitAlignment(5);
-    summary.submitAlignment(-2);
-    EXPECT_TRUE(summary.pending().entry(StatusSummaryCategory::LightSideShift).active);
-    EXPECT_FALSE(summary.pending().entry(StatusSummaryCategory::DarkSideShift).active);
+// Retired: P2UIStatusSummary.light_and_dark_gains_in_one_batch_net_out and
+// a_new_batch_starts_its_alignment_totals_afresh tested StatusSummaryAccumulator::submitAlignment, removed with
+// Game::submitAlignmentShift (upstream's AdjustAlignment uses submit(), and a batch presents only once a report
+// requests it).
 
-    summary.submitAlignment(-6);
-    EXPECT_FALSE(summary.pending().entry(StatusSummaryCategory::LightSideShift).active);
-    EXPECT_TRUE(summary.pending().entry(StatusSummaryCategory::DarkSideShift).active);
-
-    // Equal gains show neither, and leave nothing to present.
-    summary.submitAlignment(3);
-    EXPECT_FALSE(summary.pending().entry(StatusSummaryCategory::LightSideShift).active);
-    EXPECT_FALSE(summary.pending().entry(StatusSummaryCategory::DarkSideShift).active);
-    EXPECT_TRUE(summary.pending().empty());
-    EXPECT_FALSE(summary.beginPresentation());
-}
-
-TEST(P2UIStatusSummary, a_new_batch_starts_its_alignment_totals_afresh) {
-    StatusSummaryAccumulator summary;
-    summary.submitAlignment(-4);
-    ASSERT_TRUE(summary.beginPresentation());
-    EXPECT_TRUE(summary.displayed()->entry(StatusSummaryCategory::DarkSideShift).active);
-    summary.submitAlignment(1);
-    EXPECT_TRUE(summary.pending().entry(StatusSummaryCategory::LightSideShift).active);
-    EXPECT_FALSE(summary.pending().entry(StatusSummaryCategory::DarkSideShift).active);
-}
-
+// MERGE-NOTE(testaudit): upstream's AdjustAlignment submits each side on its own and shows the
+// net shift beside them (StatusSummaryAccumulator::submit), where ours netted the two sides.
 TEST_F(P2UITest, adjust_alignment_on_the_player_feeds_the_status_summary) {
     auto pc = addPlayer();
     adjust(pc, kLightSide, 4);
     EXPECT_TRUE(_game->statusSummary().pending().entry(StatusSummaryCategory::LightSideShift).active);
     adjust(pc, kDarkSide, 10);
-    EXPECT_TRUE(_game->statusSummary().pending().entry(StatusSummaryCategory::DarkSideShift).active);
-    EXPECT_FALSE(_game->statusSummary().pending().entry(StatusSummaryCategory::LightSideShift).active);
+    const auto &pending = _game->statusSummary().pending();
+    EXPECT_TRUE(pending.entry(StatusSummaryCategory::DarkSideShift).active);
+    EXPECT_TRUE(pending.entry(StatusSummaryCategory::LightSideShift).active);
+    EXPECT_TRUE(pending.entry(StatusSummaryCategory::NetShift).active);
+    EXPECT_EQ(4 - 10, pending.entry(StatusSummaryCategory::NetShift).amount);
 }
 
 TEST_F(P2UITest, neutral_shift_counts_towards_the_side_it_moves) {
     auto pc = addPlayer();
-    pc->adjustGoodEvil(30); // 80
+    pc->modifyAlignment(30, false); // 80
     adjust(pc, kNeutral, 10);
     EXPECT_EQ(70, pc->goodEvil());
     EXPECT_TRUE(_game->statusSummary().pending().entry(StatusSummaryCategory::DarkSideShift).active);
@@ -149,7 +130,7 @@ TEST_F(P2UITest, neutral_shift_counts_towards_the_side_it_moves) {
 TEST_F(P2UITest, other_creatures_shifts_and_no_ops_show_nothing) {
     addPlayer();
     auto npc = addCreature("carth");
-    npc->adjustGoodEvil(50);
+    npc->modifyAlignment(50, false);
     adjust(npc, kLightSide, 5);
     EXPECT_EQ(55, npc->goodEvil());
     EXPECT_TRUE(_game->statusSummary().pending().empty());
@@ -162,14 +143,7 @@ TEST_F(P2UITest, other_creatures_shifts_and_no_ops_show_nothing) {
 
 // --- XP rows and floating XP (items 7, 8) ------------------------------------------
 
-TEST_F(P2UITest, stealth_xp_reaches_the_summary_with_its_amount) {
-    addPlayer();
-    int given = _game->party().awardXP(37, XPSource::Stealth);
-    EXPECT_EQ(37, given);
-    const auto &entry = _game->statusSummary().pending().entry(StatusSummaryCategory::StealthXP);
-    EXPECT_TRUE(entry.active);
-    EXPECT_EQ(37, entry.amount);
-}
+// sync-1108: retired P2UITest.stealth_xp_reaches_the_summary_with_its_amount: upstream (#383) submits the stealth XP summary from Area::awardStealthXP, not from Party::awardXP.
 
 TEST_F(P2UITest, award_xp_returns_what_the_pool_got) {
     addPlayer();

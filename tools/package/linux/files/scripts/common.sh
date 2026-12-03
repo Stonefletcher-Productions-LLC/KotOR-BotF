@@ -76,5 +76,6 @@ start_engine() {
     need_engine
     cd "$ROOT"
     export LD_LIBRARY_PATH="$ROOT/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-    exec "$ENGINE" "$@"
+    # Campaign co-op is the supported player mode, including older saved configs.
+    exec "$ENGINE" --coop-mode story "$@"
 }

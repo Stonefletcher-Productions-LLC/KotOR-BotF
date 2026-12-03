@@ -22,7 +22,7 @@ enum class SaveKind {
     Quick,
     Auto,
     Developer,
-    Checkpoint, // the area checkpoint (co-op design notes "Party wipe"), slot kAreaCheckpointSlot
+    Checkpoint, // the area checkpoint (CO-OP_DESIGN.md "Party wipe"), slot kAreaCheckpointSlot
 };
 
 /** The "Area checkpoint" slot: written on every area entry, overwriting itself. */

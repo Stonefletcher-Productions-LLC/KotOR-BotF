@@ -36,7 +36,7 @@ class Object;
 class ServicesView;
 
 /**
- * Hit and clash visuals (design note p2_combat, item 4). Presentation only:
+ * Hit and clash visuals (eval/spec/p2_combat.md, item 4). Presentation only:
  * they go straight to the visual effect presenter, never through the
  * simulation's effect lists, and draw nothing from the gameplay stream.
  */
@@ -73,16 +73,6 @@ void presentAt(Game &game, ServicesView &services, int row, const glm::vec3 &pos
  */
 void presentAttack(Game &game, ServicesView &services, const Object &target,
                    bool ranged, bool landed, bool deflected, int damageFlags);
-
-/**
- * A spell's cast-hand visual (spells.2da casthandvisual) on the caster's
- * right hand, until endCastHand. Null when the spell names none that K1
- * ships. Goes to co-op guests like any visual effect.
- */
-std::shared_ptr<VisualEffectPresenter::Request> beginCastHand(Game &game, ServicesView &services, int spellRow, const Object &caster);
-
-/** End a cast-hand visual begun by beginCastHand (null: nothing). */
-void endCastHand(std::shared_ptr<VisualEffectPresenter::Request> &request);
 
 } // namespace hitvisuals
 

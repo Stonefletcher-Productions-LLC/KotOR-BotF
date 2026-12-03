@@ -40,6 +40,9 @@ void SceneInitializer::invoke() {
     // character screen's alignment poses move the camera until charrec_light's
     // small box at the feet leaves the frame, which culled the character too.
     model->setCullingEnabled(false);
+    if (_room) {
+        _sceneGraph.addRoot(_room);
+    }
     _sceneGraph.addRoot(model);
     _sceneGraph.setAmbientLightColor(_ambientLightColor);
     if (_prewarmEmitters) {
@@ -67,6 +70,7 @@ void SceneInitializer::invoke() {
         model->attach(_cameraNodeName, *cameraNode);
         cameraNode->setLocalTransform(_cameraTransform);
     }
+    cameraNode->setWorldOffset(_cameraWorldOffset);
     _sceneGraph.setActiveCamera(cameraNode.get());
 }
 
@@ -96,6 +100,11 @@ SceneInitializer &SceneInitializer::modelSupplier(const std::function<std::share
     return *this;
 }
 
+SceneInitializer &SceneInitializer::room(std::shared_ptr<ModelSceneNode> room) {
+    _room = std::move(room);
+    return *this;
+}
+
 SceneInitializer &SceneInitializer::modelScale(float scale) {
     _modelScale = scale;
     return *this;
@@ -113,6 +122,11 @@ SceneInitializer &SceneInitializer::cameraTransform(glm::mat4 transform) {
 
 SceneInitializer &SceneInitializer::cameraFromModelNode(std::string nodeName) {
     _cameraNodeName = std::move(nodeName);
+    return *this;
+}
+
+SceneInitializer &SceneInitializer::cameraWorldOffset(glm::vec3 offset) {
+    _cameraWorldOffset = std::move(offset);
     return *this;
 }
 

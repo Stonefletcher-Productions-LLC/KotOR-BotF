@@ -1,6 +1,6 @@
 /* Copyright (c) 2026 The reone project contributors */
 
-// Co-op progression (co-op design notes items 4 and 5): the character sheet a
+// Co-op progression (CO-OP_DESIGN.md items 4 and 5): the character sheet a
 // client needs for its companion's screens, and the client's level-up, which
 // the host checks against its own rules before applying.
 
@@ -20,6 +20,7 @@
 #include "reone/game/d20/prestige.h"
 #include "reone/game/d20/spells.h"
 #include "reone/game/game.h"
+#include "reone/game/coopreplication.h"
 #include "reone/game/object/creature.h"
 #include "reone/game/object/item.h"
 #include "reone/resource/k2merge.h"
@@ -97,7 +98,7 @@ bool isClassSkill(const CreatureClass &clazz, const CreatureAttributes &attribut
 // K2 Force forms due at the new Force-class level (K2 merge only), as the
 // level-up screen grants them.
 void grantDueForms(Game &game, CreatureAttributes &attributes, int goodEvil) {
-    if (!game.services().resource.k2Merge) {
+    if (!game.k2ContentInK1()) { // the merge mounted and k2_content_in_k1 on
         return;
     }
     ClassType line = ClassType::Invalid;
@@ -303,7 +304,7 @@ CommandReject validateCoopLevelUp(Game &game, const Creature &companion, int hos
     }
     for (int feat : picks) {
         auto type = static_cast<FeatType>(feat);
-        if (result.hasFeat(type) || !services.feats.isLevelUpCandidate(type, result, *clazz)) {
+        if (result.hasFeat(type) || !isLevelUpFeatCandidate(services.feats, type, result, *clazz)) {
             return CommandReject::LevelUpInvalid;
         }
         result.addFeat(type);
@@ -376,7 +377,7 @@ CharacterSheet coopCharacterSheet(const Creature &creature, bool levelUpAllowed)
         if (!item || slot < 0 || slot > 255 || sheet.equipment.size() >= kMaxSheetEquipment) {
             continue;
         }
-        auto resref = boost::to_lower_copy(item->blueprintResRef());
+        auto resref = coopItemResRef(*item);
         if (resref.empty() || resref.size() > 16) {
             continue;
         }
@@ -412,7 +413,7 @@ void applyCoopCharacterSheet(Game &game, Creature &creature, const CharacterShee
     for (const auto &entry : sheet.equipment) {
         slots.insert(entry.slot);
         auto have = creature.getEquippedItem(entry.slot);
-        if (have && boost::iequals(have->blueprintResRef(), entry.resref)) {
+        if (have && boost::iequals(coopItemResRef(*have), entry.resref)) {
             continue;
         }
         if (have) {

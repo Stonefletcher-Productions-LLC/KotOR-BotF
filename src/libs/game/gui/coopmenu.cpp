@@ -5,7 +5,6 @@
 #include <algorithm>
 #include <cctype>
 
-#include "reone/game/coopprompts.h"
 #include "reone/game/coopsession.h"
 #include "reone/game/game.h"
 #include "reone/gui/control/button.h"
@@ -103,9 +102,8 @@ void CoopMenu::onGUILoaded() {
         _entryText = std::static_pointer_cast<Label>(_entryGUI->findControl("EDITBOX"));
         _entryOk = std::static_pointer_cast<Button>(_entryGUI->findControl("BTN_OK"));
         _entryCancel = std::static_pointer_cast<Button>(_entryGUI->findControl("BTN_CANCEL"));
-        _entryTitle = std::static_pointer_cast<Label>(_entryGUI->findControl("LBL_TITLE"));
-        if (_entryTitle) {
-            _entryTitle->setTextMessage(prompts().entryTitle());
+        if (auto title = std::static_pointer_cast<Label>(_entryGUI->findControl("LBL_TITLE"))) {
+            title->setTextMessage("Type or paste the join code:");
         }
         if (_entryOk) {
             _entryOk->setTextMessage("Connect");
@@ -136,6 +134,9 @@ void CoopMenu::close() {
 }
 
 CoopMenu::View CoopMenu::currentView() {
+    if (_game.coopPreparing()) {
+        return View::Connecting;
+    }
     auto *coop = _game.coop();
     if (!coop) {
         return View::Idle;
@@ -197,7 +198,10 @@ std::string CoopMenu::hostText() {
     auto online = coop->onlineStatus();
     std::string text;
     if (!online.online) {
-        text = prompts().hostWithoutService();
+        int port = _game.coopDefaults().port ? _game.coopDefaults().port : 27015;
+        text = "Hosting on UDP port " + std::to_string(port) +
+               ". No co-op service is set up, so there is no join code: friends join with your address, ip:port "
+               "(you may need to forward the port).";
     } else if (online.state == "hosted" && !online.code.empty()) {
         text = "Join code:   " + net::displayJoinCode(online.code) +
                "\n\nGive this code to your friends. It works while you host; New code cancels it.";
@@ -223,7 +227,7 @@ std::string CoopMenu::hostText() {
         } else if (coop->pairedMode()) {
             text += " - guest character";
         } else {
-            text += " - waiting for a companion";
+            text += " - spectating until a companion is available";
         }
     }
     if (_place == Place::MainMenu) {
@@ -236,10 +240,13 @@ std::string CoopMenu::hostText() {
 }
 
 std::string CoopMenu::connectingText() {
+    if (_game.coopPreparing()) {
+        return _game.coopPreparationText();
+    }
     auto *coop = _game.coop();
     switch (coop->joinProgress()) {
     case CoopSession::JoinProgress::Waiting:
-        return "Connected. Waiting for the host to accept you and for a free companion...";
+        return "Connected. Waiting for the host to admit you or start the campaign...";
     case CoopSession::JoinProgress::Reconnecting:
         return "Connection to the host lost. Reconnecting...";
     case CoopSession::JoinProgress::Joined:
@@ -257,29 +264,27 @@ std::string CoopMenu::connectingText() {
 void CoopMenu::refresh() {
     auto view = currentView();
     _view = view;
-    auto prompts = this->prompts();
+    bool service = !_game.coopDefaults().service.empty();
     switch (view) {
     case View::Idle: {
         std::string text;
-        if (!_message.empty()) {
+        if (!_game.coopPreparationError().empty()) {
+            text = _game.coopPreparationError() + "\n\n";
+        } else if (!_message.empty()) {
             text = _message + "\n\n";
         }
         if (_place == Place::MainMenu) {
             layout("idle-main-modes",
                    {{"Host Co-op", [this]() { host("paired"); }},
                     {"Host Three-Player", [this]() { host("story"); }},
-                    {"Host Free Mode", [this]() { host("free"); }},
-                    {prompts.joinButton(), [this]() { openEntry(); }}},
+                    {service ? "Join by code" : "Join by address", [this]() { openEntry(); }}},
                    "Back");
-            text += "Co-op: 2 players, 4 characters. Make your own hero and press Tab to switch to your companion.\n"
-                    "Three-Player: 1 main character and 2 guests.\n"
-                    "Free Mode: friends bring their own characters (8 players).\n\n" +
-                    prompts.idleHelp(true);
+            text += "Co-op: 2 players, 4 characters. Each player controls a main character and a companion.\n"
+                    "Three-Player: 1 main character and 2 guests.\n\n" +
+                    (service ? std::string("Host a new or saved game, then share its join code.") : std::string("Host a new or saved game. Friends join your address on UDP port 27015."));
         } else {
-            layout("idle-game", {{"Host this game", [this]() {
-                       host(_game.coopDefaults().mode == "paired" ? "story" : "");
-                   }}}, "Close");
-            text += prompts.idleHelp(false);
+            layout("idle-game", {{"Host this game", [this]() { host("story"); }}}, "Close");
+            text += service ? "Host this campaign, then share its join code." : "Host this campaign. Friends join your address on UDP port 27015.";
         }
         showText(text);
         break;
@@ -324,12 +329,18 @@ void CoopMenu::refresh() {
         layout("connecting", {{"Cancel", [this]() { leave(); }}}, "Cancel");
         showText(connectingText());
         break;
-    case View::Playing:
+    case View::Playing: {
         layout("client-game-" + std::string(_game.coopNameTags() ? "tags" : "notags"), {nameTagsButton(), {"Leave the game", [this]() { leave(); }}}, "Close");
-        showText(_game.coop()->pairedMode()
-                     ? "Press Tab during play to switch between your character and your companion."
-                     : "You are playing in the host's game. Leave the game to go back to the main menu.");
+        auto *coop = _game.coop();
+        if (coop->pairedMode()) {
+            showText(coop->controlledHostId() ? "Press Tab during play to switch between your character and your companion."
+                                              : "Waiting for your character. You can watch while the story plays.");
+        } else {
+            showText(coop->controlledHostId() ? "You control a companion in the host's party."
+                                              : "You are spectating. You will take control when a companion becomes available.");
+        }
         break;
+    }
     }
 }
 
@@ -359,9 +370,6 @@ void CoopMenu::openEntry() {
         return;
     }
     _entryOpen = true;
-    if (_entryTitle) {
-        _entryTitle->setTextMessage(prompts().entryTitle());
-    }
     _entryInput.clear();
     refreshEntry();
 }
@@ -387,15 +395,10 @@ void CoopMenu::connect() {
     closeEntry();
     _message.clear();
     std::string error;
-    if (!_game.startCoopJoin(prompts().joinTarget(text), error)) {
+    if (!_game.startCoopJoin(text, error)) {
         _message = error;
     }
     refresh();
-}
-
-CoopPrompts CoopMenu::prompts() const {
-    const auto &defaults = _game.coopDefaults();
-    return CoopPrompts::forServer(defaults.service, defaults.port);
 }
 
 void CoopMenu::copyCode() {
@@ -441,14 +444,16 @@ bool CoopMenu::handle(const input::Event &event) {
                 }
                 return true;
             }
-            if (_entryInput.handle(event)) {
-                auto text = sanitizeEntry(_entryBuffer.empty() ? std::string_view() : _entryBuffer.str());
-                if (text != std::string(_entryBuffer.empty() ? std::string_view() : _entryBuffer.str())) {
-                    _entryInput.setText(text);
-                }
-                refreshEntry();
-                return true;
+        }
+        // Characters arrive as text input since upstream #543; Backspace as a key.
+        if ((event.type == input::EventType::KeyDown || event.type == input::EventType::TextInput) &&
+            _entryInput.handle(event)) {
+            auto text = sanitizeEntry(_entryBuffer.empty() ? std::string_view() : _entryBuffer.str());
+            if (text != std::string(_entryBuffer.empty() ? std::string_view() : _entryBuffer.str())) {
+                _entryInput.setText(text);
             }
+            refreshEntry();
+            return true;
         }
         return _entryGUI->handle(event);
     }

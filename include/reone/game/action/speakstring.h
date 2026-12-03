@@ -38,9 +38,11 @@ public:
         return from->type() == ActionType::SpeakString;
     }
 
-    void execute(std::shared_ptr<Action> self, Object &actor, float dt) override {
-        complete();
-    }
+    void execute(std::shared_ptr<Action> self, Object &actor, float dt) override;
+    std::optional<SavedActionRecord> saveFacingState() const override;
+
+    /** A saved SpeakString command: the text and the volume. */
+    static std::shared_ptr<Action> restore(const SavedActionRecord &record, Game &game);
 
 private:
     std::string _stringToSpeak;

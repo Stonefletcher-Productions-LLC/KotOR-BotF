@@ -18,7 +18,7 @@ class Creature;
 class Game;
 
 /**
- * A co-op client's level-up for its companion (co-op design notes item 5):
+ * A co-op client's level-up for its companion (CO-OP_DESIGN.md item 5):
  * the choices of one level, as the client's level-up screens made them.
  * The host checks every choice against its own rules and applies the level
  * only when all of them hold.

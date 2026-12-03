@@ -1,10 +1,21 @@
-#include "u_screeneffect.glsl"
+/*
+ * Copyright (c) 2026 The reone project contributors
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
 
-// A distortion overlay (clairvoyance, Fury; upstream #356): the finished frame
-// (sMainTex) with an overlay texture (sNormalMap) laid over it by the
-// overlay's alpha. Wherever the overlay is not fully transparent it also shows
-// the 128x128 copy of the frame (sLightmap), displaced by the signed normals
-// of the distortion texture (sEnvMap).
+#include "u_screeneffect.glsl"
 
 uniform sampler2D sMainTex;
 uniform sampler2D sLightmap;
@@ -20,6 +31,10 @@ out vec4 fragColor;
 const float OVERLAY_MARGIN = 25.0;
 const float DISTORTION_REACH = 0.15625;
 
+// The finished frame (sMainTex) with an overlay texture (sNormalMap) laid over
+// it by the overlay's alpha. Wherever the overlay is not fully transparent it
+// also shows the 128x128 copy of the frame (sLightmap), displaced by the
+// signed normals of the distortion texture (sEnvMap).
 void main() {
     vec4 frame = texture(sMainTex, fragUV1);
     vec2 pixel = fragUV1 * uScreenResolution;

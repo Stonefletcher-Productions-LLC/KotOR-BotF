@@ -25,13 +25,6 @@ namespace game {
 
 class FollowLeaderAction : public Action {
 public:
-    /**
-     * How close party members keep to the leader. Retail companions trail a
-     * couple of metres behind (KotOR 2's follow keeps them within about
-     * 2-3 m); 5 m left them noticeably far back.
-     */
-    static constexpr float kPartyFollowDistance = 2.5f;
-
     FollowLeaderAction(Game &game, ServicesView &services) :
         Action(game, services, ActionType::FollowLeader) {
     }
@@ -42,22 +35,11 @@ public:
 
     void execute(std::shared_ptr<Action> self, Object &actor, float dt) override;
     std::optional<SavedActionRecord> saveFacingState() const override;
-
-    /// A follower that cannot reach the leader and is at least this far away,
-    /// out of the leader's sight, rejoins at its formation slot.
-    static constexpr float kRegroupDistance = 15.0f;
-
-    /// A follower runs beyond kDistanceWalk and, once running, keeps
-    /// running until this close: one threshold made it flip between walk
-    /// and run (and restart the gait clip) every tick around 4 m.
-    static constexpr float kStopRunningDistance = 3.0f;
-
-    /// A follower that arrived goes after the leader again, without waiting
-    /// for its heartbeat to re-issue the follow, once the leader is this far.
-    static constexpr float kResumeDistance = 4.0f;
+    /** A saved FollowLeader command. */
+    static std::shared_ptr<Action> restore(const SavedActionRecord &record, Game &game);
 
 private:
-    bool _running {false};
+    void glanceAtLeader(Creature &follower, const std::shared_ptr<Creature> &leader, bool moved);
 };
 
 } // namespace game

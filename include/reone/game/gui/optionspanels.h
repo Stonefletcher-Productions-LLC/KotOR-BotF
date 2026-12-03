@@ -47,7 +47,7 @@ struct OptionsScroll {
  * One options panel (optionsmain, optgameplay, optsound, ...): its Close /
  * OK / Cancel buttons return to the panel that opened it, its sub-panel
  * buttons open deeper panels, and its check boxes flip remembered settings
- * (design note gui_screens, "Options").
+ * (gui_screens.md, "Options").
  */
 class OptionsPanel : public GameGUI {
 public:

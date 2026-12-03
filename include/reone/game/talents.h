@@ -36,7 +36,7 @@ class Item;
 /**
  * Talent categories are four hex digits (spells.2da / feat.2da "category").
  * A query matches digit by digit: a query digit of F matches anything, any
- * other digit must be equal. See design note routines_batch1.
+ * other digit must be equal. See eval/spec/routines_batch1.md.
  */
 bool talentCategoryMatches(uint32_t category, uint32_t query);
 
