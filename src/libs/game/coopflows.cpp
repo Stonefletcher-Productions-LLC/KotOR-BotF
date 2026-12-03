@@ -972,11 +972,21 @@ void CoopSession::hostUpdateScaling() {
     if (!module || !module->area() || !player) {
         return;
     }
+    // A spectator has no actor to help the host, especially between Trask's
+    // departure and Carth joining. Keep the session's player count separate.
     int players = hostPlayerCount();
+    if (!freeMode()) {
+        players = 1;
+        for (const auto &[connection, client] : _clients) {
+            if (hostControlledId(client)) {
+                ++players;
+            }
+        }
+    }
     if (players != _scalePlayers) {
         _scalePlayers = players;
         _scale = coopEnemyScale(players, _config.enemyScaling);
-        info("Co-op: " + std::to_string(players) + " players: enemies at x" + std::to_string(_scale.hp) + " hit points, x" +
+        info("Co-op: " + std::to_string(players) + " active players: enemies at x" + std::to_string(_scale.hp) + " hit points, x" +
              std::to_string(_scale.damage) + " damage");
     }
     auto &reputes = _game.services().game.reputes;

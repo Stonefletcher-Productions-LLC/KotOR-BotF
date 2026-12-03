@@ -7502,6 +7502,44 @@ TEST_F(CoopHostileTest, story_solo_guests_spectate_without_clones_and_cannot_com
     EXPECT_EQ(Creature::MovementType::None, _trask->movementType());
 }
 
+TEST_F(CoopHostileTest, story_enemy_scaling_follows_companion_control_and_ignores_spectators) {
+    ON_CALL(_engine.gameModule().reputes(), getIsEnemy(An<const Creature &>(), An<const Creature &>()))
+        .WillByDefault(Invoke([](const Creature &creature, const Creature &) {
+            return creature.faction() == Faction::Hostile1;
+        }));
+    ASSERT_NE(0u, join(1, "Alice"));
+    ASSERT_NE(0u, join(2, "Bob"));
+    say(1, net::SlotRequest {});
+    say(2, net::SlotRequest {});
+    exchange();
+    tick();
+    EXPECT_EQ(10, _sith->hitPoints());
+    EXPECT_EQ(100, _session->scaleEnemyDamage(_sith.get(), *_player, 100));
+    EXPECT_EQ(3, _session->statusJson().at("players").to_number<int>());
+
+    traskJoins();
+    tick();
+    EXPECT_TRUE(_session->isPlayerControlled(_trask->id()));
+    EXPECT_EQ(15, _sith->hitPoints());
+    EXPECT_EQ(105, _session->scaleEnemyDamage(_sith.get(), *_player, 100));
+
+    _game->party().addAvailableMember(1, _mission);
+    ASSERT_TRUE(_game->party().addMember(1, _mission));
+    tick();
+    EXPECT_TRUE(_session->isPlayerControlled(_mission->id()));
+    EXPECT_EQ(20, _sith->hitPoints());
+    EXPECT_EQ(110, _session->scaleEnemyDamage(_sith.get(), *_player, 100));
+
+    _sith->setCurrentHitPoints(16);
+    ASSERT_TRUE(_game->party().removeMember(0));
+    ASSERT_TRUE(_game->party().removeMember(1));
+    tick();
+    EXPECT_EQ(10, _sith->hitPoints());
+    EXPECT_EQ(6, _sith->currentHitPoints()) << "keep the damage already dealt";
+    EXPECT_EQ(100, _session->scaleEnemyDamage(_sith.get(), *_player, 100));
+    EXPECT_EQ(3, _session->statusJson().at("players").to_number<int>());
+}
+
 TEST_F(CoopHostileTest, story_two_guests_receive_distinct_real_companions_as_the_roster_grows) {
     join(1, "Alice");
     join(2, "Bob");
