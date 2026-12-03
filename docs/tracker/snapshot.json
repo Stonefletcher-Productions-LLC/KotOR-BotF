@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "repository": "Stonefletcher-Productions-LLC/KotOR-BotF",
-  "generatedAt": "2026-12-03T22:59:22.297Z",
+  "generatedAt": "2026-12-03T22:59:48.730Z",
   "source": "GitHub Actions snapshot",
   "baselineAccepted": false,
   "acceptedRevision": null,
@@ -495,15 +495,15 @@
     {
       "number": 9,
       "title": "Bug: join fingerprint misses Override and same-size module changes",
-      "state": "open",
+      "state": "closed",
       "url": "https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/9",
       "labels": [
         "bug",
         "area:network",
         "status:validation-needed"
       ],
-      "updatedAt": "2026-12-03T20:36:10Z",
-      "closedAt": null,
+      "updatedAt": "2026-12-03T22:59:38Z",
+      "closedAt": "2026-12-03T22:59:38Z",
       "checklist": {
         "done": 0,
         "total": 6
