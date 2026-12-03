@@ -1,13 +1,13 @@
 {
   "schemaVersion": 1,
   "repository": "stonefletcher/KotOR-BotF",
-  "generatedAt": "2026-12-03T00:54:14.216Z",
-  "source": "GitHub Actions snapshot",
+  "generatedAt": "2026-12-03T00:55:13.858Z",
+  "source": "Authenticated GitHub snapshot",
   "baselineAccepted": false,
   "acceptedRevision": null,
   "acceptedManifest": null,
-  "evidenceUpdatedAt": "2026-12-02T20:31:05.908622Z",
-  "summary": "Baseline validation covers three humans controlling the protagonist and two real companions. Local three-process checkpoints and a separate two-PC LAN movement/reconnect checkpoint passed. Full campaign, mod compatibility, internet play and three physical peers remain open. Four-character play is deferred.",
+  "evidenceUpdatedAt": "2026-12-03T00:55:00.000Z",
+  "summary": "Baseline validation covers three humans controlling the protagonist and two real companions. An isolated McChaffeeFAF/reone (4b0f05cf, p21) migration trial built cleanly, passed 4,142 local native tests and SF-NODE-01 checks, fixed a modded K1 UI crash, and cleared the #41 courtyard rubble stall in local two-process testing. Two-PC LAN replay on p21, full campaign, mod compatibility, internet play and three physical peers remain open. Four-character play is deferred.",
   "gates": [
     {
       "id": "tutorial",
@@ -54,7 +54,7 @@
         9,
         36
       ],
-      "detail": "Source and both test copies match across 21,398 resources / 26.4 GB. 200 recorded install steps are catalogued; runtime compatibility and fingerprint hardening remain open."
+      "detail": "Source and both test copies match across 21,398 resources / 26.4 GB. 200 recorded install steps are catalogued; runtime compatibility and fingerprint hardening remain open. On the #40 trial (p21), a core modded K1 UI crash (missing BTN_CHARLEFT/BTN_CHARRIGHT in Override/equip.gui) was fixed and verified on both Windows PCs."
     },
     {
       "id": "campaign",
@@ -65,7 +65,7 @@
         30,
         41
       ],
-      "detail": "Genuine checkpoint progression earned the first Dantooine Star Map with a physical guest, then hit a reproducible courtyard return blocker (#41). An Endar Spire-to-finale run and representative story branches have not passed."
+      "detail": "Genuine checkpoint progression on v0.5.2 earned the first Dantooine Star Map with a physical guest, then hit a courtyard return blocker (#41). The isolated #40 trial (p21, not yet accepted) cleared the rubble stall on copied save 38 in local two-process testing; natural Enclave -> Hawk boarding/banter and a full Endar Spire-to-finale run remain open."
     },
     {
       "id": "network",
@@ -89,6 +89,18 @@
     }
   ],
   "receipts": [
+    {
+      "title": "Migration trial (#40): build, native suites and modded K1 UI crash fix (p21)",
+      "issue": 40,
+      "state": "verified",
+      "detail": "Trial only (unmerged branch migration/mcchaffee-reone on McChaffeeFAF/reone 4b0f05cf, commits b9822f474 and a95979aa5, runtime reone-coop/p21/28dc7cfaedeed13e). Fixed upstream 0xC0000005 crash when modded K1 Override/equip.gui omits BTN_CHARLEFT/BTN_CHARRIGHT. Local workstation passed 4,142 native tests (13 skipped, 0 failed), 13/13 Python coopserver tests, and tracker/CLI policy checks. SF-NODE-01 validated b9822f474: focused filter 361/361 (1 skip), P3Menus 8/8, standalone suite 4,139 passed with 2 build-path skips, and staged two-process tar_m03aa loopback (115 snapshots, 0 violations, guest t3m4 moved 2.0000 m). Two-PC LAN campaign re-validation and explicit acceptance remain open."
+    },
+    {
+      "title": "Migration trial (#40/#41): save 38 courtyard rubble cleared in two-process loopback (p21)",
+      "issue": 41,
+      "state": "verified",
+      "detail": "Trial only (a95979aa5, reone-coop/p21/28dc7cfaedeed13e, copied genuine save 38 danm14aa). Ordinary ground-Z movement cleared the previously blocking rubble to (257.19, 117.657) in 2s, and click man14aa_door03 walked Bastila ~140 m continuously across the courtyard to (122.29, 98.79) where Bastila's k_hbas_dialog fired and replicated cleanly to the guest controlling Canderous (3,879 snapshots applied, 0 dropped, 0 violations, 46/46 bound replicas). Separate check confirmed native K1 map Return enforces party proximity. Natural Enclave -> Hawk boarding/banter with a physical guest remains open."
+    },
     {
       "title": "Earned first Dantooine Star Map with a physical guest",
       "issue": 30,

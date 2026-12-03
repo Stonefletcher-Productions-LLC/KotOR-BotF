@@ -44,10 +44,14 @@ A physical guest accompanied a genuinely earned first Dantooine Star Map. Return
 For the current playtest results and remaining campaign checks, open the [baseline tracker](https://github.com/stonefletcher/KotOR-BotF/issues/1). For the interactive tracker, open the latest successful [tracker run](https://github.com/stonefletcher/KotOR-BotF/actions/workflows/project-tracker.yml), download the **coop-progress-tracker** artifact while signed in to GitHub, and open the extracted **index.html**. The [party design](docs/dev/campaign-party-design.md) covers companion ownership, saves, dialogue, and the planned four-character party.
 
 The current campaign build remains based on McChaffeeFAF's KotOR Co-op v0.5.2.
-We are trialling the newer, modawan-based
+An isolated migration trial onto the newer, modawan-based
 [McChaffeeFAF/reone `coop/next`](https://github.com/McChaffeeFAF/reone/tree/coop/next)
-line at pinned revision `4b0f05cf`. That migration is not complete; the campaign
-results above describe the existing base. [Lineage and downstream changes](docs/dev/fork-changes.md) |
+line at pinned revision `4b0f05cf` (`migration/mcchaffee-reone` at `a95979aa5`,
+protocol 21) now builds cleanly, passes 4,142 local native tests and `SF-NODE-01`
+checks, fixes a modded K1 UI crash, and clears the `#41` courtyard rubble stall
+in local two-process testing. Two-PC campaign re-validation and explicit
+acceptance are still pending before replacing the supported base.
+[Lineage and downstream changes](docs/dev/fork-changes.md) |
 [Integration trial #40](https://github.com/stonefletcher/KotOR-BotF/issues/40)
 
 ## Credits

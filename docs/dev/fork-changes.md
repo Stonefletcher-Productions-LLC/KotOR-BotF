@@ -15,12 +15,10 @@ GitHub identifies that repository as a fork of **modawan/reone**, whose original
 source is **seedhartha/reone**. This is the active co-op upstream to evaluate,
 rather than treating the old `kotor-coop` v0.5.2 repository as its current development line.
 
-The migration candidate is based on [`4b0f05cf`](https://github.com/McChaffeeFAF/reone/commit/4b0f05cfa11aa048a88e3e7b14626d722b2f154f), which includes McChaffee's co-op guide. The first attempted commit replay hit documentation conflicts. A three-way port uses v0.5.2 as the baseline to isolate the Bonds changes. Both lines changed the network format, so the candidate reserves protocol 21 for matching host and guest builds.
+The migration candidate is based on [`4b0f05cf`](https://github.com/McChaffeeFAF/reone/commit/4b0f05cfa11aa048a88e3e7b14626d722b2f154f), which includes McChaffee's co-op guide. The first attempted commit replay hit documentation conflicts. A three-way port on isolated branch `migration/mcchaffee-reone` (`a95979aa5`) uses v0.5.2 as the baseline to isolate the Bonds changes and reserves protocol 21 for matching host and guest builds. The trial builds cleanly, passes 4,142 local native tests (13 skipped, 0 failed), 13/13 Python `coopserver` tests, and `SF-NODE-01` validation, fixes a core modded K1 UI crash (`BTN_CHARLEFT`/`BTN_CHARRIGHT` null guards for `Override/equip.gui`), and clears the `#41` courtyard rubble stall in local two-process testing.
 
-Bonds keeps this repository as its project home. Once the candidate passes its build checks, a separate GitHub fork will carry proposed fixes upstream.
-**Migration is not complete or accepted.** Existing downstream fixes, companion
-ownership, save behavior and installed-mod compatibility must be compared and
-validated on the trial before any replacement becomes the supported base.
+Bonds keeps this repository as its project home. Once the candidate passes two-PC campaign re-validation and integration acceptance, a separate GitHub fork will carry proposed fixes upstream.
+**Migration is not merged or accepted.** Two-PC LAN campaign re-validation (including natural Enclave -> Hawk boarding/banter, `#35`, `#37`, and Endar Spire) must complete before any replacement becomes the supported base.
 [Integration scope and acceptance checks: #40](https://github.com/stonefletcher/KotOR-BotF/issues/40).
 
 ## Changes on the current base

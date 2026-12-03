@@ -13,6 +13,36 @@ copies had identical contents in all 25 save directories. A read-only SHA-256
 comparison covered 125 save files and the Steam cloud metadata file at the root.
 The test host saved and loaded its checkpoints in a separate runtime directory.
 
+## Migration trial (#40) on 2026-12-02
+
+An isolated three-way port onto `McChaffeeFAF/reone` `coop/next`
+(`4b0f05cfa11aa048a88e3e7b14626d722b2f154f`, protocol 21) completed on local
+branch `migration/mcchaffee-reone` (`a95979aa5`, runtime
+`reone-coop/p21/28dc7cfaedeed13e`, engine SHA-256
+`1947DE3936C9D362991F408A1130F660ECE1180F67611DC701BA38B746D79141`). These
+protocol-21 trial receipts are separate from the v0.5.2 (`p17`) baseline above
+and do **not** yet represent an accepted replacement engine:
+
+- **Core modded K1 UI fix:** Caught and fixed an upstream `0xC0000005` crash when
+  modded K1 `Override/equip.gui` omits optional `BTN_CHARLEFT`/`BTN_CHARRIGHT`
+  party arrows (added null guards + `P3Menus` regression test).
+- **Automated suites:** Local workstation passed **4,142 native tests** (13
+  skipped, 0 failed), **13/13 Python `coopserver`** tests, tracker checks, and
+  CLI policy refusals (`--dedicated`, `--coop-mode free`). Second Windows PC
+  `SF-NODE-01` validated `b9822f474`: focused filter 361/361 (1 skip), `P3Menus`
+  8/8, standalone native suite 4,139 passed (13 skipped, 2 hardcoded
+  build-machine path tests), and staged two-process `tar_m03aa` loopback on
+  modded K1 (`115` snapshots, `0` violations, guest `t3m4` moved `2.0000 m`).
+- **Staged `#41` courtyard rubble retest (copied genuine save 38, `danm14aa`):**
+  In local two-process loopback (`a95979aa5`, guest controlling `cand`),
+  ordinary ground-Z movement crossed the previously blocking rubble to
+  `(257.19, 117.657)` in 2 seconds and `click man14aa_door03 now` walked Bastila
+  ~140 m continuously to `(122.29, 98.79)` where Bastila's `k_hbas_dialog`
+  triggered and replicated cleanly (`3,879` snapshots applied, `0` dropped, `0`
+  violations, `46/46` bound replicas). Two-PC LAN Enclave -> natural Ebon Hawk
+  boarding/banter and full campaign gates remain open in [#40](https://github.com/stonefletcher/KotOR-BotF/issues/40)
+  and [#41](https://github.com/stonefletcher/KotOR-BotF/issues/41).
+
 ## Earned Dantooine checkpoint on 2026-12-02
 
 A host continued genuine retained save 25 through Padawan promotion and Vandar's
