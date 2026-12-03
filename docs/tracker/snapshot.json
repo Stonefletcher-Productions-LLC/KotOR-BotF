@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "repository": "stonefletcher/KotOR-BotF",
-  "generatedAt": "2026-12-03T15:18:22.764Z",
+  "generatedAt": "2026-12-03T15:33:11.035Z",
   "source": "Authenticated GitHub snapshot",
   "baselineAccepted": false,
   "acceptedRevision": null,
@@ -93,7 +93,7 @@
       "title": "Combined Windows migration build and tester package",
       "issue": 42,
       "state": "verified",
-      "detail": "Revision e91578834 combines the newer engine, preserved-timestamp fingerprint invalidation and recovery-state isolation. Windows passed 4,151 tests, with 12 skipped and zero failures. The private tester archive passed extracted executable and license checks. Combined CI and an installed node replay are in progress."
+      "detail": "Revision e91578834 combines the newer engine, preserved-timestamp fingerprint invalidation and recovery-state isolation. Windows passed 4,151 tests, with 12 skipped and zero failures. The private tester archive passed extracted executable and license checks. SF-NODE-01 matched the full-suite counts and passed installed loopback recruitment and normal exit to end_m01ab. Both peers continued applying game state through the transition. Combined cloud CI is in progress."
     },
     {
       "title": "Newer upstream merge passed the Windows native suite",
@@ -914,7 +914,7 @@
       "state": "open",
       "url": "https://github.com/stonefletcher/KotOR-BotF/issues/42",
       "labels": [],
-      "updatedAt": "2026-12-03T15:17:20Z",
+      "updatedAt": "2026-12-03T15:33:09Z",
       "closedAt": null,
       "checklist": {
         "done": 0,
