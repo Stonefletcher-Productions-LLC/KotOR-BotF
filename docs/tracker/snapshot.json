@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "repository": "stonefletcher/KotOR-BotF",
-  "generatedAt": "2026-12-03T14:41:28.976Z",
+  "generatedAt": "2026-12-03T15:03:04.560Z",
   "source": "Authenticated GitHub snapshot",
   "baselineAccepted": false,
   "acceptedRevision": null,
@@ -93,7 +93,7 @@
       "title": "Newer upstream merge passed the Windows native suite",
       "issue": 42,
       "state": "verified",
-      "detail": "Initial integration checkpoint a39126e66 merges McChaffee coop/next through 63574680c. All 20 focused tests passed, including loading two modules with differently implemented scripts sharing the same name. Full suite: 4,149 passed, 12 skipped and zero failures. Combined-candidate Linux and installed testing remain pending."
+      "detail": "Initial integration checkpoint a39126e66 merges McChaffee coop/next through 63574680c. All 20 focused tests passed, including loading two modules with differently implemented scripts sharing the same name. The default suite and shuffled seeds 78063 and 78064 each passed 4,149 tests, with 12 skipped and zero failures. Combined-candidate Linux and installed testing remain pending."
     },
     {
       "title": "Packaged Windows playtest with hardened fingerprint cache",
@@ -908,7 +908,7 @@
       "state": "open",
       "url": "https://github.com/stonefletcher/KotOR-BotF/issues/42",
       "labels": [],
-      "updatedAt": "2026-12-03T14:41:19Z",
+      "updatedAt": "2026-12-03T14:59:09Z",
       "closedAt": null,
       "checklist": {
         "done": 0,
