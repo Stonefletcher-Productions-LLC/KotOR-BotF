@@ -25,13 +25,13 @@ namespace game {
 
 namespace {
 
-// Typed or pasted: a code (letters, digits, one dash) or ip:port.
-constexpr size_t kMaxEntry = 24;
+// An invite can contain a bracketed IPv6 address.
+constexpr size_t kMaxEntry = 64;
 
 std::string sanitizeEntry(std::string_view text) {
     std::string out;
     for (char c : text) {
-        if (std::isalnum(static_cast<unsigned char>(c)) || c == '-' || c == ':' || c == '.') {
+        if (std::isalnum(static_cast<unsigned char>(c)) || c == '-' || c == ':' || c == '.' || c == '[' || c == ']') {
             out.push_back(static_cast<char>(std::toupper(static_cast<unsigned char>(c))));
         }
         if (out.size() >= kMaxEntry) {
@@ -103,7 +103,7 @@ void CoopMenu::onGUILoaded() {
         _entryOk = std::static_pointer_cast<Button>(_entryGUI->findControl("BTN_OK"));
         _entryCancel = std::static_pointer_cast<Button>(_entryGUI->findControl("BTN_CANCEL"));
         if (auto title = std::static_pointer_cast<Label>(_entryGUI->findControl("LBL_TITLE"))) {
-            title->setTextMessage("Type or paste the join code:");
+            title->setTextMessage("Paste an invite or enter a code:");
         }
         if (_entryOk) {
             _entryOk->setTextMessage("Connect");
@@ -198,10 +198,8 @@ std::string CoopMenu::hostText() {
     auto online = coop->onlineStatus();
     std::string text;
     if (!online.online) {
-        int port = _game.coopDefaults().port ? _game.coopDefaults().port : 27015;
-        text = "Hosting on UDP port " + std::to_string(port) +
-               ". No co-op service is set up, so there is no join code: friends join with your address, ip:port "
-               "(you may need to forward the port).";
+        text = "Copy an invite and send it to your friend. They paste it in Join by invite.\n\n"
+               "If the direct invite cannot connect, connect both PCs in Tailscale and send a Tailscale invite.";
     } else if (online.state == "hosted" && !online.code.empty()) {
         text = "Join code:   " + net::displayJoinCode(online.code) +
                "\n\nGive this code to your friends. It works while you host; New code cancels it.";
@@ -271,13 +269,13 @@ void CoopMenu::refresh() {
         if (_place == Place::MainMenu) {
             layout("idle-main-story",
                    {{"Host campaign", [this]() { host("story"); }},
-                    {service ? "Join by code" : "Join by address", [this]() { openEntry(); }}},
+                    {service ? "Join by code" : "Join by invite", [this]() { openEntry(); }}},
                    "Back");
             text += "Play the campaign together.\n\nFriends play your companions.\n\n" +
-                    (service ? std::string("Host a new or saved game, then share its join code.") : std::string("Host a new or saved game. Friends join your address on UDP port 27015."));
+                    (service ? std::string("Host a new or saved game, then share its join code.") : std::string("Host a new or saved game, then copy an invite."));
         } else {
             layout("idle-game", {{"Host this game", [this]() { host("story"); }}}, "Close");
-            text += service ? "Host this campaign, then share its join code." : "Host this campaign. Friends join your address on UDP port 27015.";
+            text += service ? "Host this campaign, then share its join code." : "Host this campaign, then copy an invite.";
         }
         showText(text);
         break;
@@ -308,6 +306,10 @@ void CoopMenu::refresh() {
                                        coop->reissueCode();
                                    }
                                }});
+        }
+        if (!online) {
+            buttons.push_back({"Copy invite", [this]() { copyPeerInvite(false); }});
+            buttons.push_back({"Tailscale invite", [this]() { copyPeerInvite(true); }});
         }
         if (_place == Place::InGame) {
             buttons.push_back(nameTagsButton());
@@ -387,6 +389,20 @@ void CoopMenu::connect() {
     refresh();
 }
 
+void CoopMenu::copyPeerInvite(bool tailscale) {
+    auto port = _game.coopDefaults().port;
+    auto invites = net::localPeerInvites(port ? port : 27015);
+    const auto &invite = tailscale ? invites.tailscale : invites.direct;
+    if (invite.empty()) {
+        _message = tailscale ? "Connect both PCs in Tailscale, then retry Tailscale invite."
+                             : "No direct address found. Try a Tailscale invite.";
+    } else {
+        _message = setClipboardText(invite) ? "Invite copied. Send it to your friend."
+                                            : "Could not copy the invite. Enter this on the guest: " + invite;
+    }
+    refresh();
+}
+
 void CoopMenu::copyCode() {
     auto *coop = _game.coop();
     if (!coop) {
@@ -421,10 +437,10 @@ bool CoopMenu::handle(const input::Event &event) {
                 closeEntry();
                 return true;
             }
-            if ((key.mod & input::KeyModifiers::control) && key.code == input::KeyCode::V) {
-                // Paste, any format: the box keeps what a code or ip:port can hold.
+            if ((key.mod & (input::KeyModifiers::control | input::KeyModifiers::gui)) && key.code == input::KeyCode::V) {
+                // Replace the previous invite when retrying from the clipboard.
                 if (!key.repeat) {
-                    std::string pasted = std::string(_entryBuffer.empty() ? std::string_view() : _entryBuffer.str()) + clipboardText();
+                    std::string pasted = clipboardText();
                     _entryInput.setText(sanitizeEntry(pasted));
                     refreshEntry();
                 }
@@ -472,6 +488,10 @@ void CoopMenu::update(float dt) {
     if (auto *coop = _game.coop(); coop && coop->isClient() && coop->joinProgress() == CoopSession::JoinProgress::Failed) {
         _message = coop->failureMessage();
         warn("Co-op: join failed: " + _message);
+        if (_game.coopDefaults().service.empty() &&
+            (_message.rfind("Connecting timed out", 0) == 0 || _message.rfind("Could not connect to the host", 0) == 0)) {
+            _message += "\n\nIf the host is unreachable, connect both PCs in Tailscale and ask for a Tailscale invite.";
+        }
         _game.endCoopSession();
     }
     if (!_open) {

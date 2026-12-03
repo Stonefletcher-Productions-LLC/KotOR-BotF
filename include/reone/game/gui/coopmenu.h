@@ -115,6 +115,7 @@ private:
     void connect();
     void refreshEntry();
     void copyCode();
+    void copyPeerInvite(bool tailscale);
     void leave();
 };
 
