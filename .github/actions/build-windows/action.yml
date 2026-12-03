@@ -14,9 +14,9 @@ runs:
       id: vcpkg-installed
       with:
         path: ${{ env.VCPKG_ROOT }}/installed
-        key: ${{ runner.os }}-vcpkg-installed-v4
+        key: ${{ runner.os }}-vcpkg-installed-v5-gns-ice
         restore-keys: |
-          ${{ runner.os }}-vcpkg-installed-v4
+          ${{ runner.os }}-vcpkg-installed-v5-gns-ice
 
     - name: Install dependencies
       shell: bash
@@ -24,7 +24,7 @@ runs:
       run: |-
         vcpkg install --triplet x64-windows \
           boost-algorithm boost-endian boost-format boost-functional boost-program-options boost-json boost-stacktrace \
-          glm sdl2 sdl3 glew openal-soft libmad ffmpeg wxwidgets gtest
+          glm sdl2 sdl3 glew openal-soft libmad ffmpeg wxwidgets gtest "gamenetworkingsockets[ice]"
 
     - name: Configure ccache
       shell: bash
@@ -47,9 +47,18 @@ runs:
         cmake -S . -B build ^
           -G Ninja ^
           -DCMAKE_BUILD_TYPE=Release ^
+          -DREONE_NETWORK=ON -DCMAKE_EXPORT_COMPILE_COMMANDS=ON ^
           -DCMAKE_TOOLCHAIN_FILE=C:/vcpkg/scripts/buildsystems/vcpkg.cmake ^
           -DVCPKG_TARGET_TRIPLET=x64-windows ^
-          -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+          -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache > build\configure.log 2>&1
+        if errorlevel 1 (
+          type build\configure.log
+          exit /b 1
+        )
+        type build\configure.log
+        findstr /C:"Co-op networking: GameNetworkingSockets found" build\configure.log >nul
+        if errorlevel 1 exit /b 1
+        python .github\scripts\require-network-build.py build\compile_commands.json
 
     - name: Build
       shell: cmd
