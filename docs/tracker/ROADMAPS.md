@@ -3,7 +3,7 @@
 
 Paired co-op passed a scoped Taris hideout playtest on two Windows PCs. The early Endar Spire opening passed through Starboard, and two PCs passed the earned Dantooine courtyard-to-Hawk replay, save/reload and departure. Full campaign and mod validation, cross-household internet play, and installer acceptance are pending.
 
-**Issue snapshot (UTC)** 2026-12-03T22&#58;59&#58;48.730Z
+**Issue snapshot (UTC)** 2026-12-03T23&#58;13&#58;44.844Z
 
 **Evidence reviewed (UTC)** 2026-12-03T22&#58;51&#58;14.750Z
 
@@ -389,7 +389,7 @@ Issue status reflects GitHub tracking. Playtest results are recorded above.
 
 | Issue | Status | Updated (UTC) |
 | --- | --- | --- |
-| [#59](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/59) Destroy the co-op session before Game services during shutdown | Open | 2026-12-03 |
+| [#59](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/59) Destroy the co-op session before Game services during shutdown | Closed | 2026-12-03 |
 | [#57](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/57) Add an in-game companion switcher for Story co-op guests | Closed | 2026-12-03 |
 | [#55](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/55) Bug&#58; Story spectators increase enemy strength during forced solo sections | Closed | 2026-12-03 |
 | [#53](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/53) Bug&#58; guests waiting for approval can stall campaign travel | Closed | 2026-12-03 |
