@@ -17,7 +17,7 @@ rather than treating the old `kotor-coop` v0.5.2 repository as its current devel
 
 The migration candidate is based on [`4b0f05cf`](https://github.com/McChaffeeFAF/reone/commit/4b0f05cfa11aa048a88e3e7b14626d722b2f154f), which includes McChaffee's co-op guide. The first attempted commit replay hit documentation conflicts. A three-way port on isolated branch `migration/mcchaffee-reone` (`a95979aa5`) uses v0.5.2 as the baseline to isolate the Bonds changes and reserves protocol 21 for matching host and guest builds. The trial builds cleanly, passes 4,142 local native tests (13 skipped, 0 failed), 13/13 Python `coopserver` tests, and `SF-NODE-01` validation, fixes a core modded K1 UI crash (`BTN_CHARLEFT`/`BTN_CHARRIGHT` null guards for `Override/equip.gui`), and clears the `#41` courtyard rubble stall in local two-process testing.
 
-Bonds keeps this repository as its project home. Once the candidate passes two-PC campaign re-validation and integration acceptance, a separate GitHub fork will carry proposed fixes upstream.
+GitHub lists this repository as a fork of McChaffeeFAF/reone. The project URL and issue tracker are still here. The default branch uses the original v0.5.2 code lineage pending acceptance of the migration branch. The [contribution repository](https://github.com/stonefletcher/reone) can carry focused upstream pull requests.
 **Migration is not merged or accepted.** Two-PC LAN campaign re-validation (including natural Enclave -> Hawk boarding/banter, `#35`, `#37`, and Endar Spire) must complete before any replacement becomes the supported base.
 [Integration scope and acceptance checks: #40](https://github.com/stonefletcher/KotOR-BotF/issues/40).
 
