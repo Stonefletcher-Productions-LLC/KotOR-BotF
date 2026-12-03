@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "repository": "stonefletcher/KotOR-BotF",
-  "generatedAt": "2026-12-03T13:52:03.312Z",
+  "generatedAt": "2026-12-03T13:57:01.614Z",
   "source": "Authenticated GitHub snapshot",
   "baselineAccepted": false,
   "acceptedRevision": null,
@@ -89,6 +89,18 @@
     }
   ],
   "receipts": [
+    {
+      "title": "Host controls respected guest ownership after a knockout",
+      "issue": 37,
+      "state": "verified",
+      "detail": "In a staged v4 loopback on SF-NODE-01, Carth became the host party leader after a diagnostic knockout. Host movement and medical-slot input left him stationary and consumed no medpac. The guest moved him 7.56 units, with final positions agreeing on both peers."
+    },
+    {
+      "title": "Portable native test runner verified on both Windows PCs",
+      "issue": 40,
+      "state": "verified",
+      "detail": "At 041c80288 the native test runner embeds the golden simulation trace and shader fixture. SF-NODE-01 ran it outside the source tree and without external fixtures. Both machines reported 4,144 passed, 12 skipped, zero failures and zero errors."
+    },
     {
       "title": "Endar Spire recruitment and first door on the migration build",
       "issue": 3,
@@ -843,7 +855,7 @@
         "enhancement",
         "status:in-progress"
       ],
-      "updatedAt": "2026-12-03T13:51:32Z",
+      "updatedAt": "2026-12-03T13:54:19Z",
       "closedAt": null,
       "checklist": {
         "done": 6,
