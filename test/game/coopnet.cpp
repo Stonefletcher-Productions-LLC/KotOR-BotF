@@ -4491,6 +4491,8 @@ TEST_F(CoopHostileTest, a_join_waiting_for_the_host_cannot_pause_or_answer_a_rea
     exchange();
     tick();
     ASSERT_TRUE(_session->players()[0].waiting);
+    EXPECT_FALSE(_session->interceptTransition("test_next", "", 0, 0));
+    EXPECT_FALSE(_session->requestReturnTrip());
 
     net::Command pause;
     pause.seq = 1;
@@ -4512,6 +4514,53 @@ TEST_F(CoopHostileTest, a_join_waiting_for_the_host_cannot_pause_or_answer_a_rea
     exchange();
     tick();
     EXPECT_TRUE(_game->isPaused()) << "an accepted player pauses as before";
+}
+
+TEST_F(CoopHostileTest, approved_spectators_can_vote_without_waiting_for_pending_joins) {
+    auto fake = std::make_unique<FakeHostTransport>();
+    _fake = fake.get();
+    CoopConfig config;
+    config.role = CoopRole::Host;
+    config.build = "build-A";
+    config.k1 = {true, 1, 2, 3};
+    config.askToJoin = true;
+    _session = std::make_shared<CoopSession>(*_game, config, std::move(fake));
+    _session->pollNetwork();
+
+    ASSERT_NE(0u, join(1, "Alice"));
+    say(1, net::SlotRequest {});
+    exchange();
+    tick();
+    ASSERT_TRUE(_session->answerJoin(_session->players()[0].clientId, true));
+    tick();
+    ASSERT_TRUE(lastSlot(1));
+    EXPECT_EQ(0u, lastSlot(1)->creatureId) << "Alice is an approved spectator";
+
+    ASSERT_NE(0u, join(2, "Bob"));
+    say(2, net::SlotRequest {});
+    exchange();
+    tick();
+    ASSERT_TRUE(_session->interceptTransition("test_next", "", 0, 0));
+
+    auto checks = _fake->received<net::ReadyCheck>(1, net::MessageType::ReadyCheck);
+    ASSERT_FALSE(checks.empty());
+    ASSERT_EQ(2u, checks.back().players.size());
+    EXPECT_TRUE(_fake->received<net::ReadyCheck>(2, net::MessageType::ReadyCheck).empty());
+    net::Command answer;
+    answer.seq = 1;
+    answer.type = net::CommandType::Ready;
+    answer.target = checks.back().id;
+    answer.param = 1;
+    say(1, answer);
+    exchange();
+    tick();
+
+    const auto results = _fake->received<net::CommandResult>(1, net::MessageType::CommandResult);
+    ASSERT_FALSE(results.empty());
+    EXPECT_TRUE(results.back().accepted);
+    checks = _fake->received<net::ReadyCheck>(1, net::MessageType::ReadyCheck);
+    ASSERT_FALSE(checks.empty());
+    EXPECT_EQ(net::ReadyState::Passed, checks.back().state);
 }
 
 TEST_F(CoopHostileTest, a_stolen_token_with_another_name_does_not_throw_the_owner_off) {

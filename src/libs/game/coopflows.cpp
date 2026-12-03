@@ -144,7 +144,9 @@ CommandReject CoopSession::hostSessionCommand(HostClient &client, const Command 
         if (command.param != 0 && command.param != 1) {
             return CommandReject::PointInvalid;
         }
-        _ready.answer(client.clientId, command.param == 1);
+        if (!_ready.answer(client.clientId, command.param == 1)) {
+            return CommandReject::NoReadyCheck;
+        }
         info("Co-op: " + client.name + " is " + (command.param == 1 ? "ready" : "not ready") + " for " + _ready.destination());
         return CommandReject::None;
 
@@ -649,7 +651,7 @@ std::vector<CoopReadyCheck::Player> CoopSession::hostReadyPlayers() const {
         players.push_back(host);
     }
     for (const auto &[connection, client] : _clients) {
-        if (client.welcomed) {
+        if (client.welcomed && hostApproved(client)) {
             CoopReadyCheck::Player player;
             player.key = client.clientId;
             player.name = client.name;
@@ -663,8 +665,8 @@ bool CoopSession::interceptTransition(const std::string &module, const std::stri
     if (!isHost() || _config.hostOnlyTransitions || module.empty()) {
         return false;
     }
-    bool anyClient = std::any_of(_clients.begin(), _clients.end(), [](const auto &entry) {
-        return entry.second.welcomed;
+    bool anyClient = std::any_of(_clients.begin(), _clients.end(), [this](const auto &entry) {
+        return entry.second.welcomed && hostApproved(entry.second);
     });
     if (!anyClient) {
         return false;
@@ -700,6 +702,9 @@ void CoopSession::hostStartReadyCheck(uint32_t initiator, const PendingExit &exi
 }
 
 void CoopSession::hostSendReady(HostClient &client, bool force) {
+    if (!hostApproved(client)) {
+        return;
+    }
     auto message = _ready.message(hostNow());
     if (!force && client.readySent == message.id && client.readyStateSent == message.state &&
         client.readySecondsSent == message.secondsLeft) {

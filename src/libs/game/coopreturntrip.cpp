@@ -64,8 +64,8 @@ bool CoopSession::requestReturnTrip() {
     if (!isHost() || _config.hostOnlyTransitions) {
         return false;
     }
-    bool anyClient = std::any_of(_clients.begin(), _clients.end(), [](const auto &entry) {
-        return entry.second.welcomed;
+    bool anyClient = std::any_of(_clients.begin(), _clients.end(), [this](const auto &entry) {
+        return entry.second.welcomed && hostApproved(entry.second);
     });
     if (!anyClient) {
         return false;
