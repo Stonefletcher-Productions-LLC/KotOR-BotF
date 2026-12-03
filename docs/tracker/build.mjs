@@ -67,6 +67,9 @@ export async function fetchIssues(repository, token, fetcher = fetch) {
     total = connection.totalCount;
     for (const issue of connection.nodes) {
       if (!issue || !Number.isSafeInteger(issue.number) || issue.number <= 0 || !['OPEN', 'CLOSED'].includes(issue.state) ||
+          typeof issue.title !== 'string' || typeof issue.body !== 'string' ||
+          !Number.isFinite(Date.parse(issue.updatedAt)) ||
+          (issue.state === 'CLOSED' ? !Number.isFinite(Date.parse(issue.closedAt)) : issue.closedAt !== null) ||
           !Array.isArray(issue.labels?.nodes) || issue.labels.totalCount !== issue.labels.nodes.length ||
           issue.labels.nodes.some(label => !label || typeof label.name !== 'string')) throw new Error('Malformed or incomplete issue response');
       if (numbers.has(issue.number)) throw new Error('Duplicate issue response');
@@ -137,15 +140,17 @@ async function build() {
       snapshot.issues = await fetchIssues(snapshot.repository, process.env.GITHUB_TOKEN);
       snapshot.generatedAt = new Date().toISOString();
       snapshot.source = process.env.GITHUB_ACTIONS === 'true' ? 'GitHub Actions snapshot' : 'Authenticated GitHub snapshot';
-      if (refreshSnapshot) await fs.writeFile(path.join(here, 'snapshot.json'), JSON.stringify(snapshot, null, 2) + '\n', 'utf8');
+      snapshot.issueSnapshotMode = 'live';
     } catch (error) {
       // Never serialize request objects, headers, raw responses or credentials.
       console.warn(`Tracker refresh unavailable: ${error.message}. Retaining dated bundled snapshot.`);
       snapshot.source = 'Bundled snapshot · GitHub refresh unavailable';
+      snapshot.issueSnapshotMode = 'fallback';
       if (refreshSnapshot) throw new Error('Bundled snapshot was not changed because the live refresh failed');
     }
   } else {
     snapshot.source = 'Bundled snapshot (offline)';
+    snapshot.issueSnapshotMode = 'offline';
   }
   const template = await fs.readFile(path.join(here, 'index.template.html'), 'utf8');
   const html = embedSnapshot(template, snapshot);
@@ -159,6 +164,7 @@ async function build() {
     await fs.mkdir(assetDirectory, { recursive: true });
     await fs.writeFile(path.join(assetDirectory, 'coop-status.svg'), statusSvg, 'utf8');
   }
+  if (refreshSnapshot) await fs.writeFile(path.join(here, 'snapshot.json'), JSON.stringify(snapshot, null, 2) + '\n', 'utf8');
   console.log(`Tracker written to ${path.join(output, 'index.html')} (${snapshot.issues.length} issues; ${snapshot.source}; ${snapshot.generatedAt})`);
 }
 
