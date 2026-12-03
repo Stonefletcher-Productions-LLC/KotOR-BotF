@@ -5389,8 +5389,10 @@ bool Game::isRuntimeObjectAttachable(const Object &object) const {
 }
 
 Game::~Game() {
-    // Take back the obstruction test given to the audio mixer, which calls into the game.
     shutdownCoopPreparation();
+    // Session teardown uses the script runner and other live game services.
+    _coop.reset();
+    // Take back the obstruction test given to the audio mixer, which calls into the game.
     _services.audio.mixer.setObstructionTest({});
     // An object owns its queued actions and an action can own its target, so
     // an object that converses with itself (or two that target each other) is
