@@ -17,8 +17,12 @@
 
 #include "optionsparser.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <fstream>
+#include <iostream>
+#include <optional>
 
 #include "reone/graphics/preset.h"
 #include "reone/net/joincode.h"
@@ -113,6 +117,7 @@ std::unique_ptr<Options> OptionsParser::parse() {
         ("k2game", value<std::string>()->default_value(""), "path to a K2 install: its GUI resources (--hud k2) and the K2 systems merge") //
         ("k2merge", value<bool>()->default_value(true), "with --k2game, merge K2's feats, powers, classes, forms, crafting and the level-50 table into K1's data; 0 keeps K1 data only") //
         ("hud", value<std::string>()->default_value("k1"), "HUD presentation: k1 (default) or k2; empty follows the game")                //
+        ("root", value<std::vector<std::string>>(), "further TSL content folder laid out like the game's; repeat, later wins")  //
         ("commands-file", value<std::string>()->default_value(""), "execute console commands from a file at startup")           //
         ("control-port", value<int>()->default_value(0), "accept console commands on 127.0.0.1 at this port; 0 disables")       //
         ("tickrate", value<int>()->default_value(options->game.tickRate), "fixed simulation rate, ticks per second")             //
@@ -124,7 +129,7 @@ std::unique_ptr<Options> OptionsParser::parse() {
         ("pause-in-menus", value<bool>()->default_value(false)->implicit_value(true), "pause the world in the in-game menus and container screens, as retail does") //
         ("headless-frametime", value<std::string>()->default_value("1/60"), "seconds per headless frame, e.g. 1/144 or 0.01")    //
         ("host", value<int>()->default_value(0)->implicit_value(27015), "host a co-op session on this UDP port (27015 without a number); with --coop-server it also gets a join code; networking is off without --host or --join") //
-        ("join", value<std::string>()->default_value(""), "join a co-op session by join code (needs --coop-server) or at ip:port (port 27015 if omitted)") //
+        ("join", value<std::string>()->default_value(""), "join a co-op session by join code (needs --coop-server) or at ip:port") //
         ("coop-server", value<std::string>()->default_value(""), "co-op join-code service, host[:port] (default port 27200)") //
         ("coop-relay-only", value<bool>()->default_value(false)->implicit_value(true), "co-op by code: connect through the TURN relay only (tests)") //
         ("coop-ask-join", value<int>()->default_value(-1), "co-op host: 1 asks Accept/Decline for every new player, 0 never; default asks unless headless") //
@@ -156,10 +161,16 @@ std::unique_ptr<Options> OptionsParser::parse() {
         ("winscale", value<int>()->default_value(options->graphics.winScale), "window scale")                                   //
         ("fullscreen", value<bool>()->default_value(options->graphics.fullscreen), "enable fullscreen")                         //
         ("borderless", value<bool>()->default_value(true), "fullscreen windowed: a borderless window over the desktop (overrides fullscreen; set width and height to the desktop resolution)") //
+        ("refresh", value<int>()->default_value(options->graphics.refreshRate), "fullscreen refresh rate")                     //
         ("headless", value<bool>()->default_value(false), "never show the window; for scripted batch runs")                     //
         ("run-unfocused", value<bool>()->default_value(false), "keep running while the window is not focused")                  //
         ("vsync", value<bool>()->default_value(options->graphics.vsync), "enable v-sync")                                       //
+        ("fullresworld", value<bool>()->default_value(options->graphics.worldFullResolution), "world at full resolution")       //
+        ("stretch", value<bool>()->default_value(options->graphics.stretch), "stretch to the window's shape")                   //
+        ("wheelzoom", value<bool>()->default_value(options->game.wheelZoom), "zoom the follow camera with the mouse wheel")     //
         ("grass", value<bool>()->default_value(options->graphics.grass), "enable grass")                                        //
+        ("brightness", value<int>()->default_value(options->game.brightness), "brightness, from 0 to 100")                      //
+        ("forcespeed", value<bool>()->default_value(options->game.forceSpeed), "draw the speed blur (TSL)")                     //
         ("shadows", value<bool>()->default_value(options->graphics.shadows), "enable shadows")                                  //
         ("particles", value<bool>()->default_value(options->graphics.particles), "enable emitter particles")                    //
         ("pbr", value<bool>()->default_value(options->graphics.pbr), "enable physically-based rendering")                       //
@@ -184,17 +195,23 @@ std::unique_ptr<Options> OptionsParser::parse() {
         ("shadowres", value<int>()->default_value(glm::log2(options->graphics.shadowResolution) - 10), "shadow map resolution, 1 << (10 + n): 1 is 2048 (default), 2 is 4096") //
         ("anisofilter", value<int>()->default_value(options->graphics.anisotropicFiltering), "anisotropic filtering, log2: 0 off, 2 is 4x (default), 4 is 16x") //
         ("drawdist", value<int>()->default_value(static_cast<int>(kDefaultObjectDrawDistance)), "draw distance")                //
-        ("guiscale", value<float>()->default_value(options->graphics.guiScale), "GUI layout scale")                              //
+        ("guiscale", value<float>()->default_value(options->graphics.guiScale), "GUI layout scale")                             //
         ("guitextscale", value<float>()->default_value(options->graphics.guiTextScale), "GUI text scale")                       //
-        ("guidialogtextscale", value<float>()->default_value(options->graphics.guiDialogTextScale), "dialog text scale")       //
+        ("guidialogtextscale", value<float>()->default_value(options->graphics.guiDialogTextScale), "dialog text scale")        //
         ("guiborderscale", value<float>()->default_value(options->graphics.guiBorderScale), "GUI border scale")                 //
-        ("guilistscale", value<float>()->default_value(options->graphics.guiListScale), "GUI list row scale")                    //
+        ("guilistscale", value<float>()->default_value(options->graphics.guiListScale), "GUI list row scale")                   //
         ("musicvol", value<int>()->default_value(options->audio.musicVolume), "music volume in percents")                       //
         ("voicevol", value<int>()->default_value(options->audio.voiceVolume), "voice volume in percents")                       //
         ("soundvol", value<int>()->default_value(options->audio.soundVolume), "sound volume in percents")                       //
         ("movievol", value<int>()->default_value(options->audio.movieVolume), "movie volume in percents")                       //
+        ("forcesoftware", value<bool>()->default_value(options->audio.forceSoftware), "force software sound")                   //
+        ("eaxlevel", value<int>()->default_value(options->audio.eaxLevel), "EAX level, from 0 to 3")                            //
+        ("voices2d", value<int>()->default_value(options->audio.voices2D), "number of 2D voices, half for streams")             //
+        ("voices3d", value<int>()->default_value(options->audio.voices3D), "number of 3D voices")                               //
+        ("envstreaming", value<bool>()->default_value(options->audio.streamedReverb), "reverb streamed 3D sounds")              //
+        ("envnonstreaming", value<bool>()->default_value(options->audio.unstreamedReverb), "reverb unstreamed 3D sounds")       //
         ("logsev", value<int>()->default_value(static_cast<int>(options->logging.severity)), "minimum log severity")            //
-        ("logch", value<int>()->default_value(defaultLogChannels), "log channel mask")                                            //
+        ("logch", value<int>()->default_value(defaultLogChannels), "log channel mask for debug and info messages")                                            //
         ("renderdiag", value<bool>()->default_value(true), "log render diagnostics (once per problem) whatever the channel mask");
 
     // Tier 2 features: one boolean key each (graphicsFeatureToggles).
@@ -215,8 +232,21 @@ std::unique_ptr<Options> OptionsParser::parse() {
         std::cout << descCmdLine << std::endl;
         throw HelpRequested();
     }
-    if (std::filesystem::exists(kConfigFilename)) {
-        store(parse_config_file<char>(kConfigFilename, descCommon, true), vars);
+    // A configuration that is there but cannot be read, whether it fails to
+    // open or part way through, leaves the options at their defaults; the log
+    // is not open yet, so this is said on the error stream.
+    std::error_code configError;
+    if (std::filesystem::exists(kConfigFilename, configError) || configError) {
+        std::ifstream config(kConfigFilename);
+        std::optional<parsed_options> parsed;
+        if (config) {
+            parsed = parse_config_file<char>(config, descCommon, true);
+        }
+        if (parsed && !config.bad()) {
+            store(*parsed, vars);
+        } else {
+            std::cerr << "Unable to read the configuration at " << kConfigFilename << "; the options are left at their defaults" << std::endl;
+        }
     }
     notify(vars);
 
@@ -233,6 +263,11 @@ std::unique_ptr<Options> OptionsParser::parse() {
             }
         }
     }
+    if (vars.count("root") > 0) {
+        for (const auto &root : vars["root"].as<std::vector<std::string>>()) {
+            options->game.contentRoots.emplace_back(root);
+        }
+    }
     options->game.developer = vars["dev"].as<bool>();
     options->game.autoCombat = vars["autocombat"].as<bool>();
     options->game.smartCompanions = vars["smart-companions"].as<bool>();
@@ -241,6 +276,9 @@ std::unique_ptr<Options> OptionsParser::parse() {
     }
     options->game.k2Merge = vars["k2merge"].as<bool>();
     options->game.hud = game::parseHudProfile(vars["hud"].as<std::string>());
+    options->game.wheelZoom = vars["wheelzoom"].as<bool>();
+    options->game.brightness = std::clamp(vars["brightness"].as<int>(), 0, game::kMaxBrightness);
+    options->game.forceSpeed = vars["forcespeed"].as<bool>();
     options->game.configurationPath = std::filesystem::absolute(kConfigFilename);
     options->game.menuPresentation = game::MenuPresentation::load(options->game.configurationPath);
     options->game.feedback = game::FeedbackOptions::load(options->game.configurationPath);
@@ -250,8 +288,11 @@ std::unique_ptr<Options> OptionsParser::parse() {
     options->graphics.winScale = vars["winscale"].as<int>();
     options->graphics.fullscreen = vars["fullscreen"].as<bool>();
     options->graphics.borderless = vars["borderless"].as<bool>();
+    options->graphics.refreshRate = vars["refresh"].as<int>();
     options->graphics.headless = vars["headless"].as<bool>();
     options->graphics.vsync = vars["vsync"].as<bool>();
+    options->graphics.worldFullResolution = vars["fullresworld"].as<bool>();
+    options->graphics.stretch = vars["stretch"].as<bool>();
     options->graphics.grass = vars["grass"].as<bool>();
     options->graphics.shadows = vars["shadows"].as<bool>();
     options->graphics.particles = vars["particles"].as<bool>();
@@ -325,6 +366,12 @@ std::unique_ptr<Options> OptionsParser::parse() {
     options->audio.voiceVolume = vars["voicevol"].as<int>();
     options->audio.soundVolume = vars["soundvol"].as<int>();
     options->audio.movieVolume = vars["movievol"].as<int>();
+    options->audio.forceSoftware = vars["forcesoftware"].as<bool>();
+    options->audio.eaxLevel = std::clamp(vars["eaxlevel"].as<int>(), 0, audio::AudioOptions::kMaxEAXLevel);
+    options->audio.voices2D = vars["voices2d"].as<int>();
+    options->audio.voices3D = vars["voices3d"].as<int>();
+    options->audio.streamedReverb = vars["envstreaming"].as<bool>();
+    options->audio.unstreamedReverb = vars["envnonstreaming"].as<bool>();
     options->logging.severity = static_cast<LogSeverity>(vars["logsev"].as<int>());
 
     std::set<LogChannel> logChannels;
@@ -435,8 +482,6 @@ std::unique_ptr<Options> OptionsParser::parse() {
     if (options->coop.hostPort > 0 && !vars["join"].as<std::string>().empty()) {
         throw std::invalid_argument("--host and --join are exclusive");
     }
-    // "--join 1.2.3.4" or "--join some.host" has no port: use the default one.
-    options->coop.joinAddress = net::withDefaultPort(options->coop.joinAddress, net::kDefaultCoopPort);
     if (!options->coop.joinAddress.empty() && !net::looksLikeAddress(options->coop.joinAddress)) {
         // Not ip:port, so a join code: XXXX-XXXX, any case, dash optional.
         auto code = net::normalizeJoinCode(options->coop.joinAddress);

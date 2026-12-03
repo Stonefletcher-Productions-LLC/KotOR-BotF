@@ -1,0 +1,624 @@
+/*
+ * Copyright (c) 2020-2023 The reone project contributors
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+#include <algorithm>
+
+#include "reone/game/action/barkstring.h"
+#include "reone/game/action/resumeconversation.h"
+#include "reone/game/action/speakstring.h"
+#include "reone/game/action/speakstringbystrref.h"
+#include "reone/game/action/startconversation.h"
+#include "reone/game/combat.h"
+#include "reone/game/di/services.h"
+#include "reone/game/effect/creaturestate.h"
+#include "reone/game/effect/resurrection.h"
+#include "reone/game/game.h"
+#include "reone/game/object/area.h"
+#include "reone/game/object/creature.h"
+#include "reone/game/object/module.h"
+#include "reone/game/object/placeable.h"
+#include "reone/game/party.h"
+#include "reone/game/pathfinder.h"
+#include "reone/game/savedruntime.h"
+#include "reone/system/logutil.h"
+
+#include <boost/format.hpp>
+
+namespace reone {
+
+namespace game {
+
+// A partner is talked to from within its use range and a metre more; once the
+// speaker has set off, from anywhere within ten metres of it when the walk
+// ends.
+static constexpr float kConversationUseRangeExtra = 1.0f;
+static constexpr float kConversationStartDistance = 10.0f;
+static constexpr float kHandOffFadeLength = 0.75f;
+// Followers at least this far (squared metres) from the handing-off companion
+// are brought to their formation spots, placed within this radius.
+static constexpr float kHandOffGatherDistance2 = 900.0f;
+static constexpr float kHandOffPlacementRadius = 10.0f;
+
+// A living creature that can't be commanded only while a state holds it.
+static bool isHeldByState(const Object *object) {
+    auto *creature = object ? dyn_cast<Creature>(object) : nullptr;
+    return creature && !creature->isDead() && !creature->isCommandable() &&
+           creature->effectState() != static_cast<int>(CreatureState::None);
+}
+
+static bool isPartyInteract(const Object &object) {
+    if (auto *creature = dyn_cast<Creature>(&object)) {
+        return creature->isPartyInteract();
+    }
+    if (auto *placeable = dyn_cast<Placeable>(&object)) {
+        return placeable->isPartyInteract();
+    }
+    return false;
+}
+
+static bool isWithinStartDistance(const Object &speaker, const Object &partner) {
+    const glm::vec3 offset {partner.position() - speaker.position()};
+    return glm::dot(offset, offset) <= kConversationStartDistance * kConversationStartDistance;
+}
+
+std::optional<glm::vec3> nearestReachableAlong(const glm::vec3 &from, const glm::vec3 &target, float step,
+                                               const std::function<bool(const glm::vec3 &)> &reachable) {
+    const glm::vec3 back {from - target};
+    const float length = glm::length(glm::vec2(back));
+    if (length <= 0.0f || step <= 0.0f) {
+        return reachable(target) ? std::make_optional(target) : std::nullopt;
+    }
+    for (float d = 0.0f; d < length; d += step) {
+        const glm::vec3 point {target + back * (d / length)};
+        if (reachable(point)) {
+            return point;
+        }
+    }
+    return std::nullopt;
+}
+
+// Co-op fork: the spacing of the points tried back from a partner no way
+// reaches.
+static constexpr float kConversationWalkPointStep = 0.5f;
+// Co-op fork: how near the walk to that ground comes to it.
+static constexpr float kConversationNearestArrival = 0.3f;
+
+// The speaker first looks for the partner within use range, a metre further.
+// Out of it, the speaker runs toward the point halfway between itself and the
+// partner's use point, closing on that point to the use range and a metre;
+// the walk also ends within use range of the partner. Once the walk ends, or
+// finds no way on, the speaker starts the conversation if the partner is
+// within ten metres, or sets off again from where it stands. A walk that
+// finds no way halfway heads for the partner's use point instead, and one
+// that finds no way there gives the conversation up. (Co-op fork: when no way
+// reaches the halfway point nor the partner's use point, the speaker walks
+// to the point on the line nearest the partner that a way reaches, if that is
+// within the start distance, and talks from there.)
+bool StartConversationAction::approach(Creature &speaker, float dt) {
+    if (!_walkPoint) {
+        if (!_approaching) {
+            if (speaker.isInUseRange(*_objectToConverse, kConversationUseRangeExtra)) {
+                return true;
+            }
+            _approaching = true;
+        } else if (isWithinStartDistance(speaker, *_objectToConverse)) {
+            return true;
+        }
+        const Creature::UseRange use = speaker.useRange(*_objectToConverse);
+        _walkPoint = 0.5f * (use.point + speaker.position());
+        // Halfway lies between two heights, which can put the point under
+        // the walkmesh, where no face is found and no path is planned. It is
+        // walked to on the ground at that spot.
+        if (auto module = _game.module(); module && module->area()) {
+            Area &area = *module->area();
+            _walkPoint->z = area.groundHeight(*_walkPoint, Area::GroundFace::Locating);
+            // Co-op fork: a partner behind a counter (korr_m33aa: Mika, behind
+            // the cantina's bar, stands on ground no way reaches) can have a
+            // halfway point on the counter; the walk to it, then to the use
+            // point, found no way and dropped the conversation at once, from
+            // 11 m, so the PC could never open her store. When no way reaches
+            // either, the speaker walks to the point on the line nearest the
+            // partner that a way reaches, if that lies within the start
+            // distance of the partner, and talks from there, as across a
+            // counter.
+            const Pathfinder &pf = area.pathfinder();
+            if (!pf.uni.regions.empty() && pathExists(pf, speaker.position(), speaker.position()) &&
+                !pathExists(pf, speaker.position(), *_walkPoint) && !pathExists(pf, speaker.position(), use.point)) {
+                auto ground = [&](const glm::vec3 &point) {
+                    return glm::vec3(point.x, point.y, area.groundHeight(point, Area::GroundFace::Locating));
+                };
+                auto reachable = [&](const glm::vec3 &point) {
+                    return pathExists(pf, speaker.position(), ground(point));
+                };
+                auto point = nearestReachableAlong(speaker.position(), use.point, kConversationWalkPointStep, reachable);
+                if (point && glm::distance2(glm::vec2(*point), glm::vec2(_objectToConverse->position())) <=
+                                 kConversationStartDistance * kConversationStartDistance) {
+                    _walkPoint = ground(*point);
+                    _walkingToNearest = true;
+                }
+            }
+        }
+        // The walk to the nearest ground goes onto it: the partner's use
+        // range and a metre short of it can lie out of the start distance,
+        // and the next walk would set out for the same point and stop at once.
+        _walkRange = _walkingToNearest ? kConversationNearestArrival : use.range + kConversationUseRangeExtra;
+    }
+    if (!speaker.walkToward(*_objectToConverse, *_walkPoint, true, _walkRange, dt, *_objectToConverse, false) &&
+        !speaker.navigationFailed()) {
+        return false;
+    }
+    // The point halfway can lie off the walkmesh, where no way leads to it;
+    // the walk then heads for the partner's use point. With no way there
+    // either, the partner cannot be reached.
+    if (speaker.navigationFailed() && !isWithinStartDistance(speaker, *_objectToConverse)) {
+        if (_walkingToUsePoint) {
+            _unreachable = true;
+            return false;
+        }
+        const Creature::UseRange use = speaker.useRange(*_objectToConverse);
+        _walkPoint = use.point;
+        _walkRange = use.range + kConversationUseRangeExtra;
+        _walkingToUsePoint = true;
+        return false;
+    }
+    _walkPoint.reset();
+    _walkingToUsePoint = false;
+    if (_walkingToNearest) {
+        // Co-op fork: as near as any way goes, and still out of the start
+        // distance: the partner cannot be reached.
+        _walkingToNearest = false;
+        if (!isWithinStartDistance(speaker, *_objectToConverse)) {
+            _unreachable = true;
+            return false;
+        }
+    }
+    return isWithinStartDistance(speaker, *_objectToConverse);
+}
+
+// A companion that reaches someone with a conversation of their own hands
+// the conversation to the player character, unless the target is the
+// player character or asks for party interaction.
+bool StartConversationAction::handsOffToPlayer(const std::shared_ptr<Object> &actor) const {
+    auto &party = _game.party();
+    auto player = party.player();
+    auto *creature = dyn_cast<Creature>(actor.get());
+    return !_transferredFrom && creature && player && actor != player && party.isMember(*creature) &&
+           _objectToConverse && _objectToConverse != player && !isPartyInteract(*_objectToConverse) &&
+           !_objectToConverse->conversation().empty() && party.isMember(*player);
+}
+
+// The party stops, followers far from the companion are brought to their
+// formation spots, the screen fades out with the player's input shut off, and
+// the player character takes the conversation over, revived if it is down.
+void StartConversationAction::handOffToPlayer(std::shared_ptr<Action> self, Object &actor) {
+    auto &party = _game.party();
+    auto player = party.player();
+    auto handOff = _game.newAction<StartConversationAction>(_objectToConverse, _dialogResRef, _privateConversation,
+                                                            _conversationType, _ignoreStartRange, _namesToIgnore, _useLeader, _barkX, _barkY, _dontClearAllActions);
+    handOff->_transferredFrom = std::dynamic_pointer_cast<Creature>(_game.getObjectById(actor.id()));
+    handOff->_admitted = true;
+    handOff->_fadeDialog = std::move(_fadeDialog);
+    handOff->_holdsPlayerInput = true;
+    // Each member's actions are cleared, forced, and so are its orders as the
+    // player's controls clear them.
+    for (int i = 0; i < party.getSize(); ++i) {
+        if (auto member = party.getMember(i)) {
+            member->clearAllActions(true);
+            _game.combat().clearAllOrders(*member);
+        }
+    }
+    const glm::vec3 leaderPosition {party.getLeader()->position()};
+    auto &area = *_game.module()->area();
+    for (int slot = 1; slot < kPartyFollowSlots && slot < party.getSize(); ++slot) {
+        auto member = party.getMember(slot);
+        if (!member) {
+            continue;
+        }
+        const glm::vec3 offset {member->position() - leaderPosition};
+        if (glm::dot(offset, offset) < kHandOffGatherDistance2) {
+            continue;
+        }
+        const glm::vec3 spot {party.formationSpot(slot)};
+        member->setPosition(area.computeSafeLocation(spot, kHandOffPlacementRadius, *member, false).value_or(spot));
+        area.determineObjectRoom(*member);
+    }
+    _game.globalFade().request(GlobalFade::Direction::Out, 0.0f, kHandOffFadeLength);
+    _game.setPlayerInputBlocked(true);
+    _game.globalFade().holdForDialog();
+    if (player->currentHitPoints() <= 0) {
+        player->applyEffect(_game.newEffect<ResurrectionEffect>(0), DurationType::Instant);
+    }
+    player->addActionOnTop(std::move(handOff));
+    complete();
+}
+
+// Once the fade is done the player character takes the companion's place
+// facing the target, takes control with no select sound, gets the player's
+// input back, and hands control back after the conversation.
+bool StartConversationAction::takeOverFromCompanion(Object &actor) {
+    if (_game.globalFade().fading()) {
+        return false;
+    }
+    // The fade is done: the player's input comes back, whether or not the
+    // companion is still there to take over from.
+    releasePlayerInput();
+    auto companion = std::move(_transferredFrom);
+    _transferredFrom.reset();
+    if (!companion || !companion->isRuntimeLive()) {
+        return true;
+    }
+    const glm::vec3 own = actor.position();
+    actor.setPosition(companion->position());
+    if (_objectToConverse) {
+        actor.face(*_objectToConverse);
+    } else {
+        actor.setFacing(companion->getFacing());
+    }
+    companion->setPosition(own);
+    auto &party = _game.party();
+    for (int i = 1; i < party.getSize(); ++i) {
+        if (party.getMember(i).get() == &actor) {
+            party.setPartyLeaderByIndex(i, false);
+            break;
+        }
+    }
+    _game.setPostDialogCharacterSwitch(companion);
+    return true;
+}
+
+// Co-op fork: back to what an area transition under way asks for, as
+// Area::setTransitionPending sets it.
+void StartConversationAction::releasePlayerInput() {
+    if (!_holdsPlayerInput) {
+        return;
+    }
+    _holdsPlayerInput = false;
+    auto module = _game.module();
+    _game.setPlayerInputBlocked(module && module->area() && module->area()->transitionPending());
+}
+
+void StartConversationAction::admit() {
+    if (_admitted) {
+        return;
+    }
+    _admitted = true;
+    if (!_game.isConversationActive()) {
+        // A new request lets go of one no script answered.
+        _game.dropConversationRequest();
+        _fadeDialog = _game.globalFade().admitDialog();
+    }
+    if (!_fadeDialog) {
+        complete();
+    }
+}
+
+bool StartConversationAction::cancel(std::shared_ptr<Action> self, Object &actor) {
+    // Co-op fork: a hand-off cleared during its fade (a script's
+    // ClearAllActions on the player character) shut the player's input off
+    // for good: only the take-over gave it back.
+    releasePlayerInput();
+    // A request that has started its conversation is done: clearing it, as a
+    // script of the opening entry may, leaves the conversation running.
+    if (isCompleted()) {
+        return true;
+    }
+    // A dropped or failed request ends the conversation being under way.
+    _game.setDialogUnderWay(false);
+    _game.globalFade().finishDialog(_fadeDialog);
+    _fadeDialog.reset();
+    return true;
+}
+
+void StartConversationAction::onQueued(Object &actor) {
+    admit();
+}
+
+// The party has members and none of them stands: each names no creature or
+// one at zero vitality.
+static bool isPartyDown(const Party &party) {
+    const auto &members = party.members();
+    return !members.empty() &&
+           std::none_of(members.begin(), members.end(), [](const Party::Member &member) {
+               return member.creature && !member.creature->isTemporarilyDead();
+           });
+}
+
+void StartConversationAction::execute(std::shared_ptr<Action> self, Object &actor, float dt) {
+    // Direct executors and restored queues use the same admission path.
+    admit();
+    // No conversation starts, whoever starts it, while the whole party is down.
+    if (isPartyDown(_game.party())) {
+        cancel(self, actor);
+        complete();
+        return;
+    }
+    // A living partner that a state holds (stunned, paralysed, ...) can't be
+    // commanded until the state ends; the conversation waits for it instead of
+    // being dropped. The Great Beast's corpse talk, the only source of Bacca's
+    // blade, starts the moment the beast dies (k_pkas_beastuser), and the
+    // beast's slam attack stuns the player character it is aimed at.
+    if (!actor.isDead() && !_transferredFrom && isHeldByState(_objectToConverse.get())) {
+        return;
+    }
+    // Nor does a dead speaker, nor one whose partner is dead or can't be
+    // commanded, unless a companion handed it over.
+    if (actor.isDead() ||
+        (!_transferredFrom && _objectToConverse && (!_objectToConverse->isCommandable() || _objectToConverse->isDead()))) {
+        cancel(self, actor);
+        complete();
+        return;
+    }
+    // A request whose admission was replaced completes. The flag of the
+    // conversation under way is not its own to clear: only a conversation
+    // that starts replaces an admission (Conversation::start), and it owns the
+    // flag until it finishes; a module change retires every admission and
+    // starts with no conversation under way.
+    if (!_game.globalFade().isCurrentDialog(_fadeDialog)) {
+        releasePlayerInput();
+        complete();
+        return;
+    }
+    // Discard a queued conversation if a dialogue is already running. Starting
+    // it now would replace the current scene; deferring it would cause an
+    // immediate extra greeting when the current dialogue ends.
+    if (_game.isConversationActive()) {
+        debug("Discarding StartConversation, a conversation is already active",
+              LogChannel::Conversation);
+        // The running conversation stays under way.
+        _game.globalFade().finishDialog(_fadeDialog);
+        _fadeDialog.reset();
+        releasePlayerInput();
+        complete();
+        return;
+    }
+    // While the world is held, a conversation waits to start.
+    if (_game.holdsWorld()) {
+        return;
+    }
+    _game.setDialogUnderWay(true);
+
+    auto actorPtr = _game.getObjectById(actor.id());
+
+    // A creature must have a valid conversation partner to approach. Drop the
+    // action if its target is missing or destroyed instead of starting a
+    // partnerless dialogue.
+    if (_transferredFrom) {
+        if (!takeOverFromCompanion(actor)) {
+            return;
+        }
+    } else if (auto creatureActor = dyn_cast<Creature>(actorPtr)) {
+        if (!_objectToConverse) {
+            cancel(self, actor);
+            complete();
+            return;
+        }
+        bool reached = _ignoreStartRange || approach(*creatureActor, dt);
+
+        if (_unreachable) {
+            cancel(self, actor);
+            complete();
+            return;
+        }
+        if (!reached) {
+            return;
+        }
+        if (handsOffToPlayer(actorPtr)) {
+            // The hand-off is refused, silently, while the player character is in direct combat.
+            auto player = _game.party().player();
+            if (player->isInCombat() && player->combatActivationType() == CombatActivation::Direct) {
+                cancel(self, actor);
+                complete();
+                return;
+            }
+            handOffToPlayer(self, actor);
+            return;
+        }
+    }
+
+    // The one talked to hears the request, and its conversation script
+    // decides whether a conversation begins; the request is done and passes
+    // its admission on.
+    if (!_objectToConverse) {
+        cancel(self, actor);
+        complete();
+        return;
+    }
+    auto admission = std::move(_fadeDialog);
+    complete();
+    _game.requestConversation(actor, *_objectToConverse, _dialogResRef, _privateConversation, _ignoreStartRange,
+                              std::move(admission));
+}
+
+// A conversation names its dialog by a resource name of at most sixteen
+// characters, and is private or not.
+static constexpr size_t kMaxDialogNameLength = 16;
+
+// The command's parameters: the one talked to, the dialog, whether it is
+// private, whether the speaker has still to look for its partner within use
+// range, whether it starts wherever the speaker stands, and the companion
+// that handed it to the player character.
+std::optional<SavedActionRecord> StartConversationAction::saveFacingState() const {
+    bool ignoredNamesAreEmpty = std::all_of(
+        _namesToIgnore.begin(), _namesToIgnore.end(),
+        [](const std::string &name) { return name.empty(); });
+    if (!_objectToConverse || _dialogResRef.size() > kMaxDialogNameLength ||
+        _conversationType != resource::ConversationType::Cinematic ||
+        !ignoredNamesAreEmpty || _useLeader ||
+        _barkX != -1 || _barkY != -1 || _dontClearAllActions) {
+        return std::nullopt;
+    }
+
+    return SavedActionRecord::command(SavedActionType::StartConversation, {
+                                                                              {kSavedObjectParameter, SavedObjectReference::fromRuntimeId(_objectToConverse->id())},
+                                                                              {kSavedStringParameter, _dialogResRef},
+                                                                              {kSavedIntegerParameter, int32_t {_privateConversation ? 1 : 0}},
+                                                                              {kSavedIntegerParameter, int32_t {_approaching ? 0 : 1}},
+                                                                              {kSavedIntegerParameter, int32_t {_ignoreStartRange ? 1 : 0}},
+                                                                              {kSavedObjectParameter, SavedObjectReference::fromRuntimeId(_transferredFrom ? _transferredFrom->id() : script::kObjectInvalid)},
+                                                                          });
+}
+
+std::shared_ptr<Action> StartConversationAction::restore(const SavedActionRecord &record, Game &game) {
+    auto target = record.objectParameter(0).boundObject();
+    const auto &dialog = record.stringParameter(1);
+    const int32_t privateConversation = record.integerParameter(2);
+    if (!target || dialog.size() > kMaxDialogNameLength || (privateConversation != 0 && privateConversation != 1)) {
+        return nullptr;
+    }
+    auto action = game.newAction<StartConversationAction>(std::move(target), dialog, privateConversation != 0,
+                                                          resource::ConversationType::Cinematic,
+                                                          record.integerParameter(4) != 0);
+    action->_approaching = record.integerParameter(3) == 0;
+    action->_transferredFrom = std::dynamic_pointer_cast<Creature>(record.objectParameter(5).boundObject());
+    return action;
+}
+
+void ResumeConversationAction::execute(std::shared_ptr<Action> self, Object &actor, float dt) {
+    _game.resumeConversationBy(actor);
+    complete();
+}
+
+bool ResumeConversationAction::cancel(std::shared_ptr<Action> self, Object &actor) {
+    _game.releaseConversationPauseBy(actor);
+    return true;
+}
+
+std::optional<SavedActionRecord> ResumeConversationAction::saveFacingState() const {
+    return SavedActionRecord::command(SavedActionType::ResumeConversation, {});
+}
+
+std::shared_ptr<Action> ResumeConversationAction::restore(const SavedActionRecord &record, Game &game) {
+    return game.newAction<ResumeConversationAction>();
+}
+
+void SpeakStringAction::execute(std::shared_ptr<Action> self, Object &actor, float dt) {
+    // A creature that speaks gives up stealth. The words reach listeners as
+    // SpeakString's do.
+    if (auto *creature = dyn_cast<Creature>(&actor)) {
+        creature->setStealthMode(false);
+    }
+    // Away from any area nobody hears it.
+    if (auto area = actor.spatialArea()) {
+        area->get().broadcastDialog(actor, _stringToSpeak, _talkVolume);
+    }
+    complete();
+}
+
+// A spoken string keeps its volume as the chat type it is said with: talk,
+// whisper, shout, silent talk or silent shout; any other volume is talk.
+static constexpr int32_t kTalkChatType = 1;
+static constexpr int32_t kShoutChatType = 2;
+static constexpr int32_t kWhisperChatType = 3;
+static constexpr int32_t kSilentTalkChatType = 13;
+static constexpr int32_t kSilentShoutChatType = 14;
+
+static int32_t chatTypeOf(int talkVolume) {
+    switch (static_cast<TalkVolume>(talkVolume)) {
+    case TalkVolume::Whisper:
+        return kWhisperChatType;
+    case TalkVolume::Shout:
+        return kShoutChatType;
+    case TalkVolume::SilentTalk:
+        return kSilentTalkChatType;
+    case TalkVolume::SilentShout:
+        return kSilentShoutChatType;
+    default:
+        return kTalkChatType;
+    }
+}
+
+static int talkVolumeOfChatType(int32_t chatType) {
+    switch (chatType) {
+    case kWhisperChatType:
+        return static_cast<int>(TalkVolume::Whisper);
+    case kShoutChatType:
+        return static_cast<int>(TalkVolume::Shout);
+    case kSilentTalkChatType:
+        return static_cast<int>(TalkVolume::SilentTalk);
+    case kSilentShoutChatType:
+        return static_cast<int>(TalkVolume::SilentShout);
+    default:
+        return static_cast<int>(TalkVolume::Talk);
+    }
+}
+
+std::optional<SavedActionRecord> SpeakStringAction::saveFacingState() const {
+    return SavedActionRecord::command(SavedActionType::SpeakString, {
+                                                                        {kSavedStringParameter, _stringToSpeak},
+                                                                        {kSavedIntegerParameter, chatTypeOf(_talkVolume)},
+                                                                    });
+}
+
+std::shared_ptr<Action> SpeakStringAction::restore(const SavedActionRecord &record, Game &game) {
+    return game.newAction<SpeakStringAction>(record.stringParameter(0), talkVolumeOfChatType(record.integerParameter(1)));
+}
+
+// The volume is kept as the chat channel it speaks on: a whisper, a shout, or
+// talk for anything else.
+static constexpr int32_t kTalkChannel = 8;
+static constexpr int32_t kShoutChannel = 9;
+static constexpr int32_t kWhisperChannel = 10;
+
+static int32_t chatChannelOf(int talkVolume) {
+    switch (static_cast<TalkVolume>(talkVolume)) {
+    case TalkVolume::Whisper:
+        return kWhisperChannel;
+    case TalkVolume::Shout:
+        return kShoutChannel;
+    default:
+        return kTalkChannel;
+    }
+}
+
+static int talkVolumeOf(int32_t chatChannel) {
+    switch (chatChannel) {
+    case kWhisperChannel:
+        return static_cast<int>(TalkVolume::Whisper);
+    case kShoutChannel:
+        return static_cast<int>(TalkVolume::Shout);
+    default:
+        return static_cast<int>(TalkVolume::Talk);
+    }
+}
+
+std::optional<SavedActionRecord> SpeakStringByStrRefAction::saveFacingState() const {
+    return SavedActionRecord::command(SavedActionType::SpeakStringByStrRef, {
+                                                                                {kSavedIntegerParameter, int32_t {_strRef}},
+                                                                                {kSavedIntegerParameter, chatChannelOf(_talkVolume)},
+                                                                            });
+}
+
+std::shared_ptr<Action> SpeakStringByStrRefAction::restore(const SavedActionRecord &record, Game &game) {
+    return game.newAction<SpeakStringByStrRefAction>(record.integerParameter(0), talkVolumeOf(record.integerParameter(1)));
+}
+
+void BarkStringAction::execute(std::shared_ptr<Action> self, Object &actor, float dt) {
+    _game.bark(actor, _strRef);
+    complete();
+}
+
+std::optional<SavedActionRecord> BarkStringAction::saveFacingState() const {
+    return SavedActionRecord::command(SavedActionType::BarkString, {{kSavedIntegerParameter, int32_t {_strRef}}});
+}
+
+std::shared_ptr<Action> BarkStringAction::restore(const SavedActionRecord &record, Game &game) {
+    return game.newAction<BarkStringAction>(record.integerParameter(0));
+}
+
+} // namespace game
+
+} // namespace reone

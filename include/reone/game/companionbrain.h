@@ -35,7 +35,7 @@ class Creature;
 class Game;
 
 /**
- * "Smarter companions" (C13, opt-in; design note c13_companions).
+ * "Smarter companions" (C13, opt-in; eval/spec/c13_companions.md).
  *
  * An engine-side decision for one combat round of an AI-controlled party
  * member whose end-of-round script is a generic one. The decision itself is
@@ -102,6 +102,8 @@ constexpr float kHealThreshold = 0.5f;     // heal a party member below half hea
 constexpr float kItemHealThreshold = 0.4f; // use a medpac or kit on a party member below this
 constexpr float kCriticalHealth = 0.25f;   // below this the strongest kit is used
 constexpr float kWeakEnemyThreshold = 0.25f;
+constexpr float kKnownEnemyRangeInCombat = 30.0f; // in combat with solo mode off, an enemy within this is known
+constexpr float kKnownEnemyRangeIdle = 15.0f;     // out of combat: the idle-engage range
 constexpr float kChaseLimit = 20.0f;       // enemies farther than this from the leader are not chased
 constexpr float kMeleeReach = 2.5f;
 constexpr float kBackOffDistance = 4.0f;
@@ -186,12 +188,16 @@ struct CompanionView {
     int partyDown {0};           // party members dead
     std::vector<uint32_t> claimedItems; // items other party members are about to use, sorted
     std::vector<uint32_t> tended;       // party members another is already giving a kit or cure, sorted
+    // With no enemy to fight in a fight, go back to the leader (retail k_ai_master's "no target: follow
+    // leader"). Set by followsLeaderWithoutTarget.
+    bool followLeader {false};
 };
 
 enum class DecisionKind {
     None,          // nothing worth doing this round
     Attack,        // weapon attack on target
-    TalentOnObject // use talent on target
+    TalentOnObject, // use talent on target
+    FollowLeader    // no enemy to fight: go back to the party leader
 };
 
 struct Decision {
@@ -254,6 +260,21 @@ bool catchesAllies(const CompanionView &view, const glm::vec3 &point, float radi
 
 /** The enemy to fight, or 0: leader's target, weak enemies, casters and healers first. */
 uint32_t chooseTarget(const CompanionView &view);
+
+/**
+ * How far from the companion an enemy is still known to the brain (C13 step 6). 30 m while the party is in
+ * combat; out of combat only 15 m (the idle-engage range), so a companion does not start a fight far beyond the
+ * leader. Solo mode gets only 15 m even in combat (it also holds position, which limits the brain to weapon reach).
+ */
+float knownEnemyRange(bool partyInCombat, bool soloMode);
+
+/**
+ * True when a companion with no enemy to fight follows the leader instead of standing (retail k_ai_master:
+ * the leader is valid, the caller is a party member, solo mode is off). Only in a fight: out of combat the idle
+ * follow and the heartbeat already do it. mayFollowLeader is coopcontrol::mayFollowLeader (not the leader, not a
+ * co-op player's character); hasLeader: the party has a leader other than this creature.
+ */
+bool followsLeaderWithoutTarget(bool partyInCombat, bool soloMode, bool mayFollowLeader, bool hasLeader);
 
 Decision decide(const CompanionView &view, const Random &random);
 

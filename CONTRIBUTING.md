@@ -1,6 +1,9 @@
 # Contributing
 
-Thank you for helping. This is a fan project built on [reone](https://github.com/seedhartha/reone);
+Thank you for helping. This is a fan project built on
+[seedhartha/reone](https://github.com/seedhartha/reone),
+[modawan/reone](https://github.com/modawan/reone), and
+[McChaffeeFAF/reone](https://github.com/McChaffeeFAF/reone);
 contributions are welcome under the same licence.
 
 ## Before you open a pull request
@@ -9,14 +12,12 @@ contributions are welcome under the same licence.
 2. **Run the unit tests** (`build/bin/tests`, or `tools/cloud/linux_test.sh` on Linux).
    They must all pass. Add tests for what you change; they must use synthetic data only.
 3. If you touch the simulation and the determinism golden test fails on purpose,
-   regenerate `test/data/determinism_golden.txt` as described in
-   [docs/DETERMINISM.md](docs/DETERMINISM.md) and say why in the pull request.
+   regenerate `test/data/determinism_golden.txt` and say why in the pull request.
 4. If you change how a co-op message is encoded, bump `kProtocolVersion` in
-   `include/reone/net/protocol.h` and note it beside the constant
-   ([docs/COOP.md](docs/COOP.md)).
+   `include/reone/net/protocol.h` and document the change beside the constant.
 5. Keep pull requests focused, and describe what you tested.
 
-New here? Start with [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+New here? Start with [doc/project-architecture.md](doc/project-architecture.md).
 
 ## The clean-room rule
 
@@ -45,9 +46,9 @@ files, and put the same header on new ones.
 
 Open an issue with the **Bug report** template. Please include:
 
-- the build (release name such as `alpha-0.4.4`, or the commit for a source build);
+- the build (release name or commit SHA for a source build);
 - KotOR or KotOR II, and Steam, GOG or another version;
-- solo or co-op (host or guest, Story or Free Mode);
+- solo or co-op (host or guest, Story campaign mode);
 - the steps that lead to the problem;
 - the log: `engine.log` in the KotOR Co-op folder (the player package folder, not your
   KotOR install). In a player package, **ReportBug.cmd**

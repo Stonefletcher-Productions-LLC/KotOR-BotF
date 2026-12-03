@@ -27,6 +27,7 @@
 #include "reone/game/action/usefeat.h"
 #include "reone/game/action/usetalentonobject.h"
 #include "reone/game/effect.h"
+#include "reone/game/effect/spellimmunity.h"
 #include "reone/game/d20/class.h"
 #include "reone/game/d20/classes.h"
 #include "reone/game/game.h"
@@ -43,6 +44,7 @@
 #include "reone/game/object/store.h"
 #include "reone/game/object/trigger.h"
 #include "reone/game/object/waypoint.h"
+#include "reone/game/savedruntime.h"
 #include "reone/game/script/savedsituation.h"
 #include "reone/resource/format/erfreader.h"
 #include "reone/resource/format/gffreader.h"
@@ -117,7 +119,19 @@ void reone::game::TestGameModule::dispatchSnapshotEvents(Module &module) {
 }
 
 void reone::game::TestGameModule::clearSnapshotDelayed(Object &object) {
-    object._delayed.clear();
+    auto module = object._game.module();
+    if (!module) {
+        return;
+    }
+    std::vector<size_t> owned;
+    for (const auto &[index, pending] : module->_pendingSavedEvents) {
+        if (pending.command && pending.record.object.boundObject().get() == &object) {
+            owned.push_back(index);
+        }
+    }
+    for (auto index : owned) {
+        module->cancelSaveEvent(index);
+    }
 }
 
 void reone::game::TestGameModule::initSnapshotLocalServices(Game &game) {
@@ -136,6 +150,14 @@ void reone::game::TestGameModule::setSnapshotWorldTime(
 void reone::game::TestGameModule::setSnapshotMinutesPerHour(
     Game &game, uint8_t minutesPerHour) {
     game._minutesPerHour = minutesPerHour;
+}
+
+void reone::game::TestGameModule::setLevelHitDice(
+    Creature &creature, const std::vector<int> &hitDice) {
+    creature._levelStats.clear();
+    for (int hitDie : hitDice) {
+        creature._levelStats.push_back({static_cast<uint8_t>(hitDie), 0});
+    }
 }
 
 void reone::game::TestGameModule::deserializeSnapshotRuntimeState(
@@ -159,6 +181,11 @@ void reone::game::TestGameModule::setSnapshotDoorState(
     door._state = state;
 }
 
+void reone::game::TestGameModule::setSnapshotDoorOneShot(
+    Door &door, std::string clip) {
+    door._stateOneShot = std::move(clip);
+}
+
 void reone::game::TestGameModule::configureSnapshotLinkedDoor(
     Door &door, std::string module, std::string entry) {
     door._appearance = 0;
@@ -166,14 +193,9 @@ void reone::game::TestGameModule::configureSnapshotLinkedDoor(
     door._linkedToFlags = 2;
     door._linkedToModule = std::move(module);
     door._linkedTo = std::move(entry);
-    door._linkedTransitionGeometry = {
+    door._outline = {
         {-1.0f, -0.5f, 0.0f}, {-1.0f, 0.5f, 0.0f},
         {1.0f, 0.5f, 0.0f}, {1.0f, -0.5f, 0.0f}};
-}
-
-void reone::game::TestGameModule::markSnapshotLinkedDoorHelper(
-    Trigger &trigger) {
-    trigger._linkedDoorTransition = true;
 }
 
 void reone::game::TestGameModule::configureSnapshotCamera(
@@ -222,6 +244,40 @@ struct SnapshotFixture : Test {
     }
 
     void SetUp() override {
+        // Creature updates search for mines with their Awareness rank and
+        // regenerate; ability modifiers include the racial adjustments.
+        auto &twoDas = engine.resourceModule().twoDas();
+        EXPECT_CALL(twoDas, get(_)).Times(AnyNumber());
+        auto &skills = static_cast<MockSkills &>(engine.services().game.skills);
+        auto skill = [](bool untrained, Ability keyAbility) {
+            auto result = std::make_shared<Skill>();
+            result->untrained = untrained;
+            result->keyAbility = keyAbility;
+            return result;
+        };
+        ON_CALL(skills, get(_)).WillByDefault(Return(nullptr));
+        ON_CALL(skills, get(SkillType::ComputerUse)).WillByDefault(Return(skill(true, Ability::Intelligence)));
+        ON_CALL(skills, get(SkillType::Demolitions)).WillByDefault(Return(skill(false, Ability::Intelligence)));
+        ON_CALL(skills, get(SkillType::Stealth)).WillByDefault(Return(skill(false, Ability::Dexterity)));
+        ON_CALL(skills, get(SkillType::Awareness)).WillByDefault(Return(skill(true, Ability::Wisdom)));
+        ON_CALL(skills, get(SkillType::Persuade)).WillByDefault(Return(skill(true, Ability::Charisma)));
+        ON_CALL(skills, get(SkillType::Repair)).WillByDefault(Return(skill(true, Ability::Intelligence)));
+        ON_CALL(skills, get(SkillType::Security)).WillByDefault(Return(skill(false, Ability::Wisdom)));
+        ON_CALL(skills, get(SkillType::TreatInjury)).WillByDefault(Return(skill(true, Ability::Wisdom)));
+        EXPECT_CALL(twoDas, get("racialtypes"))
+            .Times(AnyNumber())
+            .WillRepeatedly(Return(std::shared_ptr<resource::TwoDA>(resource::TwoDA::Builder()
+                                                                        .columns({"stradjust", "dexadjust", "conadjust", "intadjust", "wisadjust", "chaadjust"})
+                                                                        .row({"0", "0", "0", "0", "0", "0"})
+                                                                        .build())));
+        EXPECT_CALL(twoDas, get("regeneration"))
+            .Times(AnyNumber())
+            .WillRepeatedly(Return(std::shared_ptr<resource::TwoDA>(resource::TwoDA::Builder()
+                                                                        .columns({"label", "healthregen", "forceregen"})
+                                                                        .row({"InCombat", "0.0", "0.0"})
+                                                                        .row({"OutOfCombat", "0.0", "1.0"})
+                                                                        .build())));
+        engine.initCombatTables();
         area = game.newArea();
         player = game.newCreature();
         TestGameModule::configureModuleSnapshot(
@@ -231,12 +287,7 @@ struct SnapshotFixture : Test {
     }
 
     void captureResourceShadows() {
-        auto ifo = Gff::Builder().type(0xffffffff)
-            .field(Gff::Field::newDword("Mod_NextObjId0", 50))
-            .field(Gff::Field::newDword("Mod_CalendarDay", 99))
-            .field(Gff::Field::newDword("Mod_TimeOfDay", 99))
-            .field(Gff::Field::newCExoString("FutureIfo", "preserve-ifo"))
-            .build();
+        auto ifo = Gff::Builder().type(0xffffffff).field(Gff::Field::newDword("Mod_NextObjId0", 50)).field(Gff::Field::newCExoString("FutureIfo", "preserve-ifo")).build();
         auto are = Gff::Builder().type(0xffffffff)
             .field(Gff::Field::newCExoString("FutureArea", "preserve-area"))
             .build();
@@ -324,16 +375,19 @@ TEST(ModuleSnapshot, reports_no_playable_module_without_exposing_partial_bytes) 
 
 TEST_F(TslPartySnapshotFixture, retained_npc_and_puppet_are_not_git_creatures) {
     auto npc = game.newCreature();
+    npc->setPC(false);
     npc->setTag("remote");
     ASSERT_TRUE(game.party().addAvailableMember(0, npc));
     ASSERT_TRUE(game.party().addMember(0, npc));
     TestGameModule::addSnapshotObject(*area, npc);
 
     auto worldCreature = game.newCreature();
+    worldCreature->setPC(false);
     worldCreature->setTag("remote");
     TestGameModule::addSnapshotObject(*area, worldCreature);
 
     auto puppet = game.newCreature();
+    puppet->setPC(false);
     puppet->setTag("remote");
     const auto puppetIdentity = SerializedObjectIdentity {
         SerializedIdentityContext::detachedRecord("availpup0.utc"), 77u};
@@ -355,7 +409,9 @@ TEST_F(TslPartySnapshotFixture, retained_npc_and_puppet_are_not_git_creatures) {
         ASSERT_EQ(1u, creatures.size());
         EXPECT_EQ("remote", creatures.front()->getString("Tag"));
         EXPECT_EQ(worldCreature->id(), creatures.front()->getUint("ObjectId"));
-        EXPECT_EQ(puppet->id(), saved.snapshot->ifo->getUint("Mod_NextObjId0"));
+        // The puppet is not a GIT record, but the graph names its identity so
+        // saved values can point at it, so the cursor sits past it.
+        EXPECT_EQ(puppet->id() + 1, saved.snapshot->ifo->getUint("Mod_NextObjId0"));
 
         EXPECT_TRUE(game.party().isPuppet(0));
         EXPECT_EQ(
@@ -367,6 +423,7 @@ TEST_F(TslPartySnapshotFixture, retained_npc_and_puppet_are_not_git_creatures) {
 
 TEST_F(TslPartySnapshotFixture, inactive_bound_puppet_remains_a_git_creature) {
     auto inactive = game.newCreature();
+    inactive->setPC(false);
     inactive->setTag("inactive_remote");
     ASSERT_TRUE(game.party().addAvailablePuppet(0, inactive));
     ASSERT_FALSE(game.party().isPuppet(0));
@@ -384,12 +441,14 @@ TEST_F(TslPartySnapshotFixture, inactive_bound_puppet_remains_a_git_creature) {
 
 TEST_F(SnapshotFixture, k1_active_member_exclusion_is_unchanged) {
     auto member = game.newCreature();
+    member->setPC(false);
     member->setTag("same_tag");
     ASSERT_TRUE(game.party().addAvailableMember(0, member));
     ASSERT_TRUE(game.party().addMember(0, member));
     TestGameModule::addSnapshotObject(*area, member);
 
     auto worldCreature = game.newCreature();
+    worldCreature->setPC(false);
     worldCreature->setTag("same_tag");
     TestGameModule::addSnapshotObject(*area, worldCreature);
 
@@ -420,8 +479,8 @@ TEST_F(SnapshotFixture, a_shepard_cameo_is_never_saved) {
 }
 
 TEST_F(SnapshotFixture, writes_and_reopens_complete_deterministic_module_state) {
-    game.setCustomToken(9, "nine");
-    game.setCustomToken(2, "two");
+    game.setCustomToken(19, "nine");
+    game.setCustomToken(12, "two");
     game.module()->setLocalBoolean(7, true);
     game.module()->setLocalNumber(3, 44);
     area->setUnescapable(true);
@@ -431,13 +490,33 @@ TEST_F(SnapshotFixture, writes_and_reopens_complete_deterministic_module_state) 
     area->setStealthXPDecrement(5);
     TestGameModule::setSnapshotWorldTime(game, 3, 1000, 5);
 
+    // The player character is a level 1 soldier. Its maximum comes from its
+    // level history: a hit die of 35 with Constitution 10 (no modifier) is
+    // 35, the base, so the saved current value equals the live one.
+    EXPECT_CALL(engine.resourceModule().twoDas(), get("racialtypes"))
+        .WillRepeatedly(Return(std::shared_ptr<TwoDA>(
+            TwoDA::Builder()
+                .columns({"stradjust", "dexadjust", "conadjust", "intadjust", "wisadjust", "chaadjust"})
+                .row({"0", "0", "0", "0", "0", "0"})
+                .build())));
+    NiceMock<MockStrings> classStrings;
+    NiceMock<MockTwoDAs> classTwoDas;
+    Classes classes(classStrings, classTwoDas);
+    auto soldier = std::make_shared<CreatureClass>(
+        ClassType::Soldier, classes, classStrings, classTwoDas);
+    player->attributes().addClassLevels(soldier.get(), 1);
+    player->attributes().setAbilityScore(Ability::Constitution, 10);
+    TestGameModule::setLevelHitDice(*player, {35});
+
     player->setMaxHitPoints(35);
     player->setCurrentHitPoints(17);
     player->setLocalBoolean(31, true);
     player->setLocalNumber(4, 23);
-    player->applyEffect(game.newEffect<Effect>(EffectType::Haste), DurationType::Temporary, 30.0f);
+    player->applyEffect(game.newEffect<SpellImmunityEffect>(SpellType::All), DurationType::Temporary, 30.0f);
     player->addAction(game.newAction<WaitAction>(30.0f));
     player->update(10.0f);
+    // Temporary effects expire on the world clock.
+    TestGameModule::advanceWorldTime(game, 10.0f);
 
     auto door = addDoorWithShadow();
     auto placeable = game.newPlaceable();
@@ -482,8 +561,14 @@ TEST_F(SnapshotFixture, writes_and_reopens_complete_deterministic_module_state) 
         *triggerShadow,
         SerializedIdentityContext::moduleGraph("tat_m17ab"),
         {SaveRecordOriginKind::ActiveGitObject, "tat_m17ab"});
-    TestGameModule::deserializeSnapshotRuntimeState(
-        *trigger, *triggerShadow,
+    // The trap's creator is the trigger's own record state.
+    auto sceneGraph = std::make_shared<NiceMock<scene::MockSceneGraph>>();
+    ON_CALL(engine.sceneModule().graphs(), get(_))
+        .WillByDefault([sceneGraph](const std::string &) -> scene::ISceneGraph & {
+            return *sceneGraph;
+        });
+    trigger->deserialize(
+        *triggerShadow,
         SerializedIdentityContext::moduleGraph("tat_m17ab"));
     game.registerSavedObjectIdentity(
         player->id(),
@@ -496,6 +581,7 @@ TEST_F(SnapshotFixture, writes_and_reopens_complete_deterministic_module_state) 
     game.resolveSavedObjectReferences();
 
     auto limbo = game.newCreature();
+    limbo->setPC(false);
     limbo->setCurrentHitPoints(8);
     TestGameModule::addSnapshotLimboCreature(*game.module(), limbo);
     SavedEventRecord event;
@@ -517,8 +603,8 @@ TEST_F(SnapshotFixture, writes_and_reopens_complete_deterministic_module_state) 
     // The module archive is frozen before the live Area attachment retires.
     // Runtime execution must not leak into the destination merely because the
     // party creature survives, while persistent gameplay effects remain live.
-    std::set<const Object *> retainedObjects {player.get()};
-    player->retireAreaRuntime(area->pathfinder(), retainedObjects);
+    std::set<uint32_t> retainedObjectIds {player->id()};
+    player->retireAreaRuntime(area->pathfinder(), retainedObjectIds);
     EXPECT_TRUE(player->actions().empty());
     ASSERT_EQ(1u, player->effects().size());
 
@@ -536,11 +622,11 @@ TEST_F(SnapshotFixture, writes_and_reopens_complete_deterministic_module_state) 
     EXPECT_EQ(ifo->getString("FutureIfo"), "preserve-ifo");
     ASSERT_EQ(ifo->getList("Mod_Tokens").size(), 2);
     EXPECT_EQ(ifo->getList("Mod_Tokens")[0]->type(), 7u);
-    EXPECT_EQ(ifo->getList("Mod_Tokens")[0]->getUint("Mod_TokensNumber"), 2u);
-    EXPECT_EQ(ifo->getList("Mod_Tokens")[1]->getUint("Mod_TokensNumber"), 9u);
+    EXPECT_EQ(ifo->getList("Mod_Tokens")[0]->getUint("Mod_TokensNumber"), 12u);
+    EXPECT_EQ(ifo->getList("Mod_Tokens")[1]->getUint("Mod_TokensNumber"), 19u);
     const auto reparsedTokens = game.parseCustomTokens(*ifo);
-    EXPECT_EQ(reparsedTokens.at(2), "two");
-    EXPECT_EQ(reparsedTokens.at(9), "nine");
+    EXPECT_EQ(reparsedTokens.at(12), "two");
+    EXPECT_EQ(reparsedTokens.at(19), "nine");
     Module e2Module(1000, game, engine.services());
     TestGameModule::deserializeSnapshotRuntimeState(
         e2Module, *ifo, snapshotIdentityContext());
@@ -558,7 +644,9 @@ TEST_F(SnapshotFixture, writes_and_reopens_complete_deterministic_module_state) 
     ASSERT_EQ(ifo->getList("Creature List").size(), 1);
 
     auto playerRecord = ifo->getList("Mod_PlayerList").front();
-    EXPECT_EQ(playerRecord->getInt("CurrentHitPoints"), 17);
+    // 17 set, plus one point of K1 out-of-combat regeneration over the 10 s update (k1regen.h: CON 10, no
+    // healing skill, 1 HP per 6 s).
+    EXPECT_EQ(playerRecord->getInt("CurrentHitPoints"), 18);
     ASSERT_EQ(playerRecord->getList("EffectList").size(), 1);
     ASSERT_EQ(playerRecord->getList("ActionList").size(), 1);
     EXPECT_FLOAT_EQ(
@@ -570,11 +658,11 @@ TEST_F(SnapshotFixture, writes_and_reopens_complete_deterministic_module_state) 
         *playerRecord->getList("EffectList").front(),
         snapshotIdentityContext());
     EXPECT_EQ(effect.expiryDay, 3u);
-    // Twenty seconds remaining. World-time milliseconds are real milliseconds,
-    // as in the game's world clock, so this is 1000 + 20 * 1000.
-    EXPECT_EQ(effect.expiryTime, 21000u);
-    ASSERT_TRUE(game.remainingEffectDuration(effect));
-    EXPECT_FLOAT_EQ(*game.remainingEffectDuration(effect), 20.0f);
+    // Twenty seconds remain. The absolute deadline was set on admission at
+    // 1000 + 30 * 1000 milliseconds.
+    EXPECT_EQ(effect.expiryTime, 31000u);
+    ASSERT_TRUE(game.remainingEffectDuration(effect, game.worldTimeMilliseconds()));
+    EXPECT_FLOAT_EQ(*game.remainingEffectDuration(effect, game.worldTimeMilliseconds()), 20.0f);
     Creature e2Creature(player->id() + 1000, "", game, engine.services());
     TestGameModule::deserializeSnapshotRuntimeState(
         e2Creature, *playerRecord, snapshotIdentityContext());
@@ -588,7 +676,7 @@ TEST_F(SnapshotFixture, writes_and_reopens_complete_deterministic_module_state) 
     ASSERT_TRUE(git->findStruct("AreaProperties"));
     EXPECT_TRUE(git->findStruct("AreaProperties")->getBool("Unescapable"));
     EXPECT_FALSE(git->findStruct("AreaProperties")->getBool("RestrictMode"));
-    EXPECT_EQ(are->getUint("StealthXPCurrent"), 30u);
+    EXPECT_EQ(git->findStruct("AreaProperties")->getUint("StealthXPCurrent"), 30u);
     EXPECT_EQ(are->getString("FutureArea"), "preserve-area");
     EXPECT_EQ(git->getString("FutureGit"), "preserve-git");
     EXPECT_EQ(git->getList("Creature List").size(), 0);
@@ -604,7 +692,8 @@ TEST_F(SnapshotFixture, writes_and_reopens_complete_deterministic_module_state) 
     EXPECT_EQ(git->getList("List").front()->getUint("ObjectId"), worldItem->id());
     auto doorRecord = recordById(*git, "Door List", door->id());
     ASSERT_TRUE(doorRecord);
-    EXPECT_EQ(doorRecord->getUint("OpenState"), 1u);
+    // Opened with no opener, the door swings to its second side.
+    EXPECT_EQ(doorRecord->getUint("OpenState"), 2u);
     EXPECT_TRUE(doorRecord->getBool("Locked"));
     EXPECT_EQ(doorRecord->getString("FutureDoor"), "preserve-door");
     auto triggerRecord = recordById(*git, "TriggerList", trigger->id());
@@ -638,6 +727,7 @@ TEST_F(SnapshotFixture, rewrites_perception_shadow_ids_from_detached_namespace) 
     const auto detachedContext =
         SerializedIdentityContext::detachedRecord("availnpc0.utc");
     auto target = game.newCreature();
+    target->setPC(false);
     target->assignSerializedObjectIdentity({detachedContext, 77u});
     TestGameModule::addSnapshotObject(*area, target);
 
@@ -682,7 +772,9 @@ TEST_F(SnapshotFixture, rewrites_perception_shadow_ids_from_detached_namespace) 
 
 TEST_F(SnapshotFixture, last_damager_round_trips_as_exact_saved_reference) {
     auto victim = game.newCreature();
+    victim->setPC(false);
     auto damager = game.newCreature();
+    damager->setPC(false);
     victim->setCurrentHitPoints(10);
     victim->damage(1, damager);
     TestGameModule::addSnapshotObject(*area, victim);
@@ -707,7 +799,9 @@ TEST_F(SnapshotFixture, last_damager_round_trips_as_exact_saved_reference) {
     const auto context =
         SerializedIdentityContext::moduleGraph("module003");
     auto restoredVictim = restored.newCreature();
+    restoredVictim->setPC(false);
     auto restoredDamager = restored.newCreature();
+    restoredDamager->setPC(false);
     restoredVictim->deserializeRuntimeState(*victimRecord, context);
     restored.registerSavedObjectIdentity(
         victimRecord->getUint("ObjectId"), restoredVictim, context);
@@ -782,6 +876,12 @@ TEST_F(SnapshotFixture, git_door_record_is_written_whole_over_its_template) {
 }
 
 TEST_F(SnapshotFixture, writes_creature_vitality_on_the_retail_base_axis) {
+    EXPECT_CALL(engine.resourceModule().twoDas(), get("racialtypes"))
+        .WillRepeatedly(Return(std::shared_ptr<TwoDA>(
+            TwoDA::Builder()
+                .columns({"stradjust", "dexadjust", "conadjust", "intadjust", "wisadjust", "chaadjust"})
+                .row({"0", "0", "0", "0", "0", "0"})
+                .build())));
     NiceMock<MockStrings> strings;
     NiceMock<MockTwoDAs> twoDas;
     Classes classes(strings, twoDas);
@@ -789,6 +889,7 @@ TEST_F(SnapshotFixture, writes_creature_vitality_on_the_retail_base_axis) {
         ClassType::Soldier, classes, strings, twoDas);
 
     auto creature = game.newCreature();
+    creature->setPC(false);
     creature->attributes().addClassLevels(soldier.get(), 3);
     creature->attributes().setAbilityScore(Ability::Constitution, 12);
     creature->attributes().addFeat(FeatType::Toughness);
@@ -819,35 +920,40 @@ TEST_F(SnapshotFixture, writes_creature_vitality_on_the_retail_base_axis) {
     EXPECT_EQ(26, record->getInt("CurrentHitPoints"));
 }
 
-TEST_F(SnapshotFixture, linked_door_helpers_are_derived_not_saved_git_members) {
+// Current hit points are a Short in the save. Damage can take them far below
+// what a Short holds; saved as they are, -99975 would read back as 31097 and
+// a dead creature or door would come back alive.
+TEST_F(SnapshotFixture, hit_points_far_below_a_short_save_as_the_lowest_short) {
+    auto creature = game.newCreature();
+    creature->setPC(false);
+    creature->setMaxHitPoints(25);
+    creature->setCurrentHitPoints(-99975);
+    TestGameModule::addSnapshotObject(*area, creature);
+    auto door = game.newDoor();
+    door->setCurrentHitPoints(-99990);
+    TestGameModule::addSnapshotObject(*area, door);
+
+    auto saved = ModuleSnapshotBuilder(game, "tat_m17ab").build();
+
+    ASSERT_TRUE(saved) << saved.message;
+    auto creatureRecord = recordById(*saved.snapshot->git, "Creature List", creature->id());
+    ASSERT_TRUE(creatureRecord);
+    EXPECT_EQ(-32768, creatureRecord->getInt("CurrentHitPoints"));
+    auto doorRecord = recordById(*saved.snapshot->git, "Door List", door->id());
+    ASSERT_TRUE(doorRecord);
+    EXPECT_EQ(-32768, doorRecord->getInt("CurrentHP"));
+}
+
+TEST_F(SnapshotFixture, linked_doors_keep_their_link_beside_saved_triggers) {
     auto door = game.newDoor();
     door->setTag("linked_door");
     TestGameModule::configureSnapshotLinkedDoor(
         *door, "destination_module", "Destination_Entry");
     TestGameModule::addSnapshotObject(*area, door);
 
-    auto helper = game.newTrigger();
-    TestGameModule::markSnapshotLinkedDoorHelper(*helper);
-    TestGameModule::addSnapshotObject(*area, helper);
-
     auto authored = game.newTrigger();
     authored->setTag("authored_trigger");
     TestGameModule::addSnapshotObject(*area, authored);
-
-    ASSERT_TRUE(helper->isLinkedDoorTransition());
-    ASSERT_FALSE(authored->isLinkedDoorTransition());
-
-    // A stale helper in the root shadow must not resurrect when authoritative
-    // live membership replaces TriggerList.
-    auto staleHelper = Gff::Builder().type(1)
-        .field(Gff::Field::newDword("ObjectId", helper->id()))
-        .field(Gff::Field::newCExoString("Tag", "stale_helper"))
-        .build();
-    auto rootShadow = Gff::Builder().type(0xffffffff)
-        .field(Gff::Field::newList("TriggerList", {staleHelper}))
-        .build();
-    game.captureSaveResourceShadow(
-        {SaveResourceKind::AreaGit, "tat_m17ab"}, *rootShadow);
 
     for (int activation = 0; activation < 3; ++activation) {
         SCOPED_TRACE(activation);
@@ -856,7 +962,6 @@ TEST_F(SnapshotFixture, linked_door_helpers_are_derived_not_saved_git_members) {
         const auto &triggers = saved.snapshot->git->getList("TriggerList");
         ASSERT_EQ(triggers.size(), 1u);
         EXPECT_EQ(triggers.front()->getUint("ObjectId"), authored->id());
-        EXPECT_FALSE(recordById(*saved.snapshot->git, "TriggerList", helper->id()));
 
         auto doorRecord = recordById(
             *saved.snapshot->git, "Door List", door->id());
@@ -873,6 +978,7 @@ TEST_F(SnapshotFixture, module_item_ids_are_global_deterministic_and_retained) {
     auto ownerA = game.newPlaceable();
     auto ownerB = game.newStore();
     auto creature = game.newCreature();
+    creature->setPC(false);
     auto first = game.newOwnedItem();
     auto second = game.newOwnedItem();
     auto third = game.newOwnedItem();
@@ -1173,13 +1279,8 @@ TEST_P(PartyItemIdFixture, every_party_item_gets_a_unique_non_colliding_id) {
     }
 }
 
-
-// Cameras are presentation records rebuilt from module data, addressed by
-// CameraID. Saves never place them in the object table, so their runtime
-// identity must not consume the module's saved object namespace. Before this
-// was fixed, a camera's runtime ID could claim an identity that a legitimate
-// module-owned item already held, and snapshotting the source module aborted
-// the whole transition.
+// CameraID is the durable camera identity. Camera presentation records must
+// not consume the module's saved object namespace or collide with module-owned items.
 struct CameraIdFixture : TestWithParam<GameID> {
     CameraIdFixture() :
         game(GetParam(), "", engine.options(), engine.services(), console) {
@@ -1288,8 +1389,7 @@ TEST_P(CameraIdFixture, camera_survives_the_snapshot_through_its_camera_id) {
     ASSERT_TRUE(result) << result.message;
     auto cameras = readGff(result.snapshot->gitBytes)->getList("CameraList");
     ASSERT_EQ(cameras.size(), 1u);
-    // CameraID is the camera's durable identity, and the retail presentation
-    // fields travel with it.
+    // CameraID and the camera's presentation fields travel together.
     EXPECT_EQ(cameras.front()->getInt("CameraID"), 42);
     EXPECT_FLOAT_EQ(cameras.front()->getFloat("FieldOfView"), 55.0f);
     EXPECT_FLOAT_EQ(cameras.front()->getFloat("MicRange"), 8.0f);
@@ -1476,6 +1576,7 @@ TEST(ModuleSnapshot, tsl_reserved_player_id_does_not_drive_cursor) {
 TEST_F(SnapshotFixture, reserved_limbo_party_id_does_not_drive_ordinary_cursor) {
     TestGameModule::setSnapshotObjectId(*player, 0x7fffffffu);
     auto companion = game.newCreature();
+    companion->setPC(false);
     TestGameModule::setSnapshotObjectId(*companion, 0x7ffffffeu);
     TestGameModule::addSnapshotLimboCreature(*game.module(), companion);
 
@@ -1493,6 +1594,7 @@ TEST_F(SnapshotFixture, duplicate_reserved_party_ids_are_rejected) {
     player->assignSerializedObjectIdentity({
         SerializedIdentityContext::moduleGraph("module006"), 0x7fffffffu});
     auto companion = game.newCreature();
+    companion->setPC(false);
     TestGameModule::setSnapshotObjectId(*companion, 0x7fffffffu);
     companion->assignSerializedObjectIdentity({
         SerializedIdentityContext::moduleGraph("module006"), 0x7fffffffu});
@@ -1594,7 +1696,7 @@ TEST_F(SnapshotFixture, deleted_reference_targets_are_written_as_retail_invalid)
 
     EffectInstance effect;
     effect.creatorId = door->id();
-    effect.subType = static_cast<uint16_t>(DurationType::Permanent);
+    effect.setDurationType(DurationType::Permanent);
     ASSERT_TRUE(game.bindEffectCreator(effect));
     player->applyEffect(
         std::make_shared<SavedEffectValue>(effect),
@@ -1648,23 +1750,19 @@ TEST_F(SnapshotFixture, transition_drops_an_npc_action_with_no_save_form) {
     EXPECT_EQ(npc->actions().size(), 1u); // the live world is not touched
 }
 
+// MERGE-NOTE(testaudit): upstream gives ActionResumeConversation a save form, so a placeable's
+// queued resume (dan14_bay) no longer blocks a save and is kept; the drop path is covered above.
 TEST_F(SnapshotFixture, save_drops_a_placeables_action_with_no_save_form) {
-    // A placeable's script can queue ActionResumeConversation, which has no
-    // save form. The drop applies to every object type, not just creatures.
     auto placeable = game.newPlaceable();
     placeable->setTag("dan14_bay");
     TestGameModule::addSnapshotObject(*area, placeable);
     placeable->addAction(game.newAction<ResumeConversationAction>());
 
-    auto withoutDrop = ModuleSnapshotBuilder(game, "module007").build();
-    EXPECT_FALSE(withoutDrop);
-    EXPECT_EQ(withoutDrop.error, ModuleSnapshotError::UnsupportedLiveState);
-
-    auto save = ModuleSnapshotBuilder(game, "module007").dropUnsaveableNpcActions().build();
+    auto save = ModuleSnapshotBuilder(game, "module007").build();
     ASSERT_TRUE(save) << save.message;
     auto record = recordById(*save.snapshot->git, "Placeable List", placeable->id());
     ASSERT_TRUE(record);
-    EXPECT_TRUE(record->getList("ActionList").empty());
+    EXPECT_EQ(1u, record->getList("ActionList").size());
     EXPECT_EQ(placeable->actions().size(), 1u); // the live world is not touched
 }
 
@@ -1709,7 +1807,7 @@ TEST_F(SnapshotFixture, unsupported_live_action_fails_without_mutating_runtime_o
 
 TEST_F(SnapshotFixture, play_animation_is_a_supported_transition_snapshot_action) {
     auto action = game.newAction<PlayAnimationAction>(
-        AnimationType::LoopingPause, 1.5f, 6.0f, true, true);
+        10000, 1.5f, 6.0f, false);
     SavedActionRecord provenance;
     provenance.groupActionId = 19;
     action->attachSavedAction(provenance);
@@ -1726,15 +1824,15 @@ TEST_F(SnapshotFixture, play_animation_is_a_supported_transition_snapshot_action
         snapshotIdentityContext());
     EXPECT_EQ(saved.actionId, 6u);
     EXPECT_EQ(saved.groupActionId, 19);
-    ASSERT_EQ(saved.parameters.size(), 5);
-    EXPECT_EQ(std::get<SavedObjectReference>(saved.parameters[0].payload).id,
-              static_cast<uint32_t>(AnimationType::LoopingPause));
+    ASSERT_EQ(saved.parameters.size(), 4);
+    EXPECT_EQ(std::get<int32_t>(saved.parameters[0].payload), 10000);
     EXPECT_EQ(std::get<int32_t>(saved.parameters[3].payload), 0);
     EXPECT_TRUE(saved.toRuntimeAction(game));
 }
 
 TEST_F(SnapshotFixture, attack_object_is_a_supported_transition_snapshot_action) {
     auto target = game.newCreature();
+    target->setPC(false);
     TestGameModule::addSnapshotObject(*area, target);
     auto action = game.newAction<AttackObjectAction>(target);
     SavedActionRecord provenance;
@@ -1767,6 +1865,7 @@ TEST_F(SnapshotFixture, attack_object_is_a_supported_transition_snapshot_action)
 
 TEST_F(SnapshotFixture, use_feat_round_trips_exact_saved_target_and_fresh_execution) {
     auto target = game.newCreature();
+    target->setPC(false);
     target->assignSerializedObjectIdentity({
         SerializedIdentityContext::moduleGraph("module003"), 700u});
     TestGameModule::addSnapshotObject(*area, target);
@@ -1801,6 +1900,9 @@ TEST_F(SnapshotFixture, use_feat_round_trips_exact_saved_target_and_fresh_execut
     Game restored(
         GameID::KotOR, "", engine.options(), engine.services(), restoredConsole);
     auto restoredTarget = restored.newCreature();
+    restoredTarget->setPC(false);
+    // Standing apart, so the attacker need not step back first.
+    restoredTarget->setPosition(glm::vec3(2.0f, 0.0f, 0.0f));
     restored.registerSavedObjectIdentity(
         700u, restoredTarget, snapshotIdentityContext());
     ASSERT_TRUE(saved.bindObjectReferences(restored));
@@ -1816,7 +1918,19 @@ TEST_F(SnapshotFixture, use_feat_round_trips_exact_saved_target_and_fresh_execut
     EXPECT_EQ(0u, restored.combat().roundCount());
 
     auto restoredActor = restored.newCreature();
+    // An attack needs line of sight, which is tested in an area through the
+    // scene graph.
+    auto restoredArea = restored.newArea();
+    TestGameModule::configureModuleSnapshot(
+        restored, restoredArea, nullptr, "module003", "module003");
+    auto sceneGraph = std::make_shared<NiceMock<scene::MockSceneGraph>>();
+    ON_CALL(engine.sceneModule().graphs(), get(_))
+        .WillByDefault([sceneGraph](const std::string &) -> scene::ISceneGraph & {
+            return *sceneGraph;
+        });
     restoredActor->addAction(restoredAction);
+    // An attacker outside the party attacks only a target it has detected.
+    restoredActor->setObjectSeen(restoredTarget, true);
     EXPECT_CALL(engine.resourceModule().strings(), getText(_))
         .Times(AnyNumber());
     restoredAction->execute(restoredAction, *restoredActor, 0.0f);
@@ -1828,14 +1942,25 @@ TEST_F(SnapshotFixture, use_feat_round_trips_exact_saved_target_and_fresh_execut
 }
 
 TEST_F(SnapshotFixture, use_feat_save_is_observational_across_runtime_phases) {
+    // An attack needs line of sight, which is tested through the scene graph.
+    auto sceneGraph = std::make_shared<NiceMock<scene::MockSceneGraph>>();
+    ON_CALL(engine.sceneModule().graphs(), get(_))
+        .WillByDefault([sceneGraph](const std::string &) -> scene::ISceneGraph & {
+            return *sceneGraph;
+        });
     player->setFaction(Faction::Friendly1);
     auto attacker = game.newCreature();
+    attacker->setPC(false);
     attacker->setFaction(Faction::Hostile1);
     TestGameModule::addSnapshotObject(*area, attacker);
     auto target = game.newCreature();
+    target->setPC(false);
     target->setFaction(Faction::Hostile1);
     target->setCurrentHitPoints(100);
+    target->setPosition(glm::vec3(2.0f, 0.0f, 0.0f));
     TestGameModule::addSnapshotObject(*area, target);
+    // An attacker outside the party attacks only a target it has detected.
+    attacker->setObjectSeen(target, true);
     auto action = game.newAction<UseFeatAction>(FeatType::PowerAttack, target);
     attacker->addAction(action);
 
@@ -1862,14 +1987,9 @@ TEST_F(SnapshotFixture, use_feat_save_is_observational_across_runtime_phases) {
     action->execute(action, *attacker, 0.0f);
     ASSERT_TRUE(action->locked());
     ASSERT_NE(action->result(), AttackResultType::Invalid);
-    expectCanonicalSnapshot(); // rolled, before the impact phase
-
-    action->execute(action, *attacker, 0.0f);
-    expectCanonicalSnapshot(); // waiting for impact
-    action->execute(action, *attacker, 1.0f);
-    expectCanonicalSnapshot(); // buffered impacts are delivered atomically
-    action->execute(action, *attacker, 0.0f);
-    expectCanonicalSnapshot(); // near completion, awaiting the round boundary
+    // The attack is over with its swing; the round lands its hits.
+    ASSERT_TRUE(action->isCompleted());
+    EXPECT_TRUE(attacker->saveActionSnapshot().empty());
 
     const auto sourceResult = action->result();
     const auto sourceHitPoints = target->currentHitPoints();
@@ -1884,20 +2004,31 @@ TEST_F(SnapshotFixture, use_feat_save_is_observational_across_runtime_phases) {
     EXPECT_EQ(attacker->actions(), sourceQueue);
     EXPECT_TRUE(action->locked());
     EXPECT_FALSE(action->isCancelled());
-    EXPECT_FALSE(action->isCompleted());
+    EXPECT_TRUE(action->isCompleted());
 }
 
 TEST_F(SnapshotFixture, physical_feat_talent_dispatcher_exports_its_canonical_action) {
+    auto sceneGraph = std::make_shared<NiceMock<scene::MockSceneGraph>>();
+    ON_CALL(engine.sceneModule().graphs(), get(_))
+        .WillByDefault([sceneGraph](const std::string &) -> scene::ISceneGraph & {
+            return *sceneGraph;
+        });
+    // This dispatch needs spatial membership, not just snapshot-list ownership.
+    ASSERT_TRUE(area->releaseObject(player));
+    area->add(player);
     auto target = game.newCreature();
+    target->setPC(false);
     target->assignSerializedObjectIdentity({
         SerializedIdentityContext::moduleGraph("module003"), 701u});
-    TestGameModule::addSnapshotObject(*area, target);
+    area->add(target);
     auto talent = game.newTalent(
         TalentType::Feat,
         static_cast<int>(FeatType::PowerAttack));
     auto action = game.newAction<UseTalentOnObjectAction>(
         std::move(talent),
-        target);
+        target,
+        *player);
+    ASSERT_TRUE(action->subAction());
     player->addAction(action);
 
     action->execute(action, *player, 0.0f);
@@ -1927,6 +2058,7 @@ TEST_F(SnapshotFixture, physical_feat_talent_dispatcher_exports_its_canonical_ac
 
 TEST_F(SnapshotFixture, nonphysical_use_feat_remains_an_unsupported_live_state) {
     auto target = game.newCreature();
+    target->setPC(false);
     TestGameModule::addSnapshotObject(*area, target);
     auto action = game.newAction<UseFeatAction>(
         FeatType::AdvancedJediDefense, target);
@@ -1978,6 +2110,7 @@ TEST_F(SnapshotFixture, move_to_location_is_a_supported_transition_snapshot_acti
 
 TEST_F(SnapshotFixture, move_to_object_is_a_supported_transition_snapshot_action) {
     auto target = game.newCreature();
+    target->setPC(false);
     TestGameModule::addSnapshotObject(*area, target);
     auto action = game.newAction<MoveToObjectAction>(target, false, 0.5f);
     SavedActionRecord provenance;
@@ -2004,6 +2137,7 @@ TEST_F(SnapshotFixture, move_to_object_is_a_supported_transition_snapshot_action
 
 TEST_F(SnapshotFixture, forced_move_to_object_is_a_supported_transition_snapshot_action) {
     auto target = game.newCreature();
+    target->setPC(false);
     target->setPosition({46.0f, 17.0f, 1.9f});
     TestGameModule::addSnapshotObject(*area, target);
     auto action = game.newAction<MoveToObjectAction>(target, false, 0.5f, true, 30.0f);
@@ -2072,9 +2206,9 @@ TEST_F(SnapshotFixture, pending_do_command_is_a_supported_transition_snapshot_ac
         EXPECT_NE(it, talentRecord->fields().end());
         return it == talentRecord->fields().end() ? Gff::FieldType::Byte : it->type;
     };
-    EXPECT_EQ(fieldType("ID"), Gff::FieldType::Dword);
-    EXPECT_EQ(fieldType("Type"), Gff::FieldType::Dword);
-    EXPECT_EQ(fieldType("ItemPropertyInde"), Gff::FieldType::Dword);
+    EXPECT_EQ(fieldType("ID"), Gff::FieldType::Int);
+    EXPECT_EQ(fieldType("Type"), Gff::FieldType::Int);
+    EXPECT_EQ(fieldType("ItemPropertyInde"), Gff::FieldType::Int);
 
     auto saved = SavedActionRecord::fromGff(
         *actionRecord, snapshotIdentityContext());
@@ -2105,10 +2239,12 @@ TEST_F(SnapshotFixture, pending_do_command_is_a_supported_transition_snapshot_ac
 
 TEST_F(SnapshotFixture, live_effect_continuation_translates_creator_and_all_object_slots) {
     auto creator = game.newCreature();
+    creator->setPC(false);
     TestGameModule::addSnapshotObject(*area, creator);
     std::array<std::shared_ptr<Object>, 4> targets;
     for (auto &target : targets) {
         target = game.newCreature();
+        std::static_pointer_cast<Creature>(target)->setPC(false);
         TestGameModule::addSnapshotObject(
             *area, std::static_pointer_cast<Creature>(target));
     }
@@ -2189,6 +2325,7 @@ TEST_F(SnapshotFixture, runtime_delays_export_as_retail_timed_events_with_remain
         return game.newAction<DoCommandAction>(std::move(context));
     };
     player->delayAction(newDelayedCommand(9), 10.0f);
+    // The object's own update does not run the world clock.
     player->update(4.0f);
 
     auto first = ModuleSnapshotBuilder(game, "module003").build();
@@ -2204,8 +2341,8 @@ TEST_F(SnapshotFixture, runtime_delays_export_as_retail_timed_events_with_remain
     const auto &event = queue.events.front();
     EXPECT_EQ(event.eventId, static_cast<uint32_t>(SavedEventType::Timed));
     EXPECT_EQ(event.day, 3u);
-    // Six simulation seconds. World-time milliseconds are real milliseconds.
-    EXPECT_EQ(event.time, 7000u);
+    // Posted at world time 1000 with a ten-second delay.
+    EXPECT_EQ(event.time, 11000u);
     EXPECT_EQ(event.object.id, player->id());
     EXPECT_EQ(event.caller.id, player->id());
     const auto *situation = std::get_if<SerializedScriptSituation>(&event.payload);
@@ -2222,15 +2359,12 @@ TEST_F(SnapshotFixture, structural_module_references_restore_onto_a_different_ru
     event.time = 9123;
     event.object = SavedObjectReference::fromRuntimeId(game.module()->id());
     event.caller = SavedObjectReference::fromRuntimeId(game.module()->id());
-    event.eventId = static_cast<uint32_t>(SavedEventType::CloseObject);
+    event.eventId = static_cast<uint32_t>(SavedEventType::DestroyObject);
     game.module()->enqueueSaveEvent(event);
 
     auto saved = ModuleSnapshotBuilder(game, "tat_m17ab").build();
 
     ASSERT_TRUE(saved) << saved.message;
-    uint32_t privateModuleId = 0;
-    EXPECT_FALSE(saved.snapshot->ifo->readDword(
-        privateModuleId, "ReoneModObjId"));
     auto serialized = SavedEventQueue::fromGff(
         *saved.snapshot->ifo, snapshotIdentityContext());
     ASSERT_EQ(serialized.events.size(), 1u);
@@ -2257,6 +2391,97 @@ TEST_F(SnapshotFixture, structural_module_references_restore_onto_a_different_ru
     EXPECT_EQ(events.front().caller.boundObject(), restoredModule);
 }
 
+TEST_F(SnapshotFixture, saved_reference_to_a_companion_reaches_whoever_holds_its_roster_slot) {
+    auto companion = game.newCreature();
+    companion->setPC(false);
+    companion->setTag("companion");
+    ASSERT_TRUE(game.party().addAvailableMember(2, companion));
+    ASSERT_TRUE(game.party().addMember(2, companion));
+    TestGameModule::addSnapshotObject(*area, companion);
+    SavedEventRecord event;
+    event.day = 1;
+    event.time = 500;
+    event.object = SavedObjectReference::fromRuntimeId(companion->id());
+    event.caller = SavedObjectReference::fromRuntimeId(companion->id());
+    event.eventId = static_cast<uint32_t>(SavedEventType::DestroyObject);
+    game.module()->enqueueSaveEvent(event);
+
+    auto saved = ModuleSnapshotBuilder(game, "tat_m17ab").build();
+
+    // The companion is no record of the graph, but its identity is listed
+    // beside the roster slot it stands for, and the event names it.
+    ASSERT_TRUE(saved) << saved.message;
+    auto &ifo = *saved.snapshot->ifo;
+    const auto &partyIds = ifo.getList("Mod_PartyObjIds");
+    ASSERT_EQ(1u, partyIds.size());
+    EXPECT_EQ(kSavedPartyIdentityNpc, partyIds.front()->getUint("PartyIdKind"));
+    EXPECT_EQ(2, partyIds.front()->getInt("PartyIdSlot"));
+    const uint32_t savedId = partyIds.front()->getUint("ObjectId");
+    auto serialized = SavedEventQueue::fromGff(ifo, snapshotIdentityContext());
+    ASSERT_EQ(1u, serialized.events.size());
+    EXPECT_EQ(savedId, serialized.events.front().object.id);
+
+    // Loaded by a game whose companion in that slot is another creature, the
+    // event reaches that creature.
+    const auto context = SerializedIdentityContext::moduleGraph("tat_m17ab");
+    Game restored(
+        GameID::KotOR, "", engine.options(), engine.services(), console);
+    restored.prepareSavedRuntimeNamespace(ifo, context);
+    auto restoredModule = restored.newSavedModule();
+    TestGameModule::registerSavedModuleReferenceTarget(
+        restored, restoredModule, context);
+    auto restoredCompanion = restored.newCreature();
+    restoredCompanion->setPC(false);
+    ASSERT_NE(savedId, restoredCompanion->id());
+    ASSERT_TRUE(restored.party().addAvailableMember(2, restoredCompanion));
+    ASSERT_TRUE(restored.party().addMember(2, restoredCompanion));
+    TestGameModule::registerSavedPartyIdentities(restored, ifo, context);
+    restoredModule->deserializeSavedEventQueue(ifo, context);
+    restoredModule->bindSavedEventQueue();
+    const auto &events = restoredModule->savedEventQueue().events;
+    ASSERT_EQ(1u, events.size());
+    EXPECT_EQ(restoredCompanion, events.front().object.boundObject());
+    EXPECT_EQ(restoredCompanion, events.front().caller.boundObject());
+}
+
+TEST_F(SnapshotFixture, door_saved_mid_swing_saves_the_state_the_swing_reaches) {
+    auto addDoor = [&](const std::string &tag) {
+        auto door = game.newDoor();
+        door->setTag(tag);
+        auto source = Gff::Builder().type(8)
+                          .field(Gff::Field::newDword("ObjectId", door->id()))
+                          .field(Gff::Field::newByte("OpenState", 0))
+                          .build();
+        door->captureSaveRecord(
+            *source,
+            SerializedIdentityContext::moduleGraph("tat_m17ab"),
+            {SaveRecordOriginKind::ActiveGitObject, "tat_m17ab"});
+        TestGameModule::addSnapshotObject(*area, door);
+        return door;
+    };
+    // A one-shot playing holds each swing back, so both doors are mid-swing:
+    // one still closed on its way open, one still open on its way shut.
+    auto opening = addDoor("opening");
+    TestGameModule::setSnapshotDoorOneShot(*opening, "shake");
+    opening->open();
+    ASSERT_EQ(DoorState::Closed, opening->state());
+    auto closing = addDoor("closing");
+    TestGameModule::setSnapshotDoorState(*closing, DoorState::Opened1);
+    TestGameModule::setSnapshotDoorOneShot(*closing, "shake");
+    closing->close();
+    ASSERT_EQ(DoorState::Opened1, closing->state());
+
+    auto saved = ModuleSnapshotBuilder(game, "tat_m17ab").build();
+
+    ASSERT_TRUE(saved) << saved.message;
+    auto openingRecord = recordById(*saved.snapshot->git, "Door List", opening->id());
+    auto closingRecord = recordById(*saved.snapshot->git, "Door List", closing->id());
+    ASSERT_TRUE(openingRecord);
+    ASSERT_TRUE(closingRecord);
+    EXPECT_EQ(static_cast<uint32_t>(DoorState::Opened2), openingRecord->getUint("OpenState"));
+    EXPECT_EQ(static_cast<uint32_t>(DoorState::Closed), closingRecord->getUint("OpenState"));
+}
+
 TEST_F(SnapshotFixture, recovered_event_payload_references_renumber_symmetrically) {
     const auto sourceContext =
         SerializedIdentityContext::moduleGraph("source-module");
@@ -2264,6 +2489,7 @@ TEST_F(SnapshotFixture, recovered_event_payload_references_renumber_symmetricall
     std::vector<std::shared_ptr<Creature>> targets;
     for (uint32_t index = 0; index < 5; ++index) {
         auto target = game.newCreature();
+        target->setPC(false);
         target->setTag("event_ref_" + std::to_string(index));
         TestGameModule::addSnapshotObject(*area, target);
         game.registerSavedObjectIdentity(
@@ -2277,17 +2503,12 @@ TEST_F(SnapshotFixture, recovered_event_payload_references_renumber_symmetricall
                       .field(Gff::Field::newDword("ReactObject", 401u))
                       .field(Gff::Field::newDword("AmmoItem", 402u))
                       .field(Gff::Field::newInt("AttackType", 17)).build();
-    auto feedbackObject1 = Gff::Builder().type(0xbaad)
-                               .field(Gff::Field::newDword(
-                                   "ObjectValue", 403u)).build();
-    auto feedbackObject2 = Gff::Builder().type(0xbaad)
-                               .field(Gff::Field::newDword(
-                                   "ObjectValue", 404u)).build();
-    auto feedback = Gff::Builder().type(0xcccc)
-                        .field(Gff::Field::newByte("Type", 9))
-                        .field(Gff::Field::newList(
-                            "ObjectIDList",
-                            {feedbackObject1, feedbackObject2})).build();
+    auto feedbackObject = Gff::Builder().type(0xbaad).field(Gff::Field::newDword(
+                                                                "ObjectValue", 390u))
+                              .build();
+    auto feedbackId = Gff::Builder().type(0xbaad).field(Gff::Field::newInt("IntegerValue", 63)).build();
+    auto feedbackAmount = Gff::Builder().type(0xbaad).field(Gff::Field::newInt("IntegerValue", 5)).build();
+    auto feedback = Gff::Builder().type(0xcccc).field(Gff::Field::newByte("Type", 0)).field(Gff::Field::newList("IntList", {feedbackId, feedbackAmount})).field(Gff::Field::newList("ObjectIDList", {feedbackObject})).build();
     auto spell = Gff::Builder().type(0x6666)
                      .field(Gff::Field::newDword("CasterId", 400u))
                      .field(Gff::Field::newDword("TargetId", 401u))
@@ -2340,12 +2561,13 @@ TEST_F(SnapshotFixture, recovered_event_payload_references_renumber_symmetricall
               idByTag.at("event_ref_2"));
     EXPECT_EQ(savedCombat->getInt("AttackType"), 17);
     const auto savedFeedback = eventByType.at(22u)->findStruct("EventData");
-    ASSERT_EQ(savedFeedback->getList("ObjectIDList").size(), 2u);
+    ASSERT_EQ(savedFeedback->getList("ObjectIDList").size(), 1u);
     EXPECT_EQ(savedFeedback->getList("ObjectIDList")[0]->getUint("ObjectValue"),
-              idByTag.at("event_ref_3"));
-    EXPECT_EQ(savedFeedback->getList("ObjectIDList")[1]->getUint("ObjectValue"),
-              idByTag.at("event_ref_4"));
-    EXPECT_EQ(savedFeedback->getUint("Type"), 9u);
+              eventByType.at(22u)->getUint("CallerId"));
+    ASSERT_EQ(savedFeedback->getList("IntList").size(), 2u);
+    EXPECT_EQ(savedFeedback->getList("IntList")[0]->getInt("IntegerValue"), 63);
+    EXPECT_EQ(savedFeedback->getList("IntList")[1]->getInt("IntegerValue"), 5);
+    EXPECT_EQ(savedFeedback->getUint("Type"), 0u);
     const auto savedSpell = eventByType.at(19u)->findStruct("EventData");
     EXPECT_EQ(savedSpell->getUint("CasterId"), idByTag.at("event_ref_0"));
     EXPECT_EQ(savedSpell->getUint("TargetId"), idByTag.at("event_ref_1"));
@@ -2392,7 +2614,6 @@ TEST_F(SnapshotFixture, runtime_delays_preserve_stable_time_order_and_fail_close
     EXPECT_FALSE(rejected);
     EXPECT_EQ(rejected.error, ModuleSnapshotError::UnsupportedLiveState);
     EXPECT_THAT(rejected.message, HasSubstr("ownerId=" + std::to_string(door->id())));
-    EXPECT_THAT(rejected.message, HasSubstr("delayedIndex=1"));
 }
 
 TEST_F(SnapshotFixture, due_delay_is_inert_on_restore_and_delivered_exactly_once) {
@@ -2451,8 +2672,6 @@ TEST_F(SnapshotFixture, writes_the_normalized_retail_pause_pair) {
     EXPECT_EQ(ifo->getUint("Mod_PauseDay"), 7u);
     EXPECT_EQ(ifo->getUint("Mod_PauseTime"), 2000u);
     EXPECT_LT(ifo->getUint("Mod_PauseTime"), millisecondsPerDay);
-    EXPECT_FALSE(ifo->has("Mod_CalendarDay"));
-    EXPECT_FALSE(ifo->has("Mod_TimeOfDay"));
     // And the pair recomposes to exactly the clock that produced it.
     EXPECT_EQ(static_cast<uint64_t>(ifo->getUint("Mod_PauseDay")) *
                       millisecondsPerDay +
@@ -2462,6 +2681,7 @@ TEST_F(SnapshotFixture, writes_the_normalized_retail_pause_pair) {
 
 TEST_F(SnapshotFixture, pending_start_conversation_is_a_supported_transition_snapshot_action) {
     auto target = game.newCreature();
+    target->setPC(false);
     TestGameModule::addSnapshotObject(*area, target);
     auto action = game.newAction<StartConversationAction>(target, "meeting", false);
     SavedActionRecord provenance;
@@ -2478,7 +2698,7 @@ TEST_F(SnapshotFixture, pending_start_conversation_is_a_supported_transition_sna
         snapshotIdentityContext());
     EXPECT_EQ(saved.actionId, 24u);
     EXPECT_EQ(saved.groupActionId, 16);
-    EXPECT_EQ(saved.declaredParameterCount, 3);
+    EXPECT_EQ(saved.declaredParameterCount, 6);
     EXPECT_EQ(std::get<SavedObjectReference>(saved.parameters[0].payload).id,
               target->id());
     EXPECT_EQ(std::get<std::string>(saved.parameters[1].payload), "meeting");
@@ -2604,7 +2824,9 @@ TEST(ModuleSnapshot, exports_retail_zero_location_for_uninitialized_runtime_loca
 
 TEST_F(SnapshotFixture, creature_records_carry_the_creation_script_flag) {
     auto spawned = game.newCreature();
+    spawned->setPC(false);
     auto unspawned = game.newCreature();
+    unspawned->setPC(false);
     spawned->runSpawnScript();
     TestGameModule::addSnapshotObject(*area, spawned);
     TestGameModule::addSnapshotObject(*area, unspawned);

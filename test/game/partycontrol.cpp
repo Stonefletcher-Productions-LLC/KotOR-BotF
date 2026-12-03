@@ -12,6 +12,7 @@
 #include "reone/game/action/attackobject.h"
 #include "reone/game/effect.h"
 #include "reone/game/effect/modifyattacks.h"
+#include "reone/game/effect/spellimmunity.h"
 #include "reone/game/game.h"
 #include "reone/game/object/area.h"
 #include "reone/game/object/creature.h"
@@ -20,7 +21,6 @@
 #include "reone/game/script/routines.h"
 #include "reone/game/types.h"
 #include "reone/resource/types.h"
-#include "reone/scene/collision.h"
 #include "reone/script/executioncontext.h"
 #include "reone/script/variable.h"
 
@@ -62,8 +62,8 @@ public:
         _routines(gameId, &_game, &testEngine().services()) {
         auto &director = testEngine().resourceModule().director();
         // testEngine() is process-global. Discard callbacks installed by a
-        // completed fixture before this harness exercises member removal's
-        // save-before-control-transfer behavior.
+        // completed fixture before this harness exercises RemoveMember's
+        // retail save-before-control-transfer behavior.
         Mock::VerifyAndClear(&director);
         EXPECT_CALL(director, committedSaveWorkingState())
             .Times(AnyNumber())
@@ -91,6 +91,8 @@ public:
 
     std::shared_ptr<Creature> addRosterNpc(int npc) {
         auto creature = _game.newCreature();
+        // A companion: real NPCs come from records carrying IsPC 0.
+        creature->setPC(false);
         _game.party().addAvailableMember(npc, creature);
         return creature;
     }
@@ -136,18 +138,39 @@ class PartyControl : public ::testing::TestWithParam<GameID> {};
 class AreaControlHarness : boost::noncopyable {
 public:
     explicit AreaControlHarness(GameID gameId) :
-        _room("control", glm::vec3(0.0f), nullptr, nullptr, nullptr) {
+        _room("control", glm::vec3(0.0f), nullptr, nullptr) {
 
         _engine.init();
+        // A creature update searches for mines with its Awareness rank, which
+        // includes the racial Wisdom adjustment.
+        auto &skills = static_cast<MockSkills &>(_engine.services().game.skills);
+        auto skill = [](bool untrained, Ability keyAbility) {
+            auto result = std::make_shared<Skill>();
+            result->untrained = untrained;
+            result->keyAbility = keyAbility;
+            return result;
+        };
+        ON_CALL(skills, get(_)).WillByDefault(Return(nullptr));
+        ON_CALL(skills, get(SkillType::ComputerUse)).WillByDefault(Return(skill(true, Ability::Intelligence)));
+        ON_CALL(skills, get(SkillType::Demolitions)).WillByDefault(Return(skill(false, Ability::Intelligence)));
+        ON_CALL(skills, get(SkillType::Stealth)).WillByDefault(Return(skill(false, Ability::Dexterity)));
+        ON_CALL(skills, get(SkillType::Awareness)).WillByDefault(Return(skill(true, Ability::Wisdom)));
+        ON_CALL(_engine.resourceModule().twoDas(), get("racialtypes"))
+            .WillByDefault(Return(std::shared_ptr<resource::TwoDA>(resource::TwoDA::Builder()
+                                                                       .columns({"stradjust", "dexadjust", "conadjust", "intadjust", "wisadjust", "chaadjust"})
+                                                                       .row({"0", "0", "0", "0", "0", "0"})
+                                                                       .build())));
+        _engine.initCombatTables();
         ON_CALL(_engine.sceneModule().graphs(), get(_))
             .WillByDefault(ReturnRef(_sceneGraph));
-        ON_CALL(_sceneGraph, testElevation(_, _))
-            .WillByDefault(Invoke([this](
-                                      const glm::vec3 &position,
-                                      scene::Collision &collision) {
-                collision.intersection = position;
-                collision.user = &_room;
-                return true;
+        _roomNode = std::make_shared<scene::WalkmeshSceneNode>(
+            _roomWalkmesh, _sceneGraph, _engine.services().graphics, _engine.services().audio, _engine.services().resource);
+        _roomNode->setUser(_room);
+        ON_CALL(_sceneGraph, findRoomWalkmesh(_))
+            .WillByDefault(Return(_roomNode));
+        ON_CALL(_sceneGraph, findRoomFace(_, _, _))
+            .WillByDefault(Invoke([](const scene::WalkmeshSceneNode &, const glm::vec3 &position, scene::RoomFaceProbe) {
+                return std::optional<scene::RoomFace>(scene::RoomFace {0, position.z, glm::vec3(0.0f, 0.0f, 1.0f)});
             }));
 
         _game = std::make_unique<Game>(
@@ -172,6 +195,7 @@ public:
             *_game, _area, _player, "control_module", "control_area");
 
         _companion = _game->newCreature();
+        _companion->setPC(false);
         _game->party().addAvailableMember(0, _companion);
         _game->party().addMember(0, _companion);
         _area->loadParty(glm::vec3(2.0f, 3.0f, 0.0f), 0.25f);
@@ -195,6 +219,8 @@ private:
     TestEngine _engine;
     NiceMock<scene::MockSceneGraph> _sceneGraph;
     Room _room;
+    std::shared_ptr<graphics::Walkmesh> _roomWalkmesh {std::make_shared<graphics::Walkmesh>()};
+    std::shared_ptr<scene::WalkmeshSceneNode> _roomNode;
     StubConsole _console;
     std::unique_ptr<Game> _game;
     std::unique_ptr<Routines> _routines;
@@ -239,21 +265,22 @@ TEST_P(PartyControl, controlPassesToARosterNpcAndBackOnAFreshGame) {
     EXPECT_EQ(kNpcPlayer, harness.party().controlledNpc());
 }
 
-TEST_P(PartyControl, unrelatedCompanionsSurviveAControlChange) {
-    // given a companion travelling with the player, as on the Leviathan
+TEST_P(PartyControl, unrelatedCompanionsLeaveThePartyOnAControlChange) {
+    // given a companion travelling with the player: a character switch removes
+    // every other companion from the party and destroys its creature
     ControlHarness harness(GetParam());
     auto player = harness.startFreshGame();
     auto companion = harness.addCompanion(0);
     auto breaker = harness.addRosterNpc(5);
 
     ASSERT_EQ(1, harness.switchTo(5));
-    EXPECT_EQ(1u, harness.occurrences(companion));
-    EXPECT_TRUE(harness.party().isMember(0));
+    EXPECT_EQ(0u, harness.occurrences(companion));
+    EXPECT_FALSE(harness.party().isMember(0));
 
     ASSERT_EQ(1, harness.switchTo(kNpcPlayer));
     EXPECT_EQ(player, harness.party().getLeader());
-    EXPECT_EQ(1u, harness.occurrences(companion));
-    EXPECT_TRUE(harness.party().isMember(0));
+    EXPECT_EQ(0u, harness.occurrences(companion));
+    EXPECT_FALSE(harness.party().isMember(0));
 }
 
 TEST_P(PartyControl, takingControlOfACompanionLeavesItInThePartyOnlyOnce) {
@@ -294,7 +321,9 @@ TEST_P(PartyControl, switchingToAnUnknownNpcChangesNothing) {
     EXPECT_EQ(kNpcPlayer, harness.party().controlledNpc());
 }
 
-TEST_P(PartyControl, sameAreaControlSwitchPreservesRuntimeExecutionAndEffects) {
+// The player character giving up control leaves the area: its queued and
+// delayed commands go with its area presence, while its effects stay.
+TEST_P(PartyControl, controlSwitchParksThePlayerAndKeepsItsEffects) {
     AreaControlHarness harness(GetParam());
     auto player = harness.player();
     auto companion = harness.companion();
@@ -313,9 +342,9 @@ TEST_P(PartyControl, sameAreaControlSwitchPreservesRuntimeExecutionAndEffects) {
     harness.game().combat().addAction(combatAction, *player);
     ASSERT_EQ(1u, harness.game().combat().roundCount());
     EffectInstance referencedEffect;
-    referencedEffect.effect = std::make_shared<Effect>(EffectType::Invalid);
+    referencedEffect.effect = std::make_shared<SpellImmunityEffect>(SpellType::All);
     referencedEffect.id = harness.game().allocateEffectId();
-    referencedEffect.subType = static_cast<uint16_t>(DurationType::Permanent);
+    referencedEffect.setDurationType(DurationType::Permanent);
     referencedEffect.creatorId = companion->id();
     referencedEffect.objectParameters[0] = companion->id();
     ASSERT_TRUE(harness.game().bindEffectCreator(referencedEffect));
@@ -333,25 +362,32 @@ TEST_P(PartyControl, sameAreaControlSwitchPreservesRuntimeExecutionAndEffects) {
     EXPECT_EQ(player, harness.game().party().actualPlayer());
     EXPECT_EQ(companion, harness.game().party().rosterCreature({RosterKind::Npc, 0}));
     EXPECT_EQ(generation, TestGameModule::savedGraphGeneration(harness.game()));
-    EXPECT_EQ(1u, player->actions().size());
-    EXPECT_EQ(1u, TestGameModule::delayedActionCount(*player));
-    EXPECT_TRUE(TestGameModule::hasAreaRuntimePath(*player));
-    EXPECT_TRUE(player->isStuntMode());
+    EXPECT_EQ(0u, player->actions().size());
+    EXPECT_EQ(0u, TestGameModule::delayedActionCount(*player));
+    EXPECT_FALSE(TestGameModule::hasAreaRuntimePath(*player));
+    EXPECT_FALSE(player->isStuntMode());
     EXPECT_EQ(1, player->modifiedAttacks());
     ASSERT_EQ(2u, player->effects().size());
-    EXPECT_EQ(companion, player->effects()[1].boundCreator());
-    EXPECT_EQ(companion, player->effects()[1].boundObjectParameter(0));
+    // Effects are kept in save-type order; the reference record (type 0) is first.
+    EXPECT_EQ(companion, player->effects()[0].boundCreator());
+    EXPECT_EQ(companion, player->effects()[0].boundObjectParameter(0));
     EXPECT_EQ(1u, harness.game().combat().roundCount());
     EXPECT_FALSE(combatAction->isCancelled());
 
     player->update(0.5f);
-    EXPECT_EQ(1, queuedExecutions);
+    EXPECT_EQ(0, queuedExecutions);
+    // A delayed command is a module timed event on the world clock.
+    TestGameModule::advanceWorldTime(harness.game(), 0.5f);
+    TestGameModule::dispatchSnapshotEvents(*harness.game().module());
     EXPECT_EQ(0, delayedExecutions);
-    player->update(0.6f);
-    EXPECT_EQ(1, delayedExecutions);
+    TestGameModule::advanceWorldTime(harness.game(), 0.6f);
+    TestGameModule::dispatchSnapshotEvents(*harness.game().module());
+    EXPECT_EQ(0, delayedExecutions);
 }
 
-TEST_P(PartyControl, sameAreaControlSwitchDoesNotDetachOrDuplicateResidents) {
+// The player character giving up control leaves the area; the companion
+// taking control stays where it stands.
+TEST_P(PartyControl, controlSwitchTakesThePlayerOutOfTheAreaAndLeavesTheCompanionInPlace) {
     AreaControlHarness harness(GetParam());
     auto player = harness.player();
     auto companion = harness.companion();
@@ -361,16 +397,16 @@ TEST_P(PartyControl, sameAreaControlSwitchDoesNotDetachOrDuplicateResidents) {
     ASSERT_EQ(1u, harness.room().tenants().count(player.get()));
     ASSERT_EQ(1u, harness.room().tenants().count(companion.get()));
 
-    const glm::vec3 outgoingPosition = player->position();
+    const glm::vec3 companionPosition = companion->position();
     ASSERT_EQ(1, harness.switchTo(0));
 
     const auto &creatures = harness.area().getObjectsByType(ObjectType::Creature);
-    EXPECT_EQ(1, std::count(creatures.begin(), creatures.end(), player));
+    EXPECT_EQ(0, std::count(creatures.begin(), creatures.end(), player));
     EXPECT_EQ(1, std::count(creatures.begin(), creatures.end(), companion));
-    EXPECT_EQ(outgoingPosition, companion->position());
-    EXPECT_EQ(&harness.room(), player->room());
+    EXPECT_EQ(companionPosition, companion->position());
+    EXPECT_EQ(nullptr, player->room());
     EXPECT_EQ(&harness.room(), companion->room());
-    EXPECT_EQ(1u, harness.room().tenants().count(player.get()));
+    EXPECT_EQ(0u, harness.room().tenants().count(player.get()));
     EXPECT_EQ(1u, harness.room().tenants().count(companion.get()));
 }
 

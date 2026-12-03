@@ -160,7 +160,7 @@ void DdsReader::load() {
 
     Texture::Layer layer;
     layer.pixels = std::move(data.front());
-    layer.mipMaps.assign(std::make_move_iterator(data.begin() + 1), std::make_move_iterator(data.end()));
+    layer.mips.assign(std::make_move_iterator(data.begin() + 1), std::make_move_iterator(data.end()));
     _texture = std::make_shared<Texture>(_resRef, TextureType::TwoDim, getTextureProperties(_usage));
     _texture->setPixels(static_cast<int>(width), static_cast<int>(height), format, std::move(layer));
 }

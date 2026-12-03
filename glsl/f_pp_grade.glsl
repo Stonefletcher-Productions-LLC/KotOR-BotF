@@ -1,4 +1,4 @@
-// Colour grading (design note graphics_preset): the frame through a
+// Colour grading (eval/spec/graphics_preset.md): the frame through a
 // 32x32x32 LUT stored as a 1024x32 strip of blue slices (sHilights),
 // interpolated between the two nearest slices.
 

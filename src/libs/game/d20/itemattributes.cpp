@@ -30,28 +30,40 @@ bool ItemAttributes::ItemById::operator()(const std::shared_ptr<Item> &a, const 
     return std::less<const Item *>()(a.get(), b.get());
 }
 
-void ItemAttributes::addItem(std::shared_ptr<Item> item, GameServices &game) {
-    std::optional<SpellType> spellType = item->activateSpell();
+std::optional<std::pair<ItemAttributes::Kind, std::shared_ptr<Spell>>> ItemAttributes::classify(const Item &item, GameServices &game) {
+    std::optional<SpellType> spellType = item.activateSpell();
     if (!spellType) {
-        return;
+        return std::nullopt;
     }
-
     std::shared_ptr<Spell> spell = game.spells.get(spellType.value());
     if (!spell) {
-        return;
+        return std::nullopt;
     }
-
     if (spell->hostile) {
-        _attackingSpells.emplace(std::move(item), std::move(spell));
-        return;
+        return std::make_pair(Kind::Attacking, std::move(spell));
     }
-
     if (spell->itemTargeting) {
-        _defensiveSpells.emplace(std::move(item), std::move(spell));
+        return std::make_pair(Kind::Defensive, std::move(spell));
+    }
+    return std::make_pair(Kind::Healing, std::move(spell));
+}
+
+void ItemAttributes::addItem(std::shared_ptr<Item> item, GameServices &game) {
+    auto kind = classify(*item, game);
+    if (!kind) {
         return;
     }
-
-    _healingSpells.emplace(std::move(item), std::move(spell));
+    switch (kind->first) {
+    case Kind::Attacking:
+        _attackingSpells.emplace(std::move(item), std::move(kind->second));
+        break;
+    case Kind::Defensive:
+        _defensiveSpells.emplace(std::move(item), std::move(kind->second));
+        break;
+    default:
+        _healingSpells.emplace(std::move(item), std::move(kind->second));
+        break;
+    }
 }
 
 void ItemAttributes::removeItem(std::shared_ptr<Item> item) {

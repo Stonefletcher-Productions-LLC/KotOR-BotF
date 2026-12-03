@@ -46,7 +46,7 @@ public:
 
     void refresh();
 
-    /** The log split for the Messages lists (design note k1hud_parity_2, follow-up). */
+    /** The log split for the Messages lists (k1hud_parity_2.md, follow-up). */
     struct Split {
         std::vector<const MessageLog::Entry *> dialog;   // conversation lines
         std::vector<const MessageLog::Entry *> feedback; // feedback, combat included (K1's one list)

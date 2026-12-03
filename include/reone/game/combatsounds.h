@@ -31,7 +31,7 @@ class Creature;
 class Object;
 
 /**
- * Combat and object foley chosen from the game tables (design note c12_audio_cine).
+ * Combat and object foley chosen from the game tables (spec/c12_audio_cine.md).
  * Everything here is presentation: variant draws use the cosmetic stream.
  */
 namespace combatsounds {

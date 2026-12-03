@@ -31,5 +31,12 @@ layout(std140) uniform ScreenEffect {
     vec4 uMotionParams;
     vec4 uLensFlags;
     vec4 uLensParams;
-    vec4 uFrameEffectParams;
+    // Frame effects (upstream #356); scalars after the vec4s pack as in std140.
+    float uSpeedBlurRatio;
+    float uVideoModulationR;
+    float uVideoModulationG;
+    float uVideoModulationB;
+    float uVideoSaturation;
+    float uVideoSaturationEnabled;
+    float uVideoScanNoiseEnabled;
 };

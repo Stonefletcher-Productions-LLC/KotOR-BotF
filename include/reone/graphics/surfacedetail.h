@@ -31,7 +31,7 @@ namespace reone {
 namespace graphics {
 
 /**
- * Tier 4 "Surface Detail" (design note graphics_preset): normal and
+ * Tier 4 "Surface Detail" (eval/spec/graphics_preset.md): normal and
  * material maps that a local tool (texgen) generated from the player's own
  * textures, read from an override folder outside the game install, and
  * the tangent frames the shading needs on meshes that have none.

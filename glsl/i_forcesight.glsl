@@ -15,12 +15,9 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-// Adapted from modawan/reone, glsl/i_forcesight.glsl (upstream #356):
-// https://github.com/modawan/reone/blob/a8e0fa927f0802ac320f2895e829da72807ee1ee/glsl/i_forcesight.glsl
-
-// Force Sight (upstream #356): every surface turns grey (the luminance of its
-// lit colour, darkened), and glowing bodies take their glow colour brightened
-// by the luminance of their texture.
+// Force Sight: every surface turns grey (the luminance of its lit colour,
+// darkened), and glowing bodies take their glow colour brightened by the
+// luminance of their texture.
 const vec3 FORCE_SIGHT_LUMINANCE = vec3(0.30, 0.59, 0.11);
 const float FORCE_SIGHT_GREY = 0.65;
 const float FORCE_SIGHT_GLOW_ALPHA = 0.8;

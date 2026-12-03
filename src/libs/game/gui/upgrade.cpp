@@ -15,6 +15,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+#include "reone/game/displayname.h"
 #include "reone/game/gui/upgrade.h"
 
 #include <boost/algorithm/string.hpp>
@@ -98,9 +99,9 @@ Control::Extent fitListBetween(const Control::Extent &list,
     return Control::Extent(list.left, top, list.width, bottom - top);
 }
 
-// --- UpgradeItemsPanel -----------------------------------------------------
+// --- GuestUpgradeItemsPanel -----------------------------------------------------
 
-void UpgradeItemsPanel::onGUILoaded() {
+void GuestUpgradeItemsPanel::onGUILoaded() {
     loadBackground(BackgroundType::Menu);
     centerRootInCanvas(isTSL() ? 800 : 640, isTSL() ? 600 : 480);
     _list = findControl<ListBox>("LB_ITEMS");
@@ -131,12 +132,12 @@ void UpgradeItemsPanel::onGUILoaded() {
     }
 }
 
-void UpgradeItemsPanel::show(UpgradeCategory category) {
+void GuestUpgradeItemsPanel::show(UpgradeCategory category) {
     _category = category;
     refresh();
 }
 
-void UpgradeItemsPanel::refresh() {
+void GuestUpgradeItemsPanel::refresh() {
     _items = _host.bench().partyItems(_category);
     if (!_list) {
         return;
@@ -146,7 +147,7 @@ void UpgradeItemsPanel::refresh() {
     for (const auto &item : _items) {
         ListBox::Item row;
         row.tag = std::to_string(item->id());
-        row.text = item->localizedName();
+        row.text = displayName(item->localizedName());
         if (guest) {
             // A guest's stand-ins all sit in one bag: say which the character wears.
             const auto *entry = guest->item(guest->hostId(item->id()));
@@ -177,16 +178,16 @@ void UpgradeItemsPanel::refresh() {
     describeSelection();
 }
 
-int UpgradeItemsPanel::selectedCraftingRow() const {
+int GuestUpgradeItemsPanel::selectedCraftingRow() const {
     int index = _list ? _list->selectedItemIndex() : -1;
     int row = index - static_cast<int>(_items.size());
     return _craftingRows && row >= 0 && row < 2 ? row : -1;
 }
 
-void UpgradeItemsPanel::activateSelection() {
+void GuestUpgradeItemsPanel::activateSelection() {
     int crafting = selectedCraftingRow();
     if (crafting >= 0) {
-        _host.openCrafting(crafting == 0 ? CraftingPanel::Mode::Create : CraftingPanel::Mode::BreakDown);
+        _host.openCrafting(crafting == 0 ? GuestCraftingPanel::Mode::Create : GuestCraftingPanel::Mode::BreakDown);
         return;
     }
     if (auto item = selectedItem()) {
@@ -194,7 +195,7 @@ void UpgradeItemsPanel::activateSelection() {
     }
 }
 
-std::shared_ptr<Item> UpgradeItemsPanel::selectedItem() const {
+std::shared_ptr<Item> GuestUpgradeItemsPanel::selectedItem() const {
     int index = _list ? _list->selectedItemIndex() : -1;
     if (index < 0 || index >= static_cast<int>(_items.size())) {
         return nullptr;
@@ -202,7 +203,7 @@ std::shared_ptr<Item> UpgradeItemsPanel::selectedItem() const {
     return _items[index];
 }
 
-void UpgradeItemsPanel::describeSelection() {
+void GuestUpgradeItemsPanel::describeSelection() {
     if (!_description) {
         return;
     }
@@ -223,7 +224,7 @@ void UpgradeItemsPanel::describeSelection() {
     }
 }
 
-// --- CraftingPanel ---------------------------------------------------------
+// --- GuestCraftingPanel ---------------------------------------------------------
 
 static const char *materialName(crafting::Material material) {
     return material == crafting::Material::Chemicals ? "chemicals" : "components";
@@ -237,7 +238,7 @@ static std::string skillName(ServicesView &services, SkillType skill) {
     return services.resource.strings.getText(skills->getInt(static_cast<int>(skill), "name", -1));
 }
 
-void CraftingPanel::init() {
+void GuestCraftingPanel::init() {
     _gui = _presentation.guis.getPrivateCopy(_resRef, [this](IGUI &gui) { preload(gui); });
     if (!_gui) {
         throw std::runtime_error("GUI not found: " + _resRef);
@@ -246,7 +247,7 @@ void CraftingPanel::init() {
     onGUILoaded();
 }
 
-void CraftingPanel::onGUILoaded() {
+void GuestCraftingPanel::onGUILoaded() {
     loadBackground(BackgroundType::Menu);
     centerRootInCanvas(isTSL() ? 800 : 640, isTSL() ? 600 : 480);
     _list = findControl<ListBox>("LB_ITEMS");
@@ -279,16 +280,16 @@ void CraftingPanel::onGUILoaded() {
     }
 }
 
-std::shared_ptr<Creature> CraftingPanel::crafter() const {
+std::shared_ptr<Creature> GuestCraftingPanel::crafter() const {
     return _game.party().getLeader();
 }
 
-void CraftingPanel::show(Mode mode) {
+void GuestCraftingPanel::show(Mode mode) {
     _mode = mode;
     refresh();
 }
 
-void CraftingPanel::loadGuestRows(const GuestBenchScreen &screen) {
+void GuestCraftingPanel::loadGuestRows(const GuestBenchScreen &screen) {
     // Names and skill requirements from this install's recipes; what the guest can do from the host.
     std::vector<CraftingBench::RecipeEntry> local;
     if (auto leader = crafter()) {
@@ -334,18 +335,18 @@ void CraftingPanel::loadGuestRows(const GuestBenchScreen &screen) {
     }
 }
 
-int CraftingPanel::yieldOf(size_t index, const Item &item, const Creature *leader) const {
+int GuestCraftingPanel::yieldOf(size_t index, const Item &item, const Creature *leader) const {
     if (_host.guestScreen()) {
         return index < _guestYields.size() ? _guestYields[index] : 0;
     }
     return leader ? _crafting.breakdownYieldFor(item, *leader) : 0;
 }
 
-int CraftingPanel::selectedRow() const {
+int GuestCraftingPanel::selectedRow() const {
     return _list ? _list->selectedItemIndex() : -1;
 }
 
-void CraftingPanel::selectRow(int row) {
+void GuestCraftingPanel::selectRow(int row) {
     if (!_list || row < 0 || row >= static_cast<int>(_list->getItemCount())) {
         return;
     }
@@ -353,7 +354,7 @@ void CraftingPanel::selectRow(int row) {
     describeSelection();
 }
 
-int CraftingPanel::rowOf(const std::string &resRef) const {
+int GuestCraftingPanel::rowOf(const std::string &resRef) const {
     if (_mode == Mode::Create) {
         for (size_t i = 0; i < _recipes.size(); ++i) {
             if (boost::iequals(_recipes[i].recipe.templateResRef, resRef)) {
@@ -370,7 +371,7 @@ int CraftingPanel::rowOf(const std::string &resRef) const {
     return -1;
 }
 
-void CraftingPanel::refresh() {
+void GuestCraftingPanel::refresh() {
     auto leader = crafter();
     _recipes.clear();
     _breakable.clear();
@@ -418,7 +419,7 @@ void CraftingPanel::refresh() {
             const auto &item = _breakable[i];
             ListBox::Item row;
             row.tag = std::to_string(item->id());
-            row.text = str(boost::format("%s (+%d %s)") % item->localizedName() %
+            row.text = str(boost::format("%s (+%d %s)") % displayName(item->localizedName()) %
                            yieldOf(i, *item, leader.get()) %
                            materialName(crafting::materialOfBaseItem(item->baseItemType())));
             row.iconTexture = item->icon();
@@ -431,7 +432,7 @@ void CraftingPanel::refresh() {
     describeSelection();
 }
 
-bool CraftingPanel::activate(int row) {
+bool GuestCraftingPanel::activate(int row) {
     auto leader = crafter();
     if (row == 0) {
         show(_mode == Mode::Create ? Mode::BreakDown : Mode::Create);
@@ -499,7 +500,7 @@ static std::string templateDescription(ServicesView &services, const std::string
     return "";
 }
 
-void CraftingPanel::describeSelection() {
+void GuestCraftingPanel::describeSelection() {
     if (!_description || !_list) {
         return;
     }
@@ -527,7 +528,7 @@ void CraftingPanel::describeSelection() {
                        (entry.skilled ? "" : "\nYour skill is too low.") % (entry.affordable ? "" : "\nNot enough material."));
         } else if (_mode == Mode::BreakDown && index < _breakable.size()) {
             const auto &item = *_breakable[index];
-            text = str(boost::format("%s\n\nBreaks down into %d %s") % item.localizedName() % yieldOf(index, item, leader.get()) %
+            text = str(boost::format("%s\n\nBreaks down into %d %s") % displayName(item.localizedName()) % yieldOf(index, item, leader.get()) %
                        materialName(crafting::materialOfBaseItem(item.baseItemType())));
         }
         _description->addTextLinesAsItems(text + "\n\n" + totals);
@@ -545,7 +546,7 @@ void CraftingPanel::describeSelection() {
     } else if (_mode == Mode::BreakDown && index < _breakable.size()) {
         const auto &item = *_breakable[index];
         auto material = crafting::materialOfBaseItem(item.baseItemType());
-        text = str(boost::format("%s\n\n%sBreaks down into %d %s (%s %d)") % item.localizedName() %
+        text = str(boost::format("%s\n\n%sBreaks down into %d %s (%s %d)") % displayName(item.localizedName()) %
                    (item.description().empty() ? "" : item.description() + "\n\n") %
                    _crafting.breakdownYieldFor(item, *leader) % materialName(material) %
                    skillName(_services, crafting::breakdownSkill(material)) %
@@ -554,9 +555,9 @@ void CraftingPanel::describeSelection() {
     _description->addTextLinesAsItems(text + "\n\n" + totals);
 }
 
-// --- UpgradeSlotsPanel -----------------------------------------------------
+// --- GuestUpgradeSlotsPanel -----------------------------------------------------
 
-void UpgradeSlotsPanel::onGUILoaded() {
+void GuestUpgradeSlotsPanel::onGUILoaded() {
     loadBackground(BackgroundType::Menu);
     centerRootInCanvas(isTSL() ? 800 : 640, isTSL() ? 600 : 480);
     for (int i = 1; i <= 3; ++i) {
@@ -639,7 +640,7 @@ void UpgradeSlotsPanel::onGUILoaded() {
     }
 }
 
-void UpgradeSlotsPanel::fitLayout() {
+void GuestUpgradeSlotsPanel::fitLayout() {
     if (!_list) {
         return;
     }
@@ -679,7 +680,7 @@ void UpgradeSlotsPanel::fitLayout() {
     _listExtent = fitListBetween(_listExtent, headers, footers);
 }
 
-std::string UpgradeSlotsPanel::slotName(const UpgradeSlot &slot) const {
+std::string GuestUpgradeSlotsPanel::slotName(const UpgradeSlot &slot) const {
     auto &strings = _services.resource.strings;
     auto item = _host.bench().item();
     if (item && item->isLightsaber()) {
@@ -696,17 +697,17 @@ std::string UpgradeSlotsPanel::slotName(const UpgradeSlot &slot) const {
     return "";
 }
 
-void UpgradeSlotsPanel::show() {
+void GuestUpgradeSlotsPanel::show() {
     _selectedSlot = 0;
     refresh();
 }
 
-void UpgradeSlotsPanel::selectSlot(int slot) {
+void GuestUpgradeSlotsPanel::selectSlot(int slot) {
     _selectedSlot = slot;
     refresh();
 }
 
-void UpgradeSlotsPanel::refresh() {
+void GuestUpgradeSlotsPanel::refresh() {
     UpgradeBench &bench = _host.bench();
     auto item = bench.item();
     auto slots = bench.slots();
@@ -753,7 +754,7 @@ void UpgradeSlotsPanel::refresh() {
     }
     if (_slotName) {
         _slotName->setVisible(!saber);
-        _slotName->setTextMessage(item ? item->localizedName() : "");
+        _slotName->setTextMessage(item ? displayName(item->localizedName()) : "");
     }
     if (_property) {
         _property->setVisible(!saber);
@@ -761,7 +762,7 @@ void UpgradeSlotsPanel::refresh() {
     }
     if (_title && isTSL()) {
         // K2's title line is the item name (its bench title is LBL_TITLE2).
-        _title->setTextMessage(item ? item->localizedName() : "");
+        _title->setTextMessage(item ? displayName(item->localizedName()) : "");
     }
     for (auto &control : {std::static_pointer_cast<Control>(_descriptionSaber),
                           std::static_pointer_cast<Control>(_descBackgroundSaber)}) {
@@ -803,7 +804,7 @@ void UpgradeSlotsPanel::refresh() {
             for (const auto &candidate : bench.candidates(_selectedSlot)) {
                 ListBox::Item row;
                 row.tag = std::to_string(candidate->id());
-                row.text = candidate->localizedName();
+                row.text = displayName(candidate->localizedName());
                 row.iconTexture = candidate->icon();
                 row.iconFrame = itemFrameTexture(candidate->stackSize());
                 if (candidate->stackSize() > 1) {
@@ -824,10 +825,10 @@ void UpgradeSlotsPanel::refresh() {
         }
         if (item) {
             // Describe the item as it would be with the staged slots.
-            uint32_t actual = item->upgrades();
-            item->setUpgrades(bench.stagedUpgrades());
+            uint32_t actual = item->recordedUpgrades();
+            item->setRecordedUpgrades(bench.stagedUpgrades());
             description->addTextLinesAsItems(joinItemDescriptionLines(buildItemDescriptionLines(*item, _services)));
-            item->setUpgrades(actual);
+            item->setRecordedUpgrades(actual);
         }
     }
     if (_assemble) {
@@ -835,7 +836,7 @@ void UpgradeSlotsPanel::refresh() {
     }
 }
 
-void UpgradeSlotsPanel::activateRow(int index) {
+void GuestUpgradeSlotsPanel::activateRow(int index) {
     if (index < 0 || index >= static_cast<int>(_rows.size())) {
         return;
     }
@@ -849,32 +850,32 @@ void UpgradeSlotsPanel::activateRow(int index) {
     refresh();
 }
 
-// --- UpgradeGUI ------------------------------------------------------------
+// --- GuestBenchGUI ------------------------------------------------------------
 
-UpgradeGUI::UpgradeGUI(Game &game, ServicesView &services) :
+GuestBenchGUI::GuestBenchGUI(Game &game, ServicesView &services) :
     GameGUI(game, services),
     _bench(game, services) {
     _resRef = guiResRef("upgradesel");
 }
 
-void UpgradeGUI::init() {
+void GuestBenchGUI::init() {
     GameGUI::init();
-    _itemsPanel = std::make_unique<UpgradeItemsPanel>(*this, _game, _services);
+    _itemsPanel = std::make_unique<GuestUpgradeItemsPanel>(*this, _game, _services);
     _itemsPanel->init();
-    _slotsPanel = std::make_unique<UpgradeSlotsPanel>(*this, _game, _services);
+    _slotsPanel = std::make_unique<GuestUpgradeSlotsPanel>(*this, _game, _services);
     _slotsPanel->init();
-    _craftingPanel = std::make_unique<CraftingPanel>(*this, _game, _services);
+    _craftingPanel = std::make_unique<GuestCraftingPanel>(*this, _game, _services);
     _craftingPanel->init();
 }
 
-bool UpgradeGUI::craftingAvailable() const {
+bool GuestBenchGUI::craftingAvailable() const {
     if (auto *screen = guestScreen()) {
         return screen->crafting();
     }
     return _services.resource.k2Merge != nullptr;
 }
 
-void UpgradeGUI::openCrafting(CraftingPanel::Mode mode) {
+void GuestBenchGUI::openCrafting(GuestCraftingPanel::Mode mode) {
     if (!craftingAvailable()) {
         return;
     }
@@ -895,7 +896,7 @@ static constexpr CategoryChoice kCategoryChoices[] {
     {"BTN_ARMOR", UpgradeCategory::Armor},
     {"BTN_ALL", UpgradeCategory::None}};
 
-void UpgradeGUI::onGUILoaded() {
+void GuestBenchGUI::onGUILoaded() {
     loadBackground(BackgroundType::Menu);
     centerRootInCanvas(isTSL() ? 800 : 640, isTSL() ? 600 : 480);
     _selectList = findControl<ListBox>("LB_UPGRADELIST");
@@ -904,7 +905,7 @@ void UpgradeGUI::onGUILoaded() {
     // hidden as a K2-only control.
     if (auto create = findControl<Button>("BTN_CREATEITEMS"); create && craftingAvailable()) {
         create->setOnClick([this]() {
-            openCrafting(CraftingPanel::Mode::Create);
+            openCrafting(GuestCraftingPanel::Mode::Create);
         });
     } else {
         hideK2OnlyControls({"BTN_CREATEITEMS"});
@@ -958,7 +959,7 @@ void UpgradeGUI::onGUILoaded() {
     }
 }
 
-void UpgradeGUI::showCategoryChoice() {
+void GuestBenchGUI::showCategoryChoice() {
     // The pick stays marked by its text colour: hover moves the button
     // selection, so selection alone would not hold it.
     for (const auto &choice : kCategoryChoices) {
@@ -976,7 +977,7 @@ void UpgradeGUI::showCategoryChoice() {
     }
 }
 
-void UpgradeGUI::refreshSelectList() {
+void GuestBenchGUI::refreshSelectList() {
     _selectItems = _bench.partyItems(_category);
     if (!_selectList) {
         return;
@@ -985,7 +986,7 @@ void UpgradeGUI::refreshSelectList() {
     for (const auto &item : _selectItems) {
         ListBox::Item row;
         row.tag = std::to_string(item->id());
-        row.text = item->localizedName();
+        row.text = displayName(item->localizedName());
         row.iconTexture = item->icon();
         row.iconFrame = itemFrameTexture(item->stackSize());
         _selectList->addItem(std::move(row));
@@ -997,7 +998,7 @@ void UpgradeGUI::refreshSelectList() {
     describeSelectItem();
 }
 
-std::shared_ptr<Item> UpgradeGUI::selectedSelectItem() const {
+std::shared_ptr<Item> GuestBenchGUI::selectedSelectItem() const {
     int index = _selectList ? _selectList->selectedItemIndex() : -1;
     if (index < 0 || index >= static_cast<int>(_selectItems.size())) {
         return nullptr;
@@ -1005,7 +1006,7 @@ std::shared_ptr<Item> UpgradeGUI::selectedSelectItem() const {
     return _selectItems[index];
 }
 
-void UpgradeGUI::describeSelectItem() {
+void GuestBenchGUI::describeSelectItem() {
     if (!_selectDescription) {
         return;
     }
@@ -1018,7 +1019,7 @@ void UpgradeGUI::describeSelectItem() {
     }
 }
 
-void UpgradeGUI::returnToItemList() {
+void GuestBenchGUI::returnToItemList() {
     if (_selectList) {
         _page = Page::Select;
         refreshSelectList();
@@ -1028,7 +1029,7 @@ void UpgradeGUI::returnToItemList() {
     _itemsPanel->refresh();
 }
 
-GameGUI *UpgradeGUI::pageGUI() {
+GameGUI *GuestBenchGUI::pageGUI() {
     switch (_page) {
     case Page::Items:
         return _itemsPanel.get();
@@ -1041,7 +1042,7 @@ GameGUI *UpgradeGUI::pageGUI() {
     }
 }
 
-bool UpgradeGUI::handle(const input::Event &event) {
+bool GuestBenchGUI::handle(const input::Event &event) {
     if (isEscape(event)) {
         back();
         return true;
@@ -1052,7 +1053,7 @@ bool UpgradeGUI::handle(const input::Event &event) {
     return GameGUI::handle(event);
 }
 
-void UpgradeGUI::update(float dt) {
+void GuestBenchGUI::update(float dt) {
     if (auto page = pageGUI()) {
         page->update(dt);
         return;
@@ -1060,7 +1061,7 @@ void UpgradeGUI::update(float dt) {
     GameGUI::update(dt);
 }
 
-void UpgradeGUI::render() {
+void GuestBenchGUI::render() {
     if (auto page = pageGUI()) {
         page->render();
         return;
@@ -1068,7 +1069,7 @@ void UpgradeGUI::render() {
     GameGUI::render();
 }
 
-void UpgradeGUI::open(const std::shared_ptr<Item> &item) {
+void GuestBenchGUI::open(const std::shared_ptr<Item> &item) {
     _bench.cancel();
     _directItem = static_cast<bool>(item);
     if (item) {
@@ -1089,14 +1090,14 @@ void UpgradeGUI::open(const std::shared_ptr<Item> &item) {
     showCategoryChoice();
 }
 
-void UpgradeGUI::openCategory(UpgradeCategory category) {
+void GuestBenchGUI::openCategory(UpgradeCategory category) {
     _category = category == UpgradeCategory::None ? UpgradeCategory::Lightsaber : category;
     _bench.cancel();
     _page = Page::Items;
     _itemsPanel->show(_category);
 }
 
-void UpgradeGUI::openItem(const std::shared_ptr<Item> &item) {
+void GuestBenchGUI::openItem(const std::shared_ptr<Item> &item) {
     _hostNote.clear();
     std::string wearer;
     auto *coop = _guest ? nullptr : _game.coop();
@@ -1118,7 +1119,7 @@ void UpgradeGUI::openItem(const std::shared_ptr<Item> &item) {
     _slotsPanel->show();
 }
 
-void UpgradeGUI::back() {
+void GuestBenchGUI::back() {
     switch (_page) {
     case Page::Slots:
         _bench.cancel();
@@ -1144,18 +1145,18 @@ void UpgradeGUI::back() {
     }
 }
 
-void UpgradeGUI::playUpgradeSound() {
+void GuestBenchGUI::playUpgradeSound() {
     auto table = _services.resource.twoDas.get("guisounds");
     int row = table ? table->indexByCellValue("label", "Upgrade") : -1;
     if (row == -1) {
         return;
     }
     if (auto clip = _services.resource.audioClips.get(table->getString(row, "soundresref"))) {
-        _audioSource = _services.audio.mixer.play(std::move(clip), audio::AudioType::Sound);
+        _audioSource = _services.audio.mixer.play(std::move(clip), audio::AudioType::Sound, kGuiSoundGroup);
     }
 }
 
-bool UpgradeGUI::assemble() {
+bool GuestBenchGUI::assemble() {
     bool applied = _guest ? assembleGuest() : _game.assembleUpgrades();
     if (applied) {
         playUpgradeSound();
@@ -1168,38 +1169,37 @@ bool UpgradeGUI::assemble() {
     return applied;
 }
 
-void UpgradeGUI::close() {
+void GuestBenchGUI::close() {
     _bench.cancel();
     _directItem = false;
     _page = Page::Select;
     _game.closeUpgradeScreen();
 }
 
-GuestBenchScreen *UpgradeGUI::guestScreen() const {
+GuestBenchScreen *GuestBenchGUI::guestScreen() const {
     auto *coop = _guest ? _game.coop() : nullptr;
     return coop && coop->isClient() ? &coop->benchScreen() : nullptr;
 }
 
-std::string UpgradeGUI::guestNote() const {
+std::string GuestBenchGUI::guestNote() const {
     auto *screen = guestScreen();
     return screen ? screen->rejection() : _hostNote;
 }
 
-void UpgradeGUI::useGuestHolder() {
+void GuestBenchGUI::useGuestHolder() {
     auto *coop = _game.coop();
     if (!coop) {
         return;
     }
     const auto &view = coop->benchScreen().view();
-    _guestComponents = view.components;
-    _guestChemicals = view.chemicals;
+
     // No wearers: the stand-ins of equipped items sit in the holder too.
     auto holder = coop->benchHolder();
     _bench.useHolder(holder, {});
-    _craftingPanel->crafting().useHolder(holder, &_guestComponents, &_guestChemicals);
+    _craftingPanel->crafting().useHolderView(holder, view.components, view.chemicals);
 }
 
-void UpgradeGUI::openGuest() {
+void GuestBenchGUI::openGuest() {
     auto *coop = _game.coop();
     if (!coop || !coop->isClient()) {
         return;
@@ -1212,13 +1212,13 @@ void UpgradeGUI::openGuest() {
         _bench.cancel();
         _directItem = false;
         _page = Page::Crafting;
-        _craftingPanel->show(CraftingPanel::Mode::Create);
+        _craftingPanel->show(GuestCraftingPanel::Mode::Create);
         return;
     }
     open(nullptr);
 }
 
-void UpgradeGUI::refreshGuest() {
+void GuestBenchGUI::refreshGuest() {
     auto *screen = guestScreen();
     if (!screen) {
         return;
@@ -1263,7 +1263,7 @@ void UpgradeGUI::refreshGuest() {
     }
 }
 
-void UpgradeGUI::leaveGuest() {
+void GuestBenchGUI::leaveGuest() {
     if (!_guest) {
         return;
     }
@@ -1275,7 +1275,7 @@ void UpgradeGUI::leaveGuest() {
     _page = Page::Select;
 }
 
-bool UpgradeGUI::assembleGuest() {
+bool GuestBenchGUI::assembleGuest() {
     auto *screen = guestScreen();
     auto *coop = _game.coop();
     auto item = _bench.item();
@@ -1298,7 +1298,7 @@ bool UpgradeGUI::assembleGuest() {
     return sent;
 }
 
-std::pair<std::shared_ptr<Texture>, std::string> UpgradeGUI::templateLook(const std::string &resRef) const {
+std::pair<std::shared_ptr<Texture>, std::string> GuestBenchGUI::templateLook(const std::string &resRef) const {
     std::pair<std::shared_ptr<Texture>, std::string> result;
     auto uti = _services.resource.gffs.get(resRef, ResType::Uti);
     if (!uti) {

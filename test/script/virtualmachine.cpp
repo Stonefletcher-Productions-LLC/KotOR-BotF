@@ -340,6 +340,47 @@ TEST(VirtualMachine, should_run_script_program__action_with_vectors) {
     EXPECT_EQ(1, std::get<0>(invocation[0])[1].intValue);
 }
 
+// KotOR's scripts hand one routine's vector straight to the next, as in
+// SetFacingPoint(GetPosition(oBed)): the compiled code copies the three
+// floats without reordering them, so the vector must arrive as it left.
+TEST(VirtualMachine, should_pass_a_returned_vector_to_the_next_routine_unchanged) {
+    // given
+    auto program = std::make_shared<ScriptProgram>("some_program");
+    program->add(Instruction::newACTION(0, 0));
+    program->add(Instruction::newACTION(1, 1));
+
+    auto getPosition = std::make_shared<MockRoutine>(
+        "GetPosition",
+        VariableType::Vector,
+        Variable::ofVector(glm::vec3(90.0f, 143.0f, 1.0f)),
+        std::vector<VariableType> {});
+    auto setFacingPoint = std::make_shared<MockRoutine>(
+        "SetFacingPoint",
+        VariableType::Void,
+        Variable::ofNull(),
+        std::vector<VariableType> {VariableType::Vector});
+    auto routines = MockRoutines();
+    EXPECT_CALL(routines, get(0)).WillOnce(ReturnRef(*getPosition));
+    EXPECT_CALL(routines, get(1)).WillOnce(ReturnRef(*setFacingPoint));
+
+    auto context = std::make_unique<ExecutionContext>();
+    context->routines = &routines;
+
+    auto machine = VirtualMachine(program, std::move(context));
+
+    // when
+    auto result = machine.run();
+
+    // then
+    EXPECT_EQ(-1, result);
+    EXPECT_EQ(0, machine.getStackSize());
+    ASSERT_EQ(1ll, setFacingPoint->invokeInvocations().size());
+    auto point = std::get<0>(setFacingPoint->invokeInvocations()[0])[0].vecValue;
+    EXPECT_NEAR(90.0f, point.x, 1e-5);
+    EXPECT_NEAR(143.0f, point.y, 1e-5);
+    EXPECT_NEAR(1.0f, point.z, 1e-5);
+}
+
 TEST(VirtualMachine, should_run_script_program__action_with_store_state) {
     // given
     auto program = std::make_shared<ScriptProgram>("some_program");
@@ -386,6 +427,46 @@ TEST(VirtualMachine, should_run_script_program__action_with_store_state) {
     EXPECT_EQ(3, actionContext->savedState->globals[1].intValue);
     EXPECT_EQ(1, actionContext->savedState->locals.size());
     EXPECT_EQ(5, actionContext->savedState->locals[0].intValue);
+}
+
+// A stored command (DelayCommand, AssignCommand, ActionDoCommand) runs later as a new top-level run with its own
+// instruction budget. Sharing the count of the run that stored it ended every command a run stored after spending
+// most of its budget, and a chain of commands that store themselves again once the chain had run the budget in all.
+TEST(VirtualMachine, should_give_a_stored_command_its_own_instruction_count) {
+    // The most instructions a run may execute (kMaxInstructionsPerRun in virtualmachine.cpp).
+    constexpr int kMaxInstructions = 131071;
+
+    // given: a run that has already spent most of its budget stores a command
+    auto program = std::make_shared<ScriptProgram>("stores_command");
+    program->add(Instruction::newCONSTI(1));
+    program->add(Instruction::newSTORE_STATE(0, 0));
+    program->add(Instruction::newJMP(14)); // over the stored command's code, to the ACTION
+    program->add(Instruction::newCONSTI(7));
+    program->add(Instruction(InstructionType::RETN));
+    program->add(Instruction::newACTION(0, 1));
+    program->add(Instruction::newMOVSP(-4));
+
+    std::shared_ptr<ExecutionContext> stored;
+    auto delay = Routine("DelayCommand", VariableType::Void, Variable(), {VariableType::Action},
+                         [&stored](auto &args, auto &) { stored = args[0].context; return Variable(); });
+    auto routines = MockRoutines();
+    EXPECT_CALL(routines, get(0)).WillRepeatedly(ReturnRef(delay));
+    auto context = std::make_unique<ExecutionContext>();
+    context->routines = &routines;
+    // the storing run executes five instructions: its budget is exactly spent when it ends
+    auto spent = std::make_shared<int>(kMaxInstructions - 5);
+    context->instructionsRun = spent;
+    auto machine = VirtualMachine(program, std::move(context));
+    machine.run();
+    ASSERT_TRUE(static_cast<bool>(stored));
+    ASSERT_EQ(kMaxInstructions, *spent);
+
+    // when: the stored command runs later
+    auto result = VirtualMachine(program, std::make_unique<ExecutionContext>(*stored)).run();
+
+    // then: it runs to its end (CONSTI 7, RETN) on a budget of its own
+    EXPECT_EQ(7, result);
+    EXPECT_EQ(kMaxInstructions, *spent);
 }
 
 TEST(VirtualMachine, should_run_script_program__globals) {
@@ -581,6 +662,85 @@ TEST(VirtualMachine, should_end_endless_loop_and_give_next_run_fresh_budget) {
     // then
     EXPECT_EQ(-1, looped);
     EXPECT_EQ(7, next);
+}
+
+// A run ended for running too many instructions can say what it was doing: the routine call that led into the
+// endless loop shows once, then the loop's own call with how often it was made (k_ai_master's GN_CommonAI loop
+// over a distant Hostile_1 creature is the case in the game).
+TEST(VirtualMachine, should_describe_call_sites_of_a_run_ended_for_too_many_instructions) {
+    // given: GetNearestCreature(5) once, then GetDistanceBetween(1) in an endless loop
+    auto program = std::make_shared<ScriptProgram>("endless_calls");
+    program->add(Instruction::newCONSTI(5));
+    program->add(Instruction::newACTION(0, 1));
+    program->add(Instruction::newMOVSP(-4));
+    const uint32_t loopStart = program->length();
+    program->add(Instruction::newCONSTI(1));
+    program->add(Instruction::newACTION(1, 1));
+    program->add(Instruction::newMOVSP(-4));
+    program->add(Instruction::newJMP(static_cast<int>(loopStart) - static_cast<int>(program->length())));
+
+    auto nearest = Routine("GetNearestCreature", VariableType::Object, Variable::ofObject(kObjectInvalid),
+                           {VariableType::Int}, [](auto &, auto &) { return Variable::ofObject(9755); });
+    auto distance = Routine("GetDistanceBetween", VariableType::Float, Variable::ofFloat(0.0f),
+                            {VariableType::Int}, [](auto &, auto &) { return Variable::ofFloat(35.5f); });
+    auto routines = MockRoutines();
+    EXPECT_CALL(routines, get(0)).WillRepeatedly(ReturnRef(nearest));
+    EXPECT_CALL(routines, get(1)).WillRepeatedly(ReturnRef(distance));
+    EXPECT_CALL(routines, contains(_)).WillRepeatedly(Return(true));
+    auto context = std::make_unique<ExecutionContext>();
+    context->routines = &routines;
+    auto machine = VirtualMachine(program, std::move(context));
+
+    // when
+    auto result = machine.run();
+    auto calls = machine.describeRecentCalls();
+
+    // then: three instructions before the loop, four a turn of it
+    EXPECT_EQ(-1, result);
+    const int loopInstructions = kMaxInstructionsPerRun - 3;
+    const int loopCalls = loopInstructions / 4 + (loopInstructions % 4 >= 2 ? 1 : 0);
+    EXPECT_EQ("0013 GetNearestCreature(5) -> 9755 x1; 0024 GetDistanceBetween(1) -> 35.500000 x" + std::to_string(loopCalls),
+              calls);
+    // and the loop's own instructions, in program order, then the top of the stack (empty between turns)
+    EXPECT_EQ("0000001e CONSTI 1; 00000024 ACTION GetDistanceBetween(1), 1; 00000029 MOVSP -4; 0000002f JMP 0000001e(-17)"
+              " | stack top (deepest first): ",
+              machine.describeRecentInstructions());
+}
+
+// A tag (GetTag, Variable::ofTagString) compares with a literal without regard to case: K1 compares T3-M4's tag
+// (template "T3M4") as "T3M4" in Taris' spawn scripts and as "t3m4" where the Sith base opens. Other strings compare
+// exactly.
+TEST(VirtualMachine, should_compare_a_tag_regardless_of_case_and_other_strings_exactly) {
+    auto compare = [](Variable left, const std::string &right, InstructionType type) {
+        auto program = std::make_shared<ScriptProgram>("tag_compare");
+        program->add(Instruction::newACTION(0, 0));
+        program->add(Instruction::newCONSTS(right));
+        program->add(Instruction(type));
+        program->add(Instruction(InstructionType::RETN));
+        auto routine = std::make_shared<MockRoutine>("GetTag", VariableType::String, left, std::vector<VariableType> {});
+        auto routines = MockRoutines();
+        EXPECT_CALL(routines, get(0)).WillRepeatedly(ReturnRef(*routine));
+        auto context = std::make_unique<ExecutionContext>();
+        context->routines = &routines;
+        return VirtualMachine(program, std::move(context)).run();
+    };
+
+    EXPECT_EQ(1, compare(Variable::ofTagString("T3M4"), "t3m4", InstructionType::EQUALSS));
+    EXPECT_EQ(1, compare(Variable::ofTagString("HK47"), "HK47", InstructionType::EQUALSS));
+    EXPECT_EQ(0, compare(Variable::ofTagString("T3M4"), "t3m4", InstructionType::NEQUALSS));
+    EXPECT_EQ(1, compare(Variable::ofTagString("Carth"), "Bastila", InstructionType::NEQUALSS));
+    EXPECT_EQ(0, compare(Variable::ofString("Name"), "name", InstructionType::EQUALSS));
+    EXPECT_EQ(1, compare(Variable::ofString("Name"), "name", InstructionType::NEQUALSS));
+}
+
+TEST(Variable, a_copied_tag_string_stays_a_tag) {
+    Variable tag = Variable::ofTagString("HK47");
+    Variable copy(tag);
+    Variable assigned;
+    assigned = tag;
+    EXPECT_TRUE(copy.caseless);
+    EXPECT_TRUE(assigned.caseless);
+    EXPECT_FALSE(Variable::ofString("HK47").caseless);
 }
 
 TEST(VirtualMachine, returned_vector_can_be_passed_directly_to_another_routine) {

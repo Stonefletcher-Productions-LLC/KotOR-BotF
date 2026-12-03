@@ -53,6 +53,19 @@ public:
 
     void setStep(int step);
 
+    /** Whether Back may leave the level-up; a forced level-up cannot be left. */
+    void setCanCancel(bool canCancel);
+
+    /**
+     * Shows the current step as current again, its number and name pulsing,
+     * as when the panel returns from one of the steps' screens.
+     */
+    void refreshStep() { doSetStep(_step); }
+
+    /** Whether the coming level offers a choice of feats. */
+    bool hasFeatChoices() const;
+    /** Whether the coming level offers a choice of powers. */
+    bool hasPowerChoices() const;
     int step() const { return _step; }
     bool hasAttributes() const { return _hasAttributes; }
     bool hasFeats() const { return _hasFeats; }
@@ -110,8 +123,6 @@ private:
     }
 
     void doSetStep(int step);
-    bool hasFeatChoices() const;
-    bool hasPowerChoices() const;
 };
 
 } // namespace game

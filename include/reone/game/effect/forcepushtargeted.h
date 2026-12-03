@@ -19,28 +19,24 @@
 
 #include "../effect.h"
 #include "../location.h"
-#include "forcepushed.h"
 
 namespace reone {
 
 namespace game {
 
-class ForcePushTargetedEffect : public Effect {
+class ForcePushTargetedEffect : public CopyableEffect<ForcePushTargetedEffect> {
 public:
     ForcePushTargetedEffect(std::shared_ptr<Location> centre, bool ignoreTestDirectLine) :
-        Effect(EffectType::ForcePushTargeted),
-        _centre(std::move(centre)),
-        _ignoreTestDirectLine(ignoreTestDirectLine) {
+        CopyableEffect(EffectType::ForcePushTargeted) {
+        setSaveFacingInteger(0, 1);
+        setSaveFacingInteger(1, ignoreTestDirectLine);
+        setSaveFacingFloat(0, centre->position().x);
+        setSaveFacingFloat(1, centre->position().y);
+        setSaveFacingFloat(2, centre->position().z);
     }
 
-    bool onApply(Object &object, const EffectInstance &instance) override;
-
-    /** How far the push throws a creature, metres. */
-    static constexpr float kPushDistance = ForcePushedEffect::kPushDistance;
-
-private:
-    std::shared_ptr<Location> _centre;
-    bool _ignoreTestDirectLine;
+    EffectApplicationResult onApply(Object &object, EffectInstance &) override;
+    void onRemove(Object &object, const EffectInstance &) override;
 };
 
 } // namespace game

@@ -21,20 +21,27 @@
 #include "reone/game/d20/prestige.h"
 #include "reone/game/d20/forms.h"
 
+#include <unordered_set>
+
+#include "reone/game/d20/classes.h"
+#include "reone/game/d20/feats.h"
+#include "reone/game/d20/races.h"
+#include "reone/game/d20/spells.h"
+#include "reone/game/di/services.h"
+#include "reone/game/game.h"
+#include "reone/game/object/creature.h"
+#include "reone/game/party.h"
+#include "reone/game/physicalcombatrules.h"
+#include "reone/game/portraits.h"
+#include "reone/game/types.h"
 #include "reone/graphics/di/services.h"
 #include "reone/gui/control/label.h"
 #include "reone/gui/sceneinitializer.h"
 #include "reone/resource/provider/models.h"
 #include "reone/resource/resources.h"
+#include "reone/resource/strings.h"
 #include "reone/scene/di/services.h"
 #include "reone/scene/graphs.h"
-
-#include "reone/game/d20/classes.h"
-#include "reone/game/di/services.h"
-#include "reone/game/game.h"
-#include "reone/game/party.h"
-#include "reone/game/portraits.h"
-#include "reone/game/types.h"
 
 using namespace reone::audio;
 
@@ -47,38 +54,59 @@ namespace reone {
 
 namespace game {
 
+/** The tutorial windows that the attribute, skill and power screens bring. */
+static constexpr int kAttributesTutorial = 16;
+static constexpr int kSkillsTutorial = 17;
+static constexpr int kPowersTutorial = 19;
+/** A new character starts balanced between the light and dark sides. */
+static constexpr int kNewCharacterGoodEvil = 50;
+/** The TSL globals that record the player character's alignment and level. */
+static constexpr char kPlayerAlignmentGlobal[] = "G_PC_Align_Val";
+static constexpr char kPlayerLevelGlobal[] = "G_PC_LEVEL";
+/** The title of the level-up panel. */
+static constexpr int kLevelUpTitleStrRef = 1071;
+/** The caption before the level a level-up rises to, on a panel without a separate level caption. */
+static constexpr int kLevelValueStrRef = 74696;
+/** The movement rate of the player's pace. */
+static constexpr int kPlayerMovementRate = 0;
+/** The question before cancelling a character past its first step. */
+static constexpr int kTSLCancelConfirmStrRef = 109863;
+static constexpr int kK1CancelConfirmStrRef = 48541;
+
+/** The controls the panel shows in both titles, at creation or on a level-up. */
+static const std::unordered_set<std::string> kPanelControls {
+    "MAIN_TITLE_LBL", "LBL_NAME", "LBL_CLASS", "LBL_LEVEL_VAL",
+    "STR_LBL", "DEX_LBL", "CON_LBL", "INT_LBL", "WIS_LBL", "CHA_LBL",
+    "STR_AB_LBL", "DEX_AB_LBL", "CON_AB_LBL", "INT_AB_LBL", "WIS_AB_LBL", "CHA_AB_LBL",
+    "NEW_FORT_LBL", "NEW_REFL_LBL", "NEW_WILL_LBL",
+    "LBL_BEVEL_L", "LBL_BEVEL_M", "LBL_BEVEL_R", "LBL_FORTITUDE", "LBL_REFLEX", "LBL_WILL",
+    "LBL_VIT", "LBL_DEF", "MODEL_LBL", "PORTRAIT_LBL"};
+/** The controls the panel also shows in KotOR: its separate level caption. */
+static const std::unordered_set<std::string> kK1PanelControls {"LBL_LEVEL"};
+/** The controls the panel also shows in TSL: its statistics frame and captions. */
+static const std::unordered_set<std::string> kTSLPanelControls {
+    "LBL_STATSBACK", "LBL_STATSBORDER", "LBL_PORTBORDER", "LBL_VIT_NAME", "LBL_DEF_NAME", "LBL_BAR1"};
+
 static constexpr float kModelScale = 1.1f;
 
 CharacterGeneration::CharacterGeneration(Game &game, ServicesView &services) :
     GameGUI(game, services) {
     _resRef = guiResRef("maincg");
 
-    if (game.isTSL()) {
-        _musicResRef = "mus_main";
-        _loadScreenResRef = "load_default";
-    } else {
-        _musicResRef = "mus_theme_rep";
-        _loadScreenResRef = "load_chargen";
-    }
+    // KotOR's character generation plays its own menu music; TSL's plays its
+    // loading screen's music instead, from the loading-screen table.
+    _musicResRef = game.isTSL() ? "" : "mus_theme_rep";
 }
 
 void CharacterGeneration::onGUILoaded() {
     loadBackground(BackgroundType::Menu);
     bindControls();
 
-    _controls.LBL_LEVEL_VAL->setVisible(false);
     _controls.LBL_NAME->setTextMessage("");
+    _creationTitle = _controls.MAIN_TITLE_LBL->text().text;
 
-    if (!isTSL()) {
-        _controls.LBL_LEVEL->setVisible(false);
-        _controls.VIT_ARROW_LBL->setVisible(false);
-        _controls.DEF_ARROW_LBL->setVisible(false);
-        _controls.FORT_ARROW_LBL->setVisible(false);
-        _controls.REFL_ARROW_LBL->setVisible(false);
-        _controls.WILL_ARROW_LBL->setVisible(false);
-        _controls.OLD_LBL->setVisible(false);
-        _controls.NEW_LBL->setVisible(false);
-    }
+    showOnlyNamedControls(kPanelControls, isTSL() ? kTSLPanelControls : kK1PanelControls);
+    showLevelUpTitle(false);
 
     loadClassSelection();
     loadQuickOrCustom();
@@ -155,6 +183,11 @@ void CharacterGeneration::loadPrestige() {
 }
 
 bool CharacterGeneration::handle(const input::Event &event) {
+    // Escape acts as the back button of the panel in front.
+    if (event.type == input::EventType::KeyDown && event.key.code == input::KeyCode::Escape && !event.key.repeat) {
+        getSubGUI()->clickControl(_screen == CharGenScreen::Powers ? "BACK_BTN" : "BTN_BACK");
+        return true;
+    }
     if (getSubGUI()->handle(event)) {
         return true;
     }
@@ -230,23 +263,27 @@ void CharacterGeneration::setAttributesVisible(bool visible) {
         _controls.CON_AB_LBL.get(),
         _controls.INT_AB_LBL.get(),
         _controls.WIS_AB_LBL.get(),
-        _controls.CHA_AB_LBL.get()};
-    if (!isTSL()) {
-        attributesLabels.push_back(_controls.OLD_FORT_LBL.get());
-        attributesLabels.push_back(_controls.OLD_REFL_LBL.get());
-        attributesLabels.push_back(_controls.OLD_WILL_LBL.get());
-    } else {
-        attributesLabels.push_back(_controls.NEW_FORT_LBL.get());
-        attributesLabels.push_back(_controls.NEW_REFL_LBL.get());
-        attributesLabels.push_back(_controls.NEW_WILL_LBL.get());
-    }
+        _controls.CHA_AB_LBL.get(),
+        _controls.NEW_FORT_LBL.get(),
+        _controls.NEW_REFL_LBL.get(),
+        _controls.NEW_WILL_LBL.get()};
     for (auto &label : attributesLabels) {
         label->setVisible(visible);
     }
 }
 
+void CharacterGeneration::startCreation() {
+    _type = Type::Quick;
+    _character = Character();
+    _controls.LBL_NAME->setTextMessage("");
+    showLevelUpTitle(false);
+    _classSelection->setupClassButtons();
+    openClassSelection();
+}
+
 void CharacterGeneration::startCustom() {
     _type = Type::Custom;
+    showLevelUpTitle(false);
     _custom->setStep(0);
     openSteps();
 }
@@ -254,12 +291,22 @@ void CharacterGeneration::startCustom() {
 void CharacterGeneration::startQuick() {
     setAttributesVisible(true);
     _type = Type::Quick;
+    showLevelUpTitle(false);
+    // A quick character is made at once: its class's scores, feats,
+    // recommended feats and recommended skills.
+    Character character(_character);
+    character.attributes = quickCharacterAttributes(
+        *_services.game.classes.get(_character.attributes.getEffectiveClass()),
+        _services.game.feats, _services.game.skills, _game.isTSL());
+    setCharacter(std::move(character));
     _quick->setStep(0);
     openSteps();
 }
 
-void CharacterGeneration::startLevelUp(const std::shared_ptr<Creature> &member) {
+void CharacterGeneration::startLevelUp(const std::shared_ptr<Creature> &member, bool forced) {
     _type = Type::LevelUp;
+    _levelUpForced = forced;
+    _levelUp->setCanCancel(!forced);
 
     std::shared_ptr<Creature> partyLeader(member ? member : _game.party().getLeader());
     _levelUpMember = partyLeader;
@@ -267,15 +314,31 @@ void CharacterGeneration::startLevelUp(const std::shared_ptr<Creature> &member) 
     Character character;
     character.name = partyLeader->name();
     character.appearance = partyLeader->appearance();
+    character.portraitId = partyLeader->portraitId();
     character.gender = partyLeader->gender();
     character.attributes = partyLeader->attributes();
     setCharacter(std::move(character));
 
+    // The level the character is rising to, after its caption when the
+    // panel has no separate level caption.
+    const std::string level = std::to_string(partyLeader->attributes().getAggregateLevel() + 1);
+    _controls.LBL_LEVEL_VAL->setTextMessage(_game.isTSL() ? _services.resource.strings.getText(kLevelValueStrRef) + level : level);
+    showLevelUpTitle(true);
+
+    // The coming level grants its feats and powers at once when it offers no
+    // choice of them, and otherwise when their screens open.
+    if (!_levelUp->hasFeatChoices()) {
+        addLevelFeats();
+    }
+    if (!_levelUp->hasPowerChoices()) {
+        addLevelPowers();
+    }
+
     int nextLevel = partyLeader->attributes().getAggregateLevel() + 1;
-    bool hasAttributes = nextLevel % 4 == 0;
+    bool hasAttributes = gainsAbilityPoint(nextLevel);
     _levelUp->setStep(hasAttributes ? 0 : 1);
 
-    // K2 prestige classes (design note k2_merge): once unlocked, a level-up
+    // K2 prestige classes (eval/spec/k2_merge.md): once unlocked, a level-up
     // starts with the choice.
     // A co-op guest's own character is a player character to the host's rules.
     auto *coop = _game.coop();
@@ -330,7 +393,7 @@ void CharacterGeneration::declinePrestigeClass() {
 }
 
 void CharacterGeneration::grantDueForms(CreatureAttributes &attributes, int goodEvil) const {
-    if (!_services.resource.k2Merge) {
+    if (!_game.k2ContentInK1()) { // the merge mounted and k2_content_in_k1 on
         return;
     }
     ClassType line = ClassType::Invalid;
@@ -371,11 +434,13 @@ void CharacterGeneration::openSteps() {
 }
 
 void CharacterGeneration::openQuick() {
+    _quick->refreshStep();
     _controls.MODEL_LBL->setVisible(true);
     changeScreen(CharGenScreen::Quick);
 }
 
 void CharacterGeneration::openCustom() {
+    _custom->refreshStep();
     setAttributesVisible(_custom->step() > 1);
     _controls.MODEL_LBL->setVisible(true);
     changeScreen(CharGenScreen::Custom);
@@ -390,27 +455,79 @@ void CharacterGeneration::openAbilities() {
     _abilities->reset(_type != Type::LevelUp);
     _controls.MODEL_LBL->setVisible(false);
     changeScreen(CharGenScreen::Abilities);
+    _game.requestTutorialWindow(kAttributesTutorial);
 }
 
 void CharacterGeneration::openSkills() {
+    // A level-up on its skills screen is at its skills step, so accepting the
+    // skills enters its feats step again.
+    if (_type == Type::LevelUp) {
+        _levelUp->setStep(1);
+    }
     _charGenSkills->reset(_type != Type::LevelUp);
     _controls.MODEL_LBL->setVisible(false);
     changeScreen(CharGenScreen::Skills);
+    _game.requestTutorialWindow(kSkillsTutorial);
 }
 
 void CharacterGeneration::openFeats() {
-    _charGenFeats->reset(_type == Type::LevelUp);
+    // A level-up that gains no normal feats chooses its bonus feats.
+    bool bonus = false;
+    if (_type == Type::LevelUp) {
+        const auto levelled = levelledAttributes();
+        const auto &[clazz, classLevel] = levelled.classLevels().back();
+        bonus = clazz->getFeatGain(classLevel) == 0;
+    }
+    openFeatsScreen(bonus);
+}
+
+void CharacterGeneration::openBonusFeats() {
+    openFeatsScreen(true);
+}
+
+void CharacterGeneration::openFeatsScreen(bool bonus) {
+    std::set<FeatType> originalFeats;
+    std::vector<FeatType> grantedFeats;
+    if (_type == Type::LevelUp) {
+        originalFeats = _character.attributes.feats();
+        // On a level that offers only bonus feats, reone grants the level's
+        // feats when the bonus screen opens, as the normal screen does.
+        const auto levelled = levelledAttributes();
+        const auto &[clazz, classLevel] = levelled.classLevels().back();
+        if (!bonus || clazz->getFeatGain(classLevel) == 0) {
+            grantedFeats = addLevelFeats();
+        }
+    } else if (bonus) {
+        originalFeats = _character.attributes.feats();
+    } else {
+        // A new character's feats screen starts from the feats its class
+        // grants, taking back any it was given before.
+        grantedFeats = regrantCreationFeats(true);
+    }
+    _charGenFeats->reset(_type == Type::LevelUp, bonus, std::move(originalFeats), grantedFeats);
+    if (_charGenFeats->remainingPicks() == 0) {
+        _charGenFeats->accept();
+        return;
+    }
     _controls.MODEL_LBL->setVisible(false);
     changeScreen(CharGenScreen::Feats);
 }
 
 void CharacterGeneration::openPowers() {
+    if (_type == Type::LevelUp) {
+        addLevelPowers();
+    }
     _charGenPowers->reset();
     _controls.MODEL_LBL->setVisible(false);
     changeScreen(CharGenScreen::Powers);
+    // TSL asks only when powers are granted, which is not presented yet.
+    if (!_game.isTSL()) {
+        _game.requestTutorialWindow(kPowersTutorial);
+    }
 }
 
 void CharacterGeneration::openNameEntry() {
+    _nameEntry->reset();
     _controls.MODEL_LBL->setVisible(false);
     changeScreen(CharGenScreen::Name);
 }
@@ -420,16 +537,84 @@ void CharacterGeneration::openLevelUp() {
     // A chargen screen shown earlier may have hidden them; level-up always
     // shows the member's current attributes.
     setAttributesVisible(true);
+    _levelUp->refreshStep();
     _controls.MODEL_LBL->setVisible(true);
     changeScreen(CharGenScreen::LevelUp);
 }
 
+void CharacterGeneration::resetCreationFeats() {
+    regrantCreationFeats(false);
+}
+
+void CharacterGeneration::resetLevelFeats() {
+    // A level-up only adds feats, so those the leader does not hold are the
+    // level's.
+    const CreatureAttributes &held = levelUpMember()->attributes();
+    auto feats = _character.attributes.featOrder();
+    for (auto feat : feats) {
+        if (!held.hasFeat(feat)) {
+            _character.attributes.removeFeat(feat);
+        }
+    }
+}
+
+std::vector<FeatType> CharacterGeneration::regrantCreationFeats(bool newCharacter) {
+    auto held = _character.attributes.featOrder();
+    for (auto feat : held) {
+        _character.attributes.removeFeat(feat);
+    }
+    return addCreationFeats(_character.attributes, _services.game.feats, newCharacter);
+}
+
+std::vector<FeatType> addCreationFeats(CreatureAttributes &attributes, const IFeats &feats, bool newCharacter) {
+    // A new character has no experience.
+    return feats.addGrantedFeats(attributes, kNewCharacterRace, 0, kObjectTagPlayer, newCharacter);
+}
+
+void CharacterGeneration::cancelSteps(int step, std::function<void()> restart) {
+    auto cancel = [this, restart = std::move(restart)]() {
+        restart();
+        resetCreationFeats();
+        openQuickOrCustom();
+    };
+    if (step == 0) {
+        cancel();
+        return;
+    }
+    const int strRef = _game.isTSL() ? kTSLCancelConfirmStrRef : kK1CancelConfirmStrRef;
+    _game.showConfirmPopup(_services.resource.strings.getText(strRef), std::move(cancel));
+}
+
 void CharacterGeneration::cancel() {
     if (_type == Type::LevelUp) {
-        _game.openInGame();
+        if (_levelUpForced) {
+            return;
+        }
+        _game.closeLevelUp(false);
     } else {
         _game.openMainMenu();
     }
+}
+
+// Ours: the level goes to the member the level-up was opened for (a co-op
+// host's guest character included), which is the leader unless one was
+// named; K2 Force forms due at the new Force-class level come with it.
+void CharacterGeneration::applyLevelUpToLeader() {
+    ClassType classType = _character.attributes.getEffectiveClass();
+    std::shared_ptr<CreatureClass> clazz(_services.game.classes.get(classType));
+    std::shared_ptr<Creature> partyLeader(levelUpMember());
+    if (!partyLeader || !clazz) {
+        return;
+    }
+    partyLeader->applyLevelUp(std::move(_character.attributes), *clazz);
+    // K2 Force forms due at the new Force-class level (K2 merge only).
+    grantDueForms(partyLeader->attributes(), partyLeader->goodEvil());
+    if (partyLeader->isPlayerCreated()) {
+        _game.party().recomputeCompanionInfluence();
+    }
+    _game.notifyLevelUpStillAvailable(*partyLeader);
+    // The module hears of a player character's level-up.
+    _game.signalPlayerLevelUp(*partyLeader);
 }
 
 void CharacterGeneration::finish() {
@@ -444,24 +629,14 @@ void CharacterGeneration::finish() {
             _game.openInGame();
             return;
         }
-        ClassType classType = _character.attributes.getEffectiveClass();
-        std::shared_ptr<CreatureClass> clazz(_services.game.classes.get(classType));
-        _character.attributes.addClassLevels(clazz.get(), 1);
-        // Feats the class hands out at the new class level (feat.2da <prefix>_granted).
-        clazz->grantFeatsUpToLevel(_character.attributes, _character.attributes.getClassLevel(classType));
-        std::shared_ptr<Creature> partyLeader(levelUpMember());
-        if (!partyLeader) {
+        // A co-op host levels the member it was opened for, a guest's
+        // character included.
+        if (!levelUpMember()) {
             _game.openInGame();
             return;
         }
-        // K2 Force forms due at the new Force-class level (K2 merge only).
-        grantDueForms(_character.attributes, partyLeader->goodEvil());
-        partyLeader->attributes() = _character.attributes;
-        partyLeader->setMaxHitPoints(
-            partyLeader->hitPoints() + clazz->hitdie());
-        // Spellcaster classes add their force die per level (classes.2da forcedie).
-        partyLeader->addBaseForcePoints(clazz->forcePointsPerLevel());
-        _game.openInGame();
+        applyLevelUpToLeader();
+        _game.closeLevelUp(_levelUpForced);
     } else {
         if (auto *coop = _game.coop(); coop && coop->clientNeedsGuest()) {
             // Co-op Free Mode: this is the guest's own character. It is saved
@@ -483,34 +658,40 @@ void CharacterGeneration::finish() {
             [&]() {
                 player = _game.newCreature();
                 player->setTag(kObjectTagPlayer);
-                player->setName(_character.name);
+                player->setPlayerCreated(true);
+                // The entered name is the first name.
+                player->setFirstAndLastName(
+                    resource::LocString(-1, _character.name, _services.resource.strings), resource::LocString());
                 player->setGender(_character.gender);
                 player->setAppearance(_character.appearance);
+                player->setPortraitId(_character.portraitId);
+                player->setSoundSet(_character.soundSet);
                 player->loadAppearance();
-                // The player character belongs to repute.2da's "Player" faction (row 0),
-                // as retail K1 saves record. Friendly_1 is hostile to Friendly_2
-                // (e.g. the Republic soldiers on the Endar Spire).
+                // A new character moves at the player's pace.
+                player->setMovementRate(kPlayerMovementRate);
                 player->setFaction(Faction::Player);
+                player->setRacialType(kNewCharacterRace);
+                player->setGoodEvil(kNewCharacterGoodEvil);
                 // Retail player characters can die; --immortal-player keeps
                 // the developer shortcut.
                 player->setImmortal(_game.options().game.immortalPlayer);
                 player->setAutoCombat(_game.options().game.autoCombat);
                 player->attributes() = _character.attributes;
                 // Retail saves mark the player character IsPC; its force
-                // points follow the player progression (design note c03_stats).
+                // points follow the player progression (c03_stats.md).
                 player->setIsPC(true);
-                // A new character starts neutral (retail K1 saves: GoodEvil 50).
-                player->setGoodEvil(50);
                 player->initializeGeneratedVitality();
 
                 player->setOnHeartbeat("k_hen_heartbt01");
                 player->setOnSpawn("k_hen_spawn01");
                 player->setOnNotice("k_hen_percept01");
                 player->setOnEndRound("k_hen_combend01");
+                player->setOnSpellAt("k_def_spellat01");
                 player->setOnAttacked("k_hen_attacked01");
-                player->setOnDamaged("k_hen_damage01");
-                player->setOnBlocked("k_hen_blocked01");
+                player->setOnDamaged("k_def_damage01");
+                player->setOnBlocked("k_def_blocked01");
                 player->setOnDialogue("k_hen_dialogue01");
+                player->setOnUserDefined("k_def_userdef01");
             },
             []() noexcept {});
 
@@ -522,8 +703,27 @@ void CharacterGeneration::finish() {
         // The canonical PC has to exist before any script hands control to a
         // stand-in, or there is nothing to hand control back to.
         party.setActualPlayer(player);
+        // TSL starts the player character's recorded alignment balanced, and
+        // records the new character's level before the first module loads, so
+        // creatures balanced there freeze it rather than following it later.
+        if (_game.isTSL()) {
+            _game.setGlobalNumber(kPlayerAlignmentGlobal, kNewCharacterGoodEvil);
+            _game.setGlobalNumber(kPlayerLevelGlobal, player->attributes().getAggregateLevel());
+            // A finished game is remembered by the configuration and told to
+            // every new game.
+            _game.tellGameCompleted();
+        }
+
+        // Starting the game first fades the menu music out.
+        _game.fadeOutMenuMusic();
 
         std::string moduleName(!_game.isTSL() ? "end_m01aa" : "001ebo");
+        // The new game's loading screen plays the module's music; TSL first
+        // stops character generation's.
+        if (_game.isTSL()) {
+            _game.stopLoadMusic();
+        }
+        _game.setLoadMusicForModule(moduleName);
         _game.loadModule(moduleName);
     }
 }
@@ -540,6 +740,10 @@ void CharacterGeneration::finishQuickForAutomation(int classSlot, std::string na
         setCharacterName(std::move(name));
     }
     _type = Type::Quick;
+    // MERGE-NOTE(next/scenefix): as startQuick, which the Quick button takes:
+    // upstream grants a quick character its class's feats there (a Soldier's
+    // Power Attack), and this shortcut never passes through it.
+    _services.game.feats.addGrantedFeats(_character.attributes, RacialType::Human, 0, kObjectTagPlayer, true);
     finish();
 }
 
@@ -552,7 +756,6 @@ void CharacterGeneration::setCharacter(Character character) {
     if (appearanceChanged) {
         reloadCharacterModel();
         _portraitSelection->updatePortraits();
-        _nameEntry->loadRandomName();
     }
 
     updateAttributes();
@@ -589,7 +792,7 @@ std::shared_ptr<ModelSceneNode> CharacterGeneration::getCharacterModel(ISceneGra
     creature->loadAppearance();
     creature->updateModelAnimation();
 
-    auto model = sceneGraph.newModel(*_services.resource.models.get("cgbody_light"), ModelUsage::GUI);
+    auto model = sceneGraph.newModel(_services.resource.models.get("cgbody_light"), ModelUsage::GUI);
     model->attach("cgbody_light", *creature->sceneNode());
 
     return model;
@@ -599,31 +802,82 @@ void CharacterGeneration::updateAttributes() {
     std::shared_ptr<CreatureClass> clazz(_services.game.classes.get(_character.attributes.getEffectiveClass()));
     _controls.LBL_CLASS->setTextMessage(clazz->name());
 
-    int vitality = _character.attributes.getPermanentMaxHitPoints(
-        _character.attributes.getAggregateHitDie());
-    _controls.LBL_VIT->setTextMessage(std::to_string(vitality));
-
-    int defense = _character.attributes.getDefense();
-    _controls.LBL_DEF->setTextMessage(std::to_string(defense));
-
-    _controls.STR_AB_LBL->setTextMessage(std::to_string(_character.attributes.strength()));
-    _controls.DEX_AB_LBL->setTextMessage(std::to_string(_character.attributes.dexterity()));
-    _controls.CON_AB_LBL->setTextMessage(std::to_string(_character.attributes.constitution()));
-    _controls.INT_AB_LBL->setTextMessage(std::to_string(_character.attributes.intelligence()));
-    _controls.WIS_AB_LBL->setTextMessage(std::to_string(_character.attributes.wisdom()));
-    _controls.CHA_AB_LBL->setTextMessage(std::to_string(_character.attributes.charisma()));
-
-    const SavingThrows &throws = clazz->getSavingThrows(1);
-
-    if (isTSL()) {
-        _controls.NEW_FORT_LBL->setTextMessage(std::to_string(throws.fortitude));
-        _controls.NEW_REFL_LBL->setTextMessage(std::to_string(throws.reflex));
-        _controls.NEW_WILL_LBL->setTextMessage(std::to_string(throws.will));
+    const CreatureAttributes &attributes = _character.attributes;
+    int vitality = 0;
+    int defense = 0;
+    int fortitude = 0;
+    int reflex = 0;
+    int will = 0;
+    if (_type == Type::LevelUp) {
+        // A level-up shows what the levelled creature's character sheet will:
+        // its own statistics with the coming level and the choices made.
+        const LevelUpPreview preview = _game.party().getLeader()->previewLevelUp(levelledAttributes(), clazz->hitdie());
+        vitality = preview.maxHitPoints;
+        defense = preview.defense;
+        fortitude = preview.fortitude;
+        reflex = preview.reflex;
+        will = preview.will;
     } else {
-        _controls.OLD_FORT_LBL->setTextMessage(std::to_string(throws.fortitude));
-        _controls.OLD_REFL_LBL->setTextMessage(std::to_string(throws.reflex));
-        _controls.OLD_WILL_LBL->setTextMessage(std::to_string(throws.will));
+        // A new character, with no effects or equipment, counts as the made
+        // character will: its class's hit die, the Constitution modifier and
+        // its vitality feats; its class defense and Dexterity modifier; and
+        // its class saves, Conditioning and ability modifiers.
+        const auto modifier = [this, &attributes](Ability ability) {
+            const int adjustment = _services.game.races.get(kNewCharacterRace).abilityAdjustments[static_cast<size_t>(ability)];
+            return getAbilityModifierFromScore(getAbilityScoreFromParts(attributes.getAbilityScore(ability), 0, adjustment));
+        };
+        const auto hasFeat = [&attributes](FeatType feat) { return attributes.hasFeat(feat); };
+        const int hitDie = attributes.classLevels().back().first->hitdie();
+        const int constitution = modifier(Ability::Constitution);
+        vitality = attributes.getLevelHistoryMaxHitPoints([hitDie](int) { return hitDie; }, constitution, hasFeat);
+        defense = kBaseDefense + attributes.getAggregateDefenseBonus(_game.isTSL()) + modifier(Ability::Dexterity);
+        const SavingThrows throws = attributes.getAggregateSavingThrows();
+        const int conditioning = conditioningSavingThrowBonus(hasFeat);
+        const auto save = [conditioning](int classSave, int abilityModifier) {
+            return getDerivedSavingThrowBonus(getBaseSavingThrowBonus(classSave, conditioning, 0), abilityModifier, 0);
+        };
+        fortitude = save(throws.fortitude, constitution);
+        reflex = save(throws.reflex, modifier(Ability::Dexterity));
+        will = save(throws.will, modifier(Ability::Wisdom));
     }
+    _controls.LBL_VIT->setTextMessage(std::to_string(vitality));
+    _controls.LBL_DEF->setTextMessage(std::to_string(defense));
+    _controls.NEW_FORT_LBL->setTextMessage(std::to_string(fortitude));
+    _controls.NEW_REFL_LBL->setTextMessage(std::to_string(reflex));
+    _controls.NEW_WILL_LBL->setTextMessage(std::to_string(will));
+
+    _controls.STR_AB_LBL->setTextMessage(std::to_string(attributes.strength()));
+    _controls.DEX_AB_LBL->setTextMessage(std::to_string(attributes.dexterity()));
+    _controls.CON_AB_LBL->setTextMessage(std::to_string(attributes.constitution()));
+    _controls.INT_AB_LBL->setTextMessage(std::to_string(attributes.intelligence()));
+    _controls.WIS_AB_LBL->setTextMessage(std::to_string(attributes.wisdom()));
+    _controls.CHA_AB_LBL->setTextMessage(std::to_string(attributes.charisma()));
+}
+
+void CharacterGeneration::showLevelUpTitle(bool levelUp) {
+    _controls.MAIN_TITLE_LBL->setTextMessage(levelUp ? _services.resource.strings.getText(kLevelUpTitleStrRef) : _creationTitle);
+    _controls.LBL_LEVEL_VAL->setVisible(levelUp);
+    // The separate level caption is KotOR's layout's (a K1 session can
+    // present the K2 layout).
+    if (!isTSL() && _controls.LBL_LEVEL) {
+        _controls.LBL_LEVEL->setVisible(levelUp);
+    }
+}
+
+CreatureAttributes CharacterGeneration::levelledAttributes() const {
+    return _character.attributes.withComingLevel();
+}
+
+std::vector<FeatType> CharacterGeneration::addLevelFeats() {
+    auto partyLeader = levelUpMember();
+    return addLevelGrantedFeats(_character.attributes, _services.game.feats, partyLeader->racialType(), partyLeader->xp(), partyLeader->tag());
+}
+
+void CharacterGeneration::addLevelPowers() {
+    auto partyLeader = levelUpMember();
+    addLevelGrantedPowers(_character.attributes, _services.game.spells, [&partyLeader](SpellType power, ClassType clazz) {
+        return partyLeader->canLearnPower(power, clazz);
+    });
 }
 
 void CharacterGeneration::goToNextStep() {

@@ -34,6 +34,19 @@ struct ExecutionContext {
 
     std::vector<Argument> args;
 
+    /**
+     * The instructions run so far by this run and by the runs it started,
+     * which share the count; a run given none counts its own.
+     */
+    std::shared_ptr<int> instructionsRun;
+
+    /**
+     * Set by a routine, every run sharing it stops after the instruction
+     * under way, to go on later from where it stopped
+     * (VirtualMachine::resume). A run given none can't stop.
+     */
+    std::shared_ptr<bool> yield;
+
     /// Find an argument variable or return nullptr.
     ///
     /// Arguments are specific to a script run. For example, LastOpenedBy

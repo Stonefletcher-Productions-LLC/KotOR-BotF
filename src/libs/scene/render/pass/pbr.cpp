@@ -18,6 +18,7 @@
 #include "reone/scene/render/pass/pbr.h"
 
 #include "reone/graphics/context.h"
+#include "reone/graphics/imagequad.h"
 #include "reone/graphics/material.h"
 #include "reone/graphics/mesh.h"
 #include "reone/graphics/meshregistry.h"
@@ -54,6 +55,7 @@ void PBRRenderPass::withMaterialAppliedToContext(const Material &material, std::
         {MaterialType::PointLightShadow, ShaderProgramId::pointLightShadows}, //
         {MaterialType::OpaqueModel, ShaderProgramId::pbrOpaqueModel},         //
         {MaterialType::TransparentModel, ShaderProgramId::oitModel},          //
+        {MaterialType::BlendedModelDepth, ShaderProgramId::blendedModelDepth}, //
         {MaterialType::Walkmesh, ShaderProgramId::pbrWalkmesh}                //
     };
     if (kMatTypeToProgramId.count(material.type) == 0) {
@@ -103,8 +105,8 @@ void PBRRenderPass::withMaterialAppliedToContext(const Material &material, std::
 int PBRRenderPass::materialFeatureMask(const Material &material) const {
     int mask = 0;
     const auto &textures = material.textures;
-    if (textures.count(TextureUnits::mainTex) > 0) {
-        const auto &mainTex = textures.at(TextureUnits::mainTex).get();
+    if (auto mainTexture = material.mainTexture()) {
+        const auto &mainTex = mainTexture->get();
         switch (mainTex.features().blending) {
         case Texture::Blending::PunchThrough:
             mask |= UniformsFeatureFlags::hashedalphatest;
@@ -121,6 +123,9 @@ int PBRRenderPass::materialFeatureMask(const Material &material) const {
         if (mainTex.features().waterAlpha != -1.0f) {
             mask |= UniformsFeatureFlags::water;
         }
+    }
+    if (textures.count(TextureUnits::mainTexArray) > 0) {
+        mask |= UniformsFeatureFlags::maintexarray;
     }
     if (textures.count(TextureUnits::lightmap) > 0) {
         mask |= UniformsFeatureFlags::lightmap;
@@ -182,10 +187,7 @@ void PBRRenderPass::drawDangly(Mesh &mesh,
             locals.modelInv = transformInv;
             applyMaterialToLocals(material, locals);
         });
-        _uniforms.setDangly([&positions](auto &dangly) {
-            auto numPositions = std::min<int>(kMaxDanglyVertices, positions.size());
-            std::memcpy(dangly.positions, &positions[0], numPositions * sizeof(glm::vec4));
-        });
+        _uniforms.setDangly(positions);
         mesh.draw(_statistic);
     });
 }
@@ -194,7 +196,7 @@ void PBRRenderPass::drawSaber(Mesh &mesh,
                               Material &material,
                               const glm::mat4 &transform,
                               const glm::mat4 &transformInv,
-                              const glm::vec4 &displacement) {
+                              const glm::mat4 &trailEnd) {
     withMaterialAppliedToContext(material, [&](auto &program) {
         _uniforms.setLocals([this, &material, &transform, &transformInv](auto &locals) {
             locals.reset();
@@ -203,7 +205,7 @@ void PBRRenderPass::drawSaber(Mesh &mesh,
             locals.modelInv = transformInv;
             applyMaterialToLocals(material, locals);
         });
-        program.setUniform("uSaberDisplacement", displacement);
+        program.setUniform("uSaberTrailEnd", trailEnd);
         mesh.draw(_statistic);
     });
 }
@@ -269,9 +271,9 @@ void PBRRenderPass::drawParticles(Texture &texture,
 }
 
 void PBRRenderPass::drawProjectedBeam(Mesh &mesh,
-                                    const glm::mat4 &transform,
-                                    const glm::mat4 &transformInv,
-                                    const glm::vec4 &color) {
+                                      const glm::mat4 &transform,
+                                      const glm::mat4 &transformInv,
+                                      const glm::vec4 &color) {
     _context.useProgram(_shaderRegistry.get(ShaderProgramId::oitProjectedBeam));
     _uniforms.setLocals([&transform, &transformInv, &color](auto &locals) {
         locals.reset();
@@ -332,15 +334,17 @@ void PBRRenderPass::applyMaterialToLocals(const Material &material,
         locals.surfaceParams.z = material.shell->y;
         locals.surfaceParams.w = material.shell->z;
     }
+    locals.illumination = material.illumination;
     locals.uvJitterAmplitude = material.uvJitterAmplitude;
     locals.uvJitterSpeed = material.uvJitterSpeed;
     locals.uvJitterTime = material.uvJitterTime;
-    if (material.textures.count(TextureUnits::mainTex) > 0) {
-        const auto &mainTex = material.textures.at(TextureUnits::mainTex).get();
+    if (auto mainTexture = material.mainTexture()) {
+        const auto &mainTex = mainTexture->get();
         if (mainTex.features().waterAlpha != -1.0f) {
             locals.waterAlpha = mainTex.features().waterAlpha;
         }
     }
+    locals.mainTexFrame = material.mainTexFrame;
     if (material.textures.count(TextureUnits::bumpMapArray) > 0) {
         const auto &bumpmap = material.textures.at(TextureUnits::bumpMapArray).get();
         locals.bumpMapFrame = material.bumpMapFrame;
@@ -364,20 +368,24 @@ void PBRRenderPass::drawImage(Texture &texture,
                               const glm::ivec2 &scale,
                               glm::vec4 color,
                               glm::mat3x4 uv,
-                              ImageAlphaMode alphaMode) {
-    _uniforms.setLocals([&position, &color, &uv, &scale](auto &locals) {
+                              ImageAlphaMode alphaMode,
+                              int frame) {
+    const glm::mat4 transform = glm::translate(glm::vec3(position.x, position.y, 0.0f)) * glm::scale(glm::vec3(scale.x, scale.y, 1.0f));
+    const char *program = alphaMode == ImageAlphaMode::Sharpen ? ShaderProgramId::mvpIcon : ShaderProgramId::mvpTexture;
+    drawImageQuad(_context, _uniforms, _shaderRegistry, _meshRegistry, _statistic, texture, transform, color, program, uv, frame);
+}
+
+void PBRRenderPass::drawQuad(const glm::ivec2 &position, const glm::ivec2 &scale, glm::vec4 color) {
+    _uniforms.setLocals([&position, &scale, &color](auto &locals) {
         locals.reset();
         locals.model = glm::translate(glm::vec3(position.x, position.y, 0.0f));
         locals.model *= glm::scale(glm::vec3(scale.x, scale.y, 1.0f));
-        locals.uv = std::move(uv);
         locals.color = std::move(color);
     });
-    const char *programId = alphaMode == ImageAlphaMode::Sharpen
-                                ? ShaderProgramId::mvpIcon
-                                : ShaderProgramId::mvpTexture;
-    _context.useProgram(_shaderRegistry.get(programId));
-    _context.bindTexture(texture, TextureUnits::mainTex);
-    _meshRegistry.get(MeshName::quad).draw(_statistic);
+    _context.useProgram(_shaderRegistry.get(ShaderProgramId::mvpColor));
+    _context.withBlendMode(BlendMode::Normal, [this]() {
+        _meshRegistry.get(MeshName::quad).draw(_statistic);
+    });
 }
 
 } // namespace scene

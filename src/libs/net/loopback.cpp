@@ -85,6 +85,18 @@ public:
 
     std::string describe() const override { return _host ? "loopback host" : "loopback client"; }
 
+    // What the peer has not taken yet stands for what a socket has not sent yet.
+    size_t pendingBytes(ConnectionId connection) const override {
+        if (connection != kLoopbackConnection) {
+            return 0;
+        }
+        size_t total = 0;
+        for (const auto &event : outbox()) {
+            total += event.data.size();
+        }
+        return total;
+    }
+
 private:
     std::shared_ptr<LoopbackLink> _link;
     bool _host;
@@ -92,6 +104,7 @@ private:
 
     std::deque<TransportEvent> &inbox() { return _host ? _link->toHost : _link->toClient; }
     std::deque<TransportEvent> &outbox() { return _host ? _link->toClient : _link->toHost; }
+    const std::deque<TransportEvent> &outbox() const { return _host ? _link->toClient : _link->toHost; }
 };
 
 } // namespace

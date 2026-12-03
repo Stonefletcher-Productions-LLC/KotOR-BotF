@@ -32,9 +32,7 @@
 #include "reone/game/action/attackobject.h"
 #include "reone/game/action/castspellatobject.h"
 #include "reone/game/action/closedoor.h"
-#include "reone/game/action/cutsceneattack.h"
 #include "reone/game/action/follow.h"
-#include "reone/game/action/interactobject.h"
 #include "reone/game/action/jumptolocation.h"
 #include "reone/game/action/jumptoobject.h"
 #include "reone/game/action/movetolocation.h"
@@ -45,6 +43,7 @@
 #include "reone/game/action/startconversation.h"
 #include "reone/game/action/usefeat.h"
 #include "reone/game/action/usetalentonobject.h"
+#include "reone/game/d20/class.h"
 #include "reone/game/d20/spell.h"
 #include "reone/game/object/item.h"
 #include "reone/game/combat.h"
@@ -59,6 +58,9 @@
 #include "reone/game/object/door.h"
 #include "reone/game/object/module.h"
 #include "reone/game/object/placeable.h"
+#include "reone/game/object/trigger.h"
+#include "reone/game/effect.h"
+#include "reone/game/stealth.h"
 #include "reone/game/party.h"
 #include "reone/game/reputes.h"
 #include "reone/system/logutil.h"
@@ -189,6 +191,11 @@ static const char *screenName(Game::Screen screen) {
         return "store";
     case Game::Screen::Upgrade:
         return "upgrade";
+    // The workbench is upstream's screen now (#449); probes know it as the upgrade screen.
+    case Game::Screen::UpgradeSelection:
+        return "upgrade";
+    case Game::Screen::LabStation:
+        return "lab_station";
     case Game::Screen::Credits:
         return "credits";
     }
@@ -256,15 +263,15 @@ static json::object actionJson(Action &action) {
     if (action.locked()) {
         result["locked"] = true;
     }
+    if (action.isScriptAction()) {
+        result["script"] = true;
+    }
 
     std::shared_ptr<Object> target;
     const Location *location = nullptr;
     switch (action.type()) {
     case ActionType::AttackObject:
         target = static_cast<AttackObjectAction &>(action).target();
-        break;
-    case ActionType::CutsceneAttack:
-        target = static_cast<CutsceneAttackAction &>(action).target();
         break;
     case ActionType::UseFeat:
         target = static_cast<UseFeatAction &>(action).target();
@@ -319,9 +326,6 @@ static json::object actionJson(Action &action) {
     case ActionType::CloseDoor:
         target = static_cast<CloseDoorAction &>(action).door();
         break;
-    case ActionType::InteractObject:
-        target = static_cast<InteractObjectAction &>(action).placeable();
-        break;
     case ActionType::OpenContainer:
         target = static_cast<OpenContainerAction &>(action).object();
         break;
@@ -344,6 +348,32 @@ static json::object actionJson(Action &action) {
         result["facing"] = location->facing();
     }
     return result;
+}
+
+static std::vector<uint32_t> visualRowsOn(const Creature &creature) {
+    std::vector<uint32_t> rows;
+    for (const auto &effect : creature.effects()) {
+        if (effect.type() == EffectType::Visual) {
+            rows.push_back(static_cast<uint32_t>(effect.integerParameter(0)));
+        }
+    }
+    for (const EffectInstance &visual : creature.shownVisuals()) {
+        rows.push_back(static_cast<uint32_t>(visual.integerParameter(0)));
+    }
+    auto &game = creature.game();
+    if (auto *coop = game.coop(); coop && coop->isClient()) {
+        for (uint32_t row : coop->clientVisualRows(creature.id())) {
+            rows.push_back(row);
+        }
+    }
+    for (uint32_t row : game.visualEffectPresenter().rowsOn(creature.id())) {
+        rows.push_back(row);
+    }
+    if (creature.isStealthed() && creature.sceneNode()) {
+        rows.push_back(static_cast<uint32_t>(stealth::kStealthFieldVisual));
+    }
+    std::sort(rows.begin(), rows.end());
+    return rows;
 }
 
 static json::object objectJson(const Object &object,
@@ -399,8 +429,30 @@ static json::object objectJson(const Object &object,
             }
         }
         result["equipped"] = std::move(equipped);
-        if (auto portrait = creature.portrait()) {
-            result["portrait"] = portrait->name();
+        // Charged items (energy shields and the like), carried and worn: slot is null in the pack.
+        json::array charges;
+        auto addCharged = [&charges](const Item &item, json::value slot) {
+            if (item.maxCharges() <= 0) {
+                return;
+            }
+            json::object entry;
+            entry["item"] = json::string(item.blueprintResRef().empty() ? item.tag() : item.blueprintResRef());
+            entry["slot"] = std::move(slot);
+            entry["charges"] = item.charges();
+            entry["max"] = item.maxCharges();
+            charges.push_back(std::move(entry));
+        };
+        for (auto &item : creature.items()) {
+            addCharged(*item, nullptr);
+        }
+        for (const auto &[slot, item] : creature.equipment()) {
+            if (item) {
+                addCharged(*item, slot);
+            }
+        }
+        result["charges"] = std::move(charges);
+        if (auto portrait = creature.portraitResRefForGoodEvil(); !portrait.empty()) {
+            result["portrait"] = portrait;
         }
         result["dead"] = creature.isDead();
         result["faction"] = static_cast<int>(creature.faction());
@@ -408,16 +460,26 @@ static json::object objectJson(const Object &object,
             result["hostile"] = reputes.getIsEnemy(*leader, creature);
         }
         result["inCombat"] = creature.isInCombat();
+        // The bar's modes: the current form (a spells.2da form row, none: absent) and the behaviour.
+        if (creature.currentForm() != CombatForm::None) {
+            result["form"] = static_cast<int>(creature.currentForm());
+        }
+        result["aiStyle"] = static_cast<int>(creature.aiStyle());
         if (creature.autoCombat()) {
             result["autoCombat"] = true; // the HUD toggle is lit (a co-op client: the host's word)
         }
         if (creature.isStealthed()) {
             result["stealth"] = true;
-            // The stealth field's shimmer (row 8002) as the presenter holds it.
-            json::array rows;
-            for (uint32_t row : creature.game().visualEffectPresenter().rowsOn(creature.id())) {
-                rows.push_back(row);
-            }
+        }
+        // The visualeffects.2da rows the creature shows, the same on a host
+        // and a co-op guest: upstream's visual effects applied and shown once
+        // (a guest's from the host's VfxApply), our presenter's rows, and the
+        // stealth field's shell (8002) while stealthed.
+        json::array rows;
+        for (uint32_t row : visualRowsOn(creature)) {
+            rows.push_back(row);
+        }
+        if (!rows.empty()) {
             result["vfx"] = std::move(rows);
         }
         // Animation advances with the simulation tick, and gameplay waits on it.
@@ -454,8 +516,18 @@ static json::object objectJson(const Object &object,
         auto &door = static_cast<const Door &>(object);
         result["open"] = door.isOpen();
         result["locked"] = door.isLocked();
-        result["keyRequired"] = door.isKeyRequired();
+        result["keyRequired"] = door.lock().isKeyRequired();
         result["usable"] = !door.isStatic();
+        // A door that leads to another module: a driver clearing doors on its way must not click it.
+        if (!door.linkedToModule().empty()) {
+            result["toModule"] = door.linkedToModule();
+        }
+        // A door mid-swing is neither open nor selectable: say so, so a route can wait on it.
+        if (door.isOpening()) {
+            result["swing"] = "opening";
+        } else if (door.isClosing()) {
+            result["swing"] = "closing";
+        }
         if (!door.conversation().empty()) {
             result["dialog"] = door.conversation();
         }
@@ -474,6 +546,15 @@ static json::object objectJson(const Object &object,
         }
         if (!placeable.conversation().empty()) {
             result["dialog"] = placeable.conversation();
+        }
+        break;
+    }
+    case ObjectType::Trigger: {
+        // A mine (a trap trigger), laid or placed: where it is and whose.
+        auto &trigger = static_cast<const Trigger &>(object);
+        if (trigger.isTrap()) {
+            result["trap"] = true;
+            result["playerMine"] = trigger.isSetByPlayerParty();
         }
         break;
     }
@@ -498,8 +579,30 @@ std::string Game::dumpObjectJson(const Object &object, bool withLocals) const {
     glm::vec3 origin(leader ? leader->position() : object.position());
     json::object result = objectJson(object, leader.get(), _services.game.reputes, leader ? &origin : nullptr);
     result["actions"] = actionsJson(object);
-    result["delayed"] = object._delayed.size();
     result["commandable"] = object.isCommandable();
+    if (object.type() == ObjectType::Creature) {
+        // The character sheet (harness): classes with their levels, feats and
+        // Force powers by 2DA row, e.g. to follow a class change.
+        auto &attributes = static_cast<const Creature &>(object).attributes();
+        json::array classes;
+        for (const auto &[clazz, level] : attributes.classLevels()) {
+            json::array entry;
+            entry.push_back(clazz ? static_cast<int>(clazz->type()) : -1);
+            entry.push_back(level);
+            classes.push_back(std::move(entry));
+        }
+        result["classes"] = std::move(classes);
+        json::array feats;
+        for (auto feat : attributes.feats()) {
+            feats.push_back(static_cast<int>(feat));
+        }
+        result["feats"] = std::move(feats);
+        json::array powers;
+        for (auto spell : attributes.spells()) {
+            powers.push_back(static_cast<int>(spell));
+        }
+        result["powers"] = std::move(powers);
+    }
     if (withLocals) {
         json::object booleans;
         for (auto &[index, value] : object.localBooleans()) {
@@ -536,11 +639,8 @@ std::string Game::dumpStateJson(float radius) const {
         fade["heldForDialog"] = _globalFade.heldForDialog();
         root["fade"] = std::move(fade);
     }
-    if (_dialogFade.opacity() > 0.0f) {
-        root["dialogFade"] = _dialogFade.opacity();
-    }
-    if (_videoEffect.row >= 0) {
-        root["videoEffect"] = _videoEffect.row;
+    if (_videoEffectType != kNoVideoEffect) {
+        root["videoEffect"] = _videoEffectType;
     }
     root["module"] = _module ? json::value(_module->name()) : json::value(nullptr);
     if (area) {
@@ -550,20 +650,20 @@ std::string Game::dumpStateJson(float radius) const {
         const auto &paths = area->pathfinder().paths;
         root["pathSlotsActive"] = std::count_if(paths.begin(), paths.end(), [](const auto &path) { return path.active; });
         root["pathSlots"] = paths.size();
-        // Map fog of war (design note p2_ui): the explored grid and the leader's cell.
-        const auto &exploration = area->mapExploration();
+        // Map fog of war (p2_ui.md): the explored grid and the leader's cell.
+        const auto &exploration = area->mapState();
         json::object map;
-        map["columns"] = exploration.columns();
-        map["rows"] = exploration.rows();
+        map["columns"] = exploration.storedColumns();
+        map["rows"] = exploration.storedRows();
         map["explored"] = exploration.exploredCount();
-        if (_coop && exploration.columns() > 0) { // co-op harness only: the golden hashes cover this dump
+        if (_coop && exploration.isLoaded()) { // co-op harness only: the golden hashes cover this dump
             // A hash of the cells, so two screens' grids compare exactly.
             uint64_t hash = 1469598103934665603ull;
             for (uint8_t b : exploration.bytes()) {
                 hash = (hash ^ b) * 1099511628211ull;
             }
             map["cellsHash"] = std::to_string(hash);
-            if (exploration.columns() * exploration.rows() <= 4096) {
+            if (exploration.storedColumns() * exploration.storedRows() <= 4096) {
                 std::string hex;
                 static const char *digits = "0123456789abcdef";
                 for (uint8_t b : exploration.bytes()) {
@@ -573,7 +673,7 @@ std::string Game::dumpStateJson(float radius) const {
                 map["cells"] = hex;
             }
         }
-        if (_coop && exploration.columns() > 0) {
+        if (_coop && exploration.isLoaded()) {
             // Where the other players' characters stand on the map, and whether that cell is explored.
             json::array players;
             if (auto coop = _coop.get()) {
@@ -581,27 +681,31 @@ std::string Game::dumpStateJson(float radius) const {
                     if (!marker.object) {
                         continue;
                     }
-                    glm::vec2 point = area->worldToMapPoint(glm::vec2(marker.object->position()));
-                    int column = std::clamp(static_cast<int>(std::floor(point.x * exploration.columns())), 0, exploration.columns() - 1);
-                    int row = std::clamp(static_cast<int>(std::floor(point.y * exploration.rows())), 0, exploration.rows() - 1);
+                    const glm::vec2 world(marker.object->position());
+                    glm::vec2 point = exploration.toCanvasPosition(world);
                     json::object entry;
                     entry["id"] = marker.object->id();
                     entry["player"] = marker.player;
-                    entry["column"] = column;
-                    entry["row"] = row;
-                    entry["explored"] = exploration.isExplored(column, row);
+                    entry["mapPoint"] = json::array {point.x, point.y};
+                    auto cell = exploration.cellOf(world);
+                    entry["column"] = cell ? cell->x : -1;
+                    entry["row"] = cell ? cell->y : -1;
+                    entry["explored"] = exploration.isExplored(world);
                     players.push_back(std::move(entry));
                 }
             }
             map["markers"] = std::move(players);
         }
         if (leader) {
-            glm::vec2 point = area->worldToMapPoint(glm::vec2(leader->position()));
+            glm::vec2 point = exploration.toCanvasPosition(glm::vec2(leader->position()));
             map["leaderMapPoint"] = json::array {point.x, point.y};
+            if (auto cell = exploration.cellOf(glm::vec2(leader->position()))) {
+                map["leaderCell"] = json::array {cell->x, cell->y};
+            }
         }
         root["map"] = std::move(map);
         if (area->maxStealthXP() > 0 || area->isStealthXPEnabled()) {
-            // Stealth XP (design note stealth): the pool and who has cost it.
+            // Stealth XP (eval/spec/stealth.md): the pool and who has cost it.
             json::object stealthXP;
             stealthXP["enabled"] = area->isStealthXPEnabled();
             stealthXP["current"] = area->currentStealthXP();
@@ -627,7 +731,6 @@ std::string Game::dumpStateJson(float radius) const {
         json::object entry = objectJson(*member.creature, leader.get(), reputes, nullptr);
         entry["npc"] = member.npc;
         entry["actions"] = actionsJson(*member.creature);
-        entry["delayed"] = member.creature->_delayed.size();
         entry["commandable"] = member.creature->isCommandable();
         party.push_back(std::move(entry));
     }
@@ -757,41 +860,68 @@ std::string Game::dumpStateJson(float radius) const {
 
     root["selected"] = area ? idOrNull(area->selectedObject()) : json::value(nullptr);
 
-    json::array rounds;
-    for (auto &round : _combat.rounds()) {
-        if (!round) {
+    // MERGE-NOTE: upstream's combat keeps its rounds private; the dump shows
+    // the round count and, per engaged party member, whether it owns a round
+    // and the kind of its round action under way (SavedScheduledAction type).
+    // Delayed commands now live in the module's timed events (no "delayed").
+    json::object combat;
+    combat["rounds"] = _combat.roundCount();
+    json::array engaged;
+    for (const auto &member : _party.members()) {
+        if (!member.creature || !_combat.isEngaged(*member.creature)) {
             continue;
         }
         json::object entry;
-        static const char *kStates[] {"pending", "first_action", "second_action", "finished"};
-        // The round's state and time are its first creature's; each action
-        // carries its own creature's.
-        const auto &owner = round->actions.front();
-        int state = static_cast<int>(owner.state);
-        entry["state"] = state >= 0 && state < 4 ? kStates[state] : "unknown";
-        entry["time"] = owner.time;
-        entry["duel"] = round->duel;
-        json::array actions;
-        for (auto &roundAction : round->actions) {
-            json::object item;
-            auto attacker = roundAction.attacker.resolve();
-            auto target = roundAction.target.resolve();
-            item["attacker"] = attacker ? json::value(attacker->id()) : json::value(nullptr);
-            item["target"] = idOrNull(target);
-            int sideState = static_cast<int>(roundAction.state);
-            item["state"] = sideState >= 0 && sideState < 4 ? kStates[sideState] : "unknown";
-            item["time"] = roundAction.time;
-            item["abandoned"] = roundAction.abandoned;
-            if (roundAction.action) {
-                auto name = actionTypeName(roundAction.action->type());
-                item["type"] = name.empty() ? json::string("unknown") : json::string(name);
-            }
-            actions.push_back(std::move(item));
+        entry["id"] = member.creature->id();
+        entry["ownsRound"] = _combat.ownsRound(*member.creature);
+        if (auto current = _combat.currentRoundAction(*member.creature)) {
+            entry["roundAction"] = current->type;
         }
-        entry["actions"] = std::move(actions);
-        rounds.push_back(std::move(entry));
+        engaged.push_back(std::move(entry));
     }
-    root["combat"] = std::move(rounds);
+    combat["party"] = std::move(engaged);
+    root["combat"] = std::move(combat);
+
+    // Area music as upstream's player has it (no audio device needed): the
+    // area's battle music request, what the player has on, the track that is
+    // sounding (empty between tracks) and the stingers that ended battle music.
+    json::object music;
+    music["areaBattle"] = area ? area->ambientAudio().battleMusicPlaying : false;
+    music["battle"] = _areaMusic.battleOn();
+    music["track"] = _areaMusic.playingResRef();
+    music["stingers"] = _areaMusic.stingersPlayed();
+    music["lastStinger"] = _areaMusic.lastStinger();
+    if (area) {
+        // The area's tracks (a co-op guest takes the host's: kWorldAreaMusic).
+        const auto &audio = area->ambientAudio();
+        music["day"] = audio.musicDay;
+        music["night"] = audio.musicNight;
+        music["battleTrack"] = audio.musicBattle;
+        music["playing"] = audio.musicPlaying;
+        music["ambientDay"] = audio.ambientSoundDay;
+        music["ambientVolume"] = audio.ambientSoundDayVolume;
+        music["ambientPlaying"] = audio.ambientSoundPlaying;
+    }
+    music["roomAmbientScale"] = _areaMusic.roomAmbientScale();
+    root["music"] = std::move(music);
+    // The hostile that held a downed member's recovery back at the last scan (it sees a party member), or null.
+    root["recoveryHeldBy"] = _recoveryHeldBy == script::kObjectInvalid ? json::value(nullptr) : json::value(_recoveryHeldBy);
+    if (_coop) {
+        // The traps and mines the host's party sees, which every guest draws.
+        json::array traps;
+        for (const auto &marker : _coop->visibleTraps()) {
+            json::object trap;
+            trap["id"] = marker.id;
+            trap["type"] = marker.trapType;
+            trap["x"] = marker.position.x;
+            trap["y"] = marker.position.y;
+            traps.push_back(std::move(trap));
+        }
+        root["coopTraps"] = std::move(traps);
+        if (_coop->isClient()) {
+            root["coopTrapModels"] = _coop->clientTrapModelsDrawn();
+        }
+    }
 
     // Draw counts diverge at the first roll that differs between two runs,
     // usually well before any position or hit point does.

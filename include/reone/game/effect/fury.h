@@ -23,14 +23,14 @@ namespace reone {
 
 namespace game {
 
-class FuryEffect : public Effect {
+class FuryEffect : public CopyableEffect<FuryEffect> {
 public:
     FuryEffect() :
-        Effect(EffectType::Fury) {
+        CopyableEffect(EffectType::Fury) {
     }
 
-    bool onApply(Object &object, const EffectInstance &instance) override;
-    void onRemove(Object &object, const EffectInstance &instance) override;
+    EffectApplicationResult onApply(Object &object, EffectInstance &) override;
+    void onRemove(Object &object, const EffectInstance &) override;
 };
 
 } // namespace game

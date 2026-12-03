@@ -22,7 +22,7 @@ namespace reone {
 namespace graphics {
 
 /**
- * Per-planet colour grading (design note graphics_preset, Tier 3). A grade
+ * Per-planet colour grading (eval/spec/graphics_preset.md, Tier 3). A grade
  * is a few parameters; the renderer bakes it into a 32x32x32 LUT (a
  * 1024x32 strip of blue slices) and samples that. Grades lean neutral: each
  * is blended in at `strength`. No LUT images ship; they are made here.

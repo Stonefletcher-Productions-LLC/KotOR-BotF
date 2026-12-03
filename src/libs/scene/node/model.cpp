@@ -21,6 +21,7 @@
 #include <cmath>
 #include <iterator>
 
+#include <glm/gtx/intersect.hpp>
 #include <glm/gtx/quaternion.hpp>
 
 #include "reone/system/renderdiag.h"
@@ -74,16 +75,9 @@ static const std::vector<ControllerType> kAnimatedEmitterFloatControllers {
 static const std::vector<ControllerType> kAnimatedEmitterVectorControllers {
     ControllerTypes::colorStart, ControllerTypes::colorMid, ControllerTypes::colorEnd};
 
-static constexpr float kTransitionLength = 0.25f;
-
 // The length of a channel: that of its lip animation, if any.
 static float channelLength(const ModelSceneNode::AnimationChannel &channel) {
     return channel.lipAnim ? channel.lipAnim->length() : channel.anim->length();
-}
-
-// How long a channel has played, whichever way it runs.
-static float playedTime(const ModelSceneNode::AnimationChannel &channel) {
-    return channel.properties.speed < 0.0f ? channelLength(channel) - channel.time : channel.time;
 }
 
 // The transform a factor of the way from one transform to another.
@@ -141,7 +135,7 @@ void ModelSceneNode::buildNodeTree(ModelNode &node, SceneNode &parent) {
         if (!reference->modelName.empty()) {
             auto model = _resourceSvc.models.get(reference->modelName);
             if (model) {
-                auto refModelNode = _sceneGraph.newModel(*model, _usage);
+                auto refModelNode = _sceneGraph.newModel(model, _usage);
                 refModelNode->init();
                 attach(node.name(), *refModelNode);
             }
@@ -153,7 +147,7 @@ void ModelSceneNode::buildNodeTree(ModelNode &node, SceneNode &parent) {
 }
 
 void ModelSceneNode::update(float dt) {
-    // Optimization: skip invisible models
+    // A model outside the scene is not animated.
     if (!_enabled) {
         return;
     }
@@ -298,6 +292,17 @@ const ModelSceneNode &ModelSceneNode::lightingRoot() const {
     return *root;
 }
 
+void ModelSceneNode::detach(SceneNode &node) {
+    for (auto it = _attachments.begin(); it != _attachments.end(); ++it) {
+        if (it->second == &node) {
+            _nodeByName.at(it->first)->removeChild(node);
+            _attachments.erase(it);
+            computeAABB();
+            return;
+        }
+    }
+}
+
 ModelNodeSceneNode *ModelSceneNode::getNodeByNumber(uint16_t number) {
     auto it = _nodeByNumber.find(number);
     return it != _nodeByNumber.end() ? it->second : nullptr;
@@ -306,6 +311,82 @@ ModelNodeSceneNode *ModelSceneNode::getNodeByNumber(uint16_t number) {
 ModelNodeSceneNode *ModelSceneNode::getNodeByName(const std::string &name) {
     auto it = _nodeByName.find(name);
     return it != _nodeByName.end() ? it->second : nullptr;
+}
+
+std::optional<float> ModelSceneNode::intersectSegment(const glm::vec3 &from, const glm::vec3 &to, bool opaqueOnly) const {
+    std::optional<float> nearest;
+    for (const auto &[number, node] : _nodeByNumber) {
+        if (node->type() != SceneNodeType::Mesh) {
+            continue;
+        }
+        auto mesh = node->modelNode().mesh();
+        if (!mesh || !mesh->mesh || mesh->skin || mesh->saber) {
+            continue;
+        }
+        if (opaqueOnly && (!mesh->render || node->modelNode().isAABBMesh() || static_cast<const MeshSceneNode *>(node)->isTransparent())) {
+            continue;
+        }
+        const glm::vec3 localFrom {node->absoluteTransformInverse() * glm::vec4(from, 1.0f)};
+        const glm::vec3 localTo {node->absoluteTransformInverse() * glm::vec4(to, 1.0f)};
+        const float length = glm::length(localTo - localFrom);
+        if (length == 0.0f) {
+            continue;
+        }
+        const glm::vec3 dir {(localTo - localFrom) / length};
+        float boxDistance = 0.0f;
+        if (!mesh->mesh->aabb().raycast(localFrom, 1.0f / dir, length, boxDistance)) {
+            continue;
+        }
+        const auto &vertices = mesh->mesh->vertices();
+        for (const auto &face : mesh->mesh->faces()) {
+            glm::vec2 barycentric {0.0f};
+            float distance = 0.0f;
+            if (glm::intersectRayTriangle(localFrom, dir,
+                                          vertices[face.vertices[0]].position,
+                                          vertices[face.vertices[1]].position,
+                                          vertices[face.vertices[2]].position,
+                                          barycentric, distance) &&
+                distance >= 0.0f && distance <= length && (!nearest || distance / length < *nearest)) {
+                nearest = distance / length;
+            }
+        }
+    }
+    return nearest;
+}
+
+std::optional<float> ModelSceneNode::intersectAttachments(const glm::vec3 &from, const glm::vec3 &to, const std::string &skipped) const {
+    std::optional<float> nearest;
+    for (const auto &[name, attachment] : _attachments) {
+        auto *model = dynamic_cast<const ModelSceneNode *>(attachment);
+        if (!model || !model->isEnabled() || name == skipped || !model->takesSceneHits()) {
+            continue;
+        }
+        for (auto share : {model->intersectSegment(from, to), model->intersectAttachments(from, to)}) {
+            if (share && (!nearest || *share < *nearest)) {
+                nearest = share;
+            }
+        }
+    }
+    return nearest;
+}
+
+bool ModelSceneNode::takesSceneHits() const {
+    // A model faded this far or further is passed through.
+    static constexpr float kMostFadedHit = 0.25f;
+    static constexpr int kNoSceneHits = graphics::MdlClassification::effect | graphics::MdlClassification::tile |
+                                        graphics::MdlClassification::sceneHitExcluded;
+    return (_model->classification() & kNoSceneHits) == 0 &&
+           (_model->subclassification() & graphics::MdlSubclassification::inEveryRoom) == 0 &&
+           _fadeAlpha > kMostFadedHit;
+}
+
+void ModelSceneNode::setFadeAlpha(float alpha) {
+    _fadeAlpha = alpha;
+    for (auto &[name, attachment] : _attachments) {
+        if (attachment->type() == SceneNodeType::Model) {
+            static_cast<ModelSceneNode *>(attachment)->setFadeAlpha(alpha);
+        }
+    }
 }
 
 SceneNode *ModelSceneNode::getAttachment(const std::string &parentName) {
@@ -317,7 +398,7 @@ SceneNode *ModelSceneNode::getAttachment(const std::string &parentName) {
     return it != _attachments.end() ? it->second : nullptr;
 }
 
-void ModelSceneNode::setMainTexture(Texture *texture) {
+void ModelSceneNode::setMainTexture(std::shared_ptr<Texture> texture) {
     for (auto &child : _children) {
         if (child->type() == SceneNodeType::Dummy || child->type() == SceneNodeType::Mesh) {
             static_cast<ModelNodeSceneNode *>(child)->setMainTexture(texture);
@@ -325,24 +406,34 @@ void ModelSceneNode::setMainTexture(Texture *texture) {
     }
 }
 
-void ModelSceneNode::setEnvironmentMap(Texture *texture) {
+void ModelSceneNode::setEnvironmentMap(std::shared_ptr<Texture> texture) {
     for (auto &child : _children) {
         if (child->type() == SceneNodeType::Dummy || child->type() == SceneNodeType::Mesh) {
             static_cast<ModelNodeSceneNode *>(child)->setEnvironmentMap(texture);
         }
     }
 }
-static bool animationIntersectsModel(
-    const Animation &anim,
-    const std::shared_ptr<ModelNode> &node) {
-    if (!node) {
-        return false;
+
+// An animation's nodes pair with a model's by node number, walking down from
+// the roots, which always pair: a model node takes the track of the animation
+// node with its number among the children of the animation node its parent
+// took. Models record the numbers of the nodes they share with their
+// supermodel, so a node the model adds, even under a supermodel node's name,
+// is never animated by the supermodel's animations.
+static const ModelNode *findPairedAnimationNode(const ModelNode &animParent, const ModelNode &modelNode) {
+    for (auto &child : animParent.children()) {
+        if (child->number() == modelNode.number()) {
+            return child.get();
+        }
     }
-    if (anim.getNodeByName(node->name())) {
-        return true;
-    }
-    return std::any_of(node->children().begin(), node->children().end(), [&](const auto &child) {
-        return animationIntersectsModel(anim, child);
+    return nullptr;
+}
+
+// Whether an animation reaches any node of a model below its root.
+static bool animationReachesModel(const Animation &anim, const ModelNode &modelRoot) {
+    const auto &animRoot = anim.rootNode();
+    return animRoot && std::any_of(modelRoot.children().begin(), modelRoot.children().end(), [&](const auto &child) {
+        return findPairedAnimationNode(*animRoot, *child) != nullptr;
     });
 }
 
@@ -354,10 +445,11 @@ static bool shouldReuseExternalAnimationForAttachment(
         return false;
     }
     // Upstream drives ordinary body animations into every composite creature
-    // attachment. External stunt clips are different: only matching authored
-    // tracks may replace an attachment's local animation or overlay channels.
-    return !(properties.flags & AnimationFlags::retargetRoot) ||
-           animationIntersectsModel(anim, attachedModel.model().rootNode());
+    // attachment. External stunt clips are different: only a clip that
+    // reaches the attachment may replace its local animation or overlay
+    // channels.
+    return !(properties.flags & AnimationFlags::external) ||
+           animationReachesModel(anim, *attachedModel.model().rootNode());
 }
 
 void ModelSceneNode::playAnimation(const std::string &name, std::shared_ptr<LipAnimation> lipAnim, AnimationProperties properties) {
@@ -374,8 +466,10 @@ void ModelSceneNode::playAnimation(const std::string &name, std::shared_ptr<LipA
 }
 
 void ModelSceneNode::playAnimation(Animation &anim, std::shared_ptr<LipAnimation> lipAnim, AnimationProperties properties) {
+    // An animation of this model's chain plays at the chain's scale for it; a
+    // caller playing an animation of another model gives that model's scale.
     if (properties.scale == 0.0f) {
-        properties.scale = _model->animationScale();
+        properties.scale = _model->animationScaleFor(anim);
     }
 
     if (properties.flags & AnimationFlags::layer) {
@@ -400,26 +494,28 @@ void ModelSceneNode::playAnimation(Animation &anim, std::shared_ptr<LipAnimation
                     anim, attachedModel, properties)) {
                 // External stunt models include facial tracks for the live
                 // appearance head, but that head has no local stunt clip.
-                // Reuse the proxy animation where node names intersect;
-                // do not map its placement root onto the attachment.
-                auto attachedProperties = properties;
-                attachedProperties.flags &= ~AnimationFlags::retargetRoot;
-                attachedModel.playAnimation(
-                    anim, lipAnim, std::move(attachedProperties));
+                // Reuse the proxy animation where its nodes pair with the
+                // head's. The head animates from its neck down, so the
+                // clip's placement root does not move it.
+                attachedModel.playAnimation(anim, lipAnim, properties);
                 continue;
             }
             // Attachments have their own animation sets. Resolve by name so
             // an unrelated body animation cannot replace a weapon's local
-            // state animation (for example, a lightsaber's "off" pose).
-            attachedModel.playAnimation(anim.name(), lipAnim, properties);
+            // state animation (for example, a lightsaber's "off" pose). The
+            // attachment's own animation plays at its own chain's scale.
+            auto attachedProperties = properties;
+            attachedProperties.scale = 0.0f;
+            attachedModel.playAnimation(anim.name(), lipAnim, std::move(attachedProperties));
         }
     }
 }
 
-// A layer goes on top of the other layers and removes nothing (upstream
-// #356). A layer already running the same animation is moved on top and goes
-// on from where it is; one that has finished and is blending out starts over
-// and blends back in from its current weight.
+// A layer goes on top of the other layers and removes nothing. A layer already
+// running the same animation is moved on top and goes on from where it is; one
+// that has finished and is blending out blends back in from its current
+// weight, a loop asked for again going on from where it is and anything else
+// starting over.
 void ModelSceneNode::playLayer(Animation &anim, std::shared_ptr<LipAnimation> lipAnim, AnimationProperties properties) {
     const size_t layers = layerCount();
     for (size_t i = 0; i < layers; ++i) {
@@ -429,8 +525,10 @@ void ModelSceneNode::playLayer(Animation &anim, std::shared_ptr<LipAnimation> li
         AnimationChannel running = std::move(_animChannels[i]);
         _animChannels.erase(_animChannels.begin() + static_cast<std::ptrdiff_t>(i));
         if (running.finished) {
-            running.time = 0.0f;
-            running.stateByNodeNumber.clear();
+            if (!(running.properties.flags & AnimationFlags::loop) || !(properties.flags & AnimationFlags::loop)) {
+                running.time = 0.0f;
+                running.stateByNodeNumber.clear();
+            }
             running.finished = false;
         }
         running.lipAnim = std::move(lipAnim);
@@ -464,21 +562,18 @@ void ModelSceneNode::playBase(Animation &anim, std::shared_ptr<LipAnimation> lip
         break;
 
     case AnimationBlendMode::Blend: {
-        // In Blend mode, if there is an animation on top, initiate
-        // transition between old and new animations
+        // The new animation plays from its start time and blends in over its
+        // transition time from the last pose of the one it replaces.
         bool transition = false;
         if (!_animChannels.empty()) {
             _animChannels[0].freeze = true;
             _animChannels[0].transition = false;
             transition = true;
         }
-        // Add animation on top
         _animChannels.push_front(AnimationChannel(anim, lipAnim, properties));
         if (transition) {
-            AnimationChannel &channel = _animChannels[0];
-            channel.transition = true;
-            float start = glm::max(0.0f, channel.anim->transitionTime() - kTransitionLength);
-            channel.time = channel.properties.speed < 0.0f ? channelLength(channel) - start : start;
+            _animChannels[0].transition = true;
+            _animChannels[0].weight = 0.0f;
         }
         while (_animChannels.size() > 2ll) {
             _animChannels.pop_back();
@@ -672,6 +767,9 @@ void ModelSceneNode::updateAnimations(float dt) {
             interp::snapBelow(*this);
         }
         applyAnimationStates(*_model->rootNode(), layerCount());
+        // The look-at reads the head's absolute transform, so the pose must
+        // be in place first.
+        computeAbsoluteTransforms();
         applyLookAt(dt);
     }
     _culledLastTick = _culled;
@@ -715,17 +813,19 @@ void ModelSceneNode::endLookAt() {
 }
 
 // The bone's rotation becomes a yaw toward the point, then a pitch toward it,
-// each held within its arc; every frame the bone closes dt / 0.25 of the gap.
+// each held within its arc. The bone closes the gap over a quarter-second
+// time constant, so it turns at the same pace at any frame rate.
 void ModelSceneNode::applyLookAt(float dt) {
     if (!_lookAt) {
         return;
     }
-    auto it = _nodeByName.find(_lookAt->bone);
-    if (it == _nodeByName.end()) {
+    // A model without the bone ends the look.
+    auto node = _nodeByName.find(_lookAt->bone);
+    if (node == _nodeByName.end()) {
         _lookAt.reset();
         return;
     }
-    auto &bone = *it->second;
+    auto &bone = *node->second;
     auto &look = *_lookAt;
     const glm::vec3 translation {bone.localTransform()[3]};
     if (look.returning) {
@@ -759,7 +859,7 @@ void ModelSceneNode::applyLookAt(float dt) {
     const glm::quat target =
         glm::angleAxis(glm::radians(clampedYaw), glm::vec3(0.0f, 0.0f, 1.0f)) *
         glm::angleAxis(glm::radians(clampedPitch), glm::vec3(1.0f, 0.0f, 0.0f));
-    look.rotation = glm::slerp(look.rotation, target, std::min(1.0f, dt / kLookAtBlendTime));
+    look.rotation = glm::slerp(look.rotation, target, 1.0f - std::exp(-dt / kLookAtBlendTime));
     bone.setLocalTransform(glm::translate(translation) * glm::mat4_cast(look.rotation));
 }
 
@@ -770,51 +870,56 @@ void ModelSceneNode::updateAnimationChannel(AnimationChannel &channel, float dt)
     float length = channelLength(channel);
     bool backwards = channel.properties.speed < 0.0f;
 
-    // Advance time; a channel played backwards runs from its end to its start
+    // Advance time; a channel played backwards runs from its end to its start.
+    // A loop that runs past an end carries the time it ran over into its next
+    // round, up to a whole round.
     float oldTime = channel.time;
-    channel.time = glm::clamp(channel.time + channel.properties.speed * dt, 0.0f, length);
+    const bool loop = channel.properties.flags & AnimationFlags::loop;
+    float time = channel.time + channel.properties.speed * dt;
+    const bool wrapped = loop && (backwards ? time < 0.0f : time > length);
+    if (wrapped) {
+        time = backwards ? glm::max(0.0f, time + length) : glm::min(length, time - length);
+    }
+    channel.time = glm::clamp(time, 0.0f, length);
 
-    // Clear transition flag if past transition time
-    if (channel.transition && playedTime(channel) >= channel.anim->transitionTime()) {
-        channel.transition = false;
+    // A channel blending in reaches full weight over its transition time.
+    if (channel.transition) {
+        float transitionTime = channel.anim->transitionTime();
+        channel.weight = transitionTime > 0.0f ? glm::min(1.0f, channel.weight + dt / transitionTime) : 1.0f;
+        channel.transition = channel.weight < 1.0f;
     }
 
-    // Signal events between previous and current time. An event keyed at
-    // the very start (the effect models' "detonate" at 0) fires as the
-    // channel first moves off 0, and again each time a loop comes round.
-    if (backwards) {
-        for (auto &event : channel.anim->events()) {
-            if (event.time < oldTime && event.time >= channel.time) {
-                signalEvent(event.name);
-            }
-        }
-    } else {
-        bool fromStart = oldTime == 0.0f && channel.time > oldTime;
-        for (auto &event : channel.anim->events()) {
-            bool after = event.time > oldTime || (fromStart && event.time == 0.0f);
-            if (after && event.time <= channel.time) {
-                signalEvent(event.name);
-            }
-        }
-    }
-
-    // Compute animation states only when this model is not culled
-    if (!_culled) {
-        float transitionTime = backwards ? length - channel.anim->transitionTime() : channel.anim->transitionTime();
-        float time = channel.transition ? transitionTime : channel.time;
-        channel.stateByNodeNumber.clear();
-        computeAnimationStates(channel, time, *_model->rootNode());
-    }
-
-    bool lastFrame = channel.time == (backwards ? 0.0f : length);
-    if (lastFrame) {
-        bool loop = channel.properties.flags & AnimationFlags::loop;
-        if (loop) {
-            channel.time = backwards ? length : 0.0f;
-            rearmSingleEmitters(channel.anim->root());
+    // Signal events between previous and current time, round the end of a
+    // loop that wrapped. An event keyed at the very start (the effect models'
+    // "detonate" at 0) fires as the channel first moves off 0 (ours).
+    const bool fromStart = !backwards && oldTime == 0.0f && channel.time > oldTime;
+    for (auto &event : channel.anim->events()) {
+        bool passed;
+        if (wrapped) {
+            passed = backwards ? (event.time < oldTime || event.time >= channel.time)
+                               : (event.time > oldTime || event.time <= channel.time);
         } else {
-            channel.finished = true;
+            passed = backwards ? (event.time < oldTime && event.time >= channel.time)
+                               : ((event.time > oldTime || (fromStart && event.time == 0.0f)) && event.time <= channel.time);
         }
+        if (passed) {
+            signalEvent(event.name);
+        }
+    }
+
+    // Compute animation states only when this model is not culled. An
+    // animation without nodes animates none.
+    if (!_culled) {
+        channel.stateByNodeNumber.clear();
+        if (const auto &animRoot = channel.anim->rootNode()) {
+            computeAnimationStates(channel, channel.time, *_model->rootNode(), *animRoot);
+        }
+    }
+
+    if (wrapped) {
+        rearmSingleEmitters(channel.anim->root());
+    } else if (!loop && channel.time == (backwards ? 0.0f : length)) {
+        channel.finished = true;
     }
 
     // A layer blends in over its transition time and, once finished, blends
@@ -855,14 +960,13 @@ void ModelSceneNode::rearmSingleEmitters(const std::string &animationRoot) {
     }
 }
 
-void ModelSceneNode::computeAnimationStates(AnimationChannel &channel, float time, const ModelNode &modelNode) {
-    std::shared_ptr<ModelNode> animNode(channel.anim->getNodeByName(modelNode.name()));
-    if (!animNode && !modelNode.parent() && (channel.properties.flags & AnimationFlags::retargetRoot)) {
-        // External stunt animations are authored on proxy models. Retarget
-        // their root placement track to the live creature model's root.
-        animNode = channel.anim->rootNode();
-    }
-    if (animNode && modelNode.isAnimated() && doesNodeHaveAncestor(modelNode, channel.anim->root())) {
+// An animation moves the model nodes its node tree pairs with, from the
+// model's animation root down (ModelNode::isAnimated). The root the
+// animation names limited its node tree to that node's branch when it was
+// made, so it limits nothing here: a root the model lacks leaves the
+// animation whole.
+void ModelSceneNode::computeAnimationStates(AnimationChannel &channel, float time, const ModelNode &modelNode, const ModelNode &animNode) {
+    if (modelNode.isAnimated()) {
         AnimationState state;
         state.flags = 0;
 
@@ -874,32 +978,34 @@ void ModelSceneNode::computeAnimationStates(AnimationChannel &channel, float tim
             uint8_t leftShape, rightShape;
             float factor;
             if (channel.lipAnim->getKeyframes(time, leftShape, rightShape, factor)) {
+                // Lip shape n is the talk animation's pose at n + 1 of its
+                // sixteenths: the last shape is its last frame.
                 float oneOverNumShapes = 1.0f / static_cast<float>(kNumLipShapes);
-                float leftShapeTime = leftShape * oneOverNumShapes * channel.anim->length();
-                float rightShapeTime = rightShape * oneOverNumShapes * channel.anim->length();
+                float leftShapeTime = (leftShape + 1) * oneOverNumShapes * channel.anim->length();
+                float rightShapeTime = (rightShape + 1) * oneOverNumShapes * channel.anim->length();
                 glm::vec3 leftShapePos, rightShapePos;
                 glm::quat leftShapeRot, rightShapeRot;
-                if (animNode->positionAtTime(leftShapeTime, leftShapePos) &&
-                    animNode->positionAtTime(rightShapeTime, rightShapePos)) {
+                if (animNode.positionAtTime(leftShapeTime, leftShapePos) &&
+                    animNode.positionAtTime(rightShapeTime, rightShapePos)) {
                     position += channel.properties.scale * glm::mix(leftShapePos, rightShapePos, factor);
                     state.flags |= AnimationStateFlags::transform;
                 }
-                if (animNode->orientationAtTime(leftShapeTime, leftShapeRot) &&
-                    animNode->orientationAtTime(rightShapeTime, rightShapeRot)) {
+                if (animNode.orientationAtTime(leftShapeTime, leftShapeRot) &&
+                    animNode.orientationAtTime(rightShapeTime, rightShapeRot)) {
                     orientation = glm::slerp(leftShapeRot, rightShapeRot, factor);
                     state.flags |= AnimationStateFlags::transform;
                 }
             }
         } else {
             glm::vec3 animPosition;
-            if (animNode->positionAtTime(time, animPosition)) {
+            if (animNode.positionAtTime(time, animPosition)) {
                 position += channel.properties.scale * animPosition;
                 state.flags |= AnimationStateFlags::transform;
             }
-            if (animNode->orientationAtTime(time, orientation)) {
+            if (animNode.orientationAtTime(time, orientation)) {
                 state.flags |= AnimationStateFlags::transform;
             }
-            if (animNode->scaleAtTime(time, scale)) {
+            if (animNode.scaleAtTime(time, scale)) {
                 state.flags |= AnimationStateFlags::transform;
             }
         }
@@ -913,32 +1019,32 @@ void ModelSceneNode::computeAnimationStates(AnimationChannel &channel, float tim
         // displacement; 132: mesh alpha, emitter p2p_bezier3), so values are
         // taken by the kind of the node they animate.
         if (modelNode.isMesh()) {
-            if (animNode->floatValueAtTime(ControllerTypes::alpha, time, state.alpha)) {
+            if (animNode.floatValueAtTime(ControllerTypes::alpha, time, state.alpha)) {
                 state.flags |= AnimationStateFlags::alpha;
             }
-            if (animNode->vectorValueAtTime(ControllerTypes::selfIllumColor, time, state.selfIllumColor)) {
+            if (animNode.vectorValueAtTime(ControllerTypes::selfIllumColor, time, state.selfIllumColor)) {
                 state.flags |= AnimationStateFlags::selfIllumColor;
             }
         } else if (modelNode.isLight()) {
-            if (animNode->vectorValueAtTime(ControllerTypes::color, time, state.color)) {
+            if (animNode.vectorValueAtTime(ControllerTypes::color, time, state.color)) {
                 state.flags |= AnimationStateFlags::color;
             }
             for (ControllerType type : kAnimatedLightControllers) {
                 float value;
-                if (animNode->floatValueAtTime(type, time, value)) {
+                if (animNode.floatValueAtTime(type, time, value)) {
                     state.floats.emplace_back(static_cast<uint16_t>(type), value);
                 }
             }
         } else if (modelNode.isEmitter()) {
             for (ControllerType type : kAnimatedEmitterFloatControllers) {
                 float value;
-                if (animNode->floatValueAtTime(type, time, value)) {
+                if (animNode.floatValueAtTime(type, time, value)) {
                     state.floats.emplace_back(static_cast<uint16_t>(type), value);
                 }
             }
             for (ControllerType type : kAnimatedEmitterVectorControllers) {
                 glm::vec3 value;
-                if (animNode->vectorValueAtTime(type, time, value)) {
+                if (animNode.vectorValueAtTime(type, time, value)) {
                     state.vectors.emplace_back(static_cast<uint16_t>(type), value);
                 }
             }
@@ -950,7 +1056,9 @@ void ModelSceneNode::computeAnimationStates(AnimationChannel &channel, float tim
     }
 
     for (auto &child : modelNode.children()) {
-        computeAnimationStates(channel, time, *child);
+        if (const ModelNode *animChild = findPairedAnimationNode(animNode, *child)) {
+            computeAnimationStates(channel, time, *child, *animChild);
+        }
     }
 }
 
@@ -980,10 +1088,12 @@ void ModelSceneNode::applyAnimationStates(const ModelNode &modelNode, size_t lay
                 if (state2Iter != channel2.stateByNodeNumber.end()) {
                     state2 = state2Iter->second;
                 }
+                // A channel blending in pulls each node it animates from where
+                // the node is toward its own pose by its weight, so the node
+                // closes most of the way well before the weight is full.
                 if (state1.flags & AnimationStateFlags::transform && state2.flags & AnimationStateFlags::transform) {
-                    float factor = glm::min(1.0f, playedTime(channel1) / channel1.anim->transitionTime());
                     combined.flags |= AnimationStateFlags::transform;
-                    combined.transform = blendTransforms(state2.transform, state1.transform, factor);
+                    combined.transform = blendTransforms(sceneNode->localTransform(), state1.transform, channel1.weight);
                 } else if (state1.flags & AnimationStateFlags::transform) {
                     combined.flags |= AnimationStateFlags::transform;
                     combined.transform = state1.transform;
@@ -1049,6 +1159,26 @@ void ModelSceneNode::applyAnimationStates(const ModelNode &modelNode, size_t lay
             break;
         }
 
+        // The model's root is placed by the newest base clip, or in an overlay
+        // by any base clip, that moves it, as a clip of another model placed
+        // on it does (see computeAnimationStates); otherwise it stands at rest,
+        // not where the last such clip left it.
+        if (!modelNode.parent()) {
+            bool moved = false;
+            for (size_t i = layers; i < _animChannels.size() && !moved; ++i) {
+                if (i > layers && _animBlendMode != AnimationBlendMode::Overlay) {
+                    break;
+                }
+                const auto &states = _animChannels[i].stateByNodeNumber;
+                auto state = states.find(modelNode.number());
+                moved = state != states.end() && (state->second.flags & AnimationStateFlags::transform);
+            }
+            if (!moved) {
+                combined.flags |= AnimationStateFlags::transform;
+                combined.transform = glm::translate(modelNode.restPosition()) * glm::mat4_cast(modelNode.restOrientation());
+            }
+        }
+
         // Layers go over the base from the oldest to the newest. Each pulls
         // the transform of every node it animates toward its own by its
         // weight, from what lies beneath or, where nothing beneath animates
@@ -1086,7 +1216,7 @@ void ModelSceneNode::applyAnimationStates(const ModelNode &modelNode, size_t lay
         }
 
         if (combined.flags & AnimationStateFlags::transform) {
-            sceneNode->setLocalTransform(combined.transform);
+            sceneNode->setLocalTransformDeferred(combined.transform);
         }
         if ((combined.flags & AnimationStateFlags::alpha) && sceneNode->type() == SceneNodeType::Mesh) {
             static_cast<MeshSceneNode *>(sceneNode)->setAlpha(combined.alpha);
@@ -1152,6 +1282,21 @@ void ModelSceneNode::setAnimationTime(float time) {
     }
 }
 
+void ModelSceneNode::setAnimationSpeed(const std::string &name, float speed) {
+    std::string lower(boost::to_lower_copy(name));
+    for (size_t i = layerCount(); i < _animChannels.size(); ++i) {
+        if (_animChannels[i].anim->name() == lower) {
+            _animChannels[i].properties.speed = speed;
+        }
+    }
+    for (auto &[_, attachment] : _attachments) {
+        if (attachment->type() != SceneNodeType::Model) {
+            continue;
+        }
+        static_cast<ModelSceneNode *>(attachment)->setAnimationSpeed(lower, speed);
+    }
+}
+
 bool ModelSceneNode::isAnimationFinished() const {
     return _animChannels.empty() || _animChannels.front().finished;
 }
@@ -1164,11 +1309,11 @@ std::string ModelSceneNode::activeAnimationName() const {
     return channel.anim->name();
 }
 
-void ModelSceneNode::setModel(Model &model) {
+void ModelSceneNode::setModel(std::shared_ptr<Model> model) {
     interp::snapTree(*this);
     _children.clear();
 
-    _model = &model;
+    _model = std::move(model);
 
     _nodeByName.clear();
     _nodeByNumber.clear();
@@ -1179,6 +1324,12 @@ void ModelSceneNode::setModel(Model &model) {
 
     buildNodeTree(*_model->rootNode(), *this);
     computeAABB();
+
+    // A look carries over, turned as it was, to a model with its bone, and
+    // ends on one without.
+    if (_lookAt && _nodeByName.find(_lookAt->bone) == _nodeByName.end()) {
+        _lookAt.reset();
+    }
 }
 
 } // namespace scene

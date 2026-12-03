@@ -16,7 +16,7 @@
  */
 
 // Visual census tags: VC_E_layout VC_E_renderorder VC_E_p2p VC_E_spawntype
-// VC_E_depthtexture VC_E_blend_punch (spec: design note v_vfx_emitters, section 5)
+// VC_E_depthtexture VC_E_blend_punch (spec: eval/spec/v_vfx_emitters.md, section 5)
 
 #include <gtest/gtest.h>
 

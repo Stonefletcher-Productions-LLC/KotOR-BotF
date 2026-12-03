@@ -15,6 +15,8 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+#include "reone/game/d20/skills.h"
+#include "reone/game/di/services.h"
 #include "reone/game/effect/abilitydecrease.h"
 #include "reone/game/effect/abilityincrease.h"
 #include "reone/game/effect/acdecrease.h"
@@ -29,13 +31,8 @@
 #include "reone/game/effect/blasterdeflectionincrease.h"
 #include "reone/game/effect/blind.h"
 #include "reone/game/effect/bodyfuel.h"
-#include "reone/game/effect/choke.h"
 #include "reone/game/effect/concealment.h"
-#include "reone/game/effect/confused.h"
-#include "reone/game/effect/crush.h"
-#include "reone/game/effect/cutscenehorrified.h"
-#include "reone/game/effect/cutsceneparalyze.h"
-#include "reone/game/effect/cutscenestunned.h"
+#include "reone/game/effect/creaturestate.h"
 #include "reone/game/effect/damage.h"
 #include "reone/game/effect/damagedecrease.h"
 #include "reone/game/effect/damageforcepoints.h"
@@ -49,9 +46,6 @@
 #include "reone/game/effect/disguise.h"
 #include "reone/game/effect/dispelmagicall.h"
 #include "reone/game/effect/dispelmagicbest.h"
-#include "reone/game/effect/droidconfused.h"
-#include "reone/game/effect/droidscramble.h"
-#include "reone/game/effect/droidstun.h"
 #include "reone/game/effect/entangle.h"
 #include "reone/game/effect/factionmodifier.h"
 #include "reone/game/effect/forcebody.h"
@@ -66,27 +60,22 @@
 #include "reone/game/effect/forceshield.h"
 #include "reone/game/effect/forcesight.h"
 #include "reone/game/effect/fpregenmodifier.h"
-#include "reone/game/effect/frightened.h"
 #include "reone/game/effect/fury.h"
 #include "reone/game/effect/haste.h"
 #include "reone/game/effect/heal.h"
 #include "reone/game/effect/healforcepoints.h"
 #include "reone/game/effect/hitpointchangewhendying.h"
-#include "reone/game/effect/horrified.h"
 #include "reone/game/effect/immunity.h"
 #include "reone/game/effect/invisibility.h"
 #include "reone/game/effect/knockdown.h"
 #include "reone/game/effect/lightsaberthrow.h"
 #include "reone/game/effect/linkeffects.h"
-#include "reone/game/effect/mindtrick.h"
 #include "reone/game/effect/misschance.h"
 #include "reone/game/effect/modifyattacks.h"
 #include "reone/game/effect/movementspeeddecrease.h"
 #include "reone/game/effect/movementspeedincrease.h"
 #include "reone/game/effect/paralyze.h"
 #include "reone/game/effect/poison.h"
-#include "reone/resource/2da.h"
-#include "reone/resource/provider/2das.h"
 #include "reone/game/effect/psychicstatic.h"
 #include "reone/game/effect/regenerate.h"
 #include "reone/game/effect/resurrection.h"
@@ -105,11 +94,11 @@
 #include "reone/game/effect/trueseeing.h"
 #include "reone/game/effect/visual.h"
 #include "reone/game/effect/vpregenmodifier.h"
-#include "reone/game/effect/whirlwind.h"
 #include "reone/game/game.h"
 #include "reone/game/script/routine/argutil.h"
 #include "reone/game/script/routine/context.h"
 #include "reone/game/script/routines.h"
+#include "reone/game/visualeffects.h"
 #include "reone/script/routine/exception/notimplemented.h"
 #include "reone/script/variable.h"
 
@@ -131,6 +120,18 @@ namespace reone {
 
 namespace game {
 
+// A script's ability effect on an ability outside Strength to Charisma is
+// on Strength.
+static Ability scriptEffectAbility(int ability) {
+    return isScriptAbility(ability) ? static_cast<Ability>(ability) : Ability::Strength;
+}
+
+// A script's skill effect names a skill of the skill table after Computer
+// Use, or every skill; on any other it is an invalid effect.
+static bool isScriptSkillEffectSkill(int skill, const RoutineContext &ctx) {
+    return skill == kAllSkills || (skill > 0 && ctx.services.game.skills.get(static_cast<SkillType>(skill)));
+}
+
 static Variable EffectAssuredHit(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Execute
     auto effect = ctx.game.newEffect<AssuredHitEffect>();
@@ -140,27 +141,59 @@ static Variable EffectAssuredHit(const std::vector<Variable> &args, const Routin
 static Variable EffectHeal(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
     auto nDamageToHeal = getInt(args, 0);
-
-    // Transform
+    if (nDamageToHeal <= 0) {
+        return Variable::ofEffect(ctx.game.newEffect<Effect>(EffectType::Invalid));
+    }
 
     // Execute
     auto effect = ctx.game.newEffect<HealEffect>(nDamageToHeal);
     return Variable::ofEffect(std::move(effect));
 }
 
+// Damage arguments of the effect constructors. These are rules for script
+// arguments, not for attacks or loaded effect records.
+
+/** The highest damage type a script can name, DAMAGE_TYPE_POISON. */
+static constexpr int kMaxScriptDamageType = static_cast<int>(DamageType::Poison);
+/** The largest damage amount a script can give. */
+static constexpr int kMaxScriptDamageAmount = 10000;
+/** The highest damage bonus code, DAMAGE_BONUS_2d6. */
+static constexpr int kMaxScriptDamageBonus = 10;
+
+/** A damage type: zero and combined types are kept; a negative type or one past DAMAGE_TYPE_POISON is universal. */
+static DamageType getScriptDamageType(int value) {
+    return value < 0 || value > kMaxScriptDamageType ? DamageType::Universal : static_cast<DamageType>(value);
+}
+
+/** A damage power: one outside the known powers is normal. */
+static DamagePower getScriptDamagePower(int value) {
+    return value < 0 || value > static_cast<int>(DamagePower::Energy) ? DamagePower::Normal : static_cast<DamagePower>(value);
+}
+
+/** A damage amount: a negative amount or one past the largest is 1. */
+static int getScriptDamageAmount(int value) {
+    return value < 0 || value > kMaxScriptDamageAmount ? 1 : value;
+}
+
+/** A damage bonus code: anything outside 1 to the highest code is no bonus. */
+static int getScriptDamageBonus(int value) {
+    return value < 1 || value > kMaxScriptDamageBonus ? 0 : value;
+}
+
 static Variable EffectDamage(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
     auto nDamageAmount = getInt(args, 0);
-    auto nDamageType = getIntOrElse(args, 1, 8);
+    auto nDamageType = getIntOrElse(args, 1, 3);
     auto nDamagePower = getIntOrElse(args, 2, 0);
 
     // Transform
-    auto damageType = static_cast<DamageType>(nDamageType);
-    auto damagePower = static_cast<DamagePower>(nDamagePower);
+    auto damageAmount = getScriptDamageAmount(nDamageAmount);
+    auto damageType = getScriptDamageType(nDamageType);
+    auto damagePower = getScriptDamagePower(nDamagePower);
 
     // Execute
     auto effect = ctx.game.newEffect<DamageEffect>(
-        nDamageAmount, damageType, damagePower);
+        damageAmount, static_cast<int>(damageType), damagePower);
     return Variable::ofEffect(std::move(effect));
 }
 
@@ -170,7 +203,7 @@ static Variable EffectAbilityIncrease(const std::vector<Variable> &args, const R
     auto nModifyBy = getInt(args, 1);
 
     // Transform
-    auto abilityToIncrease = static_cast<Ability>(nAbilityToIncrease);
+    auto abilityToIncrease = scriptEffectAbility(nAbilityToIncrease);
 
     // Execute
     auto effect = ctx.game.newEffect<AbilityIncreaseEffect>(abilityToIncrease, nModifyBy);
@@ -184,7 +217,7 @@ static Variable EffectDamageResistance(const std::vector<Variable> &args, const 
     auto nLimit = getIntOrElse(args, 2, 0);
 
     // Transform
-    auto damageType = static_cast<DamageType>(nDamageType);
+    auto damageType = getScriptDamageType(nDamageType);
 
     // Execute
     auto effect = ctx.game.newEffect<DamageResistanceEffect>(damageType, nAmount, nLimit);
@@ -214,7 +247,7 @@ static Variable EffectACIncrease(const std::vector<Variable> &args, const Routin
     // Load
     auto nValue = getInt(args, 0);
     auto nModifyType = getIntOrElse(args, 1, 0);
-    auto nDamageType = getIntOrElse(args, 2, kAllDamageTypeFlags);
+    auto nDamageType = getIntOrElse(args, 2, kPhysicalDamageTypeFlags);
 
     // Transform
     auto modifyType = getACBonus(nModifyType);
@@ -253,12 +286,12 @@ static Variable EffectAttackIncrease(const std::vector<Variable> &args, const Ro
 
 static Variable EffectDamageReduction(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
-    auto nAmount = getInt(args, 0);
+    auto nAmount = std::max(0, getInt(args, 0));
     auto nDamagePower = getInt(args, 1);
-    auto nLimit = getIntOrElse(args, 2, 0);
+    auto nLimit = std::max(0, getIntOrElse(args, 2, 0));
 
     // Transform
-    auto damagePower = static_cast<DamagePower>(nDamagePower);
+    auto damagePower = getScriptDamagePower(nDamagePower);
 
     // Execute
     auto effect = ctx.game.newEffect<DamageReductionEffect>(nAmount, damagePower, nLimit);
@@ -271,10 +304,12 @@ static Variable EffectDamageIncrease(const std::vector<Variable> &args, const Ro
     auto nDamageType = getIntOrElse(args, 1, 8);
 
     // Transform
-    auto damageType = static_cast<DamageType>(nDamageType);
+    // A damage increase stores a bonus code, not a completed damage amount.
+    auto bonus = getScriptDamageBonus(nBonus);
+    auto damageType = getScriptDamageType(nDamageType);
 
     // Execute
-    auto effect = ctx.game.newEffect<DamageIncreaseEffect>(nBonus, damageType);
+    auto effect = ctx.game.newEffect<DamageIncreaseEffect>(bonus, damageType);
     return Variable::ofEffect(std::move(effect));
 }
 
@@ -355,19 +390,19 @@ static Variable EffectTemporaryForcePoints(const std::vector<Variable> &args, co
 
 static Variable EffectConfused(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Execute
-    auto effect = ctx.game.newEffect<ConfusedEffect>();
+    auto effect = ctx.game.newEffect<CreatureStateEffect>(CreatureState::Confusion);
     return Variable::ofEffect(std::move(effect));
 }
 
 static Variable EffectFrightened(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Execute
-    auto effect = ctx.game.newEffect<FrightenedEffect>();
+    auto effect = ctx.game.newEffect<CreatureStateEffect>(CreatureState::Fear);
     return Variable::ofEffect(std::move(effect));
 }
 
 static Variable EffectChoke(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Execute
-    auto effect = ctx.game.newEffect<ChokeEffect>();
+    auto effect = ctx.game.newEffect<CreatureStateEffect>(CreatureState::Choke);
     return Variable::ofEffect(std::move(effect));
 }
 
@@ -400,17 +435,10 @@ static Variable EffectMovementSpeedIncrease(const std::vector<Variable> &args, c
     return Variable::ofEffect(std::move(effect));
 }
 
-static Variable EffectAreaOfEffect(const std::vector<Variable> &args, const RoutineContext &ctx) {
-    // Load
-    auto nAreaEffectId = getInt(args, 0);
-    auto sOnEnterScript = getStringOrElse(args, 1, "");
-    auto sHeartbeatScript = getStringOrElse(args, 2, "");
-    auto sOnExitScript = getStringOrElse(args, 3, "");
-
-    // Transform
-
-    // Execute
-    auto effect = ctx.game.newEffect<AreaOfEffectEffect>(nAreaEffectId, sOnEnterScript, sHeartbeatScript, sOnExitScript);
+static Variable EffectAreaOfEffect(const std::vector<Variable> &, const RoutineContext &ctx) {
+    // The row id and the enter, heartbeat and exit scripts are the effect's
+    // integer 0 and strings 0 to 2, taken from the arguments as given.
+    auto effect = ctx.game.newEffect<AreaOfEffectEffect>();
     return Variable::ofEffect(std::move(effect));
 }
 
@@ -421,6 +449,12 @@ static Variable EffectVisualEffect(const std::vector<Variable> &args, const Rout
 
     // Transform
     bool missEffect = static_cast<bool>(nMissEffect);
+    // TSL shows its distortion visual as the stealth field, and the effect
+    // carries the stealth field's id.
+    static constexpr int kDistortionVisual = 8000;
+    if (ctx.game.isTSL() && nVisualEffectId == kDistortionVisual) {
+        nVisualEffectId = kStealthFieldVisual;
+    }
 
     // Execute
     auto effect = ctx.game.newEffect<VisualEffect>(nVisualEffectId, missEffect, ctx.services);
@@ -450,9 +484,11 @@ static Variable EffectBeam(const std::vector<Variable> &args, const RoutineConte
     auto bodyPart = static_cast<BodyNode>(nBodyPart);
     bool missEffect = static_cast<bool>(bMissEffect);
 
-    // Execute
+    // Execute: a visual that is not a beam makes an effect of no type.
+    if (!isBeamVisual(ctx.game.isTSL(), nBeamVisualEffect)) {
+        return Variable::ofEffect(ctx.game.newEffect<Effect>(EffectType::Invalid));
+    }
     auto effect = ctx.game.newEffect<BeamEffect>(nBeamVisualEffect, std::move(oEffector), bodyPart, missEffect);
-    effect->setImpactVisual(ctx.game.newEffect<VisualEffect>(nBeamVisualEffect, missEffect, ctx.services));
     return Variable::ofEffect(std::move(effect));
 }
 
@@ -481,11 +517,7 @@ static Variable EffectPoison(const std::vector<Variable> &args, const RoutineCon
     auto poisonType = static_cast<Poison>(nPoisonType);
 
     // Execute
-    std::optional<PoisonProfile> profile;
-    if (auto poison = ctx.services.resource.twoDas.get("poison")) {
-        profile = loadPoisonProfile(*poison, nPoisonType);
-    }
-    auto effect = ctx.game.newEffect<PoisonEffect>(poisonType, std::move(profile));
+    auto effect = ctx.game.newEffect<PoisonEffect>(poisonType);
     return Variable::ofEffect(std::move(effect));
 }
 
@@ -515,7 +547,7 @@ static Variable EffectForcePushTargeted(const std::vector<Variable> &args, const
 
 static Variable EffectHaste(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Execute
-    auto effect = ctx.game.newEffect<HasteEffect>();
+    auto effect = ctx.game.newEffect<HasteSlowEffect>(true);
     return Variable::ofEffect(std::move(effect));
 }
 
@@ -523,8 +555,9 @@ static Variable EffectImmunity(const std::vector<Variable> &args, const RoutineC
     // Load
     auto nImmunityType = getInt(args, 0);
 
-    // Transform
-    auto immunityType = static_cast<ImmunityType>(nImmunityType);
+    // Transform: a negative type is All, and a type past the title's last
+    // is held one past it.
+    auto immunityType = static_cast<ImmunityType>(std::clamp(nImmunityType, 0, immunityTypeCount(ctx.game.isTSL())));
 
     // Execute
     auto effect = ctx.game.newEffect<ImmunityEffect>(immunityType);
@@ -534,10 +567,10 @@ static Variable EffectImmunity(const std::vector<Variable> &args, const RoutineC
 static Variable EffectDamageImmunityIncrease(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
     auto nDamageType = getInt(args, 0);
-    auto nPercentImmunity = getInt(args, 1);
+    auto nPercentImmunity = std::clamp(getInt(args, 1), 0, 100);
 
     // Transform
-    auto damageType = static_cast<DamageType>(nDamageType);
+    auto damageType = getScriptDamageType(nDamageType);
 
     // Execute
     auto effect = ctx.game.newEffect<DamageImmunityIncreaseEffect>(damageType, nPercentImmunity);
@@ -547,6 +580,9 @@ static Variable EffectDamageImmunityIncrease(const std::vector<Variable> &args, 
 static Variable EffectTemporaryHitpoints(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
     auto nHitPoints = getInt(args, 0);
+    if (nHitPoints <= 0) {
+        return Variable::ofEffect(ctx.game.newEffect<Effect>(EffectType::Invalid));
+    }
 
     // Transform
 
@@ -559,12 +595,12 @@ static Variable EffectSkillIncrease(const std::vector<Variable> &args, const Rou
     // Load
     auto nSkill = getInt(args, 0);
     auto nValue = getInt(args, 1);
-
-    // Transform
-    auto skill = static_cast<SkillType>(nSkill);
+    if (!isScriptSkillEffectSkill(nSkill, ctx)) {
+        return Variable::ofEffect(ctx.game.newEffect<Effect>(EffectType::Invalid));
+    }
 
     // Execute
-    auto effect = ctx.game.newEffect<SkillIncreaseEffect>(skill, nValue);
+    auto effect = ctx.game.newEffect<SkillIncreaseEffect>(static_cast<SkillType>(nSkill), nValue);
     return Variable::ofEffect(std::move(effect));
 }
 
@@ -593,8 +629,10 @@ static Variable EffectHealForcePoints(const std::vector<Variable> &args, const R
 static Variable EffectHitPointChangeWhenDying(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
     auto fHitPointChangePerRound = getFloat(args, 0);
-
-    // Transform
+    // A rate of zero makes an effect of no type.
+    if (fHitPointChangePerRound == 0.0f) {
+        return Variable::ofEffect(ctx.game.newEffect<Effect>(EffectType::Invalid));
+    }
 
     // Execute
     auto effect = ctx.game.newEffect<HitPointChangeWhenDyingEffect>(fHitPointChangePerRound);
@@ -603,7 +641,7 @@ static Variable EffectHitPointChangeWhenDying(const std::vector<Variable> &args,
 
 static Variable EffectDroidStun(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Execute
-    auto effect = ctx.game.newEffect<DroidStunEffect>();
+    auto effect = ctx.game.newEffect<CreatureStateEffect>(CreatureState::DroidStun);
     return Variable::ofEffect(std::move(effect));
 }
 
@@ -615,20 +653,18 @@ static Variable EffectForcePushed(const std::vector<Variable> &args, const Routi
 
 static Variable EffectForceResisted(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
-    auto oSource = getObjectOrNull(args, 0, ctx);
+    auto oSource = getObject(args, 0, ctx);
 
     // Transform
 
     // Execute
     auto effect = ctx.game.newEffect<ForceResistedEffect>(oSource);
-    effect->setVisual(ctx.game.newEffect<VisualEffect>(ForceResistedEffect::kVisual, false, ctx.services));
     return Variable::ofEffect(std::move(effect));
 }
 
 static Variable EffectForceFizzle(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Execute
     auto effect = ctx.game.newEffect<ForceFizzleEffect>();
-    effect->setVisual(ctx.game.newEffect<VisualEffect>(ForceFizzleEffect::kVisual, false, ctx.services));
     return Variable::ofEffect(std::move(effect));
 }
 
@@ -638,7 +674,7 @@ static Variable EffectAbilityDecrease(const std::vector<Variable> &args, const R
     auto nModifyBy = getInt(args, 1);
 
     // Transform
-    auto ability = static_cast<Ability>(nAbility);
+    auto ability = scriptEffectAbility(nAbility);
 
     // Execute
     auto effect = ctx.game.newEffect<AbilityDecreaseEffect>(ability, nModifyBy);
@@ -674,10 +710,10 @@ static Variable EffectDamageDecrease(const std::vector<Variable> &args, const Ro
 static Variable EffectDamageImmunityDecrease(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
     auto nDamageType = getInt(args, 0);
-    auto nPercentImmunity = getInt(args, 1);
+    auto nPercentImmunity = std::clamp(getInt(args, 1), -100, 100);
 
     // Transform
-    auto damageType = static_cast<DamageType>(nDamageType);
+    auto damageType = getScriptDamageType(nDamageType);
 
     // Execute
     auto effect = ctx.game.newEffect<DamageImmunityDecreaseEffect>(damageType, nPercentImmunity);
@@ -688,7 +724,7 @@ static Variable EffectACDecrease(const std::vector<Variable> &args, const Routin
     // Load
     auto nValue = getInt(args, 0);
     auto nModifyType = getIntOrElse(args, 1, 0);
-    auto nDamageType = getIntOrElse(args, 2, kAllDamageTypeFlags);
+    auto nDamageType = getIntOrElse(args, 2, kPhysicalDamageTypeFlags);
 
     // Transform
     auto modifyType = getACBonus(nModifyType);
@@ -727,12 +763,12 @@ static Variable EffectSkillDecrease(const std::vector<Variable> &args, const Rou
     // Load
     auto nSkill = getInt(args, 0);
     auto nValue = getInt(args, 1);
-
-    // Transform
-    auto skill = static_cast<SkillType>(nSkill);
+    if (!isScriptSkillEffectSkill(nSkill, ctx)) {
+        return Variable::ofEffect(ctx.game.newEffect<Effect>(EffectType::Invalid));
+    }
 
     // Execute
-    auto effect = ctx.game.newEffect<SkillDecreaseEffect>(skill, nValue);
+    auto effect = ctx.game.newEffect<SkillDecreaseEffect>(static_cast<SkillType>(nSkill), nValue);
     return Variable::ofEffect(std::move(effect));
 }
 
@@ -766,6 +802,9 @@ static Variable EffectConcealment(const std::vector<Variable> &args, const Routi
     // Transform
 
     // Execute
+    if (nPercentage < 1 || nPercentage > 100) {
+        return Variable::ofEffect(ctx.game.newEffect<Effect>(EffectType::Invalid));
+    }
     auto effect = ctx.game.newEffect<ConcealmentEffect>(nPercentage);
     return Variable::ofEffect(std::move(effect));
 }
@@ -777,18 +816,13 @@ static Variable EffectForceShield(const std::vector<Variable> &args, const Routi
     // Transform
 
     // Execute
-    auto effect = ctx.game.newEffect<ForceShieldEffect>(nShield, ctx.services);
+    auto effect = ctx.game.newEffect<ForceShieldEffect>(nShield);
     return Variable::ofEffect(std::move(effect));
 }
 
 static Variable EffectDispelMagicAll(const std::vector<Variable> &args, const RoutineContext &ctx) {
-    // Load
-    auto nCasterLevel = getInt(args, 0);
-
-    // Transform
-
-    // Execute
-    auto effect = ctx.game.newEffect<DispelMagicAllEffect>(nCasterLevel);
+    // Execute: the roll uses the caster's own level, not nCasterLevel.
+    auto effect = ctx.game.newEffect<DispelMagicAllEffect>();
     return Variable::ofEffect(std::move(effect));
 }
 
@@ -845,7 +879,7 @@ static Variable EffectBlasterDeflectionDecrease(const std::vector<Variable> &arg
 
 static Variable EffectHorrified(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Execute
-    auto effect = ctx.game.newEffect<HorrifiedEffect>();
+    auto effect = ctx.game.newEffect<CreatureStateEffect>(CreatureState::Horrified);
     return Variable::ofEffect(std::move(effect));
 }
 
@@ -863,13 +897,8 @@ static Variable EffectSpellLevelAbsorption(const std::vector<Variable> &args, co
 }
 
 static Variable EffectDispelMagicBest(const std::vector<Variable> &args, const RoutineContext &ctx) {
-    // Load
-    auto nCasterLevel = getInt(args, 0);
-
-    // Transform
-
-    // Execute
-    auto effect = ctx.game.newEffect<DispelMagicBestEffect>(nCasterLevel);
+    // Execute: the roll uses the caster's own level, not nCasterLevel.
+    auto effect = ctx.game.newEffect<DispelMagicBestEffect>();
     return Variable::ofEffect(std::move(effect));
 }
 
@@ -879,8 +908,11 @@ static Variable EffectMissChance(const std::vector<Variable> &args, const Routin
 
     // Transform
 
-    // Execute
-    auto effect = ctx.game.newEffect<MissChanceEffect>(nPercentage);
+    // Execute: a miss chance is a concealment for no race.
+    if (nPercentage < 1 || nPercentage > 100) {
+        return Variable::ofEffect(ctx.game.newEffect<Effect>(EffectType::Invalid));
+    }
+    auto effect = ctx.game.newEffect<ConcealmentEffect>(nPercentage, 0);
     return Variable::ofEffect(std::move(effect));
 }
 
@@ -902,10 +934,12 @@ static Variable EffectDamageShield(const std::vector<Variable> &args, const Rout
     auto nDamageType = getInt(args, 2);
 
     // Transform
-    auto damageType = static_cast<DamageType>(nDamageType);
+    auto damageAmount = getScriptDamageAmount(nDamageAmount);
+    auto randomAmount = getScriptDamageBonus(nRandomAmount);
+    auto damageType = getScriptDamageType(nDamageType);
 
     // Execute
-    auto effect = ctx.game.newEffect<DamageShieldEffect>(nDamageAmount, nRandomAmount, damageType);
+    auto effect = ctx.game.newEffect<DamageShieldEffect>(damageAmount, randomAmount, damageType);
     return Variable::ofEffect(std::move(effect));
 }
 
@@ -915,7 +949,10 @@ static Variable EffectForceDrain(const std::vector<Variable> &args, const Routin
 
     // Transform
 
-    // Execute
+    // Execute: an amount below 1 makes an effect of no type.
+    if (nDamage < 1) {
+        return Variable::ofEffect(ctx.game.newEffect<Effect>(EffectType::Invalid));
+    }
     auto effect = ctx.game.newEffect<ForceDrainEffect>(nDamage);
     return Variable::ofEffect(std::move(effect));
 }
@@ -946,25 +983,25 @@ static Variable EffectLightsaberThrow(const std::vector<Variable> &args, const R
 
 static Variable EffectWhirlWind(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Execute
-    auto effect = ctx.game.newEffect<WhirlWindEffect>();
+    auto effect = ctx.game.newEffect<CreatureStateEffect>(CreatureState::Whirlwind);
     return Variable::ofEffect(std::move(effect));
 }
 
 static Variable EffectCutSceneHorrified(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Execute
-    auto effect = ctx.game.newEffect<CutsceneHorrifiedEffect>();
+    auto effect = ctx.game.newEffect<CreatureStateEffect>(CreatureState::Horrified, true);
     return Variable::ofEffect(std::move(effect));
 }
 
 static Variable EffectCutSceneParalyze(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Execute
-    auto effect = ctx.game.newEffect<CutsceneParalyzeEffect>();
+    auto effect = ctx.game.newEffect<ParalyzeEffect>(true);
     return Variable::ofEffect(std::move(effect));
 }
 
 static Variable EffectCutSceneStunned(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Execute
-    auto effect = ctx.game.newEffect<CutsceneStunnedEffect>();
+    auto effect = ctx.game.newEffect<StunnedEffect>(true);
     return Variable::ofEffect(std::move(effect));
 }
 
@@ -1015,13 +1052,13 @@ static Variable EffectVPRegenModifier(const std::vector<Variable> &args, const R
 
 static Variable EffectCrush(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Execute
-    auto effect = ctx.game.newEffect<CrushEffect>();
+    auto effect = ctx.game.newEffect<CreatureStateEffect>(CreatureState::Crush);
     return Variable::ofEffect(std::move(effect));
 }
 
 static Variable EffectDroidConfused(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Execute
-    auto effect = ctx.game.newEffect<DroidConfusedEffect>();
+    auto effect = ctx.game.newEffect<CreatureStateEffect>(CreatureState::DroidConfused);
     return Variable::ofEffect(std::move(effect));
 }
 
@@ -1033,7 +1070,7 @@ static Variable EffectForceSight(const std::vector<Variable> &args, const Routin
 
 static Variable EffectMindTrick(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Execute
-    auto effect = ctx.game.newEffect<MindTrickEffect>();
+    auto effect = ctx.game.newEffect<CreatureStateEffect>(CreatureState::MindTrick);
     return Variable::ofEffect(std::move(effect));
 }
 
@@ -1050,7 +1087,7 @@ static Variable EffectFactionModifier(const std::vector<Variable> &args, const R
 
 static Variable EffectDroidScramble(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Execute
-    auto effect = ctx.game.newEffect<DroidScrambleEffect>();
+    auto effect = ctx.game.newEffect<CreatureStateEffect>(CreatureState::DroidScramble);
     return Variable::ofEffect(std::move(effect));
 }
 

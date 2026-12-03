@@ -26,6 +26,8 @@ public:
     struct String {
         std::string text;
         std::string soundResRef;
+        /** The length of the string's sound in seconds; 0 when the table gives none. */
+        float soundLength {0.0f};
     };
 
     class Builder {
@@ -51,6 +53,10 @@ public:
     };
 
     /// The strings are UTF-8, whatever code page the file they came from used.
+    /**
+     * @param strings the strings, by string reference
+     * @param languageId the language the strings are written in
+     */
     TalkTable(std::vector<String> strings, uint32_t languageId = 0) :
         _strings(std::move(strings)),
         _languageId(languageId) {

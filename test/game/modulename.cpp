@@ -46,6 +46,7 @@ void reone::game::TestGameModule::loadModuleInfo(
 namespace {
 
 constexpr int kGetModuleName = 561;
+constexpr int kGetModuleFileName = 210;
 constexpr int kGetSubString = 65;
 
 // Talk table references picked per test, since the engine fixture is shared
@@ -73,6 +74,12 @@ struct ModuleNameFixture {
         routines(gameId, &game, &engine.services()) {
 
         routines.init();
+    }
+
+    // The engine is shared by every test: the talk table answers no more
+    // strings once the fixture is gone.
+    ~ModuleNameFixture() {
+        Mock::VerifyAndClearExpectations(&engine.resourceModule().strings());
     }
 
     // Bring up a module the way the game does: a resource name plus the module
@@ -189,6 +196,49 @@ TEST(GetModuleName, returns_an_empty_string_when_the_name_resolves_to_nothing) {
 
     EXPECT_TRUE(module->localizedName().empty());
     EXPECT_EQ("", fixture.callGetModuleName());
+}
+
+// 5b. GetModuleFileName gives the module's resource name, and K1's Star Map scripts (k_pkas_openmap, k_pkas_starmap,
+// k_pkor_star_map, k_pman_starmap06, k_pla_actmap) compare it, through a local, with "manm28ad", "korr_m39aa",
+// "Kas_m25aa" and "Tat_m18ac". The module files and every link to them are lower case, and the planet flags those
+// tests set are read later (k_psennispawn), so the resource name compares without regard to case.
+TEST(GetModuleFileName, compares_with_the_star_map_scripts_spelling_without_regard_to_case) {
+    auto compare = [](ModuleNameFixture &fixture, const std::string &literal, script::InstructionType type) {
+        // The compiled shape: string local = GetModuleFileName(); local == literal.
+        auto program = std::make_shared<script::ScriptProgram>("star_map_module");
+        program->add(script::Instruction(script::InstructionType::RSADDS));
+        program->add(script::Instruction::newACTION(kGetModuleFileName, 0));
+        program->add(script::Instruction::newCPDOWNSP(-8, 4));
+        program->add(script::Instruction::newMOVSP(-4));
+        program->add(script::Instruction::newCPTOPSP(-4, 4));
+        program->add(script::Instruction::newCONSTS(literal));
+        program->add(script::Instruction(type));
+        program->add(script::Instruction(script::InstructionType::RETN));
+        return fixture.run(program);
+    };
+
+    ModuleNameFixture fixture(GameID::KotOR);
+    fixture.loadModule("kas_m25aa", /*strRef=*/-1, "kas_m25aa");
+    EXPECT_EQ("kas_m25aa", fixture.routines.get(kGetModuleFileName).invoke({}, fixture.ctx).strValue);
+    EXPECT_EQ(1, compare(fixture, "Kas_m25aa", script::InstructionType::EQUALSS));
+    EXPECT_EQ(0, compare(fixture, "Kas_m25aa", script::InstructionType::NEQUALSS));
+    EXPECT_EQ(0, compare(fixture, "Tat_m18ac", script::InstructionType::EQUALSS));
+    EXPECT_EQ(0, compare(fixture, "manm28ad", script::InstructionType::EQUALSS));
+    EXPECT_EQ(1, compare(fixture, "korr_m39aa", script::InstructionType::NEQUALSS));
+    // GetModuleName's result is not marked: its compare stays exact (test 2 above).
+    EXPECT_FALSE(fixture.routines.get(kGetModuleName).invoke({}, fixture.ctx).caseless);
+
+    fixture.loadModule("tat_m18ac", /*strRef=*/-1, "tat_m18ac");
+    EXPECT_EQ(1, compare(fixture, "Tat_m18ac", script::InstructionType::EQUALSS));
+    EXPECT_EQ(0, compare(fixture, "Kas_m25aa", script::InstructionType::EQUALSS));
+
+    // The lower-case names the other two maps use still match, and a neighbouring module does not.
+    fixture.loadModule("manm28ad", /*strRef=*/-1, "m28ad");
+    EXPECT_EQ(1, compare(fixture, "manm28ad", script::InstructionType::EQUALSS));
+    fixture.loadModule("korr_m39aa", /*strRef=*/-1, "korr_m39aa");
+    EXPECT_EQ(1, compare(fixture, "korr_m39aa", script::InstructionType::EQUALSS));
+    fixture.loadModule("tat_m18ab", /*strRef=*/-1, "tat_m18ab");
+    EXPECT_EQ(0, compare(fixture, "Tat_m18ac", script::InstructionType::EQUALSS));
 }
 
 // 6. The routine is declared in both games' script sets.

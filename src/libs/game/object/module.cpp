@@ -18,26 +18,47 @@
 #include "reone/system/portablemath.h"
 #include "reone/game/cameo.h"
 #include "reone/game/coopsession.h"
-#include "reone/game/scripteventqueue.h"
 #include "reone/game/object/module.h"
 
-#include "reone/game/d20/forcepowers.h"
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <sstream>
+#include <utility>
 
-#include "reone/game/action/interactobject.h"
+#include <boost/algorithm/string/case_conv.hpp>
+
+#include "reone/audio/di/services.h"
+#include "reone/audio/mixer.h"
 #include "reone/game/action/attackobject.h"
 #include "reone/game/action/opencontainer.h"
 #include "reone/game/action/opendoor.h"
+#include "reone/game/action/playanimation.h"
 #include "reone/game/action/startconversation.h"
-#include "reone/game/action/trap.h"
-#include "reone/game/object/trigger.h"
+#include "reone/game/attack.h"
+#include "reone/game/castspell.h"
+#include "reone/game/combatfeedback.h"
+#include "reone/game/combattables.h"
+#include "reone/game/d20/spells.h"
 #include "reone/game/d20/feats.h"
 #include "reone/game/di/services.h"
+#include "reone/game/equipmentrules.h"
 #include "reone/game/game.h"
-#include "reone/game/globalfade.h"
+#include "reone/game/gui/sounds.h"
+#include "reone/game/location.h"
+#include "reone/game/object/areaofeffect.h"
+#include "reone/game/object/door.h"
+#include "reone/game/object/encounter.h"
+#include "reone/game/object/item.h"
+#include "reone/game/object/placeable.h"
+#include "reone/game/object/store.h"
+#include "reone/game/object/trigger.h"
 #include "reone/game/party.h"
-#include "reone/game/script/savedsituation.h"
+#include "reone/game/projectiles.h"
 #include "reone/game/reputes.h"
 #include "reone/game/script/runner.h"
+#include "reone/game/script/savedsituation.h"
 #include "reone/resource/di/services.h"
 #include "reone/resource/exception/notfound.h"
 #include "reone/resource/provider/2das.h"
@@ -49,9 +70,6 @@
 
 #include "../action/commonactions.h"
 
-#include <algorithm>
-#include <boost/algorithm/string/case_conv.hpp>
-
 using namespace reone::graphics;
 using namespace reone::resource;
 using namespace reone::scene;
@@ -60,11 +78,163 @@ namespace reone {
 
 namespace game {
 
+namespace detail {
+// Pending events are ordered by world deadline and module-lifetime handle.
+// Removing the head preserves chronological and FIFO order while cancellation
+// uses stable handles. Delivered entries do not remain as tombstones. Delivery
+// stops while the world is held.
+template <class Events, class Clock, class Deliver, class Held>
+void dispatchDueSavedEvents(Events &events, bool &dispatching, Clock now, Deliver deliver, Held held) {
+    // Observe appended events after the current callback returns.
+    // Do not recursively enter the same delivery pump.
+    if (dispatching) {
+        return;
+    }
+    dispatching = true;
+    struct Dispatch {
+        bool &active;
+        ~Dispatch() { active = false; }
+    } dispatch {dispatching};
+    while (!events.empty() && !held()) {
+        const auto next = events.begin();
+        if (next->first.first > now()) {
+            return;
+        }
+        auto node = events.extract(next);
+        auto event = std::move(node.mapped());
+        // Destroy the queue node before invoking any user/game callback.
+        node = {};
+        deliver(event);
+    }
+}
+} // namespace detail
+
+// A harmful spell at a door or placeable excites its caster for the spell row
+// of excitedduration.
+static constexpr int kSpellCasterExcitedState = 2;
+// A broadcast bolt leaves from its source's impact node, which hand 2 names.
+static constexpr int kSafeProjectileHand = 2;
+
+// The droid power offered against a mine (TSL). Minor mine types allow
+// Destroy, else Disable, else Stun; average types Destroy, else Disable; the
+// stronger odd types from 17 to 25 Destroy only; any other type none.
+std::shared_ptr<Spell> Module::mineForcePower(const Trigger &trigger, const Creature &leader) const {
+    // The mine types of each kind, as bits by trap type: minor (0, 3, 6, 9
+    // and 14), average (1, 4, 7, 10 and 15), and the stronger odd types.
+    static constexpr uint32_t kMinorMineTypes = 0x4249;
+    static constexpr uint32_t kAverageMineTypes = 0x8492;
+    static constexpr uint32_t kStrongMineTypes = 0x2aa0000;
+    static constexpr int kMineTypeBits = 32;
+    if (!_game.isTSL()) {
+        return nullptr;
+    }
+    const int trapType = trigger.trapBaseType();
+    auto inMask = [trapType](uint32_t mask) { return trapType < kMineTypeBits && ((mask >> trapType) & 1) != 0; };
+    std::vector<SpellType> powers;
+    if (inMask(kMinorMineTypes)) {
+        powers = {SpellType::DroidDestroy, SpellType::DroidDisable, SpellType::DroidStun};
+    } else if (inMask(kAverageMineTypes)) {
+        powers = {SpellType::DroidDestroy, SpellType::DroidDisable};
+    } else if (inMask(kStrongMineTypes)) {
+        powers = {SpellType::DroidDestroy};
+    }
+    for (SpellType power : powers) {
+        if (leader.attributes().hasSpell(power)) {
+            return _services.game.spells.get(power);
+        }
+    }
+    return nullptr;
+}
+
+// Mine kits the leader may set on a locked door or placeable (TSL): trap kits
+// that are not plot items, whose first usable property (one that activates the
+// item, a security spike, a trap or a computer spike) is a mine type that can
+// be set on an object (types 3 to 8, 14 to 16, 19 to 22, 25 and 26).
+static void addMineKitActions(std::vector<ContextAction> &actions, Game &game, const Area &area,
+                              const std::shared_ptr<Creature> &leader) {
+    static constexpr uint32_t kObjectMineTypes = 0x679c1f8;
+    static constexpr int kLastObjectMineType = 26;
+    if (!game.isTSL() || !leader->canUseSkill(SkillType::Demolitions)) {
+        return;
+    }
+    if (area.playerRestrictMode()) {
+        return;
+    }
+    auto inventory = game.party().sharedInventoryReceiver(leader);
+    if (!inventory) {
+        return;
+    }
+    for (const auto &item : inventory->items()) {
+        if (item->plotFlag() || item->itemType() != Item::kTrapKitItemType) {
+            continue;
+        }
+        const auto &properties = item->properties();
+        auto property = std::find_if(properties.begin(), properties.end(), [](const Item::PropertyEntry &entry) {
+            const ItemProperty type = entry.type();
+            return type == ItemProperty::ActivateItem || type == ItemProperty::SecuritySpike ||
+                   type == ItemProperty::Trap || type == ItemProperty::ComputerSpike;
+        });
+        if (property == properties.end()) {
+            continue;
+        }
+        const int mineType = property->subtype;
+        if (mineType <= kLastObjectMineType && ((kObjectMineTypes >> mineType) & 1) != 0) {
+            actions.push_back(ContextAction(SkillType::Demolitions, 0, item));
+        }
+    }
+}
+
+// Security spikes the leader may use on a lock, after the Security entry
+// (TSL only), read from the items it carries as the menu is built.
+static void addSecuritySpikeActions(std::vector<ContextAction> &actions, const Creature &leader) {
+    for (const auto &item : leader.itemRepositoryOwner().items()) {
+        if (item->itemType() == Item::kSecuritySpikeItemType && item->hasActiveProperty(ItemProperty::SecuritySpike)) {
+            actions.emplace_back(SkillType::Security, 0, item);
+        }
+    }
+}
+
+// The item targeting spells.2da gives a power used on a container.
+static constexpr uint32_t kContainerItemTargeting = 2;
+
+// The leader's plot items with a cast-spell power in force that is used on a
+// container, in the order the party holds them, read as the menu is built.
+static void addContainerPlotItemActions(std::vector<ContextAction> &actions, ServicesView &services, const Creature &leader) {
+    for (const auto &item : leader.itemRepositoryOwner().items()) {
+        if (!item->plotFlag()) {
+            continue;
+        }
+        const auto &properties = item->properties();
+        auto power = std::find_if(properties.begin(), properties.end(), [&item](const Item::PropertyEntry &property) {
+            return property.type() == ItemProperty::ActivateItem && item->isPropertyActive(property);
+        });
+        if (power == properties.end()) {
+            continue;
+        }
+        // A power with no spells.2da row offers nothing.
+        auto spell = services.game.spells.get(static_cast<SpellType>(power->subtype));
+        if (spell && spell->itemTargeting == kContainerItemTargeting) {
+            actions.emplace_back(item, std::move(spell));
+            actions.back().containerUse = true;
+        }
+    }
+}
+
+// A locked container is offered Security even when its lock wants a key.
 static bool canUseSecurityOnPlaceable(const Placeable &placeable, const Creature &actor) {
     return placeable.hasInventory() &&
            placeable.isLocked() &&
-           !placeable.isKeyRequired() &&
-           actor.attributes().hasSkill(SkillType::Security);
+           actor.canUseSkill(SkillType::Security);
+}
+
+// Standing toward the placeable plays no part in whether it can be bashed.
+static bool canBashPlaceable(const Placeable &placeable) {
+    return placeable.hasInventory() &&
+           placeable.isLocked() &&
+           placeable.isSelectable() &&
+           !placeable.isDead() &&
+           !placeable.plotFlag() &&
+           !placeable.isNotBlastable();
 }
 
 void Module::load(std::string name, const Gff &ifo, bool restoreSavedWorld) {
@@ -83,9 +253,6 @@ void Module::load(std::string name, const Gff &ifo, bool restoreSavedWorld) {
             "Area GIT not found: " + parsed.Mod_Entry_Area);
     }
     load(std::move(name), ifo, *are, *git, restoreSavedWorld);
-    if (!restoreSavedWorld) {
-        runSpawnScripts();
-    }
 }
 
 void Module::load(
@@ -104,18 +271,36 @@ void Module::load(
 
     auto ifoParsed = resource::generated::parseIFO(ifo);
     _isSaveGame = restoreSavedWorld && ifoParsed.Mod_IsSaveGame != 0;
+    _projectilesAwaitingRestore = restoreSavedWorld;
     if (restoreSavedWorld) {
         const auto identityContext =
             SerializedIdentityContext::moduleGraph(_name);
         deserializeRuntimeState(ifo, identityContext);
         deserializeSavedEventQueue(ifo, identityContext);
+        _savedProjectiles.clear();
+        for (const auto &record : ifo.getList("ProjectileState")) {
+            _savedProjectiles.push_back(SavedProjectile::fromGff(*record, identityContext));
+        }
         loadLimboCreatures(ifo);
+        for (const auto &creature : _limboCreatures) {
+            _game.signalEquippedOnLoad(*creature);
+        }
     } else {
-        _savedEventQueue = SavedEventQueue {};
-        _savedEventLive.clear();
+        _pendingSavedEvents.clear();
+        _savedProjectiles.clear();
     }
     loadInfo(ifoParsed);
     loadArea(ifoParsed, are, git, restoreSavedWorld);
+    // Each creature placed from the area's instance list tells the module of
+    // what it was read wearing and, outside a saved game, is then announced
+    // to the area.
+    for (const auto &object : _area->getObjectsByType(ObjectType::Creature)) {
+        auto &creature = static_cast<Creature &>(*object);
+        _game.signalEquippedOnLoad(creature);
+        if (!_isSaveGame) {
+            _area->signalEntered(creature);
+        }
+    }
 
     _area->initCameras(_info.entryPosition, _info.entryFacing);
 
@@ -158,10 +343,15 @@ void Module::loadInfo(const resource::generated::IFO &ifo) {
     _info.onActivateItem = boost::to_lower_copy(ifo.Mod_OnActvtItem);
     _info.onAcquireItem = boost::to_lower_copy(ifo.Mod_OnAcquirItem);
     _info.onUnacquireItem = boost::to_lower_copy(ifo.Mod_OnUnAqreItem);
-    _info.onClientEnter = boost::to_lower_copy(ifo.Mod_OnClientEntr);
-    _info.onClientLeave = boost::to_lower_copy(ifo.Mod_OnClientLeav);
-    _info.onHeartbeat = boost::to_lower_copy(ifo.Mod_OnHeartbeat);
+    _info.onEquipItem = boost::to_lower_copy(ifo.Mod_OnEquipItem);
     _info.onPlayerDeath = boost::to_lower_copy(ifo.Mod_OnPlrDeath);
+    _info.onClientEnter = boost::to_lower_copy(ifo.Mod_OnClientEntr);
+    _info.onPlayerLevelUp = boost::to_lower_copy(ifo.Mod_OnPlrLvlUp);
+    _onHeartbeat = boost::to_lower_copy(ifo.Mod_OnHeartbeat);
+
+    _info.dawnHour = ifo.Mod_DawnHour;
+    _info.duskHour = ifo.Mod_DuskHour;
+    _info.onClientLeave = boost::to_lower_copy(ifo.Mod_OnClientLeav);
     _info.onPlayerDying = boost::to_lower_copy(ifo.Mod_OnPlrDying);
     _info.onRespawnButton = boost::to_lower_copy(ifo.Mod_OnSpawnBtnDn);
     _info.onPlayerRest = boost::to_lower_copy(ifo.Mod_OnPlrRest);
@@ -171,54 +361,16 @@ void Module::loadInfo(const resource::generated::IFO &ifo) {
     _info.startMonth = ifo.Mod_StartMonth;
     _info.startDay = ifo.Mod_StartDay;
     _info.startHour = ifo.Mod_StartHour;
-    _info.dawnHour = ifo.Mod_DawnHour;
-    _info.duskHour = ifo.Mod_DuskHour;
-}
-
-void Module::runOnActivateItem(const Object &item, const Object &activator, const Object &target) {
-    _itemActivation.item = item.id();
-    _itemActivation.activator = activator.id();
-    _itemActivation.target = target.id();
-    _itemActivation.targetPosition = target.position();
-    // The target location faces along the line from the activator to the
-    // target; the activator's own facing when the two coincide.
-    glm::vec2 delta(target.position() - activator.position());
-    _itemActivation.targetFacing = glm::length(delta) > 0.0f
-                                       ? -portable::atan2f(delta.x, delta.y)
-                                       : activator.getFacing();
-    if (_info.onActivateItem.empty()) {
-        return;
-    }
-    // GetItemActivated/GetItemActivator read the event's own arguments; the
-    // target and its location come from the record above.
-    _game.scriptRunner().run(
-        _info.onActivateItem,
-        {{script::ArgKind::Caller, script::Variable::ofObject(_id)},
-         {script::ArgKind::ItemActivated, script::Variable::ofObject(item.id())},
-         {script::ArgKind::ItemActivator, script::Variable::ofObject(activator.id())}});
 }
 
 // Module events -------------------------------------------------------------
 
-// Time from the last party member falling to the end of the game, in seconds
-// of simulation time. The screen fades to black over it.
-static constexpr float kDefeatDelay = 3.0f;
-
-// A fallen party member does not get up while a hostile creature this close to
-// a standing member is still alive.
-static constexpr float kRecoveryHostileRange = 30.0f;
-
-void Module::raisePlayerDeath(const Creature &creature) {
-    // Dying first, then the death. K1 has no bleeding-out phase, so the two
-    // are raised together.
-    _moduleEvents.push_back({ModuleEvent::Kind::PlayerDying, creature.id(), script::kObjectInvalid});
-    _moduleEvents.push_back({ModuleEvent::Kind::PlayerDeath, creature.id(), script::kObjectInvalid});
-}
-
-void Module::raiseRespawnButton(const Object &presser) {
-    _moduleEvents.push_back({ModuleEvent::Kind::RespawnButton, presser.id(), script::kObjectInvalid});
-}
-
+// MERGE-NOTE: our queued module events (raise*/updateEvents) are kept for
+// their callers and the Get* routines; upstream delivers its own module
+// signals (receiveItemEvent, receivePlayerDeathEvent, receiveClientEntered).
+// A caller must raise an event through one path only, or its script runs
+// twice. Upstream's game-over and temporary-death recovery replace our
+// party defeat/vitality flow, and Module::update runs the heartbeat.
 void Module::raiseItemAcquired(const Object &item, uint32_t from) {
     _moduleEvents.push_back({ModuleEvent::Kind::ItemAcquired, item.id(), from});
 }
@@ -232,37 +384,24 @@ void Module::raisePlayerRest(const Object &creature) {
 }
 
 void Module::runOnClientEnterScript(const Object &entering) {
-    setLastEntered(entering.id());
+    _lastEnteredId = entering.id();
     if (_info.onClientEnter.empty()) {
         return;
     }
-    _game.scriptRunner().run(
-        _info.onClientEnter,
-        {{script::ArgKind::Caller, script::Variable::ofObject(_id)},
-         {script::ArgKind::EnteringObject, script::Variable::ofObject(entering.id())}});
+    // GetEnteringObject reads _lastEnteredId (upstream).
+    _game.scriptRunner().run(_info.onClientEnter, _id);
 }
 
 void Module::runOnClientLeaveScript(const Object &exiting) {
-    setLastLeft(exiting.id());
+    _lastLeftId = exiting.id();
     if (_info.onClientLeave.empty()) {
         return;
     }
-    _game.scriptRunner().run(
-        _info.onClientLeave,
-        {{script::ArgKind::Caller, script::Variable::ofObject(_id)},
-         {script::ArgKind::ExitingObject, script::Variable::ofObject(exiting.id())}});
+    // GetExitingObject reads _lastLeftId.
+    _game.scriptRunner().run(_info.onClientLeave, _id);
 }
 
 void Module::updateEvents(float dt) {
-    _heartbeatElapsed += dt;
-    if (_heartbeatElapsed >= kHeartbeatInterval) {
-        _heartbeatElapsed -= kHeartbeatInterval;
-        runHeartbeatScript();
-        if (_game.module().get() != this) {
-            return;
-        }
-    }
-
     // Events raised by the scripts run below wait for the next tick.
     auto events = std::move(_moduleEvents);
     _moduleEvents.clear();
@@ -273,32 +412,21 @@ void Module::updateEvents(float dt) {
             return;
         }
     }
-
-    updatePartyVitality(dt);
 }
 
 void Module::dispatchModuleEvent(const ModuleEvent &event) {
     switch (event.kind) {
-    case ModuleEvent::Kind::PlayerDying:
-        _eventRecord.lastPlayerDying = event.object;
-        runPlayerDyingScript(event.object);
-        break;
-    case ModuleEvent::Kind::PlayerDeath:
-        _eventRecord.lastPlayerDied = event.object;
-        runPlayerDeathScript(event.object);
-        break;
-    case ModuleEvent::Kind::RespawnButton:
-        _eventRecord.lastRespawnButtonPresser = event.object;
-        runRespawnButtonScript(event.object);
-        break;
+    // Our raised item events record their objects where upstream's
+    // receiveItemEvent does, so GetModuleItemAcquired/AcquiredFrom/Lost/LostBy
+    // answer the same whichever path delivered the event.
     case ModuleEvent::Kind::ItemAcquired:
-        _eventRecord.itemAcquired = event.object;
-        _eventRecord.itemAcquiredFrom = event.other;
+        _itemEvents.acquired = event.object;
+        _itemEvents.acquiredBy = event.other;
         runAcquireItemScript(event.object, event.other);
         break;
     case ModuleEvent::Kind::ItemLost:
-        _eventRecord.itemLost = event.object;
-        _eventRecord.itemLostBy = event.other;
+        _itemEvents.lost = event.object;
+        _itemEvents.lostBy = event.other;
         runUnacquireItemScript(event.object, event.other);
         break;
     case ModuleEvent::Kind::PlayerRest:
@@ -307,36 +435,8 @@ void Module::dispatchModuleEvent(const ModuleEvent &event) {
     }
 }
 
-void Module::runHeartbeatScript() {
-    if (_info.onHeartbeat.empty()) {
-        return;
-    }
-    _game.scriptRunner().run(_info.onHeartbeat, _id);
-}
-
-// The event's objects are on the module's event record, which the Get*
-// routines read; the scripts run as the module.
-
-void Module::runPlayerDyingScript(uint32_t creature) {
-    if (_info.onPlayerDying.empty()) {
-        return;
-    }
-    _game.scriptRunner().run(_info.onPlayerDying, _id);
-}
-
-void Module::runPlayerDeathScript(uint32_t creature) {
-    if (_info.onPlayerDeath.empty()) {
-        return;
-    }
-    _game.scriptRunner().run(_info.onPlayerDeath, _id);
-}
-
-void Module::runRespawnButtonScript(uint32_t presser) {
-    if (_info.onRespawnButton.empty()) {
-        return;
-    }
-    _game.scriptRunner().run(_info.onRespawnButton, _id);
-}
+// The event's objects are where the Get* routines read them (itemEvents);
+// the scripts run as the module.
 
 void Module::runAcquireItemScript(uint32_t item, uint32_t from) {
     if (_info.onAcquireItem.empty()) {
@@ -357,153 +457,6 @@ void Module::runPlayerRestScript(uint32_t creature) {
         return;
     }
     _game.scriptRunner().run(_info.onPlayerRest, _id);
-}
-
-void Module::updatePartyVitality(float dt) {
-    Party &party = _game.party();
-    std::vector<std::shared_ptr<Creature>> standing;
-    std::vector<std::shared_ptr<Creature>> fallen;
-    bool inCombat = false;
-    for (int i = 0; i < party.getSize(); ++i) {
-        auto member = party.getMember(i);
-        if (!member) {
-            continue;
-        }
-        if (member->isDead()) {
-            fallen.push_back(member);
-        } else {
-            standing.push_back(member);
-            inCombat = inCombat || member->isInCombat();
-        }
-    }
-    if (standing.empty() && fallen.empty()) {
-        return;
-    }
-
-    // Everyone down: fade out, press respawn for the player, then end.
-    if (standing.empty()) {
-        switch (_defeat) {
-        case PartyDefeatState::None:
-            _defeat = PartyDefeatState::Fading;
-            _defeatElapsed = 0.0f;
-            reone::info("Module: the party is defeated");
-            _game.globalFade().request(GlobalFade::Direction::Out, 0.0f, kDefeatDelay);
-            break;
-        case PartyDefeatState::Fading:
-            _defeatElapsed += dt;
-            if (_defeatElapsed >= kDefeatDelay) {
-                // Press the respawn button for the player, as retail does.
-                // The module's script runs next tick and may raise someone.
-                auto presser = party.actualPlayer() ? party.actualPlayer() : fallen.front();
-                raiseRespawnButton(*presser);
-                _defeat = PartyDefeatState::Ended;
-            }
-            break;
-        case PartyDefeatState::Ended:
-            if (_moduleEvents.empty() && !_defeatReported) {
-                _defeatReported = true;
-                _game.onPartyDefeated();
-            }
-            break;
-        }
-        return;
-    }
-    if (_defeat != PartyDefeatState::None) {
-        // Somebody got up (a script resurrected them): the defeat is off.
-        _defeat = PartyDefeatState::None;
-        _defeatElapsed = 0.0f;
-        _defeatReported = false;
-        _game.globalFade().request(GlobalFade::Direction::In, 0.0f, 1.0f);
-    }
-
-    // The leader fell and others stand: control passes to the next of them.
-    auto leader = party.getLeader();
-    if (leader && leader->isDead()) {
-        for (int i = 1; i < party.getSize(); ++i) {
-            auto member = party.getMember(i);
-            if (member && !member->isDead()) {
-                party.setPartyLeaderByIndex(i);
-                break;
-            }
-        }
-    }
-
-    // Fallen members get back up at 1 HP once the fight is over. The fight is
-    // over when no living enemy near a standing member is in combat, and none
-    // perceives the party or is perceived by it. An unaware hostile beyond a
-    // wall is not a fight (tar_m09aa: the dormant turrets and shield droid by
-    // the elevator kept the PC at 0 HP for good after the halls were cleared).
-    if (!_area) {
-        return;
-    }
-    // Only worth asking when someone is down or a standing member is in
-    // combat with nothing it is attacking (the check walks the area).
-    bool leftover = std::any_of(standing.begin(), standing.end(), [this](const auto &m) {
-        return m->isInCombat() && !hasLiveAttack(*m);
-    });
-    if (fallen.empty() && !leftover) {
-        return;
-    }
-    if (!fightGoingOn(standing)) {
-        // A standing member left in combat with nobody to fight (T3-M4 after
-        // the tar_m09aa halls, still "in combat" with nothing queued) would
-        // otherwise hold the fallen down for good: stand it down.
-        for (const auto &member : standing) {
-            if (member->isInCombat() && !hasLiveAttack(*member)) {
-                member->deactivateCombat(0.0f);
-            }
-        }
-        inCombat = std::any_of(standing.begin(), standing.end(), [](const auto &m) { return m->isInCombat(); });
-        if (fallen.empty() || inCombat) {
-            return;
-        }
-        for (const auto &member : fallen) {
-            member->resurrect(0);
-        }
-    }
-}
-
-bool Module::fightGoingOn(const std::vector<std::shared_ptr<Creature>> &standing) const {
-    Party &party = _game.party();
-    const float range2 = kRecoveryHostileRange * kRecoveryHostileRange;
-    for (const auto &object : _area->getObjectsByType(ObjectType::Creature)) {
-        auto creature = std::static_pointer_cast<Creature>(object);
-        if (creature->isDead() || party.isMember(*creature)) {
-            continue;
-        }
-        for (const auto &member : standing) {
-            if (!_services.game.reputes.getIsEnemy(*creature, *member)) {
-                continue;
-            }
-            const auto &theirs = creature->perception();
-            const auto &ours = member->perception();
-            bool seen = theirs.sees(member->id()) || ours.sees(creature->id());
-            bool near = member->getSquareDistanceTo(*creature) <= range2;
-            bool heardOrFighting = creature->isInCombat() ||
-                                   theirs.hears(member->id()) || ours.hears(creature->id());
-            if (seen || (near && heardOrFighting)) {
-                return true;
-            }
-        }
-    }
-    return false;
-}
-
-bool Module::hasLiveAttack(const Creature &member) const {
-    // An attack the player ordered on something that is not a creature (a
-    // door, a placeable) or on a living target is not leftover combat.
-    if (auto target = member.getAttackTarget()) {
-        auto creature = std::dynamic_pointer_cast<Creature>(target);
-        if (!creature || !creature->isDead()) {
-            return true;
-        }
-    }
-    for (const auto &action : member.actions()) {
-        if (action && action->type() == ActionType::AttackObject) {
-            return true;
-        }
-    }
-    return false;
 }
 
 void Module::loadArea(
@@ -544,9 +497,6 @@ void Module::loadArea(
 
 }
 
-void Module::runSpawnScripts() {
-    _area->runSpawnScripts();
-}
 void Module::loadLimboCreatures(const resource::Gff &ifo) {
     _limboCreatures.clear();
     const auto identityContext = SerializedIdentityContext::moduleGraph(_name);
@@ -561,28 +511,7 @@ void Module::loadLimboCreatures(const resource::Gff &ifo) {
 }
 
 void Module::loadPlayer() {
-    _player = std::make_unique<Player>(*this, *_area, *_area->getCamera(CameraType::ThirdPerson), _game.party());
-}
-
-void Module::preparePartyArrival(const std::string &entry) {
-    glm::vec3 position(0.0f);
-    float facing = 0.0f;
-    getEntryPoint(entry, position, facing);
-
-    // Module OnLoad may inspect GetFirstPC's distance to the entrance before
-    // removing/replacing the expedition. Publish only arrival transforms now:
-    // no area attachment, follower spawning, collision landing or entry hooks.
-    // A selected companion can lead while GetFirstPC still names the player.
-    // Do not move a parked actualPlayer during a scripted player substitution.
-    const auto &party = _game.party();
-    for (int i = 0; i < party.getSize(); ++i) {
-        auto member = party.getMember(i);
-        if (member && (member == party.getLeader() || member == party.player())) {
-            member->stopStuntMode();
-            member->setPosition(position);
-            member->setFacing(facing);
-        }
-    }
+    _player = std::make_unique<Player>(*this, *_area->getCamera(CameraType::ThirdPerson), _game.party());
 }
 
 void Module::loadParty(const std::string &entry, bool preserveSavedPlacement) {
@@ -590,21 +519,67 @@ void Module::loadParty(const std::string &entry, bool preserveSavedPlacement) {
     float facing = 0.0f;
     getEntryPoint(entry, position, facing);
 
+    // The area's creatures keep apart from the leader's face before the
+    // party joins them.
+    if (auto leader = _game.party().getLeader()) {
+        _area->wearBackupHeadsApartFrom(*leader);
+    }
     _area->loadParty(position, facing, preserveSavedPlacement);
     _area->onPartyLeaderMoved(true);
     _area->update3rdPersonCameraFacing();
-
-    // Where the party stands is restored from the save; the area's authored
-    // OnEnter still runs. Retail defers that script and hands it the
-    // load-from-save answer captured when the enter event was made, so the
-    // script sees the restore it was created during. Here the script runs
-    // inline, still inside the load, so it reads the same answer from the
-    // live value without anything needing to carry it.
-    // The module hears the party arrive before the area does.
-    if (auto leader = _game.party().getLeader()) {
-        runOnClientEnterScript(*leader);
+    // Placing the party ends its stealth and leaves solo mode.
+    Party &party = _game.party();
+    party.setSoloMode(false);
+    // Each companion placed takes up the alignment its influence gives.
+    for (const auto &member : party.members()) {
+        if (!member.creature) {
+            continue;
+        }
+        const auto identity = party.rosterIdentity(*member.creature);
+        if (identity && identity->kind == RosterKind::Npc) {
+            member.creature->recomputeInfluenceAlignment();
+        }
     }
-    _area->runOnEnterScript();
+}
+
+// The event carries whether a saved game was being loaded when the module
+// finished loading.
+void Module::signalLoaded() {
+    _game.queueScriptEvent(*this, *this,
+                           Event(static_cast<int>(SavedSignalEventType::ModuleLoaded), {static_cast<int32_t>(_game.isLoadingFromSaveGame())}, {}, {}, {}));
+}
+
+// The load script runs once the load is over, so it is never told the module
+// came from a save, and neither is the module's client-enter script that runs
+// next for the player character. The arrival of the creature the player
+// controls is then announced to the area like any other entry, with the
+// load-from-save answer the event carries, unless the load script has sent the
+// party on to another module.
+void Module::receiveLoadedSignal(bool loadFromSaveGame) {
+    struct LoadFromSaveScope {
+        Game &game;
+        bool live;
+        ~LoadFromSaveScope() { game.setLoadingFromSaveGame(live); }
+    } scope {_game, _game.isLoadingFromSaveGame()};
+    _game.setLoadingFromSaveGame(false);
+    runOnLoadScript();
+    if (_game.isModuleTransitionScheduled()) {
+        return;
+    }
+    if (auto player = _game.party().player()) {
+        receiveClientEntered(*player);
+    }
+    _game.setLoadingFromSaveGame(loadFromSaveGame);
+    if (auto leader = _game.party().getLeader()) {
+        _area->signalEntered(*leader);
+    }
+}
+
+void Module::receiveClientEntered(const Creature &player) {
+    _lastEnteredId = player.id();
+    if (!_info.onClientEnter.empty()) {
+        _game.scriptRunner().run(_info.onClientEnter, id());
+    }
 }
 
 void Module::runOnLoadScript() {
@@ -638,6 +613,10 @@ void Module::getEntryPoint(const std::string &waypoint, glm::vec3 &position, flo
 }
 
 bool Module::handle(const input::Event &event) {
+    // The player's controls are held while the area's transition is pending.
+    if (_area->transitionPending()) {
+        return false;
+    }
     if (_player && _player->handle(event))
         return true;
     if (_area->handle(event))
@@ -664,17 +643,48 @@ bool Module::handle(const input::Event &event) {
 }
 
 bool Module::handleMouseMotion(const input::MouseMotionEvent &event) {
+    _hoverPoint = glm::ivec2(event.x, event.y);
+    return true;
+}
+
+void Module::markHoverStale() {
+    _hoverStale = true;
+}
+
+void Module::updateHover() {
+    if (_hoverStale || _game.isDialogUnderWay() != _hoverDialogUnderWay) {
+        _hoverStale = false;
+        _hoverDialogUnderWay = _game.isDialogUnderWay();
+        if (!_hoverPoint) {
+            _hoverPoint = _game.pointerPosition();
+        }
+    }
+    if (!_hoverPoint) {
+        return;
+    }
+    const glm::ivec2 point = *_hoverPoint;
+    _hoverPoint.reset();
+    if (!_area) {
+        return;
+    }
     CursorType cursor = CursorType::Default;
 
-    auto object = _area->getObjectAt(event.x, event.y);
-    if (object && object->isSelectable()) {
-        auto objectPtr = _game.getObjectById(object->id());
+    // While the mouse turns the camera, the pointer is on a HUD control or a
+    // conversation is under way, nothing in the world is under the pointer.
+    const Camera *camera = _game.getActiveCamera();
+    const bool worldHidden = (camera && camera->isMouseLookMode()) || _game.isPointerOnHUD(point.x, point.y) ||
+                             _game.isDialogUnderWay();
+    auto object = worldHidden ? std::nullopt : _area->getObjectAt(point.x, point.y);
+    if (object && object->get().isSelectable()) {
+        Object &picked = object->get();
+        auto objectPtr = _game.getObjectById(picked.id());
         _area->hilightObject(objectPtr);
 
-        bool hostile = object->type() == ObjectType::Creature && !object->isDead()
-            ? isHostileToPartyLeader(*static_cast<Creature *>(object)) : false;
-        cursor = contextualCursor(object->type(), object->isDead(), hostile);
-        if (auto trigger = dyn_cast<Trigger>(object)) {
+        bool hostile = picked.type() == ObjectType::Creature && !picked.isDead()
+                           ? isHostileToPartyLeader(static_cast<Creature &>(picked))
+                           : false;
+        cursor = contextualCursor(picked.type(), picked.isDead(), hostile);
+        if (auto trigger = dyn_cast<Trigger>(&picked)) {
             cursor = cursorTypeForCursorsRow(_services.resource.twoDas, trigger->cursorRow());
         }
     } else {
@@ -682,24 +692,41 @@ bool Module::handleMouseMotion(const input::MouseMotionEvent &event) {
     }
 
     _game.setCursorType(cursor);
-
-    return true;
 }
 
 bool Module::handleMouseButtonDown(const input::MouseButtonEvent &event) {
-    if (event.button != input::MouseButton::Left) {
+    // While a conversation is under way a click in the world neither selects
+    // nor gives an order.
+    if (event.button != input::MouseButton::Left || _game.isDialogUnderWay()) {
         return false;
     }
     auto object = _area->getObjectAt(event.x, event.y);
-    if (!object || !object->isSelectable()) {
+    if (!object || !object->get().isSelectable()) {
         return false;
     }
-    clickObject(_game.getObjectById(object->id()));
+    auto objectPtr = _game.getObjectById(object->get().id());
+    if (!objectPtr) {
+        return false;
+    }
+    // World-click handling publishes the selected target before
+    // interaction. Repeat clicks must rebind it too; hover and programmatic
+    // selection are not substitutes for this player-input producer.
+    _game.setLastTarget(objectPtr->id());
+    auto selectedObject = _area->selectedObject();
+    if (objectPtr != selectedObject) {
+        _area->selectObject(objectPtr);
+        return true;
+    }
+    onObjectClick(objectPtr);
 
     return true;
 }
 
 bool Module::clickObject(const std::shared_ptr<Object> &object) {
+    if (!object) {
+        return false;
+    }
+    _game.setLastTarget(object->id());
     if (object != _area->selectedObject()) {
         _area->selectObject(object);
         return false;
@@ -708,7 +735,12 @@ bool Module::clickObject(const std::shared_ptr<Object> &object) {
     return true;
 }
 
-void Module::onObjectClick(const std::shared_ptr<Object> &object) {
+// No click gives an order while a conversation is under way, the default
+// action key's included.
+void Module::onObjectClick(const std::shared_ptr<Object> &object, bool sound) {
+    if (!_game.party().getLeader() || _game.isDialogUnderWay()) {
+        return;
+    }
     // A Shepard cameo (cameo.h) is a stage prop: one line from his sound set,
     // here and only here (a co-op client barks locally, no command to the host).
     if (isCameoObject(*object)) {
@@ -724,7 +756,7 @@ void Module::onObjectClick(const std::shared_ptr<Object> &object) {
     }
     switch (object->type()) {
     case ObjectType::Creature:
-        onCreatureClick(std::static_pointer_cast<Creature>(object));
+        onCreatureClick(std::static_pointer_cast<Creature>(object), sound);
         break;
     case ObjectType::Door:
         onDoorClick(std::static_pointer_cast<Door>(object));
@@ -732,31 +764,30 @@ void Module::onObjectClick(const std::shared_ptr<Object> &object) {
     case ObjectType::Placeable:
         onPlaceableClick(std::static_pointer_cast<Placeable>(object));
         break;
-    case ObjectType::Trigger: {
-        // A detected trap: the default action disables it.
-        auto trap = std::static_pointer_cast<Trigger>(object);
-        auto leader = _game.party().getLeader();
-        if (leader && trap->isTrap() && trap->trapFields().disarmable) {
-            leader->clearAllActions();
-            auto action = _game.newAction<TrapSkillAction>(ActionType::DisableTrap, trap);
-            action->setUserAction(true);
-            leader->addAction(std::move(action));
-        }
-        break;
-    }
     default:
         break;
     }
 }
 
-bool Module::isHostileToPartyLeader(const Creature &creature) const {
-    if (creature.isDead()) {
-        return false;
+void Module::removeWorldJournalEntry(int32_t id, bool byStrRef) {
+    auto entry = std::find_if(_worldJournal.rbegin(), _worldJournal.rend(), [&](const WorldJournalEntry &e) {
+        return e.byStrRef == byStrRef && e.id == id;
+    });
+    if (entry != _worldJournal.rend()) {
+        _worldJournal.erase(std::next(entry).base());
     }
-    return _services.game.reputes.getIsEnemy(creature, *_game.party().getLeader());
 }
 
-void Module::onCreatureClick(const std::shared_ptr<Creature> &creature) {
+// With no one under control nothing is hostile to the leader.
+bool Module::isHostileToPartyLeader(const Creature &creature) const {
+    const auto leader = _game.party().getLeader();
+    if (!leader || creature.isDead()) {
+        return false;
+    }
+    return _services.game.reputes.getIsEnemy(creature, *leader);
+}
+
+void Module::onCreatureClick(const std::shared_ptr<Creature> &creature, bool sound) {
     if (creature && creature->isCameo()) {
         cameoBark(*creature); // a stage prop: one line, nothing more
         return;
@@ -765,27 +796,67 @@ void Module::onCreatureClick(const std::shared_ptr<Creature> &creature) {
 
     std::shared_ptr<Creature> partyLeader(_game.party().getLeader());
 
+    // A dead creature is looted through its body bag, never directly.
     if (creature->isDead()) {
-        if (!creature->items().empty()) {
-            partyLeader->clearAllActions();
-            partyLeader->addAction(_game.newAction<OpenContainerAction>(creature));
+        return;
+    }
+    if (isHostileToPartyLeader(*creature)) {
+        // The default action on a hostile creature is the menu attack,
+        // which a restricted area does not offer. A click plays its sound.
+        if (_area && _area->playerRestrictMode()) {
+            return;
         }
-    } else {
-        if (isHostileToPartyLeader(*creature)) {
-            partyLeader->clearAllActions();
-            auto action = _game.newAction<AttackObjectAction>(creature);
-            action->setUserAction(true);
-            partyLeader->addAction(std::move(action));
-        } else if (!creature->conversation().empty()) {
-            partyLeader->clearAllActions();
-            auto action = _game.newAction<StartConversationAction>(creature, "");
-            action->setPlayerOrder(true);
-            partyLeader->addAction(std::move(action));
+        if (sound) {
+            _services.game.guiSounds.play(_services.game.guiSounds.getActionAccepted());
+        }
+        if (_game.prepareMenuAttack(*partyLeader, creature)) {
+            // A click on another foe in combat retargets: the leader's
+            // orders toward the foe it was after go first. A round entry
+            // alone waited behind a walk to the old foe, which went on for
+            // good when that foe was boxed in.
+            const uint32_t attempted = partyLeader->getAttemptedAttackTarget();
+            if (partyLeader->isInCombat() && attempted != script::kObjectInvalid && attempted != creature->id()) {
+                _game.combat().clearAllOrders(*partyLeader);
+            }
+            _game.sendAttack(*partyLeader, creature);
+        }
+    } else if (!creature->conversation().empty() && !creature->isInCombat()) {
+        // A creature in combat does not answer a click to talk, and nobody
+        // does while clicks are shut off.
+        if (!_game.canClick()) {
+            return;
+        }
+        // The clicked creature drops everything it was doing and, unless it
+        // keeps its facing or cannot be commanded, turns to the leader. The
+        // leader drops everything too and goes to talk.
+        creature->clearAllActions(true);
+        if (!creature->isNotReorienting() && creature->isCommandable()) {
+            creature->face(*partyLeader);
+        }
+        partyLeader->clearAllActions(true);
+        const bool underWay = _game.isDialogUnderWay();
+        _game.setDialogUnderWay(true);
+        auto talk = _game.newAction<StartConversationAction>(creature, "");
+        partyLeader->addAction(talk);
+        // Co-op fork: a click refused admission (another conversation is
+        // pending, a creature's that has not set off yet) starts nothing and
+        // leaves the conversation under way as it found it; set, it held
+        // every later click shut for as long as the other one waited, and for
+        // good when that one never ran.
+        if (!talk->holdsAdmission()) {
+            _game.setDialogUnderWay(underWay);
         }
     }
 }
 
+// Opening or using an object is an order a creature that cannot be commanded
+// does not take. A door's default action first clears the leader's orders, as
+// the player's controls clear them.
 void Module::onDoorClick(const std::shared_ptr<Door> &door) {
+    _game.combat().clearAllOrders(*_game.party().getLeader());
+    if (!_game.party().getLeader()->isCommandable()) {
+        return;
+    }
     std::shared_ptr<Creature> partyLeader(_game.party().getLeader());
     if (door->isAreaExit()) {
         if (_game.instantDoorTransitions()) {
@@ -794,8 +865,7 @@ void Module::onDoorClick(const std::shared_ptr<Door> &door) {
             return;
         }
         // Retail walks the leader to the exit first; the transition, or the
-        // door's fail-to-open, happens on arrival.
-        partyLeader->clearAllActions();
+        // door's fail-to-open, happens on arrival (useTransitionDoorOnArrival).
         auto action = _game.newAction<OpenDoorAction>(door);
         action->setUserAction(true);
         action->setUseTransition(true);
@@ -803,8 +873,8 @@ void Module::onDoorClick(const std::shared_ptr<Door> &door) {
         return;
     }
     if (!door->isOpen()) {
-        partyLeader->clearAllActions();
         partyLeader->addAction(_game.newAction<OpenDoorAction>(door));
+        _game.delayNextEnemyAutoPause();
     }
 }
 
@@ -817,11 +887,11 @@ void Module::useTransitionDoorOnArrival(const std::shared_ptr<Door> &door, const
     // opened it without unlocking it (the Taris elevator in a disguise).
     bool shut = !door->isOpen() || door->isOpening();
     if (shut && door->isLocked()) {
-        tryUnlockDoorWithKey(_game, *door, *user, _game.party());
+        useCarriedKey(*user, *door, door->lock(), false);
     }
     if (shut && door->isLocked()) {
         door->setPendingTransitionUse(user->id());
-        door->onFailToOpen(*user);
+        signalFailToOpen(*door, *user);
         return;
     }
     if (door->isOpening()) {
@@ -843,319 +913,1085 @@ void Module::useTransitionDoor(const std::shared_ptr<Door> &door, const std::sha
     if (auto *coop = _game.coop(); coop && coop->interceptTransition(door->linkedToModule(), door->linkedTo(), 0, user->id())) {
         return;
     }
+    door->setLastEnteredId(user->id());
     _game.scheduleModuleTransition(door->linkedToModule(), door->linkedTo());
 }
 
+// A placeable's default action is a use, given as an order: it clears the
+// leader's actions unless the leader is busy, and then follows them. A use
+// starts no conversation of its own; the placeable's used script may, and in
+// KotOR 129 of the 130 conversation placeables with an OnUsed script do,
+// many choosing between dialogs, as the Taris sewer force field's
+// k_ptar_startconv does between its computer and Mission's tar05_ff_dlg2.
 void Module::onPlaceableClick(const std::shared_ptr<Placeable> &placeable) {
     std::shared_ptr<Creature> partyLeader(_game.party().getLeader());
-
-    switch (placeable->clickAction()) {
-    case Placeable::ClickAction::OpenContainer:
-        partyLeader->clearAllActions();
-        partyLeader->addAction(_game.newAction<OpenContainerAction>(placeable));
-        break;
-    case Placeable::ClickAction::Use:
-        // Walk up, then OnUsed, which may start the conversation itself.
-        partyLeader->clearAllActions();
-        partyLeader->addAction(_game.newAction<InteractObjectAction>(placeable));
-        break;
-    case Placeable::ClickAction::Converse:
-        partyLeader->clearAllActions();
-        {
-            auto action = _game.newAction<StartConversationAction>(placeable, "");
-            action->setPlayerOrder(true);
-            partyLeader->addAction(std::move(action));
-        }
-        break;
-    case Placeable::ClickAction::None:
-        if (placeable->hasInventory()) {
-            // A locked container: the click only stops what the leader did.
-            partyLeader->clearAllActions();
-        }
-        break;
+    if (!partyLeader->isCommandable() || !_game.canClick()) {
+        return;
     }
+    partyLeader->clearOrdersUnlessBusy();
+    partyLeader->addAction(_game.newAction<OpenContainerAction>(placeable));
+}
+
+static constexpr uint32_t kBodyBagDelayMilliseconds = 500;
+static constexpr int kDefaultBodyBagAppearance = 3;
+
+// A dead creature or a destroyed placeable leaves its items in a body bag,
+// added to the area half a second later. A creature whose bag row is a
+// corpse leaves one even with nothing to hold.
+uint32_t Module::spawnBodyBag(Object &source) {
+    auto *creature = dyn_cast<Creature>(&source);
+    if (creature) {
+        creature->stripHandWeapons();
+    }
+    auto area = source.spatialArea();
+    if (!area) {
+        return script::kObjectInvalid;
+    }
+    // A placeable with nothing to hold leaves no bag.
+    if (!creature && source.items().empty()) {
+        return script::kObjectInvalid;
+    }
+    const auto &tables = _services.game.combatTables;
+    std::optional<int> appearance;
+    std::optional<int> nameStrRef;
+    bool corpse = false;
+    if (creature) {
+        // A bag row of 0 takes the appearance's row.
+        const int appearanceRow = creature->appearanceBodyBagRow().value_or(0);
+        const int row = creature->bodyBagRow() != 0 ? creature->bodyBagRow() : appearanceRow;
+        corpse = tables.bodyBag(row).corpse;
+        if (!corpse && creature->dropableItems().empty() && creature->gold() == 0) {
+            return script::kObjectInvalid;
+        }
+        const auto own = tables.bodyBag(creature->bodyBagRow());
+        appearance = own.appearance ? own.appearance : tables.bodyBag(appearanceRow).appearance;
+        nameStrRef = own.nameStrRef;
+    } else {
+        const auto bagRow = tables.bodyBag(cast<Placeable>(source).bodyBagRow());
+        appearance = bagRow.appearance;
+        nameStrRef = bagRow.nameStrRef;
+    }
+    std::vector<std::shared_ptr<Object>> noObsolete;
+    std::shared_ptr<Placeable> bag;
+    _game.replaceRuntimeObjectGraph(
+        noObsolete,
+        [&]() {
+            bag = _game.newPlaceable();
+            bag->loadBodyBag(appearance.value_or(kDefaultBodyBagAppearance));
+        },
+        []() noexcept {});
+    bag->fillBodyBag(source, corpse, nameStrRef);
+
+    SavedEventRecord event;
+    _game.setEventDueAfter(event, kBodyBagDelayMilliseconds);
+    event.object = SavedObjectReference::fromRuntimeId(area->get().id());
+    event.caller = SavedObjectReference::fromRuntimeId(source.id());
+    event.eventId = static_cast<uint32_t>(SavedEventType::SpawnBodyBag);
+    event.payload = SavedBodyBag {SavedObjectReference::fromRuntimeId(bag->id()), source.position()};
+    enqueueSaveEvent(std::move(event));
+    return bag->id();
 }
 
 size_t Module::pendingSavedEventCount() const {
-    return static_cast<size_t>(std::count(
-        _savedEventLive.begin(), _savedEventLive.end(), true));
+    return _pendingSavedEvents.size();
 }
 
 void Module::deserializeSavedEventQueue(
     const resource::Gff &ifo,
     const SerializedIdentityContext &identityContext) {
-    _savedEventQueue = SavedEventQueue::fromGff(ifo, identityContext);
-    _savedEventLive.clear();
-    _savedEventReferencesBound.clear();
-    _savedEventLive.reserve(_savedEventQueue.events.size());
-    for (const auto &event : _savedEventQueue.events) {
-        _savedEventLive.push_back(event.shouldRestore());
-    }
+    auto queue = SavedEventQueue::fromGff(ifo, identityContext);
+    _pendingSavedEvents.clear();
     _publishedSavedEvents.clear();
     _savedEventsPublished = false;
+    // Every event but a discarded one is kept. One that cannot run stays
+    // pending, is never published, and is saved again as it was loaded.
+    for (auto &event : queue.events) {
+        const auto index = _nextSavedEventIndex++;
+        if (event.shouldRestore()) {
+            _pendingSavedEvents.emplace(index, PendingSavedEvent {std::move(event)});
+        }
+    }
 }
 
 std::vector<SavedEventRecord> Module::saveEventSnapshot() const {
-    // Stable-frame semantic snapshot; byte encoding is deliberately later E3.
     std::vector<SavedEventRecord> result;
-    for (size_t index = 0; index < _savedEventQueue.events.size(); ++index) {
-        if (index < _savedEventLive.size() && _savedEventLive[index]) {
-            result.push_back(_savedEventQueue.events[index]);
+    result.reserve(_pendingSavedEvents.size());
+    for (const auto &[index, pending] : _pendingSavedEvents) {
+        result.push_back(pending.record);
+        if (!pending.command) {
+            continue;
         }
+        // A delayed command is saved as a timed event:
+        // the script situation of its DoCommand continuation.
+        auto savedAction = pending.command->saveFacingState();
+        const auto *situation =
+            savedAction && savedAction->type() == SavedActionType::DoCommand && savedAction->parameters.size() == 1
+                ? std::get_if<SerializedScriptSituation>(&savedAction->parameters.front().payload)
+                : nullptr;
+        if (!situation) {
+            std::ostringstream message;
+            message << "live delayed action has no serializable timed-event representation"
+                    << ": ownerId=" << pending.record.object.id
+                    << " eventIndex=" << index
+                    << " actionType=" << static_cast<int>(pending.command->type());
+            throw ValidationException(message.str());
+        }
+        result.back().payload = *situation;
     }
     return result;
 }
 
-size_t Module::enqueueSaveEvent(SavedEventRecord event) {
-    // New events bind through the current B registry before becoming visible to
-    // a save snapshot; raw IDs never gain cross-session authority.
-    const bool referencesBound = event.bindObjectReferences(_game);
-    _savedEventQueue.events.push_back(std::move(event));
-    _savedEventLive.push_back(true);
-    _savedEventReferencesBound.push_back(referencesBound);
-    return _savedEventQueue.events.size() - 1;
+size_t Module::enqueueSaveEvent(SavedEventRecord event, std::shared_ptr<Action> command, bool keepsCallerFade) {
+    // Bind before snapshot/publication, while this registry owns the domain.
+    event.bindObjectReferences(_game);
+    return enqueueBoundSaveEvent(std::move(event), std::move(command), keepsCallerFade);
+}
+
+// Only the target decides whether a bound event can be delivered.
+static bool isTargetBound(const SavedEventRecord &event) {
+    return event.object.isInvalid() || event.object.boundObject() != nullptr;
 }
 
 size_t Module::enqueueBoundSaveEvent(
-    SavedEventRecord event, bool referencesBound) {
-    // Ordinary travel captures Party timers while the source registry still
-    // owns their reference domain. The record already carries C4 exact-
-    // incarnation handles; looking its numeric carriers up again after the
-    // destination publishes could alias an unrelated object.
-    _savedEventQueue.events.push_back(std::move(event));
-    _savedEventLive.push_back(true);
-    _savedEventReferencesBound.push_back(referencesBound);
-    return _savedEventQueue.events.size() - 1;
+    SavedEventRecord event, std::shared_ptr<Action> command, bool keepsCallerFade) {
+    // The caller has bound the target already.
+    const auto index = _nextSavedEventIndex++;
+    PendingSavedEvent pending {std::move(event)};
+    pending.targetBound = isTargetBound(pending.record);
+    pending.command = std::move(command);
+    pending.keepsCallerFade = keepsCallerFade;
+    _pendingSavedEvents.emplace(index, std::move(pending));
+    if (_savedEventsPublished) {
+        publishSavedEvent(index);
+    }
+    return index;
 }
 
 bool Module::cancelSaveEvent(size_t index) {
-    if (index >= _savedEventLive.size() || !_savedEventLive[index]) {
+    const auto pending = _pendingSavedEvents.find(index);
+    if (pending == _pendingSavedEvents.end()) {
         return false;
     }
-    _savedEventLive[index] = false;
-    for (auto &published : _publishedSavedEvents) {
-        if (published.savedIndex == index) {
-            published.delivered = true;
-        }
+    if (const auto due = pending->second.publishedDueMilliseconds) {
+        _publishedSavedEvents.erase(SavedEventDeadline {*due, index});
     }
+    _pendingSavedEvents.erase(pending);
     return true;
 }
 
 void Module::bindSavedEventQueue() {
-    _savedEventReferencesBound.clear();
-    _savedEventReferencesBound.reserve(_savedEventQueue.events.size());
-    for (auto &event : _savedEventQueue.events) {
-        _savedEventReferencesBound.push_back(
-            !event.shouldRestore() || event.bindObjectReferences(_game));
+    for (auto &[index, pending] : _pendingSavedEvents) {
+        pending.record.bindObjectReferences(_game);
+        pending.targetBound = isTargetBound(pending.record);
     }
 }
 
+void Module::restoreProjectilePresentations() {
+    if (!_projectilesAwaitingRestore) {
+        return;
+    }
+    _projectilesAwaitingRestore = false;
+    _services.game.projectiles.restorePresentations(std::move(_savedProjectiles), _game, _services);
+    _savedProjectiles.clear();
+}
 void Module::publishSavedEventQueue() {
     if (_savedEventsPublished) {
         return;
     }
-    SavedScriptSituationImporter importer(
-        _game, _services.resource.scripts);
     _publishedSavedEvents.clear();
-
-    for (size_t index = 0; index < _savedEventQueue.events.size(); ++index) {
-        const auto &savedEvent = _savedEventQueue.events[index];
-        if (!savedEvent.shouldRestore() ||
-            index >= _savedEventReferencesBound.size() ||
-            !_savedEventReferencesBound[index] ||
-            savedEvent.executionSupport() != SavedExecutionSupport::Executable) {
-            continue;
-        }
-
-        PublishedSavedEvent event;
-        event.savedIndex = index;
-        // Both fields are Dwords and a day is at most 255 * 60 * 1000 * 24 ms,
-        // so the composition cannot overflow the 64-bit clock.
-        event.dueMilliseconds =
-            static_cast<uint64_t>(savedEvent.day) *
-                _game.millisecondsPerWorldDay() +
-            savedEvent.time;
-        if (savedEvent.eventId == static_cast<uint32_t>(SavedEventType::Timed)) {
-            auto situation = std::get_if<SerializedScriptSituation>(
-                &savedEvent.payload);
-            if (!situation) {
-                continue;
-            }
-            auto imported = importer.import(*situation);
-            if (!imported) {
-                warn("Module: preserving unsupported timed event: " + imported.message);
-                continue;
-            }
-            event.continuation = std::move(imported.continuation);
-        }
-        _publishedSavedEvents.push_back(std::move(event));
+    for (const auto &[index, pending] : _pendingSavedEvents) {
+        publishSavedEvent(index);
     }
     _savedEventsPublished = true;
 }
 
-void Module::dispatchDueSavedEvents() {
-    for (auto &published : _publishedSavedEvents) {
-        if (published.delivered) {
-            continue;
+void Module::publishSavedEvent(size_t index) {
+    auto &pending = _pendingSavedEvents.find(index)->second;
+    const auto &savedEvent = pending.record;
+    if (!pending.targetBound) {
+        return;
+    }
+    if (!pending.command && savedEvent.executionSupport() != SavedExecutionSupport::Executable) {
+        return;
+    }
+    PublishedSavedEvent event;
+    event.savedIndex = index;
+    event.dueMilliseconds = _game.toWorldMilliseconds(savedEvent.day, savedEvent.time);
+    event.command = pending.command;
+    event.keepsCallerFade = pending.keepsCallerFade;
+    if (!pending.command && savedEvent.eventId == static_cast<uint32_t>(SavedEventType::Timed)) {
+        SavedScriptSituationImporter importer(_game, _services.resource.scripts);
+        auto imported = importer.import(std::get<SerializedScriptSituation>(savedEvent.payload));
+        if (!imported) {
+            warn("Module: keeping a timed event that cannot be resumed: " + imported.message);
+            return;
         }
-        if (published.dueMilliseconds <= _game.worldTimeMilliseconds()) {
-            deliverSavedEvent(published);
+        event.continuation = std::move(imported.continuation);
+    }
+    const SavedEventDeadline deadline {event.dueMilliseconds, index};
+    _publishedSavedEvents.emplace(deadline, std::move(event));
+    pending.publishedDueMilliseconds = deadline.first;
+}
+
+void Module::dispatchDueSavedEvents() {
+    publishSavedEventQueue();
+    detail::dispatchDueSavedEvents(_publishedSavedEvents, _dispatchingSavedEvents, [&]() { return _game.worldTimeMilliseconds(); }, [&](PublishedSavedEvent &event) { deliverSavedEvent(event); }, [&]() { return static_cast<bool>(_game.movie()); });
+}
+
+void Module::dropPendingEvents(const Object &target) {
+    for (auto it = _pendingSavedEvents.begin(); it != _pendingSavedEvents.end();) {
+        const auto index = it->first;
+        const bool matches = it->second.record.object.boundObject().get() == &target;
+        ++it;
+        if (matches) {
+            cancelSaveEvent(index);
         }
     }
 }
 
 void Module::deliverSavedEvent(PublishedSavedEvent &published) {
-    published.delivered = true;
-    if (published.savedIndex < _savedEventLive.size()) {
-        _savedEventLive[published.savedIndex] = false;
-    }
-    const auto &savedEvent = _savedEventQueue.events[published.savedIndex];
+    // Remove the pending node before callbacks. The local value owns its payload
+    // through delivery, including exception unwinding.
+    auto node = _pendingSavedEvents.extract(published.savedIndex);
+    const auto savedEvent = std::move(node.mapped().record);
+    node = {};
+    // An event whose target has gone since it was queued is consumed.
     auto target = savedEvent.object.boundObject();
     if (!target) {
         return;
     }
+    // A creature that has not yet run its creation script runs it before it
+    // takes any event.
+    if (auto creature = dyn_cast<Creature>(target)) {
+        creature->runSpawnScript();
+    }
+    if (!published.command && savedEvent.executionSupport() != SavedExecutionSupport::Executable) {
+        return;
+    }
 
     switch (static_cast<SavedEventType>(savedEvent.eventId)) {
+    case SavedEventType::SpellImpact:
+    case SavedEventType::ItemOnHitSpellImpact:
+        deliverSpellImpact(savedEvent, *target);
+        break;
+    case SavedEventType::SignalEvent:
+        deliverSignalEvent(savedEvent, target);
+        break;
+    case SavedEventType::OnMeleeAttacked:
+        deliverAttackedEvent(savedEvent, *target);
+        break;
+    case SavedEventType::SafeProjectile:
+        deliverSafeProjectile(savedEvent);
+        break;
+    case SavedEventType::DestroyObject:
+        deliverDestruction(target, published.keepsCallerFade);
+        break;
+    case SavedEventType::OpenObject: {
+        // The caller opens the placeable's inventory.
+        auto placeable = std::dynamic_pointer_cast<Placeable>(target);
+        auto opener = std::dynamic_pointer_cast<Creature>(savedEvent.caller.boundObject());
+        if (placeable && opener) {
+            placeable->openInventory(*opener);
+        }
+        break;
+    }
+    case SavedEventType::SpawnBodyBag:
+        deliverBodyBag(std::get<SavedBodyBag>(savedEvent.payload), cast<Area>(*target));
+        break;
+    case SavedEventType::RemoveFromArea:
+        deliverRemovalFromArea(savedEvent, target);
+        break;
+    case SavedEventType::CloseObject:
+        // A door swings shut, with the door linked to it, and runs its closed
+        // script with the caller as the last to close it.
+        if (auto door = dyn_cast<Door>(target)) {
+            door->close();
+            const auto closer = savedEvent.caller.boundObject();
+            door->onClosed(closer ? closer->id() : script::kObjectInvalid);
+        }
+        break;
+    case SavedEventType::PlayAnimation:
+        deliverAnimation(savedEvent, *target);
+        break;
+    case SavedEventType::DecrementStackSize:
+        // An item's stack loses one; the last one goes with the item.
+        if (auto item = dyn_cast<Item>(target)) {
+            if (item->stackSize() > 1) {
+                item->setStackSize(item->stackSize() - 1);
+            } else {
+                deliverDestruction(item, false);
+            }
+        }
+        break;
+    case SavedEventType::AcquireItem:
+        // A placeable takes the caller, an item no one possesses, into its
+        // inventory and announces it acquired from no one, as the event
+        // names no giver. An item something possesses stays there.
+        if (auto item = std::dynamic_pointer_cast<Item>(savedEvent.caller.boundObject());
+            item && item->possessorId() == script::kObjectInvalid) {
+            if (auto placeable = dyn_cast<Placeable>(target)) {
+                placeable->receiveItem(item);
+            }
+        }
+        break;
     case SavedEventType::Timed:
-        if (published.continuation) {
+        // The situation runs as the target whatever its state:
+        // dead, stunned or in a combat round, and without its action queue.
+        if (published.command) {
+            published.command->execute(published.command, *target, 0.0f);
+        } else if (published.continuation) {
             _game.scriptRunner().run(
                 *published.continuation, _game, target->id());
         }
         break;
-    case SavedEventType::ApplyEffect: {
-        auto savedEffect = std::get_if<EffectInstance>(&savedEvent.payload);
-        if (!savedEffect) {
-            break;
-        }
-        EffectInstance effect(*savedEffect);
-        if (effect.durationType() == DurationType::Temporary) {
-            auto remaining = _game.remainingEffectDuration(effect);
-            if (!remaining || *remaining <= 0.0f) {
-                break;
-            }
-            effect.remainingDuration = *remaining;
-        }
-        if (effect.hasStableId()) {
-            _game.importEffectId(effect.id);
-        } else {
-            effect.id = _game.allocateEffectId();
-        }
-        target->restoreEffect(std::move(effect));
+    case SavedEventType::ApplyEffect:
+        deliverAppliedEffect(std::get<EffectInstance>(savedEvent.payload), *target);
         break;
-    }
-    case SavedEventType::RemoveEffect: {
-        auto effect = std::get_if<EffectInstance>(&savedEvent.payload);
-        if (effect) {
-            target->removeEffectsById(effect->id);
-        }
+    case SavedEventType::RemoveEffect:
+        target->removeEffectsById(std::get<EffectInstance>(savedEvent.payload).id);
         break;
-    }
-    case SavedEventType::SignalEvent: {
-        auto saved = std::get_if<SavedScriptEvent>(&savedEvent.payload);
-        if (!saved) {
-            break;
-        }
-        std::vector<std::shared_ptr<Object>> objects;
-        objects.reserve(saved->objects.size());
-        for (const auto &reference : saved->objects) {
-            objects.push_back(reference.boundObject());
-        }
-        auto caller = savedEvent.caller.boundObject();
-        _game.scriptEvents().signal(
-            target->id(),
-            caller ? caller->id() : script::kObjectInvalid,
-            eventFromSaved(*saved, std::move(objects)));
+    case SavedEventType::FeedbackMessage:
+        showCombatFeedbackMessage(_game, savedEvent.caller.boundObject(), *target,
+                                  std::get<CombatFeedbackMessage>(savedEvent.payload));
         break;
-    }
     default:
         break;
     }
 }
 
+void Module::deliverSpellImpact(const SavedEventRecord &savedEvent, Object &target) {
+    if (const auto *hit = std::get_if<SavedWeaponImpact>(&savedEvent.payload)) {
+        auto source = hit->source.boundObject();
+        auto applications = hit->applications;
+        for (auto &application : applications) {
+            application.creator = source;
+        }
+        if (!std::dynamic_pointer_cast<Creature>(source)) {
+            return;
+        }
+        applyItemOnHitApplications(std::move(applications), target, _game, _services);
+        return;
+    }
+    const auto *impact = std::get_if<SavedSpellImpact>(&savedEvent.payload);
+    if (!impact) {
+        return;
+    }
+    auto caster = impact->caster.boundObject();
+    if (!caster) {
+        return;
+    }
+    // The impact runs the script it carries, even for a spell spells.2da has
+    // no row for.
+    const auto type = static_cast<SpellType>(impact->spellId);
+    auto known = _services.game.spells.get(type);
+    Spell spell = known ? *known : Spell();
+    spell.type = type;
+    spell.impactScript = impact->script;
+    auto spellTarget = impact->target.boundObject();
+    // The event updates the spell and its cost; the impact otherwise reads
+    // the caster as it is now: its caster level, metamagic, casting class,
+    // level override and facing.
+    SpellCastContext context = caster->spellCastContext();
+    context.spellId = impact->spellId;
+    context.forcePointCost = impact->finalForceCost;
+    const float targetFacing = scriptFacingFromObject(caster->getFacing());
+    auto position = impact->targetPosition;
+    if (spellTarget && spellTarget->type() < ObjectType::Module &&
+        caster->spatialArea() && caster->sharesSpatialArea(*spellTarget)) {
+        position = spellTarget->position();
+    }
+    const auto item = impact->item.boundObject();
+    // An item's on-hit impact casts at the event's item level, which a spell
+    // impact event does not carry: zero.
+    const std::optional<int> overrideLevel =
+        savedEvent.eventId == static_cast<uint32_t>(SavedEventType::ItemOnHitSpellImpact)
+            ? std::optional<int>(0)
+            : std::nullopt;
+    // A creature's on-hit impact measures its flight again, on the default
+    // path, to where the impact lands.
+    if (overrideLevel && isa<Creature>(caster.get()))
+        caster->setLastSpellProjectileMilliseconds(spellProjectileTimeMilliseconds(
+            spell, caster->position(), position, ProjectilePathType::Default));
+    runSpellImpact(_game, spell, *caster, spellTarget,
+                   std::make_shared<Location>(position, targetFacing), context, item, overrideLevel);
+}
+
+// A conversation event carries in its integers the number of pieces of the
+// match, the whole string included, the pattern number, whether the
+// conversation is private and whether it ignores its start range, and in its
+// strings the dialog, then the pieces after the whole string. A shout names no
+// dialog, is not private and doesn't ignore its range. The hearer takes the
+// pattern number, the pieces, the dialog, the privacy and the start range. A
+// request to talk carries -1 for the count and the pattern number: it matched
+// no pattern.
+static Object::ConversationEvent conversationEventOf(const SavedScriptEvent &event, uint32_t speaker) {
+    Object::ConversationEvent result;
+    result.speaker = speaker;
+    if (event.integers.size() > 1) {
+        result.patternNumber = event.integers[1];
+    }
+    const int32_t count = event.integers.empty() ? 0 : event.integers[0];
+    for (int32_t i = 1; i < count; ++i) {
+        result.matchedPieces.push_back(static_cast<size_t>(i) < event.strings.size() ? event.strings[i] : "");
+    }
+    if (!event.strings.empty()) {
+        result.conversation = event.strings[0];
+    }
+    result.privateConversation = event.integers.size() > 2 && event.integers[2] != 0;
+    result.ignoreStartRange = event.integers.size() > 3 && event.integers[3] != 0;
+    return result;
+}
+
+void Module::deliverSignalEvent(const SavedEventRecord &savedEvent, const std::shared_ptr<Object> &target) {
+    using Signal = SavedSignalEventType;
+    const auto &event = std::get<SavedScriptEvent>(savedEvent.payload);
+    const auto type = static_cast<Signal>(event.type);
+    const auto callerId = [&savedEvent]() {
+        const auto caller = savedEvent.caller.boundObject();
+        return caller ? caller->id() : script::kObjectInvalid;
+    };
+    const auto subject = [&event]() { return event.objects.empty() ? nullptr : event.objects[0].boundObject(); };
+    const bool doorOrPlaceable = isa<Door>(target.get()) || isa<Placeable>(target.get());
+    auto placeable = dyn_cast<Placeable>(target);
+    auto encounter = dyn_cast<Encounter>(target);
+    auto areaOfEffect = dyn_cast<AreaOfEffect>(target);
+    if (type == Signal::Damaged) {
+        const auto damager = savedEvent.caller.boundObject();
+        if (auto door = dyn_cast<Door>(target)) {
+            door->receiveDamagedSignal(damager);
+        } else if (placeable) {
+            placeable->receiveDamagedSignal(damager);
+        }
+    } else if (type == Signal::Death) {
+        if (target.get() == this) {
+            receivePlayerDeathEvent(savedEvent.caller);
+        } else if (auto door = dyn_cast<Door>(target)) {
+            door->receiveDeathSignal(callerId());
+        } else if (placeable) {
+            placeable->receiveDeathSignal(callerId());
+        }
+    } else if (placeable && (type == Signal::InventoryOpened || type == Signal::InventoryClosed || type == Signal::Used)) {
+        // An inventory opened or closed runs the matching script with the
+        // one who opened or closed it; a usable placeable that was used
+        // runs its used script.
+        if (type == Signal::InventoryOpened) {
+            placeable->onOpen(callerId());
+        } else if (type == Signal::InventoryClosed) {
+            placeable->onClosed(callerId());
+        } else if (placeable->isUsable()) {
+            placeable->runOnUsed(savedEvent.caller.boundObject());
+        }
+    } else if (placeable && type == Signal::InventoryDisturbed) {
+        // A disturbed inventory runs its script with the one who disturbed
+        // it, the item and whether it was added or removed.
+        const auto item = subject();
+        placeable->runOnInvDisturbed(callerId(), static_cast<InventoryDisturbType>(event.integers.empty() ? 0 : event.integers[0]),
+                                     item ? item->id() : script::kObjectInvalid);
+    } else if (auto lock = target->findLock(); lock && (type == Signal::Locked || type == Signal::Unlocked)) {
+        // A door or placeable that was locked or unlocked remembers who did
+        // it and runs its script for that.
+        if (type == Signal::Locked) {
+            lock->get().onLocked(*target, callerId());
+        } else {
+            lock->get().onUnlocked(*target, callerId());
+        }
+    } else if (auto trap = target->findTrap(); trap && type == Signal::Disarmed) {
+        // A trap told it was disarmed remembers who did it and runs its disarm script.
+        trap->get().receiveDisarmSignal(*target, callerId());
+    } else if (type == Signal::FailToOpen && doorOrPlaceable) {
+        // A door, or in TSL a placeable, that failed to open for its caller
+        // runs its script for that; the first integer quiets a door's locked
+        // line. A KotOR placeable takes no notice.
+        if (auto door = dyn_cast<Door>(target)) {
+            door->onFailToOpen(callerId(), !event.integers.empty() && event.integers[0] != 0);
+        } else if (_game.isTSL()) {
+            placeable->onFailToOpen(callerId());
+        }
+    } else if (target.get() == this && (type == Signal::ItemActivated || type == Signal::ItemAcquired ||
+                                        type == Signal::ItemLost || type == Signal::ItemEquipped)) {
+        receiveItemEvent(event, savedEvent.caller);
+    } else if (target.get() == this && type == Signal::PlayerLevelUp) {
+        receivePlayerLevelUpEvent(savedEvent.caller);
+    } else if (target.get() == this && type == Signal::ModuleLoaded) {
+        receiveLoadedSignal(!event.integers.empty() && event.integers[0] != 0);
+    } else if (auto store = dyn_cast<Store>(target); store && type == Signal::InventoryOpened) {
+        store->onOpened(callerId());
+    } else if (encounter && (type == Signal::Heartbeat || type == Signal::Entered || type == Signal::Exited ||
+                             type == Signal::EncounterExhausted)) {
+        if (type == Signal::Heartbeat) {
+            encounter->receiveHeartbeatSignal();
+        } else if (type == Signal::EncounterExhausted) {
+            encounter->receiveExhaustedSignal();
+        } else if (type == Signal::Entered) {
+            encounter->receiveEnteredSignal(subject());
+        } else {
+            encounter->receiveExitedSignal(subject());
+        }
+    } else if (areaOfEffect && (type == Signal::Entered || type == Signal::Exited)) {
+        if (type == Signal::Entered) {
+            areaOfEffect->receiveEnteredSignal(subject());
+        } else {
+            areaOfEffect->receiveExitedSignal(subject());
+        }
+    } else if (auto area = dyn_cast<Area>(target); area && type == Signal::Entered) {
+        area->receiveEnteredSignal(savedEvent.caller.boundObject(), !event.integers.empty() && event.integers[0] != 0);
+    } else if (auto area = dyn_cast<Area>(target); area && type == Signal::Exited) {
+        area->receiveExitedSignal(savedEvent.caller.boundObject());
+    } else if (type == Signal::Clicked && (isa<Trigger>(target.get()) || isa<Door>(target.get()))) {
+        // A click reaches triggers and doors only; its first object is the
+        // one who clicked, and its first integer, on a door, the number of the
+        // transition it carries.
+        if (auto trigger = dyn_cast<Trigger>(target)) {
+            trigger->receiveClick(subject());
+        } else {
+            dyn_cast<Door>(target)->receiveClick(subject(), event.integers.empty() ? std::nullopt : std::optional<int>(event.integers[0]));
+        }
+    } else if (auto trigger = dyn_cast<Trigger>(target); trigger && (type == Signal::Entered || type == Signal::Exited)) {
+        // A trigger hears an entry or a departure of its first object. An
+        // entry's first integer lets a mine fire on anyone, and its second is
+        // the number of the transition it carries; an integer the event lacks
+        // is 0.
+        const auto integer = [&event](size_t index) {
+            return index < event.integers.size() ? event.integers[index] : 0;
+        };
+        if (type == Signal::Entered) {
+            trigger->receiveEntered(subject(), integer(1), integer(0) != 0);
+        } else {
+            trigger->receiveExited(subject());
+        }
+    } else if (type == Signal::Conversation && (isa<Creature>(target.get()) || doorOrPlaceable)) {
+        // A conversation event reaches creatures, placeables and doors only;
+        // the caller is the one who spoke.
+        target->receiveConversationEvent(conversationEventOf(event, callerId()));
+    } else if (type == Signal::UserDefined && !event.integers.empty()) {
+        _game.scriptRunner().run(target->getOnUserDefined(), {{script::ArgKind::Caller, script::Variable::ofObject(target->id())},
+                                                              {script::ArgKind::UserDefinedEventNumber, script::Variable::ofInt(event.integers[0])}});
+    } else if (type == Signal::SpellCastAt && event.integers.size() >= 2) {
+        deliverSpellCastAtSignal(event, *target);
+    }
+}
+
+// The spell-cast-at signal carries the spell and whether it is harmful in its
+// integers, and its caster as its first object.
+void Module::deliverSpellCastAtSignal(const SavedScriptEvent &event, Object &target) {
+    auto caster = event.objects.empty() ? nullptr : event.objects[0].boundObject();
+    const uint32_t casterId = caster ? caster->id() : script::kObjectInvalid;
+    const int spell = event.integers[0];
+    const int harmful = event.integers[1];
+    if (auto *creature = dyn_cast<Creature>(&target)) {
+        creature->receiveSpellCastAt(casterId, spell, harmful);
+        return;
+    }
+    // A door or placeable records the spell cast at it with the caster the
+    // signal names, even one that no longer exists; a harmful one also
+    // records that caster as the last hostile actor and excites the caster's
+    // spell row before the spell-cast-at script runs. A caster restored from
+    // a save that no longer exists names no object.
+    const bool doorOrPlaceable = isa<Door>(&target) || isa<Placeable>(&target);
+    uint32_t namedCasterId = casterId;
+    if (!caster && !event.objects.empty() && !event.objects[0].isInvalid() &&
+        !event.objects[0].isSerializedIdentity()) {
+        namedCasterId = event.objects[0].id;
+    }
+    if (doorOrPlaceable) {
+        target.setLastSpellCast(namedCasterId, spell, harmful);
+    }
+    if (doorOrPlaceable && harmful != 0) {
+        target.setLastHostileActor(namedCasterId);
+        if (auto casterCreature = caster ? dyn_cast<Creature>(caster) : nullptr) {
+            casterCreature->setExcitedState(kSpellCasterExcitedState);
+            casterCreature->removeCombatInvisibilityEffects();
+        }
+    }
+    _game.scriptRunner().run(target.getOnSpellCastAt(), {{script::ArgKind::Caller, script::Variable::ofObject(target.id())}});
+}
+
+void Module::deliverAttackedEvent(const SavedEventRecord &savedEvent, Object &target) {
+    const auto *attack = std::get_if<SavedCombatAttack>(&savedEvent.payload);
+    auto caller = savedEvent.caller.boundObject();
+    const uint32_t attackerId = caller ? caller->id() : script::kObjectInvalid;
+    std::optional<std::reference_wrapper<const AttackHistory>> history;
+    std::optional<std::reference_wrapper<const AttackEventFields>> fields;
+    if (attack) {
+        history = *attack->history;
+        fields = *attack->fields;
+    }
+    if (auto *creature = dyn_cast<Creature>(&target)) {
+        creature->receiveAttackEvent(history, attackerId, fields);
+    } else if (auto *door = dyn_cast<Door>(&target)) {
+        door->receiveAttackEvent(attackerId, fields);
+    } else if (auto *placeable = dyn_cast<Placeable>(&target)) {
+        placeable->receiveAttackEvent(attackerId, fields);
+    }
+}
+
+// Only a loaded save carries this event. It shows one bolt from the source's
+// impact node to the receiver's current position.
+void Module::deliverSafeProjectile(const SavedEventRecord &savedEvent) {
+    const auto &attack = std::get<SavedCombatAttack>(savedEvent.payload);
+    auto source = std::dynamic_pointer_cast<Creature>(savedEvent.caller.boundObject());
+    auto receiver = std::dynamic_pointer_cast<Creature>(attack.reactionObject.boundObject());
+    auto weapon = std::dynamic_pointer_cast<Item>(attack.ammoItem.boundObject());
+    if (!source || !receiver || !weapon || !_area->isObjectResident(*source) || !_area->isObjectResident(*receiver)) {
+        return;
+    }
+    SafeProjectileShot shot;
+    shot.result = attack.fields->result;
+    shot.endpoint = receiver->position();
+    shot.delayMilliseconds = attack.fields->reactionDelay;
+    shot.hand = kSafeProjectileHand;
+    _services.game.projectiles.launchSafeProjectile(*source, *receiver, *weapon, shot, _game, _services);
+}
+
+void Module::deliverDestruction(const std::shared_ptr<Object> &target, bool keepsCallerFade) {
+    if ((isa<Door>(target) || isa<Placeable>(target)) && !target->isDestroyable()) {
+        return;
+    }
+    if (auto creature = dyn_cast<Creature>(target)) {
+        // A creature that cannot be destroyed, a party member and the
+        // player character stay.
+        auto &party = _game.party();
+        if (!creature->isDestroyable() || party.isMember(*creature) ||
+            party.actualPlayer().get() == creature.get())
+            return;
+        // A dead creature leaves a body bag, whatever fade it takes.
+        if (creature->isDead()) {
+            creature->setSpawnedBodyBag(spawnBodyBag(*creature));
+        }
+        // Any destruction but a script's takes the death fade: the
+        // appearance's fade delay, or a kept corpse when it has none.
+        if (!keepsCallerFade) {
+            if (const auto delay = creature->fadeDelayOnDeath()) {
+                creature->setFadeOutTime(static_cast<uint32_t>(*delay));
+                creature->setKeepCorpse(false);
+            } else {
+                creature->setKeepCorpse(true);
+            }
+        }
+    }
+    if (auto placeable = dyn_cast<Placeable>(target)) {
+        _game.closeContainer(*placeable);
+        spawnBodyBag(*placeable);
+    }
+    // A held item leaves its holder, announced lost, told.
+    if (auto item = dyn_cast<Item>(target)) {
+        if (auto owner = _game.getObjectById(item->owner())) {
+            if (item->isEquipped()) {
+                if (auto *creature = dyn_cast<Creature>(owner.get())) {
+                    creature->takeEquippedItem(item);
+                }
+            } else {
+                owner->removeItemStack(item);
+            }
+            item->announceLoss(true);
+        }
+    }
+    _area->destroyObject(*target);
+}
+
+// A creature or placeable leaves its area and stays in the game, in no area,
+// at the origin. A creature leaves only for a nonzero value, and the areas of
+// effect it carries leave with it.
+void Module::deliverRemovalFromArea(const SavedEventRecord &savedEvent, const std::shared_ptr<Object> &target) {
+    std::vector<std::shared_ptr<Object>> leaving;
+    if (isa<Creature>(target)) {
+        const auto *value = std::get_if<SavedBytePayload>(&savedEvent.payload);
+        if (!value || value->value == 0) {
+            return;
+        }
+        for (const auto &object : _area->getObjectsByType(ObjectType::AreaOfEffect)) {
+            if (static_cast<const AreaOfEffect &>(*object).carrier() == target) {
+                leaving.push_back(object);
+            }
+        }
+    } else if (!isa<Placeable>(target)) {
+        return;
+    }
+    leaving.push_back(target);
+    for (const auto &object : leaving) {
+        _area->releaseObject(object);
+        object->setPosition(glm::vec3(0.0f));
+    }
+}
+
+// The animation shows on a creature, door or placeable that is not dead; a
+// party member down at no vitality shows none, nor does animation 0.
+void Module::deliverAnimation(const SavedEventRecord &savedEvent, Object &target) {
+    const auto *animation = std::get_if<SavedIntPayload>(&savedEvent.payload);
+    if (!animation || animation->value == 0 || target.isDead()) {
+        return;
+    }
+    if (const auto *creature = dyn_cast<Creature>(&target); creature && creature->isTemporarilyDead()) {
+        return;
+    }
+    showAnimation(target, animation->value);
+}
+
+// The bag appears where its source stood. A corpse bag takes over its
+// creature's body and moves the creatures it lands on out of its way.
+void Module::deliverBodyBag(const SavedBodyBag &spawn, Area &area) {
+    auto bag = std::dynamic_pointer_cast<Placeable>(spawn.object.boundObject());
+    if (!bag) {
+        return;
+    }
+    if (bag->isCorpse()) {
+        if (auto body = area.takeCorpseBagBody(bag->id())) {
+            bag->adoptCorpseModel(std::move(body));
+        }
+    }
+    bag->setPosition(spawn.position);
+    area.add(bag);
+    if (bag->isCorpse()) {
+        area.budgeCreatures(spawn.position, bag->collisionBounds());
+    }
+}
+
+void Module::deliverAppliedEffect(const EffectInstance &savedEffect, Object &target) {
+    EffectInstance effect(savedEffect);
+    // An area keeps no effects: it takes only a visual, played once at the
+    // point floats 0-2 name.
+    if (auto *area = dyn_cast<Area>(&target)) {
+        if (effect.type() == EffectType::Visual) {
+            area->presentVisualAt(static_cast<uint16_t>(effect.integerParameter(0)),
+                                  glm::vec3(effect.floatParameters[0], effect.floatParameters[1], effect.floatParameters[2]));
+        }
+        return;
+    }
+    effect.restoring = false;
+    if (effect.hasStableId()) {
+        _game.importEffectId(effect.id);
+    } else {
+        effect.id = _game.allocateEffectId();
+    }
+    target.applyEffect(std::move(effect));
+}
 
 void Module::update(float dt) {
-    // Process the module object's own action queue so delayed/assigned commands
-    // scheduled by module scripts (e.g. Mod_OnModLoad) execute. Without this the
-    // module is never ticked and its DelayCommand continuations never run.
-    // Script events signalled outside the tick (conversation, GUI, console)
-    // run at the first drain of the next tick.
-    _game.scriptEvents().runDue();
-    Object::update(dt);
+    // A script that plays a movie waits for it to end, and the world with it:
+    // once a movie starts, the rest of the update waits for the next one
+    // after the movie.
+    auto held = [this]() { return static_cast<bool>(_game.movie()); };
+    // Due events are delivered before the world moves and again once it has
+    // moved. The module's own actions and heartbeat come last.
     dispatchDueSavedEvents();
-    _game.scriptEvents().runDue();
+    if (held()) {
+        return;
+    }
     updateEvents(dt);
-    _game.scriptEvents().runDue();
     if (_game.module().get() != this) {
         return;
     }
 
-    if (_game.cameraType() == CameraType::ThirdPerson) {
-        _player->update(dt);
-    }
+    // The drive runs whatever camera shows the scene; outside play it runs
+    // unsteered.
+    _player->update(dt);
     _area->update(dt);
+    if (held()) {
+        return;
+    }
+    dispatchDueSavedEvents();
+    if (held()) {
+        return;
+    }
+    // Process the module object's own action queue so commands assigned to
+    // the module by its scripts execute. Delayed commands are module events.
+    Object::update(dt);
+    if (held()) {
+        return;
+    }
+    // The module and its area take turns. On the module's turn a due
+    // heartbeat runs; without one, a time stop no creature holds any more
+    // ends. On the area's turn the area's heartbeat runs when due.
+    if (!_moduleTurn) {
+        _area->updateHeartbeat();
+        _moduleTurn = true;
+        return;
+    }
+    _moduleTurn = false;
+    if (isHeartbeatDueSince(_heartbeatDay, _heartbeatTime)) {
+        updateStampedHeartbeat(_onHeartbeat);
+    } else {
+        _game.updateTimeStop();
+    }
 }
 
+void Module::runObjectActions() {
+    runActions();
+    if (_game.movie()) {
+        return;
+    }
+    _area->runObjectActions();
+}
+
+void Module::runSpawnScriptsOutsideArea() {
+    // A creation script can bring a companion into being or take one away,
+    // so each place is read again as it comes. A movie started by one holds
+    // the rest until it ends.
+    const Party &party = _game.party();
+    auto run = [&](RosterKind kind, int slot) {
+        auto creature = party.rosterCreature({kind, slot});
+        if (creature && !_area->isObjectResident(*creature)) {
+            creature->runSpawnScript();
+        }
+    };
+    const int npcCount = static_cast<int>(_game.isTSL() ? Party::kK2NpcCount : Party::kK1NpcCount);
+    for (int npc = 0; npc < npcCount && !_game.movie(); ++npc) {
+        run(RosterKind::Npc, npc);
+    }
+    if (!_game.isTSL()) {
+        return;
+    }
+    for (int puppet = 0; puppet < static_cast<int>(Party::kMaxPuppetCount) && !_game.movie(); ++puppet) {
+        run(RosterKind::Puppet, puppet);
+    }
+}
+
+// Item events (activated, acquired, lost and equipped) record their objects
+// for the module's getters, then run the matching module script.
+void Module::receiveItemEvent(const SavedScriptEvent &event, const SavedObjectReference &caller) {
+    auto objectId = [&event](size_t index) {
+        if (index >= event.objects.size()) {
+            return script::kObjectInvalid;
+        }
+        auto object = event.objects[index].boundObject();
+        return object ? object->id() : script::kObjectInvalid;
+    };
+    std::string script;
+    switch (static_cast<SavedSignalEventType>(event.type)) {
+    case SavedSignalEventType::ItemActivated:
+        // The item, its user and its target are the event's first, second and
+        // fourth objects; its floats give the point it was used at.
+        _itemEvents.activated = objectId(0);
+        _itemEvents.activator = objectId(1);
+        _itemEvents.activatedTarget = objectId(3);
+        _itemEvents.activatedPosition = glm::vec3(0.0f);
+        for (size_t i = 0; i < 3 && i < event.floats.size(); ++i) {
+            _itemEvents.activatedPosition[i] = event.floats[i];
+        }
+        script = _info.onActivateItem;
+        break;
+    case SavedSignalEventType::ItemAcquired:
+        _itemEvents.acquired = objectId(0);
+        _itemEvents.acquiredBy = objectId(1);
+        script = _info.onAcquireItem;
+        break;
+    case SavedSignalEventType::ItemEquipped:
+        _itemEvents.equipped = objectId(0);
+        script = _info.onEquipItem;
+        break;
+    default: {
+        _itemEvents.lost = objectId(0);
+        auto lostBy = caller.boundObject();
+        _itemEvents.lostBy = lostBy ? lostBy->id() : script::kObjectInvalid;
+        script = _info.onUnacquireItem;
+        break;
+    }
+    }
+    _game.scriptRunner().run(script, {{script::ArgKind::Caller, script::Variable::ofObject(_id)}});
+}
+
+// A fallen party member's death event records it for GetLastPlayerDied, then
+// runs the module's player-death script.
+void Module::receivePlayerDeathEvent(const SavedObjectReference &caller) {
+    auto fallen = caller.boundObject();
+    _lastPlayerDied = fallen ? fallen->id() : script::kObjectInvalid;
+    _game.scriptRunner().run(_info.onPlayerDeath, {{script::ArgKind::Caller, script::Variable::ofObject(_id)}});
+}
+
+void Module::receivePlayerLevelUpEvent(const SavedObjectReference &caller) {
+    auto levelling = caller.boundObject();
+    _pcLevellingUp = levelling ? levelling->id() : script::kObjectInvalid;
+    _game.scriptRunner().run(_info.onPlayerLevelUp, {{script::ArgKind::Caller, script::Variable::ofObject(_id)}});
+}
+
+// The usable items of the party's shared inventory, which the player carries
+// for whoever leads.
+static const ItemAttributes &partyItemAttributes(Game &game, const std::shared_ptr<Creature> &leader) {
+    auto receiver = std::dynamic_pointer_cast<Creature>(game.party().sharedInventoryReceiver(leader));
+    return (receiver ? *receiver : *leader).itemAttributes();
+}
+
+// The lightsaber, double-bladed lightsaber and short lightsaber item types.
+static constexpr int kFirstLightsaberItemType = 39;
+static constexpr int kLastLightsaberItemType = 41;
+
 std::vector<ContextAction> Module::getContextActions(const std::shared_ptr<Object> &object) const {
+    // With no one under control there is no one to act.
+    const auto leader = _game.party().getLeader();
+    if (!leader) {
+        return {};
+    }
+    return getContextActions(leader, object);
+}
+
+std::vector<ContextAction> Module::getContextActions(const std::shared_ptr<Creature> &leader, const std::shared_ptr<Object> &object) const {
     std::vector<ContextAction> actions;
+    // A locked door or container offers no bash while the area restricts the
+    // player.
+    const bool playerRestricted = _area && _area->playerRestrictMode();
 
     switch (object->type()) {
     case ObjectType::Creature: {
-        auto leader = _game.party().getLeader();
         auto creature = std::static_pointer_cast<Creature>(object);
-        if (isHostileToPartyLeader(*creature)) {
-            actions.push_back(ContextAction(ActionType::AttackObject));
+        // While the dead-target hold runs, every creature is offered the
+        // hostile entries.
+        if ((!creature->isDead() && _services.game.reputes.getIsEnemy(*creature, *leader)) || _game.isDeadTargetHoldRunning()) {
+            // In a restricted area neither the attack nor the combat feats are
+            // offered.
+            const bool restricted = _area->playerRestrictMode();
+            if (!restricted) {
+                actions.push_back(ContextAction(ActionType::AttackObject));
+            }
             auto weapon = leader->getEquippedItem(InventorySlots::rightWeapon);
-            // Attack feats come from feat.2da usetype: melee feats with a
-            // melee weapon (or none), ranged feats with a ranged weapon.
-            std::set<FeatType> owned(leader->attributes().feats());
-            auto attackFeats = selectAttackFeats(
-                owned,
-                weapon && weapon->isRanged(),
-                [this](FeatType type) { return _services.game.feats.get(type); });
-            for (auto feat : attackFeats) {
-                actions.push_back(ContextAction(feat));
+            // Each attack feat chain offers the highest rank the leader holds.
+            auto offerChain = [&](FeatType master, FeatType improved, FeatType basic) {
+                if (restricted) {
+                    return;
+                }
+                for (FeatType feat : {master, improved, basic}) {
+                    if (leader->hasEffectiveFeat(feat)) {
+                        actions.push_back(ContextAction(feat));
+                        return;
+                    }
+                }
+            };
+            if (weapon && weapon->isRanged()) {
+                offerChain(FeatType::MasterPowerBlast, FeatType::ImprovedPowerBlast, FeatType::PowerBlast);
+                offerChain(FeatType::MultiShot, FeatType::ImprovedRapidShot, FeatType::RapidShot);
+                offerChain(FeatType::MasterSniperShot, FeatType::ImprovedSniperShot, FeatType::SniperShot);
+            } else {
+                offerChain(FeatType::MasterCriticalStrike, FeatType::ImprovedCriticalStrike, FeatType::CriticalStrike);
+                offerChain(FeatType::WhirlwindAttack, FeatType::ImprovedFlurry, FeatType::Flurry);
+                offerChain(FeatType::MasterPowerAttack, FeatType::ImprovedPowerAttack, FeatType::PowerAttack);
+                if (!restricted && _game.isTSL() && leader->hasEffectiveFeat(FeatType::ShieldBreaker)) {
+                    actions.push_back(ContextAction(FeatType::ShieldBreaker));
+                }
             }
 
-            // The leader's hostile Force powers (spells.2da hostilesetting),
-            // on the target menu's middle slot as retail (design note k1hud_parity_2).
-            for (auto &power : hudForcePowers(leader->attributes().spells(), _services.game.spells, true)) {
-                actions.push_back(ContextAction(nullptr, std::move(power)));
+            // K2 merge: any other attack feat feat.2da offers with this weapon
+            // (K2 feats in K1) that the chains above leave out.
+            if (!restricted) {
+                std::set<FeatType> owned(leader->attributes().feats());
+                auto attackFeats = selectAttackFeats(
+                    owned,
+                    weapon && weapon->isRanged(),
+                    [this](FeatType type) { return _services.game.feats.get(type); });
+                for (auto feat : attackFeats) {
+                    bool offered = std::any_of(actions.begin(), actions.end(), [feat](const ContextAction &action) {
+                        return action.feat == feat;
+                    });
+                    if (!offered) {
+                        actions.push_back(ContextAction(feat));
+                    }
+                }
             }
 
-            // The leader's own items and, for a companion, the party's.
-            for (const auto &[item, spell] : _game.party().usableItemSpells(*leader, ItemAttributes::Kind::Attacking)) {
-                actions.push_back(ContextAction(item, spell));
+            for (auto &power : leader->powerMenuActions(*object, true)) {
+                actions.push_back(std::move(power));
+            }
+
+            // Hostile items come from the party's inventory.
+            for (const auto &[item, spell] : partyItemAttributes(_game, leader).attackingSpells()) {
+                actions.emplace_back(item, spell);
             }
         }
         break;
     }
     case ObjectType::Door: {
         auto door = std::static_pointer_cast<Door>(object);
-        auto leader = _game.party().getLeader();
-        if (canBashDoor(*door, *leader, _services.game.reputes)) {
+        // In TSL a leader with a lightsaber, or a weapon that burns doors, in
+        // the right hand is offered the door saber on a locked door that is
+        // not plot and not standing open, in place of the bash.
+        const bool standingOpen =
+            door->isOpen() && door->state() != DoorState::Destroyed && door->transition() == DoorTransition::None;
+        auto weapon = leader->getEquippedItem(InventorySlots::rightWeapon);
+        const bool saber = weapon && ((weapon->itemType() >= kFirstLightsaberItemType &&
+                                       weapon->itemType() <= kLastLightsaberItemType) ||
+                                      weapon->sabersDoors());
+        if (_game.isTSL() && door->isLocked() && !door->plotFlag() && !standingOpen && saber) {
+            actions.push_back(ContextAction(ActionType::DoorSaber));
+        } else if (!playerRestricted && canBashDoor(*door)) {
             actions.push_back(ContextAction(ActionType::AttackObject));
         }
-        if (!door->isOpen() && door->isLocked() && !door->isKeyRequired() && leader->attributes().hasSkill(SkillType::Security)) {
+        if (!door->isOpen() && door->isLocked() && !door->lock().isKeyRequired() && leader->canUseSkill(SkillType::Security)) {
             actions.push_back(ContextAction(SkillType::Security));
+            if (_game.isTSL()) {
+                addSecuritySpikeActions(actions, *leader);
+            }
+        }
+        if (door->isLocked()) {
+            addMineKitActions(actions, _game, *_area, leader);
         }
         break;
     }
     case ObjectType::Placeable: {
         auto placeable = cast<Placeable>(object);
-        auto leader = _game.party().getLeader();
-        if (canBashPlaceable(*placeable, *leader, _services.game.reputes)) {
+        // A hostile placeable without an inventory that regards the leader as
+        // an enemy (a hostile appearance in placeables.2da, a hostile faction)
+        // is a foe, and is offered the attack as a locked container is offered
+        // the bash. Plot does not withhold it: a plot placeable takes no
+        // damage, but its OnMeleeAttacked still runs (Malak's captive Jedi,
+        // sta_m45ad, are plot, and the pods not yet drained turn hostile when
+        // one of his drain talks, k_sta_jedi, ends).
+        const bool hostileTarget = placeable->isHostileAppearance() && !placeable->hasInventory() &&
+                                   isEnemyReputation(leader->getReputationFrom(placeable->faction()));
+        if (!playerRestricted &&
+            (canBashPlaceable(*placeable) || (hostileTarget && placeable->isSelectable() && !placeable->isDead()))) {
             actions.push_back(ContextAction(ActionType::AttackObject));
+            // While the player character is down, a companion in control may
+            // not bash a container unless the container allows the party.
+            const auto player = _game.party().player();
+            if (!placeable->isPartyInteract() && player && leader != player && player->isTemporarilyDead()) {
+                actions.back().availability.disallow(PowerUnavailableReason::PlayerCharacterDown);
+            }
         }
         if (canUseSecurityOnPlaceable(*placeable, *leader)) {
-            actions.push_back(ContextAction(SkillType::Security));
+            // In TSL plot items used on a container take the place of
+            // Security and the spikes.
+            const size_t offered = actions.size();
+            if (_game.isTSL()) {
+                addContainerPlotItemActions(actions, _services, *leader);
+            }
+            if (actions.size() == offered) {
+                actions.push_back(ContextAction(SkillType::Security));
+                if (_game.isTSL()) {
+                    addSecuritySpikeActions(actions, *leader);
+                }
+            }
+        }
+        // A hostile target also takes the hostile power menu and, in TSL, the
+        // hostile item list in place of its own mine kits (which only TSL has).
+        if (hostileTarget) {
+            for (auto &power : leader->powerMenuActions(*object, true)) {
+                actions.push_back(std::move(power));
+            }
+            if (_game.isTSL()) {
+                for (const auto &[item, spell] : partyItemAttributes(_game, leader).attackingSpells()) {
+                    actions.emplace_back(item, spell);
+                }
+            }
+        }
+        if (placeable->isLocked() && !hostileTarget) {
+            addMineKitActions(actions, _game, *_area, leader);
         }
         break;
     }
     case ObjectType::Trigger: {
-        auto trap = cast<Trigger>(object);
-        if (trap->isTrap() && trap->isTrapDetectedByParty() && trap->trapFields().disarmable) {
-            actions.push_back(ContextAction(ActionType::DisableTrap));
-            actions.push_back(ContextAction(ActionType::RecoverTrap));
+        // A mine: disable it when hostile, recover it either way.
+        auto trigger = std::static_pointer_cast<Trigger>(object);
+        if (!trigger->isTrap()) {
+            break;
+        }
+        if (leader->canUseSkill(SkillType::Demolitions)) {
+            if (trigger->isTrapHostileTo(*leader)) {
+                actions.push_back(ContextAction(SkillType::Demolitions));
+            }
+            actions.push_back(ContextAction(SkillType::Demolitions, static_cast<int>(SubSkill::RecoverTrap)));
+        }
+        // TSL: one droid power the leader knows, chosen by the mine's type.
+        if (auto spell = mineForcePower(*trigger, *leader)) {
+            actions.emplace_back(spell);
+            actions.back().availability = leader->powerMenuStatus(*spell, *trigger);
         }
         break;
     }
@@ -1167,18 +2003,56 @@ std::vector<ContextAction> Module::getContextActions(const std::shared_ptr<Objec
 }
 
 bool Module::handleKeyDown(const input::KeyEvent &event) {
-    switch (event.code) {
-    case input::KeyCode::Space: {
-        if (auto *coop = _game.coop(); coop && coop->handlePauseKey()) {
+    auto &keybinds = game().options().game.activeKeybinds();
+
+    if (keybinds.pause.check(event.code)) {
+        // Pause keys do not repeat: holding one toggles once.
+        if (!event.repeat) {
+            // A co-op session decides what the pause key does.
+            if (auto *coop = _game.coop(); coop && coop->handlePauseKey()) {
+                return true;
+            }
+            _game.pressPauseKey();
+        }
+        return true;
+    } else if (keybinds.toggleStealth.check(event.code)) {
+        if (!event.repeat) {
+            _game.requestStealth();
+        }
+        return true;
+    } else if (keybinds.clearOneAction.check(event.code)) {
+        if (!event.repeat) {
+            _game.clearOneAction();
+        }
+        return true;
+    } else if (keybinds.cancelCombat.check(event.code)) {
+        if (!event.repeat) {
+            _game.cancelCombat();
+        }
+        return true;
+    } else if (keybinds.defaultAction.check(event.code)) {
+        if (event.repeat) {
             return true;
         }
-        bool paused = !_game.isPaused();
-        _game.setPaused(paused);
+        if (auto selected = _area->selectedObject()) {
+            onObjectClick(selected, false);
+        }
+        return true;
+    } else if (keybinds.cycleTargetLeft.check(event.code) || keybinds.cycleTargetRight.check(event.code)) {
+        // Either key ends the choice of a party member to use an item on.
+        _game.cancelPartyItemTarget();
+        if (_game.cameraType() != CameraType::ThirdPerson) {
+            return false;
+        }
+        _game.selectNearestObject(keybinds.cycleTargetLeft.check(event.code) ? 0 : 1);
+        // In combat mode a new target may pause play, whether or not one was found.
+        if (_game.partyCombatMode()) {
+            _game.requestAutoPause(AutoPauseReason::NewTargetSelected);
+        }
         return true;
     }
-    default:
-        return false;
-    }
+
+    return false;
 }
 
 } // namespace game

@@ -17,6 +17,8 @@
 
 #include "reone/game/surfaces.h"
 
+#include "reone/game/twodautil.h"
+#include "reone/graphics/walkmesh.h"
 #include "reone/resource/2da.h"
 #include "reone/resource/provider/2das.h"
 
@@ -27,39 +29,42 @@ namespace reone {
 namespace game {
 
 void Surfaces::init() {
-    std::shared_ptr<TwoDA> surfacemat(_twoDas.get("surfacemat"));
-    if (!surfacemat) {
-        return;
-    }
+    auto surfacemat = getRequiredTwoDA(_twoDas, "surfacemat");
     for (int row = 0; row < surfacemat->getRowCount(); ++row) {
         Surface surface;
         surface.label = surfacemat->getString(row, "label");
-        surface.walk = surfacemat->getBool(row, "walk");
-        surface.walkcheck = surfacemat->getBool(row, "walkcheck");
-        surface.lineOfSight = surfacemat->getBool(row, "lineofsight");
+        // Only the value 1 sets a surface's walk check and line of sight
+        // flags.
+        surface.walk = surfacemat->getInt(row, "walk");
+        surface.walkcheck = surfacemat->getInt(row, "walkcheck") == 1;
+        surface.lineOfSight = surfacemat->getInt(row, "lineofsight") == 1;
         surface.grass = surfacemat->getBool(row, "grass");
-        surface.sound = surfacemat->getString(row, "sound");
+        surface.name = surfacemat->getString(row, "name");
         _surfaces.push_back(std::move(surface));
     }
 }
 
 bool Surfaces::isWalkable(int index) const {
-    if (index < 0 || index >= static_cast<int>(_surfaces.size())) {
-        throw std::out_of_range(str(boost::format("index out of range: %d/%d") % index % static_cast<int>(_surfaces.size())));
-    }
-    return _surfaces[index].walk;
+    // A material counts modulo the materials a walkmesh can name; a surface
+    // the table has no row for has a blank walk cell.
+    const uint32_t row = static_cast<uint32_t>(index) % graphics::Walkmesh::kSurfaceMaterialCount;
+    return row < _surfaces.size() && _surfaces[row].walk != 0;
 }
 
 const Surface &Surfaces::getSurface(int index) const {
+    // A surface the table has no row for reads as a blank row.
+    static const Surface kBlankSurface;
     if (index < 0 || index >= static_cast<int>(_surfaces.size())) {
-        throw std::out_of_range(str(boost::format("index out of range: %d/%d") % index % static_cast<int>(_surfaces.size())));
+        return kBlankSurface;
     }
     return _surfaces[index];
 }
 
 std::set<uint32_t> Surfaces::getSurfaceIndices(const std::function<bool(const Surface &)> &pred) const {
+    // Only the first rows, one per material a set can name, take part.
+    const size_t count = std::min<size_t>(_surfaces.size(), graphics::Walkmesh::kSurfaceMaterialCount);
     std::set<uint32_t> result;
-    for (size_t i = 0; i < _surfaces.size(); ++i) {
+    for (size_t i = 0; i < count; ++i) {
         if (pred(_surfaces[i])) {
             result.insert(static_cast<uint32_t>(i));
         }
@@ -72,7 +77,7 @@ std::set<uint32_t> Surfaces::getGrassSurfaces() const {
 }
 
 std::set<uint32_t> Surfaces::getWalkableSurfaces() const {
-    return getSurfaceIndices([](auto &surface) { return surface.walk; });
+    return getSurfaceIndices([](auto &surface) { return surface.walk == 1; });
 }
 
 std::set<uint32_t> Surfaces::getWalkcheckSurfaces() const {
@@ -81,6 +86,19 @@ std::set<uint32_t> Surfaces::getWalkcheckSurfaces() const {
 
 std::set<uint32_t> Surfaces::getLineOfSightSurfaces() const {
     return getSurfaceIndices([](auto &surface) { return surface.lineOfSight; });
+}
+
+// The Trigger row of surfacemat.2da.
+static constexpr uint32_t kTriggerSurface = 30;
+
+std::set<uint32_t> Surfaces::getCameraSurfaces() const {
+    std::set<uint32_t> result;
+    for (uint32_t material = 0; material < graphics::Walkmesh::kSurfaceMaterialCount; ++material) {
+        if (material != kTriggerSurface) {
+            result.insert(material);
+        }
+    }
+    return result;
 }
 
 } // namespace game

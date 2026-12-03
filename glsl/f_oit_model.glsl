@@ -11,6 +11,7 @@
 #include "i_envmap.glsl"
 
 uniform sampler2D sMainTex;
+uniform sampler2DArray sMainTexArray;
 uniform sampler2D sLightmap;
 uniform sampler2D sEnvMap;
 uniform sampler2D sNormalMap;
@@ -38,7 +39,7 @@ vec3 getNormal(vec2 uv) {
     }
 }
 
-// A programmed body overlay (design note v14_programmed_effects): the
+// A programmed body overlay (eval/spec/v14_programmed_effects.md): the
 // texture on the mesh UVs, unlit, a flipbook frame when it is an array,
 // added to what is behind it when additive (as "Lighten" particles are not:
 // it is a layer, weighted by its brightness), else alpha blended.
@@ -73,7 +74,9 @@ void main() {
         return;
     }
 
-    vec4 mainTexSample = texture(sMainTex, uv);
+    vec4 mainTexSample = isFeatureEnabled(FEATURE_MAINTEXARRAY)
+                             ? texture(sMainTexArray, vec3(uv, uMainTexFrame))
+                             : texture(sMainTex, uv);
     vec3 diffuseColor = mainTexSample.rgb;
     float diffuseAlpha = mainTexSample.a;
     if (isFeatureEnabled(FEATURE_SABER) && uParticleParams.z > 0.5) {
@@ -132,6 +135,9 @@ void main() {
         }
     }
     vec3 lighting = min(vec3(1.0), ambient + max(vec3(0.0), diffuse));
+    if (uIllumination.a > 0.0) {
+        lighting = max(vec3(0.0), lighting + 2.0 * uIllumination.rgb - 1.0);
+    }
 
     vec3 objectColor = lighting * uColor.rgb * diffuseColor;
     if (uForceSight.x > 0.5 && isFeatureEnabled(FEATURE_FORCEGLOW)) {

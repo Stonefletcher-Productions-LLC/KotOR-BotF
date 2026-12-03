@@ -1,6 +1,6 @@
 /* Copyright (c) 2026 The reone project contributors */
 
-// Co-op N2 flows (design note coop_net): containers and loot, the area-exit
+// Co-op N2 flows (eval/spec/coop_net.md): containers and loot, the area-exit
 // ready check, pause, and enemy scaling. The host decides every one of them;
 // a client only shows what the host sends and asks.
 
@@ -29,6 +29,7 @@
 #include "reone/game/object/trigger.h"
 #include "reone/game/party.h"
 #include "reone/game/reputes.h"
+#include "reone/game/returntrip.h"
 #include "reone/game/stealth.h"
 #include "reone/resource/di/services.h"
 #include "reone/resource/strings.h"
@@ -49,7 +50,7 @@ constexpr float kContainerReach = 6.0f;
 std::vector<ContainerItem> containerItems(const Object &container) {
     std::vector<ContainerItem> result;
     for (const auto &item : container.items()) {
-        if (!item || !item->isDropable() || result.size() >= kMaxContainerItems) {
+        if (!item || !container.isTakeable(*item) || result.size() >= kMaxContainerItems) {
             continue;
         }
         ContainerItem entry;
@@ -129,7 +130,8 @@ void CoopSession::hostNotice(HostClient &client, NoticeKind kind, const std::str
 
 CommandReject CoopSession::hostSessionCommand(HostClient &client, const Command &command, bool &handled) {
     handled = true;
-    if ((command.type == CommandType::Ready || command.type == CommandType::Pause) && !hostApproved(client)) {
+    if ((command.type == CommandType::Ready || command.type == CommandType::Pause || command.type == CommandType::ReturnTrip) &&
+        !hostApproved(client)) {
         // A join still waiting for the host (or declined) has no say in the
         // session yet: no pausing everyone, no vote on the exit.
         return CommandReject::NoSlot;
@@ -161,7 +163,9 @@ CommandReject CoopSession::hostSessionCommand(HostClient &client, const Command 
             _pauseCooldown.recordPause(client.clientId, hostNow());
             _pausedBy = client.name;
         }
-        _game.setPaused(pause);
+        // A player's pause over the network takes at once, so this tick's
+        // snapshot carries it (upstream defers the local pause to frame end).
+        _game.setPausedNow(pause);
         _lastPaused = pause;
         info("Co-op: " + client.name + (pause ? " paused" : " resumed") + " the game");
         return CommandReject::None;
@@ -284,6 +288,34 @@ CommandReject CoopSession::hostSessionCommand(HostClient &client, const Command 
         return CommandReject::None;
     }
 
+    case CommandType::ReturnTrip: {
+        // The map's return (KotOR): the host decides by its own state, with
+        // the button as its scripts set it now.
+        const auto screen = _game.currentScreen();
+        bool busy = _game.movie() || _game.isModuleTransitionScheduled() || !_game.module() || !_game.module()->area() ||
+                    (screen != Game::Screen::InGame && screen != Game::Screen::InGameMenu) ||
+                    (_ready.active() && !_pendingExit.returnTrip);
+        auto refusal = returntrip::Refusal::None;
+        if (!busy && !_config.hostOnlyTransitions) {
+            _game.refreshReturnOption();
+            refusal = _game.returnRefusal();
+        }
+        switch (returntrip::hostAnswer(_config.hostOnlyTransitions, busy, refusal)) {
+        case returntrip::HostAnswer::HostOnly:
+            return CommandReject::HostOnlyTransitions;
+        case returntrip::HostAnswer::Busy:
+            return CommandReject::Busy;
+        case returntrip::HostAnswer::Refused:
+            hostNotice(client, NoticeKind::Refusal, _game.services().resource.strings.getText(returntrip::refusalStrRef(refusal)));
+            return CommandReject::TravelRefused;
+        case returntrip::HostAnswer::Start:
+            break;
+        }
+        info("Co-op: " + client.name + " asks for the return trip");
+        hostStartReturnTrip(client.clientId);
+        return CommandReject::None;
+    }
+
     default:
         handled = false;
         return CommandReject::None;
@@ -342,7 +374,7 @@ void CoopSession::hostCarryOutUse(HostClient &client, const Command &command, co
             }
             bool shut = !door->isOpen() || door->isOpening();
             if (shut && door->isLocked()) {
-                tryUnlockDoorWithKey(_game, *door, creature, _game.party());
+                useCarriedKey(creature, *door, door->lock(), false);
             }
             if (shut && door->isLocked()) {
                 door->onFailToOpen(creature);
@@ -497,7 +529,7 @@ void CoopSession::hostCaptureLoot(const Object &container) {
         return;
     }
     for (const auto &item : container.items()) {
-        if (!item || !item->isDropable()) {
+        if (!item || !container.isTakeable(*item)) {
             continue;
         }
         LootEntry entry;
@@ -744,6 +776,32 @@ void CoopSession::hostUpdateReadyCheck() {
     info("Co-op: ready check " + std::to_string(_ready.id()) + " passed; the party moves to " + _pendingExit.module);
     auto exit = _pendingExit;
     _pendingExit = PendingExit();
+    if (exit.returnTrip) {
+        // The map's return: the host's script picks the destination now. Travel
+        // may have closed while the check ran (an enemy came into view).
+        _game.refreshReturnOption();
+        if (auto refusal = _game.returnRefusal(); refusal != returntrip::Refusal::None) {
+            const auto text = _game.services().resource.strings.getText(returntrip::refusalStrRef(refusal));
+            info("Co-op: the return trip is refused now: " + text);
+            bark(text, 4.0f);
+            for (auto &[connection, client] : _clients) {
+                if (client.welcomed) {
+                    hostNotice(client, NoticeKind::Refusal, text);
+                }
+            }
+            return;
+        }
+        ++_returnTripsStarted;
+        _game.runReturnTrip();
+        return;
+    }
+    if (exit.enterTrigger) {
+        // The script picks the destination (and may open the party selection first).
+        if (auto trigger = _game.getObjectById<Trigger>(exit.enterTrigger)) {
+            trigger->runEnterScript(exit.triggerer);
+        }
+        return;
+    }
     if (exit.clickTrigger) {
         if (auto trigger = _game.getObjectById<Trigger>(exit.clickTrigger)) {
             trigger->runClickScript(exit.triggerer);
@@ -771,12 +829,12 @@ void CoopSession::hostCheckClientExits() {
             client.insideExit = 0;
             continue;
         }
-        glm::vec2 position(actor->position());
+        const glm::vec3 position(actor->position());
         uint32_t inside = 0;
         std::shared_ptr<Trigger> exitTrigger;
         for (auto &object : area.getObjectsByType(ObjectType::Trigger)) {
             auto trigger = std::static_pointer_cast<Trigger>(object);
-            if (trigger->linkedToModule().empty() || !trigger->isActive() || !trigger->isIn(position)) {
+            if (trigger->linkedToModule().empty() || !trigger->isIn(position)) {
                 continue;
             }
             inside = trigger->id();
@@ -799,6 +857,45 @@ void CoopSession::hostCheckClientExits() {
         }
         client.insideExit = inside;
     }
+}
+
+bool CoopSession::hostHoldsScriptedExit(const Trigger &trigger, uint32_t enteredId) {
+    if (!isHost() || !isPlayerControlled(enteredId) || trigger.getOnEnter().empty()) {
+        return false;
+    }
+    auto actor = _game.getObjectById<Creature>(enteredId);
+    auto module = _game.module();
+    if (!actor || !module || !module->area() || !coopScriptLeavesModule(_game, trigger.getOnEnter())) {
+        return false;
+    }
+    // As for scenes (hostHoldsScene): what a script moved there runs as in single player.
+    uint64_t now = _game.tickCount();
+    uint64_t window = static_cast<uint64_t>(std::max(1, _game.tickRate()));
+    if (actor->scriptDrivenSince(now > window ? now - window : 1)) {
+        return false;
+    }
+    HostClient *owner = nullptr;
+    for (auto &[connection, client] : _clients) {
+        if (client.welcomed && hostControlledId(client) == enteredId) {
+            owner = &client;
+            break;
+        }
+    }
+    if (!owner) {
+        return false;
+    }
+    info("Co-op: " + owner->name + "'s " + actor->tag() + " walked into " + trigger.tag() + ", whose " +
+         trigger.getOnEnter() + " leaves the module");
+    if (_config.hostOnlyTransitions) {
+        hostNotice(*owner, NoticeKind::Refusal, "Only the host can use exits in this session");
+    } else if (!module->area()->refuseTransitionWhilePartyIsDown(*actor)) {
+        PendingExit exit;
+        exit.module = trigger.name().empty() ? trigger.tag() : trigger.name();
+        exit.enterTrigger = trigger.id();
+        exit.triggerer = enteredId;
+        hostStartReadyCheck(owner->clientId, exit);
+    }
+    return true;
 }
 
 bool CoopSession::answerReady(bool ready) {
@@ -841,7 +938,7 @@ bool CoopSession::handlePauseKey() {
     if (pause) {
         _pausedBy = _config.playerName;
     }
-    _game.setPaused(pause);
+    _game.setPausedNow(pause);
     _lastPaused = pause;
     return true;
 }

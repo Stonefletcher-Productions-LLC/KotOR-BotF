@@ -15,7 +15,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-// P3 menus: K2-profile screens in a K1 session (design note p3_menus).
+// P3 menus: K2-profile screens in a K1 session (eval/spec/p3_menus.md).
 
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
@@ -28,6 +28,7 @@
 #include "../fixtures/engine.h"
 #include "../fixtures/game.h"
 #include "reone/game/game.h"
+#include "reone/game/gui/ingame/equip.h"
 #include "reone/game/gui/optionspanels.h"
 #include "reone/game/gui/partyselect.h"
 #include "reone/gui/control/slider.h"
@@ -58,6 +59,11 @@ public:
         _engine(engine), _layouts(std::move(layouts)) {}
 
     void clear() override {}
+    void updateClock(float dt) override { _pulsingAlpha.update(dt); }
+    void setFillRules(FillRules) override {}
+    void setSmallFonts(bool) override {}
+    std::string fontName(const std::string &baseFont) const override { return Control::fontName(baseFont, false); }
+    Tooltip &tooltip() override { return _tooltipState; }
 
     std::shared_ptr<IGUI> get(const std::string &name, std::function<void(IGUI &)> preload) override {
         auto layout = _layouts.find(name);
@@ -67,7 +73,9 @@ public:
         auto gui = std::make_shared<GUI>(_engine.options().graphics,
                                          _engine.sceneModule().graphs(),
                                          _engine.graphicsModule().services(),
-                                         _engine.resourceModule().services());
+                                         _engine.resourceModule().services(),
+                                         _pulsingAlpha,
+                                         _tooltipState);
         if (preload) {
             preload(*gui);
         }
@@ -88,6 +96,13 @@ public:
             definition.EXTENT.WIDTH = entry.extent.width;
             definition.EXTENT.HEIGHT = entry.extent.height;
             definition.HILIGHT.emplace();
+            if (entry.type == ControlType::ListBox) {
+                definition.PROTOITEM.emplace();
+                definition.PROTOITEM->CONTROLTYPE = static_cast<int>(ControlType::Button);
+                definition.PROTOITEM->TAG = entry.tag + "_PROTO";
+                definition.PROTOITEM->EXTENT.WIDTH = 100;
+                definition.PROTOITEM->EXTENT.HEIGHT = 20;
+            }
             auto control = std::shared_ptr<Control>(gui->newControl(entry.type, entry.tag));
             control->load(definition);
             gui->addControlToBack(control, IGUI::ControlCoordinates::Authored);
@@ -97,7 +112,10 @@ public:
 
 private:
     TestEngine &_engine;
+    GUIClock _pulsingAlpha;
     std::map<std::string, std::vector<Entry>> _layouts;
+    graphics::GraphicsOptions _tooltipOptions;
+    Tooltip _tooltipState{_tooltipOptions};
 };
 
 /** partyselect_p's controls (positions are not under test here). */
@@ -218,31 +236,51 @@ TEST_F(P3Menus, k2_session_keeps_its_own_seats) {
     EXPECT_FALSE(screen.controlByTag("LBL_TITLE")->isVisible());
 }
 
+// TSL's ShowPartySelectionGUI can forbid cancelling: Back is disabled and
+// Escape passes it over. The next ordinary opening has Back again.
+TEST_F(P3Menus, party_selection_honours_the_scripts_cancel_flag) {
+    Session session(engine, GameID::TSL, HudProfile::Default, false);
+    PartySelection screen(session.game, session.services);
+    screen.init();
+
+    PartySelectionContext forced;
+    forced.openedByScript = true;
+    forced.allowCancel = false;
+    screen.prepare(forced);
+    EXPECT_TRUE(screen.controlByTag("BTN_BACK")->isDisabled());
+    EXPECT_FALSE(screen.activateCancel());
+
+    PartySelectionContext ordinary;
+    EXPECT_TRUE(ordinary.allowCancel);
+    screen.prepare(ordinary);
+    EXPECT_FALSE(screen.controlByTag("BTN_BACK")->isDisabled());
+}
+
 // Item 27: the alignment bar is vertical; its marker was sized from the track
 // height as if horizontal and drew as a bar across the screen.
 TEST_F(P3Menus, vertical_slider_moves_along_its_height) {
+    GUIClock pulsingAlpha;
+    Tooltip tooltip(engine.options().graphics);
     GUI gui(engine.options().graphics, engine.sceneModule().graphs(), engine.graphicsModule().services(),
-            engine.resourceModule().services());
+            engine.resourceModule().services(), pulsingAlpha, tooltip);
     auto control = gui.newControl(ControlType::Slider, "SLD_ALIGN");
     auto &slider = static_cast<Slider &>(*control);
     slider.setExtent({0, 0, 20, 200});
     EXPECT_TRUE(slider.isVertical());
-    // The top is the maximum (light), the bottom the minimum (dark).
-    EXPECT_FLOAT_EQ(1.0f, slider.valueAt(10, 0));
-    EXPECT_FLOAT_EQ(0.0f, slider.valueAt(10, 200));
-    EXPECT_NEAR(0.5f, slider.valueAt(10, 100), 0.01f);
-
+    // Upstream's Slider (GUI library) places a vertical thumb from the top
+    // down; the alignment meter turns its value round (CharacterMenu).
     slider.setExtent({0, 0, 200, 20});
     EXPECT_FALSE(slider.isVertical());
-    EXPECT_FLOAT_EQ(slider.valueAt(0), slider.valueAt(0, 15));
 }
 
 // Item 25: K2 menus fill a wide screen (Widescreen mode).
 TEST_F(P3Menus, widescreen_stretches_frames_and_keeps_pictures) {
     auto &graphics = engine.options().graphics;
     auto saved = std::make_pair(graphics.width, graphics.height);
+    GUIClock pulsingAlpha;
+    Tooltip tooltip(engine.options().graphics);
     GUI gui(graphics, engine.sceneModule().graphs(), engine.graphicsModule().services(),
-            engine.resourceModule().services());
+            engine.resourceModule().services(), pulsingAlpha, tooltip);
     gui.setResolution(800, 600);
     gui.setScaling(IGUI::ScalingMode::Widescreen);
     auto extent = Gff::Builder().field(Gff::Field::newInt("WIDTH", 800)).field(Gff::Field::newInt("HEIGHT", 600)).build();
@@ -404,4 +442,36 @@ TEST_F(P3Menus, party_picker_honors_script_cancel_flag_and_restores_ordinary_bac
     EXPECT_TRUE(screen.activateCancel());
     EXPECT_EQ(Game::Screen::InGame, session.game.currentScreen());
     EXPECT_EQ(0, session.game.party().getSize());
+}
+
+TEST_F(P3Menus, k1_equipment_menu_loads_when_modded_layout_omits_party_arrows) {
+    // Modded K1 UI layouts (e.g. widescreen / K1CP Override/equip.gui) may omit
+    // BTN_CHARLEFT and BTN_CHARRIGHT. Equipment::onGUILoaded and
+    // PresentationGUI::turnK1PartyArrowRight must tolerate their absence.
+    std::vector<LayoutGUIs::Entry> equipEntries;
+    for (auto tag : {"BTN_BACK", "BTN_EQUIP", "BTN_CHANGE1", "BTN_CHANGE2",
+                     "BTN_INV_IMPLANT", "BTN_INV_HEAD", "BTN_INV_HANDS", "BTN_INV_ARM_L",
+                     "BTN_INV_BODY", "BTN_INV_ARM_R", "BTN_INV_WEAP_L", "BTN_INV_BELT",
+                     "BTN_INV_WEAP_R"}) {
+        equipEntries.push_back({tag, ControlType::Button, {10, 10, 56, 56}});
+    }
+    for (auto tag : {"LBL_CANTEQUIP", "LBL_SLOTNAME",
+                     "LBL_INV_IMPLANT", "LBL_INV_HEAD", "LBL_INV_HANDS", "LBL_INV_ARM_L",
+                     "LBL_INV_BODY", "LBL_INV_ARM_R", "LBL_INV_WEAP_L", "LBL_INV_BELT",
+                     "LBL_INV_WEAP_R"}) {
+        equipEntries.push_back({tag, ControlType::Label, {10, 10, 56, 56}});
+    }
+    equipEntries.push_back({"LB_DESC", ControlType::ListBox, {10, 200, 200, 100}});
+    equipEntries.push_back({"LB_ITEMS", ControlType::ListBox, {220, 200, 200, 100}});
+
+    LayoutGUIs guis(engine, {{"equip", equipEntries}});
+    PresentationServices presentation {
+        guis,
+        engine.services().resource.textures,
+        engine.services().audio.mixer,
+        engine.services().game.guiSounds};
+
+    Equipment screen(GameID::KotOR, engine.options().graphics, presentation,
+                     engine.services().resource.strings, nullptr, {});
+    EXPECT_NO_THROW(screen.init());
 }

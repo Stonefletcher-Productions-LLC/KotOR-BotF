@@ -17,30 +17,42 @@
 
 #pragma once
 
-#include <map>
-
 #include "../effect.h"
 
 namespace reone {
 
 namespace game {
 
-class RegenerateEffect : public Effect {
+/**
+ * Heals the creature by integer 0 each time more than integer 1 milliseconds
+ * have passed since the last heal (integers 2 and 3).
+ * Integer 4 selects the resource it restores, as for a heal.
+ */
+class RegenerateEffect : public CopyableEffect<RegenerateEffect> {
 public:
+    /**
+     * An interval in seconds, taken in whole milliseconds: one below zero is
+     * none, and one past what an int holds, or not a number, is the longest.
+     */
     RegenerateEffect(int amount, float intervalSeconds) :
-        Effect(EffectType::Regenerate),
-        _amount(amount),
-        _intervalSeconds(intervalSeconds) {
+        RegenerateEffect(amount, wholeMilliseconds(intervalSeconds), 0) {
     }
 
-    bool onApply(Object &object, const EffectInstance &instance) override;
-    void onRemove(Object &object, const EffectInstance &instance) override;
-    bool onUpdate(Object &object, const EffectInstance &instance, float dt) override;
+    RegenerateEffect(int amount, int intervalMilliseconds, int resourceSelector) :
+        CopyableEffect(EffectType::Regenerate) {
+        setSaveFacingInteger(0, amount);
+        setSaveFacingInteger(1, intervalMilliseconds);
+        setSaveFacingInteger(4, resourceSelector);
+    }
+
+    EffectApplicationResult onApply(Object &object, EffectInstance &instance) override;
+    void onUpdate(Object &object, const EffectInstance &instance, float dt) override;
 
 private:
-    int _amount;
-    float _intervalSeconds;
-    std::map<uint32_t, float> _elapsed; /**< per target, simulation seconds */
+    static int wholeMilliseconds(float seconds) {
+        const uint64_t milliseconds = getWholeMilliseconds(seconds);
+        return static_cast<int>(std::min<uint64_t>(milliseconds, std::numeric_limits<int>::max()));
+    }
 };
 
 } // namespace game

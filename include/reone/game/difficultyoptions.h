@@ -38,7 +38,7 @@ struct DifficultyOption {
     float damageMultiplier {1.0f};
 };
 
-/** diffsettings.2da rows (design note k1hud_parity, "Difficulty"). */
+/** diffsettings.2da rows (eval/spec/k1hud_parity.md, "Difficulty"). */
 enum class DifficultySetting {
     NoCriticalOnPC = 0,
     NoAoOWithRanged = 1,
@@ -63,13 +63,24 @@ class IDifficultyOptions {
 public:
     virtual ~IDifficultyOptions() = default;
 
+    /** The option of a difficulty level, a row of the table. */
     virtual const DifficultyOption &get(int difficulty) const = 0;
+    /** The number of rows in the table, the last of which is not a selectable level. */
+    virtual int count() const = 0;
 
     /**
      * A diffsettings.2da value at the game's column. 0 (an empty cell, or no
      * table) means the setting is off, which leaves every rule unchanged.
      */
     virtual int setting(DifficultySetting setting) const { return 0; }
+
+    /**
+     * Whether damage leaves the player character at 1 hit point rather than
+     * taking it to 0 or below. The rules play at the normal level of the
+     * difficulty settings, whichever level the player picks. (Upstream's
+     * accessor; here it reads the MinHP1 row through setting().)
+     */
+    virtual bool keepsPlayerCharacterAtOneHitPoint() const { return setting(DifficultySetting::MinHP1) == 1; }
 };
 
 /**
@@ -104,6 +115,7 @@ public:
     void init();
 
     const DifficultyOption &get(int difficulty) const override;
+    int count() const override { return static_cast<int>(_options.size()); }
     int setting(DifficultySetting setting) const override;
     /** A diffsettings.2da value at any column (0-4). */
     int setting(DifficultySetting setting, int column) const;

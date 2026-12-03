@@ -17,6 +17,10 @@
 
 #include "reone/script/virtualmachine.h"
 
+#include <algorithm>
+
+#include <boost/algorithm/string/predicate.hpp>
+
 #include "reone/script/executioncontext.h"
 #include "reone/script/instrutil.h"
 #include "reone/script/program.h"
@@ -34,28 +38,18 @@ namespace script {
 static constexpr int kStartInstructionOffset = 13;
 static constexpr float kFloatTolerance = 1e-5;
 
-namespace {
-
-// Instruction budget of one top-level script run. A script started while
-// another runs (ExecuteScript) spends from the same budget; a run that uses
-// it up is ended. Content depends on this: k_ai_master has a loop that never
-// advances for a distant Hostile_1 creature of neutral reputation (the Sith
-// raid in tar_m02aa), and only the budget ends it.
-thread_local int g_runDepth = 0;
-thread_local int g_runInstructions = 0;
-
-struct RunDepthScope {
-    RunDepthScope() {
-        if (g_runDepth++ == 0) {
-            g_runInstructions = 0;
+// A variable's value without the "%<variable id>:" Variable::toString puts
+// before it.
+static std::string plainValue(const Variable &var) {
+    std::string value = var.toString();
+    if (!value.empty() && value.front() == '%') {
+        auto colon = value.find(':');
+        if (colon != std::string::npos) {
+            value.erase(0, colon + 1);
         }
     }
-    ~RunDepthScope() {
-        --g_runDepth;
-    }
-};
-
-} // namespace
+    return value;
+}
 
 VirtualMachine::VirtualMachine(std::shared_ptr<ScriptProgram> program, std::unique_ptr<ExecutionContext> context) :
     _context(std::move(context)),
@@ -257,14 +251,46 @@ int VirtualMachine::run() {
         debug(ss.str());
     }
 
-    RunDepthScope depthScope;
+    if (!_context->instructionsRun) {
+        _context->instructionsRun = std::make_shared<int>(0);
+    }
+    return execute(insOff);
+}
+
+int VirtualMachine::resume() {
+    if (!_waiting) {
+        return -1;
+    }
+    _waiting = false;
+    debug(str(boost::format("Resume '%s': Offset=%04x") % _program->name() % _nextInstruction), LogChannel::Script);
+    return execute(_nextInstruction);
+}
+
+int VirtualMachine::execute(uint32_t insOff) {
+    // A run started while the runs it shares its context's yield with wait
+    // runs nothing, and waits with them from where it would have started.
+    if (_context->yield && *_context->yield) {
+        debug(str(boost::format("Wait '%s': Offset=%04x") % _program->name() % insOff), LogChannel::Script);
+        _nextInstruction = insOff;
+        _waiting = true;
+        return -1;
+    }
     while (insOff < _program->length()) {
-        if (++g_runInstructions > kMaxInstructionsPerRun) {
-            warn(str(boost::format("Script '%s' aborted at %04x: more than %d instructions in one run") %
-                     _program->name() % insOff % kMaxInstructionsPerRun),
+        if (++*_context->instructionsRun > kMaxInstructionsPerRun) {
+            error(str(boost::format("Script '%s' stopped at %04x: too many instructions (%d of them run by this script)") %
+                      _program->name() % insOff % _instructionsExecuted),
+                  LogChannel::Script);
+            if (!_recentCalls.empty()) {
+                const Variable *caller = _context->findArg(ArgKind::Caller);
+                warn(str(boost::format("Script '%s' (caller %s) last routine calls (oldest first): %s") % _program->name() %
+                         (caller ? plainValue(*caller) : std::string("none")) % describeRecentCalls()),
+                     LogChannel::Script);
+            }
+            warn(str(boost::format("Script '%s' last instructions: %s") % _program->name() % describeRecentInstructions()),
                  LogChannel::Script);
             return -1;
         }
+        _recentInstructions[_instructionsExecuted++ % kRecentInstructionCount] = insOff;
         const Instruction &ins = _program->getInstruction(insOff);
         const auto &table = handlers();
         auto handler = table.find(ins.type);
@@ -292,6 +318,13 @@ int VirtualMachine::run() {
 
         if (halt) {
             debug(str(boost::format("Halt '%s'") % _program->name()), LogChannel::Script);
+            return -1;
+        }
+        // A routine asked the run to wait: it goes on from the next
+        // instruction when resumed.
+        if (_context->yield && *_context->yield) {
+            debug(str(boost::format("Wait '%s': Offset=%04x") % _program->name() % _nextInstruction), LogChannel::Script);
+            _waiting = true;
             return -1;
         }
 
@@ -426,8 +459,12 @@ void VirtualMachine::executeACTION(const Instruction &ins) {
             break;
 
         case VariableType::Action: {
+            // A stored command runs on its own later and never waits. Its run
+            // is a new top-level run, counting its instructions afresh.
             auto ctx = std::make_shared<ExecutionContext>(*_context);
             ctx->savedState = std::make_shared<ExecutionState>(_savedState);
+            ctx->yield.reset();
+            ctx->instructionsRun.reset();
             args.push_back(Variable::ofAction(std::move(ctx)));
             break;
         }
@@ -452,16 +489,16 @@ void VirtualMachine::executeACTION(const Instruction &ins) {
         std::string argsString(boost::join(argStrings, ", "));
         debug(str(boost::format("Action: %04x %s(%s) -> %s") % ins.offset % routine.name() % argsString % retValue.toString()), LogChannel::Script2);
     }
+    recordRoutineCall(ins, std::move(args), retValue);
     switch (routine.returnType()) {
     case VariableType::Void: {
         logResults(0);
         break;
     }
     case VariableType::Vector: {
-        // Vectors live on the stack as x, y, z with x deepest and z on top.
-        // getVectorFromStack() and the vector arithmetic instructions use the
-        // same layout; a returned vector handed straight to another routine
-        // must not reverse x and z.
+        // A vector lies on the stack with x deepest and z on top, as vector
+        // arguments are read and as vector arithmetic pushes its results, so
+        // a vector one routine returns reaches the next unchanged.
         _stack.push_back(Variable::ofFloat(retValue.vecValue.x));
         _stack.push_back(Variable::ofFloat(retValue.vecValue.y));
         _stack.push_back(Variable::ofFloat(retValue.vecValue.z));
@@ -474,6 +511,61 @@ void VirtualMachine::executeACTION(const Instruction &ins) {
         break;
     }
     }
+}
+
+void VirtualMachine::recordRoutineCall(const Instruction &ins, std::vector<Variable> args, const Variable &result) {
+    RoutineCall call;
+    auto site = std::find_if(_recentCalls.begin(), _recentCalls.end(), [&ins](const RoutineCall &c) {
+        return c.offset == ins.offset;
+    });
+    if (site != _recentCalls.end()) {
+        call.count = site->count;
+        _recentCalls.erase(site);
+    } else if (static_cast<int>(_recentCalls.size()) >= kRecentCallSites) {
+        _recentCalls.erase(_recentCalls.begin());
+    }
+    call.offset = ins.offset;
+    call.routine = ins.routine;
+    call.count += 1;
+    call.args = std::move(args);
+    call.result = result;
+    _recentCalls.push_back(std::move(call));
+}
+
+std::string VirtualMachine::describeRecentInstructions() const {
+    const uint32_t count = std::min(_instructionsExecuted, kRecentInstructionCount);
+    std::vector<uint32_t> offsets(_recentInstructions.begin(), _recentInstructions.begin() + count);
+    std::sort(offsets.begin(), offsets.end());
+    offsets.erase(std::unique(offsets.begin(), offsets.end()), offsets.end());
+    std::vector<std::string> lines;
+    for (uint32_t offset : offsets) {
+        const Instruction &ins = _program->getInstruction(offset);
+        if (_context->routines) {
+            lines.push_back(describeInstruction(ins, *_context->routines));
+        } else {
+            lines.push_back(str(boost::format("%08x %s") % ins.offset % describeInstructionType(ins.type)));
+        }
+    }
+    std::vector<std::string> stack;
+    const size_t shown = std::min<size_t>(_stack.size(), 8);
+    for (size_t i = _stack.size() - shown; i < _stack.size(); ++i) {
+        stack.push_back(plainValue(_stack[i]));
+    }
+    return boost::join(lines, "; ") + " | stack top (deepest first): " + boost::join(stack, ", ");
+}
+
+std::string VirtualMachine::describeRecentCalls() const {
+    std::vector<std::string> calls;
+    for (const RoutineCall &call : _recentCalls) {
+        std::vector<std::string> argStrings;
+        for (const auto &arg : call.args) {
+            argStrings.push_back(plainValue(arg));
+        }
+        const std::string name = _context->routines ? _context->routines->get(call.routine).name() : std::to_string(call.routine);
+        calls.push_back(str(boost::format("%04x %s(%s) -> %s x%d") % call.offset % name % boost::join(argStrings, ", ") %
+                            plainValue(call.result) % call.count));
+    }
+    return boost::join(calls, "; ");
 }
 
 void VirtualMachine::executeLOGANDII(const Instruction &ins) {
@@ -532,10 +624,23 @@ void VirtualMachine::executeEQUALFF(const Instruction &ins) {
     logResults(1);
 }
 
+// A tag (GetTag) compares without regard to case; any other strings compare exactly. Across K1's scripts 3,826
+// GetTag comparisons use the data's spelling ("HK47": the Sand People disguise check) and 63 use another case for
+// the same tags, in plot scripts that must hold (Taris' Sith base k_ptar_openbase "t3m4", the Leviathan, Manaan's
+// airlock, Malak's fight).
+static bool equalStrings(const Variable &left, const Variable &right) {
+    if (left.caseless || right.caseless) {
+        return boost::iequals(left.strValue, right.strValue);
+    }
+    return left.strValue == right.strValue;
+}
+
 void VirtualMachine::executeEQUALSS(const Instruction &ins) {
     logOperands(2);
-    withStringsFromStack([this](auto &left, auto &right) {
-        _stack.push_back(Variable::ofInt(static_cast<int>(left == right)));
+    withStackVariables([this](auto &left, auto &right) {
+        throwIfInvalidType(VariableType::String, left.type);
+        throwIfInvalidType(VariableType::String, right.type);
+        _stack.push_back(Variable::ofInt(static_cast<int>(equalStrings(left, right))));
     });
     logResults(1);
 }
@@ -569,7 +674,7 @@ void VirtualMachine::executeEQUALTT(const Instruction &ins) {
 void VirtualMachine::executeEQUALEFFEFF(const Instruction &ins) {
     logOperands(2);
     withEffectsFromStack([this](auto &left, auto &right) {
-        _stack.push_back(Variable::ofInt(static_cast<int>(left == right)));
+        _stack.push_back(Variable::ofInt(static_cast<int>(equalEffectValues(left, right))));
     });
     logResults(1);
 }
@@ -616,8 +721,10 @@ void VirtualMachine::executeNEQUALFF(const Instruction &ins) {
 
 void VirtualMachine::executeNEQUALSS(const Instruction &ins) {
     logOperands(2);
-    withStringsFromStack([this](auto &left, auto &right) {
-        _stack.push_back(Variable::ofInt(static_cast<int>(left != right)));
+    withStackVariables([this](auto &left, auto &right) {
+        throwIfInvalidType(VariableType::String, left.type);
+        throwIfInvalidType(VariableType::String, right.type);
+        _stack.push_back(Variable::ofInt(static_cast<int>(!equalStrings(left, right))));
     });
     logResults(1);
 }
@@ -651,7 +758,7 @@ void VirtualMachine::executeNEQUALTT(const Instruction &ins) {
 void VirtualMachine::executeNEQUALEFFEFF(const Instruction &ins) {
     logOperands(2);
     withEffectsFromStack([this](auto &left, auto &right) {
-        _stack.push_back(Variable::ofInt(static_cast<int>(left != right)));
+        _stack.push_back(Variable::ofInt(static_cast<int>(!equalEffectValues(left, right))));
     });
     logResults(1);
 }

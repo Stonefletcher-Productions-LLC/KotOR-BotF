@@ -1,0 +1,74 @@
+name: Build and run tests on Windows
+runs:
+  using: "composite"
+  steps:
+    - name: Export GitHub Actions cache environment variables
+      uses: actions/github-script@v7
+      with:
+        script: |
+          core.exportVariable('ACTIONS_CACHE_URL', process.env.ACTIONS_CACHE_URL || '');
+          core.exportVariable('ACTIONS_RUNTIME_TOKEN', process.env.ACTIONS_RUNTIME_TOKEN || '');
+
+    - name: Restore vcpkg
+      uses: actions/cache@v4
+      id: vcpkg-installed
+      with:
+        path: ${{ env.VCPKG_ROOT }}/installed
+        key: ${{ runner.os }}-vcpkg-installed-v5-gns-ice
+        restore-keys: |
+          ${{ runner.os }}-vcpkg-installed-v5-gns-ice
+
+    - name: Install dependencies
+      shell: bash
+      if: steps.vcpkg-installed.outputs.cache-hit != 'true'
+      run: |-
+        vcpkg install --triplet x64-windows \
+          boost-algorithm boost-endian boost-format boost-functional boost-program-options boost-json boost-stacktrace \
+          glm sdl2 sdl3 glew openal-soft libmad ffmpeg wxwidgets gtest "gamenetworkingsockets[ice]"
+
+    - name: Configure ccache
+      shell: bash
+      run: echo "CCACHE_SLOPPINESS=pch_defines,time_macros" >> $GITHUB_ENV
+
+    - name: Set up ccache
+      uses: hendrikmuhs/ccache-action@v1
+      with:
+        key: windows
+        max-size: 1G
+        evict-old-files: job
+        save: ${{github.event_name == 'push' && github.ref == 'refs/heads/main'}}
+
+    - name: Configure CMake
+      shell: cmd
+      run: |-
+        for /f "usebackq tokens=*" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set VSDIR=%%i
+        call "%VSDIR%\VC\Auxiliary\Build\vcvars64.bat"
+        mkdir build
+        cmake -S . -B build ^
+          -G Ninja ^
+          -DCMAKE_BUILD_TYPE=Release ^
+          -DREONE_NETWORK=ON -DCMAKE_EXPORT_COMPILE_COMMANDS=ON ^
+          -DCMAKE_TOOLCHAIN_FILE=C:/vcpkg/scripts/buildsystems/vcpkg.cmake ^
+          -DVCPKG_TARGET_TRIPLET=x64-windows ^
+          -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache > build\configure.log 2>&1
+        if errorlevel 1 (
+          type build\configure.log
+          exit /b 1
+        )
+        type build\configure.log
+        findstr /C:"Co-op networking: GameNetworkingSockets found" build\configure.log >nul
+        if errorlevel 1 exit /b 1
+        python .github\scripts\require-network-build.py build\compile_commands.json
+
+    - name: Build
+      shell: cmd
+      working-directory: ${{github.workspace}}/build
+      run: |-
+        for /f "usebackq tokens=*" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set VSDIR=%%i
+        call "%VSDIR%\VC\Auxiliary\Build\vcvars64.bat"
+        cmake --build . --config Release
+
+    - name: Run tests
+      shell: bash
+      working-directory: ${{github.workspace}}/build
+      run: ctest --output-on-failure -C Release

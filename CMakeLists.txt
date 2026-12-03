@@ -46,22 +46,21 @@ option(REONE_BENCH "build the simulation benchmarks (bench/, opt-in)" OFF)
 option(REONE_FUZZ "build libFuzzer targets for the file-format readers (Clang only; see fuzz/)" OFF)
 option(REONE_PCH "use the shared precompiled header (src/pch.h); sccache cannot cache PCH compiles, so tools/dev/build.ps1 turns this off together with the cache" ON)
 option(REONE_COMPILER_CACHE "route compiles through sccache (REONE_SCCACHE or PATH) and use /Z7 debug info on MSVC" OFF)
+option(ENABLE_THROW_SITE_TRACES "log where fatal exceptions are thrown" ON)
 
 # END Options
 
 # Dependencies
 
-list(APPEND CMAKE_MODULE_PATH ${PROJECT_SOURCE_DIR}/cmake)
+list(PREPEND CMAKE_MODULE_PATH ${PROJECT_SOURCE_DIR}/cmake)
 find_package(Boost REQUIRED COMPONENTS program_options exception json)
 find_package(OpenGL REQUIRED)
 find_package(MAD REQUIRED)
-
+find_package(OpenAL REQUIRED)
 if(MSVC)
-    find_package(OpenAL CONFIG REQUIRED)
     find_package(SDL3 CONFIG REQUIRED)
 else()
     find_package(PkgConfig REQUIRED)
-    pkg_check_modules(OpenAL REQUIRED openal)
     pkg_check_modules(SDL3 REQUIRED sdl3)
     find_package(Threads REQUIRED)
 endif()
@@ -76,8 +75,12 @@ if(ENABLE_MOVIE)
 endif()
 
 if(BUILD_LAUNCHER OR BUILD_TOOLKIT)
-    find_package(wxWidgets REQUIRED core base adv stc gl aui)
-    include(${wxWidgets_USE_FILE})
+    # Prefer wxWidgets' own package config, fall back to module mode. That fixes MSYS2 build.
+    find_package(wxWidgets CONFIG QUIET COMPONENTS core base adv stc gl aui)
+    if(NOT wxWidgets_FOUND)
+        find_package(wxWidgets REQUIRED COMPONENTS core base adv stc gl aui)
+        include(${wxWidgets_USE_FILE})
+    endif()
 endif()
 
 # Co-op transport. Optional: without the package the engine builds with the
@@ -115,6 +118,19 @@ if(MSVC)
     add_compile_definitions(_CRT_SECURE_NO_WARNINGS)
 endif()
 
+if(NOT MSVC)
+    add_subdirectory(cmake/libbacktrace ${CMAKE_BINARY_DIR}/extern/libbacktrace) # backtrace static library
+endif()
+
+if(ENABLE_THROW_SITE_TRACES)
+    find_package(Boost QUIET OPTIONAL_COMPONENTS stacktrace_from_exception)
+    if(TARGET Boost::stacktrace_from_exception)
+        message(STATUS "Throw-site traces: on")
+    else()
+        message(STATUS "Throw-site traces: off, Boost doesn't provide them")
+    endif()
+endif()
+
 # END Dependencies
 
 # Compile options
@@ -141,6 +157,17 @@ if(REONE_COMPILER_CACHE)
     endif()
     set(CMAKE_C_COMPILER_LAUNCHER ${REONE_SCCACHE})
     set(CMAKE_CXX_COMPILER_LAUNCHER ${REONE_SCCACHE})
+    if(MSVC)
+        # The cache is shared by all worktrees and replays the original /showIncludes output on a hit, so ninja's dep
+        # log would name another worktree's headers. tools/dev/sccache_wrap.py rewrites those paths to this tree.
+        find_program(REONE_PYTHON NAMES python python3)
+        if(REONE_PYTHON)
+            set(CMAKE_C_COMPILER_LAUNCHER ${REONE_PYTHON} ${CMAKE_SOURCE_DIR}/tools/dev/sccache_wrap.py ${REONE_SCCACHE})
+            set(CMAKE_CXX_COMPILER_LAUNCHER ${REONE_PYTHON} ${CMAKE_SOURCE_DIR}/tools/dev/sccache_wrap.py ${REONE_SCCACHE})
+        else()
+            message(WARNING "python not found: cached objects may carry another worktree's header paths in .ninja_deps")
+        endif()
+    endif()
     if(MSVC)
         set(CMAKE_MSVC_DEBUG_INFORMATION_FORMAT "$<$<CONFIG:Debug,RelWithDebInfo>:Embedded>")
     endif()
@@ -193,6 +220,12 @@ if(REONE_FUZZ)
     # make it abort instead of just printing.
     add_compile_options(-fsanitize=fuzzer-no-link,address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer -g1)
     add_link_options(-fsanitize=address,undefined)
+endif()
+
+# Clang stamps a precompiled header with the mtimes of the headers it includes,
+# so without this a fresh checkout or a branch switch misses ccache everywhere.
+if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+    add_compile_options("$<$<COMPILE_LANGUAGE:CXX>:SHELL:-Xclang -fno-pch-timestamp>")
 endif()
 
 # END Compile options

@@ -42,13 +42,18 @@ public:
 
     const std::string &name() const { return _name; }
     int classification() const { return _classification; }
+    /** The model header's subclassification flags. */
+    int subclassification() const { return _subclassification; }
     std::shared_ptr<ModelNode> rootNode() const { return _rootNode; }
     std::shared_ptr<Model> superModel() const { return _superModel; }
     const std::string &superModelName() const { return _superModelName; }
     float animationScale() const { return _animationScale; }
     const AABB &aabb() const { return _aabb; }
+    /** The box of the meshes except saber blades, by which an object is placed in a room. */
+    const AABB &meshBox() const { return _meshBox; }
 
     void setAffectedByFog(bool affected) { _affectedByFog = affected; }
+    void setSubclassification(int subclassification) { _subclassification = subclassification; }
 
     void setSuperModel(std::shared_ptr<Model> superModel) {
         _superModel = std::move(superModel);
@@ -59,7 +64,8 @@ public:
     std::shared_ptr<ModelNode> getNodeByNumber(uint16_t number) const;
     std::shared_ptr<ModelNode> getNodeByName(const std::string &name) const;
     std::shared_ptr<ModelNode> getNodeByNameRecursive(const std::string &name) const;
-    std::shared_ptr<ModelNode> getAABBNode() const;
+    /** The model's AABB mesh node, found once when the model is made; none without one. */
+    std::shared_ptr<ModelNode> getAABBNode() const { return _aabbNode; }
 
     // END Nodes
 
@@ -67,6 +73,14 @@ public:
 
     std::vector<std::string> getAnimationNames() const;
     std::shared_ptr<Animation> getAnimation(const std::string &name) const;
+
+    /**
+     * The scale of the positions of \p animation, played by this model: the
+     * product of the animation scales of each model of the supermodel chain
+     * that comes before the model that owns it. An animation of this model
+     * plays unscaled. \p animation must belong to a model of the chain.
+     */
+    float animationScaleFor(const Animation &animation) const;
 
     const std::unordered_map<std::string, std::shared_ptr<Animation>> &animations() const {
         return _animations;
@@ -77,17 +91,20 @@ public:
 private:
     std::string _name;
     int _classification;
+    int _subclassification {0};
     std::shared_ptr<ModelNode> _rootNode;
     std::unordered_map<std::string, std::shared_ptr<Animation>> _animations;
     std::string _superModelName;
     float _animationScale;
 
     AABB _aabb;
+    AABB _meshBox;
     bool _affectedByFog {false};
     std::shared_ptr<Model> _superModel;
 
     std::unordered_map<uint16_t, std::shared_ptr<ModelNode>> _nodeByNumber;
     std::unordered_map<std::string, std::shared_ptr<ModelNode>> _nodeByName;
+    std::shared_ptr<ModelNode> _aabbNode;
 
     void fillLookups(const std::shared_ptr<ModelNode> &node);
     void computeAABB();

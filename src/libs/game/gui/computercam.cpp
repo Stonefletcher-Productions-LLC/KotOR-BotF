@@ -16,9 +16,8 @@ namespace reone {
 
 namespace game {
 
-ComputerCamGUI::ComputerCamGUI(Game &game, ServicesView &services, std::function<void()> onReturn) :
-    GameGUI(game, services, PresentationFamily::Game),
-    _onReturn(std::move(onReturn)) {
+ComputerCamGUI::ComputerCamGUI(Game &game, ServicesView &services) :
+    GameGUI(game, services) {
     _resRef = game.isTSL() ? guiResRef("computercam") : "computercamera";
 }
 
@@ -29,18 +28,12 @@ void ComputerCamGUI::preload(gui::IGUI &gui) {
 }
 
 void ComputerCamGUI::onGUILoaded() {
-    auto returnControl = findControl<gui::Label>("LBL_RETURN");
-    returnControl->setSelectable(true);
-    returnControl->setOnClick(_onReturn);
+    _gui->setHilightFollowsKeyboard(true);
+    _returnLabel = findControl<gui::Label>("LBL_RETURN");
 }
 
-bool ComputerCamGUI::handle(const input::Event &event) {
-    if (event.type == input::EventType::KeyUp &&
-        (event.key.code == input::KeyCode::Escape || event.key.code == input::KeyCode::Return)) {
-        _onReturn();
-        return true;
-    }
-    return GameGUI::handle(event);
+void ComputerCamGUI::setReturnLabelVisible(bool visible) {
+    _returnLabel->setVisible(visible);
 }
 
 } // namespace game

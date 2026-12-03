@@ -1,6 +1,6 @@
 #include "u_screeneffect.glsl"
 
-// Tone mapping of the HDR frame (design note graphics_preset).
+// Tone mapping of the HDR frame (eval/spec/graphics_preset.md).
 // uToneParams: x operator (0 none, 1 ACES, 2 AgX), y auto exposure on,
 // z exposure bias (EV). The adapted EV is in sHilights (one texel).
 // The frame's values are display-encoded (gamma 2.2, as the retail

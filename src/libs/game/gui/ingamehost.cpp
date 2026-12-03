@@ -38,7 +38,6 @@ static void tintK2TopNavigationIcon(const std::shared_ptr<ImageButton> &button, 
         return;
     }
     button->setBorderColor(baseColor);
-    button->setTintBorderFill(true);
 }
 
 static void configureTopNavigationIcon(const std::shared_ptr<ImageButton> &button) {
@@ -51,7 +50,7 @@ static void configureTopNavigationIcon(const std::shared_ptr<ImageButton> &butto
 
 // Retail's K2 top.gui authors only two class-line labels; a third class slot
 // (the K2 systems merge's prestige classes) needs a third, cloned from the
-// second and placed one line's pitch below it (design note third_class_line).
+// second and placed one line's pitch below it (eval/local_data/briefs/third_class_line.md).
 static std::shared_ptr<Label> addThirdClassLabel(
     IGUI &gui,
     const std::shared_ptr<Label> &line1,
@@ -74,7 +73,6 @@ static std::shared_ptr<Label> addThirdClassLabel(
     control->setText(line2->text());
     control->setTextMessage(std::string());
     control->setPadding(line2->padding());
-    control->setTintBorderFill(gui.tintBorderFills());
     control->setAuthoredExtent(extent);
     control->setExtent(extent);
     gui.addControlToBack(control, IGUI::ControlCoordinates::Authored);
@@ -95,7 +93,7 @@ void InGameMenuHost::preload(IGUI &gui) {
 void InGameMenuHost::onGUILoaded() {
     if (isTSL()) {
         // On a wide screen the leader's portrait keeps its gauges and
-        // overlays against it: they move as one picture (design note p3_menus).
+        // overlays against it: they move as one picture (p3_menus.md).
         for (auto tag : {"LBL_BACK1", "LBL_CHAR1", "LBL_DISABLE1", "LBL_DEBILATATED1", "LBL_CMBTEFCTINC1",
                          "LBL_CMBTEFCTRED1", "LBL_LEVELUP1", "PB_VIT1", "PB_FORCE1"}) {
             _gui->setControlGroup(tag, "leader");
@@ -124,12 +122,16 @@ void InGameMenuHost::onGUILoaded() {
         tintK2TopNavigationIcon(_controls.LBLH_OPT, _baseColor);
         _controls.LBL_SECTITLE->setBorderFill(std::string());
         updateK2SectionTitle();
-        _controls.LBL_BACK1->setTintBorderFill(true);
         _controls.LBL_TOP_CLASS3 = addThirdClassLabel(
             *_gui, _controls.LBL_TOP_CLASS1, _controls.LBL_TOP_CLASS2, "LBL_TOP_CLASS3");
         _controls.LBL_TOP_CLASS3LEVEL = addThirdClassLabel(
             *_gui, _controls.LBL_TOP_CLASS1LEVEL, _controls.LBL_TOP_CLASS2LEVEL, "LBL_TOP_CLASS3LEVEL");
-        refreshK2Footer();
+        refreshK2Footer(currentFooter());
+        // A small footer portrait hands control to its party member.
+        if (_changeCharacter) {
+            _controls.BTN_CHANGE2->setOnClick([this]() { _changeCharacter(1); });
+            _controls.BTN_CHANGE3->setOnClick([this]() { _changeCharacter(2); });
+        }
     }
 
     // _controls.BTN_EQU->setVisible(false);
@@ -187,7 +189,10 @@ bool InGameMenuHost::handle(const input::Event &event) {
 void InGameMenuHost::update(float dt) {
     PresentationGUI::update(dt);
 
-    refreshK2Footer();
+    // The footer is read once a frame, for both its views.
+    const InGameMenuFooter footer = currentFooter();
+    refreshK2Footer(footer);
+    pulseNewIndicators(footer);
 
     auto tabGui = getActiveTabGUI();
     if (tabGui) {
@@ -199,11 +204,18 @@ void InGameMenuHost::render() {
     auto tabGui = getActiveTabGUI();
     if (tabGui) {
         tabGui->render();
-        if (tabGui->coversMenuHost()) {
+        if (tabGui->coversInGameMenu()) {
             return;
         }
     }
     PresentationGUI::render();
+}
+
+void InGameMenuHost::clearSelection() {
+    PresentationGUI::clearSelection();
+    if (auto tabGui = getActiveTabGUI()) {
+        tabGui->clearSelection();
+    }
 }
 
 void InGameMenuHost::changeTab(InGameMenuTab tab) {
@@ -218,7 +230,7 @@ void InGameMenuHost::changeTab(InGameMenuTab tab) {
         return;
     updateK2SectionTitle();
     updateTabButtons();
-    refreshK2Footer();
+    refreshK2Footer(currentFooter());
 }
 
 void InGameMenuHost::updateK2SectionTitle() {
@@ -229,7 +241,10 @@ void InGameMenuHost::updateK2SectionTitle() {
     auto border = _controls.LBL_SECTITLE->border();
     border.edge = _presentation.textures.get("uibit_brdr_16bet", TextureUsage::GUI);
     border.corner = _presentation.textures.get("uibit_brdr_16bct", TextureUsage::GUI);
-    border.fill.reset();
+    // The frame names its art, held or missing; the fill goes.
+    border.edgeMissing = !border.edge;
+    border.cornerMissing = !border.corner;
+    border.clearFill();
     _controls.LBL_SECTITLE->setBorder(std::move(border));
 
     auto activeTab = getActiveTabGUI();
@@ -241,7 +256,20 @@ void InGameMenuHost::updateK2SectionTitle() {
     }
 }
 
-void InGameMenuHost::refreshK2Footer() {
+void InGameMenuHost::pulseNewIndicators(const InGameMenuFooter &footer) {
+    if (_controls.LBLH_INV) {
+        _controls.LBLH_INV->setBorderPulsing(false, footer.newItems);
+    }
+    if (_controls.LBLH_JOU) {
+        _controls.LBLH_JOU->setBorderPulsing(false, footer.newJournalEntries);
+    }
+}
+
+InGameMenuFooter InGameMenuHost::currentFooter() const {
+    return _footer ? _footer() : InGameMenuFooter {};
+}
+
+void InGameMenuHost::refreshK2Footer(const InGameMenuFooter &footer) {
     if (!isTSL()) {
         return;
     }
@@ -252,8 +280,6 @@ void InGameMenuHost::refreshK2Footer() {
         }
     };
 
-    hide(_controls.BTN_CHANGE2);
-    hide(_controls.BTN_CHANGE3);
     hide(_controls.LBL_LEFT_ARROW);
     hide(_controls.LBL_RIGHT_ARROW);
     hide(_controls.LBL_CMBTEFCTINC1);
@@ -265,12 +291,14 @@ void InGameMenuHost::refreshK2Footer() {
     hide(_controls.LBL_DEBILATATED1);
     hide(_controls.LBL_DEBILATATED2);
     hide(_controls.LBL_DEBILATATED3);
+    hide(_controls.LBL_DISABLED1);
+    hide(_controls.LBL_DISABLED2);
+    hide(_controls.LBL_DISABLED3);
     hide(_controls.LBL_DISABLE1);
     hide(_controls.LBL_DISABLE2);
     hide(_controls.LBL_DISABLE3);
     hide(_controls.PB_FORCE1);
 
-    auto footer = _footer ? _footer() : InGameMenuFooter {};
     std::array<std::shared_ptr<Label>, 3> backLabels {
         _controls.LBL_BACK1,
         _controls.LBL_BACK2,
@@ -284,8 +312,17 @@ void InGameMenuHost::refreshK2Footer() {
         _controls.LBL_LEVELUP2,
         _controls.LBL_LEVELUP3};
 
+    // A small portrait's button takes clicks only while it shows a member.
+    std::array<std::shared_ptr<Button>, 3> changeButtons {
+        nullptr,
+        _controls.BTN_CHANGE2,
+        _controls.BTN_CHANGE3};
+
     for (int i = 0; i < 3; ++i) {
         const auto &member = footer.members[i];
+        if (changeButtons[i]) {
+            changeButtons[i]->setVisible(member.present);
+        }
         if (!member.present) {
             hide(backLabels[i]);
             hide(portraitLabels[i]);
@@ -335,7 +372,10 @@ void InGameMenuHost::refreshK2Footer() {
     }
 
     _controls.PB_VIT1->setVisible(true);
-    _controls.PB_VIT1->setValue(footer.vitalityPercent);
+    _controls.PB_VIT1->setMaxValue(100);
+    _controls.PB_VIT1->setCurValue(footer.vitalityPercent);
+
+    _controls.LBL_DEBILATATED1->setVisible(footer.subjectDebilitated);
 }
 
 void InGameMenuHost::updateTabButtons() {

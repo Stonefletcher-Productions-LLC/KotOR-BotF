@@ -17,16 +17,67 @@
 
 #pragma once
 
+#include <optional>
+#include <string>
+
 #include "reone/game/contextaction.h"
 
 namespace reone {
+
+namespace audio {
+
+class AudioSource;
+
+}
+
 namespace resource {
 class ITextures;
 }
 namespace game {
 
+class Game;
 struct ContextAction;
-class ServicesView;
+struct ServicesView;
+
+/**
+ * The action menus' answer to a selection: a refused power shows why on the
+ * menu for five seconds, fading over the second half, with the rejection
+ * sound; a form, implant mode or behaviour announces itself for four seconds.
+ */
+class ActionMenuFeedback {
+public:
+    /** Sound the rejection and show the message of \p reason; a reason without one keeps the last. */
+    void reject(PowerUnavailableReason reason, ServicesView &services);
+    /** Sound the acceptance of a selection. */
+    void accept(ServicesView &services);
+    /** Sound a menu scrolling to another entry. */
+    void scroll(ServicesView &services);
+    /** Show \p message, the outcome of a selection, for a while; none shows an empty line. */
+    void announce(std::optional<uint32_t> message);
+    /** Take the rejection message away. */
+    void clearRejection() { _remaining = 0.0f; }
+    /** Take the announcement away. */
+    void clearAnnouncement() { _announcementRemaining = 0.0f; }
+    void update(float dt);
+
+    /** The rejection message is shown. */
+    bool active() const { return _remaining > 0.0f; }
+    /** The interface string of the rejection message; none for an empty line. */
+    std::optional<uint32_t> message() const { return _message; }
+    bool announcing() const { return _announcementRemaining > 0.0f; }
+    std::string text(const Game &game) const;
+    std::string announcementText(const Game &game) const;
+    /** The opacity of the menu's description line, which a rejection fades out. */
+    float descriptionOpacity() const;
+
+private:
+    /** The seconds the rejection message has left. */
+    float _remaining {0.0f};
+    std::optional<uint32_t> _message;
+    std::shared_ptr<audio::AudioSource> _sound;
+    float _announcementRemaining {0.0f};
+    std::optional<uint32_t> _announcement;
+};
 
 struct ActionSlot {
     std::vector<ContextAction> actions;
@@ -34,11 +85,36 @@ struct ActionSlot {
 };
 
 /**
- * Draws the icon of a context action. GUI art (the attack icon) comes from
- * guiTextures, the HUD profile's; content icons (feats, skills, powers, items)
- * are the running game's.
+ * What tells a menu entry from another: its kind and its power, item, feat,
+ * skill, form, implant mode or behaviour.
  */
-void renderContextActionIcon(const ContextAction &action, glm::mat4 transform, ServicesView &services,
+struct EntryIdentity {
+    ActionType type {ActionType::Invalid};
+    FeatType feat {FeatType::Invalid};
+    SkillType skill {SkillType::Invalid};
+    int subSkill {0};
+    std::optional<SpellType> spell;
+    /** The id of the entry's item. */
+    std::optional<uint32_t> item;
+    bool form {false};
+    std::optional<int> implantMode;
+    std::optional<NPCAIStyle> behavior;
+
+    explicit EntryIdentity(const ContextAction &entry);
+
+    bool operator==(const EntryIdentity &other) const;
+};
+
+/** The two entries are the same power, item, feat, skill, form, implant mode or behaviour. */
+bool isSameEntry(const ContextAction &left, const ContextAction &right);
+
+/**
+ * Draw the icon of \p action, dimmed unless \p enabled. GUI art (the attack,
+ * door-saber, mine, implant and behaviour icons) comes from \p guiTextures, the
+ * HUD profile's; content icons (feats, skills, powers, items) are the running
+ * game's.
+ */
+void renderContextActionIcon(const ContextAction &action, glm::mat4 transform, bool enabled, ServicesView &services,
                              resource::ITextures &guiTextures);
 
 } // namespace game

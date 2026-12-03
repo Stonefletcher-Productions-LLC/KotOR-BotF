@@ -28,6 +28,8 @@ class Texture;
 enum class MaterialType {
     OpaqueModel,
     TransparentModel,
+    /** The depth of a blended model mesh, written where it shows before it is blended. */
+    BlendedModelDepth,
     DirLightShadow,
     PointLightShadow,
     Walkmesh
@@ -51,6 +53,8 @@ public:
     glm::mat3x4 uv {1.0f};
     glm::vec4 color {1.0f};
     int bumpMapFrame {0};
+    /** The frame of a main texture that cycles through frames, bound to TextureUnits::mainTexArray. */
+    int mainTexFrame {0};
 
     glm::vec3 ambientColor {1.0f};
     glm::vec3 diffuseColor {1.0f};
@@ -94,9 +98,28 @@ public:
      */
     glm::vec4 forceSightColor {0.0f, 0.0f, 0.0f, 1.0f};
 
+    /**
+     * An object's illumination colour, such as the tint colour of a
+     * placeable or door: the lighting is moved by twice the colour less one,
+     * so 0.5 leaves it as it is. Off while alpha is 0.
+     */
+    glm::vec4 illumination {0.0f};
+
     std::optional<BlendMode> blending;
     std::optional<FaceCullMode> faceCulling;
     std::optional<PolygonMode> polygonMode;
+
+    /** The main texture, whether bound as one image or as a texture of frames. */
+    std::optional<std::reference_wrapper<Texture>> mainTexture() const {
+        auto it = textures.find(TextureUnits::mainTex);
+        if (it == textures.end()) {
+            it = textures.find(TextureUnits::mainTexArray);
+        }
+        if (it == textures.end()) {
+            return std::nullopt;
+        }
+        return it->second;
+    }
 };
 
 } // namespace graphics

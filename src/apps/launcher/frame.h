@@ -31,6 +31,7 @@ struct WindowID {
     static constexpr wxWindowID gameDir = wxID_HIGHEST + 1;
     static constexpr wxWindowID launch = wxID_HIGHEST + 2;
     static constexpr wxWindowID saveConfig = wxID_HIGHEST + 3;
+    static constexpr wxWindowID findWorkshop = wxID_HIGHEST + 4;
 };
 
 class LauncherFrame : public wxFrame {
@@ -40,7 +41,9 @@ public:
 private:
     struct Configuration {
         std::string gameDir;
+        std::vector<std::string> roots;
         bool devMode {true};
+        bool wheelZoom {false};
         int width {1024};
         int height {768};
         int winscale {100};
@@ -52,6 +55,8 @@ private:
         bool ssr {false};
         bool fxaa {true};
         bool sharpen {true};
+        bool fullRes {false};
+        bool stretch {false};
         int texQuality {0};
         int shadowres {1};
         int anisofilter {2};
@@ -65,7 +70,9 @@ private:
     } _config;
 
     wxTextCtrl *_textCtrlGameDir;
+    wxTextCtrl *_textCtrlRoots;
     wxCheckBox *_checkBoxDev;
+    wxCheckBox *_checkBoxWheelZoom;
     wxChoice *_choiceResolution;
     wxChoice *_choiceWinScale;
     wxChoice *_choiceRenderer;
@@ -80,6 +87,8 @@ private:
     wxCheckBox *_checkBoxSSR;
     wxCheckBox *_checkBoxFXAA;
     wxCheckBox *_checkBoxSharpen;
+    wxCheckBox *_checkBoxFullRes;
+    wxCheckBox *_checkBoxStretch;
     wxSlider *_sliderVolumeMusic;
     wxSlider *_sliderVolumeVoice;
     wxSlider *_sliderVolumeSound;
@@ -90,6 +99,7 @@ private:
     void OnLaunch(wxCommandEvent &event);
     void OnSaveConfig(wxCommandEvent &event);
     void OnGameDirLeftDown(wxMouseEvent &event);
+    void OnFindWorkshop(wxCommandEvent &event);
 
     void LoadConfiguration();
     void SaveConfiguration();

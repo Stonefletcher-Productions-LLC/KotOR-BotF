@@ -114,7 +114,7 @@ struct LitSceneFixture {
     TestAudioModule audioModule;
     TestResourceModule resourceModule;
     std::unique_ptr<SceneGraph> scene;
-    std::vector<std::unique_ptr<Model>> models;
+    std::vector<std::shared_ptr<Model>> models;
 
     LitSceneFixture() {
         graphicsModule.init();
@@ -142,9 +142,9 @@ struct LitSceneFixture {
     }
 
     std::shared_ptr<ModelSceneNode> build(std::shared_ptr<ModelNode> rootNode, ModelUsage usage) {
-        models.push_back(std::make_unique<Model>(rootNode->name(), 0, rootNode,
+        models.push_back(std::make_shared<Model>(rootNode->name(), 0, rootNode,
                                                  std::vector<std::shared_ptr<Animation>>(), "", 1.0f));
-        auto node = scene->newModel(*models.back(), usage);
+        auto node = scene->newModel(models.back(), usage);
         node->init();
         node->setLocalTransform(glm::mat4(1.0f));
         return node;

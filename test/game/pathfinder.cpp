@@ -19,6 +19,7 @@
 #include <gtest/gtest.h>
 
 #include "reone/game/pathfinder.h"
+#include "reone/graphics/walkmesh.h"
 
 using namespace reone;
 using namespace reone::game;
@@ -145,4 +146,113 @@ TEST(Pathfinder, two_points_are_joined_only_when_their_faces_share_a_region) {
     EXPECT_TRUE(pathExists(pf, {0.8f, 0.2f, 0.0f}, {0.2f, 0.8f, 0.0f})) << "across the shared edge";
     EXPECT_FALSE(pathExists(pf, {0.5f, 0.2f, 0.0f}, {5.5f, 0.2f, 0.0f})) << "two islands";
     EXPECT_FALSE(pathExists(pf, {0.5f, 0.2f, 0.0f}, {3.0f, 0.5f, 0.0f})) << "off the walkmesh";
+}
+
+// A flat room's box has no height. A position a few centimetres above or below
+// its floor, within the lift of the downward cast, still lies on the floor and
+// a path leaves from it; a position half a metre up does not.
+TEST(Pathfinder, a_position_just_off_a_flat_floor_lies_on_it) {
+    Pathfinder pf;
+    pf.uni.vertices = {
+        {0.0f, 0.0f, 0.0f},
+        {0.0f, 2.0f, 0.0f},
+        {10.0f, 2.0f, 0.0f},
+        {10.0f, 0.0f, 0.0f},
+    };
+    pf.uni.faces = {
+        {{0, 1, 2}},
+        {{0, 2, 3}},
+    };
+    pf.uni.rooms = {{0, 2, {0.0f, 0.0f, 0.0f}, {10.0f, 2.0f, 0.0f}}};
+    for (Uniface &face : pf.uni.faces) {
+        for (uint32_t i = 0; i < 3; ++i) {
+            face.adjecent[i] = UINT32_MAX;
+        }
+    }
+    uniwalkFinalize(pf.uni);
+
+    const glm::vec3 dest {9.0f, 1.0f, 0.0f};
+    EXPECT_TRUE(pathExists(pf, glm::vec3(1.0f, 1.0f, 0.0f), dest));
+    EXPECT_TRUE(pathExists(pf, glm::vec3(1.0f, 1.0f, 0.05f), dest));
+    EXPECT_TRUE(pathExists(pf, glm::vec3(1.0f, 1.0f, -0.05f), dest));
+    EXPECT_FALSE(pathExists(pf, glm::vec3(1.0f, 1.0f, 0.5f), dest));
+}
+
+namespace {
+
+// Co-op fork: one room of two walkable squares, x 0..2 and x 2..4 over y 0..2,
+// whose shared side has its own vertices 2 cm apart, as the wreck's hulls in
+// unk_m41ab stand on seams of one room's mesh. With wall set an upright
+// non-walkable wall of the room, 3 m tall (or tall high), stands on the seam.
+void loadSeamRoom(Pathfinder &pf, bool wall, float tall = 3.0f) {
+    constexpr uint32_t kFloor = 1;
+    constexpr uint32_t kWall = 7;
+    graphics::Walkmesh mesh;
+    mesh.vertices = {
+        {0.0f, 0.0f, 0.0f}, {2.0f, 0.0f, 0.0f}, {2.0f, 2.0f, 0.0f}, {0.0f, 2.0f, 0.0f},  // west square
+        {2.02f, 0.0f, 0.0f}, {4.0f, 0.0f, 0.0f}, {4.0f, 2.0f, 0.0f}, {2.02f, 2.0f, 0.0f}, // east square
+    };
+    mesh.faces = {{{0, 1, 2}}, {{0, 2, 3}}, {{4, 5, 6}}, {{4, 6, 7}}};
+    mesh.normals.assign(4, glm::vec3(0.0f, 0.0f, 1.0f));
+    mesh.materials.assign(4, kFloor);
+    if (wall) {
+        mesh.vertices.push_back({2.0f, 0.0f, 0.0f});
+        mesh.vertices.push_back({2.0f, 2.0f, 0.0f});
+        mesh.vertices.push_back({2.0f, 2.0f, tall});
+        mesh.vertices.push_back({2.0f, 0.0f, tall});
+        mesh.faces.push_back({{8, 9, 10}});
+        mesh.faces.push_back({{8, 10, 11}});
+        mesh.normals.insert(mesh.normals.end(), 2, glm::vec3(-1.0f, 0.0f, 0.0f));
+        mesh.materials.insert(mesh.materials.end(), 2, kWall);
+    }
+    std::set<uint32_t> walkable {kFloor};
+    uniwalkLoadRoom(pf.uni, mesh, walkable);
+}
+
+} // namespace
+
+TEST(Pathfinder, a_wall_on_a_welded_seam_of_one_room_keeps_its_faces_apart) {
+    {
+        Pathfinder pf;
+        loadSeamRoom(pf, false);
+        uniwalkFinalize(pf.uni);
+        EXPECT_TRUE(pathExists(pf, {1.0f, 1.0f, 0.0f}, {3.0f, 1.0f, 0.0f})) << "the weld joins the seam with no wall on it";
+    }
+    {
+        Pathfinder pf;
+        loadSeamRoom(pf, true);
+        uniwalkFinalize(pf.uni);
+        EXPECT_FALSE(pathExists(pf, {1.0f, 1.0f, 0.0f}, {3.0f, 1.0f, 0.0f})) << "a wall stands on the seam: no step crosses it";
+        EXPECT_TRUE(pathExists(pf, {0.5f, 1.5f, 0.0f}, {1.5f, 0.5f, 0.0f})) << "each side is still whole";
+        EXPECT_TRUE(pathExists(pf, {2.5f, 1.5f, 0.0f}, {3.5f, 0.5f, 0.0f}));
+    }
+    {
+        Pathfinder pf;
+        loadSeamRoom(pf, true, 0.1f);
+        uniwalkFinalize(pf.uni);
+        EXPECT_TRUE(pathExists(pf, {1.0f, 1.0f, 0.0f}, {3.0f, 1.0f, 0.0f})) << "a lip a tenth of a metre tall is no wall";
+    }
+}
+
+TEST(Pathfinder, a_wall_on_a_seam_between_two_rooms_does_not_part_them) {
+    // Two rooms meeting at x = 2: the weld joins rooms, whatever stands there.
+    Pathfinder pf;
+    constexpr uint32_t kFloor = 1;
+    constexpr uint32_t kWall = 7;
+    graphics::Walkmesh west;
+    west.vertices = {{0.0f, 0.0f, 0.0f}, {2.0f, 0.0f, 0.0f}, {2.0f, 2.0f, 0.0f}, {0.0f, 2.0f, 0.0f},
+                     {2.0f, 0.0f, 0.0f}, {2.0f, 2.0f, 0.0f}, {2.0f, 2.0f, 3.0f}, {2.0f, 0.0f, 3.0f}};
+    west.faces = {{{0, 1, 2}}, {{0, 2, 3}}, {{4, 5, 6}}, {{4, 6, 7}}};
+    west.normals = {glm::vec3(0.0f, 0.0f, 1.0f), glm::vec3(0.0f, 0.0f, 1.0f), glm::vec3(-1.0f, 0.0f, 0.0f), glm::vec3(-1.0f, 0.0f, 0.0f)};
+    west.materials = {kFloor, kFloor, kWall, kWall};
+    graphics::Walkmesh east;
+    east.vertices = {{2.02f, 0.0f, 0.0f}, {4.0f, 0.0f, 0.0f}, {4.0f, 2.0f, 0.0f}, {2.02f, 2.0f, 0.0f}};
+    east.faces = {{{0, 1, 2}}, {{0, 2, 3}}};
+    east.normals.assign(2, glm::vec3(0.0f, 0.0f, 1.0f));
+    east.materials.assign(2, kFloor);
+    std::set<uint32_t> walkable {kFloor};
+    uniwalkLoadRoom(pf.uni, west, walkable);
+    uniwalkLoadRoom(pf.uni, east, walkable);
+    uniwalkFinalize(pf.uni);
+    EXPECT_TRUE(pathExists(pf, {1.0f, 1.0f, 0.0f}, {3.0f, 1.0f, 0.0f}));
 }

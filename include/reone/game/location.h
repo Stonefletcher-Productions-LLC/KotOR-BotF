@@ -31,7 +31,7 @@ namespace game {
 /**
  * A location's facing, like a script's, turns counter-clockwise from +X. An
  * object's facing is the yaw of its model, which turns from +Y: a quarter
- * turn less (upstream #356).
+ * turn less.
  */
 inline float scriptFacingFromObject(float objectFacing) {
     return objectFacing + glm::half_pi<float>();

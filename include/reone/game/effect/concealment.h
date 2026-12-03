@@ -23,20 +23,25 @@ namespace reone {
 
 namespace game {
 
-class ConcealmentEffect : public Effect {
+/**
+ * Conceals the object: the percentage is integer 0 and the racial type integer
+ * 1.
+ */
+class ConcealmentEffect : public CopyableEffect<ConcealmentEffect> {
 public:
-    ConcealmentEffect(int percentage) :
-        Effect(EffectType::Concealment),
-        _percentage(percentage) {
+    /** Concealment applies to all races; a miss chance is a concealment with none. */
+    ConcealmentEffect(int percentage, int racialType = static_cast<int>(RacialType::All)) :
+        CopyableEffect(EffectType::Concealment) {
         setSaveFacingInteger(0, percentage);
-        setSaveFacingInteger(1, 0);
+        setSaveFacingInteger(1, racialType);
     }
 
-    void applyTo(Object &object) override {
+    EffectApplicationResult onApply(Object &, EffectInstance &instance) override {
+        const int percentage = instance.integerParameter(0);
+        return percentage >= 1 && percentage <= 100
+                   ? EffectApplicationResult::Retained
+                   : EffectApplicationResult::Rejected;
     }
-
-private:
-    int _percentage;
 };
 
 } // namespace game

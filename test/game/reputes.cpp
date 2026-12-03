@@ -24,7 +24,9 @@
 #include "reone/game/location.h"
 #include "reone/game/object/creature.h"
 #include "reone/game/object/item.h"
+#include "reone/game/object/placeable.h"
 #include "reone/game/reputes.h"
+#include "reone/game/savedruntime.h"
 #include "reone/game/script/routines.h"
 #include "reone/resource/2da.h"
 #include "reone/resource/format/gffwriter.h"
@@ -47,12 +49,12 @@ constexpr Faction kGamma = static_cast<Faction>(2);
 
 // beta regards gamma as hostile, while gamma regards beta as friendly.
 std::shared_ptr<TwoDA> makeReputeTable() {
-    std::vector<std::string> columns {"label", "alpha", "beta", "gamma", "delta"};
+    std::vector<std::string> columns {"label", "beta", "gamma", "delta"};
     std::vector<TwoDA::Row> rows {
-        TwoDA::newRow("0", {"alpha", "50", "50", "50", "50"}),
-        TwoDA::newRow("1", {"beta", "50", "100", "0", "50"}),
-        TwoDA::newRow("2", {"gamma", "50", "100", "100", "50"}),
-        TwoDA::newRow("3", {"delta", "50", "50", "50", "50"})};
+        TwoDA::newRow("0", {"alpha", "50", "50", "50"}),
+        TwoDA::newRow("1", {"beta", "100", "0", "50"}),
+        TwoDA::newRow("2", {"gamma", "100", "100", "50"}),
+        TwoDA::newRow("3", {"delta", "50", "50", "50"})};
     return std::make_shared<TwoDA>(std::move(columns), std::move(rows));
 }
 
@@ -112,21 +114,21 @@ TEST(Reputes, a_positive_adjustment_lifts_hostility_and_a_negative_one_restores_
 
     // This is the disguise shape: the source faction stops treating the target
     // as an enemy, then treats it as one again once the disguise is dropped.
-    EXPECT_TRUE(reputes->getIsEnemy(kBeta, kGamma));
+    EXPECT_TRUE(reputes->getReputation(kBeta, kGamma) <= 10);
 
     reputes->adjustReputation(kBeta, kGamma, 50);
-    EXPECT_FALSE(reputes->getIsEnemy(kBeta, kGamma));
+    EXPECT_FALSE(reputes->getReputation(kBeta, kGamma) <= 10);
 
     reputes->adjustReputation(kBeta, kGamma, -50);
-    EXPECT_TRUE(reputes->getIsEnemy(kBeta, kGamma));
+    EXPECT_TRUE(reputes->getReputation(kBeta, kGamma) <= 10);
 }
 
 TEST(Reputes, hostility_is_read_from_the_source_view_not_the_target_view) {
     TestEngine &engine = testEngine();
     auto reputes = makeReputes(engine);
 
-    EXPECT_TRUE(reputes->getIsEnemy(kBeta, kGamma));
-    EXPECT_FALSE(reputes->getIsEnemy(kGamma, kBeta));
+    EXPECT_TRUE(reputes->getReputation(kBeta, kGamma) <= 10);
+    EXPECT_FALSE(reputes->getReputation(kGamma, kBeta) <= 10);
 }
 
 TEST(Reputes, out_of_range_and_identical_factions_leave_the_matrix_untouched) {
@@ -164,6 +166,24 @@ TEST(Reputes, reinitialization_restores_the_authored_matrix) {
     EXPECT_EQ(0, reputes->getReputation(kBeta, kGamma));
 }
 
+TEST(ReputationThresholds, ten_or_less_is_an_enemy_and_ninety_or_more_a_friend) {
+    EXPECT_TRUE(isEnemyReputation(kMinReputation));
+    EXPECT_TRUE(isEnemyReputation(10));
+    EXPECT_FALSE(isEnemyReputation(11));
+
+    EXPECT_TRUE(isFriendReputation(90));
+    EXPECT_TRUE(isFriendReputation(kMaxReputation));
+    EXPECT_FALSE(isFriendReputation(89));
+}
+
+TEST(ReputationThresholds, only_the_reputations_between_are_neutral) {
+    EXPECT_TRUE(isNeutralReputation(kNeutralReputation));
+    EXPECT_TRUE(isNeutralReputation(11));
+    EXPECT_TRUE(isNeutralReputation(89));
+    EXPECT_FALSE(isNeutralReputation(10));
+    EXPECT_FALSE(isNeutralReputation(90));
+}
+
 TEST(AdjustReputationRoutine, adjusts_the_source_faction_view_of_the_target) {
     TestEngine &engine = testEngine();
     StubConsole console;
@@ -176,8 +196,9 @@ TEST(AdjustReputationRoutine, adjusts_the_source_faction_view_of_the_target) {
     routines.init();
     script::ExecutionContext execution;
 
+    // The receiver's (target's) row is written: how kGamma regards kBeta.
     EXPECT_CALL(static_cast<MockReputes &>(engine.services().game.reputes),
-                adjustReputation(kBeta, kGamma, 50));
+                adjustReputation(kGamma, kBeta, 50));
 
     routines.get(209).invoke(
         {script::Variable::ofObject(target->id()),
@@ -209,7 +230,8 @@ TEST(AdjustReputationRoutine, a_non_creature_target_is_ignored) {
 }
 
 TEST(DirectedDispositionRoutines, query_the_source_view_of_the_target) {
-    TestEngine &engine = testEngine();
+    TestEngine engine;
+    engine.init();
     StubConsole console;
     Game game(GameID::KotOR, "", engine.options(), engine.services(), console);
     auto target = game.newCreature();
@@ -221,11 +243,11 @@ TEST(DirectedDispositionRoutines, query_the_source_view_of_the_target) {
     script::ExecutionContext execution;
     auto &reputes = static_cast<MockReputes &>(engine.services().game.reputes);
 
-    // GetIsEnemy(oTarget, oSource) asks whether oSource's faction regards
-    // oTarget as an enemy, so oSource is the source of the query.
-    EXPECT_CALL(reputes, getIsEnemy(Ref(*source), Ref(*target))).WillOnce(Return(true));
-    EXPECT_CALL(reputes, getIsFriend(Ref(*source), Ref(*target))).WillOnce(Return(false));
-    EXPECT_CALL(reputes, getIsNeutral(Ref(*source), Ref(*target))).WillOnce(Return(false));
+    // GetIsEnemy(oTarget, oSource) asks how oTarget regards oSource: the
+    // target's faction is the source of the reputation lookup.
+    EXPECT_CALL(reputes, getReputation(kGamma, kBeta))
+        .Times(3)
+        .WillRepeatedly(Return(0));
 
     std::vector<script::Variable> args {
         script::Variable::ofObject(target->id()),
@@ -350,12 +372,12 @@ TEST(SaveWidePartyTable, parsing_is_separate_from_publication) {
     Fixture fixture(GameID::TSL);
     auto table = partyTableA();
 
-    Party::PersistedState candidate = fixture.game.parsePartyTable(*table);
+    Game::PartyTable candidate = fixture.game.parsePartyTable(*table);
 
     EXPECT_TRUE(fixture.game.party().persistedState().memberIds.empty());
     EXPECT_EQ("", fixture.game.party().persistedState().pcName);
-    EXPECT_EQ(std::vector<int>({1}), candidate.memberIds);
-    EXPECT_EQ("A", candidate.pcName);
+    EXPECT_EQ(std::vector<int>({1}), candidate.party.memberIds);
+    EXPECT_EQ("A", candidate.party.pcName);
 
     fixture.game.replacePartyTable(std::move(candidate));
     EXPECT_EQ(std::vector<int>({1}), fixture.game.party().persistedState().memberIds);
@@ -408,17 +430,20 @@ TEST(SaveWidePartyTable, k2_retains_puppet_influence_and_resource_state) {
     EXPECT_EQ(42, state.influence[0]);
     EXPECT_EQ(9u, state.itemComponent);
     EXPECT_EQ(5, state.followState);
-    ASSERT_EQ(1u, state.dialogMessages.size());
-    EXPECT_EQ("Carth", state.dialogMessages[0].speaker);
-    EXPECT_EQ("Dialog history", state.dialogMessages[0].text);
-    ASSERT_EQ(1u, state.feedbackMessages.size());
-    EXPECT_EQ(0u, state.feedbackMessages[0].color);
-    EXPECT_EQ(0x80u, state.feedbackMessages[0].type);
-    EXPECT_EQ("Feedback history", state.feedbackMessages[0].text);
-    ASSERT_EQ(1u, state.combatMessages.size());
-    EXPECT_EQ(1u, state.combatMessages[0].color);
-    EXPECT_EQ(0x80u, state.combatMessages[0].type);
-    EXPECT_EQ("Combat history", state.combatMessages[0].text);
+    // The saved message lists are published to the game's message log.
+    const auto &log = fixture.game.messageLog();
+    ASSERT_EQ(1u, log.dialogEntries().size());
+    EXPECT_EQ("Carth", log.dialogEntries()[0].speaker);
+    EXPECT_EQ("Dialog history", log.dialogEntries()[0].text);
+    ASSERT_EQ(2u, log.entries().size());
+    EXPECT_EQ(MessageLog::Style::Normal, log.entries()[0].style);
+    EXPECT_EQ(0x80u, log.entries()[0].type);
+    EXPECT_EQ("Feedback history", log.entries()[0].text);
+    EXPECT_EQ(MessageLog::Buffer::Messages, log.entries()[0].buffer);
+    EXPECT_EQ(MessageLog::Style::Combat, log.entries()[1].style);
+    EXPECT_EQ(0x80u, log.entries()[1].type);
+    EXPECT_EQ("Combat history", log.entries()[1].text);
+    EXPECT_EQ(MessageLog::Buffer::Combat, log.entries()[1].buffer);
     EXPECT_TRUE(fixture.game.party().isSoloMode());
 }
 
@@ -453,10 +478,12 @@ std::shared_ptr<Gff> makeFaction(
     return std::make_shared<Gff>(0, std::move(fields));
 }
 
-std::shared_ptr<Gff> makeRep(uint32_t target, uint32_t source, uint32_t value) {
+// A RepList pair: FactionID1 is the regarding (source) faction's row,
+// FactionID2 the regarded (target) faction's column.
+std::shared_ptr<Gff> makeRep(uint32_t source, uint32_t target, uint32_t value) {
     return Gff::Builder()
-        .field(Gff::Field::newDword("FactionID1", target))
-        .field(Gff::Field::newDword("FactionID2", source))
+        .field(Gff::Field::newDword("FactionID1", source))
+        .field(Gff::Field::newDword("FactionID2", target))
         .field(Gff::Field::newDword("FactionRep", value))
         .build();
 }
@@ -483,11 +510,6 @@ std::vector<std::shared_ptr<Gff>> fiveSavedFactions(std::string fifthName = "dyn
         makeFaction(std::move(fifthName))};
 }
 
-void expectBaseLookup(TestEngine &engine) {
-    EXPECT_CALL(engine.resourceModule().twoDas(), get("repute"))
-        .WillOnce(Return(makeReputeTable()));
-}
-
 } // namespace
 
 TEST(ReputesFac, parsing_is_separate_from_publication) {
@@ -495,10 +517,9 @@ TEST(ReputesFac, parsing_is_separate_from_publication) {
     auto reputes = makeReputes(engine);
     ASSERT_EQ(0, reputes->getReputation(kBeta, kGamma));
 
-    expectBaseLookup(engine);
     auto state = reputes->parse(*makeFac(
         fiveSavedFactions(),
-        {makeRep(2, 1, 77)}));
+        {makeRep(1, 2, 77)}));
 
     ASSERT_TRUE(state);
     EXPECT_EQ(0, reputes->getReputation(kBeta, kGamma));
@@ -511,7 +532,6 @@ TEST(ReputesFac, restores_saved_definitions_and_defaults_missing_global_to_true)
     TestEngine &engine = testEngine();
     auto reputes = makeReputes(engine);
 
-    expectBaseLookup(engine);
     auto state = reputes->parse(*makeFac(fiveSavedFactions(), {}));
     ASSERT_TRUE(state);
     reputes->replace(std::move(*state));
@@ -526,7 +546,6 @@ TEST(ReputesFac, appends_only_base_rows_beyond_the_saved_faction_count) {
     TestEngine &engine = testEngine();
     auto reputes = makeReputes(engine);
 
-    expectBaseLookup(engine);
     auto state = reputes->parse(*makeFac(
         {makeFaction("Player"), makeFaction("Saved_Beta")},
         {}));
@@ -543,10 +562,9 @@ TEST(ReputesFac, saved_pairs_win_and_sparse_dynamic_pairs_default_to_100) {
     TestEngine &engine = testEngine();
     auto reputes = makeReputes(engine);
 
-    expectBaseLookup(engine);
     auto state = reputes->parse(*makeFac(
         fiveSavedFactions(),
-        {makeRep(2, 1, 77)}));
+        {makeRep(1, 2, 77)}));
     ASSERT_TRUE(state);
     reputes->replace(std::move(*state));
 
@@ -558,12 +576,11 @@ TEST(ReputesFac, clamps_values_ignores_invalid_pairs_and_uses_last_duplicate) {
     TestEngine &engine = testEngine();
     auto reputes = makeReputes(engine);
 
-    expectBaseLookup(engine);
     auto state = reputes->parse(*makeFac(
         fiveSavedFactions(),
-        {makeRep(2, 1, 20),
-         makeRep(2, 1, 60),
-         makeRep(3, 2, std::numeric_limits<uint32_t>::max()),
+        {makeRep(1, 2, 20),
+         makeRep(1, 2, 60),
+         makeRep(2, 3, std::numeric_limits<uint32_t>::max()),
          makeRep(1, 0, 1),
          makeRep(99, 1, 1)}));
     ASSERT_TRUE(state);
@@ -577,15 +594,12 @@ TEST(ReputesFac, malformed_candidate_does_not_publish_or_retain_another_save) {
     TestEngine &engine = testEngine();
     auto reputes = makeReputes(engine);
 
-    expectBaseLookup(engine);
-    auto stateA = reputes->parse(*makeFac(fiveSavedFactions("save_a"), {makeRep(2, 1, 77)}));
+    auto stateA = reputes->parse(*makeFac(fiveSavedFactions("save_a"), {makeRep(1, 2, 77)}));
     ASSERT_TRUE(stateA);
     reputes->replace(std::move(*stateA));
     ASSERT_EQ(77, reputes->getReputation(kBeta, kGamma));
 
-    expectBaseLookup(engine);
     EXPECT_FALSE(reputes->parse(*makeFac(fiveSavedFactions("bad"), {}, false)));
-    expectBaseLookup(engine);
     reputes->replace(reputes->baseState());
 
     EXPECT_EQ(0, reputes->getReputation(kBeta, kGamma));
@@ -596,10 +610,9 @@ TEST(ReputesFac, save_switch_a_b_a_replaces_all_factions_and_pairs) {
     TestEngine &engine = testEngine();
     auto reputes = makeReputes(engine);
     auto loadFac = [&](std::string name, int value) {
-        expectBaseLookup(engine);
         auto state = reputes->parse(*makeFac(
             fiveSavedFactions(std::move(name)),
-            {makeRep(2, 1, value)}));
+            {makeRep(1, 2, value)}));
         ASSERT_TRUE(state);
         reputes->replace(std::move(*state));
     };
@@ -634,6 +647,17 @@ void reone::game::TestGameModule::publishPartyRuntimeState(
     const SerializedIdentityContext &identityContext) {
     game.publishPartyRuntimeState(
         ifoGff, ptGff, pcGff, identityContext);
+}
+
+void reone::game::TestGameModule::registerSavedPartyIdentities(
+    Game &game, const Gff &ifo,
+    const SerializedIdentityContext &identityContext) {
+    game.registerSavedPartyIdentities(ifo, identityContext);
+}
+
+std::optional<int> reone::game::TestGameModule::savedScriptLoop(
+    const Creature &creature) {
+    return creature._savedScriptLoop;
 }
 
 void reone::game::TestGameModule::deserializeCustomTokens(
@@ -921,13 +945,16 @@ TEST(SavedCustomTokens, a_b_a_and_missing_lists_replace_without_contamination) {
     EXPECT_EQ("a/a-only", fixture.game.substituteCustomTokens("<CUSTOM31>/<CUSTOM32>"));
 
     TestGameModule::deserializeCustomTokens(fixture.game, *b);
+    // An unset custom token reads as the parser's unrecognized token.
     EXPECT_EQ("b/<UNRECOGNIZED TOKEN>", fixture.game.substituteCustomTokens("<CUSTOM31>/<CUSTOM32>"));
 
     TestGameModule::deserializeCustomTokens(fixture.game, *a);
     EXPECT_EQ("a/a-only", fixture.game.substituteCustomTokens("<CUSTOM31>/<CUSTOM32>"));
 
     TestGameModule::deserializeCustomTokens(fixture.game, *missing);
-    EXPECT_EQ("<UNRECOGNIZED TOKEN>/<UNRECOGNIZED TOKEN>", fixture.game.substituteCustomTokens("<CUSTOM31>/<CUSTOM32>"));
+    EXPECT_EQ(
+        "<UNRECOGNIZED TOKEN>/<UNRECOGNIZED TOKEN>",
+        fixture.game.substituteCustomTokens("<CUSTOM31>/<CUSTOM32>"));
 }
 
 TEST(SavedCustomTokens, direct_script_style_assignment_remains_available) {
@@ -1154,9 +1181,9 @@ TEST(SavedPlayerRestoration, controlled_companion_keeps_pc_utc_as_actual_player)
         fixture.game.getObjectBySavedId(101));
     EXPECT_EQ(fixture.game.party().player(), fixture.game.party().getLeader());
     EXPECT_EQ("actual_pc", fixture.game.party().actualPlayer()->tag());
-    EXPECT_EQ(fixture.game.party().actualPlayer(),
-              fixture.game.party().getMemberByNPC(kNpcPlayer));
-    EXPECT_EQ(2, fixture.game.party().getSize());
+    // While a companion is controlled, the player character is no member.
+    EXPECT_FALSE(fixture.game.party().getMemberByNPC(kNpcPlayer));
+    EXPECT_EQ(1, fixture.game.party().getSize());
 }
 
 TEST(SavedPlayerRestoration, autosave_pifo_controlled_companion_keeps_authored_tag) {
@@ -1244,6 +1271,8 @@ TEST(SavedPlayerRestoration,
     EXPECT_EQ(8, fixture.game.party().persistedState().controlledNpc);
 }
 
+// Upstream's Reputes judges enemies between creatures; between factions the
+// reading is getReputation, where a standing of at most 10 is hostile.
 TEST(Reputes, the_player_column_mirrors_the_player_row) {
     // K1's repute.2da shape: a Player row but no Player column. Values are the
     // retail relationships that matter on the Endar Spire.
@@ -1263,13 +1292,15 @@ TEST(Reputes, the_player_column_mirrors_the_player_row) {
     Reputes reputes(engine.services().resource.twoDas);
     reputes.init();
 
-    EXPECT_FALSE(reputes.getIsEnemy(Faction::Player, Faction::Friendly2));
-    EXPECT_FALSE(reputes.getIsEnemy(Faction::Friendly2, Faction::Player));
-    EXPECT_TRUE(reputes.getIsEnemy(Faction::Hostile1, Faction::Player));
-    EXPECT_TRUE(reputes.getIsEnemy(Faction::Player, Faction::Hostile1));
-    EXPECT_EQ(reputes.getReputation(Faction::Player, Faction::Player), 100);
+    EXPECT_EQ(100, reputes.getReputation(Faction::Player, Faction::Friendly2));
+    EXPECT_EQ(100, reputes.getReputation(Faction::Friendly2, Faction::Player));
+    EXPECT_EQ(0, reputes.getReputation(Faction::Hostile1, Faction::Player));
+    EXPECT_EQ(0, reputes.getReputation(Faction::Player, Faction::Hostile1));
+    // Upstream: between two factions that are not NPC factions the standing is
+    // the default, 50 (was the player's own 100).
+    EXPECT_EQ(50, reputes.getReputation(Faction::Player, Faction::Player));
     // Retail: the two friendly factions are mutually hostile.
-    EXPECT_TRUE(reputes.getIsEnemy(Faction::Friendly1, Faction::Friendly2));
+    EXPECT_EQ(0, reputes.getReputation(Faction::Friendly1, Faction::Friendly2));
 }
 
 TEST(SavedCustomTokens, resolving_a_line_drops_its_braced_notes) {
@@ -1279,4 +1310,97 @@ TEST(SavedCustomTokens, resolving_a_line_drops_its_braced_notes) {
     EXPECT_EQ("", fixture.game.substituteCustomTokens("{only a note}"));
     EXPECT_EQ("a {b", fixture.game.substituteCustomTokens("a {{b"));
     EXPECT_EQ("unclosed ", fixture.game.substituteCustomTokens("unclosed {note"));
+}
+
+TEST(SavedPlayerRestoration, controlled_companion_and_player_each_claim_their_saved_identity) {
+    for (auto gameId : {GameID::KotOR, GameID::TSL}) {
+        SCOPED_TRACE(gameId == GameID::TSL ? "TSL" : "KotOR");
+        Fixture fixture(gameId);
+        EXPECT_CALL(fixture.engine.resourceModule().twoDas(), get("appearance"))
+            .WillRepeatedly(Return(appearanceTable()));
+        EXPECT_CALL(fixture.engine.resourceModule().models(), get(_)).Times(AnyNumber());
+        EXPECT_CALL(static_cast<MockPortraits &>(fixture.engine.services().game.portraits),
+                    getTextureByAppearance(_))
+            .Times(AnyNumber());
+
+        // Saved while companion 0 is controlled: its record is the module's
+        // player and names its roster slot, and the player character, held by
+        // its roster record, is listed beside its party identity.
+        auto controlled = Gff::Builder()
+                              .field(Gff::Field::newCExoString("Tag", "companion"))
+                              .field(Gff::Field::newDword("ObjectId", 330))
+                              .field(Gff::Field::newByte("Mod_IsPrimaryPlr", 1))
+                              .field(Gff::Field::newDword("PartyIdKind", kSavedPartyIdentityNpc))
+                              .field(Gff::Field::newInt("PartyIdSlot", 0))
+                              .field(Gff::Field::newDword("Appearance_Type", 0))
+                              .field(Gff::Field::newWord("SoundSetFile", 0xffff))
+                              .field(Gff::Field::newByte("BodyBag", 0xff))
+                              .field(Gff::Field::newByte("PerceptionRange", 0xff))
+                              .build();
+        auto canonicalIdentity = Gff::Builder()
+                                     .type(kSavedPartyIdentityStructType)
+                                     .field(Gff::Field::newDword("ObjectId", 331))
+                                     .field(Gff::Field::newDword(
+                                         "PartyIdKind", kSavedPartyIdentityCanonicalPlayer))
+                                     .field(Gff::Field::newInt("PartyIdSlot", -1))
+                                     .build();
+        auto ifo = Gff::Builder()
+                       .field(Gff::Field::newList("Mod_PlayerList", {controlled}))
+                       .field(Gff::Field::newList("Mod_PartyObjIds", {canonicalIdentity}))
+                       .build();
+        const auto context = SerializedIdentityContext::moduleGraph("test-module");
+
+        TestGameModule::publishPartyRuntimeState(
+            fixture.game, *ifo, emptyPartyTable(0),
+            savedPlayer("canonical_pc", 2147483646u, false), context);
+        // The controlled creature is already the one that holds the slot, so
+        // its claim names the identity it was built with.
+        ASSERT_NO_THROW(TestGameModule::registerSavedPartyIdentities(
+            fixture.game, *ifo, context));
+
+        auto player = fixture.game.party().player();
+        auto actualPlayer = fixture.game.party().actualPlayer();
+        ASSERT_TRUE(player);
+        ASSERT_TRUE(actualPlayer);
+        EXPECT_NE(player, actualPlayer);
+        EXPECT_EQ(player, fixture.game.party().rosterCreature({RosterKind::Npc, 0}));
+        EXPECT_EQ(player, fixture.game.getObjectBySavedId(330));
+        EXPECT_EQ(actualPlayer, fixture.game.getObjectBySavedId(331));
+    }
+}
+
+TEST(SavedPlayerRestoration, a_held_loop_comes_back_but_a_state_pose_does_not) {
+    Fixture fixture(GameID::TSL);
+    EXPECT_CALL(fixture.engine.resourceModule().twoDas(), get("appearance"))
+        .WillRepeatedly(Return(appearanceTable()));
+    EXPECT_CALL(fixture.engine.resourceModule().models(), get(_)).Times(AnyNumber());
+    EXPECT_CALL(static_cast<MockPortraits &>(fixture.engine.services().game.portraits),
+                getTextureByAppearance(_))
+        .Times(AnyNumber());
+    uint32_t nextId = 400;
+    auto restore = [&](int animation) {
+        auto record = Gff::Builder()
+                          .field(Gff::Field::newDword("ObjectId", nextId++))
+                          .field(Gff::Field::newCExoString("Tag", "posed"))
+                          .field(Gff::Field::newDword("Appearance_Type", 0))
+                          .field(Gff::Field::newWord("SoundSetFile", 0xffff))
+                          .field(Gff::Field::newByte("BodyBag", 0xff))
+                          .field(Gff::Field::newByte("PerceptionRange", 0xff))
+                          .field(Gff::Field::newShort("HitPoints", 10))
+                          .field(Gff::Field::newShort("MaxHitPoints", 10))
+                          .field(Gff::Field::newShort("CurrentHitPoints", 10))
+                          .field(Gff::Field::newInt("Animation", animation))
+                          .build();
+        auto creature = fixture.game.newCreature(
+            *record, SerializedIdentityContext::moduleGraph("test-module"));
+        return TestGameModule::savedScriptLoop(*creature);
+    };
+
+    // A loop a script held the creature in is taken up again.
+    EXPECT_EQ(std::optional<int>(10156), restore(10156));
+    // The pause and the ready stance follow the creature's state, and a
+    // flinch has passed by the time the save is loaded.
+    EXPECT_FALSE(restore(10000));
+    EXPECT_FALSE(restore(10001));
+    EXPECT_FALSE(restore(10302));
 }

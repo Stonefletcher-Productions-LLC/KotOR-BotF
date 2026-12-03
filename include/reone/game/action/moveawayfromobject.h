@@ -23,17 +23,23 @@ namespace reone {
 
 namespace game {
 
+/**
+ * Keeps a creature walking away from an object until it is farther than the
+ * range from it, the object leaves the area, or it has set off ten times.
+ */
 class MoveAwayFromObject : public Action {
 public:
     MoveAwayFromObject(Game &game,
                        ServicesView &services,
                        std::shared_ptr<Object> fleeFrom,
                        bool run,
-                       float moveAwayRange) :
+                       float moveAwayRange,
+                       int attemptsLeft = kMaxAttempts) :
         Action(game, services, ActionType::MoveAwayFromObject),
         _fleeFrom(std::move(fleeFrom)),
         _run(run),
-        _moveAwayRange(moveAwayRange) {
+        _moveAwayRange(moveAwayRange),
+        _attemptsLeft(attemptsLeft) {
         requireRuntimeObject(_fleeFrom);
     }
 
@@ -42,20 +48,18 @@ public:
     }
 
     void execute(std::shared_ptr<Action> self, Object &actor, float dt) override;
-    void cancel(std::shared_ptr<Action> self, Object &actor) override;
+    std::optional<SavedActionRecord> saveFacingState() const override;
 
-    /** The flee point, once chosen. */
-    const std::optional<glm::vec3> &destination() const { return _destination; }
+    /** A saved MoveAwayFromObject command; none once the object is gone. */
+    static std::shared_ptr<Action> restore(const SavedActionRecord &record, Game &game);
 
 private:
+    static constexpr int kMaxAttempts = 10;
+
     std::shared_ptr<Object> _fleeFrom;
     bool _run;
     float _moveAwayRange;
-    bool _started {false};
-    std::optional<glm::vec3> _destination;
-    glm::vec3 _fleeOrigin {0.0f};
-
-    std::optional<glm::vec3> chooseDestination(const Object &actor) const;
+    int _attemptsLeft;
 };
 
 } // namespace game

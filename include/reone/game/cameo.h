@@ -21,7 +21,7 @@ class Creature;
 class Game;
 
 /**
- * John Shepard cameos (design note shepard_cameos): an easter egg. The same
+ * John Shepard cameos (eval/spec/shepard_cameos.md): an easter egg. The same
  * man as the Story Mode stand-in (coopShepard in coopcast.h) stands in the
  * background of a few places and scenes, a stage prop and nothing else:
  *

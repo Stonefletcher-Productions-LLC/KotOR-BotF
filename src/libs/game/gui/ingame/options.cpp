@@ -40,31 +40,38 @@ void OptionsMenu::onGUILoaded() {
 
     if (isTSL()) {
         fillK2SectionStrip(_controls.LBL_BAR1, _controls.LBL_BAR2);
-        _controls.LB_DESC->setTintBorderFill(true);
         useK2ShellTitle(_controls.LBL_TITLE);
-        for (auto &button : {
-                 _controls.BTN_SAVEGAME,
-                 _controls.BTN_LOADGAME,
-                 _controls.BTN_GAMEPLAY,
-                 _controls.BTN_FEEDBACK,
-                 _controls.BTN_AUTOPAUSE,
-                 _controls.BTN_GRAPHICS,
-                 _controls.BTN_SOUND,
-                 _controls.BTN_QUIT,
-                 _controls.BTN_EXIT}) {
-            enableK2ButtonBodyFill(button);
-        }
     }
-    _controls.BTN_LOADGAME->setOnClick([this]() {
-        _game.openSaveLoad(SaveLoadMode::LoadFromInGame);
-    });
-    _controls.BTN_SAVEGAME->setOnClick([this]() {
-        _game.openSaveLoad(SaveLoadMode::Save);
-    });
-    _controls.BTN_EXIT->setOnClick([this]() {
-        _game.openInGame();
-    });
-    addCoopButton();
+    if (_controls.BTN_LOADGAME) {
+        _controls.BTN_LOADGAME->setOnClick([this]() {
+            _game.openSaveLoad(SaveLoadMode::LoadFromInGame);
+        });
+    }
+    if (_controls.BTN_SAVEGAME) {
+        _controls.BTN_SAVEGAME->setOnClick([this]() {
+            _game.openSaveLoad(SaveLoadMode::Save);
+        });
+    }
+    if (_inGame) {
+        if (_controls.BTN_EXIT) {
+            _controls.BTN_EXIT->setOnClick([this]() {
+                _game.openInGame();
+            });
+        }
+        addCoopButton();
+        addContentButton();
+    } else {
+        // The main menu's options screen (upstream's Game::openMainMenuOptions):
+        // its back button returns to the title screen.
+        for (const char *tag : {"BTN_BACK", "BTN_EXIT"}) {
+            if (auto back = findControl<Button>(tag)) {
+                back->setOnClick([this]() {
+                    _game.closeMainMenuOptions();
+                });
+            }
+        }
+        addContentButton();
+    }
 
     // The option pages open over this one; their Close comes back here.
     struct Page {
@@ -88,8 +95,46 @@ void OptionsMenu::onGUILoaded() {
     }
 }
 
+void OptionsMenu::addContentButton() {
+    // Content toggles (content_toggles.md): one more button in the column, a
+    // copy of the last authored one. K1's Co-op sits in the bottom bar, so
+    // Content takes the free row below Quit; K2's Co-op takes that row, so
+    // Content goes one further.
+    if (findControl<Button>("BTN_CONTENT")) {
+        return;
+    }
+    auto gff = _presentationResources.gffs.get(_resRef, resource::ResType::Gui);
+    if (!gff) {
+        return;
+    }
+    auto parsed = resource::generated::parseGUI(*gff);
+    auto byTag = [&](const char *tag) {
+        return std::find_if(parsed.CONTROLS.begin(), parsed.CONTROLS.end(), [tag](const auto &c) { return c.TAG == tag; });
+    };
+    auto last = byTag("BTN_QUIT");
+    auto above = byTag("BTN_SOUND");
+    if (last == parsed.CONTROLS.end() || above == parsed.CONTROLS.end()) {
+        return;
+    }
+    auto copy = *last;
+    copy.TAG = "BTN_CONTENT";
+    const int pitch = last->EXTENT.TOP - above->EXTENT.TOP;
+    copy.EXTENT.TOP = last->EXTENT.TOP + (isTSL() ? 2 : 1) * pitch;
+    auto control = _gui->newControl(gui::ControlType::Button, copy.TAG);
+    if (!control) {
+        return;
+    }
+    control->load(copy);
+    auto button = std::shared_ptr<Button>(static_cast<Button *>(control.release()));
+    _gui->addControlToFront(button, gui::IGUI::ControlCoordinates::Authored);
+    button->setTextMessage("Content");
+    button->setOnClick([this]() {
+        _panels.open(guiResRef("optcontent"));
+    });
+}
+
 void OptionsMenu::addCoopButton() {
-    // Co-op (co-op design notes, "Menus"): one more button in the column, a copy
+    // Co-op (CO-OP_DESIGN.md, "Menus"): one more button in the column, a copy
     // of the last authored one a row further down (K1 and K2 layouts both
     // leave that row empty).
     if (auto existing = findControl<Button>("BTN_COOP")) {
@@ -126,15 +171,11 @@ void OptionsMenu::addCoopButton() {
         control->load(copy);
         _coopButton = std::shared_ptr<Button>(static_cast<Button *>(control.release()));
         _gui->addControlToFront(_coopButton, gui::IGUI::ControlCoordinates::Authored);
-        if (isTSL()) {
-            enableK2ButtonBodyFill(_coopButton);
-        }
         if (!isTSL() && _controls.BTN_EXIT) {
             // Same frame, fill and hover art as the Close button beside it.
             // Close's dark slot is painted into the panel art; the slot at
             // Co-op's place has none, so give the button its own fill in
             // near-black.
-            _coopButton->setTintBorderFill(false);
             auto border = _controls.BTN_EXIT->borderOrNull() ? _controls.BTN_EXIT->border() : Control::Border();
             _coopButton->setBorder(std::move(border));
             _coopButton->setBorderFill("blackfill");
@@ -177,6 +218,10 @@ bool OptionsMenu::handle(const input::Event &event) {
         _panels.handle(event);
         return true;
     }
+    if (!_inGame && event.type == input::EventType::KeyDown && event.key.code == input::KeyCode::Escape) {
+        _game.closeMainMenuOptions();
+        return true;
+    }
     return GameGUI::handle(event);
 }
 
@@ -202,6 +247,11 @@ void OptionsMenu::render() {
         return;
     }
     GameGUI::render();
+}
+
+// The co-op menu's join box takes typing while it is open.
+bool OptionsMenu::wantsTextInput() const {
+    return _coop && _coop->wantsTextInput();
 }
 
 } // namespace game

@@ -17,6 +17,9 @@
 
 #pragma once
 
+#include <string>
+#include <vector>
+
 #include "reone/graphics/di/services.h"
 #include "reone/movie/movie.h"
 
@@ -34,39 +37,31 @@ class IMovies {
 public:
     virtual ~IMovies() = default;
 
-    virtual void clear() = 0;
-
+    /** A new playback of the movie, from its start; none when the game has no such movie. */
     virtual std::shared_ptr<movie::IMovie> get(const std::string &name) = 0;
+
+    /** The names of the game's movies, in lower case and without their extension, in order of name. */
+    virtual std::vector<std::string> names() = 0;
 };
 
 class Movies : public IMovies, boost::noncopyable {
 public:
-    Movies(std::filesystem::path gamePath,
+    /** The folders hold the movies; where two have one of the same name, the later folder's plays. */
+    Movies(std::vector<std::filesystem::path> folders,
            graphics::GraphicsServices &graphicsSvc,
            audio::IAudioMixer &audioPlayer) :
-        _gamePath(gamePath),
+        _folders(std::move(folders)),
         _graphicsSvc(graphicsSvc),
         _audioPlayer(audioPlayer) {
     }
 
-    void clear() override {
-    }
-
-    /**
-     * A fresh movie on every call. A movie is a one-shot stream: a cached
-     * one would come back already finished, and would keep its audio source
-     * (and so its sound) alive after it was skipped or ended.
-     */
-    std::shared_ptr<movie::IMovie> get(const std::string &name) override {
-        return doGet(name);
-    }
+    std::shared_ptr<movie::IMovie> get(const std::string &name) override;
+    std::vector<std::string> names() override;
 
 private:
-    std::filesystem::path _gamePath;
+    std::vector<std::filesystem::path> _folders;
     graphics::GraphicsServices &_graphicsSvc;
     audio::IAudioMixer &_audioPlayer;
-
-    std::shared_ptr<movie::IMovie> doGet(std::string name);
 };
 
 } // namespace resource

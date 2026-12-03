@@ -17,7 +17,7 @@
 
 // Example tests that compile small NWScript sources (test/support/nsscomp.h) and
 // run them against game fixtures: the scripts call the engine's real routines
-// through the real routine table. See docs/dev/testing_scripts.md.
+// through the real routine table. See docs/testing_scripts.md.
 
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
@@ -73,6 +73,10 @@ protected:
     std::shared_ptr<Creature> addCreature(const std::string &tag) {
         auto creature = _game->newCreature();
         creature->setTag(tag);
+        // Upstream creatures start as player characters, whose maximum is their level history: these fixtures
+        // give NPC records (IsPC 0), so the base hit points count.
+        creature->setPC(false);
+        creature->setMaxHitPoints(10); // MERGE-NOTE(buildfix): upstream derives the maximum from the base
         creature->setCurrentHitPoints(10);
         _area->add(creature);
         return creature;
@@ -116,6 +120,8 @@ TEST_F(NssScriptsTest, a_trigger_on_enter_has_the_npc_start_a_conversation_with_
     _area->add(trigger);
 
     trigger->addTenant(player);
+    // sync-1108: upstream's AssignCommand posts a timed event due at once.
+    _game->module()->dispatchDueSavedEvents();
 
     ASSERT_EQ(1u, npc->actions().size()) << "the guide queued one action";
     auto action = std::dynamic_pointer_cast<StartConversationAction>(npc->actions().front());
@@ -125,6 +131,7 @@ TEST_F(NssScriptsTest, a_trigger_on_enter_has_the_npc_start_a_conversation_with_
 
     // Entering again does nothing: the script guards itself with a local.
     trigger->addTenant(player);
+    _game->module()->dispatchDueSavedEvents();
     EXPECT_EQ(1u, npc->actions().size());
 }
 
@@ -148,11 +155,13 @@ TEST_F(NssScriptsTest, a_door_on_fail_to_open_counts_attempts_and_unlocks_on_the
     for (int attempt = 1; attempt <= 2; ++attempt) {
         auto action = _game->newAction<OpenDoorAction>(door);
         action->execute(action, *player, 0.0f);
+        _game->module()->dispatchDueSavedEvents(); // upstream queues OnFailToOpen on the module
         EXPECT_EQ(attempt, door->getLocalNumber(1));
         EXPECT_TRUE(door->isLocked()) << "attempt " << attempt;
     }
     auto third = _game->newAction<OpenDoorAction>(door);
     third->execute(third, *player, 0.0f);
+    _game->module()->dispatchDueSavedEvents();
     EXPECT_EQ(3, door->getLocalNumber(1));
     EXPECT_FALSE(door->isLocked());
 }

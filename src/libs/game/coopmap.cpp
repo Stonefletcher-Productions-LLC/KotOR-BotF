@@ -16,9 +16,9 @@
 // host's for the guest's character.
 
 
-// The shared area map: the explored grid is one grid per area, filled by every
-// player's characters on the host (Area::revealAroundParty) and saved with the
-// area. The host sends it, with the enabled map notes, to every client when it
+// The shared area map: the explored grid is one grid per area (upstream's
+// AreaMapState), filled by every player's characters on the host
+// (Area::updateMapData) and saved with the area. The host sends it, with the enabled map notes, to every client when it
 // changes; a client only draws it and never reveals cells of its own.
 
 #include "reone/game/coopsession.h"
@@ -42,10 +42,10 @@ static constexpr uint64_t kMapCheckTicks = 10;
 MapState coopMapState(Area &area) {
     MapState state;
     state.area = area.name().substr(0, kMaxStringBytes);
-    const auto &exploration = area.mapExploration();
-    state.columns = static_cast<uint16_t>(std::min<int>(exploration.columns(), kMaxMapColumns));
-    state.rows = static_cast<uint16_t>(std::min<int>(exploration.rows(), kMaxMapRows));
-    if (state.columns != exploration.columns() || state.rows != exploration.rows()) {
+    const auto &exploration = area.mapState();
+    state.columns = static_cast<uint16_t>(std::min<int>(exploration.storedColumns(), kMaxMapColumns));
+    state.rows = static_cast<uint16_t>(std::min<int>(exploration.storedRows(), kMaxMapRows));
+    if (state.columns != exploration.storedColumns() || state.rows != exploration.storedRows()) {
         state.columns = state.rows = 0; // too large to send: the clients keep their own
         return state;
     }
@@ -70,7 +70,7 @@ bool coopApplyMapState(Area &area, const MapState &state) {
     if (state.area != area.name().substr(0, kMaxStringBytes) || state.columns == 0) {
         return false;
     }
-    if (!area.mapExploration().setBytes(state.columns, state.rows, state.cells)) {
+    if (!area.mapState().setBytes(state.columns, state.rows, state.cells)) {
         return false;
     }
     std::set<std::string> enabled(state.notes.begin(), state.notes.end());
@@ -90,7 +90,7 @@ void CoopSession::hostSendMap() {
         _mapCheckTick = tick;
         auto module = _game.module();
         auto area = module ? module->area() : nullptr;
-        _mapBytes = area && area->mapExploration().columns() > 0 ? encode(coopMapState(*area)) : std::vector<uint8_t>();
+        _mapBytes = area && area->mapState().isLoaded() ? encode(coopMapState(*area)) : std::vector<uint8_t>();
     }
     if (_mapBytes.empty()) {
         return;

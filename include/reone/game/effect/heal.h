@@ -23,19 +23,21 @@ namespace reone {
 
 namespace game {
 
-class HealEffect : public Effect {
+/**
+ * Heals the amount in integer 0 of vitality at once, or, when integer 1
+ * selects them, of Force points. Integer 2 makes the healing quiet.
+ */
+class HealEffect : public CopyableEffect<HealEffect> {
 public:
+    /** The resource selector of a heal or regeneration that restores Force points. */
+    static constexpr int kForcePointsResource = 54;
+
     HealEffect(int damageToHeal) :
-        Effect(EffectType::Heal),
-        _damageToHeal(damageToHeal) {
+        CopyableEffect(EffectType::Heal) {
+        setSaveFacingInteger(0, damageToHeal);
     }
 
-    void applyTo(Object &object) override;
-    /** Heals and tells the healed creature and the creator how much was restored. */
-    bool onApply(Object &object, const EffectInstance &instance) override;
-
-private:
-    int _damageToHeal;
+    EffectApplicationResult onApply(Object &object, EffectInstance &) override;
 };
 
 } // namespace game

@@ -91,6 +91,7 @@ void CoopMiniGame::handOver(uint32_t client, std::string owner) {
     _owner = client ? std::move(owner) : std::string();
     _hasControl = false;
     _lastSeq = 0;
+    _firePressed = _brakePressed = false;
     _pendingPitch = _pendingYaw = 0.0f;
 }
 
@@ -104,6 +105,9 @@ CoopMiniGame::Verdict CoopMiniGame::submit(uint32_t client, const net::MiniGameC
     if (_hasControl && control.seq <= _lastSeq) {
         return Verdict::Stale;
     }
+    // A press is the key going down between two inputs; it is kept until a tick uses it.
+    _firePressed = _firePressed || (control.fire && !(_hasControl && _control.fire));
+    _brakePressed = _brakePressed || (control.brake && !(_hasControl && _control.brake));
     _hasControl = true;
     _lastSeq = control.seq;
     _lastTick = tick;
@@ -125,17 +129,30 @@ CoopMiniGame::Verdict CoopMiniGame::quit(uint32_t client) {
     _client = 0;
     _owner.clear();
     _hasControl = false;
+    _firePressed = _brakePressed = false;
     _pendingPitch = _pendingYaw = 0.0f;
     return Verdict::Accepted;
 }
 
-void CoopMiniGame::apply(MiniGameInput &input, uint64_t tick) {
+void CoopMiniGame::apply(MinigameInput &input, uint64_t tick, bool tsl) {
     if (!remoteOwned()) {
         return;
     }
     bool fresh = _hasControl && tick >= _lastTick && tick - _lastTick <= kMiniGameInputHoldTicks;
     input.steer = fresh ? _control.steer : 0.0f;
-    input.fire = fresh && _control.fire;
+    // Held keys follow the newest input; a press made and let go since the last tick is held for this one.
+    bool shift = (fresh && _control.fire) || _firePressed;
+    bool brake = (fresh && _control.brake) || _brakePressed;
+    _firePressed = _brakePressed = false;
+    if (_kind == net::MiniGameKind::SwoopRace) {
+        // A guest's shift key is the host's: fire on KotOR (OnFire shifts
+        // gear), accelerate on TSL (OnAccelerate does). Its brake key jumps.
+        setMinigameShiftKey(input, shift, tsl);
+    } else {
+        input.fire = shift;
+        input.accelerate = false;
+    }
+    input.brake = brake;
     input.pitchRate = fresh ? _control.pitchRate : 0.0f;
     input.yawRate = fresh ? _control.yawRate : 0.0f;
     input.pitchDelta = _pendingPitch;
@@ -163,8 +180,8 @@ int miniGamePrize(net::MiniGameKind kind, bool finished, bool quit, int racePriz
     return kind == net::MiniGameKind::SwoopRace && finished && !quit ? std::max(0, racePrize) : 0;
 }
 
-net::MiniGameState captureMiniGameState(const MiniGameSession &session, const std::string &module, const std::string &owner,
-                                        const MiniGameInput *input) {
+net::MiniGameState captureMiniGameState(const MinigameSession &session, const std::string &module, const std::string &owner,
+                                        const MinigameInput *input) {
     net::MiniGameState state;
     state.kind = session.type() == MinigameType::Turret ? net::MiniGameKind::Turret : net::MiniGameKind::SwoopRace;
     state.module = module.substr(0, 16);
@@ -184,8 +201,8 @@ net::MiniGameState captureMiniGameState(const MiniGameSession &session, const st
             break;
         }
         net::MiniGameActorState entry;
-        entry.kind = actor.kind == MiniGameActorKind::Player     ? net::MiniGameRole::Player
-                     : actor.kind == MiniGameActorKind::Obstacle ? net::MiniGameRole::Obstacle
+        entry.kind = actor.kind == MinigameActorKind::Player     ? net::MiniGameRole::Player
+                     : actor.kind == MinigameActorKind::Obstacle ? net::MiniGameRole::Obstacle
                                                                  : net::MiniGameRole::Enemy;
         entry.hp = static_cast<int16_t>(std::clamp(actor.hitPoints, 0, 32767));
         entry.dead = actor.dead;
@@ -327,7 +344,7 @@ net::MiniGameState blendMiniGameStates(const net::MiniGameState &a, const net::M
     return out;
 }
 
-std::vector<size_t> applyMiniGameState(MiniGameSession &session, const net::MiniGameState &state) {
+std::vector<size_t> applyMiniGameState(MinigameSession &session, const net::MiniGameState &state) {
     std::vector<size_t> died;
     bool swoop = session.type() == MinigameType::SwoopRace;
     glm::vec3 offset(state.offset.x, state.offset.y, state.offset.z);
@@ -344,7 +361,7 @@ std::vector<size_t> applyMiniGameState(MiniGameSession &session, const net::Mini
         actor.drivenExternally = true; // nothing here samples a track any more
         actor.previousPosition = actor.position;
         actor.position = position;
-        if (swoop && actor.kind == MiniGameActorKind::Player) {
+        if (swoop && actor.kind == MinigameActorKind::Player) {
             // The bike sits at its offset within the track frame: position = hook * offset.
             glm::vec3 origin = position - glm::vec3(rotation * glm::vec4(offset, 0.0f));
             actor.hook = glm::translate(origin) * rotation;
@@ -399,11 +416,14 @@ void MiniGameAimPrediction::apply(net::MiniGameState &state) const {
     }
 }
 
-net::MiniGameControl miniGameControlFrom(const MiniGameInput &input) {
+net::MiniGameControl miniGameControlFrom(const MinigameInput &input) {
     auto clamp = [](float v, float limit) { return std::isfinite(v) ? std::clamp(v, -limit, limit) : 0.0f; };
     net::MiniGameControl control;
     control.steer = clamp(input.steer, 1.0f);
-    control.fire = input.fire;
+    // The wire's fire is the swoop's shift key, which is accelerate on TSL;
+    // the host turns it back into the key its game uses (CoopMiniGame::apply).
+    control.fire = input.fire || input.accelerate;
+    control.brake = input.brake;
     control.pitchRate = clamp(input.pitchRate, 1.0f);
     control.yawRate = clamp(input.yawRate, 1.0f);
     control.pitchDelta = clamp(input.pitchDelta, net::kMaxMiniGameDelta);

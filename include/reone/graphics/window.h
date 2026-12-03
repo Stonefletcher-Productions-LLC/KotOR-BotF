@@ -17,6 +17,10 @@
 
 #pragma once
 
+#include <vector>
+
+#include <glm/vec2.hpp>
+
 #include "options.h"
 #include "types.h"
 
@@ -28,6 +32,11 @@ class Cursor;
 
 class Window : boost::noncopyable {
 public:
+    /** The fullscreen modes of the main display, largest first. */
+    static std::vector<DisplayMode> displayModes();
+    /** The main display's desktop mode. */
+    static DisplayMode desktopMode();
+
     Window(GraphicsOptions &options) :
         _options(options) {
     }
@@ -42,7 +51,17 @@ public:
     bool isAssociatedWith(const SDL_Event &event) const;
     bool handle(const SDL_Event &event);
 
+    /** Present the frame, waiting for the display's refresh while the V-Sync option is on. */
     void swap();
+
+    /**
+     * Turns on or off the text the system translates the keys into: on, the
+     * window receives it, and the system may show its input method or
+     * on-screen keyboard. Whatever else turned it on or off, the window
+     * follows the system's own state.
+     */
+    void setTextInputActive(bool active);
+    bool isTextInputActive() const;
 
     bool isInFocus() const {
         return _inFocus;
@@ -53,6 +72,13 @@ public:
     }
 
     void setRelativeMouseMode(bool relative);
+    /** Move the system cursor to \p x, \p y in window coordinates. */
+    void warpMouse(float x, float y);
+
+    /** The window's size in window coordinates, which the mouse is reported in. */
+    glm::ivec2 size() const;
+    /** The window's drawable in pixels: more than its size on a high-density display. */
+    glm::ivec2 pixelSize() const;
 
     SDL_Window *sdlWindow() { return _window; };
     SDL_GLContext sdlContext() { return _context; };
@@ -66,6 +92,8 @@ private:
     SDL_GLContext _context {nullptr};
 
     uint32_t _windowID {0};
+    /** Whether presenting waits for the display's refresh, as last set. */
+    bool _vsync {false};
 
     bool _inFocus {true};
     bool _closeRequested {false};

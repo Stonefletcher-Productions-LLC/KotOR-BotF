@@ -17,6 +17,8 @@
 
 #pragma once
 
+#include <optional>
+
 #include "button.h"
 
 namespace reone {
@@ -38,12 +40,24 @@ public:
             resourceSvc) {
     }
 
+    /**
+     * Loads the button and the frames it shows while on: the SELECTED and
+     * HILIGHTSELECTED borders.
+     */
     void load(const resource::generated::GUI_BASECONTROL &gui, bool protoItem = false) override;
 
+    using Button::setPresentationScale;
+    void setPresentationScale(float frameLayoutScale, float textLayoutScale) override;
+
     const glm::vec3 &getBorderColor() const override;
+    /**
+     * The part the inner extents of its border, hilight and on frames share;
+     * a checkbox's text, beside its box, takes the whole area.
+     */
+    Extent innerExtent(const Extent &area) const override;
 
     void toggle();
-    /** Turns the button on or off (upstream #356). */
+    /** Turns the button on or off; the checked fills follow (setShowCheckedFill). */
     void setOn(bool on) {
         if (_on != on) {
             toggle();
@@ -74,9 +88,32 @@ public:
     void setCheckedFills(std::shared_ptr<graphics::Texture> off, std::shared_ptr<graphics::Texture> offHilight,
                          std::shared_ptr<graphics::Texture> on, std::shared_ptr<graphics::Texture> onHilight);
 
+    /**
+     * The button is drawn as a checkbox: its borders in a box at its left and
+     * its text beside the box, both in \p color, or in \p hilightColor while
+     * the button is selected. All of it still takes clicks.
+     */
+    void showAsCheckBox(const glm::vec3 &color, const glm::vec3 &hilightColor);
+
+    Extent borderExtent() const override;
+    Extent textExtent() const override;
+
+protected:
+    const std::shared_ptr<Border> &shownBorder() const override;
+    const std::shared_ptr<Border> &shownHilight() const override;
+
 private:
     bool _on {false};
-    glm::vec3 _onColor {1.0f};
+    bool _checkBox {false};
+    /** How many screen pixels each authored pixel of the layout covers. */
+    float _layoutScale {1.0f};
+    std::optional<glm::vec3> _onColor;
+    std::shared_ptr<Border> _onBorder;  /**< drawn while on, in place of the border */
+    std::shared_ptr<Border> _onHilight; /**< drawn while on, in place of the hilight */
+
+    // MERGE-NOTE: our opt-in checked-fill art (K1 HUD stealth toggle, options
+    // panels) is kept beside upstream's on frames. While it is shown, the fills
+    // govern and the on frames are not swapped in.
     bool _showCheckedFill {false};
     bool _hasOnTextColor {false};
     glm::vec3 _onTextColor {1.0f};
@@ -87,6 +124,8 @@ private:
     std::shared_ptr<graphics::Texture> _onHilightFill;
 
     void applyCheckedFill();
+    /** Gives the on frames the presentation scale, and the inner offsets, of the frames they replace. */
+    void scaleOwnFrames() override;
 };
 
 } // namespace gui

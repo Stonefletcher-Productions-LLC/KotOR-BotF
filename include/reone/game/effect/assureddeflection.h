@@ -23,18 +23,16 @@ namespace reone {
 
 namespace game {
 
-class AssuredDeflectionEffect : public Effect {
+/** Assures deflection: the damage it returns is integer 0. */
+class AssuredDeflectionEffect : public CopyableEffect<AssuredDeflectionEffect> {
 public:
     AssuredDeflectionEffect(int returnDamage) :
-        Effect(EffectType::AssuredDeflection),
-        _returnDamage(returnDamage) {
+        CopyableEffect(EffectType::AssuredDeflection) {
+        setSaveFacingInteger(0, returnDamage);
     }
 
-    void applyTo(Object &object) override {
-    }
-
-private:
-    int _returnDamage;
+    EffectApplicationResult onApply(Object &object, EffectInstance &instance) override;
+    void onRemove(Object &object, const EffectInstance &instance) override;
 };
 
 } // namespace game

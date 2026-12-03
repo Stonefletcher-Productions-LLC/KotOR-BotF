@@ -32,7 +32,7 @@ namespace game {
 /**
  * A main-menu theme: the whole main-menu presentation of one game, meaning
  * its layout and art, its background stage, its music and its logo.
- * Presentation only (design note p1_k2menus "Main-menu themes").
+ * Presentation only (eval/spec/p1_k2menus.md "Main-menu themes").
  */
 enum class MenuTheme {
     K1,

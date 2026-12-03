@@ -23,20 +23,15 @@ namespace reone {
 
 namespace game {
 
-class VPRegenModifierEffect : public Effect {
+/** Modifies vitality regeneration: the percentage is integer 0. */
+class VPRegenModifierEffect : public CopyableEffect<VPRegenModifierEffect> {
 public:
     VPRegenModifierEffect(int percent) :
-        Effect(EffectType::VPRegenModifier),
-        _percent(percent) {
+        CopyableEffect(EffectType::VPRegenModifier) {
         setSaveFacingInteger(0, percent);
     }
 
-    int percent() const { return _percent; }
-
-    bool onApply(Object &object, const EffectInstance &instance) override;
-
-private:
-    int _percent;
+    EffectApplicationResult onApply(Object &object, EffectInstance &) override;
 };
 
 } // namespace game

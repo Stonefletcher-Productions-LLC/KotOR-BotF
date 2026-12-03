@@ -35,10 +35,6 @@ struct Material;
 namespace scene {
 
 class ModelSceneNode;
-struct BodyOverlay;
-
-/** The frame of a numX x numY flipbook ("proceduretype cycle") after time seconds. */
-int overlayCycleFrame(int numX, int numY, float fps, float time);
 
 class MeshSceneNode : public ModelNodeSceneNode {
 public:
@@ -75,14 +71,14 @@ public:
     const std::deque<glm::mat4> &trail() const { return _trail; }
     void renderAt(IRenderPass &pass, const glm::mat4 &transform, float colorScale, float alpha);
     void renderShadow(IRenderPass &pass);
+    /** Writes the mesh's depth where it shows. */
+    void renderBlendedDepth(IRenderPass &pass);
 
     /**
-     * Programmed body overlays (BodyOverlay) of the model this mesh belongs
-     * to, or of the model it is attached to: one additive pass each, drawn
-     * with the transparent geometry.
+     * The bumped-out shell of the model this mesh belongs to, or of the model
+     * it is attached to, drawn with the transparent geometry.
      */
     void renderOverlays(IRenderPass &pass);
-    void renderGhost(IRenderPass &pass, const BodyOverlay &overlay);
     bool hasOverlays() const;
 
     bool shouldRender() const;
@@ -91,15 +87,20 @@ public:
     bool isTransparent() const;
     /** A lightsaber blade plane: additive, and part of the frame-buffer glow. */
     bool isGlowMesh() const;
+    /**
+     * A blended mesh writes its depth where it shows, as an opaque one does,
+     * so what it covers stays hidden; an additive one does not, and neither
+     * does a model drawn see-through or glowing under Force Sight.
+     */
+    bool writesBlendedDepth() const;
 
     ModelSceneNode &model() { return _model; }
     const ModelSceneNode &model() const { return _model; }
 
-    void setMainTexture(graphics::Texture *texture) override;
-    void setEnvironmentMap(graphics::Texture *texture) override;
+    void setMainTexture(std::shared_ptr<graphics::Texture> texture) override;
+    void setEnvironmentMap(std::shared_ptr<graphics::Texture> texture) override;
     void setAlpha(float alpha) { _alpha = alpha; }
     void setSelfIllumColor(glm::vec3 color) { _selfIllumColor = std::move(color); }
-
     /**
      * Draws this mesh as a beam: a translucent shadow its silhouette casts
      * away from \p target, in place of the mesh itself (upstream #356; a
@@ -139,10 +140,10 @@ private:
 
 
     struct NodeTextures {
-        graphics::Texture *diffuse {nullptr};
-        graphics::Texture *lightmap {nullptr};
-        graphics::Texture *envmap {nullptr};
-        graphics::Texture *bumpmap {nullptr};
+        std::shared_ptr<graphics::Texture> diffuse;
+        std::shared_ptr<graphics::Texture> lightmap;
+        std::shared_ptr<graphics::Texture> envmap;
+        std::shared_ptr<graphics::Texture> bumpmap;
     } _nodeTextures;
 
     // Surface detail (Tier 4): the generated maps this node's diffuse
@@ -174,25 +175,24 @@ private:
     };
 
     struct SaberMesh {
-        glm::vec3 displacement {0.0f};
-        glm::vec3 prevWorldPos {0.0f};
+        glm::mat4 drawnTransform {1.0f};
+        glm::mat4 prevTransform {1.0f};
+        float trailSpan {0.0f};
     } _saber;
 
     ModelSceneNode &_model;
 
     glm::vec2 _uvOffset {0.0f};
     float _uvJitterTime {0.0f};
-    float _bumpmapCycleTime {0.0f};
-    int _bumpmapCycleFrame {0};
     float _alpha {1.0f};
     glm::vec3 _selfIllumColor {0.0f};
 
     float _windTime {0.0f};
 
-    /** The opacity a cloak (BodyOverlay) leaves this mesh at, times its own alpha. */
+    /** The mesh's own alpha times its model's fade. */
     float effectiveAlpha() const;
 
-    void drawMesh(IRenderPass &pass, graphics::Material &material, const glm::vec3 &worldOffset = glm::vec3(0.0f));
+    void drawMesh(IRenderPass &pass, graphics::Material &material);
 
     void initTextures();
     void initDanglyMesh();
@@ -200,11 +200,16 @@ private:
     void refreshAdditionalTextures();
 
     bool isLightingEnabled() const;
+    /** Adds \p texture to \p material as its main texture, at its current frame if it has frames. */
+    void addMainTexture(graphics::Material &material, graphics::Texture &texture) const;
+    /** Where the saber blade's trail ends, in world space. */
+    glm::mat4 saberTrailEnd() const;
+    /** renderAt is drawing a glow-pass copy: a saber copy is not swept and does not move the sweep. */
+    bool _renderingAt {false};
 
     // Animation
 
     void updateUVAnimation(float dt, const graphics::ModelNode::TriangleMesh &mesh);
-    void updateBumpmapAnimation(float dt, const graphics::ModelNode::TriangleMesh &mesh);
     void updateDanglyAnimation(float dt, const graphics::ModelNode::Danglymesh &mesh);
     void updateSaberAnimation(float dt);
 

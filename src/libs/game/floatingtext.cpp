@@ -18,6 +18,7 @@
 #include "reone/game/floatingtext.h"
 
 #include <algorithm>
+#include <string>
 
 #include "reone/game/game.h"
 #include "reone/game/gui.h"
@@ -28,6 +29,8 @@
 #include "reone/graphics/context.h"
 #include "reone/graphics/font.h"
 #include "reone/graphics/uniforms.h"
+#include "reone/gui/di/services.h"
+#include "reone/gui/guis.h"
 #include "reone/resource/exception/notfound.h"
 #include "reone/resource/provider/fonts.h"
 #include "reone/resource/strings.h"
@@ -41,17 +44,17 @@ namespace game {
 
 static constexpr float kFloatingTextOffsetY = 32.0f;
 static constexpr float kFloatingTextDuration = 1.5f;
+static constexpr float kExperienceTextDuration = 3.0f;
 static constexpr int kMaxFloatingTextEntries = 5;
 static constexpr int kMissStrRef = 1373;
-// K2 floats kill XP as "XP <n>" (TLK 38551) for 3 s in magenta
-// (design note p2_ui, "Floating XP").
 static constexpr int kExperienceStrRef = 38551;
-static constexpr float kExperienceTextDuration = 3.0f;
+static constexpr int kLevelUpStrRef = 32154;
 
 static const glm::vec3 kDamageColor(0.74f, 0.11f, 0.0f);
 static const glm::vec3 kHealColor(0.28f, 0.92f, 0.11f);
 static const glm::vec3 kMissColor(1.0f);
 static const glm::vec3 kExperienceColor(0.95f, 0.0f, 0.85f);
+static const glm::vec3 kLevelUpColor(0.98f, 0.45f, 0.0f);
 
 static glm::vec2 projectToScreen(
     const glm::vec3 &position,
@@ -70,35 +73,27 @@ static glm::vec2 projectToScreen(
 void FloatingText::addDamage(
     const Object &object, int amount, int adjustedAmount, uint32_t damager) {
 
-    if (_game.isTSL()) {
-        return;
-    }
-
     auto leader = _game.party().getLeader();
     if (!leader) {
         return;
     }
 
     if (damager == leader->id()) {
-        add(object, std::to_string(amount), Style::Damage, kFloatingTextDuration);
+        add(object, std::to_string(amount), Style::Damage);
     } else if (object.id() == leader->id()) {
-        add(object, std::to_string(adjustedAmount), Style::Damage, kFloatingTextDuration);
+        add(object, std::to_string(adjustedAmount), Style::Damage);
     }
 }
 
 void FloatingText::addHeal(const Object &object, int amount) {
-    if (_game.isTSL() || !_game.party().isMember(object)) {
+    if (!_game.party().isMember(object) && _game.lastTarget() != object.id()) {
         return;
     }
 
-    add(object, std::to_string(amount), Style::Heal, kFloatingTextDuration);
+    add(object, std::to_string(amount), Style::Heal);
 }
 
 void FloatingText::addMiss(const Creature &attacker, const Object &target) {
-    if (_game.isTSL()) {
-        return;
-    }
-
     auto leader = _game.party().getLeader();
     if (!leader || attacker.id() != leader->id()) {
         return;
@@ -106,27 +101,22 @@ void FloatingText::addMiss(const Creature &attacker, const Object &target) {
 
     add(
         target,
-        _services.resource.strings.getText(kMissStrRef),
-        Style::Miss,
-        kFloatingTextDuration);
+        _game.getInterfaceText(kMissStrRef),
+        Style::Miss);
 }
 
-void FloatingText::addExperience(const Object &victim, int amount) {
-    // Shown in both games (K2 floats it too), unlike the K1-only combat
-    // numbers above.
+void FloatingText::addExperience(const Object &object, int amount) {
+    // Shown in both games (K2 floats it too). MERGE-NOTE: kept our guard against a non-positive amount.
     if (amount <= 0) {
         return;
     }
-    std::string label = _services.resource.strings.getText(kExperienceStrRef);
-    if (label.empty()) {
-        label = "XP";
-    }
-    add(victim, label + " " + std::to_string(amount), Style::Experience, kExperienceTextDuration);
+    // The label, a space and the amount.
+    add(object, _game.getInterfaceText(kExperienceStrRef) + " " + std::to_string(amount), Style::Experience);
 }
 
 void FloatingText::addMessage(const Object &object, const std::string &text) {
     if (!text.empty()) {
-        add(object, text, Style::Experience, kExperienceTextDuration);
+        add(object, text, Style::Experience);
     }
 }
 
@@ -136,7 +126,20 @@ bool FloatingText::hasText(uint32_t objectId, const std::string &text) const {
     });
 }
 
-void FloatingText::add(const Object &object, std::string text, Style style, float duration) {
+void FloatingText::addLevelUp(const Object &object, int level) {
+    // The label, a space and the level.
+    add(object, _game.getInterfaceText(kLevelUpStrRef) + " " + std::to_string(level), Style::LevelUp);
+}
+
+// Experience and a level reached stay up twice as long as the other numbers.
+float FloatingText::getDuration(Style style) {
+    return style == Style::Experience || style == Style::LevelUp ? kExperienceTextDuration : kFloatingTextDuration;
+}
+
+void FloatingText::add(const Object &object, std::string text, Style style) {
+    if (!_game.floatingTextEnabled()) {
+        return;
+    }
     for (Entry &entry : _entries) {
         if (entry.objectId == object.id()) {
             ++entry.stack;
@@ -175,8 +178,7 @@ void FloatingText::add(const Object &object, std::string text, Style style, floa
     _entries.push_back({object.id(),
                         std::move(text),
                         style,
-                        duration,
-                        duration,
+                        getDuration(style),
                         1,
                         std::move(anchorOffset)});
 }
@@ -198,10 +200,12 @@ void FloatingText::render() {
         return;
     }
     const auto &options = _game.options().graphics;
-    const std::string fontResRef(
-        options.width > 1279 ? "fnt_d16x16b" : "fnt_d16x16a");
+    const std::string fontResRef = _services.gui.guis.fontName("fnt_d16x16");
     if (!_font || _fontResRef != fontResRef) {
         _font = _services.resource.fonts.get(fontResRef);
+        if (!_font) {
+            _font = _services.resource.fonts.get("fnt_d16x16");
+        }
         _fontResRef = fontResRef;
     }
     if (!_font) {
@@ -226,7 +230,7 @@ void FloatingText::render() {
     const glm::vec3 cameraPosition = graphicsCamera->position();
     const float layoutScale = std::min(options.width / 800.0f, options.height / 600.0f) * options.guiScale;
     const float textScale = layoutScale * options.guiTextScale * kK1CombatTextScale;
-    const float lineHeight = _font->height() * textScale;
+    const float lineHeight = _font->lineAdvance(textScale);
 
     _services.graphics.uniforms.setGlobals([&options](auto &globals) {
         globals.reset();
@@ -240,52 +244,48 @@ void FloatingText::render() {
         globals.projectionInv = glm::inverse(globals.projection);
     });
 
-    _services.graphics.context.withViewport(
-        {0, 0, options.width, options.height},
+    _services.graphics.context.withDepthTestMode(
+        DepthTestMode::None,
         [this, &projection, &view, cameraForward, cameraPosition,
          &options, layoutScale, textScale, lineHeight]() {
-            _services.graphics.context.withDepthTestMode(
-                DepthTestMode::None,
+            _services.graphics.context.withDepthMask(
+                false,
                 [this, &projection, &view, cameraForward, cameraPosition,
                  &options, layoutScale, textScale, lineHeight]() {
-                    _services.graphics.context.withDepthMask(
-                        false,
+                    _services.graphics.context.withBlendMode(
+                        BlendMode::Normal,
                         [this, &projection, &view, cameraForward, cameraPosition,
                          &options, layoutScale, textScale, lineHeight]() {
-                            _services.graphics.context.withBlendMode(
-                                BlendMode::Normal,
-                                [this, &projection, &view, cameraForward, cameraPosition,
-                                 &options, layoutScale, textScale, lineHeight]() {
-                                    for (auto it = _entries.rbegin();
-                                         it != _entries.rend();
-                                         ++it) {
-                                        const Entry &entry = *it;
-                                        auto object = _game.getObjectById(entry.objectId);
-                                        if (!object) {
-                                            continue;
-                                        }
+                            for (auto it = _entries.rbegin();
+                                 it != _entries.rend();
+                                 ++it) {
+                                const Entry &entry = *it;
+                                auto object = _game.getObjectById(entry.objectId);
+                                if (!object) {
+                                    continue;
+                                }
 
-                                        auto model = object->sceneNode();
-                                        if (!model) {
-                                            continue;
-                                        }
+                                auto model = object->sceneNode();
+                                if (!model) {
+                                    continue;
+                                }
 
-                                        const glm::vec3 position = model->origin();
-                                        if (glm::dot(cameraForward, position) <=
-                                            glm::dot(cameraForward, cameraPosition)) {
-                                            continue;
-                                        }
+                                const glm::vec3 position = model->origin();
+                                if (glm::dot(cameraForward, position) <=
+                                    glm::dot(cameraForward, cameraPosition)) {
+                                    continue;
+                                }
 
-                                        if (!entry.anchorOffset) {
-                                            continue;
-                                        }
+                                if (!entry.anchorOffset) {
+                                    continue;
+                                }
 
-                                        glm::vec2 screen = projectToScreen(
-                                            position,
-                                            view,
-                                            projection,
-                                            options.width,
-                                            options.height);
+                                glm::vec2 screen = projectToScreen(
+                                    position,
+                                    view,
+                                    projection,
+                                    options.width,
+                                    options.height);
 
                                         glm::vec3 color(kDamageColor);
                                         switch (entry.style) {
@@ -295,28 +295,30 @@ void FloatingText::render() {
                                         case Style::Heal:
                                             color = kHealColor;
                                             break;
-                                        case Style::Miss:
-                                            color = kMissColor;
-                                            break;
                                         case Style::Experience:
                                             color = kExperienceColor;
                                             break;
+                                        case Style::LevelUp:
+                                            color = kLevelUpColor;
+                                            break;
+                                        case Style::Miss:
+                                            color = kMissColor;
+                                            break;
                                         }
 
-                                        float x = screen.x + entry.anchorOffset->x;
-                                        float y = screen.y + entry.anchorOffset->y -
-                                                  kFloatingTextOffsetY * layoutScale -
-                                                  (entry.stack - 0.5f) * lineHeight;
-                                        float alpha = entry.remaining / entry.duration;
+                                float x = screen.x + entry.anchorOffset->x;
+                                float y = screen.y + entry.anchorOffset->y -
+                                          kFloatingTextOffsetY * layoutScale -
+                                          (entry.stack - 0.5f) * lineHeight;
+                                float alpha = entry.remaining / getDuration(entry.style);
 
-                                        _font->render(
-                                            entry.text,
-                                            glm::vec3(x, y, 0.0f),
-                                            glm::vec4(color, alpha),
-                                            TextGravity::CenterCenter,
-                                            textScale);
-                                    }
-                                });
+                                _font->render(
+                                    entry.text,
+                                    glm::vec3(x, y, 0.0f),
+                                    glm::vec4(color, alpha),
+                                    TextGravity::CenterCenter,
+                                    textScale);
+                            }
                         });
                 });
         });

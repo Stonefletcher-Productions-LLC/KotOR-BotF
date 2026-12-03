@@ -23,25 +23,20 @@ namespace reone {
 
 namespace game {
 
-class DamageDecreaseEffect : public Effect {
+/**
+ * Lowers damage: the amount is integer 0, the damage type integer 1 and the
+ * racial type integer 2.
+ */
+class DamageDecreaseEffect : public CopyableEffect<DamageDecreaseEffect> {
 public:
     DamageDecreaseEffect(int penalty, DamageType damageType) :
-        Effect(EffectType::DamageDecrease),
-        _penalty(penalty),
-        _damageType(damageType) {
+        CopyableEffect(EffectType::DamageDecrease) {
         setSaveFacingInteger(0, penalty);
         setSaveFacingInteger(1, static_cast<int>(damageType));
         setSaveFacingInteger(2, static_cast<int>(RacialType::All));
     }
 
-    bool onApply(Object &object, const EffectInstance &instance) override;
-
-    int penalty() const { return _penalty; }
-    DamageType damageType() const { return _damageType; }
-
-private:
-    int _penalty;
-    DamageType _damageType;
+    EffectApplicationResult onApply(Object &object, EffectInstance &) override;
 };
 
 } // namespace game

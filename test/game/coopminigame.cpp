@@ -46,7 +46,7 @@ net::MiniGameControl control(uint32_t seq, float steer, bool fire = false) {
     return c;
 }
 
-class QuietHost : public IMiniGameHost {
+class QuietHost : public IMinigameHost {
 public:
     std::function<void(const std::string &)> onScript;
     void runScript(const std::string &resRef, uint32_t) override {
@@ -54,13 +54,16 @@ public:
             onScript(resRef);
         }
     }
-    void playMiniGameAnimation(const MiniGameActor &, const std::string &, bool, bool, bool) override {}
-    void onMiniGameActorDied(const MiniGameActor &) override {}
+    void playMinigameAnimation(const MinigameActor &, const std::string &, bool, bool, bool) override {}
+    void onMinigameActorDied(const MinigameActor &) override {}
 };
 
-MiniGameTrack course() {
-    return MiniGameTrack(glm::translate(glm::vec3(95.0f, 0.0f, 0.0f)), glm::vec3(5.0f, 0.0f, 2.0f), glm::quat(1.0f, 0.0f, 0.0f, 0.0f),
-                         {{0.0f, glm::vec3(0.0f)}, {48.0f, glm::vec3(0.0f, 4980.0f, 0.0f)}}, {}, 48.0f);
+MinigameTrack course() {
+    graphics::KeyframeTrack<glm::vec3> positions;
+    positions.add(0.0f, glm::vec3(0.0f));
+    positions.add(48.0f, glm::vec3(0.0f, 4980.0f, 0.0f));
+    return MinigameTrack(glm::translate(glm::vec3(95.0f, 0.0f, 0.0f)), glm::vec3(5.0f, 0.0f, 2.0f), glm::quat(1.0f, 0.0f, 0.0f, 0.0f),
+                         std::move(positions), {}, 48.0f);
 }
 
 MinigameSpec raceSpec() {
@@ -75,18 +78,18 @@ MinigameSpec raceSpec() {
     spec.player.sphereRadius = 3.0f;
     spec.player.accelSecs = 25.0f;
     spec.player.numLoops = 1;
-    spec.player.slots[static_cast<size_t>(MiniGameSlot::OnCreate)] = "oncreate";
+    spec.player.scripts.onCreate = "oncreate";
     return spec;
 }
 
 // A race for the player alone: the creation script gives it speed and a lateral limit, as the
 // K1 swoop scripts do, and nothing else runs.
-struct Race {
+struct SwoopRig {
     QuietHost host;
-    std::unique_ptr<MiniGameSession> session;
+    std::unique_ptr<MinigameSession> session;
 
-    Race() {
-        session = std::make_unique<MiniGameSession>(host);
+    SwoopRig() {
+        session = std::make_unique<MinigameSession>(host);
         host.onScript = [this](const std::string &) {
             session->setPlayerSpeed(60.0f);
             session->setPlayerMaxSpeed(120.0f);
@@ -110,7 +113,7 @@ TEST(CoopMiniGame, nobody_remote_is_listened_to_when_the_host_plays) {
     EXPECT_TRUE(game.running());
     EXPECT_FALSE(game.remoteOwned());
     EXPECT_EQ(CoopMiniGame::Verdict::NotRunning, game.submit(1, control(1, 1.0f), 0));
-    MiniGameInput input;
+    MinigameInput input;
     input.steer = 0.25f;
     game.apply(input, 1);
     EXPECT_FLOAT_EQ(0.25f, input.steer) << "the host's own keys are left alone";
@@ -123,14 +126,67 @@ TEST(CoopMiniGame, the_owner_steers_and_nobody_else_does) {
     EXPECT_EQ("Alice", game.owner());
     EXPECT_EQ(CoopMiniGame::Verdict::NotOwner, game.submit(8, control(1, 1.0f), 10));
     EXPECT_EQ(CoopMiniGame::Verdict::NotOwner, game.submit(0, control(1, 1.0f), 10));
-    MiniGameInput input;
+    MinigameInput input;
     game.apply(input, 10);
     EXPECT_FLOAT_EQ(0.0f, input.steer) << "another player's input never lands";
 
     EXPECT_EQ(CoopMiniGame::Verdict::Accepted, game.submit(7, control(1, -0.5f, true), 10));
     game.apply(input, 10);
     EXPECT_FLOAT_EQ(-0.5f, input.steer);
+    EXPECT_TRUE(input.fire) << "KotOR: the shift key fires (OnFire shifts gear)";
+    EXPECT_FALSE(input.accelerate);
+}
+
+// A guest drives a TSL race too: the shift key is accelerate there (the gear
+// shift, not fire), and the brake key, which the control carries since
+// protocol 19, is the jump.
+TEST(CoopMiniGame, the_owners_brake_reaches_the_host_as_the_jump_key) {
+    CoopMiniGame game;
+    game.begin(net::MiniGameKind::SwoopRace, "510ond", 7, "Alice", true);
+    MinigameInput keys;
+    keys.fire = true;
+    keys.brake = true;
+    auto sent = miniGameControlFrom(keys);
+    EXPECT_TRUE(sent.brake);
+    net::MiniGameControl wire;
+    ASSERT_TRUE(net::decode(net::encode(sent), wire));
+    EXPECT_TRUE(wire.brake);
+    wire.seq = 1;
+    EXPECT_EQ(CoopMiniGame::Verdict::Accepted, game.submit(7, wire, 10));
+    MinigameInput input;
+    game.apply(input, 10, true);
+    EXPECT_TRUE(input.brake);
+    EXPECT_TRUE(input.accelerate);
+    EXPECT_FALSE(input.fire);
+    game.apply(input, 10 + kMiniGameInputHoldTicks + 1, true);
+    EXPECT_FALSE(input.brake) << "a player who stopped sending lets go of brake too";
+}
+
+// The swoop shifts once per press of the shift key. A guest's press that is let go again before the
+// host's next tick (two inputs arriving together) still reaches the simulation, held for one tick.
+TEST(CoopMiniGame, a_press_let_go_between_two_ticks_is_held_for_one) {
+    CoopMiniGame game;
+    game.begin(net::MiniGameKind::SwoopRace, "tat_m17mg", 7, "Alice", true);
+    MinigameInput input;
+    game.submit(7, control(1, 0.0f, false), 10);
+    game.apply(input, 10);
+    EXPECT_FALSE(input.fire);
+    game.submit(7, control(2, 0.0f, true), 11);
+    game.submit(7, control(3, 0.0f, false), 11);
+    game.apply(input, 11);
+    EXPECT_TRUE(input.fire) << "the press made between the ticks";
+    game.apply(input, 12);
+    EXPECT_FALSE(input.fire) << "and let go on the next";
+    // A key held down is one press, however many inputs repeat it.
+    game.submit(7, control(4, 0.0f, true), 13);
+    game.apply(input, 13);
     EXPECT_TRUE(input.fire);
+    game.submit(7, control(5, 0.0f, true), 14);
+    game.apply(input, 14);
+    EXPECT_TRUE(input.fire);
+    game.submit(7, control(6, 0.0f, false), 15);
+    game.apply(input, 15);
+    EXPECT_FALSE(input.fire);
 }
 
 TEST(CoopMiniGame, an_old_or_repeated_input_is_dropped) {
@@ -140,7 +196,7 @@ TEST(CoopMiniGame, an_old_or_repeated_input_is_dropped) {
     EXPECT_EQ(CoopMiniGame::Verdict::Stale, game.submit(7, control(5, -1.0f), 10)) << "the same number again";
     EXPECT_EQ(CoopMiniGame::Verdict::Stale, game.submit(7, control(4, -1.0f), 10)) << "an older one";
     EXPECT_EQ(CoopMiniGame::Verdict::Accepted, game.submit(7, control(6, 0.25f), 11));
-    MiniGameInput input;
+    MinigameInput input;
     game.apply(input, 11);
     EXPECT_FLOAT_EQ(0.25f, input.steer);
 }
@@ -149,7 +205,7 @@ TEST(CoopMiniGame, input_is_held_for_half_a_second_then_lets_go) {
     CoopMiniGame game;
     game.begin(net::MiniGameKind::SwoopRace, "m", 7, "Alice", true);
     game.submit(7, control(1, 1.0f, true), 100);
-    MiniGameInput input;
+    MinigameInput input;
     game.apply(input, 100 + kMiniGameInputHoldTicks);
     EXPECT_FLOAT_EQ(1.0f, input.steer) << "still held at the limit";
     EXPECT_TRUE(input.fire);
@@ -173,7 +229,7 @@ TEST(CoopMiniGame, aim_deltas_add_up_are_limited_and_used_once) {
     c.pitchDelta = 40.0f;
     c.yawDelta = -10.0f;
     game.submit(7, c, 5);
-    MiniGameInput input;
+    MinigameInput input;
     game.apply(input, 5);
     EXPECT_FLOAT_EQ(70.0f, input.pitchDelta);
     EXPECT_FLOAT_EQ(-30.0f, input.yawDelta);
@@ -203,7 +259,7 @@ TEST(CoopMiniGame, handing_over_and_letting_go_move_the_controls) {
     EXPECT_EQ(CoopMiniGame::Verdict::Accepted, game.quit(9));
     EXPECT_FALSE(game.remoteOwned()) << "the host has it again";
     EXPECT_EQ(CoopMiniGame::Verdict::NotRunning, game.quit(9));
-    MiniGameInput input;
+    MinigameInput input;
     input.steer = 0.75f;
     game.apply(input, 5);
     EXPECT_FLOAT_EQ(0.75f, input.steer);
@@ -255,7 +311,7 @@ TEST(CoopMiniGame, a_finished_race_pays_its_driver_and_nothing_else_does) {
 
 TEST(CoopMiniGame, a_run_is_a_function_of_the_owners_inputs) {
     auto drive = [](const std::vector<std::pair<uint64_t, float>> &steering) {
-        Race race;
+        SwoopRig race;
         CoopMiniGame game;
         game.begin(net::MiniGameKind::SwoopRace, "tar_m03mg", 7, "Alice", true);
         uint32_t seq = 0;
@@ -266,7 +322,7 @@ TEST(CoopMiniGame, a_run_is_a_function_of_the_owners_inputs) {
                     game.submit(7, control(++seq, steer, true), tick);
                 }
             }
-            MiniGameInput input;
+            MinigameInput input;
             game.apply(input, tick);
             race.session->update(kTick, input);
             trace.push_back(race.session->player()->position);
@@ -286,8 +342,8 @@ TEST(CoopMiniGame, a_run_is_a_function_of_the_owners_inputs) {
 }
 
 TEST(CoopMiniGame, the_state_sent_to_clients_describes_the_simulation) {
-    Race race;
-    MiniGameInput input;
+    SwoopRig race;
+    MinigameInput input;
     for (int i = 0; i < 45; ++i) {
         race.session->update(kTick, input);
     }
@@ -449,8 +505,8 @@ TEST(CoopMiniGameReplay, blending_takes_the_turret_yaw_the_short_way_and_leaves_
 
 TEST(CoopMiniGameReplay, a_session_placed_from_the_state_draws_the_bike_where_the_host_has_it) {
     // The host's race, run a while with steering.
-    Race host;
-    MiniGameInput input;
+    SwoopRig host;
+    MinigameInput input;
     input.steer = 1.0f;
     for (int i = 0; i < 40; ++i) {
         host.session->update(kTick, input);
@@ -463,7 +519,7 @@ TEST(CoopMiniGameReplay, a_session_placed_from_the_state_draws_the_bike_where_th
 
     // The client's copy of the same module, never simulated: placed from the state.
     QuietHost quiet;
-    MiniGameSession client(quiet);
+    MinigameSession client(quiet);
     client.load(raceSpec(), course(), {}, {});
     auto died = applyMiniGameState(client, wire);
     EXPECT_TRUE(died.empty());
@@ -485,8 +541,37 @@ TEST(CoopMiniGameReplay, a_session_placed_from_the_state_draws_the_bike_where_th
     EXPECT_TRUE(applyMiniGameState(client, wire).empty()) << "a death is reported once";
 }
 
+// The host's bike in mid-jump (TSL): the state carries its height, and the
+// guest's copy draws the bike at the same height.
+TEST(CoopMiniGameReplay, a_jump_on_the_host_is_drawn_at_its_height_on_the_guest) {
+    SwoopRig host;
+    host.session->setTunnelPos(glm::vec3(20.0f, 0.0f, 6.0f));
+    host.session->setTunnelNeg(glm::vec3(-20.0f, 0.0f, 0.0f));
+    float ground = host.session->offset().z;
+    host.session->setJumpSpeed(30.0f);
+    for (int i = 0; i < 5; ++i) {
+        host.session->update(kTick, MinigameInput());
+    }
+    ASSERT_GT(host.session->offset().z, ground + 3.0f);
+    auto state = captureMiniGameState(*host.session, "510ond", "Alice", nullptr);
+    net::MiniGameState wire;
+    ASSERT_TRUE(net::decode(net::encode(state), wire));
+
+    QuietHost quiet;
+    MinigameSession client(quiet);
+    client.load(raceSpec(), course(), {}, {});
+    applyMiniGameState(client, wire);
+    EXPECT_NEAR(host.session->offset().z, client.offset().z, 1e-3f);
+    const auto &h = *host.session->player();
+    const auto &c = *client.player();
+    glm::vec3 hostDrawn(h.hook * glm::vec4(host.session->offset(), 1.0f));
+    glm::vec3 clientDrawn(c.hook * glm::vec4(client.offset(), 1.0f));
+    EXPECT_NEAR(hostDrawn.z, clientDrawn.z, 1e-2f);
+    EXPECT_GT(clientDrawn.z, h.hook[3].z + 3.0f) << "drawn in the air, not on the track";
+}
+
 TEST(CoopMiniGameReplay, the_owners_input_becomes_a_control_message_and_the_end_a_line_of_text) {
-    MiniGameInput input;
+    MinigameInput input;
     input.steer = 3.0f;
     input.fire = true;
     input.yawRate = -1.0f;

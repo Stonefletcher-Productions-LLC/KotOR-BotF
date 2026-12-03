@@ -22,93 +22,102 @@
 #include "reone/game/di/services.h"
 #include "reone/game/game.h"
 #include "reone/game/object/area.h"
+#include "reone/game/object/creature.h"
 #include "reone/game/object/door.h"
 #include "reone/game/object/module.h"
-#include "reone/scene/node/model.h"
-#include "reone/graphics/types.h"
+#include "reone/game/object/placeable.h"
 #include "reone/scene/collision.h"
 #include "reone/scene/di/services.h"
 #include "reone/scene/graphs.h"
 #include "reone/scene/node/camera.h"
+#include "reone/scene/node/model.h"
 #include "reone/system/logutil.h"
 
-using namespace reone::graphics;
 using namespace reone::scene;
 
 namespace reone {
 
 namespace game {
 
-static constexpr float kMinDialogCameraDistance = 0.0001f;
+// The view angle of a conversation shot, in degrees.
+static constexpr float kShotViewAngle = 55.0f;
+static constexpr int kPlacedAngle = 6;
+static constexpr int kFirstSide = 1;
+static constexpr int kSecondSide = 2;
+// A shot's points stand this far above where an object stands, below its head height.
+static constexpr float kPointLift = 0.1f;
+// The head height of an object that is no creature.
+static constexpr float kObjectHeadHeight = 1.5f;
+// A pull-back closer to nothing than this is none.
+static constexpr float kNoPullBack = 0.001f;
+// A shot of an object with itself frames it against a point this far off.
+static constexpr glm::vec3 kSamePointOffset {1.5f, 1.5f, 0.1f};
+// The face shot: its turn off the line between the pair, in degrees, how far
+// the point looked at lies from the speaker toward the listener and below
+// the speaker's point, how far back the camera stands, and how much a pull-
+// back lowers the point looked at and raises the camera per metre.
+static constexpr float kFaceTurn = 30.0f;
+static constexpr float kFaceLead = 0.2f;
+static constexpr float kFaceDrop = 0.04f;
+static constexpr float kFaceDistance = 0.5f;
+static constexpr float kPullBackLift = 0.2f;
+// The shoulder shot stands this much further back along its line.
+static constexpr float kShoulderStepBack = 0.15f;
+// A camera pulled in stands this far before what hides the pair.
+static constexpr float kPullInMargin = 0.1f;
+// A vector shorter than this has no direction of its own.
+static constexpr float kMinDirectionLength = 1e-9f;
+static const std::string kCameraHookNode("camerahook");
 
-enum class DialogCameraWarning {
-    CannotResolveEndpoints,
-    InvalidResolvedEndpoints,
-    InvalidDirection,
-    InvalidTransformEndpoints,
-    InvalidTransform,
-    Count
+// How a shot frames a pair, per metre between them where noted: how far
+// from the listener toward the speaker the point looked at lies, how far back
+// along the turned line the camera stands, the turn in degrees, and the lifts
+// per metre of the speaker's and listener's points, of the point looked at
+// and of the camera.
+struct Framing {
+    float focus {1.0f};
+    float distance {0.5f};
+    float turn {30.0f};
+    float speakerLift {0.0f};
+    float listenerLift {0.0f};
+    float targetLift {0.0f};
+    float eyeLift {0.0f};
 };
 
-static bool isFinite(const glm::vec3 &position) {
-    return std::isfinite(position.x) &&
-           std::isfinite(position.y) &&
-           std::isfinite(position.z);
-}
-
-static bool isFinite(const glm::mat4 &transform) {
-    for (int col = 0; col < 4; ++col) {
-        for (int row = 0; row < 4; ++row) {
-            if (!std::isfinite(transform[col][row])) {
-                return false;
-            }
-        }
-    }
-    return true;
-}
-
-static glm::vec3 fallbackDirection() {
-    return glm::vec3(1.0f, 0.0f, 0.0f);
-}
-
-static void warnOnce(DialogCameraWarning warning, const char *message) {
-    static bool warned[static_cast<int>(DialogCameraWarning::Count)] {};
-    int index = static_cast<int>(warning);
-    if (!warned[index]) {
-        warned[index] = true;
-        warn(message);
+static Framing framingOf(int angle) {
+    switch (angle) {
+    case DialogCamera::kShoulderAngle:
+        return {0.3f, 0.8f, 30.0f, -0.1f, -0.05f, 0.0f, 0.0f};
+    case DialogCamera::kWideAngle:
+        return {0.5f, 1.5f, 90.0f, 0.0f, 0.0f, -0.2f, 0.3f};
+    default:
+        return {};
     }
 }
 
-static bool resolveEndpoints(glm::vec3 &listenerPosition, glm::vec3 &speakerPosition) {
-    bool listenerFinite = isFinite(listenerPosition);
-    bool speakerFinite = isFinite(speakerPosition);
+// The direction of v; a vector without one points along x.
+static glm::vec3 unit(const glm::vec3 &v) {
+    const float length = glm::length(v);
+    return length < kMinDirectionLength ? glm::vec3(1.0f, 0.0f, 0.0f) : v / length;
+}
 
-    if (!listenerFinite && !speakerFinite) {
-        warnOnce(DialogCameraWarning::CannotResolveEndpoints, "DialogCamera: cannot resolve camera endpoints");
-        return false;
-    }
+// v turned by degrees about the vertical, counterclockwise seen from above.
+static glm::vec3 turned(const glm::vec3 &v, float degrees) {
+    const float radians = glm::radians(degrees);
+    const float cosine = std::cos(radians);
+    const float sine = std::sin(radians);
+    return {v.x * cosine - v.y * sine, v.x * sine + v.y * cosine, v.z};
+}
 
-    glm::vec3 fallbackDir(fallbackDirection());
-    if (listenerFinite && !speakerFinite) {
-        speakerPosition = listenerPosition + fallbackDir;
-        return true;
-    }
-    if (!listenerFinite && speakerFinite) {
-        listenerPosition = speakerPosition - fallbackDir;
-        return true;
-    }
+static std::shared_ptr<ModelSceneNode> modelOf(const Object &object) {
+    auto node = object.sceneNode();
+    return node && node->type() == SceneNodeType::Model ? std::static_pointer_cast<ModelSceneNode>(node) : nullptr;
+}
 
-    glm::vec3 listenerToSpeaker(speakerPosition - listenerPosition);
-    float distance = glm::length(listenerToSpeaker);
-    if (!std::isfinite(distance) || distance < kMinDialogCameraDistance) {
-        // Some dialog/computer paths supply coincident endpoints; keep the
-        // center stable while giving the camera a real direction.
-        glm::vec3 center(listenerPosition);
-        listenerPosition = center - 0.5f * fallbackDir;
-        speakerPosition = center + 0.5f * fallbackDir;
-    }
-    return true;
+// Where the object's model stands, which a shot frames from.
+static glm::vec3 bodyPosition(const Object &object) {
+    auto model = modelOf(object);
+    return model ? glm::vec3(model->absoluteTransform()[3]) : object.position();
 }
 
 void DialogCamera::load() {
@@ -118,117 +127,283 @@ void DialogCamera::load() {
 }
 
 float DialogCamera::projectionFovy() const {
-    return glm::radians(_style.viewAngle);
+    return glm::radians(kShotViewAngle);
 }
 
-void DialogCamera::setEndpoints(glm::vec3 speaker, glm::vec3 listener) {
-    if (_speakerPosition != speaker || _listenerPosition != listener) {
-        _speakerPosition = speaker;
-        _listenerPosition = listener;
-        updateSceneNode();
+void DialogCamera::startConversation(bool modelPoints) {
+    _modelPoints = modelPoints;
+    _linesOfAction = {};
+    _speaker.reset();
+    _listener.reset();
+    _obstructed = false;
+    _angle = 0;
+    _placedPosition = glm::vec3(0.0f);
+}
+
+void DialogCamera::setShot(const std::shared_ptr<Object> &speaker, const std::shared_ptr<Object> &listener, const Shot &shot) {
+    if (_angle == kWideAngle && shot.angle == kWideAngle) {
+        return;
     }
-}
-
-void DialogCamera::setShot(const Shot &shot) {
+    _obstructed = false;
+    // Each shot takes back the field of view a script or an effect set.
+    setViewAngle(kShotViewAngle);
+    // Only a creature, placeable or door with a model is framed.
+    auto framed = [](const std::shared_ptr<Object> &object) {
+        return object && (isa<Creature>(*object) || isa<Placeable>(*object) || isa<Door>(*object)) && modelOf(*object);
+    };
+    if (!framed(speaker) || !framed(listener)) {
+        return;
+    }
+    auto headHeight = [](const Object &object) {
+        auto *creature = dyn_cast<Creature>(&object);
+        return creature ? creature->cameraHookHeight() : kObjectHeadHeight;
+    };
+    _speakerHeight = headHeight(*speaker);
+    _listenerHeight = headHeight(*listener);
+    _speaker = speaker;
+    _listener = listener;
     _shot = shot;
-    updateSceneNode();
+    if (std::abs(_shot.pullBack) < kNoPullBack) {
+        _shot.pullBack = 0.0f;
+    }
+    const int side = addLineOfAction(*speaker, *listener);
+    const glm::vec3 lift {0.0f, 0.0f, kPointLift};
+    glm::vec3 speakerPoint;
+    glm::vec3 listenerPoint;
+    View view;
+    if (_modelPoints) {
+        speakerPoint = bodyPosition(*speaker) + lift;
+        listenerPoint = bodyPosition(*listener) + lift;
+        view = frame(shot.angle, side, bodyPosition(*speaker), bodyPosition(*listener), glm::vec3(0.0f));
+    } else {
+        speakerPoint = framedPoint(*speaker, _speakerHeight);
+        listenerPoint = framedPoint(*listener, _listenerHeight);
+        view = frame(shot.angle, side, speakerPoint, listenerPoint, glm::vec3(0.0f));
+    }
+    // A wide shot must see the point between the pair, and each of them with
+    // camera hooks; any other shot the speaker.
+    int hits = 0;
+    if (shot.angle == kWideAngle) {
+        hits = blocked(pairMidpoint(*speaker, *listener), view.eye);
+        if (!_modelPoints) {
+            hits += blocked(speakerPoint, view.eye) + blocked(listenerPoint, view.eye);
+        }
+    } else {
+        hits = blocked(speakerPoint, view.eye);
+    }
+    if (hits > 0) {
+        _obstructed = true;
+    }
+    _angle = shot.angle;
+    followShot();
 }
 
-// A vector turned about the vertical axis, counter-clockwise for positive
-// degrees. Side 1 turns one way and side 2 the other.
-static glm::vec3 turned(const glm::vec3 &v, float degrees) {
-    float r = glm::radians(degrees);
-    float c = std::cos(r);
-    float s = std::sin(r);
-    return glm::vec3(c * v.x - s * v.y, s * v.x + c * v.y, v.z);
+// The dialog camera takes the placed pose at position, unturned: looking
+// straight down.
+void DialogCamera::takePlacedShot(const glm::vec3 &position) {
+    _obstructed = false;
+    _angle = kPlacedAngle;
+    _placedPosition = position;
+    _sceneNode->setLocalTransform(glm::translate(glm::mat4(1.0f), position));
 }
 
-static glm::vec3 normalizedOr(const glm::vec3 &v, const glm::vec3 &fallback) {
-    float length = glm::length(v);
-    return (std::isfinite(length) && length > kMinDialogCameraDistance) ? v / length : fallback;
+void DialogCamera::followShot() {
+    if (_angle == kPlacedAngle) {
+        return;
+    }
+    auto speaker = _speaker.resolve();
+    auto listener = _listener.resolve();
+    if (!speaker || !listener) {
+        return;
+    }
+    const int side = lineOfActionSide(*speaker, *listener);
+    if (side == 0) {
+        return;
+    }
+    if (_modelPoints) {
+        applyView(frame(_angle, side, bodyPosition(*speaker), bodyPosition(*listener), _placedPosition));
+    } else {
+        applyView(frame(_angle, side, framedPoint(*speaker, _speakerHeight), framedPoint(*listener, _listenerHeight), _placedPosition));
+    }
 }
 
-DialogCamera::Framing DialogCamera::frame(const Shot &shot, glm::vec3 speaker, glm::vec3 listener, glm::vec3 holdEye) {
-    Framing framing;
-    bool closeUp = shot.angle == Angle::CloseUp || shot.closeUpFallback;
-    // Coincident anchors: the listener is taken off to one side and the
-    // close-up frames the speaker alone.
-    if (glm::distance(speaker, listener) < kMinDialogCameraDistance) {
-        listener = speaker + glm::vec3(1.5f, 1.5f, 0.1f);
-        closeUp = true;
+int DialogCamera::addLineOfAction(const Object &speaker, const Object &listener) {
+    size_t slot = 0;
+    for (; slot < _linesOfAction.size() && _linesOfAction[slot].side != 0; ++slot) {
+        const auto &line = _linesOfAction[slot];
+        const bool same = line.first == speaker.id() && line.second == listener.id();
+        const bool swapped = line.first == listener.id() && line.second == speaker.id();
+        if (same || swapped) {
+            return _modelPoints ? line.side : lineOfActionSide(speaker, listener);
+        }
     }
-    float sign = shot.side == 2 ? -1.0f : 1.0f;
-
-    if (shot.angle == Angle::Hold && !shot.closeUpFallback) {
-        framing.eye = holdEye;
-        framing.target = speaker + glm::vec3(0.0f, 0.0f, shot.targetHeightOffset);
-        return framing;
-    }
-
-    if (closeUp) {
-        float range = shot.closeUpFallback ? 0.0f : shot.closeUpRange;
-        glm::vec3 level(listener.x, listener.y, speaker.z);
-        glm::vec3 toSpeaker(speaker - level);
-        glm::vec3 across(normalizedOr(toSpeaker, fallbackDirection()));
-        glm::vec3 target(speaker - 0.2f * across);
-        target.z += -0.04f + shot.targetHeightOffset - 0.2f * range;
-        glm::vec3 view(normalizedOr(turned(toSpeaker, sign * 30.0f), fallbackDirection()));
-        framing.target = target;
-        framing.eye = target - (range + 0.5f) * view;
-        framing.eye.z += shot.cameraHeightOffset + 0.2f * range;
-        return framing;
-    }
-
-    // Over the shoulder and wide: distances scale with the separation.
-    bool wide = shot.angle == Angle::Wide;
-    float separation = glm::distance(listener, speaker);
-    float along = wide ? 0.5f : 0.3f;
-    float yaw = wide ? 90.0f : 30.0f;
-    float back = wide ? 1.5f : 0.8f;
-    glm::vec3 a(speaker);
-    glm::vec3 b(listener);
-    if (!wide) {
-        a.z += -0.1f * separation;
-        b.z += -0.05f * separation;
-    }
-    glm::vec3 target(b + along * (a - b));
-    target.z += (wide ? -0.2f * separation : 0.0f) + shot.targetHeightOffset;
-    glm::vec3 view(turned(a - b, sign * yaw));
-    glm::vec3 eye(target - back * view);
-    if (!wide) {
-        eye -= 0.15f * normalizedOr(view, fallbackDirection());
-    }
-    eye.z += (wide ? 0.3f * separation : 0.0f) + shot.cameraHeightOffset;
-    framing.eye = eye;
-    framing.target = target;
-    return framing;
+    const int side = unobstructedSide(speaker, listener);
+    _linesOfAction[slot == _linesOfAction.size() ? 0 : slot] = {speaker.id(), listener.id(), side};
+    return side;
 }
 
-bool DialogCamera::blocked(glm::vec3 from, glm::vec3 to) const {
-    if (!isFinite(from) || !isFinite(to) || glm::distance(from, to) < kMinDialogCameraDistance) {
-        return false;
+int DialogCamera::lineOfActionSide(const Object &speaker, const Object &listener) const {
+    for (const auto &line : _linesOfAction) {
+        if (line.side == 0) {
+            break;
+        }
+        if (line.first == speaker.id() && line.second == listener.id()) {
+            return line.side;
+        }
+        if (line.first == listener.id() && line.second == speaker.id()) {
+            return line.side == kSecondSide ? kFirstSide : kSecondSide;
+        }
     }
+    return 0;
+}
+
+// Each side is tried with a wide shot and with a shoulder shot over each of
+// the pair, counting the lines the scene blocks.
+int DialogCamera::unobstructedSide(const Object &speaker, const Object &listener) {
+    glm::vec3 speakerPoint;
+    glm::vec3 listenerPoint;
+    if (_modelPoints) {
+        const glm::vec3 lift {0.0f, 0.0f, kPointLift};
+        speakerPoint = bodyPosition(speaker) + lift;
+        listenerPoint = bodyPosition(listener) + lift;
+    } else {
+        speakerPoint = framedPoint(speaker, _speakerHeight);
+        listenerPoint = framedPoint(listener, _listenerHeight);
+    }
+    const glm::vec3 midpoint = pairMidpoint(speaker, listener);
+    const glm::vec3 origin {0.0f};
+    auto hits = [&](int side, int otherSide) {
+        const glm::vec3 wide = frame(kWideAngle, side, speakerPoint, listenerPoint, origin).eye;
+        int count = blocked(midpoint, wide);
+        if (!_modelPoints) {
+            count += blocked(speakerPoint, wide) + blocked(listenerPoint, wide);
+        }
+        count += blocked(speakerPoint, frame(kShoulderAngle, side, speakerPoint, listenerPoint, origin).eye);
+        count += blocked(listenerPoint, frame(kShoulderAngle, otherSide, listenerPoint, speakerPoint, origin).eye);
+        return count;
+    };
+    const int second = hits(kSecondSide, kFirstSide);
+    const int first = hits(kFirstSide, kSecondSide);
+    return second <= first ? kSecondSide : kFirstSide;
+}
+
+// With model points the head heights lift the points here, and a shot that
+// something hides pulls the camera in front of it. With camera hooks, such a
+// shot frames the speaker's face, not pulled back.
+DialogCamera::View DialogCamera::frame(int angle, int side, glm::vec3 a, glm::vec3 b, const glm::vec3 &from) {
+    if (a == b) {
+        b = a + kSamePointOffset;
+        _obstructed = true;
+    }
+    const Framing framing = framingOf(angle);
+    const float turn = side == kSecondSide ? -framing.turn : framing.turn;
+    const float faceTurn = side == kSecondSide ? -kFaceTurn : kFaceTurn;
+    View view;
+    glm::vec3 line {0.0f};
+    const bool face = angle == kFaceAngle || (!_modelPoints && _obstructed);
+    if (face) {
+        float pullBack = 0.0f;
+        if (_modelPoints) {
+            a.z += _speakerHeight;
+            b.z += _speakerHeight;
+        } else {
+            b.z = a.z;
+            pullBack = _obstructed ? 0.0f : _shot.pullBack;
+        }
+        view.target = a - kFaceLead * unit(a - b);
+        view.target.z += _shot.targetHeight - kFaceDrop - kPullBackLift * pullBack;
+        line = unit(turned(a - b, faceTurn));
+        view.eye = view.target - (kFaceDistance + pullBack) * line;
+        view.eye.z += _shot.cameraHeight + kPullBackLift * pullBack;
+    } else {
+        const float distance = glm::length(b - a);
+        a.z += framing.speakerLift * distance;
+        b.z += framing.listenerLift * distance;
+        if (_modelPoints) {
+            a.z += _speakerHeight;
+            b.z += _listenerHeight;
+        }
+        view.target = b + framing.focus * (a - b);
+        view.target.z += framing.targetLift * distance + _shot.targetHeight;
+        line = turned(a - b, turn);
+        if (angle == kShoulderAngle) {
+            view.eye = view.target - (framing.distance * line + kShoulderStepBack * unit(line));
+        } else if (angle == kWideAngle) {
+            view.eye = view.target - framing.distance * line;
+        } else {
+            view.eye = from;
+        }
+        view.eye.z += framing.eyeLift * distance + _shot.cameraHeight;
+    }
+    if (_modelPoints && _obstructed) {
+        if (auto hit = blockedAt(view.target, view.eye)) {
+            view.eye = *hit - kPullInMargin * unit(*hit - view.target);
+        }
+    }
+    // The camera faces along the turned line, tilted toward the point looked at.
+    const glm::vec3 direction = unit(line);
+    view.heading = direction.x == 0.0f && direction.y == 0.0f ? glm::vec3(0.0f, 1.0f, 0.0f) : glm::normalize(glm::vec3(direction.x, direction.y, 0.0f));
+    return view;
+}
+
+glm::vec3 DialogCamera::framedPoint(const Object &object, float height) const {
+    if (auto model = modelOf(object)) {
+        if (auto hook = model->getNodeByName(kCameraHookNode)) {
+            return glm::vec3(hook->absoluteTransform()[3]);
+        }
+    }
+    return bodyPosition(object) + glm::vec3(0.0f, 0.0f, kPointLift + height);
+}
+
+glm::vec3 DialogCamera::pairMidpoint(const Object &speaker, const Object &listener) const {
+    const glm::vec3 lift {0.0f, 0.0f, kPointLift};
+    glm::vec3 midpoint {0.5f * (bodyPosition(speaker) + bodyPosition(listener)) + lift};
+    midpoint.z += 0.5f * (_speakerHeight - _listenerHeight) + _speakerHeight;
+    return midpoint;
+}
+
+int DialogCamera::blocked(const glm::vec3 &from, const glm::vec3 &to) const {
+    return blockedAt(from, to) ? 1 : 0;
+}
+
+// The rooms and the models of everyone and everything but the pair hide them;
+// of the pair, the models attached to them do, except their heads.
+std::optional<glm::vec3> DialogCamera::blockedAt(const glm::vec3 &from, const glm::vec3 &to) const {
+    static const std::string kHeadHook(Creature::kHeadHookNode);
     Collision collision;
     auto &scene = _services.scene.graphs.get(_sceneName);
-    if (scene.testLineOfSight(from, to, collision)) {
-        return true;
+    // A closed door or a placeable hides the pair too (ours, af1710c07); the
+    // nearer of it and the scene's own hit is where the line is blocked.
+    const auto objectHit = blockingObjectAt(from, to);
+    auto speaker = _speaker.resolve();
+    auto listener = _listener.resolve();
+    if (!scene.testSceneHit(from, to, {speaker.get(), listener.get()}, kHeadHook, collision)) {
+        return objectHit;
     }
-    if (const Object *object = blockingObject(from, to)) {
-        if (_game.cutsceneAuditEnabled()) {
-            info(str(boost::format("Cutscene audit: dialog camera avoids %s") % object->tag()));
-        }
-        return true;
+    if (objectHit && glm::distance(from, *objectHit) < glm::distance(from, collision.intersection)) {
+        return objectHit;
     }
-    return false;
+    return collision.intersection;
 }
 
-const Object *DialogCamera::blockingObject(glm::vec3 from, glm::vec3 to) const {
+// The walkmesh alone misses door leaves and set pieces: the first closed
+// door or placeable, apart from the pair, whose model box the line enters.
+std::optional<glm::vec3> DialogCamera::blockingObjectAt(const glm::vec3 &from, const glm::vec3 &to) const {
     auto module = _game.module();
     if (!module || !module->area()) {
-        return nullptr;
+        return std::nullopt;
     }
+    const glm::vec3 delta {to - from};
+    const float length = glm::length(delta);
+    if (!(length > 1e-3f)) {
+        return std::nullopt;
+    }
+    auto speaker = _speaker.resolve();
+    auto listener = _listener.resolve();
+    const Object *nearest = nullptr;
+    float nearestDistance = length;
     for (const auto &object : module->area()->objects()) {
-        if (!object || !object->isRuntimeLive()) {
+        if (!object || !object->isRuntimeLive() || object == speaker || object == listener) {
             continue;
         }
         if (object->type() == ObjectType::Door) {
@@ -240,95 +415,49 @@ const Object *DialogCamera::blockingObject(glm::vec3 from, glm::vec3 to) const {
             continue;
         }
         auto node = object->sceneNode();
-        if (!node || node->type() != scene::SceneNodeType::Model || !node->isEnabled()) {
+        if (!node || node->type() != SceneNodeType::Model || !node->isEnabled()) {
             continue;
         }
-        if (lineEntersBox(from, to, node->aabb() * node->absoluteTransform())) {
-            return object.get();
+        float distance = 0.0f;
+        if (lineEntersBoxAt(from, to, node->aabb() * node->absoluteTransform(), distance) && distance < nearestDistance) {
+            nearest = object.get();
+            nearestDistance = distance;
         }
     }
-    return nullptr;
+    if (!nearest) {
+        return std::nullopt;
+    }
+    if (_game.cutsceneAuditEnabled()) {
+        info(str(boost::format("Cutscene audit: dialog camera avoids %s") % nearest->tag()));
+    }
+    return from + (nearestDistance / length) * delta;
 }
 
-bool DialogCamera::lineEntersBox(const glm::vec3 &from, const glm::vec3 &to, const graphics::AABB &box) {
+bool DialogCamera::lineEntersBoxAt(const glm::vec3 &from, const glm::vec3 &to, const graphics::AABB &box, float &distance) {
     if (box.isDegenerate() || box.contains(from)) {
         return false;
     }
-    glm::vec3 delta(to - from);
-    float length = glm::length(delta);
+    const glm::vec3 delta {to - from};
+    const float length = glm::length(delta);
     if (!(length > 1e-3f)) {
         return false;
     }
-    glm::vec3 invDir(1.0f / (delta / length));
-    float distance = 0.0f;
+    const glm::vec3 invDir {1.0f / (delta / length)};
+    distance = 0.0f;
     return box.raycast(from, invDir, length, distance) && distance < length;
 }
 
-int DialogCamera::countBlocked(const Shot &shot, glm::vec3 speaker, glm::vec3 listener, std::initializer_list<glm::vec3> from) const {
-    glm::vec3 eye(frame(shot, speaker, listener, glm::vec3(0.0f)).eye);
-    int count = 0;
-    for (const auto &point : from) {
-        count += blocked(point, eye) ? 1 : 0;
-    }
-    return count;
+bool DialogCamera::lineEntersBox(const glm::vec3 &from, const glm::vec3 &to, const graphics::AABB &box) {
+    float distance = 0.0f;
+    return lineEntersBoxAt(from, to, box, distance);
 }
 
-bool DialogCamera::isBlocked(const Shot &shot, glm::vec3 speaker, glm::vec3 listener) const {
-    if (shot.angle == Angle::Hold) {
-        return false;
-    }
-    if (shot.angle == Angle::Wide) {
-        glm::vec3 middle(0.5f * (speaker + listener));
-        return countBlocked(shot, speaker, listener, {middle, speaker, listener}) > 0;
-    }
-    return countBlocked(shot, speaker, listener, {speaker}) > 0;
-}
-
-int DialogCamera::chooseSide(glm::vec3 a, glm::vec3 b) const {
-    glm::vec3 middle(0.5f * (a + b));
-    auto count = [&](int side) {
-        Shot wide;
-        wide.angle = Angle::Wide;
-        wide.side = side;
-        Shot shoulder;
-        shoulder.angle = Angle::OverShoulder;
-        shoulder.side = side;
-        // The other one speaking mirrors the side, so the camera stays on
-        // the same side of the pair.
-        Shot mirrored(shoulder);
-        mirrored.side = side == 1 ? 2 : 1;
-        return countBlocked(wide, a, b, {middle, a, b}) +
-               countBlocked(shoulder, a, b, {a}) +
-               countBlocked(mirrored, b, a, {b});
-    };
-    int second = count(2);
-    int first = count(1);
-    return first < second ? 1 : 2;
-}
-
-void DialogCamera::updateSceneNode() {
-    static glm::vec3 up(0.0f, 0.0f, 1.0f);
-
-    glm::vec3 listenerPosition(_listenerPosition);
-    glm::vec3 speakerPosition(_speakerPosition);
-    if (!resolveEndpoints(listenerPosition, speakerPosition)) {
-        return;
-    }
-    Framing framing(frame(_shot, speakerPosition, listenerPosition, _framing.eye));
-    if (!isFinite(framing.eye) || !isFinite(framing.target) ||
-        glm::distance(framing.eye, framing.target) < kMinDialogCameraDistance) {
-        warnOnce(DialogCameraWarning::InvalidTransformEndpoints, "DialogCamera: invalid camera transform endpoints");
-        return;
-    }
-    glm::mat4 transform(glm::inverse(glm::lookAt(framing.eye, framing.target, up)));
-    if (!isFinite(transform)) {
-        warnOnce(DialogCameraWarning::InvalidTransform, "DialogCamera: invalid camera transform");
-        return;
-    }
-    _framing = framing;
-    if (_sceneNode) {
-        _sceneNode->setLocalTransform(transform);
-    }
+void DialogCamera::applyView(const View &view) {
+    static const glm::vec3 up {0.0f, 0.0f, 1.0f};
+    const glm::vec3 toTarget = unit(view.target - view.eye);
+    const float pitch = std::atan2(toTarget.z, glm::length(glm::vec2(toTarget)));
+    const glm::vec3 forward = std::cos(pitch) * view.heading + std::sin(pitch) * up;
+    _sceneNode->setLocalTransform(glm::inverse(glm::lookAt(view.eye, view.eye + forward, up)));
 }
 
 } // namespace game

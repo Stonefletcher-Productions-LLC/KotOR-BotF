@@ -75,15 +75,16 @@ std::shared_ptr<IconChain> addIconSelectionChain(
         chain->setHilight(sourceList.border());
         chain->setHilightColor(hilightColor);
     }
-    chain->setTintBorderFill(tslPresentation);
     float layoutScale = gui.scale();
     auto scrollBar = sourceList.scrollBarOrNull();
     if (scrollBar) {
         // Restretch the bar to the grid panel's plain GUI scale, then slim
         // its width to the shared density unit: the grid cells stay at full
         // scale, but a full-width bar reads heavier than every other bar
-        // once lists and prose draw at their reduced scales.
+        // once lists and prose draw at their reduced scales. Its frame and
+        // arrows slim with it, leaving the thumb its room.
         scrollBar->stretch(layoutScale, layoutScale);
+        scrollBar->setPresentationScale(layoutScale * gui.listScale(), layoutScale);
         auto scrollBarExtent = scrollBar->extent();
         scrollBarExtent.width = scalePixels(
             scrollBar->authoredExtent().width, layoutScale * gui.listScale());
@@ -98,10 +99,15 @@ std::shared_ptr<IconChain> addIconSelectionChain(
     int cellSize = scalePixels(kIconCellSize, layoutScale);
     chain->setCellSize(cellSize);
     auto &listExtent = sourceList.extent();
-    auto &protoExtent = sourceList.protoItem().extent();
-    int contentInsetY = protoExtent.top - listExtent.top;
+    // The cells keep to the place the layout gives the prototype, which the
+    // list's own rows no longer take.
+    const auto &authoredList = sourceList.authoredExtent();
+    const auto &authoredProto = sourceList.protoItem().authoredExtent();
+    int protoLeft = static_cast<int>(authoredProto.left * layoutScale) - static_cast<int>(authoredList.left * layoutScale);
+    int protoWidth = static_cast<int>(authoredProto.width * layoutScale);
+    int contentInsetY = static_cast<int>(authoredProto.top * layoutScale) - static_cast<int>(authoredList.top * layoutScale);
     int originY = contentInsetY;
-    int rowStep = protoExtent.height;
+    int rowStep = sourceList.protoItem().extent().height;
     if (!tslPresentation) {
         int contentHeight = listExtent.height - 2 * contentInsetY;
         int remainingHeight = contentHeight - kK1VisibleRows * cellSize;
@@ -122,8 +128,8 @@ std::shared_ptr<IconChain> addIconSelectionChain(
         }
         chain->setRowOffsets(std::move(rowOffsets));
     }
-    int cellOriginX = protoExtent.left - listExtent.left;
-    int cellRangeX = protoExtent.width - cellSize;
+    int cellOriginX = protoLeft;
+    int cellRangeX = protoWidth - cellSize;
     if (!tslPresentation && scrollBar) {
         // K1 authors the proto row beneath the scroll bar. Keep the square
         // cells and their icons intact, but distribute the columns only over
@@ -182,6 +188,81 @@ std::shared_ptr<IconChain> addIconSelectionChain(
     chain->setOnItemDoubleClick(std::move(callbacks.onItemDoubleClick));
     gui.addControlToBack(chain, IGUI::ControlCoordinates::Screen);
     return chain;
+}
+
+std::map<FeatType, glm::ivec2> getFeatIconPositions(
+    const std::vector<FeatDisplayEntry> &entries) {
+
+    std::map<FeatType, int> chainRowCounts;
+    std::vector<FeatType> chainRoots;
+    for (auto &entry : entries) {
+        FeatType chainRoot = entry.chainRoot != FeatType::Invalid ? entry.chainRoot : entry.type;
+        int wrappedRowCount = entry.visualIndex / kIconSelectionColumnCount + 1;
+
+        auto maybeChainRows = chainRowCounts.insert({chainRoot, wrappedRowCount});
+        if (maybeChainRows.second) {
+            chainRoots.push_back(chainRoot);
+        } else {
+            maybeChainRows.first->second = std::max(maybeChainRows.first->second, wrappedRowCount);
+        }
+    }
+
+    std::map<FeatType, int> chainRowBases;
+    int nextRow = 0;
+    for (auto chainRoot : chainRoots) {
+        chainRowBases.insert({chainRoot, nextRow});
+        nextRow += chainRowCounts.at(chainRoot);
+    }
+
+    std::map<FeatType, glm::ivec2> result;
+    for (auto &entry : entries) {
+        FeatType chainRoot = entry.chainRoot != FeatType::Invalid ? entry.chainRoot : entry.type;
+        result.insert({
+            entry.type,
+            {
+                entry.visualIndex % kIconSelectionColumnCount,
+                chainRowBases.at(chainRoot) + entry.visualIndex / kIconSelectionColumnCount
+            }});
+    }
+    return result;
+}
+
+std::map<SpellType, glm::ivec2> getPowerIconPositions(
+    const std::vector<SpellDisplayEntry> &entries) {
+
+    std::map<SpellType, int> nextIndexByRoot;
+    std::vector<SpellType> chainRoots;
+    std::map<SpellType, glm::ivec2> result;
+    for (const auto &entry : entries) {
+        if (!entry.visible) {
+            continue;
+        }
+
+        SpellType root = entry.chainRoot != SpellType::All ? entry.chainRoot : entry.type;
+        auto maybeIndex = nextIndexByRoot.insert({root, 0});
+        if (maybeIndex.second) {
+            chainRoots.push_back(root);
+        }
+        int index = maybeIndex.first->second++;
+        result.emplace(entry.type, glm::ivec2(index % kIconSelectionColumnCount, index / kIconSelectionColumnCount));
+    }
+
+    std::map<SpellType, int> rowBases;
+    int nextRow = 0;
+    for (auto root : chainRoots) {
+        int count = nextIndexByRoot.at(root);
+        rowBases.emplace(root, nextRow);
+        nextRow += (count + kIconSelectionColumnCount - 1) / kIconSelectionColumnCount;
+    }
+
+    for (const auto &entry : entries) {
+        if (!entry.visible) {
+            continue;
+        }
+        SpellType root = entry.chainRoot != SpellType::All ? entry.chainRoot : entry.type;
+        result.at(entry.type).y += rowBases.at(root);
+    }
+    return result;
 }
 
 void styleChargenTitles(

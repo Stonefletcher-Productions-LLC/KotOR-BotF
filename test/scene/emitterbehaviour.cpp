@@ -16,7 +16,7 @@
  */
 
 // Emitter behaviour from the corrected header flags and the animated
-// controllers (spec: design note v_vfx_emitters, sections 6 and 7).
+// controllers (spec: eval/spec/v_vfx_emitters.md, sections 6 and 7).
 
 #include <gtest/gtest.h>
 
@@ -88,7 +88,7 @@ struct Fixture {
     EmitterSceneNode &build() {
         model = std::make_shared<Model>("m", 0, root, animations, "", 1.0f);
         model->init();
-        sceneModel = graph->newModel(*model, ModelUsage::GUI);
+        sceneModel = graph->newModel(model, ModelUsage::GUI);
         graph->addRoot(sceneModel);
         return *static_cast<EmitterSceneNode *>(sceneModel->getNodeByName("emitter"));
     }

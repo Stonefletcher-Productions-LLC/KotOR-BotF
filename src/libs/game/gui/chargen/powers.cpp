@@ -22,13 +22,16 @@
 #include "reone/game/d20/classes.h"
 #include "reone/game/d20/spells.h"
 #include "reone/game/object/creature.h"
-#include "reone/game/party.h"
+#include "reone/game/d20/recommended.h"
 #include "reone/game/game.h"
 #include "reone/game/gui/chargen.h"
+#include "reone/game/object/creature.h"
+#include "reone/game/party.h"
 #include "reone/gui/control/button.h"
 #include "reone/gui/control/iconchain.h"
 #include "reone/gui/control/listbox.h"
 #include "reone/resource/provider/textures.h"
+#include "reone/resource/strings.h"
 
 #include <algorithm>
 #include <cmath>
@@ -40,6 +43,12 @@ using namespace reone::resource;
 namespace reone {
 
 namespace game {
+
+// The message for accepting while powers can still be chosen.
+static constexpr int kK1PowersLeftStrRef = 48210;
+static constexpr int kTSLPowersLeftStrRef = 125861;
+// The message for picking a power a companion is kept from.
+static constexpr int kPowerDeniedToCompanionStrRef = 42470;
 
 static IconChain::State getPowerIconState(SpellAvailability availability) {
     switch (availability) {
@@ -56,46 +65,18 @@ static IconChain::State getPowerIconState(SpellAvailability availability) {
     return IconChain::State::Locked;
 }
 
-static std::map<SpellType, glm::ivec2> getPowerIconPositions(
-    const std::vector<SpellDisplayEntry> &entries) {
-
-    std::map<SpellType, int> nextIndexByRoot;
-    std::vector<SpellType> chainRoots;
-    std::map<SpellType, glm::ivec2> result;
-    for (const auto &entry : entries) {
-        if (!entry.visible) {
-            continue;
-        }
-
-        SpellType root = entry.chainRoot != SpellType::All ? entry.chainRoot : entry.type;
-        auto maybeIndex = nextIndexByRoot.insert({root, 0});
-        if (maybeIndex.second) {
-            chainRoots.push_back(root);
-        }
-        int index = maybeIndex.first->second++;
-        result.emplace(entry.type, glm::ivec2(index % kIconSelectionColumnCount, index / kIconSelectionColumnCount));
-    }
-
-    std::map<SpellType, int> rowBases;
-    int nextRow = 0;
-    for (auto root : chainRoots) {
-        int count = nextIndexByRoot.at(root);
-        rowBases.emplace(root, nextRow);
-        nextRow += (count + kIconSelectionColumnCount - 1) / kIconSelectionColumnCount;
-    }
-
-    for (const auto &entry : entries) {
-        if (!entry.visible) {
-            continue;
-        }
-        SpellType root = entry.chainRoot != SpellType::All ? entry.chainRoot : entry.type;
-        result.at(entry.type).y += rowBases.at(root);
-    }
-    return result;
-}
+/** The controls the panel shows in both titles. */
+static const std::unordered_set<std::string> kPanelControls {
+    "ACCEPT_BTN", "BACK_BTN", "LBL_POWER", "LB_DESC", "LB_POWERS", "MAIN_TITLE_LBL",
+    "RECOMMENDED_BTN", "REMAINING_BOX_LBL", "REMAINING_SELECTIONS_LBL", "SELECTIONS_REMAINING_LBL", "SELECT_BTN", "SUB_TITLE_LBL"};
+/** The controls the panel also shows in KotOR. */
+static const std::unordered_set<std::string> kK1PanelControls {"DESC_LBL"};
+/** The controls the panel also shows in TSL. */
+static const std::unordered_set<std::string> kTSLPanelControls {"LBL_BAR1", "LBL_BAR2"};
 
 void CharGenPowers::onGUILoaded() {
     bindControls();
+    showOnlyNamedControls(kPanelControls, _game.isTSL() ? kTSLPanelControls : kK1PanelControls);
     _defaultPowerNameText = _controls.LBL_POWER->text().text;
 
     styleChargenTitles(isTSL(), *_controls.SELECTIONS_REMAINING_LBL, *_controls.LB_DESC);
@@ -126,7 +107,7 @@ void CharGenPowers::onGUILoaded() {
     });
     _controls.SELECT_BTN->setVisible(true);
     _controls.RECOMMENDED_BTN->setOnClick([this]() {
-        applyRecommended();
+        recommend();
     });
     _controls.ACCEPT_BTN->setOnClick([this]() {
         accept();
@@ -136,35 +117,68 @@ void CharGenPowers::onGUILoaded() {
     });
 }
 
-void CharGenPowers::applyRecommended() {
-    const CreatureAttributes &attributes = _charGen.character().attributes;
-    std::shared_ptr<CreatureClass> clazz(_services.game.classes.get(attributes.getEffectiveClass()));
-    if (!clazz || _powerGain <= 0) {
-        return;
-    }
-    // spells.2da keeps separate orders for dark- and light-side characters.
-    // A new character is neutral and gets the light-side order.
-    auto leader = _charGen.levelUpMember();
-    bool darkSide = _charGen.type() == CharacterGeneration::Type::LevelUp && leader && leader->goodEvil() < 50;
+std::vector<SpellType> CharGenPowers::applyPlan(const std::vector<SpellType> &plan) {
+    std::vector<SpellType> chosen;
     _selectedPowers.clear();
-    for (auto power : pickRecommendedPowers(_services.game.spells, attributes, *clazz, _powerGain, darkSide)) {
+    loadDisplayEntries();
+    auto selectable = [this](SpellType power) {
+        return std::any_of(_displayEntries.begin(), _displayEntries.end(), [this, power](const SpellDisplayEntry &entry) {
+            return entry.type == power && entry.selectable && !entry.chosen && !isRefusedPick(entry);
+        });
+    };
+    auto take = [&](SpellType power) {
+        if (_selectedPowers.size() >= static_cast<size_t>(_powerGain) || !selectable(power)) {
+            return;
+        }
         _selectedPowers.insert(power);
+        chosen.push_back(power);
+        loadDisplayEntries(); // a pick can open the next power of its chain
+    };
+    for (auto power : plan) {
+        take(power);
+    }
+    // Recommended fills what the plan left, in its own order.
+    if (_selectedPowers.size() < static_cast<size_t>(_powerGain)) {
+        const CreatureAttributes &attributes = _charGen.character().attributes;
+        std::shared_ptr<CreatureClass> clazz(_services.game.classes.get(attributes.getEffectiveClass()));
+        auto leader = _charGen.levelUpMember();
+        bool darkSide = _charGen.type() == CharacterGeneration::Type::LevelUp && leader && leader->goodEvil() < 50;
+        if (clazz) {
+            for (auto power : pickRecommendedPowers(_services.game.spells, attributes, *clazz, _powerGain, darkSide,
+                                                    [this](SpellType type) {
+                                                        return _game.hidesK2Row("spells", static_cast<int>(type)) ||
+                                                               ISpells::isPickDenied(type, _playerCharacter);
+                                                    })) {
+                take(power);
+            }
+        }
     }
     loadDisplayEntries();
     refreshControls();
+    return chosen;
 }
 
+// Accepting is refused with a message only while powers remain to be chosen
+// and one can still be chosen; otherwise the chosen powers are learned.
+// (co-op fork: answers whether it went on, for the harness level-up.)
 bool CharGenPowers::accept() {
-    if (_selectedPowers.size() != static_cast<size_t>(_powerGain)) {
+    if (remainingPicks() > 0 && hasChoosablePower()) {
+        _game.showMessagePopup(_services.resource.strings.getText(_game.isTSL() ? kTSLPowersLeftStrRef : kK1PowersLeftStrRef));
         return false;
     }
-    updateCharacter();
-    _charGen.goToNextStep();
-    _charGen.openSteps();
+    learnChosenPowers();
     return true;
 }
 
 void CharGenPowers::reset() {
+    // A new character is the player character. A level-up is the leader's:
+    // only a creature flagged as the player character, also a companion
+    // standing in for it, may pick Affect Mind and Dominate, and only one
+    // levelling as the player character is recommended them.
+    // Ours: in co-op the member levelling up is not always the leader.
+    std::shared_ptr<Creature> leader(_charGen.isLevelUp() ? _charGen.levelUpMember() : nullptr);
+    _isPC = !leader || leader->isPC();
+    _playerCharacter = !leader || leader->levelsAsPlayerCharacter();
     _powerGain = 0;
     _displayEntries.clear();
     _selectedPowers.clear();
@@ -186,6 +200,11 @@ void CharGenPowers::loadDisplayEntries() {
     int targetClassLevel = attributes.getClassLevel(clazz->type()) + 1;
     _powerGain = clazz->getPowerGain(targetClassLevel);
     _displayEntries = _services.game.spells.getLevelUpDisplayEntries(attributes, *clazz, _selectedPowers);
+    // k2_content_in_k1 off: the merge's appended powers are not offered.
+    _displayEntries.erase(std::remove_if(_displayEntries.begin(), _displayEntries.end(), [this](const auto &entry) {
+                              return _game.hidesK2Row("spells", static_cast<int>(entry.type));
+                          }),
+                          _displayEntries.end());
 }
 
 void CharGenPowers::refreshControls() {
@@ -196,7 +215,56 @@ void CharGenPowers::refreshControls() {
 void CharGenPowers::refreshSelectionControls() {
     int remaining = _powerGain - static_cast<int>(_selectedPowers.size());
     _controls.REMAINING_SELECTIONS_LBL->setTextMessage(std::to_string(remaining));
-    _controls.ACCEPT_BTN->setDisabled(remaining != 0);
+}
+
+void CharGenPowers::recommend(bool fillWithUnranked) {
+    _selectedPowers.clear();
+    const CreatureAttributes &attributes = _charGen.character().attributes;
+    std::shared_ptr<CreatureClass> clazz(_services.game.classes.get(attributes.getEffectiveClass()));
+    // A class that casts no spells is recommended no powers.
+    if (clazz && clazz->isSpellCaster()) {
+        // A new character starts balanced. Ours: a level-up takes the side of
+        // the member levelling up (in co-op, not always the leader).
+        Alignment alignment = Alignment::Neutral;
+        if (_charGen.isLevelUp()) {
+            auto member = _charGen.levelUpMember();
+            if (!member) {
+                member = _game.party().getLeader();
+            }
+            if (member) {
+                alignment = member->alignment();
+            }
+        }
+        const bool playerCharacter = _playerCharacter;
+        const auto refused = [playerCharacter](SpellType power) {
+            return ISpells::isPickDenied(power, playerCharacter);
+        };
+        for (auto power : recommendPowers(_services.game.spells, attributes, *clazz, _powerGain, alignment, fillWithUnranked, refused)) {
+            // Ours: K2 rows the K1 build hides are never recommended.
+            if (!_game.hidesK2Row("spells", static_cast<int>(power))) {
+                _selectedPowers.insert(power);
+            }
+        }
+    }
+    loadDisplayEntries();
+    refreshSelectionControls();
+    refreshIconChainSelection();
+}
+
+int CharGenPowers::remainingPicks() const {
+    return _powerGain - static_cast<int>(_selectedPowers.size());
+}
+
+bool CharGenPowers::hasChoosablePower() const {
+    return std::any_of(_displayEntries.begin(), _displayEntries.end(), [this](const SpellDisplayEntry &entry) {
+        return entry.selectable && !isRefusedPick(entry);
+    });
+}
+
+void CharGenPowers::learnChosenPowers() {
+    updateCharacter();
+    _charGen.goToNextStep();
+    _charGen.openSteps();
 }
 
 void CharGenPowers::refreshIconChain() {
@@ -216,7 +284,7 @@ void CharGenPowers::refreshIconChain() {
         item.row = positions.at(entry.type).y;
         item.iconTexture = entry.icon;
         item.selected = entry.chosen;
-        item.state = getPowerIconState(entry.availability);
+        item.state = isRefusedPick(entry) ? IconChain::State::Locked : getPowerIconState(entry.availability);
         if (firstVisible.empty()) {
             firstVisible = item.tag;
         }
@@ -238,7 +306,7 @@ void CharGenPowers::refreshIconChainSelection() {
 
         std::string tag = std::to_string(static_cast<int>(entry.type));
         _controls.ICONCHAIN_POWERS->setItemSelected(tag, entry.chosen);
-        _controls.ICONCHAIN_POWERS->setItemState(tag, getPowerIconState(entry.availability));
+        _controls.ICONCHAIN_POWERS->setItemState(tag, isRefusedPick(entry) ? IconChain::State::Locked : getPowerIconState(entry.availability));
     }
 
     refreshIconChainLinks(getPowerIconPositions(_displayEntries));
@@ -369,6 +437,10 @@ void CharGenPowers::onPowerActivated(const std::string &power) {
     if (maybeDisplayEntry == _displayEntries.end()) {
         return;
     }
+    if (isRefusedPick(*maybeDisplayEntry)) {
+        _game.showMessagePopup(_services.resource.strings.getText(kPowerDeniedToCompanionStrRef));
+        return;
+    }
     if (maybeDisplayEntry->chosen ||
         (maybeDisplayEntry->selectable &&
          _selectedPowers.size() < static_cast<size_t>(_powerGain))) {
@@ -376,9 +448,13 @@ void CharGenPowers::onPowerActivated(const std::string &power) {
     }
 }
 
+bool CharGenPowers::isRefusedPick(const SpellDisplayEntry &entry) const {
+    return entry.selectable && !entry.chosen && ISpells::isPickDenied(entry.type, _isPC);
+}
+
 void CharGenPowers::selectFirstEntryForCapture() {
     for (const auto &entry : _displayEntries) {
-        if (entry.visible && entry.selectable && !entry.chosen) {
+        if (entry.visible && entry.selectable && !entry.chosen && !isRefusedPick(entry)) {
             onPowerActivated(std::to_string(static_cast<int>(entry.type)));
             return;
         }

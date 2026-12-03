@@ -49,6 +49,7 @@ class Label;
 namespace game {
 
 class Creature;
+class IFeats;
 
 enum class CharGenScreen {
     ClassSelection,
@@ -67,6 +68,9 @@ enum class CharGenScreen {
 
 class CharacterGeneration : public GameGUI {
 public:
+    /** The name entry takes typing. */
+    bool wantsTextInput() const override { return _screen == CharGenScreen::Name; }
+
     enum class Type {
         Quick,
         Custom,
@@ -81,15 +85,32 @@ public:
     void update(float dt) override;
     void render() override;
 
+    /**
+     * Starts creating a new character: the panel returns to its creation
+     * state, with no character yet, and opens the class selection with new
+     * characters to choose from.
+     */
+    void startCreation();
     void startQuick();
     void startCustom();
-    /** Level up a party member (the leader when none is given). */
-    void startLevelUp(const std::shared_ptr<Creature> &member = nullptr);
+    /**
+     * Level up a party member (the leader when none is given); a forced
+     * level-up cannot be cancelled.
+     */
+    void startLevelUp(const std::shared_ptr<Creature> &member = nullptr, bool forced = false);
     /** The member the level-up screen is levelling. */
     std::shared_ptr<Creature> levelUpMember() const;
+    /** Whether the level-up under way was forced by a script (ShowLevelUpGUI). */
+    bool isLevelUpForced() const { return _type == Type::LevelUp && _levelUpForced; }
 
     void finish();
     void cancel();
+    /**
+     * Leaves the quick or custom panel for the quick or custom choice: at
+     * once from its first step, otherwise once the player confirms.
+     * \p restart puts the panel back on its first step.
+     */
+    void cancelSteps(int step, std::function<void()> restart);
 
     /**
      * Complete a quick new game as if the player had picked the class slot
@@ -112,7 +133,7 @@ public:
     bool isPrestigeScreenOpen() const { return _screen == CharGenScreen::Prestige; }
 
     /**
-     * The K2 prestige step of a level-up (design note k2_merge): take a
+     * The K2 prestige step of a level-up (eval/spec/k2_merge.md): take a
      * prestige class into the third class slot, so this level and every later
      * one go into it; or keep the Jedi class for this level.
      */
@@ -120,7 +141,13 @@ public:
     void declinePrestigeClass();
     void openPrestige();
 
+    /**
+     * Opens the feats screen for the choice of the level's normal feats, or,
+     * on a level-up that gains no normal feats, of its bonus feats.
+     */
     void openFeats();
+    /** Opens the feats screen for the choice of the level's bonus feats. */
+    void openBonusFeats();
     void openPowers();
     void openPortraitSelection();
     void openQuick();
@@ -131,17 +158,32 @@ public:
 
     void goToNextStep();
 
+    /**
+     * Returns the new character's feats to those its class grants at its
+     * first level, as abandoning its quick or custom creation does.
+     */
+    void resetCreationFeats();
+
+    /**
+     * Returns the level-up character's feats to those it held before the
+     * level-up, taking back the level's granted and chosen feats, as entering
+     * its feats step does.
+     */
+    void resetLevelFeats();
+
     const Character &character() const { return _character; }
+
+    /** @return whether the character is levelling up rather than being created */
+    bool isLevelUp() const { return _type == Type::LevelUp; }
+
+    /** The level-up character's attributes with its coming level. */
+    CreatureAttributes levelledAttributes() const;
 
     void setCharacter(Character character);
     void setCharacterName(std::string name);
 
     const std::string &musicResRef() const {
         return _musicResRef;
-    }
-
-    const std::string &loadScreenResRef() const {
-        return _loadScreenResRef;
     }
 
 private:
@@ -198,14 +240,22 @@ private:
         std::shared_ptr<gui::Label> WIS_LBL;
     };
 
+
     Controls _controls;
 
     std::string _musicResRef;
-    std::string _loadScreenResRef;
 
     CharGenScreen _screen {CharGenScreen::ClassSelection};
+
+    /** Gives the party leader the level-up's character. */
+    void applyLevelUpToLeader();
+
     Type _type {Type::Quick};
+    /** Whether the level-up under way was forced by a script, and cannot be cancelled. */
+    bool _levelUpForced {false};
     Character _character;
+    /** The panel's title as the layout gives it, which creation shows. */
+    std::string _creationTitle;
     RuntimeObjectRef<Creature> _levelUpMember;
 
     // Sub GUI
@@ -282,7 +332,33 @@ private:
 
     void reloadCharacterModel();
     void updateAttributes();
+    /**
+     * Takes back the new character's feats and gives it those its class
+     * grants at its first level; \p newCharacter adds the player-character
+     * feats and War Veteran a new character starts with.
+     *
+     * @return the feats the grant lists as granted
+     */
+    std::vector<FeatType> regrantCreationFeats(bool newCharacter);
+    /**
+     * Shows the level-up panel's title and level labels, or the creation
+     * panel's title without them.
+     */
+    void showLevelUpTitle(bool levelUp);
+    /**
+     * Gives the level-up character the feats its coming level grants.
+     *
+     * @return the feats the grant lists as granted
+     */
+    std::vector<FeatType> addLevelFeats();
+    /** Gives the level-up character the powers its coming level grants. */
+    void addLevelPowers();
     void changeScreen(CharGenScreen screen);
+    /**
+     * Opens the feats screen. The choice of normal feats first grants the
+     * level's feats; with nothing to choose, the screen accepts at once.
+     */
+    void openFeatsScreen(bool bonus);
 
     GameGUI *getSubGUI() const;
     std::shared_ptr<scene::ModelSceneNode> getCharacterModel(scene::ISceneGraph &sceneGraph);
@@ -309,6 +385,18 @@ private:
     /// Force forms due at the member's new Force-class level (K2 merge).
     void grantDueForms(CreatureAttributes &attributes, int goodEvil) const;
 };
+
+/** The race of every new character. */
+constexpr RacialType kNewCharacterRace = RacialType::Human;
+
+/**
+ * Gives a new character, a player character of kNewCharacterRace, the
+ * feats its class grants at its first level; \p newCharacter adds the
+ * player-character feats and War Veteran a new character starts with.
+ *
+ * @return the feats the grant lists as granted
+ */
+std::vector<FeatType> addCreationFeats(CreatureAttributes &attributes, const IFeats &feats, bool newCharacter);
 
 } // namespace game
 

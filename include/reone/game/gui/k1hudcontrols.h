@@ -33,7 +33,7 @@ class Creature;
 class Item;
 
 /**
- * K1 HUD parity (design note k1hud_parity): the controls a K1 layout lacks
+ * K1 HUD parity (eval/spec/k1hud_parity.md): the controls a K1 layout lacks
  * for mechanics the build has, drawn with K1 GUI art only.
  *
  * - The weapon-set swap button, styled as a K1 quick-bar slot.

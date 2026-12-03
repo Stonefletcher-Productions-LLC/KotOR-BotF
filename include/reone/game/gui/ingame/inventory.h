@@ -48,9 +48,14 @@ public:
     }
 
     void setBacking(std::shared_ptr<IInventoryMenuBacking> backing);
+    /** Shows a message by its string reference. */
+    void setOnMessage(std::function<void(int)> callback) { _onMessage = std::move(callback); }
 
     void refreshPortraits();
-    void refreshItems();
+    /** Lists the items again and selects the given row, or the last one when the list is shorter. */
+    void refreshItems(int selectedRow = 0);
+    /** The items the player looked at while the inventory was shown are no longer new. */
+    void markViewedItemsSeen();
 
 private:
     struct Controls {
@@ -58,6 +63,8 @@ private:
         std::shared_ptr<gui::Button> BTN_ARMOR;
         std::shared_ptr<gui::Button> BTN_CHANGE1;
         std::shared_ptr<gui::Button> BTN_CHANGE2;
+        std::shared_ptr<gui::Button> BTN_CHARLEFT;
+        std::shared_ptr<gui::Button> BTN_CHARRIGHT;
         std::shared_ptr<gui::Button> BTN_DATAPADS;
         std::shared_ptr<gui::Button> BTN_EXIT;
         std::shared_ptr<gui::Button> BTN_MISC;
@@ -92,6 +99,9 @@ private:
     InventoryView _view;
     std::shared_ptr<IInventoryMenuBacking> _backing;
     std::function<void()> _onExit;
+    std::function<void(int)> _onMessage;
+    /** The use button's authored text colour, shown while it is available. */
+    glm::vec3 _useItemTextColor {1.0f};
 
     void onGUILoaded() override;
     void configureItemsListBox();
@@ -103,12 +113,18 @@ private:
     void updateFilterControls();
     void updateItemDescription();
     void clearItemDescription();
+    /** Use the selected entry's item, show why it cannot be used, or do nothing, as the entry says. */
+    void activateSelectedItem();
+    /** Colour the use button as available only for an entry that uses its item and is not held back. */
+    void updateUseItemButton();
 
     void bindControls() {
         _controls.BTN_ALL = findControl<gui::Button>("BTN_ALL");
         _controls.BTN_ARMOR = findControl<gui::Button>("BTN_ARMOR");
         _controls.BTN_CHANGE1 = findControl<gui::Button>("BTN_CHANGE1");
         _controls.BTN_CHANGE2 = findControl<gui::Button>("BTN_CHANGE2");
+        _controls.BTN_CHARLEFT = findControl<gui::Button>("BTN_CHARLEFT");
+        _controls.BTN_CHARRIGHT = findControl<gui::Button>("BTN_CHARRIGHT");
         _controls.BTN_DATAPADS = findControl<gui::Button>("BTN_DATAPADS");
         _controls.BTN_EXIT = findControl<gui::Button>("BTN_EXIT");
         _controls.BTN_MISC = findControl<gui::Button>("BTN_MISC");

@@ -54,6 +54,10 @@ stage="$OUT/$name"
 rm -rf "$stage"
 mkdir -p "$stage/bin" "$stage/lib"
 
+# Libraries: export LIB_PATH before invoking shaderpack so clean-shell builds
+# with --lib-path resolve SDL3 and other non-system shared libraries.
+export LD_LIBRARY_PATH="$LIB_PATH${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+
 # The engine. The shader pack is rebuilt from glsl/ each time, as for the Windows package.
 cp "$BIN/engine" "$stage/bin/engine"
 if [ "$WITH_TEXGEN" = 1 ]; then
@@ -61,14 +65,13 @@ if [ "$WITH_TEXGEN" = 1 ]; then
     cp "$BIN/texgen" "$stage/bin/texgen"
 fi
 (cd "$stage" && "$BIN/shaderpack" "$REPO/glsl" "$stage") >/dev/null
-[ -f "$stage/shaderpack.erf" ] || { echo "shaderpack failed" >&2; exit 1; }
+[ -s "$stage/shaderpack.erf" ] || { echo "shaderpack failed" >&2; exit 1; }
 
 # Libraries: everything the engine links except the C library and the system's
 # graphics stack (those must match the machine's driver), which stay out. The
 # C++ runtime stays out too: Mesa and friends on the player's machine need
 # theirs, and an older bundled copy would break them.
 EXCLUDE='^(ld-linux.*|libc|libm|libdl|libpthread|librt|libutil|libresolv|libnsl|libanl|libBrokenLocale|libstdc\+\+|libgcc_s|libGL|libGLX|libGLdispatch|libOpenGL|libEGL|libGLESv2|libgbm|libdrm.*|libvulkan|libX11|libXext|libxcb.*|libwayland.*|libxkbcommon|libasound|libpulse.*|libpipewire.*|libudev|libdbus-1|libsystemd)\.so'
-export LD_LIBRARY_PATH="$LIB_PATH${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 bundle() { # bundle FILE: copies each shared library FILE needs into lib/
     local file=$1 line lib path base
     while IFS= read -r line; do
@@ -109,7 +112,12 @@ fi
 
 # Launch scripts, README, defaults and version.
 cp -r "$FILES"/. "$stage/"
-cp "$REPO/COPYING" "$REPO/CONTRIBUTORS" "$stage/"
+cp "$REPO/COPYING" "$REPO/CONTRIBUTORS" "$REPO/AUTHORS.md" "$stage/"
+mkdir -p "$stage/licenses"
+[ -f "$REPO/extern/libbacktrace/LICENSE" ] && cp "$REPO/extern/libbacktrace/LICENSE" "$stage/licenses/libbacktrace-LICENSE.txt"
+[ -f "$REPO/extern/dearimgui/LICENSE.txt" ] && cp "$REPO/extern/dearimgui/LICENSE.txt" "$stage/licenses/dearimgui-LICENSE.txt"
+[ -f "$REPO/extern/glm/copying.txt" ] && cp "$REPO/extern/glm/copying.txt" "$stage/licenses/glm-copying.txt"
+[ -f "$REPO/extern/bcenc/LICENSE" ] && cp "$REPO/extern/bcenc/LICENSE" "$stage/licenses/bcenc-LICENSE.txt"
 chmod +x "$stage"/*.sh
 {
     echo "# Written by make_linux_package.sh. setup.sh copies coop-server into reone.cfg."

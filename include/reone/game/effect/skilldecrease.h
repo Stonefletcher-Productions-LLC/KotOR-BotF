@@ -23,26 +23,20 @@ namespace reone {
 
 namespace game {
 
-class SkillDecreaseEffect : public Effect {
+/**
+ * Lowers a skill: the skill is integer 0, the amount integer 1 and the racial
+ * type integer 2.
+ */
+class SkillDecreaseEffect : public CopyableEffect<SkillDecreaseEffect> {
 public:
     SkillDecreaseEffect(SkillType skill, int value) :
-        Effect(EffectType::SkillDecrease),
-        _skill(skill),
-        _value(value) {
+        CopyableEffect(EffectType::SkillDecrease) {
         setSaveFacingInteger(0, static_cast<int>(skill));
         setSaveFacingInteger(1, value);
         setSaveFacingInteger(2, static_cast<int>(RacialType::All));
     }
 
-    void applyTo(Object &object) override {
-    }
-
-    SkillType skill() const { return _skill; }
-    int value() const { return _value; }
-
-private:
-    SkillType _skill;
-    int _value;
+    EffectApplicationResult onApply(Object &object, EffectInstance &instance) override;
 };
 
 } // namespace game

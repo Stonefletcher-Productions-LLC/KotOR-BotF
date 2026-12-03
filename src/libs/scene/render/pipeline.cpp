@@ -27,6 +27,7 @@
 #include "reone/graphics/shaderregistry.h"
 #include "reone/graphics/statistic.h"
 #include "reone/graphics/textureregistry.h"
+#include "reone/graphics/textureutil.h"
 #include "reone/graphics/uniforms.h"
 #include "reone/scene/render/pipeline/pbr.h"
 #include "reone/scene/render/pipeline/retro.h"
@@ -627,21 +628,8 @@ void RenderPipelineBase::initSpeedBlurHistory() {
     _speedBlurHistory->init();
 }
 
-void RenderPipelineBase::applyFrameEffects(Framebuffer &output, Texture &outputColor, Framebuffer &scratch) {
-    applySpeedBlur(output, outputColor, scratch);
-    if (_frameEffects.videoEffect && _frameEffects.videoEffect->distortion) {
-        const VideoEffect &effect = *_frameEffects.videoEffect;
-        if (effect.clairvoyance) {
-            drawDistortionOverlay(*effect.distortion, *effect.clairvoyance, output, outputColor, scratch);
-        }
-        if (effect.fury) {
-            drawDistortionOverlay(*effect.distortion, *effect.fury, output, outputColor, scratch);
-        }
-    }
-}
-
-void RenderPipelineBase::applySpeedBlur(Framebuffer &output, Texture &outputColor, Framebuffer &scratch) {
-    if (!_frameEffects.speedBlur) {
+void RenderPipelineBase::applySpeedBlur(const FrameEffects &effects, Framebuffer &output, Texture &outputColor, Framebuffer &scratch) {
+    if (!effects.speedBlur) {
         _previousFrameWasSpeed = false;
         return;
     }
@@ -649,11 +637,10 @@ void RenderPipelineBase::applySpeedBlur(Framebuffer &output, Texture &outputColo
     const glm::ivec4 screenRect {0, 0, _targetSize.x, _targetSize.y};
     // The first blurred frame only fills the history.
     if (_previousFrameWasSpeed) {
-        float ratio = glm::clamp(_frameEffects.speedBlurRatio, 0.0f, 1.0f);
-        _uniforms.setScreenEffect([this, ratio](auto &se) {
+        _uniforms.setScreenEffect([this, &effects](auto &se) {
             se.screenResolution = glm::vec2(_targetSize);
             se.screenResolutionRcp = 1.0f / se.screenResolution;
-            se.frameEffectParams.x = ratio;
+            se.speedBlurRatio = effects.speedBlurRatio;
         });
         _context.useProgram(_shaderRegistry.get(ShaderProgramId::postSpeedBlur));
         _context.bindDrawFramebuffer(scratch, {0});
@@ -674,6 +661,19 @@ void RenderPipelineBase::applySpeedBlur(Framebuffer &output, Texture &outputColo
         FramebufferBlitFlags::color,
         FramebufferBlitFilter::Linear);
     _previousFrameWasSpeed = true;
+}
+
+void RenderPipelineBase::applyDistortionOverlays(const FrameEffects &effects, Framebuffer &output, Texture &outputColor, Framebuffer &scratch) {
+    if (!effects.videoEffect || !effects.videoEffect->distortion) {
+        return;
+    }
+    const VideoEffect &effect = *effects.videoEffect;
+    if (effect.clairvoyance) {
+        drawDistortionOverlay(*effect.distortion, *effect.clairvoyance, output, outputColor, scratch);
+    }
+    if (effect.fury) {
+        drawDistortionOverlay(*effect.distortion, *effect.fury, output, outputColor, scratch);
+    }
 }
 
 // Each overlay first shrinks the frame into the 128x128 history the speed
@@ -704,6 +704,33 @@ void RenderPipelineBase::drawDistortionOverlay(Texture &distortion, Texture &ove
         _context.clearColorDepth();
         _meshRegistry.get(MeshName::quadNDC).draw(_statistic);
     });
+    _context.blitFramebuffer(scratch, output, screenRect, screenRect);
+}
+
+void RenderPipelineBase::applyVideoEffect(const FrameEffects &effects, Framebuffer &output, Texture &outputColor, Framebuffer &scratch) {
+    if (!effects.videoEffect) {
+        return;
+    }
+    const VideoEffect &effect = *effects.videoEffect;
+    _uniforms.setScreenEffect([&effect](auto &se) {
+        se.videoModulationR = effect.modulation.r;
+        se.videoModulationG = effect.modulation.g;
+        se.videoModulationB = effect.modulation.b;
+        se.videoSaturation = effect.saturationAmount;
+        se.videoSaturationEnabled = effect.saturation ? 1.0f : 0.0f;
+        se.videoScanNoiseEnabled = effect.scanNoise ? 1.0f : 0.0f;
+    });
+    _context.useProgram(_shaderRegistry.get(ShaderProgramId::postVideoEffect));
+    _context.bindDrawFramebuffer(scratch, {0});
+    _context.bindTexture(outputColor, TextureUnits::mainTex);
+    if (effect.scanNoise) {
+        _context.bindTexture(*effect.scanNoise, TextureUnits::lightmap);
+    }
+    _context.withViewport(glm::ivec4(0, 0, _targetSize), [this]() {
+        _context.clearColorDepth();
+        _meshRegistry.get(MeshName::quadNDC).draw(_statistic);
+    });
+    const glm::ivec4 screenRect {0, 0, _targetSize.x, _targetSize.y};
     _context.blitFramebuffer(scratch, output, screenRect, screenRect);
 }
 

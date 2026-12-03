@@ -19,22 +19,126 @@
 #include <gtest/gtest.h>
 
 #include "../fixtures/engine.h"
+#include "../fixtures/game.h"
+#include "../fixtures/scene.h"
 
 #include "reone/game/game.h"
 #include "reone/scene/collision.h"
 #include "reone/game/object.h"
 #include "reone/game/object/area.h"
+#include "reone/game/object/creature.h"
+#include "reone/game/object/door.h"
+#include "reone/game/object/placeable.h"
+#include "reone/game/room.h"
+#include "reone/graphics/walkmesh.h"
+#include "reone/scene/collision.h"
+#include "reone/scene/node/walkmesh.h"
 #include "reone/system/exception/validation.h"
 
 using namespace reone;
 using namespace reone::game;
 using namespace testing;
 
+void reone::game::TestGameModule::applyPauseRequest(Game &game) {
+    game.applyPauseRequest();
+}
+
+void reone::game::TestGameModule::setDoorClosedWalkmesh(Door &door, std::shared_ptr<scene::WalkmeshSceneNode> walkmesh) {
+    door._walkmeshClosed = std::move(walkmesh);
+}
+
+bool reone::game::TestGameModule::isSafeLocationPoint(const Area &area, const glm::vec3 &point, const Creature &creature) {
+    return area.isSafeLocationPoint(point, creature);
+}
+
+glm::vec3 reone::game::TestGameModule::placedCreaturePosition(const Area &area, const glm::vec3 &position, const Creature &creature) {
+    return area.placedCreaturePosition(position, creature);
+}
+
 namespace {
 
-TEST(Area, get_object_by_tag_should_partition_by_is_dead) {
-    TestEngine &engine = testEngine();
+constexpr uint32_t kFloorMaterial = 0;
+constexpr uint32_t kWallMaterial = 1;
+
+// An upright wall across the line y = 0, at x, from y = -2 to 2 and from the
+// ground to 3 up.
+void addWall(graphics::Walkmesh &walkmesh, float x) {
+    const auto first = static_cast<uint32_t>(walkmesh.vertices.size());
+    walkmesh.vertices.push_back(glm::vec3(x, -2.0f, 0.0f));
+    walkmesh.vertices.push_back(glm::vec3(x, 2.0f, 0.0f));
+    walkmesh.vertices.push_back(glm::vec3(x, 2.0f, 3.0f));
+    walkmesh.vertices.push_back(glm::vec3(x, -2.0f, 3.0f));
+    walkmesh.faces.push_back({first, first + 1, first + 2});
+    walkmesh.faces.push_back({first, first + 2, first + 3});
+    walkmesh.normals.insert(walkmesh.normals.end(), 2, glm::vec3(-1.0f, 0.0f, 0.0f));
+    walkmesh.materials.insert(walkmesh.materials.end(), 2, kWallMaterial);
+}
+
+// A room with a wall across a walk from the origin along x, and a door with
+// its own wall across it, each at a distance. The walk is settled as one
+// stretch over the room, at ground level.
+struct WallsFixture {
+    TestEngine engine;
+    NiceMock<scene::MockSceneGraph> sceneGraph;
+    Room room {"room", glm::vec3(0.0f), nullptr, nullptr};
+    std::shared_ptr<graphics::Walkmesh> roomWalkmesh {std::make_shared<graphics::Walkmesh>()};
+    std::shared_ptr<graphics::Walkmesh> doorWalkmesh {std::make_shared<graphics::Walkmesh>()};
+    std::shared_ptr<scene::WalkmeshSceneNode> roomNode;
+    std::shared_ptr<scene::WalkmeshSceneNode> doorNode;
+    StubConsole console;
+    std::unique_ptr<Game> game;
+    std::shared_ptr<Area> area;
+    std::shared_ptr<Door> door;
+    std::shared_ptr<Creature> walker;
+
+    WallsFixture(float roomWallAt, float doorWallAt) {
+        engine.init();
+        ON_CALL(engine.sceneModule().graphs(), get(_))
+            .WillByDefault(ReturnRef(sceneGraph));
+        auto &surfaces = dynamic_cast<MockSurfaces &>(engine.services().game.surfaces);
+        ON_CALL(surfaces, getWalkableSurfaces()).WillByDefault(Return(std::set<uint32_t> {kFloorMaterial}));
+        ON_CALL(surfaces, getWalkcheckSurfaces()).WillByDefault(Return(std::set<uint32_t> {kFloorMaterial, kWallMaterial}));
+
+        addWall(*roomWalkmesh, roomWallAt);
+        addWall(*doorWalkmesh, doorWallAt);
+        roomNode = std::make_shared<scene::WalkmeshSceneNode>(
+            roomWalkmesh, sceneGraph, engine.services().graphics, engine.services().audio, engine.services().resource);
+        roomNode->setUser(room);
+        doorNode = std::make_shared<scene::WalkmeshSceneNode>(
+            doorWalkmesh, sceneGraph, engine.services().graphics, engine.services().audio, engine.services().resource);
+        ON_CALL(sceneGraph, walkRooms(_, _, _, _, _, _))
+            .WillByDefault(Invoke([this](const glm::vec3 &, const glm::vec3 &, std::optional<int>, bool,
+                                         std::vector<scene::RoomStretch> &stretches, scene::Collision &) {
+                stretches.push_back(scene::RoomStretch {roomNode, 0.0f, graphics::Walkmesh::HeightBand {0.0f, 0.0f}});
+                return scene::RoomWalkEnd::Dest;
+            }));
+
+        game = std::make_unique<Game>(resource::GameID::KotOR, "", engine.options(), engine.services(), console);
+        area = game->newArea();
+        door = game->newDoor();
+        doorNode->setUser(*door);
+        TestGameModule::setDoorClosedWalkmesh(*door, doorNode);
+        area->add(door);
+        walker = game->newCreature();
+    }
+};
+
+TEST(Area, get_object_by_tag_should_keep_insertion_order) {
+    TestEngine engine;
     engine.init();
+    // Dying reads the effects death keeps and the body's destroy delay.
+    ON_CALL(engine.resourceModule().twoDas(), get("removefxondeath"))
+        .WillByDefault(Return(std::shared_ptr<resource::TwoDA>(resource::TwoDA::Builder()
+                                                                   .columns({"label", "effecttype"})
+                                                                   .row({"EFFECT_DISGUISE", "62"})
+                                                                   .row({"EFFECT_BEAM", "21"})
+                                                                   .build())));
+    ON_CALL(engine.resourceModule().twoDas(), get("appearance"))
+        .WillByDefault(Return(std::shared_ptr<resource::TwoDA>(resource::TwoDA::Builder()
+                                                                   .columns({"destroyobjectdelay"})
+                                                                   .row({""})
+                                                                   .build())));
+    engine.initCombatTables();
     StubConsole console;
     Game game(resource::GameID::KotOR, "", engine.options(), engine.services(), console);
     NiceMock<scene::MockSceneGraph> sceneGraph;
@@ -44,6 +148,8 @@ TEST(Area, get_object_by_tag_should_partition_by_is_dead) {
     std::string tag = "foo";
 
     auto area = game.newArea();
+    // The bodies' destruction is queued on the active module.
+    TestGameModule::setActiveModuleArea(game, area);
 
     auto alive0 = game.newCreature();
     alive0->setTag(tag);
@@ -66,8 +172,8 @@ TEST(Area, get_object_by_tag_should_partition_by_is_dead) {
     dead3->damage(1, nullptr);
 
     EXPECT_EQ(alive0, area->getObjectByTag(tag, 0));
-    EXPECT_EQ(alive2, area->getObjectByTag(tag, 1));
-    EXPECT_EQ(dead1, area->getObjectByTag(tag, 2));
+    EXPECT_EQ(dead1, area->getObjectByTag(tag, 1));
+    EXPECT_EQ(alive2, area->getObjectByTag(tag, 2));
     EXPECT_EQ(dead3, area->getObjectByTag(tag, 3));
 }
 
@@ -79,7 +185,7 @@ TEST(Area, failed_room_attachment_rolls_back_area_ownership) {
     NiceMock<scene::MockSceneGraph> sceneGraph;
     ON_CALL(engine.sceneModule().graphs(), get(_))
         .WillByDefault(ReturnRef(sceneGraph));
-    EXPECT_CALL(sceneGraph, testElevation(_, _))
+    EXPECT_CALL(sceneGraph, findRoomWalkmesh(_))
         .WillOnce(Throw(ValidationException("injected room attachment failure")));
 
     auto area = game.newArea();
@@ -164,3 +270,135 @@ TEST(Area, a_created_creature_off_the_walkmesh_is_placed_on_the_nearest_walkable
 }
 
 } // namespace
+
+// A door standing in front of a room's wall stops the walk at the door, and
+// the door is reported.
+TEST(Area, a_door_before_a_room_wall_stops_a_walk_first) {
+    WallsFixture fixture(/*roomWallAt=*/4.0f, /*doorWallAt=*/2.0f);
+
+    const auto test = fixture.area->testDirectLine(*fixture.walker, glm::vec3(0.0f), glm::vec3(6.0f, 0.0f, 0.0f));
+
+    EXPECT_EQ(Area::DirectLine::Blocked, test.result);
+    EXPECT_LT(test.stopPoint.x, 2.0f - fixture.walker->personalSpace() + 0.01f);
+    EXPECT_GT(test.stopPoint.x, 1.0f);
+    ASSERT_TRUE(test.door.has_value());
+    EXPECT_EQ(fixture.door.get(), &test.door->get());
+}
+
+// A room's wall in front of a door stops the walk at the wall, and no door is
+// reported.
+TEST(Area, a_room_wall_before_a_door_stops_a_walk_first) {
+    WallsFixture fixture(/*roomWallAt=*/2.0f, /*doorWallAt=*/4.0f);
+
+    const auto test = fixture.area->testDirectLine(*fixture.walker, glm::vec3(0.0f), glm::vec3(6.0f, 0.0f, 0.0f));
+
+    EXPECT_EQ(Area::DirectLine::Blocked, test.result);
+    EXPECT_LT(test.stopPoint.x, 2.0f - fixture.walker->personalSpace() + 0.01f);
+    EXPECT_GT(test.stopPoint.x, 1.0f);
+    EXPECT_FALSE(test.door.has_value());
+}
+
+namespace {
+
+// A face the line from the sound meets: one it enters faces back towards the
+// sound, along -x, and one it leaves faces on, along +x.
+struct Blocker {
+    scene::IUser *user {nullptr};
+    bool entering {true};
+};
+
+// Answers each line-of-sight test with the next blocker in turn, two metres
+// apart along the x axis, then with a clear line.
+void blockInTurn(scene::MockSceneGraph &sceneGraph, const std::vector<Blocker> &blockers) {
+    auto &calls = EXPECT_CALL(sceneGraph, testLineOfSight(_, _, _));
+    for (size_t i = 0; i < blockers.size(); ++i) {
+        scene::Collision collision;
+        collision.user = blockers[i].user;
+        collision.intersection = glm::vec3(2.0f * static_cast<float>(i + 1), 0.0f, 0.0f);
+        collision.normal = glm::vec3(blockers[i].entering ? -1.0f : 1.0f, 0.0f, 0.0f);
+        calls.WillOnce(DoAll(SetArgReferee<2>(collision), Return(true)));
+    }
+    calls.WillRepeatedly(Return(false));
+}
+
+float obstructionThrough(const std::vector<Blocker> &blockers) {
+    scene::MockSceneGraph sceneGraph;
+    blockInTurn(sceneGraph, blockers);
+    return Area::soundObstruction(sceneGraph, glm::vec3(0.0f), glm::vec3(10.0f, 0.0f, 0.0f));
+}
+
+// Room walls crossing the x axis at \p wallsAt, met as real geometry is: a
+// line meets the first wall at or past where it starts.
+float obstructionBetweenWalls(const std::vector<float> &wallsAt) {
+    scene::MockSceneGraph sceneGraph;
+    EXPECT_CALL(sceneGraph, testLineOfSight(_, _, _))
+        .WillRepeatedly([wallsAt](const glm::vec3 &from, const glm::vec3 &to, scene::Collision &collision) {
+            for (float x : wallsAt) {
+                if (x >= from.x && x <= to.x) {
+                    collision.intersection = glm::vec3(x, 0.0f, 0.0f);
+                    collision.normal = glm::vec3(-1.0f, 0.0f, 0.0f);
+                    return true;
+                }
+            }
+            return false;
+        });
+    return Area::soundObstruction(sceneGraph, glm::vec3(0.0f), glm::vec3(10.0f, 0.0f, 0.0f));
+}
+
+} // namespace
+
+TEST(Area, sound_obstruction_leaves_out_what_the_sound_or_the_listener_touches) {
+    // The floor a sound sits on, or a wall it is set a little into.
+    EXPECT_FLOAT_EQ(obstructionBetweenWalls({0.0f}), 0.0f);
+    EXPECT_FLOAT_EQ(obstructionBetweenWalls({0.05f}), 0.0f);
+    // A wall the listener stands against.
+    EXPECT_FLOAT_EQ(obstructionBetweenWalls({9.95f}), 0.0f);
+    // Walls between them still count.
+    EXPECT_FLOAT_EQ(obstructionBetweenWalls({0.0f, 5.0f, 9.95f}), 0.4f);
+    EXPECT_FLOAT_EQ(obstructionBetweenWalls({0.5f, 9.5f}), 0.8f);
+}
+
+TEST(Area, sound_obstruction_sums_walls_placeables_and_doors_up_to_all) {
+    TestEngine engine;
+    engine.init();
+    StubConsole console;
+    Game game(resource::GameID::KotOR, "", engine.options(), engine.services(), console);
+    auto door = game.newDoor();
+    auto placeable = game.newPlaceable();
+    auto creature = game.newCreature();
+
+    EXPECT_FLOAT_EQ(obstructionThrough({}), 0.0f);
+    EXPECT_FLOAT_EQ(obstructionThrough({{}, {placeable.get()}}), 0.8f);
+    EXPECT_FLOAT_EQ(obstructionThrough({{door.get()}}), 0.55f);
+    EXPECT_FLOAT_EQ(obstructionThrough({{creature.get()}, {}}), 0.4f);
+    EXPECT_FLOAT_EQ(obstructionThrough({{}, {door.get()}, {}}), 1.0f);
+}
+
+TEST(Area, sound_obstruction_counts_an_object_once_where_the_line_enters_it) {
+    TestEngine engine;
+    engine.init();
+    StubConsole console;
+    Game game(resource::GameID::KotOR, "", engine.options(), engine.services(), console);
+    auto door = game.newDoor();
+    auto placeable = game.newPlaceable();
+
+    // In through the door's front and out through its back.
+    EXPECT_FLOAT_EQ(obstructionThrough({{door.get()}, {door.get(), false}}), 0.55f);
+    // A sound inside its own placeable only leaves it.
+    EXPECT_FLOAT_EQ(obstructionThrough({{placeable.get(), false}}), 0.0f);
+}
+
+TEST(Area, a_placed_creature_keeps_a_walkable_spot_near_a_wall) {
+    WallsFixture fixture(10.0f, 5.0f);
+    ON_CALL(fixture.sceneGraph, findRoomWalkmesh(_)).WillByDefault(Return(fixture.roomNode));
+    ON_CALL(fixture.sceneGraph, findRoomFace(_, _, _))
+        .WillByDefault(Return(scene::RoomFace {kFloorMaterial, 0.0f, glm::vec3(0.0f, 0.0f, 1.0f)}));
+    auto &surfaces = dynamic_cast<MockSurfaces &>(fixture.engine.services().game.surfaces);
+    ON_CALL(surfaces, isWalkable(static_cast<int>(kFloorMaterial))).WillByDefault(Return(true));
+    // Inside the creature's personal space of the door's wall, which a safe
+    // spot keeps clear, but not inside the wall itself.
+    const glm::vec3 spot {4.7f, 0.0f, 0.0f};
+    ASSERT_FALSE(TestGameModule::isSafeLocationPoint(*fixture.area, spot, *fixture.walker));
+
+    EXPECT_EQ(spot, TestGameModule::placedCreaturePosition(*fixture.area, spot, *fixture.walker));
+}

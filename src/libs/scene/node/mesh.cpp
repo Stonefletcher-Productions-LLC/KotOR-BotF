@@ -17,6 +17,8 @@
 
 #include "reone/scene/node/mesh.h"
 
+#include <cmath>
+
 #include "reone/graphics/context.h"
 #include "reone/graphics/di/services.h"
 #include "reone/graphics/lumautil.h"
@@ -43,6 +45,8 @@ namespace reone {
 namespace scene {
 
 static constexpr float kUvAnimationSpeed = 250.0f;
+static constexpr float kSaberTrailLife = 0.012f;
+static constexpr float kSaberMinFrameTime = 0.001f;
 
 void MeshSceneNode::init() {
     _point = false;
@@ -59,16 +63,13 @@ void MeshSceneNode::initTextures() {
         return;
     }
     if (!mesh->diffuseMap.empty()) {
-        auto diffuseMap = _resourceSvc.textures.get(mesh->diffuseMap, TextureUsage::MainTex);
-        _nodeTextures.diffuse = diffuseMap.get();
+        _nodeTextures.diffuse = _resourceSvc.textures.get(mesh->diffuseMap, TextureUsage::MainTex);
     }
     if (!mesh->lightmap.empty()) {
-        auto lightmap = _resourceSvc.textures.get(mesh->lightmap, TextureUsage::Lightmap);
-        _nodeTextures.lightmap = lightmap.get();
+        _nodeTextures.lightmap = _resourceSvc.textures.get(mesh->lightmap, TextureUsage::Lightmap);
     }
     if (!mesh->bumpmap.empty()) {
-        auto bumpmap = _resourceSvc.textures.get(mesh->bumpmap, TextureUsage::BumpMap);
-        _nodeTextures.bumpmap = bumpmap.get();
+        _nodeTextures.bumpmap = _resourceSvc.textures.get(mesh->bumpmap, TextureUsage::BumpMap);
     }
     refreshAdditionalTextures();
 }
@@ -80,12 +81,12 @@ void MeshSceneNode::refreshAdditionalTextures() {
     }
     const Texture::Features &features = _nodeTextures.diffuse->features();
     if (!features.envmapTexture.empty()) {
-        _nodeTextures.envmap = _resourceSvc.textures.get(features.envmapTexture, TextureUsage::EnvironmentMap).get();
+        _nodeTextures.envmap = _resourceSvc.textures.get(features.envmapTexture, TextureUsage::EnvironmentMap);
     } else if (!features.bumpyShinyTexture.empty()) {
-        _nodeTextures.envmap = _resourceSvc.textures.get(features.bumpyShinyTexture, TextureUsage::EnvironmentMap).get();
+        _nodeTextures.envmap = _resourceSvc.textures.get(features.bumpyShinyTexture, TextureUsage::EnvironmentMap);
     }
     if (!features.bumpmapTexture.empty()) {
-        _nodeTextures.bumpmap = _resourceSvc.textures.get(features.bumpmapTexture, TextureUsage::BumpMap).get();
+        _nodeTextures.bumpmap = _resourceSvc.textures.get(features.bumpmapTexture, TextureUsage::BumpMap);
     }
 }
 
@@ -98,7 +99,6 @@ void MeshSceneNode::update(float dt) {
         if (mesh->uvAnimation.jitterSpeed > 0.0f) {
             _uvJitterTime = glm::mod(_uvJitterTime + dt, 3600.0f);
         }
-        updateBumpmapAnimation(dt, *mesh);
         if (mesh->danglymesh) {
             updateDanglyAnimation(dt, *mesh->danglymesh);
         }
@@ -112,22 +112,6 @@ void MeshSceneNode::updateUVAnimation(float dt, const ModelNode::TriangleMesh &m
     if (mesh.uvAnimation.dir.x != 0.0f || mesh.uvAnimation.dir.y != 0.0f) {
         _uvOffset += kUvAnimationSpeed * mesh.uvAnimation.dir * dt;
         _uvOffset -= glm::floor(_uvOffset);
-    }
-}
-
-void MeshSceneNode::updateBumpmapAnimation(float dt, const ModelNode::TriangleMesh &mesh) {
-    if (!_nodeTextures.bumpmap) {
-        return;
-    }
-    const Texture::Features &features = _nodeTextures.bumpmap->features();
-    if (features.procedureType == Texture::ProcedureType::Cycle) {
-        int frameCount = features.numX * features.numY;
-        float length = frameCount / static_cast<float>(features.fps);
-        _bumpmapCycleTime = glm::min(_bumpmapCycleTime + dt, length);
-        _bumpmapCycleFrame = static_cast<int>(glm::round((frameCount - 1) * (_bumpmapCycleTime / length)));
-        if (_bumpmapCycleTime == length) {
-            _bumpmapCycleTime = 0.0f;
-        }
     }
 }
 
@@ -179,18 +163,23 @@ void MeshSceneNode::updateDanglyAnimation(float dt, const ModelNode::Danglymesh 
     _dangly.prevWorldPos = std::move(worldPos);
 }
 
+// A frame's trail starts where the blade was last drawn. Its pose for the frame
+// is final only once it is drawn: by now the body has moved, but the arm has
+// not yet swung.
 void MeshSceneNode::updateSaberAnimation(float dt) {
-    glm::vec3 worldPos = _absTransform[3];
-    glm::vec3 deltaPos = worldPos - _saber.prevWorldPos;
-    float deltaPosMag = glm::length(deltaPos);
-    if (deltaPosMag > 1.0f) {
-        _saber.displacement = glm::vec3 {0.0f};
-    } else if (deltaPosMag > 0.0f) {
-        glm::vec3 deltaLocal = _absTransformInv * glm::vec4 {deltaPos, 0.0f};
-        _saber.displacement += deltaLocal;
+    _saber.prevTransform = _saber.drawnTransform;
+    _saber.trailSpan = kSaberTrailLife / glm::max(dt, kSaberMinFrameTime);
+}
+
+// The blur sweeps the blade over its last 12 ms of movement, behind it and as
+// far ahead, at any frame rate. A frame counts as at least 1 ms, as the first
+// after a load takes none. A jump of more than a unit leaves no trail.
+glm::mat4 MeshSceneNode::saberTrailEnd() const {
+    glm::vec3 jump = _absTransform[3] - _saber.prevTransform[3];
+    if (glm::length(jump) > 1.0f) {
+        return _absTransform;
     }
-    _saber.displacement -= _saber.displacement * glm::min(8.0f * dt, 1.0f);
-    _saber.prevWorldPos = worldPos;
+    return _absTransform + _saber.trailSpan * (_saber.prevTransform - _absTransform);
 }
 
 bool MeshSceneNode::shouldRender() const {
@@ -267,6 +256,16 @@ bool MeshSceneNode::isTransparent() const {
     return hasAlphaChannel(_nodeTextures.diffuse->pixelFormat());
 }
 
+bool MeshSceneNode::writesBlendedDepth() const {
+    if (_projectedBeam) {
+        return false;
+    }
+    if (_sceneGraph.isForceSightEnabled() && _model.forceSightStyle() != ModelSceneNode::ForceSightStyle::Grey) {
+        return false;
+    }
+    return isTransparent() && _nodeTextures.diffuse->features().blending != Texture::Blending::Additive;
+}
+
 static bool isLightingEnabledByUsage(ModelUsage usage) {
     return usage != ModelUsage::Projectile;
 }
@@ -288,13 +287,16 @@ void MeshSceneNode::render(IRenderPass &pass) {
     material.type = isTransparent()
                         ? MaterialType::TransparentModel
                         : MaterialType::OpaqueModel;
-    material.textures.insert({TextureUnits::mainTex, *_nodeTextures.diffuse});
+    addMainTexture(material, *_nodeTextures.diffuse);
     if (_nodeTextures.lightmap) {
         material.textures.insert({TextureUnits::lightmap, *_nodeTextures.lightmap});
     }
     if (_nodeTextures.envmap) {
         if (_nodeTextures.envmap->isCubeMap()) {
-            material.textures.insert({TextureUnits::envMapCube, *_nodeTextures.envmap});
+            // A cube map that cycles through frames shows the one the scene's
+            // texture clock is at (upstream).
+            auto &envmap = _nodeTextures.envmap->cubeFrame(getCycleFrame(*_nodeTextures.envmap, _sceneGraph.textureTime()));
+            material.textures.insert({TextureUnits::envMapCube, envmap});
         } else {
             material.textures.insert({TextureUnits::envMap, *_nodeTextures.envmap});
         }
@@ -302,7 +304,9 @@ void MeshSceneNode::render(IRenderPass &pass) {
     if (_nodeTextures.bumpmap) {
         if (_nodeTextures.bumpmap->isGrayscale()) {
             material.textures.insert({TextureUnits::bumpMapArray, *_nodeTextures.bumpmap});
-            material.bumpMapFrame = _bumpmapCycleFrame;
+            // A cycling bump map runs on the scene's texture clock, which a
+            // pause doesn't stop (upstream).
+            material.bumpMapFrame = getCycleFrame(*_nodeTextures.bumpmap, _sceneGraph.textureTime());
         } else {
             material.textures.insert({TextureUnits::normalMap, *_nodeTextures.bumpmap});
         }
@@ -317,10 +321,16 @@ void MeshSceneNode::render(IRenderPass &pass) {
     material.color = glm::vec4(glm::vec3(_renderColorScale), effectiveAlpha());
     material.ambientColor = mesh->ambient;
     material.diffuseColor = mesh->diffuse;
-    material.selfIllumColor = _selfIllumColor;
+    // Decal textures are fully self-illuminated (upstream #422).
+    material.selfIllumColor = _nodeTextures.diffuse->features().decal ? glm::vec3(1.0f) : _selfIllumColor;
     if (const auto &hilite = _model.lightingRoot().hiliteColor()) {
         material.diffuseColor *= *hilite;
         material.selfIllumColor += *hilite;
+    }
+    // The model's own illumination colour (upstream: a placeable's or door's
+    // tint); attachments keep theirs.
+    if (const auto &illumination = _model.illumination()) {
+        material.illumination = glm::vec4(*illumination, 1.0f);
     }
     material.staticObject = _static;
     const auto &lightingRoot = _model.lightingRoot();
@@ -373,13 +383,11 @@ void MeshSceneNode::applyForceSight(Material &material) const {
 }
 
 float MeshSceneNode::effectiveAlpha() const {
-    const auto &root = _model.lightingRoot();
-    return _alpha * root.bodyOpacity() * root.fadeAlpha();
+    return _alpha * _model.lightingRoot().fadeAlpha();
 }
 
 bool MeshSceneNode::hasOverlays() const {
-    const auto &root = _model.lightingRoot();
-    return (!root.bodyOverlays().empty() || root.hasBumpedOutShell()) && !_modelNode.isSaberMesh() && !_projectedBeam;
+    return _model.lightingRoot().hasBumpedOutShell() && !_modelNode.isSaberMesh() && !_projectedBeam;
 }
 
 // The bumped-out shell (upstream #356): the mesh pushed out along its normals
@@ -549,6 +557,17 @@ void MeshSceneNode::renderProjectedBeam(IRenderPass &pass) {
     pass.drawProjectedBeam(*beam.mesh, _absTransform, _absTransformInv, kProjectedBeamColor);
 }
 
+// A main texture of frames is drawn one frame at a time, on the scene's
+// texture clock (upstream).
+void MeshSceneNode::addMainTexture(Material &material, Texture &texture) const {
+    if (texture.is2DArray()) {
+        material.textures.insert({TextureUnits::mainTexArray, texture});
+        material.mainTexFrame = getCycleFrame(texture, _sceneGraph.textureTime());
+    } else {
+        material.textures.insert({TextureUnits::mainTex, texture});
+    }
+}
+
 std::vector<glm::mat4> MeshSceneNode::buildSkinBoneTransforms() const {
     const auto &skin = *_modelNode.mesh()->skin;
     auto bones = std::vector<glm::mat4>(kMaxBones, glm::mat4(1.0f));
@@ -572,18 +591,6 @@ std::vector<glm::mat4> MeshSceneNode::buildSkinBoneTransforms() const {
     return bones;
 }
 
-// Programmed body overlays are pushed out this far along the normals, so
-// they do not fight the body for depth (design note v14_programmed_effects).
-static constexpr float kOverlayInflate = 0.01f;
-
-int overlayCycleFrame(int numX, int numY, float fps, float time) {
-    int count = numX * numY;
-    if (count <= 1 || fps <= 0.0f || time <= 0.0f) {
-        return 0;
-    }
-    return static_cast<int>(time * fps) % count;
-}
-
 void MeshSceneNode::renderOverlays(IRenderPass &pass) {
     auto mesh = _modelNode.mesh();
     if (!mesh || _modelNode.isSaberMesh() || _projectedBeam) {
@@ -592,58 +599,11 @@ void MeshSceneNode::renderOverlays(IRenderPass &pass) {
     if (_model.lightingRoot().hasBumpedOutShell()) {
         renderBumpedOutShell(pass);
     }
-    for (const auto &overlay : _model.lightingRoot().bodyOverlays()) {
-        if (overlay.ghost) {
-            renderGhost(pass, overlay);
-            continue;
-        }
-        if (!overlay.texture || overlay.strength <= 0.0f) {
-            continue;
-        }
-        // The texture is drawn on the mesh UVs as its TXI says: K1's fx_tex
-        // overlays are additive flipbooks ("proceduretype cycle"), loaded as
-        // a texture array, a frame per 1/fps seconds.
-        Texture &texture = *overlay.texture;
-        const auto &features = texture.features();
-        bool array = texture.is2DArray();
-        Material material;
-        material.type = MaterialType::TransparentModel;
-        material.textures.insert({array ? TextureUnits::bumpMapArray : TextureUnits::mainTex, texture});
-        if (array) {
-            material.bumpMapFrame = overlayCycleFrame(features.numX, features.numY, static_cast<float>(features.fps), overlay.time);
-        }
-        material.color = glm::vec4(1.0f, 1.0f, 1.0f, overlay.strength);
-        bool additive = features.blending == Texture::Blending::Additive;
-        material.shell = glm::vec3(kOverlayInflate, array ? 1.0f : 0.0f, additive ? 1.0f : 0.0f);
-        material.faceCulling = features.decal ? FaceCullMode::None : FaceCullMode::Back;
-        drawMesh(pass, material);
-    }
 }
 
-void MeshSceneNode::renderGhost(IRenderPass &pass, const BodyOverlay &overlay) {
-    // An afterimage: the mesh again, its own texture tinted and added (the
-    // shell pass, unlit), moved and inflated as the overlay says.
-    if (overlay.strength <= 0.0f || !_nodeTextures.diffuse || _modelNode.isSaberMesh()) {
-        return;
-    }
-    Texture &texture = *_nodeTextures.diffuse;
-    if (!texture.is2D()) {
-        return;
-    }
-    Material material;
-    material.type = MaterialType::TransparentModel;
-    material.textures.insert({TextureUnits::mainTex, texture});
-    material.color = glm::vec4(overlay.tint, overlay.strength);
-    material.shell = glm::vec3(overlay.inflate, 0.0f, 1.0f);
-    material.faceCulling = FaceCullMode::Back;
-    drawMesh(pass, material, overlay.offset);
-}
-
-void MeshSceneNode::drawMesh(IRenderPass &pass, Material &material, const glm::vec3 &worldOffset) {
-    // Drawn moved (an afterimage): the same mesh, the world transform shifted.
-    bool moved = worldOffset != glm::vec3(0.0f);
-    glm::mat4 transform = moved ? glm::translate(worldOffset) * _absTransform : _absTransform;
-    glm::mat4 transformInv = moved ? glm::inverse(transform) : _absTransformInv;
+void MeshSceneNode::drawMesh(IRenderPass &pass, Material &material) {
+    const glm::mat4 &transform = _absTransform;
+    const glm::mat4 &transformInv = _absTransformInv;
     auto mesh = _modelNode.mesh();
     if (_modelNode.isSkinMesh()) {
         auto bones = buildSkinBoneTransforms();
@@ -660,11 +620,18 @@ void MeshSceneNode::drawMesh(IRenderPass &pass, Material &material, const glm::v
                         transformInv,
                         positions);
     } else if (_modelNode.isSaberMesh()) {
+        // Upstream #423: the blade sweeps over its last movement. The glow
+        // pass's copies (renderAt) draw where they are put, unswept.
+        glm::mat4 trailEnd = transform;
+        if (!_renderingAt) {
+            _saber.drawnTransform = _absTransform;
+            trailEnd = saberTrailEnd();
+        }
         pass.drawSaber(*mesh->mesh,
                        material,
                        transform,
                        transformInv,
-                       glm::vec4 {_saber.displacement, 0.0f});
+                       trailEnd);
     } else {
         pass.draw(*mesh->mesh, material, transform, transformInv);
     }
@@ -675,9 +642,9 @@ void MeshSceneNode::applySurfaceDetail(Mesh &mesh, Material &material) {
     if (!state.enabled || state.strength <= 0.0f) {
         return;
     }
-    if (_surfaceMaps.generation != state.generation || _surfaceMaps.diffuse != _nodeTextures.diffuse) {
+    if (_surfaceMaps.generation != state.generation || _surfaceMaps.diffuse != _nodeTextures.diffuse.get()) {
         _surfaceMaps.generation = state.generation;
-        _surfaceMaps.diffuse = _nodeTextures.diffuse;
+        _surfaceMaps.diffuse = _nodeTextures.diffuse.get();
         const auto &name = _nodeTextures.diffuse->name();
         _surfaceMaps.normal = _resourceSvc.textures.getSurfaceMap(name, surfacedetail::MapKind::Normal);
         _surfaceMaps.material = _resourceSvc.textures.getSurfaceMap(name, surfacedetail::MapKind::Material);
@@ -725,11 +692,26 @@ void MeshSceneNode::renderAt(IRenderPass &pass, const glm::mat4 &transform, floa
     _absTransformInv = glm::inverse(transform);
     _alpha = previousAlpha * alpha;
     _renderColorScale = colorScale;
+    _renderingAt = true;
     render(pass);
+    _renderingAt = false;
     _absTransform = absTransform;
     _absTransformInv = absTransformInv;
     _alpha = previousAlpha;
     _renderColorScale = 1.0f;
+}
+
+void MeshSceneNode::renderBlendedDepth(IRenderPass &pass) {
+    Material material;
+    material.type = MaterialType::BlendedModelDepth;
+    addMainTexture(material, *_nodeTextures.diffuse);
+    material.uv = glm::mat3x4(
+        glm::vec4(1.0f, 0.0f, 0.0f, 0.0f),
+        glm::vec4(0.0f, 1.0f, 0.0f, 0.0f),
+        glm::vec4(_uvOffset.x, _uvOffset.y, 0.0f, 0.0f));
+    material.color = glm::vec4(1.0f, 1.0f, 1.0f, _alpha * _model.fadeAlpha());
+    material.faceCulling = _nodeTextures.diffuse->features().decal ? FaceCullMode::None : FaceCullMode::Back;
+    drawMesh(pass, material);
 }
 
 void MeshSceneNode::renderShadow(IRenderPass &pass) {
@@ -741,7 +723,7 @@ void MeshSceneNode::renderShadow(IRenderPass &pass) {
     material.type = _sceneGraph.isShadowLightDirectional()
                         ? MaterialType::DirLightShadow
                         : MaterialType::PointLightShadow;
-    material.color = glm::vec4(1.0f, 1.0f, 1.0f, _alpha);
+    material.color = glm::vec4(1.0f, 1.0f, 1.0f, _alpha * _model.lightingRoot().fadeAlpha());
     pass.draw(*mesh->mesh, material, _absTransform, _absTransformInv);
 }
 
@@ -756,13 +738,13 @@ bool MeshSceneNode::isLightingEnabled() const {
     return true;
 }
 
-void MeshSceneNode::setMainTexture(Texture *texture) {
+void MeshSceneNode::setMainTexture(std::shared_ptr<Texture> texture) {
     ModelNodeSceneNode::setMainTexture(texture);
-    _nodeTextures.diffuse = texture;
+    _nodeTextures.diffuse = std::move(texture);
     refreshAdditionalTextures();
 }
 
-void MeshSceneNode::setEnvironmentMap(Texture *texture) {
+void MeshSceneNode::setEnvironmentMap(std::shared_ptr<Texture> texture) {
     ModelNodeSceneNode::setEnvironmentMap(texture);
     _nodeTextures.envmap = std::move(texture);
 }

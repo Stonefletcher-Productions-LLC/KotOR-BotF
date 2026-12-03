@@ -15,23 +15,19 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-#include "reone/game/action/attackobject.h"
+#include <algorithm>
+#include <cmath>
+
 #include "reone/game/action/barkstring.h"
-#include "reone/game/action/castfakespellatlocation.h"
-#include "reone/game/action/castfakespellatobject.h"
 #include "reone/game/action/castspellatlocation.h"
 #include "reone/game/action/castspellatobject.h"
 #include "reone/game/action/closedoor.h"
 #include "reone/game/action/docommand.h"
 #include "reone/game/action/equipitem.h"
-#include "reone/game/action/equipmostdamagingmelee.h"
-#include "reone/game/action/equipmostdamagingranged.h"
-#include "reone/game/action/equipmosteffectivearmor.h"
 #include "reone/game/action/follow.h"
 #include "reone/game/action/followleader.h"
 #include "reone/game/action/followowner.h"
 #include "reone/game/action/giveitem.h"
-#include "reone/game/action/interactobject.h"
 #include "reone/game/action/jumptolocation.h"
 #include "reone/game/action/jumptoobject.h"
 #include "reone/game/action/lockobject.h"
@@ -42,8 +38,6 @@
 #include "reone/game/action/movetopoint.h"
 #include "reone/game/action/opencontainer.h"
 #include "reone/game/action/opendoor.h"
-#include "reone/game/action/openlock.h"
-#include "reone/game/action/pauseconversation.h"
 #include "reone/game/action/pickupitem.h"
 #include "reone/game/action/playanimation.h"
 #include "reone/game/action/putdownitem.h"
@@ -62,8 +56,16 @@
 #include "reone/game/action/usetalentatlocation.h"
 #include "reone/game/action/usetalentonobject.h"
 #include "reone/game/action/wait.h"
+#include "reone/game/combat.h"
 #include "reone/game/d20/spells.h"
+#include "reone/game/effect/resurrection.h"
+#include "reone/game/equipmentoperation.h"
 #include "reone/game/game.h"
+#include "reone/game/object/area.h"
+#include "reone/game/object/creature.h"
+#include "reone/game/object/module.h"
+#include "reone/game/object/placeable.h"
+#include "reone/game/party.h"
 #include "reone/game/script/routine/argutil.h"
 #include "reone/game/script/routine/context.h"
 #include "reone/game/script/routines.h"
@@ -88,9 +90,19 @@ namespace reone {
 
 namespace game {
 
+// Most action commands are taken only by a caller that can be commanded; the
+// others go into its queue whatever it is.
+static bool refusesCommand(const RoutineContext &ctx) {
+    return !getCaller(ctx)->isCommandable();
+}
+
 static Variable ActionRandomWalk(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Execute
-    auto action = ctx.game.newAction<RandomWalkAction>();
+    if (refusesCommand(ctx)) {
+        return Variable::ofNull();
+    }
+    // The walk wanders about where the caller stands now.
+    auto action = ctx.game.newAction<RandomWalkAction>(getCaller(ctx)->position());
     getCaller(ctx)->addAction(std::move(action));
     return Variable::ofNull();
 }
@@ -109,6 +121,23 @@ static Variable ActionMoveToLocation(const std::vector<Variable> &args, const Ro
     return Variable::ofNull();
 }
 
+// Only a creature that can be commanded moves to an object, and only to one
+// standing in an area. The move ends with the object within the range or the
+// creature's use range for it, whichever is longer; a door or placeable is
+// walked to at its use point.
+static void queueMoveToObject(const RoutineContext &ctx, std::shared_ptr<Object> target, bool run, float range,
+                              bool force, float timeout) {
+    auto caller = std::dynamic_pointer_cast<Creature>(getCaller(ctx));
+    if (!caller || !caller->isCommandable() || !target->spatialArea()) {
+        return;
+    }
+    // The move and its check both take the longer of the range asked for and
+    // the caller's use range.
+    const float moveRange = std::max(range, caller->useRange(*target).range);
+    caller->addAction(ctx.game.newAction<MoveToObjectAction>(
+        std::move(target), run, moveRange, force, timeout, false, moveRange));
+}
+
 static Variable ActionMoveToObject(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
     auto oMoveTo = getObject(args, 0, ctx);
@@ -119,8 +148,7 @@ static Variable ActionMoveToObject(const std::vector<Variable> &args, const Rout
     auto run = static_cast<bool>(bRun);
 
     // Execute
-    auto action = ctx.game.newAction<MoveToObjectAction>(std::move(oMoveTo), run, fRange);
-    getCaller(ctx)->addAction(std::move(action));
+    queueMoveToObject(ctx, std::move(oMoveTo), run, fRange, false, -1.0f);
     return Variable::ofNull();
 }
 
@@ -132,39 +160,57 @@ static Variable ActionMoveAwayFromObject(const std::vector<Variable> &args, cons
 
     // Transform
     auto run = static_cast<bool>(bRun);
+    auto caller = getCaller(ctx);
 
     // Execute
+    // Only a creature that takes commands can be sent away.
+    if (!isa<Creature>(caller) || !caller->isCommandable()) {
+        return Variable::ofNull();
+    }
     auto action = ctx.game.newAction<MoveAwayFromObject>(std::move(oFleeFrom), run, fMoveAwayRange);
-    getCaller(ctx)->addAction(std::move(action));
+    caller->addAction(std::move(action), caller->actions().lastGroup());
     return Variable::ofNull();
 }
 
 static Variable ActionEquipItem(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
-    auto oItem = getObject(args, 0, ctx);
+    auto oItem = getObjectOrNull(args, 0, ctx);
     auto nInventorySlot = getInt(args, 1);
     auto bInstant = getIntOrElse(args, 2, 0);
 
     // Transform
-    auto item = checkItem(oItem);
+    auto item = std::dynamic_pointer_cast<Item>(oItem);
+    auto caller = getCaller(ctx);
     auto instant = static_cast<bool>(bInstant);
 
     // Execute
+    // Only a creature that can be commanded equips, only an item, and only
+    // into one of the slots. KotOR has no second weapon set, so its slots end
+    // before the first of those.
+    const int slotCount = ctx.game.isTSL() ? InventorySlots::count : InventorySlots::rightWeapon2;
+    if (nInventorySlot < 0 || nInventorySlot >= slotCount || !item || !isa<Creature>(caller) || !caller->isCommandable()) {
+        return Variable::ofNull();
+    }
     auto action = ctx.game.newAction<EquipItemAction>(std::move(item), nInventorySlot, instant);
-    getCaller(ctx)->addAction(std::move(action));
+    caller->addAction(std::move(action));
     return Variable::ofNull();
 }
 
 static Variable ActionUnequipItem(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
-    auto oItem = getObject(args, 0, ctx);
+    auto oItem = getObjectOrNull(args, 0, ctx);
     auto bInstant = getIntOrElse(args, 1, 0);
 
-    // Transform
+    // Execute
+    // An object that does not exist is not unequipped.
+    if (!oItem) {
+        return Variable::ofNull();
+    }
     auto item = checkItem(oItem);
     auto instant = static_cast<bool>(bInstant);
-
-    // Execute
+    if (refusesCommand(ctx)) {
+        return Variable::ofNull();
+    }
     auto action = ctx.game.newAction<UnequipItemAction>(std::move(item), instant);
     getCaller(ctx)->addAction(std::move(action));
     return Variable::ofNull();
@@ -178,6 +224,9 @@ static Variable ActionPickUpItem(const std::vector<Variable> &args, const Routin
     auto item = checkItem(oItem);
 
     // Execute
+    if (refusesCommand(ctx)) {
+        return Variable::ofNull();
+    }
     auto action = ctx.game.newAction<PickUpItemAction>(std::move(item));
     getCaller(ctx)->addAction(std::move(action));
     return Variable::ofNull();
@@ -190,24 +239,31 @@ static Variable ActionPutDownItem(const std::vector<Variable> &args, const Routi
     // Transform
     auto item = checkItem(oItem);
 
-    // Execute
-    auto action = ctx.game.newAction<PutDownItemAction>(std::move(item));
-    getCaller(ctx)->addAction(std::move(action));
+    // Execute: the item goes down where the caller stands. Body armour worn
+    // in combat is refused, before a caller that takes no commands is.
+    auto caller = getCaller(ctx);
+    if (auto *creature = dyn_cast<Creature>(caller.get());
+        creature && creature->isInCombat() && creature->getEquippedItem(InventorySlots::body) == item) {
+        reportArmorChangeRefused(ctx.game, *creature, true);
+        return Variable::ofNull();
+    }
+    if (refusesCommand(ctx)) {
+        return Variable::ofNull();
+    }
+    auto action = ctx.game.newAction<PutDownItemAction>(std::move(item), caller->position());
+    caller->addAction(std::move(action));
     return Variable::ofNull();
 }
 
 static Variable ActionAttack(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
     auto oAttackee = getObject(args, 0, ctx);
-    auto bPassive = getIntOrElse(args, 1, 0);
-
-    // Transform
-    auto passive = static_cast<bool>(bPassive);
 
     // Execute
+    // The attack is an entry on the caller's round, as the player's attack
+    // order is, but not a user action. The passive flag does not reach it.
     auto caller = checkCreature(getCaller(ctx));
-    auto action = ctx.game.newAction<AttackObjectAction>(std::move(oAttackee), passive);
-    caller->addAction(std::move(action));
+    ctx.game.combat().scheduleAttack(*caller, oAttackee);
     return Variable::ofNull();
 }
 
@@ -219,6 +275,9 @@ static Variable ActionSpeakString(const std::vector<Variable> &args, const Routi
     // Transform
 
     // Execute
+    if (refusesCommand(ctx)) {
+        return Variable::ofNull();
+    }
     auto action = ctx.game.newAction<SpeakStringAction>(sStringToSpeak, nTalkVolume);
     auto caller = getCaller(ctx);
     caller->addAction(std::move(action));
@@ -231,12 +290,8 @@ static Variable ActionPlayAnimation(const std::vector<Variable> &args, const Rou
     auto fSpeed = getFloatOrElse(args, 1, 1.0f);
     auto fDurationSeconds = getFloatOrElse(args, 2, 0.0f);
 
-    // Transform
-    auto animation = static_cast<AnimationType>(nAnimation);
-
-    // Execute
-    auto action = ctx.game.newAction<PlayAnimationAction>(animation, fSpeed, fDurationSeconds);
-    getCaller(ctx)->addAction(std::move(action));
+    // Execute: it goes behind the caller's actions.
+    requestScriptAnimation(ctx.game, *getCaller(ctx), nAnimation, fSpeed, fDurationSeconds, false);
     return Variable::ofNull();
 }
 
@@ -248,6 +303,9 @@ static Variable ActionOpenDoor(const std::vector<Variable> &args, const RoutineC
     auto door = checkDoor(oDoor);
 
     // Execute
+    if (refusesCommand(ctx)) {
+        return Variable::ofNull();
+    }
     auto action = ctx.game.newAction<OpenDoorAction>(std::move(door));
     getCaller(ctx)->addAction(std::move(action));
     return Variable::ofNull();
@@ -261,16 +319,55 @@ static Variable ActionCloseDoor(const std::vector<Variable> &args, const Routine
     auto door = checkDoor(oDoor);
 
     // Execute
+    if (refusesCommand(ctx)) {
+        return Variable::ofNull();
+    }
     auto action = ctx.game.newAction<CloseDoorAction>(std::move(door));
     getCaller(ctx)->addAction(std::move(action));
     return Variable::ofNull();
 }
 
+// Only creatures and placeables cast for a script command.
+static bool castsForScripts(const Object &caller) {
+    return isa<Creature>(&caller) || isa<Placeable>(&caller);
+}
+
+// A real cast command needs a caster that can be commanded. A creature's cast
+// that is not a cheat takes the casting source the command picks, and without
+// one it casts nothing.
+static bool scriptCastSource(const Object &caller, const Spell &spell, bool cheat,
+                             std::optional<SpellSelection> &selection) {
+    if (!castsForScripts(caller) || !caller.isCommandable()) {
+        return false;
+    }
+    const auto *creature = dyn_cast<Creature>(&caller);
+    if (!creature || cheat) {
+        return true;
+    }
+    selection = scriptCastingSource(*creature, spell);
+    return selection.has_value();
+}
+
+// A creature's cast goes on its round; a placeable's goes in its queue, unless
+// it is aimed at an object in another area.
+static void submitScriptCast(Game &game, Object &caller, std::shared_ptr<CastSpellAction> action) {
+    if (auto *creature = dyn_cast<Creature>(&caller)) {
+        game.combat().scheduleCast(*creature, action);
+        return;
+    }
+    const auto &target = action->target();
+    if (target && !isa<Area>(target.get()) && !isa<Module>(target.get()) && !target->sharesSpatialArea(caller)) {
+        return;
+    }
+    caller.addAction(std::move(action));
+}
+
 static Variable ActionCastSpellAtObject(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
     auto nSpell = getInt(args, 0);
-    auto oTarget = getObject(args, 1, ctx);
-    auto nMetaMagic = getIntOrElse(args, 2, 0);
+    auto oTarget = getObjectOrNull(args, 1, ctx);
+    // nMetaMagic (2) changes nothing; nDomainLevel (4) is only carried by the
+    // command.
     auto bCheat = getIntOrElse(args, 3, 0);
     auto nDomainLevel = getIntOrElse(args, 4, 0);
     auto nProjectilePathType = getIntOrElse(args, 5, 0);
@@ -282,42 +379,77 @@ static Variable ActionCastSpellAtObject(const std::vector<Variable> &args, const
         return Variable::ofNull();
     }
     auto cheat = static_cast<bool>(bCheat);
-    auto projectilePathType = static_cast<ProjectilePathType>(nProjectilePathType);
+    auto projectilePathType = projectilePathFromScript(nProjectilePathType);
+    if (!projectilePathType) {
+        return Variable::ofNull();
+    }
     auto instantSpell = static_cast<bool>(bInstantSpell);
 
-    // Execute
-    // bCheat: the caster need not be able to cast it, and pays nothing.
-    auto action = ctx.game.newAction<CastSpellAtObjectAction>(std::move(spell), std::move(oTarget), /*item=*/std::nullopt, cheat);
-    action->setInstant(instantSpell);
-    getCaller(ctx)->addAction(std::move(action));
+    // Execute: nothing is cast at an object that does not exist.
+    if (!oTarget) {
+        return Variable::ofNull();
+    }
+    auto caller = getCaller(ctx);
+    std::optional<SpellSelection> selection;
+    if (!scriptCastSource(*caller, *spell, cheat, selection)) {
+        return Variable::ofNull();
+    }
+    // Only a creature's cast can be instant. Any instant value casts at once,
+    // but only 1 also skips the range test and approach.
+    const bool creatureInstant = instantSpell && isa<Creature>(caller.get());
+    auto action = ctx.game.newAction<CastSpellAtObjectAction>(std::move(spell), std::move(oTarget), /*item=*/std::nullopt,
+                                                              cheat, *projectilePathType, creatureInstant,
+                                                              std::nullopt, std::nullopt, selection);
+    action->setCommandParameters(nDomainLevel, 0, 0);
+    action->setSkipsApproach(creatureInstant && bInstantSpell == 1);
+    submitScriptCast(ctx.game, *caller, std::move(action));
     return Variable::ofNull();
 }
 
+// The caller gives an item it holds, or, as a party member, an item another
+// party member holds.
 static Variable ActionGiveItem(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
-    auto oItem = getObject(args, 0, ctx);
-    auto oGiveTo = getObject(args, 1, ctx);
+    auto oItem = getObjectOrNull(args, 0, ctx);
+    auto oGiveTo = getObjectOrNull(args, 1, ctx);
 
     // Transform
-    auto item = checkItem(oItem);
+    auto item = std::dynamic_pointer_cast<Item>(oItem);
 
     // Execute
-    auto action = ctx.game.newAction<GiveItemAction>(std::move(item), std::move(oGiveTo));
-    getCaller(ctx)->addAction(std::move(action));
+    if (!item || !oGiveTo) {
+        return Variable::ofNull();
+    }
+    GiveItemAction::queue(ctx.game, *getCaller(ctx), std::move(item), std::move(oGiveTo), GiveItemAction::kWholeStack, true);
     return Variable::ofNull();
 }
 
+// The caller takes an item it does not hold; a creature first moves to the one
+// it takes the item from, running when that is more than five metres away.
 static Variable ActionTakeItem(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
-    auto oItem = getObject(args, 0, ctx);
-    auto oTakeFrom = getObject(args, 1, ctx);
+    auto oItem = getObjectOrNull(args, 0, ctx);
+    auto oTakeFrom = getObjectOrNull(args, 1, ctx);
 
     // Transform
-    auto item = checkItem(oItem);
+    auto item = std::dynamic_pointer_cast<Item>(oItem);
 
     // Execute
+    if (!item || !oTakeFrom || refusesCommand(ctx)) {
+        return Variable::ofNull();
+    }
+    auto caller = getCaller(ctx);
+    if (item->owner() == caller->id()) {
+        return Variable::ofNull();
+    }
+    if (isa<Creature>(*caller)) {
+        static constexpr float kTakeItemRunDistance2 = 25.0f;
+        const glm::vec3 offset {caller->position() - oTakeFrom->position()};
+        const bool run = glm::dot(offset, offset) > kTakeItemRunDistance2;
+        caller->addAction(ctx.game.newAction<MoveToPointAction>(oTakeFrom->position(), run));
+    }
     auto action = ctx.game.newAction<TakeItemAction>(std::move(item), std::move(oTakeFrom));
-    getCaller(ctx)->addAction(std::move(action));
+    caller->addAction(std::move(action));
     return Variable::ofNull();
 }
 
@@ -327,11 +459,23 @@ static Variable ActionForceFollowObject(const std::vector<Variable> &args, const
     auto fFollowDistance = getFloatOrElse(args, 1, 0.0f);
 
     // Transform
+    auto caller = getCaller(ctx);
 
     // Execute
-    auto action = ctx.game.newAction<FollowAction>(oFollow, fFollowDistance);
-    auto caller = getCaller(ctx);
-    caller->addAction(std::move(action));
+    // Only a creature follows. A party member heads for its place by the
+    // party's follow anchor; anyone else for the point the distance in front
+    // of the one followed, wherever that one goes. Which it is stays as the
+    // order finds it. The follow sets out running from where the follower
+    // stands, a check queued behind it.
+    auto *creature = dyn_cast<Creature>(caller.get());
+    if (!creature) {
+        return Variable::ofNull();
+    }
+    const auto offset = ctx.game.party().forceFollowOffset(*creature);
+    const glm::vec2 point = offset.value_or(glm::vec2(fFollowDistance, 0.0f));
+    const bool anchored = offset.has_value();
+    caller->addAction(ctx.game.newAction<FollowAction>(oFollow, true, point, anchored, false, glm::vec2(caller->position())));
+    caller->addAction(ctx.game.newAction<FollowCheckAction>(std::move(oFollow), true, point, anchored));
     return Variable::ofNull();
 }
 
@@ -343,9 +487,13 @@ static Variable ActionJumpToObject(const std::vector<Variable> &args, const Rout
     // Transform
     auto walkStraightLine = static_cast<bool>(bWalkStraightLineToPoint);
 
-    // Execute
+    // Execute: only a creature that can be commanded jumps.
+    auto caller = std::dynamic_pointer_cast<Creature>(getCaller(ctx));
+    if (!caller || !caller->isCommandable()) {
+        return Variable::ofNull();
+    }
     auto action = ctx.game.newAction<JumpToObjectAction>(std::move(oToJumpTo), walkStraightLine);
-    getCaller(ctx)->addAction(std::move(action));
+    caller->addAction(std::move(action));
     return Variable::ofNull();
 }
 
@@ -356,10 +504,16 @@ static Variable ActionWait(const std::vector<Variable> &args, const RoutineConte
     // Transform
 
     // Execute
+    if (refusesCommand(ctx)) {
+        return Variable::ofNull();
+    }
     auto action = ctx.game.newAction<WaitAction>(fSeconds);
     getCaller(ctx)->addAction(std::move(action));
     return Variable::ofNull();
 }
+
+/** The share of its vitality a downed member stands up with when a TSL conversation starts. */
+static constexpr int kConversationRevivePercent = 2;
 
 static Variable ActionStartConversation(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
@@ -367,7 +521,8 @@ static Variable ActionStartConversation(const std::vector<Variable> &args, const
     auto sDialogResRef = getStringOrElse(args, 1, "");
     auto bPrivateConversation = getIntOrElse(args, 2, 0);
     auto nConversationType = getIntOrElse(args, 3, 0);
-    auto bIgnoreStartRange = getIntOrElse(args, 4, 0);
+    // bIgnoreStartRange (4) changes nothing: a scripted conversation starts
+    // wherever its speaker stands.
     auto sNameObjectToIgnore1 = getStringOrElse(args, 5, "");
     auto sNameObjectToIgnore2 = getStringOrElse(args, 6, "");
     auto sNameObjectToIgnore3 = getStringOrElse(args, 7, "");
@@ -384,7 +539,6 @@ static Variable ActionStartConversation(const std::vector<Variable> &args, const
     auto caller = getCaller(ctx);
     auto privateConversation = static_cast<bool>(bPrivateConversation);
     auto conversationType = static_cast<resource::ConversationType>(nConversationType);
-    auto ignoreStartRange = static_cast<bool>(bIgnoreStartRange);
     auto namesToIgnore = std::vector<std::string> {sNameObjectToIgnore1,
                                                    sNameObjectToIgnore2,
                                                    sNameObjectToIgnore3,
@@ -395,30 +549,99 @@ static Variable ActionStartConversation(const std::vector<Variable> &args, const
     auto dontClearAllActions = static_cast<bool>(bDontClearAllActions);
 
     // Execute
+    // TSL's bark bubble takes the place asked for, -1 leaving an edge to the
+    // layout, for every bark until a script places it again.
+    ctx.game.setBarkBubblePlace(nBarkX, nBarkY);
+    // Whether the leader answers in conversations holds from now on, and the
+    // party leader drops its actions and its orders, as the player's controls
+    // clear them, even when the conversation is then refused.
+    ctx.game.setLeaderAnswersInDialog(useLeader);
+    auto &party = ctx.game.party();
+    if (auto leader = party.getLeader()) {
+        ctx.game.combat().clearAllOrders(*leader);
+        leader->clearAllActions(true);
+    }
+    // TSL refuses while nobody in the party stands.
+    if (ctx.game.isTSL()) {
+        bool partyDown = true;
+        for (int slot = 0; slot < kPartyFollowSlots; ++slot) {
+            const auto member = party.getMember(slot);
+            if (member ? member->currentHitPoints() > 0 : slot == 0) {
+                partyDown = false;
+                break;
+            }
+        }
+        if (partyDown) {
+            return Variable::ofNull();
+        }
+    }
+    // No conversation is asked for while one is under way, the walk to the
+    // one talked to included.
+    if (ctx.game.isDialogUnderWay()) {
+        return Variable::ofNull();
+    }
+    if (refusesCommand(ctx)) {
+        return Variable::ofNull();
+    }
+    // In TSL every downed member stands up before the conversation, at 2% of
+    // its vitality.
+    if (ctx.game.isTSL()) {
+        for (int slot = 0; slot < kPartyFollowSlots; ++slot) {
+            const auto member = party.getMember(slot);
+            if (!member || member->currentHitPoints() > 0) {
+                continue;
+            }
+            auto revive = ctx.game.newEffect<ResurrectionEffect>(kConversationRevivePercent);
+            revive->setCategory(EffectCategory::Magical);
+            revive->setSaveFacingCreator(caller);
+            member->applyEffect(std::move(revive), DurationType::Instant);
+        }
+    }
+    // The conversation is under way from now on. In TSL, unless told not to,
+    // a creature caller drops what it was doing first. A door or placeable
+    // keeps what its script queued before the call: end_m01aa's end_door01,
+    // failing to open for Trask, unlocks itself, queues its own opening, then
+    // starts Trask's line, and opens as he speaks.
+    ctx.game.setDialogUnderWay(true);
+    if (ctx.game.isTSL() && !dontClearAllActions && caller->type() == ObjectType::Creature) {
+        caller->clearAllActions(true);
+    }
     auto action = ctx.game.newAction<StartConversationAction>(
         std::move(oObjectToConverse),
         dialogResRef,
         privateConversation,
         conversationType,
-        ignoreStartRange,
+        /*ignoreStartRange=*/true,
         namesToIgnore,
         useLeader,
         nBarkX,
         nBarkY,
         dontClearAllActions);
-    caller->addAction(std::move(action));
+    caller->addAction(action);
+    // Co-op fork: a request refused admission (another conversation is
+    // pending) starts nothing, and no conversation was under way before it
+    // (above): the flag it set would hold the player's clicks shut until the
+    // other one ended, and for good when that one never ran.
+    if (!action->holdsAdmission() && !ctx.game.isConversationActive()) {
+        ctx.game.setDialogUnderWay(false);
+    }
     return Variable::ofNull();
 }
 
 static Variable ActionPauseConversation(const std::vector<Variable> &args, const RoutineContext &ctx) {
-    // Execute
-    auto action = ctx.game.newAction<PauseConversationAction>();
-    getCaller(ctx)->addAction(std::move(action));
+    // Execute: a commandable caller pauses immediately rather than through its queue.
+    auto caller = getCaller(ctx);
+    if (caller->isCommandable()) {
+        ctx.game.pauseConversationBy(*caller);
+    }
     return Variable::ofNull();
 }
 
 static Variable ActionResumeConversation(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Execute
+    if (refusesCommand(ctx)) {
+        return Variable::ofNull();
+    }
     auto action = ctx.game.newAction<ResumeConversationAction>();
     getCaller(ctx)->addAction(std::move(action));
     return Variable::ofNull();
@@ -430,9 +653,13 @@ static Variable ActionJumpToLocation(const std::vector<Variable> &args, const Ro
 
     // Transform
 
-    // Execute
+    // Execute: only a creature that can be commanded jumps.
+    auto caller = std::dynamic_pointer_cast<Creature>(getCaller(ctx));
+    if (!caller || !caller->isCommandable()) {
+        return Variable::ofNull();
+    }
     auto action = ctx.game.newAction<JumpToLocationAction>(std::move(lLocation));
-    getCaller(ctx)->addAction(std::move(action));
+    caller->addAction(std::move(action));
     return Variable::ofNull();
 }
 
@@ -440,21 +667,32 @@ static Variable ActionCastSpellAtLocation(const std::vector<Variable> &args, con
     // Load
     auto nSpell = getInt(args, 0);
     auto lTargetLocation = getLocationArgument(args, 1);
-    auto nMetaMagic = getIntOrElse(args, 2, 0);
+    // nMetaMagic (2) changes nothing.
     auto bCheat = getIntOrElse(args, 3, 0);
     auto nProjectilePathType = getIntOrElse(args, 4, 0);
-    auto bInstantSpell = getIntOrElse(args, 5, 0);
+    // bInstantSpell (5) changes nothing either: a location cast is never
+    // instant.
 
     // Transform
-    auto spell = static_cast<SpellType>(nSpell);
+    auto spell = ctx.services.game.spells.get(static_cast<SpellType>(nSpell));
+    if (!spell) {
+        return Variable::ofNull();
+    }
     auto cheat = static_cast<bool>(bCheat);
-    auto projectilePathType = static_cast<ProjectilePathType>(nProjectilePathType);
-    auto instantSpell = static_cast<bool>(bInstantSpell);
+    auto projectilePathType = projectilePathFromScript(nProjectilePathType);
+    if (!projectilePathType) {
+        return Variable::ofNull();
+    }
 
     // Execute
-    auto action = ctx.game.newAction<CastSpellAtLocationAction>(spell, lTargetLocation, nMetaMagic, cheat, projectilePathType, instantSpell);
     auto caller = getCaller(ctx);
-    caller->addAction(std::move(action));
+    std::optional<SpellSelection> selection;
+    if (!scriptCastSource(*caller, *spell, cheat, selection)) {
+        return Variable::ofNull();
+    }
+    auto action = ctx.game.newAction<CastSpellAtLocationAction>(spell, lTargetLocation, cheat,
+                                                                *projectilePathType, /*instantSpell=*/false, std::nullopt, std::nullopt, std::nullopt, selection);
+    submitScriptCast(ctx.game, *caller, std::move(action));
     return Variable::ofNull();
 }
 
@@ -466,6 +704,9 @@ static Variable ActionSpeakStringByStrRef(const std::vector<Variable> &args, con
     // Transform
 
     // Execute
+    if (refusesCommand(ctx)) {
+        return Variable::ofNull();
+    }
     auto action = ctx.game.newAction<SpeakStringByStrRefAction>(nStrRef, nTalkVolume);
     auto caller = getCaller(ctx);
     caller->addAction(std::move(action));
@@ -481,26 +722,54 @@ static Variable ActionUseFeat(const std::vector<Variable> &args, const RoutineCo
     auto feat = static_cast<FeatType>(nFeat);
 
     // Execute
-    auto action = ctx.game.newAction<UseFeatAction>(feat, oTarget);
-    auto caller = getCaller(ctx);
-    caller->addAction(std::move(action));
+    // A creature in an area uses a feat it holds, at the highest rank of the
+    // chain it holds; only an attack feat makes an attack. The attack is an
+    // ordinary attack entry on the creature's round, without its dispatcher:
+    // it waits there until a dispatcher heads the creature's queue.
+    auto creature = std::dynamic_pointer_cast<Creature>(getCaller(ctx));
+    if (!creature || !creature->spatialArea()) {
+        return Variable::ofNull();
+    }
+    if (creature->useFeat(feat) == FeatType::Invalid) {
+        return Variable::ofNull();
+    }
+    ctx.game.combat().addRoundAttack(*creature, oTarget);
     return Variable::ofNull();
 }
 
 static Variable ActionUseSkill(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
     auto nSkill = getInt(args, 0);
-    auto oTarget = getObject(args, 1, ctx);
     auto nSubSkill = getIntOrElse(args, 2, 0);
-    auto oItemUsed = getObjectOrNull(args, 3, ctx);
+    auto oTarget = getObjectOrNull(args, 1, ctx);
+    // The item is optional: only healing and a spike on a lock use one.
+    auto itemUsed = std::dynamic_pointer_cast<Item>(getObjectOrNull(args, 3, ctx));
 
     // Transform
     auto skill = static_cast<SkillType>(nSkill);
-    auto itemUsed = checkItem(oItemUsed);
 
     // Execute
-    auto action = ctx.game.newAction<UseSkillAction>(skill, std::move(oTarget), nSubSkill, std::move(itemUsed));
-    getCaller(ctx)->addAction(std::move(action));
+    // A skill is used by a creature in an area, on a target that exists.
+    auto creature = std::dynamic_pointer_cast<Creature>(getCaller(ctx));
+    if (!creature || !creature->spatialArea() || !oTarget) {
+        return Variable::ofNull();
+    }
+    // A subskill passed as the skill queues nothing, though a creature that
+    // cannot use Demolitions is told so.
+    const bool subSkillId = nSkill >= static_cast<int>(SubSkill::FlagTrap) && nSkill <= static_cast<int>(SubSkill::ExamineTrap);
+    if (subSkillId) {
+        creature->admitSkillUse(SkillType::Demolitions);
+        return Variable::ofNull();
+    }
+    // Mine work goes by the subskill and never sets a mine.
+    if (skill == SkillType::Demolitions) {
+        itemUsed.reset();
+    }
+    auto action = creature->useSkill(skill, std::move(oTarget), nSubSkill, std::move(itemUsed));
+    if (!action || refusesCommand(ctx)) {
+        return Variable::ofNull();
+    }
+    creature->addAction(std::move(action));
     return Variable::ofNull();
 }
 
@@ -511,6 +780,9 @@ static Variable ActionDoCommand(const std::vector<Variable> &args, const Routine
     // Transform
 
     // Execute
+    if (refusesCommand(ctx)) {
+        return Variable::ofNull();
+    }
     auto commandAction = ctx.game.newAction<DoCommandAction>(std::move(aActionToDo));
     getCaller(ctx)->addAction(std::move(commandAction));
     return Variable::ofNull();
@@ -524,8 +796,30 @@ static Variable ActionUseTalentOnObject(const std::vector<Variable> &args, const
     // Transform
 
     // Execute
-    auto action = ctx.game.newAction<UseTalentOnObjectAction>(tChosenTalent, oTarget);
     auto caller = getCaller(ctx);
+    auto action = ctx.game.newAction<UseTalentOnObjectAction>(tChosenTalent, oTarget, *caller);
+    const auto &talent = action->subAction();
+    if (!talent) {
+        return Variable::ofNull();
+    }
+    // A feat talent goes on the caster's round at once, as an attack with
+    // that feat.
+    if (auto *feat = dyn_cast<UseFeatAction>(talent.get())) {
+        auto &caster = *dyn_cast<Creature>(caller.get());
+        ctx.game.combat().scheduleAttack(caster, oTarget, feat->feat());
+        return Variable::ofNull();
+    }
+    // A spell talent goes on the caster's round at once: an item's power as
+    // the use of the item, any other as a cast.
+    if (auto *cast = dyn_cast<CastSpellAtObjectAction>(talent.get())) {
+        auto &caster = *dyn_cast<Creature>(caller.get());
+        if (cast->item()) {
+            ctx.game.useItem(caster, **cast->item(), *cast->itemProperty(), talent);
+        } else {
+            ctx.game.combat().scheduleCast(caster, talent);
+        }
+        return Variable::ofNull();
+    }
     caller->addAction(std::move(action));
     return Variable::ofNull();
 }
@@ -538,9 +832,21 @@ static Variable ActionUseTalentAtLocation(const std::vector<Variable> &args, con
     // Transform
 
     // Execute
-    auto action = ctx.game.newAction<UseTalentAtLocationAction>(tChosenTalent, lTargetLocation);
     auto caller = getCaller(ctx);
-    caller->addAction(std::move(action));
+    auto action = ctx.game.newAction<UseTalentAtLocationAction>(tChosenTalent, lTargetLocation, *caller);
+    const auto &talent = action->subAction();
+    if (!talent) {
+        return Variable::ofNull();
+    }
+    // The talent goes on the caster's round at once: an item's power as the
+    // use of the item, any other as a cast.
+    auto *cast = dyn_cast<CastSpellAtLocationAction>(talent.get());
+    auto &caster = *dyn_cast<Creature>(caller.get());
+    if (cast->item()) {
+        ctx.game.useItem(caster, **cast->item(), *cast->itemProperty(), talent);
+    } else {
+        ctx.game.combat().scheduleCast(caster, talent);
+    }
     return Variable::ofNull();
 }
 
@@ -551,9 +857,13 @@ static Variable ActionInteractObject(const std::vector<Variable> &args, const Ro
     // Transform
     auto placeable = checkPlaceable(oPlaceable);
 
-    // Execute
-    auto action = ctx.game.newAction<InteractObjectAction>(std::move(placeable));
-    getCaller(ctx)->addAction(std::move(action));
+    // Execute: a creature that takes commands uses the placeable.
+    auto caller = getCaller(ctx);
+    if (!isa<Creature>(caller) || refusesCommand(ctx)) {
+        return Variable::ofNull();
+    }
+    auto action = ctx.game.newAction<OpenContainerAction>(std::move(placeable));
+    caller->addAction(std::move(action));
     return Variable::ofNull();
 }
 
@@ -565,17 +875,36 @@ static Variable ActionMoveAwayFromLocation(const std::vector<Variable> &args, co
 
     // Transform
     auto run = static_cast<bool>(bRun);
+    auto caller = getCaller(ctx);
+    auto creature = dyn_cast<Creature>(caller);
 
     // Execute
+    // Only a creature that takes commands can be sent away, and one already
+    // out of range of the location stays where it is. The first leg is set
+    // off now, from where the creature stands, in a straight line.
+    if (!creature || !creature->isCommandable() ||
+        creature->getSquareDistanceTo(lMoveAwayFrom->position()) > fMoveAwayRange * fMoveAwayRange) {
+        return Variable::ofNull();
+    }
+    const glm::vec3 point = ctx.game.module()->area()->computeAwayPoint(*creature, lMoveAwayFrom->position(), fMoveAwayRange);
+    static constexpr bool kForce = false;
+    static constexpr float kNoTimeout = -1.0f;
+    static constexpr float kToThePoint = 0.0f;
+    static constexpr bool kStraight = true;
+    creature->addAction(ctx.game.newAction<MoveToLocationAction>(
+        std::make_shared<Location>(point, 0.0f), run, kForce, kNoTimeout, kToThePoint, kStraight));
     auto action = ctx.game.newAction<MoveAwayFromLocation>(std::move(lMoveAwayFrom), run, fMoveAwayRange);
-    getCaller(ctx)->addAction(std::move(action));
+    creature->addAction(std::move(action), creature->actions().lastGroup());
     return Variable::ofNull();
 }
 
 static Variable ActionSurrenderToEnemies(const std::vector<Variable> &args, const RoutineContext &ctx) {
-    // Execute
-    auto action = ctx.game.newAction<SurrenderToEnemiesAction>();
-    getCaller(ctx)->addAction(std::move(action));
+    // Only a creature other than a player character queues a surrender.
+    auto caller = dyn_cast<Creature>(getCaller(ctx));
+    if (!caller || caller->isPC()) {
+        return Variable::ofNull();
+    }
+    caller->addAction(ctx.game.newAction<SurrenderToEnemiesAction>());
     return Variable::ofNull();
 }
 
@@ -605,8 +934,7 @@ static Variable ActionForceMoveToObject(const std::vector<Variable> &args, const
     auto run = static_cast<bool>(bRun);
 
     // Execute
-    auto action = ctx.game.newAction<MoveToObjectAction>(std::move(oMoveTo), run, fRange, true, fTimeout);
-    getCaller(ctx)->addAction(std::move(action));
+    queueMoveToObject(ctx, std::move(oMoveTo), run, fRange, true, fTimeout);
     return Variable::ofNull();
 }
 
@@ -615,12 +943,12 @@ static Variable ActionEquipMostDamagingMelee(const std::vector<Variable> &args, 
     auto oVersus = getObjectOrNull(args, 0, ctx);
     auto bOffHand = getIntOrElse(args, 1, 0);
 
-    // Transform
-    auto offHand = static_cast<bool>(bOffHand);
-
     // Execute
-    auto action = ctx.game.newAction<EquipMostDamagingMeleeAction>(std::move(oVersus), offHand);
-    getCaller(ctx)->addAction(std::move(action));
+    // The choice is made as the script runs; only the equip is queued.
+    auto caller = std::dynamic_pointer_cast<Creature>(getCaller(ctx));
+    if (caller && caller->isCommandable()) {
+        equipMostDamagingMeleeWeapon(ctx.game, *caller, oVersus, bOffHand != 0);
+    }
     return Variable::ofNull();
 }
 
@@ -628,18 +956,23 @@ static Variable ActionEquipMostDamagingRanged(const std::vector<Variable> &args,
     // Load
     auto oVersus = getObjectOrNull(args, 0, ctx);
 
-    // Transform
-
     // Execute
-    auto action = ctx.game.newAction<EquipMostDamagingRangedAction>(std::move(oVersus));
-    getCaller(ctx)->addAction(std::move(action));
+    // Without a better ranged weapon the melee choice is made for the main hand.
+    if (auto caller = std::dynamic_pointer_cast<Creature>(getCaller(ctx)); caller && caller->isCommandable()) {
+        if (!equipMostDamagingRangedWeapon(ctx.game, *caller, oVersus)) {
+            equipMostDamagingMeleeWeapon(ctx.game, *caller, oVersus, false);
+        }
+    }
     return Variable::ofNull();
 }
 
 static Variable ActionEquipMostEffectiveArmor(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Execute
-    auto action = ctx.game.newAction<EquipMostEffectiveArmorAction>();
-    getCaller(ctx)->addAction(std::move(action));
+    // The choice is made as the script runs; only the equip is queued.
+    auto caller = std::dynamic_pointer_cast<Creature>(getCaller(ctx));
+    if (caller && caller->isCommandable()) {
+        equipMostEffectiveArmor(ctx.game, *caller);
+    }
     return Variable::ofNull();
 }
 
@@ -650,6 +983,9 @@ static Variable ActionUnlockObject(const std::vector<Variable> &args, const Rout
     // Transform
 
     // Execute
+    if (!UnlockObjectAction::admits(*getCaller(ctx))) {
+        return Variable::ofNull();
+    }
     auto action = ctx.game.newAction<UnlockObjectAction>(std::move(oTarget));
     getCaller(ctx)->addAction(std::move(action));
     return Variable::ofNull();
@@ -662,6 +998,9 @@ static Variable ActionLockObject(const std::vector<Variable> &args, const Routin
     // Transform
 
     // Execute
+    if (!LockObjectAction::admits(*getCaller(ctx))) {
+        return Variable::ofNull();
+    }
     auto action = ctx.game.newAction<LockObjectAction>(std::move(oTarget));
     getCaller(ctx)->addAction(std::move(action));
     return Variable::ofNull();
@@ -670,16 +1009,31 @@ static Variable ActionLockObject(const std::vector<Variable> &args, const Routin
 static Variable ActionCastFakeSpellAtObject(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
     auto nSpell = getInt(args, 0);
-    auto oTarget = getObject(args, 1, ctx);
+    auto oTarget = getObjectOrNull(args, 1, ctx);
     auto nProjectilePathType = getIntOrElse(args, 2, 0);
 
     // Transform
-    auto spell = static_cast<SpellType>(nSpell);
-    auto projectilePathType = static_cast<ProjectilePathType>(nProjectilePathType);
+    auto spell = ctx.services.game.spells.get(static_cast<SpellType>(nSpell));
+    if (!spell) {
+        return Variable::ofNull();
+    }
+    auto projectilePathType = projectilePathFromScript(nProjectilePathType);
+    if (!projectilePathType) {
+        return Variable::ofNull();
+    }
 
-    // Execute
-    auto action = ctx.game.newAction<CastFakeSpellAtObjectAction>(spell, std::move(oTarget), projectilePathType);
-    getCaller(ctx)->addAction(std::move(action));
+    // Execute: nothing is cast at an object that does not exist.
+    if (!oTarget) {
+        return Variable::ofNull();
+    }
+    auto caller = getCaller(ctx);
+    if (!castsForScripts(*caller)) {
+        return Variable::ofNull();
+    }
+    auto action = ctx.game.newAction<CastSpellAtObjectAction>(std::move(spell), std::move(oTarget), /*item=*/std::nullopt,
+                                                              /*cheat=*/false, *projectilePathType, /*instantSpell=*/false, std::nullopt, std::nullopt,
+                                                              std::nullopt, std::nullopt, /*fake=*/true);
+    submitScriptCast(ctx.game, *caller, std::move(action));
     return Variable::ofNull();
 }
 
@@ -690,12 +1044,24 @@ static Variable ActionCastFakeSpellAtLocation(const std::vector<Variable> &args,
     auto nProjectilePathType = getIntOrElse(args, 2, 0);
 
     // Transform
-    auto spell = static_cast<SpellType>(nSpell);
-    auto projectilePathType = static_cast<ProjectilePathType>(nProjectilePathType);
+    auto spell = ctx.services.game.spells.get(static_cast<SpellType>(nSpell));
+    if (!spell) {
+        return Variable::ofNull();
+    }
+    auto projectilePathType = projectilePathFromScript(nProjectilePathType);
+    if (!projectilePathType) {
+        return Variable::ofNull();
+    }
 
     // Execute
-    auto action = ctx.game.newAction<CastFakeSpellAtLocationAction>(spell, std::move(lTarget), projectilePathType);
-    getCaller(ctx)->addAction(std::move(action));
+    auto caller = getCaller(ctx);
+    if (!castsForScripts(*caller)) {
+        return Variable::ofNull();
+    }
+    auto action = ctx.game.newAction<CastSpellAtLocationAction>(std::move(spell), std::move(lTarget),
+                                                                /*cheat=*/false, *projectilePathType, /*instantSpell=*/false, std::nullopt, std::nullopt, std::nullopt,
+                                                                std::nullopt, std::nullopt, /*fake=*/true);
+    submitScriptCast(ctx.game, *caller, std::move(action));
     return Variable::ofNull();
 }
 
@@ -705,16 +1071,25 @@ static Variable ActionBarkString(const std::vector<Variable> &args, const Routin
 
     // Transform
 
-    // Execute
+    // Execute: only a creature barks, and nobody does while a conversation is
+    // under way.
+    auto caller = std::dynamic_pointer_cast<Creature>(getCaller(ctx));
+    if (!caller || ctx.game.isDialogUnderWay()) {
+        return Variable::ofNull();
+    }
     auto action = ctx.game.newAction<BarkStringAction>(strRef);
-    getCaller(ctx)->addAction(std::move(action));
+    caller->addAction(std::move(action));
     return Variable::ofNull();
 }
 
 static Variable ActionFollowLeader(const std::vector<Variable> &args, const RoutineContext &ctx) {
-    // Execute
+    // Execute: only a party member that can be commanded follows the leader.
+    auto caller = std::dynamic_pointer_cast<Creature>(getCaller(ctx));
+    if (!caller || !caller->isPartyMember() || !caller->isCommandable()) {
+        return Variable::ofNull();
+    }
     auto action = ctx.game.newAction<FollowLeaderAction>();
-    getCaller(ctx)->addAction(std::move(action));
+    caller->addAction(std::move(action));
     return Variable::ofNull();
 }
 
@@ -724,9 +1099,13 @@ static Variable ActionFollowOwner(const std::vector<Variable> &args, const Routi
 
     // Transform
 
-    // Execute
+    // Execute: only a puppet that can be commanded follows its owner.
+    auto caller = std::dynamic_pointer_cast<Creature>(getCaller(ctx));
+    if (!caller || !caller->isPuppet() || !caller->isCommandable()) {
+        return Variable::ofNull();
+    }
     auto action = ctx.game.newAction<FollowOwnerAction>(fRange);
-    getCaller(ctx)->addAction(std::move(action));
+    caller->addAction(std::move(action));
     return Variable::ofNull();
 }
 

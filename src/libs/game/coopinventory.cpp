@@ -1,6 +1,6 @@
 /* Copyright (c) 2026 The reone project contributors */
 
-// Co-op completeness (design note coop_net, "Co-op completeness"): the
+// Co-op completeness (eval/spec/coop_net.md, "Co-op completeness"): the
 // client's own use of the shared inventory (medpacs, usable items, equipping
 // its companion), its companion's level-up, placeables it may use, and the
 // host's barks. The host checks and carries out every request; a client
@@ -21,6 +21,7 @@
 #include "reone/game/d20/attributes.h"
 #include "reone/game/d20/spells.h"
 #include "reone/game/equipmentoperation.h"
+#include "reone/game/equipmentrules.h"
 #include "reone/game/game.h"
 #include "reone/game/coopreplication.h"
 #include "reone/game/gui/confirmpopup.h"
@@ -355,11 +356,33 @@ uint32_t CoopSession::clientHostItemId(uint32_t localItemId) const {
     return it != _invLocal.end() ? it->second : 0;
 }
 
+uint32_t CoopSession::clientWornHostItemId(const Item &localItem) const {
+    if (!_sheetValid) {
+        return 0;
+    }
+    auto creature = std::dynamic_pointer_cast<Creature>(localObjectForHost(_sheet.creature));
+    if (!creature) {
+        return 0;
+    }
+    for (const auto &[slot, worn] : creature->equipment()) {
+        if (worn.get() == &localItem && isWornActivationSlot(slot)) {
+            auto it = _equipHostIds.find(slot);
+            return it != _equipHostIds.end() ? it->second : 0;
+        }
+    }
+    return 0;
+}
+
 bool CoopSession::clientUseItem(const std::shared_ptr<Item> &localItem, uint32_t targetHostId) {
     if (!isClient()) {
         return false;
     }
     uint32_t hostItem = localItem ? clientHostItemId(localItem->id()) : 0;
+    if (!hostItem && localItem) {
+        // What the creature wears on an arm or the belt is used in place: the
+        // host's sheet names its worn items by slot.
+        hostItem = clientWornHostItemId(*localItem);
+    }
     if (!hostItem) {
         showNotice(NoticeKind::Refusal, "That item is not in the shared inventory");
         return true;

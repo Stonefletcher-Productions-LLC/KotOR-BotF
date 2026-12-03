@@ -17,6 +17,8 @@
 
 #include "reone/game/object/camera/animated.h"
 
+#include <boost/algorithm/string/predicate.hpp>
+
 #include "reone/game/di/services.h"
 #include "reone/graphics/types.h"
 #include "reone/scene/di/services.h"
@@ -49,26 +51,60 @@ void AnimatedCamera::update(float dt) {
     }
 }
 
-static const std::string &getAnimationName(int animNumber) {
-    static std::map<int, std::string> nameByNumber;
+static constexpr int kCameraClipBandSize = 128;
+static constexpr int kFirstLoopingCameraOrdinal = 1400;
+static constexpr int kLastLoopingCameraOrdinal = 1727;
 
-    auto maybeName = nameByNumber.find(animNumber);
-    if (maybeName != nameByNumber.end()) {
-        return maybeName->second;
+// The 29th clip of every band is named as clip 39.
+static constexpr int kMisnumberedCameraClipOffset = 28;
+static constexpr int kMisnumberedCameraClipNumber = 39;
+
+namespace {
+
+// Each band of ordinals names clips with its own suffix.
+struct CameraClipBand {
+    int base;
+    const char *suffix;
+};
+
+} // namespace
+
+static constexpr CameraClipBand kCameraClipBands[] {
+    {1000, ""},
+    {1200, "w"},
+    {1400, "l"},
+    {1600, "wl"}};
+
+std::string AnimatedCamera::getShotClipName(int ordinal) {
+    for (const auto &band : kCameraClipBands) {
+        int offset = ordinal - band.base;
+        if (offset >= 0 && offset < kCameraClipBandSize) {
+            int number = offset == kMisnumberedCameraClipOffset ? kMisnumberedCameraClipNumber : offset + 1;
+            return str(boost::format("cut%03d%s") % number % band.suffix);
+        }
     }
-    std::string name(str(boost::format("cut%03dw") % (animNumber - 1200 + 1)));
-
-    return nameByNumber.insert(std::make_pair(animNumber, std::move(name))).first->second;
+    return "";
 }
 
-void AnimatedCamera::playAnimation(int animNumber) {
-    if (_model) {
-        _model->playAnimation(reone::game::getAnimationName(animNumber));
+void AnimatedCamera::playAnimation(int ordinal) {
+    _requestedClip = getShotClipName(ordinal);
+    if (!_model || _requestedClip.empty()) {
+        return;
     }
+    AnimationProperties properties;
+    if (ordinal >= kFirstLoopingCameraOrdinal && ordinal <= kLastLoopingCameraOrdinal) {
+        properties.flags |= AnimationFlags::loop;
+    }
+    _model->playAnimation(_requestedClip, nullptr, std::move(properties));
 }
 
-bool AnimatedCamera::isAnimationFinished() const {
-    return _model ? _model->isAnimationFinished() : false;
+// Only the clip the last request named counts: a clip the model lacks leaves
+// the earlier one running, and that one is not waited for.
+bool AnimatedCamera::isRequestedClipPlaying() const {
+    if (!_model || _requestedClip.empty() || _model->isAnimationFinished()) {
+        return false;
+    }
+    return boost::iequals(_model->activeAnimationName(), _requestedClip);
 }
 
 void AnimatedCamera::setModel(std::shared_ptr<Model> model) {
@@ -78,7 +114,7 @@ void AnimatedCamera::setModel(std::shared_ptr<Model> model) {
 
     if (model) {
         auto &scene = _services.scene.graphs.get(_sceneName);
-        _model = scene.newModel(*model, ModelUsage::Camera);
+        _model = scene.newModel(model, ModelUsage::Camera);
         _model->attach("camerahook", *_sceneNode);
     } else {
         _model.reset();

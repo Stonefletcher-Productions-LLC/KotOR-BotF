@@ -36,6 +36,10 @@ EffectSourceKey getEffectSourceKey(const EffectInstance &effect) {
             };
         }
     }
+    return getEffectSpellKey(effect);
+}
+
+EffectSourceKey getEffectSpellKey(const EffectInstance &effect) {
     if (effect.spellId != std::numeric_limits<uint32_t>::max()) {
         return {
             EffectSourceKind::Spell,
@@ -45,78 +49,51 @@ EffectSourceKey getEffectSourceKey(const EffectInstance &effect) {
     return {EffectSourceKind::Independent, effect.id};
 }
 
-void EffectModifierReducer::addIncrease(
-    EffectSourceKey source, int subtype, int amount) {
-    add(_increases, source, subtype, amount);
-}
-
-void EffectModifierReducer::addDecrease(
-    EffectSourceKey source, int subtype, int amount) {
-    add(_decreases, source, subtype, amount);
-}
-
-int EffectModifierReducer::totalIncrease(int cap) const {
-    return cappedTotal(_increases, cap);
-}
-
-int EffectModifierReducer::totalDecrease(int cap) const {
-    return cappedTotal(_decreases, cap);
-}
-
-std::map<int, int> EffectModifierReducer::increasesBySubtype(int cap) const {
-    return cappedBySubtype(_increases, cap);
-}
-
-std::map<int, int> EffectModifierReducer::decreasesBySubtype(int cap) const {
-    return cappedBySubtype(_decreases, cap);
-}
-
-void EffectModifierReducer::add(
-    Values &values,
-    EffectSourceKey source,
-    int subtype,
-    int amount) {
-    if (amount <= 0) {
+void EffectSourceSlots::add(EffectSourceKey source, int amount, bool addsUp) {
+    if (source.kind != EffectSourceKind::Independent) {
+        auto it = _bySource.find(source);
+        if (it != _bySource.end()) {
+            it->second = addsUp ? it->second + amount : std::max(it->second, amount);
+            return;
+        }
+    }
+    if (_sources == _capacity) {
         return;
     }
-    Key key {source, subtype};
-    auto it = values.find(key);
-    if (it == values.end() || amount > it->second) {
-        values.insert_or_assign(key, amount);
+    ++_sources;
+    if (source.kind == EffectSourceKind::Independent) {
+        _independent += amount;
+    } else {
+        _bySource.emplace(source, amount);
     }
 }
 
-int EffectModifierReducer::cappedTotal(const Values &values, int cap) {
-    int result = 0;
-    for (const auto &[key, amount] : values) {
-        result = std::min(cap, result + amount);
-        if (result == cap) {
-            break;
-        }
+int EffectSourceSlots::total() const {
+    int sum = _independent;
+    for (const auto &[source, amount] : _bySource) {
+        sum += amount;
     }
-    return result;
+    return sum;
 }
 
-std::map<int, int> EffectModifierReducer::cappedBySubtype(
-    const Values &values, int cap) {
-    std::map<int, int> totals;
-    for (const auto &[key, amount] : values) {
-        totals[key.second] += amount;
-    }
+EffectBonusReducer EffectBonusReducer::forAbility(bool tsl) {
+    return EffectBonusReducer {getAbilityEffectIncreaseCap(tsl), getAbilityEffectDecreaseCap(tsl), true, getEffectSourceCapacity(tsl)};
+}
 
-    std::map<int, int> result;
-    int remaining = cap;
-    for (const auto &[subtype, amount] : totals) {
-        if (remaining <= 0) {
-            break;
-        }
-        int retained = std::min(remaining, amount);
-        if (retained > 0) {
-            result[subtype] = retained;
-            remaining -= retained;
-        }
-    }
-    return result;
+EffectBonusReducer EffectBonusReducer::forSkill(bool tsl) {
+    return EffectBonusReducer {getSkillEffectCap(tsl), getSkillEffectCap(tsl), false, getEffectSourceCapacity(tsl)};
+}
+
+void EffectBonusReducer::addIncrease(EffectSourceKey source, int amount) {
+    _increases.add(source, amount);
+}
+
+void EffectBonusReducer::addDecrease(EffectSourceKey source, int amount) {
+    _decreases.add(source, amount, _decreasesAddUp);
+}
+
+int EffectBonusReducer::total() const {
+    return std::min(_increases.total(), _increaseCap) - std::min(_decreases.total(), _decreaseCap);
 }
 
 } // namespace game

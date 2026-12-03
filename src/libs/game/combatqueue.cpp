@@ -21,8 +21,13 @@
 #include "reone/game/action/castspellatobject.h"
 #include "reone/game/action/usefeat.h"
 #include "reone/game/action/usetalentonobject.h"
+#include "reone/game/combat.h"
 #include "reone/game/d20/spell.h"
+#include "reone/game/game.h"
 #include "reone/game/object.h"
+#include "reone/game/object/creature.h"
+#include "reone/game/savedruntime.h"
+#include "reone/system/smallvector.h"
 
 namespace reone {
 
@@ -65,13 +70,77 @@ net::QueueEntry entryFor(const Action &action) {
     return entry;
 }
 
-std::vector<net::QueueEntry> entriesOf(const Object &object) {
+// MERGE-NOTE: built as upstream's HUD builds the host's own queue
+// (HUD::refreshActionQueueItems): the round action under way, then each entry
+// the round dispatcher still has pending. A slot the HUD draws no icon for
+// is left out.
+static std::optional<net::QueueEntry> pendingEntry(const Combat::PendingEntry &entry, bool dispatcher) {
+    switch (entry.type) {
+    case SavedScheduledAction::kAttackType:
+        return net::QueueEntry {net::kQueueAttack, 0};
+    case SavedScheduledAction::kCastSpellType:
+    case SavedScheduledAction::kItemCastSpellType:
+    case SavedScheduledAction::kFeatAttackType:
+        if (entry.command) {
+            return entryFor(entry.command->get().combatAction());
+        }
+        return std::nullopt;
+    case SavedScheduledAction::kSwitchWeaponsType:
+        if (dispatcher) {
+            return net::QueueEntry {net::kQueueSwap, 0};
+        }
+        return std::nullopt;
+    default:
+        return std::nullopt;
+    }
+}
+
+std::vector<net::QueueEntry> entriesOf(const Game &game, const Creature &creature) {
     std::vector<net::QueueEntry> entries;
-    for (const auto &action : object.actions()) {
+    auto add = [&entries](std::optional<net::QueueEntry> entry) {
+        if (entry && entry->kind != net::kQueueOther && entries.size() < net::kMaxQueueEntries) {
+            entries.push_back(*entry);
+        }
+    };
+    const auto &combat = game.combat();
+    const auto current = combat.currentRoundAction(creature);
+    SmallVector<Combat::PendingEntry, net::kMaxQueueEntries> pending;
+    combat.pendingScheduled(creature, pending);
+    bool currentShown = false;
+    for (const auto &node : creature.actions().nodes) {
         if (entries.size() >= net::kMaxQueueEntries) {
             break;
         }
-        entries.push_back(entryFor(*action));
+        if (!node->action || node->action->isCompleted() || node->action->isCancelled()) {
+            continue;
+        }
+        const SavedActionType type = node->type();
+        const bool dispatcher = type == SavedActionType::CombatDispatch;
+        const bool cast = type == SavedActionType::CastSpell || type == SavedActionType::ItemCastSpell;
+        if (((dispatcher && current) || cast || type == SavedActionType::AttackObject) && !currentShown) {
+            currentShown = true;
+            if (cast) {
+                add(entryFor(node->action->combatAction()));
+            } else if (current) {
+                add(pendingEntry(*current, dispatcher));
+            } else if (type == SavedActionType::AttackObject) {
+                // Under upstream's rounds (#383) an attack can wait for its
+                // round to start; it is still the attack the player queued.
+                add(net::QueueEntry {net::kQueueAttack, 0});
+            }
+        }
+        if (!dispatcher) {
+            continue;
+        }
+        if (pending.empty()) {
+            if (!currentShown) {
+                add(net::QueueEntry {net::kQueueAttack, 0});
+            }
+            continue;
+        }
+        for (const auto &entry : pending) {
+            add(pendingEntry(entry, true));
+        }
     }
     return entries;
 }

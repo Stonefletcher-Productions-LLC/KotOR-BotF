@@ -337,7 +337,7 @@ TEST_F(SharedPresentation, independent_hosts_refresh_supplied_k2_titles_and_foot
 
 // A K2 prestige class (the K2 systems merge's third class slot) gets its own
 // line on the K2-layout footer, alongside the existing two class lines
-// (design note third_class_line).
+// (eval/local_data/briefs/third_class_line.md).
 TEST_F(SharedPresentation, a_third_class_slot_gets_its_own_footer_line) {
     ScreenResources guis(options, scene, graphics, resources);
     auto inv = std::make_shared<InventoryMenu>(GameID::TSL, options, services(guis), items("Solo", 1, 1), []() {});

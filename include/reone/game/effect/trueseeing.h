@@ -23,13 +23,13 @@ namespace reone {
 
 namespace game {
 
-class TrueSeeingEffect : public Effect {
+class TrueSeeingEffect : public CopyableEffect<TrueSeeingEffect> {
 public:
     TrueSeeingEffect() :
-        Effect(EffectType::TrueSeeing) {
+        CopyableEffect(EffectType::TrueSeeing) {
     }
 
-    bool onApply(Object &object, const EffectInstance &instance) override;
+    EffectApplicationResult onApply(Object &object, EffectInstance &instance) override;
     void onRemove(Object &object, const EffectInstance &instance) override;
 };
 

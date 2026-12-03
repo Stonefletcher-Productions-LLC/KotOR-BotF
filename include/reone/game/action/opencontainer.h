@@ -20,7 +20,6 @@
 #include <functional>
 
 #include "../action.h"
-#include "objectapproach.h"
 
 namespace reone {
 
@@ -41,12 +40,17 @@ public:
     }
 
     void execute(std::shared_ptr<Action> self, Object &actor, float dt) override;
+    std::optional<SavedActionRecord> saveFacingState() const override;
+
+    /** A saved OpenContainer command. */
+    static std::shared_ptr<Action> restore(const SavedActionRecord &record, Game &game);
 
     const std::shared_ptr<Object> &object() const { return _object; }
 
     /**
-     * Co-op host: a client's creature reached the container. The client
-     * opens its own screen, so the host's screen stays as it is.
+     * Ours (co-op host): a client's creature reached the object. The handler
+     * runs in place of the host's own open or use (the client opens its own
+     * screen), after the approach and any trap the use springs.
      */
     using ReachedHandler = std::function<void(const std::shared_ptr<Object> &container)>;
     void setOnReached(ReachedHandler handler) { _onReached = std::move(handler); }
@@ -54,9 +58,10 @@ public:
 private:
     std::shared_ptr<Object> _object;
     ReachedHandler _onReached;
-    ObjectApproach _approach;
-
-    void openAt(Object &actor);
+    /** Whether the creature walked up to the object for this use. */
+    bool _approached {false};
+    /** Whether the walk was held up close by and the object is used from there. */
+    bool _usedFromHere {false};
 };
 
 } // namespace game

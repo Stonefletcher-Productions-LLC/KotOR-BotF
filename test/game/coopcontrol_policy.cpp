@@ -266,7 +266,7 @@ TEST(CoopControlPolicy, deterministic) {
 /*
  * Fixed bug: the Endar Spire's first-room door (end_m01aa, end_door01).
  *
- * Seen (development notes (not included): host log, save "000003 - Game2"):
+ * Seen (eval/local_data/trask_door_repro: host log, save "000003 - Game2"):
  * a guest controls end_trask; it clicks the door twice, both open_door
  * commands are accepted, Trask walks to the door and nothing happens.
  *

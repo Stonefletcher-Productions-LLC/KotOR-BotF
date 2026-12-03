@@ -42,6 +42,17 @@ constexpr int kMaxTextChars = 128;
 constexpr int kMaxGrassClusters = 256;
 constexpr int kMaxWalkmeshMaterials = 32;
 
+/** A mode the display can show: its size in pixels and its refresh rate in whole hertz. */
+struct DisplayMode {
+    int width {0};
+    int height {0};
+    int refreshRate {0};
+
+    bool operator==(const DisplayMode &other) const {
+        return width == other.width && height == other.height && refreshRate == other.refreshRate;
+    }
+};
+
 enum class TextureUsage {
     Default,
     ColorBuffer,
@@ -53,7 +64,14 @@ enum class TextureUsage {
     Movie,
     GUI,
     Font,
-    Noise
+    Noise,
+    /** The image an area's map is drawn from, at whatever size the map takes. */
+    AreaMap,
+    /**
+     * An image drawn as one on a particle, a billboard, grass or the screen,
+     * with a model's main texture's filtering.
+     */
+    Sprite
 };
 
 enum class TextureQuality {
@@ -63,8 +81,10 @@ enum class TextureQuality {
 };
 
 enum class TGADataType {
+    ColorMapped = 1,
     RGBA = 2,
     Grayscale = 3,
+    ColorMapped_RLE = 9,
     RGBA_RLE = 10
 };
 
@@ -126,6 +146,7 @@ enum class PolygonMode {
 };
 
 enum class TextGravity {
+    LeftBottom,
     LeftCenter,
     LeftTop,
     CenterBottom,
@@ -171,15 +192,16 @@ struct TextureUnits {
     static constexpr int shadowMapArray = 15;
     static constexpr int irradianceMapArray = 16;
     static constexpr int prefilteredEnvMapArray = 17;
+    static constexpr int mainTexArray = 18;
 
     // Cubemaps
 
-    static constexpr int envMapCube = 18;
-    static constexpr int shadowMapCube = 19;
+    static constexpr int envMapCube = 19;
+    static constexpr int shadowMapCube = 20;
 
     // 2D (surface detail, Tier 4)
 
-    static constexpr int materialMap = 20;
+    static constexpr int materialMap = 21;
 };
 
 // MDL
@@ -213,6 +235,15 @@ struct MdlClassification {
     static constexpr int lightsaber = 0x10;
     static constexpr int placeable = 0x20;
     static constexpr int flyer = 0x40;
+    /** Left out of scene hits, such as a camera's. */
+    static constexpr int sceneHitExcluded = 0x80;
+};
+
+struct MdlSubclassification {
+    /** The model stands in every room. */
+    static constexpr int inEveryRoom = 1;
+    /** A placeable-classified model takes scene hits all the same, such as a camera's. */
+    static constexpr int hitFilterOverride = 4;
 };
 
 struct MdlNodeFlags {

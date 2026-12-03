@@ -37,7 +37,7 @@ class ITwoDAs;
 namespace game {
 
 // statescripts.2da, removefxondeath.2da and formations.2da
-// (design note c11_data).
+// (eval/spec/c11_data.md).
 
 class Creature;
 struct EffectInstance;
@@ -81,7 +81,7 @@ struct EffectIconEntry {
 /**
  * The effect icons of a creature's effects (SetEffectIcon rows, each once),
  * in ascending effecticon.2da priority, then row. Data only: the HUD draws
- * them (reone choice for the order; design note c11_data).
+ * them (reone choice for the order; eval/spec/c11_data.md).
  */
 std::vector<EffectIconEntry> creatureEffectIcons(resource::ITwoDAs &twoDas, const Creature &creature);
 

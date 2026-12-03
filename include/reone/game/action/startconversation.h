@@ -17,6 +17,11 @@
 
 #pragma once
 
+#include <functional>
+#include <optional>
+
+#include <glm/vec3.hpp>
+
 #include "reone/resource/types.h"
 
 #include "../action.h"
@@ -25,6 +30,16 @@
 namespace reone {
 
 namespace game {
+
+class Creature;
+
+/**
+ * Co-op fork: the point on the line from \p from to \p target nearest
+ * \p target that \p reachable accepts, tried back from \p target in steps of
+ * \p step metres; nothing when none is.
+ */
+std::optional<glm::vec3> nearestReachableAlong(const glm::vec3 &from, const glm::vec3 &target, float step,
+                                               const std::function<bool(const glm::vec3 &)> &reachable);
 
 class StartConversationAction : public Action {
 public:
@@ -59,13 +74,27 @@ public:
     }
 
     void execute(std::shared_ptr<Action> self, Object &actor, float dt) override;
-    void cancel(std::shared_ptr<Action> self, Object &actor) override;
+    bool cancel(std::shared_ptr<Action> self, Object &actor) override;
+    void onQueued(Object &actor) override;
     void admit();
+    /**
+     * Whether the request holds its dialog admission. One refused admission
+     * (another conversation is pending or running) has completed and starts
+     * nothing: the conversation under way, if any, is that other one's.
+     */
+    bool holdsAdmission() const { return static_cast<bool>(_fadeDialog); }
 
     /** A player's click-to-talk: yields its admission to a scripted request. */
     void setPlayerOrder(bool playerOrder) { _playerOrder = playerOrder; }
 
     std::optional<SavedActionRecord> saveFacingState() const override;
+    /**
+     * A saved StartConversation command, with whether its speaker has set off
+     * toward the partner and the companion that handed it on; none once the
+     * one talked to is gone, or when the dialog name or the private flag is
+     * not one a command carries.
+     */
+    static std::shared_ptr<Action> restore(const SavedActionRecord &record, Game &game);
 
     bool isStartRangeIgnored() const { return _ignoreStartRange; }
 
@@ -87,6 +116,44 @@ private:
     bool _admitted {false};
     bool _playerOrder {false};
     GlobalFade::DialogTicket _fadeDialog;
+    /** The companion that handed this conversation to the player character. */
+    std::shared_ptr<Creature> _transferredFrom;
+    /** Whether the speaker has set off toward the partner. */
+    bool _approaching {false};
+    /**
+     * The point of the walk under way, halfway from where the speaker set out
+     * to the partner's use point. Not saved: a restored approach sets out
+     * afresh unless the partner is within ten metres.
+     */
+    std::optional<glm::vec3> _walkPoint;
+    /** The range the walk under way closes to: the partner's use range and a metre. */
+    float _walkRange {0.0f};
+    /** The walk heads for the partner's use point: no way was found to the point halfway. */
+    bool _walkingToUsePoint {false};
+    /**
+     * Co-op fork: the walk heads for the ground nearest a partner no way
+     * reaches, onto that point; arriving there out of the start distance ends
+     * the request.
+     */
+    bool _walkingToNearest {false};
+    /** No way to the partner at all: the request ends. */
+    bool _unreachable {false};
+    /**
+     * Co-op fork: the hand-off (handOffToPlayer) shut the player's input off
+     * for its fade; this request, the player character's, gives it back
+     * however it ends.
+     */
+    bool _holdsPlayerInput {false};
+
+    /** Gives back the player's input this request shut off, if it did. */
+    void releasePlayerInput();
+    /** Brings the speaker close enough to its partner; true once it is. */
+    bool approach(Creature &speaker, float dt);
+    /** A companion's conversation goes to the player character instead. */
+    bool handsOffToPlayer(const std::shared_ptr<Object> &actor) const;
+    void handOffToPlayer(std::shared_ptr<Action> self, Object &actor);
+    /** The player character takes its companion's place; false while the screen still fades. */
+    bool takeOverFromCompanion(Object &actor);
 };
 
 } // namespace game

@@ -1,6 +1,6 @@
 /* Copyright (c) 2026 The reone project contributors */
 
-// Guest control (playtest 2026-10-22, design note coop_playtest_1022 rows
+// Guest control (playtest 2026-10-22, eval/spec/coop_playtest_1022.md rows
 // 1, 2/3, 12, 13): a guest's movement keys steer its creature directly on
 // the host, the guest sees its own creature from the newest state the host
 // sent (with a short, presentation-only prediction while the keys are held),
@@ -167,8 +167,25 @@ void CoopSession::hostApplySteering() {
                 actor->noteDirectControl();
                 actor->clearAllActions();
                 actor->clearPath();
-                area.moveCreature(actor, glm::normalize(steerDirection(client.steer.facing)), client.steer.run, dt, FLT_MAX);
-                actor->setMovementType(client.steer.run ? Creature::MovementType::Run : Creature::MovementType::Walk);
+                // Driven as the host's keys drive its leader (driveLeader):
+                // pushed past companions, slid along walls and the edges of
+                // ground it cannot walk on, never stepped onto it.
+                const bool run = client.steer.run && !actor->isRunLimited();
+                if ((actor->effectAIStateMask() & Creature::kAIStateMove) != 0) {
+                    const glm::vec2 dir {glm::normalize(steerDirection(client.steer.facing))};
+                    actor->setFacing(-portable::atan2f(dir.x, dir.y));
+                    switch (driveLeader(_game, area, actor, dir, (run ? actor->runSpeed() : actor->walkSpeed()) * dt)) {
+                    case DriveStep::Turned:
+                        ++client.steerTurned;
+                        break;
+                    case DriveStep::Stayed:
+                        ++client.steerStayed;
+                        break;
+                    default:
+                        break;
+                    }
+                }
+                actor->setMovementType(run ? Creature::MovementType::Run : Creature::MovementType::Walk);
                 moved = true;
                 ++client.steerTicks;
             } else if (reason != CommandReject::None) {

@@ -23,13 +23,14 @@ namespace reone {
 
 namespace game {
 
-class EntangleEffect : public Effect {
+class EntangleEffect : public CopyableEffect<EntangleEffect> {
 public:
     EntangleEffect() :
-        Effect(EffectType::Entangle) {
+        CopyableEffect(EffectType::Entangle) {
     }
 
-    bool onApply(Object &object, const EffectInstance &instance) override;
+    EffectApplicationResult onApply(Object &object, EffectInstance &) override;
+    void onRemove(Object &object, const EffectInstance &) override;
 };
 
 } // namespace game

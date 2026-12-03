@@ -53,40 +53,6 @@ bool mayRun(bool stealthed, bool hasStealthRunFeat) {
     return !stealthed || hasStealthRunFeat;
 }
 
-int awarenessModifier(const AwarenessInputs &inputs) {
-    int modifier = inputs.awarenessSkill;
-    if (inputs.distance > 0.0f) {
-        modifier -= static_cast<int>(std::floor(inputs.distance / kDistancePenaltyStep));
-    }
-    if (inputs.observerRunning) {
-        modifier -= kObserverRunningPenalty;
-    }
-    if (inputs.targetBehind) {
-        modifier -= kRearArcPenalty;
-    }
-    if (inputs.observerInCombat) {
-        modifier -= kObserverInCombatPenalty;
-    }
-    return modifier;
-}
-
-bool isBehind(float observerFacing, float dx, float dy) {
-    // Facing 0 looks along +Y; the engine's forward is (-sin f, cos f).
-    float fx = -std::sin(observerFacing);
-    float fy = std::cos(observerFacing);
-    return fx * dx + fy * dy < 0.0f;
-}
-
-CheckResult check(int awarenessRoll, int awarenessModifierTotal, int stealthRoll, int stealthSkill) {
-    CheckResult result;
-    result.awarenessRoll = awarenessRoll;
-    result.awarenessTotal = awarenessRoll + awarenessModifierTotal;
-    result.stealthRoll = stealthRoll;
-    result.stealthTotal = stealthRoll + stealthSkill;
-    result.detected = result.awarenessTotal > result.stealthTotal;
-    return result;
-}
-
 int poolAfterDetection(int current, int decrement, bool enabled) {
     if (!enabled) {
         return current;

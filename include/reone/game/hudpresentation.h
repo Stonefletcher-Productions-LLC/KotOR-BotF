@@ -59,7 +59,7 @@ enum class PresentationFamily {
     /// Menus: the main menu and its sub-menus, options, character generation,
     /// level-up, the in-game menus, store, container, upgrade bench, party
     /// selection and the loading screen. Presented per the HUD profile, so a
-    /// K2 HUD brings K2 menus with it (design note p1_k2menus).
+    /// K2 HUD brings K2 menus with it (eval/spec/p1_k2menus.md).
     Menu,
     /// The HUD and the screens it opens directly: presented per the HUD profile.
     Hud,

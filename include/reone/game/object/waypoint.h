@@ -48,8 +48,8 @@ public:
         const resource::Gff &gff,
         const SerializedIdentityContext &identityContext);
 
-    bool isMapNoteEnabled() const { return _mapNoteEnabled; }
     bool hasMapNote() const { return _hasMapNote; }
+    bool isMapNoteEnabled() const { return _mapNoteEnabled; }
     /** SetMapPinEnabled: whether the note shows on the area map. */
     void setMapNoteEnabled(bool enabled) { _mapNoteEnabled = enabled; }
 

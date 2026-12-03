@@ -19,6 +19,7 @@
 
 #include "reone/graphics/pixelutil.h"
 #include "reone/graphics/textureutil.h"
+#include "reone/graphics/uniforms.h"
 #include "reone/system/exception/notimplemented.h"
 #include "reone/system/threadutil.h"
 
@@ -113,6 +114,10 @@ static uint32_t getFilterGL(Texture::Filtering filter) {
     }
 }
 
+int Texture::imageFeatureMask() const {
+    return _features.blending == Blending::PunchThrough ? UniformsFeatureFlags::punchthrough : 0;
+}
+
 void Texture::init() {
     if (_inited) {
         return;
@@ -125,6 +130,23 @@ void Texture::init() {
     refresh();
 
     _inited = true;
+    for (auto &frame : _cubeFrames) {
+        frame->init();
+    }
+}
+
+void Texture::setAnisotropy(float anisotropy) {
+    _properties.anisotropy = anisotropy;
+    for (auto &frame : _cubeFrames) {
+        frame->setAnisotropy(anisotropy);
+    }
+}
+
+Texture &Texture::cubeFrame(int index) {
+    if (index <= 0 || index > static_cast<int>(_cubeFrames.size())) {
+        return *this;
+    }
+    return *_cubeFrames[index - 1];
 }
 
 void Texture::deinit() {
@@ -226,6 +248,9 @@ static float maxAnisotropy() {
 
 void Texture::applyAnisotropy(float anisotropy) {
     anisotropy = std::clamp(anisotropy, 1.0f, maxAnisotropy());
+    for (auto &frame : _cubeFrames) {
+        frame->applyAnisotropy(anisotropy);
+    }
     if (_properties.anisotropy == anisotropy) {
         return;
     }
@@ -238,106 +263,35 @@ void Texture::applyAnisotropy(float anisotropy) {
 }
 
 void Texture::refresh() {
+    int levels = 1;
     if (isCubeMapArray()) {
         refreshCubeMapArray();
     } else if (isCubeMap()) {
-        refreshCubeMap();
+        levels = refreshCubeMap();
     } else if (is2DArray()) {
         refresh2DArray();
     } else if (is2D()) {
-        refresh2D();
+        levels = refresh2D();
     } else {
         throw NotImplementedException("Unsupported texture type: " + std::to_string(static_cast<int>(_type)));
     }
-    bool hasMipMaps = is2D() && !_layers.empty() && !_layers.front().mipMaps.empty();
-    if (hasMipMaps) {
-        // A chain from the file: sample exactly the levels it holds.
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 0);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, static_cast<GLint>(_layers.front().mipMaps.size()));
-        if (isMipmapFilter(_properties.minFilter) && _properties.anisotropy > 1.0f) {
-            glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY_EXT, _properties.anisotropy);
-        }
-    } else if (isMipmapFilter(_properties.minFilter)) {
+    if (isMipmapFilter(_properties.minFilter)) {
         auto target = getTargetGL();
-        glGenerateMipmap(target);
+        if (levels > 1) {
+            // Sampling stops at the last level the file shipped, so a chain
+            // that ends before 1x1 still leaves the texture complete.
+            glTexParameteri(target, GL_TEXTURE_MAX_LEVEL, levels - 1);
+        } else {
+            glGenerateMipmap(target);
+        }
         if (_properties.anisotropy > 1.0f) {
             glTexParameterf(target, GL_TEXTURE_MAX_ANISOTROPY_EXT, _properties.anisotropy);
         }
     }
 }
 
-void Texture::refresh2D() {
-    const void *pixelsData;
-    size_t pixelsSize;
-    if (!_layers.empty() && _layers.front().pixels) {
-        auto &pixels = _layers.front().pixels;
-        pixelsData = pixels->data();
-        pixelsSize = pixels->size();
-    } else {
-        pixelsData = nullptr;
-        pixelsSize = 0;
-    }
-    switch (_pixelFormat) {
-    case PixelFormat::DXT1:
-    case PixelFormat::DXT5:
-    case PixelFormat::BC5:
-    case PixelFormat::BC7: {
-        glCompressedTexImage2D(
-            GL_TEXTURE_2D,
-            0,
-            getInternalPixelFormatGL(_pixelFormat),
-            _width, _height,
-            0,
-            pixelsSize, pixelsData);
-        const auto *mips = _layers.empty() ? nullptr : &_layers.front().mipMaps;
-        if (mips) {
-            int level = 1;
-            for (const auto &mip : *mips) {
-                if (!mip) {
-                    break;
-                }
-                glCompressedTexImage2D(
-                    GL_TEXTURE_2D,
-                    level,
-                    getInternalPixelFormatGL(_pixelFormat),
-                    std::max(1, _width >> level), std::max(1, _height >> level),
-                    0,
-                    static_cast<GLsizei>(mip->size()), mip->data());
-                ++level;
-            }
-        }
-        break;
-    }
-    default:
-        glTexImage2D(
-            GL_TEXTURE_2D,
-            0,
-            getInternalPixelFormatGL(_pixelFormat),
-            _width, _height,
-            0,
-            getPixelFormatGL(_pixelFormat),
-            getPixelTypeGL(_pixelFormat),
-            pixelsData);
-        if (!_layers.empty()) {
-            int level = 1;
-            for (const auto &mip : _layers.front().mipMaps) {
-                if (!mip) {
-                    break;
-                }
-                glTexImage2D(
-                    GL_TEXTURE_2D,
-                    level,
-                    getInternalPixelFormatGL(_pixelFormat),
-                    std::max(1, _width >> level), std::max(1, _height >> level),
-                    0,
-                    getPixelFormatGL(_pixelFormat),
-                    getPixelTypeGL(_pixelFormat),
-                    mip->data());
-                ++level;
-            }
-        }
-        break;
-    }
+int Texture::refresh2D() {
+    return uploadLayer(GL_TEXTURE_2D, _layers.empty() ? nullptr : &_layers.front());
 }
 
 void Texture::refresh2DArray() {
@@ -367,41 +321,56 @@ void Texture::refresh2DArray() {
     }
 }
 
-void Texture::refreshCubeMap() {
-    const void *pixelsData;
-    size_t pixelsSize;
+int Texture::refreshCubeMap() {
+    int levels = 0;
     for (int i = 0; i < kNumCubeFaces; ++i) {
-        if (_layers.size() > i && _layers[i].pixels) {
-            auto &pixels = _layers[i].pixels;
-            pixelsData = pixels->data();
-            pixelsSize = pixels->size();
-        } else {
-            pixelsData = nullptr;
-            pixelsSize = 0;
+        const Layer *layer = _layers.size() > i ? &_layers[i] : nullptr;
+        int faceLevels = uploadLayer(GL_TEXTURE_CUBE_MAP_POSITIVE_X + i, layer);
+        levels = i == 0 ? faceLevels : std::min(levels, faceLevels);
+    }
+    return levels;
+}
+
+int Texture::uploadLayer(uint32_t target, const Layer *layer) {
+    const ByteBuffer *base = layer ? layer->pixels.get() : nullptr;
+    uploadLevel(target, 0, _width, _height, base);
+    int level = 1;
+    if (layer) {
+        for (const auto &mip : layer->mips) {
+            uploadLevel(target, level, std::max(1, _width >> level), std::max(1, _height >> level), mip.get());
+            ++level;
         }
-        switch (_pixelFormat) {
-        case PixelFormat::DXT1:
-        case PixelFormat::DXT5:
-            glCompressedTexImage2D(
-                GL_TEXTURE_CUBE_MAP_POSITIVE_X + i,
-                0,
-                getInternalPixelFormatGL(_pixelFormat),
-                _width, _height,
-                0,
-                pixelsSize, pixelsData);
-            break;
-        default:
-            glTexImage2D(
-                GL_TEXTURE_CUBE_MAP_POSITIVE_X + i,
-                0,
-                getInternalPixelFormatGL(_pixelFormat),
-                _width, _height,
-                0,
-                getPixelFormatGL(_pixelFormat),
-                getPixelTypeGL(_pixelFormat),
-                pixelsData);
-            break;
-        }
+    }
+    return level;
+}
+
+void Texture::uploadLevel(uint32_t target, int level, int width, int height, const ByteBuffer *pixels) {
+    const void *pixelsData = pixels ? pixels->data() : nullptr;
+    size_t pixelsSize = pixels ? pixels->size() : 0;
+    switch (_pixelFormat) {
+    case PixelFormat::DXT1:
+    case PixelFormat::DXT5:
+    case PixelFormat::BC5:
+    case PixelFormat::BC7:
+        glCompressedTexImage2D(
+            target,
+            level,
+            getInternalPixelFormatGL(_pixelFormat),
+            width, height,
+            0,
+            pixelsSize, pixelsData);
+        break;
+    default:
+        glTexImage2D(
+            target,
+            level,
+            getInternalPixelFormatGL(_pixelFormat),
+            width, height,
+            0,
+            getPixelFormatGL(_pixelFormat),
+            getPixelTypeGL(_pixelFormat),
+            pixelsData);
+        break;
     }
 }
 

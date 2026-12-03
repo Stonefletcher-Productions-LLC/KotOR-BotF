@@ -407,6 +407,7 @@ public:
                                                : k_nSteamNetworkingSend_UnreliableNoNagle;
         auto result = _sockets->SendMessageToConnection(connection, data.data(), static_cast<uint32>(data.size()), flags, nullptr);
         if (result != k_EResultOK) {
+            ++_stats.sendsRefused; // k_EResultLimitExceeded: the send buffer is full
             return false;
         }
         _stats.bytesSent += data.size();
@@ -435,6 +436,14 @@ public:
             return -1;
         }
         return status.m_nPing;
+    }
+
+    size_t pendingBytes(ConnectionId connection) const override {
+        SteamNetConnectionRealTimeStatus_t status;
+        if (_sockets->GetConnectionRealTimeStatus(connection, &status, 0, nullptr) != k_EResultOK) {
+            return 0;
+        }
+        return static_cast<size_t>(std::max(0, status.m_cbPendingReliable) + std::max(0, status.m_cbPendingUnreliable));
     }
 
     std::string describe() const override { return _description; }

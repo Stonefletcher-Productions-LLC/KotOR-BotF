@@ -4,7 +4,7 @@
 #include "i_lighting.glsl"
 #include "i_shadowmap.glsl"
 
-// Volumetric light (design note graphics_preset), at half resolution: a
+// Volumetric light (eval/spec/graphics_preset.md), at half resolution: a
 // ray march from the camera to the opaque surface (at most uVolumeParams.w
 // metres) through a uniform medium lit by the scene lights and the sun.
 // The shadow light's shadow map shadows the medium. Out: rgb in-scattered

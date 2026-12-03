@@ -30,13 +30,30 @@ struct ExecutionContext;
 class EngineType;
 class ScriptObject;
 
+/**
+ * Whether two effect values are the same effect: both none, or with the same
+ * identity (CopyableEngineType::scriptValueId), whichever copies they are.
+ */
+bool equalEffectValues(const std::shared_ptr<EngineType> &left,
+                       const std::shared_ptr<EngineType> &right);
+
 struct Variable {
+    Variable() = default;
+    /** Copying an effect variable copies its effect (CopyableEngineType::cloneForScript). */
+    Variable(const Variable &other);
+    Variable(Variable &&) noexcept = default;
+    Variable &operator=(const Variable &other);
+    Variable &operator=(Variable &&) noexcept = default;
+
     VariableType type {VariableType::Void};
     std::string strValue;
     glm::vec3 vecValue {0.0f};
     std::shared_ptr<EngineType> engineType;
     std::shared_ptr<ExecutionContext> context;
     uint64_t id {0};
+    // A string that names an object's tag (GetTag): == and != between it and another string ignore case. The game
+    // data compares tags in both spellings ("T3M4" and "t3m4" for one template), while other strings compare exactly.
+    bool caseless {false};
 
     union {
         int32_t intValue {0};
@@ -50,7 +67,9 @@ struct Variable {
         return type == other.type &&
                strValue == other.strValue &&
                vecValue == other.vecValue &&
-               engineType == other.engineType &&
+               (type == VariableType::Effect
+                    ? equalEffectValues(engineType, other.engineType)
+                    : engineType == other.engineType) &&
                context == other.context &&
                intValue == other.intValue;
     }
@@ -74,6 +93,7 @@ struct Variable {
     static Variable ofInt(int value);
     static Variable ofFloat(float value);
     static Variable ofString(std::string value);
+    static Variable ofTagString(std::string value);
     static Variable ofVector(glm::vec3 value);
     static Variable ofObject(uint32_t objectId);
     static Variable ofEffect(std::shared_ptr<EngineType> engineType);
@@ -86,12 +106,7 @@ struct Variable {
 
 enum class ArgKind {
     Caller,
-    ScriptVar,
     UserDefinedEventNumber,
-    ClickingObject,
-    EnteringObject,
-    ExitingObject,
-    BlockingDoor,
     LastClosedBy,
     LastOpenedBy,
     LastDisturbed,
@@ -103,8 +118,6 @@ enum class ArgKind {
     LastPerceptionSeen,
     LastPerceptionVanished,
     LastUsedBy,
-    LastSpeaker,
-    ListenPatternNumber,
     LastAttacker,
     LastDamager,
     SpellId,
@@ -127,8 +140,9 @@ enum class ArgKind {
     SpellCasterLevel,    /**< upstream #356 */
     SpellMetaMagic,      /**< upstream #356 */
     SpellForcePointCost, /**< upstream #356 */
-    LastDisarmed,        /**< upstream #356 */
+    LastDisarmed,        /**< upstream #356; upstream dropped it, our trap OnDisarm passes it */
     SpellCastItem,       /**< GetSpellCastItem: the item whose spell is cast */
+    ClickingObject,      /**< upstream dropped it; our door/placeable/trigger OnClick pass it */
 };
 
 struct Argument {

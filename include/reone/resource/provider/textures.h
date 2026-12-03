@@ -17,8 +17,13 @@
 
 #pragma once
 
+#include <map>
+#include <utility>
+
 #include "reone/graphics/surfacedetail.h"
 #include "reone/graphics/types.h"
+
+#include "../decodedcache.h"
 
 namespace reone {
 
@@ -30,8 +35,6 @@ class Texture;
 } // namespace graphics
 
 namespace resource {
-
-class IResources;
 
 class ITextures {
 public:
@@ -53,6 +56,12 @@ public:
 
     /** Give every loaded texture the anisotropy the options now ask for. */
     virtual void applyAnisotropy() {}
+
+    /**
+     * The k2_feat_icons_blue content toggle: off, getIcon never recolours
+     * (upstream's icons). On, it recolours where the K1 palette applies.
+     */
+    virtual void setK1IconPaletteAllowed(bool /*allowed*/) {}
 
     /**
      * Surface detail (Tier 4): the generation changes whenever the maps a
@@ -95,6 +104,8 @@ public:
 
     /** On: icons only the K2 merge supplies are recoloured to K1's palette. */
     void setK1IconPalette(bool on) { _k1IconPalette = on; }
+    void setK1IconPaletteAllowed(bool allowed) override { _k1IconPaletteAllowed = allowed; }
+    bool recoloursIcons() const { return _k1IconPalette && _k1IconPaletteAllowed; }
 
     void applyAnisotropy() override;
 
@@ -108,11 +119,15 @@ private:
     graphics::GraphicsOptions &_options;
     IResources &_resources;
 
-    std::unordered_map<std::string, std::shared_ptr<graphics::Texture>> _cache;
+    // Filtering and wrapping depend on the usage, so the usage is part of the key.
+    using Key = std::pair<std::string, graphics::TextureUsage>;
     std::unordered_map<std::string, std::shared_ptr<graphics::Texture>> _iconCache;
     bool _k1IconPalette {false};
+    bool _k1IconPaletteAllowed {true};
 
-    std::shared_ptr<graphics::Texture> doGet(const std::string &resRef, graphics::TextureUsage usage);
+    DecodedCache<Key, graphics::Texture, boost::hash<Key>> _cache;
+
+    std::shared_ptr<graphics::Texture> doGet(const std::string &resRef, graphics::TextureUsage usage, ResourceReads &reads);
 
     // Surface detail
     std::unordered_map<std::string, std::shared_ptr<graphics::Texture>> _surfaceCache;

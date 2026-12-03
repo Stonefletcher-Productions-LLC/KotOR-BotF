@@ -39,6 +39,20 @@ namespace reone {
 
 namespace game {
 
+static constexpr char kItemCountFont[] = "fnt_d16x16";
+// An item entry is this high in each title. Its stack count sits on the
+// bottom of a box at the icon's lower right, this wide, or wider for a count
+// of three or more digits; TSL grows the box by a pixel past the icon.
+static constexpr float kK1ItemRowHeight = 56.0f;
+static constexpr float kTSLItemRowHeight = 36.0f;
+static constexpr float kItemCountWidth = 21.0f;
+static constexpr float kK1ItemCountWideWidth = 42.0f;
+static constexpr float kTSLItemCountWideWidth = 55.0f;
+static constexpr float kTSLItemCountGrowth = 1.0f;
+// The workbench's item and upgrade lists box a stack count as an item list
+// does, or this wide for a count of three or more digits in both titles.
+static constexpr float kUpgradeListCountWideWidth = 42.0f;
+
 PresentationGUI::PresentationGUI(resource::GameID gameId,
                                  const graphics::GraphicsOptions &options,
                                  PresentationServices services) :
@@ -65,7 +79,8 @@ void PresentationGUI::init() {
     if (_resRef.empty()) {
         throw std::logic_error("GUI resRef must not be empty");
     }
-    _gui = _presentation.guis.get(_resRef, std::bind(&PresentationGUI::preload, this, std::placeholders::_1));
+    auto preload = std::bind(&PresentationGUI::preload, this, std::placeholders::_1);
+    _gui = _ownGUI ? _presentation.guis.load(_resRef, preload) : _presentation.guis.get(_resRef, preload);
     if (!_gui) {
         throw ResourceNotFoundException(str(boost::format("GUI not found: %s") % _resRef));
     }
@@ -77,19 +92,30 @@ void PresentationGUI::init() {
 void PresentationGUI::preload(IGUI &gui) {
     // K1's GUIs default to scaled mode: the authored aspect, fitted on the
     // limiting screen axis. K2's fill a wider screen as K2's widescreen
-    // build does (design note p3_menus): frames, strips, lists and buttons stretch,
+    // build does (p3_menus.md): frames, strips, lists and buttons stretch,
     // pictures keep their aspect in place.
     //
     // Subclasses that need edge anchoring override this after the base call.
     gui.setScaling(isTSL() ? IGUI::ScalingMode::Widescreen : IGUI::ScalingMode::Scaled);
     if (isTSL()) {
         gui.setResolution(800, 600);
-        // TSL's GUI fills are authored as color masks. Their BORDER.COLOR
-        // values carry the screen palette; drawing the textures white turns
-        // title bars and panels into opaque gray rectangles.
-        gui.setTintBorderFills(true);
+        gui.setImageButtonTextPulses(true);
     } else {
-        gui.setDefaultHilightColor(kGUIColorHilight);
+        // KotOR draws a selected control's text in its hilight colour,
+        // whatever colour the control's own hilight is authored in.
+        gui.setSelectedTextColor(kGUIColorHilight);
+        // Its arrow keys pass over a hidden control, as over a disabled one.
+        gui.setArrowWalkVisibleOnly(true);
+    }
+}
+
+// A tag the layout has no control of names nothing to change.
+void PresentationGUI::followKeyboard(IGUI &gui, std::initializer_list<std::string_view> noKeyboardOnHover) {
+    gui.setHilightFollowsKeyboard(true);
+    for (std::string_view tag : noKeyboardOnHover) {
+        if (auto control = gui.findControl(std::string(tag))) {
+            control->setTakesKeyboardOnHover(false);
+        }
     }
 }
 
@@ -126,7 +152,25 @@ void PresentationGUI::render() {
     }
 }
 
-void PresentationGUI::loadBackground(BackgroundType type) {
+// A full-screen backdrop is named for the screen height, the largest of the
+// backdrop sizes it reaches.
+static std::string backdropResolution(int screenHeight) {
+    if (screenHeight >= 1200) {
+        return "1600x1200";
+    }
+    if (screenHeight >= 1024) {
+        return "1280x1024";
+    }
+    if (screenHeight >= 960) {
+        return "1280x960";
+    }
+    if (screenHeight >= 768) {
+        return "1024x768";
+    }
+    return "800x600";
+}
+
+void PresentationGUI::loadBackground(BackgroundType type, int computerType) {
     std::string resRef;
 
     if (isTSL()) {
@@ -134,43 +178,44 @@ void PresentationGUI::loadBackground(BackgroundType type) {
         case BackgroundType::Menu:
         case BackgroundType::Load:
             // TSL's pause-menu plate is transparent outside its authored
-            // frame. The retail menus put blackfill behind it so the paused
-            // world cannot show through at wider aspect ratios.
+            // frame. TSL's menus put blackfill behind it so the paused world
+            // cannot show through at wider aspect ratios.
             resRef = "blackfill";
             break;
-        case BackgroundType::Computer0:
-        case BackgroundType::Computer1:
+        case BackgroundType::Computer:
             // The terminal bezel is the computer_p panel's own fill; using it
             // as the backdrop too drew a cropped second copy behind the
-            // panel. The retail terminal sits on a void fill.
+            // panel. TSL's terminal sits on a void fill.
             resRef = "black";
             break;
+        case BackgroundType::Store:
+        case BackgroundType::Upgrade:
+            // The store's backdrop, or the upgrade bench's, or the menus'
+            // fill where there is none.
+            if (_gui) {
+                const std::string suffix = type == BackgroundType::Store ? "store" : "back";
+                auto backdrop = _presentation.textures.get(backdropResolution(_graphicsOptions.height) + suffix, TextureUsage::MainTex);
+                _gui->setBackground(backdrop ? backdrop : _presentation.textures.get("blackfill", TextureUsage::MainTex));
+            }
+            return;
         default:
             return;
         }
     } else {
-        auto &options = _graphicsOptions;
-        if ((options.width == 1600 && options.height == 1200) ||
-            (options.width == 1280 && options.height == 960) ||
-            (options.width == 1024 && options.height == 768) ||
-            (options.width == 800 && options.height == 600)) {
-
-            resRef = str(boost::format("%dx%d") % options.width % options.height);
-        } else {
-            resRef = "1600x1200";
-        }
+        resRef = backdropResolution(_graphicsOptions.height);
         switch (type) {
         case BackgroundType::Menu:
+        case BackgroundType::Upgrade:
             resRef += "back";
             break;
         case BackgroundType::Load:
             resRef += "load";
             break;
-        case BackgroundType::Computer0:
-            resRef += "comp0";
+        case BackgroundType::Computer:
+            resRef += "comp" + std::to_string(computerType);
             break;
-        case BackgroundType::Computer1:
-            resRef += "comp1";
+        case BackgroundType::Store:
+            resRef += "store";
             break;
         default:
             return;
@@ -267,8 +312,7 @@ void PresentationGUI::useBakedItemSlotArt(ListBox &listBox) {
 
             int iconInset = static_cast<int>(std::lround(kIconOutlineInset * list.layoutScale()));
             int plateInset = static_cast<int>(std::lround(kNameplateOutlineInset * list.layoutScale()));
-            for (int i = 0; i < list.visibleItemCount(); ++i) {
-                auto row = list.visibleItemExtent(i);
+            for (const auto &row : list.visibleItemExtents()) {
                 int iconSize = std::max(row.height - 2 * iconInset, 0);
                 blit(iconInk, {row.left + iconInset, row.top + iconInset, iconSize, iconSize});
                 blit(nameplateInk,
@@ -280,6 +324,43 @@ void PresentationGUI::useBakedItemSlotArt(ListBox &listBox) {
         });
 }
 
+void PresentationGUI::useK1ListEntryColors(Control &protoItem) {
+    if (isTSL()) {
+        return;
+    }
+    protoItem.setBorderColor(_baseColor);
+    protoItem.setHilightColor(_hilightColor);
+}
+
+void PresentationGUI::useK1NewEntryStyle(ListBox::Item &entry) const {
+    static constexpr float kNewEntryFrameAlpha = 0.5f;
+    if (isTSL()) {
+        return;
+    }
+    entry.frameColor = kGUIColorNew;
+    entry.frameAlpha = kNewEntryFrameAlpha;
+}
+
+void PresentationGUI::useItemEntryLayout(ListBox &listBox) const {
+    listBox.setIconTextFont(kItemCountFont);
+    if (isTSL()) {
+        listBox.setIconTextBox({kTSLItemRowHeight, kItemCountWidth, kTSLItemCountWideWidth, kTSLItemCountGrowth, true});
+        listBox.setItemAuthoredHeight(static_cast<int>(kTSLItemRowHeight));
+    } else {
+        listBox.setIconTextBox({kK1ItemRowHeight, kItemCountWidth, kK1ItemCountWideWidth, 0.0f, false});
+        listBox.setItemAuthoredHeight(static_cast<int>(kK1ItemRowHeight));
+    }
+}
+
+void PresentationGUI::useUpgradeListLayout(ListBox &listBox) const {
+    useItemEntryLayout(listBox);
+    if (isTSL()) {
+        listBox.setIconTextBox({kTSLItemRowHeight, kItemCountWidth, kUpgradeListCountWideWidth, kTSLItemCountGrowth, false});
+    } else {
+        listBox.setIconTextBox({kK1ItemRowHeight, kItemCountWidth, kUpgradeListCountWideWidth, 0.0f, false});
+    }
+}
+
 void PresentationGUI::centerRootInCanvas(int canvasWidth, int canvasHeight) {
     auto &root = _gui->rootControl();
     auto authored = root.authoredExtent();
@@ -287,6 +368,19 @@ void PresentationGUI::centerRootInCanvas(int canvasWidth, int canvasHeight) {
     authored.top = (canvasHeight - authored.height) / 2;
     root.setAuthoredExtent(std::move(authored));
     _gui->refreshLayout();
+}
+
+// A control is drawn its extent from the offset of the controls under the
+// root.
+std::optional<Control::Extent> PresentationGUI::screenExtentOf(const std::string &tag) const {
+    auto control = _gui ? _gui->findControl(tag) : nullptr;
+    if (!control) {
+        return std::nullopt;
+    }
+    Control::Extent extent = control->extent();
+    extent.left += _gui->controlOffset().x;
+    extent.top += _gui->controlOffset().y;
+    return extent;
 }
 
 std::shared_ptr<Texture> PresentationGUI::itemFrameTexture(int stackSize) const {
@@ -300,58 +394,6 @@ std::shared_ptr<Texture> PresentationGUI::itemFrameTexture(int stackSize) const 
     return _presentation.textures.get(resRef, TextureUsage::GUI);
 }
 
-void PresentationGUI::tintK2InGameFooter() {
-    if (!isTSL()) {
-        return;
-    }
-
-    for (auto tag : {"LBL_BAR3", "LBL_BAR4", "LBL_BAR5"}) {
-        if (auto control = _gui->findControl(tag)) {
-            control->setTintBorderFill(true);
-        }
-    }
-}
-
-void PresentationGUI::tintK2InGameHeader() {
-    if (!isTSL()) {
-        return;
-    }
-
-    for (auto &tag : {"LBL_BAR1", "LBL_BAR2", "LBL_BAR6"}) {
-        auto control = _gui->findControl(tag);
-        if (control) {
-            control->setTintBorderFill(true);
-        }
-    }
-}
-
-void PresentationGUI::enableK2ButtonBodyFill(Control &control) {
-    if (!isTSL()) {
-        return;
-    }
-
-    auto edge = _presentation.textures.get("uibit_brdr_16wet", TextureUsage::GUI);
-    auto corner = _presentation.textures.get("uibit_brdr_16wct", TextureUsage::GUI);
-
-    auto border = control.border();
-    border.edge = edge;
-    border.corner = corner;
-    control.setBorder(std::move(border));
-
-    auto hilight = control.hilight();
-    hilight.edge = std::move(edge);
-    hilight.corner = std::move(corner);
-    control.setHilight(std::move(hilight));
-}
-
-void PresentationGUI::enableK2ButtonBodyFill(const std::shared_ptr<Control> &control) {
-    if (!control) {
-        return;
-    }
-
-    enableK2ButtonBodyFill(*control);
-}
-
 void PresentationGUI::fillK2SectionStrip(const std::shared_ptr<Control> &topBar, const std::shared_ptr<Control> &bottomBar) {
     static constexpr int kLineThickness = 2;
 
@@ -360,11 +402,9 @@ void PresentationGUI::fillK2SectionStrip(const std::shared_ptr<Control> &topBar,
     }
 
     topBar->setBorderFill("uibit_brdr_16we");
-    topBar->setTintBorderFill(true);
 
     bottomBar->setBorderFill("uibit_brdr_16we");
     bottomBar->setBorderFillTransform(Control::Border::FillTransform::Rotate180);
-    bottomBar->setTintBorderFill(true);
 
     auto &upper = topBar->extent();
     auto &lower = bottomBar->extent();
@@ -377,12 +417,14 @@ void PresentationGUI::fillK2SectionStrip(const std::shared_ptr<Control> &topBar,
         return;
     }
 
-    auto fill = std::shared_ptr<Control>(_gui->newControl(ControlType::Label, topBar->tag() + "_SECTION_FILL"));
+    // The fill goes behind the strip in the GUI that has the bars, which may
+    // be a page drawn over this one.
+    auto &gui = topBar->gui();
+    auto fill = std::shared_ptr<Control>(gui.newControl(ControlType::Label, topBar->tag() + "_SECTION_FILL"));
     fill->setExtent({upper.left, top, upper.width, height});
     fill->setBorderFill("uibit_fill_2wt");
     fill->setBorderColor(topBar->border().color);
-    fill->setTintBorderFill(true);
-    _gui->addControlToFront(std::move(fill), IGUI::ControlCoordinates::Authored);
+    gui.addControlToFront(std::move(fill), IGUI::ControlCoordinates::Authored);
 }
 
 void PresentationGUI::useK2ShellTitle(const std::shared_ptr<Control> &control) {
@@ -399,24 +441,50 @@ void PresentationGUI::updateK2FilterButton(const std::shared_ptr<Control> &butto
         return;
     }
 
-    button->setSelected(selected);
+    // The chosen filter is told apart by its text colour alone; it is not
+    // selected, so its text pulses only while hovered, as any button's.
     button->setTextColor(selected ? glm::vec3 {1.0f} : _baseColor);
+}
+
+void PresentationGUI::turnK1PartyArrowRight() {
+    if (isTSL()) {
+        return;
+    }
+    if (auto arrow = _gui->findControl("BTN_CHARRIGHT")) {
+        arrow->setBorderFillTransform(Control::Border::FillTransform::Rotate180);
+        arrow->setHilightFillTransform(Control::Border::FillTransform::Rotate180);
+    }
 }
 
 std::string PresentationGUI::guiResRef(const std::string &base) const {
     return isTSL() ? base + "_p" : base;
 }
 
+void PresentationGUI::hoverOnOpening(glm::ivec2 pointer) {
+    if (_gui) {
+        _gui->hoverOnOpening(pointer);
+    }
+}
+
+void PresentationGUI::clickControl(const std::string &tag) {
+    auto control = _gui->findControl(tag);
+    onClick(tag);
+    control->handleClick(0, 0);
+}
+
 void PresentationGUI::onClick(const std::string &control) {
-    auto clip = _presentation.sounds.getOnClick();
-    _audioSource = _presentation.mixer.play(std::move(clip), AudioType::Sound);
+    _audioSource = _presentation.sounds.play(_presentation.sounds.getOnClick());
+}
+
+void PresentationGUI::playEnterSound() {
+    _audioSource = _presentation.sounds.play(_presentation.sounds.getOnEnter());
 }
 
 void PresentationGUI::onSelectionChanged(const std::string &control, bool selected) {
-    if (selected) {
-        auto clip = _presentation.sounds.getOnEnter();
-        _audioSource = _presentation.mixer.play(std::move(clip), AudioType::Sound);
-    }
+}
+
+void PresentationGUI::onEntered(const std::string &control) {
+    playEnterSound();
 }
 
 } // namespace game

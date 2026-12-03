@@ -15,14 +15,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-// Adapted from modawan/reone, glsl/f_pp_speedblur.glsl (upstream #356):
-// https://github.com/modawan/reone/blob/a8e0fa927f0802ac320f2895e829da72807ee1ee/glsl/f_pp_speedblur.glsl
-
 #include "u_screeneffect.glsl"
-
-// The speed blur (upstream #356): the current frame (sMainTex) blended with
-// the up-sampled 128x128 history of the earlier output (sLightmap), history
-// weighted by the ratio (uFrameEffectParams.x), the frame by the rest.
 
 uniform sampler2D sMainTex;
 uniform sampler2D sLightmap;
@@ -31,8 +24,11 @@ noperspective in vec2 fragUV1;
 
 out vec4 fragColor;
 
+// The current frame (sMainTex) blended with the up-sampled history of the
+// earlier output (sLightmap): history weighted by the ratio, the frame by the
+// rest.
 void main() {
     vec4 current = texture(sMainTex, fragUV1);
     vec3 history = texture(sLightmap, fragUV1).rgb;
-    fragColor = vec4(mix(current.rgb, history, uFrameEffectParams.x), current.a);
+    fragColor = vec4(mix(current.rgb, history, uSpeedBlurRatio), current.a);
 }

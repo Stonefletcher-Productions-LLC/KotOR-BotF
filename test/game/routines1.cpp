@@ -15,7 +15,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-// NWScript routines implemented in tranche 1 (docs/dev/routines_missing.md): math,
+// NWScript routines implemented in tranche 1 (docs/routines_missing.md): math,
 // strings, vectors, unit conversion, location distance, lock and item queries.
 // Each runs against K1 and K2, which register the same indices.
 
@@ -26,6 +26,7 @@
 #include <limits>
 
 #include "../fixtures/engine.h"
+#include "../fixtures/game.h"
 #include "../fixtures/resource.h"
 
 #include "reone/game/game.h"
@@ -100,16 +101,17 @@ TEST_P(Tranche1Routines, fabs_drops_the_sign) {
     EXPECT_FLOAT_EQ(0.0f, number("fabs", {f(0.0f)}));
 }
 
-TEST_P(Tranche1Routines, trigonometry_works_in_radians) {
-    const float pi = 3.14159265f;
+// Upstream's routines take and give angles in degrees, as the scripts use them
+// (k_inc_* passes facings in degrees); kept as upstream has it (owner: upstream rules).
+TEST_P(Tranche1Routines, trigonometry_works_in_degrees) {
     EXPECT_NEAR(1.0f, number("cos", {f(0.0f)}), 1e-6);
-    EXPECT_NEAR(-1.0f, number("cos", {f(pi)}), 1e-6);
-    EXPECT_NEAR(1.0f, number("sin", {f(pi / 2)}), 1e-6);
+    EXPECT_NEAR(-1.0f, number("cos", {f(180.0f)}), 1e-6);
+    EXPECT_NEAR(1.0f, number("sin", {f(90.0f)}), 1e-6);
     EXPECT_NEAR(0.0f, number("sin", {f(0.0f)}), 1e-6);
-    EXPECT_NEAR(1.0f, number("tan", {f(pi / 4)}), 1e-5);
-    EXPECT_NEAR(pi / 4, number("atan", {f(1.0f)}), 1e-6);
-    EXPECT_NEAR(pi / 2, number("acos", {f(0.0f)}), 1e-6);
-    EXPECT_NEAR(pi / 2, number("asin", {f(1.0f)}), 1e-6);
+    EXPECT_NEAR(1.0f, number("tan", {f(45.0f)}), 1e-5);
+    EXPECT_NEAR(45.0f, number("atan", {f(1.0f)}), 1e-4);
+    EXPECT_NEAR(90.0f, number("acos", {f(0.0f)}), 1e-4);
+    EXPECT_NEAR(90.0f, number("asin", {f(1.0f)}), 1e-4);
 }
 
 TEST_P(Tranche1Routines, arc_functions_give_zero_outside_their_domain) {
@@ -118,7 +120,7 @@ TEST_P(Tranche1Routines, arc_functions_give_zero_outside_their_domain) {
         EXPECT_FLOAT_EQ(0.0f, number("asin", {f(v)})) << v;
     }
     EXPECT_NEAR(0.0f, number("acos", {f(1.0f)}), 1e-6);
-    EXPECT_NEAR(3.14159265f, number("acos", {f(-1.0f)}), 1e-6);
+    EXPECT_NEAR(180.0f, number("acos", {f(-1.0f)}), 1e-4) << "degrees, as upstream has it";
 }
 
 TEST_P(Tranche1Routines, log_is_natural_and_zero_for_non_positive_values) {
@@ -178,16 +180,18 @@ TEST_P(Tranche1Routines, vector_magnitude_is_the_length) {
     EXPECT_NEAR(std::sqrt(3.0f), number("VectorMagnitude", {Variable::ofVector(glm::vec3(1.0f, -1.0f, 1.0f))}), 1e-6);
 }
 
-TEST_P(Tranche1Routines, vector_to_angle_is_degrees_counter_clockwise_from_east) {
+// Upstream reproduces the engine's VectorToAngle: the arc cosine of the unit
+// vector's x, in radians, taken from 360 when y is negative (owner: upstream rules).
+TEST_P(Tranche1Routines, vector_to_angle_is_the_arc_cosine_of_x_taken_from_360_below_the_axis) {
+    const float pi = 3.14159265f;
     auto angle = [&](float x, float y) { return number("VectorToAngle", {Variable::ofVector(glm::vec3(x, y, 0.0f))}); };
     EXPECT_NEAR(0.0f, angle(1.0f, 0.0f), 1e-4);
-    EXPECT_NEAR(90.0f, angle(0.0f, 1.0f), 1e-4);
-    EXPECT_NEAR(180.0f, angle(-1.0f, 0.0f), 1e-4);
-    EXPECT_NEAR(270.0f, angle(0.0f, -1.0f), 1e-4);
-    EXPECT_NEAR(45.0f, angle(2.0f, 2.0f), 1e-4);
-    EXPECT_NEAR(315.0f, angle(1.0f, -1.0f), 1e-4);
-    EXPECT_GE(angle(1.0f, -1e-6f), 0.0f);
-    EXPECT_LT(angle(1.0f, -1e-6f), 360.0f);
+    EXPECT_NEAR(pi / 2, angle(0.0f, 1.0f), 1e-4);
+    EXPECT_NEAR(pi, angle(-1.0f, 0.0f), 1e-4);
+    EXPECT_NEAR(360.0f - pi / 2, angle(0.0f, -1.0f), 1e-3);
+    EXPECT_NEAR(pi / 4, angle(2.0f, 2.0f), 1e-4);
+    EXPECT_NEAR(360.0f - pi / 4, angle(1.0f, -1.0f), 1e-3);
+    EXPECT_NEAR(0.0f, number("VectorToAngle", {Variable::ofVector(glm::vec3(0.0f))}), 1e-4) << "no direction points along x";
 }
 
 TEST_P(Tranche1Routines, length_conversions_use_the_international_units) {
@@ -197,9 +201,28 @@ TEST_P(Tranche1Routines, length_conversions_use_the_international_units) {
     EXPECT_NEAR(0.0f, number("YardsToMeters", {f(0.0f)}), 1e-9);
 }
 
+// sync-1108: upstream (#387) times a round at 3 seconds, as the games do,
+// whatever nwscript.nss says.
+TEST_P(Tranche1Routines, a_round_is_six_seconds) {
+    EXPECT_FLOAT_EQ(3.0f, number("RoundsToSeconds", {i(1)}));
+    EXPECT_FLOAT_EQ(15.0f, number("RoundsToSeconds", {i(5)}));
+    EXPECT_FLOAT_EQ(0.0f, number("RoundsToSeconds", {i(0)}));
+}
+
+// nwscript.nss: the result "will depend on how many minutes there are per
+// hour (game-time)"; the routine is declared to return a float.
+TEST_P(Tranche1Routines, an_hour_lasts_the_module_minutes_per_hour) {
+    TestGameModule::setSnapshotMinutesPerHour(game, 2);
+    EXPECT_EQ(VariableType::Float, call("HoursToSeconds", {i(2)}).type);
+    EXPECT_FLOAT_EQ(240.0f, number("HoursToSeconds", {i(2)}));
+    TestGameModule::setSnapshotMinutesPerHour(game, 60);
+    EXPECT_FLOAT_EQ(3600.0f, number("HoursToSeconds", {i(1)}));
+}
+
 TEST_P(Tranche1Routines, a_turn_is_sixty_seconds) {
-    EXPECT_FLOAT_EQ(60.0f, number("TurnsToSeconds", {i(1)}));
-    EXPECT_FLOAT_EQ(300.0f, number("TurnsToSeconds", {i(5)}));
+    // sync-1108: upstream (#387): a turn is ten 3-second rounds.
+    EXPECT_FLOAT_EQ(30.0f, number("TurnsToSeconds", {i(1)}));
+    EXPECT_FLOAT_EQ(150.0f, number("TurnsToSeconds", {i(5)}));
     EXPECT_FLOAT_EQ(0.0f, number("TurnsToSeconds", {i(0)}));
 }
 
@@ -215,6 +238,11 @@ TEST_P(Tranche1Routines, location_distances_are_euclidean_in_three_and_two_dimen
 
 // Locks and items
 
+static std::string lowered(std::string text) {
+    std::transform(text.begin(), text.end(), text.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    return text;
+}
+
 TEST_P(Tranche1Routines, lock_queries_read_a_doors_lock) {
     auto gff = Gff::Builder()
                    .field(Gff::Field::newByte("GenericType", 0))
@@ -224,6 +252,7 @@ TEST_P(Tranche1Routines, lock_queries_read_a_doors_lock) {
                    .field(Gff::Field::newByte("KeyRequired", 1))
                    .field(Gff::Field::newCExoString("KeyName", "Test_Key"))
                    .field(Gff::Field::newByte("OpenLockDC", 27))
+                   .field(Gff::Field::newByte("OpenLockDiff", 4)) // TSL: a set DC (upstream #425)
                    .field(Gff::Field::newByte("CloseLockDC", 31))
                    .field(Gff::Field::newFloat("X", 0.0f))
                    .field(Gff::Field::newFloat("Y", 0.0f))
@@ -234,19 +263,21 @@ TEST_P(Tranche1Routines, lock_queries_read_a_doors_lock) {
     auto id = Variable::ofObject(door->id());
 
     EXPECT_EQ(1, integer("GetLockKeyRequired", {id}));
-    EXPECT_EQ("test_key", text("GetLockKeyTag", {id}));
+    EXPECT_EQ("test_key", lowered(call("GetLockKeyTag", {id}).strValue));
     EXPECT_EQ(1, integer("GetLockLockable", {id}));
     EXPECT_EQ(27, integer("GetLockUnlockDC", {id}));
     EXPECT_EQ(31, integer("GetLockLockDC", {id}));
 }
 
+// The placeable template field is OpenLockDC (our old reader looked for "OpenLockDCk").
 TEST_P(Tranche1Routines, lock_queries_read_a_placeables_lock) {
     auto gff = Gff::Builder()
                    .field(Gff::Field::newByte("Lockable", 1))
                    .field(Gff::Field::newByte("Locked", 1))
                    .field(Gff::Field::newByte("KeyRequired", 0))
                    .field(Gff::Field::newCExoString("KeyName", "chest_key"))
-                   .field(Gff::Field::newByte("OpenLockDCk", 12))
+                   .field(Gff::Field::newByte("OpenLockDC", 12))
+                   .field(Gff::Field::newByte("OpenLockDiff", 4)) // TSL: a set DC (upstream #425)
                    .field(Gff::Field::newByte("CloseLockDC", 14))
                    .field(Gff::Field::newFloat("X", 0.0f))
                    .field(Gff::Field::newFloat("Y", 0.0f))
@@ -257,7 +288,7 @@ TEST_P(Tranche1Routines, lock_queries_read_a_placeables_lock) {
     auto id = Variable::ofObject(placeable->id());
 
     EXPECT_EQ(0, integer("GetLockKeyRequired", {id}));
-    EXPECT_EQ("chest_key", text("GetLockKeyTag", {id}));
+    EXPECT_EQ("chest_key", lowered(call("GetLockKeyTag", {id}).strValue));
     EXPECT_EQ(1, integer("GetLockLockable", {id}));
     EXPECT_EQ(12, integer("GetLockUnlockDC", {id}));
     EXPECT_EQ(14, integer("GetLockLockDC", {id}));
@@ -268,24 +299,28 @@ TEST_P(Tranche1Routines, lock_queries_on_anything_without_a_lock_give_the_empty_
     auto id = Variable::ofObject(creature->id());
 
     EXPECT_EQ(0, integer("GetLockKeyRequired", {id}));
-    EXPECT_EQ("", text("GetLockKeyTag", {id}));
+    EXPECT_EQ("", lowered(call("GetLockKeyTag", {id}).strValue));
     EXPECT_EQ(0, integer("GetLockLockable", {id}));
     EXPECT_EQ(0, integer("GetLockUnlockDC", {id}));
     EXPECT_EQ(0, integer("GetLockLockDC", {id}));
 }
 
-TEST_P(Tranche1Routines, get_lock_key_tag_returns_a_string) {
-    // The scripts declare `string GetLockKeyTag(object)`; the VM sizes the value it
-    // pushes from the registered return type, so it must be a string.
+// sync-1108: retired get_lock_key_tag_returns_an_int_as_declared: upstream (#425) registers
+// GetLockKeyTag as a string routine that answers the lock's key name.
+TEST_P(Tranche1Routines, get_lock_key_tag_answers_the_key_name) {
     EXPECT_EQ(VariableType::String, routines.get(routines.getIndexByName("GetLockKeyTag")).returnType());
+    auto creature = game.newCreature();
+    EXPECT_EQ("", call("GetLockKeyTag", {Variable::ofObject(creature->id())}).strValue);
 }
 
 TEST_P(Tranche1Routines, identified_reads_and_writes_an_items_flag) {
     auto item = game.newItem();
     auto id = Variable::ofObject(item->id());
 
+    // sync-1108: upstream's GetIdentified answers 1 for every item (#387).
     call("SetIdentified", {id, i(0)});
-    EXPECT_EQ(0, integer("GetIdentified", {id}));
+    EXPECT_EQ(1, integer("GetIdentified", {id}));
+    EXPECT_FALSE(item->isIdentified());
     call("SetIdentified", {id, i(1)});
     EXPECT_EQ(1, integer("GetIdentified", {id}));
     EXPECT_TRUE(item->isIdentified());

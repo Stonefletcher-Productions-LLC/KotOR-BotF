@@ -23,20 +23,16 @@ namespace reone {
 
 namespace game {
 
-class ForceResistanceDecreaseEffect : public Effect {
+class ForceResistanceDecreaseEffect : public CopyableEffect<ForceResistanceDecreaseEffect> {
 public:
     ForceResistanceDecreaseEffect(int value) :
-        Effect(EffectType::ForceResistanceDecrease),
-        _value(value) {
+        CopyableEffect(EffectType::ForceResistanceDecrease) {
         setSaveFacingInteger(0, value);
     }
 
-    bool onApply(Object &object, const EffectInstance &instance) override;
+    EffectApplicationResult onApply(Object &object, EffectInstance &) override;
 
-    int value() const { return _value; }
-
-private:
-    int _value;
+    void onRemove(Object &object, const EffectInstance &) override;
 };
 
 } // namespace game

@@ -41,7 +41,6 @@ namespace reone::game {
 class HUDTagTestAccess {
 public:
     static std::shared_ptr<IGUI> gui(HUD &hud) { return hud._gui; }
-    static void updateParty(HUD &hud) { hud.updatePartyPresentation(); }
     static void toggleCombat(HUD &hud, bool enabled) { hud.toggleCombat(enabled); }
     static void refreshQueue(HUD &hud) { hud.refreshActionQueueItems(); }
     static bool presentsTSL(HUD &hud) { return hud.isTSL(); }
@@ -72,13 +71,20 @@ public:
         _engine(engine), _layouts(std::move(layouts)) {}
 
     void clear() override { loaded.clear(); }
+    void updateClock(float dt) override { _pulsingAlpha.update(dt); }
+    void setFillRules(FillRules) override {}
+    void setSmallFonts(bool) override {}
+    std::string fontName(const std::string &baseFont) const override { return Control::fontName(baseFont, false); }
+    Tooltip &tooltip() override { return _tooltipState; }
 
     std::shared_ptr<IGUI> get(const std::string &name, std::function<void(IGUI &)> preload) override {
         requested.push_back(name);
         auto gui = std::make_shared<GUI>(_engine.options().graphics,
                                          _engine.sceneModule().graphs(),
                                          _engine.graphicsModule().services(),
-                                         _engine.resourceModule().services());
+                                         _engine.resourceModule().services(),
+                                         _pulsingAlpha,
+                                         _tooltipState);
         if (preload) {
             preload(*gui);
         }
@@ -91,9 +97,17 @@ public:
                         .build();
         gui->load(*root);
         auto layout = _layouts.find(name);
-        if (layout != _layouts.end()) {
+        // Upstream's HUD also loads the pause panel and binds these three.
+        static const std::vector<std::string> kPauseTags {"BTN_UNPAUSE", "LBL_PAUSEREASON", "LBL_PRESS"};
+        // And its area transition banner binds these (upstream #383 colours them).
+        static const std::vector<std::string> kTransitionTags {"LBL_DESCRIPTION", "LBL_ICON", "LBL_TEXTBG"};
+        const std::vector<std::string> *tags = layout != _layouts.end() ? &layout->second
+                                               : name.rfind("pause", 0) == 0 ? &kPauseTags
+                                               : name.rfind("areatrans", 0) == 0 ? &kTransitionTags
+                                                                              : nullptr;
+        if (tags) {
             int index = 0;
-            for (const auto &tag : layout->second) {
+            for (const auto &tag : *tags) {
                 auto type = controlTypeFor(tag);
                 generated::GUI_CONTROLS definition;
                 definition.CONTROLTYPE = static_cast<int>(type);
@@ -115,7 +129,10 @@ public:
 
 private:
     TestEngine &_engine;
+    GUIClock _pulsingAlpha;
     std::map<std::string, std::vector<std::string>> _layouts;
+    graphics::GraphicsOptions _tooltipOptions;
+    Tooltip _tooltipState{_tooltipOptions};
 };
 
 struct Session {
@@ -141,6 +158,7 @@ struct Session {
         options(gameOptions, engine.options().graphics, engine.options().audio),
         game(gameId, "", options, services, console) {
         gameOptions.hud = hud;
+        game.initLocalServices();
     }
 };
 
@@ -165,7 +183,6 @@ protected:
     /** Inits a HUD and runs every per-frame path that touches bound controls. */
     static void exercise(HUD &hud) {
         hud.init();
-        HUDTagTestAccess::updateParty(hud);
         HUDTagTestAccess::toggleCombat(hud, true);
         HUDTagTestAccess::refreshQueue(hud);
         HUDTagTestAccess::toggleCombat(hud, false);
@@ -218,8 +235,11 @@ TEST_F(HUDTags, k2_hud_in_k1_session_binds_the_k2_layout_from_the_k2_set) {
     EXPECT_FALSE(session.game.isTSL());
     ASSERT_FALSE(session.k2Guis.requested.empty());
     EXPECT_EQ("mipc28x6_p", session.k2Guis.requested.front());
-    // The HUD family never loads through the main loader in this profile.
-    EXPECT_TRUE(session.mainGuis.requested.empty());
+    // The HUD family never loads through the main loader in this profile
+    // (upstream's pause panel does: it is not part of the HUD layout).
+    for (const auto &name : session.mainGuis.requested) {
+        EXPECT_NE(0u, name.rfind("mipc", 0)) << name;
+    }
     auto gui = HUDTagTestAccess::gui(hud);
     expectBound(*gui, tags);
     auto swap = std::static_pointer_cast<ToggleButton>(gui->findControl("BTN_SWAPWEAPONS"));

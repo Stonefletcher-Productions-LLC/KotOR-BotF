@@ -35,6 +35,14 @@ namespace game {
 
 class CharacterGeneration;
 
+/** What one plus click costs: the point-buy scale (the ability's modifier, 1 to 3) when a character is created; at a
+ *  level-up the step's single point always buys +1, whatever the score. */
+int abilityPlusCost(int abilityModifier, bool levelUp);
+/** Whether the plus button shows: enough points, and below 18 at creation (a level-up has no ceiling). */
+bool abilityPlusShown(int score, int points, int cost, bool levelUp);
+/** Whether the minus button shows: above 8 at creation; at a level-up only above the score the step started from. */
+bool abilityMinusShown(int score, int startScore, bool levelUp);
+
 class CharGenAbilities : public GameGUI {
 public:
     CharGenAbilities(
@@ -48,11 +56,23 @@ public:
 
     void reset(bool newGame);
 
-    /** The Recommended button: the class's default spread, or at a level-up its first ability. */
-    void applyRecommended();
-    /** The Accept button; false while points are left. */
+    /**
+     * Sets the scores the class recommends: a new character's to the class's
+     * scores, and a level-up's point on the class's primary ability.
+     */
+    void recommend();
+    /** The Recommended button (ours; harness build plans): recommend(). */
+    void applyRecommended() { recommend(); }
+    /**
+     * Accepts the scores, once every point is spent, and goes on to the next
+     * step. False while points are left.
+     */
     bool accept();
+    /** @return the points still to spend */
+    int remainingPoints() const { return _points; }
     int points() const { return _points; }
+    /** A click on the ability's plus button (harness build plans): false when the button is not shown. */
+    bool addPoint(Ability ability);
 
 private:
     struct Controls {
@@ -107,7 +127,12 @@ private:
 
     CharacterGeneration &_charGen;
     CreatureAttributes _attributes;
+    bool _levelUp {false};
     int _points {0};
+    /** The scores and points the screen opened with (a level-up's minus floor). */
+    CreatureAttributes _startAttributes;
+    int _startPoints {0};
+    bool _newGame {true};
 
     void onGUILoaded() override;
 
@@ -164,7 +189,8 @@ private:
 
     int getPointCost(Ability ability) const;
 
-    void onAbilityLabelSelectionChanged(Ability ability, bool selected);
+    /** Pulses the row's name and points while the row is hovered, and describes its ability. */
+    void onAbilityLabelSelectionChanged(Ability ability, gui::Label &label, gui::Button &points, bool selected);
     void onMinusButtonClick(Ability ability);
     void onPlusButtonClick(Ability ability);
 };

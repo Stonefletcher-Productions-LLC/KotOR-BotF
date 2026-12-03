@@ -23,18 +23,16 @@ namespace reone {
 
 namespace game {
 
-class ForceDrainEffect : public Effect {
+/** Drains Force points: the amount is integer 0. */
+class ForceDrainEffect : public CopyableEffect<ForceDrainEffect> {
 public:
     ForceDrainEffect(int damage) :
-        Effect(EffectType::ForceDrain),
-        _damage(damage) {
+        CopyableEffect(EffectType::ForceDrain) {
+        setSaveFacingInteger(0, damage);
     }
 
-    void applyTo(Object &object) override {
-    }
-
-private:
-    int _damage;
+    /** Drains the Force pool at once; nothing is retained. */
+    EffectApplicationResult onApply(Object &object, EffectInstance &instance) override;
 };
 
 } // namespace game

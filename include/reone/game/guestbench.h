@@ -48,8 +48,8 @@ public:
         bool own {false};
         std::shared_ptr<Object> inventory;
         std::vector<uint32_t> wearers;
-        int *components {nullptr};
-        int *chemicals {nullptr};
+        /// Free Mode: the guest's character, whose own components and chemicals the bench uses.
+        std::shared_ptr<Creature> materialHolder;
     };
 
     GuestBench(Game &game, ServicesView &services, net::BenchKind kind, Context context) :

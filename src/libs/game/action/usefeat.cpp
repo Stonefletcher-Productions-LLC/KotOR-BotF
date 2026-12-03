@@ -17,141 +17,37 @@
 
 #include "reone/game/action/usefeat.h"
 
+#include <cassert>
+
 #include "reone/game/animations.h"
 #include "reone/game/attack.h"
 #include "reone/game/combat.h"
 #include "reone/game/di/services.h"
 #include "reone/game/game.h"
 #include "reone/game/object.h"
-#include "reone/game/projectiles.h"
-#include "reone/scene/graphs.h"
+#include "reone/system/randomutil.h"
 
 namespace reone {
 
 namespace game {
 
-static const char *getAnimFormat(FeatType feat) {
-    switch (feat) {
-    case FeatType::CriticalStrike:
-    case FeatType::ImprovedCriticalStrike:
-    case FeatType::MasterCriticalStrike:
-        return "f%da1";
-
-    case FeatType::Flurry:
-    case FeatType::ImprovedFlurry:
-    case FeatType::WhirlwindAttack:
-        return "f%da2";
-
-    case FeatType::PowerAttack:
-    case FeatType::ImprovedPowerAttack:
-    case FeatType::MasterPowerAttack:
-        return "f%da3";
-
-    case FeatType::RapidShot:
-    case FeatType::ImprovedRapidShot:
-    case FeatType::MultiShot:
-        return "b%da2";
-
-    case FeatType::SniperShot:
-    case FeatType::ImprovedSniperShot:
-    case FeatType::MasterSniperShot:
-        return "b%da3";
-
-    case FeatType::PowerBlast:
-    case FeatType::ImprovedPowerBlast:
-    case FeatType::MasterPowerBlast:
-        return "b%da4";
-
-    default:
-        return nullptr;
-    }
-}
-
-static std::optional<ProjectileAttackType> getProjectileType(FeatType feat) {
-    switch (feat) {
-    case FeatType::RapidShot:
-    case FeatType::ImprovedRapidShot:
-    case FeatType::MultiShot:
-        return ProjectileAttackType::Rapid;
-
-    case FeatType::SniperShot:
-    case FeatType::ImprovedSniperShot:
-    case FeatType::MasterSniperShot:
-        return ProjectileAttackType::Sniper;
-
-    case FeatType::PowerBlast:
-    case FeatType::ImprovedPowerBlast:
-    case FeatType::MasterPowerBlast:
-        return ProjectileAttackType::Power;
-
-    default:
-        return std::nullopt;
-    }
-}
-
-static std::string getAttackAnim(FeatType feat, CreatureWieldType attackerWield) {
-    const char *format = getAnimFormat(feat);
-    if (!format) {
-        return std::string();
-    }
-    return str(boost::format(format) % static_cast<int>(attackerWield));
-}
-
-static std::vector<std::string> attack(
-    FeatType feat,
-    const CombatRound &round,
-    Creature &attacker,
-    Object &target,
-    const IAnimations &anims,
-    AttackBuffer &attacks) {
-    attacks.addPhysicalAttacks(attacker, target, feat);
-
-    scene::AnimationProperties animProp =
-        scene::AnimationProperties::fromFlags(scene::AnimationFlags::blend);
-
-    CreatureWieldType targetWield = CreatureWieldType::None;
-    if (auto *targetCreature = dyn_cast<Creature>(&target)) {
-        targetWield = targetCreature->getWieldType();
-    }
-
-    CreatureWieldType attackerWield = attacker.getWieldType();
-
-    std::string attackAnim = getAttackAnim(feat, attackerWield);
-    attacker.playAnimation(attackAnim, animProp);
-
-    if (round.duel) {
-        auto &opponent = static_cast<Creature &>(target);
-        opponent.face(attacker);
-
-        std::string resultAnim = anims.getAttackResult(attackAnim, targetWield, attacks.result());
-        opponent.playAnimation(resultAnim, animProp);
-    }
-
-    size_t animationCount = isRangedWieldType(attackerWield)
-                                ? 1
-                                : attacks.attackCount();
-    return std::vector<std::string>(animationCount, attackAnim);
-}
-
-void UseFeatAction::addProjectiles(const Creature &creature, FeatType feat) {
-    auto projType = getProjectileType(feat);
-    if (!projType) {
-        return;
-    }
-
-    ProjectileSpec *spec = _services.game.projectiles.get(
-        projType.value(), creature.getWieldType(), creature.appearance());
-
-    if (!spec) {
-        // no projectiles for this attack
-        return;
-    }
-
-    addProjectilesFromSpec(_projectiles, *spec);
-}
-
 void UseFeatAction::execute(std::shared_ptr<Action> self, Object &actor, float dt) {
+    if (isCompleted() || isCancelled()) {
+        return;
+    }
     Creature &attacker = static_cast<Creature &>(actor);
+    // A feat attack is taken up as it first runs, and not by a creature that
+    // cannot be commanded. An attack restored from a save is not refused
+    // again: a save need not record whether it was taken up.
+    if (!_taken && !_instantCastAttack && !originalSavedAction() && isPhysicalAttackFeat(_feat) &&
+        Combat::refusesAttack(attacker)) {
+        finish(attacker);
+        return;
+    }
+    _taken = true;
+    // A creature carrying out an attack makes no new combat decision.
+    attacker.refreshCombatDecisionTimer();
+    _game.party().setCombatMessage(attacker, _game.party().idleCombatMessage());
     if (!runtimeDependenciesLive()) {
         cancel(self, actor);
         markCancelled();
@@ -159,122 +55,137 @@ void UseFeatAction::execute(std::shared_ptr<Action> self, Object &actor, float d
     }
     auto target = _target.resolve();
     if (!target || target.get() == &actor) {
-        finish(attacker);
-        return;
-    }
-    if (isPhysicalAttackFeat(_feat)) {
-        attacker.setAttemptedAttackTarget(target->id());
-    }
-
-    if (target->isDead() && !_attacks.hasPendingMelee()) {
-        finish(attacker);
-        return;
-    }
-
-    if (!navigateToAttackTarget(_game, attacker, *target, dt, _reachedTarget, &_doorApproach)) {
-        if (attacker.navigationFailed()) {
-            // No path reaches the target (a locked room, off the walkmesh)
-            // or the walk made no progress: give up, as a walk does. The
-            // attack used to hold the attacker for good.
-            finish(attacker);
+        if (isPhysicalAttackFeat(_feat)) {
+            attacker.cancelAllCombatModes();
         }
+        finish(attacker);
+        return;
+    }
+    // A physical feat not taken from the round is refused on a friend as it
+    // would start, as a round entry is when taken.
+    if (isPhysicalAttackFeat(_feat) && !isScheduledCommand() && !_schedule.started() && !_approach.reached &&
+        Combat::refusesAttackOnFriend(attacker, *target)) {
+        finish(attacker);
+        return;
+    }
+    // A target that is dead, or a party member down at zero vitality, ends
+    // the attack.
+    if (isAttackTargetDown(*target)) {
+        finish(attacker);
+        return;
+    }
+    // A creature outside the party cannot go on attacking one it does not see.
+    if (!_instantCastAttack && !attacker.hasDetectedTarget(*target)) {
+        finish(attacker);
         return;
     }
 
-    attacker.face(*target);
+    // An instant cast's attack starts its round afresh as it is made, so
+    // nothing holds it until it has swung.
+    const bool unheld = _instantCastAttack && !_schedule.started();
+    if (!unheld && _game.combat().isActionPaused(*self)) {
+        return;
+    }
 
+    switch (approachAttackTarget(attacker, *target, dt, _approach, _game, *self, false)) {
+    case AttackApproachStep::Ended:
+        finish(attacker);
+        return;
+    case AttackApproachStep::Approaching:
+        return;
+    case AttackApproachStep::Reached:
+        break;
+    }
+    // While the world is held, an attack in reach waits.
+    if (_game.holdsWorld()) {
+        return;
+    }
+
+    attacker.setDesiredFacingToward(target->position());
+
+    // No feat starts while the attacker is held without owning a round, or
+    // while a paused round of the attacker's other than its own holds it. A
+    // feat waits for no round end: the dispatcher takes no round action while
+    // its creature's round action is spent.
+    if (!unheld && _game.combat().awaitsRoundPause(attacker, *self)) {
+        return;
+    }
+    // An attacker engaged by a partner that masters the exchange waits for the
+    // partner's swing to start its side.
+    if (!unheld && _game.combat().awaitsMaster(attacker, *target)) {
+        return;
+    }
     const CombatRound &round = _game.combat().addAction(self, actor);
-    AttackSchedule::State state = _schedule.update(round, *self, dt);
-
-    // Gameplay updates
-    switch (state) {
-    case AttackSchedule::Attack: {
-        lock();
-        attacker.setMovementType(Creature::MovementType::None);
-        attacker.setMovementRestricted(true);
-
-        std::vector<std::string> attackAnimations = attack(
-            _feat,
-            round,
-            attacker,
-            *target,
-            _services.game.animations,
-            _attacks);
-        _attacks.resolveMeleeSpecialAttack(_feat, attacker, *target, _game);
-        _attacks.resolve(attacker, *target);
-
-        // The wield type (baseitems weaponwield) picks the animation, but the
-        // weapon type decides whether the attacks are ranged. Content where the
-        // two disagree resolves as ranged: projectiles, damage at impact time.
-        if (!isRangedWieldType(attacker.getWieldType()) && !_attacks.hasRangedAttack()) {
-            _attacks.prepareMeleeSequence(
-                _services.game.animations,
-                attackAnimations);
-            _schedule.startMelee(
-                _attacks.latestMeleeImpactMilliseconds());
-            _attacks.signalReadyMelee(
-                0,
-                _game,
-                _services,
-                attacker,
-                *target);
-        }
-
-        addProjectiles(attacker, _feat);
+    if (round.suspends(*self)) {
         return;
     }
-    case AttackSchedule::WaitDamage: {
-        if (_schedule.isMelee()) {
-            _attacks.signalReadyMelee(
-                _schedule.meleeElapsedMilliseconds(),
-                _game,
-                _services,
-                attacker,
-                *target);
-        }
-        break;
+    if (_schedule.update(round, *self) != AttackSchedule::Attack) {
+        return;
     }
-    case AttackSchedule::Damage: {
-        if (_schedule.isMelee()) {
-            _attacks.signalReadyMelee(
-                _schedule.meleeElapsedMilliseconds(),
-                _game,
-                _services,
-                attacker,
-                *target);
-        } else {
-            _attacks.signal(_game, _services, attacker, *target);
-        }
-        break;
+
+    lock();
+    attacker.setMovementType(Creature::MovementType::None);
+    attacker.setMovementRestricted(true);
+    // Each swing turns the attacker toward its own target.
+    attacker.setOrientationLock(target->id());
+
+    auto swing = beginPhysicalAttack(
+        attacker,
+        *target,
+        _services.game.animations,
+        _attacks,
+        _feat,
+        !_instantCastAttack,
+        !_approach.withoutSwing);
+    if (isCompleted() || isCancelled()) {
+        return;
     }
-    case AttackSchedule::Finish: {
+    // The attack is over with its swing; one with no swing or hit to show
+    // shows nothing.
+    if (!swing || swing->animations.empty()) {
         finish(attacker);
         return;
     }
-    default:
-        break;
+    _attacks.resolve(attacker, *target);
+    if (isCompleted() || isCancelled()) {
+        return;
     }
+    presentPhysicalAttack(attacker, *target, _services.game.animations, _attacks, *swing);
 
-    // Projectiles
-    if (!_projectiles.empty()) {
-        switch (state) {
-        case AttackSchedule::Damage:
-        case AttackSchedule::WaitDamage:
-        case AttackSchedule::WaitFinish: {
-            auto &sceneGraph = _services.scene.graphs.get(kSceneMain);
-            _projectiles.update(dt, attacker, *target, sceneGraph);
-            break;
-        }
-        default:
-            break;
+    // The round lands the hits and discharges over the swing's pause.
+    if (!swing->ranged) {
+        _attacks.prepareMeleeSequence(
+            _services.game.animations,
+            swing->animations);
+        _schedule.startMelee();
+    } else {
+        _schedule.startRanged();
+    }
+    finish(attacker);
+}
+
+// An attack restored from a save was recorded as queued when it was given;
+// restoring the queue does not record it again.
+void UseFeatAction::onQueued(Object &actor) {
+    if (!originalSavedAction() && isPhysicalAttackFeat(_feat)) {
+        if (auto target = _target.resolve()) {
+            cast<Creature>(actor).recordQueuedAttack(*target);
         }
     }
 }
 
-void UseFeatAction::cancel(std::shared_ptr<Action> self, Object &actor) {
+bool UseFeatAction::cancel(std::shared_ptr<Action> self, Object &actor) {
     Creature &attacker = static_cast<Creature &>(actor);
-    _attacks.discardPendingMelee();
+    _game.combat().transferEquipment(static_cast<Creature &>(actor));
+    _attacks.discardPending();
+    _attacks.clearHistory();
+    attacker.clearCurrentAttackTarget();
+    // Clearing a physical attack forgets its attempted target as well.
+    if (isPhysicalAttackFeat(_feat)) {
+        attacker.setAttemptedAttackTarget(script::kObjectInvalid);
+    }
     finish(attacker);
+    return true;
 }
 
 std::optional<SavedActionRecord> UseFeatAction::saveFacingState() const {
@@ -283,32 +194,36 @@ std::optional<SavedActionRecord> UseFeatAction::saveFacingState() const {
         return std::nullopt;
     }
 
-    // K1 and K2 use the same retail ActionId 12 physical-attack command.
-    // Slot 6 is nSpecialAttack: zero denotes a basic attack and a physical
-    // feat identifier denotes the corresponding special attack. Live round,
-    // roll, schedule, animation and projectile state restart after restore.
-    SavedActionRecord result =
-        originalSavedAction().value_or(SavedActionRecord {});
-    result.actionId = 12;
-    result.declaredParameterCount = 10;
-    result.parameters = {
-        {1, int32_t {0}},
-        {3, SavedObjectReference::fromRuntimeId(target->id())},
-        {1, int32_t {1}},
-        {1, int32_t {10009}},
-        {1, int32_t {1500}},
-        {1, int32_t {1}},
-        {1, static_cast<int32_t>(_feat)},
-        {1, int32_t {0}},
-        {1, int32_t {4}},
-        {1, int32_t {0}},
-    };
+    // A physical feat is saved as an attack with the feat; its progress (the
+    // pending round, results, schedule and presentation) goes beside the
+    // command's parameters.
+    SavedActionRecord result;
+    SavedAttackCommand {SavedObjectReference::fromRuntimeId(target->id()), _feat, std::nullopt}.toAction(result);
+    SavedPhysicalAction progress;
+    _attacks.saveContinuation(progress, _game);
+    _schedule.saveContinuation(*progress.state);
+    progress.state->fields().push_back(resource::Gff::Field::newByte("Reached", _approach.reached));
+    progress.state->fields().push_back(resource::Gff::Field::newByte("NoSwing", _approach.withoutSwing));
+    progress.state->fields().push_back(resource::Gff::Field::newByte("InstantCast", _instantCastAttack));
+    result.physical = std::move(progress);
     return result;
+}
+
+void UseFeatAction::restorePhysicalState(const SavedPhysicalAction &state) {
+    _attacks.restoreContinuation(state);
+    _schedule.restoreContinuation(*state.state);
+    _approach.reached = state.state->getBool("Reached");
+    _approach.withoutSwing = state.state->getBool("NoSwing");
+    _instantCastAttack = state.state->getBool("InstantCast");
+    // An attack is over with its swing. An earlier save keeps one queued
+    // until its round ends.
+    if (_schedule.started()) {
+        complete();
+    }
 }
 
 void UseFeatAction::finish(Creature &attacker) {
     attacker.setMovementRestricted(false);
-    _projectiles.reset();
     complete();
 }
 

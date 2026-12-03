@@ -32,6 +32,7 @@ layout(std140) uniform Globals {
     float uShadowSoftness;
     float uShadowNoiseFrame;
     float uLightClamp;
+    int uShadowSoft;
     vec4 uVolumeParams;
     vec4 uVolumeTint;
     vec4 uVolumeShadow;

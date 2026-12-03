@@ -73,14 +73,14 @@ int computeMaxForcePoints(const CreatureAttributes &attributes, const ForcePoint
 }
 
 int computeForcePowerCost(const Spell &spell, const ForcePowerPayer &payer, const resource::TwoDA *forceAdjust) {
-    if (spell.forcePoints <= 0) {
+    if (spell.forcePointCost <= 0) {
         return 0;
     }
     float multiplier = 1.0f;
-    if (payer.playerCharacter && forceAdjust && (spell.goodEvil == 'G' || spell.goodEvil == 'E')) {
+    if (payer.playerCharacter && forceAdjust && (spell.alignment == 'G' || spell.alignment == 'E')) {
         int row = std::clamp(payer.goodEvil, 0, 100) / 10;
         if (row < forceAdjust->getRowCount()) {
-            multiplier = forceAdjust->getFloat(row, spell.goodEvil == 'G' ? "goodcost" : "evilcost", 1.0f);
+            multiplier = forceAdjust->getFloat(row, spell.alignment == 'G' ? "goodcost" : "evilcost", 1.0f);
         }
         if (multiplier > 1.0f && payer.waiveOppositeSurcharge) {
             multiplier = 1.0f;
@@ -93,7 +93,7 @@ int computeForcePowerCost(const Spell &spell, const ForcePowerPayer &payer, cons
         }
     }
     multiplier *= payer.formMultiplier;
-    int cost = static_cast<int>(static_cast<float>(spell.forcePoints) * multiplier);
+    int cost = static_cast<int>(static_cast<float>(spell.forcePointCost) * multiplier);
     return std::max(1, cost);
 }
 

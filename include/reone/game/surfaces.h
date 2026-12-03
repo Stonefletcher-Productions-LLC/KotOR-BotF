@@ -34,14 +34,32 @@ class ISurfaces {
 public:
     virtual ~ISurfaces() = default;
 
+    /**
+     * Whether a position over a surface stands on walkable ground: the
+     * surface's walk cell is not zero. A surface without a row is not.
+     */
     virtual bool isWalkable(int index) const = 0;
 
+    /** A surface's row; a surface the table has no row for reads as a blank row. */
     virtual const Surface &getSurface(int index) const = 0;
 
+    /**
+     * The surfaces whose faces grow grass: grass cell not zero. Like the sets
+     * below, it is taken over the table's first
+     * graphics::Walkmesh::kSurfaceMaterialCount rows only.
+     */
     virtual std::set<uint32_t> getGrassSurfaces() const = 0;
+    /** The surfaces whose faces are walkable in a walkmesh: walk cell 1. */
     virtual std::set<uint32_t> getWalkableSurfaces() const = 0;
+    /** The surfaces whose faces are checked when walking: walkcheck cell 1. */
     virtual std::set<uint32_t> getWalkcheckSurfaces() const = 0;
+    /** The surfaces whose faces block line of sight: lineofsight cell 1. */
     virtual std::set<uint32_t> getLineOfSightSurfaces() const = 0;
+    /**
+     * The surfaces whose faces stop a camera: every material a set can name
+     * but the Trigger row's, whether or not the table has a row for it.
+     */
+    virtual std::set<uint32_t> getCameraSurfaces() const = 0;
 };
 
 class Surfaces : public ISurfaces, boost::noncopyable {
@@ -50,6 +68,7 @@ public:
         _twoDas(twoDas) {
     }
 
+    /** Read the surface materials (surfacemat.2da). */
     void init();
 
     bool isWalkable(int index) const override;
@@ -60,6 +79,7 @@ public:
     std::set<uint32_t> getWalkableSurfaces() const override;
     std::set<uint32_t> getWalkcheckSurfaces() const override;
     std::set<uint32_t> getLineOfSightSurfaces() const override;
+    std::set<uint32_t> getCameraSurfaces() const override;
 
 private:
     resource::ITwoDAs &_twoDas;

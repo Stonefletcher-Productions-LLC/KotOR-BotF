@@ -16,7 +16,7 @@
  */
 
 // Gameplay data K1 ships that the engine now reads (campaign batch C11,
-// design note c11_data).
+// eval/spec/c11_data.md).
 
 #include <limits>
 #include <map>
@@ -128,25 +128,28 @@ TEST_F(C11Routines, get_item_possessor_names_the_holder_or_nothing) {
     EXPECT_EQ(script::kObjectInvalid, call("GetItemPossessor", {script::Variable::ofObject(holder->id())}).objectId);
 }
 
+// T4: getItemUseRestriction is upstream's evaluateEquipmentAdmission.
 TEST_F(C11Routines, set_item_non_equippable_blocks_equipping_until_cleared) {
     auto creature = game.newCreature();
     auto robe = makeItem("sandpeople_robe");
-    EXPECT_EQ(EquipmentCandidateReason::None, getItemUseRestriction(*creature, *robe));
+    EXPECT_NE(EquipmentCandidateReason::NonEquippable, evaluateEquipmentAdmission(*creature, *robe));
 
     call("SetItemNonEquippable", {script::Variable::ofObject(robe->id()), script::Variable::ofInt(1)});
     EXPECT_TRUE(robe->isNonEquippable());
-    EXPECT_EQ(EquipmentCandidateReason::NonEquippable, getItemUseRestriction(*creature, *robe));
+    EXPECT_EQ(EquipmentCandidateReason::NonEquippable, evaluateEquipmentAdmission(*creature, *robe));
 
     call("SetItemNonEquippable", {script::Variable::ofObject(robe->id()), script::Variable::ofInt(0)});
     EXPECT_FALSE(robe->isNonEquippable());
-    EXPECT_EQ(EquipmentCandidateReason::None, getItemUseRestriction(*creature, *robe));
+    EXPECT_NE(EquipmentCandidateReason::NonEquippable, evaluateEquipmentAdmission(*creature, *robe));
 
     // A non-item is ignored.
     call("SetItemNonEquippable", {script::Variable::ofObject(creature->id()), script::Variable::ofInt(1)});
 }
 
-TEST_F(C11Routines, live_content_is_never_available_and_module_name_needs_a_module) {
-    for (int pkg = 1; pkg <= 6; ++pkg) {
+TEST_F(C11Routines, live_content_is_only_yavin_and_module_name_needs_a_module) {
+    // Package 1 is Yavin Station, which the PC release ships; 2-6 do not exist.
+    EXPECT_EQ(1, call("GetIsLiveContentAvailable", {script::Variable::ofInt(1)}).intValue);
+    for (int pkg : {0, 2, 3, 4, 5, 6, 7}) {
         EXPECT_EQ(0, call("GetIsLiveContentAvailable", {script::Variable::ofInt(pkg)}).intValue);
     }
     EXPECT_EQ("", call("GetModuleFileName", {}).strValue);
@@ -163,27 +166,41 @@ TEST_F(C11Routines, item_cost_multiplier_is_per_base_item_and_replaces) {
     auto gff = Gff::Builder()
                    .field(Gff::Field::newCExoString("Tag", "medpac"))
                    .field(Gff::Field::newInt("BaseItem", 55))
-                   .field(Gff::Field::newDword("Cost", 40))
+                   .field(Gff::Field::newDword("AddCost", 40))
                    .field(Gff::Field::newWord("StackSize", 1))
                    .build();
     auto medpac = game.newItem();
     medpac->deserialize(*gff, SerializedIdentityContext::templateResource());
-    EXPECT_EQ(40, StoreSession::itemValue(*medpac));
-    EXPECT_EQ(120, StoreSession::itemValue(*medpac, party.itemCostMultiplier(55)));
+    // Upstream's Item::cost (#424/#449) scales the added cost; the store and
+    // the crafting screens read the multiplier through Game, which keeps it
+    // on the party.
+    EXPECT_EQ(40, medpac->cost(1.0f));
+    EXPECT_EQ(120, medpac->cost(game.baseItemCostMultiplier(55)));
     // Never below 1 credit.
-    EXPECT_EQ(1, StoreSession::itemValue(*medpac, 0.0f));
+    EXPECT_EQ(1, medpac->cost(0.0f));
 }
 
-TEST_F(C11Routines, video_effect_holds_until_disabled_and_cancel_clears_switch_back) {
-    EXPECT_FALSE(game.scriptVideoEffect());
+// T4: upstream holds a script's video effect through conversation shots in
+// TSL only (Game::enableScriptVideoEffect); in K1 nothing is held.
+TEST_F(C11Routines, video_effect_is_not_held_in_k1_and_cancel_clears_switch_back) {
     call("EnableVideoEffect", {script::Variable::ofInt(1)});
-    EXPECT_TRUE(game.scriptVideoEffect());
+    EXPECT_FALSE(game.isVideoEffectHeldByScript());
     call("DisableVideoEffect", {});
-    EXPECT_FALSE(game.scriptVideoEffect());
+    EXPECT_FALSE(game.isVideoEffectHeldByScript());
 
-    game.party().setPostDialogSwitchBack(1234);
+    // Upstream keeps the pending switch on the game: cancelled, the lead
+    // stays where it is when the conversation hands control back.
+    auto pc = game.newCreature();
+    auto companion = game.newCreature();
+    game.party().addMember(-1, pc);
+    game.party().setPlayer(pc);
+    game.party().addMember(0, companion);
+    ASSERT_EQ(pc, game.party().getLeader());
+    game.setPostDialogCharacterSwitch(companion);
     call("CancelPostDialogCharacterSwitch", {});
-    EXPECT_EQ(0u, game.party().postDialogSwitchBack());
+    game.finishPostDialogCharacterSwitch();
+    EXPECT_EQ(pc, game.party().getLeader());
+    game.party().clear();
 }
 
 // A2: XP -----------------------------------------------------------------------

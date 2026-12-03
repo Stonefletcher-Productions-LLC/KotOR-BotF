@@ -17,10 +17,21 @@
 
 #include "reone/game/gui/ingame/journal.h"
 
-#include "reone/game/game.h"
-#include "reone/resource/strings.h"
+#include <algorithm>
+#include <array>
+#include <tuple>
 
-#include <boost/algorithm/string.hpp>
+#include "reone/game/di/services.h"
+#include "reone/game/game.h"
+#include "reone/game/itemdescription.h"
+#include "reone/game/object/creature.h"
+#include "reone/game/object/item.h"
+#include "reone/game/party.h"
+#include "reone/gui/guis.h"
+#include "reone/resource/2da.h"
+#include "reone/resource/exception/notfound.h"
+#include "reone/resource/provider/2das.h"
+#include "reone/resource/strings.h"
 
 using namespace reone::audio;
 
@@ -35,145 +46,176 @@ namespace game {
 void JournalMenu::onGUILoaded() {
     loadBackground(BackgroundType::Menu);
     bindControls();
-    tintK2InGameFooter();
-    tintK2InGameHeader();
 
     if (isTSL()) {
         fillK2SectionStrip(_controls.LBL_BAR1, _controls.LBL_BAR2);
-        _controls.LB_ITEMS->setTintBorderFill(true);
-        _controls.LBL_ITEM_DESCRIPTION->setTintBorderFill(true);
         useK2ShellTitle(_controls.LBL_TITLE);
-        enableK2ButtonBodyFill(_controls.BTN_EXIT);
-        enableK2ButtonBodyFill(_controls.BTN_MESSAGES);
         _controls.BTN_MESSAGES->setOnClick([this]() {
             _game.openInGameMenu(InGameMenuTab::Messages);
         });
         _controls.BTN_FILTER_PRIORITY->setOnClick([this]() {
-            setFilter(Filter::Priority);
+            setSort(Sort::Priority);
         });
         _controls.BTN_FILTER_PLANET->setOnClick([this]() {
-            setFilter(Filter::Planet);
+            setSort(Sort::Planet);
         });
         _controls.BTN_FILTER_NAME->setOnClick([this]() {
-            setFilter(Filter::Name);
+            setSort(Sort::Name);
         });
         _controls.BTN_FILTER_TIME->setOnClick([this]() {
-            setFilter(Filter::Time);
+            setSort(Sort::OrderReceived);
         });
-        updateFilterControls();
     }
     _controls.BTN_EXIT->setOnClick([this]() {
         _game.openInGame();
     });
-    // Active / completed quests (both layouts author BTN_SWAPTEXT).
-    if (_controls.BTN_SWAPTEXT) {
-        _controls.BTN_SWAPTEXT->setDisabled(false);
-        _controls.BTN_SWAPTEXT->setOnClick([this]() {
-            _showCompleted = !_showCompleted;
-            refreshToggleTexts();
-            refresh();
+    _controls.BTN_SWAPTEXT->setOnClick([this]() {
+        swapQuests();
+    });
+
+    // KotOR's sort button steps to the next sort, from the last back to the
+    // first, and its quest items button opens the quest items panel.
+    if (!isTSL()) {
+        loadQuestItemsPanel();
+        _controls.BTN_QUESTITEMS->setOnClick([this]() {
+            openQuestItemsPanel();
+        });
+        _controls.BTN_SORT->setOnClick([this]() {
+            setSort(static_cast<Sort>((static_cast<int>(_sort) + 1) % (static_cast<int>(Sort::Planet) + 1)));
         });
     }
+    updateListControls();
 
-    if (!isTSL()) {
-        // Quest items: no page yet (design note k1hud_parity_2).
-        _controls.BTN_QUESTITEMS->setDisabled(true);
-        _filter = Filter::Time;
-        if (_controls.BTN_SORT) {
-            _controls.BTN_SORT->setDisabled(false);
-            _controls.BTN_SORT->setOnClick([this]() {
-                _filter = nextK1Sort(_filter);
-                refreshToggleTexts();
-                refresh();
-            });
-        }
-    }
-    refreshToggleTexts();
-
+    useK1ListEntryColors(_controls.LB_ITEMS->protoItem());
+    // A quest's row pulses its hilight frame.
+    _controls.LB_ITEMS->protoItem().setHilightPulsing(true, false);
     _controls.LB_ITEMS->setSelectionMode(ListBox::SelectionMode::OnClick);
     _controls.LB_ITEMS->setOnItemClick([this](const std::string &plotId) {
         refreshEntryText(plotId);
     });
+    // The quest list holds the keyboard until the pointer gives it to another control.
+    _gui->setActiveControl(*_controls.LB_ITEMS);
 }
 
-JournalMenu::Filter JournalMenu::nextK1Sort(Filter filter) {
-    switch (filter) {
-    case Filter::Time:
-        return Filter::Name;
-    case Filter::Name:
-        return Filter::Priority;
-    case Filter::Priority:
-        return Filter::Planet;
-    default:
-        return Filter::Time;
+bool JournalMenu::handle(const input::Event &event) {
+    if (!_questItemsOpen) {
+        return GameGUI::handle(event);
+    }
+    // The panel is modal; Escape leaves it the same way as Back, with a
+    // click, and its repeats do nothing.
+    if (event.type == input::EventType::KeyDown && event.key.code == input::KeyCode::Escape) {
+        if (!event.key.repeat) {
+            onClick(_questItemsControls.BTN_BACK->tag());
+            closeQuestItemsPanel();
+        }
+        return true;
+    }
+    _questItemsGUI->handle(event);
+    return true;
+}
+
+void JournalMenu::update(float dt) {
+    GameGUI::update(dt);
+    if (_questItemsOpen) {
+        _questItemsGUI->update(dt);
     }
 }
 
-std::vector<JournalMenu::Row> JournalMenu::arrange(std::vector<Row> rows, Filter filter, bool completed) {
-    rows.erase(std::remove_if(rows.begin(), rows.end(), [completed](const Row &row) {
-                   return row.completed != completed;
-               }),
-               rows.end());
-    std::stable_sort(rows.begin(), rows.end(), [filter](const Row &a, const Row &b) {
-        switch (filter) {
-        case Filter::Name: {
-            auto la = boost::to_lower_copy(a.name);
-            auto lb = boost::to_lower_copy(b.name);
-            if (la != lb) {
-                return la < lb;
-            }
-            break;
-        }
-        case Filter::Priority:
-            if (a.priority != b.priority) {
-                return a.priority < b.priority;
-            }
-            break;
-        case Filter::Planet:
-            if (a.planetId != b.planetId) {
-                return a.planetId < b.planetId;
-            }
-            break;
-        default:
-            break;
-        }
-        return a.received < b.received;
+void JournalMenu::render() {
+    GameGUI::render();
+    if (_questItemsOpen) {
+        _questItemsGUI->render();
+    }
+}
+
+void JournalMenu::clearSelection() {
+    if (_questItemsOpen) {
+        closeQuestItemsPanel();
+    }
+    GameGUI::clearSelection();
+}
+
+void JournalMenu::loadQuestItemsPanel() {
+    _questItemsGUI = _services.gui.guis.get(guiResRef("questitem"), [this](IGUI &gui) { preload(gui); });
+    if (!_questItemsGUI) {
+        throw ResourceNotFoundException("GUI not found: " + guiResRef("questitem"));
+    }
+    // The panel's controls sound as the journal's do.
+    _questItemsGUI->setEventListener(*this);
+    auto find = [this](const std::string &tag) { return _questItemsGUI->findControl(tag); };
+    auto &controls = _questItemsControls;
+    controls.BTN_BACK = std::static_pointer_cast<Button>(find("BTN_BACK"));
+    controls.LBL_TITLE = std::static_pointer_cast<Label>(find("LBL_TITLE"));
+    controls.LB_ITEMS = std::static_pointer_cast<ListBox>(find("LB_ITEMS"));
+    controls.LB_ITEM_DESCRIPTION = std::static_pointer_cast<ListBox>(find("LB_ITEM_DESCRIPTION"));
+
+    // The rows are item entries, as in the inventory.
+    auto &list = *controls.LB_ITEMS;
+    list.setRenderItemIconsForButtonProto(true);
+    useItemEntryLayout(list);
+    useK1ListEntryColors(list.protoItem());
+    list.setSelectionMode(ListBox::SelectionMode::OnClick);
+    // An item describes itself as it is chosen, by the pointer or the keys.
+    list.setOnItemClick([this](const std::string &) {
+        showQuestItemDescription(_questItemsControls.LB_ITEMS->selectedItemIndex());
     });
-    return rows;
+    controls.LB_ITEM_DESCRIPTION->setProtoMatchContent(true);
+    // Back never takes the keyboard from the item list.
+    controls.BTN_BACK->setTakesKeyboardOnHover(false);
+    controls.BTN_BACK->setOnClick([this]() {
+        closeQuestItemsPanel();
+    });
 }
 
-void JournalMenu::refreshToggleTexts() {
-    auto &strings = _services.resource.strings;
-    if (_controls.BTN_SWAPTEXT && !isTSL()) {
-        // K1: the button names the other page (32177 Completed, 32178 Active).
-        _controls.BTN_SWAPTEXT->setTextMessage(strings.getText(_showCompleted ? 32178 : 32177));
-        // The page title names the page shown.
-        if (_controls.LBL_TITLE) {
-            _controls.LBL_TITLE->setTextMessage(strings.getText(_showCompleted ? 32177 : 32178));
+// The list holds the plot items the player character carries, in the order
+// they were taken.
+void JournalMenu::openQuestItemsPanel() {
+    auto &list = *_questItemsControls.LB_ITEMS;
+    list.clearItems();
+    list.clearSelection();
+    _questItemsControls.LB_ITEM_DESCRIPTION->clearItems();
+    _questItemDescriptions.clear();
+    if (auto player = _game.party().actualPlayer()) {
+        for (const auto &item : player->items()) {
+            if (!item->plotFlag() || item->stackSize() <= 0) {
+                continue;
+            }
+            ListBox::Item row;
+            row.tag = std::to_string(list.getItemCount());
+            row.text = item->localizedName();
+            row.iconTexture = item->icon();
+            row.iconFrame = itemFrameTexture(item->stackSize());
+            if (item->stackSize() > 1) {
+                row.iconText = std::to_string(item->stackSize());
+            }
+            list.addItem(std::move(row));
+            _questItemDescriptions.push_back(buildItemDescription(*item, _game, _services));
         }
     }
-    if (_controls.BTN_SORT && !isTSL()) {
-        int strRef = 32173; // by Order Received
-        switch (_filter) {
-        case Filter::Name:
-            strRef = 32174;
-            break;
-        case Filter::Priority:
-            strRef = 32175;
-            break;
-        case Filter::Planet:
-            strRef = 32176;
-            break;
-        default:
-            break;
-        }
-        _controls.BTN_SORT->setTextMessage(strings.getText(strRef));
+    if (list.getItemCount() > 0) {
+        list.setSelectedItemIndex(0);
+        showQuestItemDescription(0);
     }
-    if (isTSL() && _controls.BTN_SWAPTEXT) {
-        updateK2FilterButton(_controls.BTN_SWAPTEXT, _showCompleted);
+    // The item list holds the keyboard until the pointer gives it to another control.
+    _questItemsGUI->setActiveControl(list);
+    _questItemsOpen = true;
+}
+
+void JournalMenu::closeQuestItemsPanel() {
+    _questItemsGUI->clearSelection();
+    _questItemsOpen = false;
+}
+
+void JournalMenu::showQuestItemDescription(int row) {
+    auto &description = *_questItemsControls.LB_ITEM_DESCRIPTION;
+    description.clearItems();
+    if (row >= 0 && row < static_cast<int>(_questItemDescriptions.size())) {
+        description.addTextLinesAsItems(_questItemDescriptions[static_cast<size_t>(row)]);
     }
 }
 
+// The list holds the active quests or the completed ones, in the chosen sort;
+// quests that sort alike keep the newest first.
 void JournalMenu::refresh() {
     _controls.LB_ITEMS->clearItems();
     _controls.LB_ITEMS->clearSelection();
@@ -181,51 +223,150 @@ void JournalMenu::refresh() {
 
     Journal &journal = _game.journal();
     std::vector<Row> rows;
-    int received = 0;
-    for (const auto &quest : journal.quests()) {
-        Row row;
-        row.plotId = quest.plotId;
-        row.name = journal.getQuestName(quest.plotId);
-        if (row.name.empty()) {
-            row.name = quest.plotId;
+    const auto &quests = journal.quests();
+    for (auto it = quests.rbegin(); it != quests.rend(); ++it) {
+        if (journal.isCompleted(it->plotId) != _showCompleted) {
+            continue;
         }
-        if (const auto *category = journal.findCategory(quest.plotId)) {
-            row.priority = category->priority;
-            row.planetId = category->planetId;
+        std::string name(journal.getQuestName(it->plotId));
+        if (name.empty()) {
+            name = it->plotId;
         }
-        row.received = received++;
-        row.completed = journal.isCompleted(quest.plotId);
-        rows.push_back(std::move(row));
+        // TSL resolves the tokens of quest names and entries as it lists them.
+        if (_game.isTSL()) {
+            name = _game.substituteLogTokens(std::move(name));
+        }
+        rows.push_back({&*it, journal.findCategory(it->plotId), std::move(name)});
     }
-    for (auto &row : arrange(std::move(rows), _filter, _showCompleted)) {
+    sortRows(rows, _sort);
+
+    for (auto &row : rows) {
         ListBox::Item item;
-        item.tag = row.plotId;
+        item.tag = row.quest->plotId;
         item.text = std::move(row.name);
+        if (row.quest->unread) {
+            useK1NewEntryStyle(item);
+        }
         _controls.LB_ITEMS->addItem(std::move(item));
     }
+    _shownQuest.clear();
+    // The first quest is selected and described.
+    if (_controls.LB_ITEMS->getItemCount() > 0) {
+        _controls.LB_ITEMS->setSelectedItemIndex(0);
+        refreshEntryText(_controls.LB_ITEMS->getItemAt(0).tag);
+    }
+}
+
+void JournalMenu::sortRows(std::vector<Row> &rows, Sort sort) {
+    const auto newer = [](const Row &a, const Row &b) {
+        return std::tie(a.quest->date, a.quest->time) > std::tie(b.quest->date, b.quest->time);
+    };
+    std::stable_sort(rows.begin(), rows.end(), newer);
+    switch (sort) {
+    case Sort::Name:
+        std::stable_sort(rows.begin(), rows.end(), [](const Row &a, const Row &b) {
+            return a.name < b.name;
+        });
+        break;
+    case Sort::Priority:
+        std::stable_sort(rows.begin(), rows.end(), [](const Row &a, const Row &b) {
+            return (a.category ? a.category->priority : 0) < (b.category ? b.category->priority : 0);
+        });
+        break;
+    case Sort::Planet:
+        std::stable_sort(rows.begin(), rows.end(), [](const Row &a, const Row &b) {
+            return (a.category ? a.category->planetId : -1) > (b.category ? b.category->planetId : -1);
+        });
+        break;
+    default:
+        break;
+    }
+}
+
+void JournalMenu::setSort(Sort sort) {
+    _sort = sort;
+    updateListControls();
+    refresh();
+}
+
+// The quests read so far stop being new as the list changes.
+void JournalMenu::swapQuests() {
+    markReadQuestsSeen();
+    _showCompleted = !_showCompleted;
+    updateListControls();
+    refresh();
+}
+
+static constexpr int kCompletedQuestsStrRef = 32177;
+static constexpr int kActiveQuestsStrRef = 32178;
+static constexpr int kActiveQuestsByStrRef = 49145;
+static constexpr int kCompletedQuestsByStrRef = 49146;
+static constexpr int kSortStrRef = 42566;
+static constexpr std::array<int, 4> kSortStrRefs {32173, 32174, 32175, 32176};
+
+// KotOR titles the list with its sort and offers the other list and the next
+// sort on its buttons; the sequel names the list shown beside its sort
+// buttons, the chosen one in white.
+void JournalMenu::updateListControls() {
+    auto &strings = _services.resource.strings;
+    // Ours: the presented layout decides (the K2 GUI profile shows K2's journal in K1).
+    if (isTSL()) {
+        _controls.BTN_SWAPTEXT->setTextMessage(strings.getText(_showCompleted ? kCompletedQuestsByStrRef : kActiveQuestsByStrRef));
+        updateK2FilterButton(_controls.BTN_FILTER_TIME, _sort == Sort::OrderReceived);
+        updateK2FilterButton(_controls.BTN_FILTER_NAME, _sort == Sort::Name);
+        updateK2FilterButton(_controls.BTN_FILTER_PRIORITY, _sort == Sort::Priority);
+        updateK2FilterButton(_controls.BTN_FILTER_PLANET, _sort == Sort::Planet);
+        return;
+    }
+    const auto sortName = [&strings](Sort sort) {
+        return strings.getText(kSortStrRefs[static_cast<int>(sort)]);
+    };
+    const auto next = static_cast<Sort>((static_cast<int>(_sort) + 1) % static_cast<int>(kSortStrRefs.size()));
+    _controls.LBL_TITLE->setTextMessage(
+        strings.getText(_showCompleted ? kCompletedQuestsStrRef : kActiveQuestsStrRef) + " - " + sortName(_sort));
+    _controls.BTN_SWAPTEXT->setTextMessage(strings.getText(_showCompleted ? kActiveQuestsStrRef : kCompletedQuestsStrRef));
+    _controls.BTN_SORT->setTextMessage(strings.getText(kSortStrRef) + " " + sortName(next));
+}
+
+// A new quest read in the journal shows as new until another is read, and
+// stops being new once the journal is left.
+void JournalMenu::markReadQuestsSeen() {
+    Journal &journal = _game.journal();
+    for (const auto &plotId : _readQuests) {
+        journal.markRead(plotId);
+    }
+    _readQuests.clear();
 }
 
 void JournalMenu::refreshEntryText(const std::string &plotId) {
     _controls.LBL_ITEM_DESCRIPTION->clearItems();
 
+    if (!_shownQuest.empty() && _shownQuest != plotId) {
+        for (int i = 0; i < _controls.LB_ITEMS->getItemCount(); ++i) {
+            if (_controls.LB_ITEMS->getItemAt(i).tag == _shownQuest) {
+                _controls.LB_ITEMS->clearItemFrameStyle(i);
+            }
+        }
+    }
+    _shownQuest = plotId;
+    if (std::find(_readQuests.begin(), _readQuests.end(), plotId) == _readQuests.end()) {
+        _readQuests.push_back(plotId);
+    }
+
+    // A quest on a planet names the planet above its entry.
     Journal &journal = _game.journal();
     std::string text(journal.getEntryText(plotId, journal.getEntryState(plotId)));
+    const auto *category = journal.findCategory(plotId);
+    if (category && category->planetId != -1) {
+        auto planets = _services.resource.twoDas.get("planetary");
+        text = _services.resource.strings.getText(planets->getInt(category->planetId, "name")) + ":\n" + text;
+    }
+    if (_game.isTSL()) {
+        text = _game.substituteLogTokens(std::move(text));
+    }
     if (!text.empty()) {
         _controls.LBL_ITEM_DESCRIPTION->addTextLinesAsItems(text);
     }
-}
-
-void JournalMenu::setFilter(Filter filter) {
-    _filter = filter;
-    updateFilterControls();
-    refresh();
-}
-
-void JournalMenu::updateFilterControls() {
-    updateK2FilterButton(_controls.BTN_FILTER_PRIORITY, _filter == Filter::Priority);
-    updateK2FilterButton(_controls.BTN_FILTER_PLANET, _filter == Filter::Planet);
-    updateK2FilterButton(_controls.BTN_FILTER_NAME, _filter == Filter::Name);
-    updateK2FilterButton(_controls.BTN_FILTER_TIME, _filter == Filter::Time);
 }
 
 } // namespace game

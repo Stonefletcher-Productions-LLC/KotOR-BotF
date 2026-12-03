@@ -41,14 +41,16 @@ static void flagK2StrRefs(Gff &gff) {
     }
 }
 
-std::shared_ptr<Gff> Gffs::get(const std::string &resRef, ResType type) {
+const DecodedCache<ResourceId, Gff>::Entry &Gffs::entry(const std::string &resRef, ResType type) {
+    // Ours: a name with the "k2:" prefix is read from K2's resources only.
     if (resRef.size() > 3 && resRef.compare(0, 3, "k2:") == 0) {
+        static const DecodedCache<ResourceId, Gff>::Entry kNone;
         if (!_k2Resources) {
-            return nullptr;
+            return kNone;
         }
         ResourceId k2Id(resRef.substr(3), type);
-        return _k2Cache.getOrAdd(k2Id, [this, &k2Id]() {
-            auto res = _k2Resources->find(k2Id);
+        return _k2Cache.get(k2Id, [this, &k2Id](ResourceReads &reads) {
+            auto res = reads.find(*_k2Resources, k2Id);
             if (!res) {
                 return std::shared_ptr<Gff>();
             }
@@ -63,8 +65,8 @@ std::shared_ptr<Gff> Gffs::get(const std::string &resRef, ResType type) {
         });
     }
     ResourceId resId(resRef, type);
-    return _cache.getOrAdd(resId, [this, &resId]() {
-        auto res = _resources.find(resId);
+    return _cache.get(resId, [this, &resId](ResourceReads &reads) {
+        auto res = reads.find(_resources, resId);
         if (!res) {
             return std::shared_ptr<Gff>();
         }

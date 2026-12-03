@@ -20,16 +20,37 @@
 #include "reone/resource/format/gffreader.h"
 
 #include "../object.h"
-#include "../traps.h"
+
+#include "trap.h"
 
 namespace reone {
 
+namespace scene {
+class ModelSceneNode;
+}
+
 namespace game {
 
-class Door;
+class Area;
+class Creature;
+
+/** How a mine trigger is shown leaving when it is removed. */
+enum class MineRemoval {
+    /** It leaves at once. */
+    Plain,
+    /** It goes with its explosion: its type's explosion sound and its activate clip. */
+    Explosion,
+    /** It goes disarmed: its deactivate clip. */
+    Disarmed
+};
 
 class Trigger : public Object {
 public:
+    /** The trigger type of an area transition. */
+    static constexpr int kAreaTransitionType = 1;
+    /** The trigger type of a trap. */
+    static constexpr int kTrapType = 2;
+
     enum class DebugState {
         Default,
         Tested,
@@ -55,29 +76,51 @@ public:
     }
 
     void loadFromBlueprint(const std::string &resRef);
+    Faction faction() const { return _faction; }
+    void setFaction(Faction faction) { _faction = faction; }
+
     void deserialize(
         const resource::Gff &gff,
         const SerializedIdentityContext &identityContext);
-    void configureLinkedDoorTransition(const std::shared_ptr<Door> &door);
 
     void update(float dt) override;
+    void resolveSavedReferences(
+        const std::function<std::shared_ptr<Object>(uint32_t)> &resolver) override;
 
     void addTenant(const std::shared_ptr<Object> &object);
+    /** Counts the object inside without announcing it: it must step out and in again to be announced. */
+    void recordTenant(const std::shared_ptr<Object> &object);
 
-    // Drop an object from the tenant set without firing OnExit. Used when an
-    // object is destroyed while standing inside the trigger: a destroyed object
-    // never moves, so Trigger::update would otherwise keep it as a tenant
-    // forever (leaking it and leaving the trigger stuck in the Inside state).
-    void removeTenant(const Object *object);
+    /**
+     * Drops an object from the tenants. Announced, it becomes the object that
+     * last left and the exit script runs. Unannounced, as for an object
+     * destroyed while standing inside, nothing runs: a destroyed object never
+     * moves, so it would otherwise stay a tenant for good.
+     */
+    void removeTenant(const Object *object, bool announce = false);
 
-    bool isIn(const glm::vec2 &point) const;
+    /**
+     * Whether a point is inside the trigger: for a trap, within the trap
+     * radius of its position in three dimensions; otherwise inside its
+     * outline on the ground plane, and where floors lie over others (see
+     * Area::hasStackedFloors), at the level of the trigger's position (see
+     * Area::isAtLevelOf).
+     */
+    bool isIn(const glm::vec3 &point) const;
+    /**
+     * Whether the step from \p from to \p to crosses the trigger's edge: for a
+     * trap, the surface of its radius; otherwise its outline on the ground
+     * plane, and where floors lie over others, with one end at the level of
+     * the trigger's position.
+     */
+    bool crosses(const glm::vec3 &from, const glm::vec3 &to) const;
     bool isTenant(const std::shared_ptr<Object> &object) const;
     /** Objects currently inside the trigger (unordered). */
     const std::set<std::shared_ptr<Object>> &tenants() const { return _tenants; }
-    bool isActive() const;
-    bool isLinkedDoorTransition() const { return _linkedDoorTransition; }
-    bool acceptsTransitionActivator(const std::shared_ptr<Object> &activator) const;
-    bool detachLinkedDoorTransition(const Door &door);
+    /** Whether the trigger's type makes it an area transition. */
+    bool isAreaTransition() const { return _triggerType == kAreaTransitionType; }
+    /** Whether the trigger is of the generic type, neither a transition nor a trap. */
+    bool isGeneric() const { return _triggerType == 0; }
 
     const std::vector<glm::vec3> &geometry() const { return _geometry; }
     DebugState debugState() const;
@@ -87,48 +130,47 @@ public:
     void markDebugEntered();
 
     const std::string &getOnEnter() const { return _onEnter; }
+    /**
+     * A creature walked up to the trigger it was heading for: it becomes the
+     * entering object, and the click script runs with it as the clicking
+     * object. An area transition with no click script of its own, or the
+     * default one, takes the stock transition script for good.
+     */
+    void receiveClick(const std::shared_ptr<Object> &clicker);
+    /**
+     * An object entering the trigger: it becomes the entering object. At an
+     * area transition, which also hears its own entry signalled again with
+     * its number \p transition, the party passes as Area::passTransition()
+     * says; a mine fires on the one entering, on any of them when \p force;
+     * any other trigger runs its enter script.
+     */
+    void receiveEntered(const std::shared_ptr<Object> &enterer, std::optional<int> transition = std::nullopt, bool force = false);
+    /** An object leaving the trigger: it becomes the leaving object, and the exit script runs. */
+    void receiveExited(const std::shared_ptr<Object> &exiter);
     const std::string &getOnExit() const { return _onExit; }
-    bool hasClickScript() const { return !_onClick.empty(); }
+    /** The object that last came into the trigger, kept until the next one does. */
+    uint32_t lastEnteredId() const { return _lastEnteredId; }
+    /** The object that last left the trigger, kept until the next one does. */
+    uint32_t lastLeftId() const { return _lastLeftId; }
+
+    // Co-op: the area-exit flow (coopflows) runs a transition's click script
+    // for the player who took it.
+
+    /** Whether the trigger has a click script of its own (not the stock transition one). */
+    bool hasClickScript() const;
     void setOnClick(std::string script) { _onClick = std::move(script); }
     void setOnEnter(std::string script) { _onEnter = std::move(script); }
-
     /**
      * The party leader took the area transition: its OnClick runs in place of
-     * the default transition.
+     * the default transition. Goes through receiveClick, so the click script
+     * and the co-op clicker mapping are the same on both paths.
      */
     void runClickScript(uint32_t clickerId);
-
-    // Traps (design note c11_data, "Traps")
-
-    bool isTrapTrigger() const { return _triggerType == kTriggerTypeTrap; }
-    bool isTrap() const { return isTrapTrigger() && _trapFlag != 0; }
-    TrapFields trapFields() const;
-    Faction faction() const { return _faction; }
-    uint32_t trapCreatorId() const { return _creatorId; }
-    /** Trap centre: the trigger position plus the mean of its geometry points. */
-    glm::vec3 trapCenter() const;
-
-    bool isTrapDetectedBy(const Object &creature) const;
-    bool isTrapDetectedByParty() const { return _trapDetectedByParty; }
-    /** A party detection is shared by the whole party and shows the trap marker. */
-    void setTrapDetectedBy(uint32_t creatureId, bool byParty);
-    bool isTrapFlagged() const { return _trapFlagged; }
-    void setTrapFlagged(bool flagged) { _trapFlagged = flagged; }
-    uint32_t lastDisarmedBy() const { return _lastDisarmedBy; }
-
-    /** A trap fires on this creature when it enters (hostility rule). */
-    bool trapFiresOn(const Object &creature) const;
-    /** Runs OnTrapTriggered (or the traps.2da script); a one-shot trap is then removed. */
-    void fireTrap(uint32_t victimId);
-    /** Disarmed or recovered: OnDisarm runs, then the trap is removed. */
-    void disarmTrap(uint32_t disarmerId);
-    /** Turns the trap off and removes it (SetTrapDisabled). */
-    void disableTrap();
-
-    /** A mine laid by a creature: a 4 × 4 m trap trigger centred on position. */
-    void configureMine(int trapRow, const glm::vec3 &position, Faction faction,
-                       uint32_t creatorId, int detectDC, int disarmDC);
-    void removeTrapMarker();
+    /**
+     * Co-op: a guest's scripted exit passed its ready check (hostHoldsScriptedExit):
+     * the enter script runs now for the creature that walked in.
+     */
+    void runEnterScript(uint32_t entererId);
 
     /**
      * cursors.2da row shown over the trigger: row 1 for a transition (Type 1),
@@ -136,8 +178,114 @@ public:
      */
     int cursorRow() const;
 
-    bool isSelectable() const override;
+    // Traps
+
+    bool isTrap() const { return _isTrap; }
+    bool isTrapped() const { return _isTrap; }
+    /** A trap trigger counts among the area's traps for as long as it stands. */
+    bool countsAsAreaTrap() const { return _isTrap; }
+    /** The trap flag: 1 while the trigger is a trap, else 0. */
+    uint8_t trapFlag() const { return _isTrap ? 1 : 0; }
+    bool trapDisarmable() const { return _trap.isDisarmable(); }
+    bool trapDetectable() const { return _trap.isDetectable(); }
+    bool trapOneShot() const { return _trap.isOneShot(); }
+    int trapBaseType() const { return _trap.type(); }
+    const std::string &trapKeyTag() const { return _keyName; }
+    int trapDetectDC() const { return _trap.detectDC(_game); }
+    int trapDisarmDC() const { return _trap.disarmDC(_game); }
+    const Trap &trap() const { return _trap; }
+    /** A trigger's trap record; only a trap trigger is armed with it. */
+    std::optional<std::reference_wrapper<Trap>> findTrap() override { return std::ref(_trap); }
+    /** A trigger's trap record; only a trap trigger is armed with it. */
+    std::optional<std::reference_wrapper<const Trap>> findTrap() const override { return std::cref(_trap); }
+    TrapDetection &trapDetection() { return _trap.detection(); }
+    const TrapDetection &trapDetection() const { return _trap.detection(); }
+    /** A trap is hostile to a creature it regards at 89 or less that is not of its faction. */
+    bool isTrapHostileTo(const Creature &creature) const { return Trap::isHostileTo(*this, _faction, creature); }
+    /** Point of this trigger nearest to a position: the trap radius, or the polygon outline. */
+    glm::vec3 nearestPoint(const glm::vec3 &from) const;
+    /** The trap's model; none while the trap does not exist for the player (see Area::updatePresence). */
+    std::shared_ptr<scene::ModelSceneNode> trapModel() const { return _trapModel; }
+    /**
+     * A trap type's model at a point, playing its shown animation, as a found
+     * trap draws; not added to the scene graph. None when the type has no
+     * model. A co-op guest draws the host party's traps with it.
+     */
+    static std::shared_ptr<scene::ModelSceneNode> newShownTrapModel(
+        Game &game, ServicesView &services, const std::string &sceneName, int trapType, const glm::vec3 &position);
+    /** The sound of the mine going off as it is removed (its trap type's); empty when blank. */
+    const std::string &trapExplosionSound() const;
     glm::vec3 getSelectablePosition() const override;
+
+    /** The creature that set this trap, or none. */
+    std::shared_ptr<Creature> trapCreator() const;
+    /** The creator's identity as recorded, whether or not it still exists. */
+    uint32_t trapCreatorId() const;
+    bool isSetByPlayerParty() const { return _setByPlayerParty; }
+    int ownerDemolitionsSkill() const { return _trap.ownerDemolitionsSkill(); }
+    /**
+     * Make this trigger a mine: a 4 m square around the position, with the
+     * type's script and name, the given DCs and its creator's side. Each
+     * corner stands at the ground height of the area there, the room under it
+     * looked for around height 0, or level with the mine where that height is
+     * 0.
+     */
+    void initMine(
+        const Area &area,
+        int trapType,
+        const glm::vec3 &position,
+        const std::shared_ptr<Object> &creator,
+        Faction faction,
+        int detectDC,
+        int disarmDC,
+        int ownerDemolitionsSkill);
+    /** A mine standing for a trapped door or placeable: neither seen nor disarmed on its own. */
+    void hideLinkedMine() { _trap.hide(); }
+    /**
+     * A creature enters the mine: it becomes the entering object, and the
+     * mine goes off on it. Forced firing skips the standing test. Whatever
+     * happens, a mine entered goes with its explosion when it is removed.
+     */
+    void enterMine(const std::shared_ptr<Creature> &creature, bool force);
+    /**
+     * Whether the mine goes off on the creature: without force, only on one
+     * that regards the mine's creator (or the mine itself) as an enemy and is
+     * not of its faction. A creature immune to traps, and in TSL one with the
+     * mine immunity feat or in a party whose leader has the party feat, walks
+     * over it.
+     */
+    bool canFireMineOn(const Creature &creature, bool force) const;
+    /** How the mine is shown leaving when it is removed. */
+    MineRemoval mineRemoval() const { return _mineRemoval; }
+    /** Sets how the mine is shown leaving when it is removed. */
+    void setMineRemoval(MineRemoval removal) { _mineRemoval = removal; }
+    /**
+     * A script destroying the mine with a fade shows it leaving by that fade,
+     * in milliseconds: 1 shows its explosion, 2 its disarm, and any other has
+     * it leave at once.
+     */
+    void setMineRemovalFromFade(uint32_t fadeMilliseconds);
+    /**
+     * The trap's model leaves the trigger to play out its removal; the
+     * trigger keeps none.
+     */
+    std::shared_ptr<scene::ModelSceneNode> releaseTrapModel();
+    /** The trap's model is drawn this far below the trigger. */
+    void lowerTrapModel(float depth);
+    /** Where the trap's model is drawn: the trigger's position, less any lowering. */
+    glm::vec3 trapModelPosition() const;
+
+    // MERGE-NOTE: our trap system was replaced by upstream's Trap record.
+    // These keep the names the companion brain, co-op command and our trap
+    // search code read, answered from upstream's TrapDetection.
+
+    /** Trap centre: the trap's position (upstream traps reach by radius). */
+    glm::vec3 trapCenter() const { return _position; }
+    bool isTrapDetectedBy(const Object &creature) const { return _trap.detection().isDetectedBy(creature.id()); }
+    /** Flagged, or found by any party member. */
+    bool isTrapDetectedByParty() const;
+
+    // END Traps
 
     const std::string &linkedToModule() const { return _linkedToModule; }
     const std::string &linkedTo() const { return _linkedTo; }
@@ -151,11 +299,10 @@ private:
     std::string _onEnter;
     std::string _onExit;
     std::string _onClick;
-    std::string _onDisarm;
-    std::string _onTrapTriggered;
+    uint32_t _lastEnteredId {script::kObjectInvalid};
+    uint32_t _lastLeftId {script::kObjectInvalid};
 
-    uint8_t _trapType {0};
-    bool _trapOneShot {true};
+    Trap _trap {Trap::Carrier::Trigger};
     std::string _linkedTo;
     uint8_t _linkedToFlags {0};
     std::string _linkedToModule;
@@ -163,30 +310,25 @@ private:
     resource::LocString _locName;
     Faction _faction {Faction::Invalid};
     std::string _keyName;
-    bool _trapDisarmable {false};
-    bool _trapDetectable {false};
     int32_t _triggerType {0};
     float _highlightHeight {0.1f};
     uint16_t _loadScreenId {0};
     resource::LocString _transitionDestin;
     bool _setByPlayerParty {false};
     std::vector<glm::vec3> _geometry;
-    uint8_t _trapFlag {0};
-    uint8_t _trapDetectDC {0};
-    uint8_t _disarmDC {0};
-    uint32_t _creatorId {script::kObjectInvalid};
-    bool _trapDetectedByParty {false};
-    bool _trapFlagged {false};
     uint8_t _cursor {0};
     // END Serializable
 
-    std::set<uint32_t> _trapDetectedBy;
-    uint32_t _lastDisarmedBy {script::kObjectInvalid};
-    std::shared_ptr<scene::ModelSceneNode> _trapMarker;
+    bool _isTrap {false};
+    SavedObjectReference _creator;
+    std::shared_ptr<scene::ModelSceneNode> _trapModel;
+    /** How far below the trigger the trap's model is drawn. */
+    float _trapModelDepth {0.0f};
+    bool _trapShown {false};
+    /** How the mine is shown leaving when it is removed; it leaves at once unless told otherwise. */
+    MineRemoval _mineRemoval {MineRemoval::Plain};
 
     std::set<std::shared_ptr<Object>> _tenants;
-    RuntimeObjectRef<Door> _linkedDoor;
-    bool _linkedDoorTransition {false};
     float _debugTestAge {0.0f};
     float _debugInsideAge {0.0f};
     float _debugEnterAge {0.0f};
@@ -194,12 +336,33 @@ private:
     void deserializeAll(
         const resource::Gff &gff,
         const SerializedIdentityContext &identityContext);
+    /** Takes the record's geometry list, when it has one, even empty, in place of the trigger's. */
+    void deserializeGeometry(const resource::Gff &gff);
+    /** The entering creature steps on the trap: its key disarms it, or the trap goes off. */
+    void stepOnMine(bool force);
     void loadAppearance();
+    /** Builds the trap's model at its place, showing the hidden loop. */
+    void loadTrapModel();
+    /**
+     * Builds or drops the trap's model as the trigger comes to exist or
+     * stops existing for the player (see Area::updatePresence), and has it
+     * show the shown or hidden loop.
+     */
+    void updateTrapPresentation();
+    void setTrapCreator(const std::shared_ptr<Object> &creator);
+    /** The reach of a trap around its position: ranges.2da's trap row, or a metre without one. */
+    float trapRadius() const;
+    /** Whether a point stands at the level of the trigger's position (see Area::isAtLevelOf); every point does outside an area. */
+    bool isAtLevel(const glm::vec3 &point) const;
+    /**
+     * Set the mine off on the entering creature, when there is one. Whatever
+     * happens, the mine then goes with its explosion when it is removed.
+     */
+    void fireMine(bool force);
+    /** The click path shared by receiveClick and runClickScript. */
+    void clickBy(uint32_t clickerId);
 
     void syncDebugVisual();
-    void showTrapMarker();
-    bool partyHoldsTrapKey() const;
-    void removeTrapFromArea();
 };
 
 } // namespace game

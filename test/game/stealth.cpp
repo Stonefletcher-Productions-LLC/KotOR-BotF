@@ -1,6 +1,6 @@
 /* Copyright (c) 2026 The reone project contributors */
 
-// Stealth Mode rules (design note stealth). The game-side behaviour
+// Stealth Mode rules (eval/spec/stealth.md). The game-side behaviour
 // (perception, the request path, co-op, saving) is tested in object.cpp's
 // StealthMode suite, next to the visibility fixture it shares.
 
@@ -75,45 +75,6 @@ TEST(StealthRules, running_is_disabled_unless_stealth_run) {
     EXPECT_TRUE(stealth::mayRun(false, false));
     EXPECT_FALSE(stealth::mayRun(true, false));
     EXPECT_TRUE(stealth::mayRun(true, true)); // K2 FEAT_STEALTH_RUN
-}
-
-TEST(StealthRules, awareness_modifier_counts_distance_running_rear_and_combat) {
-    stealth::AwarenessInputs inputs;
-    inputs.awarenessSkill = 6;
-    EXPECT_EQ(6, stealth::awarenessModifier(inputs));
-    inputs.distance = 2.9f;
-    EXPECT_EQ(6, stealth::awarenessModifier(inputs));
-    inputs.distance = 9.0f; // -1 per 3 m
-    EXPECT_EQ(3, stealth::awarenessModifier(inputs));
-    inputs.observerRunning = true; // TLK 250: -5
-    EXPECT_EQ(-2, stealth::awarenessModifier(inputs));
-    inputs.targetBehind = true;
-    EXPECT_EQ(-7, stealth::awarenessModifier(inputs));
-    inputs.observerInCombat = true;
-    EXPECT_EQ(-12, stealth::awarenessModifier(inputs));
-}
-
-TEST(StealthRules, behind_is_the_rear_half_circle_of_the_facing) {
-    // Facing 0 looks along +Y.
-    EXPECT_FALSE(stealth::isBehind(0.0f, 0.0f, 5.0f));
-    EXPECT_TRUE(stealth::isBehind(0.0f, 0.0f, -5.0f));
-    EXPECT_TRUE(stealth::isBehind(0.0f, 1.0f, -5.0f));
-    // A quarter turn left (pi/2) looks along -X.
-    EXPECT_FALSE(stealth::isBehind(1.5707964f, -4.0f, 0.0f));
-    EXPECT_TRUE(stealth::isBehind(1.5707964f, 4.0f, 0.0f));
-}
-
-TEST(StealthRules, detection_is_awareness_beating_stealth_and_a_tie_stays_hidden) {
-    auto beaten = stealth::check(15, 3, 10, 6); // 18 vs 16
-    EXPECT_TRUE(beaten.detected);
-    EXPECT_EQ(18, beaten.awarenessTotal);
-    EXPECT_EQ(16, beaten.stealthTotal);
-    auto tie = stealth::check(13, 3, 10, 6); // 16 vs 16
-    EXPECT_FALSE(tie.detected);
-    auto highRoll = stealth::check(20, -10, 1, 4); // 10 vs 5: a poor observer can still roll well
-    EXPECT_TRUE(highRoll.detected);
-    auto missed = stealth::check(2, 1, 1, 4); // 3 vs 5
-    EXPECT_FALSE(missed.detected);
 }
 
 TEST(StealthRules, a_detection_lowers_the_pool_by_the_decrement_while_enabled) {

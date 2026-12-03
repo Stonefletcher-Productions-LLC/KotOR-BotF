@@ -1,7 +1,7 @@
 /* Copyright (c) 2026 The reone project contributors */
 
 // Who a Story Mode guest plays when no companion is free: the tables and the
-// decision (design note companion_standins). Templates are named by resref;
+// decision (eval/spec/companion_standins.md). Templates are named by resref;
 // their contents come from the player's install.
 
 #include "reone/game/coopcast.h"

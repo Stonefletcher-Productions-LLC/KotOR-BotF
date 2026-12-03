@@ -27,7 +27,7 @@ namespace reone {
 namespace game {
 
 /**
- * K2's lightsaber and Force forms in K1 (design note k2_merge, "Force
+ * K2's lightsaber and Force forms in K1 (eval/spec/k2_merge.md, "Force
  * forms"). A form is a spells.2da row of user type 6 (rows 258-268 of the
  * merged table); a creature knows forms like powers and has at most one
  * active form (saved as "CurrentForm"). K2 behaviour; numbers from K2's form

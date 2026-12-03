@@ -200,7 +200,7 @@ void RetroRenderPipeline::storeProbeFace(int face) {
     _context.resetReadFramebuffer();
 }
 
-Texture &RetroRenderPipeline::render() {
+Texture &RetroRenderPipeline::render(const FrameEffects &effects) {
     auto pass = RetroRenderPass {_options,
                                  _context,
                                  _shaderRegistry,
@@ -229,11 +229,15 @@ Texture &RetroRenderPipeline::render() {
     }
 
     glm::ivec4 screenRect {0, 0, _targetSize};
-    _context.withViewport(screenRect, [this, &pass, &dirLightShadows, &pointLightShadows, &screenRect]() {
-        // Render opaque geometry
+    _context.withViewport(screenRect, [this, &pass, &dirLightShadows, &pointLightShadows, &screenRect, &effects]() {
+        // Render opaque geometry. Where nothing is drawn the frame shows the
+        // clear colour, and no hilight.
         gputimer::begin("opaque");
         _context.bindDrawFramebuffer(*_targets.opaque, {0, 1});
         _context.clearColorDepth();
+        _context.bindDrawFramebuffer(*_targets.opaque, {0});
+        _context.clearColor(glm::vec4(effects.clearColor, 0.0f));
+        _context.bindDrawFramebuffer(*_targets.opaque, {0, 1});
         if (_passCallbacks.count(RenderPassName::OpaqueGeometry) > 0) {
             if (dirLightShadows) {
                 _context.bindTexture(*_targets.dirLightShadowsDepth, TextureUnits::shadowMapArray);
@@ -274,7 +278,7 @@ Texture &RetroRenderPipeline::render() {
 
         // Lightsaber blades also light the glow buffer, which is blurred
         // below and added under the transparent geometry: retail's
-        // frame-buffer glow around a blade (design note p2_combat, item 10).
+        // frame-buffer glow around a blade (eval/spec/p2_combat.md, item 10).
         // The transparent shader's first output is its colour times its
         // weight; added one-to-one it is the blade's own colour.
         if (_passCallbacks.count(RenderPassName::GlowGeometry) > 0) {
@@ -319,6 +323,12 @@ Texture &RetroRenderPipeline::render() {
                 screenRect, screenRect,
                 0, 0,
                 FramebufferBlitFlags::depth);
+            // Blended model meshes write their depth first, so that what
+            // they cover stays hidden when they are blended
+            if (_passCallbacks.count(RenderPassName::BlendedGeometryDepth) > 0) {
+                _context.bindDrawFramebuffer(*_targets.transparent, {});
+                _passCallbacks.at(RenderPassName::BlendedGeometryDepth)(pass);
+            }
             _context.bindDrawFramebuffer(*_targets.transparent, {0, 1});
             _context.clearColor({0.0f, 0.0f, 0.0f, 1.0f});
             // Soft particles read the opaque depth (a texture of its own,
@@ -436,9 +446,11 @@ Texture &RetroRenderPipeline::render() {
             _context.blitFramebuffer(*_targets.ping, *_targets.output, screenRect, screenRect, 0, 0);
         }
 
-        // Frame effects a power or a minigame names (speed blur, distortion
-        // overlays): in every preset, they are game effects.
-        applyFrameEffects(*_targets.output, *_targets.outputColor, *_targets.ping);
+        // Frame effects a power, a minigame or a dialog names (speed blur,
+        // distortion overlays, video effect): in every preset, they are game effects.
+        applySpeedBlur(effects, *_targets.output, *_targets.outputColor, *_targets.ping);
+        applyDistortionOverlays(effects, *_targets.output, *_targets.outputColor, *_targets.ping);
+        applyVideoEffect(effects, *_targets.output, *_targets.outputColor, *_targets.ping);
 
         // Post-processing effects
         if (_passCallbacks.count(RenderPassName::PostProcessing) > 0) {

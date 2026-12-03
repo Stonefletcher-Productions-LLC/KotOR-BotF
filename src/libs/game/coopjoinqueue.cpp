@@ -87,6 +87,34 @@ uint32_t CoopJoinQueue::checkPrompt(bool popupVisible, uint64_t popupSerial) {
     return client;
 }
 
+bool CoopJoinQueue::mayPrompt(bool inGame, bool conversationComing, double now, double settle, double maxDefer,
+                              bool heldForPlayers) {
+    if (heldForPlayers) {
+        conversationComing = false; // it waits for the players, the prompt's joiner among them
+    }
+    if (!inGame) {
+        _quietSince = -1.0;
+        _comingSince = -1.0;
+        return false;
+    }
+    if (conversationComing) {
+        if (_comingSince < 0.0) {
+            _comingSince = now;
+        }
+        if (now - _comingSince < maxDefer) {
+            _quietSince = -1.0;
+            return false;
+        }
+        // Said to be coming for too long (a flag left set): treat as quiet.
+    } else {
+        _comingSince = -1.0;
+    }
+    if (_quietSince < 0.0) {
+        _quietSince = now;
+    }
+    return now - _quietSince >= settle;
+}
+
 std::vector<uint32_t> CoopJoinQueue::overdue(double now, double after) {
     std::vector<uint32_t> result;
     for (auto &request : _requests) {
