@@ -8549,6 +8549,9 @@ TEST(HarnessMoveTo, honours_explicit_z_walk_flag_and_party_member_selector) {
 
     EXPECT_THROW(fixture.console.execute("moveto", {"2"}), std::runtime_error);
     EXPECT_THROW(fixture.console.execute("moveto", {"2", "2", "@nobody"}), std::runtime_error);
+    EXPECT_THROW(fixture.console.execute("moveto", {"2junk", "2"}), std::runtime_error);
+    EXPECT_THROW(fixture.console.execute("moveto", {"nan", "2"}), std::runtime_error);
+    EXPECT_THROW(fixture.console.execute("moveto", {"1e100", "2"}), std::runtime_error);
 }
 
 TEST(HarnessMoveTo, waitidle_times_out_naming_the_front_action) {

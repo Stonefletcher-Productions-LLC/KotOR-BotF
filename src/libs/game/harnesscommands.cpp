@@ -42,6 +42,8 @@
 #include <cctype>
 #include <charconv>
 #include <cmath>
+#include <locale>
+#include <sstream>
 #include <map>
 #include <set>
 
@@ -203,9 +205,11 @@ bool parseBoolArg(const std::string &value, const char *name) {
 
 float parseFloatArg(const std::string &value, const char *name) {
     float result = 0.0f;
-    const char *end = value.data() + value.size();
-    auto parsed = std::from_chars(value.data(), end, result);
-    if (parsed.ec != std::errc {} || parsed.ptr != end || !std::isfinite(result)) {
+    // Apple libc++ does not provide the floating-point from_chars overload.
+    std::istringstream input(value);
+    input.imbue(std::locale::classic());
+    if ((!value.empty() && value.front() == '+') ||
+        !(input >> std::noskipws >> result) || !input.eof() || !std::isfinite(result)) {
         throw std::runtime_error(str(boost::format("%s must be a number, got '%s'") % name % value));
     }
     return result;
