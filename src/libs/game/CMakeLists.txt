@@ -326,6 +326,7 @@ set(GAME_HEADERS
     ${GAME_INCLUDE_DIR}/gui/generated/upgradeitems.h
     ${GAME_INCLUDE_DIR}/gui/generated/upgradesel.h
     ${GAME_INCLUDE_DIR}/gui/hud.h
+    ${GAME_INCLUDE_DIR}/gui/idlecycle.h
     ${GAME_INCLUDE_DIR}/gui/k1hudcontrols.h
     ${GAME_INCLUDE_DIR}/gui/ingamehost.h
     ${GAME_INCLUDE_DIR}/gui/ingame.h
@@ -538,6 +539,7 @@ set(GAME_SOURCES
     ${GAME_SOURCE_DIR}/gui/hud.cpp
     ${GAME_SOURCE_DIR}/gui/hudchat.cpp
     ${GAME_SOURCE_DIR}/gui/hudcoop.cpp
+    ${GAME_SOURCE_DIR}/gui/idlecycle.cpp
     ${GAME_SOURCE_DIR}/gui/k1hudcontrols.cpp
     ${GAME_SOURCE_DIR}/returntrip.cpp
     ${GAME_SOURCE_DIR}/stealth.cpp
