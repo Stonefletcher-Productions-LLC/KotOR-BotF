@@ -5,7 +5,7 @@ set -u
 ensure_setup
 code=${1:-}
 [ -n "$code" ] || code=$(ask "BoTF invite, host address or join code:" "")
-code=$(printf '%s' "$code" | tr -cd 'A-Za-z0-9.:[]-')
+code=$(printf '%s' "$code" | tr -cd 'A-Za-z0-9,.:[]-')
 if [ -n "$code" ]; then
     say "Joining $code ..."
     start_engine --join "$code" --coop-record "$(record_path join)"

@@ -482,12 +482,11 @@ std::unique_ptr<Options> OptionsParser::parse() {
     if (options->coop.hostPort > 0 && !vars["join"].as<std::string>().empty()) {
         throw std::invalid_argument("--host and --join are exclusive");
     }
-    if (auto address = net::peerInviteAddress(options->coop.joinAddress); !address.empty()) {
-        options->coop.joinAddress = std::move(address);
-    } else if (net::hasPeerInvitePrefix(options->coop.joinAddress)) {
-        throw std::invalid_argument("Invalid BoTF invite. Ask the host to copy it again.");
-    }
-    if (!options->coop.joinAddress.empty() && !net::looksLikeAddress(options->coop.joinAddress)) {
+    if (net::hasPeerInvitePrefix(options->coop.joinAddress)) {
+        if (net::peerInviteAddresses(options->coop.joinAddress).empty()) {
+            throw std::invalid_argument("Invalid BoTF invite. Ask the host to copy it again.");
+        }
+    } else if (!options->coop.joinAddress.empty() && !net::looksLikeAddress(options->coop.joinAddress)) {
         // Not ip:port, so a join code: XXXX-XXXX, any case, dash optional.
         auto code = net::normalizeJoinCode(options->coop.joinAddress);
         if (code.empty()) {
