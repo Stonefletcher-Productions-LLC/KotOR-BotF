@@ -1,0 +1,32 @@
+﻿# Bonds of the Force Installer
+
+Windows setup for the recorded Bonds of the Force KotOR 1 profile.
+
+- installer.py owns the setup window, staging and verification.
+- archive-catalog.json defines the inputs, their lookup paths and source links.
+  Regenerate it with build_catalog.py and the private handoff records, then review the changes.
+  confirmed-source-pages.json records exact-filename and extraction checks plus
+  corrections confirmed against the preserved community guide.
+- replay-recipe.json contains the recorded sequence and selected install actions.
+  replay.py uses the original HoloPatcher build from the Unique Sith Governor
+  download after checking the patcher hash. It applies the widescreen resources
+  and preserves the Steam executable.
+- permissions.json records which exact downloads this build may bundle. Keep
+  notices and attribution in the upstream archives.
+- mod-stack-manifest.json and verify-mod-stack.py come from the starter kit.
+- installer-art.png and START-HERE.txt ship alongside the Windows executable.
+
+Run build.ps1 with the dated engine archive, the directory containing the
+approved upstream archives, and a new output directory. Use Windows Python 3.11
+with PyInstaller 6.22.3. The build checks bundled archive hashes against the
+permission manifest and emits a ZIP and SHA-256.
+
+    .\build.ps1 -EngineZip C:\path\to\engine.zip -ApprovedArchives C:\path\to\archives -OutputDirectory C:\path\to\build -Python C:\path\to\python.exe
+
+Publish the Windows installer ZIP with a SHA-256 checksum on GitHub Releases.
+Build it from the tagged installer source and the engine named in START-HERE.txt.
+Before publishing, run the full replay on a clean English Steam copy, pass the
+bundled resource verifier, and join a BoTF session from that game copy. Verify
+an existing setup and exercise repair before shipping changes to those paths.
+Include the supported base build and any manual download steps in the release
+notes. Keep the raw handoff records, game files, and uncleared archives local.

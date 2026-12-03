@@ -1,0 +1,4057 @@
+[
+  {
+    "filename": "KotOR_Dialogue_Fixes_5_5.7z",
+    "extract_root": "KotOR_Dialogue_Fixes_5_5",
+    "steps": [
+      "KOTOR Dialogue Fixes (PC Response Moderation)"
+    ],
+    "members": [
+      "KotOR_Dialogue_Fixes_5_5/PC Response Moderation version/dialog.tlk"
+    ],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/1313-kotor-dialogue-fixes/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/1313-kotor-dialogue-fixes/",
+        "label": "KOTOR Dialogue Fixes | KOTOR Dialogue Fixes"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+KotOR_Dialogue_Fixes_5_5.7z"
+  },
+  {
+    "filename": "Character Start Up Changes.zip",
+    "extract_root": "Character Start Up Changes",
+    "steps": [
+      "Character Startup Changes"
+    ],
+    "members": [
+      "Character Start Up Changes"
+    ],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/349-character-start-up-change/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/349-character-start-up-change/",
+        "label": "Character Startup Changes | Character Startup Changes"
+      },
+      {
+        "url": "https://mega.nz/file/sRw1GBIK#J8znLBwR6t7ZvZnpQbsUBYcUNfPCWA7wYNW3qU6gZSg",
+        "label": "Character Startup Changes | Patch"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Character+Start+Up+Changes.zip"
+  },
+  {
+    "filename": "Character_Startup_Changes_Patch.zip",
+    "extract_root": "Character_Startup_Changes_Patch",
+    "steps": [
+      "Character Startup Changes Patch"
+    ],
+    "members": [
+      "Override"
+    ],
+    "flexible_format": false,
+    "source_url": "https://mega.nz/file/sRw1GBIK#J8znLBwR6t7ZvZnpQbsUBYcUNfPCWA7wYNW3qU6gZSg",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/349-character-start-up-change/",
+        "label": "Character Startup Changes | Character Startup Changes"
+      },
+      {
+        "url": "https://mega.nz/file/sRw1GBIK#J8znLBwR6t7ZvZnpQbsUBYcUNfPCWA7wYNW3qU6gZSg",
+        "label": "Character Startup Changes | Patch"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Character_Startup_Changes_Patch.zip"
+  },
+  {
+    "filename": "KOTOR1-Thematic-Companions_v1.0.1_spoiler-free.zip",
+    "extract_root": "KOTOR1-Thematic-Companions_v1.0.1_spoiler-free",
+    "steps": [
+      "Thematic KOTOR Companions"
+    ],
+    "members": [],
+    "flexible_format": false,
+    "source_url": "https://github.com/JCarter426/KOTOR1-Thematic-Companions/releases/tag/v1.0.1",
+    "source_candidates": [],
+    "note": "Match the original filename, version and option on the source page.",
+    "sha256": "b8f90ea85065999949431e49372c154a97592d5b9aba59a9b66e0558ed960031",
+    "download_url": "https://github.com/JCarter426/KOTOR1-Thematic-Companions/releases/download/v1.0.1/KOTOR1-Thematic-Companions_v1.0.1_spoiler-free.zip",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+KOTOR1-Thematic-Companions_v1.0.1_spoiler-free.zip"
+  },
+  {
+    "filename": "JC's Minor Fixes for K1 v1.1.zip",
+    "extract_root": "JC's Minor Fixes for K1 v1.1",
+    "steps": [
+      "JC's Minor Fixes"
+    ],
+    "members": [
+      "Aesthetic Improvements",
+      "Resolution Fixes",
+      "Straight Fixes",
+      "Things What Bother Me Fixes"
+    ],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/1333-jcs-minor-fixes-for-k1/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/1333-jcs-minor-fixes-for-k1/",
+        "label": "JC's Minor Fixes | JC's Minor Fixes"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+JC%27s+Minor+Fixes+for+K1+v1.1.zip"
+  },
+  {
+    "filename": "Ajunta Pall Unique Appearance.zip",
+    "extract_root": "Ajunta Pall Unique Appearance",
+    "steps": [
+      "Ajunta Pall Appearance - patch (run first)"
+    ],
+    "members": [],
+    "flexible_format": false,
+    "source_url": "https://mega.nz/file/McJF1AIC#Jywhu6zXWCRz4gRghxMxoBAWrbU_A3giD1INsOoHqmA",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/824-ajunta-pall-unique-appearance/",
+        "label": "Ajunta Pall Appearance | Ajunta Pall Unique Appearance"
+      },
+      {
+        "url": "https://mega.nz/file/McJF1AIC#Jywhu6zXWCRz4gRghxMxoBAWrbU_A3giD1INsOoHqmA",
+        "label": "Ajunta Pall Appearance | Patch"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Ajunta+Pall+Unique+Appearance.zip"
+  },
+  {
+    "filename": "ajunta_pall_unique_appearance_1.1.rar",
+    "extract_root": "ajunta_pall_unique_appearance_1.1",
+    "steps": [
+      "Ajunta Pall Appearance - transparent textures"
+    ],
+    "members": [
+      "Transparent Skins"
+    ],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/824-ajunta-pall-unique-appearance/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/824-ajunta-pall-unique-appearance/",
+        "label": "Ajunta Pall Appearance | Ajunta Pall Unique Appearance"
+      },
+      {
+        "url": "https://mega.nz/file/McJF1AIC#Jywhu6zXWCRz4gRghxMxoBAWrbU_A3giD1INsOoHqmA",
+        "label": "Ajunta Pall Appearance | Patch"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+ajunta_pall_unique_appearance_1.1.rar"
+  },
+  {
+    "filename": "K1_Community_Patch_v1.10.0.zip",
+    "extract_root": "K1_Community_Patch_v1.10.0",
+    "steps": [
+      "KOTOR Community Patch"
+    ],
+    "members": [],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/1258-kotor-1-community-patch/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/1258-kotor-1-community-patch/",
+        "label": "KOTOR Community Patch | KOTOR Community Patch"
+      },
+      {
+        "url": "https://mega.nz/file/gQZR1TZY#U7XN5teK9wjXC5Hnj7MFlmHYb8UFyaV5R17ksIuj7Jc",
+        "label": "KOTOR Community Patch | Patch"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+K1_Community_Patch_v1.10.0.zip"
+  },
+  {
+    "filename": "K1CP Patch.rar",
+    "extract_root": "K1CP Patch",
+    "steps": [
+      "KOTOR Community Patch - patch"
+    ],
+    "members": [
+      "K1CP Patch"
+    ],
+    "flexible_format": false,
+    "source_url": "https://mega.nz/file/gQZR1TZY#U7XN5teK9wjXC5Hnj7MFlmHYb8UFyaV5R17ksIuj7Jc",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/1258-kotor-1-community-patch/",
+        "label": "KOTOR Community Patch | KOTOR Community Patch"
+      },
+      {
+        "url": "https://mega.nz/file/gQZR1TZY#U7XN5teK9wjXC5Hnj7MFlmHYb8UFyaV5R17ksIuj7Jc",
+        "label": "KOTOR Community Patch | Patch"
+      },
+      {
+        "url": "https://deadlystream.com/files/file/824-ajunta-pall-unique-appearance/",
+        "label": "Ajunta Pall Appearance | Ajunta Pall Unique Appearance"
+      },
+      {
+        "url": "https://mega.nz/file/McJF1AIC#Jywhu6zXWCRz4gRghxMxoBAWrbU_A3giD1INsOoHqmA",
+        "label": "Ajunta Pall Appearance | Patch"
+      },
+      {
+        "url": "https://deadlystream.com/files/file/349-character-start-up-change/",
+        "label": "Character Startup Changes | Character Startup Changes"
+      },
+      {
+        "url": "https://mega.nz/file/sRw1GBIK#J8znLBwR6t7ZvZnpQbsUBYcUNfPCWA7wYNW3qU6gZSg",
+        "label": "Character Startup Changes | Patch"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+K1CP+Patch.rar"
+  },
+  {
+    "filename": "KotOR1 Droid Claw Fix.zip",
+    "extract_root": "KotOR1 Droid Claw Fix",
+    "steps": [
+      "Droid Claw Fix"
+    ],
+    "members": [],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/2456-kotor1-droid-claw-fix/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/2456-kotor1-droid-claw-fix/",
+        "label": "Droid Claw Fix | Droid Claw Fix"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+KotOR1+Droid+Claw+Fix.zip"
+  },
+  {
+    "filename": "K1 PAVOR v1.3.2.7z",
+    "extract_root": "K1 PAVOR v1.3.2",
+    "steps": [
+      "Ported VO - K1CP compat",
+      "Ported VO - main"
+    ],
+    "members": [],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/1426-k1-ported-alien-vo-replacements/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/1426-k1-ported-alien-vo-replacements/",
+        "label": "Ported VO Replacements | K1 Ported Alien VO Replacements"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+K1+PAVOR+v1.3.2.7z"
+  },
+  {
+    "filename": "Ultimate Korriban High Resolution - TPC Version-1367-1-2-1668960810.rar",
+    "extract_root": "Ultimate Korriban High Resolution - TPC Version-1367-1-2-1668960810",
+    "steps": [
+      "Ultimate Korriban"
+    ],
+    "members": [
+      "Korriban HR/Override"
+    ],
+    "flexible_format": false,
+    "source_url": "https://www.nexusmods.com/kotor/mods/1367?tab=files&file_id=2204",
+    "source_candidates": [],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Ultimate+Korriban+High+Resolution+-+TPC+Version-1367-1-2-1668960810.rar"
+  },
+  {
+    "filename": "Korriban Patch.7z",
+    "extract_root": "Korriban Patch",
+    "steps": [
+      "Ultimate Korriban patch"
+    ],
+    "members": [],
+    "flexible_format": false,
+    "source_url": "https://mega.nz/file/NEpH3AoZ#5RVfQHjkdk6b3lgcJzgitpCb1YQlfYqhTM0XF3Z9LMM",
+    "source_candidates": [
+      {
+        "url": "https://www.nexusmods.com/kotor/mods/1367",
+        "label": "Ultimate Korriban | Ultimate Korriban High Resolution"
+      },
+      {
+        "url": "https://mega.nz/file/NEpH3AoZ#5RVfQHjkdk6b3lgcJzgitpCb1YQlfYqhTM0XF3Z9LMM",
+        "label": "Ultimate Korriban | Patch"
+      },
+      {
+        "url": "https://www.nexusmods.com/kotor/mods/1632",
+        "label": "Korriban Sith Art | Korriban Sith Art"
+      },
+      {
+        "url": "https://deadlystream.com/files/file/375-korriban-academy-workbench/",
+        "label": "Korriban Workbench | Korriban Academy Workbench"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Korriban+Patch.7z"
+  },
+  {
+    "filename": "Ultimate Kashyyyk High Resolution - TPC Version-1365-1-2-1669476173.rar",
+    "extract_root": "Ultimate Kashyyyk High Resolution - TPC Version-1365-1-2-1669476173",
+    "steps": [
+      "Ultimate Kashyyyk"
+    ],
+    "members": [
+      "Kashyyyk HR/Override"
+    ],
+    "flexible_format": false,
+    "source_url": "https://www.nexusmods.com/kotor/mods/1365?tab=files&file_id=2217",
+    "source_candidates": [],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Ultimate+Kashyyyk+High+Resolution+-+TPC+Version-1365-1-2-1669476173.rar"
+  },
+  {
+    "filename": "Ultimate Tatooine High Resolution - TPC Version-1364-1-2-1669474980.rar",
+    "extract_root": "Ultimate Tatooine High Resolution - TPC Version-1364-1-2-1669474980",
+    "steps": [
+      "Ultimate Tatooine"
+    ],
+    "members": [
+      "Tatooine HR/Override"
+    ],
+    "flexible_format": false,
+    "source_url": "https://www.nexusmods.com/kotor/mods/1364?tab=files&file_id=2213",
+    "source_candidates": [],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Ultimate+Tatooine+High+Resolution+-+TPC+Version-1364-1-2-1669474980.rar"
+  },
+  {
+    "filename": "Ultimate Dantooine High Resolution - TPC Version-1368-1-2-1669481433.rar",
+    "extract_root": "Ultimate Dantooine High Resolution - TPC Version-1368-1-2-1669481433",
+    "steps": [
+      "Ultimate Dantooine"
+    ],
+    "members": [
+      "Dantooine HR/Override"
+    ],
+    "flexible_format": false,
+    "source_url": "https://www.nexusmods.com/kotor/mods/1368?tab=files&file_id=2223",
+    "source_candidates": [],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Ultimate+Dantooine+High+Resolution+-+TPC+Version-1368-1-2-1669481433.rar"
+  },
+  {
+    "filename": "Ultimate Endar Spire-Star Forgre-Yavin Station - TPC Version-1370-1-1-1669482487.rar",
+    "extract_root": "Ultimate Endar Spire-Star Forgre-Yavin Station - TPC Version-1370-1-1-1669482487",
+    "steps": [
+      "Ultimate Endar Spire+"
+    ],
+    "members": [
+      "Endar Spire - Yavin Station - Star Forge HR/Override"
+    ],
+    "flexible_format": false,
+    "source_url": "https://www.nexusmods.com/kotor/mods/1370?tab=files&file_id=2225",
+    "source_candidates": [],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Ultimate+Endar+Spire-Star+Forgre-Yavin+Station+-+TPC+Version-1370-1-1-1669482487.rar"
+  },
+  {
+    "filename": "Ultimate Manaan High Resolution - TPC Version-1366-1-1-1669479766.rar",
+    "extract_root": "Ultimate Manaan High Resolution - TPC Version-1366-1-1-1669479766",
+    "steps": [
+      "Ultimate Manaan"
+    ],
+    "members": [
+      "Manaan HR/Override"
+    ],
+    "flexible_format": false,
+    "source_url": "https://www.nexusmods.com/kotor/mods/1366?tab=files&file_id=2221",
+    "source_candidates": [],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Ultimate+Manaan+High+Resolution+-+TPC+Version-1366-1-1-1669479766.rar"
+  },
+  {
+    "filename": "Ultimate Taris High Resolution - TPC Version-1360-2-3-1669473109.rar",
+    "extract_root": "Ultimate Taris High Resolution - TPC Version-1360-2-3-1669473109",
+    "steps": [
+      "Ultimate Taris"
+    ],
+    "members": [
+      "Taris HR/Override"
+    ],
+    "flexible_format": false,
+    "source_url": "https://www.nexusmods.com/kotor/mods/1360?tab=files&file_id=2211",
+    "source_candidates": [],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Ultimate+Taris+High+Resolution+-+TPC+Version-1360-2-3-1669473109.rar"
+  },
+  {
+    "filename": "Ultimate Character Overhaul -REDUX- ( LITE ) - TPC Version-1282-4-1-1628550322.rar",
+    "extract_root": "Ultimate Character Overhaul -REDUX- ( LITE ) - TPC Version-1282-4-1-1628550322",
+    "steps": [
+      "Ultimate Character Overhaul"
+    ],
+    "members": [
+      "KOTOR - Ultimate Character Overhaul 4.1 LITE - TPC"
+    ],
+    "flexible_format": false,
+    "source_url": "https://www.nexusmods.com/kotor/mods/1282?tab=files&file_id=1969",
+    "source_candidates": [],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Ultimate+Character+Overhaul+-REDUX-+%28+LITE+%29+-+TPC+Version-1282-4-1-1628550322.rar"
+  },
+  {
+    "filename": "Ultimate Unknown World High Resolution - TPC Version-1369-1-2-1675865873.rar",
+    "extract_root": "Ultimate Unknown World High Resolution - TPC Version-1369-1-2-1675865873",
+    "steps": [
+      "Ultimate Unknown World"
+    ],
+    "members": [
+      "Unknown World HR/Override"
+    ],
+    "flexible_format": false,
+    "source_url": "https://www.nexusmods.com/kotor/mods/1369?tab=files&file_id=2302",
+    "source_candidates": [],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Ultimate+Unknown+World+High+Resolution+-+TPC+Version-1369-1-2-1675865873.rar"
+  },
+  {
+    "filename": "Sith Art-1632-1-1713373365.zip",
+    "extract_root": "Sith Art-1632-1-1713373365",
+    "steps": [
+      "Korriban Sith Art (both files)"
+    ],
+    "members": [
+      "Override"
+    ],
+    "flexible_format": false,
+    "source_url": "https://www.nexusmods.com/kotor/mods/1632?tab=files&file_id=2606",
+    "source_candidates": [],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Sith+Art-1632-1-1713373365.zip"
+  },
+  {
+    "filename": "Door Mural-1632-1-0-1713374023.zip",
+    "extract_root": "Door Mural-1632-1-0-1713374023",
+    "steps": [
+      "Korriban Sith Art (both files)"
+    ],
+    "members": [
+      "Override"
+    ],
+    "flexible_format": false,
+    "source_url": "https://www.nexusmods.com/kotor/mods/1632?tab=files&file_id=2608",
+    "source_candidates": [],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Door+Mural-1632-1-0-1713374023.zip"
+  },
+  {
+    "filename": "Duncan on Manaan.7z",
+    "extract_root": "Duncan on Manaan",
+    "steps": [
+      "Deadeye Duncan on Manaan"
+    ],
+    "members": [],
+    "flexible_format": false,
+    "source_url": "https://mega.nz/file/IR4QASTa#V28cTdgcNTMPwPrNbMElbnNVHkqhkKu7vJgL7PWVZ0U",
+    "source_candidates": [
+      {
+        "url": "https://mega.nz/file/IR4QASTa#V28cTdgcNTMPwPrNbMElbnNVHkqhkKu7vJgL7PWVZ0U",
+        "label": "Duncan on Manaan | Deadeye Duncan on Manaan"
+      },
+      {
+        "url": "https://deadlystream.com/files/file/2801-deadeye-duncan-hd/",
+        "label": "HD Deadeye Duncan | Deadeye Duncan HD"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Duncan+on+Manaan.7z"
+  },
+  {
+    "filename": "Consistent Conditioning Icons.7z",
+    "extract_root": "Consistent Conditioning Icons",
+    "steps": [
+      "Consistent Conditioning Icons"
+    ],
+    "members": [
+      "Consistent Condining Icons/Override"
+    ],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/2013-consistent-conditioning-icons/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/2013-consistent-conditioning-icons/",
+        "label": "Consistent Conditioning | Consistent Conditioning Icons"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Consistent+Conditioning+Icons.7z"
+  },
+  {
+    "filename": "HD_Pazaak_Cards.zip",
+    "extract_root": "HD_Pazaak_Cards",
+    "steps": [
+      "HD Pazaak Cards"
+    ],
+    "members": [],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/1361-hd-pazaak-cards/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/1361-hd-pazaak-cards/",
+        "label": "HD Pazaak Cards | HD Pazaak Cards"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+HD_Pazaak_Cards.zip"
+  },
+  {
+    "filename": "hd_pc_portraits-v1.0.7z",
+    "extract_root": "hd_pc_portraits-v1.0",
+    "steps": [
+      "HD PC Portraits"
+    ],
+    "members": [
+      "hd_pc_portraits/Override"
+    ],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/1547-hd-pc-portraits/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/1547-hd-pc-portraits/",
+        "label": "HD PC Portraits | HD PC Portraits"
+      },
+      {
+        "url": "https://deadlystream.com/files/file/1213-hd-npc-portraits/",
+        "label": "HD NPC Portraits | HD NPC Portraits"
+      },
+      {
+        "url": "https://deadlystream.com/files/file/1929-stylized-portraits-by-tinman888/",
+        "label": "Stylized Portraits | Stylized Portraits by Tinman888"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+hd_pc_portraits-v1.0.7z",
+    "sha256": "7fda7c10ddcaa200ef3f5992355057d5dd0eebe337a59dbe1e6fe811adc722d2"
+  },
+  {
+    "filename": "PMHA05 HD.rar",
+    "extract_root": "PMHA05 HD",
+    "steps": [
+      "PMHA05 HD"
+    ],
+    "members": [],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/1857-pmha05-hd/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/1857-pmha05-hd/",
+        "label": "PMHA05 HD | PMHA05 HD"
+      },
+      {
+        "url": "https://deadlystream.com/files/file/1837-pmha01-hd/",
+        "label": "PMHA01 HD | PMHA01 HD"
+      },
+      {
+        "url": "https://deadlystream.com/files/file/1843-pmha02-hd/",
+        "label": "PMHA02 HD | PMHA02 HD"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+PMHA05+HD.rar"
+  },
+  {
+    "filename": "PMHA02 HD.rar",
+    "extract_root": "PMHA02 HD",
+    "steps": [
+      "PMHA02 HD"
+    ],
+    "members": [],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/1843-pmha02-hd/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/1843-pmha02-hd/",
+        "label": "PMHA02 HD | PMHA02 HD"
+      },
+      {
+        "url": "https://deadlystream.com/files/file/1837-pmha01-hd/",
+        "label": "PMHA01 HD | PMHA01 HD"
+      },
+      {
+        "url": "https://deadlystream.com/files/file/1857-pmha05-hd/",
+        "label": "PMHA05 HD | PMHA05 HD"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+PMHA02+HD.rar"
+  },
+  {
+    "filename": "PMHA01 HD.rar",
+    "extract_root": "PMHA01 HD",
+    "steps": [
+      "PMHA01 HD"
+    ],
+    "members": [],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/1837-pmha01-hd/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/1837-pmha01-hd/",
+        "label": "PMHA01 HD | PMHA01 HD"
+      },
+      {
+        "url": "https://deadlystream.com/files/file/1843-pmha02-hd/",
+        "label": "PMHA02 HD | PMHA02 HD"
+      },
+      {
+        "url": "https://deadlystream.com/files/file/1857-pmha05-hd/",
+        "label": "PMHA05 HD | PMHA05 HD"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+PMHA01+HD.rar"
+  },
+  {
+    "filename": "PFHC05 HD.rar",
+    "extract_root": "PFHC05 HD",
+    "steps": [
+      "PFHC05 HD"
+    ],
+    "members": [],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/1738-pfhc05-hd/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/1738-pfhc05-hd/",
+        "label": "PFHC05 HD | PFHC05 HD"
+      },
+      {
+        "url": "https://deadlystream.com/files/file/1857-pmha05-hd/",
+        "label": "PMHA05 HD | PMHA05 HD"
+      },
+      {
+        "url": "https://deadlystream.com/files/file/1837-pmha01-hd/",
+        "label": "PMHA01 HD | PMHA01 HD"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+PFHC05+HD.rar"
+  },
+  {
+    "filename": "[K1]_Player_Head_PFHB02_DS_Transition_Eye_Fix.7z",
+    "extract_root": "[K1]_Player_Head_PFHB02_DS_Transition_Eye_Fix",
+    "steps": [
+      "PFHB02 Eye Fix (upscaled)"
+    ],
+    "members": [
+      "[K1]_Player_Head_PFHB02_DS_Transition_Eye_Fix/UPSCALED/FOR OVERRIDE"
+    ],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/1762-player-head-pfhb02-dark-side-transition-eye-fix/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/1762-player-head-pfhb02-dark-side-transition-eye-fix/",
+        "label": "PFHB02 Eye Fix | PFHB02 Dark Side Transition Eye Fix"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+%5BK1%5D_Player_Head_PFHB02_DS_Transition_Eye_Fix.7z"
+  },
+  {
+    "filename": "hp_grenades-0-4-1209-0-4-1547556830.zip",
+    "extract_root": "hp_grenades-0-4-1209-0-4-1547556830",
+    "steps": [
+      "High-Poly Grenades"
+    ],
+    "members": [],
+    "flexible_format": false,
+    "source_url": "https://www.nexusmods.com/kotor/mods/1209?tab=files&file_id=1588",
+    "source_candidates": [],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+hp_grenades-0-4-1209-0-4-1547556830.zip"
+  },
+  {
+    "filename": "Emperor Turnip&#39;s Gizka.rar",
+    "extract_root": "Emperor Turnip&#39;s Gizka",
+    "steps": [
+      "HD Gizka"
+    ],
+    "members": [
+      "Creatures"
+    ],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/1190-emperor-turnips-hd-gizka/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/1190-emperor-turnips-hd-gizka/",
+        "label": "HD Gizka | HD Gizka"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Emperor+Turnip%27s+Gizka.rar"
+  },
+  {
+    "filename": "Quanon_Gammoreans.rar",
+    "extract_root": "Quanon_Gammoreans",
+    "steps": [
+      "Gammorean Reskin Pack"
+    ],
+    "members": [
+      "Quanon_Gammoreans"
+    ],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/1023-quanons-gammorean-reskin-pack/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/1023-quanons-gammorean-reskin-pack/",
+        "label": "Gammorean Reskin Pack | Gammorean Reskin Pack"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Quanon_Gammoreans.rar"
+  },
+  {
+    "filename": "C_DrdWar.rar",
+    "extract_root": "C_DrdWar",
+    "steps": [
+      "War Droids HD"
+    ],
+    "members": [],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/2188-war-droid-mark-i-hd/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/2188-war-droid-mark-i-hd/",
+        "label": "War Droids HD | War Droid Mk 1 HD"
+      },
+      {
+        "url": "https://deadlystream.com/files/file/2056-protocol-droid-hd/",
+        "label": "HD Protocol Droids | Protocol Droids HD"
+      },
+      {
+        "url": "https://deadlystream.com/files/file/2252-duros-hd/",
+        "label": "HD Duros | Duros HD"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+C_DrdWar.rar"
+  },
+  {
+    "filename": "AstromechHD.rar",
+    "extract_root": "AstromechHD",
+    "steps": [
+      "HD Cleaning Droids"
+    ],
+    "members": [],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/2220-astromechhd/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/2220-astromechhd/",
+        "label": "HD Cleaning Droids | AstromechHD"
+      },
+      {
+        "url": "https://deadlystream.com/files/file/1894-astromech-droid-hd/",
+        "label": "HD Astromech Droids | HD Astromech Droids"
+      },
+      {
+        "url": "https://deadlystream.com/files/file/2056-protocol-droid-hd/",
+        "label": "HD Protocol Droids | Protocol Droids HD"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+AstromechHD.rar"
+  },
+  {
+    "filename": "HD Realistic Jawas.rar",
+    "extract_root": "HD Realistic Jawas",
+    "steps": [
+      "HD Jawas"
+    ],
+    "members": [],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/2517-hd-realistic-jawas/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/2517-hd-realistic-jawas/",
+        "label": "HD Jawas | HD Realistic Jawas"
+      },
+      {
+        "url": "https://deadlystream.com/files/file/2514-hd-realistic-sand-people/",
+        "label": "HD Sand People | HD Realistic Sand People"
+      },
+      {
+        "url": "https://mega.nz/file/1ApXxLgY#iAK97Ydx2xvH5ws7NevJGU3ZJQarhBwDAIFcH73O3W4",
+        "label": "HD Sand People | Patch"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+HD+Realistic+Jawas.rar"
+  },
+  {
+    "filename": "HD Realistic Sand People.rar",
+    "extract_root": "HD Realistic Sand People",
+    "steps": [
+      "HD Sand People + patch"
+    ],
+    "members": [],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/2514-hd-realistic-sand-people/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/2514-hd-realistic-sand-people/",
+        "label": "HD Sand People | HD Realistic Sand People"
+      },
+      {
+        "url": "https://mega.nz/file/1ApXxLgY#iAK97Ydx2xvH5ws7NevJGU3ZJQarhBwDAIFcH73O3W4",
+        "label": "HD Sand People | Patch"
+      },
+      {
+        "url": "https://deadlystream.com/files/file/2517-hd-realistic-jawas/",
+        "label": "HD Jawas | HD Realistic Jawas"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+HD+Realistic+Sand+People.rar"
+  },
+  {
+    "filename": "HD Realistic Sand People Patch.zip",
+    "extract_root": "HD Realistic Sand People Patch",
+    "steps": [
+      "HD Sand People + patch"
+    ],
+    "members": [],
+    "flexible_format": false,
+    "source_url": "https://mega.nz/file/1ApXxLgY#iAK97Ydx2xvH5ws7NevJGU3ZJQarhBwDAIFcH73O3W4",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/2514-hd-realistic-sand-people/",
+        "label": "HD Sand People | HD Realistic Sand People"
+      },
+      {
+        "url": "https://mega.nz/file/1ApXxLgY#iAK97Ydx2xvH5ws7NevJGU3ZJQarhBwDAIFcH73O3W4",
+        "label": "HD Sand People | Patch"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+HD+Realistic+Sand+People+Patch.zip"
+  },
+  {
+    "filename": "K1 Twi'lek Heads v1.3.3.7z",
+    "extract_root": "K1 Twi'lek Heads v1.3.3",
+    "steps": [
+      "Better Twi'lek Heads (slim necks)"
+    ],
+    "members": [],
+    "flexible_format": false,
+    "source_url": null,
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/1430-k1-better-twilek-male-heads/",
+        "label": "Better Twi'lek Heads | Better Twi'lek Heads"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+K1+Twi%27lek+Heads+v1.3.3.7z"
+  },
+  {
+    "filename": "hd_twilek_female.rar",
+    "extract_root": "hd_twilek_female",
+    "steps": [
+      "HD Twi'lek Females"
+    ],
+    "members": [],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/982-hd-twilek-female/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/982-hd-twilek-female/",
+        "label": "HD Twi'lek Females | HD Twi'lek Females"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+hd_twilek_female.rar"
+  },
+  {
+    "filename": "[K1]_Thigh-High_Boots_For_Twilek_Body_MODDERS_RESOURCE.7z",
+    "extract_root": "[K1]_Thigh-High_Boots_For_Twilek_Body_MODDERS_RESOURCE",
+    "steps": [
+      "Thigh-High Boots (NPC Replacement)"
+    ],
+    "members": [
+      "[K1]_Thigh-High_Boots_For_Twilek_Body_MODDERS_RESOURCE/NPC Replacement"
+    ],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/1087-k1-thigh-high-boots-for-female-twilek-body-modders-resource/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/1087-k1-thigh-high-boots-for-female-twilek-body-modders-resource/",
+        "label": "Thigh-High Boots for Twi'lek | Thigh-High Boots for Twi'lek"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+%5BK1%5D_Thigh-High_Boots_For_Twilek_Body_MODDERS_RESOURCE.7z"
+  },
+  {
+    "filename": "K1 SL Mouth Adjustment v1.1.1.7z",
+    "extract_root": "K1 SL Mouth Adjustment v1.1.1",
+    "steps": [
+      "Shaleena/Lashowe Mouth"
+    ],
+    "members": [
+      "Override"
+    ],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/1480-k1-shaleenalashowe-mouth-adjustment/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/1480-k1-shaleenalashowe-mouth-adjustment/",
+        "label": "Shaleena/Lashowe Mouth Fix | Shaleena/Lashowe Mouth Adjustment"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+K1+SL+Mouth+Adjustment+v1.1.1.7z"
+  },
+  {
+    "filename": "Calo Nord Recolor.zip",
+    "extract_root": "Calo Nord Recolor",
+    "steps": [
+      "Calo Nord Recolor"
+    ],
+    "members": [
+      "CN_Recolor/Calo Nord Reskin by Watcher07/Override"
+    ],
+    "flexible_format": false,
+    "source_url": "https://mega.nz/file/hJhGEbza#qemCHVzBcCWkL__n6mrmVNzD3P2qdV4MWEYQvJudtJY",
+    "source_candidates": [
+      {
+        "url": "https://mega.nz/file/hJhGEbza#qemCHVzBcCWkL__n6mrmVNzD3P2qdV4MWEYQvJudtJY",
+        "label": "Calo Nord Recolor | Calo Nord Recolor"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Calo+Nord+Recolor.zip"
+  },
+  {
+    "filename": "Malak.rar",
+    "extract_root": "Malak",
+    "steps": [
+      "HD Darth Malak (red eyes head)"
+    ],
+    "members": [
+      "Malak (Red Eyes)"
+    ],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/980-hd-darth-malak/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/2787-cinemalak-hd-malak-retexture/",
+        "label": "CineMalak | CineMalak - HD Darth Malak"
+      },
+      {
+        "url": "https://deadlystream.com/files/file/980-hd-darth-malak/",
+        "label": "HD Darth Malak | HD Darth Malak"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Malak.rar"
+  },
+  {
+    "filename": "N_DarthMalak01.tga",
+    "extract_root": "N_DarthMalak01.tga",
+    "steps": [
+      "CineMalak"
+    ],
+    "members": [],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/2787-cinemalak-hd-malak-retexture/",
+    "source_candidates": [],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+N_DarthMalak01.tga"
+  },
+  {
+    "filename": "Detran's Darth Revan.zip",
+    "extract_root": "Detran's Darth Revan",
+    "steps": [
+      "Detran's Darth Revan (+PMBJ01 copy)"
+    ],
+    "members": [
+      "N_DarthRevan01.tga"
+    ],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/2350-detrans-darth-revan/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/2350-detrans-darth-revan/",
+        "label": "Detran's Darth Revan | Detran's Darth Revan"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Detran%27s+Darth+Revan.zip"
+  },
+  {
+    "filename": "Darth Bandon HD.rar",
+    "extract_root": "Darth Bandon HD",
+    "steps": [
+      "Darth Bandon HD"
+    ],
+    "members": [],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/2164-darth-bandon-hd/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/2164-darth-bandon-hd/",
+        "label": "Darth Bandon HD | Darth Bandon HD"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Darth+Bandon+HD.rar"
+  },
+  {
+    "filename": "HD Vrook Recolored.zip",
+    "extract_root": "HD Vrook Recolored",
+    "steps": [
+      "HD Vrook"
+    ],
+    "members": [],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/1962-hd-vrook-recolored/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/1962-hd-vrook-recolored/",
+        "label": "HD Vrook | HD Vrook"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+HD+Vrook+Recolored.zip"
+  },
+  {
+    "filename": "Random HD UI Elements.7z",
+    "extract_root": "Random HD UI Elements",
+    "steps": [
+      "Random HD UI Elements"
+    ],
+    "members": [
+      "Random HD UI Elements/Override"
+    ],
+    "flexible_format": false,
+    "source_url": null,
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/1909-random-hd-ui-elements/",
+        "label": "HD UI Elements | Random HD UI Elements"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Random+HD+UI+Elements.7z"
+  },
+  {
+    "filename": "hd_npc_portraits-v2.0.7z",
+    "extract_root": "hd_npc_portraits-v2.0",
+    "steps": [
+      "HD NPC Portraits V2"
+    ],
+    "members": [
+      "hd_npc_portraits/Override"
+    ],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/1213-hd-npc-portraits/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/1213-hd-npc-portraits/",
+        "label": "HD NPC Portraits | HD NPC Portraits"
+      },
+      {
+        "url": "https://deadlystream.com/files/file/1547-hd-pc-portraits/",
+        "label": "HD PC Portraits | HD PC Portraits"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+hd_npc_portraits-v2.0.7z",
+    "sha256": "55bb391ced1af44435a97ddfcf52e8aacbd6abbd4f752914862f46c7f7efafd7",
+    "source_attachment_id": "46015"
+  },
+  {
+    "filename": "NPC clothing M.rar",
+    "extract_root": "NPC clothing M",
+    "steps": [
+      "Male NPC Clothing"
+    ],
+    "members": [
+      "n_commm0801.tga"
+    ],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/2516-npc-clothing-m/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/2516-npc-clothing-m/",
+        "label": "Male NPC Clothing | NPC Clothing M"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+NPC+clothing+M.rar"
+  },
+  {
+    "filename": "JAO.7z",
+    "extract_root": "JAO",
+    "steps": [
+      "Juhani Appearance Overhaul (body & saber)"
+    ],
+    "members": [
+      "JAO/JAO"
+    ],
+    "flexible_format": false,
+    "source_url": null,
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/1669-juhani-appearance-overhaul/",
+        "label": "Juhani Appearance Overhaul | Juhani Appearance Overhaul"
+      },
+      {
+        "url": "https://mega.nz/file/wM5hwA7Z#tbwFY3_kU2oR_AcKl879tCOlyC_i-cUtqb_HXak3lBU",
+        "label": "Juhani Appearance Overhaul | Patch"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+JAO.7z"
+  },
+  {
+    "filename": "JAO_Saber_Replacement.7z",
+    "extract_root": "JAO_Saber_Replacement",
+    "steps": [
+      "Juhani Appearance Overhaul patch"
+    ],
+    "members": [
+      "JAO_Saber_Replacement"
+    ],
+    "flexible_format": false,
+    "source_url": "https://mega.nz/file/wM5hwA7Z#tbwFY3_kU2oR_AcKl879tCOlyC_i-cUtqb_HXak3lBU",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/1669-juhani-appearance-overhaul/",
+        "label": "Juhani Appearance Overhaul | Juhani Appearance Overhaul"
+      },
+      {
+        "url": "https://mega.nz/file/wM5hwA7Z#tbwFY3_kU2oR_AcKl879tCOlyC_i-cUtqb_HXak3lBU",
+        "label": "Juhani Appearance Overhaul | Patch"
+      },
+      {
+        "url": "https://deadlystream.com/files/file/827-ebon-hawk-camera-replacement/",
+        "label": "Camera Replacement | Ebon Hawk Camera Replacement"
+      },
+      {
+        "url": "https://www.nexusmods.com/kotor/mods/1282?tab=files",
+        "label": "Ultimate Character Overhaul Patches | Ultimate Character Overhaul Patches"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+JAO_Saber_Replacement.7z"
+  },
+  {
+    "filename": "juhaniCathar_head.zip",
+    "extract_root": "juhaniCathar_head",
+    "steps": [
+      "Juhani Real Cathar Head"
+    ],
+    "members": [],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/702-juhani-real-cathar-head/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/702-juhani-real-cathar-head/",
+        "label": "Juhani Cathar Head | Juhani Real Cathar Head"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+juhaniCathar_head.zip"
+  },
+  {
+    "filename": "JC's Korriban - Back in Black for K1 v2.3.zip",
+    "extract_root": "JC's Korriban - Back in Black for K1 v2.3",
+    "steps": [
+      "Korriban Back in Black (K1CP option)"
+    ],
+    "members": [],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/1293-jcs-korriban-back-in-black-for-k1/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/1293-jcs-korriban-back-in-black-for-k1/",
+        "label": "Korriban: Back in Black | Korriban: Back in Black"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+JC%27s+Korriban+-+Back+in+Black+for+K1+v2.3.zip"
+  },
+  {
+    "filename": "JC's Fashion Line I - Cloaked Jedi Robes for K1 v1.4.7z",
+    "extract_root": "JC's Fashion Line I - Cloaked Jedi Robes for K1 v1.4",
+    "steps": [
+      "Cloaked Jedi Robes (Brown-Red-Blue Alternative)"
+    ],
+    "members": [],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/1378-jcs-fashion-line-i-cloaked-jedi-robes-for-k1/",
+    "source_candidates": [],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+JC%27s+Fashion+Line+I+-+Cloaked+Jedi+Robes+for+K1+v1.4.7z"
+  },
+  {
+    "filename": "JC's Jedi Tailor for K1 v1.4.zip",
+    "extract_root": "JC's Jedi Tailor for K1 v1.4",
+    "steps": [
+      "JC's Jedi Tailor"
+    ],
+    "members": [],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/1477-jcs-jedi-tailor-for-k1/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/1477-jcs-jedi-tailor-for-k1/",
+        "label": "JC's Jedi Tailor | JC's Jedi Tailor"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+JC%27s+Jedi+Tailor+for+K1+v1.4.zip"
+  },
+  {
+    "filename": "Robes_With_Shadows_JC_K1_v1.2.0.7z",
+    "extract_root": "Robes_With_Shadows_JC_K1_v1.2.0",
+    "steps": [
+      "Robes with Shadows"
+    ],
+    "members": [
+      "Robes_With_Shadows_JC_K1_v1.2.0/Jedi Robes Override"
+    ],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/2357-robes-with-shadows-for-k1-jcs-port/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/2357-robes-with-shadows-for-k1-jcs-port/",
+        "label": "Cloaks with Shadows | Robes with Shadows for K1 (JC's Port)"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Robes_With_Shadows_JC_K1_v1.2.0.7z"
+  },
+  {
+    "filename": "Effixian's Qel-Droma Robes Reskin for JC's Cloaked Jedi Robes.zip",
+    "extract_root": "qel-droma-robes",
+    "steps": [
+      "Qel-Droma Robes Reskin"
+    ],
+    "members": [
+      "g_a_jedirobe06.uti"
+    ],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/2019-effixians-qel-droma-robes-reskin-for-jcs-cloaked-jedi-robes/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/2019-effixians-qel-droma-robes-reskin-for-jcs-cloaked-jedi-robes/",
+        "label": "Qel-Droma Reskin | Qel-Droma Robes Reskin"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "zip_prefix": "Effixian's Qel-Droma Robes Reskin for JC's Cloaked Jedi Robes/Effixian's Qel-Droma Robes Reskin for JC's Cloaked Jedi Robes",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Effixian%27s+Qel-Droma+Robes+Reskin+for+JC%27s+Cloaked+Jedi+Robes.zip"
+  },
+  {
+    "filename": "Quanons_HK47_Reskin.rar",
+    "extract_root": "Quanons_HK47_Reskin",
+    "steps": [
+      "Quanon's HK-47"
+    ],
+    "members": [
+      "Quanons_HK47_Reskin"
+    ],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/1001-quanons-hk-47-reskin/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/1001-quanons-hk-47-reskin/",
+        "label": "Quanon's HK-47 | Quanon's HK-47"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Quanons_HK47_Reskin.rar"
+  },
+  {
+    "filename": "PLC_Sign.rar",
+    "extract_root": "PLC_Sign",
+    "steps": [
+      "PLC_Sign"
+    ],
+    "members": [],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/2442-plc_sign/",
+    "source_candidates": [],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+PLC_Sign.rar"
+  },
+  {
+    "filename": "Kiosk HD 15.03.2024.rar",
+    "extract_root": "Kiosk HD 15.03.2024",
+    "steps": [
+      "Kiosk HD + model fix"
+    ],
+    "members": [],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/2277-kiosk-hd/",
+    "source_candidates": [],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Kiosk+HD+15.03.2024.rar"
+  },
+  {
+    "filename": "Kiosk Model Fix K1.7z",
+    "extract_root": "Kiosk Model Fix K1",
+    "steps": [
+      "Kiosk HD + model fix"
+    ],
+    "members": [
+      "Kiosk Model Fix K1/K1"
+    ],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/2909-kiosk-model-fix-for-k1/",
+    "source_candidates": [],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Kiosk+Model+Fix+K1.7z"
+  },
+  {
+    "filename": "PLC_Desk.rar",
+    "extract_root": "PLC_Desk",
+    "steps": [
+      "PLC_Desk"
+    ],
+    "members": [],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/2441-plc_desk/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/2441-plc_desk/",
+        "label": "HD Desk | PLC_Desk"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+PLC_Desk.rar"
+  },
+  {
+    "filename": "LTS_EscapePod HD.rar",
+    "extract_root": "LTS_EscapePod HD",
+    "steps": [
+      "Escape Pod HD"
+    ],
+    "members": [],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/2435-lts_escapepod-hd/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/2435-lts_escapepod-hd/",
+        "label": "HD Escape Pod | LTS_EscapePod HD"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+LTS_EscapePod+HD.rar"
+  },
+  {
+    "filename": "non-game weapon.rar",
+    "extract_root": "non-game weapon",
+    "steps": [
+      "HD Non-Game Weapons"
+    ],
+    "members": [],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/2434-non-game-weapon/",
+    "source_candidates": [],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+non-game+weapon.rar"
+  },
+  {
+    "filename": "[K1] Swoop from K2 to K1.rar",
+    "extract_root": "[K1] Swoop from K2 to K1",
+    "steps": [
+      "K2 Swoops to K1 (vanilla + K2 shield)"
+    ],
+    "members": [
+      "[K1] Swoop from K2 to K1"
+    ],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/2729-k1-k2-swoops-to-k1/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/2729-k1-k2-swoops-to-k1/",
+        "label": "K2 Swoops to K1 | K2 Swoops to K1"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+%5BK1%5D+Swoop+from+K2+to+K1.rar"
+  },
+  {
+    "filename": "Stun baton HD.rar",
+    "extract_root": "Stun baton HD",
+    "steps": [
+      "Stunbaton HD"
+    ],
+    "members": [],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/2430-stunbaton-hd/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/2430-stunbaton-hd/",
+        "label": "HD Stun Batons | Stunbaton HD"
+      },
+      {
+        "url": "https://deadlystream.com/files/file/2164-darth-bandon-hd/",
+        "label": "Darth Bandon HD | Darth Bandon HD"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Stun+baton+HD.rar"
+  },
+  {
+    "filename": "USG1.2.7z",
+    "extract_root": "USG1.2",
+    "steps": [
+      "Unique Sith Governor"
+    ],
+    "members": [
+      "USG1.2"
+    ],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/2302-unique-sith-governor/",
+    "source_candidates": [],
+    "note": "Match the original filename, version and option on the source page.",
+    "sha256": "aae6e798f2d08177de076598e31c77b82b6f9b81ae2f76ebf03ac6c0ca7e6a39",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+USG1.2.7z"
+  },
+  {
+    "filename": "Ithorian HD.rar",
+    "extract_root": "Ithorian HD",
+    "steps": [
+      "Ithorians HD"
+    ],
+    "members": [],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/2382-ithorian-hd/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/2382-ithorian-hd/",
+        "label": "HD Ithorians | Ithorians HD"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Ithorian+HD.rar"
+  },
+  {
+    "filename": "Duros HD.rar",
+    "extract_root": "Duros HD",
+    "steps": [
+      "Duros HD"
+    ],
+    "members": [],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/2252-duros-hd/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/2252-duros-hd/",
+        "label": "HD Duros | Duros HD"
+      },
+      {
+        "url": "https://deadlystream.com/files/file/2475-doctors-hd/",
+        "label": "HD Doctors | Doctors HD"
+      },
+      {
+        "url": "https://deadlystream.com/files/file/2188-war-droid-mark-i-hd/",
+        "label": "War Droids HD | War Droid Mk 1 HD"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Duros+HD.rar"
+  },
+  {
+    "filename": "Qarren HD.rar",
+    "extract_root": "Qarren HD",
+    "steps": [
+      "Quarren HD"
+    ],
+    "members": [],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/2383-qarren-hd/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/2383-qarren-hd/",
+        "label": "HD Quarren | Quaren HD"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Qarren+HD.rar"
+  },
+  {
+    "filename": "Davik HD.rar",
+    "extract_root": "Davik HD",
+    "steps": [
+      "Davik HD"
+    ],
+    "members": [],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/2371-davik-hd/",
+    "source_candidates": [],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Davik+HD.rar"
+  },
+  {
+    "filename": "Doctors HD.rar",
+    "extract_root": "Doctors HD",
+    "steps": [
+      "Doctors HD"
+    ],
+    "members": [],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/2475-doctors-hd/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/2475-doctors-hd/",
+        "label": "HD Doctors | Doctors HD"
+      },
+      {
+        "url": "https://deadlystream.com/files/file/2252-duros-hd/",
+        "label": "HD Duros | Duros HD"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Doctors+HD.rar"
+  },
+  {
+    "filename": "Kebla Yurt (CommF02).rar",
+    "extract_root": "Kebla Yurt (CommF02)",
+    "steps": [
+      "Kebla Yurt HD"
+    ],
+    "members": [],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/2471-kebla-yurt-hd/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/2471-kebla-yurt-hd/",
+        "label": "Kebla Yurt HD | Kebla Yurt HD"
+      },
+      {
+        "url": "https://deadlystream.com/files/file/2785-kebla-yurt-renovation/",
+        "label": "Kebla Yurt Renovation | Kebla Yurt Renovation"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Kebla+Yurt+%28CommF02%29.rar"
+  },
+  {
+    "filename": "N_DeadeyeH01.rar",
+    "extract_root": "N_DeadeyeH01",
+    "steps": [
+      "Deadeye Duncan HD"
+    ],
+    "members": [],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/2801-deadeye-duncan-hd/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/2801-deadeye-duncan-hd/",
+        "label": "HD Deadeye Duncan | Deadeye Duncan HD"
+      },
+      {
+        "url": "https://mega.nz/file/IR4QASTa#V28cTdgcNTMPwPrNbMElbnNVHkqhkKu7vJgL7PWVZ0U",
+        "label": "Duncan on Manaan | Deadeye Duncan on Manaan"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+N_DeadeyeH01.rar"
+  },
+  {
+    "filename": "N_oldAMH01.rar",
+    "extract_root": "N_oldAMH01",
+    "steps": [
+      "N_oldAMH01 HD"
+    ],
+    "members": [],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/2806-n_oldamh01-hd/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/2806-n_oldamh01-hd/",
+        "label": "N_oldAMH01 HD | N_oldAMH01 HD"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+N_oldAMH01.rar"
+  },
+  {
+    "filename": "DrdAstro HD.rar",
+    "extract_root": "DrdAstro HD",
+    "steps": [
+      "HD Astromech Droids"
+    ],
+    "members": [],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/1894-astromech-droid-hd/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/1894-astromech-droid-hd/",
+        "label": "HD Astromech Droids | HD Astromech Droids"
+      },
+      {
+        "url": "https://deadlystream.com/files/file/2056-protocol-droid-hd/",
+        "label": "HD Protocol Droids | Protocol Droids HD"
+      },
+      {
+        "url": "https://deadlystream.com/files/file/2220-astromechhd/",
+        "label": "HD Cleaning Droids | AstromechHD"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+DrdAstro+HD.rar"
+  },
+  {
+    "filename": "DrdProtHD.rar",
+    "extract_root": "DrdProtHD",
+    "steps": [
+      "Protocol Droids HD"
+    ],
+    "members": [],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/2056-protocol-droid-hd/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/2056-protocol-droid-hd/",
+        "label": "HD Protocol Droids | Protocol Droids HD"
+      },
+      {
+        "url": "https://deadlystream.com/files/file/2188-war-droid-mark-i-hd/",
+        "label": "War Droids HD | War Droid Mk 1 HD"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+DrdProtHD.rar"
+  },
+  {
+    "filename": "Daviks Trophies.7z",
+    "extract_root": "Daviks Trophies",
+    "steps": [
+      "Davik's Trophies"
+    ],
+    "members": [
+      "Daviks Trophies/Override"
+    ],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/2559-daviks-trophies/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/2559-daviks-trophies/",
+        "label": "Davik's Trophies | Davik's Trophies"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Daviks+Trophies.7z"
+  },
+  {
+    "filename": "Carth Onasi (new clothes).rar",
+    "extract_root": "Carth Onasi (new clothes)",
+    "steps": [
+      "HD Carth Onasi"
+    ],
+    "members": [],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/1133-hd-carth-onasi/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/1133-hd-carth-onasi/",
+        "label": "HD Carth Onasi | HD Carth Onasi"
+      },
+      {
+        "url": "https://deadlystream.com/files/file/980-hd-darth-malak/",
+        "label": "HD Darth Malak | HD Darth Malak"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Carth+Onasi+%28new+clothes%29.rar"
+  },
+  {
+    "filename": "Canderous OrdoHD (new clothes).rar",
+    "extract_root": "Canderous OrdoHD (new clothes)",
+    "steps": [
+      "HD Canderous + patch"
+    ],
+    "members": [],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/1123-hd-canderous-ordo/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/1123-hd-canderous-ordo/",
+        "label": "HD Canderous Ordo | HD Canderous Ordo"
+      },
+      {
+        "url": "https://mega.nz/#!dFJBEYhA!FY9h6AmYVDizyVPZo_I3vXqAIWVrK1TUzT42msGqtpQ",
+        "label": "HD Canderous Ordo | Patch"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Canderous+OrdoHD+%28new+clothes%29.rar"
+  },
+  {
+    "filename": "Canderous Patch.rar",
+    "extract_root": "Canderous Patch",
+    "steps": [
+      "HD Canderous + patch"
+    ],
+    "members": [],
+    "flexible_format": false,
+    "source_url": null,
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/1123-hd-canderous-ordo/",
+        "label": "HD Canderous Ordo | HD Canderous Ordo"
+      },
+      {
+        "url": "https://mega.nz/#!dFJBEYhA!FY9h6AmYVDizyVPZo_I3vXqAIWVrK1TUzT42msGqtpQ",
+        "label": "HD Canderous Ordo | Patch"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Canderous+Patch.rar"
+  },
+  {
+    "filename": "Quanon_CandOrdo_Reskin.rar",
+    "extract_root": "Quanon_CandOrdo_Reskin",
+    "steps": [
+      "Quanon's Canderous (head only)"
+    ],
+    "members": [
+      "Quanon_CandOrdo_Reskin"
+    ],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/941-quanons-canderous-ordo-reskin/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/941-quanons-canderous-ordo-reskin/",
+        "label": "Quanon's Canderous | Quanon's Canderous Ordo"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Quanon_CandOrdo_Reskin.rar"
+  },
+  {
+    "filename": "Jolee Bindo HD — clothes.rar",
+    "extract_root": "Jolee Bindo HD — clothes",
+    "steps": [
+      "Jolee Bindo HD"
+    ],
+    "members": [],
+    "flexible_format": false,
+    "source_url": null,
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/1935-jolee-bindo-hd/",
+        "label": "Jolee HD | Jolee Bindo HD"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Jolee+Bindo+HD+%E2%80%94+clothes.rar"
+  },
+  {
+    "filename": "Fen's - Jolee-1192-1.zip",
+    "extract_root": "Fen's - Jolee-1192-1",
+    "steps": [
+      "Fen's Jolee (head only)"
+    ],
+    "members": [
+      "Fens - Jolee/Fens - Jolee"
+    ],
+    "flexible_format": false,
+    "source_url": "https://www.nexusmods.com/kotor/mods/1192?tab=files&file_id=1546",
+    "source_candidates": [
+      {
+        "url": "https://www.nexusmods.com/kotor/mods/1192",
+        "label": "Fen's Jolee | Fen's Jolee"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Fen%27s+-+Jolee-1192-1.zip"
+  },
+  {
+    "filename": "ZaalbarHD.rar",
+    "extract_root": "ZaalbarHD",
+    "steps": [
+      "Zaalbar HD"
+    ],
+    "members": [],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/2031-zaalbar-hd/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/2031-zaalbar-hd/",
+        "label": "Zaalbar HD | Zaalbar HD"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+ZaalbarHD.rar"
+  },
+  {
+    "filename": "Heyorange's_Sith Uniform_Reformation_Revised.7z",
+    "extract_root": "Heyorange's_Sith Uniform_Reformation_Revised",
+    "steps": [
+      "Sith Uniform Reformation Revised (K1CP option)"
+    ],
+    "members": [],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/2808-heyoranges-sith-uniform-reformation-revised/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/2808-heyoranges-sith-uniform-reformation-revised/",
+        "label": "Sith Uniform Reformation Revised | Sith Uniform Reformation Revised"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Heyorange%27s_Sith+Uniform_Reformation_Revised.7z"
+  },
+  {
+    "filename": "Star-Map_Revamp_1-1.zip",
+    "extract_root": "Star-Map_Revamp_1-1",
+    "steps": [
+      "Star Map Revamp"
+    ],
+    "members": [
+      "Star-Map_Revamp_1-1"
+    ],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/1262-star-map-revamp/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/1262-star-map-revamp/",
+        "label": "Star Map Revamp | Star Map Revamp"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Star-Map_Revamp_1-1.zip"
+  },
+  {
+    "filename": "hd_kt_400_military_droid_carrier_and_lethisk_class_armed_freighter.rar",
+    "extract_root": "hd_kt_400_military_droid_carrier_and_lethisk_class_armed_freighter",
+    "steps": [
+      "Background Ship Improvements"
+    ],
+    "members": [],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/1125-hd-kt-400-military-droid-carrier-and-lethisk-class-armed-freighter/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/1125-hd-kt-400-military-droid-carrier-and-lethisk-class-armed-freighter/",
+        "label": "Background Improvements | Background Ship Improvements"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+hd_kt_400_military_droid_carrier_and_lethisk_class_armed_freighter.rar"
+  },
+  {
+    "filename": "KYR1.1.7z",
+    "extract_root": "KYR1.1",
+    "steps": [
+      "Kebla Yurt Renovation"
+    ],
+    "members": [
+      "Kebla Yurt Revamp"
+    ],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/2785-kebla-yurt-renovation/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/2785-kebla-yurt-renovation/",
+        "label": "Kebla Yurt Renovation | Kebla Yurt Renovation"
+      },
+      {
+        "url": "https://deadlystream.com/files/file/2471-kebla-yurt-hd/",
+        "label": "Kebla Yurt HD | Kebla Yurt HD"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+KYR1.1.7z"
+  },
+  {
+    "filename": "vurt_k1_eh_retexture_v10.rar",
+    "extract_root": "vurt_k1_eh_retexture_v10",
+    "steps": [
+      "Vurt's Hi-Res Ebon Hawk"
+    ],
+    "members": [
+      "lda_ehawk01.tga"
+    ],
+    "flexible_format": false,
+    "source_url": null,
+    "source_candidates": [
+      {
+        "url": "https://www.gamefront.com/games/knights-of-the-old-republic/file/vurt-s-k1-hi-res-ebon-hawk-retexture",
+        "label": "Hi-Res Ebon Hawk | Vurt's K1 Hi-Res Ebon Hawk Retexture"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+vurt_k1_eh_retexture_v10.rar"
+  },
+  {
+    "filename": "Ultimate_Ebon_Hawk_Repairs_For_K1_v2.0.0.7z",
+    "extract_root": "Ultimate_Ebon_Hawk_Repairs_For_K1_v2.0.0",
+    "steps": [
+      "Ultimate Ebon Hawk Repairs"
+    ],
+    "members": [
+      "Ultimate_Ebon_Hawk_Repairs_For_K1_v2.0.0/Animated Monitors",
+      "Ultimate_Ebon_Hawk_Repairs_For_K1_v2.0.0/To Override"
+    ],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/2036-ultimate-ebon-hawk-repairs-for-k1/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/2036-ultimate-ebon-hawk-repairs-for-k1/",
+        "label": "Ebon Hawk Repairs | Ultimate Ebon Hawk Repairs"
+      },
+      {
+        "url": "https://www.nexusmods.com/kotor/mods/1360",
+        "label": "Ultimate Taris | Ultimate Taris High Resolution"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Ultimate_Ebon_Hawk_Repairs_For_K1_v2.0.0.7z"
+  },
+  {
+    "filename": "High Quality Cockpit Skyboxes M.zip",
+    "extract_root": "High Quality Cockpit Skyboxes M",
+    "steps": [
+      "HQ Cockpit Skyboxes (Medium)"
+    ],
+    "members": [
+      "High Quality Cockpit Skyboxes M/Override"
+    ],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/938-high-quality-cockpit-skyboxes/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/938-high-quality-cockpit-skyboxes/",
+        "label": "HQ Cockpit Skyboxes | HQ Cockpit Skyboxes"
+      },
+      {
+        "url": "https://deadlystream.com/files/file/723-high-quality-skyboxes-ii/",
+        "label": "HQ Skyboxes II | High Quality Skyboxes II"
+      },
+      {
+        "url": "https://deadlystream.com/files/file/2796-high-quality-skyboxes-model-fixes-v10/",
+        "label": "HQ Skyboxes II | Patch"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+High+Quality+Cockpit+Skyboxes+M.zip"
+  },
+  {
+    "filename": "K1 Yavin Station Hangar v1_5.7z",
+    "extract_root": "K1 Yavin Station Hangar v1_5",
+    "steps": [
+      "Yavin Station Hangar",
+      "Yavin Station Hangar - HQ cockpit (M) textures"
+    ],
+    "members": [
+      "HQ Cockpit Skybox Textures/1024x1024 (M)"
+    ],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/2068-yavin-station-hangar/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/2068-yavin-station-hangar/",
+        "label": "Yavin Station Hangar | Yavin Station Hangar"
+      },
+      {
+        "url": "https://mega.nz/file/QAhhFTzD#rxS91pehFgNP7xFh3DNnNFC1d_YelF43K4-q6mh8xfI",
+        "label": "Yavin Station Hangar | this patch"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+K1+Yavin+Station+Hangar+v1_5.7z"
+  },
+  {
+    "filename": "SH_EHCockpitUpgrade_LEH_Scre01_MS.7z",
+    "extract_root": "SH_EHCockpitUpgrade_LEH_Scre01_MS",
+    "steps": [
+      "Ebon Hawk Cockpit Upgrade I"
+    ],
+    "members": [],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/2258-ebon-hawk-cockpit-upgrade-leh_scre01-more-subtle-version/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/2258-ebon-hawk-cockpit-upgrade-leh_scre01-more-subtle-version/",
+        "label": "Ebon Hawk Cockpit Upgrade I | Ebon Hawk Cockpit Upgrade (LEH_Scre01)"
+      },
+      {
+        "url": "https://deadlystream.com/files/file/2247-ebon-hawk-cockpit-upgrade-leh_scre02/",
+        "label": "Ebon Hawk Cockpit Upgrade II | Ebon Hawk Cockpit Upgrade (LEH_Scre02)"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+SH_EHCockpitUpgrade_LEH_Scre01_MS.7z",
+    "sha256": "1ffd749b8ffcfeb6d5735161e72d1360bf72e7f398abdc3765b4c655b7abe2dc"
+  },
+  {
+    "filename": "SH_EHCockpitUpgrade_LEH_Scre02.7z",
+    "extract_root": "SH_EHCockpitUpgrade_LEH_Scre02",
+    "steps": [
+      "Ebon Hawk Cockpit Upgrade II (no overlays)"
+    ],
+    "members": [
+      "No Overlays"
+    ],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/2247-ebon-hawk-cockpit-upgrade-leh_scre02/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/2247-ebon-hawk-cockpit-upgrade-leh_scre02/",
+        "label": "Ebon Hawk Cockpit Upgrade II | Ebon Hawk Cockpit Upgrade (LEH_Scre02)"
+      },
+      {
+        "url": "https://deadlystream.com/files/file/2258-ebon-hawk-cockpit-upgrade-leh_scre01-more-subtle-version/",
+        "label": "Ebon Hawk Cockpit Upgrade I | Ebon Hawk Cockpit Upgrade (LEH_Scre01)"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+SH_EHCockpitUpgrade_LEH_Scre02.7z",
+    "sha256": "80259ba20a0b8b0730b22a9b5d72decb4c412cd8a063a87fafbe26ca0d378e20"
+  },
+  {
+    "filename": "Taris_Reskin-10-1-0.zip",
+    "extract_root": "Taris_Reskin-10-1-0",
+    "steps": [
+      "Taris Reskin (Part 1 + 2)"
+    ],
+    "members": [
+      "Taris_Reskin/Taris_TexturePack/Taris_Tex_Part1",
+      "Taris_Reskin/Taris_TexturePack/Taris_Tex_Part2"
+    ],
+    "flexible_format": false,
+    "source_url": "https://www.nexusmods.com/kotor/mods/10?tab=files&file_id=9",
+    "source_candidates": [
+      {
+        "url": "https://www.nexusmods.com/kotor/mods/10/",
+        "label": "Taris Reskin | Taris Reskin"
+      },
+      {
+        "url": "https://mega.nz/file/8MogRKIa#NKl_vTrTMQiAPtjNZ4chvsaw6aOd_4l-8lC47ODW1Z0",
+        "label": "Taris Reskin | Patch"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Taris_Reskin-10-1-0.zip",
+    "archive_reader": "bsdtar",
+    "sha256": "10b7632787e36921ea5111e22baf1c544a13b80d4769d860b13c396d9c0e17f5"
+  },
+  {
+    "filename": "K1_HDStarsAndNebulasCENSORED.rar",
+    "extract_root": "K1_HDStarsAndNebulasCENSORED",
+    "steps": [
+      "High Quality Starfields"
+    ],
+    "members": [
+      "K1_HDStarsAndNebulas"
+    ],
+    "flexible_format": false,
+    "source_url": null,
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/491-kotor-high-quality-starfields-and-nebulas/",
+        "label": "High Quality Starfields | High Quality Starfields and Nebulas"
+      },
+      {
+        "url": "https://deadlystream.com/files/file/861-high-quality-blasters/",
+        "label": "HQ Blasters | High Quality Blasters"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+K1_HDStarsAndNebulasCENSORED.rar"
+  },
+  {
+    "filename": "HQSkyboxesII_K1.7z",
+    "extract_root": "HQSkyboxesII_K1",
+    "steps": [
+      "HQ Skyboxes II + model fix patch"
+    ],
+    "members": [
+      "Override"
+    ],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/723-high-quality-skyboxes-ii/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/723-high-quality-skyboxes-ii/",
+        "label": "HQ Skyboxes II | High Quality Skyboxes II"
+      },
+      {
+        "url": "https://deadlystream.com/files/file/2796-high-quality-skyboxes-model-fixes-v10/",
+        "label": "HQ Skyboxes II | Patch"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+HQSkyboxesII_K1.7z"
+  },
+  {
+    "filename": "High quality skyboxes model fixes.rar",
+    "extract_root": "High quality skyboxes model fixes",
+    "steps": [
+      "HQ Skyboxes II + model fix patch"
+    ],
+    "members": [
+      "High quality skyboxes model fixes/override"
+    ],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/2796-high-quality-skyboxes-model-fixes-v10/",
+    "source_candidates": [],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+High+quality+skyboxes+model+fixes.rar"
+  },
+  {
+    "filename": "K1 Ebon Hawk Transparent Cockpit Windows v1_1_1.7z",
+    "extract_root": "K1 Ebon Hawk Transparent Cockpit Windows v1_1_1",
+    "steps": [
+      "Ebon Hawk Transparent Cockpit Windows + compat"
+    ],
+    "members": [
+      "Compatibility Patches/High Quality Skyboxes by Kexikus",
+      "Compatibility Patches/Leviathan - K1CP Forcefield",
+      "Compatibility Patches/Yavin Station Hangar by WildKarrde",
+      "Main Installation/Override"
+    ],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/2354-ebon-hawk-transparent-cockpit-windows-for-k1/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/2354-ebon-hawk-transparent-cockpit-windows-for-k1/",
+        "label": "Ebon Hawk Transparent Cockpit Windows | Ebon Hawk Transparent Cockpit Windows for K1"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+K1+Ebon+Hawk+Transparent+Cockpit+Windows+v1_1_1.7z"
+  },
+  {
+    "filename": "DI_HRBM_2.7z",
+    "extract_root": "DI_HRBM_2",
+    "steps": [
+      "Hi-Res Beam Effects"
+    ],
+    "members": [],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/260-k1-hi-res-beam-effects/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/260-k1-hi-res-beam-effects/",
+        "label": "Hires Beam Effects | Hi-Res Beam Effects"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+DI_HRBM_2.7z"
+  },
+  {
+    "filename": "FireandIceHDWhee.zip",
+    "extract_root": "FireandIceHDWhee",
+    "steps": [
+      "HD Fire and Ice"
+    ],
+    "members": [],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/455-hd-fire-and-ice-whee/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/455-hd-fire-and-ice-whee/",
+        "label": "HD Fire & Ice | HD Fire and Ice"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+FireandIceHDWhee.zip"
+  },
+  {
+    "filename": "Animated energy shields.rar",
+    "extract_root": "Animated energy shields",
+    "steps": [
+      "Animated Energy Shields"
+    ],
+    "members": [],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/2193-animated-energy-shields/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/2193-animated-energy-shields/",
+        "label": "Animated Energy Shields | Animated Energy Shields"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Animated+energy+shields.rar"
+  },
+  {
+    "filename": "SH_AnimatedCantinaSign.7z",
+    "extract_root": "SH_AnimatedCantinaSign",
+    "steps": [
+      "Animated Cantina Sign"
+    ],
+    "members": [],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/1129-animated-cantina-sign-for-kotor-1/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/1129-animated-cantina-sign-for-kotor-1/",
+        "label": "Animated Cantina Sign | Animated Cantina Sign"
+      },
+      {
+        "url": "https://deadlystream.com/files/file/2792-improved-cantina-sitters/",
+        "label": "Improved Cantina Sitters | Improved Cantina Sitters"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+SH_AnimatedCantinaSign.7z",
+    "sha256": "4463b360c31b310825464143d5e911b8551a0877b767e96fbd6d6f30252aea38"
+  },
+  {
+    "filename": "Revamped FX.rar",
+    "extract_root": "Revamped FX",
+    "steps": [
+      "Revamped FX (no overwrite, keeps Fire&Ice/Beam)"
+    ],
+    "members": [
+      "Revamped FX/To Override"
+    ],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/2581-revamped-fx/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/2581-revamped-fx/",
+        "label": "Revamped FX | Revamped FX"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Revamped+FX.rar"
+  },
+  {
+    "filename": "PLC_CompPnl.rar",
+    "extract_root": "PLC_CompPnl",
+    "steps": [
+      "Terminal Texture"
+    ],
+    "members": [],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/1925-terminal-texture/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/1925-terminal-texture/",
+        "label": "Terminal Texture | Terminal Texture"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+PLC_CompPnl.rar"
+  },
+  {
+    "filename": "RepTab HD.rar",
+    "extract_root": "RepTab HD",
+    "steps": [
+      "RepTab HD"
+    ],
+    "members": [],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/2222-reptab-hd/",
+    "source_candidates": [],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+RepTab+HD.rar"
+  },
+  {
+    "filename": "[K1]_Animated_Swoop_Screen_[TSLPort].7z",
+    "extract_root": "[K1]_Animated_Swoop_Screen_[TSLPort]",
+    "steps": [
+      "Animated Swoop Monitors"
+    ],
+    "members": [
+      "[K1]_Animated_Swoop_Screen_[TSLPort]/to_Override"
+    ],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/1398-k1-animated-swoop-screen-tslport/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/1398-k1-animated-swoop-screen-tslport/",
+        "label": "Animated Swoop Monitors | Animated Swoop Monitors"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+%5BK1%5D_Animated_Swoop_Screen_%5BTSLPort%5D.7z",
+    "sha256": "5ab45559280e63fccc78c6ab340050e4bdbf587590d5f011bd29d29e451b69fc"
+  },
+  {
+    "filename": "Loadscreens in Color.zip",
+    "extract_root": "Loadscreens in Color",
+    "steps": [
+      "Loadscreens in Color"
+    ],
+    "members": [
+      "Override"
+    ],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/916-loadscreens-in-color/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/916-loadscreens-in-color/",
+        "label": "Loadscreens in Color | Loadscreens in Color"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Loadscreens+in+Color.zip"
+  },
+  {
+    "filename": "New_Lightsaber_Blades_K1_v_1.rar",
+    "extract_root": "New_Lightsaber_Blades_K1_v_1",
+    "steps": [
+      "New Lightsaber Blade Models (standard)"
+    ],
+    "members": [
+      "New_Lightsaber_Blades_K1_v_1"
+    ],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/1846-new_lightsaber_blade_model_k1/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/1846-new_lightsaber_blade_model_k1/",
+        "label": "Reflective Lightsaber Blades | New Lightsaber Blade Models"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+New_Lightsaber_Blades_K1_v_1.rar"
+  },
+  {
+    "filename": "Darth_Malaks_Lightsaber_K1.zip",
+    "extract_root": "Darth_Malaks_Lightsaber_K1",
+    "steps": [
+      "Darth Malak's Lightsaber"
+    ],
+    "members": [],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/2506-darth-malaks-lightsaber-k1/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/2506-darth-malaks-lightsaber-k1/",
+        "label": "Darth Malak's Lightsaber | Darth Malak's Lightsaber"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Darth_Malaks_Lightsaber_K1.zip"
+  },
+  {
+    "filename": "JC's Blaster Visual Effects for K1.zip",
+    "extract_root": "JC's Blaster Visual Effects for K1",
+    "steps": [
+      "Blaster Visual Effects"
+    ],
+    "members": [
+      "Override"
+    ],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/1271-jcs-blaster-visual-effects-for-k1/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/1271-jcs-blaster-visual-effects-for-k1/",
+        "label": "Blaster Visual Effects | Blaster Visual Effects"
+      },
+      {
+        "url": "https://deadlystream.com/files/file/681-realistic-visual-effects/",
+        "label": "Realistic Visual Effects | Realistic Visual Effects"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+JC%27s+Blaster+Visual+Effects+for+K1.zip"
+  },
+  {
+    "filename": "WookieWarbladeFix-Redrob41.7z",
+    "extract_root": "WookieWarbladeFix-Redrob41",
+    "steps": [
+      "Wookiee Warblade Fix"
+    ],
+    "members": [],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/1899-wookie-warblade-fix/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/1899-wookie-warblade-fix/",
+        "label": "Wookiee Warblade Fix | Wookiee Warblade Fix"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+WookieWarbladeFix-Redrob41.7z"
+  },
+  {
+    "filename": "KillCzerkaJerk.zip",
+    "extract_root": "KillCzerkaJerk",
+    "steps": [
+      "Kill the Czerka Jerk"
+    ],
+    "members": [],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/1856-request-kill-the-czerka-jerk-on-kashyyyk/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/1856-request-kill-the-czerka-jerk-on-kashyyyk/",
+        "label": "Kill The Czerka Guard | Kill the Czerka Jerk on Kashyyyk"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+KillCzerkaJerk.zip"
+  },
+  {
+    "filename": "di_kaw2.7z",
+    "extract_root": "di_kaw2",
+    "steps": [
+      "Korriban Academy Workbench"
+    ],
+    "members": [],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/375-korriban-academy-workbench/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/375-korriban-academy-workbench/",
+        "label": "Korriban Workbench | Korriban Academy Workbench"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+di_kaw2.7z"
+  },
+  {
+    "filename": "Senni Vek Restoration CENSORED.rar",
+    "extract_root": "Senni Vek Restoration CENSORED",
+    "steps": [
+      "Senni Vek Restoration"
+    ],
+    "members": [
+      "Senni Vek Restoration/For Override"
+    ],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/1090-senni-vek-mod/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/2173-juhani-dialogue-restoration/",
+        "label": "Juhani Restoration | Juhani Dialogue Restoration"
+      },
+      {
+        "url": "https://deadlystream.com/files/file/1124-sneak-attack-10-restoration/",
+        "label": "Sneak Attack Restoration | Sneak Attack 10 Restoration"
+      },
+      {
+        "url": "https://deadlystream.com/files/file/1289-sith-soldier-texture-restoration/",
+        "label": "Sith Texture Restoration | Sith Soldier Texture Restoration"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Senni+Vek+Restoration+CENSORED.rar"
+  },
+  {
+    "filename": "K1 Twi'lek Male NPC Diversity.7z",
+    "extract_root": "K1 Twi'lek Male NPC Diversity",
+    "steps": [
+      "Male Twi'lek Diversity - Senni Vek Restoration compat",
+      "Male Twi'lek Diversity - main",
+      "Male Twi'lek Diversity - upscaled textures"
+    ],
+    "members": [
+      "KotOR 1 Twi'lek Male NPC Diversity",
+      "KotOR 1 Twi'lek Male NPC Diversity/Optional - Upscaled Textures"
+    ],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/2228-kotor-1-twilek-male-npc-diversity/?changelog=4943",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/2228-kotor-1-twilek-male-npc-diversity/",
+        "label": "Male Twi'lek Diversity | KOTOR 1 Twi'lek Male NPC Diversity"
+      }
+    ],
+    "note": "Download v1.1.7. The later release moves the required texture option.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+K1+Twi%27lek+Male+NPC+Diversity.7z",
+    "source_release_id": "4943",
+    "sha256": "f5da0ee1823feeba8e881dd5626361f6bd4d0e5e6d8c0764ca45e5c6c6f69fc4"
+  },
+  {
+    "filename": "CK-Ixgil the Bith.zip",
+    "extract_root": "CK-Ixgil the Bith",
+    "steps": [
+      "Ixgil the Bith"
+    ],
+    "members": [
+      "Ixgil the Bith"
+    ],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/2108-ixgil-the-bith/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/2108-ixgil-the-bith/",
+        "label": "Ixgil the Bith | Ixgil the Bith"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+CK-Ixgil+the+Bith.zip"
+  },
+  {
+    "filename": "Bek Control Room Restoration 1.1.zip",
+    "extract_root": "Bek Control Room Restoration 1.1",
+    "steps": [
+      "Hidden Bek Control Room"
+    ],
+    "members": [
+      "Bek Control Room Restoration 1.1/For Override"
+    ],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/908-hidden-bek-control-room-restoration/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/908-hidden-bek-control-room-restoration/",
+        "label": "Hidden Bek Control Room | Hidden Bek Control Room Restoration"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Bek+Control+Room+Restoration+1.1.zip"
+  },
+  {
+    "filename": "[KotOR] Swoop Bike Upgrades 1.1.7z",
+    "extract_root": "[KotOR] Swoop Bike Upgrades 1.1",
+    "steps": [
+      "Swoop Bike Upgrades"
+    ],
+    "members": [],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/2473-kotor-swoop-bike-upgrades/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/2473-kotor-swoop-bike-upgrades/",
+        "label": "Swoop Bike Upgrades | Swoop Bike Upgrades"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+%5BKotOR%5D+Swoop+Bike+Upgrades+1.1.7z"
+  },
+  {
+    "filename": "JCDE.7z",
+    "extract_root": "JCDE",
+    "steps": [
+      "Jedi Choice Dialogue Enhancement"
+    ],
+    "members": [
+      "JCDE"
+    ],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/2428-jedi-choice-dialogue-enhancement/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/2428-jedi-choice-dialogue-enhancement/",
+        "label": "Jedi Choice Dialogue Enhancement | Jedi Choice Dialogue Enhancement"
+      },
+      {
+        "url": "https://deadlystream.com/files/file/1958-dark-side-ending-cutscene-enhancement/",
+        "label": "Ending Enhancement | Dark-Side Ending Cutscene Enhancement"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+JCDE.7z"
+  },
+  {
+    "filename": "J Dialogue Restoration.7z",
+    "extract_root": "J Dialogue Restoration",
+    "steps": [
+      "Juhani Dialogue Restoration"
+    ],
+    "members": [
+      "J Dialogue Restoration/Installation"
+    ],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/2173-juhani-dialogue-restoration/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/2173-juhani-dialogue-restoration/",
+        "label": "Juhani Restoration | Juhani Dialogue Restoration"
+      },
+      {
+        "url": "https://deadlystream.com/files/file/1289-sith-soldier-texture-restoration/",
+        "label": "Sith Texture Restoration | Sith Soldier Texture Restoration"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+J+Dialogue+Restoration.7z"
+  },
+  {
+    "filename": "JC's Vision Enhancement for K1 v1.2.zip",
+    "extract_root": "JC's Vision Enhancement for K1 v1.2",
+    "steps": [
+      "Vision Enhancement"
+    ],
+    "members": [],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/1402-jcs-vision-enhancement-for-k1/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/1402-jcs-vision-enhancement-for-k1/",
+        "label": "Vision Enhancement | Vision Enhancement"
+      },
+      {
+        "url": "https://deadlystream.com/files/file/324-sunry-murder-recording-ehancement/",
+        "label": "Sunry Enhancement | Sunry Murder Recording Enhancement"
+      },
+      {
+        "url": "https://deadlystream.com/files/file/1958-dark-side-ending-cutscene-enhancement/",
+        "label": "Ending Enhancement | Dark-Side Ending Cutscene Enhancement"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+JC%27s+Vision+Enhancement+for+K1+v1.2.zip"
+  },
+  {
+    "filename": "LDD.rar",
+    "extract_root": "LDD",
+    "steps": [
+      "Leviathan Differentiated Dialogue"
+    ],
+    "members": [
+      "LDD"
+    ],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/895-leviathan-differentiated-dialogue/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/895-leviathan-differentiated-dialogue/",
+        "label": "New Leviathan Dialogue | Leviathan Differentiated Dialogue"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+LDD.rar"
+  },
+  {
+    "filename": "Balanced Pazaak.zip",
+    "extract_root": "Balanced Pazaak",
+    "steps": [
+      "Balanced Pazaak"
+    ],
+    "members": [
+      "Override"
+    ],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/1270-balanced-pazaak/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/1270-balanced-pazaak/",
+        "label": "Balanced Pazaak | Balanced Pazaak"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Balanced+Pazaak.zip",
+    "sha256": "9b6524b4ef5da39f1413badc8bc6c4e16ac4701fc53e37591b3fa745cae3bc7c"
+  },
+  {
+    "filename": "ebon_hawk_camera.zip",
+    "extract_root": "ebon_hawk_camera",
+    "steps": [
+      "Ebon Hawk Camera Replacement"
+    ],
+    "members": [
+      "ebon_hawk_camera"
+    ],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/827-ebon-hawk-camera-replacement/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/827-ebon-hawk-camera-replacement/",
+        "label": "Camera Replacement | Ebon Hawk Camera Replacement"
+      },
+      {
+        "url": "https://deadlystream.com/files/file/2036-ultimate-ebon-hawk-repairs-for-k1/",
+        "label": "Ebon Hawk Repairs | Ultimate Ebon Hawk Repairs"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+ebon_hawk_camera.zip"
+  },
+  {
+    "filename": "Rebalanced Grenades v1.0.7z",
+    "extract_root": "Rebalanced Grenades v1.0",
+    "steps": [
+      "Rebalanced Grenades"
+    ],
+    "members": [
+      "Rebalanced Grenades v1.0"
+    ],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/2522-rebalanced-grenades/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/2522-rebalanced-grenades/",
+        "label": "Rebalanced Grenades | Rebalanced Grenades"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Rebalanced+Grenades+v1.0.7z"
+  },
+  {
+    "filename": "Grenades and mines HD.rar",
+    "extract_root": "Grenades and mines HD",
+    "steps": [
+      "Grenades and Mines HD"
+    ],
+    "members": [],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/2409-grenades-and-mines-hd/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/2409-grenades-and-mines-hd/",
+        "label": "HD Grenades & Mines | Grenades and Mines HD"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Grenades+and+mines+HD.rar"
+  },
+  {
+    "filename": "JC's Leviathan - Ain't No Air In Space for K1.zip",
+    "extract_root": "JC's Leviathan - Ain't No Air In Space for K1",
+    "steps": [
+      "Ain't No Air in Space"
+    ],
+    "members": [],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/2281-jcs-leviathan-aint-no-air-in-space-for-k1/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/2281-jcs-leviathan-aint-no-air-in-space-for-k1/",
+        "label": "Ain't No Air in Space | Ain't No Air in Space"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+JC%27s+Leviathan+-+Ain%27t+No+Air+In+Space+for+K1.zip"
+  },
+  {
+    "filename": "K1 Party Conversations on Ebon Hawk v1_3_1.7z",
+    "extract_root": "K1 Party Conversations on Ebon Hawk v1_3_1",
+    "steps": [
+      "Party Conversations on the Ebon Hawk (K1CP)"
+    ],
+    "members": [],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/2284-party-conversations-on-ebon-hawk/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/2284-party-conversations-on-ebon-hawk/",
+        "label": "Party Conversations on the Ebon Hawk | Party Conversations on the Ebon Hawk"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+K1+Party+Conversations+on+Ebon+Hawk+v1_3_1.7z"
+  },
+  {
+    "filename": "JC's Romance Enhancement - Dark Sacrifice for K1 v1.0.zip",
+    "extract_root": "JC's Romance Enhancement - Dark Sacrifice for K1 v1.0",
+    "steps": [
+      "Dark Sacrifice"
+    ],
+    "members": [],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/2225-jcs-romance-enhancement-dark-sacrifice-for-k1/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/2225-jcs-romance-enhancement-dark-sacrifice-for-k1/",
+        "label": "Dark Sacrifice | JC's Romance Enhancement: Dark Sacrifice"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+JC%27s+Romance+Enhancement+-+Dark+Sacrifice+for+K1+v1.0.zip"
+  },
+  {
+    "filename": "saberthrow_kd.zip",
+    "extract_root": "saberthrow_kd",
+    "steps": [
+      "Saber Throw Knockdown"
+    ],
+    "members": [],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/1487-k1-saber-throw-knockdown-effect/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/1487-k1-saber-throw-knockdown-effect/",
+        "label": "Saber Throw Knockdown | Saber Throw Knockdown Effect"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+saberthrow_kd.zip"
+  },
+  {
+    "filename": "SMRE Version 3.0.zip",
+    "extract_root": "SMRE Version 3.0",
+    "steps": [
+      "Sunry Murder Recording Enhancement"
+    ],
+    "members": [
+      "SMRE"
+    ],
+    "flexible_format": false,
+    "source_url": null,
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/324-sunry-murder-recording-ehancement/",
+        "label": "Sunry Enhancement | Sunry Murder Recording Enhancement"
+      },
+      {
+        "url": "https://deadlystream.com/files/file/1958-dark-side-ending-cutscene-enhancement/",
+        "label": "Ending Enhancement | Dark-Side Ending Cutscene Enhancement"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+SMRE+Version+3.0.zip"
+  },
+  {
+    "filename": "PC Dialogue with Davik's Slaves Change.7z",
+    "extract_root": "PC Dialogue with Davik's Slaves Change",
+    "steps": [
+      "Davik's Slaves Change (option 2)"
+    ],
+    "members": [
+      "PC Dialogue with Davik's Slaves Change"
+    ],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/2214-pc-dialogue-with-daviks-slaves-change/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/2214-pc-dialogue-with-daviks-slaves-change/",
+        "label": "Davik Slave Change | PC Dialogue with Davik's Slave Change"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+PC+Dialogue+with+Davik%27s+Slaves+Change.7z",
+    "sha256": "9ceea33b790c0179154185128ae30dd4e5cdbb82221a787700ad15fa594bf218"
+  },
+  {
+    "filename": "Taris Rapid Transit FULL-1666-1-1-1727167081.rar",
+    "extract_root": "Taris Rapid Transit FULL-1666-1-1-1727167081",
+    "steps": [
+      "Taris Rapid Transit (Full)"
+    ],
+    "members": [
+      "Taris Rapid Transit FULL v1.1"
+    ],
+    "flexible_format": false,
+    "source_url": "https://www.nexusmods.com/kotor/mods/1666?tab=files&file_id=2722",
+    "source_candidates": [],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Taris+Rapid+Transit+FULL-1666-1-1-1727167081.rar"
+  },
+  {
+    "filename": "Manaan taxi (English).zip",
+    "extract_root": "Manaan taxi (English)",
+    "steps": [
+      "Manaan Fast Travel"
+    ],
+    "members": [
+      "English"
+    ],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/2739-manaan-fast-travel-system/",
+    "source_candidates": [],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Manaan+taxi+%28English%29.zip"
+  },
+  {
+    "filename": "KOTOR1-Security-Spikes_v1.2.2.zip",
+    "extract_root": "KOTOR1-Security-Spikes_v1.2.2",
+    "steps": [
+      "Security Spikes (usable)"
+    ],
+    "members": [],
+    "flexible_format": false,
+    "source_url": "https://github.com/JCarter426/KOTOR1-Security-Spikes/releases/tag/v1.2.2",
+    "source_candidates": [],
+    "note": "Match the original filename, version and option on the source page.",
+    "sha256": "5619d0bb78cfe901568e880410dc004d029170223410a803ec9268df3e784407",
+    "download_url": "https://github.com/JCarter426/KOTOR1-Security-Spikes/releases/download/v1.2.2/KOTOR1-Security-Spikes_v1.2.2.zip",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+KOTOR1-Security-Spikes_v1.2.2.zip"
+  },
+  {
+    "filename": "High Quality Blasters 1.1.zip",
+    "extract_root": "High Quality Blasters 1.1",
+    "steps": [
+      "High Quality Blasters"
+    ],
+    "members": [
+      "High Quality Blasters 1.1"
+    ],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/861-high-quality-blasters/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/861-high-quality-blasters/",
+        "label": "HQ Blasters | High Quality Blasters"
+      },
+      {
+        "url": "https://deadlystream.com/files/file/491-kotor-high-quality-starfields-and-nebulas/",
+        "label": "High Quality Starfields | High Quality Starfields and Nebulas"
+      },
+      {
+        "url": "https://deadlystream.com/files/file/723-high-quality-skyboxes-ii/",
+        "label": "HQ Skyboxes II | High Quality Skyboxes II"
+      },
+      {
+        "url": "https://deadlystream.com/files/file/2796-high-quality-skyboxes-model-fixes-v10/",
+        "label": "HQ Skyboxes II | Patch"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+High+Quality+Blasters+1.1.zip"
+  },
+  {
+    "filename": "ldr_repshipunknownworld.zip",
+    "extract_root": "ldr_repshipunknownworld",
+    "steps": [
+      "Crashed Republic Cruiser - HQ Blasters option",
+      "Crashed Republic Cruiser - Loadscreens option",
+      "Crashed Republic Cruiser - main"
+    ],
+    "members": [
+      "ldr_repshipunknownworld"
+    ],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/1878-a-crashed-republic-cruiser-on-a-nameless-world/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/1878-a-crashed-republic-cruiser-on-a-nameless-world/",
+        "label": "Crashed Republic Cruiser | A Crashed Republic Cruiser on a Nameless World"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+ldr_repshipunknownworld.zip"
+  },
+  {
+    "filename": "[K1]_Trandoshans_Rescale.7z",
+    "extract_root": "[K1]_Trandoshans_Rescale",
+    "steps": [
+      "Trandoshans Rescaled"
+    ],
+    "members": [
+      "[K1]_Trandoshans_Rescale"
+    ],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/947-trandoshans-rescaled-for-k1/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/947-trandoshans-rescaled-for-k1/",
+        "label": "Trandoshans Rescaled | Trandoshans Rescaled"
+      },
+      {
+        "url": "https://deadlystream.com/files/file/2380-k1-cutscenes-rescaled/",
+        "label": "Cutscenes Rescaled | K1 Cutscenes Rescaled"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+%5BK1%5D_Trandoshans_Rescale.7z"
+  },
+  {
+    "filename": "Custom Selkath Animation.rar",
+    "extract_root": "Custom Selkath Animation",
+    "steps": [
+      "Custom Selkath Animation"
+    ],
+    "members": [
+      "Custom Selkath Animation"
+    ],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/1555-custom-selkath-animation/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/1555-custom-selkath-animation/",
+        "label": "Custom Selkath Animation | Custom Selkath Animation"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Custom+Selkath+Animation.rar"
+  },
+  {
+    "filename": "Bastila Has Battle Meditation v1.2.zip",
+    "extract_root": "Bastila Has Battle Meditation v1.2",
+    "steps": [
+      "Bastila TSL Battle Meditation"
+    ],
+    "members": [
+      "Bastila Has Battle Meditation v1.2"
+    ],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/2379-bastila-has-tsl-battle-meditation/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/2379-bastila-has-tsl-battle-meditation/",
+        "label": "Bastila Has TSL Battle Meditation | Bastila has TSL Battle Meditation"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Bastila+Has+Battle+Meditation+v1.2.zip"
+  },
+  {
+    "filename": "Sneak Attack 10 Restoration.zip",
+    "extract_root": "Sneak Attack 10 Restoration",
+    "steps": [
+      "Sneak Attack 10 Restoration"
+    ],
+    "members": [
+      "Sneak Attack 10 Restoration"
+    ],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/1124-sneak-attack-10-restoration/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/1124-sneak-attack-10-restoration/",
+        "label": "Sneak Attack Restoration | Sneak Attack 10 Restoration"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Sneak+Attack+10+Restoration.zip"
+  },
+  {
+    "filename": "Sentinel Sneak Attack-1710-1-2-0-1757276890.7z",
+    "extract_root": "Sentinel Sneak Attack-1710-1-2-0-1757276890",
+    "steps": [
+      "Sentinel Sneak Attack"
+    ],
+    "members": [],
+    "flexible_format": false,
+    "source_url": "https://www.nexusmods.com/kotor/mods/1710?tab=files&file_id=2900",
+    "source_candidates": [],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Sentinel+Sneak+Attack-1710-1-2-0-1757276890.7z"
+  },
+  {
+    "filename": "KOTOR1-Thematic-The-One_v1.0.2_spoiler-free.zip",
+    "extract_root": "KOTOR1-Thematic-The-One_v1.0.2_spoiler-free",
+    "steps": [
+      "Thematic The One"
+    ],
+    "members": [],
+    "flexible_format": false,
+    "source_url": "https://github.com/JCarter426/KOTOR1-Thematic-The-One/releases/tag/v1.0.2",
+    "source_candidates": [],
+    "note": "Match the original filename, version and option on the source page.",
+    "sha256": "64dc3b013efd0ff69e2f86ed01ed4b07a73389797edc2f1034908e28ee4a3660",
+    "download_url": "https://github.com/JCarter426/KOTOR1-Thematic-The-One/releases/download/v1.0.2/KOTOR1-Thematic-The-One_v1.0.2_spoiler-free.zip",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+KOTOR1-Thematic-The-One_v1.0.2_spoiler-free.zip"
+  },
+  {
+    "filename": "SAwL CENSORED.rar",
+    "extract_root": "SAwL CENSORED",
+    "steps": [
+      "Sherruk with Lightsabers + patch"
+    ],
+    "members": [
+      "SAwL"
+    ],
+    "flexible_format": false,
+    "source_url": null,
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/693-sherruk-attacks-with-lightsabers/",
+        "label": "Sherruk with Lightsabers | Sherruk Attacks with Lightsabers"
+      },
+      {
+        "url": "https://mega.nz/#!QNImBQSb!OPon0ZYbakcZpxZKMxSp559ezQWFU-wNXJ7Sj3ERBg4",
+        "label": "Sherruk with Lightsabers | Patch"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+SAwL+CENSORED.rar"
+  },
+  {
+    "filename": "SAWL Patch.rar",
+    "extract_root": "SAWL Patch",
+    "steps": [
+      "Sherruk with Lightsabers + patch"
+    ],
+    "members": [
+      "SAWL Patch/Override"
+    ],
+    "flexible_format": false,
+    "source_url": null,
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/693-sherruk-attacks-with-lightsabers/",
+        "label": "Sherruk with Lightsabers | Sherruk Attacks with Lightsabers"
+      },
+      {
+        "url": "https://mega.nz/#!QNImBQSb!OPon0ZYbakcZpxZKMxSp559ezQWFU-wNXJ7Sj3ERBg4",
+        "label": "Sherruk with Lightsabers | Patch"
+      },
+      {
+        "url": "https://deadlystream.com/files/file/2309-jcs-czerka-business-attire-for-k1/",
+        "label": "Czerka Business Attire | JC's Czerka: Business Attire"
+      },
+      {
+        "url": "https://mega.nz/file/wUYRUTAD#tE7J08QTc0NSSbG-Xu3cSFsynLVtg7J59BruxOlDnKY",
+        "label": "Czerka Business Attire | this patch"
+      },
+      {
+        "url": "https://deadlystream.com/files/file/2068-yavin-station-hangar/",
+        "label": "Yavin Station Hangar | Yavin Station Hangar"
+      },
+      {
+        "url": "https://mega.nz/file/QAhhFTzD#rxS91pehFgNP7xFh3DNnNFC1d_YelF43K4-q6mh8xfI",
+        "label": "Yavin Station Hangar | this patch"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+SAWL+Patch.rar"
+  },
+  {
+    "filename": "Improved Cantina Sitters.zip",
+    "extract_root": "Improved Cantina Sitters",
+    "steps": [
+      "Improved Cantina Sitters"
+    ],
+    "members": [
+      "Improved Cantina Sitters"
+    ],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/2792-improved-cantina-sitters/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/2792-improved-cantina-sitters/",
+        "label": "Improved Cantina Sitters | Improved Cantina Sitters"
+      },
+      {
+        "url": "https://deadlystream.com/files/file/1129-animated-cantina-sign-for-kotor-1/",
+        "label": "Animated Cantina Sign | Animated Cantina Sign"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Improved+Cantina+Sitters.zip"
+  },
+  {
+    "filename": "HSI.7z",
+    "extract_root": "HSI",
+    "steps": [
+      "Helena Shan Improvement"
+    ],
+    "members": [
+      "HSI"
+    ],
+    "flexible_format": false,
+    "source_url": null,
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/1218-helena-shan-improvement/",
+        "label": "Helena Shan Improvement | Helena Shan Improvement"
+      },
+      {
+        "url": "https://deadlystream.com/files/file/312-gaffi-stick-improvement/",
+        "label": "HQ Gaffi Stick | Gaffi Stick Improvement"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+HSI.7z"
+  },
+  {
+    "filename": "BDB.7z",
+    "extract_root": "BDB",
+    "steps": [
+      "Bastila's Dark Bodysuit (regular)"
+    ],
+    "members": [
+      "BDB"
+    ],
+    "flexible_format": false,
+    "source_url": null,
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/1006-bastilas-dark-bodysuit-by-quanon-revanator/",
+        "label": "Bastila's Dark Bodysuit | Bastila's Dark Bodysuit"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+BDB.7z"
+  },
+  {
+    "filename": "[K1]_Taris_Dueling_Arena_Adjustment_v1.4.7z",
+    "extract_root": "[K1]_Taris_Dueling_Arena_Adjustment_v1.4",
+    "steps": [
+      "Taris Dueling Arena Adjustment"
+    ],
+    "members": [
+      "[K1]_Taris_Dueling_Arena_Adjustment_v1.4"
+    ],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/1404-taris-dueling-arena-adjustment/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/1404-taris-dueling-arena-adjustment/",
+        "label": "Dueling Arena Adjustment | Taris Dueling Arena Adjustment"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+%5BK1%5D_Taris_Dueling_Arena_Adjustment_v1.4.7z"
+  },
+  {
+    "filename": "tar02_duelorg021.dlg",
+    "extract_root": "tar02_duelorg021.dlg",
+    "steps": [
+      "Bendak Non-Darkside Option"
+    ],
+    "members": [],
+    "flexible_format": false,
+    "source_url": "https://drive.google.com/file/d/1NuewBFq390wkZuBkbJzN-mN4sIRlvXGd/view",
+    "source_candidates": [],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+tar02_duelorg021.dlg"
+  },
+  {
+    "filename": "[K1]_Control_Panel_For_Kashyyyk_Shadowlands_Forcefield_v1.1.7z",
+    "extract_root": "[K1]_Control_Panel_For_Kashyyyk_Shadowlands_Forcefield_v1.1",
+    "steps": [
+      "Kashyyyk Forcefield Rework"
+    ],
+    "members": [
+      "[K1]_Control_Panel_For_Kashyyyk_Shadowlands_Forcefield_v1.1"
+    ],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/1427-control-panel-for-kashyyyk-shadowlands-forcefield/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/1427-control-panel-for-kashyyyk-shadowlands-forcefield/",
+        "label": "Kashyyyk Forcefield Rework | Kashyyyk Shadowlands Forcefield Rework"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+%5BK1%5D_Control_Panel_For_Kashyyyk_Shadowlands_Forcefield_v1.1.7z"
+  },
+  {
+    "filename": "[K1] Swoop platform models repairs.rar",
+    "extract_root": "[K1] Swoop platform models repairs",
+    "steps": [
+      "Swoop Platform Repair (Full)"
+    ],
+    "members": [
+      "[K1] Swoop platform models repairs"
+    ],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/2723-k1-swoop-platform-model-repairs/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/2723-k1-swoop-platform-model-repairs/",
+        "label": "Swoop Platform Repair | Swoop Platform Model Repair"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+%5BK1%5D+Swoop+platform+models+repairs.rar"
+  },
+  {
+    "filename": "[K1]_Vulkar_Accel_Bench_v1.0.1.7z",
+    "extract_root": "[K1]_Vulkar_Accel_Bench_v1.0.1",
+    "steps": [
+      "Engine Lab Bench"
+    ],
+    "members": [
+      "[K1]_Vulkar_Accel_Bench_v1.0.1"
+    ],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/1747-black-vulkar-base-engine-lab-bench-for-swoop-accelerator/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/1747-black-vulkar-base-engine-lab-bench-for-swoop-accelerator/",
+        "label": "Engine Lab Bench | Engine Lab Bench for Swoop Accelerator"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+%5BK1%5D_Vulkar_Accel_Bench_v1.0.1.7z"
+  },
+  {
+    "filename": "[K1]_UWTMF_Missing_Lamps_Fix_v1.0.0.7z",
+    "extract_root": "[K1]_UWTMF_Missing_Lamps_Fix_v1.0.0",
+    "steps": [
+      "Missing Lamps Fix (pillar fix only)"
+    ],
+    "members": [
+      "[K1]_UWTMF_Missing_Lamps_Fix_v1.0.0"
+    ],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/1545-k1-temple-main-floor-missing-lamps-fix/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/1545-k1-temple-main-floor-missing-lamps-fix/",
+        "label": "Missing Lamps Fix | Missing Lamps Fix"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+%5BK1%5D_UWTMF_Missing_Lamps_Fix_v1.0.0.7z",
+    "sha256": "bd543b8b58286a81bf57c8a327ff41951630b9169ffa58820db0aac69334a72a"
+  },
+  {
+    "filename": "JC's Czerka - Business Attire for K1.zip",
+    "extract_root": "JC's Czerka - Business Attire for K1",
+    "steps": [
+      "Czerka Business Attire"
+    ],
+    "members": [],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/2309-jcs-czerka-business-attire-for-k1/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/2309-jcs-czerka-business-attire-for-k1/",
+        "label": "Czerka Business Attire | JC's Czerka: Business Attire"
+      },
+      {
+        "url": "https://mega.nz/file/wUYRUTAD#tE7J08QTc0NSSbG-Xu3cSFsynLVtg7J59BruxOlDnKY",
+        "label": "Czerka Business Attire | this patch"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+JC%27s+Czerka+-+Business+Attire+for+K1.zip",
+    "sha256": "13622051ea1a12ec889fb7c6e046c7abf0c96dc6ddafd4e03dbcc85a61805543"
+  },
+  {
+    "filename": "Sith Soldier Texture Restoration-v2.4.zip",
+    "extract_root": "Sith Soldier Texture Restoration-v2.4",
+    "steps": [
+      "Sith Soldier Texture Restoration"
+    ],
+    "members": [],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/1289-sith-soldier-texture-restoration/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/1289-sith-soldier-texture-restoration/",
+        "label": "Sith Texture Restoration | Sith Soldier Texture Restoration"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Sith+Soldier+Texture+Restoration-v2.4.zip",
+    "sha256": "5212aff2def903e07fbe5505441b5062fabe5e030cfcf2a5d79148a5ef4a33e5"
+  },
+  {
+    "filename": "[K1]_Diversified_Wounded_Republic_Soldiers_On_Taris_v1.4.7z",
+    "extract_root": "[K1]_Diversified_Wounded_Republic_Soldiers_On_Taris_v1.4",
+    "steps": [
+      "Diversified Wounded Republic Soldiers"
+    ],
+    "members": [
+      "[K1]_Diversified_Wounded_Republic_Soldiers_On_Taris_v1.4"
+    ],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/1179-diversified-wounded-republic-soldiers-on-taris/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/1179-diversified-wounded-republic-soldiers-on-taris/",
+        "label": "Diversified Republic Soldiers | Diversified Wounded Republic Soldiers"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+%5BK1%5D_Diversified_Wounded_Republic_Soldiers_On_Taris_v1.4.7z"
+  },
+  {
+    "filename": "[K1]_DJC_v1.2_R-KOTOR_BUILD.7z",
+    "extract_root": "[K1]_DJC_v1.2_R-KOTOR_BUILD",
+    "steps": [
+      "Diversified Jedi Captives"
+    ],
+    "members": [
+      "[K1]_DJC_v1.2_R-KOTOR_BUILD"
+    ],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/1199-diversified-jedi-captives-on-the-star-forge/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/1199-diversified-jedi-captives-on-the-star-forge/",
+        "label": "Diversified Jedi Captives | Diversified Jedi Captives"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+%5BK1%5D_DJC_v1.2_R-KOTOR_BUILD.7z"
+  },
+  {
+    "filename": "JRE.7z",
+    "extract_root": "JRE",
+    "steps": [
+      "Juhani Romance Enhancement"
+    ],
+    "members": [
+      "JRE"
+    ],
+    "flexible_format": false,
+    "source_url": null,
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/772-juhani-romance-enhancement/",
+        "label": "Juhani Romance Enhancement | Juhani Romance Enhancement"
+      },
+      {
+        "url": "https://deadlystream.com/files/file/324-sunry-murder-recording-ehancement/",
+        "label": "Sunry Enhancement | Sunry Murder Recording Enhancement"
+      },
+      {
+        "url": "https://deadlystream.com/files/file/1958-dark-side-ending-cutscene-enhancement/",
+        "label": "Ending Enhancement | Dark-Side Ending Cutscene Enhancement"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+JRE.7z"
+  },
+  {
+    "filename": "[K1]_Dodonna's_Transmission_v1.1 CENSORED.rar",
+    "extract_root": "[K1]_Dodonna's_Transmission_v1.1 CENSORED",
+    "steps": [
+      "Dodonna's Transmission (Revisited)"
+    ],
+    "members": [
+      "[K1]_Dodonna's_Transmission_v1.1"
+    ],
+    "flexible_format": false,
+    "source_url": null,
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/1101-dodonna%27s-transmission/",
+        "label": "Dodonna's Transmission | Dodonna's Transmission"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+%5BK1%5D_Dodonna%27s_Transmission_v1.1+CENSORED.rar"
+  },
+  {
+    "filename": "[K1]_Movie-Style_Holograms_v1.1_R-KOTOR_BUILD.7z",
+    "extract_root": "[K1]_Movie-Style_Holograms_v1.1_R-KOTOR_BUILD",
+    "steps": [
+      "Movie-Style Endgame Holograms"
+    ],
+    "members": [
+      "[K1]_Movie-Style_Holograms_v1.1_R-KOTOR_BUILD"
+    ],
+    "flexible_format": false,
+    "source_url": null,
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/1342-movie-style-holograms-for-end-game-cutscenes/",
+        "label": "Endgame Hologram Fix | Movie-Style Endgame Holograms"
+      },
+      {
+        "url": "https://deadlystream.com/files/file/1346-movie-style-rakatan-holograms/",
+        "label": "Rakatan Hologram Fix | Movie-Style Rakatan Holograms"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+%5BK1%5D_Movie-Style_Holograms_v1.1_R-KOTOR_BUILD.7z"
+  },
+  {
+    "filename": "[K1]_Movie-Style_Holograms_For_Twisted_Rancor_Trio_Puzzle.7z",
+    "extract_root": "[K1]_Movie-Style_Holograms_For_Twisted_Rancor_Trio_Puzzle",
+    "steps": [
+      "Movie-Style Twisted Rancor Holograms"
+    ],
+    "members": [
+      "[K1]_Movie-Style_Holograms_For_Twisted_Rancor_Trio_Puzzle"
+    ],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/1736-movie-style-holograms-for-twisted-rancor-trio-puzzle/",
+    "source_candidates": [],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+%5BK1%5D_Movie-Style_Holograms_For_Twisted_Rancor_Trio_Puzzle.7z"
+  },
+  {
+    "filename": "[K1]_Movie-Style_Holograms_Part2_v1.1_R-KOTOR_BUILD.7z",
+    "extract_root": "[K1]_Movie-Style_Holograms_Part2_v1.1_R-KOTOR_BUILD",
+    "steps": [
+      "Movie-Style Rakatan Holograms"
+    ],
+    "members": [
+      "[K1]_Movie-Style_Holograms_Part2_v1.1_R-KOTOR_BUILD"
+    ],
+    "flexible_format": false,
+    "source_url": null,
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/1346-movie-style-rakatan-holograms/",
+        "label": "Rakatan Hologram Fix | Movie-Style Rakatan Holograms"
+      },
+      {
+        "url": "https://deadlystream.com/files/file/1342-movie-style-holograms-for-end-game-cutscenes/",
+        "label": "Endgame Hologram Fix | Movie-Style Endgame Holograms"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+%5BK1%5D_Movie-Style_Holograms_Part2_v1.1_R-KOTOR_BUILD.7z"
+  },
+  {
+    "filename": "Droid Unique VO.rar",
+    "extract_root": "Droid Unique VO",
+    "steps": [
+      "Elder Droid Unique VO"
+    ],
+    "members": [
+      "Droid Unique VO"
+    ],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/1531-k1-legends-elder-droids-unique-vo/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/1531-k1-legends-elder-droids-unique-vo/",
+        "label": "Elder Droid Unique VO | Elder Droid Unique VO"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Droid+Unique+VO.rar"
+  },
+  {
+    "filename": "Ajunta&#39;s Swords.7z",
+    "extract_root": "Ajunta&#39;s Swords",
+    "steps": [
+      "Ajunta Pall's Swords (non-WMO)"
+    ],
+    "members": [],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/541-ajunta-palls-swords-revamped/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/541-ajunta-palls-swords-revamped/",
+        "label": "Ajunta Pall's Swords | Ajunta Pall's Swords Revamped"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Ajunta%27s+Swords.7z"
+  },
+  {
+    "filename": "[K1]_Legends_Ajunta_Pall's_Blade_v1.0.2b.7z",
+    "extract_root": "[K1]_Legends_Ajunta_Pall's_Blade_v1.0.2b",
+    "steps": [
+      "Ajunta Pall's Blade (compat install)"
+    ],
+    "members": [
+      "[K1]_Legends_Ajunta_Pall's_Blade_v1.0.2b"
+    ],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/1338-k1-legends-ajunta-palls-blade/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/1338-k1-legends-ajunta-palls-blade/",
+        "label": "Ajunta Pall's Blade | Ajunta Pall's Blade"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+%5BK1%5D_Legends_Ajunta_Pall%27s_Blade_v1.0.2b.7z"
+  },
+  {
+    "filename": "KOTOR1-Mandalorian-Armor_v2.0.0.zip",
+    "extract_root": "KOTOR1-Mandalorian-Armor_v2.0.0",
+    "steps": [
+      "JC's Mandalorian Armor (Option A)"
+    ],
+    "members": [],
+    "flexible_format": false,
+    "source_url": "https://github.com/JCarter426/KOTOR1-Mandalorian-Armor/releases/tag/v2.0.0",
+    "source_candidates": [],
+    "note": "Match the original filename, version and option on the source page.",
+    "sha256": "18af51ec23eac6e5ae95a27e1c985618e9fa7f5c68716a553e9fdd738a548969",
+    "download_url": "https://github.com/JCarter426/KOTOR1-Mandalorian-Armor/releases/download/v2.0.0/KOTOR1-Mandalorian-Armor_v2.0.0.zip",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+KOTOR1-Mandalorian-Armor_v2.0.0.zip"
+  },
+  {
+    "filename": "Multifire and Autofire-1711-1-2-2-1769975013.7z",
+    "extract_root": "Multifire and Autofire-1711-1-2-2-1769975013",
+    "steps": [
+      "Multifire and Autofire (option 2)"
+    ],
+    "members": [],
+    "flexible_format": false,
+    "source_url": "https://www.nexusmods.com/kotor/mods/1711?tab=files&file_id=3008",
+    "source_candidates": [],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Multifire+and+Autofire-1711-1-2-2-1769975013.7z"
+  },
+  {
+    "filename": "Gaffi Stick Improvement.zip",
+    "extract_root": "Gaffi Stick Improvement",
+    "steps": [
+      "Gaffi Stick Improvement"
+    ],
+    "members": [
+      "Gaffi Stick Improvement"
+    ],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/312-gaffi-stick-improvement/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/312-gaffi-stick-improvement/",
+        "label": "HQ Gaffi Stick | Gaffi Stick Improvement"
+      },
+      {
+        "url": "https://deadlystream.com/files/file/1125-hd-kt-400-military-droid-carrier-and-lethisk-class-armed-freighter/",
+        "label": "Background Improvements | Background Ship Improvements"
+      },
+      {
+        "url": "https://deadlystream.com/files/file/1218-helena-shan-improvement/",
+        "label": "Helena Shan Improvement | Helena Shan Improvement"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Gaffi+Stick+Improvement.zip"
+  },
+  {
+    "filename": "QSRPK1.7z",
+    "extract_root": "QSRPK1",
+    "steps": [
+      "Quarterstaff Replacement Pack"
+    ],
+    "members": [
+      "QSRPK1/For Override"
+    ],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/2231-quarterstaff-replacement-pack-for-k1/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/2231-quarterstaff-replacement-pack-for-k1/",
+        "label": "HD Quarterstaffs | Quarterstaff Replacement Pack"
+      },
+      {
+        "url": "https://deadlystream.com/files/file/827-ebon-hawk-camera-replacement/",
+        "label": "Camera Replacement | Ebon Hawk Camera Replacement"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+QSRPK1.7z"
+  },
+  {
+    "filename": "DTL.rar",
+    "extract_root": "DTL",
+    "steps": [
+      "Dantooine Training Lightsabers"
+    ],
+    "members": [
+      "DTL"
+    ],
+    "flexible_format": false,
+    "source_url": null,
+    "source_candidates": [
+      {
+        "url": "https://www.nexusmods.com/kotor/mods/66/",
+        "label": "Training Lightsabers | Dantooine Training Lightsabers"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+DTL.rar"
+  },
+  {
+    "filename": "Logical Datapads.7z",
+    "extract_root": "Logical Datapads",
+    "steps": [
+      "Logical Datapads"
+    ],
+    "members": [
+      "Logical Datapads"
+    ],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/2008-logical-datapads/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/2008-logical-datapads/",
+        "label": "Logical Datapads | Logical Datapads"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Logical+Datapads.7z"
+  },
+  {
+    "filename": "visual_effects_k1.7z",
+    "extract_root": "visual_effects_k1",
+    "steps": [
+      "Realistic Visual Effects"
+    ],
+    "members": [],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/681-realistic-visual-effects/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/681-realistic-visual-effects/",
+        "label": "Realistic Visual Effects | Realistic Visual Effects"
+      },
+      {
+        "url": "https://deadlystream.com/files/file/1271-jcs-blaster-visual-effects-for-k1/",
+        "label": "Blaster Visual Effects | Blaster Visual Effects"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+visual_effects_k1.7z"
+  },
+  {
+    "filename": "CK-Minor music tweaks.zip",
+    "extract_root": "CK-Minor music tweaks",
+    "steps": [
+      "Minor Music Tweaks"
+    ],
+    "members": [
+      "Minor music tweaks"
+    ],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/2321-minor-music-tweaks/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/2321-minor-music-tweaks/",
+        "label": "Minor Music Tweaks | Minor Music Tweaks"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+CK-Minor+music+tweaks.zip"
+  },
+  {
+    "filename": "NPC_Alignment_Fix_v1_1.rar",
+    "extract_root": "NPC_Alignment_Fix_v1_1",
+    "steps": [
+      "NPC Alignment Fix"
+    ],
+    "members": [],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/1866-npc-alignment-fix/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/1866-npc-alignment-fix/",
+        "label": "NPC Alignment Fix | NPC Alignment Fix"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+NPC_Alignment_Fix_v1_1.rar"
+  },
+  {
+    "filename": "[K1] Repair Affects Stun Droid.zip",
+    "extract_root": "[K1] Repair Affects Stun Droid",
+    "steps": [
+      "Repair Affects Stun Droid"
+    ],
+    "members": [
+      "[K1] Repair Affects Stun Droid"
+    ],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/2502-repair-affects-stun-droid-k1/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/2502-repair-affects-stun-droid-k1/",
+        "label": "Repair Affects Stun Droid | Repair Affects Stun Droid"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+%5BK1%5D+Repair+Affects+Stun+Droid.zip"
+  },
+  {
+    "filename": "Alignment_Affects_Force_Powers_K1_v1c1c1.zip",
+    "extract_root": "Alignment_Affects_Force_Powers_K1_v1c1c1",
+    "steps": [
+      "Alignment Affects Force Powers (+Treat Injury)"
+    ],
+    "members": [
+      "Alignment_Affects_Force_Powers_K1_v1c1c1/Main Install"
+    ],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/2759-alignment-affects-force-powers-k1/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/2759-alignment-affects-force-powers-k1/",
+        "label": "Alignment Affects Force Powers | Alignment Affects Force Powers"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Alignment_Affects_Force_Powers_K1_v1c1c1.zip"
+  },
+  {
+    "filename": "Galaxy Map Fix Pack CENSORED.rar",
+    "extract_root": "Galaxy Map Fix Pack CENSORED",
+    "steps": [
+      "Galaxy Map Fix Pack (no widescreen)"
+    ],
+    "members": [
+      "Galaxy Map Fix Pack"
+    ],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/1068-k1-galaxy-map-fix-pack/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/1068-k1-galaxy-map-fix-pack/",
+        "label": "Galaxy Map Fix | Galaxy Map Fix Pack"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Galaxy+Map+Fix+Pack+CENSORED.rar"
+  },
+  {
+    "filename": "KOTOR1-Republic-Soldier_v1.4.0.zip",
+    "extract_root": "KOTOR1-Republic-Soldier_v1.4.0",
+    "steps": [
+      "Republic Soldier Fix (override + soldier clothing)"
+    ],
+    "members": [
+      "Override",
+      "Player Clothing"
+    ],
+    "flexible_format": false,
+    "source_url": "https://github.com/JCarter426/KOTOR1-Republic-Soldier/releases/tag/v1.4.0",
+    "source_candidates": [],
+    "note": "Match the original filename, version and option on the source page.",
+    "sha256": "8e38d79359888df01160929815dc8d87e82a6997ff1f79ea7f8615484581717e",
+    "download_url": "https://github.com/JCarter426/KOTOR1-Republic-Soldier/releases/download/v1.4.0/KOTOR1-Republic-Soldier_v1.4.0.zip",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+KOTOR1-Republic-Soldier_v1.4.0.zip"
+  },
+  {
+    "filename": "[K1]_Republic_Soldier's_New_Shade_v1.1.1.7z",
+    "extract_root": "[K1]_Republic_Soldier's_New_Shade_v1.1.1",
+    "steps": [
+      "Republic Soldier's New Shade - option 3",
+      "Republic Soldier's New Shade - option 5"
+    ],
+    "members": [
+      "[K1]_Republic_Soldier's_New_Shade_v1.1.1"
+    ],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/1365-k1-republic-soldiers-new-shade/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/1365-k1-republic-soldiers-new-shade/",
+        "label": "Republic Soldier's New Shade | Republic Soldier's New Shade"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+%5BK1%5D_Republic_Soldier%27s_New_Shade_v1.1.1.7z",
+    "sha256": "05ec51500ff2506cf79e66232d14bac04149d74a46d02c4026b47b6cbf42f668"
+  },
+  {
+    "filename": "Upscale+ Character Fixes - KotOR V0.52 (2x tpc).7z",
+    "extract_root": "Upscale+ Character Fixes - KotOR V0.52 (2x tpc)",
+    "steps": [
+      "Character Textures & Model Fixes (Redrob, cleaned)"
+    ],
+    "members": [
+      "Copy contents to KotOR's Override folder"
+    ],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/2659-4x-upscale-character-textures-model-fixes/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/2659-4x-upscale-character-textures-model-fixes/",
+        "label": "Character Textures & Model Fixes | Character Textures & Model Fixes"
+      },
+      {
+        "url": "https://github.com/KOTOR-Community-Portal/mod-builds/blob/main/scripts/cleaner.bat",
+        "label": "Character Textures & Model Fixes | this page"
+      },
+      {
+        "url": "https://github.com/KOTOR-Community-Portal/mod-builds/blob/main/scripts/cleanlist_k1.txt",
+        "label": "Character Textures & Model Fixes | here"
+      },
+      {
+        "url": "https://github.com/KOTOR-Community-Portal/mod-builds/blob/main/content/k1/redrob_deletions.md",
+        "label": "Character Textures & Model Fixes | here"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Upscale%2B+Character+Fixes+-+KotOR+V0.52+%282x+tpc%29.7z"
+  },
+  {
+    "filename": "NO_Fighters.zip-90-v1-0.zip",
+    "extract_root": "NO_Fighters.zip-90-v1-0",
+    "steps": [
+      "Turret Minigame Remover"
+    ],
+    "members": [],
+    "flexible_format": true,
+    "source_url": "https://www.nexusmods.com/kotor/mods/90?tab=files&file_id=145",
+    "source_candidates": [],
+    "note": "The records preserve the required contents, but do not identify the exact archive. Choose the appropriate option and confirm against the listed recipe paths.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+NO_Fighters.zip-90-v1-0.zip"
+  },
+  {
+    "filename": "RecruitT3M4Early.zip",
+    "extract_root": "RecruitT3M4Early",
+    "steps": [
+      "Recruit T3-M4 Early"
+    ],
+    "members": [
+      "RecruitT3M4Early"
+    ],
+    "flexible_format": true,
+    "source_url": "https://deadlystream.com/files/file/1868-recruit-t3-m4-early/",
+    "source_candidates": [],
+    "note": "The records preserve the required contents, but do not identify the exact archive. Choose the appropriate option and confirm against the listed recipe paths.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+RecruitT3M4Early.zip"
+  },
+  {
+    "filename": "[K1]_All_Hands_on_Deck_for_the_Leviathan_Prison_Break.zip",
+    "extract_root": "[K1]_All_Hands_on_Deck_for_the_Leviathan_Prison_Break",
+    "steps": [
+      "All Hands on Deck - Leviathan Prison Break"
+    ],
+    "members": [
+      "[K1]_All_Hands_on_Deck_for_the_Leviathan_Prison_Break"
+    ],
+    "flexible_format": true,
+    "source_url": null,
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/2097-all-hands-on-deck-for-the-leviathan-prison-break/",
+        "label": "Leviathan Prison Break | All Hands on Deck for the Leviathan Prison Break"
+      }
+    ],
+    "note": "The records preserve the required contents, but do not identify the exact archive. Choose the appropriate option and confirm against the listed recipe paths.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+%5BK1%5D_All_Hands_on_Deck_for_the_Leviathan_Prison_Break.zip"
+  },
+  {
+    "filename": "Czerka Business Attire - Dark Hope Ithorian Compatch.zip",
+    "extract_root": "Czerka Business Attire - Dark Hope Ithorian Compatch",
+    "steps": [
+      "Czerka Business Attire - HD Ithorian patch"
+    ],
+    "members": [],
+    "flexible_format": true,
+    "source_url": null,
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/2309-jcs-czerka-business-attire-for-k1/",
+        "label": "Czerka Business Attire | JC's Czerka: Business Attire"
+      },
+      {
+        "url": "https://mega.nz/file/wUYRUTAD#tE7J08QTc0NSSbG-Xu3cSFsynLVtg7J59BruxOlDnKY",
+        "label": "Czerka Business Attire | this patch"
+      }
+    ],
+    "note": "The records preserve the required contents, but do not identify the exact archive. Choose the appropriate option and confirm against the listed recipe paths.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Czerka+Business+Attire+-+Dark+Hope+Ithorian+Compatch.zip"
+  },
+  {
+    "filename": "[K1]_Dark_Side_Ending_Cutscene_Enhancement_v1.2.zip",
+    "extract_root": "[K1]_Dark_Side_Ending_Cutscene_Enhancement_v1.2",
+    "steps": [
+      "Dark-Side Ending Cutscene Enhancement"
+    ],
+    "members": [
+      "[K1]_Dark_Side_Ending_Cutscene_Enhancement_v1.2"
+    ],
+    "flexible_format": true,
+    "source_url": null,
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/1958-dark-side-ending-cutscene-enhancement/",
+        "label": "Ending Enhancement | Dark-Side Ending Cutscene Enhancement"
+      }
+    ],
+    "note": "The records preserve the required contents, but do not identify the exact archive. Choose the appropriate option and confirm against the listed recipe paths.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+%5BK1%5D_Dark_Side_Ending_Cutscene_Enhancement_v1.2.zip"
+  },
+  {
+    "filename": "Vurt-Yavin Compatch.zip",
+    "extract_root": "Vurt-Yavin Compatch",
+    "steps": [
+      "Yavin Hangar - Vurt Ebon Hawk patch"
+    ],
+    "members": [],
+    "flexible_format": true,
+    "source_url": "https://mega.nz/file/QAhhFTzD#rxS91pehFgNP7xFh3DNnNFC1d_YelF43K4-q6mh8xfI",
+    "source_candidates": [],
+    "note": "The records preserve the required contents, but do not identify the exact archive. Choose the appropriate option and confirm against the listed recipe paths.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Vurt-Yavin+Compatch.zip"
+  },
+  {
+    "filename": "JC's Minor Fixes - Compatibility Patch-1282-4-1-1629713341.zip",
+    "extract_root": "JC's Minor Fixes - Compatibility Patch-1282-4-1-1629713341",
+    "steps": [
+      "UCO patch - JC Minor Fixes"
+    ],
+    "members": [
+      "JC's Minor Fixes - Patch/Aesthetic Improvements",
+      "JC's Minor Fixes - Patch/Resolution Fixes",
+      "JC's Minor Fixes - Patch/Straight Fixes"
+    ],
+    "flexible_format": true,
+    "source_url": "https://www.nexusmods.com/kotor/mods/1282?tab=files&file_id=1975",
+    "source_candidates": [],
+    "note": "The records preserve the required contents, but do not identify the exact archive. Choose the appropriate option and confirm against the listed recipe paths.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+JC%27s+Minor+Fixes+-+Compatibility+Patch-1282-4-1-1629713341.zip"
+  },
+  {
+    "filename": "KOTOR 1 Community Patch - Compatibility Patch-1282-4-1-1629713397.zip",
+    "extract_root": "KOTOR 1 Community Patch - Compatibility Patch-1282-4-1-1629713397",
+    "steps": [
+      "UCO patch - K1CP"
+    ],
+    "members": [
+      "KOTOR 1 Community Patch - Patch"
+    ],
+    "flexible_format": true,
+    "source_url": "https://www.nexusmods.com/kotor/mods/1282?tab=files&file_id=1976",
+    "source_candidates": [],
+    "note": "The records preserve the required contents, but do not identify the exact archive. Choose the appropriate option and confirm against the listed recipe paths.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+KOTOR+1+Community+Patch+-+Compatibility+Patch-1282-4-1-1629713397.zip"
+  },
+  {
+    "filename": "Miscellaneous Compatibility Patches-1282-4-1-1629713437.zip",
+    "extract_root": "Miscellaneous Compatibility Patches-1282-4-1-1629713437",
+    "steps": [
+      "UCO patch - Juhani Cathar Head",
+      "UCO patch - Sherruk",
+      "UCO patch - Thigh-High Boots (+Optional)"
+    ],
+    "members": [
+      "Miscellaneous Compatibility Patches/Juhani Cathar Head - Patch",
+      "Miscellaneous Compatibility Patches/Sherruk with Lightsabers - Patch",
+      "Miscellaneous Compatibility Patches/Thigh-High Boots for Twi'lek - Patch/NPC Replacement",
+      "Miscellaneous Compatibility Patches/Thigh-High Boots for Twi'lek - Patch/NPC Replacement/Optional"
+    ],
+    "flexible_format": true,
+    "source_url": "https://www.nexusmods.com/kotor/mods/1282?tab=files&file_id=1977",
+    "source_candidates": [],
+    "note": "The records preserve the required contents, but do not identify the exact archive. Choose the appropriate option and confirm against the listed recipe paths.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Miscellaneous+Compatibility+Patches-1282-4-1-1629713437.zip"
+  },
+  {
+    "filename": "k1hrm.zip",
+    "extract_root": "k1hrm",
+    "steps": [
+      "High Resolution Menus (1920×1080)"
+    ],
+    "members": [
+      "16-by-9/gui.1920x1080"
+    ],
+    "flexible_format": true,
+    "source_url": "https://deadlystream.com/files/file/1159-kotor-high-resolution-menus/",
+    "source_candidates": [],
+    "note": "The records preserve the required contents, but do not identify the exact archive. Choose the appropriate option and confirm against the listed recipe paths.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+k1hrm.zip"
+  },
+  {
+    "filename": "HR Menu Patch.zip",
+    "extract_root": "HR Menu Patch",
+    "steps": [
+      "Galaxy Map Fix HR Menu Patch (1920×1080)"
+    ],
+    "members": [
+      "16-by-9/gui.1920x1080"
+    ],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/1068-k1-galaxy-map-fix-pack/",
+    "source_candidates": [
+      {
+        "url": "https://deadlystream.com/files/file/1226-hd-ui-menu-pack/",
+        "label": "HD UI Menu Pack | HD UI Menu Pack"
+      },
+      {
+        "url": "https://deadlystream.com/files/file/1159-kotor-high-resolution-menus/?tab=comments",
+        "label": "HR Menus | KOTOR High Resolution Menus"
+      }
+    ],
+    "note": "Match the original filename, version and option on the source page.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+HR+Menu+Patch.zip",
+    "sha256": "dc89cf3de0827eb952201ec3871043aa1533acb3df4d2f6101c9b84f1f879df4",
+    "source_attachment_id": "38716"
+  },
+  {
+    "filename": "k1rs_30fps_1920x1080.7z",
+    "extract_root": "movies",
+    "steps": [
+      "Replacement movies (1920×1080)"
+    ],
+    "members": [
+      "1920x1080"
+    ],
+    "flexible_format": false,
+    "source_url": "https://deadlystream.com/files/file/2380-k1-cutscenes-rescaled/",
+    "source_candidates": [],
+    "note": "Download the 1920x1080, 30 fps archive (15.43 GiB) and import it directly. The installer uses the standard movies and skips the optional subtitles and legal screens.",
+    "source_attachment_id": "94572",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+k1rs_30fps_1920x1080.7z"
+  }
+]
