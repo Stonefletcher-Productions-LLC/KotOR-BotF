@@ -1,12 +1,12 @@
 {
   "schemaVersion": 1,
   "repository": "Stonefletcher-Productions-LLC/KotOR-BotF",
-  "generatedAt": "2026-12-03T23:22:06.457Z",
+  "generatedAt": "2026-12-03T23:52:26.012Z",
   "source": "Authenticated GitHub snapshot",
   "baselineAccepted": false,
   "acceptedRevision": null,
   "acceptedManifest": null,
-  "evidenceUpdatedAt": "2026-12-03T23:21:56.106Z",
+  "evidenceUpdatedAt": "2026-12-03T23:52:25.453Z",
   "summary": "The Windows installer prerelease is public. The early Endar Spire opening passed through Starboard, and two PCs passed the earned Dantooine courtyard-to-Hawk replay, save/reload and departure. Full campaign and mod validation, cross-household internet play, and final release acceptance remain open.",
   "gates": [
     {
@@ -502,7 +502,7 @@
         "status:in-progress",
         "type:validation"
       ],
-      "updatedAt": "2026-12-03T23:05:26Z",
+      "updatedAt": "2026-12-03T23:24:14Z",
       "closedAt": null,
       "checklist": {
         "done": 0,
@@ -960,13 +960,13 @@
     {
       "number": 41,
       "title": "Dantooine courtyard return path stalls near rubble after the earned Star Map",
-      "state": "open",
+      "state": "closed",
       "url": "https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/41",
       "labels": [
         "bug"
       ],
-      "updatedAt": "2026-12-03T13:45:09Z",
-      "closedAt": null,
+      "updatedAt": "2026-12-03T23:51:30Z",
+      "closedAt": "2026-12-03T23:51:30Z",
       "checklist": null
     },
     {
