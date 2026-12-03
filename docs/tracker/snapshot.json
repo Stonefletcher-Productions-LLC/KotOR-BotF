@@ -1,12 +1,12 @@
 {
   "schemaVersion": 1,
   "repository": "Stonefletcher-Productions-LLC/KotOR-BotF",
-  "generatedAt": "2026-12-03T21:34:44.691Z",
+  "generatedAt": "2026-12-03T21:37:55.475Z",
   "source": "Authenticated GitHub snapshot",
   "baselineAccepted": false,
   "acceptedRevision": null,
   "acceptedManifest": null,
-  "evidenceUpdatedAt": "2026-12-03T21:34:43.823Z",
+  "evidenceUpdatedAt": "2026-12-03T21:37:54.712Z",
   "summary": "Windows is ready for scoped campaign playtests. The early Endar Spire opening passed through Starboard, and two PCs passed the earned Dantooine courtyard-to-Hawk replay, save/reload and departure. Full campaign and mod validation, cross-household internet play, and installer acceptance are pending. Four-character co-op works in the draft hideout scenario and needs a port to current main.",
   "gates": [
     {
@@ -86,7 +86,7 @@
         46,
         49
       ],
-      "detail": "Open PRs #45, #47 and #50 implement direct peer invites, Tailscale fallback, temporary UPnP mapping and a dual-route invite. Local tests verified invite and transport behavior. A campaign session across separate households and a successful real-router mapping remain pending."
+      "detail": "Merged PRs #45, #47 and #50 add direct peer invites, Tailscale fallback, temporary UPnP mapping and a dual-route invite. Local tests verified invite and transport behavior. A campaign session across separate households and a successful real-router mapping remain pending."
     },
     {
       "id": "release",
@@ -116,7 +116,7 @@
       "title": "Peer invitations and dual-route fallback verified in controlled tests",
       "issue": 49,
       "state": "verified",
-      "detail": "Open PRs #45, #47 and #50 implement player-hosted direct invites, separate Tailscale fallback, optional temporary UPnP mapping and one invite covering IPv6 and mapped IPv4. The Windows node loaded the opening and received snapshots through each route in two local loopback tests. Separate-household campaign play remains pending."
+      "detail": "Merged PRs #45, #47 and #50 add player-hosted direct invites, separate Tailscale fallback, optional temporary UPnP mapping and one invite covering IPv6 and mapped IPv4. The Windows node loaded the opening and received snapshots through each route in two local loopback tests. Separate-household campaign play remains pending."
     },
     {
       "title": "Join-code campaign movement through a forced relay",
@@ -892,7 +892,7 @@
         "area:network",
         "type:validation"
       ],
-      "updatedAt": "2026-12-03T18:52:15Z",
+      "updatedAt": "2026-12-03T21:37:28Z",
       "closedAt": null,
       "checklist": {
         "done": 2,
@@ -968,7 +968,7 @@
       "state": "open",
       "url": "https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/46",
       "labels": [],
-      "updatedAt": "2026-12-03T18:52:17Z",
+      "updatedAt": "2026-12-03T21:37:30Z",
       "closedAt": null,
       "checklist": null
     },
@@ -981,7 +981,7 @@
         "area:network",
         "status:in-progress"
       ],
-      "updatedAt": "2026-12-03T20:26:37Z",
+      "updatedAt": "2026-12-03T21:37:31Z",
       "closedAt": null,
       "checklist": null
     },

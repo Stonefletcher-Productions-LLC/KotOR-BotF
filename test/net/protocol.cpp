@@ -525,6 +525,26 @@ TEST(NetJoinCode, codes_ignore_case_and_one_dash_and_refuse_look_alikes) {
     EXPECT_FALSE(looksLikeAddress("host:"));
 }
 
+TEST(NetJoinCode, peer_invites_carry_numeric_addresses_without_a_service) {
+    EXPECT_EQ(std::vector<std::string>{"192.168.1.8:27015"}, peerInviteAddresses("BOTF-192.168.1.8:27015"));
+    EXPECT_EQ(std::vector<std::string>{"100.77.158.113:27015"}, peerInviteAddresses("BoTf-100.77.158.113:27015"));
+    EXPECT_EQ(std::vector<std::string>{"[2001:DB8::12]:27015"}, peerInviteAddresses("BOTF-[2001:DB8::12]:27015"));
+    EXPECT_TRUE(peerInviteAddresses("BOTF-example.org:27015").empty());
+    EXPECT_TRUE(peerInviteAddresses("BOTF-tcp://127.0.0.1:27015").empty());
+    EXPECT_TRUE(peerInviteAddresses("BOTF-127.0.0.1:65536").empty());
+    EXPECT_TRUE(peerInviteAddresses("BOTF-127.0.0.1:0").empty());
+    EXPECT_TRUE(peerInviteAddresses("BOTF-2001:DB8::12:27015").empty());
+    EXPECT_TRUE(peerInviteAddresses("K7QM-4TXR").empty());
+    const std::vector<std::string> both {"[2001:DB8::12]:27015", "8.8.4.4:49155"};
+    EXPECT_EQ(both, peerInviteAddresses("BOTF-[2001:DB8::12]:27015,8.8.4.4:49155"));
+    EXPECT_TRUE(peerInviteAddresses("BOTF-[2001:DB8::12]:27015,").empty());
+    EXPECT_TRUE(peerInviteAddresses("BOTF-[2001:DB8::12]:27015,8.8.4.4:49155,127.0.0.1:99").empty());
+    EXPECT_TRUE(peerInviteAddresses("BOTF-8.8.4.4:49155,8.8.4.4:49155").empty());
+    EXPECT_EQ("BOTF-[2001:DB8::12]:27015,8.8.4.4:49155",
+              combinePeerInvites("BOTF-[2001:DB8::12]:27015", "BOTF-8.8.4.4:49155"));
+    EXPECT_EQ("BOTF-8.8.4.4:49155", combinePeerInvites({}, "BOTF-8.8.4.4:49155"));
+}
+
 TEST(NetJoinCode, service_addresses_and_base64) {
     std::string host;
     uint16_t port = 0;
@@ -1358,6 +1378,43 @@ TEST(NetTransport, socket_host_and_client_exchange_messages_over_loopback_udp) {
         EXPECT_EQ((std::vector<uint8_t> {static_cast<uint8_t>(i + 1), 'c'}), atHost[i]) << "client to host, in order";
         EXPECT_EQ((std::vector<uint8_t> {static_cast<uint8_t>(i + 1), 'h'}), atClient[i]) << "host to client, in order";
     }
+}
+
+TEST(NetTransport, dual_route_invite_uses_ipv4_when_ipv6_does_not_answer) {
+    if (!socketTransportAvailable()) {
+        GTEST_SKIP() << "built without GameNetworkingSockets";
+    }
+    std::string error;
+    auto host = createHostTransport(27932, 2, error);
+    ASSERT_TRUE(host) << error;
+    auto client = createClientTransport("BOTF-[::1]:27933,127.0.0.1:27932", error);
+    ASSERT_TRUE(client) << error;
+
+    auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    bool received = false;
+    int connected = 0;
+    while (std::chrono::steady_clock::now() < deadline && !received) {
+        std::vector<TransportEvent> events;
+        client->poll(events);
+        for (const auto &event : events) {
+            ASSERT_NE(TransportEventType::Disconnected, event.type) << event.reason;
+            if (event.type == TransportEventType::Connected) {
+                ++connected;
+                EXPECT_TRUE(client->send(event.connection, {1, 'c'}, SendMode::Reliable));
+            }
+        }
+        events.clear();
+        host->poll(events);
+        for (const auto &event : events) {
+            if (event.type == TransportEventType::Message) {
+                EXPECT_EQ((std::vector<uint8_t> {1, 'c'}), event.data);
+                received = true;
+            }
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    EXPECT_TRUE(received);
+    EXPECT_EQ(1, connected);
 }
 
 // Review R3 with the real transport: a client floods the host; each poll takes

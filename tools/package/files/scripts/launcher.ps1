@@ -164,7 +164,7 @@ $hostButton.Text = "Host a co-op game"
 $hostButton.Font = New-Object System.Drawing.Font("Segoe UI", 11, [System.Drawing.FontStyle]::Bold)
 $y += 50
 $codeLabel = Add-Control (New-Object System.Windows.Forms.Label) 14 ($y + 8) 150 18
-$codeLabel.Text = "Host address or code:"
+$codeLabel.Text = "Invite, address or code:"
 $codeBox = Add-Control (New-Object System.Windows.Forms.TextBox) 170 ($y + 4) 180 22
 $codeBox.CharacterCasing = "Upper"
 $joinButton = Add-Control (New-Object System.Windows.Forms.Button) 364 $y 182 32
@@ -244,7 +244,7 @@ function Update-Rows {
     $texgenButton.Enabled = ($null -eq $script:texgenProcess) -and (Test-Path $TexgenExe) -and
         [bool]($cfg["game"] -and (Test-Install $cfg["game"] $Games["k1"].Exe))
     if (-not $ready) { $status.Text = "KotOR (the first game) is needed: point at the folder with swkotor.exe." }
-    elseif (-not $cfg["coop-server"]) { $status.Text = "This build has no co-op service address: join by ip:port only." }
+    elseif (-not $cfg["coop-server"]) { $status.Text = "Host a campaign and copy an invite from the Co-op menu." }
     else { $status.Text = "Ready. The first time, allow engine.exe through Windows Firewall or co-op can't connect." }
 }
 
@@ -264,8 +264,8 @@ function Start-Game([string]$Role, [string[]]$EngineArgs) {
 
 $hostButton.Add_Click({ Start-Game "host" @("--host") })
 $joinButton.Add_Click({
-    $code = ($codeBox.Text -replace '[^A-Za-z0-9\-\.:]', '').Trim()
-    if (-not $code) { [System.Windows.Forms.MessageBox]::Show("Enter the host IP address, or a join code if a co-op service is configured.", "Join co-op") | Out-Null; return }
+    $code = ($codeBox.Text -replace '[^A-Za-z0-9,\-\.:\[\]]', '').Trim()
+    if (-not $code) { [System.Windows.Forms.MessageBox]::Show("Paste an invite from the host or enter the host address.", "Join co-op") | Out-Null; return }
     Start-Game "join" @("--join", $code)
 })
 $codeBox.Add_KeyDown({ if ($_.KeyCode -eq "Enter" -and $joinButton.Enabled) { $joinButton.PerformClick() } })

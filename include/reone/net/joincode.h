@@ -36,6 +36,18 @@ bool looksLikeAddress(std::string_view text);
  */
 bool parseServiceAddress(std::string_view text, std::string &host, uint16_t &port);
 
+struct PeerInvites {
+    std::string direct;
+    std::string globalIpv6;
+    std::string tailscale;
+};
+
+// Portable invites contain up to two numeric endpoints and need no lookup service.
+PeerInvites localPeerInvites(uint16_t port);
+bool hasPeerInvitePrefix(std::string_view text);
+std::vector<std::string> peerInviteAddresses(std::string_view text);
+std::string combinePeerInvites(const std::string &ipv6, const std::string &mappedIpv4);
+
 constexpr uint16_t kDefaultServicePort = 27200;
 
 std::string base64Encode(const uint8_t *data, size_t size);

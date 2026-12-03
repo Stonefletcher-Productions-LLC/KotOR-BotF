@@ -19,19 +19,18 @@ Guests watch until the party has an eligible companion for them to control.
 
 1. The host opens **Co-op → Host campaign**, lets file verification finish,
    then starts a new campaign or loads a copied save.
-2. On the current main build, guests select **Join by address** and enter the
-   host's local address and UDP port. The default port is `27015`. On the
-   invite build, the host can choose **Invite players → Copy direct invite**
-   and guests can paste it into **Join by invite**.
+2. The host chooses **Invite players ? Copy direct invite**. Guests paste the
+   invite into **Join by invite**. A reachable address and UDP port also work
+   in that field. The default port is 27015.
 3. The host approves each guest. In the opening, guests can spectate until
    recruitment. With fewer eligible companions than guests, the remaining
    guests keep watching.
 
 ## Try an internet invite
 
-Use matching copies of the [internet-invite build](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/pull/50).
-Invite routing has passed installed-game loopback tests. Gameplay between
-separate households still needs verification.
+Internet invites are available on the current development build. Invite
+routing passed installed-game loopback tests. Gameplay between separate
+households still needs verification.
 
 1. The host chooses **Invite players → Internet invite** and sends the copied
    invite. The guest pastes it into **Join by invite**.

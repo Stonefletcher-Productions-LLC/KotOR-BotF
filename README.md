@@ -29,10 +29,10 @@ Our recorded setup has **200 installation steps**, including patches and optiona
 ## Start a campaign test
 
 1. **Match your installs.** Each player needs a PC copy of KotOR 1, the same community mods and options, and the same Bonds of the Force build. The Windows installer is nearing completion. Use a matching test build or [build from source](docs/BUILDING.md).
-2. **Host a campaign.** Open **Co-op ? Host campaign**, let file verification finish, then start a game or load a copied save. The host saves the campaign and makes story choices.
-3. **Join on the same network.** On the current main build, choose **Join by address** and enter the host's local address and UDP port (default `27015`). The host approves the guest. For a quick movement test, load a save with at least one recruited companion in the active party.
+2. **Host a campaign.** Open **Co-op ? Host campaign**, let file verification finish, then start a game or load a copied save. The host keeps the save and makes story choices.
+3. **Invite a friend on the same network.** Choose **Invite players ? Copy direct invite**. Your friend pastes it into **Join by invite**. Approve the guest on the host. For a quick movement test, load a save with a recruited companion in the active party.
 
-**Playing from different homes.** The internet-invite branch implements copy-and-paste invites, automatic router mapping where supported, IPv6 and IPv4 route selection, and an optional Tailscale fallback. Use **Join by invite** and **Connection help** on a matching invite build. The separate-household gameplay check is still open. [Playtest and troubleshooting guide](docs/PLAYTEST.md) ? [Internet invite status](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/38)
+**Playing from different homes.** Choose **Internet invite** to try automatic router mapping, or **Tailscale invite** if both PCs have Tailscale access. One internet invite can include IPv6 and a mapped IPv4 route when both are available. Players host their own games. Open **Connection help** for setup and troubleshooting. A campaign playtest between separate households is still pending. [Playtest guide](docs/PLAYTEST.md) ? [Internet play milestone](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/38)
 
 ## Current development and progress
 
