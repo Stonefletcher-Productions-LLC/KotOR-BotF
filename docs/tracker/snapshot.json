@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "repository": "Stonefletcher-Productions-LLC/KotOR-BotF",
-  "generatedAt": "2026-12-03T22:18:30.634Z",
-  "source": "Authenticated GitHub snapshot",
+  "generatedAt": "2026-12-03T22:29:26.482Z",
+  "source": "GitHub Actions snapshot",
   "baselineAccepted": false,
   "acceptedRevision": null,
   "acceptedManifest": null,
@@ -387,10 +387,10 @@
         "status:in-progress",
         "type:validation"
       ],
-      "updatedAt": "2026-12-03T21:11:10Z",
+      "updatedAt": "2026-12-03T22:22:51Z",
       "closedAt": null,
       "checklist": {
-        "done": 17,
+        "done": 19,
         "total": 55
       }
     },
@@ -472,7 +472,7 @@
         "status:in-progress",
         "type:validation"
       ],
-      "updatedAt": "2026-12-03T01:13:57Z",
+      "updatedAt": "2026-12-03T22:25:29Z",
       "closedAt": null,
       "checklist": {
         "done": 0,
@@ -488,7 +488,7 @@
         "enhancement",
         "status:blocked"
       ],
-      "updatedAt": "2026-12-03T21:25:41Z",
+      "updatedAt": "2026-12-03T22:22:52Z",
       "closedAt": null,
       "checklist": null
     },
@@ -988,38 +988,38 @@
     {
       "number": 52,
       "title": "Restore automated co-op tracker refresh after repository transfer",
-      "state": "open",
+      "state": "closed",
       "url": "https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/52",
       "labels": [
         "bug"
       ],
-      "updatedAt": "2026-12-03T20:03:22Z",
-      "closedAt": null,
+      "updatedAt": "2026-12-03T22:29:07Z",
+      "closedAt": "2026-12-03T22:29:07Z",
       "checklist": null
     },
     {
       "number": 53,
       "title": "Bug: guests waiting for approval can stall campaign travel",
-      "state": "open",
+      "state": "closed",
       "url": "https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/53",
       "labels": [
         "area:network",
         "status:in-progress"
       ],
-      "updatedAt": "2026-12-03T20:11:38Z",
-      "closedAt": null,
+      "updatedAt": "2026-12-03T22:22:10Z",
+      "closedAt": "2026-12-03T22:22:10Z",
       "checklist": null
     },
     {
       "number": 55,
       "title": "Bug: Story spectators increase enemy strength during forced solo sections",
-      "state": "open",
+      "state": "closed",
       "url": "https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/55",
       "labels": [
         "status:in-progress"
       ],
-      "updatedAt": "2026-12-03T21:56:25Z",
-      "closedAt": null,
+      "updatedAt": "2026-12-03T22:22:26Z",
+      "closedAt": "2026-12-03T22:22:26Z",
       "checklist": null
     },
     {
