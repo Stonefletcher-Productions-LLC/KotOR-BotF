@@ -3,7 +3,7 @@
 
 Paired co-op passed a scoped Taris hideout playtest on two Windows PCs. The early Endar Spire opening passed through Starboard, and two PCs passed the earned Dantooine courtyard-to-Hawk replay, save/reload and departure. Full campaign and mod validation, cross-household internet play, and installer acceptance are pending.
 
-**Issue snapshot (UTC)** 2026-12-03T22&#58;37&#58;10.011Z
+**Issue snapshot (UTC)** 2026-12-03T22&#58;59&#58;48.730Z
 
 **Evidence reviewed (UTC)** 2026-12-03T22&#58;51&#58;14.750Z
 
@@ -390,15 +390,15 @@ Issue status reflects GitHub tracking. Playtest results are recorded above.
 | Issue | Status | Updated (UTC) |
 | --- | --- | --- |
 | [#59](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/59) Destroy the co-op session before Game services during shutdown | Open | 2026-12-03 |
-| [#57](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/57) Add an in-game companion switcher for Story co-op guests | In progress | 2026-12-03 |
+| [#57](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/57) Add an in-game companion switcher for Story co-op guests | Closed | 2026-12-03 |
 | [#55](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/55) Bug&#58; Story spectators increase enemy strength during forced solo sections | Closed | 2026-12-03 |
 | [#53](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/53) Bug&#58; guests waiting for approval can stall campaign travel | Closed | 2026-12-03 |
 | [#52](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/52) Restore automated co-op tracker refresh after repository transfer | Closed | 2026-12-03 |
 | [#49](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/49) Try multiple direct routes before asking players to use Tailscale | In progress | 2026-12-03 |
 | [#46](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/46) Offer temporary UPnP port mapping for self-hosted internet invites | Open | 2026-12-03 |
-| [#42](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/42) Integrate subsequent coop/next updates through 63574680c | Open | 2026-12-03 |
+| [#42](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/42) Integrate subsequent coop/next updates through 63574680c | Closed | 2026-12-03 |
 | [#41](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/41) Dantooine courtyard return path stalls near rubble after the earned Star Map | Open | 2026-12-03 |
-| [#40](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/40) Trial migration to active McChaffeeFAF/reone coop/next upstream | In progress | 2026-12-03 |
+| [#40](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/40) Trial migration to active McChaffeeFAF/reone coop/next upstream | Closed | 2026-12-03 |
 | [#39](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/39) Preserve upstream shader notices and ship the GPL text with engine packages | Closed | 2026-12-03 |
 | [#38](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/38) Support internet campaign invites with direct and relayed connections | Open | 2026-12-03 |
 | [#37](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/37) Host input can reach a guest-owned companion after a party knockout | Closed | 2026-12-03 |
@@ -413,7 +413,7 @@ Issue status reflects GitHub tracking. Playtest results are recorded above.
 | [#28](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/28) Preserve campaign party assignments across sessions and player-count changes | Open | 2026-12-03 |
 | [#27](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/27) Assign two actors per player with authoritative switching | Open | 2026-12-03 |
 | [#26](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/26) Support four active actors in the two-player campaign roster | Open | 2026-12-03 |
-| [#25](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/25) Bind three players to the protagonist and two real companions | Needs validation | 2026-12-03 |
+| [#25](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/25) Bind three players to the protagonist and two real companions | Closed | 2026-12-03 |
 | [#24](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/24) Retire Free Mode and enforce host plus two guests | Closed | 2026-12-03 |
 | [#23](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/23) Historical PR &#35;23 marker (archived in KotOR-BotF-legacy) | Closed | 2026-12-03 |
 | [#22](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/22) Bug&#58; configured external Odyssey resource roots are omitted from co-op fingerprints | Closed | 2026-12-03 |
@@ -429,11 +429,11 @@ Issue status reflects GitHub tracking. Playtest results are recorded above.
 | [#12](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/12) Bug&#58; steering a stunned idle guest dereferences an empty action queue | Closed | 2026-12-03 |
 | [#11](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/11) Bug&#58; delayed guest commands and steering cross save/module generations | Closed | 2026-12-03 |
 | [#10](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/10) Bug&#58; queued Security action can open a locked container over an active conversation | Closed | 2026-12-03 |
-| [#9](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/9) Bug&#58; join fingerprint misses Override and same-size module changes | Needs validation | 2026-12-03 |
-| [#8](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/8) Campaign party layouts&#58; two players control four characters, three players control three | Blocked | 2026-12-03 |
+| [#9](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/9) Bug&#58; join fingerprint misses Override and same-size module changes | Closed | 2026-12-03 |
+| [#8](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/8) Campaign party layouts&#58; two players control four characters, three players control three | In progress | 2026-12-03 |
 | [#7](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/7) Validation&#58; modded full campaign, two-computer networking and safe release package | In progress | 2026-12-03 |
 | [#6](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/6) Compatibility&#58; inventory and validate Alex's full installed mod setup | In progress | 2026-12-03 |
-| [#5](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/5) Bug&#58; guests fail to bind template-less creatures, equipment and doors from retail saves | Needs validation | 2026-12-03 |
+| [#5](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/5) Bug&#58; guests fail to bind template-less creatures, equipment and doors from retail saves | Closed | 2026-12-03 |
 | [#4](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/4) Bug&#58; loading an earlier world clock revives expired click lock and rejects guest commands as busy | Closed | 2026-12-03 |
 | [#3](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/3) Bug investigation&#58; Trask remains in conversation after opening dialogue | Closed | 2026-12-03 |
 | [#2](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/2) Bug&#58; tutorial party selection swaps position axes and places characters off the floor | Closed | 2026-12-03 |

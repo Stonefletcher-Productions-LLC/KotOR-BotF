@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "repository": "Stonefletcher-Productions-LLC/KotOR-BotF",
-  "generatedAt": "2026-12-03T22:37:10.011Z",
+  "generatedAt": "2026-12-03T22:59:48.730Z",
   "source": "GitHub Actions snapshot",
   "baselineAccepted": false,
   "acceptedRevision": null,
@@ -436,14 +436,14 @@
     {
       "number": 5,
       "title": "Bug: guests fail to bind template-less creatures, equipment and doors from retail saves",
-      "state": "open",
+      "state": "closed",
       "url": "https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/5",
       "labels": [
         "bug",
         "status:validation-needed"
       ],
-      "updatedAt": "2026-12-03T01:13:50Z",
-      "closedAt": null,
+      "updatedAt": "2026-12-03T22:58:56Z",
+      "closedAt": "2026-12-03T22:58:56Z",
       "checklist": null
     },
     {
@@ -486,24 +486,24 @@
       "url": "https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/8",
       "labels": [
         "enhancement",
-        "status:blocked"
+        "status:in-progress"
       ],
-      "updatedAt": "2026-12-03T22:22:52Z",
+      "updatedAt": "2026-12-03T22:56:05Z",
       "closedAt": null,
       "checklist": null
     },
     {
       "number": 9,
       "title": "Bug: join fingerprint misses Override and same-size module changes",
-      "state": "open",
+      "state": "closed",
       "url": "https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/9",
       "labels": [
         "bug",
         "area:network",
         "status:validation-needed"
       ],
-      "updatedAt": "2026-12-03T20:36:10Z",
-      "closedAt": null,
+      "updatedAt": "2026-12-03T22:59:38Z",
+      "closedAt": "2026-12-03T22:59:38Z",
       "checklist": {
         "done": 0,
         "total": 6
@@ -575,7 +575,7 @@
         "area:compatibility",
         "type:validation"
       ],
-      "updatedAt": "2026-12-03T01:14:27Z",
+      "updatedAt": "2026-12-03T22:45:31Z",
       "closedAt": null,
       "checklist": {
         "done": 0,
@@ -717,14 +717,14 @@
     {
       "number": 25,
       "title": "Bind three players to the protagonist and two real companions",
-      "state": "open",
+      "state": "closed",
       "url": "https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/25",
       "labels": [
         "status:validation-needed",
         "type:validation"
       ],
-      "updatedAt": "2026-12-03T20:26:42Z",
-      "closedAt": null,
+      "updatedAt": "2026-12-03T22:58:58Z",
+      "closedAt": "2026-12-03T22:58:58Z",
       "checklist": null
     },
     {
@@ -785,7 +785,7 @@
         "status:in-progress",
         "type:validation"
       ],
-      "updatedAt": "2026-12-03T22:29:29Z",
+      "updatedAt": "2026-12-03T22:44:37Z",
       "closedAt": null,
       "checklist": {
         "done": 15,
@@ -914,14 +914,14 @@
     {
       "number": 40,
       "title": "Trial migration to active McChaffeeFAF/reone coop/next upstream",
-      "state": "open",
+      "state": "closed",
       "url": "https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/40",
       "labels": [
         "enhancement",
         "status:in-progress"
       ],
-      "updatedAt": "2026-12-03T14:04:14Z",
-      "closedAt": null,
+      "updatedAt": "2026-12-03T22:54:01Z",
+      "closedAt": "2026-12-03T22:54:01Z",
       "checklist": {
         "done": 7,
         "total": 8
@@ -952,11 +952,11 @@
     {
       "number": 42,
       "title": "Integrate subsequent coop/next updates through 63574680c",
-      "state": "open",
+      "state": "closed",
       "url": "https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/42",
       "labels": [],
-      "updatedAt": "2026-12-03T16:48:37Z",
-      "closedAt": null,
+      "updatedAt": "2026-12-03T22:54:03Z",
+      "closedAt": "2026-12-03T22:54:03Z",
       "checklist": {
         "done": 0,
         "total": 4
@@ -1025,13 +1025,13 @@
     {
       "number": 57,
       "title": "Add an in-game companion switcher for Story co-op guests",
-      "state": "open",
+      "state": "closed",
       "url": "https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/57",
       "labels": [
         "status:in-progress"
       ],
-      "updatedAt": "2026-12-03T22:36:58Z",
-      "closedAt": null,
+      "updatedAt": "2026-12-03T22:54:04Z",
+      "closedAt": "2026-12-03T22:54:04Z",
       "checklist": null
     },
     {
