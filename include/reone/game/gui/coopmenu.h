@@ -69,6 +69,12 @@ private:
         Playing
     };
 
+    enum class Panel {
+        Session,
+        Invites,
+        Help
+    };
+
     struct Controls {
         std::shared_ptr<gui::Button> buttons[5]; // top to bottom
         std::shared_ptr<gui::Button> BTN_BACK;
@@ -80,6 +86,9 @@ private:
     bool _open {false};
     Controls _controls;
     View _view {View::Idle};
+    Panel _panel {Panel::Session};
+    Panel _helpBack {Panel::Session};
+    size_t _helpTopic {0};
     std::string _message; // the last failure, shown on the idle page
     std::string _shownText;
     std::string _shownLayout;
@@ -87,6 +96,7 @@ private:
     std::function<void()> _loadGame;
     std::function<void()> _onClosed;
     bool _endRequested {false};
+    bool _copyInternetInvitePending {false};
 
     // The code box (savename popup)
     std::shared_ptr<gui::IGUI> _entryGUI;
@@ -102,6 +112,8 @@ private:
 
     View currentView();
     void refresh();
+    void openHelp();
+    void closePanel();
     void layout(const std::string &key, std::vector<std::pair<std::string, std::function<void()>>> buttons,
                 const std::string &back);
     void showText(const std::string &text);
@@ -115,6 +127,7 @@ private:
     void connect();
     void refreshEntry();
     void copyCode();
+    void copyPeerInvite(bool tailscale);
     void leave();
 };
 

@@ -1,6 +1,9 @@
 # Campaign co-op play
 
-Bonds of the Force supports a player-hosted KotOR 1 campaign with up to three people: the host plays the protagonist, and one or two guests control actual recruited companions. Before recruitment or during a story-controlled scene, a guest may spectate until a companion is available again. Free Mode and leaderless dedicated hosting are retired. The planned two-player/four-character layout is not implemented.
+Bonds of the Force supports two player-hosted KotOR 1 campaign modes.
+
+- **Host Co-op** supports two players and up to four characters. The host plays the protagonist and the guest creates a character. When two recruited companions are active, each player gets one companion and can press **Tab** to switch within their pair. Items and credits are shared within each pair.
+- **Host Three-Player** supports the protagonist and up to two guests playing recruited companions. Before recruitment or during a story-controlled scene, a guest may spectate until a companion is available again.
 
 Each player supplies their own installed game and mods. Use the exact same engine package and matching KotOR 1 resource files on every computer. The engine checks these before connecting; it does not transfer game assets.
 
@@ -25,15 +28,21 @@ hud=k1
 
 The launcher preserves `k2merge=0` when it saves settings. It may still detect or retain `k2game`; with the merge disabled that path does not enable KotOR II gameplay. Merely selecting the KotOR 1 HUD does not disable the merge. `Host.cmd` and `Join.cmd` use the same configuration. The KotOR II HUD remains an optional presentation choice when its resources are installed, but is outside this K1-only playtest setup.
 
-## Host and join on a LAN
+## Host and join by invite
 
-1. Start the package launcher or `Host.cmd` on the host. Choose **Host a co-op game** (or **Host campaign** in the game's co-op menu).
+1. Start the game and choose **Host Co-op** or **Host Three-Player** from **Co-op** on the main menu. **Host a co-op game** in the launcher and `Host.cmd` start with Story Mode by default.
 2. Wait for the installed-file check to finish. A cold check of the large mod setup can take several minutes; a later unchanged scan can reuse its cache. Then start a new campaign or load the copied checkpoint.
-3. Share the host computer's LAN IPv4 address and UDP port, normally `27015`. In the guest launcher or `Join.cmd`, enter an address such as `192.168.1.238:27015`. The guest checks its own files before connecting.
+3. Open **Co-op** on the host and choose **Invite players ? Copy direct invite**. The guest chooses **Join by invite** and pastes it. The launcher or `Join.cmd` also accepts the invite. The guest checks its own files before connecting.
 4. Allow `engine.exe` through Windows Firewall for the network being used. Accept each guest's request on the host; ordinary interactive hosting asks for approval by default.
-5. Guests take available companions. For an immediate three-player test, use a save with two recruited companions in the active party. During normal area transitions, respond to the ready prompt on each computer.
+5. For an immediate test with companions, use a save with two recruits in the active party. In two-player co-op, the guest can choose a companion in the Taris hideout or aboard the Ebon Hawk. During normal area transitions, respond to the ready prompt on each computer.
 
 Keep the host running throughout the session. If a guest cannot connect, check that the host has finished preparing, the address/port is correct, the exact executable path is allowed through the firewall, and both engine and content checks agree. Do not disable the firewall as a troubleshooting shortcut.
+
+A direct invite contains the host's IP address and UDP port. It prefers an internet-routable address when the host has one. A local address works on the same network. If your friend cannot reach the direct address, connect both computers in Tailscale and use **Tailscale invite** on the host. The guest pastes it in the same join box. This does not require router changes. Share invites only with the people you want to play with.
+
+To try automatic router setup, start or load the campaign and open **Options ? Co-op ? Invite players ? Internet invite**. The game asks a compatible UPnP IGD v2 router for a temporary UDP mapping and copies the internet invite when the router confirms it. BoTF renews the lease while the host plays and removes its mapping when hosting stops. If the router cannot supply a mapping or has no public IPv4 address, use the Tailscale invite. Windows may still ask you to allow the game through its local firewall.
+
+Open **Connection help** in the Co-op menu for the in-game steps on inviting, router setup, Tailscale and connection errors.
 
 Join codes work only when a join-code service is configured with `coop-server`; the package does not supply a public service by default. Direct internet play additionally needs a reachable UDP port. See [the join-code service](../tools/coopserver/README.md) and [internet play validation](https://github.com/stonefletcher/KotOR-BotF/issues/38).
 
@@ -44,9 +53,9 @@ Options go on the command line (`engine --game GAME_DIR --host`) or in `reone.cf
 | Option | Default | Meaning |
 |---|---|---|
 | `host` | 0 (off) | Host a session on this UDP port. With no number, 27015. |
-| `join` | empty | Join a session by join code (needs `coop-server`) or by `ip:port`. Cannot be combined with `host`. |
+| `join` | empty | Join by BoTF invite, numeric address and port, or a short code from a configured service. Cannot be combined with `host`. |
 | `coop-server` | empty | The join-code service, `host[:port]`. Default port 27200. |
-| `coop-mode` | `story` | Campaign co-op; `free` is unsupported. |
+| `coop-mode` | `story` when hosting | Use `story` for up to three players or `paired` for two players with two characters each. Guests follow the host's mode by default. |
 | `coop-name` | empty | Your player name. |
 | `coop-slot` | empty | Guest: the companion tag to ask for. Empty means any. |
 | `coop-password` | empty | Host: guests must send this password. Guest: the password to send. Empty means none. |

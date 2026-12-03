@@ -128,6 +128,10 @@ class SaveWorkingState;
 
 }
 
+namespace net {
+class PortMapping;
+}
+
 namespace game {
 
 /** What a talk-table token with no value reads as. */
@@ -437,6 +441,9 @@ public:
     void shutdownCoopPreparation();
     /** Leave co-op: the session closes (a client's world goes back to the main menu). */
     void endCoopSession();
+    void requestInternetInvite();
+    std::string internetInvite() const;
+    std::string internetInviteStatus() const;
     /**
      * The tester's recorder (--coop-record): once a second, one JSON line
      * with the screen, module, party and co-op state, for bug reports.
@@ -3017,6 +3024,8 @@ private:
 
     // Co-op (coopgame.cpp)
     std::shared_ptr<CoopSession> _coop;
+    std::shared_ptr<net::PortMapping> _coopPortMapping;
+    uint16_t _coopHostPort {0};
     std::shared_ptr<CoopLaunch> _coopDefaults; // shared: CoopLaunch is incomplete here
     std::shared_ptr<CoopPreparation> _coopPreparation;
     std::shared_ptr<CoopLaunch> _coopPendingLaunch;

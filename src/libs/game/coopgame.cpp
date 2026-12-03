@@ -35,6 +35,7 @@
 #include "reone/net/bytes.h"
 #include "reone/net/fingerprint.h"
 #include "reone/net/joincode.h"
+#include "reone/net/portmapping.h"
 #include "reone/scene/graph.h"
 #include "reone/scene/graphs.h"
 #include "reone/system/logutil.h"
@@ -59,6 +60,10 @@ std::shared_ptr<Creature> Game::viewedPartyMember(int index) const {
 }
 
 void Game::setCoopSession(std::shared_ptr<CoopSession> session) {
+    if (_coopPortMapping) {
+        _coopPortMapping->stop();
+    }
+    _coopHostPort = 0;
     _coop = std::move(session);
     if (_coop && _coop->isHost()) {
         // Hosting can start after a save/module has already loaded.
@@ -196,12 +201,18 @@ bool Game::startCoopJoin(const std::string &codeOrAddress, std::string &error) {
     launch.role = CoopRole::Client;
     launch.port = 0;
     launch.mode.clear(); // a joiner from the Co-op screen plays the host's mode
-    if (net::looksLikeAddress(codeOrAddress)) {
+    auto inviteAddress = net::peerInviteAddress(codeOrAddress);
+    if (!inviteAddress.empty()) {
+        launch.address = std::move(inviteAddress);
+    } else if (net::hasPeerInvitePrefix(codeOrAddress)) {
+        error = "The invite is invalid. Ask the host to copy it again.";
+        return false;
+    } else if (net::looksLikeAddress(codeOrAddress)) {
         launch.address = codeOrAddress;
     } else {
         launch.code = net::normalizeJoinCode(codeOrAddress);
         if (launch.code.empty()) {
-            error = "That is not a join code. Codes have 8 letters and digits, like K7QM-4TXR.";
+            error = "Paste a BoTF invite, enter an address, or enter a join code such as K7QM-4TXR.";
             return false;
         }
         if (launch.service.empty()) {
@@ -362,6 +373,10 @@ void Game::endCoopSession() {
         return;
     }
     bool client = _coop->isClient();
+    if (_coopPortMapping) {
+        _coopPortMapping->stop();
+    }
+    _coopHostPort = 0;
     _coop->removePairedGuests();
     _coop.reset();
     info("Co-op: session closed");
@@ -369,6 +384,24 @@ void Game::endCoopSession() {
         // The world was the host's: nothing of it is ours to keep playing.
         openMainMenu();
     }
+}
+
+void Game::requestInternetInvite() {
+    if (!_coop || !_coop->isHost() || !_coopHostPort) {
+        return;
+    }
+    if (!_coopPortMapping) {
+        _coopPortMapping = std::make_shared<net::PortMapping>();
+    }
+    _coopPortMapping->start(_coopHostPort);
+}
+
+std::string Game::internetInvite() const {
+    return _coopPortMapping ? _coopPortMapping->invite() : std::string();
+}
+
+std::string Game::internetInviteStatus() const {
+    return _coopPortMapping ? _coopPortMapping->status() : std::string();
 }
 
 void Game::tickCoopClient(float dt) {
@@ -493,6 +526,22 @@ void Game::initCoopConsole() {
         code["code"] = online.code.empty() ? std::string() : net::displayJoinCode(online.code);
         code["error"] = online.error;
         _console.printLine(compact(code));
+    });
+    _console.registerCommand("coopinternetinvite", "co-op host: request or inspect a temporary router mapping: coopinternetinvite <start|status>", [this](const ConsoleArgs &args) {
+        if (!_coop || !_coop->isHost() || !_coopHostPort) {
+            throw std::runtime_error("Internet invites require a direct co-op host");
+        }
+        const auto action = args[1];
+        if (!action || (*action != "start" && *action != "status")) {
+            throw std::runtime_error("Usage: coopinternetinvite <start|status>");
+        }
+        if (*action == "start") {
+            requestInternetInvite();
+        }
+        boost::json::object result;
+        result["status"] = internetInviteStatus();
+        result["invite"] = internetInvite();
+        _console.printLine(compact(result));
     });
     _console.registerCommand("coopreissue", "co-op host: a new join code (the old one stops working)", [this](const ConsoleArgs &) {
         if (!_coop || !_coop->isHost()) {
@@ -1290,6 +1339,9 @@ std::shared_ptr<CoopSession> startCoopSession(Game &game, const CoopLaunch &laun
         session->setReconnect(open);
     }
     game.setCoopSession(session);
+    if (launch.role == CoopRole::Host && launch.service.empty()) {
+        game._coopHostPort = launch.port;
+    }
     return session;
 }
 

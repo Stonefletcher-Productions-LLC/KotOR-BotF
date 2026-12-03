@@ -175,12 +175,15 @@ mkdir -p "$root/bin"
 printf '#!/bin/sh\nprintf "%%s\\n" "$@" >"$PWD/args.txt"\n' >"$root/bin/engine"
 chmod +x "$root/bin/engine"
 HOME="$h" "$root/host.sh" >/dev/null 2>&1
-check "host: --host first" "--host" "$(sed -n 1p "$root/args.txt")"
-check "host: records the session" "--coop-record" "$(sed -n 2p "$root/args.txt")"
+check "host: story mode" "story" "$(sed -n 2p "$root/args.txt")"
+check "host: --host" "--host" "$(sed -n 3p "$root/args.txt")"
+check "host: records the session" "--coop-record" "$(sed -n 4p "$root/args.txt")"
 HOME="$h" "$root/join.sh" "k7qm-4txr!" >/dev/null 2>&1
-check "join: code cleaned and passed" "k7qm-4txr" "$(sed -n 2p "$root/args.txt")"
+check "join: code cleaned and passed" "k7qm-4txr" "$(sed -n 4p "$root/args.txt")"
+HOME="$h" "$root/join.sh" "BOTF-[2001:DB8::12]:27015" >/dev/null 2>&1
+check "join: bracketed IPv6 invite preserved" "BOTF-[2001:DB8::12]:27015" "$(sed -n 4p "$root/args.txt")"
 HOME="$h" "$root/play.sh" solo >/dev/null 2>&1
-check "solo: no --host or --join" "--coop-record" "$(sed -n 1p "$root/args.txt")"
+check "solo: no --host or --join" "--coop-record" "$(sed -n 3p "$root/args.txt")"
 
 # 10. On a Steam Deck setup leaves the window settings to the engine's Deck defaults.
 h="$work/h10"
