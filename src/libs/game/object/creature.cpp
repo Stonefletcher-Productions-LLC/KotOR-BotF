@@ -10176,11 +10176,13 @@ glm::vec3 Creature::computeSteeringForce(const Uniwalk &uni, const glm::vec3 &ne
         // again. Otherwise desiredForce kicks in again next frame.
         if (_stuckTimer.elapsed()) {
             _stuckTimer.reset(1.0f);
+            // The movement stream, not the gameplay one: how often a walker
+            // gets stuck must not shift later combat or loot rolls.
             _stuckForce =
                 glm::normalize(glm::vec3 {
-                    randomFloat(-1.0f, 1.0f),
-                    randomFloat(-1.0f, 1.0f),
-                    randomFloat(-1.0f, 1.0f),
+                    movementRandomFloat(-1.0f, 1.0f),
+                    movementRandomFloat(-1.0f, 1.0f),
+                    movementRandomFloat(-1.0f, 1.0f),
                 });
         } else {
             _stuckTimer.update(dt);

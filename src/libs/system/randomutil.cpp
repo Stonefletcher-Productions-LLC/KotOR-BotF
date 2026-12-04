@@ -103,6 +103,15 @@ static RandomGenerator &cosmeticGenerator() {
     return generator;
 }
 
+// Derived from the gameplay seed, so one seed fixes both, yet distinct from it,
+// so the two streams never run in lockstep.
+static constexpr uint64_t kMovementSeedSalt = 0x30be5eedf00dull;
+
+static RandomGenerator &movementGenerator() {
+    static RandomGenerator generator(static_cast<uint64_t>(time(nullptr)) ^ kMovementSeedSalt);
+    return generator;
+}
+
 static int g_forbiddenDepth = 0;
 static uint64_t g_violations = 0;
 
@@ -120,8 +129,13 @@ RandomGenerator &cosmeticRandom() {
     return cosmeticGenerator();
 }
 
+RandomGenerator &movementRandom() {
+    return movementGenerator();
+}
+
 void setRandomSeed(uint32_t seed) {
     gameplayGenerator().seed(seed);
+    movementGenerator().seed(static_cast<uint64_t>(seed) ^ kMovementSeedSalt);
     // A reseed starts a new run; violations counted before it belong to the old one
     // (the state dump carries the count, so it must not depend on what ran earlier).
     g_violations = 0;
@@ -139,6 +153,10 @@ int randomInt(int min, int max) {
 float randomFloat(float min, float max) {
     checkGameplayDraw();
     return gameplayGenerator().uniformFloat(min, max);
+}
+
+float movementRandomFloat(float min, float max) {
+    return movementGenerator().uniformFloat(min, max);
 }
 
 int cosmeticRandomInt(int min, int max) {
