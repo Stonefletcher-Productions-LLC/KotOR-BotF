@@ -11,7 +11,7 @@ runs:
           apt-get update
           apt install --no-install-recommends -y \
             cmake ninja-build build-essential g++ ccache python3 git ca-certificates pkg-config libssl-dev libprotobuf-dev protobuf-compiler \
-            libboost-dev libboost-program-options-dev libboost-json-dev libboost-exception-dev libboost-stacktrace-dev \
+            libboost-dev libboost-program-options-dev libboost-json-dev libboost-exception-dev libboost-regex-dev libboost-stacktrace-dev \
             libsdl3-dev libgl-dev libopenal-dev libmad0-dev libwxgtk3.2-dev libgmock-dev \
             libavcodec-dev libavformat-dev libavutil-dev libswresample-dev libswscale-dev
 
