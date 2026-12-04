@@ -1194,6 +1194,7 @@ TEST(Action, a_companion_uses_a_medpac_from_the_shared_party_inventory) {
         .WillByDefault(Return(deflectionBaseItemsTable()));
     StubConsole console;
     Game game(resource::GameID::KotOR, "", engine.options(), engine.services(), console);
+    game.initLocalServices();
     auto area = game.newArea();
     TestGameModule::setActiveModuleArea(game, area);
     auto spell = stubHealingSpell(engine, SpellType::LightSaberThrow);
@@ -1224,6 +1225,7 @@ TEST(Action, a_companion_uses_a_medpac_from_the_shared_party_inventory) {
         action->execute(action, *carth, 1.0f);
         game.combat().update(2.0f);
     }
+    ASSERT_EQ(0, medpac->stackSize());
     // Item consumption retires the medpac through the module's event queue.
     game.module()->dispatchDueSavedEvents();
     EXPECT_TRUE(player->items().empty());
