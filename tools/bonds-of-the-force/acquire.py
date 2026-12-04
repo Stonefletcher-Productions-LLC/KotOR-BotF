@@ -364,8 +364,13 @@ def _extract_tar(file, folder):
         raise ValueError(f"{file.name} contains unsupported entries")
     members = extract_command([tar, "-tf", str(file)])
     members.check_returncode()
+    # Windows folders ignore case, so names differing only by case would overwrite each other.
+    seen = set()
     for member in members.stdout.splitlines():
-        _safe_member(member)
+        key = str(_safe_member(member)).casefold()
+        if key in seen:
+            raise ValueError(f"Duplicate member in {file.name}: {member}")
+        seen.add(key)
     result = extract_command([tar, "-xf", str(file), "-C", str(folder)])
     if result.returncode:
         raise ValueError(f"Could not extract {file.name}: {result.stderr.strip()}")

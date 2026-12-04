@@ -29,6 +29,49 @@ HERE = Path(sys.executable if getattr(sys, "frozen", False) else __file__).resol
 DEFAULT_HOME = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "Bonds of the Force"
 
 
+BACKUP_NAME = re.compile(r"backup-\.b-[a-z0-9_]{8}")
+RUNTIME_NAME = re.compile(r"runtime(?:-[a-z0-9_]{8})?")
+RUNTIME_MARKER = ".botf-runtime"
+
+
+def read_steam_text(path):
+    """Steam usually writes UTF-8, but older files can use the system code page."""
+    data = path.read_bytes()
+    try:
+        return data.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return data.decode("mbcs" if os.name == "nt" else "latin-1", errors="replace")
+
+
+def steam_libraries(steam):
+    libraries = [steam]
+    config = steam / "steamapps" / "libraryfolders.vdf"
+    try:
+        text = read_steam_text(config) if config.is_file() else ""
+    except (OSError, ValueError):
+        text = ""
+    libraries.extend(Path(path.replace("\\\\", "\\")) for path in re.findall(r'"path"\s+"([^"]+)"', text))
+    return libraries
+
+
+def find_game(libraries):
+    for library in libraries:
+        try:
+            apps = library / "steamapps"
+            manifest = apps / "appmanifest_32370.acf"
+            name = "swkotor"
+            if manifest.is_file():
+                match = re.search(r'"installdir"\s+"([^"\\/:]+)"', read_steam_text(manifest))
+                if match and match[1] not in (".", ".."):
+                    name = match[1]
+            game = apps / "common" / name
+            if (game / "swkotor.exe").is_file():
+                return str(game)
+        except (OSError, ValueError):
+            continue
+    return ""
+
+
 def steam_game():
     steam = Path(os.environ.get("ProgramFiles(x86)", "C:/Program Files (x86)")) / "Steam"
     try:
@@ -37,25 +80,7 @@ def steam_game():
             steam = Path(winreg.QueryValueEx(key, "SteamPath")[0])
     except (ImportError, OSError):
         pass
-    libraries = [steam]
-    config = steam / "steamapps" / "libraryfolders.vdf"
-    if config.is_file():
-        libraries.extend(
-            Path(path.replace("\\\\", "\\"))
-            for path in re.findall(r'"path"\s+"([^"]+)"', config.read_text(encoding="utf-8"))
-        )
-    for library in libraries:
-        apps = library / "steamapps"
-        manifest = apps / "appmanifest_32370.acf"
-        name = "swkotor"
-        if manifest.is_file():
-            match = re.search(r'"installdir"\s+"([^"\\/:]+)"', manifest.read_text(encoding="utf-8"))
-            if match and match[1] not in (".", ".."):
-                name = match[1]
-        game = apps / "common" / name
-        if (game / "swkotor.exe").is_file():
-            return str(game)
-    return ""
+    return find_game(steam_libraries(steam))
 
 
 def stage_game(source, destination):
@@ -209,6 +234,183 @@ def runtime_from_marker(installed):
         if engine != installed and engine.is_relative_to(installed) and engine.is_dir():
             return engine
     return None
+
+
+def _plain_directory(path):
+    """A real directory, not a symbolic link or junction."""
+    try:
+        info = path.lstat()
+    except OSError:
+        return False
+    return stat.S_ISDIR(info.st_mode) and not getattr(info, "st_file_attributes", 0) & 0x400
+
+
+def _remove_tree(path):
+    if not path.is_absolute():
+        raise ValueError(f"Refusing to remove a relative path: {path}")
+    def retry_writable(function, name, _info):
+        os.chmod(name, stat.S_IWRITE)
+        function(name)
+    target = path
+    if os.name == "nt" and path.drive and not path.drive.startswith("\\"):
+        target = "\\\\?\\" + str(path)
+    # rmtree removes a junction itself without deleting the files it points to.
+    shutil.rmtree(target, onerror=retry_writable)
+
+
+def saves_carried_forward(folder, engine):
+    """Whether every save under folder also exists in the current engine's saves.
+
+    Saves live beside engine.exe. Repairs and engine updates copy them into the
+    new runtime, so a folder whose saves are all present there holds none the
+    player would lose. Unreadable folders count as holding saves."""
+    if engine is None or engine.is_relative_to(folder):
+        return False
+    current = engine / "saves"
+    def fail(error):
+        raise error
+    try:
+        for root, _, files in os.walk(folder, onerror=fail):
+            parts = Path(root).relative_to(folder).parts
+            outer = next((index for index, part in enumerate(parts) if part.casefold() == "saves"), None)
+            if outer is None:
+                continue
+            relative = Path(*parts[outer + 1:])
+            if any(not (current / relative / name).is_file() for name in files):
+                return False
+    except OSError:
+        return False
+    return True
+
+
+def setup_verified(installed):
+    """The current setup's engine when it passed verification and is ready to launch."""
+    try:
+        if (installed / "verification-failed.txt").exists():
+            return None
+        return ready_engine(installed, setup_game(installed))
+    except (OSError, ValueError):
+        return None
+
+
+def installer_backups(home):
+    """Previous setups that a repair moved aside, identified by name and installer markers."""
+    try:
+        entries = sorted(home.iterdir())
+    except OSError:
+        return []
+    return [path for path in entries
+            if BACKUP_NAME.fullmatch(path.name) and _plain_directory(path)
+            and ((path / "verified-engine.txt").is_file() or (path / replay.STAGED_COPY_MARKER).is_file())]
+
+
+def remove_backups(home, *, keep=None):
+    """Delete previous-setup backups, only while the current setup is verified.
+
+    Returns the removed paths and (path, reason) pairs for backups left in place."""
+    installed = home / "installed"
+    engine = setup_verified(installed)
+    if engine is None:
+        raise RuntimeError("Verify or repair the setup before removing backups.")
+    game = setup_game(installed)
+    removed, kept = [], []
+    for backup in installer_backups(home):
+        if backup == keep:
+            continue
+        if backup == installed or game.is_relative_to(backup) or engine.is_relative_to(backup):
+            kept.append((backup, "the current setup uses it"))
+        elif not saves_carried_forward(backup, engine):
+            kept.append((backup, "it holds saves that are not in the current setup"))
+        else:
+            try:
+                _remove_tree(backup)
+            except OSError as error:
+                kept.append((backup, f"it could not be removed ({error})"))
+            else:
+                removed.append(backup)
+    return removed, kept
+
+
+def backup_summary(removed, kept):
+    lines = []
+    if removed:
+        lines.append(f"Removed {len(removed)} previous setup backup{'s' if len(removed) > 1 else ''}.")
+    lines.extend(f"Kept {path} because {reason}." for path, reason in kept)
+    return "\n".join(lines)
+
+
+class RepairResult(str):
+    """A completion message that names the backup a repair kept."""
+
+    def __new__(cls, text, backup):
+        result = super().__new__(cls, text)
+        result.backup = backup
+        return result
+
+
+def finish_repair(home, backup, message):
+    """Keep only the backup this repair made. The repair has already passed verification."""
+    try:
+        removed, kept = remove_backups(home, keep=backup)
+        notes = backup_summary(removed, kept)
+    except Exception as error:
+        notes = f"Older backups were left in place: {error}"
+    return RepairResult(f"{message}\n{notes}" if notes else message, backup)
+
+
+def _runtime_marked(path):
+    try:
+        return (path / RUNTIME_MARKER).is_file() or any(
+            (child / ".botf-engine-sha256").is_file() for child in path.iterdir() if child.is_dir())
+    except OSError:
+        return False
+
+
+def prune_runtimes(installed, keep, engine, game):
+    """Remove engine runtimes other than the kept ones that carry installer markers."""
+    removed = []
+    for path in sorted(installed.iterdir()):
+        if (path.name in keep or not RUNTIME_NAME.fullmatch(path.name) or not _plain_directory(path)
+                or engine.is_relative_to(path) or game.is_relative_to(path) or not _runtime_marked(path)
+                or not saves_carried_forward(path, engine)):
+            continue
+        try:
+            _remove_tree(path)
+        except OSError:
+            continue
+        removed.append(path)
+    return removed
+
+
+def update_runtime(installed, game):
+    """Extract the bundled engine beside the current runtime and switch to it."""
+    previous = runtime_from_marker(installed)
+    extract_root = Path(tempfile.mkdtemp(prefix="runtime-", dir=installed))
+    replacement = extract_root.with_suffix(".txt")
+    try:
+        # Mark the folder first so a later update can prune it if this one is interrupted.
+        (extract_root / RUNTIME_MARKER).write_text("Bonds of the Force engine runtime\n", encoding="ascii")
+        engine = extract_engine(extract_root, game)
+        preserve_runtime_data(previous, engine)
+        replacement.write_text(str(engine.relative_to(installed)), encoding="utf-8")
+        replacement.replace(installed / "verified-engine.txt")
+    except BaseException:
+        replacement.unlink(missing_ok=True)
+        current = runtime_from_marker(installed)
+        if current is None or not current.is_relative_to(extract_root):
+            try:
+                _remove_tree(extract_root)
+            except OSError:
+                pass
+        raise
+    keep = {extract_root.name}
+    if previous is not None:
+        keep.add(previous.relative_to(installed).parts[0])
+    try:
+        prune_runtimes(installed, keep, engine, game)
+    except OSError:
+        pass
+    return engine
 
 
 def worker_verify(game):
@@ -396,6 +598,7 @@ class Installer:
         setup.grid(sticky="ew", pady=(6, 0))
         self.install_button = self.button(setup, "Install and verify", self.install)
         self.button(setup, "Verify existing setup", self.verify_existing)
+        self.button(setup, "Remove setup backups", self.remove_backup)
         self.advanced.grid_remove()
         self.primary.focus_set()
 
@@ -594,6 +797,11 @@ class Installer:
                     messagebox.showerror(TITLE, result)
             elif result:
                 self.status.set(result)
+            if kind == "done" and getattr(result, "backup", None) and messagebox.askyesno(
+                TITLE, f"{result}\n\nRemove the previous setup backup now to free disk space? "
+                       "Your saves were copied into the new setup, and any backup holding other saves is kept."
+            ):
+                self.remove_backup(confirmed=True)
             if show_downloads and self.missing:
                 self.toggle_advanced(show=True)
                 self.files.selection_set(0)
@@ -714,13 +922,7 @@ class Installer:
             acquire.check_cancelled()
             if not runtime_matches(engine):
                 if installed.is_dir():
-                    extract_root = Path(tempfile.mkdtemp(prefix="runtime-", dir=installed))
-                    engine = extract_engine(extract_root, game)
-                    preserve_runtime_data(runtime_from_marker(installed), engine)
-                    marker = installed / "verified-engine.txt"
-                    replacement = extract_root.with_suffix(".txt")
-                    replacement.write_text(str(engine.relative_to(installed)), encoding="utf-8")
-                    replacement.replace(marker)
+                    engine = update_runtime(installed, game)
                 else:
                     stage = Path(tempfile.mkdtemp(prefix="install-work-", dir=home))
                     engine = extract_engine(stage / "runtime", game)
@@ -732,6 +934,22 @@ class Installer:
             (installed / "verification-failed.txt").unlink(missing_ok=True)
             return "Existing setup passed verification. Co-op is ready to launch."
         self.start(work, verification_home=home, launch_after=launch_after, verifies_game=True)
+
+    def remove_backup(self, *, confirmed=False):
+        home, _ = self.paths()
+        if self.failed_verification == home:
+            messagebox.showinfo(TITLE, "Verify or repair the setup before removing backups.")
+            return
+        if not confirmed and not messagebox.askyesno(
+            TITLE, "Remove the previous setups that repairs saved? The current setup and its saves are kept, "
+                   "and any backup holding saves the current setup lacks is kept."
+        ):
+            return
+        def work(progress):
+            progress("Removing previous setup backups")
+            removed, kept = remove_backups(home)
+            return backup_summary(removed, kept) or "No setup backups to remove."
+        self.start(work, verification_home=home)
 
     def install(self, *, launch_after=False):
         home, folder = self.paths()
@@ -787,7 +1005,8 @@ class Installer:
                     backup = replace_setup(staged_game, destination, backup_path)
                     stage.rmdir()
                     (installed / "verification-failed.txt").unlink(missing_ok=True)
-                    return f"Repair passed verification. Previous game files saved in {backup}."
+                    progress("Removing older setup backups")
+                    return finish_repair(home, backup, f"Repair passed verification. Previous game files saved in {backup}.")
                 # Write the final path before publishing the staged installation.
                 engine = extract_engine(stage / "runtime", destination)
                 preserve_runtime_data(runtime_from_marker(installed), engine)
@@ -796,7 +1015,8 @@ class Installer:
                 acquire.check_cancelled()
                 backup = replace_setup(stage, installed, backup_path if repairing else None)
                 if backup:
-                    return f"Repair passed verification. Previous setup saved in {backup}."
+                    progress("Removing older setup backups")
+                    return finish_repair(home, backup, f"Repair passed verification. Previous setup saved in {backup}.")
                 return "Installation passed verification. Co-op is ready to launch."
             except Exception as error:
                 cleanup = ""
