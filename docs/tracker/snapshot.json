@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "repository": "Stonefletcher-Productions-LLC/KotOR-BotF",
-  "generatedAt": "2026-12-04T03:23:12.229Z",
+  "generatedAt": "2026-12-04T03:39:46.481Z",
   "source": "GitHub Actions snapshot",
   "baselineAccepted": false,
   "acceptedRevision": null,
@@ -1106,7 +1106,7 @@
         "bug",
         "status:validation-needed"
       ],
-      "updatedAt": "2026-12-04T03:20:21Z",
+      "updatedAt": "2026-12-04T03:27:12Z",
       "closedAt": null,
       "checklist": {
         "done": 0,
@@ -1131,11 +1131,11 @@
     {
       "number": 75,
       "title": "Reuse a tested Windows Release build for installer qualification",
-      "state": "open",
+      "state": "closed",
       "url": "https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/75",
       "labels": [],
-      "updatedAt": "2026-12-04T01:01:30Z",
-      "closedAt": null,
+      "updatedAt": "2026-12-04T03:39:36Z",
+      "closedAt": "2026-12-04T03:39:36Z",
       "checklist": null
     },
     {
