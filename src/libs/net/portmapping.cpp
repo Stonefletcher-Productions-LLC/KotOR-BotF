@@ -2,6 +2,7 @@
 
 #include "reone/net/portmapping.h"
 
+#include <algorithm>
 #include <charconv>
 #include <cstring>
 #include <exception>
@@ -31,45 +32,66 @@ PortMapping::~PortMapping() {
         _closing = true;
         ++_request;
     }
-    _changed.notify_one();
+    _changed.notify_all();
     if (_worker.joinable()) {
         _worker.join();
     }
+    if (_pinholeWorker.joinable()) {
+        _pinholeWorker.join();
+    }
 }
 
-void PortMapping::start(uint16_t port) {
+void PortMapping::start(uint16_t port, const std::string &ipv6) {
+    std::optional<Ipv6Address> address;
+    in6_addr parsed {};
+    if (!ipv6.empty() && inet_pton(AF_INET6, ipv6.c_str(), &parsed) == 1) {
+        address.emplace();
+        std::memcpy(address->data(), &parsed, 16);
+    }
     std::lock_guard lock(_mutex);
     if (!port) {
         _status = "Start a direct co-op host before requesting an internet invite.";
         return;
     }
-    if (_port == port) {
+    if (_port == port && _ipv6 == address) {
         return;
     }
     try {
         if (!_worker.joinable()) {
             _worker = std::thread(&PortMapping::run, this);
         }
+        if (address && !_pinholeWorker.joinable()) {
+            _pinholeWorker = std::thread(&PortMapping::runPinhole, this);
+        }
     } catch (const std::system_error &) {
         _status = "Could not start router discovery. Try a Tailscale invite.";
         return;
     }
     _port = port;
+    _pinholePort = address ? port : 0;
+    _ipv6 = address;
     ++_request;
     _invite.clear();
     _status = "Asking the router for a temporary UDP port...";
-    _changed.notify_one();
+    _changed.notify_all();
 }
 
 void PortMapping::stop() {
     {
         std::lock_guard lock(_mutex);
         _port = 0;
+        _pinholePort = 0;
+        _ipv6.reset();
         ++_request;
         _invite.clear();
         _status.clear();
     }
-    _changed.notify_one();
+    _changed.notify_all();
+}
+
+bool PortMapping::ipv6Pinhole() const {
+    std::lock_guard lock(_mutex);
+    return _pinholeRequest == _request && std::chrono::steady_clock::now() < _pinholeExpires;
 }
 
 bool PortMapping::discovering() const {
@@ -98,6 +120,7 @@ constexpr unsigned int kMinLeaseSeconds = 20;
 constexpr char kNoPublicIpv4[] = "The router has no public IPv4 address. Try a Tailscale invite.";
 constexpr char kUnconfirmed[] = "The router did not confirm the temporary mapping. Try a Tailscale invite.";
 constexpr char kChanged[] = "The router mapping changed or expired. Try a Tailscale invite.";
+constexpr char kRestarted[] = "The router restarted and gave the game a new port. Share the new internet invite.";
 
 // Host byte order.
 bool isPublicIPv4(uint32_t ip) {
@@ -228,14 +251,26 @@ void PortMapping::finish(uint64_t request, const std::string &statusText) {
     }
 }
 
-bool PortMapping::publish(uint64_t request, const std::string &invite, const char *method, Clock::time_point expires) {
+bool PortMapping::publish(uint64_t request, const std::string &invite, const char *method, Clock::time_point expires,
+                          const char *statusText) {
     std::lock_guard lock(_mutex);
     if (_closing || _request != request) {
         return false;
     }
     _invite = invite;
-    _status = std::string("Internet invite ready. The router opened a temporary UDP port with ") + method + ".";
+    _status = statusText ? std::string(statusText)
+                         : std::string("Internet invite ready. The router opened a temporary UDP port with ") + method + ".";
     _expires = expires;
+    return true;
+}
+
+bool PortMapping::setPinhole(uint64_t request, Clock::time_point expires) {
+    std::lock_guard lock(_mutex);
+    if (_closing || _request != request) {
+        return false;
+    }
+    _pinholeRequest = request;
+    _pinholeExpires = expires;
     return true;
 }
 
@@ -263,6 +298,88 @@ void PortMapping::run() {
             finish(request, "Could not create an internet invite. Try a Tailscale invite.");
         }
     }
+}
+
+void PortMapping::runPinhole() {
+    uint64_t handled = 0;
+    for (;;) {
+        uint16_t port;
+        uint64_t request;
+        Ipv6Address address;
+        {
+            std::unique_lock lock(_mutex);
+            _changed.wait(lock, [&]() { return _closing || (_pinholePort && _ipv6 && _request != handled); });
+            if (_closing) {
+                return;
+            }
+            port = _pinholePort;
+            request = handled = _request;
+            address = *_ipv6;
+        }
+        try {
+            keepPinhole(port, address, request);
+        } catch (const std::exception &) {
+        }
+        setPinhole(request, {});
+    }
+}
+
+void PortMapping::keepLease(RouterPortClient &client, uint64_t request, Clock::time_point requestedAt,
+                            const std::function<bool(RouterPortClient::Outcome, Clock::time_point)> &update) {
+    using Outcome = RouterPortClient::Outcome;
+    for (;;) {
+        const auto renewAt = requestedAt + _routes.leaseSecond * client.lease().lifetime / 2;
+        Outcome outcome;
+        for (;;) {
+            const auto check = _routes.epochCheck.count() > 0 ? Clock::now() + _routes.epochCheck : renewAt;
+            if (!waitUntil(request, (std::min)(renewAt, check))) {
+                return;
+            }
+            requestedAt = Clock::now();
+            if (requestedAt >= renewAt) {
+                outcome = client.renew(kLeaseSeconds);
+                break;
+            }
+            outcome = client.checkEpoch(kLeaseSeconds);
+            // No answer to a probe proves nothing; the renewal will tell.
+            if (outcome != Outcome::Mapped && outcome != Outcome::NoAnswer) {
+                break;
+            }
+        }
+        if (outcome == Outcome::Cancelled || !update(outcome, requestedAt)) {
+            return;
+        }
+    }
+}
+
+void PortMapping::keepPinhole(uint16_t port, const Ipv6Address &address, uint64_t request) {
+    if (!isCurrent(request) || !_routes.gateway6) {
+        return;
+    }
+    auto gateway = _routes.gateway6();
+    if (!gateway || !gateway->ipv6) {
+        return;
+    }
+    RouterPortClient client(*gateway, port, [this, request]() { return !isCurrent(request); }, _routes.waits, address);
+    const auto &lease = client.lease();
+    // The invite names this address and port, so a firewall that would move
+    // either is no help; the client releases what it made on the way out.
+    const auto usable = [&]() {
+        return lease.method == RouterMethod::Pcp && lease.externalAddress6 == address && lease.externalPort == port &&
+               acceptableLifetime(lease.lifetime);
+    };
+    const auto requestedAt = Clock::now();
+    if (client.map(kLeaseSeconds) != RouterPortClient::Outcome::Mapped || !usable() ||
+        !setPinhole(request, requestedAt + _routes.leaseSecond * lease.lifetime)) {
+        return;
+    }
+    keepLease(client, request, requestedAt, [&](RouterPortClient::Outcome outcome, Clock::time_point at) {
+        if ((outcome != RouterPortClient::Outcome::Mapped && outcome != RouterPortClient::Outcome::Rebooted) || !usable()) {
+            setPinhole(request, {});
+            return false;
+        }
+        return setPinhole(request, at + _routes.leaseSecond * lease.lifetime);
+    });
 }
 
 void PortMapping::mapPort(uint16_t port, uint64_t request) {
@@ -308,24 +425,28 @@ PortMapping::Attempt PortMapping::mapWithRouter(uint16_t port, uint64_t request,
         failure = kUnconfirmed;
         return Attempt::Fallback;
     }
-    const auto invite = "BOTF-" + formatIPv4(lease.externalAddress) + ":" + std::to_string(lease.externalPort);
+    const auto inviteFor = [](const RouterLease &current) {
+        return "BOTF-" + formatIPv4(current.externalAddress) + ":" + std::to_string(current.externalPort);
+    };
+    auto invite = inviteFor(lease);
     const char *method = routerMethodName(lease.method);
-    for (;;) {
-        const auto lifetime = _routes.leaseSecond * lease.lifetime;
-        if (!publish(request, invite, method, requestedAt + lifetime) ||
-            !waitUntil(request, requestedAt + lifetime / 2)) {
-            return Attempt::Done;
-        }
-        requestedAt = Clock::now();
-        outcome = client.renew(kLeaseSeconds);
-        if (outcome == RouterPortClient::Outcome::Cancelled) {
-            return Attempt::Done;
-        }
-        if (outcome != RouterPortClient::Outcome::Mapped || !acceptableLifetime(lease.lifetime)) {
-            finish(request, kChanged);
-            return Attempt::Done;
-        }
+    if (!publish(request, invite, method, requestedAt + _routes.leaseSecond * lease.lifetime)) {
+        return Attempt::Done;
     }
+    keepLease(client, request, requestedAt, [&](RouterPortClient::Outcome result, Clock::time_point at) {
+        if ((result != RouterPortClient::Outcome::Mapped && result != RouterPortClient::Outcome::Rebooted) ||
+            !acceptableLifetime(lease.lifetime) || !isPublicIPv4(lease.externalAddress)) {
+            finish(request, kChanged);
+            return false;
+        }
+        // After a restart the router may hand out another port: the old
+        // invite cannot work any more, so show the new one.
+        const auto current = inviteFor(lease);
+        const bool moved = current != invite;
+        invite = current;
+        return publish(request, invite, method, at + _routes.leaseSecond * lease.lifetime, moved ? kRestarted : nullptr);
+    });
+    return Attempt::Done;
 }
 
 #ifdef REONE_HAVE_MINIUPNPC

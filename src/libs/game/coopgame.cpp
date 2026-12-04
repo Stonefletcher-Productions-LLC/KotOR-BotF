@@ -436,7 +436,14 @@ void Game::requestInternetInvite() {
     auto local = net::localPeerInvites(_coopHostPort);
     _coopInternetIpv6 = std::move(local.globalIpv6);
     _coopInternetLan = std::move(local.lan);
-    _coopPortMapping->start(_coopHostPort);
+    // "BOTF-[address]:port": the firewall pinhole is for that address.
+    std::string ipv6Address;
+    const auto open = _coopInternetIpv6.find('[');
+    const auto close = _coopInternetIpv6.find(']');
+    if (open != std::string::npos && close != std::string::npos && close > open) {
+        ipv6Address = _coopInternetIpv6.substr(open + 1, close - open - 1);
+    }
+    _coopPortMapping->start(_coopHostPort, ipv6Address);
 }
 
 std::string Game::internetInvite() const {
@@ -449,6 +456,9 @@ std::string Game::internetInvite() const {
 std::string Game::internetInviteStatus() const {
     if (!_coopPortMapping) return {};
     if (!_coopInternetIpv6.empty() && !internetInvite().empty() && _coopPortMapping->invite().empty()) {
+        if (_coopPortMapping->ipv6Pinhole()) {
+            return "IPv6 invite ready. The router opened its IPv6 firewall for the game.";
+        }
         return "IPv6 invite ready. If your friend cannot connect, try a Tailscale invite.";
     }
     return _coopPortMapping->status();
