@@ -525,7 +525,10 @@ void mountK2DataSources(Resources &set, const std::filesystem::path &k2Path) {
             ResourceSourceBucket::KeyBif);
 
     // Icons are in the GUI pack, effect and world textures in the world pack.
-    for (const char *name : {"texturepacks/swpc_tex_gui.erf", "texturepacks/swpc_tex_tpa.erf"}) {
+    // The GUI pack goes in last, so a texture both hold (a portrait) is read
+    // from it, as in the main set (upstream bcf03378b): of two sources in one
+    // bucket, the one mounted later is searched first.
+    for (const char *name : {"texturepacks/swpc_tex_tpa.erf", "texturepacks/swpc_tex_gui.erf"}) {
         if (auto pack = findFileIgnoreCase(k2Path, name)) {
             auto erf = std::make_unique<ErfResourceContainer>(*pack);
             erf->init();
