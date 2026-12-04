@@ -146,30 +146,54 @@ std::string parsePeerEndpoint(std::string_view text) {
 std::vector<std::string> peerInviteAddresses(std::string_view text) {
     while (!text.empty() && std::isspace(static_cast<unsigned char>(text.front()))) text.remove_prefix(1);
     while (!text.empty() && std::isspace(static_cast<unsigned char>(text.back()))) text.remove_suffix(1);
-    if (text.size() > 96) return {};
+    if (text.size() > kMaxPeerInviteLength) return {};
     if (!hasPeerInvitePrefix(text)) {
         return {};
     }
     text.remove_prefix(5);
-    const auto separator = text.find(',');
-    auto first = parsePeerEndpoint(text.substr(0, separator));
-    if (first.empty()) return {};
-    if (separator == std::string_view::npos) return {std::move(first)};
-    auto second = parsePeerEndpoint(text.substr(separator + 1));
-    if (second.empty() || (first.front() == '[') == (second.front() == '[')) return {};
-    return {std::move(first), std::move(second)};
+    std::vector<std::string> addresses;
+    while (true) {
+        const auto separator = text.find(',');
+        auto endpoint = parsePeerEndpoint(text.substr(0, separator));
+        if (endpoint.empty() || addresses.size() == kMaxPeerInviteCandidates ||
+            std::find(addresses.begin(), addresses.end(), endpoint) != addresses.end()) {
+            return {};
+        }
+        addresses.push_back(std::move(endpoint));
+        if (separator == std::string_view::npos) break;
+        text.remove_prefix(separator + 1);
+    }
+    return addresses;
 }
 
-std::string combinePeerInvites(const std::string &ipv6, const std::string &mappedIpv4) {
-    if (ipv6.empty()) return mappedIpv4;
-    if (mappedIpv4.empty()) return ipv6;
-    return ipv6 + "," + mappedIpv4.substr(5);
+std::string combinePeerInvites(const std::string &ipv6, const std::string &mappedIpv4, const std::vector<std::string> &lan) {
+    std::vector<std::string> endpoints;
+    auto add = [&](const std::string &invite) {
+        auto parsed = peerInviteAddresses(invite);
+        if (parsed.size() == 1 && endpoints.size() < kMaxPeerInviteCandidates &&
+            std::find(endpoints.begin(), endpoints.end(), parsed.front()) == endpoints.end()) {
+            endpoints.push_back(std::move(parsed.front()));
+        }
+    };
+    add(ipv6);
+    add(mappedIpv4);
+    if (endpoints.empty()) return {};
+    for (const auto &invite : lan) add(invite);
+    std::string out = "BOTF-";
+    for (size_t i = 0; i < endpoints.size(); ++i) {
+        out += (i ? "," : "") + endpoints[i];
+    }
+    return out;
 }
 
 std::string normalizePeerInvite(std::string_view text) {
     const auto addresses = peerInviteAddresses(text);
     if (addresses.empty()) return {};
-    return "BOTF-" + addresses.front() + (addresses.size() == 2 ? "," + addresses.back() : "");
+    std::string out = "BOTF-";
+    for (size_t i = 0; i < addresses.size(); ++i) {
+        out += (i ? "," : "") + addresses[i];
+    }
+    return out;
 }
 
 std::string sanitizeJoinEntry(std::string_view text) {
@@ -191,7 +215,7 @@ std::string sanitizeJoinEntry(std::string_view text) {
     while (!text.empty() && std::isspace(static_cast<unsigned char>(text.back()))) {
         text.remove_suffix(1);
     }
-    if (text.size() > 96) {
+    if (text.size() > kMaxPeerInviteLength) {
         return {};
     }
     std::string out(text);
@@ -199,9 +223,21 @@ std::string sanitizeJoinEntry(std::string_view text) {
     return out;
 }
 
+namespace {
+
+// Ahead in the LAN list: an adapter with a default gateway, then a lower metric.
+bool betterLanRoute(const PeerInviteCandidate &a, const PeerInviteCandidate &b) {
+    if (a.defaultGateway != b.defaultGateway) return a.defaultGateway;
+    return a.metric < b.metric;
+}
+
+} // namespace
+
 PeerInvites selectPeerInvites(const std::vector<PeerInviteCandidate> &candidates, uint16_t port) {
     PeerInvites invites;
     const PeerInviteCandidate *best = nullptr;
+    std::vector<const PeerInviteCandidate *> lanIpv4;
+    std::vector<const PeerInviteCandidate *> lanUla;
     for (const auto &candidate : candidates) {
         in6_addr ipv6 {};
         if (inet_pton(AF_INET6, candidate.address.c_str(), &ipv6) == 1) {
@@ -211,6 +247,13 @@ PeerInvites selectPeerInvites(const std::vector<PeerInviteCandidate> &candidates
             if (!candidate.virtualInterface && !candidate.tailscale && (bytes[0] & 0xe0) == 0x20 &&
                 !teredo && !sixToFour && invites.globalIpv6.empty()) {
                 invites.globalIpv6 = "BOTF-[" + candidate.address + "]:" + std::to_string(port);
+            }
+            // Unique local fc00::/7, except Tailscale's fd7a:115c:a1e0::/48 (its own invite).
+            const bool ula = (bytes[0] & 0xfe) == 0xfc;
+            const bool tailscaleUla = bytes[0] == 0xfd && bytes[1] == 0x7a && bytes[2] == 0x11 && bytes[3] == 0x5c &&
+                                      bytes[4] == 0xa1 && bytes[5] == 0xe0;
+            if (ula && !tailscaleUla && !candidate.virtualInterface && !candidate.tailscale) {
+                lanUla.push_back(&candidate);
             }
             continue;
         }
@@ -232,10 +275,31 @@ PeerInvites selectPeerInvites(const std::vector<PeerInviteCandidate> &candidates
         if (candidate.virtualInterface) {
             continue;
         }
+        // RFC 1918 only: 100.64.0.0/10 (carrier-grade NAT, Tailscale) and public
+        // addresses are not LAN routes.
+        if ((value >> 24) == 10 || (value & 0xfff00000) == 0xac100000 || (value >> 16) == 0xc0a8) {
+            lanIpv4.push_back(&candidate);
+        }
         if (!best || (candidate.defaultGateway && !best->defaultGateway) ||
             (candidate.defaultGateway == best->defaultGateway && candidate.metric < best->metric)) {
             best = &candidate;
             invites.direct = std::move(invite);
+        }
+    }
+    // Best IPv4 first, then one ULA (a second family when IPv4 differs per
+    // network), then any other IPv4 adapters.
+    std::stable_sort(lanIpv4.begin(), lanIpv4.end(), [](auto *a, auto *b) { return betterLanRoute(*a, *b); });
+    std::stable_sort(lanUla.begin(), lanUla.end(), [](auto *a, auto *b) { return betterLanRoute(*a, *b); });
+    std::vector<std::string> ordered;
+    if (!lanIpv4.empty()) ordered.push_back("BOTF-" + lanIpv4.front()->address + ":" + std::to_string(port));
+    if (!lanUla.empty()) ordered.push_back("BOTF-[" + lanUla.front()->address + "]:" + std::to_string(port));
+    for (size_t i = 1; i < lanIpv4.size(); ++i) {
+        ordered.push_back("BOTF-" + lanIpv4[i]->address + ":" + std::to_string(port));
+    }
+    for (auto &invite : ordered) {
+        if (invites.lan.size() == kMaxLanInviteCandidates) break;
+        if (std::find(invites.lan.begin(), invites.lan.end(), invite) == invites.lan.end()) {
+            invites.lan.push_back(std::move(invite));
         }
     }
     return invites;
