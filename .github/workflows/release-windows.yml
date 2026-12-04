@@ -1,7 +1,9 @@
 name: Build a release on Windows
 on:
   push:
-    tags: ["*"]
+    # Installer releases attach a separately qualified package. Their tags do
+    # not start the legacy engine builder or create a second release draft.
+    tags: ["*", "!installer-*"]
   workflow_dispatch:
     inputs:
       join_code_server:

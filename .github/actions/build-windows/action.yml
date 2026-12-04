@@ -10,7 +10,7 @@ runs:
           core.exportVariable('ACTIONS_RUNTIME_TOKEN', process.env.ACTIONS_RUNTIME_TOKEN || '');
 
     - name: Restore vcpkg
-      uses: actions/cache@v4
+      uses: actions/cache/restore@v4
       id: vcpkg-installed
       with:
         path: ${{ env.VCPKG_ROOT }}/installed
@@ -26,6 +26,18 @@ runs:
         vcpkg install --triplet x64-windows \
           boost-algorithm boost-endian boost-format boost-functional boost-program-options boost-json boost-stacktrace \
           glm sdl2 sdl3 glew openal-soft libmad ffmpeg wxwidgets gtest miniupnpc "gamenetworkingsockets[ice]"
+
+    # Save trusted dependencies before the engine build so a compile/test failure
+    # or cancellation does not discard a successful dependency build.
+    - name: Save shared vcpkg cache
+      if: >-
+        steps.vcpkg-installed.outputs.cache-hit != 'true' &&
+        github.ref == 'refs/heads/main' &&
+        (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+      uses: actions/cache/save@v4
+      with:
+        path: ${{ env.VCPKG_ROOT }}/installed
+        key: ${{ steps.vcpkg-installed.outputs.cache-primary-key }}
 
     - name: Configure ccache
       shell: bash
