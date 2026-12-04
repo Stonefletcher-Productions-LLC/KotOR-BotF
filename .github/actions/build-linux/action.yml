@@ -101,14 +101,21 @@ runs:
         working-directory: ${{github.workspace}}/build
         env:
           ONE_SHUFFLED_PASS: ${{ github.event_name == 'pull_request' }}
+          # ctest hides passing output, so each test binary also writes a GoogleTest
+          # report (into its working directory) and the slowest tests are listed after
+          # the run.
+          GTEST_OUTPUT: xml:test-times/
         run: |-
           # Pull requests run the suite once, in a random order. GoogleTest reads
           # GTEST_SHUFFLE and GTEST_RANDOM_SEED, so UnitTests itself is shuffled.
           # Every other run keeps the ordered pass and the three shuffled passes.
+          status=0
           if [ "$ONE_SHUFFLED_PASS" = "true" ]; then
             seed=$(( (GITHUB_RUN_ID + GITHUB_RUN_ATTEMPT) % 99999 + 1 ))
             echo "One shuffled pass. Reproduce the order with: tests --gtest_shuffle --gtest_random_seed=$seed"
-            GTEST_SHUFFLE=1 GTEST_RANDOM_SEED=$seed ctest --output-on-failure -E '^UnitTestsShuffled$'
+            GTEST_SHUFFLE=1 GTEST_RANDOM_SEED=$seed ctest --output-on-failure -E '^UnitTestsShuffled$' || status=$?
           else
-            ctest --output-on-failure
+            ctest --output-on-failure || status=$?
           fi
+          python3 "$GITHUB_WORKSPACE/.github/scripts/slowest-tests.py" . || true
+          exit $status
