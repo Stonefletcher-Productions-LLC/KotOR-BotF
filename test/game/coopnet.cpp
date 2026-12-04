@@ -3379,6 +3379,78 @@ TEST_F(CoopPairedSessionTest, guest_partners_share_one_bag_and_cannot_modify_the
     EXPECT_THAT(guest->items(), Contains(guestGear));
 }
 
+TEST_F(CoopPairedSessionTest, saved_companion_equipment_remains_replicable_and_persistent_after_unequip) {
+    traskJoins();
+    auto companion = addCreature("end_mission", glm::vec3(3.0f, 0.0f, 0.0f), Faction::Friendly1);
+    _game->party().addAvailableMember(1, companion);
+    ASSERT_TRUE(_game->party().addMember(1, companion));
+    join(sampleGuest());
+    tick();
+    tick();
+    ASSERT_NE(0u, guestId());
+
+    const std::string resref = "g_i_belt003";
+    auto baseItems = std::shared_ptr<TwoDA>(TwoDA::Builder()
+        .columns({"equipableslots"})
+        .row({std::to_string(1u << InventorySlots::belt)})
+        .build());
+    ON_CALL(_engine.resourceModule().twoDas(), get("baseitems")).WillByDefault(Return(baseItems));
+    auto beltRecord = Gff::Builder()
+                          .field(Gff::Field::newCExoString("Tag", resref))
+                          .field(Gff::Field::newInt("BaseItem", 0))
+                          .field(Gff::Field::newByte("ModelVariation", 2))
+                          .build();
+    ON_CALL(_engine.resourceModule().gffs(), get(resref, ResType::Uti)).WillByDefault(Return(beltRecord));
+    auto belt = _game->newItem();
+    belt->deserialize(*beltRecord, SerializedIdentityContext::templateResource());
+    ASSERT_TRUE(belt->blueprintResRef().empty());
+    ASSERT_TRUE(belt->isEquippable(InventorySlots::belt));
+    TestGameModule::equipForTest(*companion, InventorySlots::belt, belt);
+
+    net::Command command;
+    command.type = net::CommandType::PickSlot;
+    command.seq = 1;
+    command.actor = guestId();
+    _client.send(command);
+    tick();
+    ASSERT_TRUE(_session->isPlayerControlled(companion->id()));
+
+    command.type = net::CommandType::Equip;
+    command.seq = 2;
+    command.actor = companion->id();
+    command.item = std::to_string(InventorySlots::belt);
+    _client.inbox.clear();
+    _client.send(command);
+    tick();
+    auto results = _client.take<net::CommandResult>(net::MessageType::CommandResult);
+    ASSERT_EQ(1u, results.size());
+    ASSERT_TRUE(results.front().accepted);
+    ASSERT_EQ(nullptr, companion->getEquippedItem(InventorySlots::belt));
+    auto inventories = _client.take<net::SharedInventory>(net::MessageType::SharedInventory);
+    ASSERT_EQ(1u, inventories.size());
+    EXPECT_EQ(guestId(), inventories.front().owner);
+    EXPECT_THAT(inventories.front().items, Contains(AllOf(Field(&net::InventoryItem::resref, resref),
+                                                         Field(&net::InventoryItem::id, belt->id()))));
+
+    _client.inbox.clear();
+    for (int i = 0; i < 30; ++i) tick();
+    auto profiles = _client.take<net::GuestCharacter>(net::MessageType::GuestCharacter);
+    ASSERT_FALSE(profiles.empty());
+    EXPECT_THAT(profiles.back().items, Contains(AllOf(Field(&net::GuestItem::resref, resref),
+                                                      Field(&net::GuestItem::slot, net::kGuestInventory),
+                                                      Field(&net::GuestItem::modelVariation, 2))));
+
+    command.seq = 3;
+    command.param = static_cast<int32_t>(belt->id());
+    _client.inbox.clear();
+    _client.send(command);
+    tick();
+    results = _client.take<net::CommandResult>(net::MessageType::CommandResult);
+    ASSERT_EQ(1u, results.size());
+    EXPECT_TRUE(results.front().accepted);
+    EXPECT_EQ(belt, companion->getEquippedItem(InventorySlots::belt));
+}
+
 TEST_F(CoopNetTest, paired_client_preserves_each_authoritative_stack_and_its_host_id) {
     auto [host, client] = net::createLoopbackPair();
     CoopConfig config;
@@ -3511,6 +3583,40 @@ TEST_F(CoopPairedSessionTest, both_guest_characters_loot_into_the_same_wallet) {
     const auto &guest = status.at("clients").as_array().front().as_object().at("guest").as_object();
     EXPECT_EQ(69, guest.at("credits").to_number<int>());
     EXPECT_EQ(8, _game->party().gold());
+}
+
+TEST_F(CoopPairedSessionTest, a_reserved_companion_does_not_cap_the_guest_main_at_the_host_level) {
+    traskJoins();
+    auto mission = addCreature("end_mission", glm::vec3(3.0f, 0.0f, 0.0f), Faction::Friendly1);
+    _game->party().addAvailableMember(1, mission);
+    ASSERT_TRUE(_game->party().addMember(1, mission));
+    join(sampleGuest());
+    tick();
+    tick();
+
+    auto guest = _game->getObjectById<Creature>(guestId());
+    ASSERT_TRUE(guest);
+    guest->setXP(1000000);
+    ASSERT_TRUE(guest->isLevelUpPending());
+    ASSERT_GE(guest->attributes().getAggregateLevel(), _player->attributes().getAggregateLevel());
+
+    net::Command pick;
+    pick.type = net::CommandType::PickSlot;
+    pick.seq = 1;
+    pick.actor = guest->id();
+    _client.send(pick);
+    tick();
+    ASSERT_TRUE(_session->isPlayerControlled(mission->id()));
+    _client.inbox.clear();
+
+    pick.seq = 2;
+    pick.actor = mission->id();
+    _client.send(pick);
+    tick();
+    auto sheets = _client.take<net::CharacterSheet>(net::MessageType::CharacterSheet);
+    ASSERT_EQ(1u, sheets.size());
+    EXPECT_EQ(guest->id(), sheets.front().creature);
+    EXPECT_TRUE(sheets.front().levelUp);
 }
 
 TEST_F(CoopPairedSessionTest, a_disconnected_guest_does_not_count_as_ready_to_travel) {
@@ -3719,6 +3825,51 @@ TEST_F(CoopPairedSessionTest, the_guest_can_choose_a_companion_at_the_hideout) {
     EXPECT_FALSE(_game->party().canPlayerLead(*mission));
     EXPECT_FALSE(_session->restorePartyPreferences("{\"version\":1,\"players\":{},\"pairedNpc\":12}"));
     EXPECT_TRUE(_session->serializePartyPreferences().empty());
+}
+
+TEST_F(CoopPairedSessionTest, a_missing_chosen_companion_is_reserved_until_they_return) {
+    traskJoins();
+    auto mission = addCreature("end_mission", glm::vec3(3.0f, 0.0f, 0.0f), Faction::Friendly1);
+    auto spare = addCreature("spare_crew", glm::vec3(4.0f, 0.0f, 0.0f), Faction::Friendly1);
+    auto &party = _game->party();
+    ASSERT_TRUE(party.addAvailableMember(1, mission));
+    ASSERT_TRUE(party.addAvailableMember(2, spare));
+    ASSERT_TRUE(party.addMember(1, mission));
+    ASSERT_TRUE(_session->restorePartyPreferences("{\"version\":1,\"players\":{},\"pairedNpc\":1}"));
+    join(sampleGuest());
+    tick();
+    tick();
+    const uint32_t main = guestId();
+    ASSERT_NE(0u, main);
+
+    net::Command change;
+    change.type = net::CommandType::PickSlot;
+    change.seq = 1;
+    change.actor = main;
+    _client.send(change);
+    tick();
+    ASSERT_TRUE(_session->isPlayerControlled(mission->id()));
+
+    ASSERT_TRUE(party.removeMember(1));
+    ASSERT_TRUE(party.addMember(2, spare));
+    tick();
+    ASSERT_TRUE(_session->isPlayerControlled(main));
+    EXPECT_EQ(1, _session->pairedGuestNpc());
+    EXPECT_FALSE(_session->isPairedGuestCompanion(spare->id()));
+    change.seq = 2;
+    _client.send(change);
+    tick();
+    EXPECT_TRUE(_session->isPlayerControlled(main));
+    EXPECT_FALSE(_session->isPlayerControlled(spare->id()));
+
+    ASSERT_TRUE(party.removeMember(2));
+    ASSERT_TRUE(party.addMember(1, mission));
+    tick();
+    change.seq = 3;
+    _client.send(change);
+    tick();
+    EXPECT_TRUE(_session->isPlayerControlled(mission->id()));
+    EXPECT_FALSE(_session->isPlayerControlled(main));
 }
 
 TEST_F(CoopFreeSessionTest, a_guest_plays_its_own_character_outside_the_party_and_never_a_companion) {
@@ -8373,6 +8524,26 @@ TEST_F(CoopHostileTest, hub_saved_preferences_are_bounded_optional_and_never_res
     EXPECT_FALSE(_session->restorePartyPreferences("{\"version\":1,\"players\":{\"Alice\":999999}}"));
     EXPECT_TRUE(_session->serializePartyPreferences().empty());
     EXPECT_FALSE(_session->restorePartyPreferences("{\"version\":2,\"players\":{\"Alice\":0}}"));
+}
+
+TEST_F(CoopHostileTest, story_saves_preserve_the_dormant_paired_preference) {
+    bothJoinTheParty();
+    ASSERT_FALSE(_session->pairedMode());
+    ASSERT_TRUE(_session->restorePartyPreferences("{\"version\":1,\"players\":{\"Alice\":0},\"pairedNpc\":1}"));
+    ASSERT_NE(0u, join(1, "Alice"));
+    say(1, net::SlotRequest {});
+    exchange();
+    tick();
+    ASSERT_TRUE(lastSlot(1));
+    EXPECT_EQ(_trask->id(), lastSlot(1)->creatureId);
+    EXPECT_FALSE(_session->isPairedGuestCompanion(_mission->id()));
+
+    const auto saved = _session->serializePartyPreferences();
+    const auto metadata = boost::json::parse(saved).as_object();
+    ASSERT_TRUE(metadata.contains("pairedNpc"));
+    EXPECT_EQ(1, metadata.at("pairedNpc").as_int64());
+    ASSERT_TRUE(_session->restorePartyPreferences(saved));
+    EXPECT_EQ(saved, _session->serializePartyPreferences());
 }
 
 TEST_F(CoopHostileTest, story_forced_removal_revokes_queued_commands_and_steering_before_reassignment) {
