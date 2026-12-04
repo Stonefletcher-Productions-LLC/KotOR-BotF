@@ -24,6 +24,7 @@
 #include "reone/game/gui/confirmpopup.h"
 #include "reone/game/gui/container.h"
 #include "reone/game/gui/conversation.h"
+#include "reone/game/gui/credits.h"
 #include "reone/game/gui/dialog.h"
 #include "reone/game/location.h"
 #include "reone/game/cameo.h"
@@ -1990,6 +1991,9 @@ std::vector<CoopSession::MapMarker> CoopSession::mapMarkers() const {
 
 WorldState CoopSession::hostCaptureWorld() const {
     WorldState world;
+    if (_game._credits) {
+        world.credits = {_game._creditsSequence, _game._credits->transparentBackground(), _game._credits->musicResRef()};
+    }
     world.screen = static_cast<uint8_t>(_game._screen);
     // std::clamp keeps a NaN, which the reader rejects: no fade then.
     float opacity = _game._globalFade.opacity();
@@ -2458,6 +2462,9 @@ void CoopSession::hostSendSnapshot(HostClient &client, const std::map<uint32_t, 
         }
         if (base.returnOption != world.returnOption) {
             fields |= kWorldReturn;
+        }
+        if (base.credits != world.credits) {
+            fields |= kWorldCredits;
         }
         mergeWorld(next.world, world, fields);
     } else {
@@ -3581,6 +3588,13 @@ void CoopSession::clientApplyWorld(uint16_t fields, const WorldState &world) {
     if (fields & kWorldReturn) {
         _world.returnOption = world.returnOption;
         _game.party().setReturn(world.returnOption.offered, world.returnOption.strRef, world.returnOption.queryStrRef);
+    }
+    if ((fields & kWorldCredits) && _world.credits != world.credits) {
+        _world.credits = world.credits;
+        _game.endCreditSequence();
+        if (world.credits.sequence) {
+            _game.startCreditSequence(world.credits.transparentBackground, world.credits.music);
+        }
     }
     if (fields & kWorldParty) {
         _world.party = world.party;

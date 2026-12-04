@@ -5117,6 +5117,9 @@ void Game::startCreditSequence(bool transparentBackground, const std::string &mu
         return;
     }
     _credits = std::move(credits);
+    if (++_creditsSequence == 0) {
+        ++_creditsSequence;
+    }
     _areaMusic.fadeOutSounds();
 }
 

@@ -194,6 +194,33 @@ TEST(NetRoundTrip, module_info_at_its_limits) {
     }
 }
 
+TEST(NetRoundTrip, credits_sequence_is_replicated_on_start_restart_and_close) {
+    WorldState closed;
+    WorldState active;
+    active.credits = {17, true, "mus_theme_carth"};
+    EXPECT_EQ(kWorldCredits, exactDiffWorld(closed, active));
+
+    Snapshot snapshot;
+    snapshot.tick = 2;
+    snapshot.baseTick = 1;
+    snapshot.worldFields = kWorldCredits;
+    snapshot.world = active;
+    expectRoundTrip(snapshot, "active credits");
+
+    Snapshot received;
+    ASSERT_TRUE(decode(encode(snapshot), received));
+    mergeWorld(closed, received.world, received.worldFields);
+    EXPECT_FALSE(closed.credits != active.credits);
+
+    ++active.credits.sequence;
+    EXPECT_EQ(kWorldCredits, exactDiffWorld(closed, active));
+    active.credits = {};
+    EXPECT_EQ(kWorldCredits, exactDiffWorld(closed, active));
+    mergeWorld(closed, active, kWorldCredits);
+    EXPECT_EQ(0u, closed.credits.sequence);
+    EXPECT_TRUE(closed.credits.music.empty());
+}
+
 TEST(NetRoundTrip, snapshot_with_every_field_at_an_extreme) {
     Snapshot s;
     s.tick = UINT32_MAX;
@@ -1345,7 +1372,7 @@ TEST(NetCoverage, protocol_20_carries_the_return_trip) {
     EXPECT_STREQ("travel_refused", commandRejectName(CommandReject::TravelRefused));
     EXPECT_EQ(1 << 10, static_cast<int>(kWorldReturn));
     EXPECT_EQ(0, static_cast<int>(kWorldReturn & kWorldTraps));
-    EXPECT_EQ((1 << 11) - 1, static_cast<int>(kWorldAllMask));
+    EXPECT_EQ((1 << 12) - 1, static_cast<int>(kWorldAllMask));
 
     Command press;
     press.seq = 3;

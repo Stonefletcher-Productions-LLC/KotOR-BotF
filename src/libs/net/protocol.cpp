@@ -425,6 +425,13 @@ void writeWorld(ByteWriter &w, uint16_t fields, const WorldState &s) {
         w.i32(s.returnOption.strRef);
         w.i32(s.returnOption.queryStrRef);
     }
+    if (fields & kWorldCredits) {
+        w.u32(s.credits.sequence);
+        if (s.credits.sequence) {
+            w.boolean(s.credits.transparentBackground);
+            w.str(s.credits.music);
+        }
+    }
 }
 
 bool readWorld(ByteReader &r, uint16_t &fields, WorldState &s) {
@@ -561,6 +568,16 @@ bool readWorld(ByteReader &r, uint16_t &fields, WorldState &s) {
         }
     }
     note(r, "world return");
+
+    if (fields & kWorldCredits) {
+        s.credits = {};
+        s.credits.sequence = r.u32();
+        if (s.credits.sequence) {
+            s.credits.transparentBackground = r.boolean();
+            s.credits.music = r.str();
+        }
+    }
+    note(r, "world credits");
 
     return r.ok();
 }
@@ -1820,6 +1837,9 @@ uint16_t exactDiffWorld(const WorldState &prev, const WorldState &cur) {
     if (prev.returnOption != cur.returnOption) {
         fields |= kWorldReturn;
     }
+    if (prev.credits != cur.credits) {
+        fields |= kWorldCredits;
+    }
     return fields;
 }
 
@@ -1861,6 +1881,9 @@ void mergeWorld(WorldState &dst, const WorldState &src, uint16_t mask) {
     }
     if (mask & kWorldReturn) {
         dst.returnOption = src.returnOption;
+    }
+    if (mask & kWorldCredits) {
+        dst.credits = src.credits;
     }
 }
 
