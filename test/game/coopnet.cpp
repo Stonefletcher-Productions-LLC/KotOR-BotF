@@ -81,6 +81,9 @@
 #include "reone/game/object/placeable.h"
 #include "reone/game/object/trigger.h"
 #include "reone/game/party.h"
+#include "reone/game/savewidesnapshot.h"
+#include "reone/resource/format/gffreader.h"
+#include "reone/system/stream/memoryinput.h"
 #include "reone/game/room.h"
 #include "reone/game/script/runner.h"
 #include "reone/net/protocol.h"
@@ -4909,6 +4912,327 @@ TEST_F(CoopPairedAuthorityTest, a_guest_disconnect_returns_both_of_its_actors_to
     EXPECT_FALSE(_session->isPlayerControlled(_mission->id()));
     EXPECT_EQ(_game->getObjectById<Creature>(main), _session->pairedFollowLeader(_mission->id()));
     EXPECT_EQ(nullptr, _session->pairedFollowLeader(main));
+}
+
+// Issue #27: each of the guest's two actors takes move and attack orders only
+// while the host says it is the one driven, and the order lands on that actor
+// alone. (Refusals for the other actor are in the stale-packet test above.)
+TEST_F(CoopPairedAuthorityTest, move_and_attack_orders_land_only_on_the_actor_the_guest_drives) {
+    bothPairsFielded();
+    auto guest = _game->getObjectById<Creature>(_main);
+    ASSERT_TRUE(guest);
+    auto enemy = addCreature("paired_enemy", glm::vec3(2.0f, 2.0f, 0.0f), Faction::Hostile1);
+    const std::vector<std::shared_ptr<Creature>> bystanders {_player, _trask};
+
+    auto clearAll = [&]() {
+        for (const auto &creature : {_player, _trask, _mission, guest}) {
+            creature->clearAllActions();
+        }
+    };
+    auto ordersFor = [&](const std::shared_ptr<Creature> &driven, const std::shared_ptr<Creature> &partner) {
+        SCOPED_TRACE(driven->tag());
+        ASSERT_TRUE(_session->isPlayerControlled(driven->id()));
+        ASSERT_FALSE(_session->isPlayerControlled(partner->id()));
+
+        clearAll();
+        net::Command move;
+        move.type = net::CommandType::MoveTo;
+        move.actor = driven->id();
+        move.point = {6.0f, 0.0f, 0.0f};
+        EXPECT_EQ(net::CommandReject::None, command(move));
+        ASSERT_FALSE(driven->actions().empty());
+        EXPECT_EQ(ActionType::MoveToLocation, driven->actions().front()->type());
+        EXPECT_TRUE(driven->actions().front()->isUserAction());
+        EXPECT_TRUE(partner->actions().empty() || !partner->actions().front()->isUserAction());
+
+        clearAll();
+        net::Command attack;
+        attack.type = net::CommandType::Attack;
+        attack.actor = driven->id();
+        attack.target = enemy->id();
+        EXPECT_EQ(net::CommandReject::None, command(attack));
+        EXPECT_EQ(enemy->id(), driven->getAttemptedAttackTarget());
+        // The idle partner's AI may join its partner's fight (the companion
+        // brain takes the followed partner's target), but never as the
+        // player's order: nothing the guest sent was queued on it.
+        for (const auto &action : partner->actions()) {
+            EXPECT_FALSE(action->isUserAction()) << partner->tag();
+        }
+        for (const auto &host : bystanders) {
+            EXPECT_TRUE(host->actions().empty() || !host->actions().front()->isUserAction()) << host->tag();
+        }
+    };
+
+    ordersFor(guest, _mission);
+    ASSERT_EQ(net::CommandReject::None, pick(_main));
+    ordersFor(_mission, guest);
+    ASSERT_EQ(net::CommandReject::None, pick(_mission->id()));
+    ordersFor(guest, _mission);
+}
+
+namespace {
+
+/** A PT_MEMBERS entry as KotOR writes it: followers only, the leader flagged. */
+std::shared_ptr<Gff> savedPartyMember(int npc, bool leader) {
+    return Gff::Builder()
+        .type(0)
+        .field(Gff::Field::newInt("PT_MEMBER_ID", npc))
+        .field(Gff::Field::newByte("PT_IS_LEADER", leader ? 1 : 0))
+        .build();
+}
+
+std::shared_ptr<Gff> readSavedGff(const ByteBuffer &bytes) {
+    ByteBuffer copy(bytes);
+    MemoryInputStream stream(copy);
+    GffReader reader(stream);
+    reader.load();
+    return reader.root();
+}
+
+} // namespace
+
+// Issue #26: a save made before co-op (retail, single player or Three-Player)
+// has the protagonist and two followers and no paired sidecar. Loaded for a
+// paired session, it fields four distinct actors: the host's pair from the save
+// and the guest's own character beside the companion the guest is given.
+TEST_F(CoopPairedAuthorityTest, a_legacy_three_member_save_fields_four_distinct_actors) {
+    auto &party = _game->party();
+    _mission = addCreature("end_mission", glm::vec3(3.0f, 0.0f, 0.0f), Faction::Friendly1);
+    auto spare = addCreature("spare_crew", glm::vec3(4.0f, 0.0f, 0.0f), Faction::Friendly1);
+    ASSERT_TRUE(party.addAvailableMember(0, _trask));
+    ASSERT_TRUE(party.addAvailableMember(1, _mission));
+    ASSERT_TRUE(party.addAvailableMember(2, spare));
+
+    // The legacy party table. A third follower (an edited or modded table) is
+    // beyond the two KotOR keeps and is never loaded as a fourth party member.
+    auto table = Gff::Builder()
+                     .field(Gff::Field::newInt("PT_CONTROLLED_NP", -1))
+                     .field(Gff::Field::newByte("PT_NUM_MEMBERS", 3))
+                     .field(Gff::Field::newList("PT_MEMBERS", {savedPartyMember(0, false), savedPartyMember(1, false), savedPartyMember(2, false)}))
+                     .build();
+    ASSERT_TRUE(_session->restorePartyPreferences({})) << "no co-op sidecar in a legacy save";
+    party.clear();
+    _game->deserializePartyMembers(*table);
+    ASSERT_EQ(3, party.getSize());
+    EXPECT_EQ(_player, party.getLeader());
+    EXPECT_TRUE(party.isMember(*_trask));
+    EXPECT_TRUE(party.isMember(*_mission));
+    EXPECT_FALSE(party.isMember(*spare));
+
+    join(sampleGuest());
+    tick();
+    tick();
+    _main = guestId();
+    ASSERT_NE(0u, _main);
+    auto guest = _game->getObjectById<Creature>(_main);
+    ASSERT_TRUE(guest);
+    EXPECT_FALSE(party.isMember(*guest)) << "the guest's character never takes a saved party slot";
+    EXPECT_EQ(3, party.getSize());
+    const std::set<uint32_t> actors {_player->id(), _trask->id(), _mission->id(), _main};
+    EXPECT_EQ(4u, actors.size());
+
+    // Without a saved choice the guest is reserved the later companion; the host keeps the other.
+    EXPECT_EQ(-1, _session->pairedGuestNpc());
+    EXPECT_TRUE(_session->isPairedGuestCompanion(_mission->id()));
+    EXPECT_FALSE(_session->isPairedGuestCompanion(_trask->id()));
+    EXPECT_FALSE(_session->isPairedGuestCompanion(spare->id()));
+    EXPECT_TRUE(party.canPlayerLead(*_trask));
+    EXPECT_FALSE(party.canPlayerLead(*_mission));
+    EXPECT_TRUE(_session->isPlayerControlled(_main));
+    EXPECT_EQ(guest, _session->pairedFollowLeader(_mission->id()));
+
+    // Both pairs switch within themselves.
+    _game->setPausedNow(true);
+    party.playerSwitchLeader();
+    EXPECT_EQ(_trask, party.getLeader());
+    EXPECT_EQ(net::CommandReject::None, pick(_main));
+    EXPECT_TRUE(_session->isPlayerControlled(_mission->id()));
+    EXPECT_FALSE(_session->isPlayerControlled(_main));
+    EXPECT_EQ(_mission, _session->pairedFollowLeader(_main));
+    party.playerSwitchLeader();
+    EXPECT_EQ(_player, party.getLeader());
+    EXPECT_EQ(net::CommandReject::None, pick(_mission->id()));
+    EXPECT_TRUE(_session->isPlayerControlled(_main));
+
+    // Nothing was chosen, so saving again still writes no paired sidecar.
+    EXPECT_TRUE(_session->serializePartyPreferences().empty());
+}
+
+// Issue #26: a four-actor paired session saves in the legacy format, a party
+// table with the protagonist and two followers plus the paired sidecar, and
+// never the guest's character. Reloading it, as a new module generation,
+// brings back both pairs, including a choice that is not the default.
+TEST_F(CoopPairedAuthorityTest, a_four_actor_save_keeps_the_legacy_party_table_and_reloads_both_pairs) {
+    auto &party = _game->party();
+    traskJoins();
+    _mission = addCreature("end_mission", glm::vec3(3.0f, 0.0f, 0.0f), Faction::Friendly1);
+    ASSERT_TRUE(party.addAvailableMember(1, _mission));
+    ASSERT_TRUE(party.addMember(1, _mission));
+    Party::PazaakCardCounts cards {};
+    Party::PazaakSideDeck sideDeck;
+    sideDeck.fill(-1);
+    party.setPazaakData(cards, sideDeck, Party::kK1PazaakCardCount);
+    TestGameModule::setRuntimeSessionPlayable(*_game, true);
+
+    // The guest chose Trask, not the default (the later companion).
+    ASSERT_TRUE(_session->restorePartyPreferences("{\"version\":1,\"players\":{},\"pairedNpc\":0}"));
+    join(sampleGuest());
+    tick();
+    tick();
+    _main = guestId();
+    ASSERT_NE(0u, _main);
+    EXPECT_TRUE(_session->isPairedGuestCompanion(_trask->id()));
+    EXPECT_FALSE(_session->isPairedGuestCompanion(_mission->id()));
+    ASSERT_EQ(net::CommandReject::None, pick(_main));
+    ASSERT_TRUE(_session->isPlayerControlled(_trask->id()));
+    _game->setPausedNow(true);
+    party.playerSwitchLeader();
+    ASSERT_EQ(_mission, party.getLeader()) << "the host's pair is the protagonist and Mission";
+
+    // Save as Game::saveGame does: the module snapshot runs in the co-op scope.
+    _session->beginModuleSnapshot();
+    EXPECT_EQ(0u, guestId()) << "the guest's character is not part of the host's save";
+    EXPECT_EQ(3, party.getSize());
+    SaveMetadataInput metadata;
+    metadata.displayName = "paired";
+    auto saved = SaveWideSnapshotBuilder(*_game, metadata).build();
+    _session->endModuleSnapshot();
+    ASSERT_TRUE(saved) << saved.message;
+    const auto sidecar = _session->serializePartyPreferences();
+    ASSERT_FALSE(sidecar.empty());
+    EXPECT_EQ(0, boost::json::parse(sidecar).as_object().at("pairedNpc").as_int64());
+
+    auto table = readSavedGff(saved.snapshot->looseSlotResources.at({"partytable", ResType::Res}));
+    EXPECT_EQ(-1, table->getInt("PT_CONTROLLED_NP"));
+    EXPECT_EQ(2u, table->getUint("PT_NUM_MEMBERS"));
+    const auto members = table->getList("PT_MEMBERS");
+    ASSERT_EQ(2u, members.size());
+    std::map<int, bool> savedMembers;
+    for (const auto &member : members) {
+        savedMembers[member->getInt("PT_MEMBER_ID", -2)] = member->getBool("PT_IS_LEADER");
+    }
+    EXPECT_EQ((std::map<int, bool> {{0, false}, {1, true}}), savedMembers);
+
+    // Load it: the old world goes, then an empty party, the sidecar, the
+    // table and the new module.
+    tick();
+    _session->removePairedGuests();
+    party.clear();
+    ASSERT_TRUE(_session->restorePartyPreferences(sidecar));
+    _game->deserializePartyMembers(*table);
+    TestGameModule::replaceActiveModule(*_game, _area);
+    _game->setPausedNow(false);
+    tick();
+    tick();
+    tick();
+
+    ASSERT_EQ(3, party.getSize());
+    EXPECT_EQ(_mission, party.getLeader()) << "the saved leader leads again";
+    EXPECT_TRUE(party.isMember(*_player));
+    EXPECT_TRUE(party.isMember(*_trask));
+    const uint32_t main = guestId();
+    ASSERT_NE(0u, main);
+    auto guest = _game->getObjectById<Creature>(main);
+    ASSERT_TRUE(guest);
+    EXPECT_FALSE(party.isMember(*guest));
+    const std::set<uint32_t> actors {_player->id(), _trask->id(), _mission->id(), main};
+    EXPECT_EQ(4u, actors.size());
+    EXPECT_EQ(0, _session->pairedGuestNpc());
+    EXPECT_TRUE(_session->isPairedGuestCompanion(_trask->id())) << "the saved choice, not the default";
+    EXPECT_FALSE(_session->isPairedGuestCompanion(_mission->id()));
+    EXPECT_FALSE(party.canPlayerLead(*_trask));
+    EXPECT_TRUE(party.canPlayerLead(*_player));
+    EXPECT_TRUE(_session->isPlayerControlled(main));
+    _main = main;
+    EXPECT_EQ(net::CommandReject::None, pick(main));
+    EXPECT_TRUE(_session->isPlayerControlled(_trask->id()));
+    EXPECT_FALSE(_session->isPlayerControlled(_mission->id()));
+    EXPECT_EQ(_trask, _session->pairedFollowLeader(main));
+    EXPECT_EQ(sidecar, _session->serializePartyPreferences());
+}
+
+// Issue #26: an area transition retires the guest's character with the old
+// module. In the new one there are again four distinct actors, the pairs are
+// the same, and the idle partner of each guest switch follows the driven one.
+TEST_F(CoopPairedAuthorityTest, an_area_transition_keeps_four_distinct_actors_in_the_same_pairs) {
+    bothPairsFielded();
+    auto &party = _game->party();
+    ASSERT_EQ(net::CommandReject::None, pick(_main));
+    ASSERT_TRUE(_session->isPlayerControlled(_mission->id()));
+    const uint32_t before = _main;
+
+    for (int visit = 0; visit < 2; ++visit) {
+        SCOPED_TRACE(visit);
+        // Travel: the old module's objects, the guest's character among them,
+        // go with it (the fixture keeps its one area), then a new generation.
+        _session->removePairedGuests();
+        TestGameModule::replaceActiveModule(*_game, _area);
+        tick();
+        tick();
+        const uint32_t main = guestId();
+        ASSERT_NE(0u, main);
+        auto guest = _game->getObjectById<Creature>(main);
+        ASSERT_TRUE(guest);
+        EXPECT_TRUE(guest->isRuntimeLive());
+        if (visit == 0) {
+            EXPECT_NE(before, main) << "a new module gets a new creature for the guest";
+        }
+        EXPECT_EQ(3, party.getSize());
+        EXPECT_FALSE(party.isMember(*guest));
+        const std::set<uint32_t> actors {_player->id(), _trask->id(), _mission->id(), main};
+        EXPECT_EQ(4u, actors.size());
+        EXPECT_TRUE(_session->isPairedGuestCompanion(_mission->id()));
+        EXPECT_FALSE(_session->isPairedGuestCompanion(_trask->id()));
+        EXPECT_TRUE(party.canPlayerLead(*_trask));
+        EXPECT_FALSE(party.canPlayerLead(*_mission));
+        EXPECT_FALSE(_session->isPlayerControlled(_player->id()));
+        EXPECT_FALSE(_session->isPlayerControlled(_trask->id()));
+
+        // Whichever partner the new module starts the guest on, it can switch.
+        _main = main;
+        const uint32_t driven = _session->isPlayerControlled(main) ? main : _mission->id();
+        const uint32_t idle = driven == main ? _mission->id() : main;
+        EXPECT_EQ(_game->getObjectById<Creature>(driven), _session->pairedFollowLeader(idle));
+        EXPECT_EQ(net::CommandReject::None, pick(driven));
+        EXPECT_TRUE(_session->isPlayerControlled(idle));
+        EXPECT_FALSE(_session->isPlayerControlled(driven));
+        EXPECT_EQ(_game->getObjectById<Creature>(idle), _session->pairedFollowLeader(driven));
+    }
+}
+
+// Issue #26 (formations): the guest's idle partner follows the partner the
+// guest drives, not the host's leader, and goes back to the party's leader
+// once the guest leaves.
+TEST_F(CoopPairedAuthorityTest, the_idle_partner_follows_the_driven_partner_not_the_host_leader) {
+    TestGameModule::addFlatPathfinderFloor(*_area);
+    TestGameModule::setCreatureMovementSpeeds(*_trask, 2.0f, 4.0f);
+    bothPairsFielded();
+    TestGameModule::setCreatureMovementSpeeds(*_mission, 2.0f, 4.0f);
+    auto guest = _game->getObjectById<Creature>(_main);
+    ASSERT_TRUE(guest);
+    // All on the fixture's flat floor, which spans -10..10.
+    _player->setPosition(glm::vec3(-8.0f, 0.0f, 0.0f));
+    _mission->setPosition(glm::vec3(0.0f, 0.0f, 0.0f));
+    guest->setPosition(glm::vec3(8.0f, 0.0f, 0.0f));
+    _trask->setPosition(glm::vec3(0.0f, 2.0f, 0.0f));
+    ASSERT_EQ(guest, _session->pairedFollowLeader(_mission->id()));
+    ASSERT_EQ(nullptr, _session->pairedFollowLeader(_trask->id())) << "the host's companion follows the party";
+
+    auto follow = [&](const std::shared_ptr<Creature> &creature) {
+        auto action = _game->newAction<FollowLeaderAction>();
+        for (int step = 0; step < 15 && !action->isCompleted(); ++step) {
+            action->execute(action, *creature, 0.1f);
+        }
+    };
+    follow(_mission);
+    follow(_trask);
+    EXPECT_GT(_mission->position().x, 1.0f) << "Mission walked toward the guest's character";
+    EXPECT_LT(_trask->position().x, -1.0f) << "Trask walked toward the host's leader";
+
+    // The guest switches to Mission: now the guest's own character follows her.
+    ASSERT_EQ(net::CommandReject::None, pick(_main));
+    EXPECT_EQ(_mission, _session->pairedFollowLeader(_main));
+    EXPECT_EQ(nullptr, _session->pairedFollowLeader(_mission->id()));
 }
 
 TEST_F(CoopFreeSessionTest, a_guest_plays_its_own_character_outside_the_party_and_never_a_companion) {
