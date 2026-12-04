@@ -157,6 +157,27 @@ void ModelSceneNode::update(float dt) {
     applyReferenceAim();
 }
 
+void ModelSceneNode::refreshStalePose() {
+    if (!_enabled || _culled || !_culledLastTick) {
+        return;
+    }
+    for (auto &channel : _animChannels) {
+        if (!channel.anim) {
+            continue;
+        }
+        channel.stateByNodeNumber.clear();
+        if (const auto &animRoot = channel.anim->rootNode()) {
+            computeAnimationStates(channel, channel.time, *_model->rootNode(), *animRoot);
+        }
+    }
+    // A write outside a tick is a presentation write: the next tick blends
+    // from this pose.
+    applyAnimationStates(*_model->rootNode(), layerCount());
+    computeAbsoluteTransforms();
+    applyReferenceAim();
+    _culledLastTick = false;
+}
+
 void ModelSceneNode::renderLeafs(IRenderPass &pass, const std::vector<SceneNode *> &leafs) {
     for (auto &leaf : leafs) {
         static_cast<MeshSceneNode *>(leaf)->render(pass);

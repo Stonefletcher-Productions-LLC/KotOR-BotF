@@ -268,6 +268,11 @@ void SceneGraph::updatePresentation(float dt) {
         return;
     }
     cullRoots();
+    // A model that comes into view between ticks (or while the simulation is
+    // held) shows its animated pose now, not its bind pose.
+    for (auto &root : _modelRoots) {
+        root->refreshStalePose();
+    }
     refresh();
     updateLighting();
     updateObjectLighting(dt);
