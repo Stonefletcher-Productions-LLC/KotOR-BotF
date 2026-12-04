@@ -319,6 +319,30 @@ class BackupCleanupTests(SetupFixture):
         self.assertTrue(installer.BACKUP_NAME.fullmatch(result.backup.name))
         self.assertTrue((self.engine / "saves" / "000001 - Game0" / "savegame.sav").is_file())
 
+    def work_folders(self):
+        return [path for path in self.home.iterdir() if path.name.startswith(".b-")]
+
+    def test_successful_repair_removes_its_working_files(self):
+        with mock.patch.object(installer, "run_worker"):
+            self.repair()
+        self.assertEqual(self.work_folders(), [])
+
+    def test_repair_succeeds_when_working_files_cannot_be_removed(self):
+        remove_tree = installer._remove_tree
+        def locked(path):
+            if path.name.endswith("-mods"):
+                raise PermissionError(13, "in use", str(path))
+            remove_tree(path)
+        with mock.patch.object(installer, "run_worker"), \
+                mock.patch.object(installer, "_remove_tree", side_effect=locked):
+            result = self.repair()
+        self.assertTrue(result.backup.is_dir())
+        self.assertFalse((self.installed / "verification-failed.txt").exists())
+        self.assertTrue((self.installed / "game" / "chitin.key").is_file())
+        leftover = self.work_folders()
+        self.assertEqual(len(leftover), 1)
+        self.assertIn(f"Some working files could not be removed: {leftover[0]}", result)
+
     def test_failed_verification_during_repair_removes_nothing(self):
         old = self.make_backup("backup-.b-old_0001")
         failure = installer.subprocess.CalledProcessError(1, "verify")

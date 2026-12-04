@@ -258,6 +258,16 @@ def _remove_tree(path):
     shutil.rmtree(target, onerror=retry_writable)
 
 
+def remove_work_files(path):
+    """Delete setup's scratch files. Returns a note for the completion message when some remain."""
+    try:
+        if _plain_directory(path):
+            _remove_tree(path)
+    except OSError:
+        return f"\nSome working files could not be removed: {path}"
+    return ""
+
+
 def saves_carried_forward(folder, engine):
     """Whether every save under folder also exists in the current engine's saves.
 
@@ -983,6 +993,8 @@ class Installer:
             log = home / f"install-work-{stage.name[3:]}.log"
             log.touch()
             staged_game = stage / "game"
+            # Kept beside the stage so a verified setup is published before these files are deleted.
+            extracted = stage.with_name(f"{stage.name}-mods")
             try:
                 progress("Checking and copying your clean Steam install")
                 stage_game(game, staged_game)
@@ -991,43 +1003,38 @@ class Installer:
                     def extraction_log(message):
                         print(message, file=stream)
                         progress(message)
-                    acquire.unpack_archives(self.catalog, folder, stage / "extracted", log=extraction_log)
+                    acquire.unpack_archives(self.catalog, folder, extracted, log=extraction_log)
                 progress("Applying the recorded mods. See Open log for details after this step.")
-                run_worker(log, "replay", "--game", staged_game, "--extracted", stage / "extracted", progress=progress)
+                run_worker(log, "replay", "--game", staged_game, "--extracted", extracted, progress=progress)
                 progress("Verifying the installed game against the recorded baseline")
                 run_worker(log, "verify", staged_game, progress=progress)
                 destination = installed / "game"
                 backup_path = home / f"backup-{stage.name}"
                 if (not (installed / "external-game.txt").exists()
                         and runtime_matches(ready_engine(installed, destination))):
-                    shutil.rmtree(stage / "extracted")
                     acquire.check_cancelled()
                     backup = replace_setup(staged_game, destination, backup_path)
-                    stage.rmdir()
                     (installed / "verification-failed.txt").unlink(missing_ok=True)
+                    leftover = remove_work_files(stage) + remove_work_files(extracted)
                     progress("Removing older setup backups")
-                    return finish_repair(home, backup, f"Repair passed verification. Previous game files saved in {backup}.")
+                    return finish_repair(home, backup,
+                                         f"Repair passed verification. Previous game files saved in {backup}.{leftover}")
                 # Write the final path before publishing the staged installation.
                 engine = extract_engine(stage / "runtime", destination)
                 preserve_runtime_data(runtime_from_marker(installed), engine)
                 (stage / "verified-engine.txt").write_text(str(engine.relative_to(stage)), encoding="utf-8")
-                shutil.rmtree(stage / "extracted")
                 acquire.check_cancelled()
                 backup = replace_setup(stage, installed, backup_path if repairing else None)
+                leftover = remove_work_files(extracted)
                 if backup:
                     progress("Removing older setup backups")
-                    return finish_repair(home, backup, f"Repair passed verification. Previous setup saved in {backup}.")
-                return "Installation passed verification. Co-op is ready to launch."
+                    return finish_repair(home, backup,
+                                         f"Repair passed verification. Previous setup saved in {backup}.{leftover}")
+                return f"Installation passed verification. Co-op is ready to launch.{leftover}"
             except Exception as error:
                 cleanup = ""
-                if stage.is_dir() and stage.resolve() == stage and stage.parent == home:
-                    try:
-                        cleanup_path = stage
-                        if os.name == "nt" and stage.drive and not stage.drive.startswith("\\"):
-                            cleanup_path = "\\\\?\\" + str(stage)
-                        shutil.rmtree(cleanup_path)
-                    except OSError:
-                        cleanup = f"\nSome working files could not be removed: {stage}"
+                if stage.resolve() == stage and stage.parent == home:
+                    cleanup = remove_work_files(stage) + remove_work_files(extracted)
                 if isinstance(error, acquire.SetupCancelled) and not cleanup:
                     raise
                 hint = ""

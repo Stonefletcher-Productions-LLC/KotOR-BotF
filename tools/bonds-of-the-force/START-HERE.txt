@@ -6,6 +6,11 @@ build 4143502). You need your own copy of the game and enough disk space for
 the downloads, their extracted contents, and a separate 26 GB game copy.
 Keep the installer files together in the folder created by extracting this ZIP.
 
+Windows may show "Windows protected your PC" the first time you open the
+installer, because this preview is not code-signed. Select More info, then
+Run anyway. To confirm your download is intact, compare the ZIP with the
+SHA-256 value published alongside it.
+
 Already set up?
 Open the installer and select Launch co-op. To check an existing installation,
 open Advanced and select Verify existing setup. Choose your previous setup
