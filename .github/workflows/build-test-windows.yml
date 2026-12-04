@@ -4,11 +4,19 @@ on:
     branches: [main]
     paths-ignore:
       - 'docs/**'
+      - 'doc/**'
       - 'README.md'
+      - 'CONTRIBUTING.md'
+      - '.github/workflows/docs-check.yml'
+      - '.github/workflows/project-tracker.yml'
   pull_request:
     paths-ignore:
       - 'docs/**'
+      - 'doc/**'
       - 'README.md'
+      - 'CONTRIBUTING.md'
+      - '.github/workflows/docs-check.yml'
+      - '.github/workflows/project-tracker.yml'
   workflow_dispatch:
     inputs:
       package_runtime:

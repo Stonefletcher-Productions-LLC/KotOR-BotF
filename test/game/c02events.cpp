@@ -42,6 +42,7 @@
 #include "reone/game/script/routines.h"
 #include "reone/resource/dialog.h"
 #include "reone/resource/gff.h"
+#include "reone/scene/node/camera.h"
 #include "reone/script/executioncontext.h"
 #include "reone/script/program.h"
 #include "reone/system/clock.h"
@@ -601,27 +602,35 @@ TEST_F(C02EventsTest, client_leave_runs_as_the_module_with_the_exiting_leader) {
 
 // Upstream: Module::update runs the heartbeat on the module's turn (it
 // alternates with the area's) once six seconds of world time have passed.
-// MERGE-NOTE(t4): kept off, fixture gap: upstream runs the module heartbeat from Module::update (on the module's turn, from world time), and Module::update crashes in this fixture (SEH 0xc0000005); rewritten onto upstream's path, needs a fuller module fixture
-#if 0
 TEST_F(C02EventsTest, module_heartbeat_runs_every_six_seconds_of_world_time) {
     loadModuleInfo({Gff::Field::newResRef("Mod_OnHeartbeat", "c02_heartbeat")});
     auto module = _game->module();
+    // The module updates its player before the area and heartbeat.
+    ON_CALL(_sceneGraph, newCamera()).WillByDefault(Invoke([this]() {
+        return std::make_shared<scene::CameraSceneNode>(
+            _sceneGraph, _services->graphics, _services->audio, _services->resource);
+    }));
+    _area->initCameras(glm::vec3(0.0f), 0.0f);
+    TestGameModule::loadModulePlayer(*module);
     countRequests("c02_heartbeat");
+
     auto tick = [&](float seconds) {
         TestGameModule::advanceWorldTime(*_game, seconds);
         module->update(0.0f);
         module->update(0.0f);
     };
 
-    tick(6.1f);
-    const int first = requests("c02_heartbeat");
-    EXPECT_EQ(1, first);
+    tick(6.1f); // The first due heartbeat starts the clock.
+    EXPECT_EQ(0, requests("c02_heartbeat"));
     tick(5.0f);
-    EXPECT_EQ(first, requests("c02_heartbeat"));
+    EXPECT_EQ(0, requests("c02_heartbeat"));
     tick(1.2f);
-    EXPECT_EQ(first + 1, requests("c02_heartbeat"));
+    EXPECT_EQ(1, requests("c02_heartbeat"));
+    tick(5.0f);
+    EXPECT_EQ(1, requests("c02_heartbeat"));
+    tick(1.2f);
+    EXPECT_EQ(2, requests("c02_heartbeat"));
 }
-#endif
 
 // --- utp:OnClosed -----------------------------------------------------------
 

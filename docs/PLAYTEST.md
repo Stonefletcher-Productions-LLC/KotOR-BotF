@@ -19,7 +19,11 @@ Guests watch until the party has an eligible companion for them to control.
 - Use the same playtest build on every PC. Installer v0.1.0 bundles engine
   revision `3c01c1889`. To test newer changes, see [Building](BUILDING.md).
 - Copy the save you plan to test and keep a separate campaign slot. The first
-  file verification can take several minutes on a large mod install.
+  file verification can take several minutes on a large mod install. The Co-op
+  screen names the current phase (engine, K1 or K2). During the K1 and K2 scans
+  it shows how many files were checked, how many came from the local cache, and
+  how many MiB were read. A warm scan that reads no bytes is still verifying
+  file metadata, not stalled.
 
 ## Play on the same network
 

@@ -364,7 +364,7 @@ Fingerprint fingerprintInstall(const std::filesystem::path &gamePath,
                 if (!after || !(*before == *after)) return 0;
                 nextCache.emplace(cacheKey, it->second);
                 if (fileVerified) {
-                    fileVerified();
+                    fileVerified(true);
                 }
                 return it->second.digest;
             }
@@ -383,7 +383,7 @@ Fingerprint fingerprintInstall(const std::filesystem::path &gamePath,
             cacheDirty = true;
         }
         if (digest && fileVerified) {
-            fileVerified();
+            fileVerified(false);
         }
         return digest;
     };

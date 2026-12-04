@@ -259,8 +259,10 @@ bool Game::beginCoopSession(const CoopLaunch &launch, std::string &error) {
         // transport setup and all session callbacks stay on the main thread.
         _coopPreparation = std::make_shared<CoopPreparation>(
             [gamePath, k2Path, executablePath, k1CachePath, k2CachePath](const CoopPreparation::Progress &progress,
-                                                                    const CoopPreparation::FileVerified &fileVerified) {
+                                                                    const CoopPreparation::FileVerified &fileVerified,
+                                                                    const CoopPreparation::PhaseChanged &phaseChanged) {
                 CoopPreparedFiles result;
+                phaseChanged(CoopPreparation::Phase::Engine);
                 auto executableHash = net::hashFile(executablePath, progress);
                 if (!progress(0)) {
                     result.cancelled = true;
@@ -274,6 +276,7 @@ bool Game::beginCoopSession(const CoopLaunch &launch, std::string &error) {
                 std::snprintf(build, sizeof(build), "reone-coop/p%u/%016llx", static_cast<unsigned>(net::kProtocolVersion),
                               static_cast<unsigned long long>(executableHash));
                 result.build = build;
+                phaseChanged(CoopPreparation::Phase::K1);
                 result.k1 = net::fingerprintInstall(gamePath, progress, k1CachePath, fileVerified);
                 if (!progress(0)) {
                     result.cancelled = true;
@@ -284,6 +287,7 @@ bool Game::beginCoopSession(const CoopLaunch &launch, std::string &error) {
                     return result;
                 }
                 if (!k2Path.empty()) {
+                    phaseChanged(CoopPreparation::Phase::K2);
                     result.k2 = net::fingerprintInstall(k2Path, progress, k2CachePath, fileVerified);
                     if (!progress(0)) {
                         result.cancelled = true;
@@ -307,16 +311,40 @@ bool Game::beginCoopSession(const CoopLaunch &launch, std::string &error) {
     }
 }
 
+namespace {
+
+// Takes the phase from the caller so one poll never labels counters with a
+// phase that a concurrent transition already replaced.
+std::string coopPreparationSummary(const CoopPreparation &preparation, CoopPreparation::Phase phase) {
+    if (preparation.cancelled()) {
+        return "Cancelling file verification...";
+    }
+    const auto mib = std::to_string(preparation.bytes() / (1024 * 1024));
+    switch (phase) {
+    case CoopPreparation::Phase::Engine:
+        // One executable is read here, so a file count would stay at zero.
+        return "Checking the engine build... " + mib + " MiB read. You can cancel before connecting.";
+    case CoopPreparation::Phase::K1:
+    case CoopPreparation::Phase::K2: {
+        const auto cached = preparation.cacheHits();
+        const char *which = phase == CoopPreparation::Phase::K1 ? "K1" : "K2";
+        return std::string("Verifying installed ") + which + " game files... " +
+               std::to_string(preparation.filesVerified()) + " files checked" +
+               (cached ? ", " + std::to_string(cached) + " from cache" : std::string()) + ", " + mib +
+               " MiB read. You can cancel before connecting.";
+    }
+    default:
+        return "Preparing file verification... You can cancel before connecting.";
+    }
+}
+
+} // namespace
+
 std::string Game::coopPreparationText() const {
     if (!_coopPreparation) {
         return _coopPreparationError;
     }
-    if (_coopPreparation->cancelled()) {
-        return "Cancelling file verification...";
-    }
-    return "Verifying installed game files... " + std::to_string(_coopPreparation->filesVerified()) +
-           " files checked, " + std::to_string(_coopPreparation->bytes() / (1024 * 1024)) +
-           " MiB read. You can cancel before connecting.";
+    return coopPreparationSummary(*_coopPreparation, _coopPreparation->phase());
 }
 
 void Game::pollCoopPreparation() {
@@ -462,9 +490,13 @@ void Game::initCoopConsole() {
             boost::json::object status {{"role", "none"}};
             if (_coopPreparation) {
                 status["state"] = _coopPreparation->cancelled() ? "cancelling" : "preparing";
+                // Read the phase before the counters it labels.
+                const auto phase = _coopPreparation->phase();
+                status["phase"] = CoopPreparation::phaseName(phase);
                 status["bytesHashed"] = _coopPreparation->bytes();
                 status["filesVerified"] = _coopPreparation->filesVerified();
-                status["progress"] = coopPreparationText();
+                status["filesFromCache"] = _coopPreparation->cacheHits();
+                status["progress"] = coopPreparationSummary(*_coopPreparation, phase);
             } else if (!_coopPreparationError.empty()) {
                 status["state"] = "failed";
                 status["error"] = _coopPreparationError;

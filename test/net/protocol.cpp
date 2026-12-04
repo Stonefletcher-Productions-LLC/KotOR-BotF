@@ -1096,17 +1096,29 @@ TEST(NetFingerprint, persistent_cache_matches_uncached_skips_rehash_and_invalida
     ASSERT_TRUE(uncached.present);
 
     uint64_t coldBytes = 0;
-    auto cold = fingerprintInstall(game, [&](uint64_t b) { coldBytes += b; return true; }, cacheFile);
+    uint64_t coldFiles = 0;
+    uint64_t coldCached = 0;
+    auto cold = fingerprintInstall(game, [&](uint64_t b) { coldBytes += b; return true; }, cacheFile,
+                                   [&](bool fromCache) {
+                                       ++coldFiles;
+                                       if (fromCache) ++coldCached;
+                                   });
     EXPECT_EQ(uncached, cold);
     EXPECT_GT(coldBytes, 0u);
+    EXPECT_EQ(3u, coldFiles) << "chitin.key, dialog.tlk and the Override file are reported";
+    EXPECT_EQ(0u, coldCached) << "a first scan reads every covered file";
     // Unsupported filesystems need not create an empty cache.
     EXPECT_FALSE(std::filesystem::exists(game / "coop-fingerprint-k1.cache")) << "cache must stay outside game install";
 
     // Warm scans still verify each file, even when hashing reads no bytes.
     uint64_t warmBytes = 0;
     uint64_t warmFiles = 0;
+    uint64_t warmCached = 0;
     auto warm = fingerprintInstall(
-        game, [&](uint64_t b) { warmBytes += b; return true; }, cacheFile, [&]() { ++warmFiles; });
+        game, [&](uint64_t b) { warmBytes += b; return true; }, cacheFile, [&](bool fromCache) {
+            ++warmFiles;
+            if (fromCache) ++warmCached;
+        });
     EXPECT_EQ(uncached, warm);
     EXPECT_EQ(3u, warmFiles);
     std::ifstream cached(cacheFile);
@@ -1116,6 +1128,8 @@ TEST(NetFingerprint, persistent_cache_matches_uncached_skips_rehash_and_invalida
     cached.close();
     // Unsupported filesystems deliberately store no entries and re-read bytes.
     EXPECT_EQ(cacheLines > 2 ? 0u : coldBytes, warmBytes);
+    EXPECT_EQ(cacheLines > 2 ? warmFiles : 0u, warmCached)
+        << "warm activity distinguishes reused digests from files whose bytes were read";
 #ifdef _WIN32
     // This test's standard Windows scratch volume is NTFS: retain its benefit.
     EXPECT_EQ(0u, warmBytes);

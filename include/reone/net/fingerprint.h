@@ -15,8 +15,11 @@ namespace net {
 /** Byte delta since last callback; false cancels. Zero is a cancellation poll. */
 using FingerprintProgress = std::function<bool(uint64_t)>;
 
-/** Called once per successfully checked resource, including cache hits. */
-using FingerprintFileVerified = std::function<void()>;
+/**
+ * Called once per successfully checked resource, including cache hits.
+ * \p fromCache is true when the digest was reused without reading the bytes.
+ */
+using FingerprintFileVerified = std::function<void(bool fromCache)>;
 
 /**
  * Fingerprint of a game install, compared in the co-op handshake.

@@ -8,7 +8,7 @@
 
 Play *Star Wars: Knights of the Old Republic* with friends. One of you plays the protagonist and hosts the campaign. The others take control of companions you recruit along the way. When Carth joins the party, a friend can play **your save's Carth**, with his equipment, combat abilities, and place in the story.
 
-**Windows playtest prerelease.** The [Windows installer v0.1.0](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/releases/tag/installer-v0.1.0) bundles the earlier BoTF engine and uses a clean English Steam copy of KotOR 1. The [four-character installer](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/71) is in testing. Use the same build on every PC.
+**Windows playtest downloads.** Check the [release notes](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/releases) for the modes included in each installer. The Windows v0.2.0 playtest installer includes four-character co-op. The [release checklist](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/71) tracks the paired-mode installer and its validation. Each player needs a clean English Steam copy of KotOR 1 and the same installer version.
 
 **[Start a playtest](#start-a-campaign-test)** ? [Gameplay screenshots](https://stonefletcher.com/#current-project) ? [Progress tracker](#current-development-and-progress) ? [Report a bug](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/new?template=playtest-bug.yml)
 
@@ -51,7 +51,7 @@ Captured in the Windows development build of Bonds of the Force with the KOTOR C
 
 ## Start a campaign test
 
-1. **Match your installs.** Each player needs a PC copy of KotOR 1, the same community mods and options, and the same Bonds of the Force build. Use the [Windows playtest installer](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/releases/tag/installer-v0.1.0) on every PC, or [build from source](docs/BUILDING.md).
+1. **Match your installs.** Each player needs a PC copy of KotOR 1, the same community mods and options, and the same Bonds of the Force build. Use the [Windows playtest installer listed in the release notes](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/releases) on every PC, or [build from source](docs/BUILDING.md).
 2. **Host a campaign.** Open **Co-op** and select **Host Co-op** or **Host Three-Player**, let file verification finish, then start a game or load a copied save. The host keeps the save and makes story choices.
 3. **Invite a friend on the same network.** Choose **Invite players ? Copy direct invite**. Your friend pastes it into **Join by invite**. Approve the guest on the host. For a quick movement test, load a save with a recruited companion in the active party.
 

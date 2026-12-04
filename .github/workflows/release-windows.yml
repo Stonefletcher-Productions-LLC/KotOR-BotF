@@ -1,7 +1,8 @@
 name: Build a release on Windows
 on:
   push:
-    # The installer release attaches the verified runtime from Windows CI.
+    # Installer releases attach a separately qualified package. Their tags do
+    # not start the legacy engine builder or create a second release draft.
     tags: ["*", "!installer-*"]
   workflow_dispatch:
     inputs:
