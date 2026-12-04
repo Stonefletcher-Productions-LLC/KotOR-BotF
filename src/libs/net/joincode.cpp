@@ -180,8 +180,18 @@ std::string sanitizeJoinEntry(std::string_view text) {
             auto token = text.substr(i);
             auto end = token.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-:.[],");
             token = token.substr(0, end);
-            if (auto address = normalizePeerInvite(token); !address.empty()) {
-                return address;
+            // In a chat message, sentence punctuation may follow the invite
+            // ("join BOTF-1.2.3.4:27015."). An entry that is only the token is
+            // being typed, so keep a separator the player just entered there.
+            const bool surrounded = i > 0 || i + token.size() < text.size();
+            for (;;) {
+                if (auto address = normalizePeerInvite(token); !address.empty()) {
+                    return address;
+                }
+                if (!surrounded || token.empty() || std::string_view(".,:").find(token.back()) == std::string_view::npos) {
+                    break;
+                }
+                token.remove_suffix(1);
             }
         }
     }

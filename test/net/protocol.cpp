@@ -558,6 +558,14 @@ TEST(NetJoinCode, extracts_chat_invites_without_combining_words) {
     EXPECT_EQ("BOTF-[2001:db8::1]:27015,8.8.4.4:49155", sanitizeJoinEntry("join: BOTF-[2001:DB8::1]:27015,8.8.4.4:49155 thanks"));
     EXPECT_EQ("BOTF-1.2.3.4:27015", sanitizeJoinEntry("join me: BOTF-1.2.3.4:27015 thanks!"));
     EXPECT_EQ("BOTF-[2001:db8::1]:27015", sanitizeJoinEntry("join me: botf-[2001:DB8::1]:27015\n"));
+    // Sentence punctuation after the invite is not part of it.
+    EXPECT_EQ("BOTF-1.2.3.4:27015", sanitizeJoinEntry("Join me at BOTF-1.2.3.4:27015."));
+    EXPECT_EQ("BOTF-1.2.3.4:27015", sanitizeJoinEntry("BOTF-1.2.3.4:27015, see you there"));
+    EXPECT_EQ("BOTF-1.2.3.4:27015", sanitizeJoinEntry("invite: BOTF-1.2.3.4:27015:"));
+    EXPECT_EQ("BOTF-[2001:db8::1]:27015,8.8.4.4:49155", sanitizeJoinEntry("Use BOTF-[2001:DB8::1]:27015,8.8.4.4:49155..."));
+    // A player typing a two-endpoint invite keeps the separator they just typed.
+    EXPECT_EQ("BOTF-1.2.3.4:27015,", sanitizeJoinEntry("BOTF-1.2.3.4:27015,"));
+    EXPECT_EQ("BOTF-[2001:DB8::1]:27015,", sanitizeJoinEntry("botf-[2001:db8::1]:27015,"));
     EXPECT_EQ("K7QM-4TXR", sanitizeJoinEntry("  k7qm-4txr  "));
     EXPECT_EQ("BOTF-", sanitizeJoinEntry("botf-"));
     EXPECT_TRUE(sanitizeJoinEntry(std::string(1000, 'A')).empty());
