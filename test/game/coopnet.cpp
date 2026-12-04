@@ -2113,6 +2113,7 @@ TEST_F(CoopSessionTest, an_upstream_visual_goes_to_guests_with_its_source_durati
     EXPECT_EQ(1 | net::kVfxApplyMiss, event.mode) << "temporary, a miss";
     EXPECT_FLOAT_EQ(1.5f, event.duration);
     EXPECT_FLOAT_EQ(2.0f, event.location.y) << "the host's miss point";
+    const auto applyHandle = event.handle;
 
     // Removed on the host: the guests' copy ends with it.
     application->ended = true;
@@ -2122,7 +2123,7 @@ TEST_F(CoopSessionTest, an_upstream_visual_goes_to_guests_with_its_source_durati
     ASSERT_EQ(1u, batches.size());
     ASSERT_EQ(1u, batches[0].events.size());
     EXPECT_EQ(net::EventKind::VfxEnd, batches[0].events[0].kind);
-    EXPECT_EQ(event.handle, batches[0].events[0].handle);
+    EXPECT_EQ(applyHandle, batches[0].events[0].handle);
 }
 
 namespace reone {
@@ -4249,6 +4250,75 @@ TEST_F(CoopPairedSessionTest, a_missing_chosen_companion_is_reserved_until_they_
     EXPECT_FALSE(_session->isPlayerControlled(main));
 }
 
+// Issue #28: saving and reloading while a plot forces a party without the
+// guest's chosen companion keeps that reservation; nobody else takes it over.
+TEST_F(CoopPairedSessionTest, saving_and_loading_during_a_forced_party_keeps_the_reserved_companion) {
+    traskJoins();
+    auto mission = addCreature("end_mission", glm::vec3(3.0f, 0.0f, 0.0f), Faction::Friendly1);
+    auto spare = addCreature("spare_crew", glm::vec3(4.0f, 0.0f, 0.0f), Faction::Friendly1);
+    auto &party = _game->party();
+    ASSERT_TRUE(party.addAvailableMember(1, mission));
+    ASSERT_TRUE(party.addAvailableMember(2, spare));
+    ASSERT_TRUE(party.addMember(1, mission));
+    ASSERT_TRUE(_session->restorePartyPreferences("{\"version\":1,\"players\":{},\"pairedNpc\":1}"));
+    join(sampleGuest());
+    tick();
+    tick();
+    const uint32_t main = guestId();
+    ASSERT_NE(0u, main);
+
+    net::Command change;
+    change.type = net::CommandType::PickSlot;
+    change.seq = 1;
+    change.actor = main;
+    _client.send(change);
+    tick();
+    ASSERT_TRUE(_session->isPlayerControlled(mission->id()));
+
+    // The plot forces Trask and the spare crew member; the chosen companion is away.
+    ASSERT_TRUE(party.removeMember(1));
+    ASSERT_TRUE(party.addMember(2, spare));
+    tick();
+    ASSERT_TRUE(_session->isPlayerControlled(main));
+
+    const auto saved = _session->serializePartyPreferences();
+    ASSERT_FALSE(saved.empty());
+    const auto metadata = boost::json::parse(saved).as_object();
+    ASSERT_TRUE(metadata.contains("pairedNpc"));
+    EXPECT_EQ(1, metadata.at("pairedNpc").as_int64()) << "the forced stand-in is not saved as the guest's choice";
+
+    // Reload the same save while the forced party is still active.
+    ASSERT_TRUE(_session->restorePartyPreferences(saved));
+    EXPECT_EQ(saved, _session->serializePartyPreferences());
+    EXPECT_EQ(1, _session->pairedGuestNpc());
+    tick();
+    tick();
+    EXPECT_TRUE(_session->isPlayerControlled(main)) << "the guest keeps their own character across the reload";
+    EXPECT_FALSE(_session->isPairedGuestCompanion(spare->id()));
+    EXPECT_FALSE(_session->isPairedGuestCompanion(_trask->id()));
+    change.seq = 2;
+    _client.send(change);
+    tick();
+    EXPECT_TRUE(_session->isPlayerControlled(main));
+    EXPECT_FALSE(_session->isPlayerControlled(spare->id())) << "the forced companion is not stolen for the guest";
+    EXPECT_FALSE(_session->isPlayerControlled(_trask->id()));
+    EXPECT_EQ(1, _session->pairedGuestNpc());
+
+    // Saving again from the reloaded forced party still records the reservation.
+    EXPECT_EQ(saved, _session->serializePartyPreferences());
+
+    // The override ends: the reserved companion returns to the guest's pair.
+    ASSERT_TRUE(party.removeMember(2));
+    ASSERT_TRUE(party.addMember(1, mission));
+    tick();
+    EXPECT_TRUE(_session->isPairedGuestCompanion(mission->id()));
+    change.seq = 3;
+    _client.send(change);
+    tick();
+    EXPECT_TRUE(_session->isPlayerControlled(mission->id()));
+    EXPECT_FALSE(_session->isPlayerControlled(main));
+}
+
 // Paired authority (issue #27): each player drives one of their own two actors,
 // the host decides which, and nothing stale or foreign moves the other one.
 
@@ -6013,7 +6083,7 @@ TEST_F(CoopHostileTest, a_storm_of_mutated_messages_never_gets_a_client_anything
 // Review R2: Free Mode guest records follow the token, not the display name.
 class CoopFreeHostileTest : public CoopHostileTest {
 protected:
-    void startFree(bool askToJoin) {
+    void startFree(bool askToJoin, const std::string &mode = "free", int maxClients = 7) {
         _classes = std::make_unique<Classes>(_strings, _twoDas);
         ON_CALL(_engine.gameModule().classes(), get(_)).WillByDefault(Invoke([this](ClassType type) {
             auto &made = _made[type];
@@ -6026,19 +6096,20 @@ protected:
         _fake = fake.get();
         CoopConfig config;
         config.role = CoopRole::Host;
-        config.mode = "free";
+        config.mode = mode;
         config.build = "build-A";
         config.k1 = {true, 1, 2, 3};
-        config.maxClients = 7;
+        config.maxClients = maxClients;
         config.askToJoin = askToJoin;
         _session = std::make_shared<CoopSession>(*_game, config, std::move(fake));
         _session->pollNetwork();
     }
 
-    uint64_t joinFree(net::ConnectionId connection, const std::string &name, const std::string &character, uint64_t token = 0) {
+    uint64_t joinFree(net::ConnectionId connection, const std::string &name, const std::string &character, uint64_t token = 0,
+                      const std::string &mode = "free") {
         _fake->connect(connection);
         auto message = hello(name, token);
-        message.mode = "free";
+        message.mode = mode;
         say(connection, message);
         exchange();
         auto guest = sampleGuest();
@@ -6116,6 +6187,94 @@ TEST_F(CoopFreeHostileTest, absent_characters_are_bounded_and_a_reused_name_brin
     joinFree(202, "Guest1", "Fresh", tokens[1]);
     tick();
     EXPECT_EQ("Fresh", characterOf("Guest1"));
+}
+
+// Issue #28: a paired guest who drops mid-fight comes back to the same pair, and
+// combat orders the host had queued but not yet run are never replayed.
+TEST_F(CoopFreeHostileTest, a_paired_guest_dropped_mid_combat_rejoins_its_pair_without_replaying_queued_orders) {
+    startFree(false, "paired", 1);
+    _game->setCoopSession(_session); // the party reads the paired reservation from it
+    struct Detach {
+        Game &game;
+        ~Detach() { game.setCoopSession(nullptr); }
+    } detach {*_game};
+    bothJoinTheParty();
+    ASSERT_TRUE(_session->restorePartyPreferences("{\"version\":1,\"players\":{},\"pairedNpc\":1}"));
+    const uint64_t token = joinFree(1, "Alice", "Alice", 0, "paired");
+    ASSERT_NE(0u, token);
+    tick();
+    tick();
+    const auto guestOf = [this](const std::string &name) -> uint32_t {
+        auto status = clientStatus(name);
+        if (status.empty() || !status.contains("guest")) return 0;
+        return static_cast<uint32_t>(status.at("guest").as_object().at("id").to_number<int64_t>());
+    };
+    const uint32_t main = guestOf("Alice");
+    ASSERT_NE(0u, main);
+
+    net::Command pick;
+    pick.type = net::CommandType::PickSlot;
+    pick.seq = 1;
+    pick.actor = main;
+    say(1, pick);
+    exchange();
+    tick();
+    ASSERT_TRUE(_session->isPlayerControlled(_mission->id()));
+    ASSERT_TRUE(_mission->actions().empty());
+
+    // Orders for both characters of the pair reach the host's queue, then the
+    // guest drops before the tick that would run them.
+    net::Command attack;
+    attack.seq = 2;
+    attack.type = net::CommandType::Attack;
+    attack.actor = _mission->id();
+    attack.target = _sith->id();
+    say(1, attack);
+    net::Command move;
+    move.seq = 3;
+    move.type = net::CommandType::MoveTo;
+    move.actor = main;
+    move.point = {6.0f, 0.0f, 0.0f};
+    say(1, move);
+    exchange();
+    _fake->drop(1);
+    exchange();
+    tick();
+    EXPECT_FALSE(_session->isPlayerControlled(_mission->id())) << "the AI holds the companion while Alice is away";
+    EXPECT_TRUE(_mission->actions().empty()) << "the queued attack left with its player";
+    EXPECT_EQ(1, _session->pairedGuestNpc());
+
+    // Alice rejoins with her token: her own character and her companion come back.
+    EXPECT_EQ(token, joinFree(2, "Alice", "Impostor", token, "paired"));
+    tick();
+    tick();
+    EXPECT_EQ("Alice", characterOf("Alice")) << "the kept character, not the one resubmitted";
+    const uint32_t back = guestOf("Alice");
+    ASSERT_NE(0u, back);
+    EXPECT_EQ(1, _session->pairedGuestNpc());
+    EXPECT_TRUE(_session->isPairedGuestCompanion(_mission->id()));
+    EXPECT_FALSE(_session->isPairedGuestCompanion(_trask->id())) << "the host keeps the other companion";
+    EXPECT_TRUE(_session->isPlayerControlled(back) || _session->isPlayerControlled(_mission->id()));
+    EXPECT_FALSE(_session->isPlayerControlled(_trask->id()));
+    tick();
+    EXPECT_TRUE(_mission->actions().empty()) << "no stale attack replayed after the rejoin";
+    auto rejoined = _game->getObjectById<Creature>(back);
+    ASSERT_TRUE(rejoined);
+    EXPECT_TRUE(rejoined->actions().empty()) << "no stale move replayed after the rejoin";
+    for (const auto &result : _fake->received<net::CommandResult>(2, net::MessageType::CommandResult)) {
+        EXPECT_NE(2u, result.seq);
+        EXPECT_NE(3u, result.seq);
+    }
+
+    // The restored pair still switches as one.
+    pick.actor = _session->isPlayerControlled(back) ? back : _mission->id();
+    const bool onCompanion = pick.actor == _mission->id();
+    say(2, pick);
+    exchange();
+    tick();
+    EXPECT_EQ(!onCompanion, _session->isPlayerControlled(_mission->id()));
+    EXPECT_EQ(onCompanion, _session->isPlayerControlled(back));
+    EXPECT_FALSE(_session->isPlayerControlled(_trask->id()));
 }
 
 class CoopClientHostileTest : public CoopNetTest {
@@ -9255,6 +9414,99 @@ TEST_F(CoopHostileTest, story_saves_preserve_the_dormant_paired_preference) {
     EXPECT_EQ(1, metadata.at("pairedNpc").as_int64());
     ASSERT_TRUE(_session->restorePartyPreferences(saved));
     EXPECT_EQ(saved, _session->serializePartyPreferences());
+}
+
+// Issue #28: the layout is fixed when hosting starts. Loading a Paired save in a
+// Three-Player session does not let a second guest take a companion until the
+// host accepts them, and the saved pair grants nobody a seat.
+TEST_F(CoopHostileTest, a_paired_save_hosted_as_three_player_needs_host_approval_before_a_second_guest_takes_a_companion) {
+    auto fake = std::make_unique<FakeHostTransport>();
+    _fake = fake.get();
+    CoopConfig config;
+    config.role = CoopRole::Host;
+    config.mode = "story";
+    config.build = "build-A";
+    config.k1 = {true, 1, 2, 3};
+    config.maxClients = 2; // Three-Player, as startCoopSession sets it
+    config.askToJoin = true;
+    _session = std::make_shared<CoopSession>(*_game, config, std::move(fake));
+    _session->pollNetwork();
+    bothJoinTheParty();
+    // A Paired save: Alice played her own character with the mission companion.
+    const std::string pairedSave = "{\"version\":1,\"players\":{},\"pairedNpc\":1}";
+    ASSERT_TRUE(_session->restorePartyPreferences(pairedSave));
+    ASSERT_FALSE(_session->pairedMode());
+    EXPECT_FALSE(_session->isPairedGuestCompanion(_mission->id()));
+
+    auto waitingId = [this](const std::string &name) -> uint32_t {
+        for (const auto &player : _session->players()) {
+            if (player.name == name) {
+                EXPECT_TRUE(player.waiting) << name;
+                return player.clientId;
+            }
+        }
+        ADD_FAILURE() << name << " is not listed";
+        return 0;
+    };
+    const auto nobodyControlsCompanions = [this] {
+        EXPECT_FALSE(_session->isPlayerControlled(_trask->id()));
+        EXPECT_FALSE(_session->isPlayerControlled(_mission->id()));
+    };
+
+    ASSERT_NE(0u, join(1, "Alice"));
+    say(1, net::SlotRequest {});
+    exchange();
+    tick();
+    nobodyControlsCompanions();
+    ASSERT_TRUE(_session->answerJoin(waitingId("Alice"), true));
+    tick();
+    ASSERT_TRUE(lastSlot(1));
+    ASSERT_EQ(net::SlotStatus::Assigned, lastSlot(1)->status);
+    const uint32_t alice = lastSlot(1)->creatureId;
+    ASSERT_TRUE(alice == _trask->id() || alice == _mission->id());
+    const uint32_t other = alice == _trask->id() ? _mission->id() : _trask->id();
+
+    // The second guest is the Three-Player addition the Paired save never had.
+    ASSERT_NE(0u, join(2, "Bob"));
+    say(2, net::SlotRequest {});
+    exchange();
+    tick();
+    tick();
+    EXPECT_FALSE(_session->isPlayerControlled(other)) << "no companion before the host accepts Bob";
+    if (auto slot = lastSlot(2)) {
+        EXPECT_NE(net::SlotStatus::Assigned, slot->status);
+        EXPECT_EQ(0u, slot->creatureId);
+    }
+    net::Command grab;
+    grab.seq = 1;
+    grab.type = net::CommandType::PickSlot;
+    grab.item = _mission->tag();
+    say(2, grab);
+    exchange();
+    tick();
+    EXPECT_FALSE(_session->isPlayerControlled(other)) << "nor by asking for one by name";
+    EXPECT_EQ(alice, lastSlot(1)->creatureId) << "Alice keeps her companion";
+
+    ASSERT_TRUE(_session->answerJoin(waitingId("Bob"), true));
+    tick();
+    ASSERT_TRUE(lastSlot(2));
+    EXPECT_EQ(net::SlotStatus::Assigned, lastSlot(2)->status);
+    EXPECT_EQ(other, lastSlot(2)->creatureId);
+    EXPECT_TRUE(_session->isPlayerControlled(other));
+    EXPECT_EQ(alice, lastSlot(1)->creatureId);
+
+    // A third player has no seat in a Three-Player layout.
+    _fake->connect(3);
+    say(3, hello("Carol"));
+    exchange();
+    tick();
+    EXPECT_TRUE(_fake->received<net::Welcome>(3, net::MessageType::Welcome).empty());
+    EXPECT_EQ(2u, _session->players().size());
+
+    // The dormant Paired choice survives a save from this session.
+    const auto saved = boost::json::parse(_session->serializePartyPreferences()).as_object();
+    ASSERT_TRUE(saved.contains("pairedNpc"));
+    EXPECT_EQ(1, saved.at("pairedNpc").as_int64());
 }
 
 TEST_F(CoopHostileTest, story_forced_removal_revokes_queued_commands_and_steering_before_reassignment) {

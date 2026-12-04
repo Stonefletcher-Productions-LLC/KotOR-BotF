@@ -5,17 +5,33 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
+#include <functional>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <thread>
 
+#include "reone/net/routermapping.h"
+
 namespace reone::net {
 
-// Owned by the game across host sessions. Router requests run on a worker.
+// Which router protocols to try, and where. Tests point these at a fake
+// gateway; CI must never discover or modify a real one.
+struct PortMappingRoutes {
+    bool upnp {true};
+    std::function<std::optional<RouterGateway>()> gateway {findDefaultGateway};
+    RouterPortClient::Waits waits {RouterPortClient::defaultWaits()};
+};
+
+// Owned by the game across host sessions. Router requests run on a worker:
+// UPnP IGD v2 first when built in, then PCP, then NAT-PMP.
 // stop() clears the invite immediately and schedules lease cleanup.
 class PortMapping {
 public:
     PortMapping() = default;
+    explicit PortMapping(PortMappingRoutes routes) :
+        _routes(std::move(routes)) {
+    }
     ~PortMapping();
     PortMapping(const PortMapping &) = delete;
     PortMapping &operator=(const PortMapping &) = delete;
@@ -28,9 +44,22 @@ public:
 
 private:
     void run();
+    // Fallback: no invite was published, so the next route may try.
+    enum class Attempt {
+        Fallback,
+        Done
+    };
+
     void mapPort(uint16_t port, uint64_t request);
+    Attempt mapWithUpnp(uint16_t port, uint64_t request, std::string &failure);
+    Attempt mapWithRouter(uint16_t port, uint64_t request, std::string &failure);
+    bool publish(uint64_t request, const std::string &invite, const char *method,
+                 std::chrono::steady_clock::time_point expires);
+    bool waitUntil(uint64_t request, std::chrono::steady_clock::time_point when);
     bool isCurrent(uint64_t request) const;
-    void finish(uint64_t request, const char *status);
+    void finish(uint64_t request, const std::string &status);
+
+    PortMappingRoutes _routes;
 
     mutable std::mutex _mutex;
     std::condition_variable _changed;
