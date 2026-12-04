@@ -9,6 +9,8 @@ on:
       - 'CONTRIBUTING.md'
       - '.github/workflows/docs-check.yml'
       - '.github/workflows/project-tracker.yml'
+      # The installer is Python with its own tests; no C++ build reads it.
+      - 'tools/bonds-of-the-force/**'
   workflow_dispatch:
 
 concurrency:
