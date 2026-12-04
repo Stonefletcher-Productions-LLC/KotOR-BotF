@@ -6,8 +6,8 @@
   "baselineAccepted": false,
   "acceptedRevision": null,
   "acceptedManifest": null,
-  "evidenceUpdatedAt": "2026-12-04T06:44:31.435Z",
-  "summary": "Paired co-op passed a scoped Taris hideout playtest on two Windows PCs. The native equipment fix also passed a connected save/reload and re-equip on Windows loopback. The v0.2.0 Windows playtest installer is public with four-character co-op. Full campaign and mod validation, cross-household internet play, and final release acceptance remain open.",
+  "evidenceUpdatedAt": "2026-12-04T22:09:13.000Z",
+  "summary": "Paired co-op passed a scoped Taris hideout playtest on two Windows PCs. The native equipment fix also passed a connected save/reload and re-equip on Windows loopback. The v0.2.1 Windows pre-alpha installer is public with both co-op modes; it has not yet been installed or played on two PCs. Full campaign and mod validation, cross-household internet play, and final release acceptance remain open.",
   "gates": [
     {
       "id": "tutorial",
@@ -98,10 +98,16 @@
         39,
         71
       ],
-      "detail": "The v0.2.0 Windows playtest installer bundles the tested Release runtime and verified all 21,398 recorded game resources. The public download matched its published checksum. Two-PC gameplay on the exact packaged build and independent installer qualification remain open."
+      "detail": "The v0.2.1 Windows pre-alpha installer bundles the Release runtime that passed CI at 1c0c5633, and the public download matched its published checksum. The earlier v0.2.0 installer verified all 21,398 recorded game resources. A clean install, an upgrade from v0.2.0, and two-PC gameplay on the v0.2.1 build remain open."
     }
   ],
   "receipts": [
+    {
+      "title": "Public Windows v0.2.1 pre-alpha installer",
+      "issue": 71,
+      "state": "verified",
+      "detail": "Windows Release CI at 1c0c5633 passed the build, tests, and packaged launch smoke test. The installer bundled that exact runtime and opened. The published ZIP matched its SHA-256 after a fresh download. v0.2.1 and v0.2.0 cannot connect to each other. A clean install, an upgrade from v0.2.0, and a two-PC session on this build remain open."
+    },
     {
       "title": "Windows v0.2.0 Star Forge encounter and ending checkpoints",
       "issue": 67,
