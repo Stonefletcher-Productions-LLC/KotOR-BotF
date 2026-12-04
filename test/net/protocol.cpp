@@ -1005,6 +1005,16 @@ TEST(NetFingerprint, covers_key_modules_and_tlk) {
     write(root / "saves" / "test.sav", "private save");
     write(root / "engine.log", "different runtime log");
     EXPECT_EQ(modified, fingerprintInstall(root)) << "runtime files are excluded";
+
+    write(root / "Override" / "nested" / "script.ncs.BAK", "backup from another install");
+    write(root / "Override" / "Thumbs.db", "Windows folder metadata");
+    write(root / "Override" / ".DS_Store", "macOS folder metadata");
+    EXPECT_EQ(modified, fingerprintInstall(root)) << "unmounted Override artifacts are excluded";
+    const auto overrideTextures = root / "Override" / "textures.erf";
+    write(overrideTextures, "separately mounted K1 texture archive");
+    EXPECT_FALSE(installsCompatible(modified, fingerprintInstall(root)));
+    std::filesystem::remove(overrideTextures);
+
     std::filesystem::remove(root / "Override" / "nested" / "script.ncs");
     EXPECT_EQ(edited, fingerprintInstall(root)) << "empty directories do not alter content";
 
