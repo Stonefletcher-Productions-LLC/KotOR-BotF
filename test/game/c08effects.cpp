@@ -1056,20 +1056,18 @@ TEST_F(C08Test, surrender_retain_buffs_keeps_own_effects_but_the_plain_form_stri
     EXPECT_TRUE(malak->effects().empty());
 }
 
-// MERGE-NOTE(t4): kept off, upstream's LockObjectAction never locks here: a creature walks to the use
-// point first (no walkmesh in this fixture), and a placeable locking itself in the module area ends
-// the command (queue empty) with isLocked() still false; not traced further.
-#if 0
 TEST_F(C08Test, lock_object_locks_a_placeable) {
     // Upstream: a creature walks to the use point, works at the lock and rolls Security; an object
-    // locking itself (ActionLockObject on OBJECT_SELF) locks at once.
+    // locking itself (ActionLockObject on OBJECT_SELF) locks at once. A synthetic placeable starts
+    // with no hit points, which Placeable::isDead() reads as dead and the update loop clears its
+    // queued actions; give it one so the action runs.
     auto footlocker = _game->newPlaceable();
+    footlocker->setCurrentHitPoints(1);
     _baseArea->add(footlocker);
     footlocker->addAction(_game->newAction<LockObjectAction>(footlocker));
     footlocker->update(kTick);
     EXPECT_TRUE(footlocker->isLocked());
 }
-#endif
 
 // Linked modifiers count like plain ones (k_hen_canduser, k_def_buff).
 
