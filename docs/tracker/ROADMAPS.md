@@ -16,7 +16,7 @@ Paired co-op passed a scoped Taris hideout playtest on two Windows PCs. The nati
 
 **Status guide** ? **Verified** means the scenario described passed. **Needs validation** means more coverage is needed. **Untested** means the full milestone still lacks a qualifying run.
 
-**Issue snapshot (UTC)** 2026-12-04T03&#58;39&#58;46.481Z ? **Evidence reviewed (UTC)** 2026-12-04T03&#58;15&#58;55.404Z
+**Issue snapshot (UTC)** 2026-12-04T05&#58;48&#58;34.343Z ? **Evidence reviewed (UTC)** 2026-12-04T03&#58;15&#58;55.404Z
 
 ## Two players, four characters
 
