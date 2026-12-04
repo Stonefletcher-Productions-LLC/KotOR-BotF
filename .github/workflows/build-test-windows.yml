@@ -10,6 +10,11 @@ on:
       - 'docs/**'
       - 'README.md'
   workflow_dispatch:
+    inputs:
+      package_runtime:
+        description: Package the tested Windows Release runtime from main
+        type: boolean
+        default: false
 
 concurrency:
   # A manual main run can warm caches without being canceled by a push.
@@ -25,6 +30,20 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/build-windows
+      - name: Package and smoke-test the tested runtime
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.package_runtime
+        shell: pwsh
+        run: ./tools/package/make_ci_windows_artifact.ps1 -Commit $env:GITHUB_SHA -Out "$env:RUNNER_TEMP/botf-runtime"
+      - name: Upload qualified runtime
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.package_runtime
+        uses: actions/upload-artifact@v4
+        with:
+          name: botf-windows-release-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/botf-runtime/*.zip
+            ${{ runner.temp }}/botf-runtime/*.sha256
+            ${{ runner.temp }}/botf-runtime/runtime-manifest.json
+          if-no-files-found: error
 
   delete-superseded-ccache:
     needs: build
