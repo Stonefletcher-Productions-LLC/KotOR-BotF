@@ -159,7 +159,7 @@ async function build() {
   await fs.writeFile(path.join(output, 'index.html'), html, 'utf8');
   await fs.writeFile(path.join(output, 'preview.html'), inlinePreview(html), 'utf8');
   const roadmaps = renderRoadmaps(snapshot);
-  await fs.writeFile(path.join(output, 'ROADMAPS.md'), roadmaps, 'utf8');
+  await fs.writeFile(path.join(output, 'ROADMAPS.md'), renderRoadmaps(snapshot, '.'), 'utf8');
   const cards = { 'coop-status.svg': renderStatusMap(snapshot), ...renderModeCards(snapshot) };
   for (const [filename, svg] of Object.entries(cards)) {
     await fs.writeFile(path.join(output, filename), svg, 'utf8');

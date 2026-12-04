@@ -40,6 +40,12 @@ assert.ok(!pairedCard.includes('Complete three-player campaign'));
 assert.ok(threePlayerCard.includes('Complete three-player campaign'));
 assert.ok(!threePlayerCard.includes('Four-character party and ownership'));
 const roadmaps = renderRoadmaps(snapshot);
+const artifactRoadmaps = renderRoadmaps(snapshot, '.');
+for (const name of ['coop-two-player.svg', 'coop-three-player.svg', 'coop-status.svg']) {
+  assert.ok(roadmaps.includes('](../assets/' + name + ')'));
+  assert.ok(artifactRoadmaps.includes('](./' + name + ')'));
+}
+assert.match(roadmaps, /## Help test[\s\S]*## Playtest evidence[\s\S]*## Issue index/);
 assert.match(roadmaps, /## Two players, four characters[\s\S]*## Three players, three characters[\s\S]*## Shared campaign validation/);
 assert.equal(roadmaps.split('\n').filter(line => line.startsWith('| [#')).length, snapshot.issues.length);
 assert.ok(!renderRoadmaps(mapFixture).includes('<script>'));
