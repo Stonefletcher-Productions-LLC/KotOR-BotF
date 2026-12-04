@@ -5,13 +5,28 @@ runs:
       - name: Install dependencies
         shell: bash
         run: |-
+          # Only the Boost parts the build uses: libboost-all-dev also pulls MPI,
+          # Python bindings and every other compiled Boost library. libboost-dev
+          # carries all the headers; the rest are the libraries CMake looks for.
           apt-get update
           apt install --no-install-recommends -y \
             cmake ninja-build build-essential g++ ccache python3 git ca-certificates pkg-config libssl-dev libprotobuf-dev protobuf-compiler \
-            libboost-all-dev libsdl2-dev libsdl3-dev libglew-dev libopenal-dev libmad0-dev libwxgtk3.2-dev libgmock-dev \
+            libboost-dev libboost-program-options-dev libboost-json-dev libboost-exception-dev libboost-regex-dev libboost-stacktrace-dev \
+            libsdl3-dev libgl-dev libopenal-dev libmad0-dev libwxgtk3.2-dev libgmock-dev \
             libavcodec-dev libavformat-dev libavutil-dev libswresample-dev libswscale-dev
 
+      # GameNetworkingSockets and MiniUPnPc install into /opt/gns. The key names
+      # the container release and both versions; raise the trailing number when
+      # the build flags below change.
+      - name: Restore the co-op network libraries
+        uses: actions/cache/restore@v4
+        id: network-libs
+        with:
+          path: /opt/gns
+          key: linux-ubuntu-25.10-network-libs-gns-1.6.1-miniupnpc-2.3.4-v1
+
       - name: Build the co-op socket transport
+        if: steps.network-libs.outputs.cache-hit != 'true'
         shell: bash
         run: |-
           git clone --depth 1 --branch v1.6.1 https://github.com/ValveSoftware/GameNetworkingSockets.git "$RUNNER_TEMP/gns-source"
@@ -22,9 +37,9 @@ runs:
             -DUSE_CRYPTO=OpenSSL -DUSE_CRYPTO25519=OpenSSL
           cmake --build "$RUNNER_TEMP/gns-build" --parallel 2
           cmake --install "$RUNNER_TEMP/gns-build"
-          echo "LD_LIBRARY_PATH=/opt/gns/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" >> "$GITHUB_ENV"
 
       - name: Build MiniUPnPc
+        if: steps.network-libs.outputs.cache-hit != 'true'
         shell: bash
         run: |-
           git clone --depth 1 --branch miniupnpc_2_3_4 https://github.com/miniupnp/miniupnp.git "$RUNNER_TEMP/miniupnp"
@@ -33,6 +48,19 @@ runs:
             -DUPNPC_BUILD_STATIC=ON -DUPNPC_BUILD_SHARED=OFF -DUPNPC_BUILD_TESTS=OFF -DUPNPC_BUILD_SAMPLE=OFF
           cmake --build "$RUNNER_TEMP/miniupnpc-build" --parallel 2
           cmake --install "$RUNNER_TEMP/miniupnpc-build"
+
+      # Only main saves, so a pull request cannot replace what other runs restore.
+      # Saved before the engine build so a compile or test failure keeps it.
+      - name: Save the co-op network libraries
+        if: steps.network-libs.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: /opt/gns
+          key: ${{ steps.network-libs.outputs.cache-primary-key }}
+
+      - name: Put the co-op socket transport on the library path
+        shell: bash
+        run: echo "LD_LIBRARY_PATH=/opt/gns/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" >> "$GITHUB_ENV"
 
       - name: Configure ccache
         shell: bash

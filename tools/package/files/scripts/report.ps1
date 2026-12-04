@@ -10,6 +10,13 @@ foreach ($name in @("engine.log", "reone.cfg", "reone_settings.ini")) {
     $p = Join-Path $Root $name
     if (Test-Path $p) { Copy-Item $p $work }
 }
+# The co-op password is a reone.cfg option; reports get shared, so it stays out.
+$reportCfg = Join-Path $work "reone.cfg"
+if (Test-Path -LiteralPath $reportCfg) {
+    $lines = [System.IO.File]::ReadAllLines($reportCfg, [System.Text.Encoding]::Default) |
+        ForEach-Object { $_ -replace '^(\s*coop-password\s*=).*$', '$1<redacted>' }
+    [System.IO.File]::WriteAllLines($reportCfg, [string[]]@($lines), [System.Text.Encoding]::Default)
+}
 if (Test-Path $Logs) {
     $dest = Join-Path $work "logs"
     New-Item -ItemType Directory -Force $dest | Out-Null

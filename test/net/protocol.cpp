@@ -538,11 +538,61 @@ TEST(NetJoinCode, peer_invites_carry_numeric_addresses_without_a_service) {
     const std::vector<std::string> both {"[2001:db8::12]:27015", "8.8.4.4:49155"};
     EXPECT_EQ(both, peerInviteAddresses("BOTF-[2001:DB8::12]:27015,8.8.4.4:49155"));
     EXPECT_TRUE(peerInviteAddresses("BOTF-[2001:DB8::12]:27015,").empty());
-    EXPECT_TRUE(peerInviteAddresses("BOTF-[2001:DB8::12]:27015,8.8.4.4:49155,127.0.0.1:99").empty());
     EXPECT_TRUE(peerInviteAddresses("BOTF-8.8.4.4:49155,8.8.4.4:49155").empty());
-    EXPECT_EQ("BOTF-[2001:DB8::12]:27015,8.8.4.4:49155",
+    EXPECT_EQ("BOTF-[2001:db8::12]:27015,8.8.4.4:49155",
               combinePeerInvites("BOTF-[2001:DB8::12]:27015", "BOTF-8.8.4.4:49155"));
     EXPECT_EQ("BOTF-8.8.4.4:49155", combinePeerInvites({}, "BOTF-8.8.4.4:49155"));
+    EXPECT_EQ("BOTF-[2001:db8::12]:27015", combinePeerInvites("BOTF-[2001:db8::12]:27015", {}));
+    EXPECT_TRUE(combinePeerInvites({}, {}).empty());
+}
+
+TEST(NetJoinCode, internet_invites_append_lan_routes_up_to_the_cap) {
+    // Public routes first, then LAN routes for a guest on the host's network.
+    const std::vector<std::string> lan {"BOTF-192.168.1.10:27015", "BOTF-[fd12:3456::10]:27015"};
+    const auto invite = combinePeerInvites("BOTF-[2001:db8::12]:27015", "BOTF-8.8.4.4:49155", lan);
+    EXPECT_EQ("BOTF-[2001:db8::12]:27015,8.8.4.4:49155,192.168.1.10:27015,[fd12:3456::10]:27015", invite);
+    const std::vector<std::string> routes {"[2001:db8::12]:27015", "8.8.4.4:49155", "192.168.1.10:27015", "[fd12:3456::10]:27015"};
+    EXPECT_EQ(routes, peerInviteAddresses(invite));
+    EXPECT_EQ(invite, normalizePeerInvite(invite));
+    EXPECT_EQ(invite, sanitizeJoinEntry("join: " + invite + " see you there"));
+
+    // Only the mapped IPv4 route: LAN routes follow it.
+    EXPECT_EQ("BOTF-8.8.4.4:49155,192.168.1.10:27015", combinePeerInvites({}, "BOTF-8.8.4.4:49155", {lan.front()}));
+    // Without a public route the internet invite stays empty: the LAN invite covers that.
+    EXPECT_TRUE(combinePeerInvites({}, {}, lan).empty());
+    // A repeated, malformed or surplus route is dropped, never the public ones.
+    EXPECT_EQ("BOTF-8.8.4.4:49155,192.168.1.10:27015,10.0.0.2:27015,172.16.0.2:27015",
+              combinePeerInvites({}, "BOTF-8.8.4.4:49155",
+                                 {"BOTF-192.168.1.10:27015", "BOTF-8.8.4.4:49155", "garbage", "BOTF-10.0.0.2:27015",
+                                  "BOTF-172.16.0.2:27015", "BOTF-192.168.0.2:27015"}));
+}
+
+TEST(NetJoinCode, multi_route_invites_stay_bounded_and_parse_old_forms) {
+    // One- and two-route invites from earlier builds still parse unchanged.
+    EXPECT_EQ("BOTF-192.168.1.8:27015", normalizePeerInvite("BOTF-192.168.1.8:27015"));
+    EXPECT_EQ("BOTF-[2001:db8::12]:27015,8.8.4.4:49155", normalizePeerInvite("BOTF-[2001:DB8::12]:27015,8.8.4.4:49155"));
+    // Three or four routes of any family mix.
+    EXPECT_EQ(3u, peerInviteAddresses("BOTF-[2001:DB8::12]:27015,8.8.4.4:49155,127.0.0.1:99").size());
+    EXPECT_EQ(2u, peerInviteAddresses("BOTF-8.8.4.4:49155,192.168.1.10:27015").size());
+    // More than kMaxPeerInviteCandidates, a repeat in any position, or an empty route: invalid.
+    EXPECT_TRUE(peerInviteAddresses("BOTF-1.1.1.1:1,2.2.2.2:2,3.3.3.3:3,4.4.4.4:4,5.5.5.5:5").empty());
+    EXPECT_TRUE(peerInviteAddresses("BOTF-1.1.1.1:1,2.2.2.2:2,1.1.1.1:1").empty());
+    EXPECT_TRUE(peerInviteAddresses("BOTF-[2001:db8::1]:1,2.2.2.2:2,[2001:DB8:0::1]:1").empty());
+    EXPECT_TRUE(peerInviteAddresses("BOTF-1.1.1.1:1,,2.2.2.2:2").empty());
+    EXPECT_TRUE(peerInviteAddresses("BOTF-1.1.1.1:1,2.2.2.2:2,example.org:3").empty());
+    // The longest possible invite (four full IPv6 routes) fits the length bound.
+    std::string longest = "BOTF-";
+    for (int i = 0; i < 4; ++i) {
+        longest += (i ? "," : "") + std::string("[fd00:1111:2222:3333:4444:5555:6666:777") + std::to_string(i) + "]:65535";
+    }
+    ASSERT_LE(longest.size(), kMaxPeerInviteLength);
+    EXPECT_EQ(4u, peerInviteAddresses(longest).size());
+    EXPECT_EQ(longest, sanitizeJoinEntry(longest));
+    EXPECT_TRUE(peerInviteAddresses(longest + std::string(kMaxPeerInviteLength, ' ')).size() == 4u)
+        << "surrounding whitespace is trimmed before the length check";
+    // A partially typed long invite is kept while the player types it.
+    const auto partial = longest.substr(0, longest.size() - 3);
+    EXPECT_EQ(partial.size(), sanitizeJoinEntry(partial).size());
 }
 
 TEST(NetJoinCode, peer_invite_input_boundaries_and_canonical_ipv6) {
@@ -586,6 +636,45 @@ TEST(NetJoinCode, selects_ipv4_gateway_before_virtual_or_ipv6_adapters) {
     EXPECT_EQ("BOTF-192.168.2.10:27015", selectPeerInvites(candidates, 27015).direct);
     EXPECT_TRUE(selectPeerInvites({{"2001:db8::1", true}, {"127.0.0.1"}, {"169.254.1.2"}, {"224.0.0.1"}}, 27015).direct.empty());
     EXPECT_EQ("BOTF-192.168.1.20:27015", selectPeerInvites({{"192.168.1.20"}}, 27015).direct);
+}
+
+TEST(NetJoinCode, selects_private_lan_routes_for_the_internet_invite) {
+    std::vector<PeerInviteCandidate> candidates {
+        {"127.0.0.1", true, 1},
+        {"169.254.10.2", true, 1},
+        {"100.77.1.2", false, 1, true, true},          // Tailscale
+        {"100.64.0.5", true, 1},                       // carrier-grade NAT on the WAN side
+        {"203.0.113.7", true, 1},                      // public, not a LAN route
+        {"192.168.56.1", false, 1, true},              // virtual switch
+        {"fd7a:115c:a1e0::12", false, 1, false, true}, // Tailscale ULA
+        {"fd7a:115c:a1e0::13", false, 1},              // Tailscale ULA, adapter not flagged
+        {"fe80::1", true, 1},
+        {"fd00:aa::1", false, 1, true},                // ULA on a virtual adapter
+        {"2001:db8::1", true, 1},
+        {"172.31.255.9", false, 50},
+        {"fd12:3456::10", true, 30},
+        {"10.1.2.3", true, 40},
+        {"172.32.0.1", true, 1},                       // just outside 172.16.0.0/12
+        {"192.168.1.10", true, 25}};
+    auto invites = selectPeerInvites(candidates, 27015);
+    // The best IPv4 adapter first, then one ULA, capped.
+    const std::vector<std::string> lan {"BOTF-192.168.1.10:27015", "BOTF-[fd12:3456::10]:27015"};
+    EXPECT_EQ(lan, invites.lan);
+    ASSERT_LE(invites.lan.size(), kMaxLanInviteCandidates);
+    std::reverse(candidates.begin(), candidates.end());
+    EXPECT_EQ(lan, selectPeerInvites(candidates, 27015).lan);
+
+    // No ULA: the second IPv4 adapter fills the slot.
+    EXPECT_EQ((std::vector<std::string> {"BOTF-10.1.2.3:27015", "BOTF-172.31.255.9:27015"}),
+              selectPeerInvites({{"172.31.255.9", false, 50}, {"10.1.2.3", true, 40}}, 27015).lan);
+    // ULA-only networks still get a LAN route.
+    EXPECT_EQ(std::vector<std::string> {"BOTF-[fd12:3456::10]:27015"}, selectPeerInvites({{"fd12:3456::10"}}, 27015).lan);
+    // Nothing private: no LAN routes.
+    EXPECT_TRUE(selectPeerInvites({{"127.0.0.1"}, {"100.64.0.5", true}, {"203.0.113.7", true}, {"fe80::1"}}, 27015).lan.empty());
+
+    // The internet invite a host on that network copies.
+    EXPECT_EQ("BOTF-[2001:db8::1]:27015,8.8.4.4:49155,192.168.1.10:27015,[fd12:3456::10]:27015",
+              combinePeerInvites(invites.globalIpv6, "BOTF-8.8.4.4:49155", invites.lan));
 }
 
 TEST(NetJoinCode, service_addresses_and_base64) {
@@ -1485,6 +1574,49 @@ TEST(NetTransport, dual_route_invite_uses_ipv4_when_ipv6_does_not_answer) {
     }
     EXPECT_TRUE(received);
     EXPECT_EQ(1, connected);
+}
+
+// The LAN route sits behind two silent public routes (no hairpin NAT): the
+// staggered attempts reach it and exactly one connection is announced.
+TEST(NetTransport, multi_route_invite_reaches_the_lan_route_after_silent_ones) {
+    if (!socketTransportAvailable()) {
+        GTEST_SKIP() << "built without GameNetworkingSockets";
+    }
+    std::string error;
+    auto host = createHostTransport(27936, 2, error);
+    ASSERT_TRUE(host) << error;
+    auto client = createClientTransport("BOTF-[::1]:27937,127.0.0.1:27938,127.0.0.1:27936", error);
+    ASSERT_TRUE(client) << error;
+
+    auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(8);
+    bool received = false;
+    int connected = 0;
+    int hostConnections = 0;
+    while (std::chrono::steady_clock::now() < deadline && !received) {
+        std::vector<TransportEvent> events;
+        client->poll(events);
+        for (const auto &event : events) {
+            ASSERT_NE(TransportEventType::Disconnected, event.type) << event.reason;
+            if (event.type == TransportEventType::Connected) {
+                ++connected;
+                EXPECT_TRUE(client->send(event.connection, {3, 'c'}, SendMode::Reliable));
+            }
+        }
+        events.clear();
+        host->poll(events);
+        for (const auto &event : events) {
+            if (event.type == TransportEventType::Connected) {
+                ++hostConnections;
+            } else if (event.type == TransportEventType::Message) {
+                EXPECT_EQ((std::vector<uint8_t> {3, 'c'}), event.data);
+                received = true;
+            }
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    EXPECT_TRUE(received);
+    EXPECT_EQ(1, connected);
+    EXPECT_EQ(1, hostConnections);
 }
 
 // Review R3 with the real transport: a client floods the host; each poll takes

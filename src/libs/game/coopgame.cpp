@@ -65,6 +65,7 @@ void Game::setCoopSession(std::shared_ptr<CoopSession> session) {
     }
     _coopHostPort = 0;
     _coopInternetIpv6.clear();
+    _coopInternetLan.clear();
     _coop = std::move(session);
     if (_coop && _coop->isHost()) {
         // Hosting can start after a save/module has already loaded.
@@ -414,6 +415,7 @@ void Game::endCoopSession() {
     }
     _coopHostPort = 0;
     _coopInternetIpv6.clear();
+    _coopInternetLan.clear();
     _coop->removePairedGuests();
     _coop.reset();
     info("Co-op: session closed");
@@ -430,7 +432,9 @@ void Game::requestInternetInvite() {
     if (!_coopPortMapping) {
         _coopPortMapping = std::make_shared<net::PortMapping>();
     }
-    _coopInternetIpv6 = net::localPeerInvites(_coopHostPort).globalIpv6;
+    auto local = net::localPeerInvites(_coopHostPort);
+    _coopInternetIpv6 = std::move(local.globalIpv6);
+    _coopInternetLan = std::move(local.lan);
     _coopPortMapping->start(_coopHostPort);
 }
 
@@ -438,7 +442,7 @@ std::string Game::internetInvite() const {
     if (!_coopHostPort || !_coopPortMapping || _coopPortMapping->discovering()) {
         return {};
     }
-    return net::combinePeerInvites(_coopInternetIpv6, _coopPortMapping->invite());
+    return net::combinePeerInvites(_coopInternetIpv6, _coopPortMapping->invite(), _coopInternetLan);
 }
 
 std::string Game::internetInviteStatus() const {

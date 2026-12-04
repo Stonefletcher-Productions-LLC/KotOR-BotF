@@ -204,32 +204,43 @@ TEST(RoomCollision, camera_culling_preserves_floor_and_walls_for_remote_actors) 
     EXPECT_FALSE(graph.testElevation({0.0f, 0.0f, 0.1f}, collision));
 }
 
+// Steers a walker that never moves for long enough to cross the progress
+// check, so the unstuck branch picks a direction, and returns the force of the
+// last tick (the unstuck direction, held for a second, plus the keepout).
 glm::vec3 steerWithoutProgress(MovementHarness &harness, const glm::vec3 &position, const glm::vec3 &next) {
     harness.pc->setPosition(position);
     const Uniwalk &uni = harness.area->pathfinder().uni;
-    harness.pc->computeSteeringForce(uni, next, kTick);
-    // The creature did not move since the previous tick.
-    return harness.pc->computeSteeringForce(uni, next, kTick);
+    glm::vec3 force {0.0f};
+    // The creature does not move between ticks; five ticks cross the 100 ms check.
+    for (int tick = 0; tick < 5; ++tick) {
+        force = harness.pc->computeSteeringForce(uni, next, kTick);
+    }
+    return force;
 }
 
 // T4: retired C10Unstuck.side_step_goes_to_the_open_side_of_the_walkmesh_and_stays_planar: our deterministic open-side side-step was replaced by upstream's unstuck (Creature::computeSteeringForce: a random direction held for 1 s, z included); the no-stall branch stays covered by C10Unstuck.progress_means_no_side_step
 // T4: retired C10Unstuck.side_step_avoids_a_creature_on_the_open_side: the side-step that probed for creatures is gone; upstream meets a creature at the step test and plans a way round it (C10Avoidance.walking_down_a_corridor_goes_around_a_standing_creature, C10GiveUp.a_bump_records_the_blocking_creature)
 
-// MERGE-NOTE(t4): kept off, decision the owner has not made: upstream's unstuck (Creature::computeSteeringForce) draws its direction from the gameplay stream (randomFloat), ours drew nothing and was identical across runs; whether a stuck walk may consume gameplay randomness (co-op determinism, replays) is the owner's call
-#if 0
+// Unstuck steering draws its direction from the movement stream, not the
+// gameplay one (owner's decision): a stuck walk must not shift combat or loot
+// rolls. One seed still fixes the direction, so runs stay identical.
 TEST(C10Unstuck, side_step_is_identical_across_runs_and_draws_no_gameplay_randomness) {
     glm::vec3 first;
     glm::vec3 second;
     uint64_t drawsFirst = 0;
     uint64_t drawsSecond = 0;
+    uint64_t movementFirst = 0;
     {
         MovementHarness harness;
+        setRandomSeed(1234);
         uint64_t before = gameplayRandom().draws();
         first = steerWithoutProgress(harness, glm::vec3(0.0f, 0.3f, 0.0f), glm::vec3(5.0f, 0.3f, 0.0f));
         drawsFirst = gameplayRandom().draws() - before;
+        movementFirst = movementRandom().draws();
     }
     {
         MovementHarness harness;
+        setRandomSeed(1234);
         uint64_t before = gameplayRandom().draws();
         second = steerWithoutProgress(harness, glm::vec3(0.0f, 0.3f, 0.0f), glm::vec3(5.0f, 0.3f, 0.0f));
         drawsSecond = gameplayRandom().draws() - before;
@@ -237,8 +248,36 @@ TEST(C10Unstuck, side_step_is_identical_across_runs_and_draws_no_gameplay_random
     EXPECT_EQ(first, second);
     EXPECT_EQ(0u, drawsFirst);
     EXPECT_EQ(0u, drawsSecond);
+    // The unstuck branch did run: it drew its direction from the movement stream.
+    EXPECT_EQ(3u, movementFirst);
 }
-#endif
+
+// The gameplay stream is in the same state after a stretch with a stuck
+// walker's unstuck attempts as after the same stretch with a walker that
+// makes progress: the next attack or loot roll is the same either way.
+TEST(C10Unstuck, unstuck_attempts_leave_the_gameplay_stream_untouched) {
+    const auto nextGameplayRolls = [](bool stuck) {
+        MovementHarness harness;
+        setRandomSeed(4242);
+        const Uniwalk &uni = harness.area->pathfinder().uni;
+        const glm::vec3 destination {5.0f, 0.3f, 0.0f};
+        // Three seconds of ticks: a stuck walker retries every second.
+        for (int tick = 0; tick < 90; ++tick) {
+            harness.pc->setPosition(stuck ? glm::vec3(0.0f, 0.3f, 0.0f) : glm::vec3(0.05f * tick, 0.3f, 0.0f));
+            harness.pc->computeSteeringForce(uni, destination, kTick);
+        }
+        std::vector<int> rolls;
+        for (int i = 0; i < 8; ++i) {
+            rolls.push_back(randomInt(1, 20));
+        }
+        return std::make_pair(movementRandom().draws(), rolls);
+    };
+    const auto [stuckMovementDraws, stuckRolls] = nextGameplayRolls(true);
+    const auto [walkingMovementDraws, walkingRolls] = nextGameplayRolls(false);
+    EXPECT_GE(stuckMovementDraws, 6u); // at least two unstuck retries
+    EXPECT_EQ(0u, walkingMovementDraws);
+    EXPECT_EQ(walkingRolls, stuckRolls);
+}
 
 TEST(C10Unstuck, progress_means_no_side_step) {
     MovementHarness harness;
