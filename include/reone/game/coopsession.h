@@ -29,6 +29,7 @@
 #include "globalfade.h"
 #include "coopidmap.h"
 #include "coopjoinqueue.h"
+#include "cooplogshare.h"
 #include "guestbenchscreen.h"
 #include "coopvisual.h"
 #include "visualeffectpresenter.h"
@@ -114,6 +115,12 @@ struct CoopConfig {
     // acknowledged) drops every snapshot it gets; it is sent a full one at
     // most this often instead of every tick.
     float loadingSnapshotSeconds {0.25f};
+    // Sharing logs with the host (cooplogshare.h). Host: the folder this
+    // session's shared logs go in, one subfolder per guest; empty keeps none.
+    // Client: the log this game writes (engine.log), streamed to the host
+    // while the player's answer to the prompt is yes; empty sends nothing.
+    std::filesystem::path logInbox;
+    std::filesystem::path logFile;
 };
 
 /** How long a saved rejoin token stays good. */
@@ -1075,6 +1082,12 @@ private:
     // Reconnect after a drop
     uint64_t _rejoinToken {0};
     bool _everJoined {false};
+    // Client: this game's logs on their way to the host (cooplogshare.h).
+    std::unique_ptr<CoopLogOutbox> _logOutbox;
+    std::chrono::steady_clock::time_point _logSendNext;
+    bool _logShareAnnounced {false};
+    // Host: each guest's shared logs, by client id.
+    std::map<uint32_t, CoopLogInbox> _logInboxes;
     bool _reconnecting {false}; // from a drop until the host welcomes us back
     bool _lostShown {false};    // the "connection lost" popup went up
     bool _defeatShown {false};  // client: "Party defeated: the host is choosing..." is up
@@ -1244,6 +1257,7 @@ private:
     void clientHandleBark(const net::Bark &bark);
     void hostHandleChat(HostClient &client, const net::ChatSend &chat);
     void hostHandlePing(HostClient &client, const net::PingSend &ping);
+    void hostHandleLogChunk(HostClient &client, const net::LogChunk &chunk);
     void hostRelayChat(uint32_t sender, const std::string &name, net::ChatChannel channel, const std::string &text);
     void hostRelayPing(uint32_t sender, const std::string &name, const glm::vec3 &point, uint32_t objectId);
     void chatReceived(const net::ChatMessage &message);
@@ -1374,6 +1388,7 @@ private:
     void clientHandleDisconnect(const std::string &reason);
     void clientUpdateReconnect();
     void clientSendHello();
+    void clientUpdateLogShare();
     void clientApplyEntity(const net::EntityRecord &record);
     /** A replica whose clip never reached its model (bound, or loaded, late): start it at the host's time now. */
     void clientStartMissedAnimations(uint32_t tick);

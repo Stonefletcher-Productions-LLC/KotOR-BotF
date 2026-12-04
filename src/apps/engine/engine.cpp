@@ -253,6 +253,9 @@ void Engine::init() {
     defaults.askToJoin = _options.coop.askJoin;
     defaults.password = _options.coop.password;
     _game->setCoopDefaults(defaults);
+    if (!_options.graphics.headless && !_options.dedicated.enabled) {
+        _game->enableCoopLogPrompt(); // the log-sharing question, asked over the main menu
+    }
     if (!_options.coop.recordPath.empty()) {
         _game->setCoopRecordPath(_options.coop.recordPath);
     }

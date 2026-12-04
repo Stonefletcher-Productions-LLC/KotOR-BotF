@@ -113,6 +113,48 @@ default service remain open. [Internet play milestone](https://github.com/Stonef
 
 See the [upstream co-op guide](../doc/coop.md) for network setup and controls (note: upstream documents Free Mode and `--dedicated`, which are retired in Bonds of the Force; see [dedicated_host.md](dedicated_host.md)).
 
+## Sharing logs with the host
+
+Each guest who agrees sends their game log to the host, so whoever hosts a
+session has every player's log for bug reports and crash triage. The design
+follows the SOSGSGMP mod's reports.
+
+**Asking first.** Sharing is opt-in. At each start, a window over the main menu
+asks whether to share. It lists what is sent and offers **Share my log** or
+**Don't share**. Ticking **Don't show this again** keeps the answer and stops
+the window. The answer is stored in `coop_logshare.json` next to `reone.cfg`.
+To change it later, enter `coopsharelogs 1`, `coopsharelogs 0` or
+`coopsharelogs ask` in the console. Headless runs do not show the window, and
+nothing is shared from them.
+
+**What a guest sends.** A guest that agreed sends two files after it joins:
+
+- this run's `engine.log`, followed as it grows
+- the previous run's `engine.prev.log`, sent once first
+
+At start-up, the engine renames the last run's log to `engine.prev.log`, so a
+crash's log is still there after a restart. Only whole lines are sent. Each
+file is capped at 32 MB per session, and a longer log sends its newest part.
+The user name and home folder are replaced with `<user>` and `<home>` before a
+line leaves the PC. Chat text, saves and other files are never sent. Sending is
+paced: chunks of at most 8 KB, at most 128 KB/s, and none while more than 16 KB
+of the guest's traffic is still waiting to reach the host. A HUD notice reminds
+the guest that the log is shared.
+
+**What the host keeps.** The host writes each guest's logs to its own folder:
+
+```
+<game folder>/coop-logs/<date-time of the session>/<player name>/engine.log
+<game folder>/coop-logs/<date-time of the session>/<player name>/engine.prev.log
+```
+
+The host's own `engine.log` is beside the executable, as always. A guest that
+reconnects keeps appending to its folder. The host keeps at most 40 MB of each
+file per guest. Chunks arrive numbered, and the host counts a gap or a replay as
+a protocol violation. If the disk refuses a write, the host stops keeping logs
+for the rest of the session and play continues. The message is `LogChunk`
+(id 180, protocol 24). Code: `cooplogshare.h`, `cooplogsession.cpp`.
+
 ---
 
 <p align="center">

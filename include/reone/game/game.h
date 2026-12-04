@@ -105,6 +105,7 @@
 #include "talent.h"
 #include "turret.h"
 #include "worldtime.h"
+#include "cooplogshare.h"
 
 namespace reone {
 
@@ -1510,6 +1511,15 @@ public:
 
     /** Whether the screen shown has a text box that takes typing now (GameGUI::wantsTextInput). */
     bool wantsTextInput() const;
+
+    /** The player's answer to the log-sharing prompt (cooplogshare.h): a guest shares its log only on yes. */
+    const CoopLogConsent &coopLogConsent() const { return _coopLogConsent; }
+    /**
+     * Lets the log-sharing prompt show: the engine calls it when a window is
+     * drawn (not headless, not a dedicated host). It shows at the main menu
+     * unless the player ticked "Don't show this again".
+     */
+    void enableCoopLogPrompt();
 
     resource::CursorType cursorType() const {
         return _pointer->type();
@@ -3061,6 +3071,12 @@ private:
     /** Where the system cursor is to be moved, until the driver takes it. */
     std::optional<glm::ivec2> _pointerWarp;
     bool _showImGui {false};
+    // Sharing logs with the host (cooplogshare.h): the saved answer, and the
+    // prompt that asks for it at the start.
+    CoopLogConsent _coopLogConsent;
+    bool _coopLogPromptAllowed {false};
+    bool _coopLogPrompt {false};
+    bool _coopLogPromptDontAsk {false};
 
     static constexpr uint32_t kFirstRuntimeObjectId = 2; // ids 0 and 1 are reserved
     uint32_t _nextObjectId {kFirstRuntimeObjectId};
@@ -3766,6 +3782,9 @@ private:
     void updateSceneGraph(float dt);
     void updateVisualEffects(float dt);
     void updateImGui(float dt);
+    void updateCoopLogPrompt();
+    void answerCoopLogPrompt(bool share);
+    std::filesystem::path coopLogConsentPath() const;
 
     // END Updates
 
@@ -3998,6 +4017,7 @@ private:
     void consolePazaakStand(const ConsoleArgs &tokens);
     void consolePazaakForfeit(const ConsoleArgs &tokens);
     void consoleShowImGui(const ConsoleArgs &tokens);
+    void consoleCoopShareLogs(const ConsoleArgs &tokens);
     void consoleShowPath(const ConsoleArgs &tokens);
     void consoleDumpState(const ConsoleArgs &tokens);
     void consoleTickGate(const ConsoleArgs &tokens);

@@ -133,6 +133,32 @@ TEST(NetRoundTrip, slot_request_and_assign) {
     }
 }
 
+TEST(NetRoundTrip, log_chunk) {
+    LogChunk chunk;
+    chunk.file = LogFile::Previous;
+    chunk.seq = UINT32_MAX;
+    chunk.text = "INFO: Co-op: joined as client 2\r\n";
+    expectRoundTrip(chunk, "a short log chunk");
+    chunk.file = LogFile::Current;
+    chunk.seq = 0;
+    chunk.text = std::string(kMaxLogChunkText, 'x');
+    expectRoundTrip(chunk, "the longest log chunk");
+    EXPECT_LE(encode(chunk).size(), kMaxLogChunkBytes);
+    EXPECT_TRUE(isClientMessage(MessageType::LogChunk));
+    EXPECT_FALSE(isHostMessage(MessageType::LogChunk));
+    EXPECT_EQ(MessageType::LogChunk, peekType(encode(chunk)).value());
+    EXPECT_EQ(kMaxLogChunkBytes, clientMessageLimit(static_cast<uint8_t>(MessageType::LogChunk)));
+    EXPECT_EQ(kMaxClientMessageBytes, clientMessageLimit(static_cast<uint8_t>(MessageType::ChatSend)));
+
+    LogChunk out;
+    chunk.text.clear();
+    EXPECT_FALSE(decode(encode(chunk), out)) << "an empty chunk";
+    chunk.text = "line\n";
+    auto bytes = encode(chunk);
+    bytes[1] = 2; // no such log
+    EXPECT_FALSE(decode(bytes, out));
+}
+
 TEST(NetRoundTrip, paired_companion_offer_and_pick) {
     PartnerChoice choice;
     expectRoundTrip(choice, "close the current offer");
@@ -1313,7 +1339,7 @@ TEST(NetCoverage, protocol_14_carries_level_up_state_and_the_shared_map_without_
     EXPECT_EQ(1, static_cast<int>(kProgressLevelUp));
 
     // Messages: 170 is the map and 130 is steering. Later paired companion
-    // messages are the only other types in this range.
+    // messages and the shared log (180) are the only other types in this range.
     EXPECT_EQ(170, static_cast<int>(MessageType::MapState));
     EXPECT_EQ(130, static_cast<int>(MessageType::Steer));
     EXPECT_TRUE(isHostMessage(MessageType::MapState));
@@ -1321,7 +1347,7 @@ TEST(NetCoverage, protocol_14_carries_level_up_state_and_the_shared_map_without_
     EXPECT_STREQ("map_state", messageTypeName(MessageType::MapState));
     for (int value = 131; value <= 200; ++value) {
         bool named = peekType(std::vector<uint8_t> {static_cast<uint8_t>(value)}).has_value();
-        EXPECT_EQ(value == 170 || value == 171 || value == 172, named) << value;
+        EXPECT_EQ(value == 170 || value == 171 || value == 172 || value == 180, named) << value;
     }
 
     // Rejects: neither branch added one; anything past the last named one (43

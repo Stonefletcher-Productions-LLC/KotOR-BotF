@@ -436,6 +436,7 @@ void CoopSession::pollNetwork() {
         hostResendSnapshots();
         hostPromptJoin();
     } else {
+        clientUpdateLogShare();
         showLostConnection();
     }
 }
@@ -634,6 +635,7 @@ void CoopSession::hostDropClient(ConnectionId connection, const std::string &rea
         }
     }
     _chatPolicy.forget(client.clientId);
+    _logInboxes.erase(client.clientId);
     _clients.erase(it);
     if (!_guests.empty()) {
         hostTrimAbsentGuests();
@@ -757,6 +759,15 @@ void CoopSession::hostHandleMessage(HostClient &client, const std::vector<uint8_
             return;
         }
         hostHandlePing(client, ping);
+        break;
+    }
+    case MessageType::LogChunk: {
+        LogChunk chunk;
+        if (!client.welcomed || !decode(data, chunk)) {
+            hostViolation(client, "a log chunk out of turn or malformed");
+            return;
+        }
+        hostHandleLogChunk(client, chunk);
         break;
     }
     case MessageType::SnapshotAck: {
@@ -2682,6 +2693,9 @@ void CoopSession::clientHandleMessage(const std::vector<uint8_t> &data) {
             _reconnecting = false;
             _everJoined = true;
             _rejoinToken = _welcome.rejoinToken;
+            if (_logOutbox) {
+                _logOutbox->restartNumbering(); // a new connection: the host counts its chunks from 0
+            }
             saveRejoinToken(_config.rejoinStore, _config.sessionKey, _config.playerName, _rejoinToken, unixNow());
             if (_config.mode.empty()) {
                 _config.mode = _welcome.mode; // the host's mode
