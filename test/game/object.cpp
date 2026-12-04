@@ -49,6 +49,7 @@
 #include "reone/game/effect/trueseeing.h"
 #include "reone/game/equipmentrules.h"
 #include "reone/game/game.h"
+#include "reone/game/location.h"
 #include "reone/game/gui/actionbar.h"
 #include "reone/game/gui/areatransition.h"
 #include "reone/game/gui/chargen/iconselection.h"
@@ -8556,6 +8557,37 @@ TEST(HarnessMoveTo, dialogue_blocks_new_move_orders_without_clearing_the_actor_q
     EXPECT_NO_THROW(fixture.console.execute("moveto", {"1", "2", "0"}));
     ASSERT_EQ(1u, fixture.leader->actions().size());
     EXPECT_NE(original, fixture.leader->actions().front());
+}
+
+TEST(HarnessMoveTo, a_queued_player_walk_stops_when_full_screen_dialogue_opens) {
+    HarnessCommandFixture fixture;
+    TestGameModule::setCurrentScreen(fixture.game, static_cast<int>(Game::Screen::InGame));
+    fixture.console.execute("moveto", {"4", "3"});
+    ASSERT_EQ(1u, fixture.leader->actions().size());
+    const auto move = fixture.leader->actions().front();
+    ASSERT_TRUE(move->isUserAction());
+
+    fixture.frame();
+    const auto before = fixture.leader->position();
+    ASSERT_GT(glm::length(before), 0.0f);
+
+    TestGameModule::setCurrentScreen(fixture.game, static_cast<int>(Game::Screen::Conversation));
+    fixture.frame();
+    EXPECT_TRUE(move->isCompleted());
+    EXPECT_EQ(before, fixture.leader->position());
+    EXPECT_EQ(Creature::MovementType::None, fixture.leader->movementType());
+}
+
+TEST(HarnessMoveTo, an_authored_walk_continues_during_full_screen_dialogue) {
+    HarnessCommandFixture fixture;
+    auto move = fixture.game.newAction<MoveToLocationAction>(
+        std::make_shared<Location>(glm::vec3(4.0f, 3.0f, 0.0f), 0.0f), true);
+    fixture.leader->addAction(move);
+    TestGameModule::setCurrentScreen(fixture.game, static_cast<int>(Game::Screen::Conversation));
+    fixture.frame();
+
+    EXPECT_FALSE(move->isCompleted());
+    EXPECT_GT(glm::length(fixture.leader->position()), 0.0f);
 }
 
 TEST(HarnessMoveTo, honours_explicit_z_walk_flag_and_party_member_selector) {
