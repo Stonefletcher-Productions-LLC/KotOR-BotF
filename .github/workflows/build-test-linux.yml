@@ -26,7 +26,9 @@ on:
 concurrency:
   # New commits supersede older runs on the same PR. Manual runs stay independent.
   group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.number) || github.event_name == 'push' && github.ref || github.run_id }}
-  cancel-in-progress: true
+  # A build on main finishes so its compile cache is saved; a newer push waits
+  # and replaces any older one still waiting. Pull requests cancel superseded runs.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
