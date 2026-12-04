@@ -2143,6 +2143,11 @@ public:
         session._ids.bind(hostId, localId);
     }
 
+    /** A loopback pair carries one connection: a rejoin arrives on a fresh one. */
+    static void replaceTransport(CoopSession &session, std::unique_ptr<net::ITransport> transport) {
+        session._transport = std::move(transport);
+    }
+
     static void applyEvent(CoopSession &session, const net::NetEvent &event) {
         session.clientApplyEvent(event);
     }
@@ -4312,6 +4317,340 @@ TEST_F(CoopPairedSessionTest, saving_and_loading_during_a_forced_party_keeps_the
     tick();
     EXPECT_TRUE(_session->isPlayerControlled(mission->id()));
     EXPECT_FALSE(_session->isPlayerControlled(main));
+}
+
+// Paired authority (issue #27): each player drives one of their own two actors,
+// the host decides which, and nothing stale or foreign moves the other one.
+
+class CoopPairedAuthorityTest : public CoopPairedSessionTest {
+protected:
+    /** The host's pair (player, Trask) and the guest's pair (guest main, Mission). */
+    void bothPairsFielded() {
+        traskJoins();
+        _mission = addCreature("end_mission", glm::vec3(3.0f, 0.0f, 0.0f), Faction::Friendly1);
+        _game->party().addAvailableMember(1, _mission);
+        ASSERT_TRUE(_game->party().addMember(1, _mission));
+        join(sampleGuest());
+        tick();
+        tick();
+        _main = guestId();
+        ASSERT_NE(0u, _main);
+        auto welcomes = _client.take<net::Welcome>(net::MessageType::Welcome);
+        ASSERT_EQ(1u, welcomes.size());
+        _token = welcomes.front().rejoinToken;
+        ASSERT_TRUE(_session->isPlayerControlled(_main));
+        ASSERT_FALSE(_session->isPlayerControlled(_mission->id()));
+    }
+
+    net::CommandReject command(net::Command message) {
+        message.seq = ++_seq;
+        _client.inbox.clear();
+        _client.send(message);
+        tick();
+        auto results = _client.take<net::CommandResult>(net::MessageType::CommandResult);
+        EXPECT_EQ(1u, results.size()) << net::commandTypeName(message.type);
+        return results.empty() ? net::CommandReject::NotSupported : results.back().reason;
+    }
+
+    net::CommandReject pick(uint32_t actor) {
+        net::Command message;
+        message.type = net::CommandType::PickSlot;
+        message.actor = actor;
+        return command(message);
+    }
+
+    net::Steer steer(uint32_t actor, bool moving) {
+        net::Steer message;
+        message.seq = ++_steerSeq;
+        message.generation = _client.generation;
+        message.actor = actor;
+        message.moving = moving;
+        message.run = true;
+        return message;
+    }
+
+    /** The same player returns on a fresh connection with the token it was given. */
+    void rejoin() {
+        auto [host, client] = net::createLoopbackPair();
+        TestCoopSession::replaceTransport(*_session, std::move(host));
+        _client = RawClient();
+        _client.transport = std::move(client);
+        exchange();
+        net::Hello hello;
+        hello.build = "build-A";
+        hello.playerName = "Alice";
+        hello.mode.clear();
+        hello.k1 = {true, 1, 2, 3};
+        hello.rejoinToken = _token;
+        _client.send(hello);
+        exchange();
+        _client.send(net::SlotRequest {});
+        _client.send(sampleGuest());
+        exchange();
+        tick();
+        tick();
+        _seq = 0;
+        _steerSeq = 0;
+    }
+
+    std::shared_ptr<Creature> _mission;
+    uint32_t _main {0};
+    uint64_t _token {0};
+    uint32_t _seq {0};
+    uint32_t _steerSeq {0};
+};
+
+TEST_F(CoopPairedAuthorityTest, story_forced_removal_revokes_queued_commands_and_steering_before_reassignment) {
+    bothPairsFielded();
+    ASSERT_EQ(net::CommandReject::None, pick(_main));
+    ASSERT_TRUE(_session->isPlayerControlled(_mission->id()));
+
+    _client.send(steer(_mission->id(), true));
+    tick();
+    ASSERT_EQ(Creature::MovementType::Run, _mission->movementType());
+
+    net::Command stale;
+    stale.seq = ++_seq;
+    stale.type = net::CommandType::MoveTo;
+    stale.actor = _mission->id();
+    stale.point = {9.0f, 9.0f, 0.0f};
+    _client.inbox.clear();
+    _client.send(stale);
+    exchange(); // queued while still valid; the story removes Mission before execution
+    ASSERT_TRUE(_game->party().removeMember(1));
+    tick();
+    EXPECT_FALSE(_session->isPlayerControlled(_mission->id()));
+    EXPECT_TRUE(_session->isPlayerControlled(_main)) << "control falls back to the guest's own character";
+    EXPECT_EQ(Creature::MovementType::None, _mission->movementType()) << "the held key must not keep her running";
+    EXPECT_TRUE(_mission->actions().empty());
+    auto results = _client.take<net::CommandResult>(net::MessageType::CommandResult);
+    ASSERT_EQ(1u, results.size());
+    EXPECT_FALSE(results.back().accepted);
+    EXPECT_EQ(net::CommandReject::NotControlled, results.back().reason);
+    auto slots = _client.take<net::SlotAssign>(net::MessageType::SlotAssign);
+    ASSERT_FALSE(slots.empty());
+    EXPECT_EQ(net::SlotStatus::Guest, slots.back().status);
+    EXPECT_EQ(_main, slots.back().creatureId);
+    EXPECT_EQ(nullptr, _session->pairedFollowLeader(_mission->id()));
+
+    ASSERT_TRUE(_game->party().addMember(1, _mission));
+    tick();
+    EXPECT_TRUE(_session->isPlayerControlled(_main));
+    EXPECT_FALSE(_session->isPlayerControlled(_mission->id()));
+    EXPECT_EQ(Creature::MovementType::None, _mission->movementType());
+    auto guest = _game->getObjectById<Creature>(_main);
+    EXPECT_EQ(guest, _session->pairedFollowLeader(_mission->id()));
+
+    EXPECT_EQ(net::CommandReject::None, pick(_main));
+    EXPECT_TRUE(_session->isPlayerControlled(_mission->id()));
+    tick();
+    EXPECT_EQ(Creature::MovementType::None, _mission->movementType()) << "held input must not survive reassignment";
+
+    ASSERT_TRUE(_game->party().removeMember(0));
+    ASSERT_TRUE(_game->party().removeMember(1));
+    tick();
+    EXPECT_TRUE(_session->isPlayerControlled(_main));
+    EXPECT_FALSE(_session->isPlayerControlled(_mission->id()));
+    EXPECT_FALSE(_session->isPlayerControlled(_trask->id()));
+}
+
+TEST_F(CoopPairedAuthorityTest, a_controlled_companion_leaves_the_ai_until_its_player_drops_and_rejoins) {
+    bothPairsFielded();
+    ASSERT_EQ(net::CommandReject::None, pick(_main));
+    ASSERT_TRUE(_session->isPlayerControlled(_mission->id()));
+    _client.send(steer(_mission->id(), true));
+    tick();
+    ASSERT_EQ(Creature::MovementType::Run, _mission->movementType());
+
+    // The player drops: the AI takes Mission back and the guest's character leaves.
+    _client.transport->close(_client.connection, "gone");
+    exchange();
+    tick();
+    EXPECT_FALSE(_session->isPlayerControlled(_mission->id()));
+    EXPECT_FALSE(_session->isPlayerControlled(_main));
+    EXPECT_EQ(Creature::MovementType::None, _mission->movementType()) << "a dropped player's held key stops";
+    EXPECT_EQ(nullptr, _session->pairedFollowLeader(_mission->id())) << "she follows the party again";
+    auto status = _session->statusJson();
+    EXPECT_EQ("end_mission", std::string(status.at("reservations").as_object().at("Alice").as_string()));
+
+    rejoin();
+    const uint32_t main = guestId();
+    ASSERT_NE(0u, main);
+    auto guest = _game->getObjectById<Creature>(main);
+    ASSERT_TRUE(guest);
+    EXPECT_TRUE(_session->isPlayerControlled(main));
+    EXPECT_FALSE(_session->isPlayerControlled(_mission->id()));
+    EXPECT_EQ(guest, _session->pairedFollowLeader(_mission->id()));
+    _main = main;
+    EXPECT_EQ(net::CommandReject::None, pick(main));
+    EXPECT_TRUE(_session->isPlayerControlled(_mission->id()));
+    EXPECT_FALSE(_session->isPlayerControlled(main));
+}
+
+TEST_F(CoopPairedAuthorityTest, stale_packets_and_orders_for_the_unselected_partner_are_refused) {
+    bothPairsFielded();
+    auto guest = _game->getObjectById<Creature>(_main);
+    ASSERT_TRUE(guest);
+    auto enemy = addCreature("paired_enemy", glm::vec3(2.0f, 2.0f, 0.0f), Faction::Hostile1);
+    auto medpac = _game->newItem();
+    medpac->setTag("paired_medpac");
+    guest->addItem(medpac);
+
+    // Orders for the partner the guest is not driving: refused, and she is left to the AI.
+    auto forMission = [&](net::CommandType type) {
+        net::Command order;
+        order.type = type;
+        order.actor = _mission->id();
+        order.point = {6.0f, 0.0f, 0.0f};
+        if (type == net::CommandType::Attack) order.target = enemy->id();
+        if (type == net::CommandType::UseItem) order.item = medpac->tag();
+        if (type == net::CommandType::Equip) order.item = std::to_string(InventorySlots::head);
+        return order;
+    };
+    for (auto type : {net::CommandType::MoveTo, net::CommandType::Attack, net::CommandType::UseItem,
+                      net::CommandType::Equip, net::CommandType::Cancel}) {
+        _mission->clearAllActions();
+        EXPECT_EQ(net::CommandReject::NotControlled, command(forMission(type))) << net::commandTypeName(type);
+        EXPECT_TRUE(_mission->actions().empty()) << net::commandTypeName(type);
+    }
+    // Nor may the guest name the host's pair.
+    auto forTrask = forMission(net::CommandType::MoveTo);
+    forTrask.actor = _trask->id();
+    EXPECT_EQ(net::CommandReject::NotControlled, command(forTrask));
+    EXPECT_EQ(net::CommandReject::NotControlled, pick(_trask->id()));
+    EXPECT_EQ(net::CommandReject::NotControlled, pick(_mission->id())) << "a switch names the actor driven now";
+    EXPECT_TRUE(_session->isPlayerControlled(_main));
+
+    // After the switch, the guest's own character is the unselected partner.
+    ASSERT_EQ(net::CommandReject::None, pick(_main));
+    auto forMain = forMission(net::CommandType::MoveTo);
+    forMain.actor = _main;
+    guest->clearAllActions();
+    EXPECT_EQ(net::CommandReject::NotControlled, command(forMain));
+    forMain.type = net::CommandType::Attack;
+    forMain.target = enemy->id();
+    EXPECT_EQ(net::CommandReject::NotControlled, command(forMain));
+    EXPECT_TRUE(guest->actions().empty());
+    auto move = forMission(net::CommandType::MoveTo);
+    EXPECT_EQ(net::CommandReject::None, command(move));
+
+    // A replayed or older seq runs nothing and gets no answer.
+    _mission->clearAllActions();
+    const uint32_t last = _seq;
+    for (uint32_t old : {last, last - 1}) {
+        net::Command replay = forMission(net::CommandType::MoveTo);
+        replay.seq = old;
+        _client.inbox.clear();
+        _client.send(replay);
+        tick();
+        EXPECT_TRUE(_client.take<net::CommandResult>(net::MessageType::CommandResult).empty()) << old;
+        EXPECT_TRUE(_mission->actions().empty()) << old;
+    }
+    // One sent for an earlier module visit is refused too.
+    net::Command earlier = forMission(net::CommandType::MoveTo);
+    earlier.seq = ++_seq;
+    earlier.generation = _client.generation + 1;
+    _client.inbox.clear();
+    _client.transport->send(_client.connection, net::encode(earlier), net::SendMode::Reliable);
+    tick();
+    auto results = _client.take<net::CommandResult>(net::MessageType::CommandResult);
+    ASSERT_EQ(1u, results.size());
+    EXPECT_EQ(net::CommandReject::Busy, results.back().reason);
+    EXPECT_TRUE(_mission->actions().empty());
+
+    // The stale packets did not cost the player the connection or the next order.
+    EXPECT_EQ(net::CommandReject::None, command(forMission(net::CommandType::MoveTo)));
+    EXPECT_TRUE(_session->isPlayerControlled(_mission->id()));
+}
+
+TEST_F(CoopPairedAuthorityTest, a_host_tab_and_a_guest_switch_in_the_same_tick_never_share_an_actor) {
+    bothPairsFielded();
+    auto &party = _game->party();
+    auto guest = _game->getObjectById<Creature>(_main);
+    ASSERT_TRUE(guest);
+    const std::vector<std::shared_ptr<Creature>> hostPair {_player, _trask};
+    const std::vector<std::shared_ptr<Creature>> guestPair {guest, _mission};
+    for (int round = 0; round < 6; ++round) {
+        const uint32_t driven = _session->isPlayerControlled(_main) ? _main : _mission->id();
+        net::Command switchPartner;
+        switchPartner.type = net::CommandType::PickSlot;
+        switchPartner.actor = driven;
+        switchPartner.seq = ++_seq;
+        _client.inbox.clear();
+        if (round % 2 == 0) {
+            _client.send(switchPartner);
+            exchange(); // the guest's switch is queued first
+            party.playerSwitchLeader();
+        } else {
+            party.playerSwitchLeader(); // the host's Tab lands first
+            _client.send(switchPartner);
+        }
+        tick();
+        auto results = _client.take<net::CommandResult>(net::MessageType::CommandResult);
+        ASSERT_EQ(1u, results.size()) << round;
+        EXPECT_TRUE(results.back().accepted) << round;
+
+        auto leader = party.getLeader();
+        ASSERT_TRUE(leader) << round;
+        EXPECT_TRUE(leader == _player || leader == _trask) << round << ": the host leads " << leader->tag();
+        int guestDriven = 0;
+        for (const auto &actor : guestPair) {
+            EXPECT_NE(leader, actor) << round;
+            guestDriven += _session->isPlayerControlled(actor->id()) ? 1 : 0;
+        }
+        EXPECT_EQ(1, guestDriven) << round;
+        for (const auto &actor : hostPair) {
+            EXPECT_FALSE(_session->isPlayerControlled(actor->id())) << round << ": " << actor->tag();
+        }
+        EXPECT_NE(driven, _session->isPlayerControlled(_main) ? _main : _mission->id()) << round;
+        const uint32_t now = _session->isPlayerControlled(_main) ? _main : _mission->id();
+        const uint32_t idle = now == _main ? _mission->id() : _main;
+        EXPECT_EQ(_game->getObjectById<Creature>(now), _session->pairedFollowLeader(idle)) << round;
+        EXPECT_EQ(nullptr, _session->pairedFollowLeader(now)) << round;
+    }
+}
+
+TEST_F(CoopPairedAuthorityTest, a_guest_disconnect_returns_both_of_its_actors_to_the_ai) {
+    bothPairsFielded();
+    auto guest = _game->getObjectById<Creature>(_main);
+    ASSERT_TRUE(guest);
+    EXPECT_EQ(guest, _session->pairedFollowLeader(_mission->id()));
+    _client.send(steer(_main, true));
+    tick();
+    ASSERT_EQ(Creature::MovementType::Run, guest->movementType());
+    net::Command queued;
+    queued.seq = ++_seq;
+    queued.type = net::CommandType::MoveTo;
+    queued.actor = _main;
+    queued.point = {7.0f, 0.0f, 0.0f};
+    _client.send(queued);
+    exchange(); // queued, then the link goes before the tick runs it
+
+    _client.transport->close(_client.connection, "gone");
+    tick();
+    tick();
+    EXPECT_TRUE(_session->statusJson().at("clients").as_array().empty());
+    auto gone = _game->getObjectById<Creature>(_main);
+    EXPECT_TRUE(!gone || !gone->isRuntimeLive()) << "the guest's character leaves with its player";
+    for (const auto &actor : {_player, _trask, _mission}) {
+        EXPECT_FALSE(_session->isPlayerControlled(actor->id())) << actor->tag();
+        EXPECT_EQ(nullptr, _session->pairedFollowLeader(actor->id())) << actor->tag();
+    }
+    EXPECT_FALSE(_session->isPlayerControlled(_main));
+    EXPECT_EQ(nullptr, _session->pairedFollowLeader(_main));
+    EXPECT_EQ(nullptr, _session->pairedGuestMain());
+    EXPECT_EQ(Creature::MovementType::None, _mission->movementType());
+    EXPECT_TRUE(_mission->actions().empty() || !_mission->actions().front()->isUserAction())
+        << "nothing the guest queued is run for the companion";
+    EXPECT_EQ(_player, _game->party().getLeader());
+
+    rejoin();
+    const uint32_t main = guestId();
+    ASSERT_NE(0u, main);
+    EXPECT_TRUE(_session->isPlayerControlled(main));
+    EXPECT_FALSE(_session->isPlayerControlled(_mission->id()));
+    EXPECT_EQ(_game->getObjectById<Creature>(main), _session->pairedFollowLeader(_mission->id()));
+    EXPECT_EQ(nullptr, _session->pairedFollowLeader(main));
 }
 
 TEST_F(CoopFreeSessionTest, a_guest_plays_its_own_character_outside_the_party_and_never_a_companion) {
