@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "repository": "Stonefletcher-Productions-LLC/KotOR-BotF",
-  "generatedAt": "2026-12-04T14:39:22.611Z",
+  "generatedAt": "2026-12-04T15:23:00.654Z",
   "source": "GitHub Actions snapshot",
   "baselineAccepted": false,
   "acceptedRevision": null,
@@ -1106,14 +1106,14 @@
     {
       "number": 67,
       "title": "Dark-side Star Forge route stalls after the fleet scene",
-      "state": "open",
+      "state": "closed",
       "url": "https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/67",
       "labels": [
         "bug",
         "status:validation-needed"
       ],
-      "updatedAt": "2026-12-04T14:39:13Z",
-      "closedAt": null,
+      "updatedAt": "2026-12-04T15:22:48Z",
+      "closedAt": "2026-12-04T15:22:48Z",
       "checklist": {
         "done": 2,
         "total": 3

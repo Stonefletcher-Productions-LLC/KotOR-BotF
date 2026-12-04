@@ -16,7 +16,7 @@ Paired co-op passed a scoped Taris hideout playtest on two Windows PCs. The nati
 
 **Status guide** ? **Verified** means the scenario described passed. **Needs validation** means more coverage is needed. **Untested** means the full milestone still lacks a qualifying run.
 
-**Issue snapshot (UTC)** 2026-12-04T14&#58;39&#58;22.611Z ? **Evidence reviewed (UTC)** 2026-12-04T06&#58;44&#58;31.435Z
+**Issue snapshot (UTC)** 2026-12-04T15&#58;23&#58;00.654Z ? **Evidence reviewed (UTC)** 2026-12-04T06&#58;44&#58;31.435Z
 
 ## Two players, four characters
 
@@ -86,7 +86,6 @@ Campaign progression, mods, networking, and release readiness affect both modes.
 ### Open work for this roadmap
 
 - [#71](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/71) Publish the paired co-op Windows playtest and installer ? **In progress**
-- [#67](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/67) Dark-side Star Forge route stalls after the fleet scene ? **Needs validation**
 - [#49](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/49) Try multiple direct routes before asking players to use Tailscale ? **In progress**
 - [#46](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/46) Offer temporary UPnP port mapping for self-hosted internet invites ? **Open**
 - [#38](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/38) Support internet campaign invites with direct and relayed connections ? **Open**
@@ -436,14 +435,13 @@ Campaign progression, mods, networking, and release readiness affect both modes.
 
 Issue status comes from GitHub. The playtest milestones above record campaign validation.
 
-### Open issues (21)
+### Open issues (20)
 
 | Issue | Status | Updated (UTC) |
 | --- | --- | --- |
 | [#107](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/107) Choose the co-op layout when hosting a loaded campaign | Open | 2026-12-04 |
 | [#78](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/78) Verify native guest equipment changes in paired co-op | Open | 2026-12-04 |
 | [#71](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/71) Publish the paired co-op Windows playtest and installer | In progress | 2026-12-04 |
-| [#67](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/67) Dark-side Star Forge route stalls after the fleet scene | Needs validation | 2026-12-04 |
 | [#49](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/49) Try multiple direct routes before asking players to use Tailscale | In progress | 2026-12-03 |
 | [#46](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/46) Offer temporary UPnP port mapping for self-hosted internet invites | Open | 2026-12-03 |
 | [#38](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/38) Support internet campaign invites with direct and relayed connections | Open | 2026-12-03 |
@@ -463,12 +461,13 @@ Issue status comes from GitHub. The playtest milestones above record campaign va
 | [#6](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/6) Compatibility&#58; inventory and validate Alex's full installed mod setup | In progress | 2026-12-04 |
 
 <details>
-<summary>Closed issues (34)</summary>
+<summary>Closed issues (35)</summary>
 
 | Issue | Status | Updated (UTC) |
 | --- | --- | --- |
 | [#86](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/86) Restore the merge-kept-off tests that need fixture services | Closed | 2026-12-04 |
 | [#75](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/75) Reuse a tested Windows Release build for installer qualification | Closed | 2026-12-04 |
+| [#67](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/67) Dark-side Star Forge route stalls after the fleet scene | Closed | 2026-12-04 |
 | [#59](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/59) Destroy the co-op session before Game services during shutdown | Closed | 2026-12-03 |
 | [#57](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/57) Add an in-game companion switcher for Story co-op guests | Closed | 2026-12-03 |
 | [#55](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/55) Bug&#58; Story spectators increase enemy strength during forced solo sections | Closed | 2026-12-03 |
