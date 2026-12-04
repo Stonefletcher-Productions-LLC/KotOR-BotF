@@ -335,7 +335,7 @@ void ConfirmPopup::showConfirm(
     std::function<void()> onConfirm,
     std::function<void()> onCancel,
     const std::optional<PopupColors> &colors) {
-    show(message, nullptr, {}, colors);
+    show(message, {}, {}, colors);
     _onConfirm = std::move(onConfirm);
     _onCancel = std::move(onCancel);
     _controls.BTN_CANCEL->setVisible(true);
