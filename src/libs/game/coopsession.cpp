@@ -4316,6 +4316,8 @@ json::object CoopSession::statusJson() const {
                     guest["name"] = record->second.name;
                     guest["xp"] = record->second.xp;
                     guest["credits"] = record->second.credits;
+                    guest["components"] = record->second.components;
+                    guest["chemicals"] = record->second.chemicals;
                     guest["items"] = record->second.items.size();
                 }
                 if (auto creature = client.guestId ? _game.getObjectById<Creature>(client.guestId) : nullptr) {
