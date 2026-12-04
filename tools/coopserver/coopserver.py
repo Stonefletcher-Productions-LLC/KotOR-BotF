@@ -49,6 +49,7 @@ import argparse
 import asyncio
 import base64
 import binascii
+import ipaddress
 import json
 import logging
 import os
@@ -68,8 +69,32 @@ MAX_SIGNAL_BYTES = 8 * 1024
 MAX_PENDING_WRITE_BYTES = 256 * 1024
 MAX_PEERS = 2  # Bonds of the Force: player host plus at most two guests
 IDENTITY = re.compile(r"^kc-[0-9a-f]{16}$")
+# Per-address limits key an IPv6 client on its network prefix, not the full
+# address: one subscriber usually holds a whole /64 and could otherwise rotate
+# through it to dodge them. IPv4 (and IPv4-mapped IPv6) stays per address.
+IPV6_LIMIT_PREFIX = 64
 
 log = logging.getLogger("coopserver")
+
+
+def limit_key(ip, ipv6_prefix=IPV6_LIMIT_PREFIX):
+    """The key per-address limits count a client address under.
+
+    IPv4 and IPv4-mapped IPv6 (::ffff:a.b.c.d) give the IPv4 address; other
+    IPv6 gives its /ipv6_prefix network ("2001:db8::/64"). Anything that does
+    not parse is returned unchanged.
+    """
+    if not isinstance(ip, str):
+        return ip
+    try:
+        address = ipaddress.ip_address(ip.split("%", 1)[0])  # drop a zone id (fe80::1%eth0)
+    except ValueError:
+        return ip
+    if address.version == 6:
+        if address.ipv4_mapped is not None:
+            return str(address.ipv4_mapped)
+        return str(ipaddress.ip_network((address, ipv6_prefix), strict=False))
+    return str(address)
 
 
 class Limits:
@@ -77,6 +102,7 @@ class Limits:
         self.max_sessions = args.max_sessions
         self.max_connections = args.max_connections
         self.max_per_ip = args.max_per_ip
+        self.ipv6_prefix = args.ipv6_prefix  # IPv6 clients share limits across this prefix
         self.join_rate = args.join_rate  # attempts per minute per address
         self.host_rate = args.host_rate  # registrations and reissues per minute per address
         self.code_ttl = args.code_ttl
@@ -89,11 +115,12 @@ class Limits:
 
 
 class Connection:
-    def __init__(self, server, reader, writer, ip):
+    def __init__(self, server, reader, writer, ip, key=None):
         self.server = server
         self.reader = reader
         self.writer = writer
         self.ip = ip
+        self.key = key if key is not None else ip  # what per-address limits count (limit_key)
         self.role = None  # "host" or "join"
         self.session = None
         self.peer = 0  # a client's peer number
@@ -175,25 +202,28 @@ class Server:
 
     # --- rate limits -----------------------------------------------------
 
-    def _bucket(self, table, ip, per_minute):
-        bucket = table.get(ip)
+    def limit_key(self, ip):
+        return limit_key(ip, self.limits.ipv6_prefix)
+
+    def _bucket(self, table, key, per_minute):
+        bucket = table.get(key)
         if bucket is None:
-            bucket = table[ip] = turnrelay.TokenBucket(per_minute / 60.0, max(3.0, per_minute / 2.0))
+            bucket = table[key] = turnrelay.TokenBucket(per_minute / 60.0, max(3.0, per_minute / 2.0))
         return bucket
 
-    def allow_join(self, ip):
-        return self._bucket(self.join_buckets, ip, self.limits.join_rate).take()
+    def allow_join(self, key):
+        return self._bucket(self.join_buckets, key, self.limits.join_rate).take()
 
-    def allow_host(self, ip):
-        return self._bucket(self.host_buckets, ip, self.limits.host_rate).take()
+    def allow_host(self, key):
+        return self._bucket(self.host_buckets, key, self.limits.host_rate).take()
 
     async def housekeeping(self):
         while True:
             await asyncio.sleep(30)
             now = time.monotonic()
             for table in (self.join_buckets, self.host_buckets):
-                for ip in [ip for ip, b in table.items() if now - b.stamp > 600 and ip not in self.per_ip]:
-                    del table[ip]
+                for key in [key for key, b in table.items() if now - b.stamp > 600 and key not in self.per_ip]:
+                    del table[key]
             self.expire_codes(now)
 
     def expire_codes(self, now):
@@ -266,7 +296,7 @@ class Server:
         if op == "signal":
             return self.on_signal(conn, message)
         if conn.role == "host" and op == "reissue":
-            if not self.allow_host(conn.ip):
+            if not self.allow_host(conn.key):
                 self.counters["rate_limited"] += 1
                 conn.error("rate_limited", "too many new codes; wait a minute")
                 return True
@@ -302,7 +332,7 @@ class Server:
         if not isinstance(max_peers, int) or isinstance(max_peers, bool) or not 1 <= max_peers <= MAX_PEERS:
             conn.error("bad_request", "max")
             return False
-        if not self.allow_host(conn.ip):
+        if not self.allow_host(conn.key):
             self.counters["rate_limited"] += 1
             conn.error("rate_limited", "too many sessions from this address; wait a minute")
             return False
@@ -323,7 +353,7 @@ class Server:
     def on_join(self, conn, message):
         if not self._version(conn, message):
             return False
-        if not self.allow_join(conn.ip):
+        if not self.allow_join(conn.key):
             self.counters["rate_limited"] += 1
             conn.error("rate_limited", "too many join attempts; wait a minute")
             return False
@@ -383,13 +413,14 @@ class Server:
     async def serve(self, reader, writer):
         peer = writer.get_extra_info("peername") or ("?", 0)
         ip = peer[0]
-        if len(self.connections) >= self.limits.max_connections or self.per_ip.get(ip, 0) >= self.limits.max_per_ip:
+        key = self.limit_key(ip)
+        if len(self.connections) >= self.limits.max_connections or self.per_ip.get(key, 0) >= self.limits.max_per_ip:
             writer.write(b'{"op":"error","error":"server_full","detail":"too many connections"}\n')
             writer.close()
             return
-        conn = Connection(self, reader, writer, ip)
+        conn = Connection(self, reader, writer, ip, key)
         self.connections.add(conn)
-        self.per_ip[ip] = self.per_ip.get(ip, 0) + 1
+        self.per_ip[key] = self.per_ip.get(key, 0) + 1
         try:
             first = True
             while not conn.closed:
@@ -430,11 +461,11 @@ class Server:
             self.drop(conn)
             conn.close()
             self.connections.discard(conn)
-            count = self.per_ip.get(ip, 1) - 1
+            count = self.per_ip.get(key, 1) - 1
             if count <= 0:
-                self.per_ip.pop(ip, None)
+                self.per_ip.pop(key, None)
             else:
-                self.per_ip[ip] = count
+                self.per_ip[key] = count
 
 
 def env(name, default):
@@ -459,11 +490,15 @@ def parse_args(argv=None):
                     help="seconds without a message before a link is closed; games ping every 20 s")
     ap.add_argument("--max-sessions", type=int, default=int(env("COOP_MAX_SESSIONS", "200")))
     ap.add_argument("--max-connections", type=int, default=int(env("COOP_MAX_CONNECTIONS", "1000")))
-    ap.add_argument("--max-per-ip", type=int, default=int(env("COOP_MAX_PER_IP", "16")))
+    ap.add_argument("--max-per-ip", type=int, default=int(env("COOP_MAX_PER_IP", "16")),
+                    help="open links per address; IPv6 counts per --ipv6-prefix network (COOP_MAX_PER_IP)")
+    ap.add_argument("--ipv6-prefix", type=int, default=int(env("COOP_IPV6_PREFIX", str(IPV6_LIMIT_PREFIX))),
+                    help="IPv6 prefix length that per-address limits count as one client; IPv4 is "
+                         "always per address (COOP_IPV6_PREFIX, default %(default)s)")
     ap.add_argument("--join-rate", type=float, default=float(env("COOP_JOIN_RATE", "20")),
-                    help="join attempts per minute per address (COOP_JOIN_RATE)")
+                    help="join attempts per minute per address or IPv6 prefix (COOP_JOIN_RATE)")
     ap.add_argument("--host-rate", type=float, default=float(env("COOP_HOST_RATE", "10")),
-                    help="new sessions and reissued codes per minute per address (COOP_HOST_RATE)")
+                    help="new sessions and reissued codes per minute per address or IPv6 prefix (COOP_HOST_RATE)")
     ap.add_argument("--local-stats", action="store_true", default=env("COOP_LOCAL_STATS", "0") == "1",
                     help="answer {\"op\":\"stats\"} from 127.0.0.1 (tests)")
     ap.add_argument("--builtin-turn", default=env("COOP_BUILTIN_TURN", ""),
@@ -479,6 +514,8 @@ def parse_args(argv=None):
     ap.add_argument("--realm", default=env("COOP_REALM", "kotor-coop"), help="TURN realm (coturn realm)")
     ap.add_argument("--verbose", action="store_true")
     args = ap.parse_args(argv)
+    if not 1 <= args.ipv6_prefix <= 128:
+        ap.error("--ipv6-prefix must be 1-128")
     if args.builtin_turn and not args.turn_secret:
         args.turn_secret = secrets.token_urlsafe(24)  # in-process: nobody else needs it
     return args
