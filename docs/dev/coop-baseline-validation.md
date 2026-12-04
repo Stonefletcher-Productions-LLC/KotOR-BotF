@@ -116,7 +116,7 @@ scenario passes. Reset affected rows when engine or mod inputs change.
 | Manaan | Trial/underwater/solo restrictions, quest branches and Star Map progression. | Untested. |
 | Korriban | Academy membership/tests, restricted companions, tombs and Star Map progression. | Untested. |
 | Leviathan | Capture, selected rescuer and guest waiting/control policy, equipment recovery, reunion, revelation and escape. No duplicate or stranded actors. | Partial. Two Windows processes on SF-NODE-01 ran continuously from Game364 through capture, Canderous's rescue, Bastila's reassignment, and Command Deck travel. The party was defeated outside Bridge Storage. Escape and independent-PC coverage remain open. |
-| Unknown World/finale | Forced party and story branches, temple decisions, Rakatan quests, Star Forge/endings and epilogues. Record which branches were actually exercised. | Partial. Separate checkpoints verified Lehon Hawk departure and both epilogues. The Game519 run stopped after the fleet scene. A replay from its retained Command Center checkpoint passed the Malak scene with the guest connected after waiting for the fleet briefing to end. [Star Forge validation](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/67) |
+| Unknown World/finale | Forced party and story branches, temple decisions, Rakatan quests, Star Forge/endings and epilogues. Record which branches were actually exercised. | Partial. Separate checkpoints verified Lehon Hawk departure and both epilogues. On the exact v0.2.0 Windows Release build, two local peers reached Malak's dialogue from the pre-meditation checkpoint. A separate late-duel checkpoint reached credits. The uninterrupted Star Forge route remains open. [Star Forge validation](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/67) |
 | Optional/modded content | Yavin and installed additional/altered quests, restored dialogue, companion branches and interactions between patches. Record per-mod/group evidence in #6. | Untested. |
 | Forced control | During each forced solo/party/cinematic segment, validate guest wait/stand-in/reassignment behavior, story speaker, camera, scene completion and restoration afterward. | Partial synthetic coverage; campaign acceptance pending. |
 | Earlier-clock load | In the same connected session, load an earlier-clock checkpoint after an expired click lock; guest movement/attack must be accepted while a newly active cinematic lock must still reject it. | Partial: fix/regression in #4; retail same-session acceptance pending. |
@@ -148,6 +148,25 @@ is on the boundary. Confirm both peers receive `k_sta_darthmalak`, then check
 droid activation and proceed through the East Elevator. Record the first save
 used, full walk route, scene completion, any player defeat or save reload, and
 whether both peers reached the duel. [Reproduction and receipts](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/67)
+
+On the Windows v0.2.0 Release build (`56312648d5148f4090fe615fc6712c0a02998bbb`),
+the normal Malak door approach started the dialogue on both loopback peers.
+The guest had zero dropped snapshots at that checkpoint. A separate run from
+the late-duel Game547 save reached the epilogue and started credits on both
+peers. The uninterrupted Debug replay stopped after four of six generators
+when the remaining terminals required more computer spikes.
+[Release and Debug results](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/67#issuecomment-7400092985)
+
+A separate headless host on the same Release build pressed W one, two, and
+three ticks before meditation. The scene started in every trial and the Malak
+trigger stayed clear. Holding W through the end of meditation left the host
+stationary with an empty action queue. This trial stopped before the fleet
+scene. [Keyboard timing results](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/67#issuecomment-7400595930)
+
+For the remaining uninterrupted test, record the computer spike count before
+each generator terminal, how spikes were obtained, and when each generator
+was disabled. Continue through the East Elevator, duel, and credits on the
+same session. Report any checkpoint jump or diagnostic input in the receipt.
 
 ## Next executable local scenarios
 
