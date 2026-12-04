@@ -750,8 +750,8 @@ class Installer:
                         "to download. Keep it intact. Select Set up and launch or Repair setup again "
                         "to pick up files from Downloads, or import from another folder.")
             progress(check_setup_space(home, folder, self.catalog, pending, game))
-            stage = Path(tempfile.mkdtemp(prefix="install-work-", dir=home))
-            log = home / f"{stage.name}.log"
+            stage = Path(tempfile.mkdtemp(prefix=".b-", dir=home))
+            log = home / f"install-work-{stage.name[3:]}.log"
             log.touch()
             staged_game = stage / "game"
             try:
@@ -791,12 +791,18 @@ class Installer:
                 cleanup = ""
                 if stage.is_dir() and stage.resolve() == stage and stage.parent == home:
                     try:
-                        shutil.rmtree(stage)
+                        cleanup_path = stage
+                        if os.name == "nt" and stage.drive and not stage.drive.startswith("\\"):
+                            cleanup_path = "\\\\?\\" + str(stage)
+                        shutil.rmtree(cleanup_path)
                     except OSError:
                         cleanup = f"\nSome working files could not be removed: {stage}"
                 if isinstance(error, acquire.SetupCancelled) and not cleanup:
                     raise
-                raise RuntimeError(f"{error}\n\nYour validated downloads are still cached. After fixing the issue, "
+                hint = ""
+                if isinstance(error, OSError) and error.filename and len(str(error.filename)) >= 260:
+                    hint = "\nChoose a shorter setup folder near the drive root in Advanced."
+                raise RuntimeError(f"{error}{hint}\n\nYour validated downloads are still cached. After fixing the issue, "
                                    f"start setup again to rebuild the working copy.\n\nLog: {log}{cleanup}") from error
         self.start(work, verification_home=home, launch_after=launch_after, show_downloads=True)
 

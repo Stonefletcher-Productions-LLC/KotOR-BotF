@@ -370,7 +370,7 @@ def unpack_archives(catalog, archive_dir, extracted_dir, log=print):
     if extracted_dir.exists():
         raise FileExistsError(f"Choose a new extraction directory: {extracted_dir}")
     extracted_dir.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix=".pawn-extract-", dir=extracted_dir.parent) as temporary:
+    with tempfile.TemporaryDirectory(prefix="x", dir=extracted_dir.parent, ignore_cleanup_errors=True) as temporary:
         work = Path(temporary) / "mods"
         work.mkdir()
         for index, entry in enumerate(catalog, 1):
