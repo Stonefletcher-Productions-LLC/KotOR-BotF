@@ -116,7 +116,7 @@ scenario passes. Reset affected rows when engine or mod inputs change.
 | Manaan | Trial/underwater/solo restrictions, quest branches and Star Map progression. | Untested. |
 | Korriban | Academy membership/tests, restricted companions, tombs and Star Map progression. | Untested. |
 | Leviathan | Capture, selected rescuer and guest waiting/control policy, equipment recovery, reunion, revelation and escape. No duplicate or stranded actors. | Partial. Two Windows processes on SF-NODE-01 ran continuously from Game364 through capture, Canderous's rescue, Bastila's reassignment, and Command Deck travel. The party was defeated outside Bridge Storage. Escape and independent-PC coverage remain open. |
-| Unknown World/finale | Forced party and story branches, temple decisions, Rakatan quests, Star Forge/endings and epilogues. Record which branches were actually exercised. | Partial. Separate checkpoints verified Lehon Hawk departure and both epilogues. The continuous dark-side Game519 run reached the fleet scene, then stalled near the East Elevator. [Star Forge progression blocker](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/67) |
+| Unknown World/finale | Forced party and story branches, temple decisions, Rakatan quests, Star Forge/endings and epilogues. Record which branches were actually exercised. | Partial. Separate checkpoints verified Lehon Hawk departure and both epilogues. The Game519 run stopped after the fleet scene. A replay from its retained Command Center checkpoint passed the Malak scene with the guest connected after waiting for the fleet briefing to end. [Star Forge validation](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/67) |
 | Optional/modded content | Yavin and installed additional/altered quests, restored dialogue, companion branches and interactions between patches. Record per-mod/group evidence in #6. | Untested. |
 | Forced control | During each forced solo/party/cinematic segment, validate guest wait/stand-in/reassignment behavior, story speaker, camera, scene completion and restoration afterward. | Partial synthetic coverage; campaign acceptance pending. |
 | Earlier-clock load | In the same connected session, load an earlier-clock checkpoint after an expired click lock; guest movement/attack must be accepted while a newly active cinematic lock must still reject it. | Partial: fix/regression in #4; retail same-session acceptance pending. |
@@ -129,8 +129,25 @@ scenario passes. Reset affected rows when engine or mod inputs change.
 The release gate requires no unresolved campaign blocker, save corruption, lost
 ownership or persistent desynchronization in the supported mod manifest. Disclose
 any untested branch and any nonblocking limitation; do not silently mark it passed.
-Attach the accepted revision and manifest to #1. Before releasing paired co-op,
+Attach the accepted revision and manifest to #7. Before releasing paired co-op,
 retest both layouts on the integrated build under [#29](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/29).
+
+### Star Forge Command Center test
+
+The Game519 run issued a long diagnostic move just before Bastila's meditation.
+The actor reached Malak's trigger while that scene was still running. A separate
+solo control reproduced the trigger's one-shot flag being set during Bastila's
+dialogue, with Malak's dialogue and droid activation still pending. This was
+observed with the developer movement command.
+
+For the repeatable route, wait for `k_sta_bastila` to finish normally. After the
+fleet movie and `cut51a_diag`, confirm the host is back in `sta_m45ac` with no
+movie or active dialogue. Walk up to the Malak door and use it, or walk into the
+trigger interior near `(101.4, 4.3)`. Its reported origin near `(99.368, 2.180)`
+is on the boundary. Confirm both peers receive `k_sta_darthmalak`, then check
+droid activation and proceed through the East Elevator. Record the first save
+used, full walk route, scene completion, any player defeat or save reload, and
+whether both peers reached the duel. [Reproduction and receipts](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/67)
 
 ## Next executable local scenarios
 

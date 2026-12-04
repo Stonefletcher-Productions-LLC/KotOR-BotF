@@ -8,7 +8,7 @@
 
 Play *Star Wars: Knights of the Old Republic* with friends. One of you plays the protagonist and hosts the campaign. The others take control of companions you recruit along the way. When Carth joins the party, a friend can play **your save's Carth**, with his equipment, combat abilities, and place in the story.
 
-**Windows playtest prerelease.** Start with the [Windows installer v0.1.0](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/releases/tag/installer-v0.1.0), which uses a clean English Steam copy of KotOR 1. Use the same build on every PC. Full campaign and cross-household play remain in testing.
+**Windows playtest prerelease.** The [Windows installer v0.1.0](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/releases/tag/installer-v0.1.0) bundles the earlier BoTF engine and uses a clean English Steam copy of KotOR 1. The [four-character installer](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/71) is in testing. Use the same build on every PC.
 
 **[Start a playtest](#start-a-campaign-test)** ? [Gameplay screenshots](https://stonefletcher.com/#current-project) ? [Progress tracker](#current-development-and-progress) ? [Report a bug](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/new?template=playtest-bug.yml)
 
@@ -71,7 +71,7 @@ Captured in the Windows development build of Bonds of the Force with the KOTOR C
 
 A fresh Endar Spire co-op test on one PC verified Trask's recruitment, guest control, and the transition to the Starboard Section. The remaining route through the escape pod to the Taris apartment still needs a complete co-op test. [Campaign validation](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/7)
 
-Later checkpoint tests verified the Leviathan rescue and both Star Forge epilogues. The continuous dark-side Star Forge run stalled after the fleet scene. [Star Forge progression blocker](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/67)
+Later checkpoint tests verified the Leviathan rescue and both Star Forge epilogues. A Star Forge retest reached Malak's dialogue from a retained Command Center save after the earlier run's diagnostic movement interfered with the scene. [Star Forge validation](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/67)
 
 Two players tested the first Dantooine Star Map over Ethernet. On the migration build, they continued from that campaign save through the Jedi Enclave and boarded the Ebon Hawk. Both saw Canderous and Bastila's conversation. The guest watched while the scene controlled Canderous and regained him automatically afterward. [Campaign test record](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/30)
 
