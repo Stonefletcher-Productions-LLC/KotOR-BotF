@@ -191,9 +191,9 @@ void CoopSession::hostSendSheets() {
         if (!creature) {
             continue;
         }
-        bool companion = client.slot.status == SlotStatus::Assigned;
-        bool allowed = companion ? creature->attributes().getAggregateLevel() < hostLevel
-                                 : client.guestId == id && creature->attributes().getAggregateLevel() < kCoopGuestLevelCap;
+        const bool guest = client.guestId == id;
+        const int level = creature->attributes().getAggregateLevel();
+        const bool allowed = guest ? level < kCoopGuestLevelCap : client.slot.status == SlotStatus::Assigned && level < hostLevel;
         auto bytes = encode(coopCharacterSheet(*creature, allowed));
         if (client.sheetSent == bytes) {
             continue;

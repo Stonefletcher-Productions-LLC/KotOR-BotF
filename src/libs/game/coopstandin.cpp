@@ -455,7 +455,7 @@ std::vector<int> CoopSession::hubDeparturePreferences() const {
 }
 
 std::string CoopSession::serializePartyPreferences() const {
-    const bool hasPairedPreference = pairedMode() && _pairedGuestNpc >= 0;
+    const bool hasPairedPreference = _pairedGuestNpc >= 0;
     if (_partyPreferences.empty() && !hasPairedPreference) return {};
     boost::json::object players;
     for (const auto &[name, npc] : _partyPreferences) players[name] = npc;
@@ -499,7 +499,8 @@ bool CoopSession::restorePartyPreferences(const std::string &text) {
         parsed.emplace(std::string(name.data(), name.size()), static_cast<int>(slot.as_int64()));
     }
     _partyPreferences = std::move(parsed);
-    if (pairedMode() && pairedNpc) _pairedGuestNpc = static_cast<int>(pairedNpc->as_int64());
+    // Keep the Paired choice if a host saves again in Three-Player mode.
+    if (pairedNpc) _pairedGuestNpc = static_cast<int>(pairedNpc->as_int64());
     return true;
 }
 

@@ -1335,8 +1335,9 @@ bool Party::isPairedGuestMember(const Member &member) const {
     }
     const auto *coop = _game.coop();
     const int preferred = coop ? coop->pairedGuestNpc() : kNpcPlayer;
-    const bool hasPreference = preferred >= 0 && preferred != controlledNpc() && getMemberByNPC(preferred);
-    // Until the guest chooses, reserve the higher of two active companions.
+    const bool hasPreference = preferred >= 0;
+    // A chosen companion retains their reservation through roster changes.
+    // Before the guest chooses, reserve the higher of two active companions.
     return std::any_of(_members.begin(), _members.end(), [&](const Member &candidate) {
         return candidate.creature && isCompanion(candidate) && candidate.npc != controlledNpc() &&
                candidate.npc != member.npc && (hasPreference ? member.npc == preferred : candidate.npc < member.npc);
