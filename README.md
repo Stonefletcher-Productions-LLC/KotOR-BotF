@@ -8,7 +8,7 @@
 
 Play *Star Wars: Knights of the Old Republic* with friends. One of you plays the protagonist and hosts the campaign. The others take control of companions you recruit along the way. When Carth joins the party, a friend can play **your save's Carth**, with his equipment, combat abilities, and place in the story.
 
-**Windows playtest prerelease.** Start with the [Windows installer v0.1.0](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/releases/tag/installer-v0.1.0), which uses a clean English Steam copy of KotOR 1. Use the same build on every PC. Full campaign and cross-household play remain in testing.
+**Windows playtest prerelease.** The [Windows installer v0.1.0](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/releases/tag/installer-v0.1.0) bundles the earlier BoTF engine and uses a clean English Steam copy of KotOR 1. The [four-character installer](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/71) is in testing. Use the same build on every PC.
 
 **[Start a playtest](#start-a-campaign-test)** ? [Gameplay screenshots](https://stonefletcher.com/#current-project) ? [Progress tracker](#current-development-and-progress) ? [Report a bug](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/new?template=playtest-bug.yml)
 
