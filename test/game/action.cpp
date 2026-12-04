@@ -1194,11 +1194,14 @@ TEST(Action, a_companion_uses_a_medpac_from_the_shared_party_inventory) {
         .WillByDefault(Return(deflectionBaseItemsTable()));
     StubConsole console;
     Game game(resource::GameID::KotOR, "", engine.options(), engine.services(), console);
-    TestGameModule::setActiveModuleArea(game, game.newArea());
+    auto area = game.newArea();
+    TestGameModule::setActiveModuleArea(game, area);
     auto spell = stubHealingSpell(engine, SpellType::LightSaberThrow);
 
     auto player = game.newCreature();
     auto carth = game.newCreature();
+    area->add(player);
+    area->add(carth);
     game.party().addMember(kNpcPlayer, player);
     game.party().setPlayer(player);
     game.party().addAvailableMember(2, carth);
