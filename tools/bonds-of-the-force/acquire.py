@@ -175,7 +175,9 @@ def _commit(entry, archive_dir, write, *, replace=False):
             return target
         try:
             # Create the destination only if another installer has not filled it.
-            os.link(pending, target)
+            # On Windows a rename refuses an existing target and, unlike a hard
+            # link, also works on FAT and exFAT drives.
+            (os.rename if os.name == "nt" else os.link)(pending, target)
         except FileExistsError:
             _verify(entry, target)
         return target

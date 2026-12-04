@@ -1,6 +1,7 @@
 """Offline archive regressions; no installed game or downloaded mods required."""
 
 import hashlib
+import os
 from pathlib import Path, PurePosixPath
 import queue
 import tempfile
@@ -94,6 +95,46 @@ class EscapedFilenameTests(unittest.TestCase):
             cached = acquire.import_archive(self.entry, download, root / "archives")
             self.assertEqual(cached.name, "Ajunta&#39;s Swords.7z")
             self.assertEqual(acquire.inspect_archives([self.entry], root / "archives"), [])
+
+
+class ArchiveCacheTests(unittest.TestCase):
+    """The archive cache may live on a drive without hard links, such as exFAT."""
+
+    entry = {"filename": "mod.7z"}
+    payload = bytes.fromhex("377abcaf271c") + b"payload"
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.download = self.root / "mod.7z"
+        self.download.write_bytes(self.payload)
+        self.cache = self.root / "archives"
+
+    def without_hard_links(self):
+        # CreateHardLinkW fails with ERROR_INVALID_FUNCTION on FAT and exFAT volumes.
+        error = OSError(22, "Incorrect function", None, 1)
+        patcher = mock.patch.object(acquire.os, "link", side_effect=error)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    @unittest.skipUnless(os.name == "nt", "the installer runs on Windows")
+    def test_import_works_on_a_drive_without_hard_links(self):
+        self.without_hard_links()
+        cached = acquire.import_archive(self.entry, self.download, self.cache)
+        self.assertEqual(cached.read_bytes(), self.payload)
+        self.assertEqual([path.name for path in self.cache.iterdir()], ["mod.7z"])
+
+    @unittest.skipUnless(os.name == "nt", "the installer runs on Windows")
+    def test_publish_keeps_a_copy_another_installer_finished_first(self):
+        self.without_hard_links()
+        other = bytes.fromhex("377abcaf271c") + b"other installer"
+        def write(stream):
+            stream.write(self.payload)
+            (self.cache / "mod.7z").write_bytes(other)
+        cached = acquire._commit(self.entry, self.cache, write)
+        self.assertEqual(cached.read_bytes(), other)
+        self.assertEqual([path.name for path in self.cache.iterdir()], ["mod.7z"])
 
 
 class EngineBundleTests(unittest.TestCase):
