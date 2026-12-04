@@ -2334,6 +2334,28 @@ TEST_F(CoopClientSessionTest, a_guest_whose_host_is_gone_leaves_the_host_s_conve
     TestGameModule::setConversation(*_game, nullptr);
 }
 
+// A2: the guest read an info-only terminal (its own conversation, which set
+// the conversation under way) when the host started a conversation. The
+// host's ends the guest's as its own end would, so the guest's world clicks
+// work again after it.
+TEST_F(CoopClientSessionTest, the_host_s_conversation_ends_the_guest_s_own_and_its_lock) {
+    TestGameModule::letConversationsSpeak(*_game);
+    GuestTalk read(*_game, _engine.services());
+    TestGameModule::setConversation(*_game, &read);
+    read.start(guestTalkDialog(), nullptr);
+    _game->setDialogUnderWay(true); // Game::startDialog's
+    ASSERT_TRUE(read.isRunning());
+
+    net::ConversationState host;
+    host.active = true;
+    host.dialog = "coop_host_talk";
+    host.entry = 0;
+    TestCoopSession::showConversation(*_session, host);
+
+    EXPECT_FALSE(read.isRunning());
+    EXPECT_FALSE(_game->isDialogUnderWay());
+    TestGameModule::setConversation(*_game, nullptr);
+}
 
 TEST_F(CoopClientSessionTest, the_guest_s_area_plays_battle_music_while_the_host_s_does) {
     // Guests do not simulate combat: the host's battle music on/off drives

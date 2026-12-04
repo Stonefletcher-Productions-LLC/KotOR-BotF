@@ -212,6 +212,12 @@ void Conversation::showReplicaEntry(int entry, const std::vector<int> &replies, 
     }
 }
 
+void Conversation::giveWayToHost() {
+    if (!_replica && isRunning()) {
+        finish(/*runsEndScript=*/false, /*aborted=*/true);
+    }
+}
+
 void Conversation::endReplica() {
     if (!_replica) {
         return;

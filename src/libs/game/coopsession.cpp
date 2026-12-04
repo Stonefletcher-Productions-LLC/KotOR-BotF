@@ -3706,6 +3706,17 @@ void CoopSession::clientShowConversation(const ConversationState &conversation) 
         _replicaDialog.clear();
         return;
     }
+    // A conversation of the guest's own (an info-only terminal it reads)
+    // gives way to the host's. Ended here, as its own end would: taking its
+    // GUI over for the replica, or pointing the game at another, skipped its
+    // finish, which alone lets the conversation under way go, and every
+    // later world click of the guest's was refused.
+    if (current && !replicaRunning && current->isRunning()) {
+        info("Co-op: the host's conversation " + conversation.dialog + " replaces this player's own");
+        current->giveWayToHost();
+        current = _game._conversation;
+        replicaRunning = current && current->isReplica();
+    }
     // The host leads; the client watches the full conversation screen: text,
     // speaker camera, animations and the replies, which it cannot pick. The
     // lines come from the client's own install; only indices cross the wire.

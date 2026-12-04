@@ -458,6 +458,22 @@ void Game::tickCoopClient(float dt) {
     if (!_nextModule.empty()) {
         loadNextModule();
     }
+    // Backstop of updateDialogLocks, which only the host runs: a guest's
+    // conversation under way is one of its own (an info-only terminal), so
+    // it has an owner while one runs or holds its admission. None for the
+    // grace is a path that skipped its finish: say so and let the clicks go.
+    {
+        static constexpr float kClientDialogLockGraceSeconds = 5.0f;
+        const bool dialogOwned = isConversationActive() || _globalFade.dialogPending();
+        _ownerlessDialogSeconds = _dialogUnderWay && !dialogOwned ? _ownerlessDialogSeconds + dt : 0.0f;
+        if (_ownerlessDialogSeconds >= kClientDialogLockGraceSeconds) {
+            warn("Game: DIALOG LOCK: a conversation was under way on this guest with no owner for " +
+                 std::to_string(_ownerlessDialogSeconds) + " s; released");
+            _ownerlessDialogSeconds = 0.0f;
+            setDialogUnderWay(false);
+            ++_dialogLockReleases;
+        }
+    }
     _coop->clientTick(dt);
     if (_miniGame && _miniGameReplica && !_movie) {
         tickMiniGameReplica(dt);
