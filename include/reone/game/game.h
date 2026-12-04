@@ -1299,10 +1299,15 @@ public:
     bool isConversationRequestedOf(uint32_t id) const {
         return id != script::kObjectInvalid && _conversationRequestTarget == id;
     }
-    /** Co-op fork: \p id's conversation script is answering a request to talk to it. */
+    /**
+     * Co-op fork: \p id's conversation script is answering a request to talk
+     * to it. The request is the event's own mark, so this holds after a later
+     * request replaced it, or after a save and load, as well.
+     */
     bool isAnsweringConversationRequest(uint32_t id) const {
-        return _conversationAnswerer == id && isConversationRequestedOf(id);
+        return id != script::kObjectInvalid && _conversationAnswerer == id;
     }
+    uint32_t conversationAnswerer() const { return _conversationAnswerer; }
     void setConversationAnswerer(uint32_t id) { _conversationAnswerer = id; }
     /**
      * Co-op fork: \p target's conversation script has run. A request to it
@@ -1314,7 +1319,8 @@ public:
      * Co-op fork, each simulation tick: lets go of locks on the player's
      * clicks and input that nothing owns any more, loudly (warn):
      * - a request to talk whose target is gone, or no longer in the area,
-     *   before its conversation event reached it;
+     *   before its conversation event reached it, or that no script answered
+     *   within kConversationRequestSeconds of play;
      * - the conversation under way, once the admission of the request that
      *   raised it died with its holder (a creature walking up to talk,
      *   destroyed on the way);
@@ -2857,6 +2863,8 @@ private:
     GlobalFade::DialogTicket _conversationRequest;
     /** The one the pending request to talk was sent to. */
     uint32_t _conversationRequestTarget {script::kObjectInvalid};
+    /** How long, in seconds of play, the pending request to talk has waited on its answer. */
+    float _conversationRequestSeconds {0.0f};
     /** The one whose conversation script is answering that request now. */
     uint32_t _conversationAnswerer {script::kObjectInvalid};
     /** See updateDialogLocks: how long each lock has gone without an owner, and how many were let go. */
@@ -2865,6 +2873,11 @@ private:
     uint64_t _dialogLockReleases {0};
     /** See admitConversationRequest. */
     bool _conversationRequestAdmitted {false};
+    /**
+     * A headless or tick-gated (harness) run draws no brightness pass, so its
+     * captures do not follow the player's brightness (Game::init).
+     */
+    bool _neutralGamma {false};
     std::vector<HostileHilite> _hostileHilites;
 
     void showTarget(const std::shared_ptr<Object> &object, bool look, bool camera);

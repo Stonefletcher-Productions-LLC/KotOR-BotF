@@ -173,6 +173,12 @@ public:
                           std::optional<int> placeableCamera = std::nullopt);
     void endReplica();
     bool isReplica() const { return _replica; }
+    /**
+     * Co-op client: the host's conversation takes the screen from this
+     * player's own (an info-only terminal read): it ends as cut off, with no
+     * end script (a client runs none), and lets the conversation under way go.
+     */
+    void giveWayToHost();
     /** The dialog entry shown, -1 for none. */
     int currentEntryIndex() const;
 

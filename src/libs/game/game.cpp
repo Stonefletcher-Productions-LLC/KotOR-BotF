@@ -950,6 +950,11 @@ void Game::init() {
         // the configuration file is not rewritten.
         _options.game.feedback.tutorialPopups = false;
         _options.game.autoPause = AutoPauseOptions {false, false, false, false, false, false};
+        // Nor do the player's reversed mouse buttons (they would flip the
+        // harness's scripted clicks) or brightness (its gamma pass would
+        // shift the captures) apply there.
+        _options.game.mouse.reverseButtons = false;
+        _neutralGamma = true;
     }
     _options.game.gameCompleted = loadGameCompleted(_options.game.configurationPath, _options.game.gameCompleted);
     initConsole();
@@ -2551,7 +2556,7 @@ void Game::render() {
 // the gamma, unless that leaves it unchanged.
 void Game::renderGamma() {
     const float exponent = _options.graphics.gamma;
-    if (exponent == 1.0f) {
+    if (exponent == 1.0f || _neutralGamma) {
         return;
     }
     auto &graphics = _services.graphics;
@@ -7405,8 +7410,9 @@ void Game::updateVisualEffects(float dt) {
     // the frame by the render pipeline (upstream #356's frame effect).
     // Outside a minigame the blur belongs to upstream's Force Speed motion-blur
     // programs (addMotionBlurProgram); only clear it when none is running.
+    // Either is drawn only while the Force Speed option is on (setSpeedBlur).
     if (_miniGame) {
-        bool speedBlur = _miniGame->speedBlurEnabled() && _miniGame->speedBlurRatio() > 0.0f;
+        bool speedBlur = _options.game.forceSpeed && _miniGame->speedBlurEnabled() && _miniGame->speedBlurRatio() > 0.0f;
         ctx.graph->setSpeedBlur(speedBlur);
         if (speedBlur) {
             ctx.graph->setSpeedBlurRatio(_miniGame->speedBlurRatio());
@@ -11823,8 +11829,20 @@ void Game::requestConversation(const Object &speaker, Object &target, const std:
                                bool privateConversation, bool ignoreStartRange,
                                GlobalFade::DialogTicket admission) {
     dropConversationRequest();
+    if (!target.hearsConversationEvents()) {
+        // Co-op fork: its event would never reach it (a waypoint, a trigger,
+        // an item), so nothing would answer: the request is refused, and the
+        // conversation it raised is no longer under way.
+        warn("Game: a request to talk to " + target.tag() + ", which hears no conversation event, is refused");
+        _globalFade.finishDialog(admission);
+        if (!isConversationActive() && !(_coop && _coop->conversationHeld())) {
+            setDialogUnderWay(false);
+        }
+        return;
+    }
     _conversationRequest = std::move(admission);
     _conversationRequestTarget = target.id();
+    _conversationRequestSeconds = 0.0f;
     queueScriptEvent(target, speaker,
                      Event(kConversationEventNumber, {-1, -1, privateConversation ? 1 : 0, ignoreStartRange ? 1 : 0},
                            {}, {resRef}, {}));
@@ -11834,6 +11852,7 @@ void Game::dropConversationRequest() {
     _globalFade.finishDialog(_conversationRequest);
     _conversationRequest.reset();
     _conversationRequestTarget = script::kObjectInvalid;
+    _conversationRequestSeconds = 0.0f;
 }
 
 // Co-op fork: the click that asked for the conversation shut the player's
@@ -11844,17 +11863,26 @@ void Game::dropConversationRequest() {
 // conversation under way. One the script queued for later still begins: a
 // BeginConversation with no conversation under way needs no request.
 void Game::releaseUnansweredConversationRequest(const Object &target) {
-    if (!isConversationRequestedOf(target.id()) || isConversationActive()) {
+    if (!isConversationRequestedOf(target.id())) {
         return;
     }
+    // The request is done either way; it no longer waits, nor holds the
+    // host's clicks (updateDialogLocks). The conversation under way stays
+    // with one that runs, or one co-op holds for loading players.
     dropConversationRequest();
     _conversationRequestAdmitted = false;
-    setDialogUnderWay(false);
+    if (!isConversationActive() && !(_coop && _coop->conversationHeld())) {
+        setDialogUnderWay(false);
+    }
 }
 
 // Co-op fork: how long the conversation under way, or the player's input shut
 // off, may go with no owner before updateDialogLocks lets it go.
 static constexpr float kDialogLockGraceSeconds = 5.0f;
+// Co-op fork: how long, in seconds of play, a request to talk may wait on its
+// answer. Its event is delivered on the next tick the world runs; a request
+// still waiting long after was lost on the way.
+static constexpr float kConversationRequestSeconds = 5.0f;
 
 void Game::updateDialogLocks(float dt) {
     if (!_module || !_module->area()) {
@@ -11878,6 +11906,18 @@ void Game::updateDialogLocks(float dt) {
                 setDialogUnderWay(false);
             }
             ++_dialogLockReleases;
+        } else if (!holdsWorld() && !_movie) {
+            _conversationRequestSeconds += dt;
+            if (_conversationRequestSeconds >= kConversationRequestSeconds) {
+                warn(str(boost::format("Game: the request to talk to %s (id %u) went unanswered for %.1f s; let go") %
+                         target->tag() % _conversationRequestTarget % _conversationRequestSeconds));
+                dropConversationRequest();
+                _conversationRequestAdmitted = false;
+                if (!isConversationActive() && !held) {
+                    setDialogUnderWay(false);
+                }
+                ++_dialogLockReleases;
+            }
         }
     }
     // An admission whose holder went without finishing it (a creature walking

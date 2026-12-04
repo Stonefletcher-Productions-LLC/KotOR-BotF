@@ -2228,6 +2228,47 @@ public:
     static int maxClients(const CoopSession &session) {
         return session._config.maxClients;
     }
+
+    /** The guest had joined, and the link to the host is gone for good. */
+    static void loseHost(CoopSession &session) {
+        session._everJoined = true;
+        session._clientState = CoopSession::ClientState::Disconnected;
+    }
+
+    static void showConversation(CoopSession &session, const net::ConversationState &conversation) {
+        session.clientShowConversation(conversation);
+    }
+
+    /** Every guest of the host runs the session of \p terminal, started at \p tick. */
+    static void runTerminal(CoopSession &session, uint32_t terminal, uint64_t tick) {
+        for (auto &[connection, client] : session._clients) {
+            client.terminalControl = terminal;
+            client.terminalStartTick = tick;
+        }
+    }
+
+    static uint32_t terminalRun(const CoopSession &session) {
+        for (const auto &[connection, client] : session._clients) {
+            return client.terminalControl;
+        }
+        return 0;
+    }
+
+    /** The host holds \p owner's conversation for players still loading (holdConversation). */
+    static void holdConversationOf(CoopSession &session, const std::shared_ptr<Object> &owner) {
+        session._heldConversation.active = true;
+        session._heldConversation.hadOwner = true;
+        session._heldConversation.owner = owner;
+        session._heldConversation.resRef = "coop_held";
+    }
+
+    static void releaseHeldConversation(CoopSession &session) {
+        session._heldConversation = CoopSession::HeldConversation();
+    }
+
+    static void updateTerminals(CoopSession &session) {
+        session.hostUpdateTerminals();
+    }
 };
 
 } // namespace game
@@ -2263,6 +2304,88 @@ protected:
     std::unique_ptr<net::ITransport> _host;
     std::unique_ptr<CoopSession> _session;
 };
+
+namespace {
+
+/** A conversation GUI with no screen work, for the guest's own and the host's replica. */
+class GuestTalk : public Conversation {
+public:
+    GuestTalk(Game &game, ServicesView &services) :
+        Conversation(game, services) {
+    }
+
+protected:
+    void setReplyLines(std::vector<std::string>) override {}
+    void setMessage(std::string) override {}
+};
+
+std::shared_ptr<Dialog> guestTalkDialog() {
+    auto dialog = std::make_shared<Dialog>();
+    dialog->resRef = "coop_guest_talk";
+    Dialog::EntryReplyLink start;
+    start.index = 0;
+    dialog->startEntries.push_back(start);
+    dialog->entries.resize(2);
+    dialog->replies.resize(1);
+    dialog->entries[0].text = "line";
+    dialog->entries[0].delay = 100;
+    Dialog::EntryReplyLink reply;
+    reply.index = 0;
+    dialog->entries[0].replies.push_back(reply);
+    dialog->replies[0].text = "Continue";
+    Dialog::EntryReplyLink next;
+    next.index = 1;
+    dialog->replies[0].entries.push_back(next);
+    dialog->entries[1].text = "second";
+    dialog->entries[1].delay = 100;
+    return dialog;
+}
+
+} // namespace
+
+// Review 2026-12-03 (A1): the host quit (or crashed, or the reconnect window
+// passed) while its conversation showed on the guest's screen. The replica
+// swallows every click and Escape, and the "lost the host" prompt waits for
+// the world screen: the replica ends, so the guest gets back to it.
+TEST_F(CoopClientSessionTest, a_guest_whose_host_is_gone_leaves_the_host_s_conversation) {
+    TestGameModule::letConversationsSpeak(*_game);
+    GuestTalk replica(*_game, _engine.services());
+    replica.startReplica(guestTalkDialog(), nullptr);
+    TestGameModule::setConversation(*_game, &replica);
+    TestGameModule::setCurrentScreen(*_game, static_cast<int>(Game::Screen::Conversation));
+
+    _session->pollNetwork();
+    EXPECT_TRUE(replica.isReplica()) << "still joining: the host's conversation goes on";
+
+    TestCoopSession::loseHost(*_session);
+    _session->pollNetwork();
+    EXPECT_FALSE(replica.isReplica());
+    EXPECT_EQ(Game::Screen::InGame, _game->currentScreen());
+    TestGameModule::setConversation(*_game, nullptr);
+}
+
+// A2: the guest read an info-only terminal (its own conversation, which set
+// the conversation under way) when the host started a conversation. The
+// host's ends the guest's as its own end would, so the guest's world clicks
+// work again after it.
+TEST_F(CoopClientSessionTest, the_host_s_conversation_ends_the_guest_s_own_and_its_lock) {
+    TestGameModule::letConversationsSpeak(*_game);
+    GuestTalk read(*_game, _engine.services());
+    TestGameModule::setConversation(*_game, &read);
+    read.start(guestTalkDialog(), nullptr);
+    _game->setDialogUnderWay(true); // Game::startDialog's
+    ASSERT_TRUE(read.isRunning());
+
+    net::ConversationState host;
+    host.active = true;
+    host.dialog = "coop_host_talk";
+    host.entry = 0;
+    TestCoopSession::showConversation(*_session, host);
+
+    EXPECT_FALSE(read.isRunning());
+    EXPECT_FALSE(_game->isDialogUnderWay());
+    TestGameModule::setConversation(*_game, nullptr);
+}
 
 TEST_F(CoopClientSessionTest, the_guest_s_area_plays_battle_music_while_the_host_s_does) {
     // Guests do not simulate combat: the host's battle music on/off drives
@@ -2424,6 +2547,35 @@ TEST_F(CoopClientSessionTest, a_guests_second_speed_knight_visual_is_passed_over
     other.a = kHostSith;
     TestCoopSession::applyEvent(*_session, other);
     EXPECT_FALSE(TestCoopSession::keptVisualPassedOver(*_session, 13));
+}
+
+// A4: a guest's terminal session waits while the host holds its conversation
+// for players still loading the module; its grace to start counts from the
+// release, and it ends only if the conversation never shows after that.
+TEST_F(CoopSessionTest, a_guest_s_terminal_session_waits_while_its_conversation_is_held) {
+    _client.send(hello());
+    exchange();
+    auto terminal = _game->newPlaceable();
+    _area->add(terminal);
+    TestCoopSession::runTerminal(*_session, terminal->id(), _game->tickCount());
+    TestCoopSession::holdConversationOf(*_session, terminal);
+    for (int i = 0; i < 40; ++i) {
+        TestGameModule::advanceTick(*_game);
+        TestCoopSession::updateTerminals(*_session);
+    }
+    EXPECT_EQ(terminal->id(), TestCoopSession::terminalRun(*_session)) << "held: not expired";
+
+    TestCoopSession::releaseHeldConversation(*_session);
+    for (int i = 0; i < 20; ++i) {
+        TestGameModule::advanceTick(*_game);
+        TestCoopSession::updateTerminals(*_session);
+    }
+    EXPECT_EQ(terminal->id(), TestCoopSession::terminalRun(*_session)) << "within its grace after the release";
+    for (int i = 0; i < 20; ++i) {
+        TestGameModule::advanceTick(*_game);
+        TestCoopSession::updateTerminals(*_session);
+    }
+    EXPECT_EQ(0u, TestCoopSession::terminalRun(*_session)) << "never shown: the session ends";
 }
 
 TEST_F(CoopClientSessionTest, a_respawned_stand_in_is_found_by_its_tag_when_the_slot_lags) {
@@ -8594,11 +8746,14 @@ TEST_F(CoopStoryRosterSessionTest, the_generic_script_answers_a_request_to_talk_
     _game->setConversationAnswerer(script::kObjectInvalid);
     EXPECT_EQ(2004, runGeneric(1001)) << "once it has answered, a combat event is refused again";
 
-    // A shout he hears is no request: no request pending, nothing runs.
+    // Review 2026-12-03 (A5): the answerer is set for a request event only (a
+    // shout he hears sets none), and it holds when the game no longer waits on
+    // the request (a later one replaced it, or a save and load cleared it).
     _game->dropConversationRequest();
     _game->setConversationAnswerer(_trask->id());
-    EXPECT_EQ(2004, runGeneric(2010)) << "no request pending";
+    EXPECT_EQ(2010, runGeneric(2010)) << "a request the game no longer waits on is still answered";
     _game->setConversationAnswerer(script::kObjectInvalid);
+    EXPECT_EQ(2010, runGeneric(1001)) << "and nothing else runs";
 }
 
 TEST_F(CoopStoryRosterSessionTest, a_guest_s_companion_leads_for_the_door_or_trigger_script_it_fired) {

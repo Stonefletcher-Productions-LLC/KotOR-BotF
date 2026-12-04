@@ -241,6 +241,14 @@ public:
     // matches without regard to case); scripts that compare GetTag with a literal see this spelling.
     const std::string &scriptTag() const { return _scriptTag.empty() ? _tag : _scriptTag; }
     ObjectType type() const { return _type; }
+    /**
+     * Whether a conversation event reaches the object: creatures, doors and
+     * placeables hear one; any other object never does (Module's signal
+     * delivery), so a request to talk to it is never answered.
+     */
+    bool hearsConversationEvents() const {
+        return _type == ObjectType::Creature || _type == ObjectType::Door || _type == ObjectType::Placeable;
+    }
     const std::string &blueprintResRef() const { return _blueprintResRef; }
     const std::string &name() const { return _name; }
     const std::string &conversation() const { return _conversation; }
@@ -780,6 +788,11 @@ public:
         bool privateConversation {false};
         /** A request to talk ignores its start range, as a script's does. */
         bool ignoreStartRange {false};
+        /**
+         * The event is a request to talk (Game::requestConversation): it
+         * carries -1 for its count of pieces, which no shout can.
+         */
+        bool request {false};
     };
 
     /** A pattern the object listens for and the number it answers with. */

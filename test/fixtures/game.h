@@ -329,6 +329,8 @@ public:
         PazaakSession::MainDeckFactory mainDeckFactory,
         std::function<void(const std::string &, uint32_t)> continuation);
     static void setCurrentScreen(Game &game, int screen);
+    /** Game::loadUserSettings: the launch values, the command line's pins and the settings applied. */
+    static void loadUserSettings(Game &game);
     static void setDoorLink(Door &door, std::string module, std::string entry);
     static void setConversation(Game &game, Conversation *conversation);
     /** Let conversations speak at once, as a second after arriving in a module. */

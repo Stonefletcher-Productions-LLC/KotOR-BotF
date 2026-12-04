@@ -36,6 +36,17 @@ namespace game {
 
 class OptionsPanels;
 
+/**
+ * The option upstream keeps in its configuration that the check box \p tag
+ * of the panel \p stem (its name without K2's "_p" / "_x") shows, or nothing
+ * for a box of our user settings.
+ */
+std::optional<bool> upstreamToggle(const Game &game, const std::string &stem, const std::string &tag);
+/** That option's default, as the panel's Default button restores it. */
+std::optional<bool> upstreamToggleDefault(const std::string &stem, const std::string &tag);
+/** Set that option and write it to the configuration; false for a box of our user settings. */
+bool writeUpstreamToggle(Game &game, const std::string &stem, const std::string &tag, bool on);
+
 /** A column of rows that does not fit its panel and so scrolls inside a window. */
 struct OptionsScroll {
     std::vector<std::shared_ptr<gui::Control>> controls;

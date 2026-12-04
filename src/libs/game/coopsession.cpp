@@ -363,8 +363,19 @@ void CoopSession::pollNetwork() {
         clientUpdateReconnect();
     }
     auto showLostConnection = [this]() {
-        if (!_everJoined || _lostShown || !showsPrompts() ||
-            (_clientState != ClientState::Disconnected && _clientState != ClientState::Rejected) ||
+        if (!_everJoined) {
+            return;
+        }
+        const bool lost = _clientState == ClientState::Disconnected || _clientState == ClientState::Rejected;
+        // The host's conversation on show ends with the game: its replica
+        // swallows every click and Escape, and nobody is left to end it, so
+        // the guest would sit on the conversation screen for good.
+        if ((lost || _hostEnded) && _game._conversation && _game._conversation->isReplica()) {
+            info("Co-op: the host is gone; its conversation on show ends");
+            _game._conversation->endReplica();
+            _replicaDialog.clear();
+        }
+        if (_lostShown || !showsPrompts() || !lost ||
             (_game.currentScreen() != Game::Screen::InGame && (!pairedMode() || _game.movie()))) {
             return;
         }
@@ -3694,6 +3705,17 @@ void CoopSession::clientShowConversation(const ConversationState &conversation) 
         }
         _replicaDialog.clear();
         return;
+    }
+    // A conversation of the guest's own (an info-only terminal it reads)
+    // gives way to the host's. Ended here, as its own end would: taking its
+    // GUI over for the replica, or pointing the game at another, skipped its
+    // finish, which alone lets the conversation under way go, and every
+    // later world click of the guest's was refused.
+    if (current && !replicaRunning && current->isRunning()) {
+        info("Co-op: the host's conversation " + conversation.dialog + " replaces this player's own");
+        current->giveWayToHost();
+        current = _game._conversation;
+        replicaRunning = current && current->isReplica();
     }
     // The host leads; the client watches the full conversation screen: text,
     // speaker camera, animations and the replies, which it cannot pick. The
