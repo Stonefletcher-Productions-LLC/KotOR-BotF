@@ -19,6 +19,18 @@ contributions are welcome under the same licence.
 
 New here? Start with [doc/project-architecture.md](doc/project-architecture.md).
 
+## Review and CI
+
+Keep generated tracker updates separate from engine changes so the issue bot can
+refresh the public tracker without restarting a native build on your PR. Docs-only
+PRs use the documentation and tracker checks. Engine changes use the native
+Linux and Windows checks. The macOS workflow can also be run on the PR branch
+when the change needs an Intel and Apple Silicon check.
+
+Verify successful checks against the final PR head before merging. On Windows,
+pull requests restore the shared vcpkg cache. Successful dependency installation
+on trusted `main` builds saves that cache before the engine build and tests.
+
 ## The clean-room rule
 
 This project must stay free of anything it may not distribute. Pull requests that break

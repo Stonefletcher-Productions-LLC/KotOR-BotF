@@ -4,7 +4,9 @@ on:
   pull_request:
     paths:
       - 'README.md'
+      - 'CONTRIBUTING.md'
       - 'docs/**'
+      - 'doc/**'
       - '.github/workflows/docs-check.yml'
 
 permissions:
