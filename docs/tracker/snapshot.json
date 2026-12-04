@@ -6,7 +6,7 @@
   "baselineAccepted": false,
   "acceptedRevision": null,
   "acceptedManifest": null,
-  "evidenceUpdatedAt": "2026-12-04T03:15:55.404Z",
+  "evidenceUpdatedAt": "2026-12-04T06:44:31.435Z",
   "summary": "Paired co-op passed a scoped Taris hideout playtest on two Windows PCs. The native equipment fix also passed a connected save/reload and re-equip on Windows loopback. The v0.2.0 Windows playtest installer is public with four-character co-op. Full campaign and mod validation, cross-household internet play, and final release acceptance remain open.",
   "gates": [
     {
@@ -66,7 +66,7 @@
         41,
         67
       ],
-      "detail": "Two Windows PCs cleared the courtyard and completed the earned Hawk scene. On SF-NODE-01, two local peers completed the Leviathan rescue before a party defeat near the bridge. A dark-side Star Forge replay passed the Malak encounter from the retained Command Center save after the fleet briefing ended. Separate checkpoints reached both epilogues. Full campaign acceptance remains open."
+      "detail": "Two Windows PCs cleared the courtyard and completed the earned Hawk scene. Two local peers completed the Leviathan rescue before a party defeat near the bridge. The v0.2.0 Release runtime passed the normal Malak-door approach and reached credits from a separate late-duel save. The uninterrupted Star Forge route and full campaign acceptance remain open."
     },
     {
       "id": "network",
@@ -102,6 +102,12 @@
     }
   ],
   "receipts": [
+    {
+      "title": "Windows v0.2.0 Star Forge encounter and ending checkpoints",
+      "issue": 67,
+      "state": "verified",
+      "detail": "Two loopback peers on the exact Windows Release engine at 56312648 started Malak's dialogue after the fleet sequence. A separate late-duel save started credits on both peers. In a separate host-only timing run, ordinary keyboard movement at the meditation boundary left the Malak trigger clear. The full uninterrupted route remains open."
+    },
     {
       "title": "Public Windows v0.2.0 installer includes four-character co-op",
       "issue": 71,
