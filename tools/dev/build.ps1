@@ -46,6 +46,17 @@ $ErrorActionPreference = "Stop"
 $Target = @($Target | ForEach-Object { $_ -split "," } | Where-Object { $_ })   # -File passes a,b as one string
 $repo = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
 if (-not [System.IO.Path]::IsPathRooted($BuildDir)) { $BuildDir = Join-Path $repo $BuildDir }
+# -Clean deletes this folder, so it must be a real build folder: not empty, not
+# the repo, not a folder that contains the repo and not a drive root.
+if ($Clean) {
+    $cleanDir = if ($BuildDir.Trim()) { [System.IO.Path]::GetFullPath($BuildDir).TrimEnd('\', '/') } else { "" }
+    $repoDir = [System.IO.Path]::GetFullPath($repo).TrimEnd('\', '/')
+    if (-not $cleanDir -or $cleanDir -eq [System.IO.Path]::GetPathRoot($repoDir).TrimEnd('\', '/') -or
+            "$repoDir\".StartsWith("$cleanDir\", [System.StringComparison]::OrdinalIgnoreCase) -or
+            -not [System.IO.Path]::GetFileName($cleanDir)) {
+        throw "Refusing -Clean: -BuildDir '$BuildDir' resolves to '$cleanDir', which is not a separate build folder."
+    }
+}
 
 if ($Target -contains "engine" -and $Target -notcontains "create_shaderpack") { $Target += "create_shaderpack" }
 
@@ -86,7 +97,7 @@ try {
 
     $usePch = if ($Pch) { $true } elseif ($NoPch) { $false } else { -not $useCache }
 
-    if ($Clean -and (Test-Path $BuildDir)) { Remove-Item -Recurse -Force $BuildDir }
+    if ($Clean -and (Test-Path -LiteralPath $BuildDir)) { Remove-Item -LiteralPath $BuildDir -Recurse -Force }
 
     $cfg = @("-S", $repo, "-B", $BuildDir, "-G", "Ninja", "-DCMAKE_BUILD_TYPE=$Config",
         "-DCMAKE_TOOLCHAIN_FILE=$toolchain", "-DVCPKG_TARGET_TRIPLET=x64-windows",
