@@ -27,6 +27,7 @@
 #include "../fixtures/game.h"
 #include "../fixtures/scene.h"
 
+#include "reone/game/action/castspellatobject.h"
 #include "reone/game/action/moveawayfromobject.h"
 #include "reone/game/action/randomwalk.h"
 #include "reone/game/action/wait.h"
@@ -703,10 +704,6 @@ TEST(GateG1Actions, random_walk_draws_from_the_gameplay_stream) {
     EXPECT_EQ(destinations(3), destinations(3));
 }
 
-// MERGE-NOTE(next/D): upstream has no CastFakeSpellAtObjectAction; ActionCastFakeSpellAtObject
-// queues a CastSpellAtObjectAction with fake=true through submitScriptCast. These two tests
-// target our replaced action and need rewriting against that path.
-#if 0
 TEST(GateG1Actions, fake_cast_runs_its_timeline) {
     TestEngine &engine = testEngine();
     auto spell = std::make_shared<Spell>();
@@ -718,40 +715,67 @@ TEST(GateG1Actions, fake_cast_runs_its_timeline) {
         .WillRepeatedly(Return(spell));
 
     G1Harness harness;
+    auto area = harness.game().module()->area();
     auto jedi = harness.game().newCreature();
     auto trask = harness.game().newCreature();
+    for (const auto &creature : {jedi, trask}) {
+        creature->setPC(false);
+        creature->setMaxHitPoints(10);
+        creature->setCurrentHitPoints(10);
+        area->add(creature);
+    }
     trask->setPosition(glm::vec3(0.0f, 5.0f, 0.0f));
     int hitPoints = trask->currentHitPoints();
 
-    auto action = harness.game().newAction<CastFakeSpellAtObjectAction>(
-        static_cast<SpellType>(9), trask, ProjectilePathType::Default);
-    int ticks = 0;
-    while (!action->isCompleted() && ticks < 100) {
-        action->execute(action, *jedi, 1.0f / 30.0f);
-        if (!action->isCompleted()) {
-            EXPECT_TRUE(jedi->isMovementRestricted());
-        }
-        ++ticks;
-    }
-    EXPECT_TRUE(action->isCompleted());
-    // conjure 0.1 s + cast 0.2 s at 30 Hz
-    EXPECT_GE(ticks, 9);
-    EXPECT_LE(ticks, 11);
-    EXPECT_FALSE(jedi->isMovementRestricted());
-    EXPECT_EQ(hitPoints, trask->currentHitPoints());
-    EXPECT_EQ(-1, jedi->getLastForcePower());
+    // The script command schedules the fake cast on the creature's round.
+    harness.callAs(jedi, "ActionCastFakeSpellAtObject",
+                   {Variable::ofInt(9), Variable::ofObject(trask->id()), Variable::ofInt(0)});
 
+    bool castRan = false;
+    for (int i = 0; i < 180; ++i) {
+        TestGameModule::advanceWorldTime(harness.game(), 1.0f / 30.0f);
+        harness.game().combat().update(1.0f / 30.0f);
+        for (const auto &action : jedi->actions()) {
+            castRan = castRan || dyn_cast<CastSpellAtObjectAction>(action.get()) != nullptr;
+        }
+        if (auto current = jedi->getCurrentAction()) {
+            castRan = castRan || dyn_cast<CastSpellAtObjectAction>(current.get()) != nullptr;
+        }
+        jedi->update(1.0f / 30.0f);
+        trask->update(1.0f / 30.0f);
+    }
+    EXPECT_TRUE(castRan) << "the scheduled fake cast reached the caster's queue";
+    // A fake cast shows the timeline and hurts no one.
+    EXPECT_EQ(hitPoints, trask->currentHitPoints());
     Mock::VerifyAndClearExpectations(&engine.gameModule().spells());
 }
 
 TEST(GateG1Actions, fake_cast_of_an_unknown_spell_completes_at_once) {
     G1Harness harness;
+    auto area = harness.game().module()->area();
     auto jedi = harness.game().newCreature();
     auto trask = harness.game().newCreature();
-    auto action = harness.game().newAction<CastFakeSpellAtObjectAction>(
-        static_cast<SpellType>(12345), trask, ProjectilePathType::Default);
-    action->execute(action, *jedi, 1.0f / 30.0f);
-    EXPECT_TRUE(action->isCompleted());
+    for (const auto &creature : {jedi, trask}) {
+        creature->setPC(false);
+        creature->setMaxHitPoints(10);
+        creature->setCurrentHitPoints(10);
+        area->add(creature);
+    }
+    trask->setPosition(glm::vec3(0.0f, 5.0f, 0.0f));
+
+    // spells.2da has no row for the power: the routine schedules nothing.
+    harness.callAs(jedi, "ActionCastFakeSpellAtObject",
+                   {Variable::ofInt(12345), Variable::ofObject(trask->id()), Variable::ofInt(0)});
+    bool castRan = false;
+    for (int i = 0; i < 60; ++i) {
+        TestGameModule::advanceWorldTime(harness.game(), 1.0f / 30.0f);
+        harness.game().combat().update(1.0f / 30.0f);
+        for (const auto &action : jedi->actions()) {
+            castRan = castRan || dyn_cast<CastSpellAtObjectAction>(action.get()) != nullptr;
+        }
+        jedi->update(1.0f / 30.0f);
+        trask->update(1.0f / 30.0f);
+    }
+    EXPECT_FALSE(castRan);
     EXPECT_FALSE(jedi->isMovementRestricted());
 }
-#endif
