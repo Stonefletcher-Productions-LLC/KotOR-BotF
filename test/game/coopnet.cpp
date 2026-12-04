@@ -2113,6 +2113,7 @@ TEST_F(CoopSessionTest, an_upstream_visual_goes_to_guests_with_its_source_durati
     EXPECT_EQ(1 | net::kVfxApplyMiss, event.mode) << "temporary, a miss";
     EXPECT_FLOAT_EQ(1.5f, event.duration);
     EXPECT_FLOAT_EQ(2.0f, event.location.y) << "the host's miss point";
+    const auto applyHandle = event.handle;
 
     // Removed on the host: the guests' copy ends with it.
     application->ended = true;
@@ -2122,7 +2123,7 @@ TEST_F(CoopSessionTest, an_upstream_visual_goes_to_guests_with_its_source_durati
     ASSERT_EQ(1u, batches.size());
     ASSERT_EQ(1u, batches[0].events.size());
     EXPECT_EQ(net::EventKind::VfxEnd, batches[0].events[0].kind);
-    EXPECT_EQ(event.handle, batches[0].events[0].handle);
+    EXPECT_EQ(applyHandle, batches[0].events[0].handle);
 }
 
 namespace reone {
