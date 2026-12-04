@@ -184,7 +184,7 @@ bool Player::handleKeyDown(const input::KeyEvent &event) {
         // The flourish answers the press only; holding the key repeats nothing.
         if (!event.repeat) {
             std::shared_ptr<Creature> partyLeader(_party.getLeader());
-            if (partyLeader && _party.canPlayerLead(*partyLeader)) partyLeader->flourishWeapons(true);
+            if (partyLeader && _party.canTakeLocalOrders(*partyLeader)) partyLeader->flourishWeapons(true);
         }
         return true;
     } else if (keybinds.walk.check(event.code)) {
@@ -250,7 +250,7 @@ static float headingDegrees(const glm::vec2 &dir) {
 void Player::update(float dt) {
     static constexpr float kLongestUpdate = 1.0f;
     std::shared_ptr<Creature> partyLeader(_party.getLeader());
-    if (partyLeader && !_party.canPlayerLead(*partyLeader)) {
+    if (partyLeader && !_party.canTakeLocalOrders(*partyLeader)) {
         stopMovement();
         return;
     }
@@ -565,7 +565,7 @@ void Player::stopMovement() {
     _driveUpdateDelay = 0.0f;
 
     std::shared_ptr<Creature> partyLeader(_party.getLeader());
-    if (partyLeader && _party.canPlayerLead(*partyLeader)) {
+    if (partyLeader && _party.canTakeLocalOrders(*partyLeader)) {
         partyLeader->removeActionsOfType(ActionType::Drive);
         partyLeader->setMovementType(Creature::MovementType::None);
     }

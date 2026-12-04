@@ -221,6 +221,17 @@ public:
      */
     bool canPlayerLead(const Creature &creature) const;
     bool isPairedGuestMember(const Member &member) const;
+    /**
+     * Whether the host's own local input (world clicks, the action bar, HUD
+     * buttons, movement keys) may order the creature: one the player may lead,
+     * or the leader the harness's switchleader put in front
+     * (markConsoleLeader) while it still leads. A leader that came by
+     * automatic knockout promotion is not that, and stays refused.
+     */
+    bool canTakeLocalOrders(const Creature &creature) const;
+    /** The current leader was put in front by the console (Game::consoleSwitchLeader). Any other leader change, and a module change, forgets it. */
+    void markConsoleLeader();
+    void forgetConsoleLeader() { _consoleLeader.reset(); }
     void playerSwitchLeader();
     void playerSetLeaderByIndex(int index);
 
@@ -936,6 +947,8 @@ private:
     std::shared_ptr<Creature> _actualPlayer;
     std::map<int, std::shared_ptr<Creature>> _npcBindings;
     std::vector<Member> _members;
+    /** The leader switchleader chose (markConsoleLeader); empty once the lead changes any other way. */
+    std::weak_ptr<Creature> _consoleLeader;
     bool _solo {false};
     int _gold {0};
     int _xp {0};

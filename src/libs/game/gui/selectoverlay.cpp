@@ -398,7 +398,7 @@ bool SelectionOverlay::activateActionSlot(int index) {
     if (slot.indexSelected >= slot.actions.size())
         return false;
 
-    if (auto *coop = _game.coop(); !(coop && coop->isClient()) && !_game.party().canPlayerLead(*leader)) return false;
+    if (auto *coop = _game.coop(); !(coop && coop->isClient()) && !_game.party().canTakeLocalOrders(*leader)) return false;
     ContextAction &ctxAction = slot.actions[slot.indexSelected];
     const auto outcome = giveContextOrder(_game, _services, leader, selectedObject, ctxAction, _selectedHostile,
                                           [this]() { _feedback.accept(_services); });

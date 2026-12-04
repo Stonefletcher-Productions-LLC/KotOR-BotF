@@ -1058,6 +1058,9 @@ void Game::consoleSwitchLeader(const ConsoleArgs &args) {
     if (!parsed.positional.empty() && leader->tag() != parsed.positional[0]) {
         throw std::runtime_error("switchleader: " + parsed.positional[0] + " is not in the party");
     }
+    // The harness drives this leader from the host's local input paths, even
+    // one another player controls (Party::canTakeLocalOrders).
+    _party.markConsoleLeader();
     _console.printLine("switchleader: leader=" + leader->tag());
 }
 
