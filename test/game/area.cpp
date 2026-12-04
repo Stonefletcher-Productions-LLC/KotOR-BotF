@@ -47,6 +47,10 @@ void reone::game::TestGameModule::setDoorClosedWalkmesh(Door &door, std::shared_
     door._walkmeshClosed = std::move(walkmesh);
 }
 
+void reone::game::TestGameModule::setPlaceableWalkmesh(Placeable &placeable, std::shared_ptr<scene::WalkmeshSceneNode> walkmesh) {
+    placeable._walkmesh = std::move(walkmesh);
+}
+
 bool reone::game::TestGameModule::isSafeLocationPoint(const Area &area, const glm::vec3 &point, const Creature &creature) {
     return area.isSafeLocationPoint(point, creature);
 }
