@@ -528,14 +528,14 @@ TEST(NetJoinCode, codes_ignore_case_and_one_dash_and_refuse_look_alikes) {
 TEST(NetJoinCode, peer_invites_carry_numeric_addresses_without_a_service) {
     EXPECT_EQ(std::vector<std::string>{"192.168.1.8:27015"}, peerInviteAddresses("BOTF-192.168.1.8:27015"));
     EXPECT_EQ(std::vector<std::string>{"100.77.158.113:27015"}, peerInviteAddresses("BoTf-100.77.158.113:27015"));
-    EXPECT_EQ(std::vector<std::string>{"[2001:DB8::12]:27015"}, peerInviteAddresses("BOTF-[2001:DB8::12]:27015"));
+    EXPECT_EQ(std::vector<std::string>{"[2001:db8::12]:27015"}, peerInviteAddresses("BOTF-[2001:DB8::12]:27015"));
     EXPECT_TRUE(peerInviteAddresses("BOTF-example.org:27015").empty());
     EXPECT_TRUE(peerInviteAddresses("BOTF-tcp://127.0.0.1:27015").empty());
     EXPECT_TRUE(peerInviteAddresses("BOTF-127.0.0.1:65536").empty());
     EXPECT_TRUE(peerInviteAddresses("BOTF-127.0.0.1:0").empty());
     EXPECT_TRUE(peerInviteAddresses("BOTF-2001:DB8::12:27015").empty());
     EXPECT_TRUE(peerInviteAddresses("K7QM-4TXR").empty());
-    const std::vector<std::string> both {"[2001:DB8::12]:27015", "8.8.4.4:49155"};
+    const std::vector<std::string> both {"[2001:db8::12]:27015", "8.8.4.4:49155"};
     EXPECT_EQ(both, peerInviteAddresses("BOTF-[2001:DB8::12]:27015,8.8.4.4:49155"));
     EXPECT_TRUE(peerInviteAddresses("BOTF-[2001:DB8::12]:27015,").empty());
     EXPECT_TRUE(peerInviteAddresses("BOTF-[2001:DB8::12]:27015,8.8.4.4:49155,127.0.0.1:99").empty());
@@ -543,6 +543,49 @@ TEST(NetJoinCode, peer_invites_carry_numeric_addresses_without_a_service) {
     EXPECT_EQ("BOTF-[2001:DB8::12]:27015,8.8.4.4:49155",
               combinePeerInvites("BOTF-[2001:DB8::12]:27015", "BOTF-8.8.4.4:49155"));
     EXPECT_EQ("BOTF-8.8.4.4:49155", combinePeerInvites({}, "BOTF-8.8.4.4:49155"));
+}
+
+TEST(NetJoinCode, peer_invite_input_boundaries_and_canonical_ipv6) {
+    for (auto invalid : {"BOTF-", "BOTF-[]:1", "BOTF-[1.2.3.4]:27015", "BOTF-[::1]", "BOTF-1.2.3.4:27015/", "BOTF-1.2.3.4: 27015"}) {
+        EXPECT_TRUE(normalizePeerInvite(invalid).empty()) << invalid;
+    }
+    EXPECT_TRUE(normalizePeerInvite("BOTF-" + std::string(1000, '1') + ":27015").empty());
+    EXPECT_EQ("BOTF-192.168.1.8:27015", normalizePeerInvite("  BOTF-192.168.1.8:27015 \n"));
+    EXPECT_EQ(normalizePeerInvite("BOTF-[2001:DB8::12]:27015"), normalizePeerInvite("botf-[2001:db8:0:0:0:0:0:12]:27015"));
+}
+
+TEST(NetJoinCode, extracts_chat_invites_without_combining_words) {
+    EXPECT_EQ("BOTF-[2001:db8::1]:27015,8.8.4.4:49155", sanitizeJoinEntry("join: BOTF-[2001:DB8::1]:27015,8.8.4.4:49155 thanks"));
+    EXPECT_EQ("BOTF-1.2.3.4:27015", sanitizeJoinEntry("join me: BOTF-1.2.3.4:27015 thanks!"));
+    EXPECT_EQ("BOTF-[2001:db8::1]:27015", sanitizeJoinEntry("join me: botf-[2001:DB8::1]:27015\n"));
+    EXPECT_EQ("K7QM-4TXR", sanitizeJoinEntry("  k7qm-4txr  "));
+    EXPECT_EQ("BOTF-", sanitizeJoinEntry("botf-"));
+    EXPECT_TRUE(sanitizeJoinEntry(std::string(1000, 'A')).empty());
+    EXPECT_TRUE(normalizeJoinCode(sanitizeJoinEntry("K7QM 4TXR")).empty());
+}
+
+TEST(NetJoinCode, selects_ipv4_gateway_before_virtual_or_ipv6_adapters) {
+    std::vector<PeerInviteCandidate> candidates {
+        {"172.20.0.1", false, 1, true},
+        {"192.168.56.1", false, 1, true},
+        {"2001:db8::1", true, 1},
+        {"2001::1", true, 1},
+        {"2002::1", true, 1},
+        {"192.168.1.20", false, 1},
+        {"192.168.1.10", true, 25},
+        {"10.10.0.1", true, 1, true},
+        {"100.77.1.2", false, 1, true, true}};
+    auto invites = selectPeerInvites(candidates, 27015);
+    EXPECT_EQ("BOTF-192.168.1.10:27015", invites.direct);
+    EXPECT_EQ("BOTF-[2001:db8::1]:27015", invites.globalIpv6);
+    EXPECT_TRUE(selectPeerInvites({{"2001::1"}, {"2002::1"}}, 27015).globalIpv6.empty());
+    EXPECT_EQ("BOTF-100.77.1.2:27015", invites.tailscale);
+    std::reverse(candidates.begin(), candidates.end());
+    EXPECT_EQ(invites.direct, selectPeerInvites(candidates, 27015).direct);
+    candidates.push_back({"192.168.2.10", true, 10});
+    EXPECT_EQ("BOTF-192.168.2.10:27015", selectPeerInvites(candidates, 27015).direct);
+    EXPECT_TRUE(selectPeerInvites({{"2001:db8::1", true}, {"127.0.0.1"}, {"169.254.1.2"}, {"224.0.0.1"}}, 27015).direct.empty());
+    EXPECT_EQ("BOTF-192.168.1.20:27015", selectPeerInvites({{"192.168.1.20"}}, 27015).direct);
 }
 
 TEST(NetJoinCode, service_addresses_and_base64) {

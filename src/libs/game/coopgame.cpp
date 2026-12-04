@@ -193,7 +193,7 @@ bool Game::startCoopHost(std::string &error, const std::string &mode) {
     return beginCoopSession(launch, error);
 }
 
-bool Game::startCoopJoin(const std::string &codeOrAddress, std::string &error) {
+bool Game::startCoopJoin(const std::string &entry, std::string &error) {
     if (_coop) {
         error = "a co-op session is already running";
         return false;
@@ -202,6 +202,8 @@ bool Game::startCoopJoin(const std::string &codeOrAddress, std::string &error) {
     launch.role = CoopRole::Client;
     launch.port = 0;
     launch.mode.clear(); // a joiner from the Co-op screen plays the host's mode
+    const auto normalizedInvite = net::normalizePeerInvite(entry);
+    const auto &codeOrAddress = normalizedInvite.empty() ? entry : normalizedInvite;
     if (net::hasPeerInvitePrefix(codeOrAddress)) {
         if (net::peerInviteAddresses(codeOrAddress).empty()) {
             error = "The invite is invalid. Ask the host to copy it again.";
