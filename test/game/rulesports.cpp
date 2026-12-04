@@ -24,6 +24,7 @@
 #include <gtest/gtest.h>
 
 #include "../fixtures/engine.h"
+#include "../fixtures/game.h"
 
 #include "reone/game/action/attackobject.h"
 #include "reone/game/combat.h"
@@ -217,11 +218,8 @@ TEST(RulesPortsLog, an_empty_line_is_not_written) {
 
 // --- String tokens 26 and 27 ----------------------------------------------------------
 
-// MERGE-NOTE(t4): kept off, upstream reads stringtokens.2da in Game::initTables, which only
-// Game::init runs (initLocalServices does not), so a table the test serves after the game is made is
-// never read and <BountyValue> stays unrecognized. Needs a fixture that runs the game's table
-// init. Our StringTokens table is gone (tier 4 cleanup); upstream resolves the tokens.
-#if 0
+// Upstream reads stringtokens.2da in Game::initTables, which only Game::init
+// runs, so the test serves the table and then runs the game's table init.
 TEST_F(RulesPorts, the_bounty_token_reads_the_nar_shaddaa_global_in_tsl) {
     for (GameID id : {GameID::TSL, GameID::KotOR}) {
         start(id);
@@ -230,6 +228,11 @@ TEST_F(RulesPorts, the_bounty_token_reads_the_nar_shaddaa_global_in_tsl) {
         builder.row({"BountyValue", "27", "-1", "-1", "-1", "-1", "-1"});
         std::shared_ptr<TwoDA> table(builder.build());
         EXPECT_CALL(_engine.resourceModule().twoDas(), get("stringtokens")).Times(AnyNumber()).WillRepeatedly(Return(table));
+        // Game::initTables also reads the key bindings.
+        for (const char *keys : {"keymap", "bindablekeys"}) {
+            ON_CALL(_engine.resourceModule().twoDas(), get(std::string(keys))).WillByDefault(Return(std::shared_ptr<TwoDA>(TwoDA::Builder().build())));
+        }
+        TestGameModule::initTables(*_game);
         _game->setGlobalNumber("300NAR_Bounty", 7);
         EXPECT_EQ(id == GameID::TSL ? std::string("3500") : std::string(kUnrecognizedToken),
                   _game->substituteCustomTokens("<BountyValue>"));
@@ -237,7 +240,6 @@ TEST_F(RulesPorts, the_bounty_token_reads_the_nar_shaddaa_global_in_tsl) {
         _engine.resourceModule().twoDas().allowAnyLookup();
     }
 }
-#endif
 
 // --- Cast costs -----------------------------------------------------------------------
 

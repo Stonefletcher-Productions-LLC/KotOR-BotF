@@ -301,6 +301,12 @@ public:
      * in its conditions); kObjectInvalid before any use.
      */
     uint32_t lastUsedBy() const { return _lastUsedBy; }
+    /**
+     * The object that last added an item to or removed one from this
+     * placeable's inventory, as GetLastDisturbed reports it outside the
+     * OnInvDisturbed script too; kObjectInvalid before any disturbance.
+     */
+    uint32_t lastDisturbed() const { return _lastDisturbed; }
     void runOnInvDisturbed(uint32_t triggerrer, InventoryDisturbType type, uint32_t item);
     void setOnDialog(std::string onDialog) { _onDialog = std::move(onDialog); }
 
@@ -361,6 +367,7 @@ public:
 
 private:
     uint32_t _lastUsedBy {script::kObjectInvalid};
+    uint32_t _lastDisturbed {script::kObjectInvalid};
     friend class ModuleSnapshotBuilder;
     friend class TestGameModule;
 
