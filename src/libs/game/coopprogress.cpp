@@ -336,12 +336,9 @@ void applyCoopLevelUp(Game &game, Creature &companion, const CreatureAttributes 
     if (!clazz) {
         return;
     }
-    attributes.addClassLevels(clazz.get(), 1);
-    clazz->grantFeatsUpToLevel(attributes, attributes.getClassLevel(classType));
-    grantDueForms(game, attributes, companion.goodEvil());
-    companion.attributes() = attributes;
-    companion.setMaxHitPoints(companion.hitPoints() + clazz->hitdie());
-    companion.addBaseForcePoints(clazz->forcePointsPerLevel());
+    clazz->grantFeatsUpToLevel(attributes, attributes.getClassLevel(classType) + 1);
+    companion.applyLevelUp(std::move(attributes), *clazz);
+    grantDueForms(game, companion.attributes(), companion.goodEvil());
 }
 
 CharacterSheet coopCharacterSheet(const Creature &creature, bool levelUpAllowed) {

@@ -5369,7 +5369,8 @@ std::shared_ptr<Object> Game::getObjectById(uint32_t id) const {
 int Game::scaleDamageForDifficulty(
     int damage,
     const Object &target) const {
-    if (damage <= 0 || !_party.isMember(target)) {
+    const auto guest = _coop && _coop->isHost() && _coop->pairedMode() ? _coop->pairedGuestMain() : nullptr;
+    if (damage <= 0 || !(_party.isMember(target) || (guest && guest->id() == target.id()))) {
         return damage;
     }
 

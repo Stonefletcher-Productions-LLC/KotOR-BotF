@@ -127,6 +127,16 @@ CoopEnemyScale coopEnemyScale(int players, float strength) {
     return scale;
 }
 
+CoopEnemyScale coopPairedEnemyScale(int storyMembers, bool guestPresent, float strength) {
+    CoopEnemyScale scale;
+    if (!guestPresent || storyMembers <= 0 || !(strength > 0.0f)) {
+        return scale;
+    }
+    scale.hp += strength * std::min(0.5f, 1.0f / storyMembers);
+    scale.damage += strength * 0.05f;
+    return scale;
+}
+
 // Pause cooldown
 
 bool CoopPauseCooldown::mayPause(uint32_t key, float now) const {

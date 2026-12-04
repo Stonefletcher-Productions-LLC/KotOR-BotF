@@ -25,6 +25,7 @@
 #include "reone/game/coopcommand.h"
 #include "reone/script/program.h"
 #include "reone/game/coopflow.h"
+#include "reone/game/character.h"
 #include "reone/game/coopidmap.h"
 #include "reone/game/cooploot.h"
 #include "reone/game/action/followleader.h"
@@ -3322,6 +3323,314 @@ protected:
         config.maxClients = 1;
     }
 };
+
+TEST_F(CoopPairedSessionTest, difficulty_applies_equally_to_both_human_characters) {
+    join(sampleGuest());
+    tick();
+    auto guest = _game->getObjectById<Creature>(guestId());
+    ASSERT_TRUE(guest);
+    ASSERT_FALSE(_game->party().isMember(*guest));
+    for (auto [difficulty, expected] : {std::pair {0, 50}, {1, 100}, {2, 150}}) {
+        _engine.options().game.clientDifficulty = difficulty;
+        EXPECT_EQ(expected, _game->scaleDamageForDifficulty(100, *_player));
+        EXPECT_EQ(expected, _game->scaleDamageForDifficulty(100, *guest));
+        EXPECT_EQ(100, _game->scaleDamageForDifficulty(100, *_sith));
+    }
+}
+
+TEST_F(CoopPairedSessionTest, living_guest_recovers_naturally_without_healing_enemies_or_reviving_the_dead) {
+    join(sampleGuest());
+    tick();
+    auto guest = _game->getObjectById<Creature>(guestId());
+    ASSERT_TRUE(guest);
+    guest->setMaxHitPoints(100);
+    guest->setCurrentHitPoints(10);
+    _sith->setMaxHitPoints(100);
+    _sith->setCurrentHitPoints(10);
+    guest->update(60.0f);
+    _sith->update(60.0f);
+    EXPECT_GT(guest->currentHitPoints(), 10);
+    EXPECT_LE(guest->currentHitPoints(), guest->maxHitPoints());
+    EXPECT_EQ(10, _sith->currentHitPoints());
+    guest->setCurrentHitPoints(0);
+    guest->update(60.0f);
+    EXPECT_EQ(0, guest->currentHitPoints());
+}
+
+TEST_F(CoopPairedSessionTest, new_guest_kit_respects_modded_proficiencies_and_does_not_grant_feats) {
+    Character character;
+    character.name = "Starter";
+    auto clazz = _engine.gameModule().classes().get(ClassType::Soldier);
+    ASSERT_TRUE(clazz);
+    character.attributes.addClassLevels(clazz.get(), 1);
+    character.attributes.addFeat(FeatType::WeaponProficiencyMeleeWeapons);
+    auto guest = coopGuestFromCharacter(*_game, character);
+    ASSERT_EQ(3u, guest.items.size());
+    EXPECT_EQ("g_w_lngswrd01", guest.items[1].resref);
+    EXPECT_EQ(InventorySlots::rightWeapon, guest.items[1].slot);
+    EXPECT_EQ("g_i_medeqpmnt01", guest.items[2].resref);
+    EXPECT_EQ(2, guest.items[2].stack);
+    EXPECT_EQ(net::kGuestInventory, guest.items[2].slot);
+    EXPECT_EQ(0, guest.credits);
+    EXPECT_THAT(guest.feats, Not(Contains(static_cast<uint16_t>(FeatType::WeaponProficiencyBlaster))));
+    character.attributes.addFeat(FeatType::WeaponProficiencyBlaster);
+    guest = coopGuestFromCharacter(*_game, character);
+    EXPECT_EQ("g_w_blstrpstl001", guest.items[1].resref);
+}
+
+TEST_F(CoopPairedSessionTest, guest_level_up_restores_vitality_like_the_normal_level_up_screen) {
+    join(sampleGuest());
+    tick();
+    auto guest = _game->getObjectById<Creature>(guestId());
+    ASSERT_TRUE(guest);
+    auto ordinary = _game->newCreature();
+    ordinary->setPC(guest->isPC());
+    ordinary->attributes() = guest->attributes();
+    ordinary->setMaxHitPoints(guest->hitPoints());
+    ordinary->setCurrentHitPoints(1);
+    guest->setCurrentHitPoints(1);
+    const auto choice = guest->attributes();
+    auto clazz = _engine.gameModule().classes().get(choice.getEffectiveClass());
+    ASSERT_TRUE(clazz);
+    ordinary->applyLevelUp(choice, *clazz);
+    applyCoopLevelUp(*_game, *guest, choice);
+    EXPECT_EQ(ordinary->attributes().getAggregateLevel(), guest->attributes().getAggregateLevel());
+    EXPECT_EQ(ordinary->maxHitPoints(), guest->maxHitPoints());
+    EXPECT_EQ(ordinary->currentHitPoints(), guest->currentHitPoints());
+    EXPECT_EQ(guest->maxHitPoints(), guest->currentHitPoints());
+}
+
+TEST(CoopEnemyScaling, paired_curve_accounts_for_existing_companions_and_can_be_disabled) {
+    EXPECT_FLOAT_EQ(1.5f, coopPairedEnemyScale(1, true).hp);
+    EXPECT_FLOAT_EQ(1.5f, coopPairedEnemyScale(2, true).hp);
+    EXPECT_FLOAT_EQ(4.0f / 3.0f, coopPairedEnemyScale(3, true).hp);
+    EXPECT_FLOAT_EQ(1.05f, coopPairedEnemyScale(3, true).damage);
+    EXPECT_FLOAT_EQ(1.0f, coopPairedEnemyScale(3, false).hp);
+    EXPECT_FLOAT_EQ(1.0f, coopPairedEnemyScale(0, true).hp);
+    EXPECT_FLOAT_EQ(1.0f, coopPairedEnemyScale(3, true, 0.0f).hp);
+    EXPECT_FLOAT_EQ(1.0f, coopPairedEnemyScale(3, true, 0.0f).damage);
+    EXPECT_FLOAT_EQ(1.25f, coopPairedEnemyScale(2, true, 0.5f).hp);
+}
+
+TEST_F(CoopPairedSessionTest, scaling_tracks_the_fielded_party_and_disconnect) {
+    tick();
+    auto hpScale = [&] { return _session->statusJson().at("enemyScale").as_object().at("hp").to_number<float>(); };
+    EXPECT_FLOAT_EQ(1.0f, hpScale());
+    join(sampleGuest());
+    tick();
+    tick();
+    ASSERT_NE(0u, guestId());
+    EXPECT_FLOAT_EQ(1.5f, hpScale());
+    traskJoins();
+    auto mission = addCreature("end_mission", glm::vec3(3.0f, 0.0f, 0.0f), Faction::Friendly1);
+    _game->party().addAvailableMember(1, mission);
+    ASSERT_TRUE(_game->party().addMember(1, mission));
+    tick();
+    EXPECT_FLOAT_EQ(4.0f / 3.0f, hpScale());
+    _game->party().playerSwitchLeader();
+    tick();
+    EXPECT_FLOAT_EQ(4.0f / 3.0f, hpScale());
+    mission->setCurrentHitPoints(0);
+    tick();
+    EXPECT_FLOAT_EQ(4.0f / 3.0f, hpScale()) << "a downed partner still counts";
+    _client.transport->close(_client.connection, "gone");
+    tick();
+    EXPECT_FLOAT_EQ(1.0f, hpScale());
+}
+
+TEST_F(CoopPairedSessionTest, joining_matches_earned_xp_including_unspent_levels) {
+    _game->party().init();
+    _player->setXP(5750);
+    join(sampleGuest());
+    tick();
+    auto guest = _game->getObjectById<Creature>(guestId());
+    ASSERT_TRUE(guest);
+    EXPECT_EQ(5750, guest->xp());
+    EXPECT_FLOAT_EQ(1.0f, guest->walkSpeed()) << "guest creation initializes the player movement row";
+    EXPECT_EQ(2, guest->attributes().getAggregateLevel()) << "the guest chooses their own level-ups";
+    _game->party().awardXP(300, XPSource::Plot);
+    EXPECT_EQ(6050, guest->xp()) << "a shared award is paid once, without splitting";
+    TestGameModule::setCurrentScreen(*_game, static_cast<int>(Game::Screen::Conversation));
+    tick();
+    ASSERT_EQ(0u, guestId());
+    _game->party().awardXP(150, XPSource::Script);
+    TestGameModule::setCurrentScreen(*_game, static_cast<int>(Game::Screen::InGame));
+    tick();
+    guest = _game->getObjectById<Creature>(guestId());
+    ASSERT_TRUE(guest);
+    EXPECT_EQ(6200, guest->xp()) << "scene absence keeps rewards without repeating catch-up";
+}
+
+TEST_F(CoopPairedSessionTest, scene_absence_preserves_enemy_wounds_and_does_not_compound_scaling) {
+    ON_CALL(_engine.gameModule().reputes(), getIsEnemy(An<const Creature &>(), An<const Creature &>()))
+        .WillByDefault(Invoke([](const Creature &source, const Creature &) {
+            return source.faction() == Faction::Hostile1;
+        }));
+    _sith->setMaxHitPoints(100);
+    _sith->setCurrentHitPoints(100);
+    join(sampleGuest());
+    tick();
+    ASSERT_EQ(150, _sith->maxHitPoints());
+    EXPECT_EQ(105, _session->scaleEnemyDamage(_sith.get(), *_player, 100));
+    EXPECT_EQ(100, _session->scaleEnemyDamage(_player.get(), *_sith, 100));
+    _sith->setCurrentHitPoints(30);
+    for (int i = 0; i < 3; ++i) {
+        TestGameModule::setCurrentScreen(*_game, static_cast<int>(Game::Screen::Conversation));
+        tick();
+        ASSERT_EQ(0u, guestId());
+        EXPECT_EQ(100, _sith->maxHitPoints());
+        EXPECT_EQ(20, _sith->currentHitPoints());
+        EXPECT_EQ(100, _session->scaleEnemyDamage(_sith.get(), *_player, 100));
+        TestGameModule::setCurrentScreen(*_game, static_cast<int>(Game::Screen::InGame));
+        tick();
+        EXPECT_EQ(150, _sith->maxHitPoints());
+        EXPECT_EQ(30, _sith->currentHitPoints());
+    }
+    EXPECT_EQ(10, _player->maxHitPoints()) << "party HP is never scaled";
+}
+
+TEST_F(CoopPairedSessionTest, joining_never_removes_an_imported_characters_xp) {
+    _player->setXP(500);
+    join(sampleGuest());
+    tick();
+    auto guest = _game->getObjectById<Creature>(guestId());
+    ASSERT_TRUE(guest);
+    EXPECT_EQ(1200, guest->xp());
+}
+
+TEST_F(CoopPairedSessionTest, shared_xp_matches_the_hosts_modified_award_and_preserves_direct_guest_xp) {
+    TwoDA::Builder builder;
+    builder.columns({"percentxp"});
+    for (int row = 0; row <= 10; ++row) {
+        builder.row({row == 9 ? "63" : "100"});
+    }
+    auto npc = std::shared_ptr<TwoDA>(builder.build());
+    EXPECT_CALL(_engine.resourceModule().twoDas(), get("npc"))
+        .Times(AnyNumber()).WillRepeatedly(Return(npc));
+    _game->party().init();
+    _game->party().setXP(1200);
+    join(sampleGuest());
+    tick();
+    auto guest = _game->getObjectById<Creature>(guestId());
+    ASSERT_TRUE(guest);
+    guest->giveXP(25); // A targeted script award, before the periodic profile sync.
+    _game->party().awardXP(101, XPSource::Plot);
+    EXPECT_EQ(1301, _game->party().xp()) << "the campaign pool keeps the raw award";
+    EXPECT_EQ(1264, _player->xp());
+    EXPECT_EQ(1289, guest->xp()) << "same 64 XP as the host, plus the targeted 25";
+    TestGameModule::setCurrentScreen(*_game, static_cast<int>(Game::Screen::Conversation));
+    tick();
+    ASSERT_EQ(0u, guestId());
+    _game->party().awardXP(101, XPSource::Script);
+    TestGameModule::setCurrentScreen(*_game, static_cast<int>(Game::Screen::InGame));
+    tick();
+    guest = _game->getObjectById<Creature>(guestId());
+    ASSERT_TRUE(guest);
+    EXPECT_EQ(1328, _player->xp());
+    EXPECT_EQ(1353, guest->xp());
+    TwoDA::Builder zeroBuilder;
+    zeroBuilder.columns({"percentxp"});
+    for (int row = 0; row <= 10; ++row) {
+        zeroBuilder.row({"0"});
+    }
+    auto zeroNpc = std::shared_ptr<TwoDA>(zeroBuilder.build());
+    EXPECT_CALL(_engine.resourceModule().twoDas(), get("npc"))
+        .Times(AnyNumber()).WillRepeatedly(Return(zeroNpc));
+    _game->party().init();
+    _game->party().awardXP(101, XPSource::Combat);
+    EXPECT_EQ(1328, _player->xp());
+    EXPECT_EQ(1353, guest->xp()) << "disabled XP must not still reward the guest";
+}
+
+TEST_F(CoopPairedSessionTest, former_enemies_lose_scaling_when_neutral_or_recruited) {
+    ON_CALL(_engine.gameModule().reputes(), getIsEnemy(An<const Creature &>(), An<const Creature &>()))
+        .WillByDefault(Invoke([](const Creature &source, const Creature &) {
+            return source.faction() == Faction::Hostile1;
+        }));
+    _sith->setMaxHitPoints(100);
+    _sith->setCurrentHitPoints(100);
+    join(sampleGuest());
+    tick();
+    ASSERT_EQ(150, _sith->maxHitPoints());
+    _sith->setCurrentHitPoints(60);
+    _sith->setFaction(Faction::Friendly1);
+    EXPECT_EQ(100, _session->scaleEnemyDamage(_sith.get(), *_player, 100)) << "faction changes apply before the next tick";
+    tick();
+    EXPECT_EQ(100, _sith->maxHitPoints());
+    EXPECT_EQ(40, _sith->currentHitPoints());
+    EXPECT_EQ(100, _session->scaleEnemyDamage(_sith.get(), *_player, 100));
+    _sith->setFaction(Faction::Hostile1);
+    tick();
+    EXPECT_EQ(150, _sith->maxHitPoints());
+    EXPECT_EQ(60, _sith->currentHitPoints());
+    _game->party().addAvailableMember(0, _sith);
+    ASSERT_TRUE(_game->party().addMember(0, _sith));
+    tick();
+    EXPECT_EQ(100, _sith->maxHitPoints()) << "recruited actors keep their authored stats";
+    EXPECT_EQ(40, _sith->currentHitPoints());
+    EXPECT_EQ(100, _session->scaleEnemyDamage(_sith.get(), *_player, 100));
+}
+
+TEST_F(CoopPairedSessionTest, snapshot_temporarily_removes_scaling_without_losing_live_health_or_guest_xp) {
+    _game->party().init();
+    ON_CALL(_engine.gameModule().reputes(), getIsEnemy(An<const Creature &>(), An<const Creature &>()))
+        .WillByDefault(Invoke([](const Creature &source, const Creature &) {
+            return source.faction() == Faction::Hostile1;
+        }));
+    _sith->setMaxHitPoints(100);
+    _sith->setCurrentHitPoints(100);
+    join(sampleGuest());
+    tick();
+    _sith->setCurrentHitPoints(37);
+    auto guest = _game->getObjectById<Creature>(guestId());
+    ASSERT_TRUE(guest);
+    guest->giveXP(25);
+    _session->beginModuleSnapshot();
+    EXPECT_EQ(100, _sith->maxHitPoints());
+    EXPECT_EQ(25, _sith->currentHitPoints());
+    EXPECT_EQ(0u, guestId());
+    _session->endModuleSnapshot();
+    EXPECT_EQ(150, _sith->maxHitPoints());
+    EXPECT_EQ(37, _sith->currentHitPoints());
+    tick();
+    guest = _game->getObjectById<Creature>(guestId());
+    ASSERT_TRUE(guest);
+    EXPECT_EQ(1225, guest->xp());
+    EXPECT_EQ(150, _sith->maxHitPoints());
+    EXPECT_EQ(37, _sith->currentHitPoints());
+}
+
+TEST_F(CoopPairedSessionTest, all_four_characters_receive_each_award_once_after_switching) {
+    _game->party().init();
+    traskJoins();
+    auto mission = addCreature("end_mission", glm::vec3(3.0f, 0.0f, 0.0f), Faction::Friendly1);
+    _game->party().addAvailableMember(1, mission);
+    ASSERT_TRUE(_game->party().addMember(1, mission));
+    _game->party().setXP(1200);
+    join(sampleGuest());
+    tick();
+    tick();
+    auto guest = _game->getObjectById<Creature>(guestId());
+    ASSERT_TRUE(guest);
+    _game->party().playerSwitchLeader();
+    ASSERT_EQ(_trask, _game->party().getLeader());
+    net::Command pick;
+    pick.type = net::CommandType::PickSlot;
+    pick.seq = 1;
+    pick.actor = guest->id();
+    _client.send(pick);
+    tick();
+    ASSERT_TRUE(_session->isPlayerControlled(mission->id()));
+    int expected = 1200;
+    for (auto source : {XPSource::Combat, XPSource::Plot, XPSource::Script, XPSource::Skill}) {
+        _game->party().awardXP(150, source);
+        expected += 150;
+        EXPECT_EQ(expected, _game->party().xp());
+        for (const auto &actor : {_player, _trask, mission, guest}) {
+            EXPECT_EQ(expected, actor->xp()) << actor->tag();
+        }
+    }
+}
 
 TEST_F(CoopPairedSessionTest, guest_partners_share_one_bag_and_cannot_modify_the_host_equipment) {
     traskJoins();

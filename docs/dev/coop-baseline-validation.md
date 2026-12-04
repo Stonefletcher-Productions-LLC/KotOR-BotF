@@ -258,3 +258,223 @@ Canderous movement. Both peers bound all 46 replicas without snapshot
 drops or protocol violations. The guest joined after 541 seconds cold
 while the full native suite ran concurrently, then 6 seconds warm.
 The node suite passed 4,145 tests, with 12 skipped and no failures.
+
+## Paired-mode balance first pass (2026-12-03)
+
+This is separate from baseline/campaign acceptance. On `feat/paired-campaign-coop`,
+base revision `1aaebe712c6e13e6f4db05d6662a679fc871f5fb`, the local balance patch
+adds earned-XP catch-up for the guest, a paired-only encounter curve and percentage
+HP preservation across scaling changes. See [the balance rules and playtest
+criteria](../COOP.md#four-character-progression-and-balance).
+
+- Built the native `tests` target with MSVC 19.52, Debug, movies disabled, in
+  `E:/scratch/kotor-paired-balance`. Existing local dependency headers and runtime
+  DLLs were supplied to this isolated output; no game assets or saves were used.
+- Filter: `Coop*:*Party*:C11Experience.*:*XP*:*Snapshot*:CombatDifficulty.*`.
+  **511/511 passed** on the repeat run, including six new balance regressions.
+  The initial run passed 510/511: the K1
+  `LoadTransactionFixture.invalidPartyCandidateDoesNotMutatePublishedParty`
+  received `EndOfStreamException` instead of `ValidationException`. It passed
+  both in isolation and on the full focused rerun without a code change.
+  The cause of that transient failure remains unconfirmed.
+- Source/test diff SHA-256:
+  `F7FCA6D4DC42AF4887CAE965F3D035A7D2BBDFF826DAB8E5721335BB064AC14C`.
+  Native test executable SHA-256:
+  `F214BA3F46AE45BAF60AFA08F600190F490FF6C3BC82E54D3602B110DD9B6282`.
+  Local receipts: `balance-source.patch`, `balance-tests.xml`, `load-isolated.xml`
+  and `balance-retest.xml` in the isolated build directory above.
+- No two-process campaign or subjective gameplay acceptance is claimed. Opening,
+  full-party, boss, scripted-solo, modded-XP and imported-character balance remain
+  playtest gates. This pass does not update or publish the playtest package.
+
+### Follow-up: XP modifiers, faction changes and fixture isolation
+
+Two regression cases failed before the follow-up fixes: with a 63% general XP
+share, the guest received the raw 101-XP award instead of the host's credited
+64 XP, and that award overwrote a separate 25-XP grant to the live guest. An
+enemy also retained its HP/damage bonuses after becoming friendly or recruited.
+
+Paired XP now mirrors the amount actually credited to the host, and shared awards
+use the live guest's XP when present. Tests cover rounded modifiers, zero XP,
+direct script awards and scene absence. Former enemies are restored to base HP
+with the same remaining percentage; damage checks honor faction changes before
+the next scaling tick. A snapshot regression verifies temporary unscaling and
+exact restoration of live HP, with guest XP retained on return.
+
+The earlier load-test flakiness was investigated with 30 repeats. During another
+native test process's run, the fixed temporary directory produced missing-file,
+directory-removal and save-read failures. The shared archive fixture now claims
+a unique directory atomically and never removes an existing directory on entry.
+Two concurrent processes each passed 30 iterations of three isolation/load tests
+(**180/180 executions**). This fixes test isolation, not a demonstrated campaign
+save corruption bug.
+
+Follow-up receipts remain under `E:/scratch/kotor-paired-balance`:
+`edge-repro.xml`, `edge-targeted.xml`, `load-repeat.log`,
+`edge-concurrent-1.log`, `edge-concurrent-2.log` and `edge-source.patch`.
+The targeted post-fix run passed **63/63** tests before the snapshot/isolation
+coverage was added. Source/test diff SHA-256:
+`87B740D165D409256D7EEF1028BE916607A8F193C637BB8DA24382C920A5A1C5`.
+Final native executable SHA-256:
+`D401C253EEE6DB6C3FFE896B5E8FE17DDA57827FA242BB7855E0F8AD1CE524D9`.
+
+The final full native run passed **4,173 tests**, with **12 skipped and zero
+failures** (4,185 total, 1,211.515 seconds), including the K1 and TSL damaged-save
+sweeps. Receipts: `edge-full.xml` and `edge-full.log`. The command used
+`--gmock_verbose=error` with no test filter; `TEMP` and `TMP` pointed to the
+isolated build's `test-tmp` directory. No original saves or game installations
+were modified. Paired campaign playtesting remains open.
+
+
+### Paired campaign balance investigation ? 2026-12-03
+
+The first isolated two-peer pass used the modded Dantooine Grove checkpoint
+`Game21` (`danm14ac`), with the protagonist and two companions plus a custom
+guest. This is campaign-derived headless evidence, not full campaign acceptance
+or a completed subjective playtest. Scratch receipts and command traces are in
+`E:/scratch/kotor-paired-campaign-20261203`.
+
+The staged asset manifest matched the earlier modded baseline exactly:
+`24647c2dc0bb0eebde70b4f7cb512ebbef3700dc52753f0c672d3b022a12cb59`
+(21,398 files, 26,409,689,855 bytes). Both peers use the same isolated asset copy
+and separate profiles, saves, ports and runtimes. All 23 original save files
+matched their before-run hashes. The incomplete older Game20 directory was
+excluded by the normal save list; the complete Game21 checkpoint loaded.
+
+Observed XP catch-up reached 41,160, matching the host's earned XP. The guest
+could spend the pending levels through the normal Recommended screens to reach
+level 9. Four fielded actors triggered the intended HP curve on the four living
+hostiles. Ordinary walking reached the approach to the Mandalorian encounter;
+no teleport, spawned gear or forced quest state was used.
+
+The pass found three concrete defects:
+
+- Difficulty applied only to the story roster, excluding the custom guest.
+  A failing regression confirmed that Easy and Difficult left a 100-point hit
+  unchanged for the guest. Paired guests now use the same difficulty adjustment.
+- Removing Carth's off-hand pistol placed it in the host-authoritative guest bag,
+  but the guest's inventory stayed empty. Imported items with only a tag were
+  omitted by the guest bag/save path. It now uses the same validated resource
+  reference fallback as equipment replication; the paired bag regression checks
+  the actual published inventory message.
+- Guest spawning never initialized the player movement row. A run command was
+  active, but the guest fell far behind at the minimum fallback speed. Spawning
+  now initializes movement exactly as normal character creation does, with a
+  regression checking the resulting base walking speed.
+
+The original reproduction runtime is frozen under `scaling-on` with engine hash
+`bfb6bcc3c276e272aebbafbb662ed5f7f67866f1238a4693182a5ba870d506a6`.
+The rebuilt runtime under `fixed-on` has engine hash
+`6e4afd4ab1232786b3165ac0f622ebccc545e3cf4f11ae78955b41c5e9147374`.
+Source/test patch `campaign-source.patch` has SHA-256
+`92b0a691ae4d45141f8a2e5b84523e9a2c7ecade814d9f59b3e1b5044a0b615b`.
+
+A fresh guest also starts without a weapon or credits at this checkpoint.
+XP parity alone therefore does not establish combat-power parity. Starter
+resources, paired recovery behavior, and scaling-on/off encounter measurements
+remain balance work; the HP curve is provisional. The full-suite result above
+predates these three campaign-derived fixes and must not be presented as their
+full-suite validation.
+
+The final focused native run passed **38/38 tests**, covering paired sessions,
+Free Mode sessions, the scaling curve and combat difficulty. Receipts:
+`E:/scratch/kotor-paired-balance/campaign-final.xml` and `campaign-final.log`.
+Test executable SHA-256:
+`EDFD8FB71D0E0D1C923C047F1259A5A247B37F368CF11EA2E1CE77300B74A61A`.
+The recovery discrepancy is concrete: the initial guest remained at 92/117 HP
+while roster members regenerated during traversal. `Creature::updateRegeneration`
+currently excludes non-roster actors, including the paired guest. This remains
+open; neither recovery parity nor final campaign combat balance is accepted.
+
+After the rebuilt peers connected with matching manifests, the same Carth
+unequip operation published the pistol in the guest inventory. A normal run
+request then brought the guest from the northern approach to within one metre
+of the host at (360, 390), with Carth following. This verifies the inventory
+visibility and movement fixes on the modded checkpoint. Equipping that pistol
+was correctly refused by equipment validation: the generated guest's authoritative
+feat list lacks blaster proficiency (39). Whether the intended guest creation
+policy should grant the usual starting proficiencies remains open; no cheat
+feat or equipment grant was used to hide it. The difficulty fix has synthetic
+regression coverage; this Normal-difficulty pass does not verify Easy/Difficult
+in the campaign.
+
+The rebuilt run completed the four-enemy patrol encounter using normal attack
+requests, with the guest unarmed. Combat started at tick 1092; all four enemies
+were gone by tick 2172 (36 simulated seconds), and no rounds remained at tick
+2352. The protagonist suffered one observed knockout and recovered to 1 HP;
+no consumables were used. Host and guest both advanced from 41,160 to 42,310 XP
+(+1,150), including an observed matching +50 on the first kill. The final guest
+replica sheet agreed, and its saved character file contained the transferred
+pistol reference. Receipt: `fixed-on/encounter-receipt.json`. This is a functional
+encounter smoke test, not a controlled scaling comparison or a human fun rating.
+All 23 original save hashes still matched after the encounter. Task-owned peers
+were stopped after preserving receipts; other running campaign peers were untouched.
+
+
+### Paired recovery, starter kit and matched patrol runs ? 2026-12-03
+
+The passive-recovery defect is fixed: the live paired guest participates in the
+ordinary vitality/Force regeneration path. Dead actors remain excluded; normal
+post-combat recovery is a separate mechanism. The installed mod's `feat.2da`
+explains the earlier pistol rejection: Soldier blaster proficiency is selectable
+(`sol_list=1`, `sol_granted=-1`), while melee proficiency is granted at level 1.
+These mod rules are preserved, not replaced with hard-coded proficiency grants.
+`mod-proficiency-receipt.json` records the inspected table hash and relevant cells.
+
+Newly created paired guests receive clothes, a basic pistol if proficient,
+otherwise a longsword if melee-proficient, and two basic medpacs. No feats,
+credits or level-scaled equipment are added. Creation supplies the kit once;
+imported characters and subsequent joins/loads retain their existing inventory.
+A further progression defect was fixed by using `Creature::applyLevelUp` for
+co-op level-ups: normal vitality restoration, Force gains and level history
+are no longer bypassed. Automatic class feats are applied before that routine
+computes the restored maximum.
+
+The `kit-on` and `kit-off` runs under
+`E:/scratch/kotor-paired-campaign-20261203` used the same frozen engine
+`b7d68de9b4ce729f6bf24c7954b4cff777eb9c82eaea1cfff5b28360c734a4cd`,
+the same previously verified asset copy, Game21 checkpoint, fresh Soldier guest,
+Recommended level-ups, walking route and combat seed 47219. That engine contains
+the recovery/kit fixes but predates the later level-up restoration fix.
+`matched-start.json` asserts equality for all four actors' position, HP/max HP,
+FP/max FP, XP, level, equipment and pending-level state at combat tick 1173.
+Both guest characters carried an equipped longsword; their HP rose during the
+approach, verifying recovery on the real modded checkpoint.
+
+One scripted patrol trial per setting completed by tick 2163: at most 33 simulated
+seconds in both cases, sampled every 3 seconds. Each human gained exactly
+1,150 XP in both trials. The scaled trial had no observed character knockout;
+the unscaled trial had one, the protagonist. Damage/targeting diverged between
+the runs, so this single seed does not establish a difficulty trend. The scaling
+curve remains provisional and was not retuned from this result.
+
+Carth used the guest pair's two starter medpacs to heal the protagonist in both
+runs. The guest inventory was empty afterward. The controller issued no manual
+consumable commands; this is distinct from zero consumables used. Total party
+stock consumption was not independently inventoried. Earlier smoke-test notes
+about no consumables should likewise be read as no manual consumable commands,
+not a complete audit of autonomous companion item use.
+
+Same-session save/reload of the scaled run used semantic slot 9004, resolved to
+list index 9 before loading. Both peers converged on generation 2 and `danm14ac`;
+the guest retained the longsword and 42,310 XP, the host retained 42,310 XP, and
+the spent medpac supply stayed empty. Receipt: `kit-on/spent-kit-reload.json`.
+The comparison receipts are `kit-on/balance-receipt.json`,
+`kit-off/balance-receipt.json` and `balance-comparison.html`. Traces retain normal
+creation, leveling, walking and attack commands; no teleports, forced quest
+state or injected combat equipment were used.
+
+Final native verification passed **41/41 focused tests**, including recovery,
+proficiency-aware creation and normal/co-op level-up parity. Logs and XML:
+`E:/scratch/kotor-paired-balance/final-parity.log` and `final-parity.xml`.
+Final source/test patch SHA-256:
+`55f80dea9fa82a3aa90eb03da140d78a6b8c156d6d3f3daed25b3998921dbf9a`.
+Final engine SHA-256:
+`44f45848cbcbc5e02603667619a81407b6858a25a389a8db4836272a57107de8`.
+Final test executable SHA-256:
+`be3377401106be45cf3d96f033c41786fa32a8353a04883968134e36f05bde1c`.
+The final level-up correction is native-tested, not campaign-verified by the
+older frozen comparison engine. Full-suite acceptance, later bosses/Force-heavy
+encounters, multiple seeds and human play-feel testing remain open. This section
+supersedes the earlier open passive-recovery finding and clarifies that missing
+blaster proficiency was an installed mod rule, not a broken grant.

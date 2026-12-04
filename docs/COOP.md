@@ -27,6 +27,56 @@ Command-line hosts can select `--coop-mode story` or `--coop-mode paired`.
 Guests joining from the menu or using `--join` follow the host's mode by
 default.
 
+## Four-character progression and balance
+
+Paired mode keeps the campaign's XP awards: adding a fourth character does not
+divide rewards or multiply the party XP pool. The guest receives each positive
+credited host award once, including XP modifiers and rewards earned while their
+character steps out for a scene. XP granted directly to the guest is preserved
+when the next shared award arrives. On joining, a guest behind the protagonist
+catches up to the protagonist's earned XP, including unspent levels and progress
+toward the next level. The guest
+still chooses their own level-ups. An imported character already ahead keeps
+their progress; this first pass does not normalize imported equipment or builds.
+
+New paired characters start with clothes, two basic medpacs, and a basic pistol
+if they have blaster proficiency, otherwise a longsword if they have melee
+proficiency. The kit is created once; loading, rejoining and returning from a
+scene do not refill it. Installed mod rules determine proficiencies, and the kit
+does not grant feats, credits or equipment scaled to the host's level. Imported
+characters retain their own equipment. The paired guest uses the same difficulty
+adjustment and natural vitality/Force recovery rules as the story party; natural
+recovery does not revive a dead guest.
+Co-op level-ups use the normal character level-up routine for vitality restoration,
+Force gains and level history, while retaining host validation of the choices.
+
+Enemy scaling in paired mode accounts for the guest as an extra actor alongside
+the existing story party. At the default `coop-enemy-scaling=1`, a full party
+(protagonist, two companions and guest) gives enemies about 33% extra HP and 5%
+extra damage. With fewer companions, extra HP is capped at 50% to keep the
+opening manageable. Without the guest present in the area, scaling is off.
+Knockouts and switching controlled characters do not reduce the party count.
+Setting `coop-enemy-scaling=0` disables these bonuses; the normal game difficulty
+setting still applies. Story Mode retains its existing scaling curve.
+
+Scaling changes preserve a wounded enemy's remaining HP percentage, rounded to
+whole HP with at least 1 HP for a living enemy. Scaling does not change challenge
+ratings or XP rewards. This avoids accelerating campaign levels merely because
+enemies have more health. An enemy that becomes neutral or joins the party loses
+its co-op bonuses while retaining its remaining health percentage.
+
+These are provisional tuning values, not a completed gameplay acceptance pass.
+Before calling the mode balanced, compare the same saves, equipment, difficulty
+and installed mods with scaling off and on: the opening with no companion,
+Taris with one companion, a full four-character group on Dantooine, and a later
+boss/Force-heavy encounter. Record combat duration, rounds spent unable to act,
+knockouts, consumables, XP deltas and whether both players had useful choices.
+Include melee/ranged and support-heavy pairs, ordinary dialogue, a scripted solo
+sequence, save/reload and reconnect. Avoid raising enemy defenses or saves just
+to compensate for extra actions: repeated misses and ineffective powers need
+separate evidence before tuning. Modded NPC XP percentages, TSL mentor bonuses
+and overleveled imported characters also need dedicated campaign checks.
+
 ## Joining by IP:port
 
 Co-op uses [GameNetworkingSockets](https://github.com/ValveSoftware/GameNetworkingSockets)

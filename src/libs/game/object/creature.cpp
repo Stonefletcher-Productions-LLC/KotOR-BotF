@@ -4269,7 +4269,10 @@ void Creature::runEndDialogScript() {
 }
 
 void Creature::updateRegeneration(float dt) {
-    if (!isPartyMember() || isDead() || isTemporarilyDead() || currentHitPoints() <= 0) {
+    const auto *coop = _game.coop();
+    const bool pairedGuest = coop && coop->isHost() && coop->pairedMode() &&
+                             coop->pairedGuestMain().get() == this;
+    if ((!isPartyMember() && !pairedGuest) || isDead() || isTemporarilyDead() || currentHitPoints() <= 0) {
         return;
     }
     if (_game.isTSL()) {
