@@ -74,6 +74,18 @@ def digest(path):
             checksum.update(block)
 
 
+def archive_names(entry):
+    """Filenames that identify the entry's download, including the decoded form
+    of handoff names recorded with HTML entities such as &#39;."""
+    filename = entry["filename"]
+    decoded = html.unescape(filename)
+    return [filename] if decoded == filename else [filename, decoded]
+
+
+def names_entry(name, entry):
+    return name.casefold() in {candidate.casefold() for candidate in archive_names(entry)}
+
+
 def load_catalog(path=CATALOG):
     with Path(path).open(encoding="utf-8") as source:
         catalog = json.load(source)
@@ -213,15 +225,14 @@ def _copy_deadly_stream_file(response, entry, stream):
     name = response.headers.get_filename()
     if not name:
         return False
-    expected = entry["filename"].casefold()
-    if name.casefold() != expected:
+    if not names_entry(name, entry):
         try:
             decoded_name = name.encode("latin-1").decode("utf-8")
         except (UnicodeEncodeError, UnicodeDecodeError):
             decoded_name = name
     else:
         decoded_name = name
-    if decoded_name.casefold() != expected:
+    if not names_entry(decoded_name, entry):
         raise ValueError(f"Source offered {name}. Find the recorded version of {entry['filename']} in your browser.")
     copy_stream(response, stream)
     return True
@@ -251,7 +262,7 @@ def _download_deadly_stream(page_url, entry, stream):
         for section in re.split(r"<h4\b", listing, flags=re.I)[1:]:
             title, _, remainder = section.partition("</h4>")
             label = html.unescape(re.sub(r"<[^>]+>", "", title.split(">", 1)[-1])).strip()
-            if label.casefold() != entry["filename"].casefold():
+            if not names_entry(label, entry):
                 continue
             link = _download_link(remainder, page_url, "Download")
             if link:
@@ -282,7 +293,7 @@ def fetch_archive(entry, archive_dir):
 
 def import_archive(entry, selected_path, archive_dir, *, replace=False):
     selected_path = Path(selected_path)
-    if (selected_path.name.casefold() != entry["filename"].casefold()
+    if (not names_entry(selected_path.name, entry)
             and not entry.get("sha256") and not entry.get("flexible_format")):
         raise ValueError(
             f"Expected {entry['filename']}. Confirm the version and variant on the source page."

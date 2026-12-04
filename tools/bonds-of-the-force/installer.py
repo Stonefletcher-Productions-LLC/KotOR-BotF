@@ -81,8 +81,11 @@ def extract_engine(destination, staged_game):
     bundle = HERE / "engine.zip"
     if not bundle.is_file():
         raise FileNotFoundError("The kit is missing engine.zip. Extract the entire kit again.")
+    with bundle.open("rb") as stream:
+        if hashlib.file_digest(stream, "sha256").hexdigest() != engine_package_digest():
+            raise ValueError("engine.zip does not match ENGINE-SHA256.txt. Extract the entire kit again.")
     with ZipFile(bundle) as archive:
-        roots = {Path(name).parts[0] for name in archive.namelist()}
+        roots = {acquire._safe_member(name).parts[0] for name in archive.namelist()}
         if len(roots) != 1:
             raise ValueError("Engine ZIP must have one top-level directory.")
         archive.extractall(destination)
@@ -226,9 +229,9 @@ def worker(argv):
     log = Path(argv[0])
     with log.open("a", encoding="utf-8", buffering=1) as stream:
         sys.stdout = sys.stderr = stream
-        if argv[1] == "verify":
-            return worker_verify(Path(argv[2]))
         try:
+            if argv[1] == "verify":
+                return worker_verify(Path(argv[2]))
             sys.argv = ["replay.py", *argv[2:]]
             return replay.main() or 0
         except Exception as error:
@@ -325,6 +328,8 @@ class Installer:
         root.minsize(870, 420)
         root.configure(bg="#111b26")
         root.protocol("WM_DELETE_WINDOW", self.close)
+        # The windowed build has no console, so report callback failures to the user.
+        root.report_callback_exception = lambda kind, error, trace: messagebox.showerror(TITLE, str(error))
         self.create_layout()
         self.refresh()
         root.after(120, self.poll)
@@ -552,6 +557,12 @@ class Installer:
         threading.Thread(target=work, daemon=False).start()
 
     def poll(self):
+        try:
+            self.handle_events()
+        finally:
+            self.root.after(120, self.poll)
+
+    def handle_events(self):
         while True:
             try:
                 kind, message = self.events.get_nowait()
@@ -593,7 +604,6 @@ class Installer:
             elapsed = int(time.monotonic() - self.progress_at)
             if elapsed >= 10:
                 self.status.set(f"{self.last_progress}\nLast update {elapsed} seconds ago. Still waiting for this step.")
-        self.root.after(120, self.poll)
 
     def fetch(self):
         home, folder = self.paths()
@@ -608,7 +618,7 @@ class Installer:
         for entry in missing:
             acquire.check_cancelled()
             filename = entry["filename"]
-            sources = [bundled / filename, downloads / filename]
+            sources = [bundled / filename, *(downloads / name for name in acquire.archive_names(entry))]
             if entry.get("legacy_7z_sha256"):
                 sources.extend(((folder / filename).with_suffix(".7z"),
                                 (downloads / filename).with_suffix(".7z")))
@@ -663,7 +673,8 @@ class Installer:
             failures = []
             for entry in missing:
                 acquire.check_cancelled()
-                path = Path(selected) / entry["filename"]
+                path = next((Path(selected) / name for name in acquire.archive_names(entry)
+                             if (Path(selected) / name).is_file()), Path(selected) / entry["filename"])
                 if not path.is_file() and entry.get("legacy_7z_sha256"):
                     path = path.with_suffix(".7z")
                 if path.is_file():
