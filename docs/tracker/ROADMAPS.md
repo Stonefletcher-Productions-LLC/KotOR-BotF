@@ -16,7 +16,7 @@ Paired co-op passed a scoped Taris hideout playtest on two Windows PCs. The nati
 
 **Status guide** ? **Verified** means the scenario described passed. **Needs validation** means more coverage is needed. **Untested** means the full milestone still lacks a qualifying run.
 
-**Issue snapshot (UTC)** 2026-12-04T03&#58;13&#58;45.175Z ? **Evidence reviewed (UTC)** 2026-12-04T03&#58;15&#58;55.404Z
+**Issue snapshot (UTC)** 2026-12-04T03&#58;23&#58;12.229Z ? **Evidence reviewed (UTC)** 2026-12-04T03&#58;15&#58;55.404Z
 
 ## Two players, four characters
 
@@ -430,10 +430,11 @@ Campaign progression, mods, networking, and release readiness affect both modes.
 
 Issue status comes from GitHub. The playtest milestones above record campaign validation.
 
-### Open issues (21)
+### Open issues (22)
 
 | Issue | Status | Updated (UTC) |
 | --- | --- | --- |
+| [#86](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/86) Restore the merge-kept-off tests that need fixture services | Open | 2026-12-04 |
 | [#78](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/78) Verify native guest equipment changes in paired co-op | Open | 2026-12-04 |
 | [#75](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/75) Reuse a tested Windows Release build for installer qualification | Open | 2026-12-04 |
 | [#71](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/71) Publish the paired co-op Windows playtest and installer | In progress | 2026-12-04 |
