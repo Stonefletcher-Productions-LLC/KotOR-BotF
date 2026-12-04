@@ -8540,6 +8540,24 @@ TEST(HarnessMoveTo, queues_pathfinder_movement_on_the_leader_and_walks_there) {
     EXPECT_TRUE(fixture.leader->actions().front()->isCompleted());
 }
 
+TEST(HarnessMoveTo, dialogue_blocks_new_move_orders_without_clearing_the_actor_queue) {
+    HarnessCommandFixture fixture;
+    fixture.console.execute("moveto", {"4", "3"});
+    ASSERT_EQ(1u, fixture.leader->actions().size());
+    const auto original = fixture.leader->actions().front();
+
+    fixture.game.setDialogUnderWay(true);
+    EXPECT_THROW(fixture.console.execute("moveto", {"1", "2", "0"}), std::runtime_error);
+    EXPECT_THROW(fixture.console.execute("movetoobject", {"harness_leader"}), std::runtime_error);
+    ASSERT_EQ(1u, fixture.leader->actions().size());
+    EXPECT_EQ(original, fixture.leader->actions().front());
+
+    fixture.game.setDialogUnderWay(false);
+    EXPECT_NO_THROW(fixture.console.execute("moveto", {"1", "2", "0"}));
+    ASSERT_EQ(1u, fixture.leader->actions().size());
+    EXPECT_NE(original, fixture.leader->actions().front());
+}
+
 TEST(HarnessMoveTo, honours_explicit_z_walk_flag_and_party_member_selector) {
     HarnessCommandFixture fixture;
     auto companion = makeMovingCreature(fixture.game, fixture.engine);
