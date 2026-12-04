@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "repository": "Stonefletcher-Productions-LLC/KotOR-BotF",
-  "generatedAt": "2026-12-04T05:58:00.903Z",
+  "generatedAt": "2026-12-04T06:40:32.405Z",
   "source": "GitHub Actions snapshot",
   "baselineAccepted": false,
   "acceptedRevision": null,
@@ -1151,11 +1151,11 @@
     {
       "number": 86,
       "title": "Restore the merge-kept-off tests that need fixture services",
-      "state": "open",
+      "state": "closed",
       "url": "https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/86",
       "labels": [],
-      "updatedAt": "2026-12-04T05:57:50Z",
-      "closedAt": null,
+      "updatedAt": "2026-12-04T06:40:22Z",
+      "closedAt": "2026-12-04T06:40:22Z",
       "checklist": {
         "done": 7,
         "total": 9
