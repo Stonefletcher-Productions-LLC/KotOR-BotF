@@ -2,12 +2,18 @@ name: Build and run tests on Windows
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - 'docs/**'
+      - 'README.md'
   pull_request:
+    paths-ignore:
+      - 'docs/**'
+      - 'README.md'
   workflow_dispatch:
 
 concurrency:
-  # Only pushes to main share a group; other runs remain independent.
-  group: ${{ github.workflow }}-${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && github.ref || github.run_id }}
+  # A manual main run can warm caches without being canceled by a push.
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.number) || github.event_name == 'push' && github.ref || github.run_id }}
   cancel-in-progress: true
 
 env:
@@ -22,7 +28,7 @@ jobs:
 
   delete-superseded-ccache:
     needs: build
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     permissions:
       actions: write

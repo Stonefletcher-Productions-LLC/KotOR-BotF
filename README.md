@@ -6,6 +6,10 @@
 
 ![Three travelers meet beside a freighter on an orbital dock overlooking a blue planet. Original cover illustration.](docs/assets/orbital-dock.png)
 
+Play *Star Wars: Knights of the Old Republic* with friends. One of you plays the protagonist and hosts the campaign. The others take control of companions you recruit along the way. When Carth joins the party, a friend can play **your save's Carth**, with his equipment, combat abilities, and place in the story.
+
+**Windows playtest prerelease.** Start with the [Windows installer v0.1.0](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/releases/tag/installer-v0.1.0), which uses a clean English Steam copy of KotOR 1. Use the same build on every PC. Full campaign and cross-household play remain in testing.
+
 **[Start a playtest](#start-a-campaign-test)** ? [Gameplay screenshots](https://stonefletcher.com/#current-project) ? [Progress tracker](#current-development-and-progress) ? [Report a bug](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/new?template=playtest-bug.yml)
 
 ## Who plays whom?
@@ -47,8 +51,8 @@ Captured in the Windows development build of Bonds of the Force with the KOTOR C
 
 ## Start a campaign test
 
-1. **Match your installs.** Each player needs a PC copy of KotOR 1, the same community mods and options, and the same Bonds of the Force build. The Windows installer is nearing completion. Use a matching test build or [build from source](docs/BUILDING.md).
-2. **Host a campaign.** Open **Co-op**, select **Host Co-op** or **Host Three-Player**, let file verification finish, then start a game or load a copied save. The host keeps the save and makes story choices.
+1. **Match your installs.** Each player needs a PC copy of KotOR 1, the same community mods and options, and the same Bonds of the Force build. Use the [Windows playtest installer](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/releases/tag/installer-v0.1.0) on every PC, or [build from source](docs/BUILDING.md).
+2. **Host a campaign.** Open **Co-op** and select **Host Co-op** or **Host Three-Player**, let file verification finish, then start a game or load a copied save. The host keeps the save and makes story choices.
 3. **Invite a friend on the same network.** Choose **Invite players ? Copy direct invite**. Your friend pastes it into **Join by invite**. Approve the guest on the host. For a quick movement test, load a save with a recruited companion in the active party.
 
 **Playing from different homes.** Choose **Internet invite** to try automatic router mapping, or **Tailscale invite** if both PCs have Tailscale access. One internet invite can include IPv6 and a mapped IPv4 route when both are available. Players host their own games. Open **Connection help** for setup and troubleshooting. A campaign playtest between separate households is still pending. [Playtest guide](docs/PLAYTEST.md) ? [Internet play milestone](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/38)

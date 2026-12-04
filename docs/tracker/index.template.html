@@ -59,7 +59,14 @@ if(typeof document!=="undefined"){
   el("project-summary").textContent=snapshot.summary;
   el("snapshot-source").textContent=snapshot.source||"Bundled snapshot";
   el("snapshot-time").textContent=dateText(snapshot.generatedAt);el("snapshot-time").dateTime=snapshot.generatedAt;
-  const age=Date.now()-Date.parse(snapshot.generatedAt);el("stale-note").textContent=age>86400000?"Snapshot is more than 24 hours old. Check GitHub before treating it as current.":"Public-repository snapshot · No live browser API requests.";
+  const age=Date.now()-Date.parse(snapshot.generatedAt);
+  const issueMode={
+    fallback:"Live refresh failed. Showing the bundled issue data.",
+    offline:"Built offline from the bundled issue data.",
+    live:"Issue data was refreshed when this file was built."
+  }[snapshot.issueSnapshotMode]||"This file contains a dated issue snapshot.";
+  const stale=age>86400000?" Issue data is more than 24 hours old.":"";
+  el("stale-note").textContent=issueMode+stale+" Playtest evidence reviewed "+dateText(snapshot.evidenceUpdatedAt)+".";
   if(baselineReady(snapshot)){el("baseline-badge").textContent="Accepted baseline";el("baseline-badge").className="pill verified";}
   const sharedGates=snapshot.gates.filter(g=>g.id!=="three-player");
   const verified=sharedGates.filter(g=>g.state==="verified").length;el("gate-count").textContent=verified+" / "+sharedGates.length+" gates verified";

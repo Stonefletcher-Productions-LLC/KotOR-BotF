@@ -24,7 +24,7 @@ and its timestamp change only after a human or agent reviews the actual receipts
 The generator always writes `coop-status.svg` into `--output` (default `dist/`);
 only explicit `--write-status` replaces the repository asset and generated `ROADMAPS.md`. The read-only artifact job bundles a self-contained offline dashboard and image.
 The separate `update-readme-image` job has job-scoped `contents: write` and
-`issues: read`: on issue events or manual dispatch on main, it refreshes issue
+`issues: read`: on issue events, the daily schedule, or manual dispatch on main, it refreshes issue
 records, regenerates the image, runs tracker checks, and commits only
 `snapshot.json`, `ROADMAPS.md` and `docs/assets/coop-status.svg` to main. Curated mode milestones, shared gates, receipts
 and evidence timestamps are preserved; issue closure never grants acceptance.
