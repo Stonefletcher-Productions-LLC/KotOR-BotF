@@ -88,6 +88,8 @@ class Trigger;
 struct SerializedIdentityContext;
 struct SaveOrchestrationSeams;
 struct SaveResult;
+struct CoopLaunch;
+struct CoopPreparedFiles;
 
 class MockCameraStyles : public ICameraStyles, boost::noncopyable {
 public:
@@ -408,6 +410,14 @@ public:
     static void setDead(Object &object, bool dead);
     /** Takes the frame's pause request now, as the end of Game::update does. */
     static void applyPauseRequest(Game &game);
+    /** The launch a started co-op preparation will open, or null when none is pending. */
+    static const CoopLaunch *pendingCoopLaunch(const Game &game);
+    /**
+     * Replaces the running file preparation with one that hands back \p files
+     * (a test has no install to fingerprint); the pending launch is kept, so
+     * Game::pollCoopPreparation opens the session as it does in play.
+     */
+    static void prepareCoopFilesWith(Game &game, CoopPreparedFiles files);
     /** Put an item in a slot with no item rules (no baseitems table in a test). */
     static void equipForTest(Creature &creature, int slot, const std::shared_ptr<Item> &item);
     static void updatePerception(Area &area);
@@ -497,6 +507,7 @@ public:
         const SerializedIdentityContext &identityContext);
     static std::optional<int> savedScriptLoop(const Creature &creature);
     static void setDoorClosedWalkmesh(Door &door, std::shared_ptr<scene::WalkmeshSceneNode> walkmesh);
+    static void setPlaceableWalkmesh(Placeable &placeable, std::shared_ptr<scene::WalkmeshSceneNode> walkmesh);
     static bool isSafeLocationPoint(const Area &area, const glm::vec3 &point, const Creature &creature);
     static glm::vec3 placedCreaturePosition(const Area &area, const glm::vec3 &position, const Creature &creature);
     static void configureSnapshotLinkedDoor(

@@ -1250,6 +1250,7 @@ private:
     void pingReceived(const net::PingMarker &marker);
     // Free Mode (coopfree.cpp)
     std::string hostCheckGuest(const net::GuestCharacter &guest) const;
+    int32_t hostProtagonistXP() const;
     void hostHandleGuest(HostClient &client, const net::GuestCharacter &guest);
     void hostUpdateGuests();
     std::shared_ptr<Creature> hostGuestAnchor() const;
@@ -1421,6 +1422,10 @@ const char *coopNoControlNotice(uint32_t controlled, bool hasActor);
 
 /** Free Mode: a new guest character from what character generation made. */
 net::GuestCharacter coopGuestFromCharacter(Game &game, const Character &character);
+/** Paired mode: a level 1 guest the campaign has not seen keeps only the creation
+ * kit (bounded stacks, no upgrades) and at most the protagonist's XP. Other
+ * characters are returned unchanged. */
+net::GuestCharacter coopSanitizeNewPairedGuest(const net::GuestCharacter &guest, int32_t protagonistXP);
 
 /**
  * Fingerprint the installs, open the transport and start a session on game.

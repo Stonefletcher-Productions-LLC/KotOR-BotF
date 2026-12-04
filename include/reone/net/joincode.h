@@ -42,6 +42,21 @@ struct PeerInvites {
     std::string tailscale;
 };
 
+struct PeerInviteCandidate {
+    std::string address;
+    bool defaultGateway {false};
+    uint32_t metric {0};
+    bool virtualInterface {false};
+    bool tailscale {false};
+};
+
+// Direct invites use IPv4; global IPv6 remains separate for internet invites.
+PeerInvites selectPeerInvites(const std::vector<PeerInviteCandidate> &candidates, uint16_t port);
+// Preserve partial typed entries; extract a complete invite token from chat pastes.
+std::string sanitizeJoinEntry(std::string_view text);
+
+std::string normalizePeerInvite(std::string_view text);
+
 // Portable invites contain up to two numeric endpoints and need no lookup service.
 PeerInvites localPeerInvites(uint16_t port);
 bool hasPeerInvitePrefix(std::string_view text);

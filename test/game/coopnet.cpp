@@ -6,6 +6,8 @@
 #include <random>
 #include <cstdlib>
 #include <set>
+#include <thread>
+#include <chrono>
 #include <sstream>
 
 #include <gmock/gmock.h>
@@ -14,6 +16,7 @@
 #include <glm/gtc/constants.hpp>
 
 #include "../fixtures/engine.h"
+#include "../fixtures/gui.h"
 #include "../fixtures/actionbar.h"
 #include "reone/game/d20/spell.h"
 #include "../fixtures/game.h"
@@ -25,6 +28,7 @@
 #include "reone/game/coopcommand.h"
 #include "reone/script/program.h"
 #include "reone/game/coopflow.h"
+#include "reone/game/character.h"
 #include "reone/game/coopidmap.h"
 #include "reone/game/cooploot.h"
 #include "reone/game/action/followleader.h"
@@ -51,7 +55,12 @@
 #include "reone/game/companionbrain.h"
 #include "reone/game/coopsession.h"
 #include "reone/game/coopvisual.h"
+#include "reone/game/cooppreparation.h"
 #include "reone/game/gui/conversation.h"
+#include "reone/game/gui/coopmenu.h"
+#include "reone/gui/control/button.h"
+#include "reone/gui/control/label.h"
+#include "reone/gui/control/listbox.h"
 #include "reone/game/gui/ingame/itembacking.h"
 #include "reone/game/guestbenchscreen.h"
 #include "reone/resource/dialog.h"
@@ -2112,6 +2121,7 @@ TEST_F(CoopSessionTest, an_upstream_visual_goes_to_guests_with_its_source_durati
     EXPECT_EQ(1 | net::kVfxApplyMiss, event.mode) << "temporary, a miss";
     EXPECT_FLOAT_EQ(1.5f, event.duration);
     EXPECT_FLOAT_EQ(2.0f, event.location.y) << "the host's miss point";
+    const auto applyHandle = event.handle;
 
     // Removed on the host: the guests' copy ends with it.
     application->ended = true;
@@ -2121,7 +2131,7 @@ TEST_F(CoopSessionTest, an_upstream_visual_goes_to_guests_with_its_source_durati
     ASSERT_EQ(1u, batches.size());
     ASSERT_EQ(1u, batches[0].events.size());
     EXPECT_EQ(net::EventKind::VfxEnd, batches[0].events[0].kind);
-    EXPECT_EQ(event.handle, batches[0].events[0].handle);
+    EXPECT_EQ(applyHandle, batches[0].events[0].handle);
 }
 
 namespace reone {
@@ -2139,6 +2149,11 @@ public:
 
     static void bindId(CoopSession &session, uint32_t hostId, uint32_t localId) {
         session._ids.bind(hostId, localId);
+    }
+
+    /** A loopback pair carries one connection: a rejoin arrives on a fresh one. */
+    static void replaceTransport(CoopSession &session, std::unique_ptr<net::ITransport> transport) {
+        session._transport = std::move(transport);
     }
 
     static void applyEvent(CoopSession &session, const net::NetEvent &event) {
@@ -2207,6 +2222,11 @@ public:
 
     static void receiveInventory(CoopSession &session, const net::SharedInventory &inventory) {
         session.clientHandleInventory(inventory);
+    }
+
+    /** How many guests the host admits (paired 1, Three-Player 2). */
+    static int maxClients(const CoopSession &session) {
+        return session._config.maxClients;
     }
 };
 
@@ -3323,6 +3343,365 @@ protected:
     }
 };
 
+TEST_F(CoopPairedSessionTest, difficulty_applies_equally_to_both_human_characters) {
+    join(sampleGuest());
+    tick();
+    auto guest = _game->getObjectById<Creature>(guestId());
+    ASSERT_TRUE(guest);
+    ASSERT_FALSE(_game->party().isMember(*guest));
+    for (auto [difficulty, expected] : {std::pair {0, 50}, {1, 100}, {2, 150}}) {
+        _engine.options().game.clientDifficulty = difficulty;
+        EXPECT_EQ(expected, _game->scaleDamageForDifficulty(100, *_player));
+        EXPECT_EQ(expected, _game->scaleDamageForDifficulty(100, *guest));
+        EXPECT_EQ(100, _game->scaleDamageForDifficulty(100, *_sith));
+    }
+}
+
+TEST_F(CoopPairedSessionTest, living_guest_recovers_naturally_without_healing_enemies_or_reviving_the_dead) {
+    join(sampleGuest());
+    tick();
+    auto guest = _game->getObjectById<Creature>(guestId());
+    ASSERT_TRUE(guest);
+    guest->setMaxHitPoints(100);
+    guest->setCurrentHitPoints(10);
+    _sith->setMaxHitPoints(100);
+    _sith->setCurrentHitPoints(10);
+    guest->update(60.0f);
+    _sith->update(60.0f);
+    EXPECT_GT(guest->currentHitPoints(), 10);
+    EXPECT_LE(guest->currentHitPoints(), guest->maxHitPoints());
+    EXPECT_EQ(10, _sith->currentHitPoints());
+    guest->setCurrentHitPoints(0);
+    guest->update(60.0f);
+    EXPECT_EQ(0, guest->currentHitPoints());
+}
+
+TEST_F(CoopPairedSessionTest, new_guest_kit_respects_modded_proficiencies_and_does_not_grant_feats) {
+    Character character;
+    character.name = "Starter";
+    auto clazz = _engine.gameModule().classes().get(ClassType::Soldier);
+    ASSERT_TRUE(clazz);
+    character.attributes.addClassLevels(clazz.get(), 1);
+    character.attributes.addFeat(FeatType::WeaponProficiencyMeleeWeapons);
+    auto guest = coopGuestFromCharacter(*_game, character);
+    ASSERT_EQ(3u, guest.items.size());
+    EXPECT_EQ("g_w_lngswrd01", guest.items[1].resref);
+    EXPECT_EQ(InventorySlots::rightWeapon, guest.items[1].slot);
+    EXPECT_EQ("g_i_medeqpmnt01", guest.items[2].resref);
+    EXPECT_EQ(2, guest.items[2].stack);
+    EXPECT_EQ(net::kGuestInventory, guest.items[2].slot);
+    EXPECT_EQ(0, guest.credits);
+    EXPECT_THAT(guest.feats, Not(Contains(static_cast<uint16_t>(FeatType::WeaponProficiencyBlaster))));
+    character.attributes.addFeat(FeatType::WeaponProficiencyBlaster);
+    guest = coopGuestFromCharacter(*_game, character);
+    EXPECT_EQ("g_w_blstrpstl001", guest.items[1].resref);
+}
+
+TEST_F(CoopPairedSessionTest, guest_level_up_restores_vitality_like_the_normal_level_up_screen) {
+    join(sampleGuest());
+    tick();
+    auto guest = _game->getObjectById<Creature>(guestId());
+    ASSERT_TRUE(guest);
+    auto ordinary = _game->newCreature();
+    ordinary->setPC(guest->isPC());
+    ordinary->attributes() = guest->attributes();
+    ordinary->setMaxHitPoints(guest->hitPoints());
+    ordinary->setCurrentHitPoints(1);
+    guest->setCurrentHitPoints(1);
+    const auto choice = guest->attributes();
+    auto clazz = _engine.gameModule().classes().get(choice.getEffectiveClass());
+    ASSERT_TRUE(clazz);
+    ordinary->applyLevelUp(choice, *clazz);
+    applyCoopLevelUp(*_game, *guest, choice);
+    EXPECT_EQ(ordinary->attributes().getAggregateLevel(), guest->attributes().getAggregateLevel());
+    EXPECT_EQ(ordinary->maxHitPoints(), guest->maxHitPoints());
+    EXPECT_EQ(ordinary->currentHitPoints(), guest->currentHitPoints());
+    EXPECT_EQ(guest->maxHitPoints(), guest->currentHitPoints());
+}
+
+TEST(CoopEnemyScaling, paired_curve_accounts_for_existing_companions_and_can_be_disabled) {
+    EXPECT_FLOAT_EQ(1.5f, coopPairedEnemyScale(1, true).hp);
+    EXPECT_FLOAT_EQ(1.5f, coopPairedEnemyScale(2, true).hp);
+    EXPECT_FLOAT_EQ(4.0f / 3.0f, coopPairedEnemyScale(3, true).hp);
+    EXPECT_FLOAT_EQ(1.05f, coopPairedEnemyScale(3, true).damage);
+    EXPECT_FLOAT_EQ(1.0f, coopPairedEnemyScale(3, false).hp);
+    EXPECT_FLOAT_EQ(1.0f, coopPairedEnemyScale(0, true).hp);
+    EXPECT_FLOAT_EQ(1.0f, coopPairedEnemyScale(3, true, 0.0f).hp);
+    EXPECT_FLOAT_EQ(1.0f, coopPairedEnemyScale(3, true, 0.0f).damage);
+    EXPECT_FLOAT_EQ(1.25f, coopPairedEnemyScale(2, true, 0.5f).hp);
+}
+
+TEST_F(CoopPairedSessionTest, scaling_tracks_the_fielded_party_and_disconnect) {
+    tick();
+    auto hpScale = [&] { return _session->statusJson().at("enemyScale").as_object().at("hp").to_number<float>(); };
+    EXPECT_FLOAT_EQ(1.0f, hpScale());
+    join(sampleGuest());
+    tick();
+    tick();
+    ASSERT_NE(0u, guestId());
+    EXPECT_FLOAT_EQ(1.5f, hpScale());
+    traskJoins();
+    auto mission = addCreature("end_mission", glm::vec3(3.0f, 0.0f, 0.0f), Faction::Friendly1);
+    _game->party().addAvailableMember(1, mission);
+    ASSERT_TRUE(_game->party().addMember(1, mission));
+    tick();
+    EXPECT_FLOAT_EQ(4.0f / 3.0f, hpScale());
+    _game->party().playerSwitchLeader();
+    tick();
+    EXPECT_FLOAT_EQ(4.0f / 3.0f, hpScale());
+    mission->setCurrentHitPoints(0);
+    tick();
+    EXPECT_FLOAT_EQ(4.0f / 3.0f, hpScale()) << "a downed partner still counts";
+    _client.transport->close(_client.connection, "gone");
+    tick();
+    EXPECT_FLOAT_EQ(1.0f, hpScale());
+}
+
+TEST_F(CoopPairedSessionTest, joining_matches_earned_xp_including_unspent_levels) {
+    _game->party().init();
+    _player->setXP(5750);
+    join(sampleGuest());
+    tick();
+    auto guest = _game->getObjectById<Creature>(guestId());
+    ASSERT_TRUE(guest);
+    EXPECT_EQ(5750, guest->xp());
+    EXPECT_FLOAT_EQ(1.0f, guest->walkSpeed()) << "guest creation initializes the player movement row";
+    EXPECT_EQ(2, guest->attributes().getAggregateLevel()) << "the guest chooses their own level-ups";
+    _game->party().awardXP(300, XPSource::Plot);
+    EXPECT_EQ(6050, guest->xp()) << "a shared award is paid once, without splitting";
+    TestGameModule::setCurrentScreen(*_game, static_cast<int>(Game::Screen::Conversation));
+    tick();
+    ASSERT_EQ(0u, guestId());
+    _game->party().awardXP(150, XPSource::Script);
+    TestGameModule::setCurrentScreen(*_game, static_cast<int>(Game::Screen::InGame));
+    tick();
+    guest = _game->getObjectById<Creature>(guestId());
+    ASSERT_TRUE(guest);
+    EXPECT_EQ(6200, guest->xp()) << "scene absence keeps rewards without repeating catch-up";
+}
+
+TEST_F(CoopPairedSessionTest, scene_absence_preserves_enemy_wounds_and_does_not_compound_scaling) {
+    ON_CALL(_engine.gameModule().reputes(), getIsEnemy(An<const Creature &>(), An<const Creature &>()))
+        .WillByDefault(Invoke([](const Creature &source, const Creature &) {
+            return source.faction() == Faction::Hostile1;
+        }));
+    _sith->setMaxHitPoints(100);
+    _sith->setCurrentHitPoints(100);
+    join(sampleGuest());
+    tick();
+    ASSERT_EQ(150, _sith->maxHitPoints());
+    EXPECT_EQ(105, _session->scaleEnemyDamage(_sith.get(), *_player, 100));
+    EXPECT_EQ(100, _session->scaleEnemyDamage(_player.get(), *_sith, 100));
+    _sith->setCurrentHitPoints(30);
+    for (int i = 0; i < 3; ++i) {
+        TestGameModule::setCurrentScreen(*_game, static_cast<int>(Game::Screen::Conversation));
+        tick();
+        ASSERT_EQ(0u, guestId());
+        EXPECT_EQ(100, _sith->maxHitPoints());
+        EXPECT_EQ(20, _sith->currentHitPoints());
+        EXPECT_EQ(100, _session->scaleEnemyDamage(_sith.get(), *_player, 100));
+        TestGameModule::setCurrentScreen(*_game, static_cast<int>(Game::Screen::InGame));
+        tick();
+        EXPECT_EQ(150, _sith->maxHitPoints());
+        EXPECT_EQ(30, _sith->currentHitPoints());
+    }
+    EXPECT_EQ(10, _player->maxHitPoints()) << "party HP is never scaled";
+}
+
+TEST_F(CoopPairedSessionTest, joining_never_removes_an_imported_characters_xp) {
+    _player->setXP(500);
+    join(sampleGuest());
+    tick();
+    auto guest = _game->getObjectById<Creature>(guestId());
+    ASSERT_TRUE(guest);
+    EXPECT_EQ(1200, guest->xp());
+}
+
+TEST(CoopPairedGuestCheck, a_new_character_keeps_only_the_creation_kit_and_the_protagonists_xp) {
+    auto guest = sampleGuest();
+    guest.classes = {{0, 1}};
+    guest.xp = 2000000;
+    guest.items = {
+        {"g_a_clothes01", 9, static_cast<uint8_t>(InventorySlots::body), 7},
+        {"g_w_blstrpstl001", 1, static_cast<uint8_t>(InventorySlots::rightWeapon)},
+        {"g_w_lngswrd01", 1, static_cast<uint8_t>(InventorySlots::rightWeapon)}, // a second right hand
+        {"g_i_medeqpmnt01", 65535, net::kGuestInventory},
+        {"g_i_medeqpmnt01", 2, net::kGuestInventory}, // a second medpac row
+        {"g_w_lghtsbr01", 1, static_cast<uint8_t>(InventorySlots::leftWeapon)},
+        {"g_a_clothes01", 1, net::kGuestInventory}, // allowed item, wrong slot
+    };
+    auto checked = coopSanitizeNewPairedGuest(guest, 750);
+    ASSERT_EQ(3u, checked.items.size());
+    EXPECT_EQ("g_a_clothes01", checked.items[0].resref);
+    EXPECT_EQ(1, checked.items[0].stack);
+    EXPECT_EQ(0u, checked.items[0].upgrades);
+    EXPECT_EQ("g_w_blstrpstl001", checked.items[1].resref);
+    EXPECT_EQ("g_i_medeqpmnt01", checked.items[2].resref);
+    EXPECT_EQ(2, checked.items[2].stack);
+    EXPECT_EQ(750, checked.xp);
+    guest.xp = -5;
+    EXPECT_EQ(0, coopSanitizeNewPairedGuest(guest, 750).xp);
+}
+
+TEST(CoopPairedGuestCheck, an_imported_character_keeps_its_gear_and_progress) {
+    auto guest = sampleGuest(); // level 2
+    guest.items.push_back({"g_w_lghtsbr01", 1, static_cast<uint8_t>(InventorySlots::rightWeapon), 3});
+    auto checked = coopSanitizeNewPairedGuest(guest, 0);
+    EXPECT_EQ(guest.items.size(), checked.items.size());
+    EXPECT_EQ(3u, checked.items.back().upgrades);
+    EXPECT_EQ(1200, checked.xp);
+}
+
+TEST_F(CoopPairedSessionTest, a_new_guest_cannot_bring_extra_items_or_xp) {
+    _player->setXP(500);
+    auto character = sampleGuest();
+    character.classes = {{0, 1}};
+    character.xp = 900000;
+    character.items.push_back({"g_w_lghtsbr01", 1, static_cast<uint8_t>(InventorySlots::rightWeapon)});
+    join(character);
+    tick();
+    auto guest = _game->getObjectById<Creature>(guestId());
+    ASSERT_TRUE(guest);
+    EXPECT_EQ(500, guest->xp()) << "caught up to the protagonist, no further";
+    for (const auto &item : guest->items()) {
+        EXPECT_NE("g_w_lghtsbr01", item->blueprintResRef());
+    }
+}
+
+TEST_F(CoopPairedSessionTest, shared_xp_matches_the_hosts_modified_award_and_preserves_direct_guest_xp) {
+    TwoDA::Builder builder;
+    builder.columns({"percentxp"});
+    for (int row = 0; row <= 10; ++row) {
+        builder.row({row == 9 ? "63" : "100"});
+    }
+    auto npc = std::shared_ptr<TwoDA>(builder.build());
+    EXPECT_CALL(_engine.resourceModule().twoDas(), get("npc"))
+        .Times(AnyNumber()).WillRepeatedly(Return(npc));
+    _game->party().init();
+    _game->party().setXP(1200);
+    join(sampleGuest());
+    tick();
+    auto guest = _game->getObjectById<Creature>(guestId());
+    ASSERT_TRUE(guest);
+    guest->giveXP(25); // A targeted script award, before the periodic profile sync.
+    _game->party().awardXP(101, XPSource::Plot);
+    EXPECT_EQ(1301, _game->party().xp()) << "the campaign pool keeps the raw award";
+    EXPECT_EQ(1264, _player->xp());
+    EXPECT_EQ(1289, guest->xp()) << "same 64 XP as the host, plus the targeted 25";
+    TestGameModule::setCurrentScreen(*_game, static_cast<int>(Game::Screen::Conversation));
+    tick();
+    ASSERT_EQ(0u, guestId());
+    _game->party().awardXP(101, XPSource::Script);
+    TestGameModule::setCurrentScreen(*_game, static_cast<int>(Game::Screen::InGame));
+    tick();
+    guest = _game->getObjectById<Creature>(guestId());
+    ASSERT_TRUE(guest);
+    EXPECT_EQ(1328, _player->xp());
+    EXPECT_EQ(1353, guest->xp());
+    TwoDA::Builder zeroBuilder;
+    zeroBuilder.columns({"percentxp"});
+    for (int row = 0; row <= 10; ++row) {
+        zeroBuilder.row({"0"});
+    }
+    auto zeroNpc = std::shared_ptr<TwoDA>(zeroBuilder.build());
+    EXPECT_CALL(_engine.resourceModule().twoDas(), get("npc"))
+        .Times(AnyNumber()).WillRepeatedly(Return(zeroNpc));
+    _game->party().init();
+    _game->party().awardXP(101, XPSource::Combat);
+    EXPECT_EQ(1328, _player->xp());
+    EXPECT_EQ(1353, guest->xp()) << "disabled XP must not still reward the guest";
+}
+
+TEST_F(CoopPairedSessionTest, former_enemies_lose_scaling_when_neutral_or_recruited) {
+    ON_CALL(_engine.gameModule().reputes(), getIsEnemy(An<const Creature &>(), An<const Creature &>()))
+        .WillByDefault(Invoke([](const Creature &source, const Creature &) {
+            return source.faction() == Faction::Hostile1;
+        }));
+    _sith->setMaxHitPoints(100);
+    _sith->setCurrentHitPoints(100);
+    join(sampleGuest());
+    tick();
+    ASSERT_EQ(150, _sith->maxHitPoints());
+    _sith->setCurrentHitPoints(60);
+    _sith->setFaction(Faction::Friendly1);
+    EXPECT_EQ(100, _session->scaleEnemyDamage(_sith.get(), *_player, 100)) << "faction changes apply before the next tick";
+    tick();
+    EXPECT_EQ(100, _sith->maxHitPoints());
+    EXPECT_EQ(40, _sith->currentHitPoints());
+    EXPECT_EQ(100, _session->scaleEnemyDamage(_sith.get(), *_player, 100));
+    _sith->setFaction(Faction::Hostile1);
+    tick();
+    EXPECT_EQ(150, _sith->maxHitPoints());
+    EXPECT_EQ(60, _sith->currentHitPoints());
+    _game->party().addAvailableMember(0, _sith);
+    ASSERT_TRUE(_game->party().addMember(0, _sith));
+    tick();
+    EXPECT_EQ(100, _sith->maxHitPoints()) << "recruited actors keep their authored stats";
+    EXPECT_EQ(40, _sith->currentHitPoints());
+    EXPECT_EQ(100, _session->scaleEnemyDamage(_sith.get(), *_player, 100));
+}
+
+TEST_F(CoopPairedSessionTest, snapshot_temporarily_removes_scaling_without_losing_live_health_or_guest_xp) {
+    _game->party().init();
+    ON_CALL(_engine.gameModule().reputes(), getIsEnemy(An<const Creature &>(), An<const Creature &>()))
+        .WillByDefault(Invoke([](const Creature &source, const Creature &) {
+            return source.faction() == Faction::Hostile1;
+        }));
+    _sith->setMaxHitPoints(100);
+    _sith->setCurrentHitPoints(100);
+    join(sampleGuest());
+    tick();
+    _sith->setCurrentHitPoints(37);
+    auto guest = _game->getObjectById<Creature>(guestId());
+    ASSERT_TRUE(guest);
+    guest->giveXP(25);
+    _session->beginModuleSnapshot();
+    EXPECT_EQ(100, _sith->maxHitPoints());
+    EXPECT_EQ(25, _sith->currentHitPoints());
+    EXPECT_EQ(0u, guestId());
+    _session->endModuleSnapshot();
+    EXPECT_EQ(150, _sith->maxHitPoints());
+    EXPECT_EQ(37, _sith->currentHitPoints());
+    tick();
+    guest = _game->getObjectById<Creature>(guestId());
+    ASSERT_TRUE(guest);
+    EXPECT_EQ(1225, guest->xp());
+    EXPECT_EQ(150, _sith->maxHitPoints());
+    EXPECT_EQ(37, _sith->currentHitPoints());
+}
+
+TEST_F(CoopPairedSessionTest, all_four_characters_receive_each_award_once_after_switching) {
+    _game->party().init();
+    traskJoins();
+    auto mission = addCreature("end_mission", glm::vec3(3.0f, 0.0f, 0.0f), Faction::Friendly1);
+    _game->party().addAvailableMember(1, mission);
+    ASSERT_TRUE(_game->party().addMember(1, mission));
+    _game->party().setXP(1200);
+    join(sampleGuest());
+    tick();
+    tick();
+    auto guest = _game->getObjectById<Creature>(guestId());
+    ASSERT_TRUE(guest);
+    _game->party().playerSwitchLeader();
+    ASSERT_EQ(_trask, _game->party().getLeader());
+    net::Command pick;
+    pick.type = net::CommandType::PickSlot;
+    pick.seq = 1;
+    pick.actor = guest->id();
+    _client.send(pick);
+    tick();
+    ASSERT_TRUE(_session->isPlayerControlled(mission->id()));
+    int expected = 1200;
+    for (auto source : {XPSource::Combat, XPSource::Plot, XPSource::Script, XPSource::Skill}) {
+        _game->party().awardXP(150, source);
+        expected += 150;
+        EXPECT_EQ(expected, _game->party().xp());
+        for (const auto &actor : {_player, _trask, mission, guest}) {
+            EXPECT_EQ(expected, actor->xp()) << actor->tag();
+        }
+    }
+}
+
 TEST_F(CoopPairedSessionTest, guest_partners_share_one_bag_and_cannot_modify_the_host_equipment) {
     traskJoins();
     auto mission = addCreature("end_mission", glm::vec3(3.0f, 0.0f, 0.0f), Faction::Friendly1);
@@ -3933,6 +4312,409 @@ TEST_F(CoopPairedSessionTest, a_missing_chosen_companion_is_reserved_until_they_
     tick();
     EXPECT_TRUE(_session->isPlayerControlled(mission->id()));
     EXPECT_FALSE(_session->isPlayerControlled(main));
+}
+
+// Issue #28: saving and reloading while a plot forces a party without the
+// guest's chosen companion keeps that reservation; nobody else takes it over.
+TEST_F(CoopPairedSessionTest, saving_and_loading_during_a_forced_party_keeps_the_reserved_companion) {
+    traskJoins();
+    auto mission = addCreature("end_mission", glm::vec3(3.0f, 0.0f, 0.0f), Faction::Friendly1);
+    auto spare = addCreature("spare_crew", glm::vec3(4.0f, 0.0f, 0.0f), Faction::Friendly1);
+    auto &party = _game->party();
+    ASSERT_TRUE(party.addAvailableMember(1, mission));
+    ASSERT_TRUE(party.addAvailableMember(2, spare));
+    ASSERT_TRUE(party.addMember(1, mission));
+    ASSERT_TRUE(_session->restorePartyPreferences("{\"version\":1,\"players\":{},\"pairedNpc\":1}"));
+    join(sampleGuest());
+    tick();
+    tick();
+    const uint32_t main = guestId();
+    ASSERT_NE(0u, main);
+
+    net::Command change;
+    change.type = net::CommandType::PickSlot;
+    change.seq = 1;
+    change.actor = main;
+    _client.send(change);
+    tick();
+    ASSERT_TRUE(_session->isPlayerControlled(mission->id()));
+
+    // The plot forces Trask and the spare crew member; the chosen companion is away.
+    ASSERT_TRUE(party.removeMember(1));
+    ASSERT_TRUE(party.addMember(2, spare));
+    tick();
+    ASSERT_TRUE(_session->isPlayerControlled(main));
+
+    const auto saved = _session->serializePartyPreferences();
+    ASSERT_FALSE(saved.empty());
+    const auto metadata = boost::json::parse(saved).as_object();
+    ASSERT_TRUE(metadata.contains("pairedNpc"));
+    EXPECT_EQ(1, metadata.at("pairedNpc").as_int64()) << "the forced stand-in is not saved as the guest's choice";
+
+    // Reload the same save while the forced party is still active.
+    ASSERT_TRUE(_session->restorePartyPreferences(saved));
+    EXPECT_EQ(saved, _session->serializePartyPreferences());
+    EXPECT_EQ(1, _session->pairedGuestNpc());
+    tick();
+    tick();
+    EXPECT_TRUE(_session->isPlayerControlled(main)) << "the guest keeps their own character across the reload";
+    EXPECT_FALSE(_session->isPairedGuestCompanion(spare->id()));
+    EXPECT_FALSE(_session->isPairedGuestCompanion(_trask->id()));
+    change.seq = 2;
+    _client.send(change);
+    tick();
+    EXPECT_TRUE(_session->isPlayerControlled(main));
+    EXPECT_FALSE(_session->isPlayerControlled(spare->id())) << "the forced companion is not stolen for the guest";
+    EXPECT_FALSE(_session->isPlayerControlled(_trask->id()));
+    EXPECT_EQ(1, _session->pairedGuestNpc());
+
+    // Saving again from the reloaded forced party still records the reservation.
+    EXPECT_EQ(saved, _session->serializePartyPreferences());
+
+    // The override ends: the reserved companion returns to the guest's pair.
+    ASSERT_TRUE(party.removeMember(2));
+    ASSERT_TRUE(party.addMember(1, mission));
+    tick();
+    EXPECT_TRUE(_session->isPairedGuestCompanion(mission->id()));
+    change.seq = 3;
+    _client.send(change);
+    tick();
+    EXPECT_TRUE(_session->isPlayerControlled(mission->id()));
+    EXPECT_FALSE(_session->isPlayerControlled(main));
+}
+
+// Paired authority (issue #27): each player drives one of their own two actors,
+// the host decides which, and nothing stale or foreign moves the other one.
+
+class CoopPairedAuthorityTest : public CoopPairedSessionTest {
+protected:
+    /** The host's pair (player, Trask) and the guest's pair (guest main, Mission). */
+    void bothPairsFielded() {
+        traskJoins();
+        _mission = addCreature("end_mission", glm::vec3(3.0f, 0.0f, 0.0f), Faction::Friendly1);
+        _game->party().addAvailableMember(1, _mission);
+        ASSERT_TRUE(_game->party().addMember(1, _mission));
+        join(sampleGuest());
+        tick();
+        tick();
+        _main = guestId();
+        ASSERT_NE(0u, _main);
+        auto welcomes = _client.take<net::Welcome>(net::MessageType::Welcome);
+        ASSERT_EQ(1u, welcomes.size());
+        _token = welcomes.front().rejoinToken;
+        ASSERT_TRUE(_session->isPlayerControlled(_main));
+        ASSERT_FALSE(_session->isPlayerControlled(_mission->id()));
+    }
+
+    net::CommandReject command(net::Command message) {
+        message.seq = ++_seq;
+        _client.inbox.clear();
+        _client.send(message);
+        tick();
+        auto results = _client.take<net::CommandResult>(net::MessageType::CommandResult);
+        EXPECT_EQ(1u, results.size()) << net::commandTypeName(message.type);
+        return results.empty() ? net::CommandReject::NotSupported : results.back().reason;
+    }
+
+    net::CommandReject pick(uint32_t actor) {
+        net::Command message;
+        message.type = net::CommandType::PickSlot;
+        message.actor = actor;
+        return command(message);
+    }
+
+    net::Steer steer(uint32_t actor, bool moving) {
+        net::Steer message;
+        message.seq = ++_steerSeq;
+        message.generation = _client.generation;
+        message.actor = actor;
+        message.moving = moving;
+        message.run = true;
+        return message;
+    }
+
+    /** The same player returns on a fresh connection with the token it was given. */
+    void rejoin() {
+        auto [host, client] = net::createLoopbackPair();
+        TestCoopSession::replaceTransport(*_session, std::move(host));
+        _client = RawClient();
+        _client.transport = std::move(client);
+        exchange();
+        net::Hello hello;
+        hello.build = "build-A";
+        hello.playerName = "Alice";
+        hello.mode.clear();
+        hello.k1 = {true, 1, 2, 3};
+        hello.rejoinToken = _token;
+        _client.send(hello);
+        exchange();
+        _client.send(net::SlotRequest {});
+        _client.send(sampleGuest());
+        exchange();
+        tick();
+        tick();
+        _seq = 0;
+        _steerSeq = 0;
+    }
+
+    std::shared_ptr<Creature> _mission;
+    uint32_t _main {0};
+    uint64_t _token {0};
+    uint32_t _seq {0};
+    uint32_t _steerSeq {0};
+};
+
+TEST_F(CoopPairedAuthorityTest, story_forced_removal_revokes_queued_commands_and_steering_before_reassignment) {
+    bothPairsFielded();
+    ASSERT_EQ(net::CommandReject::None, pick(_main));
+    ASSERT_TRUE(_session->isPlayerControlled(_mission->id()));
+
+    _client.send(steer(_mission->id(), true));
+    tick();
+    ASSERT_EQ(Creature::MovementType::Run, _mission->movementType());
+
+    net::Command stale;
+    stale.seq = ++_seq;
+    stale.type = net::CommandType::MoveTo;
+    stale.actor = _mission->id();
+    stale.point = {9.0f, 9.0f, 0.0f};
+    _client.inbox.clear();
+    _client.send(stale);
+    exchange(); // queued while still valid; the story removes Mission before execution
+    ASSERT_TRUE(_game->party().removeMember(1));
+    tick();
+    EXPECT_FALSE(_session->isPlayerControlled(_mission->id()));
+    EXPECT_TRUE(_session->isPlayerControlled(_main)) << "control falls back to the guest's own character";
+    EXPECT_EQ(Creature::MovementType::None, _mission->movementType()) << "the held key must not keep her running";
+    EXPECT_TRUE(_mission->actions().empty());
+    auto results = _client.take<net::CommandResult>(net::MessageType::CommandResult);
+    ASSERT_EQ(1u, results.size());
+    EXPECT_FALSE(results.back().accepted);
+    EXPECT_EQ(net::CommandReject::NotControlled, results.back().reason);
+    auto slots = _client.take<net::SlotAssign>(net::MessageType::SlotAssign);
+    ASSERT_FALSE(slots.empty());
+    EXPECT_EQ(net::SlotStatus::Guest, slots.back().status);
+    EXPECT_EQ(_main, slots.back().creatureId);
+    EXPECT_EQ(nullptr, _session->pairedFollowLeader(_mission->id()));
+
+    ASSERT_TRUE(_game->party().addMember(1, _mission));
+    tick();
+    EXPECT_TRUE(_session->isPlayerControlled(_main));
+    EXPECT_FALSE(_session->isPlayerControlled(_mission->id()));
+    EXPECT_EQ(Creature::MovementType::None, _mission->movementType());
+    auto guest = _game->getObjectById<Creature>(_main);
+    EXPECT_EQ(guest, _session->pairedFollowLeader(_mission->id()));
+
+    EXPECT_EQ(net::CommandReject::None, pick(_main));
+    EXPECT_TRUE(_session->isPlayerControlled(_mission->id()));
+    tick();
+    EXPECT_EQ(Creature::MovementType::None, _mission->movementType()) << "held input must not survive reassignment";
+
+    ASSERT_TRUE(_game->party().removeMember(0));
+    ASSERT_TRUE(_game->party().removeMember(1));
+    tick();
+    EXPECT_TRUE(_session->isPlayerControlled(_main));
+    EXPECT_FALSE(_session->isPlayerControlled(_mission->id()));
+    EXPECT_FALSE(_session->isPlayerControlled(_trask->id()));
+}
+
+TEST_F(CoopPairedAuthorityTest, a_controlled_companion_leaves_the_ai_until_its_player_drops_and_rejoins) {
+    bothPairsFielded();
+    ASSERT_EQ(net::CommandReject::None, pick(_main));
+    ASSERT_TRUE(_session->isPlayerControlled(_mission->id()));
+    _client.send(steer(_mission->id(), true));
+    tick();
+    ASSERT_EQ(Creature::MovementType::Run, _mission->movementType());
+
+    // The player drops: the AI takes Mission back and the guest's character leaves.
+    _client.transport->close(_client.connection, "gone");
+    exchange();
+    tick();
+    EXPECT_FALSE(_session->isPlayerControlled(_mission->id()));
+    EXPECT_FALSE(_session->isPlayerControlled(_main));
+    EXPECT_EQ(Creature::MovementType::None, _mission->movementType()) << "a dropped player's held key stops";
+    EXPECT_EQ(nullptr, _session->pairedFollowLeader(_mission->id())) << "she follows the party again";
+    auto status = _session->statusJson();
+    EXPECT_EQ("end_mission", std::string(status.at("reservations").as_object().at("Alice").as_string()));
+
+    rejoin();
+    const uint32_t main = guestId();
+    ASSERT_NE(0u, main);
+    auto guest = _game->getObjectById<Creature>(main);
+    ASSERT_TRUE(guest);
+    EXPECT_TRUE(_session->isPlayerControlled(main));
+    EXPECT_FALSE(_session->isPlayerControlled(_mission->id()));
+    EXPECT_EQ(guest, _session->pairedFollowLeader(_mission->id()));
+    _main = main;
+    EXPECT_EQ(net::CommandReject::None, pick(main));
+    EXPECT_TRUE(_session->isPlayerControlled(_mission->id()));
+    EXPECT_FALSE(_session->isPlayerControlled(main));
+}
+
+TEST_F(CoopPairedAuthorityTest, stale_packets_and_orders_for_the_unselected_partner_are_refused) {
+    bothPairsFielded();
+    auto guest = _game->getObjectById<Creature>(_main);
+    ASSERT_TRUE(guest);
+    auto enemy = addCreature("paired_enemy", glm::vec3(2.0f, 2.0f, 0.0f), Faction::Hostile1);
+    auto medpac = _game->newItem();
+    medpac->setTag("paired_medpac");
+    guest->addItem(medpac);
+
+    // Orders for the partner the guest is not driving: refused, and she is left to the AI.
+    auto forMission = [&](net::CommandType type) {
+        net::Command order;
+        order.type = type;
+        order.actor = _mission->id();
+        order.point = {6.0f, 0.0f, 0.0f};
+        if (type == net::CommandType::Attack) order.target = enemy->id();
+        if (type == net::CommandType::UseItem) order.item = medpac->tag();
+        if (type == net::CommandType::Equip) order.item = std::to_string(InventorySlots::head);
+        return order;
+    };
+    for (auto type : {net::CommandType::MoveTo, net::CommandType::Attack, net::CommandType::UseItem,
+                      net::CommandType::Equip, net::CommandType::Cancel}) {
+        _mission->clearAllActions();
+        EXPECT_EQ(net::CommandReject::NotControlled, command(forMission(type))) << net::commandTypeName(type);
+        EXPECT_TRUE(_mission->actions().empty()) << net::commandTypeName(type);
+    }
+    // Nor may the guest name the host's pair.
+    auto forTrask = forMission(net::CommandType::MoveTo);
+    forTrask.actor = _trask->id();
+    EXPECT_EQ(net::CommandReject::NotControlled, command(forTrask));
+    EXPECT_EQ(net::CommandReject::NotControlled, pick(_trask->id()));
+    EXPECT_EQ(net::CommandReject::NotControlled, pick(_mission->id())) << "a switch names the actor driven now";
+    EXPECT_TRUE(_session->isPlayerControlled(_main));
+
+    // After the switch, the guest's own character is the unselected partner.
+    ASSERT_EQ(net::CommandReject::None, pick(_main));
+    auto forMain = forMission(net::CommandType::MoveTo);
+    forMain.actor = _main;
+    guest->clearAllActions();
+    EXPECT_EQ(net::CommandReject::NotControlled, command(forMain));
+    forMain.type = net::CommandType::Attack;
+    forMain.target = enemy->id();
+    EXPECT_EQ(net::CommandReject::NotControlled, command(forMain));
+    EXPECT_TRUE(guest->actions().empty());
+    auto move = forMission(net::CommandType::MoveTo);
+    EXPECT_EQ(net::CommandReject::None, command(move));
+
+    // A replayed or older seq runs nothing and gets no answer.
+    _mission->clearAllActions();
+    const uint32_t last = _seq;
+    for (uint32_t old : {last, last - 1}) {
+        net::Command replay = forMission(net::CommandType::MoveTo);
+        replay.seq = old;
+        _client.inbox.clear();
+        _client.send(replay);
+        tick();
+        EXPECT_TRUE(_client.take<net::CommandResult>(net::MessageType::CommandResult).empty()) << old;
+        EXPECT_TRUE(_mission->actions().empty()) << old;
+    }
+    // One sent for an earlier module visit is refused too.
+    net::Command earlier = forMission(net::CommandType::MoveTo);
+    earlier.seq = ++_seq;
+    earlier.generation = _client.generation + 1;
+    _client.inbox.clear();
+    _client.transport->send(_client.connection, net::encode(earlier), net::SendMode::Reliable);
+    tick();
+    auto results = _client.take<net::CommandResult>(net::MessageType::CommandResult);
+    ASSERT_EQ(1u, results.size());
+    EXPECT_EQ(net::CommandReject::Busy, results.back().reason);
+    EXPECT_TRUE(_mission->actions().empty());
+
+    // The stale packets did not cost the player the connection or the next order.
+    EXPECT_EQ(net::CommandReject::None, command(forMission(net::CommandType::MoveTo)));
+    EXPECT_TRUE(_session->isPlayerControlled(_mission->id()));
+}
+
+TEST_F(CoopPairedAuthorityTest, a_host_tab_and_a_guest_switch_in_the_same_tick_never_share_an_actor) {
+    bothPairsFielded();
+    auto &party = _game->party();
+    auto guest = _game->getObjectById<Creature>(_main);
+    ASSERT_TRUE(guest);
+    const std::vector<std::shared_ptr<Creature>> hostPair {_player, _trask};
+    const std::vector<std::shared_ptr<Creature>> guestPair {guest, _mission};
+    for (int round = 0; round < 6; ++round) {
+        const uint32_t driven = _session->isPlayerControlled(_main) ? _main : _mission->id();
+        net::Command switchPartner;
+        switchPartner.type = net::CommandType::PickSlot;
+        switchPartner.actor = driven;
+        switchPartner.seq = ++_seq;
+        _client.inbox.clear();
+        if (round % 2 == 0) {
+            _client.send(switchPartner);
+            exchange(); // the guest's switch is queued first
+            party.playerSwitchLeader();
+        } else {
+            party.playerSwitchLeader(); // the host's Tab lands first
+            _client.send(switchPartner);
+        }
+        tick();
+        auto results = _client.take<net::CommandResult>(net::MessageType::CommandResult);
+        ASSERT_EQ(1u, results.size()) << round;
+        EXPECT_TRUE(results.back().accepted) << round;
+
+        auto leader = party.getLeader();
+        ASSERT_TRUE(leader) << round;
+        EXPECT_TRUE(leader == _player || leader == _trask) << round << ": the host leads " << leader->tag();
+        int guestDriven = 0;
+        for (const auto &actor : guestPair) {
+            EXPECT_NE(leader, actor) << round;
+            guestDriven += _session->isPlayerControlled(actor->id()) ? 1 : 0;
+        }
+        EXPECT_EQ(1, guestDriven) << round;
+        for (const auto &actor : hostPair) {
+            EXPECT_FALSE(_session->isPlayerControlled(actor->id())) << round << ": " << actor->tag();
+        }
+        EXPECT_NE(driven, _session->isPlayerControlled(_main) ? _main : _mission->id()) << round;
+        const uint32_t now = _session->isPlayerControlled(_main) ? _main : _mission->id();
+        const uint32_t idle = now == _main ? _mission->id() : _main;
+        EXPECT_EQ(_game->getObjectById<Creature>(now), _session->pairedFollowLeader(idle)) << round;
+        EXPECT_EQ(nullptr, _session->pairedFollowLeader(now)) << round;
+    }
+}
+
+TEST_F(CoopPairedAuthorityTest, a_guest_disconnect_returns_both_of_its_actors_to_the_ai) {
+    bothPairsFielded();
+    auto guest = _game->getObjectById<Creature>(_main);
+    ASSERT_TRUE(guest);
+    EXPECT_EQ(guest, _session->pairedFollowLeader(_mission->id()));
+    _client.send(steer(_main, true));
+    tick();
+    ASSERT_EQ(Creature::MovementType::Run, guest->movementType());
+    net::Command queued;
+    queued.seq = ++_seq;
+    queued.type = net::CommandType::MoveTo;
+    queued.actor = _main;
+    queued.point = {7.0f, 0.0f, 0.0f};
+    _client.send(queued);
+    exchange(); // queued, then the link goes before the tick runs it
+
+    _client.transport->close(_client.connection, "gone");
+    tick();
+    tick();
+    EXPECT_TRUE(_session->statusJson().at("clients").as_array().empty());
+    auto gone = _game->getObjectById<Creature>(_main);
+    EXPECT_TRUE(!gone || !gone->isRuntimeLive()) << "the guest's character leaves with its player";
+    for (const auto &actor : {_player, _trask, _mission}) {
+        EXPECT_FALSE(_session->isPlayerControlled(actor->id())) << actor->tag();
+        EXPECT_EQ(nullptr, _session->pairedFollowLeader(actor->id())) << actor->tag();
+    }
+    EXPECT_FALSE(_session->isPlayerControlled(_main));
+    EXPECT_EQ(nullptr, _session->pairedFollowLeader(_main));
+    EXPECT_EQ(nullptr, _session->pairedGuestMain());
+    EXPECT_EQ(Creature::MovementType::None, _mission->movementType());
+    EXPECT_TRUE(_mission->actions().empty() || !_mission->actions().front()->isUserAction())
+        << "nothing the guest queued is run for the companion";
+    EXPECT_EQ(_player, _game->party().getLeader());
+
+    rejoin();
+    const uint32_t main = guestId();
+    ASSERT_NE(0u, main);
+    EXPECT_TRUE(_session->isPlayerControlled(main));
+    EXPECT_FALSE(_session->isPlayerControlled(_mission->id()));
+    EXPECT_EQ(_game->getObjectById<Creature>(main), _session->pairedFollowLeader(_mission->id()));
+    EXPECT_EQ(nullptr, _session->pairedFollowLeader(main));
 }
 
 TEST_F(CoopFreeSessionTest, a_guest_plays_its_own_character_outside_the_party_and_never_a_companion) {
@@ -5365,7 +6147,7 @@ TEST_F(CoopHostileTest, a_storm_of_mutated_messages_never_gets_a_client_anything
 // Review R2: Free Mode guest records follow the token, not the display name.
 class CoopFreeHostileTest : public CoopHostileTest {
 protected:
-    void startFree(bool askToJoin) {
+    void startFree(bool askToJoin, const std::string &mode = "free", int maxClients = 7) {
         _classes = std::make_unique<Classes>(_strings, _twoDas);
         ON_CALL(_engine.gameModule().classes(), get(_)).WillByDefault(Invoke([this](ClassType type) {
             auto &made = _made[type];
@@ -5378,19 +6160,20 @@ protected:
         _fake = fake.get();
         CoopConfig config;
         config.role = CoopRole::Host;
-        config.mode = "free";
+        config.mode = mode;
         config.build = "build-A";
         config.k1 = {true, 1, 2, 3};
-        config.maxClients = 7;
+        config.maxClients = maxClients;
         config.askToJoin = askToJoin;
         _session = std::make_shared<CoopSession>(*_game, config, std::move(fake));
         _session->pollNetwork();
     }
 
-    uint64_t joinFree(net::ConnectionId connection, const std::string &name, const std::string &character, uint64_t token = 0) {
+    uint64_t joinFree(net::ConnectionId connection, const std::string &name, const std::string &character, uint64_t token = 0,
+                      const std::string &mode = "free") {
         _fake->connect(connection);
         auto message = hello(name, token);
-        message.mode = "free";
+        message.mode = mode;
         say(connection, message);
         exchange();
         auto guest = sampleGuest();
@@ -5468,6 +6251,94 @@ TEST_F(CoopFreeHostileTest, absent_characters_are_bounded_and_a_reused_name_brin
     joinFree(202, "Guest1", "Fresh", tokens[1]);
     tick();
     EXPECT_EQ("Fresh", characterOf("Guest1"));
+}
+
+// Issue #28: a paired guest who drops mid-fight comes back to the same pair, and
+// combat orders the host had queued but not yet run are never replayed.
+TEST_F(CoopFreeHostileTest, a_paired_guest_dropped_mid_combat_rejoins_its_pair_without_replaying_queued_orders) {
+    startFree(false, "paired", 1);
+    _game->setCoopSession(_session); // the party reads the paired reservation from it
+    struct Detach {
+        Game &game;
+        ~Detach() { game.setCoopSession(nullptr); }
+    } detach {*_game};
+    bothJoinTheParty();
+    ASSERT_TRUE(_session->restorePartyPreferences("{\"version\":1,\"players\":{},\"pairedNpc\":1}"));
+    const uint64_t token = joinFree(1, "Alice", "Alice", 0, "paired");
+    ASSERT_NE(0u, token);
+    tick();
+    tick();
+    const auto guestOf = [this](const std::string &name) -> uint32_t {
+        auto status = clientStatus(name);
+        if (status.empty() || !status.contains("guest")) return 0;
+        return static_cast<uint32_t>(status.at("guest").as_object().at("id").to_number<int64_t>());
+    };
+    const uint32_t main = guestOf("Alice");
+    ASSERT_NE(0u, main);
+
+    net::Command pick;
+    pick.type = net::CommandType::PickSlot;
+    pick.seq = 1;
+    pick.actor = main;
+    say(1, pick);
+    exchange();
+    tick();
+    ASSERT_TRUE(_session->isPlayerControlled(_mission->id()));
+    ASSERT_TRUE(_mission->actions().empty());
+
+    // Orders for both characters of the pair reach the host's queue, then the
+    // guest drops before the tick that would run them.
+    net::Command attack;
+    attack.seq = 2;
+    attack.type = net::CommandType::Attack;
+    attack.actor = _mission->id();
+    attack.target = _sith->id();
+    say(1, attack);
+    net::Command move;
+    move.seq = 3;
+    move.type = net::CommandType::MoveTo;
+    move.actor = main;
+    move.point = {6.0f, 0.0f, 0.0f};
+    say(1, move);
+    exchange();
+    _fake->drop(1);
+    exchange();
+    tick();
+    EXPECT_FALSE(_session->isPlayerControlled(_mission->id())) << "the AI holds the companion while Alice is away";
+    EXPECT_TRUE(_mission->actions().empty()) << "the queued attack left with its player";
+    EXPECT_EQ(1, _session->pairedGuestNpc());
+
+    // Alice rejoins with her token: her own character and her companion come back.
+    EXPECT_EQ(token, joinFree(2, "Alice", "Impostor", token, "paired"));
+    tick();
+    tick();
+    EXPECT_EQ("Alice", characterOf("Alice")) << "the kept character, not the one resubmitted";
+    const uint32_t back = guestOf("Alice");
+    ASSERT_NE(0u, back);
+    EXPECT_EQ(1, _session->pairedGuestNpc());
+    EXPECT_TRUE(_session->isPairedGuestCompanion(_mission->id()));
+    EXPECT_FALSE(_session->isPairedGuestCompanion(_trask->id())) << "the host keeps the other companion";
+    EXPECT_TRUE(_session->isPlayerControlled(back) || _session->isPlayerControlled(_mission->id()));
+    EXPECT_FALSE(_session->isPlayerControlled(_trask->id()));
+    tick();
+    EXPECT_TRUE(_mission->actions().empty()) << "no stale attack replayed after the rejoin";
+    auto rejoined = _game->getObjectById<Creature>(back);
+    ASSERT_TRUE(rejoined);
+    EXPECT_TRUE(rejoined->actions().empty()) << "no stale move replayed after the rejoin";
+    for (const auto &result : _fake->received<net::CommandResult>(2, net::MessageType::CommandResult)) {
+        EXPECT_NE(2u, result.seq);
+        EXPECT_NE(3u, result.seq);
+    }
+
+    // The restored pair still switches as one.
+    pick.actor = _session->isPlayerControlled(back) ? back : _mission->id();
+    const bool onCompanion = pick.actor == _mission->id();
+    say(2, pick);
+    exchange();
+    tick();
+    EXPECT_EQ(!onCompanion, _session->isPlayerControlled(_mission->id()));
+    EXPECT_EQ(onCompanion, _session->isPlayerControlled(back));
+    EXPECT_FALSE(_session->isPlayerControlled(_trask->id()));
 }
 
 class CoopClientHostileTest : public CoopNetTest {
@@ -8609,6 +9480,99 @@ TEST_F(CoopHostileTest, story_saves_preserve_the_dormant_paired_preference) {
     EXPECT_EQ(saved, _session->serializePartyPreferences());
 }
 
+// Issue #28: the layout is fixed when hosting starts. Loading a Paired save in a
+// Three-Player session does not let a second guest take a companion until the
+// host accepts them, and the saved pair grants nobody a seat.
+TEST_F(CoopHostileTest, a_paired_save_hosted_as_three_player_needs_host_approval_before_a_second_guest_takes_a_companion) {
+    auto fake = std::make_unique<FakeHostTransport>();
+    _fake = fake.get();
+    CoopConfig config;
+    config.role = CoopRole::Host;
+    config.mode = "story";
+    config.build = "build-A";
+    config.k1 = {true, 1, 2, 3};
+    config.maxClients = 2; // Three-Player, as startCoopSession sets it
+    config.askToJoin = true;
+    _session = std::make_shared<CoopSession>(*_game, config, std::move(fake));
+    _session->pollNetwork();
+    bothJoinTheParty();
+    // A Paired save: Alice played her own character with the mission companion.
+    const std::string pairedSave = "{\"version\":1,\"players\":{},\"pairedNpc\":1}";
+    ASSERT_TRUE(_session->restorePartyPreferences(pairedSave));
+    ASSERT_FALSE(_session->pairedMode());
+    EXPECT_FALSE(_session->isPairedGuestCompanion(_mission->id()));
+
+    auto waitingId = [this](const std::string &name) -> uint32_t {
+        for (const auto &player : _session->players()) {
+            if (player.name == name) {
+                EXPECT_TRUE(player.waiting) << name;
+                return player.clientId;
+            }
+        }
+        ADD_FAILURE() << name << " is not listed";
+        return 0;
+    };
+    const auto nobodyControlsCompanions = [this] {
+        EXPECT_FALSE(_session->isPlayerControlled(_trask->id()));
+        EXPECT_FALSE(_session->isPlayerControlled(_mission->id()));
+    };
+
+    ASSERT_NE(0u, join(1, "Alice"));
+    say(1, net::SlotRequest {});
+    exchange();
+    tick();
+    nobodyControlsCompanions();
+    ASSERT_TRUE(_session->answerJoin(waitingId("Alice"), true));
+    tick();
+    ASSERT_TRUE(lastSlot(1));
+    ASSERT_EQ(net::SlotStatus::Assigned, lastSlot(1)->status);
+    const uint32_t alice = lastSlot(1)->creatureId;
+    ASSERT_TRUE(alice == _trask->id() || alice == _mission->id());
+    const uint32_t other = alice == _trask->id() ? _mission->id() : _trask->id();
+
+    // The second guest is the Three-Player addition the Paired save never had.
+    ASSERT_NE(0u, join(2, "Bob"));
+    say(2, net::SlotRequest {});
+    exchange();
+    tick();
+    tick();
+    EXPECT_FALSE(_session->isPlayerControlled(other)) << "no companion before the host accepts Bob";
+    if (auto slot = lastSlot(2)) {
+        EXPECT_NE(net::SlotStatus::Assigned, slot->status);
+        EXPECT_EQ(0u, slot->creatureId);
+    }
+    net::Command grab;
+    grab.seq = 1;
+    grab.type = net::CommandType::PickSlot;
+    grab.item = _mission->tag();
+    say(2, grab);
+    exchange();
+    tick();
+    EXPECT_FALSE(_session->isPlayerControlled(other)) << "nor by asking for one by name";
+    EXPECT_EQ(alice, lastSlot(1)->creatureId) << "Alice keeps her companion";
+
+    ASSERT_TRUE(_session->answerJoin(waitingId("Bob"), true));
+    tick();
+    ASSERT_TRUE(lastSlot(2));
+    EXPECT_EQ(net::SlotStatus::Assigned, lastSlot(2)->status);
+    EXPECT_EQ(other, lastSlot(2)->creatureId);
+    EXPECT_TRUE(_session->isPlayerControlled(other));
+    EXPECT_EQ(alice, lastSlot(1)->creatureId);
+
+    // A third player has no seat in a Three-Player layout.
+    _fake->connect(3);
+    say(3, hello("Carol"));
+    exchange();
+    tick();
+    EXPECT_TRUE(_fake->received<net::Welcome>(3, net::MessageType::Welcome).empty());
+    EXPECT_EQ(2u, _session->players().size());
+
+    // The dormant Paired choice survives a save from this session.
+    const auto saved = boost::json::parse(_session->serializePartyPreferences()).as_object();
+    ASSERT_TRUE(saved.contains("pairedNpc"));
+    EXPECT_EQ(1, saved.at("pairedNpc").as_int64());
+}
+
 TEST_F(CoopHostileTest, story_forced_removal_revokes_queued_commands_and_steering_before_reassignment) {
     bothJoinTheParty();
     join(1, "Alice"); join(2, "Bob");
@@ -8821,4 +9785,343 @@ TEST_F(CoopHostileTest, host_ui_cannot_order_a_guest_owned_automatic_leader) {
     _player->clearAllActions();
     bar.activateSlot(0);
     EXPECT_FALSE(_player->actions().empty()) << "host can switch back and act normally";
+}
+
+// The in-game Co-op screen's hosting buttons (issue #107, PR #108). The screen
+// runs on a mock optionsmain whose buttons are real controls; its buttons
+// reach Game::startCoopHost, and the file preparation (which fingerprints an
+// install a test does not have) is swapped for one that hands back the
+// fixture's fingerprints, so Game::pollCoopPreparation opens a real UDP host.
+
+const reone::game::CoopLaunch *reone::game::TestGameModule::pendingCoopLaunch(const Game &game) {
+    return game._coopPendingLaunch.get();
+}
+
+void reone::game::TestGameModule::prepareCoopFilesWith(Game &game, CoopPreparedFiles files) {
+    game._coopPreparation.reset(); // cancels and waits for the worker it replaces
+    game._coopPreparation = std::make_shared<CoopPreparation>(
+        [files = std::move(files)](const CoopPreparation::Progress &) { return files; });
+}
+
+namespace {
+
+class CoopMenuHostingTest : public CoopNetTest {
+protected:
+    void SetUp() override {
+        CoopNetTest::SetUp();
+        _gui = std::make_shared<NiceMock<gui::MockGUI>>();
+        auto &graphs = _engine.sceneModule().graphs();
+        auto &graphics = _engine.graphicsModule().services();
+        auto &resources = _engine.resourceModule().services();
+        _root = std::make_shared<gui::Label>(*_gui, graphs, graphics, resources);
+        ON_CALL(*_gui, rootControl()).WillByDefault(ReturnRef(*_root));
+        const char *tags[] = {"BTN_GAMEPLAY", "BTN_FEEDBACK", "BTN_AUTOPAUSE", "BTN_GRAPHICS", "BTN_SOUND", "BTN_BACK"};
+        for (int i = 0; i < 6; ++i) {
+            auto button = std::make_shared<gui::Button>(*_gui, graphs, graphics, resources);
+            gui::Control::Extent extent;
+            extent.top = 40 * i;
+            extent.width = 200;
+            extent.height = 30;
+            button->setExtent(extent);
+            _buttons.push_back(button);
+            ON_CALL(*_gui, findControl(std::string(tags[i]))).WillByDefault(Return(button));
+        }
+        _desc = std::make_shared<gui::ListBox>(*_gui, graphs, graphics, resources);
+        ON_CALL(*_gui, findControl(std::string("LB_DESC"))).WillByDefault(Return(_desc));
+        ON_CALL(_engine.guiModule().guis(), get("optionsmain", _)).WillByDefault(Return(_gui));
+
+        CoopLaunch defaults;
+        defaults.playerName = "Host";
+        defaults.askToJoin = 1; // the host answers each join, as with a display
+        defaults.port = port();
+        _game->setCoopDefaults(defaults);
+
+        _menu = std::make_unique<CoopMenu>(*_game, _engine.services(), CoopMenu::Place::InGame);
+        _menu->init();
+        _menu->open();
+    }
+
+    void TearDown() override {
+        _menu.reset();
+        _game->endCoopSession();
+        _game->shutdownCoopPreparation();
+    }
+
+    /** Each test hosts on its own port so a socket a test left closing cannot refuse the next. */
+    virtual uint16_t port() const { return 27971; }
+
+    /** The labels of the screen's visible buttons, top to bottom (Back excluded). */
+    std::vector<std::string> shown() const {
+        std::vector<std::string> labels;
+        for (size_t i = 0; i < 5; ++i) {
+            if (_buttons[i]->isVisible()) {
+                labels.push_back(_buttons[i]->text().text);
+            }
+        }
+        return labels;
+    }
+
+    /** Clicks the visible, enabled button with this label; false when the screen shows none. */
+    bool press(const std::string &label) {
+        for (size_t i = 0; i < 5; ++i) {
+            auto &button = _buttons[i];
+            if (button->isVisible() && !button->isDisabled() && button->text().text == label) {
+                button->handleClick(0, 0);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    static CoopPreparedFiles fixtureFiles() {
+        CoopPreparedFiles files;
+        files.build = "build-A";
+        files.k1 = {true, 1, 2, 3};
+        return files;
+    }
+
+    /** The preparation the button started finishes and the session opens, as Game::update polls it. */
+    bool finishPreparation() {
+        TestGameModule::prepareCoopFilesWith(*_game, fixtureFiles());
+        auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+        while (_game->coopPreparing() && std::chrono::steady_clock::now() < deadline) {
+            _game->pollCoopPreparation();
+            std::this_thread::yield();
+        }
+        _menu->update(0.0f);
+        return !_game->coopPreparing() && _game->coop();
+    }
+
+    bool host(const std::string &label) {
+        if (!press(label)) {
+            ADD_FAILURE() << "no " << label << " button on the screen";
+            return false;
+        }
+        EXPECT_TRUE(_game->coopPreparing()) << _menu->statusText();
+        if (!finishPreparation()) {
+            ADD_FAILURE() << "the session did not open: " << _game->coopPreparationError();
+            return false;
+        }
+        return true;
+    }
+
+    /** A guest over UDP on the loopback address that speaks raw messages. */
+    RawClient connectGuest() {
+        RawClient guest;
+        std::string error;
+        guest.transport = net::createClientTransport("127.0.0.1:" + std::to_string(port()), error);
+        EXPECT_TRUE(guest.transport) << error;
+        return guest;
+    }
+
+    /** The host and guests exchange until \p done or ten seconds pass. */
+    bool pump(std::vector<RawClient *> guests, const std::function<bool()> &done) {
+        auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+        while (std::chrono::steady_clock::now() < deadline) {
+            _game->coop()->pollNetwork();
+            for (auto *guest : guests) {
+                if (guest->transport) {
+                    guest->poll();
+                }
+            }
+            if (done()) {
+                return true;
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+        return false;
+    }
+
+    static net::Hello hello(const std::string &name) {
+        net::Hello message;
+        message.build = "build-A";
+        message.playerName = name;
+        message.k1 = {true, 1, 2, 3};
+        return message; // no mode: the join box follows the host's
+    }
+
+    /** One simulation tick on the host, as the game loop runs it. */
+    void tick() {
+        _game->coop()->pollNetwork();
+        TestGameModule::advanceTick(*_game);
+        _game->coop()->beforeTick();
+        _game->coop()->afterTick();
+    }
+
+    std::shared_ptr<NiceMock<gui::MockGUI>> _gui;
+    std::shared_ptr<gui::Label> _root;
+    std::vector<std::shared_ptr<gui::Button>> _buttons;
+    std::shared_ptr<gui::ListBox> _desc;
+    std::unique_ptr<CoopMenu> _menu;
+};
+
+class CoopMenuPairedTest : public CoopMenuHostingTest {
+protected:
+    uint16_t port() const override { return 27972; }
+};
+
+class CoopMenuThreePlayerTest : public CoopMenuHostingTest {
+protected:
+    uint16_t port() const override { return 27973; }
+};
+
+} // namespace
+
+TEST_F(CoopMenuHostingTest, a_loaded_campaign_offers_both_layouts_and_help) {
+    EXPECT_EQ((std::vector<std::string> {"Host Co-op", "Host Three-Player", "Connection help"}), shown());
+    EXPECT_EQ("Close", _buttons[5]->text().text);
+    EXPECT_NE(std::string::npos, _menu->statusText().find("Co-op: 2 players, 4 characters"));
+    EXPECT_NE(std::string::npos, _menu->statusText().find("Three-Player: 1 main character and 2 guests"));
+}
+
+TEST_F(CoopMenuHostingTest, host_co_op_prepares_a_paired_host_for_one_guest) {
+    ASSERT_TRUE(press("Host Co-op"));
+    const auto *launch = TestGameModule::pendingCoopLaunch(*_game);
+    ASSERT_NE(nullptr, launch);
+    EXPECT_EQ(CoopRole::Host, launch->role);
+    EXPECT_EQ("paired", launch->mode);
+    EXPECT_EQ(port(), launch->port);
+    ASSERT_TRUE(finishPreparation()) << _game->coopPreparationError();
+    auto *coop = _game->coop();
+    EXPECT_TRUE(coop->isHost());
+    EXPECT_TRUE(coop->pairedMode());
+    EXPECT_EQ(1, TestCoopSession::maxClients(*coop));
+}
+
+TEST_F(CoopMenuHostingTest, host_three_player_prepares_a_story_host_for_two_guests) {
+    ASSERT_TRUE(press("Host Three-Player"));
+    const auto *launch = TestGameModule::pendingCoopLaunch(*_game);
+    ASSERT_NE(nullptr, launch);
+    EXPECT_EQ(CoopRole::Host, launch->role);
+    EXPECT_EQ("story", launch->mode);
+    ASSERT_TRUE(finishPreparation()) << _game->coopPreparationError();
+    auto *coop = _game->coop();
+    EXPECT_TRUE(coop->isHost());
+    EXPECT_FALSE(coop->pairedMode());
+    EXPECT_FALSE(coop->freeMode());
+    EXPECT_EQ(2, TestCoopSession::maxClients(*coop));
+}
+
+TEST_F(CoopMenuHostingTest, hosting_is_not_offered_again_while_files_are_prepared_or_a_session_runs) {
+    ASSERT_TRUE(press("Host Co-op"));
+    ASSERT_TRUE(_game->coopPreparing());
+    _menu->update(0.0f);
+    EXPECT_EQ((std::vector<std::string> {"Cancel"}), shown()) << "file verification shows only Cancel";
+    EXPECT_FALSE(press("Host Three-Player"));
+    std::string error;
+    EXPECT_FALSE(_game->startCoopHost(error, "story")) << "a second start while preparing is refused";
+    EXPECT_NE(std::string::npos, error.find("already being prepared"));
+    EXPECT_EQ("paired", TestGameModule::pendingCoopLaunch(*_game)->mode) << "the first choice stands";
+
+    ASSERT_TRUE(finishPreparation()) << _game->coopPreparationError();
+    auto labels = shown();
+    EXPECT_EQ(labels.end(), std::find(labels.begin(), labels.end(), "Host Co-op"));
+    EXPECT_EQ(labels.end(), std::find(labels.begin(), labels.end(), "Host Three-Player"));
+    EXPECT_NE(labels.end(), std::find(labels.begin(), labels.end(), "Stop hosting"));
+    auto *running = _game->coop();
+    error.clear();
+    EXPECT_FALSE(_game->startCoopHost(error, "story"));
+    EXPECT_EQ("a co-op session is already running", error);
+    EXPECT_EQ(running, _game->coop());
+    EXPECT_TRUE(running->pairedMode());
+
+    // Stop hosting: the host keeps playing alone and may host again.
+    ASSERT_TRUE(press("Stop hosting"));
+    _menu->update(0.0f);
+    EXPECT_EQ(nullptr, _game->coop());
+    EXPECT_EQ((std::vector<std::string> {"Host Co-op", "Host Three-Player", "Connection help"}), shown());
+}
+
+TEST_F(CoopMenuHostingTest, a_refused_start_stays_idle_and_says_why) {
+    ON_CALL(_engine.resourceModule().director(), coopResourceRootError())
+        .WillByDefault(Return("live package 1 is outside co-op fingerprint coverage"));
+    ASSERT_TRUE(press("Host Three-Player"));
+    EXPECT_FALSE(_game->coopPreparing());
+    EXPECT_EQ(nullptr, _game->coop());
+    EXPECT_NE(std::string::npos, _menu->statusText().find("Cannot start co-op: live package 1")) << _menu->statusText();
+    EXPECT_EQ((std::vector<std::string> {"Host Co-op", "Host Three-Player", "Connection help"}), shown());
+}
+
+TEST_F(CoopMenuPairedTest, a_second_guest_is_refused_with_the_reason) {
+    if (!net::socketTransportAvailable()) {
+        GTEST_SKIP() << "built without GameNetworkingSockets";
+    }
+    ASSERT_TRUE(host("Host Co-op"));
+    auto first = connectGuest();
+    ASSERT_TRUE(pump({&first}, [&]() { return first.connection != 0; })) << "the first guest never connected";
+    first.send(hello("Alice"));
+    ASSERT_TRUE(pump({&first}, [&]() { return !first.take<net::Welcome>(net::MessageType::Welcome).empty(); }));
+
+    // The second guest is a real client session, so the reason is the one its
+    // Co-op screen shows.
+    Game second(GameID::KotOR, {}, _engine.options(), _engine.services(), _console);
+    second.initLocalServices();
+    CoopConfig config;
+    config.role = CoopRole::Client;
+    config.build = "build-A";
+    config.playerName = "Bob";
+    config.k1 = {true, 1, 2, 3};
+    std::string error;
+    auto transport = net::createClientTransport("127.0.0.1:" + std::to_string(port()), error);
+    ASSERT_TRUE(transport) << error;
+    auto bob = std::make_shared<CoopSession>(second, config, std::move(transport));
+    ASSERT_TRUE(pump({&first}, [&]() {
+        bob->pollNetwork();
+        return bob->joinProgress() == CoopSession::JoinProgress::Failed;
+    })) << "the second guest was not refused";
+    EXPECT_EQ("The host's game is full.", bob->failureMessage());
+    auto players = _game->coop()->players();
+    ASSERT_EQ(1u, players.size());
+    EXPECT_EQ("Alice", players[0].name);
+    bob.reset();
+}
+
+TEST_F(CoopMenuThreePlayerTest, a_guest_joins_and_gets_a_companion_once_the_host_accepts) {
+    if (!net::socketTransportAvailable()) {
+        GTEST_SKIP() << "built without GameNetworkingSockets";
+    }
+    traskJoins();
+    ASSERT_TRUE(host("Host Three-Player"));
+    auto *coop = _game->coop();
+
+    auto alice = connectGuest();
+    auto bob = connectGuest();
+    ASSERT_TRUE(pump({&alice, &bob}, [&]() { return alice.connection != 0 && bob.connection != 0; }))
+        << "Three-Player takes two guests";
+    alice.send(hello("Alice"));
+    bob.send(hello("Bob"));
+    ASSERT_TRUE(pump({&alice, &bob}, [&]() {
+        return !alice.take<net::Welcome>(net::MessageType::Welcome).empty() &&
+               !bob.take<net::Welcome>(net::MessageType::Welcome).empty();
+    })) << "both guests are welcomed";
+    alice.send(net::SlotRequest {});
+    ASSERT_TRUE(pump({&alice, &bob}, [&]() {
+        auto players = coop->players();
+        return std::any_of(players.begin(), players.end(), [](const auto &player) {
+            return player.name == "Alice" && player.waiting;
+        });
+    })) << "Alice waits for the host's answer";
+    tick();
+    EXPECT_FALSE(coop->isPlayerControlled(_trask->id())) << "no companion before the host accepts";
+
+    _menu->update(0.0f);
+    EXPECT_NE(std::string::npos, _menu->statusText().find("Alice - waiting for your answer")) << _menu->statusText();
+    uint32_t aliceId = 0;
+    for (const auto &player : coop->players()) {
+        if (player.name == "Alice") {
+            aliceId = player.clientId;
+        }
+    }
+    ASSERT_TRUE(coop->answerJoin(aliceId, true));
+    tick();
+    EXPECT_TRUE(coop->isPlayerControlled(_trask->id()));
+    ASSERT_TRUE(pump({&alice, &bob}, [&]() {
+        auto slots = alice.take<net::SlotAssign>(net::MessageType::SlotAssign);
+        return !slots.empty() && slots.back().status == net::SlotStatus::Assigned;
+    })) << "Alice is told she controls the companion";
+    auto slots = alice.take<net::SlotAssign>(net::MessageType::SlotAssign);
+    EXPECT_EQ(_trask->id(), slots.back().creatureId);
+    EXPECT_EQ("end_trask", slots.back().tag);
+    _menu->update(0.0f);
+    EXPECT_NE(std::string::npos, _menu->statusText().find("Alice - end_trask")) << _menu->statusText();
 }

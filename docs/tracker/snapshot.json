@@ -1,12 +1,12 @@
 {
   "schemaVersion": 1,
   "repository": "Stonefletcher-Productions-LLC/KotOR-BotF",
-  "generatedAt": "2026-12-04T03:39:46.481Z",
+  "generatedAt": "2026-12-04T17:31:00.697Z",
   "source": "GitHub Actions snapshot",
   "baselineAccepted": false,
   "acceptedRevision": null,
   "acceptedManifest": null,
-  "evidenceUpdatedAt": "2026-12-04T03:15:55.404Z",
+  "evidenceUpdatedAt": "2026-12-04T06:44:31.435Z",
   "summary": "Paired co-op passed a scoped Taris hideout playtest on two Windows PCs. The native equipment fix also passed a connected save/reload and re-equip on Windows loopback. The v0.2.0 Windows playtest installer is public with four-character co-op. Full campaign and mod validation, cross-household internet play, and final release acceptance remain open.",
   "gates": [
     {
@@ -66,7 +66,7 @@
         41,
         67
       ],
-      "detail": "Two Windows PCs cleared the courtyard and completed the earned Hawk scene. On SF-NODE-01, two local peers completed the Leviathan rescue before a party defeat near the bridge. A dark-side Star Forge replay passed the Malak encounter from the retained Command Center save after the fleet briefing ended. Separate checkpoints reached both epilogues. Full campaign acceptance remains open."
+      "detail": "Two Windows PCs cleared the courtyard and completed the earned Hawk scene. Two local peers completed the Leviathan rescue before a party defeat near the bridge. The v0.2.0 Release runtime passed the normal Malak-door approach and reached credits from a separate late-duel save. The uninterrupted Star Forge route and full campaign acceptance remain open."
     },
     {
       "id": "network",
@@ -102,6 +102,12 @@
     }
   ],
   "receipts": [
+    {
+      "title": "Windows v0.2.0 Star Forge encounter and ending checkpoints",
+      "issue": 67,
+      "state": "verified",
+      "detail": "Two loopback peers on the exact Windows Release engine at 56312648 started Malak's dialogue after the fleet sequence. A separate late-duel save started credits on both peers. In a separate host-only timing run, ordinary keyboard movement at the meditation boundary left the Malak trigger clear. The full uninterrupted route remains open."
+    },
     {
       "title": "Public Windows v0.2.0 installer includes four-character co-op",
       "issue": 71,
@@ -657,10 +663,10 @@
         "area:compatibility",
         "type:validation"
       ],
-      "updatedAt": "2026-12-03T01:14:46Z",
+      "updatedAt": "2026-12-04T17:30:44Z",
       "closedAt": null,
       "checklist": {
-        "done": 0,
+        "done": 2,
         "total": 6
       }
     },
@@ -673,7 +679,7 @@
         "area:compatibility",
         "type:validation"
       ],
-      "updatedAt": "2026-12-03T01:14:48Z",
+      "updatedAt": "2026-12-04T17:30:13Z",
       "closedAt": null,
       "checklist": {
         "done": 0,
@@ -1015,11 +1021,11 @@
     {
       "number": 46,
       "title": "Offer temporary UPnP port mapping for self-hosted internet invites",
-      "state": "open",
+      "state": "closed",
       "url": "https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/46",
       "labels": [],
-      "updatedAt": "2026-12-03T21:37:30Z",
-      "closedAt": null,
+      "updatedAt": "2026-12-04T17:07:05Z",
+      "closedAt": "2026-12-04T17:07:05Z",
       "checklist": null
     },
     {
@@ -1031,7 +1037,7 @@
         "area:network",
         "status:in-progress"
       ],
-      "updatedAt": "2026-12-03T21:37:31Z",
+      "updatedAt": "2026-12-04T17:08:19Z",
       "closedAt": null,
       "checklist": null
     },
@@ -1100,16 +1106,16 @@
     {
       "number": 67,
       "title": "Dark-side Star Forge route stalls after the fleet scene",
-      "state": "open",
+      "state": "closed",
       "url": "https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/67",
       "labels": [
         "bug",
         "status:validation-needed"
       ],
-      "updatedAt": "2026-12-04T03:27:12Z",
-      "closedAt": null,
+      "updatedAt": "2026-12-04T15:29:47Z",
+      "closedAt": "2026-12-04T15:22:48Z",
       "checklist": {
-        "done": 0,
+        "done": 2,
         "total": 3
       }
     },
@@ -1141,21 +1147,34 @@
     {
       "number": 78,
       "title": "Verify native guest equipment changes in paired co-op",
-      "state": "open",
+      "state": "closed",
       "url": "https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/78",
       "labels": [],
-      "updatedAt": "2026-12-04T02:41:47Z",
-      "closedAt": null,
+      "updatedAt": "2026-12-04T17:06:56Z",
+      "closedAt": "2026-12-04T17:06:55Z",
       "checklist": null
     },
     {
       "number": 86,
       "title": "Restore the merge-kept-off tests that need fixture services",
-      "state": "open",
+      "state": "closed",
       "url": "https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/86",
       "labels": [],
-      "updatedAt": "2026-12-04T03:23:00Z",
-      "closedAt": null,
+      "updatedAt": "2026-12-04T06:40:22Z",
+      "closedAt": "2026-12-04T06:40:22Z",
+      "checklist": {
+        "done": 7,
+        "total": 9
+      }
+    },
+    {
+      "number": 107,
+      "title": "Choose the co-op layout when hosting a loaded campaign",
+      "state": "closed",
+      "url": "https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/107",
+      "labels": [],
+      "updatedAt": "2026-12-04T15:46:26Z",
+      "closedAt": "2026-12-04T15:46:26Z",
       "checklist": null
     }
   ],

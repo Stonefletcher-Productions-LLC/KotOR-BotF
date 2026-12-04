@@ -27,6 +27,70 @@ Command-line hosts can select `--coop-mode story` or `--coop-mode paired`.
 Guests joining from the menu or using `--join` follow the host's mode by
 default.
 
+The player layout is fixed when hosting starts: Host Co-op seats one guest and
+Host Three-Player seats two. A save does not change the layout, so either
+mode can load a save made in the other. Saves keep each pair's companion
+choice. Host Three-Player keeps the Host Co-op choice unused and saves it
+again. When the host asks to approve joins, which is the default with a
+display, a guest gets no companion until the host accepts them. This includes
+a second guest joining a Host Co-op save loaded as Three-Player. A guest who
+drops keeps their pair for a rejoin. Orders the host had not yet carried out
+are discarded and are not replayed.
+
+## Four-character progression and balance
+
+Paired mode keeps the campaign's XP awards: adding a fourth character does not
+divide rewards or multiply the party XP pool. The guest receives each positive
+credited host award once, including XP modifiers and rewards earned while their
+character steps out for a scene. XP granted directly to the guest is preserved
+when the next shared award arrives. On joining, a guest behind the protagonist
+catches up to the protagonist's earned XP, including unspent levels and progress
+toward the next level. The guest
+still chooses their own level-ups. An imported character already ahead keeps
+their progress; this first pass does not normalize imported equipment or builds.
+
+New paired characters start with clothes, two basic medpacs, and a basic pistol
+if they have blaster proficiency, otherwise a longsword if they have melee
+proficiency. The kit is created once; loading, rejoining and returning from a
+scene do not refill it. Installed mod rules determine proficiencies, and the kit
+does not grant feats, credits or equipment scaled to the host's level. Imported
+characters retain their own equipment. The paired guest uses the same difficulty
+adjustment and natural vitality/Force recovery rules as the story party; natural
+recovery does not revive a dead guest.
+The host does not trust the guest's copy of a new character: a level 1
+character the campaign has not seen before keeps only this creation kit and at
+most the protagonist's XP. Every guest item's stack is bounded by its base item's
+maximum when the character spawns.
+Co-op level-ups use the normal character level-up routine for vitality restoration,
+Force gains and level history, while retaining host validation of the choices.
+
+Enemy scaling in paired mode accounts for the guest as an extra actor alongside
+the existing story party. At the default `coop-enemy-scaling=1`, a full party
+(protagonist, two companions and guest) gives enemies about 33% extra HP and 5%
+extra damage. With fewer companions, extra HP is capped at 50% to keep the
+opening manageable. Without the guest present in the area, scaling is off.
+Knockouts and switching controlled characters do not reduce the party count.
+Setting `coop-enemy-scaling=0` disables these bonuses; the normal game difficulty
+setting still applies. Story Mode retains its existing scaling curve.
+
+Scaling changes preserve a wounded enemy's remaining HP percentage, rounded to
+whole HP with at least 1 HP for a living enemy. Scaling does not change challenge
+ratings or XP rewards. This avoids accelerating campaign levels merely because
+enemies have more health. An enemy that becomes neutral or joins the party loses
+its co-op bonuses while retaining its remaining health percentage.
+
+These are provisional tuning values, not a completed gameplay acceptance pass.
+Before calling the mode balanced, compare the same saves, equipment, difficulty
+and installed mods with scaling off and on: the opening with no companion,
+Taris with one companion, a full four-character group on Dantooine, and a later
+boss/Force-heavy encounter. Record combat duration, rounds spent unable to act,
+knockouts, consumables, XP deltas and whether both players had useful choices.
+Include melee/ranged and support-heavy pairs, ordinary dialogue, a scripted solo
+sequence, save/reload and reconnect. Avoid raising enemy defenses or saves just
+to compensate for extra actions: repeated misses and ineffective powers need
+separate evidence before tuning. Modded NPC XP percentages, TSL mentor bonuses
+and overleveled imported characters also need dedicated campaign checks.
+
 ## Joining by IP:port
 
 Co-op uses [GameNetworkingSockets](https://github.com/ValveSoftware/GameNetworkingSockets)
@@ -45,6 +109,14 @@ The shipping Windows transport exchanged bidirectional payloads between separate
 processes using a join code, then with TURN forced on a private network interface.
 Relay counters confirmed traffic in both directions. Independent residential
 internet connections, gameplay under WAN conditions and a publicly operated
-default service remain open. [Internet play milestone](https://github.com/stonefletcher/KotOR-BotF/issues/38)
+default service remain open. [Internet play milestone](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/38)
 
 See the [upstream co-op guide](../doc/coop.md) for network setup and controls (note: upstream documents Free Mode and `--dedicated`, which are retired in Bonds of the Force; see [dedicated_host.md](dedicated_host.md)).
+
+---
+
+<p align="center">
+<a href="https://stonefletcher.com"><img src="assets/brand/stonefletcher-mark.svg" width="32" alt="Stonefletcher Productions"></a><br>
+<sub><b>KotOR: Bonds of the Force</b> is made by <a href="https://stonefletcher.com">Stonefletcher Productions</a><br>
+<a href="../README.md">Project home</a> · <a href="https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/releases">Downloads</a> · <a href="https://stonefletcher.com">stonefletcher.com</a></sub>
+</p>

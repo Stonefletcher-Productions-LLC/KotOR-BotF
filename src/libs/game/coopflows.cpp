@@ -1050,20 +1050,43 @@ void CoopSession::hostUpdateScaling() {
             }
         }
     }
-    if (players != _scalePlayers) {
+    auto scale = coopEnemyScale(players, _config.enemyScaling);
+    if (pairedMode()) {
+        int storyMembers = 0;
+        for (const auto &member : _game.party().members()) {
+            if (member.creature && member.creature->isRuntimeLive() && member.creature->sharesSpatialArea(*player)) {
+                ++storyMembers;
+            }
+        }
+        const bool guestPresent = std::any_of(_clients.begin(), _clients.end(), [&](const auto &entry) {
+            const auto &client = entry.second;
+            auto guest = client.guestId ? _game.getObjectById<Creature>(client.guestId) : nullptr;
+            return client.welcomed && guest && guest->isRuntimeLive() && guest->sharesSpatialArea(*player);
+        });
+        // Count downed actors too: a knockout must not reduce encounter difficulty.
+        scale = coopPairedEnemyScale(storyMembers, guestPresent, _config.enemyScaling);
+    }
+    if (players != _scalePlayers || scale.hp != _scale.hp || scale.damage != _scale.damage) {
         _scalePlayers = players;
-        _scale = coopEnemyScale(players, _config.enemyScaling);
+        _scale = scale;
         info("Co-op: " + std::to_string(players) + " active players: enemies at x" + std::to_string(_scale.hp) + " hit points, x" +
              std::to_string(_scale.damage) + " damage");
     }
     auto &reputes = _game.services().game.reputes;
     for (auto &object : module->area()->getObjectsByType(ObjectType::Creature)) {
         auto creature = std::static_pointer_cast<Creature>(object);
-        if (creature->isDead() || !creature->isRuntimeLive() || _game.party().isMember(*creature) || isStandIn(creature->id())) {
+        if (creature->isDead() || !creature->isRuntimeLive()) {
             continue;
         }
         auto it = _scaled.find(creature->id());
+        const bool partyActor = _game.party().isMember(*creature) || isStandIn(creature->id());
+        if (partyActor && (!pairedMode() || it == _scaled.end())) {
+            continue;
+        }
         float want = _scale.hp;
+        if (pairedMode() && (partyActor || !reputes.getIsEnemy(*creature, *player))) {
+            want = 1.0f;
+        }
         if (it == _scaled.end()) {
             if (want == 1.0f || !reputes.getIsEnemy(*creature, *player)) {
                 continue;
@@ -1072,6 +1095,9 @@ void CoopSession::hostUpdateScaling() {
         }
         auto &scaled = it->second;
         if (scaled.factor == want) {
+            if (pairedMode() && want == 1.0f) {
+                _scaled.erase(it);
+            }
             continue;
         }
         // A new base pool: the maximum moves by the difference and the current
@@ -1080,11 +1106,21 @@ void CoopSession::hostUpdateScaling() {
         int oldBase = creature->hitPoints();
         int newBase = std::max(1, static_cast<int>(std::lround(scaled.base * want)));
         int current = creature->currentHitPoints();
+        int maximum = creature->maxHitPoints();
         if (current + (newBase - oldBase) < 1) {
             creature->setCurrentHitPoints(1 - (newBase - oldBase));
         }
         creature->setMaxHitPoints(newBase);
+        if (pairedMode() && maximum > 0) {
+            // Party changes and scene suspension must preserve the fraction
+            // remaining, as saving does, rather than refill a wounded enemy.
+            int restored = static_cast<int>(std::lround(static_cast<double>(current) * creature->maxHitPoints() / maximum));
+            creature->setCurrentHitPoints(std::max(1, restored));
+        }
         scaled.factor = want;
+        if (pairedMode() && want == 1.0f) {
+            _scaled.erase(it);
+        }
     }
 }
 
@@ -1095,6 +1131,14 @@ int CoopSession::scaleEnemyDamage(const Object *attacker, const Object &target, 
     }
     if (!_scaled.count(attacker->id())) {
         return amount;
+    }
+    if (pairedMode()) {
+        const auto *source = dynamic_cast<const Creature *>(attacker);
+        const auto *victim = dynamic_cast<const Creature *>(&target);
+        if (!source || !victim || _game.party().isMember(*source) || isStandIn(source->id()) ||
+            !_game.services().game.reputes.getIsEnemy(*source, *victim)) {
+            return amount;
+        }
     }
     return std::max(1, static_cast<int>(std::lround(amount * _scale.damage)));
 }

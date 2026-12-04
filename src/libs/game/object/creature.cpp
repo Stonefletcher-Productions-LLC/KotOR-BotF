@@ -3568,7 +3568,7 @@ Creature::MovementClip Creature::movementClip(const ModelSceneNode &model) const
                                       : (runClip ? _runDistance : _walkDistance);
     const float pace = _path && !driven ? _clipPace : 1.0f;
     if (clip.anim && speed > 0.0f && loopDistance > 0.0f && clip.anim->length() > 0.0f && pace > 0.0f) {
-        clip.speed = pace * speed * clip.anim->length() / loopDistance;
+        clip.speed = pace * gaitPlaybackRate(speed, clip.anim->length(), loopDistance);
     }
     return clip;
 }
@@ -4269,7 +4269,10 @@ void Creature::runEndDialogScript() {
 }
 
 void Creature::updateRegeneration(float dt) {
-    if (!isPartyMember() || isDead() || isTemporarilyDead() || currentHitPoints() <= 0) {
+    const auto *coop = _game.coop();
+    const bool pairedGuest = coop && coop->isHost() && coop->pairedMode() &&
+                             coop->pairedGuestMain().get() == this;
+    if ((!isPartyMember() && !pairedGuest) || isDead() || isTemporarilyDead() || currentHitPoints() <= 0) {
         return;
     }
     if (_game.isTSL()) {
@@ -10173,11 +10176,13 @@ glm::vec3 Creature::computeSteeringForce(const Uniwalk &uni, const glm::vec3 &ne
         // again. Otherwise desiredForce kicks in again next frame.
         if (_stuckTimer.elapsed()) {
             _stuckTimer.reset(1.0f);
+            // The movement stream, not the gameplay one: how often a walker
+            // gets stuck must not shift later combat or loot rolls.
             _stuckForce =
                 glm::normalize(glm::vec3 {
-                    randomFloat(-1.0f, 1.0f),
-                    randomFloat(-1.0f, 1.0f),
-                    randomFloat(-1.0f, 1.0f),
+                    movementRandomFloat(-1.0f, 1.0f),
+                    movementRandomFloat(-1.0f, 1.0f),
+                    movementRandomFloat(-1.0f, 1.0f),
                 });
         } else {
             _stuckTimer.update(dt);
@@ -14073,8 +14078,11 @@ void Creature::updateForcedMove(float dt) {
     }
     const bool pushed = _forcedMove->pushed;
     // Carried, the creature keeps facing where it was turned.
+    // A forced move carries the creature even while its state roots it: the
+    // Force-pushed state it is put in takes away ordinary movement, not the
+    // throw that put it there.
     bool moved = area->moveCreatureByDistance(
-        _game.getObjectById<Creature>(id()), delta / distance, step, Area::MoveFacing::Keep);
+        _game.getObjectById<Creature>(id()), delta / distance, step, Area::MoveFacing::Keep, true);
     if (!moved || step == distance) {
         endForcedMove();
     } else if (pushed) {

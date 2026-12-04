@@ -1188,20 +1188,24 @@ std::shared_ptr<Spell> stubHealingSpell(TestEngine &engine, SpellType type) {
 // its own items, so with Carth leading the party's medpacs were out of reach
 // (the tar_m05aa raid wipe), and an item use from the shared inventory was
 // dropped at the conjure step unless co-op or Smarter companions was on.
-// MERGE-NOTE(testaudit): still off. Upstream consumes the medpac by posting a DestroyObject event on the module event
-// queue (CastSpellAction::release -> postObjectDestruction); this test game has no module, so the item is never
-// removed. Needs a module fixture that drains the queue; behaviour not judged.
-#if 0
 TEST(Action, a_companion_uses_a_medpac_from_the_shared_party_inventory) {
     TestEngine &engine = testEngine();
     ON_CALL(engine.resourceModule().twoDas(), get("baseitems"))
         .WillByDefault(Return(deflectionBaseItemsTable()));
     StubConsole console;
     Game game(resource::GameID::KotOR, "", engine.options(), engine.services(), console);
+    game.initLocalServices();
+    auto area = game.newArea();
+    TestGameModule::setActiveModuleArea(game, area);
     auto spell = stubHealingSpell(engine, SpellType::LightSaberThrow);
 
     auto player = game.newCreature();
     auto carth = game.newCreature();
+    // A zero-HP party member counts as knocked out and cannot be the cast target.
+    player->setCurrentHitPoints(10);
+    carth->setCurrentHitPoints(5);
+    area->add(player);
+    area->add(carth);
     game.party().addMember(kNpcPlayer, player);
     game.party().setPlayer(player);
     game.party().addAvailableMember(2, carth);
@@ -1221,10 +1225,12 @@ TEST(Action, a_companion_uses_a_medpac_from_the_shared_party_inventory) {
         action->execute(action, *carth, 1.0f);
         game.combat().update(2.0f);
     }
+    ASSERT_EQ(0, medpac->stackSize());
+    // Item consumption retires the medpac through the module's event queue.
+    game.module()->dispatchDueSavedEvents();
     EXPECT_TRUE(player->items().empty());
     EXPECT_TRUE(player->itemAttributes().healingSpells().empty());
 }
-#endif
 
 // Owner decision 2026-11-18: an energy shield worn on an arm is offered by the
 // defensive slot and used in place; a shield in the pack still is.
@@ -1255,9 +1261,7 @@ TEST(Action, a_shield_worn_on_an_arm_is_offered_for_use_and_stays_worn) {
     EXPECT_EQ(1u, game.party().wornItemSpells(*player, ItemAttributes::Kind::Defensive).size());
     EXPECT_TRUE(game.party().wornItemSpells(*player, ItemAttributes::Kind::Healing).empty());
 
-    // Using the worn one starts its cast; it stays on the arm. (The charge
-    // is spent when the module's event queue runs the release, which this
-    // test game has no module for; see the disabled medpac test above.)
+    // Starting a cast with the worn shield leaves it on the arm.
     auto action = game.newAction<CastSpellAtObjectAction>(spell, player, std::optional<std::shared_ptr<Item>>(worn));
     for (int i = 0; i < 10 && !action->isCompleted(); ++i) {
         action->execute(action, *player, 1.0f);

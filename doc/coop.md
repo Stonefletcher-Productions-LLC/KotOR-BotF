@@ -40,11 +40,11 @@ Keep the host running throughout the session. If a guest cannot connect, check t
 
 A direct invite contains the host's IP address and UDP port. It prefers an internet-routable address when the host has one. A local address works on the same network. If your friend cannot reach the direct address, connect both computers in Tailscale and use **Tailscale invite** on the host. The guest pastes it in the same join box. This does not require router changes. Share invites only with the people you want to play with.
 
-To try automatic router setup, start or load the campaign and open **Options ? Co-op ? Invite players ? Internet invite**. The game asks a compatible UPnP IGD v2 router for a temporary UDP mapping and combines it with the host?s public IPv6 address when both are available. The guest starts with IPv6 and tries IPv4 if needed. Either address can also work on its own. BoTF renews the lease while the host plays and removes its mapping when hosting stops. If neither route connects, use the Tailscale invite. Windows may still ask you to allow the game through its local firewall.
+To try automatic router setup, start or load the campaign and open **Options ? Co-op ? Invite players ? Internet invite**. The game asks the router for a temporary UDP mapping, trying UPnP IGD v2, then PCP, then NAT-PMP, and the status line names the method that worked and combines it with the host?s public IPv6 address when both are available. The guest starts with IPv6 and tries IPv4 if needed. Either address can also work on its own. BoTF renews the lease while the host plays and removes its mapping when hosting stops. If neither route connects, use the Tailscale invite. Windows may still ask you to allow the game through its local firewall.
 
 Open **Connection help** in the Co-op menu for the in-game steps on inviting, router setup, Tailscale and connection errors.
 
-Join codes work only when a join-code service is configured with `coop-server`; the package does not supply a public service by default. Direct internet play additionally needs a reachable UDP port. See [the join-code service](../tools/coopserver/README.md) and [internet play validation](https://github.com/stonefletcher/KotOR-BotF/issues/38).
+Join codes work only when a join-code service is configured with `coop-server`; the package does not supply a public service by default. Direct internet play additionally needs a reachable UDP port. See [the join-code service](../tools/coopserver/README.md) and [internet play validation](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/38).
 
 ## Options
 
@@ -83,3 +83,11 @@ The physical LAN checkpoint test has covered the Dantooine Enclave-to-Hawk route
 `--dedicated` and `--coop-mode free` are rejected. The optional signaling/relay service does not run the campaign or replace the player host. [Dedicated-host retirement](../docs/dedicated_host.md)
 
 Custom external gameplay resource roots are not yet supported by the co-op content check. Put supported mods into the standard installation resource roots. Windows physical LAN tests do not establish Linux/macOS gameplay or cross-internet campaign readiness; consult the current CI and campaign tracking records before relying on those configurations.
+
+---
+
+<p align="center">
+<a href="https://stonefletcher.com"><img src="../docs/assets/brand/stonefletcher-mark.svg" width="32" alt="Stonefletcher Productions"></a><br>
+<sub><b>KotOR: Bonds of the Force</b> is made by <a href="https://stonefletcher.com">Stonefletcher Productions</a><br>
+<a href="../README.md">Project home</a> · <a href="https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/releases">Downloads</a> · <a href="https://stonefletcher.com">stonefletcher.com</a></sub>
+</p>

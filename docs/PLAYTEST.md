@@ -10,14 +10,14 @@ Guests watch until the party has an eligible companion for them to control.
 - Each player needs an installed copy of KotOR 1, the same mods and options,
   and the same Bonds of the Force build. Follow the
   [KotOR 1 mod guide](https://kotor.neocities.org/modding/mod_builds/).
-- Download the [Windows playtest installer](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/releases/tag/installer-v0.1.0).
+- Download the [Windows playtest installer](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/releases).
   Extract the ZIP, run **Bonds of the Force Installer.exe**, and choose
   **Set up and launch**. The installer uses a clean English Steam copy and
   prepares a separate modded game copy. If it prompts for a manual download,
   get the named file from its original source, then resume setup. Use
   **Advanced** to verify or repair an existing setup.
-- Use the same playtest build on every PC. Installer v0.1.0 bundles engine
-  revision `3c01c1889`. To test newer changes, see [Building](BUILDING.md).
+- Use the same playtest build on every PC. Each release note names the
+  engine revision its installer bundles. To test newer changes, see [Building](BUILDING.md).
 - Copy the save you plan to test and keep a separate campaign slot. The first
   file verification can take several minutes on a large mod install. The Co-op
   screen names the current phase (engine, K1 or K2). During the K1 and K2 scans
@@ -29,7 +29,7 @@ Guests watch until the party has an eligible companion for them to control.
 
 1. The host opens **Co-op → Host campaign**, lets file verification finish,
    then starts a new campaign or loads a copied save.
-2. The host chooses **Invite players ? Copy direct invite**. Guests paste the
+2. The host chooses **Invite players → Copy direct invite**. Guests paste the
    invite into **Join by invite**. A reachable address and UDP port also work
    in that field. The default port is 27015.
 3. The host approves each guest. In the opening, guests can spectate until
@@ -60,3 +60,11 @@ Record the build, connection type, story location, active party, and the steps
 that led to the problem. Include the exact error and whether file verification
 finished. Remove personal details, addresses, and invite codes from screenshots
 and logs. [Report a playtest bug](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/new?template=playtest-bug.yml)
+
+---
+
+<p align="center">
+<a href="https://stonefletcher.com"><img src="assets/brand/stonefletcher-mark.svg" width="32" alt="Stonefletcher Productions"></a><br>
+<sub><b>KotOR: Bonds of the Force</b> is made by <a href="https://stonefletcher.com">Stonefletcher Productions</a><br>
+<a href="../README.md">Project home</a> · <a href="https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/releases">Downloads</a> · <a href="https://stonefletcher.com">stonefletcher.com</a></sub>
+</p>

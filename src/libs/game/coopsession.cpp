@@ -578,6 +578,13 @@ void CoopSession::hostDropClient(ConnectionId connection, const std::string &rea
     } else if (queued) {
         info("Co-op: join request of client " + std::to_string(client.clientId) + " dropped: the player left");
     }
+    if (client.welcomed && client.steerApplied) {
+        // The player's held movement key goes with them: the AI gets the creature standing.
+        if (auto steered = _game.getObjectById<Creature>(hostControlledId(client)); steered && steered->isRuntimeLive()) {
+            steered->setMovementType(Creature::MovementType::None);
+        }
+        client.steerApplied = false;
+    }
     if (client.welcomed && client.slot.status == SlotStatus::Assigned) {
         // Design item 10: the AI takes the companion over (it is no longer
         // player-controlled, so its heartbeat and combat scripts run again),
@@ -1277,8 +1284,16 @@ void CoopSession::hostUpdateSlots() {
             if (client.playingCompanion &&
                 (previous != client.slot.creatureId ||
                  (client.guestId && hostControlledId(client) != client.slot.creatureId))) {
+                // The companion left the guest's hands (the story removed it): a
+                // held movement key must not keep it running under the AI.
+                if (client.steerApplied && previous) {
+                    if (auto old = _game.getObjectById<Creature>(previous); old && old->isRuntimeLive()) {
+                        old->setMovementType(Creature::MovementType::None);
+                    }
+                }
                 client.playingCompanion = false;
                 client.steer.moving = false;
+                client.steerApplied = false;
                 hostSendContainer(client, false);
             }
             hostSendSlot(client, false);
@@ -1649,7 +1664,9 @@ std::string CoopSession::failureMessage() const {
     if (starts("service:bad_code")) {
         return "No game has that code. Check the code and try again.";
     }
-    if (starts("service:host_full")) {
+    // A direct host's transport closes a connection past its guest limit
+    // itself, before the session could send SessionFull.
+    if (starts("service:host_full") || reason == "session full") {
         return "The host's game is full.";
     }
     if (starts("service:host_left")) {
@@ -1992,7 +2009,8 @@ std::vector<CoopSession::MapMarker> CoopSession::mapMarkers() const {
 WorldState CoopSession::hostCaptureWorld() const {
     WorldState world;
     if (_game._credits) {
-        world.credits = {_game._creditsSequence, _game._credits->transparentBackground(), _game._credits->musicResRef()};
+        world.credits = {_game._creditsSequence, _game._credits->transparentBackground(),
+                         _game._credits->musicResRef().substr(0, kMaxStringBytes)};
     }
     world.screen = static_cast<uint8_t>(_game._screen);
     // std::clamp keeps a NaN, which the reader rejects: no fade then.

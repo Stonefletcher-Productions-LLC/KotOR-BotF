@@ -991,8 +991,8 @@ int Party::awardXP(int amount, XPSource source) {
             amount = module->scaleEngineXP(amount);
         }
     }
-    if (auto *coop = _game.coop(); coop && amount > 0) {
-        // Co-op Free Mode: every award the host gets goes to each guest too.
+    if (auto *coop = _game.coop(); coop && !coop->pairedMode() && amount > 0) {
+        // Legacy guest mode mirrors the unmodified pool award.
         coop->onPartyXP(amount);
     }
     // Only positive awards are distributed.
@@ -1013,7 +1013,14 @@ int Party::awardXP(int amount, XPSource source) {
         }
     }
     if (_player) {
+        const int before = _player->xp();
         receiveExperience(*_player, paid);
+        if (auto *coop = _game.coop(); coop && coop->pairedMode()) {
+            // Paired players share the credited award, including Mentor,
+            // npc.2da percentages and any host multiclass penalty. Do not
+            // apply these modifiers a second time to the guest's profile.
+            coop->onPartyXP(_player->xp() - before);
+        }
     }
     // Every award but kill experience is announced with the amount paid.
     if (source != XPSource::Combat) {

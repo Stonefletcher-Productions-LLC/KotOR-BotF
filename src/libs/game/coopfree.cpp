@@ -201,10 +201,75 @@ GuestCharacter coopGuestFromCharacter(Game &game, const Character &character) {
     guest.baseFp = static_cast<int16_t>(std::clamp(character.attributes.getAggregateForceDie(), 0, 32767));
     guest.goodEvil = 50;
     guest.items.push_back({"g_a_clothes01", 1, static_cast<uint8_t>(InventorySlots::body)});
+    if (game.coop() && game.coop()->pairedMode()) {
+        // A paired guest skips the campaign's opening equipment container.
+        // Supply only a basic, usable weapon and two medpacs at creation;
+        // joining, respawning and loading never replenish this kit. Respect
+        // modded proficiency grants instead of adding feats or levelled gear.
+        const auto &attributes = character.attributes;
+        const char *weapon = attributes.hasFeat(FeatType::WeaponProficiencyBlaster) ? "g_w_blstrpstl001"
+                             : attributes.hasFeat(FeatType::WeaponProficiencyMeleeWeapons) ? "g_w_lngswrd01"
+                                                                                       : nullptr;
+        if (weapon) {
+            guest.items.push_back({weapon, 1, static_cast<uint8_t>(InventorySlots::rightWeapon)});
+        }
+        guest.items.push_back({"g_i_medeqpmnt01", 2, kGuestInventory});
+    }
     return guest;
 }
 
+GuestCharacter coopSanitizeNewPairedGuest(const GuestCharacter &guest, int32_t protagonistXP) {
+    int level = 0;
+    for (const auto &entry : guest.classes) {
+        level += entry.level;
+    }
+    if (level != 1) {
+        // An imported character keeps its own gear and progress (docs/COOP.md);
+        // stacks are still bounded by each item's base type when it spawns.
+        return guest;
+    }
+    // A new character arrives with only the creation kit coopGuestFromCharacter
+    // builds. The host does not take the client's word for anything else.
+    struct Allowed {
+        const char *resref;
+        uint8_t slot;
+        uint16_t stack;
+    };
+    static constexpr Allowed kKit[] = {
+        {"g_a_clothes01", static_cast<uint8_t>(InventorySlots::body), 1},
+        {"g_w_blstrpstl001", static_cast<uint8_t>(InventorySlots::rightWeapon), 1},
+        {"g_w_lngswrd01", static_cast<uint8_t>(InventorySlots::rightWeapon), 1},
+        {"g_i_medeqpmnt01", kGuestInventory, 2},
+    };
+    GuestCharacter result = guest;
+    result.items.clear();
+    for (const auto &item : guest.items) {
+        auto allowed = std::find_if(std::begin(kKit), std::end(kKit), [&](const Allowed &kit) {
+            return item.resref == kit.resref && item.slot == kit.slot;
+        });
+        const bool duplicate = std::any_of(result.items.begin(), result.items.end(), [&](const GuestItem &kept) {
+            return kept.slot == item.slot && (kept.slot != kGuestInventory || kept.resref == item.resref);
+        });
+        if (allowed == std::end(kKit) || duplicate) {
+            continue;
+        }
+        GuestItem kept = item;
+        kept.stack = std::clamp<uint16_t>(item.stack, 1, allowed->stack);
+        kept.upgrades = 0;
+        result.items.push_back(std::move(kept));
+    }
+    // Catch-up on spawn raises a new character to the protagonist's XP; more
+    // than that is not something a level 1 character can have earned here.
+    result.xp = std::clamp(guest.xp, 0, std::max(0, protagonistXP));
+    return result;
+}
+
 // Host
+
+int32_t CoopSession::hostProtagonistXP() const {
+    auto pc = _game.party().actualPlayer();
+    return pc ? pc->xp() : 0;
+}
 
 std::string CoopSession::hostCheckGuest(const GuestCharacter &guest) const {
     // Design, "Guest characters": level within the cap, valid items, stats
@@ -271,7 +336,7 @@ void CoopSession::hostHandleGuest(HostClient &client, const GuestCharacter &gues
         hostReject(client, RejectReason::Malformed, "character: " + why);
         return;
     }
-    _guests[client.name] = guest;
+    _guests[client.name] = pairedMode() ? coopSanitizeNewPairedGuest(guest, hostProtagonistXP()) : guest;
     _guestOwners[client.name] = client.rejoinToken;
     client.guestReceived = true;
     client.requestOrder = _nextRequestOrder++;
@@ -383,6 +448,12 @@ std::shared_ptr<Creature> CoopSession::hostSpawnGuest(HostClient &client, const 
         // level-up screens (the host checks each); a higher one keeps its own.
         client.levelFloorChecked = true;
         auto pc = _game.party().actualPlayer();
+        // Paired players progress through the same campaign. Match earned XP,
+        // including unspent levels and progress within a level, without taking
+        // away progress from an imported character ahead of this campaign.
+        if (pairedMode() && pc) {
+            record->second.xp = std::max(record->second.xp, pc->xp());
+        }
         int hostLevel = pc ? pc->attributes().getAggregateLevel() : 0;
         int guestLevel = 0;
         for (const auto &entry : record->second.classes) {
@@ -412,6 +483,9 @@ std::shared_ptr<Creature> CoopSession::hostSpawnGuest(HostClient &client, const 
         } catch (const std::exception &e) {
             warn(std::string("Co-op: a guest's appearance did not load: ") + e.what());
         }
+        // Like normal character generation, a custom player uses the player
+        // movement row. Appearance loading alone leaves both base speeds zero.
+        creature->setMovementRate(0);
         creature->setFaction(Faction::Player);
         creature->attributes() = guestAttributes(_game, guest);
         creature->setGoodEvil(guest.goodEvil);
@@ -426,7 +500,8 @@ std::shared_ptr<Creature> CoopSession::hostSpawnGuest(HostClient &client, const 
             if (!item) {
                 continue;
             }
-            item->setStackSize(entry.stack);
+            // The guest's client sets the stack; the item's base type bounds it.
+            item->setStackSize(std::clamp<int>(entry.stack, 1, std::max(1, item->maxStackSize())));
             if (entry.upgrades != 0) {
                 item->setRecordedUpgrades(entry.upgrades);
             }
@@ -546,8 +621,12 @@ void CoopSession::onPartyXP(int amount) {
         if (!client.guestReceived || record == _guests.end()) {
             continue;
         }
-        record->second.xp = static_cast<int32_t>(std::min<int64_t>(static_cast<int64_t>(record->second.xp) + amount, INT32_MAX));
-        if (auto creature = client.guestId ? _game.getObjectById<Creature>(client.guestId) : nullptr) {
+        auto creature = client.guestId ? _game.getObjectById<Creature>(client.guestId) : nullptr;
+        // The live actor can have received targeted script XP since the last
+        // periodic profile sync. Use that authoritative total when present.
+        const int current = creature ? creature->xp() : record->second.xp;
+        record->second.xp = static_cast<int32_t>(std::min<int64_t>(static_cast<int64_t>(current) + amount, INT32_MAX));
+        if (creature) {
             creature->setXP(record->second.xp);
         }
     }

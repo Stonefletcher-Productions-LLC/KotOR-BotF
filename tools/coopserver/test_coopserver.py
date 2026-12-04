@@ -5,11 +5,15 @@ import hashlib
 import hmac
 import json
 import os
+import shutil
 import socket
 import struct
+import subprocess
 import sys
+import tempfile
 import time
 import unittest
+import unittest.mock
 from unittest.mock import Mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -60,6 +64,141 @@ class ConnectionTest(unittest.TestCase):
         self.assertTrue(connection.closed)
         writer.transport.abort.assert_called_once_with()
         writer.write.assert_not_called()
+
+
+class StalledReaderTest(unittest.IsolatedAsyncioTestCase):
+    async def test_a_client_that_never_reads_is_dropped(self):
+        # The client sends but never reads, so the server's drain() never completes; the idle
+        # timeout must still free the connection and its per-address slot.
+        server = coopserver.Server(coopserver.parse_args([]))
+        server.limits.idle_timeout = 0.2
+        lines = [b'{"op":"ping"}\n']
+
+        async def readline():
+            if lines:
+                return lines.pop()
+            await asyncio.Future()  # nothing more ever arrives
+
+        reader = Mock()
+        reader.readline = readline
+        writer = Mock()
+        writer.get_extra_info.return_value = ("127.0.0.1", 5000)
+        writer.transport.get_write_buffer_size.return_value = 0
+        writer.drain = lambda: asyncio.Future()  # the peer's receive window stays shut
+        await asyncio.wait_for(server.serve(reader, writer), 3)
+        self.assertEqual(server.connections, set())
+        self.assertEqual(server.per_ip, {})
+
+
+class LimitKeyTest(unittest.TestCase):
+    def test_ipv4_and_mapped_ipv4_stay_per_address(self):
+        self.assertEqual(coopserver.limit_key("203.0.113.7"), "203.0.113.7")
+        self.assertEqual(coopserver.limit_key("::ffff:203.0.113.7"), "203.0.113.7")
+        self.assertEqual(coopserver.limit_key("::FFFF:cb00:7107"), "203.0.113.7")
+        self.assertNotEqual(coopserver.limit_key("203.0.113.7"), coopserver.limit_key("203.0.113.8"))
+
+    def test_ipv6_keys_on_its_prefix(self):
+        key = coopserver.limit_key("2001:db8:1:2:aaaa:bbbb:cccc:dddd")
+        self.assertEqual(key, "2001:db8:1:2::/64")
+        self.assertEqual(coopserver.limit_key("2001:db8:1:2::1"), key)
+        self.assertEqual(coopserver.limit_key("2001:DB8:1:2:ffff::9%eth0"), key)
+        self.assertNotEqual(coopserver.limit_key("2001:db8:1:3::1"), key)
+        self.assertEqual(coopserver.limit_key("2001:db8:1:2::1", 48), "2001:db8:1::/48")
+        self.assertEqual(coopserver.limit_key("2001:db8::1", 128), "2001:db8::1/128")
+        self.assertEqual(coopserver.limit_key("?"), "?")
+
+    def test_prefix_setting(self):
+        self.assertEqual(coopserver.parse_args([]).ipv6_prefix, coopserver.IPV6_LIMIT_PREFIX)
+        server = coopserver.Server(coopserver.parse_args(["--ipv6-prefix", "56"]))
+        self.assertEqual(server.limit_key("2001:db8:0:1ff::1"), "2001:db8:0:100::/56")
+        with self.assertRaises(SystemExit), unittest.mock.patch("sys.stderr"):
+            coopserver.parse_args(["--ipv6-prefix", "0"])
+
+    def test_rate_limits_share_one_ipv6_prefix(self):
+        server = coopserver.Server(coopserver.parse_args(["--join-rate", "6", "--host-rate", "6"]))
+        joins = [server.allow_join(server.limit_key("2001:db8:7:7::%x" % i)) for i in range(10)]
+        self.assertIn(False, joins)  # rotating through the /64 does not reset the bucket
+        self.assertTrue(server.allow_join(server.limit_key("2001:db8:7:8::1")))  # the next /64 has its own
+        hosts = [server.allow_host(server.limit_key("::ffff:198.51.100.%d" % (i % 2))) for i in range(10)]
+        self.assertNotIn(False, hosts[:6])  # two IPv4 addresses, one bucket each
+        self.assertTrue(server.allow_host(server.limit_key("198.51.100.9")))
+
+
+class ConnectionLimitTest(unittest.IsolatedAsyncioTestCase):
+    async def test_connection_limit_counts_an_ipv6_prefix_as_one_address(self):
+        server = coopserver.Server(coopserver.parse_args(["--max-per-ip", "2"]))
+        server.per_ip[server.limit_key("2001:db8:5:5::1")] = 2
+        writer = Mock()
+        writer.get_extra_info.return_value = ("2001:db8:5:5:9:9:9:9", 40000, 0, 0)
+        await server.serve(Mock(), writer)
+        writer.write.assert_called_once()
+        self.assertIn(b"server_full", writer.write.call_args[0][0])
+        self.assertFalse(server.connections)
+
+        reader = asyncio.StreamReader()
+        writer = Mock()
+        writer.get_extra_info.return_value = ("::ffff:192.0.2.4", 40001, 0, 0)
+        task = asyncio.ensure_future(server.serve(reader, writer))
+        await asyncio.sleep(0)
+        self.assertEqual(server.per_ip, {"2001:db8:5:5::/64": 2, "192.0.2.4": 1})  # mapped IPv4 counts as IPv4
+        reader.feed_eof()
+        await task
+        self.assertEqual(server.per_ip, {"2001:db8:5:5::/64": 2})
+
+
+class ComposeTest(unittest.TestCase):
+    """docker-compose.yml must keep the TURN secret off coturn's command line."""
+
+    def setUp(self):
+        here = os.path.dirname(os.path.abspath(__file__))
+        with open(os.path.join(here, "docker-compose.yml")) as f:
+            self.compose = f.read()
+        self.conf = os.path.join(here, "turnserver.conf")
+        turn = self.compose[self.compose.index("\n  turn:\n"):]
+        start = turn.index("    entrypoint:\n")
+        block = turn[turn.index("      - |\n", start) + len("      - |\n"):]
+        lines = []
+        for line in block.splitlines():
+            if line and not line.startswith("        "):
+                break
+            lines.append(line[8:])
+        self.script = "\n".join(lines).replace("$$", "$") + "\n"
+
+    def test_secret_is_not_an_argument(self):
+        self.assertNotIn("--static-auth-secret", self.compose)
+        self.assertNotIn("command:", self.compose[self.compose.index("\n  turn:\n"):])
+        self.assertIn("static-auth-secret=%s", self.script)
+        self.assertIn("exec turnserver -c", self.script)
+
+    @unittest.skipUnless(shutil.which("sh"), "needs a POSIX sh")
+    def test_entrypoint_writes_the_secret_to_the_config_only(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_posix = tmp.replace("\\", "/")
+            conf_posix = self.conf.replace("\\", "/")
+            script = (self.script.replace("/run/coop-turn", tmp_posix)
+                      .replace("/etc/coturn/turnserver.conf", conf_posix))
+            fake = os.path.join(tmp, "turnserver")
+            with open(fake, "w", newline="\n") as f:
+                f.write('#!/bin/sh\necho "ARGS $*"\necho "ENV ${TURN_SECRET:-none}"\ncat "$2"\n')
+            os.chmod(fake, 0o755)
+            env = dict(os.environ, TURN_SECRET="0123abcd" * 8, TURN_REALM="kotor-coop", EXTERNAL_IP="203.0.113.10")
+            env["PATH"] = tmp + os.pathsep + env.get("PATH", "")
+            out = subprocess.run([shutil.which("sh"), "-ec", script], env=env, capture_output=True, text=True,
+                                 timeout=30)
+            self.assertEqual(out.returncode, 0, out.stderr)
+            args = [line for line in out.stdout.splitlines() if line.startswith("ARGS ")]
+            self.assertEqual(len(args), 1)
+            self.assertNotIn("0123abcd", args[0])
+            self.assertIn("ENV none", out.stdout)  # not inherited by coturn either
+            self.assertIn("\nstatic-auth-secret=" + "0123abcd" * 8 + "\n", out.stdout)
+            self.assertIn("\nrealm=kotor-coop\nexternal-ip=203.0.113.10\n", out.stdout)
+            self.assertIn("use-auth-secret", out.stdout)  # the mounted settings are kept
+
+            env["TURN_SECRET"] = "two words"
+            out = subprocess.run([shutil.which("sh"), "-ec", script], env=env, capture_output=True, text=True,
+                                 timeout=30)
+            self.assertNotEqual(out.returncode, 0)
+            self.assertNotIn("ARGS", out.stdout)
 
 
 class Line:
@@ -150,6 +289,10 @@ class ServiceTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await c.recv())["error"], "bad_request")
         c = await self.connect()
         await c.send(b"x" * (coopserver.MAX_LINE + 10) + b"\n")
+        self.assertEqual((await c.recv())["error"], "bad_request")
+        # Deep nesting within the line limit: some Pythons raise RecursionError, not ValueError.
+        c = await self.connect()
+        await c.send(b"[" * 8000 + b"]" * 8000 + b"\n")
         self.assertEqual((await c.recv())["error"], "bad_request")
 
     async def test_three_person_limit_rejects_third_guest_and_allows_replacement(self):
@@ -339,6 +482,42 @@ class RelayTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.relay.stats["allocations_now"], 0)
         self.assertGreaterEqual(self.relay.stats["bytes_to_peer"], 8)
 
+    async def allocate(self):
+        """An allocation for the client socket; returns the auth attributes and key."""
+        transport = tr.attr(tr.A_REQUESTED_TRANSPORT, bytes([17, 0, 0, 0]))
+        first = await self.request(tr.ALLOCATE, [transport])
+        realm, nonce = first.get(tr.A_REALM), first.get(tr.A_NONCE)
+        user, password = tr.make_turn_credentials("s3cret", 600)
+        key = hashlib.md5(("%s:%s:%s" % (user, realm.decode(), password)).encode()).digest()
+        auth = [tr.attr(tr.A_USERNAME, user.encode()), tr.attr(tr.A_REALM, realm), tr.attr(tr.A_NONCE, nonce)]
+        ok = await self.request(tr.ALLOCATE, [transport] + auth, key)
+        self.assertEqual(ok.cls, tr.SUCCESS, self.error_code(ok))
+        return auth, key
+
+    async def test_permissions_and_channels_per_allocation_are_capped(self):
+        auth, key = await self.allocate()
+        cap = tr.MAX_PEERS_PER_ALLOCATION
+        peers = [tr.xor_address(tr.A_XOR_PEER_ADDRESS, "198.51.%d.%d" % (i // 250, i % 250 + 1), 9)
+                 for i in range(cap + 1)]
+        self.assertEqual(self.error_code(await self.request(tr.CREATE_PERMISSION, peers + auth, key)), 508)
+        ok = await self.request(tr.CREATE_PERMISSION, peers[:cap] + auth, key)
+        self.assertEqual(ok.cls, tr.SUCCESS, self.error_code(ok))
+        again = await self.request(tr.CREATE_PERMISSION, peers[:2] + auth, key)  # a refresh is not growth
+        self.assertEqual(again.cls, tr.SUCCESS, self.error_code(again))
+        self.assertEqual(self.error_code(await self.request(tr.CREATE_PERMISSION, peers[cap:] + auth, key)), 508)
+        allocation = next(iter(self.relay.allocations.values()))
+        self.assertEqual(len(allocation.permissions), cap)
+        for n in range(cap):
+            bind = await self.request(tr.CHANNEL_BIND, [tr.attr(tr.A_CHANNEL_NUMBER, struct.pack("!HH", 0x4000 + n, 0)),
+                                                        tr.xor_address(tr.A_XOR_PEER_ADDRESS, "198.51.0.1", 1000 + n)]
+                                      + auth, key)
+            self.assertEqual(bind.cls, tr.SUCCESS, self.error_code(bind))
+        extra = await self.request(tr.CHANNEL_BIND, [tr.attr(tr.A_CHANNEL_NUMBER, struct.pack("!HH", 0x4000 + cap, 0)),
+                                                     tr.xor_address(tr.A_XOR_PEER_ADDRESS, "198.51.0.1", 2000)]
+                                   + auth, key)
+        self.assertEqual(self.error_code(extra), 508)
+        self.assertEqual(len(allocation.channels), cap)
+
     async def test_expired_credentials(self):
         transport = tr.attr(tr.A_REQUESTED_TRANSPORT, bytes([17, 0, 0, 0]))
         first = await self.request(tr.ALLOCATE, [transport])
@@ -366,6 +545,16 @@ class RelayTest(unittest.IsolatedAsyncioTestCase):
         bad = bytearray(good)
         bad[-1] ^= 0xFF  # fingerprint broken
         self.assertIsNone(tr.parse(bytes(bad)))
+
+
+class CheckEndpointTest(unittest.TestCase):
+    def test_a_reply_that_is_not_an_object_is_a_clean_failure(self):
+        import io as _io
+        import check_endpoint
+        for reply in (b"[]\n", b"42\n", b'"hosted"\n'):
+            with self.assertRaises(RuntimeError):
+                check_endpoint.exchange(_io.BytesIO(reply), "hosted")
+        self.assertEqual("hosted", check_endpoint.exchange(_io.BytesIO(b'{"op": "hosted"}\n'), "hosted")["op"])
 
 
 if __name__ == "__main__":

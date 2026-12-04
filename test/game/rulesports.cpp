@@ -24,10 +24,13 @@
 #include <gtest/gtest.h>
 
 #include "../fixtures/engine.h"
+#include "../fixtures/game.h"
 
 #include "reone/game/action/attackobject.h"
 #include "reone/game/combat.h"
 #include "reone/game/combatfeedback.h"
+#include "reone/game/d20/class.h"
+#include "reone/game/d20/classes.h"
 #include "reone/game/d20/spell.h"
 #include "reone/game/effect/blind.h"
 #include "reone/game/effect/forcebody.h"
@@ -163,43 +166,47 @@ TEST_F(RulesPorts, healing_names_the_hit_points_restored) {
     EXPECT_THAT(lines(), ElementsAre("Revan : Healed 10 hit points.", "Revan : Healed 0 hit points."));
 }
 
-// MERGE-NOTE(t4): kept off, the fixture cannot put a Force pool below its maximum: without a Force
-// class the maximum is 0, and upstream counts the temporary pool in currentForce
-// (addTemporaryForcePoints(50) then setCurrentForcePoints(10) reads 50; damageForcePoints(40) instead reads 60).
-// Needs a Jedi class level in the fixture.
-#if 0
 TEST_F(RulesPorts, force_healing_tells_only_the_healed_creatures_player_in_tsl) {
     start(GameID::TSL);
+    auto &resources = _engine.services().resource;
+    Classes classes(resources.strings, resources.twoDas);
+    CreatureClass consular(ClassType::JediConsular, classes, resources.strings, resources.twoDas);
     auto pc = leader("Exile");
-    auto ally = creature("Atton");
+    auto ally = creature("Ally");
+    constexpr int allyNpc = 0;
+    ASSERT_TRUE(_game->party().addAvailableMember(allyNpc, ally));
+    ASSERT_TRUE(_game->party().addMember(allyNpc, ally));
+    ASSERT_EQ(pc, _game->party().getLeader());
     for (auto *member : {pc.get(), ally.get()}) {
-        member->addTemporaryForcePoints(50);
+        member->attributes().addClassLevels(&consular, 1);
+        member->addBaseForcePoints(50);
         member->setCurrentForcePoints(10);
         ASSERT_EQ(10, member->currentForce());
     }
 
     ally->applyEffect(std::make_shared<HealForcePointsEffect>(5), DurationType::Instant);
+    EXPECT_EQ(15, ally->currentForce());
     EXPECT_TRUE(lines().empty());
     pc->applyEffect(std::make_shared<HealForcePointsEffect>(5), DurationType::Instant);
+    EXPECT_EQ(15, pc->currentForce());
     EXPECT_THAT(lines(), ElementsAre("Exile regains 5 Force Points."));
 }
-#endif
 
-// MERGE-NOTE(t4): kept off, the fixture cannot put a Force pool below its maximum: without a Force
-// class the maximum is 0, and upstream counts the temporary pool in currentForce
-// (addTemporaryForcePoints(50) then setCurrentForcePoints(10) reads 50; damageForcePoints(40) instead reads 60).
-// Needs a Jedi class level in the fixture.
-#if 0
 TEST_F(RulesPorts, kotor_shows_no_force_healing_line) {
     start(GameID::KotOR);
+    auto &resources = _engine.services().resource;
+    Classes classes(resources.strings, resources.twoDas);
+    CreatureClass consular(ClassType::JediConsular, classes, resources.strings, resources.twoDas);
     auto pc = leader("Revan");
-    pc->addTemporaryForcePoints(50);
+    pc->attributes().addClassLevels(&consular, 1);
+    pc->addBaseForcePoints(50);
     pc->setCurrentForcePoints(10);
     ASSERT_EQ(10, pc->currentForce());
+
     pc->applyEffect(std::make_shared<HealForcePointsEffect>(5), DurationType::Instant);
+    EXPECT_EQ(15, pc->currentForce());
     EXPECT_TRUE(lines().empty());
 }
-#endif
 
 TEST(RulesPortsLog, an_empty_line_is_not_written) {
     MessageLog log;
@@ -211,11 +218,8 @@ TEST(RulesPortsLog, an_empty_line_is_not_written) {
 
 // --- String tokens 26 and 27 ----------------------------------------------------------
 
-// MERGE-NOTE(t4): kept off, upstream reads stringtokens.2da in Game::initTables, which only
-// Game::init runs (initLocalServices does not), so a table the test serves after the game is made is
-// never read and <BountyValue> stays unrecognized. Needs a fixture that runs the game's table
-// init. Our StringTokens table is gone (tier 4 cleanup); upstream resolves the tokens.
-#if 0
+// Upstream reads stringtokens.2da in Game::initTables, which only Game::init
+// runs, so the test serves the table and then runs the game's table init.
 TEST_F(RulesPorts, the_bounty_token_reads_the_nar_shaddaa_global_in_tsl) {
     for (GameID id : {GameID::TSL, GameID::KotOR}) {
         start(id);
@@ -224,6 +228,11 @@ TEST_F(RulesPorts, the_bounty_token_reads_the_nar_shaddaa_global_in_tsl) {
         builder.row({"BountyValue", "27", "-1", "-1", "-1", "-1", "-1"});
         std::shared_ptr<TwoDA> table(builder.build());
         EXPECT_CALL(_engine.resourceModule().twoDas(), get("stringtokens")).Times(AnyNumber()).WillRepeatedly(Return(table));
+        // Game::initTables also reads the key bindings.
+        for (const char *keys : {"keymap", "bindablekeys"}) {
+            ON_CALL(_engine.resourceModule().twoDas(), get(std::string(keys))).WillByDefault(Return(std::shared_ptr<TwoDA>(TwoDA::Builder().build())));
+        }
+        TestGameModule::initTables(*_game);
         _game->setGlobalNumber("300NAR_Bounty", 7);
         EXPECT_EQ(id == GameID::TSL ? std::string("3500") : std::string(kUnrecognizedToken),
                   _game->substituteCustomTokens("<BountyValue>"));
@@ -231,7 +240,6 @@ TEST_F(RulesPorts, the_bounty_token_reads_the_nar_shaddaa_global_in_tsl) {
         _engine.resourceModule().twoDas().allowAnyLookup();
     }
 }
-#endif
 
 // --- Cast costs -----------------------------------------------------------------------
 

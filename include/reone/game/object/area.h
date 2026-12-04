@@ -598,10 +598,14 @@ public:
      * Move a creature a distance along a direction over walkable ground,
      * sliding along other creatures, and turn it as facing asks. Returns
      * whether it moved.
+     *
+     * \p ignoreRestraints lets a forced move carry a creature its states would
+     * otherwise root, as a Force push or a scripted leap does.
      */
     bool moveCreatureByDistance(const std::shared_ptr<Creature> &creature,
                                 const glm::vec2 &direction, float distance,
-                                MoveFacing facing = MoveFacing::Turn);
+                                MoveFacing facing = MoveFacing::Turn,
+                                bool ignoreRestraints = false);
     /**
      * Step a creature to a point it has been found free to walk straight to:
      * onto the ground there, at the height of the face by which the room

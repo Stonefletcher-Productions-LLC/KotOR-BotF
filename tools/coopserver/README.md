@@ -35,11 +35,15 @@ Set these in `.env`:
 - `PUBLIC_HOST`: the name or IP that games use to reach the server, for example `coop.example.org`.
 - `EXTERNAL_IP`: the server's public IPv4 address. Behind 1:1 NAT (many clouds), give `PUBLIC/PRIVATE`. See the comments in `.env.example` and `turnserver.conf`.
 - `TURN_SECRET`: a long random secret shared by the service and coturn, for example from `openssl rand -hex 32`.
-- Optional: `TURN_REALM`, `CODE_TTL` (seconds, default 43200), `MAX_SESSIONS` (default 200).
+- Optional: `TURN_REALM`, `CODE_TTL` (seconds, default 43200), `MAX_SESSIONS` (default 200), `IPV6_PREFIX` (default 64, see [Limits per address](#limits-per-address)).
 
-Never commit your real `.env`.
+Never commit your real `.env`, and keep it readable only by you (`chmod 600 .env`).
 
 `docker-compose.yml` starts two containers: the signalling service, and coturn for STUN and the TURN relay. Neither keeps data on disk.
+
+The TURN secret never appears on a command line, so `ps` on the host does not show it. Compose passes `TURN_SECRET`, `TURN_REALM` and `EXTERNAL_IP` to the coturn container as environment variables. Its start-up shell copies `turnserver.conf` into memory (a tmpfs only the container's user can read), appends `static-auth-secret`, `realm` and `external-ip` to the copy, and runs `turnserver -c` on it. Do not add the secret to `turnserver.conf` itself.
+
+If you deployed an earlier version, pull the new `docker-compose.yml` and `turnserver.conf` and run `docker compose up -d --force-recreate turn`. Your `.env` stays as it is. The secret was visible to every user of the host before, so consider changing `TURN_SECRET` and recreating both containers (`docker compose up -d --force-recreate`).
 
 ## Ports to open
 
@@ -81,6 +85,12 @@ Then host from the Co-op menu to get a join code, or start a game with `--host`.
 
 Run `python coopserver.py --help`. Every setting also has a `COOP_*` environment variable, which is what Docker uses.
 
+### Limits per address
+
+The connection limit (`--max-per-ip`) and the join and host rate limits (`--join-rate`, `--host-rate`) count clients per address. An IPv4 client, including one seen as IPv4-mapped IPv6 (`::ffff:a.b.c.d`), counts by its own address. An IPv6 client counts by its network prefix, a /64 by default, because one subscriber usually holds a whole /64 and could otherwise rotate through it to get around the limits. Change the prefix length with `--ipv6-prefix` (`COOP_IPV6_PREFIX`, or `IPV6_PREFIX` in `.env` for Docker). A shorter prefix such as 56 or 48 is stricter, but it can also group separate subscribers of one ISP together.
+
+The built-in relay (`turnrelay.py`) keeps no per-address limits. Its allocation quota is per relay credential, and it serves IPv4 only.
+
 ## Wire protocol
 
 The protocol is one JSON object per line over TCP. It is documented at the top of `coopserver.py`.
@@ -88,3 +98,11 @@ The protocol is one JSON object per line over TCP. It is documented at the top o
 ## Tests
 
 `test_coopserver.py` tests the service.
+
+---
+
+<p align="center">
+<a href="https://stonefletcher.com"><img src="../../docs/assets/brand/stonefletcher-mark.svg" width="32" alt="Stonefletcher Productions"></a><br>
+<sub><b>KotOR: Bonds of the Force</b> is made by <a href="https://stonefletcher.com">Stonefletcher Productions</a><br>
+<a href="../../README.md">Project home</a> · <a href="https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/releases">Downloads</a> · <a href="https://stonefletcher.com">stonefletcher.com</a></sub>
+</p>

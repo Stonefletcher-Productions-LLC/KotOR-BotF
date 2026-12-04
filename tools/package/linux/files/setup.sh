@@ -39,10 +39,12 @@ ask_folder() {
 }
 
 say "KotOR: Bonds of the Force playtest: setup"
-k1=$(ask_folder k1)
+# ask_folder runs in a subshell: its "exit 1" (nobody to ask again) only ends that, so stop here too,
+# or reone.cfg would be written with no game folder and the next launch would skip setup.
+k1=$(ask_folder k1) && [ -n "$k1" ] || { say "No $K1_TITLE folder chosen: setup stopped; run ./setup.sh again."; exit 1; }
 # KotOR II is optional: without it the game plays KotOR 1 with the KotOR look.
 say "KotOR II is optional (it adds the KotOR II look and its feats, powers and classes)."
-k2=$(ask_folder k2 optional)
+k2=$(ask_folder k2 optional) || { say "Setup stopped; run ./setup.sh again."; exit 1; }
 cfg_set "$CONFIG" game "$k1"
 if [ -n "$k2" ]; then
     cfg_set "$CONFIG" k2game "$k2"

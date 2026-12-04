@@ -49,6 +49,7 @@
 #include "reone/game/effect/trueseeing.h"
 #include "reone/game/equipmentrules.h"
 #include "reone/game/game.h"
+#include "reone/game/location.h"
 #include "reone/game/gui/actionbar.h"
 #include "reone/game/gui/areatransition.h"
 #include "reone/game/gui/chargen/iconselection.h"
@@ -4970,10 +4971,6 @@ TEST(StealthMode, a_plain_belt_is_not_a_stealth_unit) {
     EXPECT_EQ(stealth::Refusal::Requirements, fixture.game.stealthRefusal(*fixture.target));
 }
 
-// MERGE-NOTE(testaudit): still off. Entry is refused in combat (passes). Upstream ends stealth when a round entry is
-// taken (Combat::takeAttack) or on the update of a directly engaged combatant; Combat::addAction plus update(0) here
-// does neither, so the field stays on. Needs a fixture that runs a real round.
-#if 0
 TEST(StealthMode, combat_refuses_entry_and_cancels_the_mode) {
     StealthFixture fixture;
     fixture.equipUnit();
@@ -4988,11 +4985,16 @@ TEST(StealthMode, combat_refuses_entry_and_cancels_the_mode) {
     auto attack = second.game.newAction<AttackObjectAction>(second.observer);
     second.target->addAction(attack);
     second.game.combat().addAction(attack, *second.target);
-    // Upstream: a directly engaged combatant cannot stay hidden; its next update ends the field.
-    second.target->update(0.0f);
+    // Upstream: a directly engaged combatant cannot stay hidden; running its
+    // round ends the field.
+    for (int i = 0; i < 120 && second.target->isStealthed(); ++i) {
+        TestGameModule::advanceWorldTime(second.game, 1.0f / 30.0f);
+        second.game.combat().update(1.0f / 30.0f);
+        second.target->update(1.0f / 30.0f);
+        second.observer->update(1.0f / 30.0f);
+    }
     EXPECT_FALSE(second.target->isStealthed());
 }
-#endif
 
 // MERGE-NOTE(testaudit): still off. As combat_refuses_entry_and_cancels_the_mode: the attacked creature is not put
 // into direct combat by Combat::addAction in this fixture, so upstream never ends its stealth here. Needs a fixture
@@ -5024,11 +5026,6 @@ TEST(StealthMode, running_is_disabled_while_stealthed) {
     EXPECT_FALSE(fixture.target->isRunLimited());
 }
 
-// MERGE-NOTE(testaudit): FINDING (stealth), still off, rewritten on upstream detection (Creature::detectsBySight /
-// detectsBySound, skills table mocked). A hostile observer with Awareness 0 still sees and hears a stealthed creature
-// with Stealth 40 one metre away. Either a fixture gap (perception rolls / ranges) or the stealth field does not hide;
-// needs a look.
-#if 0
 TEST(StealthMode, a_hostile_observer_loses_sight_until_a_check_succeeds) {
     StealthFixture fixture;
     fixture.equipUnit();
@@ -5048,7 +5045,6 @@ TEST(StealthMode, a_hostile_observer_loses_sight_until_a_check_succeeds) {
     TestGameModule::updatePerception(*fixture.area);
     EXPECT_TRUE(fixture.observer->perception().sees(fixture.target->id()));
 }
-#endif
 
 // MERGE-NOTE(testaudit): FINDING (stealth), still off, rewritten on upstream detection. The sharp hostile sees
 // (passes); a friendly observer does NOT see a stealthed friend (ours: a friend always sees). Upstream applies the
@@ -5589,6 +5585,20 @@ private:
 };
 
 } // namespace
+
+// A closed door uses the authored approach position on the actor's side.
+TEST(DoorUsePoint, a_closed_door_uses_the_nearest_walkable_point_on_each_side) {
+    BlockedDoorFixtureBase fixture;
+    auto door = makeUsePointDoor(fixture.game, fixture.engine, glm::vec3(20.0f, 0.0f, 0.0f));
+    fixture.area->add(door);
+    auto npc = fixture.addCreature("");
+
+    npc->setPosition(glm::vec3(20.0f, -3.0f, 0.0f));
+    EXPECT_EQ(glm::vec3(20.0f, -1.0f, 0.0f), npc->useRange(*door).point);
+
+    npc->setPosition(glm::vec3(20.0f, 3.0f, 0.0f));
+    EXPECT_EQ(glm::vec3(20.0f, 1.0f, 0.0f), npc->useRange(*door).point);
+}
 
 // A creature nearer a door's second action point, which is off the
 // walkmesh, uses the door from its first point. The other point was tried
@@ -8524,6 +8534,55 @@ TEST(HarnessMoveTo, queues_pathfinder_movement_on_the_leader_and_walks_there) {
     EXPECT_EQ("idle frames_waited=" + std::to_string(frames + 1), fixture.console.lines[1]);
     EXPECT_LE(glm::distance(glm::vec2(4.0f, 3.0f), glm::vec2(fixture.leader->position())), 1.0f);
     EXPECT_TRUE(fixture.leader->actions().front()->isCompleted());
+}
+
+TEST(HarnessMoveTo, dialogue_blocks_new_move_orders_without_clearing_the_actor_queue) {
+    HarnessCommandFixture fixture;
+    fixture.console.execute("moveto", {"4", "3"});
+    ASSERT_EQ(1u, fixture.leader->actions().size());
+    const auto original = fixture.leader->actions().front();
+
+    fixture.game.setDialogUnderWay(true);
+    EXPECT_THROW(fixture.console.execute("moveto", {"1", "2", "0"}), std::runtime_error);
+    EXPECT_THROW(fixture.console.execute("movetoobject", {"harness_leader"}), std::runtime_error);
+    ASSERT_EQ(1u, fixture.leader->actions().size());
+    EXPECT_EQ(original, fixture.leader->actions().front());
+
+    fixture.game.setDialogUnderWay(false);
+    EXPECT_NO_THROW(fixture.console.execute("moveto", {"1", "2", "0"}));
+    ASSERT_EQ(1u, fixture.leader->actions().size());
+    EXPECT_NE(original, fixture.leader->actions().front());
+}
+
+TEST(HarnessMoveTo, a_queued_player_walk_stops_when_full_screen_dialogue_opens) {
+    HarnessCommandFixture fixture;
+    TestGameModule::setCurrentScreen(fixture.game, static_cast<int>(Game::Screen::InGame));
+    fixture.console.execute("moveto", {"4", "3"});
+    ASSERT_EQ(1u, fixture.leader->actions().size());
+    const auto move = fixture.leader->actions().front();
+    ASSERT_TRUE(move->isUserAction());
+
+    fixture.frame();
+    const auto before = fixture.leader->position();
+    ASSERT_GT(glm::length(before), 0.0f);
+
+    TestGameModule::setCurrentScreen(fixture.game, static_cast<int>(Game::Screen::Conversation));
+    fixture.frame();
+    EXPECT_TRUE(move->isCompleted());
+    EXPECT_EQ(before, fixture.leader->position());
+    EXPECT_EQ(Creature::MovementType::None, fixture.leader->movementType());
+}
+
+TEST(HarnessMoveTo, an_authored_walk_continues_during_full_screen_dialogue) {
+    HarnessCommandFixture fixture;
+    auto move = fixture.game.newAction<MoveToLocationAction>(
+        std::make_shared<Location>(glm::vec3(4.0f, 3.0f, 0.0f), 0.0f), true);
+    fixture.leader->addAction(move);
+    TestGameModule::setCurrentScreen(fixture.game, static_cast<int>(Game::Screen::Conversation));
+    fixture.frame();
+
+    EXPECT_FALSE(move->isCompleted());
+    EXPECT_GT(glm::length(fixture.leader->position()), 0.0f);
 }
 
 TEST(HarnessMoveTo, honours_explicit_z_walk_flag_and_party_member_selector) {

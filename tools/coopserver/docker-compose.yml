@@ -1,5 +1,5 @@
 # One-step deploy of the co-op online service on a small Linux server
-# (eval/spec/coop_online.md, "Deploy"):
+# (README.md, "Run it for real (Docker)"):
 #
 #   cp .env.example .env    # set PUBLIC_HOST, EXTERNAL_IP and TURN_SECRET
 #   docker compose up -d --build
@@ -21,6 +21,7 @@ services:
       COOP_REALM: "${TURN_REALM:-kotor-coop}"
       COOP_CODE_TTL: "${CODE_TTL:-43200}"
       COOP_MAX_SESSIONS: "${MAX_SESSIONS:-200}"
+      COOP_IPV6_PREFIX: "${IPV6_PREFIX:-64}"
     ports:
       - "27200:27200/tcp"
     read_only: true
@@ -39,12 +40,31 @@ services:
     network_mode: host
     volumes:
       - ./turnserver.conf:/etc/coturn/turnserver.conf:ro
-    command:
-      - "-c"
-      - "/etc/coturn/turnserver.conf"
-      - "--static-auth-secret=${TURN_SECRET:?Set TURN_SECRET in .env}"
-      - "--realm=${TURN_REALM:-kotor-coop}"
-      - "--external-ip=${EXTERNAL_IP:?Set EXTERNAL_IP in .env}"
+    # The secret must not reach coturn's command line, where `ps` shows it to
+    # every user on the host. It comes in through the environment instead (only
+    # root and the container's own user can read that), and the shell below
+    # appends it with its printf builtin to a copy of turnserver.conf kept in
+    # memory (tmpfs, mode 600), then runs coturn on that copy. "$$" keeps
+    # Compose from expanding the shell's own variables.
+    environment:
+      TURN_SECRET: "${TURN_SECRET:?Set TURN_SECRET in .env}"
+      TURN_REALM: "${TURN_REALM:-kotor-coop}"
+      EXTERNAL_IP: "${EXTERNAL_IP:?Set EXTERNAL_IP in .env}"
+    tmpfs:
+      - /run/coop-turn:mode=0700,uid=65534,gid=65534
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - |
+        for v in "$$TURN_SECRET" "$$TURN_REALM" "$$EXTERNAL_IP"; do
+          case "$$v" in *[![:graph:]]*|"") echo "TURN_SECRET, TURN_REALM and EXTERNAL_IP must be set, without spaces" >&2; exit 1;; esac
+        done
+        umask 077
+        conf=/run/coop-turn/turnserver.conf
+        cat /etc/coturn/turnserver.conf > "$$conf"
+        printf 'static-auth-secret=%s\nrealm=%s\nexternal-ip=%s\n' "$$TURN_SECRET" "$$TURN_REALM" "$$EXTERNAL_IP" >> "$$conf"
+        unset TURN_SECRET
+        exec turnserver -c "$$conf"
     logging:
       driver: json-file
       options: {max-size: "5m", max-file: "2"}

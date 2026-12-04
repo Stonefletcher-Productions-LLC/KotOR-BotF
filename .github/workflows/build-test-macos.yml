@@ -13,8 +13,10 @@ on:
 
 concurrency:
   # Only pushes to main share a group; other runs remain independent.
+  # A running build finishes, so main always gets a macOS result. A newer push
+  # waits and replaces any older one still waiting.
   group: ${{ github.workflow }}-${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && github.ref || github.run_id }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   build:
@@ -28,6 +30,7 @@ jobs:
           - runner: macos-15-intel
             arch: x86_64
     runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/build-macos

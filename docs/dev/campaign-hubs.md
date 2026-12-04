@@ -1,6 +1,6 @@
 # Campaign hubs: Taris safe house and the Ebon Hawk
 
-Research checkpoint: 2026-12-02. Tracking: [#30](https://github.com/stonefletcher/KotOR-BotF/issues/30).
+Research checkpoint: 2026-12-02. Tracking: [#30](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/30).
 This hub design draws on the installed game resources and the live checkpoints below. It builds on
 [campaign party design](campaign-party-design.md): the current baseline supports a host and up to two
 guests. The host plays the protagonist and each guest controls one recruited
@@ -169,7 +169,7 @@ can revise it without losing the other valid selections. A story-required
 companion can travel while ordinarily unselectable, provided they are still
 available. If the required companion becomes unavailable, repeated confirmation
 leaves the picker open and the expedition unchanged. The native GUI regression
-exercises both outcomes. [Departure regression #35](https://github.com/stonefletcher/KotOR-BotF/issues/35)
+exercises both outcomes. [Departure regression #35](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/35)
 
 Focused source regressions cover both ordinary hub names, two distinct leases,
 story variants, scene yielding without clearing authored actions, stale queued
@@ -191,7 +191,7 @@ and automatically recovered the same companion. After loading a save made aboard
 the ship, both guests recovered their original companions with new runtime IDs.
 The host confirmed both preselected crew members for the return to Dantooine.
 Guest movement stopped short on this build and required a separate correction.
-[Playtest details](https://github.com/stonefletcher/KotOR-BotF/issues/30)
+[Playtest details](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/30)
 
 ### Does changing guest control alter the save?
 
@@ -224,7 +224,7 @@ conversation with the host, and returned to the same guest when it ended. The
 host saved inside and confirmed both preselected companions on the way out.
 This route also exercises the fractional texture animation rate that previously
 prevented two Taris areas from loading.
-[Taris resource regression](https://github.com/stonefletcher/KotOR-BotF/issues/33)
+[Taris resource regression](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/33)
 
 ## Automatic crew banter on boarding
 
@@ -240,7 +240,7 @@ Two diagnostic loads used the same warp and story flags. Changing only the
 protagonist's pre-warp coordinates to the Hawk ramp made the installed script
 start `wk_canbas` automatically. The scene finished, marked the banter seen,
 and returned the crew to their waypoints. This identified the load-order
-defect tracked in [#36](https://github.com/stonefletcher/KotOR-BotF/issues/36).
+defect tracked in [#36](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/36).
 
 With the correction in `df56fdf`, the host loaded the same checkpoint with
 the two plot prerequisites enabled. A guest on a second Windows PC controlled

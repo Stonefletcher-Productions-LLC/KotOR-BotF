@@ -10,7 +10,7 @@ body throws `RoutineNotImplementedException`.
 
 Before tranche 1: 138 of 772 missing. Before tranche 2: 107. Before tranche 3: 93. Before tranche 4: 80. Now: 0.
 
-## KotOR 2 (TSL): 0 of 877 registered routines missing
+## KotOR 2 (TSL): 0 of 876 registered routines missing
 
 Before tranche 1: 203 of 877 missing. Before tranche 2: 172. Before tranche 3: 158. Before tranche 4: 145. Now: 0.
 
@@ -65,44 +65,21 @@ Behaviour chosen where the documentation is silent (see the tests):
 Everything that was still missing, including the earlier "needs research" items that public NWScript
 documentation settles. Tests are in `test/game/routines4.cpp`, run against K1 and K2.
 
-### Implemented (118)
+### Implemented (141)
 
-`AddBonusForcePoints`, `AddJournalWorldEntry`, `AddJournalWorldEntryStrref`, `AdjustCreatureAttributes`, `AdjustCreatureSkills`, `ChangeObjectAppearance`, `CutsceneMove`, `DeleteJournalWorldAllEntries`, `DeleteJournalWorldEntry`, `DeleteJournalWorldEntryStrref`, `DetonateMine`, `DisableMap`, `DisplayMessageBox`, `DoPlaceableObjectAction`, `EnableRain`, `EnableRendering`, `EventActivateItem`, `EventConversation`, `ExploreAreaForPlayer`, `FloatingTextStrRefOnCreature`, `FloatingTextStringOnCreature`, `ForceHeartbeat`, `GetBonusForcePoints`, `GetButtonMashCheck`, `GetCasterLevel`, `GetChemicalPieceValue`, `GetChemicals`, `GetCombatActionsPending`, `GetEncounterSpawnsCurrent`, `GetEncounterSpawnsMax`, `GetFactionBestAC`, `GetFactionGold`, `GetFactionLeader`, `GetFactionLeastDamagedMember`, `GetFactionMostDamagedMember`, `GetFactionMostFrequentClass`, `GetFactionStrongestMember`, `GetFactionWeakestMember`, `GetFactionWorstAC`, `GetFirstAttacker`, `GetGoingToBeAttackedBy`, `GetGoldPieceValue`, `GetHasFeatEffect`, `GetHasInventory`, `GetHealTarget`, `GetInfluence`, `GetIsPartyLeader`, `GetIsPlaceableObjectActionPossible`, `GetIsPlayerMadeCharacter`, `GetIsWeaponEffective`, `GetIsXBox`, `GetItemACValue`, `GetItemComponent`, `GetItemComponentPieceValue`, `GetItemHasItemProperty`, `GetLastConversation`, `GetLastItemEquipped`, `GetLastLocked`, `GetLastUnlocked`, `GetLastWeaponUsed`, `GetMatchedSubstring`, `GetMatchedSubstringsCount`, `GetMetaMagicFeat`, `GetMovementRate`, `GetNextAttacker`, `GetObjectHeard`, `GetObjectPersonalSpace`, `GetOwnerDemolitionsSkill`, `GetPCLevellingUp`, `GetPlaceableIllumination`, `GetRacialSubType`, `GetRandomDestination`, `GetSkillRankBase`, `GetSpellCastItem`, `GetStartingLocation`, `GetStrRefSoundDuration`, `GrantFeat`, `GrantSpell`, `HasLineOfSight`, `InsertString`, `IntToHexString`, `IsRunning`, `ModifyFortitudeSavingThrowBase`, `ModifyInfluence`, `ModifyReflexSavingThrowBase`, `ModifyWillSavingThrowBase`, `RemoveEffectByExactMatch`, `RemoveEffectByID`, `ResetCreatureAILevel`, `SWMG_DestroyMiniGameObject`, `SWMG_GetSwoopUpgrade`, `SWMG_GetTrackPosition`, `SWMG_SetFollowerPosition`, `SendMessageToPC`, `SetBonusForcePoints`, `SetButtonMashCheck`, `SetCreatureAILevel`, `SetDisableTransit`, `SetEncounterSpawnsCurrent`, `SetEncounterSpawnsMax`, `SetFakeCombatState`, `SetForceAlwaysUpdate`, `SetForcePowerUnsuccessful`, `SetForfeitConditions`, `SetHealTarget`, `SetInfluence`, `SetJournalQuestEntryPicture`, `SetKeepStealthInDialog`, `SetOrientOnClick`, `SetPlaceableIllumination`, `SetTutorialWindowsEnabled`, `SoundObjectSetPosition`, `SpawnMine`, `SpeakOneLinerConversation`, `TestStringAgainstPattern`, `TouchAttackMelee`, `TouchAttackRanged`, `WriteTimestampedLogEntry`
+`AddBonusForcePoints`, `AddJournalWorldEntry`, `AddJournalWorldEntryStrref`, `AdjustCreatureAttributes`, `AdjustCreatureSkills`, `ChangeObjectAppearance`, `CreatureFlourishWeapon`, `CutsceneMove`, `DeleteJournalWorldAllEntries`, `DeleteJournalWorldEntry`, `DeleteJournalWorldEntryStrref`, `DetonateMine`, `DisableMap`, `DisplayDatapad`, `DisplayMessageBox`, `DoPlaceableObjectAction`, `EnableRain`, `EnableRendering`, `EventActivateItem`, `EventConversation`, `ExploreAreaForPlayer`, `ExportAllCharacters`, `FloatingTextStrRefOnCreature`, `FloatingTextStringOnCreature`, `ForceHeartbeat`, `GetAreaOfEffectCreator`, `GetBonusForcePoints`, `GetButtonMashCheck`, `GetCasterLevel`, `GetChemicalPieceValue`, `GetChemicals`, `GetCombatActionsPending`, `GetEncounterSpawnsCurrent`, `GetEncounterSpawnsMax`, `GetFactionBestAC`, `GetFactionGold`, `GetFactionLeader`, `GetFactionLeastDamagedMember`, `GetFactionMostDamagedMember`, `GetFactionMostFrequentClass`, `GetFactionStrongestMember`, `GetFactionWeakestMember`, `GetFactionWorstAC`, `GetFirstAttacker`, `GetGoingToBeAttackedBy`, `GetGoldPieceValue`, `GetHasFeatEffect`, `GetHasInventory`, `GetHealTarget`, `GetInfluence`, `GetIsPartyLeader`, `GetIsPlaceableObjectActionPossible`, `GetIsPlayerMadeCharacter`, `GetIsWeaponEffective`, `GetIsXBox`, `GetItemACValue`, `GetItemComponent`, `GetItemComponentPieceValue`, `GetItemHasItemProperty`, `GetLastAssociateCommand`, `GetLastAttackMode`, `GetLastAttackType`, `GetLastConversation`, `GetLastForfeitViolation`, `GetLastItemEquipped`, `GetLastLocked`, `GetLastUnlocked`, `GetLastWeaponUsed`, `GetMatchedSubstring`, `GetMatchedSubstringsCount`, `GetMetaMagicFeat`, `GetMovementRate`, `GetNextAttacker`, `GetObjectHeard`, `GetObjectPersonalSpace`, `GetOwnerDemolitionsSkill`, `GetPCLevellingUp`, `GetPlaceableIllumination`, `GetRacialSubType`, `GetRandomDestination`, `GetSkillRankBase`, `GetSpellCastItem`, `GetStartingLocation`, `GetStrRefSoundDuration`, `GrantFeat`, `GrantSpell`, `HasLineOfSight`, `InsertString`, `IntToHexString`, `IsInTotalDefense`, `IsMeditating`, `IsRunning`, `IsStealthed`, `ModifyFortitudeSavingThrowBase`, `ModifyInfluence`, `ModifyReflexSavingThrowBase`, `ModifyWillSavingThrowBase`, `PopUpDeathGUIPanel`, `PopUpGUIPanel`, `RandomName`, `RemoveEffectByExactMatch`, `RemoveEffectByID`, `ResetCreatureAILevel`, `SWMG_DestroyMiniGameObject`, `SWMG_GetSwoopUpgrade`, `SWMG_GetTrackPosition`, `SWMG_SetFollowerPosition`, `SWMG_SetJumpSpeed`, `SendMessageToPC`, `SetAreaTransitionBMP`, `SetAssociateListenPatterns`, `SetBonusForcePoints`, `SetButtonMashCheck`, `SetCameraFacing`, `SetCameraMode`, `SetCreatureAILevel`, `SetDisableTransit`, `SetEncounterSpawnsCurrent`, `SetEncounterSpawnsMax`, `SetFakeCombatState`, `SetForceAlwaysUpdate`, `SetForcePowerUnsuccessful`, `SetForfeitConditions`, `SetHealTarget`, `SetInfluence`, `SetJournalQuestEntryPicture`, `SetKeepStealthInDialog`, `SetOrientOnClick`, `SetPlaceableIllumination`, `SetTutorialWindowsEnabled`, `ShowChemicalUpgradeScreen`, `SoundObjectSetPosition`, `SpawnMine`, `SpeakOneLinerConversation`, `StopRumblePattern`, `SuppressStatusSummaryEntry`, `TestStringAgainstPattern`, `TouchAttackMelee`, `TouchAttackRanged`, `UnlockAllSongs`, `WriteTimestampedLogEntry`
 
-### Intentionally stubbed (27)
+### Intentionally stubbed (4)
 
 These return a documented default and never throw; the reason is the engine having no model
 for the routine to act on. Each reason is the `intentionally stubbed:` comment in the source.
 
 | routine | games | signature | reason |
 |---|---|---|---|
-| `CreatureFlourishWeapon` | K2 | `void CreatureFlourishWeapon(object)` | the flourish animation is not documented and no animation set names it |
-| `DisplayDatapad` | K2 | `void DisplayDatapad(object)` | the engine has no datapad reader screen |
-| `ExportAllCharacters` | K1+K2 | `void ExportAllCharacters()` | exports party characters to the multiplayer vault, which this engine has none of |
-| `GetAreaOfEffectCreator` | K1+K2 | `object GetAreaOfEffectCreator(object)` | areas of effect keep no record of their caster |
-| `GetLastAssociateCommand` | K1+K2 | `int GetLastAssociateCommand(object)` | KotOR has no associate command set (companions are not commanded by shout); answers 0 |
-| `GetLastAttackMode` | K1+K2 | `int GetLastAttackMode(object)` | the engine keeps no attack mode per attack; answers 0 |
-| `GetLastAttackType` | K1+K2 | `int GetLastAttackType(object)` | the engine keeps no attack type (special attack) per attack; answers 0 |
-| `GetLastForfeitViolation` | K2 | `int GetLastForfeitViolation()` | no duel checks the forfeit conditions, so none is ever violated; answers 0 |
-| `IsInTotalDefense` | K2 | `int IsInTotalDefense(object)` | the engine has no total-defense stance for a creature to be in; always FALSE |
-| `IsMeditating` | K2 | `int IsMeditating(object)` | the engine has no meditation stance for a creature to be in; always FALSE |
-| `IsStealthed` | K2 | `int IsStealthed(object)` | the engine has no stealth stance for a creature to be in; always FALSE |
-| `PopUpDeathGUIPanel` | K1+K2 | `void PopUpDeathGUIPanel(object, int, int, int, string)` | the death panel is the engine's own game-over flow, with no per-call button set |
-| `PopUpGUIPanel` | K1+K2 | `void PopUpGUIPanel(object, int)` | the GUI_PANEL_* ids are not documented, so no panel can be chosen |
-| `RandomName` | K1+K2 | `string RandomName()` | no name tables ship with the game data for it to draw on; gives an empty name |
 | `SWMG_PlayerApplyForce` | K2 | `void SWMG_PlayerApplyForce(vector)` | the player moves along its track by steering only; there is no force model to push it |
-| `SWMG_SetJumpSpeed` | K2 | `void SWMG_SetJumpSpeed(float)` | the swoop model has no vertical motion for a jump speed to drive |
-| `SetAreaTransitionBMP` | K1+K2 | `void SetAreaTransitionBMP(int, string)` | the loading-screen picture comes from module data; the engine models no per-transition override |
-| `SetAssociateListenPatterns` | K1+K2 | `void SetAssociateListenPatterns(object)` | KotOR has no associate shouts for the patterns to listen to |
-| `SetCameraFacing` | K1+K2 | `void SetCameraFacing(float)` | the chase camera follows the party leader; a script cannot turn it |
-| `SetCameraMode` | K1+K2 | `void SetCameraMode(object, int)` | camera modes are chosen by the engine's own camera logic; a script cannot force one |
 | `SetInputClass` | K2 | `void SetInputClass(int)` | the engine has one input scheme (no controller or mouse input classes to switch between) |
-| `ShowChemicalUpgradeScreen` | K2 | `void ShowChemicalUpgradeScreen(object)` | the chemical workbench screen is not wired to scripts |
 | `ShowDemoScreen` | K2 | `int ShowDemoScreen(string, int, int, int, int)` | there is no demo/attract screen; reports it was not shown (0) |
 | `ShowSwoopUpgradeScreen` | K2 | `void ShowSwoopUpgradeScreen()` | the swoop upgrade screen is not wired to scripts |
-| `StopRumblePattern` | K1+K2 | `int StopRumblePattern(int)` | the engine has no controller rumble to stop; reports no pattern was playing |
-| `SuppressStatusSummaryEntry` | K1+K2 | `void SuppressStatusSummaryEntry(int)` | the engine shows no status-summary list whose entries could be hidden |
-| `UnlockAllSongs` | K2 | `void UnlockAllSongs()` | the engine keeps no list of unlocked songs to fill |
 
 ### Tranche 5: stubs given a model
 

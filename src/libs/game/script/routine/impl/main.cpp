@@ -4396,6 +4396,13 @@ static Variable GetLastDisturbed(const std::vector<Variable> &args, const Routin
     if (const Variable *lastDisturbed = ctx.execution.findArg(ArgKind::LastDisturbed)) {
         return *lastDisturbed;
     }
+    // Ours: outside OnInvDisturbed (a user-defined event or a delayed command
+    // the script queued) the placeable's last disturber.
+    const Variable *callerArg = ctx.execution.findArg(ArgKind::Caller);
+    auto caller = callerArg ? ctx.game.getObjectById(callerArg->objectId) : nullptr;
+    if (caller && caller->type() == ObjectType::Placeable) {
+        return Variable::ofObject(static_cast<const Placeable &>(*caller).lastDisturbed());
+    }
     return Variable::ofObject(kObjectInvalid);
 }
 

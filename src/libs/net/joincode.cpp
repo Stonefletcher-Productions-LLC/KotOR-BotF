@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cstring>
+#include <cwctype>
 
 #ifdef _WIN32
 #include <winsock2.h>
@@ -128,11 +129,14 @@ std::string parsePeerEndpoint(std::string_view text) {
     }
     in_addr ipv4 {};
     in6_addr ipv6 {};
-    if (inet_pton(AF_INET, host.c_str(), &ipv4) == 1) {
+    if (text.front() != '[' && inet_pton(AF_INET, host.c_str(), &ipv4) == 1) {
         return host + ":" + std::to_string(port);
     }
     if (text.front() == '[' && inet_pton(AF_INET6, host.c_str(), &ipv6) == 1) {
-        return "[" + host + "]:" + std::to_string(port);
+        char canonical[INET6_ADDRSTRLEN] {};
+        if (inet_ntop(AF_INET6, &ipv6, canonical, sizeof(canonical))) {
+            return "[" + std::string(canonical) + "]:" + std::to_string(port);
+        }
     }
     return {};
 }
@@ -140,6 +144,9 @@ std::string parsePeerEndpoint(std::string_view text) {
 } // namespace
 
 std::vector<std::string> peerInviteAddresses(std::string_view text) {
+    while (!text.empty() && std::isspace(static_cast<unsigned char>(text.front()))) text.remove_prefix(1);
+    while (!text.empty() && std::isspace(static_cast<unsigned char>(text.back()))) text.remove_suffix(1);
+    if (text.size() > 96) return {};
     if (!hasPeerInvitePrefix(text)) {
         return {};
     }
@@ -159,59 +166,92 @@ std::string combinePeerInvites(const std::string &ipv6, const std::string &mappe
     return ipv6 + "," + mappedIpv4.substr(5);
 }
 
-namespace {
-
-void addPeerInvite(PeerInvites &invites, bool &hasGlobalAddress, const sockaddr *address, uint16_t port, bool overlayInterface) {
-    char buffer[INET6_ADDRSTRLEN] {};
-    if (address->sa_family == AF_INET6) {
-        const auto &ip = reinterpret_cast<const sockaddr_in6 *>(address)->sin6_addr;
-        // Only advertise globally scoped IPv6. Link-local addresses need a zone
-        // on the guest and cannot be used across networks.
-        if (!overlayInterface && (ip.s6_addr[0] & 0xe0) == 0x20 && invites.globalIpv6.empty() &&
-            inet_ntop(AF_INET6, &ip, buffer, sizeof(buffer))) {
-            invites.globalIpv6 = "BOTF-[" + std::string(buffer) + "]:" + std::to_string(port);
-            invites.direct = invites.globalIpv6;
-            hasGlobalAddress = true;
-        }
-        return;
-    }
-    if (address->sa_family != AF_INET) {
-        return;
-    }
-    const auto &ip = reinterpret_cast<const sockaddr_in *>(address)->sin_addr;
-    const auto value = ntohl(ip.s_addr);
-    if ((value >> 24) == 127 || (value >> 16) == 0xa9fe || !value ||
-        !inet_ntop(AF_INET, &ip, buffer, sizeof(buffer))) {
-        return;
-    }
-    auto invite = "BOTF-" + std::string(buffer) + ":" + std::to_string(port);
-    if ((value & 0xffc00000) == 0x64400000) {
-        if (overlayInterface && invites.tailscale.empty()) {
-            invites.tailscale = std::move(invite);
-        }
-        return;
-    }
-    const bool privateAddress = (value >> 24) == 10 || (value >> 20) == 0xac1 || (value >> 16) == 0xc0a8;
-    if (invites.direct.empty() || (!privateAddress && !hasGlobalAddress)) {
-        invites.direct = std::move(invite);
-        hasGlobalAddress = !privateAddress;
-    }
+std::string normalizePeerInvite(std::string_view text) {
+    const auto addresses = peerInviteAddresses(text);
+    if (addresses.empty()) return {};
+    return "BOTF-" + addresses.front() + (addresses.size() == 2 ? "," + addresses.back() : "");
 }
 
-} // namespace
+std::string sanitizeJoinEntry(std::string_view text) {
+    // Do not join words across separators: a chat message may surround an invite.
+    for (size_t i = 0; i < text.size(); ++i) {
+        if ((i == 0 || !std::isalnum(static_cast<unsigned char>(text[i - 1]))) &&
+            hasPeerInvitePrefix(text.substr(i))) {
+            auto token = text.substr(i);
+            auto end = token.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-:.[],");
+            token = token.substr(0, end);
+            if (auto address = normalizePeerInvite(token); !address.empty()) {
+                return address;
+            }
+        }
+    }
+    while (!text.empty() && std::isspace(static_cast<unsigned char>(text.front()))) {
+        text.remove_prefix(1);
+    }
+    while (!text.empty() && std::isspace(static_cast<unsigned char>(text.back()))) {
+        text.remove_suffix(1);
+    }
+    if (text.size() > 96) {
+        return {};
+    }
+    std::string out(text);
+    std::transform(out.begin(), out.end(), out.begin(), [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+    return out;
+}
+
+PeerInvites selectPeerInvites(const std::vector<PeerInviteCandidate> &candidates, uint16_t port) {
+    PeerInvites invites;
+    const PeerInviteCandidate *best = nullptr;
+    for (const auto &candidate : candidates) {
+        in6_addr ipv6 {};
+        if (inet_pton(AF_INET6, candidate.address.c_str(), &ipv6) == 1) {
+            const auto *bytes = ipv6.s6_addr;
+            const bool teredo = bytes[0] == 0x20 && bytes[1] == 0x01 && bytes[2] == 0 && bytes[3] == 0;
+            const bool sixToFour = bytes[0] == 0x20 && bytes[1] == 0x02;
+            if (!candidate.virtualInterface && !candidate.tailscale && (bytes[0] & 0xe0) == 0x20 &&
+                !teredo && !sixToFour && invites.globalIpv6.empty()) {
+                invites.globalIpv6 = "BOTF-[" + candidate.address + "]:" + std::to_string(port);
+            }
+            continue;
+        }
+        in_addr ip {};
+        if (inet_pton(AF_INET, candidate.address.c_str(), &ip) != 1) {
+            continue;
+        }
+        const auto value = ntohl(ip.s_addr);
+        if ((value >> 24) == 0 || (value >> 24) == 127 || (value >> 16) == 0xa9fe || (value >> 28) >= 14) {
+            continue;
+        }
+        auto invite = "BOTF-" + candidate.address + ":" + std::to_string(port);
+        if (candidate.tailscale) {
+            if ((value & 0xffc00000) == 0x64400000 && invites.tailscale.empty()) {
+                invites.tailscale = std::move(invite);
+            }
+            continue;
+        }
+        if (candidate.virtualInterface) {
+            continue;
+        }
+        if (!best || (candidate.defaultGateway && !best->defaultGateway) ||
+            (candidate.defaultGateway == best->defaultGateway && candidate.metric < best->metric)) {
+            best = &candidate;
+            invites.direct = std::move(invite);
+        }
+    }
+    return invites;
+}
 
 PeerInvites localPeerInvites(uint16_t port) {
-    PeerInvites invites;
-    bool hasGlobalAddress = false;
+    std::vector<PeerInviteCandidate> candidates;
 #ifdef _WIN32
-    const ULONG flags = GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_DNS_SERVER;
+    const ULONG flags = GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_DNS_SERVER | GAA_FLAG_INCLUDE_GATEWAYS;
     ULONG size = 15000;
-    std::vector<unsigned char> buffer(size);
-    auto *adapters = reinterpret_cast<IP_ADAPTER_ADDRESSES *>(buffer.data());
+    std::vector<unsigned char> adapterBuffer(size);
+    auto *adapters = reinterpret_cast<IP_ADAPTER_ADDRESSES *>(adapterBuffer.data());
     auto result = GetAdaptersAddresses(AF_UNSPEC, flags, nullptr, adapters, &size);
     if (result == ERROR_BUFFER_OVERFLOW) {
-        buffer.resize(size);
-        adapters = reinterpret_cast<IP_ADAPTER_ADDRESSES *>(buffer.data());
+        adapterBuffer.resize(size);
+        adapters = reinterpret_cast<IP_ADAPTER_ADDRESSES *>(adapterBuffer.data());
         result = GetAdaptersAddresses(AF_UNSPEC, flags, nullptr, adapters, &size);
     }
     if (result == NO_ERROR) {
@@ -219,10 +259,34 @@ PeerInvites localPeerInvites(uint16_t port) {
             if (adapter->OperStatus != IfOperStatusUp || adapter->IfType == IF_TYPE_SOFTWARE_LOOPBACK) {
                 continue;
             }
-            const bool overlayInterface = adapter->FriendlyName &&
-                std::wstring_view(adapter->FriendlyName).find(L"Tailscale") != std::wstring_view::npos;
+            std::wstring name = adapter->FriendlyName ? adapter->FriendlyName : L"";
+            name += L" ";
+            name += adapter->Description ? adapter->Description : L"";
+            std::transform(name.begin(), name.end(), name.begin(), [](wchar_t c) { return std::towlower(c); });
+            const bool tailscale = name.find(L"tailscale") != std::wstring::npos;
+            bool virtualInterface = adapter->IfType != IF_TYPE_ETHERNET_CSMACD && adapter->IfType != IF_TYPE_IEEE80211;
+            for (auto marker : {L"vethernet", L"hyper-v", L"virtualbox", L"vmware", L"docker", L"vpn", L"tap-", L"wintun"}) {
+                virtualInterface = virtualInterface || name.find(marker) != std::wstring::npos;
+            }
+            bool gateway = false;
+            for (auto *entry = adapter->FirstGatewayAddress; entry; entry = entry->Next) {
+                auto *address = entry->Address.lpSockaddr;
+                gateway = gateway || (address && address->sa_family == AF_INET &&
+                                      reinterpret_cast<const sockaddr_in *>(address)->sin_addr.s_addr != 0);
+            }
             for (auto *address = adapter->FirstUnicastAddress; address; address = address->Next) {
-                addPeerInvite(invites, hasGlobalAddress, address->Address.lpSockaddr, port, overlayInterface);
+                auto *socket = address->Address.lpSockaddr;
+                if (!socket || (socket->sa_family != AF_INET && socket->sa_family != AF_INET6) ||
+                    address->DadState != IpDadStatePreferred || address->ValidLifetime == 0 ||
+                    (socket->sa_family == AF_INET6 && address->SuffixOrigin == IpSuffixOriginRandom)) {
+                    continue;
+                }
+                char buffer[INET6_ADDRSTRLEN] {};
+                const void *ip = socket->sa_family == AF_INET ? static_cast<const void *>(&reinterpret_cast<const sockaddr_in *>(socket)->sin_addr)
+                                                              : static_cast<const void *>(&reinterpret_cast<const sockaddr_in6 *>(socket)->sin6_addr);
+                if (inet_ntop(socket->sa_family, ip, buffer, sizeof(buffer))) {
+                    candidates.push_back({buffer, gateway, adapter->Ipv4Metric, virtualInterface, tailscale});
+                }
             }
         }
     }
@@ -230,20 +294,32 @@ PeerInvites localPeerInvites(uint16_t port) {
     ifaddrs *addresses = nullptr;
     if (getifaddrs(&addresses) == 0) {
         for (auto *address = addresses; address; address = address->ifa_next) {
-            if (address->ifa_addr && (address->ifa_flags & IFF_UP) && !(address->ifa_flags & IFF_LOOPBACK)) {
-                const std::string_view name(address->ifa_name);
+            if (!address->ifa_addr || (address->ifa_addr->sa_family != AF_INET && address->ifa_addr->sa_family != AF_INET6) ||
+                !(address->ifa_flags & IFF_UP) || (address->ifa_flags & IFF_LOOPBACK)) {
+                continue;
+            }
+            const std::string_view name(address->ifa_name);
 #ifdef __APPLE__
-                const bool overlayInterface = name.rfind("utun", 0) == 0;
+            const bool tailscale = name.rfind("utun", 0) == 0;
 #else
-                const bool overlayInterface = name.rfind("tailscale", 0) == 0;
+            const bool tailscale = name.rfind("tailscale", 0) == 0;
 #endif
-                addPeerInvite(invites, hasGlobalAddress, address->ifa_addr, port, overlayInterface);
+            bool virtualInterface = (address->ifa_flags & IFF_POINTOPOINT) != 0;
+            for (auto prefix : {"veth", "docker", "virbr", "vbox", "vmnet", "br-", "tun", "tap", "utun", "wg"}) {
+                virtualInterface = virtualInterface || name.rfind(prefix, 0) == 0;
+            }
+            char buffer[INET6_ADDRSTRLEN] {};
+            const auto *socket = address->ifa_addr;
+            const void *ip = socket->sa_family == AF_INET ? static_cast<const void *>(&reinterpret_cast<const sockaddr_in *>(socket)->sin_addr)
+                                                          : static_cast<const void *>(&reinterpret_cast<const sockaddr_in6 *>(socket)->sin6_addr);
+            if (inet_ntop(socket->sa_family, ip, buffer, sizeof(buffer))) {
+                candidates.push_back({buffer, false, 0, virtualInterface, tailscale});
             }
         }
         freeifaddrs(addresses);
     }
 #endif
-    return invites;
+    return selectPeerInvites(candidates, port);
 }
 
 namespace {

@@ -16,6 +16,8 @@ def exchange(stream, expected, **request):
         stream.write(json.dumps(request).encode() + b"\n")
         stream.flush()
     response = json.loads(stream.readline(16385))
+    if not isinstance(response, dict):
+        raise RuntimeError(f"Expected {expected}, got a reply that is not a JSON object")
     if response.get("op") != expected:
         raise RuntimeError(f"Expected {expected}, got {response.get('op')}: {response.get('error', '')}")
     return response
@@ -68,7 +70,7 @@ def main():
     options = args.parse_args()
     try:
         check(options.host, options.port, options.timeout)
-    except (OSError, ValueError, KeyError, RuntimeError) as exc:
+    except (OSError, ValueError, KeyError, TypeError, RuntimeError) as exc:
         print(f"Endpoint check failed: {exc}", file=sys.stderr)
         return 1
     return 0

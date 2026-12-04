@@ -140,6 +140,15 @@ struct MovementHarness {
         game->party().setPlayer(pc);
     }
 
+    // A use point (pwk) offset from the placeable, on the corridor.
+    void giveUsePoint(Placeable &placeable, const glm::vec3 &localPoint) {
+        auto walkmesh = std::make_shared<graphics::Walkmesh>();
+        walkmesh->relativeUsePositions[0] = localPoint;
+        auto node = std::make_shared<scene::WalkmeshSceneNode>(
+            walkmesh, sceneGraph, engine.services().graphics, engine.services().audio, engine.services().resource);
+        TestGameModule::setPlaceableWalkmesh(placeable, node);
+    }
+
     std::shared_ptr<Creature> spawn(const glm::vec3 &position) {
         auto creature = game->newCreature();
         creature->setWalkRate(0);
@@ -195,32 +204,43 @@ TEST(RoomCollision, camera_culling_preserves_floor_and_walls_for_remote_actors) 
     EXPECT_FALSE(graph.testElevation({0.0f, 0.0f, 0.1f}, collision));
 }
 
+// Steers a walker that never moves for long enough to cross the progress
+// check, so the unstuck branch picks a direction, and returns the force of the
+// last tick (the unstuck direction, held for a second, plus the keepout).
 glm::vec3 steerWithoutProgress(MovementHarness &harness, const glm::vec3 &position, const glm::vec3 &next) {
     harness.pc->setPosition(position);
     const Uniwalk &uni = harness.area->pathfinder().uni;
-    harness.pc->computeSteeringForce(uni, next, kTick);
-    // The creature did not move since the previous tick.
-    return harness.pc->computeSteeringForce(uni, next, kTick);
+    glm::vec3 force {0.0f};
+    // The creature does not move between ticks; five ticks cross the 100 ms check.
+    for (int tick = 0; tick < 5; ++tick) {
+        force = harness.pc->computeSteeringForce(uni, next, kTick);
+    }
+    return force;
 }
 
 // T4: retired C10Unstuck.side_step_goes_to_the_open_side_of_the_walkmesh_and_stays_planar: our deterministic open-side side-step was replaced by upstream's unstuck (Creature::computeSteeringForce: a random direction held for 1 s, z included); the no-stall branch stays covered by C10Unstuck.progress_means_no_side_step
 // T4: retired C10Unstuck.side_step_avoids_a_creature_on_the_open_side: the side-step that probed for creatures is gone; upstream meets a creature at the step test and plans a way round it (C10Avoidance.walking_down_a_corridor_goes_around_a_standing_creature, C10GiveUp.a_bump_records_the_blocking_creature)
 
-// MERGE-NOTE(t4): kept off, decision the owner has not made: upstream's unstuck (Creature::computeSteeringForce) draws its direction from the gameplay stream (randomFloat), ours drew nothing and was identical across runs; whether a stuck walk may consume gameplay randomness (co-op determinism, replays) is the owner's call
-#if 0
+// Unstuck steering draws its direction from the movement stream, not the
+// gameplay one (owner's decision): a stuck walk must not shift combat or loot
+// rolls. One seed still fixes the direction, so runs stay identical.
 TEST(C10Unstuck, side_step_is_identical_across_runs_and_draws_no_gameplay_randomness) {
     glm::vec3 first;
     glm::vec3 second;
     uint64_t drawsFirst = 0;
     uint64_t drawsSecond = 0;
+    uint64_t movementFirst = 0;
     {
         MovementHarness harness;
+        setRandomSeed(1234);
         uint64_t before = gameplayRandom().draws();
         first = steerWithoutProgress(harness, glm::vec3(0.0f, 0.3f, 0.0f), glm::vec3(5.0f, 0.3f, 0.0f));
         drawsFirst = gameplayRandom().draws() - before;
+        movementFirst = movementRandom().draws();
     }
     {
         MovementHarness harness;
+        setRandomSeed(1234);
         uint64_t before = gameplayRandom().draws();
         second = steerWithoutProgress(harness, glm::vec3(0.0f, 0.3f, 0.0f), glm::vec3(5.0f, 0.3f, 0.0f));
         drawsSecond = gameplayRandom().draws() - before;
@@ -228,19 +248,54 @@ TEST(C10Unstuck, side_step_is_identical_across_runs_and_draws_no_gameplay_random
     EXPECT_EQ(first, second);
     EXPECT_EQ(0u, drawsFirst);
     EXPECT_EQ(0u, drawsSecond);
+    // The unstuck branch did run: it drew its direction from the movement stream.
+    EXPECT_EQ(3u, movementFirst);
 }
-#endif
+
+// The gameplay stream is in the same state after a stretch with a stuck
+// walker's unstuck attempts as after the same stretch with a walker that
+// makes progress: the next attack or loot roll is the same either way.
+TEST(C10Unstuck, unstuck_attempts_leave_the_gameplay_stream_untouched) {
+    const auto nextGameplayRolls = [](bool stuck) {
+        MovementHarness harness;
+        setRandomSeed(4242);
+        const Uniwalk &uni = harness.area->pathfinder().uni;
+        const glm::vec3 destination {5.0f, 0.3f, 0.0f};
+        // Three seconds of ticks: a stuck walker retries every second.
+        for (int tick = 0; tick < 90; ++tick) {
+            harness.pc->setPosition(stuck ? glm::vec3(0.0f, 0.3f, 0.0f) : glm::vec3(0.05f * tick, 0.3f, 0.0f));
+            harness.pc->computeSteeringForce(uni, destination, kTick);
+        }
+        std::vector<int> rolls;
+        for (int i = 0; i < 8; ++i) {
+            rolls.push_back(randomInt(1, 20));
+        }
+        return std::make_pair(movementRandom().draws(), rolls);
+    };
+    const auto [stuckMovementDraws, stuckRolls] = nextGameplayRolls(true);
+    const auto [walkingMovementDraws, walkingRolls] = nextGameplayRolls(false);
+    EXPECT_GE(stuckMovementDraws, 6u); // at least two unstuck retries
+    EXPECT_EQ(0u, walkingMovementDraws);
+    EXPECT_EQ(walkingRolls, stuckRolls);
+}
 
 TEST(C10Unstuck, progress_means_no_side_step) {
     MovementHarness harness;
     const Uniwalk &uni = harness.area->pathfinder().uni;
+    const glm::vec3 destination {5.0f, 1.5f, 0.0f};
     harness.pc->setPosition(glm::vec3(0.0f, 1.5f, 0.0f));
-    harness.pc->computeSteeringForce(uni, glm::vec3(5.0f, 1.5f, 0.0f), kTick);
-    harness.pc->setPosition(glm::vec3(0.1f, 1.5f, 0.0f));
-    glm::vec3 force = harness.pc->computeSteeringForce(uni, glm::vec3(5.0f, 1.5f, 0.0f), kTick);
-    // Only the desired direction and the wall keep-out remain.
-    EXPECT_GT(force.x, 0.9f);
-    EXPECT_GT(force.y, -0.5f);
+    const uint64_t drawsBefore = gameplayRandom().draws();
+    harness.pc->computeSteeringForce(uni, destination, kTick);
+
+    // A single tick never reaches the 100 ms progress check. Give it enough
+    // moving samples to cross the interval and check steering on that frame.
+    for (int step = 1; step <= 4; ++step) {
+        harness.pc->setPosition(glm::vec3(0.1f * step, 1.5f, 0.0f));
+        const glm::vec3 force = harness.pc->computeSteeringForce(uni, destination, kTick);
+        EXPECT_GT(force.x, 0.9f);
+        EXPECT_GT(force.y, -0.5f);
+    }
+    EXPECT_EQ(drawsBefore, gameplayRandom().draws());
 }
 
 // A walker standing on the point it steers for wants nothing, and the force is
@@ -1178,14 +1233,15 @@ TEST(C10DoorBetween, a_queued_container_click_stops_when_a_dialog_is_under_way) 
     EXPECT_FALSE(box->isOpen());
 }
 
-// MERGE-NOTE(t5): kept off, the give-up of BUG-c10movement-1 is restored, so the action now ends; what is left is the fixture gap: the placeable's use point is its own origin, off the walkmesh, without the pwk use point the fixture cannot give it (no model mocks), so the walk to it finds no path and gives up where it stands
-#if 0
 TEST(C10DoorBetween, clicking_a_container_off_the_walkmesh_walks_to_the_ground_beside_it) {
     MovementHarness harness;
     auto box = harness.game->newPlaceable();
     box->setPosition(glm::vec3(10.0f, 3.0f, 0.0f)); // 1 m past the corridor's edge
     box->setHasInventory(true);
     harness.area->add(box);
+    // The pwk use point sits 1 m back, on the corridor; without it the
+    // placeable's origin is off the ground and the walk gives up.
+    harness.giveUsePoint(*box, glm::vec3(0.0f, -1.0f, 0.0f));
     // MERGE-NOTE(next/D): no setOnReached() upstream, as above.
     auto action = harness.game->newAction<OpenContainerAction>(box);
     harness.pc->addAction(action);
@@ -1197,15 +1253,13 @@ TEST(C10DoorBetween, clicking_a_container_off_the_walkmesh_walks_to_the_ground_b
     EXPECT_GT(openedAt.x, 7.0f);
     EXPECT_LT(glm::distance(glm::vec2(openedAt), glm::vec2(box->position())), 3.5f);
 }
-#endif
 
-// MERGE-NOTE(t5): kept off, the give-up of BUG-c10movement-1 is restored, so the action now ends; what is left is the fixture gap: the placeable's use point is its own origin, off the walkmesh, without the pwk use point the fixture cannot give it (no model mocks), so the walk to it finds no path and gives up where it stands
-#if 0
 TEST(C10DoorBetween, using_a_placeable_off_the_walkmesh_walks_to_the_ground_beside_it) {
     MovementHarness harness;
     auto panel = harness.game->newPlaceable();
     panel->setPosition(glm::vec3(10.0f, 3.0f, 0.0f));
     harness.area->add(panel);
+    harness.giveUsePoint(*panel, glm::vec3(0.0f, -1.0f, 0.0f));
     // MERGE-NOTE(next/D): upstream's ActionInteractObject queues an OpenContainerAction.
     auto action = harness.game->newAction<OpenContainerAction>(panel);
     harness.pc->addAction(action);
@@ -1214,7 +1268,6 @@ TEST(C10DoorBetween, using_a_placeable_off_the_walkmesh_walks_to_the_ground_besi
     ticksUntilIdle(harness);
     EXPECT_GT(harness.pc->position().x, 7.0f);
 }
-#endif
 
 TEST(C10DoorBetween, using_an_unreachable_placeable_gives_up) {
     MovementHarness harness;

@@ -259,7 +259,9 @@ foreach ($game in $games) {
         }
         $lines.Add("quit")
         $commandPath = Join-Path $runDir "commands.txt"
-        Set-Content -LiteralPath $commandPath -Value $lines -Encoding utf8
+        # No byte-order mark: Windows PowerShell's "-Encoding utf8" writes one, and the engine would
+        # read it as part of the first command ("graphics on|off"), which then does not run.
+        [System.IO.File]::WriteAllLines($commandPath, $lines, (New-Object System.Text.UTF8Encoding $false))
 
         $capturePasses = if ($VerifyReproducibility) { 2 } else { 1 }
         for ($capturePass = 1; $capturePass -le $capturePasses; ++$capturePass) {

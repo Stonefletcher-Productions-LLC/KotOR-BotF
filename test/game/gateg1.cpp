@@ -27,6 +27,7 @@
 #include "../fixtures/game.h"
 #include "../fixtures/scene.h"
 
+#include "reone/game/action/castspellatobject.h"
 #include "reone/game/action/moveawayfromobject.h"
 #include "reone/game/action/randomwalk.h"
 #include "reone/game/action/wait.h"
@@ -43,6 +44,9 @@
 #include "reone/game/areamapstate.h"
 #include "reone/game/object/area.h"
 #include "reone/game/object/creature.h"
+#include "reone/game/room.h"
+#include "reone/graphics/walkmesh.h"
+#include "reone/scene/node/walkmesh.h"
 #include "reone/game/object/item.h"
 #include "reone/game/object/module.h"
 #include "reone/game/object/trigger.h"
@@ -412,27 +416,50 @@ TEST(GateG1Effects, choke_holds_the_creature) {
     EXPECT_FALSE(trask->isMovementRestricted());
 }
 
-// MERGE-NOTE(next/D): reads ForcePushTargetedEffect::kPushDistance, our throw distance, which
-// upstream's push has no form of; re-derive the expected landing from upstream's rule.
-#if 0
 TEST(GateG1Effects, force_push_targeted_throws_away_from_the_centre) {
+    // The push carries the creature over walkable ground.
+    NiceMock<scene::MockSceneGraph> plane;
+    auto walkmesh = std::make_shared<graphics::Walkmesh>();
+    auto room = std::make_shared<Room>("plane", glm::vec3(0.0f), nullptr, nullptr);
+    auto roomNode = std::make_shared<scene::WalkmeshSceneNode>(
+        walkmesh, plane, testEngine().services().graphics, testEngine().services().audio, testEngine().services().resource);
+    roomNode->setUser(*room);
+    ON_CALL(plane, findRoomWalkmesh(_)).WillByDefault(Return(roomNode));
+    ON_CALL(plane, findRoomFace(_, _, _))
+        .WillByDefault(Return(std::optional<scene::RoomFace>(scene::RoomFace {0, 0.0f, glm::vec3(0.0f, 0.0f, 1.0f)})));
+    ON_CALL(testEngine().sceneModule().graphs(), get(_)).WillByDefault(ReturnRef(plane));
+    ON_CALL(dynamic_cast<MockSurfaces &>(testEngine().services().game.surfaces), isWalkable(_))
+        .WillByDefault(Return(true));
     G1Harness harness;
+    // Only a world object pushes; the targeted form still names its centre.
+    auto pusher = harness.game().newCreature();
     auto soldier = harness.game().newCreature();
+    for (auto *creature : {pusher.get(), soldier.get()}) {
+        creature->setPC(false);
+        creature->setMaxHitPoints(10);
+        creature->setCurrentHitPoints(10);
+    }
+    auto area = harness.game().module()->area();
+    pusher->setPosition(glm::vec3(100.0f, 0.0f, 0.0f));
+    area->add(pusher);
+    area->add(soldier);
     soldier->setPosition(glm::vec3(1.0f, 0.0f, 0.0f));
     auto centre = std::make_shared<Location>(glm::vec3(0.0f), 0.0f);
-    soldier->applyEffect(std::make_shared<ForcePushTargetedEffect>(centre, false), DurationType::Instant);
-    // The throw advances in the simulation tick (c08effects.cpp covers it).
+    auto push = std::make_shared<ForcePushTargetedEffect>(centre, false);
+    push->setSaveFacingCreator(pusher);
+    soldier->applyEffect(push, DurationType::Temporary, 1.0f);
+    EXPECT_TRUE(soldier->isForcePushed()) << "creator bound and push started";
+    // The throw advances in the simulation tick at the default 5 m.
     for (int i = 0; i < 30; ++i) {
         soldier->update(1.0f / 30.0f);
     }
-    EXPECT_NEAR(1.0f + ForcePushTargetedEffect::kPushDistance, soldier->position().x, 1e-3f);
+    EXPECT_NEAR(6.0f, soldier->position().x, 1e-3f);
     EXPECT_NEAR(0.0f, soldier->position().y, 1e-4f);
 
     // Facing the centre: (-sin f, cos f) points back at the origin.
     float facing = soldier->getFacing();
     EXPECT_NEAR(-1.0f, -std::sin(facing), 1e-4f);
 }
-#endif
 
 TEST(GateG1Effects, force_push_targeted_leaves_the_dead) {
     G1Harness harness;
@@ -542,13 +569,14 @@ protected:
 
 } // namespace
 
-// MERGE-NOTE(t4): kept off, after equipMostDamagingMeleeWeapon / equipMostDamagingRangedWeapon and
-// 30 updates the soldier holds nothing (rightWeapon null) while the ranged call reports a change:
-// the harness gives upstream's equip queue (inventoryOwnerOf, the attack-score choice) something it
-// lacks; not traced further here.
-#if 0
 TEST_F(GateG1Weapons, equip_most_damaging_actions_equip_the_weapon) {
     auto soldier = harness.game().newCreature();
+    // A live creature in the area: a raw template creature starts down, and
+    // its queued equip does not run.
+    soldier->setPC(false);
+    soldier->setMaxHitPoints(10);
+    soldier->setCurrentHitPoints(10);
+    harness.game().module()->area()->add(soldier);
     auto saber = makeWeapon(harness.game(), "saber", 8);
     auto pistol = makeWeapon(harness.game(), "pistol", 12);
     soldier->addItem(saber);
@@ -575,24 +603,38 @@ TEST_F(GateG1Weapons, equip_most_damaging_actions_equip_the_weapon) {
     EXPECT_FALSE(equipMostDamagingRangedWeapon(harness.game(), *soldier, nullptr));
     EXPECT_EQ(pistol, soldier->getEquippedItem(InventorySlots::rightWeapon));
 }
-#endif
 
-// MERGE-NOTE(t4): kept off, upstream's MoveAwayFromObject completes on its first tick in the
-// harness area even over a walkable scene-graph mock: the flight needs a pathfinder/walkmesh the
-// harness does not build (move_away_completes_when_already_far_enough covers the other branch).
-#if 0
 TEST(GateG1Actions, move_away_chooses_a_point_at_range) {
-    // A walkable plane: upstream gives the flight up where it cannot walk.
+    // A walkable plane with a pathfinder floor: upstream gives the flight up
+    // where it cannot walk.
     NiceMock<scene::MockSceneGraph> plane;
     ON_CALL(plane, testElevation(_, _)).WillByDefault(Invoke([](const glm::vec3 &position, scene::Collision &collision) {
         collision.intersection = glm::vec3(position.x, position.y, 0.0f);
         collision.user = nullptr;
         return true;
     }));
+    auto walkmesh = std::make_shared<graphics::Walkmesh>();
+    auto room = std::make_shared<Room>("plane", glm::vec3(0.0f), nullptr, nullptr);
+    auto roomNode = std::make_shared<scene::WalkmeshSceneNode>(
+        walkmesh, plane, testEngine().services().graphics, testEngine().services().audio, testEngine().services().resource);
+    roomNode->setUser(*room);
+    ON_CALL(plane, findRoomWalkmesh(_)).WillByDefault(Return(roomNode));
+    ON_CALL(plane, findRoomFace(_, _, _))
+        .WillByDefault(Return(std::optional<scene::RoomFace>(scene::RoomFace {0, 0.0f, glm::vec3(0.0f, 0.0f, 1.0f)})));
     ON_CALL(testEngine().sceneModule().graphs(), get(_)).WillByDefault(ReturnRef(plane));
+    ON_CALL(dynamic_cast<MockSurfaces &>(testEngine().services().game.surfaces), isWalkable(_))
+        .WillByDefault(Return(true));
     G1Harness harness;
+    auto area = harness.game().module()->area();
+    TestGameModule::addFlatPathfinderFloor(*area);
     auto coward = harness.game().newCreature();
     auto enemy = harness.game().newCreature();
+    for (const auto &creature : {coward, enemy}) {
+        creature->setPC(false);
+        creature->setMaxHitPoints(10);
+        creature->setCurrentHitPoints(10);
+        area->add(creature);
+    }
     coward->setPosition(glm::vec3(2.0f, 0.0f, 0.0f));
     enemy->setPosition(glm::vec3(0.0f));
 
@@ -604,7 +646,6 @@ TEST(GateG1Actions, move_away_chooses_a_point_at_range) {
     EXPECT_GE(coward->position().x, 2.0f);
     EXPECT_NEAR(0.0f, coward->position().y, 1e-4f);
 }
-#endif
 
 TEST(GateG1Actions, move_away_completes_when_already_far_enough) {
     G1Harness harness;
@@ -663,10 +704,6 @@ TEST(GateG1Actions, random_walk_draws_from_the_gameplay_stream) {
     EXPECT_EQ(destinations(3), destinations(3));
 }
 
-// MERGE-NOTE(next/D): upstream has no CastFakeSpellAtObjectAction; ActionCastFakeSpellAtObject
-// queues a CastSpellAtObjectAction with fake=true through submitScriptCast. These two tests
-// target our replaced action and need rewriting against that path.
-#if 0
 TEST(GateG1Actions, fake_cast_runs_its_timeline) {
     TestEngine &engine = testEngine();
     auto spell = std::make_shared<Spell>();
@@ -678,40 +715,67 @@ TEST(GateG1Actions, fake_cast_runs_its_timeline) {
         .WillRepeatedly(Return(spell));
 
     G1Harness harness;
+    auto area = harness.game().module()->area();
     auto jedi = harness.game().newCreature();
     auto trask = harness.game().newCreature();
+    for (const auto &creature : {jedi, trask}) {
+        creature->setPC(false);
+        creature->setMaxHitPoints(10);
+        creature->setCurrentHitPoints(10);
+        area->add(creature);
+    }
     trask->setPosition(glm::vec3(0.0f, 5.0f, 0.0f));
     int hitPoints = trask->currentHitPoints();
 
-    auto action = harness.game().newAction<CastFakeSpellAtObjectAction>(
-        static_cast<SpellType>(9), trask, ProjectilePathType::Default);
-    int ticks = 0;
-    while (!action->isCompleted() && ticks < 100) {
-        action->execute(action, *jedi, 1.0f / 30.0f);
-        if (!action->isCompleted()) {
-            EXPECT_TRUE(jedi->isMovementRestricted());
-        }
-        ++ticks;
-    }
-    EXPECT_TRUE(action->isCompleted());
-    // conjure 0.1 s + cast 0.2 s at 30 Hz
-    EXPECT_GE(ticks, 9);
-    EXPECT_LE(ticks, 11);
-    EXPECT_FALSE(jedi->isMovementRestricted());
-    EXPECT_EQ(hitPoints, trask->currentHitPoints());
-    EXPECT_EQ(-1, jedi->getLastForcePower());
+    // The script command schedules the fake cast on the creature's round.
+    harness.callAs(jedi, "ActionCastFakeSpellAtObject",
+                   {Variable::ofInt(9), Variable::ofObject(trask->id()), Variable::ofInt(0)});
 
+    bool castRan = false;
+    for (int i = 0; i < 180; ++i) {
+        TestGameModule::advanceWorldTime(harness.game(), 1.0f / 30.0f);
+        harness.game().combat().update(1.0f / 30.0f);
+        for (const auto &action : jedi->actions()) {
+            castRan = castRan || dyn_cast<CastSpellAtObjectAction>(action.get()) != nullptr;
+        }
+        if (auto current = jedi->getCurrentAction()) {
+            castRan = castRan || dyn_cast<CastSpellAtObjectAction>(current.get()) != nullptr;
+        }
+        jedi->update(1.0f / 30.0f);
+        trask->update(1.0f / 30.0f);
+    }
+    EXPECT_TRUE(castRan) << "the scheduled fake cast reached the caster's queue";
+    // A fake cast shows the timeline and hurts no one.
+    EXPECT_EQ(hitPoints, trask->currentHitPoints());
     Mock::VerifyAndClearExpectations(&engine.gameModule().spells());
 }
 
 TEST(GateG1Actions, fake_cast_of_an_unknown_spell_completes_at_once) {
     G1Harness harness;
+    auto area = harness.game().module()->area();
     auto jedi = harness.game().newCreature();
     auto trask = harness.game().newCreature();
-    auto action = harness.game().newAction<CastFakeSpellAtObjectAction>(
-        static_cast<SpellType>(12345), trask, ProjectilePathType::Default);
-    action->execute(action, *jedi, 1.0f / 30.0f);
-    EXPECT_TRUE(action->isCompleted());
+    for (const auto &creature : {jedi, trask}) {
+        creature->setPC(false);
+        creature->setMaxHitPoints(10);
+        creature->setCurrentHitPoints(10);
+        area->add(creature);
+    }
+    trask->setPosition(glm::vec3(0.0f, 5.0f, 0.0f));
+
+    // spells.2da has no row for the power: the routine schedules nothing.
+    harness.callAs(jedi, "ActionCastFakeSpellAtObject",
+                   {Variable::ofInt(12345), Variable::ofObject(trask->id()), Variable::ofInt(0)});
+    bool castRan = false;
+    for (int i = 0; i < 60; ++i) {
+        TestGameModule::advanceWorldTime(harness.game(), 1.0f / 30.0f);
+        harness.game().combat().update(1.0f / 30.0f);
+        for (const auto &action : jedi->actions()) {
+            castRan = castRan || dyn_cast<CastSpellAtObjectAction>(action.get()) != nullptr;
+        }
+        jedi->update(1.0f / 30.0f);
+        trask->update(1.0f / 30.0f);
+    }
+    EXPECT_FALSE(castRan);
     EXPECT_FALSE(jedi->isMovementRestricted());
 }
-#endif

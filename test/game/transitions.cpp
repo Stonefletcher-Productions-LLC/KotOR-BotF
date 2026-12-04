@@ -25,7 +25,6 @@
 
 #include "../fixtures/engine.h"
 
-#include "../../src/libs/game/action/commonactions.h"
 #include "reone/game/action/opendoor.h"
 #include "reone/game/action/unlockobject.h"
 #include "reone/game/action/useskill.h"
@@ -447,34 +446,6 @@ TEST_F(TransitionsTest, a_party_member_down_refuses_a_transition_door) {
 
     EXPECT_EQ(scheduled(), none());
 }
-
-// --- Walking up to a door --------------------------------------------------------
-
-// A shut door stands in its doorway, often off the walkmesh (the Jedi Enclave
-// dorm doors): the creature walks to the door walkmesh's use point on its own
-// side instead, as retail does.
-// MERGE-NOTE(t4): kept off, doorApproachPoint is gone; upstream's equivalent is Door::nearestActionPoint, which reads the closed walkmesh node a door gets only from a loaded model (sceneGraph newModel/newWalkmesh); this fixture mocks neither (object.cpp's door graph does), so the rewrite needs that graph ported here
-#if 0
-TEST_F(TransitionsTest, a_door_is_approached_at_the_use_point_on_the_actors_side) {
-    auto walkmesh = std::make_shared<graphics::Walkmesh>();
-    walkmesh->usePositions = {glm::vec3(0.0f, 0.85f, 0.0f), glm::vec3(0.0f, -0.85f, 0.0f)};
-    ON_CALL(_engine.resourceModule().walkmeshes(), get("testdoor0", ResType::Dwk)).WillByDefault(Return(walkmesh));
-    TwoDA::Builder doors;
-    doors.columns({"modelname"});
-    doors.row({"testdoor"});
-    std::shared_ptr<TwoDA> table(doors.build());
-    ON_CALL(_engine.resourceModule().twoDas(), get("genericdoors")).WillByDefault(Return(table));
-    auto door = addTransitionDoor(/*locked=*/true); // at (0, 5), bearing 0
-
-    auto uses = door->useWorldPositions();
-    ASSERT_EQ(uses.size(), 2u);
-
-    // The leader stands south of the door, at (0, -1.5).
-    glm::vec3 approach(doorApproachPoint(*_game, *door, *_leader));
-    EXPECT_NEAR(approach.x, 0.0f, 1e-4f);
-    EXPECT_NEAR(approach.y, 5.0f - 0.85f, 1e-4f);
-}
-#endif
 
 // --- Security --------------------------------------------------------------
 

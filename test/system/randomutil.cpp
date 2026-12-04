@@ -116,6 +116,34 @@ TEST(RandomStreams, seeding_one_stream_leaves_the_other_alone) {
     EXPECT_EQ(cosmeticNext, RandomGenerator(cosmeticRandom()).next());
 }
 
+TEST(RandomStreams, movement_draws_do_not_disturb_the_gameplay_stream_and_follow_its_seed) {
+    setRandomSeed(42);
+    auto expected = rollGameplay(20);
+
+    setRandomSeed(42);
+    std::vector<float> movement;
+    std::vector<int> interleaved;
+    for (int i = 0; i < 20; ++i) {
+        // A contact-dependent number of unstuck retries between rolls.
+        for (int j = 0; j < i % 4; ++j) {
+            movement.push_back(movementRandomFloat(-1.0f, 1.0f));
+        }
+        interleaved.push_back(randomInt(1, 20));
+    }
+    EXPECT_EQ(expected, interleaved);
+    EXPECT_EQ(20u, gameplayRandom().draws());
+
+    // One gameplay seed fixes the movement stream too, apart from the gameplay one.
+    setRandomSeed(42);
+    EXPECT_EQ(0u, movementRandom().draws());
+    std::vector<float> again;
+    for (size_t i = 0; i < movement.size(); ++i) {
+        again.push_back(movementRandomFloat(-1.0f, 1.0f));
+    }
+    EXPECT_EQ(movement, again);
+    EXPECT_NE(gameplayRandom().seedValue(), movementRandom().seedValue());
+}
+
 TEST(RandomStreams, gameplay_draws_under_the_presentation_guard_are_counted) {
     uint64_t before = gameplayRandomViolations();
     {

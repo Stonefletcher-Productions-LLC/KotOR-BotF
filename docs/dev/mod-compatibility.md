@@ -1,7 +1,7 @@
 # Modded baseline compatibility
 
-Tracking: [mod inventory #6](https://github.com/stonefletcher/KotOR-BotF/issues/6),
-[campaign/network validation #7](https://github.com/stonefletcher/KotOR-BotF/issues/7).
+Tracking: [mod inventory #6](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/6),
+[campaign/network validation #7](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/7).
 The reference setup is the [KOTOR Community Portal mod builds guide](https://kotor.neocities.org/modding/mod_builds/), using the KOTOR 1 PC build. The manifest below records the choices in the tested installation.
 
 ## What this inventory proves
@@ -58,10 +58,17 @@ Installation warnings need context:
 - Fourteen texture basenames still have both TGA and TPC files in Override:
   `lts_kataarn`, `lts_swpg`, `n_mandalorian02`, `n_qarrenb01`, `n_quarrenh01`,
   `n_twilekf01`, `n_twilekfa01`, `pfbal01`, `pfbam01`, `pfbas01`, `pmbala01`,
-  `pmbama01`, `pmbasa01`, `p_carthba01`. The engine's current texture provider
-  tries TGA before TPC. Confirm the intended visual winner for these assets;
-  the earlier recorded duplicate-cleanup step does not mean the final stack is
-  duplicate-free. No files were removed during this audit.
+  `pmbama01`, `pmbasa01`, `p_carthba01`. The texture provider takes whichever
+  format is found in the source searched first (Override, then class-1
+  archives, resource images, class-2 archives such as the texture packs and
+  modules, then BIFs) and, within one source, the TPC, as the original game
+  and xoreos do. So for all fourteen the Override TPC is shown, not the TGA,
+  in retail and in this engine alike. Every pair differs: the TGAs are mostly
+  2048x2048 32-bit, the TPCs DXT5 at 256 to 2048. A loose TXI next to the pair
+  (`n_qarrenb01`, `n_quarrenh01`, `pfbas01`) is applied to the TPC; whether
+  retail does the same is not yet confirmed. Confirm the intended visual
+  winner in engine; the earlier recorded duplicate-cleanup step does not mean
+  the final stack is duplicate-free. No files were removed during this audit.
 
 ## Original executable patches versus engine behavior
 
@@ -100,12 +107,12 @@ interpretation by this replacement engine.
 | Audio and movies | Ported VO/K1CP compatibility, Elder Droid VO, Minor Music Tweaks, 1080p movies | Duration, playback, lip sync, dialogue completion, cutscene timing and skip behavior |
 | GUI and executable equivalents | HR Menus, Galaxy Map HR patch, UniWS, 4GB flag | Native engine resolutions, interactive hitboxes, text, aspect ratio, memory pressure and movie viewport |
 
-The concrete acceptance tickets are [forced-party/early T3 #13](https://github.com/stonefletcher/KotOR-BotF/issues/13),
-[endings/holograms #14](https://github.com/stonefletcher/KotOR-BotF/issues/14),
-[minigames #15](https://github.com/stonefletcher/KotOR-BotF/issues/15),
-[K1CP Override winners #16](https://github.com/stonefletcher/KotOR-BotF/issues/16),
-[textures/blasters/models #17](https://github.com/stonefletcher/KotOR-BotF/issues/17),
-and [binary-patch equivalents #18](https://github.com/stonefletcher/KotOR-BotF/issues/18).
+The concrete acceptance tickets are [forced-party/early T3 #13](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/13),
+[endings/holograms #14](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/14),
+[minigames #15](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/15),
+[K1CP Override winners #16](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/16),
+[textures/blasters/models #17](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/17),
+and [binary-patch equivalents #18](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/18).
 They are validation work, not claims that the listed mods are broken.
 
 ## Join safety
@@ -113,7 +120,7 @@ They are validation work, not claims that the listed mods are broken.
 The original join check hashes `chitin.key` and `dialog.tlk`, but only names and
 sizes for module files; it omits Override, and TLK differences are warning-only.
 Therefore an accepted connection does not establish mod parity. This is tracked
-as [fingerprint bug #9](https://github.com/stonefletcher/KotOR-BotF/issues/9).
+as [fingerprint bug #9](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/9).
 Record the exact engine revision alongside resource hashes for every campaign
 receipt. Prefer strict content parity for the initial baseline; any cosmetic-only
 exception needs an explicit tested allowlist.

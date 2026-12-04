@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <fstream>
 #include <sstream>
+#include <string_view>
 #include <system_error>
 #include <unordered_map>
 #include <vector>
@@ -413,6 +414,14 @@ Fingerprint fingerprintInstall(const std::filesystem::path &gamePath,
                 }
                 if (!entry.is_regular_file()) {
                     continue;
+                }
+                if (std::string_view(name) == "override") {
+                    const auto filename = lower(entry.path().filename().string());
+                    const auto extension = lower(entry.path().extension().string());
+                    // These artifacts are neither loose resources nor the separately mounted textures archive.
+                    if (extension == ".bak" || filename == "thumbs.db" || filename == ".ds_store") {
+                        continue;
+                    }
                 }
                 auto relative = lower(entry.path().lexically_relative(dir).generic_string());
                 auto resourceKey = std::string(name) + "/" + relative;

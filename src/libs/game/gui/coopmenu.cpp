@@ -24,26 +24,6 @@ namespace reone {
 
 namespace game {
 
-namespace {
-
-// An internet invite can contain both a bracketed IPv6 and a mapped IPv4 endpoint.
-constexpr size_t kMaxEntry = 96;
-
-std::string sanitizeEntry(std::string_view text) {
-    std::string out;
-    for (char c : text) {
-        if (std::isalnum(static_cast<unsigned char>(c)) || c == '-' || c == ':' || c == '.' || c == '[' || c == ']' || c == ',') {
-            out.push_back(static_cast<char>(std::toupper(static_cast<unsigned char>(c))));
-        }
-        if (out.size() >= kMaxEntry) {
-            break;
-        }
-    }
-    return out;
-}
-
-} // namespace
-
 CoopMenu::CoopMenu(Game &game, ServicesView &services, Place place) :
     GameGUI(game, services),
     _place(place) {
@@ -359,8 +339,13 @@ void CoopMenu::refresh() {
                     "Three-Player: 1 main character and 2 guests.\n\n";
             text += service ? "Host a new or saved game, then share its join code." : "Host a new or saved game, then copy an invite.";
         } else {
-            layout("idle-game", {{"Host this game", [this]() { host("story"); }},
-                                  {"Connection help", [this]() { openHelp(); }}}, "Close");
+            layout("idle-game",
+                   {{"Host Co-op", [this]() { host("paired"); }},
+                    {"Host Three-Player", [this]() { host("story"); }},
+                    {"Connection help", [this]() { openHelp(); }}},
+                   "Close");
+            text += "Co-op: 2 players, 4 characters. Each player controls a main character and a companion.\n"
+                    "Three-Player: 1 main character and 2 guests.\n\n";
             text += service ? "Host this campaign, then share its join code." : "Host this campaign, then copy an invite.";
         }
         showText(text);
@@ -531,6 +516,7 @@ void CoopMenu::openEntry() {
     }
     _entryOpen = true;
     _entryInput.clear();
+    _entryInput.setMaxLength(96);
     refreshEntry();
 }
 
@@ -542,13 +528,13 @@ void CoopMenu::refreshEntry() {
     if (!_entryText) {
         return;
     }
-    std::string text = sanitizeEntry(_entryBuffer.empty() ? std::string_view() : _entryBuffer.str());
+    std::string text = net::sanitizeJoinEntry(_entryBuffer.empty() ? std::string_view() : _entryBuffer.str());
     auto code = net::normalizeJoinCode(text);
     _entryText->setTextMessage((code.empty() ? text : net::displayJoinCode(code)) + "_");
 }
 
 void CoopMenu::connect() {
-    std::string text = sanitizeEntry(_entryBuffer.empty() ? std::string_view() : _entryBuffer.str());
+    std::string text = net::sanitizeJoinEntry(_entryBuffer.empty() ? std::string_view() : _entryBuffer.str());
     if (text.empty()) {
         return;
     }
@@ -611,11 +597,16 @@ bool CoopMenu::handle(const input::Event &event) {
                 closeEntry();
                 return true;
             }
-            if ((key.mod & (input::KeyModifiers::control | input::KeyModifiers::gui)) && key.code == input::KeyCode::V) {
-                // Replace the previous invite when retrying from the clipboard.
+            auto pasteModifiers = input::KeyModifiers::control;
+#ifdef __APPLE__
+            pasteModifiers |= input::KeyModifiers::gui;
+#endif
+            if ((key.mod & pasteModifiers) && key.code == input::KeyCode::V) {
                 if (!key.repeat) {
-                    std::string pasted = clipboardText();
-                    _entryInput.setText(sanitizeEntry(pasted));
+                    const auto pasted = net::sanitizeJoinEntry(clipboardText());
+                    for (unsigned char c : pasted) {
+                        _entryInput.handle(input::Event::newTextInput({c}));
+                    }
                     refreshEntry();
                 }
                 return true;
@@ -624,7 +615,7 @@ bool CoopMenu::handle(const input::Event &event) {
         // Characters arrive as text input since upstream #543; Backspace as a key.
         if ((event.type == input::EventType::KeyDown || event.type == input::EventType::TextInput) &&
             _entryInput.handle(event)) {
-            auto text = sanitizeEntry(_entryBuffer.empty() ? std::string_view() : _entryBuffer.str());
+            auto text = net::sanitizeJoinEntry(_entryBuffer.empty() ? std::string_view() : _entryBuffer.str());
             if (text != std::string(_entryBuffer.empty() ? std::string_view() : _entryBuffer.str())) {
                 _entryInput.setText(text);
             }

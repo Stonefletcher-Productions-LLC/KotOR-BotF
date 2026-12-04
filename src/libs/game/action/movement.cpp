@@ -33,6 +33,7 @@
 #include "reone/game/action/movetopoint.h"
 #include "reone/game/action/randomwalk.h"
 #include "reone/game/action/wait.h"
+#include "reone/game/coopcommand.h"
 #include "reone/game/coopsession.h"
 #include "reone/game/di/services.h"
 #include "reone/game/game.h"
@@ -165,11 +166,31 @@ void MoveToObjectAction::onQueued(Object &actor) {
     }
 }
 
+// Full-screen dialogue stops player steering. A queued player walk must
+// stop as well, but authored walks, forced movement and barks can continue.
+static bool stopPlayerWalkInConversation(Game &game, const Action &action, Creature &actor, bool forced) {
+    if (!action.isUserAction() || forced || game.currentScreen() != Game::Screen::Conversation) {
+        return false;
+    }
+    // A co-op workbench talk belongs to the player at the bench, and guests
+    // may keep moving their own characters meanwhile (validateCoopCommand).
+    if (coopPersonalConversation(game) && game.party().getLeader().get() != &actor) {
+        return false;
+    }
+    actor.clearPath();
+    actor.setMovementType(Creature::MovementType::None);
+    return true;
+}
+
 void MoveToObjectAction::execute(std::shared_ptr<Action> self, Object &actor, float dt) {
     // Conversations owned by doors/placeables can queue creature actions on
     // those objects. Such actors have nothing to move, so discard safely.
     auto creatureActor = _game.getObjectById<Creature>(actor.id());
     if (!creatureActor) {
+        complete();
+        return;
+    }
+    if (stopPlayerWalkInConversation(_game, *this, *creatureActor, isForced())) {
         complete();
         return;
     }
@@ -399,6 +420,10 @@ void MoveToLocationAction::execute(std::shared_ptr<Action> self, Object &actor, 
     }
     auto creatureActor = _game.getObjectById<Creature>(actor.id());
     if (!creatureActor) {
+        complete();
+        return;
+    }
+    if (stopPlayerWalkInConversation(_game, *this, *creatureActor, isForced())) {
         complete();
         return;
     }
