@@ -3673,6 +3673,9 @@ TEST(CoopPairedGuestCheck, a_new_character_keeps_only_the_creation_kit_and_the_p
     auto guest = sampleGuest();
     guest.classes = {{0, 1}};
     guest.xp = 2000000;
+    guest.credits = kCoopGuestCreditsCap;
+    guest.components = 500;
+    guest.chemicals = 500;
     guest.items = {
         {"g_a_clothes01", 9, static_cast<uint8_t>(InventorySlots::body), 7},
         {"g_w_blstrpstl001", 1, static_cast<uint8_t>(InventorySlots::rightWeapon)},
@@ -3691,6 +3694,9 @@ TEST(CoopPairedGuestCheck, a_new_character_keeps_only_the_creation_kit_and_the_p
     EXPECT_EQ("g_i_medeqpmnt01", checked.items[2].resref);
     EXPECT_EQ(2, checked.items[2].stack);
     EXPECT_EQ(750, checked.xp);
+    EXPECT_EQ(0, checked.credits) << "a new character has no credits";
+    EXPECT_EQ(0, checked.components);
+    EXPECT_EQ(0, checked.chemicals);
     guest.xp = -5;
     EXPECT_EQ(0, coopSanitizeNewPairedGuest(guest, 750).xp);
 }
@@ -3709,7 +3715,13 @@ TEST(CoopPairedGuestCheck, a_new_character_brings_no_credits) {
 TEST(CoopPairedGuestCheck, an_imported_character_keeps_its_gear_and_progress) {
     auto guest = sampleGuest(); // level 2
     guest.items.push_back({"g_w_lghtsbr01", 1, static_cast<uint8_t>(InventorySlots::rightWeapon), 3});
+    guest.credits = 4000;
+    guest.components = 12;
+    guest.chemicals = 7;
     auto checked = coopSanitizeNewPairedGuest(guest, 0);
+    EXPECT_EQ(4000, checked.credits);
+    EXPECT_EQ(12, checked.components);
+    EXPECT_EQ(7, checked.chemicals);
     EXPECT_EQ(guest.items.size(), checked.items.size());
     EXPECT_EQ(3u, checked.items.back().upgrades);
     EXPECT_EQ(1200, checked.xp);
@@ -3720,6 +3732,9 @@ TEST_F(CoopPairedSessionTest, a_new_guest_cannot_bring_extra_items_or_xp) {
     auto character = sampleGuest();
     character.classes = {{0, 1}};
     character.xp = 900000;
+    character.credits = kCoopGuestCreditsCap; // passes hostCheckGuest's cap
+    character.components = 300;
+    character.chemicals = 300;
     character.items.push_back({"g_w_lghtsbr01", 1, static_cast<uint8_t>(InventorySlots::rightWeapon)});
     join(character);
     tick();
@@ -3729,6 +3744,11 @@ TEST_F(CoopPairedSessionTest, a_new_guest_cannot_bring_extra_items_or_xp) {
     for (const auto &item : guest->items()) {
         EXPECT_NE("g_w_lghtsbr01", item->blueprintResRef());
     }
+    const auto status = _session->statusJson();
+    const auto &record = status.at("clients").as_array()[0].as_object().at("guest").as_object();
+    EXPECT_EQ(0, record.at("credits").to_number<int64_t>()) << "no store money a new character never had";
+    EXPECT_EQ(0, record.at("components").to_number<int64_t>());
+    EXPECT_EQ(0, record.at("chemicals").to_number<int64_t>());
 }
 
 TEST_F(CoopPairedSessionTest, a_new_guest_cannot_bring_credits) {
