@@ -52,7 +52,13 @@ void main() {
     // Metres to pixels at this depth.
     float pixelsPerMetre = 0.5 * uScreenResolution.y * uProjection[1][1] / max(-P.z, 0.1);
     float radiusPixels = min(radius * pixelsPerMetre, MAX_PIXELS);
-    if (radiusPixels < 2.0) {
+    // Far away the depth buffer is too coarse for the normals and the radius
+    // shrinks to a few pixels: the gather turns into stripes (the noise runs
+    // in columns) and a cut-off there is a hard seam, both seen on far
+    // geometry such as a sky dome. Fade the bounce out with the pixel
+    // radius and with distance (as GTAO does) instead.
+    float fade = smoothstep(2.0, 6.0, radiusPixels) * (1.0 - smoothstep(40.0, 80.0, -P.z));
+    if (fade <= 0.0) {
         fragColor = vec4(0.0, 0.0, 0.0, 1.0);
         return;
     }
@@ -75,5 +81,5 @@ void main() {
         gathered += w * textureLod(sMainTex, suv, 0.0).rgb;
         weightSum += 1.0;
     }
-    fragColor = vec4(gathered / max(weightSum, 1.0), 1.0);
+    fragColor = vec4(fade * gathered / max(weightSum, 1.0), 1.0);
 }
