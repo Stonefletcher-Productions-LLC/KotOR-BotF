@@ -10,7 +10,7 @@ Play *Star Wars: Knights of the Old Republic* with friends. One of you plays the
 
 **Windows playtest downloads.** Check the [release notes](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/releases) for the modes included in each installer. The Windows v0.2.0 playtest installer includes four-character co-op. The [release checklist](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/71) tracks the paired-mode installer and its validation. Each player needs a clean English Steam copy of KotOR 1 and the same installer version.
 
-**[Start a playtest](#start-a-campaign-test)** ? [Gameplay screenshots](https://stonefletcher.com/#current-project) ? [Progress tracker](#current-development-and-progress) ? [Report a bug](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/new?template=playtest-bug.yml)
+**[Start a playtest](#start-a-campaign-test)** · [Gameplay screenshots](https://stonefletcher.com/#current-project) · [Progress tracker](#current-development-and-progress) · [Report a bug](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/new?template=playtest-bug.yml)
 
 ## Who plays whom?
 
@@ -53,9 +53,9 @@ Captured in the Windows development build of Bonds of the Force with the KOTOR C
 
 1. **Match your installs.** Each player needs a PC copy of KotOR 1, the same community mods and options, and the same Bonds of the Force build. Use the [Windows playtest installer listed in the release notes](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/releases) on every PC, or [build from source](docs/BUILDING.md).
 2. **Host a campaign.** Open **Co-op** and select **Host Co-op** or **Host Three-Player**, let file verification finish, then start a game or load a copied save. The host keeps the save and makes story choices. If you already have a campaign open, select **Co-op** from the pause menu to choose either hosting mode.
-3. **Invite a friend on the same network.** Choose **Invite players ? Copy direct invite**. Your friend pastes it into **Join by invite**. Approve the guest on the host. For a quick movement test, load a save with a recruited companion in the active party.
+3. **Invite a friend on the same network.** Choose **Invite players → Copy direct invite**. Your friend pastes it into **Join by invite**. Approve the guest on the host. For a quick movement test, load a save with a recruited companion in the active party.
 
-**Playing from different homes.** Choose **Internet invite** to try automatic router mapping, or **Tailscale invite** if both PCs have Tailscale access. One internet invite can include IPv6 and a mapped IPv4 route when both are available. Players host their own games. Open **Connection help** for setup and troubleshooting. A campaign playtest between separate households is still pending. [Playtest guide](docs/PLAYTEST.md) ? [Internet play milestone](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/38)
+**Playing from different homes.** Choose **Internet invite** to try automatic router mapping, or **Tailscale invite** if both PCs have Tailscale access. One internet invite can include IPv6 and a mapped IPv4 route when both are available. Players host their own games. Open **Connection help** for setup and troubleshooting. A campaign playtest between separate households is still pending. [Playtest guide](docs/PLAYTEST.md) · [Internet play milestone](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/38)
 
 **Join-code playtest packages.** When you receive a Windows playtest package with a configured service, run its launcher, select your KotOR install, then use **Host campaign** or **Join by code**. The host shares the code from the Co-op screen. Guests paste it and select **Connect**. Maintainers can build this ZIP from the Windows release workflow by supplying the test service address. [Join-code guide](doc/coop.md)
 
@@ -75,7 +75,7 @@ Later checkpoint tests verified the Leviathan rescue and both Star Forge epilogu
 
 Two players tested the first Dantooine Star Map over Ethernet. On the migration build, they continued from that campaign save through the Jedi Enclave and boarded the Ebon Hawk. Both saw Canderous and Bastila's conversation. The guest watched while the scene controlled Canderous and regained him automatically afterward. [Campaign test record](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/30)
 
-The migrated engine is now on `main`. The Windows candidate `e91578834` passed 4,151 native tests on each PC and the physical Ethernet Enclave-to-Hawk replay. The macOS shutdown fix merged after Intel and Apple Silicon CI passed. [Migration](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/42) ? [macOS fix](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/pull/60)
+The migrated engine is now on `main`. The Windows candidate `e91578834` passed 4,151 native tests on each PC and the physical Ethernet Enclave-to-Hawk replay. The macOS shutdown fix merged after Intel and Apple Silicon CI passed. [Migration](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/42) · [macOS fix](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/pull/60)
 
 ## Credits
 

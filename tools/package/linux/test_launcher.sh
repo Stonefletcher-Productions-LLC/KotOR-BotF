@@ -167,6 +167,16 @@ check "setup k1-only: no k2game" "" "$(. "$FILES/scripts/detect.sh"; cfg_get "$r
 check "setup k1-only: hud k1" "k1" "$(. "$FILES/scripts/detect.sh"; cfg_get "$root/reone.cfg" hud)"
 check "setup k1-only: name" "Bob" "$(. "$FILES/scripts/detect.sh"; cfg_get "$root/reone.cfg" coop-name)"
 
+# 8c. No KotOR install and nobody to ask again (no terminal, no dialog tool): setup stops
+# without writing reone.cfg, so the next launch runs setup again instead of starting with no game.
+h="$work/h8c"
+root="$work/pkg-none"
+stage "$root"
+mkdir -p "$h"
+printf '%s\n' "$work/not-a-game" | HOME="$h" USER=tester "$root/setup.sh" >/dev/null 2>&1
+check "setup without a game: exit status" "1" "$?"
+check "setup without a game: no reone.cfg" "absent" "$([ -f "$root/reone.cfg" ] && echo present || echo absent)"
+
 # 9. Host and join pass the right engine arguments (a stub engine records them).
 # Back to test 8's package: it has the join-code service address.
 h="$work/h8"

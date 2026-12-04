@@ -49,6 +49,12 @@ assert.match(roadmaps, /## Help test[\s\S]*## Playtest evidence[\s\S]*## Issue i
 assert.match(roadmaps, /## Two players, four characters[\s\S]*## Three players, three characters[\s\S]*## Shared campaign validation/);
 assert.equal(roadmaps.split('\n').filter(line => line.startsWith('| [#')).length, snapshot.issues.length);
 assert.ok(!renderRoadmaps(mapFixture).includes('<script>'));
+assert.ok(!/ \? /.test(roadmaps), 'roadmap separators must not be mojibake question marks');
+assert.ok(!roadmaps.includes('undefined'), 'every roadmap state needs a display name');
+const failedRoadmap = renderRoadmaps({...snapshot, receipts: [{title: 'Blocked route', state: 'failed', detail: 'Stalled'}, {title: 'Odd', state: 'mystery', detail: 'x'}]});
+assert.ok(failedRoadmap.includes('**Failed** · Stalled'));
+assert.ok(failedRoadmap.includes('**Unknown** · x'));
+assert.ok(template.includes('failed:"Failed"') && template.includes('.pill.failed{'));
 assert.ok(snapshot.gates.some(g => g.id === 'three-player' && g.issues.includes(25)));
 assert.ok(template.includes('The host plays the protagonist and up to two guests each play a recruited companion.'));
 assert.ok(template.includes('The host plays the protagonist and the guest creates their own character.'));

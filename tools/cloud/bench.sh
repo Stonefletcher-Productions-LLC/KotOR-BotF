@@ -6,7 +6,7 @@
 # Output: build-bench/bench_results.json. The digest column is a hash of the
 # final simulation state: it must not change when code is optimised.
 set -euo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/../.."
 BUILD="${BUILD_DIR:-build-bench}"
 JOBS="${JOBS:-$(nproc)}"
 

@@ -345,7 +345,7 @@ isolated build's `test-tmp` directory. No original saves or game installations
 were modified. Paired campaign playtesting remains open.
 
 
-### Paired campaign balance investigation ? 2026-12-03
+### Paired campaign balance investigation — 2026-12-03
 
 The first isolated two-peer pass used the modded Dantooine Grove checkpoint
 `Game21` (`danm14ac`), with the protagonist and two companions plus a custom
@@ -430,7 +430,7 @@ All 23 original save hashes still matched after the encounter. Task-owned peers
 were stopped after preserving receipts; other running campaign peers were untouched.
 
 
-### Paired recovery, starter kit and matched patrol runs ? 2026-12-03
+### Paired recovery, starter kit and matched patrol runs — 2026-12-03
 
 The passive-recovery defect is fixed: the live paired guest participates in the
 ordinary vitality/Force regeneration path. Dead actors remain excluded; normal

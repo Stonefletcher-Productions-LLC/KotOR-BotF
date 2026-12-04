@@ -440,7 +440,7 @@ class Server:
                     break
                 try:
                     message = json.loads(line.decode("utf-8"))
-                except (UnicodeDecodeError, ValueError):
+                except (UnicodeDecodeError, ValueError, RecursionError):  # deep nesting raises RecursionError
                     conn.error("bad_request", "not JSON")
                     break
                 if not isinstance(message, dict):
@@ -454,7 +454,11 @@ class Server:
                 first = False
                 if not self.handle(conn, message):
                     break
-                await writer.drain()
+                try:
+                    # A peer that never reads would otherwise hold its slot here forever.
+                    await asyncio.wait_for(writer.drain(), self.limits.idle_timeout)
+                except asyncio.TimeoutError:
+                    break
         except (ConnectionError, OSError):
             pass
         finally:

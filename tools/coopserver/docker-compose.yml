@@ -1,5 +1,5 @@
 # One-step deploy of the co-op online service on a small Linux server
-# (eval/spec/coop_online.md, "Deploy"):
+# (README.md, "Run it for real (Docker)"):
 #
 #   cp .env.example .env    # set PUBLIC_HOST, EXTERNAL_IP and TURN_SECRET
 #   docker compose up -d --build

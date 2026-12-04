@@ -2007,7 +2007,8 @@ std::vector<CoopSession::MapMarker> CoopSession::mapMarkers() const {
 WorldState CoopSession::hostCaptureWorld() const {
     WorldState world;
     if (_game._credits) {
-        world.credits = {_game._creditsSequence, _game._credits->transparentBackground(), _game._credits->musicResRef()};
+        world.credits = {_game._creditsSequence, _game._credits->transparentBackground(),
+                         _game._credits->musicResRef().substr(0, kMaxStringBytes)};
     }
     world.screen = static_cast<uint8_t>(_game._screen);
     // std::clamp keeps a NaN, which the reader rejects: no fade then.

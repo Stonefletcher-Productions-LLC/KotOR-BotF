@@ -29,7 +29,7 @@ Guests watch until the party has an eligible companion for them to control.
 
 1. The host opens **Co-op → Host campaign**, lets file verification finish,
    then starts a new campaign or loads a copied save.
-2. The host chooses **Invite players ? Copy direct invite**. Guests paste the
+2. The host chooses **Invite players → Copy direct invite**. Guests paste the
    invite into **Join by invite**. A reachable address and UDP port also work
    in that field. The default port is 27015.
 3. The host approves each guest. In the opening, guests can spectate until

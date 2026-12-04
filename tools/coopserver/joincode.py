@@ -1,4 +1,4 @@
-"""Join codes (CO-OP_DESIGN.md, "Hosting and joining a session").
+"""Join codes for the co-op service (README.md).
 
 Eight characters from an alphabet without look-alikes (no 0/O, 1/I/L),
 case-insensitive, shown as XXXX-XXXX; the dash is optional when typed.
