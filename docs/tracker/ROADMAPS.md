@@ -3,7 +3,7 @@
 
 Pick a mode, see what has been playtested, and find the next scenario that needs a run.
 
-[Two players](#two-players-four-characters) ? [Three players](#three-players-three-characters) ? [Shared validation](#shared-campaign-validation) ? [Help test](#help-test) ? [Playtest evidence](#playtest-evidence) ? [Issue index](#issue-index)
+[Two players](#two-players-four-characters) · [Three players](#three-players-three-characters) · [Shared validation](#shared-campaign-validation) · [Help test](#help-test) · [Playtest evidence](#playtest-evidence) · [Issue index](#issue-index)
 
 ## Where things stand
 
@@ -14,9 +14,9 @@ Paired co-op passed a scoped Taris hideout playtest on two Windows PCs. The nati
 | [Two players, four characters](#two-players-four-characters) | **Host Co-op** | The host plays the protagonist and the guest creates a character. Each player takes one recruited companion when available. |
 | [Three players, three characters](#three-players-three-characters) | **Host Three-Player** | The host plays the protagonist. Each guest plays an available recruited companion. |
 
-**Status guide** ? **Verified** means the scenario described passed. **Needs validation** means more coverage is needed. **Untested** means the full milestone still lacks a qualifying run.
+**Status guide** · **Verified** means the scenario described passed. **Needs validation** means more coverage is needed. **Untested** means the full milestone still lacks a qualifying run.
 
-**Issue snapshot (UTC)** 2026-12-04T15&#58;23&#58;00.654Z ? **Evidence reviewed (UTC)** 2026-12-04T06&#58;44&#58;31.435Z
+**Issue snapshot (UTC)** 2026-12-04T15&#58;23&#58;00.654Z · **Evidence reviewed (UTC)** 2026-12-04T06&#58;44&#58;31.435Z
 
 ## Two players, four characters
 
@@ -24,25 +24,25 @@ Paired co-op passed a scoped Taris hideout playtest on two Windows PCs. The nati
 
 Use **Tab** to switch between your main character and your assigned companion. Items and credits are shared within your pair. The Taris hideout playtest used two Windows PCs. [Paired co-op playtest record](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/pull/61).
 
-**What to try next** ? On two PCs, recruit both companions, save, reload, and confirm that each player can regain their own pair. Repeat around a story-driven party change.
+**What to try next** · On two PCs, recruit both companions, save, reload, and confirm that each player can regain their own pair. Repeat around a story-driven party change.
 
 | Milestone | Status | What we tested and what remains |
 | --- | --- | --- |
-| Four-character party and ownership | **Verified** | On two Windows PCs running KotOR I over direct IPv4 LAN, the guest created a character and selected Carth through the Taris hideout companion picker. The host and guest each switched between their own characters with Tab. [#8](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/8) ? [#26](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/26) ? [#27](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/27) |
-| Loot, credits and tactical pause | **Verified** | Both guest characters shared loot and 25 credits while the host wallet stayed unchanged. Tab kept the active character steady while the loot screen was open. Tactical pause and resume synchronized across both PCs. A later Windows loopback confirmed a guest could unequip a companion belt through the native equipment screen, save and reload while connected, and re-equip the belt through the same screen. [#27](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/27) ? [#29](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/29) ? [#78](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/78) |
-| Reconnect and assignment persistence | **Needs validation** | A later paired Game64 test on two Windows PCs verified normal Taris hideout travel, the departure companion picker, connected save/reload, and automatic rejoin. Repeat these checks on the packaged Windows Release build and around other story-driven party changes. [#28](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/28) ? [#29](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/29) |
-| Complete paired campaign | **Untested** | The scoped test used a diagnostic Taris hideout checkpoint and headless GUI input. A natural KotOR I campaign from the opening through the finale, including play between households, is still pending. KotOR II remains unverified. [#7](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/7) ? [#29](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/29) ? [#38](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/38) |
+| Four-character party and ownership | **Verified** | On two Windows PCs running KotOR I over direct IPv4 LAN, the guest created a character and selected Carth through the Taris hideout companion picker. The host and guest each switched between their own characters with Tab. [#8](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/8) · [#26](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/26) · [#27](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/27) |
+| Loot, credits and tactical pause | **Verified** | Both guest characters shared loot and 25 credits while the host wallet stayed unchanged. Tab kept the active character steady while the loot screen was open. Tactical pause and resume synchronized across both PCs. A later Windows loopback confirmed a guest could unequip a companion belt through the native equipment screen, save and reload while connected, and re-equip the belt through the same screen. [#27](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/27) · [#29](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/29) · [#78](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/78) |
+| Reconnect and assignment persistence | **Needs validation** | A later paired Game64 test on two Windows PCs verified normal Taris hideout travel, the departure companion picker, connected save/reload, and automatic rejoin. Repeat these checks on the packaged Windows Release build and around other story-driven party changes. [#28](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/28) · [#29](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/29) |
+| Complete paired campaign | **Untested** | The scoped test used a diagnostic Taris hideout checkpoint and headless GUI input. A natural KotOR I campaign from the opening through the finale, including play between households, is still pending. KotOR II remains unverified. [#7](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/7) · [#29](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/29) · [#38](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/38) |
 
 ### Open work for this roadmap
 
-- [#78](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/78) Verify native guest equipment changes in paired co-op ? **Open**
-- [#38](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/38) Support internet campaign invites with direct and relayed connections ? **Open**
-- [#29](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/29) Validate both party layouts against quests, combat and the installed mods ? **Open**
-- [#28](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/28) Preserve campaign party assignments across sessions and player-count changes ? **Open**
-- [#27](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/27) Assign two actors per player with authoritative switching ? **Open**
-- [#26](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/26) Support four active actors in the two-player campaign roster ? **Open**
-- [#8](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/8) Campaign party layouts&#58; two players control four characters, three players control three ? **In progress**
-- [#7](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/7) Validation&#58; modded full campaign, two-computer networking and safe release package ? **In progress**
+- [#78](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/78) Verify native guest equipment changes in paired co-op · **Open**
+- [#38](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/38) Support internet campaign invites with direct and relayed connections · **Open**
+- [#29](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/29) Validate both party layouts against quests, combat and the installed mods · **Open**
+- [#28](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/28) Preserve campaign party assignments across sessions and player-count changes · **Open**
+- [#27](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/27) Assign two actors per player with authoritative switching · **Open**
+- [#26](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/26) Support four active actors in the two-player campaign roster · **Open**
+- [#8](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/8) Campaign party layouts&#58; two players control four characters, three players control three · **In progress**
+- [#7](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/7) Validation&#58; modded full campaign, two-computer networking and safe release package · **In progress**
 
 ## Three players, three characters
 
@@ -50,20 +50,20 @@ Use **Tab** to switch between your main character and your assigned companion. I
 
 Guests can spectate when a companion is unavailable or the story takes control. A three-player session across two PCs kept assignments through an Ebon Hawk save and reload.
 
-**What to try next** ? With three physical PCs, give each guest a different companion. Join, save, reload, and confirm each guest regains the right companion after a hub or story transition.
+**What to try next** · With three physical PCs, give each guest a different companion. Join, save, reload, and confirm each guest regains the right companion after a hub or story transition.
 
 | Milestone | Status | What we tested and what remains |
 | --- | --- | --- |
-| Three-player real companions | **Needs validation** | Local installed tests verified two distinct guest companions, exclusive recruitment when only Trask is available, and release and reclaim. Three physical PCs and natural later-story variants remain open. [#25](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/25) ? [#30](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/30) ? [#35](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/35) ? [#37](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/37) ? [#41](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/41) |
-| Companion assignments through saves and hub visits | **Needs validation** | A three-player session on two PCs kept assignments through an Ebon Hawk save and reload. Natural forced-party and hub transitions still need coverage with three physical peers. [#25](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/25) ? [#28](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/28) ? [#35](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/35) |
-| Complete three-player campaign | **Untested** | The full KotOR I campaign with three players on three physical PCs remains pending, including story-controlled party changes and later campaign areas. [#7](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/7) ? [#25](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/25) ? [#29](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/29) |
+| Three-player real companions | **Needs validation** | Local installed tests verified two distinct guest companions, exclusive recruitment when only Trask is available, and release and reclaim. Three physical PCs and natural later-story variants remain open. [#25](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/25) · [#30](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/30) · [#35](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/35) · [#37](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/37) · [#41](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/41) |
+| Companion assignments through saves and hub visits | **Needs validation** | A three-player session on two PCs kept assignments through an Ebon Hawk save and reload. Natural forced-party and hub transitions still need coverage with three physical peers. [#25](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/25) · [#28](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/28) · [#35](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/35) |
+| Complete three-player campaign | **Untested** | The full KotOR I campaign with three players on three physical PCs remains pending, including story-controlled party changes and later campaign areas. [#7](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/7) · [#25](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/25) · [#29](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/29) |
 
 ### Open work for this roadmap
 
-- [#30](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/30) Preserve companion ownership through Taris hideout and Ebon Hawk visits ? **In progress**
-- [#29](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/29) Validate both party layouts against quests, combat and the installed mods ? **Open**
-- [#28](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/28) Preserve campaign party assignments across sessions and player-count changes ? **Open**
-- [#7](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/7) Validation&#58; modded full campaign, two-computer networking and safe release package ? **In progress**
+- [#30](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/30) Preserve companion ownership through Taris hideout and Ebon Hawk visits · **In progress**
+- [#29](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/29) Validate both party layouts against quests, combat and the installed mods · **Open**
+- [#28](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/28) Preserve campaign party assignments across sessions and player-count changes · **Open**
+- [#7](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/7) Validation&#58; modded full campaign, two-computer networking and safe release package · **In progress**
 
 ## Shared campaign validation
 
@@ -71,27 +71,27 @@ Guests can spectate when a companion is unavailable or the story takes control. 
 
 Campaign progression, mods, networking, and release readiness affect both modes. Checkpoint results apply to the recorded setup and route.
 
-**What to try next** ? Follow an uninterrupted route on matching builds and record where it stops. For the open Star Forge issue, verify whether the scene after the fleet sequence advances normally.
+**What to try next** · Follow an uninterrupted route on matching builds and record where it stops. For the open Star Forge issue, verify whether the scene after the fleet sequence advances normally.
 
 | Milestone | Status | What we tested and what remains |
 | --- | --- | --- |
-| Early Endar Spire checkpoint | **Verified** | Combined e91578834 passed fresh recruitment, guest Trask movement, the first door, and normal entry to Starboard after Trask was released. A separate Windows loopback on 5e9197d9a reached Taris and assigned Carth after the apartment scene, starting with a copied Starboard save and four staged computer spikes. An uninterrupted opening and physical two-PC replay remain open. [#2](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/2) ? [#3](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/3) ? [#10](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/10) ? [#31](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/31) |
-| Save &#38; LAN reconnect | **Verified** | The hardware LAN tests verified same-companion reassignment after saving and reloading, normal hub departure and reconnect. The combined build repeated save/reload and departure. Larger save and story coverage remains tracked in the campaign. [#4](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/4) ? [#5](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/5) ? [#7](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/7) |
-| Full mod compatibility | **Needs validation** | The pinned KotOR Community Portal stack passed the early Endar Spire and Dantooine-to-Hawk checkpoints. The node rejected a changed Override file even with a warm cache and preserved modification time. Additional mod features and later game sections remain open. [#6](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/6) ? [#9](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/9) ? [#36](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/36) |
-| Complete campaign | **Untested** | Two Windows PCs cleared the courtyard and completed the earned Hawk scene. Two local peers completed the Leviathan rescue before a party defeat near the bridge. The v0.2.0 Release runtime passed the normal Malak-door approach and reached credits from a separate late-duel save. The uninterrupted Star Forge route and full campaign acceptance remain open. [#7](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/7) ? [#30](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/30) ? [#41](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/41) ? [#67](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/67) |
-| Two-computer LAN play | **Verified** | The exact combined build passed physical Ethernet join, movement, story transitions and save/reload on two PCs. Three-PC validation remains open. [#7](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/7) ? [#38](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/38) |
-| Cross-household internet play | **Needs validation** | Merged PRs &#35;45, &#35;47 and &#35;50 add direct peer invites, Tailscale fallback, temporary UPnP mapping and a dual-route invite. Local tests verified invite and transport behavior. A campaign session across separate households and a successful real-router mapping remain pending. [#38](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/38) ? [#46](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/46) ? [#49](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/49) |
-| Reproducible release | **Needs validation** | The v0.2.0 Windows playtest installer bundles the tested Release runtime and verified all 21,398 recorded game resources. The public download matched its published checksum. Two-PC gameplay on the exact packaged build and independent installer qualification remain open. [#7](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/7) ? [#39](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/39) ? [#71](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/71) |
+| Early Endar Spire checkpoint | **Verified** | Combined e91578834 passed fresh recruitment, guest Trask movement, the first door, and normal entry to Starboard after Trask was released. A separate Windows loopback on 5e9197d9a reached Taris and assigned Carth after the apartment scene, starting with a copied Starboard save and four staged computer spikes. An uninterrupted opening and physical two-PC replay remain open. [#2](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/2) · [#3](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/3) · [#10](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/10) · [#31](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/31) |
+| Save &#38; LAN reconnect | **Verified** | The hardware LAN tests verified same-companion reassignment after saving and reloading, normal hub departure and reconnect. The combined build repeated save/reload and departure. Larger save and story coverage remains tracked in the campaign. [#4](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/4) · [#5](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/5) · [#7](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/7) |
+| Full mod compatibility | **Needs validation** | The pinned KotOR Community Portal stack passed the early Endar Spire and Dantooine-to-Hawk checkpoints. The node rejected a changed Override file even with a warm cache and preserved modification time. Additional mod features and later game sections remain open. [#6](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/6) · [#9](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/9) · [#36](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/36) |
+| Complete campaign | **Untested** | Two Windows PCs cleared the courtyard and completed the earned Hawk scene. Two local peers completed the Leviathan rescue before a party defeat near the bridge. The v0.2.0 Release runtime passed the normal Malak-door approach and reached credits from a separate late-duel save. The uninterrupted Star Forge route and full campaign acceptance remain open. [#7](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/7) · [#30](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/30) · [#41](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/41) · [#67](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/67) |
+| Two-computer LAN play | **Verified** | The exact combined build passed physical Ethernet join, movement, story transitions and save/reload on two PCs. Three-PC validation remains open. [#7](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/7) · [#38](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/38) |
+| Cross-household internet play | **Needs validation** | Merged PRs &#35;45, &#35;47 and &#35;50 add direct peer invites, Tailscale fallback, temporary UPnP mapping and a dual-route invite. Local tests verified invite and transport behavior. A campaign session across separate households and a successful real-router mapping remain pending. [#38](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/38) · [#46](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/46) · [#49](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/49) |
+| Reproducible release | **Needs validation** | The v0.2.0 Windows playtest installer bundles the tested Release runtime and verified all 21,398 recorded game resources. The public download matched its published checksum. Two-PC gameplay on the exact packaged build and independent installer qualification remain open. [#7](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/7) · [#39](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/39) · [#71](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/71) |
 
 ### Open work for this roadmap
 
-- [#71](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/71) Publish the paired co-op Windows playtest and installer ? **In progress**
-- [#49](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/49) Try multiple direct routes before asking players to use Tailscale ? **In progress**
-- [#46](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/46) Offer temporary UPnP port mapping for self-hosted internet invites ? **Open**
-- [#38](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/38) Support internet campaign invites with direct and relayed connections ? **Open**
-- [#30](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/30) Preserve companion ownership through Taris hideout and Ebon Hawk visits ? **In progress**
-- [#7](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/7) Validation&#58; modded full campaign, two-computer networking and safe release package ? **In progress**
-- [#6](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/6) Compatibility&#58; inventory and validate Alex's full installed mod setup ? **In progress**
+- [#71](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/71) Publish the paired co-op Windows playtest and installer · **In progress**
+- [#49](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/49) Try multiple direct routes before asking players to use Tailscale · **In progress**
+- [#46](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/46) Offer temporary UPnP port mapping for self-hosted internet invites · **Open**
+- [#38](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/38) Support internet campaign invites with direct and relayed connections · **Open**
+- [#30](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/30) Preserve companion ownership through Taris hideout and Ebon Hawk visits · **In progress**
+- [#7](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/7) Validation&#58; modded full campaign, two-computer networking and safe release package · **In progress**
+- [#6](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/6) Compatibility&#58; inventory and validate Alex's full installed mod setup · **In progress**
 
 ## Help test
 
@@ -103,331 +103,331 @@ Campaign progression, mods, networking, and release readiness affect both modes.
 
 ### Windows v0.2.0 Star Forge encounter and ending checkpoints
 
-**Verified** ? Two loopback peers on the exact Windows Release engine at 56312648 started Malak's dialogue after the fleet sequence. A separate late-duel save started credits on both peers. In a separate host-only timing run, ordinary keyboard movement at the meditation boundary left the Malak trigger clear. The full uninterrupted route remains open.
+**Verified** · Two loopback peers on the exact Windows Release engine at 56312648 started Malak's dialogue after the fleet sequence. A separate late-duel save started credits on both peers. In a separate host-only timing run, ordinary keyboard movement at the meditation boundary left the Malak trigger clear. The full uninterrupted route remains open.
 
 [#67](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/67)
 
 ### Public Windows v0.2.0 installer includes four-character co-op
 
-**Verified** ? Windows Release CI at 56312648 passed the build, tests, and packaged launch smoke test. The installer bundled that exact runtime, opened successfully, and verified all 21,398 game resources. The published ZIP matched its SHA-256 sidecar after a fresh download. The exact Release two-PC gameplay replay remains open.
+**Verified** · Windows Release CI at 56312648 passed the build, tests, and packaged launch smoke test. The installer bundled that exact runtime, opened successfully, and verified all 21,398 game resources. The published ZIP matched its SHA-256 sidecar after a fresh download. The exact Release two-PC gameplay replay remains open.
 
 [#71](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/71)
 
 ### Paired guest companion belt survives native equipment, save and reload
 
-**Verified** ? The Windows Debug build matching PR &#35;82 passed 10 focused tests. In a two-process Game64 run, the guest unequipped Mission's belt in the native UI, saved and reloaded while connected, then re-equipped it through the same UI. Both peers showed the belt in slot 10. A two-PC packaged Release replay remains open.
+**Verified** · The Windows Debug build matching PR &#35;82 passed 10 focused tests. In a two-process Game64 run, the guest unequipped Mission's belt in the native UI, saved and reloaded while connected, then re-equipped it through the same UI. Both peers showed the belt in slot 10. A two-PC packaged Release replay remains open.
 
 [#78](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/78)
 
 ### Dantooine rubble route rechecked on the merged migration
 
-**Verified** ? A Windows loopback on 38d0b2241 used the retained save and crossed the original rubble obstruction. A second door click resumed walking farther along the route. The host crossed the Enclave threshold and the guest voted ready, loaded danm13, and retained Canderous. This confirms the earlier physical Ethernet pass. The original collider remains unidentified.
+**Verified** · A Windows loopback on 38d0b2241 used the retained save and crossed the original rubble obstruction. A second door click resumed walking farther along the route. The host crossed the Enclave threshold and the guest voted ready, loaded danm13, and retained Canderous. This confirms the earlier physical Ethernet pass. The original collider remains unidentified.
 
 [#41](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/41)
 
 ### Leviathan capture and rescue reached continuously on SF-NODE-01
 
-**Verified** ? Starting from Game364 on build 5e9197d9a, both peers saw the capture and prison scenes. Canderous rescued the party through the authored detention terminal. The guest spectated during the solo rescue, automatically received Bastila after reunion, and controlled her through the Command Deck transition. The party was defeated near Bridge Storage before escape.
+**Verified** · Starting from Game364 on build 5e9197d9a, both peers saw the capture and prison scenes. Canderous rescued the party through the authored detention terminal. The guest spectated during the solo rescue, automatically received Bastila after reunion, and controlled her through the Command Deck transition. The party was defeated near Bridge Storage before escape.
 
 [#30](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/30)
 
 ### Star Forge Deck 1 through the Command Center on SF-NODE-01
 
-**Verified** ? Starting from Game519 on build 5e9197d9a, both peers crossed Deck 1 and Deck 2, entered the dark-side Command Center, and saw the fleet scene. On return, Malak remained neutral, the droids did not activate, and the East Elevator stayed closed. A follow-up from the retained Command Center save reached Malak's dialogue on both peers after waiting for the fleet briefing to finish. The uninterrupted Game519 route remains open in issue &#35;67.
+**Verified** · Starting from Game519 on build 5e9197d9a, both peers crossed Deck 1 and Deck 2, entered the dark-side Command Center, and saw the fleet scene. On return, Malak remained neutral, the droids did not activate, and the East Elevator stayed closed. A follow-up from the retained Command Center save reached Malak's dialogue on both peers after waiting for the fleet briefing to finish. The uninterrupted Game519 route remains open in issue &#35;67.
 
 [#67](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/67)
 
 ### Separate dark-side Star Forge duel and epilogue checkpoint
 
-**Verified** ? On SF-NODE-01, two Windows processes on 5e9197d9a completed Malak's duel and the dark-side epilogue from Game543. Both naturally finished the ending movie. The guest applied 95,484 snapshots across the combined node session without drops, reconnects or protocol violations. This checkpoint starts beyond the Game519 stall.
+**Verified** · On SF-NODE-01, two Windows processes on 5e9197d9a completed Malak's duel and the dark-side epilogue from Game543. Both naturally finished the ending movie. The guest applied 95,484 snapshots across the combined node session without drops, reconnects or protocol violations. This checkpoint starts beyond the Game519 stall.
 
 [#14](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/14)
 
 ### Staged Starboard checkpoint through Taris arrival
 
-**Verified** ? Two local Windows processes on 5e9197d9a reached the vision, Taris apartment and Upper City through normal interactions after four computer spikes were added to a copied Starboard autosave. The guest spectated before recruitment, received Carth and moved him after the patrol scene. No full fresh-game replay is claimed.
+**Verified** · Two local Windows processes on 5e9197d9a reached the vision, Taris apartment and Upper City through normal interactions after four computer spikes were added to a copied Starboard autosave. The guest spectated before recruitment, received Carth and moved him after the patrol scene. No full fresh-game replay is claimed.
 
 [#7](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/7)
 
 ### Public Windows playtest installer v0.1.0
 
-**Verified** ? The corrected clean Steam replay completed 203 steps without interruption and matched 21,398 resources. The packaged verifier, repair, prerequisite pause and resume, and local Endar Spire co-op join passed. The public prerelease bundles engine 3c01c1889. This is Windows install qualification and localhost evidence.
+**Verified** · The corrected clean Steam replay completed 203 steps without interruption and matched 21,398 resources. The packaged verifier, repair, prerequisite pause and resume, and local Endar Spire co-op join passed. The public prerelease bundles engine 3c01c1889. This is Windows install qualification and localhost evidence.
 
 [#7](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/7)
 
 ### Natural courtyard return and earned Hawk banter over Ethernet
 
-**Verified** ? On c36b773f9, a two-PC replay from copied genuine save 38 resumed the Enclave door path on the second click and walked through the threshold. The guest voted ready to board, watched the authored Hawk banter and regained control of Canderous. The party preserved its assignment through save/reload, departure and guest reconnect. The original collider cause remains unknown.
+**Verified** · On c36b773f9, a two-PC replay from copied genuine save 38 resumed the Enclave door path on the second click and walked through the threshold. The guest voted ready to board, watched the authored Hawk banter and regained control of Canderous. The party preserved its assignment through save/reload, departure and guest reconnect. The original collider cause remains unknown.
 
 [#41](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/41)
 
 ### Paired co-op passed the two-PC Taris hideout scenario
 
-**Verified** ? The protocol 22 KotOR I test verified guest character creation, companion selection, independent pair switching, shared loot and credits, tactical pause and reconnect. The playtest used a diagnostic hideout checkpoint and headless GUI input. See PR &#35;61 for the test record.
+**Verified** · The protocol 22 KotOR I test verified guest character creation, companion selection, independent pair switching, shared loot and credits, tactical pause and reconnect. The playtest used a diagnostic hideout checkpoint and headless GUI input. See PR &#35;61 for the test record.
 
 [#8](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/8)
 
 ### Peer invitations and dual-route fallback verified in controlled tests
 
-**Verified** ? Merged PRs &#35;45, &#35;47 and &#35;50 add player-hosted direct invites, separate Tailscale fallback, optional temporary UPnP mapping and one invite covering IPv6 and mapped IPv4. The Windows node loaded the opening and received snapshots through each route in two local loopback tests. Separate-household campaign play remains pending.
+**Verified** · Merged PRs &#35;45, &#35;47 and &#35;50 add player-hosted direct invites, separate Tailscale fallback, optional temporary UPnP mapping and one invite covering IPv6 and mapped IPv4. The Windows node loaded the opening and received snapshots through each route in two local loopback tests. Separate-household campaign play remains pending.
 
 [#49](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/49)
 
 ### Join-code campaign movement through a forced relay
 
-**Verified** ? Packaged 245f4be70 ran two installed K1 processes on one Windows PC with the built-in TURN relay forced. Both joined by code and the guest moved a companion about 2.57 units on the host. The relay recorded two allocations and traffic in both directions. Direct Tailscale attempts timed out on the current test infrastructure. Separate household validation remains open.
+**Verified** · Packaged 245f4be70 ran two installed K1 processes on one Windows PC with the built-in TURN relay forced. Both joined by code and the guest moved a companion about 2.57 units on the host. The relay recorded two allocations and traffic in both directions. Direct Tailscale attempts timed out on the current test infrastructure. Separate household validation remains open.
 
 [#38](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/38)
 
 ### Combined migration passed the physical Ethernet campaign replay
 
-**Verified** ? Packaged e91578834 on the workstation and SF-NODE-01. An earned Star Map save progressed through the Enclave and normal Hawk boarding. The guest watched wk&#95;canbas as a spectator, automatically regained Canderous and moved him, kept ownership through Hawk save/reload, and returned to Dantooine with Canderous still assigned. The first connection timed out from a new directory and the same host binary worked from the previous LAN test directory.
+**Verified** · Packaged e91578834 on the workstation and SF-NODE-01. An earned Star Map save progressed through the Enclave and normal Hawk boarding. The guest watched wk&#95;canbas as a spectator, automatically regained Canderous and moved him, kept ownership through Hawk save/reload, and returned to Dantooine with Canderous still assigned. The first connection timed out from a new directory and the same host binary worked from the previous LAN test directory.
 
 [#42](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/42)
 
 ### Combined Windows migration build and tester package
 
-**Verified** ? Revision e91578834 combines the newer engine, preserved-timestamp fingerprint invalidation and recovery-state isolation. Both Windows PCs passed 4,151 tests, with 12 skipped and zero failures. The private tester archive passed extracted executable and license checks. SF-NODE-01 also passed installed loopback recruitment and the normal exit to the Starboard Section.
+**Verified** · Revision e91578834 combines the newer engine, preserved-timestamp fingerprint invalidation and recovery-state isolation. Both Windows PCs passed 4,151 tests, with 12 skipped and zero failures. The private tester archive passed extracted executable and license checks. SF-NODE-01 also passed installed loopback recruitment and the normal exit to the Starboard Section.
 
 [#42](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/42)
 
 ### Newer upstream merge passed the Windows native suite
 
-**Verified** ? Initial integration checkpoint a39126e66 merges McChaffee coop/next through 63574680c. All 20 focused tests passed, including loading two modules with differently implemented scripts sharing the same name. The default suite and shuffled seeds 78063 and 78064 each passed 4,149 tests, with 12 skipped and zero failures. Combined-candidate Linux and installed testing remain pending.
+**Verified** · Initial integration checkpoint a39126e66 merges McChaffee coop/next through 63574680c. All 20 focused tests passed, including loading two modules with differently implemented scripts sharing the same name. The default suite and shuffled seeds 78063 and 78064 each passed 4,149 tests, with 12 skipped and zero failures. Combined-candidate Linux and installed testing remain pending.
 
 [#42](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/42)
 
 ### Packaged Windows playtest with hardened fingerprint cache
 
-**Verified** ? Packaged engine da6c2409a joined SF-NODE-01 over Ethernet with matching fingerprints and 46/46 replicas. Cold launch joined at 541.159 seconds and warm launch at 6.048 seconds. Guest movement replicated, with zero dropped snapshots or violations. Node native suite passed 4,145 tests, with 12 skipped and zero failures. A separate installed loopback rejected a same-size Override edit with unchanged modification time from a warm cache and joined again after restoration.
+**Verified** · Packaged engine da6c2409a joined SF-NODE-01 over Ethernet with matching fingerprints and 46/46 replicas. Cold launch joined at 541.159 seconds and warm launch at 6.048 seconds. Guest movement replicated, with zero dropped snapshots or violations. Node native suite passed 4,145 tests, with 12 skipped and zero failures. A separate installed loopback rejected a same-size Override edit with unchanged modification time from a warm cache and joined again after restoration.
 
 [#20](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/20)
 
 ### Three-player recruitment and companion scarcity on SF-NODE-01
 
-**Verified** ? Installed migration v4 loopback with three peers. Both guests spectated before natural recruitment. Only one received Trask and opened the first door. The second guest could not issue actor commands. A diagnostic call to the authored removal script released both guests. Reload verified exclusive reclaim and correct spectator state from the two scratch saves.
+**Verified** · Installed migration v4 loopback with three peers. Both guests spectated before natural recruitment. Only one received Trask and opened the first door. The second guest could not issue actor commands. A diagnostic call to the authored removal script released both guests. Reload verified exclusive reclaim and correct spectator state from the two scratch saves.
 
 [#25](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/25)
 
 ### Host controls respected guest ownership after a knockout
 
-**Verified** ? In a staged v4 loopback on SF-NODE-01, Carth became the host party leader after a diagnostic knockout. Host movement and medical-slot input left him stationary and consumed no medpac. The guest moved him 7.56 units, with final positions agreeing on both peers.
+**Verified** · In a staged v4 loopback on SF-NODE-01, Carth became the host party leader after a diagnostic knockout. Host movement and medical-slot input left him stationary and consumed no medpac. The guest moved him 7.56 units, with final positions agreeing on both peers.
 
 [#37](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/37)
 
 ### Portable native test runner verified on both Windows PCs
 
-**Verified** ? At 041c80288 the native test runner embeds the golden simulation trace and shader fixture. SF-NODE-01 ran it outside the source tree and without external fixtures. Both machines reported 4,144 passed, 12 skipped, zero failures and zero errors.
+**Verified** · At 041c80288 the native test runner embeds the golden simulation trace and shader fixture. SF-NODE-01 ran it outside the source tree and without external fixtures. Both machines reported 4,144 passed, 12 skipped, zero failures and zero errors.
 
 [#40](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/40)
 
 ### Endar Spire recruitment and first door on the migration build
 
-**Verified** ? On SF-NODE-01 two v4 processes completed natural dialogue, looting, equipment and party selection. Both peers agreed on Trask?s floor position and door state. The guest opened the locked first door and stayed attached after dialogue.
+**Verified** · On SF-NODE-01 two v4 processes completed natural dialogue, looting, equipment and party selection. Both peers agreed on Trask?s floor position and door state. The guest opened the locked first door and stayed attached after dialogue.
 
 [#3](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/3)
 
 ### Two guests moved distinct companions on the migration build
 
-**Verified** ? Three local installed-game processes on v4 loaded a Dantooine save. Guests controlled Bastila and Canderous, moved each about 3 units, and agreed with the host within 0.00005 units.
+**Verified** · Three local installed-game processes on v4 loaded a Dantooine save. Guests controlled Bastila and Canderous, moved each about 3 units, and agreed with the host within 0.00005 units.
 
 [#25](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/25)
 
 ### Earned Ebon Hawk banter over physical LAN
 
-**Verified** ? On migration v4, two PCs traveled from the earned first Star Map checkpoint through the Enclave to the Hawk. Both observed wk&#95;canbas. While the scene used Canderous, the guest spectated. Afterward the guest automatically regained actor 2262 and moved him about 1.9 units. G&#95;Banter6 was set and K&#95;STAR&#95;MAP remained 10. Save/reload restored Canderous. After normal party selection and reconnect the guest regained Canderous and moved him 3 units on both peers.
+**Verified** · On migration v4, two PCs traveled from the earned first Star Map checkpoint through the Enclave to the Hawk. Both observed wk&#95;canbas. While the scene used Canderous, the guest spectated. Afterward the guest automatically regained actor 2262 and moved him about 1.9 units. G&#95;Banter6 was set and K&#95;STAR&#95;MAP remained 10. Save/reload restored Canderous. After normal party selection and reconnect the guest regained Canderous and moved him 3 units on both peers.
 
 [#30](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/30)
 
 ### Migration trial v4 verified on physical LAN
 
-**Verified** ? On c36b773f9, SF-NODE-01 joined in danm14aa and applied a snapshot on cold and warm launches. Preparation took 392.765 seconds cold and 4.860 seconds warm. Local suite&#58; 4,143 passed, 13 skipped. Node suite&#58; 4,141 passed, 13 skipped and 2 fixture-path failures.
+**Verified** · On c36b773f9, SF-NODE-01 joined in danm14aa and applied a snapshot on cold and warm launches. Preparation took 392.765 seconds cold and 4.860 seconds warm. Local suite&#58; 4,143 passed, 13 skipped. Node suite&#58; 4,141 passed, 13 skipped and 2 fixture-path failures.
 
 [#40](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/40)
 
 ### Migration trial (&#35;40)&#58; build, native suites and modded K1 UI crash fix (p21)
 
-**Verified** ? Trial only (unmerged branch migration/mcchaffee-reone on McChaffeeFAF/reone 4b0f05cf, commits b9822f474 and a95979aa5, runtime reone-coop/p21/28dc7cfaedeed13e). Fixed upstream 0xC0000005 crash when modded K1 Override/equip.gui omits BTN&#95;CHARLEFT/BTN&#95;CHARRIGHT. Local workstation passed 4,142 native tests (13 skipped, 0 failed), 13/13 Python coopserver tests, and tracker/CLI policy checks. SF-NODE-01 validated b9822f474&#58; focused filter 361/361 (1 skip), P3Menus 8/8, standalone suite 4,139 passed with 2 failures caused by missing build-path fixtures, and staged two-process tar&#95;m03aa loopback (115 snapshots, 0 violations, guest t3m4 moved 2.0000 m). Two-PC LAN campaign re-validation and explicit acceptance remain open.
+**Verified** · Trial only (unmerged branch migration/mcchaffee-reone on McChaffeeFAF/reone 4b0f05cf, commits b9822f474 and a95979aa5, runtime reone-coop/p21/28dc7cfaedeed13e). Fixed upstream 0xC0000005 crash when modded K1 Override/equip.gui omits BTN&#95;CHARLEFT/BTN&#95;CHARRIGHT. Local workstation passed 4,142 native tests (13 skipped, 0 failed), 13/13 Python coopserver tests, and tracker/CLI policy checks. SF-NODE-01 validated b9822f474&#58; focused filter 361/361 (1 skip), P3Menus 8/8, standalone suite 4,139 passed with 2 failures caused by missing build-path fixtures, and staged two-process tar&#95;m03aa loopback (115 snapshots, 0 violations, guest t3m4 moved 2.0000 m). Two-PC LAN campaign re-validation and explicit acceptance remain open.
 
 [#40](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/40)
 
 ### Migration trial (&#35;40/&#35;41)&#58; save 38 courtyard rubble cleared in two-process loopback (p21)
 
-**Verified** ? On a95979aa5, the copied genuine save 38 crossed the original rubble position to (257.19, 117.657) in 2 seconds. Bastila walked to the Enclave while a local guest controlled Canderous and received her companion dialogue. The guest applied 3,879 snapshots with 46 of 46 replicas bound and no drops or violations.
+**Verified** · On a95979aa5, the copied genuine save 38 crossed the original rubble position to (257.19, 117.657) in 2 seconds. Bastila walked to the Enclave while a local guest controlled Canderous and received her companion dialogue. The guest applied 3,879 snapshots with 46 of 46 replicas bound and no drops or violations.
 
 [#41](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/41)
 
 ### Earned first Dantooine Star Map with a physical guest
 
-**Verified** ? The host continued from genuine save 25 on the earlier p17 build. A second PC joined for the guardian fights, terminal puzzles and K1CP Star Map scene. The party used normal combat and no plot edits or warps. K&#95;STAR&#95;MAP reached 10 and the map checkpoint saved durably. The original run stopped at the courtyard obstruction, which was cleared on a later migration replay.
+**Verified** · The host continued from genuine save 25 on the earlier p17 build. A second PC joined for the guardian fights, terminal puzzles and K1CP Star Map scene. The party used normal combat and no plot edits or warps. K&#95;STAR&#95;MAP reached 10 and the map checkpoint saved durably. The original run stopped at the courtyard obstruction, which was cleared on a later migration replay.
 
 [#30](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/30)
 
 ### Courtyard return blocked near rubble
 
-**undefined** ? The earlier p17 build stalled near (261, 107) on ordinary movement. Nearby waypoints, leader switching, direct keyboard movement and retrying from genuine save 37 reproduced the obstruction. The later physical Ethernet replay cleared the route from saved checkpoint 38. The original blocking condition is still unconfirmed.
+**Failed** · The earlier p17 build stalled near (261, 107) on ordinary movement. Nearby waypoints, leader switching, direct keyboard movement and retrying from genuine save 37 reproduced the obstruction. The later physical Ethernet replay cleared the route from saved checkpoint 38. The original blocking condition is still unconfirmed.
 
 [#41](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/41)
 
 ### Guest ownership during automatic knockout leadership
 
-**Verified** ? The organic C2F49 ruins run exposed host item input reaching guest-owned Canderous when both host actors fell. Fix 71b4b10 blocks the native host action-bar path while accepting guest and scripted actions; both Windows PCs passed 4,011 tests with 14 skipped. A separate two-process installed diagnostic knockout preserved guest control and 2.88 units of W-key movement. This is focused UI and diagnostic evidence, not a corrected organic campaign replay.
+**Verified** · The organic C2F49 ruins run exposed host item input reaching guest-owned Canderous when both host actors fell. Fix 71b4b10 blocks the native host action-bar path while accepting guest and scripted actions; both Windows PCs passed 4,011 tests with 14 skipped. A separate two-process installed diagnostic knockout preserved guest control and 2.88 units of W-key movement. This is focused UI and diagnostic evidence, not a corrected organic campaign replay.
 
 [#37](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/37)
 
 ### Leviathan rescuer handoff on the node
 
-**Verified** ? Two headless processes used a seeded roster and a warp on df56fdf. The Hawk released the guest's Canderous. The tester restarted the dialogue once, then chose Canderous through its replies. The game moved both peers into the capture sequence and made him the host's sole party leader. Guest movement and fresh claims stayed blocked. The original campaign approach and later rescue still need a playtest.
+**Verified** · Two headless processes used a seeded roster and a warp on df56fdf. The Hawk released the guest's Canderous. The tester restarted the dialogue once, then chose Canderous through its replies. The game moved both peers into the capture sequence and made him the host's sole party leader. Guest movement and fresh claims stayed blocked. The original campaign approach and later rescue still need a playtest.
 
 [#30](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/30)
 
 ### Direct join code and forced TURN transport
 
-**Verified** ? Two Windows native processes exchanged checked payloads using the game's transport library. With TURN forced on a private interface, both peers selected relay candidates; the service recorded two authenticated allocations and traffic in both directions. No external internet route or campaign session was exercised.
+**Verified** · Two Windows native processes exchanged checked payloads using the game's transport library. With TURN forced on a private interface, both peers selected relay candidates; the service recorded two authenticated allocations and traffic in both directions. No external internet route or campaign session was exercised.
 
 [#38](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/38)
 
 ### Reone notices in portable engine packages
 
-**Verified** ? Five adapted shaders retain the verified upstream notices from modawan PR 356. A regenerated Windows ZIP contained exact COPYING and CONTRIBUTORS files. Ubuntu ran the Linux packager with synthetic binaries and checked these files inside four archives.
+**Verified** · Five adapted shaders retain the verified upstream notices from modawan PR 356. A regenerated Windows ZIP contained exact COPYING and CONTRIBUTORS files. Ubuntu ran the Linux packager with synthetic binaries and checked these files inside four archives.
 
 [#39](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/39)
 
 ### Changing guest-controlled crew preserved the shipboard save
 
-**Verified** ? On df56fdf a workstation host and guest used a restored ordinary Hawk. Canderous and Carth both came under guest control, the host refused a claim on absent Bastila, and the guest disconnected. Two saves retained identical shared inventory bytes, credits, pooled XP, 11 journal entries and roster records. All 1,189 reported globals and six actors' XP, items and equipment matched across the session.
+**Verified** · On df56fdf a workstation host and guest used a restored ordinary Hawk. Canderous and Carth both came under guest control, the host refused a claim on absent Bastila, and the guest disconnected. Two saves retained identical shared inventory bytes, credits, pooled XP, 11 journal entries and roster records. All 1,189 reported globals and six actors' XP, items and equipment matched across the session.
 
 [#30](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/30)
 
 ### Remembered hub companion unavailable across reconnect
 
-**Verified** ? On 4910de9 a synthetic test restored saved ownership preferences with a remembered companion unavailable. In both ordinary hubs, the reconnecting guest left other companions free or with their existing owner until their own companion returned. The regression passed three times on SF-NODE-01. Both Windows PCs passed 4,010 native tests with 14 skipped.
+**Verified** · On 4910de9 a synthetic test restored saved ownership preferences with a remembered companion unavailable. In both ordinary hubs, the reconnecting guest left other companions free or with their existing owner until their own companion returned. The regression passed three times on SF-NODE-01. Both Windows PCs passed 4,010 native tests with 14 skipped.
 
 [#30](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/30)
 
 ### Automatic Canderous and Bastila banter on the Ebon Hawk
 
-**Verified** ? On df56fdf the installed banter mod ran on normal boarding with a guest on a second PC. The checkpoint had two plot prerequisites enabled for testing. The guest saw the full scene, received busy on a mid-dialogue move, and moved Canderous 1.62 units after it ended. Both Windows PCs passed 4,009 native tests with 14 skips. A later campaign-earned map checkpoint exists, but natural boarding is blocked by &#35;41 and remains unverified.
+**Verified** · On df56fdf the installed banter mod ran on normal boarding with a guest on a second PC. The checkpoint had two plot prerequisites enabled for testing. The guest saw the full scene, received busy on a mid-dialogue move, and moved Canderous 1.62 units after it ended. Both Windows PCs passed 4,009 native tests with 14 skips. A later campaign-earned map checkpoint exists, but natural boarding is blocked by &#35;41 and remains unverified.
 
 [#36](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/36)
 
 ### Hub departure rechecks story restrictions
 
-**Verified** ? On 6477aef the corrected party picker kept valid manual choices, accepted a revised party, and rejected an unavailable forced companion on repeated confirmation. The regression passed three times on SF-NODE-01. Both Windows machines passed 4,003 tests with 14 skips and zero failures.
+**Verified** · On 6477aef the corrected party picker kept valid manual choices, accepted a revised party, and rejected an unavailable forced companion on repeated confirmation. The regression passed three times on SF-NODE-01. Both Windows machines passed 4,003 tests with 14 skips and zero failures.
 
 [#35](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/35)
 
 ### Guest control on the ordinary and Lehon Hawks
 
-**Verified** ? Two headless processes on SF-NODE-01 used a developer-seeded roster on f86f90c. The guest controlled T3-M4 in the ordinary hub. Lehon released him and denied fresh requests for both crew during dialogue and again after returning. Both peers saw the scripted landing conversation. Natural campaign entry and completion remain open.
+**Verified** · Two headless processes on SF-NODE-01 used a developer-seeded roster on f86f90c. The guest controlled T3-M4 in the ordinary hub. Lehon released him and denied fresh requests for both crew during dialogue and again after returning. Both peers saw the scripted landing conversation. Natural campaign entry and completion remain open.
 
 [#30](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/30)
 
 ### Leviathan departure dialogue with Canderous
 
-**Verified** ? A solo workstation run warped a copied Dantooine checkpoint to the Leviathan-era Hawk and explicitly started lev40&#95;carth. Choosing Canderous through dialogue triggered travel to lev&#95;m40aa and the Sith capture report. This is a reference for the campaign and multiplayer comparison.
+**Verified** · A solo workstation run warped a copied Dantooine checkpoint to the Leviathan-era Hawk and explicitly started lev40&#95;carth. Choosing Canderous through dialogue triggered travel to lev&#95;m40aa and the Sith capture report. This is a reference for the campaign and multiplayer comparison.
 
 [#30](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/30)
 
 ### From Davik's hangar through the first Jedi Council party selection
 
-**Verified** ? One host and one physical LAN guest started at a retained Davik estate save on f86f90c. They fought in the hangar, boarded the Hawk, cleared the scripted turret encounter with ordinary aim/fire inputs, and reached Dantooine. The host rejected a guest move during Bastila's ship dialogue. After the forced solo landing, the spectator saw the Council dialogue and could not move a companion. The saved Taris escape journal advanced from 50 to 99. When party selection returned, the guest automatically regained Canderous and moved him 1.080 units. The node recorded 109 dropped snapshots and zero reconnects or dropped inputs.
+**Verified** · One host and one physical LAN guest started at a retained Davik estate save on f86f90c. They fought in the hangar, boarded the Hawk, cleared the scripted turret encounter with ordinary aim/fire inputs, and reached Dantooine. The host rejected a guest move during Bastila's ship dialogue. After the forced solo landing, the spectator saw the Council dialogue and could not move a companion. The saved Taris escape journal advanced from 50 to 99. When party selection returned, the guest automatically regained Canderous and moved him 1.080 units. The node recorded 109 dropped snapshots and zero reconnects or dropped inputs.
 
 [#30](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/30)
 
 ### Lehon scripted movement regression
 
-**Verified** ? On ee5597e, an automated test modeled Mission leaving the expedition party during a documented Lehon ship dialogue. Stale guest movement and a new claim both left her scripted action intact. The focused test passed three times and the full workstation suite passed 4,002 tests with 14 skipped. The installed Lehon scene still needs a campaign playtest.
+**Verified** · On ee5597e, an automated test modeled Mission leaving the expedition party during a documented Lehon ship dialogue. Stale guest movement and a new claim both left her scripted action intact. The focused test passed three times and the full workstation suite passed 4,002 tests with 14 skipped. The installed Lehon scene still needs a campaign playtest.
 
 [#30](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/30)
 
 ### Guest movement outside the host camera
 
-**Verified** ? On f86f90c the host loaded an onboard save and stayed in the cockpit. On a second PC Canderous moved 1.62 units to within 0.884 units of the waypoint and held position for over ten seconds. All 30 guest samples retained the same actor. Both Windows machines passed 4,001 native tests with 14 skipped.
+**Verified** · On f86f90c the host loaded an onboard save and stayed in the cockpit. On a second PC Canderous moved 1.62 units to within 0.884 units of the waypoint and held position for over ten seconds. All 30 guest samples retained the same actor. Both Windows machines passed 4,001 native tests with 14 skipped.
 
 [#34](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/34)
 
 ### Taris hideout visit with two guests
 
-**Verified** ? On 9938933 the modded cantina save loaded on two PCs. Three players reached the hideout through the Upper City and apartments. Bastila and Carth stayed assigned. Bastila moved, yielded to her native dialogue, then returned to her guest. The host saved, confirmed the same two companions and left the hideout.
+**Verified** · On 9938933 the modded cantina save loaded on two PCs. Three players reached the hideout through the Upper City and apartments. Bastila and Carth stayed assigned. Bastila moved, yielded to her native dialogue, then returned to her guest. The host saved, confirmed the same two companions and left the hideout.
 
 [#30](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/30)
 
 ### Modded Taris cantina and Upper City load
 
-**Verified** ? On 9938933 both PCs loaded the cantina with a modded texture running at half a frame per second, then continued into Upper City South. Each PC passed 4,000 native tests with 14 skipped and zero failures.
+**Verified** · On 9938933 both PCs loaded the cantina with a modded texture running at half a frame per second, then continued into Upper City South. Each PC passed 4,000 native tests with 14 skipped and zero failures.
 
 [#33](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/33)
 
 ### Three-player Ebon Hawk visit on LAN
 
-**Verified** ? On bf6423e the host boarded from Dantooine with two guests on two PCs. Carth yielded to native dialogue and returned after the host replied. A guest reconnected, both regained the same companions after loading an onboard save, and the departure picker retained Carth and Canderous. Movement stopped short in this build.
+**Verified** · On bf6423e the host boarded from Dantooine with two guests on two PCs. Carth yielded to native dialogue and returned after the host replied. A guest reconnected, both regained the same companions after loading an onboard save, and the departure picker retained Carth and Canderous. Movement stopped short in this build.
 
 [#30](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/30)
 
 ### Both guest roles clear during the opening movie
 
-**Verified** ? On 28ba01c a host started a new campaign with two assigned guests. The local guest released Canderous and followed the protagonist. A guest on a second PC released Carth and reported spectator in the new area while the host was still playing the opening movie.
+**Verified** · On 28ba01c a host started a new campaign with two assigned guests. The local guest released Canderous and followed the protagonist. A guest on a second PC released Carth and reported spectator in the new area while the host was still playing the opening movie.
 
 [#31](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/31)
 
 ### Host-only conversation triggers across game sessions
 
-**Verified** ? On ba35daf the original regression passed three times in one process on each of two Windows PCs. On each PC, the default native suite and shuffled seeds 78063 and 78064 each passed 3,985 tests with 14 skipped and zero failures.
+**Verified** · On ba35daf the original regression passed three times in one process on each of two Windows PCs. On each PC, the default native suite and shuffled seeds 78063 and 78064 each passed 3,985 tests with 14 skipped and zero failures.
 
 [#32](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/32)
 
 ### Two-PC LAN companion movement
 
-**Verified** ? On ccb8d82 a separate Windows PC joined danm13 over LAN UDP and received Canderous. A guest movement command moved him 1.73 m on both machines. Host recorded zero rejected commands or protocol violations. After a forced disconnect, the guest automatically rejoined, regained the same companion and moved him again.
+**Verified** · On ccb8d82 a separate Windows PC joined danm13 over LAN UDP and received Canderous. A guest movement command moved him 1.73 m on both machines. Host recorded zero rejected commands or protocol violations. After a forced disconnect, the guest automatically rejoined, regained the same companion and moved him again.
 
 [#7](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/7)
 
 ### Endar Spire companion handoff
 
-**Verified** ? Three processes on one PC, build 34d0be6. Both guests spectated before recruitment; one received Trask and opened the first door. Loading a post-Trask checkpoint returned both to spectating. The opening movie was skipped.
+**Verified** · Three processes on one PC, build 34d0be6. Both guests spectated before recruitment; one received Trask and opened the first door. Loading a post-Trask checkpoint returned both to spectating. The opening movie was skipped.
 
 [#25](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/25)
 
 ### Three-player Dantooine save and movement
 
-**Verified** ? One PC, three processes, 34d0be6. Both guests moved their distinct real companions; both replicas matched. A guest could not take the other companion. Loading a new save preserved assignments, with zero unmatched objects or protocol violations.
+**Verified** · One PC, three processes, 34d0be6. Both guests moved their distinct real companions; both replicas matched. A guest could not take the other companion. Loading a new save preserved assignments, with zero unmatched objects or protocol violations.
 
 [#25](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/25)
 
 ### Opening tutorial regression
 
-**Verified** ? Candidate p16/b62c692b214a22ee&#58; normal dialogue, locker, party placement and guest Trask opening the first door passed without reload or teleport. Not a full Endar Spire run.
+**Verified** · Candidate p16/b62c692b214a22ee&#58; normal dialogue, locker, party placement and guest Trask opening the first door passed without reload or teleport. Not a full Endar Spire run.
 
 [#3](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/3)
 
 ### Natural Endar first-area progression
 
-**Verified** ? p16/b62c692b214a22ee&#58; normal combat, medpacs, K1CP bridge dialogue, level-up gate, Trask departure and guest reassignment passed. Both clients reached end&#95;m01ab generation2 through a ready check with zero guest unmatched objects or protocol violations. Taris, full campaign and final p17 candidate remain unvalidated.
+**Verified** · p16/b62c692b214a22ee&#58; normal combat, medpacs, K1CP bridge dialogue, level-up gate, Trask departure and guest reassignment passed. Both clients reached end&#95;m01ab generation2 through a ready check with zero guest unmatched objects or protocol violations. Taris, full campaign and final p17 candidate remain unvalidated.
 
 [#7](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/7)
 
 ### Mod-copy content parity
 
-**Verified** ? SHA-256 audit&#58;21,398 resources/26,409,689,855 bytes identical in source and both copies, zero differences. Same files do not prove every mod works.
+**Verified** · SHA-256 audit&#58;21,398 resources/26,409,689,855 bytes identical in source and both copies, zero differences. Same files do not prove every mod works.
 
 [#6](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/6)
 
 ### Retail-save synchronization
 
-**Verified** ? Local build p16/168fa2aa0499ba81&#58; Carth model, equipment and movement matched; no unbound objects or protocol violations.
+**Verified** · Local build p16/168fa2aa0499ba81&#58; Carth model, equipment and movement matched; no unbound objects or protocol violations.
 
 [#5](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/5)
 
 ### Combat &#38; normal area travel
 
-**Verified** ? Historical local checkpoint evidence&#58; guest damage mirrored and Enclave-to-courtyard ready check passed. Not a full-playthrough result.
+**Verified** · Historical local checkpoint evidence&#58; guest damage mirrored and Enclave-to-courtyard ready check passed. Not a full-playthrough result.
 
 [#7](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/7)
 
 ### Original-save integrity
 
-**Verified** ? Historical receipt&#58; 125 original files matched their initial hashes. Repeat for the final acceptance run.
+**Verified** · Historical receipt&#58; 125 original files matched their initial hashes. Repeat for the final acceptance run.
 
 [#7](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/7)
 
