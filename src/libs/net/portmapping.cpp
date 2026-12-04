@@ -311,7 +311,7 @@ PortMapping::Attempt PortMapping::mapWithRouter(uint16_t port, uint64_t request,
     const auto invite = "BOTF-" + formatIPv4(lease.externalAddress) + ":" + std::to_string(lease.externalPort);
     const char *method = routerMethodName(lease.method);
     for (;;) {
-        const auto lifetime = std::chrono::seconds(lease.lifetime);
+        const auto lifetime = _routes.leaseSecond * lease.lifetime;
         if (!publish(request, invite, method, requestedAt + lifetime) ||
             !waitUntil(request, requestedAt + lifetime / 2)) {
             return Attempt::Done;
@@ -393,7 +393,7 @@ PortMapping::Attempt PortMapping::mapWithUpnp(uint16_t port, uint64_t request, s
             finish(request, kUnconfirmed);
             return Attempt::Done;
         }
-        const auto leaseDuration = std::chrono::seconds(remaining);
+        const auto leaseDuration = _routes.leaseSecond * remaining;
         const auto expiration = requestedAt + leaseDuration;
         if (Clock::now() >= expiration) {
             finish(request, "The router mapping expired. Try a Tailscale invite.");

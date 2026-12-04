@@ -21,6 +21,9 @@ struct PortMappingRoutes {
     bool upnp {true};
     std::function<std::optional<RouterGateway>()> gateway {findDefaultGateway};
     RouterPortClient::Waits waits {RouterPortClient::defaultWaits()};
+    // How long one second of a router lease lasts on this machine's clock.
+    // Tests shorten it so that a renewal at half the lease comes round quickly.
+    std::chrono::steady_clock::duration leaseSecond {std::chrono::seconds(1)};
 };
 
 // Owned by the game across host sessions. Router requests run on a worker:

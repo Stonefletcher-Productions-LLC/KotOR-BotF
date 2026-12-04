@@ -1907,6 +1907,7 @@ TEST_P(LoadTransactionFixture, damagedSaveRecordsNeverCrashOrStrandTheEngine) {
     int rejected = 0;
     int accepted = 0;
     int stranded = 0;
+    int undamaged = 0;
     for (const char *name : {"savenfo.res", "globalvars.res", "partytable.res", "pifo.ifo"}) {
         const auto path = slot.directory / name;
         const ByteBuffer good = readSlotFile(path);
@@ -1930,6 +1931,12 @@ TEST_P(LoadTransactionFixture, damagedSaveRecordsNeverCrashOrStrandTheEngine) {
         }
 
         for (const auto &variant : variants) {
+            if (variant == good) {
+                // Writing a byte, or a run of 0xff, that was already there damages nothing.
+                // The undamaged file loads before the sweep and again after each record's.
+                ++undamaged;
+                continue;
+            }
             writeSlotFile(path, variant);
             try {
                 if (game->loadGame(slot)) {
@@ -1952,6 +1959,8 @@ TEST_P(LoadTransactionFixture, damagedSaveRecordsNeverCrashOrStrandTheEngine) {
     EXPECT_GT(rejected, 0) << "some of the damage must be noticed";
     RecordProperty("rejected", rejected);
     RecordProperty("accepted", accepted);
+    RecordProperty("undamaged", undamaged);
+    EXPECT_GT(accepted, 0) << "some damage must be harmless, so the sweep also loads over a loaded save";
     EXPECT_EQ(0, stranded);
 }
 

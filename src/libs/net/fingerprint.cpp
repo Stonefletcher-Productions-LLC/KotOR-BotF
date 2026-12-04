@@ -332,6 +332,14 @@ Fingerprint fingerprintInstall(const std::filesystem::path &gamePath,
                                const FingerprintProgress &progress,
                                const std::filesystem::path &cachePath,
                                const FingerprintFileVerified &fileVerified) {
+    return fingerprintInstallAt(std::chrono::system_clock::now(), gamePath, progress, cachePath, fileVerified);
+}
+
+Fingerprint fingerprintInstallAt(std::chrono::system_clock::time_point scanStart,
+                                 const std::filesystem::path &gamePath,
+                                 const FingerprintProgress &progress,
+                                 const std::filesystem::path &cachePath,
+                                 const FingerprintFileVerified &fileVerified) {
     Fingerprint result;
     // The wire field keeps its historical name, but covers installed resource
     // bytes, not just module names/sizes. Equal-sized script edits and Override
@@ -343,7 +351,6 @@ Fingerprint fingerprintInstall(const std::filesystem::path &gamePath,
     if (!cachePath.empty()) {
         nextCache.reserve(priorCache.size() + 64);
     }
-    const auto scanStart = std::chrono::system_clock::now();
     bool cacheDirty = false;
 
     auto hashMaybeCached = [&](const std::string &cacheKey, const std::filesystem::path &path) -> uint64_t {
