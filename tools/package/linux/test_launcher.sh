@@ -208,4 +208,13 @@ printf 'y\ny\nDeckUser\nk1\n' | HOME="$h" USER=tester SteamDeck=1 "$root/setup.s
 check "deck: no window override written" "" "$(. "$FILES/scripts/detect.sh"; cfg_get "$root/reone.cfg" fullscreen)"
 check "deck: game still written" "$h/.local/share/Steam/steamapps/common/swkotor" "$(. "$FILES/scripts/detect.sh"; cfg_get "$root/reone.cfg" game)"
 
+# 12. Bug reports keep the settings but not the co-op password.
+root="$work/pkg11"
+stage "$root"
+printf 'game=/k1\ncoop-password=hunter2\n\n[Game Options]\nAuto Level Up NPCs=1\n' >"$root/reone.cfg"
+echo "crash" | HOME="$work/h11" "$root/report-bug.sh" >/dev/null 2>&1
+report_cfg=$(tar -xzOf "$root"/reports/bugreport_*.tar.gz report/reone.cfg 2>/dev/null)
+check "report: password redacted" "$(printf 'game=/k1\ncoop-password=<redacted>\n\n[Game Options]\nAuto Level Up NPCs=1')" "$report_cfg"
+check "report: own settings untouched" "hunter2" "$(. "$FILES/scripts/detect.sh"; cfg_get "$root/reone.cfg" coop-password)"
+
 [ "$fails" -eq 0 ] && echo "all launcher checks passed" || { echo "$fails launcher check(s) failed"; exit 1; }
