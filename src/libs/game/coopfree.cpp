@@ -201,6 +201,20 @@ GuestCharacter coopGuestFromCharacter(Game &game, const Character &character) {
     guest.baseFp = static_cast<int16_t>(std::clamp(character.attributes.getAggregateForceDie(), 0, 32767));
     guest.goodEvil = 50;
     guest.items.push_back({"g_a_clothes01", 1, static_cast<uint8_t>(InventorySlots::body)});
+    if (game.coop() && game.coop()->pairedMode()) {
+        // A paired guest skips the campaign's opening equipment container.
+        // Supply only a basic, usable weapon and two medpacs at creation;
+        // joining, respawning and loading never replenish this kit. Respect
+        // modded proficiency grants instead of adding feats or levelled gear.
+        const auto &attributes = character.attributes;
+        const char *weapon = attributes.hasFeat(FeatType::WeaponProficiencyBlaster) ? "g_w_blstrpstl001"
+                             : attributes.hasFeat(FeatType::WeaponProficiencyMeleeWeapons) ? "g_w_lngswrd01"
+                                                                                       : nullptr;
+        if (weapon) {
+            guest.items.push_back({weapon, 1, static_cast<uint8_t>(InventorySlots::rightWeapon)});
+        }
+        guest.items.push_back({"g_i_medeqpmnt01", 2, kGuestInventory});
+    }
     return guest;
 }
 
@@ -383,6 +397,12 @@ std::shared_ptr<Creature> CoopSession::hostSpawnGuest(HostClient &client, const 
         // level-up screens (the host checks each); a higher one keeps its own.
         client.levelFloorChecked = true;
         auto pc = _game.party().actualPlayer();
+        // Paired players progress through the same campaign. Match earned XP,
+        // including unspent levels and progress within a level, without taking
+        // away progress from an imported character ahead of this campaign.
+        if (pairedMode() && pc) {
+            record->second.xp = std::max(record->second.xp, pc->xp());
+        }
         int hostLevel = pc ? pc->attributes().getAggregateLevel() : 0;
         int guestLevel = 0;
         for (const auto &entry : record->second.classes) {
@@ -412,6 +432,9 @@ std::shared_ptr<Creature> CoopSession::hostSpawnGuest(HostClient &client, const 
         } catch (const std::exception &e) {
             warn(std::string("Co-op: a guest's appearance did not load: ") + e.what());
         }
+        // Like normal character generation, a custom player uses the player
+        // movement row. Appearance loading alone leaves both base speeds zero.
+        creature->setMovementRate(0);
         creature->setFaction(Faction::Player);
         creature->attributes() = guestAttributes(_game, guest);
         creature->setGoodEvil(guest.goodEvil);
@@ -546,8 +569,12 @@ void CoopSession::onPartyXP(int amount) {
         if (!client.guestReceived || record == _guests.end()) {
             continue;
         }
-        record->second.xp = static_cast<int32_t>(std::min<int64_t>(static_cast<int64_t>(record->second.xp) + amount, INT32_MAX));
-        if (auto creature = client.guestId ? _game.getObjectById<Creature>(client.guestId) : nullptr) {
+        auto creature = client.guestId ? _game.getObjectById<Creature>(client.guestId) : nullptr;
+        // The live actor can have received targeted script XP since the last
+        // periodic profile sync. Use that authoritative total when present.
+        const int current = creature ? creature->xp() : record->second.xp;
+        record->second.xp = static_cast<int32_t>(std::min<int64_t>(static_cast<int64_t>(current) + amount, INT32_MAX));
+        if (creature) {
             creature->setXP(record->second.xp);
         }
     }

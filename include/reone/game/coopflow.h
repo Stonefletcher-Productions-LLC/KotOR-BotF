@@ -88,13 +88,17 @@ struct CoopEnemyScale {
 };
 
 /**
- * +50% HP and +5% damage for each of players 2-3, then +25% HP and +2.5%
- * damage for each of players 4-8 (8 players: x3.25 HP, x1.225 damage;
- * the design note's "x2.25" does not follow from its own steps).
+ * +50% HP and +5% damage for each of players 2-3, then +5% HP and +2.5%
+ * damage for each of players 4-8 (8 players: x2.25 HP, x1.225 damage).
  * `strength` is the host's adjustment: 1 is the design curve, 0 turns
  * scaling off, 2 doubles every step.
  */
 CoopEnemyScale coopEnemyScale(int players, float strength = 1.0f);
+
+/** Paired campaign: one extra actor relative to the existing story party.
+ * HP follows the extra action budget, capped at +50% for the fragile opening;
+ * damage rises only 5%. No extra actor means no scaling. */
+CoopEnemyScale coopPairedEnemyScale(int storyMembers, bool guestPresent, float strength = 1.0f);
 
 /** A per-player cooldown between pauses; 0 seconds is no cooldown. */
 class CoopPauseCooldown {
