@@ -603,22 +603,37 @@ TEST_F(GateG1Weapons, equip_most_damaging_actions_equip_the_weapon) {
 }
 #endif
 
-// MERGE-NOTE(t4): kept off, upstream's MoveAwayFromObject completes on its first tick in the
-// harness area even over a walkable scene-graph mock: the flight needs a pathfinder/walkmesh the
-// harness does not build (move_away_completes_when_already_far_enough covers the other branch).
-#if 0
 TEST(GateG1Actions, move_away_chooses_a_point_at_range) {
-    // A walkable plane: upstream gives the flight up where it cannot walk.
+    // A walkable plane with a pathfinder floor: upstream gives the flight up
+    // where it cannot walk.
     NiceMock<scene::MockSceneGraph> plane;
     ON_CALL(plane, testElevation(_, _)).WillByDefault(Invoke([](const glm::vec3 &position, scene::Collision &collision) {
         collision.intersection = glm::vec3(position.x, position.y, 0.0f);
         collision.user = nullptr;
         return true;
     }));
+    auto walkmesh = std::make_shared<graphics::Walkmesh>();
+    auto room = std::make_shared<Room>("plane", glm::vec3(0.0f), nullptr, nullptr);
+    auto roomNode = std::make_shared<scene::WalkmeshSceneNode>(
+        walkmesh, plane, testEngine().services().graphics, testEngine().services().audio, testEngine().services().resource);
+    roomNode->setUser(*room);
+    ON_CALL(plane, findRoomWalkmesh(_)).WillByDefault(Return(roomNode));
+    ON_CALL(plane, findRoomFace(_, _, _))
+        .WillByDefault(Return(std::optional<scene::RoomFace>(scene::RoomFace {0, 0.0f, glm::vec3(0.0f, 0.0f, 1.0f)})));
     ON_CALL(testEngine().sceneModule().graphs(), get(_)).WillByDefault(ReturnRef(plane));
+    ON_CALL(dynamic_cast<MockSurfaces &>(testEngine().services().game.surfaces), isWalkable(_))
+        .WillByDefault(Return(true));
     G1Harness harness;
+    auto area = harness.game().module()->area();
+    TestGameModule::addFlatPathfinderFloor(*area);
     auto coward = harness.game().newCreature();
     auto enemy = harness.game().newCreature();
+    for (const auto &creature : {coward, enemy}) {
+        creature->setPC(false);
+        creature->setMaxHitPoints(10);
+        creature->setCurrentHitPoints(10);
+        area->add(creature);
+    }
     coward->setPosition(glm::vec3(2.0f, 0.0f, 0.0f));
     enemy->setPosition(glm::vec3(0.0f));
 
@@ -630,7 +645,6 @@ TEST(GateG1Actions, move_away_chooses_a_point_at_range) {
     EXPECT_GE(coward->position().x, 2.0f);
     EXPECT_NEAR(0.0f, coward->position().y, 1e-4f);
 }
-#endif
 
 TEST(GateG1Actions, move_away_completes_when_already_far_enough) {
     G1Harness harness;
