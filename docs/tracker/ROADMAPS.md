@@ -7,7 +7,7 @@ Pick a mode, see what has been playtested, and find the next scenario that needs
 
 ## Where things stand
 
-The Windows installer prerelease is public. Paired co-op passed a scoped Taris hideout playtest on two Windows PCs. The early Endar Spire opening passed through Starboard, and two PCs passed the earned Dantooine courtyard-to-Hawk replay, save/reload and departure. Full campaign and mod validation, cross-household internet play, and final release acceptance remain open.
+Paired co-op passed a scoped Taris hideout playtest on two Windows PCs. The native equipment fix also passed a connected save/reload and re-equip on Windows loopback. The v0.2.0 installer has its own release checklist. Full campaign and mod validation, cross-household internet play, and final release acceptance remain open.
 
 | Mode | How to start | Who controls whom |
 | --- | --- | --- |
@@ -16,7 +16,7 @@ The Windows installer prerelease is public. Paired co-op passed a scoped Taris h
 
 **Status guide** ? **Verified** means the scenario described passed. **Needs validation** means more coverage is needed. **Untested** means the full milestone still lacks a qualifying run.
 
-**Issue snapshot (UTC)** 2026-12-04T01&#58;37&#58;08.286Z ? **Evidence reviewed (UTC)** 2026-12-04T00&#58;42&#58;56.267Z
+**Issue snapshot (UTC)** 2026-12-04T01&#58;37&#58;08.286Z ? **Evidence reviewed (UTC)** 2026-12-04T02&#58;40&#58;50.209Z
 
 ## Two players, four characters
 
@@ -29,12 +29,13 @@ Use **Tab** to switch between your main character and your assigned companion. I
 | Milestone | Status | What we tested and what remains |
 | --- | --- | --- |
 | Four-character party and ownership | **Verified** | On two Windows PCs running KotOR I over direct IPv4 LAN, the guest created a character and selected Carth through the Taris hideout companion picker. The host and guest each switched between their own characters with Tab. [#8](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/8) ? [#26](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/26) ? [#27](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/27) |
-| Loot, credits and tactical pause | **Verified** | Both guest characters shared loot and 25 credits while the host wallet stayed unchanged. Tab kept the active character steady while the loot screen was open. Tactical pause and resume synchronized across both PCs. [#27](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/27) ? [#29](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/29) |
-| Reconnect and assignment persistence | **Needs validation** | The guest rejoined after a simulated disconnect with Carth available. Full save/reload, party changes and story-driven reassignment still need paired-mode playtests. [#28](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/28) ? [#29](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/29) |
+| Loot, credits and tactical pause | **Verified** | Both guest characters shared loot and 25 credits while the host wallet stayed unchanged. Tab kept the active character steady while the loot screen was open. Tactical pause and resume synchronized across both PCs. A later Windows loopback confirmed a guest could unequip a companion belt through the native equipment screen, save and reload while connected, and re-equip the belt through the same screen. [#27](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/27) ? [#29](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/29) ? [#78](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/78) |
+| Reconnect and assignment persistence | **Needs validation** | A later paired Game64 test on two Windows PCs verified normal Taris hideout travel, the departure companion picker, connected save/reload, and automatic rejoin. Repeat these checks on the packaged Windows Release build and around other story-driven party changes. [#28](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/28) ? [#29](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/29) |
 | Complete paired campaign | **Untested** | The scoped test used a diagnostic Taris hideout checkpoint and headless GUI input. A natural KotOR I campaign from the opening through the finale, including play between households, is still pending. KotOR II remains unverified. [#7](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/7) ? [#29](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/29) ? [#38](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/38) |
 
 ### Open work for this roadmap
 
+- [#78](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/78) Verify native guest equipment changes in paired co-op ? **Open**
 - [#38](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/38) Support internet campaign invites with direct and relayed connections ? **Open**
 - [#29](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/29) Validate both party layouts against quests, combat and the installed mods ? **Open**
 - [#28](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/28) Preserve campaign party assignments across sessions and player-count changes ? **Open**
@@ -80,10 +81,11 @@ Campaign progression, mods, networking, and release readiness affect both modes.
 | Complete campaign | **Untested** | Two Windows PCs cleared the courtyard and completed the earned Hawk scene. On SF-NODE-01, two local peers completed the Leviathan rescue before a party defeat near the bridge. A dark-side Star Forge replay passed the Malak encounter from the retained Command Center save after the fleet briefing ended. Separate checkpoints reached both epilogues. Full campaign acceptance remains open. [#7](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/7) ? [#30](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/30) ? [#41](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/41) ? [#67](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/67) |
 | Two-computer LAN play | **Verified** | The exact combined build passed physical Ethernet join, movement, story transitions and save/reload on two PCs. Three-PC validation remains open. [#7](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/7) ? [#38](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/38) |
 | Cross-household internet play | **Needs validation** | Merged PRs &#35;45, &#35;47 and &#35;50 add direct peer invites, Tailscale fallback, temporary UPnP mapping and a dual-route invite. Local tests verified invite and transport behavior. A campaign session across separate households and a successful real-router mapping remain pending. [#38](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/38) ? [#46](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/46) ? [#49](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/49) |
-| Reproducible release | **Needs validation** | Windows installer v0.1.0 is public as a prerelease. A clean English Steam replay completed 203 installation steps and verified all 21,398 resources. The installer build passed a localhost opening join and isolated verification and repair tests. Final release acceptance and an independent two-PC installer replay remain open. [#7](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/7) ? [#39](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/39) |
+| Reproducible release | **Needs validation** | The v0.1.0 prerelease installer completed a clean English Steam replay with 203 steps and verified all 21,398 resources. Issue &#35;71 tracks the v0.2.0 paired-mode runtime, installer packaging, and public download verification. Final release acceptance and an independent two-PC installer replay remain open. [#7](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/7) ? [#39](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/39) ? [#71](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/71) |
 
 ### Open work for this roadmap
 
+- [#71](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/71) Publish the paired co-op Windows playtest and installer ? **In progress**
 - [#67](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/67) Dark-side Star Forge route stalls after the fleet scene ? **Needs validation**
 - [#49](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/49) Try multiple direct routes before asking players to use Tailscale ? **In progress**
 - [#46](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/46) Offer temporary UPnP port mapping for self-hosted internet invites ? **Open**
@@ -99,6 +101,12 @@ Campaign progression, mods, networking, and release readiness affect both modes.
 3. [Report a playtest result](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/new?template=playtest-bug.yml) with the co-op mode, build, game and mod setup, number of physical PCs, area or checkpoint, what you tried, and what each player saw. Add it to the linked issue if the scenario already has one.
 
 ## Playtest evidence
+
+### Paired guest companion belt survives native equipment, save and reload
+
+**Verified** ? The Windows Debug build matching PR &#35;82 passed 10 focused tests. In a two-process Game64 run, the guest unequipped Mission's belt in the native UI, saved and reloaded while connected, then re-equipped it through the same UI. Both peers showed the belt in slot 10. A two-PC packaged Release replay remains open.
+
+[#78](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/78)
 
 ### Dantooine rubble route rechecked on the merged migration
 

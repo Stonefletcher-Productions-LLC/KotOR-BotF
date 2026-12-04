@@ -6,8 +6,8 @@
   "baselineAccepted": false,
   "acceptedRevision": null,
   "acceptedManifest": null,
-  "evidenceUpdatedAt": "2026-12-04T00:42:56.267Z",
-  "summary": "The Windows installer prerelease is public. Paired co-op passed a scoped Taris hideout playtest on two Windows PCs. The early Endar Spire opening passed through Starboard, and two PCs passed the earned Dantooine courtyard-to-Hawk replay, save/reload and departure. Full campaign and mod validation, cross-household internet play, and final release acceptance remain open.",
+  "evidenceUpdatedAt": "2026-12-04T02:40:50.209Z",
+  "summary": "Paired co-op passed a scoped Taris hideout playtest on two Windows PCs. The native equipment fix also passed a connected save/reload and re-equip on Windows loopback. The v0.2.0 installer has its own release checklist. Full campaign and mod validation, cross-household internet play, and final release acceptance remain open.",
   "gates": [
     {
       "id": "tutorial",
@@ -95,12 +95,19 @@
       "state": "test-pending",
       "issues": [
         7,
-        39
+        39,
+        71
       ],
-      "detail": "Windows installer v0.1.0 is public as a prerelease. A clean English Steam replay completed 203 installation steps and verified all 21,398 resources. The installer build passed a localhost opening join and isolated verification and repair tests. Final release acceptance and an independent two-PC installer replay remain open."
+      "detail": "The v0.1.0 prerelease installer completed a clean English Steam replay with 203 steps and verified all 21,398 resources. Issue #71 tracks the v0.2.0 paired-mode runtime, installer packaging, and public download verification. Final release acceptance and an independent two-PC installer replay remain open."
     }
   ],
   "receipts": [
+    {
+      "title": "Paired guest companion belt survives native equipment, save and reload",
+      "issue": 78,
+      "state": "verified",
+      "detail": "The Windows Debug build matching PR #82 passed 10 focused tests. In a two-process Game64 run, the guest unequipped Mission's belt in the native UI, saved and reloaded while connected, then re-equipped it through the same UI. Both peers showed the belt in slot 10. A two-PC packaged Release replay remains open."
+    },
     {
       "title": "Dantooine rubble route rechecked on the merged migration",
       "issue": 41,
@@ -1154,9 +1161,10 @@
       "state": "verified",
       "issues": [
         27,
-        29
+        29,
+        78
       ],
-      "detail": "Both guest characters shared loot and 25 credits while the host wallet stayed unchanged. Tab kept the active character steady while the loot screen was open. Tactical pause and resume synchronized across both PCs."
+      "detail": "Both guest characters shared loot and 25 credits while the host wallet stayed unchanged. Tab kept the active character steady while the loot screen was open. Tactical pause and resume synchronized across both PCs. A later Windows loopback confirmed a guest could unequip a companion belt through the native equipment screen, save and reload while connected, and re-equip the belt through the same screen."
     },
     {
       "id": "paired-reconnect",
@@ -1166,7 +1174,7 @@
         28,
         29
       ],
-      "detail": "The guest rejoined after a simulated disconnect with Carth available. Full save/reload, party changes and story-driven reassignment still need paired-mode playtests."
+      "detail": "A later paired Game64 test on two Windows PCs verified normal Taris hideout travel, the departure companion picker, connected save/reload, and automatic rejoin. Repeat these checks on the packaged Windows Release build and around other story-driven party changes."
     },
     {
       "id": "paired-campaign",
