@@ -16,7 +16,7 @@ The Windows installer prerelease is public. Paired co-op passed a scoped Taris h
 
 **Status guide** ? **Verified** means the scenario described passed. **Needs validation** means more coverage is needed. **Untested** means the full milestone still lacks a qualifying run.
 
-**Issue snapshot (UTC)** 2026-12-04T01&#58;19&#58;44.229Z ? **Evidence reviewed (UTC)** 2026-12-04T00&#58;42&#58;56.267Z
+**Issue snapshot (UTC)** 2026-12-04T01&#58;37&#58;08.286Z ? **Evidence reviewed (UTC)** 2026-12-04T00&#58;42&#58;56.267Z
 
 ## Two players, four characters
 
@@ -416,10 +416,11 @@ Campaign progression, mods, networking, and release readiness affect both modes.
 
 Issue status comes from GitHub. The playtest milestones above record campaign validation.
 
-### Open issues (20)
+### Open issues (21)
 
 | Issue | Status | Updated (UTC) |
 | --- | --- | --- |
+| [#78](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/78) Verify native guest equipment changes in paired co-op | Open | 2026-12-04 |
 | [#75](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/75) Reuse a tested Windows Release build for installer qualification | Open | 2026-12-04 |
 | [#71](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/71) Publish the paired co-op Windows playtest and installer | In progress | 2026-12-04 |
 | [#67](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/67) Dark-side Star Forge route stalls after the fleet scene | Needs validation | 2026-12-04 |

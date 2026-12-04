@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "repository": "Stonefletcher-Productions-LLC/KotOR-BotF",
-  "generatedAt": "2026-12-04T01:19:44.229Z",
+  "generatedAt": "2026-12-04T01:37:08.286Z",
   "source": "GitHub Actions snapshot",
   "baselineAccepted": false,
   "acceptedRevision": null,
@@ -822,7 +822,7 @@
         "status:in-progress",
         "type:validation"
       ],
-      "updatedAt": "2026-12-04T01:07:27Z",
+      "updatedAt": "2026-12-04T01:36:53Z",
       "closedAt": null,
       "checklist": {
         "done": 15,
@@ -1093,7 +1093,7 @@
         "bug",
         "status:validation-needed"
       ],
-      "updatedAt": "2026-12-04T01:06:08Z",
+      "updatedAt": "2026-12-04T01:25:08Z",
       "closedAt": null,
       "checklist": {
         "done": 0,
@@ -1108,7 +1108,7 @@
       "labels": [
         "status:in-progress"
       ],
-      "updatedAt": "2026-12-04T01:04:09Z",
+      "updatedAt": "2026-12-04T01:20:31Z",
       "closedAt": null,
       "checklist": {
         "done": 0,
@@ -1122,6 +1122,16 @@
       "url": "https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/75",
       "labels": [],
       "updatedAt": "2026-12-04T01:01:30Z",
+      "closedAt": null,
+      "checklist": null
+    },
+    {
+      "number": 78,
+      "title": "Verify native guest equipment changes in paired co-op",
+      "state": "open",
+      "url": "https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/78",
+      "labels": [],
+      "updatedAt": "2026-12-04T01:36:56Z",
       "closedAt": null,
       "checklist": null
     }
