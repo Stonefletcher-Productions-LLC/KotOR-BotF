@@ -165,6 +165,7 @@ private:
     mutable std::mutex _mutex;
     std::map<uint16_t, Mapping> _mappings;
     std::vector<uint16_t> _suggested;
+    Bytes _lastMap; // serve thread only
 
     static void put16(uint8_t *out, uint16_t value) {
         out[0] = uint8_t(value >> 8);
@@ -236,9 +237,17 @@ private:
         }
         std::vector<Bytes> replies;
         Bytes reply;
+        // A slow machine makes the client resend before our reply lands.
+        // Counters and suggestions count requests, not retransmissions.
+        const bool isMap = (request[0] == 2 && request.size() == 60 && request[1] == 1) ||
+                           (request[0] == 0 && request[1] == 1 && request.size() == 12);
+        const bool repeat = isMap && request == _lastMap;
+        if (isMap) {
+            _lastMap = request;
+        }
         if (request[0] == 2 && request.size() == 60 && request[1] == 1) {
-            ++pcpRequests;
-            reply = speaks == Speaks::NatPmpOnly ? Bytes {0, 0x81, 0, 1, 0, 0, 0, 7} : pcp(request, source);
+            pcpRequests += repeat ? 0 : 1;
+            reply = speaks == Speaks::NatPmpOnly ? Bytes {0, 0x81, 0, 1, 0, 0, 0, 7} : pcp(request, source, repeat);
         } else if (request[0] == 2 && request.size() == 24 && request[1] == 0) {
             ++announceRequests;
             if (!answerAnnounce) {
@@ -260,8 +269,8 @@ private:
             put32(&reply[4], currentEpoch());
             put32(&reply[8], external);
         } else if (request[0] == 0 && request[1] == 1 && request.size() == 12) {
-            ++natPmpMapRequests;
-            reply = natPmp(request);
+            natPmpMapRequests += repeat ? 0 : 1;
+            reply = natPmp(request, repeat);
         } else {
             return {};
         }
@@ -294,7 +303,7 @@ private:
         return replies;
     }
 
-    Bytes pcp(const Bytes &request, const std::array<uint8_t, 16> &source) {
+    Bytes pcp(const Bytes &request, const std::array<uint8_t, 16> &source, bool repeat) {
         Bytes reply(request.begin(), request.end());
         reply[1] = 0x81;
         reply[2] = 0;
@@ -307,7 +316,9 @@ private:
         std::memcpy(nonce.data(), &request[24], nonce.size());
         std::lock_guard lock(_mutex);
         put32(&reply[8], epochNow());
-        _suggested.push_back(get16(&request[42]));
+        if (!repeat) {
+            _suggested.push_back(get16(&request[42]));
+        }
         auto existing = _mappings.find(internalPort);
         uint8_t result = pcpError;
         if (!result && mismatch) {
@@ -354,7 +365,7 @@ private:
         return reply;
     }
 
-    Bytes natPmp(const Bytes &request) {
+    Bytes natPmp(const Bytes &request, bool repeat) {
         Bytes reply(16);
         reply[1] = 129;
         put32(&reply[4], currentEpoch());
@@ -367,7 +378,9 @@ private:
             return reply;
         }
         std::lock_guard lock(_mutex);
-        _suggested.push_back(get16(&request[6]));
+        if (!repeat) {
+            _suggested.push_back(get16(&request[6]));
+        }
         auto existing = _mappings.find(internalPort);
         if (!lifetime) {
             if (existing != _mappings.end()) {

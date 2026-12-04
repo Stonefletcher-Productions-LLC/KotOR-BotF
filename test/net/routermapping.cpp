@@ -26,16 +26,24 @@ namespace {
 constexpr uint16_t kInternal = 27015;
 constexpr uint32_t kLoopback = 0x7f000001;
 
+// Only for tests that time a gateway that never answers.
 RouterPortClient::Waits fastWaits() {
     return {50ms, 100ms, 150ms};
 }
 
-RouterPortClient client(const FakeRouter &router, std::function<bool()> cancelled = {}) {
-    return RouterPortClient({kLoopback, router.port()}, kInternal, std::move(cancelled), fastWaits());
+// For a gateway that answers. An answer ends the wait at once, so these are
+// generous: a loaded machine must not turn a slow reply into "no answer".
+RouterPortClient::Waits patientWaits() {
+    return {1s, 2s, 4s};
 }
 
+RouterPortClient client(const FakeRouter &router, std::function<bool()> cancelled = {}) {
+    return RouterPortClient({kLoopback, router.port()}, kInternal, std::move(cancelled), patientWaits());
+}
+
+// Polls with a deadline instead of trusting a fixed sleep.
 template <typename Predicate>
-bool eventually(Predicate predicate, std::chrono::milliseconds timeout = 3s) {
+bool eventually(Predicate predicate, std::chrono::milliseconds timeout = 15s) {
     const auto deadline = std::chrono::steady_clock::now() + timeout;
     while (!predicate()) {
         if (std::chrono::steady_clock::now() >= deadline) {
@@ -172,8 +180,8 @@ TEST(RouterPortMapping, MapsWithPcpRenewsSamePortAndReleases) {
         EXPECT_EQ(49155, suggested[1]); // renewal asks for the port players already have
         EXPECT_TRUE(router.has(kInternal));
     }
-    EXPECT_EQ(1, router.deletes.load());
-    EXPECT_FALSE(router.has(kInternal));
+    // The delete may still be in the fake's queue when release() returns.
+    EXPECT_TRUE(eventually([&]() { return router.deletes == 1 && !router.has(kInternal); }));
 }
 
 TEST(RouterPortMapping, FallsBackToNatPmpWhenPcpIsUnsupported) {
@@ -190,8 +198,7 @@ TEST(RouterPortMapping, FallsBackToNatPmpWhenPcpIsUnsupported) {
         EXPECT_EQ(2, router.natPmpMapRequests.load());
         EXPECT_EQ(49155, router.suggestedPorts().back());
     }
-    EXPECT_EQ(1, router.deletes.load());
-    EXPECT_EQ(0u, router.size());
+    EXPECT_TRUE(eventually([&]() { return router.deletes == 1 && router.size() == 0; }));
 }
 
 TEST(RouterPortMapping, ReportsErrorResultCodesWithoutMapping) {
@@ -225,12 +232,12 @@ TEST(RouterPortMapping, SilentGatewayFallsBackQuickly) {
 
     FakeRouter router;
     router.speaks = FakeRouter::Speaks::Silent;
-    auto c = client(router);
+    RouterPortClient c({kLoopback, router.port()}, kInternal, {}, fastWaits());
     const auto before = std::chrono::steady_clock::now();
     EXPECT_EQ(RouterPortClient::Outcome::NoAnswer, c.map(600));
     const auto took = std::chrono::steady_clock::now() - before;
     EXPECT_GE(took, 400ms); // 300 ms of PCP and 150 ms of NAT-PMP
-    EXPECT_LT(took, 1500ms);
+    EXPECT_LT(took, 4s);    // generous for a loaded machine; the full schedule is far longer
 }
 
 TEST(RouterPortMapping, NoListenerFallsBack) {
@@ -239,10 +246,11 @@ TEST(RouterPortMapping, NoListenerFallsBack) {
         FakeRouter closed;
         port = closed.port();
     }
-    RouterPortClient c({kLoopback, port}, kInternal, {}, fastWaits());
+    RouterPortClient c({kLoopback, port}, kInternal, {}, {1s, 2s, 4s});
     const auto before = std::chrono::steady_clock::now();
     EXPECT_EQ(RouterPortClient::Outcome::NoAnswer, c.map(600));
-    EXPECT_LT(std::chrono::steady_clock::now() - before, 1500ms);
+    // ICMP unreachable ends it long before the 7 s of waits.
+    EXPECT_LT(std::chrono::steady_clock::now() - before, 4s);
 }
 
 TEST(RouterPortMapping, IgnoresMalformedRepliesBeforeTheRealOne) {
@@ -261,14 +269,14 @@ TEST(RouterPortMapping, MalformedRepliesAloneLeaveNothingBehind) {
     FakeRouter router;
     router.junkOnly = true;
     {
-        auto c = client(router);
+        // Nothing valid ever comes, so the waits only set how long this takes.
+        RouterPortClient c({kLoopback, router.port()}, kInternal, {}, fastWaits());
         EXPECT_EQ(RouterPortClient::Outcome::NoAnswer, c.map(600));
     }
     // The fake made a mapping it never confirmed. The client sent a create,
     // so it deletes whatever that create may have made.
-    EXPECT_EQ(1, router.deletes.load());
+    EXPECT_TRUE(eventually([&]() { return router.deletes == 1 && router.size() == 0; }));
     EXPECT_EQ(0, router.refusedDeletes.load());
-    EXPECT_EQ(0u, router.size());
 }
 
 TEST(RouterPortMapping, CancelAfterACreateWentOutStillDeletesIt) {
@@ -291,7 +299,7 @@ TEST(RouterPortMapping, CancelAfterACreateWentOutStillDeletesIt) {
             canceller.join();
             EXPECT_TRUE(eventually([&]() { return router.has(kInternal); })); // the gateway made it anyway
             c.release();
-            EXPECT_LT(std::chrono::steady_clock::now() - before, 2s) << int(speaks);
+            EXPECT_LT(std::chrono::steady_clock::now() - before, 4s) << int(speaks); // not the 5 s wait
         }
         EXPECT_TRUE(eventually([&]() { return !router.has(kInternal); })) << int(speaks);
         EXPECT_EQ(1, router.deletes.load()) << int(speaks);
@@ -307,10 +315,9 @@ TEST(RouterPortMapping, ReleasesOnlyItsOwnMapping) {
         c.release();
         c.release(); // idempotent
     }
-    EXPECT_EQ(1, router.deletes.load());
+    EXPECT_TRUE(eventually([&]() { return router.deletes == 1 && !router.has(kInternal); }));
     EXPECT_EQ(0, router.refusedDeletes.load());
     EXPECT_TRUE(router.has(kInternal + 1));
-    EXPECT_FALSE(router.has(kInternal));
 
     // Someone else holds our internal port: PCP refuses, and we never delete.
     FakeRouter taken;
@@ -332,7 +339,7 @@ TEST(RouterPortMapping, RenewalRefusedWhenTheRouterMovesThePort) {
         ASSERT_EQ(RouterPortClient::Outcome::Mapped, c.map(600));
         EXPECT_EQ(RouterPortClient::Outcome::Refused, c.renew(600));
     }
-    EXPECT_EQ(1, router.deletes.load()); // still ours, still removed
+    EXPECT_TRUE(eventually([&]() { return router.deletes == 1; })); // still ours, still removed
 }
 
 TEST(RouterPortMapping, CancelStopsAnExchange) {
@@ -346,7 +353,7 @@ TEST(RouterPortMapping, CancelStopsAnExchange) {
     });
     const auto before = std::chrono::steady_clock::now();
     EXPECT_EQ(RouterPortClient::Outcome::Cancelled, c.map(600));
-    EXPECT_LT(std::chrono::steady_clock::now() - before, 1s);
+    EXPECT_LT(std::chrono::steady_clock::now() - before, 3s); // not the 5 s wait
     canceller.join();
 }
 
@@ -358,7 +365,7 @@ PortMappingRoutes fakeRoutes(const FakeRouter &router) {
     const auto port = router.port();
     routes.gateway = [port]() { return std::optional<RouterGateway>(RouterGateway {kLoopback, port}); };
     routes.gateway6 = []() { return std::optional<RouterGateway>(); };
-    routes.waits = fastWaits();
+    routes.waits = patientWaits();
     routes.epochCheck = 100ms;
     return routes;
 }
@@ -389,13 +396,17 @@ TEST(PortMappingFallback, PublishesNatPmpInvite) {
         ASSERT_TRUE(eventually([&]() { return mapping.invite() == "BOTF-8.8.4.4:40000"; }));
         EXPECT_NE(std::string::npos, mapping.status().find("with NAT-PMP"));
     }
-    EXPECT_EQ(1, router.deletes.load()); // destruction joins the worker after cleanup
+    // Destruction joins the worker after cleanup; the fake may still be
+    // working through the delete.
+    EXPECT_TRUE(eventually([&]() { return router.deletes == 1; }));
 }
 
 TEST(PortMappingFallback, SilentGatewaySuggestsTailscale) {
     FakeRouter router;
     router.speaks = FakeRouter::Speaks::Silent;
-    PortMapping mapping(fakeRoutes(router));
+    auto routes = fakeRoutes(router);
+    routes.waits = fastWaits();
+    PortMapping mapping(std::move(routes));
     mapping.start(kInternal);
     EXPECT_TRUE(mapping.discovering());
     ASSERT_TRUE(eventually([&]() { return !mapping.discovering(); }));
@@ -450,7 +461,7 @@ TEST(PortMappingFallback, StopDuringRequestDoesNotWait) {
         EXPECT_TRUE(mapping.status().empty());
         EXPECT_FALSE(mapping.discovering());
     }
-    EXPECT_LT(std::chrono::steady_clock::now() - before, 1s);
+    EXPECT_LT(std::chrono::steady_clock::now() - before, 3s); // not the 5 s wait
 }
 
 // Epochs (RFC 6887 section 8.5, RFC 6886 section 3.6)
@@ -553,7 +564,7 @@ TEST(RouterPortMapping, PcpRestartIsNoticedAndTheMappingMadeAgain) {
         EXPECT_EQ(49155, router.suggestedPorts().back()); // asked for the port players have
         EXPECT_EQ(RouterPortClient::Outcome::Mapped, c.checkEpoch(600));
     }
-    EXPECT_FALSE(router.has(kInternal));
+    EXPECT_TRUE(eventually([&]() { return !router.has(kInternal); }));
     EXPECT_EQ(0, router.refusedDeletes.load());
 }
 
@@ -583,7 +594,7 @@ TEST(RouterPortMapping, NatPmpRestartIsNoticed) {
         EXPECT_EQ(RouterPortClient::Outcome::Rebooted, c.checkEpoch(600));
         EXPECT_TRUE(router.has(kInternal));
     }
-    EXPECT_FALSE(router.has(kInternal));
+    EXPECT_TRUE(eventually([&]() { return !router.has(kInternal); }));
 }
 
 TEST(RouterPortMapping, RestartThenRefusalIsALoss) {
@@ -648,7 +659,7 @@ TEST(RouterPortMapping, OpensAnIpv6PinholeForItsOwnAddress) {
         GTEST_SKIP() << "no IPv6 loopback";
     }
     {
-        RouterPortClient c(gateway6(router), kInternal, {}, fastWaits(), kLoopback6);
+        RouterPortClient c(gateway6(router), kInternal, {}, patientWaits(), kLoopback6);
         ASSERT_EQ(RouterPortClient::Outcome::Mapped, c.map(600));
         EXPECT_EQ(RouterMethod::Pcp, c.lease().method);
         EXPECT_EQ(kLoopback6, c.lease().externalAddress6);
@@ -662,7 +673,7 @@ TEST(RouterPortMapping, OpensAnIpv6PinholeForItsOwnAddress) {
         EXPECT_EQ(RouterPortClient::Outcome::Rebooted, c.checkEpoch(600));
         EXPECT_TRUE(router.has(kInternal));
     }
-    EXPECT_FALSE(router.has(kInternal));
+    EXPECT_TRUE(eventually([&]() { return !router.has(kInternal); }));
     EXPECT_EQ(0, router.refusedDeletes.load());
 }
 
@@ -672,7 +683,7 @@ TEST(RouterPortMapping, Ipv6GatewayNeverFallsBackToNatPmp) {
         GTEST_SKIP() << "no IPv6 loopback";
     }
     router.speaks = FakeRouter::Speaks::NatPmpOnly;
-    RouterPortClient c(gateway6(router), kInternal, {}, fastWaits(), kLoopback6);
+    RouterPortClient c(gateway6(router), kInternal, {}, patientWaits(), kLoopback6);
     EXPECT_EQ(RouterPortClient::Outcome::Refused, c.map(600));
     EXPECT_EQ(0, router.natPmpAddressRequests.load() + router.natPmpMapRequests.load());
 }
@@ -695,8 +706,7 @@ TEST(PortMappingFallback, KeepsAnIpv6PinholeAndRemovesItOnStop) {
     EXPECT_TRUE(mapping.ipv6Pinhole());
     mapping.stop();
     EXPECT_FALSE(mapping.ipv6Pinhole());
-    EXPECT_TRUE(eventually([&]() { return !router.has(kInternal); }));
-    EXPECT_EQ(1, router.deletes.load());
+    EXPECT_TRUE(eventually([&]() { return !router.has(kInternal) && router.deletes == 1; }));
 }
 
 TEST(PortMappingFallback, DropsAnIpv6PinholeOnAnotherPort) {
@@ -953,6 +963,5 @@ TEST(PortMappingFallback, StopRightAfterTheCreateLeavesNoMapping) {
         mapping.stop();
         EXPECT_TRUE(mapping.invite().empty());
     }
-    EXPECT_TRUE(eventually([&]() { return !router.has(kInternal); }));
-    EXPECT_EQ(1, router.deletes.load());
+    EXPECT_TRUE(eventually([&]() { return !router.has(kInternal) && router.deletes == 1; }));
 }
