@@ -52,7 +52,10 @@ runs:
       # Only main saves, so a pull request cannot replace what other runs restore.
       # Saved before the engine build so a compile or test failure keeps it.
       - name: Save the co-op network libraries
-        if: steps.network-libs.outputs.cache-hit != 'true'
+        if: >-
+          steps.network-libs.outputs.cache-hit != 'true' &&
+          github.ref == 'refs/heads/main' &&
+          (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
         uses: actions/cache/save@v4
         with:
           path: /opt/gns
