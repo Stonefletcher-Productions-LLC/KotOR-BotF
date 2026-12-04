@@ -2763,12 +2763,17 @@ bool Game::areWorldClicksBlocked() const {
     return worldRunsOnScreen() && areClicksBlocked();
 }
 
+static int64_t toMillis(std::chrono::steady_clock::duration duration) {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(duration).count();
+}
+
 Game::PreparedDestinationModule Game::prepareDestinationModule(
     const std::string &name,
     bool initialSaveRestore,
     std::shared_ptr<const resource::SaveWorkingState> workingState) {
     // Content toggles are read once per module load (content_toggles.md).
     refreshContentToggles();
+    const auto start = std::chrono::steady_clock::now();
     PreparedDestinationModule prepared;
     prepared.resources = _services.resource.director.prepareModuleLoad(
         name, std::move(workingState));
@@ -2788,6 +2793,7 @@ Game::PreparedDestinationModule Game::prepareDestinationModule(
     prepared.context = resolveModuleLoadContext(
         initialSaveRestore, authoritativeSavedWorld);
     validatePreparedDestination(prepared);
+    debug(LogChannel::Global, "Module '%s' prepared in %d ms", prepared.name, toMillis(std::chrono::steady_clock::now() - start));
     return prepared;
 }
 
@@ -3121,6 +3127,13 @@ bool Game::loadPreparedModule(
     std::shared_ptr<const resource::SaveWorkingState> sourceWorkingState) {
     const std::string name = prepared.name;
     info("Loading module '" + name + "'");
+    const auto loadStart = std::chrono::steady_clock::now();
+    auto phaseStart = loadStart;
+    const auto endPhase = [&name, &phaseStart](const char *phase) {
+        const auto now = std::chrono::steady_clock::now();
+        debug(LogChannel::Global, "Module '%s' %s took %d ms", name, phase, toMillis(now - phaseStart));
+        phaseStart = now;
+    };
     _transitionInProgress = true;
     struct TransitionGuard {
         bool &value;
@@ -3203,6 +3216,7 @@ bool Game::loadPreparedModule(
         if (autosavesOnEntering(name)) {
             writeEntryAutosave(prepared, entry, sourceWorkingState);
         }
+        endPhase("leaving the source module");
     }
 
     bool loaded = false;
@@ -3225,7 +3239,9 @@ bool Game::loadPreparedModule(
                                  &travellingCompanions,
                                  &commitStarted,
                                  &loaded,
-                                 partyCarriedOver]() {
+                                 partyCarriedOver,
+                                 &endPhase,
+                                 loadStart]() {
             try {
                 commitStarted = true;
                 _globalFade.request(GlobalFade::Direction::Out);
@@ -3251,6 +3267,7 @@ bool Game::loadPreparedModule(
                 }
 
                 loadInGameMenus();
+                endPhase("loading screen, resources and menus");
 
                 if (_loadScreen) {
                     _loadScreen->setProgress(50);
@@ -3302,6 +3319,7 @@ bool Game::loadPreparedModule(
                     _coop->onModuleStructureLoaded();
                 }
                 _loadedModules.insert(std::make_pair(name, destination));
+                endPhase("building the area");
 
                 // The IFO start fields set the clock for the first fresh module
                 // after a new game or a load; later modules carry it on.
@@ -3388,8 +3406,9 @@ bool Game::loadPreparedModule(
                     return;
                 }
                 signalKeptEquippedOnLoad();
+                endPhase("party and saved state");
 
-                info("Module '" + name + "' loaded successfully");
+                info(LogChannel::Global, "Module '%s' loaded in %d ms", name, toMillis(std::chrono::steady_clock::now() - loadStart));
                 deleteSaveGroupOnEnter(name);
                 if (!initialSaveRestore) {
                     queueAutosaveOnEnter(name);
