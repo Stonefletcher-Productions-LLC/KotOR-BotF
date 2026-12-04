@@ -26,6 +26,9 @@ The separate `update-readme-image` job has job-scoped `contents: write` and
 records, regenerates the cards, runs tracker checks, and commits only
 `snapshot.json`, `ROADMAPS.md` and the three SVGs to main. Curated mode milestones, shared gates, receipts
 and evidence timestamps are preserved; issue closure never grants acceptance.
+Unchanged issue records keep their published timestamp, so a routine refresh only
+commits when tracked data or generated content changes. Standalone artifacts show
+the time of their successful GitHub fetch.
 
 [ROADMAPS.md](ROADMAPS.md) opens directly on GitHub and lists both mode roadmaps, shared gates, playtest evidence and the issue index. The optional HTML dashboard adds issue search and filters.
 

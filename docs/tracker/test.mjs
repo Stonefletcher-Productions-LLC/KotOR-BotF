@@ -4,7 +4,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { spawnSync } from 'node:child_process';
 import vm from 'node:vm';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { embedSnapshot, fetchIssues, sanitizeIssue, inlinePreview } from './build.mjs';
 import { renderRoadmaps } from './roadmaps.mjs';
 import { renderModeCards, renderStatusMap, issueStatus } from './status-map.mjs';
@@ -173,8 +173,62 @@ try {
   assert.deepEqual(await fs.readFile(snapshotFile), originalSnapshot);
   assert.deepEqual(await fs.readFile(roadmapsFile), originalRoadmaps);
   assert.equal(await fs.readFile(svgFile, 'utf8'), originalSvg);
+
+  const mockFile = path.join(temp, 'mock-github.mjs');
+  await fs.writeFile(mockFile, `
+    globalThis.fetch = async () => (${response.toString()})(JSON.parse(process.env.TRACKER_FIXTURE_ISSUES));
+    globalThis.Date = class extends Date {
+      constructor(...args) { super(...(args.length ? args : [process.env.TRACKER_FIXTURE_TIME])); }
+    };
+  `);
+  const live = (time, ...args) => spawnSync(process.execPath, [
+    '--import', pathToFileURL(mockFile).href, path.join(tracker, 'build.mjs'), '--output', path.join(temp, 'live'), ...args
+  ], { env: { ...process.env, GITHUB_TOKEN: 'TEST_TOKEN', GITHUB_ACTIONS: 'true',
+    TRACKER_FIXTURE_ISSUES: JSON.stringify([row(1, 'CLOSED')]), TRACKER_FIXTURE_TIME: time
+  }, encoding: 'utf8', timeout: 10000 });
+
+  const publishedAt = '2026-12-04T00:00:00.000Z';
+  const fetchedLaterAt = '2026-12-05T00:00:00.000Z';
+  const publish = live(publishedAt, '--refresh-snapshot', '--write-status');
+  assert.equal(publish.status, 0, publish.stderr);
+  const publishedBytes = await fs.readFile(snapshotFile, 'utf8');
+  const publishedSnapshot = JSON.parse(publishedBytes);
+  assert.deepEqual(publishedSnapshot.issues, [{
+    ...fetched[0], state: 'closed', closedAt: '2026-12-02T12:00:00Z'
+  }]);
+  assert.equal(publishedSnapshot.generatedAt, publishedAt);
+  assert.equal(publishedSnapshot.evidenceUpdatedAt, snapshot.evidenceUpdatedAt);
+  assert.deepEqual(publishedSnapshot.receipts, snapshot.receipts);
+  assert.deepEqual(publishedSnapshot.gates, snapshot.gates);
+  const publishedRoadmaps = await fs.readFile(roadmapsFile, 'utf8');
+  assert.equal(publishedRoadmaps, renderRoadmaps(publishedSnapshot));
+  const publishedSvg = await fs.readFile(svgFile, 'utf8');
+  assert.equal(publishedSvg, renderStatusMap(publishedSnapshot));
+
+  const repeat = live(fetchedLaterAt, '--refresh-snapshot', '--write-status');
+  assert.equal(repeat.status, 0, repeat.stderr);
+  assert.equal(await fs.readFile(snapshotFile, 'utf8'), publishedBytes);
+  assert.equal(await fs.readFile(roadmapsFile, 'utf8'), publishedRoadmaps);
+  assert.equal(await fs.readFile(svgFile, 'utf8'), publishedSvg);
+  for (const [filename, card] of Object.entries(renderModeCards(publishedSnapshot))) {
+    assert.equal(await fs.readFile(path.join(assets, filename), 'utf8'), card);
+  }
+
+  const standalone = live(fetchedLaterAt);
+  assert.equal(standalone.status, 0, standalone.stderr);
+  const standaloneHtml = await fs.readFile(path.join(temp, 'live', 'index.html'), 'utf8');
+  const standaloneData = JSON.parse(standaloneHtml.match(/id="tracker-data">([\s\S]*?)<\/script>/)[1]);
+  assert.equal(standaloneData.generatedAt, fetchedLaterAt);
+  assert.equal(await fs.readFile(snapshotFile, 'utf8'), publishedBytes);
+
+  const reviewedSnapshot = { ...publishedSnapshot, summary: 'Reviewed campaign evidence' };
+  await fs.writeFile(snapshotFile, JSON.stringify(reviewedSnapshot, null, 2) + '\n');
+  const review = live(fetchedLaterAt, '--refresh-snapshot', '--write-status');
+  assert.equal(review.status, 0, review.stderr);
+  assert.deepEqual(JSON.parse(await fs.readFile(snapshotFile, 'utf8')), reviewedSnapshot);
+  assert.equal(await fs.readFile(roadmapsFile, 'utf8'), renderRoadmaps(reviewedSnapshot));
 } finally {
   await fs.rm(temp, { recursive: true, force: true });
 }
 
-console.log('Tracker checks passed: filters, acceptance guard, privacy, HTML escaping, GraphQL pagination, new/closed issues and partial/error rejection.');
+console.log('Tracker checks passed: filters, acceptance guard, privacy, HTML escaping, GraphQL pagination, issue updates, no-op refreshes and partial/error rejection.');
