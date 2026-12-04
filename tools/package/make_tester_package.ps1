@@ -28,7 +28,9 @@ if (-not $Bin) { $Bin = Join-Path $repo "build\bin" }
 if (-not $Out) { $Out = Join-Path $repo "build\package" }
 $files = Join-Path $PSScriptRoot "files"
 
-$version = (& git -C $repo describe --always --dirty 2>$null)
+# With $ErrorActionPreference = "Stop", any git stderr (no .git folder, "dubious
+# ownership", git not installed) would throw before the date fallback below.
+$version = try { & git -C $repo describe --always --dirty 2>$null } catch { $null }
 if (-not $version) { $version = Get-Date -Format "yyyyMMdd" }
 $name = if ($Release) { "KotOR-Coop-$Release" } else { "kotor-coop-tester-$version" }
 $stage = Join-Path $Out $name
