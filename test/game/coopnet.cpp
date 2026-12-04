@@ -4761,6 +4761,30 @@ TEST_F(CoopFreeSessionTest, an_impossible_character_is_refused) {
     EXPECT_EQ(net::RejectReason::Malformed, rejects[0].reason);
 }
 
+TEST_F(CoopFreeSessionTest, an_impossible_force_pool_is_refused) {
+    // Base Force points are bounded as base hit points are: a Jedi guest
+    // must not arrive with a pool no level could give it.
+    auto guest = sampleGuest(); // level 2
+    guest.classes = {{static_cast<int16_t>(ClassType::JediConsular), 2}};
+    guest.baseFp = 30000;
+    join(guest);
+    tick();
+    exchange();
+    EXPECT_EQ(0u, guestId());
+    auto rejects = _client.take<net::Reject>(net::MessageType::Reject);
+    ASSERT_EQ(1u, rejects.size());
+    EXPECT_EQ(net::RejectReason::Malformed, rejects[0].reason);
+}
+
+TEST_F(CoopFreeSessionTest, a_jedi_guest_with_an_ordinary_force_pool_joins) {
+    auto guest = sampleGuest();
+    guest.classes = {{static_cast<int16_t>(ClassType::JediConsular), 2}};
+    guest.baseFp = 16;
+    join(guest);
+    tick();
+    EXPECT_NE(0u, guestId());
+}
+
 TEST_F(CoopFreeSessionTest, a_guest_leaves_for_conversations_and_comes_back_with_its_state) {
     join(sampleGuest());
     tick();
