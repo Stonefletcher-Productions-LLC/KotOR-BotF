@@ -3555,7 +3555,8 @@ bool Area::moveCreature(const std::shared_ptr<Creature> &creature, const glm::ve
 }
 
 bool Area::moveCreatureByDistance(const std::shared_ptr<Creature> &creature,
-                                  const glm::vec2 &dir, float speedDt, MoveFacing facing) {
+                                  const glm::vec2 &dir, float speedDt, MoveFacing facing,
+                                  bool ignoreRestraints) {
     static glm::vec3 up {0.0f, 0.0f, 1.0f};
     static glm::vec3 zOffset {0.0f, 0.0f, 0.1f};
 
@@ -3564,7 +3565,7 @@ bool Area::moveCreatureByDistance(const std::shared_ptr<Creature> &creature,
     // not whether the creature may run actions, so direct co-op steering of
     // a stand-in or replica still moves it).
     _lastStepRefusal = "";
-    if ((creature->effectAIStateMask() & Creature::kAIStateMove) == 0) {
+    if (!ignoreRestraints && (creature->effectAIStateMask() & Creature::kAIStateMove) == 0) {
         _lastStepRefusal = "aistate";
         return false;
     }

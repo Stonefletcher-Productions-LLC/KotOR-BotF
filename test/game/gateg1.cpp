@@ -43,6 +43,9 @@
 #include "reone/game/areamapstate.h"
 #include "reone/game/object/area.h"
 #include "reone/game/object/creature.h"
+#include "reone/game/room.h"
+#include "reone/graphics/walkmesh.h"
+#include "reone/scene/node/walkmesh.h"
 #include "reone/game/object/item.h"
 #include "reone/game/object/module.h"
 #include "reone/game/object/trigger.h"
@@ -412,27 +415,50 @@ TEST(GateG1Effects, choke_holds_the_creature) {
     EXPECT_FALSE(trask->isMovementRestricted());
 }
 
-// MERGE-NOTE(next/D): reads ForcePushTargetedEffect::kPushDistance, our throw distance, which
-// upstream's push has no form of; re-derive the expected landing from upstream's rule.
-#if 0
 TEST(GateG1Effects, force_push_targeted_throws_away_from_the_centre) {
+    // The push carries the creature over walkable ground.
+    NiceMock<scene::MockSceneGraph> plane;
+    auto walkmesh = std::make_shared<graphics::Walkmesh>();
+    auto room = std::make_shared<Room>("plane", glm::vec3(0.0f), nullptr, nullptr);
+    auto roomNode = std::make_shared<scene::WalkmeshSceneNode>(
+        walkmesh, plane, testEngine().services().graphics, testEngine().services().audio, testEngine().services().resource);
+    roomNode->setUser(*room);
+    ON_CALL(plane, findRoomWalkmesh(_)).WillByDefault(Return(roomNode));
+    ON_CALL(plane, findRoomFace(_, _, _))
+        .WillByDefault(Return(std::optional<scene::RoomFace>(scene::RoomFace {0, 0.0f, glm::vec3(0.0f, 0.0f, 1.0f)})));
+    ON_CALL(testEngine().sceneModule().graphs(), get(_)).WillByDefault(ReturnRef(plane));
+    ON_CALL(dynamic_cast<MockSurfaces &>(testEngine().services().game.surfaces), isWalkable(_))
+        .WillByDefault(Return(true));
     G1Harness harness;
+    // Only a world object pushes; the targeted form still names its centre.
+    auto pusher = harness.game().newCreature();
     auto soldier = harness.game().newCreature();
+    for (auto *creature : {pusher.get(), soldier.get()}) {
+        creature->setPC(false);
+        creature->setMaxHitPoints(10);
+        creature->setCurrentHitPoints(10);
+    }
+    auto area = harness.game().module()->area();
+    pusher->setPosition(glm::vec3(100.0f, 0.0f, 0.0f));
+    area->add(pusher);
+    area->add(soldier);
     soldier->setPosition(glm::vec3(1.0f, 0.0f, 0.0f));
     auto centre = std::make_shared<Location>(glm::vec3(0.0f), 0.0f);
-    soldier->applyEffect(std::make_shared<ForcePushTargetedEffect>(centre, false), DurationType::Instant);
-    // The throw advances in the simulation tick (c08effects.cpp covers it).
+    auto push = std::make_shared<ForcePushTargetedEffect>(centre, false);
+    push->setSaveFacingCreator(pusher);
+    soldier->applyEffect(push, DurationType::Temporary, 1.0f);
+    EXPECT_TRUE(soldier->isForcePushed()) << "creator bound and push started";
+    // The throw advances in the simulation tick at the default 5 m.
     for (int i = 0; i < 30; ++i) {
         soldier->update(1.0f / 30.0f);
     }
-    EXPECT_NEAR(1.0f + ForcePushTargetedEffect::kPushDistance, soldier->position().x, 1e-3f);
+    EXPECT_NEAR(6.0f, soldier->position().x, 1e-3f);
     EXPECT_NEAR(0.0f, soldier->position().y, 1e-4f);
 
     // Facing the centre: (-sin f, cos f) points back at the origin.
     float facing = soldier->getFacing();
     EXPECT_NEAR(-1.0f, -std::sin(facing), 1e-4f);
 }
-#endif
 
 TEST(GateG1Effects, force_push_targeted_leaves_the_dead) {
     G1Harness harness;

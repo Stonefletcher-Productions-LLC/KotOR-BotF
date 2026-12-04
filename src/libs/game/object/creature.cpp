@@ -14076,8 +14076,11 @@ void Creature::updateForcedMove(float dt) {
     }
     const bool pushed = _forcedMove->pushed;
     // Carried, the creature keeps facing where it was turned.
+    // A forced move carries the creature even while its state roots it: the
+    // Force-pushed state it is put in takes away ordinary movement, not the
+    // throw that put it there.
     bool moved = area->moveCreatureByDistance(
-        _game.getObjectById<Creature>(id()), delta / distance, step, Area::MoveFacing::Keep);
+        _game.getObjectById<Creature>(id()), delta / distance, step, Area::MoveFacing::Keep, true);
     if (!moved || step == distance) {
         endForcedMove();
     } else if (pushed) {
