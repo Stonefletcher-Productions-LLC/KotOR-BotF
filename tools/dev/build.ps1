@@ -15,13 +15,25 @@
   Binaries land in <BuildDir>\bin  (engine.exe, tests.exe, texgen.exe,
   shaderpack.exe, shaderpack.erf, ...). Probes take --bin <BuildDir>\bin.
 
-  The shared build lock (E:\kotor-coop\eval\tools\buildlock.ps1) is taken for the
-  duration of the build and released in a finally block, so two builds never run
-  at once. Re-entrant: a caller that already holds the lock under the same
-  -LockOwner name (default build-<worktree folder>) is not blocked and does not
-  release it. -NoLock skips the lock; a missing lock script is reported and the
-  build goes ahead. create_shaderpack is added to -Target whenever engine is
-  built (without shaderpack.erf the engine exits with code 3).
+  Tools are found on the machine rather than assumed:
+  - Visual Studio: -VsPath, else vswhere (any edition, including Build Tools).
+  - Dependencies: the -Root layout (<Root>\tools\vcpkg with installed ports,
+    ninja and sccache) when it exists. Otherwise a prebuilt dependency folder
+    (-DepsDir, else $env:REONE_DEPS_DIR, else <main checkout>\build-paired\deps)
+    holding vcpkg_installed, local-openal, local-sdl, local-gns and
+    boost-stacktrace, configured through Visual Studio's bundled vcpkg toolchain.
+    Its runtime DLLs are copied into <BuildDir>\bin so tests.exe and engine.exe
+    start without PATH changes.
+  - sccache is used when found (-Root tools or PATH); otherwise the build falls
+    back to Ninja + PCH. Movie playback is built only when FFmpeg is installed.
+
+  The shared build lock is taken for the duration of the build, so two builds
+  never run at once: the -Root lock script (<Root>\eval\tools\buildlock.ps1)
+  when present, otherwise a machine-wide named mutex. Re-entrant: a caller that
+  already holds the lock under the same -LockOwner name (default
+  build-<worktree folder>) is not blocked and does not release it. -NoLock skips
+  the lock. create_shaderpack is added to -Target whenever engine is built
+  (without shaderpack.erf the engine exits with code 3).
 
 .EXAMPLE
   powershell -File tools\dev\build.ps1                       # build everything
@@ -38,7 +50,9 @@ param(
     [switch]$Pch,                   # force the PCH on together with the cache (cache then misses)
     [switch]$Clean,                 # delete the build dir first
     [switch]$ConfigureOnly,
-    [string]$Root = "E:\kotor-coop",
+    [string]$Root = $(if ($env:REONE_DEV_ROOT) { $env:REONE_DEV_ROOT } else { "E:\kotor-coop" }),
+    [string]$VsPath = "",           # Visual Studio install; default: vswhere's latest with the C++ x64 tools
+    [string]$DepsDir = "",          # prebuilt deps when <Root>\tools\vcpkg is absent; see .DESCRIPTION
     [string]$LockOwner = "",        # shared build lock owner; default build-<worktree folder name>
     [switch]$NoLock                 # emergencies only: build without taking the shared build lock
 )
@@ -65,34 +79,108 @@ if (-not $LockOwner) { $LockOwner = "build-" + (Split-Path $repo -Leaf) }
 $lockScript = Join-Path $Root "eval\tools\buildlock.ps1"
 $lockFile = Join-Path $Root "build.lock"
 $tookLock = $false
+$mutex = $null
 if ($NoLock) {
     "build lock: skipped (-NoLock)"
-} elseif (-not (Test-Path $lockScript)) {
-    "build lock: $lockScript not found, building without the lock"
-} elseif ((Test-Path $lockFile) -and ((Get-Content $lockFile -Raw) -like "$LockOwner *")) {
+} elseif ($env:REONE_BUILD_LOCK_OWNER -eq $LockOwner) {
     "build lock: already held by $LockOwner, not re-acquiring"
+} elseif (Test-Path $lockScript) {
+    if ((Test-Path $lockFile) -and ((Get-Content $lockFile -Raw) -like "$LockOwner *")) {
+        "build lock: already held by $LockOwner, not re-acquiring"
+    } else {
+        & $lockScript -Acquire -Owner $LockOwner
+        $tookLock = $true
+    }
 } else {
-    & $lockScript -Acquire -Owner $LockOwner
+    # No lock script on this machine: a named mutex serialises builds across
+    # processes and is released by Windows if this process dies.
+    $mutex = New-Object System.Threading.Mutex($false, "Global\reone-build-lock")
+    $waited = $false
+    try {
+        while (-not $mutex.WaitOne([TimeSpan]::FromSeconds(30))) {
+            if (-not $waited) { "build lock: another build is running, waiting..."; $waited = $true }
+        }
+    } catch [System.Threading.AbandonedMutexException] { }   # previous holder died; the lock is ours now
+    "build lock: taken by $LockOwner (machine mutex)"
     $tookLock = $true
 }
+if ($tookLock) { $env:REONE_BUILD_LOCK_OWNER = $LockOwner }   # child build.ps1 calls see it as held
 
 try {
-    $vs = "C:\Program Files\Microsoft Visual Studio\18\Community"
-    $ninjaDir = "$Root\tools\vcpkg\downloads\tools\ninja-1.13.2-windows"
-    $sccacheDir = "$Root\tools\sccache-v0.19.0-x86_64-pc-windows-msvc"
-    $toolchain = "$Root/tools/vcpkg/scripts/buildsystems/vcpkg.cmake"
+    # Visual Studio (any edition with the x64 C++ tools)
+    $vs = $VsPath
+    if (-not $vs) {
+        $vswhere = Join-Path ${env:ProgramFiles(x86)} "Microsoft Visual Studio\Installer\vswhere.exe"
+        if (Test-Path $vswhere) {
+            $vs = & $vswhere -latest -prerelease -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath |
+                Select-Object -First 1
+        }
+    }
+    if (-not $vs -or -not (Test-Path "$vs\Common7\Tools\Launch-VsDevShell.ps1")) {
+        throw "Visual Studio with the C++ x64 tools was not found; pass -VsPath <install folder>"
+    }
+    "Visual Studio: $vs"
+
+    # Dependencies: the -Root layout if present, else a prebuilt deps folder
+    $rootVcpkg = Join-Path $Root "tools\vcpkg"
+    $useRoot = Test-Path "$rootVcpkg\scripts\buildsystems\vcpkg.cmake"
+    $depArgs = @()
+    $dllDirs = @()
+    if ($useRoot) {
+        $toolchain = "$rootVcpkg/scripts/buildsystems/vcpkg.cmake"
+        $installed = "$Root/tools/vcpkg/installed"
+        $ninjaDir = "$Root\tools\vcpkg\downloads\tools\ninja-1.13.2-windows"
+    } else {
+        if (-not $DepsDir) { $DepsDir = $env:REONE_DEPS_DIR }
+        if (-not $DepsDir) {
+            # the main checkout (shared by every worktree) keeps the prebuilt deps
+            $common = (& git -C $repo rev-parse --path-format=absolute --git-common-dir 2>$null)
+            if ($common) { $DepsDir = Join-Path (Split-Path $common -Parent) "build-paired\deps" }
+        }
+        if (-not $DepsDir -or -not (Test-Path "$DepsDir\vcpkg_installed")) {
+            throw "No dependencies found: neither $rootVcpkg nor a deps folder ('$DepsDir'). Pass -Root or -DepsDir, or set REONE_DEPS_DIR."
+        }
+        $DepsDir = (Resolve-Path $DepsDir).Path
+        $d = $DepsDir -replace '\\', '/'
+        $toolchain = "$($vs -replace '\\', '/')/VC/vcpkg/scripts/buildsystems/vcpkg.cmake"
+        $installed = "$d/vcpkg_installed"
+        $ninjaDir = $null   # the developer shell puts Visual Studio's CMake and Ninja on PATH
+        $sdlDir = Get-ChildItem "$DepsDir\local-sdl" -Directory -Filter "SDL3-*" -ErrorAction SilentlyContinue |
+            Sort-Object Name -Descending | Select-Object -First 1 | ForEach-Object { $_.FullName }
+        foreach ($p in @("$DepsDir\local-openal", "$DepsDir\local-gns", $sdlDir)) {
+            if (-not $p -or -not (Test-Path $p)) { throw "Deps folder $DepsDir is missing $p" }
+        }
+        $s = $sdlDir -replace '\\', '/'
+        $depArgs = @("-DOpenAL_DIR=$d/local-openal", "-DSDL3_DIR=$s/cmake", "-DGameNetworkingSockets_DIR=$d/local-gns",
+            "-DCMAKE_CXX_FLAGS=/DWIN32 /D_WINDOWS /GR /EHsc /I$d/boost-stacktrace/include /I$installed/x64-windows/include/AL")
+        $dllDirs = @("$DepsDir\vcpkg_installed\x64-windows\bin", "$DepsDir\local-openal", "$DepsDir\local-gns", "$sdlDir\lib\x64")
+        "Dependencies: $DepsDir"
+    }
+    $haveFfmpeg = Test-Path "$installed/x64-windows/include/libavcodec"
+    if (-not $haveFfmpeg) { "FFmpeg not installed: building without movie playback" }
 
     # VS x64 environment (vcvars64 via the dev shell script; not interactive)
     & "$vs\Common7\Tools\Launch-VsDevShell.ps1" -Arch amd64 -HostArch amd64 -SkipAutomaticLocation | Out-Null
-    $env:PATH = "$ninjaDir;$env:PATH"
+    if ($ninjaDir -and (Test-Path $ninjaDir)) { $env:PATH = "$ninjaDir;$env:PATH" }
 
-    # shared compile cache for every worktree
+    # shared compile cache for every worktree, when sccache is available
     $useCache = -not $NoCache
+    $sccacheExe = $null
     if ($useCache) {
-        $env:SCCACHE_DIR = "$Root\cache\sccache"
-        $env:SCCACHE_CACHE_SIZE = "30G"
-        $env:REONE_SCCACHE_DIR = $sccacheDir
-        New-Item -ItemType Directory -Force $env:SCCACHE_DIR | Out-Null
+        $sccacheDir = "$Root\tools\sccache-v0.19.0-x86_64-pc-windows-msvc"
+        if (Test-Path "$sccacheDir\sccache.exe") { $sccacheExe = "$sccacheDir\sccache.exe" }
+        else { $cmd = Get-Command sccache -ErrorAction SilentlyContinue; if ($cmd) { $sccacheExe = $cmd.Source; $sccacheDir = Split-Path $sccacheExe } }
+        if (-not $sccacheExe) {
+            "sccache not found: building without the compile cache (Ninja + PCH)"
+            $useCache = $false
+        } else {
+            if (-not $env:SCCACHE_DIR) {
+                $env:SCCACHE_DIR = if (Test-Path $Root) { "$Root\cache\sccache" } else { Join-Path $env:LOCALAPPDATA "reone\sccache" }
+            }
+            $env:SCCACHE_CACHE_SIZE = "30G"
+            $env:REONE_SCCACHE_DIR = $sccacheDir
+            New-Item -ItemType Directory -Force $env:SCCACHE_DIR | Out-Null
+        }
     }
 
     $usePch = if ($Pch) { $true } elseif ($NoPch) { $false } else { -not $useCache }
@@ -101,11 +189,11 @@ try {
 
     $cfg = @("-S", $repo, "-B", $BuildDir, "-G", "Ninja", "-DCMAKE_BUILD_TYPE=$Config",
         "-DCMAKE_TOOLCHAIN_FILE=$toolchain", "-DVCPKG_TARGET_TRIPLET=x64-windows",
-        "-DVCPKG_MANIFEST_MODE=OFF", "-DVCPKG_INSTALLED_DIR=$Root/tools/vcpkg/installed",
+        "-DVCPKG_MANIFEST_MODE=OFF", "-DVCPKG_INSTALLED_DIR=$installed",
         "-DBUILD_LAUNCHER=OFF", "-DBUILD_TOOLKIT=OFF", "-DBUILD_TESTS=ON", "-DBUILD_TEXGEN=ON",
-        "-DENABLE_MOVIE=ON", "-DREONE_NETWORK=ON",
+        "-DENABLE_MOVIE=$(if ($haveFfmpeg) {'ON'} else {'OFF'})", "-DREONE_NETWORK=ON",
         "-DREONE_PCH=$(if ($usePch) {'ON'} else {'OFF'})",
-        "-DREONE_COMPILER_CACHE=$(if ($useCache) {'ON'} else {'OFF'})")
+        "-DREONE_COMPILER_CACHE=$(if ($useCache) {'ON'} else {'OFF'})") + $depArgs
     & cmake @cfg
     if ($LASTEXITCODE -ne 0) { throw "configure failed" }
     if ($ConfigureOnly) { exit 0 }
@@ -116,7 +204,7 @@ try {
     $marker = Join-Path $BuildDir ".depsfix-v1"
     if ($useCache -and -not (Test-Path $marker) -and (Test-Path (Join-Path $BuildDir ".ninja_deps"))) {
         $sw0 = [Diagnostics.Stopwatch]::StartNew()
-        $allowed = @($repo, "$Root/tools", $vs, "C:\Program Files", "C:\Program Files (x86)", "C:\Windows") |
+        $allowed = @($repo, "$Root/tools", $vs, "C:\Program Files", "C:\Program Files (x86)", "C:\Windows") + @($DepsDir | Where-Object { $_ }) |
             ForEach-Object { ([System.IO.Path]::GetFullPath($_)).TrimEnd([char]92) + [char]92 }
         $bdFull = [System.IO.Path]::GetFullPath($BuildDir)
         $stale = New-Object System.Collections.Generic.List[string]
@@ -150,9 +238,25 @@ try {
     & cmake @b
     $code = $LASTEXITCODE
     $sw.Stop()
-    if ($useCache) { & "$sccacheDir\sccache.exe" --show-stats | Select-String "Compile requests|Cache hits  |Cache misses  |Non-cacheable" }
+    # runtime DLLs from a deps folder, so the binaries start without PATH changes
+    if ($code -eq 0 -and $dllDirs.Count) {
+        $bin = Join-Path $BuildDir "bin"
+        New-Item -ItemType Directory -Force $bin | Out-Null
+        foreach ($dir in $dllDirs) {
+            foreach ($dll in (Get-ChildItem -LiteralPath $dir -Filter *.dll -File -ErrorAction SilentlyContinue)) {
+                $dst = Join-Path $bin $dll.Name
+                if (-not (Test-Path -LiteralPath $dst) -or (Get-Item -LiteralPath $dst).LastWriteTimeUtc -ne $dll.LastWriteTimeUtc) {
+                    Copy-Item -LiteralPath $dll.FullName -Destination $dst -Force
+                }
+            }
+        }
+    }
+    if ($useCache) { & $sccacheExe --show-stats | Select-String "Compile requests|Cache hits  |Cache misses  |Non-cacheable" }
     "build $(if($code -eq 0){'OK'}else{'FAILED'}) in {0:n0} s -> {1}\bin" -f $sw.Elapsed.TotalSeconds, $BuildDir
     exit $code
 } finally {
-    if ($tookLock) { & $lockScript -Release -Owner $LockOwner }
+    if ($tookLock) {
+        Remove-Item Env:\REONE_BUILD_LOCK_OWNER -ErrorAction SilentlyContinue
+        if ($mutex) { $mutex.ReleaseMutex(); $mutex.Dispose() } else { & $lockScript -Release -Owner $LockOwner }
+    }
 }
