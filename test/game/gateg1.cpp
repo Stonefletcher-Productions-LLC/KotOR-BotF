@@ -568,13 +568,14 @@ protected:
 
 } // namespace
 
-// MERGE-NOTE(t4): kept off, after equipMostDamagingMeleeWeapon / equipMostDamagingRangedWeapon and
-// 30 updates the soldier holds nothing (rightWeapon null) while the ranged call reports a change:
-// the harness gives upstream's equip queue (inventoryOwnerOf, the attack-score choice) something it
-// lacks; not traced further here.
-#if 0
 TEST_F(GateG1Weapons, equip_most_damaging_actions_equip_the_weapon) {
     auto soldier = harness.game().newCreature();
+    // A live creature in the area: a raw template creature starts down, and
+    // its queued equip does not run.
+    soldier->setPC(false);
+    soldier->setMaxHitPoints(10);
+    soldier->setCurrentHitPoints(10);
+    harness.game().module()->area()->add(soldier);
     auto saber = makeWeapon(harness.game(), "saber", 8);
     auto pistol = makeWeapon(harness.game(), "pistol", 12);
     soldier->addItem(saber);
@@ -601,7 +602,6 @@ TEST_F(GateG1Weapons, equip_most_damaging_actions_equip_the_weapon) {
     EXPECT_FALSE(equipMostDamagingRangedWeapon(harness.game(), *soldier, nullptr));
     EXPECT_EQ(pistol, soldier->getEquippedItem(InventorySlots::rightWeapon));
 }
-#endif
 
 TEST(GateG1Actions, move_away_chooses_a_point_at_range) {
     // A walkable plane with a pathfinder floor: upstream gives the flight up
