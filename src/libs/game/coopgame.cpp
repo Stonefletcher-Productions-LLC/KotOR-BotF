@@ -36,6 +36,7 @@
 #include "reone/net/fingerprint.h"
 #include "reone/net/joincode.h"
 #include "reone/net/portmapping.h"
+#include "reone/system/logger.h"
 #include "reone/scene/graph.h"
 #include "reone/scene/graphs.h"
 #include "reone/system/logutil.h"
@@ -1372,6 +1373,17 @@ std::shared_ptr<CoopSession> startCoopSession(Game &game, const CoopLaunch &laun
     info("Co-op: build " + config.build + "; K1 " + net::describeFingerprint(config.k1) +
          (config.k2.present ? "; K2 " + net::describeFingerprint(config.k2) : std::string()));
 
+    // Sharing logs with the host (cooplogshare.h): a host keeps what its guests
+    // send beside the executable, as it keeps its saves; a guest streams the log
+    // this game writes, while its player's answer to the prompt is yes.
+    if (launch.role == CoopRole::Host) {
+        std::error_code ec;
+        auto root = !launch.executablePath.empty() ? launch.executablePath.parent_path() : std::filesystem::current_path(ec);
+        config.logInbox = coopLogSessionFolder(root);
+    } else if (const auto &log = Logger::instance.filename()) {
+        std::error_code ec;
+        config.logFile = std::filesystem::absolute(*log, ec);
+    }
     if (launch.role == CoopRole::Client && !game.options().game.configurationPath.empty()) {
         config.rejoinStore = game.options().game.configurationPath.parent_path() / "coop_rejoin.json";
         const auto inviteAddresses = net::peerInviteAddresses(launch.address);

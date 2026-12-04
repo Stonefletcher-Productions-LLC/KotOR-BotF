@@ -321,6 +321,7 @@ int main(int argc, char **argv) {
     partner.options = {PartnerOption {0, "Trask"}, PartnerOption {1, "Mission"}};
     emit(encode(partner));
     emit(encode(PartnerPick {1, 1}));
+    emit(encode(LogChunk {LogFile::Previous, 0, "INFO: a shared log line\n"}));
 
     emitText("ABCD-2345");
     emitText("example.org:27200");
