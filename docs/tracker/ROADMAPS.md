@@ -16,7 +16,7 @@ The Windows installer prerelease is public. Paired co-op passed a scoped Taris h
 
 **Status guide** ? **Verified** means the scenario described passed. **Needs validation** means more coverage is needed. **Untested** means the full milestone still lacks a qualifying run.
 
-**Issue snapshot (UTC)** 2026-12-04T00&#58;12&#58;33.146Z ? **Evidence reviewed (UTC)** 2026-12-04T00&#58;08&#58;02.332Z
+**Issue snapshot (UTC)** 2026-12-04T00&#58;24&#58;26.585Z ? **Evidence reviewed (UTC)** 2026-12-04T00&#58;08&#58;02.332Z
 
 ## Two players, four characters
 
@@ -416,7 +416,7 @@ Campaign progression, mods, networking, and release readiness affect both modes.
 
 Issue status comes from GitHub. The playtest milestones above record campaign validation.
 
-### Open issues (20)
+### Open issues (19)
 
 | Issue | Status | Updated (UTC) |
 | --- | --- | --- |
@@ -436,13 +436,12 @@ Issue status comes from GitHub. The playtest milestones above record campaign va
 | [#15](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/15) Compatibility validation&#58; turret bypass, swoop upgrades and Balanced Pazaak | Open | 2026-12-03 |
 | [#14](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/14) Compatibility validation&#58; Dark Sacrifice, ending scenes and hologram replacements | Open | 2026-12-04 |
 | [#13](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/13) Compatibility validation&#58; forced-party scripts, early T3 recruitment and companion ownership | Open | 2026-12-03 |
-| [#8](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/8) Campaign party layouts&#58; two players control four characters, three players control three | In progress | 2026-12-03 |
-| [#7](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/7) Validation&#58; modded full campaign, two-computer networking and safe release package | In progress | 2026-12-03 |
-| [#6](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/6) Compatibility&#58; inventory and validate Alex's full installed mod setup | In progress | 2026-12-03 |
-| [#1](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/1) Stable modded co-op baseline&#58; acceptance tracker before 2-player/4-character work | In progress | 2026-12-03 |
+| [#8](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/8) Campaign party layouts&#58; two players control four characters, three players control three | In progress | 2026-12-04 |
+| [#7](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/7) Validation&#58; modded full campaign, two-computer networking and safe release package | In progress | 2026-12-04 |
+| [#6](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/6) Compatibility&#58; inventory and validate Alex's full installed mod setup | In progress | 2026-12-04 |
 
 <details>
-<summary>Closed issues (30)</summary>
+<summary>Closed issues (31)</summary>
 
 | Issue | Status | Updated (UTC) |
 | --- | --- | --- |
@@ -476,5 +475,6 @@ Issue status comes from GitHub. The playtest milestones above record campaign va
 | [#4](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/4) Bug&#58; loading an earlier world clock revives expired click lock and rejects guest commands as busy | Closed | 2026-12-03 |
 | [#3](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/3) Bug investigation&#58; Trask remains in conversation after opening dialogue | Closed | 2026-12-03 |
 | [#2](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/2) Bug&#58; tutorial party selection swaps position axes and places characters off the floor | Closed | 2026-12-03 |
+| [#1](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/1) Stable modded co-op baseline&#58; acceptance tracker before 2-player/4-character work | Closed | 2026-12-04 |
 
 </details>
