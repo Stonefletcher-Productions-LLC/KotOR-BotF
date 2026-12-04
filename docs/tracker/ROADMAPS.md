@@ -16,7 +16,7 @@ The Windows installer prerelease is public. Paired co-op passed a scoped Taris h
 
 **Status guide** ? **Verified** means the scenario described passed. **Needs validation** means more coverage is needed. **Untested** means the full milestone still lacks a qualifying run.
 
-**Issue snapshot (UTC)** 2026-12-04T00&#58;24&#58;26.585Z ? **Evidence reviewed (UTC)** 2026-12-04T00&#58;08&#58;02.332Z
+**Issue snapshot (UTC)** 2026-12-04T00&#58;26&#58;49.383Z ? **Evidence reviewed (UTC)** 2026-12-04T00&#58;08&#58;02.332Z
 
 ## Two players, four characters
 
@@ -420,6 +420,7 @@ Issue status comes from GitHub. The playtest milestones above record campaign va
 
 | Issue | Status | Updated (UTC) |
 | --- | --- | --- |
+| [#71](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/71) Publish the paired co-op Windows playtest and installer | Open | 2026-12-04 |
 | [#67](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/67) Dark-side Star Forge route stalls after the fleet scene | Needs validation | 2026-12-04 |
 | [#49](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/49) Try multiple direct routes before asking players to use Tailscale | In progress | 2026-12-03 |
 | [#46](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/46) Offer temporary UPnP port mapping for self-hosted internet invites | Open | 2026-12-03 |
@@ -429,7 +430,6 @@ Issue status comes from GitHub. The playtest milestones above record campaign va
 | [#28](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/28) Preserve campaign party assignments across sessions and player-count changes | Open | 2026-12-03 |
 | [#27](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/27) Assign two actors per player with authoritative switching | Open | 2026-12-03 |
 | [#26](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/26) Support four active actors in the two-player campaign roster | Open | 2026-12-03 |
-| [#20](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/20) Performance&#58; content fingerprinting blocks host/join startup on the large mod stack | In progress | 2026-12-03 |
 | [#18](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/18) Compatibility validation&#58; UniWS, HR Menus and 4GB patch equivalents in the replacement engine | Open | 2026-12-03 |
 | [#17](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/17) Compatibility validation&#58; duplicate texture winners and repaired HQ Blasters assets | Open | 2026-12-03 |
 | [#16](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/16) Compatibility validation&#58; final Override winners for K1CP dialogue and item patches | Open | 2026-12-03 |
@@ -441,7 +441,7 @@ Issue status comes from GitHub. The playtest milestones above record campaign va
 | [#6](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/6) Compatibility&#58; inventory and validate Alex's full installed mod setup | In progress | 2026-12-04 |
 
 <details>
-<summary>Closed issues (31)</summary>
+<summary>Closed issues (32)</summary>
 
 | Issue | Status | Updated (UTC) |
 | --- | --- | --- |
@@ -466,6 +466,7 @@ Issue status comes from GitHub. The playtest milestones above record campaign va
 | [#23](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/23) Historical PR &#35;23 marker (archived in KotOR-BotF-legacy) | Closed | 2026-12-03 |
 | [#22](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/22) Bug&#58; configured external Odyssey resource roots are omitted from co-op fingerprints | Closed | 2026-12-03 |
 | [#21](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/21) Bug&#58; K2 merge mode and mismatched K2 resources are not enforced at co-op join | Closed | 2026-12-03 |
+| [#20](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/20) Performance&#58; content fingerprinting blocks host/join startup on the large mod stack | Closed | 2026-12-04 |
 | [#19](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/19) README progress image, public dashboard and baseline skill | Closed | 2026-12-03 |
 | [#12](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/12) Bug&#58; steering a stunned idle guest dereferences an empty action queue | Closed | 2026-12-03 |
 | [#11](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/11) Bug&#58; delayed guest commands and steering cross save/module generations | Closed | 2026-12-03 |
