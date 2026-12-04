@@ -49,6 +49,13 @@ bool isAnimationLooping(AnimationType animation);
  */
 int scriptAnimationId(int constant, bool tsl, bool characterModel);
 
+/**
+ * How fast a walk or run clip plays so its feet keep pace with the ground:
+ * ground speed times the clip's length over the distance one loop covers.
+ * A missing speed, length or loop distance leaves the clip unscaled.
+ */
+float gaitPlaybackRate(float speed, float clipLength, float loopDistance);
+
 /** The work clips actions queue before themselves, by their animation IDs. */
 enum class WorkAnimation {
     /** Reaching to the ground: mine work on a mine on the ground. */
