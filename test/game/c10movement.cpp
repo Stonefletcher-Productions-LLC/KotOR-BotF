@@ -140,6 +140,15 @@ struct MovementHarness {
         game->party().setPlayer(pc);
     }
 
+    // A use point (pwk) offset from the placeable, on the corridor.
+    void giveUsePoint(Placeable &placeable, const glm::vec3 &localPoint) {
+        auto walkmesh = std::make_shared<graphics::Walkmesh>();
+        walkmesh->relativeUsePositions[0] = localPoint;
+        auto node = std::make_shared<scene::WalkmeshSceneNode>(
+            walkmesh, sceneGraph, engine.services().graphics, engine.services().audio, engine.services().resource);
+        TestGameModule::setPlaceableWalkmesh(placeable, node);
+    }
+
     std::shared_ptr<Creature> spawn(const glm::vec3 &position) {
         auto creature = game->newCreature();
         creature->setWalkRate(0);
@@ -1178,14 +1187,15 @@ TEST(C10DoorBetween, a_queued_container_click_stops_when_a_dialog_is_under_way) 
     EXPECT_FALSE(box->isOpen());
 }
 
-// MERGE-NOTE(t5): kept off, the give-up of BUG-c10movement-1 is restored, so the action now ends; what is left is the fixture gap: the placeable's use point is its own origin, off the walkmesh, without the pwk use point the fixture cannot give it (no model mocks), so the walk to it finds no path and gives up where it stands
-#if 0
 TEST(C10DoorBetween, clicking_a_container_off_the_walkmesh_walks_to_the_ground_beside_it) {
     MovementHarness harness;
     auto box = harness.game->newPlaceable();
     box->setPosition(glm::vec3(10.0f, 3.0f, 0.0f)); // 1 m past the corridor's edge
     box->setHasInventory(true);
     harness.area->add(box);
+    // The pwk use point sits 1 m back, on the corridor; without it the
+    // placeable's origin is off the ground and the walk gives up.
+    harness.giveUsePoint(*box, glm::vec3(0.0f, -1.0f, 0.0f));
     // MERGE-NOTE(next/D): no setOnReached() upstream, as above.
     auto action = harness.game->newAction<OpenContainerAction>(box);
     harness.pc->addAction(action);
@@ -1197,15 +1207,13 @@ TEST(C10DoorBetween, clicking_a_container_off_the_walkmesh_walks_to_the_ground_b
     EXPECT_GT(openedAt.x, 7.0f);
     EXPECT_LT(glm::distance(glm::vec2(openedAt), glm::vec2(box->position())), 3.5f);
 }
-#endif
 
-// MERGE-NOTE(t5): kept off, the give-up of BUG-c10movement-1 is restored, so the action now ends; what is left is the fixture gap: the placeable's use point is its own origin, off the walkmesh, without the pwk use point the fixture cannot give it (no model mocks), so the walk to it finds no path and gives up where it stands
-#if 0
 TEST(C10DoorBetween, using_a_placeable_off_the_walkmesh_walks_to_the_ground_beside_it) {
     MovementHarness harness;
     auto panel = harness.game->newPlaceable();
     panel->setPosition(glm::vec3(10.0f, 3.0f, 0.0f));
     harness.area->add(panel);
+    harness.giveUsePoint(*panel, glm::vec3(0.0f, -1.0f, 0.0f));
     // MERGE-NOTE(next/D): upstream's ActionInteractObject queues an OpenContainerAction.
     auto action = harness.game->newAction<OpenContainerAction>(panel);
     harness.pc->addAction(action);
@@ -1214,7 +1222,6 @@ TEST(C10DoorBetween, using_a_placeable_off_the_walkmesh_walks_to_the_ground_besi
     ticksUntilIdle(harness);
     EXPECT_GT(harness.pc->position().x, 7.0f);
 }
-#endif
 
 TEST(C10DoorBetween, using_an_unreachable_placeable_gives_up) {
     MovementHarness harness;

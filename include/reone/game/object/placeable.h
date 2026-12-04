@@ -362,6 +362,7 @@ public:
 private:
     uint32_t _lastUsedBy {script::kObjectInvalid};
     friend class ModuleSnapshotBuilder;
+    friend class TestGameModule;
 
     /** Count down to a set mine's blast at the lock. */
     void updateMineBlast(float dt);
