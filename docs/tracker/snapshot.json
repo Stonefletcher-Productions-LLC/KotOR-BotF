@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "repository": "Stonefletcher-Productions-LLC/KotOR-BotF",
-  "generatedAt": "2026-12-04T15:46:49.327Z",
+  "generatedAt": "2026-12-04T17:07:26.281Z",
   "source": "GitHub Actions snapshot",
   "baselineAccepted": false,
   "acceptedRevision": null,
@@ -1021,11 +1021,11 @@
     {
       "number": 46,
       "title": "Offer temporary UPnP port mapping for self-hosted internet invites",
-      "state": "open",
+      "state": "closed",
       "url": "https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/46",
       "labels": [],
-      "updatedAt": "2026-12-03T21:37:30Z",
-      "closedAt": null,
+      "updatedAt": "2026-12-04T17:07:05Z",
+      "closedAt": "2026-12-04T17:07:05Z",
       "checklist": null
     },
     {
@@ -1147,11 +1147,11 @@
     {
       "number": 78,
       "title": "Verify native guest equipment changes in paired co-op",
-      "state": "open",
+      "state": "closed",
       "url": "https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/78",
       "labels": [],
-      "updatedAt": "2026-12-04T02:41:47Z",
-      "closedAt": null,
+      "updatedAt": "2026-12-04T17:06:56Z",
+      "closedAt": "2026-12-04T17:06:55Z",
       "checklist": null
     },
     {
