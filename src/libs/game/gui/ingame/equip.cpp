@@ -347,26 +347,34 @@ void Equipment::addK1SecondSetSlots() {
         {Slot::WeapL2, "WEAP_L2", k1SecondSetExtent(Slot::WeapL2)},
         {Slot::WeapR2, "WEAP_R2", k1SecondSetExtent(Slot::WeapR2)}};
     for (const auto &spec : specs) {
+        auto slotExtent = spec.extent;
+        const auto canvas = _gui->authoredMenuCanvas();
+        if (canvas.x > 0) {
+            slotExtent.left = slotExtent.left * canvas.x / 640;
+            slotExtent.top = slotExtent.top * canvas.y / 480;
+            slotExtent.width = sourceButton->authoredExtent().width;
+            slotExtent.height = sourceButton->authoredExtent().height;
+        }
         auto label = std::static_pointer_cast<Label>(std::shared_ptr<Control>(_gui->newControl(ControlType::Label, std::string("LBL_INV_") + spec.tag)));
         label->setBorder(sourceLabel->border());
         label->setSelectable(false);
         label->setSharpenBorderFillAlpha(true);
-        label->setAuthoredExtent(spec.extent);
-        label->setExtent(spec.extent);
+        label->setAuthoredExtent(slotExtent);
+        label->setExtent(slotExtent);
         _gui->addControlToFront(label, IGUI::ControlCoordinates::Authored);
         _lblInv[spec.slot] = label;
 
         auto button = std::static_pointer_cast<Button>(std::shared_ptr<Control>(_gui->newControl(ControlType::Button, std::string("BTN_INV_") + spec.tag)));
         button->setBorder(sourceButton->border());
         button->setHilight(sourceButton->hilight());
-        button->setAuthoredExtent(spec.extent);
-        button->setExtent(spec.extent);
+        button->setAuthoredExtent(slotExtent);
+        button->setExtent(slotExtent);
         _gui->addControlToFront(button, IGUI::ControlCoordinates::Authored);
         _btnInv[spec.slot] = button;
 
         // A "2" in the slot's corner, in the screen's own text style; added to
         // the back of the child list, which draws last, so it lies over the slot art.
-        Extent markExtent {spec.extent.left + 9, spec.extent.top + 9, 16, 16};
+        Extent markExtent {slotExtent.left + 9, slotExtent.top + 9, 16, 16};
         auto mark = std::static_pointer_cast<Label>(std::shared_ptr<Control>(_gui->newControl(ControlType::Label, std::string("LBL_SET2_") + spec.tag)));
         mark->setBorder(Control::Border());
         if (_controls.BTN_EQUIP) {

@@ -269,6 +269,9 @@ public:
 
     virtual void setEventListener(IGUIEventListener &listener) = 0;
     virtual void setResolution(int x, int y) = 0;
+    /** K1 menu replacements may use display pixels as their authoring coordinates. */
+    virtual void enableAuthoredMenuCanvas() {}
+    virtual glm::ivec2 authoredMenuCanvas() const { return {0, 0}; }
     virtual void setScaling(ScalingMode scaling) = 0;
     virtual void setTextScale(float scale) = 0;
     /** Sets whether the image buttons loaded afterwards pulse their text while selected. */
@@ -343,6 +346,8 @@ public:
     }
 
     void load(const resource::Gff &gui) override;
+    void enableAuthoredMenuCanvas() override { _fitAuthoredMenu = true; }
+    glm::ivec2 authoredMenuCanvas() const override { return _authoredMenuCanvas; }
 
     bool handle(const input::Event &event) override;
     void update(float dt) override;
@@ -513,6 +518,9 @@ private:
 
     IGUIEventListener *_eventListener {nullptr};
 
+    void fitAuthoredMenu(Control &root);
+    bool _fitAuthoredMenu {false};
+    glm::ivec2 _authoredMenuCanvas {0, 0};
     int _resolutionX {kDefaultResolutionX};
     int _resolutionY {kDefaultResolutionY};
     ScalingMode _scaling {ScalingMode::Center};

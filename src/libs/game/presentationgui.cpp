@@ -103,6 +103,7 @@ void PresentationGUI::preload(IGUI &gui) {
     } else {
         // KotOR draws a selected control's text in its hilight colour,
         // whatever colour the control's own hilight is authored in.
+        gui.enableAuthoredMenuCanvas();
         gui.setSelectedTextColor(kGUIColorHilight);
         // Its arrow keys pass over a hidden control, as over a disabled one.
         gui.setArrowWalkVisibleOnly(true);
@@ -362,6 +363,11 @@ void PresentationGUI::useUpgradeListLayout(ListBox &listBox) const {
 }
 
 void PresentationGUI::centerRootInCanvas(int canvasWidth, int canvasHeight) {
+    const auto fitted = _gui->authoredMenuCanvas();
+    if (fitted.x > 0 && fitted.y > 0) {
+        canvasWidth = fitted.x;
+        canvasHeight = fitted.y;
+    }
     auto &root = _gui->rootControl();
     auto authored = root.authoredExtent();
     authored.left = (canvasWidth - authored.width) / 2;

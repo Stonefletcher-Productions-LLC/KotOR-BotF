@@ -120,6 +120,19 @@ void OptionsMenu::addContentButton() {
     copy.TAG = "BTN_CONTENT";
     const int pitch = last->EXTENT.TOP - above->EXTENT.TOP;
     copy.EXTENT.TOP = last->EXTENT.TOP + (isTSL() ? 2 : 1) * pitch;
+    const auto close = byTag("BTN_EXIT");
+    if (!isTSL() && _inGame && _gui->authoredMenuCanvas().x > 0 && close != parsed.CONTROLS.end() &&
+        copy.EXTENT.TOP + copy.EXTENT.HEIGHT > close->EXTENT.TOP) {
+        // A taller Quit stack leaves no extra row. Put Content in the free
+        // part of the footer between Co-op and Close.
+        const int gapStart = parsed.EXTENT.WIDTH - close->EXTENT.LEFT;
+        const int gapWidth = close->EXTENT.LEFT - gapStart;
+        if (gapWidth > 0) {
+            copy.EXTENT = close->EXTENT;
+            copy.EXTENT.WIDTH = std::min(gapWidth, close->EXTENT.WIDTH);
+            copy.EXTENT.LEFT = gapStart + (gapWidth - copy.EXTENT.WIDTH) / 2;
+        }
+    }
     auto control = _gui->newControl(gui::ControlType::Button, copy.TAG);
     if (!control) {
         return;
@@ -162,7 +175,8 @@ void OptionsMenu::addCoopButton() {
             // Close across the panel's centre line, same size and row.
             copy = *close;
             copy.TAG = "BTN_COOP";
-            copy.EXTENT.LEFT = kAuthoredPanelWidth - (close->EXTENT.LEFT + close->EXTENT.WIDTH);
+            const int width = std::max(kAuthoredPanelWidth, parsed.EXTENT.WIDTH);
+            copy.EXTENT.LEFT = width - (close->EXTENT.LEFT + close->EXTENT.WIDTH);
         }
         auto control = _gui->newControl(gui::ControlType::Button, copy.TAG);
         if (!control) {

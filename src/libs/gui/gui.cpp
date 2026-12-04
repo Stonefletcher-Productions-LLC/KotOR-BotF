@@ -61,6 +61,9 @@ void GUI::load(const Gff &gui) {
     auto tag = Control::getTag(guiParsed);
     auto rootControl = newControl(type, tag);
     rootControl->load(guiParsed);
+    if (_fitAuthoredMenu) {
+        fitAuthoredMenu(*rootControl);
+    }
 
     _rootControl = *rootControl;
     _controls.push_back(std::move(rootControl));
@@ -81,6 +84,40 @@ void GUI::load(const Gff &gui) {
     }
 
     applyLayout();
+}
+
+void GUI::fitAuthoredMenu(Control &root) {
+    if (_scaling != ScalingMode::Scaled && _scaling != ScalingMode::Center &&
+        _scaling != ScalingMode::ScaledTopCenter) {
+        return;
+    }
+    auto extent = root.authoredExtent();
+    if (extent.width <= 0 || extent.height <= 0 ||
+        (extent.left + extent.width <= _resolutionX && extent.top + extent.height <= _resolutionY)) {
+        return;
+    }
+
+    glm::ivec2 canvas {extent.width, extent.height};
+    if (extent.left != 0 || extent.top != 0 || extent.width < _resolutionX || extent.height < _resolutionY) {
+        // A popup or the top navigation strip occupies only part of the
+        // canvas. The full-screen Options layout in the same pack names it.
+        auto options = _resourceSvc.gffs.get("optionsmain", ResType::Gui);
+        auto bounds = options ? options->findStruct("EXTENT") : nullptr;
+        if (!bounds) return;
+        canvas = {bounds->getInt("WIDTH"), bounds->getInt("HEIGHT")};
+        if (canvas.x < extent.left + extent.width || canvas.y < extent.top + extent.height) return;
+    }
+    if (canvas.x < _resolutionX || canvas.y < _resolutionY) return;
+    _authoredMenuCanvas = canvas;
+    setTextScale(textScale() * std::min(canvas.x / static_cast<float>(_resolutionX),
+                                       canvas.y / static_cast<float>(_resolutionY)));
+    setResolution(canvas.x, canvas.y);
+    if (_scaling == ScalingMode::Center) {
+        _scaling = ScalingMode::Scaled;
+        extent.left = (canvas.x - extent.width) / 2;
+        extent.top = (canvas.y - extent.height) / 2;
+        root.setAuthoredExtent(extent);
+    }
 }
 
 float GUI::scaledFactor() const {

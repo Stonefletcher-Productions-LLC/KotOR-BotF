@@ -79,6 +79,33 @@ TEST(GUI, a_child_drawn_over_its_parent_takes_the_pointer) {
     EXPECT_EQ("arrow", listener.clicked);
 }
 
+TEST(GUI, replacement_menu_uses_its_authored_canvas_for_rendering_and_input) {
+    TestEngine engine;
+    engine.init();
+    graphics::GraphicsOptions options;
+    options.width = 1280;
+    options.height = 720;
+    GUIClock clock;
+    Tooltip tooltip(options);
+    GUI gui(options, engine.sceneModule().graphs(), engine.graphicsModule().services(), engine.resourceModule().services(), clock, tooltip);
+    gui.setScaling(IGUI::ScalingMode::Scaled);
+    gui.enableAuthoredMenuCanvas();
+    auto root = Gff::Builder()
+                    .field(Gff::Field::newInt("CONTROLTYPE", static_cast<int>(ControlType::Panel)))
+                    .field(Gff::Field::newCExoString("TAG", "root"))
+                    .field(Gff::Field::newStruct("EXTENT", extent(0, 0, 1920, 1080)))
+                    .field(Gff::Field::newStruct("BORDER", Gff::Builder().build()))
+                    .field(Gff::Field::newList("CONTROLS", {button("back", "root", 1200, 900, 360, 90, 1)}))
+                    .build();
+    gui.load(*root);
+    EXPECT_EQ(glm::ivec2(1920, 1080), gui.authoredMenuCanvas());
+    ClickListener listener;
+    gui.setEventListener(listener);
+    gui.handle(input::Event::newMouseButtonDown({input::MouseButton::Left, true, 1, 920, 630}));
+    gui.handle(input::Event::newMouseButtonUp({input::MouseButton::Left, false, 1, 920, 630}));
+    EXPECT_EQ("back", listener.clicked);
+}
+
 TEST(GUIClock, the_hilight_pulse_falls_to_its_low_and_rises_back) {
     GUIClock clock;
     EXPECT_FLOAT_EQ(1.0f, clock.value());

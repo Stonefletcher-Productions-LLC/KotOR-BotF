@@ -207,6 +207,7 @@ void SaveLoad::onGUILoaded() {
     });
 
     _saveNameGUI = _presentation.guis.get(guiResRef("savename"), [this](IGUI &gui) {
+        if (!isTSL()) gui.enableAuthoredMenuCanvas();
         gui.setResolution(isTSL() ? 800 : 640, isTSL() ? 600 : 480);
         gui.setScaling(GUI::ScalingMode::Center);
         gui.setImageButtonTextPulses(_game.isTSL());
@@ -305,6 +306,11 @@ void SaveLoad::addCharacterArrows() {
         arrow.TAG = std::move(tag);
         arrow.EXTENT.LEFT = left;
         arrow.EXTENT.TOP = kCharacterArrowTop;
+        const auto canvas = _gui->authoredMenuCanvas();
+        if (canvas.x > 0) {
+            arrow.EXTENT.LEFT = left * canvas.x / 640;
+            arrow.EXTENT.TOP = kCharacterArrowTop * canvas.y / 480;
+        }
         auto control = std::shared_ptr<Control>(_gui->newControl(ControlType::Button, arrow.TAG));
         control->load(arrow);
         control->setBorderFillTransform(turn);
