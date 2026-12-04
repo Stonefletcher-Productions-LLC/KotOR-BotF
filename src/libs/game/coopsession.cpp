@@ -1664,7 +1664,9 @@ std::string CoopSession::failureMessage() const {
     if (starts("service:bad_code")) {
         return "No game has that code. Check the code and try again.";
     }
-    if (starts("service:host_full")) {
+    // A direct host's transport closes a connection past its guest limit
+    // itself, before the session could send SessionFull.
+    if (starts("service:host_full") || reason == "session full") {
         return "The host's game is full.";
     }
     if (starts("service:host_left")) {

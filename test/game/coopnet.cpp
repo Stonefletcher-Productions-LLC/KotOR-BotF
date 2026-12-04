@@ -6,6 +6,8 @@
 #include <random>
 #include <cstdlib>
 #include <set>
+#include <thread>
+#include <chrono>
 #include <sstream>
 
 #include <gmock/gmock.h>
@@ -14,6 +16,7 @@
 #include <glm/gtc/constants.hpp>
 
 #include "../fixtures/engine.h"
+#include "../fixtures/gui.h"
 #include "../fixtures/actionbar.h"
 #include "reone/game/d20/spell.h"
 #include "../fixtures/game.h"
@@ -52,7 +55,12 @@
 #include "reone/game/companionbrain.h"
 #include "reone/game/coopsession.h"
 #include "reone/game/coopvisual.h"
+#include "reone/game/cooppreparation.h"
 #include "reone/game/gui/conversation.h"
+#include "reone/game/gui/coopmenu.h"
+#include "reone/gui/control/button.h"
+#include "reone/gui/control/label.h"
+#include "reone/gui/control/listbox.h"
 #include "reone/game/gui/ingame/itembacking.h"
 #include "reone/game/guestbenchscreen.h"
 #include "reone/resource/dialog.h"
@@ -2214,6 +2222,11 @@ public:
 
     static void receiveInventory(CoopSession &session, const net::SharedInventory &inventory) {
         session.clientHandleInventory(inventory);
+    }
+
+    /** How many guests the host admits (paired 1, Three-Player 2). */
+    static int maxClients(const CoopSession &session) {
+        return session._config.maxClients;
     }
 };
 
@@ -9772,4 +9785,343 @@ TEST_F(CoopHostileTest, host_ui_cannot_order_a_guest_owned_automatic_leader) {
     _player->clearAllActions();
     bar.activateSlot(0);
     EXPECT_FALSE(_player->actions().empty()) << "host can switch back and act normally";
+}
+
+// The in-game Co-op screen's hosting buttons (issue #107, PR #108). The screen
+// runs on a mock optionsmain whose buttons are real controls; its buttons
+// reach Game::startCoopHost, and the file preparation (which fingerprints an
+// install a test does not have) is swapped for one that hands back the
+// fixture's fingerprints, so Game::pollCoopPreparation opens a real UDP host.
+
+const reone::game::CoopLaunch *reone::game::TestGameModule::pendingCoopLaunch(const Game &game) {
+    return game._coopPendingLaunch.get();
+}
+
+void reone::game::TestGameModule::prepareCoopFilesWith(Game &game, CoopPreparedFiles files) {
+    game._coopPreparation.reset(); // cancels and waits for the worker it replaces
+    game._coopPreparation = std::make_shared<CoopPreparation>(
+        [files = std::move(files)](const CoopPreparation::Progress &) { return files; });
+}
+
+namespace {
+
+class CoopMenuHostingTest : public CoopNetTest {
+protected:
+    void SetUp() override {
+        CoopNetTest::SetUp();
+        _gui = std::make_shared<NiceMock<gui::MockGUI>>();
+        auto &graphs = _engine.sceneModule().graphs();
+        auto &graphics = _engine.graphicsModule().services();
+        auto &resources = _engine.resourceModule().services();
+        _root = std::make_shared<gui::Label>(*_gui, graphs, graphics, resources);
+        ON_CALL(*_gui, rootControl()).WillByDefault(ReturnRef(*_root));
+        const char *tags[] = {"BTN_GAMEPLAY", "BTN_FEEDBACK", "BTN_AUTOPAUSE", "BTN_GRAPHICS", "BTN_SOUND", "BTN_BACK"};
+        for (int i = 0; i < 6; ++i) {
+            auto button = std::make_shared<gui::Button>(*_gui, graphs, graphics, resources);
+            gui::Control::Extent extent;
+            extent.top = 40 * i;
+            extent.width = 200;
+            extent.height = 30;
+            button->setExtent(extent);
+            _buttons.push_back(button);
+            ON_CALL(*_gui, findControl(std::string(tags[i]))).WillByDefault(Return(button));
+        }
+        _desc = std::make_shared<gui::ListBox>(*_gui, graphs, graphics, resources);
+        ON_CALL(*_gui, findControl(std::string("LB_DESC"))).WillByDefault(Return(_desc));
+        ON_CALL(_engine.guiModule().guis(), get("optionsmain", _)).WillByDefault(Return(_gui));
+
+        CoopLaunch defaults;
+        defaults.playerName = "Host";
+        defaults.askToJoin = 1; // the host answers each join, as with a display
+        defaults.port = port();
+        _game->setCoopDefaults(defaults);
+
+        _menu = std::make_unique<CoopMenu>(*_game, _engine.services(), CoopMenu::Place::InGame);
+        _menu->init();
+        _menu->open();
+    }
+
+    void TearDown() override {
+        _menu.reset();
+        _game->endCoopSession();
+        _game->shutdownCoopPreparation();
+    }
+
+    /** Each test hosts on its own port so a socket a test left closing cannot refuse the next. */
+    virtual uint16_t port() const { return 27971; }
+
+    /** The labels of the screen's visible buttons, top to bottom (Back excluded). */
+    std::vector<std::string> shown() const {
+        std::vector<std::string> labels;
+        for (size_t i = 0; i < 5; ++i) {
+            if (_buttons[i]->isVisible()) {
+                labels.push_back(_buttons[i]->text().text);
+            }
+        }
+        return labels;
+    }
+
+    /** Clicks the visible, enabled button with this label; false when the screen shows none. */
+    bool press(const std::string &label) {
+        for (size_t i = 0; i < 5; ++i) {
+            auto &button = _buttons[i];
+            if (button->isVisible() && !button->isDisabled() && button->text().text == label) {
+                button->handleClick(0, 0);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    static CoopPreparedFiles fixtureFiles() {
+        CoopPreparedFiles files;
+        files.build = "build-A";
+        files.k1 = {true, 1, 2, 3};
+        return files;
+    }
+
+    /** The preparation the button started finishes and the session opens, as Game::update polls it. */
+    bool finishPreparation() {
+        TestGameModule::prepareCoopFilesWith(*_game, fixtureFiles());
+        auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+        while (_game->coopPreparing() && std::chrono::steady_clock::now() < deadline) {
+            _game->pollCoopPreparation();
+            std::this_thread::yield();
+        }
+        _menu->update(0.0f);
+        return !_game->coopPreparing() && _game->coop();
+    }
+
+    bool host(const std::string &label) {
+        if (!press(label)) {
+            ADD_FAILURE() << "no " << label << " button on the screen";
+            return false;
+        }
+        EXPECT_TRUE(_game->coopPreparing()) << _menu->statusText();
+        if (!finishPreparation()) {
+            ADD_FAILURE() << "the session did not open: " << _game->coopPreparationError();
+            return false;
+        }
+        return true;
+    }
+
+    /** A guest over UDP on the loopback address that speaks raw messages. */
+    RawClient connectGuest() {
+        RawClient guest;
+        std::string error;
+        guest.transport = net::createClientTransport("127.0.0.1:" + std::to_string(port()), error);
+        EXPECT_TRUE(guest.transport) << error;
+        return guest;
+    }
+
+    /** The host and guests exchange until \p done or ten seconds pass. */
+    bool pump(std::vector<RawClient *> guests, const std::function<bool()> &done) {
+        auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+        while (std::chrono::steady_clock::now() < deadline) {
+            _game->coop()->pollNetwork();
+            for (auto *guest : guests) {
+                if (guest->transport) {
+                    guest->poll();
+                }
+            }
+            if (done()) {
+                return true;
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+        return false;
+    }
+
+    static net::Hello hello(const std::string &name) {
+        net::Hello message;
+        message.build = "build-A";
+        message.playerName = name;
+        message.k1 = {true, 1, 2, 3};
+        return message; // no mode: the join box follows the host's
+    }
+
+    /** One simulation tick on the host, as the game loop runs it. */
+    void tick() {
+        _game->coop()->pollNetwork();
+        TestGameModule::advanceTick(*_game);
+        _game->coop()->beforeTick();
+        _game->coop()->afterTick();
+    }
+
+    std::shared_ptr<NiceMock<gui::MockGUI>> _gui;
+    std::shared_ptr<gui::Label> _root;
+    std::vector<std::shared_ptr<gui::Button>> _buttons;
+    std::shared_ptr<gui::ListBox> _desc;
+    std::unique_ptr<CoopMenu> _menu;
+};
+
+class CoopMenuPairedTest : public CoopMenuHostingTest {
+protected:
+    uint16_t port() const override { return 27972; }
+};
+
+class CoopMenuThreePlayerTest : public CoopMenuHostingTest {
+protected:
+    uint16_t port() const override { return 27973; }
+};
+
+} // namespace
+
+TEST_F(CoopMenuHostingTest, a_loaded_campaign_offers_both_layouts_and_help) {
+    EXPECT_EQ((std::vector<std::string> {"Host Co-op", "Host Three-Player", "Connection help"}), shown());
+    EXPECT_EQ("Close", _buttons[5]->text().text);
+    EXPECT_NE(std::string::npos, _menu->statusText().find("Co-op: 2 players, 4 characters"));
+    EXPECT_NE(std::string::npos, _menu->statusText().find("Three-Player: 1 main character and 2 guests"));
+}
+
+TEST_F(CoopMenuHostingTest, host_co_op_prepares_a_paired_host_for_one_guest) {
+    ASSERT_TRUE(press("Host Co-op"));
+    const auto *launch = TestGameModule::pendingCoopLaunch(*_game);
+    ASSERT_NE(nullptr, launch);
+    EXPECT_EQ(CoopRole::Host, launch->role);
+    EXPECT_EQ("paired", launch->mode);
+    EXPECT_EQ(port(), launch->port);
+    ASSERT_TRUE(finishPreparation()) << _game->coopPreparationError();
+    auto *coop = _game->coop();
+    EXPECT_TRUE(coop->isHost());
+    EXPECT_TRUE(coop->pairedMode());
+    EXPECT_EQ(1, TestCoopSession::maxClients(*coop));
+}
+
+TEST_F(CoopMenuHostingTest, host_three_player_prepares_a_story_host_for_two_guests) {
+    ASSERT_TRUE(press("Host Three-Player"));
+    const auto *launch = TestGameModule::pendingCoopLaunch(*_game);
+    ASSERT_NE(nullptr, launch);
+    EXPECT_EQ(CoopRole::Host, launch->role);
+    EXPECT_EQ("story", launch->mode);
+    ASSERT_TRUE(finishPreparation()) << _game->coopPreparationError();
+    auto *coop = _game->coop();
+    EXPECT_TRUE(coop->isHost());
+    EXPECT_FALSE(coop->pairedMode());
+    EXPECT_FALSE(coop->freeMode());
+    EXPECT_EQ(2, TestCoopSession::maxClients(*coop));
+}
+
+TEST_F(CoopMenuHostingTest, hosting_is_not_offered_again_while_files_are_prepared_or_a_session_runs) {
+    ASSERT_TRUE(press("Host Co-op"));
+    ASSERT_TRUE(_game->coopPreparing());
+    _menu->update(0.0f);
+    EXPECT_EQ((std::vector<std::string> {"Cancel"}), shown()) << "file verification shows only Cancel";
+    EXPECT_FALSE(press("Host Three-Player"));
+    std::string error;
+    EXPECT_FALSE(_game->startCoopHost(error, "story")) << "a second start while preparing is refused";
+    EXPECT_NE(std::string::npos, error.find("already being prepared"));
+    EXPECT_EQ("paired", TestGameModule::pendingCoopLaunch(*_game)->mode) << "the first choice stands";
+
+    ASSERT_TRUE(finishPreparation()) << _game->coopPreparationError();
+    auto labels = shown();
+    EXPECT_EQ(labels.end(), std::find(labels.begin(), labels.end(), "Host Co-op"));
+    EXPECT_EQ(labels.end(), std::find(labels.begin(), labels.end(), "Host Three-Player"));
+    EXPECT_NE(labels.end(), std::find(labels.begin(), labels.end(), "Stop hosting"));
+    auto *running = _game->coop();
+    error.clear();
+    EXPECT_FALSE(_game->startCoopHost(error, "story"));
+    EXPECT_EQ("a co-op session is already running", error);
+    EXPECT_EQ(running, _game->coop());
+    EXPECT_TRUE(running->pairedMode());
+
+    // Stop hosting: the host keeps playing alone and may host again.
+    ASSERT_TRUE(press("Stop hosting"));
+    _menu->update(0.0f);
+    EXPECT_EQ(nullptr, _game->coop());
+    EXPECT_EQ((std::vector<std::string> {"Host Co-op", "Host Three-Player", "Connection help"}), shown());
+}
+
+TEST_F(CoopMenuHostingTest, a_refused_start_stays_idle_and_says_why) {
+    ON_CALL(_engine.resourceModule().director(), coopResourceRootError())
+        .WillByDefault(Return("live package 1 is outside co-op fingerprint coverage"));
+    ASSERT_TRUE(press("Host Three-Player"));
+    EXPECT_FALSE(_game->coopPreparing());
+    EXPECT_EQ(nullptr, _game->coop());
+    EXPECT_NE(std::string::npos, _menu->statusText().find("Cannot start co-op: live package 1")) << _menu->statusText();
+    EXPECT_EQ((std::vector<std::string> {"Host Co-op", "Host Three-Player", "Connection help"}), shown());
+}
+
+TEST_F(CoopMenuPairedTest, a_second_guest_is_refused_with_the_reason) {
+    if (!net::socketTransportAvailable()) {
+        GTEST_SKIP() << "built without GameNetworkingSockets";
+    }
+    ASSERT_TRUE(host("Host Co-op"));
+    auto first = connectGuest();
+    ASSERT_TRUE(pump({&first}, [&]() { return first.connection != 0; })) << "the first guest never connected";
+    first.send(hello("Alice"));
+    ASSERT_TRUE(pump({&first}, [&]() { return !first.take<net::Welcome>(net::MessageType::Welcome).empty(); }));
+
+    // The second guest is a real client session, so the reason is the one its
+    // Co-op screen shows.
+    Game second(GameID::KotOR, {}, _engine.options(), _engine.services(), _console);
+    second.initLocalServices();
+    CoopConfig config;
+    config.role = CoopRole::Client;
+    config.build = "build-A";
+    config.playerName = "Bob";
+    config.k1 = {true, 1, 2, 3};
+    std::string error;
+    auto transport = net::createClientTransport("127.0.0.1:" + std::to_string(port()), error);
+    ASSERT_TRUE(transport) << error;
+    auto bob = std::make_shared<CoopSession>(second, config, std::move(transport));
+    ASSERT_TRUE(pump({&first}, [&]() {
+        bob->pollNetwork();
+        return bob->joinProgress() == CoopSession::JoinProgress::Failed;
+    })) << "the second guest was not refused";
+    EXPECT_EQ("The host's game is full.", bob->failureMessage());
+    auto players = _game->coop()->players();
+    ASSERT_EQ(1u, players.size());
+    EXPECT_EQ("Alice", players[0].name);
+    bob.reset();
+}
+
+TEST_F(CoopMenuThreePlayerTest, a_guest_joins_and_gets_a_companion_once_the_host_accepts) {
+    if (!net::socketTransportAvailable()) {
+        GTEST_SKIP() << "built without GameNetworkingSockets";
+    }
+    traskJoins();
+    ASSERT_TRUE(host("Host Three-Player"));
+    auto *coop = _game->coop();
+
+    auto alice = connectGuest();
+    auto bob = connectGuest();
+    ASSERT_TRUE(pump({&alice, &bob}, [&]() { return alice.connection != 0 && bob.connection != 0; }))
+        << "Three-Player takes two guests";
+    alice.send(hello("Alice"));
+    bob.send(hello("Bob"));
+    ASSERT_TRUE(pump({&alice, &bob}, [&]() {
+        return !alice.take<net::Welcome>(net::MessageType::Welcome).empty() &&
+               !bob.take<net::Welcome>(net::MessageType::Welcome).empty();
+    })) << "both guests are welcomed";
+    alice.send(net::SlotRequest {});
+    ASSERT_TRUE(pump({&alice, &bob}, [&]() {
+        auto players = coop->players();
+        return std::any_of(players.begin(), players.end(), [](const auto &player) {
+            return player.name == "Alice" && player.waiting;
+        });
+    })) << "Alice waits for the host's answer";
+    tick();
+    EXPECT_FALSE(coop->isPlayerControlled(_trask->id())) << "no companion before the host accepts";
+
+    _menu->update(0.0f);
+    EXPECT_NE(std::string::npos, _menu->statusText().find("Alice - waiting for your answer")) << _menu->statusText();
+    uint32_t aliceId = 0;
+    for (const auto &player : coop->players()) {
+        if (player.name == "Alice") {
+            aliceId = player.clientId;
+        }
+    }
+    ASSERT_TRUE(coop->answerJoin(aliceId, true));
+    tick();
+    EXPECT_TRUE(coop->isPlayerControlled(_trask->id()));
+    ASSERT_TRUE(pump({&alice, &bob}, [&]() {
+        auto slots = alice.take<net::SlotAssign>(net::MessageType::SlotAssign);
+        return !slots.empty() && slots.back().status == net::SlotStatus::Assigned;
+    })) << "Alice is told she controls the companion";
+    auto slots = alice.take<net::SlotAssign>(net::MessageType::SlotAssign);
+    EXPECT_EQ(_trask->id(), slots.back().creatureId);
+    EXPECT_EQ("end_trask", slots.back().tag);
+    _menu->update(0.0f);
+    EXPECT_NE(std::string::npos, _menu->statusText().find("Alice - end_trask")) << _menu->statusText();
 }
