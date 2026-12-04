@@ -1,4 +1,4 @@
-/*
+﻿/*
  * Copyright (c) 2026 The reone project contributors
  *
  * This program is free software: you can redistribute it and/or modify
@@ -562,3 +562,119 @@ TEST_F(CreatureInteractionTest, the_answer_to_a_replaced_request_is_still_an_ans
     EXPECT_TRUE(_game->isConversationRequestedOf(third->id())) << "the newer request still waits";
     EXPECT_TRUE(_game->isDialogUnderWay());
 }
+
+// A NotBlastable placeable that is not plot still takes damage.
+TEST_F(CreatureInteractionTest, not_blastable_placeable_takes_damage) {
+    auto placeable = placeableFrom(*_game, {Gff::Field::newByte("NotBlastable", 1)});
+    placeable->setMaxHitPoints(10);
+    placeable->setCurrentHitPoints(10);
+
+    placeable->damage(3, nullptr);
+
+    EXPECT_EQ(7, placeable->currentHitPoints());
+}
+
+// A corpse made with nothing to hold has no inventory and offers no use, so a
+// click bashes it.
+TEST_F(CreatureInteractionTest, clicking_an_empty_corpse_bag_bashes_it) {
+    auto bag = placeableFrom(*_game, {Gff::Field::newByte("IsCorpse", 1)});
+    bag->setUsable(true);
+    bag->setMaxHitPoints(10);
+    bag->setCurrentHitPoints(10);
+
+    TestGameModule::clickPlaceable(*_module, bag);
+
+    EXPECT_EQ(bag->id(), _leader->getAttemptedAttackTarget());
+}
+
+// A destroyed corpse waiting to be removed takes no bash.
+TEST_F(CreatureInteractionTest, clicking_a_destroyed_corpse_bag_does_not_bash_it) {
+    auto bag = placeableFrom(*_game, {Gff::Field::newByte("IsCorpse", 1)});
+    bag->setUsable(true);
+    bag->setMaxHitPoints(10);
+    bag->setCurrentHitPoints(0);
+    ASSERT_TRUE(bag->isDead());
+
+    TestGameModule::clickPlaceable(*_module, bag);
+
+    EXPECT_NE(bag->id(), _leader->getAttemptedAttackTarget());
+}
+
+// A corpse with an inventory is opened as any other container is.
+TEST_F(CreatureInteractionTest, clicking_a_corpse_bag_with_an_inventory_opens_it) {
+    auto bag = placeableFrom(*_game, {Gff::Field::newByte("IsCorpse", 1)});
+    bag->setUsable(true);
+    bag->setHasInventory(true);
+
+    TestGameModule::clickPlaceable(*_module, bag);
+
+    ASSERT_EQ(1ll, _leader->actions().size());
+    EXPECT_EQ(ActionType::OpenContainer, _leader->actions().front()->type());
+}
+
+// TSL offers a locked object the mine kits the leader carries.
+class MineKitTest : public Test {
+protected:
+    void SetUp() override {
+        _engine.init();
+        _game = std::make_unique<Game>(GameID::TSL, std::filesystem::path {}, _engine.options(), _engine.services(), _console);
+        TestGameModule::setActiveModuleArea(*_game, _game->newArea());
+        _leader = _game->newCreature();
+        _game->party().addMember(kNpcPlayer, _leader);
+        _game->party().setPlayer(_leader);
+        _game->party().setActualPlayer(_leader);
+
+        // The leader can use Demolitions: a trained skill it has a rank in.
+        ON_CALL(dynamic_cast<MockSkills &>(_engine.services().game.skills), get(SkillType::Demolitions))
+            .WillByDefault(Return(std::make_shared<Skill>()));
+        _leader->attributes().setSkillRank(SkillType::Demolitions, 1);
+
+        // A mine kit: base item 0 is a trap kit, and its Trap property sets
+        // mine type 3, one of the mines set on an object.
+        TwoDA::Builder baseItems;
+        baseItems.columns({"itemtype"});
+        baseItems.row({std::to_string(Item::kTrapKitItemType)});
+        EXPECT_CALL(_engine.resourceModule().twoDas(), get("baseitems"))
+            .Times(AnyNumber())
+            .WillRepeatedly(Return(std::shared_ptr<TwoDA>(baseItems.build())));
+        auto trap = Gff::Builder()
+                        .field(Gff::Field::newWord("PropertyName", static_cast<int>(ItemProperty::Trap)))
+                        .field(Gff::Field::newWord("Subtype", 3))
+                        .build();
+        auto kit = _game->newItem();
+        kit->deserialize(*Gff::Builder()
+                              .field(Gff::Field::newInt("BaseItem", 0))
+                              .field(Gff::Field::newList("PropertiesList", {std::move(trap)}))
+                              .build(),
+                         SerializedIdentityContext::templateResource());
+        _leader->addItem(kit);
+    }
+
+    // The mine kit entries the target menu offers on \p target.
+    std::ptrdiff_t mineKitsOffered(const std::shared_ptr<Object> &target) {
+        const auto actions = _game->module()->getContextActions(target);
+        return std::count_if(actions.begin(), actions.end(), [](const ContextAction &action) {
+            return action.type == ActionType::UseSkill && action.skill == SkillType::Demolitions;
+        });
+    }
+
+    TestEngine _engine;
+    game::StubConsole _console;
+    std::unique_ptr<Game> _game;
+    std::shared_ptr<Creature> _leader;
+};
+
+// NotBlastable withholds a locked placeable's mine kits.
+TEST_F(MineKitTest, not_blastable_placeable_gets_no_mine_kits) {
+    for (bool notBlastable : {false, true}) {
+        auto locker = placeableFrom(*_game, {Gff::Field::newByte("NotBlastable", notBlastable ? 1 : 0)});
+        locker->setUsable(true);
+        locker->setHasInventory(true);
+        locker->setLocked(true);
+        locker->setMaxHitPoints(10);
+        locker->setCurrentHitPoints(10);
+
+        EXPECT_EQ(notBlastable ? 0 : 1, mineKitsOffered(locker)) << "NotBlastable " << notBlastable;
+    }
+}
+
