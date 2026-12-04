@@ -34,13 +34,17 @@ struct CoopPreparedFiles {
 /** A file-only worker. Its task must capture paths/values, never Game or services. */
 class CoopPreparation {
 public:
+    /** Which input is being prepared; a warm scan can take minutes here. */
+    enum class Phase { Starting, Engine, K1, K2 };
+
     using Progress = std::function<bool(uint64_t)>;
+    using FileVerified = std::function<void(bool fromCache)>;
+    using PhaseChanged = std::function<void(Phase)>;
     using Task = std::function<CoopPreparedFiles(const Progress &)>;
-    using FileVerified = std::function<void()>;
-    using FileTrackingTask = std::function<CoopPreparedFiles(const Progress &, const FileVerified &)>;
+    using FileTrackingTask = std::function<CoopPreparedFiles(const Progress &, const FileVerified &, const PhaseChanged &)>;
 
     explicit CoopPreparation(Task task) :
-        CoopPreparation([task = std::move(task)](const Progress &progress, const FileVerified &) {
+        CoopPreparation([task = std::move(task)](const Progress &progress, const FileVerified &, const PhaseChanged &) {
             return task(progress);
         }) {
     }
@@ -51,8 +55,20 @@ public:
                 _result = task([this](uint64_t bytes) {
                     _bytes.fetch_add(bytes, std::memory_order_relaxed);
                     return !_cancelled.load(std::memory_order_relaxed);
-                }, [this]() {
+                }, [this](bool fromCache) {
                     _filesVerified.fetch_add(1, std::memory_order_relaxed);
+                    if (fromCache) {
+                        _cacheHits.fetch_add(1, std::memory_order_relaxed);
+                    }
+                }, [this](Phase phase) {
+                    // Counters describe the current input, so a warm K2 scan does
+                    // not present K1's file total as its own progress.
+                    _bytes.store(0, std::memory_order_relaxed);
+                    _filesVerified.store(0, std::memory_order_relaxed);
+                    _cacheHits.store(0, std::memory_order_relaxed);
+                    // Publish the phase last so a reader that sees the new phase
+                    // also sees zeroed counters, never the previous input's totals.
+                    _phase.store(phase, std::memory_order_release);
                 });
             } catch (const std::exception &e) {
                 _result.error = e.what();
@@ -79,6 +95,17 @@ public:
     bool ready() const { return _ready.load(std::memory_order_acquire); }
     uint64_t bytes() const { return _bytes.load(std::memory_order_relaxed); }
     uint64_t filesVerified() const { return _filesVerified.load(std::memory_order_relaxed); }
+    uint64_t cacheHits() const { return _cacheHits.load(std::memory_order_relaxed); }
+    Phase phase() const { return _phase.load(std::memory_order_acquire); }
+
+    static const char *phaseName(Phase phase) {
+        switch (phase) {
+        case Phase::Engine: return "engine";
+        case Phase::K1: return "k1";
+        case Phase::K2: return "k2";
+        default: return "starting";
+        }
+    }
 
     /** Main-thread poll: never waits for unfinished hashing. */
     std::optional<CoopPreparedFiles> take() {
@@ -102,6 +129,8 @@ private:
     std::atomic<bool> _ready {false};
     std::atomic<uint64_t> _bytes {0};
     std::atomic<uint64_t> _filesVerified {0};
+    std::atomic<uint64_t> _cacheHits {0};
+    std::atomic<Phase> _phase {Phase::Starting};
     CoopPreparedFiles _result;
     bool _taken {false};
     std::thread _worker;

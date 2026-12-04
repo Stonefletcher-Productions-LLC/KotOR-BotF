@@ -64,6 +64,72 @@ TEST(CoopPreparation, polling_and_progress_do_not_wait_for_the_worker) {
     EXPECT_FALSE(job.take()) << "a completion is consumed once";
 }
 
+TEST(CoopPreparation, tracking_task_exposes_phase_and_cache_hits_while_the_worker_runs) {
+    std::atomic<bool> release {false};
+    std::atomic<bool> entered {false};
+    CoopPreparation job([&](const CoopPreparation::Progress &progress,
+                            const CoopPreparation::FileVerified &fileVerified,
+                            const CoopPreparation::PhaseChanged &phaseChanged) {
+        phaseChanged(CoopPreparation::Phase::K1);
+        progress(4096);
+        fileVerified(false);
+        fileVerified(true);
+        fileVerified(true);
+        entered = true;
+        while (!release && progress(0)) {
+            std::this_thread::yield();
+        }
+        return CoopPreparedFiles {};
+    });
+    ASSERT_TRUE(eventually([&]() { return entered.load(); }));
+    EXPECT_EQ(CoopPreparation::Phase::K1, job.phase());
+    EXPECT_STREQ("k1", CoopPreparation::phaseName(job.phase()));
+    EXPECT_EQ(4096u, job.bytes());
+    EXPECT_EQ(3u, job.filesVerified());
+    EXPECT_EQ(2u, job.cacheHits());
+    release = true;
+    ASSERT_TRUE(eventually([&]() { return job.ready(); }));
+    EXPECT_TRUE(job.take());
+    EXPECT_EQ(2u, job.cacheHits()) << "the last progress survives completion";
+}
+
+TEST(CoopPreparation, a_new_phase_resets_progress_for_the_next_input) {
+    std::atomic<int> step {0};
+    std::atomic<bool> release {false};
+    CoopPreparation job([&](const CoopPreparation::Progress &progress,
+                            const CoopPreparation::FileVerified &fileVerified,
+                            const CoopPreparation::PhaseChanged &phaseChanged) {
+        phaseChanged(CoopPreparation::Phase::K1);
+        progress(1000);
+        fileVerified(true);
+        step = 1;
+        while (!release && progress(0)) {
+            std::this_thread::yield();
+        }
+        phaseChanged(CoopPreparation::Phase::K2);
+        progress(50);
+        fileVerified(false);
+        step = 2;
+        while (!release && progress(0)) {
+            std::this_thread::yield();
+        }
+        return CoopPreparedFiles {};
+    });
+    ASSERT_TRUE(eventually([&]() { return step.load() == 1; }));
+    EXPECT_EQ(CoopPreparation::Phase::K1, job.phase());
+    EXPECT_EQ(1000u, job.bytes());
+    EXPECT_EQ(1u, job.filesVerified());
+    EXPECT_EQ(1u, job.cacheHits());
+    release = true;
+    ASSERT_TRUE(eventually([&]() { return step.load() == 2; }));
+    EXPECT_EQ(CoopPreparation::Phase::K2, job.phase());
+    EXPECT_EQ(50u, job.bytes()) << "K2 progress does not inherit K1's totals";
+    EXPECT_EQ(1u, job.filesVerified());
+    EXPECT_EQ(0u, job.cacheHits());
+    EXPECT_TRUE(eventually([&]() { return job.ready(); }));
+    job.take();
+}
+
 TEST(CoopPreparation, cancellation_wins_over_a_completed_result_and_a_new_request_is_independent) {
     CoopPreparation old([](const CoopPreparation::Progress &) {
         CoopPreparedFiles result;
