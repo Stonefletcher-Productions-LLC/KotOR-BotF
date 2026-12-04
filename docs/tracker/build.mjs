@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isDeepStrictEqual } from 'node:util';
 import { renderRoadmaps } from './roadmaps.mjs';
 import { renderModeCards, renderStatusMap } from './status-map.mjs';
 
@@ -135,11 +136,17 @@ footer{margin-bottom:12px}.brand{display:none}
 }
 
 async function build() {
-  const snapshot = JSON.parse(await fs.readFile(path.join(here, 'snapshot.json'), 'utf8'));
+  const snapshotFile = path.join(here, 'snapshot.json');
+  const snapshot = JSON.parse(await fs.readFile(snapshotFile, 'utf8'));
+  let issuesChanged = false;
   if (!offline) {
     try {
-      snapshot.issues = await fetchIssues(snapshot.repository, process.env.GITHUB_TOKEN);
-      snapshot.generatedAt = new Date().toISOString();
+      const issues = await fetchIssues(snapshot.repository, process.env.GITHUB_TOKEN);
+      issuesChanged = !isDeepStrictEqual(snapshot.issues, issues);
+      snapshot.issues = issues;
+      // Repository assets keep the published date until issue records change.
+      // Standalone artifacts date each successful fetch.
+      if (!refreshSnapshot || issuesChanged) snapshot.generatedAt = new Date().toISOString();
       snapshot.source = process.env.GITHUB_ACTIONS === 'true' ? 'GitHub Actions snapshot' : 'Authenticated GitHub snapshot';
       snapshot.issueSnapshotMode = 'live';
     } catch (error) {
@@ -171,6 +178,9 @@ async function build() {
     for (const [filename, svg] of Object.entries(cards)) {
       await fs.writeFile(path.join(assetDirectory, filename), svg, 'utf8');
     }
+  }
+  if (refreshSnapshot && issuesChanged) {
+    await fs.writeFile(snapshotFile, JSON.stringify(snapshot, null, 2) + '\n', 'utf8');
   }
   console.log(`Tracker written to ${path.join(output, 'index.html')} (${snapshot.issues.length} issues; ${snapshot.source}; ${snapshot.generatedAt})`);
 }
