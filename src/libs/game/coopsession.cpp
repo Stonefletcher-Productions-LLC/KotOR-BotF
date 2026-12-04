@@ -363,8 +363,19 @@ void CoopSession::pollNetwork() {
         clientUpdateReconnect();
     }
     auto showLostConnection = [this]() {
-        if (!_everJoined || _lostShown || !showsPrompts() ||
-            (_clientState != ClientState::Disconnected && _clientState != ClientState::Rejected) ||
+        if (!_everJoined) {
+            return;
+        }
+        const bool lost = _clientState == ClientState::Disconnected || _clientState == ClientState::Rejected;
+        // The host's conversation on show ends with the game: its replica
+        // swallows every click and Escape, and nobody is left to end it, so
+        // the guest would sit on the conversation screen for good.
+        if ((lost || _hostEnded) && _game._conversation && _game._conversation->isReplica()) {
+            info("Co-op: the host is gone; its conversation on show ends");
+            _game._conversation->endReplica();
+            _replicaDialog.clear();
+        }
+        if (_lostShown || !showsPrompts() || !lost ||
             (_game.currentScreen() != Game::Screen::InGame && (!pairedMode() || _game.movie()))) {
             return;
         }

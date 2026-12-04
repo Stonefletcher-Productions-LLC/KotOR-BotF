@@ -2228,6 +2228,17 @@ public:
     static int maxClients(const CoopSession &session) {
         return session._config.maxClients;
     }
+
+    /** The guest had joined, and the link to the host is gone for good. */
+    static void loseHost(CoopSession &session) {
+        session._everJoined = true;
+        session._clientState = CoopSession::ClientState::Disconnected;
+    }
+
+    static void showConversation(CoopSession &session, const net::ConversationState &conversation) {
+        session.clientShowConversation(conversation);
+    }
+
 };
 
 } // namespace game
@@ -2263,6 +2274,66 @@ protected:
     std::unique_ptr<net::ITransport> _host;
     std::unique_ptr<CoopSession> _session;
 };
+
+namespace {
+
+/** A conversation GUI with no screen work, for the guest's own and the host's replica. */
+class GuestTalk : public Conversation {
+public:
+    GuestTalk(Game &game, ServicesView &services) :
+        Conversation(game, services) {
+    }
+
+protected:
+    void setReplyLines(std::vector<std::string>) override {}
+    void setMessage(std::string) override {}
+};
+
+std::shared_ptr<Dialog> guestTalkDialog() {
+    auto dialog = std::make_shared<Dialog>();
+    dialog->resRef = "coop_guest_talk";
+    Dialog::EntryReplyLink start;
+    start.index = 0;
+    dialog->startEntries.push_back(start);
+    dialog->entries.resize(2);
+    dialog->replies.resize(1);
+    dialog->entries[0].text = "line";
+    dialog->entries[0].delay = 100;
+    Dialog::EntryReplyLink reply;
+    reply.index = 0;
+    dialog->entries[0].replies.push_back(reply);
+    dialog->replies[0].text = "Continue";
+    Dialog::EntryReplyLink next;
+    next.index = 1;
+    dialog->replies[0].entries.push_back(next);
+    dialog->entries[1].text = "second";
+    dialog->entries[1].delay = 100;
+    return dialog;
+}
+
+} // namespace
+
+// Review 2026-12-03 (A1): the host quit (or crashed, or the reconnect window
+// passed) while its conversation showed on the guest's screen. The replica
+// swallows every click and Escape, and the "lost the host" prompt waits for
+// the world screen: the replica ends, so the guest gets back to it.
+TEST_F(CoopClientSessionTest, a_guest_whose_host_is_gone_leaves_the_host_s_conversation) {
+    TestGameModule::letConversationsSpeak(*_game);
+    GuestTalk replica(*_game, _engine.services());
+    replica.startReplica(guestTalkDialog(), nullptr);
+    TestGameModule::setConversation(*_game, &replica);
+    TestGameModule::setCurrentScreen(*_game, static_cast<int>(Game::Screen::Conversation));
+
+    _session->pollNetwork();
+    EXPECT_TRUE(replica.isReplica()) << "still joining: the host's conversation goes on";
+
+    TestCoopSession::loseHost(*_session);
+    _session->pollNetwork();
+    EXPECT_FALSE(replica.isReplica());
+    EXPECT_EQ(Game::Screen::InGame, _game->currentScreen());
+    TestGameModule::setConversation(*_game, nullptr);
+}
+
 
 TEST_F(CoopClientSessionTest, the_guest_s_area_plays_battle_music_while_the_host_s_does) {
     // Guests do not simulate combat: the host's battle music on/off drives
