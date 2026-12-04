@@ -339,8 +339,13 @@ void CoopMenu::refresh() {
                     "Three-Player: 1 main character and 2 guests.\n\n";
             text += service ? "Host a new or saved game, then share its join code." : "Host a new or saved game, then copy an invite.";
         } else {
-            layout("idle-game", {{"Host this game", [this]() { host("story"); }},
-                                  {"Connection help", [this]() { openHelp(); }}}, "Close");
+            layout("idle-game",
+                   {{"Host Co-op", [this]() { host("paired"); }},
+                    {"Host Three-Player", [this]() { host("story"); }},
+                    {"Connection help", [this]() { openHelp(); }}},
+                   "Close");
+            text += "Co-op: 2 players, 4 characters. Each player controls a main character and a companion.\n"
+                    "Three-Player: 1 main character and 2 guests.\n\n";
             text += service ? "Host this campaign, then share its join code." : "Host this campaign, then copy an invite.";
         }
         showText(text);
