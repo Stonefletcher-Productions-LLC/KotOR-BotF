@@ -42,6 +42,8 @@ New setup
    resource digest. The status shows the current archive, mod, or verification
    count. If setup stops, open the log for the failed step. Setup keeps valid
    downloads and rebuilds the working copy on retry.
+   Select Cancel setup to stop. A download can take until its current network
+   read finishes to cancel. Setup keeps downloads it has already validated.
 5. After verification, the installer opens the BoTF launcher. Paste the host's
    invite there or in Co-op. Both players need the same engine build
    and matching files. This profile uses KotOR 1 gameplay without the K2 merge.

@@ -1,5 +1,6 @@
 """Collect exact-name mod inputs in a dedicated cache before modifying the game."""
 
+from contextvars import ContextVar
 import hashlib
 import html
 from http.cookiejar import CookieJar
@@ -18,6 +19,40 @@ import zipfile
 
 CATALOG = Path(__file__).with_name("archive-catalog.json")
 ARCHIVE_SUFFIXES = {".zip", ".rar", ".7z"}
+cancel_requested = ContextVar("cancel_requested", default=lambda: False)
+
+
+class SetupCancelled(Exception):
+    pass
+
+
+def check_cancelled():
+    if cancel_requested.get()():
+        raise SetupCancelled()
+
+
+def copy_stream(source, target):
+    while True:
+        check_cancelled()
+        block = source.read(1024 * 1024)
+        if not block:
+            return
+        target.write(block)
+
+
+def extract_command(command):
+    check_cancelled()
+    with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                          text=True, errors="replace") as process:
+        while True:
+            try:
+                stdout, stderr = process.communicate(timeout=1)
+                return subprocess.CompletedProcess(command, process.returncode, stdout, stderr)
+            except subprocess.TimeoutExpired:
+                if cancel_requested.get()():
+                    process.kill()
+                    process.communicate()
+                    raise SetupCancelled()
 DOS_DEVICE_NAMES = {"CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$",
                     *(f"{prefix}{number}" for prefix in ("COM", "LPT") for number in "123456789\u00b9\u00b2\u00b3")}
 
@@ -29,8 +64,14 @@ def _invalid_windows_part(part):
 
 
 def digest(path):
+    checksum = hashlib.sha256()
     with path.open("rb") as source:
-        return hashlib.file_digest(source, "sha256").hexdigest()
+        while True:
+            check_cancelled()
+            block = source.read(1024 * 1024)
+            if not block:
+                return checksum.hexdigest()
+            checksum.update(block)
 
 
 def load_catalog(path=CATALOG):
@@ -51,6 +92,7 @@ def inspect_archives(catalog, archive_dir):
     archive_dir = Path(archive_dir)
     missing = []
     for entry in catalog:
+        check_cancelled()
         cached = archive_dir / entry["filename"]
         if not cached.is_file():
             missing.append(entry)
@@ -115,6 +157,7 @@ def _commit(entry, archive_dir, write, *, replace=False):
         with os.fdopen(descriptor, "wb") as stream:
             write(stream)
         _verify(entry, pending)
+        check_cancelled()
         if replace:
             os.replace(pending, target)
             return target
@@ -180,7 +223,7 @@ def _copy_deadly_stream_file(response, entry, stream):
         decoded_name = name
     if decoded_name.casefold() != expected:
         raise ValueError(f"Source offered {name}. Find the recorded version of {entry['filename']} in your browser.")
-    shutil.copyfileobj(response, stream, length=1024 * 1024)
+    copy_stream(response, stream)
     return True
 
 
@@ -232,7 +275,7 @@ def fetch_archive(entry, archive_dir):
         with _request(urllib.request.build_opener(), url) as response:
             if urlsplit(response.geturl()).scheme != "https":
                 raise ValueError(f"Insecure download redirect for {entry['filename']}")
-            shutil.copyfileobj(response, stream, length=1024 * 1024)
+            copy_stream(response, stream)
 
     return _commit(entry, archive_dir, download)
 
@@ -247,7 +290,7 @@ def import_archive(entry, selected_path, archive_dir, *, replace=False):
 
     def copy(stream):
         with selected_path.open("rb") as source:
-            shutil.copyfileobj(source, stream, length=1024 * 1024)
+            copy_stream(source, stream)
 
     try:
         return _commit(entry, archive_dir, copy, replace=replace)
@@ -294,7 +337,7 @@ def _extract_zip(file, folder, prefix=None):
             else:
                 target.parent.mkdir(parents=True, exist_ok=True)
                 with archive.open(info) as source, target.open("xb") as dest:
-                    shutil.copyfileobj(source, dest)
+                    copy_stream(source, dest)
 
 
 def _extract_tar(file, folder):
@@ -303,18 +346,17 @@ def _extract_tar(file, folder):
         raise FileNotFoundError("Windows tar.exe is required for this archive.")
     # bsdtar refuses paths with '..' and symlink traversal by default. Only
     # regular files and directories are accepted before any write.
-    listing = subprocess.run([tar, "-tvf", str(file)], capture_output=True, text=True, errors="replace")
+    listing = extract_command([tar, "-tvf", str(file)])
     if listing.returncode:
         raise ValueError(f"Could not list {file.name}: {listing.stderr.strip()}")
     if not listing.stdout or any(not line.startswith(("-", "d")) or " link to " in line
                                  for line in listing.stdout.splitlines()):
         raise ValueError(f"{file.name} contains unsupported entries")
-    members = subprocess.run([tar, "-tf", str(file)], check=True, capture_output=True,
-                             text=True, errors="replace")
+    members = extract_command([tar, "-tf", str(file)])
+    members.check_returncode()
     for member in members.stdout.splitlines():
         _safe_member(member)
-    result = subprocess.run([tar, "-xf", str(file), "-C", str(folder)], capture_output=True,
-                            text=True, errors="replace")
+    result = extract_command([tar, "-xf", str(file), "-C", str(folder)])
     if result.returncode:
         raise ValueError(f"Could not extract {file.name}: {result.stderr.strip()}")
 
@@ -332,6 +374,7 @@ def unpack_archives(catalog, archive_dir, extracted_dir, log=print):
         work = Path(temporary) / "mods"
         work.mkdir()
         for index, entry in enumerate(catalog, 1):
+            check_cancelled()
             file = archive_dir / entry["filename"]
             archive_format = _verify(entry, file)
             log(f"Extracting [{index}/{len(catalog)}] {file.name}")
@@ -365,4 +408,5 @@ def unpack_archives(catalog, archive_dir, extracted_dir, log=print):
             for member in required:
                 if not (folder / _safe_member(member)).exists():
                     raise ValueError(f"{entry['filename']} is missing {member}. Check the download option.")
+        check_cancelled()
         work.rename(extracted_dir)

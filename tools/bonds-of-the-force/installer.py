@@ -70,7 +70,11 @@ def stage_game(source, destination):
             if stat.S_ISLNK(info.st_mode) or getattr(info, "st_file_attributes", 0) & 0x400:
                 raise ValueError(f"Game folder contains a linked item: {path}")
         return {"saves", "logs"}.intersection(names) if Path(current) == source else set()
-    shutil.copytree(source, destination, ignore=validate)
+    def copy_file(src, dest):
+        with open(src, "rb") as input_file, open(dest, "wb") as output_file:
+            acquire.copy_stream(input_file, output_file)
+        shutil.copystat(src, dest)
+    shutil.copytree(source, destination, ignore=validate, copy_function=copy_file)
 
 
 def extract_engine(destination, staged_game):
@@ -234,6 +238,7 @@ def worker(argv):
 
 
 def run_worker(log, *arguments, progress=None):
+    acquire.check_cancelled()
     command = [sys.executable]
     if not getattr(sys, "frozen", False):
         command.append(__file__)
@@ -248,6 +253,15 @@ def run_worker(log, *arguments, progress=None):
                     code = process.wait(timeout=1)
                 except subprocess.TimeoutExpired:
                     code = None
+                if code is None and acquire.cancel_requested.get()():
+                    if os.name == "nt":
+                        taskkill = Path(os.environ["SystemRoot"]) / "System32" / "taskkill.exe"
+                        subprocess.run([str(taskkill), "/PID", str(process.pid), "/T", "/F"],
+                                       capture_output=True, timeout=10,
+                                       creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                    if process.poll() is None:
+                        process.kill()
+                    raise acquire.SetupCancelled()
                 if progress:
                     for line in updates:
                         if line.startswith("["):
@@ -261,6 +275,7 @@ def run_worker(log, *arguments, progress=None):
                     break
     if code:
         raise subprocess.CalledProcessError(code, command)
+    acquire.check_cancelled()
 
 
 def check_setup_space(home, folder, catalog, missing, game=None):
@@ -298,6 +313,7 @@ class Installer:
         self.show_all = tk.BooleanVar()
         self.events = queue.Queue()
         self.busy = False
+        self.cancel_event = threading.Event()
         self.ready_engine = None
         self.advanced_open = False
         self.failed_verification = None
@@ -336,6 +352,7 @@ class Installer:
         self.primary = self.button(welcome, "Set up and launch", self.continue_setup)
         self.advanced_button = ttk.Button(welcome, text="Advanced", command=self.toggle_advanced)
         self.advanced_button.pack(side="left", padx=5)
+        self.cancel_button = ttk.Button(welcome, text="Cancel setup", command=self.cancel_setup)
         ttk.Label(panel, textvariable=self.status, wraplength=510, justify="left").grid(row=3, sticky="w", pady=(12, 10))
 
         self.advanced = ttk.Frame(panel)
@@ -506,11 +523,15 @@ class Installer:
         if self.busy:
             return
         self.busy = True
+        self.cancel_event.clear()
+        self.cancel_button.configure(state="normal")
+        self.cancel_button.pack(side="left", padx=5)
         self.last_progress = "Starting setup"
         self.progress_at = time.monotonic()
         for button in self.buttons:
             button.configure(state="disabled")
         def work():
+            token = acquire.cancel_requested.set(self.cancel_event.is_set)
             try:
                 progress = lambda update: self.events.put(("progress", update))
                 if verification_home is None:
@@ -520,9 +541,14 @@ class Installer:
                         result = task(progress)
                 self.events.put(("done", (verification_home,
                                           result, launch_after, show_downloads, None)))
+            except acquire.SetupCancelled:
+                self.events.put(("cancelled", (None, "Setup cancelled. Valid downloads are still cached.",
+                                               False, False, None)))
             except Exception as error:
                 self.events.put(("error", (verification_home if verifies_game else None,
                                            str(error), False, False, import_entry)))
+            finally:
+                acquire.cancel_requested.reset(token)
         threading.Thread(target=work, daemon=False).start()
 
     def poll(self):
@@ -532,11 +558,14 @@ class Installer:
             except queue.Empty:
                 break
             if kind == "progress":
+                if self.cancel_event.is_set():
+                    continue
                 self.last_progress = message
                 self.progress_at = time.monotonic()
                 self.status.set(message)
                 continue
             self.busy = False
+            self.cancel_button.pack_forget()
             home, result, launch_after, show_downloads, import_entry = message
             if home is not None:
                 self.failed_verification = home if kind == "error" else None
@@ -560,7 +589,7 @@ class Installer:
                 self.select()
             if launch_after and self.ready_engine:
                 self.launch()
-        if self.busy:
+        if self.busy and not self.cancel_event.is_set():
             elapsed = int(time.monotonic() - self.progress_at)
             if elapsed >= 10:
                 self.status.set(f"{self.last_progress}\nLast update {elapsed} seconds ago. Still waiting for this step.")
@@ -577,6 +606,7 @@ class Installer:
         bundled = HERE / "bundled-archives"
         failures = []
         for entry in missing:
+            acquire.check_cancelled()
             filename = entry["filename"]
             sources = [bundled / filename, downloads / filename]
             if entry.get("legacy_7z_sha256"):
@@ -588,6 +618,8 @@ class Installer:
                 progress(f"Importing {filename}")
                 try:
                     acquire.import_archive(entry, source, folder)
+                except acquire.SetupCancelled:
+                    raise
                 except Exception as error:
                     failures.append(f"{filename}: {error}")
                 else:
@@ -597,6 +629,8 @@ class Installer:
                     progress(f"Downloading {filename}")
                     try:
                         acquire.fetch_archive(entry, folder)
+                    except acquire.SetupCancelled:
+                        raise
                     except Exception as error:
                         failures.append(f"{filename}: {error}")
         error_log = home / "download-errors.txt"
@@ -628,6 +662,7 @@ class Installer:
         def work(progress):
             failures = []
             for entry in missing:
+                acquire.check_cancelled()
                 path = Path(selected) / entry["filename"]
                 if not path.is_file() and entry.get("legacy_7z_sha256"):
                     path = path.with_suffix(".7z")
@@ -665,6 +700,7 @@ class Installer:
                     (installed / "verification-failed.txt").write_text(str(log), encoding="utf-8")
                 raise RuntimeError(f"The existing setup failed verification. See {log}") from error
             engine = ready_engine(installed, game)
+            acquire.check_cancelled()
             if not runtime_matches(engine):
                 if installed.is_dir():
                     extract_root = Path(tempfile.mkdtemp(prefix="runtime-", dir=installed))
@@ -736,6 +772,7 @@ class Installer:
                 if (not (installed / "external-game.txt").exists()
                         and runtime_matches(ready_engine(installed, destination))):
                     shutil.rmtree(stage / "extracted")
+                    acquire.check_cancelled()
                     backup = replace_setup(staged_game, destination, backup_path)
                     stage.rmdir()
                     (installed / "verification-failed.txt").unlink(missing_ok=True)
@@ -745,6 +782,7 @@ class Installer:
                 preserve_runtime_data(runtime_from_marker(installed), engine)
                 (stage / "verified-engine.txt").write_text(str(engine.relative_to(stage)), encoding="utf-8")
                 shutil.rmtree(stage / "extracted")
+                acquire.check_cancelled()
                 backup = replace_setup(stage, installed, backup_path if repairing else None)
                 if backup:
                     return f"Repair passed verification. Previous setup saved in {backup}."
@@ -756,6 +794,8 @@ class Installer:
                         shutil.rmtree(stage)
                     except OSError:
                         cleanup = f"\nSome working files could not be removed: {stage}"
+                if isinstance(error, acquire.SetupCancelled) and not cleanup:
+                    raise
                 raise RuntimeError(f"{error}\n\nYour validated downloads are still cached. After fixing the issue, "
                                    f"start setup again to rebuild the working copy.\n\nLog: {log}{cleanup}") from error
         self.start(work, verification_home=home, launch_after=launch_after, show_downloads=True)
@@ -777,9 +817,14 @@ class Installer:
         else:
             messagebox.showinfo(TITLE, "No installation log exists yet.")
 
+    def cancel_setup(self):
+        self.cancel_event.set()
+        self.cancel_button.configure(state="disabled")
+        self.status.set("Cancelling setup. Valid downloads will be kept.")
+
     def close(self):
         if self.busy:
-            messagebox.showinfo(TITLE, "Setup is running. You can close it when the current operation completes.")
+            self.cancel_setup()
         else:
             self.root.destroy()
 
