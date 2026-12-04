@@ -234,13 +234,20 @@ TEST(C10Unstuck, side_step_is_identical_across_runs_and_draws_no_gameplay_random
 TEST(C10Unstuck, progress_means_no_side_step) {
     MovementHarness harness;
     const Uniwalk &uni = harness.area->pathfinder().uni;
+    const glm::vec3 destination {5.0f, 1.5f, 0.0f};
     harness.pc->setPosition(glm::vec3(0.0f, 1.5f, 0.0f));
-    harness.pc->computeSteeringForce(uni, glm::vec3(5.0f, 1.5f, 0.0f), kTick);
-    harness.pc->setPosition(glm::vec3(0.1f, 1.5f, 0.0f));
-    glm::vec3 force = harness.pc->computeSteeringForce(uni, glm::vec3(5.0f, 1.5f, 0.0f), kTick);
-    // Only the desired direction and the wall keep-out remain.
-    EXPECT_GT(force.x, 0.9f);
-    EXPECT_GT(force.y, -0.5f);
+    const uint64_t drawsBefore = gameplayRandom().draws();
+    harness.pc->computeSteeringForce(uni, destination, kTick);
+
+    // A single tick never reaches the 100 ms progress check. Give it enough
+    // moving samples to cross the interval and check steering on that frame.
+    for (int step = 1; step <= 4; ++step) {
+        harness.pc->setPosition(glm::vec3(0.1f * step, 1.5f, 0.0f));
+        const glm::vec3 force = harness.pc->computeSteeringForce(uni, destination, kTick);
+        EXPECT_GT(force.x, 0.9f);
+        EXPECT_GT(force.y, -0.5f);
+    }
+    EXPECT_EQ(drawsBefore, gameplayRandom().draws());
 }
 
 // A walker standing on the point it steers for wants nothing, and the force is
