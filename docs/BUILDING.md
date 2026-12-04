@@ -12,3 +12,11 @@ then starts the extracted engine to check that its DLLs load. Download the
 and engine hashes against `runtime-manifest.json` before building the installer.
 
 Run the native test executable from the build output directory. See the [testing guide](../doc/testing.md) for test targets and fixtures. Campaign testing additionally requires a licensed KotOR installation and matching mods on each peer. [Mod compatibility](dev/mod-compatibility.md)
+
+---
+
+<p align="center">
+<a href="https://stonefletcher.com"><img src="assets/brand/stonefletcher-mark.svg" width="32" alt="Stonefletcher Productions"></a><br>
+<sub><b>KotOR: Bonds of the Force</b> is made by <a href="https://stonefletcher.com">Stonefletcher Productions</a><br>
+<a href="../README.md">Project home</a> · <a href="https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/releases">Downloads</a> · <a href="https://stonefletcher.com">stonefletcher.com</a></sub>
+</p>

@@ -104,9 +104,10 @@ export function inlinePreview(html) {
   // T3 supplies theme variables and the outer canvas. Keep the downloaded
   // standalone dashboard unchanged while removing its page chrome here.
   const themeColors = {
-    '#0b111b': 'var(--background)', '#121c2a': 'var(--card)', '#29384b': 'var(--border)',
-    '#edf2f8': 'var(--foreground)', '#adbbcf': 'var(--muted-foreground)', '#eecb80': 'var(--warning)',
-    '#85dbc8': 'var(--success)', '#f1a5a5': 'var(--destructive)', '#a6c7ff': 'var(--info)'
+    '#090b0f': 'var(--background)', '#12161e': 'var(--card)', '#222835': 'var(--border)',
+    '#e9ecf2': 'var(--foreground)', '#8a93a6': 'var(--muted-foreground)', '#eecb80': 'var(--warning)',
+    '#ff6b2c': 'var(--warning)',
+    '#5fd39a': 'var(--success)', '#f1a5a5': 'var(--destructive)', '#8fb3ff': 'var(--info)'
   };
   let result = html.replace(/<header class="masthead">[\s\S]*?<\/header>/, '')
     .replace(/<div class="eyebrow">[\s\S]*?<\/div>/, '')

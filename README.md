@@ -1,18 +1,72 @@
+<div align="center">
+
+<a href="https://stonefletcher.com/open-source#kotor-bonds-of-the-force"><img src="docs/assets/botf-hero.webp" width="100%" alt="KotOR: Bonds of the Force by Stonefletcher Productions. Three travelers meet beside a freighter on an orbital dock overlooking a blue planet. Original cover illustration."></a>
+
 # KotOR: Bonds of the Force
 
-**Two players, four characters.** Play *Star Wars: Knights of the Old Republic* together. The host plays the protagonist, the guest creates their own character, and each player controls one recruited companion. Press **Tab** to switch within your pair.
+**Play *Star Wars: Knights of the Old Republic* together.**<br>
+An open-source co-op campaign mod by [Stonefletcher Productions](https://stonefletcher.com).
 
-**Windows development alpha.** Paired co-op passed a scoped Taris hideout playtest on two Windows PCs. Full-campaign validation is pending. [Paired co-op playtest](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/pull/61)
+[![Latest playtest](https://img.shields.io/github/v/release/Stonefletcher-Productions-LLC/KotOR-BotF?include_prereleases&label=playtest&style=flat-square&labelColor=12161e&color=ff6b2c)](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/releases)
+[![Windows build](https://img.shields.io/github/actions/workflow/status/Stonefletcher-Productions-LLC/KotOR-BotF/build-test-windows.yml?branch=main&label=windows%20build&style=flat-square&labelColor=12161e)](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/actions/workflows/build-test-windows.yml)
+[![Platform: Windows](https://img.shields.io/badge/platform-Windows-8fb3ff?style=flat-square&labelColor=12161e)](#what-you-need)
+[![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-8fb3ff?style=flat-square&labelColor=12161e)](COPYING)
+[![Made by Stonefletcher Productions](https://img.shields.io/badge/made%20by-Stonefletcher%20Productions-ff6b2c?style=flat-square&labelColor=12161e)](https://stonefletcher.com)
 
-![Three travelers meet beside a freighter on an orbital dock overlooking a blue planet. Original cover illustration.](docs/assets/orbital-dock.png)
+**[Download a playtest](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/releases)** · [How it works](#who-plays-whom) · [Screenshots](#gameplay-screenshots) · [Start a campaign](#start-a-campaign) · [Progress](#development-progress) · [Guides](#guides) · [stonefletcher.com](https://stonefletcher.com)
 
-Play *Star Wars: Knights of the Old Republic* with friends. One of you plays the protagonist and hosts the campaign. The others take control of companions you recruit along the way. When Carth joins the party, a friend can play **your save's Carth**, with his equipment, combat abilities, and place in the story.
+</div>
 
-**Windows playtest downloads.** Check the [release notes](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/releases) for the modes included in each installer. The Windows v0.2.0 playtest installer includes four-character co-op. The [release checklist](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/71) tracks the paired-mode installer and its validation. Each player needs a clean English Steam copy of KotOR 1 and the same installer version.
+> [!NOTE]
+> **Windows development alpha.** Paired co-op passed a scoped Taris hideout playtest on two Windows PCs. Full-campaign validation is pending. [Paired co-op playtest](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/pull/61)
 
-**[Start a playtest](#start-a-campaign-test)** · [Gameplay screenshots](https://stonefletcher.com/#current-project) · [Progress tracker](#current-development-and-progress) · [Report a bug](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/new?template=playtest-bug.yml)
+## Two players, four characters
+
+The host plays the protagonist, the guest creates their own character, and each player controls one recruited companion. Press **Tab** to switch within your pair. When Carth joins the party, a friend can play **your save's Carth**, with his equipment, combat abilities, and place in the story.
+
+<table>
+<tr>
+<td width="33%" valign="top">
+
+**Your campaign, shared**
+
+The host keeps the campaign save and chooses story replies. Friends join the game the host is already playing.
+
+</td>
+<td width="33%" valign="top">
+
+**Real companions**
+
+Guests play the companions you recruit along the way, not stand-ins. Aboard the Ebon Hawk and in the Taris hideout, they keep playing during ordinary visits.
+
+</td>
+<td width="33%" valign="top">
+
+**Built for modded KotOR**
+
+Developed against the KOTOR Community Portal mod build. File verification checks that every PC matches before you connect.
+
+</td>
+</tr>
+</table>
+
+### What you need
+
+| | |
+| --- | --- |
+| **Game** | A clean English Steam copy of KotOR 1 for each player |
+| **Build** | The same Bonds of the Force installer version on every PC |
+| **Mods** | The same community mods and options. See [mod compatibility](#mod-compatibility) |
+| **System** | Windows. Each player hosts or joins from their own PC |
+
+**Windows playtest downloads.** Check the [release notes](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/releases) for the modes included in each installer. The Windows v0.2.0 playtest installer includes four-character co-op. The [release checklist](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/71) tracks the paired-mode installer and its validation.
 
 ## Who plays whom?
+
+<p align="center">
+<a href="docs/tracker/ROADMAPS.md#two-players-four-characters"><img src="docs/assets/modes-two-player.svg" width="49%" alt="Host Co-op: two players, four characters. The host plays the protagonist and a companion. The guest plays their own character and a companion. Tab switches within each pair."></a>
+<a href="docs/tracker/ROADMAPS.md#three-players-three-characters"><img src="docs/assets/modes-three-player.svg" width="49%" alt="Host Three-Player: three players, three characters. The host plays the protagonist and two guests each play a recruited companion."></a>
+</p>
 
 - **Host Co-op** starts a paired campaign. Each player controls their main character and one recruited companion when both companions are available. Items and credits are shared within each pair. [Two-player roadmap](docs/tracker/ROADMAPS.md#two-players-four-characters)
 - **Host Three-Player** lets up to two guests control recruited companions. Guests can spectate before recruitment or during forced solo scenes. [Three-player roadmap](docs/tracker/ROADMAPS.md#three-players-three-characters)
@@ -23,51 +77,81 @@ The host chooses story replies and keeps the campaign save.
 
 **When the story requires the protagonist to go alone**, guests can follow the scene as spectators. On the first Dantooine landing, a guest watched the Jedi Council and automatically regained Canderous when the host could choose companions again. On departure, the party picker rechecks who can travel before the host's choices take effect. [Hub playtests and remaining scenarios](docs/dev/campaign-hubs.md)
 
+## Gameplay screenshots
+
+Captured in the Windows development build of Bonds of the Force with the KOTOR Community Patch 1.10.0 and the rest of our test mod setup. The Endar Spire shot uses a later-game character to show lightsaber combat aboard the ship. More on [stonefletcher.com](https://stonefletcher.com/#current-project).
+
+<table>
+<tr>
+<td width="50%" valign="top">
+<a href="docs/assets/screenshots/endar-spire.webp"><img src="docs/assets/screenshots/endar-spire.webp" alt="A blue lightsaber arcs toward a Sith trooper in a bright starship corridor."></a>
+<br><b>Endar Spire.</b> Lightsaber combat in the Starboard Section.
+</td>
+<td width="50%" valign="top">
+<a href="docs/assets/screenshots/dantooine.webp"><img src="docs/assets/screenshots/dantooine.webp" alt="Three party members stand among weathered stones in the golden grasslands of Dantooine."></a>
+<br><b>Dantooine.</b> The party explores the Matale Grounds.
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<a href="docs/assets/screenshots/taris.webp"><img src="docs/assets/screenshots/taris.webp" alt="Sith troopers and civilians face one another in a blue-lit Upper City passage."></a>
+<br><b>Taris.</b> A Sith patrol stops civilians in the Upper City.
+</td>
+<td width="50%" valign="top">
+<a href="docs/assets/screenshots/ebon-hawk.webp"><img src="docs/assets/screenshots/ebon-hawk.webp" alt="Carth stands beside the cockpit controls with a sunset visible through the Ebon Hawk windows."></a>
+<br><b>Ebon Hawk.</b> Carth in the cockpit at sunset.
+</td>
+</tr>
+</table>
+
+## Start a campaign
+
+<p align="center">
+<img src="docs/assets/quick-start.svg" width="100%" alt="Three steps. 1: every player matches their KotOR 1 install, mods and Bonds of the Force build. 2: the host opens Co-op, picks a mode and starts a game or loads a save. 3: the host copies a direct invite and the guest pastes it into Join by invite.">
+</p>
+
+1. **Match your installs.** Each player needs a PC copy of KotOR 1, the same community mods and options, and the same Bonds of the Force build. Use the [Windows playtest installer listed in the release notes](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/releases) on every PC, or [build from source](docs/BUILDING.md).
+2. **Host a campaign.** Open **Co-op** and select **Host Co-op** or **Host Three-Player**, let file verification finish, then start a game or load a copied save. The host keeps the save and makes story choices. If you already have a campaign open, select **Co-op** from the pause menu to choose either hosting mode.
+3. **Invite a friend on the same network.** Choose **Invite players → Copy direct invite**. Your friend pastes it into **Join by invite**. Approve the guest on the host. For a quick movement test, load a save with a recruited companion in the active party.
+
+<details>
+<summary><b>Playing from different homes</b></summary>
+<br>
+
+Choose **Internet invite** to try automatic router mapping, or **Tailscale invite** if both PCs have Tailscale access. One internet invite can include IPv6 and a mapped IPv4 route when both are available. Players host their own games. Open **Connection help** for setup and troubleshooting. A campaign playtest between separate households is still pending. [Playtest guide](docs/PLAYTEST.md) · [Internet play milestone](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/38)
+
+</details>
+
+<details>
+<summary><b>Join-code playtest packages</b></summary>
+<br>
+
+When you receive a Windows playtest package with a configured service, run its launcher, select your KotOR install, then use **Host campaign** or **Join by code**. The host shares the code from the Co-op screen. Guests paste it and select **Connect**. Maintainers can build this ZIP from the Windows release workflow by supplying the test service address. [Join-code guide](doc/coop.md)
+
+</details>
+
+Found a problem? [Report a playtest bug](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/new?template=playtest-bug.yml).
+
 ## Mod compatibility
 
 **Bonds of the Force is being built for the KOTOR 1 PC setup from the KOTOR Community Portal's mod builds guide.** Pick the spoiler-free guide for a first playthrough or the full guide if you already know the story. Follow the guide's installation order and coordinate optional choices with everyone who will join. [Mod builds guide](https://kotor.neocities.org/modding/mod_builds/) | [KOTOR 1 spoiler-free](https://kotor.neocities.org/modding/mod_builds/k1/spoiler-free) | [KOTOR 1 full](https://kotor.neocities.org/modding/mod_builds/k1/full)
 
 Our recorded setup has **200 installation steps**, including patches and optional choices. We checked that **21,398 game resource files** matched across the source installation and both test copies. On that setup, two guests moved Carth and Canderous independently, saw one another move, and kept their assignments after the host saved and reloaded. Other combinations of mods and the rest of the campaign still need playtesting. [Tested setup and known gaps](docs/dev/mod-compatibility.md)
 
-## Gameplay screenshots
+## Development progress
 
-Captured in the Windows development build of Bonds of the Force with the KOTOR Community Patch 1.10.0 and the rest of our test mod setup. The Endar Spire shot uses a later-game character to show lightsaber combat aboard the ship.
-
-[![A blue lightsaber arcs toward a Sith trooper in a bright starship corridor.](docs/assets/screenshots/endar-spire.webp)](docs/assets/screenshots/endar-spire.webp)
-
-**Endar Spire.** Lightsaber combat in the Starboard Section.
-
-[![Three party members stand among weathered stones in the golden grasslands of Dantooine.](docs/assets/screenshots/dantooine.webp)](docs/assets/screenshots/dantooine.webp)
-
-**Dantooine.** The party explores the Matale Grounds.
-
-[![Sith troopers and civilians face one another in a blue-lit Upper City passage.](docs/assets/screenshots/taris.webp)](docs/assets/screenshots/taris.webp)
-
-**Taris.** A Sith patrol stops civilians in the Upper City.
-
-[![Carth stands beside the cockpit controls with a sunset visible through the Ebon Hawk windows.](docs/assets/screenshots/ebon-hawk.webp)](docs/assets/screenshots/ebon-hawk.webp)
-
-**Ebon Hawk.** Carth in the cockpit at sunset.
-
-## Start a campaign test
-
-1. **Match your installs.** Each player needs a PC copy of KotOR 1, the same community mods and options, and the same Bonds of the Force build. Use the [Windows playtest installer listed in the release notes](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/releases) on every PC, or [build from source](docs/BUILDING.md).
-2. **Host a campaign.** Open **Co-op** and select **Host Co-op** or **Host Three-Player**, let file verification finish, then start a game or load a copied save. The host keeps the save and makes story choices. If you already have a campaign open, select **Co-op** from the pause menu to choose either hosting mode.
-3. **Invite a friend on the same network.** Choose **Invite players → Copy direct invite**. Your friend pastes it into **Join by invite**. Approve the guest on the host. For a quick movement test, load a save with a recruited companion in the active party.
-
-**Playing from different homes.** Choose **Internet invite** to try automatic router mapping, or **Tailscale invite** if both PCs have Tailscale access. One internet invite can include IPv6 and a mapped IPv4 route when both are available. Players host their own games. Open **Connection help** for setup and troubleshooting. A campaign playtest between separate households is still pending. [Playtest guide](docs/PLAYTEST.md) · [Internet play milestone](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/38)
-
-**Join-code playtest packages.** When you receive a Windows playtest package with a configured service, run its launcher, select your KotOR install, then use **Host campaign** or **Join by code**. The host shares the code from the Co-op screen. Guests paste it and select **Connect**. Maintainers can build this ZIP from the Windows release workflow by supplying the test service address. [Join-code guide](doc/coop.md)
-
-## Current development and progress
-
-[![Two players, four characters. Paired co-op milestones and validation status.](docs/assets/coop-two-player.svg)](docs/tracker/ROADMAPS.md#two-players-four-characters)
-
-[![Three players, three characters. Three-player co-op milestones and validation status.](docs/assets/coop-three-player.svg)](docs/tracker/ROADMAPS.md#three-players-three-characters)
+<p align="center">
+<a href="docs/tracker/ROADMAPS.md#two-players-four-characters"><img src="docs/assets/coop-two-player.svg" width="49%" alt="Two players, four characters. Paired co-op milestones and validation status." align="top"></a>
+<a href="docs/tracker/ROADMAPS.md#three-players-three-characters"><img src="docs/assets/coop-three-player.svg" width="49%" alt="Three players, three characters. Three-player co-op milestones and validation status." align="top"></a>
+</p>
 
 **[Read both roadmaps, playtest evidence, and issue status](docs/tracker/ROADMAPS.md)** on GitHub.
 
 **[Open the interactive tracker downloads](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/actions/workflows/project-tracker.yml)**. Open the newest successful run, download **coop-progress-tracker** while signed in, then extract and open **index.html**. For the live work queue, see the [open issues](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues?q=is%3Aissue+is%3Aopen). GitHub Actions refreshes the roadmaps and cards after tracked issue changes and checks for updates daily.
+
+<details>
+<summary><b>Latest playtest notes</b></summary>
+<br>
 
 A fresh Endar Spire co-op test on one PC verified Trask's recruitment, guest control, and the transition to the Starboard Section. The remaining route through the escape pod to the Taris apartment still needs a complete co-op test. [Campaign validation](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/7)
 
@@ -77,8 +161,28 @@ Two players tested the first Dantooine Star Map over Ethernet. On the migration 
 
 The migrated engine is now on `main`. The Windows candidate `e91578834` passed 4,151 native tests on each PC and the physical Ethernet Enclave-to-Hawk replay. The macOS shutdown fix merged after Intel and Apple Silicon CI passed. [Migration](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/42) · [macOS fix](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/pull/60)
 
+</details>
+
+## Guides
+
+| For players | For contributors |
+| --- | --- |
+| [Playtest guide](docs/PLAYTEST.md): set up, connect and report results | [Building from source](docs/BUILDING.md) |
+| [Co-op design](docs/COOP.md): party rules, progression and shared scenes | [Contributing](CONTRIBUTING.md) and the clean-room rule |
+| [Join codes and network setup](doc/coop.md) | [Project architecture](doc/project-architecture.md) |
+| [Roadmaps and playtest evidence](docs/tracker/ROADMAPS.md) | [Mod compatibility audit](docs/dev/mod-compatibility.md) |
+| [Releases](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/releases) | [All guides](docs/README.md) |
+
 ## Credits
 
 Stonefletcher Productions develops **Bonds of the Force** from [McChaffeeFAF's KotOR Co-op](https://github.com/McChaffeeFAF/kotor-coop), built on [reone](https://github.com/seedhartha/reone) by seedhartha and its contributors. The current co-op base is [McChaffeeFAF/reone `coop/next`](https://github.com/McChaffeeFAF/reone/tree/coop/next), forked from modawan/reone. The modawan fork contributed engine and shader work, including Vriff's visual effects. BruhfessorX contributed packaging fixes. [modawan/reone](https://github.com/modawan/reone) | [Upstream integration tracking](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/40) The KOTOR Community Portal authors and individual mod makers created the guide and mods used for testing. [Full contributors](CONTRIBUTORS) | [Contributing](CONTRIBUTING.md) | [Artwork](docs/assets/README.md)
 
 This is an unofficial, non-commercial fan project, unaffiliated with Lucasfilm, Disney, BioWare, Aspyr, or Electronic Arts. Star Wars and KotOR belong to their respective owners. Players supply their own game and mod files. The engine source is licensed under [GPL-3.0](COPYING).
+
+<div align="center">
+<br>
+<a href="https://stonefletcher.com"><img src="docs/assets/brand/stonefletcher-footer.svg" width="100%" alt="Stonefletcher Productions. Every project, paid and free. Visit stonefletcher.com."></a>
+
+[Website](https://stonefletcher.com) · [This project](https://stonefletcher.com/open-source#kotor-bonds-of-the-force) · [Portfolio](https://stonefletcher.com/portfolio) · [Commissions](https://stonefletcher.com/commissions) · [itch.io](https://stonefletcher-productions.itch.io/) · [GitHub](https://github.com/Stonefletcher-Productions-LLC)
+
+</div>

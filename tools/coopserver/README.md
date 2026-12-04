@@ -88,3 +88,11 @@ The protocol is one JSON object per line over TCP. It is documented at the top o
 ## Tests
 
 `test_coopserver.py` tests the service.
+
+---
+
+<p align="center">
+<a href="https://stonefletcher.com"><img src="../../docs/assets/brand/stonefletcher-mark.svg" width="32" alt="Stonefletcher Productions"></a><br>
+<sub><b>KotOR: Bonds of the Force</b> is made by <a href="https://stonefletcher.com">Stonefletcher Productions</a><br>
+<a href="../../README.md">Project home</a> · <a href="https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/releases">Downloads</a> · <a href="https://stonefletcher.com">stonefletcher.com</a></sub>
+</p>
