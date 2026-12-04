@@ -69,6 +69,8 @@ Captured in the Windows development build of Bonds of the Force with the KOTOR C
 
 A fresh Endar Spire co-op test on one PC verified Trask's recruitment, guest control, and the transition to the Starboard Section. The remaining route through the escape pod to the Taris apartment still needs a complete co-op test. [Campaign validation](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/7)
 
+Later checkpoint tests verified the Leviathan rescue and both Star Forge epilogues. The continuous dark-side Star Forge run stalled after the fleet scene. [Star Forge progression blocker](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/67)
+
 Two players tested the first Dantooine Star Map over Ethernet. On the migration build, they continued from that campaign save through the Jedi Enclave and boarded the Ebon Hawk. Both saw Canderous and Bastila's conversation. The guest watched while the scene controlled Canderous and regained him automatically afterward. [Campaign test record](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/30)
 
 The migrated engine is now on `main`. The Windows candidate `e91578834` passed 4,151 native tests on each PC and the physical Ethernet Enclave-to-Hawk replay. The separate macOS shutdown fix is undergoing Intel and Apple Silicon CI. [Migration](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/42) ? [macOS fix](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/pull/60)

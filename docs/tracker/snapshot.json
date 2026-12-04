@@ -1,12 +1,12 @@
 {
   "schemaVersion": 1,
   "repository": "Stonefletcher-Productions-LLC/KotOR-BotF",
-  "generatedAt": "2026-12-04T00:03:10.677Z",
+  "generatedAt": "2026-12-04T00:07:13.366Z",
   "source": "GitHub Actions snapshot",
   "baselineAccepted": false,
   "acceptedRevision": null,
   "acceptedManifest": null,
-  "evidenceUpdatedAt": "2026-12-03T23:52:25.453Z",
+  "evidenceUpdatedAt": "2026-12-04T00:08:02.332Z",
   "summary": "The Windows installer prerelease is public. Paired co-op passed a scoped Taris hideout playtest on two Windows PCs. The early Endar Spire opening passed through Starboard, and two PCs passed the earned Dantooine courtyard-to-Hawk replay, save/reload and departure. Full campaign and mod validation, cross-household internet play, and final release acceptance remain open.",
   "gates": [
     {
@@ -63,9 +63,10 @@
       "issues": [
         7,
         30,
-        41
+        41,
+        67
       ],
-      "detail": "Two Windows PCs cleared the courtyard and completed the earned Hawk scene. On SF-NODE-01, two local peers completed the Leviathan capture and rescue before a party defeat near the bridge. They progressed from Star Forge Deck 1 to the dark-side Command Center. A separate later checkpoint verified the light-side epilogue. An uninterrupted campaign remains untested."
+      "detail": "Two Windows PCs cleared the courtyard and completed the earned Hawk scene. On SF-NODE-01, two local peers completed the Leviathan rescue before a party defeat near the bridge. The continuous dark-side Star Forge run stalled after the fleet scene. Separate checkpoints reached the dark-side and light-side epilogues. Full campaign acceptance remains open."
     },
     {
       "id": "network",
@@ -116,7 +117,13 @@
       "title": "Star Forge Deck 1 through the Command Center on SF-NODE-01",
       "issue": 14,
       "state": "verified",
-      "detail": "Starting from Game519 on build 5e9197d9a, both peers crossed Deck 1 and Deck 2 into the dark-side Command Center. The guest fought as Bastila, saw matching dialogue and regained control after an authored return to the party. This evidence stops before Malak's droid room."
+      "detail": "Starting from Game519 on build 5e9197d9a, both peers crossed Deck 1 and Deck 2, entered the dark-side Command Center, and saw the fleet scene. On return, Malak remained neutral, the droids did not activate, and the East Elevator stayed closed. The continuous route remains blocked at issue #67."
+    },
+    {
+      "title": "Separate dark-side Star Forge duel and epilogue checkpoint",
+      "issue": 14,
+      "state": "verified",
+      "detail": "On SF-NODE-01, two Windows processes on 5e9197d9a completed Malak's duel and the dark-side epilogue from Game543. Both naturally finished the ending movie. The guest applied 95,484 snapshots across the combined node session without drops, reconnects or protocol violations. This checkpoint starts beyond the Game519 stall."
     },
     {
       "title": "Staged Starboard checkpoint through Taris arrival",
@@ -605,7 +612,7 @@
         "area:compatibility",
         "type:validation"
       ],
-      "updatedAt": "2026-12-03T22:45:31Z",
+      "updatedAt": "2026-12-04T00:03:29Z",
       "closedAt": null,
       "checklist": {
         "done": 0,
@@ -1076,6 +1083,22 @@
       "updatedAt": "2026-12-03T23:13:30Z",
       "closedAt": "2026-12-03T23:13:30Z",
       "checklist": null
+    },
+    {
+      "number": 67,
+      "title": "Dark-side Star Forge route stalls after the fleet scene",
+      "state": "open",
+      "url": "https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/67",
+      "labels": [
+        "bug",
+        "status:validation-needed"
+      ],
+      "updatedAt": "2026-12-04T00:06:53Z",
+      "closedAt": null,
+      "checklist": {
+        "done": 0,
+        "total": 3
+      }
     }
   ],
   "pairedGates": [
