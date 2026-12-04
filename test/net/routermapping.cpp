@@ -257,16 +257,45 @@ TEST(RouterPortMapping, IgnoresMalformedRepliesBeforeTheRealOne) {
     }
 }
 
-TEST(RouterPortMapping, MalformedRepliesAloneCreateNothing) {
+TEST(RouterPortMapping, MalformedRepliesAloneLeaveNothingBehind) {
     FakeRouter router;
     router.junkOnly = true;
     {
         auto c = client(router);
         EXPECT_EQ(RouterPortClient::Outcome::NoAnswer, c.map(600));
     }
-    // The fake made a mapping it never confirmed. The client did not own it,
-    // so it sent no delete.
-    EXPECT_EQ(0, router.deletes.load() + router.refusedDeletes.load());
+    // The fake made a mapping it never confirmed. The client sent a create,
+    // so it deletes whatever that create may have made.
+    EXPECT_EQ(1, router.deletes.load());
+    EXPECT_EQ(0, router.refusedDeletes.load());
+    EXPECT_EQ(0u, router.size());
+}
+
+TEST(RouterPortMapping, CancelAfterACreateWentOutStillDeletesIt) {
+    for (auto speaks : {FakeRouter::Speaks::Pcp, FakeRouter::Speaks::NatPmpOnly}) {
+        FakeRouter router;
+        router.speaks = speaks;
+        router.replyDelayMs = 300; // the reply arrives after the cancel
+        std::atomic_bool cancelled {false};
+        const auto created = [&]() {
+            return speaks == FakeRouter::Speaks::Pcp ? router.pcpRequests > 0 : router.natPmpMapRequests > 0;
+        };
+        {
+            RouterPortClient c({kLoopback, router.port()}, kInternal, [&]() { return cancelled.load(); }, {5s});
+            std::thread canceller([&]() {
+                eventually(created);
+                cancelled = true;
+            });
+            const auto before = std::chrono::steady_clock::now();
+            EXPECT_EQ(RouterPortClient::Outcome::Cancelled, c.map(600));
+            canceller.join();
+            EXPECT_TRUE(eventually([&]() { return router.has(kInternal); })); // the gateway made it anyway
+            c.release();
+            EXPECT_LT(std::chrono::steady_clock::now() - before, 2s) << int(speaks);
+        }
+        EXPECT_TRUE(eventually([&]() { return !router.has(kInternal); })) << int(speaks);
+        EXPECT_EQ(1, router.deletes.load()) << int(speaks);
+    }
 }
 
 TEST(RouterPortMapping, ReleasesOnlyItsOwnMapping) {
@@ -910,4 +939,20 @@ TEST(RouterGatewayDiscovery, RejectsTruncatedBsdDumps) {
     auto broken = layout;
     broken.headerSize = 8;
     EXPECT_FALSE(route::parseBsdDump(good.data(), good.size(), false, broken));
+}
+
+TEST(PortMappingFallback, StopRightAfterTheCreateLeavesNoMapping) {
+    FakeRouter router;
+    router.replyDelayMs = 300;
+    auto routes = fakeRoutes(router);
+    routes.waits = {5s};
+    {
+        PortMapping mapping(std::move(routes));
+        mapping.start(kInternal);
+        ASSERT_TRUE(eventually([&]() { return router.pcpRequests > 0; }));
+        mapping.stop();
+        EXPECT_TRUE(mapping.invite().empty());
+    }
+    EXPECT_TRUE(eventually([&]() { return !router.has(kInternal); }));
+    EXPECT_EQ(1, router.deletes.load());
 }

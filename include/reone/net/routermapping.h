@@ -221,8 +221,9 @@ private:
     Outcome mapPcp(uint32_t lifetime, uint16_t suggestedPort, const Ipv6Address &suggestedAddress, bool &tryNatPmp);
     Outcome mapNatPmp(uint32_t lifetime, uint16_t suggestedPort, const Waits &waits);
     Outcome remap(uint32_t lifetime);
+    // `sent` becomes true once the request has left, whatever happens next.
     template <typename Request, typename Accept>
-    Outcome exchange(const Request &request, const Waits &waits, bool cancellable, Accept accept);
+    Outcome exchange(const Request &request, const Waits &waits, bool cancellable, Accept accept, bool *sent = nullptr);
     // Records a reply's epoch and sets _restarted when it shows a restart.
     void observeEpoch(RouterMethod method, uint32_t epoch);
 
@@ -241,6 +242,12 @@ private:
     Ipv6Address _client {}; // as PCP carries it: IPv4-mapped or IPv6
     RouterLease _lease;
     bool _owned {false};
+    // A create request went out and no reply settled it (cancelled, or no
+    // answer): the gateway may hold a mapping we never saw confirmed.
+    // release() deletes it too; a delete for nothing is harmless, because
+    // PCP matches our nonce and NAT-PMP our internal port.
+    bool _maybePcp {false};
+    bool _maybeNatPmp {false};
     unsigned int _lastResult {0};
     Epoch _epoch;
     bool _restarted {false};

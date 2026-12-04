@@ -706,7 +706,7 @@ RouterPortClient::~RouterPortClient() {
 }
 
 template <typename Request, typename Accept>
-RouterPortClient::Outcome RouterPortClient::exchange(const Request &request, const Waits &waits, bool cancellable, Accept accept) {
+RouterPortClient::Outcome RouterPortClient::exchange(const Request &request, const Waits &waits, bool cancellable, Accept accept, bool *sent) {
     Socket socket;
     Ipv6Address client {};
     if (!socket.open(_gateway, _source, client)) {
@@ -721,6 +721,9 @@ RouterPortClient::Outcome RouterPortClient::exchange(const Request &request, con
         socket.drain();
         if (!socket.send(request.data(), request.size())) {
             return Outcome::NoAnswer;
+        }
+        if (sent) {
+            *sent = true;
         }
         const auto deadline = Clock::now() + wait;
         for (auto now = Clock::now(); now < deadline; now = Clock::now()) {
@@ -762,6 +765,7 @@ RouterPortClient::Outcome RouterPortClient::mapPcp(uint32_t lifetime, uint16_t s
     const auto request = pcp::encodeMap(_nonce, _client, _internalPort, suggestedPort, suggestedAddress, lifetime);
     std::optional<pcp::MapReply> reply;
     bool unsupported = false;
+    bool sent = false;
     const auto outcome = exchange(request, _waits, true, [&](const uint8_t *data, size_t size) {
         reply = pcp::parseMap(data, size, _nonce, _internalPort);
         // A NAT-PMP gateway, or one that speaks only PCP version 1.
@@ -769,10 +773,13 @@ RouterPortClient::Outcome RouterPortClient::mapPcp(uint32_t lifetime, uint16_t s
                                  (size >= 24 && data[0] == 1 && data[1] == (0x80 | pcp::kOpMap) &&
                                   data[3] == pcp::kResultUnsupportedVersion));
         return reply || unsupported;
-    });
+    }, &sent);
     if (outcome != Outcome::Mapped) {
+        // The router may answer after we stopped listening.
+        _maybePcp = _maybePcp || (sent && lifetime != 0);
         return outcome;
     }
+    _maybePcp = false; // a reply says what exists: _owned covers a mapping
     if (unsupported) {
         tryNatPmp = !_gateway.ipv6; // NAT-PMP is IPv4 only
         return Outcome::Refused;
@@ -816,14 +823,17 @@ RouterPortClient::Outcome RouterPortClient::mapNatPmp(uint32_t lifetime, uint16_
         return Outcome::Refused;
     }
     std::optional<natpmp::MapReply> reply;
+    bool sent = false;
     outcome = exchange(natpmp::encodeMapUdp(_internalPort, suggestedPort, lifetime), waits, true,
                        [&](const uint8_t *data, size_t size) {
                            reply = natpmp::parseMapUdp(data, size, _internalPort);
                            return reply.has_value();
-                       });
+                       }, &sent);
     if (outcome != Outcome::Mapped) {
+        _maybeNatPmp = _maybeNatPmp || (sent && lifetime != 0);
         return outcome;
     }
+    _maybeNatPmp = false;
     observeEpoch(RouterMethod::NatPmp, reply->epoch);
     if (reply->result != 0) {
         _lastResult = reply->result;
@@ -942,22 +952,40 @@ RouterPortClient::Outcome RouterPortClient::checkEpoch(uint32_t lifetime) {
 }
 
 void RouterPortClient::release() {
-    if (!_owned) {
-        return;
-    }
-    _owned = false;
-    const Waits waits(2, _waits.front());
-    // Only ever the mapping this client created: PCP matches it by nonce, and
-    // NAT-PMP by our internal port, which this process has bound.
-    if (_lease.method == RouterMethod::Pcp) {
+    const bool owned = std::exchange(_owned, false);
+    const auto ownedMethod = owned ? _lease.method : RouterMethod::None;
+    const bool maybePcp = std::exchange(_maybePcp, false) && ownedMethod != RouterMethod::Pcp;
+    const bool maybeNatPmp = std::exchange(_maybeNatPmp, false) && ownedMethod != RouterMethod::NatPmp;
+    // Only ever the mapping this client created or may have created: PCP
+    // matches it by nonce, and NAT-PMP by our internal port, which this
+    // process has bound.
+    const auto deletePcp = [&](const Waits &waits) {
         const auto request = pcp::encodeMap(_nonce, _client, _internalPort, 0, _gateway.ipv6 ? Ipv6Address {} : pcp::mapIpv4(0), 0);
         exchange(request, waits, false, [&](const uint8_t *data, size_t size) {
             return pcp::parseMap(data, size, _nonce, _internalPort).has_value();
         });
-    } else if (_lease.method == RouterMethod::NatPmp) {
+    };
+    const auto deleteNatPmp = [&](const Waits &waits) {
         exchange(natpmp::encodeMapUdp(_internalPort, 0, 0), waits, false, [&](const uint8_t *data, size_t size) {
             return natpmp::parseMapUdp(data, size, _internalPort).has_value();
         });
+    };
+    if (owned) {
+        const Waits waits(2, _waits.front());
+        if (ownedMethod == RouterMethod::Pcp) {
+            deletePcp(waits);
+        } else if (ownedMethod == RouterMethod::NatPmp) {
+            deleteNatPmp(waits);
+        }
+    }
+    // Unconfirmed: one try, and a short wait, so a silent or cancelled
+    // gateway does not hold up stop() or the fallback.
+    const Waits once(1, (std::min)(_waits.front(), std::chrono::milliseconds(250)));
+    if (maybePcp) {
+        deletePcp(once);
+    }
+    if (maybeNatPmp) {
+        deleteNatPmp(once);
     }
 }
 

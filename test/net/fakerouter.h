@@ -57,6 +57,7 @@ public:
     bool answerAnnounce {true};
     uint16_t pinholePort {0};       // IPv6: 0 keeps the client's port
 
+    std::atomic_int replyDelayMs {0}; // answer late: after the client gave up
     std::atomic_int pcpRequests {0};
     std::atomic_int announceRequests {0};
     std::atomic_int addressMismatches {0};
@@ -218,7 +219,11 @@ private:
                 source[10] = source[11] = 0xff;
                 std::memcpy(&source[12], &reinterpret_cast<sockaddr_in &>(from).sin_addr, 4);
             }
-            for (const auto &reply : answer(Bytes(buffer, buffer + size), source)) {
+            const auto replies = answer(Bytes(buffer, buffer + size), source);
+            if (replyDelayMs > 0 && !replies.empty()) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(replyDelayMs.load()));
+            }
+            for (const auto &reply : replies) {
                 sendto(_socket, reinterpret_cast<const char *>(reply.data()), int(reply.size()), 0,
                        reinterpret_cast<sockaddr *>(&from), length);
             }
