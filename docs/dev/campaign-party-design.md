@@ -119,7 +119,7 @@ keep them or request a switch, with the host confirming the outgoing party.
 A story-mandated party takes precedence. Restore control only after the new
 area has loaded and the selected actor is present. Validate apartment and ship
 entry, crew conversations, save/load in the hub, reconnect, normal exits and
-scripted departures for both layouts. [Installed hub scripts and acceptance cases](campaign-hubs.md) · [Hub ownership ticket #30](https://github.com/stonefletcher/KotOR-BotF/issues/30)
+scripted departures for both layouts. [Installed hub scripts and acceptance cases](campaign-hubs.md) · [Hub ownership ticket #30](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/30)
 
 ## Save, reconnect and compatibility
 
@@ -141,12 +141,12 @@ old one. Host migration is out of scope; host loss ends the session safely.
 
 | Work | GitHub |
 | --- | --- |
-| Campaign admission and retirement of Free Mode | [#24](https://github.com/stonefletcher/KotOR-BotF/issues/24) |
-| Three people controlling real companions and guest spectating | [#25](https://github.com/stonefletcher/KotOR-BotF/issues/25) |
-| Fourth roster slot, save format and HUD | [#26](https://github.com/stonefletcher/KotOR-BotF/issues/26) |
-| Actor ownership, AI and switching within each pair | [#27](https://github.com/stonefletcher/KotOR-BotF/issues/27) |
-| Rejoin, persistence and safe changes of layout | [#28](https://github.com/stonefletcher/KotOR-BotF/issues/28) |
-| Campaign, mod and physical multiplayer validation | [#29](https://github.com/stonefletcher/KotOR-BotF/issues/29) |
+| Campaign admission and retirement of Free Mode | [#24](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/24) |
+| Three people controlling real companions and guest spectating | [#25](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/25) |
+| Fourth roster slot, save format and HUD | [#26](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/26) |
+| Actor ownership, AI and switching within each pair | [#27](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/27) |
+| Rejoin, persistence and safe changes of layout | [#28](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/28) |
+| Campaign, mod and physical multiplayer validation | [#29](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/29) |
 
 ## Implementation phases and exit gates
 

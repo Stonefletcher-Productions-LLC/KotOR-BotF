@@ -1,7 +1,7 @@
 # Stable modded co-op acceptance
 
 Tracking: [campaign, networking, and release acceptance #7](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/7).
-The two-player/four-character mode tracked in [#8](https://github.com/stonefletcher/KotOR-BotF/issues/8)
+The two-player/four-character mode tracked in [#8](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/8)
 merged in [PR #61](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/pull/61)
 and passed a scoped two-PC Windows LAN test in the KotOR I Taris hideout.
 [Campaign validation for both layouts #29](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/29) remains open.
@@ -44,7 +44,7 @@ and do **not** yet represent an accepted replacement engine:
   normally. Both peers saw the earned Canderous/Bastila banter. The physical
   guest regained Canderous after the scene and after save reload, then returned
   to the Enclave. The original rubble obstruction remains open in
-  [#41](https://github.com/stonefletcher/KotOR-BotF/issues/41).
+  [#41](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/41).
 
 ## Earned Dantooine checkpoint on 2026-12-02
 
@@ -66,11 +66,11 @@ then stalled near courtyard rubble. Save 38 preserves that state, and reloading
 The host stopped this run at the courtyard without reaching the Hawk. The
 later Ethernet replay reached the Hawk through the Enclave. The cause of the
 original obstruction remains open in
-[navigation issue #41](https://github.com/stonefletcher/KotOR-BotF/issues/41).
+[navigation issue #41](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/41).
 Local receipt for the original run is
 `run/hub-acceptance/organic-star-map-progress-result.json`.
 
-This run predates [ownership fix #37](https://github.com/stonefletcher/KotOR-BotF/issues/37).
+This run predates [ownership fix #37](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/37).
 It exposed host item input reaching guest-owned Canderous after automatic leader
 selection on knockout. Fix `71b4b10` has separate native UI regression coverage
 and an installed diagnostic guest-movement check; neither is a corrected replay

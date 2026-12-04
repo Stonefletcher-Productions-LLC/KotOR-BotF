@@ -70,3 +70,11 @@ Open an issue with the **Bug report** template. Please include:
 Do not attach game files or saves that contain game data.
 
 Ideas and requests are welcome too: use the **Feature request** template.
+
+---
+
+<p align="center">
+<a href="https://stonefletcher.com"><img src="docs/assets/brand/stonefletcher-mark.svg" width="32" alt="Stonefletcher Productions"></a><br>
+<sub><b>KotOR: Bonds of the Force</b> is made by <a href="https://stonefletcher.com">Stonefletcher Productions</a><br>
+<a href="README.md">Project home</a> · <a href="https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/releases">Downloads</a> · <a href="https://stonefletcher.com">stonefletcher.com</a></sub>
+</p>

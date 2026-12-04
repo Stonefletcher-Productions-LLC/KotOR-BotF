@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Playtest guide
+    url: https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/blob/main/docs/PLAYTEST.md
+    about: Setup, hosting and connection help for Bonds of the Force playtests.
+  - name: Stonefletcher Productions
+    url: https://stonefletcher.com
+    about: The studio behind KotOR: Bonds of the Force. Other projects, commissions and contact.

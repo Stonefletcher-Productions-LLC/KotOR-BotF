@@ -44,7 +44,7 @@ To try automatic router setup, start or load the campaign and open **Options ? C
 
 Open **Connection help** in the Co-op menu for the in-game steps on inviting, router setup, Tailscale and connection errors.
 
-Join codes work only when a join-code service is configured with `coop-server`; the package does not supply a public service by default. Direct internet play additionally needs a reachable UDP port. See [the join-code service](../tools/coopserver/README.md) and [internet play validation](https://github.com/stonefletcher/KotOR-BotF/issues/38).
+Join codes work only when a join-code service is configured with `coop-server`; the package does not supply a public service by default. Direct internet play additionally needs a reachable UDP port. See [the join-code service](../tools/coopserver/README.md) and [internet play validation](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/38).
 
 ## Options
 
@@ -83,3 +83,11 @@ The physical LAN checkpoint test has covered the Dantooine Enclave-to-Hawk route
 `--dedicated` and `--coop-mode free` are rejected. The optional signaling/relay service does not run the campaign or replace the player host. [Dedicated-host retirement](../docs/dedicated_host.md)
 
 Custom external gameplay resource roots are not yet supported by the co-op content check. Put supported mods into the standard installation resource roots. Windows physical LAN tests do not establish Linux/macOS gameplay or cross-internet campaign readiness; consult the current CI and campaign tracking records before relying on those configurations.
+
+---
+
+<p align="center">
+<a href="https://stonefletcher.com"><img src="../docs/assets/brand/stonefletcher-mark.svg" width="32" alt="Stonefletcher Productions"></a><br>
+<sub><b>KotOR: Bonds of the Force</b> is made by <a href="https://stonefletcher.com">Stonefletcher Productions</a><br>
+<a href="../README.md">Project home</a> · <a href="https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/releases">Downloads</a> · <a href="https://stonefletcher.com">stonefletcher.com</a></sub>
+</p>
