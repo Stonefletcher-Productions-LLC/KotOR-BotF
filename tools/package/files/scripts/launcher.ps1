@@ -214,6 +214,10 @@ function Start-Texgen {
     $script:texgenProcess = Start-Process -FilePath $TexgenExe -WindowStyle Hidden -PassThru -WorkingDirectory $Root `
         -RedirectStandardOutput $script:texgenLog -RedirectStandardError ($script:texgenLog + ".err") `
         -ArgumentList @("--game", "`"$gamePath`"", "--out", "`"$TexgenOut`"")
+    # Windows PowerShell only keeps the exit code of a -PassThru process with
+    # redirected output if its handle is opened before it exits; otherwise
+    # ExitCode is empty and a failed run would be reported as done.
+    if ($script:texgenProcess) { $null = $script:texgenProcess.Handle }
     return $script:texgenProcess
 }
 
