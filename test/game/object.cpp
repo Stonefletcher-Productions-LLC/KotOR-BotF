@@ -5024,11 +5024,6 @@ TEST(StealthMode, running_is_disabled_while_stealthed) {
     EXPECT_FALSE(fixture.target->isRunLimited());
 }
 
-// MERGE-NOTE(testaudit): FINDING (stealth), still off, rewritten on upstream detection (Creature::detectsBySight /
-// detectsBySound, skills table mocked). A hostile observer with Awareness 0 still sees and hears a stealthed creature
-// with Stealth 40 one metre away. Either a fixture gap (perception rolls / ranges) or the stealth field does not hide;
-// needs a look.
-#if 0
 TEST(StealthMode, a_hostile_observer_loses_sight_until_a_check_succeeds) {
     StealthFixture fixture;
     fixture.equipUnit();
@@ -5048,7 +5043,6 @@ TEST(StealthMode, a_hostile_observer_loses_sight_until_a_check_succeeds) {
     TestGameModule::updatePerception(*fixture.area);
     EXPECT_TRUE(fixture.observer->perception().sees(fixture.target->id()));
 }
-#endif
 
 // MERGE-NOTE(testaudit): FINDING (stealth), still off, rewritten on upstream detection. The sharp hostile sees
 // (passes); a friendly observer does NOT see a stealthed friend (ours: a friend always sees). Upstream applies the
