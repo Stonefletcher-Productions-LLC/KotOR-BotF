@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "repository": "Stonefletcher-Productions-LLC/KotOR-BotF",
-  "generatedAt": "2026-12-04T06:40:32.405Z",
+  "generatedAt": "2026-12-04T13:48:39.223Z",
   "source": "GitHub Actions snapshot",
   "baselineAccepted": false,
   "acceptedRevision": null,
@@ -1112,7 +1112,7 @@
         "bug",
         "status:validation-needed"
       ],
-      "updatedAt": "2026-12-04T03:54:17Z",
+      "updatedAt": "2026-12-04T13:39:05Z",
       "closedAt": null,
       "checklist": {
         "done": 0,
@@ -1166,6 +1166,16 @@
         "done": 7,
         "total": 9
       }
+    },
+    {
+      "number": 107,
+      "title": "Choose the co-op layout when hosting a loaded campaign",
+      "state": "open",
+      "url": "https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/107",
+      "labels": [],
+      "updatedAt": "2026-12-04T13:48:28Z",
+      "closedAt": null,
+      "checklist": null
     }
   ],
   "pairedGates": [
