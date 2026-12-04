@@ -5,11 +5,15 @@ import hashlib
 import hmac
 import json
 import os
+import shutil
 import socket
 import struct
+import subprocess
 import sys
+import tempfile
 import time
 import unittest
+import unittest.mock
 from unittest.mock import Mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -84,6 +88,117 @@ class StalledReaderTest(unittest.IsolatedAsyncioTestCase):
         await asyncio.wait_for(server.serve(reader, writer), 3)
         self.assertEqual(server.connections, set())
         self.assertEqual(server.per_ip, {})
+
+
+class LimitKeyTest(unittest.TestCase):
+    def test_ipv4_and_mapped_ipv4_stay_per_address(self):
+        self.assertEqual(coopserver.limit_key("203.0.113.7"), "203.0.113.7")
+        self.assertEqual(coopserver.limit_key("::ffff:203.0.113.7"), "203.0.113.7")
+        self.assertEqual(coopserver.limit_key("::FFFF:cb00:7107"), "203.0.113.7")
+        self.assertNotEqual(coopserver.limit_key("203.0.113.7"), coopserver.limit_key("203.0.113.8"))
+
+    def test_ipv6_keys_on_its_prefix(self):
+        key = coopserver.limit_key("2001:db8:1:2:aaaa:bbbb:cccc:dddd")
+        self.assertEqual(key, "2001:db8:1:2::/64")
+        self.assertEqual(coopserver.limit_key("2001:db8:1:2::1"), key)
+        self.assertEqual(coopserver.limit_key("2001:DB8:1:2:ffff::9%eth0"), key)
+        self.assertNotEqual(coopserver.limit_key("2001:db8:1:3::1"), key)
+        self.assertEqual(coopserver.limit_key("2001:db8:1:2::1", 48), "2001:db8:1::/48")
+        self.assertEqual(coopserver.limit_key("2001:db8::1", 128), "2001:db8::1/128")
+        self.assertEqual(coopserver.limit_key("?"), "?")
+
+    def test_prefix_setting(self):
+        self.assertEqual(coopserver.parse_args([]).ipv6_prefix, coopserver.IPV6_LIMIT_PREFIX)
+        server = coopserver.Server(coopserver.parse_args(["--ipv6-prefix", "56"]))
+        self.assertEqual(server.limit_key("2001:db8:0:1ff::1"), "2001:db8:0:100::/56")
+        with self.assertRaises(SystemExit), unittest.mock.patch("sys.stderr"):
+            coopserver.parse_args(["--ipv6-prefix", "0"])
+
+    def test_rate_limits_share_one_ipv6_prefix(self):
+        server = coopserver.Server(coopserver.parse_args(["--join-rate", "6", "--host-rate", "6"]))
+        joins = [server.allow_join(server.limit_key("2001:db8:7:7::%x" % i)) for i in range(10)]
+        self.assertIn(False, joins)  # rotating through the /64 does not reset the bucket
+        self.assertTrue(server.allow_join(server.limit_key("2001:db8:7:8::1")))  # the next /64 has its own
+        hosts = [server.allow_host(server.limit_key("::ffff:198.51.100.%d" % (i % 2))) for i in range(10)]
+        self.assertNotIn(False, hosts[:6])  # two IPv4 addresses, one bucket each
+        self.assertTrue(server.allow_host(server.limit_key("198.51.100.9")))
+
+
+class ConnectionLimitTest(unittest.IsolatedAsyncioTestCase):
+    async def test_connection_limit_counts_an_ipv6_prefix_as_one_address(self):
+        server = coopserver.Server(coopserver.parse_args(["--max-per-ip", "2"]))
+        server.per_ip[server.limit_key("2001:db8:5:5::1")] = 2
+        writer = Mock()
+        writer.get_extra_info.return_value = ("2001:db8:5:5:9:9:9:9", 40000, 0, 0)
+        await server.serve(Mock(), writer)
+        writer.write.assert_called_once()
+        self.assertIn(b"server_full", writer.write.call_args[0][0])
+        self.assertFalse(server.connections)
+
+        reader = asyncio.StreamReader()
+        writer = Mock()
+        writer.get_extra_info.return_value = ("::ffff:192.0.2.4", 40001, 0, 0)
+        task = asyncio.ensure_future(server.serve(reader, writer))
+        await asyncio.sleep(0)
+        self.assertEqual(server.per_ip, {"2001:db8:5:5::/64": 2, "192.0.2.4": 1})  # mapped IPv4 counts as IPv4
+        reader.feed_eof()
+        await task
+        self.assertEqual(server.per_ip, {"2001:db8:5:5::/64": 2})
+
+
+class ComposeTest(unittest.TestCase):
+    """docker-compose.yml must keep the TURN secret off coturn's command line."""
+
+    def setUp(self):
+        here = os.path.dirname(os.path.abspath(__file__))
+        with open(os.path.join(here, "docker-compose.yml")) as f:
+            self.compose = f.read()
+        self.conf = os.path.join(here, "turnserver.conf")
+        turn = self.compose[self.compose.index("\n  turn:\n"):]
+        start = turn.index("    entrypoint:\n")
+        block = turn[turn.index("      - |\n", start) + len("      - |\n"):]
+        lines = []
+        for line in block.splitlines():
+            if line and not line.startswith("        "):
+                break
+            lines.append(line[8:])
+        self.script = "\n".join(lines).replace("$$", "$") + "\n"
+
+    def test_secret_is_not_an_argument(self):
+        self.assertNotIn("--static-auth-secret", self.compose)
+        self.assertNotIn("command:", self.compose[self.compose.index("\n  turn:\n"):])
+        self.assertIn("static-auth-secret=%s", self.script)
+        self.assertIn("exec turnserver -c", self.script)
+
+    @unittest.skipUnless(shutil.which("sh"), "needs a POSIX sh")
+    def test_entrypoint_writes_the_secret_to_the_config_only(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_posix = tmp.replace("\\", "/")
+            conf_posix = self.conf.replace("\\", "/")
+            script = (self.script.replace("/run/coop-turn", tmp_posix)
+                      .replace("/etc/coturn/turnserver.conf", conf_posix))
+            fake = os.path.join(tmp, "turnserver")
+            with open(fake, "w", newline="\n") as f:
+                f.write('#!/bin/sh\necho "ARGS $*"\necho "ENV ${TURN_SECRET:-none}"\ncat "$2"\n')
+            os.chmod(fake, 0o755)
+            env = dict(os.environ, TURN_SECRET="0123abcd" * 8, TURN_REALM="kotor-coop", EXTERNAL_IP="203.0.113.10")
+            env["PATH"] = tmp + os.pathsep + env.get("PATH", "")
+            out = subprocess.run([shutil.which("sh"), "-ec", script], env=env, capture_output=True, text=True,
+                                 timeout=30)
+            self.assertEqual(out.returncode, 0, out.stderr)
+            args = [line for line in out.stdout.splitlines() if line.startswith("ARGS ")]
+            self.assertEqual(len(args), 1)
+            self.assertNotIn("0123abcd", args[0])
+            self.assertIn("ENV none", out.stdout)  # not inherited by coturn either
+            self.assertIn("\nstatic-auth-secret=" + "0123abcd" * 8 + "\n", out.stdout)
+            self.assertIn("\nrealm=kotor-coop\nexternal-ip=203.0.113.10\n", out.stdout)
+            self.assertIn("use-auth-secret", out.stdout)  # the mounted settings are kept
+
+            env["TURN_SECRET"] = "two words"
+            out = subprocess.run([shutil.which("sh"), "-ec", script], env=env, capture_output=True, text=True,
+                                 timeout=30)
+            self.assertNotEqual(out.returncode, 0)
+            self.assertNotIn("ARGS", out.stdout)
 
 
 class Line:
