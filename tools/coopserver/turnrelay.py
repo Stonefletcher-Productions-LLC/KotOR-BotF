@@ -91,6 +91,9 @@ DEFAULT_LIFETIME = 600
 PERMISSION_LIFETIME = 3600
 CHANNEL_LIFETIME = 600
 NONCE_LIFETIME = 3600
+# Distinct peer addresses (permissions) and channels one allocation may hold. ICE needs a handful;
+# without a cap one authenticated client could grow these maps without bound.
+MAX_PEERS_PER_ALLOCATION = 64
 
 
 def make_turn_credentials(secret, ttl, tag="coop"):
@@ -586,7 +589,13 @@ class TurnRelay(asyncio.DatagramProtocol):
             self.stats["refused_peers"] += 1
             self._error(msg, addr, 403, "Forbidden", key)
             return
-        expiry = time.monotonic() + PERMISSION_LIFETIME
+        now = time.monotonic()
+        new = {ip for ip, _ in peers if not allocation.permitted(ip, now)}
+        live = sum(1 for e in allocation.permissions.values() if e > now)
+        if new and live + len(new) > MAX_PEERS_PER_ALLOCATION:
+            self._error(msg, addr, 508, "Insufficient Capacity", key)
+            return
+        expiry = now + PERMISSION_LIFETIME
         for ip, _ in peers:
             allocation.permissions[ip] = expiry
         self._send(build(CREATE_PERMISSION | SUCCESS, msg.tid, [attr(A_SOFTWARE, SOFTWARE)], key), addr)
@@ -614,6 +623,10 @@ class TurnRelay(asyncio.DatagramProtocol):
             self._error(msg, addr, 400, "Bad Request", key)
             return
         now = time.monotonic()
+        if (bound is None and len(allocation.channels) >= MAX_PEERS_PER_ALLOCATION) or (
+                peer[0] not in allocation.permissions and len(allocation.permissions) >= MAX_PEERS_PER_ALLOCATION):
+            self._error(msg, addr, 508, "Insufficient Capacity", key)
+            return
         allocation.channels[number] = (peer, now + CHANNEL_LIFETIME)
         allocation.peer_channels[peer] = number
         allocation.permissions[peer[0]] = now + PERMISSION_LIFETIME

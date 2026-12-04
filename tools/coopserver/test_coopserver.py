@@ -62,6 +62,30 @@ class ConnectionTest(unittest.TestCase):
         writer.write.assert_not_called()
 
 
+class StalledReaderTest(unittest.IsolatedAsyncioTestCase):
+    async def test_a_client_that_never_reads_is_dropped(self):
+        # The client sends but never reads, so the server's drain() never completes; the idle
+        # timeout must still free the connection and its per-address slot.
+        server = coopserver.Server(coopserver.parse_args([]))
+        server.limits.idle_timeout = 0.2
+        lines = [b'{"op":"ping"}\n']
+
+        async def readline():
+            if lines:
+                return lines.pop()
+            await asyncio.Future()  # nothing more ever arrives
+
+        reader = Mock()
+        reader.readline = readline
+        writer = Mock()
+        writer.get_extra_info.return_value = ("127.0.0.1", 5000)
+        writer.transport.get_write_buffer_size.return_value = 0
+        writer.drain = lambda: asyncio.Future()  # the peer's receive window stays shut
+        await asyncio.wait_for(server.serve(reader, writer), 3)
+        self.assertEqual(server.connections, set())
+        self.assertEqual(server.per_ip, {})
+
+
 class Line:
     def __init__(self, reader, writer):
         self.reader, self.writer = reader, writer
@@ -150,6 +174,10 @@ class ServiceTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await c.recv())["error"], "bad_request")
         c = await self.connect()
         await c.send(b"x" * (coopserver.MAX_LINE + 10) + b"\n")
+        self.assertEqual((await c.recv())["error"], "bad_request")
+        # Deep nesting within the line limit: some Pythons raise RecursionError, not ValueError.
+        c = await self.connect()
+        await c.send(b"[" * 8000 + b"]" * 8000 + b"\n")
         self.assertEqual((await c.recv())["error"], "bad_request")
 
     async def test_three_person_limit_rejects_third_guest_and_allows_replacement(self):
@@ -338,6 +366,42 @@ class RelayTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(refresh.cls, tr.SUCCESS)
         self.assertEqual(self.relay.stats["allocations_now"], 0)
         self.assertGreaterEqual(self.relay.stats["bytes_to_peer"], 8)
+
+    async def allocate(self):
+        """An allocation for the client socket; returns the auth attributes and key."""
+        transport = tr.attr(tr.A_REQUESTED_TRANSPORT, bytes([17, 0, 0, 0]))
+        first = await self.request(tr.ALLOCATE, [transport])
+        realm, nonce = first.get(tr.A_REALM), first.get(tr.A_NONCE)
+        user, password = tr.make_turn_credentials("s3cret", 600)
+        key = hashlib.md5(("%s:%s:%s" % (user, realm.decode(), password)).encode()).digest()
+        auth = [tr.attr(tr.A_USERNAME, user.encode()), tr.attr(tr.A_REALM, realm), tr.attr(tr.A_NONCE, nonce)]
+        ok = await self.request(tr.ALLOCATE, [transport] + auth, key)
+        self.assertEqual(ok.cls, tr.SUCCESS, self.error_code(ok))
+        return auth, key
+
+    async def test_permissions_and_channels_per_allocation_are_capped(self):
+        auth, key = await self.allocate()
+        cap = tr.MAX_PEERS_PER_ALLOCATION
+        peers = [tr.xor_address(tr.A_XOR_PEER_ADDRESS, "198.51.%d.%d" % (i // 250, i % 250 + 1), 9)
+                 for i in range(cap + 1)]
+        self.assertEqual(self.error_code(await self.request(tr.CREATE_PERMISSION, peers + auth, key)), 508)
+        ok = await self.request(tr.CREATE_PERMISSION, peers[:cap] + auth, key)
+        self.assertEqual(ok.cls, tr.SUCCESS, self.error_code(ok))
+        again = await self.request(tr.CREATE_PERMISSION, peers[:2] + auth, key)  # a refresh is not growth
+        self.assertEqual(again.cls, tr.SUCCESS, self.error_code(again))
+        self.assertEqual(self.error_code(await self.request(tr.CREATE_PERMISSION, peers[cap:] + auth, key)), 508)
+        allocation = next(iter(self.relay.allocations.values()))
+        self.assertEqual(len(allocation.permissions), cap)
+        for n in range(cap):
+            bind = await self.request(tr.CHANNEL_BIND, [tr.attr(tr.A_CHANNEL_NUMBER, struct.pack("!HH", 0x4000 + n, 0)),
+                                                        tr.xor_address(tr.A_XOR_PEER_ADDRESS, "198.51.0.1", 1000 + n)]
+                                      + auth, key)
+            self.assertEqual(bind.cls, tr.SUCCESS, self.error_code(bind))
+        extra = await self.request(tr.CHANNEL_BIND, [tr.attr(tr.A_CHANNEL_NUMBER, struct.pack("!HH", 0x4000 + cap, 0)),
+                                                     tr.xor_address(tr.A_XOR_PEER_ADDRESS, "198.51.0.1", 2000)]
+                                   + auth, key)
+        self.assertEqual(self.error_code(extra), 508)
+        self.assertEqual(len(allocation.channels), cap)
 
     async def test_expired_credentials(self):
         transport = tr.attr(tr.A_REQUESTED_TRANSPORT, bytes([17, 0, 0, 0]))
