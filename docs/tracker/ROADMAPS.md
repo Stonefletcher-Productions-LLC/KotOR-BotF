@@ -3,7 +3,7 @@
 
 The Windows installer prerelease is public. Paired co-op passed a scoped Taris hideout playtest on two Windows PCs. The early Endar Spire opening passed through Starboard, and two PCs passed the earned Dantooine courtyard-to-Hawk replay, save/reload and departure. Full campaign and mod validation, cross-household internet play, and final release acceptance remain open.
 
-**Issue snapshot (UTC)** 2026-12-04T00&#58;07&#58;13.366Z
+**Issue snapshot (UTC)** 2026-12-04T00&#58;12&#58;33.146Z
 
 **Evidence reviewed (UTC)** 2026-12-04T00&#58;08&#58;02.332Z
 
