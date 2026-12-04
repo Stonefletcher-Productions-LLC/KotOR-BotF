@@ -27,6 +27,16 @@ Command-line hosts can select `--coop-mode story` or `--coop-mode paired`.
 Guests joining from the menu or using `--join` follow the host's mode by
 default.
 
+The player layout is fixed when hosting starts: Host Co-op seats one guest and
+Host Three-Player seats two. A save does not change the layout, so either
+mode can load a save made in the other. Saves keep each pair's companion
+choice. Host Three-Player keeps the Host Co-op choice unused and saves it
+again. When the host asks to approve joins, which is the default with a
+display, a guest gets no companion until the host accepts them. This includes
+a second guest joining a Host Co-op save loaded as Three-Player. A guest who
+drops keeps their pair for a rejoin. Orders the host had not yet carried out
+are discarded and are not replayed.
+
 ## Four-character progression and balance
 
 Paired mode keeps the campaign's XP awards: adding a fourth character does not
