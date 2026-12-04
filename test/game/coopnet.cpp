@@ -3379,6 +3379,78 @@ TEST_F(CoopPairedSessionTest, guest_partners_share_one_bag_and_cannot_modify_the
     EXPECT_THAT(guest->items(), Contains(guestGear));
 }
 
+TEST_F(CoopPairedSessionTest, saved_companion_equipment_remains_replicable_and_persistent_after_unequip) {
+    traskJoins();
+    auto companion = addCreature("end_mission", glm::vec3(3.0f, 0.0f, 0.0f), Faction::Friendly1);
+    _game->party().addAvailableMember(1, companion);
+    ASSERT_TRUE(_game->party().addMember(1, companion));
+    join(sampleGuest());
+    tick();
+    tick();
+    ASSERT_NE(0u, guestId());
+
+    const std::string resref = "g_i_belt003";
+    auto baseItems = std::shared_ptr<TwoDA>(TwoDA::Builder()
+        .columns({"equipableslots"})
+        .row({std::to_string(1u << InventorySlots::belt)})
+        .build());
+    ON_CALL(_engine.resourceModule().twoDas(), get("baseitems")).WillByDefault(Return(baseItems));
+    auto beltRecord = Gff::Builder()
+                          .field(Gff::Field::newCExoString("Tag", resref))
+                          .field(Gff::Field::newInt("BaseItem", 0))
+                          .field(Gff::Field::newByte("ModelVariation", 2))
+                          .build();
+    ON_CALL(_engine.resourceModule().gffs(), get(resref, ResType::Uti)).WillByDefault(Return(beltRecord));
+    auto belt = _game->newItem();
+    belt->deserialize(*beltRecord, SerializedIdentityContext::templateResource());
+    ASSERT_TRUE(belt->blueprintResRef().empty());
+    ASSERT_TRUE(belt->isEquippable(InventorySlots::belt));
+    TestGameModule::equipForTest(*companion, InventorySlots::belt, belt);
+
+    net::Command command;
+    command.type = net::CommandType::PickSlot;
+    command.seq = 1;
+    command.actor = guestId();
+    _client.send(command);
+    tick();
+    ASSERT_TRUE(_session->isPlayerControlled(companion->id()));
+
+    command.type = net::CommandType::Equip;
+    command.seq = 2;
+    command.actor = companion->id();
+    command.item = std::to_string(InventorySlots::belt);
+    _client.inbox.clear();
+    _client.send(command);
+    tick();
+    auto results = _client.take<net::CommandResult>(net::MessageType::CommandResult);
+    ASSERT_EQ(1u, results.size());
+    ASSERT_TRUE(results.front().accepted);
+    ASSERT_EQ(nullptr, companion->getEquippedItem(InventorySlots::belt));
+    auto inventories = _client.take<net::SharedInventory>(net::MessageType::SharedInventory);
+    ASSERT_EQ(1u, inventories.size());
+    EXPECT_EQ(guestId(), inventories.front().owner);
+    EXPECT_THAT(inventories.front().items, Contains(AllOf(Field(&net::InventoryItem::resref, resref),
+                                                         Field(&net::InventoryItem::id, belt->id()))));
+
+    _client.inbox.clear();
+    for (int i = 0; i < 30; ++i) tick();
+    auto profiles = _client.take<net::GuestCharacter>(net::MessageType::GuestCharacter);
+    ASSERT_FALSE(profiles.empty());
+    EXPECT_THAT(profiles.back().items, Contains(AllOf(Field(&net::GuestItem::resref, resref),
+                                                      Field(&net::GuestItem::slot, net::kGuestInventory),
+                                                      Field(&net::GuestItem::modelVariation, 2))));
+
+    command.seq = 3;
+    command.param = static_cast<int32_t>(belt->id());
+    _client.inbox.clear();
+    _client.send(command);
+    tick();
+    results = _client.take<net::CommandResult>(net::MessageType::CommandResult);
+    ASSERT_EQ(1u, results.size());
+    EXPECT_TRUE(results.front().accepted);
+    EXPECT_EQ(belt, companion->getEquippedItem(InventorySlots::belt));
+}
+
 TEST_F(CoopNetTest, paired_client_preserves_each_authoritative_stack_and_its_host_id) {
     auto [host, client] = net::createLoopbackPair();
     CoopConfig config;
