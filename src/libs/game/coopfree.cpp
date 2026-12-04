@@ -311,6 +311,11 @@ std::string CoopSession::hostCheckGuest(const GuestCharacter &guest) const {
     if (guest.baseHp > 30 * level + 30 || guest.credits > kCoopGuestCreditsCap) {
         return "hit points or credits out of range";
     }
+    // Base Force points take the same bound as base hit points: a Jedi
+    // guest's pool grows by its class's Force die per level, far below this.
+    if (guest.baseFp < 0 || guest.baseFp > 30 * level + 30) {
+        return "Force points out of range";
+    }
     return std::string();
 }
 
