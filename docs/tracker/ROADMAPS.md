@@ -16,7 +16,7 @@ Paired co-op passed a scoped Taris hideout playtest on two Windows PCs. The nati
 
 **Status guide** ? **Verified** means the scenario described passed. **Needs validation** means more coverage is needed. **Untested** means the full milestone still lacks a qualifying run.
 
-**Issue snapshot (UTC)** 2026-12-04T01&#58;37&#58;08.286Z ? **Evidence reviewed (UTC)** 2026-12-04T02&#58;40&#58;50.209Z
+**Issue snapshot (UTC)** 2026-12-04T03&#58;13&#58;45.175Z ? **Evidence reviewed (UTC)** 2026-12-04T02&#58;40&#58;50.209Z
 
 ## Two players, four characters
 
@@ -440,7 +440,7 @@ Issue status comes from GitHub. The playtest milestones above record campaign va
 | [#28](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/28) Preserve campaign party assignments across sessions and player-count changes | Open | 2026-12-03 |
 | [#27](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/27) Assign two actors per player with authoritative switching | Open | 2026-12-03 |
 | [#26](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/26) Support four active actors in the two-player campaign roster | Open | 2026-12-03 |
-| [#18](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/18) Compatibility validation&#58; UniWS, HR Menus and 4GB patch equivalents in the replacement engine | Open | 2026-12-03 |
+| [#18](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/18) Compatibility validation&#58; UniWS, HR Menus and 4GB patch equivalents in the replacement engine | Open | 2026-12-04 |
 | [#17](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/17) Compatibility validation&#58; duplicate texture winners and repaired HQ Blasters assets | Open | 2026-12-03 |
 | [#16](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/16) Compatibility validation&#58; final Override winners for K1CP dialogue and item patches | Open | 2026-12-03 |
 | [#15](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/15) Compatibility validation&#58; turret bypass, swoop upgrades and Balanced Pazaak | Open | 2026-12-03 |
