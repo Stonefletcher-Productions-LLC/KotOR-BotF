@@ -14152,7 +14152,7 @@ void Game::consoleShowImGui(const ConsoleArgs &args) {
 
 void Game::consoleCoopShareLogs(const ConsoleArgs &args) {
     consoleCheckUsage(args, 1, 1, "1|0|ask");
-    auto value = args.get<std::string>(1).value();
+    std::string_view value = args[1].value();
     if (value == "ask") {
         _coopLogConsent.askAtStart = true;
         _coopLogPrompt = _coopLogPromptAllowed;
