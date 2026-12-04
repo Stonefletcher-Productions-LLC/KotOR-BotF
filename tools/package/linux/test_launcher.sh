@@ -194,6 +194,8 @@ HOME="$h" "$root/join.sh" "BOTF-[2001:DB8::12]:27015" >/dev/null 2>&1
 check "join: bracketed IPv6 invite preserved" "BOTF-[2001:DB8::12]:27015" "$(sed -n 4p "$root/args.txt")"
 HOME="$h" "$root/join.sh" "BOTF-[2001:DB8::12]:27015,198.51.100.15:49155" >/dev/null 2>&1
 check "join: both invite routes preserved" "BOTF-[2001:DB8::12]:27015,198.51.100.15:49155" "$(sed -n 4p "$root/args.txt")"
+HOME="$h" "$root/join.sh" "BOTF-[2001:DB8::12]:27015,198.51.100.15:49155,192.168.1.10:27015,[fd12:3456::10]:27015" >/dev/null 2>&1
+check "join: LAN invite routes preserved" "BOTF-[2001:DB8::12]:27015,198.51.100.15:49155,192.168.1.10:27015,[fd12:3456::10]:27015" "$(sed -n 4p "$root/args.txt")"
 HOME="$h" "$root/play.sh" solo >/dev/null 2>&1
 check "solo: no --host or --join" "--coop-record" "$(sed -n 3p "$root/args.txt")"
 
