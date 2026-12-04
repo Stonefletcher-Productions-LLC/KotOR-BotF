@@ -18,6 +18,8 @@ env:
 jobs:
   build:
     runs-on: windows-2022
+    # Leaves room for a cold vcpkg dependency build.
+    timeout-minutes: 90
     steps:
       - name: Validate playtest service address
         if: inputs.join_code_server != ''
