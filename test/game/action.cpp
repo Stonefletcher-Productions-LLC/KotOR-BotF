@@ -1200,6 +1200,9 @@ TEST(Action, a_companion_uses_a_medpac_from_the_shared_party_inventory) {
 
     auto player = game.newCreature();
     auto carth = game.newCreature();
+    // A zero-HP party member counts as knocked out and cannot be the cast target.
+    player->setCurrentHitPoints(10);
+    carth->setCurrentHitPoints(5);
     area->add(player);
     area->add(carth);
     game.party().addMember(kNpcPlayer, player);
