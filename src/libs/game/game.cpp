@@ -950,6 +950,11 @@ void Game::init() {
         // the configuration file is not rewritten.
         _options.game.feedback.tutorialPopups = false;
         _options.game.autoPause = AutoPauseOptions {false, false, false, false, false, false};
+        // Nor do the player's reversed mouse buttons (they would flip the
+        // harness's scripted clicks) or brightness (its gamma pass would
+        // shift the captures) apply there.
+        _options.game.mouse.reverseButtons = false;
+        _neutralGamma = true;
     }
     _options.game.gameCompleted = loadGameCompleted(_options.game.configurationPath, _options.game.gameCompleted);
     initConsole();
@@ -2551,7 +2556,7 @@ void Game::render() {
 // the gamma, unless that leaves it unchanged.
 void Game::renderGamma() {
     const float exponent = _options.graphics.gamma;
-    if (exponent == 1.0f) {
+    if (exponent == 1.0f || _neutralGamma) {
         return;
     }
     auto &graphics = _services.graphics;

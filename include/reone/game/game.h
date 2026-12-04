@@ -2873,6 +2873,11 @@ private:
     uint64_t _dialogLockReleases {0};
     /** See admitConversationRequest. */
     bool _conversationRequestAdmitted {false};
+    /**
+     * A headless or tick-gated (harness) run draws no brightness pass, so its
+     * captures do not follow the player's brightness (Game::init).
+     */
+    bool _neutralGamma {false};
     std::vector<HostileHilite> _hostileHilites;
 
     void showTarget(const std::shared_ptr<Object> &object, bool look, bool camera);
