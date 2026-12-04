@@ -490,16 +490,29 @@ void Object::receiveConversationEvent(ConversationEvent event) {
     _game.setConversationIgnoresStartRange(event.ignoreStartRange);
     _game.setLastConversation(std::move(event.conversation));
     _game.admitConversationRequest();
-    // Co-op fork: the event of a request to talk (no pattern matched) is
-    // answered by this script; a request it leaves unanswered shuts no
-    // clicks off.
-    const bool request = event.patternNumber == -1 && _game.isConversationRequestedOf(_id);
-    if (request) {
-        _game.setConversationAnswerer(_id);
+    // Co-op fork: the event of a request to talk is answered by this script,
+    // whether or not the game still waits on it (a later request replaced
+    // it, or the game was saved and loaded since it was sent); a request it
+    // leaves unanswered shuts no clicks off.
+    const bool request = event.request;
+    {
+        // The answerer is this object while its script runs, however the run ends.
+        struct AnswererScope {
+            Game &game;
+            uint32_t previous;
+            bool active;
+            ~AnswererScope() {
+                if (active) {
+                    game.setConversationAnswerer(previous);
+                }
+            }
+        } answering {_game, _game.conversationAnswerer(), request};
+        if (request) {
+            _game.setConversationAnswerer(_id);
+        }
+        runConversationScript();
     }
-    runConversationScript();
     if (request) {
-        _game.setConversationAnswerer(script::kObjectInvalid);
         _game.releaseUnansweredConversationRequest(*this);
     }
 }

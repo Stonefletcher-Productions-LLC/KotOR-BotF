@@ -315,9 +315,11 @@ void CoopSession::hostUpdateHeldConversation() {
     auto owner = held.owner.lock();
     if (held.hadOwner && (!owner || !owner->isRuntimeLive())) {
         info("Co-op: the held conversation " + held.resRef + " lost its owner; dropped");
-        // Nothing is under way any longer: the player's clicks open again.
-        if (!_game.isConversationActive()) {
-            _game.globalFade().finishDialog(held.admission);
+        // Its admission goes with it. Nothing else under way (a conversation
+        // running, or another admission pending): the player's clicks open
+        // again, as for a start refused below.
+        _game.globalFade().finishDialog(held.admission);
+        if (!_game.isConversationActive() && !_game.globalFade().dialogPending()) {
             _game.setDialogUnderWay(false);
         }
         return;

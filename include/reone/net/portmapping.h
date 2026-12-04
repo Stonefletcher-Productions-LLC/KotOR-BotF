@@ -26,6 +26,9 @@ struct PortMappingRoutes {
     // How often to ask a PCP or NAT-PMP gateway for its epoch between
     // renewals, so a restarted router gets our mapping back quickly.
     std::chrono::milliseconds epochCheck {std::chrono::seconds(30)};
+    // How long one second of a router lease lasts on this machine's clock.
+    // Tests shorten it so that a renewal at half the lease comes round quickly.
+    std::chrono::steady_clock::duration leaseSecond {std::chrono::seconds(1)};
 };
 
 // Owned by the game across host sessions. Router requests run on a worker:

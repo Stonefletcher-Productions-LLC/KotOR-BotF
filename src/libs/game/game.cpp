@@ -916,6 +916,7 @@ void Game::init() {
     _options.game.activeKeybindsIndex = loadActiveKeybinds(_options.game.configurationPath, _options.game.activeKeybindsIndex);
     _options.game.autoPause = AutoPauseOptions::load(_options.game.configurationPath, isTSL());
     _options.game.feedback = FeedbackOptions::load(_options.game.configurationPath);
+    _coopLogConsent = loadCoopLogConsent(coopLogConsentPath());
     // TSL stretches a border fill of the whole-extent style over its
     // control, keeps frames and fill art at their own size, stretches the
     // fills of its bar labels and mirrors its frames' side corners.
@@ -950,6 +951,11 @@ void Game::init() {
         // the configuration file is not rewritten.
         _options.game.feedback.tutorialPopups = false;
         _options.game.autoPause = AutoPauseOptions {false, false, false, false, false, false};
+        // Nor do the player's reversed mouse buttons (they would flip the
+        // harness's scripted clicks) or brightness (its gamma pass would
+        // shift the captures) apply there.
+        _options.game.mouse.reverseButtons = false;
+        _neutralGamma = true;
     }
     _options.game.gameCompleted = loadGameCompleted(_options.game.configurationPath, _options.game.gameCompleted);
     initConsole();
@@ -1499,6 +1505,7 @@ void Game::initConsole() {
     registerConsoleCommand("pazaakstand", "stand in the current Pazaak set", &Game::consolePazaakStand);
     registerConsoleCommand("pazaakforfeit", "forfeit the Pazaak match", &Game::consolePazaakForfeit);
     initCoopConsole();
+    registerConsoleCommand("coopsharelogs", "share this game's log with the co-op host you join: coopsharelogs 1|0|ask", &Game::consoleCoopShareLogs);
 
     if (_options.game.developer) {
         registerConsoleCommand("minigameinfo", "print minigame metadata for current area", &Game::consoleMiniGameInfo);
@@ -1941,6 +1948,7 @@ void Game::update(float frameTime) {
 
 void Game::updateFrame(float frameTime) {
     ++_frameCount;
+    updateCoopLogPrompt();
     pollCoopPreparation(); // file workers finish on the main thread, even in menus/movies
     updatePad(frameTime);
     // Last frame's blend is presentation only: gone before anything else runs.
@@ -2551,7 +2559,7 @@ void Game::render() {
 // the gamma, unless that leaves it unchanged.
 void Game::renderGamma() {
     const float exponent = _options.graphics.gamma;
-    if (exponent == 1.0f) {
+    if (exponent == 1.0f || _neutralGamma) {
         return;
     }
     auto &graphics = _services.graphics;
@@ -7405,8 +7413,9 @@ void Game::updateVisualEffects(float dt) {
     // the frame by the render pipeline (upstream #356's frame effect).
     // Outside a minigame the blur belongs to upstream's Force Speed motion-blur
     // programs (addMotionBlurProgram); only clear it when none is running.
+    // Either is drawn only while the Force Speed option is on (setSpeedBlur).
     if (_miniGame) {
-        bool speedBlur = _miniGame->speedBlurEnabled() && _miniGame->speedBlurRatio() > 0.0f;
+        bool speedBlur = _options.game.forceSpeed && _miniGame->speedBlurEnabled() && _miniGame->speedBlurRatio() > 0.0f;
         ctx.graph->setSpeedBlur(speedBlur);
         if (speedBlur) {
             ctx.graph->setSpeedBlurRatio(_miniGame->speedBlurRatio());
@@ -11823,8 +11832,20 @@ void Game::requestConversation(const Object &speaker, Object &target, const std:
                                bool privateConversation, bool ignoreStartRange,
                                GlobalFade::DialogTicket admission) {
     dropConversationRequest();
+    if (!target.hearsConversationEvents()) {
+        // Co-op fork: its event would never reach it (a waypoint, a trigger,
+        // an item), so nothing would answer: the request is refused, and the
+        // conversation it raised is no longer under way.
+        warn("Game: a request to talk to " + target.tag() + ", which hears no conversation event, is refused");
+        _globalFade.finishDialog(admission);
+        if (!isConversationActive() && !(_coop && _coop->conversationHeld())) {
+            setDialogUnderWay(false);
+        }
+        return;
+    }
     _conversationRequest = std::move(admission);
     _conversationRequestTarget = target.id();
+    _conversationRequestSeconds = 0.0f;
     queueScriptEvent(target, speaker,
                      Event(kConversationEventNumber, {-1, -1, privateConversation ? 1 : 0, ignoreStartRange ? 1 : 0},
                            {}, {resRef}, {}));
@@ -11834,6 +11855,7 @@ void Game::dropConversationRequest() {
     _globalFade.finishDialog(_conversationRequest);
     _conversationRequest.reset();
     _conversationRequestTarget = script::kObjectInvalid;
+    _conversationRequestSeconds = 0.0f;
 }
 
 // Co-op fork: the click that asked for the conversation shut the player's
@@ -11844,17 +11866,26 @@ void Game::dropConversationRequest() {
 // conversation under way. One the script queued for later still begins: a
 // BeginConversation with no conversation under way needs no request.
 void Game::releaseUnansweredConversationRequest(const Object &target) {
-    if (!isConversationRequestedOf(target.id()) || isConversationActive()) {
+    if (!isConversationRequestedOf(target.id())) {
         return;
     }
+    // The request is done either way; it no longer waits, nor holds the
+    // host's clicks (updateDialogLocks). The conversation under way stays
+    // with one that runs, or one co-op holds for loading players.
     dropConversationRequest();
     _conversationRequestAdmitted = false;
-    setDialogUnderWay(false);
+    if (!isConversationActive() && !(_coop && _coop->conversationHeld())) {
+        setDialogUnderWay(false);
+    }
 }
 
 // Co-op fork: how long the conversation under way, or the player's input shut
 // off, may go with no owner before updateDialogLocks lets it go.
 static constexpr float kDialogLockGraceSeconds = 5.0f;
+// Co-op fork: how long, in seconds of play, a request to talk may wait on its
+// answer. Its event is delivered on the next tick the world runs; a request
+// still waiting long after was lost on the way.
+static constexpr float kConversationRequestSeconds = 5.0f;
 
 void Game::updateDialogLocks(float dt) {
     if (!_module || !_module->area()) {
@@ -11878,6 +11909,18 @@ void Game::updateDialogLocks(float dt) {
                 setDialogUnderWay(false);
             }
             ++_dialogLockReleases;
+        } else if (!holdsWorld() && !_movie) {
+            _conversationRequestSeconds += dt;
+            if (_conversationRequestSeconds >= kConversationRequestSeconds) {
+                warn(str(boost::format("Game: the request to talk to %s (id %u) went unanswered for %.1f s; let go") %
+                         target->tag() % _conversationRequestTarget % _conversationRequestSeconds));
+                dropConversationRequest();
+                _conversationRequestAdmitted = false;
+                if (!isConversationActive() && !held) {
+                    setDialogUnderWay(false);
+                }
+                ++_dialogLockReleases;
+            }
         }
     }
     // An admission whose holder went without finishing it (a creature walking
@@ -12569,6 +12612,86 @@ CameraType Game::getConversationCamera(int &cameraId) const {
 
 void Game::updateImGui(float dt) {
     ImGui::ShowDemoWindow(&_showImGui);
+}
+
+// Sharing logs with the host (cooplogshare.h, docs/COOP.md)
+
+std::filesystem::path Game::coopLogConsentPath() const {
+    const auto &config = _options.game.configurationPath;
+    return config.empty() ? std::filesystem::path(kCoopLogConsentFileName) : config.parent_path() / kCoopLogConsentFileName;
+}
+
+void Game::enableCoopLogPrompt() {
+    _coopLogPromptAllowed = true;
+    _coopLogPrompt = _coopLogConsent.askAtStart;
+    _coopLogPromptDontAsk = false;
+}
+
+void Game::answerCoopLogPrompt(bool share) {
+    _coopLogConsent.share = share;
+    _coopLogConsent.askAtStart = !_coopLogPromptDontAsk;
+    _coopLogPrompt = false;
+    if (!saveCoopLogConsent(coopLogConsentPath(), _coopLogConsent)) {
+        warn("Co-op: could not save the log-sharing answer to " + coopLogConsentPath().string());
+    }
+    info(std::string("Co-op: log sharing ") + (share ? "on" : "off") + (_coopLogConsent.askAtStart ? "; asked again at the next start" : "; not asked again"));
+}
+
+void Game::updateCoopLogPrompt() {
+    // Opt-in, asked up front: a modal over the main menu at each start until
+    // the player ticks "Don't show this again". Only a game with a window
+    // asks (the engine's enableCoopLogPrompt), and only out of a movie.
+    if (!_coopLogPrompt || !_coopLogPromptAllowed || _movie) {
+        return;
+    }
+    static constexpr char kTitle[] = "Help fix Bonds of the Force###coop_log_share";
+    if (!ImGui::IsPopupOpen(kTitle)) {
+        ImGui::OpenPopup(kTitle);
+    }
+    const ImGuiIO &io = ImGui::GetIO();
+    ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.5f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+    ImGui::SetNextWindowSize(ImVec2(std::min(io.DisplaySize.x - 32.0f, 760.0f), 0.0f), ImGuiCond_Always);
+    // A fixed width with the height fitted to the text (0): an auto-resizing
+    // window would wrap its text to its own, ever narrower, width.
+    constexpr ImGuiWindowFlags kFlags = ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse |
+                                        ImGuiWindowFlags_NoSavedSettings;
+    if (!ImGui::BeginPopupModal(kTitle, nullptr, kFlags)) {
+        return;
+    }
+    ImGui::TextWrapped("Share your game log with the host when you play co-op?");
+    ImGui::Spacing();
+    ImGui::TextWrapped("Bonds of the Force is still in development. When you join someone's co-op game, your game can send "
+                       "its log to that host, so crashes and bugs can be found and fixed.");
+    ImGui::Spacing();
+    ImGui::Bullet();
+    ImGui::TextWrapped("What is sent: this game's log (engine.log) as it is written, and your previous run's log "
+                       "(engine.prev.log). They hold game events, warnings, errors, crash reports and connection details.");
+    ImGui::Bullet();
+    ImGui::TextWrapped("Your user name and home folder are removed first. Chat, saves and your files are never sent.");
+    ImGui::Bullet();
+    ImGui::TextWrapped("It only goes to the host of a game you join, while you play. When you host, players who agreed "
+                       "send theirs to you, into the coop-logs folder beside the game.");
+    ImGui::Bullet();
+    ImGui::TextWrapped("Change your mind any time: coopsharelogs 1, 0 or ask in the console.");
+    ImGui::Spacing();
+    ImGui::TextDisabled("Right now: %s", _coopLogConsent.share ? "your log is shared" : "your log is not shared");
+    ImGui::Separator();
+    ImGui::Checkbox("Don't show this again", &_coopLogPromptDontAsk);
+    ImGui::Spacing();
+    bool answered = false;
+    if (ImGui::Button("Share my log", ImVec2(220.0f, 0.0f))) {
+        answerCoopLogPrompt(true);
+        answered = true;
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Don't share", ImVec2(220.0f, 0.0f))) {
+        answerCoopLogPrompt(false);
+        answered = true;
+    }
+    if (answered) {
+        ImGui::CloseCurrentPopup();
+    }
+    ImGui::EndPopup();
 }
 
 std::shared_ptr<Object> Game::getConsoleTargetObject() {
@@ -14065,6 +14188,23 @@ void Game::consoleShowImGui(const ConsoleArgs &args) {
     consoleCheckUsage(args, 1, 1, "1|0");
     bool show = args.get<int>(1).value();
     _showImGui = show;
+}
+
+void Game::consoleCoopShareLogs(const ConsoleArgs &args) {
+    consoleCheckUsage(args, 1, 1, "1|0|ask");
+    std::string_view value = args[1].value();
+    if (value == "ask") {
+        _coopLogConsent.askAtStart = true;
+        _coopLogPrompt = _coopLogPromptAllowed;
+        _coopLogPromptDontAsk = false;
+    } else if (value == "1" || value == "0") {
+        _coopLogConsent.share = value == "1";
+    } else {
+        throw std::runtime_error("Usage: coopsharelogs 1|0|ask");
+    }
+    saveCoopLogConsent(coopLogConsentPath(), _coopLogConsent);
+    _console.printLine(std::string("coopsharelogs: your log is ") + (_coopLogConsent.share ? "shared" : "not shared") +
+                       " with the co-op host you join" + (_coopLogConsent.askAtStart ? "; asked at each start" : ""));
 }
 
 void Game::consoleNewGame(const ConsoleArgs &args) {

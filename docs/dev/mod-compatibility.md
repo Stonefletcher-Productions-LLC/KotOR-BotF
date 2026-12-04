@@ -58,10 +58,17 @@ Installation warnings need context:
 - Fourteen texture basenames still have both TGA and TPC files in Override:
   `lts_kataarn`, `lts_swpg`, `n_mandalorian02`, `n_qarrenb01`, `n_quarrenh01`,
   `n_twilekf01`, `n_twilekfa01`, `pfbal01`, `pfbam01`, `pfbas01`, `pmbala01`,
-  `pmbama01`, `pmbasa01`, `p_carthba01`. The engine's current texture provider
-  tries TGA before TPC. Confirm the intended visual winner for these assets;
-  the earlier recorded duplicate-cleanup step does not mean the final stack is
-  duplicate-free. No files were removed during this audit.
+  `pmbama01`, `pmbasa01`, `p_carthba01`. The texture provider takes whichever
+  format is found in the source searched first (Override, then class-1
+  archives, resource images, class-2 archives such as the texture packs and
+  modules, then BIFs) and, within one source, the TPC, as the original game
+  and xoreos do. So for all fourteen the Override TPC is shown, not the TGA,
+  in retail and in this engine alike. Every pair differs: the TGAs are mostly
+  2048x2048 32-bit, the TPCs DXT5 at 256 to 2048. A loose TXI next to the pair
+  (`n_qarrenb01`, `n_quarrenh01`, `pfbas01`) is applied to the TPC; whether
+  retail does the same is not yet confirmed. Confirm the intended visual
+  winner in engine; the earlier recorded duplicate-cleanup step does not mean
+  the final stack is duplicate-free. No files were removed during this audit.
 
 ## Original executable patches versus engine behavior
 

@@ -328,7 +328,7 @@ void PortMapping::keepLease(RouterPortClient &client, uint64_t request, Clock::t
                             const std::function<bool(RouterPortClient::Outcome, Clock::time_point)> &update) {
     using Outcome = RouterPortClient::Outcome;
     for (;;) {
-        const auto renewAt = requestedAt + std::chrono::seconds(client.lease().lifetime) / 2;
+        const auto renewAt = requestedAt + _routes.leaseSecond * client.lease().lifetime / 2;
         Outcome outcome;
         for (;;) {
             const auto check = _routes.epochCheck.count() > 0 ? Clock::now() + _routes.epochCheck : renewAt;
@@ -370,7 +370,7 @@ void PortMapping::keepPinhole(uint16_t port, const Ipv6Address &address, uint64_
     };
     const auto requestedAt = Clock::now();
     if (client.map(kLeaseSeconds) != RouterPortClient::Outcome::Mapped || !usable() ||
-        !setPinhole(request, requestedAt + std::chrono::seconds(lease.lifetime))) {
+        !setPinhole(request, requestedAt + _routes.leaseSecond * lease.lifetime)) {
         return;
     }
     keepLease(client, request, requestedAt, [&](RouterPortClient::Outcome outcome, Clock::time_point at) {
@@ -378,7 +378,7 @@ void PortMapping::keepPinhole(uint16_t port, const Ipv6Address &address, uint64_
             setPinhole(request, {});
             return false;
         }
-        return setPinhole(request, at + std::chrono::seconds(lease.lifetime));
+        return setPinhole(request, at + _routes.leaseSecond * lease.lifetime);
     });
 }
 
@@ -430,7 +430,7 @@ PortMapping::Attempt PortMapping::mapWithRouter(uint16_t port, uint64_t request,
     };
     auto invite = inviteFor(lease);
     const char *method = routerMethodName(lease.method);
-    if (!publish(request, invite, method, requestedAt + std::chrono::seconds(lease.lifetime))) {
+    if (!publish(request, invite, method, requestedAt + _routes.leaseSecond * lease.lifetime)) {
         return Attempt::Done;
     }
     keepLease(client, request, requestedAt, [&](RouterPortClient::Outcome result, Clock::time_point at) {
@@ -444,7 +444,7 @@ PortMapping::Attempt PortMapping::mapWithRouter(uint16_t port, uint64_t request,
         const auto current = inviteFor(lease);
         const bool moved = current != invite;
         invite = current;
-        return publish(request, invite, method, at + std::chrono::seconds(lease.lifetime), moved ? kRestarted : nullptr);
+        return publish(request, invite, method, at + _routes.leaseSecond * lease.lifetime, moved ? kRestarted : nullptr);
     });
     return Attempt::Done;
 }
@@ -514,7 +514,7 @@ PortMapping::Attempt PortMapping::mapWithUpnp(uint16_t port, uint64_t request, s
             finish(request, kUnconfirmed);
             return Attempt::Done;
         }
-        const auto leaseDuration = std::chrono::seconds(remaining);
+        const auto leaseDuration = _routes.leaseSecond * remaining;
         const auto expiration = requestedAt + leaseDuration;
         if (Clock::now() >= expiration) {
             finish(request, "The router mapping expired. Try a Tailscale invite.");

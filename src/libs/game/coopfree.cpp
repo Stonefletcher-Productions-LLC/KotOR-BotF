@@ -261,6 +261,8 @@ GuestCharacter coopSanitizeNewPairedGuest(const GuestCharacter &guest, int32_t p
     // Catch-up on spawn raises a new character to the protagonist's XP; more
     // than that is not something a level 1 character can have earned here.
     result.xp = std::clamp(guest.xp, 0, std::max(0, protagonistXP));
+    // Character generation gives a paired guest no credits either.
+    result.credits = 0;
     return result;
 }
 
@@ -1196,6 +1198,16 @@ void CoopSession::hostUpdateTerminals() {
         if (_game.currentScreen() == Game::Screen::Conversation && _game._conversation) {
             auto state = _game._conversation->inspectionState();
             active = state.owner && state.owner->id() == client.terminalControl;
+        }
+        if (!active && _heldConversation.active) {
+            // The terminal's session waits, held for players still loading
+            // the module (holdConversation): it has not started yet, so its
+            // grace to start counts from its release.
+            auto held = _heldConversation.owner.lock();
+            if (held && held->id() == client.terminalControl) {
+                client.terminalStartTick = _game.tickCount();
+                continue;
+            }
         }
         if (active || _game.tickCount() < client.terminalStartTick + 30) {
             continue;

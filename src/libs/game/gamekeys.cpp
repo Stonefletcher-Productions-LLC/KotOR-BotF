@@ -87,6 +87,12 @@ void Game::loadUserSettings() {
     if (!_options.game.configurationPath.empty()) {
         _userSettings.load(_options.game.configurationPath.parent_path() / UserSettings::kFilename);
     }
+    // An option given on the command line holds for this run over the
+    // settings file and the built-in defaults, until the player changes it on
+    // an options page; the file is not rewritten with it.
+    for (const auto &key : commandLineSettingKeys(_options.game.commandLineOptions)) {
+        _userSettings.pin(key);
+    }
     applyUserSettings(false);
     refreshContentToggles();
     // What the player's settings (or the built-in defaults) put in force at

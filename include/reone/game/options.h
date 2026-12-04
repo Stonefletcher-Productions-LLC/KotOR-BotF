@@ -23,6 +23,7 @@
 #include "menupresentation.h"
 
 #include <cctype>
+#include <set>
 #include <stdexcept>
 #include <string>
 
@@ -123,6 +124,13 @@ struct GameOptions {
     int gameCompleted {0};
     std::array<KeybindOptions, 1> keybinds;
     std::filesystem::path configurationPath; // Empty for embedded/test hosts.
+    /**
+     * The options given on the command line (their long names, e.g. "aa",
+     * "ssgi"), not those from reone.cfg or the defaults. For this run each
+     * wins over the player's settings and their built-in defaults
+     * (commandLineSettingKeys).
+     */
+    std::set<std::string> commandLineOptions;
     // Fixed simulation rate, in ticks per second.
     int tickRate {30};
     // Start with the tick gate closed: the simulation advances only by ticks

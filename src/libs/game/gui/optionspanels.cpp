@@ -27,6 +27,7 @@
 #include "reone/game/coopsession.h"
 #include "reone/game/game.h"
 #include "reone/game/keymap.h"
+#include "reone/game/menupresentation.h"
 #include "reone/game/options.h"
 #include "reone/graphics/preset.h"
 #include "reone/resource/2da.h"
@@ -70,10 +71,12 @@ std::string panelStem(const std::string &base) {
     return base;
 }
 
-// MERGE-NOTE: upstream keeps the autopause, feedback, mouse-look and
-// difficulty options in the configuration (Game::save*Options); these panels
-// read and write those options, not our user settings, for the controls
-// upstream's options menu had.
+} // namespace
+
+// MERGE-NOTE: upstream keeps the autopause, feedback, mouse, gameplay,
+// display and sound options in the configuration (Game::save*Options); these
+// panels read and write those options, not our user settings, for the
+// controls upstream's options menu had.
 std::optional<bool> upstreamToggle(const Game &game, const std::string &stem, const std::string &tag) {
     if (stem == "optautopause") {
         const auto &options = game.autoPauseOptions();
@@ -89,6 +92,43 @@ std::optional<bool> upstreamToggle(const Game &game, const std::string &stem, co
     }
     if (stem == "optgameplay" && tag == "CB_LEVELUP") {
         return game.autoLevelUpNPCs(); // upstream: Auto Level Up NPCs
+    }
+    if (stem == "optgameplay") {
+        if (tag == "CB_AUTOSAVE") return game.autoSave();
+        if (tag == "CB_REVERSE") return game.reverseMinigameYAxis();
+        if (tag == "CB_REVERSE_INGAME") return game.reverseInGameYAxis();
+        if (tag == "CB_DISABLEMOVE") return game.combatMovement();
+    }
+    if (stem == "optmouse" && tag == "CB_REVBUTTONS") {
+        return game.options().game.mouse.reverseButtons;
+    }
+    if (stem == "optgraphics" && tag == "CB_FORCESPEED") {
+        return game.forceSpeed();
+    }
+    if (stem == "optsoundadv" && tag == "CB_FORCESOFTWARE") {
+        return game.options().audio.forceSoftware;
+    }
+    return std::nullopt;
+}
+
+std::optional<bool> upstreamToggleDefault(const std::string &stem, const std::string &tag) {
+    const GameplayOptions gameplay;
+    if (stem == "optgameplay") {
+        if (tag == "CB_INVERTCAM") return MouseOptions().mouseLook;
+        if (tag == "CB_LEVELUP") return gameplay.autoLevelUpNPCs;
+        if (tag == "CB_AUTOSAVE") return gameplay.autoSave;
+        if (tag == "CB_REVERSE") return gameplay.reverseMinigameYAxis;
+        if (tag == "CB_REVERSE_INGAME") return gameplay.reverseInGameYAxis;
+        if (tag == "CB_DISABLEMOVE") return gameplay.combatMovement;
+    }
+    if (stem == "optmouse" && tag == "CB_REVBUTTONS") {
+        return MouseOptions().reverseButtons;
+    }
+    if (stem == "optgraphics" && tag == "CB_FORCESPEED") {
+        return GameOptions().forceSpeed;
+    }
+    if (stem == "optsoundadv" && tag == "CB_FORCESOFTWARE") {
+        return audio::AudioOptions().forceSoftware;
     }
     return std::nullopt;
 }
@@ -125,8 +165,43 @@ bool writeUpstreamToggle(Game &game, const std::string &stem, const std::string 
         game.saveGameplayOptions();
         return true;
     }
+    if (stem == "optgameplay" && (tag == "CB_AUTOSAVE" || tag == "CB_REVERSE" || tag == "CB_REVERSE_INGAME" || tag == "CB_DISABLEMOVE")) {
+        if (tag == "CB_AUTOSAVE") {
+            game.setAutoSave(on);
+        } else if (tag == "CB_REVERSE") {
+            game.setReverseMinigameYAxis(on);
+        } else if (tag == "CB_REVERSE_INGAME") {
+            game.setReverseInGameYAxis(on);
+        } else {
+            game.setCombatMovement(on);
+        }
+        game.saveGameplayOptions();
+        return true;
+    }
+    if (stem == "optmouse" && tag == "CB_REVBUTTONS") {
+        game.setReverseMouseButtons(on);
+        game.saveMouseOptions();
+        return true;
+    }
+    if (stem == "optgraphics" && tag == "CB_FORCESPEED") {
+        game.setForceSpeed(on);
+        // Only the display keys: saveGraphicsOptions would write the running
+        // graphics, which our settings and the command line set, as well.
+        saveDisplayOptions(game.options().game.configurationPath, game.brightness(),
+                           game.isTSL() ? std::optional<bool>(game.forceSpeed()) : std::nullopt);
+        return true;
+    }
+    if (stem == "optsoundadv" && tag == "CB_FORCESOFTWARE") {
+        // The sound runs at the EAX level asked for again: none while forced.
+        game.options().audio.forceSoftware = on;
+        game.setEAXLevel(game.options().audio.eaxLevel);
+        game.saveSoundOptions();
+        return true;
+    }
     return false;
 }
+
+namespace {
 
 // Upstream's feedback rows: the option, its name and its description.
 struct FeedbackRow {
@@ -324,6 +399,12 @@ const AddedToggle kAdvancedToggles[] {
     {"CB_SHARPEN", "Sharpening"},
 };
 const char *const kAntiAliasingNames[] {"Off", "FXAA", "SMAA", "TAA"};
+// The graphics page's brightness slider: upstream's brightness, kept in the configuration.
+const char *const kBrightnessSlider = "SLI_GAMMA";
+const char *const kBrightnessKey = "display.brightness";
+// The names of EAX levels 0 (none) to 3 on the advanced sound page (upstream's strrefs).
+const int kEAXNamesK1[] {48573, 48574, 48575, 48576};
+const int kEAXNamesTSL[] {48746, 48747, 48748, 48749};
 const char *const kAnisotropyNames[] {"Off", "2x", "4x", "8x", "16x"};
 
 bool isAdvancedGraphics(const std::string &stem) {
@@ -608,6 +689,7 @@ int OptionsPanel::currentVolume(const std::string &key) const {
     if (key == "audio.music") return audio.musicVolume;
     if (key == "audio.voice") return audio.voiceVolume;
     if (key == "audio.sound") return audio.soundVolume;
+    if (key == kBrightnessKey) return _game.brightness();
     return audio.movieVolume;
 }
 
@@ -798,6 +880,7 @@ void OptionsPanel::onGUILoaded() {
         toggle->setOnClick([this, raw]() {
             raw->toggle();
             if (writeUpstreamToggle(_game, panelStem(_base), raw->tag(), raw->isOn())) {
+                refresh(); // a box can change what its panel's other rows show (Force Software and EAX)
                 return;
             }
             _game.userSettings().setBool(settingKey(*raw), raw->isOn());
@@ -848,6 +931,36 @@ void OptionsPanel::onGUILoaded() {
             _game.applyUserSettings(false);
         });
     }
+    // Brightness (upstream): the frame's gamma follows at once, and the
+    // configuration keeps it.
+    if (auto slider = std::dynamic_pointer_cast<Slider>(_gui->findControl(kBrightnessSlider))) {
+        _sliders.push_back({slider, kBrightnessKey});
+        Slider *raw = slider.get();
+        slider->setOnValueChanged([this, raw](int) {
+            _game.setBrightness(std::clamp(static_cast<int>(raw->fraction() * kMaxBrightness + 0.5f), 0, kMaxBrightness));
+            saveDisplayOptions(_game.options().game.configurationPath, _game.brightness(),
+                               isTSL() ? std::optional<bool>(_game.forceSpeed()) : std::nullopt);
+        });
+    }
+    // EAX (upstream): the arrows step the level, from none to the highest the
+    // device renders, and the sound runs at it at once.
+    if (panelStem(_base) == "optsoundadv") {
+        auto step = [this](int delta) {
+            const int level = _game.options().audio.eaxLevel + delta;
+            if (_game.options().audio.forceSoftware || level < 0 || level > _game.bestEAXLevel()) {
+                return;
+            }
+            _game.setEAXLevel(level);
+            _game.saveSoundOptions();
+            refresh();
+        };
+        if (auto left = findControl<Button>("BTN_EAXLEFT")) {
+            left->setOnClick([step]() { step(-1); });
+        }
+        if (auto right = findControl<Button>("BTN_EAXRIGHT")) {
+            right->setOnClick([step]() { step(1); });
+        }
+    }
 
     // Difficulty: the arrows step through difficultyopt.2da's named rows.
     if (panelStem(_base) == "optgameplay") {
@@ -883,11 +996,27 @@ void OptionsPanel::onGUILoaded() {
         if (auto button = findControl<Button>(tag)) {
             button->setOnClick([this]() {
                 auto &settings = _game.userSettings();
+                const std::string stem = panelStem(_base);
                 for (auto &toggle : _toggles) {
-                    settings.erase(settingKey(*toggle));
+                    if (auto upstream = upstreamToggleDefault(stem, toggle->tag())) {
+                        writeUpstreamToggle(_game, stem, toggle->tag(), *upstream);
+                    } else {
+                        settings.erase(settingKey(*toggle));
+                    }
                 }
                 for (auto &slider : _sliders) {
-                    settings.erase(slider.key);
+                    if (slider.key == kBrightnessKey) {
+                        _game.setBrightness(kDefaultBrightness);
+                        saveDisplayOptions(_game.options().game.configurationPath, _game.brightness(),
+                                           isTSL() ? std::optional<bool>(_game.forceSpeed()) : std::nullopt);
+                    } else {
+                        settings.erase(slider.key);
+                    }
+                }
+                if (stem == "optsoundadv") {
+                    // The default EAX level is the highest the device renders (upstream).
+                    _game.setEAXLevel(_game.bestEAXLevel());
+                    _game.saveSoundOptions();
                 }
                 if (panelStem(_base) == "optgameplay") {
                     settings.erase("gameplay.difficulty");
@@ -976,6 +1105,24 @@ void OptionsPanel::refresh() {
     }
     if (panelStem(_base) == "optkeymapping") {
         refreshKeyList();
+    }
+    if (panelStem(_base) == "optsoundadv") {
+        // The level's name, its arrows only where there is a level to step
+        // to, and none of it while software sound is forced (upstream).
+        const auto &sound = _game.options().audio;
+        const int level = std::clamp(sound.eaxLevel, 0, audio::AudioOptions::kMaxEAXLevel);
+        if (auto label = findControl<Button>("BTN_EAX")) {
+            label->setTextMessage(_services.resource.strings.getText(isTSL() ? kEAXNamesTSL[level] : kEAXNamesK1[level]));
+            label->setDisabled(sound.forceSoftware);
+        }
+        if (auto left = findControl<Button>("BTN_EAXLEFT")) {
+            left->setVisible(level > 0);
+            left->setDisabled(sound.forceSoftware);
+        }
+        if (auto right = findControl<Button>("BTN_EAXRIGHT")) {
+            right->setVisible(level < _game.bestEAXLevel());
+            right->setDisabled(sound.forceSoftware);
+        }
     }
     if (isAdvancedGraphics(panelStem(_base))) {
         const auto &gfx = _game.options().graphics;

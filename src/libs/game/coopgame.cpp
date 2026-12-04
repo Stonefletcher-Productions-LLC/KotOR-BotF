@@ -36,6 +36,7 @@
 #include "reone/net/fingerprint.h"
 #include "reone/net/joincode.h"
 #include "reone/net/portmapping.h"
+#include "reone/system/logger.h"
 #include "reone/scene/graph.h"
 #include "reone/scene/graphs.h"
 #include "reone/system/logutil.h"
@@ -65,6 +66,7 @@ void Game::setCoopSession(std::shared_ptr<CoopSession> session) {
     }
     _coopHostPort = 0;
     _coopInternetIpv6.clear();
+    _coopInternetLan.clear();
     _coop = std::move(session);
     if (_coop && _coop->isHost()) {
         // Hosting can start after a save/module has already loaded.
@@ -414,6 +416,7 @@ void Game::endCoopSession() {
     }
     _coopHostPort = 0;
     _coopInternetIpv6.clear();
+    _coopInternetLan.clear();
     _coop->removePairedGuests();
     _coop.reset();
     info("Co-op: session closed");
@@ -430,7 +433,9 @@ void Game::requestInternetInvite() {
     if (!_coopPortMapping) {
         _coopPortMapping = std::make_shared<net::PortMapping>();
     }
-    _coopInternetIpv6 = net::localPeerInvites(_coopHostPort).globalIpv6;
+    auto local = net::localPeerInvites(_coopHostPort);
+    _coopInternetIpv6 = std::move(local.globalIpv6);
+    _coopInternetLan = std::move(local.lan);
     // "BOTF-[address]:port": the firewall pinhole is for that address.
     std::string ipv6Address;
     const auto open = _coopInternetIpv6.find('[');
@@ -445,7 +450,7 @@ std::string Game::internetInvite() const {
     if (!_coopHostPort || !_coopPortMapping || _coopPortMapping->discovering()) {
         return {};
     }
-    return net::combinePeerInvites(_coopInternetIpv6, _coopPortMapping->invite());
+    return net::combinePeerInvites(_coopInternetIpv6, _coopPortMapping->invite(), _coopInternetLan);
 }
 
 std::string Game::internetInviteStatus() const {
@@ -467,6 +472,22 @@ void Game::tickCoopClient(float dt) {
     processPendingScreens();
     if (!_nextModule.empty()) {
         loadNextModule();
+    }
+    // Backstop of updateDialogLocks, which only the host runs: a guest's
+    // conversation under way is one of its own (an info-only terminal), so
+    // it has an owner while one runs or holds its admission. None for the
+    // grace is a path that skipped its finish: say so and let the clicks go.
+    {
+        static constexpr float kClientDialogLockGraceSeconds = 5.0f;
+        const bool dialogOwned = isConversationActive() || _globalFade.dialogPending();
+        _ownerlessDialogSeconds = _dialogUnderWay && !dialogOwned ? _ownerlessDialogSeconds + dt : 0.0f;
+        if (_ownerlessDialogSeconds >= kClientDialogLockGraceSeconds) {
+            warn("Game: DIALOG LOCK: a conversation was under way on this guest with no owner for " +
+                 std::to_string(_ownerlessDialogSeconds) + " s; released");
+            _ownerlessDialogSeconds = 0.0f;
+            setDialogUnderWay(false);
+            ++_dialogLockReleases;
+        }
     }
     _coop->clientTick(dt);
     if (_miniGame && _miniGameReplica && !_movie) {
@@ -1362,6 +1383,17 @@ std::shared_ptr<CoopSession> startCoopSession(Game &game, const CoopLaunch &laun
     info("Co-op: build " + config.build + "; K1 " + net::describeFingerprint(config.k1) +
          (config.k2.present ? "; K2 " + net::describeFingerprint(config.k2) : std::string()));
 
+    // Sharing logs with the host (cooplogshare.h): a host keeps what its guests
+    // send beside the executable, as it keeps its saves; a guest streams the log
+    // this game writes, while its player's answer to the prompt is yes.
+    if (launch.role == CoopRole::Host) {
+        std::error_code ec;
+        auto root = !launch.executablePath.empty() ? launch.executablePath.parent_path() : std::filesystem::current_path(ec);
+        config.logInbox = coopLogSessionFolder(root);
+    } else if (const auto &log = Logger::instance.filename()) {
+        std::error_code ec;
+        config.logFile = std::filesystem::absolute(*log, ec);
+    }
     if (launch.role == CoopRole::Client && !game.options().game.configurationPath.empty()) {
         config.rejoinStore = game.options().game.configurationPath.parent_path() / "coop_rejoin.json";
         const auto inviteAddresses = net::peerInviteAddresses(launch.address);

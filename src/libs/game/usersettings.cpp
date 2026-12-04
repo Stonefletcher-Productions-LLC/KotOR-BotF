@@ -17,10 +17,13 @@
 
 #include "reone/game/usersettings.h"
 
+#include "reone/game/options.h"
+#include "reone/graphics/preset.h"
 #include "reone/system/logutil.h"
 
 #include <fstream>
 #include <sstream>
+#include <vector>
 
 namespace reone {
 
@@ -75,6 +78,9 @@ const std::map<std::string, std::string> &UserSettings::builtinDefaults() {
 }
 
 std::optional<std::string> UserSettings::get(const std::string &key) const {
+    if (_pinned.count(key)) {
+        return std::nullopt; // the command line's value, the caller's fallback, wins
+    }
     auto it = _values.find(key);
     if (it == _values.end()) {
         const auto &defaults = builtinDefaults();
@@ -120,6 +126,7 @@ float UserSettings::getFloat(const std::string &key, float defValue) const {
 }
 
 void UserSettings::set(const std::string &key, std::string value) {
+    _pinned.erase(key);
     _values[key] = std::move(value);
 }
 
@@ -130,7 +137,45 @@ void UserSettings::setFloat(const std::string &key, float value) {
 }
 
 void UserSettings::erase(const std::string &key) {
+    _pinned.erase(key);
     _values.erase(key);
+}
+
+std::set<std::string> commandLineSettingKeys(const std::set<std::string> &commandLineOptions) {
+    static const std::map<std::string, std::vector<std::string>> kKeysByOption {
+        {"musicvol", {"audio.music"}},
+        {"voicevol", {"audio.voice"}},
+        {"soundvol", {"audio.sound"}},
+        {"movievol", {"audio.movie"}},
+        {"grass", {"optgraphics.CB_GRASS"}},
+        {"shadows", {"optgraphics.CB_SHADOWS"}},
+        {"vsync", {"optgraphicsadv.CB_VSYNC"}},
+        {"smart-companions", {kSmartCompanionsSetting}},
+        {"bloom", {kGraphicsBloomSetting}},
+        {"gtao", {kGraphicsAOSetting}},
+        {"softshadows", {kGraphicsSoftShadowsSetting}},
+        {"sharpen", {kGraphicsSharpenSetting}},
+        {"shadowres", {kGraphicsHiResShadowsSetting}},
+        {"anisofilter", {kGraphicsAnisotropySetting}},
+        {"aa", {kGraphicsAntiAliasingSetting}},
+        {"fxaa", {kGraphicsAntiAliasingSetting}},
+        {"smaa", {kGraphicsAntiAliasingSetting}},
+        {"taa", {kGraphicsAntiAliasingSetting}},
+        {"enhanced", {kGraphicsBloomSetting, kGraphicsAntiAliasingSetting, kGraphicsSoftShadowsSetting,
+                      kGraphicsAOSetting, kGraphicsSharpenSetting}},
+    };
+    std::set<std::string> keys;
+    for (const auto &option : commandLineOptions) {
+        if (auto it = kKeysByOption.find(option); it != kKeysByOption.end()) {
+            keys.insert(it->second.begin(), it->second.end());
+        }
+        for (const auto &toggle : graphics::graphicsFeatureToggles()) {
+            if (option == toggle.name || option == "enhanced") {
+                keys.insert(graphicsFeatureSetting(toggle.settingTag));
+            }
+        }
+    }
+    return keys;
 }
 
 void UserSettings::read(std::istream &input) {

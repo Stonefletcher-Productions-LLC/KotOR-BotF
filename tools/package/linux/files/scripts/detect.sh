@@ -182,28 +182,53 @@ find_install() {
 }
 
 # reone.cfg is key=value lines. cfg_get FILE KEY; cfg_set FILE KEY VALUE.
+# The engine adds [Section] blocks (menus, keybinds, options) and reads a key
+# under a header as part of that section, so these helpers only use the top
+# level: the lines before the first header, as the Windows Write-Config does.
 cfg_get() {
     [ -f "$1" ] || return 0
-    sed -nE "s/^[[:space:]]*$2[[:space:]]*=[[:space:]]*(.*[^[:space:]])?[[:space:]]*$/\1/p" "$1" | head -n 1
+    sed -nE "/^[[:space:]]*\[/q; s/^[[:space:]]*$2[[:space:]]*=[[:space:]]*(.*[^[:space:]])?[[:space:]]*$/\1/p" "$1" | head -n 1
+}
+
+# cfg_edit FILE KEY [VALUE]: replace the top-level KEY line in place, or add it
+# above the first section (before the blank lines leading into it). Without a
+# VALUE, drop the top-level KEY. Lines inside sections are kept as they are.
+cfg_edit() {
+    local file=$1 tmp
+    tmp=$(mktemp)
+    [ -f "$file" ] || : >"$file"
+    CFG_KEY=$2 CFG_VALUE=${3-} CFG_SET=$(($# > 2)) awk '
+        function flush_blanks() { while (blanks > 0) { print ""; blanks-- } }
+        function add() {
+            if (ENVIRON["CFG_SET"] == 1 && !done) print ENVIRON["CFG_KEY"] "=" ENVIRON["CFG_VALUE"]
+            done = 1
+        }
+        BEGIN { top = 1 }
+        top && /^[[:space:]]*\[/ { add(); top = 0 }
+        top == 1 && /^[[:space:]]*$/ { blanks++; next }
+        { flush_blanks() }
+        top == 1 {
+            name = $0
+            sub(/^[[:space:]]*/, "", name)
+            if (index(name, "=")) {
+                name = substr(name, 1, index(name, "=") - 1)
+                sub(/[[:space:]]*$/, "", name)
+                if (name == ENVIRON["CFG_KEY"]) { add(); next }
+            }
+        }
+        { print }
+        END { if (top) add(); flush_blanks() }
+    ' "$file" >"$tmp" && mv "$tmp" "$file"
 }
 
 cfg_set() {
-    local file=$1 key=$2 value=$3 tmp
-    tmp=$(mktemp)
-    if [ -f "$file" ]; then
-        grep -vE "^[[:space:]]*$key[[:space:]]*=" "$file" >"$tmp" || true
-    fi
-    printf '%s=%s\n' "$key" "$value" >>"$tmp"
-    mv "$tmp" "$file"
+    cfg_edit "$1" "$2" "$3"
 }
 
 # cfg_remove FILE KEY: drop a key (used when KotOR II is not installed).
 cfg_remove() {
-    local file=$1 key=$2 tmp
-    [ -f "$file" ] || return 0
-    tmp=$(mktemp)
-    grep -vE "^[[:space:]]*$key[[:space:]]*=" "$file" >"$tmp" || true
-    mv "$tmp" "$file"
+    [ -f "$1" ] || return 0
+    cfg_edit "$1" "$2"
 }
 
 # The co-op service address the packager baked into this build.

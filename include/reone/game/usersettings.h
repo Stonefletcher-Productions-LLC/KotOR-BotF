@@ -21,6 +21,7 @@
 #include <iosfwd>
 #include <map>
 #include <optional>
+#include <set>
 #include <string>
 
 namespace reone {
@@ -54,6 +55,14 @@ public:
     void setInt(const std::string &key, int value) { set(key, std::to_string(value)); }
     void setFloat(const std::string &key, float value);
     void erase(const std::string &key);
+    /**
+     * The command line set \p key's option for this run: until the key is set
+     * or erased (the player changes it on an options page), get answers
+     * nothing for it, so the caller's fallback, the launch value, wins over
+     * the file and the built-in default. The file keeps its value.
+     */
+    void pin(const std::string &key) { _pinned.insert(key); }
+    bool isPinned(const std::string &key) const { return _pinned.count(key) > 0; }
 
     const std::map<std::string, std::string> &values() const { return _values; }
 
@@ -69,8 +78,16 @@ public:
 
 private:
     std::map<std::string, std::string> _values;
+    std::set<std::string> _pinned;
     std::filesystem::path _path;
 };
+
+/**
+ * The settings keys whose options \p commandLineOptions (long option names
+ * given on the command line) set: each anti-aliasing flag sets the one
+ * anti-aliasing key, and --enhanced every key of the preset's features.
+ */
+std::set<std::string> commandLineSettingKeys(const std::set<std::string> &commandLineOptions);
 
 } // namespace game
 

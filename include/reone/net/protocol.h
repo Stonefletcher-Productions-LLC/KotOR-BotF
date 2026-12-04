@@ -22,7 +22,7 @@ namespace net {
  * floats, so nothing malformed reaches the game.
  */
 
-constexpr uint16_t kProtocolVersion = 23; // 23: campaign credits are part of world snapshots (kWorldCredits, bit 11); 22: paired co-op mode and companion offers and replies (171/172); 21: Bonds commands and steering carry the module generation, ready votes identify their check, and replicated identities describe saved creatures; 20: the map's return trip: a player asks for it (Command ReturnTrip 35, reject TravelRefused 43) and the world state carries the return button as the host's scripts set it (kWorldReturn, world field bit 10), which a 19 peer would refuse as an unknown command or world field; 19: MiniGameControl ends in brake (the TSL swoop jump), which an 18 peer would refuse as trailing bytes; 18: MapState's cells are upstream's AreaMapState grid (#448: (MapResX + 1) x (rows + 1) as stored, its own cell order), which a 17 peer would draw at the wrong place; 17: the world state carries the host area's battle music on/off (kWorldBattleMusic, world field bit 7), its music and ambient tracks (kWorldAreaMusic, bit 8) and the traps and mines the host's party sees (kWorldTraps, bit 9), which a 16 peer would refuse as unknown world fields; 16: the move onto upstream (modawan/master): ModuleInfo may end in the content-toggle pair (kContentTogglesMarker 0x43, the bits), and a door's transition on the wire may be kDoorOpening2 (3, upstream's second door side), so a 15 peer would refuse both as malformed; 15: creatures carry their combat queue (kFieldQueue, entity field bit 14) so a guest sees its own queued actions; 14: creatures carry the host's level-up state (kFieldProgress, entity field bit 13), so a client's HUD level-up icons match the host's, and the shared area map (MapState, id 170: the explored grid and the enabled map notes); 13: (two branch builds, never released: level-up-state-only or map-only); 12: a stand-in's template field may end in :<template> (a companion copy, or coop_shepard for the generic character), which the client builds it from; 4: VfxBegin carries a beam source; 5: guest minigames (MiniGameControl/State, MiniGameQuit); 6: text chat and pings (ChatSend/ChatMessage/PingSend/PingMarker, ids 100+), optional Hello password and Reject BadPassword (dedicated hosts); 7: the conversation carries the script's placeable camera (SetDialogPlaceableCamera); 8: (two branch builds, never released: faction-only or stealth-only); 9: creatures carry their faction (kFieldFaction, entity field bit 11) and the host sends its reputation table (ReputationTable, id 120), plus Stealth Mode (Command Stealth 33, entity flag Stealthed bit 6, rejects StealthUnavailable 40/StealthInCombat 41); 10: (three branch builds, never released: control-only, scenes-only or presence-only); 11: direct steering for a guest's movement keys (Steer, id 130), entity flag AutoCombat bit 7, creatures carry a look (kFieldLook, entity field bit 12: a player's name and chat colour, and the head, body and extra equipment of a stand-in), reject ItemEquippedByPlayer 42
+constexpr uint16_t kProtocolVersion = 24; // 24: a guest that agreed to share its log streams it to the host (LogChunk, id 180), which a 23 host would refuse as a message type a client may not send; 23: campaign credits are part of world snapshots (kWorldCredits, bit 11); 22: paired co-op mode and companion offers and replies (171/172); 21: Bonds commands and steering carry the module generation, ready votes identify their check, and replicated identities describe saved creatures; 20: the map's return trip: a player asks for it (Command ReturnTrip 35, reject TravelRefused 43) and the world state carries the return button as the host's scripts set it (kWorldReturn, world field bit 10), which a 19 peer would refuse as an unknown command or world field; 19: MiniGameControl ends in brake (the TSL swoop jump), which an 18 peer would refuse as trailing bytes; 18: MapState's cells are upstream's AreaMapState grid (#448: (MapResX + 1) x (rows + 1) as stored, its own cell order), which a 17 peer would draw at the wrong place; 17: the world state carries the host area's battle music on/off (kWorldBattleMusic, world field bit 7), its music and ambient tracks (kWorldAreaMusic, bit 8) and the traps and mines the host's party sees (kWorldTraps, bit 9), which a 16 peer would refuse as unknown world fields; 16: the move onto upstream (modawan/master): ModuleInfo may end in the content-toggle pair (kContentTogglesMarker 0x43, the bits), and a door's transition on the wire may be kDoorOpening2 (3, upstream's second door side), so a 15 peer would refuse both as malformed; 15: creatures carry their combat queue (kFieldQueue, entity field bit 14) so a guest sees its own queued actions; 14: creatures carry the host's level-up state (kFieldProgress, entity field bit 13), so a client's HUD level-up icons match the host's, and the shared area map (MapState, id 170: the explored grid and the enabled map notes); 13: (two branch builds, never released: level-up-state-only or map-only); 12: a stand-in's template field may end in :<template> (a companion copy, or coop_shepard for the generic character), which the client builds it from; 4: VfxBegin carries a beam source; 5: guest minigames (MiniGameControl/State, MiniGameQuit); 6: text chat and pings (ChatSend/ChatMessage/PingSend/PingMarker, ids 100+), optional Hello password and Reject BadPassword (dedicated hosts); 7: the conversation carries the script's placeable camera (SetDialogPlaceableCamera); 8: (two branch builds, never released: faction-only or stealth-only); 9: creatures carry their faction (kFieldFaction, entity field bit 11) and the host sends its reputation table (ReputationTable, id 120), plus Stealth Mode (Command Stealth 33, entity flag Stealthed bit 6, rejects StealthUnavailable 40/StealthInCombat 41); 10: (three branch builds, never released: control-only, scenes-only or presence-only); 11: direct steering for a guest's movement keys (Steer, id 130), entity flag AutoCombat bit 7, creatures carry a look (kFieldLook, entity field bit 12: a player's name and chat colour, and the head, body and extra equipment of a stand-in), reject ItemEquippedByPlayer 42
 
 /** A client message is small: a hello, a slot request or one command. */
 constexpr size_t kMaxClientMessageBytes = 2048;
@@ -39,6 +39,10 @@ constexpr size_t kMaxReadyPlayers = 16;
 constexpr size_t kMaxInventoryItems = 1024;
 constexpr size_t kMaxSheetEntries = 1024; // feats or powers on a character sheet
 constexpr size_t kMaxSheetEquipment = 24;
+/** Log sharing: one chunk of a guest's log may be larger than a client's other messages. */
+constexpr size_t kMaxLogChunkBytes = 8192;
+/** The text one LogChunk carries at most (the message less its header). */
+constexpr size_t kMaxLogChunkText = kMaxLogChunkBytes - 64;
 /** Free Mode: a guest's character travels whole, so it may be larger than a client's other messages. */
 constexpr size_t kMaxGuestCharacterBytes = 16384;
 constexpr size_t kMaxGuestItems = 400;
@@ -88,12 +92,17 @@ enum class MessageType : uint8_t {
     // Shared map (playtest 2026-10-24): numbered from 170 so in-flight branches do not collide.
     MapState = 170, // host -> client: the current area's explored grid and enabled map notes, when they change
     PartnerChoice = 171, // host -> client: offer two paired-mode companions, or close the offer
-    PartnerPick = 172    // client -> host: select a companion from the offer
+    PartnerPick = 172,   // client -> host: select a companion from the offer
+    // Log sharing (docs/COOP.md, "Sharing logs with the host"): numbered from 180 so in-flight branches do not collide.
+    LogChunk = 180 // client -> host: the next lines of a guest's log, only when its player agreed to share it
 };
 
 /** The largest message a client may send, by its leading type byte. */
 inline size_t clientMessageLimit(uint8_t type) {
-    return type == static_cast<uint8_t>(MessageType::GuestCharacter) ? kMaxGuestCharacterBytes : kMaxClientMessageBytes;
+    if (type == static_cast<uint8_t>(MessageType::GuestCharacter)) {
+        return kMaxGuestCharacterBytes;
+    }
+    return type == static_cast<uint8_t>(MessageType::LogChunk) ? kMaxLogChunkBytes : kMaxClientMessageBytes;
 }
 
 
@@ -1091,6 +1100,23 @@ struct ChatMessage {
     std::string text;
 };
 
+/** Which of a guest's logs a LogChunk continues. */
+enum class LogFile : uint8_t {
+    Current = 0, // this run's engine.log, as it grows
+    Previous = 1 // the run before's (engine.prev.log): a crash's log survives the restart
+};
+
+/**
+ * Client -> host: the next whole lines of one of a guest's logs. Each file's
+ * chunks are numbered from 0 per connection, so the host refuses a gap or a
+ * replay; the text is the log's bytes after redaction (cooplogshare.h).
+ */
+struct LogChunk {
+    LogFile file {LogFile::Current};
+    uint32_t seq {0};
+    std::string text;
+};
+
 /** Client -> host: target 0 marks the point, otherwise the object (the host uses the object's own position). */
 struct PingSend {
     Vec3 position;
@@ -1176,6 +1202,7 @@ std::vector<uint8_t> encode(const MiniGameState &message);
 std::vector<uint8_t> encode(const ChatSend &message);
 std::vector<uint8_t> encode(const ChatMessage &message);
 std::vector<uint8_t> encode(const PingSend &message);
+std::vector<uint8_t> encode(const LogChunk &message);
 std::vector<uint8_t> encode(const PingMarker &message);
 std::vector<uint8_t> encode(const ReputationTable &message);
 std::vector<uint8_t> encode(const MapState &message);
@@ -1218,6 +1245,7 @@ bool decode(const std::vector<uint8_t> &bytes, MiniGameState &out);
 bool decode(const std::vector<uint8_t> &bytes, ChatSend &out);
 bool decode(const std::vector<uint8_t> &bytes, ChatMessage &out);
 bool decode(const std::vector<uint8_t> &bytes, PingSend &out);
+bool decode(const std::vector<uint8_t> &bytes, LogChunk &out);
 bool decode(const std::vector<uint8_t> &bytes, PingMarker &out);
 bool decode(const std::vector<uint8_t> &bytes, ReputationTable &out);
 bool decode(const std::vector<uint8_t> &bytes, MapState &out);

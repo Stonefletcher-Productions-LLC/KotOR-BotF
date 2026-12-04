@@ -19,9 +19,12 @@ using reone::net::PortMappingRoutes;
 using reone::net::RouterGateway;
 
 // UPnP only: the PCP/NAT-PMP fallback finds no gateway, so no real router is asked.
+// A lease second lasts 100 ms here, so the fake router's 20 second lease is renewed
+// after 1 s of real time instead of 10 s. The lease arithmetic is the same.
 PortMappingRoutes upnpOnly() {
     PortMappingRoutes routes;
     routes.gateway = []() { return std::optional<RouterGateway>(); };
+    routes.leaseSecond = 100ms;
     return routes;
 }
 

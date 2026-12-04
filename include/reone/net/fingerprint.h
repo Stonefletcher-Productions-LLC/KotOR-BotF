@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include <chrono>
 #include <filesystem>
 #include <functional>
 #include <string>
@@ -55,6 +56,18 @@ Fingerprint fingerprintInstall(const std::filesystem::path &gamePath,
                                const FingerprintProgress &progress = {},
                                const std::filesystem::path &cachePath = {},
                                const FingerprintFileVerified &fileVerified = {});
+
+/**
+ * fingerprintInstall with the scan's start time given by the caller instead of
+ * read from the system clock. That time decides only whether a file changed
+ * recently enough to skip reuse. Tests pass a later time to let a real change
+ * age out without waiting; the game always calls fingerprintInstall.
+ */
+Fingerprint fingerprintInstallAt(std::chrono::system_clock::time_point scanStart,
+                                 const std::filesystem::path &gamePath,
+                                 const FingerprintProgress &progress = {},
+                                 const std::filesystem::path &cachePath = {},
+                                 const FingerprintFileVerified &fileVerified = {});
 
 /** Hash one file's bytes; 0 when unreadable or cancelled. Polls between 64 KiB reads. */
 uint64_t hashFile(const std::filesystem::path &path, const FingerprintProgress &progress = {});

@@ -618,6 +618,7 @@ bool isClientMessage(MessageType type) {
     case MessageType::PingSend:
     case MessageType::Steer:
     case MessageType::PartnerPick:
+    case MessageType::LogChunk:
         return true;
     default:
         return false;
@@ -669,7 +670,8 @@ std::optional<MessageType> peekType(const std::vector<uint8_t> &bytes) {
     bool control = value == static_cast<uint8_t>(MessageType::Steer) || value == static_cast<uint8_t>(MessageType::MapState);
     bool partner = value == static_cast<uint8_t>(MessageType::PartnerChoice) ||
                    value == static_cast<uint8_t>(MessageType::PartnerPick);
-    if (!completeness && !chat && !factions && !control && !partner &&
+    bool logs = value == static_cast<uint8_t>(MessageType::LogChunk);
+    if (!completeness && !chat && !factions && !control && !partner && !logs &&
         (value < static_cast<uint8_t>(MessageType::Hello) || value > static_cast<uint8_t>(MessageType::Events))) {
         return std::nullopt;
     }
@@ -746,6 +748,8 @@ const char *messageTypeName(MessageType type) {
         return "partner_choice";
     case MessageType::PartnerPick:
         return "partner_pick";
+    case MessageType::LogChunk:
+        return "log_chunk";
     }
     return "unknown";
 }
@@ -2806,6 +2810,34 @@ bool decode(const std::vector<uint8_t> &bytes, PingSend &out) {
     out.position = readVec3(r);
     out.target = r.u32();
     return finish(r) && validCoordinate(out.position);
+}
+
+std::vector<uint8_t> encode(const LogChunk &m) {
+    auto w = begin(MessageType::LogChunk);
+    w.u8(static_cast<uint8_t>(m.file));
+    w.u32(m.seq);
+    w.str(m.text.size() > kMaxLogChunkText ? m.text.substr(0, kMaxLogChunkText) : m.text);
+    return w.take();
+}
+
+bool decode(const std::vector<uint8_t> &bytes, LogChunk &out) {
+    if (bytes.size() > kMaxLogChunkBytes) {
+        return false;
+    }
+    ByteReader r(bytes, kMaxLogChunkText);
+    if (!expect(r, MessageType::LogChunk)) {
+        return false;
+    }
+    out = LogChunk();
+    uint8_t file = r.u8();
+    out.seq = r.u32();
+    out.text = r.str();
+    if (!r.ok() || file > static_cast<uint8_t>(LogFile::Previous) || out.text.empty()) {
+        return false;
+    }
+    out.file = static_cast<LogFile>(file);
+    // The text is a log's raw bytes: the host writes it to a file and never shows it.
+    return finish(r);
 }
 
 std::vector<uint8_t> encode(const PingMarker &m) {

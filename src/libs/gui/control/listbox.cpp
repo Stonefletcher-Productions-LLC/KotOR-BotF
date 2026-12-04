@@ -644,24 +644,16 @@ void ListBox::stretch(float x, float y, int mask) {
     }
     if (_scrollBar) {
         _narrowedScrollBarWidth = -1;
-        if (x == y) {
-            _scrollBar->stretch(x, y, mask);
-        } else {
-            _scrollBar->stretch(x, y, mask);
-            if (mask & kStretchWidth) {
-                auto extent = _scrollBar->extent();
-                extent.width = static_cast<int>(_scrollBar->authoredExtent().width * _layoutScale);
-                _scrollBar->setExtent(std::move(extent));
-            }
-        }
+        _scrollBar->stretch(x, y, mask);
         _scrollBarRoom = _scrollBar->extent().width;
         _scrollBarRoomScale = listLayoutScale;
         _fittedScrollBarWidth = _scrollBarRoom;
         // The bar serves rows drawn at the density unit, so its width
         // follows that unit too; at the full layout factor it comes out
         // twice the authored bar-to-row proportion once rows compress.
-        // Its frame and arrows follow it, leaving the thumb its room.
-        if (x == y && (mask & kStretchWidth)) {
+        // Its frame and arrows follow it, leaving the thumb its room. The
+        // same at a non-uniform (widescreen) stretch, by its limiting axis.
+        if (mask & kStretchWidth) {
             auto extent = _scrollBar->extent();
             extent.width = static_cast<int>(_scrollBar->authoredExtent().width * _layoutScale);
             _narrowedScrollBarWidth = extent.width;

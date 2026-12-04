@@ -363,8 +363,19 @@ void CoopSession::pollNetwork() {
         clientUpdateReconnect();
     }
     auto showLostConnection = [this]() {
-        if (!_everJoined || _lostShown || !showsPrompts() ||
-            (_clientState != ClientState::Disconnected && _clientState != ClientState::Rejected) ||
+        if (!_everJoined) {
+            return;
+        }
+        const bool lost = _clientState == ClientState::Disconnected || _clientState == ClientState::Rejected;
+        // The host's conversation on show ends with the game: its replica
+        // swallows every click and Escape, and nobody is left to end it, so
+        // the guest would sit on the conversation screen for good.
+        if ((lost || _hostEnded) && _game._conversation && _game._conversation->isReplica()) {
+            info("Co-op: the host is gone; its conversation on show ends");
+            _game._conversation->endReplica();
+            _replicaDialog.clear();
+        }
+        if (_lostShown || !showsPrompts() || !lost ||
             (_game.currentScreen() != Game::Screen::InGame && (!pairedMode() || _game.movie()))) {
             return;
         }
@@ -436,6 +447,7 @@ void CoopSession::pollNetwork() {
         hostResendSnapshots();
         hostPromptJoin();
     } else {
+        clientUpdateLogShare();
         showLostConnection();
     }
 }
@@ -634,6 +646,7 @@ void CoopSession::hostDropClient(ConnectionId connection, const std::string &rea
         }
     }
     _chatPolicy.forget(client.clientId);
+    _logInboxes.erase(client.clientId);
     _clients.erase(it);
     if (!_guests.empty()) {
         hostTrimAbsentGuests();
@@ -757,6 +770,15 @@ void CoopSession::hostHandleMessage(HostClient &client, const std::vector<uint8_
             return;
         }
         hostHandlePing(client, ping);
+        break;
+    }
+    case MessageType::LogChunk: {
+        LogChunk chunk;
+        if (!client.welcomed || !decode(data, chunk)) {
+            hostViolation(client, "a log chunk out of turn or malformed");
+            return;
+        }
+        hostHandleLogChunk(client, chunk);
         break;
     }
     case MessageType::SnapshotAck: {
@@ -1401,7 +1423,22 @@ void CoopSession::hostUpdateSlots() {
                 hostReject(client, RejectReason::Declined, "the host declined the request");
                 continue;
             }
-            if (waitForHost) {
+            // Issue #28: a guest beyond the seats the loaded campaign recorded
+            // (the third participant of a save made with fewer players) is
+            // admitted as a spectator. Only the host confirming a party
+            // selection seats them (onHostPartySelectionConfirmed); ask-to-join,
+            // an approver rule and a rejoin token do not.
+            const bool seatWait = !waitForHost && !hostSeatAvailable(client);
+            if (seatWait && !client.seatPending) {
+                client.seatPending = true;
+                hostMarkApproved(client);
+                info("Co-op: " + client.name + " waits for the host to confirm a party selection before taking a companion");
+                hostNotice(client, NoticeKind::Info,
+                           "The host's campaign was saved with fewer players. You spectate until the host confirms the party at the next party selection.");
+            } else if (!seatWait) {
+                client.seatPending = false;
+            }
+            if (waitForHost || seatWait) {
                 if (client.slot.status != SlotStatus::Released) {
                     client.slot.status = SlotStatus::Waiting;
                 }
@@ -1413,6 +1450,7 @@ void CoopSession::hostUpdateSlots() {
                     client.slot.tag = choice->tag();
                     taken.insert(choice->id());
                     hostMarkApproved(client);
+                    _seatHolders.insert(client.name);
                     if (client.trusted) {
                         _reservations.erase(client.name);
                     }
@@ -1598,6 +1636,7 @@ std::vector<CoopSession::PlayerSummary> CoopSession::players() const {
         player.name = client.name;
         player.companion = client.slot.status == SlotStatus::Assigned ? client.slot.tag : std::string();
         player.waiting = client.approval == HostClient::Approval::Pending;
+        player.seatPending = client.seatPending;
         result.push_back(std::move(player));
     }
     return result;
@@ -1664,7 +1703,9 @@ std::string CoopSession::failureMessage() const {
     if (starts("service:bad_code")) {
         return "No game has that code. Check the code and try again.";
     }
-    if (starts("service:host_full")) {
+    // A direct host's transport closes a connection past its guest limit
+    // itself, before the session could send SessionFull.
+    if (starts("service:host_full") || reason == "session full") {
         return "The host's game is full.";
     }
     if (starts("service:host_left")) {
@@ -2682,6 +2723,9 @@ void CoopSession::clientHandleMessage(const std::vector<uint8_t> &data) {
             _reconnecting = false;
             _everJoined = true;
             _rejoinToken = _welcome.rejoinToken;
+            if (_logOutbox) {
+                _logOutbox->restartNumbering(); // a new connection: the host counts its chunks from 0
+            }
             saveRejoinToken(_config.rejoinStore, _config.sessionKey, _config.playerName, _rejoinToken, unixNow());
             if (_config.mode.empty()) {
                 _config.mode = _welcome.mode; // the host's mode
@@ -3693,6 +3737,17 @@ void CoopSession::clientShowConversation(const ConversationState &conversation) 
         _replicaDialog.clear();
         return;
     }
+    // A conversation of the guest's own (an info-only terminal it reads)
+    // gives way to the host's. Ended here, as its own end would: taking its
+    // GUI over for the replica, or pointing the game at another, skipped its
+    // finish, which alone lets the conversation under way go, and every
+    // later world click of the guest's was refused.
+    if (current && !replicaRunning && current->isRunning()) {
+        info("Co-op: the host's conversation " + conversation.dialog + " replaces this player's own");
+        current->giveWayToHost();
+        current = _game._conversation;
+        replicaRunning = current && current->isReplica();
+    }
     // The host leads; the client watches the full conversation screen: text,
     // speaker camera, animations and the replies, which it cannot pick. The
     // lines come from the client's own install; only indices cross the wire.
@@ -4266,6 +4321,7 @@ json::object CoopSession::statusJson() const {
             static const char *kApproval[] {"none", "pending", "accepted", "declined"};
             entry["approval"] = kApproval[static_cast<int>(client.approval)];
             entry["trusted"] = client.trusted;
+            entry["seatPending"] = client.seatPending;
             entry["guestReceived"] = client.guestReceived; // Free Mode: its character reached the host (the request follows)
             if (_transport) {
                 auto route = _transport->routeDescription(connection);
@@ -4401,6 +4457,12 @@ json::object CoopSession::statusJson() const {
         }
         root["clients"] = std::move(clients);
         root["askToJoin"] = _config.askToJoin;
+        root["layoutSeats"] = _layoutSeats;
+        {
+            json::array holders;
+            for (const auto &name : _seatHolders) holders.push_back(json::value(name));
+            root["seatHolders"] = std::move(holders);
+        }
         root["joinPromptsLost"] = _joinQueue.lost();
         root["joinPrompt"] = _joinQueue.prompted();
         json::array joinQueue;

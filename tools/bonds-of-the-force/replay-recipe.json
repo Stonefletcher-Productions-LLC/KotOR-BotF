@@ -1,0 +1,2245 @@
+[
+  {
+    "name": "KOTOR Dialogue Fixes (PC Response Moderation)",
+    "operations": [
+      {
+        "action": "file",
+        "source": "KotOR_Dialogue_Fixes_5_5/KotOR_Dialogue_Fixes_5_5/PC Response Moderation version/dialog.tlk",
+        "target": "dialog.tlk"
+      }
+    ]
+  },
+  {
+    "name": "Character Startup Changes",
+    "operations": [
+      {
+        "action": "patch",
+        "source": "Character Start Up Changes/Character Start Up Changes",
+        "namespace": null
+      }
+    ]
+  },
+  {
+    "name": "Character Startup Changes Patch",
+    "operations": [
+      {
+        "action": "copy",
+        "source": "Character_Startup_Changes_Patch/Override"
+      }
+    ]
+  },
+  {
+    "name": "Thematic KOTOR Companions",
+    "operations": [
+      {
+        "action": "patch",
+        "source": "KOTOR1-Thematic-Companions_v1.0.1_spoiler-free",
+        "namespace": null
+      }
+    ]
+  },
+  {
+    "name": "JC's Minor Fixes",
+    "operations": [
+      {
+        "action": "copy",
+        "source": "JC's Minor Fixes for K1 v1.1/Straight Fixes"
+      },
+      {
+        "action": "copy",
+        "source": "JC's Minor Fixes for K1 v1.1/Resolution Fixes"
+      },
+      {
+        "action": "copy",
+        "source": "JC's Minor Fixes for K1 v1.1/Aesthetic Improvements"
+      },
+      {
+        "action": "copy",
+        "source": "JC's Minor Fixes for K1 v1.1/Things What Bother Me Fixes",
+        "exclude": [
+          "N_AdmrlSaulKar.*",
+          "N_SithComF.*",
+          "N_SithComM.*"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "Ajunta Pall Appearance - patch (run first)",
+    "operations": [
+      {
+        "action": "patch",
+        "source": "Ajunta Pall Unique Appearance",
+        "namespace": null
+      }
+    ]
+  },
+  {
+    "name": "Ajunta Pall Appearance - transparent textures",
+    "operations": [
+      {
+        "action": "copy",
+        "source": "ajunta_pall_unique_appearance_1.1/Transparent Skins"
+      }
+    ]
+  },
+  {
+    "name": "KOTOR Community Patch",
+    "operations": [
+      {
+        "action": "patch",
+        "source": "K1_Community_Patch_v1.10.0",
+        "namespace": null
+      }
+    ]
+  },
+  {
+    "name": "KOTOR Community Patch - patch",
+    "operations": [
+      {
+        "action": "copy",
+        "source": "K1CP Patch/K1CP Patch"
+      }
+    ]
+  },
+  {
+    "name": "Droid Claw Fix",
+    "operations": [
+      {
+        "action": "patch",
+        "source": "KotOR1 Droid Claw Fix",
+        "namespace": null
+      }
+    ]
+  },
+  {
+    "name": "Ported VO - main",
+    "operations": [
+      {
+        "action": "patch",
+        "source": "K1 PAVOR v1.3.2",
+        "namespace": 0
+      }
+    ]
+  },
+  {
+    "name": "Ported VO - K1CP compat",
+    "operations": [
+      {
+        "action": "patch",
+        "source": "K1 PAVOR v1.3.2",
+        "namespace": 1
+      }
+    ]
+  },
+  {
+    "name": "Ultimate Korriban",
+    "operations": [
+      {
+        "action": "copy",
+        "source": "Ultimate Korriban High Resolution - TPC Version-1367-1-2-1668960810/Korriban HR/Override"
+      }
+    ]
+  },
+  {
+    "name": "Ultimate Korriban patch",
+    "operations": [
+      {
+        "action": "copy",
+        "source": "Korriban Patch"
+      }
+    ]
+  },
+  {
+    "name": "Ultimate Kashyyyk",
+    "operations": [
+      {
+        "action": "copy",
+        "source": "Ultimate Kashyyyk High Resolution - TPC Version-1365-1-2-1669476173/Kashyyyk HR/Override"
+      }
+    ]
+  },
+  {
+    "name": "Ultimate Tatooine",
+    "operations": [
+      {
+        "action": "copy",
+        "source": "Ultimate Tatooine High Resolution - TPC Version-1364-1-2-1669474980/Tatooine HR/Override"
+      }
+    ]
+  },
+  {
+    "name": "Ultimate Dantooine",
+    "operations": [
+      {
+        "action": "copy",
+        "source": "Ultimate Dantooine High Resolution - TPC Version-1368-1-2-1669481433/Dantooine HR/Override"
+      }
+    ]
+  },
+  {
+    "name": "Ultimate Endar Spire+",
+    "operations": [
+      {
+        "action": "copy",
+        "source": "Ultimate Endar Spire-Star Forgre-Yavin Station - TPC Version-1370-1-1-1669482487/Endar Spire - Yavin Station - Star Forge HR/Override"
+      }
+    ]
+  },
+  {
+    "name": "Ultimate Manaan",
+    "operations": [
+      {
+        "action": "copy",
+        "source": "Ultimate Manaan High Resolution - TPC Version-1366-1-1-1669479766/Manaan HR/Override"
+      }
+    ]
+  },
+  {
+    "name": "Ultimate Taris",
+    "operations": [
+      {
+        "action": "copy",
+        "source": "Ultimate Taris High Resolution - TPC Version-1360-2-3-1669473109/Taris HR/Override",
+        "exclude": [
+          "LSI_win01.tpc",
+          "LSI_box01.tpc"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "Ultimate Character Overhaul",
+    "operations": [
+      {
+        "action": "copy",
+        "source": "Ultimate Character Overhaul -REDUX- ( LITE ) - TPC Version-1282-4-1-1628550322/KOTOR - Ultimate Character Overhaul 4.1 LITE - TPC"
+      }
+    ]
+  },
+  {
+    "name": "Ultimate Unknown World",
+    "operations": [
+      {
+        "action": "copy",
+        "source": "Ultimate Unknown World High Resolution - TPC Version-1369-1-2-1675865873/Unknown World HR/Override",
+        "exclude": [
+          "LUN_blst01.tpc",
+          "LUN_blst02.tpc"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "Korriban Sith Art (both files)",
+    "operations": [
+      {
+        "action": "copy",
+        "source": "Sith Art-1632-1-1713373365/Override"
+      },
+      {
+        "action": "copy",
+        "source": "Door Mural-1632-1-0-1713374023/Override"
+      }
+    ]
+  },
+  {
+    "name": "Deadeye Duncan on Manaan",
+    "operations": [
+      {
+        "action": "copy",
+        "source": "Duncan on Manaan"
+      }
+    ]
+  },
+  {
+    "name": "Consistent Conditioning Icons",
+    "operations": [
+      {
+        "action": "copy",
+        "source": "Consistent Conditioning Icons/Consistent Condining Icons/Override"
+      }
+    ]
+  },
+  {
+    "name": "HD Pazaak Cards",
+    "operations": [
+      {
+        "action": "copy",
+        "source": "HD_Pazaak_Cards"
+      }
+    ]
+  },
+  {
+    "name": "HD PC Portraits",
+    "operations": [
+      {
+        "action": "copy",
+        "source": "hd_pc_portraits-v1.0/hd_pc_portraits/Override"
+      }
+    ]
+  },
+  {
+    "name": "PMHA05 HD",
+    "operations": [
+      {
+        "action": "copy",
+        "source": "PMHA05 HD"
+      }
+    ]
+  },
+  {
+    "name": "PMHA02 HD",
+    "operations": [
+      {
+        "action": "copy",
+        "source": "PMHA02 HD"
+      }
+    ]
+  },
+  {
+    "name": "PMHA01 HD",
+    "operations": [
+      {
+        "action": "copy",
+        "source": "PMHA01 HD"
+      }
+    ]
+  },
+  {
+    "name": "PFHC05 HD",
+    "operations": [
+      {
+        "action": "copy",
+        "source": "PFHC05 HD"
+      }
+    ]
+  },
+  {
+    "name": "PFHB02 Eye Fix (upscaled)",
+    "operations": [
+      {
+        "action": "copy",
+        "source": "[K1]_Player_Head_PFHB02_DS_Transition_Eye_Fix/[K1]_Player_Head_PFHB02_DS_Transition_Eye_Fix/UPSCALED/FOR OVERRIDE"
+      }
+    ]
+  },
+  {
+    "name": "High-Poly Grenades",
+    "operations": [
+      {
+        "action": "copy",
+        "source": "hp_grenades-0-4-1209-0-4-1547556830"
+      }
+    ]
+  },
+  {
+    "name": "HD Gizka",
+    "operations": [
+      {
+        "action": "copy",
+        "source": "Emperor Turnip&#39;s Gizka/Creatures"
+      }
+    ]
+  },
+  {
+    "name": "Gammorean Reskin Pack",
+    "operations": [
+      {
+        "action": "copy",
+        "source": "Quanon_Gammoreans/Quanon_Gammoreans"
+      }
+    ]
+  },
+  {
+    "name": "War Droids HD",
+    "operations": [
+      {
+        "action": "copy",
+        "source": "C_DrdWar"
+      }
+    ]
+  },
+  {
+    "name": "HD Cleaning Droids",
+    "operations": [
+      {
+        "action": "copy",
+        "source": "AstromechHD"
+      }
+    ]
+  },
+  {
+    "name": "HD Jawas",
+    "operations": [
+      {
+        "action": "copy",
+        "source": "HD Realistic Jawas"
+      }
+    ]
+  },
+  {
+    "name": "HD Sand People + patch",
+    "operations": [
+      {
+        "action": "copy",
+        "source": "HD Realistic Sand People"
+      },
+      {
+        "action": "copy",
+        "source": "HD Realistic Sand People Patch"
+      }
+    ]
+  },
+  {
+    "name": "Better Twi'lek Heads (slim necks)",
+    "operations": [
+      {
+        "action": "patch",
+        "source": "K1 Twi'lek Heads v1.3.3",
+        "namespace": 0
+      }
+    ]
+  },
+  {
+    "name": "HD Twi'lek Females",
+    "operations": [
+      {
+        "action": "copy",
+        "source": "hd_twilek_female"
+      }
+    ]
+  },
+  {
+    "name": "Thigh-High Boots (NPC Replacement)",
+    "operations": [
+      {
+        "action": "copy",
+        "source": "[K1]_Thigh-High_Boots_For_Twilek_Body_MODDERS_RESOURCE/[K1]_Thigh-High_Boots_For_Twilek_Body_MODDERS_RESOURCE/NPC Replacement"
+      }
+    ]
+  },
+  {
+    "name": "Shaleena/Lashowe Mouth",
+    "operations": [
+      {
+        "action": "copy",
+        "source": "K1 SL Mouth Adjustment v1.1.1/Override"
+      }
+    ]
+  },
+  {
+    "name": "Calo Nord Recolor",
+    "operations": [
+      {
+        "action": "copy",
+        "source": "Calo Nord Recolor/CN_Recolor/Calo Nord Reskin by Watcher07/Override"
+      }
+    ]
+  },
+  {
+    "name": "HD Darth Malak (red eyes head)",
+    "operations": [
+      {
+        "action": "copy",
+        "source": "Malak/Malak (Red Eyes)"
+      }
+    ]
+  },
+  {
+    "name": "CineMalak",
+    "operations": [
+      {
+        "action": "file",
+        "source": "N_DarthMalak01.tga",
+        "target": "Override/N_DarthMalak01.tga"
+      }
+    ]
+  },
+  {
+    "name": "Detran's Darth Revan (+PMBJ01 copy)",
+    "operations": [
+      {
+        "action": "copy",
+        "source": "Detran's Darth Revan"
+      },
+      {
+        "action": "file",
+        "source": "Detran's Darth Revan/N_DarthRevan01.tga",
+        "target": "Override/PMBJ01.tga"
+      }
+    ]
+  },
+  {
+    "name": "Darth Bandon HD",
+    "operations": [
+      {
+        "action": "copy",
+        "source": "Darth Bandon HD"
+      }
+    ]
+  },
+  {
+    "name": "HD Vrook",
+    "operations": [
+      {
+        "action": "copy",
+        "source": "HD Vrook Recolored"
+      }
+    ]
+  },
+  {
+    "name": "Random HD UI Elements",
+    "operations": [
+      {
+        "action": "copy",
+        "source": "Random HD UI Elements/Random HD UI Elements/Party Selection",
+        "only": ["*.tga"]
+      },
+      {
+        "action": "copy",
+        "source": "Random HD UI Elements/Random HD UI Elements/Planet Icons",
+        "only": ["*.tga"]
+      }
+    ]
+  },
+  {
+    "name": "HD NPC Portraits V2",
+    "operations": [
+      {
+        "action": "copy",
+        "source": "hd_npc_portraits-v2.0/hd_npc_portraits/Override"
+      }
+    ]
+  },
+  {
+    "name": "Male NPC Clothing",
+    "operations": [
+      {
+        "action": "copy",
+        "source": "NPC clothing M",
+        "exclude": [
+          "n_commm07.tga",
+          "N_CommMD01.tga",
+          "N_CommM08.tga"
+        ]
+      },
+      {
+        "action": "file",
+        "source": "NPC clothing M/n_commm0801.tga",
+        "target": "Override/N_CommM08.tga"
+      }
+    ]
+  },
+  {
+    "name": "Juhani Appearance Overhaul (body & saber)",
+    "operations": [
+      {
+        "action": "patch",
+        "source": "JAO/JAO/JAO",
+        "namespace": 2
+      }
+    ]
+  },
+  {
+    "name": "Juhani Appearance Overhaul patch",
+    "operations": [
+      {
+        "action": "patch",
+        "source": "JAO_Saber_Replacement/JAO_Saber_Replacement",
+        "namespace": null
+      }
+    ]
+  },
+  {
+    "name": "Juhani Real Cathar Head",
+    "operations": [
+      {
+        "action": "copy",
+        "source": "juhaniCathar_head"
+      }
+    ]
+  },
+  {
+    "name": "Korriban Back in Black (K1CP option)",
+    "operations": [
+      {
+        "action": "patch",
+        "source": "JC's Korriban - Back in Black for K1 v2.3",
+        "namespace": 1
+      }
+    ]
+  },
+  {
+    "name": "Cloaked Jedi Robes (Brown-Red-Blue Alternative)",
+    "operations": [
+      {
+        "action": "patch",
+        "source": "JC's Fashion Line I - Cloaked Jedi Robes for K1 v1.4",
+        "namespace": 4
+      }
+    ]
+  },
+  {
+    "name": "JC's Jedi Tailor",
+    "operations": [
+      {
+        "action": "patch",
+        "source": "JC's Jedi Tailor for K1 v1.4",
+        "namespace": 0
+      }
+    ]
+  },
+  {
+    "name": "Robes with Shadows",
+    "operations": [
+      {
+        "action": "copy",
+        "source": "Robes_With_Shadows_JC_K1_v1.2.0/Robes_With_Shadows_JC_K1_v1.2.0/Jedi Robes Override"
+      }
+    ]
+  },
+  {
+    "name": "Qel-Droma Robes Reskin",
+    "operations": [
+      {
+        "action": "copy",
+        "source": "qel-droma-robes"
+      }
+    ]
+  },
+  {
+    "name": "Quanon's HK-47",
+    "operations": [
+      {
+        "action": "copy",
+        "source": "Quanons_HK47_Reskin/Quanons_HK47_Reskin",
+        "exclude": [
+          "PO_phk47.tga"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "PLC_Sign",
+    "operations": [
+      {
+        "action": "copy",
+        "source": "PLC_Sign"
+      }
+    ]
+  },
+  {
+    "name": "Kiosk HD + model fix",
+    "operations": [
+      {
+        "action": "copy",
+        "source": "Kiosk HD 15.03.2024"
+      },
+      {
+        "action": "copy",
+        "source": "Kiosk Model Fix K1/Kiosk Model Fix K1/K1"
+      }
+    ]
+  },
+  {
+    "name": "PLC_Desk",
+    "operations": [
+      {
+        "action": "copy",
+        "source": "PLC_Desk"
+      }
+    ]
+  },
+  {
+    "name": "Escape Pod HD",
+    "operations": [
+      {
+        "action": "copy",
+        "source": "LTS_EscapePod HD"
+      }
+    ]
+  },
+  {
+    "name": "HD Non-Game Weapons",
+    "operations": [
+      {
+        "action": "copy",
+        "source": "non-game weapon"
+      }
+    ]
+  },
+  {
+    "name": "K2 Swoops to K1 (vanilla + K2 shield)",
+    "operations": [
+      {
+        "action": "patch",
+        "source": "[K1] Swoop from K2 to K1/[K1] Swoop from K2 to K1",
+        "namespace": 0
+      }
+    ]
+  },
+  {
+    "name": "Stunbaton HD",
+    "operations": [
+      {
+        "action": "copy",
+        "source": "Stun baton HD"
+      }
+    ]
+  },
+  {
+    "name": "Unique Sith Governor",
+    "operations": [
+      {
+        "action": "patch",
+        "source": "USG1.2/USG1.2",
+        "namespace": null
+      }
+    ]
+  },
+  {
+    "name": "Ithorians HD",
+    "operations": [
+      {
+        "action": "copy",
+        "source": "Ithorian HD",
+        "exclude": []
+      }
+    ]
+  },
+  {
+    "name": "Duros HD",
+    "operations": [
+      {
+        "action": "copy",
+        "source": "Duros HD",
+        "exclude": []
+      }
+    ]
+  },
+  {
+    "name": "Quarren HD",
+    "operations": [
+      {
+        "action": "copy",
+        "source": "Qarren HD",
+        "exclude": []
+      }
+    ]
+  },
+  {
+    "name": "Davik HD",
+    "operations": [
+      {
+        "action": "copy",
+        "source": "Davik HD",
+        "exclude": []
+      }
+    ]
+  },
+  {
+    "name": "Doctors HD",
+    "operations": [
+      {
+        "action": "copy",
+        "source": "Doctors HD",
+        "exclude": []
+      }
+    ]
+  },
+  {
+    "name": "Kebla Yurt HD",
+    "operations": [
+      {
+        "action": "copy",
+        "source": "Kebla Yurt (CommF02)",
+        "exclude": [
+          "N_CommF02.tga",
+          "N_CommF02.txi"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "Deadeye Duncan HD",
+    "operations": [
+      {
+        "action": "copy",
+        "source": "N_DeadeyeH01",
+        "exclude": []
+      }
+    ]
+  },
+  {
+    "name": "N_oldAMH01 HD",
+    "operations": [
+      {
+        "action": "copy",
+        "source": "N_oldAMH01",
+        "exclude": []
+      }
+    ]
+  },
+  {
+    "name": "HD Astromech Droids",
+    "operations": [
+      {
+        "action": "copy",
+        "source": "DrdAstro HD",
+        "exclude": [
+          "po_pt3m33.tga"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "Protocol Droids HD",
+    "operations": [
+      {
+        "action": "copy",
+        "source": "DrdProtHD",
+        "exclude": []
+      }
+    ]
+  },
+  {
+    "name": "Davik's Trophies",
+    "operations": [
+      {
+        "action": "copy",
+        "source": "Daviks Trophies/Daviks Trophies/Override"
+      }
+    ]
+  },
+  {
+    "name": "HD Carth Onasi",
+    "operations": [
+      {
+        "action": "copy",
+        "source": "Carth Onasi (new clothes)",
+        "exclude": [
+          "po_pcarth3.tga"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "HD Canderous + patch",
+    "operations": [
+      {
+        "action": "copy",
+        "source": "Canderous OrdoHD (new clothes)"
+      },
+      {
+        "action": "copy",
+        "source": "Canderous Patch"
+      }
+    ]
+  },
+  {
+    "name": "Quanon's Canderous (head only)",
+    "operations": [
+      {
+        "action": "copy",
+        "source": "Quanon_CandOrdo_Reskin/Quanon_CandOrdo_Reskin",
+        "only": [
+          "P_CandH01.tga"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "Jolee Bindo HD",
+    "operations": [
+      {
+        "action": "copy",
+        "source": "Jolee Bindo HD — clothes"
+      }
+    ]
+  },
+  {
+    "name": "Fen's Jolee (head only)",
+    "operations": [
+      {
+        "action": "copy",
+        "source": "Fen's - Jolee-1192-1/Fens - Jolee/Fens - Jolee",
+        "only": [
+          "P_joleeh01.tga",
+          "P_joleeh01.txi"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "Zaalbar HD",
+    "operations": [
+      {
+        "action": "copy",
+        "source": "ZaalbarHD",
+        "exclude": [
+          "po_pzaalbar3.tga"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "Sith Uniform Reformation Revised (K1CP option)",
+    "operations": [
+      {
+        "action": "patch",
+        "source": "Heyorange's_Sith Uniform_Reformation_Revised",
+        "namespace": 1
+      }
+    ]
+  },
+  {
+    "name": "Star Map Revamp",
+    "operations": [
+      {
+        "action": "copy",
+        "source": "Star-Map_Revamp_1-1/Star-Map_Revamp_1-1"
+      }
+    ]
+  },
+  {
+    "name": "Background Ship Improvements",
+    "operations": [
+      {
+        "action": "copy",
+        "source": "hd_kt_400_military_droid_carrier_and_lethisk_class_armed_freighter"
+      }
+    ]
+  },
+  {
+    "name": "Kebla Yurt Renovation",
+    "operations": [
+      {
+        "action": "patch",
+        "source": "KYR1.1/Kebla Yurt Revamp",
+        "namespace": null
+      }
+    ]
+  },
+  {
+    "name": "Vurt's Hi-Res Ebon Hawk",
+    "operations": [
+      {
+        "action": "copy",
+        "source": "vurt_k1_eh_retexture_v10"
+      },
+      {
+        "action": "file",
+        "source": "vurt_k1_eh_retexture_v10/lda_ehawk01.tga",
+        "target": "Override/M36_EHawk01.tga"
+      }
+    ]
+  },
+  {
+    "name": "Ultimate Ebon Hawk Repairs",
+    "operations": [
+      {
+        "action": "copy",
+        "source": "Ultimate_Ebon_Hawk_Repairs_For_K1_v2.0.0/Ultimate_Ebon_Hawk_Repairs_For_K1_v2.0.0/To Override"
+      },
+      {
+        "action": "copy",
+        "source": "Ultimate_Ebon_Hawk_Repairs_For_K1_v2.0.0/Ultimate_Ebon_Hawk_Repairs_For_K1_v2.0.0/Animated Monitors"
+      }
+    ]
+  },
+  {
+    "name": "HQ Cockpit Skyboxes (Medium)",
+    "operations": [
+      {
+        "action": "copy",
+        "source": "High Quality Cockpit Skyboxes M/High Quality Cockpit Skyboxes M/Override"
+      }
+    ]
+  },
+  {
+    "name": "Yavin Station Hangar",
+    "operations": [
+      {
+        "action": "patch",
+        "source": "K1 Yavin Station Hangar v1_5",
+        "namespace": 0
+      }
+    ]
+  },
+  {
+    "name": "Yavin Station Hangar - HQ cockpit (M) textures",
+    "operations": [
+      {
+        "action": "copy",
+        "source": "K1 Yavin Station Hangar v1_5/HQ Cockpit Skybox Textures/1024x1024 (M)"
+      },
+      {
+        "action": "delete",
+        "names": [
+          "ebo_yab.tga",
+          "ebo_yaf.tga",
+          "ebo_yal.tga",
+          "ebo_yar.tga",
+          "ebo_yat.tga"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "Ebon Hawk Cockpit Upgrade I",
+    "operations": [
+      {
+        "action": "copy",
+        "source": "SH_EHCockpitUpgrade_LEH_Scre01_MS"
+      }
+    ]
+  },
+  {
+    "name": "Ebon Hawk Cockpit Upgrade II (no overlays)",
+    "operations": [
+      {
+        "action": "copy",
+        "source": "SH_EHCockpitUpgrade_LEH_Scre02/No Overlays"
+      }
+    ]
+  },
+  {
+    "name": "Taris Reskin (Part 1 + 2)",
+    "operations": [
+      {
+        "action": "copy",
+        "source": "Taris_Reskin-10-1-0/Taris_Reskin/Taris_TexturePack/Taris_Tex_Part1",
+        "exclude": [
+          "LTS_Bsky01.tga",
+          "LTS_Bsky02.tga",
+          "LTS_sky0001.tga",
+          "LTS_sky0002.tga",
+          "LTS_sky0003.tga",
+          "LTS_sky0004.tga",
+          "LTS_sky0005.tga"
+        ]
+      },
+      {
+        "action": "copy",
+        "source": "Taris_Reskin-10-1-0/Taris_Reskin/Taris_TexturePack/Taris_Tex_Part2"
+      }
+    ]
+  },
+  {
+    "name": "High Quality Starfields",
+    "operations": [
+      {
+        "action": "copy",
+        "source": "K1_HDStarsAndNebulasCENSORED/K1_HDStarsAndNebulas"
+      }
+    ]
+  },
+  {
+    "name": "HQ Skyboxes II + model fix patch",
+    "operations": [
+      {
+        "action": "copy",
+        "source": "HQSkyboxesII_K1/Override",
+        "exclude": [
+          "m36aa_01_lm0.tga",
+          "m36aa_01_lm1.tga",
+          "m36aa_01_lm2.tga"
+        ]
+      },
+      {
+        "action": "copy",
+        "source": "High quality skyboxes model fixes/High quality skyboxes model fixes/override"
+      }
+    ]
+  },
+  {
+    "name": "Ebon Hawk Transparent Cockpit Windows + compat",
+    "operations": [
+      {
+        "action": "copy",
+        "source": "K1 Ebon Hawk Transparent Cockpit Windows v1_1_1/Main Installation/Override"
+      },
+      {
+        "action": "copy",
+        "source": "K1 Ebon Hawk Transparent Cockpit Windows v1_1_1/Compatibility Patches/Leviathan - K1CP Forcefield"
+      },
+      {
+        "action": "copy",
+        "source": "K1 Ebon Hawk Transparent Cockpit Windows v1_1_1/Compatibility Patches/High Quality Skyboxes by Kexikus"
+      },
+      {
+        "action": "copy",
+        "source": "K1 Ebon Hawk Transparent Cockpit Windows v1_1_1/Compatibility Patches/Yavin Station Hangar by WildKarrde"
+      }
+    ]
+  },
+  {
+    "name": "Hi-Res Beam Effects",
+    "operations": [
+      {
+        "action": "copy",
+        "source": "DI_HRBM_2"
+      }
+    ]
+  },
+  {
+    "name": "HD Fire and Ice",
+    "operations": [
+      {
+        "action": "copy",
+        "source": "FireandIceHDWhee"
+      }
+    ]
+  },
+  {
+    "name": "Animated Energy Shields",
+    "operations": [
+      {
+        "action": "copy",
+        "source": "Animated energy shields"
+      }
+    ]
+  },
+  {
+    "name": "Animated Cantina Sign",
+    "operations": [
+      {
+        "action": "copy",
+        "source": "SH_AnimatedCantinaSign"
+      }
+    ]
+  },
+  {
+    "name": "Revamped FX (no overwrite, keeps Fire&Ice/Beam)",
+    "operations": [
+      {
+        "action": "copy",
+        "source": "Revamped FX/Revamped FX/To Override",
+        "overwrite": false
+      }
+    ]
+  },
+  {
+    "name": "Terminal Texture",
+    "operations": [
+      {
+        "action": "copy",
+        "source": "PLC_CompPnl"
+      }
+    ]
+  },
+  {
+    "name": "RepTab HD",
+    "operations": [
+      {
+        "action": "copy",
+        "source": "RepTab HD"
+      }
+    ]
+  },
+  {
+    "name": "Animated Swoop Monitors",
+    "operations": [
+      {
+        "action": "copy",
+        "source": "[K1]_Animated_Swoop_Screen_[TSLPort]/[K1]_Animated_Swoop_Screen_[TSLPort]/to_Override"
+      }
+    ]
+  },
+  {
+    "name": "Loadscreens in Color",
+    "operations": [
+      {
+        "action": "copy",
+        "source": "Loadscreens in Color/Override"
+      }
+    ]
+  },
+  {
+    "name": "New Lightsaber Blade Models (standard)",
+    "operations": [
+      {
+        "action": "patch",
+        "source": "New_Lightsaber_Blades_K1_v_1/New_Lightsaber_Blades_K1_v_1",
+        "namespace": 0
+      }
+    ]
+  },
+  {
+    "name": "Darth Malak's Lightsaber",
+    "operations": [
+      {
+        "action": "patch",
+        "source": "Darth_Malaks_Lightsaber_K1",
+        "namespace": null
+      }
+    ]
+  },
+  {
+    "name": "Blaster Visual Effects",
+    "operations": [
+      {
+        "action": "copy",
+        "source": "JC's Blaster Visual Effects for K1/Override"
+      }
+    ]
+  },
+  {
+    "name": "Wookiee Warblade Fix",
+    "operations": [
+      {
+        "action": "copy",
+        "source": "WookieWarbladeFix-Redrob41"
+      }
+    ]
+  },
+  {
+    "name": "Kill the Czerka Jerk",
+    "operations": [
+      {
+        "action": "patch",
+        "source": "KillCzerkaJerk",
+        "namespace": null
+      }
+    ]
+  },
+  {
+    "name": "Korriban Academy Workbench",
+    "operations": [
+      {
+        "action": "copy",
+        "source": "di_kaw2"
+      }
+    ]
+  },
+  {
+    "name": "Senni Vek Restoration",
+    "operations": [
+      {
+        "action": "copy",
+        "source": "Senni Vek Restoration CENSORED/Senni Vek Restoration/For Override"
+      }
+    ]
+  },
+  {
+    "name": "Male Twi'lek Diversity - main",
+    "operations": [
+      {
+        "action": "patch",
+        "source": "K1 Twi'lek Male NPC Diversity/KotOR 1 Twi'lek Male NPC Diversity",
+        "namespace": 0
+      }
+    ]
+  },
+  {
+    "name": "Male Twi'lek Diversity - upscaled textures",
+    "operations": [
+      {
+        "action": "copy",
+        "source": "K1 Twi'lek Male NPC Diversity/KotOR 1 Twi'lek Male NPC Diversity/Optional - Upscaled Textures"
+      }
+    ]
+  },
+  {
+    "name": "Male Twi'lek Diversity - Senni Vek Restoration compat",
+    "operations": [
+      {
+        "action": "patch",
+        "source": "K1 Twi'lek Male NPC Diversity/KotOR 1 Twi'lek Male NPC Diversity",
+        "namespace": 1
+      }
+    ]
+  },
+  {
+    "name": "Ixgil the Bith",
+    "operations": [
+      {
+        "action": "patch",
+        "source": "CK-Ixgil the Bith/Ixgil the Bith",
+        "namespace": null
+      }
+    ]
+  },
+  {
+    "name": "Hidden Bek Control Room",
+    "operations": [
+      {
+        "action": "copy",
+        "source": "Bek Control Room Restoration 1.1/Bek Control Room Restoration 1.1/For Override"
+      }
+    ]
+  },
+  {
+    "name": "Swoop Bike Upgrades",
+    "operations": [
+      {
+        "action": "patch",
+        "source": "[KotOR] Swoop Bike Upgrades 1.1",
+        "namespace": null
+      }
+    ]
+  },
+  {
+    "name": "Jedi Choice Dialogue Enhancement",
+    "operations": [
+      {
+        "action": "copy",
+        "source": "JCDE/JCDE",
+        "only": [
+          "dan13_dorak.dlg"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "Juhani Dialogue Restoration",
+    "operations": [
+      {
+        "action": "copy",
+        "source": "J Dialogue Restoration/J Dialogue Restoration/Installation"
+      }
+    ]
+  },
+  {
+    "name": "Vision Enhancement",
+    "operations": [
+      {
+        "action": "patch",
+        "source": "JC's Vision Enhancement for K1 v1.2",
+        "namespace": 0
+      }
+    ]
+  },
+  {
+    "name": "Leviathan Differentiated Dialogue",
+    "operations": [
+      {
+        "action": "copy",
+        "source": "LDD/LDD"
+      }
+    ]
+  },
+  {
+    "name": "Balanced Pazaak",
+    "operations": [
+      {
+        "action": "copy",
+        "source": "Balanced Pazaak/Override"
+      }
+    ]
+  },
+  {
+    "name": "Ebon Hawk Camera Replacement",
+    "operations": [
+      {
+        "action": "copy",
+        "source": "ebon_hawk_camera/ebon_hawk_camera"
+      }
+    ]
+  },
+  {
+    "name": "Rebalanced Grenades",
+    "operations": [
+      {
+        "action": "patch",
+        "source": "Rebalanced Grenades v1.0/Rebalanced Grenades v1.0",
+        "namespace": null
+      }
+    ]
+  },
+  {
+    "name": "Grenades and Mines HD",
+    "operations": [
+      {
+        "action": "copy",
+        "source": "Grenades and mines HD",
+        "exclude": [
+          "ii_trapkit_001.tga",
+          "ii_trapkit_002.tga",
+          "ii_trapkit_003.tga",
+          "ii_trapkit_004.tga"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "Ain't No Air in Space",
+    "operations": [
+      {
+        "action": "patch",
+        "source": "JC's Leviathan - Ain't No Air In Space for K1",
+        "namespace": null
+      }
+    ]
+  },
+  {
+    "name": "Party Conversations on the Ebon Hawk (K1CP)",
+    "operations": [
+      {
+        "action": "patch",
+        "source": "K1 Party Conversations on Ebon Hawk v1_3_1",
+        "namespace": 1
+      }
+    ]
+  },
+  {
+    "name": "Dark Sacrifice",
+    "operations": [
+      {
+        "action": "patch",
+        "source": "JC's Romance Enhancement - Dark Sacrifice for K1 v1.0",
+        "namespace": null
+      }
+    ]
+  },
+  {
+    "name": "Saber Throw Knockdown",
+    "operations": [
+      {
+        "action": "patch",
+        "source": "saberthrow_kd",
+        "namespace": null
+      }
+    ]
+  },
+  {
+    "name": "Sunry Murder Recording Enhancement",
+    "operations": [
+      {
+        "action": "patch",
+        "source": "SMRE Version 3.0/SMRE",
+        "namespace": null
+      }
+    ]
+  },
+  {
+    "name": "Davik's Slaves Change (option 2)",
+    "operations": [
+      {
+        "action": "patch",
+        "source": "PC Dialogue with Davik's Slaves Change/PC Dialogue with Davik's Slaves Change",
+        "namespace": 1
+      }
+    ]
+  },
+  {
+    "name": "Taris Rapid Transit (Full)",
+    "operations": [
+      {
+        "action": "patch",
+        "source": "Taris Rapid Transit FULL-1666-1-1-1727167081/Taris Rapid Transit FULL v1.1",
+        "namespace": null
+      }
+    ]
+  },
+  {
+    "name": "Manaan Fast Travel",
+    "operations": [
+      {
+        "action": "patch",
+        "source": "Manaan taxi (English)/English",
+        "namespace": null
+      }
+    ]
+  },
+  {
+    "name": "Security Spikes (usable)",
+    "operations": [
+      {
+        "action": "patch",
+        "source": "KOTOR1-Security-Spikes_v1.2.2",
+        "namespace": 0
+      }
+    ]
+  },
+  {
+    "name": "High Quality Blasters",
+    "operations": [
+      {
+        "action": "hqb",
+        "source": "High Quality Blasters 1.1/High Quality Blasters 1.1"
+      }
+    ]
+  },
+  {
+    "name": "Crashed Republic Cruiser - main",
+    "operations": [
+      {
+        "action": "patch",
+        "source": "ldr_repshipunknownworld/ldr_repshipunknownworld",
+        "namespace": 0
+      }
+    ]
+  },
+  {
+    "name": "Crashed Republic Cruiser - HQ Blasters option",
+    "operations": [
+      {
+        "action": "patch",
+        "source": "ldr_repshipunknownworld/ldr_repshipunknownworld",
+        "namespace": 1
+      }
+    ]
+  },
+  {
+    "name": "Crashed Republic Cruiser - Loadscreens option",
+    "operations": [
+      {
+        "action": "patch",
+        "source": "ldr_repshipunknownworld/ldr_repshipunknownworld",
+        "namespace": 2
+      }
+    ]
+  },
+  {
+    "name": "Trandoshans Rescaled",
+    "operations": [
+      {
+        "action": "patch",
+        "source": "[K1]_Trandoshans_Rescale/[K1]_Trandoshans_Rescale",
+        "namespace": null
+      }
+    ]
+  },
+  {
+    "name": "Custom Selkath Animation",
+    "operations": [
+      {
+        "action": "patch",
+        "source": "Custom Selkath Animation/Custom Selkath Animation",
+        "namespace": null
+      }
+    ]
+  },
+  {
+    "name": "Bastila TSL Battle Meditation",
+    "operations": [
+      {
+        "action": "patch",
+        "source": "Bastila Has Battle Meditation v1.2/Bastila Has Battle Meditation v1.2",
+        "namespace": null
+      }
+    ]
+  },
+  {
+    "name": "Sneak Attack 10 Restoration",
+    "operations": [
+      {
+        "action": "patch",
+        "source": "Sneak Attack 10 Restoration/Sneak Attack 10 Restoration",
+        "namespace": null
+      }
+    ]
+  },
+  {
+    "name": "Sentinel Sneak Attack",
+    "operations": [
+      {
+        "action": "patch",
+        "source": "Sentinel Sneak Attack-1710-1-2-0-1757276890",
+        "namespace": 0
+      }
+    ]
+  },
+  {
+    "name": "Thematic The One",
+    "operations": [
+      {
+        "action": "patch",
+        "source": "KOTOR1-Thematic-The-One_v1.0.2_spoiler-free",
+        "namespace": null
+      }
+    ]
+  },
+  {
+    "name": "Sherruk with Lightsabers + patch",
+    "operations": [
+      {
+        "action": "patch",
+        "source": "SAwL CENSORED/SAwL",
+        "namespace": null
+      },
+      {
+        "action": "copy",
+        "source": "SAWL Patch/SAWL Patch/Override"
+      }
+    ]
+  },
+  {
+    "name": "Improved Cantina Sitters",
+    "operations": [
+      {
+        "action": "patch",
+        "source": "Improved Cantina Sitters/Improved Cantina Sitters",
+        "namespace": null
+      }
+    ]
+  },
+  {
+    "name": "Helena Shan Improvement",
+    "operations": [
+      {
+        "action": "patch",
+        "source": "HSI/HSI",
+        "namespace": null
+      }
+    ]
+  },
+  {
+    "name": "Bastila's Dark Bodysuit (regular)",
+    "operations": [
+      {
+        "action": "patch",
+        "source": "BDB/BDB",
+        "namespace": 0
+      }
+    ]
+  },
+  {
+    "name": "Taris Dueling Arena Adjustment",
+    "operations": [
+      {
+        "action": "patch",
+        "source": "[K1]_Taris_Dueling_Arena_Adjustment_v1.4/[K1]_Taris_Dueling_Arena_Adjustment_v1.4",
+        "namespace": null
+      }
+    ]
+  },
+  {
+    "name": "Bendak Non-Darkside Option",
+    "operations": [
+      {
+        "action": "file",
+        "source": "tar02_duelorg021.dlg",
+        "target": "Override/tar02_duelorg021.dlg"
+      }
+    ]
+  },
+  {
+    "name": "Kashyyyk Forcefield Rework",
+    "operations": [
+      {
+        "action": "patch",
+        "source": "[K1]_Control_Panel_For_Kashyyyk_Shadowlands_Forcefield_v1.1/[K1]_Control_Panel_For_Kashyyyk_Shadowlands_Forcefield_v1.1",
+        "namespace": null
+      }
+    ]
+  },
+  {
+    "name": "Swoop Platform Repair (Full)",
+    "operations": [
+      {
+        "action": "patch",
+        "source": "[K1] Swoop platform models repairs/[K1] Swoop platform models repairs",
+        "namespace": 0
+      }
+    ]
+  },
+  {
+    "name": "Engine Lab Bench",
+    "operations": [
+      {
+        "action": "patch",
+        "source": "[K1]_Vulkar_Accel_Bench_v1.0.1/[K1]_Vulkar_Accel_Bench_v1.0.1",
+        "namespace": null
+      }
+    ]
+  },
+  {
+    "name": "Missing Lamps Fix (pillar fix only)",
+    "operations": [
+      {
+        "action": "patch",
+        "source": "[K1]_UWTMF_Missing_Lamps_Fix_v1.0.0/[K1]_UWTMF_Missing_Lamps_Fix_v1.0.0",
+        "namespace": 1
+      }
+    ]
+  },
+  {
+    "name": "Czerka Business Attire",
+    "operations": [
+      {
+        "action": "patch",
+        "source": "JC's Czerka - Business Attire for K1",
+        "namespace": null
+      }
+    ]
+  },
+  {
+    "name": "Sith Soldier Texture Restoration",
+    "operations": [
+      {
+        "action": "patch",
+        "source": "Sith Soldier Texture Restoration-v2.4",
+        "namespace": 0
+      }
+    ]
+  },
+  {
+    "name": "Diversified Wounded Republic Soldiers",
+    "operations": [
+      {
+        "action": "patch",
+        "source": "[K1]_Diversified_Wounded_Republic_Soldiers_On_Taris_v1.4/[K1]_Diversified_Wounded_Republic_Soldiers_On_Taris_v1.4",
+        "namespace": null
+      }
+    ]
+  },
+  {
+    "name": "Diversified Jedi Captives",
+    "operations": [
+      {
+        "action": "patch",
+        "source": "[K1]_DJC_v1.2_R-KOTOR_BUILD/[K1]_DJC_v1.2_R-KOTOR_BUILD",
+        "namespace": null
+      }
+    ]
+  },
+  {
+    "name": "Juhani Romance Enhancement",
+    "operations": [
+      {
+        "action": "patch",
+        "source": "JRE/JRE",
+        "namespace": null
+      }
+    ]
+  },
+  {
+    "name": "Dodonna's Transmission (Revisited)",
+    "operations": [
+      {
+        "action": "patch",
+        "source": "[K1]_Dodonna's_Transmission_v1.1 CENSORED/[K1]_Dodonna's_Transmission_v1.1",
+        "namespace": 1
+      }
+    ]
+  },
+  {
+    "name": "Movie-Style Endgame Holograms",
+    "operations": [
+      {
+        "action": "patch",
+        "source": "[K1]_Movie-Style_Holograms_v1.1_R-KOTOR_BUILD/[K1]_Movie-Style_Holograms_v1.1_R-KOTOR_BUILD",
+        "namespace": null
+      }
+    ]
+  },
+  {
+    "name": "Movie-Style Twisted Rancor Holograms",
+    "operations": [
+      {
+        "action": "patch",
+        "source": "[K1]_Movie-Style_Holograms_For_Twisted_Rancor_Trio_Puzzle/[K1]_Movie-Style_Holograms_For_Twisted_Rancor_Trio_Puzzle",
+        "namespace": null
+      }
+    ]
+  },
+  {
+    "name": "Movie-Style Rakatan Holograms",
+    "operations": [
+      {
+        "action": "patch",
+        "source": "[K1]_Movie-Style_Holograms_Part2_v1.1_R-KOTOR_BUILD/[K1]_Movie-Style_Holograms_Part2_v1.1_R-KOTOR_BUILD",
+        "namespace": null
+      }
+    ]
+  },
+  {
+    "name": "Elder Droid Unique VO",
+    "operations": [
+      {
+        "action": "patch",
+        "source": "Droid Unique VO/Droid Unique VO",
+        "namespace": 0
+      }
+    ]
+  },
+  {
+    "name": "Ajunta Pall's Swords (non-WMO)",
+    "operations": [
+      {
+        "action": "patch",
+        "source": "Ajunta&#39;s Swords",
+        "namespace": 0
+      }
+    ]
+  },
+  {
+    "name": "Ajunta Pall's Blade (compat install)",
+    "operations": [
+      {
+        "action": "patch",
+        "source": "[K1]_Legends_Ajunta_Pall's_Blade_v1.0.2b/[K1]_Legends_Ajunta_Pall's_Blade_v1.0.2b",
+        "namespace": 2
+      }
+    ]
+  },
+  {
+    "name": "JC's Mandalorian Armor (Option A)",
+    "operations": [
+      {
+        "action": "patch",
+        "source": "KOTOR1-Mandalorian-Armor_v2.0.0",
+        "namespace": 0,
+        "standalone_option": true
+      }
+    ]
+  },
+  {
+    "name": "Multifire and Autofire (option 2)",
+    "operations": [
+      {
+        "action": "patch",
+        "source": "Multifire and Autofire-1711-1-2-2-1769975013",
+        "namespace": 1
+      }
+    ]
+  },
+  {
+    "name": "Gaffi Stick Improvement",
+    "operations": [
+      {
+        "action": "patch",
+        "source": "Gaffi Stick Improvement/Gaffi Stick Improvement",
+        "namespace": null
+      }
+    ]
+  },
+  {
+    "name": "Quarterstaff Replacement Pack",
+    "operations": [
+      {
+        "action": "copy",
+        "source": "QSRPK1/QSRPK1/For Override"
+      }
+    ]
+  },
+  {
+    "name": "Dantooine Training Lightsabers",
+    "operations": [
+      {
+        "action": "patch",
+        "source": "DTL/DTL",
+        "namespace": null
+      }
+    ]
+  },
+  {
+    "name": "Logical Datapads",
+    "operations": [
+      {
+        "action": "patch",
+        "source": "Logical Datapads/Logical Datapads",
+        "namespace": null
+      }
+    ]
+  },
+  {
+    "name": "Realistic Visual Effects",
+    "operations": [
+      {
+        "action": "patch",
+        "source": "visual_effects_k1",
+        "namespace": null
+      }
+    ]
+  },
+  {
+    "name": "Minor Music Tweaks",
+    "operations": [
+      {
+        "action": "patch",
+        "source": "CK-Minor music tweaks/Minor music tweaks",
+        "namespace": null
+      }
+    ]
+  },
+  {
+    "name": "NPC Alignment Fix",
+    "operations": [
+      {
+        "action": "patch",
+        "source": "NPC_Alignment_Fix_v1_1",
+        "namespace": null
+      }
+    ]
+  },
+  {
+    "name": "Repair Affects Stun Droid",
+    "operations": [
+      {
+        "action": "patch",
+        "source": "[K1] Repair Affects Stun Droid/[K1] Repair Affects Stun Droid",
+        "namespace": null
+      }
+    ]
+  },
+  {
+    "name": "Alignment Affects Force Powers (+Treat Injury)",
+    "operations": [
+      {
+        "action": "patch",
+        "source": "Alignment_Affects_Force_Powers_K1_v1c1c1/Alignment_Affects_Force_Powers_K1_v1c1c1/Main Install",
+        "namespace": 1
+      }
+    ]
+  },
+  {
+    "name": "Galaxy Map Fix Pack (no widescreen)",
+    "operations": [
+      {
+        "action": "patch",
+        "source": "Galaxy Map Fix Pack CENSORED/Galaxy Map Fix Pack",
+        "namespace": 0
+      }
+    ]
+  },
+  {
+    "name": "Remove Duplicate TGA/TPC (delete TPC)",
+    "operations": [
+      {
+        "action": "dedupe"
+      }
+    ]
+  },
+  {
+    "name": "Republic Soldier Fix (override + soldier clothing)",
+    "operations": [
+      {
+        "action": "copy",
+        "source": "KOTOR1-Republic-Soldier_v1.4.0/Override"
+      },
+      {
+        "action": "copy",
+        "source": "KOTOR1-Republic-Soldier_v1.4.0/Player Clothing",
+        "only": [
+          "PFBBL*",
+          "PMBBL*"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "Republic Soldier's New Shade - option 3",
+    "operations": [
+      {
+        "action": "patch",
+        "source": "[K1]_Republic_Soldier's_New_Shade_v1.1.1/[K1]_Republic_Soldier's_New_Shade_v1.1.1",
+        "namespace": 3
+      }
+    ]
+  },
+  {
+    "name": "Republic Soldier's New Shade - option 5",
+    "operations": [
+      {
+        "action": "patch",
+        "source": "[K1]_Republic_Soldier's_New_Shade_v1.1.1/[K1]_Republic_Soldier's_New_Shade_v1.1.1",
+        "namespace": 5
+      }
+    ]
+  },
+  {
+    "name": "Character Textures & Model Fixes (Redrob, cleaned)",
+    "operations": [
+      {
+        "action": "redrob",
+        "source": "Upscale+ Character Fixes - KotOR V0.52 (2x tpc)/Copy contents to KotOR's Override folder",
+        "exclude": [
+          "c_drdastro01.tpc",
+          "c_drdastro03.tpc",
+          "c_drdprot01.tpc",
+          "c_drdprot02.tpc",
+          "c_drdprot03.tpc",
+          "c_drdprot04.tpc",
+          "c_drdwar01.tpc",
+          "c_drdwar02.tpc",
+          "c_drdwar03.tpc",
+          "c_drdwar04.tpc",
+          "c_drdwar05.tpc",
+          "c_gammorean01.tpc",
+          "c_gammorean02.tpc",
+          "c_gammorean03.tpc",
+          "c_gammorean04.tpc",
+          "c_gammorean_low.tpc",
+          "c_ithorian01.tpc",
+          "c_ithorian02.tpc",
+          "c_ithorian03.tpc",
+          "l_alien02.mdl",
+          "l_alien02.mdx",
+          "l_alien05.mdl",
+          "l_alien05.mdx",
+          "n_astromech01.tpc",
+          "n_astromech02.tpc",
+          "n_commm01.tpc",
+          "n_commm02.tpc",
+          "n_commm03.tpc",
+          "n_commm04.tpc",
+          "n_commm05.tpc",
+          "n_commm06.tpc",
+          "n_commm08.tpc",
+          "n_darthmalak01.tpc",
+          "n_darthmalakh01.tpc",
+          "n_darthrevan01.tpc",
+          "n_duros01.tpc",
+          "n_duros02.tpc",
+          "n_duros03.tpc",
+          "n_jedimalekh02.tpc",
+          "n_repsold.mdl",
+          "n_repsold.mdx",
+          "n_repsold01.tpc",
+          "n_repsold_f.mdl",
+          "n_repsold_f.mdx",
+          "n_repsold_f01.tpc",
+          "n_selkath.mdl",
+          "n_selkath.mdx",
+          "n_sithsoldier.mdl",
+          "n_sithsoldier.mdx",
+          "n_tusken02.tpc",
+          "n_tusken03.tpc",
+          "n_tusken04.tpc",
+          "n_tusken05.tpc",
+          "n_tusken_f.tpc",
+          "n_tusken_f2.tpc",
+          "n_twilekf.mdl",
+          "n_twilekf.mdx",
+          "n_twilekfb01.tpc",
+          "n_twilekfc01.tpc",
+          "p_bastilabb02.mdl",
+          "p_bastilabb02.mdx",
+          "p_bastilah04.tpc",
+          "p_candba01.tpc",
+          "p_candbb01.tpc",
+          "p_candh01.tpc",
+          "p_carthbb01.tpc",
+          "p_hk47_01.tpc",
+          "p_joleeba01.tpc",
+          "p_joleebb01.tpc",
+          "p_joleeh01.tpc",
+          "p_juhanibb.mdl",
+          "p_juhanibb.mdx",
+          "p_juhanibb01.tpc",
+          "p_juhanih.mdl",
+          "p_juhanih.mdx",
+          "p_juhanih01.tpc",
+          "p_t3m3_01.tpc",
+          "p_zaalbar02.tpc",
+          "pfbbl.mdl",
+          "pfbbl.mdx",
+          "pfbbl01.tpc",
+          "pfbe07.tpc",
+          "pfbh04.tpc",
+          "pfbh07.tpc",
+          "pfbi01.tpc",
+          "pfbi02.tpc",
+          "pfbi03.tpc",
+          "pfbi04.tpc",
+          "pfbil.mdl",
+          "pfbil.mdx",
+          "pfbim.mdl",
+          "pfbim.mdx",
+          "pfbis.mdl",
+          "pfbis.mdx",
+          "pmbbl.mdl",
+          "pmbbl.mdx",
+          "pmbbl01.tpc",
+          "pmbe07.tpc",
+          "pmbh04.tpc",
+          "pmbh07.tpc",
+          "pmbi01.tpc",
+          "pmbi02.tpc",
+          "pmbi03.tpc",
+          "pmbi04.tpc",
+          "pmbil.mdl",
+          "pmbil.mdx",
+          "pmbim.mdl",
+          "pmbim.mdx",
+          "pmbis.mdl",
+          "pmbis.mdx",
+          "pmbj01.tpc",
+          "twilek_f01.tpc",
+          "twilek_f02.tpc",
+          "twilek_f03.tpc",
+          "twilek_f04.tpc"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "Turret Minigame Remover",
+    "operations": [
+      {
+        "action": "copy",
+        "source": "NO_Fighters.zip-90-v1-0"
+      }
+    ]
+  },
+  {
+    "name": "Recruit T3-M4 Early",
+    "operations": [
+      {
+        "action": "copy",
+        "source": "RecruitT3M4Early/RecruitT3M4Early"
+      }
+    ]
+  },
+  {
+    "name": "All Hands on Deck - Leviathan Prison Break",
+    "operations": [
+      {
+        "action": "patch",
+        "source": "[K1]_All_Hands_on_Deck_for_the_Leviathan_Prison_Break/[K1]_All_Hands_on_Deck_for_the_Leviathan_Prison_Break",
+        "namespace": null
+      }
+    ]
+  },
+  {
+    "name": "Czerka Business Attire - HD Ithorian patch",
+    "operations": [
+      {
+        "action": "copy",
+        "source": "Czerka Business Attire - Dark Hope Ithorian Compatch"
+      }
+    ]
+  },
+  {
+    "name": "Dark-Side Ending Cutscene Enhancement",
+    "operations": [
+      {
+        "action": "patch",
+        "source": "[K1]_Dark_Side_Ending_Cutscene_Enhancement_v1.2/[K1]_Dark_Side_Ending_Cutscene_Enhancement_v1.2",
+        "namespace": null
+      }
+    ]
+  },
+  {
+    "name": "Yavin Hangar - Vurt Ebon Hawk patch",
+    "operations": [
+      {
+        "action": "copy",
+        "source": "Vurt-Yavin Compatch"
+      },
+      {
+        "action": "delete",
+        "names": [
+          "yvh_ehawk.tpc"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "UCO patch - JC Minor Fixes",
+    "operations": [
+      {
+        "action": "uco",
+        "source": "JC's Minor Fixes - Compatibility Patch-1282-4-1-1629713341/JC's Minor Fixes - Patch/Straight Fixes",
+        "exclude": []
+      },
+      {
+        "action": "uco",
+        "source": "JC's Minor Fixes - Compatibility Patch-1282-4-1-1629713341/JC's Minor Fixes - Patch/Resolution Fixes",
+        "exclude": ["PMBJ01.tpc"]
+      },
+      {
+        "action": "uco",
+        "source": "JC's Minor Fixes - Compatibility Patch-1282-4-1-1629713341/JC's Minor Fixes - Patch/Aesthetic Improvements",
+        "exclude": [
+          "N_CommM02.*",
+          "N_CommM03.*",
+          "N_CommM04.*",
+          "N_CommM05.*",
+          "N_CommM06.*",
+          "N_CommM07.*",
+          "N_CommM08.*"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "UCO patch - K1CP",
+    "operations": [
+      {
+        "action": "uco",
+        "source": "KOTOR 1 Community Patch - Compatibility Patch-1282-4-1-1629713397/KOTOR 1 Community Patch - Patch",
+        "exclude": [
+          "PLC_SSldCrps.tpc",
+          "N_CommM01.*",
+          "N_CommM02.*",
+          "N_CommM03.*",
+          "N_CommM04.*",
+          "N_CommM05.*",
+          "N_CommM06.*",
+          "N_CommM08.*"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "UCO patch - Juhani Cathar Head",
+    "operations": [
+      {
+        "action": "uco",
+        "source": "Miscellaneous Compatibility Patches-1282-4-1-1629713437/Miscellaneous Compatibility Patches/Juhani Cathar Head - Patch",
+        "exclude": []
+      }
+    ]
+  },
+  {
+    "name": "UCO patch - Sherruk",
+    "operations": [
+      {
+        "action": "uco",
+        "source": "Miscellaneous Compatibility Patches-1282-4-1-1629713437/Miscellaneous Compatibility Patches/Sherruk with Lightsabers - Patch",
+        "exclude": []
+      }
+    ]
+  },
+  {
+    "name": "UCO patch - Thigh-High Boots (+Optional)",
+    "operations": [
+      {
+        "action": "uco",
+        "source": "Miscellaneous Compatibility Patches-1282-4-1-1629713437/Miscellaneous Compatibility Patches/Thigh-High Boots for Twi'lek - Patch/NPC Replacement",
+        "exclude": []
+      },
+      {
+        "action": "uco",
+        "source": "Miscellaneous Compatibility Patches-1282-4-1-1629713437/Miscellaneous Compatibility Patches/Thigh-High Boots for Twi'lek - Patch/NPC Replacement/Optional",
+        "exclude": []
+      }
+    ]
+  },
+  {
+    "name": "High Resolution Menus (1920×1080)",
+    "operations": [
+      {
+        "action": "copy",
+        "source": "k1hrm/16-by-9/gui.1920x1080",
+        "raw": true
+      }
+    ]
+  },
+  {
+    "name": "Galaxy Map Fix HR Menu Patch (1920×1080)",
+    "operations": [
+      {
+        "action": "copy",
+        "source": "HR Menu Patch/16-by-9/gui.1920x1080",
+        "raw": true
+      }
+    ]
+  },
+  {
+    "name": "Replacement movies (1920×1080)",
+    "operations": [
+      {
+        "action": "copy",
+        "source": "movies/1920x1080",
+        "dest": "movies",
+        "raw": true
+      }
+    ]
+  }
+]

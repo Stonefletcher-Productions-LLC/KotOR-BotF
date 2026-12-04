@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "repository": "Stonefletcher-Productions-LLC/KotOR-BotF",
-  "generatedAt": "2026-12-04T15:46:49.327Z",
+  "generatedAt": "2026-12-04T18:49:55.899Z",
   "source": "GitHub Actions snapshot",
   "baselineAccepted": false,
   "acceptedRevision": null,
@@ -663,10 +663,10 @@
         "area:compatibility",
         "type:validation"
       ],
-      "updatedAt": "2026-12-03T01:14:46Z",
+      "updatedAt": "2026-12-04T17:30:44Z",
       "closedAt": null,
       "checklist": {
-        "done": 0,
+        "done": 2,
         "total": 6
       }
     },
@@ -679,7 +679,7 @@
         "area:compatibility",
         "type:validation"
       ],
-      "updatedAt": "2026-12-03T01:14:48Z",
+      "updatedAt": "2026-12-04T17:30:13Z",
       "closedAt": null,
       "checklist": {
         "done": 0,
@@ -1021,11 +1021,11 @@
     {
       "number": 46,
       "title": "Offer temporary UPnP port mapping for self-hosted internet invites",
-      "state": "open",
+      "state": "closed",
       "url": "https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/46",
       "labels": [],
-      "updatedAt": "2026-12-03T21:37:30Z",
-      "closedAt": null,
+      "updatedAt": "2026-12-04T17:07:05Z",
+      "closedAt": "2026-12-04T17:07:05Z",
       "checklist": null
     },
     {
@@ -1037,7 +1037,7 @@
         "area:network",
         "status:in-progress"
       ],
-      "updatedAt": "2026-12-03T21:37:31Z",
+      "updatedAt": "2026-12-04T17:08:19Z",
       "closedAt": null,
       "checklist": null
     },
@@ -1147,11 +1147,11 @@
     {
       "number": 78,
       "title": "Verify native guest equipment changes in paired co-op",
-      "state": "open",
+      "state": "closed",
       "url": "https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/78",
       "labels": [],
-      "updatedAt": "2026-12-04T02:41:47Z",
-      "closedAt": null,
+      "updatedAt": "2026-12-04T17:06:56Z",
+      "closedAt": "2026-12-04T17:06:55Z",
       "checklist": null
     },
     {
@@ -1176,6 +1176,21 @@
       "updatedAt": "2026-12-04T15:46:26Z",
       "closedAt": "2026-12-04T15:46:26Z",
       "checklist": null
+    },
+    {
+      "number": 145,
+      "title": "Install recipe: remove 14 Redrob TPCs that hide installed high-res TGA reskins",
+      "state": "open",
+      "url": "https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/145",
+      "labels": [
+        "area:compatibility"
+      ],
+      "updatedAt": "2026-12-04T18:49:41Z",
+      "closedAt": null,
+      "checklist": {
+        "done": 0,
+        "total": 3
+      }
     }
   ],
   "pairedGates": [

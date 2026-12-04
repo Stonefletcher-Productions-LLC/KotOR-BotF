@@ -105,6 +105,7 @@
 #include "talent.h"
 #include "turret.h"
 #include "worldtime.h"
+#include "cooplogshare.h"
 
 namespace reone {
 
@@ -1299,10 +1300,15 @@ public:
     bool isConversationRequestedOf(uint32_t id) const {
         return id != script::kObjectInvalid && _conversationRequestTarget == id;
     }
-    /** Co-op fork: \p id's conversation script is answering a request to talk to it. */
+    /**
+     * Co-op fork: \p id's conversation script is answering a request to talk
+     * to it. The request is the event's own mark, so this holds after a later
+     * request replaced it, or after a save and load, as well.
+     */
     bool isAnsweringConversationRequest(uint32_t id) const {
-        return _conversationAnswerer == id && isConversationRequestedOf(id);
+        return id != script::kObjectInvalid && _conversationAnswerer == id;
     }
+    uint32_t conversationAnswerer() const { return _conversationAnswerer; }
     void setConversationAnswerer(uint32_t id) { _conversationAnswerer = id; }
     /**
      * Co-op fork: \p target's conversation script has run. A request to it
@@ -1314,7 +1320,8 @@ public:
      * Co-op fork, each simulation tick: lets go of locks on the player's
      * clicks and input that nothing owns any more, loudly (warn):
      * - a request to talk whose target is gone, or no longer in the area,
-     *   before its conversation event reached it;
+     *   before its conversation event reached it, or that no script answered
+     *   within kConversationRequestSeconds of play;
      * - the conversation under way, once the admission of the request that
      *   raised it died with its holder (a creature walking up to talk,
      *   destroyed on the way);
@@ -1510,6 +1517,15 @@ public:
 
     /** Whether the screen shown has a text box that takes typing now (GameGUI::wantsTextInput). */
     bool wantsTextInput() const;
+
+    /** The player's answer to the log-sharing prompt (cooplogshare.h): a guest shares its log only on yes. */
+    const CoopLogConsent &coopLogConsent() const { return _coopLogConsent; }
+    /**
+     * Lets the log-sharing prompt show: the engine calls it when a window is
+     * drawn (not headless, not a dedicated host). It shows at the main menu
+     * unless the player ticked "Don't show this again".
+     */
+    void enableCoopLogPrompt();
 
     resource::CursorType cursorType() const {
         return _pointer->type();
@@ -2857,6 +2873,8 @@ private:
     GlobalFade::DialogTicket _conversationRequest;
     /** The one the pending request to talk was sent to. */
     uint32_t _conversationRequestTarget {script::kObjectInvalid};
+    /** How long, in seconds of play, the pending request to talk has waited on its answer. */
+    float _conversationRequestSeconds {0.0f};
     /** The one whose conversation script is answering that request now. */
     uint32_t _conversationAnswerer {script::kObjectInvalid};
     /** See updateDialogLocks: how long each lock has gone without an owner, and how many were let go. */
@@ -2865,6 +2883,11 @@ private:
     uint64_t _dialogLockReleases {0};
     /** See admitConversationRequest. */
     bool _conversationRequestAdmitted {false};
+    /**
+     * A headless or tick-gated (harness) run draws no brightness pass, so its
+     * captures do not follow the player's brightness (Game::init).
+     */
+    bool _neutralGamma {false};
     std::vector<HostileHilite> _hostileHilites;
 
     void showTarget(const std::shared_ptr<Object> &object, bool look, bool camera);
@@ -3026,6 +3049,7 @@ private:
     std::shared_ptr<CoopSession> _coop;
     std::shared_ptr<net::PortMapping> _coopPortMapping;
     std::string _coopInternetIpv6;
+    std::vector<std::string> _coopInternetLan; // appended to the internet invite for same-LAN guests
     uint16_t _coopHostPort {0};
     std::shared_ptr<CoopLaunch> _coopDefaults; // shared: CoopLaunch is incomplete here
     std::shared_ptr<CoopPreparation> _coopPreparation;
@@ -3061,6 +3085,12 @@ private:
     /** Where the system cursor is to be moved, until the driver takes it. */
     std::optional<glm::ivec2> _pointerWarp;
     bool _showImGui {false};
+    // Sharing logs with the host (cooplogshare.h): the saved answer, and the
+    // prompt that asks for it at the start.
+    CoopLogConsent _coopLogConsent;
+    bool _coopLogPromptAllowed {false};
+    bool _coopLogPrompt {false};
+    bool _coopLogPromptDontAsk {false};
 
     static constexpr uint32_t kFirstRuntimeObjectId = 2; // ids 0 and 1 are reserved
     uint32_t _nextObjectId {kFirstRuntimeObjectId};
@@ -3766,6 +3796,9 @@ private:
     void updateSceneGraph(float dt);
     void updateVisualEffects(float dt);
     void updateImGui(float dt);
+    void updateCoopLogPrompt();
+    void answerCoopLogPrompt(bool share);
+    std::filesystem::path coopLogConsentPath() const;
 
     // END Updates
 
@@ -3998,6 +4031,7 @@ private:
     void consolePazaakStand(const ConsoleArgs &tokens);
     void consolePazaakForfeit(const ConsoleArgs &tokens);
     void consoleShowImGui(const ConsoleArgs &tokens);
+    void consoleCoopShareLogs(const ConsoleArgs &tokens);
     void consoleShowPath(const ConsoleArgs &tokens);
     void consoleDumpState(const ConsoleArgs &tokens);
     void consoleTickGate(const ConsoleArgs &tokens);

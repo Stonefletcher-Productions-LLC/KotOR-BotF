@@ -29,6 +29,7 @@
 #include "globalfade.h"
 #include "coopidmap.h"
 #include "coopjoinqueue.h"
+#include "cooplogshare.h"
 #include "guestbenchscreen.h"
 #include "coopvisual.h"
 #include "visualeffectpresenter.h"
@@ -114,6 +115,12 @@ struct CoopConfig {
     // acknowledged) drops every snapshot it gets; it is sent a full one at
     // most this often instead of every tick.
     float loadingSnapshotSeconds {0.25f};
+    // Sharing logs with the host (cooplogshare.h). Host: the folder this
+    // session's shared logs go in, one subfolder per guest; empty keeps none.
+    // Client: the log this game writes (engine.log), streamed to the host
+    // while the player's answer to the prompt is yes; empty sends nothing.
+    std::filesystem::path logInbox;
+    std::filesystem::path logFile;
 };
 
 /** How long a saved rejoin token stays good. */
@@ -205,6 +212,18 @@ public:
     std::string serializePartyPreferences() const;
     bool restorePartyPreferences(const std::string &text);
     static constexpr const char *kPartyPreferencesFile = "coop_party.json";
+    /**
+     * Host, Three-Player (issue #28): the host pressed Done on a party
+     * selection. Guests waiting for a seat the loaded campaign never had (a
+     * third participant) are seated now, and take a companion from the party
+     * the host just confirmed. Nothing else seats them.
+     */
+    void onHostPartySelectionConfirmed();
+    /**
+     * Host: guest seats the loaded campaign checkpoint recorded, -1 when it
+     * recorded none (the layout chosen when hosting started governs).
+     */
+    int layoutSeats() const { return _layoutSeats; }
     bool isClient() const { return _config.role == CoopRole::Client; }
     /** Client: the content toggles the host's last ModuleInfo carried (game::ContentToggles bits), if any. */
     std::optional<uint8_t> hostContentToggleBits() const { return _module.contentToggles; }
@@ -330,6 +349,7 @@ public:
         std::string name;
         std::string companion; // tag of the companion they control; empty while waiting
         bool waiting {false};  // waiting for the host's Accept / Decline
+        bool seatPending {false}; // admitted, spectating until the host confirms a party selection
     };
     std::vector<PlayerSummary> players() const;
 
@@ -687,6 +707,7 @@ private:
         bool trusted {false};  // came back with the token of a join the host approved: no prompt
         bool replaced {false}; // dropped because the same player reconnected: its token stays
         bool approved {false}; // the host let this player in (see hostMarkApproved)
+        bool seatPending {false}; // Three-Player: admitted beyond the campaign's seats; waits for a party selection
         uint64_t requestOrder {0}; // when its join request's message arrived (slot request, Free Mode character)
         enum class Approval {
             None,
@@ -817,6 +838,13 @@ private:
     std::map<std::string, std::string> _reservations;
     // Save-wide NPC slots, not runtime objects, tags, or authentication grants.
     std::map<std::string, int> _partyPreferences;
+    // Issue #28, Three-Player: guest seats the loaded checkpoint recorded (-1:
+    // none recorded) and the guests holding a seat in this campaign state. A
+    // guest beyond them waits for the host to confirm a party selection.
+    int _layoutSeats {-1};
+    std::set<std::string> _seatHolders;
+    bool hostSeatAvailable(const HostClient &client) const;
+    int savedLayoutSeats() const;
     /**
      * A rejoin token handed out this session. Holding one proves who a player
      * is; it does not make them a member. Only a join the host actually let
@@ -1075,6 +1103,12 @@ private:
     // Reconnect after a drop
     uint64_t _rejoinToken {0};
     bool _everJoined {false};
+    // Client: this game's logs on their way to the host (cooplogshare.h).
+    std::unique_ptr<CoopLogOutbox> _logOutbox;
+    std::chrono::steady_clock::time_point _logSendNext;
+    bool _logShareAnnounced {false};
+    // Host: each guest's shared logs, by client id.
+    std::map<uint32_t, CoopLogInbox> _logInboxes;
     bool _reconnecting {false}; // from a drop until the host welcomes us back
     bool _lostShown {false};    // the "connection lost" popup went up
     bool _defeatShown {false};  // client: "Party defeated: the host is choosing..." is up
@@ -1244,6 +1278,7 @@ private:
     void clientHandleBark(const net::Bark &bark);
     void hostHandleChat(HostClient &client, const net::ChatSend &chat);
     void hostHandlePing(HostClient &client, const net::PingSend &ping);
+    void hostHandleLogChunk(HostClient &client, const net::LogChunk &chunk);
     void hostRelayChat(uint32_t sender, const std::string &name, net::ChatChannel channel, const std::string &text);
     void hostRelayPing(uint32_t sender, const std::string &name, const glm::vec3 &point, uint32_t objectId);
     void chatReceived(const net::ChatMessage &message);
@@ -1374,6 +1409,7 @@ private:
     void clientHandleDisconnect(const std::string &reason);
     void clientUpdateReconnect();
     void clientSendHello();
+    void clientUpdateLogShare();
     void clientApplyEntity(const net::EntityRecord &record);
     /** A replica whose clip never reached its model (bound, or loaded, late): start it at the host's time now. */
     void clientStartMissedAnimations(uint32_t tick);
@@ -1423,7 +1459,7 @@ const char *coopNoControlNotice(uint32_t controlled, bool hasActor);
 /** Free Mode: a new guest character from what character generation made. */
 net::GuestCharacter coopGuestFromCharacter(Game &game, const Character &character);
 /** Paired mode: a level 1 guest the campaign has not seen keeps only the creation
- * kit (bounded stacks, no upgrades) and at most the protagonist's XP. Other
+ * kit (bounded stacks, no upgrades), no credits and at most the protagonist's XP. Other
  * characters are returned unchanged. */
 net::GuestCharacter coopSanitizeNewPairedGuest(const net::GuestCharacter &guest, int32_t protagonistXP);
 

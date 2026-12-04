@@ -31,6 +31,7 @@
 
 #include <filesystem>
 
+#include "reone/game/cooplogshare.h"
 #include "reone/graphics/surfacedetail.h"
 #include "reone/resource/savesroot.h"
 
@@ -81,6 +82,9 @@ int main(int argc, char **argv) {
         options->graphics.normalMapFolder = graphics::surfacedetail::defaultFolder(exe).string();
     }
     try {
+        // Last run's log is kept as engine.prev.log: a crash's log survives the
+        // restart, and a guest that shares its log sends it too (cooplogshare.h).
+        game::keepPreviousLog(kLogFilename);
         Logger::instance.init(options->logging.severity, options->logging.channels, kLogFilename);
         installCrashReport(Logger::instance);
         info(kEngineStartupMessage);

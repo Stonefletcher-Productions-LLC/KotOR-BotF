@@ -37,6 +37,48 @@ a second guest joining a Host Co-op save loaded as Three-Player. A guest who
 drops keeps their pair for a rejoin. Orders the host had not yet carried out
 are discarded and are not replayed.
 
+### Party assignments across sessions
+
+The host's save keeps the co-op party metadata in `coop_party.json` beside the
+save. It records:
+
+- **`players`**: each Three-Player guest's companion, by name and roster slot.
+  Runtime object IDs are not saved.
+- **`pairedNpc`**: the Host Co-op guest's companion. The host's pair is the
+  protagonist and the other fielded companion. The guest's own character is
+  saved on the guest's computer.
+- **`seats`**: the number of guest seats in the campaign. It is written only when
+  it cannot be worked out from the other entries: one seat per remembered player,
+  or one for a Host Co-op pair. Older builds ignore it, and saves that do not
+  need it are unchanged. A save made in Host Co-op records one seat, even when it
+  was loaded from a Three-Player save.
+
+These rules apply when a campaign is played again:
+
+- **New session.** Guests named in the save get their companions back, in any
+  joining order. In Host Co-op the guest's pair comes back, and the host keeps
+  the other companion. A save that remembers no players, such as a retail or
+  solo save, uses the layout chosen when hosting started.
+- **Reconnect.** A guest who drops keeps their seat and companion for a rejoin
+  with their token. The AI controls the companion meanwhile, and queued orders
+  are discarded, including during combat. Nobody else takes the companion.
+- **Plot overrides.** When the story forces a party without a guest's companion,
+  that guest spectates but keeps their seat. Saving and loading during the
+  override keeps the original choice. When the companion returns, it goes back
+  to the same guest without a party selection.
+- **A third participant.** A guest beyond the save's seats spectates first. This
+  includes the second guest when a Host Co-op save is hosted as Three-Player, or
+  a newcomer to a Three-Player save that recorded one guest. Accepting the join
+  only admits them. They take a companion when the host presses **Done** on a
+  party selection, from the party the host confirmed. A rejoin token,
+  ask-to-join being turned off, or naming a companion does not seat them. The
+  host's player list shows them as *spectating until you confirm the next party
+  selection*, and the guest is told the same. Once seated, they keep the seat
+  for rejoins and later saves.
+- **Loading during a session.** Loading a save resets the seats to what that
+  save records. Loading a Host Co-op save while two guests are connected
+  therefore holds the second guest until the next party selection.
+
 ## Four-character progression and balance
 
 Paired mode keeps the campaign's XP awards: adding a fourth character does not
@@ -58,8 +100,8 @@ characters retain their own equipment. The paired guest uses the same difficulty
 adjustment and natural vitality/Force recovery rules as the story party; natural
 recovery does not revive a dead guest.
 The host does not trust the guest's copy of a new character: a level 1
-character the campaign has not seen before keeps only this creation kit and at
-most the protagonist's XP. Every guest item's stack is bounded by its base item's
+character the campaign has not seen before keeps only this creation kit, no
+credits and at most the protagonist's XP. Every guest item's stack is bounded by its base item's
 maximum when the character spawns.
 Co-op level-ups use the normal character level-up routine for vitality restoration,
 Force gains and level history, while retaining host validation of the choices.
@@ -112,6 +154,48 @@ internet connections, gameplay under WAN conditions and a publicly operated
 default service remain open. [Internet play milestone](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/38)
 
 See the [upstream co-op guide](../doc/coop.md) for network setup and controls (note: upstream documents Free Mode and `--dedicated`, which are retired in Bonds of the Force; see [dedicated_host.md](dedicated_host.md)).
+
+## Sharing logs with the host
+
+Each guest who agrees sends their game log to the host, so whoever hosts a
+session has every player's log for bug reports and crash triage. The design
+follows the SOSGSGMP mod's reports.
+
+**Asking first.** Sharing is opt-in. At each start, a window over the main menu
+asks whether to share. It lists what is sent and offers **Share my log** or
+**Don't share**. Ticking **Don't show this again** keeps the answer and stops
+the window. The answer is stored in `coop_logshare.json` next to `reone.cfg`.
+To change it later, enter `coopsharelogs 1`, `coopsharelogs 0` or
+`coopsharelogs ask` in the console. Headless runs do not show the window, and
+nothing is shared from them.
+
+**What a guest sends.** A guest that agreed sends two files after it joins:
+
+- this run's `engine.log`, followed as it grows
+- the previous run's `engine.prev.log`, sent once first
+
+At start-up, the engine renames the last run's log to `engine.prev.log`, so a
+crash's log is still there after a restart. Only whole lines are sent. Each
+file is capped at 32 MB per session, and a longer log sends its newest part.
+The user name and home folder are replaced with `<user>` and `<home>` before a
+line leaves the PC. Chat text, saves and other files are never sent. Sending is
+paced: chunks of at most 8 KB, at most 128 KB/s, and none while more than 16 KB
+of the guest's traffic is still waiting to reach the host. A HUD notice reminds
+the guest that the log is shared.
+
+**What the host keeps.** The host writes each guest's logs to its own folder:
+
+```
+<game folder>/coop-logs/<date-time of the session>/<player name>/engine.log
+<game folder>/coop-logs/<date-time of the session>/<player name>/engine.prev.log
+```
+
+The host's own `engine.log` is beside the executable, as always. A guest that
+reconnects keeps appending to its folder. The host keeps at most 40 MB of each
+file per guest. Chunks arrive numbered, and the host counts a gap or a replay as
+a protocol violation. If the disk refuses a write, the host stops keeping logs
+for the rest of the session and play continues. The message is `LogChunk`
+(id 180, protocol 24). Code: `cooplogshare.h`, `cooplogsession.cpp`.
 
 ---
 

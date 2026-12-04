@@ -12,6 +12,10 @@ printf '%s\n' "$what" >"$work/report/description.txt"
 for name in engine.log reone.cfg reone_settings.ini; do
     [ -f "$ROOT/$name" ] && cp "$ROOT/$name" "$work/report/"
 done
+# The co-op password is a reone.cfg option; reports get shared, so it stays out.
+if [ -f "$work/report/reone.cfg" ]; then
+    sed -i -E 's/^([[:space:]]*coop-password[[:space:]]*=).*/\1<redacted>/I' "$work/report/reone.cfg"
+fi
 if [ -d "$LOGS" ]; then
     mkdir -p "$work/report/logs"
     # shellcheck disable=SC2012

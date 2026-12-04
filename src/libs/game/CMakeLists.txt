@@ -22,6 +22,7 @@ set(GAME_HEADERS
     ${GAME_INCLUDE_DIR}/coopcommand.h
     ${GAME_INCLUDE_DIR}/coopflow.h
     ${GAME_INCLUDE_DIR}/coopjoinqueue.h
+    ${GAME_INCLUDE_DIR}/cooplogshare.h
     ${GAME_INCLUDE_DIR}/dedicated.h
     ${GAME_INCLUDE_DIR}/dedicatedgame.h
     ${GAME_INCLUDE_DIR}/cooploot.h
@@ -647,6 +648,8 @@ set(GAME_SOURCES
     ${GAME_SOURCE_DIR}/coopscene.cpp
     ${GAME_SOURCE_DIR}/coopmap.cpp
     ${GAME_SOURCE_DIR}/coopjoinqueue.cpp
+    ${GAME_SOURCE_DIR}/cooplogshare.cpp
+    ${GAME_SOURCE_DIR}/cooplogsession.cpp
     ${GAME_SOURCE_DIR}/coopbench.cpp
     ${GAME_SOURCE_DIR}/coopminigame.cpp
     ${GAME_SOURCE_DIR}/swoopautopilot.cpp

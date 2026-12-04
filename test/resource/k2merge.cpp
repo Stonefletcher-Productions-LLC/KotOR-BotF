@@ -26,7 +26,10 @@
 
 #include <map>
 
+#include "../fixtures/archive.h"
+
 #include "reone/resource/k2merge.h"
+#include "reone/resource/resources.h"
 #include "reone/resource/provider/scripts.h"
 #include "reone/resource/replacements.h"
 #include "reone/resource/strings.h"
@@ -305,4 +308,27 @@ TEST(K2Merge, script_names_with_the_k2_prefix_never_read_k1_scripts) {
     EXPECT_EQ(nullptr, scripts.get("k2:k_sp1_generic"));
     EXPECT_TRUE(isK2ScriptName("k2:k_sp1_generic"));
     EXPECT_FALSE(isK2ScriptName("k_sp1_generic"));
+}
+
+// The K2 set reads a texture both packs hold from the GUI pack, as upstream's
+// main set does (bcf03378b): it is mounted last, so it is searched first.
+TEST(K2Merge, a_texture_in_both_k2_packs_is_read_from_the_gui_pack) {
+    test::TmpDir k2("reone_test_k2merge_texture_packs");
+    test::writeKeyBif(k2.path, "data/sample.bif", {{"po_pcarth", ResType::Tpc, "chitin"}});
+    test::detail::writeFile(k2.path / "swkotor2.exe", "");
+    auto packs = k2.path / "texturepacks";
+    std::filesystem::create_directories(packs);
+    test::writeErf(packs / "swpc_tex_tpa.erf", ErfWriter::FileType::ERF,
+                   {{"po_pcarth", ResType::Tpc, "quality pack"}, {"fx_flame", ResType::Tpc, "quality pack"}});
+    test::writeErf(packs / "swpc_tex_gui.erf", ErfWriter::FileType::ERF,
+                   {{"po_pcarth", ResType::Tpc, "gui pack"}});
+
+    Resources set;
+    mountK2DataSources(set, k2.path);
+    auto text = [&set](const char *resRef) {
+        auto found = set.find(ResourceId(resRef, ResType::Tpc));
+        return found ? std::string(found->data.begin(), found->data.end()) : std::string();
+    };
+    EXPECT_EQ("gui pack", text("po_pcarth"));
+    EXPECT_EQ("quality pack", text("fx_flame"));
 }
