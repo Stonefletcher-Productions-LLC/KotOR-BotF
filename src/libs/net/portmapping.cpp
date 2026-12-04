@@ -2,11 +2,9 @@
 
 #include "reone/net/portmapping.h"
 
-#ifdef REONE_HAVE_MINIUPNPC
 #include <charconv>
 #include <cstring>
-#include <memory>
-#include <random>
+#include <exception>
 #include <system_error>
 #include <string_view>
 
@@ -16,6 +14,10 @@
 #else
 #include <arpa/inet.h>
 #endif
+
+#ifdef REONE_HAVE_MINIUPNPC
+#include <memory>
+#include <random>
 
 #include <miniupnpc/miniupnpc.h>
 #include <miniupnpc/upnpcommands.h>
@@ -41,7 +43,6 @@ void PortMapping::start(uint16_t port) {
         _status = "Start a direct co-op host before requesting an internet invite.";
         return;
     }
-#ifdef REONE_HAVE_MINIUPNPC
     if (_port == port) {
         return;
     }
@@ -56,11 +57,8 @@ void PortMapping::start(uint16_t port) {
     _port = port;
     ++_request;
     _invite.clear();
-    _status = "Looking for a compatible UPnP router...";
+    _status = "Asking the router for a temporary UDP port...";
     _changed.notify_one();
-#else
-    _status = "Automatic port forwarding is unavailable in this build. Try a Tailscale invite.";
-#endif
 }
 
 void PortMapping::stop() {
@@ -92,12 +90,38 @@ std::string PortMapping::status() const {
     return _status;
 }
 
-#ifdef REONE_HAVE_MINIUPNPC
 namespace {
 
 using Clock = std::chrono::steady_clock;
 constexpr unsigned int kLeaseSeconds = 600;
 constexpr unsigned int kMinLeaseSeconds = 20;
+constexpr char kNoPublicIpv4[] = "The router has no public IPv4 address. Try a Tailscale invite.";
+constexpr char kUnconfirmed[] = "The router did not confirm the temporary mapping. Try a Tailscale invite.";
+constexpr char kChanged[] = "The router mapping changed or expired. Try a Tailscale invite.";
+
+// Host byte order.
+bool isPublicIPv4(uint32_t ip) {
+    const auto a = ip >> 24;
+    const auto b = (ip >> 16) & 0xff;
+    const auto c = (ip >> 8) & 0xff;
+    return a != 0 && a != 10 && a != 127 && a < 224 &&
+           !(a == 100 && b >= 64 && b <= 127) &&
+           !(a == 169 && b == 254) && !(a == 172 && b >= 16 && b <= 31) &&
+           !(a == 192 && (b == 168 || (b == 0 && (c == 0 || c == 2)) || (b == 88 && c == 99))) &&
+           !(a == 198 && (b == 18 || b == 19 || (b == 51 && c == 100))) &&
+           !(a == 203 && b == 0 && c == 113);
+}
+
+std::string formatIPv4(uint32_t ip) {
+    return std::to_string(ip >> 24) + "." + std::to_string((ip >> 16) & 0xff) + "." +
+           std::to_string((ip >> 8) & 0xff) + "." + std::to_string(ip & 0xff);
+}
+
+bool acceptableLifetime(uint32_t seconds) {
+    return seconds >= kMinLeaseSeconds && seconds <= kLeaseSeconds;
+}
+
+#ifdef REONE_HAVE_MINIUPNPC
 constexpr char kWanIpV2[] = "urn:schemas-upnp-org:service:WANIPConnection:2";
 
 unsigned int parseUnsigned(std::string_view value) {
@@ -108,19 +132,7 @@ unsigned int parseUnsigned(std::string_view value) {
 
 bool isPublicIPv4(const char *address) {
     in_addr bytes {};
-    if (inet_pton(AF_INET, address, &bytes) != 1) {
-        return false;
-    }
-    const auto ip = ntohl(bytes.s_addr);
-    const auto a = ip >> 24;
-    const auto b = (ip >> 16) & 0xff;
-    const auto c = (ip >> 8) & 0xff;
-    return a != 0 && a != 10 && a != 127 && a < 224 &&
-           !(a == 100 && b >= 64 && b <= 127) &&
-           !(a == 169 && b == 254) && !(a == 172 && b >= 16 && b <= 31) &&
-           !(a == 192 && (b == 168 || (b == 0 && (c == 0 || c == 2)) || (b == 88 && c == 99))) &&
-           !(a == 198 && (b == 18 || b == 19 || (b == 51 && c == 100))) &&
-           !(a == 203 && b == 0 && c == 113);
+    return inet_pton(AF_INET, address, &bytes) == 1 && isPublicIPv4(ntohl(bytes.s_addr));
 }
 
 #ifdef _WIN32
@@ -191,13 +203,14 @@ struct MappingLease {
         }
         if (remaining) {
             *remaining = parseUnsigned(duration);
-            if (*remaining < kMinLeaseSeconds || *remaining > kLeaseSeconds || std::string_view(enabled) != "1") {
+            if (!acceptableLifetime(*remaining) || std::string_view(enabled) != "1") {
                 return false;
             }
         }
         return true;
     }
 };
+#endif
 
 } // namespace
 
@@ -206,13 +219,29 @@ bool PortMapping::isCurrent(uint64_t request) const {
     return !_closing && _request == request;
 }
 
-void PortMapping::finish(uint64_t request, const char *statusText) {
+void PortMapping::finish(uint64_t request, const std::string &statusText) {
     std::lock_guard lock(_mutex);
     if (_request == request) {
         _port = 0;
         _invite.clear();
         _status = statusText;
     }
+}
+
+bool PortMapping::publish(uint64_t request, const std::string &invite, const char *method, Clock::time_point expires) {
+    std::lock_guard lock(_mutex);
+    if (_closing || _request != request) {
+        return false;
+    }
+    _invite = invite;
+    _status = std::string("Internet invite ready. The router opened a temporary UDP port with ") + method + ".";
+    _expires = expires;
+    return true;
+}
+
+bool PortMapping::waitUntil(uint64_t request, Clock::time_point when) {
+    std::unique_lock lock(_mutex);
+    return !_changed.wait_until(lock, when, [this, request]() { return _closing || _request != request; });
 }
 
 void PortMapping::run() {
@@ -237,11 +266,77 @@ void PortMapping::run() {
 }
 
 void PortMapping::mapPort(uint16_t port, uint64_t request) {
+    // The most specific reason any route gave; a later route that got an
+    // answer from the router replaces an earlier one.
+    std::string failure;
+    if (mapWithUpnp(port, request, failure) == Attempt::Done ||
+        mapWithRouter(port, request, failure) == Attempt::Done) {
+        return;
+    }
+    finish(request, failure.empty() ? "No router answered a UPnP, PCP or NAT-PMP request. Try a Tailscale invite." : failure);
+}
+
+PortMapping::Attempt PortMapping::mapWithRouter(uint16_t port, uint64_t request, std::string &failure) {
+    if (!isCurrent(request)) {
+        return Attempt::Done;
+    }
+    const std::optional<RouterGateway> gateway = _routes.gateway ? _routes.gateway() : std::nullopt;
+    if (!gateway) {
+        return Attempt::Fallback;
+    }
+    RouterPortClient client(*gateway, port, [this, request]() { return !isCurrent(request); }, _routes.waits);
+    auto requestedAt = Clock::now();
+    auto outcome = client.map(kLeaseSeconds);
+    if (outcome == RouterPortClient::Outcome::Cancelled) {
+        return Attempt::Done;
+    }
+    if (outcome == RouterPortClient::Outcome::NoAnswer) {
+        return Attempt::Fallback;
+    }
+    const auto &lease = client.lease();
+    if (outcome == RouterPortClient::Outcome::Refused) {
+        // The client releases anything it created on the way out.
+        failure = "The router declined a temporary UDP port. Try a Tailscale invite.";
+        return Attempt::Fallback;
+    }
+    if (!isPublicIPv4(lease.externalAddress)) {
+        failure = kNoPublicIpv4;
+        return Attempt::Fallback;
+    }
+    if (!acceptableLifetime(lease.lifetime)) {
+        // Never keep a mapping that could outlive a crashed game by hours.
+        failure = kUnconfirmed;
+        return Attempt::Fallback;
+    }
+    const auto invite = "BOTF-" + formatIPv4(lease.externalAddress) + ":" + std::to_string(lease.externalPort);
+    const char *method = routerMethodName(lease.method);
+    for (;;) {
+        const auto lifetime = std::chrono::seconds(lease.lifetime);
+        if (!publish(request, invite, method, requestedAt + lifetime) ||
+            !waitUntil(request, requestedAt + lifetime / 2)) {
+            return Attempt::Done;
+        }
+        requestedAt = Clock::now();
+        outcome = client.renew(kLeaseSeconds);
+        if (outcome == RouterPortClient::Outcome::Cancelled) {
+            return Attempt::Done;
+        }
+        if (outcome != RouterPortClient::Outcome::Mapped || !acceptableLifetime(lease.lifetime)) {
+            finish(request, kChanged);
+            return Attempt::Done;
+        }
+    }
+}
+
+#ifdef REONE_HAVE_MINIUPNPC
+PortMapping::Attempt PortMapping::mapWithUpnp(uint16_t port, uint64_t request, std::string &failure) {
+    if (!_routes.upnp) {
+        return Attempt::Fallback;
+    }
 #ifdef _WIN32
     const WinsockSession sockets;
     if (!sockets.ready) {
-        finish(request, "Could not start router discovery. Try a Tailscale invite.");
-        return;
+        return Attempt::Fallback;
     }
 #endif
     Gateway gateway;
@@ -249,26 +344,25 @@ void PortMapping::mapPort(uint16_t port, uint64_t request) {
     char external[64] {};
     const int state = gateway.discover(local, static_cast<int>(sizeof(local)), external, static_cast<int>(sizeof(external)));
     if (!isCurrent(request)) {
-        return;
+        return Attempt::Done;
     }
 #if MINIUPNPC_API_VERSION >= 18
     if (state == 2) {
-        finish(request, "The router has no public IPv4 address. Try a Tailscale invite.");
-        return;
+        failure = kNoPublicIpv4;
+        return Attempt::Fallback;
     }
 #endif
     if (state != 1 || !gateway.urls.controlURL || std::strcmp(gateway.data.first.servicetype, kWanIpV2) != 0) {
-        finish(request, "No compatible UPnP router found. Try a Tailscale invite.");
-        return;
+        return Attempt::Fallback;
     }
     if (!isPublicIPv4(external)) {
-        finish(request, "The router has no public IPv4 address. Try a Tailscale invite.");
-        return;
+        failure = kNoPublicIpv4;
+        return Attempt::Fallback;
     }
     in_addr localAddress {};
     if (inet_pton(AF_INET, local, &localAddress) != 1 || localAddress.s_addr == 0) {
-        finish(request, "The router did not report a local IPv4 address. Try a Tailscale invite.");
-        return;
+        failure = "The router did not report a local IPv4 address. Try a Tailscale invite.";
+        return Attempt::Fallback;
     }
 
     std::random_device random;
@@ -283,42 +377,39 @@ void PortMapping::mapPort(uint16_t port, uint64_t request) {
                                lease.local.c_str(), lease.description.c_str(), "UDP", "",
                                leaseSeconds.c_str(), lease.publicPort) != UPNPCOMMAND_SUCCESS ||
         parseUnsigned(lease.publicPort) == 0 || parseUnsigned(lease.publicPort) > UINT16_MAX) {
-        finish(request, "The router could not allocate a temporary UDP port. Try a Tailscale invite.");
-        return;
+        failure = "The router could not allocate a temporary UDP port. Try a Tailscale invite.";
+        return Attempt::Fallback;
     }
 
+    const auto invite = "BOTF-" + std::string(external) + ":" + lease.publicPort;
+    bool published = false;
     for (;;) {
         unsigned int remaining = 0;
         if (!lease.inspect(&remaining)) {
-            finish(request, "The router did not confirm the temporary mapping. Try a Tailscale invite.");
-            return;
+            if (!published) {
+                failure = kUnconfirmed;
+                return Attempt::Fallback;
+            }
+            finish(request, kUnconfirmed);
+            return Attempt::Done;
         }
         const auto leaseDuration = std::chrono::seconds(remaining);
         const auto expiration = requestedAt + leaseDuration;
         if (Clock::now() >= expiration) {
             finish(request, "The router mapping expired. Try a Tailscale invite.");
-            return;
+            return Attempt::Done;
         }
-        std::unique_lock lock(_mutex);
-        auto cancelled = [this, request]() { return _closing || _request != request; };
-        if (cancelled()) {
-            return;
+        if (!publish(request, invite, "UPnP", expiration) || !waitUntil(request, requestedAt + leaseDuration / 2)) {
+            return Attempt::Done;
         }
-        _invite = "BOTF-" + std::string(external) + ":" + lease.publicPort;
-        _status = "Internet invite ready. The router opened a temporary UDP port.";
-        _expires = expiration;
-        const auto renewAt = requestedAt + leaseDuration / 2;
-        if (_changed.wait_until(lock, renewAt, cancelled)) {
-            return;
-        }
-        lock.unlock();
+        published = true;
 
         char currentExternal[64] {};
         if (!lease.inspect(nullptr) ||
             UPNP_GetExternalIPAddress(lease.url, lease.service, currentExternal) != UPNPCOMMAND_SUCCESS ||
             std::strcmp(external, currentExternal) != 0 || !isCurrent(request)) {
-            finish(request, "The router mapping changed or expired. Try a Tailscale invite.");
-            return;
+            finish(request, kChanged);
+            return Attempt::Done;
         }
         requestedAt = Clock::now();
         // On an already owned mapping, renew the same external port so that
@@ -327,9 +418,13 @@ void PortMapping::mapPort(uint16_t port, uint64_t request) {
                                 lease.local.c_str(), lease.description.c_str(), "UDP", "",
                                 leaseSeconds.c_str()) != UPNPCOMMAND_SUCCESS) {
             finish(request, "Could not renew the router mapping. Try a Tailscale invite.");
-            return;
+            return Attempt::Done;
         }
     }
+}
+#else
+PortMapping::Attempt PortMapping::mapWithUpnp(uint16_t, uint64_t, std::string &) {
+    return Attempt::Fallback;
 }
 #endif
 
