@@ -59,7 +59,7 @@ Developed against the KOTOR Community Portal mod build. File verification checks
 | **Mods** | The same community mods and options. See [mod compatibility](#mod-compatibility) |
 | **System** | Windows. Each player hosts or joins from their own PC |
 
-**Windows playtest downloads.** Check the [release notes](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/releases) for the modes included in each installer. The Windows v0.2.0 playtest installer includes four-character co-op. The [release checklist](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/71) tracks the paired-mode installer and its validation.
+**Windows playtest downloads.** Check the [release notes](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/releases) for the modes included in each installer. The current Windows playtest installer is a pre-alpha and includes both co-op modes. Every player needs the same installer version, because builds with different versions refuse to connect. The [release checklist](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/71) tracks the paired-mode installer and its validation.
 
 ## Who plays whom?
 
@@ -126,7 +126,7 @@ Choose **Internet invite** to try automatic router mapping, or **Tailscale invit
 <summary><b>Join-code playtest packages</b></summary>
 <br>
 
-When you receive a Windows playtest package with a configured service, run its launcher, select your KotOR install, then use **Host campaign** or **Join by code**. The host shares the code from the Co-op screen. Guests paste it and select **Connect**. Maintainers can build this ZIP from the Windows release workflow by supplying the test service address. [Join-code guide](doc/coop.md)
+When you receive a Windows playtest package with a configured service, run its launcher, select your KotOR install, then use **Host Co-op**, **Host Three-Player** or **Join by code**. The host shares the code from the Co-op screen. Guests paste it and select **Connect**. Maintainers can build this ZIP from the Windows release workflow by supplying the test service address. [Join-code guide](doc/coop.md)
 
 </details>
 

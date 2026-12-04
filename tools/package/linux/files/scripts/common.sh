@@ -76,6 +76,12 @@ start_engine() {
     need_engine
     cd "$ROOT"
     export LD_LIBRARY_PATH="$ROOT/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-    # Campaign co-op is the supported player mode, including older saved configs.
-    exec "$ENGINE" --coop-mode story "$@"
+    # A joiner sends no mode and plays the host's: an explicit one is refused by
+    # a host in the other layout. Hosting and solo play always name a campaign
+    # mode (COOP_MODE, story unless the caller sets it), which also overrides an
+    # older saved config.
+    case " $* " in
+        *" --join "*) exec "$ENGINE" "$@" ;;
+    esac
+    exec "$ENGINE" --coop-mode "${COOP_MODE:-story}" "$@"
 }

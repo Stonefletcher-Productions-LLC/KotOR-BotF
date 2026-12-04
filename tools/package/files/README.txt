@@ -34,18 +34,26 @@ a new engine build; compatibility with arbitrary builds or retail is unproven.
    into the merge (k2merge=1 with k2game set), every player must enable it and
    use matching KotOR II gameplay files as well as matching KotOR I mods.
 
-2. To host on a LAN, click "Host a co-op game", then start or load a
-   campaign after the file check finishes. Share your LAN IPv4 address
-   with your guests. The default
-   game port is UDP 27015. Accept each guest's request in the game. This is
-   Story campaign co-op: host protagonist plus up to two guests controlling
-   recruited companions. Free Mode, dedicated hosting and four-character
-   parties are not available.
+2. To host, pick a layout, then start or load a campaign after the file
+   check finishes:
+     "Host Co-op"         two players. The host plays the protagonist and
+                          the guest creates their own character. Each
+                          player also controls one recruited companion;
+                          press Tab to switch between your two characters.
+     "Host Three-Player"  the host plays the protagonist and up to two
+                          guests each control a recruited companion.
+   The layout is fixed when hosting starts. In the game, open Co-op >
+   Invite players > Copy direct invite and send the invite to your guests.
+   For a friend in another home, try Internet invite; Connection help in
+   the same menu covers the Tailscale fallback. The default game port is
+   UDP 27015. Accept each guest's request in the game. Free Mode and
+   dedicated hosting are not available.
 
-3. To join, enter your host's LAN IP address in the launcher, with
-   :27015 if needed, then click Join. All players need the same engine
-   build and matching KotOR mods. The first content check can take
-   several minutes with a large install.
+3. To join, paste the host's invite into the launcher's "Invite, address
+   or code" box and click Join. A host address also works, with :27015 if
+   needed. You play whichever layout the host chose. All players need the
+   same engine build and matching KotOR mods. The first content check can
+   take several minutes with a large install.
 
    If your build has a join-code service configured, the host can also
    share the code shown in the game's Co-op screen.
@@ -56,7 +64,8 @@ a new engine build; compatibility with arbitrary builds or retail is unproven.
    co-op cannot connect.
 
    Setup.cmd, Host.cmd and Join.cmd do the same from a console window if
-   the launcher won't open.
+   the launcher won't open. Host.cmd asks which layout to host; "Host.cmd
+   paired" or "Host.cmd story" skips the question.
 
    Optional: "Generate enhanced textures" builds extra surface-detail maps
    from your own KotOR install (used by the Enhanced graphics preset). It
