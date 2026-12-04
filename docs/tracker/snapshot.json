@@ -6,8 +6,8 @@
   "baselineAccepted": false,
   "acceptedRevision": null,
   "acceptedManifest": null,
-  "evidenceUpdatedAt": "2026-12-04T02:40:50.209Z",
-  "summary": "Paired co-op passed a scoped Taris hideout playtest on two Windows PCs. The native equipment fix also passed a connected save/reload and re-equip on Windows loopback. The v0.2.0 installer has its own release checklist. Full campaign and mod validation, cross-household internet play, and final release acceptance remain open.",
+  "evidenceUpdatedAt": "2026-12-04T03:15:55.404Z",
+  "summary": "Paired co-op passed a scoped Taris hideout playtest on two Windows PCs. The native equipment fix also passed a connected save/reload and re-equip on Windows loopback. The v0.2.0 Windows playtest installer is public with four-character co-op. Full campaign and mod validation, cross-household internet play, and final release acceptance remain open.",
   "gates": [
     {
       "id": "tutorial",
@@ -98,10 +98,16 @@
         39,
         71
       ],
-      "detail": "The v0.1.0 prerelease installer completed a clean English Steam replay with 203 steps and verified all 21,398 resources. Issue #71 tracks the v0.2.0 paired-mode runtime, installer packaging, and public download verification. Final release acceptance and an independent two-PC installer replay remain open."
+      "detail": "The v0.2.0 Windows playtest installer bundles the tested Release runtime and verified all 21,398 recorded game resources. The public download matched its published checksum. Two-PC gameplay on the exact packaged build and independent installer qualification remain open."
     }
   ],
   "receipts": [
+    {
+      "title": "Public Windows v0.2.0 installer includes four-character co-op",
+      "issue": 71,
+      "state": "verified",
+      "detail": "Windows Release CI at 56312648 passed the build, tests, and packaged launch smoke test. The installer bundled that exact runtime, opened successfully, and verified all 21,398 game resources. The published ZIP matched its SHA-256 sidecar after a fresh download. The exact Release two-PC gameplay replay remains open."
+    },
     {
       "title": "Paired guest companion belt survives native equipment, save and reload",
       "issue": 78,
