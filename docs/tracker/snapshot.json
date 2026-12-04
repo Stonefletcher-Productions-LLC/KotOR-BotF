@@ -1,13 +1,13 @@
 {
   "schemaVersion": 1,
   "repository": "Stonefletcher-Productions-LLC/KotOR-BotF",
-  "generatedAt": "2026-12-03T23:51:43.486Z",
-  "source": "GitHub Actions snapshot",
+  "generatedAt": "2026-12-03T23:52:26.012Z",
+  "source": "Authenticated GitHub snapshot",
   "baselineAccepted": false,
   "acceptedRevision": null,
   "acceptedManifest": null,
-  "evidenceUpdatedAt": "2026-12-03T21:37:54.712Z",
-  "summary": "Windows is ready for scoped campaign playtests. The early Endar Spire opening passed through Starboard, and two PCs passed the earned Dantooine courtyard-to-Hawk replay, save/reload and departure. Full campaign and mod validation, cross-household internet play, and installer acceptance are pending. Four-character co-op works in the draft hideout scenario and needs a port to current main.",
+  "evidenceUpdatedAt": "2026-12-03T23:52:25.453Z",
+  "summary": "The Windows installer prerelease is public. The early Endar Spire opening passed through Starboard, and two PCs passed the earned Dantooine courtyard-to-Hawk replay, save/reload and departure. Full campaign and mod validation, cross-household internet play, and final release acceptance remain open.",
   "gates": [
     {
       "id": "tutorial",
@@ -19,7 +19,7 @@
         10,
         31
       ],
-      "detail": "Combined e91578834 passed fresh recruitment, guest Trask movement, the first door, and the normal transition to the Starboard Section after Trask was released. Both peers ran on SF-NODE-01. The escape pod and Taris arrival still need a complete opening replay."
+      "detail": "Combined e91578834 passed fresh recruitment, guest Trask movement, the first door, and normal entry to Starboard after Trask was released. A separate Windows loopback on 5e9197d9a reached Taris and assigned Carth after the apartment scene, starting with a copied Starboard save and four staged computer spikes. An uninterrupted opening and physical two-PC replay remain open."
     },
     {
       "id": "three-player",
@@ -65,7 +65,7 @@
         30,
         41
       ],
-      "detail": "Two Windows PCs cleared the previously blocked courtyard in a natural earned Star Map replay, then boarded the Hawk, completed banter and retested save/reload. The full campaign from new game to finale remains untested."
+      "detail": "Two Windows PCs cleared the courtyard and completed the earned Hawk scene. On SF-NODE-01, two local peers completed the Leviathan capture and rescue before a party defeat near the bridge. They progressed from Star Forge Deck 1 to the dark-side Command Center. A separate later checkpoint verified the light-side epilogue. An uninterrupted campaign remains untested."
     },
     {
       "id": "network",
@@ -96,10 +96,40 @@
         7,
         39
       ],
-      "detail": "The Windows tester ZIP passed checks on both PCs, and a Linux package smoke passed. PR #44 merged opt-in join-code configuration for Windows playtest ZIPs and passed native CI. Shared service provisioning, fresh installer validation and public release acceptance remain open."
+      "detail": "Windows installer v0.1.0 is public as a prerelease. A clean English Steam replay completed 203 installation steps and verified all 21,398 resources. The installer build passed a localhost opening join and isolated verification and repair tests. Final release acceptance and an independent two-PC installer replay remain open."
     }
   ],
   "receipts": [
+    {
+      "title": "Dantooine rubble route rechecked on the merged migration",
+      "issue": 41,
+      "state": "verified",
+      "detail": "A Windows loopback on 38d0b2241 used the retained save and crossed the original rubble obstruction. A second door click resumed walking farther along the route. The host crossed the Enclave threshold and the guest voted ready, loaded danm13, and retained Canderous. This confirms the earlier physical Ethernet pass. The original collider remains unidentified."
+    },
+    {
+      "title": "Leviathan capture and rescue reached continuously on SF-NODE-01",
+      "issue": 30,
+      "state": "verified",
+      "detail": "Starting from Game364 on build 5e9197d9a, both peers saw the capture and prison scenes. Canderous rescued the party through the authored detention terminal. The guest spectated during the solo rescue, automatically received Bastila after reunion, and controlled her through the Command Deck transition. The party was defeated near Bridge Storage before escape."
+    },
+    {
+      "title": "Star Forge Deck 1 through the Command Center on SF-NODE-01",
+      "issue": 14,
+      "state": "verified",
+      "detail": "Starting from Game519 on build 5e9197d9a, both peers crossed Deck 1 and Deck 2 into the dark-side Command Center. The guest fought as Bastila, saw matching dialogue and regained control after an authored return to the party. This evidence stops before Malak's droid room."
+    },
+    {
+      "title": "Staged Starboard checkpoint through Taris arrival",
+      "issue": 7,
+      "state": "verified",
+      "detail": "Two local Windows processes on 5e9197d9a reached the vision, Taris apartment and Upper City through normal interactions after four computer spikes were added to a copied Starboard autosave. The guest spectated before recruitment, received Carth and moved him after the patrol scene. No full fresh-game replay is claimed."
+    },
+    {
+      "title": "Public Windows playtest installer v0.1.0",
+      "issue": 7,
+      "state": "verified",
+      "detail": "The corrected clean Steam replay completed 203 steps without interruption and matched 21,398 resources. The packaged verifier, repair, prerequisite pause and resume, and local Endar Spire co-op join passed. The public prerelease bundles engine 3c01c1889. This is Windows install qualification and localhost evidence."
+    },
     {
       "title": "Natural courtyard return and earned Hawk banter over Ethernet",
       "issue": 41,
