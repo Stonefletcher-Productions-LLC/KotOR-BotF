@@ -7405,8 +7405,9 @@ void Game::updateVisualEffects(float dt) {
     // the frame by the render pipeline (upstream #356's frame effect).
     // Outside a minigame the blur belongs to upstream's Force Speed motion-blur
     // programs (addMotionBlurProgram); only clear it when none is running.
+    // Either is drawn only while the Force Speed option is on (setSpeedBlur).
     if (_miniGame) {
-        bool speedBlur = _miniGame->speedBlurEnabled() && _miniGame->speedBlurRatio() > 0.0f;
+        bool speedBlur = _options.game.forceSpeed && _miniGame->speedBlurEnabled() && _miniGame->speedBlurRatio() > 0.0f;
         ctx.graph->setSpeedBlur(speedBlur);
         if (speedBlur) {
             ctx.graph->setSpeedBlurRatio(_miniGame->speedBlurRatio());
