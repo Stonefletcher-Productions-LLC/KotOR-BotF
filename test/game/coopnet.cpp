@@ -4780,8 +4780,12 @@ TEST_F(CoopPairedAuthorityTest, move_and_attack_orders_land_only_on_the_actor_th
         attack.target = enemy->id();
         EXPECT_EQ(net::CommandReject::None, command(attack));
         EXPECT_EQ(enemy->id(), driven->getAttemptedAttackTarget());
-        EXPECT_NE(enemy->id(), partner->getAttemptedAttackTarget());
-        EXPECT_TRUE(partner->actions().empty() || !partner->actions().front()->isUserAction());
+        // The idle partner's AI may join its partner's fight (the companion
+        // brain takes the followed partner's target), but never as the
+        // player's order: nothing the guest sent was queued on it.
+        for (const auto &action : partner->actions()) {
+            EXPECT_FALSE(action->isUserAction()) << partner->tag();
+        }
         for (const auto &host : bystanders) {
             EXPECT_TRUE(host->actions().empty() || !host->actions().front()->isUserAction()) << host->tag();
         }
@@ -5034,10 +5038,11 @@ TEST_F(CoopPairedAuthorityTest, the_idle_partner_follows_the_driven_partner_not_
     TestGameModule::setCreatureMovementSpeeds(*_mission, 2.0f, 4.0f);
     auto guest = _game->getObjectById<Creature>(_main);
     ASSERT_TRUE(guest);
-    _player->setPosition(glm::vec3(0.0f, 0.0f, 0.0f));
-    _mission->setPosition(glm::vec3(8.0f, 0.0f, 0.0f));
-    guest->setPosition(glm::vec3(16.0f, 0.0f, 0.0f));
-    _trask->setPosition(glm::vec3(8.0f, 2.0f, 0.0f));
+    // All on the fixture's flat floor, which spans -10..10.
+    _player->setPosition(glm::vec3(-8.0f, 0.0f, 0.0f));
+    _mission->setPosition(glm::vec3(0.0f, 0.0f, 0.0f));
+    guest->setPosition(glm::vec3(8.0f, 0.0f, 0.0f));
+    _trask->setPosition(glm::vec3(0.0f, 2.0f, 0.0f));
     ASSERT_EQ(guest, _session->pairedFollowLeader(_mission->id()));
     ASSERT_EQ(nullptr, _session->pairedFollowLeader(_trask->id())) << "the host's companion follows the party";
 
@@ -5049,8 +5054,8 @@ TEST_F(CoopPairedAuthorityTest, the_idle_partner_follows_the_driven_partner_not_
     };
     follow(_mission);
     follow(_trask);
-    EXPECT_GT(_mission->position().x, 9.0f) << "Mission walked toward the guest's character";
-    EXPECT_LT(_trask->position().x, 7.0f) << "Trask walked toward the host's leader";
+    EXPECT_GT(_mission->position().x, 1.0f) << "Mission walked toward the guest's character";
+    EXPECT_LT(_trask->position().x, -1.0f) << "Trask walked toward the host's leader";
 
     // The guest switches to Mission: now the guest's own character follows her.
     ASSERT_EQ(net::CommandReject::None, pick(_main));
