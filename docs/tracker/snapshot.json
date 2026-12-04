@@ -6,7 +6,7 @@
   "baselineAccepted": false,
   "acceptedRevision": null,
   "acceptedManifest": null,
-  "evidenceUpdatedAt": "2026-12-04T00:08:02.332Z",
+  "evidenceUpdatedAt": "2026-12-04T00:42:56.267Z",
   "summary": "The Windows installer prerelease is public. Paired co-op passed a scoped Taris hideout playtest on two Windows PCs. The early Endar Spire opening passed through Starboard, and two PCs passed the earned Dantooine courtyard-to-Hawk replay, save/reload and departure. Full campaign and mod validation, cross-household internet play, and final release acceptance remain open.",
   "gates": [
     {
@@ -66,7 +66,7 @@
         41,
         67
       ],
-      "detail": "Two Windows PCs cleared the courtyard and completed the earned Hawk scene. On SF-NODE-01, two local peers completed the Leviathan rescue before a party defeat near the bridge. The continuous dark-side Star Forge run stalled after the fleet scene. Separate checkpoints reached the dark-side and light-side epilogues. Full campaign acceptance remains open."
+      "detail": "Two Windows PCs cleared the courtyard and completed the earned Hawk scene. On SF-NODE-01, two local peers completed the Leviathan rescue before a party defeat near the bridge. A dark-side Star Forge replay passed the Malak encounter from the retained Command Center save after the fleet briefing ended. Separate checkpoints reached both epilogues. Full campaign acceptance remains open."
     },
     {
       "id": "network",
@@ -115,9 +115,9 @@
     },
     {
       "title": "Star Forge Deck 1 through the Command Center on SF-NODE-01",
-      "issue": 14,
+      "issue": 67,
       "state": "verified",
-      "detail": "Starting from Game519 on build 5e9197d9a, both peers crossed Deck 1 and Deck 2, entered the dark-side Command Center, and saw the fleet scene. On return, Malak remained neutral, the droids did not activate, and the East Elevator stayed closed. The continuous route remains blocked at issue #67."
+      "detail": "Starting from Game519 on build 5e9197d9a, both peers crossed Deck 1 and Deck 2, entered the dark-side Command Center, and saw the fleet scene. On return, Malak remained neutral, the droids did not activate, and the East Elevator stayed closed. A follow-up from the retained Command Center save reached Malak's dialogue on both peers after waiting for the fleet briefing to finish. The uninterrupted Game519 route remains open in issue #67."
     },
     {
       "title": "Separate dark-side Star Forge duel and epilogue checkpoint",
