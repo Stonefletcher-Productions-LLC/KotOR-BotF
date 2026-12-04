@@ -36,10 +36,26 @@ bool looksLikeAddress(std::string_view text);
  */
 bool parseServiceAddress(std::string_view text, std::string &host, uint16_t &port);
 
+/**
+ * A pasteable peer invite is "BOTF-" plus up to kMaxPeerInviteCandidates
+ * numeric endpoints separated by commas, tried in order with a short stagger
+ * (the first route that completes a handshake wins). Invites with one or two
+ * endpoints keep the format older builds read; older builds reject longer
+ * invites as invalid (doc/coop.md, "Invite routes").
+ */
+constexpr size_t kMaxPeerInviteCandidates = 4;
+/** Private LAN endpoints appended to an internet invite, at most. */
+constexpr size_t kMaxLanInviteCandidates = 2;
+/** Four bracketed IPv6 endpoints with ports, three commas and the prefix fit. */
+constexpr size_t kMaxPeerInviteLength = 200;
+
 struct PeerInvites {
     std::string direct;
     std::string globalIpv6;
     std::string tailscale;
+    // Private LAN routes for the internet invite (RFC 1918 IPv4 first, then a
+    // ULA IPv6), best first. Same-LAN guests reach these without hairpin NAT.
+    std::vector<std::string> lan;
 };
 
 struct PeerInviteCandidate {
@@ -57,11 +73,16 @@ std::string sanitizeJoinEntry(std::string_view text);
 
 std::string normalizePeerInvite(std::string_view text);
 
-// Portable invites contain up to two numeric endpoints and need no lookup service.
+// Portable invites contain numeric endpoints only and need no lookup service.
 PeerInvites localPeerInvites(uint16_t port);
 bool hasPeerInvitePrefix(std::string_view text);
+// The endpoints in order, or empty when the invite is malformed, repeats an
+// endpoint or lists more than kMaxPeerInviteCandidates.
 std::vector<std::string> peerInviteAddresses(std::string_view text);
-std::string combinePeerInvites(const std::string &ipv6, const std::string &mappedIpv4);
+// One internet invite: public IPv6, router-mapped IPv4, then LAN routes. Empty
+// without a public route (a LAN-only invite is PeerInvites::direct).
+std::string combinePeerInvites(const std::string &ipv6, const std::string &mappedIpv4,
+                               const std::vector<std::string> &lan = {});
 
 constexpr uint16_t kDefaultServicePort = 27200;
 

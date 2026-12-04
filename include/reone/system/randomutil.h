@@ -75,7 +75,20 @@ RandomGenerator &gameplayRandom();
  */
 RandomGenerator &cosmeticRandom();
 
-/** Reseeds the gameplay stream, for deterministic scripted runs. */
+/**
+ * Movement stream: simulation-side randomness that must not shift gameplay
+ * rolls, such as the direction a stuck walker tries to free itself in. It is
+ * drawn from simulation code only (so it is as deterministic as the tick), but
+ * how often it is drawn depends on walkmesh contact, which would otherwise
+ * move every later attack, save and loot roll. setRandomSeed reseeds it from
+ * the gameplay seed, so a seeded run is still deterministic end to end.
+ */
+RandomGenerator &movementRandom();
+
+/**
+ * Reseeds the gameplay stream, for deterministic scripted runs, and the
+ * movement stream from the same seed.
+ */
 void setRandomSeed(uint32_t seed);
 
 /** Reseeds the cosmetic stream. */
@@ -95,6 +108,9 @@ int randomInt(int min, int max);
  * @return a value in [min, max)
  */
 float randomFloat(float min, float max);
+
+/** Movement stream, a value in [min, max). */
+float movementRandomFloat(float min, float max);
 
 /** Cosmetic stream, inclusive bounds. */
 int cosmeticRandomInt(int min, int max);

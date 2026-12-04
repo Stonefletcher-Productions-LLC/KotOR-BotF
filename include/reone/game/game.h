@@ -3026,6 +3026,7 @@ private:
     std::shared_ptr<CoopSession> _coop;
     std::shared_ptr<net::PortMapping> _coopPortMapping;
     std::string _coopInternetIpv6;
+    std::vector<std::string> _coopInternetLan; // appended to the internet invite for same-LAN guests
     uint16_t _coopHostPort {0};
     std::shared_ptr<CoopLaunch> _coopDefaults; // shared: CoopLaunch is incomplete here
     std::shared_ptr<CoopPreparation> _coopPreparation;

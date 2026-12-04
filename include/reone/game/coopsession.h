@@ -1423,7 +1423,7 @@ const char *coopNoControlNotice(uint32_t controlled, bool hasActor);
 /** Free Mode: a new guest character from what character generation made. */
 net::GuestCharacter coopGuestFromCharacter(Game &game, const Character &character);
 /** Paired mode: a level 1 guest the campaign has not seen keeps only the creation
- * kit (bounded stacks, no upgrades) and at most the protagonist's XP. Other
+ * kit (bounded stacks, no upgrades), no credits and at most the protagonist's XP. Other
  * characters are returned unchanged. */
 net::GuestCharacter coopSanitizeNewPairedGuest(const net::GuestCharacter &guest, int32_t protagonistXP);
 

@@ -516,7 +516,7 @@ void CoopMenu::openEntry() {
     }
     _entryOpen = true;
     _entryInput.clear();
-    _entryInput.setMaxLength(96);
+    _entryInput.setMaxLength(net::kMaxPeerInviteLength);
     refreshEntry();
 }
 

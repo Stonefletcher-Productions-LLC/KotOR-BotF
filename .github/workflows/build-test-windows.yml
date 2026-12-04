@@ -9,6 +9,8 @@ on:
       - 'CONTRIBUTING.md'
       - '.github/workflows/docs-check.yml'
       - '.github/workflows/project-tracker.yml'
+      # The installer is Python with its own tests; no C++ build reads it.
+      - 'tools/bonds-of-the-force/**'
   pull_request:
     paths-ignore:
       - 'docs/**'
@@ -17,6 +19,8 @@ on:
       - 'CONTRIBUTING.md'
       - '.github/workflows/docs-check.yml'
       - '.github/workflows/project-tracker.yml'
+      # The installer is Python with its own tests; no C++ build reads it.
+      - 'tools/bonds-of-the-force/**'
   workflow_dispatch:
     inputs:
       package_runtime:
@@ -27,7 +31,9 @@ on:
 concurrency:
   # A manual main run can warm caches without being canceled by a push.
   group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.number) || github.event_name == 'push' && github.ref || github.run_id }}
-  cancel-in-progress: true
+  # A build on main finishes so its compile cache is saved; a newer push waits
+  # and replaces any older one still waiting. Pull requests cancel superseded runs.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   VCPKG_ROOT: C:/vcpkg
