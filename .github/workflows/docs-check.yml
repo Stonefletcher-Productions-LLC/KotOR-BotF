@@ -1,0 +1,39 @@
+name: Check documentation and tracker
+
+on:
+  pull_request:
+    paths:
+      - 'README.md'
+      - 'docs/**'
+      - '.github/workflows/docs-check.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docs-check-pr-${{ github.event.number }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Test tracker and build offline
+        run: |
+          node docs/tracker/test.mjs
+          node docs/tracker/build.mjs --offline --output "$RUNNER_TEMP/coop-docs-check"
+      - name: Validate documentation SVGs
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          from xml.etree import ElementTree
+
+          for path in sorted(Path("docs/assets").rglob("*.svg")):
+              if ElementTree.parse(path).getroot().tag != "{http://www.w3.org/2000/svg}svg":
+                  raise SystemExit(f"{path}: expected an SVG root element")
+          PY
