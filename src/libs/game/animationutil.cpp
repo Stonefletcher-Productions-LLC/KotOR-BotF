@@ -72,6 +72,13 @@ bool isAnimationLooping(AnimationType animation) {
            (ordinal >= static_cast<int>(AnimationType::LoopingPause) && ordinal <= static_cast<int>(AnimationType::LoopingMeditateStand));
 }
 
+float gaitPlaybackRate(float speed, float clipLength, float loopDistance) {
+    if (speed <= 0.0f || clipLength <= 0.0f || loopDistance <= 0.0f) {
+        return 1.0f;
+    }
+    return speed * clipLength / loopDistance;
+}
+
 int scriptAnimationId(int constant, bool tsl, bool characterModel) {
     static constexpr int kInjectConstant = 112;
     static constexpr int kInjectAnimationId = 10070;

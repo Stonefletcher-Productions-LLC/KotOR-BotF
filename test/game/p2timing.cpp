@@ -26,6 +26,7 @@
 #include "reone/graphics/options.h"
 #include "reone/resource/provider/textures.h"
 #include "reone/game/action/attackobject.h"
+#include "reone/game/animationutil.h"
 #include "reone/game/combat.h"
 #include "reone/game/game.h"
 #include "reone/game/object/creature.h"
@@ -111,8 +112,6 @@ TEST(P2Timing, lone_combat_round_is_ninety_ticks) {
 // One loop of a walk/run clip covers walkdist/rundist metres (appearance.2da).
 // Playback is ground speed / (loop distance / clip length). Figures are K1
 // data: creaturespeed.2da rows and the clip lengths of the stock models.
-// MERGE-NOTE(t4): kept off, gaitPlaybackRate is gone; upstream plays the same rate (speed x clip length / loop distance, natural speed without data) inside private Creature::movementClip, which needs a model with walk/run clips and has no seam without an engine change
-#if 0
 TEST(P2Timing, gait_playback_matches_the_ground_the_clip_covers) {
     // Human male (S_Male02 run 0.7333 s, rundist 3.96; NORM run 5.4 m/s).
     EXPECT_NEAR(1.0f, gaitPlaybackRate(5.4f, 0.733333f, 3.96f), 0.01f);
@@ -129,16 +128,12 @@ TEST(P2Timing, gait_playback_matches_the_ground_the_clip_covers) {
     // Astromech run (1.0 s, rundist 5.4).
     EXPECT_NEAR(1.0f, gaitPlaybackRate(5.4f, 1.0f, 5.4f), 0.01f);
 }
-#endif
 
-// MERGE-NOTE(t4): kept off, gaitPlaybackRate is gone; upstream plays the same rate (speed x clip length / loop distance, natural speed without data) inside private Creature::movementClip, which needs a model with walk/run clips and has no seam without an engine change
-#if 0
 TEST(P2Timing, gait_playback_is_unscaled_without_data) {
     EXPECT_FLOAT_EQ(1.0f, gaitPlaybackRate(5.4f, 0.0f, 3.96f));
     EXPECT_FLOAT_EQ(1.0f, gaitPlaybackRate(5.4f, 0.7333f, 0.0f));
     EXPECT_FLOAT_EQ(1.0f, gaitPlaybackRate(0.0f, 0.7333f, 3.96f));
 }
-#endif
 
 // Simulated time never runs ahead of wall time, at any frame rate, through a
 // stall, or through a burst of fast frames after one.

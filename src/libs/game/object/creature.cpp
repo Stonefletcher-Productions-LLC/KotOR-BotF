@@ -3568,7 +3568,7 @@ Creature::MovementClip Creature::movementClip(const ModelSceneNode &model) const
                                       : (runClip ? _runDistance : _walkDistance);
     const float pace = _path && !driven ? _clipPace : 1.0f;
     if (clip.anim && speed > 0.0f && loopDistance > 0.0f && clip.anim->length() > 0.0f && pace > 0.0f) {
-        clip.speed = pace * speed * clip.anim->length() / loopDistance;
+        clip.speed = pace * gaitPlaybackRate(speed, clip.anim->length(), loopDistance);
     }
     return clip;
 }
