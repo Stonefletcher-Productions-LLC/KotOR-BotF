@@ -1,13 +1,11 @@
-# README status image and public progress tracker
+# README status cards and public progress tracker
 
-The primary progress view is the status image embedded in the repository README:
-[`docs/assets/coop-status.svg`](../assets/coop-status.svg). The compact panel groups
-actual issue counts by explicit status labels; closed state takes precedence.
-Its size does not grow with the backlog. Separate evidence gates show verified,
-checking (test pending), and untested states. Counts are not effort estimates or
-completion percentages. Full issue detail remains in the linked dashboard and
-GitHub issue queue. The committed image is a dated snapshot refreshed automatically by supported
-GitHub issue events on main, and by manual workflow dispatch on main. Issue closure never marks a campaign gate verified automatically.
+The repository README embeds two mode cards. [Paired co-op](../assets/coop-two-player.svg)
+shows two players controlling four characters. [Three-player co-op](../assets/coop-three-player.svg)
+shows the protagonist and two guest-controlled companions. Each card links to its
+own roadmap. The [shared validation card](../assets/coop-status.svg) summarizes
+campaign gates and the project-wide issue counts. Issue closure never marks a
+playtest milestone verified automatically.
 
 Generate a reviewed checkpoint from the bundled snapshot:
 
@@ -19,14 +17,14 @@ node docs/tracker/build.mjs --offline --write-status
 For fresh issue states, supply `GITHUB_TOKEN` through the local process environment
 or GitHub Actions and use `--refresh-snapshot --write-status` instead of `--offline`.
 Do not put credentials in a command argument, README, SVG or browser. Review and
-commit `snapshot.json` and `docs/assets/coop-status.svg` together. Curated evidence
+commit `snapshot.json`, `ROADMAPS.md` and the three generated SVGs together. Curated evidence
 and its timestamp change only after a human or agent reviews the actual receipts.
-The generator always writes `coop-status.svg` into `--output` (default `dist/`);
-only explicit `--write-status` replaces the repository asset and generated `ROADMAPS.md`. The read-only artifact job bundles a self-contained offline dashboard and image.
+The generator always writes all three SVGs into `--output` (default `dist/`);
+only explicit `--write-status` replaces the repository assets and generated `ROADMAPS.md`. The read-only artifact job bundles a self-contained offline dashboard and cards.
 The separate `update-readme-image` job has job-scoped `contents: write` and
 `issues: read`: on issue events, the daily schedule, or manual dispatch on main, it refreshes issue
-records, regenerates the image, runs tracker checks, and commits only
-`snapshot.json`, `ROADMAPS.md` and `docs/assets/coop-status.svg` to main. Curated mode milestones, shared gates, receipts
+records, regenerates the cards, runs tracker checks, and commits only
+`snapshot.json`, `ROADMAPS.md` and the three SVGs to main. Curated mode milestones, shared gates, receipts
 and evidence timestamps are preserved; issue closure never grants acceptance.
 
 [ROADMAPS.md](ROADMAPS.md) opens directly on GitHub and lists both mode roadmaps, shared gates, playtest evidence and the issue index. The optional HTML dashboard adds issue search and filters.

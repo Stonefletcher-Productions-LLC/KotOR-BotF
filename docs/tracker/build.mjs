@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { renderRoadmaps } from './roadmaps.mjs';
-import { renderStatusMap } from './status-map.mjs';
+import { renderModeCards, renderStatusMap } from './status-map.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2);
@@ -160,15 +160,18 @@ async function build() {
   await fs.writeFile(path.join(output, 'preview.html'), inlinePreview(html), 'utf8');
   const roadmaps = renderRoadmaps(snapshot);
   await fs.writeFile(path.join(output, 'ROADMAPS.md'), roadmaps, 'utf8');
-  const statusSvg = renderStatusMap(snapshot);
-  await fs.writeFile(path.join(output, 'coop-status.svg'), statusSvg, 'utf8');
+  const cards = { 'coop-status.svg': renderStatusMap(snapshot), ...renderModeCards(snapshot) };
+  for (const [filename, svg] of Object.entries(cards)) {
+    await fs.writeFile(path.join(output, filename), svg, 'utf8');
+  }
   if (args.includes('--write-status')) {
     await fs.writeFile(path.join(here, 'ROADMAPS.md'), roadmaps, 'utf8');
     const assetDirectory = path.resolve(here, '../assets');
     await fs.mkdir(assetDirectory, { recursive: true });
-    await fs.writeFile(path.join(assetDirectory, 'coop-status.svg'), statusSvg, 'utf8');
+    for (const [filename, svg] of Object.entries(cards)) {
+      await fs.writeFile(path.join(assetDirectory, filename), svg, 'utf8');
+    }
   }
-  if (refreshSnapshot) await fs.writeFile(path.join(here, 'snapshot.json'), JSON.stringify(snapshot, null, 2) + '\n', 'utf8');
   console.log(`Tracker written to ${path.join(output, 'index.html')} (${snapshot.issues.length} issues; ${snapshot.source}; ${snapshot.generatedAt})`);
 }
 

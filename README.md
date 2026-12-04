@@ -61,11 +61,13 @@ Captured in the Windows development build of Bonds of the Force with the KOTOR C
 
 ## Current development and progress
 
-[![Two players, four characters. Playtest status, campaign validation gates, and GitHub issue counts.](docs/assets/coop-status.svg)](docs/assets/coop-status.svg)
+[![Two players, four characters. Paired co-op milestones and validation status.](docs/assets/coop-two-player.svg)](docs/tracker/ROADMAPS.md#two-players-four-characters)
+
+[![Three players, three characters. Three-player co-op milestones and validation status.](docs/assets/coop-three-player.svg)](docs/tracker/ROADMAPS.md#three-players-three-characters)
 
 **[Read both roadmaps, playtest evidence, and issue status](docs/tracker/ROADMAPS.md)** on GitHub.
 
-**[Open the interactive tracker downloads](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/actions/workflows/project-tracker.yml)**. Open the newest successful run, download **coop-progress-tracker** while signed in, then extract and open **index.html**. For the live work queue, see the [campaign roadmap](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/1). GitHub Actions refreshes the roadmaps and card after tracked issue changes and checks for updates daily.
+**[Open the interactive tracker downloads](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/actions/workflows/project-tracker.yml)**. Open the newest successful run, download **coop-progress-tracker** while signed in, then extract and open **index.html**. For the live work queue, see the [campaign roadmap](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/1). GitHub Actions refreshes the roadmaps and cards after tracked issue changes and checks for updates daily.
 
 A fresh Endar Spire co-op test on one PC verified Trask's recruitment, guest control, and the transition to the Starboard Section. The remaining route through the escape pod to the Taris apartment still needs a complete co-op test. [Campaign validation](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/7)
 
