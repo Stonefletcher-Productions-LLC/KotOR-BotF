@@ -47,7 +47,21 @@ void CoopMenu::preload(IGUI &gui) {
 
 void CoopMenu::onGUILoaded() {
     loadBackground(BackgroundType::Menu);
-    centerRootInCanvas(isTSL() ? 800 : 640, isTSL() ? 600 : 480);
+    int canvasWidth = isTSL() ? 800 : 640;
+    int canvasHeight = isTSL() ? 600 : 480;
+    if (!isTSL()) {
+        const auto &root = _gui->rootControl().authoredExtent();
+        // Full-screen replacement layouts store button positions in their
+        // own pixel space. Stock panels can be smaller than their canvas.
+        if (root.width >= canvasWidth && root.height >= canvasHeight) {
+            canvasWidth = root.width;
+            canvasHeight = root.height;
+            _gui->setResolution(canvasWidth, canvasHeight);
+            const float fontScale = std::min(canvasWidth / 640.0f, canvasHeight / 480.0f);
+            _gui->setTextScale(_game.options().graphics.guiTextScale * fontScale);
+        }
+    }
+    centerRootInCanvas(canvasWidth, canvasHeight);
 
     // The five option buttons, top to bottom, become this screen's buttons.
     std::vector<std::shared_ptr<Button>> stack;
@@ -80,6 +94,20 @@ void CoopMenu::onGUILoaded() {
         gui.setScaling(IGUI::ScalingMode::Center);
     });
     if (_entryGUI) {
+        auto popup = _entryGUI->rootControl().authoredExtent();
+        if (!isTSL() && (popup.width > 640 || popup.height > 480)) {
+            // The invite form is a panel inside the mod's full-screen canvas.
+            canvasWidth = std::max(canvasWidth, popup.width);
+            canvasHeight = std::max(canvasHeight, popup.height);
+            popup.left = (canvasWidth - popup.width) / 2;
+            popup.top = (canvasHeight - popup.height) / 2;
+            _entryGUI->rootControl().setAuthoredExtent(popup);
+            _entryGUI->setResolution(canvasWidth, canvasHeight);
+            _entryGUI->setScaling(IGUI::ScalingMode::Scaled);
+            const float fontScale = std::min(canvasWidth / 640.0f, canvasHeight / 480.0f);
+            _entryGUI->setTextScale(_game.options().graphics.guiTextScale * fontScale);
+            _entryGUI->refreshLayout();
+        }
         _entryText = std::static_pointer_cast<Label>(_entryGUI->findControl("EDITBOX"));
         _entryOk = std::static_pointer_cast<Button>(_entryGUI->findControl("BTN_OK"));
         _entryCancel = std::static_pointer_cast<Button>(_entryGUI->findControl("BTN_CANCEL"));
