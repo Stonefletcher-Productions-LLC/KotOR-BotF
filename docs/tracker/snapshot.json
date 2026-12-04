@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "repository": "Stonefletcher-Productions-LLC/KotOR-BotF",
-  "generatedAt": "2026-12-04T18:49:55.899Z",
+  "generatedAt": "2026-12-04T20:05:11.806Z",
   "source": "GitHub Actions snapshot",
   "baselineAccepted": false,
   "acceptedRevision": null,
@@ -786,25 +786,25 @@
     {
       "number": 26,
       "title": "Support four active actors in the two-player campaign roster",
-      "state": "open",
+      "state": "closed",
       "url": "https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/26",
       "labels": [
         "enhancement"
       ],
-      "updatedAt": "2026-12-03T16:48:36Z",
-      "closedAt": null,
+      "updatedAt": "2026-12-04T20:04:58Z",
+      "closedAt": "2026-12-04T20:04:58Z",
       "checklist": null
     },
     {
       "number": 27,
       "title": "Assign two actors per player with authoritative switching",
-      "state": "open",
+      "state": "closed",
       "url": "https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/27",
       "labels": [
         "enhancement"
       ],
-      "updatedAt": "2026-12-03T01:16:08Z",
-      "closedAt": null,
+      "updatedAt": "2026-12-04T20:05:00Z",
+      "closedAt": "2026-12-04T20:05:00Z",
       "checklist": null
     },
     {
@@ -827,7 +827,7 @@
       "labels": [
         "enhancement"
       ],
-      "updatedAt": "2026-12-03T01:16:26Z",
+      "updatedAt": "2026-12-04T20:05:02Z",
       "closedAt": null,
       "checklist": null
     },

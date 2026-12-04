@@ -18,7 +18,7 @@ Paired co-op passed a scoped Taris hideout playtest on two Windows PCs. The nati
 
 **Status guide** · **Verified** means the scenario described passed. **Needs validation** means more coverage is needed. **Untested** means the full milestone still lacks a qualifying run.
 
-**Issue snapshot (UTC)** 2026-12-04T18&#58;49&#58;55.899Z · **Evidence reviewed (UTC)** 2026-12-04T06&#58;44&#58;31.435Z
+**Issue snapshot (UTC)** 2026-12-04T20&#58;05&#58;11.806Z · **Evidence reviewed (UTC)** 2026-12-04T06&#58;44&#58;31.435Z
 
 ## Two players, four characters
 
@@ -40,8 +40,6 @@ Use **Tab** to switch between your main character and your assigned companion. I
 - [#38](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/38) Support internet campaign invites with direct and relayed connections · **Open**
 - [#29](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/29) Validate both party layouts against quests, combat and the installed mods · **Open**
 - [#28](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/28) Preserve campaign party assignments across sessions and player-count changes · **Open**
-- [#27](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/27) Assign two actors per player with authoritative switching · **Open**
-- [#26](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/26) Support four active actors in the two-player campaign roster · **Open**
 - [#8](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/8) Campaign party layouts&#58; two players control four characters, three players control three · **In progress**
 - [#7](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/7) Validation&#58; modded full campaign, two-computer networking and safe release package · **In progress**
 
@@ -435,7 +433,7 @@ Campaign progression, mods, networking, and release readiness affect both modes.
 
 Issue status comes from GitHub. The playtest milestones above record campaign validation.
 
-### Open issues (18)
+### Open issues (16)
 
 | Issue | Status | Updated (UTC) |
 | --- | --- | --- |
@@ -444,10 +442,8 @@ Issue status comes from GitHub. The playtest milestones above record campaign va
 | [#49](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/49) Try multiple direct routes before asking players to use Tailscale | In progress | 2026-12-04 |
 | [#38](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/38) Support internet campaign invites with direct and relayed connections | Open | 2026-12-03 |
 | [#30](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/30) Preserve companion ownership through Taris hideout and Ebon Hawk visits | In progress | 2026-12-04 |
-| [#29](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/29) Validate both party layouts against quests, combat and the installed mods | Open | 2026-12-03 |
+| [#29](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/29) Validate both party layouts against quests, combat and the installed mods | Open | 2026-12-04 |
 | [#28](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/28) Preserve campaign party assignments across sessions and player-count changes | Open | 2026-12-03 |
-| [#27](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/27) Assign two actors per player with authoritative switching | Open | 2026-12-03 |
-| [#26](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/26) Support four active actors in the two-player campaign roster | Open | 2026-12-03 |
 | [#18](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/18) Compatibility validation&#58; UniWS, HR Menus and 4GB patch equivalents in the replacement engine | Open | 2026-12-04 |
 | [#17](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/17) Compatibility validation&#58; duplicate texture winners and repaired HQ Blasters assets | Open | 2026-12-04 |
 | [#16](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/16) Compatibility validation&#58; final Override winners for K1CP dialogue and item patches | Open | 2026-12-04 |
@@ -459,7 +455,7 @@ Issue status comes from GitHub. The playtest milestones above record campaign va
 | [#6](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/6) Compatibility&#58; inventory and validate Alex's full installed mod setup | In progress | 2026-12-04 |
 
 <details>
-<summary>Closed issues (38)</summary>
+<summary>Closed issues (40)</summary>
 
 | Issue | Status | Updated (UTC) |
 | --- | --- | --- |
@@ -485,6 +481,8 @@ Issue status comes from GitHub. The playtest milestones above record campaign va
 | [#33](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/33) Bug&#58; fractional TXI FPS blocks modded Taris cantina load | Closed | 2026-12-03 |
 | [#32](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/32) Guest conversation-trigger regression fails in shuffled native test runs | Closed | 2026-12-03 |
 | [#31](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/31) Guest shows previous companion during opening movie after new game | Closed | 2026-12-03 |
+| [#27](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/27) Assign two actors per player with authoritative switching | Closed | 2026-12-04 |
+| [#26](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/26) Support four active actors in the two-player campaign roster | Closed | 2026-12-04 |
 | [#25](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/25) Bind three players to the protagonist and two real companions | Closed | 2026-12-03 |
 | [#24](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/24) Retire Free Mode and enforce host plus two guests | Closed | 2026-12-03 |
 | [#23](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/23) Historical PR &#35;23 marker (archived in KotOR-BotF-legacy) | Closed | 2026-12-03 |
