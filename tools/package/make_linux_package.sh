@@ -49,6 +49,10 @@ OUT=$(cd "$OUT" && pwd -P)
 FILES="$REPO/tools/package/linux/files"
 
 version=$(git -C "$REPO" describe --always --dirty 2>/dev/null || date +%Y%m%d)
+# The release name becomes a folder this script deletes and recreates: keep it one plain name.
+case "$RELEASE" in
+    *[!A-Za-z0-9._-]* | *..*) echo "--release must be letters, digits, '.', '_' or '-' (got '$RELEASE')" >&2; exit 1 ;;
+esac
 if [ -n "$RELEASE" ]; then name="KotOR-Coop-Linux-$RELEASE"; else name="kotor-coop-linux-$version"; fi
 stage="$OUT/$name"
 rm -rf "$stage"

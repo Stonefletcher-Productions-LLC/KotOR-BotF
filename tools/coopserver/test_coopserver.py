@@ -432,5 +432,15 @@ class RelayTest(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(tr.parse(bytes(bad)))
 
 
+class CheckEndpointTest(unittest.TestCase):
+    def test_a_reply_that_is_not_an_object_is_a_clean_failure(self):
+        import io as _io
+        import check_endpoint
+        for reply in (b"[]\n", b"42\n", b'"hosted"\n'):
+            with self.assertRaises(RuntimeError):
+                check_endpoint.exchange(_io.BytesIO(reply), "hosted")
+        self.assertEqual("hosted", check_endpoint.exchange(_io.BytesIO(b'{"op": "hosted"}\n'), "hosted")["op"])
+
+
 if __name__ == "__main__":
     unittest.main()
