@@ -10,12 +10,14 @@
 #include "reone/game/coopsession.h"
 
 #include <algorithm>
+#include <exception>
 #include <fstream>
 #include <iterator>
 
 #include <boost/algorithm/string.hpp>
 
 #include "reone/game/character.h"
+#include "reone/game/coopreplication.h"
 #include "reone/game/coopstandin.h"
 #include "reone/game/d20/attributes.h"
 #include "reone/game/d20/class.h"
@@ -37,7 +39,9 @@
 #include "reone/game/party.h"
 #include "reone/game/storesession.h"
 #include "reone/resource/dialog.h"
+#include "reone/resource/gff.h"
 #include "reone/resource/provider/dialogs.h"
+#include "reone/resource/provider/gffs.h"
 #include "reone/resource/provider/scripts.h"
 #include "reone/script/program.h"
 #include "reone/script/routines.h"
@@ -109,6 +113,27 @@ void writeAttributes(const CreatureAttributes &attributes, GuestCharacter &guest
 std::string itemResRef(const Item &item) {
     auto resref = boost::to_lower_copy(item.blueprintResRef());
     return resref.size() <= 16 ? resref : std::string();
+}
+
+std::string guestItemResRef(Game &game, const Item &item, bool paired) {
+    if (!paired) {
+        return itemResRef(item);
+    }
+    auto resref = coopItemResRef(item);
+    if (!resref.empty() && item.blueprintResRef().empty()) {
+        // Retail saved equipment can retain its template tag without a
+        // TemplateResRef. Only advertise a tag our peers can load as an item
+        // of the same base type.
+        try {
+            auto blueprint = game.services().resource.gffs.get(resref, resource::ResType::Uti);
+            if (!blueprint || blueprint->getInt("BaseItem", -1) != item.baseItemType()) {
+                return {};
+            }
+        } catch (const std::exception &) {
+            return {};
+        }
+    }
+    return resref;
 }
 
 /**
@@ -454,14 +479,14 @@ void CoopSession::hostSyncGuest(HostClient &client, bool sendIt) {
         guest.goodEvil = static_cast<uint8_t>(creature->goodEvil());
         guest.items.clear();
         for (const auto &[slot, item] : creature->equipment()) {
-            auto resref = item ? itemResRef(*item) : std::string();
+            auto resref = item ? guestItemResRef(_game, *item, pairedMode()) : std::string();
             if (!resref.empty() && slot >= 0 && slot <= 30 && guest.items.size() < kMaxGuestItems) {
                 guest.items.push_back({resref, static_cast<uint16_t>(std::clamp(item->stackSize(), 1, 65535)), static_cast<uint8_t>(slot),
                                        item->recordedUpgrades(), static_cast<int16_t>(std::clamp(item->modelVariation(), -1, 1000))});
             }
         }
         for (const auto &item : creature->items()) {
-            auto resref = item ? itemResRef(*item) : std::string();
+            auto resref = item ? guestItemResRef(_game, *item, pairedMode()) : std::string();
             if (!resref.empty() && guest.items.size() < kMaxGuestItems) {
                 guest.items.push_back({resref, static_cast<uint16_t>(std::clamp(item->stackSize(), 1, 65535)), kGuestInventory,
                                        item->recordedUpgrades(), static_cast<int16_t>(std::clamp(item->modelVariation(), -1, 1000))});
@@ -539,7 +564,7 @@ void CoopSession::hostSendGuestInventory(HostClient &client) {
     inventory.owner = creature->id();
     inventory.credits = record->second.credits;
     for (const auto &item : creature->items()) {
-        auto resref = item ? itemResRef(*item) : std::string();
+        auto resref = item ? guestItemResRef(_game, *item, pairedMode()) : std::string();
         if (resref.empty() || inventory.items.size() >= kMaxInventoryItems) {
             continue;
         }
