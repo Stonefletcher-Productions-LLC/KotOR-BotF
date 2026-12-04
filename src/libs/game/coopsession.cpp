@@ -1412,7 +1412,22 @@ void CoopSession::hostUpdateSlots() {
                 hostReject(client, RejectReason::Declined, "the host declined the request");
                 continue;
             }
-            if (waitForHost) {
+            // Issue #28: a guest beyond the seats the loaded campaign recorded
+            // (the third participant of a save made with fewer players) is
+            // admitted as a spectator. Only the host confirming a party
+            // selection seats them (onHostPartySelectionConfirmed); ask-to-join,
+            // an approver rule and a rejoin token do not.
+            const bool seatWait = !waitForHost && !hostSeatAvailable(client);
+            if (seatWait && !client.seatPending) {
+                client.seatPending = true;
+                hostMarkApproved(client);
+                info("Co-op: " + client.name + " waits for the host to confirm a party selection before taking a companion");
+                hostNotice(client, NoticeKind::Info,
+                           "The host's campaign was saved with fewer players. You spectate until the host confirms the party at the next party selection.");
+            } else if (!seatWait) {
+                client.seatPending = false;
+            }
+            if (waitForHost || seatWait) {
                 if (client.slot.status != SlotStatus::Released) {
                     client.slot.status = SlotStatus::Waiting;
                 }
@@ -1424,6 +1439,7 @@ void CoopSession::hostUpdateSlots() {
                     client.slot.tag = choice->tag();
                     taken.insert(choice->id());
                     hostMarkApproved(client);
+                    _seatHolders.insert(client.name);
                     if (client.trusted) {
                         _reservations.erase(client.name);
                     }
@@ -1609,6 +1625,7 @@ std::vector<CoopSession::PlayerSummary> CoopSession::players() const {
         player.name = client.name;
         player.companion = client.slot.status == SlotStatus::Assigned ? client.slot.tag : std::string();
         player.waiting = client.approval == HostClient::Approval::Pending;
+        player.seatPending = client.seatPending;
         result.push_back(std::move(player));
     }
     return result;
@@ -4290,6 +4307,7 @@ json::object CoopSession::statusJson() const {
             static const char *kApproval[] {"none", "pending", "accepted", "declined"};
             entry["approval"] = kApproval[static_cast<int>(client.approval)];
             entry["trusted"] = client.trusted;
+            entry["seatPending"] = client.seatPending;
             entry["guestReceived"] = client.guestReceived; // Free Mode: its character reached the host (the request follows)
             if (_transport) {
                 auto route = _transport->routeDescription(connection);
@@ -4425,6 +4443,12 @@ json::object CoopSession::statusJson() const {
         }
         root["clients"] = std::move(clients);
         root["askToJoin"] = _config.askToJoin;
+        root["layoutSeats"] = _layoutSeats;
+        {
+            json::array holders;
+            for (const auto &name : _seatHolders) holders.push_back(json::value(name));
+            root["seatHolders"] = std::move(holders);
+        }
         root["joinPromptsLost"] = _joinQueue.lost();
         root["joinPrompt"] = _joinQueue.prompted();
         json::array joinQueue;
