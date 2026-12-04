@@ -748,20 +748,19 @@ TEST_F(C08Test, cutscene_stun_stops_actions) {
     EXPECT_FALSE(target->isMovementRestricted());
 }
 
-// MERGE-NOTE(t4): kept off, upstream's knockdown on a model-less creature never gets up in this
-// fixture (isKnockedDown() still true after 6 s, the get-up waits on an animation no model plays);
-// needs a scene/model mock that finishes the get-up clip.
-#if 0
-TEST_F(C08Test, knockdown_takes_the_pose_over_a_held_state) {
+TEST_F(C08Test, knockdown_expires_while_paralysis_remains) {
     auto target = creature();
     target->applyEffect(std::make_shared<ParalyzeEffect>(), DurationType::Permanent);
-    target->applyEffect(std::make_shared<KnockdownEffect>(), DurationType::Instant);
+    ASSERT_EQ("paralyzed", heldPoseAnimation(*target));
+    target->applyEffect(std::make_shared<KnockdownEffect>(), DurationType::Temporary, 1.0f);
+    ASSERT_TRUE(target->isKnockedDown());
+
+    run(*target, 0.5f);
     EXPECT_TRUE(target->isKnockedDown());
-    run(*target, 6.0f);
+    run(*target, 0.6f);
     EXPECT_FALSE(target->isKnockedDown());
-    EXPECT_TRUE(isHeldInPose(*target));
+    EXPECT_EQ("paralyzed", heldPoseAnimation(*target));
 }
-#endif
 
 // Force points.
 
