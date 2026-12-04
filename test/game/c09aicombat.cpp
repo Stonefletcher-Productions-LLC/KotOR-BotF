@@ -37,6 +37,9 @@
 #include "reone/game/party.h"
 #include "reone/game/script/routines.h"
 #include "reone/game/talent.h"
+#include "reone/graphics/walkmesh.h"
+#include "reone/scene/node/walkmesh.h"
+#include "reone/resource/2da.h"
 #include "reone/resource/gff.h"
 #include "reone/scene/collision.h"
 #include "reone/script/executioncontext.h"
@@ -63,6 +66,34 @@ constexpr int kObjectTypeAll = 32767;
 
 // sync-1108: the ShapeQuery rule tests went with shapequery.h, which nothing
 // but them used (added_files_census.md section 5); the routines are tested below.
+
+std::shared_ptr<TwoDA> standInTable(const std::vector<std::string> &columns,
+                                    const std::vector<std::vector<std::string>> &rows) {
+    TwoDA::Builder builder;
+    builder.columns(columns);
+    for (const auto &row : rows) {
+        builder.row(row);
+    }
+    return std::shared_ptr<TwoDA>(builder.build());
+}
+
+// A spawnable UTC: enough fields for Creature::loadFromBlueprint to make a live
+// creature, without equipment or scripts.
+std::shared_ptr<Gff> spawnedCreatureTemplate() {
+    auto scoundrel = Gff::Builder()
+                         .type(2)
+                         .field(Gff::Field::newInt("Class", 2))
+                         .field(Gff::Field::newShort("ClassLevel", 1))
+                         .build();
+    return Gff::Builder()
+        .field(Gff::Field::newCExoString("Tag", "g"))
+        .field(Gff::Field::newWord("Appearance_Type", 10))
+        .field(Gff::Field::newShort("HitPoints", 5))
+        .field(Gff::Field::newShort("MaxHitPoints", 5))
+        .field(Gff::Field::newShort("CurrentHitPoints", 5))
+        .field(Gff::Field::newList("ClassList", {scoundrel}))
+        .build();
+}
 
 // --- Routine fixture -----------------------------------------------------------
 
@@ -185,6 +216,28 @@ protected:
         encounter->deserialize(*gff, SerializedIdentityContext::templateResource());
         _area->add(encounter);
         return encounter;
+    }
+
+    // The resources a spawning encounter needs: a UTC per creature, the
+    // appearance and class tables a creature is read with, and a room under
+    // every candidate.
+    void serveSpawnResources() {
+        auto &gffs = _engine.resourceModule().gffs();
+        ON_CALL(gffs, get("g", ResType::Utc)).WillByDefault(Return(spawnedCreatureTemplate()));
+        auto &twoDas = _engine.resourceModule().twoDas();
+        std::vector<std::vector<std::string>> appearanceRows(1000, {"S", "1", "1", "-1", "", "", ""});
+        ON_CALL(twoDas, get("appearance"))
+            .WillByDefault(Return(standInTable({"modeltype", "walkdist", "rundist", "footsteptype", "envmap", "race", "racetex"},
+                                               appearanceRows)));
+        ON_CALL(twoDas, get("classes")).WillByDefault(Return(standInTable({"label"}, {{"scoundrel"}})));
+        auto roomWalkmesh = std::make_shared<graphics::Walkmesh>();
+        auto roomNode = std::make_shared<scene::WalkmeshSceneNode>(
+            roomWalkmesh, _sceneGraph, _engine.services().graphics, _engine.services().audio, _engine.services().resource);
+        ON_CALL(_sceneGraph, findRoomWalkmesh(_)).WillByDefault(Return(roomNode));
+        ON_CALL(_sceneGraph, findRoomFace(_, _, _))
+            .WillByDefault(Return(std::optional<scene::RoomFace>(scene::RoomFace {0, 0.0f, glm::vec3(0.0f, 0.0f, 1.0f)})));
+        ON_CALL(dynamic_cast<MockSurfaces &>(_engine.services().game.surfaces), isWalkable(_))
+            .WillByDefault(Return(true));
     }
 
     static std::vector<std::shared_ptr<Gff>> squareGeometry(float side) {
@@ -557,9 +610,11 @@ TEST_F(C09TslTest, resetting_encounter_rearms_after_reset_time) {
     EXPECT_EQ(1u, encounter->pendingSpawns().size());
 }
 
-// MERGE-NOTE(t4): kept off, fixture gap: upstream spawns through Game::newCreatureFromBlueprint (a UTC template from the resource layer) and places with Area::computeSafeLocation (room walkmeshes); this fixture serves neither, so nothing appears. Needs a UTC and walkmesh mock
-#if 0
-TEST_F(C09Test, encounter_spawns_stand_on_free_ground_near_their_point) {
+// TSL counts its wave by the creature list, so a fresh encounter arms without
+// the K1 points budget. The test still needs a UTC to spawn and a room to place
+// on; both are served here.
+TEST_F(C09TslTest, encounter_spawns_stand_on_free_ground_near_their_point) {
+    serveSpawnResources();
     auto player = addPlayer(glm::vec3(5.0f, 5.0f, 0.0f));
     auto encounter = addEncounter({
         Gff::Field::newByte("Active", 1),
@@ -568,6 +623,10 @@ TEST_F(C09Test, encounter_spawns_stand_on_free_ground_near_their_point) {
         Gff::Field::newInt("RecCreatures", 3),
         Gff::Field::newList("CreatureList", creatureList({{"g", 1.0f, false}})),
         Gff::Field::newList("SpawnPointList", spawnPoints({glm::vec3(30.0f, 5.0f, 0.0f)}))});
+    // The player steps inside: the entered signal records who is there and arms
+    // the encounter, which then spawns one creature per update.
+    encounter->updateOccupancy(player, true);
+    _game->module()->dispatchDueSavedEvents();
     for (int i = 0; i < 4; ++i) {
         encounter->update(0.0f);
     }
@@ -586,11 +645,9 @@ TEST_F(C09Test, encounter_spawns_stand_on_free_ground_near_their_point) {
     }
     (void)player;
 }
-#endif
 
-// MERGE-NOTE(t4): kept off, fixture gap: as encounter_spawns_stand_on_free_ground_near_their_point (no UTC template, no walkmesh); the TSL spawn-point quota it pins is still upstream's (Encounter::spawnNext), so it should run on C09TslTest once spawning works in a fixture
-#if 0
-TEST_F(C09Test, encounter_with_fewer_creatures_than_points_skips_to_the_second_point) {
+TEST_F(C09TslTest, encounter_with_fewer_creatures_than_points_skips_to_the_second_point) {
+    serveSpawnResources();
     auto player = addPlayer(glm::vec3(5.0f, 5.0f, 0.0f));
     auto encounter = addEncounter({
         Gff::Field::newByte("Active", 1),
@@ -599,6 +656,8 @@ TEST_F(C09Test, encounter_with_fewer_creatures_than_points_skips_to_the_second_p
         Gff::Field::newInt("RecCreatures", 1),
         Gff::Field::newList("CreatureList", creatureList({{"g", 1.0f, false}})),
         Gff::Field::newList("SpawnPointList", spawnPoints({glm::vec3(30.0f, 5.0f, 0.0f), glm::vec3(-30.0f, 5.0f, 0.0f)}))});
+    encounter->updateOccupancy(player, true);
+    _game->module()->dispatchDueSavedEvents();
     encounter->update(0.0f);
     encounter->update(0.0f);
     auto spawned = spawnedBy(*encounter);
@@ -607,7 +666,6 @@ TEST_F(C09Test, encounter_with_fewer_creatures_than_points_skips_to_the_second_p
     EXPECT_FLOAT_EQ(-30.0f, spawned[0]->position().x);
     (void)player;
 }
-#endif
 
 // T4: retired C09Test.encounter_spot_search_stays_within_20_m_of_its_origin: our Encounter::findSpawnSpot ring search is gone; upstream places spawns with Area::computeSafeLocation / findOpenSpotInSight
 
