@@ -208,4 +208,17 @@ printf 'y\ny\nDeckUser\nk1\n' | HOME="$h" USER=tester SteamDeck=1 "$root/setup.s
 check "deck: no window override written" "" "$(. "$FILES/scripts/detect.sh"; cfg_get "$root/reone.cfg" fullscreen)"
 check "deck: game still written" "$h/.local/share/Steam/steamapps/common/swkotor" "$(. "$FILES/scripts/detect.sh"; cfg_get "$root/reone.cfg" game)"
 
+# 11. Settings stay at the top level when the engine has added sections, so the
+# engine still reads them after setup runs again. Values are replaced in place.
+cfg="$work/sections.cfg"
+printf 'game=/old/k1\ncoop-name=Al\n\n[Game Options]\nAuto Level Up NPCs=1\ncoop-name=Section\n' >"$cfg"
+(. "$FILES/scripts/detect.sh"; cfg_set "$cfg" game "/new/k1"; cfg_set "$cfg" coop-name 'B\o b'; cfg_set "$cfg" hud k1; cfg_remove "$cfg" k2game)
+check "config: keys stay above the first section" "$(printf 'game=/new/k1\ncoop-name=B\o b\nhud=k1\n\n[Game Options]\nAuto Level Up NPCs=1\ncoop-name=Section')" "$(cat "$cfg")"
+check "config: section keys are not read as top-level" "B\o b" "$(. "$FILES/scripts/detect.sh"; cfg_get "$cfg" coop-name)"
+(. "$FILES/scripts/detect.sh"; cfg_remove "$cfg" coop-name)
+check "config: remove leaves section keys" "$(printf 'game=/new/k1\nhud=k1\n\n[Game Options]\nAuto Level Up NPCs=1\ncoop-name=Section')" "$(cat "$cfg")"
+rm -f "$work/new.cfg"
+(. "$FILES/scripts/detect.sh"; cfg_set "$work/new.cfg" game "/k1")
+check "config: a new file gets the key" "game=/k1" "$(cat "$work/new.cfg")"
+
 [ "$fails" -eq 0 ] && echo "all launcher checks passed" || { echo "$fails launcher check(s) failed"; exit 1; }
