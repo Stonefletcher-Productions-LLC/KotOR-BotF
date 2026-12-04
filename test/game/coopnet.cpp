@@ -10650,3 +10650,45 @@ TEST_F(CoopMenuThreePlayerTest, a_guest_joins_and_gets_a_companion_once_the_host
     _menu->update(0.0f);
     EXPECT_NE(std::string::npos, _menu->statusText().find("Alice - end_trask")) << _menu->statusText();
 }
+
+// The harness's switchleader (Game::consoleSwitchLeader) may put a guest-owned
+// companion in front and drive it with host clicks, as the autoplay routes do;
+// once the lead changes any other way, an automatic knockout promotion onto the
+// same companion is refused again.
+TEST_F(CoopHostileTest, a_console_chosen_guest_owned_leader_takes_host_clicks_but_a_promoted_one_does_not) {
+    struct SessionGuard {
+        Game &game;
+        explicit SessionGuard(Game &g, std::shared_ptr<CoopSession> session) : game(g) {
+            game.setCoopSession(std::move(session));
+        }
+        ~SessionGuard() { game.setCoopSession(nullptr); }
+    } attached(*_game, _session);
+    TestGameModule::initConsole(*_game);
+
+    traskJoins();
+    join(1, "Alice");
+    say(1, net::SlotRequest {});
+    exchange();
+    tick();
+    ASSERT_EQ(_trask->id(), lastSlot(1)->creatureId);
+    ASSERT_TRUE(_session->isPlayerControlled(_trask->id()));
+    ASSERT_FALSE(_game->party().canPlayerLead(*_trask));
+
+    _console.execute("switchleader", {"end_trask"});
+    ASSERT_EQ(_trask, _game->party().getLeader());
+    EXPECT_TRUE(_game->party().canTakeLocalOrders(*_trask));
+    _trask->clearAllActions();
+    _game->module()->onObjectClick(_door);
+    EXPECT_FALSE(_trask->actions().empty()) << "the harness's leader takes the host's click";
+
+    _console.execute("switchleader", {"player"});
+    ASSERT_EQ(_player, _game->party().getLeader());
+    EXPECT_FALSE(_game->party().canTakeLocalOrders(*_trask)) << "no longer leading, no longer the console's";
+    _player->setCurrentHitPoints(0);
+    ASSERT_TRUE(_game->party().changeToNextLivingMember(false)); // the knockout promotion
+    ASSERT_EQ(_trask, _game->party().getLeader());
+    EXPECT_FALSE(_game->party().canTakeLocalOrders(*_trask));
+    _trask->clearAllActions();
+    _game->module()->onObjectClick(_door);
+    EXPECT_TRUE(_trask->actions().empty()) << "an automatically promoted guest leader is refused";
+}

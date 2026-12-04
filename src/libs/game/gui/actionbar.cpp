@@ -311,7 +311,7 @@ void ActionBar::handleMouseButtonDown(size_t slotIndex) {
         }
         return;
     }
-    if (!_game.party().canPlayerLead(*leader)) return;
+    if (!_game.party().canTakeLocalOrders(*leader)) return;
     // Every entry runs inside the bar's wrapper. Out of combat mode it first
     // drops the leader's pending round entries; when the entry is done and
     // combat mode is still off, it clears the leader's actions, before the
@@ -437,7 +437,7 @@ void ActionBar::usePartyItemOn(int memberIndex) {
     cancelPartyItemTarget();
     std::shared_ptr<Creature> leader = _game.viewedCreature();
     std::shared_ptr<Creature> member = _game.party().getMember(memberIndex);
-    if (!leader || !member || !_game.party().canPlayerLead(*leader)) {
+    if (!leader || !member || !_game.party().canTakeLocalOrders(*leader)) {
         return;
     }
     // An item used up meanwhile is no longer there to use.

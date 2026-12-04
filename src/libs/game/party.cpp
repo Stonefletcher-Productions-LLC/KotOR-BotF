@@ -718,11 +718,13 @@ void Party::retireRuntimeSession() {
     _actualPlayer.reset();
     _npcBindings.clear();
     _members.clear();
+    forgetConsoleLeader();
     _puppetBindings.clear();
 }
 
 void Party::clear() {
     _members.clear();
+    forgetConsoleLeader();
 }
 
 static constexpr int kGoldGainedStrRef = 1493;
@@ -1360,6 +1362,18 @@ bool Party::canPlayerLead(const Creature &creature) const {
     return coopcontrol::mayLeadParty(coopcontrol::observe(_game, creature), coopcontrol::observeWorld(_game));
 }
 
+bool Party::canTakeLocalOrders(const Creature &creature) const {
+    if (canPlayerLead(creature)) {
+        return true;
+    }
+    const auto consoleLeader = _consoleLeader.lock();
+    return consoleLeader && consoleLeader.get() == &creature && getLeader() == consoleLeader;
+}
+
+void Party::markConsoleLeader() {
+    _consoleLeader = getLeader();
+}
+
 void Party::playerSwitchLeader() {
     if (auto *coop = _game.coop(); coop && coop->isClient()) {
         coop->requestCompanionSwitch();
@@ -1490,6 +1504,9 @@ void Party::saveLeaderAttackTarget() {
 }
 
 void Party::onLeaderChanged(const std::shared_ptr<Creature> &previous, bool sound) {
+    // Whoever the console put in front is forgotten by any change of lead;
+    // Game::consoleSwitchLeader marks its leader again once its rotation ends.
+    forgetConsoleLeader();
     // The new leader perceives at the player range and takes over what the
     // old one perceived; the old one looks around again at the party range.
     // The lead changes only within a module's area.
@@ -1942,6 +1959,7 @@ void Party::setControlledMember(int npc, const std::shared_ptr<Creature> &creatu
     member.npc = npc;
     member.creature = creature;
     _members.insert(_members.begin(), std::move(member));
+    forgetConsoleLeader();
     creature->refreshDeath();
 
     // The controlled creature is a player character.

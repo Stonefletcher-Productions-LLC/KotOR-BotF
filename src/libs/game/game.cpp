@@ -3126,6 +3126,8 @@ bool Game::loadPreparedModule(
             return false;
         }
         clearDepartingActions();
+        // A console-chosen leader does not take local orders past the module.
+        _party.forgetConsoleLeader();
         sourceWorkingState = prepareCurrentModuleWorkingState(name);
         if (!sourceWorkingState) {
             return false;
@@ -5424,7 +5426,7 @@ void Game::toggleLeaderAutoCombat() {
         }
         return;
     }
-    if (auto leader = _party.getLeader(); leader && _party.canPlayerLead(*leader)) {
+    if (auto leader = _party.getLeader(); leader && _party.canTakeLocalOrders(*leader)) {
         setAutoCombat(*leader, !leader->autoCombat());
     }
 }
