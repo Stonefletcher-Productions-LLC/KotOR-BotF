@@ -143,6 +143,18 @@ void MainMenu::preload(IGUI &gui) {
 }
 
 void MainMenu::onGUILoaded() {
+    // K1 high-resolution menu packs replace this layout with one authored
+    // in the target resolution, including the positions of its buttons.
+    if (!isTSL()) {
+        const auto &canvas = _gui->rootControl().authoredExtent();
+        if (canvas.width > 0 && canvas.height > 0) {
+            _gui->setResolution(canvas.width, canvas.height);
+            // The layout supplies new rectangles, but the same bitmap fonts.
+            // Keep their scale relative to the original 800x600 menu.
+            const float fontScale = std::min(canvas.width / 800.0f, canvas.height / 600.0f);
+            _gui->setTextScale(_game.options().graphics.guiTextScale * fontScale);
+        }
+    }
     // On a wide screen the logos keep their aspect; the stage, the buttons
     // and the module list stretch.
     for (auto tag : {"LBL_GAMELOGO", "LBL_BW", "LBL_LUCAS"}) {
