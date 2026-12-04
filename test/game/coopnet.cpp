@@ -2239,6 +2239,36 @@ public:
         session.clientShowConversation(conversation);
     }
 
+    /** Every guest of the host runs the session of \p terminal, started at \p tick. */
+    static void runTerminal(CoopSession &session, uint32_t terminal, uint64_t tick) {
+        for (auto &[connection, client] : session._clients) {
+            client.terminalControl = terminal;
+            client.terminalStartTick = tick;
+        }
+    }
+
+    static uint32_t terminalRun(const CoopSession &session) {
+        for (const auto &[connection, client] : session._clients) {
+            return client.terminalControl;
+        }
+        return 0;
+    }
+
+    /** The host holds \p owner's conversation for players still loading (holdConversation). */
+    static void holdConversationOf(CoopSession &session, const std::shared_ptr<Object> &owner) {
+        session._heldConversation.active = true;
+        session._heldConversation.hadOwner = true;
+        session._heldConversation.owner = owner;
+        session._heldConversation.resRef = "coop_held";
+    }
+
+    static void releaseHeldConversation(CoopSession &session) {
+        session._heldConversation = CoopSession::HeldConversation();
+    }
+
+    static void updateTerminals(CoopSession &session) {
+        session.hostUpdateTerminals();
+    }
 };
 
 } // namespace game
@@ -2517,6 +2547,35 @@ TEST_F(CoopClientSessionTest, a_guests_second_speed_knight_visual_is_passed_over
     other.a = kHostSith;
     TestCoopSession::applyEvent(*_session, other);
     EXPECT_FALSE(TestCoopSession::keptVisualPassedOver(*_session, 13));
+}
+
+// A4: a guest's terminal session waits while the host holds its conversation
+// for players still loading the module; its grace to start counts from the
+// release, and it ends only if the conversation never shows after that.
+TEST_F(CoopSessionTest, a_guest_s_terminal_session_waits_while_its_conversation_is_held) {
+    _client.send(hello());
+    exchange();
+    auto terminal = _game->newPlaceable();
+    _area->add(terminal);
+    TestCoopSession::runTerminal(*_session, terminal->id(), _game->tickCount());
+    TestCoopSession::holdConversationOf(*_session, terminal);
+    for (int i = 0; i < 40; ++i) {
+        TestGameModule::advanceTick(*_game);
+        TestCoopSession::updateTerminals(*_session);
+    }
+    EXPECT_EQ(terminal->id(), TestCoopSession::terminalRun(*_session)) << "held: not expired";
+
+    TestCoopSession::releaseHeldConversation(*_session);
+    for (int i = 0; i < 20; ++i) {
+        TestGameModule::advanceTick(*_game);
+        TestCoopSession::updateTerminals(*_session);
+    }
+    EXPECT_EQ(terminal->id(), TestCoopSession::terminalRun(*_session)) << "within its grace after the release";
+    for (int i = 0; i < 20; ++i) {
+        TestGameModule::advanceTick(*_game);
+        TestCoopSession::updateTerminals(*_session);
+    }
+    EXPECT_EQ(0u, TestCoopSession::terminalRun(*_session)) << "never shown: the session ends";
 }
 
 TEST_F(CoopClientSessionTest, a_respawned_stand_in_is_found_by_its_tag_when_the_slot_lags) {

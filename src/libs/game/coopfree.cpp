@@ -1197,6 +1197,16 @@ void CoopSession::hostUpdateTerminals() {
             auto state = _game._conversation->inspectionState();
             active = state.owner && state.owner->id() == client.terminalControl;
         }
+        if (!active && _heldConversation.active) {
+            // The terminal's session waits, held for players still loading
+            // the module (holdConversation): it has not started yet, so its
+            // grace to start counts from its release.
+            auto held = _heldConversation.owner.lock();
+            if (held && held->id() == client.terminalControl) {
+                client.terminalStartTick = _game.tickCount();
+                continue;
+            }
+        }
         if (active || _game.tickCount() < client.terminalStartTick + 30) {
             continue;
         }
