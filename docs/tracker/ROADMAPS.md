@@ -16,7 +16,7 @@ The Windows installer prerelease is public. Paired co-op passed a scoped Taris h
 
 **Status guide** ? **Verified** means the scenario described passed. **Needs validation** means more coverage is needed. **Untested** means the full milestone still lacks a qualifying run.
 
-**Issue snapshot (UTC)** 2026-12-04T00&#58;46&#58;44.811Z ? **Evidence reviewed (UTC)** 2026-12-04T00&#58;42&#58;56.267Z
+**Issue snapshot (UTC)** 2026-12-04T01&#58;19&#58;44.229Z ? **Evidence reviewed (UTC)** 2026-12-04T00&#58;42&#58;56.267Z
 
 ## Two players, four characters
 
@@ -416,16 +416,17 @@ Campaign progression, mods, networking, and release readiness affect both modes.
 
 Issue status comes from GitHub. The playtest milestones above record campaign validation.
 
-### Open issues (19)
+### Open issues (20)
 
 | Issue | Status | Updated (UTC) |
 | --- | --- | --- |
+| [#75](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/75) Reuse a tested Windows Release build for installer qualification | Open | 2026-12-04 |
 | [#71](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/71) Publish the paired co-op Windows playtest and installer | In progress | 2026-12-04 |
 | [#67](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/67) Dark-side Star Forge route stalls after the fleet scene | Needs validation | 2026-12-04 |
 | [#49](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/49) Try multiple direct routes before asking players to use Tailscale | In progress | 2026-12-03 |
 | [#46](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/46) Offer temporary UPnP port mapping for self-hosted internet invites | Open | 2026-12-03 |
 | [#38](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/38) Support internet campaign invites with direct and relayed connections | Open | 2026-12-03 |
-| [#30](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/30) Preserve companion ownership through Taris hideout and Ebon Hawk visits | In progress | 2026-12-03 |
+| [#30](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/30) Preserve companion ownership through Taris hideout and Ebon Hawk visits | In progress | 2026-12-04 |
 | [#29](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/29) Validate both party layouts against quests, combat and the installed mods | Open | 2026-12-03 |
 | [#28](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/28) Preserve campaign party assignments across sessions and player-count changes | Open | 2026-12-03 |
 | [#27](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/27) Assign two actors per player with authoritative switching | Open | 2026-12-03 |

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "repository": "Stonefletcher-Productions-LLC/KotOR-BotF",
-  "generatedAt": "2026-12-04T00:12:33.146Z",
+  "generatedAt": "2026-12-04T01:19:44.229Z",
   "source": "GitHub Actions snapshot",
   "baselineAccepted": false,
   "acceptedRevision": null,
@@ -418,14 +418,14 @@
     {
       "number": 1,
       "title": "Stable modded co-op baseline: acceptance tracker before 2-player/4-character work",
-      "state": "open",
+      "state": "closed",
       "url": "https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/1",
       "labels": [
         "status:in-progress",
         "type:validation"
       ],
-      "updatedAt": "2026-12-03T22:22:51Z",
-      "closedAt": null,
+      "updatedAt": "2026-12-04T00:20:05Z",
+      "closedAt": "2026-12-04T00:20:04Z",
       "checklist": {
         "done": 19,
         "total": 55
@@ -493,10 +493,10 @@
         "status:in-progress",
         "type:validation"
       ],
-      "updatedAt": "2026-12-03T01:13:52Z",
+      "updatedAt": "2026-12-04T00:19:14Z",
       "closedAt": null,
       "checklist": {
-        "done": 0,
+        "done": 3,
         "total": 13
       }
     },
@@ -509,7 +509,7 @@
         "status:in-progress",
         "type:validation"
       ],
-      "updatedAt": "2026-12-03T23:24:14Z",
+      "updatedAt": "2026-12-04T00:57:36Z",
       "closedAt": null,
       "checklist": {
         "done": 0,
@@ -525,7 +525,7 @@
         "enhancement",
         "status:in-progress"
       ],
-      "updatedAt": "2026-12-03T22:56:05Z",
+      "updatedAt": "2026-12-04T00:23:49Z",
       "closedAt": null,
       "checklist": null
     },
@@ -702,15 +702,15 @@
     {
       "number": 20,
       "title": "Performance: content fingerprinting blocks host/join startup on the large mod stack",
-      "state": "open",
+      "state": "closed",
       "url": "https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/20",
       "labels": [
         "bug",
         "area:network",
         "status:in-progress"
       ],
-      "updatedAt": "2026-12-03T21:44:04Z",
-      "closedAt": null,
+      "updatedAt": "2026-12-04T00:26:06Z",
+      "closedAt": "2026-12-04T00:26:06Z",
       "checklist": null
     },
     {
@@ -822,7 +822,7 @@
         "status:in-progress",
         "type:validation"
       ],
-      "updatedAt": "2026-12-03T22:44:37Z",
+      "updatedAt": "2026-12-04T01:07:27Z",
       "closedAt": null,
       "checklist": {
         "done": 15,
@@ -1093,12 +1093,37 @@
         "bug",
         "status:validation-needed"
       ],
-      "updatedAt": "2026-12-04T00:06:53Z",
+      "updatedAt": "2026-12-04T01:06:08Z",
       "closedAt": null,
       "checklist": {
         "done": 0,
         "total": 3
       }
+    },
+    {
+      "number": 71,
+      "title": "Publish the paired co-op Windows playtest and installer",
+      "state": "open",
+      "url": "https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/71",
+      "labels": [
+        "status:in-progress"
+      ],
+      "updatedAt": "2026-12-04T01:04:09Z",
+      "closedAt": null,
+      "checklist": {
+        "done": 0,
+        "total": 4
+      }
+    },
+    {
+      "number": 75,
+      "title": "Reuse a tested Windows Release build for installer qualification",
+      "state": "open",
+      "url": "https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/75",
+      "labels": [],
+      "updatedAt": "2026-12-04T01:01:30Z",
+      "closedAt": null,
+      "checklist": null
     }
   ],
   "pairedGates": [
