@@ -97,7 +97,9 @@ runs:
       - name: Build
         shell: bash
         working-directory: ${{github.workspace}}/build
-        run: cmake --build .
+        # Ninja's default (cores + 2) runs out of memory on the 16 GB hosted runner with this
+        # project's large translation units, and the runner then drops off ("lost communication").
+        run: cmake --build . --parallel 3
 
       - name: Run Unit Tests
         shell: bash
