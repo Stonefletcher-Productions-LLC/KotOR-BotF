@@ -1459,7 +1459,7 @@ void Module::deliverSignalEvent(const SavedEventRecord &savedEvent, const std::s
         } else {
             trigger->receiveExited(subject());
         }
-    } else if (type == Signal::Conversation && (isa<Creature>(target.get()) || doorOrPlaceable)) {
+    } else if (type == Signal::Conversation && target->hearsConversationEvents()) {
         // A conversation event reaches creatures, placeables and doors only;
         // the caller is the one who spoke.
         target->receiveConversationEvent(conversationEventOf(event, callerId()));

@@ -29,6 +29,7 @@
 #include "reone/game/game.h"
 #include "reone/game/object/creature.h"
 #include "reone/game/object/placeable.h"
+#include "reone/game/object/waypoint.h"
 #include "reone/game/object/module.h"
 #include "reone/game/party.h"
 #include "reone/game/reputes.h"
@@ -490,4 +491,53 @@ TEST_F(CreatureInteractionTest, locked_container_is_still_offered_the_bash) {
     chest->setFaction(Faction::Neutral);
 
     EXPECT_THAT(contextActionTypesOf(*_module, chest), Contains(ActionType::AttackObject));
+}
+
+// Review 2026-12-03 (A3): a request whose event never reached its target, or
+// was never answered, ages out after a few seconds of play, so the host's
+// clicks open again; a pause does not age it.
+TEST_F(CreatureInteractionTest, a_request_to_talk_that_goes_unanswered_ages_out_in_play) {
+    EXPECT_CALL(_engine.resourceModule().scripts(), get(_)).Times(AnyNumber()).WillRepeatedly(Return(nullptr));
+    _game->initLocalServices();
+    TestGameModule::setCurrentScreen(*_game, static_cast<int>(Game::Screen::InGame));
+    _module->area()->add(_other);
+    requestTalk(*_game, *_leader, *_other);
+
+    _game->setPausedNow(true);
+    _game->updateDialogLocks(10.0f);
+    EXPECT_TRUE(_game->isConversationRequestedOf(_other->id())) << "a pause does not age it";
+    _game->setPausedNow(false);
+
+    _game->updateDialogLocks(4.0f);
+    EXPECT_TRUE(_game->isConversationRequestedOf(_other->id()));
+    EXPECT_TRUE(_game->isDialogUnderWay());
+    _game->updateDialogLocks(1.5f);
+    EXPECT_FALSE(_game->isConversationRequestedOf(_other->id()));
+    EXPECT_FALSE(_game->isDialogUnderWay());
+}
+
+// A3: no conversation event reaches a waypoint (or a trigger, or an item), so
+// a request to talk to one is refused at once instead of holding the clicks.
+TEST_F(CreatureInteractionTest, a_request_to_talk_to_an_object_that_hears_no_conversation_is_refused) {
+    auto waypoint = _game->newWaypoint();
+    EXPECT_FALSE(waypoint->hearsConversationEvents());
+    EXPECT_TRUE(_other->hearsConversationEvents());
+    _game->setDialogUnderWay(true);
+    _game->requestConversation(*_leader, *waypoint, "", false, false, {});
+    EXPECT_FALSE(_game->isConversationRequestedOf(waypoint->id()));
+    EXPECT_FALSE(_game->isDialogUnderWay());
+}
+
+// A3: an unanswered request is let go while another conversation runs too;
+// the running one keeps the conversation under way.
+TEST_F(CreatureInteractionTest, an_unanswered_request_is_let_go_while_another_conversation_runs) {
+    EXPECT_CALL(_engine.resourceModule().scripts(), get(_)).Times(AnyNumber()).WillRepeatedly(Return(nullptr));
+    _game->initLocalServices();
+    requestTalk(*_game, *_leader, *_other);
+    TestGameModule::setCurrentScreen(*_game, static_cast<int>(Game::Screen::Conversation));
+
+    _other->receiveConversationEvent(requestEvent(*_leader));
+
+    EXPECT_FALSE(_game->isConversationRequestedOf(_other->id()));
+    EXPECT_TRUE(_game->isDialogUnderWay());
 }

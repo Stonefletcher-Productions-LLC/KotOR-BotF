@@ -1314,7 +1314,8 @@ public:
      * Co-op fork, each simulation tick: lets go of locks on the player's
      * clicks and input that nothing owns any more, loudly (warn):
      * - a request to talk whose target is gone, or no longer in the area,
-     *   before its conversation event reached it;
+     *   before its conversation event reached it, or that no script answered
+     *   within kConversationRequestSeconds of play;
      * - the conversation under way, once the admission of the request that
      *   raised it died with its holder (a creature walking up to talk,
      *   destroyed on the way);
@@ -2857,6 +2858,8 @@ private:
     GlobalFade::DialogTicket _conversationRequest;
     /** The one the pending request to talk was sent to. */
     uint32_t _conversationRequestTarget {script::kObjectInvalid};
+    /** How long, in seconds of play, the pending request to talk has waited on its answer. */
+    float _conversationRequestSeconds {0.0f};
     /** The one whose conversation script is answering that request now. */
     uint32_t _conversationAnswerer {script::kObjectInvalid};
     /** See updateDialogLocks: how long each lock has gone without an owner, and how many were let go. */
