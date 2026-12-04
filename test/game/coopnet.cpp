@@ -3543,6 +3543,17 @@ TEST(CoopPairedGuestCheck, a_new_character_keeps_only_the_creation_kit_and_the_p
     EXPECT_EQ(0, coopSanitizeNewPairedGuest(guest, 750).xp);
 }
 
+TEST(CoopPairedGuestCheck, a_new_character_brings_no_credits) {
+    // Character generation gives a paired guest no credits (docs/COOP.md);
+    // a client that says otherwise is not believed.
+    auto guest = sampleGuest();
+    guest.classes = {{0, 1}};
+    guest.credits = kCoopGuestCreditsCap;
+    EXPECT_EQ(0, coopSanitizeNewPairedGuest(guest, 0).credits);
+    guest.classes = {{0, 2}}; // imported: keeps its own
+    EXPECT_EQ(kCoopGuestCreditsCap, coopSanitizeNewPairedGuest(guest, 0).credits);
+}
+
 TEST(CoopPairedGuestCheck, an_imported_character_keeps_its_gear_and_progress) {
     auto guest = sampleGuest(); // level 2
     guest.items.push_back({"g_w_lghtsbr01", 1, static_cast<uint8_t>(InventorySlots::rightWeapon), 3});
@@ -3566,6 +3577,17 @@ TEST_F(CoopPairedSessionTest, a_new_guest_cannot_bring_extra_items_or_xp) {
     for (const auto &item : guest->items()) {
         EXPECT_NE("g_w_lghtsbr01", item->blueprintResRef());
     }
+}
+
+TEST_F(CoopPairedSessionTest, a_new_guest_cannot_bring_credits) {
+    auto character = sampleGuest();
+    character.classes = {{0, 1}};
+    character.credits = kCoopGuestCreditsCap;
+    join(character);
+    tick();
+    ASSERT_TRUE(_game->getObjectById<Creature>(guestId()));
+    auto guest = _session->statusJson().at("clients").as_array().at(0).at("guest");
+    EXPECT_EQ(0, guest.at("credits").to_number<int64_t>());
 }
 
 TEST_F(CoopPairedSessionTest, shared_xp_matches_the_hosts_modified_award_and_preserves_direct_guest_xp) {

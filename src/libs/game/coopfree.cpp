@@ -261,6 +261,8 @@ GuestCharacter coopSanitizeNewPairedGuest(const GuestCharacter &guest, int32_t p
     // Catch-up on spawn raises a new character to the protagonist's XP; more
     // than that is not something a level 1 character can have earned here.
     result.xp = std::clamp(guest.xp, 0, std::max(0, protagonistXP));
+    // Character generation gives a paired guest no credits either.
+    result.credits = 0;
     return result;
 }
 
