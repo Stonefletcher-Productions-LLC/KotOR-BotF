@@ -47,6 +47,10 @@ does not grant feats, credits or equipment scaled to the host's level. Imported
 characters retain their own equipment. The paired guest uses the same difficulty
 adjustment and natural vitality/Force recovery rules as the story party; natural
 recovery does not revive a dead guest.
+The host does not trust the guest's copy of a new character: a level 1
+character the campaign has not seen before keeps only this creation kit and at
+most the protagonist's XP. Every guest item's stack is bounded by its base item's
+maximum when the character spawns.
 Co-op level-ups use the normal character level-up routine for vitality restoration,
 Force gains and level history, while retaining host validation of the choices.
 

@@ -218,7 +218,58 @@ GuestCharacter coopGuestFromCharacter(Game &game, const Character &character) {
     return guest;
 }
 
+GuestCharacter coopSanitizeNewPairedGuest(const GuestCharacter &guest, int32_t protagonistXP) {
+    int level = 0;
+    for (const auto &entry : guest.classes) {
+        level += entry.level;
+    }
+    if (level != 1) {
+        // An imported character keeps its own gear and progress (docs/COOP.md);
+        // stacks are still bounded by each item's base type when it spawns.
+        return guest;
+    }
+    // A new character arrives with only the creation kit coopGuestFromCharacter
+    // builds. The host does not take the client's word for anything else.
+    struct Allowed {
+        const char *resref;
+        uint8_t slot;
+        uint16_t stack;
+    };
+    static constexpr Allowed kKit[] = {
+        {"g_a_clothes01", static_cast<uint8_t>(InventorySlots::body), 1},
+        {"g_w_blstrpstl001", static_cast<uint8_t>(InventorySlots::rightWeapon), 1},
+        {"g_w_lngswrd01", static_cast<uint8_t>(InventorySlots::rightWeapon), 1},
+        {"g_i_medeqpmnt01", kGuestInventory, 2},
+    };
+    GuestCharacter result = guest;
+    result.items.clear();
+    for (const auto &item : guest.items) {
+        auto allowed = std::find_if(std::begin(kKit), std::end(kKit), [&](const Allowed &kit) {
+            return item.resref == kit.resref && item.slot == kit.slot;
+        });
+        const bool duplicate = std::any_of(result.items.begin(), result.items.end(), [&](const GuestItem &kept) {
+            return kept.slot == item.slot && (kept.slot != kGuestInventory || kept.resref == item.resref);
+        });
+        if (allowed == std::end(kKit) || duplicate) {
+            continue;
+        }
+        GuestItem kept = item;
+        kept.stack = std::clamp<uint16_t>(item.stack, 1, allowed->stack);
+        kept.upgrades = 0;
+        result.items.push_back(std::move(kept));
+    }
+    // Catch-up on spawn raises a new character to the protagonist's XP; more
+    // than that is not something a level 1 character can have earned here.
+    result.xp = std::clamp(guest.xp, 0, std::max(0, protagonistXP));
+    return result;
+}
+
 // Host
+
+int32_t CoopSession::hostProtagonistXP() const {
+    auto pc = _game.party().actualPlayer();
+    return pc ? pc->xp() : 0;
+}
 
 std::string CoopSession::hostCheckGuest(const GuestCharacter &guest) const {
     // Design, "Guest characters": level within the cap, valid items, stats
@@ -285,7 +336,7 @@ void CoopSession::hostHandleGuest(HostClient &client, const GuestCharacter &gues
         hostReject(client, RejectReason::Malformed, "character: " + why);
         return;
     }
-    _guests[client.name] = guest;
+    _guests[client.name] = pairedMode() ? coopSanitizeNewPairedGuest(guest, hostProtagonistXP()) : guest;
     _guestOwners[client.name] = client.rejoinToken;
     client.guestReceived = true;
     client.requestOrder = _nextRequestOrder++;
@@ -449,7 +500,8 @@ std::shared_ptr<Creature> CoopSession::hostSpawnGuest(HostClient &client, const 
             if (!item) {
                 continue;
             }
-            item->setStackSize(entry.stack);
+            // The guest's client sets the stack; the item's base type bounds it.
+            item->setStackSize(std::clamp<int>(entry.stack, 1, std::max(1, item->maxStackSize())));
             if (entry.upgrades != 0) {
                 item->setRecordedUpgrades(entry.upgrades);
             }

@@ -3498,6 +3498,57 @@ TEST_F(CoopPairedSessionTest, joining_never_removes_an_imported_characters_xp) {
     EXPECT_EQ(1200, guest->xp());
 }
 
+TEST(CoopPairedGuestCheck, a_new_character_keeps_only_the_creation_kit_and_the_protagonists_xp) {
+    auto guest = sampleGuest();
+    guest.classes = {{0, 1}};
+    guest.xp = 2000000;
+    guest.items = {
+        {"g_a_clothes01", 9, static_cast<uint8_t>(InventorySlots::body), 7},
+        {"g_w_blstrpstl001", 1, static_cast<uint8_t>(InventorySlots::rightWeapon)},
+        {"g_w_lngswrd01", 1, static_cast<uint8_t>(InventorySlots::rightWeapon)}, // a second right hand
+        {"g_i_medeqpmnt01", 65535, net::kGuestInventory},
+        {"g_i_medeqpmnt01", 2, net::kGuestInventory}, // a second medpac row
+        {"g_w_lghtsbr01", 1, static_cast<uint8_t>(InventorySlots::leftWeapon)},
+        {"g_a_clothes01", 1, net::kGuestInventory}, // allowed item, wrong slot
+    };
+    auto checked = coopSanitizeNewPairedGuest(guest, 750);
+    ASSERT_EQ(3u, checked.items.size());
+    EXPECT_EQ("g_a_clothes01", checked.items[0].resref);
+    EXPECT_EQ(1, checked.items[0].stack);
+    EXPECT_EQ(0u, checked.items[0].upgrades);
+    EXPECT_EQ("g_w_blstrpstl001", checked.items[1].resref);
+    EXPECT_EQ("g_i_medeqpmnt01", checked.items[2].resref);
+    EXPECT_EQ(2, checked.items[2].stack);
+    EXPECT_EQ(750, checked.xp);
+    guest.xp = -5;
+    EXPECT_EQ(0, coopSanitizeNewPairedGuest(guest, 750).xp);
+}
+
+TEST(CoopPairedGuestCheck, an_imported_character_keeps_its_gear_and_progress) {
+    auto guest = sampleGuest(); // level 2
+    guest.items.push_back({"g_w_lghtsbr01", 1, static_cast<uint8_t>(InventorySlots::rightWeapon), 3});
+    auto checked = coopSanitizeNewPairedGuest(guest, 0);
+    EXPECT_EQ(guest.items.size(), checked.items.size());
+    EXPECT_EQ(3u, checked.items.back().upgrades);
+    EXPECT_EQ(1200, checked.xp);
+}
+
+TEST_F(CoopPairedSessionTest, a_new_guest_cannot_bring_extra_items_or_xp) {
+    _player->setXP(500);
+    auto character = sampleGuest();
+    character.classes = {{0, 1}};
+    character.xp = 900000;
+    character.items.push_back({"g_w_lghtsbr01", 1, static_cast<uint8_t>(InventorySlots::rightWeapon)});
+    join(character);
+    tick();
+    auto guest = _game->getObjectById<Creature>(guestId());
+    ASSERT_TRUE(guest);
+    EXPECT_EQ(500, guest->xp()) << "caught up to the protagonist, no further";
+    for (const auto &item : guest->items()) {
+        EXPECT_NE("g_w_lghtsbr01", item->blueprintResRef());
+    }
+}
+
 TEST_F(CoopPairedSessionTest, shared_xp_matches_the_hosts_modified_award_and_preserves_direct_guest_xp) {
     TwoDA::Builder builder;
     builder.columns({"percentxp"});
