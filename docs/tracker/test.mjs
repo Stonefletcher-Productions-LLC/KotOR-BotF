@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import os from 'node:os';
+import { spawnSync } from 'node:child_process';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 import { embedSnapshot, fetchIssues, sanitizeIssue, inlinePreview } from './build.mjs';
@@ -115,4 +117,42 @@ page = 0;
 await assert.rejects(fetchIssues('Stonefletcher-Productions-LLC/KotOR-BotF','TEST_TOKEN',async()=>response([row(++page)],page === 1 ? 2 : 3,page === 1,'next')), /count changed/);
 const mixedCase = await fetchIssues('STONEFLETCHER-PRODUCTIONS-LLC/kotor-botf', 'TEST_TOKEN', async () => response([row(34)]));
 assert.equal(mixedCase[0].url,'https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/34');
+const temp = await fs.mkdtemp(path.join(os.tmpdir(), 'coop-tracker-test-'));
+try {
+  const tracker = path.join(temp, 'tracker');
+  const assets = path.join(temp, 'assets');
+  const snapshotFile = path.join(tracker, 'snapshot.json');
+  const svgFile = path.join(assets, 'coop-status.svg');
+  await fs.mkdir(tracker);
+  await fs.mkdir(assets);
+  for (const file of ['build.mjs', 'status-map.mjs', 'index.template.html', 'snapshot.json']) {
+    await fs.copyFile(path.join(here, file), path.join(tracker, file));
+  }
+  const originalSnapshot = await fs.readFile(snapshotFile);
+  const originalSvg = renderStatusMap(snapshot);
+  await fs.writeFile(svgFile, originalSvg);
+
+  const run = (...args) => spawnSync(process.execPath, [path.join(tracker, 'build.mjs'), ...args], {
+    env: { ...process.env, GITHUB_TOKEN: '' }, encoding: 'utf8', timeout: 10000
+  });
+  const fallback = run('--output', path.join(temp, 'fallback'));
+  assert.equal(fallback.status, 0, fallback.stderr);
+  const fallbackHtml = await fs.readFile(path.join(temp, 'fallback', 'index.html'), 'utf8');
+  const fallbackData = JSON.parse(fallbackHtml.match(/id="tracker-data">([\s\S]*?)<\/script>/)[1]);
+  assert.equal(fallbackData.issueSnapshotMode, 'fallback');
+  assert.equal(fallbackData.generatedAt, snapshot.generatedAt);
+  assert.equal(fallbackData.evidenceUpdatedAt, snapshot.evidenceUpdatedAt);
+  assert.deepEqual(fallbackData.issues, snapshot.issues);
+
+  const strictOutput = path.join(temp, 'strict');
+  const refresh = run('--refresh-snapshot', '--write-status', '--output', strictOutput);
+  assert.notEqual(refresh.status, 0);
+  assert.match(refresh.stderr, /live refresh failed/);
+  await assert.rejects(fs.access(strictOutput), { code: 'ENOENT' });
+  assert.deepEqual(await fs.readFile(snapshotFile), originalSnapshot);
+  assert.equal(await fs.readFile(svgFile, 'utf8'), originalSvg);
+} finally {
+  await fs.rm(temp, { recursive: true, force: true });
+}
+
 console.log('Tracker checks passed: filters, acceptance guard, privacy, HTML escaping, GraphQL pagination, new/closed issues and partial/error rejection.');

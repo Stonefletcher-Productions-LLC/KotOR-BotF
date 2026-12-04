@@ -21,7 +21,7 @@ permissions:
   issues: read
 
 concurrency:
-  group: coop-progress-tracker-${{ github.ref }}
+  group: coop-progress-tracker-${{ github.ref }}-${{ github.event_name == 'push' && 'push' || 'refresh' }}
   cancel-in-progress: true
 
 jobs:
