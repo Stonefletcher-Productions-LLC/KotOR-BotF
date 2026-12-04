@@ -5590,6 +5590,20 @@ private:
 
 } // namespace
 
+// A closed door uses the authored approach position on the actor's side.
+TEST(DoorUsePoint, a_closed_door_uses_the_nearest_walkable_point_on_each_side) {
+    BlockedDoorFixtureBase fixture;
+    auto door = makeUsePointDoor(fixture.game, fixture.engine, glm::vec3(20.0f, 0.0f, 0.0f));
+    fixture.area->add(door);
+    auto npc = fixture.addCreature("");
+
+    npc->setPosition(glm::vec3(20.0f, -3.0f, 0.0f));
+    EXPECT_EQ(glm::vec3(20.0f, -1.0f, 0.0f), npc->useRange(*door).point);
+
+    npc->setPosition(glm::vec3(20.0f, 3.0f, 0.0f));
+    EXPECT_EQ(glm::vec3(20.0f, 1.0f, 0.0f), npc->useRange(*door).point);
+}
+
 // A creature nearer a door's second action point, which is off the
 // walkmesh, uses the door from its first point. The other point was tried
 // only when the first was the nearer, so the use point was the world origin
