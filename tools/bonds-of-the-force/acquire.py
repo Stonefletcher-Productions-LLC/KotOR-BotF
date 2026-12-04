@@ -312,9 +312,9 @@ def _safe_member(name):
 def _extract_zip(file, folder, prefix=None):
     with zipfile.ZipFile(file) as archive:
         seen = set()
-        portable = []
         selected = []
         for info in archive.infolist():
+            check_cancelled()
             member = _safe_member(info.filename)
             key = str(member).casefold()
             if key in seen or stat.S_ISLNK(info.external_attr >> 16):
@@ -322,15 +322,14 @@ def _extract_zip(file, folder, prefix=None):
             seen.add(key)
             if any(part.casefold() == "__macosx" or part.startswith("._") for part in member.parts):
                 continue
-            portable.append(info)
-            if prefix is not None and member != prefix and member.is_relative_to(prefix):
+            if prefix is None:
+                selected.append((info, member))
+            elif member != prefix and member.is_relative_to(prefix):
                 selected.append((info, member.relative_to(prefix)))
-        if prefix is None:
-            archive.extractall(folder, portable)
-            return
-        if not selected:
+        if prefix is not None and not selected:
             raise ValueError(f"{file.name} is missing archive folder {prefix}")
         for info, member in selected:
+            check_cancelled()
             target = folder / member
             if info.is_dir():
                 target.mkdir(parents=True, exist_ok=True)

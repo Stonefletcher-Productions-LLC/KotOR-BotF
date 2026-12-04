@@ -2,6 +2,13 @@
 
 Windows setup for the recorded Bonds of the Force KotOR 1 profile.
 
+Run the offline archive regression tests with Python 3.11:
+
+    python -m unittest discover -s tools/bonds-of-the-force -p test_acquire.py -v
+
+Run this command from the repository root. The tests use temporary synthetic
+archives and do not require game files, mod downloads, or network access.
+
 - installer.py owns the setup window, staging and verification.
 - archive-catalog.json defines the inputs, their lookup paths and source links.
   Regenerate it with build_catalog.py and the private handoff records, then review the changes.
