@@ -188,14 +188,23 @@ HOME="$h" "$root/host.sh" >/dev/null 2>&1
 check "host: story mode" "story" "$(sed -n 2p "$root/args.txt")"
 check "host: --host" "--host" "$(sed -n 3p "$root/args.txt")"
 check "host: records the session" "--coop-record" "$(sed -n 4p "$root/args.txt")"
+HOME="$h" "$root/host.sh" paired >/dev/null 2>&1
+check "host paired: paired mode" "paired" "$(sed -n 2p "$root/args.txt")"
+check "host paired: --host" "--host" "$(sed -n 3p "$root/args.txt")"
+HOME="$h" "$root/play.sh" host paired >/dev/null 2>&1
+check "play host paired: paired mode" "paired" "$(sed -n 2p "$root/args.txt")"
+HOME="$h" "$root/host.sh" free >/dev/null 2>&1
+check "host: unknown mode refused" "2" "$?"
+# A joiner names no mode, so it plays whichever layout the host chose.
 HOME="$h" "$root/join.sh" "k7qm-4txr!" >/dev/null 2>&1
-check "join: code cleaned and passed" "k7qm-4txr" "$(sed -n 4p "$root/args.txt")"
+check "join: no mode sent" "--join" "$(sed -n 1p "$root/args.txt")"
+check "join: code cleaned and passed" "k7qm-4txr" "$(sed -n 2p "$root/args.txt")"
 HOME="$h" "$root/join.sh" "BOTF-[2001:DB8::12]:27015" >/dev/null 2>&1
-check "join: bracketed IPv6 invite preserved" "BOTF-[2001:DB8::12]:27015" "$(sed -n 4p "$root/args.txt")"
+check "join: bracketed IPv6 invite preserved" "BOTF-[2001:DB8::12]:27015" "$(sed -n 2p "$root/args.txt")"
 HOME="$h" "$root/join.sh" "BOTF-[2001:DB8::12]:27015,198.51.100.15:49155" >/dev/null 2>&1
-check "join: both invite routes preserved" "BOTF-[2001:DB8::12]:27015,198.51.100.15:49155" "$(sed -n 4p "$root/args.txt")"
+check "join: both invite routes preserved" "BOTF-[2001:DB8::12]:27015,198.51.100.15:49155" "$(sed -n 2p "$root/args.txt")"
 HOME="$h" "$root/join.sh" "BOTF-[2001:DB8::12]:27015,198.51.100.15:49155,192.168.1.10:27015,[fd12:3456::10]:27015" >/dev/null 2>&1
-check "join: LAN invite routes preserved" "BOTF-[2001:DB8::12]:27015,198.51.100.15:49155,192.168.1.10:27015,[fd12:3456::10]:27015" "$(sed -n 4p "$root/args.txt")"
+check "join: LAN invite routes preserved" "BOTF-[2001:DB8::12]:27015,198.51.100.15:49155,192.168.1.10:27015,[fd12:3456::10]:27015" "$(sed -n 2p "$root/args.txt")"
 HOME="$h" "$root/play.sh" solo >/dev/null 2>&1
 check "solo: no --host or --join" "--coop-record" "$(sed -n 3p "$root/args.txt")"
 

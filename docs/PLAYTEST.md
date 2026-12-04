@@ -1,9 +1,19 @@
 # Playtest Bonds of the Force
 
-The current Windows build is ready for short LAN playtests. Start a new game
-to test recruitment or load a copy of a save with two recruited companions to
-test a three-player party. The host keeps the save and picks story replies.
-Guests watch until the party has an eligible companion for them to control.
+The current Windows build is a pre-alpha, ready for short LAN playtests. The
+host keeps the save and picks story replies.
+
+- **Host Co-op** is for two players. The host plays the protagonist and the
+  guest creates their own character. Each player also controls one recruited
+  companion once the party has two. Press **Tab** to switch between your two
+  characters.
+- **Host Three-Player** is for three. The host plays the protagonist and each
+  guest controls a recruited companion. Guests watch until the party has an
+  eligible companion for them. To test it quickly, load a copy of a save with
+  two recruited companions.
+
+The layout is fixed when hosting starts. See [the co-op guide](COOP.md) for
+how each mode handles items, saves and reconnects.
 
 ## Before you start
 
@@ -27,14 +37,16 @@ Guests watch until the party has an eligible companion for them to control.
 
 ## Play on the same network
 
-1. The host opens **Co-op → Host campaign**, lets file verification finish,
-   then starts a new campaign or loads a copied save.
+1. The host opens **Co-op**, chooses **Host Co-op** or **Host Three-Player**,
+   lets file verification finish, then starts a new campaign or loads a copied
+   save. The portable package's launcher has the same two buttons.
 2. The host chooses **Invite players → Copy direct invite**. Guests paste the
    invite into **Join by invite**. A reachable address and UDP port also work
    in that field. The default port is 27015.
-3. The host approves each guest. In the opening, guests can spectate until
-   recruitment. With fewer eligible companions than guests, the remaining
-   guests keep watching.
+3. The host approves each guest. A guest follows the host's layout. In Host
+   Three-Player, guests spectate through the opening until recruitment, and
+   with fewer eligible companions than guests the remaining guests keep
+   watching.
 
 ## Try an internet invite
 
@@ -56,8 +68,9 @@ and mod selections before trying again.
 
 ## Report a playtest bug
 
-Record the build, connection type, story location, active party, and the steps
-that led to the problem. Include the exact error and whether file verification
+Record the build, co-op mode, connection type, story location, active party,
+and the steps that led to the problem. A guest can also opt in to sending
+their log to the host when asked on joining (see [log sharing](COOP.md#sharing-logs-with-the-host)). Include the exact error and whether file verification
 finished. Remove personal details, addresses, and invite codes from screenshots
 and logs. [Report a playtest bug](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/new?template=playtest-bug.yml)
 

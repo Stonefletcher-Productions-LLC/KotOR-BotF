@@ -1,5 +1,6 @@
 # One-click launcher: on first run it finds the games and writes reone.cfg by
-# itself, then offers Host / Join / Play solo in a small window.
+# itself, then offers Host Co-op / Host Three-Player / Join / Play solo in a
+# small window.
 # Only reads the game folders; never writes to them.
 . (Join-Path $PSScriptRoot "common.ps1")
 . (Join-Path $PSScriptRoot "detect.ps1")
@@ -159,9 +160,16 @@ $displayBox.Add_SelectedIndexChanged({
 $resBox.Enabled = $displayBox.SelectedIndex -ne 0
 $y += 40
 
-$hostButton = Add-Control (New-Object System.Windows.Forms.Button) 14 $y 532 40
-$hostButton.Text = "Host a co-op game"
+# One button per layout, named as the in-game Co-op menu names them.
+$hostButton = Add-Control (New-Object System.Windows.Forms.Button) 14 $y 262 40
+$hostButton.Text = $CoopModes["paired"]
 $hostButton.Font = New-Object System.Drawing.Font("Segoe UI", 11, [System.Drawing.FontStyle]::Bold)
+$hostThreeButton = Add-Control (New-Object System.Windows.Forms.Button) 284 $y 262 40
+$hostThreeButton.Text = $CoopModes["story"]
+$hostThreeButton.Font = $hostButton.Font
+$hostTips = New-Object System.Windows.Forms.ToolTip
+$hostTips.SetToolTip($hostButton, "Two players. Each plays their own character and one companion.")
+$hostTips.SetToolTip($hostThreeButton, "Up to three players. The host plays the protagonist; each guest plays a companion.")
 $y += 50
 $codeLabel = Add-Control (New-Object System.Windows.Forms.Label) 14 ($y + 8) 150 18
 $codeLabel.Text = "Invite, address or code:"
@@ -243,16 +251,16 @@ function Update-Rows {
         $k2.Path.Text = "None found. Optional: adds the KotOR II look and its feats, powers and classes."
         $k2.Path.ForeColor = [System.Drawing.Color]::DimGray
     }
-    foreach ($b in @($hostButton, $joinButton, $soloButton)) { $b.Enabled = $ready }
+    foreach ($b in @($hostButton, $hostThreeButton, $joinButton, $soloButton)) { $b.Enabled = $ready }
     # Surface Detail needs only KotOR 1's textures; texgen.exe ships beside engine.exe.
     $texgenButton.Enabled = ($null -eq $script:texgenProcess) -and (Test-Path $TexgenExe) -and
         [bool]($cfg["game"] -and (Test-Install $cfg["game"] $Games["k1"].Exe))
     if (-not $ready) { $status.Text = "KotOR (the first game) is needed: point at the folder with swkotor.exe." }
-    elseif (-not $cfg["coop-server"]) { $status.Text = "Host a campaign and copy an invite from the Co-op menu." }
+    elseif (-not $cfg["coop-server"]) { $status.Text = "Host Co-op is for two players, Host Three-Player for three. Copy an invite from the Co-op menu." }
     else { $status.Text = "Ready. The first time, allow engine.exe through Windows Firewall or co-op can't connect." }
 }
 
-function Start-Game([string]$Role, [string[]]$EngineArgs) {
+function Start-Game([string]$Role, [string[]]$EngineArgs, [string]$Mode = "story") {
     $name = Get-CleanName $nameBox.Text
     if (-not $name) { [System.Windows.Forms.MessageBox]::Show("Enter a name for co-op.", "Name") | Out-Null; return }
     $cfg["coop-name"] = $name
@@ -262,11 +270,12 @@ function Start-Game([string]$Role, [string[]]$EngineArgs) {
     $cfg["borderless"] = $(if ($displayBox.SelectedIndex -eq 0) { "1" } else { "0" })
     $cfg["fullscreen"] = $(if ($displayBox.SelectedIndex -eq 1) { "1" } else { "0" })
     Write-Config $Config $cfg
-    Start-Engine ($EngineArgs + @("--coop-record", (Get-RecordPath $Role)))
+    Start-Engine ($EngineArgs + @("--coop-record", (Get-RecordPath $Role))) $Mode
     $form.Close()
 }
 
-$hostButton.Add_Click({ Start-Game "host" @("--host") })
+$hostButton.Add_Click({ Start-Game "host" @("--host") "paired" })
+$hostThreeButton.Add_Click({ Start-Game "host" @("--host") "story" })
 $joinButton.Add_Click({
     $code = ($codeBox.Text -replace '[^A-Za-z0-9,\-\.:\[\]]', '').Trim()
     if (-not $code) { [System.Windows.Forms.MessageBox]::Show("Paste an invite from the host or enter the host address.", "Join co-op") | Out-Null; return }
@@ -306,5 +315,5 @@ $texgenButton.Add_Click({
 $form.Add_FormClosing({ if ($script:texgenProcess -and -not $script:texgenProcess.HasExited) { try { $script:texgenProcess.Kill() } catch {} } })
 
 Update-Rows
-if ($env:KOTOR_LAUNCHER_SELFTEST) { $rows.Values | ForEach-Object { $_.Path.Text }; $status.Text; "host enabled: $($hostButton.Enabled)"; "texgen button: $($texgenButton.Text) enabled=$($texgenButton.Enabled) exe=$(Test-Path $TexgenExe)"; "display: $($displayBox.SelectedItem) / $($resBox.SelectedItem) (desktop $desktopText; $($modes.Count) modes)"; return }
+if ($env:KOTOR_LAUNCHER_SELFTEST) { $rows.Values | ForEach-Object { $_.Path.Text }; $status.Text; "host enabled: $($hostButton.Enabled)"; "host buttons: $($hostButton.Text) / $($hostThreeButton.Text)"; "texgen button: $($texgenButton.Text) enabled=$($texgenButton.Enabled) exe=$(Test-Path $TexgenExe)"; "display: $($displayBox.SelectedItem) / $($resBox.SelectedItem) (desktop $desktopText; $($modes.Count) modes)"; return }
 [void]$form.ShowDialog()

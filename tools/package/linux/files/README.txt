@@ -19,12 +19,16 @@ with the KotOR look.
    can't find KotOR 1 it asks for the folder with swkotor.exe.
    Run ./setup.sh to choose again.
 
-2. To host: choose "Host a co-op game" (or ./host.sh), then New Game or Load
-   Game as usual. Your join code (like K7QM-4TXR) shows on the main menu's
+2. To host: choose "Host Co-op" for two players with two characters each
+   (./host.sh paired), or "Host Three-Player" for the host plus up to two
+   guests playing companions (./host.sh). Then New Game or Load Game as
+   usual. In the game, Co-op > Invite players copies an invite to send to
+   your friend. With a join-code service configured, your join code (like K7QM-4TXR) shows on the main menu's
    Co-op screen and in game under Options > Co-op. Send it to your friend.
 
-3. To join: choose "Join a co-op game" and type the code (or ./join.sh CODE,
-   or an ip:port). Co-op uses UDP; if you host on your own network, forward
+3. To join: choose "Join a co-op game" and paste the invite or type the code
+   (or ./join.sh CODE, or an ip:port). You play whichever layout the host
+   chose. Co-op uses UDP; if you host on your own network, forward
    the host port (27015) or use a join code.
 
 4. Steam Deck: the engine notices a Deck (Gaming Mode, or the user "deck") and
@@ -37,7 +41,8 @@ with the KotOR look.
      a. Steam > Games > Add a Non-Steam Game to My Library > Browse, choose
         play.sh (set the file filter to "All files"), Add.
      b. Right-click the new entry > Properties. Launch options: leave empty for
-        the menu, or use "host", "join CODE" or "solo" to skip the menu.
+        the menu, or use "host", "host paired", "join CODE" or "solo" to skip
+        the menu.
      c. Properties > Compatibility: tick "Force the use of a specific Steam Play
         compatibility tool" and choose "Steam Linux Runtime 3.0 (sniper)". This
         runs the native Linux engine inside Valve's container of current
