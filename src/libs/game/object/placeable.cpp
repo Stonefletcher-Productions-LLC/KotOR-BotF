@@ -267,7 +267,9 @@ void Placeable::deserializeAll(
         {},
         placedTemplate);
 
-    // FIXME: deserialize EffectList, ActionList
+    // EffectList and ActionList were read with the rest of the runtime state
+    // (deserializeRuntimeState, above); they are published once the module's
+    // objects can be bound.
 }
 
 void Placeable::loadAppearance() {
@@ -448,15 +450,12 @@ void Placeable::runOnUsed(std::shared_ptr<Object> usedBy) {
 }
 
 void Placeable::runOnInvDisturbed(uint32_t triggerrer, InventoryDisturbType type, uint32_t item) {
+    // The disturber is kept whether or not a script answers, so
+    // GetLastDisturbed reports it outside OnInvDisturbed too.
+    _lastDisturbed = triggerrer;
     if (_onInvDisturbed.empty()) {
         return;
     }
-
-    std::vector<script::Argument> args;
-    args.emplace_back();
-
-    // FIXME: implement LastDisturbed
-    // triggerrer ? triggerrer->id() : kObjectInvalid
 
     _game.scriptRunner().run(
         _onInvDisturbed,
