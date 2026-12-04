@@ -35,7 +35,8 @@ using FingerprintFileVerified = std::function<void(bool fromCache)>;
  *
  * Missing required files, unreadable resources and ambiguous case-colliding
  * paths produce an absent fingerprint, so a join cannot certify partial data.
- * Saves, logs, configuration and executable patches are excluded. External
+ * Override backup (.bak), Thumbs.db and .DS_Store files are excluded, as are
+ * saves, logs, configuration and executable patches. External
  * configured roots require separate validation. Co-op fingerprints K2 only when
  * its gameplay merge is active and rejects merge/content mismatches; a K2 path
  * used solely for HUD presentation is not gameplay input.
