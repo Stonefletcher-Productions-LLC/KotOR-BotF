@@ -2730,6 +2730,11 @@ bool Game::handleDeveloperKeyDown(const input::KeyEvent &event) {
 bool Game::handleMouseMotion(const input::MouseMotionEvent &event) {
     _pointer->setPosition({event.x, event.y});
     _cursorPosition = {event.x, event.y};
+    // The world's hover is picked again wherever the pointer moves, a HUD
+    // control or the target menu taking the move included.
+    if (_module) {
+        _module->notePointerMove({event.x, event.y});
+    }
     return false;
 }
 
@@ -8324,6 +8329,10 @@ bool Game::isMouseLooking() const {
 
 bool Game::isPointerOnHUD(int x, int y) const {
     return _hud && getScreenGUI() == _hud.get() && _hud->holdsPointer(x, y);
+}
+
+TargetMenuPart Game::targetMenuPartAt(int x, int y) const {
+    return _hud && getScreenGUI() == _hud.get() ? _hud->targetMenuPartAt(x, y) : TargetMenuPart::None;
 }
 
 void Game::updateMouseLookPointer() {
