@@ -146,5 +146,252 @@ class PollTests(unittest.TestCase):
         self.assertFalse(app.busy)
 
 
+class TarListingTests(unittest.TestCase):
+    def extract_with_listing(self, names):
+        calls = []
+        def run(command):
+            calls.append(command)
+            if command[1] == "-tvf":
+                stdout = "".join(f"-rw-r--r--  0 0 0 1 Jan 1 2020 {name}\n" for name in names)
+            else:
+                stdout = "".join(f"{name}\n" for name in names)
+            return installer.subprocess.CompletedProcess(command, 0, stdout, "")
+        with tempfile.TemporaryDirectory() as temporary, \
+                mock.patch.object(acquire.shutil, "which", return_value="tar.exe"), \
+                mock.patch.object(acquire, "extract_command", side_effect=run):
+            acquire._extract_tar(Path(temporary) / "mod.7z", Path(temporary) / "out")
+        return calls
+
+    def test_case_only_duplicate_members_are_rejected_before_extraction(self):
+        with self.assertRaises(ValueError) as caught:
+            self.extract_with_listing(["Override/Data.tga", "override/data.TGA"])
+        self.assertIn("Duplicate member", str(caught.exception))
+
+    def test_distinct_members_are_extracted(self):
+        calls = self.extract_with_listing(["Override/a.tga", "Override/b.tga"])
+        self.assertEqual(calls[-1][1], "-xf")
+
+
+class SteamLibraryTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.steam = Path(temporary.name) / "Steam"
+        (self.steam / "steamapps").mkdir(parents=True)
+        self.config = self.steam / "steamapps" / "libraryfolders.vdf"
+        self.library = Path(temporary.name) / "Library"
+
+    def test_non_utf8_library_file_falls_back_to_the_system_code_page(self):
+        self.config.write_bytes(b'"libraryfolders"\n{\n "1"\n {\n  "path"  "'
+                                + str(self.library).replace("\\", "\\\\").encode("ascii")
+                                + b'"\n  "label"  "Spi\xe9le"\n }\n}\n')
+        game = self.library / "steamapps" / "common" / "swkotor"
+        game.mkdir(parents=True)
+        (game / "swkotor.exe").write_bytes(b"")
+        libraries = installer.steam_libraries(self.steam)
+        self.assertEqual(libraries, [self.steam, self.library])
+        self.assertEqual(installer.find_game(libraries), str(game))
+
+    def test_byte_order_mark_is_accepted(self):
+        self.config.write_bytes(b'\xef\xbb\xbf"path" "' + str(self.library).encode("ascii") + b'"')
+        self.assertEqual(installer.steam_libraries(self.steam), [self.steam, self.library])
+
+    def test_unreadable_library_file_means_no_extra_libraries(self):
+        self.config.write_bytes(b'"path" "D:\\\\Games"')
+        with mock.patch.object(installer.Path, "read_bytes", side_effect=PermissionError("denied")):
+            self.assertEqual(installer.steam_libraries(self.steam), [self.steam])
+            self.assertEqual(installer.find_game([self.steam]), "")
+
+
+class SetupFixture(unittest.TestCase):
+    """A synthetic verified setup in a temporary folder with a matching engine kit."""
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name).resolve()
+        self.kit = self.root / "kit"
+        self.kit.mkdir()
+        self.write_engine(b"exe")
+        patcher = mock.patch.object(installer, "HERE", self.kit)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.home = self.root / "home"
+        self.installed = self.home / "installed"
+        self.game = self.make_game(self.installed / "game")
+        self.engine = installer.extract_engine(self.installed / "runtime", self.game)
+        (self.installed / "verified-engine.txt").write_text("runtime/engine", encoding="utf-8")
+        self.write(self.engine / "saves" / "000001 - Game0" / "savegame.sav", b"save")
+
+    def write_engine(self, executable):
+        with zipfile.ZipFile(self.kit / "engine.zip", "w") as archive:
+            archive.writestr("engine/engine.exe", executable)
+            archive.writestr("engine/Play KotOR Co-op.cmd", b"@echo off")
+        digest = hashlib.sha256((self.kit / "engine.zip").read_bytes()).hexdigest()
+        (self.kit / "ENGINE-SHA256.txt").write_text(f"{digest}  engine.zip\n", encoding="ascii")
+
+    @staticmethod
+    def write(path, contents=b""):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(contents)
+        return path
+
+    def make_game(self, game):
+        self.write(game / "chitin.key")
+        self.write(game / "swkotor.exe")
+        self.write(game / installer.replay.STAGED_COPY_MARKER)
+        return game
+
+    def make_backup(self, name, *, full=True):
+        backup = self.home / name
+        if full:
+            self.write(backup / "verified-engine.txt", b"runtime/engine")
+            self.write(backup / "runtime" / "engine" / "saves" / "000001 - Game0" / "savegame.sav", b"old")
+        else:
+            self.make_game(backup)
+        return backup
+
+
+class BackupCleanupTests(SetupFixture):
+    def test_only_installer_backups_with_carried_forward_saves_are_removed(self):
+        old = self.make_backup("backup-.b-old_0001")
+        newest = self.make_backup("backup-.b-new_0001", full=False)
+        unmarked = self.write(self.home / "backup-.b-unmarked" / "data.bin").parent
+        foreign = self.make_backup("backup-mine")
+        lost_save = self.make_backup("backup-.b-lost0001")
+        self.write(lost_save / "runtime" / "engine" / "saves" / "000002 - Game1" / "savegame.sav", b"only here")
+        removed, kept = installer.remove_backups(self.home, keep=newest)
+        self.assertEqual(removed, [old])
+        self.assertEqual([path for path, _ in kept], [lost_save])
+        for path in (newest, unmarked, foreign, lost_save, self.engine / "saves"):
+            self.assertTrue(path.is_dir(), path)
+
+    def test_game_backup_with_saves_from_the_original_executable_is_kept(self):
+        backup = self.make_backup("backup-.b-gamesave", full=False)
+        self.write(backup / "saves" / "000009 - Vanilla" / "savegame.sav", b"vanilla")
+        removed, kept = installer.remove_backups(self.home)
+        self.assertEqual(removed, [])
+        self.assertEqual(kept[0][0], backup)
+
+    def test_nothing_is_removed_while_verification_has_failed(self):
+        backup = self.make_backup("backup-.b-old_0001")
+        (self.installed / "verification-failed.txt").write_text("log", encoding="utf-8")
+        with self.assertRaises(RuntimeError):
+            installer.remove_backups(self.home)
+        self.assertTrue(backup.is_dir())
+
+    def test_nothing_is_removed_when_the_runtime_is_not_ready(self):
+        backup = self.make_backup("backup-.b-old_0001")
+        (self.engine / "reone.cfg").write_text("game=elsewhere\n", encoding="utf-8")
+        with self.assertRaises(RuntimeError):
+            installer.remove_backups(self.home)
+        self.assertTrue(backup.is_dir())
+
+    def repair(self):
+        """Run the repair task with the archive, replay and verify steps replaced."""
+        source = self.make_game(self.root / "steam" / "swkotor")
+        app = installer.Installer.__new__(installer.Installer)
+        app.home = mock.Mock(get=lambda: str(self.home))
+        app.game = mock.Mock(get=lambda: str(source))
+        app.catalog = []
+        app.get_available_archives = mock.Mock()
+        tasks = []
+        app.start = lambda task, **_: tasks.append(task)
+        def stage(_source, destination):
+            self.make_game(destination)
+        def unpack(_catalog, _folder, extracted, log=None):
+            extracted.mkdir()
+        with mock.patch.object(installer.messagebox, "askyesno", return_value=True), \
+                mock.patch.object(installer.replay, "validate_clean_game"), \
+                mock.patch.object(installer.acquire, "inspect_archives", return_value=[]), \
+                mock.patch.object(installer, "check_setup_space", return_value="space"), \
+                mock.patch.object(installer, "stage_game", side_effect=stage), \
+                mock.patch.object(installer.acquire, "unpack_archives", side_effect=unpack):
+            app.install()
+            return tasks[0](lambda _: None)
+
+    def test_successful_repair_keeps_only_its_own_backup(self):
+        old = self.make_backup("backup-.b-old_0001")
+        with mock.patch.object(installer, "run_worker"):
+            result = self.repair()
+        self.assertFalse(old.exists())
+        self.assertTrue(result.backup.is_dir())
+        self.assertTrue(installer.BACKUP_NAME.fullmatch(result.backup.name))
+        self.assertTrue((self.engine / "saves" / "000001 - Game0" / "savegame.sav").is_file())
+
+    def test_failed_verification_during_repair_removes_nothing(self):
+        old = self.make_backup("backup-.b-old_0001")
+        failure = installer.subprocess.CalledProcessError(1, "verify")
+        with mock.patch.object(installer, "run_worker", side_effect=[None, failure]), \
+                mock.patch.object(installer, "remove_backups") as remove:
+            with self.assertRaises(RuntimeError):
+                self.repair()
+        remove.assert_not_called()
+        self.assertTrue(old.is_dir())
+        self.assertTrue((self.installed / "game" / "chitin.key").is_file())
+
+    def test_rolled_back_swap_removes_nothing(self):
+        old = self.make_backup("backup-.b-old_0001")
+        with mock.patch.object(installer, "run_worker"), \
+                mock.patch.object(installer, "replace_setup", side_effect=OSError("in use")), \
+                mock.patch.object(installer, "remove_backups") as remove:
+            with self.assertRaises(RuntimeError):
+                self.repair()
+        remove.assert_not_called()
+        self.assertTrue(old.is_dir())
+
+    def test_swap_rollback_restores_the_previous_setup(self):
+        target = self.write(self.home / "target" / "file.txt").parent
+        backup = self.home / "backup-.b-rollback"
+        with self.assertRaises(OSError):
+            installer.replace_setup(self.home / "missing", target, backup)
+        self.assertTrue((target / "file.txt").is_file())
+        self.assertFalse(backup.exists())
+
+
+class RuntimeUpdateTests(SetupFixture):
+    def stamped_runtime(self, name):
+        runtime = self.installed / name
+        self.write(runtime / "engine" / ".botf-engine-sha256", b"0" * 64)
+        self.write(runtime / "engine" / "saves" / "000001 - Game0" / "savegame.sav", b"older")
+        return runtime
+
+    def test_update_keeps_current_and_previous_runtimes_only(self):
+        stale = self.stamped_runtime("runtime-stale001")
+        partial = self.write(self.installed / "runtime-partial1" / installer.RUNTIME_MARKER).parent
+        unmarked = self.write(self.installed / "runtime-unmarked" / "notes.txt").parent
+        other = self.stamped_runtime("runtime-mine")
+        self.write_engine(b"new exe")
+        engine = installer.update_runtime(self.installed, self.game)
+        self.assertEqual(installer.runtime_from_marker(self.installed), engine)
+        self.assertEqual((engine / "saves" / "000001 - Game0" / "savegame.sav").read_bytes(), b"save")
+        self.assertTrue(self.engine.is_dir(), "previous runtime is kept")
+        self.assertFalse(stale.exists())
+        self.assertFalse(partial.exists())
+        self.assertTrue(unmarked.is_dir())
+        self.assertTrue(other.is_dir())
+
+    def test_runtime_holding_a_save_missing_from_the_update_is_kept(self):
+        stale = self.stamped_runtime("runtime-stale001")
+        self.write(stale / "engine" / "saves" / "000005 - Lost" / "savegame.sav", b"only here")
+        installer.update_runtime(self.installed, self.game)
+        self.assertTrue(stale.is_dir())
+
+    def test_third_update_removes_the_original_runtime(self):
+        first = installer.update_runtime(self.installed, self.game)
+        second = installer.update_runtime(self.installed, self.game)
+        self.assertFalse(self.engine.exists())
+        self.assertTrue(first.is_dir())
+        self.assertEqual(installer.runtime_from_marker(self.installed), second)
+
+    def test_failed_update_removes_its_partial_runtime(self):
+        before = sorted(self.installed.iterdir())
+        with mock.patch.object(installer, "preserve_runtime_data", side_effect=OSError("disk full")):
+            with self.assertRaises(OSError):
+                installer.update_runtime(self.installed, self.game)
+        self.assertEqual(sorted(self.installed.iterdir()), before)
+        self.assertEqual(installer.runtime_from_marker(self.installed), self.engine)
+
+
 if __name__ == "__main__":
     unittest.main()
