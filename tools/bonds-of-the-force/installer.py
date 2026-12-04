@@ -15,6 +15,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 import webbrowser
@@ -232,15 +233,59 @@ def worker(argv):
             return 1
 
 
-def run_worker(log, *arguments):
+def run_worker(log, *arguments, progress=None):
     command = [sys.executable]
     if not getattr(sys, "frozen", False):
         command.append(__file__)
-    subprocess.run(
-        [*command, "--worker", str(log), *map(str, arguments)],
-        check=True,
-        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-    )
+    command.extend(("--worker", str(log), *map(str, arguments)))
+    log.touch(exist_ok=True)
+    with log.open(encoding="utf-8", errors="replace") as updates:
+        updates.seek(0, 2)
+        step = ""
+        with subprocess.Popen(command, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)) as process:
+            while True:
+                try:
+                    code = process.wait(timeout=1)
+                except subprocess.TimeoutExpired:
+                    code = None
+                if progress:
+                    for line in updates:
+                        if line.startswith("["):
+                            step = line.strip()
+                            progress(step)
+                        elif line.startswith("HoloPatcher: "):
+                            progress(f"{step}\n{line.strip()}")
+                        elif line.startswith("Checked "):
+                            progress(line.strip())
+                if code is not None:
+                    break
+    if code:
+        raise subprocess.CalledProcessError(code, command)
+
+
+def check_setup_space(home, folder, catalog, missing, game=None):
+    pending = {entry["filename"] for entry in missing}
+    cached = sum((folder / entry["filename"]).stat().st_size
+                 for entry in catalog if entry["filename"] not in pending)
+    # Measured archive, extracted and installation sizes from the verified profile.
+    downloads = max(0, 24_100_000_000 - cached) if pending else 0
+    extraction = 32_200_000_000 if game is not None else 0
+    game_copy = 0
+    if game is not None:
+        source_size = sum(file.stat().st_size for file in game.rglob("*") if file.is_file())
+        game_copy = max(26_500_000_000, source_size)
+    needed = downloads + extraction + game_copy
+    if not needed:
+        return "All archives are cached."
+    needed += 3 * 1024**3
+    home.mkdir(parents=True, exist_ok=True)
+    free = shutil.disk_usage(home).free
+    locations = (f"{downloads / 1024**3:.1f} GiB downloads, {extraction / 1024**3:.1f} GiB extraction, "
+                 f"{game_copy / 1024**3:.1f} GiB game copy, plus 3 GiB for temporary files")
+    if free < needed:
+        raise ValueError(f"{home} has {free / 1024**3:.1f} GiB free. Setup estimates "
+                         f"{needed / 1024**3:.1f} GiB ({locations}). Choose a larger setup drive in Advanced.")
+    return f"Setup drive has {free / 1024**3:.1f} GiB free. Estimated use: {locations}."
 
 
 class Installer:
@@ -456,10 +501,13 @@ class Installer:
         else:
             messagebox.showinfo(TITLE, self.current.get("note") or "No exact source is recorded for this archive.")
 
-    def start(self, task, *, verification_home=None, launch_after=False, show_downloads=False):
+    def start(self, task, *, verification_home=None, launch_after=False, show_downloads=False,
+              verifies_game=False, import_entry=None):
         if self.busy:
             return
         self.busy = True
+        self.last_progress = "Starting setup"
+        self.progress_at = time.monotonic()
         for button in self.buttons:
             button.configure(state="disabled")
         def work():
@@ -470,9 +518,11 @@ class Installer:
                 else:
                     with setup_lock(verification_home):
                         result = task(progress)
-                self.events.put(("done", (verification_home, result, launch_after, show_downloads)))
+                self.events.put(("done", (verification_home,
+                                          result, launch_after, show_downloads, None)))
             except Exception as error:
-                self.events.put(("error", (verification_home, str(error), False, False)))
+                self.events.put(("error", (verification_home if verifies_game else None,
+                                           str(error), False, False, import_entry)))
         threading.Thread(target=work, daemon=False).start()
 
     def poll(self):
@@ -482,10 +532,12 @@ class Installer:
             except queue.Empty:
                 break
             if kind == "progress":
+                self.last_progress = message
+                self.progress_at = time.monotonic()
                 self.status.set(message)
                 continue
             self.busy = False
-            home, result, launch_after, show_downloads = message
+            home, result, launch_after, show_downloads, import_entry = message
             if home is not None:
                 self.failed_verification = home if kind == "error" else None
             for button in self.buttons:
@@ -493,7 +545,13 @@ class Installer:
             self.refresh()
             if kind == "error":
                 self.toggle_advanced(show=True)
-                messagebox.showerror(TITLE, result)
+                if import_entry:
+                    self.current = import_entry
+                    if messagebox.askyesno(TITLE, f"{result}\n\nOpen the original source for this archive?"):
+                        self.open_source()
+                    self.status.set("The cache is unchanged. Select Import selected file again with the correct archive.")
+                else:
+                    messagebox.showerror(TITLE, result)
             elif result:
                 self.status.set(result)
             if show_downloads and self.missing:
@@ -502,20 +560,29 @@ class Installer:
                 self.select()
             if launch_after and self.ready_engine:
                 self.launch()
+        if self.busy:
+            elapsed = int(time.monotonic() - self.progress_at)
+            if elapsed >= 10:
+                self.status.set(f"{self.last_progress}\nLast update {elapsed} seconds ago. Still waiting for this step.")
         self.root.after(120, self.poll)
 
     def fetch(self):
         home, folder = self.paths()
         self.start(lambda progress: self.get_available_archives(home, folder, progress))
 
-    def get_available_archives(self, home, folder, progress):
+    def get_available_archives(self, home, folder, progress, *, game=None):
         missing = acquire.inspect_archives(self.catalog, folder)
+        progress(check_setup_space(home, folder, self.catalog, missing, game))
         downloads = Path.home() / "Downloads"
         bundled = HERE / "bundled-archives"
         failures = []
         for entry in missing:
             filename = entry["filename"]
-            for source in (bundled / filename, downloads / filename):
+            sources = [bundled / filename, downloads / filename]
+            if entry.get("legacy_7z_sha256"):
+                sources.extend(((folder / filename).with_suffix(".7z"),
+                                (downloads / filename).with_suffix(".7z")))
+            for source in sources:
                 if not source.is_file():
                     continue
                 progress(f"Importing {filename}")
@@ -549,7 +616,8 @@ class Installer:
             replace = (folder / entry["filename"]).is_file()
             if replace and not messagebox.askyesno(TITLE, f"Replace the cached copy of {entry['filename']}?"):
                 return
-            self.start(lambda _: acquire.import_archive(entry, Path(selected), folder, replace=replace))
+            self.start(lambda _: acquire.import_archive(entry, Path(selected), folder, replace=replace),
+                       import_entry=entry)
 
     def import_folder(self):
         selected = filedialog.askdirectory(title="Choose the folder containing downloaded mod archives")
@@ -558,11 +626,22 @@ class Installer:
         _, folder = self.paths()
         missing = list(self.missing)
         def work(progress):
+            failures = []
             for entry in missing:
                 path = Path(selected) / entry["filename"]
+                if not path.is_file() and entry.get("legacy_7z_sha256"):
+                    path = path.with_suffix(".7z")
                 if path.is_file():
                     progress(f"Importing {path.name}")
-                    acquire.import_archive(entry, path, folder)
+                    try:
+                        acquire.import_archive(entry, path, folder)
+                    except (ValueError, OSError) as error:
+                        failures.append(str(error))
+            if failures:
+                log = folder.parent / "download-errors.txt"
+                log.parent.mkdir(parents=True, exist_ok=True)
+                log.write_text("\n\n".join(failures), encoding="utf-8")
+                return f"Imported valid files. {len(failures)} rejected downloads are listed in Open log."
         self.start(work)
 
     def verify_existing(self, *, launch_after=False):
@@ -580,7 +659,7 @@ class Installer:
                 log = Path(log_file.name)
             progress("Checking existing game resources against the recorded baseline")
             try:
-                run_worker(log, "verify", game)
+                run_worker(log, "verify", game, progress=progress)
             except subprocess.CalledProcessError as error:
                 if installed.is_dir():
                     (installed / "verification-failed.txt").write_text(str(log), encoding="utf-8")
@@ -605,7 +684,7 @@ class Installer:
                 (engine / ".botf-engine-sha256").write_text(engine_package_digest(), encoding="ascii")
             (installed / "verification-failed.txt").unlink(missing_ok=True)
             return "Existing setup passed verification. Co-op is ready to launch."
-        self.start(work, verification_home=home, launch_after=launch_after)
+        self.start(work, verification_home=home, launch_after=launch_after, verifies_game=True)
 
     def install(self, *, launch_after=False):
         home, folder = self.paths()
@@ -627,13 +706,14 @@ class Installer:
             if home.is_relative_to(game) or game.is_relative_to(home):
                 raise ValueError("Choose a setup folder separate from the Steam game folder.")
             validate_runtime_path(installed / "game")
-            self.get_available_archives(home, folder, progress)
+            replay.validate_clean_game(game)
+            self.get_available_archives(home, folder, progress, game=game)
             pending = acquire.inspect_archives(self.catalog, folder)
             if pending:
                 return (f"{len(pending)} archives still need attention. Select an archive to see which file "
                         "to download. Keep it intact. Select Set up and launch or Repair setup again "
                         "to pick up files from Downloads, or import from another folder.")
-            home.mkdir(parents=True, exist_ok=True)
+            progress(check_setup_space(home, folder, self.catalog, pending, game))
             stage = Path(tempfile.mkdtemp(prefix="install-work-", dir=home))
             log = home / f"{stage.name}.log"
             log.touch()
@@ -648,9 +728,9 @@ class Installer:
                         progress(message)
                     acquire.unpack_archives(self.catalog, folder, stage / "extracted", log=extraction_log)
                 progress("Applying the recorded mods. See Open log for details after this step.")
-                run_worker(log, "replay", "--game", staged_game, "--extracted", stage / "extracted")
+                run_worker(log, "replay", "--game", staged_game, "--extracted", stage / "extracted", progress=progress)
                 progress("Verifying the installed game against the recorded baseline")
-                run_worker(log, "verify", staged_game)
+                run_worker(log, "verify", staged_game, progress=progress)
                 destination = installed / "game"
                 backup_path = home / f"backup-{stage.name}"
                 if (not (installed / "external-game.txt").exists()
@@ -670,7 +750,14 @@ class Installer:
                     return f"Repair passed verification. Previous setup saved in {backup}."
                 return "Installation passed verification. Co-op is ready to launch."
             except Exception as error:
-                raise RuntimeError(f"{error}\n\nLog: {log}\nWorking files: {stage}") from error
+                cleanup = ""
+                if stage.is_dir() and stage.resolve() == stage and stage.parent == home:
+                    try:
+                        shutil.rmtree(stage)
+                    except OSError:
+                        cleanup = f"\nSome working files could not be removed: {stage}"
+                raise RuntimeError(f"{error}\n\nYour validated downloads are still cached. After fixing the issue, "
+                                   f"start setup again to rebuild the working copy.\n\nLog: {log}{cleanup}") from error
         self.start(work, verification_home=home, launch_after=launch_after, show_downloads=True)
 
     def launch(self):
@@ -682,7 +769,8 @@ class Installer:
 
     def open_log(self):
         home, _ = self.paths()
-        logs = sorted((*home.glob("install-work-*.log"), *home.glob("verify-*.log")),
+        logs = sorted((*home.glob("install-work-*.log"), *home.glob("verify-*.log"),
+                       *home.glob("download-errors.txt")),
                       key=lambda path: path.stat().st_mtime, reverse=True)
         if logs:
             os.startfile(logs[0])

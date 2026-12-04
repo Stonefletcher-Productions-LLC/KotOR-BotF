@@ -73,17 +73,22 @@ def _archive_format(header):
 
 
 def _verify(entry, file):
+    filename = entry["filename"]
     expected = entry.get("sha256")
-    if expected and digest(file) != expected:
-        raise ValueError(f"SHA-256 mismatch for {entry['filename']}")
-    suffix = Path(entry["filename"]).suffix.lower()
+    suffix = Path(filename).suffix.lower()
     with file.open("rb") as contents:
         header = contents.read(8)
     archive_format = _archive_format(header)
+    if archive_format == ".7z" and entry.get("legacy_7z_sha256"):
+        expected = entry["legacy_7z_sha256"]
+        suffix = ".7z"
     if entry.get("flexible_format") and archive_format:
         suffix = archive_format
     if suffix in ARCHIVE_SUFFIXES and archive_format != suffix:
-        raise ValueError(f"{entry['filename']} is not a valid {suffix} archive")
+        found = archive_format or "unrecognized file format"
+        raise ValueError(f"Found {found}. Expected a valid {suffix} archive.")
+    if expected and digest(file) != expected:
+        raise ValueError("The file contents differ from the verified download. Check the version or download it again.")
     if suffix == ".zip":
         with zipfile.ZipFile(file) as archive:
             if not archive.namelist():
@@ -244,7 +249,10 @@ def import_archive(entry, selected_path, archive_dir, *, replace=False):
         with selected_path.open("rb") as source:
             shutil.copyfileobj(source, stream, length=1024 * 1024)
 
-    return _commit(entry, archive_dir, copy, replace=replace)
+    try:
+        return _commit(entry, archive_dir, copy, replace=replace)
+    except (ValueError, zipfile.BadZipFile) as error:
+        raise ValueError(f"Selected {selected_path.name}\nRequired {entry['filename']}\n\n{error}") from error
 
 
 def _safe_member(name):
@@ -323,10 +331,10 @@ def unpack_archives(catalog, archive_dir, extracted_dir, log=print):
     with tempfile.TemporaryDirectory(prefix=".pawn-extract-", dir=extracted_dir.parent) as temporary:
         work = Path(temporary) / "mods"
         work.mkdir()
-        for entry in catalog:
+        for index, entry in enumerate(catalog, 1):
             file = archive_dir / entry["filename"]
             archive_format = _verify(entry, file)
-            log(f"Preparing {file.name}")
+            log(f"Extracting [{index}/{len(catalog)}] {file.name}")
             if file.suffix.lower() not in ARCHIVE_SUFFIXES:
                 shutil.copy2(file, work / file.name)
                 continue
@@ -340,6 +348,13 @@ def unpack_archives(catalog, archive_dir, extracted_dir, log=print):
                 _extract_zip(file, folder, _safe_member(prefix) if prefix else None)
             else:
                 _extract_tar(file, folder)
+            if archive_format == ".7z" and entry.get("legacy_7z_sha256"):
+                root = folder / stem
+                for name, pattern in (("Party Selection", "po_*.tga"), ("Planet Icons", "lbl_*.tga")):
+                    target = root / name
+                    target.mkdir()
+                    for texture in (root / "Override").glob(pattern):
+                        texture.rename(target / texture.name)
             required = entry.get("members", [])
             if stem == "k1hrm" and required and not all((folder / member).exists() for member in required):
                 nested = folder / stem

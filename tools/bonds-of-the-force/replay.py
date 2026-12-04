@@ -13,6 +13,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 
 
 HERE = Path(__file__).resolve().parent
@@ -220,13 +221,35 @@ class Replay:
         ]
         if namespace is not None:
             command += ["--namespace-option-index", str(namespace)]
-        result = subprocess.run(
-            command, cwd=self.game, capture_output=True, text=True, errors="replace",
-            timeout=900, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-        )
+        with subprocess.Popen(
+            command, cwd=self.game, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            text=True, errors="replace", creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        ) as result:
+            deadline = time.monotonic() + 900
+            previous = ""
+            while True:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    result.kill()
+                    result.communicate()
+                    raise subprocess.TimeoutExpired(command, 900)
+                try:
+                    stdout, stderr = result.communicate(timeout=min(10, remaining))
+                    break
+                except subprocess.TimeoutExpired:
+                    path = next(source.glob("installlog.*"), None)
+                    if path and path.is_file():
+                        try:
+                            lines = read_patcher_text(path).splitlines()
+                        except OSError:
+                            continue
+                        latest = lines[-1].strip() if lines else ""
+                        if latest and latest != previous:
+                            self.log(f"HoloPatcher: {latest}")
+                            previous = latest
         files = [path for path in source.glob("installlog.*") if path.is_file()]
         logs = "\n".join(read_patcher_text(path) for path in sorted(files))
-        output = result.stdout + "\n" + result.stderr
+        output = stdout + "\n" + stderr
         report = logs if logs else output
         errors = [line for line in report.splitlines() if PATCH_ERRORS.search(line)]
         warning_count = sum("[warning]" in line.lower() for line in report.splitlines())

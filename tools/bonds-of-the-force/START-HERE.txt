@@ -28,6 +28,8 @@ New setup
    game folder or a different writable setup folder outside the Steam library.
 2. The installer copies the 18 bundled archives, checks your Downloads folder,
    and fetches supported originals. The archive list opens if it needs help.
+   Setup checks free space before downloading. If space is low, use Advanced
+   to choose a setup drive with enough room for archives and temporary files.
 3. For each remaining item, select it and open its original source or view the
    candidate sources. Download the archive with the exact filename and variant
    shown. DOWNLOAD-GUIDE.txt lists the choices BoTF will apply. Keep each
@@ -37,7 +39,9 @@ New setup
 4. Select Set up and launch again if you downloaded more files. The installer
    uses the archives it has cached, makes a separate copy of the game,
    applies the recovered recipe, and compares the result with the recorded
-   resource digest. If setup stops, open the log for the failed step.
+   resource digest. The status shows the current archive, mod, or verification
+   count. If setup stops, open the log for the failed step. Setup keeps valid
+   downloads and rebuilds the working copy on retry.
 5. After verification, the installer opens the BoTF launcher. Paste the host's
    invite there or in Co-op. Both players need the same engine build
    and matching files. This profile uses KotOR 1 gameplay without the K2 merge.
