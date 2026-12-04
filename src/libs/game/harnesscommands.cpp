@@ -346,6 +346,9 @@ void Game::consoleMoveTo(const ConsoleArgs &args) {
     if (parsed.positional.size() < 2 || parsed.positional.size() > 4) {
         throw std::runtime_error("Usage: moveto x y [z] [run=1] [@id|tag]");
     }
+    if (isDialogUnderWay()) {
+        throw std::runtime_error("Cannot queue movement while dialogue is under way");
+    }
     auto actor = findConsoleActor(parsed.actor);
     auto area = getConsoleArea();
 
@@ -399,6 +402,9 @@ void Game::consoleMoveToObject(const ConsoleArgs &args) {
     parsed.requireKnown({"run", "distance"});
     if (parsed.positional.empty() || parsed.positional.size() > 3) {
         throw std::runtime_error("Usage: movetoobject id|tag [run=1] [distance] [@id|tag]");
+    }
+    if (isDialogUnderWay()) {
+        throw std::runtime_error("Cannot queue movement while dialogue is under way");
     }
     auto actor = findConsoleActor(parsed.actor);
     auto target = findConsoleObject(parsed.positional[0]);
