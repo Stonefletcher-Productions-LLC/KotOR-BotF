@@ -25,6 +25,9 @@
 #include "../fixtures/engine.h"
 #include "../fixtures/game.h"
 
+#include "reone/game/d20/class.h"
+#include "reone/game/d20/classes.h"
+#include "reone/game/d20/spell.h"
 #include "reone/game/effect/creaturestate.h"
 #include "reone/game/effect/acincrease.h"
 #include "reone/game/effect/blind.h"
@@ -49,6 +52,9 @@
 #include "reone/game/game.h"
 #include "reone/game/object/area.h"
 #include "reone/game/object/creature.h"
+#include "reone/game/object/item.h"
+#include "reone/game/object/module.h"
+#include "reone/game/projectiles.h"
 #include "reone/game/script/routines.h"
 #include "reone/resource/2da.h"
 #include "reone/script/executioncontext.h"
@@ -425,33 +431,52 @@ TEST_F(C08bTest, fizzle_and_resisted_are_instant_visuals) {
 
 // Lightsaber throw.
 
-// MERGE-NOTE(t4): kept off, upstream flies the thrown saber in the Projectiles service
-// (Projectiles::launchLightsaberThrow), which TestGameModule serves as a mock, and does not hold the
-// thrower: the hits cannot be seen without a real projectiles service in the fixture.
-#if 0
 TEST_F(C08bTest, lightsaber_throw_hits_each_target_as_the_saber_reaches_it) {
+    _game->initLocalServices();
+    auto &resources = _engine.services().resource;
+    Classes classes(resources.strings, resources.twoDas);
+    CreatureClass soldier(ClassType::Soldier, classes, resources.strings, resources.twoDas);
     auto thrower = creature();
+    thrower->attributes().addClassLevels(&soldier, 2);
+    TestGameModule::equipForTest(*thrower, InventorySlots::rightWeapon, _game->newItem());
     auto first = creature(glm::vec3(5.0f, 0.0f, 0.0f));
     auto second = creature(glm::vec3(5.0f, 5.0f, 0.0f));
+
+    auto spell = std::make_shared<Spell>();
+    spell->type = SpellType::LightSaberThrow;
+    spell->castTime = 2.0f;
+    ON_CALL(_engine.gameModule().spells(), get(SpellType::LightSaberThrow)).WillByDefault(Return(spell));
+    Projectiles projectiles(resources.twoDas);
+    auto &mockProjectiles = static_cast<MockProjectiles &>(_engine.services().game.projectiles);
+    EXPECT_CALL(mockProjectiles, launchLightsaberThrow(_, _, _, _))
+        .WillOnce(Invoke(&projectiles, &Projectiles::launchLightsaberThrow));
+
+    auto advance = [&](float seconds) {
+        run(*thrower, seconds);
+        _game->module()->dispatchDueSavedEvents();
+    };
     auto thrown = std::make_shared<LightsaberThrowEffect>(first, second, nullptr, 0);
     thrower->applyEffect(thrown, DurationType::Temporary, 3.0f);
-    EXPECT_TRUE(isHeldInPose(*thrower));
-    // Path: 5 m out, 5 m across, about 7.07 m back; the first hit comes at
-    // 5 / 17.07 of the flight.
-    run(*thrower, 0.4f);
+    EXPECT_TRUE(thrower->throwParryBlocked());
+
+    // The two 5 m legs each take about 0.59 s of the two-second round trip.
+    advance(0.4f);
     EXPECT_EQ(100, first->currentHitPoints());
-    run(*thrower, 0.3f);
-    EXPECT_LT(first->currentHitPoints(), 100);
-    EXPECT_GE(first->currentHitPoints(), 94); // 1d6 at level 0
     EXPECT_EQ(100, second->currentHitPoints());
-    run(*thrower, 0.8f);
+    advance(0.3f);
+    EXPECT_LT(first->currentHitPoints(), 100);
+    EXPECT_GE(first->currentHitPoints(), 94); // One d6 at level two.
+    EXPECT_EQ(100, second->currentHitPoints());
+    advance(0.8f);
     EXPECT_LT(second->currentHitPoints(), 100);
-    int firstHp = first->currentHitPoints();
-    run(*thrower, 2.0f); // one hit per target only; the effect ends
+    EXPECT_GE(second->currentHitPoints(), 94);
+    const int firstHp = first->currentHitPoints();
+    const int secondHp = second->currentHitPoints();
+    advance(2.0f);
     EXPECT_EQ(firstHp, first->currentHitPoints());
-    EXPECT_FALSE(isHeldInPose(*thrower));
+    EXPECT_EQ(secondHp, second->currentHitPoints());
+    EXPECT_FALSE(thrower->throwParryBlocked());
 }
-#endif
 
 // Body fuel, Force Body.
 
