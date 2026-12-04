@@ -16,7 +16,7 @@ The Windows installer prerelease is public. Paired co-op passed a scoped Taris h
 
 **Status guide** ? **Verified** means the scenario described passed. **Needs validation** means more coverage is needed. **Untested** means the full milestone still lacks a qualifying run.
 
-**Issue snapshot (UTC)** 2026-12-04T00&#58;43&#58;23.747Z ? **Evidence reviewed (UTC)** 2026-12-04T00&#58;42&#58;56.267Z
+**Issue snapshot (UTC)** 2026-12-04T00&#58;46&#58;44.811Z ? **Evidence reviewed (UTC)** 2026-12-04T00&#58;42&#58;56.267Z
 
 ## Two players, four characters
 
