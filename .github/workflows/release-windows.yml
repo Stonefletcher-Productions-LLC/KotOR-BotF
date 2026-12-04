@@ -1,7 +1,8 @@
 name: Build a release on Windows
 on:
   push:
-    tags: ["*"]
+    # The installer release attaches the verified runtime from Windows CI.
+    tags: ["*", "!installer-*"]
   workflow_dispatch:
     inputs:
       join_code_server:

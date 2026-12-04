@@ -1,0 +1,89 @@
+﻿param(
+    [Parameter(Mandatory)][string]$EngineZip,
+    [Parameter(Mandatory)][ValidatePattern('^[0-9a-fA-F]{40}$')][string]$EngineCommit,
+    [Parameter(Mandatory)][ValidatePattern('^[0-9a-fA-F]{64}$')][string]$EngineExeSha256,
+    [Parameter(Mandatory)][ValidatePattern('^[0-9a-fA-F]{64}$')][string]$EngineZipSha256,
+    [Parameter(Mandatory)][string]$ApprovedArchives,
+    [Parameter(Mandatory)][string]$OutputDirectory,
+    [string]$Python = 'python.exe',
+    [ValidatePattern('^[a-zA-Z0-9][a-zA-Z0-9.-]+\.zip$')]
+    [string]$ZipName = 'Bonds-of-the-Force-Installer-Preview.zip'
+)
+$ErrorActionPreference = 'Stop'
+$source = $PSScriptRoot
+$output = [IO.Path]::GetFullPath($OutputDirectory)
+$dist = Join-Path $output 'dist'
+$work = Join-Path $output 'build'
+$engine = (Resolve-Path -LiteralPath $EngineZip).Path
+$engineDigest = (Get-FileHash -LiteralPath $engine -Algorithm SHA256).Hash.ToLowerInvariant()
+if ($engineDigest -ne $EngineZipSha256) { throw "Engine ZIP SHA-256 mismatch: $engineDigest" }
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$engineArchive = [IO.Compression.ZipFile]::OpenRead($engine)
+try {
+    $engineEntries = @($engineArchive.Entries | Where-Object FullName -Match '^[^/]+/engine\.exe$')
+    if ($engineEntries.Count -ne 1) { throw 'Expected exactly one engine.exe in the engine package root.' }
+    $engineStream = $engineEntries[0].Open()
+    try { $actualEngineHash = (Get-FileHash -InputStream $engineStream -Algorithm SHA256).Hash }
+    finally { $engineStream.Dispose() }
+    if ($actualEngineHash -ne $EngineExeSha256) { throw "engine.exe SHA-256 mismatch: $actualEngineHash" }
+}
+finally { $engineArchive.Dispose() }
+$permitted = Get-Content -LiteralPath (Join-Path $source 'permissions.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+$catalog = Get-Content -LiteralPath (Join-Path $source 'archive-catalog.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+$inputs = @{}
+foreach ($entry in $catalog) { $inputs[$entry.filename] = $entry }
+$approved = @{}
+foreach ($entry in $permitted.archives) {
+    if ($entry.status -ne 'cleared' -or -not $inputs.ContainsKey($entry.filename)) { continue }
+    $file = Join-Path $ApprovedArchives $entry.filename
+    $actual = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant()
+    if ($actual -ne $entry.sha256) { throw "Permission manifest hash mismatch for $($entry.filename)" }
+    if ($inputs[$entry.filename].sha256 -and $inputs[$entry.filename].sha256 -ne $actual) {
+        throw "Archive catalog hash mismatch for $($entry.filename)"
+    }
+    if ($inputs[$entry.filename].PSObject.Properties['sha256']) { $inputs[$entry.filename].sha256 = $actual }
+    else { $inputs[$entry.filename] | Add-Member -NotePropertyName sha256 -NotePropertyValue $actual }
+    $approved[$entry.filename] = $file
+}
+
+$program = 'Bonds of the Force Installer'
+$package = Join-Path $dist $program
+if (Test-Path -LiteralPath $package) { throw "Choose a new output directory. An installer build already exists in $package." }
+New-Item -ItemType Directory -Force -Path $dist,$work | Out-Null
+$buildArgs = @('-m','PyInstaller','--noconfirm','--windowed','--name',$program,
+    '--distpath',$dist,'--workpath',$work,'--specpath',$work,
+    '--icon',(Join-Path $source 'installer.ico'),'--version-file',(Join-Path $source 'windows-version.txt'),
+    '--add-data',"$(Join-Path $source 'replay-recipe.json');.",(Join-Path $source 'installer.py'))
+& $Python @buildArgs
+if ($LASTEXITCODE) { throw 'PyInstaller failed.' }
+
+$utf8 = [Text.UTF8Encoding]::new($false)
+[IO.File]::WriteAllText((Join-Path $package 'archive-catalog.json'),
+    (ConvertTo-Json -InputObject @($catalog) -Depth 16), $utf8)
+& (Join-Path $source 'write-download-guide.ps1') -Catalog (Join-Path $package 'archive-catalog.json') -OutputPath (Join-Path $package 'DOWNLOAD-GUIDE.txt')
+foreach ($name in 'permissions.json','installer-art.png','verify-mod-stack.py','mod-stack-manifest.json','START-HERE.txt') {
+    Copy-Item -LiteralPath (Join-Path $source $name) -Destination $package
+}
+$pythonBase = & $Python -c 'import sys; print(sys.base_prefix)'
+if ($LASTEXITCODE -or -not $pythonBase) { throw 'Could not locate the Python runtime license.' }
+Copy-Item -LiteralPath (Join-Path $pythonBase 'LICENSE.txt') -Destination (Join-Path $package 'PYTHON-LICENSE.txt')
+Copy-Item -LiteralPath $engine -Destination (Join-Path $package 'engine.zip')
+$bundled = Join-Path $package 'bundled-archives'
+New-Item -ItemType Directory -Path $bundled | Out-Null
+foreach ($file in $approved.Values) { Copy-Item -LiteralPath $file -Destination $bundled }
+[IO.File]::WriteAllLines((Join-Path $package 'ENGINE-SHA256.txt'), @("$engineDigest  engine.zip"), $utf8)
+@{
+    commit = $EngineCommit.ToLowerInvariant()
+    engine_sha256 = $actualEngineHash.ToLowerInvariant()
+    package_sha256 = $engineDigest
+} | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $package 'engine-provenance.json') -Encoding ASCII
+$start = Join-Path $package 'START-HERE.txt'
+$instructions = [IO.File]::ReadAllText($start).Replace('@ENGINE_COMMIT@', $EngineCommit.ToLowerInvariant())
+[IO.File]::WriteAllText($start, $instructions, $utf8)
+
+$zip = Join-Path $output $ZipName
+[IO.Compression.ZipFile]::CreateFromDirectory($package, $zip, [IO.Compression.CompressionLevel]::Optimal, $true)
+$zipDigest = Get-FileHash -LiteralPath $zip -Algorithm SHA256
+[IO.File]::WriteAllLines("$zip.sha256", @("$($zipDigest.Hash.ToLowerInvariant())  $ZipName"), $utf8)
+$zipDigest
+"Bundled $($approved.Count) archives of $($catalog.Count) inputs."

@@ -1,0 +1,717 @@
+﻿"""Windows setup for the recorded Bonds of the Force playtest."""
+from __future__ import annotations
+
+import argparse
+from contextlib import contextmanager
+import hashlib
+import os
+from pathlib import Path
+import queue
+import re
+import runpy
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+import threading
+import tkinter as tk
+from tkinter import filedialog, messagebox, ttk
+import webbrowser
+from zipfile import ZipFile
+
+import acquire
+import replay
+
+TITLE = "Bonds of the Force Installer"
+HERE = Path(sys.executable if getattr(sys, "frozen", False) else __file__).resolve().parent
+DEFAULT_HOME = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "Bonds of the Force"
+
+
+def steam_game():
+    steam = Path(os.environ.get("ProgramFiles(x86)", "C:/Program Files (x86)")) / "Steam"
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Valve\Steam") as key:
+            steam = Path(winreg.QueryValueEx(key, "SteamPath")[0])
+    except (ImportError, OSError):
+        pass
+    libraries = [steam]
+    config = steam / "steamapps" / "libraryfolders.vdf"
+    if config.is_file():
+        libraries.extend(
+            Path(path.replace("\\\\", "\\"))
+            for path in re.findall(r'"path"\s+"([^"]+)"', config.read_text(encoding="utf-8"))
+        )
+    for library in libraries:
+        apps = library / "steamapps"
+        manifest = apps / "appmanifest_32370.acf"
+        name = "swkotor"
+        if manifest.is_file():
+            match = re.search(r'"installdir"\s+"([^"\\/:]+)"', manifest.read_text(encoding="utf-8"))
+            if match and match[1] not in (".", ".."):
+                name = match[1]
+        game = apps / "common" / name
+        if (game / "swkotor.exe").is_file():
+            return str(game)
+    return ""
+
+
+def stage_game(source, destination):
+    replay.validate_clean_game(source)
+    if destination.is_relative_to(source) or source.is_relative_to(destination):
+        raise ValueError("Choose a setup folder separate from the original game.")
+    # Refuse junctions and symlinks before copying files into the writable staging tree.
+    def validate(current, names):
+        for name in names:
+            path = Path(current) / name
+            info = path.lstat()
+            if stat.S_ISLNK(info.st_mode) or getattr(info, "st_file_attributes", 0) & 0x400:
+                raise ValueError(f"Game folder contains a linked item: {path}")
+        return {"saves", "logs"}.intersection(names) if Path(current) == source else set()
+    shutil.copytree(source, destination, ignore=validate)
+
+
+def extract_engine(destination, staged_game):
+    bundle = HERE / "engine.zip"
+    if not bundle.is_file():
+        raise FileNotFoundError("The kit is missing engine.zip. Extract the entire kit again.")
+    with ZipFile(bundle) as archive:
+        roots = {Path(name).parts[0] for name in archive.namelist()}
+        if len(roots) != 1:
+            raise ValueError("Engine ZIP must have one top-level directory.")
+        archive.extractall(destination)
+    engine = destination / roots.pop()
+    if not (engine / "engine.exe").is_file():
+        raise ValueError("Engine ZIP is missing engine.exe.")
+    (engine / "reone.cfg").write_text(
+        f"game={staged_game}\nk2merge=0\nhud=k1\n",
+        encoding="mbcs" if os.name == "nt" else "utf-8",
+    )
+    (engine / ".botf-engine-sha256").write_text(engine_package_digest(), encoding="ascii")
+    return engine
+
+
+def validate_runtime_path(game):
+    if "#" in str(game):
+        raise ValueError("Choose a setup folder without a # character.")
+    if os.name == "nt":
+        try:
+            str(game).encode("mbcs")
+        except UnicodeEncodeError as error:
+            raise ValueError("Choose a setup folder whose name uses your Windows system code page.") from error
+
+
+def setup_game(installed):
+    external = installed / "external-game.txt"
+    if external.is_file():
+        game = Path(external.read_text(encoding="utf-8").strip())
+        if not game.is_absolute():
+            raise ValueError("The saved game path is invalid. Repair this setup using your clean game folder.")
+        return game
+    return installed / "game"
+
+
+def ready_engine(installed, game):
+    engine = runtime_from_marker(installed)
+    if engine is None or not (game / "chitin.key").is_file():
+        return None
+    if not all((engine / name).is_file() for name in ("engine.exe", "Play KotOR Co-op.cmd", "reone.cfg")):
+        return None
+    settings = (engine / "reone.cfg").read_text(encoding="mbcs" if os.name == "nt" else "utf-8")
+    entries = dict(re.findall(r"(?m)^([\w]+)[ \t]*=[ \t]*(.*?)[ \t]*$", settings))
+    if Path(entries.get("game", "")) != game or entries.get("k2merge") != "0" or entries.get("hud") != "k1":
+        return None
+    return engine
+
+
+def engine_package_digest():
+    return (HERE / "ENGINE-SHA256.txt").read_text(encoding="ascii").split()[0].lower()
+
+
+def installed_engine_is_current(engine):
+    if engine is None:
+        return False
+    stamp = engine / ".botf-engine-sha256"
+    return stamp.is_file() and stamp.read_text(encoding="ascii").strip() == engine_package_digest()
+
+
+def runtime_matches(engine):
+    if engine is None:
+        return False
+    with ZipFile(HERE / "engine.zip") as archive:
+        for entry in archive.infolist():
+            if entry.is_dir():
+                continue
+            relative = Path(*Path(entry.filename).parts[1:])
+            path = engine / relative
+            if not path.is_file() or path.stat().st_size != entry.file_size:
+                return False
+            with path.open("rb") as local, archive.open(entry) as bundled:
+                if hashlib.file_digest(local, "sha256").digest() != hashlib.file_digest(bundled, "sha256").digest():
+                    return False
+    return True
+
+
+def replace_setup(source, target, backup=None):
+    replacing = backup is not None and target.exists()
+    if replacing:
+        target.rename(backup)
+    try:
+        source.rename(target)
+    except OSError:
+        if replacing:
+            backup.rename(target)
+        raise
+    return backup if replacing else None
+
+
+@contextmanager
+def setup_lock(home):
+    import msvcrt
+    home.mkdir(parents=True, exist_ok=True)
+    with (home / ".setup.lock").open("a+b") as handle:
+        try:
+            msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+        except OSError as error:
+            raise RuntimeError("Another installer is working in this setup folder.") from error
+        yield
+
+
+def preserve_runtime_data(old, engine):
+    if old is None:
+        return
+    for name in ("saves", "enhanced_textures", "logs", "reports"):
+        if (old / name).is_dir():
+            shutil.copytree(old / name, engine / name, dirs_exist_ok=True)
+    if (old / "reone_settings.ini").is_file():
+        shutil.copy2(old / "reone_settings.ini", engine / "reone_settings.ini")
+    encoding = "mbcs" if os.name == "nt" else "utf-8"
+    if (old / "reone.cfg").is_file():
+        current = (engine / "reone.cfg").read_text(encoding=encoding)
+        previous = (old / "reone.cfg").read_text(encoding=encoding)
+        previous = re.sub(r"(?im)^[ \t]*(?:game|k2merge|hud)[ \t]*=.*\n?", "", previous)
+        (engine / "reone.cfg").write_text(current + previous, encoding=encoding)
+
+
+def runtime_from_marker(installed):
+    marker = installed / "verified-engine.txt"
+    if marker.is_file():
+        engine = (installed / marker.read_text(encoding="utf-8").strip()).resolve()
+        if engine != installed and engine.is_relative_to(installed) and engine.is_dir():
+            return engine
+    return None
+
+
+def worker_verify(game):
+    verifier = HERE / "verify-mod-stack.py"
+    old = sys.argv
+    try:
+        sys.argv = [str(verifier), str(game)]
+        try:
+            runpy.run_path(str(verifier), run_name="__main__")
+        except SystemExit as result:
+            return int(result.code or 0)
+    finally:
+        sys.argv = old
+    return 0
+
+
+def worker(argv):
+    log = Path(argv[0])
+    with log.open("a", encoding="utf-8", buffering=1) as stream:
+        sys.stdout = sys.stderr = stream
+        if argv[1] == "verify":
+            return worker_verify(Path(argv[2]))
+        try:
+            sys.argv = ["replay.py", *argv[2:]]
+            return replay.main() or 0
+        except Exception as error:
+            import traceback
+            traceback.print_exc()
+            return 1
+
+
+def run_worker(log, *arguments):
+    command = [sys.executable]
+    if not getattr(sys, "frozen", False):
+        command.append(__file__)
+    subprocess.run(
+        [*command, "--worker", str(log), *map(str, arguments)],
+        check=True,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
+
+
+class Installer:
+    def __init__(self, root):
+        self.root = root
+        self.catalog = acquire.load_catalog(HERE / "archive-catalog.json")
+        self.home = tk.StringVar(value=str(DEFAULT_HOME))
+        self.game = tk.StringVar(value=steam_game())
+        self.status = tk.StringVar()
+        self.show_all = tk.BooleanVar()
+        self.events = queue.Queue()
+        self.busy = False
+        self.ready_engine = None
+        self.advanced_open = False
+        self.failed_verification = None
+        self.current = None
+        self.buttons = []
+
+        root.title(TITLE)
+        root.geometry("920x460")
+        root.minsize(870, 420)
+        root.configure(bg="#111b26")
+        root.protocol("WM_DELETE_WINDOW", self.close)
+        self.create_layout()
+        self.refresh()
+        root.after(120, self.poll)
+
+    def create_layout(self):
+        shell = tk.Frame(self.root, bg="#111b26", padx=20, pady=20)
+        shell.pack(expand=True, fill="both")
+        sidebar = tk.Frame(shell, bg="#111b26")
+        sidebar.pack(side="left", fill="y", padx=(0, 20))
+        image = HERE / "installer-art.png"
+        if image.is_file():
+            self.art = tk.PhotoImage(file=image)
+            tk.Label(sidebar, image=self.art, bg="#111b26", borderwidth=0).pack()
+        tk.Label(sidebar, text="STONE FLETCHER\nPRODUCTIONS", justify="left",
+                 font=("Segoe UI", 13, "bold"), fg="#edbd77", bg="#111b26").pack(anchor="w", pady=16)
+
+        panel = ttk.Frame(shell, padding=20)
+        panel.pack(side="left", expand=True, fill="both")
+        panel.columnconfigure(0, weight=1)
+        panel.rowconfigure(4, weight=1)
+        ttk.Label(panel, text="Bonds of the Force", font=("Segoe UI", 23, "bold")).grid(sticky="w")
+        ttk.Label(panel, text="Windows co-op installer", font=("Segoe UI", 12)).grid(sticky="w", pady=(0, 12))
+        welcome = ttk.Frame(panel)
+        welcome.grid(row=2, column=0, sticky="ew")
+        self.primary = self.button(welcome, "Set up and launch", self.continue_setup)
+        self.advanced_button = ttk.Button(welcome, text="Advanced", command=self.toggle_advanced)
+        self.advanced_button.pack(side="left", padx=5)
+        ttk.Label(panel, textvariable=self.status, wraplength=510, justify="left").grid(row=3, sticky="w", pady=(12, 10))
+
+        self.advanced = ttk.Frame(panel)
+        self.advanced.grid(row=4, column=0, sticky="nsew")
+        self.advanced.columnconfigure(0, weight=1)
+        self.advanced.rowconfigure(3, weight=1)
+        self.path_row(self.advanced, 0, "KotOR 1 folder (clean game or existing mod setup)", self.game)
+        self.path_row(self.advanced, 1, "Setup and game copy folder", self.home)
+        download = ttk.Frame(self.advanced)
+        download.grid(sticky="ew", pady=(0, 6))
+        self.button(download, "Get available files", self.fetch)
+        self.button(download, "Import download folder", self.import_folder)
+        self.button(download, "Refresh list", self.refresh)
+        all_files = ttk.Checkbutton(download, text="Show cached files", variable=self.show_all, command=self.refresh)
+        all_files.pack(side="left", padx=(5, 0))
+        self.buttons.append(all_files)
+
+        listing = ttk.Frame(self.advanced)
+        listing.grid(sticky="nsew")
+        self.files = tk.Listbox(listing, exportselection=False, height=8, font=("Segoe UI", 10))
+        self.files.pack(side="left", expand=True, fill="both")
+        scrollbar = ttk.Scrollbar(listing, command=self.files.yview)
+        scrollbar.pack(side="right", fill="y")
+        self.files.configure(yscrollcommand=scrollbar.set)
+        self.files.bind("<<ListboxSelect>>", self.select)
+        self.detail = ttk.Label(self.advanced, text="Select an archive to see the exact download and the options BoTF applies.",
+                                wraplength=620, justify="left")
+        self.detail.grid(sticky="w", pady=6)
+        actions = ttk.Frame(self.advanced)
+        actions.grid(sticky="ew")
+        self.button(actions, "Open source", self.open_source)
+        self.button(actions, "Import selected file", self.import_one)
+        self.button(actions, "Download guide", self.open_download_guide)
+        self.button(actions, "Open log", self.open_log)
+        setup = ttk.Frame(self.advanced)
+        setup.grid(sticky="ew", pady=(6, 0))
+        self.install_button = self.button(setup, "Install and verify", self.install)
+        self.button(setup, "Verify existing setup", self.verify_existing)
+        self.advanced.grid_remove()
+        self.primary.focus_set()
+
+    def toggle_advanced(self, *, show=None):
+        self.advanced_open = not self.advanced_open if show is None else show
+        if self.advanced_open:
+            self.advanced.grid()
+            self.root.geometry("1080x750")
+            self.advanced_button.configure(text="Hide Advanced")
+        else:
+            self.advanced.grid_remove()
+            self.root.geometry("920x460")
+            self.advanced_button.configure(text="Advanced")
+
+    def continue_setup(self):
+        self.refresh()
+        if self.ready_engine:
+            self.launch()
+            return
+        home, _ = self.paths()
+        if (home / "installed").is_dir():
+            self.verify_existing(launch_after=True)
+        else:
+            self.install(launch_after=True)
+
+    def button(self, parent, title, command):
+        button = ttk.Button(parent, text=title, command=command)
+        button.pack(side="left", padx=(0, 5))
+        self.buttons.append(button)
+        return button
+
+    def path_row(self, parent, row, title, value):
+        frame = ttk.Frame(parent)
+        frame.grid(row=row, column=0, sticky="ew", pady=4)
+        frame.columnconfigure(0, weight=1)
+        ttk.Label(frame, text=title).grid(row=0, column=0, sticky="w")
+        entry = ttk.Entry(frame, textvariable=value)
+        entry.grid(row=1, column=0, sticky="ew")
+        self.buttons.append(entry)
+        button = ttk.Button(frame, text="Browse", command=lambda: self.pick_folder(value))
+        button.grid(row=1, column=1, padx=(6, 0))
+        self.buttons.append(button)
+
+    def pick_folder(self, value):
+        chosen = filedialog.askdirectory(initialdir=value.get() or None)
+        if chosen:
+            value.set(chosen)
+            self.refresh()
+
+    def paths(self):
+        home = Path(self.home.get()).expanduser()
+        if not home.is_absolute():
+            raise ValueError("Choose an absolute setup folder.")
+        home = home.resolve()
+        return home, home / "archives"
+
+    def refresh(self):
+        try:
+            home, archive_dir = self.paths()
+            self.missing = acquire.inspect_archives(self.catalog, archive_dir)
+            installed = home / "installed"
+            self.install_button.configure(text="Repair setup" if installed.is_dir() else "Install and verify")
+            failed = self.failed_verification == home or (installed / "verification-failed.txt").is_file()
+            self.ready_engine = None if failed else ready_engine(installed, setup_game(installed))
+            upgrade = self.ready_engine is not None and not installed_engine_is_current(self.ready_engine)
+            if upgrade:
+                self.ready_engine = None
+            self.files.delete(0, tk.END)
+            self.current = None
+            self.visible_files = self.catalog if self.show_all.get() else self.missing
+            missing_names = {entry["filename"] for entry in self.missing}
+            for entry in self.visible_files:
+                name = entry["filename"]
+                self.files.insert(tk.END, name if name in missing_names else f"[Cached] {name}")
+            if failed:
+                status = "Verification found an issue. Open the log for details."
+            elif upgrade:
+                status = "A BoTF engine update is ready. Close co-op before updating."
+            elif self.ready_engine:
+                status = "Existing setup detected. Verify it or launch co-op."
+            elif installed.is_dir():
+                status = "Existing setup needs verification or repair."
+            else:
+                status = "Set up using your own KotOR 1 game. We’ll ask if any downloads need your help."
+            self.primary.configure(text="Update and launch" if upgrade else "Launch co-op" if self.ready_engine else
+                                   ("Verify and launch" if installed.is_dir() else "Set up and launch"))
+            self.status.set(status)
+        except Exception as error:
+            self.status.set(str(error))
+
+    def select(self, _event=None):
+        indices = self.files.curselection()
+        self.current = self.visible_files[indices[0]] if indices else None
+        if self.current:
+            entry = self.current
+            steps = "; ".join(entry["steps"])
+            note = entry.get("note") or ""
+            self.detail.configure(text=f"Download {entry['filename']}\nBoTF applies {steps}.\n{note}")
+
+    def open_download_guide(self):
+        os.startfile(HERE / "DOWNLOAD-GUIDE.txt")
+
+    def open_source(self):
+        if not self.current:
+            return
+        url = self.current.get("source_url")
+        candidates = self.current.get("source_candidates", [])
+        if url:
+            webbrowser.open(url)
+        elif candidates or self.current.get("search_url"):
+            dialog = tk.Toplevel(self.root)
+            dialog.title("Find the original archive")
+            dialog.transient(self.root)
+            frame = ttk.Frame(dialog, padding=16)
+            frame.pack(fill="both", expand=True)
+            ttk.Label(frame, text=self.current["filename"], font=("Segoe UI", 12, "bold")).pack(anchor="w")
+            ttk.Label(frame, text="Download the full archive shown above. BoTF applies the recorded options.",
+                      wraplength=550).pack(anchor="w", pady=(4, 8))
+            for candidate in candidates:
+                ttk.Button(frame, text=candidate["label"],
+                           command=lambda link=candidate["url"]: webbrowser.open(link)).pack(fill="x", pady=2)
+            if self.current.get("search_url"):
+                ttk.Button(frame, text="Search by original filename",
+                           command=lambda link=self.current["search_url"]: webbrowser.open(link)).pack(fill="x", pady=2)
+        else:
+            messagebox.showinfo(TITLE, self.current.get("note") or "No exact source is recorded for this archive.")
+
+    def start(self, task, *, verification_home=None, launch_after=False, show_downloads=False):
+        if self.busy:
+            return
+        self.busy = True
+        for button in self.buttons:
+            button.configure(state="disabled")
+        def work():
+            try:
+                progress = lambda update: self.events.put(("progress", update))
+                if verification_home is None:
+                    result = task(progress)
+                else:
+                    with setup_lock(verification_home):
+                        result = task(progress)
+                self.events.put(("done", (verification_home, result, launch_after, show_downloads)))
+            except Exception as error:
+                self.events.put(("error", (verification_home, str(error), False, False)))
+        threading.Thread(target=work, daemon=False).start()
+
+    def poll(self):
+        while True:
+            try:
+                kind, message = self.events.get_nowait()
+            except queue.Empty:
+                break
+            if kind == "progress":
+                self.status.set(message)
+                continue
+            self.busy = False
+            home, result, launch_after, show_downloads = message
+            if home is not None:
+                self.failed_verification = home if kind == "error" else None
+            for button in self.buttons:
+                button.configure(state="normal")
+            self.refresh()
+            if kind == "error":
+                self.toggle_advanced(show=True)
+                messagebox.showerror(TITLE, result)
+            elif result:
+                self.status.set(result)
+            if show_downloads and self.missing:
+                self.toggle_advanced(show=True)
+                self.files.selection_set(0)
+                self.select()
+            if launch_after and self.ready_engine:
+                self.launch()
+        self.root.after(120, self.poll)
+
+    def fetch(self):
+        home, folder = self.paths()
+        self.start(lambda progress: self.get_available_archives(home, folder, progress))
+
+    def get_available_archives(self, home, folder, progress):
+        missing = acquire.inspect_archives(self.catalog, folder)
+        downloads = Path.home() / "Downloads"
+        bundled = HERE / "bundled-archives"
+        failures = []
+        for entry in missing:
+            filename = entry["filename"]
+            for source in (bundled / filename, downloads / filename):
+                if not source.is_file():
+                    continue
+                progress(f"Importing {filename}")
+                try:
+                    acquire.import_archive(entry, source, folder)
+                except Exception as error:
+                    failures.append(f"{filename}: {error}")
+                else:
+                    break
+            else:
+                if acquire.can_fetch(entry):
+                    progress(f"Downloading {filename}")
+                    try:
+                        acquire.fetch_archive(entry, folder)
+                    except Exception as error:
+                        failures.append(f"{filename}: {error}")
+        error_log = home / "download-errors.txt"
+        if failures:
+            home.mkdir(parents=True, exist_ok=True)
+            error_log.write_text("\n".join(failures), encoding="utf-8")
+        else:
+            error_log.unlink(missing_ok=True)
+
+    def import_one(self):
+        if not self.current:
+            return
+        selected = filedialog.askopenfilename(title="Choose the original mod archive")
+        if selected:
+            _, folder = self.paths()
+            entry = self.current
+            replace = (folder / entry["filename"]).is_file()
+            if replace and not messagebox.askyesno(TITLE, f"Replace the cached copy of {entry['filename']}?"):
+                return
+            self.start(lambda _: acquire.import_archive(entry, Path(selected), folder, replace=replace))
+
+    def import_folder(self):
+        selected = filedialog.askdirectory(title="Choose the folder containing downloaded mod archives")
+        if not selected:
+            return
+        _, folder = self.paths()
+        missing = list(self.missing)
+        def work(progress):
+            for entry in missing:
+                path = Path(selected) / entry["filename"]
+                if path.is_file():
+                    progress(f"Importing {path.name}")
+                    acquire.import_archive(entry, path, folder)
+        self.start(work)
+
+    def verify_existing(self, *, launch_after=False):
+        home, _ = self.paths()
+        installed = home / "installed"
+        selected = self.game.get()
+        if not installed.is_dir() and not selected:
+            messagebox.showinfo(TITLE, "Choose the folder containing your existing KotOR 1 setup.")
+            return
+        def work(progress):
+            game = setup_game(installed) if installed.is_dir() else Path(selected).resolve()
+            validate_runtime_path(game)
+            home.mkdir(parents=True, exist_ok=True)
+            with tempfile.NamedTemporaryFile(prefix="verify-", suffix=".log", dir=home, delete=False) as log_file:
+                log = Path(log_file.name)
+            progress("Checking existing game resources against the recorded baseline")
+            try:
+                run_worker(log, "verify", game)
+            except subprocess.CalledProcessError as error:
+                if installed.is_dir():
+                    (installed / "verification-failed.txt").write_text(str(log), encoding="utf-8")
+                raise RuntimeError(f"The existing setup failed verification. See {log}") from error
+            engine = ready_engine(installed, game)
+            if not runtime_matches(engine):
+                if installed.is_dir():
+                    extract_root = Path(tempfile.mkdtemp(prefix="runtime-", dir=installed))
+                    engine = extract_engine(extract_root, game)
+                    preserve_runtime_data(runtime_from_marker(installed), engine)
+                    marker = installed / "verified-engine.txt"
+                    replacement = extract_root.with_suffix(".txt")
+                    replacement.write_text(str(engine.relative_to(installed)), encoding="utf-8")
+                    replacement.replace(marker)
+                else:
+                    stage = Path(tempfile.mkdtemp(prefix="install-work-", dir=home))
+                    engine = extract_engine(stage / "runtime", game)
+                    (stage / "external-game.txt").write_text(str(game), encoding="utf-8")
+                    (stage / "verified-engine.txt").write_text(str(engine.relative_to(stage)), encoding="utf-8")
+                    stage.rename(installed)
+            else:
+                (engine / ".botf-engine-sha256").write_text(engine_package_digest(), encoding="ascii")
+            (installed / "verification-failed.txt").unlink(missing_ok=True)
+            return "Existing setup passed verification. Co-op is ready to launch."
+        self.start(work, verification_home=home, launch_after=launch_after)
+
+    def install(self, *, launch_after=False):
+        home, folder = self.paths()
+        installed = home / "installed"
+        repairing = installed.is_dir()
+        if not self.game.get():
+            self.toggle_advanced(show=True)
+            self.pick_folder(self.game)
+            if not self.game.get():
+                return
+        game = Path(self.game.get()).resolve()
+        if repairing and not messagebox.askyesno(
+            TITLE, "Close the game before continuing. Rebuild from the selected clean game and keep a backup?"
+        ):
+            return
+        def work(progress):
+            if installed.exists() and not repairing:
+                raise ValueError("A setup already exists. Refresh and choose Repair setup.")
+            if home.is_relative_to(game) or game.is_relative_to(home):
+                raise ValueError("Choose a setup folder separate from the Steam game folder.")
+            validate_runtime_path(installed / "game")
+            self.get_available_archives(home, folder, progress)
+            pending = acquire.inspect_archives(self.catalog, folder)
+            if pending:
+                return (f"{len(pending)} archives still need attention. Select an archive to see which file "
+                        "to download. Keep it intact. Select Set up and launch or Repair setup again "
+                        "to pick up files from Downloads, or import from another folder.")
+            home.mkdir(parents=True, exist_ok=True)
+            stage = Path(tempfile.mkdtemp(prefix="install-work-", dir=home))
+            log = home / f"{stage.name}.log"
+            log.touch()
+            staged_game = stage / "game"
+            try:
+                progress("Checking and copying your clean Steam install")
+                stage_game(game, staged_game)
+                progress("Extracting mod archives")
+                with log.open("a", encoding="utf-8", buffering=1) as stream:
+                    def extraction_log(message):
+                        print(message, file=stream)
+                        progress(message)
+                    acquire.unpack_archives(self.catalog, folder, stage / "extracted", log=extraction_log)
+                progress("Applying the recorded mods. See Open log for details after this step.")
+                run_worker(log, "replay", "--game", staged_game, "--extracted", stage / "extracted")
+                progress("Verifying the installed game against the recorded baseline")
+                run_worker(log, "verify", staged_game)
+                destination = installed / "game"
+                backup_path = home / f"backup-{stage.name}"
+                if (not (installed / "external-game.txt").exists()
+                        and runtime_matches(ready_engine(installed, destination))):
+                    shutil.rmtree(stage / "extracted")
+                    backup = replace_setup(staged_game, destination, backup_path)
+                    stage.rmdir()
+                    (installed / "verification-failed.txt").unlink(missing_ok=True)
+                    return f"Repair passed verification. Previous game files saved in {backup}."
+                # Write the final path before publishing the staged installation.
+                engine = extract_engine(stage / "runtime", destination)
+                preserve_runtime_data(runtime_from_marker(installed), engine)
+                (stage / "verified-engine.txt").write_text(str(engine.relative_to(stage)), encoding="utf-8")
+                shutil.rmtree(stage / "extracted")
+                backup = replace_setup(stage, installed, backup_path if repairing else None)
+                if backup:
+                    return f"Repair passed verification. Previous setup saved in {backup}."
+                return "Installation passed verification. Co-op is ready to launch."
+            except Exception as error:
+                raise RuntimeError(f"{error}\n\nLog: {log}\nWorking files: {stage}") from error
+        self.start(work, verification_home=home, launch_after=launch_after, show_downloads=True)
+
+    def launch(self):
+        self.refresh()
+        if not self.ready_engine:
+            messagebox.showinfo(TITLE, "A verified install is required before launch.")
+            return
+        os.startfile(self.ready_engine / "Play KotOR Co-op.cmd")
+
+    def open_log(self):
+        home, _ = self.paths()
+        logs = sorted((*home.glob("install-work-*.log"), *home.glob("verify-*.log")),
+                      key=lambda path: path.stat().st_mtime, reverse=True)
+        if logs:
+            os.startfile(logs[0])
+        else:
+            messagebox.showinfo(TITLE, "No installation log exists yet.")
+
+    def close(self):
+        if self.busy:
+            messagebox.showinfo(TITLE, "Setup is running. You can close it when the current operation completes.")
+        else:
+            self.root.destroy()
+
+
+def main():
+    if len(sys.argv) > 1 and sys.argv[1] == "--worker":
+        return worker(sys.argv[2:])
+    parser = argparse.ArgumentParser(description=TITLE)
+    parser.add_argument("--ui-smoke-test", action="store_true", help=argparse.SUPPRESS)
+    args = parser.parse_args()
+    root = tk.Tk()
+    style = ttk.Style(root)
+    if "vista" in style.theme_names():
+        style.theme_use("vista")
+    Installer(root)
+    if args.ui_smoke_test:
+        root.after(1200, root.destroy)
+    root.mainloop()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
