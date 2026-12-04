@@ -543,6 +543,11 @@ public:
         if (live(equipped))
             view.items.push_back(describe(equipped, true));
         const bool hideUnequippable = _game.feedbackOptions().hideUnequippable;
+        const auto *coop = _game.coop();
+        // Retail companion shells may lack a race. The host checks the
+        // real actor's restrictions when it receives the equipment request.
+        const bool deferRaceCheck = coop && coop->isClient() && coop->pairedMode() &&
+                                    subject->racialType() == RacialType::Unknown;
         const bool weaponHand = isMainHandWeaponSlot(slot) || isOffHandWeaponSlot(slot);
         // TSL's other weapon set lists its rows by admission alone: the pair
         // rules apply when the change is made.
@@ -559,16 +564,16 @@ public:
                     view.items.push_back(describe(item, false));
                 continue;
             }
-            auto decision = evaluateEquipmentCandidate(*subject, slot, item.get());
+            auto decision = evaluateEquipmentCandidate(*subject, slot, item.get(), deferRaceCheck);
             if (!decision.visible) {
                 continue;
             }
-            // Items only droids or only humans wear are not listed for the others.
-            if ((item->droidOrHuman() == Item::DroidOrHuman::HumanOnly && subject->racialType() != RacialType::Human) ||
-                (item->droidOrHuman() == Item::DroidOrHuman::DroidOnly && subject->racialType() != RacialType::Droid))
+            if (!deferRaceCheck &&
+                ((item->droidOrHuman() == Item::DroidOrHuman::HumanOnly && subject->racialType() != RacialType::Human) ||
+                 (item->droidOrHuman() == Item::DroidOrHuman::DroidOnly && subject->racialType() != RacialType::Droid)))
                 continue;
             const bool listedValid = alternateHand
-                                         ? evaluateEquipmentAdmission(*subject, *item) == EquipmentCandidateReason::None
+                                         ? evaluateEquipmentAdmission(*subject, *item, deferRaceCheck) == EquipmentCandidateReason::None
                                          : decision.valid;
             if (hideUnequippable && !(hasEquipmentProficiency(*subject, *item) && listedValid)) {
                 continue;

@@ -91,7 +91,8 @@ enum class EquipmentCandidateReason {
 std::optional<int> equipmentRefusalFeedback(EquipmentCandidateReason reason);
 
 /** Whether an item's own limitations let a creature equip it, whatever the slot. */
-EquipmentCandidateReason evaluateEquipmentAdmission(const Creature &creature, const Item &item);
+EquipmentCandidateReason evaluateEquipmentAdmission(
+    const Creature &creature, const Item &item, bool deferUnknownRace = false);
 
 /** Base-item proficiency alone: equipable somewhere, and every required feat held. */
 bool hasEquipmentProficiency(const Creature &creature, const Item &item);
@@ -186,7 +187,8 @@ bool isTwoHandedWeapon(const Item &item);
 EquipmentCandidateDecision evaluateEquipmentCandidate(
     const Creature &creature,
     int requestedSlot,
-    const Item *item);
+    const Item *item,
+    bool deferUnknownRace = false);
 
 /** The off-hand selection is closed while the main hand holds a large weapon. */
 EquipmentSlotActivationDecision evaluateEquipmentSlotActivation(

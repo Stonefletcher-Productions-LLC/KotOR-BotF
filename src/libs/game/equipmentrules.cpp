@@ -457,7 +457,8 @@ bool isLeaderUsableItem(const Creature &leader, const Item &item, int flags) {
     return spell && spell->itemTargeting == kSelfItemTargeting && canUseItem(leader, item, true);
 }
 
-EquipmentCandidateReason evaluateEquipmentAdmission(const Creature &creature, const Item &item) {
+EquipmentCandidateReason evaluateEquipmentAdmission(
+    const Creature &creature, const Item &item, bool deferUnknownRace) {
     const bool tsl = creature.game().isTSL();
     if (item.isNonEquippable()) {
         return EquipmentCandidateReason::NonEquippable;
@@ -471,7 +472,8 @@ EquipmentCandidateReason evaluateEquipmentAdmission(const Creature &creature, co
     if (!meetsClassLimits(creature, item)) {
         return EquipmentCandidateReason::Class;
     }
-    if (!meetsRaceLimits(creature, item, tsl, true)) {
+    if (!(deferUnknownRace && creature.racialType() == RacialType::Unknown) &&
+        !meetsRaceLimits(creature, item, tsl, true)) {
         return EquipmentCandidateReason::Race;
     }
     if (!meetsFeatLimits(creature, item)) {
@@ -558,7 +560,8 @@ static void decideWeaponPair(
 EquipmentCandidateDecision evaluateEquipmentCandidate(
     const Creature &creature,
     int requestedSlot,
-    const Item *item) {
+    const Item *item,
+    bool deferUnknownRace) {
 
     EquipmentCandidateDecision result;
     result.requestedSlot = requestedSlot;
@@ -578,7 +581,7 @@ EquipmentCandidateDecision evaluateEquipmentCandidate(
 
     // Screens list the items whose equipable slots include the requested slot.
     result.visible = item->isEquippable(getCandidateEquipSlot(requestedSlot));
-    result.reason = evaluateEquipmentAdmission(creature, *item);
+    result.reason = evaluateEquipmentAdmission(creature, *item, deferUnknownRace);
     if (result.reason != EquipmentCandidateReason::None) {
         result.action = EquipmentCandidateAction::Reject;
         return result;

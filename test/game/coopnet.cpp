@@ -52,6 +52,7 @@
 #include "reone/game/coopsession.h"
 #include "reone/game/coopvisual.h"
 #include "reone/game/gui/conversation.h"
+#include "reone/game/gui/ingame/itembacking.h"
 #include "reone/game/guestbenchscreen.h"
 #include "reone/resource/dialog.h"
 #include "reone/game/coopprogress.h"
@@ -3485,6 +3486,68 @@ TEST_F(CoopNetTest, paired_client_preserves_each_authoritative_stack_and_its_hos
     }
     EXPECT_EQ(2u, items.size());
     EXPECT_EQ(13, _game->party().gold());
+    _game->setCoopSession(nullptr);
+}
+
+TEST_F(CoopNetTest, paired_equipment_menu_lists_human_gear_for_a_companion_replica_without_a_race) {
+    traskJoins();
+    ASSERT_EQ(RacialType::Unknown, _trask->racialType());
+
+    auto [host, client] = net::createLoopbackPair();
+    RawClient peer;
+    peer.transport = std::move(host);
+    CoopConfig config;
+    config.role = CoopRole::Client;
+    config.mode = "paired";
+    auto session = std::make_shared<CoopSession>(*_game, config, std::move(client));
+    _game->setCoopSession(session);
+    session->pollNetwork();
+    peer.poll();
+    net::Welcome welcome;
+    welcome.clientId = 1;
+    welcome.mode = "paired";
+    peer.send(welcome);
+    session->pollNetwork();
+
+    constexpr uint32_t hostCompanion = 7000;
+    constexpr uint32_t hostBelt = 7001;
+    TestCoopSession::bindReplica(*session, hostCompanion, _trask->id());
+    TestCoopSession::receiveSlotInLoadedModule(*session, {net::SlotStatus::Assigned, 0, hostCompanion, "end_trask"});
+    ASSERT_EQ(_trask, _game->party().getLeader());
+
+    const std::string resref = "g_i_belt003";
+    auto baseItems = std::shared_ptr<TwoDA>(TwoDA::Builder()
+        .columns({"equipableslots", "droidorhuman"})
+        .row({std::to_string(1u << InventorySlots::belt), "1"})
+        .build());
+    auto blueprint = Gff::Builder()
+                         .field(Gff::Field::newCExoString("Tag", resref))
+                         .field(Gff::Field::newInt("BaseItem", 0))
+                         .build();
+    ON_CALL(_engine.resourceModule().twoDas(), get("baseitems")).WillByDefault(Return(baseItems));
+    ON_CALL(_engine.resourceModule().gffs(), get(resref, ResType::Uti)).WillByDefault(Return(blueprint));
+
+    net::SharedInventory inventory;
+    inventory.items = {{hostBelt, resref, 1, 0}};
+    TestCoopSession::receiveInventory(*session, inventory);
+    ASSERT_EQ(1u, _player->items().size());
+    ASSERT_EQ(Item::DroidOrHuman::HumanOnly, _player->items().front()->droidOrHuman());
+
+    auto backing = newEquipmentMenuBacking(*_game, _engine.services());
+    backing->beginEquipment();
+    const auto view = backing->readEquipment(InventorySlots::belt);
+    ASSERT_TRUE(view.slotAvailable);
+    ASSERT_EQ(1u, view.items.size());
+    EXPECT_TRUE(view.items.front().valid);
+
+    backing->equip(view.revision, view.items.front().handle, InventorySlots::belt);
+    peer.poll();
+    const auto requests = peer.take<net::Command>(net::MessageType::Command);
+    ASSERT_EQ(1u, requests.size());
+    EXPECT_EQ(net::CommandType::Equip, requests.front().type);
+    EXPECT_EQ(hostCompanion, requests.front().actor);
+    EXPECT_EQ(hostBelt, requests.front().param);
+    EXPECT_FALSE(_trask->getEquippedItem(InventorySlots::belt));
     _game->setCoopSession(nullptr);
 }
 
