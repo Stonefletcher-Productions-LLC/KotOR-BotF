@@ -9,7 +9,7 @@ Pick a mode, see what has been playtested, and find the next scenario that needs
 
 ## Where things stand
 
-Paired co-op passed a scoped Taris hideout playtest on two Windows PCs. The native equipment fix also passed a connected save/reload and re-equip on Windows loopback. The v0.2.0 Windows playtest installer is public with four-character co-op. Full campaign and mod validation, cross-household internet play, and final release acceptance remain open.
+Paired co-op passed a scoped Taris hideout playtest on two Windows PCs. The native equipment fix also passed a connected save/reload and re-equip on Windows loopback. The v0.2.1 Windows pre-alpha installer is public with both co-op modes; it has not yet been installed or played on two PCs. Full campaign and mod validation, cross-household internet play, and final release acceptance remain open.
 
 | Mode | How to start | Who controls whom |
 | --- | --- | --- |
@@ -18,7 +18,7 @@ Paired co-op passed a scoped Taris hideout playtest on two Windows PCs. The nati
 
 **Status guide** · **Verified** means the scenario described passed. **Needs validation** means more coverage is needed. **Untested** means the full milestone still lacks a qualifying run.
 
-**Issue snapshot (UTC)** 2026-12-04T22&#58;00&#58;31.460Z · **Evidence reviewed (UTC)** 2026-12-04T06&#58;44&#58;31.435Z
+**Issue snapshot (UTC)** 2026-12-04T22&#58;00&#58;31.460Z · **Evidence reviewed (UTC)** 2026-12-04T22&#58;09&#58;13.000Z
 
 ## Two players, four characters
 
@@ -80,7 +80,7 @@ Campaign progression, mods, networking, and release readiness affect both modes.
 | Complete campaign | **Untested** | Two Windows PCs cleared the courtyard and completed the earned Hawk scene. Two local peers completed the Leviathan rescue before a party defeat near the bridge. The v0.2.0 Release runtime passed the normal Malak-door approach and reached credits from a separate late-duel save. The uninterrupted Star Forge route and full campaign acceptance remain open. [#7](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/7) · [#30](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/30) · [#41](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/41) · [#67](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/67) |
 | Two-computer LAN play | **Verified** | The exact combined build passed physical Ethernet join, movement, story transitions and save/reload on two PCs. Three-PC validation remains open. [#7](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/7) · [#38](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/38) |
 | Cross-household internet play | **Needs validation** | Merged PRs &#35;45, &#35;47 and &#35;50 add direct peer invites, Tailscale fallback, temporary UPnP mapping and a dual-route invite. Local tests verified invite and transport behavior. A campaign session across separate households and a successful real-router mapping remain pending. [#38](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/38) · [#46](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/46) · [#49](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/49) |
-| Reproducible release | **Needs validation** | The v0.2.0 Windows playtest installer bundles the tested Release runtime and verified all 21,398 recorded game resources. The public download matched its published checksum. Two-PC gameplay on the exact packaged build and independent installer qualification remain open. [#7](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/7) · [#39](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/39) · [#71](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/71) |
+| Reproducible release | **Needs validation** | The v0.2.1 Windows pre-alpha installer bundles the Release runtime that passed CI at 1c0c5633, and the public download matched its published checksum. The earlier v0.2.0 installer verified all 21,398 recorded game resources. A clean install, an upgrade from v0.2.0, and two-PC gameplay on the v0.2.1 build remain open. [#7](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/7) · [#39](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/39) · [#71](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/71) |
 
 ### Open work for this roadmap
 
@@ -98,6 +98,12 @@ Campaign progression, mods, networking, and release readiness affect both modes.
 3. [Report a playtest result](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/new?template=playtest-bug.yml) with the co-op mode, build, game and mod setup, number of physical PCs, area or checkpoint, what you tried, and what each player saw. Add it to the linked issue if the scenario already has one.
 
 ## Playtest evidence
+
+### Public Windows v0.2.1 pre-alpha installer
+
+**Verified** · Windows Release CI at 1c0c5633 passed the build, tests, and packaged launch smoke test. The installer bundled that exact runtime and opened. The published ZIP matched its SHA-256 after a fresh download. v0.2.1 and v0.2.0 cannot connect to each other. A clean install, an upgrade from v0.2.0, and a two-PC session on this build remain open.
+
+[#71](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/71)
 
 ### Windows v0.2.0 Star Forge encounter and ending checkpoints
 
