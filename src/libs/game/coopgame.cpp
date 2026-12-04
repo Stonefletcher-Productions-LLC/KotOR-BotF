@@ -185,7 +185,7 @@ bool Game::startCoopHost(std::string &error, const std::string &mode) {
     CoopLaunch launch = coopDefaults();
     launch.role = CoopRole::Host;
     if (!mode.empty()) {
-        launch.mode = mode; // the Co-op screen's choice: Story Mode or Free Mode
+        launch.mode = mode;
     }
     if (launch.service.empty() && launch.port == 0) {
         launch.port = 27015; // no join-code service configured: direct ip:port only
@@ -230,8 +230,8 @@ bool Game::beginCoopSession(const CoopLaunch &launch, std::string &error) {
         return false;
     }
     if (launch.dedicated || launch.role == CoopRole::None ||
-        (launch.mode != "story" && !(launch.role == CoopRole::Client && launch.mode.empty()))) {
-        error = "Bonds of the Force supports campaign co-op (--coop-mode story)";
+        (launch.mode != "story" && launch.mode != "paired" && !(launch.role == CoopRole::Client && launch.mode.empty()))) {
+        error = "Bonds of the Force supports campaign co-op (--coop-mode story or paired)";
         return false;
     }
     auto rootError = _services.resource.director.coopResourceRootError();
@@ -381,6 +381,7 @@ void Game::endCoopSession() {
     }
     _coopHostPort = 0;
     _coopInternetIpv6.clear();
+    _coop->removePairedGuests();
     _coop.reset();
     info("Co-op: session closed");
     if (client && _module) {
@@ -1290,14 +1291,14 @@ std::shared_ptr<CoopSession> startCoopSession(Game &game, const CoopLaunch &laun
     if (launch.role == CoopRole::None) {
         return nullptr;
     }
-    if (launch.mode != "story" && !(launch.role == CoopRole::Client && launch.mode.empty())) {
-        error = "Bonds of the Force supports campaign co-op (--coop-mode story)";
+    if (launch.mode != "story" && launch.mode != "paired" && !(launch.role == CoopRole::Client && launch.mode.empty())) {
+        error = "--coop-mode must be story or paired";
         return nullptr;
     }
     CoopConfig config;
     config.role = launch.role;
-    config.mode = "story";
-    config.maxClients = 2; // The host and two guests share the campaign.
+    config.mode = launch.mode;
+    config.maxClients = launch.mode == "paired" ? 1 : 2;
     config.password = launch.password;
     config.playerName = launch.playerName.empty() ? std::string(launch.role == CoopRole::Host ? "Host" : "Player") : launch.playerName;
     config.preferredTag = launch.preferredTag;

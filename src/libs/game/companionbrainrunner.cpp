@@ -389,7 +389,9 @@ void runCompanionBrainRound(Game &game, Creature &creature) {
         view.preferredDistance = weapon->preferredAttackDistance();
     }
     view.mayReposition = !creature.brainRepositioned();
-    auto leader = game.party().getLeader();
+    auto *coop = game.coop();
+    auto partner = coop ? coop->pairedFollowLeader(creature.id()) : nullptr;
+    auto leader = partner ? partner : game.party().getLeader();
     if (leader) {
         view.leaderPosition = leader->position();
         auto target = leader->getAttackTarget();
@@ -398,21 +400,26 @@ void runCompanionBrainRound(Game &game, Creature &creature) {
         view.leaderPosition = creature.position();
     }
     view.followLeader = followsLeaderWithoutTarget(
-        game.party().isInCombat(), game.party().isSoloMode(),
-        coopcontrol::mayFollowLeader(coopcontrol::observe(game, creature)), leader && leader.get() != &creature);
+        game.party().isInCombat() || (partner && partner->isInCombat()), game.party().isSoloMode(),
+        partner || coopcontrol::mayFollowLeader(coopcontrol::observe(game, creature)), leader && leader.get() != &creature);
 
-    for (const auto &member : game.party().members()) {
-        auto ally = member.creature;
+    auto addAlly = [&](const std::shared_ptr<Creature> &ally) {
         if (!ally || ally->id() == creature.id()) {
-            continue;
+            return;
         }
         if (ally->isDead() || ally->isTemporarilyDead()) { // upstream: a downed member is not isDead
             ++view.partyDown;
-            continue;
+            return;
         }
         Actor actor;
         fillActor(actor, *ally, spells);
         view.allies.push_back(std::move(actor));
+    };
+    for (const auto &member : game.party().members()) {
+        addAlly(member.creature);
+    }
+    if (partner && !game.party().isMember(*partner)) {
+        addAlly(partner);
     }
     std::sort(view.allies.begin(), view.allies.end(), [](const Actor &a, const Actor &b) { return a.id < b.id; });
 

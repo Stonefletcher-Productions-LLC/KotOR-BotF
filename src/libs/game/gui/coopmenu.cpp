@@ -233,12 +233,17 @@ std::string CoopMenu::hostText() {
             text += " - waiting for your answer";
         } else if (!player.companion.empty()) {
             text += " - " + player.companion;
+        } else if (coop->pairedMode()) {
+            text += " - guest character";
         } else {
             text += " - spectating until a companion is available";
         }
     }
     if (_place == Place::MainMenu) {
         text += "\n\nStart a new game or load a save: your friends join you there.";
+        if (coop->pairedMode()) {
+            text += "\nSelect two companions to give each player a partner. Press Tab to switch.";
+        }
     }
     return text;
 }
@@ -284,7 +289,7 @@ void CoopMenu::refresh() {
             "Connection problems"
         };
         static constexpr const char *guide[] = {
-            "The host starts or loads the campaign and keeps the save. Open Co-op, choose Host campaign, then Invite players. "
+            "The host starts or loads the campaign and keeps the save. Choose Host Co-op or Host Three-Player, then Invite players. "
             "For friends on the same home network, choose Copy direct invite. Send it to them to paste into Join by invite. "
             "When asked, accept your friend's request on the host. Guests can watch until a companion is available.",
             "Choose Internet invite for friends in another home. It uses your public IPv6 address and asks a compatible router to open a temporary UDP port. "
@@ -344,13 +349,15 @@ void CoopMenu::refresh() {
             text = _message + "\n\n";
         }
         if (_place == Place::MainMenu) {
-            layout("idle-main-story",
-                   {{"Host campaign", [this]() { host("story"); }},
+            layout("idle-main-modes",
+                   {{"Host Co-op", [this]() { host("paired"); }},
+                    {"Host Three-Player", [this]() { host("story"); }},
                     {service ? "Join by code" : "Join by invite", [this]() { openEntry(); }},
                     {"Connection help", [this]() { openHelp(); }}},
                    "Back");
-            text += "Play the campaign together.\n\nFriends play your companions.\n\n" +
-                    (service ? std::string("Host a new or saved game, then share its join code.") : std::string("Host a new or saved game, then copy an invite."));
+            text += "Co-op: 2 players, 4 characters. Each player controls a main character and a companion.\n"
+                    "Three-Player: 1 main character and 2 guests.\n\n";
+            text += service ? "Host a new or saved game, then share its join code." : "Host a new or saved game, then copy an invite.";
         } else {
             layout("idle-game", {{"Host this game", [this]() { host("story"); }},
                                   {"Connection help", [this]() { openHelp(); }}}, "Close");
@@ -410,8 +417,9 @@ void CoopMenu::refresh() {
         showText(connectingText());
         break;
     case View::Playing: {
+        auto *coop = _game.coop();
         std::vector<std::pair<std::string, std::function<void()>>> buttons;
-        if (!_game.coop()->freeMode()) {
+        if (!coop->freeMode() && !coop->pairedMode()) {
             buttons.push_back({"Choose companion", [this]() {
                 _companionMessage.clear();
                 _panel = Panel::Companions;
@@ -421,8 +429,13 @@ void CoopMenu::refresh() {
         buttons.push_back(nameTagsButton());
         buttons.push_back({"Leave the game", [this]() { leave(); }});
         layout("client-game-" + std::string(_game.coopNameTags() ? "tags" : "notags"), std::move(buttons), "Close");
-        showText(_game.coop()->controlledHostId() ? "You control a companion in the host's party."
-                                                 : "You are spectating. You will take control when a companion becomes available.");
+        if (coop->pairedMode()) {
+            showText(coop->controlledHostId() ? "Press Tab during play to switch between your character and your companion."
+                                              : "Waiting for your character. You can watch while the story plays.");
+        } else {
+            showText(coop->controlledHostId() ? "You control a companion in the host's party."
+                                              : "You are spectating. You will take control when a companion becomes available.");
+        }
         break;
     }
     }

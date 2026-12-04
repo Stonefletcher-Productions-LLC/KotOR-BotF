@@ -634,6 +634,7 @@ set(GAME_SOURCES
     ${GAME_SOURCE_DIR}/coopdedicated.cpp
     ${GAME_SOURCE_DIR}/coopflow.cpp
     ${GAME_SOURCE_DIR}/coopflows.cpp
+    ${GAME_SOURCE_DIR}/cooppartner.cpp
     ${GAME_SOURCE_DIR}/coopgame.cpp
     ${GAME_SOURCE_DIR}/cooploot.cpp
     ${GAME_SOURCE_DIR}/dedicated.cpp

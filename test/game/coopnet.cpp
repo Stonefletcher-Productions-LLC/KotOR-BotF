@@ -2198,6 +2198,15 @@ public:
         session._hostReputation = std::move(table);
         session.clientApplyReputation();
     }
+
+    static void openHostContainer(CoopSession &session, uint32_t clientId,
+                                  const std::shared_ptr<Object> &container, uint32_t actor) {
+        session.hostOpenContainer(clientId, container, actor);
+    }
+
+    static void receiveInventory(CoopSession &session, const net::SharedInventory &inventory) {
+        session.clientHandleInventory(inventory);
+    }
 };
 
 } // namespace game
@@ -3275,8 +3284,8 @@ protected:
     void join(const net::GuestCharacter &guest) {
         net::Hello hello;
         hello.build = "build-A";
-        hello.mode = "free";
         hello.playerName = "Alice";
+        hello.mode.clear(); // The menu follows the host's mode.
         hello.k1 = {true, 1, 2, 3};
         hello.password = _password;
         _client.send(hello);
@@ -3304,6 +3313,413 @@ protected:
     RawClient _client;
     std::shared_ptr<CoopSession> _session;
 };
+
+class CoopPairedSessionTest : public CoopFreeSessionTest {
+protected:
+    void configure(CoopConfig &config) override {
+        config.mode = "paired";
+        config.maxClients = 1;
+    }
+};
+
+TEST_F(CoopPairedSessionTest, guest_partners_share_one_bag_and_cannot_modify_the_host_equipment) {
+    traskJoins();
+    auto mission = addCreature("end_mission", glm::vec3(3.0f, 0.0f, 0.0f), Faction::Friendly1);
+    _game->party().addAvailableMember(1, mission);
+    ASSERT_TRUE(_game->party().addMember(1, mission));
+    join(sampleGuest());
+    tick();
+    tick();
+    auto guest = _game->getObjectById<Creature>(guestId());
+    ASSERT_TRUE(guest);
+
+    auto guestGear = _game->newItem();
+    auto hostGear = _game->newItem();
+    auto hostBagItem = _game->newItem();
+    guestGear->setTag("paired_guest_gear");
+    hostGear->setTag("paired_host_gear");
+    hostBagItem->setTag("paired_host_bag_item");
+    TestGameModule::equipForTest(*mission, InventorySlots::head, guestGear);
+    TestGameModule::equipForTest(*_trask, InventorySlots::head, hostGear);
+    _player->addItem(hostBagItem);
+
+    uint32_t seq = 0;
+    auto send = [&](net::CommandType type, uint32_t actor, int32_t item = 0) {
+        net::Command command;
+        command.type = type;
+        command.actor = actor;
+        command.seq = ++seq;
+        command.param = item;
+        if (type == net::CommandType::Equip) {
+            command.item = std::to_string(InventorySlots::head);
+        }
+        _client.inbox.clear();
+        _client.send(command);
+        tick();
+        auto replies = _client.take<net::CommandResult>(net::MessageType::CommandResult);
+        EXPECT_EQ(1u, replies.size());
+        return replies.empty() ? net::CommandReject::NotSupported : replies.back().reason;
+    };
+
+    std::string wearer;
+    EXPECT_TRUE(_session->hostItemWornByGuest(guestGear->id(), wearer));
+    EXPECT_EQ(net::CommandReject::None, send(net::CommandType::PickSlot, guest->id()));
+    EXPECT_EQ(guestGear, mission->getEquippedItem(InventorySlots::head));
+    EXPECT_EQ(net::CommandReject::NotControlled, send(net::CommandType::Equip, _trask->id()));
+    EXPECT_EQ(net::CommandReject::ItemUnavailable,
+              send(net::CommandType::Equip, mission->id(), static_cast<int32_t>(hostBagItem->id())));
+    EXPECT_EQ(net::CommandReject::None, send(net::CommandType::Equip, mission->id()));
+    EXPECT_EQ(nullptr, mission->getEquippedItem(InventorySlots::head));
+    EXPECT_EQ(hostGear, _trask->getEquippedItem(InventorySlots::head));
+    EXPECT_EQ(guest->id(), guestGear->owner());
+    EXPECT_THAT(guest->items(), Contains(guestGear));
+    EXPECT_THAT(_player->items(), Contains(hostBagItem));
+    EXPECT_THAT(_player->items(), Not(Contains(guestGear)));
+    EXPECT_EQ(net::CommandReject::None, send(net::CommandType::PickSlot, mission->id()));
+    EXPECT_THAT(guest->items(), Contains(guestGear));
+}
+
+TEST_F(CoopNetTest, paired_client_preserves_each_authoritative_stack_and_its_host_id) {
+    auto [host, client] = net::createLoopbackPair();
+    CoopConfig config;
+    config.role = CoopRole::Client;
+    config.mode = "paired";
+    const auto session = std::make_shared<CoopSession>(*_game, config, std::move(client));
+    _game->setCoopSession(session);
+
+    auto blueprint = Gff::Builder()
+                         .field(Gff::Field::newResRef("TemplateResRef", "test_medpac"))
+                         .field(Gff::Field::newInt("BaseItem", 0))
+                         .build();
+    auto baseItems = std::shared_ptr<TwoDA>(TwoDA::Builder().columns({"stacking"}).row({"50"}).build());
+    ON_CALL(_engine.resourceModule().gffs(), get("test_medpac", ResType::Uti)).WillByDefault(Return(blueprint));
+    ON_CALL(_engine.resourceModule().twoDas(), get("baseitems")).WillByDefault(Return(baseItems));
+
+    net::SharedInventory inventory;
+    inventory.owner = 7000;
+    inventory.credits = 13;
+    inventory.items = {{7001, "test_medpac", 2, 0}, {7002, "test_medpac", 3, 0}};
+    TestCoopSession::receiveInventory(*session, inventory);
+    auto items = _player->items();
+    if (items.size() == 2u) {
+        EXPECT_EQ(7001u, session->clientHostItemId(items[0]->id()));
+        EXPECT_EQ(7002u, session->clientHostItemId(items[1]->id()));
+        inventory.items.erase(inventory.items.begin());
+        inventory.items.front().stack = 4;
+        TestCoopSession::receiveInventory(*session, inventory);
+        EXPECT_THAT(_player->items(), ElementsAre(items[1]));
+        EXPECT_EQ(4, items[1]->stackSize());
+        EXPECT_EQ(0u, session->clientHostItemId(items[0]->id()));
+    }
+    EXPECT_EQ(2u, items.size());
+    EXPECT_EQ(13, _game->party().gold());
+    _game->setCoopSession(nullptr);
+}
+
+TEST_F(CoopNetTest, paired_guest_tab_requests_a_switch_from_the_host) {
+    auto [host, client] = net::createLoopbackPair();
+    RawClient peer;
+    peer.transport = std::move(host);
+    _engine.options().graphics.headless = true;
+    CoopConfig config;
+    config.role = CoopRole::Client;
+    config.mode.clear(); // Direct join adopts the host's mode unless the guest requests one.
+    config.playerName = "PairTabTest";
+    auto session = std::make_shared<CoopSession>(*_game, config, std::move(client));
+    _game->setCoopSession(session);
+    session->pollNetwork();
+    peer.poll();
+
+    net::Welcome welcome;
+    welcome.clientId = 1;
+    welcome.mode = "paired";
+    peer.send(welcome);
+    session->pollNetwork();
+    ASSERT_TRUE(session->pairedMode());
+    constexpr uint32_t kGuestId = 7000;
+    TestCoopSession::receiveSlotInLoadedModule(*session, {net::SlotStatus::Guest, -1, kGuestId, "coop_guest_1"});
+    ASSERT_EQ(kGuestId, session->controlledHostId());
+
+    const auto tab = input::Event::newKeyDown({true, input::KeyCode::Tab, 0, false});
+    EXPECT_TRUE(_game->handle(tab));
+    peer.poll();
+    auto requests = peer.take<net::Command>(net::MessageType::Command);
+    ASSERT_EQ(1u, requests.size());
+    EXPECT_EQ(net::CommandType::PickSlot, requests[0].type);
+    EXPECT_EQ(kGuestId, requests[0].actor);
+    _game->setCoopSession(nullptr);
+}
+
+TEST_F(CoopPairedSessionTest, both_guest_characters_loot_into_the_same_wallet) {
+    traskJoins();
+    auto mission = addCreature("end_mission", glm::vec3(3.0f, 0.0f, 0.0f), Faction::Friendly1);
+    _game->party().addAvailableMember(1, mission);
+    ASSERT_TRUE(_game->party().addMember(1, mission));
+    join(sampleGuest());
+    tick();
+    tick();
+    const uint32_t main = guestId();
+    ASSERT_NE(0u, main);
+    auto welcomes = _client.take<net::Welcome>(net::MessageType::Welcome);
+    ASSERT_EQ(1u, welcomes.size());
+    _game->party().giveGold(8);
+
+    auto creditsTemplate = Gff::Builder()
+                               .field(Gff::Field::newInt("BaseItem", 0))
+                               .build();
+    auto baseItems = std::shared_ptr<TwoDA>(TwoDA::Builder().columns({"itemtype"})
+                                                .row({std::to_string(Item::kCreditsItemType)})
+                                                .build());
+    ON_CALL(_engine.resourceModule().gffs(), get("test_credits", ResType::Uti)).WillByDefault(Return(creditsTemplate));
+    ON_CALL(_engine.resourceModule().twoDas(), get("baseitems")).WillByDefault(Return(baseItems));
+
+    uint32_t seq = 0;
+    auto loot = [&](uint32_t actor, int amount) {
+        auto chest = _game->newPlaceable();
+        chest->setHasInventory(true);
+        chest->setPosition(_game->getObjectById(actor)->position());
+        _area->add(chest);
+        auto credits = _game->newItemFromBlueprint("test_credits");
+        ASSERT_TRUE(credits->isCredits());
+        credits->setStackSize(amount);
+        credits->setDropable(true);
+        chest->addItem(credits);
+        TestCoopSession::openHostContainer(*_session, welcomes.front().clientId, chest, actor);
+
+        net::Command command;
+        command.seq = ++seq;
+        command.type = net::CommandType::TakeItem;
+        command.actor = actor;
+        command.target = chest->id();
+        command.param = static_cast<int32_t>(credits->id());
+        _client.send(command);
+        tick();
+        EXPECT_TRUE(chest->items().empty());
+    };
+
+    loot(main, 11);
+    net::Command pick;
+    pick.seq = ++seq;
+    pick.type = net::CommandType::PickSlot;
+    pick.actor = main;
+    _client.send(pick);
+    tick();
+    ASSERT_TRUE(_session->isPlayerControlled(mission->id()));
+    loot(mission->id(), 18);
+
+    auto status = _session->statusJson();
+    const auto &guest = status.at("clients").as_array().front().as_object().at("guest").as_object();
+    EXPECT_EQ(69, guest.at("credits").to_number<int>());
+    EXPECT_EQ(8, _game->party().gold());
+}
+
+TEST_F(CoopPairedSessionTest, a_disconnected_guest_does_not_count_as_ready_to_travel) {
+    join(sampleGuest());
+    tick();
+    ASSERT_TRUE(_session->interceptTransition("test_next", "", 0, 0));
+    ASSERT_TRUE(_session->statusJson().at("readyCheck").as_object().at("active").as_bool());
+    _game->setPausedNow(true);
+    _client.transport->close(_client.connection, "gone");
+    tick();
+    EXPECT_TRUE(_game->isPaused());
+    EXPECT_TRUE(TestGameModule::scheduledTransition(*_game).first.empty());
+    const auto ready = _session->statusJson().at("readyCheck").as_object();
+    EXPECT_FALSE(ready.at("active").as_bool());
+    EXPECT_EQ(static_cast<int>(net::ReadyState::Cancelled), ready.at("state").to_number<int>());
+
+    _game->setPausedNow(false);
+    tick();
+    EXPECT_TRUE(TestGameModule::scheduledTransition(*_game).first.empty());
+}
+
+TEST_F(CoopPairedSessionTest, a_personal_menu_allows_guest_input_and_either_player_can_pause) {
+    join(sampleGuest());
+    tick();
+    const uint32_t guest = guestId();
+    ASSERT_NE(0u, guest);
+    TestGameModule::setCurrentScreen(*_game, static_cast<int>(Game::Screen::SaveLoad));
+    ASSERT_TRUE(_game->isPairedPersonalMenu());
+    EXPECT_FALSE(_game->isPaused());
+
+    net::Command move;
+    move.seq = 1;
+    move.type = net::CommandType::MoveTo;
+    move.actor = guest;
+    move.point = {4.0f, 0.0f, 0.0f};
+    _client.send(move);
+    tick();
+    auto results = _client.take<net::CommandResult>(net::MessageType::CommandResult);
+    ASSERT_FALSE(results.empty());
+    EXPECT_TRUE(results.back().accepted);
+
+    EXPECT_TRUE(_game->handle(input::Event::newKeyDown({true, input::KeyCode::Pause, 0, false})));
+    EXPECT_TRUE(_game->isPaused());
+
+    move.seq = 2;
+    move.point = {5.0f, 0.0f, 0.0f};
+    _client.send(move);
+    tick();
+    results = _client.take<net::CommandResult>(net::MessageType::CommandResult);
+    ASSERT_FALSE(results.empty());
+    EXPECT_TRUE(results.back().accepted);
+    EXPECT_TRUE(_game->isPaused());
+
+    net::Command pause;
+    pause.seq = 3;
+    pause.type = net::CommandType::Pause;
+    pause.param = 0;
+    _client.send(pause);
+    tick();
+    EXPECT_FALSE(_game->isPaused());
+
+    pause.seq = 4;
+    pause.param = 1;
+    _client.send(pause);
+    tick();
+    EXPECT_TRUE(_game->isPaused());
+    EXPECT_EQ("Alice", _session->pauseOwner());
+}
+
+TEST_F(CoopPairedSessionTest, players_can_switch_only_within_their_own_pair) {
+    traskJoins();
+    auto mission = addCreature("end_mission", glm::vec3(3.0f, 0.0f, 0.0f), Faction::Friendly1);
+    _game->party().addAvailableMember(1, mission);
+    ASSERT_TRUE(_game->party().addMember(1, mission));
+
+    join(sampleGuest());
+    tick();
+    tick();
+    const uint32_t main = guestId();
+    ASSERT_NE(0u, main);
+    auto guest = _game->getObjectById<Creature>(main);
+    ASSERT_TRUE(guest);
+    EXPECT_FALSE(_game->party().isMember(*guest));
+    EXPECT_EQ(guest, _session->pairedFollowLeader(mission->id()));
+
+    _game->setPausedNow(true);
+    _game->party().playerSwitchLeader();
+    EXPECT_EQ(_trask, _game->party().getLeader());
+    _game->party().playerSwitchLeader();
+    EXPECT_EQ(_player, _game->party().getLeader());
+
+    net::Command pick;
+    pick.type = net::CommandType::PickSlot;
+    pick.seq = 1;
+    pick.actor = main;
+    pick.item = _trask->tag();
+    _client.send(pick);
+    tick();
+    EXPECT_TRUE(_session->isPlayerControlled(main));
+
+    pick.seq = 2;
+    pick.item.clear();
+    _client.send(pick);
+    tick();
+    EXPECT_TRUE(_session->isPlayerControlled(mission->id()));
+    EXPECT_FALSE(_session->isPlayerControlled(main));
+    EXPECT_FALSE(_session->isPlayerControlled(_trask->id()));
+    EXPECT_EQ(mission, _session->pairedFollowLeader(main));
+
+    pick.seq = 3;
+    pick.actor = mission->id();
+    _client.send(pick);
+    tick();
+    EXPECT_TRUE(_session->isPlayerControlled(main));
+    EXPECT_FALSE(_session->isPlayerControlled(mission->id()));
+    EXPECT_TRUE(_game->isPaused());
+}
+
+TEST_F(CoopPairedSessionTest, the_guest_can_choose_a_companion_at_the_hideout) {
+    _player->setPC(true);
+    auto ifo = resource::Gff::Builder()
+                   .field(resource::Gff::Field::newCExoLocString("Mod_Name", -1, "tar_m02af"))
+                   .field(resource::Gff::Field::newResRef("Mod_Entry_Area", "entryarea"))
+                   .build();
+    TestGameModule::loadModuleInfo(*_game->module(), "tar_m02af", *ifo);
+    traskJoins();
+    auto mission = addCreature("end_mission", glm::vec3(3.0f, 0.0f, 0.0f), Faction::Friendly1);
+    _game->party().addAvailableMember(1, mission);
+    ASSERT_TRUE(_game->party().addMember(1, mission));
+    _game->party().playerSwitchLeader();
+    ASSERT_EQ(_trask, _game->party().getLeader());
+
+    TestGameModule::setCurrentScreen(*_game, static_cast<int>(Game::Screen::InGameMenu));
+    join(sampleGuest());
+    tick();
+    EXPECT_TRUE(_client.take<net::PartnerChoice>(net::MessageType::PartnerChoice).empty());
+
+    TestGameModule::setCurrentScreen(*_game, static_cast<int>(Game::Screen::InGame));
+    tick();
+    auto offers = _client.take<net::PartnerChoice>(net::MessageType::PartnerChoice);
+    ASSERT_EQ(1u, offers.size());
+    const auto offer = offers.front();
+    ASSERT_NE(0u, offer.id);
+    EXPECT_EQ(0, offer.options[0].npc);
+    EXPECT_EQ(1, offer.options[1].npc);
+
+    _client.send(net::PartnerPick {offer.id, 8});
+    tick();
+    EXPECT_EQ(_trask, _game->party().getLeader());
+    EXPECT_FALSE(_game->party().canPlayerLead(*mission));
+
+    _client.send(net::PartnerPick {offer.id, 0});
+    tick();
+    EXPECT_EQ(_player, _game->party().getLeader());
+    EXPECT_FALSE(_game->party().canPlayerLead(*_trask));
+    EXPECT_TRUE(_game->party().canPlayerLead(*mission));
+    EXPECT_TRUE(_session->isPlayerControlled(guestId()));
+    const auto savedPair = _session->serializePartyPreferences();
+    ASSERT_FALSE(savedPair.empty());
+
+    offers = _client.take<net::PartnerChoice>(net::MessageType::PartnerChoice);
+    ASSERT_EQ(2u, offers.size());
+    EXPECT_EQ(0u, offers.back().id);
+    _client.send(net::PartnerPick {offer.id, 1});
+    tick();
+    EXPECT_FALSE(_game->party().canPlayerLead(*_trask));
+
+    auto visit = [&](const std::string &name) {
+        // Travel retires the guest actor and publishes a new module generation.
+        // Keep the fixture's runtime party and its area to isolate that generation change.
+        _session->removePairedGuests();
+        TestGameModule::replaceActiveModule(*_game, _area);
+        TestGameModule::loadModuleInfo(*_game->module(), name, *ifo);
+    };
+
+    _client.inbox.clear();
+    visit("tar_m02aa");
+    tick();
+    offers = _client.take<net::PartnerChoice>(net::MessageType::PartnerChoice);
+    ASSERT_EQ(1u, offers.size());
+    const auto exitOffer = offers.front();
+    ASSERT_NE(0u, exitOffer.id);
+    EXPECT_NE(offer.id, exitOffer.id);
+
+    _client.inbox.clear();
+    visit("tar_m02af");
+    _client.send(net::PartnerPick {exitOffer.id, 1});
+    exchange(); // Polling before the new visit is published must refuse the old offer.
+    EXPECT_FALSE(_game->party().canPlayerLead(*_trask));
+
+    tick();
+    offers = _client.take<net::PartnerChoice>(net::MessageType::PartnerChoice);
+    ASSERT_FALSE(offers.empty());
+    ASSERT_NE(0u, offers.back().id);
+    EXPECT_NE(exitOffer.id, offers.back().id);
+    _client.send(net::PartnerPick {offers.back().id, 1});
+    tick();
+    EXPECT_TRUE(_game->party().canPlayerLead(*_trask));
+    EXPECT_FALSE(_game->party().canPlayerLead(*mission));
+
+    ASSERT_TRUE(_session->restorePartyPreferences(savedPair));
+    EXPECT_FALSE(_game->party().canPlayerLead(*_trask));
+    EXPECT_TRUE(_game->party().canPlayerLead(*mission));
+    ASSERT_TRUE(_session->restorePartyPreferences("{\"version\":1,\"players\":{}}"));
+    EXPECT_TRUE(_game->party().canPlayerLead(*_trask));
+    EXPECT_FALSE(_game->party().canPlayerLead(*mission));
+    EXPECT_FALSE(_session->restorePartyPreferences("{\"version\":1,\"players\":{},\"pairedNpc\":12}"));
+    EXPECT_TRUE(_session->serializePartyPreferences().empty());
+}
 
 TEST_F(CoopFreeSessionTest, a_guest_plays_its_own_character_outside_the_party_and_never_a_companion) {
     traskJoins();

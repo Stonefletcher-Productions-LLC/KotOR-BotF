@@ -148,7 +148,7 @@ bool Party::handleKeyDown(const input::KeyEvent &event) {
     case input::KeyCode::Tab:
         // The change-character key sounds the accepted cue whether or not
         // the lead moved.
-        selectNextStandingMember();
+        playerSwitchLeader();
         _game.services().game.guiSounds.play(_game.services().game.guiSounds.getActionAccepted());
         return true;
     }
@@ -814,14 +814,30 @@ int Party::addHolderCount(Creature &holder, HeldCount count, int amount, bool pa
 }
 
 int Party::creatureCount(const Creature &creature, HeldCount count) const {
+    if (auto *coop = _game.coop(); coop && count == HeldCount::Credits) {
+        if (auto credits = coop->adjustPairedGuestCredits(creature.id())) {
+            return *credits;
+        }
+    }
     return holderCount(creature, count, isMember(creature));
 }
 
 int Party::addCreatureCount(Creature &creature, HeldCount count, int amount) {
+    if (auto *coop = _game.coop(); coop && count == HeldCount::Credits) {
+        if (auto before = coop->adjustPairedGuestCredits(creature.id())) {
+            return coop->adjustPairedGuestCredits(creature.id(), amount).value_or(*before) - *before;
+        }
+    }
     return addHolderCount(creature, count, amount, isMember(creature), getLeader().get() == &creature);
 }
 
 void Party::setCreatureCount(Creature &creature, HeldCount count, int value) {
+    if (auto *coop = _game.coop(); coop && count == HeldCount::Credits) {
+        if (auto credits = coop->adjustPairedGuestCredits(creature.id())) {
+            coop->adjustPairedGuestCredits(creature.id(), static_cast<int64_t>(value) - *credits);
+            return;
+        }
+    }
     setHolderCount(creature, count, value, isMember(creature));
 }
 
@@ -885,6 +901,10 @@ static std::optional<HeldCount> heldCountOf(const Item &item) {
 void Party::acquireCountedItem(Creature &acquirer, const Item &item) {
     const int amount = item.stackSize();
     if (const auto count = heldCountOf(item)) {
+        if (auto *coop = _game.coop(); coop && *count == HeldCount::Credits &&
+            coop->adjustPairedGuestCredits(acquirer.id(), amount)) {
+            return;
+        }
         const auto leader = getLeader();
         addCreatureCount(leader && isMember(acquirer) ? *leader : acquirer, *count, amount);
         return;
@@ -1208,7 +1228,7 @@ void Party::switchControlTo(
 void Party::passItemsToLeader() {
     const auto leader = getLeader();
     const auto holder = actualPlayer();
-    if (!leader || !holder) {
+    if (!leader || !holder || (_game.coop() && _game.coop()->isPairedGuestCompanion(leader->id()))) {
         return;
     }
     for (const auto &item : holder->items()) {
@@ -1309,12 +1329,34 @@ void Party::setCombatMessage(const Creature &creature, int strref) {
     }
 }
 
+bool Party::isPairedGuestMember(const Member &member) const {
+    if (!member.creature || !isCompanion(member) || member.npc == controlledNpc()) {
+        return false;
+    }
+    const auto *coop = _game.coop();
+    const int preferred = coop ? coop->pairedGuestNpc() : kNpcPlayer;
+    const bool hasPreference = preferred >= 0 && preferred != controlledNpc() && getMemberByNPC(preferred);
+    // Until the guest chooses, reserve the higher of two active companions.
+    return std::any_of(_members.begin(), _members.end(), [&](const Member &candidate) {
+        return candidate.creature && isCompanion(candidate) && candidate.npc != controlledNpc() &&
+               candidate.npc != member.npc && (hasPreference ? member.npc == preferred : candidate.npc < member.npc);
+    });
+}
+
 bool Party::canPlayerLead(const Creature &creature) const {
+    if (auto *coop = _game.coop(); coop && coop->isHost() && coop->pairedMode() &&
+        (creature.isDead() || coop->isPairedGuestCompanion(creature.id()))) {
+        return false;
+    }
     // The rule is the control policy's (coopcontrol::mayLeadParty).
     return coopcontrol::mayLeadParty(coopcontrol::observe(_game, creature), coopcontrol::observeWorld(_game));
 }
 
 void Party::playerSwitchLeader() {
+    if (auto *coop = _game.coop(); coop && coop->isClient()) {
+        coop->requestCompanionSwitch();
+        return;
+    }
     // The change-character key: the next member standing that the player may
     // lead (selectNextStandingMember asks canPlayerLead).
     selectNextStandingMember();
@@ -1355,6 +1397,19 @@ bool Party::changeToNextLivingMember(bool sound) {
     }
     const auto start = _members.front().creature;
     auto isDown = [](const Creature &creature) { return creature.isDead() || creature.isTemporarilyDead(); };
+    if (auto *coop = _game.coop(); coop && coop->isHost() && coop->pairedMode()) {
+        if (start && !isDown(*start)) {
+            return false;
+        }
+        for (size_t index = 1; index < _members.size(); ++index) {
+            const auto &candidate = _members[index].creature;
+            if (candidate && !isDown(*candidate) && canPlayerLead(*candidate)) {
+                changeLeader(static_cast<int>(index), sound);
+                return true;
+            }
+        }
+        return false;
+    }
     // From a living leader the rotation only comes back round to it.
     const bool startDown = isDown(*start);
     int tries = 3;
@@ -1387,6 +1442,10 @@ bool Party::selectNextStandingMember() {
         if (!creature || isDown(*creature) || !canPlayerLead(*creature)) {
             continue;
         }
+        if (auto *coop = _game.coop(); coop && coop->isHost() && coop->pairedMode()) {
+            changeLeader(static_cast<int>(index), true);
+            return true;
+        }
         for (size_t turn = 0; turn < index; ++turn) {
             switchLeader(false);
         }
@@ -1399,6 +1458,9 @@ bool Party::selectNextStandingMember() {
 bool Party::selectStandingMember(int index) {
     auto creature = getMember(index);
     if (!creature || creature->isDead() || creature->isTemporarilyDead()) {
+        return false;
+    }
+    if (auto *coop = _game.coop(); coop && coop->pairedMode() && !canPlayerLead(*creature)) {
         return false;
     }
     setPartyLeaderByIndex(index);
@@ -1697,13 +1759,19 @@ bool Party::isRetainedRuntimeRepresentation(const Creature &creature) const {
 std::shared_ptr<Object> Party::sharedInventoryReceiver(const std::shared_ptr<Object> &receiver) const {
     // A creature that draws on the party's items receives into them.
     const auto creature = Creature::asCreature(receiver);
-    if (creature && &creature->get().itemRepositoryOwner() != &creature->get()) {
-        return actualPlayer();
+    if (creature) {
+        const auto &repository = creature->get().itemRepositoryOwner();
+        if (&repository != &creature->get()) {
+            return _game.getObjectById(repository.id());
+        }
     }
     return receiver;
 }
 
 std::shared_ptr<Creature> Party::sharedItemHolder(const Creature &member) const {
+    if (auto *coop = _game.coop(); coop && coop->isPairedGuestCompanion(member.id())) {
+        return coop->pairedGuestInventoryOwner(member.id());
+    }
     auto holder = actualPlayer();
     if (!holder || holder.get() == &member || !isMember(member)) {
         return nullptr;
@@ -2123,6 +2191,14 @@ void Party::runFollowerScripts(float dt) {
         leader = getLeader();
         if (!leader || leader == follower || !isMember(*follower)) {
             continue;
+        }
+        if (auto *coop = _game.coop(); coop && coop->isHost() && coop->pairedMode()) {
+            if (coop->isPlayerControlled(follower->id())) {
+                continue;
+            }
+            if (auto partner = coop->pairedFollowLeader(follower->id())) {
+                leader = std::move(partner);
+            }
         }
         const glm::vec3 apart {leader->position() - follower->position()};
         const float distance2 = glm::dot(apart, apart);

@@ -133,6 +133,34 @@ TEST(NetRoundTrip, slot_request_and_assign) {
     }
 }
 
+TEST(NetRoundTrip, paired_companion_offer_and_pick) {
+    PartnerChoice choice;
+    expectRoundTrip(choice, "close the current offer");
+    choice.id = UINT32_MAX;
+    choice.options = {PartnerOption {0, kLongest}, PartnerOption {INT32_MAX, "Mission"}};
+    expectRoundTrip(choice, "offer two companions");
+    expectRoundTrip(PartnerPick {choice.id, INT32_MAX}, "pick a companion");
+    EXPECT_TRUE(isHostMessage(MessageType::PartnerChoice));
+    EXPECT_FALSE(isClientMessage(MessageType::PartnerChoice));
+    EXPECT_TRUE(isClientMessage(MessageType::PartnerPick));
+    EXPECT_FALSE(isHostMessage(MessageType::PartnerPick));
+
+    PartnerChoice out;
+    auto invalid = choice;
+    invalid.options[1].npc = invalid.options[0].npc;
+    EXPECT_FALSE(decode(encode(invalid), out));
+    invalid = choice;
+    invalid.options[1].name.clear();
+    EXPECT_FALSE(decode(encode(invalid), out));
+    invalid = choice;
+    invalid.options[0].npc = -1;
+    EXPECT_FALSE(decode(encode(invalid), out));
+
+    PartnerPick pick;
+    EXPECT_FALSE(decode(encode(PartnerPick {0, 0}), pick));
+    EXPECT_FALSE(decode(encode(PartnerPick {1, -1}), pick));
+}
+
 TEST(NetRoundTrip, module_info_at_its_limits) {
     ModuleInfo m;
     m.generation = UINT32_MAX;
@@ -1257,8 +1285,8 @@ TEST(NetCoverage, protocol_14_carries_level_up_state_and_the_shared_map_without_
     EXPECT_EQ((1 << 15) - 1, static_cast<int>(kFieldAllMask));
     EXPECT_EQ(1, static_cast<int>(kProgressLevelUp));
 
-    // Messages: 170 is the map, host to client only; 130 steering is unchanged,
-    // and nothing else between 131 and 200 decodes as a type.
+    // Messages: 170 is the map and 130 is steering. Later paired companion
+    // messages are the only other types in this range.
     EXPECT_EQ(170, static_cast<int>(MessageType::MapState));
     EXPECT_EQ(130, static_cast<int>(MessageType::Steer));
     EXPECT_TRUE(isHostMessage(MessageType::MapState));
@@ -1266,7 +1294,7 @@ TEST(NetCoverage, protocol_14_carries_level_up_state_and_the_shared_map_without_
     EXPECT_STREQ("map_state", messageTypeName(MessageType::MapState));
     for (int value = 131; value <= 200; ++value) {
         bool named = peekType(std::vector<uint8_t> {static_cast<uint8_t>(value)}).has_value();
-        EXPECT_EQ(value == 170, named) << value;
+        EXPECT_EQ(value == 170 || value == 171 || value == 172, named) << value;
     }
 
     // Rejects: neither branch added one; anything past the last named one (43

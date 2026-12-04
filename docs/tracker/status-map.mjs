@@ -21,14 +21,14 @@ export function renderStatusMap(snapshot) {
   const accepted = snapshot.baselineAccepted === true && !!snapshot.acceptedRevision && !!snapshot.acceptedManifest && snapshot.gates.length > 0 && snapshot.gates.every(g => g.state === 'verified');
   const gateStart = 356;
   const footer = gateStart + snapshot.gates.length * 38;
-  const height = footer + 130;
+  const height = footer + 103;
   const summary = `${snapshot.issues.length} tracked issues: ${counts.active} in progress, ${counts.pending} validation needed, ${counts.open} open, ${counts.blocked} blocked, ${counts.closed} closed.`;
   let svg = `<svg xmlns="http://www.w3.org/2000/svg" width="600" height="${height}" viewBox="0 0 600 ${height}" role="img" aria-labelledby="title desc"><title id="title">Bonds of the Force mission status</title><desc id="desc">${escape(snapshot.summary)} ${escape(summary)} Closed issues do not establish campaign acceptance. Full backlog is available from the README and tracker dashboard.</desc><rect width="600" height="${height}" rx="18" fill="#0b1526"/><path d="M24 25H56M24 25V57M576 25H544M576 25V57" fill="none" stroke="#527d92"/><g font-family="Segoe UI,Arial,sans-serif">`;
   const text = (x,y,value,size=20,color='#b7c9df',weight=400) => {svg += `<text x="${x}" y="${y}" font-size="${size}" fill="${color}" font-weight="${weight}">${escape(value)}</text>`;};
   text(40,49,'BONDS OF THE FORCE',18,'#8be4d2',700);
-  text(40,86,'Campaign readiness',30,'#f2f6fc',700);
-  text(40,116,accepted ? 'Baseline accepted' : 'Baseline validation ongoing',20,'#f7ce7c',600);
-  text(40,146,'Baseline: 3 players / 3 real characters',18);
+  text(40,86,'Two players, four characters',30,'#f2f6fc',700);
+  text(40,116,'Taris hideout playtest passed on two PCs',20,'#f7ce7c',600);
+  text(40,146,accepted ? 'Campaign baseline accepted' : 'Campaign baseline validation ongoing',18);
   groups.forEach(([key,label,color], index) => {
     const x=28+(index%2)*278, y=164+Math.floor(index/2)*51;
     svg += `<g data-state="${key}" data-count="${counts[key]}"><rect x="${x}" y="${y}" width="266" height="43" rx="6" fill="#17283c"/>`;
@@ -51,8 +51,7 @@ export function renderStatusMap(snapshot) {
   });
   svg+=`<path d="M28 ${footer+8}H572" stroke="#34516a"/>`;
   text(28,footer+37,'Closed issues are not campaign acceptance.',18,'#d2ddeb');
-  text(28,footer+64,`2 players / 4 characters: ${accepted?'draft, baseline gate cleared':'draft, baseline gate pending'}`,18,'#f7ce7c');
-  text(28,footer+92,`Issues ${date(snapshot.generatedAt)} / Evidence ${date(snapshot.evidenceUpdatedAt)}`,15);
-  text(28,footer+115,'Full backlog and evidence: README links / dashboard',15,'#8ca7bd');
+  text(28,footer+65,`Issues ${date(snapshot.generatedAt)} / Evidence ${date(snapshot.evidenceUpdatedAt)}`,15);
+  text(28,footer+88,'Full backlog and evidence: README links / dashboard',15,'#8ca7bd');
   return svg+'</g></svg>\n';
 }

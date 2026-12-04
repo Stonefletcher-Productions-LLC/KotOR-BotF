@@ -6,6 +6,7 @@ import { spawnSync } from 'node:child_process';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 import { embedSnapshot, fetchIssues, sanitizeIssue, inlinePreview } from './build.mjs';
+import { renderRoadmaps } from './roadmaps.mjs';
 import { renderStatusMap, issueStatus } from './status-map.mjs';
 const mapFixture = { summary: 'Test & evidence', generatedAt: '2026-12-02', gates: [{name:'Campaign',state:'not-tested',detail:'Untested <story>'}], baselineAccepted:true, issues:[{number:1,title:'Unsafe <script> & title',state:'closed',labels:['status:in-progress']},{number:2,title:'Active',state:'open',labels:['status:in-progress']},{number:3,title:'Blocked',state:'open',labels:['status:blocked']},{number:4,title:'Open',state:'open',labels:[]}] };
 const mapSvg = renderStatusMap(mapFixture);
@@ -14,12 +15,10 @@ assert.equal(issueStatus(mapFixture.issues[0]), 'closed');
 for (const state of ['closed','active','blocked','open']) assert.ok(mapSvg.includes(`data-state="${state}" data-count="1"`));
 assert.ok(mapSvg.includes('data-state="pending" data-count="0"'));
 assert.equal(issueStatus({state:'open',labels:['status:validation-needed']}), 'pending');
-assert.ok(mapSvg.includes('draft, baseline gate pending'));
-assert.ok(mapSvg.includes('2 players / 4 characters'));
-assert.ok(mapSvg.includes('Baseline: 3 players / 3 real characters'));
+assert.match(mapSvg, /<text[^>]*>Two players, four characters<\/text>.*<text[^>]*>Campaign baseline validation ongoing<\/text>/);
 const acceptedMap = renderStatusMap({...mapFixture,acceptedRevision:'abc',acceptedManifest:'sha256',gates:[{name:'Campaign',state:'verified',detail:'Receipt'}]});
-assert.ok(acceptedMap.includes('draft, baseline gate cleared'));
-assert.ok(!acceptedMap.includes('baseline gate pending'));
+assert.ok(acceptedMap.includes('Campaign baseline accepted'));
+assert.ok(!acceptedMap.includes('Campaign baseline validation ongoing'));
 assert.ok(mapSvg.includes('Untested &lt;story&gt;'));
 assert.ok(!/<script|<image|href=|url\(/i.test(mapSvg));
 const busyMap = renderStatusMap({...mapFixture, issues:Array.from({length:300},(_,i)=>({...mapFixture.issues[1],number:i+1}))});
@@ -31,9 +30,14 @@ assert.ok(mapSvg.includes('Evidence not dated'));
 const here = path.dirname(fileURLToPath(import.meta.url));
 const template = await fs.readFile(path.join(here, 'index.template.html'), 'utf8');
 const snapshot = JSON.parse(await fs.readFile(path.join(here, 'snapshot.json'), 'utf8'));
+const roadmaps = renderRoadmaps(snapshot);
+assert.match(roadmaps, /## Two players, four characters[\s\S]*## Three players, three characters[\s\S]*## Shared campaign validation/);
+assert.equal(roadmaps.split('\n').filter(line => line.startsWith('| [#')).length, snapshot.issues.length);
+assert.ok(!renderRoadmaps(mapFixture).includes('<script>'));
 assert.ok(snapshot.gates.some(g => g.id === 'three-player' && g.issues.includes(25)));
-assert.ok(template.includes('Three humans control three characters: host protagonist'));
-assert.ok(template.includes('Each player controls one main character and one companion'));
+assert.ok(template.includes('The host plays the protagonist and up to two guests each play a recruited companion.'));
+assert.ok(template.includes('The host plays the protagonist and the guest creates their own character.'));
+assert.match(template, /<h2>Paired co-op<\/h2>[^\n]*<h2>Campaign baseline<\/h2>/);
 assert.ok(template.includes('/pull/61'));
 assert.ok(!template.includes('Separate feature branches'));
 
@@ -125,10 +129,12 @@ try {
   const svgFile = path.join(assets, 'coop-status.svg');
   await fs.mkdir(tracker);
   await fs.mkdir(assets);
-  for (const file of ['build.mjs', 'status-map.mjs', 'index.template.html', 'snapshot.json']) {
+  for (const file of ['build.mjs', 'roadmaps.mjs', 'status-map.mjs', 'index.template.html', 'snapshot.json', 'ROADMAPS.md']) {
     await fs.copyFile(path.join(here, file), path.join(tracker, file));
   }
   const originalSnapshot = await fs.readFile(snapshotFile);
+  const roadmapsFile = path.join(tracker, 'ROADMAPS.md');
+  const originalRoadmaps = await fs.readFile(roadmapsFile);
   const originalSvg = renderStatusMap(snapshot);
   await fs.writeFile(svgFile, originalSvg);
 
@@ -150,6 +156,7 @@ try {
   assert.match(refresh.stderr, /live refresh failed/);
   await assert.rejects(fs.access(strictOutput), { code: 'ENOENT' });
   assert.deepEqual(await fs.readFile(snapshotFile), originalSnapshot);
+  assert.deepEqual(await fs.readFile(roadmapsFile), originalRoadmaps);
   assert.equal(await fs.readFile(svgFile, 'utf8'), originalSvg);
 } finally {
   await fs.rm(temp, { recursive: true, force: true });

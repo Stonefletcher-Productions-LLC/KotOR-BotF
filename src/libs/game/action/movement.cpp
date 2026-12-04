@@ -33,6 +33,7 @@
 #include "reone/game/action/movetopoint.h"
 #include "reone/game/action/randomwalk.h"
 #include "reone/game/action/wait.h"
+#include "reone/game/coopsession.h"
 #include "reone/game/di/services.h"
 #include "reone/game/game.h"
 #include "reone/game/location.h"
@@ -982,8 +983,10 @@ void FollowLeaderAction::execute(std::shared_ptr<Action> self, Object &actor, fl
     // by RemovePartyMember. A FollowLeader action queued on a creature can still
     // be executed in those windows, so there is nothing to follow and the action
     // is dropped instead of dereferencing a null leader.
-    auto leader = _game.party().getLeader();
-    if (!leader) {
+    auto *coop = _game.coop();
+    auto partner = coop ? coop->pairedFollowLeader(actor.id()) : nullptr;
+    auto leader = partner ? partner : _game.party().getLeader();
+    if (!leader || (partner && (partner->isDead() || partner->isTemporarilyDead()))) {
         complete();
         return;
     }
@@ -991,7 +994,7 @@ void FollowLeaderAction::execute(std::shared_ptr<Action> self, Object &actor, fl
     // Only a party member other than the leader follows; for it the action
     // keeps running once it has caught up.
     auto creatureActor = _game.getObjectById<Creature>(actor.id());
-    if (!creatureActor || creatureActor == leader || !_game.party().isMember(*creatureActor)) {
+    if (!creatureActor || creatureActor == leader || (!partner && !_game.party().isMember(*creatureActor))) {
         complete();
         return;
     }
@@ -1006,7 +1009,12 @@ void FollowLeaderAction::execute(std::shared_ptr<Action> self, Object &actor, fl
         // the queue is emptied while the party walks on.
         creatureActor->setFollowingLeader(true);
     }
-    glanceAtLeader(*creatureActor, leader, before != glm::vec2(creatureActor->position()));
+    const bool moved = before != glm::vec2(creatureActor->position());
+    if (partner) {
+        creatureActor->lookAt(moved ? nullptr : partner, kGlanceDistance);
+    } else {
+        glanceAtLeader(*creatureActor, leader, moved);
+    }
 }
 
 // A follower on the move faces where it went and stops looking. One standing

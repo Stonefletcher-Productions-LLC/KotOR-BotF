@@ -55,7 +55,6 @@ constexpr int kSkillCount = 8;
 constexpr int kAbilityCount = 6;
 /** Ticks between refreshing a guest's saved state from its creature. */
 constexpr uint64_t kGuestSyncTicks = 30;
-constexpr int32_t kMaxGuestCredits = 10000000;
 
 CreatureAttributes guestAttributes(Game &game, const GuestCharacter &guest) {
     auto &classes = game.services().game.classes;
@@ -217,7 +216,7 @@ std::string CoopSession::hostCheckGuest(const GuestCharacter &guest) const {
             return "unknown power " + std::to_string(spell);
         }
     }
-    if (guest.baseHp > 30 * level + 30 || guest.credits > kMaxGuestCredits) {
+    if (guest.baseHp > 30 * level + 30 || guest.credits > kCoopGuestCreditsCap) {
         return "hit points or credits out of range";
     }
     return std::string();
@@ -256,12 +255,26 @@ void CoopSession::hostHandleGuest(HostClient &client, const GuestCharacter &gues
          std::to_string(guest.credits) + " credits)");
 }
 
+std::shared_ptr<Creature> CoopSession::hostGuestAnchor() const {
+    const auto &party = _game.party();
+    auto leader = party.getLeader();
+    if (!pairedMode() || (leader && !leader->isDead() && !leader->isTemporarilyDead())) {
+        return leader;
+    }
+    for (const auto &member : party.members()) {
+        if (member.creature && !member.creature->isDead() && !member.creature->isTemporarilyDead()) {
+            return member.creature;
+        }
+    }
+    return pairedGuestMain();
+}
+
 void CoopSession::hostUpdateGuests() {
     if (_inModuleSnapshot) {
         return;
     }
     _standInPause = hostStandInPause();
-    auto leader = _game.party().getLeader();
+    auto leader = hostGuestAnchor();
     uint64_t tick = _game.tickCount();
     int index = 0;
     for (auto &[connection, client] : _clients) {
@@ -315,6 +328,16 @@ void CoopSession::hostUpdateGuests() {
             hostSpawnGuest(client, *leader, index);
         } else if (existing && tick >= client.guestSyncTick + kGuestSyncTicks) {
             hostSyncGuest(client, true);
+        }
+        if (pairedMode() && client.guestId && client.slot.status == SlotStatus::Assigned && _standInPause.empty()) {
+            const uint32_t active = hostControlledId(client);
+            const uint32_t followerId = active == client.guestId ? client.slot.creatureId : client.guestId;
+            if (auto follower = _game.getObjectById<Creature>(followerId);
+                follower && follower != leader && !follower->isDead() && !follower->isTemporarilyDead() &&
+                follower->isCommandable() &&
+                follower->actions().empty()) {
+                follower->setFollowingLeader(true);
+            }
         }
         ++index;
         if (client.slotAnswered) {
@@ -489,7 +512,7 @@ void CoopSession::hostDespawnGuest(HostClient &client) {
 }
 
 void CoopSession::onPartyXP(int amount) {
-    if (!isHost() || !freeMode() || amount <= 0) {
+    if (!isHost() || !usesGuestCharacters() || amount <= 0) {
         return;
     }
     // Design, "XP: mirrors the host": each guest gets the same award.
@@ -569,19 +592,18 @@ void CoopSession::hostSendStore(HostClient &client, bool open) {
     StoreView view;
     view.store = client.storeOpen;
     view.open = open;
-    // Free Mode: the guest's own wallet. Story Mode: the shared party pool.
+    // The guest's pair shares the guest wallet. Story Mode uses the party pool.
     auto record = _guests.find(client.name);
-    view.credits = freeMode() ? (record != _guests.end() ? record->second.credits : 0) : _game.party().gold();
+    const bool guest = usesGuestCharacters();
+    view.credits = guest ? (record != _guests.end() ? record->second.credits : 0) : _game.party().gold();
     auto store = open ? _game.getObjectById<Store>(client.storeOpen) : nullptr;
     auto actor = hostControlledId(client) ? _game.getObjectById<Creature>(hostControlledId(client)) : nullptr;
-    // Story Mode: the actor's non-equipped items are the shared party
-    // inventory (Party::sharedInventoryReceiver), not just what this one
-    // companion happens to be carrying.
-    auto inventoryOwner = actor ? _game.party().sharedInventoryReceiver(actor) : nullptr;
+    std::shared_ptr<Object> bag = guest ? _game.getObjectById<Creature>(client.guestId)
+                                        : _game.party().sharedInventoryReceiver(actor);
     if (!view.store) {
         return;
     }
-    if (store && actor && inventoryOwner) {
+    if (store && actor && bag) {
         // Prices are the store's own (mark-ups, script bonuses, ChangeItemCost).
         for (const auto &item : store->items()) {
             auto resref = item && !item->plotFlag() ? itemResRef(*item) : std::string();
@@ -591,7 +613,7 @@ void CoopSession::hostSendStore(HostClient &client, bool open) {
             view.stock.push_back({item->id(), resref, static_cast<uint16_t>(std::clamp(item->stackSize(), 1, 65535)),
                                   store->buyPrice(*item)});
         }
-        for (const auto &item : inventoryOwner->items()) {
+        for (const auto &item : bag->items()) {
             auto resref = item ? itemResRef(*item) : std::string();
             if (resref.empty() || !StoreSession::isSellable(*item) || !StoreSession::buysFromParty(*store) ||
                 view.sellable.size() >= kMaxStoreItems) {
@@ -624,16 +646,20 @@ CommandReject CoopSession::hostStoreCommand(HostClient &client, const Command &c
         client.storeOpen = 0;
         return CommandReject::None;
     }
-    bool story = !freeMode();
+    const uint32_t controlled = hostControlledId(client);
+    const bool story = !usesGuestCharacters();
+    if (pairedMode() && command.actor != controlled) {
+        return CommandReject::NotControlled;
+    }
     auto store = _game.getObjectById<Store>(client.storeOpen);
-    auto actor = hostControlledId(client) ? _game.getObjectById<Creature>(hostControlledId(client)) : nullptr;
+    auto actor = _game.getObjectById<Creature>(controlled);
     auto record = _guests.find(client.name);
-    if (!store || !actor || actor->isDead() || (!story && record == _guests.end())) {
+    std::shared_ptr<Object> inventoryOwner = story ? _game.party().sharedInventoryReceiver(actor)
+                                                   : _game.getObjectById<Creature>(client.guestId);
+    if (!store || !actor || actor->isDead() || actor->isTemporarilyDead() || !inventoryOwner ||
+        (!story && record == _guests.end())) {
         return CommandReject::StoreClosed;
     }
-    // Story Mode debits/credits the shared party pool and inventory
-    // (Party::sharedInventoryReceiver); Free Mode uses the guest's own.
-    auto inventoryOwner = story ? _game.party().sharedInventoryReceiver(actor) : actor;
     auto item = _game.getObjectById<Item>(static_cast<uint32_t>(command.param));
     if (command.type == CommandType::StoreBuy) {
         const auto &stock = store->items();
@@ -682,7 +708,7 @@ CommandReject CoopSession::hostStoreCommand(HostClient &client, const Command &c
         if (story) {
             _game.party().giveGold(price);
         } else {
-            record->second.credits = std::min(kMaxGuestCredits, record->second.credits + price);
+            record->second.credits = std::min(kCoopGuestCreditsCap, record->second.credits + price);
         }
         info("Co-op: " + client.name + " sold " + tag + " for " + std::to_string(price));
     }
@@ -698,7 +724,7 @@ CommandReject CoopSession::hostStoreCommand(HostClient &client, const Command &c
 
 std::vector<GuestRosterEntry> CoopSession::guestList() const {
     std::vector<GuestRosterEntry> result;
-    if (!freeMode()) {
+    if (!usesGuestCharacters()) {
         return result;
     }
     if (isClient()) {
@@ -1115,7 +1141,7 @@ bool CoopSession::setGuestCredits(uint32_t clientId, int credits) {
     for (auto &[connection, client] : _clients) {
         auto record = _guests.find(client.name);
         if (client.clientId == clientId && record != _guests.end()) {
-            record->second.credits = std::clamp(credits, 0, kMaxGuestCredits);
+            record->second.credits = std::clamp(credits, 0, kCoopGuestCreditsCap);
             return true;
         }
     }
@@ -1129,7 +1155,8 @@ std::filesystem::path CoopSession::guestPath() const {
     for (char c : _config.playerName) {
         name += std::isalnum(static_cast<unsigned char>(c)) ? c : '_';
     }
-    return std::filesystem::current_path() / ("coop_guest_" + (name.empty() ? std::string("player") : name) + ".bin");
+    const std::string prefix = pairedMode() ? "coop_paired_guest_" : "coop_guest_";
+    return std::filesystem::current_path() / (prefix + (name.empty() ? std::string("player") : name) + ".bin");
 }
 
 void CoopSession::clientSaveGuest() const {

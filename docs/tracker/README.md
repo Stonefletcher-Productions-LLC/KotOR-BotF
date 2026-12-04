@@ -22,19 +22,18 @@ Do not put credentials in a command argument, README, SVG or browser. Review and
 commit `snapshot.json` and `docs/assets/coop-status.svg` together. Curated evidence
 and its timestamp change only after a human or agent reviews the actual receipts.
 The generator always writes `coop-status.svg` into `--output` (default `dist/`);
-only explicit `--write-status` replaces the repository asset. The read-only artifact job bundles a self-contained offline dashboard and image.
+only explicit `--write-status` replaces the repository asset and generated `ROADMAPS.md`. The read-only artifact job bundles a self-contained offline dashboard and image.
 The separate `update-readme-image` job has job-scoped `contents: write` and
 `issues: read`: on issue events, the daily schedule, or manual dispatch on main, it refreshes issue
 records, regenerates the image, runs tracker checks, and commits only
-`snapshot.json` and `docs/assets/coop-status.svg` to main. Curated gates, receipts
+`snapshot.json`, `ROADMAPS.md` and `docs/assets/coop-status.svg` to main. Curated mode milestones, shared gates, receipts
 and evidence timestamps are preserved; issue closure never grants acceptance.
 
-The optional dashboard below supports searching and filtering the same data.
+[ROADMAPS.md](ROADMAPS.md) opens directly on GitHub and lists both mode roadmaps, shared gates, playtest evidence and the issue index. The optional HTML dashboard adds issue search and filters.
 
-The tracker is a self-contained, dependency-free HTML dashboard. It shows baseline
-acceptance gates including three-player control of real companions, the draft
-two-player/four-character implementation, scoped evidence and
-filterable GitHub issues. Issue closure and task checkboxes are not campaign
+The tracker is a self-contained, dependency-free HTML dashboard. It leads with
+the two-player, four-character draft and its playtest status. It also shows baseline
+acceptance gates, scoped evidence and filterable GitHub issues. Issue closure and task checkboxes are not campaign
 acceptance. There is no estimated completion percentage or delivery date.
 
 ## Open it

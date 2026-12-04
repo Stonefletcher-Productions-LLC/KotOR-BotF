@@ -140,9 +140,13 @@ bool StoreSession::mayTransact(const Creature *requester) const {
 // The trade is upstream's StoreGUI::buy: the party pays the price and the
 // store sells the buyer one unit.
 StoreSession::Result StoreSession::buy(const std::shared_ptr<Item> &storeItem, const Creature *requester) {
-    if (auto *coop = _game.coop(); coop && coop->isClient() && storeItem && coop->clientStoreBuy(storeItem->id())) {
-        // Co-op Free Mode: the host sells to the guest and sends the result.
-        return Result::Ok;
+    if (auto *coop = _game.coop(); coop && coop->isClient()) {
+        if (storeItem && coop->clientStoreBuy(storeItem->id())) {
+            return Result::Ok;
+        }
+        if (coop->pairedMode()) {
+            return Result::NotAllowed;
+        }
     }
     auto store = _store.resolve();
     if (!store) {
@@ -178,8 +182,13 @@ StoreSession::Result StoreSession::buy(const std::shared_ptr<Item> &storeItem, c
 // equipped item is not sellable here). One of a stack is sold, or else the
 // whole item.
 StoreSession::Result StoreSession::sell(const std::shared_ptr<Item> &partyItem, const Creature *requester) {
-    if (auto *coop = _game.coop(); coop && coop->isClient() && partyItem && coop->clientStoreSell(partyItem->id())) {
-        return Result::Ok;
+    if (auto *coop = _game.coop(); coop && coop->isClient()) {
+        if (partyItem && coop->clientStoreSell(partyItem->id())) {
+            return Result::Ok;
+        }
+        if (coop->pairedMode()) {
+            return Result::NotAllowed;
+        }
     }
     auto store = _store.resolve();
     if (!store) {

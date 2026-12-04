@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { renderRoadmaps } from './roadmaps.mjs';
 import { renderStatusMap } from './status-map.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -157,9 +158,12 @@ async function build() {
   await fs.mkdir(output, { recursive: true });
   await fs.writeFile(path.join(output, 'index.html'), html, 'utf8');
   await fs.writeFile(path.join(output, 'preview.html'), inlinePreview(html), 'utf8');
+  const roadmaps = renderRoadmaps(snapshot);
+  await fs.writeFile(path.join(output, 'ROADMAPS.md'), roadmaps, 'utf8');
   const statusSvg = renderStatusMap(snapshot);
   await fs.writeFile(path.join(output, 'coop-status.svg'), statusSvg, 'utf8');
   if (args.includes('--write-status')) {
+    await fs.writeFile(path.join(here, 'ROADMAPS.md'), roadmaps, 'utf8');
     const assetDirectory = path.resolve(here, '../assets');
     await fs.mkdir(assetDirectory, { recursive: true });
     await fs.writeFile(path.join(assetDirectory, 'coop-status.svg'), statusSvg, 'utf8');

@@ -142,8 +142,9 @@ void CoopSession::hostApplySteering() {
             probe.type = CommandType::Cancel;
             probe.actor = controlled;
             CoopCommandTargets targets;
-            bool own = controlled == client.standIn || controlled == client.guestId;
-            auto reason = validateCoopCommand(_game, probe, controlled, targets, own || ordinaryHub(), freeMode());
+            bool own = controlled != 0 && (controlled == client.standIn || controlled == client.guestId);
+            auto reason = validateCoopCommand(_game, probe, controlled, targets, own || ordinaryHub(),
+                                              freeMode() || (pairedMode() && controlled == client.guestId));
             coopcontrol::FrontAction front;
             if (targets.actor) {
                 front.present = !targets.actor->actions().empty();
@@ -241,6 +242,12 @@ void CoopSession::clientSendSteer(bool moving, float facing, bool run, bool reli
     _steerRun = run;
     _steerTimer = 0.0f;
     ++_steerCommands;
+}
+
+void CoopSession::requestCompanionSwitch() {
+    if (isClient() && pairedMode() && controlledHostId()) {
+        submitRequest(CommandType::PickSlot, 0, 0);
+    }
 }
 
 void CoopSession::clientResolveControlled() {

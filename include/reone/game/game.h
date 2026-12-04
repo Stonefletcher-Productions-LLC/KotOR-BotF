@@ -1470,6 +1470,7 @@ public:
     Screen currentScreen() const {
         return _screen;
     }
+    bool isPairedPersonalMenu() const;
 
     ServicesView &services() const { return _services; }
 
@@ -3743,6 +3744,7 @@ private:
     void tick(float dt);
     // Whether the module simulation advances while this screen is shown.
     bool worldRunsOnScreen() const;
+    bool acceptsPairedPauseInput() const;
     void checkTickWait();
     void beginTickWait(std::string label, uint64_t untilTick, std::function<bool()> done);
     void updateCameraType();
@@ -3778,6 +3780,7 @@ private:
     void updateConversationFocus();
     float _dofFrameTime {0.0f};
     void renderGUI();
+    void renderCoopBanner(const std::string &text, float heightFraction);
     /** Apply the brightness's gamma to the finished frame; nothing at an exponent of 1. */
     void renderGamma();
     /** Handle an event with the mouse buttons as the player has them; true when it was taken. */

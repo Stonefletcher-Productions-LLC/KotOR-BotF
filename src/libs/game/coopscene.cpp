@@ -109,7 +109,7 @@ void CoopSession::hostUpdateScenes() {
 }
 
 void CoopSession::onScriptedJump(const Object &actor, const glm::vec3 &from, const glm::vec3 &to) {
-    if (!isHost() || !freeMode() || _inModuleSnapshot) {
+    if (!isHost() || !usesGuestCharacters() || _inModuleSnapshot) {
         return;
     }
     auto leader = _game.party().getLeader();
@@ -197,7 +197,7 @@ glm::vec3 CoopSession::hostSceneSpot(Area &area, Creature &creature, const Creat
 
 void CoopSession::hostPullAlongSealedGuests(const Creature &leader) {
     auto module = _game.module();
-    if (!module || !module->area() || !freeMode()) {
+    if (!module || !module->area() || !usesGuestCharacters()) {
         return;
     }
     auto &area = *module->area();

@@ -227,6 +227,9 @@ CoopSession::CoopSession(Game &game, CoopConfig config, std::unique_ptr<ITranspo
         // A restarted game proves who it is with the token it was given.
         _rejoinToken = loadRejoinToken(_config.rejoinStore, _config.sessionKey, _config.playerName, unixNow());
     } else if (isHost()) {
+        if (pairedMode()) {
+            _config.maxClients = 1;
+        }
         // Party wipe (CO-OP_DESIGN.md): the host chooses; clients are told and
         // follow whatever the host loads.
         _game.setPartyDefeatHandler([this]() { hostPartyDefeated(); });
@@ -238,6 +241,9 @@ CoopSession::CoopSession(Game &game, CoopConfig config, std::unique_ptr<ITranspo
 }
 
 CoopSession::~CoopSession() {
+    if (pairedMode()) {
+        closeReadyPrompt();
+    }
     if (_transport) {
         Bye bye {"session ended"};
         auto bytes = encode(bye);
@@ -254,6 +260,9 @@ CoopSession::~CoopSession() {
         _projectiles.clear();
     }
     if (isClient()) {
+        if (pairedMode()) {
+            clientClosePartnerChoice();
+        }
         // Back to single-player: the game's own scripts run again.
         _game.scriptRunner().setSuppressed(false);
     } else if (isHost()) {
@@ -352,7 +361,25 @@ void CoopSession::pollNetwork() {
     if (isClient() && _clientState == ClientState::Reconnecting) {
         clientUpdateReconnect();
     }
+    auto showLostConnection = [this]() {
+        if (!_everJoined || _lostShown || !showsPrompts() ||
+            (_clientState != ClientState::Disconnected && _clientState != ClientState::Rejected) ||
+            (_game.currentScreen() != Game::Screen::InGame && (!pairedMode() || _game.movie()))) {
+            return;
+        }
+        if (!_game._confirmPopup) {
+            _game._confirmPopup = _game.tryLoadGUI<ConfirmPopup>();
+        }
+        if (_game._confirmPopup && (!_game._confirmPopup->isVisible() || (pairedMode() && _defeatShown))) {
+            _lostShown = true;
+            Game &game = _game;
+            _game._confirmPopup->showChoices(failureMessage(), {{"OK", [&game]() { game.endCoopSession(); }}});
+        }
+    };
     if (!_transport) {
+        if (isClient()) {
+            showLostConnection();
+        }
         return;
     }
     std::vector<TransportEvent> events;
@@ -407,19 +434,8 @@ void CoopSession::pollNetwork() {
     if (isHost()) {
         hostResendSnapshots();
         hostPromptJoin();
-    } else if (_everJoined && !_lostShown && showsPrompts() &&
-               (_clientState == ClientState::Disconnected || _clientState == ClientState::Rejected) &&
-               _game.currentScreen() == Game::Screen::InGame) {
-        // The game is gone for good (the host quit, or the reconnect window
-        // passed): say so, then back to the main menu.
-        if (!_game._confirmPopup) {
-            _game._confirmPopup = _game.tryLoadGUI<ConfirmPopup>();
-        }
-        if (_game._confirmPopup && !_game._confirmPopup->isVisible()) {
-            _lostShown = true;
-            Game &game = _game;
-            _game._confirmPopup->showChoices(failureMessage(), {{"OK", [&game]() { game.endCoopSession(); }}});
-        }
+    } else {
+        showLostConnection();
     }
 }
 
@@ -456,6 +472,11 @@ bool finalServiceFailure(const std::string &reason) {
 } // namespace
 
 void CoopSession::clientHandleDisconnect(const std::string &reason) {
+    if (pairedMode()) {
+        closeReadyPrompt();
+        _clientReady = {};
+        clientReceivePartnerChoice({});
+    }
     _hostConnection = 0;
     _disconnectReason = reason;
     if (_clientState == ClientState::Rejected) {
@@ -577,7 +598,12 @@ void CoopSession::hostDropClient(ConnectionId connection, const std::string &rea
         hostRetireGuest(client.name, false);
     }
     if (_ready.active()) {
-        _ready.removePlayer(client.clientId);
+        if (pairedMode() && client.welcomed) {
+            _ready.cancel();
+            closeReadyPrompt();
+        } else {
+            _ready.removePlayer(client.clientId);
+        }
     }
     if (_miniGame.running() && _miniGame.client() == client.clientId) {
         // The player who was steering is gone: the controls go back to the host.
@@ -734,9 +760,18 @@ void CoopSession::hostHandleMessage(HostClient &client, const std::vector<uint8_
         hostHandleAck(client, ack);
         break;
     }
+    case MessageType::PartnerPick: {
+        PartnerPick pick;
+        if (!client.welcomed || !pairedMode() || !decode(data, pick)) {
+            hostViolation(client, "a partner choice out of turn or malformed");
+            return;
+        }
+        hostHandlePartnerPick(client, pick);
+        break;
+    }
     case MessageType::GuestCharacter: {
         GuestCharacter guest;
-        if (!client.welcomed || !freeMode() || !decode(data, guest)) {
+        if (!client.welcomed || !usesGuestCharacters() || !decode(data, guest)) {
             hostViolation(client, "a guest character out of turn or malformed");
             return;
         }
@@ -862,7 +897,7 @@ void CoopSession::hostHandleHello(HostClient &client, const Hello &hello) {
         return entry.second.welcomed;
     }));
     if (welcomed >= _config.maxClients) {
-        hostReject(client, RejectReason::SessionFull, std::string(freeMode() ? "Free Mode" : "Story Mode") + " takes " +
+        hostReject(client, RejectReason::SessionFull, std::string(pairedMode() ? "Co-op" : freeMode() ? "Free Mode" : "Three-Player") + " takes " +
                    std::to_string(_config.dedicated ? _config.maxClients : _config.maxClients + 1) + " players");
         return;
     }
@@ -1219,13 +1254,33 @@ void CoopSession::hostUpdateSlots() {
             continue;
         }
         if (freeMode()) {
-            // Free Mode: guests play their own characters and never take the
-            // host's companions (design, "Party and scripts").
             if (!client.slotAnswered) {
                 client.slotAnswered = true;
                 client.slot.status = SlotStatus::Waiting;
                 hostSendSlot(client, false);
             }
+            continue;
+        }
+        if (pairedMode()) {
+            client.slotAnswered = true;
+            const uint32_t previous = client.slot.creatureId;
+            client.slot = SlotAssign();
+            if (client.approved) {
+                for (const auto &member : party.members()) {
+                    if (party.isPairedGuestMember(member)) {
+                        client.slot = {SlotStatus::Assigned, member.npc, member.creature->id(), member.creature->tag()};
+                        break;
+                    }
+                }
+            }
+            if (client.playingCompanion &&
+                (previous != client.slot.creatureId ||
+                 (client.guestId && hostControlledId(client) != client.slot.creatureId))) {
+                client.playingCompanion = false;
+                client.steer.moving = false;
+                hostSendContainer(client, false);
+            }
+            hostSendSlot(client, false);
             continue;
         }
         auto previous = client.slot;
@@ -1626,6 +1681,15 @@ std::string CoopSession::failureMessage() const {
     return reason.empty() ? "Could not connect to the host." : "Could not connect to the host (" + reason + ").";
 }
 
+void CoopSession::removePairedGuests() {
+    if (!pairedMode() || !isHost()) {
+        return;
+    }
+    for (auto &[connection, client] : _clients) {
+        hostDespawnGuest(client);
+    }
+}
+
 void CoopSession::beforeTick() {
     if (!isHost()) {
         return;
@@ -1672,7 +1736,8 @@ void CoopSession::beforeTick() {
                         command.actor = controlled;
                         hostSendSlot(client, true);
                     }
-                    reason = validateCoopCommand(_game, command, controlled, targets, own || ordinaryHub(), freeMode());
+                    reason = validateCoopCommand(_game, command, controlled, targets, own || ordinaryHub(),
+                                                 freeMode() || (pairedMode() && controlled == client.guestId));
                     if (reason == CommandReject::HostLeadsConversation && _config.dedicated && freeMode() && controlled == client.guestId &&
                         client.clientId == _storyDrivers.driver() && targets.target && !targets.target->conversation().empty()) {
                         // Dedicated host: nobody leads on the host's side, so the
@@ -2250,9 +2315,12 @@ void CoopSession::afterTick() {
     }
     hostDetectModuleChange();
     hostUpdateSlots();
-    if (freeMode()) {
+    if (usesGuestCharacters()) {
         hostUpdateGuests();
         hostUpdateScenes();
+        if (pairedMode()) {
+            hostUpdatePartnerChoice();
+        }
         hostSendRoster();
         hostUpdateTerminals();
         if (_config.dedicated) {
@@ -2606,7 +2674,7 @@ void CoopSession::clientHandleMessage(const std::vector<uint8_t> &data) {
                 _slot.creatureId = 0;
             }
             send(_hostConnection, encode(request));
-            if (freeMode()) {
+            if (usesGuestCharacters()) {
                 clientAfterWelcomeFree();
             }
             if (back) {
@@ -2633,7 +2701,7 @@ void CoopSession::clientHandleMessage(const std::vector<uint8_t> &data) {
             if (slot.status == SlotStatus::Released && _lastSlotStatus == SlotStatus::Assigned) {
                 // Keep watching the campaign until another real companion is available.
                 showNotice(NoticeKind::Info, "Spectating: your companion is no longer available");
-            } else if (!freeMode() && slot.status == SlotStatus::Waiting && _lastSlotStatus != SlotStatus::Waiting) {
+            } else if (!usesGuestCharacters() && slot.status == SlotStatus::Waiting && _lastSlotStatus != SlotStatus::Waiting) {
                 showNotice(NoticeKind::Info, "Spectating: waiting for an available companion and host approval");
             } else if (slot.status == SlotStatus::Guest && _lastSlotStatus != SlotStatus::Guest) {
                 showNotice(NoticeKind::Info, "You play " + _guest.name);
@@ -2645,6 +2713,15 @@ void CoopSession::clientHandleMessage(const std::vector<uint8_t> &data) {
             bool sameCreature = slot.creatureId == _lastSlotCreature;
             _lastSlotStatus = slot.status;
             _lastSlotCreature = slot.creatureId;
+            if (pairedMode() && !sameCreature) {
+                if (auto previous = localObjectForHost(_ownId); previous && _predictShown) {
+                    CoopReplication::restoreTransform(*previous);
+                }
+                _predictShown = false;
+                _steering = false;
+                _steerHeld = 0.0f;
+                _predictOffset = glm::vec2(0.0f);
+            }
             if (_clientViewing && (slot.status != SlotStatus::Assigned || !sameCreature)) {
                 clientCloseContainerScreen(true);
             }
@@ -2656,8 +2733,11 @@ void CoopSession::clientHandleMessage(const std::vector<uint8_t> &data) {
         net::ModuleInfo module;
         ok = decode(data, module);
         if (ok) {
+            if (pairedMode()) {
+                clientReceivePartnerChoice({});
+            }
             _module = module;
-            if (freeMode() && !_guestSent) {
+            if (usesGuestCharacters() && !_guestSent) {
                 // Free Mode: character generation first; the host's module
                 // loads once this player's character exists.
                 _moduleHeld = true;
@@ -2793,6 +2873,14 @@ void CoopSession::clientHandleMessage(const std::vector<uint8_t> &data) {
         if (ok) {
             _hostReputation = std::move(table);
             clientApplyReputation();
+        }
+        break;
+    }
+    case MessageType::PartnerChoice: {
+        PartnerChoice choice;
+        ok = pairedMode() && decode(data, choice);
+        if (ok) {
+            clientReceivePartnerChoice(std::move(choice));
         }
         break;
     }
@@ -3122,6 +3210,9 @@ void CoopSession::clientTick(float dt) {
     clientUpdateProjectiles(dt);
     clientUpdateVisuals(dt);
     clientPromptReady();
+    if (pairedMode()) {
+        clientPromptPartnerChoice();
+    }
 }
 
 void CoopSession::clientApplyRecon(const std::shared_ptr<const Recon> &recon) {
@@ -3782,8 +3873,10 @@ void CoopSession::showNotice(NoticeKind kind, const std::string &text) {
         }
     }
     if (kind == NoticeKind::Pause) {
-        // Held while the pause lasts; cleared on resume.
-        bark(text, text.empty() ? 0.0f : 1.0e6f);
+        if (!pairedMode()) {
+            // Held while the pause lasts; cleared on resume.
+            bark(text, text.empty() ? 0.0f : 1.0e6f);
+        }
     } else if (!text.empty()) {
         bark(text, 4.0f);
     }

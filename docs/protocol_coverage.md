@@ -19,6 +19,11 @@ Line coverage of `src/libs/net/protocol.cpp` by the fuzz corpus: **64.8 % with t
 first 15-minute run, 98.4 % now** (functions 100 %). The few lines left are error paths inside
 `exactDiffEntity`/`exactDiffWorld` that only differing states reach.
 
+Protocol 22 adds paired-mode companion offers and replies. The round-trip tests
+cover offer and cancellation, malformed choices, and rejection of truncated and
+trailing data. Both messages are registered in the wire fuzz harness and seed
+generator.
+
 ## Fuzzing
 
 `tools/cloud/fuzz.sh net`, ASan + UBSan (clang 18, libFuzzer):

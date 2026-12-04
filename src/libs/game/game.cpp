@@ -1626,6 +1626,13 @@ bool Game::handlePad(const input::Event &event) {
             return true;
         }
     }
+    if (event.type == input::EventType::GamepadButtonDown && acceptsPairedPauseInput() &&
+        event.padButton.button == _padBindings.buttonFor(KeyAction::Pause) &&
+        event.padButton.button != input::GamepadButton::A &&
+        event.padButton.button != input::GamepadButton::B) {
+        togglePauseAsKey();
+        return true;
+    }
     for (const auto &output : _padInput.handle(event, padMode())) {
         applyPadOutput(output);
     }
@@ -1736,6 +1743,14 @@ bool Game::handleInput(const input::Event &rawEvent) {
         _credits->handle(rawEvent);
         return true;
     }
+    if (rawEvent.type == input::EventType::KeyDown && acceptsPairedPauseInput() &&
+        (rawEvent.key.code == _keymap.keyFor(KeyAction::PauseKey) ||
+         (rawEvent.key.code == _keymap.keyFor(KeyAction::Pause) && _coop->hasReadyPrompt()))) {
+        if (!rawEvent.key.repeat) {
+            togglePauseAsKey();
+        }
+        return true;
+    }
     // The message box on top takes the input first.
     if (ConfirmPopup *popup = topShownPopup()) {
         // The drawn pointer keeps following the mouse while the popup takes
@@ -1840,6 +1855,14 @@ bool Game::handleTranslated(const input::Event &event) {
     if (!_movie) {
         auto gui = getScreenGUI();
         if (gui && gui->handle(event)) {
+            return true;
+        }
+        // Let menus handle text entry and key capture before taking the pause binding.
+        if (event.type == input::EventType::KeyDown && isPairedPersonalMenu() &&
+            event.key.code == _keymap.keyFor(KeyAction::Pause)) {
+            if (!event.key.repeat) {
+                togglePauseAsKey();
+            }
             return true;
         }
         // Escape on a screen that did not take it: close it (keymap "GUI").
@@ -2073,6 +2096,9 @@ void Game::updateFrame(float frameTime) {
     if (gui) {
         gui->update(frameDt);
     }
+    if (isPairedPersonalMenu() && _hud) {
+        _hud->barkBubble().update(frameDt);
+    }
     if (_screen == Screen::MainMenu && _mainMenu && _mainMenu->themeSwitchRequested()) {
         switchMainMenuTheme();
     }
@@ -2119,7 +2145,35 @@ void Game::updateFrame(float frameTime) {
     }
 }
 
+bool Game::isPairedPersonalMenu() const {
+    if (!_coop || !_coop->pairedMode() || !_module) {
+        return false;
+    }
+    switch (_screen) {
+    case Screen::InGameMenu:
+    case Screen::Container:
+    case Screen::Store:
+    case Screen::Upgrade:
+    case Screen::UpgradeSelection:
+    case Screen::LabStation:
+    case Screen::SaveLoad:
+        return true;
+    case Screen::CharacterGeneration:
+        return static_cast<bool>(levelUpInProgress());
+    default:
+        return false;
+    }
+}
+
+bool Game::acceptsPairedPauseInput() const {
+    return _coop && _coop->pairedMode() && !_movie &&
+           (_screen == Screen::InGame || isPairedPersonalMenu());
+}
+
 bool Game::worldRunsOnScreen() const {
+    if (isPairedPersonalMenu()) {
+        return true;
+    }
     switch (_screen) {
     case Screen::InGame:
     case Screen::Conversation:
@@ -4844,21 +4898,26 @@ void Game::updateTemporaryDeath() {
     auto &area = *_module->area();
 
     std::shared_ptr<Creature> reference;
+    const auto guest = _coop && _coop->isHost() && _coop->pairedMode() ? _coop->pairedGuestMain() : nullptr;
     bool anyDown = false;
     bool allDown = true;
-    for (const Party::Member &member : _party.members()) {
+    auto countMember = [&](const std::shared_ptr<Creature> &creature) {
         // The last member's creature anchors the hostile scan; a member without
         // one keeps the party from counting as fallen.
-        reference = member.creature;
+        reference = creature;
         if (!reference) {
             allDown = false;
-            continue;
-        }
-        if (reference->isTemporarilyDead()) {
+        } else if (reference->isTemporarilyDead()) {
             anyDown = true;
         } else {
             allDown = false;
         }
+    };
+    for (const Party::Member &member : _party.members()) {
+        countMember(member.creature);
+    }
+    if (guest) {
+        countMember(guest);
     }
     if (allDown && !_party.members().empty()) {
         if (_partyDefeatHandler) {
@@ -4884,7 +4943,7 @@ void Game::updateTemporaryDeath() {
             for (const auto &object : area.getObjectsByType(ObjectType::Creature)) {
                 const auto creature = dyn_cast<Creature>(object);
                 // Dead nonparty candidates are not excluded by the scan.
-                if (!creature || _party.isMember(*creature)) {
+                if (!creature || creature == guest || _party.isMember(*creature)) {
                     continue;
                 }
                 if (!isEnemyReputation(creature->getReputationToward(*reference))) {
@@ -4894,7 +4953,7 @@ void Game::updateTemporaryDeath() {
                     _party.members().begin(), _party.members().end(), [&](const Party::Member &member) {
                         return member.creature && creature->perception().seen.count(member.creature->id()) != 0;
                     });
-                if (seesMember) {
+                if (seesMember || (guest && creature->perception().seen.count(guest->id()) != 0)) {
                     _recoveryHeldBy = creature->id();
                     return true;
                 }
@@ -4906,27 +4965,37 @@ void Game::updateTemporaryDeath() {
         return;
     }
 
+    auto recoverMember = [&](Creature &creature) {
+        if (!creature.isTemporarilyDead()) {
+            return;
+        }
+        const glm::vec3 lying {creature.position()};
+        creature.setPosition(area.computeSafeLocation(lying, kRecoveryPlacementRadius, creature, false).value_or(lying));
+        area.determineObjectRoom(creature);
+        creature.applyEffect(newEffect<ResurrectionEffect>(0), DurationType::Instant);
+        // A first attempt may be refused until the creature becomes raiseable.
+        creature.setRaiseable(true);
+    };
+    if (guest) {
+        recoverMember(*guest);
+    }
+    const auto leader = _party.getLeader();
+    if (!leader) {
+        return;
+    }
     // The leader's position is taken before anyone moves. Every member, fallen
     // or not, that ends up too far from it regroups at its follow point.
-    const glm::vec3 leaderPosition {_party.getLeader()->position()};
+    const glm::vec3 leaderPosition {leader->position()};
     const auto &members = _party.members();
     for (size_t slot = 0; slot < members.size(); ++slot) {
         const auto &creature = members[slot].creature;
         if (!creature) {
             continue;
         }
-        if (creature->isTemporarilyDead()) {
-            const glm::vec3 lying {creature->position()};
-            creature->setPosition(area.computeSafeLocation(lying, kRecoveryPlacementRadius, *creature, false).value_or(lying));
-            area.determineObjectRoom(*creature);
-            creature->applyEffect(newEffect<ResurrectionEffect>(0), DurationType::Instant);
-            // The creature becomes raiseable only once the resurrection is
-            // applied, so a first attempt may be refused; the next recovery
-            // tries again.
-            creature->setRaiseable(true);
-        }
+        recoverMember(*creature);
         // Only the follow slots have follow points.
-        if (slot >= static_cast<size_t>(kPartyFollowSlots) || _party.isSoloMode()) {
+        if (slot >= static_cast<size_t>(kPartyFollowSlots) || _party.isSoloMode() ||
+            (guest && !_party.canPlayerLead(*creature))) {
             continue;
         }
         const glm::vec3 offset {creature->position() - leaderPosition};
@@ -6544,6 +6613,13 @@ void Game::renderGUI() {
         // under it last asked for (a hidden trigger cursor draws nothing).
         setCursorType(CursorType::Default);
     }
+    if (isPairedPersonalMenu() && _hud) {
+        _hud->barkBubble().render();
+    }
+    if (isPaused() && acceptsPairedPauseInput()) {
+        const auto &name = _coop->pauseOwner();
+        renderCoopBanner(name.empty() ? "Paused by the host" : "Paused by " + name, 0.06f);
+    }
     if (tutorialOver) {
         renderPopup(_confirmPopup, _messageBoxUnderStation);
         renderPopup(_tutorialPopup, _tutorialUnderStation);
@@ -6952,7 +7028,10 @@ void Game::renderDeveloperWatchedValues() {
 void Game::renderMiniGameResult() {
     // A co-op client's minigame just ended: its result over the last picture (even
     // a race's closing fade to black) until the host's next module loads.
-    const std::string &text = _coop->clientMiniGameBanner();
+    renderCoopBanner(_coop->clientMiniGameBanner(), 0.42f);
+}
+
+void Game::renderCoopBanner(const std::string &text, float heightFraction) {
     if (text.empty()) {
         return;
     }
@@ -6962,7 +7041,7 @@ void Game::renderMiniGameResult() {
     if (!_resultFont) {
         return;
     }
-    glm::vec3 position(_options.graphics.width * 0.5f, _options.graphics.height * 0.42f, 0.0f);
+    glm::vec3 position(_options.graphics.width * 0.5f, _options.graphics.height * heightFraction, 0.0f);
     _services.graphics.context.withBlendMode(graphics::BlendMode::Normal, [&]() {
         _resultFont->render(text, position + glm::vec3(2.0f, 2.0f, 0.0f), glm::vec3(0.0f), graphics::TextGravity::CenterCenter);
         _resultFont->render(text, position, glm::vec3(1.0f, 0.86f, 0.45f), graphics::TextGravity::CenterCenter);
@@ -12045,6 +12124,9 @@ void Game::setBaseItemCostMultiplier(int baseItem, float multiplier) {
 // open message box or tutorial window stays up. Its close returns to the
 // screen the same way (closeStation).
 void Game::changeScreen(Screen screen) {
+    if (_coop && _coop->pairedMode() && _screen == Screen::InGame && screen != Screen::InGame) {
+        stopMovement();
+    }
     // In TSL a screen opening over play ends a mouse look the right button
     // toggled on; the Mouse Look option holds.
     if (isTSL() && screen != _screen && screen != Screen::InGame) {

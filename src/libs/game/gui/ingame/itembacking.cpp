@@ -279,7 +279,9 @@ public:
 
     void beginEquipment() override {
         const auto module = _game.module();
-        _browseRoster = _game.isTSL() && module && boost::iequals(module->name(), kRosterBrowsingModule);
+        const auto *coop = _game.coop();
+        _browseRoster = _game.isTSL() && module && (!coop || !coop->pairedMode()) &&
+                        boost::iequals(module->name(), kRosterBrowsingModule);
         _browseIndex = kPlayerBrowseIndex;
         _browseSubject = _browseRoster ? _game.party().player() : nullptr;
     }
@@ -334,6 +336,10 @@ public:
         }
         auto creature = _game.party().getMember(member);
         if (!creature || creature->isDead() || creature->isTemporarilyDead()) {
+            return;
+        }
+        if (auto *coop = _game.coop(); coop && coop->pairedMode()) {
+            _game.party().playerSetLeaderByIndex(member);
             return;
         }
         _game.party().setPartyLeaderByIndex(member);
@@ -407,6 +413,10 @@ public:
         auto item = entry != _items.end() ? entry->second.reference.resolve() : nullptr;
         auto leader = _subject.resolve();
         if (!item || !live(item) || !leader || leader != _game.party().getLeader()) {
+            return std::nullopt;
+        }
+        if (auto *coop = _game.coop(); coop && coop->pairedMode() && coop->isClient()) {
+            coop->clientUseItem(item, 0);
             return std::nullopt;
         }
         // In direct combat, an item used too recently holds back the next.
@@ -645,6 +655,9 @@ public:
     std::optional<EquipmentRequestResult> equipmentResult() const override { return _result; }
 
     void switchWeapons() override {
+        if (auto *coop = _game.coop(); coop && coop->pairedMode() && coop->isClient()) {
+            return;
+        }
         if (auto subject = selectedSubject()) {
             subject->requestSwitchWeapons(true);
         }
@@ -685,7 +698,14 @@ private:
         _browseSubject = creature;
     }
     std::shared_ptr<Creature> selectedSubject() const {
-        return _browseRoster ? _browseSubject.resolve() : _game.party().getLeader();
+        auto subject = _browseRoster ? _browseSubject.resolve() : _game.party().getLeader();
+        if (auto *coop = _game.coop(); subject && coop && coop->pairedMode()) {
+            if (coop->isPairedGuestCompanion(subject->id()) ||
+                (coop->isClient() && coop->localObjectForHost(coop->controlledHostId()) != subject)) {
+                return nullptr;
+            }
+        }
+        return subject;
     }
     void bindSubject() {
         ++_revision;

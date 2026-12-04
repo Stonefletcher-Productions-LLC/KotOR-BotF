@@ -255,7 +255,13 @@ bool Game::assembleUpgrades() {
     if (!_upgrade) {
         return false;
     }
-    return _upgrade->bench().assemble();
+    auto &bench = _upgrade->bench();
+    auto item = bench.item();
+    std::string wearer;
+    if (item && _coop && _coop->pairedMode() && _coop->hostItemWornByGuest(item->id(), wearer)) {
+        return false;
+    }
+    return bench.assemble();
 }
 
 // --- Movie queue ------------------------------------------------------------

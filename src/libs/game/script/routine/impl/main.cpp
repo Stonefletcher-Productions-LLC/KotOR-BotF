@@ -4006,7 +4006,8 @@ static Variable GiveGoldToCreature(const std::vector<Variable> &args, const Rout
         return Variable::ofNull();
     }
     ctx.game.party().addCreatureCount(*creature, HeldCount::Credits, nGP);
-    if (ctx.game.party().isMember(*creature)) {
+    const auto *coop = ctx.game.coop();
+    if (ctx.game.party().isMember(*creature) && (!coop || !coop->isPairedGuestCompanion(creature->id()))) {
         ctx.game.submitStatusSummary(StatusSummaryCategory::Credits, nGP);
     }
     return Variable::ofNull();
@@ -5392,7 +5393,8 @@ static Variable TakeGoldFromCreature(const std::vector<Variable> &args, const Ro
             item->addItem(Item::kCreditsResRef, amount);
         }
     }
-    if (party.isMember(*creatureToTakeFrom)) {
+    const auto *coop = ctx.game.coop();
+    if (party.isMember(*creatureToTakeFrom) && (!coop || !coop->isPairedGuestCompanion(creatureToTakeFrom->id()))) {
         ctx.game.submitStatusSummary(StatusSummaryCategory::Credits, -amount);
     }
     return Variable::ofNull();

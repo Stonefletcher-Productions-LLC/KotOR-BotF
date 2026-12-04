@@ -4147,6 +4147,10 @@ bool Area::refuseTransitionWhilePartyIsDown(const Object &activator) {
     bool anyDown = isDown(activator) || std::any_of(members.begin(), members.end(), [&isDown](const auto &member) {
         return member.creature && isDown(*member.creature);
     });
+    if (auto *coop = _game.coop(); !anyDown && coop && coop->isHost() && coop->pairedMode()) {
+        auto guest = coop->pairedGuestMain();
+        anyDown = guest && isDown(*guest);
+    }
     if (!anyDown) {
         return false;
     }

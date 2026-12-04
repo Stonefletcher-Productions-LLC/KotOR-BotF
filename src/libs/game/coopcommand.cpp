@@ -2,6 +2,7 @@
 
 #include "reone/game/coopcommand.h"
 #include "reone/game/coopcontrol_policy.h"
+#include "reone/game/coopsession.h"
 
 #include <algorithm>
 #include <cmath>
@@ -117,6 +118,30 @@ auto findItemSpell(const List &list, const std::string &which) {
 bool resolveItemSpell(const Creature &actor, const std::string &which,
                       std::shared_ptr<Item> &item, std::shared_ptr<Spell> &spell);
 
+bool mayUseInventoryItem(Game &game, const Creature &actor, const std::shared_ptr<Item> &item, bool shared) {
+    if (!item || !item->isRuntimeLive()) {
+        return false;
+    }
+    auto holds = [&item](const Object &owner) {
+        const auto &items = owner.items();
+        return std::find(items.begin(), items.end(), item) != items.end();
+    };
+    if (holds(actor)) {
+        return true;
+    }
+    if (!shared) {
+        return false;
+    }
+    auto &party = game.party();
+    auto owner = party.sharedItemHolder(actor);
+    auto *coop = game.coop();
+    // Story stand-ins can also draw from the campaign's bag.
+    if (!owner && !party.isMember(actor) && (!coop || !coop->pairedMode())) {
+        owner = party.actualPlayer();
+    }
+    return owner && holds(*owner);
+}
+
 /**
  * An item by its host id: the actor's own, or one in the shared party
  * inventory (design item 4, Story Mode) for the party's creatures and the
@@ -128,20 +153,13 @@ bool resolveItemById(Game &game, const Creature &actor, uint32_t itemId, bool sh
     if (!item || !item->isRuntimeLive()) {
         return false;
     }
-    auto holds = [&item](const Object &owner) {
-        const auto &items = owner.items();
-        return std::find(items.begin(), items.end(), item) != items.end();
-    };
-    auto owner = game.party().actualPlayer();
-    // What the actor wears on an arm or the belt is used in place, as the
-    // action bar offers it (a shield stays on the arm); the bar's own test
-    // decides whether it can be used now.
+    // Worn items use the action bar's restrictions and stay equipped.
     const bool worn = wearsActivatableItem(actor, *item);
     if (worn) {
         if (!isLeaderUsableItem(actor, *item, LeaderUsableFlags::healing | LeaderUsableFlags::self)) {
             return false;
         }
-    } else if (!holds(actor) && !(shared && owner && holds(*owner))) {
+    } else if (!mayUseInventoryItem(game, actor, item, shared)) {
         return false;
     } else {
         // Droid utilities and shields and forearm bands work only while worn (the bar's rule).
@@ -292,7 +310,8 @@ net::CommandReject validateCoopCommand(
     }
     auto module = game.module();
     // A workbench's own talk on the host is one player's screen, not a scene: the others play on.
-    if (!module || !module->area() || game.movie() || (!acceptsInput(game.currentScreen()) && !coopPersonalConversation(game))) {
+    if (!module || !module->area() || game.movie() ||
+        (!acceptsInput(game.currentScreen()) && !game.isPairedPersonalMenu() && !coopPersonalConversation(game))) {
         return CommandReject::Busy;
     }
     auto &area = *module->area();
@@ -374,12 +393,7 @@ net::CommandReject validateCoopCommand(
         std::shared_ptr<Spell> spell;
         bool shared = !ownItemsOnly && (standIn || game.party().isMember(*actor));
         item = command.param > 0 ? game.getObjectById<Item>(static_cast<uint32_t>(command.param)) : nullptr;
-        auto holds = [&item](const Object &owner) {
-            const auto &items = owner.items();
-            return item && std::find(items.begin(), items.end(), item) != items.end();
-        };
-        auto owner = game.party().actualPlayer();
-        if (!item || !item->isMineKit() || !(holds(*actor) || (shared && owner && holds(*owner)))) {
+        if (!mayUseInventoryItem(game, *actor, item, shared) || !item->isMineKit()) {
             return CommandReject::ItemUnavailable;
         }
         glm::vec3 point(command.point.x, command.point.y, command.point.z);
@@ -443,6 +457,10 @@ net::CommandReject validateCoopCommand(
         };
         if (auto creature = std::dynamic_pointer_cast<Creature>(targets.target)) {
             if (creature->isDead()) {
+                if (auto *coop = game.coop(); coop && coop->pairedMode() &&
+                    (game.party().isMember(*creature) || coop->pairedGuestInventoryOwner(creature->id()))) {
+                    return CommandReject::TargetInvalid;
+                }
                 // Loot on the body (design items 14-15).
                 bool loot = std::any_of(creature->items().begin(), creature->items().end(), [](const auto &item) {
                     return item && item->isDropable();

@@ -59,6 +59,7 @@ class Trigger;
 
 /** Free Mode: guests level up to the game's cap, independently of the host. */
 constexpr int kCoopGuestLevelCap = 50;
+constexpr int32_t kCoopGuestCreditsCap = 10000000;
 
 enum class CoopRole {
     None,
@@ -465,6 +466,19 @@ public:
 
     // Free Mode (coopfree.cpp)
 
+    const std::string &pauseOwner() const { return isClient() ? _world.pausedBy : _pausedBy; }
+    bool hasReadyPrompt() const;
+    bool pairedMode() const { return _config.mode == "paired"; }
+    int pairedGuestNpc() const { return _pairedGuestNpc; }
+    bool isPairedGuestCompanion(uint32_t creatureId) const;
+    std::shared_ptr<Creature> pairedGuestMain() const;
+    std::shared_ptr<Creature> pairedGuestInventoryOwner(uint32_t creatureId) const;
+    std::optional<int> adjustPairedGuestCredits(uint32_t creatureId, int64_t amount = 0);
+    void removePairedGuests();
+    bool usesGuestCharacters() const { return freeMode() || pairedMode(); }
+    void requestCompanionSwitch();
+    std::shared_ptr<Creature> pairedFollowLeader(uint32_t creatureId) const;
+
     bool freeMode() const { return _config.mode == "free"; }
     /** Host: a container screen opened on the host (Free Mode keeps a copy of what it held for the guests). */
     void onContainerOpened(const Object &container);
@@ -514,7 +528,7 @@ public:
     /** Client: the character this player brings (made with character generation, or loaded). Saved locally and sent. */
     void clientSetGuest(const net::GuestCharacter &guest);
     /** Client: a guest character is needed and none is loaded yet. */
-    bool clientNeedsGuest() const { return isClient() && freeMode() && !_guestSent; }
+    bool clientNeedsGuest() const { return isClient() && usesGuestCharacters() && !_guestSent; }
     /** Client: the store screen's buttons for a guest's store. True when co-op handled them. */
     bool clientStoreBuy(uint32_t localItemId);
     bool clientStoreSell(uint32_t localItemId);
@@ -622,6 +636,7 @@ private:
         bool slotAnswered {false};
         std::string preferredTag;
         net::SlotAssign slot;
+        bool playingCompanion {false};
         uint32_t moduleGeneration {0};
         uint32_t loadedGeneration {0}; // the module visit this client acknowledged a state of: it has loaded it
         CoopRateLimiter limiter;
@@ -775,6 +790,15 @@ private:
 
     Game &_game;
     CoopConfig _config;
+    int _pairedGuestNpc {-1};
+    net::PartnerChoice _partnerChoice;
+    std::string _partnerChoiceModule;
+    uint32_t _partnerChoiceGeneration {0};
+    uint32_t _nextPartnerChoiceId {1};
+    uint32_t _partnerOfferClient {0};
+    uint32_t _partnerOfferGeneration {0};
+    uint64_t _partnerPopupSerial {0};
+    bool _partnerChoicePending {false};
     std::unique_ptr<net::ITransport> _transport;
     CoopJoinApprover _approver;
     CoopTransportFactory _reconnect;
@@ -826,7 +850,7 @@ private:
         bool returnTrip {false}; // the map's return: module is the button's caption, the script picks the destination
     };
     PendingExit _pendingExit;
-    bool _hostReadyPrompted {false};
+    uint64_t _readyPromptSerial {0};
     uint32_t _readyOutcomeSent {0};
     // Pause
     std::string _pausedBy;
@@ -1084,7 +1108,6 @@ private:
     std::string _replicaDialog;
     net::ReadyCheck _clientReady;
     bool _clientReadyAnswered {false};
-    uint32_t _clientReadyPrompted {0};
     uint32_t _clientViewing {0}; // host id of the container this client has open
     std::map<uint32_t, uint32_t> _clientItems; // local item id -> host item id
     net::SlotStatus _lastSlotStatus {net::SlotStatus::Waiting};
@@ -1122,6 +1145,11 @@ private:
     void hostReject(HostClient &client, net::RejectReason reason, const std::string &detail);
     void hostViolation(HostClient &client, const std::string &what);
     void hostUpdateSlots();
+    void hostUpdatePartnerChoice();
+    void hostHandlePartnerPick(HostClient &client, const net::PartnerPick &pick);
+    void clientReceivePartnerChoice(net::PartnerChoice choice);
+    void clientPromptPartnerChoice();
+    void clientClosePartnerChoice();
     /** A companion held for a player who dropped: only that player, proving it with their rejoin token, may take it. */
     bool isReservedForOther(const std::string &tag, const HostClient &client) const;
     void hostIssueRejoinToken(HostClient &client);
@@ -1146,6 +1174,7 @@ private:
     void hostUpdateReadyCheck();
     void hostSendReady(HostClient &client, bool force);
     void hostPromptReady();
+    void closeReadyPrompt();
     void hostCheckClientExits();
     void hostUpdatePause();
     void hostUpdateScaling();
@@ -1223,6 +1252,7 @@ private:
     std::string hostCheckGuest(const net::GuestCharacter &guest) const;
     void hostHandleGuest(HostClient &client, const net::GuestCharacter &guest);
     void hostUpdateGuests();
+    std::shared_ptr<Creature> hostGuestAnchor() const;
     std::shared_ptr<Creature> hostSpawnGuest(HostClient &client, const Creature &leader, int index);
     void hostSyncGuest(HostClient &client, bool send);
     void hostDespawnGuest(HostClient &client);

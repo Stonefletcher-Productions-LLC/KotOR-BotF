@@ -2,17 +2,30 @@
 
 ## Campaign party design
 
-Bonds of the Force targets a player-hosted campaign with at most two guests.
-Three people share the protagonist and two recruited story companions, one actor
-per person. The two-person target is four actors, with each person controlling a
-pair. Four-actor support follows acceptance of the modded baseline. The host
-retains authority over dialogue and scripted party changes.
+**Host Co-op** is the two-player campaign. The host plays the protagonist and
+the guest creates or reuses a custom character. The guest's character profile
+is stored separately on the guest's computer, and that character steps out
+during shared scenes.
 
-The upstream engine includes Free Mode, dedicated hosting and temporary stand-ins.
-In the campaign build, guests spectate when the active party has no eligible
-companion. The host assigns each available companion to one guest and revokes
-control when a script removes that actor. Live validation is tracked in #25. See the
-[campaign party design](dev/campaign-party-design.md) for the implementation plan.
+When two recruited companions are active, each player gets one partner. The
+guest can choose their partner around the Taris hideout and Ebon Hawk, and the
+host gets the other companion. Press **Tab** to switch between the characters
+you control. Equipment stays on the character wearing it, while items and
+credits are shared within each pair. Campaign plot loot goes to the campaign
+inventory.
+
+Personal menus leave the world running. Either player can pause or resume the
+shared simulation. The normal area-exit ready check waits for both players,
+with the existing host override.
+
+**Host Three-Player** uses Story Mode. The host plays the protagonist and up
+to two guests play recruited companions. A guest spectates when the active
+party has no eligible companion. The host retains authority over dialogue and
+scripted party changes in both modes.
+
+Command-line hosts can select `--coop-mode story` or `--coop-mode paired`.
+Guests joining from the menu or using `--join` follow the host's mode by
+default.
 
 ## Joining by IP:port
 

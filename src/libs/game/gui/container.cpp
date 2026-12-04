@@ -153,7 +153,8 @@ void ContainerGUI::open(std::shared_ptr<Object> container) {
     _heldItemsWhenOpened = !container->items().empty();
     // A co-op client has no party inventory of its own to give from.
     auto *coop = _game.coop();
-    _controls.BTN_GIVEITEMS->setVisible(!(coop && coop->isClient()));
+    _controls.BTN_GIVEITEMS->setVisible(!coop || (!coop->isClient() &&
+        !coop->isPairedGuestCompanion(container->id()) && !coop->pairedGuestInventoryOwner(container->id())));
     _container = container;
     showMode(Mode::ContainerToPlayer);
     _controls.LB_ITEMS->clearItems();
@@ -295,6 +296,11 @@ void ContainerGUI::takeAll() {
 void ContainerGUI::queueGiveOfEntry(const std::string &entry) {
     auto container = _container.resolve();
     if (!container) {
+        close();
+        return;
+    }
+    if (auto *coop = _game.coop(); coop && (coop->isPairedGuestCompanion(container->id()) ||
+                                             coop->pairedGuestInventoryOwner(container->id()))) {
         close();
         return;
     }

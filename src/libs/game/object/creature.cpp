@@ -1778,7 +1778,11 @@ bool Creature::isDebilitated(bool meditating) const {
 }
 
 bool Creature::isTemporarilyDead() const {
-    return _game.party().isMember(*this) && currentHitPoints() <= 0;
+    if (currentHitPoints() > 0) {
+        return false;
+    }
+    auto *coop = _game.coop();
+    return _game.party().isMember(*this) || (coop && coop->pairedGuestMain().get() == this);
 }
 
 bool Creature::hasForceShield() const {
@@ -4959,6 +4963,8 @@ bool Creature::applyDeathEffect(const std::shared_ptr<Object> &damager, bool spe
         }
     }
     const bool partyDeath = _game.party().isMember(*this);
+    auto *coop = _game.coop();
+    const bool playerDown = partyDeath || (coop && coop->pairedGuestMain().get() == this);
     // A standalone Death effect is a new observation; HP depletion is not.
     // Keep a newer nested hit intact while attributing death to this source.
     if (operation) {
@@ -4974,7 +4980,7 @@ bool Creature::applyDeathEffect(const std::shared_ptr<Object> &damager, bool spe
         applyDeathExperience(*this, damager, _name, _game, _services);
     }
     // A creature outside the party joins the neutral faction when it dies.
-    if (!partyDeath) {
+    if (!playerDown) {
         setFaction(Faction::Neutral);
     }
     // Death ends a running round without its end-of-round script; without
@@ -4994,7 +5000,7 @@ bool Creature::applyDeathEffect(const std::shared_ptr<Object> &damager, bool spe
     _combatState.combatFeat = FeatType::Invalid;
     runDeathScript();
     // A party member is never dead: it lies downed, at zero vitality.
-    _dead = !partyDeath;
+    _dead = !playerDown;
     if (!_deathPose) {
         _deathPose = isInFallenLoop()       ? DeathPose::Dead3
                      : randomInt(0, 1) == 1 ? DeathPose::Dead1
@@ -5006,7 +5012,7 @@ bool Creature::applyDeathEffect(const std::shared_ptr<Object> &damager, bool spe
     _effectAIStateMask = kAIStateNone;
     setLightsabersPowered(false, true);
     _currentHitPoints = std::min(-11, static_cast<int>(_currentHitPoints));
-    if (!partyDeath) {
+    if (!playerDown) {
         if (!_livingName) {
             _livingName = _name;
         }
@@ -5031,7 +5037,7 @@ bool Creature::applyDeathEffect(const std::shared_ptr<Object> &damager, bool spe
     playDieTransition(leftLoopId);
     removeEffectsOnDeath();
     _currentHitPoints = std::min(-11, static_cast<int>(_currentHitPoints));
-    _dead = !partyDeath;
+    _dead = !playerDown;
     const auto leader = _game.party().getLeader();
     if (leader.get() == this) {
         _game.party().changeToNextLivingMember(true);
@@ -5057,7 +5063,7 @@ bool Creature::applyDeathEffect(const std::shared_ptr<Object> &damager, bool spe
     // its visual.
     if (partyDeath) {
         _game.queueScriptEvent(*_game.module(), *this, Event(kPlayerDeathEvent));
-    } else if (spectacular && (_destroyable || !_game.isTSL())) {
+    } else if (!playerDown && spectacular && (_destroyable || !_game.isTSL())) {
         applyEffect(_game.newEffect<VisualEffect>(kSpectacularDeathVisual, false, _services), DurationType::Instant);
         // A spectacular death leaves the creature's encounter at once.
         if (isEncounterCreature()) {
@@ -5066,7 +5072,7 @@ bool Creature::applyDeathEffect(const std::shared_ptr<Object> &damager, bool spe
     }
     // Destroyability is tested when the destruction is delivered. A death
     // leaves a destruction an earlier death queued pending.
-    if (!partyDeath && !noFadeAway) {
+    if (!playerDown && !noFadeAway) {
         _game.postObjectDestruction(*this, damager ? damager->id() : script::kObjectInvalid, _destroyObjectDelay);
     }
     return true;
@@ -14345,6 +14351,12 @@ bool Creature::canLearnPower(SpellType power, ClassType owner) const {
 }
 
 const Object &Creature::itemRepositoryOwner(bool useParty) const {
+    if (auto *coop = _game.coop(); useParty && coop && coop->isPairedGuestCompanion(id())) {
+        if (auto owner = coop->pairedGuestInventoryOwner(id())) {
+            return *owner;
+        }
+        return *this;
+    }
     // The party's items are held by the player character, whoever is
     // controlled.
     if ((isPartyMember() && useParty) || _game.inventoryMenuCharacter() != -1) {
@@ -14658,7 +14670,8 @@ void Creature::updateCombatHandover(float dt) {
     }
     // An AI companion idles the same way when its round ended with nothing
     // queued.
-    if (coopcontrol::mayIdleEngage(control)) {
+    auto *coop = _game.coop();
+    if (coopcontrol::mayIdleEngage(control) || (coop && coop->pairedFollowLeader(id()))) {
         updateIdleEngage(dt);
     }
     if (!_combatHandoverPending) {
@@ -14689,7 +14702,9 @@ void Creature::updateIdleFollow(float dt) {
     // Upstream's FollowLeader (action/movement.cpp) sets _followingLeader
     // once it has caught up; it keeps running, so this only resumes a follow
     // that something else cleared.
-    if (!_followingLeader) {
+    auto *coop = _game.coop();
+    auto partner = coop ? coop->pairedFollowLeader(id()) : nullptr;
+    if (!_followingLeader && !partner) {
         return;
     }
     if (!actions().empty()) {
@@ -14704,14 +14719,15 @@ void Creature::updateIdleFollow(float dt) {
         return;
     }
     _followCheck = 0.0f;
-    auto leader = _game.party().getLeader();
-    if (!leader || isTemporarilyDead() || !coopcontrol::mayFollowLeader(controlFacts(*this))) {
+    auto leader = partner ? partner : _game.party().getLeader();
+    if (!leader || isTemporarilyDead() || (!partner && !coopcontrol::mayFollowLeader(controlFacts(*this)))) {
         _followingLeader = false;
         return;
     }
     // A fight, a conversation, solo mode or a held creature: the scripts and
     // the combat AI decide; the follow resumes when the heartbeat issues one.
-    if (!isCommandable() || isInCombat() || leader->isInCombat() || leader->isDead() || _game.isConversationActive() ||
+    if (!isCommandable() || isInCombat() || leader->isInCombat() || leader->isDead() || leader->isTemporarilyDead() ||
+        _game.isConversationActive() ||
         _game.party().isSoloMode()) {
         _followingLeader = false;
         return;
@@ -14781,6 +14797,11 @@ void Creature::updateIdleEngage(float dt) {
             if (auto target = fightTarget(*member.creature)) {
                 partyTargets.insert(target->id());
             }
+        }
+    }
+    if (auto partner = coop ? coop->pairedFollowLeader(id()) : nullptr) {
+        if (auto target = fightTarget(*partner)) {
+            partyTargets.insert(target->id());
         }
     }
     std::shared_ptr<Creature> nearest;
