@@ -232,6 +232,13 @@ std::unique_ptr<Options> OptionsParser::parse() {
         std::cout << descCmdLine << std::endl;
         throw HelpRequested();
     }
+    // What the command line itself gave, before reone.cfg is read: those
+    // options win over the player's settings for this run.
+    for (const auto &[name, value] : vars) {
+        if (!value.defaulted()) {
+            options->game.commandLineOptions.insert(name);
+        }
+    }
     // A configuration that is there but cannot be read, whether it fails to
     // open or part way through, leaves the options at their defaults; the log
     // is not open yet, so this is said on the error stream.

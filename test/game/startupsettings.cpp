@@ -142,6 +142,10 @@ TEST_F(StartupSettingsTest, saved_audio_values_apply_at_startup_and_are_clamped)
     EXPECT_EQ(60, audio().soundVolume); // untouched: still the default
 }
 
+void reone::game::TestGameModule::loadUserSettings(Game &game) {
+    game.loadUserSettings();
+}
+
 // Review 2026-12-03 (B1): the check boxes upstream keeps in its configuration
 // show and set upstream's options; they set nothing of ours before.
 TEST_F(StartupSettingsTest, upstream_option_boxes_show_and_set_upstream_s_options) {
@@ -174,4 +178,45 @@ TEST_F(StartupSettingsTest, upstream_option_boxes_show_and_set_upstream_s_option
     EXPECT_FALSE(writeUpstreamToggle(*_game, "optgameplay", "CB_SMARTCOMPANIONS", true));
     EXPECT_EQ(std::optional<bool>(true), upstreamToggleDefault("optgameplay", "CB_AUTOSAVE"));
     EXPECT_EQ(std::optional<bool>(false), upstreamToggleDefault("optmouse", "CB_REVBUTTONS"));
+}
+
+// C: an option given on the command line wins over the settings file and the
+// built-in defaults for the run (--aa taa came up as SMAA, --ssgi 1 as off),
+// while one not given keeps them; the file keeps its own value, and a change
+// on an options page wins again.
+TEST_F(StartupSettingsTest, a_command_line_option_beats_the_settings_file_and_the_defaults) {
+    graphics::setAntiAliasing(gfx(), graphics::AntiAliasing::TAA);
+    gfx().ssgi = true;
+    gfx().vignette = false;
+    gameOptions().commandLineOptions = {"aa", "ssgi", "musicvol"};
+    audio().musicVolume = 7;
+    auto &settings = _game->userSettings();
+    settings.setInt(kGraphicsAntiAliasingSetting, 2); // the file: SMAA
+
+    TestGameModule::loadUserSettings(*_game);
+
+    EXPECT_EQ(graphics::AntiAliasing::TAA, graphics::antiAliasing(gfx()));
+    EXPECT_TRUE(gfx().ssgi) << "over the built-in default (off)";
+    EXPECT_EQ(7, audio().musicVolume);
+    EXPECT_TRUE(gfx().vignette) << "not given: the built-in default (on) as before";
+    EXPECT_EQ("2", settings.values().at(kGraphicsAntiAliasingSetting)) << "the file keeps its value";
+    EXPECT_FALSE(settings.has(graphicsFeatureSetting("CB_SSGI"))) << "nothing written for it";
+
+    // The player picks FXAA on the options page.
+    settings.setInt(kGraphicsAntiAliasingSetting, 1);
+    _game->applyUserSettings(false);
+    EXPECT_EQ(graphics::AntiAliasing::FXAA, graphics::antiAliasing(gfx()));
+    EXPECT_TRUE(gfx().ssgi);
+}
+
+TEST(CommandLineSettingKeys, map_each_flag_to_the_setting_it_overrides) {
+    auto keys = commandLineSettingKeys({"smaa", "taa", "grass", "game", "width"});
+    EXPECT_EQ((std::set<std::string> {kGraphicsAntiAliasingSetting, "optgraphics.CB_GRASS"}), keys);
+    auto enhanced = commandLineSettingKeys({"enhanced"});
+    EXPECT_TRUE(enhanced.count(kGraphicsBloomSetting));
+    EXPECT_TRUE(enhanced.count(kGraphicsAntiAliasingSetting));
+    for (const auto &toggle : graphics::graphicsFeatureToggles()) {
+        EXPECT_TRUE(enhanced.count(graphicsFeatureSetting(toggle.settingTag))) << toggle.name;
+    }
+    EXPECT_EQ(1u, commandLineSettingKeys({"vignette"}).count(graphicsFeatureSetting("CB_VIGNETTE")));
 }

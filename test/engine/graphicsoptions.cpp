@@ -201,3 +201,13 @@ TEST_F(GraphicsOptionsParse, k1_hud_and_borderless_are_the_defaults) {
     EXPECT_EQ(game::HudProfile::K2, explicitK2->game.hud);
     EXPECT_FALSE(explicitK2->graphics.borderless);
 }
+
+// Review 2026-12-03 (C): the options the command line itself gave are kept,
+// not those from reone.cfg or the defaults: those win over the player's
+// settings for the run (Game::loadUserSettings).
+TEST_F(GraphicsOptionsParse, the_options_the_command_line_gave_are_recorded) {
+    writeConfig("bloom=1\ngrass=1\n");
+    auto options = parseArgs({"--aa", "taa", "--ssgi", "1"});
+    EXPECT_EQ((std::set<std::string> {"aa", "ssgi"}), options->game.commandLineOptions);
+    EXPECT_TRUE(parseArgs({})->game.commandLineOptions.empty()) << "reone.cfg's keys are not the command line's";
+}
