@@ -91,7 +91,7 @@ say **Bundled snapshot (offline)**. Curated gate/receipt fields remain unchanged
 `snapshot.json` contains curated gate states and limited evidence receipts. Update
 `evidenceUpdatedAt` and the relevant gate only when the recorded acceptance evidence
 supports it; closed issues do not update gates. Use `verified`, `test-pending` or
-`not-tested`. The four-character mode still awaits its port to current main and repeat campaign playtests. The baseline gate clears only when `baselineAccepted` is true,
+`not-tested`. The four-character mode has merged into main. Campaign playtests for both layouts remain open. The baseline gate clears only when `baselineAccepted` is true,
 every gate is verified, and both `acceptedRevision` and `acceptedManifest` exist.
 This is an explicit acceptance record, not a calculation from unit-test counts.
 

@@ -1,12 +1,10 @@
 # Stable modded co-op acceptance
 
-Tracking: [baseline #1](https://github.com/stonefletcher/KotOR-BotF/issues/1),
-[campaign/network/package #7](https://github.com/stonefletcher/KotOR-BotF/issues/7).
+Tracking: [campaign, networking, and release acceptance #7](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/7).
 The two-player/four-character mode tracked in [#8](https://github.com/stonefletcher/KotOR-BotF/issues/8)
-is implemented in [draft PR #61](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/pull/61)
-on the v0.5.2 engine base. The draft records a two-PC Windows LAN test in the
-KotOR I Taris hideout. Porting it to the current engine and validating both
-layouts on the integrated build are still required for release.
+merged in [PR #61](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/pull/61)
+and passed a scoped two-PC Windows LAN test in the KotOR I Taris hideout.
+[Campaign validation for both layouts #29](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/29) remains open.
 
 ## Original save check after the hub tests
 
