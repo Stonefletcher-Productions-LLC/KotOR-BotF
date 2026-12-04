@@ -165,11 +165,26 @@ void MoveToObjectAction::onQueued(Object &actor) {
     }
 }
 
+// Full-screen dialogue stops player steering. A queued player walk must
+// stop as well, but authored walks, forced movement and barks can continue.
+static bool stopPlayerWalkInConversation(const Game &game, const Action &action, Creature &actor, bool forced) {
+    if (!action.isUserAction() || forced || game.currentScreen() != Game::Screen::Conversation) {
+        return false;
+    }
+    actor.clearPath();
+    actor.setMovementType(Creature::MovementType::None);
+    return true;
+}
+
 void MoveToObjectAction::execute(std::shared_ptr<Action> self, Object &actor, float dt) {
     // Conversations owned by doors/placeables can queue creature actions on
     // those objects. Such actors have nothing to move, so discard safely.
     auto creatureActor = _game.getObjectById<Creature>(actor.id());
     if (!creatureActor) {
+        complete();
+        return;
+    }
+    if (stopPlayerWalkInConversation(_game, *this, *creatureActor, isForced())) {
         complete();
         return;
     }
@@ -399,6 +414,10 @@ void MoveToLocationAction::execute(std::shared_ptr<Action> self, Object &actor, 
     }
     auto creatureActor = _game.getObjectById<Creature>(actor.id());
     if (!creatureActor) {
+        complete();
+        return;
+    }
+    if (stopPlayerWalkInConversation(_game, *this, *creatureActor, isForced())) {
         complete();
         return;
     }

@@ -387,8 +387,9 @@ void Game::consoleMoveTo(const ConsoleArgs &args) {
     // act. MoveToLocation is the action ActionMoveToLocation queues; it walks
     // through Creature::navigateTo, and has the run flag MoveToPoint lacks.
     actor->clearAllActions();
-    actor->addAction(newAction<MoveToLocationAction>(
-        std::make_shared<Location>(dest, actor->getFacing()), run));
+    auto move = newAction<MoveToLocationAction>(std::make_shared<Location>(dest, actor->getFacing()), run);
+    move->setUserAction(true);
+    actor->addAction(std::move(move));
 
     std::string line = str(boost::format("moveto queued id=%u tag=%s from=%s to=%s run=%d z=%s dist=%.2f") %
                            actor->id() % actor->tag() % formatVec3(from) % formatVec3(dest) %
@@ -415,7 +416,9 @@ void Game::consoleMoveToObject(const ConsoleArgs &args) {
 
     glm::vec3 from(actor->position());
     actor->clearAllActions();
-    actor->addAction(newAction<MoveToObjectAction>(target, run, distance));
+    auto move = newAction<MoveToObjectAction>(target, run, distance);
+    move->setUserAction(true);
+    actor->addAction(std::move(move));
 
     std::string line = str(boost::format("movetoobject queued id=%u tag=%s target=%u tag=%s from=%s to=%s run=%d distance=%.2f") %
                            actor->id() % actor->tag() % target->id() % target->tag() % formatVec3(from) %
