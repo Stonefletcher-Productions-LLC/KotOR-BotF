@@ -13,6 +13,7 @@ set(NET_HEADERS
     ${NET_INCLUDE_DIR}/joincode.h
     ${NET_INCLUDE_DIR}/portmapping.h
     ${NET_INCLUDE_DIR}/protocol.h
+    ${NET_INCLUDE_DIR}/routermapping.h
     ${NET_INCLUDE_DIR}/signallink.h
     ${NET_INCLUDE_DIR}/transport.h)
 
@@ -24,6 +25,7 @@ set(NET_SOURCES
     ${NET_SOURCE_DIR}/loopback.cpp
     ${NET_SOURCE_DIR}/portmapping.cpp
     ${NET_SOURCE_DIR}/protocol.cpp
+    ${NET_SOURCE_DIR}/routermapping.cpp
     ${NET_SOURCE_DIR}/signallink.cpp)
 
 add_library(net STATIC ${NET_HEADERS} ${NET_SOURCES} ${CLANG_FORMAT_PATH})

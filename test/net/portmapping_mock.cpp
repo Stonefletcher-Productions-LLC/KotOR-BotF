@@ -9,11 +9,21 @@
 #include <chrono>
 #include <cstring>
 #include <iostream>
+#include <optional>
 #include <string>
 #include <thread>
 
 using namespace std::chrono_literals;
 using reone::net::PortMapping;
+using reone::net::PortMappingRoutes;
+using reone::net::RouterGateway;
+
+// UPnP only: the PCP/NAT-PMP fallback finds no gateway, so no real router is asked.
+PortMappingRoutes upnpOnly() {
+    PortMappingRoutes routes;
+    routes.gateway = []() { return std::optional<RouterGateway>(); };
+    return routes;
+}
 
 // Keep checks active in release CI. Every MiniUPnPc call below is a fake.
 #define CHECK(condition) do { \
@@ -124,7 +134,7 @@ void begin(Router scenario) {
 int main() {
     begin(Router::Finite);
     {
-        PortMapping m;
+        PortMapping m(upnpOnly());
         m.start(27015);
         until([&]() { return m.invite() == "BOTF-8.8.4.4:49155"; });
         m.start(27015);
@@ -138,7 +148,7 @@ int main() {
     for (auto scenario : {Router::Permanent, Router::Foreign, Router::Private}) {
         begin(scenario);
         {
-            PortMapping m;
+            PortMapping m(upnpOnly());
             m.start(27015);
             until([&]() { return m.status().find("Tailscale") != std::string::npos; });
             CHECK(m.invite().empty());
@@ -148,7 +158,7 @@ int main() {
     }
     begin(Router::Pending);
     {
-        PortMapping m;
+        PortMapping m(upnpOnly());
         m.start(27015);
         until([]() { return adds == 1; });
         const auto before = std::chrono::steady_clock::now();

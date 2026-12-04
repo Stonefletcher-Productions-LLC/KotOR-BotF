@@ -78,6 +78,7 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/net/roundtrip.cpp
     ${TESTS_SOURCE_DIR}/net/chatmessages.cpp
     ${TESTS_SOURCE_DIR}/net/signallink.cpp
+    ${TESTS_SOURCE_DIR}/net/routermapping.cpp
     ${TESTS_SOURCE_DIR}/game/actionactor.cpp
     ${TESTS_SOURCE_DIR}/game/area.cpp
     ${TESTS_SOURCE_DIR}/game/c10movement.cpp
@@ -379,12 +380,13 @@ if(REONE_HAVE_GNS)
         # never discover or modify a real gateway.
         add_executable(port_mapping_test
             ${TESTS_SOURCE_DIR}/net/portmapping_mock.cpp
-            ${CMAKE_SOURCE_DIR}/src/libs/net/portmapping.cpp)
+            ${CMAKE_SOURCE_DIR}/src/libs/net/portmapping.cpp
+            ${CMAKE_SOURCE_DIR}/src/libs/net/routermapping.cpp)
         target_include_directories(port_mapping_test PRIVATE ${REONE_INCLUDE_DIR}
             $<TARGET_PROPERTY:miniupnpc::miniupnpc,INTERFACE_INCLUDE_DIRECTORIES>)
         target_compile_definitions(port_mapping_test PRIVATE REONE_HAVE_MINIUPNPC=1 MINIUPNP_STATICLIB)
         if(WIN32)
-            target_link_libraries(port_mapping_test PRIVATE ws2_32)
+            target_link_libraries(port_mapping_test PRIVATE ws2_32 iphlpapi)
         endif()
         add_test(NAME PortMappingMock COMMAND port_mapping_test)
         set_tests_properties(PortMappingMock PROPERTIES TIMEOUT 30)
