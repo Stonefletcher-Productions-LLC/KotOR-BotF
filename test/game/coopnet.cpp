@@ -9482,7 +9482,8 @@ TEST_F(CoopHostileTest, story_saves_preserve_the_dormant_paired_preference) {
 
 // Issue #28: the layout is fixed when hosting starts. Loading a Paired save in a
 // Three-Player session does not let a second guest take a companion until the
-// host accepts them, and the saved pair grants nobody a seat.
+// host accepts them and then confirms a party selection; the saved pair grants
+// nobody a seat.
 TEST_F(CoopHostileTest, a_paired_save_hosted_as_three_player_needs_host_approval_before_a_second_guest_takes_a_companion) {
     auto fake = std::make_unique<FakeHostTransport>();
     _fake = fake.get();
@@ -9553,11 +9554,28 @@ TEST_F(CoopHostileTest, a_paired_save_hosted_as_three_player_needs_host_approval
 
     ASSERT_TRUE(_session->answerJoin(waitingId("Bob"), true));
     tick();
+    tick();
+    // Accepting the join admits Bob as a spectator. The Paired save had one
+    // guest seat, so the third participant takes control only when the host
+    // confirms a party selection.
+    EXPECT_FALSE(_session->isPlayerControlled(other)) << "the Accept alone does not seat a third participant";
+    EXPECT_TRUE(clientStatus("Bob").at("seatPending").as_bool());
+    if (auto slot = lastSlot(2)) EXPECT_NE(net::SlotStatus::Assigned, slot->status);
+    grab.seq = 2;
+    say(2, grab);
+    exchange();
+    tick();
+    EXPECT_FALSE(_session->isPlayerControlled(other)) << "nor asking for one by name after the Accept";
+    EXPECT_EQ(1, _session->layoutSeats());
+
+    _session->onHostPartySelectionConfirmed();
+    tick();
     ASSERT_TRUE(lastSlot(2));
     EXPECT_EQ(net::SlotStatus::Assigned, lastSlot(2)->status);
     EXPECT_EQ(other, lastSlot(2)->creatureId);
     EXPECT_TRUE(_session->isPlayerControlled(other));
     EXPECT_EQ(alice, lastSlot(1)->creatureId);
+    EXPECT_FALSE(clientStatus("Bob").at("seatPending").as_bool());
 
     // A third player has no seat in a Three-Player layout.
     _fake->connect(3);
@@ -9571,6 +9589,292 @@ TEST_F(CoopHostileTest, a_paired_save_hosted_as_three_player_needs_host_approval
     const auto saved = boost::json::parse(_session->serializePartyPreferences()).as_object();
     ASSERT_TRUE(saved.contains("pairedNpc"));
     EXPECT_EQ(1, saved.at("pairedNpc").as_int64());
+}
+
+// Issue #28 persistence rules (docs/COOP.md, "Party assignments across sessions").
+class CoopLayoutPersistenceTest : public CoopFreeHostileTest {
+protected:
+    /** A Three-Player host as the menu starts it, without ask-to-join unless asked. */
+    void hostThreePlayer(bool askToJoin = false) { startFree(askToJoin, "story", 2); }
+
+    void seat(net::ConnectionId connection, const std::string &name, uint64_t token = 0) {
+        join(connection, name, token);
+        say(connection, net::SlotRequest {});
+        exchange();
+        tick();
+        tick();
+    }
+
+    uint32_t controlledBy(net::ConnectionId connection) {
+        auto slot = lastSlot(connection);
+        return slot && slot->status == net::SlotStatus::Assigned ? slot->creatureId : 0;
+    }
+
+    bool seatPending(const std::string &name) {
+        auto status = clientStatus(name);
+        return !status.empty() && status.at("seatPending").as_bool();
+    }
+
+    /** The host process ends; a new one starts later and loads \p saved. */
+    void restartHost(const std::string &saved, const std::string &mode, int maxClients) {
+        _session.reset();
+        startFree(false, mode, maxClients);
+        ASSERT_TRUE(_session->restorePartyPreferences(saved));
+    }
+};
+
+TEST_F(CoopLayoutPersistenceTest, three_player_assignments_round_trip_across_a_session_restart) {
+    hostThreePlayer();
+    bothJoinTheParty();
+    seat(1, "Alice");
+    seat(2, "Bob");
+    const uint32_t alice = controlledBy(1);
+    const uint32_t bob = controlledBy(2);
+    ASSERT_NE(0u, alice);
+    ASSERT_NE(0u, bob);
+    ASSERT_NE(alice, bob);
+    const auto saved = _session->serializePartyPreferences();
+    const auto metadata = boost::json::parse(saved).as_object();
+    EXPECT_EQ(2u, metadata.at("players").as_object().size());
+    EXPECT_FALSE(metadata.contains("seats")) << "derivable from the two remembered players; older builds read the same file";
+
+    restartHost(saved, "story", 2);
+    EXPECT_EQ(2, _session->layoutSeats());
+    EXPECT_EQ(saved, _session->serializePartyPreferences());
+    // They come back in the other order, without tokens from the old process.
+    seat(2, "Bob");
+    seat(1, "Alice");
+    EXPECT_EQ(bob, controlledBy(2)) << "Bob gets his remembered companion back";
+    EXPECT_EQ(alice, controlledBy(1)) << "and Alice hers";
+    EXPECT_FALSE(seatPending("Alice"));
+    EXPECT_FALSE(seatPending("Bob"));
+    EXPECT_EQ(saved, _session->serializePartyPreferences());
+}
+
+TEST_F(CoopLayoutPersistenceTest, paired_pairs_round_trip_across_a_session_restart_and_a_reconnect) {
+    startFree(false, "paired", 1);
+    _game->setCoopSession(_session);
+    struct Detach {
+        Game &game;
+        ~Detach() { game.setCoopSession(nullptr); }
+    } detach {*_game};
+    bothJoinTheParty();
+    ASSERT_TRUE(_session->restorePartyPreferences("{\"version\":1,\"players\":{},\"pairedNpc\":1}"));
+    ASSERT_NE(0u, joinFree(1, "Alice", "Alice", 0, "paired"));
+    tick();
+    tick();
+    ASSERT_TRUE(_session->isPairedGuestCompanion(_mission->id()));
+    const auto saved = _session->serializePartyPreferences();
+    EXPECT_FALSE(boost::json::parse(saved).as_object().contains("seats")) << "one Paired seat is derived from pairedNpc";
+
+    _game->setCoopSession(nullptr);
+    restartHost(saved, "paired", 1);
+    _game->setCoopSession(_session);
+    ASSERT_TRUE(_session->restorePartyPreferences(saved)); // setCoopSession reads the (absent) save slot first
+    EXPECT_EQ(1, _session->pairedGuestNpc());
+    EXPECT_EQ(1, _session->layoutSeats());
+    const uint64_t token = joinFree(1, "Alice", "Alice", 0, "paired");
+    ASSERT_NE(0u, token);
+    tick();
+    tick();
+    EXPECT_EQ("Alice", characterOf("Alice"));
+    EXPECT_TRUE(_session->isPairedGuestCompanion(_mission->id())) << "the guest's pair: her character and Mission";
+    EXPECT_FALSE(_session->isPairedGuestCompanion(_trask->id())) << "the host's pair keeps Trask";
+
+    // A drop and a token rejoin restore both pairs again.
+    _fake->drop(1);
+    exchange();
+    tick();
+    EXPECT_FALSE(_session->isPairedGuestCompanion(_trask->id()));
+    EXPECT_EQ(token, joinFree(2, "Alice", "Alice", token, "paired"));
+    tick();
+    tick();
+    EXPECT_TRUE(_session->isPairedGuestCompanion(_mission->id()));
+    EXPECT_FALSE(_session->isPairedGuestCompanion(_trask->id()));
+    EXPECT_FALSE(_session->isPlayerControlled(_trask->id()));
+    EXPECT_EQ(saved, _session->serializePartyPreferences());
+}
+
+// The third participant needs the host's party selection even when nobody is
+// asked to approve joins, and a rejoin token does not stand in for it.
+TEST_F(CoopLayoutPersistenceTest, a_third_participant_waits_for_the_host_to_confirm_party_selection_without_ask_to_join) {
+    hostThreePlayer();
+    bothJoinTheParty();
+    ASSERT_TRUE(_session->restorePartyPreferences("{\"version\":1,\"players\":{},\"pairedNpc\":1}"));
+    seat(1, "Alice");
+    const uint32_t alice = controlledBy(1);
+    ASSERT_NE(0u, alice);
+    const uint32_t other = alice == _trask->id() ? _mission->id() : _trask->id();
+
+    const uint64_t bobToken = join(2, "Bob");
+    ASSERT_NE(0u, bobToken);
+    say(2, net::SlotRequest {});
+    exchange();
+    tick();
+    tick();
+    EXPECT_FALSE(_session->isPlayerControlled(other));
+    EXPECT_TRUE(seatPending("Bob"));
+    bool told = false;
+    for (const auto &notice : _fake->received<net::Notice>(2, net::MessageType::Notice)) {
+        told = told || notice.text.find("party selection") != std::string::npos;
+    }
+    EXPECT_TRUE(told) << "Bob is told why he spectates";
+    bool listed = false;
+    for (const auto &player : _session->players()) {
+        if (player.name == "Bob") listed = player.seatPending && player.companion.empty();
+    }
+    EXPECT_TRUE(listed) << "the host's player list shows Bob waiting for the party selection";
+
+    // Dropping and coming back with the token keeps him waiting.
+    _fake->drop(2);
+    exchange();
+    tick();
+    seat(3, "Bob", bobToken);
+    EXPECT_FALSE(_session->isPlayerControlled(other)) << "a rejoin token is not the host's confirmation";
+    EXPECT_TRUE(seatPending("Bob"));
+
+    // Done on the host's party selection seats him.
+    _session->onHostPartySelectionConfirmed();
+    tick();
+    EXPECT_EQ(other, controlledBy(3));
+    EXPECT_TRUE(_session->isPlayerControlled(other));
+    EXPECT_EQ(alice, controlledBy(1));
+
+    // Once seated, Bob's drop and rejoin need no second confirmation.
+    _fake->drop(3);
+    exchange();
+    tick();
+    EXPECT_FALSE(_session->isPlayerControlled(other));
+    seat(4, "Bob", bobToken);
+    EXPECT_EQ(other, controlledBy(4));
+    EXPECT_FALSE(seatPending("Bob"));
+
+    // The campaign now has two seats: a later session seats both without asking.
+    const auto saved = _session->serializePartyPreferences();
+    restartHost(saved, "story", 2);
+    EXPECT_EQ(2, _session->layoutSeats());
+}
+
+TEST_F(CoopLayoutPersistenceTest, a_three_player_save_hosted_in_host_co_op_records_one_seat) {
+    startFree(false, "paired", 1);
+    ASSERT_TRUE(_session->restorePartyPreferences("{\"version\":1,\"players\":{\"Alice\":0,\"Bob\":1}}"));
+    const auto saved = _session->serializePartyPreferences();
+    const auto metadata = boost::json::parse(saved).as_object();
+    ASSERT_TRUE(metadata.contains("seats"));
+    EXPECT_EQ(1, metadata.at("seats").as_int64()) << "the save now records the Host Co-op layout";
+    EXPECT_EQ(2u, metadata.at("players").as_object().size()) << "remembered companions are kept";
+
+    restartHost(saved, "story", 2);
+    bothJoinTheParty();
+    EXPECT_EQ(1, _session->layoutSeats());
+    seat(1, "Bob");
+    seat(2, "Alice");
+    EXPECT_EQ(_mission->id(), controlledBy(1)) << "the first guest back takes the one seat, with their remembered companion";
+    EXPECT_EQ(0u, controlledBy(2));
+    EXPECT_TRUE(seatPending("Alice"));
+    _session->onHostPartySelectionConfirmed();
+    tick();
+    EXPECT_EQ(_trask->id(), controlledBy(2));
+    EXPECT_FALSE(boost::json::parse(_session->serializePartyPreferences()).as_object().contains("seats"));
+}
+
+TEST_F(CoopLayoutPersistenceTest, saved_seats_are_bounded_and_older_builds_ignore_them) {
+    hostThreePlayer();
+    EXPECT_FALSE(_session->restorePartyPreferences("{\"version\":1,\"players\":{},\"seats\":0}"));
+    EXPECT_FALSE(_session->restorePartyPreferences("{\"version\":1,\"players\":{},\"seats\":9}"));
+    EXPECT_FALSE(_session->restorePartyPreferences("{\"version\":1,\"players\":{},\"seats\":\"2\"}"));
+    EXPECT_EQ(-1, _session->layoutSeats());
+    EXPECT_TRUE(_session->serializePartyPreferences().empty());
+    ASSERT_TRUE(_session->restorePartyPreferences(""));
+    EXPECT_EQ(-1, _session->layoutSeats()) << "a retail or solo save keeps the layout chosen when hosting started";
+    ASSERT_TRUE(_session->restorePartyPreferences("{\"version\":1,\"players\":{}}"));
+    EXPECT_EQ(-1, _session->layoutSeats());
+    ASSERT_TRUE(_session->restorePartyPreferences("{\"version\":1,\"players\":{\"Alice\":0},\"seats\":2}"));
+    EXPECT_EQ(2, _session->layoutSeats());
+    EXPECT_EQ("{\"version\":1,\"players\":{\"Alice\":0},\"seats\":2}", _session->serializePartyPreferences());
+}
+
+// A Three-Player guest who drops in the middle of a fight leaves their companion
+// to the AI, comes back to it with the token, and no queued order is replayed.
+TEST_F(CoopLayoutPersistenceTest, a_three_player_guest_dropped_in_combat_gets_the_companion_back_without_replays) {
+    hostThreePlayer();
+    bothJoinTheParty();
+    const uint64_t aliceToken = join(1, "Alice");
+    say(1, net::SlotRequest {});
+    exchange();
+    tick();
+    tick();
+    seat(2, "Bob");
+    const uint32_t alice = controlledBy(1);
+    ASSERT_NE(0u, alice);
+    auto companion = _game->getObjectById<Creature>(alice);
+    ASSERT_TRUE(companion);
+    ASSERT_TRUE(companion->actions().empty());
+
+    net::Command attack;
+    attack.seq = 1;
+    attack.type = net::CommandType::Attack;
+    attack.actor = alice;
+    attack.target = _sith->id();
+    say(1, attack);
+    exchange();
+    _fake->drop(1);
+    exchange();
+    tick();
+    EXPECT_FALSE(_session->isPlayerControlled(alice)) << "the AI holds the companion while Alice is away";
+    EXPECT_TRUE(companion->actions().empty()) << "the queued attack left with its player";
+    EXPECT_NE(alice, controlledBy(2)) << "Bob does not take Alice's companion";
+
+    seat(3, "Alice", aliceToken);
+    EXPECT_EQ(alice, controlledBy(3));
+    EXPECT_TRUE(_session->isPlayerControlled(alice));
+    EXPECT_FALSE(seatPending("Alice"));
+    tick();
+    EXPECT_TRUE(companion->actions().empty()) << "no stale attack replayed after the rejoin";
+    for (const auto &result : _fake->received<net::CommandResult>(3, net::MessageType::CommandResult)) {
+        EXPECT_NE(1u, result.seq);
+    }
+}
+
+// Saving and loading while the plot forces a party without a guest's companion
+// keeps that guest's seat: when the override ends the companion returns to
+// them, and the confirmed layout is not lost.
+TEST_F(CoopLayoutPersistenceTest, saving_and_loading_during_a_plot_override_keeps_both_seats) {
+    hostThreePlayer();
+    bothJoinTheParty();
+    seat(1, "Alice");
+    seat(2, "Bob");
+    const uint32_t alice = controlledBy(1);
+    const uint32_t bob = controlledBy(2);
+    ASSERT_NE(0u, alice);
+    ASSERT_NE(0u, bob);
+    const bool bobHasMission = bob == _mission->id();
+    const net::ConnectionId missionPlayer = bobHasMission ? 2 : 1;
+    const net::ConnectionId traskPlayer = bobHasMission ? 1 : 2;
+
+    // The plot takes Mission out of the party.
+    ASSERT_TRUE(_game->party().removeMember(1));
+    tick();
+    tick();
+    EXPECT_EQ(0u, controlledBy(missionPlayer)) << "nothing is left for Mission's player but to spectate";
+    EXPECT_EQ(_trask->id(), controlledBy(traskPlayer));
+
+    const auto saved = _session->serializePartyPreferences();
+    ASSERT_TRUE(_session->restorePartyPreferences(saved));
+    EXPECT_EQ(2, _session->layoutSeats());
+    tick();
+    tick();
+    EXPECT_EQ(_trask->id(), controlledBy(traskPlayer)) << "the reload hands Trask back to his player";
+    EXPECT_EQ(0u, controlledBy(missionPlayer));
+    EXPECT_FALSE(seatPending(bobHasMission ? "Bob" : "Alice")) << "spectating in the override is not losing the seat";
+    EXPECT_EQ(saved, _session->serializePartyPreferences()) << "saving again in the override records the same thing";
+
+    // The override ends: Mission comes back to her player without a party selection.
+    ASSERT_TRUE(_game->party().addMember(1, _mission));
+    tick();
+    tick();
+    EXPECT_EQ(_mission->id(), controlledBy(missionPlayer));
+    EXPECT_TRUE(_session->isPlayerControlled(_mission->id()));
 }
 
 TEST_F(CoopHostileTest, story_forced_removal_revokes_queued_commands_and_steering_before_reassignment) {

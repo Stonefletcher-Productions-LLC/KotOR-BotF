@@ -37,6 +37,48 @@ a second guest joining a Host Co-op save loaded as Three-Player. A guest who
 drops keeps their pair for a rejoin. Orders the host had not yet carried out
 are discarded and are not replayed.
 
+### Party assignments across sessions
+
+The host's save keeps the co-op party metadata in `coop_party.json` beside the
+save. It records:
+
+- **`players`**: each Three-Player guest's companion, by name and roster slot.
+  Runtime object IDs are not saved.
+- **`pairedNpc`**: the Host Co-op guest's companion. The host's pair is the
+  protagonist and the other fielded companion. The guest's own character is
+  saved on the guest's computer.
+- **`seats`**: the number of guest seats in the campaign. It is written only when
+  it cannot be worked out from the other entries: one seat per remembered player,
+  or one for a Host Co-op pair. Older builds ignore it, and saves that do not
+  need it are unchanged. A save made in Host Co-op records one seat, even when it
+  was loaded from a Three-Player save.
+
+These rules apply when a campaign is played again:
+
+- **New session.** Guests named in the save get their companions back, in any
+  joining order. In Host Co-op the guest's pair comes back, and the host keeps
+  the other companion. A save that remembers no players, such as a retail or
+  solo save, uses the layout chosen when hosting started.
+- **Reconnect.** A guest who drops keeps their seat and companion for a rejoin
+  with their token. The AI controls the companion meanwhile, and queued orders
+  are discarded, including during combat. Nobody else takes the companion.
+- **Plot overrides.** When the story forces a party without a guest's companion,
+  that guest spectates but keeps their seat. Saving and loading during the
+  override keeps the original choice. When the companion returns, it goes back
+  to the same guest without a party selection.
+- **A third participant.** A guest beyond the save's seats spectates first. This
+  includes the second guest when a Host Co-op save is hosted as Three-Player, or
+  a newcomer to a Three-Player save that recorded one guest. Accepting the join
+  only admits them. They take a companion when the host presses **Done** on a
+  party selection, from the party the host confirmed. A rejoin token,
+  ask-to-join being turned off, or naming a companion does not seat them. The
+  host's player list shows them as *spectating until you confirm the next party
+  selection*, and the guest is told the same. Once seated, they keep the seat
+  for rejoins and later saves.
+- **Loading during a session.** Loading a save resets the seats to what that
+  save records. Loading a Host Co-op save while two guests are connected
+  therefore holds the second guest until the next party selection.
+
 ## Four-character progression and balance
 
 Paired mode keeps the campaign's XP awards: adding a fourth character does not

@@ -211,6 +211,8 @@ std::string CoopMenu::hostText() {
         text += "\n  " + player.name;
         if (player.waiting) {
             text += " - waiting for your answer";
+        } else if (player.seatPending) {
+            text += " - spectating until you confirm the next party selection";
         } else if (!player.companion.empty()) {
             text += " - " + player.companion;
         } else if (coop->pairedMode()) {
