@@ -16,7 +16,7 @@ The Windows installer prerelease is public. Paired co-op passed a scoped Taris h
 
 **Status guide** ? **Verified** means the scenario described passed. **Needs validation** means more coverage is needed. **Untested** means the full milestone still lacks a qualifying run.
 
-**Issue snapshot (UTC)** 2026-12-04T00&#58;26&#58;49.383Z ? **Evidence reviewed (UTC)** 2026-12-04T00&#58;08&#58;02.332Z
+**Issue snapshot (UTC)** 2026-12-04T00&#58;45&#58;05.523Z ? **Evidence reviewed (UTC)** 2026-12-04T00&#58;08&#58;02.332Z
 
 ## Two players, four characters
 
@@ -420,7 +420,7 @@ Issue status comes from GitHub. The playtest milestones above record campaign va
 
 | Issue | Status | Updated (UTC) |
 | --- | --- | --- |
-| [#71](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/71) Publish the paired co-op Windows playtest and installer | Open | 2026-12-04 |
+| [#71](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/71) Publish the paired co-op Windows playtest and installer | In progress | 2026-12-04 |
 | [#67](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/67) Dark-side Star Forge route stalls after the fleet scene | Needs validation | 2026-12-04 |
 | [#49](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/49) Try multiple direct routes before asking players to use Tailscale | In progress | 2026-12-03 |
 | [#46](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/46) Offer temporary UPnP port mapping for self-hosted internet invites | Open | 2026-12-03 |
