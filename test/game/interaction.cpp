@@ -223,6 +223,7 @@ Object::ConversationEvent requestEvent(const Creature &speaker) {
     Object::ConversationEvent event;
     event.speaker = speaker.id();
     event.patternNumber = -1;
+    event.request = true;
     return event;
 }
 
@@ -259,6 +260,7 @@ TEST_F(CreatureInteractionTest, a_shout_heard_lets_no_request_to_talk_go) {
     requestTalk(*_game, *_leader, *_other);
     auto shout = requestEvent(*_leader);
     shout.patternNumber = 0;
+    shout.request = false;
 
     _other->receiveConversationEvent(shout);
 
@@ -539,5 +541,24 @@ TEST_F(CreatureInteractionTest, an_unanswered_request_is_let_go_while_another_co
     _other->receiveConversationEvent(requestEvent(*_leader));
 
     EXPECT_FALSE(_game->isConversationRequestedOf(_other->id()));
+    EXPECT_TRUE(_game->isDialogUnderWay());
+}
+
+// A5: the event marks itself as a request, so its script answers it after a
+// later request replaced it (the ExecuteScript exemption holds), and the
+// answerer goes back to what it was once the script has run.
+TEST_F(CreatureInteractionTest, the_answer_to_a_replaced_request_is_still_an_answer) {
+    EXPECT_CALL(_engine.resourceModule().scripts(), get(_)).Times(AnyNumber()).WillRepeatedly(Return(nullptr));
+    _game->initLocalServices();
+    auto third = _game->newCreature();
+    requestTalk(*_game, *_leader, *_other);
+    requestTalk(*_game, *_leader, *third); // the second request replaces the first
+    ASSERT_FALSE(_game->isConversationRequestedOf(_other->id()));
+    _game->setConversationAnswerer(4242);
+
+    _other->receiveConversationEvent(requestEvent(*_leader));
+
+    EXPECT_EQ(4242u, _game->conversationAnswerer()) << "restored after the script";
+    EXPECT_TRUE(_game->isConversationRequestedOf(third->id())) << "the newer request still waits";
     EXPECT_TRUE(_game->isDialogUnderWay());
 }

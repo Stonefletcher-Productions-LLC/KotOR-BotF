@@ -8572,11 +8572,14 @@ TEST_F(CoopStoryRosterSessionTest, the_generic_script_answers_a_request_to_talk_
     _game->setConversationAnswerer(script::kObjectInvalid);
     EXPECT_EQ(2004, runGeneric(1001)) << "once it has answered, a combat event is refused again";
 
-    // A shout he hears is no request: no request pending, nothing runs.
+    // Review 2026-12-03 (A5): the answerer is set for a request event only (a
+    // shout he hears sets none), and it holds when the game no longer waits on
+    // the request (a later one replaced it, or a save and load cleared it).
     _game->dropConversationRequest();
     _game->setConversationAnswerer(_trask->id());
-    EXPECT_EQ(2004, runGeneric(2010)) << "no request pending";
+    EXPECT_EQ(2010, runGeneric(2010)) << "a request the game no longer waits on is still answered";
     _game->setConversationAnswerer(script::kObjectInvalid);
+    EXPECT_EQ(2010, runGeneric(1001)) << "and nothing else runs";
 }
 
 TEST_F(CoopStoryRosterSessionTest, a_guest_s_companion_leads_for_the_door_or_trigger_script_it_fired) {

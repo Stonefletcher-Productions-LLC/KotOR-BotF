@@ -788,6 +788,11 @@ public:
         bool privateConversation {false};
         /** A request to talk ignores its start range, as a script's does. */
         bool ignoreStartRange {false};
+        /**
+         * The event is a request to talk (Game::requestConversation): it
+         * carries -1 for its count of pieces, which no shout can.
+         */
+        bool request {false};
     };
 
     /** A pattern the object listens for and the number it answers with. */

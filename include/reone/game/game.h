@@ -1299,10 +1299,15 @@ public:
     bool isConversationRequestedOf(uint32_t id) const {
         return id != script::kObjectInvalid && _conversationRequestTarget == id;
     }
-    /** Co-op fork: \p id's conversation script is answering a request to talk to it. */
+    /**
+     * Co-op fork: \p id's conversation script is answering a request to talk
+     * to it. The request is the event's own mark, so this holds after a later
+     * request replaced it, or after a save and load, as well.
+     */
     bool isAnsweringConversationRequest(uint32_t id) const {
-        return _conversationAnswerer == id && isConversationRequestedOf(id);
+        return id != script::kObjectInvalid && _conversationAnswerer == id;
     }
+    uint32_t conversationAnswerer() const { return _conversationAnswerer; }
     void setConversationAnswerer(uint32_t id) { _conversationAnswerer = id; }
     /**
      * Co-op fork: \p target's conversation script has run. A request to it
