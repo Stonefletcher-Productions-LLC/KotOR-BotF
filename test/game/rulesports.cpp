@@ -28,6 +28,8 @@
 #include "reone/game/action/attackobject.h"
 #include "reone/game/combat.h"
 #include "reone/game/combatfeedback.h"
+#include "reone/game/d20/class.h"
+#include "reone/game/d20/classes.h"
 #include "reone/game/d20/spell.h"
 #include "reone/game/effect/blind.h"
 #include "reone/game/effect/forcebody.h"
@@ -163,43 +165,47 @@ TEST_F(RulesPorts, healing_names_the_hit_points_restored) {
     EXPECT_THAT(lines(), ElementsAre("Revan : Healed 10 hit points.", "Revan : Healed 0 hit points."));
 }
 
-// MERGE-NOTE(t4): kept off, the fixture cannot put a Force pool below its maximum: without a Force
-// class the maximum is 0, and upstream counts the temporary pool in currentForce
-// (addTemporaryForcePoints(50) then setCurrentForcePoints(10) reads 50; damageForcePoints(40) instead reads 60).
-// Needs a Jedi class level in the fixture.
-#if 0
 TEST_F(RulesPorts, force_healing_tells_only_the_healed_creatures_player_in_tsl) {
     start(GameID::TSL);
+    auto &resources = _engine.services().resource;
+    Classes classes(resources.strings, resources.twoDas);
+    CreatureClass consular(ClassType::JediConsular, classes, resources.strings, resources.twoDas);
     auto pc = leader("Exile");
-    auto ally = creature("Atton");
+    auto ally = creature("Ally");
+    constexpr int allyNpc = 0;
+    ASSERT_TRUE(_game->party().addAvailableMember(allyNpc, ally));
+    ASSERT_TRUE(_game->party().addMember(allyNpc, ally));
+    ASSERT_EQ(pc, _game->party().getLeader());
     for (auto *member : {pc.get(), ally.get()}) {
-        member->addTemporaryForcePoints(50);
+        member->attributes().addClassLevels(&consular, 1);
+        member->addBaseForcePoints(50);
         member->setCurrentForcePoints(10);
         ASSERT_EQ(10, member->currentForce());
     }
 
     ally->applyEffect(std::make_shared<HealForcePointsEffect>(5), DurationType::Instant);
+    EXPECT_EQ(15, ally->currentForce());
     EXPECT_TRUE(lines().empty());
     pc->applyEffect(std::make_shared<HealForcePointsEffect>(5), DurationType::Instant);
+    EXPECT_EQ(15, pc->currentForce());
     EXPECT_THAT(lines(), ElementsAre("Exile regains 5 Force Points."));
 }
-#endif
 
-// MERGE-NOTE(t4): kept off, the fixture cannot put a Force pool below its maximum: without a Force
-// class the maximum is 0, and upstream counts the temporary pool in currentForce
-// (addTemporaryForcePoints(50) then setCurrentForcePoints(10) reads 50; damageForcePoints(40) instead reads 60).
-// Needs a Jedi class level in the fixture.
-#if 0
 TEST_F(RulesPorts, kotor_shows_no_force_healing_line) {
     start(GameID::KotOR);
+    auto &resources = _engine.services().resource;
+    Classes classes(resources.strings, resources.twoDas);
+    CreatureClass consular(ClassType::JediConsular, classes, resources.strings, resources.twoDas);
     auto pc = leader("Revan");
-    pc->addTemporaryForcePoints(50);
+    pc->attributes().addClassLevels(&consular, 1);
+    pc->addBaseForcePoints(50);
     pc->setCurrentForcePoints(10);
     ASSERT_EQ(10, pc->currentForce());
+
     pc->applyEffect(std::make_shared<HealForcePointsEffect>(5), DurationType::Instant);
+    EXPECT_EQ(15, pc->currentForce());
     EXPECT_TRUE(lines().empty());
 }
-#endif
 
 TEST(RulesPortsLog, an_empty_line_is_not_written) {
     MessageLog log;
