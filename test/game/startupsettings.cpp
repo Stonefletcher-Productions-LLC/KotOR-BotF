@@ -22,10 +22,15 @@
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
 
+#include <functional>
+#include <set>
+
 #include "../fixtures/engine.h"
 #include "../fixtures/game.h"
+#include "../fixtures/scene.h"
 
 #include "reone/game/game.h"
+#include "reone/game/gui/optionspanels.h"
 #include "reone/game/options.h"
 #include "reone/game/usersettings.h"
 #include "reone/graphics/preset.h"
@@ -135,4 +140,38 @@ TEST_F(StartupSettingsTest, saved_audio_values_apply_at_startup_and_are_clamped)
     EXPECT_EQ(10, audio().musicVolume);
     EXPECT_EQ(100, audio().voiceVolume);
     EXPECT_EQ(60, audio().soundVolume); // untouched: still the default
+}
+
+// Review 2026-12-03 (B1): the check boxes upstream keeps in its configuration
+// show and set upstream's options; they set nothing of ours before.
+TEST_F(StartupSettingsTest, upstream_option_boxes_show_and_set_upstream_s_options) {
+    NiceMock<scene::MockSceneGraph> graph;
+    ON_CALL(_engine.sceneModule().graphs(), get(_)).WillByDefault(ReturnRef(graph));
+    struct Box {
+        const char *stem;
+        const char *tag;
+        std::function<bool()> option;
+    };
+    const std::vector<Box> boxes {
+        {"optgameplay", "CB_AUTOSAVE", [this]() { return _game->autoSave(); }},
+        {"optgameplay", "CB_REVERSE", [this]() { return _game->reverseMinigameYAxis(); }},
+        {"optgameplay", "CB_REVERSE_INGAME", [this]() { return _game->reverseInGameYAxis(); }},
+        {"optgameplay", "CB_DISABLEMOVE", [this]() { return _game->combatMovement(); }},
+        {"optmouse", "CB_REVBUTTONS", [this]() { return _game->options().game.mouse.reverseButtons; }},
+        {"optgraphics", "CB_FORCESPEED", [this]() { return _game->forceSpeed(); }},
+        {"optsoundadv", "CB_FORCESOFTWARE", [this]() { return _game->options().audio.forceSoftware; }},
+    };
+    for (const auto &box : boxes) {
+        for (bool on : {true, false, true}) {
+            ASSERT_TRUE(writeUpstreamToggle(*_game, box.stem, box.tag, on)) << box.tag;
+            EXPECT_EQ(on, box.option()) << box.tag;
+            EXPECT_EQ(std::optional<bool>(on), upstreamToggle(*_game, box.stem, box.tag)) << box.tag << " shows the option";
+        }
+        EXPECT_TRUE(upstreamToggleDefault(box.stem, box.tag).has_value()) << box.tag;
+    }
+    // K2's panels share K1's stems; a box of our settings is not upstream's.
+    EXPECT_FALSE(upstreamToggle(*_game, "optgraphicsadv", "CB_BLOOM").has_value());
+    EXPECT_FALSE(writeUpstreamToggle(*_game, "optgameplay", "CB_SMARTCOMPANIONS", true));
+    EXPECT_EQ(std::optional<bool>(true), upstreamToggleDefault("optgameplay", "CB_AUTOSAVE"));
+    EXPECT_EQ(std::optional<bool>(false), upstreamToggleDefault("optmouse", "CB_REVBUTTONS"));
 }
