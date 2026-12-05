@@ -536,14 +536,21 @@ def preserve_runtime_data(old, engine):
         previous = (old / "reone.cfg").read_text(encoding=encoding)
         # game and k2merge belong to this setup. The HUD is the player's choice
         # (the launcher offers KotOR II owners its look), so it carries over.
-        # The last hud line is the one in effect.
-        huds = re.findall(r"(?im)^[ \t]*hud[ \t]*=[ \t]*(k1|k2)[ \t]*$", previous)
+        # The setting in effect is the last hud line above the first [Section];
+        # v0.2.11 wrote one inside the last section, so that is the fallback.
+        pattern = r"(?im)^[ \t]*hud[ \t]*=[ \t]*(k1|k2)[ \t]*$"
+        top = re.split(r"(?m)^[ \t]*\[", previous, maxsplit=1)[0]
+        huds = re.findall(pattern, top) or re.findall(pattern, previous)
         previous = re.sub(r"(?im)^[ \t]*(?:game|k2merge|hud)[ \t]*=.*\n?", "", previous)
         if previous and not previous.endswith("\n"):
             previous += "\n"
         if huds:
+            # current holds only top-level settings, so the line goes there,
+            # never after the player's sections.
             current = re.sub(r"(?im)^[ \t]*hud[ \t]*=.*\n?", "", current)
-            previous += f"hud={huds[-1].lower()}\n"
+            if current and not current.endswith("\n"):
+                current += "\n"
+            current += f"hud={huds[-1].lower()}\n"
         (engine / "reone.cfg").write_text(current + previous, encoding=encoding)
 
 
@@ -1219,6 +1226,13 @@ foreach ($folder in $folders) {
             $target = [string]$link.TargetPath
             if (-not $target -or (Split-Path -Leaf $target) -ne $env:BOTF_RUNTIME_LAUNCHER) { continue }
             if (-not $target.StartsWith($installed, [StringComparison]::OrdinalIgnoreCase)) { continue }
+            # Beside the new shortcut, an older one under another name is a
+            # duplicate: remove it. Anywhere else, point it at the launcher.
+            if ($file.DirectoryName -eq $folder.TrimEnd('\') -and $file.BaseName -ne $env:BOTF_NAME) {
+                Remove-Item -LiteralPath $file.FullName -Force
+                [Console]::Out.WriteLine('removed ' + $file.FullName)
+                continue
+            }
             Set-Launcher $link
             [Console]::Out.WriteLine('repointed ' + $file.FullName)
         } catch {}
@@ -1254,7 +1268,9 @@ def create_shortcuts(home, engine):
         if result.returncode != 0:
             return None
         output = (result.stdout or b"").decode("utf-8", errors="replace")
-        return [line[len("repointed "):].strip() for line in output.splitlines() if line.startswith("repointed ")]
+        # Older shortcuts repointed, or removed as duplicates of the new one.
+        return [line.split(" ", 1)[1].strip() for line in output.splitlines()
+                if line.startswith(("repointed ", "removed "))]
     except Exception:
         return None
 
@@ -1355,7 +1371,10 @@ def finish_setup(home, engine, game, log=None):
     else:
         append_log(log, f'The "{SHORTCUT_NAME}" shortcuts on the Desktop and in the Start menu run {launcher}')
         for path in repointed:
-            append_log(log, f"Repointed the older shortcut {path} to {launcher}")
+            if Path(path).exists():
+                append_log(log, f"Repointed the older shortcut {path} to {launcher}")
+            else:
+                append_log(log, f"Removed the older shortcut {path}: the new one beside it starts co-op")
         notes.append(f'A "{SHORTCUT_NAME}" shortcut is on your Desktop and in the Start menu.')
         if repointed:
             notes.append(f"Updated {len(repointed)} older shortcut{'s' if len(repointed) > 1 else ''} "

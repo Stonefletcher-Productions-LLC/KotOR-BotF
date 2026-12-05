@@ -918,6 +918,20 @@ class RuntimeUpdateTests(SetupFixture):
         self.assertIn("width=2560\n", text)
         self.assertIsNotNone(installer.ready_engine(self.installed, self.game))
 
+    def test_the_hud_line_stays_above_the_players_sections(self):
+        """v0.2.11 appended it after them, inside [Movies Shown]; that copy is repaired."""
+        encoding = "mbcs" if os.name == "nt" else "utf-8"
+        (self.engine / "reone.cfg").write_text(
+            f"game={self.game}\nk2merge=0\nhud=k2\nwidth=2560\n[Movies Shown]\n01a=1\nhud=k1\n", encoding=encoding)
+        self.write_engine(b"new exe")
+        engine = self.update()
+        text = (engine / "reone.cfg").read_text(encoding=encoding)
+        top, sections = text.split("[Movies Shown]")
+        self.assertEqual(text.count("hud="), 1, text)
+        self.assertIn("hud=k2\n", top)
+        self.assertIn("01a=1", sections)
+        self.assertIsNotNone(installer.ready_engine(self.installed, self.game))
+
     def test_the_release_is_named_beside_the_engine(self):
         with mock.patch.object(installer, "installer_version", return_value="0.2.11.0"):
             self.write_engine(b"new exe")
