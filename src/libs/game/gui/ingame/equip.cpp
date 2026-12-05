@@ -23,6 +23,10 @@
 #include "reone/resource/provider/textures.h"
 #include "reone/resource/strings.h"
 
+#include <algorithm>
+#include <optional>
+#include <utility>
+
 using namespace reone::audio;
 
 using namespace reone::graphics;
@@ -346,10 +350,33 @@ void Equipment::addK1SecondSetSlots() {
     const Spec specs[] {
         {Slot::WeapL2, "WEAP_L2", k1SecondSetExtent(Slot::WeapL2)},
         {Slot::WeapR2, "WEAP_R2", k1SecondSetExtent(Slot::WeapR2)}};
+    // A replacement layout (one authored at display size) has its own
+    // portrait and boxes: the pair goes in the gap it leaves under the
+    // portrait frame, as large as the first set's slots or as the gap allows,
+    // at the frame's two edges, so it covers neither the portrait nor the box
+    // below it.
+    // The frames' art has clear margins, so the gap is measured between what
+    // shows: the portrait picture above and the vitality figure below.
+    std::optional<std::pair<Extent, Extent>> fitted;
+    const auto canvas = _gui->authoredMenuCanvas();
+    if (canvas.x > 0 && _controls.LBL_PORTRAIT && _controls.LBL_VITALITY) {
+        const Extent &portrait = _controls.LBL_PORTRAIT->authoredExtent();
+        const int gapTop = portrait.top + portrait.height;
+        const int gapBottom = _controls.LBL_VITALITY->authoredExtent().top;
+        const int margin = std::max(2, (gapBottom - gapTop) / 12);
+        const int size = std::min({sourceButton->authoredExtent().width, sourceButton->authoredExtent().height,
+                                   gapBottom - gapTop - 2 * margin, portrait.width / 2 - margin});
+        if (size > 0) {
+            const int top = gapTop + (gapBottom - gapTop - size) / 2;
+            fitted = std::make_pair(Extent {portrait.left, top, size, size},
+                                    Extent {portrait.left + portrait.width - size, top, size, size});
+        }
+    }
     for (const auto &spec : specs) {
         auto slotExtent = spec.extent;
-        const auto canvas = _gui->authoredMenuCanvas();
-        if (canvas.x > 0) {
+        if (fitted) {
+            slotExtent = spec.slot == Slot::WeapL2 ? fitted->first : fitted->second;
+        } else if (canvas.x > 0) {
             slotExtent.left = slotExtent.left * canvas.x / 640;
             slotExtent.top = slotExtent.top * canvas.y / 480;
             slotExtent.width = sourceButton->authoredExtent().width;

@@ -12010,8 +12010,10 @@ int Creature::headRow(const TwoDA &appearances) const {
     if (_duplicatedHead) {
         return *_duplicatedHead;
     }
-    // A blank backup head reads as row 0.
-    if (useBackupHead()) {
+    // An appearance with no backup head keeps its own: a blank cell would
+    // read as heads.2da row 0, which in some mod stacks is no head at all
+    // (Carth meeting a leader made from his template lost his).
+    if (useBackupHead() && !appearances.getString(_appearance, "backuphead").empty()) {
         return appearances.getInt(_appearance, "backuphead", 0);
     }
     return appearances.getInt(_appearance, "normalhead", -1);

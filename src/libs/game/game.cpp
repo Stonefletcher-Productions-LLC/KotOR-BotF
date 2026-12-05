@@ -10435,7 +10435,9 @@ void Game::openInGameMenu(InGameMenuTab tab) {
     // The menu runs its opening script with no caller when it opens over the
     // game, not when it moves between pages, and before any page reads what
     // the script sets.
-    if (_screen != Screen::InGameMenu) {
+    // Its script looks things up in the area: with none loaded (the main
+    // menu) there is nothing for it to read.
+    if (_screen != Screen::InGameMenu && _module && _module->area()) {
         _scriptRunner->run(kInGameMenuOpenScript);
     }
     setCursorType(CursorType::Default);
@@ -13053,6 +13055,10 @@ void Game::consoleOpenMenu(const ConsoleArgs &args) {
         {"map", InGameMenuTab::Map},
         {"options", InGameMenuTab::Options},
     }};
+    // The in-game menu is the game's: from the main menu there is none.
+    if (!_module || !_module->area() || _screen == Screen::MainMenu) {
+        throw std::runtime_error("openmenu " + std::string(name) + ": no game is loaded");
+    }
     if (boost::iequals(name, "party") && _inGame && !_inGame->hasPartySelection()) {
         // K1's in-game menu has no Party tab; its party screen is the
         // stand-alone one, as the map's Party Selection button opens it.

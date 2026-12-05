@@ -210,6 +210,23 @@ def main():
                 note="Choose the main Random HD UI Elements.zip. The optional T3-M4 Request.zip is a different download.",
                 search_url="https://www.google.com/search?q=KotOR+mod+Random+HD+UI+Elements.zip",
             )
+        if entry["filename"] == "JAO.7z":
+            # The pinned JAO.7z is a mod-build repack (its unused editions
+            # read "DO NOT USE"). Deadly Stream serves the author's release as
+            # a .rar with the same files at its root; for the body and
+            # lightsaber edition the build installs, every installed file is
+            # the same (checked 2026-12-04: 61 identical files, and
+            # juh_bodysaber.ini differs only in the patcher's window caption).
+            entry.update(
+                source_url="https://deadlystream.com/files/file/1669-juhani-appearance-overhaul/",
+                upstream={
+                    "filename": "Juhani Appearance Overhaul.rar",
+                    "sha256": "e3469c2c9663a20da110875fd54050048f03ff855a4e78b7df1de23b24f3e6f0",
+                    "prefix": "JAO/JAO",
+                },
+                note="Use the Download button on the Deadly Stream page (Juhani Appearance Overhaul.rar, v1.0.0). "
+                     "Do not run the mod's own installer: setup installs the body and lightsaber edition itself.",
+            )
         if entry["filename"] == "Taris_Reskin-10-1-0.zip":
             entry.update(
                 archive_reader="bsdtar",

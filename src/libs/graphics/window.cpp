@@ -18,6 +18,8 @@
 #include "reone/graphics/window.h"
 
 #include <cmath>
+#include <sstream>
+#include <string>
 
 #include "SDL3/SDL.h"
 
@@ -217,6 +219,31 @@ glm::ivec2 Window::pixelSize() const {
 
 void Window::warpMouse(float x, float y) {
     SDL_WarpMouseInWindow(_window, x, y);
+}
+
+std::string Window::describe() const {
+    if (!_window) {
+        return "Display: no window";
+    }
+    const SDL_DisplayID display = SDL_GetDisplayForWindow(_window);
+    const char *name = SDL_GetDisplayName(display);
+    SDL_Rect bounds {};
+    SDL_GetDisplayBounds(display, &bounds);
+    const bool primary = display == SDL_GetPrimaryDisplay();
+    const float scale = SDL_GetDisplayContentScale(display);
+    const glm::ivec2 units = size();
+    const glm::ivec2 pixels = pixelSize();
+    const char *mode = _options.headless   ? "headless"
+                       : _options.borderless ? "borderless"
+                       : _options.fullscreen ? "fullscreen"
+                                             : "windowed";
+    std::ostringstream line;
+    line << "Display: window on \"" << (name ? name : "?") << "\"" << (primary ? " (primary)" : "")
+         << " at " << bounds.x << "," << bounds.y << " " << bounds.w << "x" << bounds.h
+         << " scale " << scale << "; window " << units.x << "x" << units.y
+         << ", " << pixels.x << "x" << pixels.y << " pixels; " << mode
+         << ", layout " << _options.width << "x" << _options.height;
+    return line.str();
 }
 
 } // namespace graphics
