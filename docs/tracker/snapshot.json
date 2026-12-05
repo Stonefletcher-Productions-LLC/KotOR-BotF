@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "repository": "Stonefletcher-Productions-LLC/KotOR-BotF",
-  "generatedAt": "2026-12-05T16:47:11.902Z",
+  "generatedAt": "2026-12-05T16:49:10.891Z",
   "source": "GitHub Actions snapshot",
   "baselineAccepted": false,
   "acceptedRevision": null,
@@ -1207,7 +1207,7 @@
         "bug",
         "co-op"
       ],
-      "updatedAt": "2026-12-05T16:43:56Z",
+      "updatedAt": "2026-12-05T16:48:23Z",
       "closedAt": null,
       "checklist": null
     },
@@ -1286,6 +1286,32 @@
         "co-op"
       ],
       "updatedAt": "2026-12-05T16:47:01Z",
+      "closedAt": null,
+      "checklist": null
+    },
+    {
+      "number": 171,
+      "title": "Guest stops draining host messages: GNS recv queue overflow at 1 MB, repeating",
+      "state": "open",
+      "url": "https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/171",
+      "labels": [
+        "bug",
+        "co-op"
+      ],
+      "updatedAt": "2026-12-05T16:49:00Z",
+      "closedAt": null,
+      "checklist": null
+    },
+    {
+      "number": 172,
+      "title": "Guest's character despawned and respawned around host conversations; slot flips guest/waiting; extra character after Trask recruit",
+      "state": "open",
+      "url": "https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/172",
+      "labels": [
+        "bug",
+        "co-op"
+      ],
+      "updatedAt": "2026-12-05T16:49:06Z",
       "closedAt": null,
       "checklist": null
     }

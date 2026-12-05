@@ -18,7 +18,7 @@ Paired co-op passed a scoped Taris hideout playtest on two Windows PCs. The nati
 
 **Status guide** · **Verified** means the scenario described passed. **Needs validation** means more coverage is needed. **Untested** means the full milestone still lacks a qualifying run.
 
-**Issue snapshot (UTC)** 2026-12-05T16&#58;47&#58;11.902Z · **Evidence reviewed (UTC)** 2026-12-04T22&#58;09&#58;13.000Z
+**Issue snapshot (UTC)** 2026-12-05T16&#58;49&#58;10.891Z · **Evidence reviewed (UTC)** 2026-12-04T22&#58;09&#58;13.000Z
 
 ## Two players, four characters
 
@@ -439,10 +439,12 @@ Campaign progression, mods, networking, and release readiness affect both modes.
 
 Issue status comes from GitHub. The playtest milestones above record campaign validation.
 
-### Open issues (23)
+### Open issues (25)
 
 | Issue | Status | Updated (UTC) |
 | --- | --- | --- |
+| [#172](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/172) Guest's character despawned and respawned around host conversations; slot flips guest/waiting; extra character after Trask recruit | Open | 2026-12-05 |
+| [#171](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/171) Guest stops draining host messages&#58; GNS recv queue overflow at 1 MB, repeating | Open | 2026-12-05 |
 | [#169](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/169) Guest character generation&#58; feats step hard to use | Open | 2026-12-05 |
 | [#168](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/168) Host can't see a joining guest's status; guest gets no progress during the file fingerprint pass | Open | 2026-12-05 |
 | [#167](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/167) Guest sees a plain black screen while waiting for the host (host in the opening crawl, join unanswered) | Open | 2026-12-05 |
