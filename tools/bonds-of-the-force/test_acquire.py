@@ -598,6 +598,14 @@ class EngineBundleTests(unittest.TestCase):
         engine = installer.extract_engine(self.output, self.output / "game")
         self.assertEqual((engine / ".botf-engine-sha256").read_text(encoding="ascii"), digest)
 
+    def test_build_named_engine_folder_is_extracted_as_engine(self):
+        with zipfile.ZipFile(self.kit / "engine.zip", "w") as archive:
+            archive.writestr("KotOR-Coop-BoTF-Windows-0123/engine.exe", b"exe")
+        self.write_digest(hashlib.sha256((self.kit / "engine.zip").read_bytes()).hexdigest())
+        engine = installer.extract_engine(self.output, self.output / "game")
+        self.assertEqual(engine, self.output / "engine")
+        self.assertEqual(sorted(p.name for p in self.output.iterdir()), ["engine"])
+
 
 class PollTests(unittest.TestCase):
     def test_poll_keeps_running_after_a_completion_handler_fails(self):
@@ -875,12 +883,61 @@ class RuntimeUpdateTests(SetupFixture):
         installer.update_runtime(self.installed, self.game)
         self.assertTrue(stale.is_dir())
 
+    def spare_runtimes(self):
+        return sorted(p.name for p in self.installed.iterdir() if p.name.startswith("runtime-"))
+
+    def test_update_runs_the_engine_from_the_same_path(self):
+        self.write_engine(b"new exe")
+        engine = installer.update_runtime(self.installed, self.game)
+        self.assertEqual(engine, self.engine)
+        self.assertEqual(installer.runtime_from_marker(self.installed), self.engine)
+        self.assertEqual((self.installed / "verified-engine.txt").read_text(encoding="utf-8"), "runtime\\engine"
+                         if os.name == "nt" else "runtime/engine")
+        self.assertEqual((engine / "engine.exe").read_bytes(), b"new exe")
+        [previous] = self.spare_runtimes()
+        self.assertEqual((self.installed / previous / "engine" / "engine.exe").read_bytes(), b"exe")
+        self.assertEqual((engine / "saves" / "000001 - Game0" / "savegame.sav").read_bytes(), b"save")
+
     def test_third_update_removes_the_original_runtime(self):
-        first = installer.update_runtime(self.installed, self.game)
+        installer.update_runtime(self.installed, self.game)
+        [first_backup] = self.spare_runtimes()
         second = installer.update_runtime(self.installed, self.game)
-        self.assertFalse(self.engine.exists())
-        self.assertTrue(first.is_dir())
+        self.assertEqual(second, self.engine)
+        [second_backup] = self.spare_runtimes()
+        self.assertNotEqual(first_backup, second_backup)
         self.assertEqual(installer.runtime_from_marker(self.installed), second)
+
+    def test_update_from_a_build_named_runtime_moves_it_to_the_stable_path(self):
+        old = self.installed / "runtime-ab12cd34" / "KotOR-Coop-BoTF-Windows-0123"
+        old.parent.mkdir()
+        self.engine.rename(old)
+        (self.installed / "runtime").rmdir()
+        (self.installed / "verified-engine.txt").write_text(str(old.relative_to(self.installed)), encoding="utf-8")
+        engine = installer.update_runtime(self.installed, self.game)
+        self.assertEqual(engine, self.installed / "runtime" / "engine")
+        self.assertEqual((engine / "saves" / "000001 - Game0" / "savegame.sav").read_bytes(), b"save")
+        self.assertTrue(old.is_dir(), "previous runtime is kept")
+
+    def test_engine_in_use_keeps_running_from_the_new_folder(self):
+        real_rename = Path.rename
+
+        def locked(path, target):
+            if path == self.installed / "runtime":
+                raise PermissionError("in use")
+            return real_rename(path, target)
+
+        with mock.patch.object(Path, "rename", locked):
+            engine = installer.update_runtime(self.installed, self.game)
+        self.assertNotEqual(engine, self.engine)
+        self.assertTrue(engine.parent.name.startswith("runtime-"))
+        self.assertEqual(installer.runtime_from_marker(self.installed), engine)
+        self.assertTrue((self.engine / "engine.exe").is_file())
+        # The next update moves it into place.
+        self.assertEqual(installer.update_runtime(self.installed, self.game), self.engine)
+
+    def test_marker_left_behind_by_an_interrupted_move_still_finds_the_engine(self):
+        (self.installed / "verified-engine.txt").write_text("runtime-ab12cd34/engine", encoding="utf-8")
+        self.assertEqual(installer.runtime_from_marker(self.installed), self.engine)
 
     def test_failed_update_removes_its_partial_runtime(self):
         before = sorted(self.installed.iterdir())

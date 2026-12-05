@@ -3,12 +3,29 @@ import argparse
 import hashlib
 import json
 import stat
+import time
 from collections import Counter, defaultdict
 from pathlib import Path
 
 
+PROGRESS_SECONDS = 1.0
+
+
 def audit(game, scope, *, groups=None):
     rows = {}
+    # Progress goes by bytes read, about once a second: the first folders hold
+    # few, very large files (data, movies), so a count of files alone sits
+    # still for half the check and then races.
+    checked = 0
+    last_report = time.monotonic()
+
+    def report(force=False):
+        nonlocal last_report
+        now = time.monotonic()
+        if force or now - last_report >= PROGRESS_SECONDS:
+            last_report = now
+            print(f"Checked {len(rows)} files, {checked} bytes", flush=True)
+
     for name in scope:
         path = game / name
         files = path.rglob("*") if path.is_dir() else (path,)
@@ -24,9 +41,11 @@ def audit(game, scope, *, groups=None):
                 for block in iter(lambda: stream.read(1024 * 1024), b""):
                     digest.update(block)
                     size += len(block)
+                    checked += len(block)
+                    report()
             rows[key] = [key, size, digest.hexdigest()]
-            if len(rows) % 500 == 0:
-                print(f"Checked {len(rows)} files", flush=True)
+            report()
+    report(force=True)
     manifest = hashlib.sha256()
     group_hashes = defaultdict(hashlib.sha256)
     group_counts = Counter()

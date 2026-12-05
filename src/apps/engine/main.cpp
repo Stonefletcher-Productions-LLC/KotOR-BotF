@@ -33,6 +33,7 @@
 
 #include "reone/game/cooplogshare.h"
 #include "reone/graphics/surfacedetail.h"
+#include "reone/net/fingerprint.h"
 #include "reone/resource/savesroot.h"
 
 using namespace reone;
@@ -92,6 +93,24 @@ int main(int argc, char **argv) {
         }
         if (!exe.empty()) {
             resource::savesRootOverride() = exe.parent_path() / "saves";
+        }
+    }
+
+    // engine.exe --coop-prewarm <game folder>: the installer builds the co-op
+    // file check's digest cache when setup finishes, so the player's first
+    // Co-op does not read the whole game. It writes the same cache beside
+    // engine.exe that Co-op uses and opens no window.
+    if (argc == 3 && std::string(argv[1]) == "--coop-prewarm") {
+        if (exe.empty()) {
+            return 4;
+        }
+        try {
+            auto fingerprint = net::fingerprintInstall(std::filesystem::path(argv[2]), {},
+                                                       exe.parent_path() / "coop-fingerprint-k1.cache");
+            return fingerprint.present ? 0 : 5;
+        } catch (const std::exception &ex) {
+            std::cerr << "Co-op prewarm failed: " << ex.what() << std::endl;
+            return 6;
         }
     }
 

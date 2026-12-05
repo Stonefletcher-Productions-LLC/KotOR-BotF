@@ -52,6 +52,9 @@ def default_home(game=""):
 BACKUP_NAME = re.compile(r"backup-\.b-[a-z0-9_]{8}")
 RUNTIME_NAME = re.compile(r"runtime(?:-[a-z0-9_]{8})?")
 RUNTIME_MARKER = ".botf-runtime"
+# The engine always runs from installed/runtime/engine.
+STABLE_RUNTIME = "runtime"
+ENGINE_FOLDER = "engine"
 # Working folders a setup makes in the setup folder: its stage, the stage's
 # extracted mods and the extraction scratch folder. A crash leaves them behind.
 STAGE_NAME = re.compile(r"\.b-[a-z0-9_]{8}")
@@ -249,8 +252,16 @@ def extract_engine(destination, staged_game):
         roots = {acquire._safe_member(name).parts[0] for name in archive.namelist()}
         if len(roots) != 1:
             raise ValueError("Engine ZIP must have one top-level directory.")
+        root = roots.pop()
+        engine = destination / ENGINE_FOLDER
+        if root.casefold() != ENGINE_FOLDER and engine.exists():
+            raise FileExistsError(f"{engine} already exists.")
         archive.extractall(destination)
-    engine = destination / roots.pop()
+    if root.casefold() != ENGINE_FOLDER:
+        # The bundle's folder is named after its build. A fixed name keeps the
+        # engine's path the same across updates, so Windows Firewall's
+        # permission for engine.exe and the shortcuts stay valid.
+        (destination / root).rename(engine)
     if not (engine / "engine.exe").is_file():
         raise ValueError("Engine ZIP is missing engine.exe.")
     (engine / "reone.cfg").write_text(
@@ -431,10 +442,57 @@ def preserve_runtime_data(old, engine):
 def runtime_from_marker(installed):
     marker = installed / "verified-engine.txt"
     if marker.is_file():
-        engine = (installed / marker.read_text(encoding="utf-8").strip()).resolve()
+        relative = Path(marker.read_text(encoding="utf-8").strip())
+        engine = (installed / relative).resolve()
+        if not engine.is_dir() and len(relative.parts) == 2 and RUNTIME_NAME.fullmatch(relative.parts[0]):
+            # An update stopped after moving its runtime into place but before
+            # recording the new path.
+            engine = (installed / STABLE_RUNTIME / relative.parts[1]).resolve()
         if engine != installed and engine.is_relative_to(installed) and engine.is_dir():
             return engine
     return None
+
+
+def _spare_runtime_name(installed):
+    while True:
+        name = f"runtime-{os.urandom(4).hex()}"
+        if not (installed / name).exists():
+            return name
+
+
+def settle_runtime(installed, engine):
+    """Move a freshly switched-to runtime to installed/runtime, keeping the
+    folder it replaces under a runtime-xxxxxxxx name. Returns (engine, the
+    replaced folder or None). If Windows will not move the folders, the engine
+    keeps running from where it is and the next update tries again."""
+    stable = installed / STABLE_RUNTIME
+    current = engine.relative_to(installed).parts[0]
+    if current == STABLE_RUNTIME or not RUNTIME_NAME.fullmatch(current):
+        return engine, None
+    if stable.exists() and not _plain_directory(stable):
+        return engine, None
+    source = installed / current
+    displaced = None
+    try:
+        if stable.exists():
+            displaced = installed / _spare_runtime_name(installed)
+            stable.rename(displaced)
+        try:
+            source.rename(stable)
+        except OSError:
+            if displaced is not None:
+                displaced.rename(stable)
+            raise
+    except OSError:
+        return engine, None
+    settled = stable / engine.relative_to(source)
+    marker = installed / "verified-engine.tmp"
+    try:
+        marker.write_text(str(settled.relative_to(installed)), encoding="utf-8")
+        marker.replace(installed / "verified-engine.txt")
+    except OSError:
+        marker.unlink(missing_ok=True)  # runtime_from_marker still finds the moved runtime
+    return settled, displaced
 
 
 def _plain_directory(path):
@@ -614,9 +672,13 @@ def update_runtime(installed, game):
             except OSError:
                 pass
         raise
-    keep = {extract_root.name}
-    if previous is not None:
-        keep.add(previous.relative_to(installed).parts[0])
+    previous_folder = previous.relative_to(installed).parts[0] if previous is not None else None
+    keep = {extract_root.name, previous_folder}
+    engine, displaced = settle_runtime(installed, engine)
+    if engine.is_relative_to(installed / STABLE_RUNTIME):
+        # installed/runtime now holds the new engine. Keep the previous runtime,
+        # which may have just moved aside from installed/runtime.
+        keep = {STABLE_RUNTIME, displaced.name if previous_folder == STABLE_RUNTIME and displaced else previous_folder}
     try:
         prune_runtimes(installed, keep, engine, game)
     except OSError:
@@ -755,12 +817,19 @@ def kit_message(problems):
     return f"{KIT_MISSING}\n\nMissing or damaged:\n{shown}"
 
 
-def expected_verify_files():
+def expected_verify_size():
+    """(files, bytes) the verifier checks, from the recorded manifest; 0 for what is unknown."""
     try:
         manifest = json.loads((HERE / "mod-stack-manifest.json").read_text(encoding="utf-8"))
-        return int(next(receipt for receipt in manifest["receipts"] if receipt["role"] == "source")["files"])
+        receipt = next(receipt for receipt in manifest["receipts"] if receipt["role"] == "source")
     except (OSError, ValueError, KeyError, StopIteration, TypeError):
-        return 0
+        return 0, 0
+    def number(key):
+        try:
+            return max(0, int(receipt.get(key) or 0))
+        except (TypeError, ValueError):
+            return 0
+    return number("files"), number("bytes")
 
 
 # Windows job objects: a worker in a kill-on-close job dies with the installer.
@@ -931,6 +1000,49 @@ def create_shortcuts(engine):
         return result.returncode == 0
     except Exception:
         return False
+
+
+COOP_PREWARM_SECONDS = 30 * 60
+
+
+def prewarm_coop(engine, game, progress=None):
+    """Have the engine record the co-op file check's digests now, so the
+    player's first Co-op does not read the whole game first. Optional: any
+    failure leaves Co-op to do it later. Returns True when the cache is ready."""
+    try:
+        executable = engine / "engine.exe" if engine is not None else None
+        if executable is None or not executable.is_file() or not (game / "chitin.key").is_file():
+            return False
+        # Only the engine this installer carries knows the flag; an older one
+        # would start the game instead.
+        if (engine / ".botf-engine-sha256").read_text(encoding="ascii").strip() != engine_package_digest():
+            return False
+        if progress:
+            progress("Preparing the co-op file check, so Co-op starts quickly")
+        process = subprocess.Popen([str(executable), "--coop-prewarm", str(game)], cwd=engine,
+                                   stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                   creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    except (OSError, ValueError, IndexError):
+        return False
+    contain_worker(process)
+    deadline = time.monotonic() + COOP_PREWARM_SECONDS
+    try:
+        while True:
+            try:
+                return process.wait(timeout=1) == 0
+            except subprocess.TimeoutExpired:
+                if time.monotonic() > deadline:
+                    return False
+                acquire.check_cancelled()
+    except acquire.SetupCancelled:
+        return False
+    finally:
+        if process.poll() is None:
+            process.kill()
+            try:
+                process.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                pass
 
 
 def shortcut_note(engine):
@@ -1168,7 +1280,9 @@ def publish_stage(home, stage, mode, progress, *, resumed=False):
         ) from error
     (installed / VERIFIED_STAGE_MARKER).unlink(missing_ok=True)
     (installed / "verification-failed.txt").unlink(missing_ok=True)
-    note = shortcut_note(runtime_from_marker(installed))
+    engine = runtime_from_marker(installed)
+    prewarm_coop(engine, setup_game(installed), progress)
+    note = shortcut_note(engine)
     if mode == "game":
         leftover = remove_work_files(stage) + remove_work_files(extracted)
         message = f"Repair passed verification. Previous game files saved in {backup}.{leftover}"
@@ -1369,9 +1483,10 @@ class Installer:
     def start_progress(self, *, verify_only=False):
         """A fresh view of the setup about to run, from the archives it has now.
         A check of an existing setup shows only the verification."""
+        files, size = expected_verify_size()
         self.progress_model = setup_progress.SetupProgress(
             self.catalog, list(getattr(self, "missing", [])),
-            verify_only=verify_only, verify_total=expected_verify_files())
+            verify_only=verify_only, verify_total=files, verify_bytes=size)
         self.mod_table.delete(*self.mod_table.get_children())
         for name in self.progress_model.order:
             self.mod_table.insert("", "end", iid=name, values=self.row_values(name),
@@ -1931,6 +2046,7 @@ class Installer:
             else:
                 (engine / ".botf-engine-sha256").write_text(engine_package_digest(), encoding="ascii")
             (installed / "verification-failed.txt").unlink(missing_ok=True)
+            prewarm_coop(engine, game, progress)
             return "Existing setup passed verification. Co-op is ready to launch." + shortcut_note(engine)
         self.start(work, verification_home=home, launch_after=launch_after, track="verify")
 

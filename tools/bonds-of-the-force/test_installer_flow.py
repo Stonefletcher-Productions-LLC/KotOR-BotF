@@ -1,13 +1,17 @@
 """Tests for the installer's setup flow: crash recovery, publishing a verified
 build, worker errors, the window's busy state, kit and folder checks."""
+import contextlib
 import hashlib
+import io
 import os
 from pathlib import Path
 import queue
+import runpy
 import subprocess
 import sys
 import tempfile
 import time
+from types import SimpleNamespace
 import unittest
 from unittest import mock
 import zipfile
@@ -563,6 +567,42 @@ class ProgressViewTests(unittest.TestCase):
         self.assertTrue(model.finished)
         self.assertEqual(model.overall_fraction(), 1.0)
 
+    def test_verify_bar_follows_bytes_when_the_size_is_known(self):
+        model = setup_progress.SetupProgress(self.catalog, verify_only=True, verify_total=21398,
+                                             verify_bytes=26_400_000_000)
+        model.update("Checking existing game resources against the recorded baseline")
+        # The first folders are a few huge files: 87 files are half the bytes.
+        model.update("Checked 87 files, 13200000000 bytes")
+        self.assertAlmostEqual(model.overall_fraction(), 0.5)
+        self.assertEqual(model.stage_text(), "Verifying the game: 13.2 of 26.4 GB checked (87 files)")
+
+    def test_full_install_does_not_sit_at_the_verify_threshold(self):
+        model = setup_progress.SetupProgress(self.catalog, verify_total=21398, verify_bytes=26_400_000_000)
+        model.update("Applying the recorded mods. See Open log for details after this step.")
+        model.update("[203/203] Last step")
+        model.update("Verifying the installed game against the recorded baseline")
+        start = model.overall_fraction()
+        model.update("Checked 61 files, 6600000000 bytes")
+        self.assertGreater(model.overall_fraction(), start + 0.02)
+        self.assertLessEqual(start, 0.9)
+
+    def test_verifier_reports_progress_inside_a_large_first_file(self):
+        verifier = runpy.run_path(str(Path(installer.__file__).with_name("verify-mod-stack.py")))
+        with tempfile.TemporaryDirectory() as folder:
+            game = Path(folder)
+            (game / "movies").mkdir()
+            (game / "movies" / "big.bik").write_bytes(b"x" * (3 * 1024 * 1024))
+            clock = iter(range(0, 1000, 2))
+            output = io.StringIO()
+            with mock.patch.dict(verifier["audit"].__globals__,
+                                 {"time": SimpleNamespace(monotonic=lambda: next(clock))}), \
+                    contextlib.redirect_stdout(output):
+                verifier["audit"](game, ["movies"])
+        lines = output.getvalue().splitlines()
+        self.assertGreaterEqual(len(lines), 3, lines)
+        self.assertEqual(lines[0], "Checked 0 files, 1048576 bytes")
+        self.assertEqual(lines[-1], f"Checked 1 files, {3 * 1024 * 1024} bytes")
+
     def test_returning_for_downloads_is_a_wait_not_a_failure(self):
         model = setup_progress.SetupProgress(self.catalog, [self.catalog[0]])
         model.update("Downloading a.7z")
@@ -641,3 +681,49 @@ class ReadinessTests(Fixture):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CoopPrewarmTests(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        root = Path(folder.name)
+        self.engine, self.game, self.kit = root / "engine", root / "game", root / "kit"
+        for path in (self.engine, self.game, self.kit):
+            path.mkdir()
+        (self.engine / "engine.exe").write_bytes(b"exe")
+        (self.game / "chitin.key").write_bytes(b"key")
+        (self.kit / "ENGINE-SHA256.txt").write_text("ab" * 32 + "  engine.zip\n", encoding="ascii")
+        (self.engine / ".botf-engine-sha256").write_text("ab" * 32, encoding="ascii")
+        patcher = mock.patch.object(installer, "HERE", self.kit)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def fake_engine(self, code):
+        process = mock.Mock()
+        process.wait.return_value = code
+        process.poll.return_value = code
+        return process
+
+    def test_builds_the_cache_with_the_bundled_engine(self):
+        messages = []
+        with mock.patch.object(installer.subprocess, "Popen", return_value=self.fake_engine(0)) as popen, \
+                mock.patch.object(installer, "contain_worker"):
+            self.assertTrue(installer.prewarm_coop(self.engine, self.game, messages.append))
+        command = popen.call_args.args[0]
+        self.assertEqual(command, [str(self.engine / "engine.exe"), "--coop-prewarm", str(self.game)])
+        self.assertEqual(popen.call_args.kwargs["cwd"], self.engine)
+        self.assertEqual(len(messages), 1)
+
+    def test_an_engine_from_another_build_is_never_started(self):
+        (self.engine / ".botf-engine-sha256").write_text("cd" * 32, encoding="ascii")
+        with mock.patch.object(installer.subprocess, "Popen") as popen:
+            self.assertFalse(installer.prewarm_coop(self.engine, self.game))
+        popen.assert_not_called()
+
+    def test_a_failure_only_leaves_the_work_to_co_op(self):
+        with mock.patch.object(installer.subprocess, "Popen", return_value=self.fake_engine(6)), \
+                mock.patch.object(installer, "contain_worker"):
+            self.assertFalse(installer.prewarm_coop(self.engine, self.game))
+        with mock.patch.object(installer.subprocess, "Popen", side_effect=OSError("blocked")):
+            self.assertFalse(installer.prewarm_coop(self.engine, self.game))
