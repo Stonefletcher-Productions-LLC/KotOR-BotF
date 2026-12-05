@@ -307,3 +307,45 @@ TEST(InventoryDisturbed, last_disturbed_is_invalid_before_any_disturbance) {
     EXPECT_EQ(1, container->getLocalNumber(kLocalDisturber));
     EXPECT_EQ(1, creature->getLocalNumber(kLocalDisturber));
 }
+
+// Repro: the K1 Community Patch moves the Therangen obelisk's script
+// (k_pkor_therangen, korr_m37aa) from OnInvDisturbed to OnClosed. There it
+// reads GetInventoryDisturbItem to check a grenade was given, then destroys it
+// and starts the bridge cutscene. A placeable closed after a Give must still
+// report what the Give put in, or the obelisk never blows.
+TEST(InventoryDisturbed, a_placeable_closed_after_a_give_reports_the_given_item) {
+    DisturbedFixture fixture;
+    auto giver = fixture.addCreature();
+    auto grenade = fixture.addItemTo(*giver);
+    auto obelisk = fixture.game.newPlaceable();
+    obelisk->setOnClosed("disturbed_closed");
+
+    uint32_t given = giveItemToContainer(fixture.game, *giver, grenade, *obelisk);
+    ASSERT_NE(script::kObjectInvalid, given);
+    fixture.probe("disturbed_closed", giver->id(), given);
+    obelisk->onClosed(giver->id());
+
+    EXPECT_EQ(1, probeRuns()["disturbed_closed"]);
+    EXPECT_EQ(1, obelisk->getLocalNumber(kLocalDisturber));
+    EXPECT_EQ(1, obelisk->getLocalNumber(kLocalItem)) << "GetInventoryDisturbItem in OnClosed";
+    EXPECT_EQ(static_cast<int>(InventoryDisturbType::Added), obelisk->getLocalNumber(kLocalType));
+}
+
+// Taking from a placeable and closing it reports the take: the type is
+// Removed, not the Added that GetInventoryDisturbType returns by default.
+TEST(InventoryDisturbed, a_placeable_closed_after_a_take_reports_the_taken_item_as_removed) {
+    DisturbedFixture fixture;
+    auto taker = fixture.addCreature();
+    auto container = fixture.game.newPlaceable();
+    auto item = fixture.addItemTo(*container);
+    container->setOnClosed("disturbed_closed_take");
+
+    container->runOnInvDisturbed(taker->id(), InventoryDisturbType::Removed, item->id());
+    fixture.probe("disturbed_closed_take", taker->id(), item->id());
+    container->onClosed(taker->id());
+
+    EXPECT_EQ(1, probeRuns()["disturbed_closed_take"]);
+    EXPECT_EQ(1, container->getLocalNumber(kLocalDisturber));
+    EXPECT_EQ(1, container->getLocalNumber(kLocalItem));
+    EXPECT_EQ(static_cast<int>(InventoryDisturbType::Removed), container->getLocalNumber(kLocalType));
+}
