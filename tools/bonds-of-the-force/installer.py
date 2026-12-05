@@ -37,13 +37,70 @@ DEFAULT_HOME = LEGACY_HOME
 SETUP_FOLDER_NAME = "Bonds of the Force"
 
 
+# The setup folder of the last setup that finished on this PC, so an update
+# finds a setup the player put somewhere other than the default.
+LAST_SETUP_RECORD = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "Bonds of the Force Installer" / "last-setup.txt"
+# The setup folder's launcher as a shortcut stores it (ANSI or UTF-16 text).
+_SHORTCUT_TARGET = re.compile(r'([A-Za-z]:\\[^\x00-\x1f<>"|?*]*?)\\Launch Co-op\.cmd', re.IGNORECASE)
+
+
+def is_setup_folder(path):
+    try:
+        return path is not None and (path / "installed").is_dir()
+    except OSError:
+        return False
+
+
+def remembered_home():
+    """The setup folder an earlier setup on this PC finished in, or None: the
+    record this installer keeps, else the folder an existing "Bonds of the
+    Force Co-op" shortcut starts co-op from (installers before the record)."""
+    try:
+        recorded = Path(LAST_SETUP_RECORD.read_text(encoding="utf-8").strip())
+        if recorded.is_absolute() and is_setup_folder(recorded):
+            return recorded
+    except (OSError, ValueError):
+        pass
+    for folder in (desktop_folder(), start_menu_folder()):
+        if folder is None:
+            continue
+        try:
+            data = (folder / f"{SHORTCUT_NAME}.lnk").read_bytes()
+        except OSError:
+            continue
+        texts = (data.decode("utf-16-le", errors="ignore"), data[1:].decode("utf-16-le", errors="ignore"),
+                 data.decode("latin-1"))
+        for text in texts:
+            for match in _SHORTCUT_TARGET.finditer(text):
+                home = Path(match.group(1))
+                if is_setup_folder(home):
+                    return home
+    return None
+
+
+def remember_home(home):
+    """Record the setup folder for the next installer. Optional. Like the
+    shortcuts, only the packaged installer (or BOTF_SHORTCUTS=1) records it."""
+    if not shortcuts_enabled():
+        return
+    try:
+        LAST_SETUP_RECORD.parent.mkdir(parents=True, exist_ok=True)
+        LAST_SETUP_RECORD.write_text(str(home), encoding="utf-8")
+    except OSError:
+        pass
+
+
 def default_home(game=""):
     """Where a new setup goes: beside the game, at the root of its drive,
     not in AppData. The game copy and mod cache take tens of gigabytes, and
-    the game's drive is the one the player chose for games. An existing
-    setup in the earlier default folder keeps being used."""
+    the game's drive is the one the player chose for games. An existing setup
+    in the earlier default folder, or the folder the last setup on this PC
+    finished in, keeps being used, so an update never starts a second setup."""
     if any((LEGACY_HOME / name).exists() for name in ("installed", "archives")):
         return LEGACY_HOME
+    remembered = remembered_home()
+    if remembered is not None:
+        return remembered
     anchor = Path(game).anchor if game else ""
     if not anchor:
         anchor = os.environ.get("SystemDrive", "C:") + "\\"
@@ -276,7 +333,8 @@ def extract_engine(destination, staged_game):
         # The bundle's folder is named after its build. A fixed name keeps the
         # engine's path the same across updates, so Windows Firewall's
         # permission for engine.exe and the shortcuts stay valid.
-        (destination / root).rename(engine)
+        # Antivirus may still be scanning the files just extracted.
+        rename_with_retry(destination / root, engine)
     if not (engine / "engine.exe").is_file():
         raise ValueError("Engine ZIP is missing engine.exe.")
     (engine / "reone.cfg").write_text(
@@ -284,7 +342,31 @@ def extract_engine(destination, staged_game):
         encoding="mbcs" if os.name == "nt" else "utf-8",
     )
     (engine / ".botf-engine-sha256").write_text(engine_package_digest(), encoding="ascii")
+    write_release_name(engine)
     return engine
+
+
+RELEASE_FILE = "INSTALLER-RELEASE.txt"
+
+
+def release_name():
+    """This installer's release, such as "v0.2.11"; None when run from source."""
+    parts = installer_version().split(".")
+    if len(parts) < 3 or not all(part.isdigit() for part in parts):
+        return None
+    return "v" + ".".join(parts[:3])
+
+
+def write_release_name(engine):
+    """Name the release beside the engine: the launcher shows it in its title,
+    so two players can compare releases when co-op reports a version mismatch.
+    A separate file, as the engine bundle's own files stay exactly as packaged."""
+    name = release_name()
+    if name:
+        try:
+            (engine / RELEASE_FILE).write_text(f"release {name}\n", encoding="ascii")
+        except OSError:
+            pass
 
 
 def validate_runtime_path(game):
@@ -452,7 +534,16 @@ def preserve_runtime_data(old, engine):
     if (old / "reone.cfg").is_file():
         current = (engine / "reone.cfg").read_text(encoding=encoding)
         previous = (old / "reone.cfg").read_text(encoding=encoding)
+        # game and k2merge belong to this setup. The HUD is the player's choice
+        # (the launcher offers KotOR II owners its look), so it carries over.
+        # The last hud line is the one in effect.
+        huds = re.findall(r"(?im)^[ \t]*hud[ \t]*=[ \t]*(k1|k2)[ \t]*$", previous)
         previous = re.sub(r"(?im)^[ \t]*(?:game|k2merge|hud)[ \t]*=.*\n?", "", previous)
+        if previous and not previous.endswith("\n"):
+            previous += "\n"
+        if huds:
+            current = re.sub(r"(?im)^[ \t]*hud[ \t]*=.*\n?", "", current)
+            previous += f"hud={huds[-1].lower()}\n"
         (engine / "reone.cfg").write_text(current + previous, encoding=encoding)
 
 
@@ -488,17 +579,22 @@ def settle_runtime(installed, engine):
         return engine, None
     if stable.exists() and not _plain_directory(stable):
         return engine, None
+    try:
+        if stable.exists() and running_engines(stable):
+            return engine, None  # the game is running from it: move it next time
+    except Exception:
+        pass
     source = installed / current
     displaced = None
     try:
         if stable.exists():
             displaced = installed / _spare_runtime_name(installed)
-            stable.rename(displaced)
+            rename_with_retry(stable, displaced)
         try:
-            source.rename(stable)
+            rename_with_retry(source, stable)
         except OSError:
             if displaced is not None:
-                displaced.rename(stable)
+                rename_with_retry(displaced, stable)
             raise
     except OSError:
         return engine, None
@@ -729,9 +825,22 @@ def retire_runtimes(installed, engine, game):
     except OSError:
         return removed, kept, archives
     stamp = time.strftime("%Y%m%d-%H%M%S")
+    try:
+        programs = running_programs()
+    except (OSError, AttributeError):
+        programs = None
     for path in entries:
         if (not RUNTIME_NAME.fullmatch(path.name) or not _plain_directory(path)
                 or engine.is_relative_to(path) or game.is_relative_to(path) or not _runtime_marked(path)):
+            continue
+        # The game may have been started from an older runtime while setup
+        # verified (minutes after setup checked it was closed). Removing files
+        # from under it would break it, and its new saves would land in a
+        # folder nothing starts any more. Keep it; the next setup carries
+        # its saves forward and retires it.
+        if programs is None or running_engines(path, programs):
+            kept.append((path, "the game was running from it" if programs is not None
+                         else "Windows did not say whether the game is running from it"))
             continue
         archive = installed / RETIRED_DATA / f"{path.name}-{stamp}"
         try:
@@ -1062,9 +1171,8 @@ if exist "%BOTF_INSTALLED%verified-engine.txt" set /p BOTF_ENGINE=<"%BOTF_INSTAL
 if defined BOTF_ENGINE if exist "%BOTF_INSTALLED%%BOTF_ENGINE%\Play KotOR Co-op.cmd" goto launch
 set "BOTF_ENGINE=runtime\engine"
 if exist "%BOTF_INSTALLED%%BOTF_ENGINE%\Play KotOR Co-op.cmd" goto launch
-echo No verified Bonds of the Force engine was found in %BOTF_INSTALLED%
-echo Open the Bonds of the Force installer and select Verify existing setup in Advanced.
-pause
+rem The shortcut starts this window minimized: show the problem in a new window.
+start "Bonds of the Force" cmd /c "echo No verified Bonds of the Force engine was found in this setup folder.& echo Open the Bonds of the Force installer and select Verify existing setup in Advanced.& echo.& pause"
 exit /b 1
 :launch
 cd /d "%BOTF_INSTALLED%%BOTF_ENGINE%"
@@ -1152,6 +1260,16 @@ def create_shortcuts(home, engine):
 
 
 COOP_PREWARM_SECONDS = 30 * 60
+SEM_FAILCRITICALERRORS = 0x0001
+SEM_NOOPENFILEERRORBOX = 0x8000
+
+
+def set_error_mode(mode):
+    """Set this process's Windows error mode; returns the previous one (0 elsewhere)."""
+    try:
+        return ctypes.windll.kernel32.SetErrorMode(mode) if os.name == "nt" else 0
+    except (OSError, AttributeError):
+        return 0
 
 
 def prewarm_coop(engine, game, progress=None):
@@ -1167,10 +1285,17 @@ def prewarm_coop(engine, game, progress=None):
         if (engine / ".botf-engine-sha256").read_text(encoding="ascii").strip() != engine_package_digest():
             return False
         if progress:
-            progress("Preparing the co-op file check, so Co-op starts quickly")
-        process = subprocess.Popen([str(executable), "--coop-prewarm", str(game)], cwd=engine,
-                                   stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                                   creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            progress("Preparing the co-op file check, so Co-op starts quickly. "
+                     "This reads the game once more and can take a few minutes.")
+        # The engine inherits this error mode: a Windows error box (a missing
+        # DLL, say) would wait, unseen, for someone to close it.
+        previous_mode = set_error_mode(SEM_FAILCRITICALERRORS | SEM_NOOPENFILEERRORBOX)
+        try:
+            process = subprocess.Popen([str(executable), "--coop-prewarm", str(game)], cwd=engine,
+                                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                       creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        finally:
+            set_error_mode(previous_mode)
     except (OSError, ValueError, IndexError):
         return False
     contain_worker(process)
@@ -1182,9 +1307,7 @@ def prewarm_coop(engine, game, progress=None):
             except subprocess.TimeoutExpired:
                 if time.monotonic() > deadline:
                     return False
-                acquire.check_cancelled()
-    except acquire.SetupCancelled:
-        return False
+                acquire.check_cancelled()  # a cancel stops setup here: no launch after it
     finally:
         if process.poll() is None:
             process.kill()
@@ -1207,15 +1330,41 @@ def append_log(log, text):
 
 
 def finish_setup(home, engine, game, log=None):
-    """The last steps after a verified install, repair or update: retire the
-    older engine runtimes, write the setup folder's launcher and point the
-    shortcuts at it. Each step is written to log. Returns notes for the
-    completion message; never fails a setup that has already passed verification."""
+    """The last steps after a verified install, repair or update: write the
+    setup folder's launcher, point the shortcuts at it, then retire the older
+    engine runtimes. Retiring comes last, so no launcher or shortcut is left
+    pointing at a removed folder. Each step is written to log. Returns notes
+    for the completion message; never fails a setup that has already passed
+    verification."""
     installed = home / "installed"
     notes = []
     if engine is None:
         return ""
     append_log(log, f"Current engine: {engine}")
+    remember_home(home)
+    try:
+        launcher = write_launcher(home)
+        append_log(log, f"Wrote the setup folder's launcher {launcher}")
+    except OSError as error:
+        append_log(log, f"Could not write the setup folder's launcher: {error}")
+        append_log(log, "Older engine runtimes were left in place, as older shortcuts may still start them")
+        return ""
+    repointed = create_shortcuts(home, engine)
+    if repointed is None:
+        append_log(log, "Shortcuts were not created or updated")
+    else:
+        append_log(log, f'The "{SHORTCUT_NAME}" shortcuts on the Desktop and in the Start menu run {launcher}')
+        for path in repointed:
+            append_log(log, f"Repointed the older shortcut {path} to {launcher}")
+        notes.append(f'A "{SHORTCUT_NAME}" shortcut is on your Desktop and in the Start menu.')
+        if repointed:
+            notes.append(f"Updated {len(repointed)} older shortcut{'s' if len(repointed) > 1 else ''} "
+                         "to start the current engine.")
+    if repointed is None and shortcuts_enabled():
+        # Older shortcuts may still start an older runtime: keep them all
+        # until a later setup has repointed the shortcuts.
+        append_log(log, "Older engine runtimes were left in place until the shortcuts can be updated")
+        return "\n" + "\n".join(notes) if notes else ""
     try:
         removed, kept, archives = retire_runtimes(installed, engine, game)
     except Exception as error:
@@ -1233,23 +1382,6 @@ def finish_setup(home, engine, game, log=None):
                      "saves made with older engines are in the current setup.")
     if archives:
         notes.append(f"Logs, settings and any save slot both engines wrote are kept in {installed / RETIRED_DATA}.")
-    try:
-        launcher = write_launcher(home)
-        append_log(log, f"Wrote the setup folder's launcher {launcher}")
-    except OSError as error:
-        append_log(log, f"Could not write the setup folder's launcher: {error}")
-        return "\n" + "\n".join(notes) if notes else ""
-    repointed = create_shortcuts(home, engine)
-    if repointed is None:
-        append_log(log, "Shortcuts were not created or updated")
-    else:
-        append_log(log, f'The "{SHORTCUT_NAME}" shortcuts on the Desktop and in the Start menu run {launcher}')
-        for path in repointed:
-            append_log(log, f"Repointed the older shortcut {path} to {launcher}")
-        notes.insert(0, f'A "{SHORTCUT_NAME}" shortcut is on your Desktop and in the Start menu.')
-        if repointed:
-            notes.insert(1, f"Updated {len(repointed)} older shortcut{'s' if len(repointed) > 1 else ''} "
-                            "to start the current engine.")
     return "\n" + "\n".join(notes) if notes else ""
 
 
@@ -1288,6 +1420,18 @@ def desktop_folder():
         except (OSError, AttributeError):
             pass
     return Path.home() / "Desktop"
+
+
+def start_menu_folder():
+    """The player's Start menu Programs folder, or None."""
+    if os.name == "nt":
+        try:
+            buffer = ctypes.create_unicode_buffer(260)
+            if ctypes.windll.shell32.SHGetFolderPathW(None, 0x02, None, 0, buffer) == 0 and buffer.value:
+                return Path(buffer.value)
+        except (OSError, AttributeError):
+            pass
+    return None
 
 
 def support_bundle(home, game, destination):
@@ -1539,7 +1683,7 @@ class Installer:
         except (tk.TclError, ValueError):
             self.scale = 1.0
 
-        root.title(TITLE)
+        root.title(f"{TITLE} {release_name()}" if release_name() else TITLE)
         root.minsize(*self.clamp_size(640, 360))
         root.configure(bg="#111b26")
         root.protocol("WM_DELETE_WINDOW", self.close)

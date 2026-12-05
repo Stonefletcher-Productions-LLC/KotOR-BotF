@@ -7102,7 +7102,7 @@ TEST_F(CoopClientHostileTest, a_host_of_another_protocol_shows_a_version_mismatc
     hostSends(net::encode(reject));
 
     EXPECT_EQ(CoopSession::JoinProgress::Failed, _session->joinProgress());
-    EXPECT_EQ("Version mismatch: you and the host need the same build of the game.", _session->failureMessage());
+    EXPECT_EQ("Version mismatch: you and the host have different releases. Compare the version in each launcher's title bar and update the older one.", _session->failureMessage());
 }
 
 TEST_F(CoopClientHostileTest, messages_a_host_never_sends_are_counted_and_change_nothing) {

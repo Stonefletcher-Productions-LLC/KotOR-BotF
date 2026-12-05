@@ -30,8 +30,8 @@ with the SHA-256 value published alongside it.
 
 By default, setup goes in "<game drive>\Bonds of the Force", for example
 D:\Bonds of the Force when KotOR is installed on D:. An earlier setup in
-%LOCALAPPDATA%\Bonds of the Force keeps being used. Choose another folder
-in Advanced.
+%LOCALAPPDATA%\Bonds of the Force, or the folder your last setup used, keeps
+being used. Choose another folder in Advanced.
 
 Antivirus software sometimes quarantines HoloPatcher.exe, the mod patcher
 inside Unique Sith Governor (USG1.2.7z). If setup reports it missing or
@@ -92,8 +92,9 @@ New setup
    Select Cancel setup to stop. A download can take until its current network
    read finishes to cancel. Setup keeps downloads it has already validated.
 5. After verification, the installer opens the BoTF launcher. Paste the host's
-   invite there or in Co-op. Both players need the same engine build
-   and matching files. This profile uses KotOR 1 gameplay without the K2 merge.
+   invite there or in Co-op. Both players need the same installer release
+   (the launcher's title bar shows it, for example v0.2.11) and matching
+   files. This profile uses KotOR 1 gameplay without the K2 merge.
    You can still start your original game for single-player from Steam or your
    usual shortcut. Use the BoTF launcher for co-op.
 
@@ -106,6 +107,23 @@ were never recorded. The movie input is Pops Maellard's original-frame-rate
 The archive inventory and permission evidence are in archive-catalog.json and
 permissions.json. The bundled releases are for noncommercial use. Keep their
 authors' notices intact. Game files and saves are supplied by the tester.
+
+Updating
+Run the new installer and select Set up and launch. It finds the setup folder
+you used last, checks your game files, and replaces only the engine. Saves,
+settings, your HUD choice and the co-op file cache carry over. The game must
+be closed while it updates.
+
+Uninstalling
+1. Delete the setup folder (by default "Bonds of the Force" at the root of
+   your game's drive, or the folder you chose under Advanced). It holds the
+   copy of the game, the mod archives and the saves: copy
+   installed\runtime\engine\saves somewhere first if you want to keep them.
+2. Delete the "Bonds of the Force Co-op" shortcuts from your Desktop and from
+   the Start menu.
+3. Delete %LOCALAPPDATA%\Bonds of the Force Installer, and
+   %LOCALAPPDATA%\Bonds of the Force if it exists (earlier installers).
+Your Steam copy of KotOR is never changed, so it needs nothing.
 
 Engine source for this preview
 https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/commit/@ENGINE_COMMIT@

@@ -104,7 +104,10 @@ $form.FormBorderStyle = "FixedDialog"
 $form.MaximizeBox = $false
 $form.ClientSize = New-Object System.Drawing.Size(560, 366)
 $form.Font = New-Object System.Drawing.Font("Segoe UI", 9)
-$version = Join-Path $Root "VERSION.txt"
+# The installer names its release (v0.2.x) beside the engine; players compare it
+# when co-op reports a version mismatch. A package run on its own shows its build.
+$version = Join-Path $Root "INSTALLER-RELEASE.txt"
+if (-not (Test-Path $version)) { $version = Join-Path $Root "VERSION.txt" }
 if (Test-Path $version) { $form.Text += " - " + ((Get-Content $version | Select-Object -First 1) -replace '^(build|release) ', '') }
 
 function Add-Control($control, $x, $y, $w, $h) {

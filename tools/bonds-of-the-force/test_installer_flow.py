@@ -18,6 +18,19 @@ import zipfile
 
 import installer
 
+_record_folder = None
+
+
+def setUpModule():
+    # Tests never write this PC's real setup-folder record.
+    global _record_folder
+    _record_folder = tempfile.TemporaryDirectory()
+    installer.LAST_SETUP_RECORD = Path(_record_folder.name) / "last-setup.txt"
+
+
+def tearDownModule():
+    _record_folder.cleanup()
+
 
 class CoopCacheCarryTests(unittest.TestCase):
     """Players were asked to wait for the co-op file check again after
@@ -858,3 +871,61 @@ class CoopPrewarmTests(unittest.TestCase):
             self.assertFalse(installer.prewarm_coop(self.engine, self.game))
         with mock.patch.object(installer.subprocess, "Popen", side_effect=OSError("blocked")):
             self.assertFalse(installer.prewarm_coop(self.engine, self.game))
+
+
+class RememberedSetupFolderTests(unittest.TestCase):
+    """An update finds a setup the player put somewhere other than the default."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name).resolve()
+        self.home = self.root / "My Games" / "BoTF setup"
+        (self.home / "installed").mkdir(parents=True)
+        self.desktop = self.root / "Desktop"
+        self.desktop.mkdir()
+        for patcher in (mock.patch.object(installer, "LAST_SETUP_RECORD", self.root / "state" / "last-setup.txt"),
+                        mock.patch.object(installer, "LEGACY_HOME", self.root / "legacy"),
+                        mock.patch.object(installer, "desktop_folder", return_value=self.desktop),
+                        mock.patch.object(installer, "start_menu_folder", return_value=None)):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def test_the_folder_the_last_setup_finished_in_is_offered(self):
+        with mock.patch.object(installer, "shortcuts_enabled", return_value=True):
+            installer.remember_home(self.home)
+        self.assertEqual(installer.default_home(r"D:\Steam\KotOR"), self.home)
+
+    def test_a_run_from_source_records_nothing(self):
+        with mock.patch.object(installer, "shortcuts_enabled", return_value=False):
+            installer.remember_home(self.home)
+        self.assertFalse(installer.LAST_SETUP_RECORD.exists())
+
+    def test_an_older_installers_shortcut_names_the_setup_folder(self):
+        target = str(self.home / installer.LAUNCHER_NAME)
+        # A shortcut stores its target as ANSI in the link info and as UTF-16
+        # in its string data; either is enough.
+        link = b"L\x00\x00\x00" + b"\x00" * 40 + target.encode("utf-16-le") + b"\x00\x00"
+        (self.desktop / f"{installer.SHORTCUT_NAME}.lnk").write_bytes(link)
+        self.assertEqual(installer.remembered_home(), self.home)
+        (self.desktop / f"{installer.SHORTCUT_NAME}.lnk").write_bytes(b"\x00" * 7 + target.encode("latin-1") + b"\x00")
+        self.assertEqual(installer.remembered_home(), self.home)
+
+    def test_a_folder_without_a_setup_is_not_offered(self):
+        installer.LAST_SETUP_RECORD.parent.mkdir(parents=True)
+        installer.LAST_SETUP_RECORD.write_text(str(self.root / "gone"), encoding="utf-8")
+        self.assertIsNone(installer.remembered_home())
+        self.assertEqual(installer.default_home(r"D:\Steam\KotOR"), Path("D:\\") / installer.SETUP_FOLDER_NAME)
+
+
+class PrewarmCancelTests(CoopPrewarmTests):
+    def test_cancelling_during_the_prewarm_stops_setup_and_the_engine(self):
+        process = mock.Mock()
+        process.wait.side_effect = subprocess.TimeoutExpired("engine.exe", 1)
+        process.poll.return_value = None
+        with mock.patch.object(installer.subprocess, "Popen", return_value=process), \
+                mock.patch.object(installer, "contain_worker"), \
+                mock.patch.object(installer.acquire, "check_cancelled", side_effect=installer.acquire.SetupCancelled()):
+            with self.assertRaises(installer.acquire.SetupCancelled):
+                installer.prewarm_coop(self.engine, self.game)
+        process.kill.assert_called_once()
