@@ -5,6 +5,7 @@ import os
 from pathlib import Path, PurePosixPath
 import queue
 import struct
+import subprocess
 import tempfile
 import unittest
 import urllib.error
@@ -102,6 +103,57 @@ class EscapedFilenameTests(unittest.TestCase):
             cached = acquire.import_archive(self.entry, download, root / "archives")
             self.assertEqual(cached.name, "Ajunta&#39;s Swords.7z")
             self.assertEqual(acquire.inspect_archives([self.entry], root / "archives"), [])
+
+
+class TarReliabilityTests(unittest.TestCase):
+    """v0.2.6 on DESKTOP-EH736B8: tar failed with no output at a random
+    archive, while the same command run without a console always worked."""
+
+    def completed(self, code, stdout="", stderr=""):
+        return subprocess.CompletedProcess(["tar", "-xf", "a b.rar"], code, stdout, stderr)
+
+    def test_tar_runs_without_a_console(self):
+        with mock.patch.object(acquire.subprocess, "Popen") as popen:
+            process = popen.return_value.__enter__.return_value
+            process.communicate.return_value = ("", "")
+            process.returncode = 0
+            acquire.extract_command(["tar", "-tf", "x"])
+        kwargs = popen.call_args.kwargs
+        self.assertEqual(kwargs["creationflags"], getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        self.assertIs(kwargs["stdin"], subprocess.DEVNULL)
+
+    def test_a_silent_failure_is_retried_and_a_reported_one_is_not(self):
+        cleared = []
+        runs = [self.completed(-1073741502), self.completed(0)]
+        with mock.patch.object(acquire, "extract_command", side_effect=runs), \
+                mock.patch.object(acquire.time, "sleep"):
+            acquire._run_tar(["tar"], "extract a", before_retry=lambda: cleared.append(1))
+        self.assertEqual(cleared, [1])
+        with mock.patch.object(acquire, "extract_command", return_value=self.completed(1, stderr="Truncated RAR")), \
+                self.assertRaises(ValueError) as caught:
+            acquire._run_tar(["tar"], "extract a")
+        self.assertIn("Truncated RAR", str(caught.exception))
+
+    def test_a_failure_reports_code_command_and_output(self):
+        with mock.patch.object(acquire, "extract_command", return_value=self.completed(-1073741502)), \
+                mock.patch.object(acquire.time, "sleep"), self.assertRaises(ValueError) as caught:
+            acquire._run_tar(["tar", "-xf", "a b.rar"], "extract a b.rar")
+        message = str(caught.exception)
+        self.assertIn("0xC0000142", message)
+        self.assertIn('Command: tar -xf "a b.rar"', message)
+
+    def test_a_failed_extraction_is_kept_on_request(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            extracted = Path(temporary) / "out"
+            logged = []
+            with mock.patch.dict(os.environ, {"BOTF_KEEP_WORK": "1"}), self.assertRaises(RuntimeError):
+                with acquire._work_directory(extracted, logged.append) as work:
+                    (work / "partial.txt").write_text("x")
+                    raise RuntimeError("tar failed")
+            kept = [p for p in Path(temporary).iterdir() if p.name.startswith("out-failed-")]
+            self.assertEqual(len(kept), 1)
+            self.assertTrue((kept[0] / "partial.txt").is_file())
+            self.assertIn("Kept the failed extraction", logged[0])
 
 
 class IssueReportTests(unittest.TestCase):

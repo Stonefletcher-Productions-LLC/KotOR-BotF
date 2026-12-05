@@ -1,5 +1,6 @@
 """Collect exact-name mod inputs in a dedicated cache before modifying the game."""
 
+from contextlib import contextmanager
 from contextvars import ContextVar
 import hashlib
 import html
@@ -45,8 +46,13 @@ def copy_stream(source, target):
 
 def extract_command(command):
     check_cancelled()
+    # tar.exe is a console program. Started from the windowed installer it
+    # would get a console of its own each time; when Windows cannot set one
+    # up, tar dies at start (0xC0000142) with no output, at random archives.
+    # No console, as the installer's other helpers run.
     with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                          text=True, errors="replace") as process:
+                          stdin=subprocess.DEVNULL, text=True, errors="replace",
+                          creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)) as process:
         while True:
             try:
                 stdout, stderr = process.communicate(timeout=1)
@@ -590,14 +596,11 @@ def _extract_tar(file, folder):
         raise FileNotFoundError("Windows tar.exe is required for this archive.")
     # bsdtar refuses paths with '..' and symlink traversal by default. Only
     # regular files and directories are accepted before any write.
-    listing = extract_command([tar, "-tvf", str(file)])
-    if listing.returncode:
-        raise ValueError(f"Could not list {file.name}: {listing.stderr.strip()}")
+    listing = _run_tar([tar, "-tvf", str(file)], f"list {file.name}")
     if not listing.stdout or any(not line.startswith(("-", "d")) or " link to " in line
                                  for line in listing.stdout.splitlines()):
         raise ValueError(f"{file.name} contains unsupported entries")
-    members = extract_command([tar, "-tf", str(file)])
-    members.check_returncode()
+    members = _run_tar([tar, "-tf", str(file)], f"list {file.name}")
     # Windows folders ignore case, so names differing only by case would overwrite each other.
     seen = set()
     for member in members.stdout.splitlines():
@@ -605,9 +608,61 @@ def _extract_tar(file, folder):
         if key in seen:
             raise ValueError(f"Duplicate member in {file.name}: {member}")
         seen.add(key)
-    result = extract_command([tar, "-xf", str(file), "-C", str(folder)])
-    if result.returncode:
-        raise ValueError(f"Could not extract {file.name}: {result.stderr.strip()}")
+
+    def clear():
+        for child in list(folder.iterdir()):
+            shutil.rmtree(child) if child.is_dir() else child.unlink()
+    _run_tar([tar, "-xf", str(file), "-C", str(folder)], f"extract {file.name}", before_retry=clear)
+
+
+def _tar_failure(action, result):
+    """What a failed tar run reports: everything it left, as the exit code
+    alone (0xC0000142: it could not start) is often the only clue."""
+    code = result.returncode
+    lines = [f"Could not {action}: tar exited with {code} (0x{code & 0xFFFFFFFF:08X})",
+             f"Command: {subprocess.list2cmdline(result.args)}"]
+    for label, text in (("Output", result.stdout), ("Errors", result.stderr)):
+        text = (text or "").strip()
+        if text:
+            lines.append(f"{label}: {text[-2000:]}")
+    return "\n".join(lines)
+
+
+def _run_tar(command, action, *, attempts=3, before_retry=None):
+    """Run tar; a run that fails without a word (the process did not start
+    or was stopped from outside) is tried again, a reported error is not."""
+    for attempt in range(attempts):
+        result = extract_command(command)
+        if not result.returncode:
+            return result
+        silent = not (result.stderr or "").strip()
+        if not silent or attempt == attempts - 1:
+            raise ValueError(_tar_failure(action, result))
+        check_cancelled()
+        time.sleep(2 * (attempt + 1))
+        if before_retry:
+            before_retry()
+
+
+@contextmanager
+def _work_directory(extracted_dir, log):
+    """A scratch folder beside \\p extracted_dir, removed afterwards. With
+    BOTF_KEEP_WORK=1 a failed extraction's folder is kept for inspection."""
+    temporary = Path(tempfile.mkdtemp(prefix="x", dir=extracted_dir.parent))
+    try:
+        yield temporary
+    except BaseException:
+        if os.environ.get("BOTF_KEEP_WORK") == "1":
+            kept = extracted_dir.with_name(f"{extracted_dir.name}-failed-{temporary.name}")
+            try:
+                temporary.rename(kept)
+                log(f"Kept the failed extraction for inspection: {kept}")
+            except OSError as error:
+                log(f"Could not keep the failed extraction ({error}); it is at {temporary}")
+            raise
+        shutil.rmtree(temporary, ignore_errors=True)
+        raise
+    shutil.rmtree(temporary, ignore_errors=True)
 
 
 def unpack_archives(catalog, archive_dir, extracted_dir, log=print):
@@ -619,7 +674,7 @@ def unpack_archives(catalog, archive_dir, extracted_dir, log=print):
     if extracted_dir.exists():
         raise FileExistsError(f"Choose a new extraction directory: {extracted_dir}")
     extracted_dir.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix="x", dir=extracted_dir.parent, ignore_cleanup_errors=True) as temporary:
+    with _work_directory(extracted_dir, log) as temporary:
         work = Path(temporary) / "mods"
         work.mkdir()
         for index, entry in enumerate(catalog, 1):
