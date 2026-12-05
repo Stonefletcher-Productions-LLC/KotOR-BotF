@@ -46,6 +46,12 @@ folder and a new setup folder. Verification works without any mod downloads.
 If the installer offers Update and launch, close co-op and select it. The
 installer verifies your game and migrates the runtime with its saves and
 settings. Keep the same setup folder to reuse the installed game and cache.
+Start co-op from the "Bonds of the Force Co-op" shortcut or from
+"Launch Co-op.cmd" in the setup folder: they always start the current engine.
+An update points older shortcuts to "Play KotOR Co-op.cmd" at it, and removes
+older engine folders after copying their saves into the current one. Their
+logs, and any save slot both engines wrote, are kept in
+installed\retired-runtime-data. Open log shows what the update changed.
 When the game matches, the installer restores missing or damaged BoTF
 launcher files as needed. Open log shows any resource groups that differ.
 

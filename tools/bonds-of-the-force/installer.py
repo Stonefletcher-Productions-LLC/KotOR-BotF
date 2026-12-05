@@ -5,6 +5,7 @@ import argparse
 from contextlib import contextmanager
 from contextvars import ContextVar
 import ctypes
+import filecmp
 import hashlib
 import json
 import os
@@ -62,6 +63,20 @@ STALE_WORK = re.compile(r"\.b-[a-z0-9_]{8}(?:-mods)?|x[a-z0-9_]{8}")
 # A stage that passed verification but could not be moved into place.
 VERIFIED_STAGE_MARKER = "verified-stage.txt"
 SHORTCUT_NAME = "Bonds of the Force Co-op"
+# The setup folder's launcher. It starts whichever runtime installed/verified-engine.txt
+# names, so it and the shortcuts to it stay valid when an update moves the engine.
+LAUNCHER_NAME = "Launch Co-op.cmd"
+# What a runtime's own launcher is called; shortcuts to it go stale after an update.
+RUNTIME_LAUNCHER = "Play KotOR Co-op.cmd"
+# Player files the engine and its launcher write beside engine.exe. Folders
+# with these names hold player data wherever they are in a runtime.
+PLAYER_FOLDERS = ("saves", "logs", "reports", "enhanced_textures")
+PLAYER_FILE = re.compile(r"(?i)reone\.cfg|reone_settings\.ini|.*\.log|coop[-_].*\.(?:bin|json|cache)")
+# Player files the current engine rebuilds; its own copy is newer than an old runtime's.
+REBUILT_PLAYER_FILE = re.compile(r"(?i)enhanced_textures[\\/].*|coop-fingerprint-.*\.cache")
+# Where retiring an old runtime keeps its player files that differ from the
+# current engine's (its logs, its reone.cfg, a save the current engine also has).
+RETIRED_DATA = "retired-runtime-data"
 
 KIT_MISSING = ("Part of the installer is missing. Extract the whole zip again; "
                "if it keeps disappearing, your antivirus removed it.")
@@ -427,10 +442,12 @@ def preserve_runtime_data(old, engine):
     # (file id, size, time). An engine update leaves the game files as they
     # are, so the cache stays valid; without it the first Co-op after every
     # update re-reads the whole game. A repair rebuilds the game files, whose
-    # new identities make the cache re-read them.
-    for name in ("coop-fingerprint-k1.cache", "coop-fingerprint-k2.cache"):
-        if (old / name).is_file():
-            shutil.copy2(old / name, engine / name)
+    # new identities make the cache re-read them. A guest's character
+    # (coop_guest_*.bin) and the rejoin record (coop_rejoin.json) are
+    # beside engine.exe too.
+    for path in old.iterdir():
+        if path.is_file() and re.fullmatch(r"(?i)coop[-_].*\.(?:bin|json|cache)", path.name):
+            shutil.copy2(path, engine / path.name)
     encoding = "mbcs" if os.name == "nt" else "utf-8"
     if (old / "reone.cfg").is_file():
         current = (engine / "reone.cfg").read_text(encoding=encoding)
@@ -628,27 +645,108 @@ def finish_repair(home, backup, message):
 
 
 def _runtime_marked(path):
+    """A folder an installer extracted an engine into: its marker, an engine
+    stamp, or (before engines were stamped) an engine beside its launcher."""
     try:
-        return (path / RUNTIME_MARKER).is_file() or any(
-            (child / ".botf-engine-sha256").is_file() for child in path.iterdir() if child.is_dir())
+        if (path / RUNTIME_MARKER).is_file():
+            return True
+        for child in (path, *(child for child in path.iterdir() if child.is_dir())):
+            if (child / ".botf-engine-sha256").is_file():
+                return True
+            if (child / "engine.exe").is_file() and (child / RUNTIME_LAUNCHER).is_file():
+                return True
     except OSError:
         return False
+    return False
 
 
-def prune_runtimes(installed, keep, engine, game):
-    """Remove engine runtimes other than the kept ones that carry installer markers."""
-    removed = []
-    for path in sorted(installed.iterdir()):
-        if (path.name in keep or not RUNTIME_NAME.fullmatch(path.name) or not _plain_directory(path)
-                or engine.is_relative_to(path) or game.is_relative_to(path) or not _runtime_marked(path)
-                or not saves_carried_forward(path, engine)):
+def player_file(relative):
+    """Where a file at relative (inside an old runtime folder) belongs in the
+    current engine folder, or None when it is part of the engine, not the player's."""
+    parts = relative.parts
+    for index, part in enumerate(parts[:-1]):
+        if part.casefold() in PLAYER_FOLDERS:
+            return Path(*parts[index:])
+    # Loose files sit beside engine.exe: in the runtime folder or the engine folder in it.
+    if len(parts) <= 2 and PLAYER_FILE.fullmatch(parts[-1]):
+        return Path(parts[-1])
+    return None
+
+
+def carry_runtime_data(folder, engine, archive):
+    """Carry an old runtime's player files before it is removed.
+
+    A save or other player file the current engine lacks is copied into it, so
+    a game saved with the old engine (from a shortcut that still started it)
+    shows up in the current one. The old engine's own logs, and a file the
+    current engine has with other contents (reone.cfg, a save slot both
+    engines wrote), are copied to archive instead, keeping the current
+    engine's version in place; caches and generated textures the current
+    engine has are not kept. Returns the number of files archived. Raises
+    OSError when a file cannot be read or copied, so the folder is not removed."""
+    if engine.is_relative_to(folder) or folder.is_relative_to(engine):
+        raise ValueError(f"{folder} holds the current engine.")
+    def fail(error):
+        raise error
+    archived = 0
+    for root, _, files in os.walk(folder, onerror=fail):
+        for name in files:
+            source = Path(root) / name
+            relative = source.relative_to(folder)
+            belongs = player_file(relative)
+            if belongs is None:
+                continue
+            target = engine / belongs
+            # An old engine's own log is never the current one's: it is only kept aside.
+            loose_log = len(belongs.parts) == 1 and belongs.suffix.casefold() == ".log"
+            if not target.exists() and not loose_log:
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(source, target)
+                continue
+            if target.exists() and (REBUILT_PLAYER_FILE.fullmatch(belongs.as_posix())
+                                    or filecmp.cmp(source, target, shallow=True)):
+                continue
+            kept = archive / relative
+            kept.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(source, kept)
+            archived += 1
+    return archived
+
+
+def retire_runtimes(installed, engine, game):
+    """Remove the engine runtimes an installer made, other than the current one,
+    after carrying their player files into the current engine (carry_runtime_data).
+
+    Shortcuts and the setup folder's launcher start the current runtime, so an
+    older one is never started again; a folder Windows will not let go of is
+    kept and tried again after the next update. Returns (removed paths,
+    (path, reason) pairs for runtimes kept, folders holding archived player files)."""
+    removed, kept, archives = [], [], []
+    if engine is None or not engine.is_relative_to(installed):
+        return removed, kept, archives
+    try:
+        entries = sorted(installed.iterdir())
+    except OSError:
+        return removed, kept, archives
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    for path in entries:
+        if (not RUNTIME_NAME.fullmatch(path.name) or not _plain_directory(path)
+                or engine.is_relative_to(path) or game.is_relative_to(path) or not _runtime_marked(path)):
+            continue
+        archive = installed / RETIRED_DATA / f"{path.name}-{stamp}"
+        try:
+            if carry_runtime_data(path, engine, archive):
+                archives.append(archive)
+        except (OSError, ValueError) as error:
+            kept.append((path, f"its saves and settings could not be copied ({error})"))
             continue
         try:
             _remove_tree(path)
-        except OSError:
+        except OSError as error:
+            kept.append((path, f"Windows would not let it be removed ({error.strerror or error})"))
             continue
         removed.append(path)
-    return removed
+    return removed, kept, archives
 
 
 def update_runtime(installed, game):
@@ -672,17 +770,8 @@ def update_runtime(installed, game):
             except OSError:
                 pass
         raise
-    previous_folder = previous.relative_to(installed).parts[0] if previous is not None else None
-    keep = {extract_root.name, previous_folder}
-    engine, displaced = settle_runtime(installed, engine)
-    if engine.is_relative_to(installed / STABLE_RUNTIME):
-        # installed/runtime now holds the new engine. Keep the previous runtime,
-        # which may have just moved aside from installed/runtime.
-        keep = {STABLE_RUNTIME, displaced.name if previous_folder == STABLE_RUNTIME and displaced else previous_folder}
-    try:
-        prune_runtimes(installed, keep, engine, game)
-    except OSError:
-        pass
+    # The runtime this replaces is retired by finish_setup once the update is done.
+    engine, _ = settle_runtime(installed, engine)
     return engine
 
 
@@ -962,17 +1051,70 @@ def _run_hidden(command, **options):
                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), **options)
 
 
+LAUNCHER_SCRIPT = r"""@echo off
+rem Bonds of the Force: starts co-op with the engine this setup last verified.
+rem The installer rewrites this file on every install and update, and its
+rem shortcuts run it, so they keep working when an update moves the engine.
+setlocal
+set "BOTF_INSTALLED=%~dp0installed\"
+set "BOTF_ENGINE="
+if exist "%BOTF_INSTALLED%verified-engine.txt" set /p BOTF_ENGINE=<"%BOTF_INSTALLED%verified-engine.txt"
+if defined BOTF_ENGINE if exist "%BOTF_INSTALLED%%BOTF_ENGINE%\Play KotOR Co-op.cmd" goto launch
+set "BOTF_ENGINE=runtime\engine"
+if exist "%BOTF_INSTALLED%%BOTF_ENGINE%\Play KotOR Co-op.cmd" goto launch
+echo No verified Bonds of the Force engine was found in %BOTF_INSTALLED%
+echo Open the Bonds of the Force installer and select Verify existing setup in Advanced.
+pause
+exit /b 1
+:launch
+cd /d "%BOTF_INSTALLED%%BOTF_ENGINE%"
+call "%BOTF_INSTALLED%%BOTF_ENGINE%\Play KotOR Co-op.cmd"
+"""
+
+
+def write_launcher(home):
+    """Write the setup folder's launcher (LAUNCHER_SCRIPT) and return its path."""
+    launcher = home / LAUNCHER_NAME
+    temporary = launcher.with_name(launcher.name + ".tmp")
+    temporary.write_bytes(LAUNCHER_SCRIPT.replace("\r\n", "\n").replace("\n", "\r\n").encode("ascii"))
+    temporary.replace(launcher)
+    return launcher
+
+
 SHORTCUT_SCRIPT = r"""
 $ErrorActionPreference = 'Stop'
 $shell = New-Object -ComObject WScript.Shell
-foreach ($folder in [Environment]::GetFolderPath('Desktop'), [Environment]::GetFolderPath('Programs')) {
+$folders = @(if ($env:BOTF_SHORTCUT_FOLDERS) { $env:BOTF_SHORTCUT_FOLDERS -split ';' } else {
+    [Environment]::GetFolderPath('Desktop'), [Environment]::GetFolderPath('Programs') })
+function Set-Launcher($link) {
+    $link.TargetPath = $env:BOTF_TARGET
+    $link.Arguments = ''
+    $link.WorkingDirectory = $env:BOTF_DIRECTORY
+    $link.WindowStyle = 7
+    if ($env:BOTF_ICON) { $link.IconLocation = $env:BOTF_ICON }
+    $link.Save()
+}
+foreach ($folder in $folders) {
     if (-not $folder) { continue }
     $link = $shell.CreateShortcut((Join-Path $folder ($env:BOTF_NAME + '.lnk')))
-    $link.TargetPath = $env:BOTF_TARGET
-    $link.WorkingDirectory = $env:BOTF_DIRECTORY
-    if ($env:BOTF_ICON) { $link.IconLocation = $env:BOTF_ICON }
     $link.Description = 'Play KotOR co-op with Bonds of the Force'
-    $link.Save()
+    Set-Launcher $link
+}
+# A shortcut to a runtime's own launcher starts that runtime's engine even
+# after an update has replaced it: point it at the setup folder's launcher.
+$installed = $env:BOTF_INSTALLED.TrimEnd('\') + '\'
+foreach ($folder in $folders) {
+    if (-not $folder) { continue }
+    foreach ($file in @(Get-ChildItem -LiteralPath $folder -Filter '*.lnk' -Recurse -Depth 1 -ErrorAction SilentlyContinue)) {
+        try {
+            $link = $shell.CreateShortcut($file.FullName)
+            $target = [string]$link.TargetPath
+            if (-not $target -or (Split-Path -Leaf $target) -ne $env:BOTF_RUNTIME_LAUNCHER) { continue }
+            if (-not $target.StartsWith($installed, [StringComparison]::OrdinalIgnoreCase)) { continue }
+            Set-Launcher $link
+            [Console]::Out.WriteLine('repointed ' + $file.FullName)
+        } catch {}
+    }
 }
 """
 
@@ -982,24 +1124,31 @@ def shortcuts_enabled():
     return os.name == "nt" and (getattr(sys, "frozen", False) or os.environ.get("BOTF_SHORTCUTS") == "1")
 
 
-def create_shortcuts(engine):
-    """Create or refresh the Desktop and Start Menu shortcuts to engine's launcher.
-    Returns True when Windows made them. Never raises."""
+def create_shortcuts(home, engine):
+    """Create or rewrite the Desktop and Start Menu shortcuts to the setup
+    folder's launcher, and repoint older shortcuts there that start a runtime's
+    own launcher in this setup. Returns the repointed shortcuts' paths, or None
+    when Windows did not make the shortcuts. Never raises."""
     try:
         if engine is None or not shortcuts_enabled():
-            return False
-        target = engine / "Play KotOR Co-op.cmd"
+            return None
+        target = home / LAUNCHER_NAME
         if not target.is_file():
-            return False
+            return None
         icon = engine / "engine.exe"
         environment = dict(os.environ, BOTF_NAME=SHORTCUT_NAME, BOTF_TARGET=str(target),
-                           BOTF_DIRECTORY=str(engine), BOTF_ICON=f"{icon},0" if icon.is_file() else "")
+                           BOTF_DIRECTORY=str(home), BOTF_INSTALLED=str(home / "installed"),
+                           BOTF_RUNTIME_LAUNCHER=RUNTIME_LAUNCHER,
+                           BOTF_ICON=f"{icon},0" if icon.is_file() else "")
         powershell = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "WindowsPowerShell" / "v1.0" / "powershell.exe"
         result = _run_hidden([str(powershell), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
                               "-Command", SHORTCUT_SCRIPT], env=environment)
-        return result.returncode == 0
+        if result.returncode != 0:
+            return None
+        output = (result.stdout or b"").decode("utf-8", errors="replace")
+        return [line[len("repointed "):].strip() for line in output.splitlines() if line.startswith("repointed ")]
     except Exception:
-        return False
+        return None
 
 
 COOP_PREWARM_SECONDS = 30 * 60
@@ -1045,10 +1194,69 @@ def prewarm_coop(engine, game, progress=None):
                 pass
 
 
-def shortcut_note(engine):
-    if create_shortcuts(engine):
-        return f'\nA "{SHORTCUT_NAME}" shortcut is on your Desktop and in the Start menu.'
-    return ""
+def append_log(log, text):
+    """Add a timestamped line to a setup log; a log that cannot be written is skipped."""
+    if log is None:
+        return
+    try:
+        with Path(log).open("a", encoding="utf-8") as stream:
+            for line in str(text).splitlines() or [""]:
+                print(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {line}", file=stream)
+    except OSError:
+        pass
+
+
+def finish_setup(home, engine, game, log=None):
+    """The last steps after a verified install, repair or update: retire the
+    older engine runtimes, write the setup folder's launcher and point the
+    shortcuts at it. Each step is written to log. Returns notes for the
+    completion message; never fails a setup that has already passed verification."""
+    installed = home / "installed"
+    notes = []
+    if engine is None:
+        return ""
+    append_log(log, f"Current engine: {engine}")
+    try:
+        removed, kept, archives = retire_runtimes(installed, engine, game)
+    except Exception as error:
+        removed, kept, archives = [], [], []
+        append_log(log, f"Older engine runtimes were left in place: {error}")
+    for path in removed:
+        append_log(log, f"Removed older engine runtime {path} after copying its saves and settings forward")
+    for path, reason in kept:
+        append_log(log, f"Kept older engine runtime {path} because {reason}")
+        notes.append(f"Kept the older engine in {path} because {reason}.")
+    for archive in archives:
+        append_log(log, f"Player files from an older engine that differ from the current ones are in {archive}")
+    if removed:
+        notes.append(f"Removed {len(removed)} older engine folder{'s' if len(removed) > 1 else ''}; "
+                     "saves made with older engines are in the current setup.")
+    if archives:
+        notes.append(f"Logs, settings and any save slot both engines wrote are kept in {installed / RETIRED_DATA}.")
+    try:
+        launcher = write_launcher(home)
+        append_log(log, f"Wrote the setup folder's launcher {launcher}")
+    except OSError as error:
+        append_log(log, f"Could not write the setup folder's launcher: {error}")
+        return "\n" + "\n".join(notes) if notes else ""
+    repointed = create_shortcuts(home, engine)
+    if repointed is None:
+        append_log(log, "Shortcuts were not created or updated")
+    else:
+        append_log(log, f'The "{SHORTCUT_NAME}" shortcuts on the Desktop and in the Start menu run {launcher}')
+        for path in repointed:
+            append_log(log, f"Repointed the older shortcut {path} to {launcher}")
+        notes.insert(0, f'A "{SHORTCUT_NAME}" shortcut is on your Desktop and in the Start menu.')
+        if repointed:
+            notes.insert(1, f"Updated {len(repointed)} older shortcut{'s' if len(repointed) > 1 else ''} "
+                            "to start the current engine.")
+    return "\n" + "\n".join(notes) if notes else ""
+
+
+def update_log_path(home):
+    """A new install log for an update or check of an existing setup. Named
+    like the install logs, so Open log and the support bundle include it."""
+    return home / f"install-work-update-{time.strftime('%Y%m%d-%H%M%S')}-{os.getpid()}.log"
 
 
 def installer_version():
@@ -1246,13 +1454,14 @@ def check_setup_space(home, folder, catalog, missing, game=None):
     return f"Setup drive has {free / 1024**3:.1f} GiB free. Estimated use: {locations}."
 
 
-def publish_stage(home, stage, mode, progress, *, resumed=False):
+def publish_stage(home, stage, mode, progress, *, resumed=False, log=None):
     """Move a stage that passed verification into place and return the completion message.
 
     mode "full": the stage becomes the setup (the current one, if any, is
     kept as a backup). mode "game": only the stage's game replaces the
     setup's game. If Windows will not let go of the folders, the stage is
-    kept with a marker, so the next run publishes it without redoing the work."""
+    kept with a marker, so the next run publishes it without redoing the work.
+    Its last steps (finish_setup) are written to log."""
     installed = home / "installed"
     extracted = stage.with_name(f"{stage.name}-mods")
     backup_path = home / f"backup-{stage.name}"
@@ -1281,8 +1490,10 @@ def publish_stage(home, stage, mode, progress, *, resumed=False):
     (installed / VERIFIED_STAGE_MARKER).unlink(missing_ok=True)
     (installed / "verification-failed.txt").unlink(missing_ok=True)
     engine = runtime_from_marker(installed)
+    append_log(log, f"Setup passed verification and is in place in {installed}")
     prewarm_coop(engine, setup_game(installed), progress)
-    note = shortcut_note(engine)
+    progress("Removing older engine folders and updating shortcuts")
+    note = finish_setup(home, engine, setup_game(installed), log)
     if mode == "game":
         leftover = remove_work_files(stage) + remove_work_files(extracted)
         message = f"Repair passed verification. Previous game files saved in {backup}.{leftover}"
@@ -2033,21 +2244,35 @@ class Installer:
                                          f"\n\nLog: {log}") from error
             engine = ready_engine(installed, game)
             acquire.check_cancelled()
-            if not runtime_matches(engine):
-                if installed.is_dir():
-                    engine = update_runtime(installed, game)
+            # The verify log covers the game files; this one covers what the update changed.
+            install_log = update_log_path(home)
+            append_log(install_log, f"Installer {installer_version()}: updating the setup in {home}")
+            append_log(install_log, f"The game in {game} passed verification (log: {log})")
+            try:
+                if not runtime_matches(engine):
+                    append_log(install_log, f"Engine before the update: {engine or 'none'}")
+                    if installed.is_dir():
+                        engine = update_runtime(installed, game)
+                    else:
+                        stage = Path(tempfile.mkdtemp(prefix="install-work-", dir=home))
+                        engine = extract_engine(stage / "runtime", game)
+                        (stage / "external-game.txt").write_text(str(game), encoding="utf-8")
+                        (stage / "verified-engine.txt").write_text(str(engine.relative_to(stage)), encoding="utf-8")
+                        rename_with_retry(stage, installed)
+                        engine = runtime_from_marker(installed)
+                    append_log(install_log, f"Installed the bundled engine ({engine_package_digest()}) in {engine}")
                 else:
-                    stage = Path(tempfile.mkdtemp(prefix="install-work-", dir=home))
-                    engine = extract_engine(stage / "runtime", game)
-                    (stage / "external-game.txt").write_text(str(game), encoding="utf-8")
-                    (stage / "verified-engine.txt").write_text(str(engine.relative_to(stage)), encoding="utf-8")
-                    rename_with_retry(stage, installed)
-                    engine = runtime_from_marker(installed)
-            else:
-                (engine / ".botf-engine-sha256").write_text(engine_package_digest(), encoding="ascii")
+                    (engine / ".botf-engine-sha256").write_text(engine_package_digest(), encoding="ascii")
+                    append_log(install_log, f"The engine in {engine} already matches the bundled engine")
+            except BaseException as error:
+                append_log(install_log, f"Update stopped: {type(error).__name__}: {error}")
+                raise
             (installed / "verification-failed.txt").unlink(missing_ok=True)
             prewarm_coop(engine, game, progress)
-            return "Existing setup passed verification. Co-op is ready to launch." + shortcut_note(engine)
+            progress("Removing older engine folders and updating shortcuts")
+            notes = finish_setup(home, engine, game, install_log)
+            append_log(install_log, "Update finished. Co-op is ready to launch.")
+            return "Existing setup passed verification. Co-op is ready to launch." + notes
         self.start(work, verification_home=home, launch_after=launch_after, track="verify")
 
     def remove_backup(self, *, confirmed=False):
@@ -2101,7 +2326,9 @@ class Installer:
             if waiting is not None:
                 stage, mode = waiting
                 progress("Moving the setup that passed verification into place")
-                return publish_stage(home, stage, mode, progress, resumed=True)
+                log = update_log_path(home)
+                append_log(log, f"Publishing the setup that passed verification earlier: {stage} ({mode})")
+                return publish_stage(home, stage, mode, progress, resumed=True, log=log)
             if game is None:
                 raise ValueError("Choose your KotOR 1 folder in Advanced.")
             if installed.exists() and not repairing:
@@ -2146,12 +2373,12 @@ class Installer:
                 destination = installed / "game"
                 if (not (installed / "external-game.txt").exists()
                         and runtime_matches(ready_engine(installed, destination))):
-                    return publish_stage(home, stage, "game", progress)
+                    return publish_stage(home, stage, "game", progress, log=log)
                 # Write the final path before publishing the staged installation.
                 engine = extract_engine(stage / "runtime", destination)
                 preserve_runtime_data(runtime_from_marker(installed), engine)
                 (stage / "verified-engine.txt").write_text(str(engine.relative_to(stage)), encoding="utf-8")
-                return publish_stage(home, stage, "full", progress)
+                return publish_stage(home, stage, "full", progress, log=log)
             except PublishPending as error:
                 try:
                     with log.open("a", encoding="utf-8") as stream:
