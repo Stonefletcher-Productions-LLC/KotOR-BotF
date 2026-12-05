@@ -96,6 +96,7 @@ void Movie::update(float dt) {
         return;
     }
     _time += dt;
+    _stats.time = _time;
     _videoStream->seek(_time);
     if (_videoStream->hasEnded()) {
         finish();
@@ -110,7 +111,21 @@ void Movie::render() {
     // is bound every frame, whether or not a new picture came.
     _graphicsSvc.context.bindTexture(*_texture);
     auto &frame = _videoStream->frame();
-    if (frame.pixels) {
+    if (frame.pixels && frame.pixels != _shownPixels) {
+        // A finished movie held on its last picture (a co-op guest's) keeps
+        // that picture; it is not sent to the texture again every frame.
+        _shownPixels = frame.pixels;
+        // Counted for the co-op recording (issue #167): a black screen with
+        // no pictures and one with black pictures are different faults.
+        ++_stats.pictures;
+        const auto &pixels = *frame.pixels;
+        constexpr size_t kSampleStride = 997; // about 6000 samples of a 1080p picture
+        for (size_t i = 0; i < pixels.size(); i += kSampleStride) {
+            if (static_cast<uint8_t>(pixels[i]) > 24) {
+                ++_stats.litPictures;
+                break;
+            }
+        }
         _texture->setPixels(_width, _height, PixelFormat::RGB8, Texture::Layer {frame.pixels}, true);
     }
     _graphicsSvc.uniforms.setLocals([](auto &locals) {

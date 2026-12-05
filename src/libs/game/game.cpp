@@ -7292,6 +7292,11 @@ void Game::updateMovie(float dt) {
     _movie->update(dt);
 
     if (_movie->isFinished()) {
+        if (_coop && _coop->hostMoviePlays()) {
+            // A co-op guest's copy ended before the host's: its last picture
+            // stays until the host's ends, as the host's state says.
+            return;
+        }
         _movie.reset();
         _timingDiscontinuity = true;
         playNextMovie();

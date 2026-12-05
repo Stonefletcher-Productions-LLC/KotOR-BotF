@@ -17,6 +17,7 @@
 
 #pragma once
 
+#include <cstdint>
 #include <set>
 #include <vector>
 
@@ -132,6 +133,21 @@ public:
     /** A co-op session without focus still draws, at a lower rate. */
     static bool throttlesUnfocused(bool focused, bool serving) {
         return !focused && serving;
+    }
+
+    /** The steady frame period of a throttled session: 30 frames a second. */
+    static constexpr int64_t kUnfocusedFrameMicros = 1000000 / 30;
+
+    /**
+     * When the next throttled frame starts (microseconds): one period after
+     * the last one started, or at once if that time has passed. The frames
+     * keep a steady beat, where a fixed sleep on top of each frame, rounded
+     * up to the system timer's 15.6 ms, gave an uneven 20 to 30 a second
+     * (issue #164). A late frame is not made up for.
+     */
+    static int64_t nextUnfocusedFrame(int64_t lastFrameStart, int64_t now) {
+        const int64_t due = lastFrameStart + kUnfocusedFrameMicros;
+        return due > now ? due : now;
     }
 
 private:

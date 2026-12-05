@@ -360,6 +360,9 @@ void CoopSession::pollNetwork() {
             _game.openInGame(); // the guest's character is made: into the host's world
         }
     }
+    if (isClient() && _moduleLoaded && !_game._movie && hostMoviePlays()) {
+        clientShowMovie(); // the host's movie goes on after a load here ended this one
+    }
     if (isClient() && _clientState == ClientState::Reconnecting) {
         clientUpdateReconnect();
     }
@@ -3052,6 +3055,12 @@ void CoopSession::clientEnterModule() {
         return;
     }
     _applied.reset();
+    // A movie of the last visit is over: the host's ticks stopped for it and
+    // then the module changed, so no state said so. This visit's first state
+    // says whether one plays now.
+    _world.movie = false;
+    _world.movieName.clear();
+    _clientMovieMissing.clear();
     info("Co-op: the host is in " + _module.module + " (generation " + std::to_string(_module.generation) +
          "); loading it from the local install");
     // Party creatures travel with the party into the new module: remember
@@ -3826,15 +3835,33 @@ void CoopSession::clientShowConversation(const ConversationState &conversation) 
 
 void CoopSession::clientShowMovie() {
     // Everyone watches in sync; only the host can skip (design item 7).
-    if (_world.movie && !_game._movie && !_world.movieName.empty()) {
-        if (!_game.startVideo(_world.movieName)) {
+    // Called with each change of the host's movie, and every frame while one
+    // plays there: a module load here ends the local movie (issue #167), and
+    // the host sends no state while its movie holds its ticks, so nothing
+    // else would start it again.
+    if (_world.movie && !_game._movie && !_world.movieName.empty() && _clientMovieMissing != _world.movieName) {
+        if (_game.startVideo(_world.movieName)) {
+            info("Co-op: showing the host's movie " + _world.movieName);
+        } else {
+            _clientMovieMissing = _world.movieName;
             warn("Co-op: the host's movie " + _world.movieName + " is not in the local install");
         }
     } else if (!_world.movie && _game._movie) {
+        auto stats = _game._movie->stats();
+        info("Co-op: the host's movie ended; " + std::to_string(static_cast<int>(stats.time)) + " s shown here, " +
+             std::to_string(stats.pictures) + " pictures, " + std::to_string(stats.litPictures) + " not black");
         _game._movie.reset();
         _game._globalFade.setMovieOverride(false);
         _game._timingDiscontinuity = true;
     }
+    if (!_world.movie) {
+        _clientMovieMissing.clear();
+    }
+}
+
+bool CoopSession::hostMoviePlays() const {
+    return isClient() && _world.movie && !_hostEnded &&
+           (_clientState == ClientState::Joined || _clientState == ClientState::Reconnecting);
 }
 
 void CoopSession::clientShowPause() {
@@ -4762,6 +4789,15 @@ json::object CoopSession::statusJson() const {
             root["conversationEntry"] = _game._conversation->currentEntryIndex();
         }
         root["movie"] = static_cast<bool>(_game._movie);
+        if (_game._movie) {
+            // Whether the movie's pictures come, and whether they are black (issue #167).
+            auto stats = _game._movie->stats();
+            root["movieName"] = _world.movieName;
+            root["movieTime"] = stats.time;
+            root["moviePictures"] = stats.pictures;
+            root["movieLitPictures"] = stats.litPictures;
+            root["movieFinished"] = _game._movie->isFinished();
+        }
         root["viewing"] = _clientViewing;
         if (_clientViewing) {
             json::array items;

@@ -102,6 +102,7 @@ private:
     std::queue<input::Event> _events;
 
     uint64_t _ticks {0};
+    int64_t _unfocusedFrameStart {0}; // micros: when the last throttled frame started
     std::deque<std::string> _scriptedCommands;
     int _scriptPauseFrames {0};
     std::optional<CaptureRequest> _captureRequest;
