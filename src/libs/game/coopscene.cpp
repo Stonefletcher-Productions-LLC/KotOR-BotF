@@ -293,6 +293,20 @@ bool CoopSession::openingConversationPending() const {
     return sinceLoad.count() <= kConversationHoldSeconds;
 }
 
+void CoopSession::hostKeepOpeningThroughMovie() {
+    // The crawl plays for about two minutes after end_m01aa loads. Counted
+    // against the window, Trask's opening conversation was not held, and a
+    // join request from character creation got no prompt until it ended.
+    if (!isHost() || !_game.movie() || !hasHostModule()) {
+        return;
+    }
+    auto now = std::chrono::steady_clock::now();
+    std::chrono::duration<float> sinceLoad = now - _moduleChangedAt;
+    if (sinceLoad.count() <= kConversationHoldSeconds) {
+        _moduleChangedAt = now;
+    }
+}
+
 void CoopSession::hostUpdateHeldConversation() {
     if (!_heldConversation.active) {
         return;

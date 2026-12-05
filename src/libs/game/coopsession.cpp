@@ -351,6 +351,7 @@ void CoopSession::hostLogSendQueues() {
 void CoopSession::pollNetwork() {
     if (isHost()) {
         hostDetectModuleChange(); // invalidate old-world input before receiving more
+        hostKeepOpeningThroughMovie(); // ticks stop for a movie; polling does not
     }
     if (isClient() && _moduleHeld && _guestSent) {
         _moduleHeld = false;
