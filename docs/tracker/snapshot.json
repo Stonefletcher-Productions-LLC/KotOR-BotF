@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "repository": "Stonefletcher-Productions-LLC/KotOR-BotF",
-  "generatedAt": "2026-12-05T16:55:01.434Z",
+  "generatedAt": "2026-12-05T16:55:43.957Z",
   "source": "GitHub Actions snapshot",
   "baselineAccepted": false,
   "acceptedRevision": null,
@@ -1325,6 +1325,32 @@
         "gui"
       ],
       "updatedAt": "2026-12-05T16:54:47Z",
+      "closedAt": null,
+      "checklist": null
+    },
+    {
+      "number": 174,
+      "title": "Updating leaves the old runtime in place; existing shortcuts keep launching the old engine",
+      "state": "open",
+      "url": "https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/174",
+      "labels": [
+        "bug",
+        "installer"
+      ],
+      "updatedAt": "2026-12-05T16:55:24Z",
+      "closedAt": null,
+      "checklist": null
+    },
+    {
+      "number": 175,
+      "title": "Guest character: chargen shows vitality 8 but has 6 HP in game; guest writes its own autosave of the host's game",
+      "state": "open",
+      "url": "https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/175",
+      "labels": [
+        "bug",
+        "co-op"
+      ],
+      "updatedAt": "2026-12-05T16:55:30Z",
       "closedAt": null,
       "checklist": null
     }

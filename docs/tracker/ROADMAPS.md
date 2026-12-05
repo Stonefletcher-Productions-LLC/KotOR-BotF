@@ -18,7 +18,7 @@ Paired co-op passed a scoped Taris hideout playtest on two Windows PCs. The nati
 
 **Status guide** · **Verified** means the scenario described passed. **Needs validation** means more coverage is needed. **Untested** means the full milestone still lacks a qualifying run.
 
-**Issue snapshot (UTC)** 2026-12-05T16&#58;55&#58;01.434Z · **Evidence reviewed (UTC)** 2026-12-04T22&#58;09&#58;13.000Z
+**Issue snapshot (UTC)** 2026-12-05T16&#58;55&#58;43.957Z · **Evidence reviewed (UTC)** 2026-12-04T22&#58;09&#58;13.000Z
 
 ## Two players, four characters
 
@@ -439,10 +439,12 @@ Campaign progression, mods, networking, and release readiness affect both modes.
 
 Issue status comes from GitHub. The playtest milestones above record campaign validation.
 
-### Open issues (26)
+### Open issues (28)
 
 | Issue | Status | Updated (UTC) |
 | --- | --- | --- |
+| [#175](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/175) Guest character&#58; chargen shows vitality 8 but has 6 HP in game; guest writes its own autosave of the host's game | Open | 2026-12-05 |
+| [#174](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/174) Updating leaves the old runtime in place; existing shortcuts keep launching the old engine | Open | 2026-12-05 |
 | [#173](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/173) Door / popup UI drawn off-center far to the right on the host (2560x1440) | Open | 2026-12-05 |
 | [#172](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/172) Guest's character despawned and respawned around host conversations; slot flips guest/waiting; extra character after Trask recruit | Open | 2026-12-05 |
 | [#171](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/171) Guest stops draining host messages&#58; GNS recv queue overflow at 1 MB, repeating | Open | 2026-12-05 |
