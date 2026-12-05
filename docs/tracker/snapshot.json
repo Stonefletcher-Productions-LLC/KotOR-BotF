@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "repository": "Stonefletcher-Productions-LLC/KotOR-BotF",
-  "generatedAt": "2026-12-05T17:14:24.123Z",
+  "generatedAt": "2026-12-05T17:45:34.364Z",
   "source": "GitHub Actions snapshot",
   "baselineAccepted": false,
   "acceptedRevision": null,
@@ -1246,7 +1246,7 @@
         "bug",
         "co-op"
       ],
-      "updatedAt": "2026-12-05T16:44:07Z",
+      "updatedAt": "2026-12-05T17:29:29Z",
       "closedAt": null,
       "checklist": null
     },
@@ -1292,14 +1292,14 @@
     {
       "number": 171,
       "title": "Guest stops draining host messages: GNS recv queue overflow at 1 MB, repeating",
-      "state": "open",
+      "state": "closed",
       "url": "https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/171",
       "labels": [
         "bug",
         "co-op"
       ],
-      "updatedAt": "2026-12-05T16:49:00Z",
-      "closedAt": null,
+      "updatedAt": "2026-12-05T17:45:25Z",
+      "closedAt": "2026-12-05T17:45:25Z",
       "checklist": null
     },
     {
