@@ -307,6 +307,15 @@ public:
      * OnInvDisturbed script too; kObjectInvalid before any disturbance.
      */
     uint32_t lastDisturbed() const { return _lastDisturbed; }
+    /**
+     * The item and the kind of this placeable's last inventory disturbance,
+     * as GetInventoryDisturbItem and GetInventoryDisturbType report them
+     * outside OnInvDisturbed too: the K1 Community Patch reads them from the
+     * Therangen obelisk's OnClosed (k_pkor_therangen, korr_m37aa).
+     * kObjectInvalid and Added (0) before any disturbance.
+     */
+    uint32_t lastDisturbItem() const { return _lastDisturbItem; }
+    InventoryDisturbType lastDisturbType() const { return _lastDisturbType; }
     void runOnInvDisturbed(uint32_t triggerrer, InventoryDisturbType type, uint32_t item);
     void setOnDialog(std::string onDialog) { _onDialog = std::move(onDialog); }
 
@@ -368,6 +377,8 @@ public:
 private:
     uint32_t _lastUsedBy {script::kObjectInvalid};
     uint32_t _lastDisturbed {script::kObjectInvalid};
+    uint32_t _lastDisturbItem {script::kObjectInvalid};
+    InventoryDisturbType _lastDisturbType {InventoryDisturbType::Added};
     friend class ModuleSnapshotBuilder;
     friend class TestGameModule;
 
