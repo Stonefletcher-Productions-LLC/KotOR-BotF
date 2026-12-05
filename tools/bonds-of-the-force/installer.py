@@ -539,6 +539,8 @@ class Installer:
     def __init__(self, root):
         self.root = root
         self.catalog = acquire.load_catalog(HERE / "archive-catalog.json")
+        # An import identical to a bundled archive is that archive, not the one asked for.
+        acquire.REFERENCE_DIRS = [HERE / "bundled-archives"]
         game = steam_game()
         self.home = tk.StringVar(value=str(default_home(game)))
         self.game = tk.StringVar(value=game)

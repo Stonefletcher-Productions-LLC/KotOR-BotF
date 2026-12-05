@@ -1,0 +1,346 @@
+{
+  "_comment": "Files that identify a pinned input with no other check (no members, sha256 or upstream, not bundled): up to three of the largest files the recipe installs from it, at their paths in the archive. Import and unpack refuse an archive without them, so a different archive saved under the name (the main mod in place of its patch) is caught before replay. Generated from the verified archives.",
+  "inputs": {
+    "Ajunta Pall Unique Appearance.zip": [
+      "tslpatchdata/N_JediMemM08.tga",
+      "tslpatchdata/nm37aafree04110_.wav",
+      "tslpatchdata/nm37aafree04069_.wav"
+    ],
+    "K1_Community_Patch_v1.10.0.zip": [
+      "tslpatchdata/fnt_creditsb.tpc",
+      "tslpatchdata/m44ad_01a.mdx",
+      "tslpatchdata/m44ac_01a.mdx"
+    ],
+    "KotOR1 Droid Claw Fix.zip": [
+      "tslpatchdata/baseitems.2da",
+      "tslpatchdata/changes.ini"
+    ],
+    "K1 PAVOR v1.3.2.7z": [
+      "tslpatchdata/1 - Main/manm26ab.mod",
+      "tslpatchdata/1 - Main/tar_m03aa.mod",
+      "tslpatchdata/1 - Main/tar_m02aa.mod"
+    ],
+    "Korriban Patch.7z": [
+      "m36_shrub.txi"
+    ],
+    "Duncan on Manaan.7z": [
+      "man26_reparg.dlg",
+      "man26ad_duncan.dlg",
+      "k_pman_duncan01.ncs"
+    ],
+    "HD_Pazaak_Cards.zip": [
+      "plc_pazaak.tga",
+      "green/plc_pazaak.tga",
+      "lbl_cardback.tga"
+    ],
+    "PMHA05 HD.rar": [
+      "pmbala01.tga",
+      "pmbasa01.tga",
+      "pmbama01.tga"
+    ],
+    "PMHA02 HD.rar": [
+      "pmbala01.tga",
+      "pmbasa01.tga",
+      "pmbama01.tga"
+    ],
+    "PMHA01 HD.rar": [
+      "pmbala01.tga",
+      "pmbasa01.tga",
+      "pmbama01.tga"
+    ],
+    "PFHC05 HD.rar": [
+      "pfbal01.tga",
+      "pfbam01.tga",
+      "pfbas01.tga"
+    ],
+    "hp_grenades-0-4-1209-0-4-1547556830.zip": [
+      "w_StunGren_001.tga",
+      "w_adhsvgren_001.mdl",
+      "w_cryobgren_001.mdl"
+    ],
+    "C_DrdWar.rar": [
+      "C_DrdWar01.tga",
+      "C_DrdWar02.tga",
+      "C_DrdWar03.tga"
+    ],
+    "AstromechHD.rar": [
+      "N_astromech01.tga",
+      "N_astromech02.tga"
+    ],
+    "HD Realistic Jawas.rar": [
+      "C_Jawa01.tga",
+      "C_Jawa_Low.tga"
+    ],
+    "HD Realistic Sand People.rar": [
+      "N_Tusken01.tga",
+      "N_Tusken02.tga",
+      "N_Tusken03.tga"
+    ],
+    "HD Realistic Sand People Patch.zip": [
+      "N_Tusken01.txi",
+      "N_Tusken02.txi",
+      "N_Tusken03.txi"
+    ],
+    "K1 Twi'lek Heads v1.3.3.7z": [
+      "tslpatchdata/1 - Slim Necks/twilek_m05.tpc",
+      "tslpatchdata/2 - Original Necks/twilek_m05.tpc",
+      "tslpatchdata/1 - Slim Necks/n_komadh.tpc"
+    ],
+    "hd_twilek_female.rar": [
+      "N_TwilekFA01.tga",
+      "N_TwilekFB01.tga",
+      "N_TwilekFC01.tga"
+    ],
+    "Darth Bandon HD.rar": [
+      "N_DarthBand01.tga",
+      "N_DarthBand01_H.tga",
+      "N_DarthBand01.txi"
+    ],
+    "HD Vrook Recolored.zip": [
+      "N_VrookH.tga",
+      "N_VrookH.txi"
+    ],
+    "juhaniCathar_head.zip": [
+      "P_JuhaniH01.tga",
+      "p_juhanih.mdl",
+      "p_juhanih.mdx"
+    ],
+    "JC's Korriban - Back in Black for K1 v2.3.zip": [
+      "tslpatchdata/korr_m35aa.mod",
+      "tslpatchdata/korr_m33aa.mod",
+      "tslpatchdata/korr_m39aa.mod"
+    ],
+    "JC's Fashion Line I - Cloaked Jedi Robes for K1 v1.4.7z": [
+      "tslpatchdata/k_bbb/S_Male02.mdl",
+      "tslpatchdata/k_brb-a/S_Male02.mdl",
+      "tslpatchdata/k_brb/S_Male02.mdl"
+    ],
+    "JC's Jedi Tailor for K1 v1.4.zip": [
+      "tslpatchdata/danm13.mod",
+      "tslpatchdata/tat_m17aa.mod",
+      "tslpatchdata/jc_tailor.dlg"
+    ],
+    "PLC_Sign.rar": [
+      "PLC_Sign.tga",
+      "PLC_Sign.txi"
+    ],
+    "Kiosk HD 15.03.2024.rar": [
+      "PLC_Kiosk1.tga",
+      "PLC_Kiosk1.txi"
+    ],
+    "PLC_Desk.rar": [
+      "PLC_Desk1.tga",
+      "PLC_Desk1.txi"
+    ],
+    "LTS_EscapePod HD.rar": [
+      "LTS_EscapePod.tga",
+      "LTS_bla01.tga",
+      "LTS_EscapePod.txi"
+    ],
+    "non-game weapon.rar": [
+      "x_stunbaton_001.tga",
+      "x_stunbaton_004.tga",
+      "x_Vbroswrd_003.tga"
+    ],
+    "Stun baton HD.rar": [
+      "fx_tex_11.tga",
+      "w_Stunbaton_001.tga",
+      "w_Stunbaton_002.tga"
+    ],
+    "Ithorian HD.rar": [
+      "C_Ithorian01.tga",
+      "C_Ithorian02.tga",
+      "C_Ithorian03.tga"
+    ],
+    "Duros HD.rar": [
+      "N_Duros01.tga",
+      "N_Duros02.tga",
+      "N_Duros03.tga"
+    ],
+    "Qarren HD.rar": [
+      "N_QarrenB01.tga",
+      "N_QuarrenH01.tga",
+      "N_QarrenB01.txi"
+    ],
+    "Davik HD.rar": [
+      "PFBE07.tga",
+      "PMBE07.tga",
+      "N_DavikH01.tga"
+    ],
+    "Doctors HD.rar": [
+      "N_CommM03.tga",
+      "N_CommM04.tga",
+      "N_comm_b_m.tga"
+    ],
+    "Kebla Yurt (CommF02).rar": [
+      "N_CommF02.tga",
+      "comm_b_f02.tga",
+      "N_CommF02.txi"
+    ],
+    "N_DeadeyeH01.rar": [
+      "N_DeadeyeH01.tga",
+      "N_DeadeyeH01.txi"
+    ],
+    "N_oldAMH01.rar": [
+      "N_oldAMH01.tga",
+      "N_oldAMH01.txi"
+    ],
+    "DrdAstro HD.rar": [
+      "C_DrdAstro01.tga",
+      "C_DrdAstro03.tga",
+      "P_t3m3_01.tga"
+    ],
+    "DrdProtHD.rar": [
+      "C_DrdProt01.tga",
+      "C_DrdProt02.tga",
+      "C_DrdProt03.tga"
+    ],
+    "Carth Onasi (new clothes).rar": [
+      "P_CarthBA01.tga",
+      "P_CarthBB01.tga",
+      "po_pcarth3.tga"
+    ],
+    "Canderous OrdoHD (new clothes).rar": [
+      "P_CandBB01.tga",
+      "p_CandBA01.tga",
+      "p_CandBA01.txi"
+    ],
+    "Canderous Patch.rar": [
+      "P_CandBB01.txi"
+    ],
+    "Jolee Bindo HD — clothes.rar": [
+      "p_joleeba01.tga",
+      "p_joleebb01.tga",
+      "p_joleeba01.txi"
+    ],
+    "ZaalbarHD.rar": [
+      "P_Zaalbar02.tga",
+      "po_pzaalbar3.tga",
+      "PO_pzaalbar.tga"
+    ],
+    "Heyorange's_Sith Uniform_Reformation_Revised.7z": [
+      "tslpatchdata/N_SithComF03.tga",
+      "tslpatchdata/N_SithComF02.tga",
+      "tslpatchdata/N_SithComM02.tga"
+    ],
+    "hd_kt_400_military_droid_carrier_and_lethisk_class_armed_freighter.rar": [
+      "LMA_Freight.tga",
+      "LUN_FreightL02.tga",
+      "LDA_FreightL01.tga"
+    ],
+    "DI_HRBM_2.7z": [
+      "Fx_Lightning.tga",
+      "fx_beam03.tga",
+      "fx_beam01.tga"
+    ],
+    "FireandIceHDWhee.zip": [
+      "fx_crystal01.tga",
+      "fx_fireball.tga",
+      "fx_flame.tga"
+    ],
+    "Animated energy shields.rar": [
+      "fx_tex_01.tga",
+      "fx_tex_08.tga",
+      "fx_tex_10.tga"
+    ],
+    "PLC_CompPnl.rar": [
+      "PLC_CompPnl.tga",
+      "PLC_CompPnl.txi"
+    ],
+    "RepTab HD.rar": [
+      "PLC_RepTab.tga",
+      "PLC_RepTab2.tga",
+      "PLC_RepTab.txi"
+    ],
+    "Darth_Malaks_Lightsaber_K1.zip": [
+      "tslpatchdata/sta_m45ac.mod",
+      "tslpatchdata/w_lghtsbr_006.tpc",
+      "tslpatchdata/sta_m45aa.mod"
+    ],
+    "WookieWarbladeFix-Redrob41.7z": [
+      "w_WBld_001.tga",
+      "w_warblade_001.mdl",
+      "w_warblade_001.mdx"
+    ],
+    "KillCzerkaJerk.zip": [
+      "tslpatchdata/nwscript.nss",
+      "tslpatchdata/k_inc_utility.nss",
+      "tslpatchdata/kas22_czerkag_01.dlg"
+    ],
+    "di_kaw2.7z": [
+      "kor35_utharwynn.dlg",
+      "di_wb_01.utp",
+      "Source/di_spwb_01.nss"
+    ],
+    "[KotOR] Swoop Bike Upgrades 1.1.7z": [
+      "TSLPatchdata/manm26ab.mod",
+      "TSLPatchdata/tat_m17ac.mod",
+      "TSLPatchdata/ip_pltuseitm_085.tga"
+    ],
+    "JC's Vision Enhancement for K1 v1.2.zip": [
+      "tslpatchdata/STUNT_00.mod",
+      "tslpatchdata/K1R/STUNT_00.mod",
+      "tslpatchdata/namespaces.ini"
+    ],
+    "Grenades and mines HD.rar": [
+      "ii_trapkit_001.tga",
+      "ii_trapkit_002.tga",
+      "ii_trapkit_003.tga"
+    ],
+    "JC's Leviathan - Ain't No Air In Space for K1.zip": [
+      "tslpatchdata/lev_m40ad.mod",
+      "source/k_plev_airouopn2.nss",
+      "tslpatchdata/k_plev_airouopn2.ncs"
+    ],
+    "K1 Party Conversations on Ebon Hawk v1_3_1.7z": [
+      "tslpatchdata/ebo_m12aa.mod",
+      "tslpatchdata/tar_m02af.mod",
+      "tslpatchdata/banter.dlg"
+    ],
+    "JC's Romance Enhancement - Dark Sacrifice for K1 v1.0.zip": [
+      "tslpatchdata/dark_sacrifice.wav",
+      "tslpatchdata/stunt_sacrifice.mod",
+      "tslpatchdata/sta_m45aa.mod"
+    ],
+    "saberthrow_kd.zip": [
+      "tslpatchdata/spells.2da",
+      "tslpatchdata/fp_saberthrow.ncs",
+      "src/fp_saberthrow.nss"
+    ],
+    "Sentinel Sneak Attack-1710-1-2-0-1757276890.7z": [
+      "tslpatchdata/mod/unk_m44ac.mod",
+      "source/k_inc_utility.nss",
+      "source/k_inc_gensupport.nss"
+    ],
+    "Ajunta&#39;s Swords.7z": [
+      "tslpatchdata/changes.ini",
+      "tslpatchdata/WMOTR/changes_WMOTR.ini",
+      "tslpatchdata/k37_itm_freedont.uti"
+    ],
+    "Multifire and Autofire-1711-1-2-2-1769975013.7z": [
+      "tslpatchdata/mod/unk_m44ac.mod",
+      "tslpatchdata/mod1/unk_m44ac.mod",
+      "tslpatchdata/mod2/unk_m44ac.mod"
+    ],
+    "visual_effects_k1.7z": [
+      "tslpatchdata/visualeffects.2da",
+      "tslpatchdata/changes.ini"
+    ],
+    "NPC_Alignment_Fix_v1_1.rar": [
+      "tslpatchdata/tat_m18aa.mod",
+      "tslpatchdata/korr_m35aa.mod",
+      "tslpatchdata/kas_m24aa.mod"
+    ],
+    "NO_Fighters.zip-90-v1-0.zip": [
+      "k_sup_galaxymap.ncs",
+      "k_sup_galaxmap.ncs"
+    ],
+    "Czerka Business Attire - Dark Hope Ithorian Compatch.zip": [
+      "JC_IthorianCz01.tpc"
+    ],
+    "Vurt-Yavin Compatch.zip": [
+      "yvh_ehawk.tga",
+      "yvh_ehawk.txi"
+    ]
+  }
+}

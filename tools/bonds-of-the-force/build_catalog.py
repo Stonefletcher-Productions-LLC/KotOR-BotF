@@ -217,6 +217,8 @@ def main():
     confirmed = json.loads(Path(__file__).with_name("confirmed-source-pages.json").read_text(encoding="utf-8"))
     upstream_sources = json.loads(
         Path(__file__).with_name("upstream-sources.json").read_text(encoding="utf-8"))["inputs"]
+    fingerprints = json.loads(
+        Path(__file__).with_name("member-fingerprints.json").read_text(encoding="utf-8"))["inputs"]
     for entry in result:
         if entry["filename"] in confirmed:
             entry["source_url"] = confirmed[entry["filename"]]
@@ -238,6 +240,9 @@ def main():
             entry.update(sha256="04160ed9e2eef2c88a3ed644ec2be24e5cd765f67a7cca35106be062e20358cd")
         if entry["filename"] in upstream_sources:
             apply_upstream_source(entry, upstream_sources[entry["filename"]])
+        # An input with nothing else to check is known by files it must hold.
+        if not entry.get("members") and entry["filename"] in fingerprints:
+            entry["members"] = fingerprints[entry["filename"]]
         if entry["filename"] == "Taris_Reskin-10-1-0.zip":
             entry.update(
                 archive_reader="bsdtar",

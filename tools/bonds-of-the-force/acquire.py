@@ -475,8 +475,35 @@ def fetch_archive(entry, archive_dir):
     return _commit(entry, archive_dir, download)
 
 
+# Folders of archives the installer knows by name, besides the cache: the
+# installer's bundled archives. Set by the installer.
+REFERENCE_DIRS = []
+
+
+def _duplicate_of(entry, selected_path, archive_dir):
+    """The name of another input \\p selected_path is byte-identical to, if
+    any: a file saved under the wrong name (the main mod as its patch)."""
+    size = selected_path.stat().st_size
+    own = entry["filename"].casefold()
+    candidates = []
+    for folder in (Path(archive_dir), *map(Path, REFERENCE_DIRS)):
+        if folder.is_dir():
+            candidates += [path for path in folder.iterdir()
+                           if path.is_file() and not path.name.startswith(".")
+                           and path.name.casefold() != own and path.resolve() != selected_path.resolve()
+                           and path.stat().st_size == size]
+    if not candidates:
+        return None
+    wanted = digest(selected_path)
+    return next((path.name for path in candidates if digest(path) == wanted), None)
+
+
 def import_archive(entry, selected_path, archive_dir, *, replace=False):
     selected_path = Path(selected_path)
+    duplicate = _duplicate_of(entry, selected_path, archive_dir) if selected_path.is_file() else None
+    if duplicate:
+        raise ValueError(f"Selected {selected_path.name} is the same file as {duplicate}, another mod's archive. "
+                         f"Download {wanted_download(entry)} from its own source page.")
     if (not names_entry(selected_path.name, entry)
             and not entry.get("sha256") and not entry.get("flexible_format")):
         raise ValueError(
@@ -528,7 +555,9 @@ def _check_members(entry, file, archive_format):
     for member in entry["members"]:
         wanted = member.casefold().rstrip("/")
         if not any(path == wanted or path.startswith(wanted + "/") for path in paths):
-            raise ValueError(f"This download has no {member} folder. Check that it is the version and option the source page names.")
+            raise ValueError(f"This download does not contain {member}, so it is not {entry['filename']} "
+                             "(perhaps another mod's archive, or another version or option). "
+                             f"Download {wanted_download(entry)} from its own source page.")
 
 
 def import_first(entry, paths, archive_dir, progress=lambda _: None):
