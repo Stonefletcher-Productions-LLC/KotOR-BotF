@@ -76,6 +76,7 @@ set(SYSTEM_SOURCES
     ${SYSTEM_SOURCE_DIR}/hexutil.cpp
     ${SYSTEM_SOURCE_DIR}/logger.cpp
     ${SYSTEM_SOURCE_DIR}/lognames.cpp
+    ${SYSTEM_SOURCE_DIR}/logspec.cpp
     ${SYSTEM_SOURCE_DIR}/randomutil.cpp
     ${SYSTEM_SOURCE_DIR}/renderdiag.cpp
     ${SYSTEM_SOURCE_DIR}/frameperf.cpp
