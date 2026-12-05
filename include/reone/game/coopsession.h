@@ -29,6 +29,7 @@
 #include "globalfade.h"
 #include "coopidmap.h"
 #include "coopjoinqueue.h"
+#include "coopjoinstatus.h"
 #include "cooplogshare.h"
 #include "guestbenchscreen.h"
 #include "coopvisual.h"
@@ -364,8 +365,19 @@ public:
         std::string companion; // tag of the companion they control; empty while waiting
         bool waiting {false};  // waiting for the host's Accept / Decline
         bool seatPending {false}; // admitted, spectating until the host confirms a party selection
+        CoopGuestStage stage {CoopGuestStage::Connected}; // where the join stands (issue #168)
     };
     std::vector<PlayerSummary> players() const;
+    /** Host: the module guests load, for "loading <module>"; empty in the menus. */
+    std::string hostModuleName() const;
+    /** Host: one line per guest still on its way into the game, for the host's screen. */
+    std::vector<std::string> hostJoiningLines() const;
+
+    /** Client: where this player's own join stands, for the line on its screen. */
+    CoopClientStage clientStage() const;
+    /** The last notice shown and how long ago, so a screen without the HUD's bubble can show it too. */
+    const std::string &lastNotice() const { return _lastNotice; }
+    double lastNoticeSeconds() const;
 
     // Dedicated host (coopdedicated.cpp)
 
@@ -937,6 +949,7 @@ private:
     uint64_t _openingsAllLoaded {0};
     std::chrono::steady_clock::time_point _moduleChangedAt;
     bool hostGuestsLoading() const;
+    CoopGuestStage hostGuestStage(const HostClient &client) const;
     void hostUpdateHeldConversation();
     // Stand-ins: stand-in id -> the solo character it copies
     std::map<uint32_t, uint32_t> _standInSource;
@@ -1183,6 +1196,7 @@ private:
     std::chrono::steady_clock::time_point _chatEpoch {std::chrono::steady_clock::now()};
     std::string _hostMovieName;
     std::string _lastNotice;
+    std::chrono::steady_clock::time_point _lastNoticeAt {};
     std::deque<std::string> _notices;
 
     // Host

@@ -6641,6 +6641,7 @@ void Game::renderGUI() {
         const auto &name = _coop->pauseOwner();
         renderCoopBanner(name.empty() ? "Paused by the host" : "Paused by " + name, 0.06f);
     }
+    renderCoopStatusLines();
     if (tutorialOver) {
         renderPopup(_confirmPopup, _messageBoxUnderStation);
         renderPopup(_tutorialPopup, _tutorialUnderStation);
@@ -7067,6 +7068,26 @@ void Game::renderCoopBanner(const std::string &text, float heightFraction) {
         _resultFont->render(text, position + glm::vec3(2.0f, 2.0f, 0.0f), glm::vec3(0.0f), graphics::TextGravity::CenterCenter);
         _resultFont->render(text, position, glm::vec3(1.0f, 0.86f, 0.45f), graphics::TextGravity::CenterCenter);
     });
+}
+
+void Game::renderCoopStatusLines() {
+    if (!_coopPreparation && !_coop) {
+        return;
+    }
+    // The Co-op screen says all of it, at more length.
+    if (coopMenuOpen()) {
+        return;
+    }
+    // The HUD (and its notice bubble) is drawn in play with the usual camera,
+    // unless a fade covers it.
+    const bool hudNoticeVisible = _screen == Screen::InGame && _cameraType == CameraType::ThirdPerson &&
+                                  _globalFade.renderOpacity(tickAlpha()) < 0.5f;
+    const auto lines = coopStatusLines(hudNoticeVisible);
+    // Under the pause banner (0.06), one line after another.
+    static constexpr size_t kMaxLines = 4;
+    for (size_t i = 0; i < lines.size() && i < kMaxLines; ++i) {
+        renderCoopBanner(lines[i], 0.11f + 0.045f * static_cast<float>(i));
+    }
 }
 
 void Game::renderDeveloperText(const std::string &text, const glm::vec3 &position, const glm::vec3 &color, TextGravity gravity) {
