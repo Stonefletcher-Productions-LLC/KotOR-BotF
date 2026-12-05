@@ -127,6 +127,7 @@ void Engine::init() {
     }
     _window = std::make_unique<Window>(_options.graphics);
     _window->init();
+    info(_window->describe());
 
     imguiInit();
     imguiInitWindow(*_window);
@@ -949,6 +950,10 @@ void Engine::processEvents(bool &quit) {
         // fullscreen, changes the window's pixels.
         if (sdlEvent.type == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED) {
             _services->graphics.context.setScreenPixelSize({sdlEvent.window.data1, sdlEvent.window.data2});
+        }
+        // Where the window now is, for reports of a picture that changed.
+        if (sdlEvent.type == SDL_EVENT_WINDOW_DISPLAY_CHANGED || sdlEvent.type == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED) {
+            info(_window->describe());
         }
         if (_window->handle(sdlEvent)) {
             if (_window->isCloseRequested()) {

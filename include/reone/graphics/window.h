@@ -17,6 +17,7 @@
 
 #pragma once
 
+#include <string>
 #include <vector>
 
 #include <glm/vec2.hpp>
@@ -79,6 +80,12 @@ public:
     glm::ivec2 size() const;
     /** The window's drawable in pixels: more than its size on a high-density display. */
     glm::ivec2 pixelSize() const;
+    /**
+     * One log line: the display the window is on (name, bounds, scale), the
+     * window's size and pixels, and its mode. For reports of a cropped or
+     * misplaced picture.
+     */
+    std::string describe() const;
 
     SDL_Window *sdlWindow() { return _window; };
     SDL_GLContext sdlContext() { return _context; };

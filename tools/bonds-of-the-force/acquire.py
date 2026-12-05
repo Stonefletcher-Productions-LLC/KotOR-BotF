@@ -79,7 +79,24 @@ def archive_names(entry):
     of handoff names recorded with HTML entities such as &#39;."""
     filename = entry["filename"]
     decoded = html.unescape(filename)
-    return [filename] if decoded == filename else [filename, decoded]
+    names = [filename] if decoded == filename else [filename, decoded]
+    upstream = entry.get("upstream")
+    if upstream:
+        names.append(upstream["filename"])
+    return names
+
+
+def _upstream_format(entry, file, archive_format):
+    """The format of the source's own download of a repacked input, when
+    \\p file is that exact download (its recorded SHA-256); otherwise None.
+    A mod build may pin a repack of a mod whose source now serves the same
+    files under another name, format and folder layout."""
+    upstream = entry.get("upstream")
+    if not upstream or not archive_format:
+        return None
+    if Path(upstream["filename"]).suffix.lower() != archive_format:
+        return None
+    return archive_format if digest(file) == upstream["sha256"] else None
 
 
 def names_entry(name, entry):
@@ -138,6 +155,10 @@ def _verify(entry, file):
         suffix = ".7z"
     if entry.get("flexible_format") and archive_format:
         suffix = archive_format
+    if archive_format != suffix and _upstream_format(entry, file, archive_format):
+        # The source's own download, verified by its digest: unpack_archives
+        # lays its files out as the pinned repack has them.
+        return archive_format
     if suffix in ARCHIVE_SUFFIXES and archive_format != suffix:
         found = archive_format or "unrecognized file format"
         raise ValueError(f"Found {found}. Expected a valid {suffix} archive.")
@@ -408,6 +429,15 @@ def unpack_archives(catalog, archive_dir, extracted_dir, log=print):
                 _extract_zip(file, folder, _safe_member(prefix) if prefix else None)
             else:
                 _extract_tar(file, folder)
+            upstream = entry.get("upstream")
+            if upstream and archive_format != Path(entry["filename"]).suffix.lower():
+                # The source's own download (_verify accepted it by digest): its
+                # files go where the pinned repack keeps them.
+                prefix = folder / _safe_member(upstream["prefix"])
+                staging = folder.with_name(folder.name + ".upstream")
+                folder.rename(staging)
+                prefix.parent.mkdir(parents=True)
+                staging.rename(prefix)
             if archive_format == ".7z" and entry.get("legacy_7z_sha256"):
                 root = folder / stem
                 for name, pattern in (("Party Selection", "po_*.tga"), ("Planet Icons", "lbl_*.tga")):

@@ -2720,7 +2720,12 @@ static Variable GetWaypointByTag(const std::vector<Variable> &args, const Routin
 
     // Execute
     std::shared_ptr<Object> waypoint;
-    for (auto &object : ctx.game.module()->area()->getObjectsByType(ObjectType::Waypoint)) {
+    // No area loaded (between modules, or at the main menu): no waypoint.
+    auto module = ctx.game.module();
+    if (!module || !module->area()) {
+        return Variable::ofObject(kObjectInvalid);
+    }
+    for (auto &object : module->area()->getObjectsByType(ObjectType::Waypoint)) {
         if (object->tag() == waypointTag) {
             waypoint = object;
             break;
@@ -4873,13 +4878,14 @@ static Variable IntToHexString(const std::vector<Variable> &args, const RoutineC
 
 static Variable GetBaseItemType(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
-    auto oItem = getObject(args, 0, ctx);
+    auto oItem = getObjectOrNull(args, 0, ctx);
 
-    // Transform
-    auto item = checkItem(oItem);
-
-    // Execute
-    return Variable::ofInt(item->baseItemType());
+    // Execute: BASE_ITEM_INVALID for what is not an item, as the game
+    // answers it. Scripts ask it of empty slots every heartbeat (Taris), so
+    // it is an answer, not an error to log.
+    constexpr int kBaseItemInvalid = 256;
+    auto item = oItem && oItem->type() == ObjectType::Item ? std::static_pointer_cast<Item>(oItem) : nullptr;
+    return Variable::ofInt(item ? item->baseItemType() : kBaseItemInvalid);
 }
 
 static Variable GetItemHasItemProperty(const std::vector<Variable> &args, const RoutineContext &ctx) {

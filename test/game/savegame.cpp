@@ -29,6 +29,8 @@
 #include "reone/scene/node/camera.h"
 #include "reone/system/stream/memoryinput.h"
 
+#include <cstring>
+
 using namespace reone;
 using namespace reone::game;
 using namespace reone::resource;
@@ -77,6 +79,29 @@ TEST(SaveScreenshot, center_crops_resamples_and_preserves_orientation_and_channe
     expectBgr(255, 0, 0, 255, 0);
     expectBgr(0, 255, 255, 0, 0);
     expectBgr(255, 255, 0, 255, 255);
+}
+
+TEST(SaveScreenshot, reads_float_scene_output) {
+    // A 1x1 RGBA16F scene, read back as 32-bit floats: red 1.0, green 0.5,
+    // blue above 1 (clamped), alpha 1.
+    ByteBuffer floats(4 * sizeof(float), 0);
+    const float values[] {1.0f, 0.5f, 2.0f, 1.0f};
+    std::memcpy(floats.data(), values, sizeof(values));
+
+    auto encoded = encodeSaveScreenshot(1, 1, graphics::PixelFormat::RGBA16F, floats);
+
+    MemoryInputStream input(encoded);
+    graphics::TgaReader reader(input, "save_preview", graphics::TextureUsage::Default);
+    reader.load();
+    auto texture = reader.texture();
+    ASSERT_TRUE(texture);
+    const auto &bgr = *texture->layers().front().pixels;
+    EXPECT_EQ(static_cast<uint8_t>(bgr[0]), 255u); // blue, clamped
+    EXPECT_EQ(static_cast<uint8_t>(bgr[1]), 128u); // green
+    EXPECT_EQ(static_cast<uint8_t>(bgr[2]), 255u); // red
+    EXPECT_THROW(
+        encodeSaveScreenshot(1, 1, graphics::PixelFormat::RGBA16F, ByteBuffer(8)),
+        ValidationException);
 }
 
 TEST(SaveScreenshot, rejects_missing_malformed_and_unsupported_sources) {

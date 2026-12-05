@@ -30,12 +30,15 @@
 #include "reone/game/menupresentation.h"
 #include "reone/game/options.h"
 #include "reone/graphics/preset.h"
+#include "reone/graphics/window.h"
 #include "reone/resource/2da.h"
 #include "reone/resource/provider/2das.h"
 #include "reone/resource/strings.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
+#include <memory>
 
 using namespace reone::gui;
 
@@ -225,6 +228,25 @@ std::vector<FeedbackRow> feedbackRows(bool tsl) {
     }
     rows.push_back({&FeedbackOptions::tooltips, tsl ? 48696 : 49115, tsl ? 48703 : 49114});
     return rows;
+}
+
+// A list's rows are drawn at the GUI's list density, denser than authored.
+// For these panels' lists (check boxes, a resolution per row) that squeezes
+// the rows into one another, so they take their authored height back; with
+// \p rows to show at once, no more than an even share of the list.
+void restoreRowHeight(ListBox &list, float density, size_t rows = 0) {
+    auto *proto = list.protoItemOrNull();
+    if (!proto) {
+        return;
+    }
+    const int authored = proto->authoredExtent().height;
+    int height = static_cast<int>(std::lround(authored / (density > 0.0f ? density : 1.0f)));
+    if (rows > 0) {
+        height = std::min(height, list.authoredExtent().height / static_cast<int>(rows + 1));
+    }
+    if (height > authored) {
+        list.setItemAuthoredHeight(height);
+    }
 }
 
 bool isPopup(const std::string &base) {
@@ -899,6 +921,22 @@ void OptionsPanel::onGUILoaded() {
                 item.on = _game.feedbackOptions().*rows[i].option;
                 list->addItem(std::move(item));
             }
+            // Each row is a check box whose ring art is drawn at the row's
+            // height. At the list's denser row height the ring flattens
+            // through its label, so the rows take their authored height
+            // back, or an even share of the list when that is less.
+            if (auto *proto = list->protoItemOrNull(); proto && !rows.empty()) {
+                // A row that is on draws the check art's bright fill behind
+                // its label: tinted and with a white label, as the panels'
+                // own check boxes are, it stays legible.
+                if (auto *toggle = dynamic_cast<ToggleButton *>(proto)) {
+                    if (isTSL()) {
+                        toggle->setOnColor(_baseColor);
+                    }
+                    styleToggleLabel(*toggle, isTSL(), _baseColor);
+                }
+                restoreRowHeight(*list, _gui->listScale(), rows.size());
+            }
             ListBox *rawList = list.get();
             list->setOnItemClick([this, rawList, rows](const std::string &tag) {
                 const size_t index = static_cast<size_t>(std::stoi(tag));
@@ -917,6 +955,79 @@ void OptionsPanel::onGUILoaded() {
             });
         }
     }
+    // Screen Resolution: the primary display's modes. The display mode is
+    // taken only as the game starts, so OK keeps the choice in the
+    // configuration for the next start.
+    if (panelStem(_base) == "optresolution") {
+        // A pop-up over the Graphics page: opaque, so the page's check
+        // boxes do not show through it.
+        _gui->rootControl().setBorderFill("blackfill");
+        const auto &configuration = _game.options().game.configurationPath;
+        auto start = std::make_shared<StartGraphicsOptions>(
+            StartGraphicsOptions::load(configuration, _game.options().graphics));
+        if (auto list = findControl<ListBox>("LB_RESOLUTIONS")) {
+            // One row per size, at the best refresh rate the display offers for it.
+            std::vector<graphics::DisplayMode> modes;
+            for (const auto &mode : graphics::Window::displayModes()) {
+                auto same = std::find_if(modes.begin(), modes.end(), [&mode](const graphics::DisplayMode &other) {
+                    return other.width == mode.width && other.height == mode.height;
+                });
+                if (same == modes.end()) {
+                    modes.push_back(mode);
+                } else {
+                    same->refreshRate = std::max(same->refreshRate, mode.refreshRate);
+                }
+            }
+            if (modes.empty()) {
+                modes.push_back(start->displayMode); // no display to ask: the one in use
+            }
+            std::sort(modes.begin(), modes.end(), [](const graphics::DisplayMode &a, const graphics::DisplayMode &b) {
+                return a.width != b.width ? a.width > b.width : a.height > b.height;
+            });
+            list->clearItems();
+            int current = -1;
+            for (size_t i = 0; i < modes.size(); ++i) {
+                ListBox::Item item;
+                item.tag = std::to_string(i);
+                item.text = std::to_string(modes[i].width) + " x " + std::to_string(modes[i].height);
+                list->addItem(std::move(item));
+                if (modes[i].width == start->displayMode.width && modes[i].height == start->displayMode.height) {
+                    current = static_cast<int>(i);
+                }
+            }
+            restoreRowHeight(*list, _gui->listScale());
+            list->setSelectionMode(ListBox::SelectionMode::OnClick);
+            if (current >= 0) {
+                list->setSelectedItemIndex(current);
+            }
+            ListBox *rawList = list.get();
+            list->setOnItemClick([start, modes, rawList](const std::string &tag) {
+                const size_t index = static_cast<size_t>(std::stoi(tag));
+                if (index < modes.size()) {
+                    start->displayMode.width = modes[index].width;
+                    start->displayMode.height = modes[index].height;
+                    start->displayMode.refreshRate = modes[index].refreshRate;
+                    rawList->setSelectedItemIndex(static_cast<int>(index));
+                }
+            });
+        }
+        if (auto ok = findControl<Button>("BTN_OK")) {
+            ok->setOnClick([this, start, configuration]() {
+                if (!configuration.empty()) {
+                    try {
+                        start->save(configuration);
+                    } catch (const std::exception &e) {
+                        warn(std::string("Screen resolution was not saved: ") + e.what());
+                    }
+                }
+                _stack.back();
+            });
+        }
+        if (auto label = _gui->findControl("LBL_RESOLUTION")) {
+            label->setTextMessage(label->text().text + " (from the next start)");
+        }
+    }
+
     // Volume sliders move and apply at once; the file is written on close.
     for (const auto &setting : kSliders) {
         auto slider = std::dynamic_pointer_cast<Slider>(_gui->findControl(setting.tag));

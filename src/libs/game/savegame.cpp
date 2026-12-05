@@ -5,6 +5,8 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
+#include <cstring>
 #include <ctime>
 #include <fstream>
 #include <iomanip>
@@ -61,17 +63,24 @@ ByteBuffer encodeSaveScreenshot(
     graphics::PixelFormat format,
     const ByteBuffer &pixels) {
     size_t channels;
-    bool bgr;
+    bool bgr = false;
+    // A scene drawn with HDR effects (some areas' lighting) keeps its output
+    // in a float target; its pixels read back as 32-bit floats (the engine
+    // keeps every 16F texture's CPU copy as GL_FLOAT), 0..1 on screen.
+    bool floats = false;
     switch (format) {
-    case graphics::PixelFormat::RGB8: channels = 3; bgr = false; break;
+    case graphics::PixelFormat::RGB8: channels = 3; break;
     case graphics::PixelFormat::BGR8: channels = 3; bgr = true; break;
-    case graphics::PixelFormat::RGBA8: channels = 4; bgr = false; break;
+    case graphics::PixelFormat::RGBA8: channels = 4; break;
     case graphics::PixelFormat::BGRA8: channels = 4; bgr = true; break;
+    case graphics::PixelFormat::RGB16F: channels = 3; floats = true; break;
+    case graphics::PixelFormat::RGBA16F: channels = 4; floats = true; break;
     default:
-        throw ValidationException("save screenshot source must be RGB8 or RGBA8");
+        throw ValidationException("save screenshot source must be 8-bit or float RGB(A)");
     }
+    const size_t channelBytes = floats ? sizeof(float) : 1;
     if (width == 0 || height == 0 ||
-        static_cast<uint64_t>(width) * height * channels != pixels.size()) {
+        static_cast<uint64_t>(width) * height * channels * channelBytes != pixels.size()) {
         throw ValidationException("save screenshot source dimensions do not match its pixels");
     }
 
@@ -90,9 +99,18 @@ ByteBuffer encodeSaveScreenshot(
                 (static_cast<size_t>(sourceY) * width + sourceX) * channels;
             const size_t target =
                 (static_cast<size_t>(y) * kPreviewSize + x) * 3;
-            preview[target] = pixels[source + (bgr ? 2 : 0)];
-            preview[target + 1] = pixels[source + 1];
-            preview[target + 2] = pixels[source + (bgr ? 0 : 2)];
+            auto channel = [&](size_t index) -> char {
+                if (!floats) {
+                    return pixels[source + index];
+                }
+                float stored;
+                std::memcpy(&stored, &pixels[(source + index) * sizeof(float)], sizeof(float));
+                const float value = std::isfinite(stored) ? std::clamp(stored, 0.0f, 1.0f) : 0.0f;
+                return static_cast<char>(static_cast<uint8_t>(std::lround(value * 255.0f)));
+            };
+            preview[target] = channel(bgr ? 2 : 0);
+            preview[target + 1] = channel(1);
+            preview[target + 2] = channel(bgr ? 0 : 2);
         }
     }
     return graphics::TgaWriter(

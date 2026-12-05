@@ -1105,7 +1105,7 @@
       "JAO/JAO"
     ],
     "flexible_format": false,
-    "source_url": null,
+    "source_url": "https://deadlystream.com/files/file/1669-juhani-appearance-overhaul/",
     "source_candidates": [
       {
         "url": "https://deadlystream.com/files/file/1669-juhani-appearance-overhaul/",
@@ -1116,8 +1116,13 @@
         "label": "Juhani Appearance Overhaul | Patch"
       }
     ],
-    "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+JAO.7z"
+    "note": "Use the Download button on the Deadly Stream page (Juhani Appearance Overhaul.rar, v1.0.0). Do not run the mod's own installer: setup installs the body and lightsaber edition itself.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+JAO.7z",
+    "upstream": {
+      "filename": "Juhani Appearance Overhaul.rar",
+      "sha256": "e3469c2c9663a20da110875fd54050048f03ff855a4e78b7df1de23b24f3e6f0",
+      "prefix": "JAO/JAO"
+    }
   },
   {
     "filename": "JAO_Saber_Replacement.7z",

@@ -97,6 +97,48 @@ class EscapedFilenameTests(unittest.TestCase):
             self.assertEqual(acquire.inspect_archives([self.entry], root / "archives"), [])
 
 
+class UpstreamDownloadTests(unittest.TestCase):
+    """A pinned repack (JAO.7z) also takes the source's own download of it:
+    another name, format and layout, accepted only by its recorded digest."""
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.download = self.root / "Mod Release.zip"
+        with zipfile.ZipFile(self.download, "w") as archive:
+            archive.writestr("tslpatchdata/changes.ini", b"[Settings]")
+        self.entry = {
+            "filename": "Mod.7z",
+            "extract_root": "Mod",
+            "members": ["Mod/Mod"],
+            "upstream": {"filename": "Mod Release.zip",
+                         "sha256": acquire.digest(self.download),
+                         "prefix": "Mod/Mod"},
+        }
+        self.cache = self.root / "archives"
+
+    def test_the_source_download_is_cached_under_the_pinned_name_and_laid_out_as_the_repack(self):
+        self.assertTrue(acquire.names_entry("mod release.zip", self.entry))
+        cached = acquire.import_archive(self.entry, self.download, self.cache)
+        self.assertEqual(cached.name, "Mod.7z")
+        self.assertEqual(acquire.inspect_archives([self.entry], self.cache), [])
+        extracted = self.root / "extracted"
+        acquire.unpack_archives([self.entry], self.cache, extracted, log=lambda _: None)
+        self.assertEqual((extracted / "Mod/Mod/Mod/tslpatchdata/changes.ini").read_bytes(), b"[Settings]")
+
+    def test_another_file_under_the_source_name_is_refused(self):
+        with zipfile.ZipFile(self.download, "a") as archive:
+            archive.writestr("extra.txt", b"changed upstream")
+        with self.assertRaises(ValueError):
+            acquire.import_archive(self.entry, self.download, self.cache)
+
+    def test_the_pinned_repack_is_unpacked_as_before(self):
+        repack = self.root / "Mod.7z"
+        repack.write_bytes(bytes.fromhex("377abcaf271c") + b"payload")
+        self.assertEqual(acquire._verify(self.entry, repack), ".7z")
+
+
 class ArchiveCacheTests(unittest.TestCase):
     """The archive cache may live on a drive without hard links, such as exFAT."""
 
