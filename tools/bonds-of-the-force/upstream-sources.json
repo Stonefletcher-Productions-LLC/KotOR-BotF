@@ -1,5 +1,5 @@
 {
-  "_comment": "Public sources for pinned inputs the source no longer serves under the pinned name. Each upstream download was compared file by file with the pinned archive (2026-12-05): every file the recipe installs is identical; differences are limited to patcher window captions, labels of options the build does not install, read-me files and the patchers' own INSTALL.exe, which setup does not run. upstream.sha256 pins that exact download; layout moves its folders to where the pinned archive keeps them.",
+  "_comment": "Public sources for pinned inputs the source no longer serves under the pinned name. Each upstream download was compared file by file with the pinned archive (2026-12-05): every file the recipe installs is identical; differences are limited to patcher window captions, labels of options the build does not install, read-me files and the patchers' own INSTALL.exe, which setup does not run. upstream.sha256 pins that exact download; layout moves its folders to where the pinned archive keeps them. Nexus repackages its downloads, so a Nexus upstream is pinned by the digests of the files the build uses (upstream.files) rather than the whole download.",
   "inputs": {
     "BDB.7z": {
       "source_url": "https://deadlystream.com/files/file/1006-bastilas-dark-bodysuit-by-quanon-revanator/",
@@ -21,7 +21,21 @@
       "source_url": "https://mega.nz/file/wUYRUTAD#tE7J08QTc0NSSbG-Xu3cSFsynLVtg7J59BruxOlDnKY"
     },
     "DTL.rar": {
-      "source_url": "https://www.nexusmods.com/kotor/mods/66/"
+      "source_url": "https://www.nexusmods.com/kotor/mods/66/",
+      "upstream": {
+        "filename": "DantTrainingLS-66-1-0.zip",
+        "files": {
+          "tslpatchdata/changes.ini": "a9267dcb683e5820aa6891c75f586a32e1060df6d2a6317cd97e2618b5dc791e",
+          "tslpatchdata/baseitems.2da": "e9d031faf0a5d3d4e9ccf33aee5233fda8f781a58b30fa722e7cf12b78c85c95",
+          "tslpatchdata/dan13_practice.uti": "57ae9b0c4b4ad4da6825d8acadcd5399c8ade5c34ea2b32c9adb85df11712059"
+        },
+        "layout": [
+          {
+            "from": "",
+            "to": "DTL"
+          }
+        ]
+      }
     },
     "Droid Unique VO.rar": {
       "source_url": "https://deadlystream.com/files/file/1531-k1-legends-elder-droids-unique-vo/",

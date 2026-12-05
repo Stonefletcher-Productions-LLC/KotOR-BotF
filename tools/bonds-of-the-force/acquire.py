@@ -9,10 +9,13 @@ import os
 from pathlib import Path, PurePosixPath, PureWindowsPath
 import shutil
 import stat
+import struct
 import subprocess
+import time
 import tempfile
 import re
 from urllib.parse import parse_qs, urlsplit
+import urllib.error
 import urllib.request
 import zipfile
 
@@ -142,11 +145,51 @@ def _lay_out_upstream(folder, upstream):
 
 
 def _is_upstream_download(entry, file, archive_format):
-    """Whether \\p file is the entry's recorded upstream download (by digest)."""
+    """Whether \\p file is the entry's recorded upstream download: by the
+    download's digest, or, for a source that repackages its archive (Nexus),
+    by the digest of each file the build uses in it (upstream.files)."""
     upstream = entry.get("upstream")
     if not upstream or Path(upstream["filename"]).suffix.lower() != archive_format:
         return False
-    return digest(file) == upstream["sha256"]
+    if upstream.get("sha256"):
+        return digest(file) == upstream["sha256"]
+    return archive_format == ".zip" and _zip_holds(file, upstream.get("files") or {})
+
+
+def _zip_holds(file, files):
+    """Whether the zip holds each of \\p files (path: SHA-256) with that digest."""
+    if not files:
+        return False
+    try:
+        with zipfile.ZipFile(file) as archive:
+            members = {info.filename.replace("\\", "/").casefold(): info for info in archive.infolist()}
+            for path, expected in files.items():
+                info = members.get(path.casefold())
+                if info is None or info.is_dir():
+                    return False
+                with archive.open(info) as member:
+                    hasher = hashlib.sha256()
+                    for block in iter(lambda: member.read(1024 * 1024), b""):
+                        hasher.update(block)
+                if hasher.hexdigest() != expected.lower():
+                    return False
+    except (OSError, zipfile.BadZipFile):
+        return False
+    return True
+
+
+def _check_complete_7z(file):
+    """A 7z archive records where its header ends; a shorter file is an
+    interrupted download (a browser's partial copy), not the archive."""
+    with file.open("rb") as contents:
+        start = contents.read(32)
+    if len(start) < 32:
+        raise ValueError("This 7z download is incomplete. Download it again.")
+    offset, size = struct.unpack_from("<QQ", start, 12)
+    expected = 32 + offset + size
+    actual = file.stat().st_size
+    if actual < expected:
+        raise ValueError(f"This download is incomplete ({actual:,} of {expected:,} bytes). Download it again.")
 
 
 def names_entry(name, entry):
@@ -220,6 +263,8 @@ def _verify(entry, file):
         suffix = ".7z"
     if entry.get("flexible_format") and archive_format:
         suffix = archive_format
+    if archive_format == ".7z":
+        _check_complete_7z(file)
     if entry.get("upstream") and _is_upstream_download(entry, file, archive_format):
         # The source's own download, verified by its digest: unpack_archives
         # lays its files out as the pinned repack has them.
@@ -288,11 +333,26 @@ def can_fetch(entry):
     return bool((entry.get("download_url") and entry.get("sha256")) or _deadly_stream_page(entry))
 
 
-def _request(opener, url, referer=None):
+_RETRY_STATUS = {429, 500, 502, 503, 504}
+
+
+def _request(opener, url, referer=None, *, attempts=3):
+    """A source request, retried after a pause when the server is busy or the
+    connection drops (a site throttling a run of downloads)."""
     headers = {"Cache-Control": "no-cache"}
     if referer:
         headers["Referer"] = referer
-    return opener.open(urllib.request.Request(url, headers=headers), timeout=45)
+    for attempt in range(attempts):
+        try:
+            return opener.open(urllib.request.Request(url, headers=headers), timeout=45)
+        except urllib.error.HTTPError as error:
+            if error.code not in _RETRY_STATUS or attempt == attempts - 1:
+                raise
+        except (urllib.error.URLError, TimeoutError, ConnectionError):
+            if attempt == attempts - 1:
+                raise
+        check_cancelled()
+        time.sleep(5 * 3 ** attempt)
 
 
 def _deadly_stream_file_id(path):
@@ -324,6 +384,13 @@ def _download_link(markup, page_url, label):
     return matches[0] if len(matches) == 1 else None
 
 
+def wanted_download(entry):
+    """The file a player should download for \\p entry: the source's own
+    download when the pinned archive is a repack it no longer serves."""
+    upstream = entry.get("upstream")
+    return upstream["filename"] if upstream else entry["filename"]
+
+
 def _copy_deadly_stream_file(response, entry, stream):
     name = response.headers.get_filename()
     if not name:
@@ -336,7 +403,8 @@ def _copy_deadly_stream_file(response, entry, stream):
     else:
         decoded_name = name
     if not names_entry(decoded_name, entry):
-        raise ValueError(f"Source offered {name}. Find the recorded version of {entry['filename']} in your browser.")
+        raise ValueError(f"The source now offers {name}, not {wanted_download(entry)}. "
+                         f"Download {wanted_download(entry)} from the source page if it is still listed there, then import it.")
     copy_stream(response, stream)
     return True
 
@@ -354,11 +422,12 @@ def _download_deadly_stream(page_url, entry, stream):
         if (link and parse_qs(urlsplit(link).query).get("version") == [str(revision)]
                 and _download_offered(opener, link, release_page, page_url, entry, stream)):
             return
-        raise ValueError(f"Open the source and download the recorded release of {entry['filename']}.")
+        raise ValueError(f"Download {wanted_download(entry)} from the older release linked on the source page "
+                         f"(release {revision}), then import it.")
     control = _download_link(markup, page_url, "Download this file")
     if control and _download_offered(opener, control, page_url, page_url, entry, stream):
         return
-    raise ValueError(f"Complete the download for {entry['filename']} in your browser and import it.")
+    raise ValueError(f"Download {wanted_download(entry)} from the source page in your browser, then import it.")
 
 
 def _download_offered(opener, url, referer, page_url, entry, stream):
@@ -557,7 +626,11 @@ def unpack_archives(catalog, archive_dir, extracted_dir, log=print):
             check_cancelled()
             file = archive_dir / entry["filename"]
             archive_format = _verify(entry, file)
-            log(f"Extracting [{index}/{len(catalog)}] {file.name}")
+            size = file.stat().st_size
+            # Big archives take minutes to extract; say so, so a slow step
+            # does not look stuck.
+            large = f" ({size / 2 ** 20:,.0f} MB, this can take a few minutes)" if size >= 100 * 2 ** 20 else ""
+            log(f"Extracting [{index}/{len(catalog)}] {file.name}{large}")
             if file.suffix.lower() not in ARCHIVE_SUFFIXES:
                 shutil.copy2(file, work / file.name)
                 continue
