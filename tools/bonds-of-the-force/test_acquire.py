@@ -23,6 +23,9 @@ def setUpModule():
     global _record_folder
     _record_folder = tempfile.TemporaryDirectory()
     installer.LAST_SETUP_RECORD = Path(_record_folder.name) / "last-setup.txt"
+    # Nor do they find shortcuts on this PC's Desktop or Start menu.
+    installer.desktop_folder = lambda: Path(_record_folder.name) / "Desktop"
+    installer.start_menu_folder = lambda: None
 
 
 def tearDownModule():

@@ -3,6 +3,8 @@ build, worker errors, the window's busy state, kit and folder checks."""
 import contextlib
 import hashlib
 import io
+import json
+import shutil
 import os
 from pathlib import Path
 import queue
@@ -26,6 +28,9 @@ def setUpModule():
     global _record_folder
     _record_folder = tempfile.TemporaryDirectory()
     installer.LAST_SETUP_RECORD = Path(_record_folder.name) / "last-setup.txt"
+    # Nor do they find shortcuts on this PC's Desktop or Start menu.
+    installer.desktop_folder = lambda: Path(_record_folder.name) / "Desktop"
+    installer.start_menu_folder = lambda: None
 
 
 def tearDownModule():
@@ -673,7 +678,7 @@ class ProgressViewTests(unittest.TestCase):
             clock = iter(range(0, 1000, 2))
             output = io.StringIO()
             with mock.patch.dict(verifier["audit"].__globals__,
-                                 {"time": SimpleNamespace(monotonic=lambda: next(clock))}), \
+                                 {"time": SimpleNamespace(monotonic=lambda: next(clock), time_ns=time.time_ns)}), \
                     contextlib.redirect_stdout(output):
                 verifier["audit"](game, ["movies"])
         lines = output.getvalue().splitlines()
@@ -929,3 +934,99 @@ class PrewarmCancelTests(CoopPrewarmTests):
             with self.assertRaises(installer.acquire.SetupCancelled):
                 installer.prewarm_coop(self.engine, self.game)
         process.kill.assert_called_once()
+
+
+class VerifyCacheTests(unittest.TestCase):
+    """The verifier skips files unchanged since the last matching check."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        self.game = self.root / "game"
+        for name, data in (("chitin.key", b"key"), ("dialog.tlk", b"tlk"), ("override/a.tga", b"a" * 5000),
+                           ("override/b.utc", b"b" * 300)):
+            (self.game / name).parent.mkdir(parents=True, exist_ok=True)
+            (self.game / name).write_bytes(data)
+        self.verifier = runpy.run_path(str(Path(installer.__file__).with_name("verify-mod-stack.py")))
+        self.scope = ["chitin.key", "dialog.tlk", "override"]
+        # The scan is told it starts later, so files written just now are not "recent".
+        self.later = time.time_ns() + 10_000_000_000
+
+    def audit(self, cache=None):
+        reads = []
+        real_open = Path.open
+
+        def counting(path, mode="r", *args, **kwargs):
+            if "b" in mode:
+                reads.append(path.name)
+            return real_open(path, mode, *args, **kwargs)
+
+        stamps = {}
+        with mock.patch.object(Path, "open", counting), \
+                mock.patch.dict(self.verifier["audit"].__globals__,
+                                {"time": SimpleNamespace(time_ns=lambda: self.later, monotonic=time.monotonic)}), \
+                contextlib.redirect_stdout(io.StringIO()):
+            result = self.verifier["audit"](self.game, self.scope, cache=cache, stamps=stamps)
+        return result, stamps, sorted(reads)
+
+    def test_a_second_check_reads_nothing_and_gives_the_same_digest(self):
+        first, stamps, reads = self.audit()
+        self.assertEqual(len(reads), 4)
+        second, _, reads = self.audit(cache=stamps)
+        self.assertEqual(second, first)
+        self.assertEqual(reads, [])
+
+    def test_an_edit_that_keeps_size_and_write_time_is_read_again(self):
+        first, stamps, _ = self.audit()
+        edited = self.game / "override" / "b.utc"
+        written = edited.stat().st_mtime_ns
+        time.sleep(0.05)
+        edited.write_bytes(b"c" * 300)
+        os.utime(edited, ns=(written, written))
+        second, _, reads = self.audit(cache=stamps)
+        self.assertEqual(reads, ["b.utc"])
+        self.assertNotEqual(second, first)
+
+    def test_a_file_changed_just_before_the_check_is_read(self):
+        _, stamps, _ = self.audit()
+        self.later = time.time_ns()  # the files were written moments ago
+        _, fresh, reads = self.audit(cache=stamps)
+        self.assertEqual(len(reads), 4)
+        self.assertEqual(fresh, {}, "recently changed files are not remembered")
+
+    def test_the_cache_file_round_trips_and_ignores_damage(self):
+        _, stamps, _ = self.audit()
+        path = self.root / "verify-cache.tsv"
+        self.verifier["save_cache"](path, stamps)
+        self.assertEqual(self.verifier["load_cache"](path), stamps)
+        path.write_text("not a cache\n", encoding="utf-8")
+        self.assertEqual(self.verifier["load_cache"](path), {})
+        self.assertEqual(self.verifier["load_cache"](self.root / "missing.tsv"), {})
+
+    def test_only_a_matching_check_is_remembered_and_full_reads_everything(self):
+        kit = self.root / "kit"
+        kit.mkdir()
+        shutil.copy2(Path(installer.__file__).with_name("verify-mod-stack.py"), kit)
+        with contextlib.redirect_stdout(io.StringIO()):
+            count, digest = self.verifier["audit"](self.game, self.scope)
+        manifest = {"scope": self.scope, "receipts": [{"role": "source", "files": count, "manifest_sha256": digest}]}
+        (kit / "mod-stack-manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+        cache = self.root / "verify-cache.tsv"
+        verify = [sys.executable, str(kit / "verify-mod-stack.py"), str(self.game), "--cache", str(cache)]
+        time.sleep(2.1)  # past the recent-change window, with the real clock
+        first = subprocess.run(verify, capture_output=True, text=True)
+        self.assertEqual(first.returncode, 0, first.stdout + first.stderr)
+        self.assertIn(f"Matches the recorded reference ({count} files).", first.stdout)
+        self.assertTrue(cache.is_file())
+        second = subprocess.run(verify, capture_output=True, text=True)
+        self.assertIn(f"{count} unchanged files were not read again.", second.stdout)
+        full = subprocess.run(verify + ["--full"], capture_output=True, text=True)
+        self.assertEqual(full.returncode, 0)
+        self.assertNotIn("not read again", full.stdout)
+        # A check that does not match leaves the cache as it was.
+        before = cache.read_bytes()
+        (self.game / "override" / "a.tga").write_bytes(b"x")
+        mismatch = subprocess.run(verify, capture_output=True, text=True)
+        self.assertEqual(mismatch.returncode, 1)
+        self.assertEqual(cache.read_bytes(), before)

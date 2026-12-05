@@ -1475,11 +1475,22 @@ def support_bundle(home, game, destination):
     return path
 
 
-def worker_verify(game):
+# Digests of game files from the last check that matched the recorded install,
+# by each file's identity, so an update does not read 26 GB again.
+VERIFY_CACHE = "verify-cache.tsv"
+
+
+def verify_arguments(home, *, thorough=False):
+    """The verifier's cache options for a check of a setup in home. A thorough
+    check reads every file (and still refreshes the cache)."""
+    return ("--cache", home / VERIFY_CACHE, *(("--full",) if thorough else ()))
+
+
+def worker_verify(game, options=()):
     verifier = HERE / "verify-mod-stack.py"
     old = sys.argv
     try:
-        sys.argv = [str(verifier), str(game)]
+        sys.argv = [str(verifier), str(game), *options]
         try:
             runpy.run_path(str(verifier), run_name="__main__")
         except SystemExit as result:
@@ -1502,7 +1513,7 @@ def worker(argv):
         sys.stdout = sys.stderr = stream
         try:
             if argv[1] == "verify":
-                code = worker_verify(Path(argv[2]))
+                code = worker_verify(Path(argv[2]), argv[3:])
                 if code == 1:
                     print(f"{ERROR_PREFIX}{VERIFY_MISMATCH}", flush=True)
                 elif code:
@@ -1783,7 +1794,7 @@ class Installer:
         setup = ttk.Frame(self.advanced)
         setup.grid(sticky="ew", pady=(6, 0))
         self.install_button = self.button(setup, "Install and verify", self.install)
-        self.button(setup, "Verify existing setup", self.verify_existing)
+        self.button(setup, "Verify existing setup", lambda: self.verify_existing(thorough=True))
         self.button(setup, "Remove setup backups", self.remove_backup)
         self.advanced.grid_remove()
         self.primary.focus_set()
@@ -2359,7 +2370,10 @@ class Installer:
                 return ""
         self.start(task)
 
-    def verify_existing(self, *, launch_after=False):
+    def verify_existing(self, *, launch_after=False, thorough=False):
+        """Check an existing setup. An update (launch_after) reuses the digests of
+        files unchanged since the last check; the Verify existing setup button
+        (thorough) reads every file."""
         home, _ = self.paths()
         installed = home / "installed"
         selected = self.game.get()
@@ -2379,7 +2393,7 @@ class Installer:
                 log = Path(log_file.name)
             progress("Checking existing game resources against the recorded baseline")
             try:
-                run_worker(log, "verify", game, progress=progress)
+                run_worker(log, "verify", game, *verify_arguments(home, thorough=thorough), progress=progress)
             except (WorkerFailed, subprocess.CalledProcessError) as error:
                 if installed.is_dir():
                     (installed / "verification-failed.txt").write_text(str(log), encoding="utf-8")
@@ -2511,7 +2525,7 @@ class Installer:
                 run_worker(log, "replay", "--game", staged_game, "--extracted", extracted, progress=progress)
                 progress("Verifying the installed game against the recorded baseline")
                 try:
-                    run_worker(log, "verify", staged_game, progress=progress)
+                    run_worker(log, "verify", staged_game, *verify_arguments(home), progress=progress)
                 except WorkerFailed as error:
                     raise RuntimeError(f"The new setup did not pass verification: {error}") from error
                 destination = installed / "game"
