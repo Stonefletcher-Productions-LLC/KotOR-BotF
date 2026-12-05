@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "repository": "Stonefletcher-Productions-LLC/KotOR-BotF",
-  "generatedAt": "2026-12-05T17:57:20.275Z",
+  "generatedAt": "2026-12-05T18:12:36.510Z",
   "source": "GitHub Actions snapshot",
   "baselineAccepted": false,
   "acceptedRevision": null,
@@ -1331,14 +1331,14 @@
     {
       "number": 174,
       "title": "Updating leaves the old runtime in place; existing shortcuts keep launching the old engine",
-      "state": "open",
+      "state": "closed",
       "url": "https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/174",
       "labels": [
         "bug",
         "installer"
       ],
-      "updatedAt": "2026-12-05T16:55:24Z",
-      "closedAt": null,
+      "updatedAt": "2026-12-05T18:12:27Z",
+      "closedAt": "2026-12-05T18:12:27Z",
       "checklist": null
     },
     {
