@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "repository": "Stonefletcher-Productions-LLC/KotOR-BotF",
-  "generatedAt": "2026-12-05T17:45:34.364Z",
+  "generatedAt": "2026-12-05T17:57:20.275Z",
   "source": "GitHub Actions snapshot",
   "baselineAccepted": false,
   "acceptedRevision": null,
@@ -1227,27 +1227,27 @@
     {
       "number": 165,
       "title": "Trask's head renders partly see-through in the opening conversation (host)",
-      "state": "open",
+      "state": "closed",
       "url": "https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/165",
       "labels": [
         "bug",
         "graphics"
       ],
-      "updatedAt": "2026-12-05T16:44:05Z",
-      "closedAt": null,
+      "updatedAt": "2026-12-05T17:56:58Z",
+      "closedAt": "2026-12-05T17:56:58Z",
       "checklist": null
     },
     {
       "number": 166,
       "title": "Host stuck on the party-selection screen when Trask joins (Add/OK/Cancel do nothing)",
-      "state": "open",
+      "state": "closed",
       "url": "https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/166",
       "labels": [
         "bug",
         "co-op"
       ],
-      "updatedAt": "2026-12-05T17:29:29Z",
-      "closedAt": null,
+      "updatedAt": "2026-12-05T17:56:55Z",
+      "closedAt": "2026-12-05T17:56:54Z",
       "checklist": null
     },
     {
