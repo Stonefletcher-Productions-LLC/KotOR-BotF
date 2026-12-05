@@ -116,9 +116,10 @@ public:
 
     /**
      * Whether the main loop sleeps instead of running a frame while the
-     * window has no focus, as single player always has. A session other
-     * players depend on (a co-op host, a dedicated host: serving) keeps
-     * simulating, or every guest freezes with it. A headless run never
+     * window has no focus, as single player always has. A co-op session
+     * (serving: a host, a dedicated host, or a client) keeps running: a
+     * host's guests freeze with it, and a client stops draining the host's
+     * stream (issue #171). A headless run never
      * has real focus to lose; there only the harness's "focus lost" counts.
      */
     static bool sleepsUnfocused(bool focused, bool headless, bool harnessLoss, bool runUnfocused, bool serving) {
@@ -128,7 +129,7 @@ public:
         return !headless || harnessLoss;
     }
 
-    /** A serving session without focus still draws, at a lower rate. */
+    /** A co-op session without focus still draws, at a lower rate. */
     static bool throttlesUnfocused(bool focused, bool serving) {
         return !focused && serving;
     }

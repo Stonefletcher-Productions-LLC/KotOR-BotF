@@ -225,6 +225,15 @@ public:
      */
     int layoutSeats() const { return _layoutSeats; }
     bool isClient() const { return _config.role == CoopRole::Client; }
+    /**
+     * Whether the game keeps running frames while its window has no focus
+     * (input::FocusTracker::sleepsUnfocused). A host simulates for its
+     * guests. A client takes the host's stream off the network only in its
+     * frames: asleep, the stream piles up unread until the network library
+     * refuses more (1 MB), and the host, without acks, falls back to a full
+     * snapshot every loading interval meanwhile (issue #171).
+     */
+    bool runsUnfocused() const { return isHost() || isClient(); }
     /** Client: the content toggles the host's last ModuleInfo carried (game::ContentToggles bits), if any. */
     std::optional<uint8_t> hostContentToggleBits() const { return _module.contentToggles; }
 
