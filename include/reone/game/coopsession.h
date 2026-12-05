@@ -771,6 +771,9 @@ private:
         net::Offer offer;          // the prompt this guest has open, or answered with yes (Pazaak)
         bool pazaakPlaying {false};
         uint32_t terminalControl {0}; // the handed-over terminal whose session this guest runs now
+        // Paired Mode: the guest's character stays in the world through a host
+        // conversation or cutscene, held still and taking no orders (#172).
+        bool heldForScene {false};
         uint64_t terminalStartTick {0};
         std::vector<uint8_t> reputationSent; // the reputation table this client was last sent
         std::vector<uint8_t> mapSent;        // the shared-map message this client was last sent
@@ -1306,6 +1309,14 @@ private:
     std::shared_ptr<Creature> hostSpawnGuest(HostClient &client, const Creature &leader, int index);
     void hostSyncGuest(HostClient &client, bool send);
     void hostDespawnGuest(HostClient &client);
+    /** Paired Mode: a host scene begins with the guest's character in the world; it stays, held still (#172). */
+    void hostHoldGuestForScene(HostClient &client, Creature &creature);
+    /** Host: close the store, bench and container this guest has open (its character leaves, or a scene holds it). */
+    void hostCloseGuestScreens(HostClient &client);
+    /** Paired Mode: the guest's character stays for a host scene and takes no orders (#172). */
+    bool hostGuestHeldForScene(const HostClient &client, uint32_t controlled) const {
+        return client.heldForScene && controlled != 0 && controlled == client.guestId;
+    }
     // Stores: opening one is mode-agnostic (an area lookup); hostSendStore and
     // hostStoreCommand trade against the guest's own wallet/items in Free
     // Mode, or the shared party pool/inventory in Story Mode.

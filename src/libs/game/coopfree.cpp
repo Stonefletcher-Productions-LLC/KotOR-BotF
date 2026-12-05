@@ -184,6 +184,17 @@ std::string storeTagFromDialog(Game &game, const std::string &dialogResRef) {
     return std::string();
 }
 
+/**
+ * Paired Mode (#172): the host's scenes the guest's character stays in, the
+ * same creature, held still. Both players play the one campaign, and see the
+ * one scene with both characters in it. Others still take it away: a movie, a
+ * module transition, a screen of the host's that is not a scene, and the
+ * story's solo moments (a solo character, switched control, a watched module).
+ */
+bool pairedGuestStaysFor(const std::string &pause) {
+    return pause == "conversation" || pause == "cutscene";
+}
+
 } // namespace
 
 GuestCharacter coopGuestFromCharacter(Game &game, const Character &character) {
@@ -421,7 +432,17 @@ void CoopSession::hostUpdateGuests() {
         // Guests leave for scenes, as the stand-ins do, and come back beside
         // the host's leader (design, "Cutscenes and conversations").
         // A guest operating a handed-over terminal stays: it is the speaker.
-        bool out = (_standInPause.empty() || (client.terminalControl && existing)) && leader;
+        // Paired Mode: the guest's character stays for the host's conversations
+        // and cutscenes, held still (#172). Rebuilding it gave it a new id each
+        // scene, and the guest saw it vanish and its slot go to waiting.
+        bool held = pairedMode() && existing && leader && pairedGuestStaysFor(_standInPause);
+        bool out = (_standInPause.empty() || (client.terminalControl && existing) || held) && leader;
+        if (held && !client.heldForScene) {
+            hostHoldGuestForScene(client, *existing);
+        } else if (!held && client.heldForScene && existing && out) {
+            info("Co-op: " + client.name + "'s character takes orders again after the scene (id " + std::to_string(existing->id()) + ")");
+        }
+        client.heldForScene = held;
         if (!out && existing) {
             hostDespawnGuest(client);
         } else if (out && !existing) {
@@ -590,11 +611,20 @@ void CoopSession::hostSyncGuest(HostClient &client, bool sendIt) {
     }
 }
 
-void CoopSession::hostDespawnGuest(HostClient &client) {
-    if (!client.guestId) {
-        return;
-    }
+void CoopSession::hostHoldGuestForScene(HostClient &client, Creature &creature) {
+    // What a departure does for the guest's screens and its saved character,
+    // but the creature stays where it is: a scripted jump of the leader takes
+    // it along (hostMoveGuestsWith), and a scene that seals it away brings it
+    // back (hostPullAlongSealedGuests).
     hostSyncGuest(client, true);
+    hostCloseGuestScreens(client);
+    creature.clearAllActions();
+    creature.setMovementType(Creature::MovementType::None);
+    client.steer.moving = false;
+    info("Co-op: " + client.name + "'s character stays for the host's " + _standInPause + " (id " + std::to_string(creature.id()) + ")");
+}
+
+void CoopSession::hostCloseGuestScreens(HostClient &client) {
     if (client.storeOpen) {
         hostSendStore(client, false);
         client.storeOpen = 0;
@@ -608,8 +638,17 @@ void CoopSession::hostDespawnGuest(HostClient &client) {
         client.viewing = 0;
         client.viewSent.clear();
     }
+}
+
+void CoopSession::hostDespawnGuest(HostClient &client) {
+    if (!client.guestId) {
+        return;
+    }
+    hostSyncGuest(client, true);
+    hostCloseGuestScreens(client);
     uint32_t id = client.guestId;
     client.guestId = 0;
+    client.heldForScene = false;
     _standInSource.erase(id);
     auto creature = _game.getObjectById<Creature>(id);
     auto module = _game.module();

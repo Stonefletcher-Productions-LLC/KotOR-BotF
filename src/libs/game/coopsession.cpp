@@ -1796,6 +1796,11 @@ void CoopSession::beforeTick() {
                     }
                     reason = validateCoopCommand(_game, command, controlled, targets, own || ordinaryHub(),
                                                  freeMode() || (pairedMode() && controlled == client.guestId));
+                    if (reason == CommandReject::None && hostGuestHeldForScene(client, controlled)) {
+                        // Paired Mode: the character stays in the host's scene
+                        // but takes no orders until it ends (#172).
+                        reason = CommandReject::Busy;
+                    }
                     if (reason == CommandReject::HostLeadsConversation && _config.dedicated && freeMode() && controlled == client.guestId &&
                         client.clientId == _storyDrivers.driver() && targets.target && !targets.target->conversation().empty()) {
                         // Dedicated host: nobody leads on the host's side, so the

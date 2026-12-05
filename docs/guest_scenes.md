@@ -48,9 +48,28 @@ path from the guest to the leader, and the plan honours closed locked doors
 (the path barriers). If no path exists, the guest is moved beside the leader,
 as above. This covers a guest that the scene shut in or shut out.
 
-**Unchanged.** Guests still leave the world for conversations, cutscenes and
-area transitions, and they come back beside the leader. A module transition
-therefore always brings every guest to the new area's entry, wherever it stood.
+**Unchanged in Free Mode.** Guests still leave the world for conversations,
+cutscenes and area transitions, and they come back beside the leader. A module
+transition therefore always brings every guest to the new area's entry, wherever
+it stood.
+
+**Paired Mode stays in the scene (#172).** In Paired Mode both players play one
+campaign, so both see one scene with both characters in it. For the host's
+conversations and cutscenes the guest's character is no longer taken away and
+rebuilt (which gave it a new id each time, and flipped the guest's slot to
+waiting until it came back). The same creature stays where it stood:
+
+- when the scene starts, its actions are cleared and its open store, bench or
+  container closes, as for a departure;
+- until the scene ends, the host refuses its orders and steering (`Busy`);
+- the scripted-jump rule above moves it with the leader, and pull-along brings
+  it back if the scene seals it away.
+
+It is a puppet outside the party table and is not a PC, as in free play, so
+scripts that count the party or search for the player character still see only
+the host's party. Movies, module transitions, the host's other screens, and the
+story's solo moments (`SetSoloMode`, a control switch, a watched module) still
+take it away, as before.
 
 The host's `netstatus` counts these moves as `standIns.sceneJumps` and
 `standIns.pulledAlong`, and its log names each one.
