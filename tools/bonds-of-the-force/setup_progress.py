@@ -12,15 +12,15 @@ import re
 
 # Stages in the order setup runs them, with the share of the whole setup each
 # takes (measured on a full install: downloads vary, unpacking and installing
-# dominate). Archives are unpacked before the game is copied, so a bad archive
+# dominate, and reading back all 26 GB to verify takes five minutes or more). Archives are unpacked before the game is copied, so a bad archive
 # stops setup before the long copy; the overall bar counts finished stages,
 # so it only rises whichever order the messages arrive in.
 STAGES = (
     ("download", "Getting archives", 0.15),
     ("unpack", "Unpacking archives", 0.30),
     ("copy", "Copying your game", 0.10),
-    ("install", "Installing mods", 0.40),
-    ("verify", "Verifying the game", 0.05),
+    ("install", "Installing mods", 0.35),
+    ("verify", "Verifying the game", 0.10),
 )
 STAGE_ORDER = {key: index for index, (key, _, _) in enumerate(STAGES)}
 STAGE_TITLES = {key: title for key, title, _ in STAGES}
@@ -31,7 +31,7 @@ WAITING, ACTIVE, DONE, FAILED, NEEDED = "waiting", "active", "done", "failed", "
 _DOWNLOAD = re.compile(r"^(Downloading|Importing) (.+)$")
 _EXTRACT = re.compile(r"^Extracting \[(\d+)/(\d+)\] (.+?)(?: \([\d,.]+ MB, this can take a few minutes\))?$")
 _STEP = re.compile(r"^\[(\d+)/(\d+)\] (.+)$")
-_CHECKED = re.compile(r"^Checked (\d+)")
+_CHECKED = re.compile(r"^Checked (\d+) files(?:, (\d+) bytes)?")
 _COPIED = re.compile(r"^Copying your game: ([\d.]+) of ([\d.]+) GB")
 _WAITING = re.compile(r"^\d+ archives? still needs? attention")
 _FINISHED = ("Installation passed verification", "Repair passed verification", "Verification passed",
@@ -61,6 +61,9 @@ class SetupProgress:
     verify_only: bool = False
     # Files the verifier checks, when known, for the verify stage's bar.
     verify_total: int = 0
+    # Bytes the verifier reads, when known: the bar then follows bytes, as a
+    # few huge files come first and a count of files would stall.
+    verify_bytes: int = 0
 
     def __post_init__(self):
         missing = {entry["filename"] for entry in self.missing}
@@ -81,7 +84,9 @@ class SetupProgress:
                 self.step_archives.setdefault(step, []).append(name)
         self.counts = {key: StageCount() for key, _, _ in STAGES}
         self.counts["download"].total = 0 if self.verify_only else len(missing)
-        self.counts["verify"].total = self.verify_total
+        # The verify stage counts megabytes when the size is known, else files.
+        self.counts["verify"].total = self.verify_bytes // 1_000_000 if self.verify_bytes else self.verify_total
+        self._verify_files = 0
         self.completed = set()
         self.stage = None
         self.active = []
@@ -133,7 +138,11 @@ class SetupProgress:
             self._enter("verify", changed)
         elif match := _CHECKED.match(first):
             self._enter("verify", changed)
-            self.counts["verify"].done = int(match.group(1))
+            self._verify_files = int(match.group(1))
+            if self.verify_bytes and match.group(2):
+                self.counts["verify"].done = int(match.group(2)) // 1_000_000
+            elif not self.verify_bytes:
+                self.counts["verify"].done = self._verify_files
         elif first.startswith(_FINISHED):
             self._enter(None, changed)
             self.finished = True
@@ -198,6 +207,9 @@ class SetupProgress:
         title = STAGE_TITLES[self.stage]
         if self.stage == "copy" and count.total:
             return f"{title}: {count.done / 10:.1f} of {count.total / 10:.1f} GB"
+        if self.stage == "verify" and count.total and self.verify_bytes:
+            return (f"{title}: {min(count.done, count.total) / 1000:.1f} of {count.total / 1000:.1f} GB checked"
+                    f" ({self._verify_files:,} files)")
         if self.stage == "verify" and count.total:
             return f"{title}: {min(count.done, count.total):,} of {count.total:,} files checked"
         if count.total:
