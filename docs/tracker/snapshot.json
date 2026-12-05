@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "repository": "Stonefletcher-Productions-LLC/KotOR-BotF",
-  "generatedAt": "2026-12-05T17:57:20.275Z",
+  "generatedAt": "2026-12-05T19:05:17.463Z",
   "source": "GitHub Actions snapshot",
   "baselineAccepted": false,
   "acceptedRevision": null,
@@ -1266,14 +1266,14 @@
     {
       "number": 168,
       "title": "Host can't see a joining guest's status; guest gets no progress during the file fingerprint pass",
-      "state": "open",
+      "state": "closed",
       "url": "https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/168",
       "labels": [
         "enhancement",
         "co-op"
       ],
-      "updatedAt": "2026-12-05T16:46:57Z",
-      "closedAt": null,
+      "updatedAt": "2026-12-05T19:05:05Z",
+      "closedAt": "2026-12-05T19:05:05Z",
       "checklist": null
     },
     {
@@ -1311,34 +1311,34 @@
         "bug",
         "co-op"
       ],
-      "updatedAt": "2026-12-05T16:49:06Z",
+      "updatedAt": "2026-12-05T18:33:19Z",
       "closedAt": null,
       "checklist": null
     },
     {
       "number": 173,
       "title": "Door / popup UI drawn off-center far to the right on the host (2560x1440)",
-      "state": "open",
+      "state": "closed",
       "url": "https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/173",
       "labels": [
         "bug",
         "gui"
       ],
-      "updatedAt": "2026-12-05T16:54:47Z",
-      "closedAt": null,
+      "updatedAt": "2026-12-05T19:04:55Z",
+      "closedAt": "2026-12-05T19:04:55Z",
       "checklist": null
     },
     {
       "number": 174,
       "title": "Updating leaves the old runtime in place; existing shortcuts keep launching the old engine",
-      "state": "open",
+      "state": "closed",
       "url": "https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/174",
       "labels": [
         "bug",
         "installer"
       ],
-      "updatedAt": "2026-12-05T16:55:24Z",
-      "closedAt": null,
+      "updatedAt": "2026-12-05T18:12:27Z",
+      "closedAt": "2026-12-05T18:12:27Z",
       "checklist": null
     },
     {

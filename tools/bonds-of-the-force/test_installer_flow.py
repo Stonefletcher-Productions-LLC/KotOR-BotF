@@ -33,6 +33,22 @@ class CoopCacheCarryTests(unittest.TestCase):
             installer.preserve_runtime_data(old, new)
             self.assertEqual((new / "coop-fingerprint-k1.cache").read_text(), "reone-fp-cache-v2\nroot\n")
             self.assertFalse((new / "coop-fingerprint-k2.cache").exists())
+
+    def test_an_update_carries_guest_characters_and_the_rejoin_record(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            old, new = Path(temporary) / "old", Path(temporary) / "new"
+            old.mkdir()
+            new.mkdir()
+            (old / "coop_guest_Ani.bin").write_bytes(b"guest")
+            (old / "coop_paired_guest_Ani.bin").write_bytes(b"paired")
+            (old / "coop_rejoin.json").write_text("{}")
+            (old / "coop-defaults.cfg").write_text("packaged")
+            (new / "reone.cfg").write_text("game=x\n")
+            installer.preserve_runtime_data(old, new)
+            self.assertEqual((new / "coop_guest_Ani.bin").read_bytes(), b"guest")
+            self.assertEqual((new / "coop_paired_guest_Ani.bin").read_bytes(), b"paired")
+            self.assertTrue((new / "coop_rejoin.json").is_file())
+            self.assertFalse((new / "coop-defaults.cfg").exists())
 import replay
 import setup_progress
 
@@ -215,6 +231,18 @@ class PublishTests(Fixture):
         self.assertIn("passed verification", result)
         self.assertFalse(stage.exists())
 
+    def test_a_repair_writes_the_launcher_and_its_last_steps_to_the_install_log(self):
+        self.make_setup()
+        source = self.make_game(self.root / "steam" / "swkotor")
+        with mock.patch.object(installer, "prewarm_coop", return_value=True):
+            result, _ = self.run_install(self.app(source))
+        self.assertIn("passed verification", result)
+        self.assertTrue((self.home / installer.LAUNCHER_NAME).is_file())
+        [log] = self.home.glob("install-work-*.log")
+        text = log.read_text(encoding="utf-8")
+        self.assertIn("Setup passed verification and is in place", text)
+        self.assertIn("Wrote the setup folder's launcher", text)
+
     def test_a_failed_publish_after_verification_keeps_the_stage(self):
         self.make_setup()
         source = self.make_game(self.root / "steam" / "swkotor")
@@ -293,6 +321,43 @@ class VerifyTests(Fixture):
         self.assertIn(installer.REPAIR_HINT, str(caught.exception))
         self.assertIn(installer.VERIFY_MISMATCH, str(caught.exception))
         self.assertTrue((self.installed / "verification-failed.txt").is_file())
+
+    def test_an_update_writes_an_install_log_and_retires_the_old_runtime(self):
+        """The v0.2.9 update wrote only the verify log."""
+        old = self.make_setup()
+        stale = write(self.installed / "runtime-ch6ytag9" / "engine" / ".botf-engine-sha256", b"0" * 64).parent.parent
+        write(stale / "engine" / "saves" / "000004 - Game3" / "savegame.sav", b"made with the old shortcut")
+        with zipfile.ZipFile(self.kit / "engine.zip", "w") as archive:
+            archive.writestr("engine/engine.exe", b"new exe")
+            archive.writestr("engine/Play KotOR Co-op.cmd", b"@echo off")
+        digest = hashlib.sha256((self.kit / "engine.zip").read_bytes()).hexdigest()
+        (self.kit / "ENGINE-SHA256.txt").write_text(f"{digest}  engine.zip\n", encoding="ascii")
+        app = self.app()
+        with mock.patch.object(installer, "running_engines", return_value=[]):
+            app.verify_existing()
+        task, _ = app.tasks[0]
+        with mock.patch.object(installer, "run_worker"), \
+                mock.patch.object(installer, "prewarm_coop", return_value=True), \
+                mock.patch.object(installer, "create_shortcuts", return_value=[]) as shortcuts:
+            result = task(lambda _: None)
+        self.assertIn("passed verification", result)
+        engine = installer.runtime_from_marker(self.installed)
+        self.assertEqual(engine, old)
+        self.assertEqual((engine / "engine.exe").read_bytes(), b"new exe")
+        self.assertEqual([path.name for path in self.installed.iterdir() if path.name.startswith("runtime")],
+                         ["runtime"])
+        self.assertEqual((engine / "saves" / "000004 - Game3" / "savegame.sav").read_bytes(),
+                         b"made with the old shortcut")
+        self.assertTrue((self.home / installer.LAUNCHER_NAME).is_file())
+        shortcuts.assert_called_once_with(self.home, engine)
+        [log] = self.home.glob("install-work-update-*.log")
+        text = log.read_text(encoding="utf-8")
+        for line in (f"Installed the bundled engine ({digest}) in {engine}", f"Removed older engine runtime {stale}",
+                     f"Wrote the setup folder's launcher {self.home / installer.LAUNCHER_NAME}",
+                     "Update finished"):
+            self.assertIn(line, text)
+        [verify_log] = self.home.glob("verify-*.log")
+        self.assertIn(str(verify_log), text)
 
     def test_after_a_failed_verification_the_primary_button_repairs(self):
         app = self.app()
@@ -627,25 +692,91 @@ class ProgressViewTests(unittest.TestCase):
 
 
 class ShortcutAndSupportTests(Fixture):
-    def test_shortcuts_point_at_the_runtime_launcher_and_never_fail_setup(self):
+    def test_shortcuts_run_the_setup_folder_launcher_and_never_fail_setup(self):
         engine = self.make_setup()
-        result = subprocess.CompletedProcess([], 0)
+        launcher = installer.write_launcher(self.home)
+        result = subprocess.CompletedProcess([], 0, stdout=b"repointed C:\\Desktop\\Play KotOR Co-op.lnk\r\n")
         with mock.patch.object(installer, "shortcuts_enabled", return_value=True), \
                 mock.patch.object(installer, "_run_hidden", return_value=result) as run:
-            self.assertIn(installer.SHORTCUT_NAME, installer.shortcut_note(engine))
+            self.assertEqual(installer.create_shortcuts(self.home, engine), ["C:\\Desktop\\Play KotOR Co-op.lnk"])
+            notes = installer.finish_setup(self.home, engine, self.installed / "game")
+        self.assertIn(installer.SHORTCUT_NAME, notes)
+        self.assertIn("Updated 1 older shortcut", notes)
         environment = run.call_args.kwargs["env"]
-        self.assertEqual(environment["BOTF_TARGET"], str(engine / "Play KotOR Co-op.cmd"))
-        self.assertEqual(environment["BOTF_DIRECTORY"], str(engine))
+        self.assertEqual(environment["BOTF_TARGET"], str(launcher))
+        self.assertEqual(environment["BOTF_DIRECTORY"], str(self.home))
+        self.assertEqual(environment["BOTF_INSTALLED"], str(self.installed))
         self.assertEqual(environment["BOTF_ICON"], f"{engine / 'engine.exe'},0")
         with mock.patch.object(installer, "shortcuts_enabled", return_value=True), \
                 mock.patch.object(installer, "_run_hidden", side_effect=subprocess.TimeoutExpired("ps", 60)):
-            self.assertEqual(installer.shortcut_note(engine), "")
+            self.assertIsNone(installer.create_shortcuts(self.home, engine))
+            self.assertNotIn(installer.SHORTCUT_NAME, installer.finish_setup(self.home, engine, self.installed / "game"))
 
     def test_shortcuts_are_left_alone_when_run_from_source(self):
         with mock.patch.dict(os.environ, {"BOTF_SHORTCUTS": ""}), \
                 mock.patch.object(installer, "_run_hidden") as run:
-            installer.create_shortcuts(self.make_setup())
+            installer.create_shortcuts(self.home, self.make_setup())
         run.assert_not_called()
+
+    def runtime_launcher(self, engine):
+        """A runtime launcher that records which runtime ran it."""
+        write(engine / installer.RUNTIME_LAUNCHER, b'@echo off\r\necho %~dp0>"%~dp0..\\..\\ran.txt"\r\n')
+
+    def run_launcher(self):
+        ran = self.installed / "ran.txt"
+        ran.unlink(missing_ok=True)
+        subprocess.run(["cmd.exe", "/d", "/c", str(self.home / installer.LAUNCHER_NAME)], check=False,
+                       stdin=subprocess.DEVNULL, capture_output=True, timeout=60)
+        return Path(ran.read_text(encoding="mbcs").strip()) if ran.is_file() else None
+
+    @unittest.skipUnless(os.name == "nt", "the launcher is a Windows command script")
+    def test_the_setup_folder_launcher_starts_the_runtime_setup_last_verified(self):
+        """Its path never changes, unlike a runtime's own launcher."""
+        old = self.make_setup()
+        self.runtime_launcher(old)
+        installer.write_launcher(self.home)
+        self.assertEqual(self.run_launcher(), old)
+        # An update that could not move the engine to installed/runtime runs it from its own folder.
+        new = installer.extract_engine(self.installed / "runtime-b68iom4c", self.installed / "game")
+        self.runtime_launcher(new)
+        (self.installed / "verified-engine.txt").write_text("runtime-b68iom4c\\engine", encoding="utf-8")
+        self.assertEqual(self.run_launcher(), new)
+        (self.installed / "verified-engine.txt").unlink()
+        self.assertEqual(self.run_launcher(), old)
+
+    @unittest.skipUnless(os.name == "nt", "shortcuts are Windows shell links")
+    def test_older_shortcuts_to_a_runtime_launcher_are_repointed(self):
+        """The guest's desktop shortcut kept starting the engine an update had replaced."""
+        engine = self.make_setup()
+        desktop, programs = self.root / "Desktop", self.root / "Programs"
+        (programs / "Games").mkdir(parents=True)
+        desktop.mkdir()
+        stale_target = self.installed / "runtime" / "KotOR-Coop-BoTF-Windows-0492bf2" / installer.RUNTIME_LAUNCHER
+        elsewhere = self.root / "Downloads" / "KotOR-Coop-BoTF-Windows-0492bf2" / installer.RUNTIME_LAUNCHER
+        links = {desktop / "Play KotOR Co-op.cmd - Shortcut.lnk": stale_target,
+                 programs / "Games" / "KotOR Co-op.lnk": stale_target,
+                 desktop / "Portable co-op.lnk": elsewhere}
+        powershell = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "WindowsPowerShell" / "v1.0" / "powershell.exe"
+        def shell(script, **environment):
+            return subprocess.run([str(powershell), "-NoProfile", "-NonInteractive", "-Command", script],
+                                  env=dict(os.environ, **environment), capture_output=True, timeout=120,
+                                  check=True).stdout.decode("utf-8", errors="replace")
+        for link, target in links.items():
+            shell("$l = (New-Object -ComObject WScript.Shell).CreateShortcut($env:L); "
+                  "$l.TargetPath = $env:T; $l.Save()", L=str(link), T=str(target))
+        installer.write_launcher(self.home)
+        with mock.patch.object(installer, "shortcuts_enabled", return_value=True), \
+                mock.patch.dict(os.environ, {"BOTF_SHORTCUT_FOLDERS": f"{desktop};{programs}"}):
+            repointed = installer.create_shortcuts(self.home, engine)
+        self.assertEqual(sorted(repointed), sorted(str(link) for link, target in links.items() if target == stale_target))
+        links[desktop / f"{installer.SHORTCUT_NAME}.lnk"] = None
+        links[programs / f"{installer.SHORTCUT_NAME}.lnk"] = None
+        for link, target in links.items():
+            found = shell("$l = (New-Object -ComObject WScript.Shell).CreateShortcut($env:L); "
+                          "[Console]::Out.Write($l.TargetPath + '|' + $l.WorkingDirectory)", L=str(link))
+            expected = (f"{elsewhere}|" if target == elsewhere
+                        else f"{self.home / installer.LAUNCHER_NAME}|{self.home}")
+            self.assertEqual(found.lower(), expected.lower(), link)
 
     def test_support_bundle_holds_logs_and_a_system_summary(self):
         write(self.home / "install-work-abc.log", b"Install error: boom")
