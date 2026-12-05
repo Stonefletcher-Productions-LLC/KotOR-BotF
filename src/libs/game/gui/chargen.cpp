@@ -89,6 +89,36 @@ static const std::unordered_set<std::string> kTSLPanelControls {
 
 static constexpr float kModelScale = 1.1f;
 
+const char *charGenScreenName(CharGenScreen screen) {
+    switch (screen) {
+    case CharGenScreen::ClassSelection:
+        return "class";
+    case CharGenScreen::QuickOrCustom:
+        return "quick or custom";
+    case CharGenScreen::Quick:
+        return "quick steps";
+    case CharGenScreen::PortraitSelection:
+        return "portrait";
+    case CharGenScreen::Name:
+        return "name";
+    case CharGenScreen::Custom:
+        return "custom steps";
+    case CharGenScreen::Abilities:
+        return "abilities";
+    case CharGenScreen::Skills:
+        return "skills";
+    case CharGenScreen::Feats:
+        return "feats";
+    case CharGenScreen::Powers:
+        return "powers";
+    case CharGenScreen::LevelUp:
+        return "level-up steps";
+    case CharGenScreen::Prestige:
+        return "prestige class";
+    }
+    return "unknown";
+}
+
 CharacterGeneration::CharacterGeneration(Game &game, ServicesView &services) :
     GameGUI(game, services) {
     _resRef = guiResRef("maincg");
@@ -246,6 +276,11 @@ void CharacterGeneration::changeScreen(CharGenScreen screen) {
         gui->clearSelection();
     }
     _screen = screen;
+    // Each step in the log, so a playtest shows where character generation
+    // went (#169); a co-op guest's own character says so.
+    const auto *coop = _game.coop();
+    info(std::string("Character generation: ") + (_type == Type::LevelUp ? "level-up " : "") + charGenScreenName(screen) +
+         " step" + (coop && coop->clientNeedsGuest() ? " (co-op guest character)" : ""));
 }
 
 void CharacterGeneration::openQuickOrCustom() {

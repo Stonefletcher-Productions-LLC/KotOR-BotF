@@ -14500,6 +14500,11 @@ bool shouldAutosaveOnEnter(AutosaveOnEnter mode, bool autosaveOption, bool inter
 }
 
 void Game::queueAutosaveOnEnter(const std::string &moduleName) {
+    if (_coop && _coop->isClient()) {
+        // Only the host saves in co-op (requestSave refuses a client).
+        _autosaveOnEnterPending = false;
+        return;
+    }
     auto table = _services.resource.twoDas.get("modulesave");
     std::optional<std::string> cell;
     if (table) {

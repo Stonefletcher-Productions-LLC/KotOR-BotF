@@ -66,6 +66,9 @@ enum class CharGenScreen {
     Prestige
 };
 
+/** The screen's name in the log, where each step of character generation is recorded (#169). */
+const char *charGenScreenName(CharGenScreen screen);
+
 class CharacterGeneration : public GameGUI {
 public:
     /** The name entry takes typing. */

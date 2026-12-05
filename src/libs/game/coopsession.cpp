@@ -4382,6 +4382,9 @@ json::object CoopSession::statusJson() const {
                 if (auto creature = client.guestId ? _game.getObjectById<Creature>(client.guestId) : nullptr) {
                     guest["position"] = json::array {creature->position().x, creature->position().y, creature->position().z};
                     guest["hp"] = creature->currentHitPoints();
+                    guest["maxHp"] = creature->maxHitPoints();
+                    guest["baseHp"] = creature->hitPoints();
+                    guest["con"] = creature->attributes().getAbilityScore(Ability::Constitution);
                     guest["level"] = creature->attributes().getAggregateLevel();
                     guest["inParty"] = _game.party().isMember(*creature);
                     guest["puppet"] = creature->isPuppet();

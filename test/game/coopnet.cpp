@@ -3661,6 +3661,76 @@ TEST_F(CoopPairedSessionTest, guest_level_up_restores_vitality_like_the_normal_l
     EXPECT_EQ(guest->maxHitPoints(), guest->currentHitPoints());
 }
 
+// #175: a K1 Scoundrel made with Constitution 15 (+2): character generation
+// shows vitality 8, its 6 hit die and the modifier, and so has the guest's
+// character in the host's game, through scenes and saves.
+static net::GuestCharacter scoundrelGuest() {
+    auto guest = sampleGuest();
+    guest.classes = {{static_cast<int16_t>(ClassType::Scoundrel), 1}};
+    const uint8_t abilities[] = {16, 8, 15, 12, 15, 8};
+    std::copy(std::begin(abilities), std::end(abilities), guest.abilities);
+    guest.xp = 0;
+    guest.credits = 0;
+    guest.baseHp = 6;
+    guest.currentHp = 0; // full
+    return guest;
+}
+
+TEST_F(CoopPairedSessionTest, a_new_guest_character_has_the_vitality_character_generation_showed) {
+    join(scoundrelGuest());
+    tick();
+    auto guest = _game->getObjectById<Creature>(guestId());
+    ASSERT_TRUE(guest);
+    EXPECT_EQ(6, guest->hitPoints());
+    EXPECT_EQ(8, guest->maxHitPoints()) << "the Constitution modifier counts";
+    EXPECT_EQ(8, guest->currentHitPoints()) << "a new character starts at full vitality";
+
+    // A scene or a save takes the character out and brings it back.
+    for (int cycle = 0; cycle < 3; ++cycle) {
+        _session->beginModuleSnapshot();
+        _session->endModuleSnapshot();
+        tick();
+        guest = _game->getObjectById<Creature>(guestId());
+        ASSERT_TRUE(guest);
+        EXPECT_EQ(8, guest->maxHitPoints());
+        EXPECT_EQ(8, guest->currentHitPoints());
+    }
+}
+
+TEST_F(CoopPairedSessionTest, a_guests_own_sheet_shows_the_hosts_vitality_maximum) {
+    // The guest's copy of its character takes the host's base hit points and
+    // attributes from the sheet: its maximum is the host's, and its current
+    // hit points stay those the host replicated.
+    auto view = addCreature("coop_guest_view", glm::vec3(1.0f, 1.0f, 0.0f), Faction::Player);
+    view->setCurrentHitPoints(5);
+    net::CharacterSheet sheet;
+    sheet.creature = view->id();
+    sheet.classes = {{static_cast<int16_t>(ClassType::Scoundrel), 1}};
+    const uint8_t abilities[] = {16, 8, 15, 12, 15, 8};
+    std::copy(std::begin(abilities), std::end(abilities), sheet.abilities);
+    sheet.baseHp = 6;
+    applyCoopCharacterSheet(*_game, *view, sheet);
+    EXPECT_EQ(6, view->hitPoints());
+    EXPECT_EQ(8, view->maxHitPoints());
+    EXPECT_EQ(5, view->currentHitPoints());
+}
+
+TEST_F(CoopNetTest, a_coop_guest_never_autosaves_the_hosts_world) {
+    // #175: a guest loading the host's module wrote saves/000001 - AUTOSAVE.
+    resource::ModuleSaveRules rules;
+    rules.autosaveOnEnter = resource::ModuleAutosave::Always;
+    ON_CALL(_engine.resourceModule().director(), moduleSaveRules(_)).WillByDefault(Return(rules));
+    ASSERT_TRUE(TestGameModule::autosavesOnEntering(*_game, "end_m01aa")) << "solo, entering the module autosaves";
+
+    auto [host, client] = net::createLoopbackPair();
+    CoopConfig config;
+    config.role = CoopRole::Client;
+    config.build = "build-A";
+    _game->setCoopSession(std::make_shared<CoopSession>(*_game, config, std::move(client)));
+    EXPECT_FALSE(TestGameModule::autosavesOnEntering(*_game, "end_m01aa")) << "only the host saves";
+    _game->setCoopSession(nullptr);
+}
+
 TEST(CoopEnemyScaling, paired_curve_accounts_for_existing_companions_and_can_be_disabled) {
     EXPECT_FLOAT_EQ(1.5f, coopPairedEnemyScale(1, true).hp);
     EXPECT_FLOAT_EQ(1.5f, coopPairedEnemyScale(2, true).hp);

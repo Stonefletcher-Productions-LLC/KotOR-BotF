@@ -544,7 +544,13 @@ std::shared_ptr<Creature> CoopSession::hostSpawnGuest(HostClient &client, const 
     client.guestId = creature->id();
     client.guestSyncTick = _game.tickCount();
     _standInSource[creature->id()] = creature->id();
-    info("Co-op: " + client.name + "'s " + guest.name + " is in " + module->name() + " (id " + std::to_string(creature->id()) + ")");
+    // Its vitality as built, to set against what character generation showed
+    // on the guest (#175).
+    info("Co-op: " + client.name + "'s " + guest.name + " is in " + module->name() + " (id " + std::to_string(creature->id()) +
+         ", level " + std::to_string(creature->attributes().getAggregateLevel()) + ", hp " +
+         std::to_string(creature->currentHitPoints()) + "/" + std::to_string(creature->maxHitPoints()) + ", base " +
+         std::to_string(creature->hitPoints()) + ", CON " + std::to_string(creature->attributes().getAbilityScore(Ability::Constitution)) +
+         ")");
     return creature;
 }
 
@@ -1349,7 +1355,12 @@ void CoopSession::clientSetGuest(const GuestCharacter &guest) {
         send(_hostConnection, encode(_guest));
         _guestSent = true;
     }
-    info("Co-op: playing " + guest.name);
+    std::string classes;
+    for (const auto &entry : guest.classes) {
+        classes += (classes.empty() ? "" : "/") + std::to_string(entry.clazz) + ":" + std::to_string(entry.level);
+    }
+    info("Co-op: playing " + guest.name + " (class " + classes + ", base hp " + std::to_string(guest.baseHp) + ", CON " +
+         std::to_string(guest.abilities[static_cast<int>(Ability::Constitution)]) + ", " + std::to_string(guest.feats.size()) + " feats)");
     // The held module loads on the next network poll, not from inside the
     // character generation screen that called this.
 }
