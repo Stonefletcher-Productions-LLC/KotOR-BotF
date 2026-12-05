@@ -444,6 +444,32 @@ TEST_F(P3Menus, party_picker_honors_script_cancel_flag_and_restores_ordinary_bac
     EXPECT_EQ(0, session.game.party().getSize());
 }
 
+// #166: K1's ShowPartySelectionGUI has no cancel flag, but Escape on the Endar
+// Spire picker left Trask (forced NPC 0) out of the party. A forced companion
+// not yet in the party joins only through Done.
+TEST_F(P3Menus, k1_forced_companion_outside_the_party_cannot_be_cancelled_away) {
+    Session session(engine, GameID::KotOR, HudProfile::K2, true);
+    PartySelection screen(session.game, session.services);
+    screen.init();
+    PartySelectionContext trask;
+    trask.forceNpc1 = 0;
+    ASSERT_TRUE(trask.allowCancel);
+    screen.prepare(trask);
+    TestGameModule::setCurrentScreen(session.game, static_cast<int>(Game::Screen::PartySelection));
+    EXPECT_TRUE(screen.controlByTag("BTN_BACK")->isDisabled());
+    EXPECT_FALSE(screen.activateCancel()) << "Escape must not leave the forced companion out";
+    EXPECT_EQ(Game::Screen::PartySelection, session.game.currentScreen());
+
+    // Already in the party, the forced companion stays whatever Back does.
+    auto member = session.game.newCreature();
+    ASSERT_TRUE(session.game.party().addAvailableMember(0, member));
+    ASSERT_TRUE(session.game.party().addMember(0, member));
+    screen.prepare(trask);
+    EXPECT_FALSE(screen.controlByTag("BTN_BACK")->isDisabled());
+    EXPECT_TRUE(screen.activateCancel());
+    EXPECT_EQ(Game::Screen::InGame, session.game.currentScreen());
+}
+
 TEST_F(P3Menus, k1_equipment_menu_loads_when_modded_layout_omits_party_arrows) {
     // Modded K1 UI layouts (e.g. widescreen / K1CP Override/equip.gui) may omit
     // BTN_CHARLEFT and BTN_CHARRIGHT. Equipment::onGUILoaded and

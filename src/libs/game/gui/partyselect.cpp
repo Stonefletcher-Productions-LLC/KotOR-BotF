@@ -180,8 +180,16 @@ void PartySelection::prepare(const PartySelectionContext &ctx) {
     }
 
     _context = ctx;
+    // A forced companion not yet in the party joins only through Done: Back
+    // or Escape would leave the story's required member out (#166: Trask on
+    // the Endar Spire, whose K1 script has no cancel flag).
+    for (int npc : {ctx.forceNpc1, ctx.forceNpc2}) {
+        if (isSupportedNpc(npc) && !_game.party().isMember(npc)) {
+            _context.allowCancel = false;
+        }
+    }
     // Disabled, Back is also passed over by Escape (activateCancel).
-    _controls.BTN_BACK->setDisabled(!ctx.allowCancel);
+    _controls.BTN_BACK->setDisabled(!_context.allowCancel);
     _availableCount = kMaxFollowerCount;
     _selectedNpc = -1;
     _controls.BTN_ACCEPT->setTextColor(_acceptTextColor);

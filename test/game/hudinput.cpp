@@ -165,6 +165,24 @@ TEST_F(HUDInputTest, a_press_on_a_hud_control_does_not_reach_the_world) {
     _game->handle(press(offButton));
 }
 
+// #166: NoClicksFor's lock runs on the world clock. A screen that holds the
+// world (the party selection a dialogue opens) stops that clock, so the lock
+// must not swallow its clicks, or Add, Done and Back never answer.
+TEST_F(HUDInputTest, a_click_lock_holds_the_world_but_not_a_screen_that_stops_its_clock) {
+    const glm::ivec2 offButton {200, 200};
+    _game->blockClicksFor(0.5f);
+    ASSERT_TRUE(_game->areClicksBlocked());
+    EXPECT_CALL(_sceneGraph, pickModelAt(_, _, _, _)).Times(0);
+    EXPECT_TRUE(_game->handle(press(offButton))) << "the world takes no click while the lock holds";
+    EXPECT_TRUE(_game->handle(release(offButton)));
+    Mock::VerifyAndClearExpectations(&_sceneGraph);
+
+    TestGameModule::setCurrentScreen(*_game, static_cast<int>(Game::Screen::PartySelection));
+    ASSERT_TRUE(_game->areClicksBlocked());
+    EXPECT_FALSE(_game->handle(press(offButton))) << "the click goes on to the screen";
+    EXPECT_FALSE(_game->handle(release(offButton)));
+}
+
 TEST_F(HUDInputTest, pointing_at_a_hud_control_hilights_nothing_in_the_world) {
     const glm::ivec2 onButton {10, 10};
     _area->hilightObject(_companion);
