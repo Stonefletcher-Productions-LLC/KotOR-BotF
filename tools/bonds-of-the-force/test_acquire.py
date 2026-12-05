@@ -106,6 +106,50 @@ class EscapedFilenameTests(unittest.TestCase):
             self.assertEqual(acquire.inspect_archives([self.entry], root / "archives"), [])
 
 
+class WrongArchiveTests(unittest.TestCase):
+    """DESKTOP-EH736B8: the main Czerka mod's zip sat in the cache as its
+    Ithorian compatch, and replay failed at the end with no matching files."""
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.cache = self.root / "archives"
+        self.bundled = self.root / "bundled-archives"
+        self.bundled.mkdir()
+        self.main = self.bundled / "JC's Czerka - Business Attire for K1.zip"
+        with zipfile.ZipFile(self.main, "w") as archive:
+            archive.writestr("tslpatchdata/JC_IthorianCz01.tpc", b"main mod texture")
+        self.compatch = {"filename": "Czerka Business Attire - Dark Hope Ithorian Compatch.zip",
+                         "extract_root": "Czerka Business Attire - Dark Hope Ithorian Compatch",
+                         "members": ["JC_IthorianCz01.tpc"], "flexible_format": True}
+        patcher = mock.patch.object(acquire, "REFERENCE_DIRS", [self.bundled])
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_another_mods_archive_under_the_name_is_refused(self):
+        renamed = self.root / self.compatch["filename"]
+        renamed.write_bytes(self.main.read_bytes())
+        with self.assertRaises(ValueError) as caught:
+            acquire.import_archive(self.compatch, renamed, self.cache)
+        self.assertIn("same file as JC's Czerka", str(caught.exception))
+        self.assertFalse((self.cache / self.compatch["filename"]).exists())
+
+    def test_the_fingerprint_refuses_an_archive_without_the_patch_file(self):
+        other = self.root / "other.zip"
+        with zipfile.ZipFile(other, "w") as archive:
+            archive.writestr("tslpatchdata/JC_IthorianCz01.tpc", b"a different build of the main mod")
+        with self.assertRaises(ValueError):
+            acquire.import_archive(self.compatch, other, self.cache)
+
+    def test_the_real_patch_is_accepted(self):
+        patch = self.root / "patch.zip"
+        with zipfile.ZipFile(patch, "w") as archive:
+            archive.writestr("JC_IthorianCz01.tpc", b"Dark Hope Ithorian texture")
+        acquire.import_archive(self.compatch, patch, self.cache)
+        self.assertTrue((self.cache / self.compatch["filename"]).is_file())
+
+
 class SetupProgressTests(unittest.TestCase):
     """The installer's mod-by-mod view, read from its progress messages."""
 

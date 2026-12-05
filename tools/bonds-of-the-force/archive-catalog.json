@@ -111,7 +111,11 @@
     "steps": [
       "Ajunta Pall Appearance - patch (run first)"
     ],
-    "members": [],
+    "members": [
+      "tslpatchdata/N_JediMemM08.tga",
+      "tslpatchdata/nm37aafree04110_.wav",
+      "tslpatchdata/nm37aafree04069_.wav"
+    ],
     "flexible_format": false,
     "source_url": "https://mega.nz/file/McJF1AIC#Jywhu6zXWCRz4gRghxMxoBAWrbU_A3giD1INsOoHqmA",
     "source_candidates": [
@@ -157,7 +161,11 @@
     "steps": [
       "KOTOR Community Patch"
     ],
-    "members": [],
+    "members": [
+      "tslpatchdata/fnt_creditsb.tpc",
+      "tslpatchdata/m44ad_01a.mdx",
+      "tslpatchdata/m44ac_01a.mdx"
+    ],
     "flexible_format": false,
     "source_url": "https://deadlystream.com/files/file/1258-kotor-1-community-patch/",
     "source_candidates": [
@@ -219,7 +227,10 @@
     "steps": [
       "Droid Claw Fix"
     ],
-    "members": [],
+    "members": [
+      "tslpatchdata/baseitems.2da",
+      "tslpatchdata/changes.ini"
+    ],
     "flexible_format": false,
     "source_url": "https://deadlystream.com/files/file/2456-kotor1-droid-claw-fix/",
     "source_candidates": [
@@ -238,7 +249,11 @@
       "Ported VO - K1CP compat",
       "Ported VO - main"
     ],
-    "members": [],
+    "members": [
+      "tslpatchdata/1 - Main/manm26ab.mod",
+      "tslpatchdata/1 - Main/tar_m03aa.mod",
+      "tslpatchdata/1 - Main/tar_m02aa.mod"
+    ],
     "flexible_format": false,
     "source_url": "https://deadlystream.com/files/file/1426-k1-ported-alien-vo-replacements/",
     "source_candidates": [
@@ -271,7 +286,9 @@
     "steps": [
       "Ultimate Korriban patch"
     ],
-    "members": [],
+    "members": [
+      "m36_shrub.txi"
+    ],
     "flexible_format": false,
     "source_url": "https://mega.nz/file/NEpH3AoZ#5RVfQHjkdk6b3lgcJzgitpCb1YQlfYqhTM0XF3Z9LMM",
     "source_candidates": [
@@ -451,7 +468,11 @@
     "steps": [
       "Deadeye Duncan on Manaan"
     ],
-    "members": [],
+    "members": [
+      "man26_reparg.dlg",
+      "man26ad_duncan.dlg",
+      "k_pman_duncan01.ncs"
+    ],
     "flexible_format": false,
     "source_url": "https://mega.nz/file/IR4QASTa#V28cTdgcNTMPwPrNbMElbnNVHkqhkKu7vJgL7PWVZ0U",
     "source_candidates": [
@@ -493,7 +514,11 @@
     "steps": [
       "HD Pazaak Cards"
     ],
-    "members": [],
+    "members": [
+      "plc_pazaak.tga",
+      "green/plc_pazaak.tga",
+      "lbl_cardback.tga"
+    ],
     "flexible_format": false,
     "source_url": "https://deadlystream.com/files/file/1361-hd-pazaak-cards/",
     "source_candidates": [
@@ -540,7 +565,11 @@
     "steps": [
       "PMHA05 HD"
     ],
-    "members": [],
+    "members": [
+      "pmbala01.tga",
+      "pmbasa01.tga",
+      "pmbama01.tga"
+    ],
     "flexible_format": false,
     "source_url": "https://deadlystream.com/files/file/1857-pmha05-hd/",
     "source_candidates": [
@@ -566,7 +595,11 @@
     "steps": [
       "PMHA02 HD"
     ],
-    "members": [],
+    "members": [
+      "pmbala01.tga",
+      "pmbasa01.tga",
+      "pmbama01.tga"
+    ],
     "flexible_format": false,
     "source_url": "https://deadlystream.com/files/file/1843-pmha02-hd/",
     "source_candidates": [
@@ -592,7 +625,11 @@
     "steps": [
       "PMHA01 HD"
     ],
-    "members": [],
+    "members": [
+      "pmbala01.tga",
+      "pmbasa01.tga",
+      "pmbama01.tga"
+    ],
     "flexible_format": false,
     "source_url": "https://deadlystream.com/files/file/1837-pmha01-hd/",
     "source_candidates": [
@@ -618,7 +655,11 @@
     "steps": [
       "PFHC05 HD"
     ],
-    "members": [],
+    "members": [
+      "pfbal01.tga",
+      "pfbam01.tga",
+      "pfbas01.tga"
+    ],
     "flexible_format": false,
     "source_url": "https://deadlystream.com/files/file/1738-pfhc05-hd/",
     "source_candidates": [
@@ -664,7 +705,11 @@
     "steps": [
       "High-Poly Grenades"
     ],
-    "members": [],
+    "members": [
+      "w_StunGren_001.tga",
+      "w_adhsvgren_001.mdl",
+      "w_cryobgren_001.mdl"
+    ],
     "flexible_format": false,
     "source_url": "https://www.nexusmods.com/kotor/mods/1209?tab=files&file_id=1588",
     "source_candidates": [],
@@ -717,7 +762,11 @@
     "steps": [
       "War Droids HD"
     ],
-    "members": [],
+    "members": [
+      "C_DrdWar01.tga",
+      "C_DrdWar02.tga",
+      "C_DrdWar03.tga"
+    ],
     "flexible_format": false,
     "source_url": "https://deadlystream.com/files/file/2188-war-droid-mark-i-hd/",
     "source_candidates": [
@@ -743,7 +792,10 @@
     "steps": [
       "HD Cleaning Droids"
     ],
-    "members": [],
+    "members": [
+      "N_astromech01.tga",
+      "N_astromech02.tga"
+    ],
     "flexible_format": false,
     "source_url": "https://deadlystream.com/files/file/2220-astromechhd/",
     "source_candidates": [
@@ -769,7 +821,10 @@
     "steps": [
       "HD Jawas"
     ],
-    "members": [],
+    "members": [
+      "C_Jawa01.tga",
+      "C_Jawa_Low.tga"
+    ],
     "flexible_format": false,
     "source_url": "https://deadlystream.com/files/file/2517-hd-realistic-jawas/",
     "source_candidates": [
@@ -795,7 +850,11 @@
     "steps": [
       "HD Sand People + patch"
     ],
-    "members": [],
+    "members": [
+      "N_Tusken01.tga",
+      "N_Tusken02.tga",
+      "N_Tusken03.tga"
+    ],
     "flexible_format": false,
     "source_url": "https://deadlystream.com/files/file/2514-hd-realistic-sand-people/",
     "source_candidates": [
@@ -821,7 +880,11 @@
     "steps": [
       "HD Sand People + patch"
     ],
-    "members": [],
+    "members": [
+      "N_Tusken01.txi",
+      "N_Tusken02.txi",
+      "N_Tusken03.txi"
+    ],
     "flexible_format": false,
     "source_url": "https://mega.nz/file/1ApXxLgY#iAK97Ydx2xvH5ws7NevJGU3ZJQarhBwDAIFcH73O3W4",
     "source_candidates": [
@@ -843,7 +906,11 @@
     "steps": [
       "Better Twi'lek Heads (slim necks)"
     ],
-    "members": [],
+    "members": [
+      "tslpatchdata/1 - Slim Necks/twilek_m05.tpc",
+      "tslpatchdata/2 - Original Necks/twilek_m05.tpc",
+      "tslpatchdata/1 - Slim Necks/n_komadh.tpc"
+    ],
     "flexible_format": false,
     "source_url": "https://deadlystream.com/files/file/1430-k1-better-twilek-male-heads/",
     "source_candidates": [
@@ -861,7 +928,11 @@
     "steps": [
       "HD Twi'lek Females"
     ],
-    "members": [],
+    "members": [
+      "N_TwilekFA01.tga",
+      "N_TwilekFB01.tga",
+      "N_TwilekFC01.tga"
+    ],
     "flexible_format": false,
     "source_url": "https://deadlystream.com/files/file/982-hd-twilek-female/",
     "source_candidates": [
@@ -997,7 +1068,11 @@
     "steps": [
       "Darth Bandon HD"
     ],
-    "members": [],
+    "members": [
+      "N_DarthBand01.tga",
+      "N_DarthBand01_H.tga",
+      "N_DarthBand01.txi"
+    ],
     "flexible_format": false,
     "source_url": "https://deadlystream.com/files/file/2164-darth-bandon-hd/",
     "source_candidates": [
@@ -1015,7 +1090,10 @@
     "steps": [
       "HD Vrook"
     ],
-    "members": [],
+    "members": [
+      "N_VrookH.tga",
+      "N_VrookH.txi"
+    ],
     "flexible_format": false,
     "source_url": "https://deadlystream.com/files/file/1962-hd-vrook-recolored/",
     "source_candidates": [
@@ -1168,7 +1246,11 @@
     "steps": [
       "Juhani Real Cathar Head"
     ],
-    "members": [],
+    "members": [
+      "P_JuhaniH01.tga",
+      "p_juhanih.mdl",
+      "p_juhanih.mdx"
+    ],
     "flexible_format": false,
     "source_url": "https://deadlystream.com/files/file/702-juhani-real-cathar-head/",
     "source_candidates": [
@@ -1186,7 +1268,11 @@
     "steps": [
       "Korriban Back in Black (K1CP option)"
     ],
-    "members": [],
+    "members": [
+      "tslpatchdata/korr_m35aa.mod",
+      "tslpatchdata/korr_m33aa.mod",
+      "tslpatchdata/korr_m39aa.mod"
+    ],
     "flexible_format": false,
     "source_url": "https://deadlystream.com/files/file/1293-jcs-korriban-back-in-black-for-k1/",
     "source_candidates": [
@@ -1204,7 +1290,11 @@
     "steps": [
       "Cloaked Jedi Robes (Brown-Red-Blue Alternative)"
     ],
-    "members": [],
+    "members": [
+      "tslpatchdata/k_bbb/S_Male02.mdl",
+      "tslpatchdata/k_brb-a/S_Male02.mdl",
+      "tslpatchdata/k_brb/S_Male02.mdl"
+    ],
     "flexible_format": false,
     "source_url": "https://deadlystream.com/files/file/1378-jcs-fashion-line-i-cloaked-jedi-robes-for-k1/",
     "source_candidates": [],
@@ -1217,7 +1307,11 @@
     "steps": [
       "JC's Jedi Tailor"
     ],
-    "members": [],
+    "members": [
+      "tslpatchdata/danm13.mod",
+      "tslpatchdata/tat_m17aa.mod",
+      "tslpatchdata/jc_tailor.dlg"
+    ],
     "flexible_format": false,
     "source_url": "https://deadlystream.com/files/file/1477-jcs-jedi-tailor-for-k1/",
     "source_candidates": [
@@ -1296,7 +1390,10 @@
     "steps": [
       "PLC_Sign"
     ],
-    "members": [],
+    "members": [
+      "PLC_Sign.tga",
+      "PLC_Sign.txi"
+    ],
     "flexible_format": false,
     "source_url": "https://deadlystream.com/files/file/2442-plc_sign/",
     "source_candidates": [],
@@ -1309,7 +1406,10 @@
     "steps": [
       "Kiosk HD + model fix"
     ],
-    "members": [],
+    "members": [
+      "PLC_Kiosk1.tga",
+      "PLC_Kiosk1.txi"
+    ],
     "flexible_format": false,
     "source_url": "https://deadlystream.com/files/file/2277-kiosk-hd/",
     "source_candidates": [],
@@ -1337,7 +1437,10 @@
     "steps": [
       "PLC_Desk"
     ],
-    "members": [],
+    "members": [
+      "PLC_Desk1.tga",
+      "PLC_Desk1.txi"
+    ],
     "flexible_format": false,
     "source_url": "https://deadlystream.com/files/file/2441-plc_desk/",
     "source_candidates": [
@@ -1355,7 +1458,11 @@
     "steps": [
       "Escape Pod HD"
     ],
-    "members": [],
+    "members": [
+      "LTS_EscapePod.tga",
+      "LTS_bla01.tga",
+      "LTS_EscapePod.txi"
+    ],
     "flexible_format": false,
     "source_url": "https://deadlystream.com/files/file/2435-lts_escapepod-hd/",
     "source_candidates": [
@@ -1373,7 +1480,11 @@
     "steps": [
       "HD Non-Game Weapons"
     ],
-    "members": [],
+    "members": [
+      "x_stunbaton_001.tga",
+      "x_stunbaton_004.tga",
+      "x_Vbroswrd_003.tga"
+    ],
     "flexible_format": false,
     "source_url": "https://deadlystream.com/files/file/2434-non-game-weapon/",
     "source_candidates": [],
@@ -1406,7 +1517,11 @@
     "steps": [
       "Stunbaton HD"
     ],
-    "members": [],
+    "members": [
+      "fx_tex_11.tga",
+      "w_Stunbaton_001.tga",
+      "w_Stunbaton_002.tga"
+    ],
     "flexible_format": false,
     "source_url": "https://deadlystream.com/files/file/2430-stunbaton-hd/",
     "source_candidates": [
@@ -1444,7 +1559,11 @@
     "steps": [
       "Ithorians HD"
     ],
-    "members": [],
+    "members": [
+      "C_Ithorian01.tga",
+      "C_Ithorian02.tga",
+      "C_Ithorian03.tga"
+    ],
     "flexible_format": false,
     "source_url": "https://deadlystream.com/files/file/2382-ithorian-hd/",
     "source_candidates": [
@@ -1462,7 +1581,11 @@
     "steps": [
       "Duros HD"
     ],
-    "members": [],
+    "members": [
+      "N_Duros01.tga",
+      "N_Duros02.tga",
+      "N_Duros03.tga"
+    ],
     "flexible_format": false,
     "source_url": "https://deadlystream.com/files/file/2252-duros-hd/",
     "source_candidates": [
@@ -1488,7 +1611,11 @@
     "steps": [
       "Quarren HD"
     ],
-    "members": [],
+    "members": [
+      "N_QarrenB01.tga",
+      "N_QuarrenH01.tga",
+      "N_QarrenB01.txi"
+    ],
     "flexible_format": false,
     "source_url": "https://deadlystream.com/files/file/2383-qarren-hd/",
     "source_candidates": [
@@ -1506,7 +1633,11 @@
     "steps": [
       "Davik HD"
     ],
-    "members": [],
+    "members": [
+      "PFBE07.tga",
+      "PMBE07.tga",
+      "N_DavikH01.tga"
+    ],
     "flexible_format": false,
     "source_url": "https://deadlystream.com/files/file/2371-davik-hd/",
     "source_candidates": [],
@@ -1519,7 +1650,11 @@
     "steps": [
       "Doctors HD"
     ],
-    "members": [],
+    "members": [
+      "N_CommM03.tga",
+      "N_CommM04.tga",
+      "N_comm_b_m.tga"
+    ],
     "flexible_format": false,
     "source_url": "https://deadlystream.com/files/file/2475-doctors-hd/",
     "source_candidates": [
@@ -1541,7 +1676,11 @@
     "steps": [
       "Kebla Yurt HD"
     ],
-    "members": [],
+    "members": [
+      "N_CommF02.tga",
+      "comm_b_f02.tga",
+      "N_CommF02.txi"
+    ],
     "flexible_format": false,
     "source_url": "https://deadlystream.com/files/file/2471-kebla-yurt-hd/",
     "source_candidates": [
@@ -1563,7 +1702,10 @@
     "steps": [
       "Deadeye Duncan HD"
     ],
-    "members": [],
+    "members": [
+      "N_DeadeyeH01.tga",
+      "N_DeadeyeH01.txi"
+    ],
     "flexible_format": false,
     "source_url": "https://deadlystream.com/files/file/2801-deadeye-duncan-hd/",
     "source_candidates": [
@@ -1585,7 +1727,10 @@
     "steps": [
       "N_oldAMH01 HD"
     ],
-    "members": [],
+    "members": [
+      "N_oldAMH01.tga",
+      "N_oldAMH01.txi"
+    ],
     "flexible_format": false,
     "source_url": "https://deadlystream.com/files/file/2806-n_oldamh01-hd/",
     "source_candidates": [
@@ -1603,7 +1748,11 @@
     "steps": [
       "HD Astromech Droids"
     ],
-    "members": [],
+    "members": [
+      "C_DrdAstro01.tga",
+      "C_DrdAstro03.tga",
+      "P_t3m3_01.tga"
+    ],
     "flexible_format": false,
     "source_url": "https://deadlystream.com/files/file/1894-astromech-droid-hd/",
     "source_candidates": [
@@ -1629,7 +1778,11 @@
     "steps": [
       "Protocol Droids HD"
     ],
-    "members": [],
+    "members": [
+      "C_DrdProt01.tga",
+      "C_DrdProt02.tga",
+      "C_DrdProt03.tga"
+    ],
     "flexible_format": false,
     "source_url": "https://deadlystream.com/files/file/2056-protocol-droid-hd/",
     "source_candidates": [
@@ -1671,7 +1824,11 @@
     "steps": [
       "HD Carth Onasi"
     ],
-    "members": [],
+    "members": [
+      "P_CarthBA01.tga",
+      "P_CarthBB01.tga",
+      "po_pcarth3.tga"
+    ],
     "flexible_format": false,
     "source_url": "https://deadlystream.com/files/file/1133-hd-carth-onasi/",
     "source_candidates": [
@@ -1693,7 +1850,11 @@
     "steps": [
       "HD Canderous + patch"
     ],
-    "members": [],
+    "members": [
+      "P_CandBB01.tga",
+      "p_CandBA01.tga",
+      "p_CandBA01.txi"
+    ],
     "flexible_format": false,
     "source_url": "https://deadlystream.com/files/file/1123-hd-canderous-ordo/",
     "source_candidates": [
@@ -1715,7 +1876,9 @@
     "steps": [
       "HD Canderous + patch"
     ],
-    "members": [],
+    "members": [
+      "P_CandBB01.txi"
+    ],
     "flexible_format": false,
     "source_url": "https://mega.nz/#!dFJBEYhA!FY9h6AmYVDizyVPZo_I3vXqAIWVrK1TUzT42msGqtpQ",
     "source_candidates": [
@@ -1757,7 +1920,11 @@
     "steps": [
       "Jolee Bindo HD"
     ],
-    "members": [],
+    "members": [
+      "p_joleeba01.tga",
+      "p_joleebb01.tga",
+      "p_joleeba01.txi"
+    ],
     "flexible_format": false,
     "source_url": "https://deadlystream.com/files/file/1935-jolee-bindo-hd/",
     "source_candidates": [
@@ -1795,7 +1962,11 @@
     "steps": [
       "Zaalbar HD"
     ],
-    "members": [],
+    "members": [
+      "P_Zaalbar02.tga",
+      "po_pzaalbar3.tga",
+      "PO_pzaalbar.tga"
+    ],
     "flexible_format": false,
     "source_url": "https://deadlystream.com/files/file/2031-zaalbar-hd/",
     "source_candidates": [
@@ -1813,7 +1984,11 @@
     "steps": [
       "Sith Uniform Reformation Revised (K1CP option)"
     ],
-    "members": [],
+    "members": [
+      "tslpatchdata/N_SithComF03.tga",
+      "tslpatchdata/N_SithComF02.tga",
+      "tslpatchdata/N_SithComM02.tga"
+    ],
     "flexible_format": false,
     "source_url": "https://deadlystream.com/files/file/2808-heyoranges-sith-uniform-reformation-revised/",
     "source_candidates": [
@@ -1851,7 +2026,11 @@
     "steps": [
       "Background Ship Improvements"
     ],
-    "members": [],
+    "members": [
+      "LMA_Freight.tga",
+      "LUN_FreightL02.tga",
+      "LDA_FreightL01.tga"
+    ],
     "flexible_format": false,
     "source_url": "https://deadlystream.com/files/file/1125-hd-kt-400-military-droid-carrier-and-lethisk-class-armed-freighter/",
     "source_candidates": [
@@ -2162,7 +2341,11 @@
     "steps": [
       "Hi-Res Beam Effects"
     ],
-    "members": [],
+    "members": [
+      "Fx_Lightning.tga",
+      "fx_beam03.tga",
+      "fx_beam01.tga"
+    ],
     "flexible_format": false,
     "source_url": "https://deadlystream.com/files/file/260-k1-hi-res-beam-effects/",
     "source_candidates": [
@@ -2180,7 +2363,11 @@
     "steps": [
       "HD Fire and Ice"
     ],
-    "members": [],
+    "members": [
+      "fx_crystal01.tga",
+      "fx_fireball.tga",
+      "fx_flame.tga"
+    ],
     "flexible_format": false,
     "source_url": "https://deadlystream.com/files/file/455-hd-fire-and-ice-whee/",
     "source_candidates": [
@@ -2198,7 +2385,11 @@
     "steps": [
       "Animated Energy Shields"
     ],
-    "members": [],
+    "members": [
+      "fx_tex_01.tga",
+      "fx_tex_08.tga",
+      "fx_tex_10.tga"
+    ],
     "flexible_format": false,
     "source_url": "https://deadlystream.com/files/file/2193-animated-energy-shields/",
     "source_candidates": [
@@ -2259,7 +2450,10 @@
     "steps": [
       "Terminal Texture"
     ],
-    "members": [],
+    "members": [
+      "PLC_CompPnl.tga",
+      "PLC_CompPnl.txi"
+    ],
     "flexible_format": false,
     "source_url": "https://deadlystream.com/files/file/1925-terminal-texture/",
     "source_candidates": [
@@ -2277,7 +2471,11 @@
     "steps": [
       "RepTab HD"
     ],
-    "members": [],
+    "members": [
+      "PLC_RepTab.tga",
+      "PLC_RepTab2.tga",
+      "PLC_RepTab.txi"
+    ],
     "flexible_format": false,
     "source_url": "https://deadlystream.com/files/file/2222-reptab-hd/",
     "source_candidates": [],
@@ -2351,7 +2549,11 @@
     "steps": [
       "Darth Malak's Lightsaber"
     ],
-    "members": [],
+    "members": [
+      "tslpatchdata/sta_m45ac.mod",
+      "tslpatchdata/w_lghtsbr_006.tpc",
+      "tslpatchdata/sta_m45aa.mod"
+    ],
     "flexible_format": false,
     "source_url": "https://deadlystream.com/files/file/2506-darth-malaks-lightsaber-k1/",
     "source_candidates": [
@@ -2393,7 +2595,11 @@
     "steps": [
       "Wookiee Warblade Fix"
     ],
-    "members": [],
+    "members": [
+      "w_WBld_001.tga",
+      "w_warblade_001.mdl",
+      "w_warblade_001.mdx"
+    ],
     "flexible_format": false,
     "source_url": "https://deadlystream.com/files/file/1899-wookie-warblade-fix/",
     "source_candidates": [
@@ -2411,7 +2617,11 @@
     "steps": [
       "Kill the Czerka Jerk"
     ],
-    "members": [],
+    "members": [
+      "tslpatchdata/nwscript.nss",
+      "tslpatchdata/k_inc_utility.nss",
+      "tslpatchdata/kas22_czerkag_01.dlg"
+    ],
     "flexible_format": false,
     "source_url": "https://deadlystream.com/files/file/1856-request-kill-the-czerka-jerk-on-kashyyyk/",
     "source_candidates": [
@@ -2429,7 +2639,11 @@
     "steps": [
       "Korriban Academy Workbench"
     ],
-    "members": [],
+    "members": [
+      "kor35_utharwynn.dlg",
+      "di_wb_01.utp",
+      "Source/di_spwb_01.nss"
+    ],
     "flexible_format": false,
     "source_url": "https://deadlystream.com/files/file/375-korriban-academy-workbench/",
     "source_candidates": [
@@ -2551,7 +2765,11 @@
     "steps": [
       "Swoop Bike Upgrades"
     ],
-    "members": [],
+    "members": [
+      "TSLPatchdata/manm26ab.mod",
+      "TSLPatchdata/tat_m17ac.mod",
+      "TSLPatchdata/ip_pltuseitm_085.tga"
+    ],
     "flexible_format": false,
     "source_url": "https://deadlystream.com/files/file/2473-kotor-swoop-bike-upgrades/",
     "source_candidates": [
@@ -2637,7 +2855,11 @@
     "steps": [
       "Vision Enhancement"
     ],
-    "members": [],
+    "members": [
+      "tslpatchdata/STUNT_00.mod",
+      "tslpatchdata/K1R/STUNT_00.mod",
+      "tslpatchdata/namespaces.ini"
+    ],
     "flexible_format": false,
     "source_url": "https://deadlystream.com/files/file/1402-jcs-vision-enhancement-for-k1/",
     "source_candidates": [
@@ -2759,7 +2981,11 @@
     "steps": [
       "Grenades and Mines HD"
     ],
-    "members": [],
+    "members": [
+      "ii_trapkit_001.tga",
+      "ii_trapkit_002.tga",
+      "ii_trapkit_003.tga"
+    ],
     "flexible_format": false,
     "source_url": "https://deadlystream.com/files/file/2409-grenades-and-mines-hd/",
     "source_candidates": [
@@ -2777,7 +3003,11 @@
     "steps": [
       "Ain't No Air in Space"
     ],
-    "members": [],
+    "members": [
+      "tslpatchdata/lev_m40ad.mod",
+      "source/k_plev_airouopn2.nss",
+      "tslpatchdata/k_plev_airouopn2.ncs"
+    ],
     "flexible_format": false,
     "source_url": "https://deadlystream.com/files/file/2281-jcs-leviathan-aint-no-air-in-space-for-k1/",
     "source_candidates": [
@@ -2795,7 +3025,11 @@
     "steps": [
       "Party Conversations on the Ebon Hawk (K1CP)"
     ],
-    "members": [],
+    "members": [
+      "tslpatchdata/ebo_m12aa.mod",
+      "tslpatchdata/tar_m02af.mod",
+      "tslpatchdata/banter.dlg"
+    ],
     "flexible_format": false,
     "source_url": "https://deadlystream.com/files/file/2284-party-conversations-on-ebon-hawk/",
     "source_candidates": [
@@ -2813,7 +3047,11 @@
     "steps": [
       "Dark Sacrifice"
     ],
-    "members": [],
+    "members": [
+      "tslpatchdata/dark_sacrifice.wav",
+      "tslpatchdata/stunt_sacrifice.mod",
+      "tslpatchdata/sta_m45aa.mod"
+    ],
     "flexible_format": false,
     "source_url": "https://deadlystream.com/files/file/2225-jcs-romance-enhancement-dark-sacrifice-for-k1/",
     "source_candidates": [
@@ -2831,7 +3069,11 @@
     "steps": [
       "Saber Throw Knockdown"
     ],
-    "members": [],
+    "members": [
+      "tslpatchdata/spells.2da",
+      "tslpatchdata/fp_saberthrow.ncs",
+      "src/fp_saberthrow.nss"
+    ],
     "flexible_format": false,
     "source_url": "https://deadlystream.com/files/file/1487-k1-saber-throw-knockdown-effect/",
     "source_candidates": [
@@ -3077,7 +3319,11 @@
     "steps": [
       "Sentinel Sneak Attack"
     ],
-    "members": [],
+    "members": [
+      "tslpatchdata/mod/unk_m44ac.mod",
+      "source/k_inc_utility.nss",
+      "source/k_inc_gensupport.nss"
+    ],
     "flexible_format": false,
     "source_url": "https://www.nexusmods.com/kotor/mods/1710?tab=files&file_id=2900",
     "source_candidates": [],
@@ -3658,7 +3904,11 @@
     "steps": [
       "Ajunta Pall's Swords (non-WMO)"
     ],
-    "members": [],
+    "members": [
+      "tslpatchdata/changes.ini",
+      "tslpatchdata/WMOTR/changes_WMOTR.ini",
+      "tslpatchdata/k37_itm_freedont.uti"
+    ],
     "flexible_format": false,
     "source_url": "https://deadlystream.com/files/file/541-ajunta-palls-swords-revamped/",
     "source_candidates": [
@@ -3711,7 +3961,11 @@
     "steps": [
       "Multifire and Autofire (option 2)"
     ],
-    "members": [],
+    "members": [
+      "tslpatchdata/mod/unk_m44ac.mod",
+      "tslpatchdata/mod1/unk_m44ac.mod",
+      "tslpatchdata/mod2/unk_m44ac.mod"
+    ],
     "flexible_format": false,
     "source_url": "https://www.nexusmods.com/kotor/mods/1711?tab=files&file_id=3008",
     "source_candidates": [],
@@ -3830,7 +4084,10 @@
     "steps": [
       "Realistic Visual Effects"
     ],
-    "members": [],
+    "members": [
+      "tslpatchdata/visualeffects.2da",
+      "tslpatchdata/changes.ini"
+    ],
     "flexible_format": false,
     "source_url": "https://deadlystream.com/files/file/681-realistic-visual-effects/",
     "source_candidates": [
@@ -3872,7 +4129,11 @@
     "steps": [
       "NPC Alignment Fix"
     ],
-    "members": [],
+    "members": [
+      "tslpatchdata/tat_m18aa.mod",
+      "tslpatchdata/korr_m35aa.mod",
+      "tslpatchdata/kas_m24aa.mod"
+    ],
     "flexible_format": false,
     "source_url": "https://deadlystream.com/files/file/1866-npc-alignment-fix/",
     "source_candidates": [
@@ -4032,7 +4293,10 @@
     "steps": [
       "Turret Minigame Remover"
     ],
-    "members": [],
+    "members": [
+      "k_sup_galaxymap.ncs",
+      "k_sup_galaxmap.ncs"
+    ],
     "flexible_format": true,
     "source_url": "https://www.nexusmods.com/kotor/mods/90?tab=files&file_id=145",
     "source_candidates": [],
@@ -4100,7 +4364,9 @@
     "steps": [
       "Czerka Business Attire - HD Ithorian patch"
     ],
-    "members": [],
+    "members": [
+      "JC_IthorianCz01.tpc"
+    ],
     "flexible_format": true,
     "source_url": "https://mega.nz/file/wUYRUTAD#tE7J08QTc0NSSbG-Xu3cSFsynLVtg7J59BruxOlDnKY",
     "source_candidates": [
@@ -4152,7 +4418,10 @@
     "steps": [
       "Yavin Hangar - Vurt Ebon Hawk patch"
     ],
-    "members": [],
+    "members": [
+      "yvh_ehawk.tga",
+      "yvh_ehawk.txi"
+    ],
     "flexible_format": true,
     "source_url": "https://mega.nz/file/QAhhFTzD#rxS91pehFgNP7xFh3DNnNFC1d_YelF43K4-q6mh8xfI",
     "source_candidates": [],
