@@ -130,7 +130,8 @@ void CoopSession::hostNotice(HostClient &client, NoticeKind kind, const std::str
 
 CommandReject CoopSession::hostSessionCommand(HostClient &client, const Command &command, bool &handled) {
     handled = true;
-    if ((command.type == CommandType::Ready || command.type == CommandType::Pause || command.type == CommandType::ReturnTrip) &&
+    if ((command.type == CommandType::Ready || command.type == CommandType::Pause || command.type == CommandType::ReturnTrip ||
+         command.type == CommandType::Regroup) &&
         !hostApproved(client)) {
         // A join still waiting for the host (or declined) has no say in the
         // session yet: no pausing everyone, no vote on the exit.
@@ -341,6 +342,19 @@ CommandReject CoopSession::hostSessionCommand(HostClient &client, const Command 
         client.slot.status = SlotStatus::Released;
         client.slotRequested = true;
         hostUpdateSlots();
+        return CommandReject::None;
+    }
+
+    case CommandType::Regroup: {
+        std::string why;
+        if (command.target != 0 || command.param != 0 || !command.item.empty()) {
+            return CommandReject::PointInvalid;
+        }
+        if (!regroup(client.clientId, why)) {
+            hostNotice(client, NoticeKind::Refusal, "Cannot regroup now: " + why + ".");
+            return CommandReject::RegroupRefused;
+        }
+        hostNotice(client, NoticeKind::Info, "You are back beside the host.");
         return CommandReject::None;
     }
 

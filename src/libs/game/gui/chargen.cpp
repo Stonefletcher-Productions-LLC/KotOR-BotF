@@ -626,6 +626,8 @@ void CharacterGeneration::cancel() {
             return;
         }
         _game.closeLevelUp(false);
+    } else if (auto *coop = _game.coop(); coop && coop->clientNeedsGuest() && coop->clientCancelGuestCreation()) {
+        // A co-op guest with a saved character: back to continue or create new.
     } else {
         _game.openMainMenu();
     }
@@ -676,7 +678,7 @@ void CharacterGeneration::finish() {
         if (auto *coop = _game.coop(); coop && coop->clientNeedsGuest()) {
             // Co-op Free Mode: this is the guest's own character. It is saved
             // on this machine and brought to the host's game.
-            coop->clientSetGuest(coopGuestFromCharacter(_game, _character));
+            coop->clientSetNewGuest(coopGuestFromCharacter(_game, _character));
             if (_game.module()) {
                 _game.openInGame();
             } // else the host's module loads next and opens the game

@@ -17,6 +17,7 @@ namespace reone::game {
  */
 enum class CoopGuestStage {
     Connected,         // welcomed; no module to load yet (the host is in the menus)
+    Ready,             // the host is in the menus and let this player in: they join its first module (the lobby)
     CreatingCharacter, // paired and Free Mode: its character has not reached the host yet
     LoadingModule,     // sent the host's module; no state of this visit acknowledged yet
     WaitingForAnswer,  // the host has not answered its join request yet
@@ -25,6 +26,7 @@ enum class CoopGuestStage {
 
 struct CoopGuestStageInput {
     bool waitingForAnswer {false};
+    bool accepted {false};         // the host let this player in (or asks nobody)
     bool needsCharacter {false};   // the mode uses guest characters
     bool characterReceived {false};
     uint32_t hostGeneration {0};   // the host's module visit; 0 before any module
@@ -41,7 +43,7 @@ inline CoopGuestStage coopGuestStage(const CoopGuestStageInput &in) {
         return CoopGuestStage::CreatingCharacter;
     }
     if (in.hostGeneration == 0) {
-        return CoopGuestStage::Connected;
+        return in.accepted ? CoopGuestStage::Ready : CoopGuestStage::Connected;
     }
     if (in.loadedGeneration == in.hostGeneration) {
         return CoopGuestStage::InGame;
@@ -55,6 +57,7 @@ inline CoopGuestStage coopGuestStage(const CoopGuestStageInput &in) {
 /** A short name, for netstatus. */
 inline const char *coopGuestStageName(CoopGuestStage stage) {
     switch (stage) {
+    case CoopGuestStage::Ready: return "ready";
     case CoopGuestStage::CreatingCharacter: return "creatingCharacter";
     case CoopGuestStage::LoadingModule: return "loadingModule";
     case CoopGuestStage::WaitingForAnswer: return "waitingForAnswer";
@@ -67,6 +70,7 @@ inline const char *coopGuestStageName(CoopGuestStage stage) {
 inline std::string coopGuestStageText(CoopGuestStage stage, const std::string &module) {
     switch (stage) {
     case CoopGuestStage::Connected: return "connected";
+    case CoopGuestStage::Ready: return "ready, joins when you start or load";
     case CoopGuestStage::CreatingCharacter: return "creating a character";
     case CoopGuestStage::LoadingModule: return module.empty() ? "loading the module" : "loading " + module;
     case CoopGuestStage::WaitingForAnswer: return "waiting for your answer";
@@ -83,6 +87,7 @@ inline std::string coopHostGuestLine(const std::string &name, CoopGuestStage sta
     const std::string who = name.empty() ? std::string("A player") : name;
     switch (stage) {
     case CoopGuestStage::Connected: return who + " has connected";
+    case CoopGuestStage::Ready: return who + " is ready and joins when you start or load a game";
     case CoopGuestStage::CreatingCharacter: return who + " is creating a character";
     case CoopGuestStage::LoadingModule: return who + " is loading " + (module.empty() ? std::string("the module") : module);
     case CoopGuestStage::WaitingForAnswer: return who + " is waiting for you to accept them";
@@ -117,7 +122,11 @@ enum class CoopClientStage {
     None,         // nothing to say: playing, or a screen that says it already
     Connecting,   // opening the connection and handshaking
     Waiting,      // joined; the host has not let this player in yet
-    Reconnecting  // the connection dropped; trying to get back in
+    Reconnecting, // the connection dropped; trying to get back in
+    // The lobby: the host is still in its menus, no module to load yet.
+    Asked,        // the request is with the host, unanswered
+    Accepted,     // the host let this player in; the first module it starts or loads brings them in
+    Lobby         // nobody needs to answer: the host has not started or loaded the game yet
 };
 
 inline std::string coopClientLine(CoopClientStage stage, bool ownCharacters, double seconds) {
@@ -128,6 +137,9 @@ inline std::string coopClientLine(CoopClientStage stage, bool ownCharacters, dou
                               : std::string("Waiting for the host to accept you or free a companion")) +
                coopProgressDots(seconds);
     case CoopClientStage::Reconnecting: return "Connection to the host lost. Reconnecting" + coopProgressDots(seconds);
+    case CoopClientStage::Asked: return "Waiting for the host to accept you" + coopProgressDots(seconds);
+    case CoopClientStage::Accepted: return "Accepted. Waiting for the host to start or load the game" + coopProgressDots(seconds);
+    case CoopClientStage::Lobby: return "Waiting for the host to start or load the game" + coopProgressDots(seconds);
     default: return std::string();
     }
 }
