@@ -5026,22 +5026,19 @@ TEST(StealthMode, running_is_disabled_while_stealthed) {
     EXPECT_FALSE(fixture.target->isRunLimited());
 }
 
-TEST(StealthMode, a_hostile_observer_loses_sight_until_a_check_succeeds) {
+// As in retail (vrifftech's vanilla testing, modawan/reone#658), a witness
+// keeps sight of a creature that enters stealth in plain view, however far its
+// Stealth outranks the witness's Awareness.
+TEST(StealthMode, a_watching_observer_keeps_sight_of_a_creature_entering_stealth) {
     StealthFixture fixture;
     fixture.equipUnit();
     TestGameModule::updatePerception(*fixture.area);
     ASSERT_TRUE(fixture.observer->perception().sees(fixture.target->id()));
 
-    // Stealth far above any awareness roll: never detected.
+    // Stealth far above any awareness roll.
     fixture.target->attributes().setSkillRank(SkillType::Stealth, 40);
     ASSERT_TRUE(fixture.enter());
     TestGameModule::updatePerception(*fixture.area);
-    EXPECT_FALSE(fixture.observer->perception().sees(fixture.target->id()));
-    EXPECT_FALSE(fixture.observer->perception().hears(fixture.target->id()));
-
-    // Upstream's detection (Creature::detectsBySight) checks on every pass, with
-    // no 20 s hold: awareness 60 beats stealth 40 on the next one.
-    fixture.observer->attributes().setSkillRank(SkillType::Awareness, 60);
     TestGameModule::updatePerception(*fixture.area);
     EXPECT_TRUE(fixture.observer->perception().sees(fixture.target->id()));
 }
