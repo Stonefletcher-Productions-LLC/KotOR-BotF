@@ -437,6 +437,15 @@ public:
     bool beginCoopSession(const CoopLaunch &launch, std::string &error);
     bool coopPreparing() const { return static_cast<bool>(_coopPreparation); }
     std::string coopPreparationText() const;
+    /** What the file preparation under way will join ("the host at ..."); empty for a host or none. */
+    std::string coopPreparationTarget() const;
+    /**
+     * The co-op status lines drawn at the top of the screen (issue #168): a
+     * guest's file check and its wait to be let in, the last notice when the
+     * HUD's bubble is not on screen, and on the host the guests still on
+     * their way in. Empty when there is nothing to say.
+     */
+    std::vector<std::string> coopStatusLines(bool hudNoticeVisible) const;
     const std::string &coopPreparationError() const { return _coopPreparationError; }
     void pollCoopPreparation();
     void shutdownCoopPreparation();
@@ -3817,6 +3826,8 @@ private:
     float _dofFrameTime {0.0f};
     void renderGUI();
     void renderCoopBanner(const std::string &text, float heightFraction);
+    void renderCoopStatusLines();
+    bool coopMenuOpen() const;
     /** Apply the brightness's gamma to the finished frame; nothing at an exponent of 1. */
     void renderGamma();
     /** Handle an event with the mouse buttons as the player has them; true when it was taken. */

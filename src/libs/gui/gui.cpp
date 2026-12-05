@@ -87,8 +87,13 @@ void GUI::load(const Gff &gui) {
 }
 
 void GUI::fitAuthoredMenu(Control &root) {
+    // Anchored GUIs (the bark bubble, the pause panel) take the canvas too:
+    // they place their panel from the authored extents at the GUI's scale, so
+    // a panel from a 1920x1080 pack laid out on 640x480 ran off the right of
+    // the screen at several times its size (#173).
     if (_scaling != ScalingMode::Scaled && _scaling != ScalingMode::Center &&
-        _scaling != ScalingMode::ScaledTopCenter) {
+        _scaling != ScalingMode::ScaledTopCenter && _scaling != ScalingMode::PositionRelativeToCenter &&
+        _scaling != ScalingMode::ScaledRelativeToCenter) {
         return;
     }
     auto extent = root.authoredExtent();
@@ -109,8 +114,9 @@ void GUI::fitAuthoredMenu(Control &root) {
     }
     if (canvas.x < _resolutionX || canvas.y < _resolutionY) return;
     _authoredMenuCanvas = canvas;
-    setTextScale(textScale() * std::min(canvas.x / static_cast<float>(_resolutionX),
-                                       canvas.y / static_cast<float>(_resolutionY)));
+    _authoredUnitScale = std::min(canvas.x / static_cast<float>(_resolutionX),
+                                  canvas.y / static_cast<float>(_resolutionY));
+    setTextScale(textScale() * _authoredUnitScale);
     setResolution(canvas.x, canvas.y);
     if (_scaling == ScalingMode::Center) {
         _scaling = ScalingMode::Scaled;

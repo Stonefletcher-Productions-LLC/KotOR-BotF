@@ -7,6 +7,7 @@
  * (at your option) any later version.
  */
 
+#include <gmock/gmock.h>
 #include <gtest/gtest.h>
 
 #include "../fixtures/engine.h"
@@ -104,6 +105,77 @@ TEST(GUI, replacement_menu_uses_its_authored_canvas_for_rendering_and_input) {
     gui.handle(input::Event::newMouseButtonDown({input::MouseButton::Left, true, 1, 920, 630}));
     gui.handle(input::Event::newMouseButtonUp({input::MouseButton::Left, false, 1, 920, 630}));
     EXPECT_EQ("back", listener.clicked);
+}
+
+// The bark bubble and the pause panel are anchored GUIs: they place their
+// panel from its authored extents at the GUI's scale. K1 HR Menus' bubble is
+// authored on its 1920x1080 canvas (its Options screen names it); laid out on
+// the stock 640x480 one it ran three times its size off the right of a
+// 2560x1440 screen (#173).
+TEST(GUI, an_anchored_popup_from_a_high_resolution_pack_takes_the_packs_canvas) {
+    TestEngine engine;
+    engine.init();
+    auto optionsMain = Gff::Builder()
+                           .field(Gff::Field::newInt("CONTROLTYPE", static_cast<int>(ControlType::Panel)))
+                           .field(Gff::Field::newCExoString("TAG", "TGuiPanel"))
+                           .field(Gff::Field::newStruct("EXTENT", extent(0, 0, 1920, 1080)))
+                           .build();
+    ON_CALL(engine.resourceModule().gffs(), get("optionsmain", ResType::Gui)).WillByDefault(testing::Return(optionsMain));
+    graphics::GraphicsOptions options;
+    options.width = 2560;
+    options.height = 1440;
+    GUIClock clock;
+    Tooltip tooltip(options);
+    GUI gui(options, engine.sceneModule().graphs(), engine.graphicsModule().services(), engine.resourceModule().services(), clock, tooltip);
+    gui.setScaling(IGUI::ScalingMode::PositionRelativeToCenter);
+    gui.enableAuthoredMenuCanvas();
+    const float textScale = gui.textScale();
+    // k1hrm 16-by-9/gui.1920x1080/barkbubble.gui.
+    auto root = Gff::Builder()
+                    .field(Gff::Field::newInt("CONTROLTYPE", static_cast<int>(ControlType::Panel)))
+                    .field(Gff::Field::newCExoString("TAG", "TGuiPanel"))
+                    .field(Gff::Field::newStruct("EXTENT", extent(144, 315, 1386, 266)))
+                    .field(Gff::Field::newStruct("BORDER", Gff::Builder().build()))
+                    .field(Gff::Field::newList("CONTROLS", {button("LBL_BARKTEXT", "TGuiPanel", 15, 11, 1356, 243, 1)}))
+                    .build();
+    gui.load(*root);
+
+    EXPECT_EQ(glm::ivec2(1920, 1080), gui.authoredMenuCanvas());
+    EXPECT_NEAR(2560.0f / 1920.0f, gui.scale(), 1e-4f);
+    // One stock unit is 2.25 of the pack's, so the text keeps its stock size.
+    EXPECT_NEAR(2.25f, gui.authoredUnitScale(), 1e-4f);
+    EXPECT_NEAR(textScale * 2.25f, gui.textScale(), 1e-4f);
+    // Placed as the bubble places itself, the panel stays on the screen.
+    const auto &panel = gui.rootControl().authoredExtent();
+    EXPECT_LE((panel.left + panel.width) * gui.scale(), static_cast<float>(options.width));
+    EXPECT_LE((panel.top + panel.height) * gui.scale(), static_cast<float>(options.height));
+}
+
+// A stock-size anchored panel keeps the stock canvas.
+TEST(GUI, an_anchored_popup_of_stock_size_keeps_the_stock_canvas) {
+    TestEngine engine;
+    engine.init();
+    graphics::GraphicsOptions options;
+    options.width = 2560;
+    options.height = 1440;
+    GUIClock clock;
+    Tooltip tooltip(options);
+    GUI gui(options, engine.sceneModule().graphs(), engine.graphicsModule().services(), engine.resourceModule().services(), clock, tooltip);
+    gui.setScaling(IGUI::ScalingMode::PositionRelativeToCenter);
+    gui.enableAuthoredMenuCanvas();
+    // K1's own barkbubble.gui.
+    auto root = Gff::Builder()
+                    .field(Gff::Field::newInt("CONTROLTYPE", static_cast<int>(ControlType::Panel)))
+                    .field(Gff::Field::newCExoString("TAG", "TGuiPanel"))
+                    .field(Gff::Field::newStruct("EXTENT", extent(48, 140, 462, 118)))
+                    .field(Gff::Field::newStruct("BORDER", Gff::Builder().build()))
+                    .field(Gff::Field::newList("CONTROLS", {button("LBL_BARKTEXT", "TGuiPanel", 5, 5, 452, 108, 1)}))
+                    .build();
+    gui.load(*root);
+
+    EXPECT_EQ(glm::ivec2(0, 0), gui.authoredMenuCanvas());
+    EXPECT_FLOAT_EQ(3.0f, gui.scale());
+    EXPECT_FLOAT_EQ(1.0f, gui.authoredUnitScale());
 }
 
 TEST(GUIClock, the_hilight_pulse_falls_to_its_low_and_rises_back) {

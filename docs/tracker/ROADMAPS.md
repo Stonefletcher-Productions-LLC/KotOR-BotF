@@ -18,7 +18,7 @@ Paired co-op passed a scoped Taris hideout playtest on two Windows PCs. The nati
 
 **Status guide** · **Verified** means the scenario described passed. **Needs validation** means more coverage is needed. **Untested** means the full milestone still lacks a qualifying run.
 
-**Issue snapshot (UTC)** 2026-12-05T17&#58;57&#58;20.275Z · **Evidence reviewed (UTC)** 2026-12-04T22&#58;09&#58;13.000Z
+**Issue snapshot (UTC)** 2026-12-05T19&#58;18&#58;07.188Z · **Evidence reviewed (UTC)** 2026-12-04T22&#58;09&#58;13.000Z
 
 ## Two players, four characters
 
@@ -439,16 +439,12 @@ Campaign progression, mods, networking, and release readiness affect both modes.
 
 Issue status comes from GitHub. The playtest milestones above record campaign validation.
 
-### Open issues (24)
+### Open issues (20)
 
 | Issue | Status | Updated (UTC) |
 | --- | --- | --- |
 | [#175](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/175) Guest character&#58; chargen shows vitality 8 but has 6 HP in game; guest writes its own autosave of the host's game | Open | 2026-12-05 |
-| [#174](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/174) Updating leaves the old runtime in place; existing shortcuts keep launching the old engine | Open | 2026-12-05 |
-| [#173](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/173) Door / popup UI drawn off-center far to the right on the host (2560x1440) | Open | 2026-12-05 |
-| [#172](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/172) Guest's character despawned and respawned around host conversations; slot flips guest/waiting; extra character after Trask recruit | Open | 2026-12-05 |
 | [#169](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/169) Guest character generation&#58; feats step hard to use | Open | 2026-12-05 |
-| [#168](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/168) Host can't see a joining guest's status; guest gets no progress during the file fingerprint pass | Open | 2026-12-05 |
 | [#167](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/167) Guest sees a plain black screen while waiting for the host (host in the opening crawl, join unanswered) | Open | 2026-12-05 |
 | [#164](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/164) Opening crawl movie flashes on the co-op host (not the guest) | Open | 2026-12-05 |
 | [#145](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/145) Install recipe&#58; remove 14 Redrob TPCs that hide installed high-res TGA reskins | Open | 2026-12-04 |
@@ -469,11 +465,15 @@ Issue status comes from GitHub. The playtest milestones above record campaign va
 | [#6](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/6) Compatibility&#58; inventory and validate Alex's full installed mod setup | In progress | 2026-12-04 |
 
 <details>
-<summary>Closed issues (44)</summary>
+<summary>Closed issues (48)</summary>
 
 | Issue | Status | Updated (UTC) |
 | --- | --- | --- |
+| [#174](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/174) Updating leaves the old runtime in place; existing shortcuts keep launching the old engine | Closed | 2026-12-05 |
+| [#173](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/173) Door / popup UI drawn off-center far to the right on the host (2560x1440) | Closed | 2026-12-05 |
+| [#172](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/172) Guest's character despawned and respawned around host conversations; slot flips guest/waiting; extra character after Trask recruit | Closed | 2026-12-05 |
 | [#171](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/171) Guest stops draining host messages&#58; GNS recv queue overflow at 1 MB, repeating | Closed | 2026-12-05 |
+| [#168](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/168) Host can't see a joining guest's status; guest gets no progress during the file fingerprint pass | Closed | 2026-12-05 |
 | [#166](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/166) Host stuck on the party-selection screen when Trask joins (Add/OK/Cancel do nothing) | Closed | 2026-12-05 |
 | [#165](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/165) Trask's head renders partly see-through in the opening conversation (host) | Closed | 2026-12-05 |
 | [#163](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/163) Paired guest who asks to join before the opening crawl is never prompted, stays a spectator | Closed | 2026-12-05 |

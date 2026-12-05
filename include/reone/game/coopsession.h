@@ -29,6 +29,7 @@
 #include "globalfade.h"
 #include "coopidmap.h"
 #include "coopjoinqueue.h"
+#include "coopjoinstatus.h"
 #include "cooplogshare.h"
 #include "guestbenchscreen.h"
 #include "coopvisual.h"
@@ -364,8 +365,19 @@ public:
         std::string companion; // tag of the companion they control; empty while waiting
         bool waiting {false};  // waiting for the host's Accept / Decline
         bool seatPending {false}; // admitted, spectating until the host confirms a party selection
+        CoopGuestStage stage {CoopGuestStage::Connected}; // where the join stands (issue #168)
     };
     std::vector<PlayerSummary> players() const;
+    /** Host: the module guests load, for "loading <module>"; empty in the menus. */
+    std::string hostModuleName() const;
+    /** Host: one line per guest still on its way into the game, for the host's screen. */
+    std::vector<std::string> hostJoiningLines() const;
+
+    /** Client: where this player's own join stands, for the line on its screen. */
+    CoopClientStage clientStage() const;
+    /** The last notice shown and how long ago, so a screen without the HUD's bubble can show it too. */
+    const std::string &lastNotice() const { return _lastNotice; }
+    double lastNoticeSeconds() const;
 
     // Dedicated host (coopdedicated.cpp)
 
@@ -771,6 +783,9 @@ private:
         net::Offer offer;          // the prompt this guest has open, or answered with yes (Pazaak)
         bool pazaakPlaying {false};
         uint32_t terminalControl {0}; // the handed-over terminal whose session this guest runs now
+        // Paired Mode: the guest's character stays in the world through a host
+        // conversation or cutscene, held still and taking no orders (#172).
+        bool heldForScene {false};
         uint64_t terminalStartTick {0};
         std::vector<uint8_t> reputationSent; // the reputation table this client was last sent
         std::vector<uint8_t> mapSent;        // the shared-map message this client was last sent
@@ -937,6 +952,7 @@ private:
     uint64_t _openingsAllLoaded {0};
     std::chrono::steady_clock::time_point _moduleChangedAt;
     bool hostGuestsLoading() const;
+    CoopGuestStage hostGuestStage(const HostClient &client) const;
     void hostUpdateHeldConversation();
     // Stand-ins: stand-in id -> the solo character it copies
     std::map<uint32_t, uint32_t> _standInSource;
@@ -1183,6 +1199,7 @@ private:
     std::chrono::steady_clock::time_point _chatEpoch {std::chrono::steady_clock::now()};
     std::string _hostMovieName;
     std::string _lastNotice;
+    std::chrono::steady_clock::time_point _lastNoticeAt {};
     std::deque<std::string> _notices;
 
     // Host
@@ -1306,6 +1323,14 @@ private:
     std::shared_ptr<Creature> hostSpawnGuest(HostClient &client, const Creature &leader, int index);
     void hostSyncGuest(HostClient &client, bool send);
     void hostDespawnGuest(HostClient &client);
+    /** Paired Mode: a host scene begins with the guest's character in the world; it stays, held still (#172). */
+    void hostHoldGuestForScene(HostClient &client, Creature &creature);
+    /** Host: close the store, bench and container this guest has open (its character leaves, or a scene holds it). */
+    void hostCloseGuestScreens(HostClient &client);
+    /** Paired Mode: the guest's character stays for a host scene and takes no orders (#172). */
+    bool hostGuestHeldForScene(const HostClient &client, uint32_t controlled) const {
+        return client.heldForScene && controlled != 0 && controlled == client.guestId;
+    }
     // Stores: opening one is mode-agnostic (an area lookup); hostSendStore and
     // hostStoreCommand trade against the guest's own wallet/items in Free
     // Mode, or the shared party pool/inventory in Story Mode.

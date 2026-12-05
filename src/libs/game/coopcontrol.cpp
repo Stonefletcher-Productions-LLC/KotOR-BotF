@@ -145,6 +145,9 @@ void CoopSession::hostApplySteering() {
             bool own = controlled != 0 && (controlled == client.standIn || controlled == client.guestId);
             auto reason = validateCoopCommand(_game, probe, controlled, targets, own || ordinaryHub(),
                                               freeMode() || (pairedMode() && controlled == client.guestId));
+            if (reason == CommandReject::None && hostGuestHeldForScene(client, controlled)) {
+                reason = CommandReject::Busy; // Paired Mode: held still for the host's scene (#172)
+            }
             coopcontrol::FrontAction front;
             if (targets.actor) {
                 front.present = !targets.actor->actions().empty();

@@ -862,26 +862,116 @@ class RuntimeUpdateTests(SetupFixture):
         self.write(runtime / "engine" / "saves" / "000001 - Game0" / "savegame.sav", b"older")
         return runtime
 
-    def test_update_keeps_current_and_previous_runtimes_only(self):
+    def update(self):
+        """An update as the installer runs it: switch runtimes, then finish the setup."""
+        engine = installer.update_runtime(self.installed, self.game)
+        self.notes = installer.finish_setup(self.home, engine, self.game, self.home / "install.log")
+        return engine
+
+    def test_finishing_an_update_retires_every_older_installer_runtime(self):
         stale = self.stamped_runtime("runtime-stale001")
         partial = self.write(self.installed / "runtime-partial1" / installer.RUNTIME_MARKER).parent
+        unstamped = self.installed / "runtime-0492bf2a" / "KotOR-Coop-BoTF-Windows-0492bf2"
+        self.write(unstamped / "engine.exe", b"v0.2.6")
+        self.write(unstamped / "Play KotOR Co-op.cmd", b"@echo off")
         unmarked = self.write(self.installed / "runtime-unmarked" / "notes.txt").parent
         other = self.stamped_runtime("runtime-mine")
         self.write_engine(b"new exe")
-        engine = installer.update_runtime(self.installed, self.game)
+        engine = self.update()
+        self.assertEqual(engine, self.engine)
         self.assertEqual(installer.runtime_from_marker(self.installed), engine)
+        self.assertEqual((engine / "engine.exe").read_bytes(), b"new exe")
         self.assertEqual((engine / "saves" / "000001 - Game0" / "savegame.sav").read_bytes(), b"save")
-        self.assertTrue(self.engine.is_dir(), "previous runtime is kept")
-        self.assertFalse(stale.exists())
-        self.assertFalse(partial.exists())
+        self.assertEqual(self.spare_runtimes(), ["runtime-mine", "runtime-unmarked"])
+        for path in (stale, partial, unstamped.parent):
+            self.assertFalse(path.exists(), path)
         self.assertTrue(unmarked.is_dir())
         self.assertTrue(other.is_dir())
+        self.assertTrue(self.game.joinpath("chitin.key").is_file())
+        # The one this update replaced goes too: nothing starts it any more.
+        self.assertIn("Removed 4 older engine folders", self.notes)
+        log = (self.home / "install.log").read_text(encoding="utf-8")
+        self.assertIn(f"Removed older engine runtime {stale}", log)
 
-    def test_runtime_holding_a_save_missing_from_the_update_is_kept(self):
+    def test_a_save_made_with_an_older_engine_is_carried_into_the_current_one(self):
         stale = self.stamped_runtime("runtime-stale001")
-        self.write(stale / "engine" / "saves" / "000005 - Lost" / "savegame.sav", b"only here")
-        installer.update_runtime(self.installed, self.game)
+        self.write(stale / "engine" / "saves" / "000005 - Later" / "savegame.sav", b"only here")
+        engine = self.update()
+        self.assertFalse(stale.exists())
+        self.assertEqual((engine / "saves" / "000005 - Later" / "savegame.sav").read_bytes(), b"only here")
+        # The current engine's own save in the same slot stays; the old one is kept aside.
+        self.assertEqual((engine / "saves" / "000001 - Game0" / "savegame.sav").read_bytes(), b"save")
+        [archive] = (self.installed / installer.RETIRED_DATA).glob("runtime-stale001-*")
+        self.assertEqual((archive / "engine" / "saves" / "000001 - Game0" / "savegame.sav").read_bytes(), b"older")
+
+    def test_guest_pc_update_from_a_build_named_runtime_beside_an_older_runtime(self):
+        """The guest's v0.2.9 update left v0.2.6 in installed/runtime, and a
+        desktop shortcut kept starting it: the player saved and played co-op there."""
+        old = self.installed / "runtime" / "KotOR-Coop-BoTF-Windows-0492bf2"
+        self.engine.rename(old)
+        self.write(old / ".botf-engine-sha256", b"0" * 64)
+        self.write(old / "saves" / "000003 - Game2" / "savegame.sav", b"played after the update")
+        self.write(old / "saves" / "000001 - Game0" / "savegame.sav", b"overwritten with v0.2.6")
+        self.write(old / "coop_guest_Ani.bin", b"guest character")
+        self.write(old / "logs" / "join_20261205_200000.jsonl", b"{}")
+        self.write(old / "engine.log", b"v0.2.6 log")
+        self.write(old / "reone.cfg", b"game=x\nwidth=2560\n")
+        current = installer.extract_engine(self.installed / "runtime-b68iom4c", self.game)
+        current = current.rename(current.with_name("KotOR-Coop-BoTF-Windows-6aa8f9be"))
+        self.write(current / "saves" / "000001 - Game0" / "savegame.sav", b"save")
+        self.write(current / "engine.log", b"v0.2.9 log")
+        (self.installed / "verified-engine.txt").write_text(
+            str(current.relative_to(self.installed)), encoding="utf-8")
+        self.write_engine(b"v0.2.10 exe")
+        engine = self.update()
+        self.assertEqual(engine, self.installed / "runtime" / "engine")
+        self.assertEqual(self.spare_runtimes(), [])
+        self.assertEqual({path.name for path in self.installed.iterdir()},
+                         {installer.RETIRED_DATA, "game", "runtime", "verified-engine.txt"})
+        self.assertFalse((engine / "engine.log").exists(), "an old engine's log is not the current one's")
+        self.assertEqual((engine / "saves" / "000003 - Game2" / "savegame.sav").read_bytes(),
+                         b"played after the update")
+        self.assertEqual((engine / "saves" / "000001 - Game0" / "savegame.sav").read_bytes(), b"save")
+        self.assertEqual((engine / "coop_guest_Ani.bin").read_bytes(), b"guest character")
+        self.assertTrue((engine / "logs" / "join_20261205_200000.jsonl").is_file())
+        retired = self.installed / installer.RETIRED_DATA
+        kept = {path.relative_to(retired).as_posix().split("/", 1)[1]: path.read_bytes()
+                for path in retired.rglob("*") if path.is_file()}
+        self.assertEqual(kept["KotOR-Coop-BoTF-Windows-0492bf2/saves/000001 - Game0/savegame.sav"],
+                         b"overwritten with v0.2.6")
+        self.assertEqual(kept["KotOR-Coop-BoTF-Windows-0492bf2/engine.log"], b"v0.2.6 log")
+        self.assertEqual(kept["KotOR-Coop-BoTF-Windows-6aa8f9be/engine.log"], b"v0.2.9 log")
+        self.assertIn("KotOR-Coop-BoTF-Windows-0492bf2/reone.cfg", kept)
+        self.assertIn(str(retired), self.notes)
+
+    def test_a_runtime_whose_saves_cannot_be_copied_is_kept(self):
+        stale = self.stamped_runtime("runtime-stale001")
+        self.write(stale / "engine" / "saves" / "000005 - Later" / "savegame.sav", b"only here")
+        engine = installer.update_runtime(self.installed, self.game)
+        with mock.patch.object(installer.shutil, "copy2", side_effect=PermissionError(13, "denied")):
+            removed, kept, _ = installer.retire_runtimes(self.installed, engine, self.game)
+        self.assertNotIn(stale, removed)
+        self.assertIn(stale, [path for path, _ in kept])
+        self.assertTrue((stale / "engine" / "saves" / "000005 - Later" / "savegame.sav").is_file())
+
+    def test_a_runtime_windows_will_not_remove_is_kept_and_named(self):
+        stale = self.stamped_runtime("runtime-stale001")
+        with mock.patch.object(installer, "_remove_tree", side_effect=PermissionError(13, "in use")):
+            notes = installer.finish_setup(self.home, self.engine, self.game)
         self.assertTrue(stale.is_dir())
+        self.assertIn(f"Kept the older engine in {stale}", notes)
+
+    def test_player_files_are_told_apart_from_engine_files(self):
+        player = installer.player_file
+        self.assertEqual(player(Path("engine/saves/000001 - Game0/savegame.sav")),
+                         Path("saves/000001 - Game0/savegame.sav"))
+        self.assertEqual(player(Path("KotOR-Coop-X/logs/host_1.jsonl")), Path("logs/host_1.jsonl"))
+        for name in ("reone.cfg", "engine.log", "launcher.log", "coop_guest_Ani.bin",
+                     "coop_rejoin.json", "coop-fingerprint-k1.cache", "reone_settings.ini"):
+            self.assertEqual(player(Path("engine") / name), Path(name), name)
+        for name in ("engine.exe", "SDL3.dll", "shaderpack.erf", "coop-defaults.cfg", "Play KotOR Co-op.cmd",
+                     "scripts/launcher.ps1", "licenses/glm-copying.txt", "VERSION.txt"):
+            self.assertIsNone(player(Path("engine") / name), name)
 
     def spare_runtimes(self):
         return sorted(p.name for p in self.installed.iterdir() if p.name.startswith("runtime-"))
@@ -898,14 +988,14 @@ class RuntimeUpdateTests(SetupFixture):
         self.assertEqual((self.installed / previous / "engine" / "engine.exe").read_bytes(), b"exe")
         self.assertEqual((engine / "saves" / "000001 - Game0" / "savegame.sav").read_bytes(), b"save")
 
-    def test_third_update_removes_the_original_runtime(self):
-        installer.update_runtime(self.installed, self.game)
-        [first_backup] = self.spare_runtimes()
-        second = installer.update_runtime(self.installed, self.game)
+    def test_each_update_leaves_only_the_current_runtime(self):
+        self.update()
+        self.assertEqual(self.spare_runtimes(), [])
+        second = self.update()
         self.assertEqual(second, self.engine)
-        [second_backup] = self.spare_runtimes()
-        self.assertNotEqual(first_backup, second_backup)
+        self.assertEqual(self.spare_runtimes(), [])
         self.assertEqual(installer.runtime_from_marker(self.installed), second)
+        self.assertEqual((second / "saves" / "000001 - Game0" / "savegame.sav").read_bytes(), b"save")
 
     def test_update_from_a_build_named_runtime_moves_it_to_the_stable_path(self):
         old = self.installed / "runtime-ab12cd34" / "KotOR-Coop-BoTF-Windows-0123"

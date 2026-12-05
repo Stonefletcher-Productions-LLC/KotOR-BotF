@@ -1638,9 +1638,76 @@ std::vector<CoopSession::PlayerSummary> CoopSession::players() const {
         player.companion = client.slot.status == SlotStatus::Assigned ? client.slot.tag : std::string();
         player.waiting = client.approval == HostClient::Approval::Pending;
         player.seatPending = client.seatPending;
+        player.stage = hostGuestStage(client);
         result.push_back(std::move(player));
     }
     return result;
+}
+
+CoopGuestStage CoopSession::hostGuestStage(const HostClient &client) const {
+    CoopGuestStageInput in;
+    in.waitingForAnswer = client.approval == HostClient::Approval::Pending;
+    in.needsCharacter = usesGuestCharacters();
+    in.characterReceived = client.guestReceived;
+    in.hostGeneration = hasHostModule() ? _generation : 0;
+    in.moduleGeneration = client.moduleGeneration;
+    in.loadedGeneration = client.loadedGeneration;
+    return coopGuestStage(in);
+}
+
+std::string CoopSession::hostModuleName() const {
+    auto module = isHost() ? _hostModule.lock() : nullptr;
+    return module ? module->name() : std::string();
+}
+
+std::vector<std::string> CoopSession::hostJoiningLines() const {
+    std::vector<std::string> lines;
+    if (!isHost()) {
+        return lines;
+    }
+    const auto module = hostModuleName();
+    for (const auto &player : players()) {
+        auto line = coopHostGuestLine(player.name, player.stage, module);
+        if (!line.empty()) {
+            lines.push_back(std::move(line));
+        }
+    }
+    return lines;
+}
+
+CoopClientStage CoopSession::clientStage() const {
+    if (!isClient()) {
+        return CoopClientStage::None;
+    }
+    switch (joinProgress()) {
+    case JoinProgress::Connecting:
+        return CoopClientStage::Connecting;
+    case JoinProgress::Reconnecting:
+        return CoopClientStage::Reconnecting;
+    case JoinProgress::Failed:
+        return CoopClientStage::None;
+    default:
+        break;
+    }
+    if (_clientState != ClientState::Joined) {
+        return CoopClientStage::None;
+    }
+    // Character generation says what it is doing; a guest still making its
+    // character has not asked to come in yet.
+    if (usesGuestCharacters() && !_guestSent) {
+        return CoopClientStage::None;
+    }
+    if (_slot.status == SlotStatus::Waiting || _slot.status == SlotStatus::Released) {
+        return CoopClientStage::Waiting;
+    }
+    return CoopClientStage::None;
+}
+
+double CoopSession::lastNoticeSeconds() const {
+    if (_lastNotice.empty()) {
+        return 1.0e9;
+    }
+    return std::chrono::duration<double>(std::chrono::steady_clock::now() - _lastNoticeAt).count();
 }
 
 OnlineStatus CoopSession::onlineStatus() const {
@@ -1796,6 +1863,11 @@ void CoopSession::beforeTick() {
                     }
                     reason = validateCoopCommand(_game, command, controlled, targets, own || ordinaryHub(),
                                                  freeMode() || (pairedMode() && controlled == client.guestId));
+                    if (reason == CommandReject::None && hostGuestHeldForScene(client, controlled)) {
+                        // Paired Mode: the character stays in the host's scene
+                        // but takes no orders until it ends (#172).
+                        reason = CommandReject::Busy;
+                    }
                     if (reason == CommandReject::HostLeadsConversation && _config.dedicated && freeMode() && controlled == client.guestId &&
                         client.clientId == _storyDrivers.driver() && targets.target && !targets.target->conversation().empty()) {
                         // Dedicated host: nobody leads on the host's side, so the
@@ -3949,6 +4021,7 @@ void CoopSession::clientClearTraps() {
 
 void CoopSession::showNotice(NoticeKind kind, const std::string &text) {
     _lastNotice = text;
+    _lastNoticeAt = std::chrono::steady_clock::now();
     if (kind == NoticeKind::Defeat) {
         // Party wipe: the host is choosing. The message stays until the
         // host's load arrives (clientEnterModule takes it down).
@@ -4328,6 +4401,7 @@ json::object CoopSession::statusJson() const {
             entry["trusted"] = client.trusted;
             entry["seatPending"] = client.seatPending;
             entry["guestReceived"] = client.guestReceived; // Free Mode: its character reached the host (the request follows)
+            entry["stage"] = coopGuestStageName(hostGuestStage(client)); // where the join stands (issue #168)
             if (_transport) {
                 auto route = _transport->routeDescription(connection);
                 if (!route.empty()) {

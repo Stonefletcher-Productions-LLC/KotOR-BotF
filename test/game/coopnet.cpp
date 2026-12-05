@@ -3781,11 +3781,12 @@ TEST_F(CoopPairedSessionTest, joining_matches_earned_xp_including_unspent_levels
     EXPECT_EQ(2, guest->attributes().getAggregateLevel()) << "the guest chooses their own level-ups";
     _game->party().awardXP(300, XPSource::Plot);
     EXPECT_EQ(6050, guest->xp()) << "a shared award is paid once, without splitting";
-    TestGameModule::setCurrentScreen(*_game, static_cast<int>(Game::Screen::Conversation));
+    // A story solo moment still takes the guest's character away (#172 keeps it only for conversations and cutscenes).
+    _game->party().setSoloMode(true);
     tick();
     ASSERT_EQ(0u, guestId());
     _game->party().awardXP(150, XPSource::Script);
-    TestGameModule::setCurrentScreen(*_game, static_cast<int>(Game::Screen::InGame));
+    _game->party().setSoloMode(false);
     tick();
     guest = _game->getObjectById<Creature>(guestId());
     ASSERT_TRUE(guest);
@@ -3806,18 +3807,95 @@ TEST_F(CoopPairedSessionTest, scene_absence_preserves_enemy_wounds_and_does_not_
     EXPECT_EQ(100, _session->scaleEnemyDamage(_player.get(), *_sith, 100));
     _sith->setCurrentHitPoints(30);
     for (int i = 0; i < 3; ++i) {
-        TestGameModule::setCurrentScreen(*_game, static_cast<int>(Game::Screen::Conversation));
+        // A story solo moment still takes the guest's character away.
+        _game->party().setSoloMode(true);
         tick();
         ASSERT_EQ(0u, guestId());
         EXPECT_EQ(100, _sith->maxHitPoints());
         EXPECT_EQ(20, _sith->currentHitPoints());
         EXPECT_EQ(100, _session->scaleEnemyDamage(_sith.get(), *_player, 100));
-        TestGameModule::setCurrentScreen(*_game, static_cast<int>(Game::Screen::InGame));
+        _game->party().setSoloMode(false);
         tick();
         EXPECT_EQ(150, _sith->maxHitPoints());
         EXPECT_EQ(30, _sith->currentHitPoints());
     }
     EXPECT_EQ(10, _player->maxHitPoints()) << "party HP is never scaled";
+}
+
+// #172: every host conversation took the guest's character away and built a
+// new one (ids 331, 335, 342 in the playtest), and the guest's slot went to
+// waiting meanwhile. In Paired Mode it is the same creature throughout.
+TEST_F(CoopPairedSessionTest, the_guest_s_character_stays_the_same_creature_through_a_host_conversation) {
+    join(sampleGuest());
+    tick();
+    const uint32_t id = guestId();
+    ASSERT_NE(0u, id);
+    auto guest = _game->getObjectById<Creature>(id);
+    ASSERT_TRUE(guest);
+    guest->setPosition(glm::vec3(3.0f, 1.0f, 0.0f));
+    const glm::vec3 stood = guest->position();
+    auto slotStatus = [this] {
+        return std::string(_session->statusJson().at("clients").as_array()[0].as_object().at("slot").as_object().at("status").as_string());
+    };
+    ASSERT_EQ("guest", slotStatus());
+    _client.inbox.clear(); // from here on, only what the host sends during and after the scenes
+
+    for (int round = 0; round < 3; ++round) {
+        TestGameModule::setCurrentScreen(*_game, static_cast<int>(Game::Screen::Conversation));
+        for (int i = 0; i < 5; ++i) {
+            tick();
+            ASSERT_EQ(id, guestId()) << "round " << round << ": the same creature through the conversation";
+            EXPECT_EQ("guest", slotStatus()) << "round " << round;
+        }
+        EXPECT_EQ("conversation", std::string(_session->statusJson().at("standIns").as_object().at("pause").as_string()));
+        auto during = _game->getObjectById<Creature>(id);
+        ASSERT_TRUE(during);
+        EXPECT_EQ(guest, during);
+        EXPECT_TRUE(during->isRuntimeLive());
+        const auto &creatures = _area->getObjectsByType(ObjectType::Creature);
+        EXPECT_TRUE(std::find(creatures.begin(), creatures.end(), std::static_pointer_cast<Object>(during)) != creatures.end())
+            << "present and visible in the area";
+        EXPECT_EQ(stood, during->position()) << "it stands where it stood";
+        TestGameModule::setCurrentScreen(*_game, static_cast<int>(Game::Screen::InGame));
+        tick();
+        tick();
+        EXPECT_EQ(id, guestId()) << "round " << round << ": the same creature after the conversation";
+        EXPECT_EQ("guest", slotStatus());
+    }
+    for (const auto &slot : _client.take<net::SlotAssign>(net::MessageType::SlotAssign)) {
+        EXPECT_EQ(net::SlotStatus::Guest, slot.status) << "the guest's slot never goes to waiting";
+        EXPECT_EQ(id, slot.creatureId);
+    }
+}
+
+// #172: the guest's character held for a host cutscene takes no steering
+// until the scene ends, then answers the keys again.
+TEST_F(CoopPairedSessionTest, the_guest_s_character_stays_still_through_a_host_cutscene) {
+    join(sampleGuest());
+    tick();
+    const uint32_t id = guestId();
+    ASSERT_NE(0u, id);
+    auto guest = _game->getObjectById<Creature>(id);
+    ASSERT_TRUE(guest);
+    _player->setCommandable(false); // a script holds the host's leader for a scene
+    tick();
+    ASSERT_EQ(id, guestId());
+    ASSERT_EQ("cutscene", std::string(_session->statusJson().at("standIns").as_object().at("pause").as_string()));
+    const glm::vec3 start = guest->position();
+    _client.send(steerMessage(1, id, true, glm::half_pi<float>(), false));
+    tick();
+    tick();
+    EXPECT_EQ(start, guest->position()) << "held still for the host's scene";
+    auto refused = _session->statusJson().at("clients").as_array()[0].as_object().at("steer").as_object().at("refused").as_object();
+    EXPECT_TRUE(refused.contains("busy"));
+
+    _player->setCommandable(true);
+    tick();
+    EXPECT_EQ(id, guestId()) << "the same creature after the cutscene";
+    _client.send(steerMessage(2, id, true, glm::half_pi<float>(), false));
+    tick();
+    tick();
+    EXPECT_NE(start, guest->position()) << "the keys move it again once the scene is over";
 }
 
 TEST_F(CoopPairedSessionTest, joining_never_removes_an_imported_characters_xp) {
@@ -3942,11 +4020,11 @@ TEST_F(CoopPairedSessionTest, shared_xp_matches_the_hosts_modified_award_and_pre
     EXPECT_EQ(1301, _game->party().xp()) << "the campaign pool keeps the raw award";
     EXPECT_EQ(1264, _player->xp());
     EXPECT_EQ(1289, guest->xp()) << "same 64 XP as the host, plus the targeted 25";
-    TestGameModule::setCurrentScreen(*_game, static_cast<int>(Game::Screen::Conversation));
+    _game->party().setSoloMode(true); // a solo moment: the guest's character is away
     tick();
     ASSERT_EQ(0u, guestId());
     _game->party().awardXP(101, XPSource::Script);
-    TestGameModule::setCurrentScreen(*_game, static_cast<int>(Game::Screen::InGame));
+    _game->party().setSoloMode(false);
     tick();
     guest = _game->getObjectById<Creature>(guestId());
     ASSERT_TRUE(guest);
@@ -11172,4 +11250,142 @@ TEST_F(CoopHostileTest, a_console_chosen_guest_owned_leader_takes_host_clicks_bu
     _trask->clearAllActions();
     _game->module()->onObjectClick(_door);
     EXPECT_TRUE(_trask->actions().empty()) << "an automatically promoted guest leader is refused";
+}
+
+// Join status (issue #168): what a joining guest and its host see while the
+// guest checks its files, makes a character, loads and waits to be let in.
+
+TEST(CoopJoinStatus, a_guests_stage_puts_the_hosts_answer_first_then_character_load_and_play) {
+    CoopGuestStageInput in;
+    EXPECT_EQ(CoopGuestStage::Connected, coopGuestStage(in)) << "welcomed, the host still in the menus";
+    in.needsCharacter = true;
+    EXPECT_EQ(CoopGuestStage::CreatingCharacter, coopGuestStage(in));
+    in.hostGeneration = 3;
+    EXPECT_EQ(CoopGuestStage::CreatingCharacter, coopGuestStage(in)) << "no module before the character exists";
+    in.characterReceived = true;
+    EXPECT_EQ(CoopGuestStage::Connected, coopGuestStage(in)) << "no module sent yet";
+    in.moduleGeneration = 3;
+    EXPECT_EQ(CoopGuestStage::LoadingModule, coopGuestStage(in));
+    in.loadedGeneration = 2;
+    EXPECT_EQ(CoopGuestStage::LoadingModule, coopGuestStage(in)) << "an earlier visit's load does not count";
+    in.loadedGeneration = 3;
+    EXPECT_EQ(CoopGuestStage::InGame, coopGuestStage(in));
+    in.waitingForAnswer = true;
+    EXPECT_EQ(CoopGuestStage::WaitingForAnswer, coopGuestStage(in)) << "the one stage the host acts on";
+    in.characterReceived = false;
+    EXPECT_EQ(CoopGuestStage::WaitingForAnswer, coopGuestStage(in));
+}
+
+TEST(CoopJoinStatus, the_host_reads_one_line_per_guest_on_its_way_and_none_once_it_plays) {
+    EXPECT_EQ("Alice has connected", coopHostGuestLine("Alice", CoopGuestStage::Connected, ""));
+    EXPECT_EQ("Alice is creating a character", coopHostGuestLine("Alice", CoopGuestStage::CreatingCharacter, "end_m01aa"));
+    EXPECT_EQ("Alice is loading end_m01aa", coopHostGuestLine("Alice", CoopGuestStage::LoadingModule, "end_m01aa"));
+    EXPECT_EQ("Alice is loading the module", coopHostGuestLine("Alice", CoopGuestStage::LoadingModule, ""));
+    EXPECT_EQ("Alice is waiting for you to accept them", coopHostGuestLine("Alice", CoopGuestStage::WaitingForAnswer, ""));
+    EXPECT_EQ("", coopHostGuestLine("Alice", CoopGuestStage::InGame, "end_m01aa"));
+    EXPECT_EQ("A player has connected", coopHostGuestLine("", CoopGuestStage::Connected, ""));
+    EXPECT_EQ("loading end_m01aa", coopGuestStageText(CoopGuestStage::LoadingModule, "end_m01aa"));
+    EXPECT_STREQ("creatingCharacter", coopGuestStageName(CoopGuestStage::CreatingCharacter));
+}
+
+TEST(CoopJoinStatus, the_guests_lines_move_and_keep_their_width) {
+    EXPECT_EQ("   ", coopProgressDots(0.0));
+    EXPECT_EQ(".  ", coopProgressDots(0.6));
+    EXPECT_EQ(".. ", coopProgressDots(1.1));
+    EXPECT_EQ("...", coopProgressDots(1.6));
+    EXPECT_EQ("   ", coopProgressDots(2.1)) << "and round again";
+    EXPECT_EQ("Preparing co-op files   ", coopPreparingLine(0, 0, 0.0)) << "nothing counted yet";
+    EXPECT_EQ("Preparing co-op files..  1234 files checked, 5 MiB read", coopPreparingLine(1234, 5 * 1024 * 1024 + 7, 1.2));
+    EXPECT_EQ("Waiting for the host to accept you   ", coopClientLine(CoopClientStage::Waiting, true, 0.0));
+    EXPECT_EQ("Waiting for the host to accept you or free a companion   ", coopClientLine(CoopClientStage::Waiting, false, 0.0));
+    EXPECT_EQ("Connecting to the host.  ", coopClientLine(CoopClientStage::Connecting, true, 0.6));
+    EXPECT_EQ("", coopClientLine(CoopClientStage::None, true, 0.6));
+}
+
+TEST_F(CoopSessionTest, the_host_sees_a_guest_load_its_module_and_then_play) {
+    _client.autoAck = false; // loading: nothing decoded, nothing acknowledged
+    _client.send(hello());
+    exchange();
+    tick();
+    auto players = _session->players();
+    ASSERT_EQ(1u, players.size());
+    EXPECT_EQ(CoopGuestStage::LoadingModule, players[0].stage);
+    EXPECT_EQ((std::vector<std::string> {"Guest is loading the module"}), _session->hostJoiningLines());
+    auto clients = _session->statusJson().at("clients").as_array();
+    ASSERT_EQ(1u, clients.size());
+    EXPECT_EQ("loadingModule", clients[0].as_object().at("stage").as_string());
+
+    auto snapshots = _client.take<net::Snapshot>(net::MessageType::Snapshot);
+    for (int i = 0; i < 30 && snapshots.empty(); ++i) {
+        tick(); // a loading guest gets a full snapshot at the loading pace
+        snapshots = _client.take<net::Snapshot>(net::MessageType::Snapshot);
+    }
+    ASSERT_FALSE(snapshots.empty());
+    EXPECT_EQ(CoopGuestStage::LoadingModule, _session->players()[0].stage) << "still loading until it acknowledges";
+    _client.send(net::SnapshotAck {snapshots.back().generation, snapshots.back().tick});
+    _client.autoAck = true;
+    tick();
+    players = _session->players();
+    ASSERT_EQ(1u, players.size());
+    EXPECT_EQ(CoopGuestStage::InGame, players[0].stage);
+    EXPECT_TRUE(_session->hostJoiningLines().empty()) << "a guest in the game needs no line";
+}
+
+TEST_F(CoopPairedSessionTest, the_host_sees_a_guest_making_its_character_until_it_arrives) {
+    net::Hello hello;
+    hello.build = "build-A";
+    hello.playerName = "Alice";
+    hello.k1 = {true, 1, 2, 3};
+    _client.send(hello);
+    exchange();
+    tick();
+    tick();
+    auto players = _session->players();
+    ASSERT_EQ(1u, players.size());
+    EXPECT_EQ(CoopGuestStage::CreatingCharacter, players[0].stage)
+        << "character generation sends nothing until it finishes; the missing character says where the guest is";
+    EXPECT_EQ((std::vector<std::string> {"Alice is creating a character"}), _session->hostJoiningLines());
+
+    _client.send(net::SlotRequest {});
+    _client.send(sampleGuest());
+    exchange();
+    tick();
+    tick();
+    players = _session->players();
+    ASSERT_EQ(1u, players.size());
+    EXPECT_NE(CoopGuestStage::CreatingCharacter, players[0].stage);
+    for (const auto &line : _session->hostJoiningLines()) {
+        EXPECT_EQ(std::string::npos, line.find("creating a character")) << line;
+    }
+}
+
+TEST_F(CoopMenuHostingTest, closing_the_screen_while_files_are_checked_keeps_the_join_going) {
+    std::string error;
+    ASSERT_TRUE(_game->startCoopJoin("127.0.0.1:27999", error)) << error;
+    ASSERT_TRUE(_game->coopPreparing());
+    _menu->update(0.0f);
+    EXPECT_EQ((std::vector<std::string> {"Cancel"}), shown());
+    EXPECT_EQ("Close", _buttons[5]->text().text) << "Back no longer reads as Cancel";
+    EXPECT_NE(std::string::npos, _menu->statusText().find("Joining the host at 127.0.0.1:27999")) << _menu->statusText();
+    EXPECT_FALSE(_game->coopStatusLines(false).empty());
+
+    // Backing out (the playtest's guest cancelled its launcher's join this way).
+    _buttons[5]->handleClick(0, 0);
+    _menu->update(0.0f);
+    EXPECT_FALSE(_menu->isOpen());
+    EXPECT_TRUE(_game->coopPreparing()) << "the check goes on";
+    EXPECT_EQ("the host at 127.0.0.1:27999", _game->coopPreparationTarget());
+    auto lines = _game->coopStatusLines(false);
+    ASSERT_EQ(1u, lines.size());
+    EXPECT_EQ(0u, lines[0].rfind("Preparing co-op files", 0)) << lines[0];
+
+    // Cancel still stops it.
+    _menu->open();
+    _menu->update(0.0f);
+    ASSERT_TRUE(press("Cancel"));
+    _menu->update(0.0f);
+    EXPECT_EQ("", _game->coopPreparationTarget()) << "a cancelled check opens no session";
+    lines = _game->coopStatusLines(false);
+    ASSERT_EQ(1u, lines.size());
+    EXPECT_EQ(0u, lines[0].rfind("Cancelling the co-op file check", 0)) << lines[0];
 }
