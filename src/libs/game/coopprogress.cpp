@@ -404,6 +404,12 @@ void applyCoopCharacterSheet(Game &game, Creature &creature, const CharacterShee
         attributes.addSpell(static_cast<SpellType>(spell));
     }
     creature.attributes() = attributes;
+    // The host's base hit points with these attributes make the maximum the
+    // host's, Constitution term included (#175). The current hit points stay
+    // as the host's state last replicated them.
+    const int current = creature.currentHitPointsWithoutTemporary();
+    creature.setMaxHitPoints(sheet.baseHp);
+    creature.Object::setCurrentHitPoints(current);
     creature.setXP(sheet.xp);
     // Every equipment slot, by the client's own copy of the host's item.
     std::set<int> slots;

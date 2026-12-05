@@ -110,3 +110,24 @@ TEST(FocusTracker, OnlyASessionOthersDependOnKeepsRunningWithoutFocus) {
     EXPECT_TRUE(FocusTracker::sleepsUnfocused(false, true, true, false, false));
     EXPECT_FALSE(FocusTracker::sleepsUnfocused(false, true, true, false, true));
 }
+
+// Issue #164: an unfocused co-op session drew after a 25 ms sleep on top of
+// each frame, which Windows rounds up to its 15.6 ms timer: an uneven 20 to
+// 30 frames a second. Its frames now start on a steady 30 Hz beat.
+TEST(FocusTracker, AnUnfocusedSessionDrawsOnASteadyBeat) {
+    constexpr int64_t kPeriod = FocusTracker::kUnfocusedFrameMicros;
+    // The first throttled frame, or one long after the last: at once.
+    EXPECT_EQ(5000000, FocusTracker::nextUnfocusedFrame(0, 5000000));
+    // A quick frame waits out the rest of its period, whatever its length.
+    EXPECT_EQ(5000000 + kPeriod, FocusTracker::nextUnfocusedFrame(5000000, 5000000 + 4000));
+    EXPECT_EQ(5000000 + kPeriod, FocusTracker::nextUnfocusedFrame(5000000, 5000000 + 20000));
+    // A slow frame starts the next at once; the beat is not made up for.
+    EXPECT_EQ(5000000 + kPeriod + 9000, FocusTracker::nextUnfocusedFrame(5000000, 5000000 + kPeriod + 9000));
+    // Thirty frames of 3 ms each take a second, start to start.
+    const int64_t first = FocusTracker::nextUnfocusedFrame(0, 1000000);
+    int64_t start = first;
+    for (int i = 0; i < 30; ++i) {
+        start = FocusTracker::nextUnfocusedFrame(start, start + 3000);
+    }
+    EXPECT_NEAR(1000000, start - first, 30);
+}

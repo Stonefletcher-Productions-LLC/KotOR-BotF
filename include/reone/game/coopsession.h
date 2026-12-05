@@ -235,6 +235,13 @@ public:
      * snapshot every loading interval meanwhile (issue #171).
      */
     bool runsUnfocused() const { return isHost() || isClient(); }
+    /**
+     * Client: the host's movie still plays, as far as this guest knows, and
+     * the host is there to end it. Meanwhile this guest shows it: started
+     * again if a load here ended it, and, if its own copy ends first, on its
+     * last picture rather than the world under the fade the movie froze.
+     */
+    bool hostMoviePlays() const;
     /** Client: the content toggles the host's last ModuleInfo carried (game::ContentToggles bits), if any. */
     std::optional<uint8_t> hostContentToggleBits() const { return _module.contentToggles; }
 
@@ -1198,6 +1205,8 @@ private:
     uint64_t _chatsReceived {0}; // client
     std::chrono::steady_clock::time_point _chatEpoch {std::chrono::steady_clock::now()};
     std::string _hostMovieName;
+    /** Client: the host's movie this install has no copy of (not looked for again until it ends). */
+    std::string _clientMovieMissing;
     std::string _lastNotice;
     std::chrono::steady_clock::time_point _lastNoticeAt {};
     std::deque<std::string> _notices;

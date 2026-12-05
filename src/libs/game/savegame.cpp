@@ -765,6 +765,12 @@ void Game::advancePlayedTime(float dt) {
 }
 
 bool Game::autosavesOnEntering(const std::string &module) {
+    if (_coop && _coop->isClient()) {
+        // Co-op (design item 6): only the host saves. A guest's world is a
+        // view of the host's game, and its own character is kept in its
+        // guest file, so a guest never autosaves the host's world (#175).
+        return false;
+    }
     const bool due = _secondsSinceSave >= kAutosaveIntervalSeconds;
     switch (_services.resource.director.moduleSaveRules(module).autosaveOnEnter) {
     case resource::ModuleAutosave::Always:

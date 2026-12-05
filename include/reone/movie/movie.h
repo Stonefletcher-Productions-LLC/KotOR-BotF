@@ -41,6 +41,16 @@ namespace movie {
 
 class BikReader;
 
+/** What a movie has shown so far: whether its pictures came, and had anything in them. */
+struct MovieStats {
+    /** Seconds played. */
+    float time {0.0f};
+    /** Pictures decoded and drawn. */
+    int pictures {0};
+    /** Of those, pictures with anything brighter than near-black in them. */
+    int litPictures {0};
+};
+
 class IMovie {
 public:
     virtual ~IMovie() = default;
@@ -51,6 +61,8 @@ public:
     virtual void finish() = 0;
 
     virtual bool isFinished() const = 0;
+
+    virtual MovieStats stats() const { return MovieStats(); }
 };
 
 class Movie : public IMovie, boost::noncopyable {
@@ -79,6 +91,8 @@ public:
 
     bool isFinished() const override { return _finished; }
 
+    MovieStats stats() const override { return _stats; }
+
     void setVideoStream(std::shared_ptr<VideoStream> stream) { _videoStream = std::move(stream); }
     void setAudioClip(std::shared_ptr<audio::AudioClip> stream) { _audioStream = std::move(stream); }
 
@@ -93,11 +107,14 @@ private:
 
     float _time {0.0f};
     bool _finished {false};
+    MovieStats _stats;
 
     std::shared_ptr<VideoStream> _videoStream;
     std::shared_ptr<audio::AudioClip> _audioStream;
 
     std::shared_ptr<graphics::Texture> _texture;
+    /** The picture last sent to the texture, held so that its buffer is not reused for another. */
+    std::shared_ptr<ByteBuffer> _shownPixels;
     std::shared_ptr<audio::AudioSource> _audioSource;
 
     void stopAudio();
