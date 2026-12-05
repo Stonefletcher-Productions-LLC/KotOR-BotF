@@ -80,23 +80,73 @@ def archive_names(entry):
     filename = entry["filename"]
     decoded = html.unescape(filename)
     names = [filename] if decoded == filename else [filename, decoded]
+    if entry.get("flexible_format"):
+        # The source serves this archive in another format under the same
+        # name (Nexus's compatibility patches come as .rar): the folder
+        # import and the Downloads scan look for each, not just the one
+        # recorded. Only the exact name with an archive suffix qualifies.
+        for name in list(names):
+            path = PureWindowsPath(name)
+            if path.suffix.lower() in ARCHIVE_SUFFIXES:
+                names.extend(path.stem + suffix for suffix in sorted(ARCHIVE_SUFFIXES)
+                             if suffix != path.suffix.lower() and path.stem + suffix not in names)
     upstream = entry.get("upstream")
     if upstream:
         names.append(upstream["filename"])
     return names
 
 
-def _upstream_format(entry, file, archive_format):
-    """The format of the source's own download of a repacked input, when
-    \\p file is that exact download (its recorded SHA-256); otherwise None.
-    A mod build may pin a repack of a mod whose source now serves the same
-    files under another name, format and folder layout."""
+def _upstream_layout(upstream):
+    """The moves that turn the source's download into the pinned repack's
+    layout: (folder in the download, folder in the repack) pairs, relative to
+    the extraction root. "prefix" is the whole download under one folder."""
+    if "layout" in upstream:
+        return [(move["from"], move["to"]) for move in upstream["layout"]]
+    return [("", upstream["prefix"])]
+
+
+def _merge_into(origin, destination):
+    """Move \\p origin's contents into \\p destination, which may already hold
+    other moves' files; a file both would hold is an error, not an overwrite."""
+    if not destination.exists():
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        origin.rename(destination)
+        return
+    if not destination.is_dir() or not origin.is_dir():
+        raise ValueError(f"Layout collision at {destination.name}")
+    for child in list(origin.iterdir()):
+        _merge_into(child, destination / child.name)
+    origin.rmdir()
+
+
+def _lay_out_upstream(folder, upstream):
+    """Lay the source's download out as the pinned repack: each move takes a
+    folder of the download (empty: all of it) to a folder of the repack
+    (empty: the extraction root); what no move takes is dropped."""
+    staging = folder.with_name(folder.name + ".upstream")
+    folder.rename(staging)
+    folder.mkdir()
+    for source, target in _upstream_layout(upstream):
+        origin = staging / _safe_member(source) if source else staging
+        if not origin.exists():
+            raise ValueError(f"The download has no {source or 'root'} folder. Check the download option.")
+        destination = folder / _safe_member(target) if target else folder
+        if origin == staging:
+            # All of the download: its entries move, the staging folder stays.
+            for child in list(staging.iterdir()):
+                _merge_into(child, destination / child.name)
+        else:
+            _merge_into(origin, destination)
+    if staging.exists():
+        shutil.rmtree(staging)
+
+
+def _is_upstream_download(entry, file, archive_format):
+    """Whether \\p file is the entry's recorded upstream download (by digest)."""
     upstream = entry.get("upstream")
-    if not upstream or not archive_format:
-        return None
-    if Path(upstream["filename"]).suffix.lower() != archive_format:
-        return None
-    return archive_format if digest(file) == upstream["sha256"] else None
+    if not upstream or Path(upstream["filename"]).suffix.lower() != archive_format:
+        return False
+    return digest(file) == upstream["sha256"]
 
 
 def names_entry(name, entry):
@@ -143,6 +193,21 @@ def _archive_format(header):
     return None
 
 
+# KotOR's GFF resources open with their type and "V3.2".
+_GFF_SUFFIXES = {".dlg", ".utc", ".uti", ".utp", ".utd", ".utm", ".ute", ".utt", ".uts", ".utw", ".are", ".git", ".ifo", ".jrl", ".gui"}
+
+
+def _check_single_file(file, suffix, header):
+    """A file that is not an archive: refuse what is plainly not the mod's
+    file, such as a sign-in or error page saved under its name."""
+    with file.open("rb") as contents:
+        start = contents.read(512).lstrip().lower()
+    if start.startswith((b"<!doctype", b"<html", b"<?xml", b"<head", b"<body")):
+        raise ValueError("This is a web page, not the mod's file. Open the source in a browser and download the file itself.")
+    if suffix in _GFF_SUFFIXES and header[:8] != suffix[1:].upper().encode("ascii").ljust(4) + b"V3.2":
+        raise ValueError(f"This is not a {suffix} file. Download it again from the source.")
+
+
 def _verify(entry, file):
     filename = entry["filename"]
     expected = entry.get("sha256")
@@ -155,10 +220,12 @@ def _verify(entry, file):
         suffix = ".7z"
     if entry.get("flexible_format") and archive_format:
         suffix = archive_format
-    if archive_format != suffix and _upstream_format(entry, file, archive_format):
+    if entry.get("upstream") and _is_upstream_download(entry, file, archive_format):
         # The source's own download, verified by its digest: unpack_archives
         # lays its files out as the pinned repack has them.
         return archive_format
+    if suffix not in ARCHIVE_SUFFIXES:
+        _check_single_file(file, suffix, header)
     if suffix in ARCHIVE_SUFFIXES and archive_format != suffix:
         found = archive_format or "unrecognized file format"
         raise ValueError(f"Found {found}. Expected a valid {suffix} archive.")
@@ -189,7 +256,7 @@ def _commit(entry, archive_dir, write, *, replace=False):
     try:
         with os.fdopen(descriptor, "wb") as stream:
             write(stream)
-        _verify(entry, pending)
+        _check_members(entry, pending, _verify(entry, pending))
         check_cancelled()
         if replace:
             os.replace(pending, target)
@@ -208,9 +275,11 @@ def _commit(entry, archive_dir, write, *, replace=False):
 
 def _deadly_stream_page(entry):
     parts = urlsplit(entry.get("source_url") or "")
+    # A flexible-format entry may be any archive under its name, so only one
+    # with a pinned alternative (upstream, by digest) is fetched for the player.
     if (parts.scheme == "https" and parts.netloc == "deadlystream.com"
             and re.fullmatch(r"/files/file/[\w%-]+/", parts.path)
-            and not entry.get("flexible_format")):
+            and (not entry.get("flexible_format") or entry.get("upstream"))):
         return parts._replace(query="", fragment="").geturl()
     return None
 
@@ -226,10 +295,21 @@ def _request(opener, url, referer=None):
     return opener.open(urllib.request.Request(url, headers=headers), timeout=45)
 
 
+def _deadly_stream_file_id(path):
+    match = re.fullmatch(r"/files/file/(\d+)-[\w%-]*/?", path)
+    return match.group(1) if match else None
+
+
 def _same_deadly_stream_page(url, page_url):
+    """Whether \\p url downloads from the file page \\p page_url. Pages are
+    known by their number: a renamed page redirects to a new slug, and its
+    download links carry that slug."""
     url_parts = urlsplit(url)
     parts = urlsplit(page_url)
-    return ((url_parts.scheme, url_parts.netloc, url_parts.path) == (parts.scheme, parts.netloc, parts.path)
+    same_file = (url_parts.path == parts.path
+                 or (_deadly_stream_file_id(url_parts.path) is not None
+                     and _deadly_stream_file_id(url_parts.path) == _deadly_stream_file_id(parts.path)))
+    return ((url_parts.scheme, url_parts.netloc) == (parts.scheme, parts.netloc) and same_file
             and parse_qs(url_parts.query).get("do") == ["download"])
 
 
@@ -271,28 +351,34 @@ def _download_deadly_stream(page_url, entry, stream):
         markup = response.read(4 * 1024 * 1024).decode("utf-8", "replace")
     if revision:
         link = _download_link(markup, page_url, "Download")
-        if link and parse_qs(urlsplit(link).query).get("version") == [str(revision)]:
-            with _request(opener, link, release_page) as response:
-                if _copy_deadly_stream_file(response, entry, stream):
-                    return
+        if (link and parse_qs(urlsplit(link).query).get("version") == [str(revision)]
+                and _download_offered(opener, link, release_page, page_url, entry, stream)):
+            return
         raise ValueError(f"Open the source and download the recorded release of {entry['filename']}.")
     control = _download_link(markup, page_url, "Download this file")
-    if control:
-        with _request(opener, control, page_url) as response:
-            if _copy_deadly_stream_file(response, entry, stream):
-                return
-            listing = response.read(4 * 1024 * 1024).decode("utf-8", "replace")
-        for section in re.split(r"<h4\b", listing, flags=re.I)[1:]:
-            title, _, remainder = section.partition("</h4>")
-            label = html.unescape(re.sub(r"<[^>]+>", "", title.split(">", 1)[-1])).strip()
-            if not names_entry(label, entry):
-                continue
-            link = _download_link(remainder, page_url, "Download")
-            if link:
-                with _request(opener, link, page_url) as response:
-                    if _copy_deadly_stream_file(response, entry, stream):
-                        return
+    if control and _download_offered(opener, control, page_url, page_url, entry, stream):
+        return
     raise ValueError(f"Complete the download for {entry['filename']} in your browser and import it.")
+
+
+def _download_offered(opener, url, referer, page_url, entry, stream):
+    """Follow a release's download control: one file is the download; a
+    release of several files lists them, and the one the entry names is it."""
+    with _request(opener, url, referer) as response:
+        if _copy_deadly_stream_file(response, entry, stream):
+            return True
+        listing = response.read(4 * 1024 * 1024).decode("utf-8", "replace")
+    for section in re.split(r"<h4\b", listing, flags=re.I)[1:]:
+        title, _, remainder = section.partition("</h4>")
+        label = html.unescape(re.sub(r"<[^>]+>", "", title.split(">", 1)[-1])).strip()
+        if not names_entry(label, entry):
+            continue
+        link = _download_link(remainder, page_url, "Download")
+        if link:
+            with _request(opener, link, referer) as response:
+                if _copy_deadly_stream_file(response, entry, stream):
+                    return True
+    return False
 
 
 def fetch_archive(entry, archive_dir):
@@ -330,6 +416,62 @@ def import_archive(entry, selected_path, archive_dir, *, replace=False):
         return _commit(entry, archive_dir, copy, replace=replace)
     except (ValueError, zipfile.BadZipFile) as error:
         raise ValueError(f"Selected {selected_path.name}\nRequired {entry['filename']}\n\n{error}") from error
+
+
+def _set_aside(file):
+    """Move a cached input that turned out wrong out of the cache's way."""
+    target = file.with_name(file.name + ".wrong-download")
+    try:
+        os.replace(file, target)
+    except OSError:
+        file.unlink(missing_ok=True)
+
+
+def _archive_members(file, archive_format):
+    """Member paths of an archive, without extracting it."""
+    if archive_format == ".zip":
+        with zipfile.ZipFile(file) as archive:
+            return archive.namelist()
+    tar = shutil.which("tar.exe") or shutil.which("tar")
+    if not tar:
+        return None
+    listing = extract_command([tar, "-tf", str(file)])
+    return listing.stdout.splitlines() if not listing.returncode else None
+
+
+def _check_members(entry, file, archive_format):
+    """At import, an archive must hold the folders the recipe uses, where an
+    entry has no special layout (those are checked as they are unpacked)."""
+    special = ("upstream", "legacy_7z_sha256", "zip_prefix")
+    if (not archive_format or any(entry.get(key) for key in special)
+            or entry.get("extract_root") == "k1hrm" or not entry.get("members")):
+        return
+    names = _archive_members(file, archive_format)
+    if names is None:
+        return
+    paths = {PurePosixPath(name.replace("\\", "/").rstrip("/")).as_posix().casefold() for name in names}
+    for member in entry["members"]:
+        wanted = member.casefold().rstrip("/")
+        if not any(path == wanted or path.startswith(wanted + "/") for path in paths):
+            raise ValueError(f"This download has no {member} folder. Check that it is the version and option the source page names.")
+
+
+def import_first(entry, paths, archive_dir, progress=lambda _: None):
+    """Import the first of \\p paths (existing files only) that verifies as
+    \\p entry. Returns the errors of the ones tried when none did; none
+    when one did or no file exists."""
+    errors = []
+    for path in dict.fromkeys(Path(p) for p in paths):
+        if not path.is_file():
+            continue
+        progress(f"Importing {path.name}")
+        try:
+            import_archive(entry, path, archive_dir)
+        except (ValueError, OSError) as error:
+            errors.append(str(error))
+        else:
+            return []
+    return errors
 
 
 def _safe_member(name):
@@ -430,14 +572,10 @@ def unpack_archives(catalog, archive_dir, extracted_dir, log=print):
             else:
                 _extract_tar(file, folder)
             upstream = entry.get("upstream")
-            if upstream and archive_format != Path(entry["filename"]).suffix.lower():
+            if upstream and _is_upstream_download(entry, file, archive_format):
                 # The source's own download (_verify accepted it by digest): its
                 # files go where the pinned repack keeps them.
-                prefix = folder / _safe_member(upstream["prefix"])
-                staging = folder.with_name(folder.name + ".upstream")
-                folder.rename(staging)
-                prefix.parent.mkdir(parents=True)
-                staging.rename(prefix)
+                _lay_out_upstream(folder, upstream)
             if archive_format == ".7z" and entry.get("legacy_7z_sha256"):
                 root = folder / stem
                 for name, pattern in (("Party Selection", "po_*.tga"), ("Planet Icons", "lbl_*.tga")):
@@ -454,6 +592,10 @@ def unpack_archives(catalog, archive_dir, extracted_dir, log=print):
                     nested.rmdir()
             for member in required:
                 if not (folder / _safe_member(member)).exists():
-                    raise ValueError(f"{entry['filename']} is missing {member}. Check the download option.")
+                    # A download of the wrong option or version: set it aside,
+                    # so the next run asks for it again instead of reusing it.
+                    _set_aside(file)
+                    raise ValueError(f"{entry['filename']} is missing {member}. It was set aside; "
+                                     "download it again with the option the source page names.")
         check_cancelled()
         work.rename(extracted_dir)

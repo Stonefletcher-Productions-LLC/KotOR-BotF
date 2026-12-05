@@ -891,16 +891,13 @@ class Installer:
             failures = []
             for entry in missing:
                 acquire.check_cancelled()
-                path = next((Path(selected) / name for name in acquire.archive_names(entry)
-                             if (Path(selected) / name).is_file()), Path(selected) / entry["filename"])
-                if not path.is_file() and entry.get("legacy_7z_sha256"):
-                    path = path.with_suffix(".7z")
-                if path.is_file():
-                    progress(f"Importing {path.name}")
-                    try:
-                        acquire.import_archive(entry, path, folder)
-                    except (ValueError, OSError) as error:
-                        failures.append(str(error))
+                # Every file in the folder that could be this input, tried in
+                # turn until one verifies: a stale download beside a good one
+                # must not hide it.
+                paths = [Path(selected) / name for name in acquire.archive_names(entry)]
+                if entry.get("legacy_7z_sha256"):
+                    paths.append((Path(selected) / entry["filename"]).with_suffix(".7z"))
+                failures.extend(acquire.import_first(entry, paths, folder, progress))
             if failures:
                 log = folder.parent / "download-errors.txt"
                 log.parent.mkdir(parents=True, exist_ok=True)
