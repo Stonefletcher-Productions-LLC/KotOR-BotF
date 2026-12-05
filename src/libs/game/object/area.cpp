@@ -5051,16 +5051,15 @@ void Area::updatePerceptionPair(
             }
         }
         if (sight) {
-            // A stealthed creature is checked again on every pass: entering the
-            // field can hide one already in plain sight, and a later check can
-            // find it again.
-            if (wasSeen && !target->isStealthed()) {
+            // A creature already seen stays seen, stealthed or not: in retail a
+            // witness keeps sight of a creature that enters stealth in plain
+            // view (vrifftech's vanilla testing, modawan/reone#658).
+            if (wasSeen) {
                 seen = true;
                 heard = wasHeard;
             } else {
                 detect(true);
                 newly = (seen && !wasSeen) || (heard && !wasHeard);
-                lost = (wasSeen && !seen) || (wasHeard && !heard);
             }
             if (wasSeen && invisible) {
                 seen = false;
