@@ -1,0 +1,627 @@
+"""Tests for the installer's setup flow: crash recovery, publishing a verified
+build, worker errors, the window's busy state, kit and folder checks."""
+import hashlib
+import os
+from pathlib import Path
+import queue
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from unittest import mock
+import zipfile
+
+import installer
+import replay
+import setup_progress
+
+
+def write(path, contents=b""):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(contents)
+    return path
+
+
+class Fixture(unittest.TestCase):
+    """A kit with a synthetic engine and a verified setup in a temporary folder."""
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name).resolve()
+        self.kit = self.root / "kit"
+        self.kit.mkdir()
+        with zipfile.ZipFile(self.kit / "engine.zip", "w") as archive:
+            archive.writestr("engine/engine.exe", b"exe")
+            archive.writestr("engine/Play KotOR Co-op.cmd", b"@echo off")
+        digest = hashlib.sha256((self.kit / "engine.zip").read_bytes()).hexdigest()
+        (self.kit / "ENGINE-SHA256.txt").write_text(f"{digest}  engine.zip\n", encoding="ascii")
+        (self.kit / "mod-stack-manifest.json").write_text(
+            '{"receipts": [{"role": "source", "files": 21398}]}', encoding="utf-8")
+        patcher = mock.patch.object(installer, "HERE", self.kit)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.home = self.root / "home"
+        self.installed = self.home / "installed"
+
+    def make_game(self, game):
+        write(game / "chitin.key")
+        write(game / "swkotor.exe")
+        write(game / replay.STAGED_COPY_MARKER)
+        return game
+
+    def make_setup(self):
+        game = self.make_game(self.installed / "game")
+        engine = installer.extract_engine(self.installed / "runtime", game)
+        (self.installed / "verified-engine.txt").write_text("runtime/engine", encoding="utf-8")
+        write(engine / "saves" / "000001 - Game0" / "savegame.sav", b"save")
+        return engine
+
+    def make_full_stage(self, name=".b-abcd1234"):
+        stage = self.home / name
+        self.make_game(stage / "game")
+        engine = installer.extract_engine(stage / "runtime", self.installed / "game")
+        (stage / "verified-engine.txt").write_text(str(engine.relative_to(stage)), encoding="utf-8")
+        return stage
+
+
+class StaleWorkTests(Fixture):
+    def test_crash_leftovers_are_removed_and_everything_else_kept(self):
+        self.make_setup()
+        stage = write(self.home / ".b-abcd1234" / "game" / "chitin.key", b"x" * 1000).parent.parent
+        mods = write(self.home / ".b-abcd1234-mods" / "mod" / "a.tga", b"y" * 500).parent.parent
+        scratch = write(self.home / "xq1w2e3r4" / "mods" / "a" / "b.tga", b"z" * 24).parent.parent.parent
+        backup = write(self.home / "backup-.b-old_0001" / "verified-engine.txt", b"runtime/engine").parent
+        user_folder = write(self.home / "xboxgames" / "notes.txt").parent
+        other = write(self.home / ".b-short" / "file").parent
+        reclaimed = installer.clean_stale_work(self.home)
+        self.assertEqual(reclaimed, 1524)
+        for path in (stage, mods, scratch):
+            self.assertFalse(path.exists(), path)
+        for path in (backup, user_folder, other, self.installed):
+            self.assertTrue(path.is_dir(), path)
+        self.assertIn("GiB reclaimed", installer.reclaimed_message(reclaimed))
+        self.assertEqual(installer.reclaimed_message(0), "")
+
+    def test_a_verified_stage_waiting_to_be_published_is_kept(self):
+        self.make_setup()
+        stage = self.make_full_stage()
+        installer.mark_verified_stage(stage, "full")
+        mods = write(self.home / f"{stage.name}-mods" / "a").parent
+        installer.clean_stale_work(self.home)
+        self.assertTrue(stage.is_dir())
+        self.assertFalse(mods.exists())
+
+    def test_a_stage_marked_for_another_mod_stack_is_not_kept(self):
+        stage = self.make_full_stage()
+        (stage / installer.VERIFIED_STAGE_MARKER).write_text("full\n" + "0" * 64, encoding="utf-8")
+        self.assertIsNone(installer.verified_stage(self.home))
+        installer.clean_stale_work(self.home)
+        self.assertFalse(stage.exists())
+
+
+class RenameRetryTests(unittest.TestCase):
+    def test_a_locked_folder_is_retried_until_it_moves(self):
+        calls = []
+        def rename(_self, target):
+            calls.append(target)
+            if len(calls) < 3:
+                raise PermissionError(13, "in use")
+        with mock.patch.object(installer.Path, "rename", rename), \
+                mock.patch.object(installer, "_sleep") as sleep:
+            installer.rename_with_retry(Path("a"), Path("b"))
+        self.assertEqual(len(calls), 3)
+        self.assertEqual([call.args[0] for call in sleep.call_args_list], [1, 2])
+
+    def test_sharing_violations_are_retried_about_thirty_seconds_then_raised(self):
+        error = OSError(32, "used by another process")
+        error.winerror = 32
+        with mock.patch.object(installer.Path, "rename", side_effect=error) as rename, \
+                mock.patch.object(installer, "_sleep") as sleep:
+            with self.assertRaises(OSError):
+                installer.rename_with_retry(Path("a"), Path("b"))
+        self.assertEqual(rename.call_count, 6)
+        self.assertTrue(25 <= sum(call.args[0] for call in sleep.call_args_list) <= 35)
+
+    def test_other_errors_are_not_retried(self):
+        with mock.patch.object(installer.Path, "rename", side_effect=FileNotFoundError(2, "gone")) as rename, \
+                mock.patch.object(installer, "_sleep"):
+            with self.assertRaises(FileNotFoundError):
+                installer.rename_with_retry(Path("a"), Path("b"))
+        self.assertEqual(rename.call_count, 1)
+
+
+class PublishTests(Fixture):
+    def test_a_verified_stage_that_cannot_be_moved_is_kept_and_published_next_time(self):
+        engine = self.make_setup()
+        stage = self.make_full_stage()
+        mods = write(self.home / f"{stage.name}-mods" / "a").parent
+        with mock.patch.object(installer, "replace_setup", side_effect=PermissionError(13, "Access is denied")):
+            with self.assertRaises(installer.PublishPending) as caught:
+                installer.publish_stage(self.home, stage, "full", lambda _: None)
+        self.assertIn("run setup again", str(caught.exception))
+        self.assertTrue((stage / installer.VERIFIED_STAGE_MARKER).is_file())
+        self.assertFalse(mods.exists())
+        self.assertEqual(installer.verified_stage(self.home), (stage, "full"))
+        # A save made while waiting goes with the published stage.
+        write(engine / "saves" / "000002 - Later" / "savegame.sav", b"later")
+        result = installer.publish_stage(self.home, stage, "full", lambda _: None, resumed=True)
+        self.assertIn("Repair passed verification", result)
+        self.assertFalse(stage.exists())
+        self.assertFalse((self.installed / installer.VERIFIED_STAGE_MARKER).exists())
+        current = installer.runtime_from_marker(self.installed)
+        self.assertTrue((current / "saves" / "000002 - Later" / "savegame.sav").is_file())
+        self.assertTrue(result.backup.is_dir())
+
+    def app(self, source):
+        app = installer.Installer.__new__(installer.Installer)
+        app.home = mock.Mock(get=lambda: str(self.home))
+        app.game = mock.Mock(get=lambda: str(source))
+        app.catalog = []
+        app.get_available_archives = mock.Mock()
+        app.tasks = []
+        app.start = lambda task, **options: app.tasks.append((task, options))
+        return app
+
+    def run_install(self, app, **patches):
+        def stage(_source, destination):
+            self.make_game(destination)
+        def unpack(_catalog, _folder, extracted, log=None):
+            extracted.mkdir()
+        with mock.patch.object(installer.messagebox, "askyesno", return_value=True), \
+                mock.patch.object(installer, "running_engines", return_value=[]), \
+                mock.patch.object(installer.replay, "validate_clean_game"), \
+                mock.patch.object(installer.acquire, "inspect_archives", return_value=[]), \
+                mock.patch.object(installer, "check_setup_space", return_value="space"), \
+                mock.patch.object(installer, "stage_game", side_effect=patches.get("stage", stage)) as staged, \
+                mock.patch.object(installer.acquire, "unpack_archives", side_effect=unpack) as unpacked, \
+                mock.patch.object(installer, "run_worker", side_effect=patches.get("worker")) as worker:
+            app.install()
+            task, options = app.tasks[0]
+            self.calls = (staged, unpacked, worker)
+            return task(lambda _: None), options
+
+    def test_install_publishes_a_waiting_stage_without_redoing_the_work(self):
+        self.make_setup()
+        stage = self.make_full_stage()
+        installer.mark_verified_stage(stage, "full")
+        source = self.make_game(self.root / "steam" / "swkotor")
+        result, _ = self.run_install(self.app(source), stage=AssertionError("copied the game again"))
+        staged, unpacked, worker = self.calls
+        staged.assert_not_called()
+        unpacked.assert_not_called()
+        worker.assert_not_called()
+        self.assertIn("passed verification", result)
+        self.assertFalse(stage.exists())
+
+    def test_a_failed_publish_after_verification_keeps_the_stage(self):
+        self.make_setup()
+        source = self.make_game(self.root / "steam" / "swkotor")
+        with mock.patch.object(installer, "replace_setup", side_effect=PermissionError(13, "denied")):
+            with self.assertRaises(installer.PublishPending):
+                self.run_install(self.app(source))
+        waiting = installer.verified_stage(self.home)
+        self.assertIsNotNone(waiting)
+        self.assertEqual(waiting[1], "game")
+        self.assertTrue((waiting[0] / "game" / "chitin.key").is_file())
+
+    def test_archives_are_unpacked_before_the_game_is_copied(self):
+        self.make_setup()
+        source = self.make_game(self.root / "steam" / "swkotor")
+        order = []
+        def stage(_source, destination):
+            order.append("copy")
+            self.make_game(destination)
+        def unpack(_catalog, _folder, extracted, log=None):
+            order.append("unpack")
+            extracted.mkdir()
+        with mock.patch.object(installer.acquire, "unpack_archives", side_effect=unpack):
+            app = self.app(source)
+            with mock.patch.object(installer.messagebox, "askyesno", return_value=True), \
+                    mock.patch.object(installer, "running_engines", return_value=[]), \
+                    mock.patch.object(installer.replay, "validate_clean_game"), \
+                    mock.patch.object(installer.acquire, "inspect_archives", return_value=[]), \
+                    mock.patch.object(installer, "check_setup_space", return_value="space"), \
+                    mock.patch.object(installer, "stage_game", side_effect=stage), \
+                    mock.patch.object(installer, "run_worker"):
+                app.install()
+                app.tasks[0][0](lambda _: None)
+        self.assertEqual(order, ["unpack", "copy"])
+
+    def test_a_failed_staged_verification_does_not_mark_the_setup_failed(self):
+        self.make_setup()
+        source = self.make_game(self.root / "steam" / "swkotor")
+        failure = installer.WorkerFailed("differs")
+        with self.assertRaises(RuntimeError) as caught:
+            self.run_install(self.app(source), worker=[None, failure])
+        self.assertNotIsInstance(caught.exception, installer.VerificationFailed)
+        self.assertIn("did not pass verification: differs", str(caught.exception))
+
+    def test_steam_updating_the_game_is_refused(self):
+        self.make_setup()
+        library = self.root / "library" / "steamapps"
+        source = self.make_game(library / "common" / "swkotor")
+        (library / "appmanifest_32370.acf").write_text('"AppState"\n{\n "StateFlags" "1026"\n}', encoding="utf-8")
+        with mock.patch.object(installer.replay, "validate_clean_game"):
+            with self.assertRaises(ValueError) as caught:
+                self.run_install(self.app(source))
+        self.assertEqual(str(caught.exception), installer.STEAM_UPDATING)
+
+
+class VerifyTests(Fixture):
+    def app(self):
+        app = installer.Installer.__new__(installer.Installer)
+        app.home = mock.Mock(get=lambda: str(self.home))
+        app.game = mock.Mock(get=lambda: "")
+        app.catalog = []
+        app.tasks = []
+        app.start = lambda task, **options: app.tasks.append((task, options))
+        return app
+
+    def test_a_failed_check_is_a_verification_failure_that_offers_repair(self):
+        self.make_setup()
+        app = self.app()
+        with mock.patch.object(installer, "running_engines", return_value=[]):
+            app.verify_existing()
+        task, options = app.tasks[0]
+        self.assertEqual(options["track"], "verify")
+        failure = installer.WorkerFailed(installer.VERIFY_MISMATCH)
+        with mock.patch.object(installer, "run_worker", side_effect=failure):
+            with self.assertRaises(installer.VerificationFailed) as caught:
+                task(lambda _: None)
+        self.assertIn(installer.REPAIR_HINT, str(caught.exception))
+        self.assertIn(installer.VERIFY_MISMATCH, str(caught.exception))
+        self.assertTrue((self.installed / "verification-failed.txt").is_file())
+
+    def test_after_a_failed_verification_the_primary_button_repairs(self):
+        app = self.app()
+        app.refresh = lambda: None
+        app.ready_engine = None
+        app.verification_failed = True
+        app.install = mock.Mock()
+        app.verify_existing = mock.Mock()
+        self.make_setup()
+        app.continue_setup()
+        app.install.assert_called_once_with(launch_after=True)
+        app.verify_existing.assert_not_called()
+
+
+class RunTaskTests(unittest.TestCase):
+    def app(self):
+        app = installer.Installer.__new__(installer.Installer)
+        app.events = queue.Queue()
+        app.cancel_event = mock.Mock(is_set=lambda: False)
+        return app
+
+    def end_event(self, task, home=None):
+        app = self.app()
+        with mock.patch.object(installer, "setup_lock", mock.MagicMock()):
+            app.run_task(task, home, False, False, None)
+        return app.events.get_nowait()
+
+    def test_only_a_verification_failure_marks_the_setup(self):
+        home = Path("C:/setup")
+        def failed(_):
+            raise installer.VerificationFailed("differs")
+        def locked(_):
+            raise installer.SetupLocked(installer.SETUP_LOCKED)
+        self.assertEqual(self.end_event(failed, home)[1][0], home)
+        kind, (marked, message, *_) = self.end_event(locked, home)
+        self.assertEqual((kind, marked, message), ("error", None, installer.SETUP_LOCKED))
+
+    def test_any_exception_still_ends_the_task(self):
+        def broken(_):
+            raise SystemExit(3)
+        kind, (_, message, *_) = self.end_event(broken)
+        self.assertEqual(kind, "error")
+        self.assertTrue(message)
+
+    @unittest.skipUnless(os.name == "nt", "Windows file locking")
+    def test_a_second_installer_window_is_told_to_close(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            home = Path(temporary)
+            with installer.setup_lock(home):
+                with self.assertRaises(installer.SetupLocked) as caught:
+                    with installer.setup_lock(home):
+                        pass
+        self.assertEqual(str(caught.exception), installer.SETUP_LOCKED)
+
+
+class HandleEventsTests(unittest.TestCase):
+    def app(self):
+        app = installer.Installer.__new__(installer.Installer)
+        app.root = mock.Mock()
+        app.events = queue.Queue()
+        app.busy = True
+        app.cancel_event = mock.Mock(is_set=lambda: False)
+        app.cancel_button = mock.Mock()
+        app.buttons = [mock.Mock(), mock.Mock()]
+        app.status = mock.Mock()
+        app.missing = []
+        app.refresh = lambda: None
+        app.ready_engine = None
+        return app
+
+    def test_buttons_come_back_even_when_the_progress_view_fails(self):
+        app = self.app()
+        app.progress_model = mock.Mock()
+        app.track_progress = mock.Mock(side_effect=RuntimeError("view broke"))
+        app.events.put(("progress", "Extracting [1/2] a.zip"))
+        app.events.put(("done", (None, "Installation passed verification.", False, False, None)))
+        app.handle_events()
+        self.assertFalse(app.busy)
+        for button in app.buttons:
+            button.configure.assert_called_with(state="normal")
+
+    def test_closing_during_setup_closes_once_setup_has_stopped(self):
+        app = self.app()
+        app.cancel_setup = mock.Mock()
+        app.close()
+        app.cancel_setup.assert_called_once()
+        app.root.destroy.assert_not_called()
+        app.events.put(("cancelled", (None, "Setup cancelled.", False, False, None)))
+        with mock.patch.object(installer.messagebox, "showinfo") as shown:
+            app.poll()
+        app.root.destroy.assert_called_once()
+        app.root.after.assert_not_called()
+        shown.assert_not_called()
+
+
+class WorkerTests(unittest.TestCase):
+    def test_a_failed_worker_reports_its_reason(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            log = Path(temporary) / "work.log"
+            missing = Path(temporary) / "missing"
+            with self.assertRaises(installer.WorkerFailed) as caught:
+                installer.run_worker(log, "replay", "--game", missing, "--extracted", missing)
+            text = log.read_text(encoding="utf-8")
+        self.assertIn("Install error: ", text)
+        self.assertNotIn("returned non-zero exit status", str(caught.exception))
+        self.assertIn("missing", str(caught.exception))  # replay's own reason names the folder
+
+    @unittest.skipUnless(os.name == "nt", "Windows job objects")
+    def test_a_worker_dies_with_its_job(self):
+        job = installer.create_kill_on_close_job()
+        self.assertTrue(job)
+        process = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"],
+                                   creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        try:
+            self.assertTrue(installer.assign_to_job(job, process))
+            installer.close_job(job)
+            self.assertIsNotNone(process.wait(timeout=10))
+        finally:
+            if process.poll() is None:
+                process.kill()
+
+
+class KitTests(Fixture):
+    def setUp(self):
+        super().setUp()
+        (self.kit / "verify-mod-stack.py").write_text("", encoding="utf-8")
+        (self.kit / "permissions.json").write_text(
+            '{"archives": [{"filename": "a.zip", "status": "cleared"}, {"filename": "b.zip", "status": "restricted"},'
+            ' {"filename": "gone.zip", "status": "cleared"}]}', encoding="utf-8")
+        self.catalog = [{"filename": "a.zip"}, {"filename": "b.zip"}]
+
+    def test_a_whole_kit_passes(self):
+        write(self.kit / "bundled-archives" / "a.zip", b"zip")
+        self.assertEqual(installer.kit_problems(self.catalog), [])
+
+    def test_missing_pieces_are_named(self):
+        (self.kit / "verify-mod-stack.py").unlink()
+        (self.kit / "engine.zip").write_bytes(b"tampered")
+        problems = installer.kit_problems(self.catalog)
+        self.assertEqual(len(problems), 3)
+        self.assertTrue(any("engine.zip" in problem for problem in problems))
+        self.assertIn("verify-mod-stack.py", problems)
+        self.assertIn("bundled-archives/a.zip", problems)
+        self.assertTrue(installer.kit_message(problems).startswith(installer.KIT_MISSING))
+
+
+class GameAndFolderTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name).resolve()
+
+    def test_steam_manifest_state(self):
+        apps = self.root / "steamapps"
+        game = apps / "common" / "swkotor"
+        game.mkdir(parents=True)
+        self.assertFalse(installer.steam_update_in_progress(game))
+        manifest = apps / "appmanifest_32370.acf"
+        manifest.write_text('"AppState" { "StateFlags"\t\t"4" }', encoding="utf-8")
+        self.assertFalse(installer.steam_update_in_progress(game))
+        manifest.write_text('"AppState" { "StateFlags"\t\t"6" }', encoding="utf-8")
+        self.assertTrue(installer.steam_update_in_progress(game))
+        self.assertFalse(installer.steam_update_in_progress(self.root / "GOG" / "kotor"))
+
+    def test_override_mods_and_other_versions_get_their_own_advice(self):
+        game = self.root / "swkotor"
+        write(game / "Override" / "mod.tga")
+        with self.assertRaises(replay.ReplayError) as caught:
+            replay.validate_clean_game(game)
+        self.assertTrue(str(caught.exception).startswith("Your KotOR folder has mods in Override."))
+        self.assertIn("Verify integrity", str(caught.exception))
+        (game / "Override" / "mod.tga").unlink()
+        write(game / "dialog.tlk", b"other language")
+        with self.assertRaises(replay.ReplayError) as caught:
+            replay.validate_clean_game(game)
+        message = str(caught.exception)
+        self.assertIn("not the clean English Steam KotOR 1 (build 4143502", message)
+        self.assertIn("GOG and other versions aren't supported yet", message)
+
+    def test_the_staged_copy_is_described_as_a_copy(self):
+        game = write(self.root / ".b-abcd1234" / "game" / "Override" / "mod.tga").parent.parent
+        with self.assertRaises(replay.ReplayError) as caught:
+            replay.validate_clean_game(game)
+        self.assertTrue(str(caught.exception).startswith("The copy setup made of your KotOR folder has mods"))
+
+    def test_an_unwritable_or_fat32_setup_folder_is_refused(self):
+        with mock.patch.object(installer.Path, "mkdir", side_effect=PermissionError(5, "Access is denied")):
+            with self.assertRaises(ValueError) as caught:
+                installer.check_setup_folder(self.root / "setup")
+        self.assertIn(installer.FOLDER_NOT_WRITABLE, str(caught.exception))
+        self.assertIn(r"D:\Bonds of the Force", installer.FOLDER_NOT_WRITABLE)
+        with mock.patch.object(installer, "volume_filesystem", return_value="FAT32"):
+            with self.assertRaises(ValueError) as caught:
+                installer.check_setup_folder(self.root / "setup")
+        self.assertEqual(str(caught.exception), installer.FAT_DRIVE)
+        with mock.patch.object(installer, "volume_filesystem", return_value="exFAT"):
+            installer.check_setup_folder(self.root / "setup")
+
+    @unittest.skipUnless(os.name == "nt", "Windows volumes")
+    def test_the_system_drive_reports_its_file_system(self):
+        self.assertIn(installer.volume_filesystem(Path(os.environ.get("SystemDrive", "C:") + "\\")),
+                      ("NTFS", "ReFS", "exFAT", "FAT32"))
+
+    def test_the_setup_folder_follows_the_chosen_game_until_changed(self):
+        app = installer.Installer.__new__(installer.Installer)
+        app.automatic_home = str(installer.default_home(""))
+        app.home = mock.Mock(get=lambda: app.automatic_home)
+        with mock.patch.object(installer, "default_home", return_value=Path("D:/Bonds of the Force")):
+            app.game_chosen("D:/SteamLibrary/steamapps/common/swkotor")
+        app.home.set.assert_called_once_with(str(Path("D:/Bonds of the Force")))
+        app.home = mock.Mock(get=lambda: "E:/Mine")
+        app.game_chosen("D:/Games/swkotor")
+        app.home.set.assert_not_called()
+
+    def test_running_engines_from_this_setup(self):
+        home = self.root / "Bonds of the Force"
+        engine = str(home / "installed" / "runtime" / "engine" / "engine.exe")
+        programs = [engine.upper(), str(self.root / "other" / "engine.exe"), str(home / "notepad.exe")]
+        self.assertEqual(installer.running_engines(home, programs), [engine.upper()])
+
+    @unittest.skipUnless(os.name == "nt", "Windows processes")
+    def test_this_python_is_among_running_programs(self):
+        programs = installer.running_programs()
+        self.assertTrue(any(os.path.basename(path).lower().startswith("python") for path in programs))
+
+
+class StageGameTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.source = Path(temporary.name).resolve() / "swkotor"
+        write(self.source / "chitin.key", b"k" * 3000)
+        write(self.source / "data" / "a.bif", b"b" * 5000)
+        write(self.source / "saves" / "s.sav", b"s")
+        self.destination = Path(temporary.name).resolve() / "setup" / "game"
+        patcher = mock.patch.object(installer.replay, "validate_clean_game")
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_copy_reports_bytes_and_skips_saves(self):
+        messages = []
+        installer.stage_game(self.source, self.destination, progress=messages.append)
+        self.assertTrue((self.destination / "data" / "a.bif").is_file())
+        self.assertFalse((self.destination / "saves").exists())
+        self.assertTrue(all(message.startswith("Copying your game: ") for message in messages))
+        self.assertTrue(messages[-1].endswith("0.0 of 0.0 GB"))
+
+    def test_the_first_unreadable_file_stops_the_copy_and_is_named(self):
+        real_open = open
+        def locked(path, mode="r", *args, **kwargs):
+            if Path(path).name == "a.bif" and "r" in mode:
+                raise PermissionError(13, "The process cannot access the file")
+            return real_open(path, mode, *args, **kwargs)
+        with mock.patch("builtins.open", side_effect=locked):
+            with self.assertRaises(installer.GameCopyError) as caught:
+                installer.stage_game(self.source, self.destination)
+        self.assertTrue(str(caught.exception).startswith(installer.GAME_IN_USE))
+        self.assertIn("a.bif", str(caught.exception))
+
+
+class ProgressViewTests(unittest.TestCase):
+    catalog = [{"filename": "a.7z", "steps": ["Mod A"]}, {"filename": "b.zip", "steps": ["Mod B"]}]
+
+    def test_verifying_an_existing_setup_finishes_and_shows_no_archives(self):
+        model = setup_progress.SetupProgress(self.catalog, [self.catalog[0]], verify_only=True, verify_total=1000)
+        self.assertEqual(model.rows, {})
+        model.update("Checking existing game resources against the recorded baseline")
+        model.update("Checked 500 files")
+        self.assertAlmostEqual(model.overall_fraction(), 0.5)
+        self.assertEqual(model.stage_text(), "Verifying the game: 500 of 1,000 files checked")
+        model.update("Existing setup passed verification. Co-op is ready to launch.")
+        self.assertTrue(model.finished)
+        self.assertEqual(model.overall_fraction(), 1.0)
+
+    def test_returning_for_downloads_is_a_wait_not_a_failure(self):
+        model = setup_progress.SetupProgress(self.catalog, [self.catalog[0]])
+        model.update("Downloading a.7z")
+        model.update("1 archives still need attention. Select an archive to see which file to download.")
+        self.assertEqual(model.stopped, "Waiting for downloads")
+        self.assertFalse(model.finished)
+
+    def test_unpacking_then_copying_only_rises(self):
+        model = setup_progress.SetupProgress(self.catalog)
+        seen = []
+        for message in ("Extracting [1/2] a.7z", "Extracting [2/2] b.zip",
+                        "Checking and copying your clean Steam install",
+                        "Copying your game: 13.2 of 26.4 GB", "Copying your game: 26.4 of 26.4 GB",
+                        "[1/2] Mod A", "Verifying the installed game against the recorded baseline"):
+            model.update(message)
+            seen.append(model.overall_fraction())
+            if message.startswith("Copying your game: 13"):
+                self.assertEqual(model.stage_text(), "Copying your game: 13.2 of 26.4 GB")
+        self.assertEqual(seen, sorted(seen))
+        self.assertEqual(model.rows["a.7z"].status, "Installed")
+        self.assertEqual(model.rows["b.zip"].status, "Unpacked")
+
+
+class ShortcutAndSupportTests(Fixture):
+    def test_shortcuts_point_at_the_runtime_launcher_and_never_fail_setup(self):
+        engine = self.make_setup()
+        result = subprocess.CompletedProcess([], 0)
+        with mock.patch.object(installer, "shortcuts_enabled", return_value=True), \
+                mock.patch.object(installer, "_run_hidden", return_value=result) as run:
+            self.assertIn(installer.SHORTCUT_NAME, installer.shortcut_note(engine))
+        environment = run.call_args.kwargs["env"]
+        self.assertEqual(environment["BOTF_TARGET"], str(engine / "Play KotOR Co-op.cmd"))
+        self.assertEqual(environment["BOTF_DIRECTORY"], str(engine))
+        self.assertEqual(environment["BOTF_ICON"], f"{engine / 'engine.exe'},0")
+        with mock.patch.object(installer, "shortcuts_enabled", return_value=True), \
+                mock.patch.object(installer, "_run_hidden", side_effect=subprocess.TimeoutExpired("ps", 60)):
+            self.assertEqual(installer.shortcut_note(engine), "")
+
+    def test_shortcuts_are_left_alone_when_run_from_source(self):
+        with mock.patch.dict(os.environ, {"BOTF_SHORTCUTS": ""}), \
+                mock.patch.object(installer, "_run_hidden") as run:
+            installer.create_shortcuts(self.make_setup())
+        run.assert_not_called()
+
+    def test_support_bundle_holds_logs_and_a_system_summary(self):
+        write(self.home / "install-work-abc.log", b"Install error: boom")
+        for index in range(5):
+            log = write(self.home / f"verify-{index}.log", b"checked")
+            os.utime(log, (time.time() + index, time.time() + index))
+        write(self.home / "download-errors.txt", b"a.zip: 404")
+        desktop = self.root / "Desktop"
+        path = installer.support_bundle(self.home, "D:/Games/swkotor", desktop)
+        self.assertTrue(path.name.startswith("BotF-support-"))
+        with zipfile.ZipFile(path) as archive:
+            names = set(archive.namelist())
+            summary = archive.read("system.txt").decode("utf-8")
+        self.assertIn("logs/install-work-abc.log", names)
+        self.assertIn("logs/download-errors.txt", names)
+        self.assertEqual(len([name for name in names if name.startswith("logs/verify-")]), 3)
+        self.assertIn("logs/verify-4.log", names)
+        for field in ("Installer version", "Windows", "Free space", "Game folder: D:/Games/swkotor",
+                      f"Setup folder: {self.home}"):
+            self.assertIn(field, summary)
+        self.assertNotEqual(installer.support_bundle(self.home, "", desktop), path)
+
+
+class ReadinessTests(Fixture):
+    def test_a_k2_hud_choice_keeps_the_setup_ready(self):
+        engine = self.make_setup()
+        config = engine / "reone.cfg"
+        self.assertIn("hud=k1", config.read_text(encoding="mbcs" if os.name == "nt" else "utf-8"))
+        config.write_text(f"game={self.installed / 'game'}\nk2merge=0\nhud=k2\n",
+                          encoding="mbcs" if os.name == "nt" else "utf-8")
+        self.assertEqual(installer.ready_engine(self.installed, self.installed / "game"), engine)
+
+
+if __name__ == "__main__":
+    unittest.main()

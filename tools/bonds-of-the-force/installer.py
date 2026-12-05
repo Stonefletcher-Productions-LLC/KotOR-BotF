@@ -3,7 +3,10 @@ from __future__ import annotations
 
 import argparse
 from contextlib import contextmanager
+from contextvars import ContextVar
+import ctypes
 import hashlib
+import json
 import os
 from pathlib import Path
 import queue
@@ -19,7 +22,7 @@ import time
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 import webbrowser
-from zipfile import ZipFile
+from zipfile import ZIP_DEFLATED, ZipFile
 
 import acquire
 import replay
@@ -49,6 +52,49 @@ def default_home(game=""):
 BACKUP_NAME = re.compile(r"backup-\.b-[a-z0-9_]{8}")
 RUNTIME_NAME = re.compile(r"runtime(?:-[a-z0-9_]{8})?")
 RUNTIME_MARKER = ".botf-runtime"
+# Working folders a setup makes in the setup folder: its stage, the stage's
+# extracted mods and the extraction scratch folder. A crash leaves them behind.
+STAGE_NAME = re.compile(r"\.b-[a-z0-9_]{8}")
+STALE_WORK = re.compile(r"\.b-[a-z0-9_]{8}(?:-mods)?|x[a-z0-9_]{8}")
+# A stage that passed verification but could not be moved into place.
+VERIFIED_STAGE_MARKER = "verified-stage.txt"
+SHORTCUT_NAME = "Bonds of the Force Co-op"
+
+KIT_MISSING = ("Part of the installer is missing. Extract the whole zip again; "
+               "if it keeps disappearing, your antivirus removed it.")
+GAME_NOT_FOUND = "Steam KotOR 1 (English) wasn't found. Choose your KotOR 1 folder."
+FOLDER_NOT_WRITABLE = "Choose a folder you can write to, e.g. D:\\Bonds of the Force."
+FAT_DRIVE = "Choose an NTFS or exFAT drive (FAT32 can't hold the 15 GB archive)."
+STEAM_UPDATING = "Steam is updating KotOR. Wait for it to finish."
+GAME_IN_USE = "A game file is in use: close KotOR and Steam, then try again."
+SETUP_LOCKED = "Another Bonds of the Force installer window is working on this setup; close it."
+REPAIR_HINT = "Select Repair and launch to rebuild from your clean Steam game; your saves are kept."
+ENGINE_RUNNING = "Bonds of the Force is running from this setup. Close the game, then select Retry."
+
+
+class VerificationFailed(RuntimeError):
+    """The verifier ran and the existing setup did not match the recorded mod stack."""
+
+
+class WorkerFailed(RuntimeError):
+    """The worker process stopped with an error; the message is its reason."""
+
+    def __init__(self, reason, *, code=1, log=None):
+        super().__init__(reason)
+        self.code = code
+        self.log = log
+
+
+class SetupLocked(RuntimeError):
+    """Another installer holds this setup folder."""
+
+
+class PublishPending(RuntimeError):
+    """Setup passed verification but could not be moved into place; the stage is kept."""
+
+
+class GameCopyError(RuntimeError):
+    """Copying the game stopped at a file. Not an OSError, so copytree stops at once."""
 
 
 def read_steam_text(path):
@@ -100,10 +146,55 @@ def steam_game():
     return find_game(steam_libraries(steam))
 
 
-def stage_game(source, destination):
+def steam_update_in_progress(game):
+    """Whether Steam's manifest for KotOR says the game is not fully installed:
+    StateFlags 4 means up to date; anything else is an update or download."""
+    game = Path(game)
+    if game.parent.name.casefold() != "common":
+        return False
+    manifest = game.parent.parent / "appmanifest_32370.acf"
+    try:
+        text = read_steam_text(manifest) if manifest.is_file() else ""
+    except (OSError, ValueError):
+        return False
+    match = re.search(r'"StateFlags"\s+"(\d+)"', text)
+    return bool(match) and match[1] != "4"
+
+
+def _tree_size(path, *, skip_top=()):
+    total = 0
+    for root, children, files in os.walk(path):
+        if Path(root) == Path(path):
+            children[:] = [name for name in children if name not in skip_top]
+        for name in files:
+            try:
+                total += os.lstat(os.path.join(root, name)).st_size
+            except OSError:
+                pass
+    return total
+
+
+GAME_SKIPPED = {"saves", "logs"}
+# The running setup task's progress callback, for steps deep in the work.
+progress_reporter = ContextVar("progress_reporter", default=None)
+
+
+def stage_game(source, destination, progress=None):
+    """Copy the clean game, reporting bytes copied. Stops at the first file that
+    cannot be copied and names it."""
+    progress = progress or progress_reporter.get()
     replay.validate_clean_game(source)
     if destination.is_relative_to(source) or source.is_relative_to(destination):
         raise ValueError("Choose a setup folder separate from the original game.")
+    total = _tree_size(source, skip_top=GAME_SKIPPED) if progress else 0
+    copied = 0
+    reported = 0.0
+    def report(force=False):
+        nonlocal reported
+        now = time.monotonic()
+        if progress and (force or now - reported >= 0.5):
+            reported = now
+            progress(f"Copying your game: {copied / 1e9:.1f} of {max(total, copied) / 1e9:.1f} GB")
     # Refuse junctions and symlinks before copying files into the writable staging tree.
     def validate(current, names):
         for name in names:
@@ -111,12 +202,40 @@ def stage_game(source, destination):
             info = path.lstat()
             if stat.S_ISLNK(info.st_mode) or getattr(info, "st_file_attributes", 0) & 0x400:
                 raise ValueError(f"Game folder contains a linked item: {path}")
-        return {"saves", "logs"}.intersection(names) if Path(current) == source else set()
+        return GAME_SKIPPED.intersection(names) if Path(current) == source else set()
     def copy_file(src, dest):
-        with open(src, "rb") as input_file, open(dest, "wb") as output_file:
-            acquire.copy_stream(input_file, output_file)
-        shutil.copystat(src, dest)
+        nonlocal copied
+        try:
+            input_file = open(src, "rb")
+        except OSError as error:
+            raise GameCopyError(f"{GAME_IN_USE}\n{src}: {error.strerror or error}") from error
+        with input_file:
+            try:
+                output_file = open(dest, "wb")
+            except OSError as error:
+                raise GameCopyError(f"Could not write {dest}: {error.strerror or error}") from error
+            with output_file:
+                while True:
+                    acquire.check_cancelled()
+                    try:
+                        block = input_file.read(1024 * 1024)
+                    except OSError as error:
+                        raise GameCopyError(f"{GAME_IN_USE}\n{src}: {error.strerror or error}") from error
+                    if not block:
+                        break
+                    try:
+                        output_file.write(block)
+                    except OSError as error:
+                        raise GameCopyError(f"Could not write {dest}: {error.strerror or error}") from error
+                    copied += len(block)
+                    report()
+        try:
+            shutil.copystat(src, dest)
+        except OSError as error:
+            raise GameCopyError(f"{GAME_IN_USE}\n{src}: {error.strerror or error}") from error
+    report(force=True)
     shutil.copytree(source, destination, ignore=validate, copy_function=copy_file)
+    report(force=True)
 
 
 def extract_engine(destination, staged_game):
@@ -170,7 +289,8 @@ def ready_engine(installed, game):
         return None
     settings = (engine / "reone.cfg").read_text(encoding="mbcs" if os.name == "nt" else "utf-8")
     entries = dict(re.findall(r"(?m)^([\w]+)[ \t]*=[ \t]*(.*?)[ \t]*$", settings))
-    if Path(entries.get("game", "")) != game or entries.get("k2merge") != "0" or entries.get("hud") != "k1":
+    # hud is the player's choice (the launcher offers K2 owners the k2 HUD); setup writes k1 as the default.
+    if Path(entries.get("game", "")) != game or entries.get("k2merge") != "0":
         return None
     return engine
 
@@ -203,15 +323,36 @@ def runtime_matches(engine):
     return True
 
 
+# Waits between rename attempts: about 30 seconds in all for an antivirus scan,
+# the search indexer or an Explorer window to let go of the folder.
+RENAME_DELAYS = (1, 2, 4, 8, 15)
+_sleep = time.sleep
+
+
+def _transient_lock(error):
+    return isinstance(error, PermissionError) or getattr(error, "winerror", None) in (5, 32)
+
+
+def rename_with_retry(source, target):
+    for delay in (*RENAME_DELAYS, None):
+        try:
+            return source.rename(target)
+        except OSError as error:
+            if delay is None or not _transient_lock(error):
+                raise
+            acquire.check_cancelled()
+            _sleep(delay)
+
+
 def replace_setup(source, target, backup=None):
     replacing = backup is not None and target.exists()
     if replacing:
-        target.rename(backup)
+        rename_with_retry(target, backup)
     try:
-        source.rename(target)
+        rename_with_retry(source, target)
     except OSError:
         if replacing:
-            backup.rename(target)
+            rename_with_retry(backup, target)
         raise
     return backup if replacing else None
 
@@ -219,13 +360,48 @@ def replace_setup(source, target, backup=None):
 @contextmanager
 def setup_lock(home):
     import msvcrt
-    home.mkdir(parents=True, exist_ok=True)
-    with (home / ".setup.lock").open("a+b") as handle:
+    try:
+        home.mkdir(parents=True, exist_ok=True)
+        handle = (home / ".setup.lock").open("a+b")
+    except PermissionError as error:
+        raise ValueError(f"{FOLDER_NOT_WRITABLE}\n{home}: {error.strerror or error}") from error
+    with handle:
         try:
             msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
         except OSError as error:
-            raise RuntimeError("Another installer is working in this setup folder.") from error
+            raise SetupLocked(SETUP_LOCKED) from error
         yield
+
+
+def volume_filesystem(path):
+    """The file system name of the drive holding path, such as NTFS or FAT32; "" if unknown."""
+    if os.name != "nt":
+        return ""
+    root = Path(path).anchor
+    if not root:
+        return ""
+    if not root.endswith("\\"):
+        root += "\\"
+    name = ctypes.create_unicode_buffer(64)
+    try:
+        ok = ctypes.windll.kernel32.GetVolumeInformationW(
+            ctypes.c_wchar_p(root), None, 0, None, None, None, name, len(name))
+    except (AttributeError, OSError):
+        return ""
+    return name.value if ok else ""
+
+
+def check_setup_folder(home):
+    """A setup folder setup can write to, on a drive that can hold the archives."""
+    try:
+        home.mkdir(parents=True, exist_ok=True)
+        probe = home / f".write-test-{os.getpid()}"
+        probe.write_bytes(b"")
+        probe.unlink()
+    except PermissionError as error:
+        raise ValueError(f"{FOLDER_NOT_WRITABLE}\n{home}: {error.strerror or error}") from error
+    if volume_filesystem(home).upper() in ("FAT", "FAT32"):
+        raise ValueError(FAT_DRIVE)
 
 
 def preserve_runtime_data(old, engine):
@@ -440,6 +616,393 @@ def update_runtime(installed, game):
     return engine
 
 
+def stack_digest():
+    """Identifies the mod stack this kit builds: a verified stage from another
+    stack is never published."""
+    digest = hashlib.sha256()
+    for path in (HERE / "mod-stack-manifest.json", replay.HERE / "replay-recipe.json"):
+        try:
+            digest.update(path.read_bytes())
+        except OSError:
+            digest.update(b"missing")
+    return digest.hexdigest()
+
+
+def mark_verified_stage(stage, mode):
+    """mode is "full" (the stage is a whole setup) or "game" (only stage/game replaces installed/game)."""
+    (stage / VERIFIED_STAGE_MARKER).write_text(f"{mode}\n{stack_digest()}\n", encoding="utf-8")
+
+
+def verified_stage(home):
+    """A stage from an earlier run that passed verification and can still be
+    published, as (path, mode); None when there is none."""
+    try:
+        entries = sorted(home.iterdir())
+    except OSError:
+        return None
+    installed = home / "installed"
+    for path in entries:
+        if not STAGE_NAME.fullmatch(path.name) or not _plain_directory(path):
+            continue
+        try:
+            mode, digest = (path / VERIFIED_STAGE_MARKER).read_text(encoding="utf-8").split()[:2]
+        except (OSError, ValueError):
+            continue
+        if digest != stack_digest() or not (path / "game" / "chitin.key").is_file():
+            continue
+        if mode == "full" and runtime_from_marker(path) is not None:
+            return path, mode
+        if (mode == "game" and not (installed / "external-game.txt").exists()
+                and runtime_from_marker(installed) is not None):
+            return path, mode
+    return None
+
+
+def stale_work(home):
+    """Working folders an interrupted setup left in the setup folder. Never
+    backups, the installed setup or a verified stage waiting to be published."""
+    try:
+        entries = sorted(home.iterdir())
+    except OSError:
+        return []
+    keep = verified_stage(home)
+    found = []
+    for path in entries:
+        if not STALE_WORK.fullmatch(path.name) or not _plain_directory(path):
+            continue
+        if keep is not None and path == keep[0]:
+            continue
+        if path.name.startswith("x"):
+            # The extraction scratch folder holds only its "mods" folder.
+            try:
+                if any(child.name != "mods" for child in path.iterdir()):
+                    continue
+            except OSError:
+                continue
+        found.append(path)
+    return found
+
+
+def clean_stale_work(home):
+    """Remove an interrupted setup's working folders. Call while holding setup_lock.
+    Returns the bytes reclaimed."""
+    reclaimed = 0
+    for path in stale_work(home):
+        size = _tree_size(path)
+        try:
+            _remove_tree(path)
+        except OSError:
+            continue
+        reclaimed += size
+    return reclaimed
+
+
+def reclaimed_message(reclaimed):
+    if not reclaimed:
+        return ""
+    return f"Removed working files left by an interrupted setup ({reclaimed / 1024**3:.1f} GiB reclaimed)."
+
+
+def cleared_archives(catalog):
+    """The archives the kit bundles: those permissions.json clears, as build.ps1 selects them."""
+    permissions = json.loads((HERE / "permissions.json").read_text(encoding="utf-8"))
+    inputs = {entry["filename"] for entry in catalog}
+    return sorted(entry["filename"] for entry in permissions.get("archives", [])
+                  if entry.get("status") == "cleared" and entry.get("filename") in inputs)
+
+
+def kit_problems(catalog):
+    """Kit files that are missing or damaged; an empty list when the kit is whole."""
+    problems = []
+    try:
+        with (HERE / "engine.zip").open("rb") as stream:
+            if hashlib.file_digest(stream, "sha256").hexdigest() != engine_package_digest():
+                problems.append("engine.zip (does not match ENGINE-SHA256.txt)")
+    except (OSError, IndexError):
+        problems.append("engine.zip or ENGINE-SHA256.txt")
+    for name in ("verify-mod-stack.py", "mod-stack-manifest.json"):
+        if not (HERE / name).is_file():
+            problems.append(name)
+    try:
+        bundled = HERE / "bundled-archives"
+        for name in cleared_archives(catalog):
+            path = bundled / name
+            if not path.is_file() or not path.stat().st_size:
+                problems.append(f"bundled-archives/{name}")
+    except (OSError, ValueError, KeyError, AttributeError):
+        problems.append("permissions.json")
+    return problems
+
+
+def checked_kit_problems(catalog):
+    """kit_problems for the packaged installer. A run from source has no kit
+    (no engine.zip or bundled archives) to check; BOTF_CHECK_KIT=1 checks anyway."""
+    if not (getattr(sys, "frozen", False) or os.environ.get("BOTF_CHECK_KIT") == "1"):
+        return []
+    return kit_problems(catalog)
+
+
+def kit_message(problems):
+    shown = "\n".join(problems[:5]) + (f"\n...and {len(problems) - 5} more" if len(problems) > 5 else "")
+    return f"{KIT_MISSING}\n\nMissing or damaged:\n{shown}"
+
+
+def expected_verify_files():
+    try:
+        manifest = json.loads((HERE / "mod-stack-manifest.json").read_text(encoding="utf-8"))
+        return int(next(receipt for receipt in manifest["receipts"] if receipt["role"] == "source")["files"])
+    except (OSError, ValueError, KeyError, StopIteration, TypeError):
+        return 0
+
+
+# Windows job objects: a worker in a kill-on-close job dies with the installer.
+JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x2000
+JOB_OBJECT_EXTENDED_LIMIT_INFORMATION = 9
+
+
+def create_kill_on_close_job():
+    """A new job whose processes are killed when its last handle closes; None if unavailable."""
+    if os.name != "nt":
+        return None
+    from ctypes import wintypes
+
+    class IoCounters(ctypes.Structure):
+        _fields_ = [(name, ctypes.c_ulonglong) for name in (
+            "ReadOperationCount", "WriteOperationCount", "OtherOperationCount",
+            "ReadTransferCount", "WriteTransferCount", "OtherTransferCount")]
+
+    class BasicLimits(ctypes.Structure):
+        _fields_ = [("PerProcessUserTimeLimit", ctypes.c_int64), ("PerJobUserTimeLimit", ctypes.c_int64),
+                    ("LimitFlags", wintypes.DWORD), ("MinimumWorkingSetSize", ctypes.c_size_t),
+                    ("MaximumWorkingSetSize", ctypes.c_size_t), ("ActiveProcessLimit", wintypes.DWORD),
+                    ("Affinity", ctypes.c_size_t), ("PriorityClass", wintypes.DWORD),
+                    ("SchedulingClass", wintypes.DWORD)]
+
+    class ExtendedLimits(ctypes.Structure):
+        _fields_ = [("BasicLimitInformation", BasicLimits), ("IoInfo", IoCounters),
+                    ("ProcessMemoryLimit", ctypes.c_size_t), ("JobMemoryLimit", ctypes.c_size_t),
+                    ("PeakProcessMemoryUsed", ctypes.c_size_t), ("PeakJobMemoryUsed", ctypes.c_size_t)]
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CreateJobObjectW.restype = wintypes.HANDLE
+    kernel32.CreateJobObjectW.argtypes = (ctypes.c_void_p, wintypes.LPCWSTR)
+    kernel32.SetInformationJobObject.argtypes = (wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD)
+    kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
+    job = kernel32.CreateJobObjectW(None, None)
+    if not job:
+        return None
+    limits = ExtendedLimits()
+    limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+    if not kernel32.SetInformationJobObject(job, JOB_OBJECT_EXTENDED_LIMIT_INFORMATION,
+                                            ctypes.byref(limits), ctypes.sizeof(limits)):
+        kernel32.CloseHandle(job)
+        return None
+    return job
+
+
+def assign_to_job(job, process):
+    """Put a started process in job; False if Windows refused."""
+    if not job or os.name != "nt":
+        return False
+    from ctypes import wintypes
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.AssignProcessToJobObject.argtypes = (wintypes.HANDLE, wintypes.HANDLE)
+    return bool(kernel32.AssignProcessToJobObject(job, int(process._handle)))
+
+
+def close_job(job):
+    if job and os.name == "nt":
+        from ctypes import wintypes
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
+        kernel32.CloseHandle(job)
+
+
+# One job for the installer's lifetime: its handle closes, killing the
+# workers, when the installer exits for any reason.
+_worker_job = None
+
+
+def contain_worker(process):
+    global _worker_job
+    try:
+        if _worker_job is None:
+            _worker_job = create_kill_on_close_job()
+        return assign_to_job(_worker_job, process)
+    except (OSError, AttributeError, ValueError):
+        return False
+
+
+def running_programs():
+    """Full paths of the programs running now that this user can query."""
+    if os.name != "nt":
+        return []
+    from ctypes import wintypes
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.OpenProcess.restype = wintypes.HANDLE
+    kernel32.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+    kernel32.QueryFullProcessImageNameW.argtypes = (wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR,
+                                                    ctypes.POINTER(wintypes.DWORD))
+    kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
+    count = 4096
+    while True:
+        pids = (wintypes.DWORD * count)()
+        used = wintypes.DWORD()
+        if not kernel32.K32EnumProcesses(pids, ctypes.sizeof(pids), ctypes.byref(used)):
+            return []
+        if used.value < ctypes.sizeof(pids):
+            break
+        count *= 2
+    programs = []
+    for pid in pids[:used.value // ctypes.sizeof(wintypes.DWORD)]:
+        handle = kernel32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+        if not handle:
+            continue
+        try:
+            buffer = ctypes.create_unicode_buffer(32768)
+            size = wintypes.DWORD(len(buffer))
+            if kernel32.QueryFullProcessImageNameW(handle, 0, buffer, ctypes.byref(size)):
+                programs.append(buffer.value)
+        finally:
+            kernel32.CloseHandle(handle)
+    return programs
+
+
+def running_engines(home, programs=None):
+    """engine.exe processes running from this setup folder."""
+    root = os.path.normcase(os.path.abspath(home)).rstrip("\\/") + os.sep
+    try:
+        programs = running_programs() if programs is None else programs
+    except (OSError, AttributeError):
+        return []
+    return [path for path in programs
+            if os.path.basename(path).lower() == "engine.exe"
+            and os.path.normcase(os.path.abspath(path)).startswith(root)]
+
+
+def _run_hidden(command, **options):
+    return subprocess.run(command, capture_output=True, timeout=60,
+                          creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), **options)
+
+
+SHORTCUT_SCRIPT = r"""
+$ErrorActionPreference = 'Stop'
+$shell = New-Object -ComObject WScript.Shell
+foreach ($folder in [Environment]::GetFolderPath('Desktop'), [Environment]::GetFolderPath('Programs')) {
+    if (-not $folder) { continue }
+    $link = $shell.CreateShortcut((Join-Path $folder ($env:BOTF_NAME + '.lnk')))
+    $link.TargetPath = $env:BOTF_TARGET
+    $link.WorkingDirectory = $env:BOTF_DIRECTORY
+    if ($env:BOTF_ICON) { $link.IconLocation = $env:BOTF_ICON }
+    $link.Description = 'Play KotOR co-op with Bonds of the Force'
+    $link.Save()
+}
+"""
+
+
+def shortcuts_enabled():
+    """The packaged installer makes shortcuts; a run from source only with BOTF_SHORTCUTS=1."""
+    return os.name == "nt" and (getattr(sys, "frozen", False) or os.environ.get("BOTF_SHORTCUTS") == "1")
+
+
+def create_shortcuts(engine):
+    """Create or refresh the Desktop and Start Menu shortcuts to engine's launcher.
+    Returns True when Windows made them. Never raises."""
+    try:
+        if engine is None or not shortcuts_enabled():
+            return False
+        target = engine / "Play KotOR Co-op.cmd"
+        if not target.is_file():
+            return False
+        icon = engine / "engine.exe"
+        environment = dict(os.environ, BOTF_NAME=SHORTCUT_NAME, BOTF_TARGET=str(target),
+                           BOTF_DIRECTORY=str(engine), BOTF_ICON=f"{icon},0" if icon.is_file() else "")
+        powershell = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "WindowsPowerShell" / "v1.0" / "powershell.exe"
+        result = _run_hidden([str(powershell), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+                              "-Command", SHORTCUT_SCRIPT], env=environment)
+        return result.returncode == 0
+    except Exception:
+        return False
+
+
+def shortcut_note(engine):
+    if create_shortcuts(engine):
+        return f'\nA "{SHORTCUT_NAME}" shortcut is on your Desktop and in the Start menu.'
+    return ""
+
+
+def installer_version():
+    if not getattr(sys, "frozen", False):
+        return "source"
+    try:
+        from ctypes import wintypes
+        version = ctypes.WinDLL("version")
+        size = version.GetFileVersionInfoSizeW(sys.executable, None)
+        data = ctypes.create_string_buffer(size)
+        if not size or not version.GetFileVersionInfoW(sys.executable, 0, size, data):
+            return "unknown"
+        pointer, length = ctypes.c_void_p(), wintypes.UINT()
+        if not version.VerQueryValueW(data, "\\", ctypes.byref(pointer), ctypes.byref(length)):
+            return "unknown"
+        info = ctypes.cast(pointer, ctypes.POINTER(ctypes.c_uint32 * 13)).contents
+        high, low = info[2], info[3]
+        return f"{high >> 16}.{high & 0xFFFF}.{low >> 16}.{low & 0xFFFF}"
+    except (OSError, AttributeError, ValueError):
+        return "unknown"
+
+
+def desktop_folder():
+    if os.name == "nt":
+        try:
+            buffer = ctypes.create_unicode_buffer(260)
+            if ctypes.windll.shell32.SHGetFolderPathW(None, 0x10, None, 0, buffer) == 0 and buffer.value:
+                return Path(buffer.value)
+        except (OSError, AttributeError):
+            pass
+    return Path.home() / "Desktop"
+
+
+def support_bundle(home, game, destination):
+    """Zip the setup's logs and a short system summary for a bug report. Returns the zip's path."""
+    import platform
+    def newest(pattern, count):
+        try:
+            found = [path for path in home.glob(pattern) if path.is_file()]
+        except OSError:
+            return []
+        return sorted(found, key=lambda path: path.stat().st_mtime, reverse=True)[:count]
+    files = [*newest("install-work-*.log", 10), *newest("verify-*.log", 3), *newest("download-errors.txt", 1)]
+    try:
+        free = f"{shutil.disk_usage(home if home.exists() else home.anchor).free / 1024**3:.1f} GiB"
+    except (OSError, ValueError):
+        free = "unknown"
+    summary = "\n".join((
+        f"Installer version: {installer_version()}",
+        f"Windows: {platform.platform()} ({platform.version()})",
+        f"Free space on the setup drive: {free}",
+        f"Game folder: {game}",
+        f"Setup folder: {home}",
+        f"Setup folder file system: {volume_filesystem(home) or 'unknown'}",
+        f"Created: {time.strftime('%Y-%m-%d %H:%M:%S')}",
+        "Logs: " + (", ".join(path.name for path in files) or "none"),
+    )) + "\n"
+    destination.mkdir(parents=True, exist_ok=True)
+    stem = f"BotF-support-{time.strftime('%Y-%m-%d')}"
+    path = destination / f"{stem}.zip"
+    number = 2
+    while path.exists():
+        path = destination / f"{stem}-{number}.zip"
+        number += 1
+    with ZipFile(path, "w", ZIP_DEFLATED) as archive:
+        archive.writestr("system.txt", summary)
+        for file in files:
+            try:
+                archive.write(file, f"logs/{file.name}")
+            except OSError:
+                pass
+    return path
+
+
 def worker_verify(game):
     verifier = HERE / "verify-mod-stack.py"
     old = sys.argv
@@ -454,18 +1017,35 @@ def worker_verify(game):
     return 0
 
 
+VERIFY_MISMATCH = "The game files do not match the recorded Bonds of the Force mod stack."
+ERROR_PREFIX = "Install error: "
+
+
 def worker(argv):
+    """Run one setup step in this process, writing to the log. A failure writes
+    an "Install error: <reason>" line that run_worker shows the player (the
+    first such line; replay.main writes a specific one before the generic one here)."""
     log = Path(argv[0])
     with log.open("a", encoding="utf-8", buffering=1) as stream:
         sys.stdout = sys.stderr = stream
         try:
             if argv[1] == "verify":
-                return worker_verify(Path(argv[2]))
+                code = worker_verify(Path(argv[2]))
+                if code == 1:
+                    print(f"{ERROR_PREFIX}{VERIFY_MISMATCH}", flush=True)
+                elif code:
+                    print(f"{ERROR_PREFIX}The game files could not be checked; see the lines above.", flush=True)
+                return code
             sys.argv = ["replay.py", *argv[2:]]
-            return replay.main() or 0
-        except Exception as error:
+            # replay.main writes its own "Install error:" line when it fails.
+            code = replay.main() or 0
+            if code:
+                print(f"{ERROR_PREFIX}Applying the recorded mods stopped (exit code {code}).", flush=True)
+            return code
+        except BaseException as error:
             import traceback
             traceback.print_exc()
+            print(f"{ERROR_PREFIX}{type(error).__name__}: {error}", flush=True)
             return 1
 
 
@@ -476,10 +1056,13 @@ def run_worker(log, *arguments, progress=None):
         command.append(__file__)
     command.extend(("--worker", str(log), *map(str, arguments)))
     log.touch(exist_ok=True)
+    reason = last_line = ""
     with log.open(encoding="utf-8", errors="replace") as updates:
         updates.seek(0, 2)
         step = ""
         with subprocess.Popen(command, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)) as process:
+            # The worker dies with the installer, even when the installer is killed.
+            contain_worker(process)
             while True:
                 try:
                     code = process.wait(timeout=1)
@@ -494,19 +1077,27 @@ def run_worker(log, *arguments, progress=None):
                     if process.poll() is None:
                         process.kill()
                     raise acquire.SetupCancelled()
-                if progress:
-                    for line in updates:
-                        if line.startswith("["):
-                            step = line.strip()
-                            progress(step)
-                        elif line.startswith("HoloPatcher: "):
-                            progress(f"{step}\n{line.strip()}")
-                        elif line.startswith("Checked "):
-                            progress(line.strip())
+                for line in updates:
+                    text = line.strip()
+                    if text.startswith(ERROR_PREFIX):
+                        # The first reason is the specific one; a later line only restates it.
+                        reason = reason or text[len(ERROR_PREFIX):]
+                    elif text and not text.startswith("Traceback"):
+                        last_line = text
+                    if not progress:
+                        continue
+                    if line.startswith("["):
+                        step = text
+                        progress(step)
+                    elif line.startswith("HoloPatcher: "):
+                        progress(f"{step}\n{text}")
+                    elif line.startswith("Checked "):
+                        progress(text)
                 if code is not None:
                     break
     if code:
-        raise subprocess.CalledProcessError(code, command)
+        raise WorkerFailed(reason or last_line or f"The setup step stopped with exit code {code}.",
+                           code=code, log=log)
     acquire.check_cancelled()
 
 
@@ -535,6 +1126,53 @@ def check_setup_space(home, folder, catalog, missing, game=None):
     return f"Setup drive has {free / 1024**3:.1f} GiB free. Estimated use: {locations}."
 
 
+def publish_stage(home, stage, mode, progress, *, resumed=False):
+    """Move a stage that passed verification into place and return the completion message.
+
+    mode "full": the stage becomes the setup (the current one, if any, is
+    kept as a backup). mode "game": only the stage's game replaces the
+    setup's game. If Windows will not let go of the folders, the stage is
+    kept with a marker, so the next run publishes it without redoing the work."""
+    installed = home / "installed"
+    extracted = stage.with_name(f"{stage.name}-mods")
+    backup_path = home / f"backup-{stage.name}"
+    acquire.check_cancelled()
+    if resumed and mode == "full":
+        # Saves made since this stage was built go with it.
+        previous, engine = runtime_from_marker(installed), runtime_from_marker(stage)
+        if previous is not None and engine is not None and (previous / "saves").is_dir():
+            shutil.copytree(previous / "saves", engine / "saves", dirs_exist_ok=True)
+    try:
+        if mode == "game":
+            backup = replace_setup(stage / "game", installed / "game", backup_path)
+        else:
+            backup = replace_setup(stage, installed, backup_path if installed.exists() else None)
+    except OSError as error:
+        try:
+            mark_verified_stage(stage, mode)
+        except OSError:
+            pass
+        remove_work_files(extracted)
+        raise PublishPending(
+            f"Setup passed verification, but Windows would not let it replace the files in {home} "
+            f"({error.strerror or error}). Close the game and any Explorer windows showing that folder, "
+            "then run setup again: the verified build is kept and will be used without redoing the work."
+        ) from error
+    (installed / VERIFIED_STAGE_MARKER).unlink(missing_ok=True)
+    (installed / "verification-failed.txt").unlink(missing_ok=True)
+    note = shortcut_note(runtime_from_marker(installed))
+    if mode == "game":
+        leftover = remove_work_files(stage) + remove_work_files(extracted)
+        message = f"Repair passed verification. Previous game files saved in {backup}.{leftover}"
+    else:
+        leftover = remove_work_files(extracted)
+        if not backup:
+            return f"Installation passed verification. Co-op is ready to launch.{leftover}{note}"
+        message = f"Repair passed verification. Previous setup saved in {backup}.{leftover}"
+    progress("Removing older setup backups")
+    return finish_repair(home, backup, message + note)
+
+
 class Installer:
     def __init__(self, root):
         self.root = root
@@ -543,32 +1181,70 @@ class Installer:
         acquire.REFERENCE_DIRS = [HERE / "bundled-archives"]
         game = steam_game()
         self.home = tk.StringVar(value=str(default_home(game)))
+        # The setup folder follows the chosen game until the player picks one.
+        self.automatic_home = self.home.get()
         self.game = tk.StringVar(value=game)
         self.status = tk.StringVar()
         self.show_all = tk.BooleanVar()
         self.events = queue.Queue()
         self.busy = False
+        self.closing = False
         self.cancel_event = threading.Event()
         self.ready_engine = None
         self.advanced_open = False
         self.failed_verification = None
+        self.verification_failed = False
         self.current = None
         self.buttons = []
+        try:
+            self.kit_problems = checked_kit_problems(self.catalog)
+        except Exception as error:
+            self.kit_problems = [str(error)]
+        # Tk's scaling is in pixels per point: 96 DPI is 4/3. Sizes below are at 96 DPI.
+        try:
+            self.scale = max(1.0, float(root.tk.call("tk", "scaling")) * 72 / 96)
+        except (tk.TclError, ValueError):
+            self.scale = 1.0
 
         root.title(TITLE)
-        root.geometry("920x460")
-        root.minsize(870, 420)
+        root.minsize(*self.clamp_size(640, 360))
         root.configure(bg="#111b26")
         root.protocol("WM_DELETE_WINDOW", self.close)
         # The windowed build has no console, so report callback failures to the user.
         root.report_callback_exception = lambda kind, error, trace: messagebox.showerror(TITLE, str(error))
         self.create_layout()
+        self.fit_window()
         self.refresh()
         root.after(120, self.poll)
+        if not self.kit_problems:
+            root.after(300, self.clean_on_start)
+
+    def px(self, value):
+        return round(value * self.scale)
+
+    def clamp_size(self, width, height):
+        """A size in 96-DPI pixels, scaled, that fits on the screen."""
+        screen_width, screen_height = self.root.winfo_screenwidth(), self.root.winfo_screenheight()
+        return (min(self.px(width), max(320, screen_width - 40)),
+                min(self.px(height), max(240, screen_height - 80)))
 
     def create_layout(self):
-        shell = tk.Frame(self.root, bg="#111b26", padx=20, pady=20)
-        shell.pack(expand=True, fill="both")
+        # Everything sits in a scrolling canvas, so every button stays reachable
+        # on a small screen or at 125-150% display scaling.
+        outer = tk.Frame(self.root, bg="#111b26")
+        outer.pack(expand=True, fill="both")
+        outer.rowconfigure(0, weight=1)
+        outer.columnconfigure(0, weight=1)
+        self.canvas = canvas = tk.Canvas(outer, bg="#111b26", highlightthickness=0, borderwidth=0)
+        canvas.grid(row=0, column=0, sticky="nsew")
+        self.yscroll = ttk.Scrollbar(outer, orient="vertical", command=canvas.yview)
+        self.xscroll = ttk.Scrollbar(outer, orient="horizontal", command=canvas.xview)
+        canvas.configure(yscrollcommand=self.yscroll.set, xscrollcommand=self.xscroll.set)
+        shell = tk.Frame(canvas, bg="#111b26", padx=20, pady=20)
+        self.shell = shell
+        self.shell_window = canvas.create_window(0, 0, window=shell, anchor="nw")
+        canvas.bind("<Configure>", lambda _: self.fit_canvas())
+        self.root.bind_all("<MouseWheel>", self.scroll_wheel, add="+")
         sidebar = tk.Frame(shell, bg="#111b26")
         sidebar.pack(side="left", fill="y", padx=(0, 20))
         image = HERE / "installer-art.png"
@@ -590,7 +1266,8 @@ class Installer:
         self.advanced_button = ttk.Button(welcome, text="Advanced", command=self.toggle_advanced)
         self.advanced_button.pack(side="left", padx=5)
         self.cancel_button = ttk.Button(welcome, text="Cancel setup", command=self.cancel_setup)
-        ttk.Label(panel, textvariable=self.status, wraplength=620, justify="left").grid(row=3, sticky="w", pady=(12, 10))
+        ttk.Label(panel, textvariable=self.status, wraplength=self.px(620), justify="left").grid(
+            row=3, sticky="w", pady=(12, 10))
         self.create_progress_view(panel)
 
         self.advanced = ttk.Frame(panel)
@@ -617,7 +1294,7 @@ class Installer:
         self.files.configure(yscrollcommand=scrollbar.set)
         self.files.bind("<<ListboxSelect>>", self.select)
         self.detail = ttk.Label(self.advanced, text="Select an archive to see the exact download and the options BoTF applies.",
-                                wraplength=620, justify="left")
+                                wraplength=self.px(620), justify="left")
         self.detail.grid(sticky="w", pady=6)
         actions = ttk.Frame(self.advanced)
         actions.grid(sticky="ew")
@@ -625,6 +1302,7 @@ class Installer:
         self.button(actions, "Import selected file", self.import_one)
         self.button(actions, "Download guide", self.open_download_guide)
         self.button(actions, "Open log", self.open_log)
+        self.button(actions, "Save support bundle", self.save_support_bundle)
         setup = ttk.Frame(self.advanced)
         setup.grid(sticky="ew", pady=(6, 0))
         self.install_button = self.button(setup, "Install and verify", self.install)
@@ -645,13 +1323,14 @@ class Installer:
         self.stage_text = tk.StringVar()
         self.summary_text = tk.StringVar()
         ttk.Label(frame, textvariable=self.overall_text, font=("Segoe UI", 10, "bold"),
-                  wraplength=680, justify="left").grid(sticky="w")
+                  wraplength=self.px(680), justify="left").grid(sticky="w")
+        ttk.Style(self.root).configure("Treeview", rowheight=self.px(20))
         self.overall_bar = ttk.Progressbar(frame, mode="determinate", maximum=1000)
         self.overall_bar.grid(sticky="ew", pady=(2, 6))
         ttk.Label(frame, textvariable=self.stage_text).grid(sticky="w")
         self.stage_bar = ttk.Progressbar(frame, mode="determinate", maximum=1000)
         self.stage_bar.grid(sticky="ew", pady=(2, 6))
-        table = ttk.Frame(frame)
+        self.table_frame = table = ttk.Frame(frame)
         table.grid(sticky="nsew")
         table.columnconfigure(0, weight=1)
         table.rowconfigure(0, weight=1)
@@ -675,16 +1354,22 @@ class Installer:
         self.mod_table.tag_configure(setup_progress.FAILED, foreground="#b3261e", font=bold)
         self.mod_table.tag_configure(setup_progress.NEEDED, foreground="#a15c00")
         self.mod_table.tag_configure(setup_progress.WAITING, foreground="#555555")
-        ttk.Label(frame, textvariable=self.summary_text, foreground="#555555").grid(sticky="w", pady=(4, 0))
+        self.summary_label = ttk.Label(frame, textvariable=self.summary_text, foreground="#555555")
+        self.summary_label.grid(sticky="w", pady=(4, 0))
         frame.grid_remove()
 
-    def start_progress(self):
-        """A fresh view of the setup about to run, from the archives it has now."""
-        self.progress_model = setup_progress.SetupProgress(self.catalog, list(getattr(self, "missing", [])))
+    def start_progress(self, *, verify_only=False):
+        """A fresh view of the setup about to run, from the archives it has now.
+        A check of an existing setup shows only the verification."""
+        self.progress_model = setup_progress.SetupProgress(
+            self.catalog, list(getattr(self, "missing", [])),
+            verify_only=verify_only, verify_total=expected_verify_files())
         self.mod_table.delete(*self.mod_table.get_children())
         for name in self.progress_model.order:
             self.mod_table.insert("", "end", iid=name, values=self.row_values(name),
                                   tags=(self.progress_model.rows[name].group,))
+        for widget in (self.table_frame, self.summary_label):
+            widget.grid_remove() if verify_only else widget.grid()
         self.progress_frame.grid()
         self.fit_window()
         self.show_progress()
@@ -729,8 +1414,45 @@ class Installer:
 
     def fit_window(self):
         height = 460 + (330 if self.progress_frame.winfo_manager() else 0) + (290 if self.advanced_open else 0)
-        height = min(height, max(560, self.root.winfo_screenheight() - 80))
-        self.root.geometry(f"1080x{height}" if height > 460 or self.advanced_open else "920x460")
+        width = 1080 if height > 460 else 920
+        width, height = self.clamp_size(width, height)
+        geometry = f"{width}x{height}"
+        # Keep the window on screen when it grows.
+        self.root.update_idletasks()
+        x, y = self.root.winfo_x(), self.root.winfo_y()
+        screen_width, screen_height = self.root.winfo_screenwidth(), self.root.winfo_screenheight()
+        if x + width > screen_width or y + height > screen_height - 40:
+            geometry += f"+{max(0, min(x, screen_width - width - 10))}+{max(0, min(y, screen_height - height - 60))}"
+        self.root.geometry(geometry)
+        self.root.after_idle(self.fit_canvas)
+
+    def fit_canvas(self):
+        """Size the scrolled content to the window, and show scroll bars only when it does not fit."""
+        canvas, shell = self.canvas, self.shell
+        shell.update_idletasks()
+        need_width, need_height = shell.winfo_reqwidth(), shell.winfo_reqheight()
+        have_width, have_height = canvas.winfo_width(), canvas.winfo_height()
+        if have_width <= 1 or have_height <= 1:
+            return
+        for bar, need, have, place in ((self.yscroll, need_height, have_height, dict(row=0, column=1, sticky="ns")),
+                                       (self.xscroll, need_width, have_width, dict(row=1, column=0, sticky="ew"))):
+            # A little slack, so showing a bar cannot make it hide again.
+            if need > have:
+                if not bar.winfo_manager():
+                    bar.grid(**place)
+            elif need <= have - 24 and bar.winfo_manager():
+                bar.grid_remove()
+        width, height = max(need_width, have_width), max(need_height, have_height)
+        canvas.itemconfigure(self.shell_window, width=width, height=height)
+        canvas.configure(scrollregion=(0, 0, width, height))
+
+    def scroll_wheel(self, event):
+        widget = event.widget
+        # Lists and tables scroll themselves.
+        if isinstance(widget, str) or widget.winfo_class() in ("Treeview", "Listbox", "TCombobox"):
+            return
+        if self.yscroll.winfo_manager():
+            self.canvas.yview_scroll(-1 if event.delta > 0 else 1, "units")
 
     def toggle_advanced(self, *, show=None):
         self.advanced_open = not self.advanced_open if show is None else show
@@ -748,7 +1470,11 @@ class Installer:
             self.launch()
             return
         home, _ = self.paths()
-        if (home / "installed").is_dir():
+        # A failed verification is fixed by a repair, and a verified build from
+        # last time is published by install without redoing the work.
+        if self.verification_failed or verified_stage(home):
+            self.install(launch_after=True)
+        elif (home / "installed").is_dir():
             self.verify_existing(launch_after=True)
         else:
             self.install(launch_after=True)
@@ -767,15 +1493,26 @@ class Installer:
         entry = ttk.Entry(frame, textvariable=value)
         entry.grid(row=1, column=0, sticky="ew")
         self.buttons.append(entry)
-        button = ttk.Button(frame, text="Browse", command=lambda: self.pick_folder(value))
+        button = ttk.Button(frame, text="Browse", command=lambda: self.pick_folder(value, title=f"Choose the {title}"))
         button.grid(row=1, column=1, padx=(6, 0))
         self.buttons.append(button)
 
-    def pick_folder(self, value):
-        chosen = filedialog.askdirectory(initialdir=value.get() or None)
+    def pick_folder(self, value, *, title=None):
+        options = {"title": title} if title else {}
+        chosen = filedialog.askdirectory(initialdir=value.get() or None, **options)
         if chosen:
             value.set(chosen)
+            if value is self.game:
+                self.game_chosen(chosen)
+            elif value is self.home:
+                self.automatic_home = None
             self.refresh()
+
+    def game_chosen(self, game):
+        """A setup folder the player has not changed follows the game to its drive."""
+        if self.automatic_home is not None and self.home.get() == self.automatic_home:
+            self.automatic_home = str(default_home(game))
+            self.home.set(self.automatic_home)
 
     def paths(self):
         home = Path(self.home.get()).expanduser()
@@ -791,6 +1528,7 @@ class Installer:
             installed = home / "installed"
             self.install_button.configure(text="Repair setup" if installed.is_dir() else "Install and verify")
             failed = self.failed_verification == home or (installed / "verification-failed.txt").is_file()
+            self.verification_failed = failed
             self.ready_engine = None if failed else ready_engine(installed, setup_game(installed))
             upgrade = self.ready_engine is not None and not installed_engine_is_current(self.ready_engine)
             if upgrade:
@@ -802,18 +1540,36 @@ class Installer:
             for entry in self.visible_files:
                 name = entry["filename"]
                 self.files.insert(tk.END, name if name in missing_names else f"[Cached] {name}")
-            if failed:
-                status = "Verification found an issue. Open the log for details."
+            pending = verified_stage(home)
+            if getattr(self, "kit_problems", None):
+                status = KIT_MISSING
+            elif failed:
+                status = f"Verification found an issue. {REPAIR_HINT}"
+            elif pending:
+                status = ("A setup that passed verification is ready but could not be moved into place. "
+                          "Close the game and any Explorer windows in the setup folder, then select Set up and launch.")
             elif upgrade:
                 status = "A BoTF engine update is ready. Close co-op before updating."
             elif self.ready_engine:
                 status = "Existing setup detected. Verify it or launch co-op."
             elif installed.is_dir():
                 status = "Existing setup needs verification or repair."
+            elif not self.game.get():
+                status = ("Steam KotOR 1 (English) wasn't found. Select Set up and launch to choose "
+                          "your KotOR 1 folder.")
             else:
                 status = "Set up using your own KotOR 1 game. We’ll ask if any downloads need your help."
-            self.primary.configure(text="Update and launch" if upgrade else "Launch co-op" if self.ready_engine else
-                                   ("Verify and launch" if installed.is_dir() else "Set up and launch"))
+            if failed:
+                primary = "Repair and launch"
+            elif pending:
+                primary = "Set up and launch"
+            elif upgrade:
+                primary = "Update and launch"
+            elif self.ready_engine:
+                primary = "Launch co-op"
+            else:
+                primary = "Verify and launch" if installed.is_dir() else "Set up and launch"
+            self.primary.configure(text=primary)
             self.status.set(status)
         except Exception as error:
             self.status.set(str(error))
@@ -856,12 +1612,12 @@ class Installer:
             messagebox.showinfo(TITLE, self.current.get("note") or "No exact source is recorded for this archive.")
 
     def start(self, task, *, verification_home=None, launch_after=False, show_downloads=False,
-              verifies_game=False, import_entry=None, track=False):
+              import_entry=None, track=False):
         if self.busy:
             return
         self.busy = True
         if track:
-            self.start_progress()
+            self.start_progress(verify_only=track == "verify")
         self.cancel_event.clear()
         self.cancel_button.configure(state="normal")
         self.cancel_button.pack(side="left", padx=5)
@@ -869,32 +1625,41 @@ class Installer:
         self.progress_at = time.monotonic()
         for button in self.buttons:
             button.configure(state="disabled")
-        def work():
-            token = acquire.cancel_requested.set(self.cancel_event.is_set)
-            try:
-                progress = lambda update: self.events.put(("progress", update))
-                if verification_home is None:
+        threading.Thread(target=self.run_task, daemon=False,
+                         args=(task, verification_home, launch_after, show_downloads, import_entry)).start()
+
+    def run_task(self, task, verification_home, launch_after, show_downloads, import_entry):
+        """Run a setup task on the worker thread. Always posts exactly one end
+        event, so the window never stays busy."""
+        token = acquire.cancel_requested.set(self.cancel_event.is_set)
+        event = None
+        progress = lambda update: self.events.put(("progress", update))
+        reporter = progress_reporter.set(progress)
+        try:
+            if verification_home is None:
+                result = task(progress)
+            else:
+                with setup_lock(verification_home):
                     result = task(progress)
-                else:
-                    with setup_lock(verification_home):
-                        result = task(progress)
-                self.events.put(("done", (verification_home,
-                                          result, launch_after, show_downloads, None)))
-            except acquire.SetupCancelled:
-                self.events.put(("cancelled", (None, "Setup cancelled. Valid downloads are still cached.",
-                                               False, False, None)))
-            except Exception as error:
-                self.events.put(("error", (verification_home if verifies_game else None,
-                                           str(error), False, False, import_entry)))
-            finally:
-                acquire.cancel_requested.reset(token)
-        threading.Thread(target=work, daemon=False).start()
+            event = ("done", (verification_home, result, launch_after, show_downloads, None))
+        except acquire.SetupCancelled:
+            event = ("cancelled", (None, "Setup cancelled. Valid downloads are still cached.", False, False, None))
+        except VerificationFailed as error:
+            # Only the verifier's own failure marks the setup as failed.
+            event = ("error", (verification_home, str(error), False, False, import_entry))
+        except BaseException as error:
+            event = ("error", (None, str(error) or type(error).__name__, False, False, import_entry))
+        finally:
+            progress_reporter.reset(reporter)
+            acquire.cancel_requested.reset(token)
+            self.events.put(event or ("error", (None, "Setup stopped unexpectedly.", False, False, None)))
 
     def poll(self):
         try:
             self.handle_events()
         finally:
-            self.root.after(120, self.poll)
+            if not getattr(self, "closed", False):
+                self.root.after(120, self.poll)
 
     def handle_events(self):
         while True:
@@ -909,23 +1674,34 @@ class Installer:
                 self.progress_at = time.monotonic()
                 self.status.set(message)
                 if getattr(self, "progress_model", None):
-                    self.track_progress(self.progress_model.update(message))
+                    try:
+                        self.track_progress(self.progress_model.update(message))
+                    except Exception:
+                        pass  # The progress view is a convenience; setup goes on.
                 continue
             self.busy = False
-            if getattr(self, "progress_model", None):
-                _, outcome, _, _, _ = message
-                if kind == "error":
-                    self.track_progress(self.progress_model.fail(str(outcome)))
-                elif kind == "cancelled":
-                    self.track_progress(self.progress_model.cancel())
-                elif outcome:
-                    self.track_progress(self.progress_model.update(str(outcome)))
+            # Buttons first: nothing below may leave the window stuck.
             self.cancel_button.pack_forget()
-            home, result, launch_after, show_downloads, import_entry = message
-            if home is not None:
-                self.failed_verification = home if kind == "error" else None
             for button in self.buttons:
                 button.configure(state="normal")
+            home, result, launch_after, show_downloads, import_entry = message
+            if getattr(self, "closing", False):
+                # The player closed the window during setup, which has now stopped.
+                self.closed = True
+                self.root.destroy()
+                return
+            if getattr(self, "progress_model", None):
+                try:
+                    if kind == "error":
+                        self.track_progress(self.progress_model.fail(str(result)))
+                    elif kind == "cancelled":
+                        self.track_progress(self.progress_model.cancel())
+                    elif result:
+                        self.track_progress(self.progress_model.update(str(result)))
+                except Exception:
+                    pass
+            if home is not None:
+                self.failed_verification = home if kind == "error" else None
             self.refresh()
             if kind == "error":
                 self.toggle_advanced(show=True)
@@ -1041,6 +1817,39 @@ class Installer:
                 return f"Imported valid files. {len(failures)} rejected downloads are listed in Open log."
         self.start(work)
 
+    def kit_ready(self):
+        """Check the kit before long work; tell the player when part of it is missing."""
+        self.kit_problems = checked_kit_problems(self.catalog)
+        if self.kit_problems:
+            self.status.set(KIT_MISSING)
+            messagebox.showerror(TITLE, kit_message(self.kit_problems))
+            return False
+        return True
+
+    def engine_closed(self, home):
+        """The game must not run from this setup while setup replaces it."""
+        while running_engines(home):
+            if not messagebox.askretrycancel(TITLE, ENGINE_RUNNING):
+                return False
+        return True
+
+    def clean_on_start(self):
+        """Remove a crashed setup's working folders, unless another installer is using them."""
+        try:
+            home, _ = self.paths()
+        except (ValueError, OSError):
+            return
+        if self.busy or not stale_work(home):
+            return
+        def task(progress):
+            try:
+                with setup_lock(home):
+                    progress("Removing working files left by an interrupted setup")
+                    return reclaimed_message(clean_stale_work(home))
+            except (SetupLocked, ValueError):
+                return ""
+        self.start(task)
+
     def verify_existing(self, *, launch_after=False):
         home, _ = self.paths()
         installed = home / "installed"
@@ -1048,19 +1857,26 @@ class Installer:
         if not installed.is_dir() and not selected:
             messagebox.showinfo(TITLE, "Choose the folder containing your existing KotOR 1 setup.")
             return
+        if not self.kit_ready() or not self.engine_closed(home):
+            return
         def work(progress):
+            reclaimed = reclaimed_message(clean_stale_work(home))
+            if reclaimed:
+                progress(reclaimed)
             game = setup_game(installed) if installed.is_dir() else Path(selected).resolve()
             validate_runtime_path(game)
-            home.mkdir(parents=True, exist_ok=True)
+            check_setup_folder(home)
             with tempfile.NamedTemporaryFile(prefix="verify-", suffix=".log", dir=home, delete=False) as log_file:
                 log = Path(log_file.name)
             progress("Checking existing game resources against the recorded baseline")
             try:
                 run_worker(log, "verify", game, progress=progress)
-            except subprocess.CalledProcessError as error:
+            except (WorkerFailed, subprocess.CalledProcessError) as error:
                 if installed.is_dir():
                     (installed / "verification-failed.txt").write_text(str(log), encoding="utf-8")
-                raise RuntimeError(f"The existing setup failed verification. See {log}") from error
+                reason = f"\n{error}" if isinstance(error, WorkerFailed) else ""
+                raise VerificationFailed(f"The existing setup failed verification.{reason}\n\n{REPAIR_HINT}"
+                                         f"\n\nLog: {log}") from error
             engine = ready_engine(installed, game)
             acquire.check_cancelled()
             if not runtime_matches(engine):
@@ -1071,12 +1887,13 @@ class Installer:
                     engine = extract_engine(stage / "runtime", game)
                     (stage / "external-game.txt").write_text(str(game), encoding="utf-8")
                     (stage / "verified-engine.txt").write_text(str(engine.relative_to(stage)), encoding="utf-8")
-                    stage.rename(installed)
+                    rename_with_retry(stage, installed)
+                    engine = runtime_from_marker(installed)
             else:
                 (engine / ".botf-engine-sha256").write_text(engine_package_digest(), encoding="ascii")
             (installed / "verification-failed.txt").unlink(missing_ok=True)
-            return "Existing setup passed verification. Co-op is ready to launch."
-        self.start(work, verification_home=home, launch_after=launch_after, verifies_game=True, track=True)
+            return "Existing setup passed verification. Co-op is ready to launch." + shortcut_note(engine)
+        self.start(work, verification_home=home, launch_after=launch_after, track="verify")
 
     def remove_backup(self, *, confirmed=False):
         home, _ = self.paths()
@@ -1095,33 +1912,59 @@ class Installer:
         self.start(work, verification_home=home)
 
     def install(self, *, launch_after=False):
+        if not self.kit_ready():
+            return
         home, folder = self.paths()
+        pending = verified_stage(home)
+        game = None
+        if pending is None:
+            if not self.game.get():
+                self.toggle_advanced(show=True)
+                messagebox.showinfo(TITLE, GAME_NOT_FOUND)
+                self.pick_folder(self.game, title="Choose your KotOR 1 folder")
+                if not self.game.get():
+                    return
+                # Choosing the game can move an untouched setup folder to the game's drive.
+                home, folder = self.paths()
+                pending = verified_stage(home)
+            game = Path(self.game.get()).resolve()
         installed = home / "installed"
         repairing = installed.is_dir()
-        if not self.game.get():
-            self.toggle_advanced(show=True)
-            self.pick_folder(self.game)
-            if not self.game.get():
-                return
-        game = Path(self.game.get()).resolve()
+        if not self.engine_closed(home):
+            return
         if repairing and not messagebox.askyesno(
             TITLE, "Close the game before continuing. Rebuild from the selected clean game and keep a backup?"
+                   if pending is None else
+                   "Close the game before continuing. Switch to the setup that passed verification and keep a backup?"
         ):
             return
         def work(progress):
+            reclaimed = reclaimed_message(clean_stale_work(home))
+            if reclaimed:
+                progress(reclaimed)
+            waiting = verified_stage(home)
+            if waiting is not None:
+                stage, mode = waiting
+                progress("Moving the setup that passed verification into place")
+                return publish_stage(home, stage, mode, progress, resumed=True)
+            if game is None:
+                raise ValueError("Choose your KotOR 1 folder in Advanced.")
             if installed.exists() and not repairing:
                 raise ValueError("A setup already exists. Refresh and choose Repair setup.")
             if home.is_relative_to(game) or game.is_relative_to(home):
                 raise ValueError("Choose a setup folder separate from the Steam game folder.")
+            check_setup_folder(home)
             validate_runtime_path(installed / "game")
+            if steam_update_in_progress(game):
+                raise ValueError(STEAM_UPDATING)
             replay.validate_clean_game(game)
             self.get_available_archives(home, folder, progress, game=game)
-            pending = acquire.inspect_archives(self.catalog, folder)
-            if pending:
-                return (f"{len(pending)} archives still need attention. Select an archive to see which file "
+            pending_archives = acquire.inspect_archives(self.catalog, folder)
+            if pending_archives:
+                return (f"{len(pending_archives)} archives still need attention. Select an archive to see which file "
                         "to download. Keep it intact. Select Set up and launch or Repair setup again "
                         "to pick up files from Downloads, or import from another folder.")
-            progress(check_setup_space(home, folder, self.catalog, pending, game))
+            progress(check_setup_space(home, folder, self.catalog, pending_archives, game))
             stage = Path(tempfile.mkdtemp(prefix=".b-", dir=home))
             log = home / f"install-work-{stage.name[3:]}.log"
             log.touch()
@@ -1129,41 +1972,38 @@ class Installer:
             # Kept beside the stage so a verified setup is published before these files are deleted.
             extracted = stage.with_name(f"{stage.name}-mods")
             try:
-                progress("Checking and copying your clean Steam install")
-                stage_game(game, staged_game)
+                # Archives first: a bad archive stops setup before the long game copy.
                 progress("Extracting mod archives")
                 with log.open("a", encoding="utf-8", buffering=1) as stream:
                     def extraction_log(message):
                         print(message, file=stream)
                         progress(message)
                     acquire.unpack_archives(self.catalog, folder, extracted, log=extraction_log)
+                progress("Checking and copying your clean Steam install")
+                stage_game(game, staged_game)
                 progress("Applying the recorded mods. See Open log for details after this step.")
                 run_worker(log, "replay", "--game", staged_game, "--extracted", extracted, progress=progress)
                 progress("Verifying the installed game against the recorded baseline")
-                run_worker(log, "verify", staged_game, progress=progress)
+                try:
+                    run_worker(log, "verify", staged_game, progress=progress)
+                except WorkerFailed as error:
+                    raise RuntimeError(f"The new setup did not pass verification: {error}") from error
                 destination = installed / "game"
-                backup_path = home / f"backup-{stage.name}"
                 if (not (installed / "external-game.txt").exists()
                         and runtime_matches(ready_engine(installed, destination))):
-                    acquire.check_cancelled()
-                    backup = replace_setup(staged_game, destination, backup_path)
-                    (installed / "verification-failed.txt").unlink(missing_ok=True)
-                    leftover = remove_work_files(stage) + remove_work_files(extracted)
-                    progress("Removing older setup backups")
-                    return finish_repair(home, backup,
-                                         f"Repair passed verification. Previous game files saved in {backup}.{leftover}")
+                    return publish_stage(home, stage, "game", progress)
                 # Write the final path before publishing the staged installation.
                 engine = extract_engine(stage / "runtime", destination)
                 preserve_runtime_data(runtime_from_marker(installed), engine)
                 (stage / "verified-engine.txt").write_text(str(engine.relative_to(stage)), encoding="utf-8")
-                acquire.check_cancelled()
-                backup = replace_setup(stage, installed, backup_path if repairing else None)
-                leftover = remove_work_files(extracted)
-                if backup:
-                    progress("Removing older setup backups")
-                    return finish_repair(home, backup,
-                                         f"Repair passed verification. Previous setup saved in {backup}.{leftover}")
-                return f"Installation passed verification. Co-op is ready to launch.{leftover}"
+                return publish_stage(home, stage, "full", progress)
+            except PublishPending as error:
+                try:
+                    with log.open("a", encoding="utf-8") as stream:
+                        print(f"Setup stopped: {error}", file=stream)
+                except OSError:
+                    pass
+                raise
             except Exception as error:
                 # The log says why setup stopped, and where: a stop with no
                 # line after the last step reads as a silent failure.
@@ -1182,6 +2022,8 @@ class Installer:
                 hint = ""
                 if isinstance(error, OSError) and error.filename and len(str(error.filename)) >= 260:
                     hint = "\nChoose a shorter setup folder near the drive root in Advanced."
+                elif isinstance(error, PermissionError) and error.filename and Path(error.filename).is_relative_to(home):
+                    hint = f"\n{FOLDER_NOT_WRITABLE}"
                 raise RuntimeError(f"{error}{hint}\n\nYour validated downloads are still cached. After fixing the issue, "
                                    f"start setup again to rebuild the working copy.\n\nLog: {log}{cleanup}") from error
         self.start(work, verification_home=home, launch_after=launch_after, show_downloads=True, track=True)
@@ -1203,16 +2045,48 @@ class Installer:
         else:
             messagebox.showinfo(TITLE, "No installation log exists yet.")
 
+    def save_support_bundle(self):
+        try:
+            home, _ = self.paths()
+            path = support_bundle(home, self.game.get(), desktop_folder())
+        except (OSError, ValueError) as error:
+            messagebox.showerror(TITLE, f"Could not save the support bundle: {error}")
+            return
+        self.status.set(f"Saved {path}. Attach it to your bug report.")
+        try:
+            subprocess.Popen(["explorer", f"/select,{path}"])
+        except OSError:
+            pass
+
     def cancel_setup(self):
         self.cancel_event.set()
         self.cancel_button.configure(state="disabled")
         self.status.set("Cancelling setup. Valid downloads will be kept.")
 
     def close(self):
+        if getattr(self, "closed", False):
+            return
         if self.busy:
+            # Stop setup, then close once the stop is confirmed (handle_events).
+            self.closing = True
             self.cancel_setup()
+            self.status.set("Cancelling setup. The window closes once it has stopped.")
         else:
+            self.closed = True
             self.root.destroy()
+
+
+def enable_dpi_awareness():
+    """Draw at the display's real resolution instead of a blurry bitmap stretch."""
+    if os.name != "nt":
+        return
+    try:
+        ctypes.windll.shcore.SetProcessDpiAwareness(1)
+    except (AttributeError, OSError):
+        try:
+            ctypes.windll.user32.SetProcessDPIAware()
+        except (AttributeError, OSError):
+            pass
 
 
 def main():
@@ -1221,6 +2095,7 @@ def main():
     parser = argparse.ArgumentParser(description=TITLE)
     parser.add_argument("--ui-smoke-test", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
+    enable_dpi_awareness()
     root = tk.Tk()
     style = ttk.Style(root)
     if "vista" in style.theme_names():

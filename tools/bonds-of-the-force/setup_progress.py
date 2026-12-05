@@ -10,12 +10,15 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 import re
 
-# Stages in order, with the share of the whole setup each takes (measured
-# on a full install: downloads vary, unpacking and installing dominate).
+# Stages in the order setup runs them, with the share of the whole setup each
+# takes (measured on a full install: downloads vary, unpacking and installing
+# dominate). Archives are unpacked before the game is copied, so a bad archive
+# stops setup before the long copy; the overall bar counts finished stages,
+# so it only rises whichever order the messages arrive in.
 STAGES = (
     ("download", "Getting archives", 0.15),
-    ("copy", "Copying your game", 0.10),
     ("unpack", "Unpacking archives", 0.30),
+    ("copy", "Copying your game", 0.10),
     ("install", "Installing mods", 0.40),
     ("verify", "Verifying the game", 0.05),
 )
@@ -29,7 +32,10 @@ _DOWNLOAD = re.compile(r"^(Downloading|Importing) (.+)$")
 _EXTRACT = re.compile(r"^Extracting \[(\d+)/(\d+)\] (.+?)(?: \([\d,.]+ MB, this can take a few minutes\))?$")
 _STEP = re.compile(r"^\[(\d+)/(\d+)\] (.+)$")
 _CHECKED = re.compile(r"^Checked (\d+)")
-_FINISHED = ("Installation passed verification", "Repair passed verification", "Verification passed")
+_COPIED = re.compile(r"^Copying your game: ([\d.]+) of ([\d.]+) GB")
+_WAITING = re.compile(r"^\d+ archives? still needs? attention")
+_FINISHED = ("Installation passed verification", "Repair passed verification", "Verification passed",
+             "Existing setup passed verification")
 
 
 @dataclass
@@ -51,13 +57,17 @@ class StageCount:
 class SetupProgress:
     catalog: list
     missing: list = field(default_factory=list)
+    # A check of an existing setup: no archive rows, only the verify stage.
+    verify_only: bool = False
+    # Files the verifier checks, when known, for the verify stage's bar.
+    verify_total: int = 0
 
     def __post_init__(self):
         missing = {entry["filename"] for entry in self.missing}
         self.rows = {}
         self.order = []
         self.step_archives = {}
-        for entry in self.catalog:
+        for entry in () if self.verify_only else self.catalog:
             name = entry["filename"]
             steps = entry.get("steps") or []
             row = Row(name, steps[0] if steps else name)
@@ -70,7 +80,9 @@ class SetupProgress:
             for step in steps:
                 self.step_archives.setdefault(step, []).append(name)
         self.counts = {key: StageCount() for key, _, _ in STAGES}
-        self.counts["download"].total = len(missing)
+        self.counts["download"].total = 0 if self.verify_only else len(missing)
+        self.counts["verify"].total = self.verify_total
+        self.completed = set()
         self.stage = None
         self.active = []
         self._step = None
@@ -92,6 +104,10 @@ class SetupProgress:
                 self._activate(name, "Downloading" if match.group(1) == "Downloading" else "Importing", changed)
         elif first.startswith("Checking and copying your clean Steam install"):
             self._enter("copy", changed)
+        elif match := _COPIED.match(first):
+            self._enter("copy", changed)
+            # Tenths of a gigabyte.
+            self.counts["copy"] = StageCount(round(float(match.group(1)) * 10), round(float(match.group(2)) * 10))
         elif match := _EXTRACT.match(first):
             self._enter("unpack", changed)
             self._finish_active(changed, "Unpacked")
@@ -113,7 +129,7 @@ class SetupProgress:
                 step = match.group(3)
                 for name in self.step_archives.get(step, []):
                     self._activate(name, "Installing", changed, detail=step)
-        elif first.startswith("Verifying the installed game"):
+        elif first.startswith(("Verifying the installed game", "Checking existing game resources")):
             self._enter("verify", changed)
         elif match := _CHECKED.match(first):
             self._enter("verify", changed)
@@ -121,6 +137,11 @@ class SetupProgress:
         elif first.startswith(_FINISHED):
             self._enter(None, changed)
             self.finished = True
+            self.stopped = ""
+        elif _WAITING.match(first):
+            # Setup returned to ask for downloads: nothing failed.
+            self._enter(None, changed)
+            self.stopped = "Waiting for downloads"
         if first:
             self.headline = first
         return changed
@@ -158,12 +179,15 @@ class SetupProgress:
     def overall_fraction(self):
         if self.finished:
             return 1.0
-        if self.stage is None:
-            return 0.0
-        current = STAGE_ORDER[self.stage]
-        total = sum(weight for _, _, weight in STAGES)
-        done = sum(weight for index, (_, _, weight) in enumerate(STAGES) if index < current)
-        return (done + STAGES[current][2] * self.stage_fraction()) / total
+        if self.verify_only:
+            return self.stage_fraction() if self.stage == "verify" else 0.0
+        weights = {key: weight for key, _, weight in STAGES}
+        total = sum(weights.values())
+        # Stages already passed count in full, whatever order they ran in.
+        done = sum(weights[key] for key in self.completed if key != self.stage)
+        if self.stage is not None:
+            done += weights[self.stage] * self.stage_fraction()
+        return min(1.0, done / total)
 
     def stage_text(self):
         if self.finished:
@@ -172,6 +196,10 @@ class SetupProgress:
             return ""
         count = self.counts[self.stage]
         title = STAGE_TITLES[self.stage]
+        if self.stage == "copy" and count.total:
+            return f"{title}: {count.done / 10:.1f} of {count.total / 10:.1f} GB"
+        if self.stage == "verify" and count.total:
+            return f"{title}: {min(count.done, count.total):,} of {count.total:,} files checked"
         if count.total:
             return f"{title}: {min(count.done + 1, count.total)} of {count.total}"
         if self.stage == "verify" and count.done:
@@ -190,6 +218,11 @@ class SetupProgress:
     def _enter(self, stage, changed):
         if stage == self.stage:
             return
+        if self.stage is not None:
+            self.completed.add(self.stage)
+        if self.stage == "copy":
+            count = self.counts["copy"]
+            count.done = count.total
         if self.stage == "download":
             self._finish_active(changed, "Downloaded")
             self.counts["download"].done = self.counts["download"].total

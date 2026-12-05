@@ -70,18 +70,40 @@ def matches(name, patterns):
     return any(fnmatch.fnmatchcase(name.lower(), pattern.lower()) for pattern in patterns)
 
 
-def validate_clean_game(game):
+STAGE_FOLDER = re.compile(r"\.b-[a-z0-9_]{8}")
+
+
+def _is_staged_copy(game):
+    """The installer's copy of the player's game: <setup>/.b-xxxxxxxx/game."""
+    return game.name == "game" and bool(STAGE_FOLDER.fullmatch(game.parent.name))
+
+
+def validate_clean_game(game, *, staged=None):
+    """Refuse a game that is not the clean English Steam KotOR 1, saying what to do.
+
+    The installer checks the player's folder, and the replay checks the copy
+    made from it; both messages point the player at their own KotOR folder,
+    the one they can fix."""
+    if staged is None:
+        staged = _is_staged_copy(game)
     if (game / STAGED_COPY_MARKER).exists():
         raise ReplayError("This copy already started a replay. Create a fresh copy to retry.")
+    where = "The copy setup made of your KotOR folder" if staged else "Your KotOR folder"
+    override = game / "Override"
+    if override.is_dir() and any(override.iterdir()):
+        raise ReplayError(
+            f"{where} has mods in Override. Move the Override folder's contents elsewhere, "
+            "then use Steam > Properties > Installed Files > Verify integrity."
+        )
     for name, expected in CLEAN_BASE.items():
         path = game / name
         if not path.is_file() or file_hash(path) != expected:
+            state = "is missing" if not path.is_file() else "differs"
             raise ReplayError(
-                f"{name} does not match the recorded clean English KotOR 1 Steam build 4143502."
+                f"{where} is not the clean English Steam KotOR 1 (build 4143502; {name} {state}): "
+                "set the game language to English in Steam and verify game files. "
+                "GOG and other versions aren't supported yet."
             )
-    override = game / "Override"
-    if override.is_dir() and any(override.iterdir()):
-        raise ReplayError("The staged copy has an existing Override. Choose an unmodded KotOR copy.")
 
 
 def folder_files(folder, *, only=(), exclude=(), raw=False):
