@@ -133,7 +133,10 @@ int main(int argc, char **argv) {
         // Last run's log is kept as engine.prev.log: a crash's log survives the
         // restart, and a guest that shares its log sends it too (cooplogshare.h).
         game::keepPreviousLog(kLogFilename);
-        Logger::instance.init(options->logging.severity, options->logging.channels, kLogFilename);
+        Logger::instance.init(options->logging.severity, {}, kLogFilename);
+        for (const auto &[channel, severity] : options->logging.channels) {
+            Logger::instance.setChannelSeverity(channel, severity);
+        }
         installCrashReport(Logger::instance);
         info(kEngineStartupMessage);
     } catch (const std::exception &ex) {
