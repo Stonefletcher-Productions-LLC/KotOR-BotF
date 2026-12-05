@@ -18,7 +18,7 @@ Paired co-op passed a scoped Taris hideout playtest on two Windows PCs. The nati
 
 **Status guide** · **Verified** means the scenario described passed. **Needs validation** means more coverage is needed. **Untested** means the full milestone still lacks a qualifying run.
 
-**Issue snapshot (UTC)** 2026-12-05T16&#58;44&#58;27.723Z · **Evidence reviewed (UTC)** 2026-12-04T22&#58;09&#58;13.000Z
+**Issue snapshot (UTC)** 2026-12-05T16&#58;47&#58;11.902Z · **Evidence reviewed (UTC)** 2026-12-04T22&#58;09&#58;13.000Z
 
 ## Two players, four characters
 
@@ -439,10 +439,13 @@ Campaign progression, mods, networking, and release readiness affect both modes.
 
 Issue status comes from GitHub. The playtest milestones above record campaign validation.
 
-### Open issues (20)
+### Open issues (23)
 
 | Issue | Status | Updated (UTC) |
 | --- | --- | --- |
+| [#169](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/169) Guest character generation&#58; feats step hard to use | Open | 2026-12-05 |
+| [#168](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/168) Host can't see a joining guest's status; guest gets no progress during the file fingerprint pass | Open | 2026-12-05 |
+| [#167](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/167) Guest sees a plain black screen while waiting for the host (host in the opening crawl, join unanswered) | Open | 2026-12-05 |
 | [#166](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/166) Host stuck on the party-selection screen when Trask joins (Add/OK/Cancel do nothing) | Open | 2026-12-05 |
 | [#165](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/165) Trask's head renders partly see-through in the opening conversation (host) | Open | 2026-12-05 |
 | [#164](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/164) Opening crawl movie flashes on the co-op host (not the guest) | Open | 2026-12-05 |

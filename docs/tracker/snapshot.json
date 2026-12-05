@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "repository": "Stonefletcher-Productions-LLC/KotOR-BotF",
-  "generatedAt": "2026-12-05T16:44:27.723Z",
+  "generatedAt": "2026-12-05T16:47:11.902Z",
   "source": "GitHub Actions snapshot",
   "baselineAccepted": false,
   "acceptedRevision": null,
@@ -1247,6 +1247,45 @@
         "co-op"
       ],
       "updatedAt": "2026-12-05T16:44:07Z",
+      "closedAt": null,
+      "checklist": null
+    },
+    {
+      "number": 167,
+      "title": "Guest sees a plain black screen while waiting for the host (host in the opening crawl, join unanswered)",
+      "state": "open",
+      "url": "https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/167",
+      "labels": [
+        "bug",
+        "co-op"
+      ],
+      "updatedAt": "2026-12-05T16:46:53Z",
+      "closedAt": null,
+      "checklist": null
+    },
+    {
+      "number": 168,
+      "title": "Host can't see a joining guest's status; guest gets no progress during the file fingerprint pass",
+      "state": "open",
+      "url": "https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/168",
+      "labels": [
+        "enhancement",
+        "co-op"
+      ],
+      "updatedAt": "2026-12-05T16:46:57Z",
+      "closedAt": null,
+      "checklist": null
+    },
+    {
+      "number": 169,
+      "title": "Guest character generation: feats step hard to use",
+      "state": "open",
+      "url": "https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/169",
+      "labels": [
+        "bug",
+        "co-op"
+      ],
+      "updatedAt": "2026-12-05T16:47:01Z",
       "closedAt": null,
       "checklist": null
     }
