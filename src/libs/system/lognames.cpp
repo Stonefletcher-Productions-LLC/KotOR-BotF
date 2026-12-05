@@ -26,12 +26,9 @@ struct ChannelName {
     const char *name;
 };
 
-// The tiers share their base channel's name and come after it, so looking a
-// name up finds the base channel.
 constexpr ChannelName kChannelNames[] {
     {LogChannel::Global, "global"},
     {LogChannel::Resources, "resources"},
-    {LogChannel::Resources2, "resources"},
     {LogChannel::Graphics, "graphics"},
     {LogChannel::Audio, "audio"},
     {LogChannel::GUI, "gui"},
@@ -39,8 +36,6 @@ constexpr ChannelName kChannelNames[] {
     {LogChannel::Conversation, "conversation"},
     {LogChannel::Combat, "combat"},
     {LogChannel::Script, "script"},
-    {LogChannel::Script2, "script"},
-    {LogChannel::Script3, "script"},
     {LogChannel::Render, "render"}};
 
 struct SeverityName {
