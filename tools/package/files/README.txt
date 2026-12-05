@@ -1,6 +1,11 @@
 KotOR: Bonds of the Force playtest
 ======================
 
+Set up with the Bonds of the Force installer? It did the extracting and the
+reone.cfg settings below for you: start co-op from the "Bonds of the Force
+Co-op" shortcut, and update with the next installer. To remove it all, see
+Uninstalling in the installer's START-HERE.txt.
+
 This folder holds the game engine only. It contains no game files: it
 plays from YOUR copy of Star Wars: Knights of the Old Republic (intended
 for the Steam version; other versions such as GOG or retail discs may work
@@ -30,9 +35,9 @@ a new engine build; compatibility with arbitrary builds or retail is unproven.
    K1-only gameplay playtest: close the launcher before editing reone.cfg.
    Add or change k2merge=0 and hud=k1 above any [Section] headers, then reopen
    it. The launcher preserves k2merge=0 even if it detects KotOR II. Choosing
-   the KotOR look alone does NOT disable the K2 gameplay merge. If you opt
-   into the merge (k2merge=1 with k2game set), every player must enable it and
-   use matching KotOR II gameplay files as well as matching KotOR I mods.
+   the KotOR look alone does NOT disable the K2 gameplay merge. A Bonds of
+   the Force installer setup always uses k2merge=0: with k2merge=1 the
+   installer treats the setup as needing repair and sets it back.
 
 2. To host, pick a layout, then start or load a campaign after the file
    check finishes:
@@ -52,7 +57,7 @@ a new engine build; compatibility with arbitrary builds or retail is unproven.
 3. To join, paste the host's invite into the launcher's "Invite, address
    or code" box and click Join. A host address also works, with :27015 if
    needed. You play whichever layout the host chose. All players need the
-   same engine build and matching KotOR mods. The first content check can
+   same release (shown in the launcher's title bar) and matching KotOR mods. The first content check can
    take several minutes with a large install.
 
    If your build has a join-code service configured, the host can also
@@ -76,8 +81,9 @@ a new engine build; compatibility with arbitrary builds or retail is unproven.
 4. Something went wrong? Click "Report a bug" in the launcher (or ReportBug.cmd) right after it happens.
    It makes a zip in the reports folder with the game's log, the co-op
    state recording and your settings (no game files, no saves), and opens
-   the folder. Send that zip to the developer with a line about what
-   happened.
+   the folder. Attach that zip to a new issue at
+   https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues
+   with a line about what happened.
    The game runs without a console window. If it cannot start, it shows a
    message and writes engine.log here; launcher errors go to launcher.log.
    The game needs a graphics driver with OpenGL 4.0.
@@ -86,4 +92,4 @@ Engine license and credits
 
 This package includes the GNU General Public License in COPYING, project
 credits in AUTHORS.md and CONTRIBUTORS, and bundled third-party notices in
-licenses/. Source: https://github.com/stonefletcher/KotOR-BotF
+licenses/. Source: https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF

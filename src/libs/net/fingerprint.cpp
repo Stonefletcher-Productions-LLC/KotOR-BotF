@@ -396,10 +396,13 @@ Fingerprint fingerprintInstallAt(std::chrono::system_clock::time_point scanStart
     std::mutex callbackMutex;
     std::mutex cacheMutex;
     std::atomic<bool> stopped {false};
+    // A file that could not be read: the scan's result is absent, so the
+    // other threads stop instead of finishing large files.
+    std::atomic<bool> failed {false};
     FingerprintProgress guardedProgress;
     if (progress) {
         guardedProgress = [&](uint64_t bytes) {
-            if (stopped.load()) return false;
+            if (stopped.load() || failed.load()) return false;
             std::lock_guard<std::mutex> lock(callbackMutex);
             if (!progress(bytes)) {
                 stopped.store(true);
@@ -477,7 +480,6 @@ Fingerprint fingerprintInstallAt(std::chrono::system_clock::time_point scanStart
                          std::vector<uint64_t> &digests) -> bool {
         digests.assign(files.size(), 0);
         std::atomic<size_t> next {0};
-        std::atomic<bool> failed {false};
         auto work = [&] {
             for (;;) {
                 if (failed.load() || stopped.load()) return;
@@ -499,10 +501,11 @@ Fingerprint fingerprintInstallAt(std::chrono::system_clock::time_point scanStart
         const size_t wanted = (std::min)(files.size(), static_cast<size_t>(
             std::clamp(std::thread::hardware_concurrency(), 1u, kMaxScanThreads)));
         std::vector<std::thread> helpers;
+        helpers.reserve(wanted);
         for (size_t i = 1; i < wanted; ++i) {
             try {
                 helpers.emplace_back(work);
-            } catch (const std::system_error &) {
+            } catch (...) {
                 break; // fewer threads only means a slower scan
             }
         }

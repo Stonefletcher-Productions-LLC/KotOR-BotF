@@ -1745,7 +1745,7 @@ std::string CoopSession::failureMessage() const {
         switch (_reject.reason) {
         case RejectReason::ProtocolMismatch:
         case RejectReason::BuildMismatch:
-            return "Version mismatch: you and the host need the same build of the game.";
+            return "Version mismatch: you and the host have different releases. Compare the version in each launcher's title bar and update the older one.";
         case RejectReason::FilesMismatchK1:
         case RejectReason::FilesMismatchK2: {
             // The detail names what differs: chitin.key, dialog.tlk or the modules folder.

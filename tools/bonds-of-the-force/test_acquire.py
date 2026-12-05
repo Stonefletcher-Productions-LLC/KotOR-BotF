@@ -14,6 +14,19 @@ import zipfile
 
 import acquire
 import installer
+
+_record_folder = None
+
+
+def setUpModule():
+    # Tests never write this PC's real setup-folder record.
+    global _record_folder
+    _record_folder = tempfile.TemporaryDirectory()
+    installer.LAST_SETUP_RECORD = Path(_record_folder.name) / "last-setup.txt"
+
+
+def tearDownModule():
+    _record_folder.cleanup()
 import setup_progress
 
 
@@ -868,6 +881,48 @@ class RuntimeUpdateTests(SetupFixture):
         self.notes = installer.finish_setup(self.home, engine, self.game, self.home / "install.log")
         return engine
 
+    def test_a_runtime_the_game_is_running_from_is_kept(self):
+        older = self.stamped_runtime("runtime-older001")
+        running = [str(older / "engine" / "engine.exe")]
+        self.write_engine(b"new exe")
+        with mock.patch.object(installer, "running_programs", return_value=running):
+            self.update()
+        self.assertTrue((older / "engine" / "saves" / "000001 - Game0" / "savegame.sav").is_file())
+        self.assertIn("the game was running from it", self.notes)
+
+    def test_runtimes_are_kept_when_windows_cannot_list_programs(self):
+        older = self.stamped_runtime("runtime-older001")
+        with mock.patch.object(installer, "running_programs", side_effect=OSError("denied")):
+            self.update()
+        self.assertTrue(older.is_dir())
+
+    def test_older_runtimes_stay_until_the_shortcuts_are_repointed(self):
+        older = self.stamped_runtime("runtime-older001")
+        with mock.patch.object(installer, "shortcuts_enabled", return_value=True), \
+                mock.patch.object(installer, "create_shortcuts", return_value=None), \
+                mock.patch.object(installer, "remember_home"):
+            self.update()
+        self.assertTrue(older.is_dir())
+
+    def test_the_players_hud_choice_survives_an_update(self):
+        with (self.engine / "reone.cfg").open("a", encoding="mbcs" if os.name == "nt" else "utf-8") as config:
+            config.write("hud=k2\nwidth=2560")
+        self.write_engine(b"new exe")
+        engine = self.update()
+        text = (engine / "reone.cfg").read_text(encoding="mbcs" if os.name == "nt" else "utf-8")
+        self.assertEqual(text.count("hud="), 1, text)
+        self.assertIn("hud=k2", text)
+        self.assertIn("width=2560\n", text)
+        self.assertIsNotNone(installer.ready_engine(self.installed, self.game))
+
+    def test_the_release_is_named_beside_the_engine(self):
+        with mock.patch.object(installer, "installer_version", return_value="0.2.11.0"):
+            self.write_engine(b"new exe")
+            engine = self.update()
+        self.assertEqual((engine / installer.RELEASE_FILE).read_text(encoding="ascii"), "release v0.2.11\n")
+        with mock.patch.object(installer, "installer_version", return_value="source"):
+            self.assertIsNone(installer.release_name())
+
     def test_finishing_an_update_retires_every_older_installer_runtime(self):
         stale = self.stamped_runtime("runtime-stale001")
         partial = self.write(self.installed / "runtime-partial1" / installer.RUNTIME_MARKER).parent
@@ -1016,7 +1071,7 @@ class RuntimeUpdateTests(SetupFixture):
                 raise PermissionError("in use")
             return real_rename(path, target)
 
-        with mock.patch.object(Path, "rename", locked):
+        with mock.patch.object(Path, "rename", locked), mock.patch.object(installer, "_sleep"):
             engine = installer.update_runtime(self.installed, self.game)
         self.assertNotEqual(engine, self.engine)
         self.assertTrue(engine.parent.name.startswith("runtime-"))
