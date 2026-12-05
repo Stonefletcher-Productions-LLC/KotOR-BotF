@@ -1,4 +1,4 @@
-﻿"""Windows setup for the recorded Bonds of the Force playtest."""
+"""Windows setup for the recorded Bonds of the Force playtest."""
 from __future__ import annotations
 
 import argparse
@@ -23,6 +23,7 @@ from zipfile import ZipFile
 
 import acquire
 import replay
+import setup_progress
 
 TITLE = "Bonds of the Force Installer"
 HERE = Path(sys.executable if getattr(sys, "frozen", False) else __file__).resolve().parent
@@ -587,10 +588,11 @@ class Installer:
         self.advanced_button = ttk.Button(welcome, text="Advanced", command=self.toggle_advanced)
         self.advanced_button.pack(side="left", padx=5)
         self.cancel_button = ttk.Button(welcome, text="Cancel setup", command=self.cancel_setup)
-        ttk.Label(panel, textvariable=self.status, wraplength=510, justify="left").grid(row=3, sticky="w", pady=(12, 10))
+        ttk.Label(panel, textvariable=self.status, wraplength=620, justify="left").grid(row=3, sticky="w", pady=(12, 10))
+        self.create_progress_view(panel)
 
         self.advanced = ttk.Frame(panel)
-        self.advanced.grid(row=4, column=0, sticky="nsew")
+        self.advanced.grid(row=5, column=0, sticky="nsew")
         self.advanced.columnconfigure(0, weight=1)
         self.advanced.rowconfigure(3, weight=1)
         self.path_row(self.advanced, 0, "KotOR 1 folder (clean game or existing mod setup)", self.game)
@@ -629,16 +631,114 @@ class Installer:
         self.advanced.grid_remove()
         self.primary.focus_set()
 
+    def create_progress_view(self, panel):
+        """Every mod with its status, the stage under way and the whole setup's
+        progress. Shown once setup starts, and kept afterwards."""
+        self.progress_model = None
+        self.progress_frame = frame = ttk.Frame(panel)
+        frame.grid(row=4, column=0, sticky="nsew", pady=(0, 8))
+        frame.columnconfigure(0, weight=1)
+        frame.rowconfigure(4, weight=1)
+        self.overall_text = tk.StringVar()
+        self.stage_text = tk.StringVar()
+        self.summary_text = tk.StringVar()
+        ttk.Label(frame, textvariable=self.overall_text, font=("Segoe UI", 10, "bold"),
+                  wraplength=680, justify="left").grid(sticky="w")
+        self.overall_bar = ttk.Progressbar(frame, mode="determinate", maximum=1000)
+        self.overall_bar.grid(sticky="ew", pady=(2, 6))
+        ttk.Label(frame, textvariable=self.stage_text).grid(sticky="w")
+        self.stage_bar = ttk.Progressbar(frame, mode="determinate", maximum=1000)
+        self.stage_bar.grid(sticky="ew", pady=(2, 6))
+        table = ttk.Frame(frame)
+        table.grid(sticky="nsew")
+        table.columnconfigure(0, weight=1)
+        table.rowconfigure(0, weight=1)
+        self.mod_table = ttk.Treeview(table, columns=("mod", "archive", "status"), show="headings", height=10)
+        for column, title, width, stretch in (("mod", "Mod", 300, True), ("archive", "Archive", 260, True),
+                                              ("status", "Status", 220, False)):
+            self.mod_table.heading(column, text=title)
+            self.mod_table.column(column, width=width, stretch=stretch)
+        self.mod_table.grid(row=0, column=0, sticky="nsew")
+        # The row being worked on (or that failed) stays in view when the
+        # table is resized, as when an error opens Advanced below it.
+        self.focus_row = None
+        self.mod_table.bind("<Configure>", lambda _: self.focus_row and self.mod_table.exists(self.focus_row)
+                            and self.mod_table.see(self.focus_row))
+        scroll = ttk.Scrollbar(table, command=self.mod_table.yview)
+        scroll.grid(row=0, column=1, sticky="ns")
+        self.mod_table.configure(yscrollcommand=scroll.set)
+        bold = ("Segoe UI", 9, "bold")
+        self.mod_table.tag_configure(setup_progress.ACTIVE, background="#dbe9ff", font=bold)
+        self.mod_table.tag_configure(setup_progress.DONE, foreground="#1d7a33")
+        self.mod_table.tag_configure(setup_progress.FAILED, foreground="#b3261e", font=bold)
+        self.mod_table.tag_configure(setup_progress.NEEDED, foreground="#a15c00")
+        self.mod_table.tag_configure(setup_progress.WAITING, foreground="#555555")
+        ttk.Label(frame, textvariable=self.summary_text, foreground="#555555").grid(sticky="w", pady=(4, 0))
+        frame.grid_remove()
+
+    def start_progress(self):
+        """A fresh view of the setup about to run, from the archives it has now."""
+        self.progress_model = setup_progress.SetupProgress(self.catalog, list(getattr(self, "missing", [])))
+        self.mod_table.delete(*self.mod_table.get_children())
+        for name in self.progress_model.order:
+            self.mod_table.insert("", "end", iid=name, values=self.row_values(name),
+                                  tags=(self.progress_model.rows[name].group,))
+        self.progress_frame.grid()
+        self.fit_window()
+        self.show_progress()
+
+    def row_values(self, name):
+        row = self.progress_model.rows[name]
+        status = f"{row.status}: {row.detail}" if row.status == "Failed" and row.detail else row.status
+        return (row.label, row.filename, status)
+
+    def track_progress(self, changed):
+        if not self.progress_model:
+            return
+        for name in changed:
+            self.mod_table.item(name, values=self.row_values(name), tags=(self.progress_model.rows[name].group,))
+        rows = self.progress_model.rows
+        failed = [name for name in self.progress_model.order
+                  if name in changed and rows[name].group == setup_progress.FAILED]
+        if failed or self.progress_model.active:
+            self.focus_row = shown = (failed or self.progress_model.active)[0]
+            self.mod_table.see(shown)
+            if failed:
+                self.mod_table.selection_set(shown)
+        self.show_progress()
+
+    def show_progress(self):
+        model = self.progress_model
+        overall = model.overall_fraction()
+        self.overall_bar["value"] = round(overall * 1000)
+        if model.stopped:
+            self.overall_text.set(f"Setup stopped: {model.stopped}")
+        elif model.finished:
+            self.overall_text.set("Setup complete")
+        else:
+            self.overall_text.set(f"Overall progress: {overall:.0%}")
+        self.stage_bar["value"] = round(model.stage_fraction() * 1000)
+        self.stage_text.set(model.stage_text())
+        groups = model.summary()
+        parts = [(setup_progress.DONE, "done"), (setup_progress.ACTIVE, "in progress"),
+                 (setup_progress.NEEDED, "need a download"), (setup_progress.FAILED, "failed")]
+        counts = ", ".join(f"{groups[key]} {label}" for key, label in parts if groups.get(key))
+        self.summary_text.set(f"{len(model.rows)} archives" + (f": {counts}" if counts else ""))
+
+    def fit_window(self):
+        height = 460 + (330 if self.progress_frame.winfo_manager() else 0) + (290 if self.advanced_open else 0)
+        height = min(height, max(560, self.root.winfo_screenheight() - 80))
+        self.root.geometry(f"1080x{height}" if height > 460 or self.advanced_open else "920x460")
+
     def toggle_advanced(self, *, show=None):
         self.advanced_open = not self.advanced_open if show is None else show
         if self.advanced_open:
             self.advanced.grid()
-            self.root.geometry("1080x750")
             self.advanced_button.configure(text="Hide Advanced")
         else:
             self.advanced.grid_remove()
-            self.root.geometry("920x460")
             self.advanced_button.configure(text="Advanced")
+        self.fit_window()
 
     def continue_setup(self):
         self.refresh()
@@ -754,10 +854,12 @@ class Installer:
             messagebox.showinfo(TITLE, self.current.get("note") or "No exact source is recorded for this archive.")
 
     def start(self, task, *, verification_home=None, launch_after=False, show_downloads=False,
-              verifies_game=False, import_entry=None):
+              verifies_game=False, import_entry=None, track=False):
         if self.busy:
             return
         self.busy = True
+        if track:
+            self.start_progress()
         self.cancel_event.clear()
         self.cancel_button.configure(state="normal")
         self.cancel_button.pack(side="left", padx=5)
@@ -804,8 +906,18 @@ class Installer:
                 self.last_progress = message
                 self.progress_at = time.monotonic()
                 self.status.set(message)
+                if getattr(self, "progress_model", None):
+                    self.track_progress(self.progress_model.update(message))
                 continue
             self.busy = False
+            if getattr(self, "progress_model", None):
+                _, outcome, _, _, _ = message
+                if kind == "error":
+                    self.track_progress(self.progress_model.fail(str(outcome)))
+                elif kind == "cancelled":
+                    self.track_progress(self.progress_model.cancel())
+                elif outcome:
+                    self.track_progress(self.progress_model.update(str(outcome)))
             self.cancel_button.pack_forget()
             home, result, launch_after, show_downloads, import_entry = message
             if home is not None:
@@ -847,7 +959,7 @@ class Installer:
 
     def fetch(self):
         home, folder = self.paths()
-        self.start(lambda progress: self.get_available_archives(home, folder, progress))
+        self.start(lambda progress: self.get_available_archives(home, folder, progress), track=True)
 
     def get_available_archives(self, home, folder, progress, *, game=None):
         missing = acquire.inspect_archives(self.catalog, folder)
@@ -962,7 +1074,7 @@ class Installer:
                 (engine / ".botf-engine-sha256").write_text(engine_package_digest(), encoding="ascii")
             (installed / "verification-failed.txt").unlink(missing_ok=True)
             return "Existing setup passed verification. Co-op is ready to launch."
-        self.start(work, verification_home=home, launch_after=launch_after, verifies_game=True)
+        self.start(work, verification_home=home, launch_after=launch_after, verifies_game=True, track=True)
 
     def remove_backup(self, *, confirmed=False):
         home, _ = self.paths()
@@ -1070,7 +1182,7 @@ class Installer:
                     hint = "\nChoose a shorter setup folder near the drive root in Advanced."
                 raise RuntimeError(f"{error}{hint}\n\nYour validated downloads are still cached. After fixing the issue, "
                                    f"start setup again to rebuild the working copy.\n\nLog: {log}{cleanup}") from error
-        self.start(work, verification_home=home, launch_after=launch_after, show_downloads=True)
+        self.start(work, verification_home=home, launch_after=launch_after, show_downloads=True, track=True)
 
     def launch(self):
         self.refresh()

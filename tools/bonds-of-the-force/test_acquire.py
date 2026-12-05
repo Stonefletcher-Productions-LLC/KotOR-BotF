@@ -14,6 +14,7 @@ import zipfile
 
 import acquire
 import installer
+import setup_progress
 
 
 def seven_zip(payload):
@@ -103,6 +104,75 @@ class EscapedFilenameTests(unittest.TestCase):
             cached = acquire.import_archive(self.entry, download, root / "archives")
             self.assertEqual(cached.name, "Ajunta&#39;s Swords.7z")
             self.assertEqual(acquire.inspect_archives([self.entry], root / "archives"), [])
+
+
+class SetupProgressTests(unittest.TestCase):
+    """The installer's mod-by-mod view, read from its progress messages."""
+
+    catalog = [
+        {"filename": "a.7z", "steps": ["Mod A"]},
+        {"filename": "b.rar", "steps": ["Mod B", "Mod B patch"]},
+        {"filename": "c.zip", "steps": ["Mod C"]},
+    ]
+
+    def model(self, missing=()):
+        return setup_progress.SetupProgress(self.catalog, [e for e in self.catalog if e["filename"] in missing])
+
+    def test_a_full_setup_walks_every_archive_to_installed(self):
+        model = self.model(missing={"c.zip"})
+        self.assertEqual(model.rows["c.zip"].group, setup_progress.NEEDED)
+        model.update("Downloading c.zip")
+        self.assertEqual((model.rows["c.zip"].status, model.active), ("Downloading", ["c.zip"]))
+        model.update("Checking and copying your clean Steam install")
+        self.assertEqual(model.rows["c.zip"].status, "Downloaded")
+        self.assertAlmostEqual(model.overall_fraction(), 0.15)
+        model.update("Extracting [1/3] a.7z")
+        model.update("Extracting [2/3] b.rar (316 MB, this can take a few minutes)")
+        self.assertEqual(model.rows["a.7z"].status, "Unpacked")
+        self.assertEqual(model.rows["b.rar"].status, "Unpacking")
+        self.assertEqual(model.stage_text(), "Unpacking archives: 2 of 3")
+        model.update("Extracting [3/3] c.zip")
+        model.update("Applying the recorded mods. See Open log for details after this step.")
+        model.update("[1/4] Mod A")
+        model.update("[2/4] Mod B")
+        model.update("[2/4] Mod B\nHoloPatcher: [Note] patching")  # the patcher's lines repeat the step
+        self.assertEqual(model.rows["b.rar"].status, "Installing")
+        self.assertEqual(model.rows["a.7z"].status, "Installed")
+        model.update("[3/4] Mod B patch")
+        model.update("[4/4] Mod C")
+        model.update("Verifying the installed game against the recorded baseline")
+        model.update("Checked 21398 files")
+        self.assertEqual(model.stage_text(), "Verifying the game: 21,398 files checked")
+        model.update("Installation passed verification. Co-op is ready to launch.")
+        self.assertTrue(model.finished)
+        self.assertEqual(model.overall_fraction(), 1.0)
+        self.assertEqual({row.status for row in model.rows.values()}, {"Installed"})
+
+    def test_progress_only_rises_through_the_stages(self):
+        model = self.model()
+        seen = []
+        for message in ("Checking and copying your clean Steam install", "Extracting [1/3] a.7z",
+                        "Extracting [3/3] c.zip", "[1/4] Mod A", "[4/4] Mod C", "Verifying the installed game"):
+            model.update(message)
+            seen.append(model.overall_fraction())
+        self.assertEqual(seen, sorted(seen))
+
+    def test_a_failure_marks_the_archive_it_was_on(self):
+        model = self.model()
+        model.update("Extracting [2/3] b.rar")
+        model.fail("Could not extract b.rar: tar exited with -1073741510 (0xC000013A)\nCommand: tar")
+        row = model.rows["b.rar"]
+        self.assertEqual((row.status, row.group), ("Failed", setup_progress.FAILED))
+        self.assertIn("0xC000013A", row.detail)
+        self.assertNotIn("Command", row.detail)
+        self.assertTrue(model.stopped)
+
+    def test_a_cancellation_stops_without_failing_anything(self):
+        model = self.model()
+        model.update("Extracting [1/3] a.7z")
+        model.cancel()
+        self.assertEqual(model.rows["a.7z"].status, "Stopped")
+        self.assertEqual(model.summary().get(setup_progress.FAILED), None)
 
 
 class TarReliabilityTests(unittest.TestCase):
