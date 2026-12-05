@@ -27,6 +27,7 @@
 #include "reone/graphics/preset.h"
 #include "reone/net/joincode.h"
 #include "reone/system/gamedetect.h"
+#include "reone/system/logspec.h"
 #include "reone/system/types.h"
 
 using namespace boost::program_options;
@@ -103,11 +104,6 @@ static std::filesystem::path detectLinuxInstall() {
 std::unique_ptr<Options> OptionsParser::parse() {
     auto options = std::make_unique<Options>();
     applySteamDeckDefaults(*options);
-
-    int defaultLogChannels = 0;
-    for (const auto &entry : options->logging.channels) {
-        defaultLogChannels |= static_cast<int>(entry.first);
-    }
 
     // Initialize options description
 
@@ -212,9 +208,8 @@ std::unique_ptr<Options> OptionsParser::parse() {
         ("voices3d", value<int>()->default_value(options->audio.voices3D), "number of 3D voices")                               //
         ("envstreaming", value<bool>()->default_value(options->audio.streamedReverb), "reverb streamed 3D sounds")              //
         ("envnonstreaming", value<bool>()->default_value(options->audio.unstreamedReverb), "reverb unstreamed 3D sounds")       //
-        ("logsev", value<int>()->default_value(static_cast<int>(options->logging.severity)), "minimum log severity")            //
-        ("logch", value<int>()->default_value(defaultLogChannels), "log channel mask for debug and info messages")                                            //
-        ("renderdiag", value<bool>()->default_value(true), "log render diagnostics (once per problem) whatever the channel mask");
+        ("logsev", value<std::string>()->default_value(formatLogSpec(options->logging.spec)), "log levels, such as info or info,script=trace") //
+        ("renderdiag", value<bool>()->default_value(true), "log render diagnostics (once per problem) whatever the log levels");
 
     // Tier 2 features: one boolean key each (graphicsFeatureToggles).
     for (const auto &toggle : graphicsFeatureToggles()) {
@@ -384,53 +379,12 @@ std::unique_ptr<Options> OptionsParser::parse() {
     options->audio.voices3D = vars["voices3d"].as<int>();
     options->audio.streamedReverb = vars["envstreaming"].as<bool>();
     options->audio.unstreamedReverb = vars["envnonstreaming"].as<bool>();
-    auto logSeverity = static_cast<LogSeverity>(vars["logsev"].as<int>());
-    options->logging.severity = logSeverity;
-
-    std::map<LogChannel, LogSeverity> logChannels;
-    int logChannelsMask = vars["logch"].as<int>();
-    if ((logChannelsMask & static_cast<int>(LogChannel::Global)) != 0) {
-        logChannels.emplace(LogChannel::Global, logSeverity);
+    options->logging = parseLogSpec(vars["logsev"].as<std::string>());
+    // Render diagnostics are this fork's: on unless --renderdiag 0, whatever
+    // the log spec gives the render channel.
+    if (!vars["renderdiag"].as<bool>()) {
+        options->logging.spec.channelSeverities.insert_or_assign(LogChannel::Render, LogSeverity::None);
     }
-    if ((logChannelsMask & static_cast<int>(LogChannel::Resources)) != 0) {
-        logChannels.emplace(LogChannel::Resources, logSeverity);
-    }
-    if ((logChannelsMask & static_cast<int>(LogChannel::Resources2)) != 0) {
-        logChannels.emplace(LogChannel::Resources2, logSeverity);
-    }
-    if ((logChannelsMask & static_cast<int>(LogChannel::Graphics)) != 0) {
-        logChannels.emplace(LogChannel::Graphics, logSeverity);
-    }
-    if ((logChannelsMask & static_cast<int>(LogChannel::Audio)) != 0) {
-        logChannels.emplace(LogChannel::Audio, logSeverity);
-    }
-    if ((logChannelsMask & static_cast<int>(LogChannel::GUI)) != 0) {
-        logChannels.emplace(LogChannel::GUI, logSeverity);
-    }
-    if ((logChannelsMask & static_cast<int>(LogChannel::Perception)) != 0) {
-        logChannels.emplace(LogChannel::Perception, logSeverity);
-    }
-    if ((logChannelsMask & static_cast<int>(LogChannel::Conversation)) != 0) {
-        logChannels.emplace(LogChannel::Conversation, logSeverity);
-    }
-    if ((logChannelsMask & static_cast<int>(LogChannel::Combat)) != 0) {
-        logChannels.emplace(LogChannel::Combat, logSeverity);
-    }
-    if ((logChannelsMask & static_cast<int>(LogChannel::Script)) != 0) {
-        logChannels.emplace(LogChannel::Script, logSeverity);
-    }
-    // The Script2 bit turns the script channel on. The Script3 bit adds the
-    // VM's instruction trace wherever logsev shows debug lines.
-    if ((logChannelsMask & static_cast<int>(LogChannel::Script2)) != 0) {
-        logChannels.emplace(LogChannel::Script, logSeverity);
-    }
-    if ((logChannelsMask & static_cast<int>(LogChannel::Script3)) != 0) {
-        logChannels.insert_or_assign(LogChannel::Script, logSeverity <= LogSeverity::Debug ? LogSeverity::Trace : logSeverity);
-    }
-    if ((logChannelsMask & static_cast<int>(LogChannel::Render)) != 0 || vars["renderdiag"].as<bool>()) {
-        logChannels.insert_or_assign(LogChannel::Render, logSeverity);
-    }
-    options->logging.channels = std::move(logChannels);
 
     options->commandsFile = vars["commands-file"].as<std::string>();
     options->controlPort = vars["control-port"].as<int>();
