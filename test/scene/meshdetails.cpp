@@ -56,14 +56,24 @@ public:
         glm::vec3 firstLightColor;
         float uvJitterAmplitude;
         float uvJitterSpeed;
+        bool transparent;
+        Texture *envMap;
+        Texture *envMapCube;
     };
 
     void draw(Mesh &, Material &material, const glm::mat4 &, const glm::mat4 &) override {
+        auto bound = [&material](Material::TextureUnit unit) -> Texture * {
+            auto it = material.textures.find(unit);
+            return it != material.textures.end() ? &it->second.get() : nullptr;
+        };
         draws.push_back({material.objectLighting,
                          material.numObjectLights,
                          material.objectLights[0].color,
                          material.uvJitterAmplitude,
-                         material.uvJitterSpeed});
+                         material.uvJitterSpeed,
+                         material.type == MaterialType::TransparentModel,
+                         bound(TextureUnits::envMap),
+                         bound(TextureUnits::envMapCube)});
     }
     void drawSkinned(Mesh &, Material &, const glm::mat4 &, const glm::mat4 &, const std::vector<glm::mat4> &) override {}
     void drawDangly(Mesh &, Material &, const glm::mat4 &, const glm::mat4 &, const std::vector<glm::vec4> &) override {}
@@ -242,6 +252,63 @@ TEST(MeshLightDetails, VC_M_reattach_only_a_reattachable_reference_moves_to_anot
 
     EXPECT_EQ(target.get(), movable->parent());
     EXPECT_EQ(effect->getNodeByName("omenref02"), fixed->parent());
+}
+
+// #165: the HD head textures of popular mods (N_TraskH, P_CarthH01, PMHC01)
+// are DXT5 with alpha 191-255 and no TXI, on head meshes whose transparency
+// hint is 0. Retail draws them opaque, while it blends Taris HR's
+// LTS_Shad01 (DXT5, no TXI, hint 0) on a room. What sets the head apart is
+// the creature's appearance.2da envmap, which makes the alpha a reflection
+// mask.
+TEST(MeshLightDetails, VC_M_headalpha_creature_envmap_makes_head_texture_alpha_a_mask) {
+    DetailsFixture f;
+    f.texture->setPixelFormat(PixelFormat::DXT5);
+    auto root = DetailsFixture::node(0, "n_traskh", nullptr);
+    f.addMesh(*root, 1, "head", 0);
+    auto head = f.build(root, ModelUsage::Creature);
+    auto mesh = static_cast<MeshSceneNode *>(head->getNodeByName("head"));
+    ASSERT_TRUE(mesh->isTransparent()) << "alpha with no envmap is transparency";
+
+    auto envmap = std::make_shared<Texture>("cm_default", TextureType::CubeMap, Texture::Properties());
+    head->setEnvironmentMap(envmap);
+
+    EXPECT_FALSE(mesh->isTransparent());
+    RecordingRenderPass pass;
+    mesh->render(pass);
+    ASSERT_EQ(1ull, pass.draws.size());
+    EXPECT_FALSE(pass.draws[0].transparent);
+    EXPECT_EQ(envmap.get(), pass.draws[0].envMapCube);
+}
+
+TEST(MeshLightDetails, VC_M_headalpha_txi_envmap_keeps_precedence_over_the_creature_envmap) {
+    DetailsFixture f;
+    f.texture->setPixelFormat(PixelFormat::DXT5);
+    Texture::Features features;
+    features.envmapTexture = "cm_baremetal";
+    f.texture->setFeatures(features);
+    auto root = DetailsFixture::node(0, "n_darthmalakh", nullptr);
+    f.addMesh(*root, 1, "head", 0);
+    auto head = f.build(root, ModelUsage::Creature);
+    auto mesh = static_cast<MeshSceneNode *>(head->getNodeByName("head"));
+
+    head->setEnvironmentMap(std::make_shared<Texture>("cm_default", TextureType::CubeMap, Texture::Properties()));
+
+    RecordingRenderPass pass;
+    mesh->render(pass);
+    ASSERT_EQ(1ull, pass.draws.size());
+    EXPECT_FALSE(pass.draws[0].transparent);
+    EXPECT_EQ(f.texture.get(), pass.draws[0].envMap) << "the TXI's envmap, as the mock resolves it";
+    EXPECT_EQ(nullptr, pass.draws[0].envMapCube);
+}
+
+TEST(MeshLightDetails, VC_M_headalpha_room_decal_alpha_without_envmap_still_blends) {
+    DetailsFixture f;
+    f.texture->setPixelFormat(PixelFormat::DXT5);
+    auto root = DetailsFixture::node(0, "m08aa_10a", nullptr);
+    f.addMesh(*root, 1, "shadow", 0);
+    auto room = f.build(root, ModelUsage::Room);
+
+    EXPECT_TRUE(static_cast<MeshSceneNode *>(room->getNodeByName("shadow"))->isTransparent());
 }
 
 TEST(MeshLightDetails, VC_M_aim_holds_reattachable_references_at_a_world_point_across_updates) {
