@@ -789,6 +789,10 @@ class ShortcutAndSupportTests(Fixture):
         self.assertEqual(sorted(repointed), sorted(str(link) for link, target in links.items() if target == stale_target))
         links[desktop / f"{installer.SHORTCUT_NAME}.lnk"] = None
         links[programs / f"{installer.SHORTCUT_NAME}.lnk"] = None
+        # The older shortcut beside the new one on the Desktop is a duplicate: removed.
+        duplicate = desktop / "Play KotOR Co-op.cmd - Shortcut.lnk"
+        self.assertFalse(duplicate.exists())
+        del links[duplicate]
         for link, target in links.items():
             found = shell("$l = (New-Object -ComObject WScript.Shell).CreateShortcut($env:L); "
                           "[Console]::Out.Write($l.TargetPath + '|' + $l.WorkingDirectory)", L=str(link))
