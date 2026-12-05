@@ -60,6 +60,20 @@ static constexpr int kUnavailableFeatStrRef = 42184;
 static constexpr int kK1FeatsLeftStrRef = 48215;
 static constexpr int kTSLFeatsLeftStrRef = 48730;
 
+// A feat in the log: its name and row (#169).
+static std::string featLabel(IFeats &feats, FeatType feat) {
+    auto row = feats.get(feat);
+    return (row && !row->name.empty() ? "'" + row->name + "' " : std::string()) + "(" + std::to_string(static_cast<int>(feat)) + ")";
+}
+
+static std::string featList(IFeats &feats, const std::set<FeatType> &chosen) {
+    std::string result;
+    for (auto feat : chosen) {
+        result += (result.empty() ? "" : ", ") + featLabel(feats, feat);
+    }
+    return result.empty() ? "none" : result;
+}
+
 static IconChain::State getIconState(CharGenFeats::FeatStatus status) {
     switch (status) {
     case CharGenFeats::FeatStatus::Owned:
@@ -97,6 +111,8 @@ void CharGenFeats::onGUILoaded() {
     };
     callbacks.onItemFocusCleared = [this]() {
         resetFocusedFeatName();
+        // Select chooses the focused feat: with none, it has nothing to do.
+        _controls.BTN_SELECT->setDisabled(true);
     };
     callbacks.onItemDoubleClick = [this](const std::string &item) {
         onFeatActivated(item);
@@ -206,6 +222,8 @@ void CharGenFeats::reset(bool levelUp, bool bonus, std::set<FeatType> originalFe
     refreshControls();
     _controls.BTN_SELECT->setDisabled(true);
     _controls.BTN_RECOMMENDED->setDisabled(_points <= 0);
+    info("Character generation: " + std::string(bonus ? "bonus " : "") + "feats: " + std::to_string(_points) + " to choose, " +
+         std::to_string(_availableFeats.size()) + " choosable of " + std::to_string(_displayEntries.size()) + " shown");
 }
 
 CreatureAttributes CharGenFeats::choiceAttributes() const {
@@ -267,6 +285,8 @@ void CharGenFeats::recommend() {
             addChosenFeat(feat);
         }
     }
+    info("Character generation: recommended feats: " + featList(_services.game.feats, _selectedFeats) + "; " +
+         std::to_string(_remaining) + " left");
     refreshSelectionControls();
     refreshIconChainStates();
 }
@@ -288,25 +308,32 @@ CharGenFeats::FeatStatus CharGenFeats::getFeatStatus(FeatType feat) const {
 }
 
 void CharGenFeats::pickFeat(FeatType feat) {
+    const std::string label = featLabel(_services.game.feats, feat);
+    const auto refused = [&](const char *why, int strRef) {
+        info("Character generation: feat " + label + " not chosen: " + why);
+        showMessage(strRef);
+    };
     switch (getFeatStatus(feat)) {
     case FeatStatus::Available:
         if (_remaining == 0) {
-            showMessage(kNoPicksLeftStrRef);
+            refused("no picks left", kNoPicksLeftStrRef);
             return;
         }
         addChosenFeat(feat);
+        info("Character generation: feat " + label + " chosen; " + std::to_string(_remaining) + " left");
         break;
     case FeatStatus::Chosen:
         removeChosenFeat(feat);
+        info("Character generation: feat " + label + " taken back; " + std::to_string(_remaining) + " left");
         break;
     case FeatStatus::Granted:
-        showMessage(kGrantedFeatStrRef);
+        refused("the level grants it", kGrantedFeatStrRef);
         return;
     case FeatStatus::Owned:
-        showMessage(kOwnedFeatStrRef);
+        refused("already held", kOwnedFeatStrRef);
         return;
     case FeatStatus::Unavailable:
-        showMessage(kUnavailableFeatStrRef);
+        refused("not available", kUnavailableFeatStrRef);
         return;
     }
     refreshSelectionControls();
@@ -343,9 +370,11 @@ void CharGenFeats::showMessage(int strRef) {
 
 void CharGenFeats::accept() {
     if (_remaining > 0 && !_availableFeats.empty()) {
+        info("Character generation: feats not accepted: " + std::to_string(_remaining) + " still to choose");
         showMessage(_game.isTSL() ? kTSLFeatsLeftStrRef : kK1FeatsLeftStrRef);
         return;
     }
+    info("Character generation: feats accepted: " + featList(_services.game.feats, _selectedFeats));
     updateCharacter();
     if (!_bonus && _bonusFeats > 0) {
         _charGen.openBonusFeats();
@@ -507,7 +536,9 @@ void CharGenFeats::resetFocusedFeatName() {
 }
 
 void CharGenFeats::onFeatFocused(const std::string &feat) {
-    showFeatDescription(static_cast<FeatType>(std::stoi(feat)));
+    const auto type = static_cast<FeatType>(std::stoi(feat));
+    info("Character generation: feat " + featLabel(_services.game.feats, type) + " focused");
+    showFeatDescription(type);
     _controls.BTN_SELECT->setDisabled(false);
 }
 
@@ -529,6 +560,7 @@ void CharGenFeats::selectFirstEntryForCapture() {
 void CharGenFeats::activateFocusedFeat() {
     const IconChain::Item *item = _controls.ICONCHAIN_FEATS->focusedItem();
     if (!item) {
+        info("Character generation: Select pressed with no feat focused");
         return;
     }
     onFeatActivated(item->tag);
