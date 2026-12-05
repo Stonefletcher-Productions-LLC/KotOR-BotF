@@ -6,7 +6,7 @@ $work = Join-Path $env:TEMP "kotor-coop-report-$stamp"
 New-Item -ItemType Directory -Force $work | Out-Null
 $what = Read-Host "What happened? (one line, optional)"
 Set-Content -Path (Join-Path $work "description.txt") -Value $what -Encoding utf8
-foreach ($name in @("engine.log", "reone.cfg", "reone_settings.ini")) {
+foreach ($name in @("engine.log", "engine.prev.log", "launcher.log", "reone.cfg", "reone_settings.ini")) {
     $p = Join-Path $Root $name
     if (Test-Path $p) { Copy-Item $p $work }
 }

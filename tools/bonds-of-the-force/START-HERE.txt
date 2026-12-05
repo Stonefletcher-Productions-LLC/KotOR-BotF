@@ -1,15 +1,42 @@
 ﻿BONDS OF THE FORCE INSTALLER
 Stone Fletcher Productions
 
-This preview targets the recorded English Steam KotOR 1 build (app 32370,
-build 4143502). You need your own copy of the game and enough disk space for
-the downloads, their extracted contents, and a separate 26 GB game copy.
-Keep the installer files together in the folder created by extracting this ZIP.
+Requirements
+- Windows 10 or 11, 64-bit.
+- KotOR 1 from Steam, English, unmodded (app 32370, build 4143502).
+  The installer works from a separate copy and never changes your Steam game.
+- About 90 GB free on the setup drive while setting up: about 27 GB for the
+  game copy, 24 GB of mod archives and 32 GB of extracted files, plus 3 GB
+  for temporary files. About 50 GB stays in use afterwards (game copy and the
+  cached archives).
+- A graphics card and driver with OpenGL 4.0. Remote Desktop, virtual
+  machines and very old Intel graphics are not supported.
+- An internet connection, plus free accounts on the mod sites (such as Nexus
+  Mods) for the archives you download yourself.
+
+Before you start
+Extract the whole ZIP to a folder first (right-click it, Extract All), then
+run the installer from that folder. Do not run it from inside the ZIP: it
+needs the files beside it. Keep the installer files together.
 
 Windows may show "Windows protected your PC" the first time you open the
-installer, because this preview is not code-signed. Select More info, then
-Run anyway. To confirm your download is intact, compare the ZIP with the
-SHA-256 value published alongside it.
+installer or the game, because this preview is not code-signed. Select More
+info, then Run anyway. On Windows 11, Smart App Control can block unsigned
+apps outright, with no Run anyway option. The only way past it is to turn
+Smart App Control off in Windows Security > App & browser control. That is
+your choice: on some Windows versions it cannot be turned back on without
+reinstalling Windows. To confirm your download is intact, compare the ZIP
+with the SHA-256 value published alongside it.
+
+By default, setup goes in "<game drive>\Bonds of the Force", for example
+D:\Bonds of the Force when KotOR is installed on D:. An earlier setup in
+%LOCALAPPDATA%\Bonds of the Force keeps being used. Choose another folder
+in Advanced.
+
+Antivirus software sometimes quarantines HoloPatcher.exe, the mod patcher
+inside Unique Sith Governor (USG1.2.7z). If setup reports it missing or
+changed, restore it from quarantine or add an exclusion for the setup folder,
+then run setup again.
 
 Already set up?
 Open the installer and select Launch co-op. To check an existing installation,
@@ -41,12 +68,21 @@ New setup
    archive intact and let the installer select its internal options.
    Sign in on the mod site if prompted. Save the downloads in Downloads
    or import them from another folder.
+   Some mods are offered under a different name than the list shows. The
+   installer names the exact file to get: download that file, not just any
+   file from the mod's page.
+   On Nexus Mods, use "Manual download" (with a free account, then "Slow
+   download"). The installer cannot download from Nexus for you.
 4. Select Set up and launch again if you downloaded more files. The installer
    uses the archives it has cached, makes a separate copy of the game,
    applies the recovered recipe, and compares the result with the recorded
-   resource digest. The status shows the current archive, mod, or verification
-   count. If setup stops, open the log for the failed step. Setup keeps valid
-   downloads and rebuilds the working copy on retry.
+   resource digest. While it runs, the progress view shows an overall bar,
+   a bar for the current stage, and each mod as done, in progress, needing a
+   download, or failed. Large archives take several minutes to extract or
+   patch with no visible change; the status line shows how long the current
+   step has run. If setup stops, open the log for the failed step. Setup
+   keeps valid downloads and rebuilds the working copy on retry. To ask for
+   help, open Advanced and select Save support bundle, then send that file.
    Select Cancel setup to stop. A download can take until its current network
    read finishes to cancel. Setup keeps downloads it has already validated.
 5. After verification, the installer opens the BoTF launcher. Paste the host's
