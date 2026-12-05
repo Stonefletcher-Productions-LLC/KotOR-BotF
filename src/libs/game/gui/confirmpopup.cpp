@@ -110,8 +110,11 @@ void ConfirmPopup::onGUILoaded() {
     if (_fourthButton) _baseFourth = _fourthButton->authoredExtent();
 
     _messageExtent = _controls.LB_MESSAGE->protoItem().extent();
-    _iconSize = std::max(1, static_cast<int>(std::lround(kIconSize * _gui->scale())));
-    _iconPadding = std::max(1, static_cast<int>(std::lround(kIconPadding * _gui->scale())));
+    // The icon's size is in the stock box's 640x480 units; a high-resolution
+    // layout counts its own, smaller units.
+    const float iconScale = _gui->scale() * _gui->authoredUnitScale();
+    _iconSize = std::max(1, static_cast<int>(std::lround(kIconSize * iconScale)));
+    _iconPadding = std::max(1, static_cast<int>(std::lround(kIconPadding * iconScale)));
 
     auto icon = _gui->newControl(ControlType::Label, kIconControlTag);
     Control::Extent iconExtent;
@@ -122,7 +125,7 @@ void ConfirmPopup::onGUILoaded() {
     icon->setExtent(std::move(iconExtent));
     // KotOR tiles the icon's art over the icon, measured at the layout's
     // scale; TSL stretches it.
-    icon->setPresentationScale(_gui->scale());
+    icon->setPresentationScale(iconScale);
     icon->setBorderFillStyle(_game.isTSL() ? Control::Border::FillStyle::Stretch : Control::Border::FillStyle::Tile);
     icon->setSharpenBorderFillAlpha(true);
     icon->setVisible(false);

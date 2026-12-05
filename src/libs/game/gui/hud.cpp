@@ -828,6 +828,9 @@ void HUD::layoutPausePanel(PauseReason reason) {
     auto &unpause = *_pauseControls.BTN_UNPAUSE;
 
     const float scale = _pauseGUI->scale();
+    // The margins are in the stock panel's units; a high-resolution layout's
+    // own units are smaller.
+    const float marginScale = scale * _pauseGUI->authoredUnitScale();
     auto scaled = [scale](const Control::Extent &authored) {
         return Control::Extent {
             static_cast<int>(std::lround(authored.left * scale)),
@@ -862,12 +865,12 @@ void HUD::layoutPausePanel(PauseReason reason) {
             const int press = !minigame ? kK2PausePressStrRef : (swoop ? kK2SwoopPausePressStrRef : kK2MinigamePausePressStrRef);
             pressLabel.setTextMessage(_game.getInterfaceText(press));
         }
-        pressExtent.top = reasonExtent.top + reasonExtent.height + static_cast<int>(std::lround(kPausePromptGap * scale));
+        pressExtent.top = reasonExtent.top + reasonExtent.height + static_cast<int>(std::lround(kPausePromptGap * marginScale));
         pressExtent.height = textHeight(pressLabel);
         last = pressExtent;
     }
     Control::Extent panelExtent = scaled(root.authoredExtent());
-    panelExtent.height = last.top + last.height + static_cast<int>(std::lround(kPausePanelBottomPadding * scale));
+    panelExtent.height = last.top + last.height + static_cast<int>(std::lround(kPausePanelBottomPadding * marginScale));
     Control::Extent unpauseExtent {reasonExtent.left, reasonExtent.top, reasonExtent.width, panelExtent.height};
 
     // Top-right, just under the menu bar; in a minigame, centred.
