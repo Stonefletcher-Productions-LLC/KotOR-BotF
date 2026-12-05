@@ -26,7 +26,23 @@ import replay
 
 TITLE = "Bonds of the Force Installer"
 HERE = Path(sys.executable if getattr(sys, "frozen", False) else __file__).resolve().parent
-DEFAULT_HOME = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "Bonds of the Force"
+# Earlier installers set up here; a setup or download cache found here stays.
+LEGACY_HOME = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "Bonds of the Force"
+DEFAULT_HOME = LEGACY_HOME
+SETUP_FOLDER_NAME = "Bonds of the Force"
+
+
+def default_home(game=""):
+    """Where a new setup goes: beside the game, at the root of its drive,
+    not in AppData. The game copy and mod cache take tens of gigabytes, and
+    the game's drive is the one the player chose for games. An existing
+    setup in the earlier default folder keeps being used."""
+    if any((LEGACY_HOME / name).exists() for name in ("installed", "archives")):
+        return LEGACY_HOME
+    anchor = Path(game).anchor if game else ""
+    if not anchor:
+        anchor = os.environ.get("SystemDrive", "C:") + "\\"
+    return Path(anchor) / SETUP_FOLDER_NAME
 
 
 BACKUP_NAME = re.compile(r"backup-\.b-[a-z0-9_]{8}")
@@ -522,8 +538,9 @@ class Installer:
     def __init__(self, root):
         self.root = root
         self.catalog = acquire.load_catalog(HERE / "archive-catalog.json")
-        self.home = tk.StringVar(value=str(DEFAULT_HOME))
-        self.game = tk.StringVar(value=steam_game())
+        game = steam_game()
+        self.home = tk.StringVar(value=str(default_home(game)))
+        self.game = tk.StringVar(value=game)
         self.status = tk.StringVar()
         self.show_all = tk.BooleanVar()
         self.events = queue.Queue()
@@ -805,6 +822,11 @@ class Installer:
                     self.status.set("The cache is unchanged. Select Import selected file again with the correct archive.")
                 else:
                     messagebox.showerror(TITLE, result)
+            elif kind == "cancelled":
+                self.status.set(result)
+                messagebox.showinfo(TITLE, f"{result}\n\nIt stopped during: {self.last_progress}\n\n"
+                                    "Select Set up and launch to continue. Large archives can take several "
+                                    "minutes to extract; the status line shows how long the current step has run.")
             elif result:
                 self.status.set(result)
             if kind == "done" and getattr(result, "backup", None) and messagebox.askyesno(
@@ -1029,10 +1051,19 @@ class Installer:
                                          f"Repair passed verification. Previous setup saved in {backup}.{leftover}")
                 return f"Installation passed verification. Co-op is ready to launch.{leftover}"
             except Exception as error:
+                # The log says why setup stopped, and where: a stop with no
+                # line after the last step reads as a silent failure.
+                cancelled = isinstance(error, acquire.SetupCancelled)
+                stopped = "Setup was cancelled" if cancelled else f"Setup stopped: {type(error).__name__}: {error}"
+                try:
+                    with log.open("a", encoding="utf-8") as stream:
+                        print(f"{stopped} (during: {getattr(self, 'last_progress', '')})", file=stream)
+                except OSError:
+                    pass
                 cleanup = ""
                 if stage.resolve() == stage and stage.parent == home:
                     cleanup = remove_work_files(stage) + remove_work_files(extracted)
-                if isinstance(error, acquire.SetupCancelled) and not cleanup:
+                if cancelled and not cleanup:
                     raise
                 hint = ""
                 if isinstance(error, OSError) and error.filename and len(str(error.filename)) >= 260:

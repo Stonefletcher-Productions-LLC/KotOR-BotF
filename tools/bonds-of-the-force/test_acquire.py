@@ -4,13 +4,20 @@ import hashlib
 import os
 from pathlib import Path, PurePosixPath
 import queue
+import struct
 import tempfile
 import unittest
+import urllib.error
 from unittest import mock
 import zipfile
 
 import acquire
 import installer
+
+
+def seven_zip(payload):
+    """A minimal 7z file: its start header records that its header ends at the file's end."""
+    return bytes.fromhex("377abcaf271c") + bytes(6) + struct.pack("<QQ", len(payload), 0) + bytes(4) + payload
 
 
 class ZipExtractionTests(unittest.TestCase):
@@ -91,10 +98,80 @@ class EscapedFilenameTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             download = root / "Ajunta's Swords.7z"
-            download.write_bytes(bytes.fromhex("377abcaf271c") + b"payload")
+            download.write_bytes(seven_zip(b"payload"))
             cached = acquire.import_archive(self.entry, download, root / "archives")
             self.assertEqual(cached.name, "Ajunta&#39;s Swords.7z")
             self.assertEqual(acquire.inspect_archives([self.entry], root / "archives"), [])
+
+
+class IssueReportTests(unittest.TestCase):
+    """Problems a friend's v0.2.5 install hit (DESKTOP-EH736B8, 2026-12-04)."""
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+
+    def test_a_truncated_7z_is_refused_at_once(self):
+        # A browser's partial copy of the 16.6 GB cutscene archive stood in the cache.
+        whole = seven_zip(b"x" * 100)
+        complete = self.root / "k1rs.7z"
+        complete.write_bytes(whole)
+        acquire._verify({"filename": "k1rs.7z"}, complete)
+        partial = self.root / "partial.7z"
+        partial.write_bytes(whole[:80])
+        with self.assertRaises(ValueError) as caught:
+            acquire._verify({"filename": "partial.7z"}, partial)
+        self.assertIn("incomplete", str(caught.exception))
+        self.assertEqual(acquire.inspect_archives([{"filename": "partial.7z"}], self.root),
+                         [{"filename": "partial.7z"}])
+
+    def test_a_nexus_repack_is_accepted_by_the_files_the_build_uses(self):
+        # Nexus serves DantTrainingLS-66-1-0.zip with no DTL/ folder, in place of DTL.rar.
+        def nexus_zip(name, changes):
+            path = self.root / name
+            with zipfile.ZipFile(path, "w") as archive:
+                archive.writestr("tslpatchdata/changes.ini", changes)
+                archive.writestr("ReadMe.txt", b"different read-me")
+            return path
+        good = hashlib.sha256(b"[Settings]").hexdigest()
+        entry = {"filename": "DTL.rar", "extract_root": "DTL", "members": ["DTL"],
+                 "upstream": {"filename": "DantTrainingLS-66-1-0.zip",
+                              "files": {"tslpatchdata/changes.ini": good},
+                              "layout": [{"from": "", "to": "DTL"}]}}
+        right = nexus_zip("DantTrainingLS-66-1-0.zip", b"[Settings]")
+        cache = self.root / "archives"
+        acquire.import_archive(entry, right, cache)
+        out = self.root / "out"
+        acquire.unpack_archives([entry], cache, out, log=lambda _: None)
+        self.assertEqual((out / "DTL/DTL/tslpatchdata/changes.ini").read_bytes(), b"[Settings]")
+        wrong = nexus_zip("other.zip", b"[Settings] changed")
+        wrong = wrong.rename(self.root / "x" / "DantTrainingLS-66-1-0.zip") if (self.root / "x").mkdir() is None else wrong
+        with self.assertRaises(ValueError):
+            acquire.import_archive(entry, wrong, self.root / "archives2")
+
+    def test_download_messages_name_the_file_to_get(self):
+        entry = {"filename": "LDD.rar", "upstream": {"filename": "Leviathan Differentiated Dialogue.7z"}}
+        self.assertEqual(acquire.wanted_download(entry), "Leviathan Differentiated Dialogue.7z")
+        self.assertEqual(acquire.wanted_download({"filename": "a.zip"}), "a.zip")
+
+    def test_a_new_setup_goes_beside_the_game_and_an_old_one_stays(self):
+        legacy = self.root / "AppData" / "Bonds of the Force"
+        with mock.patch.object(installer, "LEGACY_HOME", legacy):
+            self.assertEqual(installer.default_home(r"D:\SteamLibrary\steamapps\common\swkotor"),
+                             Path("D:\\") / "Bonds of the Force")
+            (legacy / "installed").mkdir(parents=True)
+            self.assertEqual(installer.default_home(r"D:\SteamLibrary\steamapps\common\swkotor"), legacy)
+
+    def test_a_busy_source_is_retried(self):
+        busy = urllib.error.HTTPError("https://deadlystream.com/x", 503, "busy", {}, None)
+        opener = mock.Mock()
+        opener.open.side_effect = [busy, "page"]
+        with mock.patch.object(acquire.time, "sleep"):
+            self.assertEqual(acquire._request(opener, "https://deadlystream.com/x"), "page")
+        opener.open.side_effect = urllib.error.HTTPError("https://deadlystream.com/x", 404, "gone", {}, None)
+        with self.assertRaises(urllib.error.HTTPError):
+            acquire._request(opener, "https://deadlystream.com/x")
 
 
 class DeadlyStreamPageTests(unittest.TestCase):
@@ -283,7 +360,7 @@ class UpstreamDownloadTests(unittest.TestCase):
 
     def test_the_pinned_repack_is_unpacked_as_before(self):
         repack = self.root / "Mod.7z"
-        repack.write_bytes(bytes.fromhex("377abcaf271c") + b"payload")
+        repack.write_bytes(seven_zip(b"payload"))
         self.assertEqual(acquire._verify(self.entry, repack), ".7z")
 
 
@@ -291,7 +368,7 @@ class ArchiveCacheTests(unittest.TestCase):
     """The archive cache may live on a drive without hard links, such as exFAT."""
 
     entry = {"filename": "mod.7z"}
-    payload = bytes.fromhex("377abcaf271c") + b"payload"
+    payload = seven_zip(b"payload")
 
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
@@ -318,7 +395,7 @@ class ArchiveCacheTests(unittest.TestCase):
     @unittest.skipUnless(os.name == "nt", "the installer runs on Windows")
     def test_publish_keeps_a_copy_another_installer_finished_first(self):
         self.without_hard_links()
-        other = bytes.fromhex("377abcaf271c") + b"other installer"
+        other = seven_zip(b"other installer")
         def write(stream):
             stream.write(self.payload)
             (self.cache / "mod.7z").write_bytes(other)
