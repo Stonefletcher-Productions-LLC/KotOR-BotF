@@ -97,6 +97,100 @@ class EscapedFilenameTests(unittest.TestCase):
             self.assertEqual(acquire.inspect_archives([self.entry], root / "archives"), [])
 
 
+class DeadlyStreamPageTests(unittest.TestCase):
+    def test_a_renamed_page_is_the_same_file(self):
+        old = "https://deadlystream.com/files/file/1006-bastilas-dark-bodysuit-by-quanon-revanator/"
+        renamed = ("https://deadlystream.com/files/file/1006-bastilas-dark-bodysuit-by-revanator-quanon-a-future-pilot/"
+                   "?do=download&csrfKey=abc")
+        self.assertTrue(acquire._same_deadly_stream_page(renamed, old))
+        other = "https://deadlystream.com/files/file/1007-something-else/?do=download"
+        self.assertFalse(acquire._same_deadly_stream_page(other, old))
+        offsite = "https://example.com/files/file/1006-x/?do=download"
+        self.assertFalse(acquire._same_deadly_stream_page(offsite, old))
+
+    def test_a_flexible_entry_is_fetched_only_with_a_pinned_alternative(self):
+        page = "https://deadlystream.com/files/file/1234-mod/"
+        self.assertIsNone(acquire._deadly_stream_page({"filename": "m.zip", "source_url": page, "flexible_format": True}))
+        pinned = {"filename": "m.zip", "source_url": page, "flexible_format": True,
+                  "upstream": {"filename": "m.7z", "sha256": "0" * 64, "prefix": "m"}}
+        self.assertEqual(acquire._deadly_stream_page(pinned), page)
+
+
+class WrongVariantTests(unittest.TestCase):
+    """A download of the wrong option has no recorded digest to catch it."""
+
+    entry = {"filename": "Mod.zip", "extract_root": "Mod", "members": ["Mod/Override"]}
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.cache = self.root / "archives"
+
+    def zip(self, name, member):
+        path = self.root / name
+        with zipfile.ZipFile(path, "w") as archive:
+            archive.writestr(member, b"data")
+        return path
+
+    def test_import_refuses_an_archive_without_the_recipe_folders(self):
+        wrong = self.zip("Mod.zip", "Mod/Optional/readme.txt")
+        with self.assertRaises(ValueError):
+            acquire.import_archive(self.entry, wrong, self.cache)
+        self.assertFalse((self.cache / "Mod.zip").exists())
+        right = self.zip("Mod.zip", "Mod/Override/a.tga")
+        acquire.import_archive(self.entry, right, self.cache)
+        self.assertTrue((self.cache / "Mod.zip").is_file())
+
+    def test_a_cached_wrong_download_is_set_aside_and_asked_for_again(self):
+        self.cache.mkdir()
+        with zipfile.ZipFile(self.cache / "Mod.zip", "w") as archive:
+            archive.writestr("Mod/Optional/readme.txt", b"data")
+        with self.assertRaises(ValueError):
+            acquire.unpack_archives([self.entry], self.cache, self.root / "out", log=lambda _: None)
+        self.assertTrue((self.cache / "Mod.zip.wrong-download").is_file())
+        self.assertEqual(acquire.inspect_archives([self.entry], self.cache), [self.entry])
+
+
+class FlexibleFormatNameTests(unittest.TestCase):
+    """Nexus serves the UCO compatibility patches as .rar; the catalog records .zip."""
+
+    entry = {"filename": "JC's Minor Fixes - Compatibility Patch-1282-4-1-1629713341.zip", "flexible_format": True}
+
+    def test_the_same_name_in_another_archive_format_is_found(self):
+        stem = "JC's Minor Fixes - Compatibility Patch-1282-4-1-1629713341"
+        self.assertTrue(acquire.names_entry(stem + ".rar", self.entry))
+        self.assertTrue(acquire.names_entry(stem + ".7z", self.entry))
+        self.assertFalse(acquire.names_entry(stem + ".txt", self.entry))
+        self.assertFalse(acquire.names_entry("JC's Minor Fixes.rar", self.entry))
+        self.assertFalse(acquire.names_entry(stem + ".rar", {"filename": stem + ".zip"}))
+
+    def test_folder_import_and_downloads_scan_find_the_rar(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            downloads = Path(temporary)
+            rar = downloads / "JC's Minor Fixes - Compatibility Patch-1282-4-1-1629713341.rar"
+            rar.write_bytes(b"Rar!\x1a\x07\x01\x00payload")
+            found = [downloads / name for name in acquire.archive_names(self.entry)
+                     if (downloads / name).is_file()]
+            self.assertEqual(found, [rar])
+            cached = acquire.import_archive(self.entry, rar, downloads / "archives")
+            self.assertEqual(cached.name, self.entry["filename"])
+
+    def test_a_bad_zip_beside_a_good_rar_does_not_hide_it(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            folder = Path(temporary)
+            stem = "JC's Minor Fixes - Compatibility Patch-1282-4-1-1629713341"
+            (folder / (stem + ".zip")).write_bytes(b"not an archive")
+            (folder / (stem + ".rar")).write_bytes(b"Rar!\x1a\x07\x01\x00payload")
+            cache = folder / "archives"
+            paths = [folder / name for name in acquire.archive_names(self.entry)]
+            self.assertEqual(acquire.import_first(self.entry, paths, cache), [])
+            self.assertTrue((cache / self.entry["filename"]).read_bytes().startswith(b"Rar!"))
+            (folder / (stem + ".rar")).write_bytes(b"also not an archive")
+            (cache / self.entry["filename"]).unlink()
+            self.assertEqual(len(acquire.import_first(self.entry, paths, cache)), 2)
+
+
 class UpstreamDownloadTests(unittest.TestCase):
     """A pinned repack (JAO.7z) also takes the source's own download of it:
     another name, format and layout, accepted only by its recorded digest."""
@@ -132,6 +226,60 @@ class UpstreamDownloadTests(unittest.TestCase):
             archive.writestr("extra.txt", b"changed upstream")
         with self.assertRaises(ValueError):
             acquire.import_archive(self.entry, self.download, self.cache)
+
+    def test_a_layout_moves_each_used_folder_and_drops_the_rest(self):
+        download = self.root / "Release v2.zip"
+        with zipfile.ZipFile(download, "w") as archive:
+            archive.writestr("Release/Installation/tslpatchdata/changes.ini", b"[Settings]")
+            archive.writestr("Release/Optional/Override/extra.tga", b"tga")
+            archive.writestr("Release/Readme.txt", b"read me")
+        entry = {
+            "filename": "Pinned.7z",
+            "extract_root": "Pinned",
+            "members": ["Pinned/Installation", "Pinned/Override"],
+            "upstream": {"filename": "Release v2.zip", "sha256": acquire.digest(download),
+                         "layout": [{"from": "Release/Installation", "to": "Pinned/Installation"},
+                                    {"from": "Release/Optional/Override", "to": "Pinned/Override"}]},
+        }
+        acquire.import_archive(entry, download, self.cache)
+        extracted = self.root / "laid-out"
+        acquire.unpack_archives([entry], self.cache, extracted, log=lambda _: None)
+        self.assertEqual((extracted / "Pinned/Pinned/Installation/tslpatchdata/changes.ini").read_bytes(), b"[Settings]")
+        self.assertEqual((extracted / "Pinned/Pinned/Override/extra.tga").read_bytes(), b"tga")
+        self.assertFalse((extracted / "Pinned/Release").exists())
+
+    def lay_out(self, files, layout):
+        folder = self.root / "Pinned"
+        for name, data in files.items():
+            (folder / name).parent.mkdir(parents=True, exist_ok=True)
+            (folder / name).write_bytes(data)
+        acquire._lay_out_upstream(folder, {"layout": layout})
+        return folder
+
+    def test_a_wrapper_folder_can_be_stripped_to_the_root(self):
+        folder = self.lay_out({"Release/Override/a.tga": b"a"}, [{"from": "Release", "to": ""}])
+        self.assertEqual((folder / "Override/a.tga").read_bytes(), b"a")
+        self.assertFalse((folder / "Release").exists())
+
+    def test_two_folders_merge_into_one_target_and_collisions_are_refused(self):
+        folder = self.lay_out({"A/Override/a.tga": b"a", "B/Override/b.tga": b"b"},
+                              [{"from": "A", "to": "Mod"}, {"from": "B", "to": "Mod"}])
+        self.assertEqual(sorted(p.name for p in (folder / "Mod/Override").iterdir()), ["a.tga", "b.tga"])
+        with self.assertRaises(ValueError):
+            self.lay_out({"C/Override/x.tga": b"1", "D/Override/x.tga": b"2"},
+                         [{"from": "C", "to": "Other"}, {"from": "D", "to": "Other"}])
+
+    def test_a_saved_web_page_or_wrong_file_is_refused_as_a_single_file(self):
+        entry = {"filename": "tar02_duelorg021.dlg"}
+        page = self.root / "tar02_duelorg021.dlg"
+        page.write_bytes(b"\r\n<!DOCTYPE html><html>Google Drive sign in</html>")
+        with self.assertRaises(ValueError):
+            acquire._verify(entry, page)
+        page.write_bytes(b"GFF V3.2 truncated")
+        with self.assertRaises(ValueError):
+            acquire._verify(entry, page)
+        page.write_bytes(b"DLG V3.2" + bytes(64))
+        acquire._verify(entry, page)
 
     def test_the_pinned_repack_is_unpacked_as_before(self):
         repack = self.root / "Mod.7z"

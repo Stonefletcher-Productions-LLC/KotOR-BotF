@@ -845,7 +845,7 @@
     ],
     "members": [],
     "flexible_format": false,
-    "source_url": null,
+    "source_url": "https://deadlystream.com/files/file/1430-k1-better-twilek-male-heads/",
     "source_candidates": [
       {
         "url": "https://deadlystream.com/files/file/1430-k1-better-twilek-male-heads/",
@@ -968,7 +968,8 @@
     "source_url": "https://deadlystream.com/files/file/2787-cinemalak-hd-malak-retexture/",
     "source_candidates": [],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+N_DarthMalak01.tga"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+N_DarthMalak01.tga",
+    "sha256": "04160ed9e2eef2c88a3ed644ec2be24e5cd765f67a7cca35106be062e20358cd"
   },
   {
     "filename": "Detran's Darth Revan.zip",
@@ -1116,12 +1117,17 @@
         "label": "Juhani Appearance Overhaul | Patch"
       }
     ],
-    "note": "Use the Download button on the Deadly Stream page (Juhani Appearance Overhaul.rar, v1.0.0). Do not run the mod's own installer: setup installs the body and lightsaber edition itself.",
+    "note": "Download Juhani Appearance Overhaul.rar from the source page. Setup checks it and uses the files the build needs; do not run the mod's own installer.",
     "search_url": "https://www.google.com/search?q=KotOR+mod+JAO.7z",
     "upstream": {
       "filename": "Juhani Appearance Overhaul.rar",
       "sha256": "e3469c2c9663a20da110875fd54050048f03ff855a4e78b7df1de23b24f3e6f0",
-      "prefix": "JAO/JAO"
+      "layout": [
+        {
+          "from": "",
+          "to": "JAO/JAO"
+        }
+      ]
     }
   },
   {
@@ -1711,7 +1717,7 @@
     ],
     "members": [],
     "flexible_format": false,
-    "source_url": null,
+    "source_url": "https://mega.nz/#!dFJBEYhA!FY9h6AmYVDizyVPZo_I3vXqAIWVrK1TUzT42msGqtpQ",
     "source_candidates": [
       {
         "url": "https://deadlystream.com/files/file/1123-hd-canderous-ordo/",
@@ -1722,7 +1728,7 @@
         "label": "HD Canderous Ordo | Patch"
       }
     ],
-    "note": "Match the original filename, version and option on the source page.",
+    "note": "Download Canderous Patch.rar from the source page and import it.",
     "search_url": "https://www.google.com/search?q=KotOR+mod+Canderous+Patch.rar"
   },
   {
@@ -1753,7 +1759,7 @@
     ],
     "members": [],
     "flexible_format": false,
-    "source_url": null,
+    "source_url": "https://deadlystream.com/files/file/1935-jolee-bindo-hd/",
     "source_candidates": [
       {
         "url": "https://deadlystream.com/files/file/1935-jolee-bindo-hd/",
@@ -1891,14 +1897,14 @@
       "lda_ehawk01.tga"
     ],
     "flexible_format": false,
-    "source_url": null,
+    "source_url": "https://www.gamefront.com/games/knights-of-the-old-republic/file/vurt-s-k1-hi-res-ebon-hawk-retexture",
     "source_candidates": [
       {
         "url": "https://www.gamefront.com/games/knights-of-the-old-republic/file/vurt-s-k1-hi-res-ebon-hawk-retexture",
         "label": "Hi-Res Ebon Hawk | Vurt's K1 Hi-Res Ebon Hawk Retexture"
       }
     ],
-    "note": "Match the original filename, version and option on the source page.",
+    "note": "Download vurt_k1_eh_retexture_v10.rar from the source page and import it.",
     "search_url": "https://www.google.com/search?q=KotOR+mod+vurt_k1_eh_retexture_v10.rar"
   },
   {
@@ -2064,7 +2070,7 @@
       "K1_HDStarsAndNebulas"
     ],
     "flexible_format": false,
-    "source_url": null,
+    "source_url": "https://deadlystream.com/files/file/491-kotor-high-quality-starfields-and-nebulas/",
     "source_candidates": [
       {
         "url": "https://deadlystream.com/files/file/491-kotor-high-quality-starfields-and-nebulas/",
@@ -2075,8 +2081,18 @@
         "label": "HQ Blasters | High Quality Blasters"
       }
     ],
-    "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+K1_HDStarsAndNebulasCENSORED.rar"
+    "note": "Download K1_HDStarsAndNebulas_1_3.zip from the source page. Setup checks it and uses the files the build needs; do not run the mod's own installer.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+K1_HDStarsAndNebulasCENSORED.rar",
+    "upstream": {
+      "filename": "K1_HDStarsAndNebulas_1_3.zip",
+      "sha256": "5f15be30ef787d2519fcfde7e434c414e320becbb54f0390585d7fdd6addb1d0",
+      "layout": [
+        {
+          "from": "",
+          "to": "K1_HDStarsAndNebulas"
+        }
+      ]
+    }
   },
   {
     "filename": "HQSkyboxesII_K1.7z",
@@ -2435,7 +2451,7 @@
       "Senni Vek Restoration/For Override"
     ],
     "flexible_format": false,
-    "source_url": "https://deadlystream.com/files/file/1090-senni-vek-mod/",
+    "source_url": "https://deadlystream.com/files/file/1090-senni-vek-mod/?changelog=3577",
     "source_candidates": [
       {
         "url": "https://deadlystream.com/files/file/2173-juhani-dialogue-restoration/",
@@ -2450,8 +2466,19 @@
         "label": "Sith Texture Restoration | Sith Soldier Texture Restoration"
       }
     ],
-    "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+Senni+Vek+Restoration+CENSORED.rar"
+    "note": "Download Senni Vek Restoration.zip from the source page (an older release: use the Download link on the linked version). Setup checks it and uses the files the build needs; do not run the mod's own installer.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Senni+Vek+Restoration+CENSORED.rar",
+    "source_release_id": "3577",
+    "upstream": {
+      "filename": "Senni Vek Restoration.zip",
+      "sha256": "d9f840b27c282d1fc29d4fa82b7e5369ed939ba1b4ff0db72bbe8e72c00d78ec",
+      "layout": [
+        {
+          "from": "Senni Vek Restoration/For Override",
+          "to": "Senni Vek Restoration/For Override"
+        }
+      ]
+    }
   },
   {
     "filename": "K1 Twi'lek Male NPC Diversity.7z",
@@ -2557,8 +2584,18 @@
         "label": "Ending Enhancement | Dark-Side Ending Cutscene Enhancement"
       }
     ],
-    "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+JCDE.7z"
+    "note": "Download Jedi Choice Dialogue Enhancement.zip from the source page. Setup checks it and uses the files the build needs; do not run the mod's own installer.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+JCDE.7z",
+    "upstream": {
+      "filename": "Jedi Choice Dialogue Enhancement.zip",
+      "sha256": "c6b1abc53056134163d9df75ef32e164b043ca98f34f3dd29bb0b5c6208a16c5",
+      "layout": [
+        {
+          "from": "Jedi Choice Dialogue Enhancement",
+          "to": "JCDE"
+        }
+      ]
+    }
   },
   {
     "filename": "J Dialogue Restoration.7z",
@@ -2581,8 +2618,18 @@
         "label": "Sith Texture Restoration | Sith Soldier Texture Restoration"
       }
     ],
-    "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+J+Dialogue+Restoration.7z"
+    "note": "Download Juhani Dialogue Restoration.zip from the source page. Setup checks it and uses the files the build needs; do not run the mod's own installer.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+J+Dialogue+Restoration.7z",
+    "upstream": {
+      "filename": "Juhani Dialogue Restoration.zip",
+      "sha256": "fa51c69d3e177a311b12a624e96c9afbd16e64ef714f241cac48acf6afd98465",
+      "layout": [
+        {
+          "from": "Juhani Dialogue Restoration/Installation",
+          "to": "J Dialogue Restoration/Installation"
+        }
+      ]
+    }
   },
   {
     "filename": "JC's Vision Enhancement for K1 v1.2.zip",
@@ -2620,15 +2667,26 @@
       "LDD"
     ],
     "flexible_format": false,
-    "source_url": "https://deadlystream.com/files/file/895-leviathan-differentiated-dialogue/",
+    "source_url": "https://deadlystream.com/files/file/895-leviathan-differentiated-dialogue/?changelog=2874",
     "source_candidates": [
       {
         "url": "https://deadlystream.com/files/file/895-leviathan-differentiated-dialogue/",
         "label": "New Leviathan Dialogue | Leviathan Differentiated Dialogue"
       }
     ],
-    "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+LDD.rar"
+    "note": "Download Leviathan Differentiated Dialogue.7z from the source page (an older release: use the Download link on the linked version). Setup checks it and uses the files the build needs; do not run the mod's own installer.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+LDD.rar",
+    "source_release_id": "2874",
+    "upstream": {
+      "filename": "Leviathan Differentiated Dialogue.7z",
+      "sha256": "c5134be18e19c1da7caacff1d903c34f63c5b72325c50e1cbbc8a367b3cb0033",
+      "layout": [
+        {
+          "from": "Leviathan Differentiated Dialogue",
+          "to": "LDD"
+        }
+      ]
+    }
   },
   {
     "filename": "Balanced Pazaak.zip",
@@ -2795,7 +2853,7 @@
       "SMRE"
     ],
     "flexible_format": false,
-    "source_url": null,
+    "source_url": "https://deadlystream.com/files/file/324-sunry-murder-recording-ehancement/",
     "source_candidates": [
       {
         "url": "https://deadlystream.com/files/file/324-sunry-murder-recording-ehancement/",
@@ -3051,7 +3109,7 @@
       "SAwL"
     ],
     "flexible_format": false,
-    "source_url": null,
+    "source_url": "https://deadlystream.com/files/file/693-sherruk-attacks-with-lightsabers/",
     "source_candidates": [
       {
         "url": "https://deadlystream.com/files/file/693-sherruk-attacks-with-lightsabers/",
@@ -3062,8 +3120,18 @@
         "label": "Sherruk with Lightsabers | Patch"
       }
     ],
-    "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+SAwL+CENSORED.rar"
+    "note": "Download sherruksabers.7z from the source page. Setup checks it and uses the files the build needs; do not run the mod's own installer.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+SAwL+CENSORED.rar",
+    "upstream": {
+      "filename": "sherruksabers.7z",
+      "sha256": "30a1e58d2eadfac4b510674a322ddf0940a7a776b1931c349b6bad837842cb03",
+      "layout": [
+        {
+          "from": "",
+          "to": "SAwL"
+        }
+      ]
+    }
   },
   {
     "filename": "SAWL Patch.rar",
@@ -3075,7 +3143,7 @@
       "SAWL Patch/Override"
     ],
     "flexible_format": false,
-    "source_url": null,
+    "source_url": "https://mega.nz/#!QNImBQSb!OPon0ZYbakcZpxZKMxSp559ezQWFU-wNXJ7Sj3ERBg4",
     "source_candidates": [
       {
         "url": "https://deadlystream.com/files/file/693-sherruk-attacks-with-lightsabers/",
@@ -3102,7 +3170,7 @@
         "label": "Yavin Station Hangar | this patch"
       }
     ],
-    "note": "Match the original filename, version and option on the source page.",
+    "note": "Download SAWL Patch.rar from the source page and import it.",
     "search_url": "https://www.google.com/search?q=KotOR+mod+SAWL+Patch.rar"
   },
   {
@@ -3139,7 +3207,7 @@
       "HSI"
     ],
     "flexible_format": false,
-    "source_url": null,
+    "source_url": "https://deadlystream.com/files/file/1218-helena-shan-improvement/",
     "source_candidates": [
       {
         "url": "https://deadlystream.com/files/file/1218-helena-shan-improvement/",
@@ -3150,8 +3218,18 @@
         "label": "HQ Gaffi Stick | Gaffi Stick Improvement"
       }
     ],
-    "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+HSI.7z"
+    "note": "Download Helena_Shan_Improvement.zip from the source page. Setup checks it and uses the files the build needs; do not run the mod's own installer.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+HSI.7z",
+    "upstream": {
+      "filename": "Helena_Shan_Improvement.zip",
+      "sha256": "ad7ce3e01353f56a8c6a190cc406f7834356a55eae14013c3e43873e466b5e59",
+      "layout": [
+        {
+          "from": "",
+          "to": "HSI"
+        }
+      ]
+    }
   },
   {
     "filename": "BDB.7z",
@@ -3163,15 +3241,25 @@
       "BDB"
     ],
     "flexible_format": false,
-    "source_url": null,
+    "source_url": "https://deadlystream.com/files/file/1006-bastilas-dark-bodysuit-by-quanon-revanator/",
     "source_candidates": [
       {
         "url": "https://deadlystream.com/files/file/1006-bastilas-dark-bodysuit-by-quanon-revanator/",
         "label": "Bastila's Dark Bodysuit | Bastila's Dark Bodysuit"
       }
     ],
-    "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+BDB.7z"
+    "note": "Download Bastila's Dark Bodysuit.7z from the source page. Setup checks it and uses the files the build needs; do not run the mod's own installer.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+BDB.7z",
+    "upstream": {
+      "filename": "Bastila's Dark Bodysuit.7z",
+      "sha256": "cf87fa209dbe59aa4500946de3b205f69e152d86ea9d08484cb4870b1629a61b",
+      "layout": [
+        {
+          "from": "Bastila's Dark Bodysuit",
+          "to": "BDB"
+        }
+      ]
+    }
   },
   {
     "filename": "[K1]_Taris_Dueling_Arena_Adjustment_v1.4.7z",
@@ -3204,7 +3292,8 @@
     "source_url": "https://drive.google.com/file/d/1NuewBFq390wkZuBkbJzN-mN4sIRlvXGd/view",
     "source_candidates": [],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+tar02_duelorg021.dlg"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+tar02_duelorg021.dlg",
+    "sha256": "6ebb0b909c4ac7496971e3cc1320ce14b04fc67aec167f0feeb0e332181aff57"
   },
   {
     "filename": "[K1]_Control_Panel_For_Kashyyyk_Shadowlands_Forcefield_v1.1.7z",
@@ -3359,15 +3448,26 @@
       "[K1]_DJC_v1.2_R-KOTOR_BUILD"
     ],
     "flexible_format": false,
-    "source_url": "https://deadlystream.com/files/file/1199-diversified-jedi-captives-on-the-star-forge/",
+    "source_url": "https://deadlystream.com/files/file/1199-diversified-jedi-captives-on-the-star-forge/?changelog=3160",
     "source_candidates": [
       {
         "url": "https://deadlystream.com/files/file/1199-diversified-jedi-captives-on-the-star-forge/",
         "label": "Diversified Jedi Captives | Diversified Jedi Captives"
       }
     ],
-    "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+%5BK1%5D_DJC_v1.2_R-KOTOR_BUILD.7z"
+    "note": "Download [K1]_Diversified_Jedi_Captives_on_the_SF_v1.2.2.7z from the source page (an older release: use the Download link on the linked version). Setup checks it and uses the files the build needs; do not run the mod's own installer.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+%5BK1%5D_DJC_v1.2_R-KOTOR_BUILD.7z",
+    "source_release_id": "3160",
+    "upstream": {
+      "filename": "[K1]_Diversified_Jedi_Captives_on_the_SF_v1.2.2.7z",
+      "sha256": "474783a68c7f64362f3e0053c62dd2467a088904ad2d56bb9965f15032e84cdb",
+      "layout": [
+        {
+          "from": "[K1]_Diversified_Jedi_Captives_on_the_SF_v1.2.2",
+          "to": "[K1]_DJC_v1.2_R-KOTOR_BUILD"
+        }
+      ]
+    }
   },
   {
     "filename": "JRE.7z",
@@ -3379,7 +3479,7 @@
       "JRE"
     ],
     "flexible_format": false,
-    "source_url": null,
+    "source_url": "https://deadlystream.com/files/file/772-juhani-romance-enhancement/",
     "source_candidates": [
       {
         "url": "https://deadlystream.com/files/file/772-juhani-romance-enhancement/",
@@ -3394,8 +3494,18 @@
         "label": "Ending Enhancement | Dark-Side Ending Cutscene Enhancement"
       }
     ],
-    "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+JRE.7z"
+    "note": "Download Juhani_Romance_Enhancement.zip from the source page. Setup checks it and uses the files the build needs; do not run the mod's own installer.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+JRE.7z",
+    "upstream": {
+      "filename": "Juhani_Romance_Enhancement.zip",
+      "sha256": "c12af9f784a7c5107904823c2df8d40f8fd318ad2bcabd1fa1761a741daebd0f",
+      "layout": [
+        {
+          "from": "",
+          "to": "JRE"
+        }
+      ]
+    }
   },
   {
     "filename": "[K1]_Dodonna's_Transmission_v1.1 CENSORED.rar",
@@ -3407,15 +3517,25 @@
       "[K1]_Dodonna's_Transmission_v1.1"
     ],
     "flexible_format": false,
-    "source_url": null,
+    "source_url": "https://deadlystream.com/files/file/1101-dodonna%27s-transmission/",
     "source_candidates": [
       {
         "url": "https://deadlystream.com/files/file/1101-dodonna%27s-transmission/",
         "label": "Dodonna's Transmission | Dodonna's Transmission"
       }
     ],
-    "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+%5BK1%5D_Dodonna%27s_Transmission_v1.1+CENSORED.rar"
+    "note": "Download [K1]_Dodonna's_Transmission_v1.1.rar from the source page. Setup checks it and uses the files the build needs; do not run the mod's own installer.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+%5BK1%5D_Dodonna%27s_Transmission_v1.1+CENSORED.rar",
+    "upstream": {
+      "filename": "[K1]_Dodonna's_Transmission_v1.1.rar",
+      "sha256": "1f4e3a6123a5a2501c7746654777816d100533d269f204a51c52e62eefdd7ed4",
+      "layout": [
+        {
+          "from": "[K1]_Dodonna's_Transmission_v1.1",
+          "to": "[K1]_Dodonna's_Transmission_v1.1"
+        }
+      ]
+    }
   },
   {
     "filename": "[K1]_Movie-Style_Holograms_v1.1_R-KOTOR_BUILD.7z",
@@ -3427,7 +3547,7 @@
       "[K1]_Movie-Style_Holograms_v1.1_R-KOTOR_BUILD"
     ],
     "flexible_format": false,
-    "source_url": null,
+    "source_url": "https://deadlystream.com/files/file/1342-movie-style-holograms-for-end-game-cutscenes/?changelog=1879",
     "source_candidates": [
       {
         "url": "https://deadlystream.com/files/file/1342-movie-style-holograms-for-end-game-cutscenes/",
@@ -3438,8 +3558,19 @@
         "label": "Rakatan Hologram Fix | Movie-Style Rakatan Holograms"
       }
     ],
-    "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+%5BK1%5D_Movie-Style_Holograms_v1.1_R-KOTOR_BUILD.7z"
+    "note": "Download [K1]_Movie-Style_Holograms_for_End_Game_Cutscenes_v1.1.7z from the source page (an older release: use the Download link on the linked version). Setup checks it and uses the files the build needs; do not run the mod's own installer.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+%5BK1%5D_Movie-Style_Holograms_v1.1_R-KOTOR_BUILD.7z",
+    "source_release_id": "1879",
+    "upstream": {
+      "filename": "[K1]_Movie-Style_Holograms_for_End_Game_Cutscenes_v1.1.7z",
+      "sha256": "84e60e006ffc3524ddcc3ded012c0de660c7065c7d2605f070f37681037ecb4c",
+      "layout": [
+        {
+          "from": "[K1]_Movie-Style_Holograms_for_End_Game_Cutscenes_v1.1",
+          "to": "[K1]_Movie-Style_Holograms_v1.1_R-KOTOR_BUILD"
+        }
+      ]
+    }
   },
   {
     "filename": "[K1]_Movie-Style_Holograms_For_Twisted_Rancor_Trio_Puzzle.7z",
@@ -3466,7 +3597,7 @@
       "[K1]_Movie-Style_Holograms_Part2_v1.1_R-KOTOR_BUILD"
     ],
     "flexible_format": false,
-    "source_url": null,
+    "source_url": "https://deadlystream.com/files/file/1346-movie-style-rakatan-holograms/?changelog=2567",
     "source_candidates": [
       {
         "url": "https://deadlystream.com/files/file/1346-movie-style-rakatan-holograms/",
@@ -3477,8 +3608,19 @@
         "label": "Endgame Hologram Fix | Movie-Style Endgame Holograms"
       }
     ],
-    "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+%5BK1%5D_Movie-Style_Holograms_Part2_v1.1_R-KOTOR_BUILD.7z"
+    "note": "Download [K1]_Movie-Style_Rakatan_Holograms_v1.1.7z from the source page (an older release: use the Download link on the linked version). Setup checks it and uses the files the build needs; do not run the mod's own installer.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+%5BK1%5D_Movie-Style_Holograms_Part2_v1.1_R-KOTOR_BUILD.7z",
+    "source_release_id": "2567",
+    "upstream": {
+      "filename": "[K1]_Movie-Style_Rakatan_Holograms_v1.1.7z",
+      "sha256": "2d263c189a16539061df574f0e973ef16da73e1a48a948a669aac85a58cb872f",
+      "layout": [
+        {
+          "from": "[K1]_Movie-Style_Rakatan_Holograms_v1.1",
+          "to": "[K1]_Movie-Style_Holograms_Part2_v1.1_R-KOTOR_BUILD"
+        }
+      ]
+    }
   },
   {
     "filename": "Droid Unique VO.rar",
@@ -3497,8 +3639,18 @@
         "label": "Elder Droid Unique VO | Elder Droid Unique VO"
       }
     ],
-    "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+Droid+Unique+VO.rar"
+    "note": "Download [K1]_Legends_-_Elder_Droids_Unique_VO_v1.0.0.7z from the source page. Setup checks it and uses the files the build needs; do not run the mod's own installer.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Droid+Unique+VO.rar",
+    "upstream": {
+      "filename": "[K1]_Legends_-_Elder_Droids_Unique_VO_v1.0.0.7z",
+      "sha256": "e2ed0581b9d50553145c5427e04b5468b3f1675805b1215f4bcbf9fecf603be2",
+      "layout": [
+        {
+          "from": "[K1]_Legends_-_Elder_Droids_Unique_VO_v1.0.0",
+          "to": "Droid Unique VO"
+        }
+      ]
+    }
   },
   {
     "filename": "Ajunta&#39;s Swords.7z",
@@ -3628,14 +3780,14 @@
       "DTL"
     ],
     "flexible_format": false,
-    "source_url": null,
+    "source_url": "https://www.nexusmods.com/kotor/mods/66/",
     "source_candidates": [
       {
         "url": "https://www.nexusmods.com/kotor/mods/66/",
         "label": "Training Lightsabers | Dantooine Training Lightsabers"
       }
     ],
-    "note": "Match the original filename, version and option on the source page.",
+    "note": "Download DTL.rar from the source page and import it.",
     "search_url": "https://www.google.com/search?q=KotOR+mod+DTL.rar"
   },
   {
@@ -3775,8 +3927,18 @@
         "label": "Galaxy Map Fix | Galaxy Map Fix Pack"
       }
     ],
-    "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+Galaxy+Map+Fix+Pack+CENSORED.rar"
+    "note": "Download K1 Galaxy Map Fix Pack.zip from the source page. Setup checks it and uses the files the build needs; do not run the mod's own installer.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Galaxy+Map+Fix+Pack+CENSORED.rar",
+    "upstream": {
+      "filename": "K1 Galaxy Map Fix Pack.zip",
+      "sha256": "ba66f17ae0bb1358b2aead343450613f5dd586c8d076e2a142629e912cf7e6b4",
+      "layout": [
+        {
+          "from": "",
+          "to": "Galaxy Map Fix Pack"
+        }
+      ]
+    }
   },
   {
     "filename": "KOTOR1-Republic-Soldier_v1.4.0.zip",
@@ -3875,8 +4037,18 @@
     "flexible_format": true,
     "source_url": "https://deadlystream.com/files/file/1868-recruit-t3-m4-early/",
     "source_candidates": [],
-    "note": "The records preserve the required contents, but do not identify the exact archive. Choose the appropriate option and confirm against the listed recipe paths.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+RecruitT3M4Early.zip"
+    "note": "Download RecruitT3M4Early.rar from the source page. Setup checks it and uses the files the build needs; do not run the mod's own installer.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+RecruitT3M4Early.zip",
+    "upstream": {
+      "filename": "RecruitT3M4Early.rar",
+      "sha256": "39de204e7f59920bb210b6e0c5138ca5b3312712a6e6fe6c77716e99d84c1d9a",
+      "layout": [
+        {
+          "from": "RecruitT3M4Early",
+          "to": "RecruitT3M4Early"
+        }
+      ]
+    }
   },
   {
     "filename": "[K1]_All_Hands_on_Deck_for_the_Leviathan_Prison_Break.zip",
@@ -3888,15 +4060,25 @@
       "[K1]_All_Hands_on_Deck_for_the_Leviathan_Prison_Break"
     ],
     "flexible_format": true,
-    "source_url": null,
+    "source_url": "https://deadlystream.com/files/file/2097-all-hands-on-deck-for-the-leviathan-prison-break/",
     "source_candidates": [
       {
         "url": "https://deadlystream.com/files/file/2097-all-hands-on-deck-for-the-leviathan-prison-break/",
         "label": "Leviathan Prison Break | All Hands on Deck for the Leviathan Prison Break"
       }
     ],
-    "note": "The records preserve the required contents, but do not identify the exact archive. Choose the appropriate option and confirm against the listed recipe paths.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+%5BK1%5D_All_Hands_on_Deck_for_the_Leviathan_Prison_Break.zip"
+    "note": "Download [K1]_All_Hands_on_Deck_for_the_Leviathan_Prison_Break.7z from the source page. Setup checks it and uses the files the build needs; do not run the mod's own installer.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+%5BK1%5D_All_Hands_on_Deck_for_the_Leviathan_Prison_Break.zip",
+    "upstream": {
+      "filename": "[K1]_All_Hands_on_Deck_for_the_Leviathan_Prison_Break.7z",
+      "sha256": "e71a0fbad091c2e0a735927178777d2f7a538ff073de0a9d59706326f3ba8f12",
+      "layout": [
+        {
+          "from": "[K1]_All_Hands_on_Deck_for_the_Leviathan_Prison_Break",
+          "to": "[K1]_All_Hands_on_Deck_for_the_Leviathan_Prison_Break"
+        }
+      ]
+    }
   },
   {
     "filename": "Czerka Business Attire - Dark Hope Ithorian Compatch.zip",
@@ -3906,7 +4088,7 @@
     ],
     "members": [],
     "flexible_format": true,
-    "source_url": null,
+    "source_url": "https://mega.nz/file/wUYRUTAD#tE7J08QTc0NSSbG-Xu3cSFsynLVtg7J59BruxOlDnKY",
     "source_candidates": [
       {
         "url": "https://deadlystream.com/files/file/2309-jcs-czerka-business-attire-for-k1/",
@@ -3917,7 +4099,7 @@
         "label": "Czerka Business Attire | this patch"
       }
     ],
-    "note": "The records preserve the required contents, but do not identify the exact archive. Choose the appropriate option and confirm against the listed recipe paths.",
+    "note": "Download Czerka Business Attire - Dark Hope Ithorian Compatch.zip from the source page and import it.",
     "search_url": "https://www.google.com/search?q=KotOR+mod+Czerka+Business+Attire+-+Dark+Hope+Ithorian+Compatch.zip"
   },
   {
@@ -3930,15 +4112,25 @@
       "[K1]_Dark_Side_Ending_Cutscene_Enhancement_v1.2"
     ],
     "flexible_format": true,
-    "source_url": null,
+    "source_url": "https://deadlystream.com/files/file/1958-dark-side-ending-cutscene-enhancement/",
     "source_candidates": [
       {
         "url": "https://deadlystream.com/files/file/1958-dark-side-ending-cutscene-enhancement/",
         "label": "Ending Enhancement | Dark-Side Ending Cutscene Enhancement"
       }
     ],
-    "note": "The records preserve the required contents, but do not identify the exact archive. Choose the appropriate option and confirm against the listed recipe paths.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+%5BK1%5D_Dark_Side_Ending_Cutscene_Enhancement_v1.2.zip"
+    "note": "Download [K1]_Dark_Side_Ending_Cutscene_Enhancement_v1.2.7z from the source page. Setup checks it and uses the files the build needs; do not run the mod's own installer.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+%5BK1%5D_Dark_Side_Ending_Cutscene_Enhancement_v1.2.zip",
+    "upstream": {
+      "filename": "[K1]_Dark_Side_Ending_Cutscene_Enhancement_v1.2.7z",
+      "sha256": "d45338d552a51432800fca4a7ebb4797969768c1ce174d63947e19601cfc1419",
+      "layout": [
+        {
+          "from": "[K1]_Dark_Side_Ending_Cutscene_Enhancement_v1.2",
+          "to": "[K1]_Dark_Side_Ending_Cutscene_Enhancement_v1.2"
+        }
+      ]
+    }
   },
   {
     "filename": "Vurt-Yavin Compatch.zip",
@@ -4017,8 +4209,18 @@
     "flexible_format": true,
     "source_url": "https://deadlystream.com/files/file/1159-kotor-high-resolution-menus/",
     "source_candidates": [],
-    "note": "The records preserve the required contents, but do not identify the exact archive. Choose the appropriate option and confirm against the listed recipe paths.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+k1hrm.zip"
+    "note": "Download k1hrm-1.5.7z from the source page. Setup checks it and uses the files the build needs; do not run the mod's own installer.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+k1hrm.zip",
+    "upstream": {
+      "filename": "k1hrm-1.5.7z",
+      "sha256": "2a5f766e7ab73b109dd63cef3bf7fc95227fee9b43254c747b882e72e1acc2de",
+      "layout": [
+        {
+          "from": "16-by-9/gui.1920x1080",
+          "to": "16-by-9/gui.1920x1080"
+        }
+      ]
+    }
   },
   {
     "filename": "HR Menu Patch.zip",

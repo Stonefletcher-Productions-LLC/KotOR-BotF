@@ -187,6 +187,23 @@ def apply_permission_sources(entries, permissions):
             entry["source_attachment_id"] = row["source_attachment_id"]
 
 
+def apply_upstream_source(entry, source):
+    """A pinned input's public source (upstream-sources.json): its page and
+    release, and when the source serves it under another name or layout,
+    that exact download as an alternative the installer accepts by digest."""
+    entry["source_url"] = source["source_url"]
+    if source.get("source_release_id"):
+        entry["source_release_id"] = source["source_release_id"]
+    upstream = source.get("upstream")
+    if upstream:
+        entry["upstream"] = upstream
+        release = " (an older release: use the Download link on the linked version)" if source.get("source_release_id") else ""
+        entry["note"] = (f"Download {upstream['filename']} from the source page{release}. "
+                         "Setup checks it and uses the files the build needs; do not run the mod's own installer.")
+    elif "deadlystream.com" not in source["source_url"]:
+        entry["note"] = f"Download {entry['filename']} from the source page and import it."
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("records", type=Path)
@@ -198,6 +215,8 @@ def main():
     if args.permissions.is_file():
         apply_permission_sources(result, json.loads(args.permissions.read_text(encoding="utf-8")))
     confirmed = json.loads(Path(__file__).with_name("confirmed-source-pages.json").read_text(encoding="utf-8"))
+    upstream_sources = json.loads(
+        Path(__file__).with_name("upstream-sources.json").read_text(encoding="utf-8"))["inputs"]
     for entry in result:
         if entry["filename"] in confirmed:
             entry["source_url"] = confirmed[entry["filename"]]
@@ -210,23 +229,15 @@ def main():
                 note="Choose the main Random HD UI Elements.zip. The optional T3-M4 Request.zip is a different download.",
                 search_url="https://www.google.com/search?q=KotOR+mod+Random+HD+UI+Elements.zip",
             )
-        if entry["filename"] == "JAO.7z":
-            # The pinned JAO.7z is a mod-build repack (its unused editions
-            # read "DO NOT USE"). Deadly Stream serves the author's release as
-            # a .rar with the same files at its root; for the body and
-            # lightsaber edition the build installs, every installed file is
-            # the same (checked 2026-12-04: 61 identical files, and
-            # juh_bodysaber.ini differs only in the patcher's window caption).
-            entry.update(
-                source_url="https://deadlystream.com/files/file/1669-juhani-appearance-overhaul/",
-                upstream={
-                    "filename": "Juhani Appearance Overhaul.rar",
-                    "sha256": "e3469c2c9663a20da110875fd54050048f03ff855a4e78b7df1de23b24f3e6f0",
-                    "prefix": "JAO/JAO",
-                },
-                note="Use the Download button on the Deadly Stream page (Juhani Appearance Overhaul.rar, v1.0.0). "
-                     "Do not run the mod's own installer: setup installs the body and lightsaber edition itself.",
-            )
+        # Single files have no archive structure to check: pin the bytes the
+        # build installs, so a saved sign-in page or a partial download is
+        # refused at import rather than at the final verification.
+        if entry["filename"] == "tar02_duelorg021.dlg":
+            entry.update(sha256="6ebb0b909c4ac7496971e3cc1320ce14b04fc67aec167f0feeb0e332181aff57")
+        if entry["filename"] == "N_DarthMalak01.tga":
+            entry.update(sha256="04160ed9e2eef2c88a3ed644ec2be24e5cd765f67a7cca35106be062e20358cd")
+        if entry["filename"] in upstream_sources:
+            apply_upstream_source(entry, upstream_sources[entry["filename"]])
         if entry["filename"] == "Taris_Reskin-10-1-0.zip":
             entry.update(
                 archive_reader="bsdtar",

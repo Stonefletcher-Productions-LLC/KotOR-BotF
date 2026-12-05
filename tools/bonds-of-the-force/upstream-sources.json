@@ -1,0 +1,294 @@
+{
+  "_comment": "Public sources for pinned inputs the source no longer serves under the pinned name. Each upstream download was compared file by file with the pinned archive (2026-12-05): every file the recipe installs is identical; differences are limited to patcher window captions, labels of options the build does not install, read-me files and the patchers' own INSTALL.exe, which setup does not run. upstream.sha256 pins that exact download; layout moves its folders to where the pinned archive keeps them.",
+  "inputs": {
+    "BDB.7z": {
+      "source_url": "https://deadlystream.com/files/file/1006-bastilas-dark-bodysuit-by-quanon-revanator/",
+      "upstream": {
+        "filename": "Bastila's Dark Bodysuit.7z",
+        "sha256": "cf87fa209dbe59aa4500946de3b205f69e152d86ea9d08484cb4870b1629a61b",
+        "layout": [
+          {
+            "from": "Bastila's Dark Bodysuit",
+            "to": "BDB"
+          }
+        ]
+      }
+    },
+    "Canderous Patch.rar": {
+      "source_url": "https://mega.nz/#!dFJBEYhA!FY9h6AmYVDizyVPZo_I3vXqAIWVrK1TUzT42msGqtpQ"
+    },
+    "Czerka Business Attire - Dark Hope Ithorian Compatch.zip": {
+      "source_url": "https://mega.nz/file/wUYRUTAD#tE7J08QTc0NSSbG-Xu3cSFsynLVtg7J59BruxOlDnKY"
+    },
+    "DTL.rar": {
+      "source_url": "https://www.nexusmods.com/kotor/mods/66/"
+    },
+    "Droid Unique VO.rar": {
+      "source_url": "https://deadlystream.com/files/file/1531-k1-legends-elder-droids-unique-vo/",
+      "upstream": {
+        "filename": "[K1]_Legends_-_Elder_Droids_Unique_VO_v1.0.0.7z",
+        "sha256": "e2ed0581b9d50553145c5427e04b5468b3f1675805b1215f4bcbf9fecf603be2",
+        "layout": [
+          {
+            "from": "[K1]_Legends_-_Elder_Droids_Unique_VO_v1.0.0",
+            "to": "Droid Unique VO"
+          }
+        ]
+      }
+    },
+    "Galaxy Map Fix Pack CENSORED.rar": {
+      "source_url": "https://deadlystream.com/files/file/1068-k1-galaxy-map-fix-pack/",
+      "upstream": {
+        "filename": "K1 Galaxy Map Fix Pack.zip",
+        "sha256": "ba66f17ae0bb1358b2aead343450613f5dd586c8d076e2a142629e912cf7e6b4",
+        "layout": [
+          {
+            "from": "",
+            "to": "Galaxy Map Fix Pack"
+          }
+        ]
+      }
+    },
+    "HSI.7z": {
+      "source_url": "https://deadlystream.com/files/file/1218-helena-shan-improvement/",
+      "upstream": {
+        "filename": "Helena_Shan_Improvement.zip",
+        "sha256": "ad7ce3e01353f56a8c6a190cc406f7834356a55eae14013c3e43873e466b5e59",
+        "layout": [
+          {
+            "from": "",
+            "to": "HSI"
+          }
+        ]
+      }
+    },
+    "J Dialogue Restoration.7z": {
+      "source_url": "https://deadlystream.com/files/file/2173-juhani-dialogue-restoration/",
+      "upstream": {
+        "filename": "Juhani Dialogue Restoration.zip",
+        "sha256": "fa51c69d3e177a311b12a624e96c9afbd16e64ef714f241cac48acf6afd98465",
+        "layout": [
+          {
+            "from": "Juhani Dialogue Restoration/Installation",
+            "to": "J Dialogue Restoration/Installation"
+          }
+        ]
+      }
+    },
+    "JAO.7z": {
+      "source_url": "https://deadlystream.com/files/file/1669-juhani-appearance-overhaul/",
+      "upstream": {
+        "filename": "Juhani Appearance Overhaul.rar",
+        "sha256": "e3469c2c9663a20da110875fd54050048f03ff855a4e78b7df1de23b24f3e6f0",
+        "layout": [
+          {
+            "from": "",
+            "to": "JAO/JAO"
+          }
+        ]
+      }
+    },
+    "JCDE.7z": {
+      "source_url": "https://deadlystream.com/files/file/2428-jedi-choice-dialogue-enhancement/",
+      "upstream": {
+        "filename": "Jedi Choice Dialogue Enhancement.zip",
+        "sha256": "c6b1abc53056134163d9df75ef32e164b043ca98f34f3dd29bb0b5c6208a16c5",
+        "layout": [
+          {
+            "from": "Jedi Choice Dialogue Enhancement",
+            "to": "JCDE"
+          }
+        ]
+      }
+    },
+    "JRE.7z": {
+      "source_url": "https://deadlystream.com/files/file/772-juhani-romance-enhancement/",
+      "upstream": {
+        "filename": "Juhani_Romance_Enhancement.zip",
+        "sha256": "c12af9f784a7c5107904823c2df8d40f8fd318ad2bcabd1fa1761a741daebd0f",
+        "layout": [
+          {
+            "from": "",
+            "to": "JRE"
+          }
+        ]
+      }
+    },
+    "Jolee Bindo HD — clothes.rar": {
+      "source_url": "https://deadlystream.com/files/file/1935-jolee-bindo-hd/"
+    },
+    "K1 Twi'lek Heads v1.3.3.7z": {
+      "source_url": "https://deadlystream.com/files/file/1430-k1-better-twilek-male-heads/"
+    },
+    "K1_HDStarsAndNebulasCENSORED.rar": {
+      "source_url": "https://deadlystream.com/files/file/491-kotor-high-quality-starfields-and-nebulas/",
+      "upstream": {
+        "filename": "K1_HDStarsAndNebulas_1_3.zip",
+        "sha256": "5f15be30ef787d2519fcfde7e434c414e320becbb54f0390585d7fdd6addb1d0",
+        "layout": [
+          {
+            "from": "",
+            "to": "K1_HDStarsAndNebulas"
+          }
+        ]
+      }
+    },
+    "LDD.rar": {
+      "source_url": "https://deadlystream.com/files/file/895-leviathan-differentiated-dialogue/?changelog=2874",
+      "source_release_id": "2874",
+      "upstream": {
+        "filename": "Leviathan Differentiated Dialogue.7z",
+        "sha256": "c5134be18e19c1da7caacff1d903c34f63c5b72325c50e1cbbc8a367b3cb0033",
+        "layout": [
+          {
+            "from": "Leviathan Differentiated Dialogue",
+            "to": "LDD"
+          }
+        ]
+      }
+    },
+    "RecruitT3M4Early.zip": {
+      "source_url": "https://deadlystream.com/files/file/1868-recruit-t3-m4-early/",
+      "upstream": {
+        "filename": "RecruitT3M4Early.rar",
+        "sha256": "39de204e7f59920bb210b6e0c5138ca5b3312712a6e6fe6c77716e99d84c1d9a",
+        "layout": [
+          {
+            "from": "RecruitT3M4Early",
+            "to": "RecruitT3M4Early"
+          }
+        ]
+      }
+    },
+    "SAWL Patch.rar": {
+      "source_url": "https://mega.nz/#!QNImBQSb!OPon0ZYbakcZpxZKMxSp559ezQWFU-wNXJ7Sj3ERBg4"
+    },
+    "SAwL CENSORED.rar": {
+      "source_url": "https://deadlystream.com/files/file/693-sherruk-attacks-with-lightsabers/",
+      "upstream": {
+        "filename": "sherruksabers.7z",
+        "sha256": "30a1e58d2eadfac4b510674a322ddf0940a7a776b1931c349b6bad837842cb03",
+        "layout": [
+          {
+            "from": "",
+            "to": "SAwL"
+          }
+        ]
+      }
+    },
+    "SMRE Version 3.0.zip": {
+      "source_url": "https://deadlystream.com/files/file/324-sunry-murder-recording-ehancement/"
+    },
+    "Senni Vek Restoration CENSORED.rar": {
+      "source_url": "https://deadlystream.com/files/file/1090-senni-vek-mod/?changelog=3577",
+      "source_release_id": "3577",
+      "upstream": {
+        "filename": "Senni Vek Restoration.zip",
+        "sha256": "d9f840b27c282d1fc29d4fa82b7e5369ed939ba1b4ff0db72bbe8e72c00d78ec",
+        "layout": [
+          {
+            "from": "Senni Vek Restoration/For Override",
+            "to": "Senni Vek Restoration/For Override"
+          }
+        ]
+      }
+    },
+    "[K1]_All_Hands_on_Deck_for_the_Leviathan_Prison_Break.zip": {
+      "source_url": "https://deadlystream.com/files/file/2097-all-hands-on-deck-for-the-leviathan-prison-break/",
+      "upstream": {
+        "filename": "[K1]_All_Hands_on_Deck_for_the_Leviathan_Prison_Break.7z",
+        "sha256": "e71a0fbad091c2e0a735927178777d2f7a538ff073de0a9d59706326f3ba8f12",
+        "layout": [
+          {
+            "from": "[K1]_All_Hands_on_Deck_for_the_Leviathan_Prison_Break",
+            "to": "[K1]_All_Hands_on_Deck_for_the_Leviathan_Prison_Break"
+          }
+        ]
+      }
+    },
+    "[K1]_DJC_v1.2_R-KOTOR_BUILD.7z": {
+      "source_url": "https://deadlystream.com/files/file/1199-diversified-jedi-captives-on-the-star-forge/?changelog=3160",
+      "source_release_id": "3160",
+      "upstream": {
+        "filename": "[K1]_Diversified_Jedi_Captives_on_the_SF_v1.2.2.7z",
+        "sha256": "474783a68c7f64362f3e0053c62dd2467a088904ad2d56bb9965f15032e84cdb",
+        "layout": [
+          {
+            "from": "[K1]_Diversified_Jedi_Captives_on_the_SF_v1.2.2",
+            "to": "[K1]_DJC_v1.2_R-KOTOR_BUILD"
+          }
+        ]
+      }
+    },
+    "[K1]_Dark_Side_Ending_Cutscene_Enhancement_v1.2.zip": {
+      "source_url": "https://deadlystream.com/files/file/1958-dark-side-ending-cutscene-enhancement/",
+      "upstream": {
+        "filename": "[K1]_Dark_Side_Ending_Cutscene_Enhancement_v1.2.7z",
+        "sha256": "d45338d552a51432800fca4a7ebb4797969768c1ce174d63947e19601cfc1419",
+        "layout": [
+          {
+            "from": "[K1]_Dark_Side_Ending_Cutscene_Enhancement_v1.2",
+            "to": "[K1]_Dark_Side_Ending_Cutscene_Enhancement_v1.2"
+          }
+        ]
+      }
+    },
+    "[K1]_Dodonna's_Transmission_v1.1 CENSORED.rar": {
+      "source_url": "https://deadlystream.com/files/file/1101-dodonna%27s-transmission/",
+      "upstream": {
+        "filename": "[K1]_Dodonna's_Transmission_v1.1.rar",
+        "sha256": "1f4e3a6123a5a2501c7746654777816d100533d269f204a51c52e62eefdd7ed4",
+        "layout": [
+          {
+            "from": "[K1]_Dodonna's_Transmission_v1.1",
+            "to": "[K1]_Dodonna's_Transmission_v1.1"
+          }
+        ]
+      }
+    },
+    "[K1]_Movie-Style_Holograms_Part2_v1.1_R-KOTOR_BUILD.7z": {
+      "source_url": "https://deadlystream.com/files/file/1346-movie-style-rakatan-holograms/?changelog=2567",
+      "source_release_id": "2567",
+      "upstream": {
+        "filename": "[K1]_Movie-Style_Rakatan_Holograms_v1.1.7z",
+        "sha256": "2d263c189a16539061df574f0e973ef16da73e1a48a948a669aac85a58cb872f",
+        "layout": [
+          {
+            "from": "[K1]_Movie-Style_Rakatan_Holograms_v1.1",
+            "to": "[K1]_Movie-Style_Holograms_Part2_v1.1_R-KOTOR_BUILD"
+          }
+        ]
+      }
+    },
+    "[K1]_Movie-Style_Holograms_v1.1_R-KOTOR_BUILD.7z": {
+      "source_url": "https://deadlystream.com/files/file/1342-movie-style-holograms-for-end-game-cutscenes/?changelog=1879",
+      "source_release_id": "1879",
+      "upstream": {
+        "filename": "[K1]_Movie-Style_Holograms_for_End_Game_Cutscenes_v1.1.7z",
+        "sha256": "84e60e006ffc3524ddcc3ded012c0de660c7065c7d2605f070f37681037ecb4c",
+        "layout": [
+          {
+            "from": "[K1]_Movie-Style_Holograms_for_End_Game_Cutscenes_v1.1",
+            "to": "[K1]_Movie-Style_Holograms_v1.1_R-KOTOR_BUILD"
+          }
+        ]
+      }
+    },
+    "k1hrm.zip": {
+      "source_url": "https://deadlystream.com/files/file/1159-kotor-high-resolution-menus/",
+      "upstream": {
+        "filename": "k1hrm-1.5.7z",
+        "sha256": "2a5f766e7ab73b109dd63cef3bf7fc95227fee9b43254c747b882e72e1acc2de",
+        "layout": [
+          {
+            "from": "16-by-9/gui.1920x1080",
+            "to": "16-by-9/gui.1920x1080"
+          }
+        ]
+      }
+    },
+    "vurt_k1_eh_retexture_v10.rar": {
+      "source_url": "https://www.gamefront.com/games/knights-of-the-old-republic/file/vurt-s-k1-hi-res-ebon-hawk-retexture"
+    }
+  }
+}
