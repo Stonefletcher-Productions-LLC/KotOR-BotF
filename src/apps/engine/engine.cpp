@@ -396,9 +396,15 @@ int Engine::run() {
             continue;
         }
         if (input::FocusTracker::throttlesUnfocused(focused, serving) && !_options.graphics.headless) {
-            // A co-op host in the background keeps the world going for its
-            // guests; it only draws less (about 30 frames a second).
-            std::this_thread::sleep_for(std::chrono::milliseconds {25});
+            // A co-op session in the background keeps the world going; it
+            // only draws less, on a steady 30 frames a second. A 25 ms sleep
+            // on top of each frame came out at an uneven 20 to 30 (issue #164).
+            const auto now = static_cast<int64_t>(clock.micros());
+            const int64_t start = input::FocusTracker::nextUnfocusedFrame(_unfocusedFrameStart, now);
+            if (start > now) {
+                SDL_DelayPrecise(static_cast<Uint64>(start - now) * 1000);
+            }
+            _unfocusedFrameStart = start;
         }
         uint64_t ticks = clock.micros();
         if (_game->consumeTimingDiscontinuity()) {

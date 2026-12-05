@@ -2239,6 +2239,13 @@ public:
         session.clientApplyWorld(fields, world);
     }
 
+    /** The guest has joined and has the host's module loaded. */
+    static void joinLoaded(CoopSession &session) {
+        session._clientState = CoopSession::ClientState::Joined;
+        session._moduleLoaded = true;
+    }
+
+
     static void receiveReputation(CoopSession &session, net::ReputationTable table) {
         session._hostReputation = std::move(table);
         session.clientApplyReputation();
@@ -11180,6 +11187,85 @@ TEST_F(CoopHostileTest, a_console_chosen_guest_owned_leader_takes_host_clicks_bu
     _trask->clearAllActions();
     _game->module()->onObjectClick(_door);
     EXPECT_TRUE(_trask->actions().empty()) << "an automatically promoted guest leader is refused";
+}
+
+void reone::game::TestGameModule::updateMovie(Game &game, float dt) {
+    game.updateMovie(dt);
+}
+
+void reone::game::TestGameModule::endMovie(Game &game) {
+    game._movie.reset();
+}
+
+// Playtest 2026-12-05 (#167): the host's opening crawl showed a black screen
+// on the guest. A load on the guest ends the movie playing there, and the
+// host's state does not come again while its movie holds its ticks, so the
+// guest takes the host's movie up again itself.
+TEST_F(CoopClientSessionTest, a_guest_takes_up_the_host_s_movie_again_after_a_load_here_ends_it) {
+    TestCoopSession::joinLoaded(*_session);
+    auto first = std::make_shared<NiceMock<movie::MockMovie>>();
+    auto second = std::make_shared<NiceMock<movie::MockMovie>>();
+    EXPECT_CALL(_engine.resourceModule().movies(), get("01a")).WillOnce(Return(first)).WillOnce(Return(second));
+    net::WorldState world;
+    world.movie = true;
+    world.movieName = "01a";
+    TestCoopSession::applyWorld(*_session, net::kWorldMovie, world);
+    ASSERT_EQ(first, _game->movie());
+
+    TestGameModule::endMovie(*_game); // as a module load here does
+    ASSERT_FALSE(_game->movie());
+    _session->pollNetwork();
+    EXPECT_EQ(second, _game->movie()) << "the host's movie plays on: so does the guest's";
+    _session->pollNetwork();
+    EXPECT_EQ(second, _game->movie()) << "started once, not every frame";
+
+    world.movie = false;
+    world.movieName.clear();
+    TestCoopSession::applyWorld(*_session, net::kWorldMovie, world);
+    EXPECT_FALSE(_game->movie());
+    _session->pollNetwork();
+    EXPECT_FALSE(_game->movie()) << "the host's movie is over";
+}
+
+// A movie the guest's install does not have is looked for once, not every frame.
+TEST_F(CoopClientSessionTest, a_guest_without_the_host_s_movie_looks_for_it_once) {
+    TestCoopSession::joinLoaded(*_session);
+    EXPECT_CALL(_engine.resourceModule().movies(), get("01a")).Times(1).WillRepeatedly(Return(nullptr));
+    net::WorldState world;
+    world.movie = true;
+    world.movieName = "01a";
+    TestCoopSession::applyWorld(*_session, net::kWorldMovie, world);
+    for (int i = 0; i < 3; ++i) {
+        _session->pollNetwork();
+    }
+    EXPECT_FALSE(_game->movie());
+}
+
+// A guest's copy of the host's movie that ends first stays on its last
+// picture until the host's ends: dropping to the world under the fade the
+// movie froze left the guest looking at black. Without the host it ends.
+TEST_F(CoopNetTest, a_guest_s_movie_that_ends_first_waits_for_the_host_s) {
+    auto pair = net::createLoopbackPair();
+    CoopConfig config;
+    config.role = CoopRole::Client;
+    auto session = std::make_shared<CoopSession>(*_game, config, std::move(pair.second));
+    SessionOnGame attached(*_game, session);
+    TestCoopSession::joinLoaded(*session);
+    auto movie = std::make_shared<NiceMock<movie::MockMovie>>();
+    ON_CALL(*movie, isFinished()).WillByDefault(Return(true));
+    EXPECT_CALL(_engine.resourceModule().movies(), get("01a")).WillOnce(Return(movie));
+    net::WorldState world;
+    world.movie = true;
+    world.movieName = "01a";
+    TestCoopSession::applyWorld(*session, net::kWorldMovie, world);
+    ASSERT_EQ(movie, _game->movie());
+
+    TestGameModule::updateMovie(*_game, 0.1f);
+    EXPECT_EQ(movie, _game->movie()) << "the host's movie still plays";
+
+    TestCoopSession::loseHost(*session);
+    TestGameModule::updateMovie(*_game, 0.1f);
+    EXPECT_FALSE(_game->movie()) << "no host to end it: it ends here";
 }
 
 // Join status (issue #168): what a joining guest and its host see while the

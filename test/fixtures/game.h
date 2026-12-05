@@ -329,6 +329,10 @@ public:
         PazaakSession::MainDeckFactory mainDeckFactory,
         std::function<void(const std::string &, uint32_t)> continuation);
     static void setCurrentScreen(Game &game, int screen);
+    /** Game::updateMovie: the movie's frame, and its end if it is over. */
+    static void updateMovie(Game &game, float dt);
+    /** What a module load does to a movie playing (Game::retireActiveModuleRuntime). */
+    static void endMovie(Game &game);
     /** Game::loadUserSettings: the launch values, the command line's pins and the settings applied. */
     static void loadUserSettings(Game &game);
     static void setDoorLink(Door &door, std::string module, std::string entry);
