@@ -825,7 +825,9 @@ class Installer:
             entry = self.current
             steps = "; ".join(entry["steps"])
             note = entry.get("note") or ""
-            self.detail.configure(text=f"Download {entry['filename']}\nBoTF applies {steps}.\n{note}")
+            source = entry.get("source_url") or "no source page recorded"
+            self.detail.configure(text=f"Download {acquire.wanted_download(entry)}\nFrom {source}\n"
+                                       f"BoTF applies {steps}.\n{note}")
 
     def open_download_guide(self):
         os.startfile(HERE / "DOWNLOAD-GUIDE.txt")
@@ -964,20 +966,31 @@ class Installer:
         self.start(lambda progress: self.get_available_archives(home, folder, progress), track=True)
 
     def get_available_archives(self, home, folder, progress, *, game=None):
+        acquire.remove_stale_temporaries(folder)
         missing = acquire.inspect_archives(self.catalog, folder)
         progress(check_setup_space(home, folder, self.catalog, missing, game))
-        downloads = Path.home() / "Downloads"
+        # The real Downloads folder (it may be moved or redirected), and the
+        # profile's default one if that differs.
+        folders = acquire.download_folders()
+        scanned = ", ".join(map(str, folders)) or "your Downloads folder"
         bundled = HERE / "bundled-archives"
-        failures = []
+        reasons = {}
+        blocked = False
         for entry in missing:
             acquire.check_cancelled()
             filename = entry["filename"]
-            sources = [bundled / filename, *(downloads / name for name in acquire.archive_names(entry))]
+            # Every plausible file, newest first; content checks decide.
+            sources = [bundled / filename, *acquire.candidate_files(entry, folders)]
             if entry.get("legacy_7z_sha256"):
-                sources.extend(((folder / filename).with_suffix(".7z"),
-                                (downloads / filename).with_suffix(".7z")))
-            for source in sources:
+                sources.append((folder / filename).with_suffix(".7z"))
+            why = []
+            found = False
+            for source in dict.fromkeys(sources):
                 if not source.is_file():
+                    continue
+                found = True
+                if acquire.still_downloading(source):
+                    why.append(f"still downloading: {source}")
                     continue
                 progress(f"Importing {filename}")
                 try:
@@ -985,24 +998,42 @@ class Installer:
                 except acquire.SetupCancelled:
                     raise
                 except Exception as error:
-                    failures.append(f"{filename}: {error}")
+                    why.append(f"rejected {source}: {error}")
                 else:
                     break
             else:
+                if not found:
+                    why.append(f"not found in {scanned}")
                 if acquire.can_fetch(entry):
-                    progress(f"Downloading {filename}")
-                    try:
-                        acquire.fetch_archive(entry, folder)
-                    except acquire.SetupCancelled:
-                        raise
-                    except Exception as error:
-                        failures.append(f"{filename}: {error}")
-        error_log = home / "download-errors.txt"
-        if failures:
-            home.mkdir(parents=True, exist_ok=True)
-            error_log.write_text("\n".join(failures), encoding="utf-8")
-        else:
-            error_log.unlink(missing_ok=True)
+                    if blocked and acquire.is_deadly_stream(entry):
+                        why.append(acquire.BROWSER_CHECK)
+                    else:
+                        progress(f"Downloading {filename}")
+                        try:
+                            # Byte counts go to the status line, not as a new
+                            # "Downloading" step of the progress view.
+                            acquire.fetch_archive(entry, folder, lambda message: progress(f"Still {message[:1].lower()}{message[1:]}"))
+                        except acquire.SetupCancelled:
+                            raise
+                        except acquire.SourceBlocked as error:
+                            # One browser check stops Deadly Stream fetches for this run.
+                            blocked = blocked or acquire.is_deadly_stream(entry)
+                            why.append(str(error))
+                        except Exception as error:
+                            why.append(f"fetch failed: {error}")
+                reasons[filename] = why
+        self.write_downloads_needed(home, folder, reasons, f"not found in {scanned}")
+
+    def write_downloads_needed(self, home, folder, reasons, default):
+        """download-errors.txt ("Downloads needed"): what each input still
+        missing needs and why. Rewritten each time, so an input found since
+        drops out. Returns the entries still missing."""
+        still = acquire.inspect_archives(self.catalog, folder)
+        home.mkdir(parents=True, exist_ok=True)
+        (home / "download-errors.txt").write_text(
+            acquire.downloads_needed(still, {entry["filename"]: reasons.get(entry["filename"]) or [default]
+                                             for entry in still}), encoding="utf-8")
+        return still
 
     def import_one(self):
         if not self.current:
@@ -1021,24 +1052,24 @@ class Installer:
         selected = filedialog.askdirectory(title="Choose the folder containing downloaded mod archives")
         if not selected:
             return
-        _, folder = self.paths()
+        home, folder = self.paths()
         missing = list(self.missing)
         def work(progress):
-            failures = []
+            reasons = {}
             for entry in missing:
                 acquire.check_cancelled()
-                # Every file in the folder that could be this input, tried in
-                # turn until one verifies: a stale download beside a good one
-                # must not hide it.
-                paths = [Path(selected) / name for name in acquire.archive_names(entry)]
-                if entry.get("legacy_7z_sha256"):
-                    paths.append((Path(selected) / entry["filename"]).with_suffix(".7z"))
-                failures.extend(acquire.import_first(entry, paths, folder, progress))
-            if failures:
-                log = folder.parent / "download-errors.txt"
-                log.parent.mkdir(parents=True, exist_ok=True)
-                log.write_text("\n\n".join(failures), encoding="utf-8")
-                return f"Imported valid files. {len(failures)} rejected downloads are listed in Open log."
+                # Every file in the folder that could be this input, newest
+                # first, tried in turn until one verifies: a stale download
+                # beside a good one must not hide it.
+                paths = acquire.candidate_files(entry, [Path(selected)])
+                if paths:
+                    reasons[entry["filename"]] = [
+                        f"rejected: {error}" if not error.endswith(": still downloading") else error
+                        for error in acquire.import_first(entry, paths, folder, progress)]
+            still = self.write_downloads_needed(home, folder, reasons, f"not found in {selected}")
+            pending = {entry["filename"] for entry in still}
+            imported = sum(entry["filename"] not in pending for entry in missing)
+            return f"Imported {imported}; {len(still)} still need downloading."
         self.start(work)
 
     def verify_existing(self, *, launch_after=False):

@@ -17,7 +17,10 @@
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+KotOR_Dialogue_Fixes_5_5.7z"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+KotOR_Dialogue_Fixes_5_5.7z",
+    "files": {
+      "KotOR_Dialogue_Fixes_5_5/PC Response Moderation version/dialog.tlk": "620f2b314493986248d902466c667696ba9e8c525fbc707f064d44dea8ddc9e2"
+    }
   },
   {
     "filename": "Character Start Up Changes.zip",
@@ -34,14 +37,15 @@
       {
         "url": "https://deadlystream.com/files/file/349-character-start-up-change/",
         "label": "Character Startup Changes | Character Startup Changes"
-      },
-      {
-        "url": "https://mega.nz/file/sRw1GBIK#J8znLBwR6t7ZvZnpQbsUBYcUNfPCWA7wYNW3qU6gZSg",
-        "label": "Character Startup Changes | Patch"
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+Character+Start+Up+Changes.zip"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Character+Start+Up+Changes.zip",
+    "files": {
+      "Character Start Up Changes/tslpatchdata/feat.2da": "7e0253ddf8352d230aad34ebfce40d0c8ebf9488f86f46df8817808e8a2205dc",
+      "Character Start Up Changes/tslpatchdata/newfeat.2da": "e453e20a412e46ced57ed7d394a5fc5a0ea59d04da760190eab758db128a1172",
+      "Character Start Up Changes/tslpatchdata/changes.ini": "15bcc85d5408e15c9f0d89f8070f42fe0d29972087b22ce6998d0c4abd180d69"
+    }
   },
   {
     "filename": "Character_Startup_Changes_Patch.zip",
@@ -56,16 +60,16 @@
     "source_url": "https://mega.nz/file/sRw1GBIK#J8znLBwR6t7ZvZnpQbsUBYcUNfPCWA7wYNW3qU6gZSg",
     "source_candidates": [
       {
-        "url": "https://deadlystream.com/files/file/349-character-start-up-change/",
-        "label": "Character Startup Changes | Character Startup Changes"
-      },
-      {
         "url": "https://mega.nz/file/sRw1GBIK#J8znLBwR6t7ZvZnpQbsUBYcUNfPCWA7wYNW3qU6gZSg",
         "label": "Character Startup Changes | Patch"
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+Character_Startup_Changes_Patch.zip"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Character_Startup_Changes_Patch.zip",
+    "files": {
+      "Override/feat.2da": "08dd81563771ad4fda6c28f5ceb66c89e9b4b9d5b5d2b3f4702adc4b48072e2a",
+      "Override/featgain.2da": "9149415116207274789611fbe7af7aa2624d2c9ee9eaab0767af43276c43b97d"
+    }
   },
   {
     "filename": "KOTOR1-Thematic-Companions_v1.0.1_spoiler-free.zip",
@@ -103,7 +107,12 @@
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+JC%27s+Minor+Fixes+for+K1+v1.1.zip"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+JC%27s+Minor+Fixes+for+K1+v1.1.zip",
+    "files": {
+      "Aesthetic Improvements/N_CommM02.tga": "3f09c88772e6f61510f8d98d96ff576a86416e69bc139d07e83fc72cf4cd1ad1",
+      "Aesthetic Improvements/N_CommM03.tga": "c236bce6649f6bee5c3c8e67fa9a1db86f4fba94256234b12ebe413c54c80778",
+      "Aesthetic Improvements/N_CommM04.tga": "76cf3060a6d4500b6fabc3d50bd88defd1dbd1aaa33721942ea686ae57819ffc"
+    }
   },
   {
     "filename": "Ajunta Pall Unique Appearance.zip",
@@ -120,16 +129,17 @@
     "source_url": "https://mega.nz/file/McJF1AIC#Jywhu6zXWCRz4gRghxMxoBAWrbU_A3giD1INsOoHqmA",
     "source_candidates": [
       {
-        "url": "https://deadlystream.com/files/file/824-ajunta-pall-unique-appearance/",
-        "label": "Ajunta Pall Appearance | Ajunta Pall Unique Appearance"
-      },
-      {
         "url": "https://mega.nz/file/McJF1AIC#Jywhu6zXWCRz4gRghxMxoBAWrbU_A3giD1INsOoHqmA",
         "label": "Ajunta Pall Appearance | Patch"
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+Ajunta+Pall+Unique+Appearance.zip"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Ajunta+Pall+Unique+Appearance.zip",
+    "files": {
+      "tslpatchdata/N_JediMemM08.tga": "48e2d8abad350b86a82803ddde96825bd1a16f44f923a6ce848594cc2036ab94",
+      "tslpatchdata/nm37aafree04110_.wav": "6292eea20b2c7dc38a2b299e2a9c2e7e51f18106393e3c81cd9e52bc02f8c175",
+      "tslpatchdata/nm37aafree04069_.wav": "b600940d0681f924fe0d03b392cb508ebfbbd020e1cce9f1f8c7676430ba66b4"
+    }
   },
   {
     "filename": "ajunta_pall_unique_appearance_1.1.rar",
@@ -146,14 +156,14 @@
       {
         "url": "https://deadlystream.com/files/file/824-ajunta-pall-unique-appearance/",
         "label": "Ajunta Pall Appearance | Ajunta Pall Unique Appearance"
-      },
-      {
-        "url": "https://mega.nz/file/McJF1AIC#Jywhu6zXWCRz4gRghxMxoBAWrbU_A3giD1INsOoHqmA",
-        "label": "Ajunta Pall Appearance | Patch"
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+ajunta_pall_unique_appearance_1.1.rar"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+ajunta_pall_unique_appearance_1.1.rar",
+    "files": {
+      "Transparent Skins/N_JediMemM08.tga": "d3a0248cf8042ac0f38006600f320652c1a1e6f610ac87312913eddc5318de92",
+      "Transparent Skins/N_DeadeyeH01d.tga": "73eab310b16e4411c2fc55ceb95c78722cfd615d85975b4d8aa22fabce969a1b"
+    }
   },
   {
     "filename": "K1_Community_Patch_v1.10.0.zip",
@@ -162,9 +172,9 @@
       "KOTOR Community Patch"
     ],
     "members": [
-      "tslpatchdata/fnt_creditsb.tpc",
       "tslpatchdata/m44ad_01a.mdx",
-      "tslpatchdata/m44ac_01a.mdx"
+      "tslpatchdata/m44ac_01a.mdx",
+      "tslpatchdata/m44ac_01a.mdl"
     ],
     "flexible_format": false,
     "source_url": "https://deadlystream.com/files/file/1258-kotor-1-community-patch/",
@@ -172,14 +182,15 @@
       {
         "url": "https://deadlystream.com/files/file/1258-kotor-1-community-patch/",
         "label": "KOTOR Community Patch | KOTOR Community Patch"
-      },
-      {
-        "url": "https://mega.nz/file/gQZR1TZY#U7XN5teK9wjXC5Hnj7MFlmHYb8UFyaV5R17ksIuj7Jc",
-        "label": "KOTOR Community Patch | Patch"
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+K1_Community_Patch_v1.10.0.zip"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+K1_Community_Patch_v1.10.0.zip",
+    "files": {
+      "tslpatchdata/m44ad_01a.mdx": "da8f146ac9de093ce3f6153285f6e813378150ae78a796b20933693130620a10",
+      "tslpatchdata/m44ac_01a.mdx": "c4ae7daba79973894eb7d5fd9e121141a3f643fe0e36923d7782fdd8580edb76",
+      "tslpatchdata/m44ac_01a.mdl": "b3e8b941692f0b262d598962677e8e1d0581ec595608c760cb7a56a83cc0b861"
+    }
   },
   {
     "filename": "K1CP Patch.rar",
@@ -194,32 +205,16 @@
     "source_url": "https://mega.nz/file/gQZR1TZY#U7XN5teK9wjXC5Hnj7MFlmHYb8UFyaV5R17ksIuj7Jc",
     "source_candidates": [
       {
-        "url": "https://deadlystream.com/files/file/1258-kotor-1-community-patch/",
-        "label": "KOTOR Community Patch | KOTOR Community Patch"
-      },
-      {
         "url": "https://mega.nz/file/gQZR1TZY#U7XN5teK9wjXC5Hnj7MFlmHYb8UFyaV5R17ksIuj7Jc",
         "label": "KOTOR Community Patch | Patch"
-      },
-      {
-        "url": "https://deadlystream.com/files/file/824-ajunta-pall-unique-appearance/",
-        "label": "Ajunta Pall Appearance | Ajunta Pall Unique Appearance"
-      },
-      {
-        "url": "https://mega.nz/file/McJF1AIC#Jywhu6zXWCRz4gRghxMxoBAWrbU_A3giD1INsOoHqmA",
-        "label": "Ajunta Pall Appearance | Patch"
-      },
-      {
-        "url": "https://deadlystream.com/files/file/349-character-start-up-change/",
-        "label": "Character Startup Changes | Character Startup Changes"
-      },
-      {
-        "url": "https://mega.nz/file/sRw1GBIK#J8znLBwR6t7ZvZnpQbsUBYcUNfPCWA7wYNW3qU6gZSg",
-        "label": "Character Startup Changes | Patch"
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+K1CP+Patch.rar"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+K1CP+Patch.rar",
+    "files": {
+      "K1CP Patch/n_fatcomm.mdl": "f757d1c31f835103c6ddec12aa19b45b43ca3602b32bc2b8fa04362fba9fe809",
+      "K1CP Patch/n_fatcomm.mdx": "ef6bfc4faac38925057bba71e83842dc07cf7378bd19d56f21c055c38820da77"
+    }
   },
   {
     "filename": "KotOR1 Droid Claw Fix.zip",
@@ -240,7 +235,11 @@
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+KotOR1+Droid+Claw+Fix.zip"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+KotOR1+Droid+Claw+Fix.zip",
+    "files": {
+      "tslpatchdata/baseitems.2da": "e9d031faf0a5d3d4e9ccf33aee5233fda8f781a58b30fa722e7cf12b78c85c95",
+      "tslpatchdata/changes.ini": "6dcad1015f8fdd1c6794a7edec39c04cf2ed1494ac082778cf515cdb9db6dc9c"
+    }
   },
   {
     "filename": "K1 PAVOR v1.3.2.7z",
@@ -263,7 +262,12 @@
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+K1+PAVOR+v1.3.2.7z"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+K1+PAVOR+v1.3.2.7z",
+    "files": {
+      "tslpatchdata/1 - Main/manm26ab.mod": "65d58973e03c152a2a6d02b51ce557ac5420231047cfc42a4c35ab63839eaa6f",
+      "tslpatchdata/1 - Main/tar_m03aa.mod": "7461d67fea9e158e55d83f994fdf1590365dd746895a6e8d91f0e7ec06bc5301",
+      "tslpatchdata/1 - Main/tar_m02aa.mod": "4340c0ae75c3213b7dee99e036733f1b5d75043892aea41c86a973b6fb73292f"
+    }
   },
   {
     "filename": "Ultimate Korriban High Resolution - TPC Version-1367-1-2-1668960810.rar",
@@ -278,7 +282,12 @@
     "source_url": "https://www.nexusmods.com/kotor/mods/1367?tab=files&file_id=2204",
     "source_candidates": [],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+Ultimate+Korriban+High+Resolution+-+TPC+Version-1367-1-2-1668960810.rar"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Ultimate+Korriban+High+Resolution+-+TPC+Version-1367-1-2-1668960810.rar",
+    "files": {
+      "Korriban HR/Override/LKOa_flr01.tpc": "87597fe94317d6c6abdd2a6dc9d8bf9abec167c60ba41eb209ffc6719060aacf",
+      "Korriban HR/Override/LKOA_flr05.tpc": "3d095bafb6a8cee3b5967f613526e45990033eaad7f1d81f6dd5297e4862dca3",
+      "Korriban HR/Override/LKOA_rock04.tpc": "1990022c3e2b072e0984d77fe7f64224394987d0812ab7d0a8acc57a3e620fe3"
+    }
   },
   {
     "filename": "Korriban Patch.7z",
@@ -293,24 +302,15 @@
     "source_url": "https://mega.nz/file/NEpH3AoZ#5RVfQHjkdk6b3lgcJzgitpCb1YQlfYqhTM0XF3Z9LMM",
     "source_candidates": [
       {
-        "url": "https://www.nexusmods.com/kotor/mods/1367",
-        "label": "Ultimate Korriban | Ultimate Korriban High Resolution"
-      },
-      {
         "url": "https://mega.nz/file/NEpH3AoZ#5RVfQHjkdk6b3lgcJzgitpCb1YQlfYqhTM0XF3Z9LMM",
         "label": "Ultimate Korriban | Patch"
-      },
-      {
-        "url": "https://www.nexusmods.com/kotor/mods/1632",
-        "label": "Korriban Sith Art | Korriban Sith Art"
-      },
-      {
-        "url": "https://deadlystream.com/files/file/375-korriban-academy-workbench/",
-        "label": "Korriban Workbench | Korriban Academy Workbench"
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+Korriban+Patch.7z"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Korriban+Patch.7z",
+    "files": {
+      "m36_shrub.txi": "39ea2fe37b5a42c0954e9eda5b81f972535843e940f2d87b4366711208220d72"
+    }
   },
   {
     "filename": "Ultimate Kashyyyk High Resolution - TPC Version-1365-1-2-1669476173.rar",
@@ -325,7 +325,12 @@
     "source_url": "https://www.nexusmods.com/kotor/mods/1365?tab=files&file_id=2217",
     "source_candidates": [],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+Ultimate+Kashyyyk+High+Resolution+-+TPC+Version-1365-1-2-1669476173.rar"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Ultimate+Kashyyyk+High+Resolution+-+TPC+Version-1365-1-2-1669476173.rar",
+    "files": {
+      "Kashyyyk HR/Override/LKA_bark01.tpc": "25a9e57eecb8633d1c41ca9723d1d6d39838720df7b7358fbc0bb7eac90ddc91",
+      "Kashyyyk HR/Override/LKA_bark05.tpc": "d268e3e8bbabd4380473762fdd9bb829e5aafa3017d46c8458902c49560b79da",
+      "Kashyyyk HR/Override/CM_kashyyyk.tpc": "80345ee8f29a4c6d974b00f90fd980b1e01f2e01fcb662ea2ec108d752bf8050"
+    }
   },
   {
     "filename": "Ultimate Tatooine High Resolution - TPC Version-1364-1-2-1669474980.rar",
@@ -340,7 +345,12 @@
     "source_url": "https://www.nexusmods.com/kotor/mods/1364?tab=files&file_id=2213",
     "source_candidates": [],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+Ultimate+Tatooine+High+Resolution+-+TPC+Version-1364-1-2-1669474980.rar"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Ultimate+Tatooine+High+Resolution+-+TPC+Version-1364-1-2-1669474980.rar",
+    "files": {
+      "Tatooine HR/Override/LTA_trm03_01a.tpc": "ded8e491c9db6abb59dfe0c173d7f4b60a16ba94e7d03309a4d2f834518ced01",
+      "Tatooine HR/Override/LTA_trim02_00a.tpc": "80d6376edfbd8f52ef52356113d561765cf2ee56aff8f7874b467d490e6666dd",
+      "Tatooine HR/Override/LTA_cli01.tpc": "137c3b80f134b8aec0b2757779f058cdd8654d57a2ca672ba8e4ee467c7d64f8"
+    }
   },
   {
     "filename": "Ultimate Dantooine High Resolution - TPC Version-1368-1-2-1669481433.rar",
@@ -355,7 +365,12 @@
     "source_url": "https://www.nexusmods.com/kotor/mods/1368?tab=files&file_id=2223",
     "source_candidates": [],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+Ultimate+Dantooine+High+Resolution+-+TPC+Version-1368-1-2-1669481433.rar"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Ultimate+Dantooine+High+Resolution+-+TPC+Version-1368-1-2-1669481433.rar",
+    "files": {
+      "Dantooine HR/Override/LDA_flr03.tpc": "bd3c785f7c212ffdfd6b6c07a65a73bb0d0583c4d49a0e30fbfb66c4a2204b8c",
+      "Dantooine HR/Override/LDA_flr05.tpc": "674c32d127eee0053e66f0e578fdd84d6856ef8c83f536b1ffc9a59bd54971fe",
+      "Dantooine HR/Override/LDA_flr07.tpc": "aaa37d043dc1753d757e544c6d09c502b82807b0fc4b95a5c9856cbe66a49e0c"
+    }
   },
   {
     "filename": "Ultimate Endar Spire-Star Forgre-Yavin Station - TPC Version-1370-1-1-1669482487.rar",
@@ -370,7 +385,12 @@
     "source_url": "https://www.nexusmods.com/kotor/mods/1370?tab=files&file_id=2225",
     "source_candidates": [],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+Ultimate+Endar+Spire-Star+Forgre-Yavin+Station+-+TPC+Version-1370-1-1-1669482487.rar"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Ultimate+Endar+Spire-Star+Forgre-Yavin+Station+-+TPC+Version-1370-1-1-1669482487.rar",
+    "files": {
+      "Endar Spire - Yavin Station - Star Forge HR/Override/LSF_space01.tpc": "1979024e66e94778e8ea6f55719c0a53b3bab2c9fe18d7b5b899b3fe74ad9bd0",
+      "Endar Spire - Yavin Station - Star Forge HR/Override/LYV_yavin01.tpc": "646b222e106f191f8e06b4a38e12a1c5935328f9097168243939572ce268b083",
+      "Endar Spire - Yavin Station - Star Forge HR/Override/LSF_grate01.tpc": "bf8ea0afd1ea638a91ca269eebd34d4e997a59b3b7300767e558da043a2f079d"
+    }
   },
   {
     "filename": "Ultimate Manaan High Resolution - TPC Version-1366-1-1-1669479766.rar",
@@ -385,7 +405,12 @@
     "source_url": "https://www.nexusmods.com/kotor/mods/1366?tab=files&file_id=2221",
     "source_candidates": [],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+Ultimate+Manaan+High+Resolution+-+TPC+Version-1366-1-1-1669479766.rar"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Ultimate+Manaan+High+Resolution+-+TPC+Version-1366-1-1-1669479766.rar",
+    "files": {
+      "Manaan HR/Override/LMA_grate01.tpc": "09f4656cac04526dbe981ff5cd38318c8dada026a56b8306f912e521329b52fb",
+      "Manaan HR/Override/LMA_Freight.tpc": "659d315e1525eaf1146f8049ed3c9ffd446a3ee6d7c30fa9c2aa8d047f3feb41",
+      "Manaan HR/Override/LMA_Sithlander.tpc": "e651d58baee05232ec7e5f49ab2db4a05c652cf0b5d8194cbb8c1a67aeb92672"
+    }
   },
   {
     "filename": "Ultimate Taris High Resolution - TPC Version-1360-2-3-1669473109.rar",
@@ -400,7 +425,12 @@
     "source_url": "https://www.nexusmods.com/kotor/mods/1360?tab=files&file_id=2211",
     "source_candidates": [],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+Ultimate+Taris+High+Resolution+-+TPC+Version-1360-2-3-1669473109.rar"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Ultimate+Taris+High+Resolution+-+TPC+Version-1360-2-3-1669473109.rar",
+    "files": {
+      "Taris HR/Override/LSI_trim01.tpc": "d97ca356ac5ab17a2d73409c52edcc2a17b0bd50e23c83a4b5fc0b7272240414",
+      "Taris HR/Override/LSI_trim02.tpc": "9cb96f541a8f0270250fc459825fac3d5b3e8262f820197c6689ec7df984241b",
+      "Taris HR/Override/LTS_lobwal02.tpc": "cde8542b67d388c0cd1979cdb30c9881faf8a5d7176a84b5bc0c4ab8018753d0"
+    }
   },
   {
     "filename": "Ultimate Character Overhaul -REDUX- ( LITE ) - TPC Version-1282-4-1-1628550322.rar",
@@ -415,7 +445,12 @@
     "source_url": "https://www.nexusmods.com/kotor/mods/1282?tab=files&file_id=1969",
     "source_candidates": [],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+Ultimate+Character+Overhaul+-REDUX-+%28+LITE+%29+-+TPC+Version-1282-4-1-1628550322.rar"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Ultimate+Character+Overhaul+-REDUX-+%28+LITE+%29+-+TPC+Version-1282-4-1-1628550322.rar",
+    "files": {
+      "KOTOR - Ultimate Character Overhaul 4.1 LITE - TPC/C_Kraytdragon01.tpc": "a4bee5e8b6cd7a65e83bf6e9e185b4397242a01162b58b882d08846da5b5a2e8",
+      "KOTOR - Ultimate Character Overhaul 4.1 LITE - TPC/C_HoloDodonna.tpc": "bde00674be0eec13ae4433ece58b8f7f7fb19c014aad157e286792500a14c09e",
+      "KOTOR - Ultimate Character Overhaul 4.1 LITE - TPC/C_HoloRakata.tpc": "b8b7b17400daf96ca0879ec37f321b8094ecfe3a4acc8759b17cc2bc6c41c162"
+    }
   },
   {
     "filename": "Ultimate Unknown World High Resolution - TPC Version-1369-1-2-1675865873.rar",
@@ -430,7 +465,12 @@
     "source_url": "https://www.nexusmods.com/kotor/mods/1369?tab=files&file_id=2302",
     "source_candidates": [],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+Ultimate+Unknown+World+High+Resolution+-+TPC+Version-1369-1-2-1675865873.rar"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Ultimate+Unknown+World+High+Resolution+-+TPC+Version-1369-1-2-1675865873.rar",
+    "files": {
+      "Unknown World HR/Override/LUN_grss01.tpc": "4e16a746092f74123cc355b43a95372d10febefd25d8b715627c43520110f466",
+      "Unknown World HR/Override/LUN_grss02.tpc": "4e16a746092f74123cc355b43a95372d10febefd25d8b715627c43520110f466",
+      "Unknown World HR/Override/LUN_grss03.tpc": "82759bc96e62e1478b28ccfe715dffa5d2f8a61a49c3d139f4ee5b9a374d5047"
+    }
   },
   {
     "filename": "Sith Art-1632-1-1713373365.zip",
@@ -445,7 +485,11 @@
     "source_url": "https://www.nexusmods.com/kotor/mods/1632?tab=files&file_id=2606",
     "source_candidates": [],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+Sith+Art-1632-1-1713373365.zip"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Sith+Art-1632-1-1713373365.zip",
+    "files": {
+      "Override/LKO_flricon01.tga": "582eb07002cba82533be35958da0c155f78760c60c39f75558132e33392129ca",
+      "Override/LKO_flricon02.tga": "1142e42aa58a34b8af4968525edf5db340c18c91f6e01365d9d0be2fd834f7bf"
+    }
   },
   {
     "filename": "Door Mural-1632-1-0-1713374023.zip",
@@ -460,7 +504,12 @@
     "source_url": "https://www.nexusmods.com/kotor/mods/1632?tab=files&file_id=2608",
     "source_candidates": [],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+Door+Mural-1632-1-0-1713374023.zip"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Door+Mural-1632-1-0-1713374023.zip",
+    "files": {
+      "Override/LKO_dor01.tga": "a8cb3270ca418c8bb474a8655802d59fd1cd6465bbb8dc125db1cbc6da0c78e0",
+      "Override/LKO_dor03.tga": "0ddfdcc75f0aaf1f8c2708883379a31404d551dae3f33bd4cc5d4c2e7a6e995a",
+      "Override/LKO_dor04.tga": "1e870c7feddc05ac20322b3ed276d49bfea327a83c128cd094252c0884e541d9"
+    }
   },
   {
     "filename": "Duncan on Manaan.7z",
@@ -479,14 +528,15 @@
       {
         "url": "https://mega.nz/file/IR4QASTa#V28cTdgcNTMPwPrNbMElbnNVHkqhkKu7vJgL7PWVZ0U",
         "label": "Duncan on Manaan | Deadeye Duncan on Manaan"
-      },
-      {
-        "url": "https://deadlystream.com/files/file/2801-deadeye-duncan-hd/",
-        "label": "HD Deadeye Duncan | Deadeye Duncan HD"
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+Duncan+on+Manaan.7z"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Duncan+on+Manaan.7z",
+    "files": {
+      "man26_reparg.dlg": "1105b8091d69afc8a4eb4273a70772a81985ac4877b0f05aec57f6e054bfaa07",
+      "man26ad_duncan.dlg": "b39a37ee6c2298933ba8961634f53dc15f662d47f1cb18c36a9a91e87f0b04b8",
+      "k_pman_duncan01.ncs": "cccc8346fe8598d2b2da4724bceb071c94ce9c16ee5835b75fb02f49e9b5a916"
+    }
   },
   {
     "filename": "Consistent Conditioning Icons.7z",
@@ -506,7 +556,12 @@
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+Consistent+Conditioning+Icons.7z"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Consistent+Conditioning+Icons.7z",
+    "files": {
+      "Consistent Condining Icons/Override/i_ironwill.tga": "c0b5f87c1952b7ef79800a400e486b7259fd15b6bd1866b66670165759d603bb",
+      "Consistent Condining Icons/Override/i_lreflexes.tga": "814570afcda05efa9d1d6e1ee5d505ac02beb9b96c3178d710e4eaceed933dda",
+      "Consistent Condining Icons/Override/i_fortitude.tga": "389bd654a87327ec52fe2a5eb85e1f706bb69b061920b65d492faaf47927c1c9"
+    }
   },
   {
     "filename": "HD_Pazaak_Cards.zip",
@@ -516,8 +571,8 @@
     ],
     "members": [
       "plc_pazaak.tga",
-      "green/plc_pazaak.tga",
-      "lbl_cardback.tga"
+      "lbl_cardback.tga",
+      "lbl_cardraref.tga"
     ],
     "flexible_format": false,
     "source_url": "https://deadlystream.com/files/file/1361-hd-pazaak-cards/",
@@ -528,7 +583,12 @@
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+HD_Pazaak_Cards.zip"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+HD_Pazaak_Cards.zip",
+    "files": {
+      "plc_pazaak.tga": "be202a49bf8f9623ccc51967f1d6afcffa74584ac312da23efcf904b4d6bb601",
+      "lbl_cardback.tga": "6dce08789c19c34ce82dbbf7d36535c41e58af98407ff600b5ecca9980a9fe43",
+      "lbl_cardraref.tga": "627950022161e5e5c2515a051e9d1e55e05e875e43a58815f6dcc920e4afda3c"
+    }
   },
   {
     "filename": "hd_pc_portraits-v1.0.7z",
@@ -545,14 +605,6 @@
       {
         "url": "https://deadlystream.com/files/file/1547-hd-pc-portraits/",
         "label": "HD PC Portraits | HD PC Portraits"
-      },
-      {
-        "url": "https://deadlystream.com/files/file/1213-hd-npc-portraits/",
-        "label": "HD NPC Portraits | HD NPC Portraits"
-      },
-      {
-        "url": "https://deadlystream.com/files/file/1929-stylized-portraits-by-tinman888/",
-        "label": "Stylized Portraits | Stylized Portraits by Tinman888"
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
@@ -566,9 +618,9 @@
       "PMHA05 HD"
     ],
     "members": [
-      "pmbala01.tga",
-      "pmbasa01.tga",
-      "pmbama01.tga"
+      "pmbama01.tga",
+      "PMHA05.tga",
+      "PMHA05d.tga"
     ],
     "flexible_format": false,
     "source_url": "https://deadlystream.com/files/file/1857-pmha05-hd/",
@@ -576,18 +628,15 @@
       {
         "url": "https://deadlystream.com/files/file/1857-pmha05-hd/",
         "label": "PMHA05 HD | PMHA05 HD"
-      },
-      {
-        "url": "https://deadlystream.com/files/file/1837-pmha01-hd/",
-        "label": "PMHA01 HD | PMHA01 HD"
-      },
-      {
-        "url": "https://deadlystream.com/files/file/1843-pmha02-hd/",
-        "label": "PMHA02 HD | PMHA02 HD"
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+PMHA05+HD.rar"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+PMHA05+HD.rar",
+    "files": {
+      "pmbama01.tga": "9199dae6ba3badc78febf3aa43e41a1f6459d46dec95f20508ad8c4d8a1a6ed2",
+      "PMHA05.tga": "a5eaa926e8d39388f106a2d766273707b196369ca0c3266aac8618307985d5b0",
+      "PMHA05d.tga": "813081de54241ec8781435d2081f446f1f8c847a78212f63bb974706dab47b51"
+    }
   },
   {
     "filename": "PMHA02 HD.rar",
@@ -596,9 +645,9 @@
       "PMHA02 HD"
     ],
     "members": [
-      "pmbala01.tga",
-      "pmbasa01.tga",
-      "pmbama01.tga"
+      "pmbama01.tga",
+      "PMHA02.tga",
+      "PMHA02d.tga"
     ],
     "flexible_format": false,
     "source_url": "https://deadlystream.com/files/file/1843-pmha02-hd/",
@@ -606,18 +655,15 @@
       {
         "url": "https://deadlystream.com/files/file/1843-pmha02-hd/",
         "label": "PMHA02 HD | PMHA02 HD"
-      },
-      {
-        "url": "https://deadlystream.com/files/file/1837-pmha01-hd/",
-        "label": "PMHA01 HD | PMHA01 HD"
-      },
-      {
-        "url": "https://deadlystream.com/files/file/1857-pmha05-hd/",
-        "label": "PMHA05 HD | PMHA05 HD"
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+PMHA02+HD.rar"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+PMHA02+HD.rar",
+    "files": {
+      "pmbama01.tga": "9199dae6ba3badc78febf3aa43e41a1f6459d46dec95f20508ad8c4d8a1a6ed2",
+      "PMHA02.tga": "51a9ff3e716c880e9415994d762c7dd52558719043fae2868e74f99b4612e62f",
+      "PMHA02d.tga": "fd951afdebe685c51e465a4ca5edd88ad6a83675f896437f7bf4e7139aba923d"
+    }
   },
   {
     "filename": "PMHA01 HD.rar",
@@ -626,9 +672,9 @@
       "PMHA01 HD"
     ],
     "members": [
-      "pmbala01.tga",
-      "pmbasa01.tga",
-      "pmbama01.tga"
+      "pmbama01.tga",
+      "PMHA01.tga",
+      "PMHA01d.tga"
     ],
     "flexible_format": false,
     "source_url": "https://deadlystream.com/files/file/1837-pmha01-hd/",
@@ -636,18 +682,15 @@
       {
         "url": "https://deadlystream.com/files/file/1837-pmha01-hd/",
         "label": "PMHA01 HD | PMHA01 HD"
-      },
-      {
-        "url": "https://deadlystream.com/files/file/1843-pmha02-hd/",
-        "label": "PMHA02 HD | PMHA02 HD"
-      },
-      {
-        "url": "https://deadlystream.com/files/file/1857-pmha05-hd/",
-        "label": "PMHA05 HD | PMHA05 HD"
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+PMHA01+HD.rar"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+PMHA01+HD.rar",
+    "files": {
+      "pmbama01.tga": "9199dae6ba3badc78febf3aa43e41a1f6459d46dec95f20508ad8c4d8a1a6ed2",
+      "PMHA01.tga": "ddc2762d7371acef82eafe34fc7bce9e9ec289a597c2668da2c719acdc15cfb7",
+      "PMHA01d.tga": "28897d80799830b7f576646d965e23ed880581c316737132e850dff0c4ea207b"
+    }
   },
   {
     "filename": "PFHC05 HD.rar",
@@ -656,9 +699,9 @@
       "PFHC05 HD"
     ],
     "members": [
-      "pfbal01.tga",
-      "pfbam01.tga",
-      "pfbas01.tga"
+      "PFHC05.tga",
+      "PFHC05d.tga",
+      "PFHC05d1.tga"
     ],
     "flexible_format": false,
     "source_url": "https://deadlystream.com/files/file/1738-pfhc05-hd/",
@@ -666,18 +709,15 @@
       {
         "url": "https://deadlystream.com/files/file/1738-pfhc05-hd/",
         "label": "PFHC05 HD | PFHC05 HD"
-      },
-      {
-        "url": "https://deadlystream.com/files/file/1857-pmha05-hd/",
-        "label": "PMHA05 HD | PMHA05 HD"
-      },
-      {
-        "url": "https://deadlystream.com/files/file/1837-pmha01-hd/",
-        "label": "PMHA01 HD | PMHA01 HD"
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+PFHC05+HD.rar"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+PFHC05+HD.rar",
+    "files": {
+      "PFHC05.tga": "4c7cbcab0c345c0cb67705190b829ad49e0f3e26d8fb97714f609cee1f1047c7",
+      "PFHC05d.tga": "b1d123f21555257a6ca3452303f74f4f39f2f29e9250b34bfe9fad64432f4fe8",
+      "PFHC05d1.tga": "d6f801011afb0770f4878643e1ca006956e9cf13b225ac8bc73e7e33dc115b10"
+    }
   },
   {
     "filename": "[K1]_Player_Head_PFHB02_DS_Transition_Eye_Fix.7z",
@@ -697,7 +737,12 @@
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+%5BK1%5D_Player_Head_PFHB02_DS_Transition_Eye_Fix.7z"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+%5BK1%5D_Player_Head_PFHB02_DS_Transition_Eye_Fix.7z",
+    "files": {
+      "[K1]_Player_Head_PFHB02_DS_Transition_Eye_Fix/UPSCALED/FOR OVERRIDE/PFHB02.tpc": "4553b9ca322e69a14891c035a3c82d349fe854b0f8aa0fa4a74dec7db983de17",
+      "[K1]_Player_Head_PFHB02_DS_Transition_Eye_Fix/UPSCALED/FOR OVERRIDE/PFHB02d.tpc": "cce5b9e688f385b0633162fcc5d279bd03c1fae587665b491484891681eddaea",
+      "[K1]_Player_Head_PFHB02_DS_Transition_Eye_Fix/UPSCALED/FOR OVERRIDE/PFHB02d2.tpc": "71499fc3c51aee6fe70721fed79ba7025df0b52bf24aa72d4709dd7edbc2ad22"
+    }
   },
   {
     "filename": "hp_grenades-0-4-1209-0-4-1547556830.zip",
@@ -714,7 +759,12 @@
     "source_url": "https://www.nexusmods.com/kotor/mods/1209?tab=files&file_id=1588",
     "source_candidates": [],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+hp_grenades-0-4-1209-0-4-1547556830.zip"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+hp_grenades-0-4-1209-0-4-1547556830.zip",
+    "files": {
+      "w_StunGren_001.tga": "bd31ee26d37a08c4ac4dd82c451e5ffa30e73fec4ff4fd3bae38eede6d3d0120",
+      "w_adhsvgren_001.mdl": "e344a6944d83aa8d2b6ddb562018d0946753ee5a1cca93785ddf8ae3353ed632",
+      "w_cryobgren_001.mdl": "9ec272847192d6068d820c1f21c8aec0dd39ffdf2aa3d22deea04e33a720a8ea"
+    }
   },
   {
     "filename": "Emperor Turnip&#39;s Gizka.rar",
@@ -734,7 +784,12 @@
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+Emperor+Turnip%27s+Gizka.rar"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Emperor+Turnip%27s+Gizka.rar",
+    "files": {
+      "Creatures/C_Gizka01b.tga": "7ce7f13caf95d2bd3c8621494c3a43508a3ab18b97f1565f0634855d0aa8e6a8",
+      "Creatures/C_Gizka01l.tga": "7ce7f13caf95d2bd3c8621494c3a43508a3ab18b97f1565f0634855d0aa8e6a8",
+      "Creatures/C_Gizka01.txi": "90e30f7b2de9911c51625f8450da0102c82eb8994a5226b361494e3c45129024"
+    }
   },
   {
     "filename": "Quanon_Gammoreans.rar",
@@ -754,7 +809,12 @@
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+Quanon_Gammoreans.rar"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Quanon_Gammoreans.rar",
+    "files": {
+      "Quanon_Gammoreans/C_Gammorean01.tga": "5447660ed6c78c936538c245f60743548957be7b040baffa381397a9b0732d5a",
+      "Quanon_Gammoreans/C_Gammorean02.tga": "07d3a8af3080cbfe428905a83bc0b179943d397926925634513c826a7bc45817",
+      "Quanon_Gammoreans/C_Gammorean03.tga": "52cb6d77f05c8ddd4bcd91d8ad457f223d71605933183bd7c2aed2b5f7e11fe4"
+    }
   },
   {
     "filename": "C_DrdWar.rar",
@@ -773,18 +833,15 @@
       {
         "url": "https://deadlystream.com/files/file/2188-war-droid-mark-i-hd/",
         "label": "War Droids HD | War Droid Mk 1 HD"
-      },
-      {
-        "url": "https://deadlystream.com/files/file/2056-protocol-droid-hd/",
-        "label": "HD Protocol Droids | Protocol Droids HD"
-      },
-      {
-        "url": "https://deadlystream.com/files/file/2252-duros-hd/",
-        "label": "HD Duros | Duros HD"
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+C_DrdWar.rar"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+C_DrdWar.rar",
+    "files": {
+      "C_DrdWar01.tga": "30bf6e6e892e7f2882b9a8d962241469937aef6556cb1b752bde235c7429ff9d",
+      "C_DrdWar02.tga": "f970015e35f92827c3f6b1578f1b7fdc30410a4e1608a495c646f4698e0881a9",
+      "C_DrdWar03.tga": "16643458bec0762d6ca317c384eb64bbd35db9b8924a2909178e18e9cafd5d4f"
+    }
   },
   {
     "filename": "AstromechHD.rar",
@@ -802,18 +859,14 @@
       {
         "url": "https://deadlystream.com/files/file/2220-astromechhd/",
         "label": "HD Cleaning Droids | AstromechHD"
-      },
-      {
-        "url": "https://deadlystream.com/files/file/1894-astromech-droid-hd/",
-        "label": "HD Astromech Droids | HD Astromech Droids"
-      },
-      {
-        "url": "https://deadlystream.com/files/file/2056-protocol-droid-hd/",
-        "label": "HD Protocol Droids | Protocol Droids HD"
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+AstromechHD.rar"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+AstromechHD.rar",
+    "files": {
+      "N_astromech01.tga": "1a7c8c853d067e4705546c8d41281ae443ee6b7fbab74706a9a7f026684a0e13",
+      "N_astromech02.tga": "e0999cc77e6e70a2b94610e8184a44351a5956d400d1308342d665e89e1073a0"
+    }
   },
   {
     "filename": "HD Realistic Jawas.rar",
@@ -831,18 +884,14 @@
       {
         "url": "https://deadlystream.com/files/file/2517-hd-realistic-jawas/",
         "label": "HD Jawas | HD Realistic Jawas"
-      },
-      {
-        "url": "https://deadlystream.com/files/file/2514-hd-realistic-sand-people/",
-        "label": "HD Sand People | HD Realistic Sand People"
-      },
-      {
-        "url": "https://mega.nz/file/1ApXxLgY#iAK97Ydx2xvH5ws7NevJGU3ZJQarhBwDAIFcH73O3W4",
-        "label": "HD Sand People | Patch"
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+HD+Realistic+Jawas.rar"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+HD+Realistic+Jawas.rar",
+    "files": {
+      "C_Jawa01.tga": "b30cc0cea0873d57e22d13607687682601ee9ed00469e25ae919b9f74a4becc2",
+      "C_Jawa_Low.tga": "014339e75acff0390c0187cd335f0505ff225f12e0bc5b2419ed9594bd55866d"
+    }
   },
   {
     "filename": "HD Realistic Sand People.rar",
@@ -851,9 +900,9 @@
       "HD Sand People + patch"
     ],
     "members": [
-      "N_Tusken01.tga",
-      "N_Tusken02.tga",
-      "N_Tusken03.tga"
+      "N_Tusken01.txi",
+      "N_Tusken02.txi",
+      "N_Tusken03.txi"
     ],
     "flexible_format": false,
     "source_url": "https://deadlystream.com/files/file/2514-hd-realistic-sand-people/",
@@ -861,18 +910,15 @@
       {
         "url": "https://deadlystream.com/files/file/2514-hd-realistic-sand-people/",
         "label": "HD Sand People | HD Realistic Sand People"
-      },
-      {
-        "url": "https://mega.nz/file/1ApXxLgY#iAK97Ydx2xvH5ws7NevJGU3ZJQarhBwDAIFcH73O3W4",
-        "label": "HD Sand People | Patch"
-      },
-      {
-        "url": "https://deadlystream.com/files/file/2517-hd-realistic-jawas/",
-        "label": "HD Jawas | HD Realistic Jawas"
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+HD+Realistic+Sand+People.rar"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+HD+Realistic+Sand+People.rar",
+    "files": {
+      "N_Tusken01.txi": "044cce2c89b4bf4be92c493d38771af698f398de077bc0a6666af3351c9ce196",
+      "N_Tusken02.txi": "044cce2c89b4bf4be92c493d38771af698f398de077bc0a6666af3351c9ce196",
+      "N_Tusken03.txi": "044cce2c89b4bf4be92c493d38771af698f398de077bc0a6666af3351c9ce196"
+    }
   },
   {
     "filename": "HD Realistic Sand People Patch.zip",
@@ -889,16 +935,17 @@
     "source_url": "https://mega.nz/file/1ApXxLgY#iAK97Ydx2xvH5ws7NevJGU3ZJQarhBwDAIFcH73O3W4",
     "source_candidates": [
       {
-        "url": "https://deadlystream.com/files/file/2514-hd-realistic-sand-people/",
-        "label": "HD Sand People | HD Realistic Sand People"
-      },
-      {
         "url": "https://mega.nz/file/1ApXxLgY#iAK97Ydx2xvH5ws7NevJGU3ZJQarhBwDAIFcH73O3W4",
         "label": "HD Sand People | Patch"
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+HD+Realistic+Sand+People+Patch.zip"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+HD+Realistic+Sand+People+Patch.zip",
+    "files": {
+      "N_Tusken01.txi": "b8b22db70e8af991a297551bef01cb4c3dda25eaeff9d65f60fdde40bac6efcd",
+      "N_Tusken02.txi": "b8b22db70e8af991a297551bef01cb4c3dda25eaeff9d65f60fdde40bac6efcd",
+      "N_Tusken03.txi": "b8b22db70e8af991a297551bef01cb4c3dda25eaeff9d65f60fdde40bac6efcd"
+    }
   },
   {
     "filename": "K1 Twi'lek Heads v1.3.3.7z",
@@ -920,7 +967,12 @@
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+K1+Twi%27lek+Heads+v1.3.3.7z"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+K1+Twi%27lek+Heads+v1.3.3.7z",
+    "files": {
+      "tslpatchdata/1 - Slim Necks/twilek_m05.tpc": "fc764f9c89d7a669f1bcb745770398d9b55a3f4e7fc47fdd6b79affb57005840",
+      "tslpatchdata/2 - Original Necks/twilek_m05.tpc": "fc764f9c89d7a669f1bcb745770398d9b55a3f4e7fc47fdd6b79affb57005840",
+      "tslpatchdata/1 - Slim Necks/n_komadh.tpc": "e918f019b8bb9bd4d80c4071083f183403b0fa2d5b8758d98f6003489edcc349"
+    }
   },
   {
     "filename": "hd_twilek_female.rar",
@@ -942,7 +994,12 @@
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+hd_twilek_female.rar"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+hd_twilek_female.rar",
+    "files": {
+      "N_TwilekFA01.tga": "776468876715b421ea0d01a3ce79844009067f7245dff9152691d343b7bb18c5",
+      "N_TwilekFB01.tga": "80acdf788ae473660820c17a79d66738f0e1c8af2efb588b1845956d8ef2a109",
+      "N_TwilekFC01.tga": "1790273dae0f845ebbde3dd3ea0161e8734661dcf615c2f84ff5fadd87c3d78e"
+    }
   },
   {
     "filename": "[K1]_Thigh-High_Boots_For_Twilek_Body_MODDERS_RESOURCE.7z",
@@ -962,7 +1019,12 @@
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+%5BK1%5D_Thigh-High_Boots_For_Twilek_Body_MODDERS_RESOURCE.7z"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+%5BK1%5D_Thigh-High_Boots_For_Twilek_Body_MODDERS_RESOURCE.7z",
+    "files": {
+      "[K1]_Thigh-High_Boots_For_Twilek_Body_MODDERS_RESOURCE/NPC Replacement/N_TwilekFB01.tga": "b11da5f1520b5ff8acc05d3eefb77ef57dc83042cf784ff2b57010e7c59a8eb1",
+      "[K1]_Thigh-High_Boots_For_Twilek_Body_MODDERS_RESOURCE/NPC Replacement/N_TwilekFC01.tga": "5500ae09427cc4e587f3a095f552149f6a1ea8cd77c6bf9ef244f9d2db48ca4f",
+      "[K1]_Thigh-High_Boots_For_Twilek_Body_MODDERS_RESOURCE/NPC Replacement/SM_TwiFem.mdl": "1f51873aec454d937cf6827278ddaa76f558c9b380fed6aae589d33c11ae4e7b"
+    }
   },
   {
     "filename": "K1 SL Mouth Adjustment v1.1.1.7z",
@@ -982,7 +1044,12 @@
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+K1+SL+Mouth+Adjustment+v1.1.1.7z"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+K1+SL+Mouth+Adjustment+v1.1.1.7z",
+    "files": {
+      "Override/n_shaleenah.mdl": "23af3f3f81bc8ad3f36465864735b5f421add3c7bcb60ed41fc9ef976bcafa95",
+      "Override/n_lashoweh.mdl": "a3e2bd8669f4deb094a5944ec9a495d888d6ad826ffefcad541979efaa39470d",
+      "Override/n_lashoweh.mdx": "9528fb3b066440f4fa7a9ab562da684a030c8252933eeb3c3505a94a580dc1e4"
+    }
   },
   {
     "filename": "Calo Nord Recolor.zip",
@@ -1002,7 +1069,10 @@
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+Calo+Nord+Recolor.zip"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Calo+Nord+Recolor.zip",
+    "files": {
+      "CN_Recolor/Calo Nord Reskin by Watcher07/Override/N_CaloNord01.tga": "66b24586fd93e222f4175252227d15ef7a13d2e8e8cb85200c92cc9ccba61303"
+    }
   },
   {
     "filename": "Malak.rar",
@@ -1017,16 +1087,16 @@
     "source_url": "https://deadlystream.com/files/file/980-hd-darth-malak/",
     "source_candidates": [
       {
-        "url": "https://deadlystream.com/files/file/2787-cinemalak-hd-malak-retexture/",
-        "label": "CineMalak | CineMalak - HD Darth Malak"
-      },
-      {
         "url": "https://deadlystream.com/files/file/980-hd-darth-malak/",
         "label": "HD Darth Malak | HD Darth Malak"
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+Malak.rar"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Malak.rar",
+    "files": {
+      "Malak (Red Eyes)/N_DarthMalakh01.tga": "8ff090de068f98a0cd64541157564ff3cc6f29117b5dabc440b94b2e38874e95",
+      "Malak (Red Eyes)/N_JediMalekH02.tga": "bc1682e4a838c0346e4dd9abccbfeaa23619ab2a87a67a8347cebc368d684f73"
+    }
   },
   {
     "filename": "N_DarthMalak01.tga",
@@ -1060,7 +1130,10 @@
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+Detran%27s+Darth+Revan.zip"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Detran%27s+Darth+Revan.zip",
+    "files": {
+      "N_DarthRevan01.tga": "a0c547ff10a3bf94200655397b07ae95ecd580f5e598e4165981d36256e3dce9"
+    }
   },
   {
     "filename": "Darth Bandon HD.rar",
@@ -1069,9 +1142,9 @@
       "Darth Bandon HD"
     ],
     "members": [
-      "N_DarthBand01.tga",
       "N_DarthBand01_H.tga",
-      "N_DarthBand01.txi"
+      "N_DarthBand01.txi",
+      "N_DarthBand01_H.txi"
     ],
     "flexible_format": false,
     "source_url": "https://deadlystream.com/files/file/2164-darth-bandon-hd/",
@@ -1082,7 +1155,12 @@
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+Darth+Bandon+HD.rar"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Darth+Bandon+HD.rar",
+    "files": {
+      "N_DarthBand01_H.tga": "27ab97ee70ddcedbc58fa32198db3f2ba4ea4a25dd1482710fde2df42dac871e",
+      "N_DarthBand01.txi": "8bbbc2d251633d09ae3e608db47a8d5d27028d5495fca25f7bccf4ada1b3a052",
+      "N_DarthBand01_H.txi": "6e342005cbe251a4daaa898b9d4ae967e496198c7394835e8e302deb2cfeab80"
+    }
   },
   {
     "filename": "HD Vrook Recolored.zip",
@@ -1103,7 +1181,11 @@
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+HD+Vrook+Recolored.zip"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+HD+Vrook+Recolored.zip",
+    "files": {
+      "N_VrookH.tga": "2e3dda5819eca841238e3bf01051ce4cd73ee1acb643b128cfcc67173da2ac35",
+      "N_VrookH.txi": "6e342005cbe251a4daaa898b9d4ae967e496198c7394835e8e302deb2cfeab80"
+    }
   },
   {
     "filename": "Random HD UI Elements.zip",
@@ -1143,10 +1225,6 @@
       {
         "url": "https://deadlystream.com/files/file/1213-hd-npc-portraits/",
         "label": "HD NPC Portraits | HD NPC Portraits"
-      },
-      {
-        "url": "https://deadlystream.com/files/file/1547-hd-pc-portraits/",
-        "label": "HD PC Portraits | HD PC Portraits"
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
@@ -1172,7 +1250,12 @@
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+NPC+clothing+M.rar"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+NPC+clothing+M.rar",
+    "files": {
+      "N_CommM04.txi": "8bbbc2d251633d09ae3e608db47a8d5d27028d5495fca25f7bccf4ada1b3a052",
+      "N_CommM01.tga": "56de87f65842adf0dd5b4a00b288f7ad0561aedf3592240a0b92bca481e2e97f",
+      "N_CommM02.tga": "c133db86cce1d801ce53d85f1c507faae1f54d600954e5eeefaa91ae1446c805"
+    }
   },
   {
     "filename": "JAO.7z",
@@ -1189,10 +1272,6 @@
       {
         "url": "https://deadlystream.com/files/file/1669-juhani-appearance-overhaul/",
         "label": "Juhani Appearance Overhaul | Juhani Appearance Overhaul"
-      },
-      {
-        "url": "https://mega.nz/file/wM5hwA7Z#tbwFY3_kU2oR_AcKl879tCOlyC_i-cUtqb_HXak3lBU",
-        "label": "Juhani Appearance Overhaul | Patch"
       }
     ],
     "note": "Download Juhani Appearance Overhaul.rar from the source page. Setup checks it and uses the files the build needs; do not run the mod's own installer.",
@@ -1206,6 +1285,11 @@
           "to": "JAO/JAO"
         }
       ]
+    },
+    "files": {
+      "JAO/JAO/tslpatchdata/juh_all/P_JuhaniH01.tga": "93ff93e7df695fb5914c396383fcade9dab9d60b0f7accb6cfb499e7e02ed205",
+      "JAO/JAO/tslpatchdata/juh_head/P_JuhaniH01.tga": "93ff93e7df695fb5914c396383fcade9dab9d60b0f7accb6cfb499e7e02ed205",
+      "JAO/JAO/tslpatchdata/juh_headsaber/P_JuhaniH01.tga": "93ff93e7df695fb5914c396383fcade9dab9d60b0f7accb6cfb499e7e02ed205"
     }
   },
   {
@@ -1221,24 +1305,15 @@
     "source_url": "https://mega.nz/file/wM5hwA7Z#tbwFY3_kU2oR_AcKl879tCOlyC_i-cUtqb_HXak3lBU",
     "source_candidates": [
       {
-        "url": "https://deadlystream.com/files/file/1669-juhani-appearance-overhaul/",
-        "label": "Juhani Appearance Overhaul | Juhani Appearance Overhaul"
-      },
-      {
         "url": "https://mega.nz/file/wM5hwA7Z#tbwFY3_kU2oR_AcKl879tCOlyC_i-cUtqb_HXak3lBU",
         "label": "Juhani Appearance Overhaul | Patch"
-      },
-      {
-        "url": "https://deadlystream.com/files/file/827-ebon-hawk-camera-replacement/",
-        "label": "Camera Replacement | Ebon Hawk Camera Replacement"
-      },
-      {
-        "url": "https://www.nexusmods.com/kotor/mods/1282?tab=files",
-        "label": "Ultimate Character Overhaul Patches | Ultimate Character Overhaul Patches"
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+JAO_Saber_Replacement.7z"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+JAO_Saber_Replacement.7z",
+    "files": {
+      "JAO_Saber_Replacement/tslpatchdata/changes.ini": "9240b72c1b50996c42409fd171f591728e9942358f4f0b9d7dbc806506e88740"
+    }
   },
   {
     "filename": "juhaniCathar_head.zip",
@@ -1260,7 +1335,12 @@
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+juhaniCathar_head.zip"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+juhaniCathar_head.zip",
+    "files": {
+      "P_JuhaniH01.tga": "8f29b700dba57e8d2cb103992023b26701533be556769dc29a5c7f53a303b6b7",
+      "p_juhanih.mdl": "5baf5d84eab4394fd4a2b6b4fa9dd0e56a0e51d46b85d95a8e6fea5b0e260748",
+      "p_juhanih.mdx": "a265cebd0bfb1957d08230b6aacad30e69735ef7a94ec65935dbbff8950a0941"
+    }
   },
   {
     "filename": "JC's Korriban - Back in Black for K1 v2.3.zip",
@@ -1282,7 +1362,12 @@
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+JC%27s+Korriban+-+Back+in+Black+for+K1+v2.3.zip"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+JC%27s+Korriban+-+Back+in+Black+for+K1+v2.3.zip",
+    "files": {
+      "tslpatchdata/korr_m35aa.mod": "88991eee22db4ec6097973f4fa5bc37939171c9cabba3537d1c6428b2a0c425f",
+      "tslpatchdata/korr_m33aa.mod": "9812755fbb7ad73755046486a86e39a64a8d69af9c98bfa18ea291ea7f15d258",
+      "tslpatchdata/korr_m39aa.mod": "be4866308a9c365a294013a2abd77a7ca2c042939dd7e6e6ff45aa01e6e50838"
+    }
   },
   {
     "filename": "JC's Fashion Line I - Cloaked Jedi Robes for K1 v1.4.7z",
@@ -1299,7 +1384,12 @@
     "source_url": "https://deadlystream.com/files/file/1378-jcs-fashion-line-i-cloaked-jedi-robes-for-k1/",
     "source_candidates": [],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+JC%27s+Fashion+Line+I+-+Cloaked+Jedi+Robes+for+K1+v1.4.7z"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+JC%27s+Fashion+Line+I+-+Cloaked+Jedi+Robes+for+K1+v1.4.7z",
+    "files": {
+      "tslpatchdata/k_bbb/S_Male02.mdl": "3c67f81220b988db36d76209c0f3496883d146dff8caf72c4ff064a8ed674faa",
+      "tslpatchdata/k_brb-a/S_Male02.mdl": "3c67f81220b988db36d76209c0f3496883d146dff8caf72c4ff064a8ed674faa",
+      "tslpatchdata/k_brb/S_Male02.mdl": "3c67f81220b988db36d76209c0f3496883d146dff8caf72c4ff064a8ed674faa"
+    }
   },
   {
     "filename": "JC's Jedi Tailor for K1 v1.4.zip",
@@ -1321,7 +1411,12 @@
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+JC%27s+Jedi+Tailor+for+K1+v1.4.zip"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+JC%27s+Jedi+Tailor+for+K1+v1.4.zip",
+    "files": {
+      "tslpatchdata/danm13.mod": "6847c44af1929f26a8c00303100ef3fb9fa941fb6a63da02fd8a0bcf6681a916",
+      "tslpatchdata/tat_m17aa.mod": "50b30601bdd4672cd632e6d25c037c13109a0936a21868cd73e46d70dc0b589b",
+      "tslpatchdata/jc_tailor.dlg": "d4d3e0e3bdd0070aa8dc79a845a4151fcab171360f791c6a7088b474a1be04b7"
+    }
   },
   {
     "filename": "Robes_With_Shadows_JC_K1_v1.2.0.7z",
@@ -1341,7 +1436,12 @@
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+Robes_With_Shadows_JC_K1_v1.2.0.7z"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Robes_With_Shadows_JC_K1_v1.2.0.7z",
+    "files": {
+      "Robes_With_Shadows_JC_K1_v1.2.0/Jedi Robes Override/PFBIL.mdl": "b5ccd7051a9e6b84ed5cda9dfd48f9a7d16da19c91db3f0d76c6e67195e71fdb",
+      "Robes_With_Shadows_JC_K1_v1.2.0/Jedi Robes Override/PFBIM.mdl": "3b1159840adf6bf836ff599d11240f74d8b3818ebbf1b48108f10e8e19778c83",
+      "Robes_With_Shadows_JC_K1_v1.2.0/Jedi Robes Override/PFBIS.mdl": "6196e4446e689b9778ddc79de67e5c5e9cf7a2a2a57975c69b6ee63ae18e794b"
+    }
   },
   {
     "filename": "Effixian's Qel-Droma Robes Reskin for JC's Cloaked Jedi Robes.zip",
@@ -1362,7 +1462,12 @@
     ],
     "note": "Match the original filename, version and option on the source page.",
     "zip_prefix": "Effixian's Qel-Droma Robes Reskin for JC's Cloaked Jedi Robes/Effixian's Qel-Droma Robes Reskin for JC's Cloaked Jedi Robes",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+Effixian%27s+Qel-Droma+Robes+Reskin+for+JC%27s+Cloaked+Jedi+Robes.zip"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Effixian%27s+Qel-Droma+Robes+Reskin+for+JC%27s+Cloaked+Jedi+Robes.zip",
+    "files": {
+      "Effixian's Qel-Droma Robes Reskin for JC's Cloaked Jedi Robes/Effixian's Qel-Droma Robes Reskin for JC's Cloaked Jedi Robes/PFBI55.tga": "921d951452c7bea13a0fd5e75e5f6da05ae0ac34c9f89ce0c3c62f1f5beb5957",
+      "Effixian's Qel-Droma Robes Reskin for JC's Cloaked Jedi Robes/Effixian's Qel-Droma Robes Reskin for JC's Cloaked Jedi Robes/PFBIA55.tga": "739bfa73cd4e382bb95c628e771e1b0e1cdbf5c59db243f7feb44f208c7c777c",
+      "Effixian's Qel-Droma Robes Reskin for JC's Cloaked Jedi Robes/Effixian's Qel-Droma Robes Reskin for JC's Cloaked Jedi Robes/PFBIB55.tga": "f4b4ea4f3903bf09fbeeb0315a5fb7b389326dfb3a1d479a28937be47490ffbb"
+    }
   },
   {
     "filename": "Quanons_HK47_Reskin.rar",
@@ -1382,7 +1487,11 @@
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+Quanons_HK47_Reskin.rar"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Quanons_HK47_Reskin.rar",
+    "files": {
+      "Quanons_HK47_Reskin/p_hk47_01.txi": "4b9307b430891abb901f228ca9a9f56ead0ca77db83f58cf6c78873ed04b50ec",
+      "Quanons_HK47_Reskin/p_hk47_01.tga": "ab2189e56f7af860c51a7e59ce2855f9aa5bc5c04bdd4971e20b459886305956"
+    }
   },
   {
     "filename": "PLC_Sign.rar",
@@ -1391,14 +1500,16 @@
       "PLC_Sign"
     ],
     "members": [
-      "PLC_Sign.tga",
       "PLC_Sign.txi"
     ],
     "flexible_format": false,
     "source_url": "https://deadlystream.com/files/file/2442-plc_sign/",
     "source_candidates": [],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+PLC_Sign.rar"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+PLC_Sign.rar",
+    "files": {
+      "PLC_Sign.txi": "74a0a0aeab45032148e100a181bca8a660bd1295c2fe6983348d8daf85568122"
+    }
   },
   {
     "filename": "Kiosk HD 15.03.2024.rar",
@@ -1407,14 +1518,18 @@
       "Kiosk HD + model fix"
     ],
     "members": [
-      "PLC_Kiosk1.tga",
-      "PLC_Kiosk1.txi"
+      "PLC_Kiosk1.txi",
+      "PLC_Kiosk1.tga"
     ],
     "flexible_format": false,
     "source_url": "https://deadlystream.com/files/file/2277-kiosk-hd/",
     "source_candidates": [],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+Kiosk+HD+15.03.2024.rar"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Kiosk+HD+15.03.2024.rar",
+    "files": {
+      "PLC_Kiosk1.txi": "a58732f4c2973d78c26d6087ef35f7f55d555af779ce0a9313c4800a7ea83aa8",
+      "PLC_Kiosk1.tga": "00d627a12e94a68b58d8eb182b2b03645e145df04a463937a1f77c8ead67fcef"
+    }
   },
   {
     "filename": "Kiosk Model Fix K1.7z",
@@ -1429,7 +1544,11 @@
     "source_url": "https://deadlystream.com/files/file/2909-kiosk-model-fix-for-k1/",
     "source_candidates": [],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+Kiosk+Model+Fix+K1.7z"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Kiosk+Model+Fix+K1.7z",
+    "files": {
+      "Kiosk Model Fix K1/K1/PLC_Kiosk3.mdl": "8b5b57c1f1abca7d1db8540ccd0ebabddb69505529ddb2d184ff556002a423ee",
+      "Kiosk Model Fix K1/K1/PLC_Kiosk3.mdx": "31b223606be63fa8398b76a12696f2aeb6b6a3edc9ea0ff038eb61244da083a9"
+    }
   },
   {
     "filename": "PLC_Desk.rar",
@@ -1438,8 +1557,8 @@
       "PLC_Desk"
     ],
     "members": [
-      "PLC_Desk1.tga",
-      "PLC_Desk1.txi"
+      "PLC_Desk1.txi",
+      "PLC_Desk1.tga"
     ],
     "flexible_format": false,
     "source_url": "https://deadlystream.com/files/file/2441-plc_desk/",
@@ -1450,7 +1569,11 @@
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+PLC_Desk.rar"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+PLC_Desk.rar",
+    "files": {
+      "PLC_Desk1.txi": "4b274ae48c4e51ced212812394f7b816ff18588cc21779f3dafdca120eaa107c",
+      "PLC_Desk1.tga": "e8953d8d1e9d44c3141c69679517c04cd6295ddccfe8595191682bade7a1e8ff"
+    }
   },
   {
     "filename": "LTS_EscapePod HD.rar",
@@ -1459,9 +1582,9 @@
       "Escape Pod HD"
     ],
     "members": [
-      "LTS_EscapePod.tga",
       "LTS_bla01.tga",
-      "LTS_EscapePod.txi"
+      "LTS_EscapePod.txi",
+      "LTS_EscapePod.tga"
     ],
     "flexible_format": false,
     "source_url": "https://deadlystream.com/files/file/2435-lts_escapepod-hd/",
@@ -1472,7 +1595,12 @@
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+LTS_EscapePod+HD.rar"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+LTS_EscapePod+HD.rar",
+    "files": {
+      "LTS_bla01.tga": "a797f63faf3a4ab70eb8f718dc8328b023e0e313dc8e0167d2e5efa9e2aa701d",
+      "LTS_EscapePod.txi": "8bbbc2d251633d09ae3e608db47a8d5d27028d5495fca25f7bccf4ada1b3a052",
+      "LTS_EscapePod.tga": "d3780861274b201c7b571e51760b70babbc238734ed241f38624752066f96a2e"
+    }
   },
   {
     "filename": "non-game weapon.rar",
@@ -1489,7 +1617,12 @@
     "source_url": "https://deadlystream.com/files/file/2434-non-game-weapon/",
     "source_candidates": [],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+non-game+weapon.rar"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+non-game+weapon.rar",
+    "files": {
+      "x_stunbaton_001.tga": "5d86197e4d3d3b6bc47e1331cbd1911373dd679028f920b9e60b887b85d5626a",
+      "x_stunbaton_004.tga": "efe3a6577c14b8f41c5966bd39d595b2ebeca1dae721fe2d83d77e6e36746d51",
+      "x_Vbroswrd_003.tga": "8083c687a884645dc24d3c08c3bec17a558c312d5bbc05966e0124da24835032"
+    }
   },
   {
     "filename": "[K1] Swoop from K2 to K1.rar",
@@ -1509,7 +1642,12 @@
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+%5BK1%5D+Swoop+from+K2+to+K1.rar"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+%5BK1%5D+Swoop+from+K2+to+K1.rar",
+    "files": {
+      "[K1] Swoop from K2 to K1/tslpatchdata/K2 Swoop skin 1/v_superbike.mdl": "45aa183ec2e343a7658926a647e5283f5d3057762a8c8ac4d673373cb25da1b1",
+      "[K1] Swoop from K2 to K1/tslpatchdata/K2 Swoop skin 2/v_superbike.mdl": "45aa183ec2e343a7658926a647e5283f5d3057762a8c8ac4d673373cb25da1b1",
+      "[K1] Swoop from K2 to K1/tslpatchdata/K2 Swoop skin 3/v_superbike.mdl": "45aa183ec2e343a7658926a647e5283f5d3057762a8c8ac4d673373cb25da1b1"
+    }
   },
   {
     "filename": "Stun baton HD.rar",
@@ -1528,14 +1666,15 @@
       {
         "url": "https://deadlystream.com/files/file/2430-stunbaton-hd/",
         "label": "HD Stun Batons | Stunbaton HD"
-      },
-      {
-        "url": "https://deadlystream.com/files/file/2164-darth-bandon-hd/",
-        "label": "Darth Bandon HD | Darth Bandon HD"
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+Stun+baton+HD.rar"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Stun+baton+HD.rar",
+    "files": {
+      "fx_tex_11.tga": "60bc8b34c91e941b8309c377f6f37f3b4e98dfbf67f5d036f0bb622d8578a713",
+      "w_Stunbaton_001.tga": "5d86197e4d3d3b6bc47e1331cbd1911373dd679028f920b9e60b887b85d5626a",
+      "w_Stunbaton_002.tga": "f80056ae8aa7141246d708fbbe66399c4d9a983177d3dd2032394911a7323003"
+    }
   },
   {
     "filename": "USG1.2.7z",
@@ -1560,9 +1699,9 @@
       "Ithorians HD"
     ],
     "members": [
+      "C_Ithorian01.txi",
       "C_Ithorian01.tga",
-      "C_Ithorian02.tga",
-      "C_Ithorian03.tga"
+      "C_Ithorian02.tga"
     ],
     "flexible_format": false,
     "source_url": "https://deadlystream.com/files/file/2382-ithorian-hd/",
@@ -1573,7 +1712,12 @@
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+Ithorian+HD.rar"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Ithorian+HD.rar",
+    "files": {
+      "C_Ithorian01.txi": "6e342005cbe251a4daaa898b9d4ae967e496198c7394835e8e302deb2cfeab80",
+      "C_Ithorian01.tga": "626eabd27eb108a548213d5a7dc1e09ea861b16d4fa2b5edc2e6af0a25db5667",
+      "C_Ithorian02.tga": "6837ef017c0320c044ca203542efa7e5d3414fbd04761e58a699be73909f3f0e"
+    }
   },
   {
     "filename": "Duros HD.rar",
@@ -1582,9 +1726,9 @@
       "Duros HD"
     ],
     "members": [
-      "N_Duros01.tga",
-      "N_Duros02.tga",
-      "N_Duros03.tga"
+      "N_Duros01.txi",
+      "N_Duros02.txi",
+      "N_Duros01.tga"
     ],
     "flexible_format": false,
     "source_url": "https://deadlystream.com/files/file/2252-duros-hd/",
@@ -1592,18 +1736,15 @@
       {
         "url": "https://deadlystream.com/files/file/2252-duros-hd/",
         "label": "HD Duros | Duros HD"
-      },
-      {
-        "url": "https://deadlystream.com/files/file/2475-doctors-hd/",
-        "label": "HD Doctors | Doctors HD"
-      },
-      {
-        "url": "https://deadlystream.com/files/file/2188-war-droid-mark-i-hd/",
-        "label": "War Droids HD | War Droid Mk 1 HD"
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+Duros+HD.rar"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Duros+HD.rar",
+    "files": {
+      "N_Duros01.txi": "6e342005cbe251a4daaa898b9d4ae967e496198c7394835e8e302deb2cfeab80",
+      "N_Duros02.txi": "6e342005cbe251a4daaa898b9d4ae967e496198c7394835e8e302deb2cfeab80",
+      "N_Duros01.tga": "ca1ba801cf1d8cd4ad687b78c03f92e3dee06cfe21c760b9357af62da761b702"
+    }
   },
   {
     "filename": "Qarren HD.rar",
@@ -1612,9 +1753,9 @@
       "Quarren HD"
     ],
     "members": [
-      "N_QarrenB01.tga",
       "N_QuarrenH01.tga",
-      "N_QarrenB01.txi"
+      "N_QarrenB01.txi",
+      "N_QuarrenH01.txi"
     ],
     "flexible_format": false,
     "source_url": "https://deadlystream.com/files/file/2383-qarren-hd/",
@@ -1625,7 +1766,12 @@
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+Qarren+HD.rar"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Qarren+HD.rar",
+    "files": {
+      "N_QuarrenH01.tga": "33ab03da52d5032c5d7fc40d7122ce432e8d6aa002ae5197bf7e3445742eb5eb",
+      "N_QarrenB01.txi": "8bbbc2d251633d09ae3e608db47a8d5d27028d5495fca25f7bccf4ada1b3a052",
+      "N_QuarrenH01.txi": "6e342005cbe251a4daaa898b9d4ae967e496198c7394835e8e302deb2cfeab80"
+    }
   },
   {
     "filename": "Davik HD.rar",
@@ -1634,15 +1780,20 @@
       "Davik HD"
     ],
     "members": [
-      "PFBE07.tga",
-      "PMBE07.tga",
-      "N_DavikH01.tga"
+      "N_DavikH01.tga",
+      "ia_class6_007.tga",
+      "N_DavikH01.txi"
     ],
     "flexible_format": false,
     "source_url": "https://deadlystream.com/files/file/2371-davik-hd/",
     "source_candidates": [],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+Davik+HD.rar"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Davik+HD.rar",
+    "files": {
+      "N_DavikH01.tga": "de448627f98250896c41213717a33997815781374d5587b2b509113a5ce8b557",
+      "ia_class6_007.tga": "20e7442572b5b5ab1cf2cf4f699e6c6978aa57e98890f2d3e96c506758e9d0d5",
+      "N_DavikH01.txi": "6e342005cbe251a4daaa898b9d4ae967e496198c7394835e8e302deb2cfeab80"
+    }
   },
   {
     "filename": "Doctors HD.rar",
@@ -1651,9 +1802,9 @@
       "Doctors HD"
     ],
     "members": [
-      "N_CommM03.tga",
-      "N_CommM04.tga",
-      "N_comm_b_m.tga"
+      "N_comm_b_m.tga",
+      "old_b_m01.tga",
+      "N_CommM04.txi"
     ],
     "flexible_format": false,
     "source_url": "https://deadlystream.com/files/file/2475-doctors-hd/",
@@ -1661,14 +1812,15 @@
       {
         "url": "https://deadlystream.com/files/file/2475-doctors-hd/",
         "label": "HD Doctors | Doctors HD"
-      },
-      {
-        "url": "https://deadlystream.com/files/file/2252-duros-hd/",
-        "label": "HD Duros | Duros HD"
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+Doctors+HD.rar"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Doctors+HD.rar",
+    "files": {
+      "N_comm_b_m.tga": "df7da5435ec43550414efb119c7d9edc508348d168515a124d8fa3a756bb7af8",
+      "old_b_m01.tga": "9e2d744dc4706e0f1cdc61242ee596e4a0a21f224f5fb4ac62a62109859b06cd",
+      "N_CommM04.txi": "8bbbc2d251633d09ae3e608db47a8d5d27028d5495fca25f7bccf4ada1b3a052"
+    }
   },
   {
     "filename": "Kebla Yurt (CommF02).rar",
@@ -1677,9 +1829,8 @@
       "Kebla Yurt HD"
     ],
     "members": [
-      "N_CommF02.tga",
       "comm_b_f02.tga",
-      "N_CommF02.txi"
+      "comm_b_f02.txi"
     ],
     "flexible_format": false,
     "source_url": "https://deadlystream.com/files/file/2471-kebla-yurt-hd/",
@@ -1687,14 +1838,14 @@
       {
         "url": "https://deadlystream.com/files/file/2471-kebla-yurt-hd/",
         "label": "Kebla Yurt HD | Kebla Yurt HD"
-      },
-      {
-        "url": "https://deadlystream.com/files/file/2785-kebla-yurt-renovation/",
-        "label": "Kebla Yurt Renovation | Kebla Yurt Renovation"
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+Kebla+Yurt+%28CommF02%29.rar"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Kebla+Yurt+%28CommF02%29.rar",
+    "files": {
+      "comm_b_f02.tga": "53be0763f192defcc94578cab64eec240ecacc7a530252d2de658208c8be3a7e",
+      "comm_b_f02.txi": "6e342005cbe251a4daaa898b9d4ae967e496198c7394835e8e302deb2cfeab80"
+    }
   },
   {
     "filename": "N_DeadeyeH01.rar",
@@ -1712,14 +1863,14 @@
       {
         "url": "https://deadlystream.com/files/file/2801-deadeye-duncan-hd/",
         "label": "HD Deadeye Duncan | Deadeye Duncan HD"
-      },
-      {
-        "url": "https://mega.nz/file/IR4QASTa#V28cTdgcNTMPwPrNbMElbnNVHkqhkKu7vJgL7PWVZ0U",
-        "label": "Duncan on Manaan | Deadeye Duncan on Manaan"
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+N_DeadeyeH01.rar"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+N_DeadeyeH01.rar",
+    "files": {
+      "N_DeadeyeH01.tga": "ddfd0292e34b6678eb70944dbbdab10853740a953aaacbdb9e133790c28f4f6e",
+      "N_DeadeyeH01.txi": "6e342005cbe251a4daaa898b9d4ae967e496198c7394835e8e302deb2cfeab80"
+    }
   },
   {
     "filename": "N_oldAMH01.rar",
@@ -1740,7 +1891,11 @@
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+N_oldAMH01.rar"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+N_oldAMH01.rar",
+    "files": {
+      "N_oldAMH01.tga": "cbb8091dd22b19874de9146abf132b0db1b8d8aaf73d2dd6890e0485e09c788f",
+      "N_oldAMH01.txi": "6e342005cbe251a4daaa898b9d4ae967e496198c7394835e8e302deb2cfeab80"
+    }
   },
   {
     "filename": "DrdAstro HD.rar",
@@ -1749,9 +1904,9 @@
       "HD Astromech Droids"
     ],
     "members": [
-      "C_DrdAstro01.tga",
-      "C_DrdAstro03.tga",
-      "P_t3m3_01.tga"
+      "P_T3M3_01_n.tga",
+      "PO_pt3m3.tga",
+      "PO_pt3m32.tga"
     ],
     "flexible_format": false,
     "source_url": "https://deadlystream.com/files/file/1894-astromech-droid-hd/",
@@ -1759,18 +1914,15 @@
       {
         "url": "https://deadlystream.com/files/file/1894-astromech-droid-hd/",
         "label": "HD Astromech Droids | HD Astromech Droids"
-      },
-      {
-        "url": "https://deadlystream.com/files/file/2056-protocol-droid-hd/",
-        "label": "HD Protocol Droids | Protocol Droids HD"
-      },
-      {
-        "url": "https://deadlystream.com/files/file/2220-astromechhd/",
-        "label": "HD Cleaning Droids | AstromechHD"
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+DrdAstro+HD.rar"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+DrdAstro+HD.rar",
+    "files": {
+      "P_T3M3_01_n.tga": "0cc3139edddc95f53203935e501b589b0b921f75623de7653f6230248e37ee53",
+      "PO_pt3m3.tga": "3c02111147ddc3b7edaa837302213e4a641978f4927f0a3a8a63d07173f88e64",
+      "PO_pt3m32.tga": "b80e966a472a56d2419ba533030edcd98f075081dc2c29f35c3d658e1532afb8"
+    }
   },
   {
     "filename": "DrdProtHD.rar",
@@ -1789,14 +1941,15 @@
       {
         "url": "https://deadlystream.com/files/file/2056-protocol-droid-hd/",
         "label": "HD Protocol Droids | Protocol Droids HD"
-      },
-      {
-        "url": "https://deadlystream.com/files/file/2188-war-droid-mark-i-hd/",
-        "label": "War Droids HD | War Droid Mk 1 HD"
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+DrdProtHD.rar"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+DrdProtHD.rar",
+    "files": {
+      "C_DrdProt01.tga": "93fe462de96090b9183445c7a54f9456259189a7d5e49aa42637559058dc09b4",
+      "C_DrdProt02.tga": "2e84bb304dd73e962edb8bc3fd17d336ab6813b5519e0c9d65d9804ae1dae132",
+      "C_DrdProt03.tga": "14d4c052a094d88762f7948d29c82fac3bef5c48761f5a56085d929203b55e96"
+    }
   },
   {
     "filename": "Daviks Trophies.7z",
@@ -1816,7 +1969,12 @@
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+Daviks+Trophies.7z"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Daviks+Trophies.7z",
+    "files": {
+      "Daviks Trophies/Override/LTS_Tukata.tga": "97a62b37e48f0f119d01a5d3db18de7fce4ed1d0dd9a82ce0c03f11b8d388812",
+      "Daviks Trophies/Override/LTS_Iriaz.tga": "be4d77ac8335b60555db2c318b921410b972a1fa938e616e73d05daba501667c",
+      "Daviks Trophies/Override/LTS_Ronto.tga": "4cb433c5b049fb32fc9a3aaf699bacc3dfce82c578afbf577d12a0094c1e140a"
+    }
   },
   {
     "filename": "Carth Onasi (new clothes).rar",
@@ -1825,9 +1983,9 @@
       "HD Carth Onasi"
     ],
     "members": [
+      "P_CarthBB01.txi",
       "P_CarthBA01.tga",
-      "P_CarthBB01.tga",
-      "po_pcarth3.tga"
+      "P_CarthBB01.tga"
     ],
     "flexible_format": false,
     "source_url": "https://deadlystream.com/files/file/1133-hd-carth-onasi/",
@@ -1835,14 +1993,15 @@
       {
         "url": "https://deadlystream.com/files/file/1133-hd-carth-onasi/",
         "label": "HD Carth Onasi | HD Carth Onasi"
-      },
-      {
-        "url": "https://deadlystream.com/files/file/980-hd-darth-malak/",
-        "label": "HD Darth Malak | HD Darth Malak"
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+Carth+Onasi+%28new+clothes%29.rar"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Carth+Onasi+%28new+clothes%29.rar",
+    "files": {
+      "P_CarthBB01.txi": "8bbbc2d251633d09ae3e608db47a8d5d27028d5495fca25f7bccf4ada1b3a052",
+      "P_CarthBA01.tga": "8ec779dbd5a081f4d1d5b32905166fa8029eac50a2be8dc5e619051a4c2a3a08",
+      "P_CarthBB01.tga": "494bb781e268a73ffbf8a9df820fe420163613415e18d0e9b2b03d400be54357"
+    }
   },
   {
     "filename": "Canderous OrdoHD (new clothes).rar",
@@ -1851,9 +2010,9 @@
       "HD Canderous + patch"
     ],
     "members": [
+      "p_CandBA01.txi",
       "P_CandBB01.tga",
-      "p_CandBA01.tga",
-      "p_CandBA01.txi"
+      "p_CandBA01.tga"
     ],
     "flexible_format": false,
     "source_url": "https://deadlystream.com/files/file/1123-hd-canderous-ordo/",
@@ -1861,14 +2020,15 @@
       {
         "url": "https://deadlystream.com/files/file/1123-hd-canderous-ordo/",
         "label": "HD Canderous Ordo | HD Canderous Ordo"
-      },
-      {
-        "url": "https://mega.nz/#!dFJBEYhA!FY9h6AmYVDizyVPZo_I3vXqAIWVrK1TUzT42msGqtpQ",
-        "label": "HD Canderous Ordo | Patch"
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+Canderous+OrdoHD+%28new+clothes%29.rar"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Canderous+OrdoHD+%28new+clothes%29.rar",
+    "files": {
+      "p_CandBA01.txi": "8bbbc2d251633d09ae3e608db47a8d5d27028d5495fca25f7bccf4ada1b3a052",
+      "P_CandBB01.tga": "b913e05a1e2c8099954902aba6477585f59de60ba607dbc3ea62f67c7733b450",
+      "p_CandBA01.tga": "26653a400a4be23ea2fac1b7bfde2a5e3a91b577a479f7c4841dac4cffac4881"
+    }
   },
   {
     "filename": "Canderous Patch.rar",
@@ -1883,16 +2043,15 @@
     "source_url": "https://mega.nz/#!dFJBEYhA!FY9h6AmYVDizyVPZo_I3vXqAIWVrK1TUzT42msGqtpQ",
     "source_candidates": [
       {
-        "url": "https://deadlystream.com/files/file/1123-hd-canderous-ordo/",
-        "label": "HD Canderous Ordo | HD Canderous Ordo"
-      },
-      {
         "url": "https://mega.nz/#!dFJBEYhA!FY9h6AmYVDizyVPZo_I3vXqAIWVrK1TUzT42msGqtpQ",
         "label": "HD Canderous Ordo | Patch"
       }
     ],
     "note": "Download Canderous Patch.rar from the source page and import it.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+Canderous+Patch.rar"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Canderous+Patch.rar",
+    "files": {
+      "P_CandBB01.txi": "3e7cc580c7321002a4a0e4683f113e2dca7fc4bc9b3cd4052ca911dc2b1bc8fb"
+    }
   },
   {
     "filename": "Quanon_CandOrdo_Reskin.rar",
@@ -1912,7 +2071,10 @@
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+Quanon_CandOrdo_Reskin.rar"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Quanon_CandOrdo_Reskin.rar",
+    "files": {
+      "Quanon_CandOrdo_Reskin/P_CandH01.tga": "9314e417bf06262ee944379e0144b336e85816e444c7992b1900012ba2793dd5"
+    }
   },
   {
     "filename": "Jolee Bindo HD — clothes.rar",
@@ -1921,9 +2083,9 @@
       "Jolee Bindo HD"
     ],
     "members": [
-      "p_joleeba01.tga",
-      "p_joleebb01.tga",
-      "p_joleeba01.txi"
+      "p_joleeba01.txi",
+      "p_joleebb01.txi",
+      "p_joleeba01.tga"
     ],
     "flexible_format": false,
     "source_url": "https://deadlystream.com/files/file/1935-jolee-bindo-hd/",
@@ -1934,7 +2096,12 @@
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+Jolee+Bindo+HD+%E2%80%94+clothes.rar"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Jolee+Bindo+HD+%E2%80%94+clothes.rar",
+    "files": {
+      "p_joleeba01.txi": "8bbbc2d251633d09ae3e608db47a8d5d27028d5495fca25f7bccf4ada1b3a052",
+      "p_joleebb01.txi": "8bbbc2d251633d09ae3e608db47a8d5d27028d5495fca25f7bccf4ada1b3a052",
+      "p_joleeba01.tga": "e01ea3e8bed1531c3ed99b46c0fc0152eed7af206a9096f5d5f3a9fe85d47341"
+    }
   },
   {
     "filename": "Fen's - Jolee-1192-1.zip",
@@ -1947,14 +2114,13 @@
     ],
     "flexible_format": false,
     "source_url": "https://www.nexusmods.com/kotor/mods/1192?tab=files&file_id=1546",
-    "source_candidates": [
-      {
-        "url": "https://www.nexusmods.com/kotor/mods/1192",
-        "label": "Fen's Jolee | Fen's Jolee"
-      }
-    ],
+    "source_candidates": [],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+Fen%27s+-+Jolee-1192-1.zip"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Fen%27s+-+Jolee-1192-1.zip",
+    "files": {
+      "Fens - Jolee/Fens - Jolee/P_joleeh01.tga": "a12dcc13f65206a626ca70eed4d030b3c34ac0aaf68e38bbbcfe9a24c512c60c",
+      "Fens - Jolee/Fens - Jolee/P_joleeh01.txi": "9589ed9923392063a1b2c7739fe71506f31572d81699dfc46bc39060a9edf0c0"
+    }
   },
   {
     "filename": "ZaalbarHD.rar",
@@ -1963,9 +2129,9 @@
       "Zaalbar HD"
     ],
     "members": [
-      "P_Zaalbar02.tga",
-      "po_pzaalbar3.tga",
-      "PO_pzaalbar.tga"
+      "PO_pzaalbar.tga",
+      "PO_pzaalbar2.tga",
+      "P_Zaalbar02.tga"
     ],
     "flexible_format": false,
     "source_url": "https://deadlystream.com/files/file/2031-zaalbar-hd/",
@@ -1976,7 +2142,12 @@
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+ZaalbarHD.rar"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+ZaalbarHD.rar",
+    "files": {
+      "PO_pzaalbar.tga": "5ededbc31bec6239df75eb3c55256d85f1c63917b8821f83a16e1f435468911c",
+      "PO_pzaalbar2.tga": "9fe03a48ee29f7c49bfe9ee453f8a9bce7610c717f03d92116dfb157b7241fac",
+      "P_Zaalbar02.tga": "b34c2377de8b6e1623b9a1911c2496a502e6d282361f3f36292cc9dba408275a"
+    }
   },
   {
     "filename": "Heyorange's_Sith Uniform_Reformation_Revised.7z",
@@ -1998,7 +2169,12 @@
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+Heyorange%27s_Sith+Uniform_Reformation_Revised.7z"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Heyorange%27s_Sith+Uniform_Reformation_Revised.7z",
+    "files": {
+      "tslpatchdata/N_SithComF03.tga": "24e53f66c878844ca6aa0bea06a2f6203b6b1185960923cad2d703afd0a4d675",
+      "tslpatchdata/N_SithComF02.tga": "c0a11904e3031b43ef54a99a4606cbeb9c1661335efb81557ba48f66493fa717",
+      "tslpatchdata/N_SithComM02.tga": "5af0ecfa0791b6803779f7bce6573b24a06ec99bad2391aeb4c10327191b57f7"
+    }
   },
   {
     "filename": "Star-Map_Revamp_1-1.zip",
@@ -2018,7 +2194,12 @@
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+Star-Map_Revamp_1-1.zip"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Star-Map_Revamp_1-1.zip",
+    "files": {
+      "Star-Map_Revamp_1-1/plc_starmap_00.tga": "c770ce8fd1e54336112e8ff0f0543a4f18486c0d3e25412abc476e499934ba5c",
+      "Star-Map_Revamp_1-1/plc_starmap_05.tga": "db499ebd64dab82ad8b09671d5a43f744abb24c83003c546edf39a3f20015a09",
+      "Star-Map_Revamp_1-1/plc_starmap_06.tga": "d43698af8f7e54f2afa72b8b6cb7c52421ec9d3cb8a2e242dcf09b6040eebbc5"
+    }
   },
   {
     "filename": "hd_kt_400_military_droid_carrier_and_lethisk_class_armed_freighter.rar",
@@ -2027,8 +2208,8 @@
       "Background Ship Improvements"
     ],
     "members": [
-      "LMA_Freight.tga",
-      "LUN_FreightL02.tga",
+      "V_FreightL02.tga",
+      "V_FreightL02.txi",
       "LDA_FreightL01.tga"
     ],
     "flexible_format": false,
@@ -2040,7 +2221,12 @@
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+hd_kt_400_military_droid_carrier_and_lethisk_class_armed_freighter.rar"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+hd_kt_400_military_droid_carrier_and_lethisk_class_armed_freighter.rar",
+    "files": {
+      "V_FreightL02.tga": "693bfd1cd364e27709a0eed3aef63f850619be6844b0b8b9501a1a08811fa45b",
+      "V_FreightL02.txi": "d868ce4fac731f6caa2952a558f5c7d9ec122d207f25ba74c6ec688722c98d2c",
+      "LDA_FreightL01.tga": "9fcf52ef2ed2173080bc059aa05aa7f66fb63d54d81ce14e5a9631068a5bbd20"
+    }
   },
   {
     "filename": "KYR1.1.7z",
@@ -2057,14 +2243,13 @@
       {
         "url": "https://deadlystream.com/files/file/2785-kebla-yurt-renovation/",
         "label": "Kebla Yurt Renovation | Kebla Yurt Renovation"
-      },
-      {
-        "url": "https://deadlystream.com/files/file/2471-kebla-yurt-hd/",
-        "label": "Kebla Yurt HD | Kebla Yurt HD"
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+KYR1.1.7z"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+KYR1.1.7z",
+    "files": {
+      "Kebla Yurt Revamp/tslpatchdata/changes.ini": "bf1d871d7d2de17fb38b461d268b8e9e8481e2bcd6a57e5ae5c98c13230931c4"
+    }
   },
   {
     "filename": "vurt_k1_eh_retexture_v10.rar",
@@ -2084,7 +2269,12 @@
       }
     ],
     "note": "Download vurt_k1_eh_retexture_v10.rar from the source page and import it.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+vurt_k1_eh_retexture_v10.rar"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+vurt_k1_eh_retexture_v10.rar",
+    "files": {
+      "LDA_EHawk01.tga": "0671f3f81392ed3e1d62e64fdf9fdf9bab29f18e4393f7c0e6da4a51ad193dc3",
+      "LEH_EHawk01.tga": "0671f3f81392ed3e1d62e64fdf9fdf9bab29f18e4393f7c0e6da4a51ad193dc3",
+      "LKA_EHawk01.tga": "0671f3f81392ed3e1d62e64fdf9fdf9bab29f18e4393f7c0e6da4a51ad193dc3"
+    }
   },
   {
     "filename": "Ultimate_Ebon_Hawk_Repairs_For_K1_v2.0.0.7z",
@@ -2102,14 +2292,15 @@
       {
         "url": "https://deadlystream.com/files/file/2036-ultimate-ebon-hawk-repairs-for-k1/",
         "label": "Ebon Hawk Repairs | Ultimate Ebon Hawk Repairs"
-      },
-      {
-        "url": "https://www.nexusmods.com/kotor/mods/1360",
-        "label": "Ultimate Taris | Ultimate Taris High Resolution"
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+Ultimate_Ebon_Hawk_Repairs_For_K1_v2.0.0.7z"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Ultimate_Ebon_Hawk_Repairs_For_K1_v2.0.0.7z",
+    "files": {
+      "Ultimate_Ebon_Hawk_Repairs_For_K1_v2.0.0/To Override/M12aa_01e.mdx": "e888aadec9286f81780e1ff336032c92d47342b6ca1e52887ed5c0b260bdc2b1",
+      "Ultimate_Ebon_Hawk_Repairs_For_K1_v2.0.0/Animated Monitors/M12aa_01f.mdx": "32a05030dfa19dabcdd75a8343c9f8e21b2c769a0aa4ba25da1dec68623a11b8",
+      "Ultimate_Ebon_Hawk_Repairs_For_K1_v2.0.0/To Override/M12aa_01f.mdx": "1eea367c894f5384409b1c87e4e8b65b01f621ebcdc1255df40ff89ad85d2caf"
+    }
   },
   {
     "filename": "High Quality Cockpit Skyboxes M.zip",
@@ -2126,18 +2317,15 @@
       {
         "url": "https://deadlystream.com/files/file/938-high-quality-cockpit-skyboxes/",
         "label": "HQ Cockpit Skyboxes | HQ Cockpit Skyboxes"
-      },
-      {
-        "url": "https://deadlystream.com/files/file/723-high-quality-skyboxes-ii/",
-        "label": "HQ Skyboxes II | High Quality Skyboxes II"
-      },
-      {
-        "url": "https://deadlystream.com/files/file/2796-high-quality-skyboxes-model-fixes-v10/",
-        "label": "HQ Skyboxes II | Patch"
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+High+Quality+Cockpit+Skyboxes+M.zip"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+High+Quality+Cockpit+Skyboxes+M.zip",
+    "files": {
+      "High Quality Cockpit Skyboxes M/Override/ebo_dab.tga": "42455c06e755d9ed30bef0ce3a77320e7676a45d09eb1788683ce28ad80dcb9b",
+      "High Quality Cockpit Skyboxes M/Override/ebo_daf.tga": "f57e67c04d458f62181b5b1da623f52d8bc564add1fb640ad12fd4b647a5062a",
+      "High Quality Cockpit Skyboxes M/Override/ebo_dal.tga": "e4c71dfeb2491fa98c2f44ef32e12381281eeb1af165fb9e49ab3409bffa0b1c"
+    }
   },
   {
     "filename": "K1 Yavin Station Hangar v1_5.7z",
@@ -2155,14 +2343,15 @@
       {
         "url": "https://deadlystream.com/files/file/2068-yavin-station-hangar/",
         "label": "Yavin Station Hangar | Yavin Station Hangar"
-      },
-      {
-        "url": "https://mega.nz/file/QAhhFTzD#rxS91pehFgNP7xFh3DNnNFC1d_YelF43K4-q6mh8xfI",
-        "label": "Yavin Station Hangar | this patch"
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+K1+Yavin+Station+Hangar+v1_5.7z"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+K1+Yavin+Station+Hangar+v1_5.7z",
+    "files": {
+      "tslpatchdata/m50aa_01a.mdx": "41b62aab24c528377b38ae6dec59c58e4b4097ce77285110116f80fd2c5a1447",
+      "tslpatchdata/m50aa_01a.mdl": "ba39e960188366df8dbcf0ed5a3274c078849d4998dda0846441e4ee331b0c7a",
+      "tslpatchdata/CM_WK_YavHgr.tpc": "a07f52bc95f0e723e3bab0e41b95c4aa96c38c5120e099c6c06a94c6a6416586"
+    }
   },
   {
     "filename": "SH_EHCockpitUpgrade_LEH_Scre01_MS.7z",
@@ -2177,10 +2366,6 @@
       {
         "url": "https://deadlystream.com/files/file/2258-ebon-hawk-cockpit-upgrade-leh_scre01-more-subtle-version/",
         "label": "Ebon Hawk Cockpit Upgrade I | Ebon Hawk Cockpit Upgrade (LEH_Scre01)"
-      },
-      {
-        "url": "https://deadlystream.com/files/file/2247-ebon-hawk-cockpit-upgrade-leh_scre02/",
-        "label": "Ebon Hawk Cockpit Upgrade II | Ebon Hawk Cockpit Upgrade (LEH_Scre02)"
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
@@ -2202,10 +2387,6 @@
       {
         "url": "https://deadlystream.com/files/file/2247-ebon-hawk-cockpit-upgrade-leh_scre02/",
         "label": "Ebon Hawk Cockpit Upgrade II | Ebon Hawk Cockpit Upgrade (LEH_Scre02)"
-      },
-      {
-        "url": "https://deadlystream.com/files/file/2258-ebon-hawk-cockpit-upgrade-leh_scre01-more-subtle-version/",
-        "label": "Ebon Hawk Cockpit Upgrade I | Ebon Hawk Cockpit Upgrade (LEH_Scre01)"
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
@@ -2224,16 +2405,7 @@
     ],
     "flexible_format": false,
     "source_url": "https://www.nexusmods.com/kotor/mods/10?tab=files&file_id=9",
-    "source_candidates": [
-      {
-        "url": "https://www.nexusmods.com/kotor/mods/10/",
-        "label": "Taris Reskin | Taris Reskin"
-      },
-      {
-        "url": "https://mega.nz/file/8MogRKIa#NKl_vTrTMQiAPtjNZ4chvsaw6aOd_4l-8lC47ODW1Z0",
-        "label": "Taris Reskin | Patch"
-      }
-    ],
+    "source_candidates": [],
     "note": "Match the original filename, version and option on the source page.",
     "search_url": "https://www.google.com/search?q=KotOR+mod+Taris_Reskin-10-1-0.zip",
     "archive_reader": "bsdtar",
@@ -2254,10 +2426,6 @@
       {
         "url": "https://deadlystream.com/files/file/491-kotor-high-quality-starfields-and-nebulas/",
         "label": "High Quality Starfields | High Quality Starfields and Nebulas"
-      },
-      {
-        "url": "https://deadlystream.com/files/file/861-high-quality-blasters/",
-        "label": "HQ Blasters | High Quality Blasters"
       }
     ],
     "note": "Download K1_HDStarsAndNebulas_1_3.zip from the source page. Setup checks it and uses the files the build needs; do not run the mod's own installer.",
@@ -2271,6 +2439,11 @@
           "to": "K1_HDStarsAndNebulas"
         }
       ]
+    },
+    "files": {
+      "K1_HDStarsAndNebulas/LSP_nebula01.tga": "8cc112f5f2de51a4653cc620e56276cec86271c552bc287666d5c00a410a3bfb",
+      "K1_HDStarsAndNebulas/LSP_stars02.tga": "96bc1d2a2a6e3fef4b679620798f9bac855e1b947dc21f9d5f0e7397b549f778",
+      "K1_HDStarsAndNebulas/LSF_sky02.tga": "a336316de6a8388bd01ca276cd6081cc3a2314c65e3a997bc4dc84bd017fc7cf"
     }
   },
   {
@@ -2288,14 +2461,15 @@
       {
         "url": "https://deadlystream.com/files/file/723-high-quality-skyboxes-ii/",
         "label": "HQ Skyboxes II | High Quality Skyboxes II"
-      },
-      {
-        "url": "https://deadlystream.com/files/file/2796-high-quality-skyboxes-model-fixes-v10/",
-        "label": "HQ Skyboxes II | Patch"
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+HQSkyboxesII_K1.7z"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+HQSkyboxesII_K1.7z",
+    "files": {
+      "Override/LKA_flatPoly.tpc": "475a725ce652347fb1f875b4142080497cf6e3009232ac6e1ceeb3120cf5ad37",
+      "Override/LMA_bboard01.tpc": "c3f7e0deeb05b2db9f149cf227d77ff00c8b8c2376db407191a21bd9c87e5ad4",
+      "Override/LTA_town01.tpc": "ada42360bd13bff00f4807212cccd48eb6cd26f5640637250c7af617c8a7cd2f"
+    }
   },
   {
     "filename": "High quality skyboxes model fixes.rar",
@@ -2310,7 +2484,12 @@
     "source_url": "https://deadlystream.com/files/file/2796-high-quality-skyboxes-model-fixes-v10/",
     "source_candidates": [],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+High+quality+skyboxes+model+fixes.rar"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+High+quality+skyboxes+model+fixes.rar",
+    "files": {
+      "High quality skyboxes model fixes/override/m02af_02a.mdx": "0334edb34f078f44cf7d98bffbdc88b3a3c1a64ae4859902e9db54553b70c6d9",
+      "High quality skyboxes model fixes/override/m02ab_02j.mdx": "f00373f831de73b50f03c92499c6a6a45f14f2987b58f6f5282d14cbd278b537",
+      "High quality skyboxes model fixes/override/m02ab_02j.mdl": "fb9310ac91c4e1795d130f309c47f5de26e7946f65cfc177c140060a8e201950"
+    }
   },
   {
     "filename": "K1 Ebon Hawk Transparent Cockpit Windows v1_1_1.7z",
@@ -2333,7 +2512,12 @@
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+K1+Ebon+Hawk+Transparent+Cockpit+Windows+v1_1_1.7z"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+K1+Ebon+Hawk+Transparent+Cockpit+Windows+v1_1_1.7z",
+    "files": {
+      "Main Installation/Override/m33aa_01b.mdx": "b2f1f2f2f89add2a49bc80fac0f0446429439130ae6f1a80c3a56f9171c804a9",
+      "Main Installation/Override/m13aa_01a.mdx": "dc200004bf289d5d1ad1fc744a8a847ec9ad59e4d0082690c9de2a4c0753c6cb",
+      "Compatibility Patches/Yavin Station Hangar by WildKarrde/myav_hgra.mdx": "115b748b64a9b4bda32a824fe609019f5dff79f4a4c559420ae377d8a99e28b0"
+    }
   },
   {
     "filename": "DI_HRBM_2.7z",
@@ -2355,7 +2539,12 @@
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+DI_HRBM_2.7z"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+DI_HRBM_2.7z",
+    "files": {
+      "Fx_Lightning.tga": "3645bda08723b36c9cad1516373426caa395a97ecc5e5b248ee09329f54e0fea",
+      "fx_beam03.tga": "b81b5ef522814ba182ff5e45c9d66d4f5e58ca776bb9fa70c940a8adc327dc9e",
+      "fx_beam01.tga": "fef4b49167d63a796f6cccdce8c5cdf97f141ae89a177d63bc51779185302637"
+    }
   },
   {
     "filename": "FireandIceHDWhee.zip",
@@ -2377,7 +2566,12 @@
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+FireandIceHDWhee.zip"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+FireandIceHDWhee.zip",
+    "files": {
+      "fx_crystal01.tga": "47c1d45f884b079e617095ea88fbc0fd2f3ce2f601745e48acfbc7bbfebfcfd3",
+      "fx_fireball.tga": "f240511652bd955641fffffb392e66ad3617cad8aec21afc89cd1f0b40cc268e",
+      "fx_flame.tga": "05e6401fcf642f35ccc2dc07a45078561225b562210ed0d27812174ec31b2726"
+    }
   },
   {
     "filename": "Animated energy shields.rar",
@@ -2399,7 +2593,12 @@
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+Animated+energy+shields.rar"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Animated+energy+shields.rar",
+    "files": {
+      "fx_tex_01.tga": "c035dbf84ae54fff54726c2b200f226b6ee145d521306ac5528e53905273e316",
+      "fx_tex_08.tga": "b97ca265a9e0a3b0e8b4657a7d2601dbfb0f3f1836cbe559ce6cf30f821ad82f",
+      "fx_tex_10.tga": "71ae842c6516b45170f76546ef50b0a68112b61bb0d78e93258f060e6f304ce4"
+    }
   },
   {
     "filename": "SH_AnimatedCantinaSign.7z",
@@ -2414,10 +2613,6 @@
       {
         "url": "https://deadlystream.com/files/file/1129-animated-cantina-sign-for-kotor-1/",
         "label": "Animated Cantina Sign | Animated Cantina Sign"
-      },
-      {
-        "url": "https://deadlystream.com/files/file/2792-improved-cantina-sitters/",
-        "label": "Improved Cantina Sitters | Improved Cantina Sitters"
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
@@ -2442,7 +2637,12 @@
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+Revamped+FX.rar"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Revamped+FX.rar",
+    "files": {
+      "Revamped FX/To Override/fx_tex_02.tpc": "0462454d6aa70cdc9ca21d2489a8eb8db051150c69b45268898dceab5bb4ddbf",
+      "Revamped FX/To Override/fx_tex_03.tpc": "091fc6df7a3f0653629c656363a305c243fcf696df7a3e8c7aa71291cb2b642e",
+      "Revamped FX/To Override/fx_tex_07.tpc": "8a18e2e18a5716306cb22fbe5fdd15b42b663b06618bd6c1376cf4f80e634393"
+    }
   },
   {
     "filename": "PLC_CompPnl.rar",
@@ -2451,8 +2651,8 @@
       "Terminal Texture"
     ],
     "members": [
-      "PLC_CompPnl.tga",
-      "PLC_CompPnl.txi"
+      "PLC_CompPnl.txi",
+      "PLC_CompPnl.tga"
     ],
     "flexible_format": false,
     "source_url": "https://deadlystream.com/files/file/1925-terminal-texture/",
@@ -2463,7 +2663,11 @@
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+PLC_CompPnl.rar"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+PLC_CompPnl.rar",
+    "files": {
+      "PLC_CompPnl.txi": "ac6f957e20bbad1a5843baec33ecdd037fdc537028b7e2912609cf6b9f403619",
+      "PLC_CompPnl.tga": "d32d6cea0a440a78b5424b361ecde427b33753e723b98d5e1f92ba3b0e36fde7"
+    }
   },
   {
     "filename": "RepTab HD.rar",
@@ -2472,15 +2676,20 @@
       "RepTab HD"
     ],
     "members": [
-      "PLC_RepTab.tga",
-      "PLC_RepTab2.tga",
-      "PLC_RepTab.txi"
+      "PLC_RepTab.txi",
+      "PLC_RepTab2.txi",
+      "PLC_RepTab.tga"
     ],
     "flexible_format": false,
     "source_url": "https://deadlystream.com/files/file/2222-reptab-hd/",
     "source_candidates": [],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+RepTab+HD.rar"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+RepTab+HD.rar",
+    "files": {
+      "PLC_RepTab.txi": "21eb8352c59145388aa07694ea7c7a628a75d0ab8f3c49f5b6691d4db77d6b3b",
+      "PLC_RepTab2.txi": "21eb8352c59145388aa07694ea7c7a628a75d0ab8f3c49f5b6691d4db77d6b3b",
+      "PLC_RepTab.tga": "8a4daabeb84ee39b723a6a0c16abcf8965823ca4ca8bc206f5f1646bf700538c"
+    }
   },
   {
     "filename": "[K1]_Animated_Swoop_Screen_[TSLPort].7z",
@@ -2521,7 +2730,12 @@
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+Loadscreens+in+Color.zip"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Loadscreens+in+Color.zip",
+    "files": {
+      "Override/load_kas_m22ab.tga": "89afec4c8fc7bff31042941ccc70cd7986e5df987717b874f17c1f010f2dc4a9",
+      "Override/load_kas_m23aa.tga": "77b08a6e2f6df352956da067e9fad75821657e99dc705ed052ec269ce8ef3b80",
+      "Override/load_kas_m23ac.tga": "0235ee9f5bd4b17274d535f1c126565aacdedfe61f47a1a04f61b8682d3a3d9d"
+    }
   },
   {
     "filename": "New_Lightsaber_Blades_K1_v_1.rar",
@@ -2541,7 +2755,12 @@
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+New_Lightsaber_Blades_K1_v_1.rar"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+New_Lightsaber_Blades_K1_v_1.rar",
+    "files": {
+      "New_Lightsaber_Blades_K1_v_1/tslpatchdata/unstable/w_lbladebrnz01.tga": "17f772259d4650126f6857922167cdabbcaa4d4da21862d80f3e6cef2d155492",
+      "New_Lightsaber_Blades_K1_v_1/tslpatchdata/unstable/w_lbladedgrn01.tga": "81e965c82aa23efe816c26d19d001fb3565ca4ac0b1f884a2900a5f36b130c1f",
+      "New_Lightsaber_Blades_K1_v_1/tslpatchdata/unstable/w_lbladesilv01.tga": "6b0cf1af33ece2eac9b41a87ded884a0828a2f5cbb7f7ccd1e058e9cd7d0a926"
+    }
   },
   {
     "filename": "Darth_Malaks_Lightsaber_K1.zip",
@@ -2563,7 +2782,12 @@
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+Darth_Malaks_Lightsaber_K1.zip"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Darth_Malaks_Lightsaber_K1.zip",
+    "files": {
+      "tslpatchdata/sta_m45ac.mod": "35d5a2ee0b2bd39c0a321dca8141cc51e8325900b659e9b85816ce98e57ea972",
+      "tslpatchdata/w_lghtsbr_006.tpc": "0ad104b754ca0fe812b60d8ce48d05d7c520071df828d87e2928b8c236bc5cea",
+      "tslpatchdata/sta_m45aa.mod": "a2a01129e152410e0354cac78c76e434122edc1cc802aa9864a35931795a13cb"
+    }
   },
   {
     "filename": "JC's Blaster Visual Effects for K1.zip",
@@ -2580,14 +2804,15 @@
       {
         "url": "https://deadlystream.com/files/file/1271-jcs-blaster-visual-effects-for-k1/",
         "label": "Blaster Visual Effects | Blaster Visual Effects"
-      },
-      {
-        "url": "https://deadlystream.com/files/file/681-realistic-visual-effects/",
-        "label": "Realistic Visual Effects | Realistic Visual Effects"
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+JC%27s+Blaster+Visual+Effects+for+K1.zip"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+JC%27s+Blaster+Visual+Effects+for+K1.zip",
+    "files": {
+      "Override/JC_FX_Laser_B1.tga": "b0d6dfcfcb6b155d173194dbcb34e5aa04755c2e516294b530ef870cbccb5ee1",
+      "Override/JC_FX_Laser_G1.tga": "7db31e7fb11cc607320a4621eb49f2eb293d84ea56cc1d7dc6cb44069d517a65",
+      "Override/JC_FX_Laser_R1.tga": "4334a4ec89907951c1e8f65afa0100e6e0e025522d6ed471b640c82326bdadc1"
+    }
   },
   {
     "filename": "WookieWarbladeFix-Redrob41.7z",
@@ -2609,7 +2834,12 @@
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+WookieWarbladeFix-Redrob41.7z"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+WookieWarbladeFix-Redrob41.7z",
+    "files": {
+      "w_WBld_001.tga": "5dbb0a16a5fa2269078273a799c02b95a649be3b1dce62ef9d053de474a1d1a4",
+      "w_warblade_001.mdl": "ca92ade5558b6ae7a4ef80e41ad0a97246ed6d9de9998afc9b77769af50fd45a",
+      "w_warblade_001.mdx": "923d44e8cc642b5c212ab13fbadc0d5bfd1e2a6b7b0c1d8b1a8666bdf142c567"
+    }
   },
   {
     "filename": "KillCzerkaJerk.zip",
@@ -2631,7 +2861,12 @@
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+KillCzerkaJerk.zip"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+KillCzerkaJerk.zip",
+    "files": {
+      "tslpatchdata/nwscript.nss": "13e64e3dc9f65a821c7ebf80e97cdfd65505d0c581f5464ea5845af2c310157f",
+      "tslpatchdata/k_inc_utility.nss": "7be51c42856c72b064a2e8178d3b13dce4e68d6b236ed8543cd8f4a4e7d7f1fa",
+      "tslpatchdata/kas22_czerkag_01.dlg": "bfaa20a609737542bd6f07b85b8e93810ef97ebea6133868390f7dbeaed8eb1d"
+    }
   },
   {
     "filename": "di_kaw2.7z",
@@ -2642,7 +2877,7 @@
     "members": [
       "kor35_utharwynn.dlg",
       "di_wb_01.utp",
-      "Source/di_spwb_01.nss"
+      "di_spwb_01.ncs"
     ],
     "flexible_format": false,
     "source_url": "https://deadlystream.com/files/file/375-korriban-academy-workbench/",
@@ -2653,7 +2888,12 @@
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+di_kaw2.7z"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+di_kaw2.7z",
+    "files": {
+      "kor35_utharwynn.dlg": "7462f1737b81c5dc1097e4a0fc098ffb66bf5eb5b6d48979049a7b9e6cac0afb",
+      "di_wb_01.utp": "a0506e36bdb709bb7116f07fca0f7931d664e0d212d76686f8a3fe458e4fc4ad",
+      "di_spwb_01.ncs": "e982a62163dbe9a88c38098025d87b86346180768c0106bcbcd986ea52b3478b"
+    }
   },
   {
     "filename": "Senni Vek Restoration CENSORED.rar",
@@ -2666,20 +2906,7 @@
     ],
     "flexible_format": false,
     "source_url": "https://deadlystream.com/files/file/1090-senni-vek-mod/?changelog=3577",
-    "source_candidates": [
-      {
-        "url": "https://deadlystream.com/files/file/2173-juhani-dialogue-restoration/",
-        "label": "Juhani Restoration | Juhani Dialogue Restoration"
-      },
-      {
-        "url": "https://deadlystream.com/files/file/1124-sneak-attack-10-restoration/",
-        "label": "Sneak Attack Restoration | Sneak Attack 10 Restoration"
-      },
-      {
-        "url": "https://deadlystream.com/files/file/1289-sith-soldier-texture-restoration/",
-        "label": "Sith Texture Restoration | Sith Soldier Texture Restoration"
-      }
-    ],
+    "source_candidates": [],
     "note": "Download Senni Vek Restoration.zip from the source page (an older release: use the Download link on the linked version). Setup checks it and uses the files the build needs; do not run the mod's own installer.",
     "search_url": "https://www.google.com/search?q=KotOR+mod+Senni+Vek+Restoration+CENSORED.rar",
     "source_release_id": "3577",
@@ -2692,6 +2919,9 @@
           "to": "Senni Vek Restoration/For Override"
         }
       ]
+    },
+    "files": {
+      "Senni Vek Restoration/For Override/tat_senni.utc": "80f0a459e4b21c692f0e7016ca9a2f25ed083ed80addbc93478cbd1650aa6391"
     }
   },
   {
@@ -2708,12 +2938,7 @@
     ],
     "flexible_format": false,
     "source_url": "https://deadlystream.com/files/file/2228-kotor-1-twilek-male-npc-diversity/?changelog=4943",
-    "source_candidates": [
-      {
-        "url": "https://deadlystream.com/files/file/2228-kotor-1-twilek-male-npc-diversity/",
-        "label": "Male Twi'lek Diversity | KOTOR 1 Twi'lek Male NPC Diversity"
-      }
-    ],
+    "source_candidates": [],
     "note": "Download v1.1.7. The later release moves the required texture option.",
     "search_url": "https://www.google.com/search?q=KotOR+mod+K1+Twi%27lek+Male+NPC+Diversity.7z",
     "source_release_id": "4943",
@@ -2737,7 +2962,12 @@
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+CK-Ixgil+the+Bith.zip"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+CK-Ixgil+the+Bith.zip",
+    "files": {
+      "Ixgil the Bith/tslpatchdata/tar_m02aa.mod": "edaa2a14262d52b9b5fdac3032cc47a4e92fcfa840db484abfeba23c03f7ea85",
+      "Ixgil the Bith/tslpatchdata/n_bith001.utc": "a1143e50f84066eb789573fe34d68ac33a26d3363ee1d46967da43314a9a04f7",
+      "Ixgil the Bith/tslpatchdata/changes.ini": "2ccd296c0a92d9755e5d048877bef25c626b0ff0be428d9f123757ccdb169cd8"
+    }
   },
   {
     "filename": "Bek Control Room Restoration 1.1.zip",
@@ -2757,7 +2987,10 @@
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+Bek+Control+Room+Restoration+1.1.zip"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Bek+Control+Room+Restoration+1.1.zip",
+    "files": {
+      "Bek Control Room Restoration 1.1/For Override/tar11_lockdoo001.utd": "e3d9c7ed370f091cb0d82e6846a2435ac1b605b8254b524cc03bf60239636068"
+    }
   },
   {
     "filename": "[KotOR] Swoop Bike Upgrades 1.1.7z",
@@ -2779,7 +3012,12 @@
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+%5BKotOR%5D+Swoop+Bike+Upgrades+1.1.7z"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+%5BKotOR%5D+Swoop+Bike+Upgrades+1.1.7z",
+    "files": {
+      "TSLPatchdata/manm26ab.mod": "1be63b78cf2733bbf2068ba049281572b9bf9cd42f5d3415aeae97b351b877fe",
+      "TSLPatchdata/tat_m17ac.mod": "6a1d8cbb475127ab8b27a9cd503d7b4eefe694fac8166614cd985a5fed896ff5",
+      "TSLPatchdata/ip_pltuseitm_085.tga": "8def751ef1bd9d4f8c15ef7f41630033f95dd67d0853674ad6e666a1c1f13362"
+    }
   },
   {
     "filename": "JCDE.7z",
@@ -2796,10 +3034,6 @@
       {
         "url": "https://deadlystream.com/files/file/2428-jedi-choice-dialogue-enhancement/",
         "label": "Jedi Choice Dialogue Enhancement | Jedi Choice Dialogue Enhancement"
-      },
-      {
-        "url": "https://deadlystream.com/files/file/1958-dark-side-ending-cutscene-enhancement/",
-        "label": "Ending Enhancement | Dark-Side Ending Cutscene Enhancement"
       }
     ],
     "note": "Download Jedi Choice Dialogue Enhancement.zip from the source page. Setup checks it and uses the files the build needs; do not run the mod's own installer.",
@@ -2813,6 +3047,9 @@
           "to": "JCDE"
         }
       ]
+    },
+    "files": {
+      "JCDE/dan13_dorak.dlg": "f5ea83926de6820b7a84abab8ea9bb348670d4e28e54d746e993ebb0b6c32755"
     }
   },
   {
@@ -2830,10 +3067,6 @@
       {
         "url": "https://deadlystream.com/files/file/2173-juhani-dialogue-restoration/",
         "label": "Juhani Restoration | Juhani Dialogue Restoration"
-      },
-      {
-        "url": "https://deadlystream.com/files/file/1289-sith-soldier-texture-restoration/",
-        "label": "Sith Texture Restoration | Sith Soldier Texture Restoration"
       }
     ],
     "note": "Download Juhani Dialogue Restoration.zip from the source page. Setup checks it and uses the files the build needs; do not run the mod's own installer.",
@@ -2847,6 +3080,11 @@
           "to": "J Dialogue Restoration/Installation"
         }
       ]
+    },
+    "files": {
+      "J Dialogue Restoration/Installation/k_hjuh_p19.ncs": "7a917f5e7af2f394c29fc8ec42c12a8755272c09723b17a84fce80e7c8ea08ef",
+      "J Dialogue Restoration/Installation/k_hjuh_p21.ncs": "1e7e4a2ea3151cfc366ef18fc9b0aaaac4b6ee5976ffc5a6ed21f61cc35f5cfe",
+      "J Dialogue Restoration/Installation/k_hjuh_p05.ncs": "ea00e7c444c3fa8af0beb3d834e9fc1ec22afc602ff0589bbd8c2821beea1dbf"
     }
   },
   {
@@ -2866,18 +3104,15 @@
       {
         "url": "https://deadlystream.com/files/file/1402-jcs-vision-enhancement-for-k1/",
         "label": "Vision Enhancement | Vision Enhancement"
-      },
-      {
-        "url": "https://deadlystream.com/files/file/324-sunry-murder-recording-ehancement/",
-        "label": "Sunry Enhancement | Sunry Murder Recording Enhancement"
-      },
-      {
-        "url": "https://deadlystream.com/files/file/1958-dark-side-ending-cutscene-enhancement/",
-        "label": "Ending Enhancement | Dark-Side Ending Cutscene Enhancement"
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+JC%27s+Vision+Enhancement+for+K1+v1.2.zip"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+JC%27s+Vision+Enhancement+for+K1+v1.2.zip",
+    "files": {
+      "tslpatchdata/STUNT_00.mod": "860b88bcffd2a661ff73c9396ec866e06efdf39afc1191ef86b3e7b431883011",
+      "tslpatchdata/K1R/STUNT_00.mod": "b48aecfde31f173476a073f3c72617469ce663434fdbd98fbb4090465ecf1043",
+      "tslpatchdata/namespaces.ini": "078bd2f9a2276a7ceddc1109ab28a338a8c463a8392c59b30cdb9cd9656250a9"
+    }
   },
   {
     "filename": "LDD.rar",
@@ -2890,12 +3125,7 @@
     ],
     "flexible_format": false,
     "source_url": "https://deadlystream.com/files/file/895-leviathan-differentiated-dialogue/?changelog=2874",
-    "source_candidates": [
-      {
-        "url": "https://deadlystream.com/files/file/895-leviathan-differentiated-dialogue/",
-        "label": "New Leviathan Dialogue | Leviathan Differentiated Dialogue"
-      }
-    ],
+    "source_candidates": [],
     "note": "Download Leviathan Differentiated Dialogue.7z from the source page (an older release: use the Download link on the linked version). Setup checks it and uses the files the build needs; do not run the mod's own installer.",
     "search_url": "https://www.google.com/search?q=KotOR+mod+LDD.rar",
     "source_release_id": "2874",
@@ -2908,6 +3138,9 @@
           "to": "LDD"
         }
       ]
+    },
+    "files": {
+      "LDD/lev40_rodpris2.dlg": "922c5f9d4d4ad37ad992352ad8eb59b7968d967dbe37c412232c998fbfb566c6"
     }
   },
   {
@@ -2946,14 +3179,14 @@
       {
         "url": "https://deadlystream.com/files/file/827-ebon-hawk-camera-replacement/",
         "label": "Camera Replacement | Ebon Hawk Camera Replacement"
-      },
-      {
-        "url": "https://deadlystream.com/files/file/2036-ultimate-ebon-hawk-repairs-for-k1/",
-        "label": "Ebon Hawk Repairs | Ultimate Ebon Hawk Repairs"
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+ebon_hawk_camera.zip"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+ebon_hawk_camera.zip",
+    "files": {
+      "ebon_hawk_camera/m12aa.vis": "f043d710321f55c7a5f14e4c6aafee9e97ba3dc3defb70cdedfe480967ee17d3",
+      "ebon_hawk_camera/camerastyle.2da": "47799d01ed16052bfc506bcaec4176758f53c61f051e189dacb02b847e40151c"
+    }
   },
   {
     "filename": "Rebalanced Grenades v1.0.7z",
@@ -2973,7 +3206,12 @@
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+Rebalanced+Grenades+v1.0.7z"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Rebalanced+Grenades+v1.0.7z",
+    "files": {
+      "Rebalanced Grenades v1.0/tslpatchdata/k_sup_grenade.ncs": "8e6bc9cbc61b1832ee0fb0c68072cce8d780d67b87ba9337ca3a28a45601b753",
+      "Rebalanced Grenades v1.0/tslpatchdata/changes.ini": "a1400fa752aeb731b6577cc4ef1146d693bf76d84290a3e30534bc65adc4ef13",
+      "Rebalanced Grenades v1.0/tslpatchdata/g_w_cryobgren001.uti": "62aebd65d082462d1550965bcdb34f13e8ad9cfc8927607786d5df1ada72e28c"
+    }
   },
   {
     "filename": "Grenades and mines HD.rar",
@@ -2982,9 +3220,9 @@
       "Grenades and Mines HD"
     ],
     "members": [
-      "ii_trapkit_001.tga",
-      "ii_trapkit_002.tga",
-      "ii_trapkit_003.tga"
+      "ip_pltuseitm_025.tga",
+      "iw_adhsvgren_001.tga",
+      "iw_cryobgren_001.tga"
     ],
     "flexible_format": false,
     "source_url": "https://deadlystream.com/files/file/2409-grenades-and-mines-hd/",
@@ -2995,7 +3233,12 @@
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+Grenades+and+mines+HD.rar"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Grenades+and+mines+HD.rar",
+    "files": {
+      "ip_pltuseitm_025.tga": "1c734c4cc683192b8f42b070548e2ce7ff506371873b9fbd4643e14fdb43fa55",
+      "iw_adhsvgren_001.tga": "56227032593ed0cf14c8dfe41bf75b1eb81b7c528d9267e6b184fe153cb1b61e",
+      "iw_cryobgren_001.tga": "0dc424afd9c6f3e60422bab3c7c343b733be2d2f5e1e328b403ce92c323563b7"
+    }
   },
   {
     "filename": "JC's Leviathan - Ain't No Air In Space for K1.zip",
@@ -3005,8 +3248,8 @@
     ],
     "members": [
       "tslpatchdata/lev_m40ad.mod",
-      "source/k_plev_airouopn2.nss",
-      "tslpatchdata/k_plev_airouopn2.ncs"
+      "tslpatchdata/k_plev_airouopn2.ncs",
+      "tslpatchdata/changes.ini"
     ],
     "flexible_format": false,
     "source_url": "https://deadlystream.com/files/file/2281-jcs-leviathan-aint-no-air-in-space-for-k1/",
@@ -3017,7 +3260,12 @@
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+JC%27s+Leviathan+-+Ain%27t+No+Air+In+Space+for+K1.zip"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+JC%27s+Leviathan+-+Ain%27t+No+Air+In+Space+for+K1.zip",
+    "files": {
+      "tslpatchdata/lev_m40ad.mod": "a0e9afd64deb8e66360acbd07dbb3aaf5804c4560567ef51b0b113d0bb5595ca",
+      "tslpatchdata/k_plev_airouopn2.ncs": "0ce40fb8f7b703f203dfbd41a412d12dfc084cfe753abf6f86b0b219f479173b",
+      "tslpatchdata/changes.ini": "137b02140ade09bbe1780893fa7c33c9314aa3fe0226d2caefd3bd0c639cc7ca"
+    }
   },
   {
     "filename": "K1 Party Conversations on Ebon Hawk v1_3_1.7z",
@@ -3039,7 +3287,12 @@
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+K1+Party+Conversations+on+Ebon+Hawk+v1_3_1.7z"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+K1+Party+Conversations+on+Ebon+Hawk+v1_3_1.7z",
+    "files": {
+      "tslpatchdata/ebo_m12aa.mod": "c57956256df643e8a75105253455661a98ec4d54d6c51d49801e95601da0fa2c",
+      "tslpatchdata/tar_m02af.mod": "580c29dcabcc287583eb4b9e53ab1f5910e92ffd33ae95e4e16b63e180932e10",
+      "tslpatchdata/banter.dlg": "4854b86456d493aae2f927ee70140686c2d3985abab0de675c3114dd1fbd2569"
+    }
   },
   {
     "filename": "JC's Romance Enhancement - Dark Sacrifice for K1 v1.0.zip",
@@ -3061,7 +3314,12 @@
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+JC%27s+Romance+Enhancement+-+Dark+Sacrifice+for+K1+v1.0.zip"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+JC%27s+Romance+Enhancement+-+Dark+Sacrifice+for+K1+v1.0.zip",
+    "files": {
+      "tslpatchdata/dark_sacrifice.wav": "d0f481ba35391228ddc8ee5bcf0c686de7a1f82f0909f194e794d083055d1e6e",
+      "tslpatchdata/stunt_sacrifice.mod": "14389466327ec8c030b877633bae77486489a0286043773f76aaba353745df3c",
+      "tslpatchdata/sta_m45aa.mod": "00664618165fdc92c2b9bc87cf374030ed9454736a392e22473a434ad0e21dac"
+    }
   },
   {
     "filename": "saberthrow_kd.zip",
@@ -3072,7 +3330,7 @@
     "members": [
       "tslpatchdata/spells.2da",
       "tslpatchdata/fp_saberthrow.ncs",
-      "src/fp_saberthrow.nss"
+      "tslpatchdata/changes.ini"
     ],
     "flexible_format": false,
     "source_url": "https://deadlystream.com/files/file/1487-k1-saber-throw-knockdown-effect/",
@@ -3083,7 +3341,12 @@
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+saberthrow_kd.zip"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+saberthrow_kd.zip",
+    "files": {
+      "tslpatchdata/spells.2da": "cbef3f22a38c2803c2363164b417600b89a865dad19a2e7edee37ed45744118b",
+      "tslpatchdata/fp_saberthrow.ncs": "39acf6d3b27bda1871c2f1854fff4d059606211ba41818ee410b279d6f767462",
+      "tslpatchdata/changes.ini": "43da269ed8aefbcfe2b78b219e1b5ba702b15cfc82d585d5751f4ab346d94d70"
+    }
   },
   {
     "filename": "SMRE Version 3.0.zip",
@@ -3100,14 +3363,15 @@
       {
         "url": "https://deadlystream.com/files/file/324-sunry-murder-recording-ehancement/",
         "label": "Sunry Enhancement | Sunry Murder Recording Enhancement"
-      },
-      {
-        "url": "https://deadlystream.com/files/file/1958-dark-side-ending-cutscene-enhancement/",
-        "label": "Ending Enhancement | Dark-Side Ending Cutscene Enhancement"
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+SMRE+Version+3.0.zip"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+SMRE+Version+3.0.zip",
+    "files": {
+      "SMRE/tslpatchdata/manm26ae.mod": "3abc34973d31a37aea9c7c519f207b52aba70b221559d76bd1a1f39248db2267",
+      "SMRE/tslpatchdata/man26_bigcomp.dlg": "bc27421f453f058c5bb4323896cec82b96e189c813fdc0854eacb9b42266e12a",
+      "SMRE/tslpatchdata/changes.ini": "37477fc1c44a35b8bfc9b1ebd1f08356d3a3d0442d63c0c7b1f3dea87036daa4"
+    }
   },
   {
     "filename": "PC Dialogue with Davik's Slaves Change.7z",
@@ -3143,7 +3407,12 @@
     "source_url": "https://www.nexusmods.com/kotor/mods/1666?tab=files&file_id=2722",
     "source_candidates": [],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+Taris+Rapid+Transit+FULL-1666-1-1-1727167081.rar"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Taris+Rapid+Transit+FULL-1666-1-1-1727167081.rar",
+    "files": {
+      "Taris Rapid Transit FULL v1.1/Tslpatchdata/taxi.tga": "9ec7e3ed671dc08cb594f025c756125e83b2889823c1bfad75c6937a5dd4e492",
+      "Taris Rapid Transit FULL v1.1/Tslpatchdata/tar_m02ab.mod": "5e7c7f0c9e9bcef6d66497bc0329b4c14441bf073694299f7f59a584bf0ebfd7",
+      "Taris Rapid Transit FULL v1.1/Tslpatchdata/tar_m02ac.mod": "4dc0bbebdf2141458b58f466374464dda5812fe6ac1cd54d6bc07e4e7de48cb1"
+    }
   },
   {
     "filename": "Manaan taxi (English).zip",
@@ -3158,7 +3427,12 @@
     "source_url": "https://deadlystream.com/files/file/2739-manaan-fast-travel-system/",
     "source_candidates": [],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+Manaan+taxi+%28English%29.zip"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Manaan+taxi+%28English%29.zip",
+    "files": {
+      "English/tslpatchdata/airtaxitor03.tga": "04cc0cc29acf8facc199c465b28f462ef58a3a756ef5364e8299b2fb0fcde22e",
+      "English/tslpatchdata/manm26aa.mod": "b959cd866551f6535704f2bc71e73f84343f30175d38c8df4878402e5eeb0a54",
+      "English/tslpatchdata/airtaxitor03b.tpc": "611c622c24bc18c5816588b3002cd10ec1c945edd1f5b1b0b1830d48ae051e8b"
+    }
   },
   {
     "filename": "KOTOR1-Security-Spikes_v1.2.2.zip",
@@ -3190,22 +3464,15 @@
       {
         "url": "https://deadlystream.com/files/file/861-high-quality-blasters/",
         "label": "HQ Blasters | High Quality Blasters"
-      },
-      {
-        "url": "https://deadlystream.com/files/file/491-kotor-high-quality-starfields-and-nebulas/",
-        "label": "High Quality Starfields | High Quality Starfields and Nebulas"
-      },
-      {
-        "url": "https://deadlystream.com/files/file/723-high-quality-skyboxes-ii/",
-        "label": "HQ Skyboxes II | High Quality Skyboxes II"
-      },
-      {
-        "url": "https://deadlystream.com/files/file/2796-high-quality-skyboxes-model-fixes-v10/",
-        "label": "HQ Skyboxes II | Patch"
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+High+Quality+Blasters+1.1.zip"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+High+Quality+Blasters+1.1.zip",
+    "files": {
+      "High Quality Blasters 1.1/tslpatchdata/w_blstrcrbn_001.tga": "f8410b143938f98878901093acc79ad910e178caf8fa983dbafc0314976e434a",
+      "High Quality Blasters 1.1/tslpatchdata/w_blstrcrbn_002.tga": "ed1bc5417ad67be042daf39a1f74b455333ca2814d72bed24437d4db129565a0",
+      "High Quality Blasters 1.1/tslpatchdata/w_blstrcrbn_003.tga": "66872ed31fc4cbb681dd7379b1186b91639491e3430ce25bfa6a7ae7715184b3"
+    }
   },
   {
     "filename": "ldr_repshipunknownworld.zip",
@@ -3227,7 +3494,12 @@
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+ldr_repshipunknownworld.zip"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+ldr_repshipunknownworld.zip",
+    "files": {
+      "ldr_repshipunknownworld/tslpatchdata/152unk36.mdx": "c762a0d157bb3646e020b7cc950c0c221939cbae34604a1a49336281f4c21d79",
+      "ldr_repshipunknownworld/tslpatchdata/m41af_09a.mdx": "aba73b6b5f03d4d28aa8feb913e7f66411588be8ff9458d44a7f8e3694c43df6",
+      "ldr_repshipunknownworld/tslpatchdata/m41ae_07a.mdx": "58fe39aafcd2b6e4a665b7283bad6455d5ad85097180bf5791c2bd24ce041b15"
+    }
   },
   {
     "filename": "[K1]_Trandoshans_Rescale.7z",
@@ -3244,14 +3516,15 @@
       {
         "url": "https://deadlystream.com/files/file/947-trandoshans-rescaled-for-k1/",
         "label": "Trandoshans Rescaled | Trandoshans Rescaled"
-      },
-      {
-        "url": "https://deadlystream.com/files/file/2380-k1-cutscenes-rescaled/",
-        "label": "Cutscenes Rescaled | K1 Cutscenes Rescaled"
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+%5BK1%5D_Trandoshans_Rescale.7z"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+%5BK1%5D_Trandoshans_Rescale.7z",
+    "files": {
+      "[K1]_Trandoshans_Rescale/tslpatchdata/DP_Trandoshan.mdl": "f3c39f2db8f8c0b6113ca3f02cb9f8007566d72c2cf8bfb2207ee86620d3d952",
+      "[K1]_Trandoshans_Rescale/tslpatchdata/DP_Trandoshan.mdx": "65d1ea4b181b432ae26805336963950f0102cfc0c2d209ddfff026d4195d6f86",
+      "[K1]_Trandoshans_Rescale/tslpatchdata/appearance.2da": "955ea39f7d111cbb1099eaa52cc3abb3ff91dbeda231672774d902f1d3d60f2d"
+    }
   },
   {
     "filename": "Custom Selkath Animation.rar",
@@ -3271,7 +3544,12 @@
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+Custom+Selkath+Animation.rar"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Custom+Selkath+Animation.rar",
+    "files": {
+      "Custom Selkath Animation/tslpatchdata/n_selkath.mdl": "91df5463fb24d8723213aab5951f8a243c26899965fe848468ab80183aa20b2a",
+      "Custom Selkath Animation/tslpatchdata/n_selkath.mdx": "f7b95dd3d9452b527f6866e8f6d3ff5cd3a58b4b1b59cc2bf82b3dc16437d3b9",
+      "Custom Selkath Animation/tslpatchdata/appearance.2da": "955ea39f7d111cbb1099eaa52cc3abb3ff91dbeda231672774d902f1d3d60f2d"
+    }
   },
   {
     "filename": "Bastila Has Battle Meditation v1.2.zip",
@@ -3291,7 +3569,12 @@
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+Bastila+Has+Battle+Meditation+v1.2.zip"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Bastila+Has+Battle+Meditation+v1.2.zip",
+    "files": {
+      "Bastila Has Battle Meditation v1.2/tslpatchdata/sta_m45ac.mod": "4bbdeb9a790f13b61c7643fe5c4f4ccc2df6606a49b098fb2d52589850d89a33",
+      "Bastila Has Battle Meditation v1.2/tslpatchdata/unk_m44ac.mod": "1262c942d346db6ab4e19ca1991e35c1abeb1ce4cf330d3102caa5b9c5b22767",
+      "Bastila Has Battle Meditation v1.2/tslpatchdata/nwscript.nss": "13e64e3dc9f65a821c7ebf80e97cdfd65505d0c581f5464ea5845af2c310157f"
+    }
   },
   {
     "filename": "Sneak Attack 10 Restoration.zip",
@@ -3311,7 +3594,11 @@
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+Sneak+Attack+10+Restoration.zip"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Sneak+Attack+10+Restoration.zip",
+    "files": {
+      "Sneak Attack 10 Restoration/tslpatchdata/feat.2da": "9a3751bb5a0200d1bc694c10f883bd6558f054b8d5dfb95e2b8f9385331836cb",
+      "Sneak Attack 10 Restoration/tslpatchdata/changes.ini": "c0488f01285acd305bbdc94857a8691e9c601a32cb103210cb4ee3bfb9a6cc12"
+    }
   },
   {
     "filename": "Sentinel Sneak Attack-1710-1-2-0-1757276890.7z",
@@ -3321,14 +3608,19 @@
     ],
     "members": [
       "tslpatchdata/mod/unk_m44ac.mod",
-      "source/k_inc_utility.nss",
-      "source/k_inc_gensupport.nss"
+      "tslpatchdata/mod/k_ai_master.ncs",
+      "tslpatchdata/mod/globalcat.2da"
     ],
     "flexible_format": false,
     "source_url": "https://www.nexusmods.com/kotor/mods/1710?tab=files&file_id=2900",
     "source_candidates": [],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+Sentinel+Sneak+Attack-1710-1-2-0-1757276890.7z"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Sentinel+Sneak+Attack-1710-1-2-0-1757276890.7z",
+    "files": {
+      "tslpatchdata/mod/unk_m44ac.mod": "1262c942d346db6ab4e19ca1991e35c1abeb1ce4cf330d3102caa5b9c5b22767",
+      "tslpatchdata/mod/k_ai_master.ncs": "14d551f3dd67b421f1dae1caf61e5a66d427f121ea02de9f67ecec5673e1de61",
+      "tslpatchdata/mod/globalcat.2da": "84270f97bf643c7077bfde8a9fbbf9e5a166605906e486d027f519097fa96be6"
+    }
   },
   {
     "filename": "KOTOR1-Thematic-The-One_v1.0.2_spoiler-free.zip",
@@ -3360,10 +3652,6 @@
       {
         "url": "https://deadlystream.com/files/file/693-sherruk-attacks-with-lightsabers/",
         "label": "Sherruk with Lightsabers | Sherruk Attacks with Lightsabers"
-      },
-      {
-        "url": "https://mega.nz/#!QNImBQSb!OPon0ZYbakcZpxZKMxSp559ezQWFU-wNXJ7Sj3ERBg4",
-        "label": "Sherruk with Lightsabers | Patch"
       }
     ],
     "note": "Download sherruksabers.7z from the source page. Setup checks it and uses the files the build needs; do not run the mod's own installer.",
@@ -3377,6 +3665,11 @@
           "to": "SAwL"
         }
       ]
+    },
+    "files": {
+      "SAwL/tslpatchdata/N_Mandalorian02.tga": "fe81494ef837ac80e010a84c6279b1d63b2a6c88c0b8214d6b5a2bfd21f1b31a",
+      "SAwL/tslpatchdata/changes.ini": "e7db18232a8f54cfd99e54edd5e9b767d5a2b2eba85cf72200c17fc6db942474",
+      "SAwL/tslpatchdata/ia_class9_052.tga": "7f006c71d2285c2abddf925bbde8d211bf5b2ee37d558f368cb1992533b1f702"
     }
   },
   {
@@ -3392,32 +3685,15 @@
     "source_url": "https://mega.nz/#!QNImBQSb!OPon0ZYbakcZpxZKMxSp559ezQWFU-wNXJ7Sj3ERBg4",
     "source_candidates": [
       {
-        "url": "https://deadlystream.com/files/file/693-sherruk-attacks-with-lightsabers/",
-        "label": "Sherruk with Lightsabers | Sherruk Attacks with Lightsabers"
-      },
-      {
         "url": "https://mega.nz/#!QNImBQSb!OPon0ZYbakcZpxZKMxSp559ezQWFU-wNXJ7Sj3ERBg4",
         "label": "Sherruk with Lightsabers | Patch"
-      },
-      {
-        "url": "https://deadlystream.com/files/file/2309-jcs-czerka-business-attire-for-k1/",
-        "label": "Czerka Business Attire | JC's Czerka: Business Attire"
-      },
-      {
-        "url": "https://mega.nz/file/wUYRUTAD#tE7J08QTc0NSSbG-Xu3cSFsynLVtg7J59BruxOlDnKY",
-        "label": "Czerka Business Attire | this patch"
-      },
-      {
-        "url": "https://deadlystream.com/files/file/2068-yavin-station-hangar/",
-        "label": "Yavin Station Hangar | Yavin Station Hangar"
-      },
-      {
-        "url": "https://mega.nz/file/QAhhFTzD#rxS91pehFgNP7xFh3DNnNFC1d_YelF43K4-q6mh8xfI",
-        "label": "Yavin Station Hangar | this patch"
       }
     ],
     "note": "Download SAWL Patch.rar from the source page and import it.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+SAWL+Patch.rar"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+SAWL+Patch.rar",
+    "files": {
+      "SAWL Patch/Override/dan14_sherruk.utc": "ced984b3d4df388cbf0df8c83cc22c450492ed3233e7d7c2a9d60b8c4858eb4a"
+    }
   },
   {
     "filename": "Improved Cantina Sitters.zip",
@@ -3434,14 +3710,15 @@
       {
         "url": "https://deadlystream.com/files/file/2792-improved-cantina-sitters/",
         "label": "Improved Cantina Sitters | Improved Cantina Sitters"
-      },
-      {
-        "url": "https://deadlystream.com/files/file/1129-animated-cantina-sign-for-kotor-1/",
-        "label": "Animated Cantina Sign | Animated Cantina Sign"
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+Improved+Cantina+Sitters.zip"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Improved+Cantina+Sitters.zip",
+    "files": {
+      "Improved Cantina Sitters/tslpatchdata/tat_m17af.mod": "eedfda647f742a3b60add4da10bf3554b695536c002a227b24bbfad0d3edd9c3",
+      "Improved Cantina Sitters/tslpatchdata/n_bithp.mdl": "05c68f628214ff3ebee814c78963b7c6c5cdbedb5c25f0e867988814fa445c70",
+      "Improved Cantina Sitters/tslpatchdata/n_rodianp.mdl": "a40d0a4a39aa1fa185847112a918b789f8ab9f861a31089f7b014fc940844def"
+    }
   },
   {
     "filename": "HSI.7z",
@@ -3458,10 +3735,6 @@
       {
         "url": "https://deadlystream.com/files/file/1218-helena-shan-improvement/",
         "label": "Helena Shan Improvement | Helena Shan Improvement"
-      },
-      {
-        "url": "https://deadlystream.com/files/file/312-gaffi-stick-improvement/",
-        "label": "HQ Gaffi Stick | Gaffi Stick Improvement"
       }
     ],
     "note": "Download Helena_Shan_Improvement.zip from the source page. Setup checks it and uses the files the build needs; do not run the mod's own installer.",
@@ -3475,6 +3748,11 @@
           "to": "HSI"
         }
       ]
+    },
+    "files": {
+      "HSI/tslpatchdata/P_Helena.tga": "242a872cf627ca45eec540ca28fa4e6a36a85608f4a7b8eac92d887d5fb3119e",
+      "HSI/tslpatchdata/p_helenah.mdx": "e72b15cefe8f4be4672859694bf2cc28142e6216360ce3a111b2ab3c80bd9c67",
+      "HSI/tslpatchdata/p_helenah.mdl": "bea189ade33511b2ba22fdd8be3740fa0bc957920a885cc72fdc097e73a8458a"
     }
   },
   {
@@ -3505,6 +3783,11 @@
           "to": "BDB"
         }
       ]
+    },
+    "files": {
+      "BDB/tslpatchdata/Regular/sta_m45ac.mod": "f4161c46eb2d8e40e6d6443f12c2ebb6b110fb01adb4126300f11c147e4a4dae",
+      "BDB/tslpatchdata/Regular/sta_m45aa.mod": "4dc333a0ab34c8cf78a6e8082ad3fdb2019b99381f5a099ea30db54cbd296342",
+      "BDB/tslpatchdata/Regular/unk_m44ac.mod": "a5ebfb833d36557db0243ae96811e461c350a5b44a1555821afcec2b9ad0ad5a"
     }
   },
   {
@@ -3525,7 +3808,12 @@
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+%5BK1%5D_Taris_Dueling_Arena_Adjustment_v1.4.7z"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+%5BK1%5D_Taris_Dueling_Arena_Adjustment_v1.4.7z",
+    "files": {
+      "[K1]_Taris_Dueling_Arena_Adjustment_v1.4/tslpatchdata/DP_TarArenaScrJ.tpc": "06b9f61e21c1ae4ab89c5d271bf5bfc15d7109e524d4cabf79eb6cd4b27d30e8",
+      "[K1]_Taris_Dueling_Arena_Adjustment_v1.4/tslpatchdata/TOR_Crowd_EA_01.tpc": "3d4b2a7f2e4c40f95be49028434b679e1fa26e255b753ff194ee98eaa8464f81",
+      "[K1]_Taris_Dueling_Arena_Adjustment_v1.4/tslpatchdata/TOR_Crowd_EA_02.tpc": "9f14cb261504c5f589db63c2a9e392b8caec8f97800124f8329bc8ec915faba4"
+    }
   },
   {
     "filename": "tar02_duelorg021.dlg",
@@ -3559,7 +3847,12 @@
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+%5BK1%5D_Control_Panel_For_Kashyyyk_Shadowlands_Forcefield_v1.1.7z"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+%5BK1%5D_Control_Panel_For_Kashyyyk_Shadowlands_Forcefield_v1.1.7z",
+    "files": {
+      "[K1]_Control_Panel_For_Kashyyyk_Shadowlands_Forcefield_v1.1/tslpatchdata/kas_m24aa.mod": "121bcbe9491620565ccecf3d74322a072beb2cda24f6715e5dbfc1e0d5f01d1e",
+      "[K1]_Control_Panel_For_Kashyyyk_Shadowlands_Forcefield_v1.1/tslpatchdata/DP_CzCompPnl.tpc": "f68d704c3c9667ac5d833810636aafc269fbc1f28126c6c525894bfb37fac83b",
+      "[K1]_Control_Panel_For_Kashyyyk_Shadowlands_Forcefield_v1.1/tslpatchdata/m24aa_09a.mdx": "d9e954f7bf1e7060367c60e42c5c44152658e1f2dbe9c5a32d20eeceac52257d"
+    }
   },
   {
     "filename": "[K1] Swoop platform models repairs.rar",
@@ -3579,7 +3872,12 @@
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+%5BK1%5D+Swoop+platform+models+repairs.rar"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+%5BK1%5D+Swoop+platform+models+repairs.rar",
+    "files": {
+      "[K1] Swoop platform models repairs/tslpatchdata/Swoop platform FULL/m03af_01a.mdx": "e2992c6526cf2614e072a1c7ce1df31b8721f1d4e7e94c9a41c6f728da103122",
+      "[K1] Swoop platform models repairs/tslpatchdata/Swoop platform FULL/m03af_03a.mdx": "85a8f6c31a1757e1d6f35e812ba297ea2c83e5b86e3503eb58612cac29e5b2f2",
+      "[K1] Swoop platform models repairs/tslpatchdata/Swoop platform LIGHT/m03af_03a.mdx": "85a8f6c31a1757e1d6f35e812ba297ea2c83e5b86e3503eb58612cac29e5b2f2"
+    }
   },
   {
     "filename": "[K1]_Vulkar_Accel_Bench_v1.0.1.7z",
@@ -3599,7 +3897,12 @@
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+%5BK1%5D_Vulkar_Accel_Bench_v1.0.1.7z"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+%5BK1%5D_Vulkar_Accel_Bench_v1.0.1.7z",
+    "files": {
+      "[K1]_Vulkar_Accel_Bench_v1.0.1/tslpatchdata/tar_m10ac.mod": "bfe2a27aae05481a2b8fdddb063778971f3297f0f43e760fe70e7f4cf86c60dd",
+      "[K1]_Vulkar_Accel_Bench_v1.0.1/tslpatchdata/m10ac_31a.mdx": "27d879da471ad3fd14a4db528668b5dc4a1111e535e41e9488ae41cbd9b2c628",
+      "[K1]_Vulkar_Accel_Bench_v1.0.1/tslpatchdata/m10ac_31a.mdl": "8393fe673e8af0bbf2d4ed1cd4cc04c4d24155a79ab0127f77e2aa010d2d0e02"
+    }
   },
   {
     "filename": "[K1]_UWTMF_Missing_Lamps_Fix_v1.0.0.7z",
@@ -3635,10 +3938,6 @@
       {
         "url": "https://deadlystream.com/files/file/2309-jcs-czerka-business-attire-for-k1/",
         "label": "Czerka Business Attire | JC's Czerka: Business Attire"
-      },
-      {
-        "url": "https://mega.nz/file/wUYRUTAD#tE7J08QTc0NSSbG-Xu3cSFsynLVtg7J59BruxOlDnKY",
-        "label": "Czerka Business Attire | this patch"
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
@@ -3682,7 +3981,12 @@
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+%5BK1%5D_Diversified_Wounded_Republic_Soldiers_On_Taris_v1.4.7z"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+%5BK1%5D_Diversified_Wounded_Republic_Soldiers_On_Taris_v1.4.7z",
+    "files": {
+      "[K1]_Diversified_Wounded_Republic_Soldiers_On_Taris_v1.4/tslpatchdata/m02ac_02h.mdl": "c322a27751663bb00c1a91115ac5a3046e20a22198ebf6acf2194f576558cd81",
+      "[K1]_Diversified_Wounded_Republic_Soldiers_On_Taris_v1.4/tslpatchdata/m02ac_02h.mdx": "75fe557e7354cefbe35638f66848d24d8b5a257a262f22b6d8ef40e265c7251f",
+      "[K1]_Diversified_Wounded_Republic_Soldiers_On_Taris_v1.4/tslpatchdata/tar_m02ac.mod": "5c689799b06688355184101ef319588464b85e515ef339895fd2f3daf2cf1eb7"
+    }
   },
   {
     "filename": "[K1]_DJC_v1.2_R-KOTOR_BUILD.7z",
@@ -3695,12 +3999,7 @@
     ],
     "flexible_format": false,
     "source_url": "https://deadlystream.com/files/file/1199-diversified-jedi-captives-on-the-star-forge/?changelog=3160",
-    "source_candidates": [
-      {
-        "url": "https://deadlystream.com/files/file/1199-diversified-jedi-captives-on-the-star-forge/",
-        "label": "Diversified Jedi Captives | Diversified Jedi Captives"
-      }
-    ],
+    "source_candidates": [],
     "note": "Download [K1]_Diversified_Jedi_Captives_on_the_SF_v1.2.2.7z from the source page (an older release: use the Download link on the linked version). Setup checks it and uses the files the build needs; do not run the mod's own installer.",
     "search_url": "https://www.google.com/search?q=KotOR+mod+%5BK1%5D_DJC_v1.2_R-KOTOR_BUILD.7z",
     "source_release_id": "3160",
@@ -3713,6 +4012,11 @@
           "to": "[K1]_DJC_v1.2_R-KOTOR_BUILD"
         }
       ]
+    },
+    "files": {
+      "[K1]_DJC_v1.2_R-KOTOR_BUILD/tslpatchdata/sta_m45ad.mod": "57adc122aa3ab88a354ee693e0610ceb378a2f272fce1d2908bbe6c1883c7073",
+      "[K1]_DJC_v1.2_R-KOTOR_BUILD/tslpatchdata/plc_dpjfuelft.mdl": "88ed3a860114b913a74d3b11c0a0149fde41caf803e9bb046982776e405e0d35",
+      "[K1]_DJC_v1.2_R-KOTOR_BUILD/tslpatchdata/plc_dpjfuelmt.mdl": "e02968da8d083a265d8b0b8906975f12b0585de8de58b324935caf049549ea94"
     }
   },
   {
@@ -3730,14 +4034,6 @@
       {
         "url": "https://deadlystream.com/files/file/772-juhani-romance-enhancement/",
         "label": "Juhani Romance Enhancement | Juhani Romance Enhancement"
-      },
-      {
-        "url": "https://deadlystream.com/files/file/324-sunry-murder-recording-ehancement/",
-        "label": "Sunry Enhancement | Sunry Murder Recording Enhancement"
-      },
-      {
-        "url": "https://deadlystream.com/files/file/1958-dark-side-ending-cutscene-enhancement/",
-        "label": "Ending Enhancement | Dark-Side Ending Cutscene Enhancement"
       }
     ],
     "note": "Download Juhani_Romance_Enhancement.zip from the source page. Setup checks it and uses the files the build needs; do not run the mod's own installer.",
@@ -3751,6 +4047,11 @@
           "to": "JRE"
         }
       ]
+    },
+    "files": {
+      "JRE/tslpatchdata/unk_m44ac.mod": "e6ae1cceab4b9291d1b9be06dea72ee1bd9babde358c3de4d0b2321c831efd49",
+      "JRE/tslpatchdata/m44ac.git": "0e2e7051700cf5562808bf9657c4009508cb5a62e1e595b0aa7203809bc7dcf9",
+      "JRE/tslpatchdata/jre_dialog.dlg": "8e98fccd60bedf5ea6cccc8531874757304dd2b3df3de4aac1ed8302cf09b0bd"
     }
   },
   {
@@ -3781,6 +4082,11 @@
           "to": "[K1]_Dodonna's_Transmission_v1.1"
         }
       ]
+    },
+    "files": {
+      "[K1]_Dodonna's_Transmission_v1.1/tslpatchdata/Revisited/STUNT_42.mod": "11d08e602e5704ec221baaae88d52a27ffe51d83aa81041e1a8b7106bdf97556",
+      "[K1]_Dodonna's_Transmission_v1.1/tslpatchdata/STUNT_42.mod": "11d08e602e5704ec221baaae88d52a27ffe51d83aa81041e1a8b7106bdf97556",
+      "[K1]_Dodonna's_Transmission_v1.1/tslpatchdata/Revisited/Revchanges.ini": "4f6e5e5d4fda6150835ae16042da91e12174972caae253606ff65b7a1965a935"
     }
   },
   {
@@ -3794,16 +4100,7 @@
     ],
     "flexible_format": false,
     "source_url": "https://deadlystream.com/files/file/1342-movie-style-holograms-for-end-game-cutscenes/?changelog=1879",
-    "source_candidates": [
-      {
-        "url": "https://deadlystream.com/files/file/1342-movie-style-holograms-for-end-game-cutscenes/",
-        "label": "Endgame Hologram Fix | Movie-Style Endgame Holograms"
-      },
-      {
-        "url": "https://deadlystream.com/files/file/1346-movie-style-rakatan-holograms/",
-        "label": "Rakatan Hologram Fix | Movie-Style Rakatan Holograms"
-      }
-    ],
+    "source_candidates": [],
     "note": "Download [K1]_Movie-Style_Holograms_for_End_Game_Cutscenes_v1.1.7z from the source page (an older release: use the Download link on the linked version). Setup checks it and uses the files the build needs; do not run the mod's own installer.",
     "search_url": "https://www.google.com/search?q=KotOR+mod+%5BK1%5D_Movie-Style_Holograms_v1.1_R-KOTOR_BUILD.7z",
     "source_release_id": "1879",
@@ -3816,6 +4113,11 @@
           "to": "[K1]_Movie-Style_Holograms_v1.1_R-KOTOR_BUILD"
         }
       ]
+    },
+    "files": {
+      "[K1]_Movie-Style_Holograms_v1.1_R-KOTOR_BUILD/tslpatchdata/DP_HoloDodonna.tga": "eab02e2f4f7da8379f764c18c92c2e1bd93e9c75ecb1d60d2ae26a60100801f5",
+      "[K1]_Movie-Style_Holograms_v1.1_R-KOTOR_BUILD/tslpatchdata/DP_HoloVandar.tga": "1b6bdc04447ec318cd7a837ae60fced0d2119760c10e4b68df4e1ce1442b0a8c",
+      "[K1]_Movie-Style_Holograms_v1.1_R-KOTOR_BUILD/tslpatchdata/DP_HoloDodonnaH.tga": "2639ed723854065d6688940e0f4d07754110901bc92db4ad4e4866dcfef743dc"
     }
   },
   {
@@ -3831,7 +4133,12 @@
     "source_url": "https://deadlystream.com/files/file/1736-movie-style-holograms-for-twisted-rancor-trio-puzzle/",
     "source_candidates": [],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+%5BK1%5D_Movie-Style_Holograms_For_Twisted_Rancor_Trio_Puzzle.7z"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+%5BK1%5D_Movie-Style_Holograms_For_Twisted_Rancor_Trio_Puzzle.7z",
+    "files": {
+      "[K1]_Movie-Style_Holograms_For_Twisted_Rancor_Trio_Puzzle/tslpatchdata/DP_HoloBith.tpc": "346a557460bbb021c14f8f1f629bda420b18cc99cf145cec2a3557d3a7d90200",
+      "[K1]_Movie-Style_Holograms_For_Twisted_Rancor_Trio_Puzzle/tslpatchdata/DP_HoloRncBdy.tpc": "d12f88434ac0a3272defbc9126d49cc594ce0fc91753c16dbe75533f637e938e",
+      "[K1]_Movie-Style_Holograms_For_Twisted_Rancor_Trio_Puzzle/tslpatchdata/tar_m03ad.mod": "8293bbb881ac1d6d661e4e7819eadd47a16e61147e086510492f57e9f6f8558c"
+    }
   },
   {
     "filename": "[K1]_Movie-Style_Holograms_Part2_v1.1_R-KOTOR_BUILD.7z",
@@ -3844,16 +4151,7 @@
     ],
     "flexible_format": false,
     "source_url": "https://deadlystream.com/files/file/1346-movie-style-rakatan-holograms/?changelog=2567",
-    "source_candidates": [
-      {
-        "url": "https://deadlystream.com/files/file/1346-movie-style-rakatan-holograms/",
-        "label": "Rakatan Hologram Fix | Movie-Style Rakatan Holograms"
-      },
-      {
-        "url": "https://deadlystream.com/files/file/1342-movie-style-holograms-for-end-game-cutscenes/",
-        "label": "Endgame Hologram Fix | Movie-Style Endgame Holograms"
-      }
-    ],
+    "source_candidates": [],
     "note": "Download [K1]_Movie-Style_Rakatan_Holograms_v1.1.7z from the source page (an older release: use the Download link on the linked version). Setup checks it and uses the files the build needs; do not run the mod's own installer.",
     "search_url": "https://www.google.com/search?q=KotOR+mod+%5BK1%5D_Movie-Style_Holograms_Part2_v1.1_R-KOTOR_BUILD.7z",
     "source_release_id": "2567",
@@ -3866,6 +4164,11 @@
           "to": "[K1]_Movie-Style_Holograms_Part2_v1.1_R-KOTOR_BUILD"
         }
       ]
+    },
+    "files": {
+      "[K1]_Movie-Style_Holograms_Part2_v1.1_R-KOTOR_BUILD/tslpatchdata/DP_HoloRakata.tga": "dc5d345662464f62804c8fc6ac3d4b2c3f709103871b49e155d8d278fb5111d1",
+      "[K1]_Movie-Style_Holograms_Part2_v1.1_R-KOTOR_BUILD/tslpatchdata/kas_m25aa.mod": "fef8a7e7455b7acc702e47daeca6eb1521d009b91605c9399522039c60c43ab1",
+      "[K1]_Movie-Style_Holograms_Part2_v1.1_R-KOTOR_BUILD/tslpatchdata/unk_m42aa.mod": "49789c7e7bb5cd1c087ccfc7478343dde084ff7fb6a84d6d125765c04907897a"
     }
   },
   {
@@ -3896,6 +4199,11 @@
           "to": "Droid Unique VO"
         }
       ]
+    },
+    "files": {
+      "Droid Unique VO/tslpatchdata/unk_m42aa.mod": "13d66083252ab584f0cbf3701f231b8741dc789a6e0784cbb246a88b1493fbc4",
+      "Droid Unique VO/tslpatchdata/eb_elderdrd_ANGM.wav": "99fb85bb32cb6312b80553371bc06136396604dcef046ef6a7cce40f499355ee",
+      "Droid Unique VO/tslpatchdata/main_install.ini": "1a8801392396641765ee6092c053393214422aed9693a05c7c96c0985a703ba3"
     }
   },
   {
@@ -3918,7 +4226,12 @@
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+Ajunta%27s+Swords.7z"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Ajunta%27s+Swords.7z",
+    "files": {
+      "tslpatchdata/changes.ini": "99fd073e161921b9ece05dd4975bcfbec213cbb8e85004c0b5f246dc5b232bec",
+      "tslpatchdata/WMOTR/changes_WMOTR.ini": "e68cd821fac1de49f6508d75ce60aa775d7da90a9aa762a1a65406936040457a",
+      "tslpatchdata/k37_itm_freedont.uti": "b56ae9989709155b3db6db7407a77ad52402aa5ea0e3d4a063cb634eee4ba472"
+    }
   },
   {
     "filename": "[K1]_Legends_Ajunta_Pall's_Blade_v1.0.2b.7z",
@@ -3938,7 +4251,12 @@
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+%5BK1%5D_Legends_Ajunta_Pall%27s_Blade_v1.0.2b.7z"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+%5BK1%5D_Legends_Ajunta_Pall%27s_Blade_v1.0.2b.7z",
+    "files": {
+      "[K1]_Legends_Ajunta_Pall's_Blade_v1.0.2b/tslpatchdata/ireb_apallblade.tpc": "c8237daf2b0cd32a812949eb9280537d5a5a624a905eff91870af5bd63df5932",
+      "[K1]_Legends_Ajunta_Pall's_Blade_v1.0.2b/tslpatchdata/korr_m37aa.mod": "c437a9a736064b4a03c8355b2954a7bf536acbac1b61932b5ed3e453bcdedbd3",
+      "[K1]_Legends_Ajunta_Pall's_Blade_v1.0.2b/tslpatchdata/ireb_apb_glow01.tpc": "d399eb334bb370c47d825b4bf80bb5d0ea89ed79ec2f060c92d1ddb79279b997"
+    }
   },
   {
     "filename": "KOTOR1-Mandalorian-Armor_v2.0.0.zip",
@@ -3970,7 +4288,12 @@
     "source_url": "https://www.nexusmods.com/kotor/mods/1711?tab=files&file_id=3008",
     "source_candidates": [],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+Multifire+and+Autofire-1711-1-2-2-1769975013.7z"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Multifire+and+Autofire-1711-1-2-2-1769975013.7z",
+    "files": {
+      "tslpatchdata/mod/unk_m44ac.mod": "1262c942d346db6ab4e19ca1991e35c1abeb1ce4cf330d3102caa5b9c5b22767",
+      "tslpatchdata/mod1/unk_m44ac.mod": "1262c942d346db6ab4e19ca1991e35c1abeb1ce4cf330d3102caa5b9c5b22767",
+      "tslpatchdata/mod2/unk_m44ac.mod": "1262c942d346db6ab4e19ca1991e35c1abeb1ce4cf330d3102caa5b9c5b22767"
+    }
   },
   {
     "filename": "Gaffi Stick Improvement.zip",
@@ -3987,18 +4310,15 @@
       {
         "url": "https://deadlystream.com/files/file/312-gaffi-stick-improvement/",
         "label": "HQ Gaffi Stick | Gaffi Stick Improvement"
-      },
-      {
-        "url": "https://deadlystream.com/files/file/1125-hd-kt-400-military-droid-carrier-and-lethisk-class-armed-freighter/",
-        "label": "Background Improvements | Background Ship Improvements"
-      },
-      {
-        "url": "https://deadlystream.com/files/file/1218-helena-shan-improvement/",
-        "label": "Helena Shan Improvement | Helena Shan Improvement"
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+Gaffi+Stick+Improvement.zip"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Gaffi+Stick+Improvement.zip",
+    "files": {
+      "Gaffi Stick Improvement/tslpatchdata/w_Gaffi_001.tga": "4d58f7958c1f667b1945779ba61017c6eae1539721c059585b1b507dd10ebed8",
+      "Gaffi Stick Improvement/tslpatchdata/w_Gaffi_002.tga": "06ecfbf41b9ae8bb49a248490c10e83fd122a19daa39b44f7ea9476f43a4fc63",
+      "Gaffi Stick Improvement/tslpatchdata/w_gaffi_002.mdl": "23b8196e0ac2be3c623c4aa5904deada29272e817170e70d2788cc587557d485"
+    }
   },
   {
     "filename": "QSRPK1.7z",
@@ -4015,14 +4335,15 @@
       {
         "url": "https://deadlystream.com/files/file/2231-quarterstaff-replacement-pack-for-k1/",
         "label": "HD Quarterstaffs | Quarterstaff Replacement Pack"
-      },
-      {
-        "url": "https://deadlystream.com/files/file/827-ebon-hawk-camera-replacement/",
-        "label": "Camera Replacement | Ebon Hawk Camera Replacement"
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+QSRPK1.7z"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+QSRPK1.7z",
+    "files": {
+      "QSRPK1/For Override/dm_qrtstaff_001.tga": "036dce2bb1b47f9d1c2f4abc35cdbae8e17994bf3c8e7176686adcc762e3f432",
+      "QSRPK1/For Override/dm_qrtstaff_002.tga": "3b81514dc57184e222b49566ad1c10b1aa51d88c1210712f90a06f185a3ca5e8",
+      "QSRPK1/For Override/w_Qtrstaff_002.mdl": "8dd065bf74b53b981245209ea842f8fccfda7272cfcc702b03908cb703895ce8"
+    }
   },
   {
     "filename": "DTL.rar",
@@ -4056,6 +4377,11 @@
           "to": "DTL"
         }
       ]
+    },
+    "files": {
+      "DTL/tslpatchdata/baseitems.2da": "e9d031faf0a5d3d4e9ccf33aee5233fda8f781a58b30fa722e7cf12b78c85c95",
+      "DTL/tslpatchdata/changes.ini": "a9267dcb683e5820aa6891c75f586a32e1060df6d2a6317cd97e2618b5dc791e",
+      "DTL/tslpatchdata/dan13_practice.uti": "57ae9b0c4b4ad4da6825d8acadcd5399c8ade5c34ea2b32c9adb85df11712059"
     }
   },
   {
@@ -4076,7 +4402,12 @@
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+Logical+Datapads.7z"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Logical+Datapads.7z",
+    "files": {
+      "Logical Datapads/tslpatchdata/kas_m24aa.mod": "763f69303be92e0b561451fb63cb5d2047b5e6fd71e773d675fb8d4ca2b547a5",
+      "Logical Datapads/tslpatchdata/tar_m04aa.mod": "955e87f0845388be496332cb5c1eac4880ec1de7514069bd4714072d9a506394",
+      "Logical Datapads/tslpatchdata/kas_m25aa.mod": "039d02a4de2e49529f33add5276d7d848632bf6a07d95080d1011523d0b782aa"
+    }
   },
   {
     "filename": "visual_effects_k1.7z",
@@ -4094,14 +4425,14 @@
       {
         "url": "https://deadlystream.com/files/file/681-realistic-visual-effects/",
         "label": "Realistic Visual Effects | Realistic Visual Effects"
-      },
-      {
-        "url": "https://deadlystream.com/files/file/1271-jcs-blaster-visual-effects-for-k1/",
-        "label": "Blaster Visual Effects | Blaster Visual Effects"
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+visual_effects_k1.7z"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+visual_effects_k1.7z",
+    "files": {
+      "tslpatchdata/visualeffects.2da": "f60c887bfc83a4a7103b6b0d16fc9562f7e85fb596c96f18fa9251f75891ca15",
+      "tslpatchdata/changes.ini": "4f5703d12638410b9d561897df765c71d7b66a05c09cccf68d3acc5e7e654767"
+    }
   },
   {
     "filename": "CK-Minor music tweaks.zip",
@@ -4121,7 +4452,12 @@
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+CK-Minor+music+tweaks.zip"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+CK-Minor+music+tweaks.zip",
+    "files": {
+      "Minor music tweaks/tslpatchdata/korr_m35aa.mod": "88bc542882e6cf13ceb3d8a4697c5b4244409c3ee7300fd294d3639429edb21a",
+      "Minor music tweaks/tslpatchdata/korr_m33aa.mod": "db3a8c7f885f77d868c2c02a0dd23d18bab53eaac90547fc8f7cab19103929ce",
+      "Minor music tweaks/tslpatchdata/manm27aa.mod": "8498d2f3950f3004dc146525684c8751211c32fcba9bffd8cc9b100d60afe875"
+    }
   },
   {
     "filename": "NPC_Alignment_Fix_v1_1.rar",
@@ -4143,7 +4479,12 @@
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+NPC_Alignment_Fix_v1_1.rar"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+NPC_Alignment_Fix_v1_1.rar",
+    "files": {
+      "tslpatchdata/tat_m18aa.mod": "01fa1d2f6e04f7529aef9e58859b8923331e4f7efa1b674d27bc478ba886298c",
+      "tslpatchdata/korr_m35aa.mod": "519990e1f51253633390a269238a253e34d0ff68553b00ac3f5ba4385fa52e9b",
+      "tslpatchdata/kas_m24aa.mod": "af96db0d66516dc60c89a476de361dfb524bbb81579d8c9c546f978d7b842fa3"
+    }
   },
   {
     "filename": "[K1] Repair Affects Stun Droid.zip",
@@ -4163,7 +4504,12 @@
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+%5BK1%5D+Repair+Affects+Stun+Droid.zip"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+%5BK1%5D+Repair+Affects+Stun+Droid.zip",
+    "files": {
+      "[K1] Repair Affects Stun Droid/tslpatchdata/spells.2da": "cbef3f22a38c2803c2363164b417600b89a865dad19a2e7edee37ed45744118b",
+      "[K1] Repair Affects Stun Droid/tslpatchdata/.DS_Store": "d06007a126ff3b3039fcaa5bef9fc24a214fdf04e05dc89d6971354f1c3e5053",
+      "[K1] Repair Affects Stun Droid/tslpatchdata/k_fp_stundr3rep.ncs": "50e3f9fd7dd4cb98d61e75d525530fc970198447572d5256133eca6e0e79585a"
+    }
   },
   {
     "filename": "Alignment_Affects_Force_Powers_K1_v1c1c1.zip",
@@ -4183,7 +4529,12 @@
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+Alignment_Affects_Force_Powers_K1_v1c1c1.zip"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Alignment_Affects_Force_Powers_K1_v1c1c1.zip",
+    "files": {
+      "Alignment_Affects_Force_Powers_K1_v1c1c1/Main Install/tslpatchdata/nwscript.nss": "13e64e3dc9f65a821c7ebf80e97cdfd65505d0c581f5464ea5845af2c310157f",
+      "Alignment_Affects_Force_Powers_K1_v1c1c1/Main Install/tslpatchdata/k_inc_force.nss": "dd0d7386a299fb9fabf2da9b1ca7a180dbb2b84b6103d7792d5b39e3ed01d095",
+      "Alignment_Affects_Force_Powers_K1_v1c1c1/Main Install/tslpatchdata/m_imp_fpaligned.nss": "3ac7d2998f6dfcfacbfcb74387f998ea1561e4154ea1d33b9710eab9f2ee3a7c"
+    }
   },
   {
     "filename": "Galaxy Map Fix Pack CENSORED.rar",
@@ -4213,6 +4564,11 @@
           "to": "Galaxy Map Fix Pack"
         }
       ]
+    },
+    "files": {
+      "Galaxy Map Fix Pack/tslpatchdata/OrdMantell/LEH_scre03.tga": "595f4abf2ac0f64c653741aca6d71534ea482dfadfdc47c10b2afd8e5366c9a3",
+      "Galaxy Map Fix Pack/tslpatchdata/LEH_scre03.tga": "482314423f069609384884dc4b0a2acfa041e3ef4fe878dd3b62b32abea7e45c",
+      "Galaxy Map Fix Pack/tslpatchdata/OrdMantell/galaxymap.gui": "209e45e85d3b9420bdea98c929e08f90fc5b55d8e297ae1204db7b1f150a4226"
     }
   },
   {
@@ -4270,22 +4626,15 @@
       {
         "url": "https://deadlystream.com/files/file/2659-4x-upscale-character-textures-model-fixes/",
         "label": "Character Textures & Model Fixes | Character Textures & Model Fixes"
-      },
-      {
-        "url": "https://github.com/KOTOR-Community-Portal/mod-builds/blob/main/scripts/cleaner.bat",
-        "label": "Character Textures & Model Fixes | this page"
-      },
-      {
-        "url": "https://github.com/KOTOR-Community-Portal/mod-builds/blob/main/scripts/cleanlist_k1.txt",
-        "label": "Character Textures & Model Fixes | here"
-      },
-      {
-        "url": "https://github.com/KOTOR-Community-Portal/mod-builds/blob/main/content/k1/redrob_deletions.md",
-        "label": "Character Textures & Model Fixes | here"
       }
     ],
     "note": "Match the original filename, version and option on the source page.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+Upscale%2B+Character+Fixes+-+KotOR+V0.52+%282x+tpc%29.7z"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Upscale%2B+Character+Fixes+-+KotOR+V0.52+%282x+tpc%29.7z",
+    "files": {
+      "Copy contents to KotOR's Override folder/C_Hutt01b.tpc": "bf7d1c16ea39f71f70983a438b05ac980df7a1237d20e0d89ba556ddf8049be1",
+      "Copy contents to KotOR's Override folder/C_Rakghoul01b.tpc": "81fdaf9db3b71bf91d10acedc37c55700c208e7cd3e1f501b5e6637a4da5cfd9",
+      "Copy contents to KotOR's Override folder/C_Rancor01b.tpc": "f7a658ce947821703a876709dea30463ada12b64071db8baf36b48b053ec114a"
+    }
   },
   {
     "filename": "NO_Fighters.zip-90-v1-0.zip",
@@ -4300,8 +4649,12 @@
     "flexible_format": true,
     "source_url": "https://www.nexusmods.com/kotor/mods/90?tab=files&file_id=145",
     "source_candidates": [],
-    "note": "The records preserve the required contents, but do not identify the exact archive. Choose the appropriate option and confirm against the listed recipe paths.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+NO_Fighters.zip-90-v1-0.zip"
+    "note": "Download NO_Fighters.zip-90-v1-0 from the source page. A .zip, .rar or .7z version of it is fine; setup checks the files it needs.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+NO_Fighters.zip-90-v1-0.zip",
+    "files": {
+      "k_sup_galaxymap.ncs": "2b34fe6f1cc76d58895c69e91bfb10225950339f32c5738bf31aba2fd3285815",
+      "k_sup_galaxmap.ncs": "feb7e3ce7df68dd80fe8ab7b45d0a4e11a09d9f2f88b32b74619d5d34213ab23"
+    }
   },
   {
     "filename": "RecruitT3M4Early.zip",
@@ -4326,6 +4679,11 @@
           "to": "RecruitT3M4Early"
         }
       ]
+    },
+    "files": {
+      "RecruitT3M4Early/tar02_janice021.dlg": "8e937ee0cdedc73f4faf6d36ebd5e1c6d2bf9743d6183183e6e7981d3e6dbf1b",
+      "RecruitT3M4Early/k_ptar_opengate.ncs": "8698f03d63b38d26ee11104b21284c20010a2f11723e90f90a7ec1cac38ad27c",
+      "RecruitT3M4Early/k_ptar_a05ab_en.ncs": "6d7a621f606b750863fa42556d9ea1057bebe1b8d79370b83a5b85881e3027b0"
     }
   },
   {
@@ -4356,6 +4714,11 @@
           "to": "[K1]_All_Hands_on_Deck_for_the_Leviathan_Prison_Break"
         }
       ]
+    },
+    "files": {
+      "[K1]_All_Hands_on_Deck_for_the_Leviathan_Prison_Break/tslpatchdata/lev_m40aa.mod": "49e8e28755e72661c5a56d3fd379a47ab993e3045be121c3226a62986d4ab889",
+      "[K1]_All_Hands_on_Deck_for_the_Leviathan_Prison_Break/tslpatchdata/m40aa_02a.mdx": "cce270db11d91e2c1df3b8e6391c20a2323f5f2bafa210002afbd580d1c10403",
+      "[K1]_All_Hands_on_Deck_for_the_Leviathan_Prison_Break/tslpatchdata/m40aa_02a.mdl": "16f683f264ea4018152ad1cb55d8748e1515753ad8268e66b4d11d7d0d38f6ab"
     }
   },
   {
@@ -4371,16 +4734,15 @@
     "source_url": "https://mega.nz/file/wUYRUTAD#tE7J08QTc0NSSbG-Xu3cSFsynLVtg7J59BruxOlDnKY",
     "source_candidates": [
       {
-        "url": "https://deadlystream.com/files/file/2309-jcs-czerka-business-attire-for-k1/",
-        "label": "Czerka Business Attire | JC's Czerka: Business Attire"
-      },
-      {
         "url": "https://mega.nz/file/wUYRUTAD#tE7J08QTc0NSSbG-Xu3cSFsynLVtg7J59BruxOlDnKY",
         "label": "Czerka Business Attire | this patch"
       }
     ],
-    "note": "Download Czerka Business Attire - Dark Hope Ithorian Compatch.zip from the source page and import it.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+Czerka+Business+Attire+-+Dark+Hope+Ithorian+Compatch.zip"
+    "note": "Download Czerka Business Attire - Dark Hope Ithorian Compatch from the source page. A .zip, .rar or .7z version of it is fine; setup checks the files it needs.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Czerka+Business+Attire+-+Dark+Hope+Ithorian+Compatch.zip",
+    "files": {
+      "JC_IthorianCz01.tpc": "0bd6c2494c67e7ebed08f31cbb21da998e6ddea71d4c8c9df9d76817274abbfb"
+    }
   },
   {
     "filename": "[K1]_Dark_Side_Ending_Cutscene_Enhancement_v1.2.zip",
@@ -4410,6 +4772,11 @@
           "to": "[K1]_Dark_Side_Ending_Cutscene_Enhancement_v1.2"
         }
       ]
+    },
+    "files": {
+      "[K1]_Dark_Side_Ending_Cutscene_Enhancement_v1.2/tslpatchdata/m44ad_01a.mdx": "da8f146ac9de093ce3f6153285f6e813378150ae78a796b20933693130620a10",
+      "[K1]_Dark_Side_Ending_Cutscene_Enhancement_v1.2/tslpatchdata/m44ad_01a.mdl": "48da6d27e244acead90b65f18faff699f087952341bab9f4fc87fa7fe6e21218",
+      "[K1]_Dark_Side_Ending_Cutscene_Enhancement_v1.2/tslpatchdata/unk_m44ac.mod": "1262c942d346db6ab4e19ca1991e35c1abeb1ce4cf330d3102caa5b9c5b22767"
     }
   },
   {
@@ -4419,14 +4786,18 @@
       "Yavin Hangar - Vurt Ebon Hawk patch"
     ],
     "members": [
-      "yvh_ehawk.tga",
-      "yvh_ehawk.txi"
+      "yvh_ehawk.txi",
+      "yvh_ehawk.tga"
     ],
     "flexible_format": true,
     "source_url": "https://mega.nz/file/QAhhFTzD#rxS91pehFgNP7xFh3DNnNFC1d_YelF43K4-q6mh8xfI",
     "source_candidates": [],
-    "note": "The records preserve the required contents, but do not identify the exact archive. Choose the appropriate option and confirm against the listed recipe paths.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+Vurt-Yavin+Compatch.zip"
+    "note": "Download Vurt-Yavin Compatch from the source page. A .zip, .rar or .7z version of it is fine; setup checks the files it needs.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Vurt-Yavin+Compatch.zip",
+    "files": {
+      "yvh_ehawk.txi": "3c6510e94fc04de3b4fd5b1d9afcfb0c62de3d0451d48c15591978345b4a95af",
+      "yvh_ehawk.tga": "0671f3f81392ed3e1d62e64fdf9fdf9bab29f18e4393f7c0e6da4a51ad193dc3"
+    }
   },
   {
     "filename": "JC's Minor Fixes - Compatibility Patch-1282-4-1-1629713341.zip",
@@ -4442,8 +4813,13 @@
     "flexible_format": true,
     "source_url": "https://www.nexusmods.com/kotor/mods/1282?tab=files&file_id=1975",
     "source_candidates": [],
-    "note": "The records preserve the required contents, but do not identify the exact archive. Choose the appropriate option and confirm against the listed recipe paths.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+JC%27s+Minor+Fixes+-+Compatibility+Patch-1282-4-1-1629713341.zip"
+    "note": "Download JC's Minor Fixes - Compatibility Patch-1282-4-1-1629713341 from the source page. A .zip, .rar or .7z version of it is fine; setup checks the files it needs.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+JC%27s+Minor+Fixes+-+Compatibility+Patch-1282-4-1-1629713341.zip",
+    "files": {
+      "JC's Minor Fixes - Patch/Aesthetic Improvements/PLC_SSldCrps.tpc": "d509786fa1937282156e9648ede0e85505517958362ab778736311543716bb3d",
+      "JC's Minor Fixes - Patch/Resolution Fixes/PMBJ01.tpc": "b01164ec20248f592f7f39229f1ee5f4ed3cb24abd63c024bd5b65a5172ff8fb",
+      "JC's Minor Fixes - Patch/Straight Fixes/P_BastilaBB01.tpc": "f01e1f1c709ce21f2a77a40dc8f876117ace63575d17699e6c5ee629095070a3"
+    }
   },
   {
     "filename": "KOTOR 1 Community Patch - Compatibility Patch-1282-4-1-1629713397.zip",
@@ -4457,8 +4833,13 @@
     "flexible_format": true,
     "source_url": "https://www.nexusmods.com/kotor/mods/1282?tab=files&file_id=1976",
     "source_candidates": [],
-    "note": "The records preserve the required contents, but do not identify the exact archive. Choose the appropriate option and confirm against the listed recipe paths.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+KOTOR+1+Community+Patch+-+Compatibility+Patch-1282-4-1-1629713397.zip"
+    "note": "Download KOTOR 1 Community Patch - Compatibility Patch-1282-4-1-1629713397 from the source page. A .zip, .rar or .7z version of it is fine; setup checks the files it needs.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+KOTOR+1+Community+Patch+-+Compatibility+Patch-1282-4-1-1629713397.zip",
+    "files": {
+      "KOTOR 1 Community Patch - Patch/N_QarrenB01.tpc": "04a449f5f22a233d7bd58a0810a8c31ac847cc2b5370ba9ede5c0141a23164b7",
+      "KOTOR 1 Community Patch - Patch/N_QuarrenH01.tpc": "f6fe7886a97ec8abbe2be3679be2158b6324048642d54345e4a493525deb19c6",
+      "KOTOR 1 Community Patch - Patch/PLC_SSldCrps.tpc": "d509786fa1937282156e9648ede0e85505517958362ab778736311543716bb3d"
+    }
   },
   {
     "filename": "Miscellaneous Compatibility Patches-1282-4-1-1629713437.zip",
@@ -4477,8 +4858,13 @@
     "flexible_format": true,
     "source_url": "https://www.nexusmods.com/kotor/mods/1282?tab=files&file_id=1977",
     "source_candidates": [],
-    "note": "The records preserve the required contents, but do not identify the exact archive. Choose the appropriate option and confirm against the listed recipe paths.",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+Miscellaneous+Compatibility+Patches-1282-4-1-1629713437.zip"
+    "note": "Download Miscellaneous Compatibility Patches-1282-4-1-1629713437 from the source page. A .zip, .rar or .7z version of it is fine; setup checks the files it needs.",
+    "search_url": "https://www.google.com/search?q=KotOR+mod+Miscellaneous+Compatibility+Patches-1282-4-1-1629713437.zip",
+    "files": {
+      "Miscellaneous Compatibility Patches/Juhani Cathar Head - Patch/P_JuhaniH01.tga": "f07a680158dbb9a18838371c183ead54da375970f19f2fd418fee53d0fa4af97",
+      "Miscellaneous Compatibility Patches/Thigh-High Boots for Twi'lek - Patch/NPC Replacement/N_TwilekFB01.tga": "d864162fabd562c84f435a02da861111636334ec90c730b05afd7992b5f97c96",
+      "Miscellaneous Compatibility Patches/Thigh-High Boots for Twi'lek - Patch/NPC Replacement/N_TwilekFC01.tga": "6e9d04acdd3d8ff251baa207c6afa1dfba6080adfa0105fbb98c8c579388df88"
+    }
   },
   {
     "filename": "k1hrm.zip",
@@ -4503,6 +4889,11 @@
           "to": "16-by-9/gui.1920x1080"
         }
       ]
+    },
+    "files": {
+      "16-by-9/gui.1920x1080/mipc10x7.gui": "ece1a41218261a2475a7fb4b15091ad5c5fda843c9a3953b0080cb4ce9cb4487",
+      "16-by-9/gui.1920x1080/mipc12x9.gui": "632c14dd23fb40747e2b7e030b72ae7b1dbb9ee792539ef71377a1733ef5b14c",
+      "16-by-9/gui.1920x1080/mipc16x12.gui": "39afae778f2f3acd75fea72e450e81452c799b492c7097a0dd0d1fc4f8983ad4"
     }
   },
   {
@@ -4516,16 +4907,7 @@
     ],
     "flexible_format": false,
     "source_url": "https://deadlystream.com/files/file/1068-k1-galaxy-map-fix-pack/",
-    "source_candidates": [
-      {
-        "url": "https://deadlystream.com/files/file/1226-hd-ui-menu-pack/",
-        "label": "HD UI Menu Pack | HD UI Menu Pack"
-      },
-      {
-        "url": "https://deadlystream.com/files/file/1159-kotor-high-resolution-menus/?tab=comments",
-        "label": "HR Menus | KOTOR High Resolution Menus"
-      }
-    ],
+    "source_candidates": [],
     "note": "Match the original filename, version and option on the source page.",
     "search_url": "https://www.google.com/search?q=KotOR+mod+HR+Menu+Patch.zip",
     "sha256": "dc89cf3de0827eb952201ec3871043aa1533acb3df4d2f6101c9b84f1f879df4",
@@ -4545,6 +4927,9 @@
     "source_candidates": [],
     "note": "Download the 1920x1080, 30 fps archive (15.43 GiB) and import it directly. The installer uses the standard movies and skips the optional subtitles and legal screens.",
     "source_attachment_id": "94572",
-    "search_url": "https://www.google.com/search?q=KotOR+mod+k1rs_30fps_1920x1080.7z"
+    "search_url": "https://www.google.com/search?q=KotOR+mod+k1rs_30fps_1920x1080.7z",
+    "files": {
+      "1920x1080/07_2.bik": "27bc2389581febc027748b11a1fde024a73025abe0f8b4fe4571eb149cdeddeb"
+    }
   }
 ]

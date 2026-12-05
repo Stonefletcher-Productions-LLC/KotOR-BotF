@@ -891,5 +891,509 @@ class RuntimeUpdateTests(SetupFixture):
         self.assertEqual(installer.runtime_from_marker(self.installed), self.engine)
 
 
+def sha(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+class TempTestCase(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+
+    def zip(self, path, members, *, compression=zipfile.ZIP_DEFLATED):
+        path = Path(path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with zipfile.ZipFile(path, "w", compression) as archive:
+            for name, data in members.items():
+                archive.writestr(name, data)
+        return path
+
+
+class DownloadFolderTests(TempTestCase):
+    """v0.2.10: a Downloads folder moved to another drive was never scanned."""
+
+    def test_every_distinct_downloads_folder_is_scanned(self):
+        moved = self.root / "D" / "Downloads"
+        home = self.root / "home"
+        moved.mkdir(parents=True)
+        (home / "Downloads").mkdir(parents=True)
+        with mock.patch.object(acquire, "_known_folder_downloads", return_value=str(moved)), \
+                mock.patch.object(acquire, "_registry_downloads", return_value=str(moved)), \
+                mock.patch.object(acquire.Path, "home", return_value=home):
+            self.assertEqual(acquire.download_folders(), [moved, home / "Downloads"])
+
+    def test_a_failing_lookup_falls_back_to_the_next(self):
+        registry = self.root / "Registry Downloads"
+        registry.mkdir()
+        with mock.patch.object(acquire, "_known_folder_downloads", side_effect=OSError("no shell")), \
+                mock.patch.object(acquire, "_registry_downloads", return_value=str(registry)), \
+                mock.patch.object(acquire.Path, "home", return_value=self.root / "nobody"):
+            self.assertEqual(acquire.download_folders(), [registry])
+
+    def test_the_registry_value_has_its_variables_expanded(self):
+        if os.name != "nt":
+            self.skipTest("Windows registry")
+        with mock.patch("winreg.OpenKey"), \
+                mock.patch("winreg.QueryValueEx", return_value=("%BOTF_TEST_DRIVE%\\Downloads", 2)), \
+                mock.patch.dict(os.environ, {"BOTF_TEST_DRIVE": "E:"}):
+            self.assertEqual(acquire._registry_downloads(), "E:\\Downloads")
+
+
+class LooseCandidateTests(TempTestCase):
+    """Browsers save "name (1).zip"; sites vary dashes, underscores and formats."""
+
+    entry = {"filename": "JC's Fashion Line \u2013 Robes_v1.4.zip", "files": {"robe.uti": sha(b"robe")}}
+
+    def test_browser_and_site_variants_of_the_name_match(self):
+        for name in ("JC's Fashion Line \u2013 Robes_v1.4 (1).zip", "JC&#39;s Fashion Line - Robes v1.4.rar",
+                     "jc's fashion line \u2014 robes_v1.4.7z", "JC's Fashion Line - Robes_v1.4 (12).ZIP"):
+            self.assertTrue(acquire.loosely_names_entry(name, self.entry), name)
+        for name in ("JC's Fashion Line - Robes_v1.5.zip", "JC's Fashion Line - Robes_v1.4.txt"):
+            self.assertFalse(acquire.loosely_names_entry(name, self.entry), name)
+        self.assertFalse(acquire.loosely_names_entry("a.txt", {"filename": "a.tga"}))
+        self.assertTrue(acquire.loosely_names_entry("a (1).tga", {"filename": "a.tga"}))
+
+    def test_candidates_are_tried_newest_first_and_content_decides(self):
+        older = self.zip(self.root / "JC's Fashion Line - Robes_v1.4.zip", {"robe.uti": b"old build"})
+        newer = self.zip(self.root / "JC's Fashion Line \u2013 Robes_v1.4 (1).zip", {"robe.uti": b"robe"})
+        os.utime(older, (1_000_000, 1_000_000))
+        self.zip(self.root / "unrelated.zip", {"robe.uti": b"robe"})
+        found = acquire.candidate_files(self.entry, [self.root])
+        self.assertEqual(found, [newer, older])
+        cache = self.root / "archives"
+        self.assertEqual(acquire.import_first(self.entry, list(reversed(found)), cache), [])
+        self.assertEqual(acquire.inspect_archives([self.entry], cache), [])
+
+    def test_another_name_needs_content_proof_or_is_refused_with_the_name_to_use(self):
+        proven = self.zip(self.root / "renamed.zip", {"robe.uti": b"robe"})
+        acquire.import_archive(self.entry, proven, self.root / "a")
+        plain = {"filename": "Mod.zip"}
+        with self.assertRaises(ValueError) as caught:
+            acquire.import_archive(plain, self.zip(self.root / "Mod (1).zip", {"x": b"x"}), self.root / "b")
+        self.assertIn("rename it to Mod.zip", str(caught.exception))
+
+
+class FileDigestTests(TempTestCase):
+    """v0.2.10: inputs without a SHA-256 are known by the digests of the files
+    the recipe installs from them."""
+
+    def entry(self, **extra):
+        return {"filename": "Mod.zip", "extract_root": "Mod", "members": [],
+                "files": {"Override/a.tga": sha(b"texture"), "Override/b.txi": sha(b"envmap")}, **extra}
+
+    def test_a_zip_with_the_recorded_files_is_accepted(self):
+        good = self.zip(self.root / "Mod.zip", {"Override/a.tga": b"texture", "Override/b.txi": b"envmap"})
+        acquire.import_archive(self.entry(), good, self.root / "cache")
+
+    def test_another_version_or_a_missing_file_is_refused(self):
+        changed = self.zip(self.root / "x" / "Mod.zip", {"Override/a.tga": b"retexture", "Override/b.txi": b"envmap"})
+        with self.assertRaises(ValueError) as caught:
+            acquire.import_archive(self.entry(), changed, self.root / "cache")
+        self.assertIn("differs from the verified", str(caught.exception))
+        missing = self.zip(self.root / "y" / "Mod.zip", {"Override/a.tga": b"texture"})
+        with self.assertRaises(ValueError) as caught:
+            acquire.import_archive(self.entry(), missing, self.root / "cache")
+        self.assertIn("does not contain Override/b.txi", str(caught.exception))
+        self.assertFalse((self.root / "cache" / "Mod.zip").exists())
+
+    def test_an_entry_with_a_sha256_or_an_upstream_download_skips_the_files(self):
+        data = self.zip(self.root / "Mod.zip", {"other": b"x"}).read_bytes()
+        pinned = self.entry(sha256=sha(data))
+        acquire.import_archive(pinned, self.root / "Mod.zip", self.root / "a")
+        upstream = self.zip(self.root / "Source.zip", {"tslpatchdata/changes.ini": b"[Settings]"})
+        entry = self.entry(upstream={"filename": "Source.zip", "sha256": sha(upstream.read_bytes()), "prefix": "Mod"})
+        acquire.import_archive(entry, upstream, self.root / "b")
+
+    def test_rar_and_7z_members_are_read_through_tar(self):
+        entry = self.entry(filename="Mod.rar")
+        rar = self.root / "Mod.rar"
+        rar.write_bytes(b"Rar!\x1a\x07\x01\x00payload")
+        listing = subprocess.CompletedProcess([], 0, "Override/\nOverride/a.tga\nOverride/b.txi\n", "")
+        digests = {"Override/a.tga": sha(b"texture"), "Override/b.txi": sha(b"envmap")}
+        with mock.patch.object(acquire, "extract_command", return_value=listing), \
+                mock.patch.object(acquire, "_tar_member_digest", side_effect=lambda _f, m: digests[m]) as read:
+            acquire.import_archive(entry, rar, self.root / "cache")
+        self.assertEqual(sorted(call.args[1] for call in read.call_args_list), sorted(digests))
+
+    @unittest.skipUnless(acquire.tar_path(), "needs tar")
+    def test_a_real_7z_member_is_hashed_by_its_exact_name(self):
+        source = self.root / "src"
+        (source / "[K1]_Mod").mkdir(parents=True)
+        (source / "[K1]_Mod" / "a[1].tga").write_bytes(b"bracketed")
+        archive = self.root / "mod.7z"
+        created = subprocess.run([acquire.tar_path(), "-a", "-cf", str(archive), "-C", str(source), "[K1]_Mod"],
+                                 capture_output=True)
+        if created.returncode:
+            self.skipTest("this tar cannot write 7z")
+        self.assertEqual(acquire._tar_member_digest(archive, "[K1]_Mod/a[1].tga"), sha(b"bracketed"))
+        self.assertIsNone(acquire._tar_member_digest(archive, "[K1]_Mod/other.tga"))
+
+    def test_the_shipped_catalog_has_digests_for_every_input_without_a_sha256(self):
+        catalog = acquire.load_catalog()
+        without = [entry["filename"] for entry in catalog if not entry.get("sha256") and not entry.get("files")]
+        self.assertEqual(without, [])
+        for entry in catalog:
+            for path, value in (entry.get("files") or {}).items():
+                self.assertRegex(value, r"^[0-9a-f]{64}$")
+                self.assertFalse(path.startswith("/") or "\\" in path, path)
+
+
+class DamagedArchiveTests(TempTestCase):
+    def test_an_archive_tar_cannot_list_is_refused_at_import(self):
+        entry = {"filename": "Mod.rar", "files": {"a.tga": sha(b"a")}}
+        rar = self.root / "Mod.rar"
+        rar.write_bytes(b"Rar!\x1a\x07\x01\x00truncated")
+        failed = subprocess.CompletedProcess([], 1, "a.tga\n", "Truncated RAR archive")
+        with mock.patch.object(acquire, "extract_command", return_value=failed), \
+                self.assertRaises(ValueError) as caught:
+            acquire.import_archive(entry, rar, self.root / "cache")
+        self.assertIn("damaged or incomplete, download it again", str(caught.exception))
+
+    def test_an_archive_that_fails_to_extract_is_set_aside_with_what_to_get(self):
+        cache = self.root / "cache"
+        archive = self.zip(cache / "Mod.zip", {"Override/a.tga": b"texture" * 100}, compression=zipfile.ZIP_STORED)
+        data = archive.read_bytes()
+        archive.write_bytes(data.replace(b"texture" * 100, b"texturX" + b"texture" * 99))
+        entry = {"filename": "Mod.zip", "extract_root": "Mod", "members": [],
+                 "source_url": "https://deadlystream.com/files/file/1-mod/",
+                 "upstream": {"filename": "Mod v2.7z", "sha256": "0" * 64, "prefix": "Mod"}}
+        with self.assertRaises(ValueError) as caught:
+            acquire.unpack_archives([entry], cache, self.root / "out", log=lambda _: None)
+        message = str(caught.exception)
+        for part in ("Mod.zip", "Mod v2.7z", "https://deadlystream.com/files/file/1-mod/", "again"):
+            self.assertIn(part, message)
+        self.assertTrue((cache / "Mod.zip.wrong-download").is_file())
+        self.assertFalse((self.root / "out").exists())
+
+    def test_a_tar_extraction_error_also_sets_the_file_aside(self):
+        cache = self.root / "cache"
+        cache.mkdir()
+        (cache / "Mod.rar").write_bytes(b"Rar!\x1a\x07\x01\x00payload")
+        entry = {"filename": "Mod.rar", "extract_root": "Mod", "members": [], "source_url": "https://example.com/mod"}
+        with mock.patch.object(acquire, "_extract_tar", side_effect=acquire.TarError("Could not extract: CRC failed")), \
+                self.assertRaises(ValueError) as caught:
+            acquire.unpack_archives([entry], cache, self.root / "out", log=lambda _: None)
+        self.assertIn("https://example.com/mod", str(caught.exception))
+        self.assertTrue((cache / "Mod.rar.wrong-download").is_file())
+
+
+class SystemTarTests(TempTestCase):
+    def test_windows_tar_is_preferred_over_one_on_path(self):
+        system = self.root / "System32"
+        system.mkdir()
+        (system / "tar.exe").write_bytes(b"")
+        with mock.patch.dict(os.environ, {"SystemRoot": str(self.root)}), \
+                mock.patch.object(acquire.shutil, "which", return_value=r"C:\Program Files\Git\usr\bin\tar.exe"):
+            self.assertEqual(acquire.tar_path(), str(system / "tar.exe"))
+        with mock.patch.dict(os.environ, {"SystemRoot": str(self.root / "none")}), \
+                mock.patch.object(acquire.shutil, "which", return_value="gnu-tar"):
+            self.assertEqual(acquire.tar_path(), "gnu-tar")
+
+
+class InProgressDownloadTests(TempTestCase):
+    entry = {"filename": "Mod.zip", "files": {"a": sha(b"a")}}
+
+    def test_empty_or_partnered_files_are_still_downloading(self):
+        empty = self.root / "Mod.zip"
+        empty.write_bytes(b"")
+        self.assertTrue(acquire.still_downloading(empty))
+        empty.write_bytes(b"PK")
+        self.assertFalse(acquire.still_downloading(empty))
+        (self.root / "Mod.zip.part").write_bytes(b"")
+        self.assertTrue(acquire.still_downloading(empty))
+        chrome = self.root / "Mod (1).zip.crdownload"
+        chrome.write_bytes(b"PK")
+        self.assertIn(chrome, acquire.candidate_files(self.entry, [self.root]))
+        self.assertTrue(acquire.still_downloading(chrome))
+
+    def test_import_skips_them_with_that_reason(self):
+        empty = self.root / "Mod.zip"
+        empty.write_bytes(b"")
+        self.assertEqual(acquire.import_first(self.entry, [empty], self.root / "cache"), ["Mod.zip: still downloading"])
+        with self.assertRaises(ValueError) as caught:
+            acquire.import_archive(self.entry, empty, self.root / "cache")
+        self.assertIn("still downloading", str(caught.exception))
+        self.assertNotIn("unrecognized", str(caught.exception))
+
+
+class FakeResponse:
+    """A urllib response: \\p chunks are read in turn; an exception in them
+    is raised at that point, as a dropped connection is."""
+
+    def __init__(self, status, chunks, headers=None, url="https://deadlystream.com/x"):
+        self.status = status
+        self.chunks = list(chunks)
+        self.headers = headers or {}
+        self.url = url
+        self.closed = False
+
+    def read(self, _size=-1):
+        if not self.chunks:
+            return b""
+        chunk = self.chunks.pop(0)
+        if isinstance(chunk, BaseException):
+            raise chunk
+        return chunk
+
+    def getcode(self):
+        return self.status
+
+    def geturl(self):
+        return self.url
+
+    def close(self):
+        self.closed = True
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.close()
+
+
+class ResumableDownloadTests(TempTestCase):
+    """The 15.4 GiB cutscene archive: a dropped connection must not start over."""
+
+    def setUp(self):
+        super().setUp()
+        patcher = mock.patch.object(acquire.time, "sleep")
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.partial = self.root / "k1rs.7z.partial"
+
+    def test_a_dropped_connection_resumes_with_a_range_request(self):
+        offsets = []
+        responses = [FakeResponse(200, [b"abc", ConnectionResetError("reset")], {"Content-Length": "6"}),
+                     FakeResponse(206, [b"def"], {"Content-Range": "bytes 3-5/6"})]
+        def open_from(offset):
+            offsets.append(offset)
+            return responses.pop(0)
+        acquire.download_resumable(self.partial, open_from, "k1rs.7z")
+        self.assertEqual(offsets, [0, 3])
+        self.assertEqual(self.partial.read_bytes(), b"abcdef")
+
+    def test_a_server_ignoring_the_range_starts_over(self):
+        self.partial.write_bytes(b"stale")
+        acquire.download_resumable(self.partial, lambda offset: FakeResponse(200, [b"whole"], {"Content-Length": "5"}), "x")
+        self.assertEqual(self.partial.read_bytes(), b"whole")
+
+    def test_the_partial_file_is_kept_after_the_retries_and_on_cancel(self):
+        def failing(offset):
+            return FakeResponse(200, [b"ab", TimeoutError("timed out")], {"Content-Length": "9"})
+        with self.assertRaises(TimeoutError):
+            acquire.download_resumable(self.partial, lambda o: FakeResponse(206, [b"x", TimeoutError("t")],
+                                                                           {"Content-Range": f"bytes {o}-9/10"})
+                                       if o else failing(o), "x")
+        self.assertTrue(self.partial.is_file())
+        self.partial.unlink()
+        token = acquire.cancel_requested.set(lambda: self.partial.exists())
+        try:
+            with self.assertRaises(acquire.SetupCancelled):
+                acquire.download_resumable(self.partial, lambda o: FakeResponse(200, [b"ab", b"cd"]), "x")
+        finally:
+            acquire.cancel_requested.reset(token)
+        self.assertTrue(self.partial.is_file())
+
+    def test_progress_is_reported_every_50_mb(self):
+        block = b"x" * (1024 * 1024)
+        total = 120 * len(block)
+        messages = []
+        with mock.patch.object(acquire, "PROGRESS_STEP", 50 * len(block)):
+            acquire.download_resumable(self.partial, lambda o: FakeResponse(200, [block] * 120,
+                                                                            {"Content-Length": str(total)}),
+                                       "k1rs.7z", messages.append)
+        self.assertEqual(messages, ["Downloading k1rs.7z: 0.0 of 0.1 GB", "Downloading k1rs.7z: 0.1 of 0.1 GB"])
+
+    def test_fetch_keeps_a_wrong_download_out_and_deletes_its_partial(self):
+        entry = {"filename": "Mod.zip", "files": {"a": sha(b"a")},
+                 "source_url": "https://deadlystream.com/files/file/1-mod/"}
+        body = (self.root / "x.zip")
+        self.zip(body, {"a": b"not a"})
+        payload = body.read_bytes()
+        with mock.patch.object(acquire, "_open_deadly_stream",
+                               side_effect=lambda page, entry, offset: FakeResponse(200, [payload])):
+            with self.assertRaises(ValueError) as caught:
+                acquire.fetch_archive(entry, self.root / "cache", progress=lambda _: None)
+        self.assertIn("https://deadlystream.com/files/file/1-mod/", str(caught.exception))
+        self.assertFalse((self.root / "cache" / "Mod.zip.partial").exists())
+        self.assertFalse((self.root / "cache" / "Mod.zip").exists())
+        good = self.zip(self.root / "y.zip", {"a": b"a"}).read_bytes()
+        with mock.patch.object(acquire, "_open_deadly_stream",
+                               side_effect=lambda page, entry, offset: FakeResponse(200, [good])):
+            acquire.fetch_archive(entry, self.root / "cache")
+        self.assertEqual((self.root / "cache" / "Mod.zip").read_bytes(), good)
+        self.assertFalse((self.root / "cache" / "Mod.zip.partial").exists())
+
+    def test_stale_temporary_copies_are_removed(self):
+        stale = self.root / ".download-abc"
+        stale.write_bytes(b"x")
+        os.utime(stale, (1_000_000, 1_000_000))
+        fresh = self.root / ".download-new"
+        fresh.write_bytes(b"x")
+        acquire.remove_stale_temporaries(self.root)
+        self.assertFalse(stale.exists())
+        self.assertTrue(fresh.exists())
+
+
+class DeadlyStreamBlockingTests(unittest.TestCase):
+    def http_error(self, code, headers, body=b""):
+        import email.message
+        import io
+        message = email.message.Message()
+        for key, value in headers.items():
+            message[key] = value
+        return urllib.error.HTTPError("https://deadlystream.com/x", code, "blocked", message, io.BytesIO(body))
+
+    def test_requests_name_the_installer(self):
+        opener = mock.Mock()
+        opener.open.return_value = "page"
+        acquire._request(opener, "https://deadlystream.com/x", offset=10)
+        request = opener.open.call_args.args[0]
+        self.assertTrue(request.get_header("User-agent").startswith("BondsOfTheForceInstaller/"))
+        self.assertEqual(request.get_header("Range"), "bytes=10-")
+
+    def test_retry_after_is_respected(self):
+        opener = mock.Mock()
+        opener.open.side_effect = [self.http_error(429, {"Retry-After": "7"}), "page"]
+        with mock.patch.object(acquire.time, "sleep") as sleep:
+            self.assertEqual(acquire._request(opener, "https://deadlystream.com/x"), "page")
+        self.assertEqual(sum(call.args[0] for call in sleep.call_args_list), 7)
+
+    def test_a_cloudflare_check_or_sign_in_page_is_reported_as_a_browser_check(self):
+        for error in (self.http_error(403, {"cf-mitigated": "challenge"}),
+                      self.http_error(503, {"Server": "cloudflare"}, b"<title>Just a moment...</title>")):
+            opener = mock.Mock()
+            opener.open.side_effect = error
+            with self.assertRaises(acquire.SourceBlocked) as caught:
+                acquire._request(opener, "https://deadlystream.com/x")
+            self.assertIn("browser check", str(caught.exception))
+        sign_in = FakeResponse(200, [b"<html><title>Sign In - Deadly Stream</title>"],
+                               url="https://deadlystream.com/login/")
+        with self.assertRaises(acquire.SourceBlocked):
+            acquire._read_page(sign_in)
+
+    def test_fetch_errors_name_the_page(self):
+        entry = {"filename": "Mod.zip", "source_url": "https://deadlystream.com/files/file/1-mod/"}
+        with mock.patch.object(acquire, "_open_deadly_stream", side_effect=acquire.SourceBlocked(acquire.BROWSER_CHECK)), \
+                tempfile.TemporaryDirectory() as temporary, self.assertRaises(acquire.SourceBlocked) as caught:
+            acquire.fetch_archive(entry, temporary)
+        self.assertIn("https://deadlystream.com/files/file/1-mod/", str(caught.exception))
+
+
+class DownloadsNeededTests(TempTestCase):
+    """v0.2.10: download-errors.txt says what to get for every missing input."""
+
+    catalog = [
+        {"filename": "A.7z", "steps": ["A"], "source_url": "https://deadlystream.com/files/file/1-a/"},
+        {"filename": "B.7z", "steps": ["B"], "source_url": "https://deadlystream.com/files/file/2-b/"},
+        {"filename": "C.zip", "steps": ["C"], "source_url": "https://www.nexusmods.com/kotor/mods/3",
+         "files": {"c": sha(b"c")}},
+        {"filename": "D.rar", "steps": ["D"], "source_url": "https://mega.nz/file/d",
+         "upstream": {"filename": "D source.7z", "sha256": "0" * 64, "prefix": "D"}},
+    ]
+
+    def app(self):
+        app = installer.Installer.__new__(installer.Installer)
+        app.catalog = self.catalog
+        return app
+
+    def run_fetch(self, downloads, fetch):
+        home = self.root / "setup"
+        app = self.app()
+        with mock.patch.object(installer, "check_setup_space", return_value="space"), \
+                mock.patch.object(installer, "HERE", self.root / "app"), \
+                mock.patch.object(acquire, "download_folders", return_value=[downloads]), \
+                mock.patch.object(acquire, "fetch_archive", side_effect=fetch) as fetched:
+            app.get_available_archives(home, home / "archives", lambda _: None)
+        return (home / "download-errors.txt").read_text(encoding="utf-8"), fetched
+
+    def test_each_missing_input_gets_a_block_and_one_browser_check_stops_deadly_stream(self):
+        downloads = self.root / "Downloads"
+        self.zip(downloads / "C (1).zip", {"c": b"wrong"})
+        (downloads / "D source.7z").write_bytes(b"")
+        text, fetched = self.run_fetch(downloads, acquire.SourceBlocked(acquire.BROWSER_CHECK))
+        self.assertEqual(fetched.call_count, 1)
+        self.assertTrue(text.startswith("Downloads needed"))
+        blocks = text.split("\n\n")
+        a = next(block for block in blocks if block.startswith("A.7z"))
+        b = next(block for block in blocks if block.startswith("B.7z"))
+        c = next(block for block in blocks if block.startswith("C.zip"))
+        d = next(block for block in blocks if block.startswith("D source.7z"))
+        self.assertIn(f"not found in {downloads}", a)
+        self.assertIn("https://deadlystream.com/files/file/1-a/", a)
+        self.assertIn("browser check", b)
+        self.assertIn("rejected", c)
+        self.assertIn("Manual download (a free Nexus account is needed)", c)
+        self.assertIn("still downloading", d)
+        self.assertIn("Setup keeps it as D.rar", d)
+
+    def test_an_input_found_later_drops_out_of_the_list(self):
+        downloads = self.root / "Downloads"
+        downloads.mkdir()
+        self.run_fetch(downloads, ValueError("offline"))
+        self.zip(downloads / "C.zip", {"c": b"c"})
+        text, _ = self.run_fetch(downloads, ValueError("offline"))
+        self.assertNotIn("C.zip", text)
+        self.assertIn("fetch failed: offline", text)
+
+    def test_folder_import_reports_what_is_left_and_rewrites_the_list(self):
+        folder = self.root / "saved"
+        self.zip(folder / "C.zip", {"c": b"c"})
+        home = self.root / "setup"
+        app = self.app()
+        app.home = mock.Mock(get=lambda: str(home))
+        app.missing = list(self.catalog)
+        tasks = []
+        app.start = lambda task, **_: tasks.append(task)
+        with mock.patch.object(installer.filedialog, "askdirectory", return_value=str(folder)):
+            app.import_folder()
+        self.assertEqual(tasks[0](lambda _: None), "Imported 1; 3 still need downloading.")
+        text = (home / "download-errors.txt").read_text(encoding="utf-8")
+        self.assertIn(f"not found in {folder}", text)
+        self.assertNotIn("C.zip", text)
+
+    def test_the_selected_entry_names_the_file_and_its_page(self):
+        app = self.app()
+        app.files = mock.Mock(curselection=lambda: (0,))
+        app.visible_files = [self.catalog[3]]
+        app.detail = mock.Mock()
+        app.select()
+        text = app.detail.configure.call_args.kwargs["text"]
+        self.assertIn("Download D source.7z", text)
+        self.assertIn("https://mega.nz/file/d", text)
+
+
+class CatalogSourceTests(unittest.TestCase):
+    def test_a_confirmed_source_page_has_no_other_candidates(self):
+        for entry in acquire.load_catalog():
+            if entry.get("source_url"):
+                self.assertTrue(all(candidate["url"] == entry["source_url"]
+                                    for candidate in entry.get("source_candidates", [])), entry["filename"])
+
+    def test_flexible_format_notes_name_the_file_and_any_format(self):
+        import build_catalog
+        for entry in acquire.load_catalog():
+            if entry.get("flexible_format") and not entry.get("upstream"):
+                stem = Path(entry["filename"]).stem
+                self.assertIn(f"Download {stem}", entry["note"])
+                self.assertIn(".zip, .rar or .7z", entry["note"])
+        candidates = [{"url": "https://a"}, {"url": "https://b"}]
+        entry = {"source_url": "https://b", "source_candidates": candidates}
+        build_catalog.apply_source_candidates(entry)
+        self.assertEqual(entry["source_candidates"], [{"url": "https://b"}])
+
+    def test_fingerprints_prefer_the_largest_small_files(self):
+        import build_catalog
+        mib = 2 ** 20
+        used = {"big.tga": 40 * mib, "a.tga": 3 * mib, "b.tga": 9 * mib, "c.txi": 10}
+        self.assertEqual(build_catalog.pick_fingerprint_files(used), ["b.tga", "a.tga", "c.txi"])
+        self.assertEqual(build_catalog.pick_fingerprint_files({"a.tga": mib, "huge.bik": 30 * mib}),
+                         ["a.tga", "huge.bik"])
+        self.assertEqual(build_catalog.pick_fingerprint_files({"a.tga": mib, "huge.bik": 30 * mib}, top_up=False),
+                         ["a.tga"])
+        self.assertEqual(build_catalog.pick_fingerprint_files({"x": 90 * mib, "y": 70 * mib}), ["y", "x"])
+
+
 if __name__ == "__main__":
     unittest.main()

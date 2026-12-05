@@ -9,6 +9,7 @@ import json
 from pathlib import Path, PurePosixPath
 import re
 from urllib.parse import quote_plus, urlsplit
+import zipfile
 
 
 RELEASES = {
@@ -49,6 +50,29 @@ SECOND_PASS = {
 EXACT_NOTE = "Match the original filename, version and option on the source page."
 FLEX_NOTE = ("The records preserve the required contents, but do not identify the exact archive. "
              "Choose the appropriate option and confirm against the listed recipe paths.")
+# Fingerprint files: prefer ones small enough to hash quickly at import.
+FINGERPRINT_LIMIT = 16 * 2 ** 20
+FINGERPRINT_COUNT = 3
+# Larger files that may make up three where too few small ones exist (16 MiB
+# textures saved with a header), unless the archive is huge (the 15 GiB
+# cutscenes, whose every member read scans the archive).
+FINGERPRINT_TOP_UP_LIMIT = 64 * 2 ** 20
+FINGERPRINT_TOP_UP_ARCHIVE_LIMIT = 2 * 2 ** 30
+# Files in a patcher's folder that it does not install: read-mes, its tools.
+PATCHER_EXTRAS = {".rtf", ".txt", ".exe", ".pdf", ".doc", ".docx", ".md", ".jpg", ".jpeg", ".png", ".url"}
+FINGERPRINT_COMMENT = (
+    "Files that identify each input with no SHA-256 of its own: up to three files the recipe installs from it "
+    "(the largest of at most 16 MB, else the smallest), at their paths in the archive, with their SHA-256. "
+    "build_catalog applies them as the entry's files (and members when it has none); import refuses an "
+    "archive whose copies differ, so another mod, version or option saved under the name is caught before "
+    "replay. Generated from the verified archives with build_catalog.py --fingerprints-from.")
+
+
+def flexible_note(entry):
+    """What to get for an entry the source may serve in any archive format."""
+    stem = Path(html.unescape(entry["filename"])).stem
+    return (f"Download {stem} from the source page. A .zip, .rar or .7z version of it is fine; "
+            "setup checks the files it needs.")
 
 
 def normalize(value):
@@ -204,22 +228,177 @@ def apply_upstream_source(entry, source):
         entry["note"] = f"Download {entry['filename']} from the source page and import it."
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("records", type=Path)
-    parser.add_argument("--recipe", type=Path, default=Path(__file__).with_name("replay-recipe.json"))
-    parser.add_argument("--output", type=Path, default=Path(__file__).with_name("archive-catalog.json"))
-    parser.add_argument("--permissions", type=Path, default=Path(__file__).with_name("permissions.json"))
-    args = parser.parse_args()
-    result = build(args.records, args.recipe)
-    if args.permissions.is_file():
-        apply_permission_sources(result, json.loads(args.permissions.read_text(encoding="utf-8")))
-    confirmed = json.loads(Path(__file__).with_name("confirmed-source-pages.json").read_text(encoding="utf-8"))
-    upstream_sources = json.loads(
-        Path(__file__).with_name("upstream-sources.json").read_text(encoding="utf-8"))["inputs"]
-    fingerprints = json.loads(
-        Path(__file__).with_name("member-fingerprints.json").read_text(encoding="utf-8"))["inputs"]
-    for entry in result:
+def apply_fingerprints(entry, fingerprints):
+    """An input with no SHA-256 is known by the digests of files it holds."""
+    files = fingerprints.get(entry["filename"])
+    if entry.get("sha256") or not files:
+        entry.pop("files", None)
+        return
+    entry["files"] = dict(files)
+    if not entry.get("members"):
+        entry["members"] = list(files)
+
+
+def apply_source_candidates(entry):
+    """With a confirmed source page, other guessed pages only mislead (the
+    Ithorian compatch listed the main mod's page first): keep only that one."""
+    if entry.get("source_url"):
+        entry["source_candidates"] = [candidate for candidate in entry.get("source_candidates", [])
+                                      if candidate["url"] == entry["source_url"]]
+
+
+def apply_flexible_note(entry):
+    """A flexible-format entry without a pinned alternative takes the file in
+    any archive format: say which file, and that its format does not matter."""
+    if entry.get("flexible_format") and not entry.get("upstream"):
+        entry["note"] = flexible_note(entry)
+
+
+def recipe_operations(recipe):
+    """The recipe's operations that read an input, by the input's extraction
+    root: the first component of each operation's source path."""
+    operations = defaultdict(list)
+    for step in json.loads(Path(recipe).read_text(encoding="utf-8")):
+        for operation in step["operations"]:
+            if "source" in operation:
+                root, *rest = PurePosixPath(operation["source"]).parts
+                operations[root].append((operation, "/".join(rest)))
+    return operations
+
+
+def archive_listing(file):
+    """(path, size) of each file in an archive, in archive order."""
+    import acquire
+    if zipfile.is_zipfile(file):
+        with zipfile.ZipFile(file) as archive:
+            return [(info.filename.replace("\\", "/"), info.file_size)
+                    for info in archive.infolist() if not info.is_dir()]
+    tar = acquire.tar_path()
+    names = acquire.extract_command([tar, "-tf", str(file)])
+    details = acquire.extract_command([tar, "-tvf", str(file)])
+    if names.returncode or details.returncode:
+        raise ValueError(f"tar cannot read {file}")
+    files = []
+    for name, line in zip(names.stdout.splitlines(), details.stdout.splitlines()):
+        match = re.match(r"^(\S)\S*\s+\d+\s+\S+\s+\S+\s+(\d+)\s", line)
+        if match and match[1] == "-" and not name.endswith("/"):
+            files.append((name, int(match[2])))
+    return files
+
+
+def used_files(entry, operations, listing):
+    """Files of the archive the recipe installs: a copy takes a folder's own
+    files (as replay does), a patch its tslpatchdata, a file itself, any other
+    operation everything under its source."""
+    from replay import SKIP_EXTENSIONS, matches
+    prefix = (entry.get("zip_prefix") or "").strip("/")
+    sizes = dict(listing)
+    folded = {path.casefold(): path for path in sizes}
+
+    def archive_path(rest):
+        for base in ([prefix] if prefix else []) + ["", entry["extract_root"]]:
+            path = "/".join(part for part in (base, rest) if part)
+            if not path or path.casefold() in folded or any(
+                    key.startswith(path.casefold() + "/") for key in folded):
+                return path
+        return None
+
+    used = {}
+    for operation, rest in operations:
+        for candidate in (rest, html.unescape(rest)):
+            base = archive_path(candidate)
+            if base is not None:
+                break
+        else:
+            continue
+        lower = base.casefold()
+        for key, path in folded.items():
+            name = PurePosixPath(path).name
+            if operation["action"] == "file":
+                keep = key == lower
+            elif operation["action"] == "copy":
+                keep = (PurePosixPath(key).parent.as_posix() == lower if lower else "/" not in key)
+                keep = keep and (operation.get("raw") or (PurePosixPath(name).suffix.lower() not in SKIP_EXTENSIONS
+                                                          and not name.startswith("._")))
+                keep = keep and (not operation.get("only") or matches(name, operation["only"]))
+                keep = keep and not matches(name, operation.get("exclude", ()))
+            elif operation["action"] == "patch":
+                keep = (key.startswith((lower + "/" if lower else "") + "tslpatchdata/")
+                        and PurePosixPath(name).suffix.lower() not in PATCHER_EXTRAS)
+            else:
+                keep = ((not lower or key.startswith(lower + "/"))
+                        and PurePosixPath(name).suffix.lower() not in SKIP_EXTENSIONS)
+            if keep and sizes[path]:
+                used[path] = sizes[path]
+    return used
+
+
+def pick_fingerprint_files(used, *, top_up=True):
+    """Up to three files: the largest of at most 16 MiB (topped up with the
+    smallest larger ones up to 64 MiB), else the smallest. Plain ASCII paths
+    first, which every tar reads back by name."""
+    def plain(path):
+        return path.isascii()
+    small = [path for path, size in used.items() if size <= FINGERPRINT_LIMIT]
+    if not small:
+        return sorted(used, key=lambda path: (not plain(path), used[path], path))[:FINGERPRINT_COUNT]
+    ranked = sorted(small, key=lambda path: (not plain(path), -used[path], path))[:FINGERPRINT_COUNT]
+    if top_up and len(ranked) < FINGERPRINT_COUNT:
+        larger = sorted((path for path, size in used.items()
+                         if FINGERPRINT_LIMIT < size <= FINGERPRINT_TOP_UP_LIMIT),
+                        key=lambda path: (not plain(path), used[path], path))
+        ranked += larger[:FINGERPRINT_COUNT - len(ranked)]
+    return ranked
+
+
+def make_fingerprints(catalog, recipe, archives, log=print):
+    """Digests of the fingerprint files of every input without a SHA-256,
+    read from the verified archives in \\p archives."""
+    import acquire
+    operations = recipe_operations(recipe)
+    result = {}
+    for entry in catalog:
+        if entry.get("sha256") or Path(entry["filename"]).suffix.lower() not in acquire.ARCHIVE_SUFFIXES:
+            continue
+        file = Path(archives) / entry["filename"]
+        listing = archive_listing(file)
+        chosen = pick_fingerprint_files(used_files(entry, operations.get(entry["extract_root"], []), listing),
+                                        top_up=file.stat().st_size < FINGERPRINT_TOP_UP_ARCHIVE_LIMIT)
+        if not chosen:
+            log(f"No recipe files found in {entry['filename']}")
+            continue
+        digests = {}
+        for path in chosen:
+            if zipfile.is_zipfile(file):
+                digests[path] = acquire._zip_member_digest(file, path)
+            else:
+                digests[path] = acquire._tar_member_digest(file, path)
+            if not digests[path]:
+                raise ValueError(f"Could not read {path} from {file}")
+        result[entry["filename"]] = digests
+        log(f"{entry['filename']}: {len(digests)} files")
+    return result
+
+
+def refresh(catalog, fingerprints, previous=None):
+    """Re-apply the generated parts to an existing catalog: fingerprints
+    (members taken from earlier fingerprints are replaced), source
+    candidates and flexible-format notes."""
+    previous = previous or {}
+    for entry in catalog:
+        old = previous.get(entry["filename"])
+        if old is not None and entry.get("members") == list(old):
+            entry["members"] = []
+        if entry.get("files") and entry.get("members") == list(entry["files"]):
+            entry["members"] = []
+        apply_fingerprints(entry, fingerprints)
+        apply_source_candidates(entry)
+        apply_flexible_note(entry)
+    return catalog
+
+
+def finalize(entries, confirmed, upstream_sources, fingerprints):
+    for entry in entries:
         if entry["filename"] in confirmed:
             entry["source_url"] = confirmed[entry["filename"]]
         if entry["extract_root"] == "Random HD UI Elements":
@@ -240,9 +419,6 @@ def main():
             entry.update(sha256="04160ed9e2eef2c88a3ed644ec2be24e5cd765f67a7cca35106be062e20358cd")
         if entry["filename"] in upstream_sources:
             apply_upstream_source(entry, upstream_sources[entry["filename"]])
-        # An input with nothing else to check is known by files it must hold.
-        if not entry.get("members") and entry["filename"] in fingerprints:
-            entry["members"] = fingerprints[entry["filename"]]
         if entry["filename"] == "Taris_Reskin-10-1-0.zip":
             entry.update(
                 archive_reader="bsdtar",
@@ -255,6 +431,48 @@ def main():
                 sha256="f5da0ee1823feeba8e881dd5626361f6bd4d0e5e6d8c0764ca45e5c6c6f69fc4",
                 note="Download v1.1.7. The later release moves the required texture option.",
             )
+        apply_fingerprints(entry, fingerprints)
+        apply_source_candidates(entry)
+        apply_flexible_note(entry)
+    return entries
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("records", type=Path, nargs="?")
+    parser.add_argument("--recipe", type=Path, default=Path(__file__).with_name("replay-recipe.json"))
+    parser.add_argument("--output", type=Path, default=Path(__file__).with_name("archive-catalog.json"))
+    parser.add_argument("--permissions", type=Path, default=Path(__file__).with_name("permissions.json"))
+    parser.add_argument("--fingerprints-from", type=Path, metavar="ARCHIVES",
+                        help="regenerate member-fingerprints.json from the verified archives")
+    parser.add_argument("--refresh", action="store_true",
+                        help="re-apply fingerprints, source candidates and notes to the existing catalog")
+    args = parser.parse_args()
+    fingerprint_path = Path(__file__).with_name("member-fingerprints.json")
+    previous = json.loads(fingerprint_path.read_text(encoding="utf-8"))["inputs"]
+    if args.fingerprints_from:
+        catalog = json.loads(args.output.read_text(encoding="utf-8"))
+        generated = make_fingerprints(catalog, args.recipe, args.fingerprints_from)
+        fingerprint_path.write_text(json.dumps({"_comment": FINGERPRINT_COMMENT, "inputs": generated},
+                                               indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    if args.refresh or args.fingerprints_from:
+        catalog = json.loads(args.output.read_text(encoding="utf-8"))
+        fingerprints = json.loads(fingerprint_path.read_text(encoding="utf-8"))["inputs"]
+        refresh(catalog, fingerprints, previous)
+        args.output.write_text(json.dumps(catalog, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        print(f"{len(catalog)} input entries, {sum(bool(i.get('files')) for i in catalog)} with file digests")
+        return
+    if not args.records:
+        parser.error("records is required to build the catalog")
+    result = build(args.records, args.recipe)
+    if args.permissions.is_file():
+        apply_permission_sources(result, json.loads(args.permissions.read_text(encoding="utf-8")))
+    confirmed = json.loads(Path(__file__).with_name("confirmed-source-pages.json").read_text(encoding="utf-8"))
+    upstream_sources = json.loads(
+        Path(__file__).with_name("upstream-sources.json").read_text(encoding="utf-8"))["inputs"]
+    fingerprints = json.loads(
+        Path(__file__).with_name("member-fingerprints.json").read_text(encoding="utf-8"))["inputs"]
+    finalize(result, confirmed, upstream_sources, fingerprints)
     args.output.write_text(json.dumps(result, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     print(f"{len(result)} input entries, {sum(bool(i['source_url']) for i in result)} source pages, "
           f"{sum(bool(i['download_url']) for i in result if 'download_url' in i)} exact direct downloads")
