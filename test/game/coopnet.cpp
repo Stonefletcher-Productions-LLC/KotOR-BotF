@@ -1183,6 +1183,31 @@ TEST_F(CoopSessionTest, snapshots_start_full_then_carry_only_changes) {
     EXPECT_TRUE(removed);
 }
 
+TEST_F(CoopSessionTest, the_host_s_player_keeps_the_player_key_when_load_keys_were_built_with_it_in_the_area) {
+    // Hosting started after a save or module load (Game::setCoopSession):
+    // the load keys are built with the host's player already standing in the
+    // area, so it has an area key too. A client's fresh load of the module
+    // has no such key and would build a second host character from it (#172).
+    _session->onModuleStructureLoaded();
+    _client.send(hello());
+    exchange();
+    _client.inbox.clear();
+    tick();
+    auto snapshots = _client.take<net::Snapshot>(net::MessageType::Snapshot);
+    ASSERT_EQ(1u, snapshots.size());
+    bool player = false;
+    for (auto &record : snapshots[0].entities) {
+        if (record.state.id == _player->id()) {
+            player = true;
+            EXPECT_EQ(kPlayerLoadKey, record.state.key);
+        } else if (record.state.id == _sith->id() || record.state.id == _door->id()) {
+            EXPECT_FALSE(record.state.key.empty()) << "other objects keep their area keys";
+            EXPECT_NE(kPlayerLoadKey, record.state.key);
+        }
+    }
+    EXPECT_TRUE(player);
+}
+
 // Send queue (guest backlog): the host sends a snapshot every tick, over a
 // link capped at 256 KB/s. A guest that is loading drops each one, and a full
 // snapshot every tick filled the queue (about 500 KB after each Dune Sea

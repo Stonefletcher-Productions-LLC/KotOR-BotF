@@ -1885,11 +1885,15 @@ std::map<uint32_t, EntityState> CoopSession::hostCaptureEntities() const {
             continue;
         }
         std::string key;
-        auto found = _hostKeys.find(object->id());
-        if (found != _hostKeys.end()) {
-            key = found->second;
-        } else if (object == player) {
+        // The host's player always travels as the reserved key, which a
+        // client binds to its own player placeholder. Load keys built with
+        // the player already in the area (hosting started after a save or
+        // module load) give it an area key no client's fresh load has, and
+        // the client then built a second host character beside its own.
+        if (object == player) {
             key = kPlayerLoadKey;
+        } else if (auto found = _hostKeys.find(object->id()); found != _hostKeys.end()) {
+            key = found->second;
         }
         auto state = CoopReplication::capture(*object, key);
         if (auto source = _standInSource.find(object->id()); source != _standInSource.end()) {
