@@ -412,6 +412,14 @@ def preserve_runtime_data(old, engine):
             shutil.copytree(old / name, engine / name, dirs_exist_ok=True)
     if (old / "reone_settings.ini").is_file():
         shutil.copy2(old / "reone_settings.ini", engine / "reone_settings.ini")
+    # The co-op file check caches each game file's digest by its identity
+    # (file id, size, time). An engine update leaves the game files as they
+    # are, so the cache stays valid; without it the first Co-op after every
+    # update re-reads the whole game. A repair rebuilds the game files, whose
+    # new identities make the cache re-read them.
+    for name in ("coop-fingerprint-k1.cache", "coop-fingerprint-k2.cache"):
+        if (old / name).is_file():
+            shutil.copy2(old / name, engine / name)
     encoding = "mbcs" if os.name == "nt" else "utf-8"
     if (old / "reone.cfg").is_file():
         current = (engine / "reone.cfg").read_text(encoding=encoding)

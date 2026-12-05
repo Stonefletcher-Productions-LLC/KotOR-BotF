@@ -13,6 +13,22 @@ from unittest import mock
 import zipfile
 
 import installer
+
+
+class CoopCacheCarryTests(unittest.TestCase):
+    """Players were asked to wait for the co-op file check again after
+    every update: its digest cache lived in the replaced runtime folder."""
+
+    def test_an_update_carries_the_coop_file_check_cache(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            old, new = Path(temporary) / "old", Path(temporary) / "new"
+            old.mkdir()
+            new.mkdir()
+            (old / "coop-fingerprint-k1.cache").write_text("reone-fp-cache-v2\nroot\n")
+            (new / "reone.cfg").write_text("game=x\n")
+            installer.preserve_runtime_data(old, new)
+            self.assertEqual((new / "coop-fingerprint-k1.cache").read_text(), "reone-fp-cache-v2\nroot\n")
+            self.assertFalse((new / "coop-fingerprint-k2.cache").exists())
 import replay
 import setup_progress
 
