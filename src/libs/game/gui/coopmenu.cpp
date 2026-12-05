@@ -164,7 +164,7 @@ void CoopMenu::layout(const std::string &key, std::vector<std::pair<std::string,
             if (_panel != Panel::Session) {
                 closePanel();
                 refresh();
-            } else if (currentView() == View::Connecting) {
+            } else if (currentView() == View::Connecting && !_game.coopPreparing()) {
                 leave(); // Cancel: stop trying
             } else {
                 close();
@@ -212,6 +212,8 @@ std::string CoopMenu::hostText() {
         text += "\n  " + player.name;
         if (player.waiting) {
             text += " - waiting for your answer";
+        } else if (player.stage == CoopGuestStage::CreatingCharacter) {
+            text += " - " + coopGuestStageText(player.stage, std::string());
         } else if (player.seatPending) {
             text += " - spectating until you confirm the next party selection";
         } else if (!player.companion.empty()) {
@@ -220,6 +222,9 @@ std::string CoopMenu::hostText() {
             text += " - guest character";
         } else {
             text += " - spectating until a companion is available";
+        }
+        if (player.stage == CoopGuestStage::LoadingModule) {
+            text += " (" + coopGuestStageText(player.stage, coop->hostModuleName()) + ")";
         }
     }
     if (_place == Place::MainMenu) {
@@ -233,7 +238,11 @@ std::string CoopMenu::hostText() {
 
 std::string CoopMenu::connectingText() {
     if (_game.coopPreparing()) {
-        return _game.coopPreparationText();
+        // Say what is being joined: a join the launcher started is under way
+        // before this screen is opened (playtest 2026-12-05, issue #168).
+        const auto target = _game.coopPreparationTarget();
+        return (target.empty() ? std::string() : "Joining " + target + ".\n\n") + _game.coopPreparationText() +
+               "\n\nBack keeps this going; the line at the top of the screen shows its progress.";
     }
     auto *coop = _game.coop();
     switch (coop->joinProgress()) {
@@ -401,7 +410,15 @@ void CoopMenu::refresh() {
         break;
     }
     case View::Connecting:
-        layout("connecting", {{"Cancel", [this]() { leave(); }}}, "Cancel");
+        // While files are checked, Back only closes the screen: the check goes
+        // on and Cancel stops it. Backing out of the screen used to cancel a
+        // join the launcher had started (playtest 2026-12-05, issue #168).
+        if (_game.coopPreparing()) {
+            layout(std::string("preparing-") + (_place == Place::MainMenu ? "main" : "game"), {{"Cancel", [this]() { leave(); }}},
+                   _place == Place::MainMenu ? "Back" : "Close");
+        } else {
+            layout("connecting", {{"Cancel", [this]() { leave(); }}}, "Cancel");
+        }
         showText(connectingText());
         break;
     case View::Playing: {
@@ -631,7 +648,7 @@ bool CoopMenu::handle(const input::Event &event) {
         if (_panel != Panel::Session) {
             closePanel();
             refresh();
-        } else if (currentView() == View::Connecting) {
+        } else if (currentView() == View::Connecting && !_game.coopPreparing()) {
             leave();
         } else {
             close();

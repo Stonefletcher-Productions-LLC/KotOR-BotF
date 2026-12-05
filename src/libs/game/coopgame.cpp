@@ -351,6 +351,62 @@ std::string Game::coopPreparationText() const {
     return coopPreparationSummary(*_coopPreparation, _coopPreparation->phase());
 }
 
+std::string Game::coopPreparationTarget() const {
+    if (!_coopPreparation || !_coopPendingLaunch || _coopPendingLaunch->role != CoopRole::Client) {
+        return std::string();
+    }
+    const auto &launch = *_coopPendingLaunch;
+    if (!launch.code.empty()) {
+        return "the game with code " + net::displayJoinCode(launch.code);
+    }
+    if (launch.address.empty()) {
+        return "the host";
+    }
+    // An invite holds several addresses; the first names the host well enough.
+    auto addresses = net::hasPeerInvitePrefix(launch.address) ? net::peerInviteAddresses(launch.address) : std::vector<std::string>();
+    return "the host at " + (addresses.empty() ? launch.address : addresses.front());
+}
+
+std::vector<std::string> Game::coopStatusLines(bool hudNoticeVisible) const {
+    std::vector<std::string> lines;
+    const double clock = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    if (_coopPreparation) {
+        // The check of the installed files runs before the guest connects:
+        // minutes on a first join, with nothing else on screen meanwhile.
+        if (_coopPreparation->cancelled()) {
+            lines.push_back("Cancelling the co-op file check" + coopProgressDots(clock));
+        } else {
+            const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - _coopPreparationStarted).count();
+            lines.push_back(coopPreparingLine(_coopPreparation->filesVerified(), _coopPreparation->bytes(), seconds));
+        }
+        return lines;
+    }
+    if (!_coop || _coop->dedicated()) {
+        return lines;
+    }
+    if (_coop->isHost()) {
+        return _coop->hostJoiningLines();
+    }
+    auto line = coopClientLine(_coop->clientStage(), _coop->usesGuestCharacters(), clock);
+    if (!line.empty()) {
+        lines.push_back(std::move(line));
+    }
+    // Notices go to the HUD's bubble; where it is not on screen (another
+    // screen, a black fade) they are shown here too, a few seconds each.
+    static constexpr double kNoticeSeconds = 6.0;
+    if (!hudNoticeVisible && !_coop->lastNotice().empty() && _coop->lastNoticeSeconds() < kNoticeSeconds) {
+        lines.push_back(_coop->lastNotice());
+    }
+    return lines;
+}
+
+bool Game::coopMenuOpen() const {
+    if (_mainMenu && _mainMenu->coopMenu() && _mainMenu->coopMenu()->isOpen()) {
+        return true;
+    }
+    return _inGame && _inGame->optionsMenu() && _inGame->optionsMenu()->coopMenu() && _inGame->optionsMenu()->coopMenu()->isOpen();
+}
+
 void Game::pollCoopPreparation() {
     if (!_coopPreparation) {
         return;
