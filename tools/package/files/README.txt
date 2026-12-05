@@ -78,6 +78,9 @@ a new engine build; compatibility with arbitrary builds or retail is unproven.
    state recording and your settings (no game files, no saves), and opens
    the folder. Send that zip to the developer with a line about what
    happened.
+   The game runs without a console window. If it cannot start, it shows a
+   message and writes engine.log here; launcher errors go to launcher.log.
+   The game needs a graphics driver with OpenGL 4.0.
 
 Engine license and credits
 

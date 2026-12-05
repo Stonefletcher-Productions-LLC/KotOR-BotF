@@ -41,6 +41,35 @@ using namespace reone::graphics;
 static constexpr char kLogFilename[] = "engine.log";
 static constexpr char kEngineStartupMessage[] = "reone smoke signal: engine startup";
 
+#ifdef _WIN32
+// The engine is started with its console hidden, so a startup failure must be
+// shown in a window or the game seems to do nothing.
+static void showStartupError(const std::string &what) {
+    bool graphics = what.find("SDL_GL_CreateContext") != std::string::npos ||
+                    what.find("gladLoadGL") != std::string::npos ||
+                    what.find("OpenGL") != std::string::npos ||
+                    what.find("WGL") != std::string::npos;
+    std::string text;
+    if (graphics) {
+        text = "Bonds of the Force needs a graphics card and driver with OpenGL 4.0. "
+               "Update your graphics driver; Remote Desktop, virtual machines and very old "
+               "Intel graphics are not supported.\n\n";
+    } else {
+        text = "Bonds of the Force stopped because of an error.\n\n";
+    }
+    text += what;
+    text += "\n\nDetails are in engine.log beside engine.exe.";
+    int length = MultiByteToWideChar(CP_UTF8, 0, text.c_str(), -1, nullptr, 0);
+    if (length <= 0) {
+        MessageBoxA(nullptr, text.c_str(), "Bonds of the Force", MB_OK | MB_ICONERROR);
+        return;
+    }
+    std::wstring wide(static_cast<size_t>(length), L' ');
+    MultiByteToWideChar(CP_UTF8, 0, text.c_str(), -1, &wide[0], length);
+    MessageBoxW(nullptr, wide.c_str(), L"Bonds of the Force", MB_OK | MB_ICONERROR);
+}
+#endif
+
 int main(int argc, char **argv) {
 #ifdef _WIN32
     SetProcessDPIAware();
@@ -109,6 +138,11 @@ int main(int argc, char **argv) {
         } catch (...) {
             std::cerr << message << std::endl;
         }
+#ifdef _WIN32
+        if (!options->graphics.headless) {
+            showStartupError(ex.what());
+        }
+#endif
         return 3;
     }
 }
