@@ -4,6 +4,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 import hashlib
 import html
+import http.client
 from http.cookiejar import CookieJar
 import json
 import os
@@ -16,13 +17,17 @@ import time
 import tempfile
 import re
 from urllib.parse import parse_qs, urlsplit
+from email.utils import parsedate_to_datetime
 import urllib.error
 import urllib.request
 import zipfile
+import zlib
 
 
 CATALOG = Path(__file__).with_name("archive-catalog.json")
 ARCHIVE_SUFFIXES = {".zip", ".rar", ".7z"}
+USER_AGENT = "BondsOfTheForceInstaller/0.2.10 (+https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF)"
+DAMAGED = "This download is damaged or incomplete, download it again."
 cancel_requested = ContextVar("cancel_requested", default=lambda: False)
 
 
@@ -62,6 +67,173 @@ def extract_command(command):
                     process.kill()
                     process.communicate()
                     raise SetupCancelled()
+
+
+def tar_path():
+    """Windows' own bsdtar, which reads rar and 7z. A GNU tar earlier on PATH
+    (Git's) cannot, so PATH is only the fallback."""
+    system = Path(os.environ.get("SystemRoot") or r"C:\Windows") / "System32" / "tar.exe"
+    if system.is_file():
+        return str(system)
+    return shutil.which("tar.exe") or shutil.which("tar")
+
+
+def _tar_pattern(member):
+    """bsdtar reads member arguments as patterns: "[K1]_x" would be a
+    character class. Escape the pattern characters to name the path itself."""
+    return re.sub(r"([\\[\]*?])", r"\\\1", member)
+
+
+def _tar_member_digest(file, member, tar=None):
+    """SHA-256 of one member of a rar or 7z, read through tar without
+    extracting it. None when tar cannot read it (missing or damaged)."""
+    tar = tar or tar_path()
+    if not tar:
+        raise FileNotFoundError("Windows tar.exe is required to check this archive.")
+    check_cancelled()
+    command = [tar, "-xOqf", str(file), _tar_pattern(member)]
+    with tempfile.TemporaryFile() as errors, subprocess.Popen(
+            command, stdout=subprocess.PIPE, stderr=errors, stdin=subprocess.DEVNULL,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)) as process:
+        hasher = hashlib.sha256()
+        try:
+            for block in iter(lambda: process.stdout.read(1024 * 1024), b""):
+                if cancel_requested.get()():
+                    raise SetupCancelled()
+                hasher.update(block)
+        except BaseException:
+            process.kill()
+            raise
+        if process.wait():
+            return None
+    return hasher.hexdigest()
+
+
+FOLDERID_DOWNLOADS = "{374DE290-123F-4565-9164-39C4925E467B}"
+
+
+def _known_folder_downloads():
+    import ctypes
+    import uuid
+
+    class GUID(ctypes.Structure):
+        _fields_ = [("Data1", ctypes.c_uint32), ("Data2", ctypes.c_uint16),
+                    ("Data3", ctypes.c_uint16), ("Data4", ctypes.c_ubyte * 8)]
+
+    guid = GUID.from_buffer_copy(uuid.UUID(FOLDERID_DOWNLOADS).bytes_le)
+    path = ctypes.c_wchar_p()
+    shell32 = ctypes.windll.shell32
+    shell32.SHGetKnownFolderPath.argtypes = [ctypes.POINTER(GUID), ctypes.c_uint32,
+                                            ctypes.c_void_p, ctypes.POINTER(ctypes.c_wchar_p)]
+    try:
+        if shell32.SHGetKnownFolderPath(ctypes.byref(guid), 0, None, ctypes.byref(path)) != 0:
+            return None
+        return path.value
+    finally:
+        if path:
+            ctypes.windll.ole32.CoTaskMemFree(path)
+
+
+def _registry_downloads():
+    import winreg
+    key_path = r"Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders"
+    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key_path) as key:
+        value, _ = winreg.QueryValueEx(key, FOLDERID_DOWNLOADS)
+    return os.path.expandvars(value)
+
+
+def download_folders():
+    """Every distinct Downloads folder this user's browsers may save to: the
+    shell's known folder (moved to another drive, or redirected to OneDrive),
+    the registry's record of it, and the default under the profile."""
+    found = []
+    for resolve in (_known_folder_downloads, _registry_downloads, lambda: Path.home() / "Downloads"):
+        try:
+            value = resolve()
+        except Exception:
+            continue
+        if not value:
+            continue
+        folder = Path(value)
+        try:
+            if not folder.is_dir():
+                continue
+            key = os.path.normcase(str(folder.resolve()))
+        except OSError:
+            continue
+        if key not in {os.path.normcase(str(f.resolve())) for f in found}:
+            found.append(folder)
+    return found
+
+
+_COPY_SUFFIX = re.compile(r"\s*\(\d+\)$")
+IN_PROGRESS_SUFFIXES = (".part", ".crdownload")
+
+
+def _loose_key(name, *, archive):
+    """A filename as browsers and sites vary it: "name (1).zip" copies,
+    HTML entities, "_" for spaces, any dash, and (for an archive) any
+    archive suffix."""
+    name = html.unescape(name)
+    path = PureWindowsPath(name)
+    stem, suffix = path.stem, path.suffix.lower()
+    if archive:
+        if suffix not in ARCHIVE_SUFFIXES:
+            return None
+        suffix = ""
+    stem = _COPY_SUFFIX.sub("", stem)
+    stem = stem.replace("\u2014", "-").replace("\u2013", "-").replace("_", " ")
+    return " ".join(stem.casefold().split()) + suffix
+
+
+def _entry_is_archive(entry):
+    return PureWindowsPath(entry["filename"]).suffix.lower() in ARCHIVE_SUFFIXES
+
+
+def loosely_names_entry(name, entry):
+    archive = _entry_is_archive(entry)
+    key = _loose_key(name, archive=archive)
+    return key is not None and key in {_loose_key(n, archive=archive) for n in archive_names(entry)}
+
+
+def still_downloading(path):
+    """A browser's file still being written: empty, or beside its .part
+    (Firefox) or .crdownload (Chrome, Edge) twin, or that twin itself."""
+    path = Path(path)
+    if path.name.lower().endswith(IN_PROGRESS_SUFFIXES):
+        return True
+    try:
+        if path.stat().st_size == 0:
+            return True
+    except OSError:
+        return False
+    return any(path.with_name(path.name + suffix).exists() for suffix in IN_PROGRESS_SUFFIXES)
+
+
+def candidate_files(entry, folders):
+    """Every file in \\p folders that could be \\p entry's download, newest
+    first: the exact names and their loose variants, and browsers' unfinished
+    copies of them (reported as still downloading). Content checks decide."""
+    found = []
+    for folder in folders:
+        folder = Path(folder)
+        try:
+            children = list(folder.iterdir())
+        except OSError:
+            continue
+        for path in children:
+            name = path.name
+            for suffix in IN_PROGRESS_SUFFIXES:
+                if name.lower().endswith(suffix):
+                    name = name[:-len(suffix)]
+            try:
+                if not path.is_file() or not loosely_names_entry(name, entry):
+                    continue
+                found.append((path.stat().st_mtime, path))
+            except OSError:
+                continue
+    found.sort(key=lambda item: -item[0])
+    return list(dict.fromkeys(path for _, path in found))
 DOS_DEVICE_NAMES = {"CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$",
                     *(f"{prefix}{number}" for prefix in ("COM", "LPT") for number in "123456789\u00b9\u00b2\u00b3")}
 
@@ -72,15 +244,29 @@ def _invalid_windows_part(part):
             or part.split(".", 1)[0].rstrip().upper() in DOS_DEVICE_NAMES)
 
 
+_digests = {}
+
+
 def digest(path):
+    """SHA-256 of a file; remembered for an unchanged file, as an import
+    checks one download against several recorded digests."""
+    path = Path(path)
+    info = path.stat()
+    key = (os.path.normcase(str(path.resolve())), info.st_size, info.st_mtime_ns)
+    if key in _digests:
+        return _digests[key]
     checksum = hashlib.sha256()
     with path.open("rb") as source:
         while True:
             check_cancelled()
             block = source.read(1024 * 1024)
             if not block:
-                return checksum.hexdigest()
+                break
             checksum.update(block)
+    if len(_digests) > 64:
+        _digests.clear()
+    _digests[key] = checksum.hexdigest()
+    return _digests[key]
 
 
 def archive_names(entry):
@@ -291,37 +477,62 @@ def _verify(entry, file):
     return archive_format
 
 
+def _verify_cached(entry, target):
+    try:
+        _verify(entry, target)
+    except (OSError, ValueError, zipfile.BadZipFile):
+        return False
+    return True
+
+
+def _publish(entry, pending, target, replace):
+    """Check \\p pending as \\p entry and move it into the cache at \\p target."""
+    _check_members(entry, pending, _verify(entry, pending))
+    check_cancelled()
+    if replace:
+        os.replace(pending, target)
+        return target
+    try:
+        # Create the destination only if another installer has not filled it.
+        # On Windows a rename refuses an existing target and, unlike a hard
+        # link, also works on FAT and exFAT drives.
+        (os.rename if os.name == "nt" else os.link)(pending, target)
+    except FileExistsError:
+        _verify(entry, target)
+    return target
+
+
 def _commit(entry, archive_dir, write, *, replace=False):
     archive_dir = Path(archive_dir)
     archive_dir.mkdir(parents=True, exist_ok=True)
     target = archive_dir / entry["filename"]
     if target.exists() and not replace:
-        try:
-            _verify(entry, target)
-        except (OSError, ValueError, zipfile.BadZipFile):
-            replace = True
-        else:
+        if _verify_cached(entry, target):
             return target
+        replace = True
     descriptor, name = tempfile.mkstemp(prefix=".download-", dir=archive_dir)
     pending = Path(name)
     try:
         with os.fdopen(descriptor, "wb") as stream:
             write(stream)
-        _check_members(entry, pending, _verify(entry, pending))
-        check_cancelled()
-        if replace:
-            os.replace(pending, target)
-            return target
-        try:
-            # Create the destination only if another installer has not filled it.
-            # On Windows a rename refuses an existing target and, unlike a hard
-            # link, also works on FAT and exFAT drives.
-            (os.rename if os.name == "nt" else os.link)(pending, target)
-        except FileExistsError:
-            _verify(entry, target)
-        return target
+        return _publish(entry, pending, target, replace)
     finally:
         pending.unlink(missing_ok=True)
+
+
+def remove_stale_temporaries(archive_dir, *, older_than=15 * 60):
+    """Temporary copies an interrupted import or download left in the cache
+    (".download-*"). A recent one may be another installer's, still writing."""
+    archive_dir = Path(archive_dir)
+    if not archive_dir.is_dir():
+        return
+    now = time.time()
+    for path in archive_dir.glob(".download-*"):
+        try:
+            if path.is_file() and now - path.stat().st_mtime >= older_than:
+                path.unlink()
+        except OSError:
+            pass
 
 
 def _deadly_stream_page(entry):
@@ -335,30 +546,102 @@ def _deadly_stream_page(entry):
     return None
 
 
+def is_deadly_stream(entry):
+    return _deadly_stream_page(entry) is not None
+
+
 def can_fetch(entry):
     return bool((entry.get("download_url") and entry.get("sha256")) or _deadly_stream_page(entry))
 
 
 _RETRY_STATUS = {429, 500, 502, 503, 504}
+BROWSER_CHECK = "Deadly Stream asked for a browser check: download it in your browser"
+# The longest Retry-After the installer waits out; a longer one fails this file.
+MAX_RETRY_AFTER = 300
 
 
-def _request(opener, url, referer=None, *, attempts=3):
+class SourceBlocked(ValueError):
+    """The site answered with a browser check or a sign-in page: no further
+    automatic download from it can work in this run."""
+
+
+def _pause(seconds):
+    """Wait \\p seconds, a second at a time, so Cancel still answers."""
+    left = seconds
+    while left > 0:
+        check_cancelled()
+        step = min(left, 1)
+        time.sleep(step)
+        left -= step
+    check_cancelled()
+
+
+def _retry_after(headers):
+    """The seconds a 429 or 503 asks to wait (Retry-After), or None."""
+    value = headers.get("Retry-After") if headers is not None else None
+    if not value:
+        return None
+    value = value.strip()
+    if value.isdigit():
+        return int(value)
+    try:
+        from datetime import datetime, timezone
+        return max(0, (parsedate_to_datetime(value) - datetime.now(timezone.utc)).total_seconds())
+    except (TypeError, ValueError, OverflowError):
+        return None
+
+
+def _is_browser_check(code, headers, body):
+    """Cloudflare's challenge: a 403 or 503 marked cf-mitigated, or its
+    "Just a moment" page served by Cloudflare."""
+    headers = headers if headers is not None else {}
+    if code in (403, 503) and headers.get("cf-mitigated"):
+        return True
+    return ("cloudflare" in (headers.get("Server") or "").lower()
+            and "just a moment" in (body or "").lower())
+
+
+def _is_sign_in(url, markup):
+    """A sign-in wall in place of the file or its page."""
+    parts = urlsplit(url or "")
+    return (parts.path.rstrip("/").endswith("/login") or "do=login" in parts.query
+            or re.search(r"<title>\s*Sign In\b", markup or "", re.I) is not None)
+
+
+def _error_body(error):
+    try:
+        return error.read(64 * 1024).decode("utf-8", "replace")
+    except Exception:
+        return ""
+
+
+def _request(opener, url, referer=None, *, attempts=3, offset=0):
     """A source request, retried after a pause when the server is busy or the
-    connection drops (a site throttling a run of downloads)."""
-    headers = {"Cache-Control": "no-cache"}
+    connection drops (a site throttling a run of downloads), as long as any
+    Retry-After asks. \\p offset asks for the rest of a file (Range)."""
+    headers = {"Cache-Control": "no-cache", "User-Agent": USER_AGENT}
     if referer:
         headers["Referer"] = referer
+    if offset:
+        headers["Range"] = f"bytes={offset}-"
     for attempt in range(attempts):
+        delay = 5 * 3 ** attempt
         try:
             return opener.open(urllib.request.Request(url, headers=headers), timeout=45)
         except urllib.error.HTTPError as error:
+            if error.code in (403, 503) and _is_browser_check(error.code, error.headers, _error_body(error)):
+                raise SourceBlocked(BROWSER_CHECK) from error
             if error.code not in _RETRY_STATUS or attempt == attempts - 1:
                 raise
+            wait = _retry_after(error.headers)
+            if wait is not None:
+                if wait > MAX_RETRY_AFTER:
+                    raise
+                delay = wait
         except (urllib.error.URLError, TimeoutError, ConnectionError):
             if attempt == attempts - 1:
                 raise
-        check_cancelled()
-        time.sleep(5 * 3 ** attempt)
+        _pause(delay)
 
 
 def _deadly_stream_file_id(path):
@@ -397,7 +680,9 @@ def wanted_download(entry):
     return upstream["filename"] if upstream else entry["filename"]
 
 
-def _copy_deadly_stream_file(response, entry, stream):
+def _is_deadly_stream_file(response, entry):
+    """Whether \\p response is the entry's file (False: a page, such as a
+    release's list of files). Another file is an error."""
     name = response.headers.get_filename()
     if not name:
         return False
@@ -411,38 +696,60 @@ def _copy_deadly_stream_file(response, entry, stream):
     if not names_entry(decoded_name, entry):
         raise ValueError(f"The source now offers {name}, not {wanted_download(entry)}. "
                          f"Download {wanted_download(entry)} from the source page if it is still listed there, then import it.")
-    copy_stream(response, stream)
     return True
 
 
-def _download_deadly_stream(page_url, entry, stream):
+def _read_page(response):
+    markup = response.read(4 * 1024 * 1024).decode("utf-8", "replace")
+    if (_is_sign_in(response.geturl(), markup)
+            or _is_browser_check(getattr(response, "status", 200), response.headers, markup)):
+        raise SourceBlocked(BROWSER_CHECK)
+    return markup
+
+
+def _open_deadly_stream(page_url, entry, offset=0):
+    """Resolve the file's download link afresh (it carries a session key that
+    expires) and open the file from \\p offset. The caller closes it."""
     opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(CookieJar()))
     revision = entry.get("source_release_id")
     if revision and not str(revision).isdigit():
         raise ValueError(f"Invalid Deadly Stream release ID: {revision}")
     release_page = f"{page_url}?changelog={revision}" if revision else page_url
     with _request(opener, release_page) as response:
-        markup = response.read(4 * 1024 * 1024).decode("utf-8", "replace")
+        markup = _read_page(response)
     if revision:
         link = _download_link(markup, page_url, "Download")
-        if (link and parse_qs(urlsplit(link).query).get("version") == [str(revision)]
-                and _download_offered(opener, link, release_page, page_url, entry, stream)):
-            return
+        if link and parse_qs(urlsplit(link).query).get("version") == [str(revision)]:
+            response = _open_offered(opener, link, release_page, page_url, entry, offset)
+            if response:
+                return response
         raise ValueError(f"Download {wanted_download(entry)} from the older release linked on the source page "
                          f"(release {revision}), then import it.")
     control = _download_link(markup, page_url, "Download this file")
-    if control and _download_offered(opener, control, page_url, page_url, entry, stream):
-        return
+    if control:
+        response = _open_offered(opener, control, page_url, page_url, entry, offset)
+        if response:
+            return response
     raise ValueError(f"Download {wanted_download(entry)} from the source page in your browser, then import it.")
 
 
-def _download_offered(opener, url, referer, page_url, entry, stream):
+def _file_or_page(response, entry):
+    """\\p response when it is the entry's file (left open), else its page."""
+    try:
+        if _is_deadly_stream_file(response, entry):
+            return response, None
+        return None, _read_page(response)
+    except BaseException:
+        response.close()
+        raise
+
+
+def _open_offered(opener, url, referer, page_url, entry, offset):
     """Follow a release's download control: one file is the download; a
     release of several files lists them, and the one the entry names is it."""
-    with _request(opener, url, referer) as response:
-        if _copy_deadly_stream_file(response, entry, stream):
-            return True
-        listing = response.read(4 * 1024 * 1024).decode("utf-8", "replace")
+    response, listing = _file_or_page(_request(opener, url, referer, offset=offset), entry)
+    if response:
+        return response
     for section in re.split(r"<h4\b", listing, flags=re.I)[1:]:
         title, _, remainder = section.partition("</h4>")
         label = html.unescape(re.sub(r"<[^>]+>", "", title.split(">", 1)[-1])).strip()
@@ -450,29 +757,178 @@ def _download_offered(opener, url, referer, page_url, entry, stream):
             continue
         link = _download_link(remainder, page_url, "Download")
         if link:
-            with _request(opener, link, referer) as response:
-                if _copy_deadly_stream_file(response, entry, stream):
-                    return True
-    return False
+            response, _ = _file_or_page(_request(opener, link, referer, offset=offset), entry)
+            if response:
+                return response
+    return None
 
 
-def fetch_archive(entry, archive_dir):
+# Network failures a long download resumes after.
+_NETWORK_ERRORS = (OSError, http.client.HTTPException)
+DOWNLOAD_ATTEMPTS = 5
+PROGRESS_STEP = 50 * 2 ** 20
+
+
+def _content_range(response):
+    """(first byte, total size) of a 206 response, from Content-Range."""
+    match = re.fullmatch(r"\s*bytes\s+(\d+)-\d+/(\d+|\*)\s*", response.headers.get("Content-Range") or "")
+    if not match:
+        return None, None
+    return int(match[1]), (None if match[2] == "*" else int(match[2]))
+
+
+def _gigabytes(size):
+    return f"{size / 2 ** 30:.1f}"
+
+
+def download_resumable(partial, open_from, label, progress=None, *, attempts=DOWNLOAD_ATTEMPTS):
+    """Download into \\p partial, which a cancel or failure keeps: the next
+    attempt or run asks for the rest (Range) and appends when the server
+    answers 206, or starts over on 200. A network error mid-transfer is
+    retried up to \\p attempts times, with a growing pause; \\p open_from(offset)
+    opens the file afresh each time (a new session key)."""
+    partial = Path(partial)
+    progress = progress or (lambda _: None)
+    retries = 0
+    while True:
+        offset = partial.stat().st_size if partial.exists() else 0
+        try:
+            response = open_from(offset)
+        except urllib.error.HTTPError as error:
+            if error.code == 416 and offset:
+                # The server has nothing past what is kept: start again.
+                partial.unlink(missing_ok=True)
+                retries += 1
+                if retries > attempts:
+                    raise
+                continue
+            if error.code not in _RETRY_STATUS or retries >= attempts:
+                raise
+            retries += 1
+            wait = _retry_after(error.headers)
+            _pause(min(wait, MAX_RETRY_AFTER) if wait is not None else min(60, 5 * 2 ** retries))
+            continue
+        except SourceBlocked:
+            raise
+        except ValueError:
+            raise
+        except _NETWORK_ERRORS:
+            if retries >= attempts:
+                raise
+            retries += 1
+            _pause(min(60, 5 * 2 ** retries))
+            continue
+        try:
+            with response:
+                status = getattr(response, "status", None) or response.getcode()
+                start, total = _content_range(response) if status == 206 else (None, None)
+                if status == 206 and offset and start == offset:
+                    mode = "ab"
+                else:
+                    mode, offset = "wb", 0
+                    if status == 206:
+                        # A range that does not continue the kept bytes.
+                        partial.unlink(missing_ok=True)
+                        raise ConnectionError("The server sent another part of the file")
+                    length = response.headers.get("Content-Length")
+                    total = int(length) if length and length.isdigit() else None
+                done = offset
+                reported = done - done % PROGRESS_STEP
+                with partial.open(mode) as stream:
+                    while True:
+                        check_cancelled()
+                        block = response.read(1024 * 1024)
+                        if not block:
+                            break
+                        stream.write(block)
+                        done += len(block)
+                        if done - reported >= PROGRESS_STEP:
+                            reported = done - done % PROGRESS_STEP
+                            of = f" of {_gigabytes(total)}" if total else ""
+                            progress(f"Downloading {label}: {_gigabytes(done)}{of} GB")
+                if total is not None and done < total:
+                    raise ConnectionError(f"The connection closed after {done:,} of {total:,} bytes")
+                return partial
+        except _NETWORK_ERRORS:
+            if retries >= attempts:
+                raise
+            retries += 1
+            _pause(min(60, 5 * 2 ** retries))
+
+
+def _fetch_deadly_stream(entry, archive_dir, page, progress):
+    archive_dir = Path(archive_dir)
+    archive_dir.mkdir(parents=True, exist_ok=True)
+    target = archive_dir / entry["filename"]
+    replace = False
+    if target.exists():
+        if _verify_cached(entry, target):
+            return target
+        replace = True
+    partial = archive_dir / (entry["filename"] + ".partial")
+    download_resumable(partial, lambda offset: _open_deadly_stream(page, entry, offset),
+                       wanted_download(entry), progress)
+    try:
+        return _publish(entry, partial, target, replace)
+    except (ValueError, zipfile.BadZipFile, EOFError, zlib.error):
+        # Complete, but not the file: the next run starts over.
+        partial.unlink(missing_ok=True)
+        raise
+
+
+def fetch_archive(entry, archive_dir, progress=None):
+    """Download \\p entry into the cache. Errors name the source page."""
     url = entry.get("download_url")
-    if not url or not entry.get("sha256"):
-        page = _deadly_stream_page(entry)
-        if not page:
-            raise ValueError(f"Use the source page for {entry['filename']}")
-        return _commit(entry, archive_dir, lambda stream: _download_deadly_stream(page, entry, stream))
+    page = entry.get("source_url") or url
+    try:
+        if not url or not entry.get("sha256"):
+            deadly_stream = _deadly_stream_page(entry)
+            if not deadly_stream:
+                raise ValueError(f"Use the source page for {entry['filename']}")
+            return _fetch_deadly_stream(entry, archive_dir, deadly_stream, progress)
 
-    def download(stream):
-        if not url.startswith("https://"):
-            raise ValueError(f"Download requires HTTPS for {entry['filename']}")
-        with _request(urllib.request.build_opener(), url) as response:
-            if urlsplit(response.geturl()).scheme != "https":
-                raise ValueError(f"Insecure download redirect for {entry['filename']}")
-            copy_stream(response, stream)
+        def download(stream):
+            if not url.startswith("https://"):
+                raise ValueError(f"Download requires HTTPS for {entry['filename']}")
+            with _request(urllib.request.build_opener(), url) as response:
+                if urlsplit(response.geturl()).scheme != "https":
+                    raise ValueError(f"Insecure download redirect for {entry['filename']}")
+                copy_stream(response, stream)
 
-    return _commit(entry, archive_dir, download)
+        return _commit(entry, archive_dir, download)
+    except SetupCancelled:
+        raise
+    except SourceBlocked as error:
+        raise SourceBlocked(f"{error} ({page})") from error
+    except Exception as error:
+        raise ValueError(f"{error} (source page: {page})") from error
+
+
+NEXUS_NOTE = "On Nexus, use Manual download (a free Nexus account is needed)."
+
+
+def downloads_needed(entries, reasons):
+    """The text of download-errors.txt: one block per input still missing,
+    naming the file to download, where, and why setup does not have it."""
+    lines = ["Downloads needed", ""]
+    if not entries:
+        lines.append("None: every download is in place.")
+    else:
+        lines += [f"{len(entries)} files still need downloading. Download each one in your browser and keep it "
+                  "intact, then select Set up and launch again (it looks in your Downloads folder) or import "
+                  "the folder you saved them to.", ""]
+    for entry in entries:
+        wanted = wanted_download(entry)
+        lines.append(wanted)
+        if wanted != entry["filename"]:
+            lines.append(f"  Setup keeps it as {entry['filename']}")
+        lines.append(f"  Download from: {entry.get('source_url') or entry.get('search_url') or 'no source page recorded'}")
+        for reason in reasons.get(entry["filename"]) or ["not found"]:
+            lines.append("  Why: " + re.sub(r"\s*\n\s*", " ", str(reason)).strip())
+        if urlsplit(entry.get("source_url") or "").netloc.endswith("nexusmods.com"):
+            lines.append(f"  {NEXUS_NOTE}")
+        lines.append("")
+    return "\n".join(lines)
 
 
 # Folders of archives the installer knows by name, besides the cache: the
@@ -504,10 +960,15 @@ def import_archive(entry, selected_path, archive_dir, *, replace=False):
     if duplicate:
         raise ValueError(f"Selected {selected_path.name} is the same file as {duplicate}, another mod's archive. "
                          f"Download {wanted_download(entry)} from its own source page.")
+    if selected_path.is_file() and still_downloading(selected_path):
+        raise ValueError(f"{selected_path.name} is still downloading. Wait for the browser to finish, then try again.")
+    # Another name is accepted only where the contents prove the file: a
+    # pinned digest, or the digests of the files the recipe uses.
     if (not names_entry(selected_path.name, entry)
-            and not entry.get("sha256") and not entry.get("flexible_format")):
+            and not entry.get("sha256") and not entry.get("flexible_format") and not entry.get("files")):
         raise ValueError(
-            f"Expected {entry['filename']}. Confirm the version and variant on the source page."
+            f"Expected {entry['filename']}. Confirm the version and variant on the source page; "
+            f"if this is that file, rename it to {entry['filename']}."
         )
 
     def copy(stream):
@@ -534,22 +995,79 @@ def _archive_members(file, archive_format):
     if archive_format == ".zip":
         with zipfile.ZipFile(file) as archive:
             return archive.namelist()
-    tar = shutil.which("tar.exe") or shutil.which("tar")
+    tar = tar_path()
     if not tar:
         return None
     listing = extract_command([tar, "-tf", str(file)])
-    return listing.stdout.splitlines() if not listing.returncode else None
+    if listing.returncode:
+        # tar cannot read it to the end: a truncated or corrupted download.
+        raise ValueError(DAMAGED)
+    return listing.stdout.splitlines()
+
+
+def _zip_member_digest(file, member):
+    """SHA-256 of a zip member (by case-insensitive path), or None if absent."""
+    with zipfile.ZipFile(file) as archive:
+        wanted = member.casefold()
+        info = next((info for info in archive.infolist()
+                     if info.filename.replace("\\", "/").casefold() == wanted and not info.is_dir()), None)
+        if info is None:
+            return None
+        hasher = hashlib.sha256()
+        with archive.open(info) as source:
+            for block in iter(lambda: source.read(1024 * 1024), b""):
+                check_cancelled()
+                hasher.update(block)
+        return hasher.hexdigest()
+
+
+def _check_files(entry, file, archive_format, names):
+    """An input with no digest of its own is known by the digests of files the
+    recipe installs from it (entry "files": archive path -> SHA-256), taken
+    from the verified archives: a different mod, version or option differs."""
+    listed = {name.replace("\\", "/").rstrip("/").casefold(): name.replace("\\", "/").rstrip("/")
+              for name in names or ()}
+    for path, expected in entry["files"].items():
+        try:
+            if archive_format == ".zip":
+                actual = _zip_member_digest(file, path)
+            else:
+                if names is not None and path.casefold() not in listed:
+                    actual = None
+                else:
+                    member = listed.get(path.casefold(), path)
+                    actual = _tar_member_digest(file, member)
+                    if actual is None and names is not None:
+                        raise ValueError(DAMAGED)
+        except (zipfile.BadZipFile, EOFError, zlib.error) as error:
+            raise ValueError(DAMAGED) from error
+        if actual is None:
+            raise ValueError(f"This download does not contain {path}, so it is not {entry['filename']} "
+                             "(perhaps another mod's archive, or another version or option). "
+                             f"Download {wanted_download(entry)} from its own source page.")
+        if actual != expected.lower():
+            raise ValueError(f"{path} in this download differs from the verified {entry['filename']} "
+                             "(another version or option). "
+                             f"Download {wanted_download(entry)} from its own source page.")
 
 
 def _check_members(entry, file, archive_format):
     """At import, an archive must hold the folders the recipe uses, where an
     entry has no special layout (those are checked as they are unpacked)."""
+    if not archive_format:
+        return
+    if entry.get("upstream") and _is_upstream_download(entry, file, archive_format):
+        return  # The source's own download, already proved by its digests.
+    files = entry.get("files") if not entry.get("sha256") else None
     special = ("upstream", "legacy_7z_sha256", "zip_prefix")
-    if (not archive_format or any(entry.get(key) for key in special)
-            or entry.get("extract_root") == "k1hrm" or not entry.get("members")):
+    check_members = not (any(entry.get(key) for key in special)
+                         or entry.get("extract_root") == "k1hrm" or not entry.get("members"))
+    if not files and not check_members:
         return
     names = _archive_members(file, archive_format)
-    if names is None:
+    if files:
+        _check_files(entry, file, archive_format, names)
+    if names is None or not check_members:
         return
     paths = {PurePosixPath(name.replace("\\", "/").rstrip("/")).as_posix().casefold() for name in names}
     for member in entry["members"]:
@@ -567,6 +1085,9 @@ def import_first(entry, paths, archive_dir, progress=lambda _: None):
     errors = []
     for path in dict.fromkeys(Path(p) for p in paths):
         if not path.is_file():
+            continue
+        if still_downloading(path):
+            errors.append(f"{path.name}: still downloading")
             continue
         progress(f"Importing {path.name}")
         try:
@@ -620,7 +1141,7 @@ def _extract_zip(file, folder, prefix=None):
 
 
 def _extract_tar(file, folder):
-    tar = shutil.which("tar.exe")
+    tar = tar_path()
     if not tar:
         raise FileNotFoundError("Windows tar.exe is required for this archive.")
     # bsdtar refuses paths with '..' and symlink traversal by default. Only
@@ -657,6 +1178,10 @@ def _tar_failure(action, result):
     return "\n".join(lines)
 
 
+class TarError(ValueError):
+    """tar could not read or extract an archive."""
+
+
 def _run_tar(command, action, *, attempts=3, before_retry=None):
     """Run tar; a run that fails without a word (the process did not start
     or was stopped from outside) is tried again, a reported error is not."""
@@ -666,7 +1191,7 @@ def _run_tar(command, action, *, attempts=3, before_retry=None):
             return result
         silent = not (result.stderr or "").strip()
         if not silent or attempt == attempts - 1:
-            raise ValueError(_tar_failure(action, result))
+            raise TarError(_tar_failure(action, result))
         check_cancelled()
         time.sleep(2 * (attempt + 1))
         if before_retry:
@@ -723,11 +1248,21 @@ def unpack_archives(catalog, archive_dir, extracted_dir, log=print):
                 raise ValueError(f"Invalid extraction root: {stem!r}")
             folder = work / stem
             folder.mkdir()
-            if archive_format == ".zip" and entry.get("archive_reader") != "bsdtar":
-                prefix = entry.get("zip_prefix")
-                _extract_zip(file, folder, _safe_member(prefix) if prefix else None)
-            else:
-                _extract_tar(file, folder)
+            try:
+                if archive_format == ".zip" and entry.get("archive_reader") != "bsdtar":
+                    prefix = entry.get("zip_prefix")
+                    _extract_zip(file, folder, _safe_member(prefix) if prefix else None)
+                else:
+                    _extract_tar(file, folder)
+            except (TarError, zipfile.BadZipFile, zlib.error, EOFError) as error:
+                # A damaged download (a CRC error, a truncated rar): set it
+                # aside so the next run asks for it again.
+                _set_aside(file)
+                raise ValueError(
+                    f"{file.name} could not be extracted: the download is damaged or incomplete. "
+                    f"It was set aside. Download {wanted_download(entry)} again from "
+                    f"{entry.get('source_url') or 'its source page'}, then run setup again.\n\n{error}"
+                ) from error
             upstream = entry.get("upstream")
             if upstream and _is_upstream_download(entry, file, archive_format):
                 # The source's own download (_verify accepted it by digest): its
