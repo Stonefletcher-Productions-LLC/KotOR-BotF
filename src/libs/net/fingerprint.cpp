@@ -3,13 +3,17 @@
 #include "reone/net/fingerprint.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <chrono>
+#include <condition_variable>
 #include <cstdio>
 #include <fstream>
+#include <mutex>
 #include <sstream>
 #include <string_view>
 #include <system_error>
+#include <thread>
 #include <unordered_map>
 #include <vector>
 #include <array>
@@ -36,6 +40,39 @@ namespace {
 
 constexpr char kCacheHeader[] = "reone-fp-cache-v2";
 constexpr auto kRacyWriteWindow = std::chrono::seconds(2);
+constexpr unsigned kMaxScanThreads = 8;
+
+// Lets at most a fixed number of threads read file contents at once.
+class ContentReadGate {
+public:
+    explicit ContentReadGate(int slots) : _free(slots) {}
+
+    class Pass {
+    public:
+        explicit Pass(ContentReadGate &gate) : _gate(gate) {
+            std::unique_lock<std::mutex> lock(_gate._mutex);
+            _gate._changed.wait(lock, [&] { return _gate._free > 0; });
+            --_gate._free;
+        }
+        ~Pass() {
+            {
+                std::lock_guard<std::mutex> lock(_gate._mutex);
+                ++_gate._free;
+            }
+            _gate._changed.notify_one();
+        }
+        Pass(const Pass &) = delete;
+        Pass &operator=(const Pass &) = delete;
+
+    private:
+        ContentReadGate &_gate;
+    };
+
+private:
+    std::mutex _mutex;
+    std::condition_variable _changed;
+    int _free;
+};
 
 // Size, write seconds/nanoseconds, change seconds/nanoseconds, volume/device,
 // file ID low/high. Change time is independent of a restored last-write time.
@@ -353,11 +390,39 @@ Fingerprint fingerprintInstallAt(std::chrono::system_clock::time_point scanStart
     }
     bool cacheDirty = false;
 
+    // Files are checked on several threads (see digestAll below). The callers'
+    // callbacks are never entered concurrently, and once one returns false
+    // (cancelled) every thread stops.
+    std::mutex callbackMutex;
+    std::mutex cacheMutex;
+    std::atomic<bool> stopped {false};
+    FingerprintProgress guardedProgress;
+    if (progress) {
+        guardedProgress = [&](uint64_t bytes) {
+            if (stopped.load()) return false;
+            std::lock_guard<std::mutex> lock(callbackMutex);
+            if (!progress(bytes)) {
+                stopped.store(true);
+                return false;
+            }
+            return true;
+        };
+    }
+    auto verified = [&](bool fromCache) {
+        if (fileVerified) {
+            std::lock_guard<std::mutex> lock(callbackMutex);
+            fileVerified(fromCache);
+        }
+    };
+    // Reading whole files is limited to two at a time, so a hard disk is not
+    // made to seek between many large files on a first scan.
+    ContentReadGate readGate(2);
+
     auto hashMaybeCached = [&](const std::string &cacheKey, const std::filesystem::path &path) -> uint64_t {
         if (path.empty()) {
             return 0;
         }
-        if (progress && !progress(0)) return 0;
+        if (guardedProgress && !guardedProgress(0)) return 0;
 #ifdef _WIN32
         StableReadHandle file(path);
         if (!file) return 0; // An active writer/deleter cannot yield a stable fingerprint.
@@ -370,30 +435,82 @@ Fingerprint fingerprintInstallAt(std::chrono::system_clock::time_point scanStart
                 it != priorCache.end() && it->second.stamp == *before && it->second.digest != 0) {
                 const auto after = fileStamp(path);
                 if (!after || !(*before == *after)) return 0;
-                nextCache.emplace(cacheKey, it->second);
-                if (fileVerified) {
-                    fileVerified(true);
+                {
+                    std::lock_guard<std::mutex> lock(cacheMutex);
+                    nextCache.emplace(cacheKey, it->second);
                 }
+                verified(true);
                 return it->second.digest;
             }
         }
+        uint64_t digest = 0;
+        {
+            ContentReadGate::Pass pass(readGate);
 #ifdef _WIN32
-        const uint64_t digest = hashReadHandle(file.get(), progress);
+            digest = hashReadHandle(file.get(), guardedProgress);
 #else
-        const uint64_t digest = hashFile(path, progress);
+            digest = hashFile(path, guardedProgress);
 #endif
+        }
         const auto after = fileStamp(path);
         // Reject a changing/replaced file rather than publish a partial digest.
         // Unsupported metadata falls back to hashing and is never persisted.
         if (before && (!after || !(*before == *after))) return 0;
         if (digest != 0 && safeToCache && after && after->cacheable) {
+            std::lock_guard<std::mutex> lock(cacheMutex);
             nextCache.emplace(cacheKey, CachedFileDigest {*after, digest});
             cacheDirty = true;
         }
-        if (digest && fileVerified) {
-            fileVerified(false);
+        if (digest) {
+            verified(false);
         }
         return digest;
+    };
+
+    // Opening a file for reading can be slow on Windows while antivirus has
+    // not yet cleared it, for example after a signature update: Defender took
+    // 3.5 to 6 ms a file. Even when every digest comes from the cache, each
+    // file is still opened to keep writers out, so the files are checked
+    // several at a time. Measured on 3,000 game files: 10 to 18 s one at a
+    // time, under 2 s eight at a time.
+    auto digestAll = [&](const std::vector<std::pair<std::string, std::filesystem::path>> &files,
+                         std::vector<uint64_t> &digests) -> bool {
+        digests.assign(files.size(), 0);
+        std::atomic<size_t> next {0};
+        std::atomic<bool> failed {false};
+        auto work = [&] {
+            for (;;) {
+                if (failed.load() || stopped.load()) return;
+                const size_t index = next.fetch_add(1);
+                if (index >= files.size()) return;
+                uint64_t digest = 0;
+                try {
+                    digest = hashMaybeCached(files[index].first, files[index].second);
+                } catch (...) {
+                    digest = 0;
+                }
+                if (!digest) {
+                    failed.store(true); // unreadable content cannot certify parity
+                    return;
+                }
+                digests[index] = digest;
+            }
+        };
+        const size_t wanted = (std::min)(files.size(), static_cast<size_t>(
+            std::clamp(std::thread::hardware_concurrency(), 1u, kMaxScanThreads)));
+        std::vector<std::thread> helpers;
+        for (size_t i = 1; i < wanted; ++i) {
+            try {
+                helpers.emplace_back(work);
+            } catch (const std::system_error &) {
+                break; // fewer threads only means a slower scan
+            }
+        }
+        work();
+        for (auto &helper : helpers) {
+            helper.join();
+        }
+        return !failed.load() && !stopped.load();
     };
 
     try {
@@ -405,6 +522,8 @@ Fingerprint fingerprintInstallAt(std::chrono::system_clock::time_point scanStart
         if (!result.key || !result.tlk) {
             return {};
         }
+        // Every covered file, listed first and then checked on several threads.
+        std::vector<std::pair<std::string, std::filesystem::path>> files;
         for (const char *name : {"data", "modules", "nwm", "override", "lips", "rims",
                                  "texturepacks", "textures", "streammusic", "streamsounds",
                                  "streamwaves", "streamvoice", "movies"}) {
@@ -431,12 +550,7 @@ Fingerprint fingerprintInstallAt(std::chrono::system_clock::time_point scanStart
                     }
                 }
                 auto relative = lower(entry.path().lexically_relative(dir).generic_string());
-                auto resourceKey = std::string(name) + "/" + relative;
-                auto digest = hashMaybeCached(resourceKey, entry.path());
-                if (!digest) {
-                    return {}; // unreadable content cannot certify parity
-                }
-                resources.emplace_back(std::move(resourceKey), digest);
+                files.emplace_back(std::string(name) + "/" + relative, entry.path());
             }
         }
         // K1 also mounts a fixed-name players archive at the install root.
@@ -449,12 +563,16 @@ Fingerprint fingerprintInstallAt(std::chrono::system_clock::time_point scanStart
             }
             auto archive = findChild(gamePath, name, progress);
             if (!archive.empty()) {
-                auto digest = hashMaybeCached(name, archive);
-                if (!digest) {
-                    return {};
-                }
-                resources.emplace_back(name, digest);
+                files.emplace_back(name, archive);
             }
+        }
+        std::vector<uint64_t> digests;
+        if (!digestAll(files, digests)) {
+            return {};
+        }
+        resources.reserve(files.size());
+        for (size_t i = 0; i < files.size(); ++i) {
+            resources.emplace_back(std::move(files[i].first), digests[i]);
         }
     } catch (const std::filesystem::filesystem_error &) {
         return {};
