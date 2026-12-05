@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "repository": "Stonefletcher-Productions-LLC/KotOR-BotF",
-  "generatedAt": "2026-12-05T19:05:17.463Z",
+  "generatedAt": "2026-12-05T19:18:07.188Z",
   "source": "GitHub Actions snapshot",
   "baselineAccepted": false,
   "acceptedRevision": null,
@@ -1305,14 +1305,14 @@
     {
       "number": 172,
       "title": "Guest's character despawned and respawned around host conversations; slot flips guest/waiting; extra character after Trask recruit",
-      "state": "open",
+      "state": "closed",
       "url": "https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/172",
       "labels": [
         "bug",
         "co-op"
       ],
-      "updatedAt": "2026-12-05T18:33:19Z",
-      "closedAt": null,
+      "updatedAt": "2026-12-05T19:17:48Z",
+      "closedAt": "2026-12-05T19:17:48Z",
       "checklist": null
     },
     {
