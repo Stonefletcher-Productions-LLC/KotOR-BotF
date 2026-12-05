@@ -2744,7 +2744,7 @@ bool Game::handleMouseButtonDown(const input::MouseButtonEvent &event) {
         skipMovie();
         return true;
     }
-    return areClicksBlocked();
+    return areWorldClicksBlocked();
 }
 
 bool Game::handleMouseButtonUp(const input::MouseButtonEvent &event) {
@@ -2752,7 +2752,14 @@ bool Game::handleMouseButtonUp(const input::MouseButtonEvent &event) {
         return false;
     }
     _pointer->setPressed(false);
-    return areClicksBlocked();
+    return areWorldClicksBlocked();
+}
+
+// NoClicksFor's lock runs on the world clock, which stands still under a
+// screen that holds the world: there it would never lift, and the screen's
+// own buttons would take no click (#166: the Endar Spire party selection).
+bool Game::areWorldClicksBlocked() const {
+    return worldRunsOnScreen() && areClicksBlocked();
 }
 
 Game::PreparedDestinationModule Game::prepareDestinationModule(

@@ -3738,6 +3738,8 @@ private:
     bool handleMouseMotion(const input::MouseMotionEvent &event);
     bool handleMouseButtonDown(const input::MouseButtonEvent &event);
     bool handleMouseButtonUp(const input::MouseButtonEvent &event);
+    /** NoClicksFor's lock, on a screen where the world clock that lifts it runs. */
+    bool areWorldClicksBlocked() const;
     bool handleDeveloperKeyDown(const input::KeyEvent &event);
 
     void onModuleSelected(const std::string &name);
