@@ -42,6 +42,14 @@ class ReplayError(Exception):
     """A failure that can be explained without showing a traceback."""
 
 
+PATCHER_MISSING = (
+    "HoloPatcher.exe from Unique Sith Governor (USG1.2.7z) is missing or changed. "
+    "Antivirus often quarantines it: restore it from quarantine or add an exclusion "
+    "for the setup folder, then run setup again."
+)
+PATCHER_TIMEOUT = 900
+
+
 def file_hash(path):
     digest = hashlib.sha256()
     with path.open("rb") as stream:
@@ -70,18 +78,40 @@ def matches(name, patterns):
     return any(fnmatch.fnmatchcase(name.lower(), pattern.lower()) for pattern in patterns)
 
 
-def validate_clean_game(game):
+STAGE_FOLDER = re.compile(r"\.b-[a-z0-9_]{8}")
+
+
+def _is_staged_copy(game):
+    """The installer's copy of the player's game: <setup>/.b-xxxxxxxx/game."""
+    return game.name == "game" and bool(STAGE_FOLDER.fullmatch(game.parent.name))
+
+
+def validate_clean_game(game, *, staged=None):
+    """Refuse a game that is not the clean English Steam KotOR 1, saying what to do.
+
+    The installer checks the player's folder, and the replay checks the copy
+    made from it; both messages point the player at their own KotOR folder,
+    the one they can fix."""
+    if staged is None:
+        staged = _is_staged_copy(game)
     if (game / STAGED_COPY_MARKER).exists():
         raise ReplayError("This copy already started a replay. Create a fresh copy to retry.")
+    where = "The copy setup made of your KotOR folder" if staged else "Your KotOR folder"
+    override = game / "Override"
+    if override.is_dir() and any(override.iterdir()):
+        raise ReplayError(
+            f"{where} has mods in Override. Move the Override folder's contents elsewhere, "
+            "then use Steam > Properties > Installed Files > Verify integrity."
+        )
     for name, expected in CLEAN_BASE.items():
         path = game / name
         if not path.is_file() or file_hash(path) != expected:
+            state = "is missing" if not path.is_file() else "differs"
             raise ReplayError(
-                f"{name} does not match the recorded clean English KotOR 1 Steam build 4143502."
+                f"{where} is not the clean English Steam KotOR 1 (build 4143502; {name} {state}): "
+                "set the game language to English in Steam and verify game files. "
+                "GOG and other versions aren't supported yet."
             )
-    override = game / "Override"
-    if override.is_dir() and any(override.iterdir()):
-        raise ReplayError("The staged copy has an existing Override. Choose an unmodded KotOR copy.")
 
 
 def folder_files(folder, *, only=(), exclude=(), raw=False):
@@ -124,6 +154,35 @@ def patch_changes(data, namespace):
     return changes
 
 
+def check_patcher(patcher):
+    """HoloPatcher comes from the player's own USG1.2.7z. Antivirus often
+    quarantines it, so say what to do rather than which hash differs."""
+    try:
+        present = patcher.is_file()
+        if present:
+            reject_link(patcher)
+            present = file_hash(patcher) == PATCHER_SHA256
+    except OSError:
+        present = False
+    if not present:
+        raise ReplayError(f"{PATCHER_MISSING}\nExpected at: {patcher}")
+
+
+def kill_tree(process):
+    """HoloPatcher.exe is a one-file PyInstaller program: the process started
+    is only its bootloader, so end the whole tree."""
+    if os.name == "nt":
+        taskkill = Path(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "taskkill.exe")
+        try:
+            subprocess.run([str(taskkill), "/PID", str(process.pid), "/T", "/F"],
+                           capture_output=True, timeout=30,
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        except (OSError, subprocess.SubprocessError):
+            pass
+    if process.poll() is None:
+        process.kill()
+
+
 class Replay:
     def __init__(self, game, extracted, patcher, *, log=print):
         self.game = game
@@ -133,6 +192,7 @@ class Replay:
         self.override = game / "Override"
         self.steps = json.loads((HERE / "replay-recipe.json").read_text(encoding="utf-8"))
         self.later_winners = set()
+        self.current_step = None
 
     def preflight(self):
         for root in (self.game, self.extracted):
@@ -143,12 +203,8 @@ class Replay:
             self.game.is_relative_to(self.extracted) or self.extracted.is_relative_to(self.game)
         ):
             raise ReplayError("Choose separate folders for the staged game and extracted downloads.")
+        check_patcher(self.patcher)
         validate_clean_game(self.game)
-        if not self.patcher.is_file():
-            raise ReplayError(f"The HoloPatcher executable is missing: {self.patcher}")
-        reject_link(self.patcher)
-        if file_hash(self.patcher) != PATCHER_SHA256:
-            raise ReplayError("HoloPatcher does not match the release in Unique Sith Governor 1.2.0.")
 
         problems = []
         for step in self.steps:
@@ -221,18 +277,29 @@ class Replay:
         ]
         if namespace is not None:
             command += ["--namespace-option-index", str(namespace)]
+        environment = dict(os.environ, PYTHONIOENCODING="utf-8")
         with subprocess.Popen(
             command, cwd=self.game, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-            text=True, errors="replace", creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            text=True, errors="replace", env=environment,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         ) as result:
-            deadline = time.monotonic() + 900
+            deadline = time.monotonic() + PATCHER_TIMEOUT
             previous = ""
             while True:
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
-                    result.kill()
-                    result.communicate()
-                    raise subprocess.TimeoutExpired(command, 900)
+                    kill_tree(result)
+                    try:
+                        result.communicate(timeout=30)
+                    except subprocess.TimeoutExpired:
+                        pass
+                    step = self.current_step or source.name
+                    raise ReplayError(
+                        f"HoloPatcher did not finish step '{step}' ({source.name}) within "
+                        f"{PATCHER_TIMEOUT // 60} minutes and was stopped. Antivirus scanning "
+                        "can slow it down: add an exclusion for the setup folder, then run "
+                        "setup again."
+                    )
                 try:
                     stdout, stderr = result.communicate(timeout=min(10, remaining))
                     break
@@ -342,6 +409,7 @@ class Replay:
         self.override.mkdir(exist_ok=True)
         for index, step in enumerate(self.steps, 1):
             self.log(f'[{index}/{len(self.steps)}] {step["name"]}')
+            self.current_step = step["name"]
             for operation in step["operations"]:
                 self.apply(operation)
         self.log("Replay completed. Run the included resource verifier before joining co-op.")

@@ -32,5 +32,18 @@ function Start-Engine([string[]]$EngineArgs, [string]$Mode = "story") {
         if (-not $CoopModes.ContainsKey($Mode)) { throw "Unknown co-op mode '$Mode'. Use paired or story." }
         $EngineArgs = @("--coop-mode", $Mode) + $EngineArgs
     }
-    Start-Process -FilePath $Engine -ArgumentList $EngineArgs -WorkingDirectory $Root
+    if (-not (Test-Path -LiteralPath $Engine)) { throw "engine.exe is missing from $Root. Extract the whole package again." }
+    # engine.exe is a console program. Start it without a console window, so
+    # closing a stray console cannot end the game. Its log is engine.log beside
+    # it, written by the engine itself. CreateNoWindow (not a hidden window
+    # style) keeps the game window itself visible.
+    $start = New-Object System.Diagnostics.ProcessStartInfo
+    $start.FileName = $Engine
+    $start.WorkingDirectory = $Root
+    $start.UseShellExecute = $false
+    $start.CreateNoWindow = $true
+    $start.Arguments = ($EngineArgs | ForEach-Object {
+        if ($_ -match '[\s"]' -or $_ -eq "") { '"' + ($_ -replace '"', '\"') + '"' } else { $_ }
+    }) -join " "
+    $null = [System.Diagnostics.Process]::Start($start)
 }

@@ -2,9 +2,26 @@
 # itself, then offers Host Co-op / Host Three-Player / Join / Play solo in a
 # small window.
 # Only reads the game folders; never writes to them.
+# Play KotOR Co-op.cmd runs this with a hidden window, so any error is written
+# to launcher.log and shown in a message box instead of vanishing.
+Add-Type -AssemblyName System.Windows.Forms
+$LauncherLog = Join-Path (Split-Path -Parent $PSScriptRoot) "launcher.log"
+function Show-LauncherError($Failure) {
+    $text = "$Failure"
+    try {
+        $detail = "{0}  {1}`r`n{2}`r`n" -f (Get-Date -Format "yyyy-MM-dd HH:mm:ss"), $text, $Failure.ScriptStackTrace
+        Add-Content -LiteralPath $LauncherLog -Value $detail -Encoding utf8
+    } catch {}
+    [System.Windows.Forms.MessageBox]::Show(
+        "The co-op launcher stopped because of an error:`r`n`r`n$text`r`n`r`nDetails: $LauncherLog`r`nSetup.cmd, Host.cmd and Join.cmd do the same from a console window.",
+        "KotOR: Bonds of the Force", "OK", "Error") | Out-Null
+}
+trap {
+    Show-LauncherError $_
+    exit 1
+}
 . (Join-Path $PSScriptRoot "common.ps1")
 . (Join-Path $PSScriptRoot "detect.ps1")
-Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 [System.Windows.Forms.Application]::EnableVisualStyles()
 
@@ -269,8 +286,14 @@ function Start-Game([string]$Role, [string[]]$EngineArgs, [string]$Mode = "story
     $cfg["width"] = $size[0]; $cfg["height"] = $size[1]
     $cfg["borderless"] = $(if ($displayBox.SelectedIndex -eq 0) { "1" } else { "0" })
     $cfg["fullscreen"] = $(if ($displayBox.SelectedIndex -eq 1) { "1" } else { "0" })
-    Write-Config $Config $cfg
-    Start-Engine ($EngineArgs + @("--coop-record", (Get-RecordPath $Role))) $Mode
+    # A click handler's error does not reach the script's trap: report it here.
+    try {
+        Write-Config $Config $cfg
+        Start-Engine ($EngineArgs + @("--coop-record", (Get-RecordPath $Role))) $Mode
+    } catch {
+        Show-LauncherError $_
+        return
+    }
     $form.Close()
 }
 
