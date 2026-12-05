@@ -18,6 +18,7 @@
 #include "reone/game/gui/ingame/options.h"
 
 #include "reone/game/game.h"
+#include "reone/game/types.h"
 #include "reone/gui/control/button.h"
 #include "reone/resource/parser/gff/gui.h"
 #include "reone/resource/provider/gffs.h"
@@ -56,6 +57,21 @@ void OptionsMenu::onGUILoaded() {
         if (_controls.BTN_EXIT) {
             _controls.BTN_EXIT->setOnClick([this]() {
                 _game.openInGame();
+            });
+        }
+        // Exit Game asks, then leaves the game for the main menu. In co-op it
+        // closes the session first: the host's guests are told it ended, and
+        // a guest leaves the host's world.
+        if (_controls.BTN_QUIT) {
+            _controls.BTN_QUIT->setOnClick([this]() {
+                _game.showConfirmPopup(
+                    _services.resource.strings.getText(kExitGameQuestionStrRef),
+                    [this]() {
+                        _game.endCoopSession();
+                        if (_game.currentScreen() != Game::Screen::MainMenu) {
+                            _game.requestEndGame();
+                        }
+                    });
             });
         }
         addCoopButton();
