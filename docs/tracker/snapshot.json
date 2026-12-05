@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "repository": "Stonefletcher-Productions-LLC/KotOR-BotF",
-  "generatedAt": "2026-12-04T22:00:31.460Z",
+  "generatedAt": "2026-12-05T16:44:27.723Z",
   "source": "GitHub Actions snapshot",
   "baselineAccepted": false,
   "acceptedRevision": null,
@@ -1197,6 +1197,58 @@
         "done": 0,
         "total": 3
       }
+    },
+    {
+      "number": 163,
+      "title": "Paired guest who asks to join before the opening crawl is never prompted, stays a spectator",
+      "state": "open",
+      "url": "https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/163",
+      "labels": [
+        "bug",
+        "co-op"
+      ],
+      "updatedAt": "2026-12-05T16:43:56Z",
+      "closedAt": null,
+      "checklist": null
+    },
+    {
+      "number": 164,
+      "title": "Opening crawl movie flashes on the co-op host (not the guest)",
+      "state": "open",
+      "url": "https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/164",
+      "labels": [
+        "bug",
+        "graphics"
+      ],
+      "updatedAt": "2026-12-05T16:44:01Z",
+      "closedAt": null,
+      "checklist": null
+    },
+    {
+      "number": 165,
+      "title": "Trask's head renders partly see-through in the opening conversation (host)",
+      "state": "open",
+      "url": "https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/165",
+      "labels": [
+        "bug",
+        "graphics"
+      ],
+      "updatedAt": "2026-12-05T16:44:05Z",
+      "closedAt": null,
+      "checklist": null
+    },
+    {
+      "number": 166,
+      "title": "Host stuck on the party-selection screen when Trask joins (Add/OK/Cancel do nothing)",
+      "state": "open",
+      "url": "https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/166",
+      "labels": [
+        "bug",
+        "co-op"
+      ],
+      "updatedAt": "2026-12-05T16:44:07Z",
+      "closedAt": null,
+      "checklist": null
     }
   ],
   "pairedGates": [
