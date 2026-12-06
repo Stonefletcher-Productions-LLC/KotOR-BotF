@@ -637,8 +637,9 @@ class PollTests(unittest.TestCase):
         app.missing = []
         app.refresh = lambda: None
         app.ready_engine = Path("engine")
-        app.launch = mock.Mock(side_effect=OSError("blocked"))
-        with self.assertRaises(OSError):
+        app.progress_frame = mock.Mock()
+        app.progress_frame.grid_remove.side_effect = OSError("blocked")
+        with self.assertRaisesRegex(OSError, "blocked"):
             app.poll()
         app.root.after.assert_called_once_with(120, app.poll)
         self.assertFalse(app.busy)
