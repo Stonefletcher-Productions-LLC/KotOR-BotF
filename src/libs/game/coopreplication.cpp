@@ -410,6 +410,15 @@ void CoopReplication::apply(Game &game, Object &object, const EntityState &state
                         channels.front().properties.flags == properties.flags;
             if (!same) {
                 model->playAnimation(state.anim, nullptr, properties);
+            } else {
+                // The host paces a walk or run without restarting it: a walk
+                // that sets off again starts at the pace its last stop braked
+                // to (a tenth) and picks up over half a second. Sent again only
+                // for its speed, the clip takes the speed here too; kept at its
+                // first speed, a walker that stopped and went on (the Taris
+                // apartments' Quarren on its walkway) slid along in an all but
+                // still walk.
+                model->setAnimationSpeed(state.anim, properties.speed);
             }
             model->setAnimationTime(state.animTime);
         }

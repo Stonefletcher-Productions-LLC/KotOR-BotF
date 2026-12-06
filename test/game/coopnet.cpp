@@ -55,6 +55,7 @@
 #include "reone/game/coopreplication.h"
 #include "reone/game/companionbrain.h"
 #include "reone/game/coopsession.h"
+#include "reone/game/equipmentrules.h"
 #include "reone/game/coopvisual.h"
 #include "reone/game/effect/visual.h"
 #include "reone/audio/clip.h"
@@ -10945,6 +10946,64 @@ TEST_F(CoopClientSessionTest, an_older_hosts_shepard_cameo_is_ignored_and_its_sh
     ASSERT_TRUE(local) << "the guest still sees the other player's stand-in";
     EXPECT_EQ("coop_standin_1", local->tag());
     EXPECT_NE("John Shepard", local->name());
+}
+
+// Playtest 2026-12-06 (Paired Mode): the party held five medpacs and the
+// guest's HUD offered none. The guest's own character is built on the client
+// without a template, so it had no race, and every human-only item (K1's
+// medpacs among them) was refused it.
+TEST_F(CoopClientSessionTest, a_guest_s_own_character_built_without_a_template_is_human) {
+    auto appearance = standInTable({"modeltype", "race"}, {{"B", "6"}});
+    ON_CALL(_engine.resourceModule().twoDas(), get("appearance")).WillByDefault(Return(appearance));
+    net::EntityRecord record;
+    record.fields = net::kFieldIdentity | net::kFieldPosition | net::kFieldFlags;
+    record.state.id = 9212;
+    record.state.type = static_cast<uint8_t>(ObjectType::Creature);
+    record.state.tag = "coop_guest_1";
+    record.state.appearance = 0;
+    record.state.flags = net::kFlagVisible;
+    TestCoopSession::applyEntity(*_session, record);
+    auto guest = std::dynamic_pointer_cast<Creature>(_session->localObjectForHost(9212));
+    ASSERT_TRUE(guest);
+    EXPECT_EQ(RacialType::Human, guest->racialType()) << "the race the host gives every guest character";
+
+    record.state.id = 9213;
+    record.state.tag = "saved_npc";
+    TestCoopSession::applyEntity(*_session, record);
+    auto other = std::dynamic_pointer_cast<Creature>(_session->localObjectForHost(9213));
+    ASSERT_TRUE(other);
+    EXPECT_EQ(RacialType::Unknown, other->racialType()) << "other shells keep what the host has not said";
+}
+
+TEST_F(CoopNetTest, a_client_offers_a_human_only_medpac_to_a_leader_without_a_race) {
+    auto baseItems = standInTable({"itemtype", "droidorhuman"}, {{std::to_string(Item::kMedicalItemType), "1"}});
+    ON_CALL(_engine.resourceModule().twoDas(), get("baseitems")).WillByDefault(Return(baseItems));
+    auto blueprint = Gff::Builder()
+                         .field(Gff::Field::newResRef("TemplateResRef", "g_i_medeqpmnt01"))
+                         .field(Gff::Field::newInt("BaseItem", 0))
+                         .build();
+    ON_CALL(_engine.resourceModule().gffs(), get("g_i_medeqpmnt01", ResType::Uti)).WillByDefault(Return(blueprint));
+    auto medpac = _game->newItemFromBlueprint("g_i_medeqpmnt01");
+    ASSERT_TRUE(medpac);
+    ASSERT_EQ(Item::kMedicalItemType, medpac->itemType());
+    ASSERT_EQ(Item::DroidOrHuman::HumanOnly, medpac->droidOrHuman());
+    auto shell = addCreature("coop_guest_1", glm::vec3(0.0f), Faction::Player);
+    ASSERT_EQ(RacialType::Unknown, shell->racialType());
+
+    // Single-player and host rules still ask for a human.
+    EXPECT_FALSE(isLeaderUsableItem(*shell, *medpac, LeaderUsableFlags::healing));
+
+    // A co-op client leaves the race to the host, which checks the real
+    // creature when the use request arrives.
+    auto [host, client] = net::createLoopbackPair();
+    CoopConfig config;
+    config.role = CoopRole::Client;
+    config.mode = "paired";
+    _game->setCoopSession(std::make_shared<CoopSession>(*_game, config, std::move(client)));
+    EXPECT_TRUE(isLeaderUsableItem(*shell, *medpac, LeaderUsableFlags::healing)) << "the HUD's medpac slot offers it";
+    shell->setRacialType(RacialType::Droid);
+    EXPECT_FALSE(isLeaderUsableItem(*shell, *medpac, LeaderUsableFlags::healing)) << "a known race is still checked";
+    _game->setCoopSession(nullptr);
 }
 
 // A rejoining guest saw the Endar Spire's dead Jedi standing in their bind

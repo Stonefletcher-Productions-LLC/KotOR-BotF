@@ -24,6 +24,7 @@
 #include <boost/algorithm/string.hpp>
 
 #include "reone/game/combattables.h"
+#include "reone/game/coopsession.h"
 #include "reone/game/d20/class.h"
 #include "reone/game/d20/skills.h"
 #include "reone/game/d20/spell.h"
@@ -323,8 +324,13 @@ static bool isExcludedForCreature(const Creature &creature, const Item &item) {
 
 bool canUseItem(const Creature &creature, const Item &item, bool menuCheck) {
     const bool tsl = creature.game().isTSL();
+    // A co-op client's copy of a creature the host built without a template
+    // may lack a race. Its menus leave the race to the host, which checks
+    // the real creature when the use request arrives.
+    const auto *coop = creature.game().coop();
+    const bool deferRace = menuCheck && coop && coop->isClient() && creature.racialType() == RacialType::Unknown;
     if (!meetsAlignmentLimits(creature, item, tsl) || !meetsClassLimits(creature, item) ||
-        !meetsRaceLimits(creature, item, tsl, menuCheck))
+        (!deferRace && !meetsRaceLimits(creature, item, tsl, menuCheck)))
         return false;
     // TSL menus offer no healing kit to a creature at full vitality.
     if (tsl && menuCheck && (item.itemType() == Item::kDroidRepairItemType || item.itemType() == Item::kMedicalItemType) &&
