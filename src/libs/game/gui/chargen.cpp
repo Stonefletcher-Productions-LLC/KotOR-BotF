@@ -676,6 +676,14 @@ void CharacterGeneration::finish() {
         if (auto *coop = _game.coop(); coop && coop->clientNeedsGuest()) {
             // Co-op Free Mode: this is the guest's own character. It is saved
             // on this machine and brought to the host's game.
+            // #175: which way it was made, and the scores it leaves with. A
+            // guest's character arrived with its class's Quick scores (CON
+            // 10) after Custom showed CON 15; this tells the two apart.
+            const auto &made = _character.attributes;
+            info(std::string("Character generation: the co-op guest's ") + (_type == Type::Custom ? "custom" : "quick") +
+                 " character leaves with STR " + std::to_string(made.strength()) + " DEX " + std::to_string(made.dexterity()) +
+                 " CON " + std::to_string(made.constitution()) + " INT " + std::to_string(made.intelligence()) + " WIS " +
+                 std::to_string(made.wisdom()) + " CHA " + std::to_string(made.charisma()));
             coop->clientSetGuest(coopGuestFromCharacter(_game, _character));
             if (_game.module()) {
                 _game.openInGame();

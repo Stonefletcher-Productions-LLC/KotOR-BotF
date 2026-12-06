@@ -3816,6 +3816,34 @@ TEST_F(CoopPairedSessionTest, a_new_guest_character_has_the_vitality_character_g
     }
 }
 
+// #175 end to end: the character as character generation made it, through
+// the guest's character record and the wire, to the host's creature.
+TEST_F(CoopPairedSessionTest, a_guest_made_with_constitution_15_plays_with_15_and_its_vitality) {
+    Character character;
+    character.name = "Zila Polo";
+    auto clazz = _engine.gameModule().classes().get(ClassType::Scoundrel);
+    ASSERT_TRUE(clazz);
+    character.attributes.addClassLevels(clazz.get(), 1);
+    const int scores[] = {16, 8, 15, 12, 15, 8};
+    for (int ability = 0; ability < 6; ++ability) {
+        character.attributes.setAbilityScore(static_cast<Ability>(ability), scores[ability]);
+    }
+    auto made = coopGuestFromCharacter(*_game, character);
+    EXPECT_EQ(15, made.abilities[static_cast<int>(Ability::Constitution)]);
+    net::GuestCharacter sent;
+    ASSERT_TRUE(net::decode(net::encode(made), sent));
+    EXPECT_EQ(15, sent.abilities[static_cast<int>(Ability::Constitution)]);
+    join(sent);
+    tick();
+    auto guest = _game->getObjectById<Creature>(guestId());
+    ASSERT_TRUE(guest);
+    for (int ability = 0; ability < 6; ++ability) {
+        EXPECT_EQ(scores[ability], guest->attributes().getAbilityScore(static_cast<Ability>(ability))) << "ability " << ability;
+    }
+    EXPECT_EQ(made.baseHp, guest->hitPoints()) << "the class's hit die";
+    EXPECT_EQ(made.baseHp + 2, guest->maxHitPoints()) << "and the +2 of Constitution 15, as character generation showed";
+}
+
 TEST_F(CoopPairedSessionTest, a_guests_own_sheet_shows_the_hosts_vitality_maximum) {
     // The guest's copy of its character takes the host's base hit points and
     // attributes from the sheet: its maximum is the host's, and its current
