@@ -3897,6 +3897,14 @@ void CoopSession::clientApplyEntity(const EntityRecord &record) {
     auto *ownCreature = id == controlledHostId() ? dynamic_cast<Creature *>(object.get()) : nullptr;
     bool wasStealthed = ownCreature && ownCreature->isStealthed();
     CoopReplication::apply(_game, *object, replica.state, record.fields);
+    if (CoopReplication::equipmentRebuiltWithoutClip(*object, replica.state, record.fields)) {
+        // A weapon or look change rebuilt the model, which drops its clip. The
+        // host's clip starts again, at the time the host is into it, as a
+        // missed one does: a guest's own creature showed nothing of its swap's
+        // put-away, applied early, once the weapons arrived (2026-12-06).
+        replica.animShown = false;
+        replica.animTried = 0;
+    }
     if (ownCreature && ownCreature->isStealthed() != wasStealthed) {
         // The host turned this player's Stealth Mode on or off: its feedback line.
         _game.stealthFeedback(*ownCreature, ownCreature->isStealthed());
