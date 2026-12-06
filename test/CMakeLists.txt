@@ -352,9 +352,13 @@ list(APPEND TESTS_SOURCES ${CMAKE_SOURCE_DIR}/src/apps/engine/optionsparser.cpp)
 # Reconfigure whenever either source changes, including edits to the shader under test.
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
     "${TESTS_SOURCE_DIR}/data/determinism_golden.txt"
-    "${CMAKE_SOURCE_DIR}/glsl/f_oit_model.glsl")
+    "${CMAKE_SOURCE_DIR}/glsl/f_oit_model.glsl"
+    "${CMAKE_SOURCE_DIR}/glsl/f_rtr_opaqmodel.glsl"
+    "${CMAKE_SOURCE_DIR}/glsl/i_envmap.glsl")
 file(READ "${TESTS_SOURCE_DIR}/data/determinism_golden.txt" DETERMINISM_GOLDEN)
 file(READ "${CMAKE_SOURCE_DIR}/glsl/f_oit_model.glsl" OIT_MODEL_SHADER)
+file(READ "${CMAKE_SOURCE_DIR}/glsl/f_rtr_opaqmodel.glsl" RETRO_OPAQUE_MODEL_SHADER)
+file(READ "${CMAKE_SOURCE_DIR}/glsl/i_envmap.glsl" ENVMAP_SHADER_INCLUDE)
 configure_file(fixtures/embedded.h.in generated/embedded.h @ONLY)
 
 add_executable(tests ${TESTS_HEADERS} ${TESTS_SOURCES} ${CLANG_FORMAT_PATH})
