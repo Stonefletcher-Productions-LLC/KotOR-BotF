@@ -4018,9 +4018,9 @@ std::optional<glm::vec3> Area::roomViewPosition() const {
     if (!leader) {
         return std::nullopt;
     }
-    // A conversation under way with a camera of its own looks from that camera.
-    const CameraType cameraType = _game.cameraType();
-    if (_game.isDialogUnderWay() && (cameraType == CameraType::Dialog || cameraType == CameraType::Static || cameraType == CameraType::Animated)) {
+    // A conversation with a camera of its own looks from that camera: one
+    // under way here, or the host's that a co-op guest watches.
+    if (_game.conversationCameraFrames()) {
         if (auto camera = _game.getActiveCamera()) {
             return glm::vec3(camera->sceneNode()->absoluteTransform()[3]);
         }

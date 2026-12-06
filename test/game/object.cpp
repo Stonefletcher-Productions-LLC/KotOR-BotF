@@ -305,6 +305,14 @@ void reone::game::TestGameModule::configurePointerSelection(
     }
 }
 
+void reone::game::TestGameModule::setSceneNode(Object &object, std::shared_ptr<scene::SceneNode> node) {
+    object._sceneNode = std::move(node);
+}
+
+size_t reone::game::TestGameModule::releasedBodyCount(const Area &area) {
+    return area._fadingBodies.size() + area._corpses.size() + area._corpseBagBodies.size();
+}
+
 void reone::game::TestGameModule::setPerceptionRanges(
     Creature &creature,
     float sight,
@@ -3040,6 +3048,64 @@ TEST(PointerSelection, should_ignore_an_object_behind_the_camera) {
             *leader,
             engine.options().graphics.width / 2,
             engine.options().graphics.height / 2));
+}
+
+// Playtest 2026-12-06: a co-op guest watched end_trask01's line from Carth,
+// shot through camera 1 on the Endar Spire's bridge, with the rooms around
+// its own character far away: neither the bridge nor Carth was drawn. The
+// guest has the conversation screen up but runs no conversation action, so
+// no conversation is under way there.
+TEST(RoomView, should_look_from_the_conversation_camera_while_a_guest_watches_the_hosts_conversation) {
+    TestEngine &engine = testEngine();
+    StubConsole console;
+    Game game(GameID::KotOR, "", engine.options(), engine.services(), console);
+    testSceneGraph(engine);
+
+    auto area = game.newArea();
+    TestGameModule::setActiveModuleArea(game, area);
+    auto camera = game.newStaticCamera();
+    auto cameraGff = Gff::Builder()
+                         .field(Gff::Field::newInt("CameraID", 1))
+                         .field(Gff::Field::newFloat("FieldOfView", 55.0f))
+                         .field(Gff::Field::newFloat("Height", 0.0f))
+                         .field(Gff::Field::newVector("Position", glm::vec3(34.9f, 160.1f, 0.0f)))
+                         .field(Gff::Field::newOrientation("Orientation", glm::quat(1.0f, 0.0f, 0.0f, 0.0f)))
+                         .field(Gff::Field::newFloat("Pitch", 0.0f))
+                         .build();
+    camera->deserialize(*cameraGff);
+
+    auto leader = game.newCreature();
+    leader->setPosition({45.0f, 16.0f, -1.3f});
+    game.party().addMember(kNpcPlayer, leader);
+    game.party().setPlayer(leader);
+    TestGameModule::configurePointerSelection(game, *area, *camera, {});
+    ASSERT_EQ(CameraType::Static, game.cameraType());
+    ASSERT_FALSE(game.isDialogUnderWay());
+
+    // In play, the rooms around the leader are shown.
+    TestGameModule::setCurrentScreen(game, static_cast<int>(Game::Screen::InGame));
+    EXPECT_FALSE(game.conversationCameraFrames());
+    auto position = area->roomViewPosition();
+    ASSERT_TRUE(position);
+    EXPECT_NEAR(45.0f, position->x, 1e-4f);
+    EXPECT_NEAR(16.0f, position->y, 1e-4f);
+
+    // The host's conversation on the guest's screen: those around the shot.
+    TestGameModule::setCurrentScreen(game, static_cast<int>(Game::Screen::Conversation));
+    EXPECT_TRUE(game.conversationCameraFrames());
+    position = area->roomViewPosition();
+    ASSERT_TRUE(position);
+    EXPECT_NEAR(34.9f, position->x, 1e-4f);
+    EXPECT_NEAR(160.1f, position->y, 1e-4f);
+
+    // A conversation under way here frames it the same, screen up or not yet.
+    TestGameModule::setCurrentScreen(game, static_cast<int>(Game::Screen::InGame));
+    game.setDialogUnderWay(true);
+    EXPECT_TRUE(game.conversationCameraFrames());
+    position = area->roomViewPosition();
+    ASSERT_TRUE(position);
+    EXPECT_NEAR(160.1f, position->y, 1e-4f);
+    game.setDialogUnderWay(false);
 }
 
 TEST(TransitionPresentationPortals, should_expose_authored_transitions_without_touching_state) {

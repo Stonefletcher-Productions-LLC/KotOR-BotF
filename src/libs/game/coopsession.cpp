@@ -3610,12 +3610,7 @@ void CoopSession::clientTick(float dt) {
     }
     if (_moduleLoaded) {
         if (auto module = _game.module(); module && module->area()) {
-            // What Area::update does for a viewer: removals, room and object
-            // visibility, and what the pointer can select. Nothing else.
-            auto &area = *module->area();
-            flushDestroyedObjects(area);
-            area.updateRoomVisibility();
-            area.updateObjectSelection();
+            presentAreaForViewer(*module->area(), dt);
         }
     }
     if (_moduleLoaded) {
@@ -4411,6 +4406,18 @@ void CoopSession::onMovieStarted(const std::string &name) {
 
 void CoopSession::flushDestroyedObjects(Area &area) {
     area.doDestroyObjects();
+}
+
+void CoopSession::presentAreaForViewer(Area &area, float dt) {
+    flushDestroyedObjects(area);
+    // A creature the host destroyed alive leaves its body here as there
+    // (Area::releaseDestroyedBody), and only this fades it. Not run, the
+    // body stood where the creature was for the rest of the visit: the
+    // Endar Spire's Carth on the bridge after end_door08's script destroyed
+    // him (playtest 2026-12-06).
+    area.updateReleasedPresentation(dt);
+    area.updateRoomVisibility();
+    area.updateObjectSelection();
 }
 
 void CoopSession::clientUpdateProjectiles(float dt) {
