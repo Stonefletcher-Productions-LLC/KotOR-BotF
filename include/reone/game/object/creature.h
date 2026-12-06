@@ -681,6 +681,10 @@ public:
     void stopLoopingSounds();
     /** The leader is in the creature's area within 30 m, where it hears the creature's voice. */
     bool isHeardByLeader() const;
+    /** The creature's soundset death cry, when the leader hears it (on death, and on a co-op client's copy). */
+    void playDeathCry();
+    /** Dead, or a party member downed at zero vitality: the states a death cry announces. */
+    bool hasFallen() const;
 
     /**
      * The head talks \p animation once over whatever pose the body shows;
