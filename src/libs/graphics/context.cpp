@@ -55,6 +55,7 @@ constexpr GLenum kGlDebugTypePortability = 0x824F;
 constexpr GLenum kGlDebugTypePerformance = 0x8250;
 constexpr GLenum kGlDebugSeverityHigh = 0x9146;
 constexpr GLenum kGlDebugSeverityMedium = 0x9147;
+constexpr GLenum kGlDebugSeverityLow = 0x9148;
 
 constexpr GLenum kGlDebugSourceApplication = 0x824A;
 
@@ -66,24 +67,69 @@ PopDebugGroupProc glPopDebugGroupPtr = nullptr;
 using DebugProc = void(GLAD_API_PTR *)(GLenum, GLenum, GLuint, GLenum, GLsizei, const GLchar *, const void *);
 using DebugMessageCallbackProc = void(GLAD_API_PTR *)(DebugProc, const void *);
 
+// Set when developer mode asked for a debug context: the driver's messages are
+// then logged at their own severity, as well as passed to render diagnostics.
+bool logDebugMessages = false;
+
+const char *describeDebugType(GLenum type) {
+    switch (type) {
+    case kGlDebugTypeError:
+        return "error";
+    case kGlDebugTypeDeprecated:
+        return "deprecated";
+    case kGlDebugTypeUndefinedBehavior:
+        return "undefined behaviour";
+    case kGlDebugTypePortability:
+        return "portability";
+    case kGlDebugTypePerformance:
+        return "performance";
+    default:
+        return "other";
+    }
+}
+
 void GLAD_API_PTR onGlDebugMessage(GLenum source, GLenum type, GLuint id, GLenum severity,
-                               GLsizei length, const GLchar *message, const void *) {
+                                   GLsizei length, const GLchar *message, const void *) {
+    std::string text = message ? std::string(message, length > 0 ? static_cast<size_t>(length) : std::strlen(message)) : std::string();
+    if (logDebugMessages) {
+        // The callback runs inside the GL call that raised the message, so its
+        // line lands among the ones logged by the work that caused it.
+        const char *typeName = describeDebugType(type);
+        switch (severity) {
+        case kGlDebugSeverityHigh:
+            error(LogChannel::Graphics, "GL %s %u: %s", typeName, id, text);
+            break;
+        case kGlDebugSeverityMedium:
+            warn(LogChannel::Graphics, "GL %s %u: %s", typeName, id, text);
+            break;
+        // Low-severity messages are the driver's hints, kept with notifications
+        // so a log at the default level holds only its errors and warnings.
+        case kGlDebugSeverityLow:
+        default:
+            debug(LogChannel::Graphics, "GL %s %u: %s", typeName, id, text);
+            break;
+        }
+    }
     // Errors and undefined behaviour always; other types only when severe.
     bool error = type == kGlDebugTypeError || type == kGlDebugTypeUndefinedBehavior;
     bool severe = severity == kGlDebugSeverityHigh || severity == kGlDebugSeverityMedium;
     if (!error && !(severe && (type == kGlDebugTypeDeprecated || type == kGlDebugTypePortability || type == kGlDebugTypePerformance))) {
         return;
     }
-    std::string text = message ? std::string(message, length > 0 ? static_cast<size_t>(length) : std::strlen(message)) : std::string();
     renderdiag::report("gl", "debug:" + std::to_string(id),
                        "GL debug output (type 0x" + str(boost::format("%x") % type) + ", id " + std::to_string(id) + "): " + text);
 }
 
 } // namespace
 
-void Context::installDebugOutput() {
+void Context::installDebugOutput(bool logMessages) {
+    logDebugMessages = logMessages;
     if (!SDL_GL_ExtensionSupported("GL_KHR_debug")) {
-        info("GL_KHR_debug not available: render diagnostics use glGetError only", LogChannel::Render);
+        if (logMessages) {
+            warn("No GL debug output: the driver does not support KHR_debug", LogChannel::Graphics);
+        } else {
+            info("GL_KHR_debug not available: render diagnostics use glGetError only", LogChannel::Render);
+        }
         return;
     }
     glPushDebugGroupPtr = reinterpret_cast<PushDebugGroupProc>(SDL_GL_GetProcAddress("glPushDebugGroup"));
@@ -137,7 +183,6 @@ void Context::init() {
                                          "  Ensure your graphics driver supports OpenGL 4.0 Core Profile.") %
                                      versionStr % rendererStr % vendorStr));
     }
-
     int maxBuffers;
     glGetIntegerv(GL_MAX_DRAW_BUFFERS, &maxBuffers);
     glEnable(GL_TEXTURE_CUBE_MAP_SEAMLESS);
@@ -161,7 +206,7 @@ void Context::init() {
     setBlendMode(BlendMode::None);
     _blendModes.push(BlendMode::None);
 
-    installDebugOutput();
+    installDebugOutput(_options.debugOutput);
 
     _inited = true;
 }

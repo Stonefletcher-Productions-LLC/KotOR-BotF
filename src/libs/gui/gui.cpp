@@ -123,9 +123,8 @@ void GUI::scaleStockListPrototypes() {
         protoExtent.height = scaled(protoExtent.height);
         proto.setAuthoredExtent(protoExtent);
         proto.setExtent(protoExtent);
-        debug("GUI: list " + list.tag() + "'s prototype row is at stock coordinates; scaled by " +
-                  std::to_string(_authoredUnitScale),
-              LogChannel::GUI);
+        debug(LogChannel::GUI, "GUI: list %s's prototype row is at stock coordinates; scaled by %.4f", list.tag(),
+              _authoredUnitScale);
     }
 }
 
@@ -187,8 +186,7 @@ void GUI::loadControl(const resource::generated::GUI_CONTROLS &gui) {
     auto type = Control::getType(gui);
     auto tag = Control::getTag(gui);
     auto parentTag = Control::getParent(gui);
-    debug(str(boost::format("Loading control: type=%s, tag='%s', parent='%s'") % static_cast<int>(type) % tag % parentTag),
-          LogChannel::GUI);
+    debug(LogChannel::GUI, "Loading control: type=%s, tag='%s', parent='%s'", static_cast<int>(type), tag, parentTag);
 
     auto control = newControl(type, tag);
     if (!control) {
@@ -468,7 +466,7 @@ bool GUI::handle(const input::Event &event) {
             if (!pressed.handleMouseUp(ctrlCoords.x, ctrlCoords.y, over, event.button.clicks)) {
                 break;
             }
-            debug("Control clicked: " + pressed.tag(), LogChannel::GUI);
+            debug(LogChannel::GUI, "Control clicked: %s", pressed.tag());
             onClick(pressed.tag());
             return pressed.handleClick(ctrlCoords.x, ctrlCoords.y, event.button.clicks);
         }
@@ -638,7 +636,7 @@ bool GUI::handleNavigate(input::NavigateAction action) {
             return false;
         }
         auto &control = _selection->get();
-        debug("Control used with the gamepad: " + control.tag(), LogChannel::GUI);
+        debug(LogChannel::GUI, "Control used with the gamepad: %s", control.tag());
         onClick(control.tag());
         control.handlePadAccept();
         return true;
@@ -1075,7 +1073,7 @@ std::unique_ptr<Control> GUI::newControl(
         control = std::make_unique<IconChain>(*this, _sceneGraphs, _graphicsSvc, _resourceSvc);
         break;
     default:
-        debug("Unsupported control type: " + std::to_string(static_cast<int>(type)), LogChannel::GUI);
+        debug(LogChannel::GUI, "Unsupported control type: %d", static_cast<int>(type));
         return nullptr;
     }
 

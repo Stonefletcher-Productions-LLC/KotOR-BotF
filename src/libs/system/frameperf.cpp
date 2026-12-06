@@ -257,7 +257,7 @@ void finalizeLast() {
     if (seen == 1) {
         info("Frame hitch (" + type + "), first of its kind: frame " + std::to_string(record.frame) + ": " + profileLine(record));
     } else {
-        debug("Frame hitch (" + type + "): frame " + std::to_string(record.frame) + ": " + profileLine(record));
+        debug(LogChannel::Global, "Frame hitch (%s): frame %u: %s", type, record.frame, profileLine(record));
     }
     g_hitches.push_back(Hitch {record, type});
     while (g_hitches.size() > kMaxHitches) {

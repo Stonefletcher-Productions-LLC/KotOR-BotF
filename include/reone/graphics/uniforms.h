@@ -274,6 +274,7 @@ struct ScreenEffectUniforms {
     float videoSaturation {1.0f};
     float videoSaturationEnabled {0.0f};
     float videoScanNoiseEnabled {0.0f};
+    float videoDistortionEnabled {1.0f};
 };
 
 // Must match the std140 layout of the ScreenEffect block in u_screeneffect.glsl.

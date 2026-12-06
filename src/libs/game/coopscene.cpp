@@ -220,8 +220,8 @@ void CoopSession::hostSettleGuestAfterScene(HostClient &client, Creature &creatu
         !hostPlaceBesideLeader(creature, leader, index, client.name + "'s character")) {
         creature.setPosition(from); // nothing moves when no spot is found
         creature.setFacing(facing);
-        info(str(boost::format("Co-op: %s's character does not fit at (%.2f, %.2f) after the scene, and no free spot was found") %
-                 client.name % from.x % from.y));
+        info(LogChannel::Global, "Co-op: %s's character does not fit at (%.2f, %.2f) after the scene, and no free spot was found",
+             client.name, from.x, from.y);
         return;
     }
     const glm::vec3 to = creature.position();
@@ -230,8 +230,8 @@ void CoopSession::hostSettleGuestAfterScene(HostClient &client, Creature &creatu
     area.determineObjectRoom(creature);
     client.steerStayRun = 0;
     ++_guestsSettled;
-    info(str(boost::format("Co-op: %s's character did not fit at (%.2f, %.2f) after the scene; moved to the free spot (%.2f, %.2f)") %
-             client.name % from.x % from.y % to.x % to.y));
+    info(LogChannel::Global, "Co-op: %s's character did not fit at (%.2f, %.2f) after the scene; moved to the free spot (%.2f, %.2f)",
+         client.name, from.x, from.y, to.x, to.y);
 }
 
 void CoopSession::hostPullAlongSealedGuests(const Creature &leader) {

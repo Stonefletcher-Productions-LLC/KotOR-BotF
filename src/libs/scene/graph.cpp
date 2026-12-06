@@ -458,16 +458,56 @@ void SceneGraph::updateObjectLighting(float dt) {
     }
 }
 
-void SceneGraph::updateShadowLight(float dt) {
-    auto closestLights = computeClosestLights(1, [this](auto &light, float distance2) {
-        if (!light.modelNode().light()->shadow) {
-            return false;
+// The shadow light is chosen around the party leader, so that the shadows stay
+// put while the camera moves; with no leader the camera stands in. Seen from
+// above, the point must lie within the light's radius, whatever the light's
+// height. A light that is black, or that reaches no creature (dynamic type 0
+// without the affect-dynamic flag), is never chosen. The lowest priority wins,
+// then lights of dynamic type 1 and 2 before type 0, then the one the point
+// lies deepest inside; lights equal in all three keep the scene's order.
+LightSceneNode *SceneGraph::chooseShadowLight() const {
+    const glm::vec3 point = _shadowPoint ? *_shadowPoint : _activeCamera->origin();
+
+    LightSceneNode *best = nullptr;
+    int bestPriority = 0;
+    int bestTypeRank = 0;
+    float bestRatio = 0.0f;
+    for (auto &light : _lights) {
+        const auto &props = *light->modelNode().light();
+        const float radius = light->radius();
+        if (!props.shadow || radius <= 0.0f) {
+            continue;
         }
-        float radius = light.radius();
-        return distance2 < radius * radius;
-    });
+        if (light->color() == glm::vec3(0.0f)) {
+            continue;
+        }
+        if (props.dynamicType == 0 && !props.affectDynamic) {
+            continue;
+        }
+        const glm::vec3 origin = light->origin();
+        const float distance = glm::length(glm::vec2(origin.x - point.x, origin.y - point.y));
+        if (distance > radius) {
+            continue;
+        }
+        const int priority = props.priority;
+        const int typeRank = props.dynamicType == 0 ? 1 : 0;
+        const float ratio = distance / radius;
+        const bool better = !best ||
+                            std::tie(priority, typeRank, ratio) < std::tie(bestPriority, bestTypeRank, bestRatio);
+        if (better) {
+            best = light;
+            bestPriority = priority;
+            bestTypeRank = typeRank;
+            bestRatio = ratio;
+        }
+    }
+    return best;
+}
+
+void SceneGraph::updateShadowLight(float dt) {
+    LightSceneNode *chosen = chooseShadowLight();
     if (_shadowLight) {
-        if (closestLights.empty() || _shadowLight != closestLights.front()) {
+        if (!chosen || _shadowLight != chosen) {
             _shadowActive = false;
         }
         if (_shadowActive) {
@@ -479,8 +519,8 @@ void SceneGraph::updateShadowLight(float dt) {
             }
         }
     }
-    if (!_shadowLight && !closestLights.empty()) {
-        _shadowLight = closestLights.front();
+    if (!_shadowLight && chosen) {
+        _shadowLight = chosen;
         _shadowActive = true;
     }
 }
@@ -765,7 +805,7 @@ bool SceneGraph::ensureRenderPipeline(const glm::ivec2 &dim) {
     auto rendererType = _graphicsOpt.pbr ? RendererType::PBR : RendererType::Retro;
     _renderPipeline = _renderPipelineFactory.create(rendererType, dim);
     _renderPipeline->init();
-    debug("Render pipeline made for scene " + name() + " at " + std::to_string(dim.x) + "x" + std::to_string(dim.y), LogChannel::Render);
+    debug(LogChannel::Render, "Render pipeline made for scene %s at %dx%d", name(), dim.x, dim.y);
     _renderPipelineKey = std::move(key);
     _renderPipelineSize = dim;
     return true;
@@ -1657,9 +1697,11 @@ const SceneGraph::FloorStacking &SceneGraph::floorStacking() const {
         }
     }
     if (stacking.area) {
-        debug("Scene '" + _name + "' lays floors over floors: " +
-              (stacking.rooms.empty() ? std::string("rooms lay floors over one another")
-                                      : std::to_string(stacking.rooms.size()) + " rooms lay floors over their own"));
+        if (stacking.rooms.empty()) {
+            debug(LogChannel::Global, "Scene '%s' lays floors over floors: rooms lay floors over one another", _name);
+        } else {
+            debug(LogChannel::Global, "Scene '%s' lays floors over floors: %d rooms lay floors over their own", _name, stacking.rooms.size());
+        }
     }
     _floorStacking = std::move(stacking);
     return *_floorStacking;

@@ -999,8 +999,8 @@ void CoopSession::logPassedOverSpots(const std::string &who, const std::vector<g
                                      const std::vector<const Trigger *> &nearestExits, int pick, float clearance) {
     for (int i = 0; i < static_cast<int>(spots.size()) && (pick < 0 || i < pick); ++i) {
         if (spots[i].landed && nearestExits[i] && spots[i].exitDistance < clearance) {
-            info(str(boost::format("Co-op: %s passes over (%.2f, %.2f): %.2f m from exit %s (clearance %.2f m)") % who %
-                     positions[i].x % positions[i].y % spots[i].exitDistance % nearestExits[i]->tag() % clearance));
+            info(LogChannel::Global, "Co-op: %s passes over (%.2f, %.2f): %.2f m from exit %s (clearance %.2f m)",
+                 who, positions[i].x, positions[i].y, spots[i].exitDistance, nearestExits[i]->tag(), clearance);
         }
     }
 }
@@ -1087,8 +1087,8 @@ bool CoopSession::hostPlaceBesideLeader(Creature &creature, const Creature &lead
         if (auto spot = hostFreeSpotNear(area, creature, leader.position(), leader.position(), kAroundLeaderReach)) {
             creature.setPosition(*spot);
             area.landObject(creature);
-            info(str(boost::format("Co-op: %s stands at (%.2f, %.2f), the free spot nearest the leader: no spot beside the leader fits") %
-                     who % spot->x % spot->y));
+            info(LogChannel::Global, "Co-op: %s stands at (%.2f, %.2f), the free spot nearest the leader: no spot beside the leader fits",
+                 who, spot->x, spot->y);
             return true;
         }
         creature.setPosition(leader.position());
@@ -1097,8 +1097,8 @@ bool CoopSession::hostPlaceBesideLeader(Creature &creature, const Creature &lead
     creature.setPosition(positions[pick]);
     area.landObject(creature);
     if (pick > 0) {
-        info(str(boost::format("Co-op: %s stands at (%.2f, %.2f), spot %d beside the leader") % who % positions[pick].x %
-                 positions[pick].y % pick));
+        info(LogChannel::Global, "Co-op: %s stands at (%.2f, %.2f), spot %d beside the leader", who, positions[pick].x,
+             positions[pick].y, pick);
     }
     return true;
 }

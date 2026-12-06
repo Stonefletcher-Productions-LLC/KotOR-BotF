@@ -8189,6 +8189,151 @@ TEST_F(CoopFreeHostileTest, a_paired_guest_dropped_mid_combat_rejoins_its_pair_w
     EXPECT_FALSE(_session->isPlayerControlled(_trask->id()));
 }
 
+// Quick reconnect (docs/COOP.md): a paired guest leaves with a goodbye and joins
+// again at once with its token. The host takes the character out of its world
+// on the leave and brings back the one it kept: one character, the same gear,
+// whether the goodbye arrived first or the new connection did.
+TEST_F(CoopFreeHostileTest, a_paired_guest_quick_reconnect_leaves_one_character_with_its_gear) {
+    // Real items: base types that equip on the body and in the right hand,
+    // and templates for the guest's clothes, pistol and medpacs.
+    auto baseItems = std::shared_ptr<TwoDA>(TwoDA::Builder()
+                                                .columns({"equipableslots", "stacking"})
+                                                .row({std::to_string(1u << InventorySlots::body), "1"})
+                                                .row({std::to_string(1u << InventorySlots::rightWeapon), "1"})
+                                                .row({"0", "10"})
+                                                .build());
+    ON_CALL(_engine.resourceModule().twoDas(), get("baseitems")).WillByDefault(Return(baseItems));
+    const std::pair<const char *, int> templates[] {{"g_a_clothes01", 0}, {"g_w_blstrpstl001", 1}, {"g_i_medeqpmnt01", 2}};
+    for (const auto &[resref, baseItem] : templates) {
+        auto blueprint = Gff::Builder()
+                             .field(Gff::Field::newResRef("TemplateResRef", resref))
+                             .field(Gff::Field::newCExoString("Tag", resref))
+                             .field(Gff::Field::newInt("BaseItem", baseItem))
+                             .field(Gff::Field::newDword("AddCost", 30))
+                             .build();
+        ON_CALL(_engine.resourceModule().gffs(), get(resref, ResType::Uti)).WillByDefault(Return(blueprint));
+    }
+
+    startFree(false, "paired", 1);
+    _game->setCoopSession(_session);
+    struct Detach {
+        Game &game;
+        ~Detach() { game.setCoopSession(nullptr); }
+    } detach {*_game};
+    bothJoinTheParty();
+    ASSERT_TRUE(_session->restorePartyPreferences("{\"version\":1,\"players\":{},\"pairedNpc\":1}"));
+
+    // Alice brings worn clothes, a pistol in her right hand and medpacs.
+    auto alice = sampleGuest();
+    alice.items.clear();
+    alice.items.push_back({"g_a_clothes01", 1, static_cast<uint8_t>(InventorySlots::body)});
+    alice.items.push_back({"g_w_blstrpstl001", 1, static_cast<uint8_t>(InventorySlots::rightWeapon)});
+    alice.items.push_back({"g_i_medeqpmnt01", 3, net::kGuestInventory});
+    const auto joinAs = [&](net::ConnectionId connection, uint64_t token, const std::string &character) {
+        _fake->connect(connection);
+        auto message = hello("Alice", token);
+        message.mode = "paired";
+        say(connection, message);
+        exchange();
+        auto guest = alice;
+        guest.name = character;
+        say(connection, net::SlotRequest());
+        say(connection, guest);
+        exchange();
+        auto welcomes = _fake->received<net::Welcome>(connection, net::MessageType::Welcome);
+        return welcomes.empty() ? uint64_t(0) : welcomes.back().rejoinToken;
+    };
+    const uint64_t token = joinAs(1, 0, "Alice");
+    ASSERT_NE(0u, token);
+    tick();
+    tick();
+
+    const auto guestId = [this]() -> uint32_t {
+        auto status = clientStatus("Alice");
+        if (status.empty() || !status.contains("guest")) return 0;
+        return static_cast<uint32_t>(status.at("guest").as_object().at("id").to_number<int64_t>());
+    };
+    const auto aliceCharacters = [this]() {
+        size_t count = 0;
+        for (const auto &object : _area->getObjectsByType(ObjectType::Creature)) {
+            if (object && object->name() == "Alice") {
+                ++count;
+            }
+        }
+        return count;
+    };
+    /** What the guest's character wears: slot -> resref. */
+    const auto worn = [&]() {
+        std::map<int, std::string> gear;
+        // No character while Alice is away: id 0 is OBJECT_SELF, which the lookup refuses.
+        const uint32_t id = guestId();
+        if (auto creature = id ? _game->getObjectById<Creature>(id) : nullptr) {
+            for (const auto &[slot, item] : creature->equipment()) {
+                if (item) {
+                    gear[slot] = item->blueprintResRef();
+                }
+            }
+        }
+        return gear;
+    };
+    /** Items in the guest's own bag and in the party's shared inventory, by resref and stack. */
+    const auto carried = [&]() {
+        std::map<std::string, int> held;
+        // No character while Alice is away: id 0 is OBJECT_SELF, which the lookup refuses.
+        const uint32_t id = guestId();
+        if (auto creature = id ? _game->getObjectById<Creature>(id) : nullptr) {
+            for (const auto &item : creature->items()) {
+                if (item) held["guest:" + item->blueprintResRef()] += item->stackSize();
+            }
+        }
+        for (const auto &item : _player->items()) {
+            if (item) held["party:" + item->blueprintResRef()] += item->stackSize();
+        }
+        return held;
+    };
+
+    ASSERT_NE(0u, guestId()) << "Alice's character is in the world";
+    ASSERT_EQ(1u, aliceCharacters());
+    const std::map<int, std::string> gear {{InventorySlots::body, "g_a_clothes01"}, {InventorySlots::rightWeapon, "g_w_blstrpstl001"}};
+    ASSERT_EQ(gear, worn()) << "Alice wears her clothes and holds her pistol";
+    const auto inventory = carried();
+    ASSERT_EQ(3, inventory.count("party:g_i_medeqpmnt01") ? inventory.at("party:g_i_medeqpmnt01") : 0)
+        << "her medpacs joined the party's inventory";
+    const auto xp = clientStatus("Alice").at("guest").as_object().at("xp").to_number<int64_t>();
+
+    // The guest's game says goodbye as it closes the session, then joins again.
+    say(1, net::Bye {"session ended"});
+    exchange();
+    tick();
+    EXPECT_EQ(0u, aliceCharacters()) << "the character leaves the world with its player";
+    EXPECT_EQ(1, guestRecords()) << "and the host keeps it for the token";
+    EXPECT_EQ(3, carried()["party:g_i_medeqpmnt01"]) << "the party keeps the medpacs meanwhile";
+
+    EXPECT_EQ(token, joinAs(2, token, "Impostor")) << "the same seat, without asking";
+    tick();
+    tick();
+    EXPECT_EQ(1u, aliceCharacters()) << "one character, not a second one beside a left-over";
+    EXPECT_EQ(1, guestRecords());
+    EXPECT_EQ("Alice", characterOf("Alice")) << "the kept character, not the one resubmitted";
+    EXPECT_EQ(gear, worn()) << "the same gear in the same slots";
+    EXPECT_EQ(inventory, carried()) << "nothing lost or duplicated";
+    EXPECT_EQ(xp, clientStatus("Alice").at("guest").as_object().at("xp").to_number<int64_t>());
+    EXPECT_TRUE(_session->isPairedGuestCompanion(_mission->id())) << "the partner comes back too";
+
+    // A goodbye lost on the way: the new connection arrives while the old one
+    // is still open. The host replaces it, and still keeps one character.
+    EXPECT_EQ(token, joinAs(3, token, "Alice"));
+    exchange();
+    tick();
+    tick();
+    EXPECT_TRUE(_fake->wasClosedByHost(2)) << "the old connection is closed for the new one";
+    EXPECT_EQ(1u, aliceCharacters());
+    EXPECT_EQ(1, guestRecords());
+    EXPECT_EQ(1u, _session->players().size());
+    EXPECT_EQ(gear, worn());
+    EXPECT_EQ(inventory, carried());
+}
+
 class CoopClientHostileTest : public CoopNetTest {
 protected:
     void SetUp() override {
@@ -13701,4 +13846,297 @@ TEST_F(CoopPairedSessionTest, a_save_keeps_the_guests_character_with_its_id_gear
     for (const auto &slot : _client.take<net::SlotAssign>(net::MessageType::SlotAssign)) {
         EXPECT_NE(net::SlotStatus::Waiting, slot.status) << "the slot never waits for a new character";
     }
+}
+
+// Quick reconnect (docs/COOP.md): a guest's Co-op screen in game offers it, and
+// asks first. It leaves and joins the same target again, as the same player
+// with the token saved for that target, so the host gives the seat and the
+// saved character back. The host here is a raw transport on the loopback.
+namespace {
+
+struct RawHost {
+    std::unique_ptr<net::ITransport> transport;
+    std::vector<net::ConnectionId> connected;
+    std::set<net::ConnectionId> disconnected;
+    std::vector<std::pair<net::ConnectionId, net::Hello>> hellos;
+    std::vector<net::ConnectionId> byes;
+
+    void poll() {
+        std::vector<net::TransportEvent> events;
+        transport->poll(events);
+        for (auto &event : events) {
+            if (event.type == net::TransportEventType::Connected) {
+                connected.push_back(event.connection);
+            } else if (event.type == net::TransportEventType::Disconnected) {
+                disconnected.insert(event.connection);
+            } else if (event.type == net::TransportEventType::Message && !event.data.empty()) {
+                if (event.data[0] == static_cast<uint8_t>(net::MessageType::Hello)) {
+                    net::Hello hello;
+                    if (net::decode(event.data, hello)) {
+                        hellos.push_back({event.connection, hello});
+                    }
+                } else if (event.data[0] == static_cast<uint8_t>(net::MessageType::Bye)) {
+                    byes.push_back(event.connection);
+                }
+            }
+        }
+    }
+
+    template <class T>
+    void send(net::ConnectionId connection, const T &message) {
+        transport->send(connection, net::encode(message), net::SendMode::Reliable);
+    }
+};
+
+} // namespace
+
+class CoopQuickReconnectTest : public CoopMenuHostingTest {
+protected:
+    void SetUp() override {
+        CoopMenuHostingTest::SetUp();
+        // Leaving a guest's session goes to the main menu only with a module loaded.
+        TestGameModule::setActiveModule(*_game, false);
+        _dir = std::filesystem::temp_directory_path() / ("reone_quick_reconnect_" + std::to_string(std::random_device {}()));
+        std::filesystem::create_directories(_dir);
+        _configPath = _engine.options().game.configurationPath;
+        _engine.options().game.configurationPath = _dir / "reone.cfg"; // coop_rejoin.json goes beside it
+    }
+
+    void TearDown() override {
+        CoopMenuHostingTest::TearDown();
+        _engine.options().game.configurationPath = _configPath;
+        std::error_code ec;
+        std::filesystem::remove_all(_dir, ec);
+    }
+
+    uint16_t port() const override { return 27975; }
+    uint16_t guestPort() const { return 27976; }
+    std::string target() const { return "127.0.0.1:" + std::to_string(guestPort()); }
+
+    bool hostReady(RawHost &host) {
+        std::string error;
+        host.transport = net::createHostTransport(guestPort(), 4, error);
+        EXPECT_TRUE(host.transport) << error;
+        return static_cast<bool>(host.transport);
+    }
+
+    /**
+     * The guest's session and the raw host exchange until \p done or ten
+     * seconds pass. With \p preparation, a finished file check opens its
+     * session, as Game::update does; without, a real check under way is left
+     * for finishPreparation to replace with the fixture's files.
+     */
+    bool pumpGuest(RawHost &host, const std::function<bool()> &done, bool preparation = true) {
+        auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+        while (std::chrono::steady_clock::now() < deadline) {
+            if (auto *coop = _game->coop()) {
+                coop->pollNetwork();
+            }
+            host.poll();
+            if (preparation) {
+                _game->pollCoopPreparation();
+            }
+            if (done()) {
+                return true;
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+        return false;
+    }
+
+    /** The join box's Connect, then the host lets the guest in with a companion. */
+    bool joinAndPlay(RawHost &host, uint64_t token) {
+        std::string error;
+        if (!_game->startCoopJoin(target(), error)) {
+            ADD_FAILURE() << error;
+            return false;
+        }
+        if (!finishPreparation()) {
+            ADD_FAILURE() << "the guest's session did not open: " << _game->coopPreparationError();
+            return false;
+        }
+        const size_t seen = host.hellos.size();
+        if (!pumpGuest(host, [&]() { return host.hellos.size() > seen; })) {
+            ADD_FAILURE() << "no hello reached the host";
+            return false;
+        }
+        welcome(host, host.hellos.back().first, token);
+        net::SlotAssign slot;
+        slot.status = net::SlotStatus::Assigned;
+        slot.creatureId = 4242;
+        slot.tag = "end_trask";
+        host.send(host.hellos.back().first, slot);
+        return pumpGuest(host, [&]() {
+            return _game->coop() && _game->coop()->joinProgress() == CoopSession::JoinProgress::Joined;
+        });
+    }
+
+    void welcome(RawHost &host, net::ConnectionId connection, uint64_t token) {
+        net::Welcome message;
+        message.clientId = 1;
+        message.mode = "story";
+        message.rejoinToken = token;
+        host.send(connection, message);
+    }
+
+    bool shows(const std::string &label) const {
+        auto labels = shown();
+        return std::find(labels.begin(), labels.end(), label) != labels.end();
+    }
+
+    std::filesystem::path _dir;
+    std::filesystem::path _configPath;
+};
+
+TEST_F(CoopQuickReconnectTest, only_a_guest_gets_quick_reconnect_and_it_asks_first) {
+    if (!net::socketTransportAvailable()) {
+        GTEST_SKIP() << "built without GameNetworkingSockets";
+    }
+    // A host's Co-op screen never has it.
+    ASSERT_TRUE(host("Host Co-op"));
+    _menu->update(0.0f);
+    EXPECT_FALSE(shows("Quick reconnect"));
+    EXPECT_FALSE(_game->canQuickReconnect());
+    EXPECT_EQ(nullptr, _game->coopJoinTarget()) << "a host keeps no join target";
+    std::string error;
+    EXPECT_FALSE(_game->quickReconnectCoop(error));
+    EXPECT_TRUE(_game->coop() && _game->coop()->isHost()) << "a host's session is left alone: " << error;
+    _game->endCoopSession();
+
+    // Nor a single-player game's.
+    _menu->update(0.0f);
+    EXPECT_FALSE(shows("Quick reconnect"));
+
+    // A guest's does, once in the game.
+    RawHost host;
+    ASSERT_TRUE(hostReady(host));
+    ASSERT_TRUE(joinAndPlay(host, 77));
+    _menu->update(0.0f);
+    EXPECT_TRUE(shows("Quick reconnect")) << _menu->statusText();
+    EXPECT_TRUE(shows("Leave the game"));
+    EXPECT_TRUE(_game->canQuickReconnect());
+
+    // It asks first; Cancel changes nothing.
+    auto *session = _game->coop();
+    ASSERT_TRUE(press("Quick reconnect"));
+    _menu->update(0.0f);
+    EXPECT_EQ((std::vector<std::string> {"Reconnect"}), shown());
+    EXPECT_EQ("Cancel", _buttons[5]->text().text);
+    EXPECT_NE(std::string::npos, _menu->statusText().find("Reconnect to the host?")) << _menu->statusText();
+    _buttons[5]->handleClick(0, 0);
+    _menu->update(0.0f);
+    EXPECT_TRUE(shows("Quick reconnect"));
+    EXPECT_EQ(session, _game->coop()) << "still the same session";
+    EXPECT_FALSE(_game->coopPreparing());
+    EXPECT_TRUE(_menu->isOpen());
+}
+
+TEST_F(CoopQuickReconnectTest, a_guest_rejoins_the_same_target_as_the_same_player) {
+    if (!net::socketTransportAvailable()) {
+        GTEST_SKIP() << "built without GameNetworkingSockets";
+    }
+    RawHost host;
+    ASSERT_TRUE(hostReady(host));
+    ASSERT_TRUE(joinAndPlay(host, 0x5151515151515151ull));
+    ASSERT_TRUE(_game->coopJoinTarget());
+    EXPECT_EQ(target(), _game->coopJoinTarget()->address) << "the join keeps its target";
+    EXPECT_EQ(CoopRole::Client, _game->coopJoinTarget()->role);
+    const auto first = host.hellos.back();
+    EXPECT_EQ(0u, first.second.rejoinToken) << "a first join has no token";
+
+    _menu->update(0.0f);
+    ASSERT_TRUE(press("Quick reconnect"));
+    _menu->update(0.0f);
+    ASSERT_TRUE(press("Reconnect"));
+    _menu->update(0.0f);
+
+    // The old session goes with a goodbye, and the same join starts again.
+    EXPECT_EQ(nullptr, _game->coop());
+    EXPECT_FALSE(_menu->isOpen()) << "the in-game screen gives way to the main menu's";
+    EXPECT_TRUE(_game->coopPreparing());
+    EXPECT_TRUE(_game->coopQuickReconnecting());
+    EXPECT_EQ("the host at " + target(), _game->coopPreparationTarget());
+    auto lines = _game->coopStatusLines(false);
+    ASSERT_FALSE(lines.empty());
+    EXPECT_EQ(0u, lines[0].rfind("Reconnecting to the host", 0)) << lines[0];
+    ASSERT_TRUE(pumpGuest(host, [&]() { return host.disconnected.count(first.first) > 0; }, false)) << "the host sees the leave";
+    EXPECT_EQ((std::vector<net::ConnectionId> {first.first}), host.byes) << "a clean leave: the host was told goodbye";
+
+    // The main menu's Co-op screen shows it under way.
+    _menu = std::make_unique<CoopMenu>(*_game, _engine.services(), CoopMenu::Place::MainMenu);
+    _menu->init();
+    _menu->open();
+    _menu->update(0.0f);
+    EXPECT_EQ(0u, _menu->statusText().rfind("Reconnecting...", 0)) << _menu->statusText();
+    EXPECT_TRUE(shows("Cancel"));
+
+    ASSERT_TRUE(finishPreparation());
+    ASSERT_TRUE(_game->coop() && _game->coop()->isClient());
+    ASSERT_TRUE(_game->coopJoinTarget());
+    EXPECT_EQ(target(), _game->coopJoinTarget()->address) << "the same target again";
+    EXPECT_TRUE(_game->coopQuickReconnecting()) << "until the host welcomes it back";
+    ASSERT_TRUE(pumpGuest(host, [&]() { return host.hellos.size() == 2; }));
+    const auto again = host.hellos.back();
+    EXPECT_NE(first.first, again.first);
+    EXPECT_EQ(first.second.playerName, again.second.playerName) << "the same player";
+    EXPECT_EQ(0x5151515151515151ull, again.second.rejoinToken)
+        << "with the token the host gave, which brings back its seat and saved character";
+
+    welcome(host, again.first, 0x5151515151515151ull);
+    ASSERT_TRUE(pumpGuest(host, [&]() { return !_game->coopQuickReconnecting(); }));
+    _menu->update(0.0f);
+    EXPECT_EQ(std::string::npos, _menu->statusText().find("Reconnecting")) << _menu->statusText();
+    lines = _game->coopStatusLines(false);
+    for (const auto &line : lines) {
+        EXPECT_EQ(std::string::npos, line.find("Reconnecting to the host")) << line;
+    }
+}
+
+TEST_F(CoopQuickReconnectTest, a_failed_quick_reconnect_returns_to_the_join_page_with_the_reason) {
+    if (!net::socketTransportAvailable()) {
+        GTEST_SKIP() << "built without GameNetworkingSockets";
+    }
+    RawHost host;
+    ASSERT_TRUE(hostReady(host));
+    ASSERT_TRUE(joinAndPlay(host, 9));
+    std::string error;
+    ASSERT_TRUE(_game->quickReconnectCoop(error)) << error;
+    ASSERT_TRUE(_game->coopQuickReconnecting());
+
+    // The new session is refused (the host's game was replaced, say).
+    _menu = std::make_unique<CoopMenu>(*_game, _engine.services(), CoopMenu::Place::MainMenu);
+    _menu->init();
+    _menu->open();
+    ASSERT_TRUE(finishPreparation());
+    ASSERT_TRUE(pumpGuest(host, [&]() { return host.hellos.size() == 2; }));
+    net::Reject reject;
+    reject.reason = net::RejectReason::SessionFull;
+    host.send(host.hellos.back().first, reject);
+    ASSERT_TRUE(pumpGuest(host, [&]() {
+        return _game->coop() && _game->coop()->joinProgress() == CoopSession::JoinProgress::Failed;
+    }));
+    EXPECT_TRUE(_game->coopQuickReconnectFailed());
+    EXPECT_FALSE(_game->coopQuickReconnecting()) << "no Reconnecting line once it failed";
+    _menu->update(0.0f);
+    EXPECT_EQ(nullptr, _game->coop());
+    EXPECT_NE(std::string::npos, _menu->statusText().find("Quick reconnect failed: ")) << _menu->statusText();
+    EXPECT_TRUE(shows("Join by invite")) << "back on the join page";
+
+    // A failure before connecting says so too.
+    ASSERT_TRUE(joinAndPlay(host, 10));
+    ASSERT_TRUE(_game->quickReconnectCoop(error)) << error;
+    CoopPreparedFiles broken;
+    broken.error = "Cannot read the engine executable for the co-op build identity.";
+    TestGameModule::prepareCoopFilesWith(*_game, broken);
+    auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    while (_game->coopPreparing() && std::chrono::steady_clock::now() < deadline) {
+        _game->pollCoopPreparation();
+        std::this_thread::yield();
+    }
+    EXPECT_FALSE(_game->coopQuickReconnecting());
+    EXPECT_EQ("Quick reconnect failed: Cannot read the engine executable for the co-op build identity.",
+              _game->coopPreparationError());
+    _menu->update(0.0f);
+    EXPECT_NE(std::string::npos, _menu->statusText().find("Quick reconnect failed: ")) << _menu->statusText();
+    EXPECT_TRUE(shows("Join by invite"));
 }

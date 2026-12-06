@@ -222,8 +222,8 @@ void CoopSession::hostApplySteering() {
                                     const glm::vec3 free = actor->position();
                                     area.determineObjectRoom(*actor);
                                     ++client.steerUnstuck;
-                                    info(str(boost::format("Co-op: %s's character could not step from (%.2f, %.2f); moved to the free spot (%.2f, %.2f)") %
-                                             client.name % from.x % from.y % free.x % free.y));
+                                    info(LogChannel::Global, "Co-op: %s's character could not step from (%.2f, %.2f); moved to the free spot (%.2f, %.2f)",
+                                         client.name, from.x, from.y, free.x, free.y);
                                 }
                             }
                         }

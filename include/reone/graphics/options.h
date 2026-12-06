@@ -68,6 +68,8 @@ struct GraphicsOptions {
      * driver's two-second present limit (SwapStallWatch). Windows only.
      */
     bool swapStallRecovery {true};
+    /** Ask for a debug context and log what the driver reports through KHR_debug. */
+    bool debugOutput {false};
     bool grass {true};
     /**
      * Draw the shadow of the selected shadow light, or none at all.

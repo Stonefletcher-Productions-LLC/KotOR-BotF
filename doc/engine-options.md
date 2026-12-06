@@ -40,8 +40,9 @@ soundvol | sound volume in percents | 85
 movievol | movie volume in percents | 85
 voices2d | number of 2D voices, half for streams | 24
 voices3d | number of 3D voices | 16
-logsev | minimum log severity | 1 
-logch | log channel mask | 1
+logsev | log levels, see below | info
+logch | deprecated: an old channel mask, read onto the log levels | 0
+renderdiag | log render diagnostics (once per problem) whatever the log levels | 1
 
 Options can be passed on the command line, e.g. `engine --game GAME_DIR --dev 1`, or set as `name=value` in `reone.cfg` in the current working directory. Command-line values take precedence. GUI scale values must be finite and greater than zero.
 
@@ -52,6 +53,7 @@ Developer mode facilitates debugging of the engine. Enabling developer mode has 
 - Warp button is enabled in the main menu
 - First person camera can be toggled using the V key
 - Game speed can be changed using "+" and "-" keys
+- OpenGL errors and warnings from the driver are logged, where it supports `KHR_debug`
 
 ### Full-Resolution World
 
@@ -75,27 +77,21 @@ In fullscreen the window takes the desktop's size, or with a refresh rate the ne
 - 3 - 8x
 - 4 - 16x
 
-### Log Severity
+### Log Levels
 
-- 0 - Debug
-- 1 - Info
-- 2 - Warning
-- 3 - Error
-- 4 - None
+`logsev` sets how much each log channel writes, as entries separated by commas:
 
-### Log Channels
+- A level on its own is the default for every channel, as in `logsev=debug`.
+- `channel=level` gives one channel a level of its own, as in `logsev=info,script=trace`.
+- A channel's level decides everything it writes, warnings and errors included, so `graphics=error` hides graphics warnings and `script=off` silences scripts.
+- A channel on its own logs from trace. A later entry wins, and names match whatever their case.
 
-The channel mask filters debug and info messages. Warnings and errors are logged whatever their channel.
+Levels, from the most written to the least: `trace`, `debug`, `info`, `warn`, `error` and `off`. Without a level on its own, the default is `info`.
 
-- 1 - General
-- 2 - Resources
-- 4 - Resources (verbose)
-- 8 - Graphics
-- 16 - Audio
-- 32 - GUI
-- 64 - Perception
-- 128 - Conversation
-- 256 - Combat
-- 512 - Script
-- 1024 - Script (verbose)
-- 2048 - Script (very verbose)
+Channels: `global`, `resources`, `graphics`, `audio`, `gui`, `perception`, `conversation`, `combat`, `script` and `render`. The script channel logs script runs and the engine actions they call at debug, and every instruction at trace. The render channel logs render diagnostics, once per problem, and is on unless `renderdiag` is 0.
+
+An entry the engine can't read is skipped, with a warning on the error stream and in the log saying why. Without a level on its own, and without a number, the default is `info`.
+
+A command line written for the older options still works: a numeric `logsev` is read as the old minimum severity, 0 for debug through 4 for off, and `logch` puts the channels its mask names at that severity and the rest at warn, which is what the mask did. Both say on the error stream that their text is old. An old `logch` line in `reone.cfg` is read the same way, and `--logch` still parses.
+
+`logsev` can be given only once in `reone.cfg`, so list every channel in that one value. A `--logsev` on the command line replaces the one in `reone.cfg`; the two aren't merged. On the command line, quote a spec that has spaces in it, as in `--logsev "warn, script=debug"`, or the part after the space is lost.

@@ -188,7 +188,7 @@ void Conversation::start(const std::shared_ptr<Dialog> &dialog, const std::share
     // dialog, which a first line held by the dialog gate would expose.
     _currentEntry = nullptr;
     _replies.clear();
-    debug("Start " + dialog->resRef, LogChannel::Conversation);
+    debug(LogChannel::Conversation, "Start %s", dialog->resRef);
 
     _paused = false;
     _endReached = false;
@@ -595,6 +595,10 @@ void Conversation::finish(bool runsEndScript, bool aborted) {
         return;
     }
 
+    // The end script may start the next conversation after a short delay, and
+    // the summary of what changed waits for the whole exchange.
+    _game.statusSummary().hold(kStatusSummaryConversationGrace);
+
     // A reply script can hand the screen to something else before the
     // conversation ends -- PlayPazaak opens the pazaak board from a dialogue
     // action -- so only return to the world if the conversation still owns it.
@@ -666,7 +670,7 @@ static std::string getVariedSound(const Dialog::EntryReply &node, int variation)
 void Conversation::loadEntry(int index, bool start) {
     auto generation = _generation;
     auto dialog = _dialog; // retain nodes across callbacks, including conditions
-    debug("Load entry " + std::to_string(index), LogChannel::Conversation);
+    debug(LogChannel::Conversation, "Load entry %d", index);
     if (start) {
         _game.areaMusic().playDialogAmbientTrack(_dialog->ambientTrack);
     }
@@ -1275,7 +1279,7 @@ void Conversation::pickReply(int index) {
     }
     auto generation = _generation;
     const Dialog::EntryReply &reply = *_replies[index];
-    debug("Pick reply " + std::to_string(index), LogChannel::Conversation);
+    debug(LogChannel::Conversation, "Pick reply %d", index);
 
     // The chosen reply goes to the dialog list under the party leader's name.
     if (auto leader = _game.party().getLeader()) {

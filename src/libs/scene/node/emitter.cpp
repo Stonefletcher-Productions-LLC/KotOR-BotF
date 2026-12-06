@@ -636,7 +636,6 @@ void EmitterSceneNode::renderLeafs(IRenderPass &pass, const std::vector<SceneNod
         return;
     }
     auto emitterRight = glm::vec3(_absTransform[0]);
-    auto emitterUp = glm::vec3(_absTransform[1]);
     auto emitterForward = glm::vec3(_absTransform[2]);
 
     auto &cameraNode = _sceneGraph.camera()->get();
@@ -692,11 +691,15 @@ void EmitterSceneNode::renderLeafs(IRenderPass &pass, const std::vector<SceneNod
         glm::vec3 right, up;
         bool spins = false;
         switch (emitter->renderMode) {
-        case ModelNode::Emitter::RenderMode::BillboardToLocalZ:
-            right = emitterUp;
-            up = emitterRight;
+        case ModelNode::Emitter::RenderMode::BillboardToLocalZ: {
+            // The quad lies in the emitter's X-Y plane and faces along its +Z,
+            // otherwise back face culling removes it (class selection smoke).
+            auto basis = particleutil::buildLocalZBillboardBasis(_absTransform);
+            right = basis.right;
+            up = basis.up;
             spins = true;
             break;
+        }
         case ModelNode::Emitter::RenderMode::MotionBlur: {
             // Particle velocity is already in world space. A particle that
             // inherits the emitter's motion (a blaster bolt) moves with it, so
