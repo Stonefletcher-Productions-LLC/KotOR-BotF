@@ -426,18 +426,21 @@ Fingerprint fingerprintInstallAt(std::chrono::system_clock::time_point scanStart
             return 0;
         }
         if (guardedProgress && !guardedProgress(0)) return 0;
-#ifdef _WIN32
-        StableReadHandle file(path);
-        if (!file) return 0; // An active writer/deleter cannot yield a stable fingerprint.
-#endif
-        const auto before = fileStamp(path);
-        const bool safeToCache = before && before->cacheable && !cachePath.empty() &&
-                                 validCacheKey(cacheKey) && outsideWriteWindow(*before, scanStart);
-        if (safeToCache) {
+        auto cacheable = [&](const std::optional<FileStamp> &stamp) {
+            return stamp && stamp->cacheable && !cachePath.empty() &&
+                   validCacheKey(cacheKey) && outsideWriteWindow(*stamp, scanStart);
+        };
+        // A stored digest is reused on the file's metadata alone, read without
+        // opening the file's contents. Opening them is what antivirus scans:
+        // after a Defender signature update each first open took about 10 ms,
+        // over a minute for a modded install's 21,000 files, on every first
+        // launch of the day. A metadata query took 0.15 ms and was not scanned.
+        // A file that another program holds open for writing is therefore not
+        // refused here any more; its edit is found by the next scan after it
+        // is closed, as on the other platforms.
+        if (const auto listed = fileStamp(path); cacheable(listed)) {
             if (auto it = priorCache.find(cacheKey);
-                it != priorCache.end() && it->second.stamp == *before && it->second.digest != 0) {
-                const auto after = fileStamp(path);
-                if (!after || !(*before == *after)) return 0;
+                it != priorCache.end() && it->second.stamp == *listed && it->second.digest != 0) {
                 {
                     std::lock_guard<std::mutex> lock(cacheMutex);
                     nextCache.emplace(cacheKey, it->second);
@@ -446,6 +449,12 @@ Fingerprint fingerprintInstallAt(std::chrono::system_clock::time_point scanStart
                 return it->second.digest;
             }
         }
+#ifdef _WIN32
+        StableReadHandle file(path);
+        if (!file) return 0; // An active writer/deleter cannot yield a stable fingerprint.
+#endif
+        const auto before = fileStamp(path);
+        const bool safeToCache = cacheable(before);
         uint64_t digest = 0;
         {
             ContentReadGate::Pass pass(readGate);
@@ -472,10 +481,9 @@ Fingerprint fingerprintInstallAt(std::chrono::system_clock::time_point scanStart
 
     // Opening a file for reading can be slow on Windows while antivirus has
     // not yet cleared it, for example after a signature update: Defender took
-    // 3.5 to 6 ms a file. Even when every digest comes from the cache, each
-    // file is still opened to keep writers out, so the files are checked
-    // several at a time. Measured on 3,000 game files: 10 to 18 s one at a
-    // time, under 2 s eight at a time.
+    // 3.5 to 10 ms a file. Files whose digest is not in the cache are opened
+    // and read, so the files are checked several at a time. Measured on 3,000
+    // game files: 10 to 18 s one at a time, under 2 s eight at a time.
     auto digestAll = [&](const std::vector<std::pair<std::string, std::filesystem::path>> &files,
                          std::vector<uint64_t> &digests) -> bool {
         digests.assign(files.size(), 0);
