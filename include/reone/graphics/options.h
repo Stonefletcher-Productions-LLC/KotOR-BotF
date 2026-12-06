@@ -56,6 +56,13 @@ struct GraphicsOptions {
      */
     bool stretch {false};
     bool vsync {true};
+    /**
+     * Draw each frame to a framebuffer of the engine's own and copy the
+     * finished picture to the window in one step (IContext::beginFrame), so
+     * the window never holds a half-drawn frame. Off, and in ReShade-friendly
+     * mode, the frame is drawn straight to the window's back buffer.
+     */
+    bool offscreenFrame {true};
     bool grass {true};
     /**
      * Draw the shadow of the selected shadow light, or none at all.
