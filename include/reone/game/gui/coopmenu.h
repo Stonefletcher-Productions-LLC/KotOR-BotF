@@ -30,7 +30,9 @@ namespace game {
  * optional; ip:port works too), with Connecting... and the reason when a
  * join fails. In game, from Options: the join code with Copy and New code,
  * the players, Stop hosting or Leave; a single-player game can start
- * hosting from here.
+ * hosting from here. A guest also gets Quick reconnect there: after a
+ * confirmation it leaves and joins the same host again at once (Game::
+ * quickReconnectCoop), to get the host's world afresh.
  */
 class CoopMenu : public GameGUI {
 public:
@@ -75,7 +77,8 @@ private:
         Session,
         Invites,
         Help,
-        Companions
+        Companions,
+        ConfirmReconnect // a guest's Quick reconnect, waiting for Reconnect or Cancel
     };
 
     struct Controls {
@@ -99,6 +102,7 @@ private:
     std::function<void()> _loadGame;
     std::function<void()> _onClosed;
     bool _endRequested {false};
+    bool _reconnectRequested {false}; // Quick reconnect confirmed: runs on the next update, as Leave does
     bool _copyInternetInvitePending {false};
     uint32_t _companionRequest {0};
     std::string _companionMessage;
@@ -141,6 +145,7 @@ private:
     void copyCode();
     void copyPeerInvite(bool tailscale);
     void leave();
+    void quickReconnect();
 };
 
 } // namespace game
