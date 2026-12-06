@@ -268,6 +268,16 @@ void AreaMusicPlayer::load(std::shared_ptr<const Area> area) {
 // entered, as changed since.
 void AreaMusicPlayer::start() {
     _started = true;
+    // What the area asks for as it is arrived in: with "Area music: playing"
+    // (or "found no voice") after it, the log shows whether music started.
+    if (_area) {
+        const std::string name = _area->tag().empty() ? _area->name() : _area->tag();
+        const std::string ambient = ambientTrack(ambientTrackRow());
+        info("Area music: start in " + name + ": background " + (_musicOn ? "on" : "off") + " (" +
+             (backgroundTrack().empty() ? "none" : backgroundTrack()) + ", delay " + std::to_string(_musicDelay) +
+             " ms), battle " + (_battleOn ? "on" : "off") + ", ambient " + (_ambientOn ? "on" : "off") + " (" +
+             (ambient.empty() ? "none" : ambient) + ")" + (_night ? ", night" : ""));
+    }
     if (_battleOn) {
         switchBattleMusic(true, battleTrack());
     } else {

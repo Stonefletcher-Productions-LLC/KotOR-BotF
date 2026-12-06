@@ -4717,6 +4717,9 @@ void Game::playMusic(const std::string &resRef, resource::IAudioClips *clips) {
     _musicResRef = resRef;
     // Menu music suspends the area music.
     if (!resRef.empty()) {
+        if (_areaMusic.started()) {
+            info("Area music: menu music " + resRef + " suspends the area's music");
+        }
         _areaMusic.stopSounds();
     }
 }
