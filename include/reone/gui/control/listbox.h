@@ -334,6 +334,7 @@ public:
     void setItemOffset(int offset);
 
     Control &protoItem() const { return *_protoItem; }
+    bool hasProtoItem() const { return static_cast<bool>(_protoItem); }
     Control *protoItemOrNull() const { return _protoItem.get(); }
     /**
      * Takes \p list's prototype as this list's too. Each of the two places it

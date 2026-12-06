@@ -57,6 +57,15 @@ static int scalePixels(int pixels, float scale) {
     return std::max(1, static_cast<int>(std::lround(pixels * scale)));
 }
 
+// The prototype row starts inside the list, where the chart can place its
+// cells from it.
+static bool protoInsideList(const Control::Extent &proto, const Control::Extent &list) {
+    return proto.width > 0 && proto.height > 0 &&
+           proto.left >= list.left && proto.top >= list.top &&
+           proto.left < list.left + list.width &&
+           proto.top < list.top + list.height;
+}
+
 std::shared_ptr<IconChain> addIconSelectionChain(
     IGUI &gui,
     bool tslPresentation,
@@ -76,6 +85,10 @@ std::shared_ptr<IconChain> addIconSelectionChain(
         chain->setHilightColor(hilightColor);
     }
     float layoutScale = gui.scale();
+    // The cells, icons and arrows are sized in stock canvas units. A layout
+    // from a larger canvas (a 1920x1080 pack) draws its list in more units,
+    // so they grow with it rather than sit at a third of their size.
+    float unitScale = layoutScale * gui.authoredUnitScale();
     auto scrollBar = sourceList.scrollBarOrNull();
     if (scrollBar) {
         // Restretch the bar to the grid panel's plain GUI scale, then slim
@@ -96,7 +109,7 @@ std::shared_ptr<IconChain> addIconSelectionChain(
             /* leftSide = */ false,
             layoutScale);
     }
-    int cellSize = scalePixels(kIconCellSize, layoutScale);
+    int cellSize = scalePixels(kIconCellSize, unitScale);
     chain->setCellSize(cellSize);
     auto &listExtent = sourceList.extent();
     // The cells keep to the place the layout gives the prototype, which the
@@ -106,6 +119,16 @@ std::shared_ptr<IconChain> addIconSelectionChain(
     int protoLeft = static_cast<int>(authoredProto.left * layoutScale) - static_cast<int>(authoredList.left * layoutScale);
     int protoWidth = static_cast<int>(authoredProto.width * layoutScale);
     int contentInsetY = static_cast<int>(authoredProto.top * layoutScale) - static_cast<int>(authoredList.top * layoutScale);
+    if (!protoInsideList(authoredProto, authoredList)) {
+        // A layout pack that enlarged the list but left its prototype at
+        // stock coordinates puts the prototype outside the list: the first
+        // column drew left of the panel and the rows spread far apart.
+        // The cells then take the list's own room inside its border.
+        int inset = static_cast<int>((sourceList.border().dimension + sourceList.padding()) * layoutScale);
+        protoLeft = inset;
+        protoWidth = std::max(cellSize, listExtent.width - 2 * inset);
+        contentInsetY = inset;
+    }
     int originY = contentInsetY;
     int rowStep = sourceList.protoItem().extent().height;
     if (!tslPresentation) {
@@ -135,7 +158,7 @@ std::shared_ptr<IconChain> addIconSelectionChain(
         // cells and their icons intact, but distribute the columns only over
         // the unobstructed part of the panel.
         int scrollBarLeft = scrollBar->extent().left - listExtent.left;
-        int contentRight = scrollBarLeft - scalePixels(kK1ScrollBarGap, layoutScale);
+        int contentRight = scrollBarLeft - scalePixels(kK1ScrollBarGap, unitScale);
         cellRangeX = std::max(0, contentRight - cellOriginX - cellSize);
     }
     chain->setCellOrigin(cellOriginX, originY);
@@ -147,12 +170,12 @@ std::shared_ptr<IconChain> addIconSelectionChain(
     if (!tslPresentation) {
         cellStyle.backgroundTexture = textures.get(kK1CellFill, TextureUsage::GUI);
         cellStyle.linkTexture = textures.get(kK1Arrow, TextureUsage::GUI);
-        int arrowSize = scalePixels(kArrowSize, layoutScale);
+        int arrowSize = scalePixels(kArrowSize, unitScale);
         cellStyle.linkSize = {arrowSize, arrowSize};
         cellStyle.itemBorder = std::make_shared<Control::Border>();
         cellStyle.itemBorder->corner = textures.get(kK1CellBorderCorner, TextureUsage::GUI);
         cellStyle.itemBorder->edge = textures.get(kK1CellBorderEdge, TextureUsage::GUI);
-        cellStyle.itemBorder->dimension = scalePixels(kK1CellBorderDimension, layoutScale);
+        cellStyle.itemBorder->dimension = scalePixels(kK1CellBorderDimension, unitScale);
         cellStyle.borderColors = std::make_shared<IconChain::CellStyle::BorderColors>();
         cellStyle.borderColors->owned = kK1BorderGreenDim;
         cellStyle.borderColors->selected = kK1BorderGreen;
@@ -164,7 +187,7 @@ std::shared_ptr<IconChain> addIconSelectionChain(
         cellStyle.onlyDrawItemBorderWhenBright = true;
     } else {
         cellStyle.linkTexture = textures.get(kTSLArrow, TextureUsage::GUI);
-        int arrowSize = scalePixels(kArrowSize, layoutScale);
+        int arrowSize = scalePixels(kArrowSize, unitScale);
         cellStyle.linkSize = {arrowSize, arrowSize};
         cellStyle.borderColors = std::make_shared<IconChain::CellStyle::BorderColors>();
         cellStyle.borderColors->locked = kTSLLockedBorderColor;
@@ -177,7 +200,7 @@ std::shared_ptr<IconChain> addIconSelectionChain(
         cellStyle.focusedBorderColors->owned = kTSLOwnedBorderColor;
         cellStyle.focusedBorderColors->selected = kTSLSelectedBorderColor;
     }
-    cellStyle.iconSize = scalePixels(kIconSize, layoutScale);
+    cellStyle.iconSize = scalePixels(kIconSize, unitScale);
     cellStyle.dimLockedBackground = !tslPresentation;
     cellStyle.drawItemBorderFill = true;
     cellStyle.drawItemBorderBeforeIcon = tslPresentation;

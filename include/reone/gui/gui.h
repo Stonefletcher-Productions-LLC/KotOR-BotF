@@ -526,6 +526,8 @@ private:
     IGUIEventListener *_eventListener {nullptr};
 
     void fitAuthoredMenu(Control &root);
+    /** Scales list prototypes a larger-canvas layout left at stock coordinates. */
+    void scaleStockListPrototypes();
     bool _fitAuthoredMenu {false};
     glm::ivec2 _authoredMenuCanvas {0, 0};
     float _authoredUnitScale {1.0f};

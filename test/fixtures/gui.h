@@ -61,6 +61,9 @@ public:
     }
     MOCK_METHOD(float, borderScale, (), (const override));
     float listScale() const override { return 1.0f; }
+    /** How many authored units make one stock unit: more than one for a layout pack's larger canvas. */
+    float authoredUnits {1.0f};
+    float authoredUnitScale() const override { return authoredUnits; }
     MOCK_METHOD(bool, imageButtonTextPulses, (), (const override));
     MOCK_METHOD(float, pulsingAlpha, (), (const override));
     float arrowPulsingAlpha() const override { return 1.0f; }
