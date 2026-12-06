@@ -23,7 +23,15 @@
 
 #include "SDL3/SDL.h"
 
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
+
 #include "reone/system/checkutil.h"
+#include "reone/system/logutil.h"
 #include "reone/system/threadutil.h"
 
 namespace reone {
@@ -191,6 +199,29 @@ bool Window::handleKeyDownEvent(const SDL_KeyboardEvent &event) {
     return false;
 }
 
+#ifdef _WIN32
+// Makes the driver build the window's swapchain again (swapstall.h) by giving
+// the window another height: one pixel short of its own (shorter), or its own
+// back. The driver rebuilds at the next swap, so the short height is kept for
+// one frame; set and put back at once, the rebuild did not always happen.
+// Nothing else moved the stalled windows this was tried on: not pumping
+// events, not a frame change, not binding the context again, not the swap
+// interval.
+static bool resizeForRebuild(SDL_Window *window, bool shorter) {
+    HWND hwnd = static_cast<HWND>(SDL_GetPointerProperty(SDL_GetWindowProperties(window), SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr));
+    RECT rect {};
+    if (!hwnd || IsIconic(hwnd) || !GetWindowRect(hwnd, &rect)) {
+        return false;
+    }
+    const int width = rect.right - rect.left;
+    const int height = rect.bottom - rect.top + (shorter ? -1 : 1);
+    if (width < 1 || height < 1) {
+        return false;
+    }
+    return SetWindowPos(hwnd, nullptr, rect.left, rect.top, width, height, SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE);
+}
+#endif
+
 // V-Sync follows the option as the options pages change it.
 void Window::swap() {
     bool vsync = _options.vsync && !_options.headless;
@@ -198,6 +229,34 @@ void Window::swap() {
         _vsync = vsync;
         SDL_GL_SetSwapInterval(_vsync ? 1 : 0);
     }
+#ifdef _WIN32
+    if (_options.swapStallRecovery && !_options.headless) {
+        const Uint64 start = SDL_GetTicksNS();
+        SDL_GL_SwapWindow(_window);
+        const float ms = static_cast<float>(SDL_GetTicksNS() - start) / 1.0e6f;
+        const bool rebuiltBefore = _swapStall.attempts() > 0;
+        if (_swapStall.onSwap(ms)) {
+            // Each try is one change of height: shorter, then back.
+            const bool resized = resizeForRebuild(_window, !_swapStallShort);
+            if (resized) {
+                _swapStallShort = !_swapStallShort;
+            }
+            warn("Buffer swap took " + std::to_string(std::lround(ms)) +
+                 " ms: the driver's present queue is not moving; " +
+                 (resized ? "resized the window to have its swapchain rebuilt" : "could not resize the window") +
+                 " (attempt " + std::to_string(_swapStall.attempts()) + ")");
+        } else {
+            // The frame at the short height is shown, or the stall is left alone.
+            if (_swapStallShort && resizeForRebuild(_window, false)) {
+                _swapStallShort = false;
+            }
+            if (rebuiltBefore && _swapStall.attempts() == 0) {
+                info("Buffer swaps are moving again after the swapchain was rebuilt: " + std::to_string(std::lround(ms)) + " ms");
+            }
+        }
+        return;
+    }
+#endif
     SDL_GL_SwapWindow(_window);
 }
 

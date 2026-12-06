@@ -11,6 +11,7 @@ winscale | window scale in percents | 100
 fullscreen | enable fullscreen | 0
 headless | hide the window for scripted batch runs | 0
 vsync | enable V-Sync | 1
+swap-stall-recovery | on Windows, rebuild the window's swapchain when every buffer swap starts to take two seconds and the window stays black (0 leaves it) | 1
 offscreen-frame | draw each frame off the window and copy the finished picture to it, so a half-drawn frame is never shown (0 draws straight to the window; ReShade-friendly mode always does) | 1
 fullresworld | draw the world at full resolution, see below | 0
 stretch | stretch the screen to the window's shape, see below | 0

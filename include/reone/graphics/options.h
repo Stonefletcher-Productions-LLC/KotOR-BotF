@@ -63,6 +63,11 @@ struct GraphicsOptions {
      * mode, the frame is drawn straight to the window's back buffer.
      */
     bool offscreenFrame {true};
+    /**
+     * Rebuild the window's swapchain when buffer swaps start to wait out the
+     * driver's two-second present limit (SwapStallWatch). Windows only.
+     */
+    bool swapStallRecovery {true};
     bool grass {true};
     /**
      * Draw the shadow of the selected shadow light, or none at all.

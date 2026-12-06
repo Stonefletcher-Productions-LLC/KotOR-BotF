@@ -166,6 +166,7 @@ std::unique_ptr<Options> OptionsParser::parse() {
         ("run-unfocused", value<bool>()->default_value(false), "keep running while the window is not focused")                  //
         ("vsync", value<bool>()->default_value(options->graphics.vsync), "enable v-sync")                                       //
         ("offscreen-frame", value<bool>()->default_value(options->graphics.offscreenFrame), "draw each frame off the window and copy the finished picture to it (0: draw straight to the window)") //
+        ("swap-stall-recovery", value<bool>()->default_value(options->graphics.swapStallRecovery), "on Windows, rebuild the window's swapchain when buffer swaps start to take two seconds each (0: leave it)") //
         ("fullresworld", value<bool>()->default_value(options->graphics.worldFullResolution), "world at full resolution")       //
         ("stretch", value<bool>()->default_value(options->graphics.stretch), "stretch to the window's shape")                   //
         ("wheelzoom", value<bool>()->default_value(options->game.wheelZoom), "zoom the follow camera with the mouse wheel")     //
@@ -300,6 +301,7 @@ std::unique_ptr<Options> OptionsParser::parse() {
     options->graphics.headless = vars["headless"].as<bool>();
     options->graphics.vsync = vars["vsync"].as<bool>();
     options->graphics.offscreenFrame = vars["offscreen-frame"].as<bool>();
+    options->graphics.swapStallRecovery = vars["swap-stall-recovery"].as<bool>();
     options->graphics.worldFullResolution = vars["fullresworld"].as<bool>();
     options->graphics.stretch = vars["stretch"].as<bool>();
     options->graphics.grass = vars["grass"].as<bool>();
