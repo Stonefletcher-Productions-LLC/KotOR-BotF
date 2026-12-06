@@ -299,6 +299,7 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/scene/objectlights.cpp
     ${TESTS_SOURCE_DIR}/scene/p1render.cpp
     ${TESTS_SOURCE_DIR}/scene/particleutil.cpp
+    ${TESTS_SOURCE_DIR}/scene/videoeffect.cpp
     ${TESTS_SOURCE_DIR}/scene/walk.cpp
     ${TESTS_SOURCE_DIR}/scene/walkmeshnode.cpp
     ${TESTS_SOURCE_DIR}/script/format/ncsreader.cpp
