@@ -14,7 +14,8 @@ stub), so a lab is a guest-only screen for now.
 
 **What the guest sees (`BenchView`).** Computed on the host from the guest's inventory: Free Mode
 the guest's own bag and equipped items and its own components and chemicals; Story Mode the
-shared inventory, the party's equipped items and the party's material.
+shared inventory, the party's equipped items and the party's material; Host Co-op (Paired Mode)
+the shared inventory, what the guest's character and companion wear, and the party's material.
 - upgradeable items with their slots, what is installed, and the ids of the parts in the
   inventory that fit each slot;
 - the inventory items that can be broken down, with the yield this guest's skill gives;

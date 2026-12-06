@@ -70,7 +70,9 @@ CommandReject CoopSession::hostCompanionCommand(HostClient &client, const Comman
     // Orders for the companion itself, not actions in the world: its own
     // equipment and its level-up. A stand-in has neither.
     // A Free Mode guest's own character equips from its own bag and levels
-    // up to the level cap by itself (design, "Guest characters").
+    // up to the level cap by itself (design, "Guest characters"). A Paired
+    // Mode guest equips its character and companion from the party's shared
+    // inventory, as Story Mode players do.
     uint32_t controlled = hostControlledId(client);
     bool guest = controlled != 0 && controlled == client.guestId;
     if (client.standIn && controlled == client.standIn) {
@@ -84,8 +86,7 @@ CommandReject CoopSession::hostCompanionCommand(HostClient &client, const Comman
     }
     auto &party = _game.party();
     auto actor = _game.getObjectById<Creature>(controlled);
-    auto owner = pairedMode() ? _game.getObjectById<Creature>(client.guestId)
-                              : (guest ? actor : party.actualPlayer());
+    auto owner = guest && guestsOwnInventories() ? actor : party.actualPlayer();
     if (!actor || !actor->isRuntimeLive() || actor->isDead() || actor->isTemporarilyDead() ||
         !(guest || party.isMember(*actor)) || !owner) {
         return CommandReject::ActorUnavailable;
@@ -142,7 +143,9 @@ CommandReject CoopSession::hostCompanionCommand(HostClient &client, const Comman
 }
 
 void CoopSession::hostSendInventories() {
-    if (usesGuestCharacters()) {
+    // Free Mode: each guest's own bag. Story and Paired Mode: everyone sees
+    // the party's one inventory and credits, as in single-player KotOR.
+    if (guestsOwnInventories()) {
         for (auto &[connection, client] : _clients) {
             hostSendGuestInventory(client);
         }

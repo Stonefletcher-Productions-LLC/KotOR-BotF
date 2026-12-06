@@ -565,6 +565,13 @@ std::shared_ptr<Creature> CoopSession::hostSpawnGuest(HostClient &client, const 
     client.guestId = creature->id();
     client.guestSyncTick = _game.tickCount();
     _standInSource[creature->id()] = creature->id();
+    if (pairedMode()) {
+        // A bag and credits the character brought (a save or character file
+        // from before Paired Mode shared the party's inventory, or the new
+        // character's medpacs) go into the party's pool now, and the guest's
+        // file is rewritten without them at once, so they move only once.
+        hostSyncGuest(client, true);
+    }
     // Its vitality as built, to set against what character generation showed
     // on the guest (#175).
     info("Co-op: " + client.name + "'s " + guest.name + " is in " + module->name() + " (id " + std::to_string(creature->id()) +
@@ -582,6 +589,11 @@ void CoopSession::hostSyncGuest(HostClient &client, bool sendIt) {
         return;
     }
     auto &guest = record->second;
+    if (creature && pairedMode()) {
+        // Paired Mode shares the party's inventory: nothing stays in the
+        // character's own bag, and the record keeps only what it wears.
+        hostPoolPairedGuestBag(client);
+    }
     if (creature) {
         writeAttributes(creature->attributes(), guest);
         guest.xp = static_cast<int32_t>(creature->xp());
@@ -687,13 +699,51 @@ void CoopSession::onPartyXP(int amount) {
     }
 }
 
+int CoopSession::hostPoolPairedGuestBag(HostClient &client) {
+    if (!isHost() || !pairedMode()) {
+        return 0;
+    }
+    auto record = _guests.find(client.name);
+    auto creature = client.guestId ? _game.getObjectById<Creature>(client.guestId) : nullptr;
+    auto pool = _game.party().actualPlayer();
+    if (record == _guests.end() || !creature || !pool || creature == pool) {
+        return 0; // nothing is moved until the character is built from its record
+    }
+    // The items move, never copy: each leaves the character's bag as it
+    // joins the party's. The caller writes the record from the character
+    // afterwards, so the record's own bag entries go with them.
+    std::vector<std::shared_ptr<Item>> bag(creature->items().begin(), creature->items().end());
+    int moved = 0;
+    for (const auto &item : bag) {
+        if (!item || !creature->removeItemStack(item)) {
+            continue;
+        }
+        pool->addItem(item);
+        ++moved;
+    }
+    auto &guest = record->second;
+    const int32_t credits = guest.credits;
+    if (credits > 0) {
+        _game.party().giveGold(credits);
+    }
+    guest.credits = 0;
+    if (moved > 0 || credits > 0) {
+        _pairedBagItemsPooled += moved;
+        _pairedCreditsPooled += std::max(credits, 0);
+        info("Co-op: " + client.name + "'s " + guest.name + " put " + std::to_string(moved) + " item(s) and " +
+             std::to_string(std::max(credits, 0)) + " credits into the party's shared inventory");
+    }
+    return moved;
+}
+
 void CoopSession::hostSendGuestInventory(HostClient &client) {
     auto creature = client.guestId ? _game.getObjectById<Creature>(client.guestId) : nullptr;
     auto record = _guests.find(client.name);
     if (!client.welcomed || client.moduleGeneration != _generation || !creature || record == _guests.end()) {
         return;
     }
-    // A guest's own bag and credits (design, "separate per player").
+    // Free Mode: a guest's own bag and credits (design, "separate per
+    // player"). Paired Mode shares the party's (hostSendInventories).
     SharedInventory inventory;
     inventory.owner = creature->id();
     inventory.credits = record->second.credits;
@@ -716,8 +766,9 @@ void CoopSession::hostSendGuestInventory(HostClient &client) {
     }
 }
 
-// Stores (design, "Stores": guests buy and sell with their own credits; the
-// stock is shared, so a unique item one player buys is gone for everyone)
+// Stores (design, "Stores": Free Mode guests buy and sell with their own
+// credits, Story and Paired Mode players with the party's; the stock is
+// shared, so a unique item one player buys is gone for everyone)
 
 bool CoopSession::hostOpenGuestStore(HostClient &client, const std::shared_ptr<Object> &merchant) {
     auto module = _game.module();
@@ -751,9 +802,10 @@ void CoopSession::hostSendStore(HostClient &client, bool open) {
     StoreView view;
     view.store = client.storeOpen;
     view.open = open;
-    // The guest's pair shares the guest wallet. Story Mode uses the party pool.
+    // Free Mode: the guest's own wallet and bag. Story and Paired Mode: the
+    // party's credits and shared inventory.
     auto record = _guests.find(client.name);
-    const bool guest = usesGuestCharacters();
+    const bool guest = guestsOwnInventories();
     view.credits = guest ? (record != _guests.end() ? record->second.credits : 0) : _game.party().gold();
     auto store = open ? _game.getObjectById<Store>(client.storeOpen) : nullptr;
     auto actor = hostControlledId(client) ? _game.getObjectById<Creature>(hostControlledId(client)) : nullptr;
@@ -806,7 +858,7 @@ CommandReject CoopSession::hostStoreCommand(HostClient &client, const Command &c
         return CommandReject::None;
     }
     const uint32_t controlled = hostControlledId(client);
-    const bool story = !usesGuestCharacters();
+    const bool story = !guestsOwnInventories(); // the party's credits and inventory
     if (pairedMode() && command.actor != controlled) {
         return CommandReject::NotControlled;
     }
@@ -839,7 +891,7 @@ CommandReject CoopSession::hostStoreCommand(HostClient &client, const Command &c
             record->second.credits -= price;
         }
         // The store sells one unit into the buyer's items: the shared party
-        // inventory in Story Mode, the guest's own in Free Mode.
+        // inventory in Story and Paired Mode, the guest's own in Free Mode.
         const std::string tag = item->tag();
         store->sellItem(item, actor);
         info("Co-op: " + client.name + " bought " + tag + " for " + std::to_string(price) + " (" +

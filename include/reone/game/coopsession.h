@@ -525,10 +525,20 @@ public:
     int pairedGuestNpc() const { return _pairedGuestNpc; }
     bool isPairedGuestCompanion(uint32_t creatureId) const;
     std::shared_ptr<Creature> pairedGuestMain() const;
+    /**
+     * Host, Paired Mode: the holder of the party's shared inventory (the host's player character)
+     * when this creature is a guest's own character or the companion a guest plays, else null.
+     * Paired guests draw on the party's one inventory and credits, as companions do in
+     * single-player KotOR.
+     */
     std::shared_ptr<Creature> pairedGuestInventoryOwner(uint32_t creatureId) const;
-    std::optional<int> adjustPairedGuestCredits(uint32_t creatureId, int64_t amount = 0);
     void removePairedGuests();
     bool usesGuestCharacters() const { return freeMode() || pairedMode(); }
+    /**
+     * Each guest keeps its own bag and credits (Free Mode only). Story Mode and Paired Mode
+     * share the party's inventory and credits.
+     */
+    bool guestsOwnInventories() const { return freeMode(); }
     void requestCompanionSwitch();
     std::shared_ptr<Creature> pairedFollowLeader(uint32_t creatureId) const;
 
@@ -602,7 +612,7 @@ public:
     /** Client: send one of the bench screen's requests. False when no bench is open. */
     bool clientBenchRequest(const BenchRequest &request);
     /**
-     * Host, Story Mode: a guest's character has this item equipped now, so the host's own
+     * Host, Story and Paired Mode: a guest's character has this item equipped now, so the host's own
      * bench leaves it alone (wearer: that player's name). Free Mode benches never share items.
      */
     bool hostItemWornByGuest(uint32_t itemId, std::string &wearer) const;
@@ -1189,6 +1199,8 @@ private:
     std::map<uint32_t, uint32_t> _invHost;  // host item id -> local item id
     int32_t _inventoryCredits {0};
     uint64_t _inventoryUpdates {0};
+    int64_t _pairedBagItemsPooled {0}; ///< host: items paired guests' bags put into the party's pool
+    int64_t _pairedCreditsPooled {0};  ///< host: credits paired guests' wallets put into the party's
     net::CharacterSheet _sheet;
     bool _sheetValid {false};
     uint64_t _sheetUpdates {0};
@@ -1354,7 +1366,17 @@ private:
     void clientHandleBench(const net::BenchView &view);
     /** Story Mode benches: a player other than client (null: the host) wears this item now. */
     bool hostOtherPlayerWears(const HostClient *client, uint32_t itemId, std::string &wearer) const;
+    /** The holder of the bag and material a guest's bench uses: its own (Free Mode), the party's (Paired Mode), or null (Story Mode). */
+    std::shared_ptr<Creature> hostBenchHolder(const HostClient &client) const;
+    /** The creatures whose equipped items a guest's bench lists (Free and Paired Mode). */
+    std::vector<uint32_t> hostBenchWearers(const HostClient &client) const;
     void hostSendGuestInventory(HostClient &client);
+    /**
+     * Paired Mode: move a guest's separate bag and credits (from a save or character file made
+     * before the party shared one inventory, or anything left on its character) into the party's
+     * pool, once: the record keeps only what the character wears. Returns the items moved.
+     */
+    int hostPoolPairedGuestBag(HostClient &client);
     void hostSendRoster();
     // Guest scenes and factions (coopscene.cpp)
     bool hostSharedScene() const;

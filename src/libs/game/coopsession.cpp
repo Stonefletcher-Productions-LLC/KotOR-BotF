@@ -1865,7 +1865,7 @@ void CoopSession::beforeTick() {
                         hostSendSlot(client, true);
                     }
                     reason = validateCoopCommand(_game, command, controlled, targets, own || ordinaryHub(),
-                                                 freeMode() || (pairedMode() && controlled == client.guestId));
+                                                 guestsOwnInventories());
                     if (reason == CommandReject::None && hostGuestHeldForScene(client, controlled)) {
                         // Paired Mode: the character stays in the host's scene
                         // but takes no orders until it ends (#172).
@@ -4582,6 +4582,11 @@ json::object CoopSession::statusJson() const {
         }
         root["joinQueue"] = std::move(joinQueue);
         root["guestRecords"] = _guests.size();
+        if (pairedMode()) {
+            // What paired guests' separate bags and wallets put into the party's pool.
+            root["pairedPooledItems"] = _pairedBagItemsPooled;
+            root["pairedPooledCredits"] = _pairedCreditsPooled;
+        }
         root["rejoinTokens"] = _rejoinTokens.size();
         json::object reservations;
         for (const auto &[name, tag] : _reservations) {

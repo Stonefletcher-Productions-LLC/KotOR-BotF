@@ -815,32 +815,27 @@ int Party::addHolderCount(Creature &holder, HeldCount count, int amount, bool pa
     return change;
 }
 
-int Party::creatureCount(const Creature &creature, HeldCount count) const {
-    if (auto *coop = _game.coop(); coop && count == HeldCount::Credits) {
-        if (auto credits = coop->adjustPairedGuestCredits(creature.id())) {
-            return *credits;
-        }
+// A party member's counts are the party's. Paired Mode: so are those of a
+// guest's own character, which is outside the party table but shares the
+// party's credits, components and chemicals.
+bool Party::holdsPartyCounts(const Creature &creature) const {
+    if (isMember(creature)) {
+        return true;
     }
-    return holderCount(creature, count, isMember(creature));
+    auto *coop = _game.coop();
+    return coop && coop->pairedGuestInventoryOwner(creature.id()) != nullptr;
+}
+
+int Party::creatureCount(const Creature &creature, HeldCount count) const {
+    return holderCount(creature, count, holdsPartyCounts(creature));
 }
 
 int Party::addCreatureCount(Creature &creature, HeldCount count, int amount) {
-    if (auto *coop = _game.coop(); coop && count == HeldCount::Credits) {
-        if (auto before = coop->adjustPairedGuestCredits(creature.id())) {
-            return coop->adjustPairedGuestCredits(creature.id(), amount).value_or(*before) - *before;
-        }
-    }
-    return addHolderCount(creature, count, amount, isMember(creature), getLeader().get() == &creature);
+    return addHolderCount(creature, count, amount, holdsPartyCounts(creature), getLeader().get() == &creature);
 }
 
 void Party::setCreatureCount(Creature &creature, HeldCount count, int value) {
-    if (auto *coop = _game.coop(); coop && count == HeldCount::Credits) {
-        if (auto credits = coop->adjustPairedGuestCredits(creature.id())) {
-            coop->adjustPairedGuestCredits(creature.id(), static_cast<int64_t>(value) - *credits);
-            return;
-        }
-    }
-    setHolderCount(creature, count, value, isMember(creature));
+    setHolderCount(creature, count, value, holdsPartyCounts(creature));
 }
 
 int Party::removeCreatureGold(Creature &creature, int amount) {
@@ -903,12 +898,8 @@ static std::optional<HeldCount> heldCountOf(const Item &item) {
 void Party::acquireCountedItem(Creature &acquirer, const Item &item) {
     const int amount = item.stackSize();
     if (const auto count = heldCountOf(item)) {
-        if (auto *coop = _game.coop(); coop && *count == HeldCount::Credits &&
-            coop->adjustPairedGuestCredits(acquirer.id(), amount)) {
-            return;
-        }
         const auto leader = getLeader();
-        addCreatureCount(leader && isMember(acquirer) ? *leader : acquirer, *count, amount);
+        addCreatureCount(leader && holdsPartyCounts(acquirer) ? *leader : acquirer, *count, amount);
         return;
     }
     if (item.itemType() == Item::kPazaakCardItemType) {
@@ -1794,8 +1785,12 @@ std::shared_ptr<Object> Party::sharedInventoryReceiver(const std::shared_ptr<Obj
 }
 
 std::shared_ptr<Creature> Party::sharedItemHolder(const Creature &member) const {
-    if (auto *coop = _game.coop(); coop && coop->isPairedGuestCompanion(member.id())) {
-        return coop->pairedGuestInventoryOwner(member.id());
+    // Paired Mode: a guest's own character, outside the party table, and the
+    // companion it plays draw on the party's inventory too.
+    if (auto *coop = _game.coop()) {
+        if (auto holder = coop->pairedGuestInventoryOwner(member.id()); holder && holder.get() != &member) {
+            return holder;
+        }
     }
     auto holder = actualPlayer();
     if (!holder || holder.get() == &member || !isMember(member)) {
