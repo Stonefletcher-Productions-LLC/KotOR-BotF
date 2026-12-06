@@ -171,7 +171,11 @@ CoopMiniGame::Outcome CoopMiniGame::end(uint64_t ticks, float elapsed, bool play
     outcome.elapsed = std::max(0.0f, elapsed);
     outcome.ticks = ticks;
     outcome.sandboxed = _sandboxed;
-    outcome.prize = _client != 0 ? miniGamePrize(_kind, outcome.finished, outcome.quit, racePrize) : 0;
+    // Only a guest's own sandboxed race pays the co-op prize: its story effects (the scripts' own
+    // prize among them) are undone. A race the host started and handed over pays through the
+    // story's scripts, as it would have for the host; paying here too paid every run twice, and
+    // a lost or too-slow one besides.
+    outcome.prize = _client != 0 && _sandboxed ? miniGamePrize(_kind, outcome.finished, outcome.quit, racePrize) : 0;
     _running = false;
     return outcome;
 }

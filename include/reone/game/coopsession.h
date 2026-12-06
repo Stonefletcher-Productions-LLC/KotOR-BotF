@@ -520,7 +520,7 @@ public:
     /** Client: the result line drawn over a minigame that has just ended, while it is held on screen. */
     const std::string &clientMiniGameBanner() const {
         static const std::string none;
-        return isClient() && (_miniGameResultHold > 0.0f || _moduleHeldForResult) ? _miniGameResult : none;
+        return isClient() && _miniGameResultHold > 0.0f ? _miniGameResult : none;
     }
     /** Client: this player drives the running minigame. */
     bool clientOwnsMiniGame() const;
@@ -1136,7 +1136,6 @@ private:
     // Client: the finished minigame (and its result line) stays up this long before the
     // module the host moved on to is loaded.
     float _miniGameResultHold {0.0f};
-    bool _moduleHeldForResult {false};
     std::shared_ptr<Object> _localStore;
     GuestBenchScreen _benchScreen;
     std::shared_ptr<Object> _benchHolder; // a local store shell holding the bench's stand-ins

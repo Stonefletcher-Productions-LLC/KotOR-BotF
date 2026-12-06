@@ -3106,10 +3106,11 @@ void CoopSession::clientHandleMessage(const std::vector<uint8_t> &data) {
                 // Free Mode: character generation first; the host's module
                 // loads once this player's character exists.
                 _moduleHeld = true;
-            } else if (_miniGameResultHold > 0.0f) {
-                // A minigame just ended here: its result stays up a moment first (clientTick).
-                _moduleHeldForResult = true;
             } else {
+                // A minigame that just ended keeps its result up (miniGameResultBanner) but
+                // does not hold the module: the host's next scene (Brejik and Bastila after
+                // the swoop race) starts as soon as its guests have loaded, and a guest that
+                // waited out the result first missed its opening lines.
                 clientEnterModule();
             }
         }
@@ -3352,7 +3353,7 @@ void CoopSession::clientEnterModule() {
     _predictOffset = glm::vec2(0.0f);
     _recon.clear();
     _buffer.clear();
-    // Events of this visit may have arrived already (the load waited on a minigame's result).
+    // Events of this visit may have arrived already (Free Mode's character generation held the load).
     _eventQueue.erase(std::remove_if(_eventQueue.begin(), _eventQueue.end(),
                                      [this](const EventBatch &batch) { return batch.generation != _module.generation; }),
                       _eventQueue.end());
@@ -3528,11 +3529,7 @@ void CoopSession::clientReceiveSnapshot(const Snapshot &snapshot) {
 
 void CoopSession::clientTick(float dt) {
     if (_miniGameResultHold > 0.0f) {
-        _miniGameResultHold -= std::max(0.0f, dt);
-        if (_miniGameResultHold <= 0.0f && _moduleHeldForResult) {
-            _moduleHeldForResult = false;
-            clientEnterModule();
-        }
+        _miniGameResultHold = std::max(0.0f, _miniGameResultHold - std::max(0.0f, dt));
     }
     clientSteer(dt);
     if (!isClient()) {

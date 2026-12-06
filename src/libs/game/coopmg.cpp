@@ -367,8 +367,8 @@ void CoopSession::clientHandleMiniGameState(const MiniGameState &state) {
         _miniGameResult = miniGameResultText(state, own);
         showNotice(NoticeKind::Info, _miniGameResult);
         if (_game.miniGameReplica()) {
-            // The race (or the turret) stays on screen with its result a moment before the
-            // module the host moves on to is loaded.
+            // The result stays up a moment; the module the host moves on to loads as soon as
+            // its ModuleInfo arrives (not held: the host's next scene waits only for loading).
             _miniGameResultHold = kMiniGameResultHoldSeconds;
         }
         info("Co-op: " + _miniGameResult);
@@ -429,7 +429,6 @@ boost::json::object CoopSession::miniGameJson() const {
     root["soundsQueued"] = _miniGameSounds.size();
     root["soundsHeard"] = _miniGameSoundsHeard;
     root["resultHold"] = _miniGameResultHold;
-    root["moduleHeld"] = _moduleHeldForResult;
     root["drawn"] = _game.miniGameReplica();
     root["result"] = _miniGameResult;
     return root;
