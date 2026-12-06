@@ -451,6 +451,26 @@ public:
     void shutdownCoopPreparation();
     /** Leave co-op: the session closes (a client's world goes back to the main menu). */
     void endCoopSession();
+    /**
+     * Client: what the running session joined (the address or join code, the
+     * join-code service, the player name), kept so Quick reconnect can join
+     * the same host again. Null before a join, and once a host starts.
+     */
+    const CoopLaunch *coopJoinTarget() const { return _coopJoinTarget.get(); }
+    /** A guest in a session whose join target is known: Quick reconnect can run. */
+    bool canQuickReconnect() const;
+    /**
+     * Quick reconnect (docs/COOP.md): a guest leaves the session and joins the
+     * same host again with the same target and player name. The saved rejoin
+     * token brings back the same seat and the saved paired character, with no
+     * character choice, and the host sends its world afresh. The Co-op screen
+     * shows the progress; a failure leaves it on the join page with the reason.
+     */
+    bool quickReconnectCoop(std::string &error);
+    /** A Quick reconnect is under way: the files are checked or the host has not welcomed us yet. */
+    bool coopQuickReconnecting() const;
+    /** The session a Quick reconnect opened could not join; the Co-op screen says why. */
+    bool coopQuickReconnectFailed() const;
     void requestInternetInvite();
     std::string internetInvite() const;
     std::string internetInviteStatus() const;
@@ -3063,6 +3083,8 @@ private:
     std::shared_ptr<CoopLaunch> _coopDefaults; // shared: CoopLaunch is incomplete here
     std::shared_ptr<CoopPreparation> _coopPreparation;
     std::shared_ptr<CoopLaunch> _coopPendingLaunch;
+    std::shared_ptr<CoopLaunch> _coopJoinTarget; // the running client session's join (Quick reconnect)
+    bool _coopQuickReconnect {false};            // a Quick reconnect started and has not finished yet
     std::shared_ptr<CoopPreparedFiles> _coopPreparedFiles;
     std::string _coopPreparationError;
     std::chrono::steady_clock::time_point _coopPreparationStarted;
