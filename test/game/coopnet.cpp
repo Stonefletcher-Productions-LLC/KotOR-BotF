@@ -8432,6 +8432,24 @@ TEST_F(CoopFreeSessionTest, a_guest_going_with_a_scene_keeps_clear_of_an_exit_s_
     EXPECT_LT(glm::distance(glm::vec2(guest->position()), glm::vec2(to)), 6.0f) << "beside the leader's destination";
 }
 
+TEST_F(CoopPairedSessionTest, a_joining_guest_is_put_down_clear_of_everyone_beside_the_leader) {
+    // C: a rejoined guest put down overlapping the host's leader took no step
+    // until the leader walked off. Its spot is clear of every creature.
+    const glm::vec2 first = glm::vec2(_player->position()) + coopStandInOffsets(_player->getFacing(), 0).front();
+    auto blocker = addCreature("end_bunkmate", glm::vec3(first, 0.0f), Faction::Friendly1);
+    join(sampleGuest());
+    tick();
+    auto guest = _game->getObjectById<Creature>(guestId());
+    ASSERT_TRUE(guest);
+    for (const auto &other : {_player, blocker, _trask}) {
+        const float space = guest->creaturePersonalSpace() + other->creaturePersonalSpace();
+        EXPECT_GE(glm::distance(glm::vec2(guest->position()), glm::vec2(other->position())), space - 0.001f)
+            << other->tag() << " at (" << other->position().x << ", " << other->position().y << "), guest at ("
+            << guest->position().x << ", " << guest->position().y << ")";
+    }
+    EXPECT_LT(glm::distance(glm::vec2(guest->position()), glm::vec2(_player->position())), 6.0f) << "still beside the leader";
+}
+
 TEST_F(CoopFreeSessionTest, a_jump_soon_after_a_scene_s_fade_still_belongs_to_it) {
     join(sampleGuest());
     tick();

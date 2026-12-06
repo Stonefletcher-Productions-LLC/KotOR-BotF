@@ -14,6 +14,7 @@
 #include <cfloat>
 #include <cmath>
 
+#include <boost/format.hpp>
 #include <glm/geometric.hpp>
 #include <glm/gtc/constants.hpp>
 
@@ -116,6 +117,11 @@ void CoopSession::hostHandleSteer(HostClient &client, const Steer &steer) {
     }
 }
 
+/** Steered ticks in a row without a step before the character is moved to a free spot. */
+static constexpr int kSteerStuckTicks = 15;
+/** The furthest a stuck character is moved to free it. */
+static constexpr float kSteerUnstickReach = 2.0f;
+
 void CoopSession::hostApplySteering() {
     auto module = _game.module();
     if (!module || !module->area()) {
@@ -184,8 +190,24 @@ void CoopSession::hostApplySteering() {
                         break;
                     case DriveStep::Stayed:
                         ++client.steerStayed;
+                        if (++client.steerStayRun >= kSteerStuckTicks) {
+                            // C: a character put down overlapping someone (a
+                            // rejoin beside the host's leader) took no step
+                            // until the other walked off. It moves to the
+                            // nearest spot clear of everyone instead.
+                            client.steerStayRun = 0;
+                            const glm::vec3 from = actor->position();
+                            const glm::vec3 free = area.findFreeCreaturePosition(*actor, from);
+                            if (free != from && glm::distance(glm::vec2(free), glm::vec2(from)) <= kSteerUnstickReach) {
+                                actor->setPosition(free);
+                                area.determineObjectRoom(*actor);
+                                info(str(boost::format("Co-op: %s's character could not step from (%.2f, %.2f); moved to the free spot (%.2f, %.2f)") %
+                                         client.name % from.x % from.y % free.x % free.y));
+                            }
+                        }
                         break;
                     default:
+                        client.steerStayRun = 0;
                         break;
                     }
                 }
