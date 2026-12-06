@@ -11373,6 +11373,9 @@ TEST_F(CoopMenuHostingTest, a_loaded_campaign_offers_both_layouts_and_help) {
 }
 
 TEST_F(CoopMenuHostingTest, host_co_op_prepares_a_paired_host_for_one_guest) {
+    if (!net::socketTransportAvailable()) {
+        GTEST_SKIP() << "built without GameNetworkingSockets";
+    }
     ASSERT_TRUE(press("Host Co-op"));
     const auto *launch = TestGameModule::pendingCoopLaunch(*_game);
     ASSERT_NE(nullptr, launch);
@@ -11387,6 +11390,9 @@ TEST_F(CoopMenuHostingTest, host_co_op_prepares_a_paired_host_for_one_guest) {
 }
 
 TEST_F(CoopMenuHostingTest, host_three_player_prepares_a_story_host_for_two_guests) {
+    if (!net::socketTransportAvailable()) {
+        GTEST_SKIP() << "built without GameNetworkingSockets";
+    }
     ASSERT_TRUE(press("Host Three-Player"));
     const auto *launch = TestGameModule::pendingCoopLaunch(*_game);
     ASSERT_NE(nullptr, launch);
@@ -11401,6 +11407,9 @@ TEST_F(CoopMenuHostingTest, host_three_player_prepares_a_story_host_for_two_gues
 }
 
 TEST_F(CoopMenuHostingTest, hosting_is_not_offered_again_while_files_are_prepared_or_a_session_runs) {
+    if (!net::socketTransportAvailable()) {
+        GTEST_SKIP() << "built without GameNetworkingSockets";
+    }
     ASSERT_TRUE(press("Host Co-op"));
     ASSERT_TRUE(_game->coopPreparing());
     _menu->update(0.0f);
