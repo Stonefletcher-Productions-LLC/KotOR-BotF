@@ -1445,3 +1445,50 @@ TEST(NetCoverage, protocol_20_carries_the_return_trip) {
     mergeWorld(before, after, kWorldReturn);
     EXPECT_EQ(after.returnOption, before.returnOption);
 }
+
+TEST(NetCoverage, protocol_26_carries_good_evil_with_the_level_up_state) {
+    // A guest's copy of the host's character showed the very-evil head: it had
+    // no good/evil of its own (0) and the host's never reached it.
+    EXPECT_GE(kProtocolVersion, 26);
+    EXPECT_EQ(kNeutralGoodEvilOnWire, EntityState().goodEvil) << "a state that never said it is neutral";
+    Snapshot s;
+    s.tick = 12;
+    s.worldFields = 0;
+    EntityRecord e;
+    e.fields = kFieldProgress;
+    e.state.id = 619;
+    e.state.goodEvil = 5;
+    s.entities.push_back(e);
+    expectRoundTrip(s, "good/evil");
+    Snapshot back;
+    ASSERT_TRUE(decode(encode(s), back));
+    ASSERT_EQ(1u, back.entities.size());
+    EXPECT_EQ(5, back.entities[0].state.goodEvil);
+
+    EntityState neutral;
+    EntityState fallen = neutral;
+    fallen.goodEvil = 5;
+    EXPECT_EQ(kFieldProgress, diffEntity(neutral, fallen) & kFieldProgress) << "a change of good/evil is sent";
+    EXPECT_EQ(kFieldProgress, exactDiffEntity(neutral, fallen) & kFieldProgress);
+    EntityState merged;
+    mergeEntity(merged, fallen, kFieldProgress);
+    EXPECT_EQ(5, merged.goodEvil);
+
+    e.state.goodEvil = 101;
+    s.entities = {e};
+    EXPECT_FALSE(decode(encode(s), back)) << "past 100 is malformed";
+
+    // The weapons carry which hands' lightsabers are lit.
+    EntityRecord armed;
+    armed.fields = kFieldWeapons;
+    armed.state.id = 620;
+    armed.state.rightWeapon = "g_w_lghtsbr01";
+    armed.state.lit = kLitRight;
+    s.entities = {armed};
+    expectRoundTrip(s, "lit lightsaber");
+    ASSERT_TRUE(decode(encode(s), back));
+    EXPECT_EQ(kLitRight, back.entities[0].state.lit);
+    armed.state.lit = 4;
+    s.entities = {armed};
+    EXPECT_FALSE(decode(encode(s), back)) << "an unknown lit bit is malformed";
+}

@@ -1346,6 +1346,7 @@ std::shared_ptr<Object> CoopSession::clientSpawnStandIn(Replica &replica) {
         } else {
             standIn = _game.newCreature();
             standIn->setPC(false); // MERGE-NOTE(tests): upstream creatures start as PCs, whose maximum is a level history we do not build
+            standIn->setGoodEvil(kNeutralGoodEvil); // until the host's arrives
             auto local = std::dynamic_pointer_cast<Creature>(localObjectForHost(source));
             // The player who plays it; the host's copy of the look follows in apply().
             standIn->setName(!s.look.playerName.empty() ? s.look.playerName : (local ? local->name() : std::string("Stand-in")));

@@ -1750,6 +1750,9 @@ void Creature::updateModel() {
     restartLookAt();
     _oneShot.reset();
     _animDirty = true;
+    // A corpse keeps lying on its new model, also where nothing updates its
+    // animation (a co-op client's copy, which shows the host's clips).
+    holdDeadPoseIfBare();
     if (heldLoop) {
         playScriptAnimation(getScriptAnimation(*heldLoop), heldSpeed);
     }
@@ -7990,6 +7993,10 @@ void Creature::modifyAlignment(int shift, bool dontModifyNPCs) {
         _goodEvil = shifted();
     }
     updatePureGoodEvilPowers();
+    // Co-op, Paired Mode: the guests' characters follow the protagonist.
+    if (auto *coop = _game.coop()) {
+        coop->hostAlignmentChanged(*this);
+    }
 }
 
 void Creature::updatePureGoodEvilPowers() {
@@ -14945,6 +14952,65 @@ void Creature::setReplicaLevelUp(bool due) {
         // MERGE-NOTE: upstream renamed notifyLevelUpPending.
         _game.notifyLevelUpAvailable(*this, true);
     }
+}
+
+bool Creature::isHandLightsaberLit(int slot) const {
+    auto model = std::static_pointer_cast<ModelSceneNode>(_sceneNode);
+    if (!model || (slot != InventorySlots::rightWeapon && slot != InventorySlots::leftWeapon)) {
+        return false;
+    }
+    auto weapon = static_cast<ModelSceneNode *>(model->getAttachment(slot == InventorySlots::rightWeapon ? g_rightHandNode : g_leftHandNode));
+    if (!weapon || weapon->model().classification() != MdlClassification::lightsaber) {
+        return false;
+    }
+    const auto active = weapon->activeAnimationName();
+    return active == "powerup" || active == "powered";
+}
+
+void Creature::setReplicaHandsLit(bool right, bool left, bool animate) {
+    powerSlotItem(InventorySlots::rightWeapon, right, animate);
+    powerSlotItem(InventorySlots::leftWeapon, left, animate);
+}
+
+void Creature::setReplicaDead(bool dead, const std::string &hostClip) {
+    _dead = dead;
+    if (!dead) {
+        _deathPose.reset();
+        return;
+    }
+    if (!_deathPose) {
+        _deathPose = boost::iequals(hostClip, "dead1") || boost::iequals(hostClip, "die1") ? DeathPose::Dead1
+                     : boost::iequals(hostClip, "dead3")                                   ? DeathPose::Dead3
+                                                                                           : DeathPose::Dead;
+    }
+}
+
+bool Creature::holdDeadPoseIfBare() {
+    auto model = std::static_pointer_cast<ModelSceneNode>(_sceneNode);
+    if (!model || !liesDead()) {
+        return false;
+    }
+    const auto base = model->baseAnimationChannel();
+    if (base && base->get().anim && !boost::iequals(base->get().anim->name(), "default")) {
+        return false;
+    }
+    auto anim = model->model().getAnimation(getDeadAnimation());
+    if (!anim) {
+        return false;
+    }
+    // As the host's corpse: played once, its last frame held.
+    model->playAnimation(*anim, nullptr, AnimationProperties::fromFlags(AnimationFlags::propagate));
+    model->setAnimationTime(anim->length());
+    return true;
+}
+
+void Creature::setReplicaGoodEvil(int value) {
+    value = std::clamp(value, kMinGoodEvil, kMaxGoodEvil);
+    if (_goodEvil == value) {
+        return;
+    }
+    _goodEvil = value;
+    updateAlignmentTextures();
 }
 
 // Co-op presence

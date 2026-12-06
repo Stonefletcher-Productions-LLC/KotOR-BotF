@@ -337,6 +337,7 @@ public:
     /** Game::loadUserSettings: the launch values, the command line's pins and the settings applied. */
     static void loadUserSettings(Game &game);
     static void setDoorLink(Door &door, std::string module, std::string entry);
+    static void setBlueprintResRef(Object &object, std::string resRef);
     static void setConversation(Game &game, Conversation *conversation);
     /** Let conversations speak at once, as a second after arriving in a module. */
     static void letConversationsSpeak(Game &game);

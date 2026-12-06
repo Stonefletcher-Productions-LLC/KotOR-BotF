@@ -1385,6 +1385,33 @@ public:
     void updateReplicaPresentation(float dt);
     /** Co-op client: the host's level-up state for this creature (HUD icon, level-up button). */
     void setReplicaLevelUp(bool due);
+    /**
+     * Co-op client: the host's good/evil for this creature. A copy the client
+     * built itself has no alignment of its own (0 is very very evil), and the
+     * head and body show the textures of the value at once.
+     */
+    void setReplicaGoodEvil(int value);
+    /** Whether the lightsaber in a hand slot is lit: its model powering up or powered. */
+    bool isHandLightsaberLit(int slot) const;
+    /**
+     * Co-op client: light or put out the lightsabers in the hands as the host's
+     * are, past any hold a script put on them (the host's scripts decided).
+     */
+    void setReplicaHandsLit(bool right, bool left, bool animate);
+    /**
+     * Co-op client: the host's word that the creature is dead or alive. A dead
+     * one lies in a dead pose (the one the host's clip names, if any), as a
+     * corpse loaded from a save does, without dying again here.
+     */
+    void setReplicaDead(bool dead, const std::string &hostClip);
+    /**
+     * Shows the dead pose at its last frame when the model shows no clip of
+     * its own (none, or the model's default): a corpse never stands in its
+     * bind pose. True when it played the pose.
+     */
+    bool holdDeadPoseIfBare();
+    /** The head texture the creature's good/evil picks; empty for the head's own (co-op diagnostics). */
+    std::string headAlignmentTexture() const { return getHeadAlignmentTextureName(); }
     void setCurrentForm(CombatForm form) { _currentForm = form; }
     bool isStealthed() const { return _stealthMode; }
     /**

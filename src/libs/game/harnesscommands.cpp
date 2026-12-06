@@ -2135,6 +2135,9 @@ void Game::consoleSetAlign(const ConsoleArgs &args) {
     auto actor = findConsoleActor(parsed.actor);
     // A harness input: sets the value directly, with no shift feedback.
     actor->setGoodEvil(std::stoi(*value));
+    if (auto *coop = this->coop()) {
+        coop->hostAlignmentChanged(*actor); // Paired Mode: the guests' characters follow
+    }
     _console.printLine(str(boost::format("setalign %s %d") % actor->tag() % actor->goodEvil()));
 }
 
