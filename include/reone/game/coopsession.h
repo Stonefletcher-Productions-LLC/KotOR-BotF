@@ -400,6 +400,8 @@ public:
         Failed        // for good: failureMessage() says why
     };
     JoinProgress joinProgress() const;
+    /** Client: the host said goodbye (it quit or stopped hosting); there is nothing to reconnect to. */
+    bool hostEnded() const { return _hostEnded; }
 
     /** Host: the connected players, for the Co-op screen. */
     struct PlayerSummary {
@@ -1237,6 +1239,8 @@ private:
     std::map<uint32_t, CoopLogInbox> _logInboxes;
     bool _reconnecting {false}; // from a drop until the host welcomes us back
     bool _lostShown {false};    // the "connection lost" popup went up
+    bool _reconnectPromptShown {false}; // the "Reconnecting..." box with Leave went up for this drop
+    uint64_t _reconnectPromptSerial {0}; // the popup's serial while that box shows
     bool _defeatShown {false};  // client: "Party defeated: the host is choosing..." is up
     bool _hostDefeated {false}; // host: the party is down and the host has not chosen yet
     bool _hostEnded {false};
@@ -1597,6 +1601,8 @@ private:
     void clientApplyRecon(const std::shared_ptr<const Recon> &recon);
     void clientApplyDueEvents();
     void clientHandleDisconnect(const std::string &reason);
+    /** Whether the "Reconnecting..." box this session put up still shows. */
+    bool reconnectPromptUp() const;
     void clientUpdateReconnect();
     void clientSendHello();
     void clientUpdateLogShare();
