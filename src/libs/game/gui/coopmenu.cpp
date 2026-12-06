@@ -265,6 +265,10 @@ std::string CoopMenu::connectingText() {
             return "Accepted. Waiting for the host to start or load the game.\n\nYou join them as soon as they do. Cancel leaves the lobby.";
         case CoopClientStage::Lobby:
             return "Connected. Waiting for the host to start or load the game.\n\nYou join them as soon as they do.";
+        case CoopClientStage::WaitingForScene:
+            return "Connected. The host is in a conversation or cutscene.\n\nYour character joins the game when it ends.";
+        case CoopClientStage::Arriving:
+            return "Connected. Joining the host's game...";
         default:
             break;
         }

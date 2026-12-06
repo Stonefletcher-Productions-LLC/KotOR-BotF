@@ -122,12 +122,31 @@ enum class CoopClientStage {
     None,         // nothing to say: playing, or a screen that says it already
     Connecting,   // opening the connection and handshaking
     Waiting,      // joined; the host has not let this player in yet
+    // Paired and Free Mode, nobody asked or the host accepted: the host has
+    // not brought the guest's character into its world yet.
+    WaitingForScene, // the host is in a conversation, cutscene or movie; the character comes in when it ends
+    Arriving,        // anything else that holds it (a module change, a screen of the host's)
     Reconnecting, // the connection dropped; trying to get back in
     // The lobby: the host is still in its menus, no module to load yet.
     Asked,        // the request is with the host, unanswered
     Accepted,     // the host let this player in; the first module it starts or loads brings them in
     Lobby         // nobody needs to answer: the host has not started or loaded the game yet
 };
+
+/**
+ * Paired and Free Mode, in the host's game, with no character of the guest's
+ * there yet. Only a request the host has not answered waits for the host to
+ * accept; with ask-to-join off, or once accepted, the host brings the
+ * character in as soon as nothing holds it: a guest who joined during the
+ * host's conversation waits for the conversation to end, not for an answer
+ * nobody is asked for.
+ */
+inline CoopClientStage coopGuestCharacterWait(bool asked, bool hostInScene) {
+    if (asked) {
+        return CoopClientStage::Waiting;
+    }
+    return hostInScene ? CoopClientStage::WaitingForScene : CoopClientStage::Arriving;
+}
 
 inline std::string coopClientLine(CoopClientStage stage, bool ownCharacters, double seconds) {
     switch (stage) {
@@ -136,6 +155,9 @@ inline std::string coopClientLine(CoopClientStage stage, bool ownCharacters, dou
         return (ownCharacters ? std::string("Waiting for the host to accept you")
                               : std::string("Waiting for the host to accept you or free a companion")) +
                coopProgressDots(seconds);
+    case CoopClientStage::WaitingForScene:
+        return "The host is in a conversation or cutscene. You join when it ends" + coopProgressDots(seconds);
+    case CoopClientStage::Arriving: return "Joining the host's game" + coopProgressDots(seconds);
     case CoopClientStage::Reconnecting: return "Connection to the host lost. Reconnecting" + coopProgressDots(seconds);
     case CoopClientStage::Asked: return "Waiting for the host to accept you" + coopProgressDots(seconds);
     case CoopClientStage::Accepted: return "Accepted. Waiting for the host to start or load the game" + coopProgressDots(seconds);
