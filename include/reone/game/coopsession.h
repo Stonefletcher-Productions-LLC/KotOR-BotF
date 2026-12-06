@@ -560,6 +560,12 @@ public:
     const std::string &pauseOwner() const { return isClient() ? _world.pausedBy : _pausedBy; }
     bool hasReadyPrompt() const;
     bool pairedMode() const { return _config.mode == "paired"; }
+    /**
+     * Host, Paired Mode: a creature's good/evil changed. The guests make no
+     * dialogue choices, so each guest's character follows the host's
+     * protagonist; anything else changes nothing.
+     */
+    void hostAlignmentChanged(const Creature &creature);
     int pairedGuestNpc() const { return _pairedGuestNpc; }
     bool isPairedGuestCompanion(uint32_t creatureId) const;
     std::shared_ptr<Creature> pairedGuestMain() const;

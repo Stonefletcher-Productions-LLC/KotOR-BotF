@@ -59,6 +59,8 @@ EntityState sampleEntity() {
     s.attackTarget = 7;
     s.faction = 1; // Hostile_1
     s.progress = kProgressLevelUp;
+    s.goodEvil = 12;
+    s.lit = kLitRight;
     s.queue = {{kQueueAttack, 0}, {kQueueFeat, 28}, {kQueueSpell, 70}};
     return s;
 }
@@ -352,6 +354,8 @@ TEST(NetProtocol, snapshot_round_trips_every_field) {
     EXPECT_EQ(b.headgear, a.headgear);
     EXPECT_EQ(b.faction, a.faction);
     EXPECT_EQ(b.progress, a.progress);
+    EXPECT_EQ(b.goodEvil, a.goodEvil);
+    EXPECT_EQ(b.lit, a.lit);
     EXPECT_EQ(b.queue, a.queue);
     EXPECT_EQ(kFieldPosition, out.entities[1].fields);
     EXPECT_EQ(10.0f, out.entities[1].state.position.x);

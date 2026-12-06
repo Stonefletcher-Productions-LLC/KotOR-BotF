@@ -551,6 +551,15 @@ std::shared_ptr<Creature> CoopSession::hostSpawnGuest(HostClient &client, const 
         creature->setFaction(Faction::Player);
         creature->attributes() = guestAttributes(_game, guest);
         creature->setGoodEvil(guest.goodEvil);
+        // Paired Mode: the guest makes no dialogue choices, so its character
+        // has the protagonist's good/evil. A saved character at another value
+        // (one stored at 0, the full dark side) takes the host's on joining.
+        if (auto pc = _game.party().actualPlayer(); pairedMode() && pc && pc->goodEvil() != guest.goodEvil) {
+            info("Co-op: " + client.name + "'s " + guest.name + " takes the protagonist's good/evil " +
+                 std::to_string(pc->goodEvil()) + " (saved " + std::to_string(guest.goodEvil) + ")");
+            creature->setGoodEvil(pc->goodEvil());
+            record->second.goodEvil = static_cast<uint8_t>(std::clamp(pc->goodEvil(), kMinGoodEvil, kMaxGoodEvil));
+        }
         creature->setMaxHitPoints(guest.baseHp);
         int maximum = creature->maxHitPoints();
         creature->setCurrentHitPoints(guest.currentHp > 0 ? std::min<int>(guest.currentHp, maximum) : maximum);
@@ -611,6 +620,28 @@ std::shared_ptr<Creature> CoopSession::hostSpawnGuest(HostClient &client, const 
          std::to_string(creature->hitPoints()) + ", CON " + std::to_string(creature->attributes().getAbilityScore(Ability::Constitution)) +
          ")");
     return creature;
+}
+
+void CoopSession::hostAlignmentChanged(const Creature &creature) {
+    if (!isHost() || !pairedMode()) {
+        return;
+    }
+    auto pc = _game.party().actualPlayer();
+    if (!pc || pc.get() != &creature) {
+        return;
+    }
+    const int goodEvil = std::clamp(pc->goodEvil(), kMinGoodEvil, kMaxGoodEvil);
+    for (auto &[connection, client] : _clients) {
+        auto guest = client.guestId ? _game.getObjectById<Creature>(client.guestId) : nullptr;
+        if (guest && guest.get() != pc.get() && guest->goodEvil() != goodEvil) {
+            // As a shift of its own: Pure Good and Evil powers follow in KotOR.
+            guest->modifyAlignment(goodEvil - guest->goodEvil(), true);
+            debug("Co-op: " + client.name + "'s character follows the protagonist to good/evil " + std::to_string(guest->goodEvil()));
+        }
+        if (auto record = _guests.find(client.name); record != _guests.end()) {
+            record->second.goodEvil = static_cast<uint8_t>(goodEvil);
+        }
+    }
 }
 
 void CoopSession::hostSyncGuest(HostClient &client, bool sendIt) {

@@ -7500,6 +7500,10 @@ static Variable SetGoodEvilValue(const std::vector<Variable> &args, const Routin
     }
     if (ctx.game.isTSL()) {
         creature->setGoodEvil(std::clamp(nAlignment, kMinGoodEvil, kMaxGoodEvil));
+        // Co-op, Paired Mode: the guests' characters follow the protagonist.
+        if (auto *coop = ctx.game.coop()) {
+            coop->hostAlignmentChanged(*creature);
+        }
     } else {
         creature->modifyAlignment(nAlignment - creature->goodEvil(), false);
     }

@@ -3728,6 +3728,64 @@ TEST_F(CoopPairedSessionTest, difficulty_applies_equally_to_both_human_character
     }
 }
 
+// A paired guest's light/dark meter showed the full dark side from the start:
+// its character starts neutral and, as the guest makes no dialogue choices,
+// follows the protagonist's good/evil.
+TEST_F(CoopPairedSessionTest, a_new_guest_character_starts_neutral) {
+    Character character;
+    character.name = "Starter";
+    auto clazz = _engine.gameModule().classes().get(ClassType::Soldier);
+    ASSERT_TRUE(clazz);
+    character.attributes.addClassLevels(clazz.get(), 1);
+    EXPECT_EQ(50, coopGuestFromCharacter(*_game, character).goodEvil);
+
+    _player->setGoodEvil(50);
+    join(sampleGuest());
+    tick();
+    auto guest = _game->getObjectById<Creature>(guestId());
+    ASSERT_TRUE(guest);
+    EXPECT_EQ(50, guest->goodEvil());
+}
+
+TEST_F(CoopPairedSessionTest, the_guest_character_follows_the_protagonist_s_alignment_shifts) {
+    _player->setGoodEvil(50);
+    join(sampleGuest());
+    tick();
+    auto guest = _game->getObjectById<Creature>(guestId());
+    ASSERT_TRUE(guest);
+    _player->modifyAlignment(-20, false);
+    EXPECT_EQ(30, _player->goodEvil());
+    EXPECT_EQ(30, guest->goodEvil()) << "the protagonist's choice moves the guest's character too";
+    _player->modifyAlignment(35, false);
+    EXPECT_EQ(65, guest->goodEvil());
+    guest->modifyAlignment(-10, false);
+    EXPECT_EQ(65, _player->goodEvil()) << "the guest's character does not move the protagonist";
+}
+
+TEST_F(CoopPairedSessionTest, a_saved_guest_character_at_the_full_dark_side_takes_the_protagonist_s_alignment) {
+    _player->setGoodEvil(62);
+    auto saved = sampleGuest();
+    saved.goodEvil = 0;
+    join(saved);
+    tick();
+    auto guest = _game->getObjectById<Creature>(guestId());
+    ASSERT_TRUE(guest);
+    EXPECT_EQ(62, guest->goodEvil());
+}
+
+TEST_F(CoopFreeSessionTest, a_free_mode_guest_keeps_its_own_alignment) {
+    _player->setGoodEvil(80);
+    auto saved = sampleGuest();
+    saved.goodEvil = 20;
+    join(saved);
+    tick();
+    auto guest = _game->getObjectById<Creature>(guestId());
+    ASSERT_TRUE(guest);
+    EXPECT_EQ(20, guest->goodEvil());
+    _player->modifyAlignment(-10, false);
+    EXPECT_EQ(20, guest->goodEvil()) << "only Paired Mode shares the protagonist's choices";
+}
+
 TEST_F(CoopPairedSessionTest, living_guest_recovers_naturally_without_healing_enemies_or_reviving_the_dead) {
     join(sampleGuest());
     tick();
@@ -10094,6 +10152,126 @@ TEST_F(CoopClientSessionTest, a_saved_creature_without_a_template_gets_a_local_s
     TestCoopSession::applyEntity(*_session, record);
     EXPECT_EQ(id, _session->localObjectForHost(9200)->id());
     EXPECT_EQ(5.0f, local->position().x);
+}
+
+// The guest saw the host's level-1 character with the very-evil head (grey
+// cracked skin, yellow eyes) in every scene: its copy of that character is
+// built without a template, so its good/evil was 0, and the host's never
+// reached it.
+TEST_F(CoopClientSessionTest, a_replicated_character_wears_the_head_of_the_host_s_good_evil) {
+    auto appearance = standInTable({"modeltype", "race"}, {{"B", "6"}});
+    ON_CALL(_engine.resourceModule().twoDas(), get("appearance")).WillByDefault(Return(appearance));
+    auto heads = standInTable({"head", "headtexvvve", "headtexvve", "headtexve", "headtexe", "headtexg", "headtexvg"},
+                              {{"pmhh01", "pmhh01d4", "pmhh01d3", "pmhh01d2", "pmhh01d1", "", ""}});
+    ON_CALL(_engine.resourceModule().twoDas(), get("heads")).WillByDefault(Return(heads));
+    net::EntityRecord record;
+    record.fields = net::kFieldAllMask & ~net::kFieldRemoved;
+    record.state.id = 9210;
+    record.state.type = static_cast<uint8_t>(ObjectType::Creature);
+    record.state.tag = "host_pc";
+    record.state.displayName = "Revan";
+    record.state.appearance = 0;
+    record.state.look.headRow = 0;
+    record.state.faction = static_cast<uint8_t>(Faction::Player);
+    record.state.flags = net::kFlagVisible | net::kFlagSelectable;
+    record.state.goodEvil = 50;
+    TestCoopSession::applyEntity(*_session, record);
+    auto local = std::dynamic_pointer_cast<Creature>(_session->localObjectForHost(9210));
+    ASSERT_TRUE(local);
+    EXPECT_EQ(50, local->goodEvil());
+    EXPECT_EQ("", local->headAlignmentTexture()) << "a neutral character shows its own head";
+
+    record.fields = net::kFieldProgress;
+    record.state.goodEvil = 5;
+    TestCoopSession::applyEntity(*_session, record);
+    EXPECT_EQ(5, local->goodEvil());
+    EXPECT_EQ("pmhh01d4", local->headAlignmentTexture()) << "the host's character fell: the very-evil head";
+
+    record.state.goodEvil = 50;
+    TestCoopSession::applyEntity(*_session, record);
+    EXPECT_EQ("", local->headAlignmentTexture()) << "and back";
+}
+
+TEST_F(CoopClientSessionTest, a_creature_the_client_builds_without_a_template_starts_neutral) {
+    auto appearance = standInTable({"modeltype", "race"}, {{"B", "6"}});
+    ON_CALL(_engine.resourceModule().twoDas(), get("appearance")).WillByDefault(Return(appearance));
+    net::EntityRecord record;
+    // An identity without the progress field: nothing says its good/evil yet.
+    record.fields = net::kFieldIdentity | net::kFieldPosition | net::kFieldFlags;
+    record.state.id = 9211;
+    record.state.type = static_cast<uint8_t>(ObjectType::Creature);
+    record.state.tag = "saved_npc";
+    record.state.appearance = 0;
+    record.state.flags = net::kFlagVisible;
+    TestCoopSession::applyEntity(*_session, record);
+    auto local = std::dynamic_pointer_cast<Creature>(_session->localObjectForHost(9211));
+    ASSERT_TRUE(local);
+    EXPECT_EQ(kNeutralGoodEvil, local->goodEvil()) << "0 would be the very-evil head";
+}
+
+// A rejoining guest saw the Endar Spire's dead Jedi standing in their bind
+// pose: its copies were told "dead" but never died here, so nothing posed them.
+TEST_F(CoopClientSessionTest, a_creature_dead_before_the_client_joined_lies_in_a_dead_pose) {
+    auto appearance = standInTable({"modeltype", "race"}, {{"B", "6"}});
+    ON_CALL(_engine.resourceModule().twoDas(), get("appearance")).WillByDefault(Return(appearance));
+    net::EntityRecord record;
+    record.fields = net::kFieldAllMask & ~net::kFieldRemoved;
+    record.state.id = 9220;
+    record.state.type = static_cast<uint8_t>(ObjectType::Creature);
+    record.state.tag = "end_jedi_corpse";
+    record.state.appearance = 0;
+    record.state.flags = net::kFlagVisible;
+    record.state.hp = -11;
+    record.state.maxHp = 40;
+    record.state.dead = true;
+    record.state.anim = "dead1";
+    TestCoopSession::applyEntity(*_session, record);
+    auto local = std::dynamic_pointer_cast<Creature>(_session->localObjectForHost(9220));
+    ASSERT_TRUE(local);
+    EXPECT_TRUE(local->isDead());
+    EXPECT_TRUE(local->liesDead()) << "a dead pose, not the bind pose";
+    EXPECT_EQ("dead1", static_cast<const Object &>(*local).getAnimationName(AnimationType::LoopingDead)) << "the pose the host's clip names";
+
+    // Raised on the host: it gets up here too.
+    record.fields = net::kFieldVitals;
+    record.state.hp = 10;
+    record.state.dead = false;
+    TestCoopSession::applyEntity(*_session, record);
+    EXPECT_FALSE(local->isDead());
+    EXPECT_FALSE(local->liesDead());
+}
+
+TEST_F(CoopNetTest, a_dead_creature_s_copy_takes_the_dead_pose_from_the_host_s_state) {
+    auto copy = addCreature("corpse_copy", glm::vec3(0.0f), Faction::Hostile1);
+    net::EntityState state = CoopReplication::capture(*copy, "");
+    state.dead = true;
+    state.hp = -11;
+    state.anim.clear(); // no clip of the host's arrived yet
+    CoopReplication::apply(*_game, *copy, state, net::kFieldVitals);
+    EXPECT_TRUE(copy->isDead());
+    EXPECT_TRUE(copy->liesDead());
+}
+
+TEST_F(CoopNetTest, lightsaber_lit_bits_travel_with_the_weapons) {
+    net::EntityState unlit;
+    net::EntityState lit = unlit;
+    lit.lit = net::kLitRight | net::kLitLeft;
+    EXPECT_EQ(net::kFieldWeapons, net::diffEntity(unlit, lit) & net::kFieldWeapons) << "lighting a blade is sent";
+    net::EntityState merged;
+    net::mergeEntity(merged, lit, net::kFieldWeapons);
+    EXPECT_EQ(lit.lit, merged.lit);
+    // A creature without a model holds no lit blade, and applying the host's
+    // lit hands to it is harmless.
+    EXPECT_EQ(0, CoopReplication::capture(*_player, "").lit);
+    CoopReplication::apply(*_game, *_player, lit, net::kFieldWeapons);
+    EXPECT_FALSE(_player->isHandLightsaberLit(InventorySlots::rightWeapon));
+}
+
+TEST_F(CoopNetTest, a_creature_s_good_evil_is_captured_for_the_client) {
+    _player->setGoodEvil(7);
+    EXPECT_EQ(7, CoopReplication::capture(*_player, "").goodEvil);
+    _player->setGoodEvil(50);
+    EXPECT_EQ(50, CoopReplication::capture(*_player, "").goodEvil);
 }
 
 TEST_F(CoopClientSessionTest, saved_doors_match_by_location_not_just_their_repeated_tag) {

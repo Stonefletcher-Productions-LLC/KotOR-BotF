@@ -3353,6 +3353,9 @@ void CoopSession::clientEnterModule() {
                 player->setName(_module.player.name);
                 player->setGender(static_cast<Gender>(_module.player.gender));
                 player->setAppearance(_module.player.appearance);
+                // Neutral until the host's good/evil arrives: a creature
+                // built without a template is 0, the very-evil head.
+                player->setGoodEvil(kNeutralGoodEvil);
                 player->loadAppearance();
                 player->setFaction(Faction::Player);
                 player->setIsPC(true);
@@ -3718,6 +3721,7 @@ std::shared_ptr<Object> CoopSession::clientBind(Replica &replica) {
                 creature->setHeadOverride(s.look.headRow);
             }
             creature->setPuppet(true);
+            creature->setGoodEvil(kNeutralGoodEvil); // until the host's arrives
             creature->setPosition(glm::vec3(s.position.x, s.position.y, s.position.z));
             creature->setFacing(s.facing);
             creature->loadAppearance();
@@ -3789,6 +3793,19 @@ void CoopSession::clientApplyEntity(const EntityRecord &record) {
         replica.previousPosition = replica.state.position;
         replica.previousFacing = replica.state.facing;
         CoopReplication::apply(_game, *object, replica.state, static_cast<uint16_t>(kFieldAllMask & ~kFieldRemoved));
+        if (auto creature = std::dynamic_pointer_cast<Creature>(object)) {
+            // The look a replica was bound with: a player's character, or a
+            // creature this client built itself, in the log.
+            std::string line = "Co-op: bound " + creature->tag() + " (host " + std::to_string(id) + "): appearance " +
+                               std::to_string(creature->appearance()) + ", good/evil " +
+                               std::to_string(creature->goodEvil()) + ", head texture '" +
+                               creature->headAlignmentTexture() + "'";
+            if (replica.spawned || creature == _game.party().player() || creature->reputationFaction() == Faction::Player) {
+                info(line);
+            } else {
+                debug(line);
+            }
+        }
         if (id == controlledHostId()) {
             // The creature this player controls arrived after its slot (and
             // perhaps its sheet) did.
@@ -3827,7 +3844,9 @@ void CoopSession::clientStartMissedAnimations(uint32_t tick) {
         }
         std::string playing;
         float time = 0.0f;
-        if (CoopReplication::playingAnimation(*object, playing, time)) {
+        // The model's own "default" (what an empty model falls back to: the
+        // bind pose) is no clip of the host's.
+        if (CoopReplication::playingAnimation(*object, playing, time) && playing != "default") {
             replica.animShown = true;
             continue;
         }
@@ -5160,6 +5179,12 @@ json::object CoopSession::dumpJson() const {
         if (!s.headgear.empty()) {
             entry["headgear"] = s.headgear;
         }
+        if (s.lit) {
+            entry["lit"] = s.lit;
+        }
+        if (s.type == static_cast<uint8_t>(ObjectType::Creature)) {
+            entry["goodEvil"] = s.goodEvil;
+        }
         if (replica.spawned) {
             entry["spawned"] = true;
         }
@@ -5176,6 +5201,11 @@ json::object CoopSession::dumpJson() const {
                 entry["localArmor"] = equipped(InventorySlots::body);
                 entry["localWeapon"] = equipped(InventorySlots::rightWeapon);
                 entry["localAppearance"] = creature->appearance();
+                entry["localGoodEvil"] = creature->goodEvil();
+                entry["localHeadTexture"] = creature->headAlignmentTexture();
+                entry["localLit"] = (creature->isHandLightsaberLit(InventorySlots::rightWeapon) ? 1 : 0) |
+                                    (creature->isHandLightsaberLit(InventorySlots::leftWeapon) ? 2 : 0);
+                entry["localLiesDead"] = creature->liesDead();
                 std::string clip;
                 float clipTime = 0.0f;
                 if (CoopReplication::playingAnimation(*creature, clip, clipTime)) {

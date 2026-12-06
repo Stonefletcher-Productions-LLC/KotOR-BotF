@@ -149,6 +149,7 @@ void writeEntity(ByteWriter &w, const EntityRecord &record) {
         w.str(s.leftWeapon);
         w.str(s.armor);
         w.str(s.headgear);
+        w.u8(s.lit);
     }
     if (f & kFieldOpenLock) {
         w.u8(static_cast<uint8_t>((s.open ? 1 : 0) | (s.locked ? 2 : 0)));
@@ -181,6 +182,7 @@ void writeEntity(ByteWriter &w, const EntityRecord &record) {
     }
     if (f & kFieldProgress) {
         w.u8(s.progress);
+        w.u8(s.goodEvil);
     }
     if (f & kFieldQueue) {
         w.u8(static_cast<uint8_t>(std::min(s.queue.size(), kMaxQueueEntries)));
@@ -255,6 +257,10 @@ bool readEntity(ByteReader &r, EntityRecord &record) {
         s.leftWeapon = r.str();
         s.armor = r.str();
         s.headgear = r.str();
+        s.lit = r.u8();
+        if ((s.lit & ~(kLitRight | kLitLeft)) != 0) {
+            r.fail("unknown lit bits");
+        }
     }
     where("weapons");
 
@@ -326,6 +332,10 @@ bool readEntity(ByteReader &r, EntityRecord &record) {
         s.progress = r.u8();
         if ((s.progress & ~kProgressLevelUp) != 0) {
             r.fail("unknown progress bits");
+        }
+        s.goodEvil = r.u8();
+        if (s.goodEvil > kMaxGoodEvilOnWire) {
+            r.fail("good/evil out of range");
         }
     }
     where("progress");
@@ -1691,7 +1701,7 @@ uint16_t diffEntity(const EntityState &prev, const EntityState &cur) {
         mask |= kFieldVitals;
     }
     if (prev.rightWeapon != cur.rightWeapon || prev.leftWeapon != cur.leftWeapon || prev.armor != cur.armor ||
-        prev.headgear != cur.headgear) {
+        prev.headgear != cur.headgear || prev.lit != cur.lit) {
         mask |= kFieldWeapons;
     }
     if (prev.open != cur.open || prev.locked != cur.locked) {
@@ -1712,7 +1722,7 @@ uint16_t diffEntity(const EntityState &prev, const EntityState &cur) {
     if (prev.look != cur.look) {
         mask |= kFieldLook;
     }
-    if (prev.progress != cur.progress) {
+    if (prev.progress != cur.progress || prev.goodEvil != cur.goodEvil) {
         mask |= kFieldProgress;
     }
     if (prev.queue != cur.queue) {
@@ -1756,6 +1766,7 @@ void mergeEntity(EntityState &dst, const EntityState &src, uint16_t mask) {
         dst.leftWeapon = src.leftWeapon;
         dst.armor = src.armor;
         dst.headgear = src.headgear;
+        dst.lit = src.lit;
     }
     if (mask & kFieldOpenLock) {
         dst.open = src.open;
@@ -1779,6 +1790,7 @@ void mergeEntity(EntityState &dst, const EntityState &src, uint16_t mask) {
     }
     if (mask & kFieldProgress) {
         dst.progress = src.progress;
+        dst.goodEvil = src.goodEvil;
     }
     if (mask & kFieldQueue) {
         dst.queue = src.queue;
@@ -1805,7 +1817,7 @@ uint16_t exactDiffEntity(const EntityState &prev, const EntityState &cur) {
         mask |= kFieldVitals;
     }
     if (prev.rightWeapon != cur.rightWeapon || prev.leftWeapon != cur.leftWeapon || prev.armor != cur.armor ||
-        prev.headgear != cur.headgear) {
+        prev.headgear != cur.headgear || prev.lit != cur.lit) {
         mask |= kFieldWeapons;
     }
     if (prev.open != cur.open || prev.locked != cur.locked) {
@@ -1826,7 +1838,7 @@ uint16_t exactDiffEntity(const EntityState &prev, const EntityState &cur) {
     if (prev.look != cur.look) {
         mask |= kFieldLook;
     }
-    if (prev.progress != cur.progress) {
+    if (prev.progress != cur.progress || prev.goodEvil != cur.goodEvil) {
         mask |= kFieldProgress;
     }
     if (prev.queue != cur.queue) {

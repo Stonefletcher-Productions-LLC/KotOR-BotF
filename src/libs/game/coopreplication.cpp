@@ -16,6 +16,7 @@
 #include "reone/game/object/placeable.h"
 #include "reone/graphics/animation.h"
 #include "reone/scene/node/model.h"
+#include "reone/system/logutil.h"
 
 using namespace reone::net;
 
@@ -200,6 +201,14 @@ EntityState CoopReplication::capture(const Object &object, const std::string &ke
         s.leftWeapon = itemRef(creature.getEquippedItem(InventorySlots::leftWeapon));
         s.armor = itemRef(creature.getEquippedItem(InventorySlots::body));
         s.headgear = itemRef(creature.getEquippedItem(InventorySlots::head));
+        // Which lightsabers are lit: a client's copy draws the hilt alone
+        // otherwise, as the host's scripts and combat light them.
+        if (creature.isHandLightsaberLit(InventorySlots::rightWeapon)) {
+            s.lit |= kLitRight;
+        }
+        if (creature.isHandLightsaberLit(InventorySlots::leftWeapon)) {
+            s.lit |= kLitLeft;
+        }
         if (creature.isInCombat()) {
             flags |= kFlagInCombat;
         }
@@ -219,6 +228,10 @@ EntityState CoopReplication::capture(const Object &object, const std::string &ke
         if (creature.isLevelUpPending()) {
             s.progress |= kProgressLevelUp;
         }
+        // Its good/evil: the client's copy of the host's character (and of a
+        // saved creature or stand-in it builds without a template) has none of
+        // its own, and good/evil picks the head's dark side texture.
+        s.goodEvil = static_cast<uint8_t>(std::clamp(creature.goodEvil(), kMinGoodEvil, kMaxGoodEvil));
         // The faction the host's reputation rules use: a guest's client runs
         // no scripts, so ChangeToStandardFaction and friends reach it here.
         // Party members and Free Mode guests are the player faction.
@@ -305,7 +318,13 @@ void CoopReplication::apply(Game &game, Object &object, const EntityState &state
     if (fields & kFieldVitals) {
         object._currentHitPoints = state.hp;
         object._maxHitPoints = state.maxHp;
-        object._dead = state.dead;
+        if (object.type() == ObjectType::Creature) {
+            // A creature that died before this client saw it lies in its dead
+            // pose: it never plays the death here.
+            static_cast<Creature &>(object).setReplicaDead(state.dead, state.anim);
+        } else {
+            object._dead = state.dead;
+        }
     }
     if (fields & kFieldOpenLock) {
         object._open = state.open;
@@ -322,7 +341,16 @@ void CoopReplication::apply(Game &game, Object &object, const EntityState &state
     if ((fields & kFieldProgress) && object.type() == ObjectType::Creature) {
         // The host's word on a level being due: the client's copy of a
         // creature has its own template XP and classes, not the host's.
-        static_cast<Creature &>(object).setReplicaLevelUp((state.progress & kProgressLevelUp) != 0);
+        auto &creature = static_cast<Creature &>(object);
+        creature.setReplicaLevelUp((state.progress & kProgressLevelUp) != 0);
+        // The host's good/evil, and the head and body textures it picks.
+        const int was = creature.goodEvil();
+        creature.setReplicaGoodEvil(state.goodEvil);
+        if (creature.goodEvil() != was) {
+            debug("Co-op: " + creature.tag() + " good/evil " + std::to_string(was) + " -> " +
+                  std::to_string(creature.goodEvil()) + " (appearance " + std::to_string(creature.appearance()) +
+                  ", head texture '" + creature.headAlignmentTexture() + "')");
+        }
     }
     if ((fields & kFieldWeapons) && object.type() == ObjectType::Creature) {
         auto &creature = static_cast<Creature &>(object);
@@ -351,6 +379,12 @@ void CoopReplication::apply(Game &game, Object &object, const EntityState &state
         }
         creature.setReplicaBodyLook(look.bodyVariation, look.textureVariation);
     }
+    if ((fields & (kFieldWeapons | kFieldLook)) && object.type() == ObjectType::Creature) {
+        // The host's lit lightsabers, once the hands hold the host's weapons:
+        // with the power-up only for a change seen live, not a first look.
+        auto &creature = static_cast<Creature &>(object);
+        creature.setReplicaHandsLit((state.lit & kLitRight) != 0, (state.lit & kLitLeft) != 0, !(fields & kFieldIdentity));
+    }
     if ((fields & kFieldDoor) && object.type() == ObjectType::Door) {
         auto &door = static_cast<Door &>(object);
         auto transition = doorTransitionFromWire(state.doorTransition);
@@ -373,6 +407,12 @@ void CoopReplication::apply(Game &game, Object &object, const EntityState &state
             }
             model->setAnimationTime(state.animTime);
         }
+    }
+    if (object.type() == ObjectType::Creature) {
+        // A corpse whose model shows nothing of the host's (built or rebuilt
+        // after the host's clip arrived, or without that clip) lies dead rather
+        // than standing in its bind pose.
+        static_cast<Creature &>(object).holdDeadPoseIfBare();
     }
     if (auto model = modelOf(object)) {
         model->setPickable(object.isSelectable());
