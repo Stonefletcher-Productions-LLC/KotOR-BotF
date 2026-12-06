@@ -20,6 +20,7 @@
 #include "reone/game/coopstandin.h"
 #include "reone/game/effect/visual.h"
 #include "reone/game/game.h"
+#include "reone/game/gui/chargen.h"
 #include "reone/game/portraits.h"
 #include "reone/game/gui/computer.h"
 #include "reone/game/gui/confirmpopup.h"
@@ -3790,6 +3791,14 @@ std::shared_ptr<Object> CoopSession::clientBind(Replica &replica) {
             }
             creature->setPuppet(true);
             creature->setGoodEvil(kNeutralGoodEvil); // until the host's arrives
+            if (boost::starts_with(s.tag, "coop_guest_")) {
+                // A guest's own character is of the race every new character
+                // is (the host sets it at each spawn). Left at Unknown, this
+                // client's menus refused it every human-only item: the HUD's
+                // medpac slot stayed empty while the party held medpacs
+                // (playtest 2026-12-06).
+                creature->setRacialType(kNewCharacterRace);
+            }
             creature->setPosition(glm::vec3(s.position.x, s.position.y, s.position.z));
             creature->setFacing(s.facing);
             creature->loadAppearance();
