@@ -43,6 +43,11 @@ public:
     DialogGUI(Game &game, ServicesView &services) :
         Conversation(game, services) {
         _resRef = guiResRef("dialog");
+        // The letterbox's bars and the top panel's label are added to the
+        // layout. A layout of its own goes with this screen: a screen made
+        // again (a co-op guest joining again) adds its own to a fresh one,
+        // and nothing the one before showed is left on screen.
+        _ownGUI = true;
     }
 
     void update(float dt) override;
@@ -62,6 +67,12 @@ public:
      * no text, as when the screen is laid out again or a module loads.
      */
     void resetTopPanel();
+    /**
+     * Takes the top panel down and empties it, as a chosen reply does: when
+     * the conversation ends, the host moves a co-op replica on, or a module
+     * loads. It keeps its height.
+     */
+    void takeDownTopPanel();
 
 private:
     struct Participant {
@@ -313,6 +324,7 @@ private:
     void onLoadEntry() override;
     void onEntryEnded() override;
     void onReplyPicked(const resource::Dialog::EntryReply &reply) override;
+    void onReplicaRepliesWithdrawn() override;
     void onReplyTaken(const resource::Dialog::EntryReply &reply) override;
     /** A creature named by the last list of animations still shows a dialog animation. */
     bool isDialogAnimationPlaying() const override;

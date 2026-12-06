@@ -167,6 +167,11 @@ void Conversation::showReplicaEntry(int entry, const std::vector<int> &replies, 
         return;
     }
     bool newEntry = entry != currentEntryIndex();
+    if (newEntry && _entryEnded) {
+        // The entry before ended with its replies listed, and the host has
+        // taken one: they go, with the top panel over them, as on the host.
+        onReplicaRepliesWithdrawn();
+    }
     if (newEntry) {
         _currentEntry = &_dialog->getEntry(entry);
         _entryEnded = false;

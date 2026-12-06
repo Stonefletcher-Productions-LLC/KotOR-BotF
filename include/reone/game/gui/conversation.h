@@ -302,6 +302,12 @@ protected:
     virtual void onReplyPicked(const resource::Dialog::EntryReply &reply);
     /** A reply was taken without a choice, as the entry ended; called before the reply's scripts run. */
     virtual void onReplyTaken(const resource::Dialog::EntryReply &reply);
+    /**
+     * Co-op replica: the host took one of the replies listed, and the next
+     * entry is about to show. The replica never picks, so it hears nothing
+     * of onReplyPicked; what showed with the replies goes here.
+     */
+    virtual void onReplicaRepliesWithdrawn() {}
     /** Whether a participant of the list waited for still shows a dialog animation. */
     virtual bool isDialogAnimationPlaying() const;
 
