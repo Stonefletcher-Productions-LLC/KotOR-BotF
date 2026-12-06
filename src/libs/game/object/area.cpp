@@ -3112,49 +3112,62 @@ glm::vec3 Area::computeAwayPoint(const Creature &mover, const glm::vec3 &threat,
     return best;
 }
 
-glm::vec3 Area::findFreeCreaturePosition(const Creature &creature, const glm::vec3 &position) const {
+bool Area::isFreeCreatureSpot(const Creature &creature, const glm::vec3 &position, float wallTolerance, glm::vec3 *ground) const {
     auto &sceneGraph = _services.scene.graphs.get(_sceneName);
-    const auto &creatures = _objectsByType.at(ObjectType::Creature);
-
-    // The spot is free when walkable ground lies under it and no living
-    // creature's personal space overlaps the new one's.
-    auto isFree = [&](const glm::vec3 &candidate, glm::vec3 &ground) {
-        Collision collision;
-        if (!sceneGraph.testElevation(candidate, collision)) {
+    Collision collision;
+    if (!sceneGraph.testElevation(position, collision)) {
+        return false;
+    }
+    const glm::vec3 &spot = collision.intersection;
+    // Furniture and doors (co-op: a guest put down inside the cot beside the
+    // leader in the Taris apartment could not take a step): the walls a walk
+    // is stopped by, across the heights a walk meets them at.
+    const auto band = staticWallBand(creature, spot.z, spot.z);
+    if (hasObjectWallWithin(blockingSurfaces(_services.game.surfaces), spot, std::max(0.0f, creature.personalSpace() - wallTolerance),
+                            band.low, band.high)) {
+        return false;
+    }
+    for (const auto &object : _objectsByType.at(ObjectType::Creature)) {
+        if (object.get() == &creature || object->isDead()) {
+            continue;
+        }
+        float space = creature.creaturePersonalSpace() + static_cast<const Creature &>(*object).creaturePersonalSpace();
+        if (glm::distance2(glm::vec2(spot), glm::vec2(object->position())) < space * space) {
             return false;
         }
-        for (const auto &object : creatures) {
-            if (object.get() == &creature || object->isDead()) {
-                continue;
-            }
-            float space = creature.creaturePersonalSpace() + static_cast<const Creature &>(*object).creaturePersonalSpace();
-            if (glm::distance2(glm::vec2(collision.intersection), glm::vec2(object->position())) < space * space) {
-                return false;
-            }
-        }
-        ground = collision.intersection;
-        return true;
-    };
+    }
+    if (ground) {
+        *ground = spot;
+    }
+    return true;
+}
 
+std::optional<glm::vec3> Area::findFreeCreatureSpot(const Creature &creature, const glm::vec3 &position, float reach,
+                                                    const std::function<bool(const glm::vec3 &)> &accept) const {
     glm::vec3 ground;
-    if (isFree(position, ground)) {
+    if (isFreeCreatureSpot(creature, position, 0.0f, &ground) && (!accept || accept(position))) {
         return position;
     }
 
     // Rings of candidates around the asked spot, nearest ring first, in a
     // fixed order of directions so the same spawn always lands on the same
     // spot.
-    for (float radius = kCreaturePlacementStep; radius <= kFreeSpotSearchRadius; radius += kCreaturePlacementStep) {
+    const float furthest = std::min(reach, kFreeSpotSearchRadius);
+    for (float radius = kCreaturePlacementStep; radius <= furthest; radius += kCreaturePlacementStep) {
         for (int i = 0; i < kCreaturePlacementDirections; ++i) {
             float angle = i * glm::two_pi<float>() / kCreaturePlacementDirections;
             glm::vec3 candidate(position.x + radius * portable::sinf(angle), position.y + radius * portable::cosf(angle), position.z);
-            if (isFree(candidate, ground)) {
+            if (isFreeCreatureSpot(creature, candidate, 0.0f, &ground) && (!accept || accept(ground))) {
                 return ground;
             }
         }
     }
 
-    return position;
+    return std::nullopt;
+}
+
+glm::vec3 Area::findFreeCreaturePosition(const Creature &creature, const glm::vec3 &position) const {
+    return findFreeCreatureSpot(creature, position, kFreeSpotSearchRadius).value_or(position);
 }
 
 void Area::loadPartyMember(const std::shared_ptr<Creature> &member, int index, bool preserveSavedPlacement) {

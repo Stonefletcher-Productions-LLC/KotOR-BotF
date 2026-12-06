@@ -886,6 +886,7 @@ private:
         uint64_t steerTurned {0};    // of those, ticks something in the way turned its step (driveLeader slid it)
         uint64_t steerStayed {0};    // of those, ticks it did not move at all
         int steerStayRun {0};        // ticks in a row it did not move (stuck where it was put)
+        uint64_t steerUnstuck {0};   // times it was moved to a free spot because it could not step
         uint64_t slotResendTick {0}; // the last time a stale actor id made the host repeat the slot
         // Stand-ins this player had earlier in this module visit: a steer or
         // command still naming one (in flight across a respawn) is for the new one.
@@ -1346,12 +1347,41 @@ private:
     std::string hostStandInPause() const;
     std::shared_ptr<Creature> hostSpawnStandIn(HostClient &client, const Creature &source, int index);
     /**
-     * Host: puts a stand-in or a guest's character, not yet in the area, at
-     * its spot beside the leader (coopStandInOffsets, chosen by
-     * coopPickPlacementSpot: clear of the area's exits). False when no spot
-     * landed: it is left on the leader's spot.
+     * Host: the one placement check behind every spot a player's character is
+     * put on (a join, a rejoin, Regroup, a scene's jump, the return after a
+     * scene or a save, and the move of a guest that cannot step). The spot
+     * nearest \p around, no further than \p reach from it, where the creature
+     * fits (Area::isFreeCreatureSpot: walkable ground, outside every
+     * placeable's and door's footprint, clear of every creature) and from
+     * which it can walk to \p joins: straight when some spot can, else by a
+     * planned way, so it is not put in a pocket behind furniture or across a
+     * wall. Nothing when no spot fits.
+     */
+    std::optional<glm::vec3> hostFreeSpotNear(Area &area, const Creature &creature, const glm::vec3 &around,
+                                              const glm::vec3 &joins, float reach) const;
+    /**
+     * Host: moves a creature to the spot hostFreeSpotNear gives round where
+     * it stands. False, and nothing moves, when there is none within reach.
+     */
+    bool hostMoveToFreeSpot(Creature &creature, const glm::vec3 &joins, float reach);
+    /**
+     * Host: puts a stand-in or a guest's character at its spot beside the
+     * leader (coopStandInOffsets, chosen by coopPickPlacementSpot: clear of
+     * the area's exits), each spot checked by hostFreeSpotNear; when none of
+     * them fits (furniture all round the leader), the free spot nearest the
+     * leader on rings around it. False when no spot fits: it is left on the
+     * leader's spot.
      */
     bool hostPlaceBesideLeader(Creature &creature, const Creature &leader, int index, const std::string &who);
+    /**
+     * Host, Paired Mode: a guest's character held (and perhaps hidden) for a
+     * scene takes orders again. A spot the scene left it on where it does not
+     * fit (inside furniture, on someone the scene moved there) is exchanged
+     * for the nearest that does, else for one beside the leader.
+     */
+    void hostSettleGuestAfterScene(HostClient &client, Creature &creature, const Creature &leader, int index);
+    /** Guests' characters moved off a spot they did not fit on after a scene, this session. */
+    uint64_t _guestsSettled {0};
     /** An exit of the area (a transition, or a trigger whose script leaves the module) and its outline on the ground. */
     struct HostExit {
         const Trigger *trigger;

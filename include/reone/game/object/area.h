@@ -823,10 +823,25 @@ public:
     // Objects
 
     /**
-     * The nearest spot to \p position where \p creature stands on walkable
-     * ground clear of every living creature's personal space: \p position
-     * itself when that is free, else the first free spot on rings around it
-     * (nearest ring first, fixed order of directions), else \p position.
+     * Whether \p creature fits at \p position: walkable ground lies under
+     * it, no blocking face of a door's or placeable's walkmesh (a bed, a
+     * crate, a console, a shut door) comes within its personal space less
+     * \p wallTolerance, and no living creature's personal space overlaps its
+     * own. \p ground, when given, takes the spot on that ground.
+     */
+    bool isFreeCreatureSpot(const Creature &creature, const glm::vec3 &position, float wallTolerance = 0.0f, glm::vec3 *ground = nullptr) const;
+    /**
+     * The nearest spot to \p position, no further than \p reach from it,
+     * where \p creature fits (isFreeCreatureSpot) and that \p accept, when
+     * given, takes: \p position itself when it does, else the first such
+     * spot on rings around it (nearest ring first, fixed order of
+     * directions), else nothing.
+     */
+    std::optional<glm::vec3> findFreeCreatureSpot(const Creature &creature, const glm::vec3 &position, float reach,
+                                                  const std::function<bool(const glm::vec3 &)> &accept = nullptr) const;
+    /**
+     * findFreeCreatureSpot over the whole search radius with nothing more
+     * asked of the spot; \p position when no spot fits.
      */
     glm::vec3 findFreeCreaturePosition(const Creature &creature, const glm::vec3 &position) const;
 

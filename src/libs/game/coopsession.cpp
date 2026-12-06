@@ -1635,6 +1635,7 @@ bool CoopSession::regroup(uint32_t clientId, std::string &why) {
     client->regroupAt = now;
     client->steer = Steer();
     client->steerApplied = false;
+    client->steerStayRun = 0;
     const glm::vec3 to = creature->position();
     char where[160];
     std::snprintf(where, sizeof(where), "from (%.2f, %.2f, %.2f) to (%.2f, %.2f, %.2f)", from.x, from.y, from.z, to.x, to.y, to.z);
@@ -4679,6 +4680,7 @@ json::object CoopSession::statusJson() const {
                 steer["ticks"] = client.steerTicks;
                 steer["turned"] = client.steerTurned;
                 steer["stayed"] = client.steerStayed;
+                steer["unstuck"] = client.steerUnstuck;
                 steer["moving"] = client.steer.moving;
                 steer["stale"] = client.steersStale;
                 steer["rateLimited"] = client.steersRateLimited;
@@ -4863,6 +4865,7 @@ json::object CoopSession::statusJson() const {
             standIns["sceneJumps"] = _guestSceneJumps;
             standIns["pulledAlong"] = _guestsPulledAlong;
             standIns["returned"] = _guestsReturned;
+            standIns["settled"] = _guestsSettled;
             standIns["heldConversation"] = _heldConversation.active ? boost::json::value(_heldConversation.resRef) : boost::json::value(nullptr);
             standIns["conversationsHeld"] = _conversationsHeld;
             standIns["openingsAllLoaded"] = _openingsAllLoaded;

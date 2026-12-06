@@ -24,10 +24,24 @@ A shared scene is any of these:
   Endar Spire does this when it moves the party into `end_room3`.
 
 Each guest lands on a free spot near the leader's destination. The spots are
-the stand-in formation offsets, each made free of other creatures with
-`Area::findFreeCreaturePosition`. A spot the destination's walkmesh does not
+the stand-in formation offsets, each checked by `CoopSession::hostFreeSpotNear`,
+the one placement check behind every spot a player's character is put on (a
+join, a rejoin, Regroup, a scene's jump, the return after a scene or a save,
+and the move of a character that cannot step). A spot is free
+(`Area::isFreeCreatureSpot`) when it is on walkable ground, outside every
+placeable's and door's blocking footprint by the character's personal space,
+and clear of every creature; and it must have a walk to the leader, straight
+when some spot has one, else one the pathfinder joins. The search goes outward
+on rings from the asked spot. A spot the destination's walkmesh does not
 reach, such as one on the far side of a wall, is skipped for a free spot around
-the destination itself. A guest that moves also has its actions cleared and
+the destination itself.
+
+Before v0.2.12 the check looked at walkable ground and creatures only. In the
+Taris apartment (`tar_m02af`) the first formation spot beside the leader lies
+inside a cot, and a guest put there could not take a step: every steered tick
+was refused, and the move of a character that cannot step found its spot free.
+A guest held or hidden for a Paired Mode scene is now also moved off a spot it
+does not fit on when it takes orders again. A guest that moves also has its actions cleared and
 faces the way the leader faces. The move happens on the same host tick as the
 leader's jump, so it is hidden by the same fade or cut.
 
