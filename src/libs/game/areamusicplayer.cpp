@@ -206,7 +206,23 @@ bool AreaMusicPlayer::playTrack(const std::string &resRef, bool takeLoadMusic) {
     _music = _services.audio.mixer.play(_services.resource.audioClips.get(resRef), AudioType::Music, kMusicSoundGroup);
     _fadeEnd.reset();
     _playingResRef = resRef;
-    return static_cast<bool>(_music);
+    // The mixer hands back a source it found no voice for, never started: that
+    // is a track that did not play, retried after kMusicRetryMilliseconds. Taken
+    // as playing, an area whose music delay is zero (the cantinas) asked again
+    // on every other frame, and nothing sounded.
+    const bool playing = _music && _music->isPlaying();
+    if (!playing) {
+        if (_failedResRef != resRef) {
+            _failedResRef = resRef;
+            warn("Area music: " + resRef + (_music ? " found no voice" : " has no clip") + "; trying again in " +
+                 std::to_string(kMusicRetryMilliseconds / 1000) + " s");
+        }
+    } else if (_startedResRef != resRef) {
+        _startedResRef = resRef;
+        _failedResRef.clear();
+        info("Area music: playing " + resRef);
+    }
+    return playing;
 }
 
 void AreaMusicPlayer::fadeAndStop() {
@@ -243,6 +259,9 @@ void AreaMusicPlayer::load(std::shared_ptr<const Area> area) {
     _battleOn = audio.battleMusicPlaying;
     _ambientOn = audio.ambientSoundPlaying;
     _ambientFailed = false;
+    // Each area logs its first track, and a failing one, once.
+    _startedResRef.clear();
+    _failedResRef.clear();
 }
 
 // What plays is what the player last had: the area's settings as it was
