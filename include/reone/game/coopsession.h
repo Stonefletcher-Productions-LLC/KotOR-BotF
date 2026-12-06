@@ -297,6 +297,12 @@ public:
      * the module's opening window open, so the conversation after it is still held.
      */
     void hostKeepOpeningThroughMovie();
+    /**
+     * Host (R): a movie that starts while another holds the ticks (the next
+     * of back-to-back transition movies) goes to the guests at once; no tick
+     * would carry it.
+     */
+    void hostSendMovieChange();
     /** Host: a movie started; clients play the same one from their install. */
     void onMovieStarted(const std::string &name);
     /**
@@ -1216,6 +1222,7 @@ private:
     std::string _hostMovieName;
     /** Client: the host's movie this install has no copy of (not looked for again until it ends). */
     std::string _clientMovieMissing;
+    std::string _clientMovieShown; // the host's movie this guest is showing (R: the next one replaces it)
     std::string _lastNotice;
     std::chrono::steady_clock::time_point _lastNoticeAt {};
     std::deque<std::string> _notices;

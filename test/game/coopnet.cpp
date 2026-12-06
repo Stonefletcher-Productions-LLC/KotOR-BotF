@@ -815,6 +815,16 @@ struct RawClient {
 
 } // namespace
 
+// The game knows the session (it tells it which movie starts, say) for a scope.
+struct SessionOnGame {
+    Game &game;
+    SessionOnGame(Game &game, std::shared_ptr<CoopSession> session) :
+        game(game) {
+        game.setCoopSession(std::move(session));
+    }
+    ~SessionOnGame() { game.setCoopSession(nullptr); }
+};
+
 class CoopSessionTest : public CoopNetTest {
 protected:
     void SetUp() override {
@@ -2266,6 +2276,18 @@ public:
     }
 
     /** The guest has joined and has the host's module loaded. */
+    /** A snapshot of only the world state, arrived for the jitter buffer at this host tick. */
+    static void bufferWorld(CoopSession &session, uint32_t tick, const net::WorldState &world) {
+        auto recon = std::make_shared<CoopSession::Recon>();
+        recon->tick = tick;
+        recon->world = world;
+        session._buffer[tick] = recon;
+    }
+
+    static void clientTick(CoopSession &session, float dt) {
+        session.clientTick(dt);
+    }
+
     static void joinLoaded(CoopSession &session) {
         session._clientState = CoopSession::ClientState::Joined;
         session._moduleLoaded = true;
@@ -2683,6 +2705,49 @@ TEST_F(CoopSessionTest, a_guest_s_terminal_session_waits_while_its_conversation_
 // end_m01aa loads. Time in the movie is not time in the module, so Trask's
 // opening conversation is still held for a join request made in character
 // creation. A movie long after the load changes nothing.
+// R: back-to-back movies. The first starts in a tick and its snapshot says
+// so; the next starts from the frame while the movie holds the ticks, so the
+// host sends it from the network pump at a tick of its own.
+TEST_F(CoopSessionTest, the_host_s_next_movie_goes_to_the_guest_without_a_tick) {
+    SessionOnGame attached(*_game, _session); // the game tells the session which movie starts
+    _client.send(hello());
+    exchange();
+    tick();
+    tick();
+    auto first = std::make_shared<NiceMock<movie::MockMovie>>();
+    auto second = std::make_shared<NiceMock<movie::MockMovie>>();
+    ON_CALL(*first, isFinished()).WillByDefault(Return(true));
+    EXPECT_CALL(_engine.resourceModule().movies(), get("01a")).WillOnce(Return(first));
+    EXPECT_CALL(_engine.resourceModule().movies(), get("01b")).WillOnce(Return(second));
+    _client.inbox.clear();
+    _game->queueMovie("01a", true);
+    _game->queueMovie("01b", true);
+    ASSERT_TRUE(_game->playMovieQueue());
+    exchange(); // started outside a tick, it goes as the next does
+    auto names = [&]() {
+        std::vector<std::string> result;
+        for (auto &snapshot : _client.take<net::Snapshot>(net::MessageType::Snapshot)) {
+            if (snapshot.worldFields & net::kWorldMovie) {
+                result.push_back(snapshot.world.movie ? snapshot.world.movieName : std::string("-"));
+            }
+        }
+        _client.inbox.clear();
+        return result;
+    };
+    ASSERT_EQ(std::vector<std::string> {"01a"}, names());
+
+    const auto heldTick = _game->tickCount();
+    TestGameModule::updateMovie(*_game, 0.1f); // the first ends; the next starts, no tick
+    ASSERT_EQ(second, _game->movie());
+    exchange();
+    EXPECT_EQ(std::vector<std::string> {"01b"}, names()) << "the guest hears of the next movie";
+    EXPECT_EQ(heldTick + 1, _game->tickCount()) << "one tick, with nothing simulated, carries it";
+    exchange();
+    exchange();
+    EXPECT_TRUE(names().empty());
+    EXPECT_EQ(heldTick + 1, _game->tickCount()) << "sent once";
+}
+
 TEST_F(CoopSessionTest, a_movie_as_the_module_opens_keeps_its_opening_window_open) {
     ASSERT_TRUE(_game->module());
     TestCoopSession::ageModule(*_session, 8.0f);
@@ -8690,15 +8755,6 @@ std::shared_ptr<Dialog> oneEntryDialog(const std::string &resRef) {
 }
 
 // The session is the game's for the test's length (creature and trigger code reach it through Game).
-struct SessionOnGame {
-    Game &game;
-    SessionOnGame(Game &game, std::shared_ptr<CoopSession> session) :
-        game(game) {
-        game.setCoopSession(std::move(session));
-    }
-    ~SessionOnGame() { game.setCoopSession(nullptr); }
-};
-
 // ExecuteScript("inner", ...): the literal is pushed just before the call.
 std::shared_ptr<script::ScriptProgram> scriptExecuting(Game &game, const std::string &name, const std::string &inner) {
     auto program = std::make_shared<script::ScriptProgram>(name);
@@ -11507,6 +11563,53 @@ TEST_F(CoopClientSessionTest, a_guest_takes_up_the_host_s_movie_again_after_a_lo
     EXPECT_FALSE(_game->movie());
     _session->pollNetwork();
     EXPECT_FALSE(_game->movie()) << "the host's movie is over";
+}
+
+// R: the host's movie holds its ticks, so the state that starts it is the
+// newest the guest gets until the movie ends. Played behind in the jitter
+// buffer, it waited out the whole movie; then the movie started and ended at
+// once ("0 s shown here, 2 pictures"), at the opening and at the escape pod's
+// module change alike.
+TEST_F(CoopClientSessionTest, a_guest_starts_the_host_s_movie_as_soon_as_its_state_arrives) {
+    TestCoopSession::joinLoaded(*_session);
+    auto movie = std::make_shared<NiceMock<movie::MockMovie>>();
+    EXPECT_CALL(_engine.resourceModule().movies(), get("01c")).WillOnce(Return(movie));
+    net::WorldState world;
+    TestCoopSession::bufferWorld(*_session, 100, world);
+    TestCoopSession::clientTick(*_session, 1.0f / 30.0f); // the first state shows at once
+    ASSERT_FALSE(_game->movie());
+    TestCoopSession::bufferWorld(*_session, 101, world);
+    world.movie = true;
+    world.movieName = "01c";
+    TestCoopSession::bufferWorld(*_session, 102, world); // a transition movie: the last tick before the host's movie
+    TestCoopSession::clientTick(*_session, 1.0f / 30.0f);
+    EXPECT_EQ(movie, _game->movie()) << "the movie starts now, not after the host's ends";
+}
+
+// R: the next of back-to-back movies starts on the host without a tick. The
+// guest goes on to it too, instead of holding the first one's last picture
+// until the module changes.
+TEST_F(CoopClientSessionTest, a_guest_goes_on_to_the_host_s_next_movie) {
+    TestCoopSession::joinLoaded(*_session);
+    auto first = std::make_shared<NiceMock<movie::MockMovie>>();
+    auto second = std::make_shared<NiceMock<movie::MockMovie>>();
+    EXPECT_CALL(_engine.resourceModule().movies(), get("01a")).WillOnce(Return(first));
+    EXPECT_CALL(_engine.resourceModule().movies(), get("01b")).WillOnce(Return(second));
+    net::WorldState world;
+    TestCoopSession::bufferWorld(*_session, 100, world);
+    TestCoopSession::clientTick(*_session, 1.0f / 30.0f);
+    world.movie = true;
+    world.movieName = "01a";
+    TestCoopSession::bufferWorld(*_session, 101, world);
+    TestCoopSession::clientTick(*_session, 1.0f / 30.0f);
+    ASSERT_EQ(first, _game->movie());
+
+    world.movieName = "01b";
+    TestCoopSession::bufferWorld(*_session, 102, world); // the host's tick with nothing simulated
+    TestCoopSession::clientTick(*_session, 1.0f / 30.0f);
+    EXPECT_EQ(second, _game->movie()) << "the host's next movie plays here too";
+    TestCoopSession::clientTick(*_session, 1.0f / 30.0f);
+    EXPECT_EQ(second, _game->movie()) << "started once";
 }
 
 // A movie the guest's install does not have is looked for once, not every frame.

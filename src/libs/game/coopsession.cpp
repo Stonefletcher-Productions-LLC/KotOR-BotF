@@ -352,6 +352,7 @@ void CoopSession::pollNetwork() {
     if (isHost()) {
         hostDetectModuleChange(); // invalidate old-world input before receiving more
         hostKeepOpeningThroughMovie(); // ticks stop for a movie; polling does not
+        hostSendMovieChange();
     }
     if (isClient() && _moduleHeld && _guestSent) {
         _moduleHeld = false;
@@ -3156,6 +3157,7 @@ void CoopSession::clientEnterModule() {
     _world.movie = false;
     _world.movieName.clear();
     _clientMovieMissing.clear();
+    _clientMovieShown.clear();
     info("Co-op: the host is in " + _module.module + " (generation " + std::to_string(_module.generation) +
          "); loading it from the local install");
     // Party creatures travel with the party into the new module: remember
@@ -3342,8 +3344,17 @@ void CoopSession::clientTick(float dt) {
         // speeds up when it falls behind and slows down when it runs short,
         // and never passes the newest state.
         uint32_t newest = _buffer.rbegin()->first;
+        const auto &newestWorld = _buffer.rbegin()->second->world;
         if (!_applied) {
             _playTick = newest; // the first state of a visit shows at once
+        } else if (newestWorld.movie && (!_world.movie || newestWorld.movieName != _world.movieName)) {
+            // R: the host's movie holds its ticks, so no newer state comes
+            // until the movie ends. Played a few ticks behind, the state that
+            // starts it waited in the buffer for the whole movie, then started
+            // and ended it in the same moment ("0 s shown here, 2 pictures").
+            // The movie, at module start, in play or before a module change,
+            // starts as soon as its state is here.
+            _playTick = newest;
         } else {
             int gap = static_cast<int>(newest) - static_cast<int>(_playTick);
             int advance = 1;
@@ -3934,8 +3945,18 @@ void CoopSession::clientShowMovie() {
     // plays there: a module load here ends the local movie (issue #167), and
     // the host sends no state while its movie holds its ticks, so nothing
     // else would start it again.
+    if (_world.movie && _game._movie && !_clientMovieShown.empty() && _clientMovieShown != _world.movieName) {
+        // R: the host went straight on to its next movie (back-to-back
+        // transition movies). This one is over here too: on to the next.
+        auto stats = _game._movie->stats();
+        info("Co-op: the host's movie " + _clientMovieShown + " gave way to " + _world.movieName + "; " +
+             std::to_string(static_cast<int>(stats.time)) + " s shown here, " + std::to_string(stats.pictures) + " pictures");
+        _game._movie.reset();
+        _clientMovieShown.clear();
+    }
     if (_world.movie && !_game._movie && !_world.movieName.empty() && _clientMovieMissing != _world.movieName) {
         if (_game.startVideo(_world.movieName)) {
+            _clientMovieShown = _world.movieName;
             info("Co-op: showing the host's movie " + _world.movieName);
         } else {
             _clientMovieMissing = _world.movieName;
@@ -3951,6 +3972,7 @@ void CoopSession::clientShowMovie() {
     }
     if (!_world.movie) {
         _clientMovieMissing.clear();
+        _clientMovieShown.clear();
     }
 }
 
