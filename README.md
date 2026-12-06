@@ -126,7 +126,7 @@ Choose **Internet invite** to try automatic router mapping, or **Tailscale invit
 <summary><b>Join-code playtest packages</b></summary>
 <br>
 
-When you receive a Windows playtest package with a configured service, run its launcher, select your KotOR install, then use **Host Co-op**, **Host Three-Player** or **Join by code**. The host shares the code from the Co-op screen. Guests paste it and select **Connect**. Maintainers can build this ZIP from the Windows release workflow by supplying the test service address. [Join-code guide](doc/coop.md)
+In the Windows playtest launcher, select **Launch Game** to host a two-player campaign. A guest can paste the host IP or invite and press **Enter** or select **Join**. Packages with a configured join-code service also accept the code from the host's Co-op screen. For three players, open **Settings and support** and select **Host Three-Player**. [Join-code guide](doc/coop.md)
 
 </details>
 
