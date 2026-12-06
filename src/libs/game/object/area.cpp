@@ -4302,6 +4302,11 @@ void Area::setUnescapable(bool value) {
 // each change and follows it while it plays this area.
 
 void Area::playMusic(bool play) {
+    // A script that turns the background music off (MusicBackgroundStop) is
+    // the usual reason an area is silent: say so in the log.
+    if (_ambientAudio.musicPlaying != play) {
+        info(std::string("Area music: background music ") + (play ? "on" : "off") + " in " + (tag().empty() ? name() : tag()));
+    }
     _ambientAudio.musicPlaying = play;
     _game.areaMusic().playMusic(*this, play);
 }

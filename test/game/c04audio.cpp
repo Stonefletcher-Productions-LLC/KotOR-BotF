@@ -309,6 +309,66 @@ TEST_F(C04Test, after_battle_music_fades_out_no_track_is_reported_until_the_back
     EXPECT_EQ("", player.playingResRef()) << "nothing sounds before the music delay has run";
 }
 
+// Playtest 2026-12-06: no music in the Taris Upper City cantina (tar_m02ae,
+// MusicDelay 0). A source the mixer hands back without starting it (no voice
+// for it) is a track that did not play: it is tried again after the retry
+// delay, not on every other frame as a track that played and ended at once.
+TEST_F(C04Test, a_track_the_mixer_does_not_start_waits_for_the_retry_delay_in_an_area_with_no_music_delay) {
+    auto &mixer = _engine.audioModule().mixer();
+    int asked = 0;
+    std::shared_ptr<AudioSource> refused;
+    ON_CALL(mixer, play(_, AudioType::Music, _, _, _, _, _, _))
+        .WillByDefault(Invoke([&](std::shared_ptr<AudioClip> clip, AudioType, std::optional<int>, float, bool, std::optional<glm::vec3>, std::optional<SoundDistances>, std::optional<float>) {
+            ++asked;
+            refused = std::make_shared<AudioSource>(std::move(clip)); // never played
+            return refused;
+        }));
+    _area->setMusicDelay(0);
+    startAreaMusic();
+    auto &player = _game->areaMusic();
+    ASSERT_EQ(1, asked);
+    EXPECT_FALSE(refused->isPlaying());
+
+    for (int frame = 0; frame < 120; ++frame) {
+        player.update(1.0f / 60.0f);
+    }
+    EXPECT_EQ(1, asked) << "two seconds of frames: not asked again before the retry delay";
+
+    for (int second = 0; second < 9; ++second) {
+        player.update(1.0f);
+    }
+    EXPECT_EQ(2, asked) << "asked again once the ten-second retry delay has run";
+}
+
+// The same area whose track does start keeps it: nothing asks for it again
+// while it plays.
+TEST_F(C04Test, a_track_that_plays_in_an_area_with_no_music_delay_is_not_restarted) {
+    auto &mixer = _engine.audioModule().mixer();
+    int asked = 0;
+    std::shared_ptr<AudioSource> track;
+    ON_CALL(mixer, play(_, AudioType::Music, _, _, _, _, _, _))
+        .WillByDefault(Invoke([&](std::shared_ptr<AudioClip> clip, AudioType, std::optional<int>, float, bool, std::optional<glm::vec3>, std::optional<SoundDistances>, std::optional<float>) {
+            ++asked;
+            track = std::make_shared<AudioSource>(std::move(clip));
+            track->startPaused(); // counts as playing without a device
+            return track;
+        }));
+    _area->setMusicDelay(0);
+    startAreaMusic();
+    auto &player = _game->areaMusic();
+    for (int frame = 0; frame < 120; ++frame) {
+        player.update(1.0f / 60.0f);
+    }
+    EXPECT_EQ(1, asked);
+    EXPECT_EQ("mus_area_two", player.playingResRef());
+
+    // Once it ends it comes back after the delay of zero (a millisecond).
+    track->stop();
+    player.update(1.0f / 60.0f);
+    player.update(1.0f / 60.0f);
+    EXPECT_EQ(2, asked);
+}
+
 TEST_F(C04Test, combat_excitement_near_an_enemy_starts_battle_music_and_its_end_stops_it) {
     _engine.initCombatTables();
     startAreaMusic();

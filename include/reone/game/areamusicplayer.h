@@ -260,6 +260,9 @@ private:
     std::shared_ptr<audio::AudioSource> _music;
     /** The sound of the music track last started. */
     std::string _playingResRef;
+    /** The last track logged as playing, and as failing, in this area (the log says each once). */
+    std::string _startedResRef;
+    std::string _failedResRef;
     /** The clock time the music's fade ends, while it fades. */
     std::optional<uint32_t> _fadeEnd;
     int _stingersPlayed {0};
