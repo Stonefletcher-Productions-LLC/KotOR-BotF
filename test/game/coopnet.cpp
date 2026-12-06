@@ -83,6 +83,7 @@
 #include "reone/game/object/store.h"
 #include "reone/game/object/trigger.h"
 #include "reone/game/party.h"
+#include "reone/game/modulesnapshot.h"
 #include "reone/game/savewidesnapshot.h"
 #include "reone/resource/format/gffreader.h"
 #include "reone/system/stream/memoryinput.h"
@@ -4698,10 +4699,11 @@ TEST_F(CoopPairedSessionTest, snapshot_temporarily_removes_scaling_without_losin
     auto guest = _game->getObjectById<Creature>(guestId());
     ASSERT_TRUE(guest);
     guest->giveXP(25);
+    const uint32_t kept = guest->id();
     _session->beginModuleSnapshot();
     EXPECT_EQ(100, _sith->maxHitPoints());
     EXPECT_EQ(25, _sith->currentHitPoints());
-    EXPECT_EQ(0u, guestId());
+    EXPECT_EQ(kept, guestId()) << "the save leaves the guest's character in the world";
     _session->endModuleSnapshot();
     EXPECT_EQ(150, _sith->maxHitPoints());
     EXPECT_EQ(37, _sith->currentHitPoints());
@@ -6213,7 +6215,8 @@ TEST_F(CoopPairedAuthorityTest, a_four_actor_save_keeps_the_legacy_party_table_a
 
     // Save as Game::saveGame does: the module snapshot runs in the co-op scope.
     _session->beginModuleSnapshot();
-    EXPECT_EQ(0u, guestId()) << "the guest's character is not part of the host's save";
+    EXPECT_EQ(_main, guestId()) << "the save leaves the guest's character in the world";
+    EXPECT_TRUE(_game->getObjectById<Creature>(_main)->isSaveExcluded()) << "the guest's character is not part of the host's save";
     EXPECT_EQ(3, party.getSize());
     SaveMetadataInput metadata;
     metadata.displayName = "paired";
@@ -13536,4 +13539,86 @@ TEST_F(CoopRegroupTest, the_host_brings_a_guest_to_its_leader) {
     EXPECT_LT(distanceToLeader(), 4.0f);
     EXPECT_FALSE(_session->regroup(_guestId + 7, why));
     EXPECT_EQ("no such player", why);
+}
+
+// Release ab9008a: the host's area checkpoint save destroyed the guest's
+// character (guests are never saved) and built it again in the same frame,
+// as id 339 where it had been 335. The guest's slot went to waiting and back,
+// it was told again which character it plays, and its replicas went stale.
+// A save now leaves the character alone and still keeps it out of the save.
+TEST_F(CoopPairedSessionTest, a_save_keeps_the_guests_character_with_its_id_gear_vitality_and_orders) {
+    // A module the save can name, set before the guest joins (a new module
+    // is a new generation, with a new character).
+    TestGameModule::configureModuleSnapshot(*_game, _area, _player, "end_m01aa", "end_m01aa");
+    auto empty = resource::Gff::Builder().type(0xffffffff).build();
+    _game->captureSaveResourceShadow({SaveResourceKind::ModuleIfo, "end_m01aa"}, *empty);
+    _game->captureSaveResourceShadow({SaveResourceKind::AreaAre, "end_m01aa"}, *empty);
+    _game->captureSaveResourceShadow({SaveResourceKind::AreaGit, "end_m01aa"}, *empty);
+    join(sampleGuest());
+    tick();
+    tick();
+    const uint32_t id = guestId();
+    ASSERT_NE(0u, id);
+    auto guest = _game->getObjectById<Creature>(id);
+    ASSERT_TRUE(guest);
+    EXPECT_TRUE(guest->isSaveExcluded());
+
+    // A pistol in hand, a wound, fresh XP and an order under way.
+    auto baseitems = standInTable({"equipableslots"}, {{"16"}});
+    ON_CALL(_engine.resourceModule().twoDas(), get("baseitems")).WillByDefault(Return(baseitems));
+    auto itemRecord = resource::Gff::Builder()
+                          .field(resource::Gff::Field::newInt("BaseItem", 0))
+                          .field(resource::Gff::Field::newCExoString("Tag", "g_w_blstrpstl010"))
+                          .build();
+    auto pistol = _game->newItem();
+    pistol->deserialize(*itemRecord, SerializedIdentityContext::templateResource("test_item"));
+    ASSERT_TRUE(guest->equip(InventorySlots::rightWeapon, pistol));
+    guest->setCurrentHitPoints(std::max(1, guest->currentHitPoints() - 3));
+    const int hitPoints = guest->currentHitPoints();
+    guest->giveXP(30);
+    const int xp = guest->xp();
+    auto order = _game->newAction<FollowLeaderAction>();
+    guest->addAction(order);
+    _client.inbox.clear();
+
+    // Save as Game::publishSave does: the module snapshot runs in the co-op scope.
+    _session->beginModuleSnapshot();
+    EXPECT_EQ(id, guestId()) << "the save leaves the guest's character in the world";
+    auto saved = ModuleSnapshotBuilder(*_game, "end_m01aa").build();
+    _session->endModuleSnapshot();
+    exchange();
+
+    ASSERT_TRUE(saved) << saved.message;
+    const auto &creatures = saved.snapshot->git->getList("Creature List");
+    EXPECT_FALSE(creatures.empty()) << "the world's other creatures are saved";
+    for (const auto &creature : creatures) {
+        EXPECT_NE(id, creature->getUint("ObjectId")) << "the guest's character is not part of the host's save";
+        EXPECT_NE(guest->tag(), creature->getString("Tag"));
+    }
+    for (const auto &creature : saved.snapshot->ifo->getList("Creature List")) {
+        EXPECT_NE(guest->tag(), creature->getString("Tag"));
+    }
+
+    EXPECT_EQ(guest, _game->getObjectById<Creature>(id)) << "the same creature, with the same id";
+    EXPECT_TRUE(guest->isRuntimeLive());
+    EXPECT_EQ(pistol, guest->getEquippedItem(InventorySlots::rightWeapon));
+    EXPECT_EQ(hitPoints, guest->currentHitPoints());
+    EXPECT_EQ(xp, guest->xp());
+    ASSERT_FALSE(guest->actions().empty());
+    EXPECT_EQ(order, guest->actions().front()) << "its orders are not cleared";
+
+    // The guest's own copy of the character is still brought up to date.
+    auto records = _client.take<net::GuestCharacter>(net::MessageType::GuestCharacter);
+    ASSERT_FALSE(records.empty()) << "the guest's machine keeps the character";
+    EXPECT_EQ(xp, records.back().xp);
+
+    // Nothing tells the guest its slot changed, then or later.
+    for (int i = 0; i < 5; ++i) {
+        tick();
+    }
+    EXPECT_EQ(id, guestId());
+    EXPECT_EQ(guest, _game->getObjectById<Creature>(id));
+    for (const auto &slot : _client.take<net::SlotAssign>(net::MessageType::SlotAssign)) {
+        EXPECT_NE(net::SlotStatus::Waiting, slot.status) << "the slot never waits for a new character";
+    }
 }

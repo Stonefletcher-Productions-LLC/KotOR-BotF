@@ -602,6 +602,9 @@ std::shared_ptr<Creature> CoopSession::hostSpawnGuest(HostClient &client, const 
         // Outside the party table (K2's puppet mechanism): scripts that count
         // or check the party still see the host's party.
         creature->setPuppet(true);
+        // Never in the host's save: the guest's machine keeps the character,
+        // and a save leaves it in the world as it is (beginModuleSnapshot).
+        creature->setSaveExcluded(true);
     } catch (const std::exception &e) {
         warn(std::string("Co-op: cannot build a guest's character: ") + e.what());
         return nullptr;
