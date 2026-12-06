@@ -813,6 +813,16 @@ public:
      * starts.
      */
     bool isDialogUnderWay() const { return _dialogUnderWay; }
+    /**
+     * Whether the view is a conversation's own shot: a conversation under way,
+     * or the conversation screen up, looking through the dialog camera, a
+     * placed camera or an animated one. A co-op guest watching the host's
+     * conversation has the screen up but none under way (it runs no
+     * conversation action), and its rooms and room sound follow the shot all
+     * the same: end_trask01's line from Carth on the bridge, through a camera
+     * placed there, drew no bridge and no Carth on a guest otherwise.
+     */
+    bool conversationCameraFrames() const;
     void setDialogUnderWay(bool underWay) {
         _dialogUnderWay = underWay;
         if (!underWay) {

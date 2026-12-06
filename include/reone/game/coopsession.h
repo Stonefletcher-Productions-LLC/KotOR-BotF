@@ -691,6 +691,14 @@ public:
      * on the host; a client never updates its area, so it flushes them.
      */
     static void flushDestroyedObjects(Area &area);
+    /**
+     * What Area::update does for a viewer, once per client tick: the pending
+     * removals, the rooms and objects shown, what the pointer can select, and
+     * what a removal leaves behind. The body of a creature the host destroyed
+     * where it stood fades out as on the host, and spent effect models go.
+     * Nothing that simulates.
+     */
+    static void presentAreaForViewer(Area &area, float dt);
 
     // Client input
 

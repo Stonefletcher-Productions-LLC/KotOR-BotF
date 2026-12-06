@@ -96,6 +96,9 @@
 #include "reone/resource/gff.h"
 #include "reone/net/transport.h"
 #include "reone/scene/collision.h"
+#include "reone/graphics/model.h"
+#include "reone/graphics/modelnode.h"
+#include "reone/scene/node/model.h"
 
 using namespace reone;
 using namespace reone::game;
@@ -3110,6 +3113,45 @@ TEST_F(CoopClientSessionTest, a_guest_character_the_hosts_save_rebuilt_leaves_on
         }
     }
     EXPECT_EQ(1, bodies) << "one body for the guest's character";
+}
+
+// Playtest 2026-12-06 (v0.2.13, end_m01aa): end_door08's OnFailToOpen
+// script (k_pend_door20) destroys Carth where he stands on the bridge, with
+// the fade. The host's body faded; the guest's, released the same way,
+// never did, since a client runs no Area::update: Carth stood on the bridge
+// beside both players for the rest of the visit, on the guest's screen only.
+TEST_F(CoopClientSessionTest, a_creature_the_host_destroys_alive_fades_out_on_the_guest) {
+    constexpr uint32_t kHostCarth = 61;
+    auto carth = addCreature("Carth", glm::vec3(35.2f, 161.4f, 0.0f), Faction::Friendly1);
+    carth->setFadeOutTime(8000); // a creature's own, as its template load sets
+    auto root = std::make_shared<graphics::ModelNode>(0, "root_node", glm::vec3(0.0f), glm::quat(1.0f, 0.0f, 0.0f, 0.0f), true, nullptr);
+    auto model = std::make_shared<graphics::Model>("p_carthbb", graphics::MdlClassification::character, root,
+                                                   std::vector<std::shared_ptr<graphics::Animation>>(), "", 1.0f);
+    auto body = std::make_shared<scene::ModelSceneNode>(model, scene::ModelUsage::Creature, _sceneGraph, _engine.services().graphics,
+                                                        _engine.services().audio, _engine.services().resource);
+    TestGameModule::setSceneNode(*carth, body);
+    TestCoopSession::bindReplica(*_session, kHostCarth, carth->id());
+    TestCoopSession::setReplicaTag(*_session, kHostCarth, "Carth");
+
+    // The host's state drops him.
+    net::EntityRecord removed;
+    removed.fields = net::kFieldRemoved;
+    removed.state.id = kHostCarth;
+    TestCoopSession::applyEntity(*_session, removed);
+    constexpr float kTick = 1.0f / 30.0f;
+    CoopSession::presentAreaForViewer(*_area, kTick);
+    EXPECT_EQ(nullptr, _game->getObjectById(carth->id())) << "the object goes at once";
+    ASSERT_EQ(1u, TestGameModule::releasedBodyCount(*_area)) << "its body stays to fade, as on the host";
+
+    // The host's fade: the creature's fade-out time, then two seconds.
+    for (int i = 0; i < 30 * 9; ++i) {
+        CoopSession::presentAreaForViewer(*_area, kTick);
+    }
+    EXPECT_EQ(1u, TestGameModule::releasedBodyCount(*_area)) << "still fading";
+    for (int i = 0; i < 30 * 2; ++i) {
+        CoopSession::presentAreaForViewer(*_area, kTick);
+    }
+    EXPECT_EQ(0u, TestGameModule::releasedBodyCount(*_area)) << "gone from the guest's screen too";
 }
 
 TEST_F(CoopClientSessionTest, held_keys_with_nothing_to_drive_say_so) {
