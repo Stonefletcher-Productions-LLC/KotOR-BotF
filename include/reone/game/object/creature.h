@@ -1312,7 +1312,8 @@ public:
      * The portraits.2da row, none for the portrait resref; the portrait is
      * shown from the next appearance load.
      */
-    void setPortraitId(std::optional<int> portraitId) { _portraitId = portraitId; }
+    /** Its portraits.2da row, shown at once: the row does not wait for the appearance to load. */
+    void setPortraitId(std::optional<int> portraitId);
     void setMovementType(MovementType type);
     /** The soundset.2da row of the creature's voice, loading its sounds; none for no voice. */
     void setSoundSet(std::optional<int> soundSetId);

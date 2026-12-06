@@ -57,6 +57,7 @@ class Game;
 class Module;
 class Object;
 class Projectile;
+struct Portrait;
 class Trigger;
 
 /** Free Mode: guests level up to the game's cap, independently of the host. */
@@ -1654,6 +1655,13 @@ const char *coopNoControlNotice(uint32_t controlled, bool hasActor);
 
 /** Free Mode: a new guest character from what character generation made. */
 net::GuestCharacter coopGuestFromCharacter(Game &game, const Character &character);
+/**
+ * The portraits.2da row for a player's character built without a template (a
+ * guest character, or a client's copy of the host's): \p portrait when it names
+ * a row of \p rows, else the first row (player rows first) that shows
+ * \p appearance, as character generation does; -1 when none does.
+ */
+int coopPortraitRow(const std::vector<Portrait> &rows, int portrait, int appearance);
 /** A guest character in a few words for a button: "Bastila (Jedi Guardian, level 4)". */
 std::string coopGuestSummary(const net::GuestCharacter &guest);
 /** Paired mode: a level 1 guest the campaign has not seen keeps only the creation

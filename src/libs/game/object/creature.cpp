@@ -1646,6 +1646,18 @@ void Creature::loadHeadProperties(const TwoDA &appearances) {
     }
 }
 
+void Creature::setPortraitId(std::optional<int> portraitId) {
+    _portraitId = portraitId;
+    // The same row loadAppearanceProperties resolves, without waiting for the
+    // appearance: a co-op guest character whose appearance failed to load
+    // still shows its portrait.
+    const auto &portraitRows = _services.game.portraits.portraits();
+    _portraitRow.reset();
+    if (_portraitId && *_portraitId >= 0 && *_portraitId < static_cast<int>(portraitRows.size())) {
+        _portraitRow = portraitRows[*_portraitId];
+    }
+}
+
 std::string Creature::portraitResRefForGoodEvil() const {
     return _portraitRow ? _portraitRow->resRefForGoodEvil(_goodEvil) : basePortraitResRef();
 }

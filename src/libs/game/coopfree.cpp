@@ -37,6 +37,7 @@
 #include "reone/game/object/module.h"
 #include "reone/game/object/store.h"
 #include "reone/game/party.h"
+#include "reone/game/portraits.h"
 #include "reone/game/storesession.h"
 #include "reone/resource/dialog.h"
 #include "reone/resource/gff.h"
@@ -216,6 +217,29 @@ std::string coopGuestSummary(const GuestCharacter &guest) {
     return name + " (" + classes + ", level " + std::to_string(std::max(1, level)) + ")";
 }
 
+int coopPortraitRow(const std::vector<Portrait> &rows, int portrait, int appearance) {
+    if (portrait >= 0 && portrait < static_cast<int>(rows.size()) && !rows[portrait].resRef.empty()) {
+        return portrait;
+    }
+    // A blank appearance cell reads 0, so appearance 0 says nothing.
+    if (appearance <= 0) {
+        return -1;
+    }
+    for (bool playerRows : {true, false}) {
+        for (size_t row = 0; row < rows.size(); ++row) {
+            const auto &candidate = rows[row];
+            if (candidate.resRef.empty() || (playerRows && candidate.forPC == 0)) {
+                continue;
+            }
+            if (candidate.appearanceNumber == appearance || candidate.appearanceS == appearance ||
+                candidate.appearanceL == appearance) {
+                return static_cast<int>(row);
+            }
+        }
+    }
+    return -1;
+}
+
 GuestCharacter coopGuestFromCharacter(Game &game, const Character &character) {
     GuestCharacter guest;
     guest.name = character.name.substr(0, 32);
@@ -224,6 +248,8 @@ GuestCharacter coopGuestFromCharacter(Game &game, const Character &character) {
     }
     guest.appearance = character.appearance;
     guest.gender = static_cast<uint8_t>(character.gender);
+    // The portrait the player chose: the HUD shows it on both screens.
+    guest.portrait = character.portraitId.value_or(-1);
     writeAttributes(character.attributes, guest);
     // As a new player character: hit and force points from the class dice.
     guest.baseHp = static_cast<int16_t>(std::clamp(character.attributes.getAggregateHitDie(), 1, 32767));
@@ -543,6 +569,14 @@ std::shared_ptr<Creature> CoopSession::hostSpawnGuest(HostClient &client, const 
         creature->setName(guest.name);
         creature->setGender(static_cast<Gender>(guest.gender));
         creature->setAppearance(guest.appearance);
+        // Its portrait (resolved as the appearance loads): the one chosen at
+        // creation, or for a character saved without one, its appearance's,
+        // as creation offers. Built without a template, it had none, and the
+        // HUD showed an empty frame (playtest 2026-12-06).
+        if (int portrait = coopPortraitRow(_game.services().game.portraits.portraits(), guest.portrait, guest.appearance);
+            portrait >= 0) {
+            creature->setPortraitId(portrait);
+        }
         try {
             creature->loadAppearance();
         } catch (const std::exception &e) {
