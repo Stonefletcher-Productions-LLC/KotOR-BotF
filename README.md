@@ -106,6 +106,8 @@ Captured in the Windows development build of Bonds of the Force with the KOTOR C
 
 ## Start a campaign
 
+On Windows, open the installer and select **Set up co-op**. Once verification finishes, the same window offers **Launch Game** for the host and **Join** for a guest with a host IP, invite or code. Returning players can also use the **Bonds of the Force Co-op** shortcut.
+
 <p align="center">
 <img src="docs/assets/quick-start.svg" width="100%" alt="Three steps. 1: every player matches their KotOR 1 install, mods and Bonds of the Force build. 2: the host opens Co-op, picks a mode and starts a game or loads a save. 3: the host copies a direct invite and the guest pastes it into Join by invite.">
 </p>

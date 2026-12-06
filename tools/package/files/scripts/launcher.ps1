@@ -3,8 +3,13 @@
 # Only reads the game folders; never writes to them.
 # Play KotOR Co-op.cmd runs this with a hidden window, so any error is written
 # to launcher.log and shown in a message box instead of vanishing.
+param(
+    [ValidateSet("Home", "Host", "Join", "Settings")][string]$LaunchAction = "Home",
+    [string]$Address,
+    [string]$RuntimeRoot = (Split-Path -Parent $PSScriptRoot)
+)
 Add-Type -AssemblyName System.Windows.Forms
-$LauncherLog = Join-Path (Split-Path -Parent $PSScriptRoot) "launcher.log"
+$LauncherLog = Join-Path $RuntimeRoot "launcher.log"
 function Show-LauncherError($Failure) {
     $text = "$Failure"
     try {
@@ -19,7 +24,7 @@ trap {
     Show-LauncherError $_
     exit 1
 }
-. (Join-Path $PSScriptRoot "common.ps1")
+. (Join-Path $PSScriptRoot "common.ps1") -RuntimeRoot $RuntimeRoot
 . (Join-Path $PSScriptRoot "detect.ps1")
 Add-Type -AssemblyName System.Drawing
 [System.Windows.Forms.Application]::EnableVisualStyles()
@@ -231,6 +236,8 @@ $settingsButton.Add_Click({
     [void]$doneButton.Focus()
 })
 $doneButton.Add_Click({
+    try { if (-not (Save-PlayerOptions)) { return } } catch { Show-LauncherError $_; return }
+    if ($LaunchAction -eq "Settings") { $form.Close(); return }
     $settingsPage.Hide()
     $homePage.Show()
     [void]$settingsButton.Focus()
@@ -328,14 +335,15 @@ function Update-Rows {
     else { $status.Text = "" }
 }
 
-function Start-Game([string]$Role, [string[]]$EngineArgs, [string]$Mode = "story") {
+function Save-PlayerOptions {
     $name = Get-CleanName $nameBox.Text
     if (-not $name) {
         $homePage.Hide()
         $settingsPage.Show()
         [void]$nameBox.Focus()
         $status.Text = "Enter a name for co-op."
-        return
+        if ($LaunchAction -in @("Host", "Join")) { throw "Enter a name in game settings." }
+        return $false
     }
     $cfg["coop-name"] = $name
     $cfg["hud"] = $(if ($hudBox.SelectedIndex -eq 1) { "k1" } else { "k2" })
@@ -343,11 +351,17 @@ function Start-Game([string]$Role, [string[]]$EngineArgs, [string]$Mode = "story
     $cfg["width"] = $size[0]; $cfg["height"] = $size[1]
     $cfg["borderless"] = $(if ($displayBox.SelectedIndex -eq 0) { "1" } else { "0" })
     $cfg["fullscreen"] = $(if ($displayBox.SelectedIndex -eq 1) { "1" } else { "0" })
+    Write-Config $Config $cfg
+    return $true
+}
+
+function Start-Game([string]$Role, [string[]]$EngineArgs, [string]$Mode = "story") {
     # A click handler's error does not reach the script's trap: report it here.
     try {
-        Write-Config $Config $cfg
+        if (-not (Save-PlayerOptions)) { return }
         Start-Engine ($EngineArgs + @("--coop-record", (Get-RecordPath $Role))) $Mode
     } catch {
+        if ($LaunchAction -in @("Host", "Join")) { throw }
         Show-LauncherError $_
         return
     }
@@ -364,7 +378,7 @@ $joinButton.Add_Click({
 $codeBox.Add_KeyDown({ if ($_.KeyCode -eq "Enter" -and $joinButton.Enabled) { $_.SuppressKeyPress = $true; $joinButton.PerformClick() } })
 $soloButton.Add_Click({ Start-Game "solo" @() })
 $reportButton.Add_Click({
-    Start-Process -FilePath "powershell" -ArgumentList @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "`"$(Join-Path $PSScriptRoot 'report.ps1')`"") -WorkingDirectory $Root
+    Start-Process -FilePath "powershell" -ArgumentList @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "`"$(Join-Path $Root 'scripts/report.ps1')`"") -WorkingDirectory $Root
 })
 
 $texgenTimer = New-Object System.Windows.Forms.Timer
@@ -396,4 +410,22 @@ $form.Add_FormClosing({ if ($script:texgenProcess -and -not $script:texgenProces
 
 Update-Rows
 if ($env:KOTOR_LAUNCHER_SELFTEST) { $rows.Values | ForEach-Object { $_.Path.Text }; $status.Text; "host enabled: $($hostButton.Enabled)"; "host buttons: $($hostButton.Text) / $($hostThreeButton.Text)"; "texgen button: $($texgenButton.Text) enabled=$($texgenButton.Enabled) exe=$(Test-Path $TexgenExe)"; "display: $($displayBox.SelectedItem) / $($resBox.SelectedItem) (desktop $desktopText; $($modes.Count) modes)"; return }
-try { [void]$form.ShowDialog() } finally { $banner.Image.Dispose(); $form.Dispose() }
+try {
+    if ($LaunchAction -in @("Host", "Join")) {
+        if (-not $hostButton.Enabled) { throw "Choose a valid KotOR folder in game settings." }
+        if ($LaunchAction -eq "Host") {
+            Start-Game "host" @("--host") "paired"
+        } else {
+            if ($Address -notmatch '^[A-Za-z0-9][A-Za-z0-9,.:\[\]-]*$|^\[[0-9a-fA-F:]+\](:\d+)?$') { throw "Invalid host address or invite." }
+            Start-Game "join" @("--join", $Address)
+        }
+    } else {
+        if ($LaunchAction -eq "Settings") {
+            $doneButton.Text = "Save and return"
+            $doneButton.Width = 108
+            $homePage.Hide()
+            $settingsPage.Show()
+        }
+        [void]$form.ShowDialog()
+    }
+} finally { $banner.Image.Dispose(); $form.Dispose() }

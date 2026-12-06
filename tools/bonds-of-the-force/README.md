@@ -21,7 +21,7 @@ archives and do not require game files, mod downloads, or network access.
 - permissions.json records which exact downloads this build may bundle. Keep
   notices and attribution in the upstream archives.
 - mod-stack-manifest.json and verify-mod-stack.py come from the starter kit.
-- installer-art.png and START-HERE.txt ship alongside the Windows executable.
+- The Windows installer ships its Orbital Dock artwork, launch scripts and START-HERE.txt. After verification, Launch Game hosts a paired campaign and Join accepts a host IP or invite. Settings and support provides game options, diagnostics and repair.
 
 Run build.ps1 with the dated engine archive, its full commit and the tested
 SHA-256 of both the archive and engine.exe, the directory containing the
