@@ -461,6 +461,9 @@ void CoopSession::hostUpdateGuests() {
             hostHoldGuestForScene(client, *existing);
         } else if (!held && client.heldForScene && existing && out) {
             info("Co-op: " + client.name + "'s character takes orders again after the scene (id " + std::to_string(existing->id()) + ")");
+            // Not left where the scene left it when it does not fit there:
+            // inside furniture, or on someone the scene moved onto its spot.
+            hostSettleGuestAfterScene(client, *existing, *leader, index);
         }
         client.heldForScene = held;
         if (existing) {

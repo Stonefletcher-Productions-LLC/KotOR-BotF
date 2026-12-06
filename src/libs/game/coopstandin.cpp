@@ -1008,6 +1008,45 @@ void CoopSession::logPassedOverSpots(const std::string &who, const std::vector<g
 /** How far the free spot nearest a placement offset may be from it and still count as that offset. */
 static constexpr float kBesideLeaderSlack = 0.75f;
 
+/** When no spot beside the leader fits, the free spot nearest the leader is looked for this far round it. */
+static constexpr float kAroundLeaderReach = 8.0f;
+/** A straight walk stopped this near its end still joins it: the one walked to may itself stand against furniture. */
+static constexpr float kJoinSlack = 1.0f;
+
+std::optional<glm::vec3> CoopSession::hostFreeSpotNear(Area &area, const Creature &creature, const glm::vec3 &around,
+                                                       const glm::vec3 &joins, float reach) const {
+    // A straight walk to the joined point: nothing but a creature in the way.
+    const auto straight = [&](const glm::vec3 &spot) {
+        const auto line = area.testDirectLine(creature, spot, joins);
+        return line.result == Area::DirectLine::Clear || line.result == Area::DirectLine::CreatureBlocked ||
+               (line.result == Area::DirectLine::Blocked &&
+                glm::distance(glm::vec2(line.stopPoint), glm::vec2(joins)) <= kJoinSlack);
+    };
+    if (auto spot = area.findFreeCreatureSpot(creature, around, reach, straight)) {
+        return spot;
+    }
+    // Round a corner from it: a way the pathfinder joins. A test area has no
+    // walkmesh to ask: every spot joins.
+    const Pathfinder &pathfinder = area.pathfinder();
+    const auto planned = [&](const glm::vec3 &spot) {
+        return pathfinder.uni.regions.empty() || pathExists(pathfinder, spot, joins);
+    };
+    return area.findFreeCreatureSpot(creature, around, reach, planned);
+}
+
+bool CoopSession::hostMoveToFreeSpot(Creature &creature, const glm::vec3 &joins, float reach) {
+    auto module = _game.module();
+    if (!module || !module->area()) {
+        return false;
+    }
+    const auto spot = hostFreeSpotNear(*module->area(), creature, creature.position(), joins, reach);
+    if (!spot) {
+        return false;
+    }
+    creature.setPosition(*spot);
+    return true;
+}
+
 bool CoopSession::hostPlaceBesideLeader(Creature &creature, const Creature &leader, int index, const std::string &who) {
     auto module = _game.module();
     if (!module || !module->area()) {
@@ -1024,16 +1063,14 @@ bool CoopSession::hostPlaceBesideLeader(Creature &creature, const Creature &lead
         creature.setPosition(leader.position() + glm::vec3(offset, 0.0f));
         bool landed = area.landObject(creature);
         if (landed) {
-            // Clear of every other creature's personal space (#C): a guest
-            // put down overlapping the host's leader could not take a step
-            // until the leader walked off. The free spot nearest this one
-            // counts while it stays near; else the next offset is tried.
-            const glm::vec3 free = area.findFreeCreaturePosition(creature, creature.position());
-            if (glm::distance(glm::vec2(free), glm::vec2(creature.position())) > kBesideLeaderSlack) {
-                landed = false;
-            } else {
-                creature.setPosition(free);
-            }
+            // Clear of every other creature's personal space (#C) and of
+            // furniture and doors: a guest put down overlapping the host's
+            // leader could not take a step until the leader walked off, and
+            // one put down inside the cot beside the leader in the Taris
+            // apartment could not take a step at all. The free spot nearest
+            // this one counts while it stays near and joins the leader; else
+            // the next offset is tried.
+            landed = hostMoveToFreeSpot(creature, leader.position(), kBesideLeaderSlack);
         }
         const Trigger *nearest = nullptr;
         CoopSpotFacts spot = hostSpotExitFacts(exits, creature.position(), nearest);
@@ -1045,6 +1082,15 @@ bool CoopSession::hostPlaceBesideLeader(Creature &creature, const Creature &lead
     const int pick = coopPickPlacementSpot(spots, clearance);
     logPassedOverSpots(who, positions, spots, nearestExits, pick, clearance);
     if (pick < 0) {
+        // Furniture, walls or people at every spot of the formation: the
+        // free spot nearest the leader, on rings out from it.
+        if (auto spot = hostFreeSpotNear(area, creature, leader.position(), leader.position(), kAroundLeaderReach)) {
+            creature.setPosition(*spot);
+            area.landObject(creature);
+            info(str(boost::format("Co-op: %s stands at (%.2f, %.2f), the free spot nearest the leader: no spot beside the leader fits") %
+                     who % spot->x % spot->y));
+            return true;
+        }
         creature.setPosition(leader.position());
         return false;
     }

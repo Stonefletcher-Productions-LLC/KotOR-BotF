@@ -119,8 +119,13 @@ void CoopSession::hostHandleSteer(HostClient &client, const Steer &steer) {
 
 /** Steered ticks in a row without a step before the character is moved to a free spot. */
 static constexpr int kSteerStuckTicks = 15;
-/** The furthest a stuck character is moved to free it. */
-static constexpr float kSteerUnstickReach = 2.0f;
+/** The furthest a stuck character is moved to free it; with no free spot that near it goes beside the leader. */
+static constexpr float kSteerUnstickReach = 3.0f;
+/**
+ * A wall this much inside a character's personal space does not make it
+ * stuck: one pushed against a crate stands a personal space from it.
+ */
+static constexpr float kSteerWedgedTolerance = 0.1f;
 
 void CoopSession::hostApplySteering() {
     auto module = _game.module();
@@ -193,16 +198,33 @@ void CoopSession::hostApplySteering() {
                         if (++client.steerStayRun >= kSteerStuckTicks) {
                             // C: a character put down overlapping someone (a
                             // rejoin beside the host's leader) took no step
-                            // until the other walked off. It moves to the
-                            // nearest spot clear of everyone instead.
+                            // until the other walked off, and one inside a
+                            // placeable's or door's footprint (the cot in the
+                            // Taris apartment) took none at all. It moves to
+                            // the nearest spot clear of everyone and of
+                            // furniture that joins the leader; with none
+                            // near, beside the leader.
                             client.steerStayRun = 0;
                             const glm::vec3 from = actor->position();
-                            const glm::vec3 free = area.findFreeCreaturePosition(*actor, from);
-                            if (free != from && glm::distance(glm::vec2(free), glm::vec2(from)) <= kSteerUnstickReach) {
-                                actor->setPosition(free);
-                                area.determineObjectRoom(*actor);
-                                info(str(boost::format("Co-op: %s's character could not step from (%.2f, %.2f); moved to the free spot (%.2f, %.2f)") %
-                                         client.name % from.x % from.y % free.x % free.y));
+                            if (!area.isFreeCreatureSpot(*actor, from, kSteerWedgedTolerance)) {
+                                const auto leader = _game.party().getLeader();
+                                const bool led = leader && leader != actor;
+                                bool freed = hostMoveToFreeSpot(*actor, led ? leader->position() : from, kSteerUnstickReach);
+                                if (!freed && led) {
+                                    const float facing = actor->getFacing();
+                                    freed = hostPlaceBesideLeader(*actor, *leader, 0, client.name + "'s character");
+                                    if (!freed) {
+                                        actor->setPosition(from); // nothing moves when no spot is found
+                                        actor->setFacing(facing);
+                                    }
+                                }
+                                if (freed && actor->position() != from) {
+                                    const glm::vec3 free = actor->position();
+                                    area.determineObjectRoom(*actor);
+                                    ++client.steerUnstuck;
+                                    info(str(boost::format("Co-op: %s's character could not step from (%.2f, %.2f); moved to the free spot (%.2f, %.2f)") %
+                                             client.name % from.x % from.y % free.x % free.y));
+                                }
                             }
                         }
                         break;
