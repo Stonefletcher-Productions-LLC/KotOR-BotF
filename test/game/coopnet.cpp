@@ -50,6 +50,8 @@
 #include "reone/game/combat.h"
 #include "reone/system/smallvector.h"
 #include "reone/game/effect.h"
+#include "reone/game/effect/abilitydecrease.h"
+#include "reone/game/effect/attackincrease.h"
 #include "reone/game/effect/invisibility.h"
 #include "reone/game/effect/stunned.h"
 #include "reone/game/coopreplication.h"
@@ -4370,6 +4372,118 @@ TEST_F(CoopPairedSessionTest, a_guests_own_sheet_shows_the_hosts_vitality_maximu
     EXPECT_EQ(6, view->hitPoints());
     EXPECT_EQ(8, view->maxHitPoints());
     EXPECT_EQ(5, view->currentHitPoints());
+}
+
+// Taris has many module changes. The guest's character is built again from
+// its record in each new module, and the record keeps no effects and no
+// current Force points: the guest's Force points came back full, its buffs,
+// stims, poison and disease went, and a guest that went down just before the
+// change came back at full vitality. The host's own party crosses as it is,
+// and now the guest's character does too.
+static net::GuestCharacter jediGuest() {
+    auto guest = sampleGuest();
+    guest.classes = {{static_cast<int16_t>(ClassType::JediGuardian), 2}};
+    guest.baseFp = 20;
+    return guest;
+}
+
+class CoopGuestAcrossModulesTest : public CoopPairedSessionTest {
+protected:
+    std::shared_ptr<Creature> joined() {
+        join(jediGuest());
+        tick();
+        auto guest = _game->getObjectById<Creature>(guestId());
+        EXPECT_TRUE(guest);
+        return guest;
+    }
+
+    void givePoisonAndBuff(Creature &guest) {
+        guest.applyEffect(std::make_shared<AbilityDecreaseEffect>(Ability::Strength, 2), DurationType::Permanent);
+        guest.applyEffect(std::make_shared<AttackIncreaseEffect>(2, AttackBonus::Misc), DurationType::Temporary, 600.0f);
+        ASSERT_TRUE(guest.hasEffect(EffectType::AbilityDecrease));
+        ASSERT_TRUE(guest.hasEffect(EffectType::AttackIncrease));
+    }
+
+    /** The game leaves the module, with no tick between (no periodic sync), and enters the next. */
+    std::shared_ptr<Creature> changeModule(uint32_t before, bool carryOver) {
+        _session->beforeModuleChange(carryOver);
+        // The old module's objects go with it, the guest's character among them.
+        if (auto old = _game->getObjectById<Creature>(before)) {
+            _area->destroyObject(*old);
+            CoopSession::flushDestroyedObjects(*_area);
+        }
+        TestGameModule::replaceActiveModule(*_game, _area);
+        for (int i = 0; i < 3; ++i) {
+            tick();
+            const uint32_t now = guestId();
+            if (now != 0 && now != before) {
+                return _game->getObjectById<Creature>(now);
+            }
+        }
+        ADD_FAILURE() << "the guest's character was not built again in the new module";
+        return nullptr;
+    }
+};
+
+TEST_F(CoopGuestAcrossModulesTest, an_area_change_keeps_the_guest_s_force_points_and_effects) {
+    auto guest = joined();
+    ASSERT_TRUE(guest);
+    const int maxFp = guest->maxForcePoints();
+    ASSERT_GT(maxFp, 6);
+    EXPECT_EQ(maxFp, guest->currentForce()) << "a new character starts with full Force points";
+    guest->setCurrentForcePoints(3);
+    givePoisonAndBuff(*guest);
+    const int maxHp = guest->maxHitPoints();
+    ASSERT_GT(maxHp, 4);
+    guest->setCurrentHitPoints(maxHp - 3);
+
+    auto next = changeModule(guest->id(), true);
+    ASSERT_TRUE(next);
+    EXPECT_GE(next->currentForce(), 3);
+    EXPECT_LT(next->currentForce(), maxFp) << "the Force points spent stay spent";
+    EXPECT_TRUE(next->hasEffect(EffectType::AbilityDecrease)) << "a poison or disease stays";
+    EXPECT_TRUE(next->hasEffect(EffectType::AttackIncrease)) << "a long buff stays";
+    EXPECT_LT(next->currentHitPoints(), maxHp);
+    EXPECT_GE(next->currentHitPoints(), maxHp - 3);
+    EXPECT_TRUE(next->isRuntimeLive());
+    EXPECT_FALSE(next->isDead());
+
+    // And through a second change, from the character the first one built.
+    next->setCurrentForcePoints(1);
+    auto third = changeModule(next->id(), true);
+    ASSERT_TRUE(third);
+    EXPECT_LT(third->currentForce(), maxFp);
+    EXPECT_TRUE(third->hasEffect(EffectType::AbilityDecrease));
+    EXPECT_TRUE(third->hasEffect(EffectType::AttackIncrease));
+}
+
+TEST_F(CoopGuestAcrossModulesTest, a_guest_down_at_an_area_change_does_not_come_back_at_full_vitality) {
+    auto guest = joined();
+    ASSERT_TRUE(guest);
+    const int maxHp = guest->maxHitPoints();
+    ASSERT_GT(maxHp, 4);
+    guest->setCurrentHitPoints(0);
+
+    auto next = changeModule(guest->id(), true);
+    ASSERT_TRUE(next);
+    EXPECT_GE(next->currentHitPoints(), 1);
+    EXPECT_LT(next->currentHitPoints(), maxHp / 2) << "back at 1, as the record keeps a character that was down";
+    EXPECT_FALSE(next->isDead());
+}
+
+TEST_F(CoopGuestAcrossModulesTest, a_host_save_load_starts_the_guest_s_character_from_its_record) {
+    auto guest = joined();
+    ASSERT_TRUE(guest);
+    const int maxFp = guest->maxForcePoints();
+    guest->setCurrentForcePoints(3);
+    givePoisonAndBuff(*guest);
+    tick(); // a periodic sync may have the state; a load still drops it
+
+    auto next = changeModule(guest->id(), false);
+    ASSERT_TRUE(next);
+    EXPECT_EQ(maxFp, next->currentForce());
+    EXPECT_FALSE(next->hasEffect(EffectType::AbilityDecrease));
+    EXPECT_FALSE(next->hasEffect(EffectType::AttackIncrease));
 }
 
 TEST_F(CoopNetTest, a_coop_guest_never_autosaves_the_hosts_world) {

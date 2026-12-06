@@ -9,6 +9,7 @@
 #include <fstream>
 #include <iterator>
 #include <random>
+#include <utility>
 
 #include <boost/algorithm/string.hpp>
 #include <glm/geometric.hpp>
@@ -1094,7 +1095,14 @@ void CoopSession::hostDetectModuleChange() {
     _hostVfx.clear();
     _pendingEvents.clear();
     _scaled.clear();
+    // A module change the game announced carries each guest's character over
+    // (beforeModuleChange); a save load, or one nobody announced, starts it
+    // from its record as before.
+    const bool carryOver = std::exchange(_guestCarryArmed, false);
     for (auto &[connection, client] : _clients) {
+        if (!carryOver) {
+            client.carry = HostClient::GuestCarry();
+        }
         for (const auto &command : client.pending) {
             send(client.connection, encode(CommandResult {command.seq, false, CommandReject::Busy, static_cast<uint32_t>(_game.tickCount())}));
             ++client.commandsRejected;

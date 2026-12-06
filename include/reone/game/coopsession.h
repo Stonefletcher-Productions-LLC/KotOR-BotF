@@ -36,6 +36,7 @@
 #include "visualeffectpresenter.h"
 
 #include "reone/game/coopcast.h"
+#include "reone/game/effect.h"
 #include "reone/game/coopchat.h"
 #include "reone/game/coopstandin.h"
 
@@ -577,6 +578,13 @@ public:
      */
     std::shared_ptr<Creature> pairedGuestInventoryOwner(uint32_t creatureId) const;
     void removePairedGuests();
+    /**
+     * Host, as the game leaves its module (before the old module's objects go):
+     * records each guest's character as it is now, so the next module builds it
+     * with the same Force points, down state and effects. \p carryOver is false
+     * for a save load, which starts the guests' characters from their records.
+     */
+    void beforeModuleChange(bool carryOver);
     bool usesGuestCharacters() const { return freeMode() || pairedMode(); }
     /**
      * Each guest keeps its own bag and credits (Free Mode only). Story Mode and Paired Mode
@@ -866,6 +874,20 @@ private:
         uint64_t miniGameIgnored {0}; // minigame inputs from this player that nobody was listening for
         std::vector<uint8_t> guestSent;
         uint64_t guestSyncTick {0};
+        // What the guest's character was when last seen, beyond what its
+        // record (net::GuestCharacter) keeps: its current Force points, whether
+        // it was down, and its effects (a disease, a poison, a stim, a long
+        // buff). The host's own party crosses a module change as it is; the
+        // guest's character is built again from its record in the next one,
+        // and takes these back (hostSpawnGuest). Kept on the host only, for
+        // this session: a host's save load clears it.
+        struct GuestCarry {
+            bool valid {false};
+            int currentForce {0};
+            bool down {false};
+            std::vector<EffectInstance> effects;
+        };
+        GuestCarry carry;
         bool levelFloorChecked {false};
         net::Offer offer;          // the prompt this guest has open, or answered with yes (Pazaak)
         bool pazaakPlaying {false};
@@ -946,6 +968,9 @@ private:
     std::map<net::ConnectionId, HostClient> _clients;
     uint32_t _nextClientId {1};
     uint32_t _generation {0};
+    // A module change the game announced (beforeModuleChange) whose guests'
+    // characters carry their state over; any other module change clears it.
+    bool _guestCarryArmed {false};
     // The module the clients were last told about. Held weakly, not by
     // address: a new module can be allocated where the old one was freed,
     // and an address compare then misses the change.
@@ -1454,6 +1479,8 @@ private:
     std::shared_ptr<Creature> hostGuestAnchor() const;
     std::shared_ptr<Creature> hostSpawnGuest(HostClient &client, const Creature &leader, int index);
     void hostSyncGuest(HostClient &client, bool send);
+    /** Gives a guest's character, built again from its record, what it carried (HostClient::carry). */
+    void hostRestoreGuestCarry(HostClient &client, Creature &creature, const net::GuestCharacter &guest);
     void hostDespawnGuest(HostClient &client);
     /** Paired Mode: a host scene begins with the guest's character in the world; it stays, held still (#172). */
     void hostHoldGuestForScene(HostClient &client, Creature &creature);
