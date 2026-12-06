@@ -14476,3 +14476,195 @@ TEST_F(CoopQuickReconnectTest, a_failed_quick_reconnect_returns_to_the_join_page
     EXPECT_NE(std::string::npos, _menu->statusText().find("Quick reconnect failed: ")) << _menu->statusText();
     EXPECT_TRUE(shows("Join by invite"));
 }
+
+// Taris audit, items 4, 5 and 9 (Paired Mode)
+
+namespace {
+
+// A script that is scanned with its one routine, and found missing when run:
+// the runs are counted and do nothing.
+struct ScannedScript {
+    bool scanning {true};
+    int runs {0};
+    std::shared_ptr<script::ScriptProgram> program;
+};
+
+void serveScanned(TestEngine &engine, const std::string &name, ScannedScript &script) {
+    EXPECT_CALL(engine.resourceModule().scripts(), get(name)).WillRepeatedly(Invoke([&script](const std::string &) {
+        if (script.scanning) {
+            return script.program;
+        }
+        ++script.runs;
+        return std::shared_ptr<script::ScriptProgram>();
+    }));
+}
+
+// Every co-op scan of a script, so that only its runs fetch it afterwards.
+void scanAll(Game &game, const std::string &name) {
+    coopScriptStartsScene(game, name);
+    coopScriptChangesStory(game, name);
+    coopScriptLeavesModule(game, name);
+    coopScriptOpensScreen(game, name);
+    coopScriptBench(game, name);
+    coopScriptNamesTag(game, name, "coop_scan"); // one scan answers every tag
+}
+
+} // namespace
+
+// Item 4: the guest's own character is no PC on the host. Walking ahead into a
+// trigger whose script changes the story (a Vulkar or Sith base ambush, Calo
+// Nord in Davik's hangar), it set the host's story off with the host
+// elsewhere. The script waits for the host's character, as a held scene does;
+// a trigger that changes nothing still runs for the guest.
+TEST_F(CoopPairedSessionTest, a_story_trigger_the_guest_s_character_walks_into_waits_for_the_host_s_character) {
+    join(sampleGuest());
+    tick();
+    auto guest = _game->getObjectById<Creature>(guestId());
+    ASSERT_TRUE(guest);
+    ASSERT_TRUE(guest->isPuppet());
+    ASSERT_FALSE(_game->party().isMember(*guest));
+    ASSERT_TRUE(_session->isPlayerControlled(guest->id()));
+    for (int i = 0; i < _game->tickRate() + 2; ++i) {
+        TestGameModule::advanceTick(*_game); // nothing a script did at the spawn counts
+    }
+
+    ScannedScript ambush;
+    ambush.program = scriptCalling(*_game, "tar_ambush_en", "SetGlobalBoolean");
+    ScannedScript quiet;
+    quiet.program = scriptCalling(*_game, "tar_quiet_en", "GetIsPC");
+    serveScanned(_engine, "tar_ambush_en", ambush);
+    serveScanned(_engine, "tar_quiet_en", quiet);
+    scanAll(*_game, "tar_ambush_en");
+    scanAll(*_game, "tar_quiet_en");
+    ASSERT_TRUE(coopScriptChangesStory(*_game, "tar_ambush_en"));
+    ASSERT_FALSE(coopScriptChangesStory(*_game, "tar_quiet_en"));
+    ASSERT_FALSE(coopScriptStartsScene(*_game, "tar_ambush_en")) << "no scene: hostHoldsScene would let it run";
+    ambush.scanning = false;
+    quiet.scanning = false;
+
+    EXPECT_TRUE(_session->hostHoldsStoryTrigger(guest->id(), "tar_ambush_en"));
+    EXPECT_FALSE(_session->hostHoldsStoryTrigger(guest->id(), "tar_quiet_en"));
+    EXPECT_FALSE(_session->hostHoldsStoryTrigger(_player->id(), "tar_ambush_en")) << "the host's own character";
+    EXPECT_FALSE(_session->hostHoldsStoryTrigger(guest->id(), "")) << "no script, nothing to hold";
+
+    auto trigger = _game->newTrigger();
+    trigger->setTag("tar10_ambush");
+    trigger->setOnEnter("tar_ambush_en");
+    _area->add(trigger);
+    trigger->addTenant(guest);
+    EXPECT_EQ(0, ambush.runs) << "the guest's character does not set the ambush off";
+    trigger->addTenant(_player);
+    EXPECT_EQ(1, ambush.runs) << "the host's character does";
+
+    auto plain = _game->newTrigger();
+    plain->setTag("tar10_quiet");
+    plain->setOnEnter("tar_quiet_en");
+    _area->add(plain);
+    plain->addTenant(guest);
+    EXPECT_EQ(1, quiet.runs) << "a trigger that changes nothing runs for the guest's character";
+}
+
+// Item 5: a fight that becomes a scene (Brejik's betrayal, Calo Nord before
+// Davik, the Sith Governor). The hold cleared the guest's actions once, but
+// the host's combat AI or its auto-combat gave it new ones and it fought on
+// through the scene. Held, it is not commandable and its auto-combat is off;
+// both come back when the scene ends.
+TEST_F(CoopPairedSessionTest, a_guest_s_character_held_for_a_scene_takes_no_orders_and_gets_them_back_after) {
+    join(sampleGuest());
+    tick();
+    const uint32_t id = guestId();
+    auto guest = _game->getObjectById<Creature>(id);
+    ASSERT_TRUE(guest);
+    guest->setAutoCombat(true);
+    ASSERT_TRUE(guest->isCommandable());
+
+    _player->setCommandable(false); // a script holds the host's leader for a scene
+    tick();
+    ASSERT_EQ(id, guestId());
+    ASSERT_EQ("cutscene", std::string(_session->statusJson().at("standIns").as_object().at("pause").as_string()));
+    EXPECT_FALSE(guest->isCommandable()) << "no new orders from the host's combat AI";
+    EXPECT_FALSE(guest->autoCombat()) << "no auto-combat rounds through the scene";
+    tick();
+    EXPECT_FALSE(guest->isCommandable()) << "still held while the scene runs";
+
+    _player->setCommandable(true);
+    tick();
+    tick();
+    EXPECT_EQ(id, guestId());
+    EXPECT_TRUE(guest->isCommandable()) << "commandable again after the scene";
+    EXPECT_TRUE(guest->autoCombat()) << "its own auto-combat setting is back";
+
+    // A guest who had auto-combat off keeps it off.
+    guest->setAutoCombat(false);
+    _player->setCommandable(false);
+    tick();
+    EXPECT_FALSE(guest->isCommandable());
+    _player->setCommandable(true);
+    tick();
+    tick();
+    EXPECT_TRUE(guest->isCommandable());
+    EXPECT_FALSE(guest->autoCombat());
+}
+
+// Item 9: a guest using a story console (a base console, the swoop accelerator
+// crate, Davik's hangar console). The host was asked to hand it over in the
+// middle of a fight; and once handed over, its script ran with the guest's
+// character, no PC on the host, as the user. Mid-fight the host is not asked
+// and the guest is told to try again; handed over, the console runs for the
+// host's leader.
+TEST_F(CoopPairedSessionTest, a_story_console_is_not_asked_for_mid_fight_and_runs_for_the_host_s_leader_once_handed_over) {
+    ScannedScript used;
+    used.program = scriptCalling(*_game, "tar_console_used", "SetGlobalBoolean");
+    serveScanned(_engine, "tar_console_used", used);
+    scanAll(*_game, "tar_console_used");
+    ASSERT_TRUE(coopScriptChangesStory(*_game, "tar_console_used"));
+    used.scanning = false;
+
+    join(sampleGuest());
+    tick();
+    const uint32_t id = guestId();
+    auto guest = _game->getObjectById<Creature>(id);
+    ASSERT_TRUE(guest);
+    auto console = _game->newPlaceable();
+    console->setTag("tar_console");
+    console->setUsable(true);
+    console->setOnUsed("tar_console_used");
+    console->setPosition(guest->position());
+    _area->add(console);
+    const uint32_t clientId =
+        static_cast<uint32_t>(_session->statusJson().at("clients").as_array()[0].as_object().at("id").to_number<int64_t>());
+    auto ticks = [this]() {
+        tick();
+        tick();
+    };
+    auto toldToWait = [this]() {
+        bool told = false;
+        for (const auto &notice : _client.take<net::Notice>(net::MessageType::Notice)) {
+            told = told || notice.text.find("fighting") != std::string::npos;
+        }
+        return told;
+    };
+
+    _player->setCombatState(true);
+    ASSERT_TRUE(_player->isInCombat());
+    EXPECT_EQ(net::CommandReject::NotHandedOver, guestCommand(*_session, _client, id, net::CommandType::UseObject, console->id(), 0, "", ticks));
+    EXPECT_TRUE(toldToWait()) << "mid-fight: the guest is told to ask again, the host is not asked";
+
+    _player->setCombatState(false);
+    ASSERT_FALSE(_player->isInCombat());
+    EXPECT_EQ(net::CommandReject::NotHandedOver, guestCommand(*_session, _client, id, net::CommandType::UseObject, console->id(), 0, "", ticks));
+    EXPECT_FALSE(toldToWait()) << "out of a fight the host is asked as before";
+    EXPECT_EQ(0, used.runs);
+
+    ASSERT_TRUE(_session->handOver(clientId, console->id(), true));
+    auto leader = _game->party().getLeader();
+    ASSERT_TRUE(leader);
+    ASSERT_NE(guest, leader);
+    EXPECT_EQ(net::CommandReject::None, guestCommand(*_session, _client, id, net::CommandType::UseObject, console->id(), 0, "", ticks));
+    for (int i = 0; i < 20 && console->lastUsedBy() == script::kObjectInvalid; ++i) {
+        guest->update(0.1f);
+        tick();
+    }
+    EXPECT_EQ(leader->id(), console->lastUsedBy()) << "the host's leader uses it, as the host's own click does";
+    EXPECT_EQ(1, used.runs);
+}

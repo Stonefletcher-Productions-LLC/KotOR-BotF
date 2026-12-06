@@ -199,6 +199,19 @@ bool sceneRuleApplies(const CreatureFacts &creature, const WorldFacts &world);
  */
 bool sceneStartAllowed(const CreatureFacts &creature, const WorldFacts &world, bool scriptStartsScene, bool movedByScript);
 
+/**
+ * Paired Mode: the guest's own character (a puppet outside the host's party)
+ * walked on its own input into a trigger whose enter script changes the story
+ * (a Vulkar or Sith base ambush, Calo Nord in Davik's hangar). The script
+ * waits for the host's character, as a scene does (sceneStartAllowed): run
+ * for the guest's character, it opened the host's story with the host
+ * elsewhere. The same rule as scenes otherwise: hostOnlyScenes on, a host
+ * with a character of its own, and a script that moved the guest's
+ * character there runs as in single player.
+ */
+bool storyTriggerWaitsForHost(const CreatureFacts &creature, const WorldFacts &world, bool pairedMode, bool scriptChangesStory,
+                              bool movedByScript);
+
 // Fact gathering (game-bound adapters)
 
 WorldFacts observeWorld(Game &game);
