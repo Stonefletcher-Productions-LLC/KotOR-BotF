@@ -100,11 +100,11 @@ bool validSlotStatus(uint8_t value) {
 
 bool validCommandType(uint8_t value) {
     return value >= static_cast<uint8_t>(CommandType::MoveTo) &&
-           value <= static_cast<uint8_t>(CommandType::ReturnTrip);
+           value <= static_cast<uint8_t>(CommandType::Regroup);
 }
 
 bool validCommandReject(uint8_t value) {
-    return value <= static_cast<uint8_t>(CommandReject::TravelRefused);
+    return value <= static_cast<uint8_t>(CommandReject::RegroupRefused);
 }
 
 bool validEventKind(uint8_t value) {
@@ -652,6 +652,7 @@ bool isHostMessage(MessageType type) {
     case MessageType::ReputationTable:
     case MessageType::MapState:
     case MessageType::PartnerChoice:
+    case MessageType::JoinStatus:
         return true;
     default:
         return false;
@@ -671,7 +672,8 @@ std::optional<MessageType> peekType(const std::vector<uint8_t> &bytes) {
     bool partner = value == static_cast<uint8_t>(MessageType::PartnerChoice) ||
                    value == static_cast<uint8_t>(MessageType::PartnerPick);
     bool logs = value == static_cast<uint8_t>(MessageType::LogChunk);
-    if (!completeness && !chat && !factions && !control && !partner && !logs &&
+    bool lobby = value == static_cast<uint8_t>(MessageType::JoinStatus);
+    if (!completeness && !chat && !factions && !control && !partner && !logs && !lobby &&
         (value < static_cast<uint8_t>(MessageType::Hello) || value > static_cast<uint8_t>(MessageType::Events))) {
         return std::nullopt;
     }
@@ -750,6 +752,8 @@ const char *messageTypeName(MessageType type) {
         return "partner_pick";
     case MessageType::LogChunk:
         return "log_chunk";
+    case MessageType::JoinStatus:
+        return "join_status";
     }
     return "unknown";
 }
@@ -870,6 +874,8 @@ const char *commandTypeName(CommandType type) {
         return "select_mode";
     case CommandType::ReturnTrip:
         return "return_trip";
+    case CommandType::Regroup:
+        return "regroup";
     }
     return "unknown";
 }
@@ -964,6 +970,8 @@ const char *commandRejectName(CommandReject reason) {
         return "item_equipped_by_player";
     case CommandReject::TravelRefused:
         return "travel_refused";
+    case CommandReject::RegroupRefused:
+        return "regroup_refused";
     }
     return "unknown";
 }
@@ -1170,6 +1178,27 @@ bool decode(const std::vector<uint8_t> &bytes, PartnerPick &out) {
         return false;
     }
     out = pick;
+    return true;
+}
+
+// JoinStatus
+
+std::vector<uint8_t> encode(const JoinStatus &message) {
+    auto w = begin(MessageType::JoinStatus);
+    w.u8(static_cast<uint8_t>(message.answer));
+    return w.take();
+}
+
+bool decode(const std::vector<uint8_t> &bytes, JoinStatus &out) {
+    ByteReader r(bytes, kMaxStringBytes);
+    if (!expect(r, MessageType::JoinStatus)) {
+        return false;
+    }
+    uint8_t answer = r.u8();
+    if (!finish(r) || answer < static_cast<uint8_t>(JoinAnswer::Asked) || answer > static_cast<uint8_t>(JoinAnswer::Accepted)) {
+        return false;
+    }
+    out.answer = static_cast<JoinAnswer>(answer);
     return true;
 }
 

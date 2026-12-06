@@ -38,10 +38,11 @@ namespace reone {
 
 namespace game {
 
-// Workbenches and lab stations for guests. In either mode a guest uses one through a view the
+// Workbenches and lab stations for guests. In every mode a guest uses one through a view the
 // host computes from the guest's inventory (Free Mode: its own bag, equipment and crafting
-// material; Story Mode: the shared inventory and the party's material); every request is
-// checked and carried out here (GuestBench), then the view is sent again.
+// material; Story Mode: the shared inventory and the party's material; Paired Mode: the shared
+// inventory, what the guest's character and companion wear, and the party's material); every
+// request is checked and carried out here (GuestBench), then the view is sent again.
 
 void CoopSession::hostUseBench(HostClient &client, const std::shared_ptr<Creature> &actor, const std::shared_ptr<Object> &bench) {
     // Walk there as a click does, then open the guest's own bench view; the script is
@@ -84,7 +85,10 @@ bool CoopSession::hostOpenGuestBench(HostClient &client, const std::shared_ptr<O
 namespace {
 
 // The host-side context of one guest's bench: who crafts, and whose bag and material.
-bool benchContext(Game &game, uint32_t controlled, std::shared_ptr<Creature> inventory, uint32_t companion,
+// Free Mode: the guest's character holds both and wears its own items. Paired Mode: the party's
+// player character holds the shared inventory and material, and the guest's character and
+// companion are the wearers. Story Mode: the party's, as the host's own bench.
+bool benchContext(Game &game, uint32_t controlled, std::shared_ptr<Creature> inventory, std::vector<uint32_t> wearers,
                   GuestBench::Context &out) {
     auto actor = controlled ? game.getObjectById<Creature>(controlled) : nullptr;
     if (!actor || actor->isDead() || actor->isTemporarilyDead()) {
@@ -94,10 +98,7 @@ bool benchContext(Game &game, uint32_t controlled, std::shared_ptr<Creature> inv
     if (inventory) {
         out.own = true;
         out.inventory = inventory;
-        out.wearers = {out.inventory->id()};
-        if (companion) {
-            out.wearers.push_back(companion);
-        }
+        out.wearers = std::move(wearers);
         out.materialHolder = std::move(inventory);
     }
     return true;
@@ -133,6 +134,27 @@ private:
 
 } // namespace
 
+std::shared_ptr<Creature> CoopSession::hostBenchHolder(const HostClient &client) const {
+    if (guestsOwnInventories()) {
+        return client.guestId ? _game.getObjectById<Creature>(client.guestId) : nullptr;
+    }
+    if (pairedMode()) {
+        return client.guestId ? pairedGuestInventoryOwner(client.guestId) : nullptr;
+    }
+    return nullptr; // Story Mode: the party's, as the host's own bench
+}
+
+std::vector<uint32_t> CoopSession::hostBenchWearers(const HostClient &client) const {
+    std::vector<uint32_t> wearers;
+    if (client.guestId) {
+        wearers.push_back(client.guestId);
+    }
+    if (pairedMode() && isPairedGuestCompanion(client.slot.creatureId)) {
+        wearers.push_back(client.slot.creatureId);
+    }
+    return wearers;
+}
+
 void CoopSession::hostSendBench(HostClient &client, bool open) {
     BenchView view;
     view.bench = client.benchOpen;
@@ -143,13 +165,12 @@ void CoopSession::hostSendBench(HostClient &client, bool open) {
     }
     if (open) {
         auto record = _guests.find(client.name);
-        const bool own = usesGuestCharacters();
-        auto bag = own ? _game.getObjectById<Creature>(client.guestId) : nullptr;
-        const uint32_t companion = pairedMode() && isPairedGuestCompanion(client.slot.creatureId) ? client.slot.creatureId : 0;
+        const bool own = guestsOwnInventories();
+        auto bag = hostBenchHolder(client);
         GuestBench::Context context;
-        if (own && (!bag || record == _guests.end())) {
+        if ((own || pairedMode()) && (!bag || record == _guests.end())) {
             view.open = false;
-        } else if (!benchContext(_game, hostControlledId(client), std::move(bag), companion, context)) {
+        } else if (!benchContext(_game, hostControlledId(client), std::move(bag), hostBenchWearers(client), context)) {
             view.open = false;
         } else {
             GuestMaterialScope material(_game, own ? context.materialHolder.get() : nullptr, own ? &record->second : nullptr);
@@ -188,13 +209,12 @@ CommandReject CoopSession::hostBenchCommand(HostClient &client, const Command &c
     if (pairedMode() && command.actor != controlled) {
         return CommandReject::NotControlled;
     }
-    const bool own = usesGuestCharacters();
-    auto bag = own ? _game.getObjectById<Creature>(client.guestId) : nullptr;
-    const uint32_t companion = pairedMode() && isPairedGuestCompanion(client.slot.creatureId) ? client.slot.creatureId : 0;
+    const bool own = guestsOwnInventories();
+    auto bag = hostBenchHolder(client);
     auto record = _guests.find(client.name);
     GuestBench::Context context;
-    if ((own && (!bag || record == _guests.end())) ||
-        !benchContext(_game, controlled, std::move(bag), companion, context)) {
+    if (((own || pairedMode()) && (!bag || record == _guests.end())) ||
+        !benchContext(_game, controlled, std::move(bag), hostBenchWearers(client), context)) {
         return CommandReject::BenchClosed;
     }
     auto placeable = _game.getObjectById<Placeable>(client.benchOpen);
@@ -207,7 +227,7 @@ CommandReject CoopSession::hostBenchCommand(HostClient &client, const Command &c
         return CommandReject::ItemUnavailable;
     }
     if (!own && (command.type == CommandType::BenchUpgrade || command.type == CommandType::BenchRemove) && command.param > 0) {
-        // Story Mode shares the inventory, not what another player wears now.
+        // Story and Paired Mode share the inventory, not what another player wears now.
         std::string wearer;
         if (hostOtherPlayerWears(&client, static_cast<uint32_t>(command.param), wearer)) {
             info("Co-op: " + client.name + " may not change an item " + wearer + " has equipped");
@@ -253,14 +273,16 @@ CommandReject CoopSession::hostBenchCommand(HostClient &client, const Command &c
         return reason;
     }
     info("Co-op: " + client.name + " used the bench: " + commandTypeName(command.type));
-    if (own) {
-        // The guest's file follows what its character holds now.
+    if (own || pairedMode()) {
+        // The guest's file follows what its character holds and wears now.
         hostSyncGuest(client, true);
+    }
+    if (own) {
         hostSendGuestInventory(client);
     }
     hostSendBench(client, true);
     for (auto &[connection, other] : _clients) {
-        // Another guest at the same bench in Story Mode shares the inventory it just changed.
+        // Another guest at a bench in Story or Paired Mode shares the inventory it just changed.
         if (&other != &client && other.benchOpen && !own) {
             hostSendBench(other, true);
         }

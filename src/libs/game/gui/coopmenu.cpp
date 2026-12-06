@@ -214,6 +214,8 @@ std::string CoopMenu::hostText() {
             text += " - waiting for your answer";
         } else if (player.stage == CoopGuestStage::CreatingCharacter) {
             text += " - " + coopGuestStageText(player.stage, std::string());
+        } else if (player.stage == CoopGuestStage::Ready) {
+            text += " - " + coopGuestStageText(player.stage, std::string());
         } else if (player.seatPending) {
             text += " - spectating until you confirm the next party selection";
         } else if (!player.companion.empty()) {
@@ -225,6 +227,13 @@ std::string CoopMenu::hostText() {
         }
         if (player.stage == CoopGuestStage::LoadingModule) {
             text += " (" + coopGuestStageText(player.stage, coop->hostModuleName()) + ")";
+        }
+    }
+    const auto pending = coop->pendingJoins();
+    if (!pending.empty()) {
+        text += "\n\n" + playerName(pending.front()) + " asks to join: choose Accept or Decline.";
+        if (pending.size() > 1) {
+            text += " " + std::to_string(pending.size() - 1) + " more waiting after them.";
         }
     }
     if (_place == Place::MainMenu) {
@@ -247,6 +256,18 @@ std::string CoopMenu::connectingText() {
     auto *coop = _game.coop();
     switch (coop->joinProgress()) {
     case CoopSession::JoinProgress::Waiting:
+        // The lobby: the host is still in its menus.
+        switch (coop->clientStage()) {
+        case CoopClientStage::Asked:
+            return "Connected. Waiting for the host to accept you.\n\nThe host has not started or loaded the game yet. "
+                   "Once you are accepted, you join them when they do.";
+        case CoopClientStage::Accepted:
+            return "Accepted. Waiting for the host to start or load the game.\n\nYou join them as soon as they do. Cancel leaves the lobby.";
+        case CoopClientStage::Lobby:
+            return "Connected. Waiting for the host to start or load the game.\n\nYou join them as soon as they do.";
+        default:
+            break;
+        }
         return "Connected. Waiting for the host to admit you or start the campaign...";
     case CoopSession::JoinProgress::Reconnecting:
         return "Connection to the host lost. Reconnecting...";
@@ -403,9 +424,79 @@ void CoopMenu::refresh() {
         if (_place == Place::InGame) {
             buttons.push_back(nameTagsButton());
         }
+        // Regroup: a guest stuck behind a door the story closed comes back
+        // beside the host's leader.
+        std::vector<uint32_t> regroupable;
+        if (_place == Place::InGame) {
+            for (const auto &player : _game.coop()->players()) {
+                if (player.accepted && player.stage == CoopGuestStage::InGame) {
+                    regroupable.push_back(player.clientId);
+                }
+            }
+        }
+        if (!regroupable.empty()) {
+            auto label = regroupable.size() == 1 ? "Bring " + playerName(regroupable.front()) + " to me" : std::string("Regroup everyone");
+            buttons.push_back({label, [this, regroupable]() {
+                auto *coop = _game.coop();
+                if (!coop || !coop->isHost()) {
+                    return;
+                }
+                std::string message;
+                for (uint32_t id : regroupable) {
+                    std::string why;
+                    const auto name = playerName(id);
+                    message += (message.empty() ? "" : "\n") +
+                               (coop->regroup(id, why) ? name + " is back beside you." : "Cannot bring " + name + " now: " + why + ".");
+                }
+                _message = message;
+                refresh();
+            }});
+        }
         buttons.push_back({"Stop hosting", [this]() { leave(); }});
-        layout(std::string("host-") + (_place == Place::MainMenu ? "main" : "game") + (online ? "-code" : "") + (_game.coopNameTags() ? "-t" : "-n"), std::move(buttons),
-               _place == Place::MainMenu ? "Back" : "Close");
+        std::string key = std::string("host-") + (_place == Place::MainMenu ? "main" : "game") + (online ? "-code" : "") + (_game.coopNameTags() ? "-t" : "-n");
+        // A join request waiting: its Accept and Decline come first, in the
+        // main menu (the lobby) and in game alike; the in-game prompt stays
+        // for a host who does not open this screen. The oldest request is
+        // answered first, then the next one's buttons take their place.
+        const auto pending = _game.coop()->pendingJoins();
+        if (!pending.empty()) {
+            const uint32_t id = pending.front();
+            auto name = playerName(id);
+            if (name.size() > kMaxButtonName) {
+                name = name.substr(0, kMaxButtonName - 3) + "...";
+            }
+            auto answer = [this, id](bool accept) {
+                if (auto *coop = _game.coop(); coop && coop->isHost()) {
+                    coop->answerJoin(id, accept);
+                }
+                _shownLayout.clear();
+                refresh();
+            };
+            buttons.insert(buttons.begin(), {{"Accept " + name, [answer]() { answer(true); }},
+                                             {"Decline " + name, [answer]() { answer(false); }}});
+            key += "-ask:" + std::to_string(id) + ":" + name;
+        }
+        if (!regroupable.empty()) {
+            key += "-regroup";
+            for (uint32_t id : regroupable) {
+                key += ":" + std::to_string(id);
+            }
+        }
+        // Five buttons fit: the ones a host can do without for a moment go first.
+        for (const char *optional : {"Connection help", "New code", "Invite players", "Copy code"}) {
+            if (buttons.size() <= 5) {
+                break;
+            }
+            buttons.erase(std::remove_if(buttons.begin(), buttons.end(), [&](const auto &button) { return button.first == optional; }),
+                          buttons.end());
+        }
+        if (buttons.size() > 5) {
+            buttons.erase(std::remove_if(buttons.begin(), buttons.end(), [](const auto &button) {
+                              return button.first.rfind("Name tags", 0) == 0;
+                          }),
+                          buttons.end());
+        }
+        layout(key, std::move(buttons), _place == Place::MainMenu ? "Back" : "Close");
         showText((_message.empty() ? std::string() : _message + "\n\n") + hostText());
         break;
     }
@@ -431,16 +522,44 @@ void CoopMenu::refresh() {
                 refresh();
             }});
         }
+        if (coop->controlledHostId()) {
+            // Stuck behind a door the story closed: the host brings the character back.
+            buttons.push_back({"Regroup with the host", [this]() {
+                if (auto *session = _game.coop(); session && session->isClient()) {
+                    _regroupRequest = session->clientRegroup();
+                    _regroupMessage = _regroupRequest ? "Asking the host to bring you back..." : "Could not send the request.";
+                }
+                refresh();
+            }});
+        }
         buttons.push_back(nameTagsButton());
         buttons.push_back({"Leave the game", [this]() { leave(); }});
-        layout("client-game-" + std::string(_game.coopNameTags() ? "tags" : "notags"), std::move(buttons), "Close");
-        if (coop->pairedMode()) {
-            showText(coop->controlledHostId() ? "Press Tab during play to switch between your character and your companion."
-                                              : "Waiting for your character. You can watch while the story plays.");
-        } else {
-            showText(coop->controlledHostId() ? "You control a companion in the host's party."
-                                              : "You are spectating. You will take control when a companion becomes available.");
+        layout("client-game-" + std::string(_game.coopNameTags() ? "tags" : "notags") + (coop->controlledHostId() ? "-r" : ""),
+               std::move(buttons), "Close");
+        if (_regroupRequest) {
+            if (const auto *result = coop->commandResult(_regroupRequest)) {
+                _regroupRequest = 0;
+                _regroupMessage = result->accepted ? "You are back beside the host."
+                                  : result->reason == net::CommandReject::RegroupRefused && !coop->lastNotice().empty()
+                                      ? coop->lastNotice()
+                                      : "The host could not bring you back now.";
+            }
         }
+        std::string text;
+        if (coop->pairedMode()) {
+            text = coop->controlledHostId() ? "Press Tab during play to switch between your character and your companion."
+                                            : "Waiting for your character. You can watch while the story plays.";
+        } else {
+            text = coop->controlledHostId() ? "You control a companion in the host's party."
+                                            : "You are spectating. You will take control when a companion becomes available.";
+        }
+        if (coop->controlledHostId()) {
+            text += "\n\nStuck somewhere? Regroup with the host brings you back beside them (not in combat or a scene).";
+        }
+        if (!_regroupMessage.empty()) {
+            text += "\n\n" + _regroupMessage;
+        }
+        showText(text);
         break;
     }
     }
@@ -490,6 +609,17 @@ void CoopMenu::showCompanions() {
     }
     layout(key, std::move(buttons), "Back");
     showText(text);
+}
+
+std::string CoopMenu::playerName(uint32_t clientId) {
+    if (auto *coop = _game.coop()) {
+        for (const auto &player : coop->players()) {
+            if (player.clientId == clientId) {
+                return player.name.empty() ? std::string("A player") : player.name;
+            }
+        }
+    }
+    return "A player";
 }
 
 std::pair<std::string, std::function<void()>> CoopMenu::nameTagsButton() {

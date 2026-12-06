@@ -17,6 +17,8 @@
 
 #include "reone/game/gui/k1hudcontrols.h"
 
+#include <cmath>
+
 #include "reone/gui/control/button.h"
 #include "reone/gui/control/label.h"
 #include "reone/gui/gui.h"
@@ -42,31 +44,39 @@ Control::Extent K1HUDControls::defaultFirstQuickSlot() {
     return {615, 537, 37, 60};
 }
 
-K1HUDControls::Layout K1HUDControls::layoutFor(const Control::Extent &slot) {
+K1HUDControls::Layout K1HUDControls::layoutFor(const Control::Extent &slot, float unitScale) {
+    // A high-resolution layout pack authors the HUD on a larger canvas; the
+    // stock sizes below grow with it so the controls keep their proportions.
+    auto unit = [unitScale](int stock) { return static_cast<int>(std::lround(stock * unitScale)); };
+    const int groupGap = unit(kGroupGap);
+    const int slotIcon = unit(kSlotIcon);
+    const int setCell = unit(kSetCell);
+    const int toggleSize = unit(kToggleSize);
+
     Layout layout;
-    const int width = slot.width > 0 ? slot.width : 37;
-    const int height = slot.height > 0 ? slot.height : 60;
+    const int width = slot.width > 0 ? slot.width : unit(37);
+    const int height = slot.height > 0 ? slot.height : unit(60);
 
     // Swap: one more quick-bar slot, left of slot 0.
-    layout.swap = {slot.left - kGroupGap - width, slot.top, width, height};
+    layout.swap = {slot.left - groupGap - width, slot.top, width, height};
     // The icon at the quick bar's own icon size, centred as the bar draws its.
-    layout.swapIcon = {layout.swap.left + (width - kSlotIcon) / 2, layout.swap.top + (height - kSlotIcon) / 2,
-                       kSlotIcon, kSlotIcon};
+    layout.swapIcon = {layout.swap.left + (width - slotIcon) / 2, layout.swap.top + (height - slotIcon) / 2,
+                       slotIcon, slotIcon};
 
     // Indicator: a slot-sized frame with the two sets stacked, in hand on top.
-    layout.indicator = {layout.swap.left - kGroupGap - width, slot.top, width, height};
-    const int cellLeft = layout.indicator.left + (width - kSetCell) / 2;
-    const int spare = std::max(0, height - 2 * kSetCell);
-    layout.activeSet = {cellLeft, slot.top + spare / 3, kSetCell, kSetCell};
-    layout.stowedSet = {cellLeft, slot.top + height - spare / 3 - kSetCell, kSetCell, kSetCell};
+    layout.indicator = {layout.swap.left - groupGap - width, slot.top, width, height};
+    const int cellLeft = layout.indicator.left + (width - setCell) / 2;
+    const int spare = std::max(0, height - 2 * setCell);
+    layout.activeSet = {cellLeft, slot.top + spare / 3, setCell, setCell};
+    layout.stowedSet = {cellLeft, slot.top + height - spare / 3 - setCell, setCell, setCell};
 
     // Auto-combat: a 35x35 toggle (the size of K1's pause/solo/stealth),
     // bottom-aligned with the slots.
-    layout.autoCombat = {layout.indicator.left - kGroupGap - kToggleSize,
-                         slot.top + height - kToggleSize, kToggleSize, kToggleSize};
-    const int ringInset = 6;
+    layout.autoCombat = {layout.indicator.left - groupGap - toggleSize,
+                         slot.top + height - toggleSize, toggleSize, toggleSize};
+    const int ringInset = unit(6);
     layout.autoCombatIcon = {layout.autoCombat.left + ringInset, layout.autoCombat.top + ringInset,
-                             kToggleSize - 2 * ringInset, kToggleSize - 2 * ringInset};
+                             toggleSize - 2 * ringInset, toggleSize - 2 * ringInset};
     return layout;
 }
 
@@ -92,7 +102,7 @@ std::shared_ptr<Label> K1HUDControls::addLabel(const std::string &tag, const Con
 void K1HUDControls::build(const Control::Extent &firstQuickSlot,
                           std::function<void()> onSwap,
                           std::function<void()> onAutoCombat) {
-    Layout layout = layoutFor(firstQuickSlot);
+    Layout layout = layoutFor(firstQuickSlot, _gui.authoredUnitScale());
 
     // Children render in order and hit-test last first, so each frame goes in
     // before its icon, and icons are never selectable.

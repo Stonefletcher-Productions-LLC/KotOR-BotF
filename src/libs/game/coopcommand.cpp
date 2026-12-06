@@ -391,7 +391,7 @@ net::CommandReject validateCoopCommand(
     case CommandType::SetMine: {
         std::shared_ptr<Item> item;
         std::shared_ptr<Spell> spell;
-        bool shared = !ownItemsOnly && (standIn || game.party().isMember(*actor));
+        bool shared = !ownItemsOnly && (standIn || game.party().isMember(*actor) || game.party().sharedItemHolder(*actor));
         item = command.param > 0 ? game.getObjectById<Item>(static_cast<uint32_t>(command.param)) : nullptr;
         if (!mayUseInventoryItem(game, *actor, item, shared) || !item->isMineKit()) {
             return CommandReject::ItemUnavailable;
@@ -515,8 +515,9 @@ net::CommandReject validateCoopCommand(
     case CommandType::UseItem: {
         std::shared_ptr<Item> item;
         std::shared_ptr<Spell> spell;
-        // Free Mode guests use only their own items (ownItemsOnly).
-        bool shared = !ownItemsOnly && (standIn || game.party().isMember(*actor));
+        // Free Mode guests use only their own items (ownItemsOnly); Paired Mode
+        // guests' characters draw on the party's shared inventory.
+        bool shared = !ownItemsOnly && (standIn || game.party().isMember(*actor) || game.party().sharedItemHolder(*actor));
         bool found = command.param > 0 ? resolveItemById(game, *actor, static_cast<uint32_t>(command.param), shared, item, spell)
                                        : resolveItemSpell(*actor, command.item, item, spell);
         if (!found) {

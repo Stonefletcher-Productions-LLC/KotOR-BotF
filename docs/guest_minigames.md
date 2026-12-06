@@ -43,7 +43,7 @@ deltas add up (at most a quarter turn) and are used by exactly one tick; a lower
   does not win the story's race. `guestMinigamesAffectStory` (host option, off) keeps them. A minigame the
   host hands over is the host's story minigame and keeps its effects.
 - **Prize.** A swoop race the guest finishes with the bike alive pays `guestRacePrize` credits (default
-  100): Free Mode pays the guest's own credits, Story Mode the shared credits. Turrets pay nothing, and a
+  100): Free Mode pays the guest's own credits, Story Mode and Host Co-op the party's shared credits. Turrets pay nothing, and a
   guest who quit gets nothing. The engine has no result of its own (the scripts write globals), so
   "finished" means the minigame ran to its end with the player's actor alive.
 - **Time.** The guest gets a notice with its time and prize; the same figures are in the final state.

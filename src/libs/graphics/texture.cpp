@@ -19,9 +19,12 @@
 
 #include "reone/graphics/pixelutil.h"
 #include "reone/graphics/textureutil.h"
+#include "reone/graphics/texturewarmup.h"
 #include "reone/graphics/uniforms.h"
 #include "reone/system/exception/notimplemented.h"
 #include "reone/system/threadutil.h"
+
+#include <algorithm>
 
 namespace reone {
 
@@ -154,6 +157,7 @@ void Texture::deinit() {
         return;
     }
     checkMainThread();
+    texturewarmup::noteDeleted(_nameGL);
     glDeleteTextures(1, &_nameGL);
     _inited = false;
 }
@@ -287,6 +291,14 @@ void Texture::refresh() {
         if (_properties.anisotropy > 1.0f) {
             glTexParameterf(target, GL_TEXTURE_MAX_ANISOTROPY_EXT, _properties.anisotropy);
         }
+    }
+    // The driver finishes the upload on the first draw that uses it; a load
+    // has that done before its first frame (texturewarmup.h).
+    bool hasPixels = std::any_of(_layers.begin(), _layers.end(), [](const Layer &layer) {
+        return layer.pixels && !layer.pixels->empty();
+    });
+    if (_nameGL != 0 && hasPixels) {
+        texturewarmup::noteUploaded(getTargetGL(), _nameGL);
     }
 }
 

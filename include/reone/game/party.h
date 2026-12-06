@@ -648,6 +648,8 @@ public:
     /** The party's credits fall by amount, down to none. */
     void takeGold(int amount);
 
+    /** A member, or (Paired Mode) a guest's own character: its credits and material are the party's. */
+    bool holdsPartyCounts(const Creature &creature) const;
     /** A creature's count: the party's for a party member, its own otherwise. */
     int creatureCount(const Creature &creature, HeldCount count) const;
     /**

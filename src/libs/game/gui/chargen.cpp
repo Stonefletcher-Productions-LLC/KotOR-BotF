@@ -626,6 +626,8 @@ void CharacterGeneration::cancel() {
             return;
         }
         _game.closeLevelUp(false);
+    } else if (auto *coop = _game.coop(); coop && coop->clientNeedsGuest() && coop->clientCancelGuestCreation()) {
+        // A co-op guest with a saved character: back to continue or create new.
     } else {
         _game.openMainMenu();
     }
@@ -684,7 +686,7 @@ void CharacterGeneration::finish() {
                  " character leaves with STR " + std::to_string(made.strength()) + " DEX " + std::to_string(made.dexterity()) +
                  " CON " + std::to_string(made.constitution()) + " INT " + std::to_string(made.intelligence()) + " WIS " +
                  std::to_string(made.wisdom()) + " CHA " + std::to_string(made.charisma()));
-            coop->clientSetGuest(coopGuestFromCharacter(_game, _character));
+            coop->clientSetNewGuest(coopGuestFromCharacter(_game, _character));
             if (_game.module()) {
                 _game.openInGame();
             } // else the host's module loads next and opens the game

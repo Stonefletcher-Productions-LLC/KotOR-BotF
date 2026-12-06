@@ -744,7 +744,7 @@ void SceneGraph::captureReflectionProbe(const glm::vec3 &position, const glm::iv
     _renderPipeline->resetTemporal();
 }
 
-Texture &SceneGraph::render(const glm::ivec2 &dim) {
+bool SceneGraph::ensureRenderPipeline(const glm::ivec2 &dim) {
     // Options that change render targets make a new pipeline (Options >
     // Graphics applies at once). The same options keep the same pipeline. A
     // pipeline's targets have one size, so another size takes a new one too.
@@ -754,13 +754,28 @@ Texture &SceneGraph::render(const glm::ivec2 &dim) {
         _graphicsSvc.context.resetReadFramebuffer();
         _renderPipeline.reset();
     }
-    if (!_renderPipeline) {
-        auto rendererType = _graphicsOpt.pbr ? RendererType::PBR : RendererType::Retro;
-        _renderPipeline = _renderPipelineFactory.create(rendererType, dim);
-        _renderPipeline->init();
-        _renderPipelineKey = std::move(key);
-        _renderPipelineSize = dim;
+    if (_renderPipeline) {
+        return false;
     }
+    auto rendererType = _graphicsOpt.pbr ? RendererType::PBR : RendererType::Retro;
+    _renderPipeline = _renderPipelineFactory.create(rendererType, dim);
+    _renderPipeline->init();
+    debug("Render pipeline made for scene " + name() + " at " + std::to_string(dim.x) + "x" + std::to_string(dim.y), LogChannel::Render);
+    _renderPipelineKey = std::move(key);
+    _renderPipelineSize = dim;
+    return true;
+}
+
+void SceneGraph::prepareRender(const glm::ivec2 &dim) {
+    // A pipeline that has drawn before is ready; drawing through it here
+    // would only overwrite its temporal history.
+    if (ensureRenderPipeline(dim)) {
+        _renderPipeline->warmUp();
+    }
+}
+
+Texture &SceneGraph::render(const glm::ivec2 &dim) {
+    ensureRenderPipeline(dim);
     auto &pipeline = *_renderPipeline;
     pipeline.reset();
     pipeline.setFrameTime(_presentationTime);

@@ -644,27 +644,17 @@ std::shared_ptr<Creature> CoopSession::pairedGuestMain() const {
 }
 
 std::shared_ptr<Creature> CoopSession::pairedGuestInventoryOwner(uint32_t creatureId) const {
-    auto main = pairedGuestMain();
-    return main && (main->id() == creatureId || isPairedGuestCompanion(creatureId)) ? main : nullptr;
-}
-
-std::optional<int> CoopSession::adjustPairedGuestCredits(uint32_t creatureId, int64_t amount) {
+    // Paired Mode shares one party inventory, as single-player KotOR and Story
+    // Mode do: the guest's own character and the companion it plays draw on
+    // the items the host's player character holds.
     if (!isHost() || !pairedMode() || !creatureId) {
-        return std::nullopt;
+        return nullptr;
     }
-    for (const auto &[connection, client] : _clients) {
-        if (!client.approved || !client.welcomed ||
-            (client.guestId != creatureId && !isPairedGuestCompanion(creatureId))) {
-            continue;
-        }
-        if (auto record = _guests.find(client.name); record != _guests.end()) {
-            auto &credits = record->second.credits;
-            const auto change = std::clamp<int64_t>(amount, -kCoopGuestCreditsCap, kCoopGuestCreditsCap);
-            credits = static_cast<int32_t>(std::clamp<int64_t>(credits + change, 0, kCoopGuestCreditsCap));
-            return credits;
-        }
-    }
-    return std::nullopt;
+    const bool guest = isPairedGuestCompanion(creatureId) ||
+                       std::any_of(_clients.begin(), _clients.end(), [creatureId](const auto &entry) {
+                           return entry.second.welcomed && entry.second.guestId == creatureId;
+                       });
+    return guest ? _game.party().actualPlayer() : nullptr;
 }
 
 std::shared_ptr<Creature> CoopSession::pairedFollowLeader(uint32_t creatureId) const {

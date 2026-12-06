@@ -380,8 +380,11 @@ void CoopSession::pollNetwork() {
             _game._conversation->endReplica();
             _replicaDialog.clear();
         }
+        // In the lobby (no module came yet) the guest is in its menus: it
+        // hears there too, unless the Co-op screen is open and says it.
+        const bool lobby = _module.module.empty() && !_moduleLoaded && !_game.movie() && !_game.coopMenuOpen();
         if (_lostShown || !showsPrompts() || !lost ||
-            (_game.currentScreen() != Game::Screen::InGame && (!pairedMode() || _game.movie()))) {
+            (_game.currentScreen() != Game::Screen::InGame && (!pairedMode() || _game.movie()) && !lobby)) {
             return;
         }
         if (!_game._confirmPopup) {
@@ -454,6 +457,9 @@ void CoopSession::pollNetwork() {
     } else {
         clientUpdateLogShare();
         showLostConnection();
+        if (clientGuestChoicePending() && !_guestCreating) {
+            clientOfferGuestChoice(); // something took the choice down unanswered
+        }
     }
 }
 
@@ -465,6 +471,7 @@ void CoopSession::clientSendHello() {
     hello.k1 = _config.k1;
     hello.k2 = _config.k2;
     hello.rejoinToken = _rejoinToken;
+    _helloToken = _rejoinToken;
     hello.password = _config.password;
     send(_hostConnection, encode(hello));
 }
@@ -1413,7 +1420,12 @@ void CoopSession::hostUpdateSlots() {
             bool declined = false;
             // Spectators still need the host's approval before taking a later role.
             auto leader = party.getLeader();
-            if (choice || (leader && client.approval == HostClient::Approval::None && !client.trusted)) {
+            // The menu lobby: before the host has a module there is no party
+            // to choose from, and the host answers from the Co-op screen. The
+            // accepted player waits for the first module the host starts or loads.
+            const bool lobbyAsk = !hasHostModule() && _config.askToJoin && !_approver && !client.trusted &&
+                                  client.approval != HostClient::Approval::Accepted;
+            if (choice || lobbyAsk || (leader && client.approval == HostClient::Approval::None && !client.trusted)) {
                 CoopJoinRequest request {client.clientId, client.name, choice ? choice->tag() : std::string()};
                 if (_approver) {
                     declined = !_approver(request);
@@ -1425,10 +1437,17 @@ void CoopSession::hostUpdateSlots() {
                     if (client.approval == HostClient::Approval::None) {
                         client.approval = HostClient::Approval::Pending;
                         client.approvalTag = choice ? choice->tag() : std::string();
-                        client.approvalName = choice ? choice->name() : "a spectator until a companion is available";
-                        info("Co-op: " + client.name + " wants to join as " + (choice ? choice->tag() : client.approvalName) +
+                        client.approvalName = choice ? choice->name() :
+                                              hasHostModule() ? "a spectator until a companion is available" : std::string();
+                        info("Co-op: " + client.name + " wants to join" +
+                             (choice ? " as " + choice->tag() : client.approvalName.empty() ? std::string(" (lobby)") : " as " + client.approvalName) +
                              "; waiting for the host");
                         hostQueueJoin(client);
+                        hostSendJoinStatus(client, JoinAnswer::Asked);
+                    } else if (client.approval == HostClient::Approval::Pending && choice && client.approvalTag.empty()) {
+                        // Asked in the lobby or as a spectator: the prompt names the companion now free.
+                        client.approvalTag = choice->tag();
+                        client.approvalName = choice->name();
                     }
                     waitForHost = client.approval == HostClient::Approval::Pending;
                     declined = client.approval == HostClient::Approval::Declined;
@@ -1514,6 +1533,8 @@ bool CoopSession::answerJoin(uint32_t clientId, bool accept) {
         client.approval = accept ? HostClient::Approval::Accepted : HostClient::Approval::Declined;
         if (accept) {
             hostMarkApproved(client);
+            // Before any module this is the lobby: the player hears it is in.
+            hostSendJoinStatus(client, JoinAnswer::Accepted);
         }
         info("Co-op: the host " + std::string(accept ? "accepted " : "declined ") + client.name + " (client " +
              std::to_string(clientId) + ")");
@@ -1529,6 +1550,104 @@ bool CoopSession::answerJoin(uint32_t clientId, bool accept) {
         return true;
     }
     return false;
+}
+
+std::vector<uint32_t> CoopSession::pendingJoins() const {
+    std::vector<std::pair<uint64_t, uint32_t>> pending;
+    for (const auto &[connection, client] : _clients) {
+        if (client.welcomed && client.approval == HostClient::Approval::Pending) {
+            pending.emplace_back(client.requestOrder, client.clientId);
+        }
+    }
+    std::sort(pending.begin(), pending.end());
+    std::vector<uint32_t> result;
+    for (const auto &entry : pending) {
+        result.push_back(entry.second);
+    }
+    return result;
+}
+
+void CoopSession::hostSendJoinStatus(HostClient &client, JoinAnswer answer) {
+    JoinStatus status;
+    status.answer = answer;
+    send(client.connection, encode(status));
+}
+
+bool CoopSession::regroup(uint32_t clientId, std::string &why) {
+    why.clear();
+    if (!isHost()) {
+        why = "only the host moves characters";
+        return false;
+    }
+    HostClient *client = nullptr;
+    for (auto &[connection, candidate] : _clients) {
+        if (candidate.clientId == clientId && candidate.welcomed) {
+            client = &candidate;
+        }
+    }
+    if (!client) {
+        why = "no such player";
+        return false;
+    }
+    auto refuse = [&](const char *reason) {
+        why = reason;
+        info("Co-op: regroup of " + client->name + " refused: " + why);
+        return false;
+    };
+    auto module = _game.module();
+    const auto screen = _game.currentScreen();
+    if (!module || !module->area() || _game.isModuleTransitionScheduled() || !hasHostModule()) {
+        return refuse("the area is changing");
+    }
+    if (_game.movie()) {
+        return refuse("a movie is playing");
+    }
+    if (_game.isConversationActive() || _game.isDialogUnderWay() || conversationHeld() || !hostStandInPause().empty() ||
+        (screen != Game::Screen::InGame && screen != Game::Screen::InGameMenu)) {
+        return refuse("a conversation or cutscene is under way");
+    }
+    auto creature = _game.getObjectById<Creature>(hostControlledId(*client));
+    auto leader = _game.party().getLeader();
+    if (!creature || !creature->isRuntimeLive() || creature->isDead() || creature->isTemporarilyDead() ||
+        !isInArea(*module->area(), *creature)) {
+        return refuse("there is no character of yours here");
+    }
+    if (!leader || leader == creature) {
+        return refuse("your character leads the party");
+    }
+    if (_game.party().isInCombat() || creature->isInCombat() || leader->isInCombat()) {
+        return refuse("the party is in combat");
+    }
+    const float now = hostNow();
+    if (now - client->regroupAt < kRegroupCooldownSeconds) {
+        return refuse("wait a few seconds after the last regroup");
+    }
+    const glm::vec3 from = creature->position();
+    const float facing = creature->getFacing();
+    if (!hostPlaceBesideLeader(*creature, *leader, 0, client->name + "'s regroup")) {
+        creature->setPosition(from); // nothing moves when no spot is found
+        creature->setFacing(facing);
+        return refuse("there is no free walkable spot beside the host");
+    }
+    creature->clearAllActions();
+    creature->setMovementType(Creature::MovementType::None);
+    creature->setFacing(leader->getFacing());
+    client->regroupAt = now;
+    client->steer = Steer();
+    client->steerApplied = false;
+    const glm::vec3 to = creature->position();
+    char where[160];
+    std::snprintf(where, sizeof(where), "from (%.2f, %.2f, %.2f) to (%.2f, %.2f, %.2f)", from.x, from.y, from.z, to.x, to.y, to.z);
+    info("Co-op: " + client->name + " regroups " + creature->tag() + " (id " + std::to_string(creature->id()) + ") " + where +
+         " beside " + leader->tag());
+    return true;
+}
+
+uint32_t CoopSession::clientRegroup() {
+    if (!isClient()) {
+        return 0;
+    }
+    return submitRequest(CommandType::Regroup, 0, 0);
 }
 
 double CoopSession::joinClock() const {
@@ -1613,7 +1732,7 @@ void CoopSession::hostPromptJoin() {
         }
         auto companion = client.approvalName.empty() ? client.approvalTag : client.approvalName;
         _game._confirmPopup->showChoices(
-            client.name + " wants to join as " + companion + ".",
+            client.name + (companion.empty() ? std::string(" wants to join.") : " wants to join as " + companion + "."),
             {{"Accept", [this, id]() { answerJoin(id, true); }},
              {"Decline", [this, id]() { answerJoin(id, false); }}});
         _joinQueue.shown(id, _game._confirmPopup->serial());
@@ -1654,6 +1773,7 @@ std::vector<CoopSession::PlayerSummary> CoopSession::players() const {
         player.name = client.name;
         player.companion = client.slot.status == SlotStatus::Assigned ? client.slot.tag : std::string();
         player.waiting = client.approval == HostClient::Approval::Pending;
+        player.accepted = !player.waiting && client.approval != HostClient::Approval::Declined && hostApproved(client);
         player.seatPending = client.seatPending;
         player.stage = hostGuestStage(client);
         result.push_back(std::move(player));
@@ -1664,6 +1784,7 @@ std::vector<CoopSession::PlayerSummary> CoopSession::players() const {
 CoopGuestStage CoopSession::hostGuestStage(const HostClient &client) const {
     CoopGuestStageInput in;
     in.waitingForAnswer = client.approval == HostClient::Approval::Pending;
+    in.accepted = !in.waitingForAnswer && client.approval != HostClient::Approval::Declined && hostApproved(client);
     in.needsCharacter = usesGuestCharacters();
     in.characterReceived = client.guestReceived;
     in.hostGeneration = hasHostModule() ? _generation : 0;
@@ -1692,6 +1813,10 @@ std::vector<std::string> CoopSession::hostJoiningLines() const {
     return lines;
 }
 
+bool CoopSession::clientInLobby() const {
+    return isClient() && _clientState == ClientState::Joined && !_reconnecting && !_moduleLoaded && _module.module.empty();
+}
+
 CoopClientStage CoopSession::clientStage() const {
     if (!isClient()) {
         return CoopClientStage::None;
@@ -1713,6 +1838,13 @@ CoopClientStage CoopSession::clientStage() const {
     // character has not asked to come in yet.
     if (usesGuestCharacters() && !_guestSent) {
         return CoopClientStage::None;
+    }
+    if (clientInLobby()) {
+        // The host is still in its menus: say whether it has answered.
+        if (_joinAnswer == JoinAnswer::Asked) {
+            return CoopClientStage::Asked;
+        }
+        return _joinAnswer == JoinAnswer::Accepted ? CoopClientStage::Accepted : CoopClientStage::Lobby;
     }
     if (_slot.status == SlotStatus::Waiting || _slot.status == SlotStatus::Released) {
         return CoopClientStage::Waiting;
@@ -1812,7 +1944,8 @@ std::string CoopSession::failureMessage() const {
         return "Could not connect to the host (no network path, even through the relay).";
     }
     if (_hostEnded) {
-        return "The host ended the game.";
+        // No module ever came: the host left its lobby.
+        return _module.module.empty() && !_moduleLoaded ? "The host stopped hosting before the game started." : "The host ended the game.";
     }
     if (_everJoined) {
         return "Lost the connection to the host.";
@@ -1879,7 +2012,7 @@ void CoopSession::beforeTick() {
                         hostSendSlot(client, true);
                     }
                     reason = validateCoopCommand(_game, command, controlled, targets, own || ordinaryHub(),
-                                                 freeMode() || (pairedMode() && controlled == client.guestId));
+                                                 guestsOwnInventories());
                     if (reason == CommandReject::None && hostGuestHeldForScene(client, controlled)) {
                         // Paired Mode: the character stays in the host's scene
                         // but takes no orders until it ends (#172).
@@ -2978,6 +3111,17 @@ void CoopSession::clientHandleMessage(const std::vector<uint8_t> &data) {
         ok = decode(data, notice);
         if (ok) {
             clientHandleNotice(notice);
+        }
+        break;
+    }
+    case MessageType::JoinStatus: {
+        JoinStatus status;
+        ok = decode(data, status);
+        if (ok) {
+            _joinAnswer = status.answer;
+            info(std::string("Co-op: the host ") +
+                 (status.answer == JoinAnswer::Accepted ? "accepted the join request" : "has the join request; waiting for its answer") +
+                 (clientInLobby() ? " (lobby: the host has not started or loaded the game yet)" : ""));
         }
         break;
     }
@@ -4627,6 +4771,11 @@ json::object CoopSession::statusJson() const {
         }
         root["joinQueue"] = std::move(joinQueue);
         root["guestRecords"] = _guests.size();
+        if (pairedMode()) {
+            // What paired guests' separate bags and wallets put into the party's pool.
+            root["pairedPooledItems"] = _pairedBagItemsPooled;
+            root["pairedPooledCredits"] = _pairedCreditsPooled;
+        }
         root["rejoinTokens"] = _rejoinTokens.size();
         json::object reservations;
         for (const auto &[name, tag] : _reservations) {
@@ -4736,6 +4885,10 @@ json::object CoopSession::statusJson() const {
             root["disconnect"] = _disconnectReason;
         }
         root["clientId"] = _welcome.clientId;
+        root["lobby"] = clientInLobby();
+        if (_joinAnswer) {
+            root["joinAnswer"] = *_joinAnswer == JoinAnswer::Accepted ? "accepted" : "asked";
+        }
         root["standInSpawns"] = _standInSpawns;
         root["steering"] = _steering;
         root["steerCommands"] = _steerCommands;

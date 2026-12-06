@@ -130,7 +130,8 @@ void CoopSession::hostNotice(HostClient &client, NoticeKind kind, const std::str
 
 CommandReject CoopSession::hostSessionCommand(HostClient &client, const Command &command, bool &handled) {
     handled = true;
-    if ((command.type == CommandType::Ready || command.type == CommandType::Pause || command.type == CommandType::ReturnTrip) &&
+    if ((command.type == CommandType::Ready || command.type == CommandType::Pause || command.type == CommandType::ReturnTrip ||
+         command.type == CommandType::Regroup) &&
         !hostApproved(client)) {
         // A join still waiting for the host (or declined) has no say in the
         // session yet: no pausing everyone, no vote on the exit.
@@ -195,13 +196,13 @@ CommandReject CoopSession::hostSessionCommand(HostClient &client, const Command 
         if (freeMode() && client.guestId == controlled) {
             return hostGuestTake(client, *container, *actor, command.param);
         }
-        auto campaignOwner = pairedMode() ? _game.party().actualPlayer() : _game.party().player();
-        auto receiver = pairedMode() ? _game.getObjectById<Creature>(client.guestId) : campaignOwner;
-        if (!receiver || !campaignOwner) {
+        // Story and Paired Mode: whatever a player takes goes into the
+        // party's one shared inventory, as in single-player KotOR, and every
+        // player sees it there at once.
+        auto receiver = pairedMode() ? _game.party().actualPlayer() : _game.party().player();
+        if (!receiver) {
             return CommandReject::ActorUnavailable;
         }
-        // Both pairs claim physical items from the same chest. Plot items
-        // belong to the campaign, so story scripts keep seeing them.
         std::vector<uint32_t> ids;
         if (command.param == 0) {
             for (const auto &item : containerItems(*container)) {
@@ -216,7 +217,7 @@ CommandReject CoopSession::hostSessionCommand(HostClient &client, const Command 
         for (uint32_t id : ids) {
             auto item = _game.getObjectById<Item>(id);
             const bool credits = item && item->isCredits();
-            if (!container->moveDropableItemTo(id, *(item && item->plotFlag() ? campaignOwner : receiver))) {
+            if (!container->moveDropableItemTo(id, *receiver)) {
                 continue;
             }
             ++taken;
@@ -341,6 +342,19 @@ CommandReject CoopSession::hostSessionCommand(HostClient &client, const Command 
         client.slot.status = SlotStatus::Released;
         client.slotRequested = true;
         hostUpdateSlots();
+        return CommandReject::None;
+    }
+
+    case CommandType::Regroup: {
+        std::string why;
+        if (command.target != 0 || command.param != 0 || !command.item.empty()) {
+            return CommandReject::PointInvalid;
+        }
+        if (!regroup(client.clientId, why)) {
+            hostNotice(client, NoticeKind::Refusal, "Cannot regroup now: " + why + ".");
+            return CommandReject::RegroupRefused;
+        }
+        hostNotice(client, NoticeKind::Info, "You are back beside the host.");
         return CommandReject::None;
     }
 

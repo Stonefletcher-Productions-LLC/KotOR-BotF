@@ -197,6 +197,25 @@ bool pairedGuestStaysFor(const std::string &pause) {
 
 } // namespace
 
+std::string coopGuestSummary(const GuestCharacter &guest) {
+    static constexpr const char *kClassNames[] = {"Soldier", "Scout", "Scoundrel", "Jedi Guardian", "Jedi Consular",
+                                                  "Jedi Sentinel", "Combat Droid", "Expert Droid", "Minion",
+                                                  "Tech Specialist", "Bounty Hunter", "Jedi Weapon Master", "Jedi Master",
+                                                  "Jedi Watchman", "Sith Marauder", "Sith Lord", "Sith Assassin"};
+    std::string classes;
+    int level = 0;
+    for (const auto &entry : guest.classes) {
+        level += std::max<int>(0, entry.level);
+        const bool known = entry.clazz >= 0 && static_cast<size_t>(entry.clazz) < std::size(kClassNames);
+        classes += (classes.empty() ? "" : "/") + std::string(known ? kClassNames[entry.clazz] : "class " + std::to_string(entry.clazz));
+    }
+    std::string name = guest.name.empty() ? std::string("your character") : guest.name;
+    if (classes.empty()) {
+        return name + " (level " + std::to_string(std::max(1, level)) + ")";
+    }
+    return name + " (" + classes + ", level " + std::to_string(std::max(1, level)) + ")";
+}
+
 GuestCharacter coopGuestFromCharacter(Game &game, const Character &character) {
     GuestCharacter guest;
     guest.name = character.name.substr(0, 32);
@@ -406,6 +425,7 @@ void CoopSession::hostUpdateGuests() {
                 client.approvalName = character + ", their own character";
                 info("Co-op: " + client.name + " wants to join as " + client.approvalName + "; waiting for the host");
                 hostQueueJoin(client);
+                hostSendJoinStatus(client, JoinAnswer::Asked);
             }
         }
         if (client.approval == HostClient::Approval::Declined) {
@@ -576,6 +596,13 @@ std::shared_ptr<Creature> CoopSession::hostSpawnGuest(HostClient &client, const 
     client.guestId = creature->id();
     client.guestSyncTick = _game.tickCount();
     _standInSource[creature->id()] = creature->id();
+    if (pairedMode()) {
+        // A bag and credits the character brought (a save or character file
+        // from before Paired Mode shared the party's inventory, or the new
+        // character's medpacs) go into the party's pool now, and the guest's
+        // file is rewritten without them at once, so they move only once.
+        hostSyncGuest(client, true);
+    }
     // Its vitality as built, to set against what character generation showed
     // on the guest (#175).
     info("Co-op: " + client.name + "'s " + guest.name + " is in " + module->name() + " (id " + std::to_string(creature->id()) +
@@ -593,6 +620,11 @@ void CoopSession::hostSyncGuest(HostClient &client, bool sendIt) {
         return;
     }
     auto &guest = record->second;
+    if (creature && pairedMode()) {
+        // Paired Mode shares the party's inventory: nothing stays in the
+        // character's own bag, and the record keeps only what it wears.
+        hostPoolPairedGuestBag(client);
+    }
     if (creature) {
         writeAttributes(creature->attributes(), guest);
         guest.xp = static_cast<int32_t>(creature->xp());
@@ -725,13 +757,51 @@ void CoopSession::onPartyXP(int amount) {
     }
 }
 
+int CoopSession::hostPoolPairedGuestBag(HostClient &client) {
+    if (!isHost() || !pairedMode()) {
+        return 0;
+    }
+    auto record = _guests.find(client.name);
+    auto creature = client.guestId ? _game.getObjectById<Creature>(client.guestId) : nullptr;
+    auto pool = _game.party().actualPlayer();
+    if (record == _guests.end() || !creature || !pool || creature == pool) {
+        return 0; // nothing is moved until the character is built from its record
+    }
+    // The items move, never copy: each leaves the character's bag as it
+    // joins the party's. The caller writes the record from the character
+    // afterwards, so the record's own bag entries go with them.
+    std::vector<std::shared_ptr<Item>> bag(creature->items().begin(), creature->items().end());
+    int moved = 0;
+    for (const auto &item : bag) {
+        if (!item || !creature->removeItemStack(item)) {
+            continue;
+        }
+        pool->addItem(item);
+        ++moved;
+    }
+    auto &guest = record->second;
+    const int32_t credits = guest.credits;
+    if (credits > 0) {
+        _game.party().giveGold(credits);
+    }
+    guest.credits = 0;
+    if (moved > 0 || credits > 0) {
+        _pairedBagItemsPooled += moved;
+        _pairedCreditsPooled += std::max(credits, 0);
+        info("Co-op: " + client.name + "'s " + guest.name + " put " + std::to_string(moved) + " item(s) and " +
+             std::to_string(std::max(credits, 0)) + " credits into the party's shared inventory");
+    }
+    return moved;
+}
+
 void CoopSession::hostSendGuestInventory(HostClient &client) {
     auto creature = client.guestId ? _game.getObjectById<Creature>(client.guestId) : nullptr;
     auto record = _guests.find(client.name);
     if (!client.welcomed || client.moduleGeneration != _generation || !creature || record == _guests.end()) {
         return;
     }
-    // A guest's own bag and credits (design, "separate per player").
+    // Free Mode: a guest's own bag and credits (design, "separate per
+    // player"). Paired Mode shares the party's (hostSendInventories).
     SharedInventory inventory;
     inventory.owner = creature->id();
     inventory.credits = record->second.credits;
@@ -754,8 +824,9 @@ void CoopSession::hostSendGuestInventory(HostClient &client) {
     }
 }
 
-// Stores (design, "Stores": guests buy and sell with their own credits; the
-// stock is shared, so a unique item one player buys is gone for everyone)
+// Stores (design, "Stores": Free Mode guests buy and sell with their own
+// credits, Story and Paired Mode players with the party's; the stock is
+// shared, so a unique item one player buys is gone for everyone)
 
 bool CoopSession::hostOpenGuestStore(HostClient &client, const std::shared_ptr<Object> &merchant) {
     auto module = _game.module();
@@ -789,9 +860,10 @@ void CoopSession::hostSendStore(HostClient &client, bool open) {
     StoreView view;
     view.store = client.storeOpen;
     view.open = open;
-    // The guest's pair shares the guest wallet. Story Mode uses the party pool.
+    // Free Mode: the guest's own wallet and bag. Story and Paired Mode: the
+    // party's credits and shared inventory.
     auto record = _guests.find(client.name);
-    const bool guest = usesGuestCharacters();
+    const bool guest = guestsOwnInventories();
     view.credits = guest ? (record != _guests.end() ? record->second.credits : 0) : _game.party().gold();
     auto store = open ? _game.getObjectById<Store>(client.storeOpen) : nullptr;
     auto actor = hostControlledId(client) ? _game.getObjectById<Creature>(hostControlledId(client)) : nullptr;
@@ -844,7 +916,7 @@ CommandReject CoopSession::hostStoreCommand(HostClient &client, const Command &c
         return CommandReject::None;
     }
     const uint32_t controlled = hostControlledId(client);
-    const bool story = !usesGuestCharacters();
+    const bool story = !guestsOwnInventories(); // the party's credits and inventory
     if (pairedMode() && command.actor != controlled) {
         return CommandReject::NotControlled;
     }
@@ -877,7 +949,7 @@ CommandReject CoopSession::hostStoreCommand(HostClient &client, const Command &c
             record->second.credits -= price;
         }
         // The store sells one unit into the buyer's items: the shared party
-        // inventory in Story Mode, the guest's own in Free Mode.
+        // inventory in Story and Paired Mode, the guest's own in Free Mode.
         const std::string tag = item->tag();
         store->sellItem(item, actor);
         info("Co-op: " + client.name + " bought " + tag + " for " + std::to_string(price) + " (" +
@@ -1399,6 +1471,19 @@ void CoopSession::clientAfterWelcomeFree() {
     }
     GuestCharacter guest;
     if (!bytes.empty() && decode(bytes, guest)) {
+        // Paired: the saved character follows this player's name from game
+        // to game, so the player says whether this game gets it or a new one.
+        // Not when the host recognised our rejoin token: it holds our
+        // character for its session and keeps that copy (hostHandleGuest),
+        // so a new one would be ignored. Headless runs continue.
+        const bool rejoin = _helloToken && _welcome.rejoinToken == _helloToken;
+        if (pairedMode() && !rejoin && showsPrompts()) {
+            info("Co-op: a saved character (" + coopGuestSummary(guest) + ") exists; asking whether to continue or create a new one");
+            _savedGuest = guest;
+            _guestCreating = false;
+            clientOfferGuestChoice();
+            return;
+        }
         info("Co-op: bringing " + guest.name + " from " + guestPath().string());
         clientSetGuest(guest);
         return;
@@ -1409,6 +1494,85 @@ void CoopSession::clientAfterWelcomeFree() {
     if (!_game._options.graphics.headless) {
         clientOpenGuestCreation();
     }
+}
+
+void CoopSession::clientOfferGuestChoice() {
+    if (!_savedGuest || _guestSent || !showsPrompts()) {
+        return;
+    }
+    if (!_game._confirmPopup) {
+        _game._confirmPopup = _game.tryLoadGUI<ConfirmPopup>();
+    }
+    if (!_game._confirmPopup) {
+        return;
+    }
+    if (_game._confirmPopup->isVisible()) {
+        return; // ours, or another prompt: this asks once it is gone
+    }
+    _game._confirmPopup->showChoices(
+        "You have a saved character. Continue with it in this game, or create a new one?",
+        {{"Continue as " + coopGuestSummary(*_savedGuest), [this]() { clientChooseGuest(false); }},
+         {"Create a new character", [this]() { clientChooseGuest(true); }}});
+    _guestChoiceSerial = _game._confirmPopup->serial();
+}
+
+bool CoopSession::clientChooseGuest(bool newCharacter) {
+    if (!clientGuestChoicePending()) {
+        return false;
+    }
+    if (_game._confirmPopup && _game._confirmPopup->isVisible() && _game._confirmPopup->serial() == _guestChoiceSerial) {
+        _game._confirmPopup->hide();
+    }
+    if (newCharacter) {
+        info("Co-op: creating a new character; the saved one stays until the new one is accepted");
+        _guestCreating = true;
+        clientOpenGuestCreation();
+        return true;
+    }
+    auto guest = *_savedGuest;
+    _savedGuest.reset();
+    _guestCreating = false;
+    info("Co-op: continuing as " + guest.name + " from " + guestPath().string());
+    clientSetGuest(guest);
+    return true;
+}
+
+bool CoopSession::clientCancelGuestCreation() {
+    if (!clientGuestChoicePending()) {
+        return false;
+    }
+    info("Co-op: new character cancelled; back to the choice");
+    _guestCreating = false;
+    if (_game.currentScreen() == Game::Screen::CharacterGeneration) {
+        _game.openMainMenu();
+    }
+    clientOfferGuestChoice();
+    return true;
+}
+
+void CoopSession::clientSetNewGuest(const GuestCharacter &guest) {
+    // The character this one replaces is kept: one saved for another game
+    // is never lost to a new one. An older .previous moves aside, dated.
+    try {
+        const auto path = guestPath();
+        if (std::filesystem::exists(path)) {
+            auto previous = path;
+            previous += ".previous";
+            if (std::filesystem::exists(previous)) {
+                auto older = previous;
+                older += "." + std::to_string(std::chrono::duration_cast<std::chrono::seconds>(
+                                         std::chrono::system_clock::now().time_since_epoch()).count());
+                std::filesystem::rename(previous, older);
+            }
+            std::filesystem::rename(path, previous);
+            info("Co-op: the replaced character is kept as " + previous.string());
+        }
+    } catch (const std::exception &e) {
+        warn(std::string("Co-op: could not keep the replaced guest character: ") + e.what());
+    }
+    _savedGuest.reset();
+    _guestCreating = false;
+    clientSetGuest(guest);
 }
 
 void CoopSession::clientOpenGuestCreation() {

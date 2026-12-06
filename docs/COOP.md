@@ -79,6 +79,36 @@ These rules apply when a campaign is played again:
   save records. Loading a Host Co-op save while two guests are connected
   therefore holds the second guest until the next party selection.
 
+## Shared inventory and credits
+
+Host Co-op shares one party inventory and one credit pool, as single-player
+KotOR and Host Three-Player do. The host's party holds them, and every player
+sees and uses the same items:
+
+- An item anyone picks up, loots, buys or is given by a script goes into the
+  party's inventory. The guest's inventory screen lists it at once.
+- The guest equips their own character and their companion from that
+  inventory, and uses medpacs, grenades and other items from it. An equipped
+  item stays on the character that wears it and leaves the shared inventory,
+  as equipping a companion does in single-player. Unequipping returns it.
+- The host checks every request and settles conflicts: when two players ask
+  for the same item, the first request wins.
+- Stores, loot, quest rewards, minigame prizes and workbench materials all use
+  the party's credits, components and chemicals.
+
+Free Mode is unchanged: each Free Mode guest keeps their own bag and credits.
+
+Builds before v0.2.12 gave a Host Co-op guest a separate bag and credits. The
+host kept them in its in-memory record of the guest (never in the host's save),
+and the guest's computer kept them in `coop_paired_guest_<name>.bin`. When a
+guest with such a bag or credits joins, their character is built as usual and
+then everything in its own bag, and its credits, moves into the party's
+inventory and credits. The host immediately sends the guest a copy of the
+character without them, which replaces the guest's file. The items are moved,
+not copied, and the host's record keeps only what the character wears, so a
+rejoin, a reconnect mid-session or a later sync never moves them again. A new
+character's two starter medpacs join the party's inventory the same way.
+
 ## Four-character progression and balance
 
 Paired mode keeps the campaign's XP awards: adding a fourth character does not

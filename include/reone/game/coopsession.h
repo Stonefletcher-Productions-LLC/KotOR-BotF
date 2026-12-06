@@ -351,8 +351,32 @@ public:
     /** Client test seam: close the connection with no Bye, as a lost network would. */
     void simulateDrop();
 
-    /** Host: answer a pending join request (the Accept / Decline prompt, or the harness). */
+    /** Host: answer a pending join request (the Accept / Decline prompt, the Co-op screen, or the harness). */
     bool answerJoin(uint32_t clientId, bool accept);
+    /**
+     * Host: bring a player's character (its own in paired co-op, the
+     * companion it controls in Three-Player) back beside the host's leader,
+     * as a join places it. Refused with a reason in \p why during combat, a
+     * conversation or cutscene, a movie, an area transition, within the
+     * cooldown, or with no free walkable spot beside the leader.
+     */
+    bool regroup(uint32_t clientId, std::string &why);
+    /** Client: ask the host to bring this player's character back beside its leader (Command Regroup). */
+    uint32_t clientRegroup();
+    /** A regroup is refused for this long after the last one of the same player. */
+    static constexpr float kRegroupCooldownSeconds = 5.0f;
+
+    /** Host: the join requests waiting for an answer, oldest first (the Co-op screen's Accept / Decline). */
+    std::vector<uint32_t> pendingJoins() const;
+
+    /**
+     * Client: welcomed, and the host has sent no module yet: it is still in
+     * its menus (the lobby). The first module it starts or loads brings this
+     * player in as a normal join.
+     */
+    bool clientInLobby() const;
+    /** Client: the host's last word on this player's join request (JoinStatus); empty before it said any. */
+    std::optional<net::JoinAnswer> joinAnswer() const { return _joinAnswer; }
 
     // Join codes and the Co-op screens
 
@@ -377,6 +401,7 @@ public:
         std::string name;
         std::string companion; // tag of the companion they control; empty while waiting
         bool waiting {false};  // waiting for the host's Accept / Decline
+        bool accepted {false}; // let in: the host accepted them, or asks nobody
         bool seatPending {false}; // admitted, spectating until the host confirms a party selection
         CoopGuestStage stage {CoopGuestStage::Connected}; // where the join stands (issue #168)
     };
@@ -538,10 +563,20 @@ public:
     int pairedGuestNpc() const { return _pairedGuestNpc; }
     bool isPairedGuestCompanion(uint32_t creatureId) const;
     std::shared_ptr<Creature> pairedGuestMain() const;
+    /**
+     * Host, Paired Mode: the holder of the party's shared inventory (the host's player character)
+     * when this creature is a guest's own character or the companion a guest plays, else null.
+     * Paired guests draw on the party's one inventory and credits, as companions do in
+     * single-player KotOR.
+     */
     std::shared_ptr<Creature> pairedGuestInventoryOwner(uint32_t creatureId) const;
-    std::optional<int> adjustPairedGuestCredits(uint32_t creatureId, int64_t amount = 0);
     void removePairedGuests();
     bool usesGuestCharacters() const { return freeMode() || pairedMode(); }
+    /**
+     * Each guest keeps its own bag and credits (Free Mode only). Story Mode and Paired Mode
+     * share the party's inventory and credits.
+     */
+    bool guestsOwnInventories() const { return freeMode(); }
     void requestCompanionSwitch();
     std::shared_ptr<Creature> pairedFollowLeader(uint32_t creatureId) const;
 
@@ -593,8 +628,25 @@ public:
     void onPartyXP(int amount);
     /** Client: the character this player brings (made with character generation, or loaded). Saved locally and sent. */
     void clientSetGuest(const net::GuestCharacter &guest);
+    /**
+     * Client, character generation accepted: this player's new character. The
+     * saved one it replaces is kept beside it (guestPath() + ".previous").
+     */
+    void clientSetNewGuest(const net::GuestCharacter &guest);
     /** Client: a guest character is needed and none is loaded yet. */
     bool clientNeedsGuest() const { return isClient() && usesGuestCharacters() && !_guestSent; }
+    /**
+     * Client, paired: a saved character exists and this player has not said
+     * yet whether to continue with it or create a new one for this game.
+     */
+    bool clientGuestChoicePending() const { return isClient() && !_guestSent && _savedGuest.has_value(); }
+    /** Client: answer that choice (the prompt's buttons, the harness). False when there is none. */
+    bool clientChooseGuest(bool newCharacter);
+    /**
+     * Client: character generation for the guest was cancelled. With a saved
+     * character, the choice comes back; true when co-op handled the cancel.
+     */
+    bool clientCancelGuestCreation();
     /** Client: the store screen's buttons for a guest's store. True when co-op handled them. */
     bool clientStoreBuy(uint32_t localItemId);
     bool clientStoreSell(uint32_t localItemId);
@@ -615,7 +667,7 @@ public:
     /** Client: send one of the bench screen's requests. False when no bench is open. */
     bool clientBenchRequest(const BenchRequest &request);
     /**
-     * Host, Story Mode: a guest's character has this item equipped now, so the host's own
+     * Host, Story and Paired Mode: a guest's character has this item equipped now, so the host's own
      * bench leaves it alone (wearer: that player's name). Free Mode benches never share items.
      */
     bool hostItemWornByGuest(uint32_t itemId, std::string &wearer) const;
@@ -753,6 +805,7 @@ private:
         bool trusted {false};  // came back with the token of a join the host approved: no prompt
         bool replaced {false}; // dropped because the same player reconnected: its token stays
         bool approved {false}; // the host let this player in (see hostMarkApproved)
+        float regroupAt {-1.0e9f}; // host time of this player's last regroup (the cooldown)
         bool seatPending {false}; // Three-Player: admitted beyond the campaign's seats; waits for a party selection
         uint64_t requestOrder {0}; // when its join request's message arrived (slot request, Free Mode character)
         enum class Approval {
@@ -917,6 +970,8 @@ private:
     double joinClock() const;
     /** Queue a client's pending join request (once), oldest first. */
     void hostQueueJoin(const HostClient &client);
+    /** Tell the player where its join request stands (asked, accepted). */
+    void hostSendJoinStatus(HostClient &client, net::JoinAnswer answer);
     // Ready check (area exits)
     CoopReadyCheck _ready;
     uint32_t _nextReadyId {1};
@@ -1037,6 +1092,11 @@ private:
     void hostRetireToken(uint64_t token);
     // Free Mode, client
     bool _guestSent {false};
+    // Paired: the saved character the player may continue with, until they choose.
+    std::optional<net::GuestCharacter> _savedGuest;
+    bool _guestCreating {false};       // "Create a new character" chosen: character generation is open
+    uint64_t _guestChoiceSerial {0};   // the confirm popup showing the choice
+    uint64_t _helloToken {0};          // the rejoin token the hello presented
     bool _moduleHeld {false}; // a ModuleInfo waiting for the guest character
     net::GuestCharacter _guest;
     net::StoreView _storeView;
@@ -1123,6 +1183,7 @@ private:
     std::string _disconnectReason;
     net::SlotAssign _slot;
     net::ModuleInfo _module;
+    std::optional<net::JoinAnswer> _joinAnswer; // where the host says the join request stands (JoinStatus)
     uint32_t _loadedGeneration {0};
     bool _moduleLoaded {false};
     std::map<std::string, uint32_t> _localKeys; // load key -> local id
@@ -1204,6 +1265,8 @@ private:
     std::map<uint32_t, uint32_t> _invHost;  // host item id -> local item id
     int32_t _inventoryCredits {0};
     uint64_t _inventoryUpdates {0};
+    int64_t _pairedBagItemsPooled {0}; ///< host: items paired guests' bags put into the party's pool
+    int64_t _pairedCreditsPooled {0};  ///< host: credits paired guests' wallets put into the party's
     net::CharacterSheet _sheet;
     bool _sheetValid {false};
     uint64_t _sheetUpdates {0};
@@ -1379,7 +1442,17 @@ private:
     void clientHandleBench(const net::BenchView &view);
     /** Story Mode benches: a player other than client (null: the host) wears this item now. */
     bool hostOtherPlayerWears(const HostClient *client, uint32_t itemId, std::string &wearer) const;
+    /** The holder of the bag and material a guest's bench uses: its own (Free Mode), the party's (Paired Mode), or null (Story Mode). */
+    std::shared_ptr<Creature> hostBenchHolder(const HostClient &client) const;
+    /** The creatures whose equipped items a guest's bench lists (Free and Paired Mode). */
+    std::vector<uint32_t> hostBenchWearers(const HostClient &client) const;
     void hostSendGuestInventory(HostClient &client);
+    /**
+     * Paired Mode: move a guest's separate bag and credits (from a save or character file made
+     * before the party shared one inventory, or anything left on its character) into the party's
+     * pool, once: the record keeps only what the character wears. Returns the items moved.
+     */
+    int hostPoolPairedGuestBag(HostClient &client);
     void hostSendRoster();
     // Guest scenes and factions (coopscene.cpp)
     bool hostSharedScene() const;
@@ -1436,6 +1509,8 @@ private:
     void hostHandleSteer(HostClient &client, const net::Steer &steer);
     void hostApplySteering();
     void clientAfterWelcomeFree();
+    /** Paired: show (again) the continue / create-new choice while it is open. */
+    void clientOfferGuestChoice();
 public:
     /** Client: open character generation for this player's guest character. */
     void clientOpenGuestCreation();
@@ -1531,6 +1606,8 @@ const char *coopNoControlNotice(uint32_t controlled, bool hasActor);
 
 /** Free Mode: a new guest character from what character generation made. */
 net::GuestCharacter coopGuestFromCharacter(Game &game, const Character &character);
+/** A guest character in a few words for a button: "Bastila (Jedi Guardian, level 4)". */
+std::string coopGuestSummary(const net::GuestCharacter &guest);
 /** Paired mode: a level 1 guest the campaign has not seen keeps only the creation
  * kit (bounded stacks, no upgrades), no credits and at most the protagonist's XP. Other
  * characters are returned unchanged. */

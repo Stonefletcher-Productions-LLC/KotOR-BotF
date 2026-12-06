@@ -102,6 +102,8 @@ private:
     bool _copyInternetInvitePending {false};
     uint32_t _companionRequest {0};
     std::string _companionMessage;
+    uint32_t _regroupRequest {0}; // the guest's Regroup request, until the host answers
+    std::string _regroupMessage;
 
     // The code box (savename popup)
     std::shared_ptr<gui::IGUI> _entryGUI;
@@ -126,7 +128,11 @@ private:
     std::string hostText();
     std::string connectingText();
 
+    /** The longest player name a button shows; a longer one is cut. */
+    static constexpr size_t kMaxButtonName = 16;
+
     std::pair<std::string, std::function<void()>> nameTagsButton();
+    std::string playerName(uint32_t clientId);
     void host(const std::string &mode = std::string());
     void openEntry();
     void closeEntry();
