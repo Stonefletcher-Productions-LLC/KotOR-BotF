@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include <array>
 #include <chrono>
 #include <cstdint>
 #include <deque>
@@ -768,6 +769,10 @@ private:
         bool slotAnswered {false};
         std::string preferredTag;
         net::SlotAssign slot;
+        // Paired Mode: the companion the guest was last told is their partner
+        // (-1: none yet). A forced party change that hands the guest another
+        // companion tells them so once.
+        int partnerNoticeNpc {-1};
         bool playingCompanion {false};
         uint32_t moduleGeneration {0};
         uint32_t loadedGeneration {0}; // the module visit this client acknowledged a state of: it has loaded it
@@ -938,6 +943,10 @@ private:
     uint32_t _partnerOfferGeneration {0};
     uint64_t _partnerPopupSerial {0};
     bool _partnerChoicePending {false};
+    // The two companions in the party when last seen with two (-1: not yet).
+    // When a forced party change leaves out the guest's chosen companion, the
+    // pick is offered again (hostUpdatePartnerChoice).
+    std::array<int, 2> _partnerChoiceRoster {-1, -1};
     std::unique_ptr<net::ITransport> _transport;
     CoopJoinApprover _approver;
     CoopTransportFactory _reconnect;
@@ -1314,6 +1323,7 @@ private:
     void hostViolation(HostClient &client, const std::string &what);
     void hostUpdateSlots();
     void hostUpdatePartnerChoice();
+    void hostTrackPartnerRoster();
     void hostHandlePartnerPick(HostClient &client, const net::PartnerPick &pick);
     void clientReceivePartnerChoice(net::PartnerChoice choice);
     void clientPromptPartnerChoice();

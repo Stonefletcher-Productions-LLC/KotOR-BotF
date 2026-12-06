@@ -1349,6 +1349,18 @@ void CoopSession::hostUpdateSlots() {
                 for (const auto &member : party.members()) {
                     if (party.isPairedGuestMember(member)) {
                         client.slot = {SlotStatus::Assigned, member.npc, member.creature->id(), member.creature->tag()};
+                        if (member.npc != client.partnerNoticeNpc) {
+                            // A forced party change handed the guest another
+                            // partner; the first one needs no notice.
+                            if (client.partnerNoticeNpc >= 0) {
+                                auto name = member.creature->name();
+                                if (name.empty()) {
+                                    name = member.creature->tag();
+                                }
+                                hostNotice(client, NoticeKind::Info, name + " is your companion for now. Press Tab to switch.");
+                            }
+                            client.partnerNoticeNpc = member.npc;
+                        }
                         break;
                     }
                 }
