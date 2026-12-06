@@ -3738,6 +3738,25 @@ TEST_F(CoopNetTest, a_coop_guest_never_autosaves_the_hosts_world) {
     _game->setCoopSession(nullptr);
 }
 
+TEST_F(CoopPairedSessionTest, a_guest_whose_door_stays_locked_is_told_so) {
+    // A: 27 accepted opens of a locked door, and the guest saw nothing happen;
+    // the locked notice only went to the host's leader.
+    join(sampleGuest());
+    tick();
+    ASSERT_NE(0u, guestId());
+    _client.take<net::Notice>(net::MessageType::Notice);
+    _door->setLocked(true);
+    _door->onFailToOpen(guestId(), false);
+    exchange();
+    bool told = false;
+    for (const auto &notice : _client.take<net::Notice>(net::MessageType::Notice)) {
+        told = told || (notice.kind == net::NoticeKind::Refusal && notice.text == "Locked");
+    }
+    EXPECT_TRUE(told);
+    // The host's own leader is not a client's creature: nothing is sent.
+    EXPECT_FALSE(_session->tellController(_player->id(), net::NoticeKind::Refusal, "Locked"));
+}
+
 TEST_F(CoopNetTest, the_coop_recording_shows_its_size_while_it_is_written) {
     // W: Windows records the size of a file held open only when it closes, so
     // a playtester saw the recording at 0 bytes for minutes. The recorder

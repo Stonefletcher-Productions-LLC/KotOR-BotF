@@ -403,6 +403,13 @@ public:
      */
     bool isPlayerControlled(uint32_t creatureId) const;
 
+    /**
+     * Host: shows a notice to the player whose client controls this creature
+     * (a guest's door that would not open, say). False when no client does:
+     * the host's own creatures tell the host's screen as before.
+     */
+    bool tellController(uint32_t creatureId, net::NoticeKind kind, const std::string &text);
+
     /** Host: a player's stand-in (design item 12): outside the party, driven by its player. */
     bool isStandIn(uint32_t creatureId) const;
 

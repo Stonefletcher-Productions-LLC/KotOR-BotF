@@ -68,6 +68,8 @@ namespace game {
 static constexpr int kDamagedEvent = static_cast<int>(SavedSignalEventType::Damaged);
 // The animations.2da row of a destroyed door's pose.
 static constexpr int kDestroyedAnimation = 330;
+/** "Locked", as Object::presentLocked shows it over the door. */
+static constexpr int kDoorLockedTextStrRef = 1439;
 // The animations.2da rows of the death swing and the second opening swing,
 // which ends the opening ones.
 static constexpr int kDieSwingRow = 329;
@@ -1100,6 +1102,11 @@ void Door::onFailToOpen(uint32_t openerId, bool quiet) {
     auto leader = _game.party().getLeader();
     if (leader && leader->id() == openerId) {
         presentLocked(_lock, kLockedSoundHeight);
+    } else if (auto *coop = _game.coop()) {
+        // A co-op guest's creature: its own player is told, on their screen.
+        // Its open was accepted, and the guest otherwise saw nothing happen.
+        std::string text = _services.resource.strings.getText(kDoorLockedTextStrRef);
+        coop->tellController(openerId, net::NoticeKind::Refusal, text.empty() ? std::string("Locked") : text);
     }
 }
 

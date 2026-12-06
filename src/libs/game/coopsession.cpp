@@ -1125,6 +1125,19 @@ bool CoopSession::isPlayerControlled(uint32_t creatureId) const {
     return false;
 }
 
+bool CoopSession::tellController(uint32_t creatureId, NoticeKind kind, const std::string &text) {
+    if (!isHost() || creatureId == 0) {
+        return false;
+    }
+    for (auto &[connection, client] : _clients) {
+        if (client.welcomed && hostControlledId(client) == creatureId) {
+            hostNotice(client, kind, text);
+            return true;
+        }
+    }
+    return false;
+}
+
 bool CoopSession::isReservedForOther(const std::string &tag, const HostClient &client) const {
     for (const auto &[player, reserved] : _reservations) {
         if (!boost::iequals(reserved, tag)) {

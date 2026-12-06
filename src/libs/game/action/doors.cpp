@@ -375,7 +375,11 @@ void OpenDoorAction::execute(std::shared_ptr<Action> self, Object &actor, float 
         // A party member's open reaching the door clicks it: the door's
         // OnClick runs before the lock is tried, so a click script that
         // unlocks the door lets this open go through.
-        if (_door->hasClickScript() && _game.party().isMember(actor)) {
+        // A co-op guest's creature is no party member, but its player clicked
+        // the door all the same (the script sees it as the PC).
+        auto *coop = _game.coop();
+        const bool player = _game.party().isMember(actor) || (coop && coop->isPlayerControlled(actor.id()));
+        if (_door->hasClickScript() && player) {
             auto door = _door;
             door->runClickScript(actor.id());
             if (!door->isRuntimeLive() || door->actionState() != DoorState::Closed) {
