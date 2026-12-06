@@ -3785,6 +3785,28 @@ TEST_F(CoopPairedSessionTest, a_guest_whose_door_stays_locked_is_told_so) {
     EXPECT_FALSE(_session->tellController(_player->id(), net::NoticeKind::Refusal, "Locked"));
 }
 
+TEST_F(CoopNetTest, caps_lock_is_free_look_and_always_comes_back_to_the_character) {
+    // #7: Caps Lock went to the developer camera toggle, a first-person camera
+    // with no creature that WASD flew, and pressing it again did nothing: a
+    // guest stayed in it until a scene took the camera.
+    // Caps Lock's binding (keymap.2da "Freelook"), as the in-game keys take it.
+    auto press = [&]() { TestGameModule::dispatchKeyAction(*_game, KeyAction::Freelook); };
+    // Free-look is not open in combat state: the view stays behind the
+    // character. The developer toggle made it a free-flying camera here.
+    _player->setCombatState(true);
+    ASSERT_EQ(_player, _game->party().getLeader());
+    ASSERT_EQ(CameraType::ThirdPerson, _game->cameraType());
+    press();
+    EXPECT_FALSE(_game->isFreeLook());
+    EXPECT_EQ(CameraType::ThirdPerson, _game->cameraType()) << "no camera without a creature";
+
+    // A detached first-person camera (how the guest was stuck) leaves on
+    // Caps Lock, whatever the leader is doing.
+    TestGameModule::setCameraType(*_game, CameraType::FirstPerson);
+    press();
+    EXPECT_EQ(CameraType::ThirdPerson, _game->cameraType()) << "back to the third-person view";
+}
+
 TEST_F(CoopNetTest, the_coop_recording_shows_its_size_while_it_is_written) {
     // W: Windows records the size of a file held open only when it closes, so
     // a playtester saw the recording at 0 bytes for minutes. The recorder

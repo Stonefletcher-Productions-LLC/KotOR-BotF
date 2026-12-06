@@ -5216,6 +5216,15 @@ bool Game::handleDeathSequenceKey(const input::KeyEvent &event) {
 bool Game::handleFreeLookKey(const input::KeyEvent &event) {
     auto leader = _party.getLeader();
     if (event.code == input::KeyCode::CapsLock) {
+        if (!_freeLook && _cameraType == CameraType::FirstPerson && _screen == Screen::InGame && _module && _module->area()) {
+            // A first-person camera that is not free-look (the developer
+            // camera, with no creature): Caps Lock always takes it back to
+            // the third-person view, with or without a leader.
+            _cameraType = CameraType::ThirdPerson;
+            setRelativeMouseMode(false);
+            _module->area()->updateRoomVisibility();
+            return true;
+        }
         if (!leader || leader->isInCombat() || _gameOver) {
             return true;
         }

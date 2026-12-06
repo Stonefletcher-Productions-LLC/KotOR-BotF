@@ -266,7 +266,12 @@ bool Game::dispatchKeyAction(KeyAction action) {
         toggleSoloModeAsKey();
         return true;
     case KeyAction::Freelook:
-        toggleInGameCameraType();
+        // KotOR's free-look, as Caps Lock has always meant. It went to the
+        // developer camera toggle, which leaves a first-person camera with no
+        // creature: WASD flew the camera, and nothing short of a scene took
+        // it back (#7: a co-op guest stuck after the opening). The developer
+        // camera keeps V in developer builds.
+        handleFreeLookKey(input::KeyEvent(true, input::KeyCode::CapsLock, 0, false));
         return true;
     case KeyAction::Equip:
         openInGameMenu(InGameMenuTab::Equipment);
