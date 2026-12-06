@@ -101,6 +101,7 @@ void MdlMdxReader::load() {
 
     // Read nodes
     std::shared_ptr<ModelNode> rootNode(readNodes(offRootNode, nullptr, false));
+    renumberDuplicateNodes();
     prepareSkinMeshes();
 
     // Read animations
@@ -827,6 +828,69 @@ void MdlMdxReader::readControllers(uint32_t keyOffset,
     }
 }
 
+// Node numbers pair a model's nodes with the nodes of its animations and of its
+// supermodel's, and with the scene nodes made from them. Some mods add a node
+// with the number of another one already there: N_TwilekF of the KOTOR
+// Community Portal build numbers its FM_Boots skin 86, as breastbone. The skin
+// then took the dance clips' breastbone transform, so the Taris cantina
+// dancers' legs lay flat on the floor while the rest of them danced. The first
+// node of a number, in depth-first order, keeps it; a later node of another
+// name gets a number no node has, so no clip of the supermodel pairs with it,
+// as none would with a node the supermodel has no counterpart for. A later
+// node of the same name is a copy of the first (some bodies repeat their
+// finger bones) and keeps the number and its old behaviour.
+void MdlMdxReader::renumberDuplicateNodes() {
+    std::unordered_set<uint16_t> numbers;
+    uint32_t nextNumber = 0;
+    for (const auto &node : _nodes) {
+        numbers.insert(node->number());
+        nextNumber = std::max<uint32_t>(nextNumber, node->number() + 1u);
+    }
+    if (numbers.size() == _nodes.size()) {
+        return;
+    }
+    std::unordered_map<uint16_t, const ModelNode *> firstByNumber;
+    for (const auto &node : _nodes) {
+        uint16_t number = node->number();
+        auto [first, inserted] = firstByNumber.try_emplace(number, node.get());
+        if (inserted || first->second->name() == node->name()) {
+            continue;
+        }
+        // Copies of one renumbered node are renumbered together.
+        auto renumbered = _renumberedNodes.find(node->name());
+        if (renumbered != _renumberedNodes.end() && renumbered->second.first == number) {
+            node->setNumber(renumbered->second.second);
+            continue;
+        }
+        // 0xffff marks a bone a skin does not use.
+        while (nextNumber < 0xffff && numbers.count(static_cast<uint16_t>(nextNumber))) {
+            ++nextNumber;
+        }
+        if (nextNumber >= 0xffff) {
+            break;
+        }
+        auto newNumber = static_cast<uint16_t>(nextNumber++);
+        numbers.insert(newNumber);
+        renderdiag::report("model", _modelName + ":" + node->name(),
+                           str(boost::format("Node %s of model %s has number %d, as node %s; renumbered %d") %
+                               node->name() % _modelName % number % first->second->name() % newNumber));
+        _renumberedNodes.insert({node->name(), {number, newNumber}});
+        node->setNumber(newNumber);
+    }
+}
+
+// The model's own clips name their nodes by the numbers in the file: a node
+// renumbered above takes its new number in them too.
+void MdlMdxReader::renumberAnimationNodes(ModelNode &node) {
+    auto it = _renumberedNodes.find(node.name());
+    if (it != _renumberedNodes.end() && node.number() == it->second.first) {
+        node.setNumber(it->second.second);
+    }
+    for (auto &child : node.children()) {
+        renumberAnimationNodes(*child);
+    }
+}
+
 void MdlMdxReader::prepareSkinMeshes() {
     for (auto &node : _nodes) {
         if (!node->isSkinMesh()) {
@@ -894,6 +958,9 @@ std::unique_ptr<Animation> MdlMdxReader::readAnimation(uint32_t offset) {
     _mdl.skipBytes(4); // unknown
 
     std::shared_ptr<ModelNode> rootNode(readNodes(offRootNode, nullptr, false, true));
+    if (rootNode && !_renumberedNodes.empty()) {
+        renumberAnimationNodes(*rootNode);
+    }
 
     // Events
     std::vector<Animation::Event> events;
