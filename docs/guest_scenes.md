@@ -148,6 +148,16 @@ the merged build (alpha-0.4.7) is protocol 11 and refuses any 10 build.
 pins the combined table: every field and flag bit used once, message ids 121-140
 free but 130, rejects 40-42 named.
 
+The host fills the whole look (head, body, texture and the extra slots) for stand-ins,
+template-less creatures and, since #210, every party character from a template: the host's
+player, a companion such as `p_carth` or Taris's `p_bastila`, `p_cand` and `p_t3m4`, and a
+companion a guest plays. A client building one from its template showed the template's armour.
+An NPC from a template still builds its own look. The bodies the host keeps of destroyed
+creatures (`Area::keptCorpses`, the last three) go on as dead, unselectable creatures under
+their own ids and load keys (`CoopReplication::captureCorpse`). A guest that joins or rejoins
+later lays them down instead of showing an empty floor. They are removed when the host lets them
+fade. Neither change adds a wire field.
+
 ## Protocol 14
 
 Guest NPC scripts (`eval/spec/guest_npc_scripts.md`) and the shared area map

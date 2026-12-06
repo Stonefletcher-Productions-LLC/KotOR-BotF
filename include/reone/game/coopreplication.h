@@ -10,6 +10,10 @@
 
 namespace reone {
 
+namespace scene {
+class ModelSceneNode;
+}
+
 namespace game {
 
 class Game;
@@ -37,6 +41,13 @@ public:
 
     /** Host: one object's replicated state. */
     static net::EntityState capture(const Object &object, const std::string &key);
+
+    /**
+     * A destroyed creature whose body the host keeps (Area::keptCorpses): dead, lying as
+     * \p body shows it (its clip; none: the plain dead pose) and nothing else going on. A
+     * guest that joins or rejoins later builds it from this and lays it down (#210).
+     */
+    static net::EntityState captureCorpse(const Object &object, const std::string &key, const scene::ModelSceneNode *body);
 
     /**
      * Client: apply the named fields of a replicated state to the local copy.

@@ -1296,7 +1296,7 @@ TEST_F(CoopSessionTest, the_host_s_player_from_a_template_sends_its_head_row) {
         if (record.state.id == _player->id()) {
             player = true;
             EXPECT_EQ(7, record.state.look.headRow);
-            EXPECT_EQ(-1, record.state.look.bodyVariation) << "only the head: the template gives the rest";
+            EXPECT_LE(0, record.state.look.bodyVariation) << "and the body it wears, not the template's (#210)";
         } else if (record.state.id == _trask->id()) {
             trask = true;
             EXPECT_EQ(-1, record.state.look.headRow) << "an NPC from a template builds its own head";
@@ -1304,6 +1304,130 @@ TEST_F(CoopSessionTest, the_host_s_player_from_a_template_sends_its_head_row) {
     }
     EXPECT_TRUE(player);
     EXPECT_TRUE(trask);
+}
+
+// Issue #210: Taris's companions (p_bastila, p_cand, p_t3m4) and p_carth wore
+// their templates' armour on the guest. A party member from a template sends
+// the whole look it wears (head, body, the slots kFieldWeapons does not
+// carry) in every full state, so a guest that joins or rejoins sees it too.
+TEST_F(CoopSessionTest, a_companion_from_a_template_sends_the_look_and_gear_it_wears) {
+    {
+        resource::TwoDA::Builder builder;
+        builder.columns({"equipableslots", "itemtype"});
+        builder.row({"0", "0"});
+        ON_CALL(_engine.resourceModule().twoDas(), get("baseitems"))
+            .WillByDefault(Return(std::shared_ptr<resource::TwoDA>(builder.build())));
+    }
+    traskJoins();
+    TestGameModule::setBlueprintResRef(*_trask, "p_bastila");
+    TestGameModule::setBlueprintResRef(*_sith, "tar_sith");
+    _trask->setHeadOverride(5);
+    auto gff = resource::Gff::Builder()
+                   .field(resource::Gff::Field::newCExoString("Tag", "g_i_belt001"))
+                   .field(resource::Gff::Field::newInt("BaseItem", 0))
+                   .field(resource::Gff::Field::newWord("StackSize", 1))
+                   .build();
+    auto belt = _game->newItem();
+    belt->deserialize(*gff, SerializedIdentityContext::templateResource());
+    TestGameModule::equipForTest(*_trask, InventorySlots::belt, belt);
+
+    _client.send(hello());
+    exchange();
+    _client.inbox.clear();
+    tick();
+    auto snapshots = _client.take<net::Snapshot>(net::MessageType::Snapshot);
+    ASSERT_EQ(1u, snapshots.size());
+    ASSERT_TRUE(snapshots[0].full()) << "what a joining or rejoining guest gets first";
+    bool companion = false;
+    bool npc = false;
+    for (auto &record : snapshots[0].entities) {
+        if (record.state.id == _trask->id()) {
+            companion = true;
+            EXPECT_TRUE(record.fields & net::kFieldLook);
+            EXPECT_TRUE(record.fields & net::kFieldWeapons) << "the body armour and both hands it wears";
+            EXPECT_EQ(5, record.state.look.headRow);
+            EXPECT_LE(0, record.state.look.bodyVariation) << "the body it wears, not the template's";
+            EXPECT_LE(0, record.state.look.textureVariation);
+            bool beltSent = false;
+            for (const auto &slot : record.state.look.slots) {
+                beltSent = beltSent || (slot.slot == InventorySlots::belt && slot.item == "g_i_belt001");
+            }
+            EXPECT_TRUE(beltSent) << "and the gear kFieldWeapons does not carry";
+        } else if (record.state.id == _sith->id()) {
+            npc = true;
+            EXPECT_EQ(-1, record.state.look.bodyVariation) << "an NPC from a template builds its own look";
+            EXPECT_TRUE(record.state.look.slots.empty());
+        }
+    }
+    EXPECT_TRUE(companion);
+    EXPECT_TRUE(npc);
+
+    // The companion takes off its belt: the change goes as a look delta.
+    _client.inbox.clear();
+    ASSERT_EQ(belt, _trask->takeEquippedItem(belt));
+    tick();
+    snapshots = _client.take<net::Snapshot>(net::MessageType::Snapshot);
+    ASSERT_EQ(1u, snapshots.size());
+    bool changed = false;
+    for (auto &record : snapshots[0].entities) {
+        if (record.state.id == _trask->id() && (record.fields & net::kFieldLook)) {
+            changed = true;
+            EXPECT_TRUE(record.state.look.slots.empty());
+        }
+    }
+    EXPECT_TRUE(changed);
+}
+
+// Issue #210: a guest that rejoined after the Endar Spire's Jedi fight
+// (end_cut04) saw an empty corridor where the host kept the bodies: the host
+// sent nothing for a destroyed creature, and the guest retired its own copy.
+// The host now sends each body it keeps as a dead creature.
+TEST_F(CoopSessionTest, a_body_the_host_keeps_goes_to_a_guest_that_joins_later) {
+    auto root = std::make_shared<graphics::ModelNode>(0, "root_node", glm::vec3(0.0f), glm::quat(1.0f, 0.0f, 0.0f, 0.0f), true, nullptr);
+    auto model = std::make_shared<graphics::Model>("n_darkjedi", graphics::MdlClassification::character, root,
+                                                   std::vector<std::shared_ptr<graphics::Animation>>(), "", 1.0f);
+    auto body = std::make_shared<scene::ModelSceneNode>(model, scene::ModelUsage::Creature, _sceneGraph, _engine.services().graphics,
+                                                        _engine.services().audio, _engine.services().resource);
+    TestGameModule::setSceneNode(*_sith, body);
+    _session->onModuleStructureLoaded(); // the load keys, as a module load makes them
+    const uint32_t sithId = _sith->id();
+    const std::string sithTag = _sith->tag();
+    _sith->setKeepCorpse(true);
+    _area->destroyObject(*_sith);
+    TestGameModule::destroyPendingObjects(*_area);
+    ASSERT_EQ(nullptr, _game->getObjectById(sithId)) << "the host destroyed it";
+    ASSERT_EQ(1u, _area->keptCorpses().size()) << "and keeps its body";
+
+    _client.send(hello());
+    exchange();
+    _client.inbox.clear();
+    tick();
+    auto snapshots = _client.take<net::Snapshot>(net::MessageType::Snapshot);
+    ASSERT_EQ(1u, snapshots.size());
+    ASSERT_TRUE(snapshots[0].full());
+    bool sent = false;
+    for (auto &record : snapshots[0].entities) {
+        if (record.state.id != sithId) {
+            continue;
+        }
+        sent = true;
+        EXPECT_TRUE(record.fields & net::kFieldIdentity);
+        EXPECT_EQ(sithTag, record.state.tag);
+        EXPECT_FALSE(record.state.key.empty()) << "the guest binds its own copy from the module";
+        EXPECT_TRUE(record.state.dead) << "it lies dead on the guest's screen too";
+        EXPECT_EQ(net::kFlagVisible, record.state.flags) << "a body: nobody to pick or fight";
+        EXPECT_EQ(0u, record.state.attackTarget);
+    }
+    EXPECT_TRUE(sent);
+
+    // Nothing changes while the host keeps it: no removal, nothing resent.
+    _client.inbox.clear();
+    tick();
+    snapshots = _client.take<net::Snapshot>(net::MessageType::Snapshot);
+    ASSERT_EQ(1u, snapshots.size());
+    for (auto &record : snapshots[0].entities) {
+        EXPECT_NE(sithId, record.state.id) << "fields " << record.fields;
+    }
 }
 
 TEST_F(CoopSessionTest, snapshots_start_full_then_carry_only_changes) {
@@ -1599,6 +1723,10 @@ void reone::game::TestGameModule::setDoorLink(Door &door, std::string module, st
 
 void reone::game::TestGameModule::setBlueprintResRef(Object &object, std::string resRef) {
     object._blueprintResRef = std::move(resRef);
+}
+
+void reone::game::TestGameModule::destroyPendingObjects(Area &area) {
+    area.doDestroyObjects();
 }
 
 // N2: ready check, enemy scaling, pause cooldown
