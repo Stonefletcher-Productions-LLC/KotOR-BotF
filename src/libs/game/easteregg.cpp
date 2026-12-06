@@ -85,7 +85,7 @@ const StagePropSign kJarJarSign {
     "(BY ACCIDENT)",
     glm::vec3(1.0f, 0.18f, 0.72f),
     glm::vec3(0.2f, 0.95f, 1.0f),
-    2.45f,
+    2.2f,
 };
 
 // The flicker: a 6 s cycle that hums and stutters off three times near its
