@@ -218,6 +218,12 @@ public:
 
     void setFlags(uint16_t flags) { _flags = flags; }
 
+    /**
+     * Gives the node another number. Only the model reader does this, before
+     * the model is built, to make the numbers of a model's nodes unique.
+     */
+    void setNumber(uint16_t number) { _number = number; }
+
     // Transformations
 
     const glm::vec3 &restPosition() const { return _restPosition; }
