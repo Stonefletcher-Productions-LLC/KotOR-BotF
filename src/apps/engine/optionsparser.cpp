@@ -68,6 +68,7 @@ std::unique_ptr<Options> OptionsParser::parse() {
         ("refresh", value<int>()->default_value(options->graphics.refreshRate), "fullscreen refresh rate")                      //
         ("headless", value<bool>()->default_value(false), "never show the window; for scripted batch runs")                     //
         ("vsync", value<bool>()->default_value(options->graphics.vsync), "enable v-sync")                                       //
+        ("offscreen-frame", value<bool>()->default_value(options->graphics.offscreenFrame), "draw each frame off the window and copy the finished picture to it (0: draw straight to the window)") //
         ("fullresworld", value<bool>()->default_value(options->graphics.worldFullResolution), "world at full resolution")       //
         ("stretch", value<bool>()->default_value(options->graphics.stretch), "stretch to the window's shape")                   //
         ("wheelzoom", value<bool>()->default_value(options->game.wheelZoom), "zoom the follow camera with the mouse wheel")     //
@@ -150,6 +151,7 @@ std::unique_ptr<Options> OptionsParser::parse() {
     options->graphics.refreshRate = vars["refresh"].as<int>();
     options->graphics.headless = vars["headless"].as<bool>();
     options->graphics.vsync = vars["vsync"].as<bool>();
+    options->graphics.offscreenFrame = vars["offscreen-frame"].as<bool>();
     options->graphics.worldFullResolution = vars["fullresworld"].as<bool>();
     options->graphics.stretch = vars["stretch"].as<bool>();
     options->graphics.debugOutput = options->game.developer;

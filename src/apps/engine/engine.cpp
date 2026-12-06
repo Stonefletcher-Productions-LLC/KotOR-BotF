@@ -333,12 +333,16 @@ int Engine::run() {
             if (_options.graphics.pbr) {
                 _services->graphics.pbrTextures.refresh();
             }
+            // The frame is drawn off the window and copied to it when finished
+            // (IContext::beginFrame): the window never shows it half-drawn.
+            _services->graphics.context.beginFrame();
             _services->graphics.context.clearColorDepth();
             _game->render();
             _profiler->render();
             _console->render();
             imguiRender();
             captureIfRequested(quit);
+            _services->graphics.context.presentFrame();
             _window->swap();
         });
         _profiler->measure(kMainThreadName, kProfilerRenderAudioTimeIndex, [this]() {

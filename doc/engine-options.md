@@ -11,6 +11,7 @@ winscale | window scale in percents | 100
 fullscreen | enable fullscreen | 0
 headless | hide the window for scripted batch runs | 0
 vsync | enable V-Sync | 1
+offscreen-frame | draw each frame off the window and copy the finished picture to it, so a half-drawn frame is never shown (0 draws straight to the window) | 1
 fullresworld | draw the world at full resolution, see below | 0
 stretch | stretch the screen to the window's shape, see below | 0
 wheelzoom | zoom the follow camera with the mouse wheel | 0
