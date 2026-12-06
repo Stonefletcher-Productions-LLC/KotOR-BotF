@@ -379,6 +379,13 @@ void CoopReplication::apply(Game &game, Object &object, const EntityState &state
         }
         creature.setReplicaBodyLook(look.bodyVariation, look.textureVariation);
     }
+    if ((fields & kFieldLook) && object.type() == ObjectType::Creature && state.look.bodyVariation < 0 && state.look.headRow >= 0) {
+        // The host's player from a template: only its head row travels.
+        auto &creature = static_cast<Creature &>(object);
+        if (creature.headRow() != state.look.headRow) {
+            creature.setHeadOverride(state.look.headRow);
+        }
+    }
     if ((fields & (kFieldWeapons | kFieldLook)) && object.type() == ObjectType::Creature) {
         // The host's lit lightsabers, once the hands hold the host's weapons:
         // with the power-up only for a change seen live, not a first look.

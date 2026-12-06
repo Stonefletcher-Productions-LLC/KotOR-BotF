@@ -1119,6 +1119,35 @@ TEST_F(CoopSessionTest, the_world_carries_the_areas_tracks_and_the_partys_traps_
     EXPECT_EQ(1u, _session->visibleTraps().size());
 }
 
+// The host's character built from a template (after a warp, or p_carth)
+// showed the guest another head model: the head row went only with
+// template-less creatures, and the guest built the template's own head.
+TEST_F(CoopSessionTest, the_host_s_player_from_a_template_sends_its_head_row) {
+    TestGameModule::setBlueprintResRef(*_player, "p_carth");
+    TestGameModule::setBlueprintResRef(*_trask, "end_trask");
+    _player->setHeadOverride(7);
+    _client.send(hello());
+    exchange();
+    _client.inbox.clear();
+    tick();
+    auto snapshots = _client.take<net::Snapshot>(net::MessageType::Snapshot);
+    ASSERT_EQ(1u, snapshots.size());
+    bool player = false;
+    bool trask = false;
+    for (auto &record : snapshots[0].entities) {
+        if (record.state.id == _player->id()) {
+            player = true;
+            EXPECT_EQ(7, record.state.look.headRow);
+            EXPECT_EQ(-1, record.state.look.bodyVariation) << "only the head: the template gives the rest";
+        } else if (record.state.id == _trask->id()) {
+            trask = true;
+            EXPECT_EQ(-1, record.state.look.headRow) << "an NPC from a template builds its own head";
+        }
+    }
+    EXPECT_TRUE(player);
+    EXPECT_TRUE(trask);
+}
+
 TEST_F(CoopSessionTest, snapshots_start_full_then_carry_only_changes) {
     _client.send(hello());
     exchange();
@@ -1408,6 +1437,10 @@ void reone::game::TestGameModule::advanceTick(Game &game) {
 void reone::game::TestGameModule::setDoorLink(Door &door, std::string module, std::string entry) {
     door._linkedToModule = std::move(module);
     door._linkedTo = std::move(entry);
+}
+
+void reone::game::TestGameModule::setBlueprintResRef(Object &object, std::string resRef) {
+    object._blueprintResRef = std::move(resRef);
 }
 
 // N2: ready check, enemy scaling, pause cooldown
@@ -10190,6 +10223,28 @@ TEST_F(CoopClientSessionTest, a_replicated_character_wears_the_head_of_the_host_
     record.state.goodEvil = 50;
     TestCoopSession::applyEntity(*_session, record);
     EXPECT_EQ("", local->headAlignmentTexture()) << "and back";
+}
+
+TEST_F(CoopClientSessionTest, a_head_row_alone_puts_the_host_s_head_on_its_player) {
+    auto appearance = standInTable({"modeltype", "race", "normalhead"}, {{"B", "6", "3"}});
+    ON_CALL(_engine.resourceModule().twoDas(), get("appearance")).WillByDefault(Return(appearance));
+    net::EntityRecord record;
+    record.fields = net::kFieldAllMask & ~net::kFieldRemoved;
+    record.state.id = 9212;
+    record.state.type = static_cast<uint8_t>(ObjectType::Creature);
+    record.state.tag = "host_pc";
+    record.state.appearance = 0;
+    record.state.flags = net::kFlagVisible | net::kFlagSelectable;
+    TestCoopSession::applyEntity(*_session, record);
+    auto local = std::dynamic_pointer_cast<Creature>(_session->localObjectForHost(9212));
+    ASSERT_TRUE(local);
+    EXPECT_EQ(3, local->headRow()) << "no head row: the appearance's own";
+
+    record.fields = net::kFieldLook;
+    record.state.look.headRow = 7;
+    record.state.look.bodyVariation = -1;
+    TestCoopSession::applyEntity(*_session, record);
+    EXPECT_EQ(7, local->headRow()) << "the host's head, without a stand-in's whole look";
 }
 
 TEST_F(CoopClientSessionTest, a_creature_the_client_builds_without_a_template_starts_neutral) {

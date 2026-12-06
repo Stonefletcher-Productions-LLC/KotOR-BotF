@@ -2167,6 +2167,12 @@ void CoopSession::hostFillLook(const Creature &creature, EntityLook &look) const
         look.colour = chatColourFor(0);
     }
     if (!isStandIn(creature.id()) && !creature.blueprintResRef().empty()) {
+        // The host's player built from a template (warp, a party member's
+        // template) can wear a head the template does not give: a client
+        // building it from the template showed another head model.
+        if (_game.party().getLeader().get() == &creature) {
+            look.headRow = static_cast<int16_t>(std::clamp(creature.headRow(), -1, 32767));
+        }
         return;
     }
     // Stand-ins and template-less retail save creatures need the whole look.
