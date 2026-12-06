@@ -53,7 +53,9 @@ New-Item -ItemType Directory -Force -Path $dist,$work | Out-Null
 $buildArgs = @('-m','PyInstaller','--noconfirm','--windowed','--name',$program,
     '--distpath',$dist,'--workpath',$work,'--specpath',$work,
     '--icon',(Join-Path $source 'installer.ico'),'--version-file',(Join-Path $source 'windows-version.txt'),
-    '--add-data',"$(Join-Path $source 'replay-recipe.json');.",(Join-Path $source 'installer.py'))
+    '--add-data',"$(Join-Path $source 'replay-recipe.json');.",
+    # The window and taskbar icon (installer.set_window_icon); --icon only sets the program file's.
+    '--add-data',"$(Join-Path $source 'installer.ico');.",(Join-Path $source 'installer.py'))
 & $Python @buildArgs
 if ($LASTEXITCODE) { throw 'PyInstaller failed.' }
 

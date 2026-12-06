@@ -2761,6 +2761,29 @@ def enable_dpi_awareness():
             pass
 
 
+def window_icons():
+    """Where the installer's icon may be, best first: installer.ico beside this
+    script (PyInstaller unpacks it there), then the packaged program itself."""
+    icons = [Path(__file__).resolve().parent / "installer.ico"]
+    if getattr(sys, "frozen", False):
+        icons.append(Path(sys.executable))
+    return icons
+
+
+def set_window_icon(root):
+    """Show the installer's own icon on its windows and taskbar button: a Tk
+    window otherwise has Tk's feather. Returns the icon used, or None."""
+    if os.name != "nt":
+        return None
+    for icon in window_icons():
+        try:
+            root.iconbitmap(default=str(icon))
+            return icon
+        except tk.TclError:
+            continue
+    return None
+
+
 def main():
     if len(sys.argv) > 1 and sys.argv[1] == "--worker":
         return worker(sys.argv[2:])
@@ -2769,6 +2792,7 @@ def main():
     args = parser.parse_args()
     enable_dpi_awareness()
     root = tk.Tk()
+    set_window_icon(root)
     style = ttk.Style(root)
     if "vista" in style.theme_names():
         style.theme_use("vista")

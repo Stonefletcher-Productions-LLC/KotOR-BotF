@@ -839,6 +839,48 @@ class ShortcutAndSupportTests(Fixture):
         self.assertNotEqual(installer.support_bundle(self.home, "", desktop), path)
 
 
+class WindowIconTests(unittest.TestCase):
+    """The installer's window and taskbar button showed Tk's feather."""
+
+    def test_the_icon_is_in_the_source_folder_and_in_the_package(self):
+        source = Path(installer.__file__).resolve().parent
+        self.assertEqual(installer.window_icons()[0], source / "installer.ico")
+        self.assertTrue((source / "installer.ico").is_file())
+        # PyInstaller's --icon only sets the program file's icon: the window
+        # reads installer.ico from the data files.
+        self.assertIn("--add-data',\"$(Join-Path $source 'installer.ico');.\"",
+                      (source / "build.ps1").read_text(encoding="utf-8"))
+
+    @unittest.skipUnless(os.name == "nt", "the icon is set on Windows")
+    def test_the_window_takes_the_first_icon_tk_accepts(self):
+        root = mock.Mock()
+        self.assertEqual(installer.set_window_icon(root), installer.window_icons()[0])
+        root.iconbitmap.assert_called_once_with(default=str(installer.window_icons()[0]))
+        # A package without installer.ico falls back to the program's own icon.
+        program = Path(sys.executable)
+        root = mock.Mock()
+        root.iconbitmap.side_effect = [installer.tk.TclError("no such file"), None]
+        with mock.patch.object(installer.sys, "frozen", True, create=True):
+            self.assertEqual(installer.set_window_icon(root), program)
+        self.assertEqual(root.iconbitmap.call_args, mock.call(default=str(program)))
+        # No usable icon leaves Tk's own; the installer still opens.
+        root = mock.Mock()
+        root.iconbitmap.side_effect = installer.tk.TclError("no such file")
+        self.assertIsNone(installer.set_window_icon(root))
+
+    @unittest.skipUnless(os.name == "nt", "the icon is set on Windows")
+    def test_tk_accepts_the_icon_file(self):
+        try:
+            root = installer.tk.Tk()
+        except installer.tk.TclError:
+            self.skipTest("no display")
+        try:
+            root.withdraw()
+            self.assertEqual(installer.set_window_icon(root), installer.window_icons()[0])
+        finally:
+            root.destroy()
+
+
 class ReadinessTests(Fixture):
     def test_a_k2_hud_choice_keeps_the_setup_ready(self):
         engine = self.make_setup()
