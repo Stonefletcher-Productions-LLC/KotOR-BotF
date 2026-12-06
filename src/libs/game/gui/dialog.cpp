@@ -1099,6 +1099,10 @@ void DialogGUI::repositionMessage() {
 }
 
 void DialogGUI::onFinish() {
+    // Nothing of the top panel outlasts the conversation: a co-op replica's
+    // ends with the host's, which may leave its last replies listed (K1
+    // end_trask01's medpac hint, ended by "Okay.").
+    takeDownTopPanel();
     // The last speaker and listener stop looking. The participants of the
     // list before the last one are released; those the last list animated
     // keep their animations and looks. Then the last pair returns to its
@@ -1173,6 +1177,27 @@ void DialogGUI::onEntryEnded() {
     showTopPanel();
 }
 
+void DialogGUI::takeDownTopPanel() {
+    const bool shown = _topPanelShown;
+    _topText.clear();
+    _topPanelShown = false;
+    // A panel not yet loaded has nothing to take down.
+    if (!_topMessage) {
+        return;
+    }
+    if (shown) {
+        setTopPanelText("");
+    }
+    _topMessage->setVisible(false);
+}
+
+// Co-op replica: the host's pick takes the top panel down here as the
+// player's own does on the host. Left up, the last entry's text stayed over
+// every later screen of the conversation, and over the next ones.
+void DialogGUI::onReplicaRepliesWithdrawn() {
+    takeDownTopPanel();
+}
+
 void DialogGUI::showTopPanel() {
     if (!_topBar.done) {
         return;
@@ -1186,12 +1211,7 @@ void DialogGUI::showTopPanel() {
 // the answering pair; in one it leaves the entry's participants animated and
 // waited for.
 void DialogGUI::onReplyPicked(const Dialog::EntryReply &reply) {
-    if (_topPanelShown) {
-        _topText.clear();
-        setTopPanelText("");
-        _topPanelShown = false;
-        _topMessage->setVisible(false);
-    }
+    takeDownTopPanel();
     if (_dialog->isAnimatedCutscene()) {
         return;
     }

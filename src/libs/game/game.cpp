@@ -2987,10 +2987,13 @@ void Game::endSourceSession(const std::string &destination) {
     // listed, it could not be opened again until a load.
     _stationReturnScreens.clear();
     releasePopupsUnderStation();
-    // Every module starts the conversation's top panel afresh.
+    // Every module starts the conversation's top panel afresh, taken down,
+    // and no bark of the module left stays on screen.
     if (_dialog) {
+        _dialog->takeDownTopPanel();
         _dialog->resetTopPanel();
     }
+    clearBarkBubble();
 
     if (_module) {
         // The source snapshot is already frozen. Module retirement now owns
@@ -11890,6 +11893,8 @@ bool Game::startDialog(const std::shared_ptr<Object> &owner, const std::string &
         stopMovement();
         setRelativeMouseMode(false);
         setCursorType(CursorType::Default);
+        // A bark from before is over once a conversation opens.
+        clearBarkBubble();
         changeScreen(Screen::Conversation);
     });
     return true;
@@ -12347,6 +12352,18 @@ void Game::setBarkBubbleText(std::string text, float duration, uint32_t speaker,
     if (_hud) {
         _hud->barkBubble().setBarkText(text, duration, speaker, ignoresDistance);
     }
+}
+
+// Local only: every player's screen clears its own as its module loads or a
+// conversation opens there; a co-op guest's opens with the host's.
+void Game::clearBarkBubble() {
+    if (_hud && _hud->hasBarkBubble()) {
+        _hud->barkBubble().setBarkText("", 0.0f);
+    }
+}
+
+bool Game::isBarkBubbleShown() const {
+    return _hud && _hud->hasBarkBubble() && _hud->barkBubble().isBarking();
 }
 
 void Game::setBarkBubblePlace(int x, int y) {

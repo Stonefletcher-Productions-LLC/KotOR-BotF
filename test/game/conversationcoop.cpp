@@ -28,6 +28,7 @@
 #include "reone/game/console.h"
 #include "reone/game/game.h"
 #include "reone/game/gui/conversation.h"
+#include "reone/game/gui/dialog.h"
 #include "reone/resource/dialog.h"
 
 using namespace reone;
@@ -50,14 +51,29 @@ public:
     }
 
     int entryEndCount() const { return _entryEndCount; }
+    int withdrawnCount() const { return _withdrawnCount; }
+    int finishCount() const { return _finishCount; }
 
 protected:
     void setReplyLines(std::vector<std::string> lines) override {}
     void setMessage(std::string message) override {}
     void onEntryEnded() override { ++_entryEndCount; }
+    void onReplicaRepliesWithdrawn() override { ++_withdrawnCount; }
+    void onFinish() override { ++_finishCount; }
 
 private:
     int _entryEndCount {0};
+    int _withdrawnCount {0};
+    int _finishCount {0};
+};
+
+// The real dialog screen, its layout's controls left unbound.
+class LayoutTestDialogGUI : public DialogGUI {
+public:
+    using DialogGUI::DialogGUI;
+
+private:
+    void onGUILoaded() override {}
 };
 
 // Entry 0 (one second) lists reply 0 ("Continue"), which leads to entry 1.
@@ -184,4 +200,62 @@ TEST_F(ConversationCoopTest, a_placeable_camera_cut_lasts_until_the_next_entry) 
     _conversation->updateSimulation(1.0f);
     ASSERT_TRUE(_conversation->pickReplyAtRow(0));
     EXPECT_FALSE(_conversation->placeableCamera().has_value());
+}
+
+// Co-op playtest (K1 end_m01aa, a guest): Trask's medpac hint lists "How do
+// I use a medpac?" and "Okay.", and the host's "Okay." ends the conversation.
+// The host's pick takes its top panel down (onReplyPicked); the replica never
+// picks, so it hears of the host's move on instead, and of the end.
+TEST_F(ConversationCoopTest, a_replica_withdraws_the_listed_replies_when_the_host_moves_on) {
+    _conversation->startReplica(makeDialog(), nullptr);
+    _conversation->showReplicaEntry(0, {0}, false);
+    _conversation->showReplicaEntry(0, {0}, true); // the replies are listed
+    _conversation->showReplicaEntry(0, {0}, true); // the same state again
+    EXPECT_EQ(0, _conversation->withdrawnCount());
+
+    _conversation->showReplicaEntry(1, {}, false); // the host took "Continue"
+    EXPECT_EQ(1, _conversation->withdrawnCount());
+    EXPECT_EQ(1, _conversation->currentEntryIndex());
+
+    // The host ends the conversation: the replica finishes, as the host's does.
+    _conversation->showReplicaEntry(1, {}, true);
+    _conversation->endReplica();
+    EXPECT_EQ(1, _conversation->finishCount());
+    EXPECT_EQ(1, _conversation->withdrawnCount());
+}
+
+TEST_F(ConversationCoopTest, a_replica_entry_that_never_listed_replies_withdraws_none) {
+    _conversation->startReplica(makeDialog(), nullptr);
+    _conversation->showReplicaEntry(0, {0}, false);
+    _conversation->showReplicaEntry(1, {}, false); // joined late: no list seen
+    EXPECT_EQ(0, _conversation->withdrawnCount());
+
+    // A conversation of the host's in place of the one before starts afresh.
+    _conversation->showReplicaEntry(1, {}, true);
+    _conversation->startReplica(makeDialog(), nullptr);
+    _conversation->showReplicaEntry(0, {0}, false);
+    EXPECT_EQ(0, _conversation->withdrawnCount());
+    EXPECT_EQ(1, _conversation->finishCount());
+}
+
+// The dialog screen adds its letterbox and top panel to its layout. A screen
+// made again (a guest joining again) shared the cached layout with the one
+// before, whose top panel stayed on it, up, over every later conversation.
+TEST_F(ConversationCoopTest, every_dialog_screen_loads_a_layout_of_its_own) {
+    auto &guis = _engine.guiModule().guis();
+    EXPECT_CALL(guis, get(_, _)).Times(0);
+    std::vector<std::shared_ptr<gui::IGUI>> layouts;
+    EXPECT_CALL(guis, load(_, _)).Times(2).WillRepeatedly(Invoke([&layouts](const std::string &, std::function<void(gui::IGUI &)>) {
+        auto layout = std::make_shared<NiceMock<gui::MockGUI>>();
+        layouts.push_back(layout);
+        return std::shared_ptr<gui::IGUI>(layout);
+    }));
+
+    LayoutTestDialogGUI first(*_game, _engine.services());
+    first.init();
+    LayoutTestDialogGUI second(*_game, _engine.services());
+    second.init();
+
+    ASSERT_EQ(2u, layouts.size());
+    EXPECT_NE(layouts[0], layouts[1]);
 }

@@ -88,6 +88,8 @@ public:
     void onClick(const std::string &control) override;
 
     BarkBubble &barkBubble() const { return *_barkBubble; }
+    /** The bark bubble is made: the HUD is initialised. */
+    bool hasBarkBubble() const { return static_cast<bool>(_barkBubble); }
 
     /**
      * Flash a status row's indicator on the main interface for four seconds.

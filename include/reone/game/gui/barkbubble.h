@@ -54,6 +54,9 @@ public:
      * bark until it is set again.
      */
     void setPlace(int x, int y);
+    /** A bark is up, and its text. */
+    bool isBarking() const { return _barking; }
+    const std::string &barkText() const { return _barkText; }
 
 private:
     std::optional<int> _authoredTopOverride;
