@@ -167,6 +167,16 @@ public:
      */
     virtual void captureReflectionProbe(const glm::vec3 &position, const glm::ivec2 &dim) {}
 
+    /**
+     * Makes the render pipeline render(\p dim) will use, if it is not made
+     * yet, and has the GPU draw one frame through it that is never shown:
+     * a new pipeline's render targets and passes are otherwise readied by
+     * the driver during its first frame, a long stall. Drawn state does
+     * not change: the pipeline's temporal history is as a new one's.
+     * Rendering only.
+     */
+    virtual void prepareRender(const glm::ivec2 &dim) {}
+
     virtual void clear() = 0;
 
     /** Turns on or off the speed blur, which blends each frame with earlier ones. */
@@ -410,6 +420,7 @@ public:
     graphics::Texture &render(const glm::ivec2 &dim) override;
     graphics::Texture *sceneDepth() override { return _renderPipeline ? _renderPipeline->sceneDepth() : nullptr; }
     void captureReflectionProbe(const glm::vec3 &position, const glm::ivec2 &dim) override;
+    void prepareRender(const glm::ivec2 &dim) override;
 
     void renderShadows(IRenderPass &pass);
     void renderOpaque(IRenderPass &pass);
@@ -585,6 +596,8 @@ private:
     resource::ResourceServices *_nodeResourceSvc {nullptr};
 
     std::unique_ptr<IRenderPipeline> _renderPipeline;
+    /** Makes the pipeline for these options and \p dim, if not made; true when it made one. */
+    bool ensureRenderPipeline(const glm::ivec2 &dim);
     glm::ivec2 _renderPipelineSize {0};
     FrameEffects _frameEffects;
     float _forceSightPhase {0.0f}; /**< seconds into the current Force Sight pulse */

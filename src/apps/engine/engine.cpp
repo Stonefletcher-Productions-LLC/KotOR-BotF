@@ -28,6 +28,7 @@
 #include "reone/graphics/gamepadevents.h"
 #include "reone/graphics/gputimer.h"
 #include "reone/graphics/preset.h"
+#include "reone/graphics/texturewarmup.h"
 #include "reone/graphics/window.h"
 #include "reone/resource/exception/notfound.h"
 #include "reone/resource/gameprobe.h"
@@ -254,6 +255,8 @@ void Engine::init() {
     defaults.askToJoin = _options.coop.askJoin;
     defaults.password = _options.coop.password;
     _game->setCoopDefaults(defaults);
+    // A dedicated host draws nothing: its loads need not ready textures for a first frame.
+    graphics::texturewarmup::setEnabled(!_options.dedicated.enabled);
     if (!_options.graphics.headless && !_options.dedicated.enabled) {
         _game->enableCoopLogPrompt(); // the log-sharing question, asked over the main menu
     }

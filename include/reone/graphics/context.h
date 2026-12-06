@@ -80,6 +80,8 @@ public:
      */
     virtual void pushDebugGroup(const std::string &name) {}
     virtual void popDebugGroup() {}
+    /** Block until the GPU has finished every command issued so far (glFinish). */
+    virtual void finish() {}
 
     /** Run `block` with colour writes on or off (depth-only passes). */
     virtual void withColorWrites(bool enabled, const std::function<void()> &block) { block(); }
@@ -187,6 +189,7 @@ public:
     std::vector<float> captureScreenDepth(int width, int height) override;
     void pushDebugGroup(const std::string &name) override;
     void popDebugGroup() override;
+    void finish() override;
     void withColorWrites(bool enabled, const std::function<void()> &block) override;
     void copyBackBuffer(Texture &destination) override;
 

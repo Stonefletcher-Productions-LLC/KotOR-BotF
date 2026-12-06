@@ -332,6 +332,10 @@ void Context::popDebugGroup() {
     }
 }
 
+void Context::finish() {
+    glFinish();
+}
+
 void Context::withColorWrites(bool enabled, const std::function<void()> &block) {
     GLboolean previous[4];
     glGetBooleanv(GL_COLOR_WRITEMASK, previous);
