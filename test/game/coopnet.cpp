@@ -55,6 +55,8 @@
 #include "reone/game/companionbrain.h"
 #include "reone/game/coopsession.h"
 #include "reone/game/coopvisual.h"
+#include "reone/game/effect/visual.h"
+#include "reone/audio/clip.h"
 #include "reone/game/cooppreparation.h"
 #include "reone/game/gui/conversation.h"
 #include "reone/game/gui/coopmenu.h"
@@ -2163,6 +2165,44 @@ TEST_F(CoopSessionTest, events_go_reliably_beside_the_snapshot_of_their_tick) {
     EXPECT_EQ(2, batches[0].events[0].flags);
 }
 
+TEST_F(CoopSessionTest, a_scripts_visual_at_a_point_goes_to_guests) {
+    // Alex's playtest of ab9008a, Endar Spire: k_pend_explosion's
+    // PlayExplosion (k_inc_end) plays ApplyEffectAtLocation(INSTANT,
+    // EffectVisualEffect(VFX_FNF_GRENADE_FRAGMENTATION), ...). It played only
+    // on the host: guests run no scripts and nothing relayed it.
+    _client.send(hello());
+    exchange();
+    tick();
+    SessionOnGame on(*_game, _session); // the area finds the session through the game
+    auto visual = std::make_shared<VisualEffect>(3003, false, _engine.services());
+    EffectInstance instance = visual->saveFacingInstance();
+    instance.effect = visual;
+    instance.setDuration(DurationType::Instant, 0.0f);
+    _area->applyEffectAtLocation(instance, Location(glm::vec3(15.0f, 20.5f, 1.0f), 0.0f));
+    // PlayVisualAreaEffect and a visual delivered to the area go the same way.
+    _area->playVisualAt(1003, glm::vec3(-2.0f, 3.0f, 0.0f));
+    // Our own presentation (a dying creature's visual, a door's sparks) is
+    // not: guests show it from their own copy.
+    _area->presentVisualAt(1004, glm::vec3(0.0f));
+    _client.inbox.clear();
+    tick();
+    auto batches = _client.take<net::EventBatch>(net::MessageType::Events);
+    ASSERT_EQ(1u, batches.size());
+    ASSERT_EQ(2u, batches[0].events.size());
+    EXPECT_EQ(net::EventKind::VfxAt, batches[0].events[0].kind);
+    EXPECT_EQ(3003u, batches[0].events[0].row);
+    EXPECT_FLOAT_EQ(15.0f, batches[0].events[0].location.x);
+    EXPECT_FLOAT_EQ(20.5f, batches[0].events[0].location.y);
+    EXPECT_FLOAT_EQ(1.0f, batches[0].events[0].location.z);
+    EXPECT_EQ(net::EventKind::VfxAt, batches[0].events[1].kind);
+    EXPECT_EQ(1003u, batches[0].events[1].row);
+
+    // One-shot: nothing is kept, so no VfxEnd follows.
+    _client.inbox.clear();
+    tick();
+    EXPECT_TRUE(_client.take<net::EventBatch>(net::MessageType::Events).empty());
+}
+
 TEST_F(CoopSessionTest, an_upstream_visual_goes_to_guests_with_its_source_duration_and_end) {
     // The host's VisualEffect relays each application (VfxApply), and its
     // removal ends the guests' copy (VfxEnd).
@@ -2709,6 +2749,40 @@ TEST_F(CoopClientSessionTest, a_guest_presents_the_hosts_visual_with_upstreams_e
     end.handle = 7;
     TestCoopSession::applyEvent(*_session, end);
     EXPECT_TRUE(_session->clientVisualRows(_sith->id()).empty());
+}
+
+TEST_F(CoopClientSessionTest, a_guest_plays_the_hosts_visual_at_a_point_where_the_host_played_it) {
+    // The guest side of VfxAt: the same Area::presentVisualAt the host ran,
+    // its impact sound at the point (and its location model, which the test
+    // row has none of). The guest itself relays nothing.
+    VisualEffectDesc desc;
+    desc.id = 3003;
+    desc.soundImpact = std::make_shared<audio::AudioClip>();
+    ON_CALL(_engine.gameModule().visualEffects(), get(3003u))
+        .WillByDefault(Return(std::optional<std::reference_wrapper<const VisualEffectDesc>>(std::cref(desc))));
+    auto &mixer = _engine.audioModule().mixer();
+    std::vector<glm::vec3> played;
+    EXPECT_CALL(mixer, play(desc.soundImpact, audio::AudioType::Sound, _, _, false, _, _, _))
+        .WillOnce(Invoke([&played](auto, auto, auto, auto, auto, std::optional<glm::vec3> position, auto, auto) {
+            played.push_back(position.value_or(glm::vec3(-1.0f)));
+            return nullptr;
+        }));
+
+    net::NetEvent at;
+    at.kind = net::EventKind::VfxAt;
+    at.row = 3003;
+    at.location = {15.0f, 20.5f, 1.0f};
+    TestCoopSession::applyEvent(*_session, at);
+    ASSERT_EQ(1u, played.size());
+    EXPECT_FLOAT_EQ(15.0f, played[0].x);
+    EXPECT_FLOAT_EQ(20.5f, played[0].y);
+    EXPECT_GT(played[0].z, 1.0f) << "the impact sound plays above the point, as on the host";
+    EXPECT_TRUE(_game->visualEffectPresenter().pending().empty()) << "not our presenter's copy";
+
+    // A row the guest's install lacks shows nothing, and does not throw.
+    at.row = 4242;
+    TestCoopSession::applyEvent(*_session, at);
+    EXPECT_EQ(1u, played.size());
 }
 
 TEST_F(CoopClientSessionTest, a_guests_second_speed_knight_visual_is_passed_over_as_upstream_passes_it_over) {

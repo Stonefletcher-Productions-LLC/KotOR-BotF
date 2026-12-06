@@ -266,6 +266,12 @@ public:
     /** Host: upstream's VisualEffect was applied; guests present it with the same code (VfxApply). */
     void onVisualEffectApplied(const std::shared_ptr<CoopVisualApplication> &application);
     /**
+     * Host: a visual played once at a point in the area (Area::playVisualAt:
+     * a script's ApplyEffectAtLocation, PlayVisualAreaEffect); guests play
+     * it with the same code (VfxAt).
+     */
+    void onVisualEffectAt(int row, const glm::vec3 &position);
+    /**
      * Client: the visualeffects.2da rows it presents from the host's
      * applications on \p localId and not yet ended (inspection).
      */

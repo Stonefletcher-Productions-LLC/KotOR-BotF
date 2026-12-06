@@ -1457,7 +1457,7 @@ void Area::applyEffectAtLocation(EffectInstance effect, const Location &location
         break;
     case EffectType::Visual:
         // A visual at a point plays once there, whatever its duration.
-        presentVisualAt(effect.integerParameter(0), location.position());
+        playVisualAt(effect.integerParameter(0), location.position());
         break;
     case EffectType::LinkEffects:
         // The first member, then the second, at the same point. A link
@@ -1964,6 +1964,13 @@ void Area::presentVisualAt(int visualEffectId, const glm::vec3 &position) {
     if (desc.soundImpact) {
         const glm::vec3 soundPosition {position + glm::vec3 {0.0f, 0.0f, kEffectSoundHeight}};
         _services.audio.mixer.play(desc.soundImpact, audio::AudioType::Sound, kSpellEffectSoundGroup, 1.0f, false, soundPosition);
+    }
+}
+
+void Area::playVisualAt(int visualEffectId, const glm::vec3 &position) {
+    presentVisualAt(visualEffectId, position);
+    if (auto *coop = _game.coop(); coop && coop->isHost()) {
+        coop->onVisualEffectAt(visualEffectId, position);
     }
 }
 

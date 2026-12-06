@@ -1653,7 +1653,7 @@ void Module::deliverAppliedEffect(const EffectInstance &savedEffect, Object &tar
     // point floats 0-2 name.
     if (auto *area = dyn_cast<Area>(&target)) {
         if (effect.type() == EffectType::Visual) {
-            area->presentVisualAt(static_cast<uint16_t>(effect.integerParameter(0)),
+            area->playVisualAt(static_cast<uint16_t>(effect.integerParameter(0)),
                                   glm::vec3(effect.floatParameters[0], effect.floatParameters[1], effect.floatParameters[2]));
         }
         return;
