@@ -3886,6 +3886,13 @@ void CoopSession::clientRetireUnbound() {
         }
     }
     for (auto &object : retire) {
+        // A creature standing here that the host no longer has (the
+        // Endar Spire's Jedi, destroyed after their fight) leaves no body:
+        // its released corpse model stood upright where the host's lies.
+        if (object->type() == ObjectType::Creature && !object->isDead()) {
+            object->setKeepCorpse(false);
+            object->setDeleteNoFade(true);
+        }
         module->area()->destroyObject(*object);
     }
     if (!retire.empty()) {

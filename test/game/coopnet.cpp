@@ -2258,6 +2258,10 @@ public:
         session._replicas[hostId].localId = localId;
     }
 
+    static void retireUnbound(CoopSession &session) {
+        session.clientRetireUnbound();
+    }
+
     static void applyEntity(CoopSession &session, const net::EntityRecord &record) {
         session.clientApplyEntity(record);
     }
@@ -10245,6 +10249,23 @@ TEST_F(CoopClientSessionTest, a_head_row_alone_puts_the_host_s_head_on_its_playe
     record.state.look.bodyVariation = -1;
     TestCoopSession::applyEntity(*_session, record);
     EXPECT_EQ(7, local->headRow()) << "the host's head, without a stand-in's whole look";
+}
+
+// A rejoining guest saw the Endar Spire's dead Jedi standing: the host had
+// destroyed them, and the guest's own live copies, retired on the first
+// state, left their standing models behind as bodies.
+TEST_F(CoopClientSessionTest, a_live_creature_the_host_no_longer_has_leaves_no_body) {
+    _trask->setKeepCorpse(true);
+    _farSith->setKeepCorpse(true);
+    _farSith->setReplicaDead(true, "dead");
+    ASSERT_TRUE(_farSith->isDead());
+    auto trask = _trask;
+    auto farSith = _farSith;
+    TestCoopSession::retireUnbound(*_session);
+    EXPECT_FALSE(trask->keepsCorpse()) << "no standing body where the host has none";
+    EXPECT_TRUE(trask->deletesWithoutFade());
+    EXPECT_TRUE(farSith->keepsCorpse()) << "a body lying dead here may stay";
+    EXPECT_FALSE(_sith->deletesWithoutFade()) << "a bound creature is not retired";
 }
 
 TEST_F(CoopClientSessionTest, a_creature_the_client_builds_without_a_template_starts_neutral) {
