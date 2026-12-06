@@ -56,6 +56,7 @@ VirtualMachine::VirtualMachine(std::shared_ptr<ScriptProgram> program, std::uniq
     _program(std::move(program)) {
 
     _logEnabled = Logger::instance.isEnabled(LogChannel::Script, LogSeverity::Trace);
+}
 
 // One dispatch table for the process: building it per machine cost more than
 // running a short script.

@@ -88,6 +88,17 @@ const char *describeDebugType(GLenum type) {
     }
 }
 
+void GLAD_API_PTR onGlDebugMessage(GLenum source, GLenum type, GLuint id, GLenum severity,
+                                   GLsizei length, const GLchar *message, const void *) {
+    std::string text = message ? std::string(message, length > 0 ? static_cast<size_t>(length) : std::strlen(message)) : std::string();
+    if (logDebugMessages) {
+        // The callback runs inside the GL call that raised the message, so its
+        // line lands among the ones logged by the work that caused it.
+        const char *typeName = describeDebugType(type);
+        switch (severity) {
+        case kGlDebugSeverityHigh:
+            error(LogChannel::Graphics, "GL %s %u: %s", typeName, id, text);
+            break;
         case kGlDebugSeverityMedium:
             warn(LogChannel::Graphics, "GL %s %u: %s", typeName, id, text);
             break;
@@ -172,10 +183,6 @@ void Context::init() {
                                          "  Ensure your graphics driver supports OpenGL 4.0 Core Profile.") %
                                      versionStr % rendererStr % vendorStr));
     }
-    if (_options.debugOutput) {
-        enableDebugOutput();
-    }
-
     int maxBuffers;
     glGetIntegerv(GL_MAX_DRAW_BUFFERS, &maxBuffers);
     glEnable(GL_TEXTURE_CUBE_MAP_SEAMLESS);
