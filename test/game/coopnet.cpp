@@ -3996,6 +3996,68 @@ TEST_F(CoopPairedSessionTest, the_guest_s_character_stays_still_through_a_host_c
     EXPECT_NE(start, guest->position()) << "the keys move it again once the scene is over";
 }
 
+// Item 8: the host's cinematic scenes are staged for the campaign's party.
+// The guest's character is left out of them, not drawn and not picked, but
+// never despawned (#172): the same creature, where it stood, comes back after.
+TEST_F(CoopPairedSessionTest, a_guest_s_character_is_left_out_of_a_host_cutscene_and_comes_back) {
+    join(sampleGuest());
+    tick();
+    const uint32_t id = guestId();
+    auto guest = _game->getObjectById<Creature>(id);
+    ASSERT_TRUE(guest);
+    guest->setPosition(glm::vec3(3.0f, 1.0f, 0.0f));
+    const glm::vec3 stood = guest->position();
+    _player->setCommandable(false); // a script holds the host's leader for a scene
+    tick();
+    ASSERT_EQ("cutscene", std::string(_session->statusJson().at("standIns").as_object().at("pause").as_string()));
+    EXPECT_EQ(id, guestId()) << "not despawned";
+    EXPECT_EQ(guest, _game->getObjectById<Creature>(id));
+    EXPECT_FALSE(guest->isPresent()) << "not drawn or picked on the host";
+    EXPECT_FALSE(guest->visible()) << "hidden on the guests' screens too";
+    EXPECT_FALSE(guest->isSelectable());
+    EXPECT_FALSE(_game->party().isMember(*guest)) << "scripts still see the campaign's party only";
+
+    _player->setCommandable(true);
+    tick();
+    EXPECT_EQ(id, guestId());
+    EXPECT_TRUE(guest->isPresent());
+    EXPECT_TRUE(guest->visible());
+    EXPECT_EQ(stood, guest->position()) << "back where it stood";
+}
+
+TEST_F(CoopPairedSessionTest, a_cinematic_conversation_leaves_the_guest_out_and_a_plain_one_does_not) {
+    join(sampleGuest());
+    tick();
+    const uint32_t id = guestId();
+    auto guest = _game->getObjectById<Creature>(id);
+    ASSERT_TRUE(guest);
+
+    // A conversation through the dialog camera (a shopkeeper's): nobody hides.
+    TestGameModule::setCurrentScreen(*_game, static_cast<int>(Game::Screen::Conversation));
+    TestGameModule::setCameraType(*_game, CameraType::Dialog);
+    tick();
+    ASSERT_EQ("conversation", std::string(_session->statusJson().at("standIns").as_object().at("pause").as_string()));
+    EXPECT_TRUE(guest->isPresent());
+    EXPECT_TRUE(guest->visible());
+
+    // A shot through a placed camera: a staged scene. The guest stays out for
+    // the rest of it, whatever camera the next shot uses.
+    TestGameModule::setCameraType(*_game, CameraType::Static);
+    tick();
+    EXPECT_FALSE(guest->visible());
+    TestGameModule::setCameraType(*_game, CameraType::Dialog);
+    tick();
+    EXPECT_FALSE(guest->visible()) << "no flicker between shots";
+    EXPECT_EQ(id, guestId());
+
+    TestGameModule::setCurrentScreen(*_game, static_cast<int>(Game::Screen::InGame));
+    TestGameModule::setCameraType(*_game, CameraType::ThirdPerson);
+    tick();
+    EXPECT_TRUE(guest->visible());
+    EXPECT_TRUE(guest->isPresent());
+    EXPECT_EQ(id, guestId());
+}
+
 TEST_F(CoopPairedSessionTest, joining_never_removes_an_imported_characters_xp) {
     _player->setXP(500);
     join(sampleGuest());

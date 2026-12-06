@@ -800,6 +800,7 @@ private:
         // Paired Mode: the guest's character stays in the world through a host
         // conversation or cutscene, held still and taking no orders (#172).
         bool heldForScene {false};
+        bool hiddenForScene {false}; // Paired Mode: left out of the host's cinematic scene (item 8)
         uint64_t terminalStartTick {0};
         std::vector<uint8_t> reputationSent; // the reputation table this client was last sent
         std::vector<uint8_t> mapSent;        // the shared-map message this client was last sent
@@ -1344,6 +1345,15 @@ private:
     void hostHoldGuestForScene(HostClient &client, Creature &creature);
     /** Host: close the store, bench and container this guest has open (its character leaves, or a scene holds it). */
     void hostCloseGuestScreens(HostClient &client);
+    /**
+     * Paired Mode (item 8): the host's scene is staged for the campaign's own
+     * party: a scripted cutscene, an animated-cutscene conversation, or a
+     * conversation shot through a placed or animated camera. A conversation
+     * through the ordinary dialog camera (a shopkeeper's) is not.
+     */
+    bool hostSceneIsCinematic() const;
+    /** Paired Mode: leave the guest's character out of the scene, or bring it back; it is never despawned. */
+    void hostHideGuestForScene(HostClient &client, Creature &creature, bool hide);
     /** Paired Mode: the guest's character stays for a host scene and takes no orders (#172). */
     bool hostGuestHeldForScene(const HostClient &client, uint32_t controlled) const {
         return client.heldForScene && controlled != 0 && controlled == client.guestId;
