@@ -1440,6 +1440,14 @@ public:
      */
     void setBarkBubblePlace(int x, int y);
     /**
+     * Takes down the bark on this player's screen, whoever barked it, the
+     * host included; its sound plays on. A module load and the opening of a
+     * conversation do so: no bark of before is left over the new scene.
+     */
+    void clearBarkBubble();
+    /** The bark bubble shows a bark on this player's screen. */
+    bool isBarkBubbleShown() const;
+    /**
      * Whether the conversation last asked for ignores its start range, as a
      * script's conversation does. Its one-liner then barks whatever the
      * leader's distance. It no longer does once no conversation is under way.

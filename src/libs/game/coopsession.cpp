@@ -4101,6 +4101,9 @@ void CoopSession::clientShowConversation(const ConversationState &conversation) 
         }
         auto owner = localObjectForHost(conversation.owner);
         _game._conversation = gui;
+        // The host's conversation opens here as there: a bark from before
+        // does not stay over it.
+        _game.clearBarkBubble();
         gui->startReplica(dialog, owner);
         _replicaDialog = conversation.dialog;
     }

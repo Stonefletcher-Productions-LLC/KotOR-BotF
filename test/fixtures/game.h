@@ -388,6 +388,8 @@ public:
     static bool hasHUDSelection(const Game &game);
     /** Installs a HUD drawn by \p gui as the game's, unloaded otherwise. */
     static HUD &installHUD(Game &game, std::shared_ptr<gui::IGUI> gui);
+    /** Makes \p hud, initialised, the game's. */
+    static HUD &adoptHUD(Game &game, std::unique_ptr<HUD> hud);
     /** Shows the target menu over \p target, one entry in each column. */
     static void showHUDTargetMenu(HUD &hud, std::shared_ptr<Object> target);
     /** The screen point at the top left of a target menu column. */

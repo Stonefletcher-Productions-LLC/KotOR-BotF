@@ -70,6 +70,11 @@ using namespace reone::gui;
 using namespace reone::resource;
 using namespace testing;
 
+HUD &reone::game::TestGameModule::adoptHUD(Game &game, std::unique_ptr<HUD> hud) {
+    game._hud = std::move(hud);
+    return *game._hud;
+}
+
 namespace reone::game {
 
 class K1HUDTestAccess {
@@ -152,7 +157,9 @@ public:
         static const std::vector<std::string> kPauseTags {"BTN_UNPAUSE", "LBL_PAUSEREASON", "LBL_PRESS"};
         // And its area transition banner binds these (upstream #383 colours them).
         static const std::vector<std::string> kTransitionTags {"LBL_DESCRIPTION", "LBL_ICON", "LBL_TEXTBG"};
-        for (const auto &tag : name.rfind("pause", 0) == 0 ? kPauseTags : name.rfind("areatrans", 0) == 0 ? kTransitionTags : _tags) {
+        std::vector<std::string> layoutTags = _tags;
+        layoutTags.insert(layoutTags.end(), moreTags.begin(), moreTags.end());
+        for (const auto &tag : name.rfind("pause", 0) == 0 ? kPauseTags : name.rfind("areatrans", 0) == 0 ? kTransitionTags : layoutTags) {
             auto type = controlTypeFor(tag);
             generated::GUI_CONTROLS definition;
             definition.CONTROLTYPE = static_cast<int>(type);
@@ -173,6 +180,8 @@ public:
     }
 
     bool refuseK2Layouts {false};
+    /** Tags every HUD layout has besides the HUD's own (the bark bubble's text, for one). */
+    std::vector<std::string> moreTags;
     /** The HUD layout's root extent: a high-resolution pack authors a larger canvas. */
     glm::ivec2 canvas {800, 600};
     /** Authored extents by tag, for the HUD layout. */
@@ -915,6 +924,41 @@ TEST(K1HUDDifficulty, damage_percent_rules_follow_k2_at_other_columns) {
     // Same-side hits are never adjusted.
     EXPECT_EQ(3, adjustDamageRollForDifficulty(dmeasy, 3, 8, true, true, random.fn()));
     EXPECT_EQ(3, adjustDamageRollForDifficulty(dmeasy, 3, 8, false, false, random.fn()));
+}
+
+// Co-op playtest (K1 end_m01aa, a guest): a bark left on screen is taken
+// down as a module loads or a conversation opens (Game::clearBarkBubble),
+// and the bubble's own timer does not bring it back.
+TEST_F(K1HUD, a_bark_on_screen_is_taken_down_and_stays_down) {
+    Session session(engine, false);
+    session.mainGuis.moreTags = {"LBL_BARKTEXT"};
+    auto hud = std::make_unique<HUD>(session.game, session.services);
+    hud->init();
+    auto &adopted = TestGameModule::adoptHUD(session.game, std::move(hud));
+    EXPECT_FALSE(session.game.isBarkBubbleShown());
+
+    session.game.setBarkBubbleText("Good thing we have medpacs to heal our wounds.", 8.0f);
+    ASSERT_TRUE(session.game.isBarkBubbleShown());
+
+    session.game.clearBarkBubble();
+    EXPECT_FALSE(session.game.isBarkBubbleShown());
+    EXPECT_TRUE(adopted.barkBubble().barkText().empty());
+    adopted.barkBubble().update(1.0f);
+    EXPECT_FALSE(session.game.isBarkBubbleShown());
+
+    // Clearing with nothing up is harmless, and a later bark shows.
+    session.game.clearBarkBubble();
+    session.game.setBarkBubbleText("Halt!", 3.0f);
+    EXPECT_TRUE(session.game.isBarkBubbleShown());
+    EXPECT_EQ("Halt!", adopted.barkBubble().barkText());
+}
+
+// A HUD not yet initialised (installHUD) has no bubble: clearing is harmless.
+TEST_F(K1HUD, clearing_a_bark_without_a_bark_bubble_is_harmless) {
+    Session session(engine, false);
+    TestGameModule::installHUD(session.game, std::make_shared<NiceMock<MockGUI>>());
+    session.game.clearBarkBubble();
+    EXPECT_FALSE(session.game.isBarkBubbleShown());
 }
 
 TEST(K1HUDDifficulty, default_normal_difficulty_keeps_the_damage_unchanged) {
