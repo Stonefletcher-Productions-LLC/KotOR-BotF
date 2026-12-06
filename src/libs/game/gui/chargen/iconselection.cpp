@@ -204,10 +204,6 @@ std::shared_ptr<IconChain> addIconSelectionChain(
     cellStyle.dimLockedBackground = !tslPresentation;
     cellStyle.drawItemBorderFill = true;
     cellStyle.drawItemBorderBeforeIcon = tslPresentation;
-    // A feat or power picked out stays picked out while the chart scrolls,
-    // as its name and description do: Select then chooses it, rather than
-    // doing nothing for a focus the scroll took away (#169).
-    cellStyle.keepFocusOnScroll = true;
     chain->setCellStyle(std::move(cellStyle));
     chain->setScrollBar(std::move(scrollBar));
     chain->setOnItemFocus(std::move(callbacks.onItemFocus));
