@@ -18,6 +18,7 @@
 #include "reone/game/action.h"
 #include "reone/game/autolevel.h"
 #include "reone/game/cameo.h"
+#include "reone/game/easteregg.h"
 #include "reone/game/coopcast.h"
 #include "reone/game/coopreplication.h"
 #include "reone/game/coopsession.h"
@@ -1382,6 +1383,9 @@ std::shared_ptr<Object> CoopSession::clientSpawnStandIn(Replica &replica) {
     auto module = _game.module();
     if (!module || !module->area() || !parseCoopStandInResRef(s.resref, appearance, gender, source, &templ)) {
         return nullptr;
+    }
+    if (int row = stagePropRowForTemplate(templ); row >= 0) {
+        return clientSpawnStageProp(replica, row); // an easter-egg prop (easteregg.h)
     }
     std::shared_ptr<Creature> standIn;
     try {

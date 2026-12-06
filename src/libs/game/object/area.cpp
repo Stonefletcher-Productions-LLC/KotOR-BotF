@@ -2140,7 +2140,8 @@ std::vector<std::shared_ptr<Creature>> Area::getFactionMembers(Faction faction) 
     for (const auto &object : getObjectsByType(ObjectType::Creature)) {
         auto creature = std::static_pointer_cast<Creature>(object);
         // Co-op: Shepard cameos are no faction's members (scripts never see them).
-        if (creature->faction() == faction && !creature->isCameo()) {
+        // Easter-egg stage props (easteregg.h) neither.
+        if (creature->faction() == faction && !creature->isCameo() && !creature->isStageProp()) {
             members.push_back(std::move(creature));
         }
     }
@@ -4488,6 +4489,9 @@ std::optional<std::reference_wrapper<const Object>> Area::findNearestObject(cons
         if (isCameoObject(object)) {
             return; // a stage prop: scripts never find it
         }
+        if (isStagePropObject(object)) {
+            return; // an easter-egg prop (easteregg.h): scripts never find it
+        }
         candidates.emplace_back(object, object.getSquareDistanceTo(origin));
     };
     for (std::ptrdiff_t step = 1; step <= count; ++step) {
@@ -4638,6 +4642,9 @@ bool Area::matchesCriterias(const Creature &creature, const SearchCriteriaList &
                             std::optional<std::reference_wrapper<const Object>> searching) const {
     if (creature.isCameo()) {
         return false; // a stage prop: no script search finds it
+    }
+    if (creature.isStageProp()) {
+        return false; // an easter-egg prop (easteregg.h): no script search finds it
     }
     std::optional<std::reference_wrapper<const Creature>> searchingCreature;
     if (searching) {
@@ -5016,6 +5023,9 @@ void Area::updatePerceptionPair(
     }
     if (observer->isCameo() || target->isCameo()) {
         return; // a stage prop neither sees nor is seen
+    }
+    if (observer->isStageProp() || target->isStageProp()) {
+        return; // an easter-egg prop (easteregg.h) neither sees nor is seen
     }
     auto leader = _game.party().getLeader();
     const bool controlled = observer == leader;

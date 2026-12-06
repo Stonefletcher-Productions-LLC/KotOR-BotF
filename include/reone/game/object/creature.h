@@ -1265,6 +1265,13 @@ public:
      */
     bool isCameo() const { return _cameo; }
     /**
+     * Ours: an easter-egg stage prop (easteregg.h), or -1. A prop is inert:
+     * scripts never see it (searches, shapes, faction loops), nothing
+     * perceives it, a click shows one of its lines, and it is never saved.
+     */
+    int stagePropRow() const { return _stagePropRow; }
+    bool isStageProp() const { return _stagePropRow >= 0; }
+    /**
      * Ours: a creature that lives only for this session and is never written
      * to a save (a co-op guest's character: its player's machine keeps it).
      * The save leaves it in the world as it is, with no GIT record.
@@ -1365,6 +1372,7 @@ public:
     void setAssignedPuppet(int puppet) { _assignedPuppet = puppet; }
     void setPuppet(bool puppet) { _puppet = puppet; }
     void setCameo(bool cameo) { _cameo = cameo; }
+    void setStagePropRow(int row) { _stagePropRow = row; }
     void setSaveExcluded(bool excluded) { _saveExcluded = excluded; }
     /**
      * Its player is steering it right now (a co-op guest's movement keys):
@@ -3358,6 +3366,7 @@ private:
     // Ours: co-op presence, P1 combat (handover, auto-combat, Cancel Combat),
     // party follow and kept presentation state. None of it is saved.
     bool _cameo {false};
+    int _stagePropRow {-1};
     bool _saveExcluded {false};
     bool _coopPartyCharacter {false};
     std::optional<int> _headOverride; /**< DuplicateHeadAppearance; runtime only */
@@ -4097,16 +4106,22 @@ inline bool isCameoObject(const Object &object) {
     return object.type() == ObjectType::Creature && static_cast<const Creature &>(object).isCameo();
 }
 
+/** Ours: whether the object is an easter-egg stage prop (see Creature::isStageProp). */
+inline bool isStagePropObject(const Object &object) {
+    return object.type() == ObjectType::Creature && static_cast<const Creature &>(object).isStageProp();
+}
+
 /**
- * Ours: whether a save leaves the object out: an ambient cameo, or a creature
- * that is never saved (see Creature::isSaveExcluded).
+ * Ours: whether a save leaves the object out: an ambient cameo, an
+ * easter-egg stage prop, or a creature that is never saved (see
+ * Creature::isSaveExcluded).
  */
 inline bool isUnsavedObject(const Object &object) {
     if (object.type() != ObjectType::Creature) {
         return false;
     }
     const auto &creature = static_cast<const Creature &>(object);
-    return creature.isCameo() || creature.isSaveExcluded();
+    return creature.isCameo() || creature.isStageProp() || creature.isSaveExcluded();
 }
 
 } // namespace game

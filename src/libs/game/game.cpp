@@ -2274,6 +2274,7 @@ void Game::tick(float dt) {
 
     if (_tickCount % 15 == 0) {
         _cameos.update(*this);
+        _stageProps.update(*this);
     }
 
     // Pazaak's boxes that waited behind a box over them, as the window's

@@ -28,6 +28,7 @@
 #include "reone/game/gui/dialog.h"
 #include "reone/game/location.h"
 #include "reone/game/cameo.h"
+#include "reone/game/easteregg.h"
 #include "reone/game/object/area.h"
 #include "reone/game/object/creature.h"
 #include "reone/game/object/door.h"
@@ -1115,8 +1116,11 @@ void CoopSession::hostDetectModuleChange() {
     for (const auto &[id, source] : _standInSource) {
         auto templ = _standInTemplate.find(id);
         auto creature = _game.getObjectById<Creature>(id);
-        if (source == id && templ != _standInTemplate.end() && templ->second == kCoopCameoTemplate && creature &&
-            creature->isCameo() && isInArea(*current->area(), *creature)) {
+        // The easter-egg props (easteregg.h) the same way.
+        const bool cameo = templ != _standInTemplate.end() && templ->second == kCoopCameoTemplate && creature && creature->isCameo();
+        const bool prop = templ != _standInTemplate.end() && stagePropRowForTemplate(templ->second) >= 0 && creature &&
+                          creature->isStageProp();
+        if (source == id && (cameo || prop) && isInArea(*current->area(), *creature)) {
             keptSource[id] = source;
             keptTemplate[id] = templ->second;
         }

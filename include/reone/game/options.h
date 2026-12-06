@@ -171,6 +171,10 @@ struct GameOptions {
     // Shepard cameos (cameo.h, Options > Gameplay > "Cameos"): John Shepard
     // stands in the background of a few places. On by default; a host setting in co-op.
     bool cameos {true};
+    // Easter eggs (easteregg.h, Options > Gameplay > "Easter eggs"): a few
+    // silly stage props, Jar Jar Binks in the Taris apartment. On by default;
+    // a host setting in co-op (guests see the host's).
+    bool easterEggs {true};
 
     KeybindOptions &activeKeybinds() {
         return keybinds.at(activeKeybindsIndex);

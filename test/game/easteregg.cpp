@@ -1,0 +1,370 @@
+/* Copyright (c) 2026 The reone project contributors */
+
+// Easter-egg stage props (easteregg.h): Jar Jar Binks in the Taris
+// apartment. The table, the spawn (once, on the floor, behind the option),
+// the inert rules (scripts never see him, nothing perceives or targets him,
+// a click only floats a line) and the wire template. What a save keeps is in
+// modulesnapshot.cpp, the co-op replica in coopnet.cpp.
+
+#include <gmock/gmock.h>
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <set>
+
+#include "../fixtures/engine.h"
+#include "../fixtures/game.h"
+
+#include "reone/game/coopstandin.h"
+#include "reone/game/easteregg.h"
+#include "reone/game/game.h"
+#include "reone/game/location.h"
+#include "reone/game/object/area.h"
+#include "reone/game/object/creature.h"
+#include "reone/game/object/module.h"
+#include "reone/game/party.h"
+#include "reone/game/script/routines.h"
+#include "reone/resource/2da.h"
+#include "reone/resource/gff.h"
+#include "reone/scene/collision.h"
+#include "reone/script/executioncontext.h"
+#include "reone/script/variable.h"
+
+using namespace reone;
+using namespace reone::game;
+using namespace reone::resource;
+using namespace reone::script;
+using namespace testing;
+
+// The table
+
+TEST(StageProp, jar_jar_stands_in_the_taris_apartment_and_nowhere_else) {
+    auto wanted = stagePropsWanted("tar_m02af", true);
+    ASSERT_EQ(1u, wanted.size());
+    const auto &row = stagePropRows().at(wanted[0]);
+    EXPECT_STREQ("Jar Jar Binks", row.name);
+    EXPECT_EQ(450, row.appearance) << "appearance.2da Alien_Twilek_Male_Orange";
+    EXPECT_EQ(wanted, stagePropsWanted("TAR_M02AF", true)) << "whatever the case";
+    EXPECT_TRUE(stagePropsWanted("tar_m02af", false).empty()) << "the option off";
+    EXPECT_TRUE(stagePropsWanted("tar_m02aa", true).empty());
+    EXPECT_TRUE(stagePropsWanted("danm14aa", true).empty());
+}
+
+TEST(StageProp, every_row_is_well_formed) {
+    std::set<std::string> keys;
+    for (int i = 0; i < static_cast<int>(stagePropRows().size()); ++i) {
+        const auto &row = stagePropRows()[i];
+        EXPECT_TRUE(keys.insert(row.key).second) << "one key per row: " << row.key;
+        EXPECT_TRUE(isCoopTemplateName(stagePropTemplate(i))) << stagePropTemplate(i) << ": the wire takes it";
+        EXPECT_EQ(i, stagePropRowForTemplate(stagePropTemplate(i)));
+        EXPECT_FALSE(std::string(row.name).empty());
+        EXPECT_GE(row.appearance, 0);
+        EXPECT_FALSE(row.lines.empty()) << "a click says something";
+        for (const char *line : row.lines) {
+            EXPECT_FALSE(std::string(line).empty());
+        }
+    }
+}
+
+TEST(StageProp, a_template_names_a_row_only_with_the_prefix_and_a_known_key) {
+    EXPECT_EQ(0, stagePropRowForTemplate("coop_egg_jarjar"));
+    EXPECT_EQ(-1, stagePropRowForTemplate("coop_egg_"));
+    EXPECT_EQ(-1, stagePropRowForTemplate("coop_egg_nobody"));
+    EXPECT_EQ(-1, stagePropRowForTemplate("jarjar"));
+    EXPECT_EQ(-1, stagePropRowForTemplate("p_carth"));
+    EXPECT_EQ(-1, stagePropRowForTemplate(""));
+}
+
+// The stage prop
+
+namespace {
+
+std::shared_ptr<TwoDA> table(const std::vector<std::string> &columns, const std::vector<std::vector<std::string>> &rows) {
+    TwoDA::Builder builder;
+    builder.columns(columns);
+    for (const auto &row : rows) {
+        builder.row(row);
+    }
+    return std::shared_ptr<TwoDA>(builder.build());
+}
+
+class StagePropTest : public Test {
+protected:
+    void SetUp() override {
+        _engine.init();
+        _game = std::make_unique<Game>(GameID::KotOR, std::filesystem::path {}, _engine.options(), _engine.services(), _console);
+        _game->initLocalServices();
+        _routines = std::make_unique<Routines>(GameID::KotOR, _game.get(), &_engine.services());
+        _routines->init();
+        ON_CALL(_engine.sceneModule().graphs(), get(_)).WillByDefault(ReturnRef(_sceneGraph));
+        ON_CALL(_sceneGraph, testElevation(_, _))
+            .WillByDefault(Invoke([](const glm::vec3 &position, scene::Collision &collision) {
+                collision.intersection = glm::vec3(position.x, position.y, 0.25f);
+                collision.user = nullptr;
+                return true;
+            }));
+        // Upstream reads appearance.2da while it loads a look: rows up to his.
+        std::vector<std::vector<std::string>> appearanceRows(500, {"S", "1", "1", "-1", "", "", ""});
+        ON_CALL(_engine.resourceModule().twoDas(), get("appearance"))
+            .WillByDefault(Return(table({"modeltype", "walkdist", "rundist", "footsteptype", "envmap", "race", "racetex"}, appearanceRows)));
+        _engine.options().game.easterEggs = true;
+
+        _area = _game->newArea();
+        TestGameModule::setActiveModuleArea(*_game, _area);
+        _player = _game->newCreature();
+        _player->setTag("player");
+        _player->setFaction(Faction::Player);
+        _player->setPosition(glm::vec3(0.0f));
+        _area->add(_player);
+        _game->party().addMember(kNpcPlayer, _player);
+        _game->party().setPlayer(_player);
+        _game->stageProps().lenient = true; // the test engine has no screens
+    }
+
+    void enterModule(const std::string &name) {
+        auto ifo = Gff::Builder()
+                       .field(Gff::Field::newCExoLocString("Mod_Name", -1, name))
+                       .field(Gff::Field::newResRef("Mod_Entry_Area", "entryarea"))
+                       .build();
+        TestGameModule::loadModuleInfo(*_game->module(), name, *ifo);
+    }
+
+    std::vector<std::shared_ptr<Creature>> props() {
+        std::vector<std::shared_ptr<Creature>> result;
+        for (const auto &object : _area->getObjectsByType(ObjectType::Creature)) {
+            auto creature = std::static_pointer_cast<Creature>(object);
+            if (creature->isStageProp() && !_area->isObjectPendingDestruction(*creature)) {
+                result.push_back(creature);
+            }
+        }
+        return result;
+    }
+
+    std::shared_ptr<Creature> jarJar() {
+        enterModule("tar_m02af");
+        _game->stageProps().update(*_game);
+        auto found = props();
+        return found.size() == 1 ? found[0] : nullptr;
+    }
+
+    std::shared_ptr<Creature> addCreature(const std::string &tag, glm::vec3 position, Faction faction = Faction::Hostile1) {
+        auto creature = _game->newCreature();
+        creature->setTag(tag);
+        creature->setPosition(position);
+        creature->setFaction(faction);
+        // An NPC record (upstream creatures start as PCs) with hit points: alive.
+        creature->setPC(false);
+        creature->setMaxHitPoints(10);
+        creature->setCurrentHitPoints(10);
+        _area->add(creature);
+        return creature;
+    }
+
+    Variable call(const std::string &name, std::vector<Variable> args, const std::shared_ptr<Object> &caller = nullptr) {
+        _execution.args.erase(
+            std::remove_if(_execution.args.begin(), _execution.args.end(), [](const Argument &arg) { return arg.kind == ArgKind::Caller; }),
+            _execution.args.end());
+        if (caller) {
+            _execution.args.insert(_execution.args.begin(), Argument(ArgKind::Caller, Variable::ofObject(caller->id())));
+        }
+        _execution.routines = _routines.get();
+        return _routines->get(_routines->getIndexByName(name)).invoke(args, _execution);
+    }
+
+    TestEngine _engine;
+    StubConsole _console;
+    NiceMock<scene::MockSceneGraph> _sceneGraph;
+    std::unique_ptr<Game> _game;
+    std::unique_ptr<Routines> _routines;
+    std::shared_ptr<Area> _area;
+    std::shared_ptr<Creature> _player;
+    ExecutionContext _execution;
+};
+
+} // namespace
+
+TEST_F(StagePropTest, jar_jar_is_spawned_once_at_the_apartment_spot_on_the_floor) {
+    auto prop = jarJar();
+    ASSERT_TRUE(prop);
+    const auto &row = stagePropRows().at(stagePropsWanted("tar_m02af", true).at(0));
+    EXPECT_EQ("Jar Jar Binks", prop->name());
+    EXPECT_EQ(450, prop->appearance());
+    EXPECT_FLOAT_EQ(row.x, prop->position().x);
+    EXPECT_FLOAT_EQ(row.y, prop->position().y);
+    EXPECT_FLOAT_EQ(0.25f, prop->position().z) << "on the walkmesh";
+    EXPECT_EQ(std::string(kStagePropTag), prop->tag()) << "a tag no script keys on";
+    EXPECT_EQ(std::vector<int> {0}, _game->stageProps().active());
+    EXPECT_EQ(prop, _game->stageProps().creatureFor(*_game, 0));
+
+    // Later looks do not add a second one.
+    for (int i = 0; i < 3; ++i) {
+        _game->stageProps().update(*_game);
+    }
+    EXPECT_EQ(1u, props().size());
+}
+
+TEST_F(StagePropTest, he_is_inert_a_puppet_with_nothing_to_run_and_outside_the_party) {
+    auto prop = jarJar();
+    ASSERT_TRUE(prop);
+    EXPECT_TRUE(prop->isPuppet());
+    EXPECT_FALSE(_game->party().isMember(*prop)) << "not in the party";
+    EXPECT_EQ(1, _game->party().getSize());
+    EXPECT_TRUE(prop->conversation().empty()) << "not recruitable, nothing to talk about";
+    EXPECT_TRUE(prop->plotFlag()) << "nothing can hurt him";
+    EXPECT_EQ(Faction::Player, prop->faction()) << "no hostile's enemy";
+    EXPECT_TRUE(prop->getOnHeartbeat().empty());
+    EXPECT_TRUE(prop->getOnDialogue().empty());
+    EXPECT_TRUE(prop->getOnDisturbed().empty());
+    EXPECT_TRUE(prop->getOnEndDialogue().empty());
+    EXPECT_TRUE(prop->getOnSpellAt().empty());
+    EXPECT_TRUE(prop->getOnEndRound().empty());
+    EXPECT_FALSE(prop->isCameo()) << "a mechanism of its own";
+    EXPECT_TRUE(isUnsavedObject(*prop)) << "never written into a save";
+}
+
+TEST_F(StagePropTest, the_option_removes_him_and_brings_him_back) {
+    ASSERT_TRUE(jarJar());
+    _engine.options().game.easterEggs = false;
+    _game->stageProps().update(*_game);
+    EXPECT_TRUE(props().empty());
+    EXPECT_TRUE(_game->stageProps().active().empty());
+
+    _engine.options().game.easterEggs = true;
+    _game->stageProps().update(*_game);
+    EXPECT_EQ(1u, props().size());
+}
+
+TEST_F(StagePropTest, the_option_off_from_the_start_never_spawns_him) {
+    _engine.options().game.easterEggs = false;
+    EXPECT_FALSE(jarJar());
+    EXPECT_TRUE(props().empty());
+}
+
+TEST_F(StagePropTest, another_module_gets_none_and_a_spot_without_floor_waits_for_it) {
+    enterModule("tar_m02aa");
+    _game->stageProps().update(*_game);
+    EXPECT_TRUE(props().empty());
+
+    enterModule("tar_m02af");
+    ON_CALL(_sceneGraph, testElevation(_, _)).WillByDefault(Return(false));
+    _game->stageProps().update(*_game);
+    EXPECT_TRUE(props().empty()) << "a spot the walkmesh does not have gets no prop";
+
+    // The room streams in later: he turns up then, once.
+    ON_CALL(_sceneGraph, testElevation(_, _))
+        .WillByDefault(Invoke([](const glm::vec3 &position, scene::Collision &collision) {
+            collision.intersection = glm::vec3(position.x, position.y, 0.25f);
+            collision.user = nullptr;
+            return true;
+        }));
+    _game->stageProps().update(*_game);
+    EXPECT_EQ(1u, props().size());
+    _game->stageProps().update(*_game);
+    EXPECT_EQ(1u, props().size());
+}
+
+TEST_F(StagePropTest, script_searches_never_find_him) {
+    auto prop = jarJar();
+    ASSERT_TRUE(prop);
+    auto bystander = addCreature("bystander", prop->position() + glm::vec3(3.0f, 0.0f, 0.0f), Faction::Player);
+    addCreature("hostile", prop->position() + glm::vec3(30.0f, 0.0f, 0.0f), Faction::Hostile1);
+
+    // Nearest object of the creature type, from beside him.
+    auto nearestObject = call("GetNearestObject", {Variable::ofInt(1), Variable::ofObject(prop->id()), Variable::ofInt(1)}, _player);
+    EXPECT_NE(prop->id(), nearestObject.objectId);
+    // Objects in the area: every creature but him.
+    std::set<uint32_t> seen;
+    uint32_t id = call("GetFirstObjectInArea", {Variable::ofObject(_area->id()), Variable::ofInt(1)}, _player).objectId;
+    while (id != kObjectInvalid && seen.size() < 16) {
+        seen.insert(id);
+        id = call("GetNextObjectInArea", {Variable::ofObject(_area->id()), Variable::ofInt(1)}, _player).objectId;
+    }
+    EXPECT_EQ(0u, seen.count(prop->id()));
+    EXPECT_EQ(1u, seen.count(bystander->id()));
+    // Objects in a shape around him.
+    std::vector<Variable> shape {Variable::ofInt(4), Variable::ofFloat(2.0f),
+                                 Variable::ofLocation(std::make_shared<Location>(prop->position(), 0.0f)), Variable::ofInt(0),
+                                 Variable::ofInt(1), Variable::ofVector(glm::vec3(0.0f))};
+    EXPECT_EQ(kObjectInvalid, call("GetFirstObjectInShape", shape, _player).objectId);
+    // A faction loop over the Player faction: not him.
+    std::set<uint32_t> members;
+    uint32_t member = call("GetFirstFactionMember", {Variable::ofObject(_player->id()), Variable::ofInt(0)}, _player).objectId;
+    while (member != kObjectInvalid && members.size() < 16) {
+        members.insert(member);
+        member = call("GetNextFactionMember", {Variable::ofObject(_player->id()), Variable::ofInt(0)}, _player).objectId;
+    }
+    EXPECT_EQ(0u, members.count(prop->id()));
+    for (const auto &creature : _area->getFactionMembers(Faction::Player)) {
+        EXPECT_NE(prop, creature) << "no faction's member";
+    }
+    // The nearest creature to a spot beside him.
+    auto nearest = _area->getNearestCreatureToLocation(Location(prop->position(), 0.0f), {{CreatureType::IsAlive, 1}}, 0);
+    if (nearest) {
+        EXPECT_NE(prop->id(), nearest->id());
+    }
+}
+
+TEST_F(StagePropTest, nothing_perceives_him_and_he_perceives_nothing) {
+    auto prop = jarJar();
+    ASSERT_TRUE(prop);
+    auto guard = addCreature("guard", prop->position() + glm::vec3(2.0f, 0.0f, 0.0f), Faction::Hostile1);
+    _area->refreshPerceptionFor(*prop);
+    _area->refreshPerceptionFor(*guard);
+    EXPECT_FALSE(guard->perception().sees(prop->id()));
+    EXPECT_FALSE(guard->perception().hears(prop->id()));
+    EXPECT_FALSE(prop->perception().sees(guard->id()));
+}
+
+TEST_F(StagePropTest, a_click_floats_one_of_his_lines_and_does_nothing_else) {
+    auto prop = jarJar();
+    ASSERT_TRUE(prop);
+    ASSERT_TRUE(_game->module());
+    _engine.options().game.feedback.floatingNumbers = true;
+    const auto &lines = stagePropRows().at(0).lines;
+    TestGameModule::clickCreature(*_game->module(), prop);
+    EXPECT_TRUE(_player->actions().empty()) << "no attack, no walk, no conversation";
+    EXPECT_EQ(Game::Screen::None, _game->currentScreen()) << "no dialogue opened";
+    int floating = 0;
+    for (const char *line : lines) {
+        floating += _game->floatingText().hasText(prop->id(), line) ? 1 : 0;
+    }
+    EXPECT_EQ(1, floating) << "one of his lines floats over him";
+
+    // The lines take turns: a full round shows each once.
+    std::set<std::string> said;
+    for (size_t i = 0; i < lines.size(); ++i) {
+        said.insert(stagePropClicked(*_game, *prop));
+    }
+    EXPECT_EQ(lines.size(), said.size());
+}
+
+TEST_F(StagePropTest, with_floating_text_off_the_bark_bubble_says_it) {
+    auto prop = jarJar();
+    ASSERT_TRUE(prop);
+    _engine.options().game.feedback.floatingNumbers = false;
+    auto line = stagePropClicked(*_game, *prop);
+    EXPECT_FALSE(line.empty());
+    EXPECT_FALSE(_game->floatingText().hasText(prop->id(), line));
+}
+
+TEST_F(StagePropTest, the_area_unloading_forgets_him_and_the_next_visit_spawns_him_again) {
+    ASSERT_TRUE(jarJar());
+
+    auto next = _game->newArea();
+    TestGameModule::replaceActiveModule(*_game, next);
+    _game->stageProps().update(*_game); // no leader in the new module yet: nothing, and the director forgets
+    EXPECT_TRUE(_game->stageProps().active().empty());
+    _area = next;
+    auto ifo = Gff::Builder()
+                   .field(Gff::Field::newCExoLocString("Mod_Name", -1, "tar_m02af"))
+                   .field(Gff::Field::newResRef("Mod_Entry_Area", "entryarea"))
+                   .build();
+    TestGameModule::loadModuleInfo(*_game->module(), "tar_m02af", *ifo);
+    auto player = _game->newCreature();
+    player->setTag("player");
+    _area->add(player);
+    _game->party().addMember(kNpcPlayer, player);
+    _game->party().setPlayer(player);
+    _game->stageProps().update(*_game);
+    EXPECT_EQ(1u, props().size());
+}

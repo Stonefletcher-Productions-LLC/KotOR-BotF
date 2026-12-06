@@ -84,6 +84,7 @@
 #include "journal.h"
 #include "coopchatui.h"
 #include "cameo.h"
+#include "easteregg.h"
 #include "keymap.h"
 #include "padinput.h"
 #include "location.h"
@@ -420,6 +421,8 @@ public:
     CoopScriptAnalysis &coopScriptAnalysis();
     /** Shepard cameos (cameo.h). */
     CameoDirector &cameos() { return _cameos; }
+    /** Easter-egg stage props (easteregg.h). */
+    StagePropDirector &stageProps() { return _stageProps; }
     /** The co-op chat line the player types into, for the HUD to draw. */
     const CoopChatInput &chatInput() const { return _chatInput; }
 
@@ -3389,6 +3392,8 @@ private:
 
     // Shepard cameos (cameo.h): the area's stage props, kept in step each few ticks.
     CameoDirector _cameos;
+    // Easter-egg stage props (easteregg.h): kept in step each few ticks.
+    StagePropDirector _stageProps;
 
     void loadUserSettings();
     /** Keys the in-game keymap dispatches itself (p1_ui.md, "Key bindings"). */

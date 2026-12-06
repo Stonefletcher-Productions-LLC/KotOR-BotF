@@ -471,6 +471,13 @@ public:
     void hostForgetCameo(uint32_t creatureId);
     /** Host: a guest plays John Shepard in this module (the cameo yields to them). */
     bool hostGuestPlaysShepard(const std::string &module) const;
+    /**
+     * Host: an easter-egg stage prop (easteregg.h) goes out to guests as an
+     * ownerless stand-in whose template field names its row. Forget it when
+     * it is removed: the guest drops its replica with the host's object.
+     */
+    void hostRegisterStageProp(uint32_t creatureId, const std::string &templ);
+    void hostForgetStageProp(uint32_t creatureId);
     /** An item a Story Mode stand-in carries or wears: never the party's, it goes with the stand-in. */
     bool isStandInItem(uint32_t itemId) const;
 
@@ -1414,6 +1421,8 @@ private:
                             bool anchorFirst, const std::string &who);
     void hostDespawnStandIn(HostClient &client, bool remember);
     std::shared_ptr<Object> clientSpawnStandIn(Replica &replica);
+    /** An easter-egg prop the host announced (easteregg.cpp): built from its row here. */
+    std::shared_ptr<Object> clientSpawnStageProp(Replica &replica, int row);
     // Who a stand-in is (coopcast.h): the decision, what it rests on, the build.
     CoopCastInput hostCastInput(const HostClient &client) const;
     const CoopCastChoice &hostDecideCast(HostClient &client);

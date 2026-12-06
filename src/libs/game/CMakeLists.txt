@@ -28,6 +28,7 @@ set(GAME_HEADERS
     ${GAME_INCLUDE_DIR}/dedicatedgame.h
     ${GAME_INCLUDE_DIR}/cooploot.h
     ${GAME_INCLUDE_DIR}/coopidmap.h
+    ${GAME_INCLUDE_DIR}/easteregg.h
     ${GAME_INCLUDE_DIR}/coopreplication.h
     ${GAME_INCLUDE_DIR}/coopsession.h
     ${GAME_INCLUDE_DIR}/autolevel.h
@@ -657,6 +658,7 @@ set(GAME_SOURCES
     ${GAME_SOURCE_DIR}/coopminigame.cpp
     ${GAME_SOURCE_DIR}/swoopautopilot.cpp
     ${GAME_SOURCE_DIR}/coopmg.cpp
+    ${GAME_SOURCE_DIR}/easteregg.cpp
     ${GAME_SOURCE_DIR}/coopinventory.cpp
     ${GAME_SOURCE_DIR}/autolevel.cpp
     ${GAME_SOURCE_DIR}/cameo.cpp

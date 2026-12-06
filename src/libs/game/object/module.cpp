@@ -17,6 +17,7 @@
 
 #include "reone/system/portablemath.h"
 #include "reone/game/cameo.h"
+#include "reone/game/easteregg.h"
 #include "reone/game/coopsession.h"
 #include "reone/game/object/module.h"
 
@@ -768,6 +769,12 @@ void Module::onObjectClick(const std::shared_ptr<Object> &object, bool sound) {
         cameoBark(static_cast<Creature &>(*object));
         return;
     }
+    // An easter-egg prop (easteregg.h): one of its silly lines floats over
+    // it, here and only here (a co-op client shows it locally, no command).
+    if (isStagePropObject(*object)) {
+        stagePropClicked(_game, static_cast<Creature &>(*object));
+        return;
+    }
     // A co-op client's click is a command to the host, never a local action.
     if (auto *coop = _game.coop(); coop && coop->interceptClick(object)) {
         return;
@@ -811,6 +818,10 @@ bool Module::isHostileToPartyLeader(const Creature &creature) const {
 void Module::onCreatureClick(const std::shared_ptr<Creature> &creature, bool sound) {
     if (creature && creature->isCameo()) {
         cameoBark(*creature); // a stage prop: one line, nothing more
+        return;
+    }
+    if (creature && creature->isStageProp()) {
+        stagePropClicked(_game, *creature); // an easter-egg prop: one line, nothing more
         return;
     }
     debug(LogChannel::Global, "Module: click: creature '%s', faction %d", creature->tag(), static_cast<int>(creature->faction()));
