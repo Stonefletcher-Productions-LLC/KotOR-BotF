@@ -401,6 +401,24 @@ void CoopSession::pollNetwork() {
         // In the lobby (no module came yet) the guest is in its menus: it
         // hears there too, unless the Co-op screen is open and says it.
         const bool lobby = _module.module.empty() && !_moduleLoaded && !_game.movie() && !_game.coopMenuOpen();
+        // Reconnecting after a drop: nothing moves until the host is back,
+        // which may be never (a host whose game closed without a goodbye).
+        // Say so, and give a way out besides waiting out the window.
+        if (_reconnecting && !_reconnectPromptShown && showsPrompts() && _game.currentScreen() == Game::Screen::InGame) {
+            if (!_game._confirmPopup) {
+                _game._confirmPopup = _game.tryLoadGUI<ConfirmPopup>();
+            }
+            if (_game._confirmPopup && !_game._confirmPopup->isVisible()) {
+                _reconnectPromptShown = true;
+                Game &game = _game;
+                _game._confirmPopup->showChoices(
+                    "Lost the connection to the host. Reconnecting...\n\nNothing moves until the host is back. "
+                    "If the host has left, leave the game.",
+                    // Escape answers as Cancel, the second choice: it keeps waiting.
+                    {{"Leave the game", [&game]() { game.endCoopSession(); }}, {"Keep waiting", {}}});
+                _reconnectPromptSerial = _game._confirmPopup->serial();
+            }
+        }
         if (_lostShown || !showsPrompts() || !lost ||
             (_game.currentScreen() != Game::Screen::InGame && (!pairedMode() || _game.movie()) && !lobby)) {
             return;
@@ -408,7 +426,7 @@ void CoopSession::pollNetwork() {
         if (!_game._confirmPopup) {
             _game._confirmPopup = _game.tryLoadGUI<ConfirmPopup>();
         }
-        if (_game._confirmPopup && (!_game._confirmPopup->isVisible() || (pairedMode() && _defeatShown))) {
+        if (_game._confirmPopup && (!_game._confirmPopup->isVisible() || (pairedMode() && _defeatShown) || reconnectPromptUp())) {
             _lostShown = true;
             Game &game = _game;
             _game._confirmPopup->showChoices(failureMessage(), {{"OK", [&game]() { game.endCoopSession(); }}});
@@ -550,6 +568,11 @@ void CoopSession::clientHandleDisconnect(const std::string &reason) {
         _nextReconnect = now + kReconnectEvery; // this attempt failed: the next one soon
     }
     _clientState = ClientState::Reconnecting;
+}
+
+bool CoopSession::reconnectPromptUp() const {
+    return _reconnectPromptShown && _game._confirmPopup && _game._confirmPopup->isVisible() &&
+           _game._confirmPopup->serial() == _reconnectPromptSerial;
 }
 
 void CoopSession::simulateDrop() {
@@ -3008,6 +3031,10 @@ void CoopSession::clientHandleMessage(const std::vector<uint8_t> &data) {
             _clientState = ClientState::Joined;
             bool back = _reconnecting;
             _reconnecting = false;
+            if (reconnectPromptUp()) {
+                _game._confirmPopup->hide(); // back: the "Reconnecting..." box goes
+            }
+            _reconnectPromptShown = false;
             _everJoined = true;
             _rejoinToken = _welcome.rejoinToken;
             if (_logOutbox) {
@@ -3153,6 +3180,14 @@ void CoopSession::clientHandleMessage(const std::vector<uint8_t> &data) {
             _rejoinToken = 0;
             forgetRejoinToken(_config.rejoinStore, _config.sessionKey, _config.playerName);
             info("Co-op: the host ended the session: " + bye.reason);
+            // Done with the host now, not when its close arrives or the
+            // connection times out: a host that quits may not get its close
+            // out at all (playtest 2026-12-06: the guest stood frozen and
+            // unaware). The Disconnected this queues ends the session here,
+            // without a reconnect, and says the host ended the game.
+            if (_transport && _hostConnection) {
+                _transport->close(_hostConnection, "the host ended the session");
+            }
         }
         break;
     }

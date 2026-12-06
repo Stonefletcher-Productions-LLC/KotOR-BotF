@@ -2598,6 +2598,12 @@ public:
      * A Paired Mode guest in the host's module, its character sent and its
      * slot waiting: the host has not brought the character in yet.
      */
+    /** The guest plays in the host's module (Bonds/story mode, not Paired). */
+    static void guestInHostModule(CoopSession &session) {
+        session._moduleLoaded = true;
+        session._module.module = "end_m01aa";
+    }
+
     static void pairedGuestWaitsInModule(CoopSession &session) {
         session._config.mode = "paired";
         session._clientState = CoopSession::ClientState::Joined;
@@ -13535,6 +13541,76 @@ TEST_F(CoopClientSessionTest, a_guest_in_the_lobby_hears_where_its_join_stands_a
     EXPECT_EQ("The host stopped hosting before the game started.", _session->failureMessage());
 }
 
+// Playtest 2026-12-06: the host quit while a guest played; the guest stood
+// frozen in the host's world with no word. The host's goodbye arrived but no
+// close followed it (the host's library went down first), so the guest waited
+// for a timeout and then tried to reconnect to a game that no longer existed.
+TEST_F(CoopClientSessionTest, a_guest_whose_host_says_goodbye_leaves_at_once_without_waiting_for_the_close) {
+    int reconnects = 0;
+    _session->setReconnect([&](std::string &error) -> std::unique_ptr<net::ITransport> {
+        ++reconnects;
+        error = "nobody there";
+        return nullptr;
+    });
+    auto hostSends = [&](const std::vector<uint8_t> &bytes) {
+        std::vector<net::TransportEvent> events;
+        _host->poll(events);
+        ASSERT_TRUE(_host->send(1, bytes, net::SendMode::Reliable));
+        _session->pollNetwork();
+    };
+    _session->pollNetwork(); // connected: the hello goes out
+    net::Welcome welcome;
+    welcome.clientId = 1;
+    welcome.mode = "story";
+    welcome.rejoinToken = 7;
+    hostSends(net::encode(welcome));
+    TestCoopSession::guestInHostModule(*_session);
+    ASSERT_EQ(CoopSession::JoinProgress::Joined, _session->joinProgress());
+
+    // The goodbye, and nothing after it: no close ever comes.
+    hostSends(net::encode(net::Bye {"session ended"}));
+    EXPECT_TRUE(_session->hostEnded());
+    _session->pollNetwork();
+    EXPECT_EQ(CoopSession::JoinProgress::Failed, _session->joinProgress()) << "done with the host on its goodbye";
+    EXPECT_EQ("The host ended the game.", _session->failureMessage());
+    for (int i = 0; i < 3; ++i) {
+        _session->pollNetwork();
+    }
+    EXPECT_EQ(0, reconnects) << "no reconnecting to a host that ended the game";
+    EXPECT_FALSE(_session->statusJson().at("reconnecting").as_bool());
+
+    // The host sees the guest's side close too.
+    std::vector<net::TransportEvent> events;
+    _host->poll(events);
+    EXPECT_TRUE(std::any_of(events.begin(), events.end(), [](const auto &event) {
+        return event.type == net::TransportEventType::Disconnected;
+    }));
+}
+
+// The control: a connection lost without a goodbye (the host's game crashed,
+// the network went) is worth reconnecting to.
+TEST_F(CoopClientSessionTest, a_guest_that_loses_the_host_without_a_goodbye_reconnects) {
+    _session->setReconnect([](std::string &error) -> std::unique_ptr<net::ITransport> {
+        error = "nobody there";
+        return nullptr;
+    });
+    std::vector<net::TransportEvent> events;
+    _session->pollNetwork();
+    _host->poll(events);
+    net::Welcome welcome;
+    welcome.clientId = 1;
+    welcome.mode = "story";
+    _host->send(1, net::encode(welcome), net::SendMode::Reliable);
+    _session->pollNetwork();
+    TestCoopSession::guestInHostModule(*_session);
+    ASSERT_EQ(CoopSession::JoinProgress::Joined, _session->joinProgress());
+
+    _host->close(1, "timed out");
+    _session->pollNetwork();
+    EXPECT_FALSE(_session->hostEnded());
+    EXPECT_EQ(CoopSession::JoinProgress::Reconnecting, _session->joinProgress());
+}
+
 // Playtest 2026-12-05 (taris-stuck): the guest's end. A Paired Mode guest in
 // the host's module whose character the host has not brought in hears why.
 TEST_F(CoopClientSessionTest, a_paired_guest_waiting_through_the_host_s_conversation_is_not_told_to_wait_for_acceptance) {
@@ -14271,6 +14347,64 @@ TEST_F(CoopQuickReconnectTest, a_guest_rejoins_the_same_target_as_the_same_playe
     for (const auto &line : lines) {
         EXPECT_EQ(std::string::npos, line.find("Reconnecting to the host")) << line;
     }
+}
+
+// Playtest 2026-12-06: the host quit (its session's goodbye, then its
+// transport and the networking library went) and the guest stood frozen with
+// no word. Over real sockets, the guest hears well inside the 12 s timeout.
+TEST_F(CoopQuickReconnectTest, a_guest_hears_at_once_when_the_host_quits_and_is_not_offered_a_reconnect) {
+    if (!net::socketTransportAvailable()) {
+        GTEST_SKIP() << "built without GameNetworkingSockets";
+    }
+    RawHost host;
+    ASSERT_TRUE(hostReady(host));
+    ASSERT_TRUE(joinAndPlay(host, 21));
+    TestCoopSession::guestInHostModule(*_game->coop());
+
+    // As CoopSession's destructor and then GnsTransport's do on the host.
+    host.send(host.hellos.back().first, net::Bye {"session ended"});
+    host.transport.reset();
+
+    auto started = std::chrono::steady_clock::now();
+    auto deadline = started + std::chrono::seconds(6);
+    while (std::chrono::steady_clock::now() < deadline && _game->coop() &&
+           _game->coop()->joinProgress() != CoopSession::JoinProgress::Failed) {
+        _game->coop()->pollNetwork();
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    ASSERT_TRUE(_game->coop());
+    ASSERT_EQ(CoopSession::JoinProgress::Failed, _game->coop()->joinProgress())
+        << "the goodbye reached the guest before the host's networking went";
+    EXPECT_TRUE(_game->coop()->hostEnded());
+    EXPECT_EQ("The host ended the game.", _game->coop()->failureMessage());
+    EXPECT_EQ(0, _game->coop()->statusJson().at("reconnects").as_int64()) << "no reconnecting to a game that ended";
+    EXPECT_FALSE(_game->canQuickReconnect()) << "nothing to reconnect to";
+    _menu->update(0.0f);
+    EXPECT_FALSE(shows("Quick reconnect"));
+}
+
+// A host whose transport goes without a goodbye (no session to say it) still
+// closes its connections, so the guest learns at once that the host is gone
+// rather than after the 12 s timeout.
+TEST_F(CoopQuickReconnectTest, a_host_transport_that_goes_closes_its_connections_so_the_guest_hears) {
+    if (!net::socketTransportAvailable()) {
+        GTEST_SKIP() << "built without GameNetworkingSockets";
+    }
+    RawHost host;
+    ASSERT_TRUE(hostReady(host));
+    ASSERT_TRUE(joinAndPlay(host, 22));
+    host.transport.reset();
+
+    auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(6);
+    while (std::chrono::steady_clock::now() < deadline && _game->coop() &&
+           _game->coop()->joinProgress() == CoopSession::JoinProgress::Joined) {
+        _game->coop()->pollNetwork();
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    ASSERT_TRUE(_game->coop());
+    EXPECT_EQ(CoopSession::JoinProgress::Reconnecting, _game->coop()->joinProgress())
+        << "the close arrived: no goodbye, so the guest tries to get back";
+    EXPECT_FALSE(_game->coop()->hostEnded());
 }
 
 TEST_F(CoopQuickReconnectTest, a_failed_quick_reconnect_returns_to_the_join_page_with_the_reason) {

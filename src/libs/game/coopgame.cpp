@@ -544,7 +544,8 @@ void Game::endCoopSession() {
 }
 
 bool Game::canQuickReconnect() const {
-    return _coop && _coop->isClient() && _coopJoinTarget && !_coopPreparation;
+    // A host that said goodbye has no game to go back to.
+    return _coop && _coop->isClient() && !_coop->hostEnded() && _coopJoinTarget && !_coopPreparation;
 }
 
 bool Game::quickReconnectCoop(std::string &error) {
