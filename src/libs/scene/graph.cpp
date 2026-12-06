@@ -765,7 +765,7 @@ bool SceneGraph::ensureRenderPipeline(const glm::ivec2 &dim) {
     auto rendererType = _graphicsOpt.pbr ? RendererType::PBR : RendererType::Retro;
     _renderPipeline = _renderPipelineFactory.create(rendererType, dim);
     _renderPipeline->init();
-    debug("Render pipeline made for scene " + name() + " at " + std::to_string(dim.x) + "x" + std::to_string(dim.y), LogChannel::Render);
+    debug(LogChannel::Render, "Render pipeline made for scene %s at %dx%d", name(), dim.x, dim.y);
     _renderPipelineKey = std::move(key);
     _renderPipelineSize = dim;
     return true;

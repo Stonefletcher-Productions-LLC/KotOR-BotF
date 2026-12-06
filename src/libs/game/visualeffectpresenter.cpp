@@ -228,7 +228,7 @@ void VisualEffectPresenter::start(const std::shared_ptr<Request> &request, const
             ctx.mixer->play(desc.soundCessation, audio::AudioType::Sound, kSpellEffectSoundGroup, 1.0f, false, position);
         }
     }
-    debug(str(boost::format("vfx: present %u %s target=%u models=%u") % desc.id % desc.label % request->targetId % presented.parts.size()));
+    debug(LogChannel::Global, "vfx: present %u %s target=%u models=%u", desc.id, desc.label, request->targetId, presented.parts.size());
     _active.push_back(std::move(presented));
 }
 

@@ -421,7 +421,7 @@ void K2MergedTwoDAs::ensureMerged(const std::string &table) {
     TwoDAMergeMap map;
     auto merged = mergeTwoDA(k1.get(), *k2, *rule, map);
     if (map.labelMismatches > 0) {
-        debug(str(boost::format("K2 merge: %s: %d shared rows have differing labels") % table % map.labelMismatches));
+        debug(LogChannel::Global, "K2 merge: %s: %d shared rows have differing labels", table, map.labelMismatches);
     }
     // Our own rows go after everything else.
     std::vector<TwoDA::Row> rows = merged->rows();

@@ -10451,8 +10451,8 @@ bool Creature::navigateTo(const glm::vec3 &dest, bool run, float distance, float
                 // spur, unk_m41ab 118.7 180.7; Korriban fault 4).
                 if (bump == Bump::WalkEnded && canPassThrough(*other, dest)) {
                     _avoidance.passed.emplace_back(other);
-                    info(str(boost::format("navigateTo: %s (%u) passes through %s (%u) at (%.2f, %.2f): no way round") %
-                             _tag % _id % other->tag() % other->id() % _position.x % _position.y));
+                    info(LogChannel::Global, "navigateTo: %s (%u) passes through %s (%u) at (%.2f, %.2f): no way round",
+                         _tag, _id, other->tag(), other->id(), _position.x, _position.y);
                     return false;
                 }
                 if (bump == Bump::WalkEnded) {
@@ -10480,10 +10480,10 @@ bool Creature::navigateTo(const glm::vec3 &dest, bool run, float distance, float
             const std::string refusal {area.lastStepRefusal()};
             if ((refusal == "unwalkable" || refusal == "noface") &&
                 glm::distance2(glm::vec2(_position), glm::vec2(dest)) <= kUnstandablePointReach2 && !area.isStepGround(dest)) {
-                info(str(boost::format("navigateTo: %s (%u) ends its walk at (%.3f, %.3f, %.3f), short of (%.2f, %.2f, %.2f): "
-                                       "refused %s; step ground: %s") %
-                         _tag % _id % _position.x % _position.y % _position.z % dest.x % dest.y % dest.z % refusal %
-                         area.describeStepGround(dest)));
+                info(LogChannel::Global, "navigateTo: %s (%u) ends its walk at (%.3f, %.3f, %.3f), short of (%.2f, %.2f, %.2f): "
+                                         "refused %s; step ground: %s",
+                     _tag, _id, _position.x, _position.y, _position.z, dest.x, dest.y, dest.z, refusal,
+                     area.describeStepGround(dest));
                 _previousPosition.reset();
                 _refusedSteps = 0;
                 setMovementType(MovementType::None);
@@ -10539,10 +10539,10 @@ bool Creature::navigateTo(const glm::vec3 &dest, bool run, float distance, float
             // pathfinder's faces, whose steering gets round a refused step.
             if (_refusedSteps >= kRefusedStepsReplanned && followsPathPoints(pf, *_path) &&
                 (refusal == "unwalkable" || refusal == "noface" || refusal == "noroom" || refusal == "wall")) {
-                info(str(boost::format("navigateTo: %s (%u) drops its points at (%.3f, %.3f, %.3f): next (%.2f, %.2f, %.2f) "
-                                       "refused %s; step ground: %s") %
-                         _tag % _id % _position.x % _position.y % _position.z % nextPoint.x % nextPoint.y % nextPoint.z % refusal %
-                         area.describeStepGround(glm::vec3(glm::vec2(stepEnd), _position.z))));
+                info(LogChannel::Global, "navigateTo: %s (%u) drops its points at (%.3f, %.3f, %.3f): next (%.2f, %.2f, %.2f) "
+                                         "refused %s; step ground: %s",
+                     _tag, _id, _position.x, _position.y, _position.z, nextPoint.x, nextPoint.y, nextPoint.z, refusal,
+                     area.describeStepGround(glm::vec3(glm::vec2(stepEnd), _position.z)));
                 clearPath();
                 _previousPosition.reset();
                 _refusedSteps = 0;
@@ -10579,9 +10579,8 @@ bool Creature::navigateTo(const glm::vec3 &dest, bool run, float distance, float
         if (joined && _navigationFailed &&
             (!_loggedBarrierRefusal || _loggedBarrierRefusal->first != dest || _loggedBarrierRefusal->second != targetId)) {
             _loggedBarrierRefusal = std::make_pair(dest, targetId);
-            info(str(boost::format("navigateTo: %s (%u) to (%.2f, %.2f, %.2f) target %u fails at once: only door barriers refuse the plan (%u in force)") %
-                     _tag % _id % dest.x % dest.y % dest.z %
-                     targetId % pf.barriers.size()));
+            info(LogChannel::Global, "navigateTo: %s (%u) to (%.2f, %.2f, %.2f) target %u fails at once: only door barriers refuse the plan (%u in force)",
+                 _tag, _id, dest.x, dest.y, dest.z, targetId, pf.barriers.size());
         }
         return false;
     }
@@ -10703,8 +10702,8 @@ Creature::Avoidance Creature::plotPathAroundCreature(const std::shared_ptr<Creat
                 return way;
             }
             if (!area.isStepGround(point)) {
-                info(str(boost::format("plotPathAroundCreature: %s (%u) way corner (%.2f, %.2f, %.2f) has no step ground: %s") %
-                         _tag % _id % point.x % point.y % point.z % area.describeStepGround(point)));
+                info(LogChannel::Global, "plotPathAroundCreature: %s (%u) way corner (%.2f, %.2f, %.2f) has no step ground: %s",
+                     _tag, _id, point.x, point.y, point.z, area.describeStepGround(point));
                 return way;
             }
         }
@@ -14855,7 +14854,7 @@ void Creature::updateIdleEngage(float dt) {
     if (!fighting || !nearest) {
         return;
     }
-    debug("Idle " + tag() + " engages " + nearest->tag());
+    debug(LogChannel::Global, "Idle %s engages %s", tag(), nearest->tag());
     if (coopcontrol::idleEngageAsksRoundScript(controlFacts(*this))) {
         // A companion under the party AI: let its own round script choose
         // (talents, the target it prefers) and fall back on a plain attack.
@@ -14938,7 +14937,7 @@ void Creature::runAutoCombatRound() {
             }
         }
         if (nearest) {
-            debug("Auto-combat " + tag() + " attacks " + nearest->tag());
+            debug(LogChannel::Global, "Auto-combat %s attacks %s", tag(), nearest->tag());
             addAction(_game.newAction<AttackObjectAction>(std::move(nearest)));
         }
     }

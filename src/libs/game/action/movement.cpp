@@ -277,9 +277,9 @@ void MoveToObjectAction::execute(std::shared_ptr<Action> self, Object &actor, fl
             // Hendar's Fate beyond it).
             // A forced move carries on to its deadline instead (upstream #415).
             if (!_force && stoodShort(creatureActor->position())) {
-                info(str(boost::format("movetoobject: %s (%u) gives up its walk to %u: short of its range check at (%.2f, %.2f)") %
-                         creatureActor->tag() % creatureActor->id() % _moveTo->id() %
-                         creatureActor->position().x % creatureActor->position().y));
+                info(LogChannel::Global, "movetoobject: %s (%u) gives up its walk to %u: short of its range check at (%.2f, %.2f)",
+                     creatureActor->tag(), creatureActor->id(), _moveTo->id(),
+                     creatureActor->position().x, creatureActor->position().y);
                 creatureActor->giveUpNavigation();
                 complete();
                 return;

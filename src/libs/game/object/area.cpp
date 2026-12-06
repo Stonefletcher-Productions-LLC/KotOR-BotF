@@ -5175,8 +5175,7 @@ void Area::noteNoticedByHostile(const Creature &observer, const Creature &target
         return;
     }
     _currentStealthXP = stealth::poolAfterDetection(_currentStealthXP, _stealthXPDecrement, _stealthXPEnabled);
-    debug(str(boost::format("Stealth XP: %s noticed %s, pool now %d") % observer.tag() % target.tag() % _currentStealthXP),
-          LogChannel::Perception);
+    debug(LogChannel::Perception, "Stealth XP: %s noticed %s, pool now %d", observer.tag(), target.tag(), _currentStealthXP);
 }
 
 // How far each other talk volume carries. Talk and silent shout carry

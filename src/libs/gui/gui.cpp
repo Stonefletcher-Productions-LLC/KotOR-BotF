@@ -123,9 +123,8 @@ void GUI::scaleStockListPrototypes() {
         protoExtent.height = scaled(protoExtent.height);
         proto.setAuthoredExtent(protoExtent);
         proto.setExtent(protoExtent);
-        debug("GUI: list " + list.tag() + "'s prototype row is at stock coordinates; scaled by " +
-                  std::to_string(_authoredUnitScale),
-              LogChannel::GUI);
+        debug(LogChannel::GUI, "GUI: list %s's prototype row is at stock coordinates; scaled by %.4f", list.tag(),
+              _authoredUnitScale);
     }
 }
 
@@ -639,7 +638,7 @@ bool GUI::handleNavigate(input::NavigateAction action) {
             return false;
         }
         auto &control = _selection->get();
-        debug("Control used with the gamepad: " + control.tag(), LogChannel::GUI);
+        debug(LogChannel::GUI, "Control used with the gamepad: %s", control.tag());
         onClick(control.tag());
         control.handlePadAccept();
         return true;
