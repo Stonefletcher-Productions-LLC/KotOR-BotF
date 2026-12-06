@@ -76,6 +76,7 @@ class Door;
 class Game;
 class Item;
 class Placeable;
+class Room;
 class Module;
 class SaveLoad;
 class Sound;
@@ -353,6 +354,8 @@ public:
     static void initConsole(Game &game);
     static void setActiveModule(Game &game, bool active);
     static void setActiveModuleArea(Game &game, std::shared_ptr<Area> area);
+    /** Gives the area these rooms and the visibility between them, so rooms are culled by it. */
+    static void setRooms(Area &area, const std::vector<std::shared_ptr<Room>> &rooms, resource::Visibility visibility);
     static void setActiveModuleName(Game &game, const std::string &name);
     static void addFlatPathfinderFloor(Area &area);
     static void setCreatureMovementSpeeds(Creature &creature, float walk, float run);

@@ -17,6 +17,7 @@
 
 #include "reone/game/room.h"
 
+#include <algorithm>
 #include <stack>
 
 #include "reone/graphics/model.h"
@@ -112,6 +113,16 @@ void Room::markStaticParts() {
             }
         }
     }
+}
+
+bool Room::staticPartShown() const {
+    if (!_model) {
+        return false;
+    }
+    if (!_animationRoot) {
+        return _model->isEnabled();
+    }
+    return std::all_of(_staticParts.begin(), _staticParts.end(), [](const SceneNode *part) { return part->isEnabled(); });
 }
 
 void Room::setVisible(bool visible) {
