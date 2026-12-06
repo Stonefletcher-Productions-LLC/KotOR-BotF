@@ -40,6 +40,8 @@ movievol | movie volume in percents | 85
 voices2d | number of 2D voices, half for streams | 24
 voices3d | number of 3D voices | 16
 logsev | log levels, see below | info
+logch | deprecated: an old channel mask, read onto the log levels | 0
+renderdiag | log render diagnostics (once per problem) whatever the log levels | 1
 
 Options can be passed on the command line, e.g. `engine --game GAME_DIR --dev 1`, or set as `name=value` in `reone.cfg` in the current working directory. Command-line values take precedence. GUI scale values must be finite and greater than zero.
 
@@ -85,8 +87,10 @@ In fullscreen the window takes the desktop's size, or with a refresh rate the ne
 
 Levels, from the most written to the least: `trace`, `debug`, `info`, `warn`, `error` and `off`. Without a level on its own, the default is `info`.
 
-Channels: `global`, `resources`, `graphics`, `audio`, `gui`, `perception`, `conversation`, `combat` and `script`. The script channel logs script runs and the engine actions they call at debug, and every instruction at trace.
+Channels: `global`, `resources`, `graphics`, `audio`, `gui`, `perception`, `conversation`, `combat`, `script` and `render`. The script channel logs script runs and the engine actions they call at debug, and every instruction at trace. The render channel logs render diagnostics, once per problem, and is on unless `renderdiag` is 0.
 
-An entry the engine can't read is skipped, with a warning on the error stream and in the log saying why. That includes the numbers older configurations used for `logsev`. The `logch` channel mask is gone: a `logch` line in `reone.cfg` is ignored, and `--logch` on the command line is an unknown option.
+An entry the engine can't read is skipped, with a warning on the error stream and in the log saying why. Without a level on its own, and without a number, the default is `info`.
+
+A command line written for the older options still works: a numeric `logsev` is read as the old minimum severity, 0 for debug through 4 for off, and `logch` puts the channels its mask names at that severity and the rest at warn, which is what the mask did. Both say on the error stream that their text is old. An old `logch` line in `reone.cfg` is read the same way, and `--logch` still parses.
 
 `logsev` can be given only once in `reone.cfg`, so list every channel in that one value. A `--logsev` on the command line replaces the one in `reone.cfg`; the two aren't merged. On the command line, quote a spec that has spaces in it, as in `--logsev "warn, script=debug"`, or the part after the space is lost.

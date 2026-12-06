@@ -19,6 +19,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <charconv>
 #include <cstdlib>
 #include <fstream>
 #include <iostream>
@@ -27,6 +28,7 @@
 #include "reone/graphics/preset.h"
 #include "reone/net/joincode.h"
 #include "reone/system/gamedetect.h"
+#include "reone/system/lognames.h"
 #include "reone/system/logspec.h"
 #include "reone/system/types.h"
 
@@ -47,9 +49,51 @@ static float positiveFiniteScale(const variables_map &vars, const char *name) {
     return value;
 }
 
+/**
+ * The severity an older command line gave as a number, 0 for debug through 4
+ * for off, the values LogSeverity keeps; none when the text isn't one, and the
+ * log spec parser reads it instead.
+ */
+static std::optional<LogSeverity> legacyLogSeverity(const std::string &text) {
+    int number = 0;
+    auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), number);
+    if (error != std::errc() || end != text.data() + text.size()) {
+        return std::nullopt;
+    }
+    if (number < static_cast<int>(LogSeverity::Trace) || number > static_cast<int>(LogSeverity::None)) {
+        return std::nullopt;
+    }
+    return static_cast<LogSeverity>(number);
+}
+
+/**
+ * Reads the log options, including a command line written before log specs:
+ * a numeric logsev is the old minimum severity, and a logch mask puts the
+ * channels it names at that severity and the rest at warn, so warnings and
+ * errors still reach the log as they did.
+ */
+static ParsedLogSpec readLogOptions(const std::string &logsev, const variable_value &logch) {
+    ParsedLogSpec parsed;
+    if (auto legacy = legacyLogSeverity(logsev)) {
+        parsed.spec.defaultSeverity = *legacy;
+        std::cerr << "logsev " << logsev << " is an old numeric log level, read as " << logSeverityName(*legacy)
+                  << "; give levels by name, as in logsev=info" << std::endl;
+    } else {
+        parsed = parseLogSpec(logsev);
+    }
+    if (!logch.defaulted()) {
+        int mask = logch.as<int>();
+        for (auto channel : logChannels()) {
+            bool named = (mask & static_cast<int>(channel)) != 0;
+            parsed.spec.channelSeverities.insert_or_assign(channel, named ? parsed.spec.defaultSeverity : LogSeverity::Warn);
+        }
+        std::cerr << "logch " << mask << " is an old channel mask, mapped onto log levels for this run; set each channel's level in logsev, as in logsev=info,script=debug" << std::endl;
+    }
+    return parsed;
+}
+
 // "1/144" or "0.0069": a positive, finite number of seconds.
-static float parseFrameTime(const std::string &text) {
-    float value = 0.0f;
+static float parseFrameTime(const std::string &text) {    float value = 0.0f;
     try {
         auto slash = text.find('/');
         if (slash != std::string::npos) {
@@ -209,6 +253,7 @@ std::unique_ptr<Options> OptionsParser::parse() {
         ("envstreaming", value<bool>()->default_value(options->audio.streamedReverb), "reverb streamed 3D sounds")              //
         ("envnonstreaming", value<bool>()->default_value(options->audio.unstreamedReverb), "reverb unstreamed 3D sounds")       //
         ("logsev", value<std::string>()->default_value(formatLogSpec(options->logging.spec)), "log levels, such as info or info,script=trace") //
+        ("logch", value<int>()->default_value(0), "deprecated: an old channel mask, read onto the log levels")                             //
         ("renderdiag", value<bool>()->default_value(true), "log render diagnostics (once per problem) whatever the log levels");
 
     // Tier 2 features: one boolean key each (graphicsFeatureToggles).
@@ -379,7 +424,10 @@ std::unique_ptr<Options> OptionsParser::parse() {
     options->audio.voices3D = vars["voices3d"].as<int>();
     options->audio.streamedReverb = vars["envstreaming"].as<bool>();
     options->audio.unstreamedReverb = vars["envnonstreaming"].as<bool>();
-    options->logging = parseLogSpec(vars["logsev"].as<std::string>());
+    // The log spec is read from text, but a command line written before it
+    // still works: a number is the old minimum severity, and logch the old
+    // channel mask, mapped onto a level for each channel.
+    options->logging = readLogOptions(vars["logsev"].as<std::string>(), vars["logch"]);
     // Render diagnostics are this fork's: on unless --renderdiag 0, whatever
     // the log spec gives the render channel.
     if (!vars["renderdiag"].as<bool>()) {
