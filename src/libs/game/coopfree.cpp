@@ -552,6 +552,15 @@ std::shared_ptr<Creature> CoopSession::hostSpawnGuest(HostClient &client, const 
         // movement row. Appearance loading alone leaves both base speeds zero.
         creature->setMovementRate(0);
         creature->setFaction(Faction::Player);
+        // A player's character is of the race character generation gives
+        // every new one (kNewCharacterRace). Left at Unknown, the host's
+        // equipment rules refused it all the human-only items, armour and
+        // melee weapons among them: the guest's starting gear went on at
+        // spawn (Creature::equip does not ask), but nothing could be put on
+        // again, and a weapon swap took the sword off for good (playtest
+        // 2026-12-06). Set at each spawn, so a rejoin repairs a character
+        // saved that way.
+        creature->setRacialType(kNewCharacterRace);
         creature->attributes() = guestAttributes(_game, guest);
         creature->setGoodEvil(guest.goodEvil);
         // Paired Mode: the guest makes no dialogue choices, so its character

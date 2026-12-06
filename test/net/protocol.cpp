@@ -861,6 +861,37 @@ TEST(NetProtocol, command_round_trips_and_is_bounded) {
     EXPECT_FALSE(decode(oversized, out));
 }
 
+// The target menu's combat picks reach the host whole: the feat a guest chose
+// rides in the command's parameter, and the round the host queues for it
+// comes back as a full combat queue of feat entries (playtest 2026-12-06).
+TEST(NetProtocol, a_guests_combat_picks_and_their_queue_round_trip) {
+    std::vector<QueueEntry> queued;
+    for (auto [type, feat] : {std::pair {CommandType::Attack, 0}, {CommandType::UseFeat, 8}, {CommandType::UseFeat, 11},
+                              {CommandType::UseFeat, 28}}) {
+        Command command;
+        command.seq = 30;
+        command.type = type;
+        command.actor = 339;
+        command.target = 23;
+        command.param = feat;
+        Command out;
+        ASSERT_TRUE(decode(encode(command), out)) << commandTypeName(type);
+        EXPECT_EQ(type, out.type);
+        EXPECT_EQ(339u, out.actor);
+        EXPECT_EQ(23u, out.target);
+        EXPECT_EQ(feat, out.param) << "the feat travels with the pick";
+        queued.push_back(feat ? QueueEntry {kQueueFeat, static_cast<uint16_t>(feat)} : QueueEntry {kQueueAttack, 0});
+    }
+    ASSERT_EQ(kMaxQueueEntries, queued.size());
+
+    auto snapshot = sampleSnapshot();
+    snapshot.entities[0].state.queue = queued;
+    Snapshot out;
+    ASSERT_TRUE(decode(encode(snapshot), out));
+    ASSERT_FALSE(out.entities.empty());
+    EXPECT_EQ(queued, out.entities[0].state.queue) << "all four entries, the feats with their ids";
+}
+
 TEST(NetProtocol, command_result_must_be_consistent) {
     CommandResult ok {3, true, CommandReject::None, 100};
     CommandResult out;
