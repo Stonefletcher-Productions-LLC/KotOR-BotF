@@ -137,7 +137,8 @@ enum class BlendMode {
     Additive,
     Lighten,
     OIT_Transparent,
-    PremultipliedAlpha
+    /** Colours already multiplied by their alpha: added on over what is behind, which the alpha covers. */
+    Premultiplied
 };
 
 enum class PolygonMode {
