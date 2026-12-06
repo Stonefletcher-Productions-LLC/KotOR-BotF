@@ -82,8 +82,6 @@ const char *coopCastKindName(CoopCastKind kind) {
     switch (kind) {
     case CoopCastKind::Copy:
         return "copy";
-    case CoopCastKind::Generic:
-        return "generic";
     case CoopCastKind::Clone:
         return "clone";
     default:
@@ -166,55 +164,6 @@ const std::vector<CoopClash> &coopClashes() {
     return clashes;
 }
 
-const CoopShepard &coopShepard() {
-    // The K1 player head closest to the default Shepard: PMHC02, short dark
-    // hair and a square jaw (portraits.2da 24 po_pmhc2), on its own medium
-    // male human player body (appearance.2da 170, which carries that head),
-    // with the Republic soldier's sound set (soundset.2da 58). The name is a
-    // nod, nothing more. Swap any of it here.
-    static const CoopShepard shepard {"John", "Shepard", 170, -1, 24, 58, Gender::Male};
-    return shepard;
-}
-
-std::string coopShepardName() {
-    const auto &shepard = coopShepard();
-    std::string name(shepard.firstName);
-    if (*shepard.lastName) {
-        name += std::string(name.empty() ? "" : " ") + shepard.lastName;
-    }
-    return name;
-}
-
-const std::vector<CoopGeneric> &coopGenerics() {
-    // Item templates from the BIFs. The body item is his outfit: the player
-    // body shows it.
-    constexpr int body = InventorySlots::body;
-    constexpr int right = InventorySlots::rightWeapon;
-    static const std::vector<CoopGeneric> generics {
-        {"end_", "Republic soldier", ClassType::Soldier, {{body, "g_a_class4001"}, {right, "g_w_blstrrfl001"}}},
-        {"tar_", "Taris mercenary", ClassType::Scoundrel, {{body, "g_a_clothes06"}, {right, "g_w_blstrpstl001"}}},
-        {"tar_m03", "swoop gang member", ClassType::Scout, {{body, "g_a_class4001"}, {right, "g_w_vbroswrd01"}}},
-        {"tar_m04", "swoop gang member", ClassType::Scout, {{body, "g_a_class4001"}, {right, "g_w_vbroswrd01"}}},
-        {"tar_m10", "swoop gang member", ClassType::Scout, {{body, "g_a_class4001"}, {right, "g_w_vbroswrd01"}}},
-        {"tar_m11", "swoop gang member", ClassType::Scout, {{body, "g_a_class4001"}, {right, "g_w_vbroswrd01"}}},
-        {"ebo_", "Ebon Hawk crewman", ClassType::Scoundrel, {{body, "g_a_clothes03"}, {right, "g_w_blstrpstl001"}}},
-        {"danm", "Jedi apprentice", ClassType::JediGuardian, {{body, "g_a_jedirobe01"}, {right, "g_w_lghtsbr01"}}},
-        {"tat_", "Anchorhead mercenary", ClassType::Scoundrel, {{body, "g_a_class4001"}, {right, "g_w_blstrpstl001"}}},
-        {"kas_", "Czerka deserter", ClassType::Soldier, {{body, "g_a_class5001"}, {right, "g_w_blstrrfl001"}}},
-        {"manm", "Republic soldier", ClassType::Soldier, {{body, "g_a_class5001"}, {right, "g_w_blstrrfl001"}}},
-        {"korr_", "Sith student", ClassType::JediGuardian, {{body, "g_a_clothes05"}, {right, "g_w_lghtsbr02"}}},
-        {"liv_", "station guard", ClassType::Soldier, {{body, "g_a_class5001"}, {right, "g_w_blstrrfl001"}}},
-        {"lev_", "Republic prisoner", ClassType::Soldier, {{body, "g_a_clothes01"}, {right, "g_w_blstrpstl001"}}},
-        {"unk_", "castaway", ClassType::Scout, {{body, "g_a_clothes02"}, {right, "g_w_qtrstaff01"}}},
-        {"sta_", "Jedi", ClassType::JediGuardian, {{body, "g_a_kghtrobe01"}, {right, "g_w_lghtsbr01"}}},
-    };
-    return generics;
-}
-
-const CoopGeneric *coopGenericFor(const std::string &module) {
-    return longestPrefix(coopGenerics(), module);
-}
-
 std::string coopCopyExclusion(const CoopCastInput &input, int npc) {
     if (input.partyNpcs.count(npc)) {
         return "is in the party";
@@ -282,18 +231,9 @@ CoopCastChoice chooseCoopCast(const CoopCastInput &input) {
             return choice;
         }
     }
-    if (const auto *generic = coopGenericFor(input.module)) {
-        choice.kind = CoopCastKind::Generic;
-        choice.templ = kCoopShepardTemplate;
-        choice.name = generic->label;
-        choice.clazz = generic->clazz;
-        choice.role = coopClassRole(generic->clazz);
-        choice.reason = planet ? std::string("no companion fits ") + planet->name + ": " + coopShepardName() + ", a " + generic->label
-                               : coopShepardName() + ", a " + generic->label;
-        return choice;
-    }
     choice.kind = CoopCastKind::Clone;
-    choice.reason = "no stand-in table entry for " + (input.module.empty() ? std::string("this module") : boost::to_lower_copy(input.module));
+    choice.reason = planet ? std::string("no companion fits ") + planet->name + ": a copy of the solo character"
+                           : "no stand-in table entry for " + (input.module.empty() ? std::string("this module") : boost::to_lower_copy(input.module));
     return choice;
 }
 

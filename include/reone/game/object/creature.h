@@ -1260,11 +1260,6 @@ public:
     int assignedPuppet() const { return _assignedPuppet; }
     bool isPuppet() const { return _puppet; }
     /**
-     * An ambient cameo (cameo.h): a stage prop. Scripts never see it (searches,
-     * shapes, faction loops), nothing perceives it, it is not saved.
-     */
-    bool isCameo() const { return _cameo; }
-    /**
      * Ours: a creature that lives only for this session and is never written
      * to a save (a co-op guest's character: its player's machine keeps it).
      * The save leaves it in the world as it is, with no GIT record.
@@ -1364,7 +1359,6 @@ public:
     void setAIStyle(NPCAIStyle style) { _aiStyle = style; }
     void setAssignedPuppet(int puppet) { _assignedPuppet = puppet; }
     void setPuppet(bool puppet) { _puppet = puppet; }
-    void setCameo(bool cameo) { _cameo = cameo; }
     void setSaveExcluded(bool excluded) { _saveExcluded = excluded; }
     /**
      * Its player is steering it right now (a co-op guest's movement keys):
@@ -3357,7 +3351,6 @@ private:
     bool _stealthMode {false};
     // Ours: co-op presence, P1 combat (handover, auto-combat, Cancel Combat),
     // party follow and kept presentation state. None of it is saved.
-    bool _cameo {false};
     bool _saveExcluded {false};
     bool _coopPartyCharacter {false};
     std::optional<int> _headOverride; /**< DuplicateHeadAppearance; runtime only */
@@ -4092,21 +4085,16 @@ private:
     // END Blueprint
 };
 
-/** Ours: whether the object is an ambient cameo creature (see Creature::isCameo). */
-inline bool isCameoObject(const Object &object) {
-    return object.type() == ObjectType::Creature && static_cast<const Creature &>(object).isCameo();
-}
-
 /**
- * Ours: whether a save leaves the object out: an ambient cameo, or a creature
- * that is never saved (see Creature::isSaveExcluded).
+ * Ours: whether a save leaves the object out: a creature that is never saved
+ * (see Creature::isSaveExcluded).
  */
 inline bool isUnsavedObject(const Object &object) {
     if (object.type() != ObjectType::Creature) {
         return false;
     }
     const auto &creature = static_cast<const Creature &>(object);
-    return creature.isCameo() || creature.isSaveExcluded();
+    return creature.isSaveExcluded();
 }
 
 } // namespace game

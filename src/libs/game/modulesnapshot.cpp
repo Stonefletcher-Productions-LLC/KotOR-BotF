@@ -623,7 +623,7 @@ ModuleObjectIdContext ModuleSnapshotBuilder::buildObjectIdContext(
     addObject(area);
     for (const auto &object : area._objects) {
         if (!object || area._objectsToDestroy.count(object->id()) != 0) continue;
-        // An ambient cameo and a co-op guest's character are never saved.
+        // A co-op guest's character is never saved.
         if (isUnsavedObject(*object)) continue;
         if (object->type() == ObjectType::Creature &&
             _game._party.isRetainedRuntimeRepresentation(
@@ -2049,7 +2049,7 @@ std::shared_ptr<Gff> ModuleSnapshotBuilder::buildGit(
     lists["CameraList"] = {};
     for (const auto &object : area._objects) {
         if (!object || area._objectsToDestroy.count(object->id()) != 0) continue;
-        // An ambient cameo and a co-op guest's character are never saved.
+        // A co-op guest's character is never saved.
         if (isUnsavedObject(*object)) continue;
         if (object->type() == ObjectType::Creature &&
             _game._party.isRetainedRuntimeRepresentation(

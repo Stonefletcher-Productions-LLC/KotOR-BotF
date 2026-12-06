@@ -2272,10 +2272,6 @@ void Game::tick(float dt) {
         _party.levelUpFollowersByThemselves();
     }
 
-    if (_tickCount % 15 == 0) {
-        _cameos.update(*this);
-    }
-
     // Pazaak's boxes that waited behind a box over them, as the window's
     // close question, show once nothing is over them, the one put aside
     // first.

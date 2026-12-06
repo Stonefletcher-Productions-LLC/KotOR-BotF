@@ -67,7 +67,6 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/game/chargenfeats.cpp
     ${TESTS_SOURCE_DIR}/game/coopnet.cpp
     ${TESTS_SOURCE_DIR}/game/coopwalktarget.cpp
-    ${TESTS_SOURCE_DIR}/game/cameo.cpp
     ${TESTS_SOURCE_DIR}/game/coopcast.cpp
     ${TESTS_SOURCE_DIR}/game/cooploot.cpp
     ${TESTS_SOURCE_DIR}/game/cooppreparation.cpp
