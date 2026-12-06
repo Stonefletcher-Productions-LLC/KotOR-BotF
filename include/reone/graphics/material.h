@@ -63,6 +63,11 @@ public:
     bool staticObject {false};
     bool affectedByShadows {false};
     bool affectedByFog {false};
+    /**
+     * Whether lights shine on the surface at their colour times how far they
+     * have faded in, leaving out their multiplier.
+     */
+    bool unscaledLights {false};
 
     /** Lit by its own light set (objectLights) rather than the scene's light list. */
     bool objectLighting {false};

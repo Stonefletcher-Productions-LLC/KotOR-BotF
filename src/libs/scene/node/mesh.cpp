@@ -274,6 +274,13 @@ static bool isReceivingShadows(const ModelSceneNode &model, const MeshSceneNode 
     return model.usage() == ModelUsage::Room;
 }
 
+// A creature and what it wears or holds take each light at its colour and
+// fade alone, without its multiplier: a light model that scales a light far
+// up would otherwise draw every surface facing it fully lit.
+static bool isLitUnscaled(ModelUsage usage) {
+    return usage == ModelUsage::Creature || usage == ModelUsage::Equipment;
+}
+
 void MeshSceneNode::render(IRenderPass &pass) {
     if (_projectedBeam) {
         renderProjectedBeam(pass);
@@ -353,6 +360,7 @@ void MeshSceneNode::render(IRenderPass &pass) {
     if (_sceneGraph.isFogEnabled() && _model.model().isAffectedByFog()) {
         material.affectedByFog = true;
     }
+    material.unscaledLights = isLitUnscaled(_model.usage());
     material.faceCulling = _nodeTextures.diffuse->features().decal ? FaceCullMode::None : FaceCullMode::Back;
     applyForceSight(material);
     drawMesh(pass, material);

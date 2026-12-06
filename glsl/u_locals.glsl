@@ -21,6 +21,7 @@ const int FEATURE_CUTOUT = 1 << 19;
 const int FEATURE_FORCEGLOW = 1 << 20;
 const int FEATURE_MAINTEXARRAY = 1 << 21;
 const int FEATURE_PUNCHTHROUGH = 1 << 22;
+const int FEATURE_UNSCALEDLIGHTS = 1 << 23;
 
 const int MAX_OBJECT_LIGHTS = 3;
 
@@ -31,6 +32,7 @@ struct ObjectLight {
     float radius;
     bool ambientOnly;
     int dynamicType;
+    float fade;
 };
 
 layout(std140) uniform Locals {

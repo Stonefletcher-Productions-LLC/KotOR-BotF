@@ -61,6 +61,7 @@ struct UniformsFeatureFlags {
     static constexpr int forceglow = 1 << 20;     /**< under Force Sight the surface glows (forceSightColor) */
     static constexpr int maintexarray = 1 << 21;  /**< the main texture cycles through frames (upstream) */
     static constexpr int punchthrough = 1 << 22;  /**< a GUI texture's TXI punch-through blending (upstream) */
+    static constexpr int unscaledlights = 1 << 23; /**< lights shine without their multiplier (upstream) */
 };
 
 struct alignas(16) GlobalUniformsLight {
@@ -70,6 +71,8 @@ struct alignas(16) GlobalUniformsLight {
     float radius {1.0f};
     int ambientOnly {0};
     int dynamicType {0};
+    /** How far the light has faded in, 0 to 1; the multiplier includes it. */
+    float fade {1.0f};
 };
 
 struct GlobalUniforms {
@@ -185,10 +188,10 @@ struct LocalUniforms {
 // Must match the std140 layout of the Locals block in u_locals.glsl.
 static_assert(offsetof(LocalUniforms, uvJitterAmplitude) == 260, "Locals layout");
 static_assert(offsetof(LocalUniforms, objectLights) == 272, "Locals layout");
-static_assert(offsetof(LocalUniforms, numObjectLights) == 416, "Locals layout");
-static_assert(offsetof(LocalUniforms, forceSightColor) == 432, "Locals layout");
-static_assert(offsetof(LocalUniforms, surfaceParams) == 448, "Locals layout");
-static_assert(offsetof(LocalUniforms, illumination) == 464, "Locals layout");
+static_assert(offsetof(LocalUniforms, numObjectLights) == 464, "Locals layout");
+static_assert(offsetof(LocalUniforms, forceSightColor) == 480, "Locals layout");
+static_assert(offsetof(LocalUniforms, surfaceParams) == 496, "Locals layout");
+static_assert(offsetof(LocalUniforms, illumination) == 512, "Locals layout");
 
 struct BoneUniforms {
     glm::mat4 bones[kMaxBones] {glm::mat4(1.0f)};

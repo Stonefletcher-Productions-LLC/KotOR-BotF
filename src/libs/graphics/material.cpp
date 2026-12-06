@@ -89,6 +89,9 @@ int Material::featureMask() const {
     if (affectedByFog) {
         mask |= UniformsFeatureFlags::fog;
     }
+    if (unscaledLights) {
+        mask |= UniformsFeatureFlags::unscaledlights;
+    }
     return mask;
 }
 
