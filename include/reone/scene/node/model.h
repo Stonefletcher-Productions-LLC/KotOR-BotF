@@ -130,6 +130,14 @@ public:
 
     void update(float dt) override;
 
+    /**
+     * Presentation: a model now in view whose last update skipped its pose
+     * (it was culled) takes the pose of its animations at their current
+     * times, instead of showing its bind pose (a T-pose) or a stale pose
+     * until the next update.
+     */
+    void refreshStalePose();
+
     void renderLeafs(IRenderPass &pass, const std::vector<SceneNode *> &leafs) override;
     void renderAABB(IRenderPass &pass);
 

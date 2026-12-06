@@ -821,7 +821,8 @@ std::shared_ptr<Door> makePlainDoor(
     TestEngine &engine,
     bool locked = false,
     std::string onOpen = "",
-    glm::vec3 position = glm::vec3(0.0f)) {
+    glm::vec3 position = glm::vec3(0.0f),
+    bool notBlastable = false) {
 
     testSceneGraph(engine);
     auto walkmesh = makeDoorWalkmesh();
@@ -846,6 +847,7 @@ std::shared_ptr<Door> makePlainDoor(
                    .field(Gff::Field::newFloat("X", position.x))
                    .field(Gff::Field::newFloat("Y", position.y))
                    .field(Gff::Field::newFloat("Z", position.z))
+                   .field(Gff::Field::newByte("NotBlastable", notBlastable ? 1 : 0))
                    .build();
     auto door = game.newDoor();
     door->deserialize(*gff, SerializedIdentityContext::templateResource());
@@ -2344,6 +2346,59 @@ TEST(Object, should_convert_credits_to_gold_for_any_creature) {
     ASSERT_EQ(thug->items().size(), 0);
     EXPECT_EQ(thug->gold(), 5);
     EXPECT_TRUE(footlocker->items().empty());
+}
+
+// A door record holding more current hit points than its maximum, as the
+// Peragus door templates do.
+static std::shared_ptr<Gff> makeOverfullDoorRecord() {
+    return Gff::Builder()
+        .field(Gff::Field::newByte("GenericType", 1))
+        .field(Gff::Field::newShort("HP", 15))
+        .field(Gff::Field::newShort("CurrentHP", 45))
+        .build();
+}
+
+static void expectDoorResources(TestEngine &engine) {
+    testSceneGraph(engine);
+    EXPECT_CALL(engine.resourceModule().twoDas(), get("genericdoors"))
+        .Times(AnyNumber())
+        .WillRepeatedly(Return(makeGenericDoorsTable()));
+    EXPECT_CALL(engine.resourceModule().models(), get(_))
+        .Times(AnyNumber());
+    EXPECT_CALL(engine.resourceModule().walkmeshes(), get(_, ResType::Dwk))
+        .Times(AnyNumber())
+        .WillRepeatedly(Return(makeDoorWalkmesh()));
+}
+
+TEST(DoorHitPoints, should_cap_current_hit_points_at_the_maximum_for_a_door_made_from_its_template) {
+    TestEngine &engine = testEngine();
+    StubConsole console;
+    Game game(GameID::TSL, "", engine.options(), engine.services(), console);
+    expectDoorResources(engine);
+    EXPECT_CALL(engine.resourceModule().gffs(), get("overfull", ResType::Utd))
+        .WillRepeatedly(Return(makeOverfullDoorRecord()));
+    auto entry = Gff::Builder()
+                     .field(Gff::Field::newResRef("TemplateResRef", "overfull"))
+                     .build();
+
+    auto door = game.newDoor();
+    door->deserialize(*entry, SerializedIdentityContext::templateResource());
+
+    EXPECT_EQ(door->hitPoints(), 15);
+    EXPECT_EQ(door->currentHitPoints(), 15);
+}
+
+TEST(DoorHitPoints, should_keep_the_current_hit_points_a_saved_door_records) {
+    TestEngine &engine = testEngine();
+    StubConsole console;
+    Game game(GameID::TSL, "", engine.options(), engine.services(), console);
+    expectDoorResources(engine);
+
+    auto door = game.newDoor();
+    door->deserialize(*makeOverfullDoorRecord(), SerializedIdentityContext::moduleGraph("save"));
+
+    EXPECT_EQ(door->hitPoints(), 15);
+    EXPECT_EQ(door->currentHitPoints(), 45);
 }
 
 TEST(UnlockObjectAction, should_unlock_and_open_plot_nonlockable_door_unlocking_itself) {
@@ -6137,6 +6192,19 @@ TEST(BlockingDoorRoutines, bash_follows_shared_eligibility_and_keeps_the_blocked
     ASSERT_EQ(2, npc->actions().size());
     EXPECT_EQ(movement, npc->actions().front());
     EXPECT_EQ(ActionType::CombatDispatch, npc->actions().back()->type());
+}
+
+// A NotBlastable door can still be bashed and still takes damage.
+TEST(DoorNotBlastable, a_not_blastable_door_is_bashed_and_damaged) {
+    BlockedDoorFixtureBase fixture;
+    auto door = makePlainDoor(fixture.game, fixture.engine, /*locked=*/true, "", glm::vec3(0.0f), /*notBlastable=*/true);
+    fixture.area->add(door);
+    door->setCurrentHitPoints(20);
+    ASSERT_TRUE(door->isNotBlastable());
+
+    EXPECT_TRUE(canBashDoor(*door));
+    door->damage(3, nullptr);
+    EXPECT_EQ(17, door->currentHitPoints());
 }
 
 TEST(BlockingDoorRoutines, door_actions_without_their_requirements_report_impossible) {

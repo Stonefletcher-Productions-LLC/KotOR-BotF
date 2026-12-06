@@ -227,14 +227,13 @@ static bool canUseSecurityOnPlaceable(const Placeable &placeable, const Creature
            actor.canUseSkill(SkillType::Security);
 }
 
-// Standing toward the placeable plays no part in whether it can be bashed.
+// A locked placeable can be bashed whether or not it holds an inventory.
+// Standing toward it plays no part.
 static bool canBashPlaceable(const Placeable &placeable) {
-    return placeable.hasInventory() &&
-           placeable.isLocked() &&
+    return placeable.isLocked() &&
            placeable.isSelectable() &&
            !placeable.isDead() &&
-           !placeable.plotFlag() &&
-           !placeable.isNotBlastable();
+           !placeable.plotFlag();
 }
 
 void Module::load(std::string name, const Gff &ifo, bool restoreSavedWorld) {
@@ -922,10 +921,19 @@ void Module::useTransitionDoor(const std::shared_ptr<Door> &door, const std::sha
 // starts no conversation of its own; the placeable's used script may, and in
 // KotOR 129 of the 130 conversation placeables with an OnUsed script do,
 // many choosing between dialogs, as the Taris sewer force field's
-// k_ptar_startconv does between its computer and Mission's tar05_ff_dlg2.
+// k_ptar_startconv does between its computer and Mission's tar05_ff_dlg2. A
+// corpse made with nothing to hold offers no use and is bashed instead.
 void Module::onPlaceableClick(const std::shared_ptr<Placeable> &placeable) {
     std::shared_ptr<Creature> partyLeader(_game.party().getLeader());
     if (!partyLeader->isCommandable() || !_game.canClick()) {
+        return;
+    }
+    if (placeable->isCorpse() && !placeable->hasInventory()) {
+        // A plot or destroyed corpse, or one in a restricted area, takes no bash.
+        const bool restricted = _area && _area->playerRestrictMode();
+        if (!placeable->plotFlag() && !placeable->isDead() && !restricted && _game.prepareMenuBash(*partyLeader, placeable)) {
+            _game.sendAttack(*partyLeader, placeable);
+        }
         return;
     }
     partyLeader->clearOrdersUnlessBusy();
@@ -1827,7 +1835,7 @@ std::vector<ContextAction> Module::getContextActions(const std::shared_ptr<Objec
 
 std::vector<ContextAction> Module::getContextActions(const std::shared_ptr<Creature> &leader, const std::shared_ptr<Object> &object) const {
     std::vector<ContextAction> actions;
-    // A locked door or container offers no bash while the area restricts the
+    // A locked door or placeable offers no bash while the area restricts the
     // player.
     const bool playerRestricted = _area && _area->playerRestrictMode();
 
@@ -1920,29 +1928,21 @@ std::vector<ContextAction> Module::getContextActions(const std::shared_ptr<Creat
                 addSecuritySpikeActions(actions, *leader);
             }
         }
-        if (door->isLocked()) {
+        // NotBlastable withholds the mine kits and nothing else.
+        if (door->isLocked() && !door->isNotBlastable()) {
             addMineKitActions(actions, _game, *_area, leader);
         }
         break;
     }
     case ObjectType::Placeable: {
         auto placeable = cast<Placeable>(object);
-        // A hostile placeable without an inventory that regards the leader as
-        // an enemy (a hostile appearance in placeables.2da, a hostile faction)
-        // is a foe, and is offered the attack as a locked container is offered
-        // the bash. Plot does not withhold it: a plot placeable takes no
-        // damage, but its OnMeleeAttacked still runs (Malak's captive Jedi,
-        // sta_m45ad, are plot, and the pods not yet drained turn hostile when
-        // one of his drain talks, k_sta_jedi, ends).
-        const bool hostileTarget = placeable->isHostileAppearance() && !placeable->hasInventory() &&
-                                   isEnemyReputation(leader->getReputationFrom(placeable->faction()));
-        if (!playerRestricted &&
-            (canBashPlaceable(*placeable) || (hostileTarget && placeable->isSelectable() && !placeable->isDead()))) {
+        if (!playerRestricted && canBashPlaceable(*placeable)) {
             actions.push_back(ContextAction(ActionType::AttackObject));
             // While the player character is down, a companion in control may
             // not bash a container unless the container allows the party.
             const auto player = _game.party().player();
-            if (!placeable->isPartyInteract() && player && leader != player && player->isTemporarilyDead()) {
+            if (placeable->hasInventory() && !placeable->isPartyInteract() && player && leader != player &&
+                player->isTemporarilyDead()) {
                 actions.back().availability.disallow(PowerUnavailableReason::PlayerCharacterDown);
             }
         }
@@ -1960,8 +1960,12 @@ std::vector<ContextAction> Module::getContextActions(const std::shared_ptr<Creat
                 }
             }
         }
-        // A hostile target also takes the hostile power menu and, in TSL, the
-        // hostile item list in place of its own mine kits (which only TSL has).
+        // A hostile placeable without an inventory that regards the leader as
+        // an enemy takes the hostile power menu, never the attack, and in TSL
+        // the hostile item list in place of its own mine kits (which only TSL
+        // has).
+        const bool hostileTarget = placeable->isHostileAppearance() && !placeable->hasInventory() &&
+                                   isEnemyReputation(leader->getReputationFrom(placeable->faction()));
         if (hostileTarget) {
             for (auto &power : leader->powerMenuActions(*object, true)) {
                 actions.push_back(std::move(power));
@@ -1972,7 +1976,8 @@ std::vector<ContextAction> Module::getContextActions(const std::shared_ptr<Creat
                 }
             }
         }
-        if (placeable->isLocked() && !hostileTarget) {
+        // NotBlastable withholds the mine kits and nothing else.
+        if (placeable->isLocked() && !placeable->isNotBlastable() && !hostileTarget) {
             addMineKitActions(actions, _game, *_area, leader);
         }
         break;

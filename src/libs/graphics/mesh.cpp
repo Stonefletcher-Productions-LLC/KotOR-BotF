@@ -51,12 +51,15 @@ void Mesh::init() {
 
     glGenVertexArrays(1, &_vaoId);
     glBindVertexArray(_vaoId);
+    // The buffers are bound even when empty (a walkmesh without faces): an
+    // attribute pointer with an offset and no array buffer bound is
+    // GL_INVALID_OPERATION in a core profile.
+    glBindBuffer(GL_ARRAY_BUFFER, _vboId);
     if (!_vertexData.empty()) {
-        glBindBuffer(GL_ARRAY_BUFFER, _vboId);
         glBufferData(GL_ARRAY_BUFFER, _vertexData.size() * sizeof(float), &_vertexData[0], GL_STATIC_DRAW);
     }
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, _iboId);
     if (!indices.empty()) {
-        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, _iboId);
         glBufferData(GL_ELEMENT_ARRAY_BUFFER, indices.size() * sizeof(uint16_t), &indices[0], GL_STATIC_DRAW);
     }
 
