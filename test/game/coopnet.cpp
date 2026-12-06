@@ -8265,7 +8265,9 @@ TEST_F(CoopFreeHostileTest, a_paired_guest_quick_reconnect_leaves_one_character_
     /** What the guest's character wears: slot -> resref. */
     const auto worn = [&]() {
         std::map<int, std::string> gear;
-        if (auto creature = _game->getObjectById<Creature>(guestId())) {
+        // No character while Alice is away: id 0 is OBJECT_SELF, which the lookup refuses.
+        const uint32_t id = guestId();
+        if (auto creature = id ? _game->getObjectById<Creature>(id) : nullptr) {
             for (const auto &[slot, item] : creature->equipment()) {
                 if (item) {
                     gear[slot] = item->blueprintResRef();
@@ -8277,7 +8279,9 @@ TEST_F(CoopFreeHostileTest, a_paired_guest_quick_reconnect_leaves_one_character_
     /** Items in the guest's own bag and in the party's shared inventory, by resref and stack. */
     const auto carried = [&]() {
         std::map<std::string, int> held;
-        if (auto creature = _game->getObjectById<Creature>(guestId())) {
+        // No character while Alice is away: id 0 is OBJECT_SELF, which the lookup refuses.
+        const uint32_t id = guestId();
+        if (auto creature = id ? _game->getObjectById<Creature>(id) : nullptr) {
             for (const auto &item : creature->items()) {
                 if (item) held["guest:" + item->blueprintResRef()] += item->stackSize();
             }
