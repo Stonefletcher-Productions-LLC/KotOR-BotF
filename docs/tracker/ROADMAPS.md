@@ -18,7 +18,7 @@ Paired co-op passed a scoped Taris hideout playtest on two Windows PCs. The nati
 
 **Status guide** · **Verified** means the scenario described passed. **Needs validation** means more coverage is needed. **Untested** means the full milestone still lacks a qualifying run.
 
-**Issue snapshot (UTC)** 2026-12-06T15&#58;04&#58;48.653Z · **Evidence reviewed (UTC)** 2026-12-04T22&#58;09&#58;13.000Z
+**Issue snapshot (UTC)** 2026-12-06T15&#58;05&#58;35.093Z · **Evidence reviewed (UTC)** 2026-12-04T22&#58;09&#58;13.000Z
 
 ## Two players, four characters
 
@@ -439,29 +439,34 @@ Campaign progression, mods, networking, and release readiness affect both modes.
 
 Issue status comes from GitHub. The playtest milestones above record campaign validation.
 
-### Open issues (19)
+### Open issues (24)
 
 | Issue | Status | Updated (UTC) |
 | --- | --- | --- |
+| [#210](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/210) Guest replicas&#58; templated host characters show the template's armour, and host-only bodies are missing after a rejoin | Open | 2026-12-06 |
+| [#209](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/209) Host Co-op inventory migration can pool a guest's old bag twice | Open | 2026-12-06 |
+| [#208](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/208) Integrate upstream coop/next commits from 3-4 Dec not yet on main (render fixes, install-fingerprint trio) | Open | 2026-12-06 |
+| [#207](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/207) Player docs and an installer message describe pre-v0.2.12 inventory and installer buttons | Open | 2026-12-06 |
+| [#206](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/206) Roadmap tracker, status card and README still describe the v0.2.1 installer | Open | 2026-12-06 |
 | [#175](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/175) Guest character&#58; chargen shows vitality 8 but has 6 HP in game; guest writes its own autosave of the host's game | Open | 2026-12-06 |
 | [#169](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/169) Guest character generation&#58; feats step hard to use | Open | 2026-12-06 |
 | [#164](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/164) Opening crawl movie flashes on the co-op host (not the guest) | Open | 2026-12-06 |
 | [#145](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/145) Install recipe&#58; remove 14 Redrob TPCs that hide installed high-res TGA reskins | Open | 2026-12-04 |
-| [#71](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/71) Publish the paired co-op Windows playtest and installer | In progress | 2026-12-04 |
-| [#49](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/49) Try multiple direct routes before asking players to use Tailscale | In progress | 2026-12-04 |
-| [#38](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/38) Support internet campaign invites with direct and relayed connections | Open | 2026-12-03 |
-| [#30](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/30) Preserve companion ownership through Taris hideout and Ebon Hawk visits | In progress | 2026-12-04 |
-| [#29](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/29) Validate both party layouts against quests, combat and the installed mods | Open | 2026-12-04 |
-| [#28](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/28) Preserve campaign party assignments across sessions and player-count changes | Open | 2026-12-03 |
-| [#18](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/18) Compatibility validation&#58; UniWS, HR Menus and 4GB patch equivalents in the replacement engine | Open | 2026-12-04 |
+| [#71](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/71) Publish the paired co-op Windows playtest and installer | In progress | 2026-12-06 |
+| [#49](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/49) Try multiple direct routes before asking players to use Tailscale | In progress | 2026-12-06 |
+| [#38](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/38) Support internet campaign invites with direct and relayed connections | Open | 2026-12-06 |
+| [#30](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/30) Preserve companion ownership through Taris hideout and Ebon Hawk visits | In progress | 2026-12-06 |
+| [#29](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/29) Validate both party layouts against quests, combat and the installed mods | Open | 2026-12-06 |
+| [#28](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/28) Preserve campaign party assignments across sessions and player-count changes | Open | 2026-12-06 |
+| [#18](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/18) Compatibility validation&#58; UniWS, HR Menus and 4GB patch equivalents in the replacement engine | Open | 2026-12-06 |
 | [#17](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/17) Compatibility validation&#58; duplicate texture winners and repaired HQ Blasters assets | Open | 2026-12-04 |
 | [#16](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/16) Compatibility validation&#58; final Override winners for K1CP dialogue and item patches | Open | 2026-12-04 |
 | [#15](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/15) Compatibility validation&#58; turret bypass, swoop upgrades and Balanced Pazaak | Open | 2026-12-03 |
-| [#14](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/14) Compatibility validation&#58; Dark Sacrifice, ending scenes and hologram replacements | Open | 2026-12-04 |
-| [#13](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/13) Compatibility validation&#58; forced-party scripts, early T3 recruitment and companion ownership | Open | 2026-12-03 |
-| [#8](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/8) Campaign party layouts&#58; two players control four characters, three players control three | In progress | 2026-12-04 |
-| [#7](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/7) Validation&#58; modded full campaign, two-computer networking and safe release package | In progress | 2026-12-04 |
-| [#6](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/6) Compatibility&#58; inventory and validate Alex's full installed mod setup | In progress | 2026-12-04 |
+| [#14](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/14) Compatibility validation&#58; Dark Sacrifice, ending scenes and hologram replacements | Open | 2026-12-06 |
+| [#13](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/13) Compatibility validation&#58; forced-party scripts, early T3 recruitment and companion ownership | Open | 2026-12-06 |
+| [#8](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/8) Campaign party layouts&#58; two players control four characters, three players control three | In progress | 2026-12-06 |
+| [#7](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/7) Validation&#58; modded full campaign, two-computer networking and safe release package | In progress | 2026-12-06 |
+| [#6](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/6) Compatibility&#58; inventory and validate Alex's full installed mod setup | In progress | 2026-12-06 |
 
 <details>
 <summary>Closed issues (49)</summary>
