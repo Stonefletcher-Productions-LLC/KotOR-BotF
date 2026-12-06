@@ -66,6 +66,20 @@ public:
                                  int mask = FramebufferBlitFlags::color,
                                  FramebufferBlitFilter filter = FramebufferBlitFilter::Nearest) = 0;
 
+    /**
+     * Starts a frame of the screen. With GraphicsOptions::offscreenFrame the
+     * screen is a framebuffer of the context's own, of the window's pixels:
+     * everything that draws "to the window" between frames draws there, and
+     * presentFrame() copies the finished picture to the window's back buffer
+     * in one step. The window's back buffer then never holds a frame that is
+     * only cleared, or has its world but no GUI yet: with v-sync, a
+     * fullscreen window showed such half-drawn frames whenever the frame
+     * waited on the GPU part-way (black flashes, missing letterbox bars).
+     */
+    virtual void beginFrame() {}
+    /** Copies the finished frame to the window's back buffer; call before the swap. */
+    virtual void presentFrame() {}
+
     /** Reads the back buffer before presentation for automated screenshots. */
     virtual std::shared_ptr<Texture> captureScreen(int width, int height) = 0;
     /** Copies the back buffer, from its lower left corner, into the texture at its size. */
@@ -185,6 +199,11 @@ public:
                          int mask = FramebufferBlitFlags::color,
                          FramebufferBlitFilter filter = FramebufferBlitFilter::Nearest) override;
 
+    void beginFrame() override;
+    void presentFrame() override;
+    /** The framebuffer the screen is drawn to: the frame's own, or 0 (the window). */
+    uint32_t screenFramebuffer() const { return _frame.framebuffer; }
+
     std::shared_ptr<Texture> captureScreen(int width, int height) override;
     std::vector<float> captureScreenDepth(int width, int height) override;
     void pushDebugGroup(const std::string &name) override;
@@ -256,6 +275,23 @@ private:
     std::optional<std::reference_wrapper<Framebuffer>> _readFramebuffer;
     std::optional<std::reference_wrapper<Framebuffer>> _drawFramebuffer;
     int _activeTexUnit {0};
+
+    // The frame drawn off the window (beginFrame); all 0 while the screen is
+    // the window itself.
+    struct FrameTarget {
+        uint32_t framebuffer {0};
+        uint32_t color {0};
+        uint32_t depth {0};
+        glm::ivec2 size {0};
+        bool failed {false};
+    };
+    FrameTarget _frame;
+    glm::ivec2 _screenPixelSize {0};
+
+    bool makeFrameTarget(glm::ivec2 size);
+    void releaseFrameTarget();
+    void bindScreenFramebuffers();
+    void readScreen();
 
     // States
 

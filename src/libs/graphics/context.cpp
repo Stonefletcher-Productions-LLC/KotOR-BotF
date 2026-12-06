@@ -198,14 +198,14 @@ void Context::useProgram(ShaderProgram &program) {
 
 void Context::resetDrawFramebuffer() {
     if (_drawFramebuffer) {
-        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, _frame.framebuffer);
         _drawFramebuffer.reset();
     }
 }
 
 void Context::resetReadFramebuffer() {
     if (_readFramebuffer) {
-        glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, _frame.framebuffer);
         _readFramebuffer.reset();
     }
 }
@@ -293,9 +293,7 @@ std::shared_ptr<Texture> Context::captureScreen(int width, int height) {
     pixels->resize(static_cast<size_t>(3) * width * height);
     // GUI scene controls render through child framebuffers and may leave one
     // bound for reading. A screenshot is the composed window back buffer.
-    _readFramebuffer.reset();
-    glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
-    glReadBuffer(GL_BACK);
+    readScreen();
     glPixelStorei(GL_PACK_ALIGNMENT, 1);
     // From the viewport's corner.
     const glm::ivec4 corner = _viewports.empty() ? glm::ivec4(0) : _viewports.top();
@@ -308,8 +306,7 @@ std::shared_ptr<Texture> Context::captureScreen(int width, int height) {
 
 std::vector<float> Context::captureScreenDepth(int width, int height) {
     std::vector<float> depth(static_cast<size_t>(width) * height, 1.0f);
-    _readFramebuffer.reset();
-    glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+    readScreen();
     glPixelStorei(GL_PACK_ALIGNMENT, 4);
     while (glGetError() != GL_NO_ERROR) {
     }
@@ -345,13 +342,103 @@ void Context::withColorWrites(bool enabled, const std::function<void()> &block) 
 }
 
 void Context::copyBackBuffer(Texture &destination) {
-    _readFramebuffer.reset();
-    glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
-    glReadBuffer(GL_BACK);
+    readScreen();
     bindTexture(destination);
     // From the viewport's corner.
     const glm::ivec4 corner = _viewports.empty() ? glm::ivec4(0) : _viewports.top();
     glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, corner.x, corner.y, destination.width(), destination.height());
+}
+
+void Context::readScreen() {
+    _readFramebuffer.reset();
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, _frame.framebuffer);
+    glReadBuffer(_frame.framebuffer ? GL_COLOR_ATTACHMENT0 : GL_BACK);
+}
+
+void Context::bindScreenFramebuffers() {
+    _drawFramebuffer.reset();
+    _readFramebuffer.reset();
+    glBindFramebuffer(GL_FRAMEBUFFER, _frame.framebuffer);
+}
+
+bool Context::makeFrameTarget(glm::ivec2 size) {
+    glGenRenderbuffers(1, &_frame.color);
+    glBindRenderbuffer(GL_RENDERBUFFER, _frame.color);
+    glRenderbufferStorage(GL_RENDERBUFFER, GL_RGBA8, size.x, size.y);
+    glGenRenderbuffers(1, &_frame.depth);
+    glBindRenderbuffer(GL_RENDERBUFFER, _frame.depth);
+    glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, size.x, size.y);
+    glBindRenderbuffer(GL_RENDERBUFFER, 0);
+    glGenFramebuffers(1, &_frame.framebuffer);
+    glBindFramebuffer(GL_FRAMEBUFFER, _frame.framebuffer);
+    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, _frame.color);
+    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, _frame.depth);
+    if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
+        return false;
+    }
+    _frame.size = size;
+    // What is shown before the first frame is drawn is black, as the window's.
+    glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    return true;
+}
+
+void Context::releaseFrameTarget() {
+    if (_frame.framebuffer) {
+        glDeleteFramebuffers(1, &_frame.framebuffer);
+    }
+    if (_frame.color) {
+        glDeleteRenderbuffers(1, &_frame.color);
+    }
+    if (_frame.depth) {
+        glDeleteRenderbuffers(1, &_frame.depth);
+    }
+    const bool failed = _frame.failed;
+    _frame = FrameTarget();
+    _frame.failed = failed;
+}
+
+void Context::beginFrame() {
+    // ReShade-friendly mode hands the window's own colour and depth to the hook.
+    const bool wanted = _options.offscreenFrame && !_options.reshade && !_frame.failed &&
+                        _screenPixelSize.x > 0 && _screenPixelSize.y > 0;
+    if (wanted && _frame.framebuffer && _frame.size == _screenPixelSize) {
+        return;
+    }
+    if (!wanted && !_frame.framebuffer) {
+        return;
+    }
+    // The screen changes (a first frame, a resized window, the option): what
+    // the context remembers as bound goes with the old one.
+    releaseFrameTarget();
+    if (wanted && !makeFrameTarget(_screenPixelSize)) {
+        warn("The frame cannot be drawn off the window: drawing straight to it", LogChannel::Graphics);
+        _frame.failed = true;
+        releaseFrameTarget();
+    }
+    bindScreenFramebuffers();
+}
+
+void Context::presentFrame() {
+    if (!_frame.framebuffer) {
+        return;
+    }
+    // A blit keeps to the scissor box, which belongs to the frame's drawing.
+    const GLboolean scissor = glIsEnabled(GL_SCISSOR_TEST);
+    if (scissor) {
+        glDisable(GL_SCISSOR_TEST);
+    }
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, _frame.framebuffer);
+    glReadBuffer(GL_COLOR_ATTACHMENT0);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+    glBlitFramebuffer(0, 0, _frame.size.x, _frame.size.y,
+                      0, 0, _frame.size.x, _frame.size.y,
+                      GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    if (scissor) {
+        glEnable(GL_SCISSOR_TEST);
+    }
+    // The screen is the frame again for whatever draws before the next one.
+    bindScreenFramebuffers();
 }
 
 void Context::bindUniformBuffer(UniformBuffer &buffer, int index) {
@@ -548,6 +635,9 @@ void Context::withBlendMode(BlendMode mode, const std::function<void()> &block) 
 }
 
 void Context::setScreenPixelSize(glm::ivec2 pixelSize) {
+    if (pixelSize.x > 0 && pixelSize.y > 0) {
+        _screenPixelSize = pixelSize;
+    }
     if (_viewports.size() != 1 || pixelSize.x <= 0 || pixelSize.y <= 0) {
         return;
     }

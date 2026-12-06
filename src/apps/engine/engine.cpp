@@ -503,6 +503,9 @@ int Engine::run() {
             if (_options.graphics.pbr) {
                 _services->graphics.pbrTextures.refresh();
             }
+            // The frame is drawn off the window and copied to it when finished
+            // (IContext::beginFrame): the window never shows it half-drawn.
+            _services->graphics.context.beginFrame();
             _services->graphics.context.clearColorDepth();
             graphics::gputimer::begin("frame");
             _game->render();
@@ -510,6 +513,7 @@ int Engine::run() {
             _console->render();
             imguiRender();
             captureIfRequested(quit);
+            _services->graphics.context.presentFrame();
             graphics::gputimer::end("frame");
             graphics::gputimer::endFrame();
             frameperf::Scope swapScope(frameperf::Phase::Swap);
