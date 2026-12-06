@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "repository": "Stonefletcher-Productions-LLC/KotOR-BotF",
-  "generatedAt": "2026-12-06T15:05:35.093Z",
+  "generatedAt": "2026-12-06T22:06:27.822Z",
   "source": "GitHub Actions snapshot",
   "baselineAccepted": false,
   "acceptedRevision": null,
@@ -1419,6 +1419,16 @@
         "graphics"
       ],
       "updatedAt": "2026-12-06T15:05:17Z",
+      "closedAt": null,
+      "checklist": null
+    },
+    {
+      "number": 245,
+      "title": "Two-player only: remove Host Three-Player (Story Mode) after v0.2.14",
+      "state": "open",
+      "url": "https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/245",
+      "labels": [],
+      "updatedAt": "2026-12-06T22:06:05Z",
       "closedAt": null,
       "checklist": null
     }

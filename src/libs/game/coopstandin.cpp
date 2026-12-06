@@ -49,7 +49,11 @@ const std::vector<CoopStandInSection> &coopStandInSections() {
     // From the survey of the K1 data (eval/spec/coop_standins.md). A section
     // not listed plays: stand-ins spawn and fight beside the solo character.
     static const std::vector<CoopStandInSection> sections {
-        {"tar_m02ae", CoopStandInRule::Watch, "Taris Upper City cantina: the refereed one-on-one duel ring"},
+        // A hub, not a story solo: the duels are optional and the ring is
+        // sealed off. The Paired Mode guest's character stays in the cantina
+        // (playtest 2026-12-06: held out of the whole module, the guest had
+        // no character there at all, even after reconnecting).
+        {"tar_m02ae", CoopStandInRule::Watch, "Taris Upper City cantina: the refereed one-on-one duel ring", /*ring=*/true},
         // Owner 2026-11-25: the guest spectates Malak's one-on-one duel. The
         // hangar's scripts take Carth and Bastila out of the party for it
         // (k_plev_combtlk0 RemovePartyMember), so lev_m40ac leaves the PC with
@@ -77,17 +81,31 @@ const std::vector<CoopStandInSection> &coopStandInSections() {
     return sections;
 }
 
-CoopStandInRule coopStandInRule(const std::string &module) {
+namespace {
+
+const CoopStandInSection *findStandInSection(const std::string &module) {
     auto name = boost::to_lower_copy(module);
     for (const auto &section : coopStandInSections()) {
         std::string pattern(section.module);
         bool prefix = !pattern.empty() && pattern.back() == '*';
         if (prefix ? name.compare(0, pattern.size() - 1, pattern, 0, pattern.size() - 1) == 0 && name.size() >= pattern.size() - 1
                    : name == pattern) {
-            return section.rule;
+            return &section;
         }
     }
-    return CoopStandInRule::Play;
+    return nullptr;
+}
+
+} // namespace
+
+CoopStandInRule coopStandInRule(const std::string &module) {
+    const auto *section = findStandInSection(module);
+    return section ? section->rule : CoopStandInRule::Play;
+}
+
+bool coopStandInDuelRing(const std::string &module) {
+    const auto *section = findStandInSection(module);
+    return section && section->ring;
 }
 
 const char *coopStandInRuleName(CoopStandInRule rule) {
@@ -780,7 +798,10 @@ std::string CoopSession::hostStandInPause() const {
         // A script holds the solo character for a scene.
         return "cutscene";
     }
-    if (coopStandInRule(module->name()) == CoopStandInRule::Watch) {
+    if (coopStandInRule(module->name()) == CoopStandInRule::Watch &&
+        !(pairedMode() && coopStandInDuelRing(module->name()))) {
+        // A duel ring's hub keeps the Paired Mode guest's own character: it
+        // stays outside the ring (onScriptedJump, hostPullAlongSealedGuests).
         return "watch";
     }
     if (_game.party().controlledNpc() != kNpcPlayer && coopSwitchedControlRule() == CoopStandInRule::Watch) {

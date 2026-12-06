@@ -287,6 +287,15 @@ void reone::game::TestGameModule::replaceActiveModule(Game &game, std::shared_pt
     game._module->_area = std::move(area);
 }
 
+void reone::game::TestGameModule::setRooms(Area &area, const std::vector<std::shared_ptr<Room>> &rooms, resource::Visibility visibility) {
+    area._rooms.clear();
+    for (const auto &room : rooms) {
+        area._rooms[room->name()] = room;
+    }
+    area._visibility = std::move(visibility);
+    area._visibilityGraph = true;
+}
+
 const void *reone::game::TestGameModule::activeModuleAddress(const Game &game) {
     return game._module.get();
 }
@@ -303,6 +312,14 @@ void reone::game::TestGameModule::configurePointerSelection(
     for (const auto &object : objects) {
         game._nearestObjects.push_back({RuntimeObjectRef<Object>(object), true, false, true});
     }
+}
+
+void reone::game::TestGameModule::setSceneNode(Object &object, std::shared_ptr<scene::SceneNode> node) {
+    object._sceneNode = std::move(node);
+}
+
+size_t reone::game::TestGameModule::releasedBodyCount(const Area &area) {
+    return area._fadingBodies.size() + area._corpses.size() + area._corpseBagBodies.size();
 }
 
 void reone::game::TestGameModule::setPerceptionRanges(
@@ -1935,6 +1952,54 @@ TEST(Creature, a_talking_creature_that_stops_running_drops_the_run_and_replicate
     EXPECT_EQ("cpause1", CoopReplication::capture(*trask, "k").anim);
 }
 
+// Playtest 2026-12-06 (v0.2.13, tar_m02aa): the Quarren on its walkway slid
+// along on the guest's screen. A walker that sets off again starts its walk at
+// the pace its last stop braked to, a tenth, and the host speeds the clip up
+// without restarting it. The guest took the clip's speed only when it started
+// the clip, so it kept the walk at a tenth of its pace: all but still.
+TEST(Creature, a_replica_takes_the_hosts_new_speed_for_the_clip_it_already_plays) {
+    TestEngine &engine = testEngine();
+    StubConsole console;
+    Game game(GameID::KotOR, "", engine.options(), engine.services(), console);
+    DialogAnimScene scene(engine);
+    auto hostModel = makeModel("l_alien02_host", {makeAnimation("walk"), makeAnimation("pause1")});
+    auto guestModel = makeModel("l_alien02_guest", {makeAnimation("walk"), makeAnimation("pause1")});
+    auto host = scene.newCreature(game, engine, 1, "quarren", hostModel);
+    auto replica = scene.newCreature(game, engine, 2, "quarren", guestModel);
+    auto hostNode = modelNodeOf(host);
+    auto replicaNode = modelNodeOf(replica);
+
+    // The walk sets off at the braked pace.
+    auto properties = scene::AnimationProperties::fromFlags(scene::AnimationFlags::loopBlend | scene::AnimationFlags::propagate);
+    properties.speed = 0.1f;
+    hostNode->playAnimation("walk", nullptr, properties);
+    hostNode->update(0.05f);
+    const net::EntityState setOff = CoopReplication::capture(*host, "k");
+    ASSERT_EQ("walk", setOff.anim);
+    CoopReplication::apply(game, *replica, setOff, net::kFieldAnim);
+    ASSERT_TRUE(replicaNode->baseAnimationChannel());
+    EXPECT_FLOAT_EQ(0.1f, replicaNode->baseAnimationChannel()->get().properties.speed);
+
+    // The host picks up the pace on the clip it plays.
+    hostNode->setAnimationSpeed("walk", 1.2f);
+    hostNode->update(0.05f);
+    const net::EntityState pickedUp = CoopReplication::capture(*host, "k");
+    ASSERT_EQ("walk", pickedUp.anim);
+    ASSERT_TRUE(net::diffEntity(setOff, pickedUp) & net::kFieldAnim) << "the host sends a change of speed";
+    CoopReplication::apply(game, *replica, pickedUp, net::kFieldAnim);
+
+    const auto &walk = replicaNode->baseAnimationChannel()->get();
+    ASSERT_TRUE(walk.anim);
+    EXPECT_EQ("walk", walk.anim->name());
+    EXPECT_FLOAT_EQ(1.2f, walk.properties.speed) << "the replica walks at the host's pace";
+    EXPECT_EQ(1u, replicaNode->animationChannelCount()) << "the walk goes on: no restart blending in a second walk";
+    EXPECT_NEAR(pickedUp.animTime, walk.time, 1e-4f);
+
+    // And it keeps that pace between the host's states.
+    replicaNode->update(0.25f);
+    EXPECT_NEAR(pickedUp.animTime + 0.3f, replicaNode->baseAnimationChannel()->get().time, 1e-3f);
+}
+
 TEST(DialogGUI, should_animate_the_real_player_when_an_animated_cut_authors_no_stunt_participants) {
     TestEngine &engine = testEngine();
     StubConsole console;
@@ -2992,6 +3057,64 @@ TEST(PointerSelection, should_ignore_an_object_behind_the_camera) {
             *leader,
             engine.options().graphics.width / 2,
             engine.options().graphics.height / 2));
+}
+
+// Playtest 2026-12-06: a co-op guest watched end_trask01's line from Carth,
+// shot through camera 1 on the Endar Spire's bridge, with the rooms around
+// its own character far away: neither the bridge nor Carth was drawn. The
+// guest has the conversation screen up but runs no conversation action, so
+// no conversation is under way there.
+TEST(RoomView, should_look_from_the_conversation_camera_while_a_guest_watches_the_hosts_conversation) {
+    TestEngine &engine = testEngine();
+    StubConsole console;
+    Game game(GameID::KotOR, "", engine.options(), engine.services(), console);
+    testSceneGraph(engine);
+
+    auto area = game.newArea();
+    TestGameModule::setActiveModuleArea(game, area);
+    auto camera = game.newStaticCamera();
+    auto cameraGff = Gff::Builder()
+                         .field(Gff::Field::newInt("CameraID", 1))
+                         .field(Gff::Field::newFloat("FieldOfView", 55.0f))
+                         .field(Gff::Field::newFloat("Height", 0.0f))
+                         .field(Gff::Field::newVector("Position", glm::vec3(34.9f, 160.1f, 0.0f)))
+                         .field(Gff::Field::newOrientation("Orientation", glm::quat(1.0f, 0.0f, 0.0f, 0.0f)))
+                         .field(Gff::Field::newFloat("Pitch", 0.0f))
+                         .build();
+    camera->deserialize(*cameraGff);
+
+    auto leader = game.newCreature();
+    leader->setPosition({45.0f, 16.0f, -1.3f});
+    game.party().addMember(kNpcPlayer, leader);
+    game.party().setPlayer(leader);
+    TestGameModule::configurePointerSelection(game, *area, *camera, {});
+    ASSERT_EQ(CameraType::Static, game.cameraType());
+    ASSERT_FALSE(game.isDialogUnderWay());
+
+    // In play, the rooms around the leader are shown.
+    TestGameModule::setCurrentScreen(game, static_cast<int>(Game::Screen::InGame));
+    EXPECT_FALSE(game.conversationCameraFrames());
+    auto position = area->roomViewPosition();
+    ASSERT_TRUE(position);
+    EXPECT_NEAR(45.0f, position->x, 1e-4f);
+    EXPECT_NEAR(16.0f, position->y, 1e-4f);
+
+    // The host's conversation on the guest's screen: those around the shot.
+    TestGameModule::setCurrentScreen(game, static_cast<int>(Game::Screen::Conversation));
+    EXPECT_TRUE(game.conversationCameraFrames());
+    position = area->roomViewPosition();
+    ASSERT_TRUE(position);
+    EXPECT_NEAR(34.9f, position->x, 1e-4f);
+    EXPECT_NEAR(160.1f, position->y, 1e-4f);
+
+    // A conversation under way here frames it the same, screen up or not yet.
+    TestGameModule::setCurrentScreen(game, static_cast<int>(Game::Screen::InGame));
+    game.setDialogUnderWay(true);
+    EXPECT_TRUE(game.conversationCameraFrames());
+    position = area->roomViewPosition();
+    ASSERT_TRUE(position);
+    EXPECT_NEAR(160.1f, position->y, 1e-4f);
+    game.setDialogUnderWay(false);
 }
 
 TEST(TransitionPresentationPortals, should_expose_authored_transitions_without_touching_state) {
@@ -5580,6 +5703,77 @@ TEST(CreatureNavigationFailure, a_move_to_an_object_in_another_room_no_path_reac
 
     EXPECT_TRUE(npc->navigationFailed());
     EXPECT_TRUE(action->isCompleted());
+}
+
+// end_m01aa (2026-12-06 co-op playtest, also solo): Trask runs in from the
+// corridor to the player and meets end_door01, shut; its OnFailToOpen opens
+// it for him and starts his first line. The door fills the doorway for its
+// whole swing, and the walk's range check gave up after standing short for
+// 0.3 s ("movetoobject: end_trask (7) gives up its walk to 2: short of its
+// range check at (21.63, 20.54)"): he stood behind the door, out of the
+// room, until he joined the party. A walk held by a door on its way open
+// waits for the door, then goes on.
+TEST(CreatureBlockedByDoor, a_scripted_walk_waits_for_a_door_swinging_open_and_goes_on) {
+    SwingingDoorFixture fixture;
+    loadTwoRoomWalkmesh(*fixture.area);
+    auto trask = fixture.addCreature("");
+    auto player = fixture.addCreature("");
+    player->setPosition(glm::vec3(0.0f, 4.0f, 0.0f));
+    // As ActionMoveToObject queues it: the range is checked again where the
+    // walk ends.
+    auto walk = fixture.game.newAction<MoveToObjectAction>(player, true, 1.0f, false, -1.0f, false, 1.0f);
+    trask->addAction(walk);
+    constexpr float kFrame = 1.0f / 30.0f;
+
+    fixture.syncObstruction();
+    ASSERT_TRUE(doorwayBlocks(*fixture.door));
+    walk->execute(walk, *trask, kFrame);
+    ASSERT_EQ(fixture.door->id(), trask->walkEndedAtDoor());
+    ASSERT_FALSE(walk->isCompleted());
+
+    // The door's script opens it for him.
+    fixture.door->open();
+    ASSERT_TRUE(fixture.door->isOpening());
+    int frame = 0;
+    for (; frame < 30 * 3 && fixture.door->isOpening(); ++frame) {
+        stepDoor(*fixture.door, kFrame);
+        fixture.syncObstruction();
+        walk->execute(walk, *trask, kFrame);
+        ASSERT_FALSE(walk->isCompleted()) << "the walk gave up at frame " << frame << " of the door's swing";
+    }
+    ASSERT_TRUE(fixture.door->isOpen());
+    ASSERT_FALSE(doorwayBlocks(*fixture.door));
+    EXPECT_GT(frame, 10) << "the swing outlasts the 0.3 s a walk may stand short";
+
+    for (frame = 0; frame < 30 * 5 && !walk->isCompleted(); ++frame) {
+        stepDoor(*fixture.door, kFrame);
+        walk->execute(walk, *trask, kFrame);
+    }
+    EXPECT_TRUE(walk->isCompleted());
+    EXPECT_LT(glm::distance(glm::vec2(trask->position()), glm::vec2(player->position())), 2.0f)
+        << "he walks through the doorway to the player";
+}
+
+// A door that stays shut still ends the walk's wait: the range check gives
+// up where the walk stands short, as before.
+TEST(CreatureBlockedByDoor, a_scripted_walk_at_a_door_that_stays_shut_still_gives_up) {
+    SwingingDoorFixture fixture;
+    loadTwoRoomWalkmesh(*fixture.area);
+    auto npc = fixture.addCreature("");
+    auto player = fixture.addCreature("");
+    player->setPosition(glm::vec3(0.0f, 4.0f, 0.0f));
+    auto walk = fixture.game.newAction<MoveToObjectAction>(player, true, 1.0f, false, -1.0f, false, 1.0f);
+    npc->addAction(walk);
+    constexpr float kFrame = 1.0f / 30.0f;
+
+    fixture.syncObstruction();
+    int frame = 0;
+    for (; frame < 30 * 3 && !walk->isCompleted(); ++frame) {
+        walk->execute(walk, *npc, kFrame);
+    }
+    EXPECT_TRUE(walk->isCompleted());
+    EXPECT_LT(frame, 30) << "it gives up within a second";
+    EXPECT_FALSE(fixture.door->isOpening() || fixture.door->isOpen());
 }
 
 namespace {
@@ -9175,4 +9369,85 @@ TEST(Creature, should_run_a_queued_clip_the_model_lacks_for_the_shortest_time) {
     fixture.creature.animateFireAndForget(0.06f);
     fixture.node->update(0.0f);
     EXPECT_EQ("swing1", fixture.node->activeAnimationName());
+}
+
+// The room view of a co-op guest that loaded the module again (playtest
+// 2026-12-06: the cantina entrance's floor gone around the leader after
+// three quick reconnects into tar_m02ae).
+struct RoomViewFixture {
+    TestEngine &engine {testEngine()};
+    scene::MockSceneGraph &graph {testSceneGraph(engine)};
+    StubConsole console;
+    Game game {GameID::KotOR, "", engine.options(), engine.services(), console};
+    std::shared_ptr<Area> area {game.newArea()};
+    std::shared_ptr<Room> entrance {std::make_shared<Room>("M02ae_03a", glm::vec3(110.0f, 70.0f, 0.0f), nullptr, nullptr)};
+    std::shared_ptr<Room> bar {std::make_shared<Room>("M02ae_09a", glm::vec3(110.0f, 110.0f, 0.0f), nullptr, nullptr)};
+    std::shared_ptr<Room> ring {std::make_shared<Room>("M02ae_07a", glm::vec3(200.0f, 70.0f, 0.0f), nullptr, nullptr)};
+
+    RoomViewFixture() {
+        TestGameModule::setActiveModuleArea(game, area);
+        auto leader = game.newCreature();
+        leader->setPosition(glm::vec3(110.1f, 93.5f, 0.0f));
+        game.party().addMember(kNpcPlayer, leader);
+        game.party().setPartyLeader(kNpcPlayer);
+        TestGameModule::setRooms(*area, {entrance, bar, ring}, {{"M02ae_03a", "M02ae_09a"}, {"M02ae_09a", "M02ae_03a"}});
+    }
+
+    std::shared_ptr<scene::WalkmeshSceneNode> walkmeshOf(Room &room) {
+        auto node = std::make_shared<scene::WalkmeshSceneNode>(
+            std::make_shared<graphics::Walkmesh>(), graph, engine.services().graphics, engine.services().audio, engine.services().resource);
+        node->setUser(room);
+        return node;
+    }
+};
+
+TEST(RoomView, shows_the_room_under_the_leader_with_the_rooms_it_sees) {
+    RoomViewFixture fixture;
+    auto underfoot = fixture.walkmeshOf(*fixture.entrance);
+    ON_CALL(fixture.graph, findRoomWalkmesh(_)).WillByDefault(Return(underfoot));
+
+    fixture.area->updateRoomVisibility();
+
+    EXPECT_EQ(fixture.area->shownRoom(), fixture.entrance.get());
+    EXPECT_TRUE(fixture.area->cullsRooms());
+    EXPECT_TRUE(fixture.entrance->isVisible());
+    EXPECT_TRUE(fixture.bar->isVisible());
+    EXPECT_FALSE(fixture.ring->isVisible());
+}
+
+TEST(RoomView, shows_its_own_room_when_the_walkmesh_underfoot_names_a_room_of_an_earlier_load) {
+    RoomViewFixture fixture;
+    // The walkmesh under the leader belongs to a room an earlier load of the
+    // module made: its name says which of this area's rooms it is.
+    Room earlier("M02ae_03a", glm::vec3(110.0f, 70.0f, 0.0f), nullptr, nullptr);
+    auto underfoot = fixture.walkmeshOf(earlier);
+    ON_CALL(fixture.graph, findRoomWalkmesh(_)).WillByDefault(Return(underfoot));
+
+    fixture.area->updateRoomVisibility();
+
+    EXPECT_EQ(fixture.area->shownRoom(), fixture.entrance.get());
+    EXPECT_TRUE(fixture.entrance->isVisible());
+    EXPECT_TRUE(fixture.bar->isVisible());
+    EXPECT_FALSE(fixture.ring->isVisible());
+}
+
+TEST(RoomView, keeps_the_last_room_where_none_is_under_the_leader) {
+    RoomViewFixture fixture;
+    auto ringFloor = fixture.walkmeshOf(*fixture.ring);
+    EXPECT_CALL(fixture.graph, findRoomWalkmesh(_))
+        .WillOnce(Return(ringFloor))
+        .WillRepeatedly(Return(nullptr));
+
+    fixture.area->updateRoomVisibility();
+    fixture.area->updateRoomVisibility();
+
+    EXPECT_EQ(fixture.area->shownRoom(), fixture.ring.get());
+    EXPECT_TRUE(fixture.ring->isVisible());
+    EXPECT_FALSE(fixture.entrance->isVisible());
+}
+
+TEST(Room, a_room_without_a_model_shows_no_part) {
+    Room room("M02ae_03a", glm::vec3(0.0f), nullptr, nullptr);
+    EXPECT_FALSE(room.hasAnimationRoot());
+    EXPECT_FALSE(room.staticPartShown());
 }

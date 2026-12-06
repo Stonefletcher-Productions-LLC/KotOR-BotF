@@ -310,6 +310,48 @@ void queueGuestCombatOrder(Game &game, Creature &actor, const std::shared_ptr<Ob
     queuePlayerAttack(game, actor, target, feat);
 }
 
+// Whether the target menu offers the bash (its attack entry) on a door or
+// placeable, as Module::getContextActions decides for the host's leader: none
+// while the area restricts the player; a door by canBashDoor; a placeable when
+// locked, selectable, not destroyed and not plot (Module's canBashPlaceable),
+// and while the player character is down a companion bashes a container only
+// when it allows the party.
+bool coopBashOffered(Game &game, const Area &area, const Creature &actor, const Object &target) {
+    if (area.playerRestrictMode()) {
+        return false;
+    }
+    if (target.type() == ObjectType::Door) {
+        return canBashDoor(static_cast<const Door &>(target));
+    }
+    if (target.type() != ObjectType::Placeable) {
+        return false;
+    }
+    auto &placeable = static_cast<const Placeable &>(target);
+    if (!placeable.isLocked() || !placeable.isSelectable() || placeable.isDead() || placeable.plotFlag()) {
+        return false;
+    }
+    auto player = game.party().player();
+    return !(placeable.hasInventory() && !placeable.isPartyInteract() && player && player.get() != &actor &&
+             player->isTemporarilyDead());
+}
+
+// A guest's bash from the target menu, inside the menu's wrapper as
+// giveContextOrder gives the host's leader one (Game::prepareMenuBash without
+// its tutorial window, which is the host's screen): out of combat mode the
+// creature's pending round entries and actions go but it does not enter
+// combat mode, a door's bash first drops every order, and the attack goes on
+// the round as Game::sendAttack gives it.
+void queueGuestBash(Game &game, Creature &actor, const std::shared_ptr<Object> &target) {
+    if (target->type() == ObjectType::Door) {
+        game.combat().clearAllOrders(actor);
+    }
+    if (!actor.partyCombatMode()) {
+        game.combat().removeAllScheduled(actor);
+        game.combat().clearActions(actor);
+    }
+    queuePlayerAttack(game, actor, target);
+}
+
 } // namespace
 
 net::CommandReject validateCoopCommand(
@@ -441,7 +483,13 @@ net::CommandReject validateCoopCommand(
             return reason;
         }
         auto creature = std::dynamic_pointer_cast<Creature>(targets.target);
-        if (!creature || creature == actor || creature->isDead() || game.party().isMember(*creature) || creature->isPuppet()) {
+        if (!creature) {
+            // The target menu's attack entry on a locked door or placeable is
+            // its bash (playtest 2026-12-06: a guest's bash on a Taris door
+            // was refused as target_invalid).
+            return coopBashOffered(game, area, *actor, *targets.target) ? CommandReject::None : CommandReject::TargetInvalid;
+        }
+        if (creature == actor || creature->isDead() || game.party().isMember(*creature) || creature->isPuppet()) {
             return CommandReject::TargetInvalid;
         }
         return CommandReject::None;
@@ -693,6 +741,10 @@ void executeCoopCommand(Game &game, const net::Command &command, const CoopComma
         // the walk to it every time (a guest client re-sent "attack 4733"
         // about every 90 ticks in g35_vulkar while its Carth stood at a door).
         if (targets.target && actor->getAttemptedAttackTarget() == targets.target->id() && !actor->actions().empty()) {
+            break;
+        }
+        if (targets.target && targets.target->type() != ObjectType::Creature) {
+            queueGuestBash(game, *actor, targets.target);
             break;
         }
         queueGuestCombatOrder(game, *actor, targets.target, FeatType::Invalid);

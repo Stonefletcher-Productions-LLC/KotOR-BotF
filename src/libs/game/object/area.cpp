@@ -3993,13 +3993,48 @@ void Area::onPartyLeaderMoved(bool roomChanged) {
     update3rdPersonCameraTarget();
 }
 
+Room *Area::roomNamed(const std::string &name) const {
+    for (const auto &[candidateName, room] : _rooms) {
+        if (boost::iequals(candidateName, name)) {
+            return room.get();
+        }
+    }
+    return nullptr;
+}
+
 void Area::updateRoomVisibility() {
     if (_visibilityGraph) {
         if (auto position = roomViewPosition()) {
             auto walkmesh = _services.scene.graphs.get(_sceneName).findRoomWalkmesh(*position);
-            if (auto room = walkmesh ? dynamic_cast<Room *>(walkmesh->user()) : nullptr) {
-                _shownRoom = room;
+            auto *found = walkmesh ? dynamic_cast<Room *>(walkmesh->user()) : nullptr;
+            std::string note;
+            if (found && std::none_of(_rooms.begin(), _rooms.end(), [found](const auto &pair) { return pair.second.get() == found; })) {
+                // A room walkmesh whose room is not one of this area's (one an
+                // earlier load of the module left in the scene, say): this
+                // area's room of that name is shown, so the room looked from
+                // is drawn with those it sees.
+                note = "foreign " + found->name();
+                found = roomNamed(found->name());
             }
+            if (found) {
+                _shownRoom = found;
+            }
+            note = (found ? found->name() : std::string("none")) + (note.empty() ? std::string() : " (" + note + ")");
+            if (note != _roomViewNote && _game.coop()) {
+                // Co-op playtests: which room the view is drawn around, and
+                // from where, each time it changes.
+                const bool foreign = note.find("foreign") != std::string::npos;
+                const std::string where = str(boost::format("(%.2f, %.2f, %.2f)") % position->x % position->y % position->z);
+                const std::string line = found ? "Rooms: shown around " + note + " from " + where
+                                               : "Rooms: no room under " + where + "; still shown around " +
+                                                     (_shownRoom ? _shownRoom->name() : std::string("none"));
+                if (foreign) {
+                    warn(line);
+                } else {
+                    info(line);
+                }
+            }
+            _roomViewNote = std::move(note);
         }
     }
     _cullingRooms = _visibilityGraph && _shownRoom;
@@ -4018,9 +4053,9 @@ std::optional<glm::vec3> Area::roomViewPosition() const {
     if (!leader) {
         return std::nullopt;
     }
-    // A conversation under way with a camera of its own looks from that camera.
-    const CameraType cameraType = _game.cameraType();
-    if (_game.isDialogUnderWay() && (cameraType == CameraType::Dialog || cameraType == CameraType::Static || cameraType == CameraType::Animated)) {
+    // A conversation with a camera of its own looks from that camera: one
+    // under way here, or the host's that a co-op guest watches.
+    if (_game.conversationCameraFrames()) {
         if (auto camera = _game.getActiveCamera()) {
             return glm::vec3(camera->sceneNode()->absoluteTransform()[3]);
         }
@@ -4267,6 +4302,11 @@ void Area::setUnescapable(bool value) {
 // each change and follows it while it plays this area.
 
 void Area::playMusic(bool play) {
+    // A script that turns the background music off (MusicBackgroundStop) is
+    // the usual reason an area is silent: say so in the log.
+    if (_ambientAudio.musicPlaying != play) {
+        info(std::string("Area music: background music ") + (play ? "on" : "off") + " in " + (tag().empty() ? name() : tag()));
+    }
     _ambientAudio.musicPlaying = play;
     _game.areaMusic().playMusic(*this, play);
 }
