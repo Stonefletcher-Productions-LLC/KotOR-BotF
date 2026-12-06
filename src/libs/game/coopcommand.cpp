@@ -284,11 +284,30 @@ std::optional<CommandReject> modeReject(Game &game, const net::Command &command,
 }
 
 // A player's attack order, as upstream's Game::sendAttack gives it (without
-// its TSL party join, which is the host's leader's).
-void queuePlayerAttack(Game &game, Creature &actor, const std::shared_ptr<Object> &target) {
-    if (auto action = game.combat().scheduleAttack(actor, target)) {
+// its TSL party join, which is the host's leader's). A feat goes on the round
+// with the attack entry, as the target menu sends the host's leader's.
+void queuePlayerAttack(Game &game, Creature &actor, const std::shared_ptr<Object> &target,
+                       FeatType feat = FeatType::Invalid) {
+    if (auto action = game.combat().scheduleAttack(actor, target, feat)) {
         action->setUserAction(true);
     }
+}
+
+// A guest's attack or combat feat from the target menu, inside the menu's
+// wrapper as giveContextOrder gives the host's leader one. Out of combat mode
+// the creature's pending round entries and actions go and it enters combat
+// mode against the hostile; in combat mode the order joins the entries
+// already pending, up to the round's four, so a guest queues attacks and
+// feats as the host does. Clearing on every order kept only the last pick, and
+// a bare UseFeatAction outside the round never showed in the queue and lost
+// to the round's own plain attack.
+void queueGuestCombatOrder(Game &game, Creature &actor, const std::shared_ptr<Object> &target, FeatType feat) {
+    if (!actor.partyCombatMode()) {
+        game.combat().removeAllScheduled(actor);
+        actor.setPartyCombatMode(true);
+        actor.clearAllActions();
+    }
+    queuePlayerAttack(game, actor, target, feat);
 }
 
 } // namespace
@@ -676,8 +695,7 @@ void executeCoopCommand(Game &game, const net::Command &command, const CoopComma
         if (targets.target && actor->getAttemptedAttackTarget() == targets.target->id() && !actor->actions().empty()) {
             break;
         }
-        actor->clearAllActions();
-        queuePlayerAttack(game, *actor, targets.target);
+        queueGuestCombatOrder(game, *actor, targets.target, FeatType::Invalid);
         break;
     }
 
@@ -717,13 +735,12 @@ void executeCoopCommand(Game &game, const net::Command &command, const CoopComma
         break;
     }
 
-    case CommandType::UseFeat: {
-        auto action = game.newAction<UseFeatAction>(static_cast<FeatType>(command.param), targets.target);
-        action->setUserAction(true);
-        actor->clearAllActions();
-        actor->addAction(std::move(action));
+    case CommandType::UseFeat:
+        // Critical Strike, Flurry, Power Attack and the rest: an entry on the
+        // round that carries the feat (Combat::scheduleAttack), as the host's
+        // own menu pick (Game::sendAttack with the feat).
+        queueGuestCombatOrder(game, *actor, targets.target, static_cast<FeatType>(command.param));
         break;
-    }
 
     case CommandType::SelectMode:
         // As the bar does for the host's leader (ActionBar::handleMouseButtonDown).
