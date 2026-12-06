@@ -1416,7 +1416,7 @@ TEST(NetFingerprint, changing_file_during_hash_is_not_published) {
 }
 
 #ifdef _WIN32
-TEST(NetFingerprint, active_writer_blocks_cache_reuse_and_cancellation_releases_read_handle) {
+TEST(NetFingerprint, active_writer_blocks_hashing_and_cancellation_releases_read_handle) {
     const auto root = std::filesystem::temp_directory_path() / "reone_coop_fingerprint_writer";
     std::filesystem::remove_all(root);
     std::filesystem::create_directories(root / "game");
@@ -1425,8 +1425,7 @@ TEST(NetFingerprint, active_writer_blocks_cache_reuse_and_cancellation_releases_
     const auto cache = root / "digest.cache";
     { std::ofstream out(key); out << std::string(131072, 'A'); }
     { std::ofstream out(game / "dialog.tlk"); out << "tlk"; }
-    // Scans start after the reuse window, so the cache holds chitin.key and the
-    // open writer below is what blocks its reuse.
+    // Scans start after the reuse window, so the cache holds chitin.key.
     const auto aged = afterReuseWindow();
     const auto original = fingerprintInstallAt(aged, game, {}, cache);
     ASSERT_TRUE(original.present);
@@ -1434,8 +1433,14 @@ TEST(NetFingerprint, active_writer_blocks_cache_reuse_and_cancellation_releases_
                                FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
                                nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
     ASSERT_NE(INVALID_HANDLE_VALUE, writer);
-    EXPECT_FALSE(fingerprintInstallAt(aged, game, {}, cache).present);
+    // A file that has to be read is refused while it is open for writing.
+    EXPECT_FALSE(fingerprintInstall(game).present);
     EXPECT_EQ(0u, hashFile(key));
+    // A stored digest is reused on the file's metadata, without opening its
+    // contents (the open is what antivirus scans), so the writer is not seen.
+    uint64_t reusedBytes = 0;
+    EXPECT_EQ(original, fingerprintInstallAt(aged, game, [&](uint64_t bytes) { reusedBytes += bytes; return true; }, cache));
+    EXPECT_EQ(0u, reusedBytes);
     CloseHandle(writer);
     EXPECT_EQ(original, fingerprintInstallAt(aged, game, {}, cache));
     bool cancelled = false;
