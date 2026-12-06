@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # Host a co-op game: the game starts hosting; then New Game or Load Game.
-#   ./host.sh          Host Three-Player: up to three players, one character each
-#   ./host.sh paired   Host Co-op: two players, two characters each
+#   ./host.sh          Host Co-op: two players, two characters each
+#   ./host.sh paired   the same
+# Host Three-Player is retired (issue #245); "./host.sh story" hosts Host Co-op.
 set -u
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)/scripts/common.sh"
-COOP_MODE=${1:-story}
+COOP_MODE=${1:-paired}
 case "$COOP_MODE" in
-    paired) layout="Host Co-op" ;;
-    story) layout="Host Three-Player" ;;
-    *) say "Unknown mode '$COOP_MODE'. Use paired or story."; exit 2 ;;
+    paired|story) COOP_MODE=paired; layout="Host Co-op" ;;
+    *) say "Unknown mode '$COOP_MODE'. Use paired."; exit 2 ;;
 esac
 export COOP_MODE
 ensure_setup

@@ -21,12 +21,14 @@ Personal menus leave the world running. Either player can pause or resume the
 shared simulation. The normal area-exit ready check waits for both players,
 with the existing host override.
 
-**Host Three-Player** uses Story Mode. The host plays the protagonist and up
-to two guests play recruited companions. A guest spectates when the active
-party has no eligible companion. The host retains authority over dialogue and
-scripted party changes in both modes.
+**Host Three-Player** (Story Mode) has been retired: Bonds of the Force is
+two-player only (issue #245). The Co-op screen and the launchers no longer
+offer it, and `--coop-mode story` or `coop-mode=story` from an older shortcut
+or reone.cfg hosts Host Co-op instead, so Three-Player saves load as Host
+Co-op. The host retains authority over dialogue and scripted party changes.
+The notes below on Three-Player saves still describe how those saves load.
 
-Command-line hosts can select `--coop-mode story` or `--coop-mode paired`.
+Command-line hosts use `--coop-mode paired` (the default).
 Guests joining from the menu or using `--join` follow the host's mode by
 default.
 
