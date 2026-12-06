@@ -534,6 +534,38 @@ public:
 
     std::string describe() const override { return _description; }
 
+    /**
+     * What a closed connection received and nobody has read yet goes out
+     * ahead of its Disconnected: closing the handle discards it. The status
+     * callback runs before poll reads messages, so a peer's last words (a
+     * goodbye) that arrive with its close would otherwise be lost, and a
+     * guest would take a host that quit for a dropped one and reconnect.
+     */
+    void takeLastMessages(HSteamNetConnection connection) {
+        SteamNetworkingMessage_t *messages[64];
+        int count = 0;
+        while ((count = _sockets->ReceiveMessagesOnConnection(connection, messages, 64)) > 0) {
+            for (int i = 0; i < count; ++i) {
+                auto *message = messages[i];
+                size_t size = static_cast<size_t>(std::max(0, message->m_cbSize));
+                const auto *data = static_cast<const uint8_t *>(message->m_pData);
+                size_t limit = _host ? clientMessageLimit(size ? data[0] : 0) : kMaxHostMessageBytes;
+                TransportEvent event;
+                event.type = TransportEventType::Message;
+                event.connection = connection;
+                if (size > limit) {
+                    event.oversizedBytes = size;
+                } else {
+                    event.data.assign(data, data + size);
+                }
+                _stats.bytesReceived += static_cast<uint64_t>(size);
+                ++_stats.messagesReceived;
+                _pending.push_back(std::move(event));
+                message->Release();
+            }
+        }
+    }
+
     void handleStatus(SteamNetConnectionStatusChangedCallback_t *info) {
         auto listen = info->m_info.m_hListenSocket;
         bool viaP2P = listen != k_HSteamListenSocket_Invalid && listen == _listenP2P;
@@ -625,6 +657,9 @@ public:
             }
             reone::info(std::string("Co-op: connection ") + info->m_info.m_szConnectionDescription + " closed (" +
                  std::to_string(info->m_info.m_eEndReason) + "): " + info->m_info.m_szEndDebug);
+            if (known) {
+                takeLastMessages(connection);
+            }
             if (known || !_host) {
                 TransportEvent event;
                 event.type = TransportEventType::Disconnected;
