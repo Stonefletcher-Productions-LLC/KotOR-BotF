@@ -1935,6 +1935,54 @@ TEST(Creature, a_talking_creature_that_stops_running_drops_the_run_and_replicate
     EXPECT_EQ("cpause1", CoopReplication::capture(*trask, "k").anim);
 }
 
+// Playtest 2026-12-06 (v0.2.13, tar_m02aa): the Quarren on its walkway slid
+// along on the guest's screen. A walker that sets off again starts its walk at
+// the pace its last stop braked to, a tenth, and the host speeds the clip up
+// without restarting it. The guest took the clip's speed only when it started
+// the clip, so it kept the walk at a tenth of its pace: all but still.
+TEST(Creature, a_replica_takes_the_hosts_new_speed_for_the_clip_it_already_plays) {
+    TestEngine &engine = testEngine();
+    StubConsole console;
+    Game game(GameID::KotOR, "", engine.options(), engine.services(), console);
+    DialogAnimScene scene(engine);
+    auto hostModel = makeModel("l_alien02_host", {makeAnimation("walk"), makeAnimation("pause1")});
+    auto guestModel = makeModel("l_alien02_guest", {makeAnimation("walk"), makeAnimation("pause1")});
+    auto host = scene.newCreature(game, engine, 1, "quarren", hostModel);
+    auto replica = scene.newCreature(game, engine, 2, "quarren", guestModel);
+    auto hostNode = modelNodeOf(host);
+    auto replicaNode = modelNodeOf(replica);
+
+    // The walk sets off at the braked pace.
+    auto properties = scene::AnimationProperties::fromFlags(scene::AnimationFlags::loopBlend | scene::AnimationFlags::propagate);
+    properties.speed = 0.1f;
+    hostNode->playAnimation("walk", nullptr, properties);
+    hostNode->update(0.05f);
+    const net::EntityState setOff = CoopReplication::capture(*host, "k");
+    ASSERT_EQ("walk", setOff.anim);
+    CoopReplication::apply(game, *replica, setOff, net::kFieldAnim);
+    ASSERT_TRUE(replicaNode->baseAnimationChannel());
+    EXPECT_FLOAT_EQ(0.1f, replicaNode->baseAnimationChannel()->get().properties.speed);
+
+    // The host picks up the pace on the clip it plays.
+    hostNode->setAnimationSpeed("walk", 1.2f);
+    hostNode->update(0.05f);
+    const net::EntityState pickedUp = CoopReplication::capture(*host, "k");
+    ASSERT_EQ("walk", pickedUp.anim);
+    ASSERT_TRUE(net::diffEntity(setOff, pickedUp) & net::kFieldAnim) << "the host sends a change of speed";
+    CoopReplication::apply(game, *replica, pickedUp, net::kFieldAnim);
+
+    const auto &walk = replicaNode->baseAnimationChannel()->get();
+    ASSERT_TRUE(walk.anim);
+    EXPECT_EQ("walk", walk.anim->name());
+    EXPECT_FLOAT_EQ(1.2f, walk.properties.speed) << "the replica walks at the host's pace";
+    EXPECT_EQ(1u, replicaNode->animationChannelCount()) << "the walk goes on: no restart blending in a second walk";
+    EXPECT_NEAR(pickedUp.animTime, walk.time, 1e-4f);
+
+    // And it keeps that pace between the host's states.
+    replicaNode->update(0.25f);
+    EXPECT_NEAR(pickedUp.animTime + 0.3f, replicaNode->baseAnimationChannel()->get().time, 1e-3f);
+}
+
 TEST(DialogGUI, should_animate_the_real_player_when_an_animated_cut_authors_no_stunt_participants) {
     TestEngine &engine = testEngine();
     StubConsole console;
