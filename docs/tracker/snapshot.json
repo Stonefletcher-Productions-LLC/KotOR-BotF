@@ -1370,13 +1370,13 @@
     {
       "id": "paired-inventory",
       "name": "Loot, credits and tactical pause",
-      "state": "verified",
+      "state": "test-pending",
       "issues": [
         27,
         29,
         78
       ],
-      "detail": "Both guest characters shared loot and 25 credits while the host wallet stayed unchanged. Tab kept the active character steady while the loot screen was open. Tactical pause and resume synchronized across both PCs. A later Windows loopback confirmed a guest could unequip a companion belt through the native equipment screen, save and reload while connected, and re-equip the belt through the same screen."
+      "detail": "v0.2.12 changes the design: Host Co-op now shares one party inventory and one credit pool, as single-player KotOR and Host Three-Player do. Items anyone picks up reach every player's inventory, a guest equips and uses items from that inventory, and stores, loot and rewards use the party's credits. A guest's separate bag and credits from an older build join the party's inventory once when they join. This needs a new two-PC playtest. Earlier evidence, under the old separate-wallet design: both guest characters shared loot and 25 credits while the host wallet stayed unchanged. Tab kept the active character steady while the loot screen was open. Tactical pause and resume synchronized across both PCs. A later Windows loopback confirmed a guest could unequip a companion belt through the native equipment screen, save and reload while connected, and re-equip the belt through the same screen."
     },
     {
       "id": "paired-reconnect",

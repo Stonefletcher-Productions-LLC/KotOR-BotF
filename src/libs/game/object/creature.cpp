@@ -14369,11 +14369,12 @@ bool Creature::canLearnPower(SpellType power, ClassType owner) const {
 }
 
 const Object &Creature::itemRepositoryOwner(bool useParty) const {
-    if (auto *coop = _game.coop(); useParty && coop && coop->isPairedGuestCompanion(id())) {
+    // Paired Mode: a guest's own character (outside the party table) and the
+    // companion it plays hold their items in the party's shared inventory.
+    if (auto *coop = _game.coop(); useParty && coop) {
         if (auto owner = coop->pairedGuestInventoryOwner(id())) {
             return *owner;
         }
-        return *this;
     }
     // The party's items are held by the player character, whoever is
     // controlled.

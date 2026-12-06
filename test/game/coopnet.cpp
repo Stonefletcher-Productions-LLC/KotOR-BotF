@@ -79,6 +79,7 @@
 #include "reone/game/object/item.h"
 #include "reone/game/object/module.h"
 #include "reone/game/object/placeable.h"
+#include "reone/game/object/store.h"
 #include "reone/game/object/trigger.h"
 #include "reone/game/party.h"
 #include "reone/game/savewidesnapshot.h"
@@ -2260,6 +2261,15 @@ public:
         session.clientHandleInventory(inventory);
     }
 
+    static bool openGuestStore(CoopSession &session, uint32_t clientId, const std::shared_ptr<Object> &merchant) {
+        for (auto &[connection, client] : session._clients) {
+            if (client.clientId == clientId) {
+                return session.hostOpenGuestStore(client, merchant);
+            }
+        }
+        return false;
+    }
+
     /** How many guests the host admits (paired 1, Three-Player 2). */
     static int maxClients(const CoopSession &session) {
         return session._config.maxClients;
@@ -4141,7 +4151,7 @@ TEST_F(CoopPairedSessionTest, all_four_characters_receive_each_award_once_after_
     }
 }
 
-TEST_F(CoopPairedSessionTest, guest_partners_share_one_bag_and_cannot_modify_the_host_equipment) {
+TEST_F(CoopPairedSessionTest, guest_partners_unequip_into_the_party_pool_and_cannot_modify_the_host_equipment) {
     traskJoins();
     auto mission = addCreature("end_mission", glm::vec3(3.0f, 0.0f, 0.0f), Faction::Friendly1);
     _game->party().addAvailableMember(1, mission);
@@ -4185,20 +4195,24 @@ TEST_F(CoopPairedSessionTest, guest_partners_share_one_bag_and_cannot_modify_the
     EXPECT_EQ(net::CommandReject::None, send(net::CommandType::PickSlot, guest->id()));
     EXPECT_EQ(guestGear, mission->getEquippedItem(InventorySlots::head));
     EXPECT_EQ(net::CommandReject::NotControlled, send(net::CommandType::Equip, _trask->id()));
-    EXPECT_EQ(net::CommandReject::ItemUnavailable,
+    // The party's shared inventory is the guest's too: an item there is not
+    // refused as someone else's (this one simply does not fit a head).
+    EXPECT_NE(net::CommandReject::ItemUnavailable,
               send(net::CommandType::Equip, mission->id(), static_cast<int32_t>(hostBagItem->id())));
     EXPECT_EQ(net::CommandReject::None, send(net::CommandType::Equip, mission->id()));
     EXPECT_EQ(nullptr, mission->getEquippedItem(InventorySlots::head));
     EXPECT_EQ(hostGear, _trask->getEquippedItem(InventorySlots::head));
-    EXPECT_EQ(guest->id(), guestGear->owner());
-    EXPECT_THAT(guest->items(), Contains(guestGear));
+    // Unequipped, the item goes back to the party's one pool, as in single-player.
+    EXPECT_EQ(_player->id(), guestGear->owner());
+    EXPECT_THAT(_player->items(), Contains(guestGear));
     EXPECT_THAT(_player->items(), Contains(hostBagItem));
-    EXPECT_THAT(_player->items(), Not(Contains(guestGear)));
+    EXPECT_THAT(guest->items(), Not(Contains(guestGear)));
     EXPECT_EQ(net::CommandReject::None, send(net::CommandType::PickSlot, mission->id()));
-    EXPECT_THAT(guest->items(), Contains(guestGear));
+    EXPECT_THAT(_player->items(), Contains(guestGear));
+    EXPECT_TRUE(guest->items().empty()) << "a paired guest's character keeps no bag of its own";
 }
 
-TEST_F(CoopPairedSessionTest, saved_companion_equipment_remains_replicable_and_persistent_after_unequip) {
+TEST_F(CoopPairedSessionTest, saved_companion_equipment_remains_replicable_and_returns_to_the_party_pool_after_unequip) {
     traskJoins();
     auto companion = addCreature("end_mission", glm::vec3(3.0f, 0.0f, 0.0f), Faction::Friendly1);
     _game->party().addAvailableMember(1, companion);
@@ -4247,17 +4261,20 @@ TEST_F(CoopPairedSessionTest, saved_companion_equipment_remains_replicable_and_p
     ASSERT_EQ(nullptr, companion->getEquippedItem(InventorySlots::belt));
     auto inventories = _client.take<net::SharedInventory>(net::MessageType::SharedInventory);
     ASSERT_EQ(1u, inventories.size());
-    EXPECT_EQ(guestId(), inventories.front().owner);
+    EXPECT_EQ(_player->id(), inventories.front().owner) << "the party's shared inventory, not a guest bag";
     EXPECT_THAT(inventories.front().items, Contains(AllOf(Field(&net::InventoryItem::resref, resref),
                                                          Field(&net::InventoryItem::id, belt->id()))));
+    EXPECT_THAT(_player->items(), Contains(belt));
 
+    // The companion's belt is the campaign's (the host's save keeps it), so
+    // the guest's own character file does not take a copy of it.
     _client.inbox.clear();
     for (int i = 0; i < 30; ++i) tick();
     auto profiles = _client.take<net::GuestCharacter>(net::MessageType::GuestCharacter);
-    ASSERT_FALSE(profiles.empty());
-    EXPECT_THAT(profiles.back().items, Contains(AllOf(Field(&net::GuestItem::resref, resref),
-                                                      Field(&net::GuestItem::slot, net::kGuestInventory),
-                                                      Field(&net::GuestItem::modelVariation, 2))));
+    for (const auto &profile : profiles) {
+        EXPECT_THAT(profile.items, Not(Contains(Field(&net::GuestItem::resref, resref))));
+    }
+    EXPECT_THAT(_player->items(), Contains(belt));
 
     command.seq = 3;
     command.param = static_cast<int32_t>(belt->id());
@@ -4403,7 +4420,7 @@ TEST_F(CoopNetTest, paired_guest_tab_requests_a_switch_from_the_host) {
     _game->setCoopSession(nullptr);
 }
 
-TEST_F(CoopPairedSessionTest, both_guest_characters_loot_into_the_same_wallet) {
+TEST_F(CoopPairedSessionTest, both_guest_characters_loot_into_the_party_credits) {
     traskJoins();
     auto mission = addCreature("end_mission", glm::vec3(3.0f, 0.0f, 0.0f), Faction::Friendly1);
     _game->party().addAvailableMember(1, mission);
@@ -4462,8 +4479,197 @@ TEST_F(CoopPairedSessionTest, both_guest_characters_loot_into_the_same_wallet) {
 
     auto status = _session->statusJson();
     const auto &guest = status.at("clients").as_array().front().as_object().at("guest").as_object();
-    EXPECT_EQ(69, guest.at("credits").to_number<int>());
-    EXPECT_EQ(8, _game->party().gold());
+    EXPECT_EQ(0, guest.at("credits").to_number<int>()) << "no separate guest wallet in Paired Mode";
+    // The host's 8, the 40 the guest's character brought (pooled once on
+    // joining), and the 11 and 18 both guest characters looted.
+    EXPECT_EQ(8 + 40 + 11 + 18, _game->party().gold());
+    EXPECT_EQ(40, status.at("pairedPooledCredits").to_number<int>());
+}
+
+// Paired Mode shares one party inventory and one credit pool, as single-player
+// KotOR and Story Mode do (the player's playtest: a blaster rifle the host
+// picked up never reached the guest's inventory).
+class CoopPairedInventoryTest : public CoopPairedSessionTest {
+protected:
+    /** An item template the tests build items from: a belt (equippable), stacking to 50. */
+    void SetUp() override {
+        CoopPairedSessionTest::SetUp();
+        auto baseItems = std::shared_ptr<TwoDA>(TwoDA::Builder()
+            .columns({"equipableslots", "stacking"})
+            .row({std::to_string(1u << InventorySlots::belt), "50"})
+            .build());
+        ON_CALL(_engine.resourceModule().twoDas(), get("baseitems")).WillByDefault(Return(baseItems));
+        for (const char *resref : {"g_i_belt003", "g_w_blstrrfl001", "g_i_medeqpmnt01"}) {
+            auto blueprint = Gff::Builder()
+                                 .field(Gff::Field::newResRef("TemplateResRef", resref))
+                                 .field(Gff::Field::newCExoString("Tag", resref))
+                                 .field(Gff::Field::newInt("BaseItem", 0))
+                                 .field(Gff::Field::newDword("AddCost", 30))
+                                 .build();
+            ON_CALL(_engine.resourceModule().gffs(), get(resref, ResType::Uti)).WillByDefault(Return(blueprint));
+        }
+    }
+
+    uint32_t joinAndWelcome(const net::GuestCharacter &guest) {
+        join(guest);
+        tick();
+        tick();
+        auto welcomes = _client.take<net::Welcome>(net::MessageType::Welcome);
+        return welcomes.empty() ? 0 : welcomes.back().clientId;
+    }
+
+    net::CommandResult command(net::CommandType type, uint32_t actor, int32_t param = 0, const std::string &item = {},
+                               uint32_t target = 0) {
+        net::Command command;
+        command.type = type;
+        command.actor = actor;
+        command.seq = ++_seq;
+        command.param = param;
+        command.item = item;
+        command.target = target;
+        _client.inbox.clear();
+        _client.send(command);
+        tick();
+        auto replies = _client.take<net::CommandResult>(net::MessageType::CommandResult);
+        EXPECT_EQ(1u, replies.size());
+        return replies.empty() ? net::CommandResult {} : replies.back();
+    }
+
+    int heldStack(const Object &holder, const std::string &resref) {
+        int total = 0;
+        for (const auto &item : holder.items()) {
+            if (item && item->blueprintResRef() == resref) {
+                total += item->stackSize();
+            }
+        }
+        return total;
+    }
+
+    uint32_t _seq {0};
+};
+
+TEST_F(CoopPairedInventoryTest, an_item_the_host_picks_up_reaches_the_guest_at_once) {
+    ASSERT_NE(0u, joinAndWelcome(sampleGuest()));
+    ASSERT_NE(0u, guestId());
+    _game->party().giveGold(5);
+    auto rifle = _game->newItemFromBlueprint("g_w_blstrrfl001");
+    ASSERT_TRUE(rifle);
+    _client.inbox.clear();
+    _player->addItem(rifle);
+    tick();
+    auto inventories = _client.take<net::SharedInventory>(net::MessageType::SharedInventory);
+    ASSERT_FALSE(inventories.empty());
+    const auto &shared = inventories.back();
+    EXPECT_EQ(_player->id(), shared.owner) << "the party's inventory, which the host's own screens show";
+    EXPECT_EQ(_game->party().gold(), shared.credits);
+    EXPECT_THAT(shared.items, Contains(AllOf(Field(&net::InventoryItem::id, rifle->id()),
+                                             Field(&net::InventoryItem::resref, "g_w_blstrrfl001"))));
+}
+
+TEST_F(CoopPairedInventoryTest, the_guest_equips_its_character_from_the_party_pool_and_unequipping_returns_it) {
+    ASSERT_NE(0u, joinAndWelcome(sampleGuest()));
+    auto guest = _game->getObjectById<Creature>(guestId());
+    ASSERT_TRUE(guest);
+    auto belt = _game->newItemFromBlueprint("g_i_belt003");
+    ASSERT_TRUE(belt);
+    ASSERT_TRUE(belt->isEquippable(InventorySlots::belt));
+    _player->addItem(belt);
+    const std::string slot = std::to_string(InventorySlots::belt);
+    tick();
+    auto before = _client.take<net::SharedInventory>(net::MessageType::SharedInventory);
+    ASSERT_FALSE(before.empty());
+    EXPECT_THAT(before.back().items, Contains(Field(&net::InventoryItem::id, belt->id()))) << "the guest sees the pool's belt";
+
+    auto equipped = command(net::CommandType::Equip, guest->id(), static_cast<int32_t>(belt->id()), slot);
+    ASSERT_TRUE(equipped.accepted) << net::commandRejectName(equipped.reason);
+    EXPECT_EQ(belt, guest->getEquippedItem(InventorySlots::belt)) << "it stays on the guest's character";
+    EXPECT_THAT(_player->items(), Not(Contains(belt))) << "it left the shared pool, as equipping a companion does";
+    auto inventories = _client.take<net::SharedInventory>(net::MessageType::SharedInventory);
+    ASSERT_FALSE(inventories.empty());
+    EXPECT_THAT(inventories.back().items, Not(Contains(Field(&net::InventoryItem::id, belt->id()))));
+
+    // The first request wins: the belt is no longer in the pool to equip.
+    auto again = command(net::CommandType::Equip, guest->id(), static_cast<int32_t>(belt->id()), slot);
+    EXPECT_EQ(net::CommandReject::ItemUnavailable, again.reason);
+
+    auto cleared = command(net::CommandType::Equip, guest->id(), 0, slot);
+    ASSERT_TRUE(cleared.accepted) << net::commandRejectName(cleared.reason);
+    EXPECT_EQ(nullptr, guest->getEquippedItem(InventorySlots::belt));
+    EXPECT_THAT(_player->items(), Contains(belt)) << "unequipped, it is back in the party's pool";
+    EXPECT_THAT(guest->items(), Not(Contains(belt)));
+}
+
+TEST_F(CoopPairedInventoryTest, the_guest_uses_a_medpac_from_the_party_pool) {
+    ASSERT_NE(0u, joinAndWelcome(sampleGuest()));
+    auto guest = _game->getObjectById<Creature>(guestId());
+    ASSERT_TRUE(guest);
+    auto medpac = _game->newItemFromBlueprint("g_i_medeqpmnt01");
+    ASSERT_TRUE(medpac);
+    _player->addItem(medpac);
+    // The host's check accepts an item from the party's inventory for the
+    // guest's own character (it has no Activate Item power here, so the
+    // check goes no further than finding it).
+    EXPECT_EQ(_player, _game->party().sharedItemHolder(*guest));
+    EXPECT_EQ(_player.get(), &guest->itemRepositoryOwner());
+}
+
+TEST_F(CoopPairedInventoryTest, a_guest_buys_and_sells_with_the_party_credits) {
+    const uint32_t clientId = joinAndWelcome(sampleGuest());
+    ASSERT_NE(0u, clientId);
+    auto guest = _game->getObjectById<Creature>(guestId());
+    ASSERT_TRUE(guest);
+    auto store = _game->newStore();
+    store->setTag("coop_test_store");
+    auto stock = _game->newItemFromBlueprint("g_w_blstrrfl001");
+    ASSERT_TRUE(stock);
+    store->addItem(stock);
+    _area->add(store);
+    _game->party().giveGold(1000);
+    const int gold = _game->party().gold();
+    ASSERT_TRUE(TestCoopSession::openGuestStore(*_session, clientId, guest));
+    tick();
+    auto views = _client.take<net::StoreView>(net::MessageType::StoreView);
+    ASSERT_FALSE(views.empty());
+    EXPECT_EQ(gold, views.back().credits) << "the guest trades with the party's credits";
+
+    const int price = store->buyPrice(*stock);
+    ASSERT_GT(price, 0);
+    auto bought = command(net::CommandType::StoreBuy, guest->id(), static_cast<int32_t>(stock->id()), {}, store->id());
+    ASSERT_TRUE(bought.accepted) << net::commandRejectName(bought.reason);
+    EXPECT_EQ(gold - price, _game->party().gold());
+    EXPECT_EQ(1, heldStack(*_player, "g_w_blstrrfl001")) << "bought into the party's shared inventory";
+    EXPECT_TRUE(guest->items().empty());
+    const auto status = _session->statusJson();
+    EXPECT_EQ(0, status.at("clients").as_array()[0].as_object().at("guest").as_object().at("credits").to_number<int64_t>());
+
+    std::shared_ptr<Item> held;
+    for (const auto &item : _player->items()) {
+        if (item->blueprintResRef() == "g_w_blstrrfl001") {
+            held = item;
+        }
+    }
+    ASSERT_TRUE(held);
+    const int sale = store->sellPrice(*held);
+    auto sold = command(net::CommandType::StoreSell, guest->id(), static_cast<int32_t>(held->id()), {}, store->id());
+    ASSERT_TRUE(sold.accepted) << net::commandRejectName(sold.reason);
+    EXPECT_EQ(gold - price + sale, _game->party().gold());
+    EXPECT_EQ(0, heldStack(*_player, "g_w_blstrrfl001"));
+}
+
+TEST_F(CoopPairedInventoryTest, credits_a_script_gives_the_guest_s_character_are_the_party_s) {
+    ASSERT_NE(0u, joinAndWelcome(sampleGuest()));
+    auto guest = _game->getObjectById<Creature>(guestId());
+    ASSERT_TRUE(guest);
+    auto &party = _game->party();
+    const int gold = party.gold();
+    EXPECT_EQ(gold, party.creatureCount(*guest, HeldCount::Credits));
+    party.addCreatureCount(*guest, HeldCount::Credits, 25);
+    EXPECT_EQ(gold + 25, party.gold()) << "a quest reward to the guest's character pays the party";
+    EXPECT_EQ(10, party.removeCreatureGold(*guest, 10));
+    EXPECT_EQ(gold + 15, party.gold());
+    party.addCreatureCount(*guest, HeldCount::Components, 7);
+    EXPECT_EQ(party.creatureCount(*_player, HeldCount::Components), party.creatureCount(*guest, HeldCount::Components))
+        << "workbench material is the party's too";
 }
 
 TEST_F(CoopPairedSessionTest, a_reserved_companion_does_not_cap_the_guest_main_at_the_host_level) {
@@ -5498,6 +5704,34 @@ TEST_F(CoopFreeSessionTest, a_guest_plays_its_own_character_outside_the_party_an
     ASSERT_FALSE(slots.empty());
     EXPECT_EQ(net::SlotStatus::Guest, slots.back().status);
     EXPECT_EQ(id, slots.back().creatureId);
+}
+
+TEST_F(CoopFreeSessionTest, free_mode_guests_keep_their_own_bag_and_credits) {
+    // Only Paired Mode shares the party's inventory: a Free Mode guest still
+    // sees its own bag and wallet, never what the host picks up.
+    join(sampleGuest());
+    tick();
+    tick();
+    auto guest = _game->getObjectById<Creature>(guestId());
+    ASSERT_TRUE(guest);
+    EXPECT_TRUE(_session->guestsOwnInventories());
+    EXPECT_EQ(nullptr, _game->party().sharedItemHolder(*guest));
+    _game->party().giveGold(500);
+    auto hostItem = _game->newItem();
+    hostItem->setTag("host_pickup");
+    _client.inbox.clear();
+    _player->addItem(hostItem);
+    tick();
+    tick();
+    for (const auto &inventory : _client.take<net::SharedInventory>(net::MessageType::SharedInventory)) {
+        EXPECT_EQ(guest->id(), inventory.owner);
+        EXPECT_EQ(40, inventory.credits);
+        EXPECT_THAT(inventory.items, Not(Contains(Field(&net::InventoryItem::id, hostItem->id()))));
+    }
+    const auto status = _session->statusJson();
+    EXPECT_EQ(40, status.at("clients").as_array()[0].as_object().at("guest").as_object().at("credits").to_number<int64_t>());
+    EXPECT_EQ(500, _game->party().gold());
+    EXPECT_FALSE(status.contains("pairedPooledCredits"));
 }
 
 TEST_F(CoopFreeSessionTest, xp_the_host_gets_goes_to_each_guest) {
@@ -7035,6 +7269,79 @@ TEST_F(CoopFreeHostileTest, absent_characters_are_bounded_and_a_reused_name_brin
     joinFree(202, "Guest1", "Fresh", tokens[1]);
     tick();
     EXPECT_EQ("Fresh", characterOf("Guest1"));
+}
+
+// Paired Mode used to give each guest its own bag and credits, kept in the
+// host's record of the guest (never in the host's save) and in the guest's
+// coop_paired_guest_<name>.bin. A guest who brings one has it moved into the
+// party's pool once: never again on a rejoin, however often the guest's copy
+// is sent.
+TEST_F(CoopFreeHostileTest, a_paired_guest_s_old_bag_and_credits_join_the_party_pool_exactly_once) {
+    startFree(false, "paired", 1);
+    _game->setCoopSession(_session);
+    struct Detach {
+        Game &game;
+        ~Detach() { game.setCoopSession(nullptr); }
+    } detach {*_game};
+    auto baseItems = std::shared_ptr<TwoDA>(TwoDA::Builder().columns({"stacking"}).row({"50"}).build());
+    ON_CALL(_engine.resourceModule().twoDas(), get("baseitems")).WillByDefault(Return(baseItems));
+    auto medpac = Gff::Builder()
+                      .field(Gff::Field::newResRef("TemplateResRef", "g_i_medeqpmnt01"))
+                      .field(Gff::Field::newInt("BaseItem", 0))
+                      .build();
+    ON_CALL(_engine.resourceModule().gffs(), get("g_i_medeqpmnt01", ResType::Uti)).WillByDefault(Return(medpac));
+    auto medpacs = [this]() {
+        int total = 0;
+        for (const auto &item : _player->items()) {
+            if (item->blueprintResRef() == "g_i_medeqpmnt01") {
+                total += item->stackSize();
+            }
+        }
+        return total;
+    };
+    _game->party().giveGold(100);
+
+    // sampleGuest: a level 2 character from an older build, with 3 medpacs in
+    // its own bag and 40 credits in its own wallet.
+    const uint64_t token = joinFree(1, "Alice", "Alice", 0, "paired");
+    ASSERT_NE(0u, token);
+    tick();
+    tick();
+    auto status = clientStatus("Alice");
+    ASSERT_TRUE(status.contains("guest"));
+    auto guest = _game->getObjectById<Creature>(static_cast<uint32_t>(status.at("guest").as_object().at("id").to_number<int64_t>()));
+    ASSERT_TRUE(guest);
+    EXPECT_EQ(140, _game->party().gold());
+    EXPECT_EQ(3, medpacs());
+    EXPECT_TRUE(guest->items().empty());
+    EXPECT_EQ(0, status.at("guest").as_object().at("credits").to_number<int64_t>());
+    // The medpac stack, and the clothes this test's templates cannot put on.
+    const int64_t pooledItems = _session->statusJson().at("pairedPooledItems").to_number<int64_t>();
+    EXPECT_GE(pooledItems, 1);
+    EXPECT_EQ(40, _session->statusJson().at("pairedPooledCredits").to_number<int64_t>());
+    // The guest's file is rewritten at once without the bag and the credits.
+    auto profiles = _fake->received<net::GuestCharacter>(1, net::MessageType::GuestCharacter);
+    ASSERT_FALSE(profiles.empty());
+    EXPECT_EQ(0, profiles.back().credits);
+    EXPECT_THAT(profiles.back().items, Not(Contains(Field(&net::GuestItem::slot, net::kGuestInventory))));
+
+    // Many syncs, a drop mid-session and a rejoin that sends the old copy
+    // again (bag and credits included): nothing is pooled twice.
+    for (int i = 0; i < 40; ++i) {
+        tick();
+    }
+    _fake->drop(1);
+    exchange();
+    tick();
+    EXPECT_EQ(token, joinFree(2, "Alice", "Alice", token, "paired"));
+    for (int i = 0; i < 40; ++i) {
+        tick();
+    }
+    EXPECT_NE(0u, clientStatus("Alice").at("guest").as_object().at("id").to_number<int64_t>());
+    EXPECT_EQ(140, _game->party().gold());
+    EXPECT_EQ(3, medpacs());
+    EXPECT_EQ(40, _session->statusJson().at("pairedPooledCredits").to_number<int64_t>());
+    EXPECT_EQ(pooledItems, _session->statusJson().at("pairedPooledItems").to_number<int64_t>());
 }
 
 // Issue #28: a paired guest who drops mid-fight comes back to the same pair, and
