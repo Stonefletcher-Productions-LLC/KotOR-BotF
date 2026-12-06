@@ -58,8 +58,12 @@ public:
         gui::Control::Extent autoCombatIcon;
     };
 
-    /** Places the controls left of the first quick-bar slot's authored extent. */
-    static Layout layoutFor(const gui::Control::Extent &firstQuickSlot);
+    /**
+     * Places the controls left of the first quick-bar slot's authored extent.
+     * The fixed sizes and gaps are in stock 800x600 units; unitScale is how
+     * many of the layout's authored units make one (IGUI::authoredUnitScale).
+     */
+    static Layout layoutFor(const gui::Control::Extent &firstQuickSlot, float unitScale = 1.0f);
     /** The K1 quick-bar slot 0 extent, used when the layout lacks one. */
     static gui::Control::Extent defaultFirstQuickSlot();
 

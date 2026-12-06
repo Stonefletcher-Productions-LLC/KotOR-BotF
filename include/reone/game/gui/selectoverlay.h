@@ -65,6 +65,7 @@ std::string title(const Object &object, const std::string &emptyWord);
 
 class SelectionOverlay {
     friend class TestGameModule;
+    friend class K1HUDTestAccess;
 
 public:
     SelectionOverlay(
@@ -90,8 +91,12 @@ public:
      * \p arrowMargin is the HUD control whose edges bound where the hover
      * reticle may show. The target menu's columns stand as \p columns do in
      * the HUD's layout; without all of them, as 35-unit frames 3 apart.
+     * \p authoredUnitScale is how many of the layout's authored units make
+     * one stock 800x600 unit (IGUI::authoredUnitScale): the menu is drawn
+     * in stock units, so a high-resolution pack's columns are converted.
      */
-    void init(std::shared_ptr<gui::Control> arrowMargin, const std::array<ColumnControls, kNumActionSlots> &columns = {});
+    void init(std::shared_ptr<gui::Control> arrowMargin, const std::array<ColumnControls, kNumActionSlots> &columns = {},
+              float authoredUnitScale = 1.0f);
 
     bool handle(const input::Event &event);
     /** Drop the pointer's hover of a target menu column, as when it moves off the menu. */
@@ -200,7 +205,7 @@ private:
     void renderActionArrow(int index, bool previous);
     void renderActionIcon(int index, bool leaderDown);
 
-    void layOutColumns(const std::array<ColumnControls, kNumActionSlots> &columns);
+    void layOutColumns(const std::array<ColumnControls, kNumActionSlots> &columns, float authoredUnitScale);
     /** Where a part of a column stands on screen: left, top, width, height. */
     glm::vec4 getColumnScreenRect(const glm::ivec4 &part) const;
     /** The part of column \p index under the point, None between its parts. */

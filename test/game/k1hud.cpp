@@ -61,6 +61,7 @@
 #include "reone/resource/2da.h"
 #include "reone/resource/gff.h"
 #include <gmock/gmock.h>
+#include <map>
 #include <gtest/gtest.h>
 
 using namespace reone;
@@ -78,6 +79,7 @@ public:
     static void refreshQueue(HUD &hud) { hud.refreshActionQueueItems(); }
     static void updateToggles(HUD &hud) { hud.updateModeToggles(); }
     static void updateParty(HUD &hud) { hud.updatePartyPortraits(); }
+    static glm::ivec2 targetMenuSize(HUD &hud) { return hud._select._columnsSize; }
 };
 
 } // namespace reone::game
@@ -96,6 +98,16 @@ ControlType controlTypeFor(const std::string &tag) {
         return ControlType::ProgressBar;
     }
     return ControlType::Label;
+}
+
+/** A GUI extent from its left, top, width and height (GUI_EXTENT orders its fields by name). */
+generated::GUI_EXTENT authoredExtent(int left, int top, int width, int height) {
+    generated::GUI_EXTENT extent;
+    extent.LEFT = left;
+    extent.TOP = top;
+    extent.WIDTH = width;
+    extent.HEIGHT = height;
+    return extent;
 }
 
 /** Serves a HUD layout with the given tags; BTN_ACTION0 gets K1's extent. */
@@ -125,7 +137,9 @@ public:
         if (preload) {
             preload(*gui);
         }
-        auto extent = Gff::Builder().field(Gff::Field::newInt("WIDTH", 800)).field(Gff::Field::newInt("HEIGHT", 600)).build();
+        const bool hudLayout = name.rfind("pause", 0) != 0 && name.rfind("areatrans", 0) != 0;
+        const glm::ivec2 size = hudLayout ? canvas : glm::ivec2(800, 600);
+        auto extent = Gff::Builder().field(Gff::Field::newInt("WIDTH", size.x)).field(Gff::Field::newInt("HEIGHT", size.y)).build();
         auto root = Gff::Builder()
                         .field(Gff::Field::newInt("CONTROLTYPE", static_cast<int>(ControlType::Panel)))
                         .field(Gff::Field::newCExoString("TAG", name))
@@ -146,6 +160,9 @@ public:
             definition.EXTENT = tag == "BTN_ACTION0"
                                     ? generated::GUI_EXTENT {60, 615, 537, 37}
                                     : generated::GUI_EXTENT {20, 10 * (index % 50), 16 * (index / 50), 20};
+            if (auto authored = extents.find(tag); hudLayout && authored != extents.end()) {
+                definition.EXTENT = authored->second;
+            }
             definition.HILIGHT.emplace();
             auto control = std::shared_ptr<Control>(gui->newControl(type, tag));
             control->load(definition);
@@ -156,6 +173,10 @@ public:
     }
 
     bool refuseK2Layouts {false};
+    /** The HUD layout's root extent: a high-resolution pack authors a larger canvas. */
+    glm::ivec2 canvas {800, 600};
+    /** Authored extents by tag, for the HUD layout. */
+    std::map<std::string, generated::GUI_EXTENT> extents;
 
 private:
     TestEngine &_engine;
@@ -288,6 +309,84 @@ TEST_F(K1HUD, k1_layout_places_the_controls_from_the_authored_quick_bar) {
     EXPECT_EQ(layout.swap.left, swap->authoredExtent().left);
     EXPECT_EQ(layout.swap.top, swap->authoredExtent().top);
     EXPECT_EQ(layout.autoCombat.left, gui->findControl("BTN_AUTOCOMBAT")->authoredExtent().left);
+}
+
+// K1 HR Menus authors mipc28x6 on its 1920x1080 canvas: LBL_PLOTXP at
+// 322,70 and 58 across. Laid out on the stock 800x600 canvas the plot XP
+// flash came out 139 pixels across at 772,168 on a 2560x1440 screen, and
+// the controls anchored right or bottom left the screen. The HUD takes the
+// pack's canvas, so the flash keeps the pack's place and size.
+TEST_F(K1HUD, a_high_resolution_hud_layout_takes_its_authored_canvas) {
+    auto &graphics = engine.options().graphics;
+    const auto savedWidth = graphics.width;
+    const auto savedHeight = graphics.height;
+    graphics.width = 2560;
+    graphics.height = 1440;
+
+    Session session(engine, false);
+    session.mainGuis.canvas = {1920, 1080};
+    // k1hrm 16-by-9/gui.1920x1080/mipc28x6.gui.
+    session.mainGuis.extents["LBL_PLOTXP"] = authoredExtent(322, 70, 58, 58);
+    session.mainGuis.extents["LBL_STEALTHXP"] = authoredExtent(322, 70, 58, 58);
+    session.mainGuis.extents["LBL_CASH"] = authoredExtent(401, 7, 58, 58);
+    session.mainGuis.extents["BTN_OPT"] = authoredExtent(1844, 7, 58, 58);
+    session.mainGuis.extents["LBL_CHAR1"] = authoredExtent(31, 965, 103, 103);
+    session.mainGuis.extents["BTN_ACTION0"] = authoredExtent(1476, 967, 89, 108);
+    // The target menu's three columns.
+    const int columnLefts[] {103, 199, 293};
+    for (int i = 0; i < 3; ++i) {
+        const auto n = std::to_string(i);
+        const int left = columnLefts[i];
+        session.mainGuis.extents["BTN_TARGET" + n] = authoredExtent(left, 63, 84, 106);
+        session.mainGuis.extents["BTN_TARGETUP" + n] = authoredExtent(left, 65, 84, 22);
+        session.mainGuis.extents["BTN_TARGETDOWN" + n] = authoredExtent(left + (i == 0 ? 3 : 2), 144, 84, 22);
+        session.mainGuis.extents["LBL_TARGET" + n] = authoredExtent(left + 15, 88, 58, 58);
+    }
+    HUD hud(session.game, session.services);
+    hud.init();
+    auto gui = K1HUDTestAccess::gui(hud);
+
+    EXPECT_EQ(glm::ivec2(1920, 1080), gui->authoredMenuCanvas());
+    EXPECT_NEAR(2560.0f / 1920.0f, gui->scale(), 1e-4f);
+    EXPECT_NEAR(1.8f, gui->authoredUnitScale(), 1e-4f);
+    for (auto tag : {"LBL_PLOTXP", "LBL_STEALTHXP"}) {
+        auto flash = gui->findControl(tag);
+        ASSERT_TRUE(flash) << tag;
+        const auto &extent = flash->extent();
+        EXPECT_EQ(glm::ivec4(429, 93, 77, 77), glm::ivec4(extent.left, extent.top, extent.width, extent.height)) << tag;
+    }
+    const auto &cash = gui->findControl("LBL_CASH")->extent();
+    EXPECT_EQ(glm::ivec4(534, 9, 77, 77), glm::ivec4(cash.left, cash.top, cash.width, cash.height));
+    // Anchored right and bottom, as the pack places them: on the screen.
+    auto options = gui->findControl("BTN_OPT")->extent();
+    EXPECT_EQ(2560 - static_cast<int>((1920 - 1844) * (2560.0f / 1920.0f)), options.left);
+    EXPECT_LE(options.left + options.width, 2560);
+    auto portrait = gui->findControl("LBL_CHAR1")->extent();
+    EXPECT_GE(portrait.top, 0);
+    EXPECT_LE(portrait.top + portrait.height, 1440);
+    // The added K1 weapon-set and auto-combat controls keep their stock
+    // proportions on the pack's canvas (35 stock units, 1.8 of the pack's each).
+    auto autoCombat = gui->findControl("BTN_AUTOCOMBAT");
+    ASSERT_TRUE(autoCombat);
+    EXPECT_EQ(63, autoCombat->authoredExtent().width);
+    // The target menu is drawn in stock units: the pack's 276x106 columns
+    // are 154x59 of them, not 276x106 (1.8 times the pack's size).
+    EXPECT_EQ(glm::ivec2(154, 59), K1HUDTestAccess::targetMenuSize(hud));
+
+    graphics.width = savedWidth;
+    graphics.height = savedHeight;
+}
+
+// A stock layout keeps the stock canvas and the stock sizes.
+TEST_F(K1HUD, a_stock_hud_layout_keeps_the_stock_canvas) {
+    Session session(engine, false);
+    session.mainGuis.extents["LBL_PLOTXP"] = authoredExtent(134, 29, 24, 24);
+    HUD hud(session.game, session.services);
+    hud.init();
+    auto gui = K1HUDTestAccess::gui(hud);
+    EXPECT_EQ(glm::ivec2(0, 0), gui->authoredMenuCanvas());
+    EXPECT_FLOAT_EQ(1.0f, gui->authoredUnitScale());
+    EXPECT_EQ(35, gui->findControl("BTN_AUTOCOMBAT")->authoredExtent().width);
 }
 
 TEST_F(K1HUD, k2_layout_is_unchanged) {

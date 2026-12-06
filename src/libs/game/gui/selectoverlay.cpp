@@ -207,11 +207,12 @@ SelectionOverlay::SelectionOverlay(
     _game(game),
     _services(services) {
     _actionSlots.resize(kNumActionSlots);
-    layOutColumns({});
+    layOutColumns({}, 1.0f);
 }
 
-void SelectionOverlay::init(std::shared_ptr<gui::Control> arrowMargin, const std::array<ColumnControls, kNumActionSlots> &columns) {
-    layOutColumns(columns);
+void SelectionOverlay::init(std::shared_ptr<gui::Control> arrowMargin, const std::array<ColumnControls, kNumActionSlots> &columns,
+                            float authoredUnitScale) {
+    layOutColumns(columns, authoredUnitScale);
     _arrowMargin = std::move(arrowMargin);
     // Reticles, the title scroll and the action arrows are HUD art, so they
     // follow the HUD profile (K2 art in a K2 HUD, even in a K1 session).
@@ -233,7 +234,7 @@ void SelectionOverlay::init(std::shared_ptr<gui::Control> arrowMargin, const std
 
 // The columns stand as the HUD's layout places the target menu's frames,
 // arrows and icons, from the top left of them all.
-void SelectionOverlay::layOutColumns(const std::array<ColumnControls, kNumActionSlots> &columns) {
+void SelectionOverlay::layOutColumns(const std::array<ColumnControls, kNumActionSlots> &columns, float authoredUnitScale) {
     const bool laidOut = std::all_of(columns.begin(), columns.end(), [](const ColumnControls &column) {
         return column.frame && column.previous && column.next && column.icon;
     });
@@ -249,9 +250,14 @@ void SelectionOverlay::layOutColumns(const std::array<ColumnControls, kNumAction
         _columnsSize = {kNumActionSlots * kActionWidth + (kNumActionSlots - 1) * kActionBarMargin, kActionHeight};
         return;
     }
-    const auto authored = [](const gui::Control &control) {
+    // The menu is drawn at layoutScale(), in stock 800x600 units. A
+    // high-resolution pack (K1 HR Menus) authors the columns on its own
+    // canvas, 1.8 of its units to a stock one at 1920x1080: taken as stock
+    // units, the menu came out 1.8 times its size.
+    const float toStock = authoredUnitScale > 0.0f ? 1.0f / authoredUnitScale : 1.0f;
+    const auto authored = [toStock](const gui::Control &control) {
         const auto &extent = control.authoredExtent();
-        return glm::ivec4(extent.left, extent.top, extent.width, extent.height);
+        return glm::ivec4(glm::round(glm::vec4(extent.left, extent.top, extent.width, extent.height) * toStock));
     };
     glm::ivec2 origin {std::numeric_limits<int>::max()};
     glm::ivec2 end {std::numeric_limits<int>::min()};

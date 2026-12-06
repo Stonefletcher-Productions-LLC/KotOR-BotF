@@ -310,6 +310,14 @@ static void tintHUDMenuButton(const std::shared_ptr<Button> &button, const glm::
 void HUD::preload(IGUI &gui) {
     gui.setResolution(800, 600);
     gui.setScaling(GUI::ScalingMode::PositionRelativeToCenter);
+    // A high-resolution layout pack (K1 HR Menus) authors mipc28x6 on its
+    // own 1920x1080 canvas. Laid out on the stock 800x600 one, every control
+    // came out 2.4 times the pack's size at 2560x1440: the top-left status
+    // flashes (LBL_PLOTXP and its row) ballooned beside the minimap and the
+    // controls anchored right or bottom were pushed off the screen. The HUD
+    // takes the layout's canvas as the other game GUIs do (#173); a stock
+    // layout keeps 800x600.
+    gui.enableAuthoredMenuCanvas();
     gui.setImageButtonTextPulses(isTSL());
 
     static constexpr const char *kCentredCombatControls[] = {
@@ -697,7 +705,8 @@ void HUD::onGUILoaded() {
     _select.init(_controls.LBL_ARROW_MARGIN,
                  {SelectionOverlay::ColumnControls {_controls.BTN_TARGET0, _controls.BTN_TARGETUP0, _controls.BTN_TARGETDOWN0, _controls.LBL_TARGET0},
                   SelectionOverlay::ColumnControls {_controls.BTN_TARGET1, _controls.BTN_TARGETUP1, _controls.BTN_TARGETDOWN1, _controls.LBL_TARGET1},
-                  SelectionOverlay::ColumnControls {_controls.BTN_TARGET2, _controls.BTN_TARGETUP2, _controls.BTN_TARGETDOWN2, _controls.LBL_TARGET2}});
+                  SelectionOverlay::ColumnControls {_controls.BTN_TARGET2, _controls.BTN_TARGETUP2, _controls.BTN_TARGETDOWN2, _controls.LBL_TARGET2}},
+                 _gui->authoredUnitScale());
 
     _barkBubble = std::make_unique<BarkBubble>(_game, _services);
     if (isTSL() && _controls.LBL_MAPBORDER) {
@@ -1502,7 +1511,7 @@ void HUD::addK1StealthToggle() {
     toggle->setCheckedFills(texture("i_mistealth"), texture("i_mistealth1"), texture("i_mistealth3"), texture("i_mistealth2"));
     static constexpr int kK1StealthOffset = 31; // TB_STEALTH.left - TB_SOLO.left in K1's mipc28x6
     auto extent = _controls.TB_SOLO->authoredExtent();
-    extent.left += kK1StealthOffset;
+    extent.left += static_cast<int>(std::lround(kK1StealthOffset * _gui->authoredUnitScale()));
     toggle->setAuthoredExtent(extent);
     toggle->setExtent(extent);
     _gui->addControlToFront(toggle, IGUI::ControlCoordinates::Authored);
