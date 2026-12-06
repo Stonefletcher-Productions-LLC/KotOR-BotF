@@ -1501,6 +1501,8 @@ private:
     void hostUpdateScenes();
     void hostMoveGuestsWith(const Creature &leader, const glm::vec3 &destination);
     void hostPullAlongSealedGuests(const Creature &leader);
+    /** Paired Mode in a duel ring's hub (coopStandInDuelRing): the leader's jumps into the ring leave the guests' characters behind. */
+    bool hostGuestsStayOutsideRing() const;
     /** A player's character goes away for a scene or a save: remember its spot. */
     void hostRememberAwaySpot(HostClient &client, const Creature &creature);
     /** Coming back: the remembered spot when still valid and joined to the leader (true), else nothing changes. */

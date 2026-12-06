@@ -3259,6 +3259,12 @@ TEST(CoopStandIn, rules_come_from_the_section_table) {
     EXPECT_EQ(CoopStandInRule::Watch, coopStandInRule("stunt_34"));
     EXPECT_EQ(CoopStandInRule::Play, coopStandInRule("stunt"));
     EXPECT_EQ(CoopStandInRule::Watch, coopStandInRule("tar_m02ae"));
+    // Only the cantina's duel ring is one-on-one; the story solos are whole modules.
+    EXPECT_TRUE(coopStandInDuelRing("tar_m02ae"));
+    EXPECT_TRUE(coopStandInDuelRing("TAR_M02AE"));
+    for (const char *solo : {"lev_m40ac", "korr_m39aa", "sta_m45ac", "sta_m45ad", "unk_m44ab", "stunt_34", "tar_m02aa", "tar_m02af"}) {
+        EXPECT_FALSE(coopStandInDuelRing(solo)) << solo;
+    }
 }
 
 TEST(CoopStandIn, the_template_field_round_trips_and_refuses_junk) {
@@ -4069,6 +4075,56 @@ TEST_F(CoopPairedSessionTest, a_saved_guest_character_at_the_full_dark_side_take
     auto guest = _game->getObjectById<Creature>(guestId());
     ASSERT_TRUE(guest);
     EXPECT_EQ(62, guest->goodEvil());
+}
+
+// Playtest 2026-12-06: entering the Taris Upper City cantina (tar_m02ae) the
+// Paired Mode guest had no character: the module's Watch rule, meant for the
+// duel ring, held the guest's character out of the whole cantina, so the slot
+// stayed waiting, even after a reconnect. The hub keeps it; story solos do not.
+TEST_F(CoopPairedSessionTest, the_guest_s_character_plays_the_upper_city_cantina) {
+    TestGameModule::setActiveModuleName(*_game, "tar_m02ae");
+    join(sampleGuest());
+    tick();
+    auto guest = _game->getObjectById<Creature>(guestId());
+    ASSERT_TRUE(guest) << "the guest has its character in the cantina";
+    auto slots = _client.take<net::SlotAssign>(net::MessageType::SlotAssign);
+    ASSERT_FALSE(slots.empty());
+    EXPECT_EQ(net::SlotStatus::Guest, slots.back().status);
+    EXPECT_EQ(guest->id(), slots.back().creatureId);
+}
+
+TEST_F(CoopPairedSessionTest, a_story_solo_still_holds_the_guest_s_character_out) {
+    TestGameModule::setActiveModuleName(*_game, "korr_m39aa");
+    join(sampleGuest());
+    tick();
+    EXPECT_EQ(0u, guestId()) << "Naga Sadow's tomb: the guest spectates";
+}
+
+TEST_F(CoopFreeSessionTest, free_mode_keeps_the_cantina_s_watch_rule) {
+    TestGameModule::setActiveModuleName(*_game, "tar_m02ae");
+    join(sampleGuest());
+    tick();
+    EXPECT_EQ(0u, guestId());
+}
+
+// The duel's scene jumps the leader into the ring: the guest's character stays
+// on the cantina floor, and is not brought along when the scene ends.
+TEST_F(CoopPairedSessionTest, the_guest_s_character_stays_outside_the_cantina_duel_ring) {
+    TestGameModule::setActiveModuleName(*_game, "tar_m02ae");
+    join(sampleGuest());
+    tick();
+    auto guest = _game->getObjectById<Creature>(guestId());
+    ASSERT_TRUE(guest);
+    const glm::vec3 floor = guest->position();
+    _game->globalFade().request(GlobalFade::Direction::Out, 0.0f, 0.0f, glm::vec3(0.0f), GlobalFade::Source::Script);
+    _game->globalFade().update(0.0f);
+    const glm::vec3 from = _player->position();
+    const glm::vec3 ring(40.0f, 20.0f, 0.0f);
+    _player->setPosition(ring);
+    _session->onScriptedJump(*_player, from, ring);
+    EXPECT_EQ(0u, _session->guestSceneJumps());
+    EXPECT_EQ(floor, guest->position());
+    EXPECT_EQ(guest->id(), guestId()) << "the same character, still in the cantina";
 }
 
 TEST_F(CoopFreeSessionTest, a_free_mode_guest_keeps_its_own_alignment) {
