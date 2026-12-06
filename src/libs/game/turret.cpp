@@ -467,7 +467,7 @@ bool Turret::loadPlayer(const MinigameSpec &spec) {
     for (const auto &model : spec.player.models) {
         auto node = loadModel(model.resRef);
         if (!node) {
-            debug("turret: player model '" + model.resRef + "' missing");
+            debug(LogChannel::Global, "turret: player model '%s' missing", model.resRef);
             continue;
         }
         if (model.rotating) {
@@ -544,7 +544,7 @@ void Turret::loadEnemies(const MinigameSpec &spec) {
             }
         }
         if (!enemy.modelNode) {
-            debug("turret: enemy on track '" + enemySpec.trackResRef + "' has no model");
+            debug(LogChannel::Global, "turret: enemy on track '%s' has no model", enemySpec.trackResRef);
             continue;
         }
         if (enemy.trackNode) {
@@ -1246,7 +1246,7 @@ void Turret::suppressCanopyGlass() {
     for (const auto *name : kGlassNodes) {
         auto node = _turretRoot->getNodeByName(name);
         if (!node) {
-            debug(str(boost::format("turret: canopy glass node '%s' not present") % name));
+            debug(LogChannel::Global, "turret: canopy glass node '%s' not present", name);
             continue;
         }
         node->setEnabled(false);

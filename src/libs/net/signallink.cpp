@@ -19,6 +19,7 @@
 #endif
 
 #include "reone/net/signallink.h"
+#include "reone/system/threadutil.h"
 
 #include <chrono>
 
@@ -72,7 +73,7 @@ SignalLink::SignalLink(std::string host, uint16_t port) :
     WSADATA data;
     WSAStartup(MAKEWORD(2, 2), &data);
 #endif
-    _thread = std::thread([this]() { run(); });
+    _thread = startThread("signal", [this]() { run(); });
 }
 
 SignalLink::~SignalLink() {

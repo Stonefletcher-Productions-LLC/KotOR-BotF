@@ -512,13 +512,13 @@ bool CoopSession::hostHoldsScene(uint32_t objectId, const std::string &script) c
         uint64_t window = static_cast<uint64_t>(std::max(1, _game.tickRate()));
         movedByScript = creature->scriptDrivenSince(now > window ? now - window : 1);
         if (movedByScript) {
-            debug("Co-op: a script moved " + creature->tag() + " into " + script + "; its scene runs");
+            debug(LogChannel::Global, "Co-op: a script moved %s into %s; its scene runs", creature->tag(), script);
         }
     }
     if (coopcontrol::sceneStartAllowed(facts, world, true, movedByScript)) {
         return false;
     }
-    debug("Co-op: a player's creature walked into " + script + "; its scene waits for the host's character");
+    debug(LogChannel::Global, "Co-op: a player's creature walked into %s; its scene waits for the host's character", script);
     return true;
 }
 

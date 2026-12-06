@@ -457,11 +457,11 @@ void runCompanionBrainRound(Game &game, Creature &creature) {
     creature.setBrainRepositioned(decision.moveFirst.has_value());
 
     // Only ever printed with the option on.
-    info(str(boost::format("Companion brain: %s -> %s target=%u talent=%d move=%d hp=%d/%d talents=%u allies=%u enemies=%u") %
-             creature.tag() % decision.reason % decision.target %
-             (decision.kind == DecisionKind::TalentOnObject ? decision.talent.id : -1) %
-             (decision.moveFirst ? 1 : 0) % view.self.hitPoints % view.self.maxHitPoints %
-             view.talents.size() % view.allies.size() % view.enemies.size()));
+    info(LogChannel::Global, "Companion brain: %s -> %s target=%u talent=%d move=%d hp=%d/%d talents=%u allies=%u enemies=%u",
+         creature.tag(), decision.reason, decision.target,
+         (decision.kind == DecisionKind::TalentOnObject ? decision.talent.id : -1),
+         (decision.moveFirst ? 1 : 0), view.self.hitPoints, view.self.maxHitPoints,
+         view.talents.size(), view.allies.size(), view.enemies.size());
     if (decision.kind == DecisionKind::None && !decision.moveFirst) {
         return;
     }

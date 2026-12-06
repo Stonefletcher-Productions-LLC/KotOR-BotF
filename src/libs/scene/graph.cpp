@@ -805,7 +805,7 @@ bool SceneGraph::ensureRenderPipeline(const glm::ivec2 &dim) {
     auto rendererType = _graphicsOpt.pbr ? RendererType::PBR : RendererType::Retro;
     _renderPipeline = _renderPipelineFactory.create(rendererType, dim);
     _renderPipeline->init();
-    debug("Render pipeline made for scene " + name() + " at " + std::to_string(dim.x) + "x" + std::to_string(dim.y), LogChannel::Render);
+    debug(LogChannel::Render, "Render pipeline made for scene %s at %dx%d", name(), dim.x, dim.y);
     _renderPipelineKey = std::move(key);
     _renderPipelineSize = dim;
     return true;
@@ -1689,9 +1689,11 @@ const SceneGraph::FloorStacking &SceneGraph::floorStacking() const {
         }
     }
     if (stacking.area) {
-        debug("Scene '" + _name + "' lays floors over floors: " +
-              (stacking.rooms.empty() ? std::string("rooms lay floors over one another")
-                                      : std::to_string(stacking.rooms.size()) + " rooms lay floors over their own"));
+        if (stacking.rooms.empty()) {
+            debug(LogChannel::Global, "Scene '%s' lays floors over floors: rooms lay floors over one another", _name);
+        } else {
+            debug(LogChannel::Global, "Scene '%s' lays floors over floors: %d rooms lay floors over their own", _name, stacking.rooms.size());
+        }
     }
     _floorStacking = std::move(stacking);
     return *_floorStacking;

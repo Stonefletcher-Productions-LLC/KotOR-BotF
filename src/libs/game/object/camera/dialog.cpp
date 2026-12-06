@@ -428,7 +428,7 @@ std::optional<glm::vec3> DialogCamera::blockingObjectAt(const glm::vec3 &from, c
         return std::nullopt;
     }
     if (_game.cutsceneAuditEnabled()) {
-        info(str(boost::format("Cutscene audit: dialog camera avoids %s") % nearest->tag()));
+        info(LogChannel::Global, "Cutscene audit: dialog camera avoids %s", nearest->tag());
     }
     return from + (nearestDistance / length) * delta;
 }

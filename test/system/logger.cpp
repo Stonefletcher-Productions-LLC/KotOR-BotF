@@ -21,23 +21,52 @@
 
 using namespace reone;
 
-TEST(Logger, should_write_warnings_and_errors_on_a_disabled_channel) {
-    auto channels = std::set<LogChannel> {LogChannel::Global};
+TEST(Logger, should_write_a_channel_without_its_own_severity_from_the_default) {
+    auto channels = std::map<LogChannel, LogSeverity> {{LogChannel::Global, LogSeverity::Debug}};
 
-    EXPECT_TRUE(Logger::passesFilter(LogSeverity::Debug, channels, LogChannel::Graphics, LogSeverity::Warn));
-    EXPECT_TRUE(Logger::passesFilter(LogSeverity::Debug, channels, LogChannel::Graphics, LogSeverity::Error));
+    EXPECT_TRUE(Logger::passesFilter(LogSeverity::Warn, channels, LogChannel::Graphics, LogSeverity::Warn));
+    EXPECT_FALSE(Logger::passesFilter(LogSeverity::Warn, channels, LogChannel::Graphics, LogSeverity::Info));
+    EXPECT_TRUE(Logger::passesFilter(LogSeverity::Warn, channels, LogChannel::Global, LogSeverity::Debug));
 }
 
-TEST(Logger, should_drop_debug_and_info_on_a_disabled_channel) {
-    auto channels = std::set<LogChannel> {LogChannel::Global};
+TEST(Logger, should_write_trace_only_when_its_channel_allows_it) {
+    auto debugOnly = std::map<LogChannel, LogSeverity> {{LogChannel::Script, LogSeverity::Debug}};
+    auto withTrace = std::map<LogChannel, LogSeverity> {{LogChannel::Script, LogSeverity::Trace}};
 
-    EXPECT_FALSE(Logger::passesFilter(LogSeverity::Debug, channels, LogChannel::Graphics, LogSeverity::Debug));
-    EXPECT_FALSE(Logger::passesFilter(LogSeverity::Debug, channels, LogChannel::Graphics, LogSeverity::Info));
-    EXPECT_TRUE(Logger::passesFilter(LogSeverity::Debug, channels, LogChannel::Global, LogSeverity::Debug));
+    EXPECT_FALSE(Logger::passesFilter(LogSeverity::Debug, debugOnly, LogChannel::Script, LogSeverity::Trace));
+    EXPECT_TRUE(Logger::passesFilter(LogSeverity::Debug, withTrace, LogChannel::Script, LogSeverity::Trace));
 }
 
-TEST(Logger, should_drop_anything_below_the_minimum_severity) {
-    auto channels = std::set<LogChannel> {LogChannel::Graphics};
+TEST(Logger, should_write_a_channel_set_below_the_default_from_its_own_severity) {
+    auto channels = std::map<LogChannel, LogSeverity> {{LogChannel::Script, LogSeverity::Trace}};
+
+    EXPECT_TRUE(Logger::passesFilter(LogSeverity::Error, channels, LogChannel::Script, LogSeverity::Trace));
+    EXPECT_TRUE(Logger::passesFilter(LogSeverity::Error, channels, LogChannel::Script, LogSeverity::Warn));
+    EXPECT_FALSE(Logger::passesFilter(LogSeverity::Error, channels, LogChannel::Graphics, LogSeverity::Warn));
+}
+
+TEST(Logger, should_drop_info_on_a_channel_set_above_the_default) {
+    auto channels = std::map<LogChannel, LogSeverity> {{LogChannel::Resources, LogSeverity::Warn}};
+
+    EXPECT_FALSE(Logger::passesFilter(LogSeverity::Debug, channels, LogChannel::Resources, LogSeverity::Info));
+    EXPECT_TRUE(Logger::passesFilter(LogSeverity::Debug, channels, LogChannel::Resources, LogSeverity::Warn));
+}
+
+TEST(Logger, should_drop_warnings_on_a_channel_set_above_the_default) {
+    auto channels = std::map<LogChannel, LogSeverity> {{LogChannel::Resources, LogSeverity::Error}};
+
+    EXPECT_FALSE(Logger::passesFilter(LogSeverity::Debug, channels, LogChannel::Resources, LogSeverity::Warn));
+    EXPECT_TRUE(Logger::passesFilter(LogSeverity::Debug, channels, LogChannel::Resources, LogSeverity::Error));
+}
+
+TEST(Logger, should_drop_errors_on_a_channel_set_to_off) {
+    auto channels = std::map<LogChannel, LogSeverity> {{LogChannel::Resources, LogSeverity::None}};
+
+    EXPECT_FALSE(Logger::passesFilter(LogSeverity::Debug, channels, LogChannel::Resources, LogSeverity::Error));
+}
+
+TEST(Logger, should_drop_anything_below_the_default) {
+    auto channels = std::map<LogChannel, LogSeverity> {};
 
     EXPECT_FALSE(Logger::passesFilter(LogSeverity::Error, channels, LogChannel::Graphics, LogSeverity::Warn));
     EXPECT_TRUE(Logger::passesFilter(LogSeverity::Error, channels, LogChannel::Graphics, LogSeverity::Error));
@@ -52,7 +81,7 @@ TEST(Logger, should_hold_a_line_until_flushed) {
     Logger logger;
     logger.init(LogSeverity::Debug, {LogChannel::Global}, std::make_unique<std::ostream>(&output));
 
-    logger.append("held line", LogChannel::Global, LogSeverity::Info);
+    logger.append("held line", LogChannel::Global, LogSeverity::Debug);
     EXPECT_FALSE(contains(output, "held line"));
 
     logger.flush();
@@ -65,7 +94,7 @@ TEST(Logger, should_write_lines_once_its_buffer_fills) {
     logger.init(LogSeverity::Debug, {LogChannel::Global}, std::make_unique<std::ostream>(&output));
 
     // Longer than the logger's buffer on its own.
-    logger.append(std::string(600, 'x'), LogChannel::Global, LogSeverity::Info);
+    logger.append(std::string(600, 'x'), LogChannel::Global, LogSeverity::Debug);
 
     EXPECT_TRUE(contains(output, std::string(600, 'x')));
 }
@@ -75,7 +104,7 @@ TEST(Logger, should_write_held_lines_when_destroyed) {
     {
         Logger logger;
         logger.init(LogSeverity::Debug, {LogChannel::Global}, std::make_unique<std::ostream>(&output));
-        logger.append("held line", LogChannel::Global, LogSeverity::Info);
+        logger.append("held line", LogChannel::Global, LogSeverity::Debug);
     }
 
     EXPECT_TRUE(contains(output, "held line"));
@@ -89,8 +118,8 @@ TEST(Logger, should_keep_two_loggers_lines_apart_on_one_thread) {
     first.init(LogSeverity::Debug, {LogChannel::Global}, std::make_unique<std::ostream>(&firstOutput));
     second.init(LogSeverity::Debug, {LogChannel::Global}, std::make_unique<std::ostream>(&secondOutput));
 
-    first.append("from first", LogChannel::Global, LogSeverity::Info);
-    second.append("from second", LogChannel::Global, LogSeverity::Info);
+    first.append("from first", LogChannel::Global, LogSeverity::Debug);
+    second.append("from second", LogChannel::Global, LogSeverity::Debug);
     first.flush();
     second.flush();
 
@@ -105,11 +134,21 @@ TEST(Logger, should_write_a_warning_and_the_lines_before_it_at_once) {
     Logger logger;
     logger.init(LogSeverity::Debug, {LogChannel::Global}, std::make_unique<std::ostream>(&output));
 
-    logger.append("earlier line", LogChannel::Global, LogSeverity::Info);
+    logger.append("earlier line", LogChannel::Global, LogSeverity::Debug);
     logger.append("the warning", LogChannel::Global, LogSeverity::Warn);
 
     EXPECT_TRUE(contains(output, "earlier line"));
     EXPECT_TRUE(contains(output, "the warning"));
+}
+
+TEST(Logger, should_write_an_info_line_at_once) {
+    std::stringbuf output;
+    Logger logger;
+    logger.init(LogSeverity::Debug, {LogChannel::Global}, std::make_unique<std::ostream>(&output));
+
+    logger.append("the info line", LogChannel::Global, LogSeverity::Info);
+
+    EXPECT_TRUE(contains(output, "the info line"));
 }
 
 TEST(Logger, should_write_an_error_at_once) {
@@ -155,4 +194,105 @@ TEST(Logger, should_not_format_a_line_that_is_off) {
 
     logger.appendFormatted(LogChannel::Global, LogSeverity::Info, "%s", argument);
     EXPECT_EQ(1, argument.formatted);
+}
+
+TEST(Logger, should_write_lines_from_the_severity_set_for_a_channel) {
+    std::stringbuf output;
+    Logger logger;
+    logger.init(LogSeverity::Info, {LogChannel::Global}, std::make_unique<std::ostream>(&output));
+    logger.setChannelSeverity(LogChannel::Script, LogSeverity::Trace);
+
+    logger.append("script trace", LogChannel::Script, LogSeverity::Trace);
+    logger.append("global debug", LogChannel::Global, LogSeverity::Debug);
+    logger.flush();
+
+    EXPECT_TRUE(contains(output, "script trace"));
+    EXPECT_FALSE(contains(output, "global debug"));
+}
+
+TEST(Logger, should_write_each_channel_from_the_specs_default_or_its_own_severity) {
+    std::stringbuf output;
+    Logger logger;
+    logger.init(LogSpec {LogSeverity::Debug, {{LogChannel::Script, LogSeverity::Warn}}},
+                std::make_unique<std::ostream>(&output));
+
+    logger.append("graphics debug", LogChannel::Graphics, LogSeverity::Debug);
+    logger.append("script info", LogChannel::Script, LogSeverity::Info);
+    logger.flush();
+
+    EXPECT_TRUE(contains(output, "graphics debug"));
+    EXPECT_FALSE(contains(output, "script info"));
+}
+
+TEST(Logger, should_write_only_warnings_and_errors_outside_the_enabled_channels) {
+    std::stringbuf output;
+    Logger logger;
+    logger.init(LogSeverity::Debug, {LogChannel::Global}, std::make_unique<std::ostream>(&output));
+
+    logger.append("graphics debug", LogChannel::Graphics, LogSeverity::Debug);
+    logger.append("graphics warning", LogChannel::Graphics, LogSeverity::Warn);
+    logger.append("graphics error", LogChannel::Graphics, LogSeverity::Error);
+    logger.flush();
+
+    EXPECT_FALSE(contains(output, "graphics debug"));
+    EXPECT_TRUE(contains(output, "graphics warning"));
+    EXPECT_TRUE(contains(output, "graphics error"));
+}
+
+TEST(Logger, should_drop_warnings_outside_the_enabled_channels_below_the_minimum) {
+    std::stringbuf output;
+    Logger logger;
+    logger.init(LogSeverity::Error, {LogChannel::Global}, std::make_unique<std::ostream>(&output));
+
+    logger.append("graphics warning", LogChannel::Graphics, LogSeverity::Warn);
+    logger.append("graphics error", LogChannel::Graphics, LogSeverity::Error);
+    logger.flush();
+
+    EXPECT_FALSE(contains(output, "graphics warning"));
+    EXPECT_TRUE(contains(output, "graphics error"));
+}
+
+static void appendFromAnotherThread(Logger &logger, const std::string &message) {
+    std::thread([&logger, &message] { logger.append(message, LogChannel::Global, LogSeverity::Debug); }).join();
+}
+
+TEST(Logger, should_write_lines_from_two_threads_in_the_order_they_were_logged) {
+    std::stringbuf output;
+    Logger logger;
+    logger.init(LogSeverity::Debug, {LogChannel::Global}, std::make_unique<std::ostream>(&output));
+
+    appendFromAnotherThread(logger, "first, from a worker");
+    logger.append("second, from the main thread", LogChannel::Global, LogSeverity::Debug);
+    appendFromAnotherThread(logger, "third, from a worker");
+    logger.append("fourth, from the main thread", LogChannel::Global, LogSeverity::Debug);
+    logger.flush();
+
+    auto text = output.str();
+    auto first = text.find("first, from a worker");
+    auto second = text.find("second, from the main thread");
+    auto third = text.find("third, from a worker");
+    auto fourth = text.find("fourth, from the main thread");
+    ASSERT_NE(std::string::npos, first);
+    ASSERT_NE(std::string::npos, second);
+    ASSERT_NE(std::string::npos, third);
+    ASSERT_NE(std::string::npos, fourth);
+    EXPECT_LT(first, second);
+    EXPECT_LT(second, third);
+    EXPECT_LT(third, fourth);
+}
+
+TEST(Logger, should_write_another_threads_earlier_lines_with_a_warning) {
+    std::stringbuf output;
+    Logger logger;
+    logger.init(LogSeverity::Debug, {LogChannel::Global}, std::make_unique<std::ostream>(&output));
+
+    appendFromAnotherThread(logger, "from a worker");
+    logger.append("the warning", LogChannel::Global, LogSeverity::Warn);
+
+    auto text = output.str();
+    auto worker = text.find("from a worker");
+    auto warning = text.find("the warning");
+    ASSERT_NE(std::string::npos, worker);
+    ASSERT_NE(std::string::npos, warning);
+    EXPECT_LT(worker, warning);
 }

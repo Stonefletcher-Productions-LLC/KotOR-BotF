@@ -651,7 +651,7 @@ void CoopSession::hostAlignmentChanged(const Creature &creature) {
         if (guest && guest.get() != pc.get() && guest->goodEvil() != goodEvil) {
             // As a shift of its own: Pure Good and Evil powers follow in KotOR.
             guest->modifyAlignment(goodEvil - guest->goodEvil(), true);
-            debug("Co-op: " + client.name + "'s character follows the protagonist to good/evil " + std::to_string(guest->goodEvil()));
+            debug(LogChannel::Global, "Co-op: %s's character follows the protagonist to good/evil %d", client.name, guest->goodEvil());
         }
         if (auto record = _guests.find(client.name); record != _guests.end()) {
             record->second.goodEvil = static_cast<uint8_t>(goodEvil);

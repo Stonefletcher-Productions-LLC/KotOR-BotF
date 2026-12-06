@@ -2504,7 +2504,7 @@ void Game::beginTickWait(std::string label, uint64_t untilTick, std::function<bo
     _tickWait.label = std::move(label);
     if ((_tickWait.done && _tickWait.done()) || _tickCount >= untilTick) {
         _tickWait.finished = true;
-        info(str(boost::format("%s: done tick=%u ticks=0") % _tickWait.label % _tickCount));
+        info(LogChannel::Global, "%s: done tick=%u ticks=0", _tickWait.label, _tickCount);
         return;
     }
     if (_tickGate) {
@@ -2529,11 +2529,11 @@ void Game::checkTickWait() {
     if (_tickGate) {
         _tickAllowance = 0;
     }
-    info(str(boost::format("%s: %s tick=%u ticks=%u") %
-             _tickWait.label %
-             (satisfied || !_tickWait.done ? "done" : "timeout") %
-             _tickCount %
-             (_tickCount - _tickWait.startTick)));
+    info(LogChannel::Global, "%s: %s tick=%u ticks=%u",
+         _tickWait.label,
+         (satisfied || !_tickWait.done ? "done" : "timeout"),
+         _tickCount,
+         (_tickCount - _tickWait.startTick));
 }
 
 void Game::render() {
@@ -2893,7 +2893,7 @@ static void prepareFirstFrame(scene::ISceneGraph &scene, graphics::IContext &con
     size_t textures = graphics::texturewarmup::warm();
     context.finish();
     float ms = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - start).count();
-    info(str(boost::format("First frame prepared behind the loading screen in %.1f ms (%d textures)") % ms % textures));
+    info(LogChannel::Global, "First frame prepared behind the loading screen in %.1f ms (%d textures)", ms, textures);
 }
 
 bool Game::loadModule(
@@ -3833,7 +3833,7 @@ Game::PreparedSaveLoad Game::prepareSaveLoad(const resource::SaveSlotDescriptor 
 }
 
 bool Game::loadGame(const resource::SaveSlotDescriptor &slot) {
-    info(str(boost::format("Loading savegame '%s'") % slot.directory.filename().string()));
+    info(LogChannel::Global, "Loading savegame '%s'", slot.directory.filename().string());
 
     // Resolve and validate the replacement before anything is given up. A
     // throw here leaves the current session and its mounts untouched, so the
@@ -6736,7 +6736,7 @@ void Game::recordSoundCue(const std::string &category, const std::string &resRef
         _soundCues.pop_front();
     }
     _soundCues.push_back(SoundCue {_tickCount, category, resRef});
-    debug("Sound cue " + category + ": " + resRef, LogChannel::Audio);
+    debug(LogChannel::Audio, "Sound cue %s: %s", category, resRef);
 }
 
 std::shared_ptr<audio::AudioSource> Game::playSoundCue(
@@ -7568,7 +7568,7 @@ void Game::updateEnvironment(const glm::vec3 &cameraPosition) {
         return;
     }
     _envAudio = envAudio;
-    debug("Room EnvAudio " + std::to_string(envAudio) + " in " + room->name(), LogChannel::Audio);
+    debug(LogChannel::Audio, "Room EnvAudio %d in %s", envAudio, room->name());
     if (auto environment = environmentOfEnvAudio(envAudio)) {
         _services.audio.context.setEnvironment(*environment);
     }
@@ -10286,9 +10286,9 @@ bool Game::startMiniGame() {
         playMusic(spec.music);
     }
 
-    info(str(boost::format("minigame: started %s module=%s actors=%zu enemies=%d obstacles=%d")
-             % minigameTypeName(spec.type) % _miniGameModule % _miniGame->actors().size()
-             % _miniGame->enemyCount() % _miniGame->obstacleCount()));
+    info(LogChannel::Global, "minigame: started %s module=%s actors=%zu enemies=%d obstacles=%d",
+         minigameTypeName(spec.type), _miniGameModule, _miniGame->actors().size(),
+         _miniGame->enemyCount(), _miniGame->obstacleCount());
 
     if (_coop) {
         _coop->onMiniGameStarted(spec.type, _miniGameModule);
@@ -10310,9 +10310,9 @@ void Game::endMiniGame() {
     if (_coop) {
         _coop->onMiniGameEnded(*_miniGame);
     }
-    info(str(boost::format("minigame: ended %s module=%s ticks=%llu scripts=%zu")
-             % minigameTypeName(_miniGame->type()) % _miniGameModule
-             % static_cast<unsigned long long>(_miniGame->tickCount()) % _miniGame->scriptsRun()));
+    info(LogChannel::Global, "minigame: ended %s module=%s ticks=%llu scripts=%zu",
+         minigameTypeName(_miniGame->type()), _miniGameModule,
+         static_cast<unsigned long long>(_miniGame->tickCount()), _miniGame->scriptsRun());
     if (_swoopRace.isActive()) {
         _swoopRace.stop();
     }
@@ -12610,9 +12610,9 @@ void Game::auditCutsceneFrame() {
                 }
             }
         }
-        info(str(boost::format("Cutscene audit: tick %u jump %s %s (%.1f, %.1f) -> (%.1f, %.1f) in %s, camera %d/%d%s, fade %.2f") %
-                 jump.tick % jump.tag % verdict % jump.from.x % jump.from.y % jump.to.x % jump.to.y % where % type %
-                 cameraId % (cut ? " cut" : "") % fade));
+        info(LogChannel::Global, "Cutscene audit: tick %u jump %s %s (%.1f, %.1f) -> (%.1f, %.1f) in %s, camera %d/%d%s, fade %.2f",
+             jump.tick, jump.tag, verdict, jump.from.x, jump.from.y, jump.to.x, jump.to.y, where, type,
+             cameraId, (cut ? " cut" : ""), fade);
     }
     audit.pending.clear();
     audit.havePose = true;
@@ -12623,9 +12623,8 @@ void Game::auditCutsceneFrame() {
 }
 
 bool Game::setDialogPlaceableCamera(int cameraId) {
-    debug(str(boost::format("Cutscene: tick %u placeable camera %d (conversation %s)") % _tickCount % cameraId %
-              (isConversationActive() ? "active" : "inactive")),
-          LogChannel::Conversation);
+    debug(LogChannel::Conversation, "Cutscene: tick %u placeable camera %d (conversation %s)", _tickCount, cameraId,
+          (isConversationActive() ? "active" : "inactive"));
     if (!isConversationActive() || !_conversation || !_module || !_module->area()) {
         return false;
     }
@@ -12712,7 +12711,7 @@ bool Game::showTutorialWindow(int window) {
         return false;
     }
     _tutorialWindowsShown.insert(window);
-    info(str(boost::format("Tutorial window %d: %s") % window % table->getString(row, "label")));
+    info(LogChannel::Global, "Tutorial window %d: %s", window, table->getString(row, "label"));
     if (!_confirmPopup) {
         _confirmPopup = tryLoadGUI<ConfirmPopup>();
     }

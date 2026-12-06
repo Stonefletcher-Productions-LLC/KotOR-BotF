@@ -97,10 +97,10 @@ void Game::loadUserSettings() {
     refreshContentToggles();
     // What the player's settings (or the built-in defaults) put in force at
     // startup, in the log: the same values the options screens show.
-    info(str(boost::format("Settings: smart companions %d, bloom %d, ambient occlusion %d, anti-aliasing %d, volumes music %d voice %d sound %d movie %d") %
-             (_options.game.smartCompanions ? 1 : 0) % (_options.graphics.bloom ? 1 : 0) % (_options.graphics.gtao ? 1 : 0) %
-             static_cast<int>(graphics::antiAliasing(_options.graphics)) % _options.audio.musicVolume % _options.audio.voiceVolume %
-             _options.audio.soundVolume % _options.audio.movieVolume));
+    info(LogChannel::Global, "Settings: smart companions %d, bloom %d, ambient occlusion %d, anti-aliasing %d, volumes music %d voice %d sound %d movie %d",
+         (_options.game.smartCompanions ? 1 : 0), (_options.graphics.bloom ? 1 : 0), (_options.graphics.gtao ? 1 : 0),
+         static_cast<int>(graphics::antiAliasing(_options.graphics)), _options.audio.musicVolume, _options.audio.voiceVolume,
+         _options.audio.soundVolume, _options.audio.movieVolume);
 }
 
 void Game::applyUserSettings(bool save) {

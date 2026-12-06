@@ -63,7 +63,7 @@ const Models::ModelCache::Entry &Models::entry(const std::string &resRef, bool r
 std::shared_ptr<Model> Models::doGet(const std::string &resRef, ResourceReads &reads, bool reportMissing) {
     std::string perfName = resRef + ".mdl";
     frameperf::Scope perfScope(frameperf::Phase::Resource, perfName);
-    debug("Load model " + resRef, LogChannel::Graphics);
+    debug(LogChannel::Graphics, "Load model %s", resRef);
 
     auto mdlRes = reads.find(_resources, ResourceId(resRef, ResType::Mdl));
     auto mdxRes = reads.find(_resources, ResourceId(resRef, ResType::Mdx));

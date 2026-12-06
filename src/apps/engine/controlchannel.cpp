@@ -32,6 +32,7 @@
 #include "controlchannel.h"
 
 #include "reone/system/logutil.h"
+#include "reone/system/threadutil.h"
 
 namespace reone {
 
@@ -90,7 +91,7 @@ void ControlChannel::start(int port) {
     }
     _listenSocket = static_cast<intptr_t>(s);
     _running = true;
-    _thread = std::thread(&ControlChannel::run, this);
+    _thread = startThread("control", [this]() { run(); });
     info("Control channel listening on 127.0.0.1:" + std::to_string(port));
 }
 

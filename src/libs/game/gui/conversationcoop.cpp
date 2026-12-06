@@ -124,8 +124,7 @@ void Conversation::pickReplicaReply(int index) {
     // player the terminal (then the pick goes to the host).
     if (auto *coop = _game.coop()) {
         if (!coop->clientPickReply(index)) {
-            debug("Reply " + std::to_string(index) + " not sent: this player has no terminal",
-                  LogChannel::Conversation);
+            debug(LogChannel::Conversation, "Reply %d not sent: this player has no terminal", index);
         }
     }
 }
@@ -135,7 +134,7 @@ void Conversation::startReplica(const std::shared_ptr<Dialog> &dialog, const std
         endReplica();
     }
     ++_generation;
-    debug("Start replica " + dialog->resRef, LogChannel::Conversation);
+    debug(LogChannel::Conversation, "Start replica %s", dialog->resRef);
     _replica = true;
     _paused = false;
     _dialog = dialog;

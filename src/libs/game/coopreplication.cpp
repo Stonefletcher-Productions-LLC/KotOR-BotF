@@ -347,9 +347,8 @@ void CoopReplication::apply(Game &game, Object &object, const EntityState &state
         const int was = creature.goodEvil();
         creature.setReplicaGoodEvil(state.goodEvil);
         if (creature.goodEvil() != was) {
-            debug("Co-op: " + creature.tag() + " good/evil " + std::to_string(was) + " -> " +
-                  std::to_string(creature.goodEvil()) + " (appearance " + std::to_string(creature.appearance()) +
-                  ", head texture '" + creature.headAlignmentTexture() + "')");
+            debug(LogChannel::Global, "Co-op: %s good/evil %d -> %d (appearance %d, head texture '%s')",
+                  creature.tag(), was, creature.goodEvil(), creature.appearance(), creature.headAlignmentTexture());
         }
     }
     if ((fields & kFieldWeapons) && object.type() == ObjectType::Creature) {

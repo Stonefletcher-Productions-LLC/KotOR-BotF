@@ -318,6 +318,8 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/system/portablemath.cpp
     ${TESTS_SOURCE_DIR}/system/randomutil.cpp
     ${TESTS_SOURCE_DIR}/system/logger.cpp
+    ${TESTS_SOURCE_DIR}/system/lognames.cpp
+    ${TESTS_SOURCE_DIR}/system/logspec.cpp
     ${TESTS_SOURCE_DIR}/system/smallset.cpp
     ${TESTS_SOURCE_DIR}/system/smallvector.cpp
     ${TESTS_SOURCE_DIR}/system/stream/fileinput.cpp
@@ -330,6 +332,7 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/system/textreader.cpp
     ${TESTS_SOURCE_DIR}/system/textwriter.cpp
     ${TESTS_SOURCE_DIR}/system/threadpool.cpp
+    ${TESTS_SOURCE_DIR}/system/threadutil.cpp
     ${TESTS_SOURCE_DIR}/system/timer.cpp
     ${TESTS_SOURCE_DIR}/system/textencoding.cpp
     ${TESTS_SOURCE_DIR}/system/unicodeutil.cpp

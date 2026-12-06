@@ -55,7 +55,7 @@ VirtualMachine::VirtualMachine(std::shared_ptr<ScriptProgram> program, std::uniq
     _context(std::move(context)),
     _program(std::move(program)) {
 
-    _logEnabled = Logger::instance.isChannelEnabled(LogChannel::Script3);
+    _logEnabled = Logger::instance.isEnabled(LogChannel::Script, LogSeverity::Trace);
 }
 
 // One dispatch table for the process: building it per machine cost more than
@@ -236,7 +236,7 @@ int VirtualMachine::run() {
         insOff = _context->savedState->insOffset;
     }
 
-    if (Logger::instance.isChannelEnabled(LogChannel::Script)) {
+    if (Logger::instance.isEnabled(LogChannel::Script, LogSeverity::Debug)) {
         std::stringstream ss;
         ss << boost::format("Run '%s': Offset=%04x") %
                   _program->name() %
@@ -248,7 +248,7 @@ int VirtualMachine::run() {
                 ss << var.toString();
             }
         }
-        debug(ss.str());
+        debug(ss.str(), LogChannel::Script);
     }
 
     if (!_context->instructionsRun) {
@@ -262,7 +262,7 @@ int VirtualMachine::resume() {
         return -1;
     }
     _waiting = false;
-    debug(str(boost::format("Resume '%s': Offset=%04x") % _program->name() % _nextInstruction), LogChannel::Script);
+    debug(LogChannel::Script, "Resume '%s': Offset=%04x", _program->name(), _nextInstruction);
     return execute(_nextInstruction);
 }
 
@@ -270,7 +270,7 @@ int VirtualMachine::execute(uint32_t insOff) {
     // A run started while the runs it shares its context's yield with wait
     // runs nothing, and waits with them from where it would have started.
     if (_context->yield && *_context->yield) {
-        debug(str(boost::format("Wait '%s': Offset=%04x") % _program->name() % insOff), LogChannel::Script);
+        debug(LogChannel::Script, "Wait '%s': Offset=%04x", _program->name(), insOff);
         _nextInstruction = insOff;
         _waiting = true;
         return -1;
@@ -310,20 +310,20 @@ int VirtualMachine::execute(uint32_t insOff) {
             halt = true;
         }
 
-        if (Logger::instance.isChannelEnabled(LogChannel::Script3)) {
-            debug(str(boost::format("Instruction: %s %s") % describeInstruction(ins, *_context->routines) % _logStream.str()), LogChannel::Script3);
+        if (Logger::instance.isEnabled(LogChannel::Script, LogSeverity::Trace)) {
+            trace(LogChannel::Script, "Instruction: %s %s", describeInstruction(ins, *_context->routines), _logStream.str());
             _logStream.str("");
             _logStream.clear();
         }
 
         if (halt) {
-            debug(str(boost::format("Halt '%s'") % _program->name()), LogChannel::Script);
+            debug(LogChannel::Script, "Halt '%s'", _program->name());
             return -1;
         }
         // A routine asked the run to wait: it goes on from the next
         // instruction when resumed.
         if (_context->yield && *_context->yield) {
-            debug(str(boost::format("Wait '%s': Offset=%04x") % _program->name() % _nextInstruction), LogChannel::Script);
+            debug(LogChannel::Script, "Wait '%s': Offset=%04x", _program->name(), _nextInstruction);
             _waiting = true;
             return -1;
         }
@@ -481,13 +481,13 @@ void VirtualMachine::executeACTION(const Instruction &ins) {
     }
 
     Variable retValue = routine.invoke(args, *_context);
-    if (Logger::instance.isChannelEnabled(LogChannel::Script2)) {
+    if (Logger::instance.isEnabled(LogChannel::Script, LogSeverity::Debug)) {
         std::vector<std::string> argStrings;
         for (auto &arg : args) {
             argStrings.push_back(arg.toString());
         }
         std::string argsString(boost::join(argStrings, ", "));
-        debug(str(boost::format("Action: %04x %s(%s) -> %s") % ins.offset % routine.name() % argsString % retValue.toString()), LogChannel::Script2);
+        debug(LogChannel::Script, "Action: %04x %s(%s) -> %s", ins.offset, routine.name(), argsString, retValue.toString());
     }
     recordRoutineCall(ins, std::move(args), retValue);
     switch (routine.returnType()) {

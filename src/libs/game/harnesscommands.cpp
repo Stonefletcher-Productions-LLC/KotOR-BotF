@@ -672,11 +672,11 @@ void Game::consoleWaitIdle(const ConsoleArgs &args) {
         auto creature = getObjectById<Creature>(actorId);
         auto pending = creature ? firstPendingAction(*creature) : nullptr;
         if (!pending) {
-            info(str(boost::format("waitidle: idle frames=%d") % _waitIdleFrames));
+            info(LogChannel::Global, "waitidle: idle frames=%d", _waitIdleFrames);
             return false;
         }
         if (_waitIdleFrames >= maxFrames) {
-            info(str(boost::format("waitidle: timeout frames=%d front=%s") % _waitIdleFrames % describeActionType(pending->type())));
+            info(LogChannel::Global, "waitidle: timeout frames=%d front=%s", _waitIdleFrames, describeActionType(pending->type()));
             return false;
         }
         return true;
