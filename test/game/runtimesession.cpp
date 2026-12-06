@@ -3548,3 +3548,71 @@ TEST(ActionSnapshot, random_walk_is_skipped_so_transitions_are_not_blocked) {
     ASSERT_EQ(1u, saved.size());
     EXPECT_EQ(static_cast<uint32_t>(SavedActionType::RandomWalk), saved.front().actionId);
 }
+
+TEST(RuntimeSession, played_time_does_not_turn_solo_mode_off) {
+    TestEngine engine;
+    engine.init();
+    StubConsole console;
+    Game game(resource::GameID::KotOR, "", engine.options(), engine.services(), console);
+
+    auto player = game.newCreature();
+    game.party().addMember(kNpcPlayer, player);
+    game.party().setPlayer(player);
+    game.party().setActualPlayer(player);
+    auto companion = game.newCreature();
+    game.party().addAvailableMember(0, companion);
+    game.party().addMember(0, companion);
+
+    game.party().setSoloMode(true);
+    for (int i = 0; i < 50; ++i) {
+        TestGameModule::advancePlayedTime(game, 0.1f);
+        ASSERT_TRUE(game.party().isSoloMode()) << "step " << i;
+    }
+    TestGameModule::advancePlayedTime(game, 5.0f);
+    EXPECT_TRUE(game.party().isSoloMode());
+    EXPECT_GE(game.party().persistedState().playedSeconds, 9u);
+}
+
+TEST(RuntimeSession, played_time_does_not_turn_solo_mode_on) {
+    TestEngine engine;
+    engine.init();
+    StubConsole console;
+    Game game(resource::GameID::KotOR, "", engine.options(), engine.services(), console);
+
+    TestGameModule::advancePlayedTime(game, 5.0f);
+    EXPECT_FALSE(game.party().isSoloMode());
+
+    // A save that was solo, loaded and then switched off by the player.
+    Party::PersistedState state;
+    state.soloMode = true;
+    game.party().loadPersistedState(state);
+    ASSERT_TRUE(game.party().isSoloMode());
+    game.party().setSoloMode(false);
+    TestGameModule::advancePlayedTime(game, 2.0f);
+    EXPECT_FALSE(game.party().isSoloMode());
+}
+
+TEST(RuntimeSession, played_time_counts_whole_seconds_and_carries_the_rest) {
+    TestEngine engine;
+    engine.init();
+    StubConsole console;
+    Game game(resource::GameID::KotOR, "", engine.options(), engine.services(), console);
+
+    Party::PersistedState state;
+    state.playedSeconds = 7;
+    game.party().loadPersistedState(state);
+
+    TestGameModule::advancePlayedTime(game, 3.5f);
+    EXPECT_EQ(10u, game.party().persistedState().playedSeconds);
+    TestGameModule::advancePlayedTime(game, 0.5f);
+    EXPECT_EQ(11u, game.party().persistedState().playedSeconds);
+
+    TestGameModule::advancePlayedTime(game, 0.0f);
+    TestGameModule::advancePlayedTime(game, -4.0f);
+    EXPECT_EQ(11u, game.party().persistedState().playedSeconds);
+    // Nothing was carried by the ignored calls: half a second more is not a second.
+    TestGameModule::advancePlayedTime(game, 0.5f);
+    EXPECT_EQ(11u, game.party().persistedState().playedSeconds);
+    TestGameModule::advancePlayedTime(game, 0.5f);
+    EXPECT_EQ(12u, game.party().persistedState().playedSeconds);
+}

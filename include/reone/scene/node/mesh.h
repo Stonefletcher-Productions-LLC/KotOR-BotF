@@ -81,6 +81,9 @@ public:
     void renderOverlays(IRenderPass &pass);
     bool hasOverlays() const;
 
+    /** How far the scrolling texture has moved, from 0 to 1 on each axis. */
+    const glm::vec2 &uvOffset() const { return _uvOffset; }
+
     bool shouldRender() const;
     bool shouldCastShadows() const;
 

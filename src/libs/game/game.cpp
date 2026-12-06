@@ -6485,6 +6485,9 @@ void Game::enableVideoEffect(int row) {
     effect.forceSight = video.forceSight;
     if (video.clairvoyance || furyLevel > 0) {
         effect.distortion = _services.resource.textures.get("distortiontex", TextureUsage::Sprite);
+        if (!effect.distortion) {
+            warn("Game: video effect " + std::to_string(row) + " has no distortion texture, its overlay is laid undistorted");
+        }
     }
     if (video.clairvoyance) {
         effect.clairvoyance = _services.resource.textures.get("fx_clair01", TextureUsage::Sprite);
@@ -7579,6 +7582,13 @@ void Game::updateSceneGraph(float dt) {
     }
     auto &sceneGraph = _services.scene.graphs.get(kSceneMain);
     sceneGraph.setActiveCamera(camera->cameraSceneNode().get());
+    // The party leader's feet decide which light casts shadows, so that they
+    // do not shift as the camera moves.
+    if (auto leader = _party.getLeader()) {
+        sceneGraph.setShadowPoint(leader->position());
+    } else {
+        sceneGraph.clearShadowPoint();
+    }
     const bool areaFrozen = pausesWorld(_screen);
     sceneGraph.setUpdateRoots(!_paused && !_timeStopped && !areaFrozen);
     // While time is stopped only the excluded objects' models animate; a
@@ -13824,7 +13834,8 @@ void Game::consoleSelectObjectById(const ConsoleArgs &args) {
 
 void Game::consoleSelectObjectByTag(const ConsoleArgs &args) {
     consoleCheckUsage(args, 1, 1, "tag");
-    std::string_view tag = args[1].value();
+    // Objects keep their tags in lower case, as a script routine looks them up.
+    std::string tag(boost::to_lower_copy(std::string(args[1].value())));
 
     auto area = getConsoleArea();
     for (auto &object : area->objects()) {
