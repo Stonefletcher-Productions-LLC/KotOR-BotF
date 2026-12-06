@@ -327,7 +327,13 @@ void CoopSession::clientResolveControlled() {
             found = id; // the newest one, should an old one still be on its way out
         }
     }
-    if (found && found != _slot.creatureId) {
+    // Only a newer one: the host numbers its objects upwards, and the slot
+    // names the newest character it gave this player. An older replica with
+    // the tag is one the host has dropped (a save rebuilds the guest's
+    // character within a frame), whose removal is still in the jitter buffer
+    // while the slot naming its successor came straight through. Taking it
+    // back left the guest with two bodies (playtest 2026-12-06).
+    if (found && found != _slot.creatureId && (!_slot.creatureId || found > _slot.creatureId)) {
         info(std::string("Co-op: the ") + (_slot.status == SlotStatus::StandIn ? "stand-in" : "guest character") + " is host id " +
              std::to_string(found) + " now (the slot said " + std::to_string(_slot.creatureId) + ")");
         _slot.creatureId = found;

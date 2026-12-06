@@ -2290,6 +2290,10 @@ public:
         session.clientResolveControlled();
     }
 
+    static void flushDestroyed(CoopSession &session, Area &area) {
+        session.flushDestroyedObjects(area);
+    }
+
     /** The client's keys are held with nothing to drive: what clientSteer does. */
     static void steerWithNothing(CoopSession &session, float dt) {
         session._clientState = CoopSession::ClientState::Joined;
@@ -2872,6 +2876,53 @@ TEST_F(CoopClientSessionTest, a_respawned_guest_character_is_found_by_its_tag) {
     TestCoopSession::setReplicaTag(*_session, 377, "coop_guest_1");
     TestCoopSession::resolveControlled(*_session);
     EXPECT_EQ(377u, _session->controlledHostId()) << "the rejoined character's new id";
+}
+
+TEST_F(CoopClientSessionTest, a_guest_character_the_hosts_save_rebuilt_leaves_one_body) {
+    // Playtest 2026-12-06 (ab9008a, end_m01aa): the host's area checkpoint
+    // rebuilt the guest's character, 335 then 339, within one frame. The
+    // slot naming 339 came ahead of the state that dropped 335, the guest
+    // took the old one back, and its copy stayed in the guest's party: a
+    // second body that T-posed through the opening scene.
+    constexpr uint32_t kOld = 335;
+    constexpr uint32_t kNew = 339;
+    auto old = addCreature("coop_guest_1", glm::vec3(1.0f, 1.0f, 0.0f), Faction::Player);
+    TestCoopSession::setGuestSlot(*_session, 1, kOld);
+    TestCoopSession::bindReplica(*_session, kOld, old->id());
+    TestCoopSession::setReplicaTag(*_session, kOld, "coop_guest_1");
+    TestCoopSession::resolveControlled(*_session);
+    ASSERT_EQ(old, _game->party().getLeader());
+
+    // The slot moves on to the rebuilt character before its state arrives.
+    TestCoopSession::setGuestSlot(*_session, 1, kNew);
+    TestCoopSession::resolveControlled(*_session);
+    EXPECT_EQ(kNew, _session->controlledHostId()) << "the slot's newer character, not the one on its way out";
+
+    // The state that brings 339 drops 335.
+    auto rebuilt = addCreature("coop_guest_1", glm::vec3(1.0f, 2.0f, 0.0f), Faction::Player);
+    TestCoopSession::bindReplica(*_session, kNew, rebuilt->id());
+    TestCoopSession::setReplicaTag(*_session, kNew, "coop_guest_1");
+    net::EntityRecord removed;
+    removed.fields = net::kFieldRemoved;
+    removed.state.id = kOld;
+    TestCoopSession::applyEntity(*_session, removed);
+    // At once, not only when the party is next mirrored: the roster rules
+    // can refuse that removal, and a removed replica is never shown again.
+    EXPECT_FALSE(_game->party().isMember(*old)) << "a removed replica leaves the guest's party with it";
+    TestCoopSession::resolveControlled(*_session);
+    TestCoopSession::flushDestroyed(*_session, *_area);
+
+    EXPECT_EQ(kNew, _session->controlledHostId());
+    EXPECT_EQ(rebuilt, _game->party().getLeader());
+    EXPECT_FALSE(_game->party().isMember(*old)) << "the old body left the guest's party";
+    EXPECT_EQ(nullptr, _game->getObjectById(old->id())) << "and the guest's world";
+    int bodies = 0;
+    for (const auto &object : _area->objects()) {
+        if (object && object->tag() == "coop_guest_1") {
+            ++bodies;
+        }
+    }
+    EXPECT_EQ(1, bodies) << "one body for the guest's character";
 }
 
 TEST_F(CoopClientSessionTest, held_keys_with_nothing_to_drive_say_so) {

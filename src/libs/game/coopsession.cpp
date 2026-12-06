@@ -65,6 +65,23 @@ constexpr size_t kMaxAbsentGuests = 32;
 constexpr size_t kMaxPendingCommands = 32;
 constexpr size_t kMaxResults = 64;
 
+/**
+ * A replica the host removed leaves the client's presentation party whatever
+ * the roster rules say: those are the host's, and this party only shows
+ * them. Left in, a destroyed replica's entry kept a second body of the
+ * guest's character on screen (playtest 2026-12-06).
+ */
+void dropPresentationMember(Party &party, const std::shared_ptr<Creature> &creature) {
+    if (!creature || creature == party.player() || !party.isMember(*creature)) {
+        return;
+    }
+    if (party.getLeader() == creature) {
+        party.setPartyLeader(kNpcPlayer);
+    }
+    party.removeMemberEntries(*creature);
+    party.releaseRosterSlot(*creature);
+}
+
 std::string sanitizeName(const std::string &name) {
     std::string result;
     for (char c : name) {
@@ -3781,6 +3798,9 @@ void CoopSession::clientApplyEntity(const EntityRecord &record) {
         auto module = _game.module();
         if (object && object != _game.party().player() && module && module->area() &&
             object->type() != ObjectType::Door) {
+            // A player's character the host rebuilt (a save, a rejoin) may
+            // still be in this client's party: its entry goes with it.
+            dropPresentationMember(_game.party(), std::dynamic_pointer_cast<Creature>(object));
             module->area()->destroyObject(*object);
         }
         _ids.unbindHost(id);
