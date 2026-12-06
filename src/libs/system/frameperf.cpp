@@ -65,6 +65,50 @@ struct Accumulator {
     }
 };
 
+// Sums and maxima of per-frame times, for takeBreakdown().
+struct BreakdownAccumulator {
+    struct Item {
+        double sum {0.0};
+        float max {0.0f};
+
+        void add(float ms) {
+            sum += ms;
+            max = std::max(max, ms);
+        }
+
+        MeanMax over(int frames) const {
+            return MeanMax {frames > 0 ? static_cast<float>(sum / frames) : 0.0f, max};
+        }
+    };
+
+    int frames {0};
+    int loadFrames {0};
+    int ticks {0};
+    Item frame;
+    Item sim;
+    Item coop;
+    Item present;
+    Item render;
+    Item swap;
+
+    void add(const FrameRecord &record) {
+        ticks += record.ticks;
+        if (record.load) {
+            ++loadFrames;
+            return;
+        }
+        auto at = [&record](Phase phase) { return record.phases[static_cast<int>(phase)]; };
+        ++frames;
+        frame.add(record.milliseconds);
+        sim.add(at(Phase::Sim));
+        coop.add(at(Phase::Coop));
+        present.add(at(Phase::Present));
+        // The swap is timed inside the render scope (engine.cpp).
+        render.add(std::max(0.0f, at(Phase::Render) - at(Phase::Swap)));
+        swap.add(at(Phase::Swap));
+    }
+};
+
 struct Hitch {
     FrameRecord record;
     std::string type;
@@ -80,6 +124,7 @@ bool g_lastPending {false};
 std::array<int, kPhaseCount> g_depth {};
 
 Accumulator g_window;
+BreakdownAccumulator g_breakdown;
 std::vector<float> g_windowSamples;
 Accumulator g_session;
 std::vector<int> g_histogram(kBins + 1, 0);
@@ -190,6 +235,7 @@ void finalizeLast() {
     }
     g_lastPending = false;
     const FrameRecord &record = g_last;
+    g_breakdown.add(record);
     if (record.load) {
         ++g_window.loadFrames;
         ++g_session.loadFrames;
@@ -312,6 +358,8 @@ const char *phaseName(Phase phase) {
         return "animation";
     case Phase::SimSave:
         return "save";
+    case Phase::Coop:
+        return "coop";
     default:
         return "?";
     }
@@ -421,6 +469,23 @@ void resetWindow() {
     g_windowSamples.clear();
 }
 
+Breakdown takeBreakdown() {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    const BreakdownAccumulator &acc = g_breakdown;
+    Breakdown out;
+    out.frames = acc.frames;
+    out.loadFrames = acc.loadFrames;
+    out.ticks = acc.ticks;
+    out.frame = acc.frame.over(acc.frames);
+    out.sim = acc.sim.over(acc.frames);
+    out.coop = acc.coop.over(acc.frames);
+    out.present = acc.present.over(acc.frames);
+    out.render = acc.render.over(acc.frames);
+    out.swap = acc.swap.over(acc.frames);
+    g_breakdown = BreakdownAccumulator {};
+    return out;
+}
+
 std::string json(bool consumeHitches) {
     std::lock_guard<std::mutex> lock(g_mutex);
     std::ostringstream ss;
@@ -456,6 +521,7 @@ void reset() {
     g_lastPending = false;
     g_window = Accumulator {};
     g_windowSamples.clear();
+    g_breakdown = BreakdownAccumulator {};
     g_session = Accumulator {};
     std::fill(g_histogram.begin(), g_histogram.end(), 0);
     g_hitches.clear();

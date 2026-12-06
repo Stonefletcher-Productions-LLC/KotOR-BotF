@@ -51,6 +51,7 @@ enum class Phase {
     SimEvents,    // due script events
     SimAnimation, // model animation and skeletons
     SimSave,      // a pending save written at the tick's stable point
+    Coop,         // co-op session work (network poll, snapshots, steering); inclusive in Sim or Present when it runs there
     Count
 };
 
@@ -180,6 +181,32 @@ void resetWindow();
  * recorded since the last call with consume = true (at most 32).
  */
 std::string json(bool consumeHitches);
+
+/** The mean and the longest time per frame of one quantity. */
+struct MeanMax {
+    float meanMs {0.0f};
+    float maxMs {0.0f};
+};
+
+/**
+ * Per-frame costs over the frames ended since the last call: the co-op
+ * recorder's once-a-second breakdown. Load frames are counted, not averaged.
+ * Its own window: the `perf` command's window is not reset by it.
+ */
+struct Breakdown {
+    int frames {0};
+    int loadFrames {0};
+    int ticks {0};
+    MeanMax frame;
+    MeanMax sim;     // fixed ticks, co-op work in them included
+    MeanMax coop;    // co-op session work, wherever it ran
+    MeanMax present; // per-frame presentation in Game::update
+    MeanMax render;  // scene, GUI and the off-screen frame copy; the swap excluded
+    MeanMax swap;    // buffer swap: GPU wait and v-sync
+};
+
+/** Returns the breakdown since the last call and starts a new one. */
+Breakdown takeBreakdown();
 
 /** Forgets everything (tests). */
 void reset();

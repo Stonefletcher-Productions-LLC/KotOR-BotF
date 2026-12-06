@@ -4227,6 +4227,12 @@ TEST_F(CoopNetTest, the_coop_recording_shows_its_size_while_it_is_written) {
     int lines = 0;
     for (std::string line; std::getline(in, line);) {
         ++lines;
+        // Each line carries the frame-time breakdown since the last: mean and
+        // longest per frame of the simulation, co-op work, render and swap.
+        for (const char *key : {"\"perf\":{", "\"frames\":", "\"ticks\":", "\"frame\":[", "\"sim\":[", "\"coop\":[",
+                                "\"present\":[", "\"render\":[", "\"swap\":["}) {
+            EXPECT_NE(std::string::npos, line.find(key)) << key << " in " << line;
+        }
     }
     EXPECT_EQ(6, lines) << "every second's line, none lost to the reopening";
     _game->setCoopRecordPath(dir / "other.jsonl"); // lets the first file go

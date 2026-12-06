@@ -36,6 +36,7 @@
 #include "reone/net/fingerprint.h"
 #include "reone/net/joincode.h"
 #include "reone/net/portmapping.h"
+#include "reone/system/frameperf.h"
 #include "reone/system/logger.h"
 #include "reone/scene/graph.h"
 #include "reone/scene/graphs.h"
@@ -158,6 +159,23 @@ void Game::recordCoopState(float frameTime) {
                                              {"leader", member.creature == _party.getLeader()}});
     }
     line["party"] = std::move(party);
+    // Where the frames since the last line spent their time (mean and longest
+    // per frame, milliseconds): a stutter shows which part misses v-sync.
+    {
+        const auto perf = frameperf::takeBreakdown();
+        auto meanMax = [](const frameperf::MeanMax &value) {
+            return boost::json::array {std::round(value.meanMs * 100.0) / 100.0, std::round(value.maxMs * 100.0) / 100.0};
+        };
+        line["perf"] = boost::json::object {{"frames", perf.frames},
+                                            {"loadFrames", perf.loadFrames},
+                                            {"ticks", perf.ticks},
+                                            {"frame", meanMax(perf.frame)},
+                                            {"sim", meanMax(perf.sim)},
+                                            {"coop", meanMax(perf.coop)},
+                                            {"present", meanMax(perf.present)},
+                                            {"render", meanMax(perf.render)},
+                                            {"swap", meanMax(perf.swap)}};
+    }
     if (_coop) {
         auto status = _coop->statusJson();
         status.erase("route");
@@ -564,7 +582,10 @@ void Game::tickCoopClient(float dt) {
             ++_dialogLockReleases;
         }
     }
-    _coop->clientTick(dt);
+    {
+        frameperf::Scope coopScope(frameperf::Phase::Coop);
+        _coop->clientTick(dt);
+    }
     if (_miniGame && _miniGameReplica && !_movie) {
         tickMiniGameReplica(dt);
     }
