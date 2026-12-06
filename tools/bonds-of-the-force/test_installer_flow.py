@@ -505,6 +505,8 @@ class KitTests(Fixture):
         (self.kit / "permissions.json").write_text(
             '{"archives": [{"filename": "a.zip", "status": "cleared"}, {"filename": "b.zip", "status": "restricted"},'
             ' {"filename": "gone.zip", "status": "cleared"}]}', encoding="utf-8")
+        for name in ("launcher.ps1", "common.ps1", "detect.ps1", "orbital-dock.jpg"):
+            write(self.kit / "launcher" / name, b"launcher fixture")
         self.catalog = [{"filename": "a.zip"}, {"filename": "b.zip"}]
 
     def test_a_whole_kit_passes(self):
@@ -710,6 +712,21 @@ class ProgressViewTests(unittest.TestCase):
 
 
 class ShortcutAndSupportTests(Fixture):
+    @unittest.skipUnless(os.name == "nt", "Windows launcher dispatch")
+    def test_installed_frontend_survives_removing_the_kit(self):
+        engine = self.make_setup()
+        source = self.kit / "launcher"
+        for name in installer.LAUNCHER_FILES:
+            write(source / name, b"fixture")
+        (source / "launcher.ps1").write_text(
+            'param($RuntimeRoot)\n[IO.File]::WriteAllText((Join-Path $RuntimeRoot "selected.txt"), $RuntimeRoot)')
+        launcher = installer.write_launcher(self.home)
+        shutil.rmtree(source)
+        subprocess.run(["cmd.exe", "/d", "/c", str(launcher)], cwd=self.home, check=True,
+                       creationflags=subprocess.CREATE_NO_WINDOW, timeout=30)
+        receipt = engine / "selected.txt"
+        self.assertEqual(Path(receipt.read_text()), engine)
+
     def test_shortcuts_run_the_setup_folder_launcher_and_never_fail_setup(self):
         engine = self.make_setup()
         launcher = installer.write_launcher(self.home)

@@ -1,11 +1,15 @@
 # One-click launcher: on first run it finds the games and writes reone.cfg by
-# itself, then offers Host Co-op / Host Three-Player / Join / Play solo in a
-# small window.
+# itself, then offers Launch Game or Join. Advanced options live in settings.
 # Only reads the game folders; never writes to them.
 # Play KotOR Co-op.cmd runs this with a hidden window, so any error is written
 # to launcher.log and shown in a message box instead of vanishing.
+param(
+    [ValidateSet("Home", "Host", "Join", "Settings")][string]$LaunchAction = "Home",
+    [string]$Address,
+    [string]$RuntimeRoot = (Split-Path -Parent $PSScriptRoot)
+)
 Add-Type -AssemblyName System.Windows.Forms
-$LauncherLog = Join-Path (Split-Path -Parent $PSScriptRoot) "launcher.log"
+$LauncherLog = Join-Path $RuntimeRoot "launcher.log"
 function Show-LauncherError($Failure) {
     $text = "$Failure"
     try {
@@ -20,7 +24,7 @@ trap {
     Show-LauncherError $_
     exit 1
 }
-. (Join-Path $PSScriptRoot "common.ps1")
+. (Join-Path $PSScriptRoot "common.ps1") -RuntimeRoot $RuntimeRoot
 . (Join-Path $PSScriptRoot "detect.ps1")
 Add-Type -AssemblyName System.Drawing
 [System.Windows.Forms.Application]::EnableVisualStyles()
@@ -102,7 +106,7 @@ $form.Text = "KotOR: Bonds of the Force"
 $form.StartPosition = "CenterScreen"
 $form.FormBorderStyle = "FixedDialog"
 $form.MaximizeBox = $false
-$form.ClientSize = New-Object System.Drawing.Size(560, 366)
+$form.ClientSize = New-Object System.Drawing.Size(720, 350)
 $form.Font = New-Object System.Drawing.Font("Segoe UI", 9)
 # The installer names its release (v0.2.x) beside the engine; players compare it
 # when co-op reports a version mismatch. A package run on its own shows its build.
@@ -113,9 +117,20 @@ if (Test-Path $version) { $form.Text += " - " + ((Get-Content $version | Select-
 function Add-Control($control, $x, $y, $w, $h) {
     $control.Location = New-Object System.Drawing.Point($x, $y)
     $control.Size = New-Object System.Drawing.Size($w, $h)
-    $form.Controls.Add($control)
+    $controlParent.Controls.Add($control)
     return $control
 }
+
+$homePage = New-Object System.Windows.Forms.Panel
+$homePage.Dock = "Fill"
+$homePage.BackColor = [System.Drawing.ColorTranslator]::FromHtml("#0c1015")
+$homePage.ForeColor = [System.Drawing.Color]::WhiteSmoke
+$form.Controls.Add($homePage)
+$settingsPage = New-Object System.Windows.Forms.Panel
+$settingsPage.Dock = "Fill"
+$settingsPage.Visible = $false
+$form.Controls.Add($settingsPage)
+$controlParent = $settingsPage
 
 $rows = @{}
 $y = 14
@@ -180,31 +195,72 @@ $displayBox.Add_SelectedIndexChanged({
 $resBox.Enabled = $displayBox.SelectedIndex -ne 0
 $y += 40
 
-# One button per layout, named as the in-game Co-op menu names them.
-$hostButton = Add-Control (New-Object System.Windows.Forms.Button) 14 $y 262 40
-$hostButton.Text = $CoopModes["paired"]
-$hostButton.Font = New-Object System.Drawing.Font("Segoe UI", 11, [System.Drawing.FontStyle]::Bold)
-$hostThreeButton = Add-Control (New-Object System.Windows.Forms.Button) 284 $y 262 40
+$hostThreeButton = Add-Control (New-Object System.Windows.Forms.Button) 14 $y 170 32
 $hostThreeButton.Text = $CoopModes["story"]
-$hostThreeButton.Font = $hostButton.Font
-$hostTips = New-Object System.Windows.Forms.ToolTip
-$hostTips.SetToolTip($hostButton, "Two players. Each plays their own character and one companion.")
-$hostTips.SetToolTip($hostThreeButton, "Up to three players. The host plays the protagonist; each guest plays a companion.")
-$y += 50
-$codeLabel = Add-Control (New-Object System.Windows.Forms.Label) 14 ($y + 8) 150 18
-$codeLabel.Text = "Invite, address or code:"
-$codeBox = Add-Control (New-Object System.Windows.Forms.TextBox) 170 ($y + 4) 180 22
-$codeBox.CharacterCasing = "Upper"
-$joinButton = Add-Control (New-Object System.Windows.Forms.Button) 364 $y 182 32
-$joinButton.Text = "Join"
-$y += 44
+$y += 40
 $soloButton = Add-Control (New-Object System.Windows.Forms.Button) 14 $y 170 30
 $soloButton.Text = "Play solo"
 $reportButton = Add-Control (New-Object System.Windows.Forms.Button) 376 $y 170 30
 $reportButton.Text = "Report a bug"
 $texgenButton = Add-Control (New-Object System.Windows.Forms.Button) 192 $y 176 30
 $texgenButton.Text = "Generate enhanced textures"
-$status = Add-Control (New-Object System.Windows.Forms.Label) 14 ($y + 38) 532 34
+$doneButton = Add-Control (New-Object System.Windows.Forms.Button) 610 14 90 30
+$doneButton.Text = "Back"
+$controlParent = $homePage
+$banner = Add-Control (New-Object System.Windows.Forms.PictureBox) 0 0 720 195
+$banner.AccessibleName = "Stonefletcher Productions. Star Wars: Knights of the Old Republic. Bonds of the Force."
+$banner.SizeMode = "StretchImage"
+$banner.Image = [System.Drawing.Image]::FromFile((Join-Path $PSScriptRoot "orbital-dock.jpg"))
+$rule = Add-Control (New-Object System.Windows.Forms.Panel) 0 195 720 1
+$rule.BackColor = [System.Drawing.Color]::Coral
+$hostButton = Add-Control (New-Object System.Windows.Forms.Button) 20 225 210 39
+$hostButton.Text = "Launch Game"
+$hostButton.FlatStyle = "Flat"
+$hostButton.FlatAppearance.BorderSize = 0
+$hostButton.BackColor = [System.Drawing.ColorTranslator]::FromHtml("#ff743b")
+$hostButton.ForeColor = [System.Drawing.Color]::Black
+$hostButton.Font = New-Object System.Drawing.Font("Segoe UI", 11, [System.Drawing.FontStyle]::Bold)
+$codeLabel = Add-Control (New-Object System.Windows.Forms.Label) 252 202 330 20
+$codeLabel.Text = "Join a friend - host IP or invite"
+$codeBox = Add-Control (New-Object System.Windows.Forms.TextBox) 252 231 350 26
+$codeBox.AccessibleName = $codeLabel.Text
+$joinButton = Add-Control (New-Object System.Windows.Forms.Button) 612 225 88 39
+$joinButton.Text = "Join"
+$joinButton.FlatStyle = "Flat"
+$settingsButton = Add-Control (New-Object System.Windows.Forms.Button) 20 279 145 29
+$settingsButton.Text = "Settings and support"
+$settingsButton.FlatStyle = "Flat"
+$settingsButton.Add_Click({
+    $homePage.Hide()
+    $settingsPage.Show()
+    [void]$doneButton.Focus()
+})
+$doneButton.Add_Click({
+    try { if (-not (Save-PlayerOptions)) { return } } catch { Show-LauncherError $_; return }
+    if ($LaunchAction -eq "Settings") { $form.Close(); return }
+    $settingsPage.Hide()
+    $homePage.Show()
+    [void]$settingsButton.Focus()
+})
+function Add-WebLink($caption, $url, $x, $width) {
+    $link = Add-Control (New-Object System.Windows.Forms.LinkLabel) $x 285 $width 22
+    $link.Text = $caption
+    $link.Tag = $url
+    $link.LinkColor = [System.Drawing.Color]::LightSteelBlue
+    $link.ActiveLinkColor = [System.Drawing.Color]::Coral
+    $link.Add_LinkClicked({
+        try { Start-Process -FilePath $this.Tag -ErrorAction Stop }
+        catch { $status.Text = "Could not open $($this.Tag)" }
+    })
+}
+Add-WebLink "stonefletcher.com" "https://stonefletcher.com" 520 120
+Add-WebLink "GitHub" "https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF" 650 60
+$controlParent = $form
+$status = Add-Control (New-Object System.Windows.Forms.Label) 0 313 720 37
+$status.Padding = New-Object System.Windows.Forms.Padding(18, 4, 12, 0)
+$status.BackColor = $homePage.BackColor
+$status.ForeColor = [System.Drawing.Color]::LightSteelBlue
+$status.BringToFront()
 
 $TexgenExe = Join-Path $Root "texgen.exe"
 $TexgenOut = Join-Path $Root "enhanced_textures"
@@ -275,25 +331,37 @@ function Update-Rows {
     # Surface Detail needs only KotOR 1's textures; texgen.exe ships beside engine.exe.
     $texgenButton.Enabled = ($null -eq $script:texgenProcess) -and (Test-Path $TexgenExe) -and
         [bool]($cfg["game"] -and (Test-Install $cfg["game"] $Games["k1"].Exe))
-    if (-not $ready) { $status.Text = "KotOR (the first game) is needed: point at the folder with swkotor.exe." }
-    elseif (-not $cfg["coop-server"]) { $status.Text = "Host Co-op is for two players, Host Three-Player for three. Copy an invite from the Co-op menu." }
-    else { $status.Text = "Ready. The first time, allow engine.exe through Windows Firewall or co-op can't connect." }
+    if (-not $ready) { $status.Text = "Open Settings and support to choose the KotOR folder containing swkotor.exe." }
+    else { $status.Text = "" }
 }
 
-function Start-Game([string]$Role, [string[]]$EngineArgs, [string]$Mode = "story") {
+function Save-PlayerOptions {
     $name = Get-CleanName $nameBox.Text
-    if (-not $name) { [System.Windows.Forms.MessageBox]::Show("Enter a name for co-op.", "Name") | Out-Null; return }
+    if (-not $name) {
+        $homePage.Hide()
+        $settingsPage.Show()
+        [void]$nameBox.Focus()
+        $status.Text = "Enter a name for co-op."
+        if ($LaunchAction -in @("Host", "Join")) { throw "Enter a name in game settings." }
+        return $false
+    }
     $cfg["coop-name"] = $name
     $cfg["hud"] = $(if ($hudBox.SelectedIndex -eq 1) { "k1" } else { "k2" })
     $size = $(if ($displayBox.SelectedIndex -eq 0) { $desktop } else { $resBox.SelectedItem -split ' x ' })
     $cfg["width"] = $size[0]; $cfg["height"] = $size[1]
     $cfg["borderless"] = $(if ($displayBox.SelectedIndex -eq 0) { "1" } else { "0" })
     $cfg["fullscreen"] = $(if ($displayBox.SelectedIndex -eq 1) { "1" } else { "0" })
+    Write-Config $Config $cfg
+    return $true
+}
+
+function Start-Game([string]$Role, [string[]]$EngineArgs, [string]$Mode = "story") {
     # A click handler's error does not reach the script's trap: report it here.
     try {
-        Write-Config $Config $cfg
+        if (-not (Save-PlayerOptions)) { return }
         Start-Engine ($EngineArgs + @("--coop-record", (Get-RecordPath $Role))) $Mode
     } catch {
+        if ($LaunchAction -in @("Host", "Join")) { throw }
         Show-LauncherError $_
         return
     }
@@ -304,13 +372,13 @@ $hostButton.Add_Click({ Start-Game "host" @("--host") "paired" })
 $hostThreeButton.Add_Click({ Start-Game "host" @("--host") "story" })
 $joinButton.Add_Click({
     $code = ($codeBox.Text -replace '[^A-Za-z0-9,\-\.:\[\]]', '').Trim()
-    if (-not $code) { [System.Windows.Forms.MessageBox]::Show("Paste an invite from the host or enter the host address.", "Join co-op") | Out-Null; return }
+    if (-not $code) { $status.Text = "Enter a host IP or paste an invite to join."; [void]$codeBox.Focus(); return }
     Start-Game "join" @("--join", $code)
 })
-$codeBox.Add_KeyDown({ if ($_.KeyCode -eq "Enter" -and $joinButton.Enabled) { $joinButton.PerformClick() } })
+$codeBox.Add_KeyDown({ if ($_.KeyCode -eq "Enter" -and $joinButton.Enabled) { $_.SuppressKeyPress = $true; $joinButton.PerformClick() } })
 $soloButton.Add_Click({ Start-Game "solo" @() })
 $reportButton.Add_Click({
-    Start-Process -FilePath "powershell" -ArgumentList @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "`"$(Join-Path $PSScriptRoot 'report.ps1')`"") -WorkingDirectory $Root
+    Start-Process -FilePath "powershell" -ArgumentList @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "`"$(Join-Path $Root 'scripts/report.ps1')`"") -WorkingDirectory $Root
 })
 
 $texgenTimer = New-Object System.Windows.Forms.Timer
@@ -322,7 +390,7 @@ $texgenTimer.Add_Tick({
         $texgenTimer.Stop()
         $code = $p.ExitCode
         $status.Text = Format-TexgenState $script:texgenLog $true $code
-        $status.ForeColor = $(if ($code -eq 0) { [System.Drawing.Color]::DarkGreen } else { [System.Drawing.Color]::Firebrick })
+        $status.ForeColor = $(if ($code -eq 0) { [System.Drawing.Color]::LightGreen } else { [System.Drawing.Color]::LightCoral })
         Remove-Item $script:texgenLog, ($script:texgenLog + ".err") -Force -ErrorAction SilentlyContinue
         $script:texgenProcess = $null
         $texgenButton.Enabled = $true
@@ -333,7 +401,7 @@ $texgenTimer.Add_Tick({
 $texgenButton.Add_Click({
     if (Start-Texgen) {
         $texgenButton.Enabled = $false
-        $status.ForeColor = [System.Drawing.SystemColors]::ControlText
+        $status.ForeColor = [System.Drawing.Color]::LightSteelBlue
         $status.Text = "Generating enhanced textures: reading your game files..."
         $texgenTimer.Start()
     }
@@ -342,4 +410,22 @@ $form.Add_FormClosing({ if ($script:texgenProcess -and -not $script:texgenProces
 
 Update-Rows
 if ($env:KOTOR_LAUNCHER_SELFTEST) { $rows.Values | ForEach-Object { $_.Path.Text }; $status.Text; "host enabled: $($hostButton.Enabled)"; "host buttons: $($hostButton.Text) / $($hostThreeButton.Text)"; "texgen button: $($texgenButton.Text) enabled=$($texgenButton.Enabled) exe=$(Test-Path $TexgenExe)"; "display: $($displayBox.SelectedItem) / $($resBox.SelectedItem) (desktop $desktopText; $($modes.Count) modes)"; return }
-[void]$form.ShowDialog()
+try {
+    if ($LaunchAction -in @("Host", "Join")) {
+        if (-not $hostButton.Enabled) { throw "Choose a valid KotOR folder in game settings." }
+        if ($LaunchAction -eq "Host") {
+            Start-Game "host" @("--host") "paired"
+        } else {
+            if ($Address -notmatch '^[A-Za-z0-9][A-Za-z0-9,.:\[\]-]*$|^\[[0-9a-fA-F:]+\](:\d+)?$') { throw "Invalid host address or invite." }
+            Start-Game "join" @("--join", $Address)
+        }
+    } else {
+        if ($LaunchAction -eq "Settings") {
+            $doneButton.Text = "Save and return"
+            $doneButton.Width = 108
+            $homePage.Hide()
+            $settingsPage.Show()
+        }
+        [void]$form.ShowDialog()
+    }
+} finally { $banner.Image.Dispose(); $form.Dispose() }

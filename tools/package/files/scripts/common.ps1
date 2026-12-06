@@ -1,5 +1,6 @@
 # Shared by the launch scripts. Everything runs from the package folder.
-$Root = Split-Path -Parent $PSScriptRoot
+param([string]$RuntimeRoot = (Split-Path -Parent $PSScriptRoot))
+$Root = $RuntimeRoot
 $Config = Join-Path $Root "reone.cfg"
 $Engine = Join-Path $Root "engine.exe"
 $Logs = Join-Path $Root "logs"

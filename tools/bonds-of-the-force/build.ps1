@@ -58,6 +58,11 @@ $buildArgs = @('-m','PyInstaller','--noconfirm','--windowed','--name',$program,
 if ($LASTEXITCODE) { throw 'PyInstaller failed.' }
 
 $utf8 = [Text.UTF8Encoding]::new($false)
+$launcherSource = Join-Path $source '..\package\files\scripts'
+$launcherDestination = New-Item -ItemType Directory -Path (Join-Path $package 'launcher')
+foreach ($name in 'launcher.ps1','common.ps1','detect.ps1','orbital-dock.jpg') {
+    Copy-Item -LiteralPath (Join-Path $launcherSource $name) -Destination $launcherDestination.FullName
+}
 [IO.File]::WriteAllText((Join-Path $package 'archive-catalog.json'),
     (ConvertTo-Json -InputObject @($catalog) -Depth 16), $utf8)
 & (Join-Path $source 'write-download-guide.ps1') -Catalog (Join-Path $package 'archive-catalog.json') -OutputPath (Join-Path $package 'DOWNLOAD-GUIDE.txt')

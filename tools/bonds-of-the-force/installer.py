@@ -143,7 +143,7 @@ FAT_DRIVE = "Choose an NTFS or exFAT drive (FAT32 can't hold the 15 GB archive).
 STEAM_UPDATING = "Steam is updating KotOR. Wait for it to finish."
 GAME_IN_USE = "A game file is in use: close KotOR and Steam, then try again."
 SETUP_LOCKED = "Another Bonds of the Force installer window is working on this setup; close it."
-REPAIR_HINT = "Select Repair and launch to rebuild from your clean Steam game; your saves are kept."
+REPAIR_HINT = "Select Repair setup to rebuild from your clean Steam game; your saves are kept."
 ENGINE_RUNNING = "Bonds of the Force is running from this setup. Close the game, then select Retry."
 
 
@@ -986,6 +986,9 @@ def cleared_archives(catalog):
                   if entry.get("status") == "cleared" and entry.get("filename") in inputs)
 
 
+LAUNCHER_FILES = ("launcher.ps1", "common.ps1", "detect.ps1", "orbital-dock.jpg")
+
+
 def kit_problems(catalog):
     """Kit files that are missing or damaged; an empty list when the kit is whole."""
     problems = []
@@ -995,7 +998,7 @@ def kit_problems(catalog):
                 problems.append("engine.zip (does not match ENGINE-SHA256.txt)")
     except (OSError, IndexError):
         problems.append("engine.zip or ENGINE-SHA256.txt")
-    for name in ("verify-mod-stack.py", "mod-stack-manifest.json"):
+    for name in ("verify-mod-stack.py", "mod-stack-manifest.json", *(f"launcher/{name}" for name in LAUNCHER_FILES)):
         if not (HERE / name).is_file():
             problems.append(name)
     try:
@@ -1179,16 +1182,30 @@ if defined BOTF_ENGINE if exist "%BOTF_INSTALLED%%BOTF_ENGINE%\Play KotOR Co-op.
 set "BOTF_ENGINE=runtime\engine"
 if exist "%BOTF_INSTALLED%%BOTF_ENGINE%\Play KotOR Co-op.cmd" goto launch
 rem The shortcut starts this window minimized: show the problem in a new window.
-start "Bonds of the Force" cmd /c "echo No verified Bonds of the Force engine was found in this setup folder.& echo Open the Bonds of the Force installer and select Verify existing setup in Advanced.& echo.& pause"
+start "Bonds of the Force" cmd /c "echo No verified Bonds of the Force engine was found in this setup folder.& echo Open the Bonds of the Force installer and select Verify existing setup in Settings and support.& echo.& pause"
 exit /b 1
 :launch
 cd /d "%BOTF_INSTALLED%%BOTF_ENGINE%"
+if exist "%~dp0launcher-ui\launcher.ps1" (
+    powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File "%~dp0launcher-ui\launcher.ps1" -RuntimeRoot "%CD%"
+    exit /b
+)
 call "%BOTF_INSTALLED%%BOTF_ENGINE%\Play KotOR Co-op.cmd"
 """
 
 
 def write_launcher(home):
     """Write the setup folder's launcher (LAUNCHER_SCRIPT) and return its path."""
+    # Keep the shortcut usable after the installer kit is moved or deleted.
+    # Publish the entry script last, after its dependencies are in place.
+    source = HERE / "launcher"
+    if source.is_dir():
+        ui = home / "launcher-ui"
+        ui.mkdir(exist_ok=True)
+        for name in (*LAUNCHER_FILES[1:], LAUNCHER_FILES[0]):
+            temporary = ui / (name + ".tmp")
+            shutil.copyfile(source / name, temporary)
+            temporary.replace(ui / name)
     launcher = home / LAUNCHER_NAME
     temporary = launcher.with_name(launcher.name + ".tmp")
     temporary.write_bytes(LAUNCHER_SCRIPT.replace("\r\n", "\n").replace("\n", "\r\n").encode("ascii"))
@@ -1624,7 +1641,7 @@ def check_setup_space(home, folder, catalog, missing, game=None):
                  f"{game_copy / 1024**3:.1f} GiB game copy, plus 3 GiB for temporary files")
     if free < needed:
         raise ValueError(f"{home} has {free / 1024**3:.1f} GiB free. Setup estimates "
-                         f"{needed / 1024**3:.1f} GiB ({locations}). Choose a larger setup drive in Advanced.")
+                         f"{needed / 1024**3:.1f} GiB ({locations}). Choose a larger setup drive in Settings and support.")
     return f"Setup drive has {free / 1024**3:.1f} GiB free. Estimated use: {locations}."
 
 
@@ -1752,26 +1769,43 @@ class Installer:
         self.shell_window = canvas.create_window(0, 0, window=shell, anchor="nw")
         canvas.bind("<Configure>", lambda _: self.fit_canvas())
         self.root.bind_all("<MouseWheel>", self.scroll_wheel, add="+")
-        sidebar = tk.Frame(shell, bg="#111b26")
-        sidebar.pack(side="left", fill="y", padx=(0, 20))
+        style = ttk.Style(self.root)
+        style.theme_use("clam")
+        style.configure(".", background="#10151b", foreground="#edf1f4", fieldbackground="#202932")
+        style.configure("TButton", padding=(10, 6))
+        style.map("TButton", background=[("active", "#344251")])
+        style.configure("Primary.TButton", background="#ff783e", foreground="#14100d", padding=(20, 8))
+        style.map("Primary.TButton", background=[("disabled", "#67717a"), ("active", "#ff9567")])
+        style.configure("Treeview", fieldbackground="#f4f6f8", background="#f4f6f8", foreground="#17212a")
+        panel = ttk.Frame(shell, padding=12)
+        panel.pack(expand=True, fill="both")
+        panel.columnconfigure(0, weight=1)
+        panel.rowconfigure(4, weight=1)
         image = HERE / "installer-art.png"
         if image.is_file():
             self.art = tk.PhotoImage(file=image)
-            tk.Label(sidebar, image=self.art, bg="#111b26", borderwidth=0).pack()
-        tk.Label(sidebar, text="STONE FLETCHER\nPRODUCTIONS", justify="left",
-                 font=("Segoe UI", 13, "bold"), fg="#edbd77", bg="#111b26").pack(anchor="w", pady=16)
-
-        panel = ttk.Frame(shell, padding=20)
-        panel.pack(side="left", expand=True, fill="both")
-        panel.columnconfigure(0, weight=1)
-        panel.rowconfigure(4, weight=1)
-        ttk.Label(panel, text="Bonds of the Force", font=("Segoe UI", 23, "bold")).grid(sticky="w")
-        ttk.Label(panel, text="Windows co-op installer", font=("Segoe UI", 12)).grid(sticky="w", pady=(0, 12))
+            ttk.Label(panel, image=self.art).grid(row=0, sticky="w")
+        self.game_row = self.path_row(panel, 1, "KotOR game folder", self.game)
         welcome = ttk.Frame(panel)
-        welcome.grid(row=2, column=0, sticky="ew")
-        self.primary = self.button(welcome, "Set up and launch", self.continue_setup)
-        self.advanced_button = ttk.Button(welcome, text="Advanced", command=self.toggle_advanced)
-        self.advanced_button.pack(side="left", padx=5)
+        welcome.grid(row=2, column=0, sticky="ew", pady=8)
+        self.primary = self.button(welcome, "Set up co-op", self.continue_setup)
+        self.primary.configure(style="Primary.TButton")
+        self.join_row = ttk.Frame(welcome)
+        ttk.Label(self.join_row, text="Join a friend - host IP or invite").grid(row=0, column=0, sticky="w")
+        self.address = ttk.Entry(self.join_row, width=33)
+        self.address.grid(row=1, column=0)
+        self.address.bind("<Return>", lambda _: self.launch("Join"))
+        join = ttk.Button(self.join_row, text="Join", command=lambda: self.launch("Join"))
+        join.grid(row=1, column=1, padx=5)
+        self.buttons.extend((self.address, join))
+        footer = ttk.Frame(panel)
+        footer.grid(row=6, sticky="ew", pady=(12, 0))
+        self.advanced_button = ttk.Button(footer, text="Settings and support", command=self.toggle_advanced)
+        self.advanced_button.pack(side="left")
+        for caption, url in (("GitHub", "https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF"),
+                             ("stonefletcher.com", "https://stonefletcher.com")):
+            ttk.Button(footer, text=caption, command=lambda link=url: webbrowser.open(link)).pack(side="right", padx=3)
+        self.handoff = None
         self.cancel_button = ttk.Button(welcome, text="Cancel setup", command=self.cancel_setup)
         ttk.Label(panel, textvariable=self.status, wraplength=self.px(620), justify="left").grid(
             row=3, sticky="w", pady=(12, 10))
@@ -1781,7 +1815,10 @@ class Installer:
         self.advanced.grid(row=5, column=0, sticky="nsew")
         self.advanced.columnconfigure(0, weight=1)
         self.advanced.rowconfigure(3, weight=1)
-        self.path_row(self.advanced, 0, "KotOR 1 folder (clean game or existing mod setup)", self.game)
+        self.game_settings = ttk.Button(self.advanced, text="Player, display and game modes",
+                                        command=lambda: self.launch("Settings"))
+        self.game_settings.grid(row=0, sticky="w")
+        self.buttons.append(self.game_settings)
         self.path_row(self.advanced, 1, "Setup and game copy folder", self.home)
         download = ttk.Frame(self.advanced)
         download.grid(sticky="ew", pady=(0, 6))
@@ -1861,7 +1898,7 @@ class Installer:
         self.mod_table.tag_configure(setup_progress.FAILED, foreground="#b3261e", font=bold)
         self.mod_table.tag_configure(setup_progress.NEEDED, foreground="#a15c00")
         self.mod_table.tag_configure(setup_progress.WAITING, foreground="#555555")
-        self.summary_label = ttk.Label(frame, textvariable=self.summary_text, foreground="#555555")
+        self.summary_label = ttk.Label(frame, textvariable=self.summary_text, foreground="#b7c6d4")
         self.summary_label.grid(sticky="w", pady=(4, 0))
         frame.grid_remove()
 
@@ -1921,8 +1958,8 @@ class Installer:
         self.summary_text.set(f"{len(model.rows)} archives" + (f": {counts}" if counts else ""))
 
     def fit_window(self):
-        height = 460 + (330 if self.progress_frame.winfo_manager() else 0) + (290 if self.advanced_open else 0)
-        width = 1080 if height > 460 else 920
+        height = 510 + (330 if self.progress_frame.winfo_manager() else 0) + (290 if self.advanced_open else 0)
+        width = 960 if height > 510 else 800
         width, height = self.clamp_size(width, height)
         geometry = f"{width}x{height}"
         # Keep the window on screen when it grows.
@@ -1966,10 +2003,13 @@ class Installer:
         self.advanced_open = not self.advanced_open if show is None else show
         if self.advanced_open:
             self.advanced.grid()
-            self.advanced_button.configure(text="Hide Advanced")
+            self.game_row.grid()
+            self.advanced_button.configure(text="Close settings")
         else:
             self.advanced.grid_remove()
-            self.advanced_button.configure(text="Advanced")
+            if self.ready_engine:
+                self.game_row.grid_remove()
+            self.advanced_button.configure(text="Settings and support")
         self.fit_window()
 
     def continue_setup(self):
@@ -2004,6 +2044,7 @@ class Installer:
         button = ttk.Button(frame, text="Browse", command=lambda: self.pick_folder(value, title=f"Choose the {title}"))
         button.grid(row=1, column=1, padx=(6, 0))
         self.buttons.append(button)
+        return frame
 
     def pick_folder(self, value, *, title=None):
         options = {"title": title} if title else {}
@@ -2030,6 +2071,7 @@ class Installer:
         return home, home / "archives"
 
     def refresh(self):
+        self.ready_engine = None
         try:
             home, archive_dir = self.paths()
             self.missing = acquire.inspect_archives(self.catalog, archive_dir)
@@ -2055,31 +2097,47 @@ class Installer:
                 status = f"Verification found an issue. {REPAIR_HINT}"
             elif pending:
                 status = ("A setup that passed verification is ready but could not be moved into place. "
-                          "Close the game and any Explorer windows in the setup folder, then select Set up and launch.")
+                          "Close the game and any Explorer windows in the setup folder, then select Set up co-op.")
             elif upgrade:
                 status = "A BoTF engine update is ready. Close co-op before updating."
             elif self.ready_engine:
-                status = "Existing setup detected. Verify it or launch co-op."
+                status = ""
             elif installed.is_dir():
                 status = "Existing setup needs verification or repair."
             elif not self.game.get():
-                status = ("Steam KotOR 1 (English) wasn't found. Select Set up and launch to choose "
+                status = ("Steam KotOR 1 (English) wasn't found. Select Set up co-op to choose "
                           "your KotOR 1 folder.")
             else:
                 status = "Set up using your own KotOR 1 game. We’ll ask if any downloads need your help."
             if failed:
-                primary = "Repair and launch"
+                primary = "Repair setup"
             elif pending:
-                primary = "Set up and launch"
+                primary = "Set up co-op"
             elif upgrade:
-                primary = "Update and launch"
+                primary = "Update setup"
             elif self.ready_engine:
-                primary = "Launch co-op"
+                primary = "Launch Game"
             else:
-                primary = "Verify and launch" if installed.is_dir() else "Set up and launch"
+                primary = "Verify setup" if installed.is_dir() else "Set up co-op"
+            if self.ready_engine:
+                self.join_row.pack(side="left", padx=12)
+                if self.advanced_open:
+                    self.game_row.grid()
+                else:
+                    self.game_row.grid_remove()
+                self.game_settings.grid()
+            else:
+                self.join_row.pack_forget()
+                self.game_row.grid()
+                self.game_settings.grid_remove()
             self.primary.configure(text=primary)
             self.status.set(status)
         except Exception as error:
+            self.ready_engine = None
+            self.join_row.pack_forget()
+            self.game_settings.grid_remove()
+            self.game_row.grid()
+            self.primary.configure(text="Set up co-op")
             self.status.set(str(error))
 
     def select(self, _event=None):
@@ -2123,7 +2181,7 @@ class Installer:
 
     def start(self, task, *, verification_home=None, launch_after=False, show_downloads=False,
               import_entry=None, track=False):
-        if self.busy:
+        if self.busy or getattr(self, "handoff", None) is not None:
             return
         self.busy = True
         if track:
@@ -2225,7 +2283,7 @@ class Installer:
             elif kind == "cancelled":
                 self.status.set(result)
                 messagebox.showinfo(TITLE, f"{result}\n\nIt stopped during: {self.last_progress}\n\n"
-                                    "Select Set up and launch to continue. Large archives can take several "
+                                    "Select Set up co-op to continue. Large archives can take several "
                                     "minutes to extract; the status line shows how long the current step has run.")
             elif result:
                 self.status.set(result)
@@ -2238,8 +2296,10 @@ class Installer:
                 self.toggle_advanced(show=True)
                 self.files.selection_set(0)
                 self.select()
-            if launch_after and self.ready_engine:
-                self.launch()
+            if kind == "done" and launch_after and self.ready_engine:
+                self.progress_frame.grid_remove()
+                self.toggle_advanced(show=False)
+                self.status.set("Setup verified. Launch your game or join a friend.")
         if self.busy and not self.cancel_event.is_set():
             elapsed = int(time.monotonic() - self.progress_at)
             if elapsed >= 10:
@@ -2507,7 +2567,7 @@ class Installer:
                 append_log(log, f"Publishing the setup that passed verification earlier: {stage} ({mode})")
                 return publish_stage(home, stage, mode, progress, resumed=True, log=log)
             if game is None:
-                raise ValueError("Choose your KotOR 1 folder in Advanced.")
+                raise ValueError("Choose your KotOR 1 folder in Settings and support.")
             if installed.exists() and not repairing:
                 raise ValueError("A setup already exists. Refresh and choose Repair setup.")
             if home.is_relative_to(game) or game.is_relative_to(home):
@@ -2521,7 +2581,7 @@ class Installer:
             pending_archives = acquire.inspect_archives(self.catalog, folder)
             if pending_archives:
                 return (f"{len(pending_archives)} archives still need attention. Select an archive to see which file "
-                        "to download. Keep it intact. Select Set up and launch or Repair setup again "
+                        "to download. Keep it intact. Select Set up co-op or Repair setup again "
                         "to pick up files from Downloads, or import from another folder.")
             progress(check_setup_space(home, folder, self.catalog, pending_archives, game))
             stage = Path(tempfile.mkdtemp(prefix=".b-", dir=home))
@@ -2580,19 +2640,72 @@ class Installer:
                     raise
                 hint = ""
                 if isinstance(error, OSError) and error.filename and len(str(error.filename)) >= 260:
-                    hint = "\nChoose a shorter setup folder near the drive root in Advanced."
+                    hint = "\nChoose a shorter setup folder near the drive root in Settings and support."
                 elif isinstance(error, PermissionError) and error.filename and Path(error.filename).is_relative_to(home):
                     hint = f"\n{FOLDER_NOT_WRITABLE}"
                 raise RuntimeError(f"{error}{hint}\n\nYour validated downloads are still cached. After fixing the issue, "
                                    f"start setup again to rebuild the working copy.\n\nLog: {log}{cleanup}") from error
         self.start(work, verification_home=home, launch_after=launch_after, show_downloads=True, track=True)
 
-    def launch(self):
+    def launch(self, action="Host"):
+        if self.busy or self.handoff is not None:
+            return
         self.refresh()
         if not self.ready_engine:
-            messagebox.showinfo(TITLE, "A verified install is required before launch.")
+            self.status.set("Verify your setup before launching.")
             return
-        os.startfile(self.ready_engine / "Play KotOR Co-op.cmd")
+        if self.kit_problems:
+            messagebox.showerror(TITLE, kit_message(self.kit_problems))
+            return
+        scripts = HERE / "launcher"
+        if not getattr(sys, "frozen", False) and not scripts.is_dir():
+            scripts = HERE.parent / "package" / "files" / "scripts"
+        command = ["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+                   "-File", str(scripts / "launcher.ps1"), "-RuntimeRoot", str(self.ready_engine),
+                   "-LaunchAction", action]
+        if action == "Join":
+            address = self.address.get().strip()
+            if not re.fullmatch(r"(?:[A-Za-z0-9][A-Za-z0-9,.:\[\]-]*|\[[0-9a-fA-F:]+\](?::[0-9]+)?)", address):
+                self.status.set("Enter a host IP, invite or join code.")
+                self.address.focus_set()
+                return
+            command.extend(["-Address", address])
+        try:
+            # Existing verified setups can already use the current engine and
+            # bypass finish_setup. Update their stable shortcut on first play.
+            if (HERE / "launcher").is_dir():
+                home, _ = self.paths()
+                if not (home / LAUNCHER_NAME).is_file() or any(
+                    not (home / "launcher-ui" / name).is_file()
+                    or not filecmp.cmp(scripts / name, home / "launcher-ui" / name, shallow=False)
+                    for name in LAUNCHER_FILES
+                ):
+                    with setup_lock(home):
+                        write_launcher(home)
+            self.handoff = subprocess.Popen(command, cwd=self.ready_engine,
+                                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        except (OSError, SetupLocked) as error:
+            self.status.set(f"Could not open the launcher: {error}")
+            return
+        for button in self.buttons:
+            button.configure(state="disabled")
+        self.status.set({"Host": "Starting your game...", "Join": "Opening the game with your invite...",
+                         "Settings": "Game settings are open."}[action])
+        def finished():
+            code = self.handoff.poll()
+            if code is None:
+                self.root.after(150, finished)
+                return
+            self.handoff = None
+            if code == 0 and action != "Settings":
+                self.close()
+                return
+            for button in self.buttons:
+                button.configure(state="normal")
+            self.refresh()
+            if code:
+                self.status.set("Could not start the game. Check game settings and try again.")
+        self.root.after(150, finished)
 
     def open_log(self):
         home, _ = self.paths()

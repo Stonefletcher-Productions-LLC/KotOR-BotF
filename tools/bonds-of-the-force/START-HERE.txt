@@ -1,5 +1,5 @@
 ﻿BONDS OF THE FORCE INSTALLER
-Stone Fletcher Productions
+Stonefletcher Productions
 
 Requirements
 - Windows 10 or 11, 64-bit.
@@ -31,7 +31,7 @@ with the SHA-256 value published alongside it.
 By default, setup goes in "<game drive>\Bonds of the Force", for example
 D:\Bonds of the Force when KotOR is installed on D:. An earlier setup in
 %LOCALAPPDATA%\Bonds of the Force, or the folder your last setup used, keeps
-being used. Choose another folder in Advanced.
+being used. Choose another folder in Settings and support.
 
 Antivirus software sometimes quarantines HoloPatcher.exe, the mod patcher
 inside Unique Sith Governor (USG1.2.7z). If setup reports it missing or
@@ -39,11 +39,11 @@ changed, restore it from quarantine or add an exclusion for the setup folder,
 then run setup again.
 
 Already set up?
-Open the installer and select Launch co-op. To check an existing installation,
-open Advanced and select Verify existing setup. Choose your previous setup
+Open the installer and select Launch Game to host, or enter a host IP or invite and select Join. To check an existing installation,
+open Settings and support and select Verify existing setup. Choose your previous setup
 folder if you moved it. If you set up the mods yourself, choose that KotOR 1
 folder and a new setup folder. Verification works without any mod downloads.
-If the installer offers Update and launch, close co-op and select it. The
+If the installer offers Update setup, close co-op and select it. The
 installer verifies your game and migrates the runtime with its saves and
 settings. Keep the same setup folder to reuse the installed game and cache.
 Start co-op from the "Bonds of the Force Co-op" shortcut or from
@@ -55,18 +55,18 @@ installed\retired-runtime-data. Open log shows what the update changed.
 When the game matches, the installer restores missing or damaged BoTF
 launcher files as needed. Open log shows any resource groups that differ.
 
-To repair a detected setup, close the game, open Advanced, select a clean
+To repair a detected setup, close the game, open Settings and support, select a clean
 game folder as the source, and select Repair setup. The installer gathers the required
 archives and verifies the rebuilt game before switching to it. It keeps a
 backup and preserves BoTF saves and settings.
 
 New setup
-1. Install KotOR 1 in Steam and select Set up and launch in the installer.
-   The installer locates Steam. Use Advanced if you need to choose a different
+1. Install KotOR 1 in Steam and select Set up co-op in the installer.
+   The installer locates Steam. Use Settings and support if you need to choose a different
    game folder or a different writable setup folder outside the Steam library.
 2. The installer copies the 18 bundled archives, checks your Downloads folder,
    and fetches supported originals. The archive list opens if it needs help.
-   Setup checks free space before downloading. If space is low, use Advanced
+   Setup checks free space before downloading. If space is low, use Settings and support
    to choose a setup drive with enough room for archives and temporary files.
 3. For each remaining item, select it and open its original source or view the
    candidate sources. Download the archive with the exact filename and variant
@@ -79,7 +79,7 @@ New setup
    file from the mod's page.
    On Nexus Mods, use "Manual download" (with a free account, then "Slow
    download"). The installer cannot download from Nexus for you.
-4. Select Set up and launch again if you downloaded more files. The installer
+4. Select Set up co-op again if you downloaded more files. The installer
    uses the archives it has cached, makes a separate copy of the game,
    applies the recovered recipe, and compares the result with the recorded
    resource digest. While it runs, the progress view shows an overall bar,
@@ -88,10 +88,10 @@ New setup
    patch with no visible change; the status line shows how long the current
    step has run. If setup stops, open the log for the failed step. Setup
    keeps valid downloads and rebuilds the working copy on retry. To ask for
-   help, open Advanced and select Save support bundle, then send that file.
+   help, open Settings and support and select Save support bundle, then send that file.
    Select Cancel setup to stop. A download can take until its current network
    read finishes to cancel. Setup keeps downloads it has already validated.
-5. After verification, the installer opens the BoTF launcher. Paste the host's
+5. After verification, the installer shows Launch Game and Join. Paste the host's
    invite there or in Co-op. Both players need the same installer release
    (the launcher's title bar shows it, for example v0.2.11) and matching
    files. This profile uses KotOR 1 gameplay without the K2 merge.
@@ -109,14 +109,14 @@ permissions.json. The bundled releases are for noncommercial use. Keep their
 authors' notices intact. Game files and saves are supplied by the tester.
 
 Updating
-Run the new installer and select Set up and launch. It finds the setup folder
+Run the new installer and select Set up co-op. It finds the setup folder
 you used last, checks your game files, and replaces only the engine. Saves,
 settings, your HUD choice and the co-op file cache carry over. The game must
 be closed while it updates.
 
 Uninstalling
 1. Delete the setup folder (by default "Bonds of the Force" at the root of
-   your game's drive, or the folder you chose under Advanced). It holds the
+   your game's drive, or the folder you chose under Settings and support). It holds the
    copy of the game, the mod archives and the saves: copy
    installed\runtime\engine\saves somewhere first if you want to keep them.
 2. Delete the "Bonds of the Force Co-op" shortcuts from your Desktop and from

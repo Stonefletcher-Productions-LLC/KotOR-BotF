@@ -25,9 +25,10 @@ a new engine build; compatibility with arbitrary builds or retail is unproven.
 
 1. Double-click "Play KotOR Co-op.cmd". The first time, it finds your
    KotOR install by itself (Steam, including libraries on other drives,
-   and GOG). If it can't find it, click Change... and pick the folder that
+   and GOG). If it can't find it, open Settings and support, click
+   Change... and pick the folder that
    has swkotor.exe. KotOR II is detected too and used if present. Your
-   name defaults to your Windows user name; change it in the box.
+   name defaults to your Windows user name; change it in Settings and support.
    Display: "Fullscreen windowed" (the default: a borderless window at
    your desktop resolution, easy to Alt+Tab), "Fullscreen" (switches the
    screen to the Size you pick) or "Windowed" (a window of that Size).
@@ -39,9 +40,10 @@ a new engine build; compatibility with arbitrary builds or retail is unproven.
    the Force installer setup always uses k2merge=0: with k2merge=1 the
    installer treats the setup as needing repair and sets it back.
 
-2. To host, pick a layout, then start or load a campaign after the file
+2. Click Launch Game for two players or open Settings and support for
+   Host Three-Player. Start or load a campaign after the file
    check finishes:
-     "Host Co-op"         two players. The host plays the protagonist and
+     "Launch Game"        two players. The host plays the protagonist and
                           the guest creates their own character. Each
                           player also controls one recruited companion;
                           press Tab to switch between your two characters.
@@ -54,8 +56,8 @@ a new engine build; compatibility with arbitrary builds or retail is unproven.
    UDP 27015. Accept each guest's request in the game. Free Mode and
    dedicated hosting are not available.
 
-3. To join, paste the host's invite into the launcher's "Invite, address
-   or code" box and click Join. A host address also works, with :27015 if
+3. To join, paste the host's invite into the launcher's "Join a friend"
+   box and press Enter or click Join. A host address also works, with :27015 if
    needed. You play whichever layout the host chose. All players need the
    same release (shown in the launcher's title bar) and matching KotOR mods. The first content check can
    take several minutes with a large install.
