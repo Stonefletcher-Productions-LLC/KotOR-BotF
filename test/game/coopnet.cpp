@@ -32,6 +32,7 @@
 #include "reone/game/coopidmap.h"
 #include "reone/game/cooploot.h"
 #include "reone/game/action/followleader.h"
+#include "reone/game/action/switchweapons.h"
 #include "reone/game/action/attackobject.h"
 #include "reone/game/action/castspellatobject.h"
 #include "reone/game/d20/spell.h"
@@ -713,6 +714,117 @@ TEST_F(CoopNetTest, validated_commands_queue_the_actions_a_click_queues) {
     ASSERT_EQ(net::CommandReject::None, validateCoopCommand(*_game, cancel, _trask->id(), targets));
     executeCoopCommand(*_game, cancel, targets);
     EXPECT_TRUE(_trask->actions().empty());
+}
+
+namespace {
+
+// The feat of each feat entry waiting on a creature's round, in order;
+// Invalid for an entry that carries none (a plain attack).
+std::vector<FeatType> pendingFeats(Game &game, const Creature &creature) {
+    SmallVector<Combat::PendingEntry, 4> pending;
+    game.combat().pendingScheduled(creature, pending);
+    std::vector<FeatType> feats;
+    for (const auto &entry : pending) {
+        auto *feat = entry.command ? dyn_cast<UseFeatAction>(&entry.command->get()) : nullptr;
+        feats.push_back(feat ? feat->feat() : FeatType::Invalid);
+    }
+    return feats;
+}
+
+} // namespace
+
+// A guest's Critical Strike from the target menu went out as a bare
+// UseFeatAction outside the round: the queue never showed it and the round's
+// plain attack was what swung (playtest 2026-12-06). It goes on the round as
+// the host's own pick does (Game::sendAttack with the feat), carrying the feat
+// the guest chose, and shows as a feat in the guest's queue.
+TEST_F(CoopNetTest, a_guests_combat_feat_goes_on_the_round_with_the_feat) {
+    traskJoins();
+    _trask->attributes().addFeat(FeatType::CriticalStrike);
+    net::Command feat;
+    feat.type = net::CommandType::UseFeat;
+    feat.actor = _trask->id();
+    feat.target = _sith->id();
+    feat.param = static_cast<int32_t>(FeatType::CriticalStrike);
+    CoopCommandTargets targets;
+    ASSERT_EQ(net::CommandReject::None, validateCoopCommand(*_game, feat, _trask->id(), targets));
+    executeCoopCommand(*_game, feat, targets);
+
+    ASSERT_EQ(1u, _trask->actions().size());
+    EXPECT_EQ(ActionType::CombatDispatch, _trask->actions().front()->type()) << "the round's dispatcher runs it";
+    EXPECT_THAT(pendingFeats(*_game, *_trask), ElementsAre(FeatType::CriticalStrike));
+    SmallVector<Combat::PendingEntry, 4> entries;
+    _game->combat().pendingScheduled(*_trask, entries);
+    ASSERT_TRUE(entries.front().command);
+    EXPECT_TRUE(entries.front().command->get().isUserAction()) << "the player's order";
+    EXPECT_EQ(_sith->id(), _trask->getAttemptedAttackTarget());
+    EXPECT_TRUE(_trask->partyCombatMode()) << "the menu's wrapper enters combat mode against the hostile";
+
+    auto queue = combatqueue::entriesOf(*_game, *_trask);
+    ASSERT_EQ(1u, queue.size());
+    EXPECT_EQ(net::kQueueFeat, queue.front().kind);
+    EXPECT_EQ(static_cast<uint16_t>(FeatType::CriticalStrike), queue.front().param) << "the guest's queue shows the feat";
+}
+
+// Each guest pick replaced the last, so a guest could not line up its round
+// as the host can. In combat mode an attack or feat joins the entries already
+// pending, up to the round's four; out of combat mode the first order still
+// drops what the creature was doing, as the target menu's wrapper does.
+TEST_F(CoopNetTest, a_guest_queues_attacks_and_feats_in_combat_mode) {
+    traskJoins();
+    for (auto known : {FeatType::CriticalStrike, FeatType::Flurry, FeatType::PowerAttack}) {
+        _trask->attributes().addFeat(known);
+    }
+    CoopCommandTargets targets;
+    auto order = [&](net::CommandType type, FeatType feat = FeatType::Invalid) {
+        net::Command command;
+        command.type = type;
+        command.actor = _trask->id();
+        command.target = _sith->id();
+        command.param = static_cast<int32_t>(feat);
+        ASSERT_EQ(net::CommandReject::None, validateCoopCommand(*_game, command, _trask->id(), targets));
+        executeCoopCommand(*_game, command, targets);
+    };
+
+    // Out of combat mode: a walk under way goes with the first order.
+    net::Command move;
+    move.type = net::CommandType::MoveTo;
+    move.actor = _trask->id();
+    move.point = {4.0f, 3.0f, 0.0f};
+    ASSERT_EQ(net::CommandReject::None, validateCoopCommand(*_game, move, _trask->id(), targets));
+    executeCoopCommand(*_game, move, targets);
+    ASSERT_FALSE(_trask->partyCombatMode());
+    order(net::CommandType::Attack);
+    ASSERT_EQ(1u, _trask->actions().size());
+    EXPECT_EQ(ActionType::CombatDispatch, _trask->actions().front()->type()) << "the walk went";
+
+    order(net::CommandType::UseFeat, FeatType::CriticalStrike);
+    order(net::CommandType::UseFeat, FeatType::Flurry);
+    order(net::CommandType::UseFeat, FeatType::PowerAttack);
+    EXPECT_THAT(pendingFeats(*_game, *_trask),
+                ElementsAre(FeatType::Invalid, FeatType::CriticalStrike, FeatType::Flurry, FeatType::PowerAttack))
+        << "every pick is kept, in order";
+    ASSERT_EQ(1u, _trask->actions().size()) << "one dispatcher for the whole round";
+    auto queue = combatqueue::entriesOf(*_game, *_trask);
+    ASSERT_EQ(4u, queue.size());
+    EXPECT_EQ(net::kQueueAttack, queue[0].kind);
+    EXPECT_EQ(static_cast<uint16_t>(FeatType::Flurry), queue[2].param);
+
+    // A fifth is dropped, as the host's own round holds four.
+    order(net::CommandType::UseFeat, FeatType::CriticalStrike);
+    EXPECT_EQ(4u, pendingFeats(*_game, *_trask).size());
+
+    // Cancel Combat leaves combat mode; the next order starts a new round.
+    net::Command cancel;
+    cancel.type = net::CommandType::Cancel;
+    cancel.actor = _trask->id();
+    cancel.param = 1;
+    ASSERT_EQ(net::CommandReject::None, validateCoopCommand(*_game, cancel, _trask->id(), targets));
+    executeCoopCommand(*_game, cancel, targets);
+    EXPECT_FALSE(_trask->partyCombatMode());
+    EXPECT_TRUE(pendingFeats(*_game, *_trask).empty());
+    order(net::CommandType::UseFeat, FeatType::Flurry);
+    EXPECT_THAT(pendingFeats(*_game, *_trask), ElementsAre(FeatType::Flurry));
 }
 
 // Out of combat a guest's swap clears its queue first, as upstream clears the
@@ -4716,6 +4828,86 @@ TEST_F(CoopPairedSessionTest, saved_companion_equipment_remains_replicable_and_r
     ASSERT_EQ(1u, results.size());
     EXPECT_TRUE(results.front().accepted);
     EXPECT_EQ(belt, companion->getEquippedItem(InventorySlots::belt));
+}
+
+// The host built a guest's character with no race. Its starting gear went on
+// at spawn, but the equipment rules then refused it every human-only item,
+// armour and melee weapons alike ("That does not go there"), and the HUD's
+// weapon swap took its sword off into the party pool for good: the swap's
+// re-equip into the other set was refused too (playtest 2026-12-06). The
+// character is a human, as character generation makes every player's, from
+// each spawn on, so a rejoin repairs one saved that way.
+TEST_F(CoopPairedSessionTest, a_guests_character_wears_human_only_gear_and_keeps_its_sword_through_a_swap) {
+    constexpr int kArmour = 1;
+    constexpr int kSword = 2;
+    TwoDA::Builder baseItems;
+    baseItems.columns({"maxattackrange", "crithitmult", "critthreat", "damageflags", "dietoroll", "equipableslots",
+                       "itemclass", "numdice", "weapontype", "weaponwield", "ammunitiontype", "bodyvar", "droidorhuman"});
+    for (int i = 0; i <= kSword; ++i) {
+        if (i == kArmour) {
+            baseItems.row({"", "", "", "", "", std::to_string(1u << InventorySlots::body), "a_light", "", "", "", "-1", "", "1"});
+        } else if (i == kSword) {
+            const auto hands = (1u << InventorySlots::rightWeapon) | (1u << InventorySlots::leftWeapon);
+            baseItems.row({"1.5", "2", "2", "2", "8", std::to_string(hands), "w_lngswrd", "1", "1", "1", "-1", "", "1"});
+        } else {
+            baseItems.row({"", "", "", "", "", "", "", "", "", "", "", "", ""});
+        }
+    }
+    std::shared_ptr<TwoDA> table(baseItems.build());
+    ON_CALL(_engine.resourceModule().twoDas(), get("baseitems")).WillByDefault(Return(table));
+    auto makeItem = [&](const std::string &tag, int baseItem) {
+        auto gff = Gff::Builder()
+                       .field(Gff::Field::newCExoString("Tag", tag))
+                       .field(Gff::Field::newInt("BaseItem", baseItem))
+                       .field(Gff::Field::newWord("StackSize", 1))
+                       .build();
+        auto item = _game->newItem();
+        item->deserialize(*gff, SerializedIdentityContext::templateResource());
+        return item;
+    };
+
+    join(sampleGuest());
+    tick();
+    tick();
+    auto guest = _game->getObjectById<Creature>(guestId());
+    ASSERT_TRUE(guest);
+    EXPECT_EQ(RacialType::Human, guest->racialType());
+
+    auto armour = makeItem("g_a_lightarmor", kArmour);
+    ASSERT_EQ(Item::DroidOrHuman::HumanOnly, armour->droidOrHuman());
+    _player->addItem(armour);
+    uint32_t seq = 10;
+    auto equip = [&](int slot, const std::shared_ptr<Item> &item) {
+        net::Command command;
+        command.type = net::CommandType::Equip;
+        command.seq = ++seq;
+        command.actor = guest->id();
+        command.item = std::to_string(slot);
+        command.param = item ? static_cast<int32_t>(item->id()) : 0;
+        _client.inbox.clear();
+        _client.send(command);
+        tick();
+        auto replies = _client.take<net::CommandResult>(net::MessageType::CommandResult);
+        EXPECT_EQ(1u, replies.size());
+        return replies.empty() ? net::CommandReject::NotSupported : replies.back().reason;
+    };
+    EXPECT_EQ(net::CommandReject::None, equip(InventorySlots::body, armour)) << "human-only armour from the shared pool";
+    EXPECT_EQ(armour, guest->getEquippedItem(InventorySlots::body));
+
+    // The HUD's swap puts the sword in the other set, and back.
+    auto sword = makeItem("g_w_lngswrd01", kSword);
+    TestGameModule::equipForTest(*guest, InventorySlots::rightWeapon, sword);
+    swapWeaponSets(*_game, *guest);
+    EXPECT_EQ(nullptr, guest->getEquippedItem(InventorySlots::rightWeapon));
+    EXPECT_EQ(sword, guest->getEquippedItem(InventorySlots::rightWeapon2)) << "the swap keeps the sword";
+    swapWeaponSets(*_game, *guest);
+    EXPECT_EQ(sword, guest->getEquippedItem(InventorySlots::rightWeapon));
+
+    // Taken off into the party's pool, it goes back on.
+    EXPECT_EQ(net::CommandReject::None, equip(InventorySlots::rightWeapon, nullptr));
+    ASSERT_THAT(_player->items(), Contains(sword));
+    EXPECT_EQ(net::CommandReject::None, equip(InventorySlots::rightWeapon, sword)) << "a human-only sword";
+    EXPECT_EQ(sword, guest->getEquippedItem(InventorySlots::rightWeapon));
 }
 
 TEST_F(CoopNetTest, paired_client_preserves_each_authoritative_stack_and_its_host_id) {
