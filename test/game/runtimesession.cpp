@@ -343,6 +343,10 @@ void reone::game::TestGameModule::advancePlayedTime(Game &game, float dt) {
     game.advancePlayedTime(dt);
 }
 
+void reone::game::TestGameModule::recordCoopState(Game &game, float frameTime) {
+    game.recordCoopState(frameTime);
+}
+
 bool reone::game::TestGameModule::autosavesOnEntering(Game &game, const std::string &module) {
     return game.autosavesOnEntering(module);
 }

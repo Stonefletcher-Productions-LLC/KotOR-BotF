@@ -3738,6 +3738,28 @@ TEST_F(CoopNetTest, a_coop_guest_never_autosaves_the_hosts_world) {
     _game->setCoopSession(nullptr);
 }
 
+TEST_F(CoopNetTest, the_coop_recording_shows_its_size_while_it_is_written) {
+    // W: Windows records the size of a file held open only when it closes, so
+    // a playtester saw the recording at 0 bytes for minutes. The recorder
+    // reopens it every few lines, and the size shows as it grows.
+    auto dir = std::filesystem::temp_directory_path() / "reone-coop-record-test";
+    std::filesystem::remove_all(dir);
+    auto path = dir / "join.jsonl";
+    _game->setCoopRecordPath(path);
+    for (int second = 0; second < 6; ++second) {
+        TestGameModule::recordCoopState(*_game, 1.0f);
+    }
+    auto shown = std::filesystem::directory_iterator(dir)->file_size();
+    EXPECT_GT(shown, 0u) << "the size a folder listing shows, with the recorder still open";
+    std::ifstream in(path);
+    int lines = 0;
+    for (std::string line; std::getline(in, line);) {
+        ++lines;
+    }
+    EXPECT_EQ(6, lines) << "every second's line, none lost to the reopening";
+    _game->setCoopRecordPath(dir / "other.jsonl"); // lets the first file go
+}
+
 TEST(CoopEnemyScaling, paired_curve_accounts_for_existing_companions_and_can_be_disabled) {
     EXPECT_FLOAT_EQ(1.5f, coopPairedEnemyScale(1, true).hp);
     EXPECT_FLOAT_EQ(1.5f, coopPairedEnemyScale(2, true).hp);
