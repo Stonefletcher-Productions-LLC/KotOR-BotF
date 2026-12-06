@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "repository": "Stonefletcher-Productions-LLC/KotOR-BotF",
-  "generatedAt": "2026-12-05T19:18:07.188Z",
+  "generatedAt": "2026-12-06T15:04:48.653Z",
   "source": "GitHub Actions snapshot",
   "baselineAccepted": false,
   "acceptedRevision": null,
@@ -1220,7 +1220,7 @@
         "bug",
         "graphics"
       ],
-      "updatedAt": "2026-12-05T16:44:01Z",
+      "updatedAt": "2026-12-06T15:04:46Z",
       "closedAt": null,
       "checklist": null
     },
@@ -1253,14 +1253,14 @@
     {
       "number": 167,
       "title": "Guest sees a plain black screen while waiting for the host (host in the opening crawl, join unanswered)",
-      "state": "open",
+      "state": "closed",
       "url": "https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/167",
       "labels": [
         "bug",
         "co-op"
       ],
-      "updatedAt": "2026-12-05T16:46:53Z",
-      "closedAt": null,
+      "updatedAt": "2026-12-06T15:04:34Z",
+      "closedAt": "2026-12-06T15:04:34Z",
       "checklist": null
     },
     {
@@ -1285,7 +1285,7 @@
         "bug",
         "co-op"
       ],
-      "updatedAt": "2026-12-05T16:47:01Z",
+      "updatedAt": "2026-12-06T15:04:32Z",
       "closedAt": null,
       "checklist": null
     },
@@ -1350,7 +1350,7 @@
         "bug",
         "co-op"
       ],
-      "updatedAt": "2026-12-05T16:55:30Z",
+      "updatedAt": "2026-12-06T15:04:32Z",
       "closedAt": null,
       "checklist": null
     }
