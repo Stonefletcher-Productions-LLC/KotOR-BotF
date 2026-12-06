@@ -453,6 +453,44 @@ bool RenderPipelineBase::applyGrading(Texture &src, Framebuffer &dst) {
     return true;
 }
 
+void RenderPipelineBase::warmUp() {
+    // What a shown frame leaves for the next one is put back afterwards.
+    const TAAState taa = _taa;
+    const ToneTargets tone = _tone;
+    const MotionBlurState motion = _motion;
+    const uint32_t lensFrame = _lensFrame;
+    const bool previousFrameWasSpeed = _previousFrameWasSpeed;
+    const float frameTime = _frameTime;
+
+    // Every pass a frame of the world has, drawing nothing. A frame uses
+    // one shadow target, so a second frame takes the other.
+    auto noop = [](IRenderPass &) {};
+    const RenderPassName firstFrame[] = {
+        RenderPassName::DirLightShadowsPass,
+        RenderPassName::OpaqueGeometry,
+        RenderPassName::GlowGeometry,
+        RenderPassName::BlendedGeometryDepth,
+        RenderPassName::TransparentGeometry,
+        RenderPassName::PostProcessing};
+    _frameTime = 0.0f;
+    reset();
+    for (auto name : firstFrame) {
+        inRenderPass(name, noop);
+    }
+    render(FrameEffects());
+    reset();
+    inRenderPass(RenderPassName::PointLightShadows, noop);
+    render(FrameEffects());
+    reset();
+
+    _taa = taa;
+    _tone = tone;
+    _motion = motion;
+    _lensFrame = lensFrame;
+    _previousFrameWasSpeed = previousFrameWasSpeed;
+    _frameTime = frameTime;
+}
+
 void RenderPipelineBase::setCamera(const glm::mat4 &projection, const glm::mat4 &view) {
     _view = view;
     _motion.viewProjection = projection * view;

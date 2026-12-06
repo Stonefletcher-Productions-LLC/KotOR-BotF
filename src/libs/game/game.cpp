@@ -138,6 +138,7 @@
 #include "reone/graphics/shaderregistry.h"
 #include "reone/graphics/texture.h"
 #include "reone/graphics/textureutil.h"
+#include "reone/graphics/texturewarmup.h"
 #include "reone/graphics/uniforms.h"
 #include "reone/gui/gui.h"
 #include "reone/gui/guis.h"
@@ -2853,6 +2854,35 @@ void Game::validatePreparedDestination(
     }
 }
 
+// The world is drawn at the render size and stretched to the screen's
+// pixels, which on a high-density display outnumber its units, or at the
+// pixels themselves at full resolution.
+static glm::ivec2 worldRenderSize(const graphics::GraphicsOptions &options, const graphics::IContext &context) {
+    const glm::ivec4 &viewport = context.viewport();
+    return options.worldFullResolution ? glm::ivec2(viewport[2], viewport[3]) : glm::ivec2(options.width, options.height);
+}
+
+// The GPU work the first frame after a load would otherwise start with, done
+// behind the loading screen. Drivers ready a texture in video memory, and a
+// render target or pass, on the first draw that uses it: the first frame after
+// a load waited on all of the module's textures (and, on the first module of a
+// session, on a new render pipeline) at once, in its buffer swap - seconds with
+// a large texture pack. Nothing drawn here is shown, and what the first frame
+// draws does not change. Off where nothing is drawn (texturewarmup.h).
+static void prepareFirstFrame(scene::ISceneGraph &scene, graphics::IContext &context, const graphics::GraphicsOptions &options) {
+    if (!graphics::texturewarmup::enabled()) {
+        return;
+    }
+    auto start = std::chrono::steady_clock::now();
+    if (options.sceneRender) {
+        scene.prepareRender(worldRenderSize(options, context));
+    }
+    size_t textures = graphics::texturewarmup::warm();
+    context.finish();
+    float ms = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - start).count();
+    info(str(boost::format("First frame prepared behind the loading screen in %.1f ms (%d textures)") % ms % textures));
+}
+
 bool Game::loadModule(
     const std::string &name,
     std::string entry,
@@ -3373,6 +3403,7 @@ bool Game::loadPreparedModule(
                     _loadScreen->setProgress(100);
                 }
                 render();
+                prepareFirstFrame(_services.scene.graphs.get(kSceneMain), _services.graphics.context, _options.graphics);
 
                 // The area's music replaces any menu music. It starts on arrival.
                 playMusic("");
@@ -4780,13 +4811,7 @@ void Game::renderScene() {
     updateConversationFocus();
     // The grading profile follows the module (presentation state only).
     _options.graphics.gradingProfile = graphics::gradingProfileForModule(_module->name());
-    // The world is drawn at the render size and stretched to the screen's
-    // pixels, which on a high-density display outnumber its units, or at the
-    // pixels themselves at full resolution.
-    const auto &graphics = _options.graphics;
-    const glm::ivec4 &viewport = _services.graphics.context.viewport();
-    const glm::ivec2 size = graphics.worldFullResolution ? glm::ivec2(viewport[2], viewport[3]) : glm::ivec2(graphics.width, graphics.height);
-    auto &output = scene.render(size);
+    auto &output = scene.render(worldRenderSize(_options.graphics, _services.graphics.context));
     if (shakenCamera) {
         shakenCamera->setLocalTransform(unshaken);
     }

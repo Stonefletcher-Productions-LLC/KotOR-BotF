@@ -69,6 +69,7 @@ set(GRAPHICS_HEADERS
     ${GRAPHICS_INCLUDE_DIR}/texture.h
     ${GRAPHICS_INCLUDE_DIR}/textureregistry.h
     ${GRAPHICS_INCLUDE_DIR}/textureutil.h
+    ${GRAPHICS_INCLUDE_DIR}/texturewarmup.h
     ${GRAPHICS_INCLUDE_DIR}/textutil.h
     ${GRAPHICS_INCLUDE_DIR}/triangleutil.h
     ${GRAPHICS_INCLUDE_DIR}/types.h
@@ -119,6 +120,7 @@ set(GRAPHICS_SOURCES
     ${GRAPHICS_SOURCE_DIR}/texture.cpp
     ${GRAPHICS_SOURCE_DIR}/textureregistry.cpp
     ${GRAPHICS_SOURCE_DIR}/textureutil.cpp
+    ${GRAPHICS_SOURCE_DIR}/texturewarmup.cpp
     ${GRAPHICS_SOURCE_DIR}/textutil.cpp
     ${GRAPHICS_SOURCE_DIR}/uniformbuffer.cpp
     ${GRAPHICS_SOURCE_DIR}/uniforms.cpp

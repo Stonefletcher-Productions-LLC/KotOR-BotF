@@ -130,6 +130,14 @@ public:
     virtual void resetTemporal() {}
 
     /**
+     * Draws frames that are never shown through every pass and render target
+     * (both shadow targets, with no geometry), so that the driver readies
+     * them now rather than during the first frame that is shown. Leaves the
+     * temporal state (TAA, eye adaptation, motion blur, lens) as it was.
+     */
+    virtual void warmUp() {}
+
+    /**
      * The scene is a GUI control's model (character screen, main menu), not
      * a place: effects of a medium the camera sits in (volumetric light) and
      * eye adaptation are left out.
@@ -170,6 +178,7 @@ public:
     }
 
     void setCamera(const glm::mat4 &projection, const glm::mat4 &view) override;
+    void warmUp() override;
     glm::vec2 projectionJitter() const override { return _taa.jitter; }
     float temporalNoiseFrame() const override {
         return _taa.history[0].texture ? static_cast<float>(_taa.frame % 64) : 0.0f;
