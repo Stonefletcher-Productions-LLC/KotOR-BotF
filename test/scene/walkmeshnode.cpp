@@ -85,6 +85,7 @@ public:
     void drawGrass(float, float, Texture &, std::optional<std::reference_wrapper<Texture>> &, const std::vector<GrassInstance> &) override {}
     void drawAABB(const std::vector<glm::vec4> &) override {}
     void drawImage(Texture &, const glm::ivec2 &, const glm::ivec2 &, glm::vec4, glm::mat3x4, ImageAlphaMode, int) override {}
+    void drawImages(Texture *, const std::vector<ImageQuad> &, glm::vec4, ImageAlphaMode, int) override {}
     void drawQuad(const glm::ivec2 &, const glm::ivec2 &, glm::vec4) override {}
 
     int draws {0};
