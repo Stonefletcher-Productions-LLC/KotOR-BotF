@@ -441,7 +441,10 @@ TEST_F(WeaponSetSwapPresentation, from_empty_hands_only_draws_and_into_empty_han
 
 TEST_F(WeaponSetSwapPresentation, a_party_members_drawn_weapon_sounds_with_its_draw_not_the_put_away) {
     auto creature = humanoid();
+    // As the game seats its player character: a member, and the player who
+    // holds the party's items (a member's unequip puts its items there).
     ASSERT_TRUE(game.party().addMember(kNpcPlayer, creature));
+    game.party().setPlayer(creature);
     ASSERT_TRUE(creature->equip(InventorySlots::rightWeapon, makeItem(game, "pistol_a", kPistol)));
     ASSERT_TRUE(creature->equip(InventorySlots::rightWeapon2, makeItem(game, "saber", kSaber)));
 
