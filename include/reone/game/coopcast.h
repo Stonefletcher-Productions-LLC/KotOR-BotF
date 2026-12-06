@@ -24,10 +24,12 @@ namespace game {
  *    present in the module as an NPC, already in the party, played by another
  *    guest, or whose story clashes with the place (the clash table);
  *    preferring a role the party lacks;
- * 3. else the generic character (coopShepard, John Shepard): the same man everywhere, in the
- *    outfit, gear and class of the place;
- * 4. else (no table entry: K2, or a module the tables do not know) a copy
- *    of the solo character, as stand-ins were before.
+ * 3. else (no companion fits, or no table entry: K2, or a module the tables
+ *    do not know) a copy of the solo character, as stand-ins were before.
+ *
+ * Owner 2026-12-06: the generic character John Shepard was removed; where he
+ * stood in (the Endar Spire, a planet whose companions are all taken) the
+ * guest plays the copy of the solo character.
  *
  * The tables name template resrefs only; the templates are read from the
  * player's install when the stand-in is built.
@@ -47,8 +49,7 @@ CoopPartyRole coopClassRole(ClassType clazz);
 enum class CoopCastKind {
     None,    // no decision yet
     Copy,    // a copy of a roster companion
-    Generic, // a character of the place
-    Clone    // a copy of the solo character (no table entry)
+    Clone    // a copy of the solo character (no companion fits, or no table entry)
 };
 
 const char *coopCastKindName(CoopCastKind kind);
@@ -94,42 +95,6 @@ struct CoopClash {
 
 const std::vector<CoopClash> &coopClashes();
 
-/**
- * The character of the place, for when no companion fits: the same man in
- * every area, John Shepard (the owner's joke: "that guy again"; the name is
- * a nod, nothing else). His identity is this one record; each area row gives
- * only his class, outfit and gear, and his level follows the party's.
- * buildCoopShepard (coopstandin.h) makes him for any other use too.
- */
-struct CoopShepard {
-    const char *firstName;
-    const char *lastName;
-    int appearance;       // appearance.2da row (a human male player body: the outfit shows)
-    int headRow;          // heads.2da row, -1 for the appearance's own head
-    int portrait;         // portraits.2da row
-    int soundSet;         // soundset.2da row (his barks)
-    Gender gender;
-};
-
-const CoopShepard &coopShepard();
-
-/** "John Shepard". */
-std::string coopShepardName();
-
-/** The template field a stand-in of him carries on the wire: he has no template file. */
-constexpr const char *kCoopShepardTemplate = "coop_shepard";
-
-struct CoopGeneric {
-    const char *prefix;
-    const char *label;   // what he is here
-    ClassType clazz;     // the class he levels in here
-    // His outfit and gear here (slot, item template).
-    std::vector<std::pair<int, const char *>> kit;
-};
-
-const std::vector<CoopGeneric> &coopGenerics();
-const CoopGeneric *coopGenericFor(const std::string &module);
-
 /** What the host knows when it decides. */
 struct CoopCastInput {
     std::string module;
@@ -143,8 +108,8 @@ struct CoopCastInput {
 struct CoopCastChoice {
     CoopCastKind kind {CoopCastKind::None};
     int npc {-1};
-    std::string templ; // the companion's template, or kCoopShepardTemplate
-    std::string name;  // the companion's name, or what the generic character is here
+    std::string templ; // the companion's template
+    std::string name;  // the companion's name
     const char *planet {nullptr};
     ClassType clazz {ClassType::Invalid};
     CoopPartyRole role {CoopPartyRole::Tank};
@@ -156,7 +121,7 @@ struct CoopCastChoice {
 /** Why a roster companion cannot be copied here, or empty when it can. */
 std::string coopCopyExclusion(const CoopCastInput &input, int npc);
 
-/** The decision for one guest (steps 2-4 above). Deterministic. */
+/** The decision for one guest (steps 2-3 above). Deterministic. */
 CoopCastChoice chooseCoopCast(const CoopCastInput &input);
 
 /**

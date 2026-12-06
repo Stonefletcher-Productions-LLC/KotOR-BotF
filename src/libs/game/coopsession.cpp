@@ -28,7 +28,6 @@
 #include "reone/game/gui/credits.h"
 #include "reone/game/gui/dialog.h"
 #include "reone/game/location.h"
-#include "reone/game/cameo.h"
 #include "reone/game/object/area.h"
 #include "reone/game/object/creature.h"
 #include "reone/game/object/door.h"
@@ -1129,24 +1128,9 @@ void CoopSession::hostDetectModuleChange() {
         client.inventorySent.clear();
         client.sheetSent.clear();
     }
-    // The stand-ins stayed with the old module's objects, except a cameo the
-    // cameo director already spawned in the new one: the director can run
-    // in the frame the module changes before this does, and a cameo whose
-    // registration went here reached guests with no template to build him
-    // from ("no local object ... coop_cameo", one unmatched after a load).
-    std::map<uint32_t, uint32_t> keptSource;
-    std::map<uint32_t, std::string> keptTemplate;
-    for (const auto &[id, source] : _standInSource) {
-        auto templ = _standInTemplate.find(id);
-        auto creature = _game.getObjectById<Creature>(id);
-        if (source == id && templ != _standInTemplate.end() && templ->second == kCoopCameoTemplate && creature &&
-            creature->isCameo() && isInArea(*current->area(), *creature)) {
-            keptSource[id] = source;
-            keptTemplate[id] = templ->second;
-        }
-    }
-    _standInSource = std::move(keptSource);
-    _standInTemplate = std::move(keptTemplate);
+    // The stand-ins stayed with the old module's objects.
+    _standInSource.clear();
+    _standInTemplate.clear();
     _lootBaseline.clear();
     if (_ready.active()) {
         _ready.reset();
@@ -3741,6 +3725,9 @@ std::shared_ptr<Object> CoopSession::clientBind(Replica &replica) {
         object = candidate;
     }
     bool standIn = type == ObjectType::Creature && s.resref.rfind(kStandInPrefix, 0) == 0;
+    if (!object && standIn && isRetiredCoopCameoResRef(s.resref)) {
+        return nullptr; // an older host's John Shepard cameo: removed from this build, left unbound and unshown
+    }
     if (!object && standIn) {
         // A player's stand-in (design item 12): the look the host announced.
         object = clientSpawnStandIn(replica);

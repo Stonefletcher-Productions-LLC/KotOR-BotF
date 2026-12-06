@@ -14954,7 +14954,7 @@ void Creature::runAutoCombatRound() {
         if (auto area = module ? module->area() : nullptr; area && area->isObjectResident(*this)) {
             for (const auto &object : area->getObjectsByType(ObjectType::Creature)) {
                 auto enemy = std::static_pointer_cast<Creature>(object);
-                if (enemy.get() == this || _perception.sees(enemy->id()) || enemy->isCameo() ||
+                if (enemy.get() == this || _perception.sees(enemy->id()) ||
                     getDistanceTo(enemy->position()) >= nearestDistance) {
                     continue;
                 }

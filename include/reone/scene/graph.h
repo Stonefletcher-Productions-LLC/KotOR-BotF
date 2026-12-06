@@ -58,7 +58,7 @@ struct ResourceServices;
 namespace scene {
 
 // MERGE-NOTE: upstream dropped testElevation for its room probes; co-op
-// (cameo, coopcommand, harness, gamekeys, encounter, area) still calls it.
+// (coopcommand, harness, gamekeys, encounter, area) still calls it.
 static constexpr float kElevationTestZ = 1024.0f;
 
 struct Collision;

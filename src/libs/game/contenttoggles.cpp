@@ -33,8 +33,9 @@ const std::vector<ContentToggleInfo> &contentToggleInfos() {
         {"k2_ui_art_in_k1", "content.k2_ui_art_in_k1", "K2 interface in K1", &ContentToggles::k2UiArtInK1},
         {"k1_hud_parity", "content.k1_hud_parity", "K1 HUD extra controls", &ContentToggles::k1HudParity},
         {"k2_feat_icons_blue", "content.k2_feat_icons_blue", "Blue K2 feat icons", &ContentToggles::k2FeatIconsBlue},
-        // The Gameplay page's existing Cameos box writes the same key.
-        {"cameos", kCameosSettingName, "Cameos", &ContentToggles::cameos},
+        // Bit 4 was the retired Shepard cameos toggle: a host from before its
+        // removal may still set it, and fromBits ignores it. A new toggle here
+        // would take bit 4 and read that stale bit, so bump the protocol with it.
     };
     return infos;
 }

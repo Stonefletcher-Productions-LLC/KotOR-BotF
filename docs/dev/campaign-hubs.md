@@ -63,9 +63,10 @@ because its tag resembles a companion.
   active expedition companion. In the ordinary Hawk and Taris hideout, a guest
   can also control a recruited crew member explicitly bound to their roster slot
   in the current area. Story-era ship variants use the expedition rule.
-- Existing cameo/cast data mentions the Taris apartment and several Ebon Hawk
-  modules. Those upstream stand-in placements are not authority for this design
-  and must not create additional crew actors.
+- Existing cast data mentions the Taris apartment and several Ebon Hawk
+  modules. Those stand-in placements are not authority for this design and must
+  not create additional crew actors. (The John Shepard cameos and Story Mode
+  generic character were removed on 2026-12-06.)
 
 ## Arrival policy
 
