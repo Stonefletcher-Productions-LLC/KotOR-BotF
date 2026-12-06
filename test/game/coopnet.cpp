@@ -14170,6 +14170,8 @@ net::EntityRecord diedOnHost(uint32_t hostId, int hp, bool dead) {
 } // namespace
 
 TEST_F(CoopClientSessionTest, a_guest_hears_the_death_cry_of_a_creature_it_saw_die_on_the_host) {
+    // A copy the guest bound from the host's snapshot: vitals deltas reach it.
+    TestCoopSession::bindReplica(*_session, kHostSith, _sith->id());
     auto cry = std::make_shared<audio::AudioClip>();
     giveDeathCry(_engine, *_sith, cry);
     auto &mixer = _engine.audioModule().mixer();
@@ -14199,7 +14201,7 @@ TEST_F(CoopClientSessionTest, a_guest_hears_the_death_cry_of_a_creature_it_saw_d
 TEST_F(CoopClientSessionTest, a_guest_does_not_hear_a_death_cry_out_of_earshot) {
     // As on the host: only within 30 m of the leader.
     constexpr uint32_t kHostFarSith = 9003;
-    TestCoopSession::bindId(*_session, kHostFarSith, _farSith->id());
+    TestCoopSession::bindReplica(*_session, kHostFarSith, _farSith->id());
     auto cry = std::make_shared<audio::AudioClip>();
     giveDeathCry(_engine, *_farSith, cry);
     EXPECT_CALL(_engine.audioModule().mixer(), play(_, _, _, _, _, _, _, _)).Times(AnyNumber());
@@ -14247,7 +14249,7 @@ TEST_F(CoopClientSessionTest, a_guest_hears_a_party_member_go_down_on_the_host) 
     auto cry = std::make_shared<audio::AudioClip>();
     traskJoins();
     constexpr uint32_t kHostTrask = 9004;
-    TestCoopSession::bindId(*_session, kHostTrask, _trask->id());
+    TestCoopSession::bindReplica(*_session, kHostTrask, _trask->id());
     _trask->setPosition(glm::vec3(3.0f, 0.0f, 0.0f));
     giveDeathCry(_engine, *_trask, cry);
     int cries = 0;
