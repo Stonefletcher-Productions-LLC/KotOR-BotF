@@ -100,11 +100,12 @@ std::shared_ptr<AudioClip> AudioClips::getInBackground(const std::string &key, b
         // thread-safe); only the decode, a whole music track through libmad
         // (hundreds of milliseconds), moves to a worker.
         Decoding started;
-        if (auto mp3 = findClipData(key, ResType::Mp3, started.reads)) {
+        bool streamedUnreadable = false;
+        if (auto mp3 = findClipData(key, ResType::Mp3, started.reads, streamedUnreadable)) {
             started.clip = std::async(std::launch::async, [data = std::move(mp3->data)]() mutable {
                 return decodeMp3(data);
             });
-        } else if (auto wav = findClipData(key, ResType::Wav, started.reads)) {
+        } else if (auto wav = findClipData(key, ResType::Wav, started.reads, streamedUnreadable)) {
             started.clip = std::async(std::launch::async, [data = std::move(wav->data)]() mutable {
                 return decodeWav(data);
             });
