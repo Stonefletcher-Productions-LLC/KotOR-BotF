@@ -10443,6 +10443,7 @@ bool Creature::navigateTo(const glm::vec3 &dest, bool run, float distance, float
             _previousPosition.reset();
             setMovementType(MovementType::None);
             clearPath();
+            _avoidance.doorEnded = door ? door->get().id() : script::kObjectInvalid;
             if (door && door->get().state() == DoorState::Closed && !door->get().isOpening()) {
                 runBlockedScript(door->get().id());
             }
@@ -10582,6 +10583,7 @@ bool Creature::navigateTo(const glm::vec3 &dest, bool run, float distance, float
     // Find a path and start following it.
     _avoidance.bumps = 0;
     _avoidance.walkEnded = false;
+    _avoidance.doorEnded = script::kObjectInvalid;
     _avoidance.passed.clear();
     _path = createPath(pf, position(), dest);
     if (!_path) {
@@ -10872,6 +10874,7 @@ void Creature::planStraightPath(const glm::vec3 &point) {
     Pathfinder &pf = _game.module()->area()->pathfinder();
     _avoidance.bumps = 0;
     _avoidance.walkEnded = false;
+    _avoidance.doorEnded = script::kObjectInvalid;
     _path = createPath(pf, _position, point);
     if (!_path) {
         return;

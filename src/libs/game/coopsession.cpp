@@ -20,6 +20,7 @@
 #include "reone/game/coopstandin.h"
 #include "reone/game/effect/visual.h"
 #include "reone/game/game.h"
+#include "reone/game/gui/chargen.h"
 #include "reone/game/gui/computer.h"
 #include "reone/game/gui/confirmpopup.h"
 #include "reone/game/gui/container.h"
@@ -401,6 +402,24 @@ void CoopSession::pollNetwork() {
         // In the lobby (no module came yet) the guest is in its menus: it
         // hears there too, unless the Co-op screen is open and says it.
         const bool lobby = _module.module.empty() && !_moduleLoaded && !_game.movie() && !_game.coopMenuOpen();
+        // Reconnecting after a drop: nothing moves until the host is back,
+        // which may be never (a host whose game closed without a goodbye).
+        // Say so, and give a way out besides waiting out the window.
+        if (_reconnecting && !_reconnectPromptShown && showsPrompts() && _game.currentScreen() == Game::Screen::InGame) {
+            if (!_game._confirmPopup) {
+                _game._confirmPopup = _game.tryLoadGUI<ConfirmPopup>();
+            }
+            if (_game._confirmPopup && !_game._confirmPopup->isVisible()) {
+                _reconnectPromptShown = true;
+                Game &game = _game;
+                _game._confirmPopup->showChoices(
+                    "Lost the connection to the host. Reconnecting...\n\nNothing moves until the host is back. "
+                    "If the host has left, leave the game.",
+                    // Escape answers as Cancel, the second choice: it keeps waiting.
+                    {{"Leave the game", [&game]() { game.endCoopSession(); }}, {"Keep waiting", {}}});
+                _reconnectPromptSerial = _game._confirmPopup->serial();
+            }
+        }
         if (_lostShown || !showsPrompts() || !lost ||
             (_game.currentScreen() != Game::Screen::InGame && (!pairedMode() || _game.movie()) && !lobby)) {
             return;
@@ -408,7 +427,7 @@ void CoopSession::pollNetwork() {
         if (!_game._confirmPopup) {
             _game._confirmPopup = _game.tryLoadGUI<ConfirmPopup>();
         }
-        if (_game._confirmPopup && (!_game._confirmPopup->isVisible() || (pairedMode() && _defeatShown))) {
+        if (_game._confirmPopup && (!_game._confirmPopup->isVisible() || (pairedMode() && _defeatShown) || reconnectPromptUp())) {
             _lostShown = true;
             Game &game = _game;
             _game._confirmPopup->showChoices(failureMessage(), {{"OK", [&game]() { game.endCoopSession(); }}});
@@ -550,6 +569,11 @@ void CoopSession::clientHandleDisconnect(const std::string &reason) {
         _nextReconnect = now + kReconnectEvery; // this attempt failed: the next one soon
     }
     _clientState = ClientState::Reconnecting;
+}
+
+bool CoopSession::reconnectPromptUp() const {
+    return _reconnectPromptShown && _game._confirmPopup && _game._confirmPopup->isVisible() &&
+           _game._confirmPopup->serial() == _reconnectPromptSerial;
 }
 
 void CoopSession::simulateDrop() {
@@ -3011,6 +3035,10 @@ void CoopSession::clientHandleMessage(const std::vector<uint8_t> &data) {
             _clientState = ClientState::Joined;
             bool back = _reconnecting;
             _reconnecting = false;
+            if (reconnectPromptUp()) {
+                _game._confirmPopup->hide(); // back: the "Reconnecting..." box goes
+            }
+            _reconnectPromptShown = false;
             _everJoined = true;
             _rejoinToken = _welcome.rejoinToken;
             if (_logOutbox) {
@@ -3156,6 +3184,14 @@ void CoopSession::clientHandleMessage(const std::vector<uint8_t> &data) {
             _rejoinToken = 0;
             forgetRejoinToken(_config.rejoinStore, _config.sessionKey, _config.playerName);
             info("Co-op: the host ended the session: " + bye.reason);
+            // Done with the host now, not when its close arrives or the
+            // connection times out: a host that quits may not get its close
+            // out at all (playtest 2026-12-06: the guest stood frozen and
+            // unaware). The Disconnected this queues ends the session here,
+            // without a reconnect, and says the host ended the game.
+            if (_transport && _hostConnection) {
+                _transport->close(_hostConnection, "the host ended the session");
+            }
         }
         break;
     }
@@ -3578,12 +3614,7 @@ void CoopSession::clientTick(float dt) {
     }
     if (_moduleLoaded) {
         if (auto module = _game.module(); module && module->area()) {
-            // What Area::update does for a viewer: removals, room and object
-            // visibility, and what the pointer can select. Nothing else.
-            auto &area = *module->area();
-            flushDestroyedObjects(area);
-            area.updateRoomVisibility();
-            area.updateObjectSelection();
+            presentAreaForViewer(*module->area(), dt);
         }
     }
     if (_moduleLoaded) {
@@ -3775,6 +3806,14 @@ std::shared_ptr<Object> CoopSession::clientBind(Replica &replica) {
             }
             creature->setPuppet(true);
             creature->setGoodEvil(kNeutralGoodEvil); // until the host's arrives
+            if (boost::starts_with(s.tag, "coop_guest_")) {
+                // A guest's own character is of the race every new character
+                // is (the host sets it at each spawn). Left at Unknown, this
+                // client's menus refused it every human-only item: the HUD's
+                // medpac slot stayed empty while the party held medpacs
+                // (playtest 2026-12-06).
+                creature->setRacialType(kNewCharacterRace);
+            }
             creature->setPosition(glm::vec3(s.position.x, s.position.y, s.position.z));
             creature->setFacing(s.facing);
             creature->loadAppearance();
@@ -4371,6 +4410,18 @@ void CoopSession::onMovieStarted(const std::string &name) {
 
 void CoopSession::flushDestroyedObjects(Area &area) {
     area.doDestroyObjects();
+}
+
+void CoopSession::presentAreaForViewer(Area &area, float dt) {
+    flushDestroyedObjects(area);
+    // A creature the host destroyed alive leaves its body here as there
+    // (Area::releaseDestroyedBody), and only this fades it. Not run, the
+    // body stood where the creature was for the rest of the visit: the
+    // Endar Spire's Carth on the bridge after end_door08's script destroyed
+    // him (playtest 2026-12-06).
+    area.updateReleasedPresentation(dt);
+    area.updateRoomVisibility();
+    area.updateObjectSelection();
 }
 
 void CoopSession::clientUpdateProjectiles(float dt) {

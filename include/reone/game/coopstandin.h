@@ -38,6 +38,11 @@ struct CoopStandInSection {
     const char *module; // module resref, lower case
     CoopStandInRule rule;
     const char *reason;
+    // The duel ring of a hub (Taris Upper City cantina): only the refereed
+    // fight is one-on-one, inside a ring the party cannot walk into. Watch
+    // keeps stand-ins out of the whole module; a Paired Mode guest's own
+    // character plays the hub and stays outside the ring for the duel.
+    bool ring {false};
 };
 
 /** The per-section rules table (sections not listed play). */
@@ -47,6 +52,9 @@ const std::vector<CoopStandInSection> &coopStandInSections();
 CoopStandInRule coopStandInRule(const std::string &module);
 
 const char *coopStandInRuleName(CoopStandInRule rule);
+
+/** Is the module a hub whose Watch rule is for its duel ring only (CoopStandInSection::ring)? */
+bool coopStandInDuelRing(const std::string &module);
 
 /**
  * The policy point for a story-solo section: what a guest plays while a script

@@ -18,7 +18,7 @@ Paired co-op passed a scoped Taris hideout playtest on two Windows PCs. The nati
 
 **Status guide** · **Verified** means the scenario described passed. **Needs validation** means more coverage is needed. **Untested** means the full milestone still lacks a qualifying run.
 
-**Issue snapshot (UTC)** 2026-12-06T15&#58;05&#58;35.093Z · **Evidence reviewed (UTC)** 2026-12-04T22&#58;09&#58;13.000Z
+**Issue snapshot (UTC)** 2026-12-06T22&#58;06&#58;27.822Z · **Evidence reviewed (UTC)** 2026-12-04T22&#58;09&#58;13.000Z
 
 ## Two players, four characters
 
@@ -439,10 +439,11 @@ Campaign progression, mods, networking, and release readiness affect both modes.
 
 Issue status comes from GitHub. The playtest milestones above record campaign validation.
 
-### Open issues (24)
+### Open issues (25)
 
 | Issue | Status | Updated (UTC) |
 | --- | --- | --- |
+| [#245](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/245) Two-player only&#58; remove Host Three-Player (Story Mode) after v0.2.14 | Open | 2026-12-06 |
 | [#210](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/210) Guest replicas&#58; templated host characters show the template's armour, and host-only bodies are missing after a rejoin | Open | 2026-12-06 |
 | [#209](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/209) Host Co-op inventory migration can pool a guest's old bag twice | Open | 2026-12-06 |
 | [#208](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/208) Integrate upstream coop/next commits from 3-4 Dec not yet on main (render fixes, install-fingerprint trio) | Open | 2026-12-06 |

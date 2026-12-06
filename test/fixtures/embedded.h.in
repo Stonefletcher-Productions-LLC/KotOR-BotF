@@ -4,4 +4,6 @@
 namespace reone::testfixtures {
 inline constexpr char determinismGolden[] = R"FIXTURE(@DETERMINISM_GOLDEN@)FIXTURE";
 inline constexpr char oitModelShader[] = R"FIXTURE(@OIT_MODEL_SHADER@)FIXTURE";
+inline constexpr char retroOpaqueModelShader[] = R"FIXTURE(@RETRO_OPAQUE_MODEL_SHADER@)FIXTURE";
+inline constexpr char envMapShaderInclude[] = R"FIXTURE(@ENVMAP_SHADER_INCLUDE@)FIXTURE";
 } // namespace reone::testfixtures

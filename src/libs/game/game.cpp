@@ -7547,15 +7547,18 @@ void Game::updateVisualEffects(float dt) {
     _visualEffectPresenter.update(dt, ctx);
 }
 
+bool Game::conversationCameraFrames() const {
+    return (_dialogUnderWay || isConversationActive()) &&
+           (_cameraType == CameraType::Dialog || _cameraType == CameraType::Static || _cameraType == CameraType::Animated);
+}
+
 void Game::updateEnvironment(const glm::vec3 &cameraPosition) {
     auto module = _module;
     auto area = module ? module->area() : nullptr;
     if (!area) {
         return;
     }
-    const bool conversationShot = _dialogUnderWay && (_cameraType == CameraType::Dialog ||
-                                                      _cameraType == CameraType::Static ||
-                                                      _cameraType == CameraType::Animated);
+    const bool conversationShot = conversationCameraFrames();
     const Room *room = nullptr;
     if (conversationShot) {
         room = area->roomUnder(cameraPosition);

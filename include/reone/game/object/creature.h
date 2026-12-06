@@ -2251,6 +2251,11 @@ public:
      * arriving, until the next path is planned.
      */
     bool walkEndedAtCreature() const { return _avoidance.walkEnded; }
+    /**
+     * The door whose doorway ended the last walk step, until the next path is
+     * planned; kObjectInvalid when no door did.
+     */
+    uint32_t walkEndedAtDoor() const { return _avoidance.doorEnded; }
     /** Co-op fork: whether this creature's walk passes through \p other (canPassThrough). */
     bool passesThrough(const Creature &other) const {
         return std::any_of(_avoidance.passed.begin(), _avoidance.passed.end(), [&other](const RuntimeObjectRef<Creature> &ref) {
@@ -2981,6 +2986,8 @@ private:
          * the walk's end inside the ring round it.
          */
         bool walkEnded {false};
+        /** The door whose doorway ended the walk (walkEndedAtDoor). */
+        uint32_t doorEnded {script::kObjectInvalid};
         /**
          * Co-op fork: the friendly party creatures this walk passes through,
          * having found no way round them (canPassThrough). Every one is kept

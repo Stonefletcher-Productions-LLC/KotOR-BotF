@@ -55,6 +55,7 @@
 #include "reone/game/coopreplication.h"
 #include "reone/game/companionbrain.h"
 #include "reone/game/coopsession.h"
+#include "reone/game/equipmentrules.h"
 #include "reone/game/coopvisual.h"
 #include "reone/game/effect/visual.h"
 #include "reone/audio/clip.h"
@@ -96,6 +97,9 @@
 #include "reone/resource/gff.h"
 #include "reone/net/transport.h"
 #include "reone/scene/collision.h"
+#include "reone/graphics/model.h"
+#include "reone/graphics/modelnode.h"
+#include "reone/scene/node/model.h"
 
 using namespace reone;
 using namespace reone::game;
@@ -678,6 +682,72 @@ std::vector<std::shared_ptr<Object>> pendingAttackTargets(Game &game, const Crea
 }
 
 } // namespace
+
+// A guest's Bash on a locked Taris door went out as an attack on the door and
+// the host refused every one as target_invalid, since an attack had to name a
+// creature (playtest 2026-12-06). The target menu's attack entry on a locked
+// door or placeable is its bash: the host takes it where the menu offers it
+// and puts it on the guest's round, as Game::sendAttack does for the host.
+TEST_F(CoopNetTest, a_guest_bashes_a_locked_door_or_placeable_the_menu_offers_it_on) {
+    traskJoins();
+    // A door or placeable at no hit points reads as destroyed (Door::isDead);
+    // one from a template has its own.
+    _door->setMaxHitPoints(15);
+    _door->setCurrentHitPoints(15);
+    // An unlocked door offers no bash.
+    EXPECT_EQ(net::CommandReject::TargetInvalid, check(net::CommandType::Attack, _door->id()));
+    _door->setLocked(true);
+    EXPECT_EQ(net::CommandReject::None, check(net::CommandType::Attack, _door->id()));
+    // A plot door, and any door while the area restricts the player, offer none.
+    _door->setPlotFlag(true);
+    EXPECT_EQ(net::CommandReject::TargetInvalid, check(net::CommandType::Attack, _door->id()));
+    _door->setPlotFlag(false);
+    _area->setPlayerRestrictMode(1);
+    EXPECT_EQ(net::CommandReject::TargetInvalid, check(net::CommandType::Attack, _door->id()));
+    _area->setPlayerRestrictMode(0);
+
+    auto chest = _game->newPlaceable();
+    chest->setTag("tar_footlker");
+    chest->setPosition(glm::vec3(4.0f, 1.0f, 0.0f));
+    chest->setUsable(true);
+    chest->setHasInventory(true);
+    chest->setMaxHitPoints(10);
+    chest->setCurrentHitPoints(10);
+    _area->add(chest);
+    EXPECT_EQ(net::CommandReject::TargetInvalid, check(net::CommandType::Attack, chest->id())) << "not locked";
+    chest->setLocked(true);
+    EXPECT_EQ(net::CommandReject::None, check(net::CommandType::Attack, chest->id()));
+    chest->setPlotFlag(true);
+    EXPECT_EQ(net::CommandReject::TargetInvalid, check(net::CommandType::Attack, chest->id()));
+}
+
+TEST_F(CoopNetTest, a_guests_bash_goes_on_its_round_without_entering_combat_mode) {
+    traskJoins();
+    _door->setMaxHitPoints(15);
+    _door->setCurrentHitPoints(15);
+    _door->setLocked(true);
+    net::Command bash;
+    bash.type = net::CommandType::Attack;
+    bash.actor = _trask->id();
+    bash.target = _door->id();
+    CoopCommandTargets targets;
+    ASSERT_EQ(net::CommandReject::None, validateCoopCommand(*_game, bash, _trask->id(), targets));
+    ASSERT_EQ(_trask, targets.actor) << "the guest's own creature bashes, not the host's";
+    executeCoopCommand(*_game, bash, targets);
+
+    ASSERT_EQ(1u, _trask->actions().size());
+    EXPECT_EQ(ActionType::CombatDispatch, _trask->actions().front()->type()) << "the round's dispatcher runs it";
+    EXPECT_EQ(_door->id(), _trask->getAttemptedAttackTarget());
+    auto pending = pendingAttackTargets(*_game, *_trask);
+    ASSERT_EQ(1u, pending.size());
+    EXPECT_EQ(std::static_pointer_cast<Object>(_door), pending.front());
+    SmallVector<Combat::PendingEntry, 4> entries;
+    _game->combat().pendingScheduled(*_trask, entries);
+    ASSERT_TRUE(entries.front().command);
+    EXPECT_TRUE(entries.front().command->get().isUserAction()) << "the player's order";
+    EXPECT_FALSE(_trask->partyCombatMode()) << "a bash, as the host's menu gives it, enters no combat mode";
+    EXPECT_TRUE(_player->actions().empty()) << "the host's character is left alone";
+}
 
 TEST_F(CoopNetTest, validated_commands_queue_the_actions_a_click_queues) {
     traskJoins();
@@ -2531,6 +2601,12 @@ public:
      * A Paired Mode guest in the host's module, its character sent and its
      * slot waiting: the host has not brought the character in yet.
      */
+    /** The guest plays in the host's module (Bonds/story mode, not Paired). */
+    static void guestInHostModule(CoopSession &session) {
+        session._moduleLoaded = true;
+        session._module.module = "end_m01aa";
+    }
+
     static void pairedGuestWaitsInModule(CoopSession &session) {
         session._config.mode = "paired";
         session._clientState = CoopSession::ClientState::Joined;
@@ -3112,6 +3188,45 @@ TEST_F(CoopClientSessionTest, a_guest_character_the_hosts_save_rebuilt_leaves_on
     EXPECT_EQ(1, bodies) << "one body for the guest's character";
 }
 
+// Playtest 2026-12-06 (v0.2.13, end_m01aa): end_door08's OnFailToOpen
+// script (k_pend_door20) destroys Carth where he stands on the bridge, with
+// the fade. The host's body faded; the guest's, released the same way,
+// never did, since a client runs no Area::update: Carth stood on the bridge
+// beside both players for the rest of the visit, on the guest's screen only.
+TEST_F(CoopClientSessionTest, a_creature_the_host_destroys_alive_fades_out_on_the_guest) {
+    constexpr uint32_t kHostCarth = 61;
+    auto carth = addCreature("Carth", glm::vec3(35.2f, 161.4f, 0.0f), Faction::Friendly1);
+    carth->setFadeOutTime(8000); // a creature's own, as its template load sets
+    auto root = std::make_shared<graphics::ModelNode>(0, "root_node", glm::vec3(0.0f), glm::quat(1.0f, 0.0f, 0.0f, 0.0f), true, nullptr);
+    auto model = std::make_shared<graphics::Model>("p_carthbb", graphics::MdlClassification::character, root,
+                                                   std::vector<std::shared_ptr<graphics::Animation>>(), "", 1.0f);
+    auto body = std::make_shared<scene::ModelSceneNode>(model, scene::ModelUsage::Creature, _sceneGraph, _engine.services().graphics,
+                                                        _engine.services().audio, _engine.services().resource);
+    TestGameModule::setSceneNode(*carth, body);
+    TestCoopSession::bindReplica(*_session, kHostCarth, carth->id());
+    TestCoopSession::setReplicaTag(*_session, kHostCarth, "Carth");
+
+    // The host's state drops him.
+    net::EntityRecord removed;
+    removed.fields = net::kFieldRemoved;
+    removed.state.id = kHostCarth;
+    TestCoopSession::applyEntity(*_session, removed);
+    constexpr float kTick = 1.0f / 30.0f;
+    CoopSession::presentAreaForViewer(*_area, kTick);
+    EXPECT_EQ(nullptr, _game->getObjectById(carth->id())) << "the object goes at once";
+    ASSERT_EQ(1u, TestGameModule::releasedBodyCount(*_area)) << "its body stays to fade, as on the host";
+
+    // The host's fade: the creature's fade-out time, then two seconds.
+    for (int i = 0; i < 30 * 9; ++i) {
+        CoopSession::presentAreaForViewer(*_area, kTick);
+    }
+    EXPECT_EQ(1u, TestGameModule::releasedBodyCount(*_area)) << "still fading";
+    for (int i = 0; i < 30 * 2; ++i) {
+        CoopSession::presentAreaForViewer(*_area, kTick);
+    }
+    EXPECT_EQ(0u, TestGameModule::releasedBodyCount(*_area)) << "gone from the guest's screen too";
+}
+
 TEST_F(CoopClientSessionTest, held_keys_with_nothing_to_drive_say_so) {
     // Row 13: no silent input loss. With no module loaded the keys are not
     // read; the notice itself is what the player sees once they are.
@@ -3259,6 +3374,12 @@ TEST(CoopStandIn, rules_come_from_the_section_table) {
     EXPECT_EQ(CoopStandInRule::Watch, coopStandInRule("stunt_34"));
     EXPECT_EQ(CoopStandInRule::Play, coopStandInRule("stunt"));
     EXPECT_EQ(CoopStandInRule::Watch, coopStandInRule("tar_m02ae"));
+    // Only the cantina's duel ring is one-on-one; the story solos are whole modules.
+    EXPECT_TRUE(coopStandInDuelRing("tar_m02ae"));
+    EXPECT_TRUE(coopStandInDuelRing("TAR_M02AE"));
+    for (const char *solo : {"lev_m40ac", "korr_m39aa", "sta_m45ac", "sta_m45ad", "unk_m44ab", "stunt_34", "tar_m02aa", "tar_m02af"}) {
+        EXPECT_FALSE(coopStandInDuelRing(solo)) << solo;
+    }
 }
 
 TEST(CoopStandIn, the_template_field_round_trips_and_refuses_junk) {
@@ -4069,6 +4190,56 @@ TEST_F(CoopPairedSessionTest, a_saved_guest_character_at_the_full_dark_side_take
     auto guest = _game->getObjectById<Creature>(guestId());
     ASSERT_TRUE(guest);
     EXPECT_EQ(62, guest->goodEvil());
+}
+
+// Playtest 2026-12-06: entering the Taris Upper City cantina (tar_m02ae) the
+// Paired Mode guest had no character: the module's Watch rule, meant for the
+// duel ring, held the guest's character out of the whole cantina, so the slot
+// stayed waiting, even after a reconnect. The hub keeps it; story solos do not.
+TEST_F(CoopPairedSessionTest, the_guest_s_character_plays_the_upper_city_cantina) {
+    TestGameModule::setActiveModuleName(*_game, "tar_m02ae");
+    join(sampleGuest());
+    tick();
+    auto guest = _game->getObjectById<Creature>(guestId());
+    ASSERT_TRUE(guest) << "the guest has its character in the cantina";
+    auto slots = _client.take<net::SlotAssign>(net::MessageType::SlotAssign);
+    ASSERT_FALSE(slots.empty());
+    EXPECT_EQ(net::SlotStatus::Guest, slots.back().status);
+    EXPECT_EQ(guest->id(), slots.back().creatureId);
+}
+
+TEST_F(CoopPairedSessionTest, a_story_solo_still_holds_the_guest_s_character_out) {
+    TestGameModule::setActiveModuleName(*_game, "korr_m39aa");
+    join(sampleGuest());
+    tick();
+    EXPECT_EQ(0u, guestId()) << "Naga Sadow's tomb: the guest spectates";
+}
+
+TEST_F(CoopFreeSessionTest, free_mode_keeps_the_cantina_s_watch_rule) {
+    TestGameModule::setActiveModuleName(*_game, "tar_m02ae");
+    join(sampleGuest());
+    tick();
+    EXPECT_EQ(0u, guestId());
+}
+
+// The duel's scene jumps the leader into the ring: the guest's character stays
+// on the cantina floor, and is not brought along when the scene ends.
+TEST_F(CoopPairedSessionTest, the_guest_s_character_stays_outside_the_cantina_duel_ring) {
+    TestGameModule::setActiveModuleName(*_game, "tar_m02ae");
+    join(sampleGuest());
+    tick();
+    auto guest = _game->getObjectById<Creature>(guestId());
+    ASSERT_TRUE(guest);
+    const glm::vec3 floor = guest->position();
+    _game->globalFade().request(GlobalFade::Direction::Out, 0.0f, 0.0f, glm::vec3(0.0f), GlobalFade::Source::Script);
+    _game->globalFade().update(0.0f);
+    const glm::vec3 from = _player->position();
+    const glm::vec3 ring(40.0f, 20.0f, 0.0f);
+    _player->setPosition(ring);
+    _session->onScriptedJump(*_player, from, ring);
+    EXPECT_EQ(0u, _session->guestSceneJumps());
+    EXPECT_EQ(floor, guest->position());
+    EXPECT_EQ(guest->id(), guestId()) << "the same character, still in the cantina";
 }
 
 TEST_F(CoopFreeSessionTest, a_free_mode_guest_keeps_its_own_alignment) {
@@ -10968,6 +11139,64 @@ TEST_F(CoopClientSessionTest, a_creature_the_client_builds_without_a_template_st
     EXPECT_EQ(kNeutralGoodEvil, local->goodEvil()) << "0 would be the very-evil head";
 }
 
+// Playtest 2026-12-06 (Paired Mode): the party held five medpacs and the
+// guest's HUD offered none. The guest's own character is built on the client
+// without a template, so it had no race, and every human-only item (K1's
+// medpacs among them) was refused it.
+TEST_F(CoopClientSessionTest, a_guest_s_own_character_built_without_a_template_is_human) {
+    auto appearance = standInTable({"modeltype", "race"}, {{"B", "6"}});
+    ON_CALL(_engine.resourceModule().twoDas(), get("appearance")).WillByDefault(Return(appearance));
+    net::EntityRecord record;
+    record.fields = net::kFieldIdentity | net::kFieldPosition | net::kFieldFlags;
+    record.state.id = 9212;
+    record.state.type = static_cast<uint8_t>(ObjectType::Creature);
+    record.state.tag = "coop_guest_1";
+    record.state.appearance = 0;
+    record.state.flags = net::kFlagVisible;
+    TestCoopSession::applyEntity(*_session, record);
+    auto guest = std::dynamic_pointer_cast<Creature>(_session->localObjectForHost(9212));
+    ASSERT_TRUE(guest);
+    EXPECT_EQ(RacialType::Human, guest->racialType()) << "the race the host gives every guest character";
+
+    record.state.id = 9213;
+    record.state.tag = "saved_npc";
+    TestCoopSession::applyEntity(*_session, record);
+    auto other = std::dynamic_pointer_cast<Creature>(_session->localObjectForHost(9213));
+    ASSERT_TRUE(other);
+    EXPECT_EQ(RacialType::Unknown, other->racialType()) << "other shells keep what the host has not said";
+}
+
+TEST_F(CoopNetTest, a_client_offers_a_human_only_medpac_to_a_leader_without_a_race) {
+    auto baseItems = standInTable({"itemtype", "droidorhuman"}, {{std::to_string(Item::kMedicalItemType), "1"}});
+    ON_CALL(_engine.resourceModule().twoDas(), get("baseitems")).WillByDefault(Return(baseItems));
+    auto blueprint = Gff::Builder()
+                         .field(Gff::Field::newResRef("TemplateResRef", "g_i_medeqpmnt01"))
+                         .field(Gff::Field::newInt("BaseItem", 0))
+                         .build();
+    ON_CALL(_engine.resourceModule().gffs(), get("g_i_medeqpmnt01", ResType::Uti)).WillByDefault(Return(blueprint));
+    auto medpac = _game->newItemFromBlueprint("g_i_medeqpmnt01");
+    ASSERT_TRUE(medpac);
+    ASSERT_EQ(Item::kMedicalItemType, medpac->itemType());
+    ASSERT_EQ(Item::DroidOrHuman::HumanOnly, medpac->droidOrHuman());
+    auto shell = addCreature("coop_guest_1", glm::vec3(0.0f), Faction::Player);
+    ASSERT_EQ(RacialType::Unknown, shell->racialType());
+
+    // Single-player and host rules still ask for a human.
+    EXPECT_FALSE(isLeaderUsableItem(*shell, *medpac, LeaderUsableFlags::healing));
+
+    // A co-op client leaves the race to the host, which checks the real
+    // creature when the use request arrives.
+    auto [host, client] = net::createLoopbackPair();
+    CoopConfig config;
+    config.role = CoopRole::Client;
+    config.mode = "paired";
+    _game->setCoopSession(std::make_shared<CoopSession>(*_game, config, std::move(client)));
+    EXPECT_TRUE(isLeaderUsableItem(*shell, *medpac, LeaderUsableFlags::healing)) << "the HUD's medpac slot offers it";
+    shell->setRacialType(RacialType::Droid);
+    EXPECT_FALSE(isLeaderUsableItem(*shell, *medpac, LeaderUsableFlags::healing)) << "a known race is still checked";
+    _game->setCoopSession(nullptr);
+}
+
 // A rejoining guest saw the Endar Spire's dead Jedi standing in their bind
 // pose: its copies were told "dead" but never died here, so nothing posed them.
 TEST_F(CoopClientSessionTest, a_creature_dead_before_the_client_joined_lies_in_a_dead_pose) {
@@ -13354,6 +13583,76 @@ TEST_F(CoopClientSessionTest, a_guest_in_the_lobby_hears_where_its_join_stands_a
     EXPECT_EQ("The host stopped hosting before the game started.", _session->failureMessage());
 }
 
+// Playtest 2026-12-06: the host quit while a guest played; the guest stood
+// frozen in the host's world with no word. The host's goodbye arrived but no
+// close followed it (the host's library went down first), so the guest waited
+// for a timeout and then tried to reconnect to a game that no longer existed.
+TEST_F(CoopClientSessionTest, a_guest_whose_host_says_goodbye_leaves_at_once_without_waiting_for_the_close) {
+    int reconnects = 0;
+    _session->setReconnect([&](std::string &error) -> std::unique_ptr<net::ITransport> {
+        ++reconnects;
+        error = "nobody there";
+        return nullptr;
+    });
+    auto hostSends = [&](const std::vector<uint8_t> &bytes) {
+        std::vector<net::TransportEvent> events;
+        _host->poll(events);
+        ASSERT_TRUE(_host->send(1, bytes, net::SendMode::Reliable));
+        _session->pollNetwork();
+    };
+    _session->pollNetwork(); // connected: the hello goes out
+    net::Welcome welcome;
+    welcome.clientId = 1;
+    welcome.mode = "story";
+    welcome.rejoinToken = 7;
+    hostSends(net::encode(welcome));
+    TestCoopSession::guestInHostModule(*_session);
+    ASSERT_EQ(CoopSession::JoinProgress::Joined, _session->joinProgress());
+
+    // The goodbye, and nothing after it: no close ever comes.
+    hostSends(net::encode(net::Bye {"session ended"}));
+    EXPECT_TRUE(_session->hostEnded());
+    _session->pollNetwork();
+    EXPECT_EQ(CoopSession::JoinProgress::Failed, _session->joinProgress()) << "done with the host on its goodbye";
+    EXPECT_EQ("The host ended the game.", _session->failureMessage());
+    for (int i = 0; i < 3; ++i) {
+        _session->pollNetwork();
+    }
+    EXPECT_EQ(0, reconnects) << "no reconnecting to a host that ended the game";
+    EXPECT_FALSE(_session->statusJson().at("reconnecting").as_bool());
+
+    // The host sees the guest's side close too.
+    std::vector<net::TransportEvent> events;
+    _host->poll(events);
+    EXPECT_TRUE(std::any_of(events.begin(), events.end(), [](const auto &event) {
+        return event.type == net::TransportEventType::Disconnected;
+    }));
+}
+
+// The control: a connection lost without a goodbye (the host's game crashed,
+// the network went) is worth reconnecting to.
+TEST_F(CoopClientSessionTest, a_guest_that_loses_the_host_without_a_goodbye_reconnects) {
+    _session->setReconnect([](std::string &error) -> std::unique_ptr<net::ITransport> {
+        error = "nobody there";
+        return nullptr;
+    });
+    std::vector<net::TransportEvent> events;
+    _session->pollNetwork();
+    _host->poll(events);
+    net::Welcome welcome;
+    welcome.clientId = 1;
+    welcome.mode = "story";
+    _host->send(1, net::encode(welcome), net::SendMode::Reliable);
+    _session->pollNetwork();
+    TestCoopSession::guestInHostModule(*_session);
+    ASSERT_EQ(CoopSession::JoinProgress::Joined, _session->joinProgress());
+
+    _host->close(1, "timed out");
+    _session->pollNetwork();
+    EXPECT_FALSE(_session->hostEnded());
+    EXPECT_EQ(CoopSession::JoinProgress::Reconnecting, _session->joinProgress());
+}
+
 // Playtest 2026-12-05 (taris-stuck): the guest's end. A Paired Mode guest in
 // the host's module whose character the host has not brought in hears why.
 TEST_F(CoopClientSessionTest, a_paired_guest_waiting_through_the_host_s_conversation_is_not_told_to_wait_for_acceptance) {
@@ -14090,6 +14389,64 @@ TEST_F(CoopQuickReconnectTest, a_guest_rejoins_the_same_target_as_the_same_playe
     for (const auto &line : lines) {
         EXPECT_EQ(std::string::npos, line.find("Reconnecting to the host")) << line;
     }
+}
+
+// Playtest 2026-12-06: the host quit (its session's goodbye, then its
+// transport and the networking library went) and the guest stood frozen with
+// no word. Over real sockets, the guest hears well inside the 12 s timeout.
+TEST_F(CoopQuickReconnectTest, a_guest_hears_at_once_when_the_host_quits_and_is_not_offered_a_reconnect) {
+    if (!net::socketTransportAvailable()) {
+        GTEST_SKIP() << "built without GameNetworkingSockets";
+    }
+    RawHost host;
+    ASSERT_TRUE(hostReady(host));
+    ASSERT_TRUE(joinAndPlay(host, 21));
+    TestCoopSession::guestInHostModule(*_game->coop());
+
+    // As CoopSession's destructor and then GnsTransport's do on the host.
+    host.send(host.hellos.back().first, net::Bye {"session ended"});
+    host.transport.reset();
+
+    auto started = std::chrono::steady_clock::now();
+    auto deadline = started + std::chrono::seconds(6);
+    while (std::chrono::steady_clock::now() < deadline && _game->coop() &&
+           _game->coop()->joinProgress() != CoopSession::JoinProgress::Failed) {
+        _game->coop()->pollNetwork();
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    ASSERT_TRUE(_game->coop());
+    ASSERT_EQ(CoopSession::JoinProgress::Failed, _game->coop()->joinProgress())
+        << "the goodbye reached the guest before the host's networking went";
+    EXPECT_TRUE(_game->coop()->hostEnded());
+    EXPECT_EQ("The host ended the game.", _game->coop()->failureMessage());
+    EXPECT_EQ(0, _game->coop()->statusJson().at("reconnects").as_int64()) << "no reconnecting to a game that ended";
+    EXPECT_FALSE(_game->canQuickReconnect()) << "nothing to reconnect to";
+    _menu->update(0.0f);
+    EXPECT_FALSE(shows("Quick reconnect"));
+}
+
+// A host whose transport goes without a goodbye (no session to say it) still
+// closes its connections, so the guest learns at once that the host is gone
+// rather than after the 12 s timeout.
+TEST_F(CoopQuickReconnectTest, a_host_transport_that_goes_closes_its_connections_so_the_guest_hears) {
+    if (!net::socketTransportAvailable()) {
+        GTEST_SKIP() << "built without GameNetworkingSockets";
+    }
+    RawHost host;
+    ASSERT_TRUE(hostReady(host));
+    ASSERT_TRUE(joinAndPlay(host, 22));
+    host.transport.reset();
+
+    auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(6);
+    while (std::chrono::steady_clock::now() < deadline && _game->coop() &&
+           _game->coop()->joinProgress() == CoopSession::JoinProgress::Joined) {
+        _game->coop()->pollNetwork();
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    ASSERT_TRUE(_game->coop());
+    EXPECT_EQ(CoopSession::JoinProgress::Reconnecting, _game->coop()->joinProgress())
+        << "the close arrived: no goodbye, so the guest tries to get back";
+    EXPECT_FALSE(_game->coop()->hostEnded());
 }
 
 TEST_F(CoopQuickReconnectTest, a_failed_quick_reconnect_returns_to_the_join_page_with_the_reason) {
