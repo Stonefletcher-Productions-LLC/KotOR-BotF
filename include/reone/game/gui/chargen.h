@@ -365,6 +365,8 @@ private:
 
     GameGUI *getSubGUI() const;
     std::shared_ptr<scene::ModelSceneNode> getCharacterModel(scene::ISceneGraph &sceneGraph);
+    /** Dresses the preview: the starting clothes, or on a level-up what the member wears. */
+    void dressPreview(Creature &preview);
 
     void setAttributesVisible(bool visible);
 

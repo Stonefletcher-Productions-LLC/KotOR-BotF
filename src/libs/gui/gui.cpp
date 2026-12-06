@@ -47,6 +47,8 @@
 #include "reone/system/exception/validation.h"
 #include "reone/system/logutil.h"
 
+#include <cmath>
+
 using namespace reone::graphics;
 using namespace reone::resource;
 using namespace reone::scene;
@@ -82,8 +84,49 @@ void GUI::load(const Gff &gui) {
             parent.addChildToBack(child);
         }
     }
+    if (_authoredUnitScale > 1.0f) {
+        scaleStockListPrototypes();
+    }
 
     applyLayout();
+}
+
+// A larger-canvas layout pack (1920x1080) can enlarge a list and leave its
+// prototype row at the stock canvas's coordinates, outside the list: its
+// rows, and the icons sized from them, then drew at under half the size of
+// the pack's text, which ran over them (the loot list's "35 Credits"). The
+// prototype takes the pack's canvas like the list it belongs to.
+void GUI::scaleStockListPrototypes() {
+    for (auto &control : _controls) {
+        if (control->controlType() != ControlType::ListBox) {
+            continue;
+        }
+        auto &list = static_cast<ListBox &>(*control);
+        if (!list.hasProtoItem()) {
+            continue;
+        }
+        auto &proto = list.protoItem();
+        const auto &listExtent = list.authoredExtent();
+        auto protoExtent = proto.authoredExtent();
+        const bool inside = protoExtent.left >= listExtent.left && protoExtent.top >= listExtent.top &&
+                            protoExtent.left < listExtent.left + listExtent.width &&
+                            protoExtent.top < listExtent.top + listExtent.height;
+        if (inside || protoExtent.width <= 0 || protoExtent.height <= 0) {
+            continue;
+        }
+        const auto scaled = [this](int value) {
+            return static_cast<int>(std::lround(value * _authoredUnitScale));
+        };
+        protoExtent.left = scaled(protoExtent.left);
+        protoExtent.top = scaled(protoExtent.top);
+        protoExtent.width = scaled(protoExtent.width);
+        protoExtent.height = scaled(protoExtent.height);
+        proto.setAuthoredExtent(protoExtent);
+        proto.setExtent(protoExtent);
+        debug("GUI: list " + list.tag() + "'s prototype row is at stock coordinates; scaled by " +
+                  std::to_string(_authoredUnitScale),
+              LogChannel::GUI);
+    }
 }
 
 void GUI::fitAuthoredMenu(Control &root) {

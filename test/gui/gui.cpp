@@ -11,6 +11,7 @@
 #include <gtest/gtest.h>
 
 #include "../fixtures/engine.h"
+#include "reone/gui/control/listbox.h"
 #include "reone/gui/gui.h"
 #include "reone/gui/tooltip.h"
 #include "reone/resource/gff.h"
@@ -242,3 +243,67 @@ TEST(GUI, the_arrow_keys_pass_over_a_disabled_control_but_stop_on_a_hidden_one) 
 }
 
 } // namespace
+
+namespace {
+
+// A list as a 1920x1080 pack authors it, its prototype row at \p proto.
+std::shared_ptr<Gff> packList(std::string tag, int protoLeft, int protoTop, int protoWidth, int protoHeight, int id) {
+    auto proto = Gff::Builder()
+                     .field(Gff::Field::newInt("CONTROLTYPE", static_cast<int>(ControlType::Button)))
+                     .field(Gff::Field::newCExoString("TAG", tag + "_PROTO"))
+                     .field(Gff::Field::newStruct("EXTENT", extent(protoLeft, protoTop, protoWidth, protoHeight)))
+                     .field(Gff::Field::newStruct("BORDER", Gff::Builder().build()))
+                     .build();
+    return Gff::Builder()
+        .field(Gff::Field::newInt("CONTROLTYPE", static_cast<int>(ControlType::ListBox)))
+        .field(Gff::Field::newCExoString("TAG", std::move(tag)))
+        .field(Gff::Field::newCExoString("Obj_Parent", "TGuiPanel"))
+        .field(Gff::Field::newInt("ID", id))
+        .field(Gff::Field::newStruct("EXTENT", extent(30, 124, 855, 416)))
+        .field(Gff::Field::newStruct("BORDER", Gff::Builder().build()))
+        .field(Gff::Field::newStruct("PROTOITEM", proto))
+        .build();
+}
+
+} // namespace
+
+// K1 HR Menus' container.gui enlarges LB_ITEMS to its 1920x1080 canvas but
+// leaves the prototype row at the stock canvas's place and size, above and
+// outside the list. Its rows and their icons drew at under half the size of
+// the pack's text, which ran over them ("35 Credits"). The prototype takes
+// the pack's canvas; one the pack placed inside its list keeps its size.
+TEST(GUI, a_packs_list_prototype_left_at_stock_coordinates_takes_the_packs_canvas) {
+    TestEngine engine;
+    engine.init();
+    graphics::GraphicsOptions options;
+    options.width = 1920;
+    options.height = 1080;
+    GUIClock clock;
+    Tooltip tooltip(options);
+    GUI gui(options, engine.sceneModule().graphs(), engine.graphicsModule().services(), engine.resourceModule().services(), clock, tooltip);
+    gui.setScaling(IGUI::ScalingMode::Scaled);
+    gui.enableAuthoredMenuCanvas();
+    auto root = Gff::Builder()
+                    .field(Gff::Field::newInt("CONTROLTYPE", static_cast<int>(ControlType::Panel)))
+                    .field(Gff::Field::newCExoString("TAG", "TGuiPanel"))
+                    .field(Gff::Field::newStruct("EXTENT", extent(0, 0, 1920, 1080)))
+                    .field(Gff::Field::newStruct("BORDER", Gff::Builder().build()))
+                    .field(Gff::Field::newList("CONTROLS", {
+                                                               packList("LB_STOCK", 32, 61, 257, 39, 1),
+                                                               packList("LB_PACK", 40, 130, 800, 88, 2),
+                                                           }))
+                    .build();
+    gui.load(*root);
+    ASSERT_NEAR(2.25f, gui.authoredUnitScale(), 1e-4f);
+
+    auto stock = std::static_pointer_cast<ListBox>(gui.findControl("LB_STOCK"));
+    ASSERT_NE(nullptr, stock);
+    const auto &scaled = stock->protoItem().authoredExtent();
+    EXPECT_EQ(88, scaled.height) << "39 stock units are 88 of the pack's";
+    EXPECT_EQ(578, scaled.width);
+
+    auto pack = std::static_pointer_cast<ListBox>(gui.findControl("LB_PACK"));
+    ASSERT_NE(nullptr, pack);
+    EXPECT_EQ(88, pack->protoItem().authoredExtent().height) << "a prototype inside its list is already the pack's";
+    EXPECT_EQ(800, pack->protoItem().authoredExtent().width);
+}
