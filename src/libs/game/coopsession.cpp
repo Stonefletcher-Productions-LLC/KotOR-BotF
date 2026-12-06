@@ -1847,6 +1847,16 @@ CoopClientStage CoopSession::clientStage() const {
         return _joinAnswer == JoinAnswer::Accepted ? CoopClientStage::Accepted : CoopClientStage::Lobby;
     }
     if (_slot.status == SlotStatus::Waiting || _slot.status == SlotStatus::Released) {
+        if (usesGuestCharacters()) {
+            // The host sends Asked only when it holds the request for an
+            // answer (askToJoin). Otherwise the guest's character waits for
+            // the host's scene to end: the host does not bring a new
+            // character into a running conversation or cutscene
+            // (hostUpdateGuests), and the slot stays waiting meanwhile.
+            const bool asked = _joinAnswer == JoinAnswer::Asked;
+            const bool hostInScene = _world.conversation.active || _world.movie;
+            return coopGuestCharacterWait(asked, hostInScene);
+        }
         return CoopClientStage::Waiting;
     }
     return CoopClientStage::None;

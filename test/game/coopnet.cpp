@@ -2370,6 +2370,29 @@ public:
         session.clientShowConversation(conversation);
     }
 
+    /**
+     * A Paired Mode guest in the host's module, its character sent and its
+     * slot waiting: the host has not brought the character in yet.
+     */
+    static void pairedGuestWaitsInModule(CoopSession &session) {
+        session._config.mode = "paired";
+        session._clientState = CoopSession::ClientState::Joined;
+        session._moduleLoaded = true;
+        session._module.module = "end_m01aa";
+        session._guestSent = true;
+        session._slot = net::SlotAssign();
+    }
+
+    /** The host's world as the last snapshot left it: in a conversation or not. */
+    static void hostInConversation(CoopSession &session, bool active) {
+        session._world.conversation.active = active;
+    }
+
+    /** The host's JoinStatus arrived, as clientHandleMessage keeps it. */
+    static void hearJoinAnswer(CoopSession &session, net::JoinAnswer answer) {
+        session.clientHandleMessage(net::encode(net::JoinStatus {answer}));
+    }
+
     /** Every guest of the host runs the session of \p terminal, started at \p tick. */
     static void runTerminal(CoopSession &session, uint32_t terminal, uint64_t tick) {
         for (auto &[connection, client] : session._clients) {
@@ -4181,6 +4204,32 @@ TEST_F(CoopPairedSessionTest, the_guest_s_character_stays_the_same_creature_thro
         EXPECT_EQ(net::SlotStatus::Guest, slot.status) << "the guest's slot never goes to waiting";
         EXPECT_EQ(id, slot.creatureId);
     }
+}
+
+// Playtest 2026-12-05 (taris-stuck): the host, with ask-to-join off, was in
+// a conversation when the guest joined. No answer is asked for; the guest's
+// character comes in when the conversation ends, and the slot waits until then.
+TEST_F(CoopPairedSessionTest, a_guest_who_joins_during_a_host_conversation_comes_in_when_it_ends_without_being_asked) {
+    TestGameModule::setCurrentScreen(*_game, static_cast<int>(Game::Screen::Conversation));
+    join(sampleGuest());
+    for (int i = 0; i < 5; ++i) {
+        tick();
+    }
+    EXPECT_EQ("conversation", std::string(_session->statusJson().at("standIns").as_object().at("pause").as_string()));
+    EXPECT_EQ(0u, guestId()) << "no new character in a running scene";
+    EXPECT_TRUE(_session->pendingJoins().empty()) << "ask-to-join is off";
+    EXPECT_TRUE(_client.take<net::JoinStatus>(net::MessageType::JoinStatus).empty()) << "the guest is never told it was asked";
+    auto slots = _client.take<net::SlotAssign>(net::MessageType::SlotAssign);
+    ASSERT_FALSE(slots.empty());
+    EXPECT_EQ(net::SlotStatus::Waiting, slots.back().status);
+
+    TestGameModule::setCurrentScreen(*_game, static_cast<int>(Game::Screen::InGame));
+    tick();
+    tick();
+    EXPECT_NE(0u, guestId()) << "the character comes in once the conversation ends";
+    slots = _client.take<net::SlotAssign>(net::MessageType::SlotAssign);
+    ASSERT_FALSE(slots.empty());
+    EXPECT_EQ(net::SlotStatus::Guest, slots.back().status);
 }
 
 // #172: the guest's character held for a host cutscene takes no steering
@@ -12299,6 +12348,21 @@ TEST(CoopJoinStatus, the_guests_lines_move_and_keep_their_width) {
     EXPECT_EQ("Waiting for the host to accept you or free a companion   ", coopClientLine(CoopClientStage::Waiting, false, 0.0));
     EXPECT_EQ("Connecting to the host.  ", coopClientLine(CoopClientStage::Connecting, true, 0.6));
     EXPECT_EQ("", coopClientLine(CoopClientStage::None, true, 0.6));
+    EXPECT_EQ("The host is in a conversation or cutscene. You join when it ends   ",
+              coopClientLine(CoopClientStage::WaitingForScene, true, 0.0));
+    EXPECT_EQ("Joining the host's game   ", coopClientLine(CoopClientStage::Arriving, true, 0.0));
+}
+
+// Playtest 2026-12-05 (taris-stuck): a Paired Mode host with ask-to-join off
+// was in a conversation when the guest joined. The host brings no new
+// character into a running scene, so the guest's slot stayed waiting, and its
+// screen said "Waiting for the host to accept you" for the whole scene though
+// nobody was asked anything. Only a request the host holds waits for an answer.
+TEST(CoopJoinStatus, a_paired_guest_waits_for_an_answer_only_when_the_host_was_asked) {
+    EXPECT_EQ(CoopClientStage::Waiting, coopGuestCharacterWait(true, false));
+    EXPECT_EQ(CoopClientStage::Waiting, coopGuestCharacterWait(true, true)) << "the answer is what the host has to act on";
+    EXPECT_EQ(CoopClientStage::WaitingForScene, coopGuestCharacterWait(false, true));
+    EXPECT_EQ(CoopClientStage::Arriving, coopGuestCharacterWait(false, false));
 }
 
 TEST_F(CoopSessionTest, the_host_sees_a_guest_load_its_module_and_then_play) {
@@ -12654,6 +12718,26 @@ TEST_F(CoopClientSessionTest, a_guest_in_the_lobby_hears_where_its_join_stands_a
     _session->pollNetwork();
     EXPECT_EQ(CoopSession::JoinProgress::Failed, _session->joinProgress());
     EXPECT_EQ("The host stopped hosting before the game started.", _session->failureMessage());
+}
+
+// Playtest 2026-12-05 (taris-stuck): the guest's end. A Paired Mode guest in
+// the host's module whose character the host has not brought in hears why.
+TEST_F(CoopClientSessionTest, a_paired_guest_waiting_through_the_host_s_conversation_is_not_told_to_wait_for_acceptance) {
+    TestCoopSession::pairedGuestWaitsInModule(*_session);
+    ASSERT_FALSE(_session->clientInLobby());
+    TestCoopSession::hostInConversation(*_session, true);
+    EXPECT_EQ(CoopClientStage::WaitingForScene, _session->clientStage());
+    EXPECT_EQ("The host is in a conversation or cutscene. You join when it ends   ",
+              coopClientLine(_session->clientStage(), true, 0.0));
+
+    TestCoopSession::hostInConversation(*_session, false);
+    EXPECT_EQ(CoopClientStage::Arriving, _session->clientStage()) << "nobody was asked: no acceptance to wait for";
+
+    // A host that asks: the request is with it, whatever it is doing.
+    TestCoopSession::hearJoinAnswer(*_session, net::JoinAnswer::Asked);
+    TestCoopSession::hostInConversation(*_session, true);
+    EXPECT_EQ(CoopClientStage::Waiting, _session->clientStage());
+    EXPECT_EQ("Waiting for the host to accept you   ", coopClientLine(_session->clientStage(), true, 0.0));
 }
 
 /** The Co-op screen in the main menu, hosting with the host still in its menus. */
