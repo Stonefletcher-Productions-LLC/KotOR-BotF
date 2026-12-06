@@ -143,6 +143,11 @@ public:
     void update(float dt) override;
     void render(const glm::ivec2 &screenSize, const glm::ivec2 &offset, scene::IRenderPass &pass) override;
 
+    int cellSize() const { return _cellSize; }
+    const glm::ivec2 &cellOrigin() const { return _cellOrigin; }
+    const glm::ivec2 &cellStep() const { return _cellStep; }
+    const CellStyle &cellStyle() const { return _cellStyle; }
+
     void setColumnCount(int count);
     void setCellSize(int size);
     void setCellSpacing(int x, int y);

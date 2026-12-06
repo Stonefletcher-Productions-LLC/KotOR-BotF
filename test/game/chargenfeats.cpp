@@ -62,18 +62,15 @@ struct FeatChart {
     int focusCleared {0};
     std::vector<std::string> chosen;
 
-    explicit FeatChart(int rows) {
-        resource::generated::GUI_CONTROLS definition;
-        definition.CONTROLTYPE = static_cast<int>(ControlType::ListBox);
-        definition.EXTENT.WIDTH = 400;
-        definition.EXTENT.HEIGHT = 300;
-        resource::generated::GUI_CONTROLS_PROTOITEM proto;
-        proto.CONTROLTYPE = static_cast<int>(ControlType::Button);
-        proto.EXTENT.WIDTH = 400;
-        proto.EXTENT.HEIGHT = 20;
-        definition.PROTOITEM = std::move(proto);
+    explicit FeatChart(int rows) :
+        FeatChart(rows, stockList(), 1.0f) {}
+
+    // A list as \p definition lays it out, on a canvas of \p authoredUnits
+    // authored units to the stock unit.
+    FeatChart(int rows, const resource::generated::GUI_CONTROLS &definition, float authoredUnits) {
         list.load(definition, false);
 
+        panel.authoredUnits = authoredUnits;
         ON_CALL(panel, scale()).WillByDefault(Return(1.0f));
         ON_CALL(panel, newControl(ControlType::IconChain, _)).WillByDefault(Invoke([this](ControlType, std::string tag) {
             auto made = std::make_unique<IconChain>(gui, engine.services().scene.graphs, localGraphics.module.services(),
@@ -98,7 +95,41 @@ struct FeatChart {
             chain->addItem(std::move(item));
         }
     }
+
+    static resource::generated::GUI_CONTROLS stockList() {
+        resource::generated::GUI_CONTROLS definition;
+        definition.CONTROLTYPE = static_cast<int>(ControlType::ListBox);
+        definition.EXTENT.WIDTH = 400;
+        definition.EXTENT.HEIGHT = 300;
+        resource::generated::GUI_CONTROLS_PROTOITEM proto;
+        proto.CONTROLTYPE = static_cast<int>(ControlType::Button);
+        proto.EXTENT.WIDTH = 400;
+        proto.EXTENT.HEIGHT = 20;
+        definition.PROTOITEM = std::move(proto);
+        return definition;
+    }
 };
+
+// LB_FEATS as a 1920x1080 layout pack draws it: the list enlarged to the
+// pack's canvas, its prototype row left at stock coordinates, outside it.
+resource::generated::GUI_CONTROLS packList() {
+    resource::generated::GUI_CONTROLS definition;
+    definition.CONTROLTYPE = static_cast<int>(ControlType::ListBox);
+    definition.EXTENT.LEFT = 141;
+    definition.EXTENT.TOP = 304;
+    definition.EXTENT.WIDTH = 816;
+    definition.EXTENT.HEIGHT = 610;
+    definition.BORDER.DIMENSION = 2;
+    definition.PADDING = 4;
+    resource::generated::GUI_CONTROLS_PROTOITEM proto;
+    proto.CONTROLTYPE = static_cast<int>(ControlType::Button);
+    proto.EXTENT.LEFT = 68;
+    proto.EXTENT.TOP = 141;
+    proto.EXTENT.WIDTH = 245;
+    proto.EXTENT.HEIGHT = 56;
+    definition.PROTOITEM = std::move(proto);
+    return definition;
+}
 
 // Clicks down the left of the chart until a cell takes it: the first
 // visible row's first cell, which the click picks out.
@@ -170,4 +201,30 @@ TEST(CharGenFeats, every_step_has_a_name_in_the_log) {
     for (int screen = static_cast<int>(CharGenScreen::ClassSelection); screen <= static_cast<int>(CharGenScreen::Prestige); ++screen) {
         EXPECT_STRNE("unknown", charGenScreenName(static_cast<CharGenScreen>(screen)));
     }
+}
+
+TEST(CharGenFeats, a_layout_packs_chart_keeps_its_cells_inside_the_list_at_the_packs_size) {
+    // 1920x1080 over KotOR's 640x480: 2.25 authored units to the stock unit.
+    FeatChart chart(12, packList(), 2.25f);
+    const auto &chain = *chart.chain;
+
+    EXPECT_EQ(90, chain.cellSize()) << "the cells grow with the pack's canvas";
+    EXPECT_EQ(72, chain.cellStyle().iconSize);
+    EXPECT_EQ(72, chain.cellStyle().linkSize.x);
+
+    // The prototype lies outside the list: the cells take the list's room
+    // inside its border, not the prototype's place left of the panel.
+    EXPECT_GE(chain.cellOrigin().x, 0) << "the first column starts inside the list";
+    EXPECT_GE(chain.cellOrigin().y, 0) << "the first row starts inside the list";
+    const int rowsBottom = chain.cellOrigin().y + 4 * chain.cellStep().y + chain.cellSize();
+    EXPECT_LE(rowsBottom, chain.extent().height) << "five rows fit in the list";
+    const int columnsRight = chain.cellOrigin().x + 2 * chain.cellStep().x + chain.cellSize();
+    EXPECT_LE(columnsRight, chain.extent().width) << "three columns fit in the list";
+}
+
+TEST(CharGenFeats, a_stock_charts_cells_keep_their_stock_size_and_place) {
+    FeatChart chart(12);
+    EXPECT_EQ(40, chart.chain->cellSize());
+    EXPECT_EQ(32, chart.chain->cellStyle().iconSize);
+    EXPECT_EQ(0, chart.chain->cellOrigin().x) << "the cells start where the prototype does";
 }

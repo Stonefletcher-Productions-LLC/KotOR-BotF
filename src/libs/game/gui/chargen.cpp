@@ -30,6 +30,7 @@
 #include "reone/game/di/services.h"
 #include "reone/game/game.h"
 #include "reone/game/object/creature.h"
+#include "reone/game/object/item.h"
 #include "reone/game/party.h"
 #include "reone/game/physicalcombatrules.h"
 #include "reone/game/portraits.h"
@@ -352,7 +353,13 @@ void CharacterGeneration::startLevelUp(const std::shared_ptr<Creature> &member, 
     character.portraitId = partyLeader->portraitId();
     character.gender = partyLeader->gender();
     character.attributes = partyLeader->attributes();
+    const bool sameAppearance = character.appearance == _character.appearance;
     setCharacter(std::move(character));
+    // The preview shows what the member wears now, so it is made again even
+    // when the appearance is the one it last showed.
+    if (sameAppearance) {
+        reloadCharacterModel();
+    }
 
     // The level the character is rising to, after its caption when the
     // panel has no separate level caption.
@@ -833,7 +840,7 @@ std::shared_ptr<ModelSceneNode> CharacterGeneration::getCharacterModel(ISceneGra
         _game.newPresentationCreature(sceneGraph.name());
     creature->setFacing(-glm::half_pi<float>());
     creature->setAppearance(_character.appearance);
-    creature->equip("g_a_clothes01");
+    dressPreview(*creature);
     creature->loadAppearance();
     creature->updateModelAnimation();
 
@@ -841,6 +848,24 @@ std::shared_ptr<ModelSceneNode> CharacterGeneration::getCharacterModel(ISceneGra
     model->attach("cgbody_light", *creature->sceneNode());
 
     return model;
+}
+
+// A new character wears the starting clothes. A level-up shows the member
+// as they are dressed: their armour and headgear, made afresh from the
+// items' blueprints so the member's own items stay theirs. Before this the
+// level-up always showed the starting clothes.
+void CharacterGeneration::dressPreview(Creature &preview) {
+    std::shared_ptr<Creature> member = _type == Type::LevelUp ? _levelUpMember.resolve() : nullptr;
+    if (!member) {
+        preview.equip("g_a_clothes01");
+        return;
+    }
+    for (int slot : {InventorySlots::body, InventorySlots::head}) {
+        std::shared_ptr<Item> item = member->getEquippedItem(slot);
+        if (item && !item->blueprintResRef().empty()) {
+            preview.equip(item->blueprintResRef());
+        }
+    }
 }
 
 void CharacterGeneration::updateAttributes() {
