@@ -3068,6 +3068,10 @@ private:
     std::chrono::steady_clock::time_point _coopPreparationStarted;
     std::shared_ptr<CoopScriptAnalysis> _coopScriptAnalysis; // shared: incomplete here
     std::shared_ptr<std::ofstream> _coopRecord;
+    /** Where the recorder writes; reopened from here to commit the file's size. */
+    std::filesystem::path _coopRecordPath;
+    /** Lines written since the recorder file was last reopened. */
+    int _coopRecordUnsynced {0};
     double _coopRecordClock {0.0};
     double _coopRecordNext {0.0};
     void recordCoopState(float frameTime);

@@ -297,6 +297,12 @@ public:
      * the module's opening window open, so the conversation after it is still held.
      */
     void hostKeepOpeningThroughMovie();
+    /**
+     * Host (R): a movie that starts while another holds the ticks (the next
+     * of back-to-back transition movies) goes to the guests at once; no tick
+     * would carry it.
+     */
+    void hostSendMovieChange();
     /** Host: a movie started; clients play the same one from their install. */
     void onMovieStarted(const std::string &name);
     /**
@@ -427,6 +433,13 @@ public:
      * drops: the AI takes the companion over until the player rejoins.
      */
     bool isPlayerControlled(uint32_t creatureId) const;
+
+    /**
+     * Host: shows a notice to the player whose client controls this creature
+     * (a guest's door that would not open, say). False when no client does:
+     * the host's own creatures tell the host's screen as before.
+     */
+    bool tellController(uint32_t creatureId, net::NoticeKind kind, const std::string &text);
 
     /** Host: a player's stand-in (design item 12): outside the party, driven by its player. */
     bool isStandIn(uint32_t creatureId) const;
@@ -846,6 +859,7 @@ private:
         // Paired Mode: the guest's character stays in the world through a host
         // conversation or cutscene, held still and taking no orders (#172).
         bool heldForScene {false};
+        bool hiddenForScene {false}; // Paired Mode: left out of the host's cinematic scene (item 8)
         uint64_t terminalStartTick {0};
         std::vector<uint8_t> reputationSent; // the reputation table this client was last sent
         std::vector<uint8_t> mapSent;        // the shared-map message this client was last sent
@@ -865,6 +879,7 @@ private:
         uint64_t steerTicks {0};     // ticks a creature moved under steering
         uint64_t steerTurned {0};    // of those, ticks something in the way turned its step (driveLeader slid it)
         uint64_t steerStayed {0};    // of those, ticks it did not move at all
+        int steerStayRun {0};        // ticks in a row it did not move (stuck where it was put)
         uint64_t slotResendTick {0}; // the last time a stale actor id made the host repeat the slot
         // Stand-ins this player had earlier in this module visit: a steer or
         // command still naming one (in flight across a respawn) is for the new one.
@@ -1270,6 +1285,7 @@ private:
     std::string _hostMovieName;
     /** Client: the host's movie this install has no copy of (not looked for again until it ends). */
     std::string _clientMovieMissing;
+    std::string _clientMovieShown; // the host's movie this guest is showing (R: the next one replaces it)
     std::string _lastNotice;
     std::chrono::steady_clock::time_point _lastNoticeAt {};
     std::deque<std::string> _notices;
@@ -1399,6 +1415,15 @@ private:
     void hostHoldGuestForScene(HostClient &client, Creature &creature);
     /** Host: close the store, bench and container this guest has open (its character leaves, or a scene holds it). */
     void hostCloseGuestScreens(HostClient &client);
+    /**
+     * Paired Mode (item 8): the host's scene is staged for the campaign's own
+     * party: a scripted cutscene, an animated-cutscene conversation, or a
+     * conversation shot through a placed or animated camera. A conversation
+     * through the ordinary dialog camera (a shopkeeper's) is not.
+     */
+    bool hostSceneIsCinematic() const;
+    /** Paired Mode: leave the guest's character out of the scene, or bring it back; it is never despawned. */
+    void hostHideGuestForScene(HostClient &client, Creature &creature, bool hide);
     /** Paired Mode: the guest's character stays for a host scene and takes no orders (#172). */
     bool hostGuestHeldForScene(const HostClient &client, uint32_t controlled) const {
         return client.heldForScene && controlled != 0 && controlled == client.guestId;

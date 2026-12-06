@@ -816,6 +816,16 @@ struct RawClient {
 
 } // namespace
 
+// The game knows the session (it tells it which movie starts, say) for a scope.
+struct SessionOnGame {
+    Game &game;
+    SessionOnGame(Game &game, std::shared_ptr<CoopSession> session) :
+        game(game) {
+        game.setCoopSession(std::move(session));
+    }
+    ~SessionOnGame() { game.setCoopSession(nullptr); }
+};
+
 class CoopSessionTest : public CoopNetTest {
 protected:
     void SetUp() override {
@@ -2172,6 +2182,25 @@ namespace game {
 // tests has no client game to replicate into (v15_vfx_leftovers.md).
 class TestCoopSession {
 public:
+    // Paired Mode: the slot names a companion while the guest plays its own character.
+    static void slotNamesCompanion(CoopSession &session, const Creature &companion) {
+        auto &client = session._clients.begin()->second;
+        client.slot.status = net::SlotStatus::Assigned;
+        client.slot.creatureId = companion.id();
+        client.slot.tag = companion.tag();
+        client.playingCompanion = false;
+    }
+
+    // The player name the host puts over each creature of the area.
+    static std::map<uint32_t, std::string> hostLooks(const CoopSession &session, Game &game) {
+        std::map<uint32_t, std::string> names;
+        for (const auto &object : game.module()->area()->getObjectsByType(ObjectType::Creature)) {
+            net::EntityLook look;
+            session.hostFillLook(*std::static_pointer_cast<Creature>(object), look);
+            names[object->id()] = look.playerName;
+        }
+        return names;
+    }
     static void receiveSlotInLoadedModule(CoopSession &session, const net::SlotAssign &slot) {
         session._moduleLoaded = true;
         session.clientHandleMessage(net::encode(slot));
@@ -2208,6 +2237,13 @@ public:
         session._slot.tag = "coop_standin_" + std::to_string(clientId);
     }
 
+    static void setGuestSlot(CoopSession &session, uint32_t clientId, uint32_t hostId) {
+        session._welcome.clientId = clientId;
+        session._slot.status = net::SlotStatus::Guest;
+        session._slot.creatureId = hostId;
+        session._moduleLoaded = true;
+    }
+
     static void setReplicaTag(CoopSession &session, uint32_t hostId, const std::string &tag) {
         session._replicas[hostId].state.tag = tag;
         session._replicas[hostId].state.id = hostId;
@@ -2241,6 +2277,18 @@ public:
     }
 
     /** The guest has joined and has the host's module loaded. */
+    /** A snapshot of only the world state, arrived for the jitter buffer at this host tick. */
+    static void bufferWorld(CoopSession &session, uint32_t tick, const net::WorldState &world) {
+        auto recon = std::make_shared<CoopSession::Recon>();
+        recon->tick = tick;
+        recon->world = world;
+        session._buffer[tick] = recon;
+    }
+
+    static void clientTick(CoopSession &session, float dt) {
+        session.clientTick(dt);
+    }
+
     static void joinLoaded(CoopSession &session) {
         session._clientState = CoopSession::ClientState::Joined;
         session._moduleLoaded = true;
@@ -2667,6 +2715,49 @@ TEST_F(CoopSessionTest, a_guest_s_terminal_session_waits_while_its_conversation_
 // end_m01aa loads. Time in the movie is not time in the module, so Trask's
 // opening conversation is still held for a join request made in character
 // creation. A movie long after the load changes nothing.
+// R: back-to-back movies. The first starts in a tick and its snapshot says
+// so; the next starts from the frame while the movie holds the ticks, so the
+// host sends it from the network pump at a tick of its own.
+TEST_F(CoopSessionTest, the_host_s_next_movie_goes_to_the_guest_without_a_tick) {
+    SessionOnGame attached(*_game, _session); // the game tells the session which movie starts
+    _client.send(hello());
+    exchange();
+    tick();
+    tick();
+    auto first = std::make_shared<NiceMock<movie::MockMovie>>();
+    auto second = std::make_shared<NiceMock<movie::MockMovie>>();
+    ON_CALL(*first, isFinished()).WillByDefault(Return(true));
+    EXPECT_CALL(_engine.resourceModule().movies(), get("01a")).WillOnce(Return(first));
+    EXPECT_CALL(_engine.resourceModule().movies(), get("01b")).WillOnce(Return(second));
+    _client.inbox.clear();
+    _game->queueMovie("01a", true);
+    _game->queueMovie("01b", true);
+    ASSERT_TRUE(_game->playMovieQueue());
+    exchange(); // started outside a tick, it goes as the next does
+    auto names = [&]() {
+        std::vector<std::string> result;
+        for (auto &snapshot : _client.take<net::Snapshot>(net::MessageType::Snapshot)) {
+            if (snapshot.worldFields & net::kWorldMovie) {
+                result.push_back(snapshot.world.movie ? snapshot.world.movieName : std::string("-"));
+            }
+        }
+        _client.inbox.clear();
+        return result;
+    };
+    ASSERT_EQ(std::vector<std::string> {"01a"}, names());
+
+    const auto heldTick = _game->tickCount();
+    TestGameModule::updateMovie(*_game, 0.1f); // the first ends; the next starts, no tick
+    ASSERT_EQ(second, _game->movie());
+    exchange();
+    EXPECT_EQ(std::vector<std::string> {"01b"}, names()) << "the guest hears of the next movie";
+    EXPECT_EQ(heldTick + 1, _game->tickCount()) << "one tick, with nothing simulated, carries it";
+    exchange();
+    exchange();
+    EXPECT_TRUE(names().empty());
+    EXPECT_EQ(heldTick + 1, _game->tickCount()) << "sent once";
+}
+
 TEST_F(CoopSessionTest, a_movie_as_the_module_opens_keeps_its_opening_window_open) {
     ASSERT_TRUE(_game->module());
     TestCoopSession::ageModule(*_session, 8.0f);
@@ -2700,6 +2791,27 @@ TEST_F(CoopClientSessionTest, a_respawned_stand_in_is_found_by_its_tag_when_the_
     TestCoopSession::resolveControlled(*_session);
     EXPECT_EQ(kNew, _session->controlledHostId());
     EXPECT_EQ(_trask, _session->localObjectForHost(_session->controlledHostId()));
+}
+
+TEST_F(CoopClientSessionTest, a_guest_whose_character_lost_the_local_lead_gets_it_back) {
+    // HUD and #7: with its character no longer the local party's leader, the
+    // guest's HUD showed only the minimap and its keys moved no one, until a
+    // host leader switch happened to mirror the party again.
+    constexpr uint32_t kGuest = 340;
+    TestCoopSession::setGuestSlot(*_session, 1, kGuest);
+    TestCoopSession::bindReplica(*_session, kGuest, _trask->id());
+    TestCoopSession::setReplicaTag(*_session, kGuest, "coop_guest_1");
+    ASSERT_NE(_trask, _game->party().getLeader());
+    TestCoopSession::resolveControlled(*_session);
+    EXPECT_EQ(_trask, _game->party().getLeader()) << "the guest's own character leads its screen again";
+}
+
+TEST_F(CoopClientSessionTest, a_respawned_guest_character_is_found_by_its_tag) {
+    TestCoopSession::setGuestSlot(*_session, 1, 340);
+    TestCoopSession::bindReplica(*_session, 377, _trask->id());
+    TestCoopSession::setReplicaTag(*_session, 377, "coop_guest_1");
+    TestCoopSession::resolveControlled(*_session);
+    EXPECT_EQ(377u, _session->controlledHostId()) << "the rejoined character's new id";
 }
 
 TEST_F(CoopClientSessionTest, held_keys_with_nothing_to_drive_say_so) {
@@ -3714,6 +3826,34 @@ TEST_F(CoopPairedSessionTest, a_new_guest_character_has_the_vitality_character_g
     }
 }
 
+// #175 end to end: the character as character generation made it, through
+// the guest's character record and the wire, to the host's creature.
+TEST_F(CoopPairedSessionTest, a_guest_made_with_constitution_15_plays_with_15_and_its_vitality) {
+    Character character;
+    character.name = "Zila Polo";
+    auto clazz = _engine.gameModule().classes().get(ClassType::Scoundrel);
+    ASSERT_TRUE(clazz);
+    character.attributes.addClassLevels(clazz.get(), 1);
+    const int scores[] = {16, 8, 15, 12, 15, 8};
+    for (int ability = 0; ability < 6; ++ability) {
+        character.attributes.setAbilityScore(static_cast<Ability>(ability), scores[ability]);
+    }
+    auto made = coopGuestFromCharacter(*_game, character);
+    EXPECT_EQ(15, made.abilities[static_cast<int>(Ability::Constitution)]);
+    net::GuestCharacter sent;
+    ASSERT_TRUE(net::decode(net::encode(made), sent));
+    EXPECT_EQ(15, sent.abilities[static_cast<int>(Ability::Constitution)]);
+    join(sent);
+    tick();
+    auto guest = _game->getObjectById<Creature>(guestId());
+    ASSERT_TRUE(guest);
+    for (int ability = 0; ability < 6; ++ability) {
+        EXPECT_EQ(scores[ability], guest->attributes().getAbilityScore(static_cast<Ability>(ability))) << "ability " << ability;
+    }
+    EXPECT_EQ(made.baseHp, guest->hitPoints()) << "the class's hit die";
+    EXPECT_EQ(made.baseHp + 2, guest->maxHitPoints()) << "and the +2 of Constitution 15, as character generation showed";
+}
+
 TEST_F(CoopPairedSessionTest, a_guests_own_sheet_shows_the_hosts_vitality_maximum) {
     // The guest's copy of its character takes the host's base hit points and
     // attributes from the sheet: its maximum is the host's, and its current
@@ -3746,6 +3886,69 @@ TEST_F(CoopNetTest, a_coop_guest_never_autosaves_the_hosts_world) {
     _game->setCoopSession(std::make_shared<CoopSession>(*_game, config, std::move(client)));
     EXPECT_FALSE(TestGameModule::autosavesOnEntering(*_game, "end_m01aa")) << "only the host saves";
     _game->setCoopSession(nullptr);
+}
+
+TEST_F(CoopPairedSessionTest, a_guest_whose_door_stays_locked_is_told_so) {
+    // A: 27 accepted opens of a locked door, and the guest saw nothing happen;
+    // the locked notice only went to the host's leader.
+    join(sampleGuest());
+    tick();
+    ASSERT_NE(0u, guestId());
+    _client.take<net::Notice>(net::MessageType::Notice);
+    _door->setLocked(true);
+    _door->onFailToOpen(guestId(), false);
+    exchange();
+    bool told = false;
+    for (const auto &notice : _client.take<net::Notice>(net::MessageType::Notice)) {
+        told = told || (notice.kind == net::NoticeKind::Refusal && notice.text == "Locked");
+    }
+    EXPECT_TRUE(told);
+    // The host's own leader is not a client's creature: nothing is sent.
+    EXPECT_FALSE(_session->tellController(_player->id(), net::NoticeKind::Refusal, "Locked"));
+}
+
+TEST_F(CoopNetTest, caps_lock_is_free_look_and_always_comes_back_to_the_character) {
+    // #7: Caps Lock went to the developer camera toggle, a first-person camera
+    // with no creature that WASD flew, and pressing it again did nothing: a
+    // guest stayed in it until a scene took the camera.
+    // Caps Lock's binding (keymap.2da "Freelook"), as the in-game keys take it.
+    auto press = [&]() { TestGameModule::dispatchKeyAction(*_game, KeyAction::Freelook); };
+    // Free-look is not open in combat state: the view stays behind the
+    // character. The developer toggle made it a free-flying camera here.
+    _player->setCombatState(true);
+    ASSERT_EQ(_player, _game->party().getLeader());
+    ASSERT_EQ(CameraType::ThirdPerson, _game->cameraType());
+    press();
+    EXPECT_FALSE(_game->isFreeLook());
+    EXPECT_EQ(CameraType::ThirdPerson, _game->cameraType()) << "no camera without a creature";
+
+    // A detached first-person camera (how the guest was stuck) leaves on
+    // Caps Lock, whatever the leader is doing.
+    TestGameModule::setCameraType(*_game, CameraType::FirstPerson);
+    press();
+    EXPECT_EQ(CameraType::ThirdPerson, _game->cameraType()) << "back to the third-person view";
+}
+
+TEST_F(CoopNetTest, the_coop_recording_shows_its_size_while_it_is_written) {
+    // W: Windows records the size of a file held open only when it closes, so
+    // a playtester saw the recording at 0 bytes for minutes. The recorder
+    // reopens it every few lines, and the size shows as it grows.
+    auto dir = std::filesystem::temp_directory_path() / "reone-coop-record-test";
+    std::filesystem::remove_all(dir);
+    auto path = dir / "join.jsonl";
+    _game->setCoopRecordPath(path);
+    for (int second = 0; second < 6; ++second) {
+        TestGameModule::recordCoopState(*_game, 1.0f);
+    }
+    auto shown = std::filesystem::directory_iterator(dir)->file_size();
+    EXPECT_GT(shown, 0u) << "the size a folder listing shows, with the recorder still open";
+    std::ifstream in(path);
+    int lines = 0;
+    for (std::string line; std::getline(in, line);) {
+        ++lines;
+    }
+    EXPECT_EQ(6, lines) << "every second's line, none lost to the reopening";
+    _game->setCoopRecordPath(dir / "other.jsonl"); // lets the first file go
 }
 
 TEST(CoopEnemyScaling, paired_curve_accounts_for_existing_companions_and_can_be_disabled) {
@@ -3913,6 +4116,90 @@ TEST_F(CoopPairedSessionTest, the_guest_s_character_stays_still_through_a_host_c
     tick();
     tick();
     EXPECT_NE(start, guest->position()) << "the keys move it again once the scene is over";
+}
+
+// Name labels: in Paired Mode the guest's slot can name a companion (Trask)
+// while the guest plays its own character. The label went over the slot's
+// creature, so the guest's name floated over Trask. It goes over the creature
+// the guest plays, and only that one.
+TEST_F(CoopPairedSessionTest, a_guest_s_name_goes_over_the_character_it_plays_only) {
+    traskJoins();
+    join(sampleGuest());
+    tick();
+    tick();
+    const uint32_t id = guestId();
+    ASSERT_NE(0u, id);
+    TestCoopSession::slotNamesCompanion(*_session, *_trask);
+    auto names = TestCoopSession::hostLooks(*_session, *_game);
+    ASSERT_TRUE(names.count(_trask->id()));
+    EXPECT_EQ("Alice", names[id]) << "over the guest's own character";
+    for (const auto &[creature, name] : names) {
+        if (creature != id) {
+            EXPECT_NE("Alice", name) << "creature " << creature << (creature == _trask->id() ? " (Trask, the slot's companion)" : "");
+        }
+    }
+}
+
+// Item 8: the host's cinematic scenes are staged for the campaign's party.
+// The guest's character is left out of them, not drawn and not picked, but
+// never despawned (#172): the same creature, where it stood, comes back after.
+TEST_F(CoopPairedSessionTest, a_guest_s_character_is_left_out_of_a_host_cutscene_and_comes_back) {
+    join(sampleGuest());
+    tick();
+    const uint32_t id = guestId();
+    auto guest = _game->getObjectById<Creature>(id);
+    ASSERT_TRUE(guest);
+    guest->setPosition(glm::vec3(3.0f, 1.0f, 0.0f));
+    const glm::vec3 stood = guest->position();
+    _player->setCommandable(false); // a script holds the host's leader for a scene
+    tick();
+    ASSERT_EQ("cutscene", std::string(_session->statusJson().at("standIns").as_object().at("pause").as_string()));
+    EXPECT_EQ(id, guestId()) << "not despawned";
+    EXPECT_EQ(guest, _game->getObjectById<Creature>(id));
+    EXPECT_FALSE(guest->isPresent()) << "not drawn or picked on the host";
+    EXPECT_FALSE(guest->visible()) << "hidden on the guests' screens too";
+    EXPECT_FALSE(guest->isSelectable());
+    EXPECT_FALSE(_game->party().isMember(*guest)) << "scripts still see the campaign's party only";
+
+    _player->setCommandable(true);
+    tick();
+    EXPECT_EQ(id, guestId());
+    EXPECT_TRUE(guest->isPresent());
+    EXPECT_TRUE(guest->visible());
+    EXPECT_EQ(stood, guest->position()) << "back where it stood";
+}
+
+TEST_F(CoopPairedSessionTest, a_cinematic_conversation_leaves_the_guest_out_and_a_plain_one_does_not) {
+    join(sampleGuest());
+    tick();
+    const uint32_t id = guestId();
+    auto guest = _game->getObjectById<Creature>(id);
+    ASSERT_TRUE(guest);
+
+    // A conversation through the dialog camera (a shopkeeper's): nobody hides.
+    TestGameModule::setCurrentScreen(*_game, static_cast<int>(Game::Screen::Conversation));
+    TestGameModule::setCameraType(*_game, CameraType::Dialog);
+    tick();
+    ASSERT_EQ("conversation", std::string(_session->statusJson().at("standIns").as_object().at("pause").as_string()));
+    EXPECT_TRUE(guest->isPresent());
+    EXPECT_TRUE(guest->visible());
+
+    // A shot through a placed camera: a staged scene. The guest stays out for
+    // the rest of it, whatever camera the next shot uses.
+    TestGameModule::setCameraType(*_game, CameraType::Static);
+    tick();
+    EXPECT_FALSE(guest->visible());
+    TestGameModule::setCameraType(*_game, CameraType::Dialog);
+    tick();
+    EXPECT_FALSE(guest->visible()) << "no flicker between shots";
+    EXPECT_EQ(id, guestId());
+
+    TestGameModule::setCurrentScreen(*_game, static_cast<int>(Game::Screen::InGame));
+    TestGameModule::setCameraType(*_game, CameraType::ThirdPerson);
+    tick();
+    EXPECT_TRUE(guest->visible());
+    EXPECT_TRUE(guest->isPresent());
+    EXPECT_EQ(id, guestId());
 }
 
 TEST_F(CoopPairedSessionTest, joining_never_removes_an_imported_characters_xp) {
@@ -8698,6 +8985,24 @@ TEST_F(CoopFreeSessionTest, a_guest_going_with_a_scene_keeps_clear_of_an_exit_s_
     EXPECT_LT(glm::distance(glm::vec2(guest->position()), glm::vec2(to)), 6.0f) << "beside the leader's destination";
 }
 
+TEST_F(CoopPairedSessionTest, a_joining_guest_is_put_down_clear_of_everyone_beside_the_leader) {
+    // C: a rejoined guest put down overlapping the host's leader took no step
+    // until the leader walked off. Its spot is clear of every creature.
+    const glm::vec2 first = glm::vec2(_player->position()) + coopStandInOffsets(_player->getFacing(), 0).front();
+    auto blocker = addCreature("end_bunkmate", glm::vec3(first, 0.0f), Faction::Friendly1);
+    join(sampleGuest());
+    tick();
+    auto guest = _game->getObjectById<Creature>(guestId());
+    ASSERT_TRUE(guest);
+    for (const auto &other : {_player, blocker, _trask}) {
+        const float space = guest->creaturePersonalSpace() + other->creaturePersonalSpace();
+        EXPECT_GE(glm::distance(glm::vec2(guest->position()), glm::vec2(other->position())), space - 0.001f)
+            << other->tag() << " at (" << other->position().x << ", " << other->position().y << "), guest at ("
+            << guest->position().x << ", " << guest->position().y << ")";
+    }
+    EXPECT_LT(glm::distance(glm::vec2(guest->position()), glm::vec2(_player->position())), 6.0f) << "still beside the leader";
+}
+
 TEST_F(CoopFreeSessionTest, a_jump_soon_after_a_scene_s_fade_still_belongs_to_it) {
     join(sampleGuest());
     tick();
@@ -8785,15 +9090,6 @@ std::shared_ptr<Dialog> oneEntryDialog(const std::string &resRef) {
 }
 
 // The session is the game's for the test's length (creature and trigger code reach it through Game).
-struct SessionOnGame {
-    Game &game;
-    SessionOnGame(Game &game, std::shared_ptr<CoopSession> session) :
-        game(game) {
-        game.setCoopSession(std::move(session));
-    }
-    ~SessionOnGame() { game.setCoopSession(nullptr); }
-};
-
 // ExecuteScript("inner", ...): the literal is pushed just before the call.
 std::shared_ptr<script::ScriptProgram> scriptExecuting(Game &game, const std::string &name, const std::string &inner) {
     auto program = std::make_shared<script::ScriptProgram>(name);
@@ -11611,6 +11907,53 @@ TEST_F(CoopClientSessionTest, a_guest_takes_up_the_host_s_movie_again_after_a_lo
     EXPECT_FALSE(_game->movie());
     _session->pollNetwork();
     EXPECT_FALSE(_game->movie()) << "the host's movie is over";
+}
+
+// R: the host's movie holds its ticks, so the state that starts it is the
+// newest the guest gets until the movie ends. Played behind in the jitter
+// buffer, it waited out the whole movie; then the movie started and ended at
+// once ("0 s shown here, 2 pictures"), at the opening and at the escape pod's
+// module change alike.
+TEST_F(CoopClientSessionTest, a_guest_starts_the_host_s_movie_as_soon_as_its_state_arrives) {
+    TestCoopSession::joinLoaded(*_session);
+    auto movie = std::make_shared<NiceMock<movie::MockMovie>>();
+    EXPECT_CALL(_engine.resourceModule().movies(), get("01c")).WillOnce(Return(movie));
+    net::WorldState world;
+    TestCoopSession::bufferWorld(*_session, 100, world);
+    TestCoopSession::clientTick(*_session, 1.0f / 30.0f); // the first state shows at once
+    ASSERT_FALSE(_game->movie());
+    TestCoopSession::bufferWorld(*_session, 101, world);
+    world.movie = true;
+    world.movieName = "01c";
+    TestCoopSession::bufferWorld(*_session, 102, world); // a transition movie: the last tick before the host's movie
+    TestCoopSession::clientTick(*_session, 1.0f / 30.0f);
+    EXPECT_EQ(movie, _game->movie()) << "the movie starts now, not after the host's ends";
+}
+
+// R: the next of back-to-back movies starts on the host without a tick. The
+// guest goes on to it too, instead of holding the first one's last picture
+// until the module changes.
+TEST_F(CoopClientSessionTest, a_guest_goes_on_to_the_host_s_next_movie) {
+    TestCoopSession::joinLoaded(*_session);
+    auto first = std::make_shared<NiceMock<movie::MockMovie>>();
+    auto second = std::make_shared<NiceMock<movie::MockMovie>>();
+    EXPECT_CALL(_engine.resourceModule().movies(), get("01a")).WillOnce(Return(first));
+    EXPECT_CALL(_engine.resourceModule().movies(), get("01b")).WillOnce(Return(second));
+    net::WorldState world;
+    TestCoopSession::bufferWorld(*_session, 100, world);
+    TestCoopSession::clientTick(*_session, 1.0f / 30.0f);
+    world.movie = true;
+    world.movieName = "01a";
+    TestCoopSession::bufferWorld(*_session, 101, world);
+    TestCoopSession::clientTick(*_session, 1.0f / 30.0f);
+    ASSERT_EQ(first, _game->movie());
+
+    world.movieName = "01b";
+    TestCoopSession::bufferWorld(*_session, 102, world); // the host's tick with nothing simulated
+    TestCoopSession::clientTick(*_session, 1.0f / 30.0f);
+    EXPECT_EQ(second, _game->movie()) << "the host's next movie plays here too";
+    TestCoopSession::clientTick(*_session, 1.0f / 30.0f);
+    EXPECT_EQ(second, _game->movie()) << "started once";
 }
 
 // A movie the guest's install does not have is looked for once, not every frame.

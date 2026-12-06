@@ -1005,6 +1005,9 @@ void CoopSession::logPassedOverSpots(const std::string &who, const std::vector<g
     }
 }
 
+/** How far the free spot nearest a placement offset may be from it and still count as that offset. */
+static constexpr float kBesideLeaderSlack = 0.75f;
+
 bool CoopSession::hostPlaceBesideLeader(Creature &creature, const Creature &leader, int index, const std::string &who) {
     auto module = _game.module();
     if (!module || !module->area()) {
@@ -1019,7 +1022,19 @@ bool CoopSession::hostPlaceBesideLeader(Creature &creature, const Creature &lead
     std::vector<const Trigger *> nearestExits;
     for (const auto &offset : coopStandInOffsets(leader.getFacing(), index)) {
         creature.setPosition(leader.position() + glm::vec3(offset, 0.0f));
-        const bool landed = area.landObject(creature);
+        bool landed = area.landObject(creature);
+        if (landed) {
+            // Clear of every other creature's personal space (#C): a guest
+            // put down overlapping the host's leader could not take a step
+            // until the leader walked off. The free spot nearest this one
+            // counts while it stays near; else the next offset is tried.
+            const glm::vec3 free = area.findFreeCreaturePosition(creature, creature.position());
+            if (glm::distance(glm::vec2(free), glm::vec2(creature.position())) > kBesideLeaderSlack) {
+                landed = false;
+            } else {
+                creature.setPosition(free);
+            }
+        }
         const Trigger *nearest = nullptr;
         CoopSpotFacts spot = hostSpotExitFacts(exits, creature.position(), nearest);
         spot.landed = landed;

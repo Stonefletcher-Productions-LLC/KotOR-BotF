@@ -125,8 +125,13 @@ void Game::setCoopRecordPath(const std::filesystem::path &path) {
         return;
     }
     _coopRecord = std::move(file);
+    _coopRecordPath = path;
+    _coopRecordUnsynced = 0;
     info("Co-op: recording state to " + path.string());
 }
+
+/** Recorder lines (one a second) between commits of the file's size. */
+static constexpr int kCoopRecordLinesPerSync = 5;
 
 void Game::recordCoopState(float frameTime) {
     _coopRecordClock += frameTime;
@@ -167,6 +172,20 @@ void Game::recordCoopState(float frameTime) {
     }
     *_coopRecord << boost::json::serialize(line) << '\n';
     _coopRecord->flush();
+    // Each line reaches the system at once, but Windows records the size of
+    // a file held open only when it is closed: a playtester saw the recording
+    // at 0 bytes for minutes, then all at once. Reopening it every few lines
+    // (one a second) commits what is written; one open every few seconds
+    // costs nothing a frame notices.
+    if (++_coopRecordUnsynced >= kCoopRecordLinesPerSync) {
+        _coopRecordUnsynced = 0;
+        _coopRecord->close();
+        _coopRecord->open(_coopRecordPath, std::ios::app);
+        if (!*_coopRecord) {
+            warn("Co-op: cannot reopen the recorder file " + _coopRecordPath.string() + "; recording stops");
+            _coopRecord.reset();
+        }
+    }
 }
 
 void Game::setCoopDefaults(const CoopLaunch &launch) {

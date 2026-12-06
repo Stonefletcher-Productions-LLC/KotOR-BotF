@@ -463,6 +463,17 @@ void CoopSession::hostUpdateGuests() {
             info("Co-op: " + client.name + "'s character takes orders again after the scene (id " + std::to_string(existing->id()) + ")");
         }
         client.heldForScene = held;
+        if (existing) {
+            // Item 8: a cinematic scene shows the campaign's party only. The
+            // guest's character stays (same id, slot, inventory and spot) but
+            // is neither drawn nor picked on any screen until the scene ends.
+            // Once hidden it stays hidden for the rest of the scene, whatever
+            // its later shots look through.
+            const bool hide = held && (client.hiddenForScene || hostSceneIsCinematic());
+            if (hide != client.hiddenForScene) {
+                hostHideGuestForScene(client, *existing, hide);
+            }
+        }
         if (!out && existing) {
             hostDespawnGuest(client);
         } else if (out && !existing) {
@@ -649,6 +660,27 @@ void CoopSession::hostSyncGuest(HostClient &client, bool sendIt) {
     }
 }
 
+bool CoopSession::hostSceneIsCinematic() const {
+    if (_standInPause == "cutscene") {
+        return true; // a script holds the host's character for a scene
+    }
+    if (_standInPause != "conversation") {
+        return false;
+    }
+    if (_game._conversation && _game._conversation->isAnimatedCutscene()) {
+        return true;
+    }
+    return _game._cameraType == CameraType::Animated || _game._cameraType == CameraType::Static;
+}
+
+void CoopSession::hostHideGuestForScene(HostClient &client, Creature &creature, bool hide) {
+    client.hiddenForScene = hide;
+    creature.setPresent(!hide); // no model, no selection, no voice
+    creature.setVisible(!hide); // and so on the guests' screens (kFlagVisible)
+    info("Co-op: " + client.name + "'s character " + (hide ? "leaves the host's cinematic scene" : "is back after the scene") +
+         " (id " + std::to_string(creature.id()) + ")");
+}
+
 void CoopSession::hostHoldGuestForScene(HostClient &client, Creature &creature) {
     // What a departure does for the guest's screens and its saved character,
     // but the creature stays where it is: a scripted jump of the leader takes
@@ -687,6 +719,12 @@ void CoopSession::hostDespawnGuest(HostClient &client) {
     uint32_t id = client.guestId;
     client.guestId = 0;
     client.heldForScene = false;
+    if (client.hiddenForScene) {
+        if (auto hidden = _game.getObjectById<Creature>(id)) {
+            hostHideGuestForScene(client, *hidden, false); // a hidden character is never kept hidden
+        }
+        client.hiddenForScene = false;
+    }
     _standInSource.erase(id);
     auto creature = _game.getObjectById<Creature>(id);
     auto module = _game.module();
