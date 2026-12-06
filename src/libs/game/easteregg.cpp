@@ -44,6 +44,34 @@ float clampedLineSeconds(const std::string &line) {
     return std::clamp(1.5f + 0.06f * static_cast<float>(line.size()), 2.5f, 5.0f);
 }
 
+constexpr glm::vec3 kNoScale(1.0f);
+
+// The Gungan job, on the Twi'lek head (twilek_m02, through heads.2da row
+// 64). The head's skin follows its face bones, so pushing the upper mouth,
+// jaw, mouth corners and nostrils forward and down pulls the face into a long
+// drooping bill; the brows and lower lids go up and out, and the eyeballs
+// go up into the bulges that makes and swell, eyelids gone. Offsets are in
+// metres, in each bone's parent's space (y forward, z up). Picked on renders
+// of the game's own model (tmp/jarjar-render, variant "e").
+const std::vector<StagePropShape> kGunganShape {
+    {"f_um_g", {0.0f, 0.14f, -0.05f}, {1.5f, 2.0f, 1.3f}},
+    {"f_jaw_g", {0.0f, 0.11f, -0.075f}, {1.4f, 1.8f, 1.2f}},
+    {"f_lmc_g", {-0.018f, 0.1f, -0.055f}, kNoScale},
+    {"f_rmc_g", {0.018f, 0.1f, -0.055f}, kNoScale},
+    {"f_lns_g", {-0.005f, 0.07f, -0.01f}, kNoScale},
+    {"f_rns_g", {0.005f, 0.07f, -0.01f}, kNoScale},
+    {"teethUa", {0.0f, 0.13f, -0.05f}, kNoScale},
+    {"f_llweye_g", {-0.012f, -0.005f, 0.045f}, kNoScale},
+    {"f_rlweye_g", {0.012f, -0.005f, 0.045f}, kNoScale},
+    {"f_lbrw_g", {-0.02f, -0.01f, 0.065f}, kNoScale},
+    {"f_rbrw_g", {0.02f, -0.01f, 0.065f}, kNoScale},
+    {"f_mdbrw_g", {0.0f, -0.005f, 0.03f}, kNoScale},
+    {"eyeLA", {-0.024f, 0.035f, 0.065f}, glm::vec3(2.3f)},
+    {"eyeRA", {0.024f, 0.035f, 0.065f}, glm::vec3(2.3f)},
+    {"eyeLlid", glm::vec3(0.0f), glm::vec3(0.01f)},
+    {"eyeRlid", glm::vec3(0.0f), glm::vec3(0.01f)},
+};
+
 } // namespace
 
 const std::vector<StagePropRow> &stagePropRows() {
@@ -63,6 +91,7 @@ const std::vector<StagePropRow> &stagePropRows() {
          -90.0f,
          "pause3",
          kJarJarTint,
+         kGunganShape,
          {"Meesa Jar Jar Binks!",
           "Ex-squeeze me!",
           "Meesa not supposed to be in dis game.",
@@ -181,23 +210,36 @@ std::shared_ptr<Creature> buildStageProp(Game &game, int row) {
     return prop;
 }
 
-void tintStageProp(Creature &creature) {
+int dressStageProp(Creature &creature) {
     if (!creature.isStageProp()) {
-        return;
+        return 0;
     }
     const auto &spec = stagePropRows().at(creature.stagePropRow());
-    if (spec.tint == glm::vec3(0.0f)) {
-        return;
-    }
     auto node = creature.sceneNode();
     if (!node || node->type() != scene::SceneNodeType::Model) {
-        return;
+        return 0;
     }
     auto &model = static_cast<scene::ModelSceneNode &>(*node);
-    // A new model (an appearance reload) comes without it: put it back.
-    if (!model.hiliteColor() || *model.hiliteColor() != spec.tint) {
+    // A new model (an appearance reload) comes without them: put them back.
+    if (spec.tint != glm::vec3(0.0f) && (!model.hiliteColor() || *model.hiliteColor() != spec.tint)) {
         model.setHiliteColor(spec.tint);
     }
+    scene::ModelSceneNode *head = nullptr;
+    if (auto *attached = model.getAttachment("headhook"); attached && attached->type() == scene::SceneNodeType::Model) {
+        head = static_cast<scene::ModelSceneNode *>(attached);
+    }
+    int shaped = 0;
+    for (const auto &shape : spec.shape) {
+        if (model.hasNodeShape(shape.node) || (head && head->hasNodeShape(shape.node))) {
+            ++shaped;
+            continue;
+        }
+        if (model.setNodeShape(shape.node, shape.offset, shape.scale) ||
+            (head && head->setNodeShape(shape.node, shape.offset, shape.scale))) {
+            ++shaped;
+        }
+    }
+    return shaped;
 }
 
 std::string stagePropClicked(Game &game, Creature &creature) {
@@ -258,12 +300,12 @@ void StagePropDirector::update(Game &game) {
         _area = area.get();
         _module = module->name();
     }
-    // The tint, on this screen's props (a guest's replicas too): a model
+    // The look, on this screen's props (a guest's replicas too): a model
     // loaded or reloaded since the last look comes without it.
     for (const auto &object : area->getObjectsByType(ObjectType::Creature)) {
         auto &creature = static_cast<Creature &>(*object);
         if (creature.isStageProp()) {
-            tintStageProp(creature);
+            dressStageProp(creature);
         }
     }
     auto *coop = game.coop();
@@ -355,7 +397,7 @@ void StagePropDirector::spawn(Game &game, Area &area, int row) {
     prop->setFacing(glm::radians(spec.yaw));
     prop->setPosition(collision.intersection);
     area.add(prop);
-    tintStageProp(*prop);
+    dressStageProp(*prop);
     _spawned[row] = prop->id();
     if (auto *coop = game.coop()) {
         coop->hostRegisterStageProp(prop->id(), stagePropTemplate(row));
@@ -402,7 +444,7 @@ std::shared_ptr<Object> CoopSession::clientSpawnStageProp(Replica &replica, int 
     prop->setPosition(glm::vec3(s.position.x, s.position.y, s.position.z));
     prop->setFacing(s.facing);
     module->area()->add(prop);
-    tintStageProp(*prop);
+    dressStageProp(*prop);
     replica.spawned = true;
     return prop;
 }

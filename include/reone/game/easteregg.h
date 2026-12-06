@@ -23,7 +23,10 @@ class Game;
  * Easter-egg stage props: a few deliberately silly extras who stand in a
  * corner of a place, built from the game's own appearances, and do nothing
  * but say a line when clicked. The first is "Jar Jar Binks" in the Taris
- * apartment, an orange Twi'lek tinted orange some more.
+ * apartment: an orange Twi'lek tinted orange some more, his face bones
+ * pulled into a long drooping bill and his eyes pushed up into bulges on
+ * top of his head (ModelSceneNode::setNodeShape), so he reads as a cheap
+ * Gungan.
  *
  * A prop is inert, the same rules for every row:
  *
@@ -56,6 +59,13 @@ constexpr const char *kStagePropTag = "botf_stage_prop";
  */
 constexpr const char *kCoopStagePropPrefix = "coop_egg_";
 
+/** One node of a prop's models reshaped (ModelSceneNode::setNodeShape). */
+struct StagePropShape {
+    const char *node;  // node name in the body model or the head attachment
+    glm::vec3 offset;  // metres, in the node's parent's space
+    glm::vec3 scale;   // in the node's own space
+};
+
 struct StagePropRow {
     const char *key;        // short id, a-z 0-9 _, at most 7 characters (the wire template)
     const char *module;     // module resref, lower case
@@ -67,6 +77,7 @@ struct StagePropRow {
     float yaw;              // degrees counter-clockwise from +y (0 faces +y, 90 faces -x)
     const char *pose;       // idle pose: "stand", "pause1", "pause2", "pause3", "listen", "ready"
     glm::vec3 tint;         // a crude hilite tint over the whole model; all zero: none
+    std::vector<StagePropShape> shape; // nodes reshaped on his models
     std::vector<const char *> lines; // what a click floats over it, in turn
 };
 
@@ -90,8 +101,12 @@ std::shared_ptr<Creature> buildStageProp(Game &game, int row);
 /** Turns a creature into the row's stage prop: the exclusions, name, tag. Shared with the guest's build. */
 void makeStageProp(Game &game, Creature &creature, int row);
 
-/** The row's tint on the creature's model, when it has one and the tint is not there yet. */
-void tintStageProp(Creature &creature);
+/**
+ * The row's look on the creature's model: the tint, and the node shapes on
+ * the body model or its head attachment. Only what is not there yet (a model
+ * loaded or reloaded since comes without). Returns how many shapes are on.
+ */
+int dressStageProp(Creature &creature);
 
 /** A click on a prop: its next line floats over it (or barks). Returns the line shown, empty for none. */
 std::string stagePropClicked(Game &game, Creature &creature);
@@ -100,7 +115,7 @@ std::string stagePropClicked(Game &game, Creature &creature);
  * Keeps the stage props of the loaded area in step with the table and the
  * Easter eggs option. Game::tick runs update a few times a second; clients
  * of a co-op session leave the spawning to the host (they see props as
- * replicated stand-ins) and only keep the tint on.
+ * replicated stand-ins) and only keep the look on.
  */
 class StagePropDirector {
 public:

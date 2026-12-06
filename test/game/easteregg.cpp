@@ -10,6 +10,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <cmath>
 #include <set>
 
 #include "../fixtures/engine.h"
@@ -63,6 +64,32 @@ TEST(StageProp, every_row_is_well_formed) {
         for (const char *line : row.lines) {
             EXPECT_FALSE(std::string(line).empty());
         }
+    }
+}
+
+TEST(StageProp, jar_jar_is_made_gungan_by_his_face_bones) {
+    const auto &row = stagePropRows().at(stagePropsWanted("tar_m02af", true).at(0));
+    std::set<std::string> nodes;
+    for (const auto &shape : row.shape) {
+        EXPECT_TRUE(nodes.insert(shape.node).second) << "one shape per node: " << shape.node;
+        for (int i = 0; i < 3; ++i) {
+            EXPECT_GT(shape.scale[i], 0.0f) << shape.node;
+            EXPECT_LT(std::abs(shape.offset[i]), 0.2f) << shape.node << ": a nudge, not a teleport";
+        }
+    }
+    // The bill: upper mouth and jaw well forward (+y) and drooping (-z).
+    for (const char *bill : {"f_um_g", "f_jaw_g"}) {
+        auto it = std::find_if(row.shape.begin(), row.shape.end(), [bill](const StagePropShape &s) { return std::string(s.node) == bill; });
+        ASSERT_NE(row.shape.end(), it) << bill;
+        EXPECT_GE(it->offset.y, 0.1f) << bill;
+        EXPECT_LT(it->offset.z, 0.0f) << bill;
+    }
+    // Eyes up on top, bigger.
+    for (const char *eye : {"eyeLA", "eyeRA"}) {
+        auto it = std::find_if(row.shape.begin(), row.shape.end(), [eye](const StagePropShape &s) { return std::string(s.node) == eye; });
+        ASSERT_NE(row.shape.end(), it) << eye;
+        EXPECT_GT(it->offset.z, 0.0f) << eye;
+        EXPECT_GT(it->scale.x, 1.0f) << eye;
     }
 }
 
