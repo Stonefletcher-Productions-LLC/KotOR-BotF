@@ -88,6 +88,11 @@ DriveStep driveLeader(Game &game, Area &area, const std::shared_ptr<Creature> &l
             const float maxZ = position.z + kStaticWallReach;
             const auto wall = area.findStaticWallAlong(target, target, *leader, minZ, maxZ);
             if (!wall || area.findStaticWallAlong(position, position, *leader, minZ, maxZ)) {
+                // A slide of no length is no step: a leader inside a
+                // placeable's footprint, met by a wall on the spot, stays.
+                if (attempt > 1 && glm::vec2(target) == glm::vec2(position)) {
+                    return stopped();
+                }
                 // The room under the step is looked for around height 0.
                 if (area.stepCreatureTo(leader, glm::vec3(glm::vec2(target), 0.0f), Area::MoveFacing::Keep)) {
                     return turned || attempt > 1 ? DriveStep::Turned : DriveStep::Straight;

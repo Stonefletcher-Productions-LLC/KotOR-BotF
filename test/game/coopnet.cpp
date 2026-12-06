@@ -9251,7 +9251,7 @@ TEST_F(CoopPairedSessionTest, a_guest_wedged_inside_furniture_is_moved_out_when_
     EXPECT_CLEAR_OF_FURNITURE(guest, min, max);
     EXPECT_LT(glm::distance(glm::vec2(guest->position()), spot), 4.0f) << "the nearest free spot, not across the map";
     auto steer = _session->statusJson().at("clients").as_array()[0].as_object().at("steer").as_object();
-    EXPECT_GE(steer.at("unstuck").to_number<int64_t>(), 1) << "freed by the move of a character that cannot step";
+    EXPECT_GE(steer.at("unstuck").to_number<int64_t>(), 1) << "freed by the move of a character that cannot step: " << boost::json::serialize(steer);
 }
 
 TEST_F(CoopPairedSessionTest, a_guest_a_scene_leaves_inside_furniture_is_moved_out_when_it_takes_orders_again) {
