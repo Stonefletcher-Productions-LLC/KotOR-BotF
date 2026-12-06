@@ -686,6 +686,10 @@ std::vector<std::shared_ptr<Object>> pendingAttackTargets(Game &game, const Crea
 // and puts it on the guest's round, as Game::sendAttack does for the host.
 TEST_F(CoopNetTest, a_guest_bashes_a_locked_door_or_placeable_the_menu_offers_it_on) {
     traskJoins();
+    // A door or placeable at no hit points reads as destroyed (Door::isDead);
+    // one from a template has its own.
+    _door->setMaxHitPoints(15);
+    _door->setCurrentHitPoints(15);
     // An unlocked door offers no bash.
     EXPECT_EQ(net::CommandReject::TargetInvalid, check(net::CommandType::Attack, _door->id()));
     _door->setLocked(true);
@@ -703,6 +707,8 @@ TEST_F(CoopNetTest, a_guest_bashes_a_locked_door_or_placeable_the_menu_offers_it
     chest->setPosition(glm::vec3(4.0f, 1.0f, 0.0f));
     chest->setUsable(true);
     chest->setHasInventory(true);
+    chest->setMaxHitPoints(10);
+    chest->setCurrentHitPoints(10);
     _area->add(chest);
     EXPECT_EQ(net::CommandReject::TargetInvalid, check(net::CommandType::Attack, chest->id())) << "not locked";
     chest->setLocked(true);
@@ -713,6 +719,8 @@ TEST_F(CoopNetTest, a_guest_bashes_a_locked_door_or_placeable_the_menu_offers_it
 
 TEST_F(CoopNetTest, a_guests_bash_goes_on_its_round_without_entering_combat_mode) {
     traskJoins();
+    _door->setMaxHitPoints(15);
+    _door->setCurrentHitPoints(15);
     _door->setLocked(true);
     net::Command bash;
     bash.type = net::CommandType::Attack;
