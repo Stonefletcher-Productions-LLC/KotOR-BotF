@@ -1129,8 +1129,8 @@ TEST(NetCoverage, auto_combat_flag_and_the_bench_refusal_round_trip) {
     CommandResult out;
     ASSERT_TRUE(decode(encode(refused), out));
     EXPECT_EQ(CommandReject::ItemEquippedByPlayer, out.reason);
-    refused.reason = static_cast<CommandReject>(44);
-    EXPECT_FALSE(decode(encode(refused), out)) << "nothing past the last named refusal";
+    refused.reason = static_cast<CommandReject>(45);
+    EXPECT_FALSE(decode(encode(refused), out)) << "nothing past the last named refusal (RegroupRefused 44 since protocol 25)";
 }
 
 TEST(NetCoverage, a_creatures_look_round_trips) {
@@ -1250,7 +1250,7 @@ TEST(NetCoverage, protocol_11_carries_control_scenes_and_presence_without_collid
     EXPECT_STREQ("item_equipped_by_player", commandRejectName(CommandReject::ItemEquippedByPlayer));
     CommandResult refused;
     refused.seq = 1;
-    refused.reason = static_cast<CommandReject>(44);
+    refused.reason = static_cast<CommandReject>(45);
     CommandResult result;
     EXPECT_FALSE(decode(encode(refused), result));
 
@@ -1339,7 +1339,8 @@ TEST(NetCoverage, protocol_14_carries_level_up_state_and_the_shared_map_without_
     EXPECT_EQ(1, static_cast<int>(kProgressLevelUp));
 
     // Messages: 170 is the map and 130 is steering. Later paired companion
-    // messages and the shared log (180) are the only other types in this range.
+    // messages, the shared log (180) and the lobby's join status (190, protocol
+    // 25) are the only other types in this range.
     EXPECT_EQ(170, static_cast<int>(MessageType::MapState));
     EXPECT_EQ(130, static_cast<int>(MessageType::Steer));
     EXPECT_TRUE(isHostMessage(MessageType::MapState));
@@ -1347,14 +1348,14 @@ TEST(NetCoverage, protocol_14_carries_level_up_state_and_the_shared_map_without_
     EXPECT_STREQ("map_state", messageTypeName(MessageType::MapState));
     for (int value = 131; value <= 200; ++value) {
         bool named = peekType(std::vector<uint8_t> {static_cast<uint8_t>(value)}).has_value();
-        EXPECT_EQ(value == 170 || value == 171 || value == 172 || value == 180, named) << value;
+        EXPECT_EQ(value == 170 || value == 171 || value == 172 || value == 180 || value == 190, named) << value;
     }
 
-    // Rejects: neither branch added one; anything past the last named one (43
-    // since protocol 20) still fails to decode.
+    // Rejects: anything past the last named one (RegroupRefused 44 since
+    // protocol 25) still fails to decode.
     CommandResult refused;
     refused.seq = 1;
-    refused.reason = static_cast<CommandReject>(44);
+    refused.reason = static_cast<CommandReject>(45);
     CommandResult result;
     EXPECT_FALSE(decode(encode(refused), result));
 

@@ -197,6 +197,25 @@ bool pairedGuestStaysFor(const std::string &pause) {
 
 } // namespace
 
+std::string coopGuestSummary(const GuestCharacter &guest) {
+    static constexpr const char *kClassNames[] = {"Soldier", "Scout", "Scoundrel", "Jedi Guardian", "Jedi Consular",
+                                                  "Jedi Sentinel", "Combat Droid", "Expert Droid", "Minion",
+                                                  "Tech Specialist", "Bounty Hunter", "Jedi Weapon Master", "Jedi Master",
+                                                  "Jedi Watchman", "Sith Marauder", "Sith Lord", "Sith Assassin"};
+    std::string classes;
+    int level = 0;
+    for (const auto &entry : guest.classes) {
+        level += std::max<int>(0, entry.level);
+        const bool known = entry.clazz >= 0 && static_cast<size_t>(entry.clazz) < std::size(kClassNames);
+        classes += (classes.empty() ? "" : "/") + std::string(known ? kClassNames[entry.clazz] : "class " + std::to_string(entry.clazz));
+    }
+    std::string name = guest.name.empty() ? std::string("your character") : guest.name;
+    if (classes.empty()) {
+        return name + " (level " + std::to_string(std::max(1, level)) + ")";
+    }
+    return name + " (" + classes + ", level " + std::to_string(std::max(1, level)) + ")";
+}
+
 GuestCharacter coopGuestFromCharacter(Game &game, const Character &character) {
     GuestCharacter guest;
     guest.name = character.name.substr(0, 32);
@@ -406,6 +425,7 @@ void CoopSession::hostUpdateGuests() {
                 client.approvalName = character + ", their own character";
                 info("Co-op: " + client.name + " wants to join as " + client.approvalName + "; waiting for the host");
                 hostQueueJoin(client);
+                hostSendJoinStatus(client, JoinAnswer::Asked);
             }
         }
         if (client.approval == HostClient::Approval::Declined) {
@@ -1413,6 +1433,19 @@ void CoopSession::clientAfterWelcomeFree() {
     }
     GuestCharacter guest;
     if (!bytes.empty() && decode(bytes, guest)) {
+        // Paired: the saved character follows this player's name from game
+        // to game, so the player says whether this game gets it or a new one.
+        // Not when the host recognised our rejoin token: it holds our
+        // character for its session and keeps that copy (hostHandleGuest),
+        // so a new one would be ignored. Headless runs continue.
+        const bool rejoin = _helloToken && _welcome.rejoinToken == _helloToken;
+        if (pairedMode() && !rejoin && showsPrompts()) {
+            info("Co-op: a saved character (" + coopGuestSummary(guest) + ") exists; asking whether to continue or create a new one");
+            _savedGuest = guest;
+            _guestCreating = false;
+            clientOfferGuestChoice();
+            return;
+        }
         info("Co-op: bringing " + guest.name + " from " + guestPath().string());
         clientSetGuest(guest);
         return;
@@ -1423,6 +1456,85 @@ void CoopSession::clientAfterWelcomeFree() {
     if (!_game._options.graphics.headless) {
         clientOpenGuestCreation();
     }
+}
+
+void CoopSession::clientOfferGuestChoice() {
+    if (!_savedGuest || _guestSent || !showsPrompts()) {
+        return;
+    }
+    if (!_game._confirmPopup) {
+        _game._confirmPopup = _game.tryLoadGUI<ConfirmPopup>();
+    }
+    if (!_game._confirmPopup) {
+        return;
+    }
+    if (_game._confirmPopup->isVisible()) {
+        return; // ours, or another prompt: this asks once it is gone
+    }
+    _game._confirmPopup->showChoices(
+        "You have a saved character. Continue with it in this game, or create a new one?",
+        {{"Continue as " + coopGuestSummary(*_savedGuest), [this]() { clientChooseGuest(false); }},
+         {"Create a new character", [this]() { clientChooseGuest(true); }}});
+    _guestChoiceSerial = _game._confirmPopup->serial();
+}
+
+bool CoopSession::clientChooseGuest(bool newCharacter) {
+    if (!clientGuestChoicePending()) {
+        return false;
+    }
+    if (_game._confirmPopup && _game._confirmPopup->isVisible() && _game._confirmPopup->serial() == _guestChoiceSerial) {
+        _game._confirmPopup->hide();
+    }
+    if (newCharacter) {
+        info("Co-op: creating a new character; the saved one stays until the new one is accepted");
+        _guestCreating = true;
+        clientOpenGuestCreation();
+        return true;
+    }
+    auto guest = *_savedGuest;
+    _savedGuest.reset();
+    _guestCreating = false;
+    info("Co-op: continuing as " + guest.name + " from " + guestPath().string());
+    clientSetGuest(guest);
+    return true;
+}
+
+bool CoopSession::clientCancelGuestCreation() {
+    if (!clientGuestChoicePending()) {
+        return false;
+    }
+    info("Co-op: new character cancelled; back to the choice");
+    _guestCreating = false;
+    if (_game.currentScreen() == Game::Screen::CharacterGeneration) {
+        _game.openMainMenu();
+    }
+    clientOfferGuestChoice();
+    return true;
+}
+
+void CoopSession::clientSetNewGuest(const GuestCharacter &guest) {
+    // The character this one replaces is kept: one saved for another game
+    // is never lost to a new one. An older .previous moves aside, dated.
+    try {
+        const auto path = guestPath();
+        if (std::filesystem::exists(path)) {
+            auto previous = path;
+            previous += ".previous";
+            if (std::filesystem::exists(previous)) {
+                auto older = previous;
+                older += "." + std::to_string(std::chrono::duration_cast<std::chrono::seconds>(
+                                         std::chrono::system_clock::now().time_since_epoch()).count());
+                std::filesystem::rename(previous, older);
+            }
+            std::filesystem::rename(path, previous);
+            info("Co-op: the replaced character is kept as " + previous.string());
+        }
+    } catch (const std::exception &e) {
+        warn(std::string("Co-op: could not keep the replaced guest character: ") + e.what());
+    }
+    _savedGuest.reset();
+    _guestCreating = false;
+    clientSetGuest(guest);
 }
 
 void CoopSession::clientOpenGuestCreation() {

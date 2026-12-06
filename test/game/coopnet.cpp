@@ -11791,3 +11791,648 @@ TEST_F(CoopMenuHostingTest, closing_the_screen_while_files_are_checked_keeps_the
     ASSERT_EQ(1u, lines.size());
     EXPECT_EQ(0u, lines[0].rfind("Cancelling the co-op file check", 0)) << lines[0];
 }
+
+// The menu lobby: a host in its menus answers join requests from the Co-op
+// screen, and the players it accepts wait there until its first module, then
+// come in as a normal join.
+
+TEST(CoopLobbyProtocol, join_status_goes_from_host_to_guest_and_round_trips) {
+    for (auto answer : {net::JoinAnswer::Asked, net::JoinAnswer::Accepted}) {
+        net::JoinStatus status;
+        status.answer = answer;
+        auto bytes = net::encode(status);
+        ASSERT_EQ(net::MessageType::JoinStatus, *net::peekType(bytes));
+        net::JoinStatus out;
+        ASSERT_TRUE(net::decode(bytes, out));
+        EXPECT_EQ(answer, out.answer);
+    }
+    EXPECT_TRUE(net::isHostMessage(net::MessageType::JoinStatus));
+    EXPECT_FALSE(net::isClientMessage(net::MessageType::JoinStatus)) << "a guest cannot say it was accepted";
+    EXPECT_STREQ("join_status", net::messageTypeName(net::MessageType::JoinStatus));
+    net::JoinStatus out;
+    EXPECT_FALSE(net::decode({static_cast<uint8_t>(net::MessageType::JoinStatus), 3}, out)) << "no such answer";
+    EXPECT_FALSE(net::decode({static_cast<uint8_t>(net::MessageType::JoinStatus), 0}, out));
+    EXPECT_FALSE(net::decode({static_cast<uint8_t>(net::MessageType::JoinStatus), 1, 0}, out)) << "trailing bytes";
+    EXPECT_GE(net::kProtocolVersion, 25) << "a 24 guest would refuse JoinStatus";
+}
+
+TEST(CoopLobbyStatus, the_lobby_reads_ready_on_the_host_and_accepted_on_the_guest) {
+    CoopGuestStageInput in;
+    in.accepted = true;
+    EXPECT_EQ(CoopGuestStage::Ready, coopGuestStage(in)) << "accepted with the host still in its menus";
+    in.needsCharacter = true;
+    EXPECT_EQ(CoopGuestStage::CreatingCharacter, coopGuestStage(in)) << "a paired guest still making its character";
+    in.characterReceived = true;
+    EXPECT_EQ(CoopGuestStage::Ready, coopGuestStage(in));
+    in.hostGeneration = 1;
+    in.moduleGeneration = 1;
+    EXPECT_EQ(CoopGuestStage::LoadingModule, coopGuestStage(in)) << "the host's first module: a normal join";
+    EXPECT_EQ("ready, joins when you start or load", coopGuestStageText(CoopGuestStage::Ready, ""));
+    EXPECT_EQ("Alice is ready and joins when you start or load a game", coopHostGuestLine("Alice", CoopGuestStage::Ready, ""));
+    EXPECT_STREQ("ready", coopGuestStageName(CoopGuestStage::Ready));
+    EXPECT_EQ("Waiting for the host to accept you   ", coopClientLine(CoopClientStage::Asked, false, 0.0));
+    EXPECT_EQ("Accepted. Waiting for the host to start or load the game   ", coopClientLine(CoopClientStage::Accepted, false, 0.0));
+    EXPECT_EQ("Waiting for the host to start or load the game   ", coopClientLine(CoopClientStage::Lobby, true, 0.0));
+}
+
+/** A Three-Player host that asks before letting anyone in, still in its menus: no module, no party. */
+class CoopLobbyTest : public CoopSessionTest {
+protected:
+    void configure(CoopConfig &config) override {
+        config.askToJoin = true;
+        _game->party().reset();
+        TestGameModule::setActiveModule(*_game, false);
+        TestGameModule::setCurrentScreen(*_game, static_cast<int>(Game::Screen::MainMenu));
+    }
+
+    /** The host starts or loads its campaign: its first module, with Trask in the party. */
+    void hostLoads() {
+        TestGameModule::setActiveModuleArea(*_game, _area);
+        TestGameModule::setCurrentScreen(*_game, static_cast<int>(Game::Screen::InGame));
+        _game->party().addMember(kNpcPlayer, _player);
+        _game->party().setPlayer(_player);
+        traskJoins();
+        tick();
+        tick();
+    }
+
+    /** The guest connects and asks for a companion, as a client does once welcomed. */
+    void guestAsks() {
+        _client.send(hello());
+        exchange();
+        _client.send(net::SlotRequest {});
+        exchange();
+        tick();
+    }
+
+    std::vector<net::JoinAnswer> answers() {
+        std::vector<net::JoinAnswer> result;
+        for (const auto &status : _client.take<net::JoinStatus>(net::MessageType::JoinStatus)) {
+            result.push_back(status.answer);
+        }
+        return result;
+    }
+};
+
+TEST_F(CoopLobbyTest, a_guest_accepted_from_the_menu_waits_in_the_lobby_then_joins_the_hosts_first_module) {
+    guestAsks();
+    auto players = _session->players();
+    ASSERT_EQ(1u, players.size());
+    EXPECT_TRUE(players[0].waiting) << "no module yet, and still the host answers";
+    EXPECT_EQ(CoopGuestStage::WaitingForAnswer, players[0].stage);
+    EXPECT_EQ((std::vector<uint32_t> {players[0].clientId}), _session->pendingJoins());
+    EXPECT_EQ((std::vector<net::JoinAnswer> {net::JoinAnswer::Asked}), answers()) << "the guest hears its request is with the host";
+
+    ASSERT_TRUE(_session->answerJoin(players[0].clientId, true));
+    exchange();
+    tick();
+    players = _session->players();
+    ASSERT_EQ(1u, players.size());
+    EXPECT_FALSE(players[0].waiting);
+    EXPECT_TRUE(players[0].accepted);
+    EXPECT_EQ(CoopGuestStage::Ready, players[0].stage);
+    EXPECT_TRUE(_session->pendingJoins().empty());
+    EXPECT_EQ((std::vector<std::string> {"Guest is ready and joins when you start or load a game"}), _session->hostJoiningLines());
+    EXPECT_EQ((std::vector<net::JoinAnswer> {net::JoinAnswer::Asked, net::JoinAnswer::Accepted}), answers());
+    EXPECT_TRUE(moduleGenerations(_client).empty()) << "nothing to load before the host starts or loads";
+    EXPECT_TRUE(_client.take<net::Reject>(net::MessageType::Reject).empty());
+
+    hostLoads();
+    EXPECT_FALSE(moduleGenerations(_client).empty()) << "the host's first module goes to the accepted guest";
+    EXPECT_TRUE(_session->isPlayerControlled(_trask->id())) << "accepted in the lobby: no second question in the game";
+    EXPECT_TRUE(_session->pendingJoins().empty());
+    auto slots = _client.take<net::SlotAssign>(net::MessageType::SlotAssign);
+    ASSERT_FALSE(slots.empty());
+    EXPECT_EQ(net::SlotStatus::Assigned, slots.back().status);
+    EXPECT_EQ(_trask->id(), slots.back().creatureId);
+    EXPECT_NE(CoopGuestStage::Ready, _session->players()[0].stage);
+}
+
+TEST_F(CoopLobbyTest, a_request_left_unanswered_in_the_lobby_is_still_asked_in_the_game) {
+    guestAsks();
+    hostLoads();
+    auto players = _session->players();
+    ASSERT_EQ(1u, players.size());
+    EXPECT_TRUE(players[0].waiting);
+    EXPECT_FALSE(_session->isPlayerControlled(_trask->id()));
+    ASSERT_TRUE(_session->answerJoin(players[0].clientId, true));
+    tick();
+    EXPECT_TRUE(_session->isPlayerControlled(_trask->id())) << "the companion now free is the guest's";
+}
+
+TEST_F(CoopLobbyTest, a_guest_declined_in_the_lobby_is_told_and_let_go) {
+    guestAsks();
+    auto players = _session->players();
+    ASSERT_EQ(1u, players.size());
+    ASSERT_TRUE(_session->answerJoin(players[0].clientId, false));
+    exchange();
+    auto rejects = _client.take<net::Reject>(net::MessageType::Reject);
+    ASSERT_EQ(1u, rejects.size());
+    EXPECT_EQ(net::RejectReason::Declined, rejects[0].reason);
+    exchange();
+    EXPECT_TRUE(_session->players().empty()) << "a declined player leaves the list";
+    EXPECT_TRUE(_session->pendingJoins().empty());
+    EXPECT_FALSE(_session->answerJoin(players[0].clientId, true)) << "nothing left to answer";
+}
+
+TEST_F(CoopLobbyTest, a_guest_who_leaves_the_lobby_leaves_the_list) {
+    guestAsks();
+    ASSERT_EQ(1u, _session->pendingJoins().size());
+    _client.send(net::Bye {"left the lobby"});
+    exchange();
+    exchange();
+    EXPECT_TRUE(_session->players().empty());
+    EXPECT_TRUE(_session->pendingJoins().empty());
+    EXPECT_TRUE(_session->hostJoiningLines().empty());
+}
+
+TEST_F(CoopLobbyTest, an_accepted_guest_who_leaves_the_lobby_leaves_the_list_too) {
+    guestAsks();
+    ASSERT_TRUE(_session->answerJoin(_session->players()[0].clientId, true));
+    exchange();
+    ASSERT_EQ(CoopGuestStage::Ready, _session->players()[0].stage);
+    _client.send(net::Bye {"left the lobby"});
+    exchange();
+    exchange();
+    EXPECT_TRUE(_session->players().empty());
+    hostLoads();
+    EXPECT_FALSE(_session->isPlayerControlled(_trask->id()));
+}
+
+// Paired co-op: the guest makes its character while it waits; the host
+// answers once it arrives.
+class CoopPairedLobbyTest : public CoopFreeSessionTest {
+protected:
+    void configure(CoopConfig &config) override {
+        config.mode = "paired";
+        config.maxClients = 1;
+        config.askToJoin = true;
+        _game->party().reset();
+        TestGameModule::setActiveModule(*_game, false);
+        TestGameModule::setCurrentScreen(*_game, static_cast<int>(Game::Screen::MainMenu));
+    }
+};
+
+TEST_F(CoopPairedLobbyTest, a_paired_guest_makes_its_character_waits_to_be_accepted_then_joins_the_first_module) {
+    net::Hello hello;
+    hello.build = "build-A";
+    hello.playerName = "Alice";
+    hello.k1 = {true, 1, 2, 3};
+    _client.send(hello);
+    exchange();
+    _client.send(net::SlotRequest {});
+    exchange();
+    tick();
+    auto players = _session->players();
+    ASSERT_EQ(1u, players.size());
+    EXPECT_EQ(CoopGuestStage::CreatingCharacter, players[0].stage) << "character generation runs while the host is in its menus";
+    EXPECT_TRUE(_session->pendingJoins().empty()) << "the host answers once the character exists";
+
+    _client.send(sampleGuest());
+    exchange();
+    tick();
+    players = _session->players();
+    ASSERT_EQ(1u, players.size());
+    EXPECT_TRUE(players[0].waiting);
+    ASSERT_EQ(1u, _session->pendingJoins().size());
+    auto asked = _client.take<net::JoinStatus>(net::MessageType::JoinStatus);
+    ASSERT_EQ(1u, asked.size());
+    EXPECT_EQ(net::JoinAnswer::Asked, asked[0].answer);
+
+    ASSERT_TRUE(_session->answerJoin(players[0].clientId, true));
+    exchange();
+    tick();
+    players = _session->players();
+    EXPECT_EQ(CoopGuestStage::Ready, players[0].stage);
+    EXPECT_EQ(0u, guestId()) << "no world for the guest's character before the host's first module";
+    auto statuses = _client.take<net::JoinStatus>(net::MessageType::JoinStatus);
+    ASSERT_EQ(2u, statuses.size());
+    EXPECT_EQ(net::JoinAnswer::Accepted, statuses[1].answer);
+    EXPECT_TRUE(moduleGenerations(_client).empty());
+
+    TestGameModule::setActiveModuleArea(*_game, _area);
+    TestGameModule::setCurrentScreen(*_game, static_cast<int>(Game::Screen::InGame));
+    _game->party().addMember(kNpcPlayer, _player);
+    _game->party().setPlayer(_player);
+    tick();
+    tick();
+    EXPECT_FALSE(moduleGenerations(_client).empty()) << "the first module goes to the accepted guest";
+    EXPECT_NE(0u, guestId()) << "its character comes into the host's world";
+    EXPECT_TRUE(_session->pendingJoins().empty()) << "accepted in the lobby: no second question";
+}
+
+// The guest's end of the lobby.
+TEST_F(CoopClientSessionTest, a_guest_in_the_lobby_hears_where_its_join_stands_and_when_the_host_leaves) {
+    auto hostSends = [&](const std::vector<uint8_t> &bytes) {
+        std::vector<net::TransportEvent> events;
+        _host->poll(events);
+        ASSERT_TRUE(_host->send(1, bytes, net::SendMode::Reliable));
+        _session->pollNetwork();
+    };
+    _session->pollNetwork(); // connected: the hello goes out
+    net::Welcome welcome;
+    welcome.clientId = 1;
+    welcome.mode = "story";
+    welcome.rejoinToken = 7;
+    hostSends(net::encode(welcome));
+    ASSERT_TRUE(_session->clientInLobby());
+    EXPECT_EQ(CoopSession::JoinProgress::Waiting, _session->joinProgress());
+    EXPECT_EQ(CoopClientStage::Lobby, _session->clientStage());
+    EXPECT_FALSE(_session->joinAnswer().has_value());
+
+    hostSends(net::encode(net::JoinStatus {net::JoinAnswer::Asked}));
+    EXPECT_EQ(CoopClientStage::Asked, _session->clientStage());
+    EXPECT_EQ("Waiting for the host to accept you   ", coopClientLine(_session->clientStage(), false, 0.0));
+
+    hostSends(net::encode(net::JoinStatus {net::JoinAnswer::Accepted}));
+    EXPECT_EQ(CoopClientStage::Accepted, _session->clientStage());
+    EXPECT_EQ("Accepted. Waiting for the host to start or load the game   ", coopClientLine(_session->clientStage(), false, 0.0));
+    EXPECT_EQ("accepted", _session->statusJson().at("joinAnswer").as_string());
+    EXPECT_TRUE(_session->statusJson().at("lobby").as_bool());
+
+    // The host stops hosting from its menus: the lobby ends with a message.
+    hostSends(net::encode(net::Bye {"session ended"}));
+    _host->close(1, "session ended");
+    _session->pollNetwork();
+    _session->pollNetwork();
+    EXPECT_EQ(CoopSession::JoinProgress::Failed, _session->joinProgress());
+    EXPECT_EQ("The host stopped hosting before the game started.", _session->failureMessage());
+}
+
+/** The Co-op screen in the main menu, hosting with the host still in its menus. */
+class CoopMenuLobbyTest : public CoopMenuHostingTest {
+protected:
+    void SetUp() override {
+        CoopMenuHostingTest::SetUp();
+        _game->party().reset();
+        TestGameModule::setActiveModule(*_game, false);
+        TestGameModule::setCurrentScreen(*_game, static_cast<int>(Game::Screen::MainMenu));
+        _menu = std::make_unique<CoopMenu>(*_game, _engine.services(), CoopMenu::Place::MainMenu);
+        _menu->init();
+        _menu->open();
+    }
+
+    uint16_t port() const override { return 27974; }
+
+    uint32_t idOf(const std::string &name) {
+        for (const auto &player : _game->coop()->players()) {
+            if (player.name == name) {
+                return player.clientId;
+            }
+        }
+        return 0;
+    }
+
+    bool waiting(const std::string &name) {
+        for (const auto &player : _game->coop()->players()) {
+            if (player.name == name) {
+                return player.waiting;
+            }
+        }
+        return false;
+    }
+};
+
+TEST_F(CoopMenuLobbyTest, the_host_accepts_and_declines_from_the_main_menu_one_request_at_a_time) {
+    if (!net::socketTransportAvailable()) {
+        GTEST_SKIP() << "built without GameNetworkingSockets";
+    }
+    ASSERT_TRUE(host("Host Three-Player"));
+    auto *coop = _game->coop();
+    auto alice = connectGuest();
+    auto bob = connectGuest();
+    ASSERT_TRUE(pump({&alice, &bob}, [&]() { return alice.connection != 0 && bob.connection != 0; }));
+    alice.send(hello("Alice"));
+    bob.send(hello("Bob"));
+    ASSERT_TRUE(pump({&alice, &bob}, [&]() {
+        return !alice.take<net::Welcome>(net::MessageType::Welcome).empty() &&
+               !bob.take<net::Welcome>(net::MessageType::Welcome).empty();
+    }));
+    alice.send(net::SlotRequest {});
+    ASSERT_TRUE(pump({&alice, &bob}, [&]() { return waiting("Alice"); })) << "Alice asks in the lobby";
+    bob.send(net::SlotRequest {});
+    ASSERT_TRUE(pump({&alice, &bob}, [&]() { return waiting("Bob"); })) << "Bob asks after her";
+    tick();
+
+    _menu->update(0.0f);
+    EXPECT_EQ((std::vector<std::string> {"Accept Alice", "Decline Alice", "New Game", "Load Game", "Stop hosting"}), shown())
+        << "the oldest request first; starting, loading and stopping stay";
+    EXPECT_NE(std::string::npos, _menu->statusText().find("Alice - waiting for your answer")) << _menu->statusText();
+    EXPECT_NE(std::string::npos, _menu->statusText().find("Alice asks to join: choose Accept or Decline. 1 more waiting after them."))
+        << _menu->statusText();
+
+    ASSERT_TRUE(press("Accept Alice"));
+    ASSERT_TRUE(pump({&alice, &bob}, [&]() {
+        auto statuses = alice.take<net::JoinStatus>(net::MessageType::JoinStatus);
+        return !statuses.empty() && statuses.back().answer == net::JoinAnswer::Accepted;
+    })) << "Alice hears she is in";
+    tick();
+    _menu->update(0.0f);
+    EXPECT_NE(std::string::npos, _menu->statusText().find("Alice - ready, joins when you start or load")) << _menu->statusText();
+    EXPECT_EQ((std::vector<std::string> {"Accept Bob", "Decline Bob", "New Game", "Load Game", "Stop hosting"}), shown());
+
+    ASSERT_TRUE(press("Decline Bob"));
+    ASSERT_TRUE(pump({&alice, &bob}, [&]() {
+        auto rejects = bob.take<net::Reject>(net::MessageType::Reject);
+        return !rejects.empty() && rejects.back().reason == net::RejectReason::Declined;
+    })) << "Bob is told";
+    ASSERT_TRUE(pump({&alice, &bob}, [&]() { return idOf("Bob") == 0; })) << "and leaves the list";
+    _menu->update(0.0f);
+    EXPECT_EQ((std::vector<std::string> {"New Game", "Load Game", "Invite players", "Connection help", "Stop hosting"}), shown());
+    EXPECT_EQ(std::string::npos, _menu->statusText().find("asks to join")) << _menu->statusText();
+    EXPECT_NE(0u, idOf("Alice"));
+    EXPECT_TRUE(coop->pendingJoins().empty());
+}
+
+// Paired co-op: a guest with a saved character chooses whether this game gets
+// it or a new one. The saved file is replaced only when the new character is
+// accepted, and the old one is kept beside it.
+class CoopGuestChoiceTest : public CoopNetTest {
+protected:
+    void SetUp() override {
+        CoopNetTest::SetUp();
+        auto [host, client] = net::createLoopbackPair();
+        _host = std::move(host);
+        CoopConfig config;
+        config.role = CoopRole::Client;
+        config.mode = "paired";
+        config.build = "build-A";
+        config.playerName = "LobbyChoiceTest";
+        _session = std::make_unique<CoopSession>(*_game, config, std::move(client));
+        _path = _session->guestPath();
+        removeFiles();
+    }
+
+    void TearDown() override {
+        _session.reset();
+        removeFiles();
+        CoopNetTest::TearDown();
+    }
+
+    void removeFiles() {
+        std::error_code ignored;
+        for (const auto &entry : std::filesystem::directory_iterator(_path.parent_path(), ignored)) {
+            if (entry.path().filename().string().rfind(_path.filename().string(), 0) == 0) {
+                std::filesystem::remove(entry.path(), ignored);
+            }
+        }
+    }
+
+    void writeSaved(const net::GuestCharacter &guest) {
+        auto bytes = net::encode(guest);
+        std::ofstream out(_path, std::ios::binary | std::ios::trunc);
+        out.write(reinterpret_cast<const char *>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+    }
+
+    static std::optional<net::GuestCharacter> readFile(const std::filesystem::path &path) {
+        std::ifstream in(path, std::ios::binary);
+        if (!in) {
+            return std::nullopt;
+        }
+        std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        net::GuestCharacter guest;
+        if (!net::decode(bytes, guest)) {
+            return std::nullopt;
+        }
+        return guest;
+    }
+
+    /** The host welcomes the guest, as a fresh join (no rejoin token). */
+    void welcome() {
+        _session->pollNetwork(); // connected: the hello goes out
+        std::vector<net::TransportEvent> events;
+        _host->poll(events);
+        net::Welcome message;
+        message.clientId = 1;
+        message.mode = "paired";
+        message.rejoinToken = 99;
+        ASSERT_TRUE(_host->send(1, net::encode(message), net::SendMode::Reliable));
+        _session->pollNetwork();
+    }
+
+    /** The characters the host received from the guest so far. */
+    std::vector<net::GuestCharacter> sentToHost() {
+        std::vector<net::TransportEvent> events;
+        _host->poll(events);
+        for (auto &event : events) {
+            if (event.type == net::TransportEventType::Message && !event.data.empty() &&
+                event.data[0] == static_cast<uint8_t>(net::MessageType::GuestCharacter)) {
+                net::GuestCharacter guest;
+                if (net::decode(event.data, guest)) {
+                    _received.push_back(guest);
+                }
+            }
+        }
+        return _received;
+    }
+
+    static net::GuestCharacter named(const std::string &name, int level) {
+        auto guest = sampleGuest();
+        guest.name = name;
+        guest.classes = {{static_cast<int16_t>(ClassType::Soldier), static_cast<int16_t>(level)}};
+        return guest;
+    }
+
+    std::unique_ptr<net::ITransport> _host;
+    std::unique_ptr<CoopSession> _session;
+    std::filesystem::path _path;
+    std::vector<net::GuestCharacter> _received;
+};
+
+TEST(CoopGuestChoice, the_choice_names_the_saved_character_its_class_and_level) {
+    auto guest = sampleGuest();
+    guest.name = "Mira";
+    guest.classes = {{static_cast<int16_t>(ClassType::Scoundrel), 3}, {static_cast<int16_t>(ClassType::JediSentinel), 2}};
+    EXPECT_EQ("Mira (Scoundrel/Jedi Sentinel, level 5)", coopGuestSummary(guest));
+}
+
+TEST_F(CoopGuestChoiceTest, a_guest_with_a_saved_character_chooses_and_continue_sends_the_saved_one) {
+    writeSaved(named("Mira", 4));
+    welcome();
+    EXPECT_TRUE(_session->clientGuestChoicePending()) << "the saved character waits for the player's choice";
+    EXPECT_TRUE(_session->clientNeedsGuest());
+    EXPECT_TRUE(sentToHost().empty()) << "nothing goes to the host before the choice";
+
+    ASSERT_TRUE(_session->clientChooseGuest(false));
+    EXPECT_FALSE(_session->clientGuestChoicePending());
+    EXPECT_FALSE(_session->clientNeedsGuest());
+    auto sent = sentToHost();
+    ASSERT_EQ(1u, sent.size());
+    EXPECT_EQ("Mira", sent[0].name);
+    EXPECT_FALSE(std::filesystem::exists(std::filesystem::path(_path.string() + ".previous"))) << "nothing replaced";
+    EXPECT_FALSE(_session->clientChooseGuest(true)) << "chosen already";
+}
+
+TEST_F(CoopGuestChoiceTest, a_new_character_replaces_the_saved_one_only_once_accepted_and_the_old_one_is_kept) {
+    writeSaved(named("Mira", 4));
+    welcome();
+    ASSERT_TRUE(_session->clientGuestChoicePending());
+
+    ASSERT_TRUE(_session->clientChooseGuest(true)); // character generation opens
+    EXPECT_TRUE(_session->clientNeedsGuest());
+    ASSERT_TRUE(readFile(_path).has_value());
+    EXPECT_EQ("Mira", readFile(_path)->name) << "the saved file stays until the new character is accepted";
+    EXPECT_TRUE(sentToHost().empty());
+
+    // Cancel goes back to the choice, the saved file untouched.
+    ASSERT_TRUE(_session->clientCancelGuestCreation());
+    EXPECT_TRUE(_session->clientGuestChoicePending());
+    EXPECT_EQ("Mira", readFile(_path)->name);
+
+    ASSERT_TRUE(_session->clientChooseGuest(true));
+    _session->clientSetNewGuest(named("Zaalbar", 1)); // character generation accepted
+    EXPECT_FALSE(_session->clientNeedsGuest());
+    EXPECT_FALSE(_session->clientGuestChoicePending());
+    ASSERT_TRUE(readFile(_path).has_value());
+    EXPECT_EQ("Zaalbar", readFile(_path)->name);
+    auto previous = readFile(std::filesystem::path(_path.string() + ".previous"));
+    ASSERT_TRUE(previous.has_value()) << "the replaced character is kept";
+    EXPECT_EQ("Mira", previous->name);
+    auto sent = sentToHost();
+    ASSERT_EQ(1u, sent.size());
+    EXPECT_EQ("Zaalbar", sent[0].name) << "the new character is the one this game gets";
+}
+
+TEST_F(CoopGuestChoiceTest, a_headless_guest_continues_with_its_saved_character_without_a_prompt) {
+    _engine.options().graphics.headless = true;
+    writeSaved(named("Mira", 4));
+    welcome();
+    _engine.options().graphics.headless = false;
+    EXPECT_FALSE(_session->clientGuestChoicePending());
+    EXPECT_FALSE(_session->clientNeedsGuest());
+    auto sent = sentToHost();
+    ASSERT_EQ(1u, sent.size());
+    EXPECT_EQ("Mira", sent[0].name);
+}
+
+TEST_F(CoopGuestChoiceTest, a_guest_without_a_saved_character_gets_no_choice) {
+    welcome();
+    EXPECT_FALSE(_session->clientGuestChoicePending());
+    EXPECT_TRUE(_session->clientNeedsGuest()) << "character generation makes the first one";
+    EXPECT_FALSE(_session->clientChooseGuest(false));
+    _session->clientSetNewGuest(named("Mira", 1));
+    EXPECT_FALSE(std::filesystem::exists(std::filesystem::path(_path.string() + ".previous"))) << "nothing to keep";
+    EXPECT_EQ("Mira", readFile(_path)->name);
+}
+
+// Regroup: a guest stuck behind a door the story closed is brought back
+// beside the host's leader, by its own request or the host's.
+class CoopRegroupTest : public CoopSessionTest {
+protected:
+    void SetUp() override {
+        CoopSessionTest::SetUp();
+        traskJoins();
+        _client.send(hello());
+        exchange();
+        _client.send(net::SlotRequest {});
+        exchange();
+        tick();
+        ASSERT_TRUE(_session->isPlayerControlled(_trask->id()));
+        _guestId = _session->players()[0].clientId;
+        _trask->setPosition(glm::vec3(40.0f, 30.0f, 0.0f)); // behind a door that closed
+    }
+
+    void askToRegroup() {
+        net::Command command;
+        command.seq = ++_seq;
+        command.type = net::CommandType::Regroup;
+        command.actor = _trask->id();
+        _client.send(command);
+        tick();
+        exchange();
+    }
+
+    std::optional<net::CommandResult> lastResult() {
+        auto results = _client.take<net::CommandResult>(net::MessageType::CommandResult);
+        for (auto it = results.rbegin(); it != results.rend(); ++it) {
+            if (it->seq == _seq) {
+                return *it;
+            }
+        }
+        return std::nullopt;
+    }
+
+    std::string lastNotice() {
+        auto notices = _client.take<net::Notice>(net::MessageType::Notice);
+        return notices.empty() ? std::string() : notices.back().text;
+    }
+
+    float distanceToLeader() const { return glm::distance(_trask->position(), _player->position()); }
+
+    uint32_t _guestId {0};
+    uint32_t _seq {0};
+};
+
+TEST(CoopRegroupProtocol, the_regroup_command_and_its_refusal_survive_the_wire) {
+    net::Command command;
+    command.seq = 3;
+    command.type = net::CommandType::Regroup;
+    command.actor = 9;
+    net::Command out;
+    ASSERT_TRUE(net::decode(net::encode(command), out));
+    EXPECT_EQ(net::CommandType::Regroup, out.type);
+    EXPECT_STREQ("regroup", net::commandTypeName(net::CommandType::Regroup));
+    net::CommandResult refused {3, false, net::CommandReject::RegroupRefused, 1};
+    net::CommandResult result;
+    ASSERT_TRUE(net::decode(net::encode(refused), result));
+    EXPECT_EQ(net::CommandReject::RegroupRefused, result.reason);
+}
+
+TEST_F(CoopRegroupTest, a_guests_regroup_brings_its_character_beside_the_hosts_leader) {
+    ASSERT_GT(distanceToLeader(), 20.0f);
+    askToRegroup();
+    auto result = lastResult();
+    ASSERT_TRUE(result.has_value());
+    EXPECT_TRUE(result->accepted) << net::commandRejectName(result->reason);
+    EXPECT_LT(distanceToLeader(), 4.0f) << "beside the leader, as a join places it";
+    EXPECT_GT(distanceToLeader(), 0.1f) << "not on top of the leader";
+}
+
+TEST_F(CoopRegroupTest, regroup_is_refused_in_combat_and_in_a_conversation) {
+    const auto stuck = _trask->position();
+    _player->setCombatState(true);
+    askToRegroup();
+    auto result = lastResult();
+    ASSERT_TRUE(result.has_value());
+    EXPECT_FALSE(result->accepted);
+    EXPECT_EQ(net::CommandReject::RegroupRefused, result->reason);
+    EXPECT_NE(std::string::npos, lastNotice().find("combat"));
+    EXPECT_EQ(stuck, _trask->position()) << "nothing moves when refused";
+    _player->setCombatState(false);
+
+    TestGameModule::setCurrentScreen(*_game, static_cast<int>(Game::Screen::Conversation));
+    std::string why;
+    EXPECT_FALSE(_session->regroup(_guestId, why));
+    EXPECT_NE(std::string::npos, why.find("conversation")) << why;
+    EXPECT_EQ(stuck, _trask->position());
+    TestGameModule::setCurrentScreen(*_game, static_cast<int>(Game::Screen::InGame));
+    EXPECT_TRUE(_session->regroup(_guestId, why)) << why << ": the refusal did not start the cooldown";
+}
+
+TEST_F(CoopRegroupTest, the_cooldown_holds_regroups_apart) {
+    askToRegroup();
+    ASSERT_TRUE(lastResult()->accepted);
+    _trask->setPosition(glm::vec3(40.0f, 30.0f, 0.0f));
+    askToRegroup();
+    auto result = lastResult();
+    ASSERT_TRUE(result.has_value());
+    EXPECT_EQ(net::CommandReject::RegroupRefused, result->reason);
+    EXPECT_NE(std::string::npos, lastNotice().find("wait")) << "spamming it does nothing";
+    EXPECT_GT(distanceToLeader(), 20.0f);
+
+    const int ticks = static_cast<int>(std::ceil(CoopSession::kRegroupCooldownSeconds / _game->tickSeconds())) + 2;
+    for (int i = 0; i < ticks; ++i) {
+        TestGameModule::advanceTick(*_game);
+    }
+    std::string why;
+    EXPECT_TRUE(_session->regroup(_guestId, why)) << why;
+    EXPECT_LT(distanceToLeader(), 4.0f);
+}
+
+TEST_F(CoopRegroupTest, the_host_brings_a_guest_to_its_leader) {
+    std::string why;
+    ASSERT_TRUE(_session->regroup(_guestId, why)) << why;
+    EXPECT_LT(distanceToLeader(), 4.0f);
+    EXPECT_FALSE(_session->regroup(_guestId + 7, why));
+    EXPECT_EQ("no such player", why);
+}
