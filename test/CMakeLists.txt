@@ -67,7 +67,6 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/game/chargenfeats.cpp
     ${TESTS_SOURCE_DIR}/game/coopnet.cpp
     ${TESTS_SOURCE_DIR}/game/coopwalktarget.cpp
-    ${TESTS_SOURCE_DIR}/game/cameo.cpp
     ${TESTS_SOURCE_DIR}/game/coopcast.cpp
     ${TESTS_SOURCE_DIR}/game/cooploot.cpp
     ${TESTS_SOURCE_DIR}/game/cooppreparation.cpp
@@ -327,6 +326,7 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/system/smallvector.cpp
     ${TESTS_SOURCE_DIR}/system/stream/fileinput.cpp
     ${TESTS_SOURCE_DIR}/system/stream/fileoutput.cpp
+    ${TESTS_SOURCE_DIR}/system/stream/filereader.cpp
     ${TESTS_SOURCE_DIR}/system/stream/memoryinput.cpp
     ${TESTS_SOURCE_DIR}/system/stream/memoryoutput.cpp
     ${TESTS_SOURCE_DIR}/system/stringbuilder.cpp

@@ -249,7 +249,6 @@ TEST_F(StagePropTest, he_is_inert_a_puppet_with_nothing_to_run_and_outside_the_p
     EXPECT_TRUE(prop->getOnEndDialogue().empty());
     EXPECT_TRUE(prop->getOnSpellAt().empty());
     EXPECT_TRUE(prop->getOnEndRound().empty());
-    EXPECT_FALSE(prop->isCameo()) << "a mechanism of its own";
     EXPECT_TRUE(isUnsavedObject(*prop)) << "never written into a save";
 }
 

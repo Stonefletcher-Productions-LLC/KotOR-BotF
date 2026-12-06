@@ -70,7 +70,6 @@
 #include "reone/resource/dialog.h"
 #include "reone/game/coopprogress.h"
 #include "reone/game/autolevel.h"
-#include "reone/game/cameo.h"
 #include "reone/game/coopcast.h"
 #include "reone/game/coopstandin.h"
 #include "reone/resource/2da.h"
@@ -1094,32 +1093,6 @@ TEST_F(CoopSessionTest, a_new_module_is_announced_even_where_the_old_one_was_fre
         EXPECT_EQ(++generation, next[0]);
     }
     RecordProperty("reused_addresses", reused);
-}
-
-// After a load the cameo director can spawn John Shepard in the new module,
-// and register him with the session, in the frame before the session sees
-// the module change. The change forgets the old module's stand-ins, but not
-// a cameo standing in the new module: one forgotten went out with no
-// template, and a guest had no way to build him (danm14aa, after a reload).
-TEST_F(CoopSessionTest, a_cameo_spawned_in_the_new_module_before_the_change_is_seen_stays_registered) {
-    _client.send(hello());
-    exchange();
-    tick();
-    auto oldCameo = _game->newCreature();
-    oldCameo->setCameo(true);
-    _area->add(oldCameo);
-    _session->hostRegisterCameo(oldCameo->id());
-
-    auto area = _game->newArea();
-    TestGameModule::replaceActiveModule(*_game, area);
-    auto cameo = _game->newCreature();
-    cameo->setCameo(true);
-    area->add(cameo);
-    _session->hostRegisterCameo(cameo->id());
-    tick();
-
-    EXPECT_TRUE(_session->isStandIn(cameo->id()));
-    EXPECT_FALSE(_session->isStandIn(oldCameo->id())) << "the old module's cameo is forgotten";
 }
 
 TEST_F(CoopSessionTest, handshake_rejects_other_builds_files_and_modes) {
@@ -10465,7 +10438,7 @@ TEST(CoopAnimationTest, a_clip_goes_at_the_host_s_time_while_the_client_has_no_b
 }
 
 // Better stand-ins (eval/spec/companion_standins.md): a copy of a companion
-// who fits, else John Shepard, and the copy rules.
+// who fits, else a copy of the solo character, and the copy rules.
 
 namespace {
 
@@ -10560,53 +10533,26 @@ TEST_F(CoopCastSessionTest, a_free_companion_is_reported_as_the_real_one) {
 }
 
 
-TEST_F(CoopCastSessionTest, a_shepard_cameo_goes_to_guests_as_an_ownerless_stand_in_and_cannot_be_targeted) {
+// The John Shepard cameo was removed (owner 2026-12-06, after a playtest where
+// only the guest saw him in tar_m02af): the host spawns no cameo and sends
+// none to its guests.
+TEST_F(CoopCastSessionTest, the_host_spawns_and_sends_no_shepard_cameo_in_the_taris_hideout) {
     enterModule("tar_m02af");
-    auto &twoDas = _engine.resourceModule().twoDas();
-    const std::vector<std::string> columns = {"name", "description", "hitdie", "skillpointbase", "str", "dex", "con", "int", "wis", "cha",
-                                              "skillstable", "savingthrowtable", "attackbonustable", "featstable", "featgain", "spellgaintable", "forcedie", "spellcaster"};
-    std::vector<std::vector<std::string>> classRows(9, {"1", "2", "10", "2", "16", "14", "14", "10", "12", "10", "sol", "save", "attack", "sol", "", "", "0", "0"});
-    ON_CALL(twoDas, get("classes")).WillByDefault(Return(standInTable(columns, classRows)));
-    ON_CALL(twoDas, get("skills")).WillByDefault(Return(standInTable({"label", "sol_class", "sol_reco"}, {{"computeruse", "0", ""}})));
-    ON_CALL(twoDas, get("save")).WillByDefault(Return(standInTable({"level", "fortsave", "refsave", "willsave"}, {{"1", "0", "0", "0"}})));
-    ON_CALL(twoDas, get("attack")).WillByDefault(Return(standInTable({"bab"}, {{"0"}})));
-    auto classes = std::make_shared<Classes>(_engine.resourceModule().strings(), twoDas);
-    ON_CALL(_engine.gameModule().classes(), get(_)).WillByDefault(Invoke([classes](ClassType type) { return classes->get(type); }));
     join();
-    tick();
-    _client.inbox.clear();
-    _game->setCoopSession(_session); // the director finds the session through the game
-    _game->cameos().lenient = true;
-    _game->cameos().update(*_game);
-    tick();
-    uint32_t cameoId = 0;
-    for (const auto &object : _game->module()->area()->getObjectsByType(ObjectType::Creature)) {
-        if (std::static_pointer_cast<Creature>(object)->isCameo()) {
-            cameoId = object->id();
-        }
+    for (int i = 0; i < 20; ++i) {
+        tick();
     }
-    ASSERT_NE(0u, cameoId);
-    EXPECT_TRUE(_session->isStandIn(cameoId)) << "the host's targeting and bench rules treat him as a stand-in";
-    EXPECT_NE(cameoId, controlledId()) << "no guest owns him";
-    bool sent = false;
+    for (const auto &object : _game->module()->area()->getObjectsByType(ObjectType::Creature)) {
+        EXPECT_NE("coop_cameo", object->tag());
+        EXPECT_NE("John Shepard", std::static_pointer_cast<Creature>(object)->name());
+    }
     for (const auto &snapshot : _client.take<net::Snapshot>(net::MessageType::Snapshot)) {
         for (const auto &record : snapshot.entities) {
-            if (record.state.id == cameoId && !record.state.resref.empty()) {
-                sent = true;
-                EXPECT_NE(std::string::npos, record.state.resref.find(std::string(":") + kCoopCameoTemplate)) << record.state.resref;
-                EXPECT_EQ(std::string(kCameoTag), record.state.tag);
-                EXPECT_TRUE(record.state.look.playerName.empty()) << "no name tag: nobody plays him";
-            }
+            EXPECT_NE("coop_cameo", record.state.tag);
+            EXPECT_EQ(std::string::npos, record.state.resref.find("coop_shepard")) << record.state.resref;
         }
     }
-    EXPECT_TRUE(sent);
-    // Gone: the wire forgets him too.
-    _engine.options().game.cameos = false;
-    _game->cameos().update(*_game);
-    EXPECT_FALSE(_session->isStandIn(cameoId));
-    _game->setCoopSession(nullptr);
 }
-
 
 TEST_F(CoopCastSessionTest, auto_level_up_levels_party_companions_but_not_the_player_character) {
     auto &twoDas = _engine.resourceModule().twoDas();
@@ -11137,6 +11083,39 @@ TEST_F(CoopClientSessionTest, a_creature_the_client_builds_without_a_template_st
     auto local = std::dynamic_pointer_cast<Creature>(_session->localObjectForHost(9211));
     ASSERT_TRUE(local);
     EXPECT_EQ(kNeutralGoodEvil, local->goodEvil()) << "0 would be the very-evil head";
+}
+
+// A host from before John Shepard's removal (the same protocol) may still send
+// his cameo and his Story Mode stand-in. The cameo is not shown and not counted
+// as a failure; the stand-in is built as a plain one of its player.
+TEST_F(CoopClientSessionTest, an_older_hosts_shepard_cameo_is_ignored_and_its_shepard_stand_in_is_a_plain_one) {
+    auto appearance = standInTable({"modeltype", "race"}, {{"B", "6"}});
+    ON_CALL(_engine.resourceModule().twoDas(), get("appearance")).WillByDefault(Return(appearance));
+    net::EntityRecord cameo;
+    cameo.fields = net::kFieldIdentity | net::kFieldPosition | net::kFieldFlags;
+    cameo.state.id = 9571;
+    cameo.state.type = static_cast<uint8_t>(ObjectType::Creature);
+    cameo.state.tag = "coop_cameo";
+    cameo.state.resref = coopStandInResRef(0, 0, 9571, kRetiredCoopCameoTemplate);
+    cameo.state.flags = net::kFlagVisible;
+    TestCoopSession::applyEntity(*_session, cameo);
+    TestCoopSession::applyEntity(*_session, cameo); // again: still nothing, still quiet
+    EXPECT_FALSE(_session->localObjectForHost(9571));
+    EXPECT_EQ(0, _session->statusJson().at("unmatched").to_number<int64_t>());
+    for (const auto &object : _game->module()->area()->getObjectsByType(ObjectType::Creature)) {
+        EXPECT_NE("coop_cameo", object->tag());
+    }
+
+    net::EntityRecord shepard = cameo;
+    shepard.state.id = 9572;
+    shepard.state.tag = "coop_standin_1";
+    shepard.state.resref = coopStandInResRef(0, 0, kHostPlayer, kRetiredCoopShepardTemplate);
+    shepard.state.look.playerName = "Galor";
+    TestCoopSession::applyEntity(*_session, shepard);
+    auto local = std::dynamic_pointer_cast<Creature>(_session->localObjectForHost(9572));
+    ASSERT_TRUE(local) << "the guest still sees the other player's stand-in";
+    EXPECT_EQ("coop_standin_1", local->tag());
+    EXPECT_NE("John Shepard", local->name());
 }
 
 // Playtest 2026-12-06 (Paired Mode): the party held five medpacs and the

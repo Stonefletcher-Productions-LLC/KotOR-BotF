@@ -19,6 +19,7 @@
 
 #include <cstring>
 
+#include "reone/graphics/animation.h"
 #include "reone/graphics/format/mdlmdxreader.h"
 #include "reone/graphics/model.h"
 #include "reone/system/exception/validation.h"
@@ -319,6 +320,142 @@ TEST(MdlReader, should_map_only_skin_bone_map_entries_that_are_bones) {
     const auto &skin = *skinNode->mesh()->skin;
     EXPECT_EQ((std::vector<uint32_t> {1}), skin.boneSerial);
     EXPECT_EQ((std::vector<uint16_t> {1}), skin.boneNodeNumber);
+}
+
+static void writeNamedNodeHeader(BinaryWriter &writer, uint16_t number, uint16_t nameIndex, uint32_t offChildren, uint32_t numChildren) {
+    writer.writeUint16(0x1); // flags: header only
+    writer.writeUint16(number);
+    writer.writeUint16(nameIndex);
+    writer.write(2 + 4 + 4 + 3 * 4, 0); // padding, root and parent offsets, position
+    writer.writeFloat(1.0f);            // orientation (W)
+    writer.write(3 * 4, 0);             // orientation (X, Y, Z)
+    writeArrayDefinition(writer, offChildren, numChildren);
+    writeArrayDefinition(writer, 0, 0); // controller keys
+    writeArrayDefinition(writer, 0, 0); // controller values
+}
+
+// A root with two children of the same number, as N_TwilekF of the KOTOR
+// Community Portal build gives its FM_Boots skin the number of breastbone
+// (86), and one clip of the model's own that names both. The second child is
+// named by secondNameIndex: 2 for "boots", 1 for a copy of "breastbone".
+static ByteBuffer modelWithDuplicateNodeNumbers(uint16_t secondNameIndex) {
+    // Offsets in the MDL are relative to the end of the 12-byte file header.
+    ByteBuffer mdlBytes;
+    MemoryOutputStream mdlStream(mdlBytes);
+    BinaryWriter writer(mdlStream);
+    // File Header
+    writer.write(12, 0);
+    // Geometry Header (0)
+    writer.write(2 * 4, 0); // model function pointers
+    writer.writeString(std::string("dup_model").append(32 - 9, '\0'));
+    writer.writeUint32(234);        // offset to root node
+    writer.writeUint32(3);          // number of nodes
+    writer.write(6 * 4 + 4 + 4, 0); // unknown, reference counter, model type
+    // Model Header (80)
+    writer.write(4 + 4, 0);               // classification, fog, number of child models
+    writeArrayDefinition(writer, 230, 1); // animations
+    writer.write(4 + 6 * 4 + 4 + 4, 0);   // supermodel reference, bounding box, radius, animation scale
+    writer.writeString(std::string("NULL").append(32 - 4, '\0'));
+    writer.write(4 * 4, 0);               // animation root, unknown, MDX size, MDX offset
+    writeArrayDefinition(writer, 196, 3); // names
+    // Name Offsets (196)
+    writer.writeUint32(208);
+    writer.writeUint32(213);
+    writer.writeUint32(224);
+    // Names (208)
+    writer.writeCString("root");
+    writer.writeCString("breastbone");
+    writer.writeCString("boots");
+    // Animation Offsets (230)
+    writer.writeUint32(482);
+    // Root Node (234)
+    writeNamedNodeHeader(writer, 0, 0, 314, 2);
+    // Root Node Children (314)
+    writer.writeUint32(322);
+    writer.writeUint32(402);
+    // Breastbone (322) and boots (402), both number 1
+    writeNamedNodeHeader(writer, 1, 1, 0, 0);
+    writeNamedNodeHeader(writer, 1, secondNameIndex, 0, 0);
+    // Animation (482)
+    writer.write(2 * 4, 0); // function pointers
+    writer.writeString(std::string("dance").append(32 - 5, '\0'));
+    writer.writeUint32(618);        // offset to root node
+    writer.writeUint32(3);          // number of nodes
+    writer.write(6 * 4 + 4 + 4, 0); // unknown, reference counter, model type
+    writer.writeFloat(1.0f);        // length
+    writer.writeFloat(0.25f);       // transition time
+    writer.writeString(std::string("dup_model").append(32 - 9, '\0'));
+    writeArrayDefinition(writer, 0, 0); // events
+    writer.write(4, 0);                 // unknown
+    // Animation Root Node (618)
+    writeNamedNodeHeader(writer, 0, 0, 698, 2);
+    // Animation Root Node Children (698)
+    writer.writeUint32(706);
+    writer.writeUint32(786);
+    // Animation breastbone (706) and boots (786)
+    writeNamedNodeHeader(writer, 1, 1, 0, 0);
+    writeNamedNodeHeader(writer, 1, secondNameIndex, 0, 0);
+    return mdlBytes;
+}
+
+TEST(MdlReader, should_renumber_a_node_that_repeats_an_earlier_node_number) {
+    // given
+    auto mdlBytes = modelWithDuplicateNodeNumbers(2);
+    auto mdl = MemoryInputStream(mdlBytes);
+    auto mdxBytes = ByteBuffer();
+    auto mdx = MemoryInputStream(mdxBytes);
+    Statistic statistic;
+    auto reader = MdlMdxReader(mdl, mdx, statistic);
+
+    // when
+    reader.load();
+
+    // then
+    // The first node keeps the number, so the supermodel's clips still move
+    // breastbone; the later one gets a number no node has.
+    auto model = reader.model();
+    auto breastbone = model->getNodeByName("breastbone");
+    auto boots = model->getNodeByName("boots");
+    ASSERT_TRUE(breastbone && boots);
+    EXPECT_EQ(1, breastbone->number());
+    EXPECT_EQ(2, boots->number());
+    EXPECT_EQ(breastbone, model->getNodeByNumber(1));
+    EXPECT_EQ(boots, model->getNodeByNumber(2));
+
+    // The model's own clip pairs with each node as before.
+    auto anim = model->getAnimation("dance");
+    ASSERT_TRUE(anim);
+    auto animBreastbone = anim->getNodeByName("breastbone");
+    auto animBoots = anim->getNodeByName("boots");
+    ASSERT_TRUE(animBreastbone && animBoots);
+    EXPECT_EQ(1, animBreastbone->number());
+    EXPECT_EQ(2, animBoots->number());
+}
+
+TEST(MdlReader, should_keep_the_number_of_a_node_that_copies_an_earlier_node) {
+    // given
+    // Some bodies repeat finger bones under the same name and number.
+    auto mdlBytes = modelWithDuplicateNodeNumbers(1);
+    auto mdl = MemoryInputStream(mdlBytes);
+    auto mdxBytes = ByteBuffer();
+    auto mdx = MemoryInputStream(mdxBytes);
+    Statistic statistic;
+    auto reader = MdlMdxReader(mdl, mdx, statistic);
+
+    // when
+    reader.load();
+
+    // then
+    const auto &children = reader.model()->rootNode()->children();
+    ASSERT_EQ(2u, children.size());
+    EXPECT_EQ("breastbone", children[0]->name());
+    EXPECT_EQ("breastbone", children[1]->name());
+    EXPECT_EQ(1, children[0]->number());
+    EXPECT_EQ(1, children[1]->number());
+    const auto &animChildren = reader.model()->getAnimation("dance")->rootNode()->children();
+    ASSERT_EQ(2u, animChildren.size());
+    EXPECT_EQ(1, animChildren[0]->number());
+    EXPECT_EQ(1, animChildren[1]->number());
 }
 
 TEST(MdlReader, should_read_emitter_header_at_its_field_widths) {

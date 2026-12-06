@@ -51,7 +51,6 @@ namespace {
 // Buttons that leave a panel, as its Close / OK / Cancel do.
 const char *const kBackTags[] {"BTN_BACK", "BTN_Accept", "BTN_OK", "BTN_Cancel", "BTN_CANCEL", "BTN_EXIT"};
 const char *const kSmartCompanionsTag = "CB_SMARTCOMPANIONS";
-const char *const kCameosTag = "CB_CAMEOS";
 const char *const kEasterEggsTag = "CB_EASTEREGGS";
 const char *const kDefaultTags[] {"BTN_DEFAULT", "BTN_Default"};
 
@@ -278,7 +277,7 @@ void styleToggleLabel(ToggleButton &toggle, bool tsl, const glm::vec3 &baseColor
 OptionsScroll addGameplayToggle(IGUI &gui, const char *newTag, const char *text, bool disabled, bool scrolls) {
     OptionsScroll result;
     std::vector<std::shared_ptr<Control>> column;
-    for (const char *tag : {"CB_LEVELUP", "CB_INVERTCAM", "CB_AUTOSAVE", "CB_REVERSE_INGAME", "CB_REVERSE", "CB_DISABLEMOVE", kSmartCompanionsTag, kCameosTag}) {
+    for (const char *tag : {"CB_LEVELUP", "CB_INVERTCAM", "CB_AUTOSAVE", "CB_REVERSE_INGAME", "CB_REVERSE", "CB_DISABLEMOVE", kSmartCompanionsTag}) {
         if (auto control = gui.findControl(tag)) {
             column.push_back(std::move(control));
         }
@@ -800,12 +799,11 @@ void OptionsPanel::onGUILoaded() {
         // A host setting in co-op: a client sees it but cannot change it.
         auto *coop = _game.coop();
         // The extra rows go in one after the other; the last one's scroll window covers them all.
-        addGameplayToggle(*_gui, kSmartCompanionsTag, "Smarter companions", coop && coop->isClient(), !isTSL());
         if (isTSL()) {
-            installScroll(addGameplayToggle(*_gui, kCameosTag, "Cameos", coop && coop->isClient(), false));
+            installScroll(addGameplayToggle(*_gui, kSmartCompanionsTag, "Smarter companions", coop && coop->isClient(), false));
         } else {
             // K1: the easter eggs (easteregg.h) are K1's places.
-            addGameplayToggle(*_gui, kCameosTag, "Cameos", coop && coop->isClient(), true);
+            addGameplayToggle(*_gui, kSmartCompanionsTag, "Smarter companions", coop && coop->isClient(), true);
             installScroll(addGameplayToggle(*_gui, kEasterEggsTag, "Easter eggs", coop && coop->isClient(), true));
         }
     }
@@ -879,7 +877,7 @@ void OptionsPanel::onGUILoaded() {
     }
 
     // Check boxes are toggle buttons; each remembers its setting.
-    std::vector<const char *> toggleTags {kSmartCompanionsTag, kCameosTag, kEasterEggsTag, "CB_BLOOM", "CB_AMBIENTOCC", "CB_HIRESSHADOWS", "CB_SHARPEN", "CB_INVERTCAM", "CB_LEVELUP", "CB_AUTOSAVE", "CB_REVERSE", "CB_DISABLEMOVE",
+    std::vector<const char *> toggleTags {kSmartCompanionsTag, kEasterEggsTag, "CB_BLOOM", "CB_AMBIENTOCC", "CB_HIRESSHADOWS", "CB_SHARPEN", "CB_INVERTCAM", "CB_LEVELUP", "CB_AUTOSAVE", "CB_REVERSE", "CB_DISABLEMOVE",
                                           "CB_ENEMYSIGHTED", "CB_PARTYKILLED", "CB_ACTIONMENU", "CB_ENDROUND", "CB_TRIGGERS",
                                           "CB_MINESIGHTED", "CB_SHADOWS", "CB_GRASS", "CB_FRAMEBUFF", "CB_VSYNC",
                                           "CB_SOFTSHADOWS", "CB_FORCESOFTWARE", "CB_REVBUTTONS",
@@ -1269,7 +1267,6 @@ bool OptionsPanel::toggleDefault(const std::string &tag) const {
     if (tag == "CB_HIRESSHADOWS") return graphics.shadowResolution > 2048;
     if (tag == "CB_SHARPEN") return graphics.sharpen;
     if (tag == kSmartCompanionsTag) return _game.options().game.smartCompanions;
-    if (tag == kCameosTag) return true; // on unless the player turned it off
     if (tag == kEasterEggsTag) return true; // on unless the player turned it off
     if (findContentToggle(tag.c_str())) return true; // content toggles default on
     for (const auto &feature : graphics::graphicsFeatureToggles()) {

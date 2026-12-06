@@ -16,7 +16,6 @@
  */
 
 #include "reone/system/portablemath.h"
-#include "reone/game/cameo.h"
 #include "reone/game/easteregg.h"
 #include "reone/game/coopsession.h"
 #include "reone/game/object/module.h"
@@ -763,12 +762,6 @@ void Module::onObjectClick(const std::shared_ptr<Object> &object, bool sound) {
     if (!_game.party().getLeader() || _game.isDialogUnderWay()) {
         return;
     }
-    // A Shepard cameo (cameo.h) is a stage prop: one line from his sound set,
-    // here and only here (a co-op client barks locally, no command to the host).
-    if (isCameoObject(*object)) {
-        cameoBark(static_cast<Creature &>(*object));
-        return;
-    }
     // An easter-egg prop (easteregg.h): one of its silly lines floats over
     // it, here and only here (a co-op client shows it locally, no command).
     if (isStagePropObject(*object)) {
@@ -816,10 +809,6 @@ bool Module::isHostileToPartyLeader(const Creature &creature) const {
 }
 
 void Module::onCreatureClick(const std::shared_ptr<Creature> &creature, bool sound) {
-    if (creature && creature->isCameo()) {
-        cameoBark(*creature); // a stage prop: one line, nothing more
-        return;
-    }
     if (creature && creature->isStageProp()) {
         stagePropClicked(_game, *creature); // an easter-egg prop: one line, nothing more
         return;

@@ -84,7 +84,7 @@ const std::vector<StagePropRow> &stagePropRows() {
     static const std::vector<StagePropRow> rows {
         // The Taris apartment (the hideout, tar_m02af): the west corner, off
         // Carth's and Bastila's marks and out of the way of the scenes that
-        // play there (the spot John Shepard's cameo stood on: picked from the
+        // play there (the spot the removed Shepard cameo stood on: picked from the
         // walkmesh a metre off the walls and at least 2 m from every
         // waypoint, creature, door, placeable and trigger the module authors).
         {"jarjar",

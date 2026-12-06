@@ -2139,9 +2139,8 @@ std::vector<std::shared_ptr<Creature>> Area::getFactionMembers(Faction faction) 
     std::vector<std::shared_ptr<Creature>> members;
     for (const auto &object : getObjectsByType(ObjectType::Creature)) {
         auto creature = std::static_pointer_cast<Creature>(object);
-        // Co-op: Shepard cameos are no faction's members (scripts never see them).
-        // Easter-egg stage props (easteregg.h) neither.
-        if (creature->faction() == faction && !creature->isCameo() && !creature->isStageProp()) {
+        // Easter-egg stage props (easteregg.h) are no faction's members (scripts never see them).
+        if (creature->faction() == faction && !creature->isStageProp()) {
             members.push_back(std::move(creature));
         }
     }
@@ -3994,13 +3993,48 @@ void Area::onPartyLeaderMoved(bool roomChanged) {
     update3rdPersonCameraTarget();
 }
 
+Room *Area::roomNamed(const std::string &name) const {
+    for (const auto &[candidateName, room] : _rooms) {
+        if (boost::iequals(candidateName, name)) {
+            return room.get();
+        }
+    }
+    return nullptr;
+}
+
 void Area::updateRoomVisibility() {
     if (_visibilityGraph) {
         if (auto position = roomViewPosition()) {
             auto walkmesh = _services.scene.graphs.get(_sceneName).findRoomWalkmesh(*position);
-            if (auto room = walkmesh ? dynamic_cast<Room *>(walkmesh->user()) : nullptr) {
-                _shownRoom = room;
+            auto *found = walkmesh ? dynamic_cast<Room *>(walkmesh->user()) : nullptr;
+            std::string note;
+            if (found && std::none_of(_rooms.begin(), _rooms.end(), [found](const auto &pair) { return pair.second.get() == found; })) {
+                // A room walkmesh whose room is not one of this area's (one an
+                // earlier load of the module left in the scene, say): this
+                // area's room of that name is shown, so the room looked from
+                // is drawn with those it sees.
+                note = "foreign " + found->name();
+                found = roomNamed(found->name());
             }
+            if (found) {
+                _shownRoom = found;
+            }
+            note = (found ? found->name() : std::string("none")) + (note.empty() ? std::string() : " (" + note + ")");
+            if (note != _roomViewNote && _game.coop()) {
+                // Co-op playtests: which room the view is drawn around, and
+                // from where, each time it changes.
+                const bool foreign = note.find("foreign") != std::string::npos;
+                const std::string where = str(boost::format("(%.2f, %.2f, %.2f)") % position->x % position->y % position->z);
+                const std::string line = found ? "Rooms: shown around " + note + " from " + where
+                                               : "Rooms: no room under " + where + "; still shown around " +
+                                                     (_shownRoom ? _shownRoom->name() : std::string("none"));
+                if (foreign) {
+                    warn(line);
+                } else {
+                    info(line);
+                }
+            }
+            _roomViewNote = std::move(note);
         }
     }
     _cullingRooms = _visibilityGraph && _shownRoom;
@@ -4268,6 +4302,11 @@ void Area::setUnescapable(bool value) {
 // each change and follows it while it plays this area.
 
 void Area::playMusic(bool play) {
+    // A script that turns the background music off (MusicBackgroundStop) is
+    // the usual reason an area is silent: say so in the log.
+    if (_ambientAudio.musicPlaying != play) {
+        info(std::string("Area music: background music ") + (play ? "on" : "off") + " in " + (tag().empty() ? name() : tag()));
+    }
     _ambientAudio.musicPlaying = play;
     _game.areaMusic().playMusic(*this, play);
 }
@@ -4486,9 +4525,6 @@ std::optional<std::reference_wrapper<const Object>> Area::findNearestObject(cons
         if (!matches(object)) {
             return;
         }
-        if (isCameoObject(object)) {
-            return; // a stage prop: scripts never find it
-        }
         if (isStagePropObject(object)) {
             return; // an easter-egg prop (easteregg.h): scripts never find it
         }
@@ -4640,9 +4676,6 @@ static bool matchesClass(const Creature &candidate, int clazz) {
 // searching creature leaves the running result as it is.
 bool Area::matchesCriterias(const Creature &creature, const SearchCriteriaList &criterias,
                             std::optional<std::reference_wrapper<const Object>> searching) const {
-    if (creature.isCameo()) {
-        return false; // a stage prop: no script search finds it
-    }
     if (creature.isStageProp()) {
         return false; // an easter-egg prop (easteregg.h): no script search finds it
     }
@@ -5020,9 +5053,6 @@ void Area::updatePerceptionPair(
 
     if (!observer || !target || observer == target) {
         return;
-    }
-    if (observer->isCameo() || target->isCameo()) {
-        return; // a stage prop neither sees nor is seen
     }
     if (observer->isStageProp() || target->isStageProp()) {
         return; // an easter-egg prop (easteregg.h) neither sees nor is seen
