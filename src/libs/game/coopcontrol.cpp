@@ -278,14 +278,27 @@ void CoopSession::requestCompanionSwitch() {
 void CoopSession::clientResolveControlled() {
     // The stand-in is this player's whatever id the host gave it this time
     // (a conversation takes it away; it comes back as a new object). Its
-    // tag is the stable name: coop_standin_<client id>.
-    if (_slot.status != SlotStatus::StandIn || !_welcome.clientId) {
+    // tag is the stable name: coop_standin_<client id>. A guest's own
+    // character (Free and Paired Mode) is coop_guest_<client id>.
+    if ((_slot.status != SlotStatus::StandIn && _slot.status != SlotStatus::Guest) || !_welcome.clientId) {
         return;
     }
-    if (_slot.creatureId && localObjectForHost(_slot.creatureId)) {
-        return;
+    if (_slot.creatureId) {
+        if (auto local = std::dynamic_pointer_cast<Creature>(localObjectForHost(_slot.creatureId))) {
+            // The HUD, camera and keys follow the local party's leader. A
+            // presentation party that lost it (a scene's retired objects) left
+            // the guest with only the minimap and with keys that moved no one
+            // until the host's party changed; it is made again here.
+            if (_moduleLoaded && _game.party().getLeader() != local && controlledHostId() == _slot.creatureId) {
+                clientMirrorParty();
+                if (_game.party().getLeader() == local) {
+                    info("Co-op: this player's character was not the local leader; the party is mirrored again");
+                }
+            }
+            return;
+        }
     }
-    std::string tag = "coop_standin_" + std::to_string(_welcome.clientId);
+    std::string tag = (_slot.status == SlotStatus::StandIn ? "coop_standin_" : "coop_guest_") + std::to_string(_welcome.clientId);
     uint32_t found = 0;
     for (const auto &[id, replica] : _replicas) {
         if (replica.localId && replica.state.tag == tag && id > found && _game.getObjectById(replica.localId)) {
@@ -293,7 +306,8 @@ void CoopSession::clientResolveControlled() {
         }
     }
     if (found && found != _slot.creatureId) {
-        info("Co-op: the stand-in is host id " + std::to_string(found) + " now (the slot said " + std::to_string(_slot.creatureId) + ")");
+        info(std::string("Co-op: the ") + (_slot.status == SlotStatus::StandIn ? "stand-in" : "guest character") + " is host id " +
+             std::to_string(found) + " now (the slot said " + std::to_string(_slot.creatureId) + ")");
         _slot.creatureId = found;
         _lastSlotCreature = found;
         clientMirrorParty();

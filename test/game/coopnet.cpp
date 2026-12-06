@@ -2207,6 +2207,13 @@ public:
         session._slot.tag = "coop_standin_" + std::to_string(clientId);
     }
 
+    static void setGuestSlot(CoopSession &session, uint32_t clientId, uint32_t hostId) {
+        session._welcome.clientId = clientId;
+        session._slot.status = net::SlotStatus::Guest;
+        session._slot.creatureId = hostId;
+        session._moduleLoaded = true;
+    }
+
     static void setReplicaTag(CoopSession &session, uint32_t hostId, const std::string &tag) {
         session._replicas[hostId].state.tag = tag;
         session._replicas[hostId].state.id = hostId;
@@ -2690,6 +2697,27 @@ TEST_F(CoopClientSessionTest, a_respawned_stand_in_is_found_by_its_tag_when_the_
     TestCoopSession::resolveControlled(*_session);
     EXPECT_EQ(kNew, _session->controlledHostId());
     EXPECT_EQ(_trask, _session->localObjectForHost(_session->controlledHostId()));
+}
+
+TEST_F(CoopClientSessionTest, a_guest_whose_character_lost_the_local_lead_gets_it_back) {
+    // HUD and #7: with its character no longer the local party's leader, the
+    // guest's HUD showed only the minimap and its keys moved no one, until a
+    // host leader switch happened to mirror the party again.
+    constexpr uint32_t kGuest = 340;
+    TestCoopSession::setGuestSlot(*_session, 1, kGuest);
+    TestCoopSession::bindReplica(*_session, kGuest, _trask->id());
+    TestCoopSession::setReplicaTag(*_session, kGuest, "coop_guest_1");
+    ASSERT_NE(_trask, _game->party().getLeader());
+    TestCoopSession::resolveControlled(*_session);
+    EXPECT_EQ(_trask, _game->party().getLeader()) << "the guest's own character leads its screen again";
+}
+
+TEST_F(CoopClientSessionTest, a_respawned_guest_character_is_found_by_its_tag) {
+    TestCoopSession::setGuestSlot(*_session, 1, 340);
+    TestCoopSession::bindReplica(*_session, 377, _trask->id());
+    TestCoopSession::setReplicaTag(*_session, 377, "coop_guest_1");
+    TestCoopSession::resolveControlled(*_session);
+    EXPECT_EQ(377u, _session->controlledHostId()) << "the rejoined character's new id";
 }
 
 TEST_F(CoopClientSessionTest, held_keys_with_nothing_to_drive_say_so) {
