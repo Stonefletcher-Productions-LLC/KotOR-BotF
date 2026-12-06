@@ -44,7 +44,7 @@ TEST(StageProp, jar_jar_stands_in_the_taris_apartment_and_nowhere_else) {
     ASSERT_EQ(1u, wanted.size());
     const auto &row = stagePropRows().at(wanted[0]);
     EXPECT_STREQ("Jar Jar Binks", row.name);
-    EXPECT_EQ(137, row.appearance) << "appearance.2da P_MAL_A_MED_01: with no armour, body A, the underwear";
+    EXPECT_EQ(48, row.appearance) << "appearance.2da Alien_Twilek_Male_01: the orange Twi'lek outfit";
     EXPECT_EQ(64, row.head) << "heads.2da twilek_m02, the orange Twi'lek head";
     EXPECT_EQ(wanted, stagePropsWanted("TAR_M02AF", true)) << "whatever the case";
     EXPECT_TRUE(stagePropsWanted("tar_m02af", false).empty()) << "the option off";
@@ -217,9 +217,9 @@ TEST_F(StagePropTest, jar_jar_is_spawned_once_at_the_apartment_spot_on_the_floor
     ASSERT_TRUE(prop);
     const auto &row = stagePropRows().at(stagePropsWanted("tar_m02af", true).at(0));
     EXPECT_EQ("Jar Jar Binks", prop->name());
-    EXPECT_EQ(137, prop->appearance());
-    EXPECT_EQ(64, prop->headRow()) << "the Twi'lek head on a player body";
-    EXPECT_FALSE(prop->getEquippedItem(InventorySlots::body)) << "nothing over his underwear";
+    EXPECT_EQ(48, prop->appearance()) << "the orange Twi'lek outfit";
+    EXPECT_EQ(64, prop->headRow()) << "the orange Twi'lek head, not the outfit's own (62)";
+    EXPECT_FALSE(prop->getEquippedItem(InventorySlots::body)) << "the outfit is the appearance's own body";
     EXPECT_FLOAT_EQ(row.x, prop->position().x);
     EXPECT_FLOAT_EQ(row.y, prop->position().y);
     EXPECT_FLOAT_EQ(0.25f, prop->position().z) << "on the walkmesh";

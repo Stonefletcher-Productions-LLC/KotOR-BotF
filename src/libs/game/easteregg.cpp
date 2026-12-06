@@ -30,10 +30,10 @@ namespace game {
 
 namespace {
 
-// appearance.2da row 137, "P_MAL_A_MED_01": a player body. With no armour
-// on it draws body A, the game's own underwear (PMBAM, skin PMBAMA01), so he
-// stands about in his skivvies.
-constexpr int kPlayerMaleInUnderwear = 137;
+// appearance.2da row 48, "Alien_Twilek_Male_01": the Twi'lek commoner's
+// outfit (N_TwilekM, skin N_TwilekMA01), a dark top over bright orange
+// trousers. Loud enough for him.
+constexpr int kTwilekMaleOutfit = 48;
 
 // heads.2da row 64 (twilek_m02): the commoner Twi'lek with the orange head,
 // the one appearance row 450 ("Alien_Twilek_Male_Orange") uses. His lekku
@@ -91,7 +91,7 @@ const std::vector<StagePropRow> &stagePropRows() {
          "tar_m02af",
          "Taris apartment",
          "Jar Jar Binks",
-         kPlayerMaleInUnderwear,
+         kTwilekMaleOutfit,
          kOrangeTwilekHead,
          0,
          79.8f, 140.8f, 0.0f,
@@ -104,8 +104,7 @@ const std::vector<StagePropRow> &stagePropRows() {
           "Meesa not supposed to be in dis game.",
           "Yousa no tell da Sith meesa here, okeyday?",
           "Meesa stay in da corner. Meesa no trouble!",
-          "Bombad hideout yousa got!",
-          "Meesa clothes in da wash!"}},
+          "Bombad hideout yousa got!"}},
     };
     return rows;
 }
