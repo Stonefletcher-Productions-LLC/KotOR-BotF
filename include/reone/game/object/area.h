@@ -542,6 +542,12 @@ public:
      * without a leader.
      */
     std::optional<glm::vec3> roomViewPosition() const;
+    /** The room shown around (see updateRoomVisibility); none before any. */
+    const Room *shownRoom() const { return _shownRoom; }
+    /** Whether only some rooms are shown (see updateRoomVisibility). */
+    bool cullsRooms() const { return _cullingRooms; }
+    /** This area's room of the given name, matched without case; none if it has none. */
+    Room *roomNamed(const std::string &name) const;
 
     void startDialog(const std::shared_ptr<Object> &object, const std::string &resRef);
     void update3rdPersonCameraFacing();
@@ -1172,6 +1178,8 @@ private:
     Room *_shownRoom {nullptr};
     /** Whether only some rooms are shown this frame. */
     bool _cullingRooms {false};
+    /** What the room view last told the log, so each change is told once. */
+    std::string _roomViewNote;
     /** The test the scene graph culls models by while this area lasts (see ISceneGraph::setRoomTest). */
     std::shared_ptr<const scene::RoomTest> _roomTest {std::make_shared<const scene::RoomTest>(scene::RoomTest {
         [this](const scene::ModelSceneNode &model) { return isModelInShownRoom(model); },

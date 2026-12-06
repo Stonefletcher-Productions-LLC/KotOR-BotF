@@ -287,6 +287,15 @@ void reone::game::TestGameModule::replaceActiveModule(Game &game, std::shared_pt
     game._module->_area = std::move(area);
 }
 
+void reone::game::TestGameModule::setRooms(Area &area, const std::vector<std::shared_ptr<Room>> &rooms, resource::Visibility visibility) {
+    area._rooms.clear();
+    for (const auto &room : rooms) {
+        area._rooms[room->name()] = room;
+    }
+    area._visibility = std::move(visibility);
+    area._visibilityGraph = true;
+}
+
 const void *reone::game::TestGameModule::activeModuleAddress(const Game &game) {
     return game._module.get();
 }
@@ -9360,4 +9369,85 @@ TEST(Creature, should_run_a_queued_clip_the_model_lacks_for_the_shortest_time) {
     fixture.creature.animateFireAndForget(0.06f);
     fixture.node->update(0.0f);
     EXPECT_EQ("swing1", fixture.node->activeAnimationName());
+}
+
+// The room view of a co-op guest that loaded the module again (playtest
+// 2026-12-06: the cantina entrance's floor gone around the leader after
+// three quick reconnects into tar_m02ae).
+struct RoomViewFixture {
+    TestEngine &engine {testEngine()};
+    scene::MockSceneGraph &graph {testSceneGraph(engine)};
+    StubConsole console;
+    Game game {GameID::KotOR, "", engine.options(), engine.services(), console};
+    std::shared_ptr<Area> area {game.newArea()};
+    std::shared_ptr<Room> entrance {std::make_shared<Room>("M02ae_03a", glm::vec3(110.0f, 70.0f, 0.0f), nullptr, nullptr)};
+    std::shared_ptr<Room> bar {std::make_shared<Room>("M02ae_09a", glm::vec3(110.0f, 110.0f, 0.0f), nullptr, nullptr)};
+    std::shared_ptr<Room> ring {std::make_shared<Room>("M02ae_07a", glm::vec3(200.0f, 70.0f, 0.0f), nullptr, nullptr)};
+
+    RoomViewFixture() {
+        TestGameModule::setActiveModuleArea(game, area);
+        auto leader = game.newCreature();
+        leader->setPosition(glm::vec3(110.1f, 93.5f, 0.0f));
+        game.party().addMember(kNpcPlayer, leader);
+        game.party().setPartyLeader(kNpcPlayer);
+        TestGameModule::setRooms(*area, {entrance, bar, ring}, {{"M02ae_03a", "M02ae_09a"}, {"M02ae_09a", "M02ae_03a"}});
+    }
+
+    std::shared_ptr<scene::WalkmeshSceneNode> walkmeshOf(Room &room) {
+        auto node = std::make_shared<scene::WalkmeshSceneNode>(
+            std::make_shared<graphics::Walkmesh>(), graph, engine.services().graphics, engine.services().audio, engine.services().resource);
+        node->setUser(room);
+        return node;
+    }
+};
+
+TEST(RoomView, shows_the_room_under_the_leader_with_the_rooms_it_sees) {
+    RoomViewFixture fixture;
+    auto underfoot = fixture.walkmeshOf(*fixture.entrance);
+    ON_CALL(fixture.graph, findRoomWalkmesh(_)).WillByDefault(Return(underfoot));
+
+    fixture.area->updateRoomVisibility();
+
+    EXPECT_EQ(fixture.area->shownRoom(), fixture.entrance.get());
+    EXPECT_TRUE(fixture.area->cullsRooms());
+    EXPECT_TRUE(fixture.entrance->isVisible());
+    EXPECT_TRUE(fixture.bar->isVisible());
+    EXPECT_FALSE(fixture.ring->isVisible());
+}
+
+TEST(RoomView, shows_its_own_room_when_the_walkmesh_underfoot_names_a_room_of_an_earlier_load) {
+    RoomViewFixture fixture;
+    // The walkmesh under the leader belongs to a room an earlier load of the
+    // module made: its name says which of this area's rooms it is.
+    Room earlier("M02ae_03a", glm::vec3(110.0f, 70.0f, 0.0f), nullptr, nullptr);
+    auto underfoot = fixture.walkmeshOf(earlier);
+    ON_CALL(fixture.graph, findRoomWalkmesh(_)).WillByDefault(Return(underfoot));
+
+    fixture.area->updateRoomVisibility();
+
+    EXPECT_EQ(fixture.area->shownRoom(), fixture.entrance.get());
+    EXPECT_TRUE(fixture.entrance->isVisible());
+    EXPECT_TRUE(fixture.bar->isVisible());
+    EXPECT_FALSE(fixture.ring->isVisible());
+}
+
+TEST(RoomView, keeps_the_last_room_where_none_is_under_the_leader) {
+    RoomViewFixture fixture;
+    auto ringFloor = fixture.walkmeshOf(*fixture.ring);
+    EXPECT_CALL(fixture.graph, findRoomWalkmesh(_))
+        .WillOnce(Return(ringFloor))
+        .WillRepeatedly(Return(nullptr));
+
+    fixture.area->updateRoomVisibility();
+    fixture.area->updateRoomVisibility();
+
+    EXPECT_EQ(fixture.area->shownRoom(), fixture.ring.get());
+    EXPECT_TRUE(fixture.ring->isVisible());
+    EXPECT_FALSE(fixture.entrance->isVisible());
+}
+
+TEST(Room, a_room_without_a_model_shows_no_part) {
+    Room room("M02ae_03a", glm::vec3(0.0f), nullptr, nullptr);
+    EXPECT_FALSE(room.hasAnimationRoot());
+    EXPECT_FALSE(room.staticPartShown());
 }
