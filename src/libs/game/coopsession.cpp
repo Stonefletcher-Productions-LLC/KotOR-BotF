@@ -2521,6 +2521,21 @@ void CoopSession::onVisualEffectApplied(const std::shared_ptr<CoopVisualApplicat
     _hostVisuals.push_back({event.handle, application});
 }
 
+void CoopSession::onVisualEffectAt(int row, const glm::vec3 &position) {
+    if (!isHost() || row < 0 || _pendingEvents.size() >= kMaxEvents / 2) {
+        return;
+    }
+    if (!std::isfinite(position.x) || !std::isfinite(position.y) || !std::isfinite(position.z)) {
+        return;
+    }
+    // Nothing on the host holds it and it never ends: no handle.
+    NetEvent event;
+    event.kind = net::EventKind::VfxAt;
+    event.row = static_cast<uint32_t>(row);
+    event.location = {position.x, position.y, position.z};
+    _pendingEvents.push_back(event);
+}
+
 // A guest's copy of one of the host's kept VisualEffect applications: the
 // same effect code, on the guest's own object, updated by the session.
 struct CoopSession::ClientVisual {
@@ -4015,6 +4030,16 @@ void CoopSession::clientApplyEvent(const NetEvent &event) {
     case net::EventKind::VfxApply:
         clientApplyVisual(event);
         break;
+    case net::EventKind::VfxAt: {
+        // A script's visual at a point (the Endar Spire's explosions): the
+        // guest runs no scripts, so it plays the host's, as the host did.
+        auto module = _game.module();
+        if (module && module->area()) {
+            module->area()->presentVisualAt(static_cast<int>(event.row),
+                                            glm::vec3(event.location.x, event.location.y, event.location.z));
+        }
+        break;
+    }
     case net::EventKind::VfxEnd: {
         if (auto kept = _clientVisuals.find(event.handle); kept != _clientVisuals.end()) {
             // The host removed it: its cessation, as upstream's onRemove runs it.

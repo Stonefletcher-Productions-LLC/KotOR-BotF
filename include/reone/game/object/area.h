@@ -180,6 +180,13 @@ public:
      */
     void presentVisualAt(int visualEffectId, const glm::vec3 &position);
     /**
+     * presentVisualAt for a visual the simulation plays at a point (a
+     * script's ApplyEffectAtLocation or PlayVisualAreaEffect, a visual
+     * applied to the area). A co-op host also sends it to its guests
+     * (VfxAt), which run no scripts and see nothing of it otherwise.
+     */
+    void playVisualAt(int visualEffectId, const glm::vec3 &position);
+    /**
      * Shows a hit spark, as presentation only: the impact model of a visual
      * effect at \p hook of \p target's body, turned by \p direction, the
      * direction of the blow, against the target's facing. The spark follows

@@ -420,6 +420,47 @@ TEST(NetProtocol, a_vfx_begin_carries_its_beam_source_and_body_node) {
     EXPECT_GE(kProtocolVersion, 4) << "older peers would misread the event";
 }
 
+TEST(NetProtocol, a_visual_at_a_point_carries_its_row_and_point) {
+    // A script's ApplyEffectAtLocation on the host (the Endar Spire's
+    // explosions) reaches guests as VfxAt: the row and the point, no target.
+    EventBatch batch;
+    batch.generation = 3;
+    batch.tick = 77;
+    NetEvent at;
+    at.kind = EventKind::VfxAt;
+    at.row = 3003; // VFX_FNF_GRENADE_FRAGMENTATION
+    at.location = {15.25f, -20.5f, 0.75f};
+    batch.events.push_back(at);
+    NetEvent end;
+    end.kind = EventKind::VfxEnd;
+    end.handle = 4;
+    batch.events.push_back(end);
+    auto bytes = encode(batch);
+    EventBatch out;
+    ASSERT_TRUE(decode(bytes, out));
+    ASSERT_EQ(2u, out.events.size());
+    EXPECT_EQ(EventKind::VfxAt, out.events[0].kind);
+    EXPECT_EQ(0u, out.events[0].handle);
+    EXPECT_EQ(3003u, out.events[0].row);
+    EXPECT_EQ(15.25f, out.events[0].location.x);
+    EXPECT_EQ(-20.5f, out.events[0].location.y);
+    EXPECT_EQ(0.75f, out.events[0].location.z);
+    EXPECT_EQ(0u, out.events[0].a) << "a point, not an object";
+    EXPECT_EQ(EventKind::VfxEnd, out.events[1].kind) << "the next event reads from the right place";
+    EXPECT_EQ(4u, out.events[1].handle);
+    expectEveryTruncationRejected<EventBatch>(bytes);
+
+    batch.events[0].location.y = std::numeric_limits<float>::quiet_NaN();
+    EXPECT_FALSE(decode(encode(batch), out)) << "no such point";
+    batch.events[0].location.y = std::numeric_limits<float>::infinity();
+    EXPECT_FALSE(decode(encode(batch), out));
+
+    auto unknown = encode(batch);
+    unknown[11] = static_cast<uint8_t>(EventKind::VfxAt) + 1; // generation, tick, count, then the first kind
+    EXPECT_FALSE(decode(unknown, out)) << "kinds after VfxAt are unknown";
+    EXPECT_GE(kProtocolVersion, 27) << "a 26 peer would refuse the event kind";
+}
+
 TEST(NetProtocol, snapshot_acks_are_small_and_checked) {
     SnapshotAck ack {3, 99};
     auto bytes = encode(ack);
