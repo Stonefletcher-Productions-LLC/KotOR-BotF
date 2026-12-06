@@ -152,10 +152,7 @@ std::optional<Resource> Resources::find(const ResourceId &id) {
     if (!container) {
         return std::nullopt;
     }
-<<<<<<< HEAD
     frameperf::countResourceLoad();
-    return Resource {*container->provider->findResourceData(id), ResourceContainerList::sourceRef(*container)};
-=======
     auto source = ResourceContainerList::sourceRef(*container);
     // The bytes are read before anything is made of the source, so that a
     // read that fails still has the source to name.
@@ -168,7 +165,6 @@ std::optional<Resource> Resources::find(const ResourceId &id) {
         throw ResourceReadException(id, std::move(source), e.what());
     }
     return Resource {std::move(*data), std::move(source)};
->>>>>>> a8102656a ([resource] Report a resource that cannot be read)
 }
 
 std::unique_ptr<IResources> Resources::detached(const std::set<ResourceOwner> &excludedOwners) const {
