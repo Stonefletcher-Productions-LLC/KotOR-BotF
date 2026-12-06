@@ -109,7 +109,7 @@ bool validCommandReject(uint8_t value) {
 
 bool validEventKind(uint8_t value) {
     return value >= static_cast<uint8_t>(EventKind::VfxBegin) &&
-           value <= static_cast<uint8_t>(EventKind::VfxApply);
+           value <= static_cast<uint8_t>(EventKind::VfxAt);
 }
 
 void writeEntity(ByteWriter &w, const EntityRecord &record) {
@@ -1386,6 +1386,10 @@ std::vector<uint8_t> encode(const EventBatch &m) {
             w.f32(event.duration);
             writeVec3(w, event.location);
             break;
+        case EventKind::VfxAt:
+            w.u32(event.row);
+            writeVec3(w, event.location);
+            break;
         }
     }
     return w.take();
@@ -1446,6 +1450,13 @@ bool decode(const std::vector<uint8_t> &bytes, EventBatch &out) {
             event.location = readVec3(r);
             if (event.flags > kMaxVfxBodyNode || (event.mode & ~(kVfxApplyDurationMask | kVfxApplyMiss)) != 0 ||
                 (event.mode & kVfxApplyDurationMask) > 2 || !std::isfinite(event.duration) || event.duration < 0.0f) {
+                return false;
+            }
+            break;
+        case EventKind::VfxAt:
+            event.row = r.u32();
+            event.location = readVec3(r);
+            if (!std::isfinite(event.location.x) || !std::isfinite(event.location.y) || !std::isfinite(event.location.z)) {
                 return false;
             }
             break;

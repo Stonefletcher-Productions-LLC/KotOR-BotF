@@ -6780,7 +6780,7 @@ static Variable PlayVisualAreaEffect(const std::vector<Variable> &args, const Ro
     auto leader = ctx.game.party().getLeader();
     auto area = leader ? leader->spatialArea() : std::nullopt;
     if (area) {
-        area->get().presentVisualAt(nEffectID, lTarget->position());
+        area->get().playVisualAt(nEffectID, lTarget->position());
     }
     return Variable::ofNull();
 }
