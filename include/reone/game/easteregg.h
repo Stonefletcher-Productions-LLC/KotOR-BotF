@@ -66,6 +66,38 @@ struct StagePropShape {
     glm::vec3 scale;   // in the node's own space
 };
 
+/**
+ * A tacky neon sign floating over a prop. The HUD draws it on each screen
+ * from the local prop (a guest's replica too), so it needs nothing on the wire.
+ */
+struct StagePropSign {
+    const char *text {nullptr};    // the big line; null: no sign
+    const char *small {nullptr};   // a smaller line under it that blinks; null: none
+    glm::vec3 colour {0.0f};       // the big line's neon
+    glm::vec3 smallColour {0.0f};  // the small line's neon
+    float height {0.0f};           // metres over the prop's feet
+};
+
+/** How a sign is lit at a moment: it hums, stutters off now and then, and its small line blinks. */
+struct StagePropSignFrame {
+    bool lit {true};      // the big line's tubes are on
+    float glow {1.0f};    // their brightness, 0 to 1 (0 when off)
+    bool smallLit {true}; // the small line is on
+};
+
+/** The sign's flicker at `seconds` (any clock). Deterministic and periodic. */
+StagePropSignFrame stagePropSignFrame(float seconds);
+
+/** A sign to draw this frame: its prop and the world point it hangs at. */
+struct StagePropSignView {
+    uint32_t creatureId {0};
+    glm::vec3 anchor {0.0f};
+    const StagePropSign *sign {nullptr};
+};
+
+/** The signs over the visible stage props of the loaded area, host or guest. */
+std::vector<StagePropSignView> stagePropSigns(Game &game);
+
 struct StagePropRow {
     const char *key;        // short id, a-z 0-9 _, at most 7 characters (the wire template)
     const char *module;     // module resref, lower case
@@ -80,6 +112,7 @@ struct StagePropRow {
     glm::vec3 tint;         // a crude hilite tint over the whole model; all zero: none
     std::vector<StagePropShape> shape; // nodes reshaped on his models
     std::vector<const char *> lines; // what a click floats over it, in turn
+    StagePropSign sign;     // a neon sign over it; text null: none
 };
 
 const std::vector<StagePropRow> &stagePropRows();

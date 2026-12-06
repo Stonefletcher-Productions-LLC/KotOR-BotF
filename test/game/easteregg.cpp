@@ -95,6 +95,51 @@ TEST(StageProp, jar_jar_is_made_gungan_by_his_face_bones) {
     }
 }
 
+TEST(StageProp, jar_jar_has_a_tacky_neon_sign_over_his_head) {
+    const auto &sign = stagePropRows().at(stagePropsWanted("tar_m02af", true).at(0)).sign;
+    ASSERT_TRUE(sign.text);
+    EXPECT_STREQ("JAR JAR WILL DESTROY THE UNIVERSE", sign.text);
+    ASSERT_TRUE(sign.small);
+    EXPECT_STREQ("(BY ACCIDENT)", sign.small);
+    EXPECT_GT(sign.height, 2.1f) << "over his head and its bulges";
+    EXPECT_LT(sign.height, 3.0f) << "under the apartment ceiling";
+    EXPECT_GT(glm::length(sign.colour), 0.9f) << "bright neon";
+    EXPECT_GT(glm::length(sign.smallColour), 0.9f);
+    EXPECT_NE(sign.colour, sign.smallColour) << "two tube colours";
+}
+
+TEST(StageProp, the_sign_hums_stutters_off_now_and_then_and_blinks_its_small_line) {
+    int samples = 0;
+    int dark = 0;
+    int smallDark = 0;
+    for (float t = 0.0f; t < 6.0f; t += 0.01f) {
+        auto frame = stagePropSignFrame(t);
+        ++samples;
+        if (frame.lit) {
+            EXPECT_GE(frame.glow, 0.79f) << t;
+            EXPECT_LE(frame.glow, 1.0f) << t;
+        } else {
+            EXPECT_EQ(0.0f, frame.glow) << t;
+            ++dark;
+        }
+        smallDark += frame.smallLit ? 0 : 1;
+    }
+    EXPECT_GT(dark, 0) << "it stutters off in each cycle";
+    EXPECT_LT(dark, samples / 10) << "but it is on most of the time";
+    EXPECT_GT(smallDark, samples / 5) << "the small line blinks";
+    EXPECT_LT(smallDark, samples / 2);
+    // Deterministic and periodic.
+    for (float t : {0.5f, 4.03f, 4.2f, 5.9f}) {
+        auto a = stagePropSignFrame(t);
+        auto b = stagePropSignFrame(t + 60.0f);
+        EXPECT_EQ(a.lit, b.lit) << t;
+        EXPECT_EQ(a.smallLit, b.smallLit) << t;
+        EXPECT_NEAR(a.glow, b.glow, 1e-3f) << t;
+    }
+    EXPECT_FALSE(stagePropSignFrame(4.03f).lit);
+    EXPECT_TRUE(stagePropSignFrame(1.0f).lit);
+}
+
 TEST(StageProp, a_template_names_a_row_only_with_the_prefix_and_a_known_key) {
     EXPECT_EQ(0, stagePropRowForTemplate("coop_egg_jarjar"));
     EXPECT_EQ(-1, stagePropRowForTemplate("coop_egg_"));
@@ -262,6 +307,28 @@ TEST_F(StagePropTest, the_option_removes_him_and_brings_him_back) {
     _engine.options().game.easterEggs = true;
     _game->stageProps().update(*_game);
     EXPECT_EQ(1u, props().size());
+}
+
+TEST_F(StagePropTest, his_sign_hangs_over_his_head_while_he_stands_there) {
+    EXPECT_TRUE(stagePropSigns(*_game).empty()) << "no prop, no sign";
+    auto prop = jarJar();
+    ASSERT_TRUE(prop);
+    auto signs = stagePropSigns(*_game);
+    ASSERT_EQ(1u, signs.size()) << "one sign, over him only";
+    EXPECT_EQ(prop->id(), signs[0].creatureId);
+    ASSERT_TRUE(signs[0].sign);
+    EXPECT_STREQ("JAR JAR WILL DESTROY THE UNIVERSE", signs[0].sign->text);
+    EXPECT_FLOAT_EQ(prop->position().x, signs[0].anchor.x);
+    EXPECT_FLOAT_EQ(prop->position().y, signs[0].anchor.y);
+    EXPECT_FLOAT_EQ(prop->position().z + signs[0].sign->height, signs[0].anchor.z);
+
+    prop->setVisible(false);
+    EXPECT_TRUE(stagePropSigns(*_game).empty()) << "hidden, no sign";
+    prop->setVisible(true);
+
+    _engine.options().game.easterEggs = false;
+    _game->stageProps().update(*_game);
+    EXPECT_TRUE(stagePropSigns(*_game).empty()) << "the option off takes the sign with him";
 }
 
 TEST_F(StagePropTest, the_option_off_from_the_start_never_spawns_him) {

@@ -463,6 +463,9 @@ private:
     std::vector<CoopPortrait> _coopPortraits;
     bool coopOverlaysShown() const;
     void renderCoopNameTags();
+    // The easter eggs' neon signs over their props (hudsign.cpp).
+    std::shared_ptr<graphics::Font> _signFont;
+    void renderStagePropSigns();
     struct PortraitSource {
         std::shared_ptr<Creature> creature;
         std::string name;

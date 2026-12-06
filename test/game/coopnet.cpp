@@ -14575,6 +14575,10 @@ TEST_F(CoopClientSessionTest, a_guest_builds_the_host_s_jar_jar_as_an_inert_prop
     EXPECT_EQ(1, props) << "one Jar Jar on the guest's screen";
     // A click on the guest's screen floats a line there, no command to the host.
     EXPECT_FALSE(stagePropClicked(*_game, *local).empty());
+    // His neon sign hangs over the replica too, drawn from it on this screen.
+    auto signs = stagePropSigns(*_game);
+    ASSERT_EQ(1u, signs.size());
+    EXPECT_EQ(local->id(), signs[0].creatureId);
 
     // The host removes him: the guest drops the replica.
     const uint32_t localId = local->id();

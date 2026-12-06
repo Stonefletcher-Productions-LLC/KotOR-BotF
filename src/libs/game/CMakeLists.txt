@@ -539,6 +539,7 @@ set(GAME_SOURCES
     ${GAME_SOURCE_DIR}/gui/hud.cpp
     ${GAME_SOURCE_DIR}/gui/hudchat.cpp
     ${GAME_SOURCE_DIR}/gui/hudcoop.cpp
+    ${GAME_SOURCE_DIR}/gui/hudsign.cpp
     ${GAME_SOURCE_DIR}/gui/idlecycle.cpp
     ${GAME_SOURCE_DIR}/gui/k1hudcontrols.cpp
     ${GAME_SOURCE_DIR}/returntrip.cpp

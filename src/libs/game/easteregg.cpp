@@ -7,6 +7,7 @@
 #include "reone/game/easteregg.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 
 #include <boost/algorithm/string.hpp>
@@ -78,7 +79,63 @@ const std::vector<StagePropShape> kGunganShape {
     {"eyeRlid", glm::vec3(0.0f), glm::vec3(0.01f)},
 };
 
+// Over his head (the bulges reach about 2 m): pink tubes, a cyan blinker.
+const StagePropSign kJarJarSign {
+    "JAR JAR WILL DESTROY THE UNIVERSE",
+    "(BY ACCIDENT)",
+    glm::vec3(1.0f, 0.18f, 0.72f),
+    glm::vec3(0.2f, 0.95f, 1.0f),
+    2.45f,
+};
+
+// The flicker: a 6 s cycle that hums and stutters off three times near its
+// end; the small line blinks once a second.
+constexpr float kSignCycle = 6.0f;
+constexpr float kSignOff[][2] {{4.0f, 4.07f}, {4.15f, 4.25f}, {4.4f, 4.45f}};
+
 } // namespace
+
+StagePropSignFrame stagePropSignFrame(float seconds) {
+    StagePropSignFrame frame;
+    float phase = std::fmod(seconds, kSignCycle);
+    if (phase < 0.0f) {
+        phase += kSignCycle;
+    }
+    for (const auto &off : kSignOff) {
+        if (phase >= off[0] && phase < off[1]) {
+            frame.lit = false;
+        }
+    }
+    // The hum: a quick wobble between 0.8 and 1.
+    frame.glow = frame.lit ? 0.9f + 0.1f * std::sin(phase * 2.0f * 3.14159265f * 7.0f) : 0.0f;
+    float blink = std::fmod(phase, 1.0f);
+    frame.smallLit = blink < 0.6f;
+    return frame;
+}
+
+std::vector<StagePropSignView> stagePropSigns(Game &game) {
+    std::vector<StagePropSignView> result;
+    auto module = game.module();
+    auto area = module ? module->area() : nullptr;
+    if (!area) {
+        return result;
+    }
+    const auto &rows = stagePropRows();
+    for (const auto &object : area->getObjectsByType(ObjectType::Creature)) {
+        auto &creature = static_cast<Creature &>(*object);
+        const int row = creature.stagePropRow();
+        if (row < 0 || row >= static_cast<int>(rows.size()) || !rows[row].sign.text) {
+            continue;
+        }
+        if (!creature.visible() || creature.isDead()) {
+            continue;
+        }
+        // Over the model as drawn (a replica's scene node may lead its position).
+        glm::vec3 feet = creature.sceneNode() ? creature.sceneNode()->origin() : creature.position();
+        result.push_back({creature.id(), feet + glm::vec3(0.0f, 0.0f, rows[row].sign.height), &rows[row].sign});
+    }
+    return result;
+}
 
 const std::vector<StagePropRow> &stagePropRows() {
     static const std::vector<StagePropRow> rows {
@@ -104,7 +161,8 @@ const std::vector<StagePropRow> &stagePropRows() {
           "Meesa not supposed to be in dis game.",
           "Yousa no tell da Sith meesa here, okeyday?",
           "Meesa stay in da corner. Meesa no trouble!",
-          "Bombad hideout yousa got!"}},
+          "Bombad hideout yousa got!"},
+         kJarJarSign},
     };
     return rows;
 }
