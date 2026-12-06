@@ -51,32 +51,25 @@ bool skipped(const CoopCastChoice &choice, const std::string &name, const std::s
 
 } // namespace
 
-TEST(CoopCast, the_endar_spire_has_no_companion_to_copy_so_shepard_turns_up_as_a_republic_soldier) {
+TEST(CoopCast, the_endar_spire_has_no_companion_to_copy_so_the_guest_plays_a_copy_of_the_solo_character) {
+    // John Shepard, the generic character, was removed (owner 2026-12-06).
     auto choice = chooseCoopCast(makeCastInput("end_m01aa"));
-    EXPECT_EQ(CoopCastKind::Generic, choice.kind);
-    EXPECT_EQ(kCoopShepardTemplate, choice.templ);
-    EXPECT_EQ("Republic soldier", choice.name);
-    EXPECT_EQ(ClassType::Soldier, choice.clazz);
-    EXPECT_NE(std::string::npos, choice.reason.find("John Shepard"));
+    EXPECT_EQ(CoopCastKind::Clone, choice.kind);
+    EXPECT_TRUE(choice.templ.empty()) << "a clone is built from the solo character, not a template";
+    EXPECT_EQ(std::string::npos, choice.reason.find("Shepard"));
+    EXPECT_NE(std::string::npos, choice.reason.find("a copy of the solo character"));
     EXPECT_EQ(0, choice.tier);
 }
 
-TEST(CoopCast, shepard_is_one_identity_and_only_the_outfit_changes_by_area) {
-    EXPECT_EQ("John Shepard", coopShepardName());
-    EXPECT_EQ(170, coopShepard().appearance);
-    EXPECT_EQ(24, coopShepard().portrait);
-    EXPECT_EQ(Gender::Male, coopShepard().gender);
-    const auto *endar = coopGenericFor("end_m01ab");
-    const auto *dantooine = coopGenericFor("danm13");
-    const auto *lowerCity = coopGenericFor("tar_m03aa");
-    const auto *upperCity = coopGenericFor("tar_m02aa");
-    ASSERT_TRUE(endar && dantooine && lowerCity && upperCity);
-    EXPECT_STREQ("Jedi apprentice", dantooine->label);
-    EXPECT_EQ(ClassType::JediGuardian, dantooine->clazz);
-    EXPECT_STREQ("swoop gang member", lowerCity->label) << "the longest prefix wins";
-    EXPECT_STREQ("Taris mercenary", upperCity->label);
-    EXPECT_NE(std::string(endar->kit[0].second), std::string(dantooine->kit[0].second));
-    EXPECT_EQ(nullptr, coopGenericFor("stunt_00"));
+TEST(CoopCast, an_older_hosts_shepard_templates_still_parse_on_the_wire) {
+    // A host from before the removal (same protocol) still sends these: the
+    // client must parse them to build a plain stand-in or ignore the cameo.
+    EXPECT_TRUE(isCoopTemplateName(kRetiredCoopShepardTemplate));
+    EXPECT_TRUE(isCoopTemplateName(kRetiredCoopCameoTemplate));
+    EXPECT_TRUE(isRetiredCoopCameoResRef(coopStandInResRef(170, 0, 571, kRetiredCoopCameoTemplate)));
+    EXPECT_FALSE(isRetiredCoopCameoResRef(coopStandInResRef(170, 0, 571, kRetiredCoopShepardTemplate)));
+    EXPECT_FALSE(isRetiredCoopCameoResRef(coopStandInResRef(130, 0, 2, "p_mission")));
+    EXPECT_FALSE(isRetiredCoopCameoResRef(coopStandInResRef(130, 0, 2)));
 }
 
 TEST(CoopCast, taris_copies_the_first_companion_who_fits_preferring_a_role_the_party_lacks) {
@@ -111,11 +104,11 @@ TEST(CoopCast, a_copy_is_never_in_the_party_another_guests_or_present_in_the_mod
     EXPECT_TRUE(skipped(choice, "Zaalbar", "another guest"));
     EXPECT_TRUE(skipped(choice, "Canderous", "in this module"));
 
-    // Nobody left: the character of the place.
+    // Nobody left: a copy of the solo character.
     in.presentNpcs = {kCanderous, kT3M4, kCarth};
     choice = chooseCoopCast(in);
-    EXPECT_EQ(CoopCastKind::Generic, choice.kind);
-    EXPECT_EQ("swoop gang member", choice.name);
+    EXPECT_EQ(CoopCastKind::Clone, choice.kind);
+    EXPECT_TRUE(choice.templ.empty());
     EXPECT_NE(std::string::npos, choice.reason.find("no companion fits Taris"));
 }
 
@@ -185,7 +178,6 @@ TEST(CoopCast, every_roster_companion_and_table_entry_is_consistent) {
     for (const auto &entry : coopRoster()) {
         EXPECT_TRUE(isCoopTemplateName(entry.templ));
     }
-    EXPECT_TRUE(isCoopTemplateName(kCoopShepardTemplate));
 }
 
 // Gear tiers

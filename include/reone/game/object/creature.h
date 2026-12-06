@@ -1264,11 +1264,6 @@ public:
     int assignedPuppet() const { return _assignedPuppet; }
     bool isPuppet() const { return _puppet; }
     /**
-     * An ambient cameo (cameo.h): a stage prop. Scripts never see it (searches,
-     * shapes, faction loops), nothing perceives it, it is not saved.
-     */
-    bool isCameo() const { return _cameo; }
-    /**
      * Ours: a creature that lives only for this session and is never written
      * to a save (a co-op guest's character: its player's machine keeps it).
      * The save leaves it in the world as it is, with no GIT record.
@@ -1368,7 +1363,6 @@ public:
     void setAIStyle(NPCAIStyle style) { _aiStyle = style; }
     void setAssignedPuppet(int puppet) { _assignedPuppet = puppet; }
     void setPuppet(bool puppet) { _puppet = puppet; }
-    void setCameo(bool cameo) { _cameo = cameo; }
     void setSaveExcluded(bool excluded) { _saveExcluded = excluded; }
     /**
      * Its player is steering it right now (a co-op guest's movement keys):
@@ -1653,6 +1647,18 @@ public:
     void playDialogAnimation(const std::string &clip, bool looping, AnimationSource source);
     /** A weapon newly in hand is drawn; while play is paused the draw waits. */
     void playWeaponDraw();
+    /**
+     * While held, a hand change draws nothing: a weapon-set swap presents
+     * itself once, with presentWeaponSetSwap, when all its hands have changed.
+     */
+    void holdWeaponDraws(bool held) { _weaponDrawsHeld = held; }
+    /**
+     * A weapon-set swap: the hands are emptied (\p putAway, when the old set
+     * held a weapon), then the new set is drawn (\p drawn, its main weapon,
+     * when it holds one) after the put-away, at the draw's own pace. The
+     * drawn weapon sounds as its draw starts, when \p sounds.
+     */
+    void presentWeaponSetSwap(bool putAway, const std::shared_ptr<Item> &drawn, bool sounds);
     /** The flourish animation: a layer while the player drives, else queued. */
     void playWeaponFlourish();
     /**
@@ -3037,6 +3043,7 @@ private:
         bool layered {false};
         AnimationSource source;
         std::optional<SwingAttack> attack;
+        std::weak_ptr<Item> sound; /**< an item whose inventory sound plays as the clip starts */
     };
 
     /** The one-shot running from the fire-and-forget queue. */
@@ -3368,7 +3375,6 @@ private:
     bool _stealthMode {false};
     // Ours: co-op presence, P1 combat (handover, auto-combat, Cancel Combat),
     // party follow and kept presentation state. None of it is saved.
-    bool _cameo {false};
     bool _saveExcluded {false};
     bool _coopPartyCharacter {false};
     std::optional<int> _headOverride; /**< DuplicateHeadAppearance; runtime only */
@@ -3566,6 +3572,7 @@ private:
     std::optional<int> _savedScriptLoop;     /**< the loop a load takes up again */
     std::optional<SwingAttack> _swingAttack; /**< the attack of the last swing started */
     bool _weaponDrawPending {false};         /**< a draw waiting for play to resume */
+    bool _weaponDrawsHeld {false};           /**< a weapon-set swap under way draws once, at its end */
     /**
      * Idle fidgets: milliseconds spent in the plain pause, and when the next
      * fidget is due.
@@ -3925,6 +3932,11 @@ private:
     void switchOffOverlay(const RunningOneShot &oneShot);
     /** The draw played as a layer over movement, or empty without one. */
     std::string getWeaponDrawOverlayAnimation() const;
+    /**
+     * A draw or flourish plays as a layer while the player drives: on the
+     * leader, or a creature moving meanwhile. One standing plays it on its body.
+     */
+    bool drawsAsLayer() const;
 
     std::string getAnimationName(AnimationType anim) const override;
     std::string getAnimationName(CombatAnimation anim, CreatureWieldType wield, int variant) const;
@@ -4103,21 +4115,16 @@ private:
     // END Blueprint
 };
 
-/** Ours: whether the object is an ambient cameo creature (see Creature::isCameo). */
-inline bool isCameoObject(const Object &object) {
-    return object.type() == ObjectType::Creature && static_cast<const Creature &>(object).isCameo();
-}
-
 /**
- * Ours: whether a save leaves the object out: an ambient cameo, or a creature
- * that is never saved (see Creature::isSaveExcluded).
+ * Ours: whether a save leaves the object out: a creature that is never saved
+ * (see Creature::isSaveExcluded).
  */
 inline bool isUnsavedObject(const Object &object) {
     if (object.type() != ObjectType::Creature) {
         return false;
     }
     const auto &creature = static_cast<const Creature &>(object);
-    return creature.isCameo() || creature.isSaveExcluded();
+    return creature.isSaveExcluded();
 }
 
 } // namespace game
