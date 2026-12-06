@@ -22,8 +22,10 @@
 #include <deque>
 #include <functional>
 #include <map>
+#include <memory>
 #include <optional>
 #include <queue>
+#include <set>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -83,7 +85,6 @@
 #include "gui/popupcolors.h"
 #include "journal.h"
 #include "coopchatui.h"
-#include "cameo.h"
 #include "keymap.h"
 #include "padinput.h"
 #include "location.h"
@@ -418,8 +419,6 @@ public:
      * the runtime session retires: a resref may then name other content.
      */
     CoopScriptAnalysis &coopScriptAnalysis();
-    /** Shepard cameos (cameo.h). */
-    CameoDirector &cameos() { return _cameos; }
     /** The co-op chat line the player types into, for the HUD to draw. */
     const CoopChatInput &chatInput() const { return _chatInput; }
 
@@ -813,6 +812,16 @@ public:
      * starts.
      */
     bool isDialogUnderWay() const { return _dialogUnderWay; }
+    /**
+     * Whether the view is a conversation's own shot: a conversation under way,
+     * or the conversation screen up, looking through the dialog camera, a
+     * placed camera or an animated one. A co-op guest watching the host's
+     * conversation has the screen up but none under way (it runs no
+     * conversation action), and its rooms and room sound follow the shot all
+     * the same: end_trask01's line from Carth on the bridge, through a camera
+     * placed there, drew no bridge and no Carth on a guest otherwise.
+     */
+    bool conversationCameraFrames() const;
     void setDialogUnderWay(bool underWay) {
         _dialogUnderWay = underWay;
         if (!underWay) {
@@ -3386,9 +3395,6 @@ private:
         bool smartCompanions {false};
         graphics::GraphicsOptions graphics; // Enhanced preset settings at launch
     } _launchOptions;
-
-    // Shepard cameos (cameo.h): the area's stage props, kept in step each few ticks.
-    CameoDirector _cameos;
 
     void loadUserSettings();
     /** Keys the in-game keymap dispatches itself (p1_ui.md, "Key bindings"). */

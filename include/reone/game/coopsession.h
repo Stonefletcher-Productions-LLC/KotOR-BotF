@@ -401,6 +401,8 @@ public:
         Failed        // for good: failureMessage() says why
     };
     JoinProgress joinProgress() const;
+    /** Client: the host said goodbye (it quit or stopped hosting); there is nothing to reconnect to. */
+    bool hostEnded() const { return _hostEnded; }
 
     /** Host: the connected players, for the Co-op screen. */
     struct PlayerSummary {
@@ -464,14 +466,6 @@ public:
     /** Return trips the host has started after a ready check, this session. */
     uint32_t returnTripsStarted() const { return _returnTripsStarted; }
 
-    /**
-     * Host: a Shepard cameo (cameo.h) goes out to guests as a stand-in-like
-     * entity (the same look, no owner). Forget it when it is removed.
-     */
-    void hostRegisterCameo(uint32_t creatureId);
-    void hostForgetCameo(uint32_t creatureId);
-    /** Host: a guest plays John Shepard in this module (the cameo yields to them). */
-    bool hostGuestPlaysShepard(const std::string &module) const;
     /** An item a Story Mode stand-in carries or wears: never the party's, it goes with the stand-in. */
     bool isStandInItem(uint32_t itemId) const;
 
@@ -692,6 +686,14 @@ public:
      * on the host; a client never updates its area, so it flushes them.
      */
     static void flushDestroyedObjects(Area &area);
+    /**
+     * What Area::update does for a viewer, once per client tick: the pending
+     * removals, the rooms and objects shown, what the pointer can select, and
+     * what a removal leaves behind. The body of a creature the host destroyed
+     * where it stood fades out as on the host, and spent effect models go.
+     * Nothing that simulates.
+     */
+    static void presentAreaForViewer(Area &area, float dt);
 
     // Client input
 
@@ -904,7 +906,6 @@ private:
         std::string castModule;
         std::string castTemplate;
         int castLevel {0};
-        std::set<std::string> shepardPlanets; // planets the generic character has greeted this player on
     };
 
     struct Replica {
@@ -1047,10 +1048,9 @@ private:
     void hostUpdateHeldConversation();
     // Stand-ins: stand-in id -> the solo character it copies
     std::map<uint32_t, uint32_t> _standInSource;
-    // Stand-ins built from a template (a companion copy, a character of the
-    // place): stand-in id -> the template, which the client builds it from too.
+    // Stand-ins built from a template (a companion copy): stand-in id -> the
+    // template, which the client builds it from too.
     std::map<uint32_t, std::string> _standInTemplate;
-    std::set<std::string> _clientShepardPlanets; // client: planets the generic character has greeted on here
     std::string _standInPause; // why stand-ins are away now (status); empty when they may be out
     // Guest scenes (coopscene.cpp): the last host tick a shared scene was
     // running, whether one ran on the previous tick, and the counters.
@@ -1238,6 +1238,8 @@ private:
     std::map<uint32_t, CoopLogInbox> _logInboxes;
     bool _reconnecting {false}; // from a drop until the host welcomes us back
     bool _lostShown {false};    // the "connection lost" popup went up
+    bool _reconnectPromptShown {false}; // the "Reconnecting..." box with Leave went up for this drop
+    uint64_t _reconnectPromptSerial {0}; // the popup's serial while that box shows
     bool _defeatShown {false};  // client: "Party defeated: the host is choosing..." is up
     bool _hostDefeated {false}; // host: the party is down and the host has not chosen yet
     bool _hostEnded {false};
@@ -1502,6 +1504,8 @@ private:
     void hostUpdateScenes();
     void hostMoveGuestsWith(const Creature &leader, const glm::vec3 &destination);
     void hostPullAlongSealedGuests(const Creature &leader);
+    /** Paired Mode in a duel ring's hub (coopStandInDuelRing): the leader's jumps into the ring leave the guests' characters behind. */
+    bool hostGuestsStayOutsideRing() const;
     /** A player's character goes away for a scene or a save: remember its spot. */
     void hostRememberAwaySpot(HostClient &client, const Creature &creature);
     /** Coming back: the remembered spot when still valid and joined to the leader (true), else nothing changes. */
@@ -1598,6 +1602,8 @@ private:
     void clientApplyRecon(const std::shared_ptr<const Recon> &recon);
     void clientApplyDueEvents();
     void clientHandleDisconnect(const std::string &reason);
+    /** Whether the "Reconnecting..." box this session put up still shows. */
+    bool reconnectPromptUp() const;
     void clientUpdateReconnect();
     void clientSendHello();
     void clientUpdateLogShare();

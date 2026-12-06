@@ -10455,6 +10455,7 @@ bool Creature::navigateTo(const glm::vec3 &dest, bool run, float distance, float
             _previousPosition.reset();
             setMovementType(MovementType::None);
             clearPath();
+            _avoidance.doorEnded = door ? door->get().id() : script::kObjectInvalid;
             if (door && door->get().state() == DoorState::Closed && !door->get().isOpening()) {
                 runBlockedScript(door->get().id());
             }
@@ -10594,6 +10595,7 @@ bool Creature::navigateTo(const glm::vec3 &dest, bool run, float distance, float
     // Find a path and start following it.
     _avoidance.bumps = 0;
     _avoidance.walkEnded = false;
+    _avoidance.doorEnded = script::kObjectInvalid;
     _avoidance.passed.clear();
     _path = createPath(pf, position(), dest);
     if (!_path) {
@@ -10884,6 +10886,7 @@ void Creature::planStraightPath(const glm::vec3 &point) {
     Pathfinder &pf = _game.module()->area()->pathfinder();
     _avoidance.bumps = 0;
     _avoidance.walkEnded = false;
+    _avoidance.doorEnded = script::kObjectInvalid;
     _path = createPath(pf, _position, point);
     if (!_path) {
         return;
@@ -14963,7 +14966,7 @@ void Creature::runAutoCombatRound() {
         if (auto area = module ? module->area() : nullptr; area && area->isObjectResident(*this)) {
             for (const auto &object : area->getObjectsByType(ObjectType::Creature)) {
                 auto enemy = std::static_pointer_cast<Creature>(object);
-                if (enemy.get() == this || _perception.sees(enemy->id()) || enemy->isCameo() ||
+                if (enemy.get() == this || _perception.sees(enemy->id()) ||
                     getDistanceTo(enemy->position()) >= nearestDistance) {
                     continue;
                 }

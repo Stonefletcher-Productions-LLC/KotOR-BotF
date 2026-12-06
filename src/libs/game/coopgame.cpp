@@ -32,6 +32,7 @@
 #include "reone/game/object/item.h"
 #include "reone/game/object/module.h"
 #include "reone/game/party.h"
+#include "reone/game/room.h"
 #include "reone/game/script/runner.h"
 #include "reone/net/bytes.h"
 #include "reone/net/fingerprint.h"
@@ -41,6 +42,8 @@
 #include "reone/system/logger.h"
 #include "reone/scene/graph.h"
 #include "reone/scene/graphs.h"
+#include "reone/scene/node/model.h"
+#include "reone/scene/node/walkmesh.h"
 #include "reone/system/logutil.h"
 #include "reone/system/randomutil.h"
 
@@ -132,6 +135,61 @@ void Game::setCoopRecordPath(const std::filesystem::path &path) {
     info("Co-op: recording state to " + path.string());
 }
 
+/**
+ * What the room view shows, for the co-op recording: where it is looked from,
+ * the room under that point and whether it is the area's own, the room shown
+ * around, the rooms set visible, and any room drawn otherwise than it was set.
+ */
+static boost::json::object roomViewJson(const Area &area, const scene::ISceneGraph &graph) {
+    auto rounded = [](const glm::vec3 &p) {
+        return boost::json::array {std::round(p.x * 100) / 100, std::round(p.y * 100) / 100, std::round(p.z * 100) / 100};
+    };
+    boost::json::object result;
+    const auto position = area.roomViewPosition();
+    result["view"] = position ? boost::json::value(rounded(*position)) : boost::json::value(nullptr);
+    // The room found under that point now, and whether it is one of this
+    // area's own (see Area::updateRoomVisibility).
+    if (position) {
+        auto walkmesh = graph.findRoomWalkmesh(*position);
+        const auto *found = walkmesh ? dynamic_cast<const Room *>(walkmesh->user()) : nullptr;
+        result["under"] = found ? boost::json::value(found->name()) : boost::json::value(nullptr);
+        if (found) {
+            bool own = false;
+            for (const auto &[name, room] : area.rooms()) {
+                own = own || room.get() == found;
+            }
+            result["underOwn"] = own;
+        }
+    }
+    const Room *shown = area.shownRoom();
+    result["shown"] = shown ? boost::json::value(shown->name()) : boost::json::value(nullptr);
+    result["culling"] = area.cullsRooms();
+    // The rooms set visible, and those of them whose part that hiding hides
+    // is not enabled in the scene (or set hidden and enabled): a room drawn
+    // otherwise than it was set.
+    boost::json::array visible;
+    boost::json::array mismatched;
+    boost::json::array animationRoots;
+    for (const auto &[name, room] : area.rooms()) {
+        if (room->isVisible()) {
+            visible.push_back(boost::json::value(name));
+        }
+        if (room->model() && room->isVisible() != room->staticPartShown()) {
+            mismatched.push_back(boost::json::value(name));
+        }
+        if (room->hasAnimationRoot()) {
+            animationRoots.push_back(boost::json::value(name));
+        }
+    }
+    result["visible"] = std::move(visible);
+    result["mismatched"] = std::move(mismatched);
+    result["animationRoots"] = std::move(animationRoots);
+    if (shown && shown->model()) {
+        result["shownCulled"] = shown->model()->isCulled();
+    }
+    return result;
+}
+
 /** Recorder lines (one a second) between commits of the file's size. */
 static constexpr int kCoopRecordLinesPerSync = 5;
 
@@ -160,6 +218,9 @@ void Game::recordCoopState(float frameTime) {
                                              {"leader", member.creature == _party.getLeader()}});
     }
     line["party"] = std::move(party);
+    if (_module && _module->area()) {
+        line["rooms"] = roomViewJson(*_module->area(), _services.scene.graphs.get(kSceneMain));
+    }
     // Where the frames since the last line spent their time (mean and longest
     // per frame, milliseconds): a stutter shows which part misses v-sync.
     {
@@ -544,7 +605,8 @@ void Game::endCoopSession() {
 }
 
 bool Game::canQuickReconnect() const {
-    return _coop && _coop->isClient() && _coopJoinTarget && !_coopPreparation;
+    // A host that said goodbye has no game to go back to.
+    return _coop && _coop->isClient() && !_coop->hostEnded() && _coopJoinTarget && !_coopPreparation;
 }
 
 bool Game::quickReconnectCoop(std::string &error) {

@@ -17,7 +17,6 @@
 
 #include "reone/game/action.h"
 #include "reone/game/autolevel.h"
-#include "reone/game/cameo.h"
 #include "reone/game/coopcast.h"
 #include "reone/game/coopreplication.h"
 #include "reone/game/coopsession.h"
@@ -49,7 +48,11 @@ const std::vector<CoopStandInSection> &coopStandInSections() {
     // From the survey of the K1 data (eval/spec/coop_standins.md). A section
     // not listed plays: stand-ins spawn and fight beside the solo character.
     static const std::vector<CoopStandInSection> sections {
-        {"tar_m02ae", CoopStandInRule::Watch, "Taris Upper City cantina: the refereed one-on-one duel ring"},
+        // A hub, not a story solo: the duels are optional and the ring is
+        // sealed off. The Paired Mode guest's character stays in the cantina
+        // (playtest 2026-12-06: held out of the whole module, the guest had
+        // no character there at all, even after reconnecting).
+        {"tar_m02ae", CoopStandInRule::Watch, "Taris Upper City cantina: the refereed one-on-one duel ring", /*ring=*/true},
         // Owner 2026-11-25: the guest spectates Malak's one-on-one duel. The
         // hangar's scripts take Carth and Bastila out of the party for it
         // (k_plev_combtlk0 RemovePartyMember), so lev_m40ac leaves the PC with
@@ -77,17 +80,31 @@ const std::vector<CoopStandInSection> &coopStandInSections() {
     return sections;
 }
 
-CoopStandInRule coopStandInRule(const std::string &module) {
+namespace {
+
+const CoopStandInSection *findStandInSection(const std::string &module) {
     auto name = boost::to_lower_copy(module);
     for (const auto &section : coopStandInSections()) {
         std::string pattern(section.module);
         bool prefix = !pattern.empty() && pattern.back() == '*';
         if (prefix ? name.compare(0, pattern.size() - 1, pattern, 0, pattern.size() - 1) == 0 && name.size() >= pattern.size() - 1
                    : name == pattern) {
-            return section.rule;
+            return &section;
         }
     }
-    return CoopStandInRule::Play;
+    return nullptr;
+}
+
+} // namespace
+
+CoopStandInRule coopStandInRule(const std::string &module) {
+    const auto *section = findStandInSection(module);
+    return section ? section->rule : CoopStandInRule::Play;
+}
+
+bool coopStandInDuelRing(const std::string &module) {
+    const auto *section = findStandInSection(module);
+    return section && section->ring;
 }
 
 const char *coopStandInRuleName(CoopStandInRule rule) {
@@ -158,6 +175,14 @@ bool parseCoopStandInResRef(const std::string &resref, int &appearance, int &gen
         *templ = parts.size() == 4 ? parts[3] : std::string();
     }
     return true;
+}
+
+bool isRetiredCoopCameoResRef(const std::string &resref) {
+    int appearance = 0;
+    int gender = 0;
+    uint32_t source = 0;
+    std::string templ;
+    return parseCoopStandInResRef(resref, appearance, gender, source, &templ) && templ == kRetiredCoopCameoTemplate;
 }
 
 std::vector<glm::vec2> coopStandInOffsets(float facing, int index) {
@@ -322,115 +347,12 @@ void lockItems(Creature &creature) {
     }
 }
 
-std::shared_ptr<resource::Gff> shepardGff(const CreatureClass &clazz) {
-    using resource::Gff;
-    const auto &shepard = coopShepard();
-    const auto &defaults = clazz.defaultAttributes();
-    int hp = std::max(1, clazz.hitdie());
-    auto classEntry = Gff::Builder()
-                          .type(2)
-                          .field(Gff::Field::newInt("Class", static_cast<int>(clazz.type())))
-                          .field(Gff::Field::newShort("ClassLevel", 1))
-                          .build();
-    auto score = [&defaults](Ability ability) { return static_cast<uint32_t>(std::max(8, defaults.getAbilityScore(ability))); };
-    return Gff::Builder()
-        .field(Gff::Field::newCExoLocString("FirstName", -1, shepard.firstName))
-        .field(Gff::Field::newCExoLocString("LastName", -1, shepard.lastName))
-        .field(Gff::Field::newWord("Appearance_Type", static_cast<uint32_t>(shepard.appearance)))
-        .field(Gff::Field::newByte("Gender", static_cast<uint32_t>(shepard.gender)))
-        .field(Gff::Field::newWord("PortraitId", static_cast<uint32_t>(shepard.portrait)))
-        .field(Gff::Field::newWord("SoundSetFile", static_cast<uint32_t>(shepard.soundSet)))
-        .field(Gff::Field::newByte("Race", 6))
-        .field(Gff::Field::newByte("Str", score(Ability::Strength)))
-        .field(Gff::Field::newByte("Dex", score(Ability::Dexterity)))
-        .field(Gff::Field::newByte("Con", score(Ability::Constitution)))
-        .field(Gff::Field::newByte("Int", score(Ability::Intelligence)))
-        .field(Gff::Field::newByte("Wis", score(Ability::Wisdom)))
-        .field(Gff::Field::newByte("Cha", score(Ability::Charisma)))
-        .field(Gff::Field::newShort("HitPoints", hp))
-        .field(Gff::Field::newShort("MaxHitPoints", hp))
-        .field(Gff::Field::newShort("CurrentHitPoints", hp))
-        .field(Gff::Field::newShort("ForcePoints", clazz.forcePointsPerLevel()))
-        .field(Gff::Field::newShort("CurrentForce", clazz.forcePointsPerLevel()))
-        .field(Gff::Field::newByte("GoodEvil", 50))
-        .field(Gff::Field::newList("ClassList", {classEntry}))
-        .build();
-}
-
 } // namespace
-
-std::shared_ptr<Creature> buildCoopShepard(
-    Game &game,
-    ClassType clazz,
-    int level,
-    const std::vector<std::pair<int, const char *>> &outfit) {
-
-    std::shared_ptr<CreatureClass> creatureClass;
-    try {
-        creatureClass = game.services().game.classes.get(clazz);
-    } catch (const std::exception &) {
-        creatureClass.reset();
-    }
-    if (!creatureClass) {
-        return nullptr;
-    }
-    auto shepard = game.newCreature();
-    shepard->setPC(false); // MERGE-NOTE(tests): upstream creatures start as PCs, whose maximum is a level history we do not build
-    try {
-        shepard->deserialize(*shepardGff(*creatureClass), SerializedIdentityContext::templateResource(kCoopShepardTemplate));
-    } catch (const std::exception &e) {
-        // The record is read before the model: without the model he still plays.
-        warn(std::string("Co-op: John Shepard's appearance did not load: ") + e.what());
-    }
-    if (coopShepard().headRow >= 0) {
-        shepard->setHeadOverride(coopShepard().headRow);
-    }
-    scrubStandIn(*shepard);
-    shepard->setPuppet(false); // a puppet only as a stand-in
-    for (const auto &[slot, item] : outfit) {
-        if (item) {
-            equipNew(game, *shepard, slot, item);
-        }
-    }
-    autoLevelCreature(game, *shepard, level);
-    shepard->setCurrentHitPoints(shepard->maxHitPoints());
-    shepard->setCurrentForcePoints(shepard->maxForcePoints());
-    return shepard;
-}
 
 // Host
 
 bool CoopSession::isStandIn(uint32_t creatureId) const {
     return isHost() && creatureId != 0 && _standInSource.count(creatureId) != 0;
-}
-
-void CoopSession::hostRegisterCameo(uint32_t creatureId) {
-    if (!isHost() || !creatureId) {
-        return;
-    }
-    // Its own source: no guest owns it. The wire carries the cameo template.
-    _standInSource[creatureId] = creatureId;
-    _standInTemplate[creatureId] = kCoopCameoTemplate;
-}
-
-void CoopSession::hostForgetCameo(uint32_t creatureId) {
-    if (!isHost() || !creatureId) {
-        return;
-    }
-    hostReleaseStandInIds(creatureId);
-}
-
-bool CoopSession::hostGuestPlaysShepard(const std::string &module) const {
-    if (!isHost()) {
-        return false;
-    }
-    auto name = boost::to_lower_copy(module);
-    for (const auto &[connection, client] : _clients) {
-        if (client.welcomed && client.cast.kind == CoopCastKind::Generic && boost::to_lower_copy(client.castModule) == name) {
-            return true;
-        }
-    }
-    return false;
 }
 
 bool CoopSession::ordinaryHub() const {
@@ -780,7 +702,10 @@ std::string CoopSession::hostStandInPause() const {
         // A script holds the solo character for a scene.
         return "cutscene";
     }
-    if (coopStandInRule(module->name()) == CoopStandInRule::Watch) {
+    if (coopStandInRule(module->name()) == CoopStandInRule::Watch &&
+        !(pairedMode() && coopStandInDuelRing(module->name()))) {
+        // A duel ring's hub keeps the Paired Mode guest's own character: it
+        // stays outside the ring (onScriptedJump, hostPullAlongSealedGuests).
         return "watch";
     }
     if (_game.party().controlledNpc() != kNpcPlayer && coopSwitchedControlRule() == CoopStandInRule::Watch) {
@@ -875,7 +800,7 @@ std::shared_ptr<Creature> CoopSession::hostSpawnStandIn(HostClient &client, cons
     std::shared_ptr<Creature> standIn;
     std::string templ;
     const auto &cast = hostDecideCast(client);
-    if (cast.kind == CoopCastKind::Copy || cast.kind == CoopCastKind::Generic) {
+    if (cast.kind == CoopCastKind::Copy) {
         standIn = hostBuildCastStandIn(client, cast, templ);
         if (!standIn) {
             client.cast.kind = CoopCastKind::Clone;
@@ -952,10 +877,6 @@ std::shared_ptr<Creature> CoopSession::hostSpawnStandIn(HostClient &client, cons
     } else {
         info("Co-op: " + client.name + " plays " + standIn->name() + " (" + coopCastKindName(client.cast.kind) + ", " + templ +
              ", level " + std::to_string(client.castLevel) + ", id " + std::to_string(standIn->id()) + "): " + client.cast.reason);
-        if (templ == kCoopShepardTemplate && client.cast.planet && client.shepardPlanets.insert(client.cast.planet).second) {
-            // That guy again: a line from his sound set on each new planet.
-            standIn->playSound(resource::SoundSetEntry::RejoinParty);
-        }
     }
     return standIn;
 }
@@ -1165,8 +1086,6 @@ CoopCastInput CoopSession::hostCastInput(const HostClient &client) const {
         }
         if (other.cast.kind == CoopCastKind::Copy) {
             input.takenNpcs.insert(other.cast.npc);
-        }
-        if (other.cast.kind == CoopCastKind::Copy || other.cast.kind == CoopCastKind::Generic) {
             input.partyRoles.insert(other.cast.role);
         }
     }
@@ -1221,53 +1140,41 @@ std::shared_ptr<Creature> CoopSession::hostBuildCastStandIn(HostClient &client, 
     std::shared_ptr<Creature> standIn;
     int level = hostPartyLevel();
     try {
-        if (cast.kind == CoopCastKind::Generic) {
-            const auto *generic = coopGenericFor(client.castModule);
-            if (!generic) {
-                return nullptr;
-            }
-            standIn = buildCoopShepard(_game, generic->clazz, level, generic->kit);
-            if (!standIn) {
-                return nullptr;
-            }
-            templ = kCoopShepardTemplate;
-        } else {
-            auto utc = _game.services().resource.gffs.get(cast.templ, resource::ResType::Utc);
-            if (!utc) {
-                warn("Co-op: no template " + cast.templ + " for " + client.name + "'s stand-in");
-                return nullptr;
-            }
-            standIn = _game.newCreature();
-            standIn->setPC(false); // MERGE-NOTE(tests): upstream creatures start as PCs, whose maximum is a level history we do not build
-            try {
-                standIn->loadFromBlueprint(cast.templ);
-            } catch (const std::exception &e) {
-                // Without its model it still plays; the client builds its own look.
-                warn("Co-op: " + cast.templ + "'s appearance did not load: " + e.what());
-            }
-            // The template's own gear, slot by slot (Equip_ItemList: the struct
-            // id is the slot's bit), then what the story hands the companion.
-            clearItems(_game, *standIn);
-            for (const auto &entry : utc->getList("Equip_ItemList")) {
-                uint32_t bits = entry->type();
-                if (bits == 0 || (bits & (bits - 1)) != 0) {
-                    continue;
-                }
-                int slot = 0;
-                while (bits > 1) {
-                    bits >>= 1;
-                    ++slot;
-                }
-                equipNew(_game, *standIn, slot, boost::to_lower_copy(entry->getString("EquippedRes")));
-            }
-            if (const auto *entry = coopRosterEntry(cast.npc); entry && entry->kitItem && !standIn->getEquippedItem(entry->kitSlot)) {
-                equipNew(_game, *standIn, entry->kitSlot, entry->kitItem);
-            }
-            tierGear(_game, *standIn, cast.tier);
-            scrubStandIn(*standIn);
-            autoLevelCreature(_game, *standIn, level);
-            templ = cast.templ;
+        auto utc = _game.services().resource.gffs.get(cast.templ, resource::ResType::Utc);
+        if (!utc) {
+            warn("Co-op: no template " + cast.templ + " for " + client.name + "'s stand-in");
+            return nullptr;
         }
+        standIn = _game.newCreature();
+        standIn->setPC(false); // MERGE-NOTE(tests): upstream creatures start as PCs, whose maximum is a level history we do not build
+        try {
+            standIn->loadFromBlueprint(cast.templ);
+        } catch (const std::exception &e) {
+            // Without its model it still plays; the client builds its own look.
+            warn("Co-op: " + cast.templ + "'s appearance did not load: " + e.what());
+        }
+        // The template's own gear, slot by slot (Equip_ItemList: the struct
+        // id is the slot's bit), then what the story hands the companion.
+        clearItems(_game, *standIn);
+        for (const auto &entry : utc->getList("Equip_ItemList")) {
+            uint32_t bits = entry->type();
+            if (bits == 0 || (bits & (bits - 1)) != 0) {
+                continue;
+            }
+            int slot = 0;
+            while (bits > 1) {
+                bits >>= 1;
+                ++slot;
+            }
+            equipNew(_game, *standIn, slot, boost::to_lower_copy(entry->getString("EquippedRes")));
+        }
+        if (const auto *entry = coopRosterEntry(cast.npc); entry && entry->kitItem && !standIn->getEquippedItem(entry->kitSlot)) {
+            equipNew(_game, *standIn, entry->kitSlot, entry->kitItem);
+        }
+        tierGear(_game, *standIn, cast.tier);
+        scrubStandIn(*standIn);
+        autoLevelCreature(_game, *standIn, level);
+        templ = cast.templ;
     } catch (const std::exception &e) {
         warn(std::string("Co-op: cannot build ") + cast.name + " for " + client.name + ": " + e.what());
         if (standIn) {
@@ -1385,11 +1292,13 @@ std::shared_ptr<Object> CoopSession::clientSpawnStandIn(Replica &replica) {
     }
     std::shared_ptr<Creature> standIn;
     try {
-        if (templ == kCoopShepardTemplate || templ == kCoopCameoTemplate) {
-            // John Shepard: his identity from the table; the outfit the host
-            // gave him here follows with the look.
-            standIn = buildCoopShepard(_game, ClassType::Soldier, 1, {});
-        } else if (!templ.empty() && _game.services().resource.gffs.get(templ, resource::ResType::Utc)) {
+        if (templ == kRetiredCoopCameoTemplate) {
+            return nullptr; // an older host's John Shepard cameo: removed, never shown (clientBind skips it)
+        }
+        // An older host's John Shepard (kRetiredCoopShepardTemplate) has no
+        // template file: he is built as a plain stand-in of the player below.
+        if (!templ.empty() && templ != kRetiredCoopShepardTemplate &&
+            _game.services().resource.gffs.get(templ, resource::ResType::Utc)) {
             // A companion copy: name, portrait, sound set from this install's template.
             standIn = _game.newCreature();
             standIn->setPC(false); // MERGE-NOTE(tests): upstream creatures start as PCs, whose maximum is a level history we do not build
@@ -1415,10 +1324,6 @@ std::shared_ptr<Object> CoopSession::clientSpawnStandIn(Replica &replica) {
         standIn->loadAppearance();
         standIn->setFaction(Faction::Player);
         standIn->setPuppet(true);
-        if (templ == kCoopCameoTemplate) {
-            // A cameo on this screen too: clicking him barks, nothing more.
-            makeCameo(_game, *standIn, nullptr);
-        }
     } catch (const std::exception &e) {
         warn(std::string("Co-op: cannot build the stand-in: ") + e.what());
         return nullptr;
@@ -1427,12 +1332,6 @@ std::shared_ptr<Object> CoopSession::clientSpawnStandIn(Replica &replica) {
     standIn->setFacing(s.facing);
     module->area()->add(standIn);
     replica.spawned = true;
-    if (templ == kCoopShepardTemplate) {
-        const auto *planet = coopPlanetFor(module->name());
-        if (planet && _clientShepardPlanets.insert(planet->name).second) {
-            standIn->playSound(resource::SoundSetEntry::RejoinParty);
-        }
-    }
     return standIn;
 }
 

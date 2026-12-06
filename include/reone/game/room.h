@@ -49,6 +49,14 @@ public:
     }
 
     bool isVisible() const { return _visible; }
+    /** Whether the model has an animation root, whose part stays drawn while the room is hidden. */
+    bool hasAnimationRoot() const { return _animationRoot; }
+    /**
+     * Whether the part that hiding the room hides is enabled in the scene:
+     * its parts outside the animation root, or else the whole model; false
+     * without a model.
+     */
+    bool staticPartShown() const;
     /**
      * Whether the room's box holds a point seen from above, edges included.
      * The box spans the room's meshes, but for animated meshes and background

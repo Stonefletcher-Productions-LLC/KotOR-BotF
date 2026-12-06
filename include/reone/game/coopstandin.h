@@ -38,6 +38,11 @@ struct CoopStandInSection {
     const char *module; // module resref, lower case
     CoopStandInRule rule;
     const char *reason;
+    // The duel ring of a hub (Taris Upper City cantina): only the refereed
+    // fight is one-on-one, inside a ring the party cannot walk into. Watch
+    // keeps stand-ins out of the whole module; a Paired Mode guest's own
+    // character plays the hub and stays outside the ring for the duel.
+    bool ring {false};
 };
 
 /** The per-section rules table (sections not listed play). */
@@ -47,6 +52,9 @@ const std::vector<CoopStandInSection> &coopStandInSections();
 CoopStandInRule coopStandInRule(const std::string &module);
 
 const char *coopStandInRuleName(CoopStandInRule rule);
+
+/** Is the module a hub whose Watch rule is for its duel ring only (CoopStandInSection::ring)? */
+bool coopStandInDuelRing(const std::string &module);
 
 /**
  * The policy point for a story-solo section: what a guest plays while a script
@@ -76,6 +84,18 @@ bool parseCoopStandInResRef(const std::string &resref, int &appearance, int &gen
 
 /** A creature template name as the template field carries it: 1-16 of a-z, 0-9 and _. */
 bool isCoopTemplateName(const std::string &templ);
+
+/**
+ * Template fields only a host from before John Shepard's removal sends (the
+ * wire is unchanged, protocol 27): his ambient cameo, which a client ignores,
+ * and the Story Mode generic character, which a client builds as a plain
+ * stand-in of the player with the look the host sends.
+ */
+constexpr const char *kRetiredCoopCameoTemplate = "coop_shepard_cam";
+constexpr const char *kRetiredCoopShepardTemplate = "coop_shepard";
+
+/** Whether the stand-in template field is an older host's John Shepard cameo. */
+bool isRetiredCoopCameoResRef(const std::string &resref);
 
 /** The name tag of a stand-in built from a template: "HK-47 (John)". */
 std::string coopStandInLabel(const std::string &creatureName, const std::string &playerName);
@@ -120,20 +140,6 @@ struct CoopSpotFacts {
  * ebn12_ebonexit for good (co-op side gate tat_worthy).
  */
 int coopPickPlacementSpot(const std::vector<CoopSpotFacts> &spots, float clearance);
-
-/**
- * John Shepard (coopShepard in coopcast.h): a new creature with his identity
- * (name, appearance, head, portrait, sound set), level 1 in the class, then
- * levelled to level with the Recommended picks (autolevel.h), wearing the
- * outfit (slot, item template) given; items whose template is missing are
- * skipped. Not added to an area, no scripts, no conversation, faction
- * Player. Null when the class does not load.
- */
-std::shared_ptr<Creature> buildCoopShepard(
-    Game &game,
-    ClassType clazz,
-    int level,
-    const std::vector<std::pair<int, const char *>> &outfit);
 
 } // namespace game
 

@@ -86,6 +86,11 @@ bool reachable(Area &area, const glm::vec3 &from, const glm::vec3 &to) {
 
 } // namespace
 
+bool CoopSession::hostGuestsStayOutsideRing() const {
+    auto module = _game.module();
+    return pairedMode() && module && coopStandInDuelRing(module->name());
+}
+
 bool CoopSession::hostSharedScene() const {
     // A workbench's own talk is the host's personal screen, not a scene.
     bool personal = coopPersonalConversation(_game);
@@ -135,6 +140,12 @@ void CoopSession::onScriptedJump(const Object &actor, const glm::vec3 &from, con
          (scene ? " in a scene" : recent ? " just after a scene" : " in free play") + "; " + std::to_string(present) +
          " guest characters in the world");
     if (!scene && !recent) {
+        return;
+    }
+    if (hostGuestsStayOutsideRing()) {
+        // The duel's scene puts the leader into the ring; the guest's
+        // character watches from the cantina floor.
+        info("Co-op: the guests' characters stay outside " + _game.module()->name() + "'s duel ring");
         return;
     }
     hostMoveGuestsWith(*leader, to);
@@ -238,6 +249,9 @@ void CoopSession::hostPullAlongSealedGuests(const Creature &leader) {
     auto module = _game.module();
     if (!module || !module->area() || !usesGuestCharacters()) {
         return;
+    }
+    if (hostGuestsStayOutsideRing()) {
+        return; // the duel ring seals the leader in on purpose: nobody is brought along
     }
     auto &area = *module->area();
     area.refreshPathBarriers();

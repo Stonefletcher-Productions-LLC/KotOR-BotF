@@ -83,6 +83,7 @@ private:
     bool _tsl {false};
     std::vector<std::string> _nodeNames;
     std::vector<std::shared_ptr<ModelNode>> _nodes; /**< nodes in depth-first order */
+    std::unordered_map<std::string, std::pair<uint16_t, uint16_t>> _renumberedNodes; /**< node name to its number in the file and the one it was given */
     std::shared_ptr<Model> _model;
     std::string _modelName;
     uint32_t _offAnimRoot {0};
@@ -101,6 +102,8 @@ private:
 
     std::shared_ptr<ModelNode::AABBTree> readAABBTree(uint32_t offset);
 
+    void renumberDuplicateNodes();
+    void renumberAnimationNodes(ModelNode &node);
     void prepareSkinMeshes();
 
     // Controllers

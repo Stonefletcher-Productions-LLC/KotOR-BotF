@@ -459,25 +459,6 @@ TEST_F(SnapshotFixture, k1_active_member_exclusion_is_unchanged) {
     EXPECT_EQ(worldCreature->id(), creatures.front()->getUint("ObjectId"));
 }
 
-TEST_F(SnapshotFixture, a_shepard_cameo_is_never_saved) {
-    auto cameo = game.newCreature();
-    cameo->setTag("coop_cameo");
-    cameo->setCameo(true);
-    TestGameModule::addSnapshotObject(*area, cameo);
-    auto worldCreature = game.newCreature();
-    worldCreature->setTag("bystander");
-    TestGameModule::addSnapshotObject(*area, worldCreature);
-
-    auto saved = ModuleSnapshotBuilder(game, "module_cameo").build();
-    ASSERT_TRUE(saved) << saved.message;
-    const auto &creatures = saved.snapshot->git->getList("Creature List");
-    ASSERT_EQ(1u, creatures.size()) << "the cameo is a stage prop: no GIT record";
-    EXPECT_EQ(worldCreature->id(), creatures.front()->getUint("ObjectId"));
-    for (const auto &creature : creatures) {
-        EXPECT_NE(cameo->id(), creature->getUint("ObjectId"));
-    }
-}
-
 // A co-op guest's character (Creature::isSaveExcluded) is never saved, and the
 // save leaves it as it is: before, the host destroyed it for the save and built
 // it again with a new object id.

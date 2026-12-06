@@ -29,7 +29,6 @@
 #include "reone/game/gui/credits.h"
 #include "reone/game/gui/dialog.h"
 #include "reone/game/location.h"
-#include "reone/game/cameo.h"
 #include "reone/game/object/area.h"
 #include "reone/game/object/creature.h"
 #include "reone/game/object/door.h"
@@ -402,6 +401,24 @@ void CoopSession::pollNetwork() {
         // In the lobby (no module came yet) the guest is in its menus: it
         // hears there too, unless the Co-op screen is open and says it.
         const bool lobby = _module.module.empty() && !_moduleLoaded && !_game.movie() && !_game.coopMenuOpen();
+        // Reconnecting after a drop: nothing moves until the host is back,
+        // which may be never (a host whose game closed without a goodbye).
+        // Say so, and give a way out besides waiting out the window.
+        if (_reconnecting && !_reconnectPromptShown && showsPrompts() && _game.currentScreen() == Game::Screen::InGame) {
+            if (!_game._confirmPopup) {
+                _game._confirmPopup = _game.tryLoadGUI<ConfirmPopup>();
+            }
+            if (_game._confirmPopup && !_game._confirmPopup->isVisible()) {
+                _reconnectPromptShown = true;
+                Game &game = _game;
+                _game._confirmPopup->showChoices(
+                    "Lost the connection to the host. Reconnecting...\n\nNothing moves until the host is back. "
+                    "If the host has left, leave the game.",
+                    // Escape answers as Cancel, the second choice: it keeps waiting.
+                    {{"Leave the game", [&game]() { game.endCoopSession(); }}, {"Keep waiting", {}}});
+                _reconnectPromptSerial = _game._confirmPopup->serial();
+            }
+        }
         if (_lostShown || !showsPrompts() || !lost ||
             (_game.currentScreen() != Game::Screen::InGame && (!pairedMode() || _game.movie()) && !lobby)) {
             return;
@@ -409,7 +426,7 @@ void CoopSession::pollNetwork() {
         if (!_game._confirmPopup) {
             _game._confirmPopup = _game.tryLoadGUI<ConfirmPopup>();
         }
-        if (_game._confirmPopup && (!_game._confirmPopup->isVisible() || (pairedMode() && _defeatShown))) {
+        if (_game._confirmPopup && (!_game._confirmPopup->isVisible() || (pairedMode() && _defeatShown) || reconnectPromptUp())) {
             _lostShown = true;
             Game &game = _game;
             _game._confirmPopup->showChoices(failureMessage(), {{"OK", [&game]() { game.endCoopSession(); }}});
@@ -551,6 +568,11 @@ void CoopSession::clientHandleDisconnect(const std::string &reason) {
         _nextReconnect = now + kReconnectEvery; // this attempt failed: the next one soon
     }
     _clientState = ClientState::Reconnecting;
+}
+
+bool CoopSession::reconnectPromptUp() const {
+    return _reconnectPromptShown && _game._confirmPopup && _game._confirmPopup->isVisible() &&
+           _game._confirmPopup->serial() == _reconnectPromptSerial;
 }
 
 void CoopSession::simulateDrop() {
@@ -1107,24 +1129,9 @@ void CoopSession::hostDetectModuleChange() {
         client.inventorySent.clear();
         client.sheetSent.clear();
     }
-    // The stand-ins stayed with the old module's objects, except a cameo the
-    // cameo director already spawned in the new one: the director can run
-    // in the frame the module changes before this does, and a cameo whose
-    // registration went here reached guests with no template to build him
-    // from ("no local object ... coop_cameo", one unmatched after a load).
-    std::map<uint32_t, uint32_t> keptSource;
-    std::map<uint32_t, std::string> keptTemplate;
-    for (const auto &[id, source] : _standInSource) {
-        auto templ = _standInTemplate.find(id);
-        auto creature = _game.getObjectById<Creature>(id);
-        if (source == id && templ != _standInTemplate.end() && templ->second == kCoopCameoTemplate && creature &&
-            creature->isCameo() && isInArea(*current->area(), *creature)) {
-            keptSource[id] = source;
-            keptTemplate[id] = templ->second;
-        }
-    }
-    _standInSource = std::move(keptSource);
-    _standInTemplate = std::move(keptTemplate);
+    // The stand-ins stayed with the old module's objects.
+    _standInSource.clear();
+    _standInTemplate.clear();
     _lootBaseline.clear();
     if (_ready.active()) {
         _ready.reset();
@@ -3009,6 +3016,10 @@ void CoopSession::clientHandleMessage(const std::vector<uint8_t> &data) {
             _clientState = ClientState::Joined;
             bool back = _reconnecting;
             _reconnecting = false;
+            if (reconnectPromptUp()) {
+                _game._confirmPopup->hide(); // back: the "Reconnecting..." box goes
+            }
+            _reconnectPromptShown = false;
             _everJoined = true;
             _rejoinToken = _welcome.rejoinToken;
             if (_logOutbox) {
@@ -3154,6 +3165,14 @@ void CoopSession::clientHandleMessage(const std::vector<uint8_t> &data) {
             _rejoinToken = 0;
             forgetRejoinToken(_config.rejoinStore, _config.sessionKey, _config.playerName);
             info("Co-op: the host ended the session: " + bye.reason);
+            // Done with the host now, not when its close arrives or the
+            // connection times out: a host that quits may not get its close
+            // out at all (playtest 2026-12-06: the guest stood frozen and
+            // unaware). The Disconnected this queues ends the session here,
+            // without a reconnect, and says the host ended the game.
+            if (_transport && _hostConnection) {
+                _transport->close(_hostConnection, "the host ended the session");
+            }
         }
         break;
     }
@@ -3584,12 +3603,7 @@ void CoopSession::clientTick(float dt) {
     }
     if (_moduleLoaded) {
         if (auto module = _game.module(); module && module->area()) {
-            // What Area::update does for a viewer: removals, room and object
-            // visibility, and what the pointer can select. Nothing else.
-            auto &area = *module->area();
-            flushDestroyedObjects(area);
-            area.updateRoomVisibility();
-            area.updateObjectSelection();
+            presentAreaForViewer(*module->area(), dt);
         }
     }
     if (_moduleLoaded) {
@@ -3720,6 +3734,9 @@ std::shared_ptr<Object> CoopSession::clientBind(Replica &replica) {
         object = candidate;
     }
     bool standIn = type == ObjectType::Creature && s.resref.rfind(kStandInPrefix, 0) == 0;
+    if (!object && standIn && isRetiredCoopCameoResRef(s.resref)) {
+        return nullptr; // an older host's John Shepard cameo: removed from this build, left unbound and unshown
+    }
     if (!object && standIn) {
         // A player's stand-in (design item 12): the look the host announced.
         object = clientSpawnStandIn(replica);
@@ -4395,6 +4412,18 @@ void CoopSession::onMovieStarted(const std::string &name) {
 
 void CoopSession::flushDestroyedObjects(Area &area) {
     area.doDestroyObjects();
+}
+
+void CoopSession::presentAreaForViewer(Area &area, float dt) {
+    flushDestroyedObjects(area);
+    // A creature the host destroyed alive leaves its body here as there
+    // (Area::releaseDestroyedBody), and only this fades it. Not run, the
+    // body stood where the creature was for the rest of the visit: the
+    // Endar Spire's Carth on the bridge after end_door08's script destroyed
+    // him (playtest 2026-12-06).
+    area.updateReleasedPresentation(dt);
+    area.updateRoomVisibility();
+    area.updateObjectSelection();
 }
 
 void CoopSession::clientUpdateProjectiles(float dt) {
