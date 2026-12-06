@@ -46,7 +46,9 @@ save. It records:
   Runtime object IDs are not saved.
 - **`pairedNpc`**: the Host Co-op guest's companion. The host's pair is the
   protagonist and the other fielded companion. The guest's own character is
-  saved on the guest's computer.
+  saved on the guest's computer. The host's save leaves it out but does not
+  touch it: the character keeps its object ID, gear, effects, vitality, orders
+  and slot through a save, and the guest's copy is brought up to date.
 - **`seats`**: the number of guest seats in the campaign. It is written only when
   it cannot be worked out from the other entries: one seat per remembered player,
   or one for a Host Co-op pair. Older builds ignore it, and saves that do not

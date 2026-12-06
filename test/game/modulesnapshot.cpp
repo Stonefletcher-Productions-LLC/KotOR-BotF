@@ -478,6 +478,44 @@ TEST_F(SnapshotFixture, a_shepard_cameo_is_never_saved) {
     }
 }
 
+// A co-op guest's character (Creature::isSaveExcluded) is never saved, and the
+// save leaves it as it is: before, the host destroyed it for the save and built
+// it again with a new object id.
+TEST_F(SnapshotFixture, a_save_excluded_creature_is_never_saved_and_stays_as_it_is) {
+    auto guest = game.newCreature();
+    guest->setPC(false);
+    guest->setTag("coop_guest_1");
+    guest->setSaveExcluded(true);
+    TestGameModule::addSnapshotObject(*area, guest);
+    auto worldCreature = game.newCreature();
+    worldCreature->setPC(false);
+    worldCreature->setTag("bystander");
+    TestGameModule::addSnapshotObject(*area, worldCreature);
+    const uint32_t id = guest->id();
+    const int hitPoints = guest->currentHitPoints();
+
+    for (int cycle = 0; cycle < 2; ++cycle) {
+        SCOPED_TRACE(cycle);
+        auto saved = ModuleSnapshotBuilder(game, "tat_m17ab").build();
+        ASSERT_TRUE(saved) << saved.message;
+        const auto &creatures = saved.snapshot->git->getList("Creature List");
+        ASSERT_EQ(1u, creatures.size()) << "the guest's character has no GIT record";
+        EXPECT_EQ(worldCreature->id(), creatures.front()->getUint("ObjectId"));
+        for (const auto &creature : creatures) {
+            EXPECT_NE("coop_guest_1", creature->getString("Tag"));
+        }
+        for (const auto &creature : saved.snapshot->ifo->getList("Creature List")) {
+            EXPECT_NE("coop_guest_1", creature->getString("Tag"));
+        }
+        for (const auto &creature : saved.snapshot->ifo->getList("Mod_PlayerList")) {
+            EXPECT_NE("coop_guest_1", creature->getString("Tag"));
+        }
+        EXPECT_EQ(guest, game.getObjectById<Creature>(id)) << "the same creature, with the same id";
+        EXPECT_EQ(hitPoints, guest->currentHitPoints());
+        EXPECT_TRUE(guest->isSaveExcluded());
+    }
+}
+
 TEST_F(SnapshotFixture, writes_and_reopens_complete_deterministic_module_state) {
     game.setCustomToken(19, "nine");
     game.setCustomToken(12, "two");

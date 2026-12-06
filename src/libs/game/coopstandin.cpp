@@ -1323,7 +1323,16 @@ void CoopSession::beginModuleSnapshot() {
         hostDespawnStandIn(client, true);
         if (client.guestId) {
             // Guests keep their state in the host's record, never in the save.
-            hostDespawnGuest(client);
+            // The save skips the character (Creature::isSaveExcluded) and
+            // leaves it where it is: same id, gear, effects, vitality, orders
+            // and slot. Rebuilding it gave it a new id on every checkpoint,
+            // and the guest saw its slot go to waiting and back. Its record,
+            // and the guest's copy of it, are brought up to date as a
+            // departure does.
+            if (auto guest = _game.getObjectById<Creature>(client.guestId)) {
+                guest->setSaveExcluded(true);
+            }
+            hostSyncGuest(client, true);
         }
     }
     _standInPause = pause;
