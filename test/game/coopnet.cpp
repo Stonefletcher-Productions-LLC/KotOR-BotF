@@ -8194,6 +8194,26 @@ TEST_F(CoopFreeHostileTest, a_paired_guest_dropped_mid_combat_rejoins_its_pair_w
 // on the leave and brings back the one it kept: one character, the same gear,
 // whether the goodbye arrived first or the new connection did.
 TEST_F(CoopFreeHostileTest, a_paired_guest_quick_reconnect_leaves_one_character_with_its_gear) {
+    // Real items: base types that equip on the body and in the right hand,
+    // and templates for the guest's clothes, pistol and medpacs.
+    auto baseItems = std::shared_ptr<TwoDA>(TwoDA::Builder()
+                                                .columns({"equipableslots", "stacking"})
+                                                .row({std::to_string(1u << InventorySlots::body), "1"})
+                                                .row({std::to_string(1u << InventorySlots::rightWeapon), "1"})
+                                                .row({"0", "10"})
+                                                .build());
+    ON_CALL(_engine.resourceModule().twoDas(), get("baseitems")).WillByDefault(Return(baseItems));
+    const std::pair<const char *, int> templates[] {{"g_a_clothes01", 0}, {"g_w_blstrpstl001", 1}, {"g_i_medeqpmnt01", 2}};
+    for (const auto &[resref, baseItem] : templates) {
+        auto blueprint = Gff::Builder()
+                             .field(Gff::Field::newResRef("TemplateResRef", resref))
+                             .field(Gff::Field::newCExoString("Tag", resref))
+                             .field(Gff::Field::newInt("BaseItem", baseItem))
+                             .field(Gff::Field::newDword("AddCost", 30))
+                             .build();
+        ON_CALL(_engine.resourceModule().gffs(), get(resref, ResType::Uti)).WillByDefault(Return(blueprint));
+    }
+
     startFree(false, "paired", 1);
     _game->setCoopSession(_session);
     struct Detach {
@@ -8202,14 +8222,36 @@ TEST_F(CoopFreeHostileTest, a_paired_guest_quick_reconnect_leaves_one_character_
     } detach {*_game};
     bothJoinTheParty();
     ASSERT_TRUE(_session->restorePartyPreferences("{\"version\":1,\"players\":{},\"pairedNpc\":1}"));
-    const uint64_t token = joinFree(1, "Alice", "Alice", 0, "paired");
+
+    // Alice brings worn clothes, a pistol in her right hand and medpacs.
+    auto alice = sampleGuest();
+    alice.items.clear();
+    alice.items.push_back({"g_a_clothes01", 1, static_cast<uint8_t>(InventorySlots::body)});
+    alice.items.push_back({"g_w_blstrpstl001", 1, static_cast<uint8_t>(InventorySlots::rightWeapon)});
+    alice.items.push_back({"g_i_medeqpmnt01", 3, net::kGuestInventory});
+    const auto joinAs = [&](net::ConnectionId connection, uint64_t token, const std::string &character) {
+        _fake->connect(connection);
+        auto message = hello("Alice", token);
+        message.mode = "paired";
+        say(connection, message);
+        exchange();
+        auto guest = alice;
+        guest.name = character;
+        say(connection, net::SlotRequest());
+        say(connection, guest);
+        exchange();
+        auto welcomes = _fake->received<net::Welcome>(connection, net::MessageType::Welcome);
+        return welcomes.empty() ? uint64_t(0) : welcomes.back().rejoinToken;
+    };
+    const uint64_t token = joinAs(1, 0, "Alice");
     ASSERT_NE(0u, token);
     tick();
     tick();
 
-    const auto guestStatus = [this]() -> boost::json::object {
+    const auto guestId = [this]() -> uint32_t {
         auto status = clientStatus("Alice");
-        return status.contains("guest") ? status.at("guest").as_object() : boost::json::object();
+        if (status.empty() || !status.contains("guest")) return 0;
+        return static_cast<uint32_t>(status.at("guest").as_object().at("id").to_number<int64_t>());
     };
     const auto aliceCharacters = [this]() {
         size_t count = 0;
@@ -8220,14 +8262,40 @@ TEST_F(CoopFreeHostileTest, a_paired_guest_quick_reconnect_leaves_one_character_
         }
         return count;
     };
-    auto before = guestStatus();
-    ASSERT_TRUE(before.contains("id") && before.at("id").to_number<int64_t>() != 0) << "Alice's character is in the world";
+    /** What the guest's character wears: slot -> resref. */
+    const auto worn = [&]() {
+        std::map<int, std::string> gear;
+        if (auto creature = _game->getObjectById<Creature>(guestId())) {
+            for (const auto &[slot, item] : creature->equipment()) {
+                if (item) {
+                    gear[slot] = item->blueprintResRef();
+                }
+            }
+        }
+        return gear;
+    };
+    /** Items in the guest's own bag and in the party's shared inventory, by resref and stack. */
+    const auto carried = [&]() {
+        std::map<std::string, int> held;
+        if (auto creature = _game->getObjectById<Creature>(guestId())) {
+            for (const auto &item : creature->items()) {
+                if (item) held["guest:" + item->blueprintResRef()] += item->stackSize();
+            }
+        }
+        for (const auto &item : _player->items()) {
+            if (item) held["party:" + item->blueprintResRef()] += item->stackSize();
+        }
+        return held;
+    };
+
+    ASSERT_NE(0u, guestId()) << "Alice's character is in the world";
     ASSERT_EQ(1u, aliceCharacters());
-    const auto items = before.at("items").to_number<int64_t>();
-    const auto carried = before.at("carried").to_number<int64_t>();
-    const auto xp = before.at("xp").to_number<int64_t>();
-    // Fixture installs have no item templates, so the counts may be zero here;
-    // what is checked is that the leave and rejoin change none of them.
+    const std::map<int, std::string> gear {{InventorySlots::body, "g_a_clothes01"}, {InventorySlots::rightWeapon, "g_w_blstrpstl001"}};
+    ASSERT_EQ(gear, worn()) << "Alice wears her clothes and holds her pistol";
+    const auto inventory = carried();
+    ASSERT_EQ(3, inventory.count("party:g_i_medeqpmnt01") ? inventory.at("party:g_i_medeqpmnt01") : 0)
+        << "her medpacs joined the party's inventory";
+    const auto xp = clientStatus("Alice").at("guest").as_object().at("xp").to_number<int64_t>();
 
     // The guest's game says goodbye as it closes the session, then joins again.
     say(1, net::Bye {"session ended"});
@@ -8235,24 +8303,22 @@ TEST_F(CoopFreeHostileTest, a_paired_guest_quick_reconnect_leaves_one_character_
     tick();
     EXPECT_EQ(0u, aliceCharacters()) << "the character leaves the world with its player";
     EXPECT_EQ(1, guestRecords()) << "and the host keeps it for the token";
+    EXPECT_EQ(3, carried()["party:g_i_medeqpmnt01"]) << "the party keeps the medpacs meanwhile";
 
-    EXPECT_EQ(token, joinFree(2, "Alice", "Impostor", token, "paired")) << "the same seat, without asking";
+    EXPECT_EQ(token, joinAs(2, token, "Impostor")) << "the same seat, without asking";
     tick();
     tick();
     EXPECT_EQ(1u, aliceCharacters()) << "one character, not a second one beside a left-over";
     EXPECT_EQ(1, guestRecords());
-    auto after = guestStatus();
-    ASSERT_TRUE(after.contains("id"));
-    EXPECT_NE(0, after.at("id").to_number<int64_t>());
     EXPECT_EQ("Alice", characterOf("Alice")) << "the kept character, not the one resubmitted";
-    EXPECT_EQ(items, after.at("items").to_number<int64_t>()) << "nothing lost from the record";
-    EXPECT_EQ(carried, after.at("carried").to_number<int64_t>()) << "the gear is still worn";
-    EXPECT_EQ(xp, after.at("xp").to_number<int64_t>());
+    EXPECT_EQ(gear, worn()) << "the same gear in the same slots";
+    EXPECT_EQ(inventory, carried()) << "nothing lost or duplicated";
+    EXPECT_EQ(xp, clientStatus("Alice").at("guest").as_object().at("xp").to_number<int64_t>());
     EXPECT_TRUE(_session->isPairedGuestCompanion(_mission->id())) << "the partner comes back too";
 
     // A goodbye lost on the way: the new connection arrives while the old one
     // is still open. The host replaces it, and still keeps one character.
-    EXPECT_EQ(token, joinFree(3, "Alice", "Alice", token, "paired"));
+    EXPECT_EQ(token, joinAs(3, token, "Alice"));
     exchange();
     tick();
     tick();
@@ -8260,9 +8326,8 @@ TEST_F(CoopFreeHostileTest, a_paired_guest_quick_reconnect_leaves_one_character_
     EXPECT_EQ(1u, aliceCharacters());
     EXPECT_EQ(1, guestRecords());
     EXPECT_EQ(1u, _session->players().size());
-    after = guestStatus();
-    EXPECT_EQ(items, after.at("items").to_number<int64_t>());
-    EXPECT_EQ(carried, after.at("carried").to_number<int64_t>());
+    EXPECT_EQ(gear, worn());
+    EXPECT_EQ(inventory, carried());
 }
 
 class CoopClientHostileTest : public CoopNetTest {
