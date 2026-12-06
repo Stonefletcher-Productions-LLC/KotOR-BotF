@@ -20,6 +20,7 @@
 #include "reone/game/coopstandin.h"
 #include "reone/game/effect/visual.h"
 #include "reone/game/game.h"
+#include "reone/game/portraits.h"
 #include "reone/game/gui/computer.h"
 #include "reone/game/gui/confirmpopup.h"
 #include "reone/game/gui/container.h"
@@ -3402,6 +3403,14 @@ void CoopSession::clientEnterModule() {
                 player->setName(_module.player.name);
                 player->setGender(static_cast<Gender>(_module.player.gender));
                 player->setAppearance(_module.player.appearance);
+                // The host's portrait (ModuleInfo has always carried it), so
+                // the HUD shows the host's character: built without a template,
+                // it had none (playtest 2026-12-06).
+                if (int portrait = coopPortraitRow(_game.services().game.portraits.portraits(),
+                                                   _module.player.portrait, _module.player.appearance);
+                    portrait >= 0) {
+                    player->setPortraitId(portrait);
+                }
                 // Neutral until the host's good/evil arrives: a creature
                 // built without a template is 0, the very-evil head.
                 player->setGoodEvil(kNeutralGoodEvil);
@@ -3768,6 +3777,16 @@ std::shared_ptr<Object> CoopSession::clientBind(Replica &replica) {
             creature->setAppearance(s.appearance);
             if (s.look.headRow >= 0) {
                 creature->setHeadOverride(s.look.headRow);
+            }
+            // Its portrait, resolved as the appearance loads: this player's
+            // own character shows the one its record (made at creation)
+            // names, any other the one its appearance shows. Without one the
+            // HUD's portrait frame stayed empty (playtest 2026-12-06).
+            const bool ownGuest = _welcome.clientId && s.tag == "coop_guest_" + std::to_string(_welcome.clientId);
+            if (int portrait = coopPortraitRow(_game.services().game.portraits.portraits(), ownGuest ? _guest.portrait : -1,
+                                               s.appearance);
+                portrait >= 0) {
+                creature->setPortraitId(portrait);
             }
             creature->setPuppet(true);
             creature->setGoodEvil(kNeutralGoodEvil); // until the host's arrives
