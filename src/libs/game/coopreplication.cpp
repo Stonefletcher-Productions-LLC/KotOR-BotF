@@ -448,6 +448,17 @@ bool CoopReplication::playingAnimation(const Object &object, std::string &name, 
     return true;
 }
 
+bool CoopReplication::equipmentRebuiltWithoutClip(const Object &object, const EntityState &state, uint16_t fields) {
+    if (object.type() != ObjectType::Creature || state.anim.empty() || (fields & kFieldAnim) ||
+        !(fields & (kFieldWeapons | kFieldLook | kFieldIdentity))) {
+        return false;
+    }
+    std::string playing;
+    float time = 0.0f;
+    // The model's own "default" (its bind pose) is no clip of the host's.
+    return !playingAnimation(object, playing, time) || playing == "default";
+}
+
 bool CoopReplication::animationDue(const EntityState &sent, const EntityState &current, uint32_t tick, float tickSeconds,
                                    bool clientHasNoBase) {
     if (current.anim.empty()) {

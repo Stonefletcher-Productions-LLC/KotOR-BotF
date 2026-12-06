@@ -66,6 +66,13 @@ public:
     /** The body clip the object's model plays now and the time into it, as capture() reads it (diagnostics). */
     static bool playingAnimation(const Object &object, std::string &name, float &time);
 
+    /**
+     * Client: did applying \p fields (a weapon, look or identity change, not
+     * a clip of its own) leave the creature's rebuilt model without the
+     * host's clip \p state names? Rebuilding a model drops what it played.
+     */
+    static bool equipmentRebuiltWithoutClip(const Object &object, const net::EntityState &state, uint16_t fields);
+
     /** Client: does this object take part in replication at all? */
     static bool isReplicated(const Object &object);
     /**

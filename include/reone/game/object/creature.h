@@ -1649,6 +1649,18 @@ public:
     void playDialogAnimation(const std::string &clip, bool looping, AnimationSource source);
     /** A weapon newly in hand is drawn; while play is paused the draw waits. */
     void playWeaponDraw();
+    /**
+     * While held, a hand change draws nothing: a weapon-set swap presents
+     * itself once, with presentWeaponSetSwap, when all its hands have changed.
+     */
+    void holdWeaponDraws(bool held) { _weaponDrawsHeld = held; }
+    /**
+     * A weapon-set swap: the hands are emptied (\p putAway, when the old set
+     * held a weapon), then the new set is drawn (\p drawn, its main weapon,
+     * when it holds one) after the put-away, at the draw's own pace. The
+     * drawn weapon sounds as its draw starts, when \p sounds.
+     */
+    void presentWeaponSetSwap(bool putAway, const std::shared_ptr<Item> &drawn, bool sounds);
     /** The flourish animation: a layer while the player drives, else queued. */
     void playWeaponFlourish();
     /**
@@ -3026,6 +3038,7 @@ private:
         bool layered {false};
         AnimationSource source;
         std::optional<SwingAttack> attack;
+        std::weak_ptr<Item> sound; /**< an item whose inventory sound plays as the clip starts */
     };
 
     /** The one-shot running from the fire-and-forget queue. */
@@ -3555,6 +3568,7 @@ private:
     std::optional<int> _savedScriptLoop;     /**< the loop a load takes up again */
     std::optional<SwingAttack> _swingAttack; /**< the attack of the last swing started */
     bool _weaponDrawPending {false};         /**< a draw waiting for play to resume */
+    bool _weaponDrawsHeld {false};           /**< a weapon-set swap under way draws once, at its end */
     /**
      * Idle fidgets: milliseconds spent in the plain pause, and when the next
      * fidget is due.
@@ -3914,6 +3928,11 @@ private:
     void switchOffOverlay(const RunningOneShot &oneShot);
     /** The draw played as a layer over movement, or empty without one. */
     std::string getWeaponDrawOverlayAnimation() const;
+    /**
+     * A draw or flourish plays as a layer while the player drives: on the
+     * leader, or a creature moving meanwhile. One standing plays it on its body.
+     */
+    bool drawsAsLayer() const;
 
     std::string getAnimationName(AnimationType anim) const override;
     std::string getAnimationName(CombatAnimation anim, CreatureWieldType wield, int variant) const;
