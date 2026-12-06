@@ -64,6 +64,18 @@ These rules apply when a campaign is played again:
 - **Reconnect.** A guest who drops keeps their seat and companion for a rejoin
   with their token. The AI controls the companion meanwhile, and queued orders
   are discarded, including during combat. Nobody else takes the companion.
+- **Quick reconnect.** A guest whose screen has gone wrong, such as equipment
+  that will not equip or a character shown twice, can rejoin at once from
+  **Options > Co-op > Quick reconnect**. Only guests see the button, and it asks
+  first. The guest's game leaves the session with a goodbye and joins the same
+  address or join code again, as the same player, with the rejoin token saved
+  for that host. The host takes the guest's character out of its world on the
+  leave, then gives back the same seat, the kept character with its equipment,
+  and the companion, without asking to approve the join. The guest's saved
+  paired character is used without the choice of a new one. The host then sends
+  its world afresh. While this runs, the Co-op screen and the top of the screen
+  say *Reconnecting...*. If it fails, the Co-op screen shows the join page with
+  the reason. Code: `Game::quickReconnectCoop` (`coopgame.cpp`), `CoopMenu`.
 - **Plot overrides.** When the story forces a party without a guest's companion,
   that guest spectates but keeps their seat. Saving and loading during the
   override keeps the original choice. When the companion returns, it goes back

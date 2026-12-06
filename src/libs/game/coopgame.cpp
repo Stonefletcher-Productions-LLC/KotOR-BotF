@@ -12,6 +12,7 @@
 #include <cstdio>
 #include <fstream>
 #include <map>
+#include <utility>
 
 #include <boost/algorithm/string.hpp>
 #include <boost/json.hpp>
@@ -284,6 +285,7 @@ bool Game::beginCoopSession(const CoopLaunch &launch, std::string &error) {
     }
     _coopPreparationError.clear();
     _coopPreparedFiles.reset();
+    _coopQuickReconnect = false; // Quick reconnect sets it again once its own start is under way
     auto gamePath = launch.gamePath;
     auto executablePath = launch.executablePath;
     try {
@@ -407,6 +409,14 @@ std::string Game::coopPreparationTarget() const {
 std::vector<std::string> Game::coopStatusLines(bool hudNoticeVisible) const {
     std::vector<std::string> lines;
     const double clock = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    if (coopQuickReconnecting() && !(_coopPreparation && _coopPreparation->cancelled())) {
+        // Quick reconnect: one line until the host welcomes us back; the file
+        // check, when it takes a while, says how far it is below.
+        lines.push_back("Reconnecting to the host" + coopProgressDots(clock));
+        if (!_coopPreparation) {
+            return lines;
+        }
+    }
     if (_coopPreparation) {
         // The check of the installed files runs before the guest connects:
         // minutes on a first join, with nothing else on screen meanwhile.
@@ -445,6 +455,16 @@ bool Game::coopMenuOpen() const {
 }
 
 void Game::pollCoopPreparation() {
+    if (_coopQuickReconnect && !_coopPreparation &&
+        (!_coop || !_coop->isClient() ||
+         (_coop->joinProgress() != CoopSession::JoinProgress::Connecting && _coop->joinProgress() != CoopSession::JoinProgress::Failed))) {
+        // Welcomed back (or the session went): the reconnect is over. A
+        // failed join keeps the flag until the Co-op screen has told why.
+        if (_coop && _coop->isClient()) {
+            info("Co-op: quick reconnect: the host welcomed us back");
+        }
+        _coopQuickReconnect = false;
+    }
     if (!_coopPreparation) {
         return;
     }
@@ -454,12 +474,13 @@ void Game::pollCoopPreparation() {
     }
     auto launch = std::move(_coopPendingLaunch);
     _coopPreparation.reset(); // worker is complete; no blocking join here
+    const bool quick = std::exchange(_coopQuickReconnect, false);
     if (prepared->cancelled || !launch || _coop) {
         info("Co-op: file preparation cancelled");
         return;
     }
     if (!prepared->error.empty()) {
-        _coopPreparationError = prepared->error;
+        _coopPreparationError = (quick ? "Quick reconnect failed: " : "") + prepared->error;
         warn("Co-op: " + _coopPreparationError);
         return;
     }
@@ -467,15 +488,17 @@ void Game::pollCoopPreparation() {
     std::string error;
     try {
         if (!startCoopSession(*this, *launch, error)) {
-            _coopPreparationError = error;
+            _coopPreparationError = (quick ? "Quick reconnect failed: " : "") + error;
             warn("Co-op: startup failed: " + error);
         } else {
             auto seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - _coopPreparationStarted).count();
             info("Co-op: file preparation and session startup completed in " + std::to_string(seconds) + " seconds");
+            // Still reconnecting until the host welcomes this new connection.
+            _coopQuickReconnect = quick;
         }
     } catch (const std::exception &e) {
-        _coopPreparationError = e.what();
-        warn("Co-op: startup failed: " + _coopPreparationError);
+        _coopPreparationError = (quick ? "Quick reconnect failed: " : "") + std::string(e.what());
+        warn("Co-op: startup failed: " + std::string(e.what()));
     }
     // The live session owns its immutable fingerprints for reconnect. A new
     // user-initiated session rehashes content; no metadata-only cache is used.
@@ -497,6 +520,7 @@ void Game::endCoopSession() {
         _coopPendingLaunch.reset(); // a late completion cannot open a session
     }
     _coopPreparationError.clear();
+    _coopQuickReconnect = false;
     if (!_coop) {
         return;
     }
@@ -517,6 +541,62 @@ void Game::endCoopSession() {
         // The world was the host's: nothing of it is ours to keep playing.
         openMainMenu();
     }
+}
+
+bool Game::canQuickReconnect() const {
+    return _coop && _coop->isClient() && _coopJoinTarget && !_coopPreparation;
+}
+
+bool Game::quickReconnectCoop(std::string &error) {
+    if (!_coop || !_coop->isClient()) {
+        error = "Quick reconnect is for a guest in a co-op session.";
+        return false;
+    }
+    if (!_coopJoinTarget) {
+        error = "This game does not know how it joined the host. Leave and join again.";
+        return false;
+    }
+    // The same target, service and player name: the rejoin token saved for
+    // them (coop_rejoin.json) proves this is the same player, so the host
+    // gives back the seat, the paired character and the companion without
+    // asking, and the saved paired character is used without the choice.
+    CoopLaunch launch = *_coopJoinTarget;
+    info("Co-op: quick reconnect: leaving the session to join " +
+         (launch.code.empty() ? "the host at " + launch.address : "the game with code " + net::displayJoinCode(launch.code)) + " again");
+    // A clean leave: the host is told goodbye, takes the character out of its
+    // world and keeps its record for the token. The world here was the host's,
+    // so it goes, and the next join loads the host's afresh.
+    endCoopSession();
+    if (!beginCoopSession(launch, error)) {
+        error = "Quick reconnect failed: " + error;
+        _coopPreparationError = error;
+        warn("Co-op: " + error);
+        return false;
+    }
+    _coopQuickReconnect = true;
+    if (_mainMenu && _screen == Screen::MainMenu) {
+        // The progress, and a failure's reason with the join box, on the Co-op screen.
+        _mainMenu->openCoop();
+    }
+    return true;
+}
+
+bool Game::coopQuickReconnecting() const {
+    if (!_coopQuickReconnect) {
+        return false;
+    }
+    if (_coopPreparation) {
+        return true;
+    }
+    if (!_coop || !_coop->isClient()) {
+        return false;
+    }
+    return _coop->joinProgress() == CoopSession::JoinProgress::Connecting;
+}
+
+bool Game::coopQuickReconnectFailed() const {
+    return _coopQuickReconnect && !_coopPreparation && _coop && _coop->isClient() &&
+           _coop->joinProgress() == CoopSession::JoinProgress::Failed;
 }
 
 void Game::requestInternetInvite() {
@@ -1527,6 +1607,10 @@ std::shared_ptr<CoopSession> startCoopSession(Game &game, const CoopLaunch &laun
     auto session = std::make_shared<CoopSession>(game, std::move(config), std::move(transport));
     if (launch.role == CoopRole::Client) {
         session->setReconnect(open);
+        // Kept for Quick reconnect: the same way in, as the same player.
+        game._coopJoinTarget = std::make_shared<CoopLaunch>(launch);
+    } else {
+        game._coopJoinTarget.reset();
     }
     game.setCoopSession(session);
     if (launch.role == CoopRole::Host && launch.service.empty()) {

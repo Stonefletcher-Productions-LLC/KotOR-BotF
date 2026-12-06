@@ -246,6 +246,18 @@ std::string CoopMenu::hostText() {
 }
 
 std::string CoopMenu::connectingText() {
+    if (_game.coopQuickReconnecting()) {
+        // Quick reconnect: the same join again, with what it is doing now.
+        std::string step;
+        if (_game.coopPreparing()) {
+            step = _game.coopPreparationText();
+        } else if (auto *coop = _game.coop(); coop && coop->onlineStatus().online && coop->onlineStatus().state == "resolving") {
+            step = "Looking up the code...";
+        } else {
+            step = "Connecting to the host...";
+        }
+        return "Reconnecting...\n\n" + step + "\n\nYou rejoin as the same character. Cancel stops and leaves the game.";
+    }
     if (_game.coopPreparing()) {
         // Say what is being joined: a join the launcher started is under way
         // before this screen is opened (playtest 2026-12-05, issue #168).
@@ -294,6 +306,18 @@ void CoopMenu::refresh() {
     if (_panel == Panel::Companions) {
         if (view == View::Playing) {
             showCompanions();
+            return;
+        }
+        closePanel();
+    }
+    if (_panel == Panel::ConfirmReconnect) {
+        if (view == View::Playing && _game.canQuickReconnect()) {
+            layout("confirm-reconnect", {{"Reconnect", [this]() { quickReconnect(); }}}, "Cancel");
+            showText("Reconnect to the host?\n\n"
+                     "You leave the game and join the same host again at once, as the same character. "
+                     "The host sends its game afresh, which clears equipment that will not equip, a character shown twice "
+                     "and other things that look wrong only on your screen.\n\n"
+                     "Your character, items and companion stay with the host. This takes a few moments.");
             return;
         }
         closePanel();
@@ -537,8 +561,17 @@ void CoopMenu::refresh() {
             }});
         }
         buttons.push_back(nameTagsButton());
+        // Quick reconnect: only a guest has it (a host's screen is Hosting).
+        const bool reconnect = _game.canQuickReconnect();
+        if (reconnect) {
+            buttons.push_back({"Quick reconnect", [this]() {
+                _panel = Panel::ConfirmReconnect;
+                refresh();
+            }});
+        }
         buttons.push_back({"Leave the game", [this]() { leave(); }});
-        layout("client-game-" + std::string(_game.coopNameTags() ? "tags" : "notags") + (coop->controlledHostId() ? "-r" : ""),
+        layout("client-game-" + std::string(_game.coopNameTags() ? "tags" : "notags") + (coop->controlledHostId() ? "-r" : "") +
+                   (reconnect ? "-q" : ""),
                std::move(buttons), "Close");
         if (_regroupRequest) {
             if (const auto *result = coop->commandResult(_regroupRequest)) {
@@ -562,6 +595,9 @@ void CoopMenu::refresh() {
         }
         if (!_regroupMessage.empty()) {
             text += "\n\n" + _regroupMessage;
+        }
+        if (reconnect) {
+            text += "\n\nSomething wrong only on your screen? Quick reconnect rejoins the host with the same character.";
         }
         showText(text);
         break;
@@ -736,6 +772,13 @@ void CoopMenu::leave() {
     _endRequested = true;
 }
 
+void CoopMenu::quickReconnect() {
+    _copyInternetInvitePending = false;
+    _message.clear();
+    _panel = Panel::Session;
+    _reconnectRequested = true;
+}
+
 bool CoopMenu::handle(const input::Event &event) {
     if (!_open) {
         return false;
@@ -807,8 +850,24 @@ void CoopMenu::update(float dt) {
             _shownLayout.clear();
         }
     }
+    if (_reconnectRequested) {
+        _reconnectRequested = false;
+        closeEntry();
+        std::string error;
+        // The world goes back to the main menu, whose Co-op screen shows the
+        // progress (Game::quickReconnectCoop); this screen is done.
+        const bool started = _game.quickReconnectCoop(error);
+        _shownLayout.clear();
+        if (!started) {
+            _message = error;
+        }
+        if (_place == Place::InGame && started) {
+            close();
+            return;
+        }
+    }
     if (auto *coop = _game.coop(); coop && coop->isClient() && coop->joinProgress() == CoopSession::JoinProgress::Failed) {
-        _message = coop->failureMessage();
+        _message = (_game.coopQuickReconnectFailed() ? "Quick reconnect failed: " : "") + coop->failureMessage();
         warn("Co-op: join failed: " + _message);
         if (_game.coopDefaults().service.empty() &&
             (_message.rfind("Connecting timed out", 0) == 0 || _message.rfind("Could not connect to the host", 0) == 0)) {
