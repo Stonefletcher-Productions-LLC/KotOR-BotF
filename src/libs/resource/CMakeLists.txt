@@ -34,6 +34,7 @@ set(RESOURCE_HEADERS
     ${RESOURCE_INCLUDE_DIR}/exception/notfound.h
     ${RESOURCE_INCLUDE_DIR}/k2merge.h
     ${RESOURCE_INCLUDE_DIR}/presentationresources.h
+    ${RESOURCE_INCLUDE_DIR}/exception/readfailed.h
     ${RESOURCE_INCLUDE_DIR}/replacementresources.h
     ${RESOURCE_INCLUDE_DIR}/replacements.h
     ${RESOURCE_INCLUDE_DIR}/format/2dareader.h

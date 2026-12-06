@@ -24,6 +24,9 @@
 #include "reone/resource/container/rim.h"
 #include "reone/resource/exception/notfound.h"
 #include "reone/system/frameperf.h"
+#include "reone/resource/exception/readfailed.h"
+#include "reone/system/exception/filenotfound.h"
+#include "reone/system/exception/fileread.h"
 
 namespace reone {
 
@@ -149,8 +152,23 @@ std::optional<Resource> Resources::find(const ResourceId &id) {
     if (!container) {
         return std::nullopt;
     }
+<<<<<<< HEAD
     frameperf::countResourceLoad();
     return Resource {*container->provider->findResourceData(id), ResourceContainerList::sourceRef(*container)};
+=======
+    auto source = ResourceContainerList::sourceRef(*container);
+    // The bytes are read before anything is made of the source, so that a
+    // read that fails still has the source to name.
+    std::optional<ByteBuffer> data;
+    try {
+        data = container->provider->findResourceData(id);
+    } catch (const FileReadException &e) {
+        throw ResourceReadException(id, std::move(source), e.what());
+    } catch (const FileNotFoundException &e) {
+        throw ResourceReadException(id, std::move(source), e.what());
+    }
+    return Resource {std::move(*data), std::move(source)};
+>>>>>>> a8102656a ([resource] Report a resource that cannot be read)
 }
 
 std::unique_ptr<IResources> Resources::detached(const std::set<ResourceOwner> &excludedOwners) const {

@@ -101,7 +101,7 @@ private:
     std::unordered_map<std::string, Decoding> _decoding;
 
     std::shared_ptr<audio::AudioClip> doGet(const std::string &resRef, ResourceReads &reads);
-    std::optional<Resource> findClipData(const std::string &resRef, ResType type, ResourceReads &reads);
+    std::optional<Resource> findClipData(const std::string &resRef, ResType type, ResourceReads &reads, bool &streamedUnreadable);
 };
 
 } // namespace resource
