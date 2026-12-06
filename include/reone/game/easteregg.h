@@ -72,9 +72,9 @@ struct StagePropShape {
  */
 struct StagePropSign {
     const char *text {nullptr};    // the big line; null: no sign
-    const char *small {nullptr};   // a smaller line under it that blinks; null: none
+    const char *subtext {nullptr}; // a smaller line under it that blinks; null: none (not "small": a Windows macro)
     glm::vec3 colour {0.0f};       // the big line's neon
-    glm::vec3 smallColour {0.0f};  // the small line's neon
+    glm::vec3 subtextColour {0.0f}; // the small line's neon
     float height {0.0f};           // metres over the prop's feet
 };
 

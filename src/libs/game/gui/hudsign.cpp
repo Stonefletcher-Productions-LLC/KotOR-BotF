@@ -123,10 +123,10 @@ void HUD::renderStagePropSigns() {
             glm::vec3 p = glm::project(view.anchor, graphicsCamera->view(), graphicsCamera->projection(), viewport);
             glm::vec2 at(p.x * options.width, (1.0f - p.y) * options.height);
             const std::string big(sign.text);
-            const std::string small(sign.small ? sign.small : "");
+            const std::string subtext(sign.subtext ? sign.subtext : "");
             const float bigHeight = font.height() * bigScale;
-            const float smallHeight = small.empty() ? 0.0f : font.height() * smallScale;
-            const float width = std::max(font.measure(big, bigScale), small.empty() ? 0.0f : font.measure(small, smallScale));
+            const float smallHeight = subtext.empty() ? 0.0f : font.height() * smallScale;
+            const float width = std::max(font.measure(big, bigScale), subtext.empty() ? 0.0f : font.measure(subtext, smallScale));
             const float pad = 8.0f * layout;
             const float frameWidth = 2.0f * layout;
             const glm::vec2 size(width + 2.0f * pad, bigHeight + smallHeight + 1.5f * pad);
@@ -137,8 +137,8 @@ void HUD::renderStagePropSigns() {
             signRect(_services, corner, size, glm::vec4(0.03f, 0.0f, 0.05f, 0.8f));
             const float bigY = corner.y + pad * 0.75f + bigHeight * 0.5f;
             neonLine(font, big, {at.x, bigY}, sign.colour, frame.lit ? frame.glow : 0.0f, bigScale);
-            if (!small.empty()) {
-                neonLine(font, small, {at.x, bigY + bigHeight * 0.5f + smallHeight * 0.5f + pad * 0.25f}, sign.smallColour, frame.smallLit ? 1.0f : 0.0f, smallScale);
+            if (!subtext.empty()) {
+                neonLine(font, subtext, {at.x, bigY + bigHeight * 0.5f + smallHeight * 0.5f + pad * 0.25f}, sign.subtextColour, frame.smallLit ? 1.0f : 0.0f, smallScale);
             }
         }
     });

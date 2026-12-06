@@ -2201,11 +2201,12 @@ TEST(ModelSceneNodeShape, a_shape_sits_on_top_of_the_animation_and_children_foll
     ASSERT_TRUE(f.model->setNodeShape("f_jaw_g", glm::vec3(0.0f, 0.1f, -0.05f), glm::vec3(1.0f, 2.0f, 1.0f)));
     for (int i = 0; i < 4; ++i) {
         f.model->update(0.25f);
-        // The animation keys the jaw at (0, 0.02, -0.01); the shape adds its offset.
-        expectNear(glm::vec3(0.0f, 0.12f, -0.06f), f.local("f_jaw_g"), "animated jaw, shaped");
+        // The animation's key (0, 0.02, -0.01) goes on top of the jaw's rest
+        // position (0, 0.02, 0); the shape adds its offset to that pose.
+        expectNear(glm::vec3(0.0f, 0.14f, -0.06f), f.local("f_jaw_g"), "animated jaw, shaped");
     }
     // The lip hangs off the jaw: 0.08 forward, stretched twice along y.
-    expectNear(glm::vec3(0.0f, 0.12f + 0.16f, -0.06f), f.world("f_Llm_g"), "the child follows");
+    expectNear(glm::vec3(0.0f, 0.14f + 0.16f, -0.06f), f.world("f_Llm_g"), "the child follows");
 }
 
 TEST(ModelSceneNodeShape, changing_or_clearing_a_shape_starts_from_the_pose_not_the_old_shape) {

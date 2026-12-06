@@ -99,13 +99,13 @@ TEST(StageProp, jar_jar_has_a_tacky_neon_sign_over_his_head) {
     const auto &sign = stagePropRows().at(stagePropsWanted("tar_m02af", true).at(0)).sign;
     ASSERT_TRUE(sign.text);
     EXPECT_STREQ("JAR JAR WILL DESTROY THE UNIVERSE", sign.text);
-    ASSERT_TRUE(sign.small);
-    EXPECT_STREQ("(BY ACCIDENT)", sign.small);
+    ASSERT_TRUE(sign.subtext);
+    EXPECT_STREQ("(BY ACCIDENT)", sign.subtext);
     EXPECT_GT(sign.height, 2.1f) << "over his head and its bulges";
     EXPECT_LT(sign.height, 3.0f) << "under the apartment ceiling";
     EXPECT_GT(glm::length(sign.colour), 0.9f) << "bright neon";
-    EXPECT_GT(glm::length(sign.smallColour), 0.9f);
-    EXPECT_NE(sign.colour, sign.smallColour) << "two tube colours";
+    EXPECT_GT(glm::length(sign.subtextColour), 0.9f);
+    EXPECT_NE(sign.colour, sign.subtextColour) << "two tube colours";
 }
 
 TEST(StageProp, the_sign_hums_stutters_off_now_and_then_and_blinks_its_small_line) {

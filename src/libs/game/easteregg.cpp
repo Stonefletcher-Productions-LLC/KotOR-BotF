@@ -127,7 +127,8 @@ std::vector<StagePropSignView> stagePropSigns(Game &game) {
         if (row < 0 || row >= static_cast<int>(rows.size()) || !rows[row].sign.text) {
             continue;
         }
-        if (!creature.visible() || creature.isDead()) {
+        // A prop on its way out (the option went off) takes its sign with it.
+        if (!creature.visible() || creature.isDead() || area->isObjectPendingDestruction(creature)) {
             continue;
         }
         // Over the model as drawn (a replica's scene node may lead its position).
