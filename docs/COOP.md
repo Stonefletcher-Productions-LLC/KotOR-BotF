@@ -5,7 +5,10 @@
 **Host Co-op** is the two-player campaign. The host plays the protagonist and
 the guest creates or reuses a custom character. The guest's character profile
 is stored separately on the guest's computer, and that character steps out
-during shared scenes.
+during shared scenes. In the story's one-on-one sections (Naga Sadow's tomb,
+the Leviathan and Star Forge duels) the guest spectates. The Taris Upper City
+cantina is a hub: the guest's character stays in it and watches the
+protagonist's duels from outside the ring.
 
 When two recruited companions are active, each player gets one partner. The
 guest can choose their partner around the Taris hideout and Ebon Hawk, and the
