@@ -226,6 +226,7 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/graphics/keyframetrack.cpp
     ${TESTS_SOURCE_DIR}/graphics/preset.cpp
     ${TESTS_SOURCE_DIR}/graphics/surfacedetail.cpp
+    ${TESTS_SOURCE_DIR}/graphics/swapstall.cpp
     ${TESTS_SOURCE_DIR}/graphics/grading.cpp
     ${TESTS_SOURCE_DIR}/graphics/walkmesh.cpp
     ${TESTS_SOURCE_DIR}/gui/control/listbox.cpp

@@ -23,6 +23,7 @@
 #include <glm/vec2.hpp>
 
 #include "options.h"
+#include "swapstall.h"
 #include "types.h"
 
 namespace reone {
@@ -101,6 +102,10 @@ private:
     uint32_t _windowID {0};
     /** Whether presenting waits for the display's refresh, as last set. */
     bool _vsync {false};
+    /** Rebuilds the swapchain when the driver's present queue stops moving. */
+    SwapStallWatch _swapStall;
+    /** Whether the window is one pixel short for such a rebuild. */
+    bool _swapStallShort {false};
 
     bool _inFocus {true};
     bool _closeRequested {false};
