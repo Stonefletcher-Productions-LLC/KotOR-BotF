@@ -26,6 +26,7 @@
 #include "reone/resource/provider/fonts.h"
 #include "reone/resource/provider/textures.h"
 #include "reone/scene/node/camera.h"
+#include "reone/scene/node/model.h"
 
 #include <algorithm>
 #include <cmath>
@@ -117,7 +118,10 @@ void HUD::renderCoopNameTags() {
             if (!creature.visible() || creature.isDead()) {
                 continue;
             }
-            glm::vec3 position = creature.position() + glm::vec3(0.0f, 0.0f, 1.9f);
+            // Over the model as drawn: a replica's or a predicted creature's
+            // scene node leads or trails its game position.
+            glm::vec3 origin = creature.sceneNode() ? creature.sceneNode()->origin() : creature.position();
+            glm::vec3 position = origin + glm::vec3(0.0f, 0.0f, 1.9f);
             if (glm::dot(graphicsCamera->forward(), position - graphicsCamera->position()) <= 0.0f ||
                 glm::distance(graphicsCamera->position(), position) > 40.0f) {
                 continue;

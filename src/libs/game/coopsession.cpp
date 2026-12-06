@@ -2009,8 +2009,18 @@ void CoopSession::hostFillLook(const Creature &creature, EntityLook &look) const
     look = EntityLook();
     const HostClient *owner = nullptr;
     for (const auto &[connection, client] : _clients) {
-        if (client.welcomed && (client.slot.creatureId == creature.id() && (client.slot.status == SlotStatus::Assigned || client.slot.status == SlotStatus::Guest) ||
-                                client.standIn == creature.id() || client.guestId == creature.id())) {
+        if (!client.welcomed) {
+            continue;
+        }
+        // The name goes over the creature the player plays: the one the host
+        // takes their orders for. The slot's creature is not always it (in
+        // Paired Mode a guest's character plays while the slot names a
+        // companion, or the slot kept an id from before a respawn), and a
+        // guest's name floated over another creature or over nothing.
+        const uint32_t controlled = hostControlledId(client);
+        const bool plays = controlled ? controlled == creature.id()
+                                      : client.standIn == creature.id() || client.guestId == creature.id();
+        if (plays) {
             owner = &client;
             break;
         }

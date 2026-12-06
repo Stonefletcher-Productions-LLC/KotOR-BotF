@@ -2171,6 +2171,25 @@ namespace game {
 // tests has no client game to replicate into (v15_vfx_leftovers.md).
 class TestCoopSession {
 public:
+    // Paired Mode: the slot names a companion while the guest plays its own character.
+    static void slotNamesCompanion(CoopSession &session, const Creature &companion) {
+        auto &client = session._clients.begin()->second;
+        client.slot.status = net::SlotStatus::Assigned;
+        client.slot.creatureId = companion.id();
+        client.slot.tag = companion.tag();
+        client.playingCompanion = false;
+    }
+
+    // The player name the host puts over each creature of the area.
+    static std::map<uint32_t, std::string> hostLooks(const CoopSession &session, Game &game) {
+        std::map<uint32_t, std::string> names;
+        for (const auto &object : game.module()->area()->getObjectsByType(ObjectType::Creature)) {
+            net::EntityLook look;
+            session.hostFillLook(*std::static_pointer_cast<Creature>(object), look);
+            names[object->id()] = look.playerName;
+        }
+        return names;
+    }
     static void receiveSlotInLoadedModule(CoopSession &session, const net::SlotAssign &slot) {
         session._moduleLoaded = true;
         session.clientHandleMessage(net::encode(slot));
@@ -3994,6 +4013,28 @@ TEST_F(CoopPairedSessionTest, the_guest_s_character_stays_still_through_a_host_c
     tick();
     tick();
     EXPECT_NE(start, guest->position()) << "the keys move it again once the scene is over";
+}
+
+// Name labels: in Paired Mode the guest's slot can name a companion (Trask)
+// while the guest plays its own character. The label went over the slot's
+// creature, so the guest's name floated over Trask. It goes over the creature
+// the guest plays, and only that one.
+TEST_F(CoopPairedSessionTest, a_guest_s_name_goes_over_the_character_it_plays_only) {
+    traskJoins();
+    join(sampleGuest());
+    tick();
+    tick();
+    const uint32_t id = guestId();
+    ASSERT_NE(0u, id);
+    TestCoopSession::slotNamesCompanion(*_session, *_trask);
+    auto names = TestCoopSession::hostLooks(*_session, *_game);
+    ASSERT_TRUE(names.count(_trask->id()));
+    EXPECT_EQ("Alice", names[id]) << "over the guest's own character";
+    for (const auto &[creature, name] : names) {
+        if (creature != id) {
+            EXPECT_NE("Alice", name) << "creature " << creature << (creature == _trask->id() ? " (Trask, the slot's companion)" : "");
+        }
+    }
 }
 
 // Item 8: the host's cinematic scenes are staged for the campaign's party.
