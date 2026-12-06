@@ -102,58 +102,6 @@ void PBRRenderPass::withMaterialAppliedToContext(const Material &material, std::
     }
 }
 
-int PBRRenderPass::materialFeatureMask(const Material &material) const {
-    int mask = 0;
-    const auto &textures = material.textures;
-    if (auto mainTexture = material.mainTexture()) {
-        const auto &mainTex = mainTexture->get();
-        switch (mainTex.features().blending) {
-        case Texture::Blending::PunchThrough:
-            mask |= UniformsFeatureFlags::hashedalphatest;
-            break;
-        case Texture::Blending::Additive:
-            if (textures.count(TextureUnits::envMap) == 0 &&
-                textures.count(TextureUnits::envMapCube) == 0) {
-                mask |= UniformsFeatureFlags::premulalpha;
-            }
-            break;
-        default:
-            break;
-        }
-        if (mainTex.features().waterAlpha != -1.0f) {
-            mask |= UniformsFeatureFlags::water;
-        }
-    }
-    if (textures.count(TextureUnits::mainTexArray) > 0) {
-        mask |= UniformsFeatureFlags::maintexarray;
-    }
-    if (textures.count(TextureUnits::lightmap) > 0) {
-        mask |= UniformsFeatureFlags::lightmap;
-    }
-    if (textures.count(TextureUnits::envMap) > 0) {
-        mask |= UniformsFeatureFlags::envmap;
-    }
-    if (textures.count(TextureUnits::envMapCube) > 0) {
-        mask |= UniformsFeatureFlags::envmap | UniformsFeatureFlags::envmapcube;
-    }
-    if (textures.count(TextureUnits::normalMap) > 0) {
-        mask |= UniformsFeatureFlags::normalmap;
-    }
-    if (textures.count(TextureUnits::bumpMapArray) > 0) {
-        mask |= UniformsFeatureFlags::bumpmap;
-    }
-    if (material.surfaceDetail && textures.count(TextureUnits::normalMap) > 0) {
-        mask |= UniformsFeatureFlags::surfacedetail;
-    }
-    if (material.affectedByShadows) {
-        mask |= UniformsFeatureFlags::shadows;
-    }
-    if (material.affectedByFog) {
-        mask |= UniformsFeatureFlags::fog;
-    }
-    return mask;
-}
-
 void PBRRenderPass::drawSkinned(Mesh &mesh,
                                 Material &material,
                                 const glm::mat4 &transform,
@@ -205,8 +153,16 @@ void PBRRenderPass::drawSaber(Mesh &mesh,
             locals.modelInv = transformInv;
             applyMaterialToLocals(material, locals);
         });
-        program.setUniform("uSaberTrailEnd", trailEnd);
+        // The blade where it is, then (when it moved) its swept trail on
+        // top, faded towards the trail's ends.
+        program.setUniform("uSaberTrailEnd", transform);
+        program.setUniform("uSaberTrailFade", 0.0f);
         mesh.draw(_statistic);
+        if (trailEnd != transform) {
+            program.setUniform("uSaberTrailEnd", trailEnd);
+            program.setUniform("uSaberTrailFade", kSaberTrailStrength);
+            mesh.draw(_statistic);
+        }
     });
 }
 
@@ -315,7 +271,7 @@ void PBRRenderPass::drawGrass(float radius,
 
 void PBRRenderPass::applyMaterialToLocals(const Material &material,
                                           LocalUniforms &locals) {
-    locals.featureMask |= materialFeatureMask(material);
+    locals.featureMask |= material.featureMask();
     locals.uv = material.uv;
     locals.color = material.color;
     locals.ambientColor = glm::vec4 {material.ambientColor, 0.0f};
@@ -325,11 +281,7 @@ void PBRRenderPass::applyMaterialToLocals(const Material &material,
         locals.surfaceParams.x = material.surfaceStrength;
     }
     locals.forceSightColor = material.forceSightColor;
-    if (material.forceGlow) {
-        locals.featureMask |= UniformsFeatureFlags::forceglow;
-    }
     if (material.shell) {
-        locals.featureMask |= UniformsFeatureFlags::shell;
         locals.surfaceParams.y = material.shell->x;
         locals.surfaceParams.z = material.shell->y;
         locals.surfaceParams.w = material.shell->z;

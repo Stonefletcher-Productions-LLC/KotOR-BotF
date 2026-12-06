@@ -16,3 +16,9 @@ float objectLightAttenuation(float radius, float distance) {
     float rel = distance / max(0.1, radius);
     return 1.0 / (1.0 + 4.5 * rel * rel);
 }
+
+// A light shines at its colour times its multiplier, or, on a surface whose
+// lights are unscaled, times only how far it has faded in.
+float lightScale(Light light, bool unscaled) {
+    return unscaled ? light.fade : light.multiplier;
+}
