@@ -14532,7 +14532,8 @@ TEST_F(CoopCastSessionTest, jar_jar_goes_to_guests_as_an_ownerless_stand_in_and_
                 sent = true;
                 EXPECT_NE(std::string::npos, record.state.resref.find(":coop_egg_jarjar")) << record.state.resref;
                 EXPECT_EQ(std::string(kStagePropTag), record.state.tag);
-                EXPECT_EQ(450, record.state.appearance);
+                EXPECT_EQ(137, record.state.appearance);
+                EXPECT_EQ(64, record.state.look.headRow) << "his Twi'lek head goes with him";
                 EXPECT_TRUE(record.state.look.playerName.empty()) << "no name tag: nobody plays him";
             }
         }
@@ -14564,10 +14565,10 @@ TEST_F(CoopClientSessionTest, a_guest_builds_the_host_s_jar_jar_as_an_inert_prop
     record.fields = net::kFieldAllMask & ~net::kFieldRemoved;
     record.state.id = kHostProp;
     record.state.type = static_cast<uint8_t>(ObjectType::Creature);
-    record.state.resref = coopStandInResRef(450, 0, kHostProp, stagePropTemplate(0));
+    record.state.resref = coopStandInResRef(137, 0, kHostProp, stagePropTemplate(0));
     record.state.tag = kStagePropTag;
     record.state.displayName = "Jar Jar Binks";
-    record.state.appearance = 450;
+    record.state.appearance = 137;
     record.state.position = {79.8f, 140.8f, 0.25f};
     record.state.hp = 10;
     record.state.maxHp = 10;
@@ -14579,7 +14580,8 @@ TEST_F(CoopClientSessionTest, a_guest_builds_the_host_s_jar_jar_as_an_inert_prop
     EXPECT_TRUE(local->isStageProp()) << "the same inert prop on this screen";
     EXPECT_EQ(0, local->stagePropRow());
     EXPECT_EQ("Jar Jar Binks", local->name());
-    EXPECT_EQ(450, local->appearance());
+    EXPECT_EQ(137, local->appearance());
+    EXPECT_EQ(64, local->headRow()) << "the same Twi'lek head";
     EXPECT_EQ(std::string(kStagePropTag), local->tag());
     EXPECT_TRUE(local->isPuppet());
     EXPECT_TRUE(local->plotFlag());

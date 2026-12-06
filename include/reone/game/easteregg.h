@@ -72,6 +72,7 @@ struct StagePropRow {
     const char *scene;      // what the place is (documentation, logs)
     const char *name;       // the name shown when hovered
     int appearance;         // appearance.2da row
+    int head;               // heads.2da row over the appearance's own; -1: its own
     int gender;             // Gender
     float x, y, z;          // metres; z is where the floor roughly is, it lands on the walkmesh
     float yaw;              // degrees counter-clockwise from +y (0 faces +y, 90 faces -x)

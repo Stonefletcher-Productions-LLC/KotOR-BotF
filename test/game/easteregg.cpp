@@ -44,7 +44,8 @@ TEST(StageProp, jar_jar_stands_in_the_taris_apartment_and_nowhere_else) {
     ASSERT_EQ(1u, wanted.size());
     const auto &row = stagePropRows().at(wanted[0]);
     EXPECT_STREQ("Jar Jar Binks", row.name);
-    EXPECT_EQ(450, row.appearance) << "appearance.2da Alien_Twilek_Male_Orange";
+    EXPECT_EQ(137, row.appearance) << "appearance.2da P_MAL_A_MED_01: with no armour, body A, the underwear";
+    EXPECT_EQ(64, row.head) << "heads.2da twilek_m02, the orange Twi'lek head";
     EXPECT_EQ(wanted, stagePropsWanted("TAR_M02AF", true)) << "whatever the case";
     EXPECT_TRUE(stagePropsWanted("tar_m02af", false).empty()) << "the option off";
     EXPECT_TRUE(stagePropsWanted("tar_m02aa", true).empty());
@@ -60,6 +61,7 @@ TEST(StageProp, every_row_is_well_formed) {
         EXPECT_EQ(i, stagePropRowForTemplate(stagePropTemplate(i)));
         EXPECT_FALSE(std::string(row.name).empty());
         EXPECT_GE(row.appearance, 0);
+        EXPECT_GE(row.head, -1);
         EXPECT_FALSE(row.lines.empty()) << "a click says something";
         for (const char *line : row.lines) {
             EXPECT_FALSE(std::string(line).empty());
@@ -215,7 +217,9 @@ TEST_F(StagePropTest, jar_jar_is_spawned_once_at_the_apartment_spot_on_the_floor
     ASSERT_TRUE(prop);
     const auto &row = stagePropRows().at(stagePropsWanted("tar_m02af", true).at(0));
     EXPECT_EQ("Jar Jar Binks", prop->name());
-    EXPECT_EQ(450, prop->appearance());
+    EXPECT_EQ(137, prop->appearance());
+    EXPECT_EQ(64, prop->headRow()) << "the Twi'lek head on a player body";
+    EXPECT_FALSE(prop->getEquippedItem(InventorySlots::body)) << "nothing over his underwear";
     EXPECT_FLOAT_EQ(row.x, prop->position().x);
     EXPECT_FLOAT_EQ(row.y, prop->position().y);
     EXPECT_FLOAT_EQ(0.25f, prop->position().z) << "on the walkmesh";
