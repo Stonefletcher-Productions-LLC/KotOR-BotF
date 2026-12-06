@@ -372,7 +372,17 @@ void PBRRenderPass::drawImage(Texture &texture,
                               int frame) {
     const glm::mat4 transform = glm::translate(glm::vec3(position.x, position.y, 0.0f)) * glm::scale(glm::vec3(scale.x, scale.y, 1.0f));
     const char *program = alphaMode == ImageAlphaMode::Sharpen ? ShaderProgramId::mvpIcon : ShaderProgramId::mvpTexture;
-    drawImageQuad(_context, _uniforms, _shaderRegistry, _meshRegistry, _statistic, texture, transform, color, program, uv, frame);
+    drawImageQuad(_context, _uniforms, _shaderRegistry, _meshRegistry, _statistic, texture, transform, color, program, uv, frame,
+                  alphaMode == ImageAlphaMode::Premultiplied);
+}
+
+void PBRRenderPass::drawImages(Texture *texture,
+                               const std::vector<ImageQuad> &quads,
+                               glm::vec4 color,
+                               ImageAlphaMode alphaMode,
+                               int frame) {
+    graphics::drawImages(_context, _uniforms, _shaderRegistry, _meshRegistry, _statistic,
+                         texture, quads, color, alphaMode == ImageAlphaMode::Sharpen, frame);
 }
 
 void PBRRenderPass::drawQuad(const glm::ivec2 &position, const glm::ivec2 &scale, glm::vec4 color) {

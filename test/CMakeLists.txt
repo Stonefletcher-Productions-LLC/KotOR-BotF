@@ -201,6 +201,7 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/game/rostermaterialization.cpp
     ${TESTS_SOURCE_DIR}/game/runscriptvar.cpp
     ${TESTS_SOURCE_DIR}/game/itemmenubacking.cpp
+    ${TESTS_SOURCE_DIR}/game/idlecycle.cpp
     ${TESTS_SOURCE_DIR}/game/sharedpresentation.cpp
     ${TESTS_SOURCE_DIR}/game/spitempresentation.cpp
     ${TESTS_SOURCE_DIR}/game/statussummary.cpp
@@ -224,6 +225,7 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/graphics/format/tpcreader.cpp
     ${TESTS_SOURCE_DIR}/graphics/shadersemantics.cpp
     ${TESTS_SOURCE_DIR}/graphics/format/txireader.cpp
+    ${TESTS_SOURCE_DIR}/graphics/imagequad.cpp
     ${TESTS_SOURCE_DIR}/graphics/model.cpp
     ${TESTS_SOURCE_DIR}/graphics/keyframetrack.cpp
     ${TESTS_SOURCE_DIR}/graphics/preset.cpp

@@ -20,6 +20,7 @@
 #include <array>
 #include <optional>
 
+#include "reone/graphics/imagequad.h"
 #include "reone/graphics/texture.h"
 #include "reone/graphics/types.h"
 #include "reone/input/event.h"
@@ -404,6 +405,13 @@ public:
     void setHilightOverBorder(bool enabled) { _hilightOverBorder = enabled; }
     void setPadding(int padding);
     void setSceneName(std::string name);
+    /**
+     * Draws the control's scene at \p size, in the GUI's units, and shows it
+     * stretched over the control; none draws it at the control's size. A
+     * view whose size changes draws at one size, so its scene's render
+     * targets are not made again.
+     */
+    void setSceneRenderSize(std::optional<glm::ivec2> size) { _sceneRenderSize = std::move(size); }
     /** Sets the text the tooltip shows while the pointer rests on the control; empty for none. */
     void setTooltip(std::string text) { _tooltip = std::move(text); }
     void setText(Text text);
@@ -482,7 +490,7 @@ public:
      * over the control clicks it.
      *
      * @param over whether the pointer is over the control
-     * @param clicks the number of clicks the release ends
+     * @param clicks 2 when the release ends a double click, 1 otherwise
      * @return whether the release clicks the control
      */
     virtual bool handleMouseUp(int x, int y, bool over, int clicks) { return over; }
@@ -546,6 +554,7 @@ protected:
     std::shared_ptr<Border> _hilight;
     Text _text;
     std::string _sceneName;
+    std::optional<glm::ivec2> _sceneRenderSize;
     /** The text the tooltip shows for the control; empty for none. */
     std::string _tooltip;
     int _padding {0};
@@ -621,6 +630,32 @@ protected:
                       BorderRenderPart part = BorderRenderPart::All,
                       bool pulsing = false,
                       const std::optional<glm::vec3> &color = std::nullopt);
+
+    /** Quads of one art, colour, alpha mode and frame, drawn in one call; without art, plain quads. */
+    struct ImageBatch {
+        graphics::Texture *texture {nullptr};
+        glm::vec4 color {1.0f};
+        /** Whether the art is drawn with its alpha sharpened (ImageAlphaMode::Sharpen). */
+        bool sharpen {false};
+        int frame {0};
+        std::vector<graphics::ImageQuad> quads;
+    };
+    /** The batches of a border, in the order renderBorder draws them. */
+    struct BorderBatches {
+        ImageBatch corners;
+        ImageBatch edges;
+        ImageBatch fill;
+    };
+
+    /** What renderBorder draws for the same arguments, without drawing it. */
+    BorderBatches borderBatches(const Border &border,
+                                const glm::ivec2 &offset,
+                                const glm::ivec2 &size,
+                                BorderRenderPart part = BorderRenderPart::All,
+                                bool pulsing = false,
+                                const std::optional<glm::vec3> &color = std::nullopt) const;
+    /** Draws \p batch, unless it has no quads. */
+    static void drawImageBatch(const ImageBatch &batch, scene::IRenderPass &pass);
 
     /**
      * The size of frame or fill art at the frame's scale: the whole image,

@@ -45,16 +45,16 @@ static constexpr char kSceneGalaxy[] = "galaxymap.galaxy";
 static constexpr char kScenePlanet[] = "galaxymap.planet";
 
 static constexpr char kGalaxyModelResRef[] = "galaxy";
+/** The galaxy model loops this animation. */
+static constexpr char kGalaxyAnimation[] = "default";
 static constexpr char kCameraHookNodeName[] = "camerahook";
 
-// The panel's two displays are authored as perspective views through the
-// camerahook of their own model, not as flat previews.
-static constexpr float kDisplayVerticalFov = glm::radians(22.7259998f);
-static constexpr float kDisplayClipPlaneNear = 0.1f;
-static constexpr float kDisplayClipPlaneFar = 10000.0f;
-
-/** One-shot intro the preview model plays whenever it becomes the destination. */
+/**
+ * One-shot intro the preview model plays whenever it becomes the destination,
+ * and the loop it turns in once the intro is over.
+ */
 static constexpr char kPreviewAnimation[] = "zoomin";
+static constexpr char kPreviewTurnAnimation[] = "rotate";
 
 static constexpr char kTravelScript[] = "k_sup_galaxymap";
 
@@ -95,6 +95,10 @@ void GalaxyMap::onGUILoaded() {
     _description = findControl<gui::Label>("LBL_DESC");
     _galaxyDisplay = findControl<gui::Label>("3D_PlanetDisplay");
     _planetDisplay = findControl<gui::Label>("3D_PlanetModel");
+    // The displays author placeholder text that their views replace.
+    if (_galaxyDisplay) {
+        _galaxyDisplay->setTextMessage("");
+    }
 
     if (_accept) {
         _accept->setOnClick([this]() { accept(); });
@@ -103,12 +107,16 @@ void GalaxyMap::onGUILoaded() {
         _back->setOnClick([this]() { close(); });
     }
     if (_planetDisplay) {
-        // The display control authors placeholder text the preview replaces.
         _planetDisplay->setTextMessage("");
         _services.scene.graphs.reserve(kScenePlanet);
     }
 
     _planetary = _services.resource.twoDas.get("planetary");
+    // Both displays stand in the GUI room. The planet preview keeps one room
+    // for every planet it shows.
+    if (_planetDisplay) {
+        _planetRoom = gui::newGUIRoom(_services.scene.graphs.get(kScenePlanet), _services.resource.models);
+    }
     bindPlanetControls();
     setupGalaxyDisplay();
 }
@@ -142,16 +150,19 @@ void GalaxyMap::setupGalaxyDisplay() {
     auto &sceneGraph = _services.scene.graphs.get(kSceneGalaxy);
     const auto &extent = _galaxyDisplay->extent();
     float aspect = extent.width / static_cast<float>(extent.height);
+    // The panel's two displays are perspective views through the camerahook
+    // of their own model, seeing as the other GUI views do.
     gui::SceneInitializer(sceneGraph)
         .aspect(aspect)
-        .depth(kDisplayClipPlaneNear, kDisplayClipPlaneFar)
-        .perspective(kDisplayVerticalFov)
+        .depth(gui::kGUIViewClipNear, gui::kGUIViewClipFar)
+        .perspective(glm::radians(gui::kGUIViewAngle))
         // The galaxy is a continuous field the player is dropped straight into,
         // so it opens already populated rather than filling in over its
         // particles' lifetimes.
         .prewarmEmitters()
         .modelSupplier(std::bind(&GalaxyMap::getGalaxyModel, this, std::placeholders::_1))
         .cameraFromModelNode(kCameraHookNodeName)
+        .room(gui::newGUIRoom(sceneGraph, _services.resource.models))
         .invoke();
     if (_galaxyModelNode) {
         _galaxyDisplay->setSceneName(kSceneGalaxy);
@@ -164,6 +175,9 @@ std::shared_ptr<scene::ModelSceneNode> GalaxyMap::getGalaxyModel(scene::ISceneGr
         return nullptr;
     }
     _galaxyModelNode = sceneGraph.newModel(model, scene::ModelUsage::GUI);
+    if (_galaxyModelNode) {
+        _galaxyModelNode->playAnimation(kGalaxyAnimation, nullptr, scene::AnimationProperties::fromFlags(scene::AnimationFlags::loop));
+    }
     return _galaxyModelNode;
 }
 
@@ -199,9 +213,22 @@ std::string GalaxyMap::planetModelResRef(int row) const {
 void GalaxyMap::showPlanetPreview(scene::ModelSceneNode &node) {
     // The intro is a one-shot animation, so a preview that is already carrying
     // it has to be told to start over rather than merely asked to play again.
-    if (!node.restartAnimation(kPreviewAnimation)) {
-        node.playAnimation(kPreviewAnimation);
+    // A preview without the intro turns at once.
+    if (node.restartAnimation(kPreviewAnimation)) {
+        _previewIntroPlaying = true;
+        return;
     }
+    if (node.model().getAnimation(kPreviewAnimation)) {
+        node.playAnimation(kPreviewAnimation);
+        _previewIntroPlaying = true;
+    } else {
+        _previewIntroPlaying = false;
+        playPreviewTurn(node);
+    }
+}
+
+void GalaxyMap::playPreviewTurn(scene::ModelSceneNode &node) {
+    node.playAnimation(kPreviewTurnAnimation, nullptr, scene::AnimationProperties::fromFlags(scene::AnimationFlags::loop));
 }
 
 void GalaxyMap::refreshPlanetModel(int row) {
@@ -217,6 +244,7 @@ void GalaxyMap::refreshPlanetModel(int row) {
 
     _planetModelNode.reset();
     _planetModelResRef.clear();
+    _previewIntroPlaying = false;
     _planetDisplay->setSceneName("");
     if (resRef.empty()) {
         return;
@@ -243,10 +271,11 @@ void GalaxyMap::refreshPlanetModel(int row) {
     auto modelNode = _planetModelNode;
     gui::SceneInitializer(sceneGraph)
         .aspect(aspect)
-        .depth(kDisplayClipPlaneNear, kDisplayClipPlaneFar)
-        .perspective(kDisplayVerticalFov)
+        .depth(gui::kGUIViewClipNear, gui::kGUIViewClipFar)
+        .perspective(glm::radians(gui::kGUIViewAngle))
         .modelSupplier([modelNode](scene::ISceneGraph &) { return modelNode; })
         .cameraFromModelNode(kCameraHookNodeName)
+        .room(_planetRoom)
         .invoke();
 
     showPlanetPreview(*_planetModelNode);
@@ -343,7 +372,9 @@ bool GalaxyMap::isSelectableOnMap(int row) const {
 }
 
 void GalaxyMap::select(int row) {
-    if (!isSelectableOnMap(row) || !_game.party().galaxyMap().trySelectPlanet(row)) {
+    // A click on the chosen planet changes nothing, its preview included.
+    auto &galaxyMap = _game.party().galaxyMap();
+    if (row == galaxyMap.selectedPlanet() || !isSelectableOnMap(row) || !galaxyMap.trySelectPlanet(row)) {
         return;
     }
     refreshPresentation();
@@ -462,16 +493,20 @@ bool GalaxyMap::handle(const input::Event &event) {
             }
             return true;
         // The arrows step through the planets, Left and Up back and Right and
-        // Down on, each step sounding.
+        // Down on, each step sounding; a held arrow steps once.
         case input::KeyCode::Left:
         case input::KeyCode::Up:
-            _services.game.guiSounds.play(_services.game.guiSounds.getOnEnter());
-            selectPreviousDestination();
+            if (!event.key.repeat) {
+                _services.game.guiSounds.play(_services.game.guiSounds.getOnEnter());
+                selectPreviousDestination();
+            }
             return true;
         case input::KeyCode::Right:
         case input::KeyCode::Down:
-            _services.game.guiSounds.play(_services.game.guiSounds.getOnEnter());
-            selectNextDestination();
+            if (!event.key.repeat) {
+                _services.game.guiSounds.play(_services.game.guiSounds.getOnEnter());
+                selectNextDestination();
+            }
             return true;
         // Return accepts the planet chosen, as Accept does.
         case input::KeyCode::Return:
@@ -490,6 +525,11 @@ bool GalaxyMap::handle(const input::Event &event) {
 
 void GalaxyMap::update(float dt) {
     GameGUI::update(dt);
+    // Once the preview's intro is over, it turns.
+    if (_previewIntroPlaying && _planetModelNode && _planetModelNode->isAnimationFinished()) {
+        _previewIntroPlaying = false;
+        playPreviewTurn(*_planetModelNode);
+    }
     if (_popup && _popup->isVisible()) {
         _popup->update(dt);
     }

@@ -131,13 +131,14 @@ resource::generated::GUI_CONTROLS packList() {
     return definition;
 }
 
-// Clicks down the left of the chart until a cell takes it: the first
-// visible row's first cell, which the click picks out.
-glm::ivec2 clickFirstRow(FeatChart &chart) {
+// Presses down the left of the chart until a cell takes the press: the first
+// visible row's first cell, which the press focuses.
+glm::ivec2 pressFirstRow(FeatChart &chart) {
     const auto &extent = chart.chain->extent();
     for (int y = extent.top; y < extent.top + extent.height; ++y) {
         for (int x = extent.left; x < extent.left + extent.width / 4; ++x) {
-            if (chart.chain->handleClick(x, y, 1)) {
+            chart.chain->handleMouseDown(x, y);
+            if (chart.chain->focusedItem()) {
                 return {x, y};
             }
         }
@@ -147,36 +148,38 @@ glm::ivec2 clickFirstRow(FeatChart &chart) {
 
 } // namespace
 
-TEST(CharGenFeats, every_second_click_of_a_quick_run_is_a_double_click) {
-    EXPECT_FALSE(IconChain::isDoubleClick(0));
-    EXPECT_FALSE(IconChain::isDoubleClick(1));
-    EXPECT_TRUE(IconChain::isDoubleClick(2));
-    EXPECT_FALSE(IconChain::isDoubleClick(3)) << "a third quick click takes back nothing";
-    EXPECT_TRUE(IconChain::isDoubleClick(4));
-}
-
-TEST(CharGenFeats, a_third_quick_click_does_not_take_back_the_feat_a_double_click_chose) {
+TEST(CharGenFeats, a_press_picks_out_a_feat_and_the_double_click_of_a_quick_run_chooses_it) {
     FeatChart chart(3);
-    const auto point = clickFirstRow(chart);
-    ASSERT_NE(-1, point.x) << "a cell of the first row takes a click";
+    const auto point = pressFirstRow(chart);
+    ASSERT_NE(-1, point.x) << "a cell of the first row takes a press";
     ASSERT_EQ(1u, chart.focused.size());
-    EXPECT_TRUE(chart.chosen.empty()) << "one click picks the feat out";
+    EXPECT_TRUE(chart.chosen.empty()) << "a press only picks the feat out";
+    chart.chain->handleMouseUp(point.x, point.y, true, 1);
+    EXPECT_TRUE(chart.chosen.empty()) << "the release clicks nothing";
 
-    chart.chain->handleClick(point.x, point.y, 2);
+    // The second click of a quick run is a double click. The press that makes
+    // it does not move the focus, so the feat it was on is chosen.
+    chart.chain->handleMouseDown(point.x, point.y);
+    chart.chain->handleMouseUp(point.x, point.y, true, 2);
     ASSERT_EQ(1u, chart.chosen.size());
     EXPECT_EQ("0", chart.chosen[0]);
 
-    chart.chain->handleClick(point.x, point.y, 3);
-    EXPECT_EQ(1u, chart.chosen.size()) << "a third click leaves the feat chosen";
+    // A third click arrives as the first of the next pair: it takes nothing
+    // back.
+    chart.chain->handleMouseDown(point.x, point.y);
+    chart.chain->handleMouseUp(point.x, point.y, true, 1);
+    EXPECT_EQ(1u, chart.chosen.size()) << "a third quick click leaves the feat chosen";
 
-    chart.chain->handleClick(point.x, point.y, 4);
+    // The fourth closes that pair and chooses the feat again.
+    chart.chain->handleMouseDown(point.x, point.y);
+    chart.chain->handleMouseUp(point.x, point.y, true, 2);
     EXPECT_EQ(2u, chart.chosen.size()) << "a second double click takes it back";
 }
 
 TEST(CharGenFeats, a_feat_picked_out_stays_picked_out_while_the_chart_scrolls) {
     // More rows than show, so the wheel scrolls the chart.
     FeatChart chart(12);
-    const auto point = clickFirstRow(chart);
+    const auto point = pressFirstRow(chart);
     ASSERT_NE(-1, point.x);
     ASSERT_NE(nullptr, chart.chain->focusedItem());
 
@@ -189,7 +192,7 @@ TEST(CharGenFeats, a_feat_picked_out_stays_picked_out_while_the_chart_scrolls) {
     EXPECT_EQ(0, chart.focusCleared);
 
     // The chart scrolled a row: the same place now shows the second feat.
-    chart.chain->handleClick(point.x, point.y, 1);
+    chart.chain->handleMouseDown(point.x, point.y);
     ASSERT_NE(nullptr, chart.chain->focusedItem());
     EXPECT_EQ("1", chart.chain->focusedItem()->tag);
 }

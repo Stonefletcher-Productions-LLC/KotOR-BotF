@@ -78,6 +78,15 @@ struct AnimationFlags {
      */
     static constexpr int newOverlaySet = 0x80;
 
+    /**
+     * Once finished, a blended animation holds its last pose until another
+     * replaces it, rather than being let go.
+     *
+     * Bonds uses 0x80 for newOverlaySet (see above), so hold takes the next
+     * bit up.
+     */
+    static constexpr int hold = 0x100;
+
     static constexpr int loopOverlay = loop | overlay;
     static constexpr int loopBlend = loop | blend;
 };

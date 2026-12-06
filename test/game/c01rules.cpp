@@ -137,6 +137,8 @@ public:
     }
     bool hasPrerequisites(FeatType, const CreatureAttributes &, const std::set<FeatType> &, const std::set<FeatType> &) const override { return true; }
     std::vector<FeatDisplayEntry> getLevelUpDisplayEntries(const CreatureAttributes &, const CreatureClass &) const override { return {}; }
+    std::vector<FeatChartRow> getFeatChart(const CreatureAttributes &, const CreatureClass &, const std::string &, bool) const override { return {}; }
+    std::vector<FeatChartRow> getOwnedFeatChart(const CreatureAttributes &, const std::set<FeatType> &) const override { return {}; }
     std::vector<FeatType> addGrantedFeats(CreatureAttributes &, std::optional<RacialType>, int, const std::string &, bool) const override { return {}; }
 };
 
@@ -434,7 +436,9 @@ public:
         }
         return result;
     }
-    std::vector<SpellDisplayEntry> getLevelUpDisplayEntries(const CreatureAttributes &, const CreatureClass &, const std::set<SpellType> &, bool) const override { return {}; }
+    std::vector<SpellDisplayEntry> getLevelUpDisplayEntries(const CreatureAttributes &, const CreatureClass &, const std::set<SpellType> &) const override { return {}; }
+    std::vector<PowerChartRow> getPowerChart(const CreatureClass &) const override { return {}; }
+    std::vector<PowerChartRow> getKnownPowerChart(const std::function<bool(const Spell &)> &, bool) const override { return {}; }
     const RangeRow &range(int) const override {
         static const RangeRow kNone;
         return kNone;

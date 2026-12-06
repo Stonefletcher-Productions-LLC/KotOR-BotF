@@ -17,6 +17,7 @@
 
 #pragma once
 
+#include "reone/graphics/imagequad.h"
 #include "reone/graphics/types.h"
 
 namespace reone {
@@ -57,7 +58,9 @@ enum class RenderPassName {
 
 enum class ImageAlphaMode {
     Default,
-    Sharpen
+    Sharpen,
+    /** The image's colours are already multiplied by its alpha, as a 3D view's picture is. */
+    Premultiplied
 };
 
 struct ParticleInstance {
@@ -142,6 +145,19 @@ public:
 
     /** A plain quad in \p color, at \p position, \p scale across. */
     virtual void drawQuad(const glm::ivec2 &position, const glm::ivec2 &scale, glm::vec4 color) = 0;
+
+    /**
+     * Draws \p quads in their order, each as drawImage draws an image, all
+     * of \p texture and tinted by \p color, or, with no texture, each as
+     * drawQuad draws a plain quad; the pass may draw them together. Only
+     * ImageAlphaMode::Sharpen changes how they are drawn; an image of
+     * premultiplied colours is drawn with drawImage.
+     */
+    virtual void drawImages(graphics::Texture *texture,
+                            const std::vector<graphics::ImageQuad> &quads,
+                            glm::vec4 color,
+                            ImageAlphaMode alphaMode = ImageAlphaMode::Default,
+                            int frame = 0) = 0;
 
     void drawIcon(graphics::Texture &texture,
                   const glm::ivec2 &position,

@@ -99,10 +99,15 @@ public:
             anim(&anim),
             lipAnim(std::move(lipAnim)),
             properties(std::move(properties)) {
-            // A channel starts at its start time; without one, a channel played
-            // backwards starts at its end.
+            // A channel starts at its start time, a looping one's taken round
+            // its length; without one, a channel played backwards starts at
+            // its end.
             if (this->properties.startTime > 0.0f) {
                 time = this->properties.startTime;
+                const float length = this->lipAnim ? this->lipAnim->length() : anim.length();
+                if ((this->properties.flags & AnimationFlags::loop) && length > 0.0f) {
+                    time = std::fmod(time, length);
+                }
             } else if (this->properties.speed < 0.0f) {
                 time = this->lipAnim ? this->lipAnim->length() : anim.length();
             }
@@ -230,6 +235,12 @@ public:
     void playAnimation(const std::string &name, std::shared_ptr<graphics::LipAnimation> lipAnim = nullptr, AnimationProperties properties = AnimationProperties());
     void playAnimation(graphics::Animation &anim, std::shared_ptr<graphics::LipAnimation> lipAnim = nullptr, AnimationProperties properties = AnimationProperties());
     bool restartAnimation(const std::string &name);
+    /**
+     * Let the channels under the layers that loop the named animation, here
+     * and on the attachments, play to the end of the current loop and stop
+     * there, holding the last pose.
+     */
+    void endAnimationLoop(const std::string &name);
 
     void pauseAnimation();
     void resumeAnimation();

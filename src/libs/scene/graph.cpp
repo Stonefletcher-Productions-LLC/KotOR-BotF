@@ -819,6 +819,14 @@ void SceneGraph::prepareRender(const glm::ivec2 &dim) {
     }
 }
 
+void SceneGraph::takeRenderPipeline(SceneGraph &other) {
+    _renderPipeline = std::move(other._renderPipeline);
+    _renderPipelineSize = other._renderPipelineSize;
+    // The options it was made for go with it: a new graph with the same
+    // options and size keeps the pipeline rather than making another.
+    _renderPipelineKey = std::move(other._renderPipelineKey);
+}
+
 Texture &SceneGraph::render(const glm::ivec2 &dim) {
     ensureRenderPipeline(dim);
     auto &pipeline = *_renderPipeline;

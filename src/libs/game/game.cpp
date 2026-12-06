@@ -2730,6 +2730,11 @@ bool Game::handleDeveloperKeyDown(const input::KeyEvent &event) {
 bool Game::handleMouseMotion(const input::MouseMotionEvent &event) {
     _pointer->setPosition({event.x, event.y});
     _cursorPosition = {event.x, event.y};
+    // The world's hover is picked again wherever the pointer moves, a HUD
+    // control or the target menu taking the move included.
+    if (_module) {
+        _module->notePointerMove({event.x, event.y});
+    }
     return false;
 }
 
@@ -8336,6 +8341,10 @@ bool Game::isPointerOnHUD(int x, int y) const {
     return _hud && getScreenGUI() == _hud.get() && _hud->holdsPointer(x, y);
 }
 
+TargetMenuPart Game::targetMenuPartAt(int x, int y) const {
+    return _hud && getScreenGUI() == _hud.get() ? _hud->targetMenuPartAt(x, y) : TargetMenuPart::None;
+}
+
 void Game::updateMouseLookPointer() {
     const bool looking = isMouseLooking();
     if (looking && !_mouseLookPointer) {
@@ -10906,11 +10915,15 @@ void Game::openGalaxyMap(int initialPlanet) {
     if (!canPanelTakeScreenFrom(_screen)) {
         return;
     }
-    openPanelScreen(_galaxyMap, Screen::GalaxyMap, [initialPlanet](GalaxyMap &map) {
+    const bool opened = openPanelScreen(_galaxyMap, Screen::GalaxyMap, [initialPlanet](GalaxyMap &map) {
         // The panel decides what the routine's planet means: K2 has to record
         // where the party already is before anything can move the selection.
         map.prepare(initialPlanet);
     });
+    // The map opens with the sound of a panel coming up.
+    if (opened) {
+        _services.game.guiSounds.play(_services.game.guiSounds.getPanelAdded());
+    }
 }
 
 // A workbench is also opened from a conversation, which waits under it.
