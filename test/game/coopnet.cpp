@@ -680,6 +680,72 @@ std::vector<std::shared_ptr<Object>> pendingAttackTargets(Game &game, const Crea
 
 } // namespace
 
+// A guest's Bash on a locked Taris door went out as an attack on the door and
+// the host refused every one as target_invalid, since an attack had to name a
+// creature (playtest 2026-12-06). The target menu's attack entry on a locked
+// door or placeable is its bash: the host takes it where the menu offers it
+// and puts it on the guest's round, as Game::sendAttack does for the host.
+TEST_F(CoopNetTest, a_guest_bashes_a_locked_door_or_placeable_the_menu_offers_it_on) {
+    traskJoins();
+    // A door or placeable at no hit points reads as destroyed (Door::isDead);
+    // one from a template has its own.
+    _door->setMaxHitPoints(15);
+    _door->setCurrentHitPoints(15);
+    // An unlocked door offers no bash.
+    EXPECT_EQ(net::CommandReject::TargetInvalid, check(net::CommandType::Attack, _door->id()));
+    _door->setLocked(true);
+    EXPECT_EQ(net::CommandReject::None, check(net::CommandType::Attack, _door->id()));
+    // A plot door, and any door while the area restricts the player, offer none.
+    _door->setPlotFlag(true);
+    EXPECT_EQ(net::CommandReject::TargetInvalid, check(net::CommandType::Attack, _door->id()));
+    _door->setPlotFlag(false);
+    _area->setPlayerRestrictMode(1);
+    EXPECT_EQ(net::CommandReject::TargetInvalid, check(net::CommandType::Attack, _door->id()));
+    _area->setPlayerRestrictMode(0);
+
+    auto chest = _game->newPlaceable();
+    chest->setTag("tar_footlker");
+    chest->setPosition(glm::vec3(4.0f, 1.0f, 0.0f));
+    chest->setUsable(true);
+    chest->setHasInventory(true);
+    chest->setMaxHitPoints(10);
+    chest->setCurrentHitPoints(10);
+    _area->add(chest);
+    EXPECT_EQ(net::CommandReject::TargetInvalid, check(net::CommandType::Attack, chest->id())) << "not locked";
+    chest->setLocked(true);
+    EXPECT_EQ(net::CommandReject::None, check(net::CommandType::Attack, chest->id()));
+    chest->setPlotFlag(true);
+    EXPECT_EQ(net::CommandReject::TargetInvalid, check(net::CommandType::Attack, chest->id()));
+}
+
+TEST_F(CoopNetTest, a_guests_bash_goes_on_its_round_without_entering_combat_mode) {
+    traskJoins();
+    _door->setMaxHitPoints(15);
+    _door->setCurrentHitPoints(15);
+    _door->setLocked(true);
+    net::Command bash;
+    bash.type = net::CommandType::Attack;
+    bash.actor = _trask->id();
+    bash.target = _door->id();
+    CoopCommandTargets targets;
+    ASSERT_EQ(net::CommandReject::None, validateCoopCommand(*_game, bash, _trask->id(), targets));
+    ASSERT_EQ(_trask, targets.actor) << "the guest's own creature bashes, not the host's";
+    executeCoopCommand(*_game, bash, targets);
+
+    ASSERT_EQ(1u, _trask->actions().size());
+    EXPECT_EQ(ActionType::CombatDispatch, _trask->actions().front()->type()) << "the round's dispatcher runs it";
+    EXPECT_EQ(_door->id(), _trask->getAttemptedAttackTarget());
+    auto pending = pendingAttackTargets(*_game, *_trask);
+    ASSERT_EQ(1u, pending.size());
+    EXPECT_EQ(std::static_pointer_cast<Object>(_door), pending.front());
+    SmallVector<Combat::PendingEntry, 4> entries;
+    _game->combat().pendingScheduled(*_trask, entries);
+    ASSERT_TRUE(entries.front().command);
+    EXPECT_TRUE(entries.front().command->get().isUserAction()) << "the player's order";
+    EXPECT_FALSE(_trask->partyCombatMode()) << "a bash, as the host's menu gives it, enters no combat mode";
+    EXPECT_TRUE(_player->actions().empty()) << "the host's character is left alone";
+}
+
 TEST_F(CoopNetTest, validated_commands_queue_the_actions_a_click_queues) {
     traskJoins();
     net::Command attack;
