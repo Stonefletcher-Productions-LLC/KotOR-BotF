@@ -7,13 +7,13 @@
 **Play *Star Wars: Knights of the Old Republic* together.**<br>
 An open-source co-op campaign mod by [Stonefletcher Productions](https://stonefletcher.com).
 
-[![Latest playtest](https://img.shields.io/github/v/release/Stonefletcher-Productions-LLC/KotOR-BotF?include_prereleases&label=playtest&style=flat-square&labelColor=12161e&color=ff6b2c)](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/releases)
+[![Latest playtest](https://img.shields.io/github/v/release/Stonefletcher-Productions-LLC/KotOR-BotF?label=playtest&style=flat-square&labelColor=12161e&color=ff6b2c)](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/releases/latest)
 [![Windows build](https://img.shields.io/github/actions/workflow/status/Stonefletcher-Productions-LLC/KotOR-BotF/build-test-windows.yml?branch=main&label=windows%20build&style=flat-square&labelColor=12161e)](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/actions/workflows/build-test-windows.yml)
 [![Platform: Windows](https://img.shields.io/badge/platform-Windows-8fb3ff?style=flat-square&labelColor=12161e)](#what-you-need)
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-8fb3ff?style=flat-square&labelColor=12161e)](COPYING)
 [![Made by Stonefletcher Productions](https://img.shields.io/badge/made%20by-Stonefletcher%20Productions-ff6b2c?style=flat-square&labelColor=12161e)](https://stonefletcher.com)
 
-**[Download a playtest](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/releases)** · [How it works](#who-plays-whom) · [Screenshots](#gameplay-screenshots) · [Start a campaign](#start-a-campaign) · [Progress](#development-progress) · [Guides](#guides) · [stonefletcher.com](https://stonefletcher.com)
+**[Download the playtest](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/releases/latest)** · [How it works](#who-plays-whom) · [Screenshots](#gameplay-screenshots) · [Start a campaign](#start-a-campaign) · [Progress](#development-progress) · [Guides](#guides) · [stonefletcher.com](https://stonefletcher.com)
 
 </div>
 
@@ -59,7 +59,7 @@ Developed against the KOTOR Community Portal mod build. File verification checks
 | **Mods** | The same community mods and options. See [mod compatibility](#mod-compatibility) |
 | **System** | Windows. Each player hosts or joins from their own PC |
 
-**Windows playtest downloads.** Check the [release notes](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/releases) for the modes included in each installer. The current Windows playtest installer is [v0.2.12](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/releases/tag/installer-v0.2.12), a pre-alpha that shows each mod's progress as it installs, downloads every mod outside its bundled archives from the mod's public source page, extracts reliably, catches incomplete or mismatched downloads, sets up beside the game instead of in AppData, includes the v0.2.4 KotOR 1 menu fixes, and includes both co-op modes. Every player needs the same installer version: update every host and guest before connecting. The [release checklist](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/71) tracks the paired-mode installer and its validation.
+**Windows playtest download.** The current Windows playtest installer is [v0.2.12](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/releases/latest), a pre-alpha with one window to set up, launch or join, a host lobby in the Co-op menu, a shared party inventory in Host Co-op, and the fixes from the second two-PC playtest. The [release notes](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/releases/latest) list what each installer includes and how to install or update. Every player needs the same installer version: update every host and guest before connecting. The [release checklist](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/71) tracks the paired-mode installer and its validation.
 
 ## Who plays whom?
 
@@ -112,7 +112,7 @@ On Windows, open the installer and select **Set up co-op**. Once verification fi
 <img src="docs/assets/quick-start.svg" width="100%" alt="Three steps. 1: every player matches their KotOR 1 install, mods and Bonds of the Force build. 2: the host opens Co-op, picks a mode and starts a game or loads a save. 3: the host copies a direct invite and the guest pastes it into Join by invite.">
 </p>
 
-1. **Match your installs.** Each player needs a PC copy of KotOR 1, the same community mods and options, and the same Bonds of the Force build. Use the [Windows playtest installer listed in the release notes](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/releases) on every PC, or [build from source](docs/BUILDING.md).
+1. **Match your installs.** Each player needs a PC copy of KotOR 1, the same community mods and options, and the same Bonds of the Force build. Use the [latest Windows playtest installer](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/releases/latest) on every PC, or [build from source](docs/BUILDING.md).
 2. **Host a campaign.** Open **Co-op** and select **Host Co-op** or **Host Three-Player**, let file verification finish, then start a game or load a copied save. The host keeps the save and makes story choices. If you already have a campaign open, select **Co-op** from the pause menu to choose either hosting mode.
 3. **Invite a friend on the same network.** Choose **Invite players → Copy direct invite**. Your friend pastes it into **Join by invite**. Approve the guest on the host. For a quick movement test, load a save with a recruited companion in the active party.
 
