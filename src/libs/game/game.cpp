@@ -1985,6 +1985,7 @@ void Game::updateFrame(float frameTime) {
     }
     float frameDt = frameTime * _gameSpeed * _deathTimeScale;
     if (_coop) {
+        frameperf::Scope coopScope(frameperf::Phase::Coop);
         _coop->pollNetwork();
     }
     if (_chatInput.isOpen() && (!_coop || _screen != Screen::InGame || _movie)) {
@@ -2014,6 +2015,7 @@ void Game::updateFrame(float frameTime) {
         if (_coop && _coop->isClient() && _movie) {
             // A co-op client keeps reading the host's state: the host's skip
             // (or its movie ending) is what ends this one.
+            frameperf::Scope coopScope(frameperf::Phase::Coop);
             _coop->clientTick(frameDt);
         }
         return;
@@ -2039,12 +2041,14 @@ void Game::updateFrame(float frameTime) {
     if (_options.game.variableStep) {
         // Test hosts: one step of exactly this frame's length.
         if (_coop) {
+            frameperf::Scope coopScope(frameperf::Phase::Coop);
             _coop->beforeTick();
         }
         frameperf::Scope simScope(frameperf::Phase::Sim);
         frameperf::addTicks(1);
         tick(frameDt);
         if (_coop) {
+            frameperf::Scope coopScope(frameperf::Phase::Coop);
             _coop->afterTick();
         }
         checkTickWait();
@@ -2061,10 +2065,12 @@ void Game::updateFrame(float frameTime) {
             --_tickAllowance;
         }
         if (_coop) {
+            frameperf::Scope coopScope(frameperf::Phase::Coop);
             _coop->beforeTick();
         }
         tick(_simClock.stepSeconds());
         if (_coop) {
+            frameperf::Scope coopScope(frameperf::Phase::Coop);
             _coop->afterTick();
         }
         checkTickWait();
@@ -2087,6 +2093,7 @@ void Game::updateFrame(float frameTime) {
     GameplayRandomForbidden presentation;
     frameperf::Scope presentScope(frameperf::Phase::Present);
     if (_coop) {
+        frameperf::Scope coopScope(frameperf::Phase::Coop);
         _coop->present(tickAlpha());
     }
     presentInterpolation();

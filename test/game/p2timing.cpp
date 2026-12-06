@@ -211,6 +211,49 @@ TEST(P2Timing, frame_stats_count_slow_frames_and_classify_hitches) {
     frameperf::reset();
 }
 
+// The co-op recorder's once-a-second breakdown: mean and longest time per
+// frame of the simulation, co-op work, rendering (the swap excluded) and the
+// swap, over the frames since the last take; load frames only counted.
+TEST(P2Timing, breakdown_reports_mean_and_max_per_phase_since_the_last_take) {
+    frameperf::reset();
+    auto frame = [](uint64_t n, float sim, float coop, float render, float swap, int ticks, bool load = false) {
+        frameperf::beginFrame(n);
+        frameperf::addPhaseTime(frameperf::Phase::Sim, sim);
+        frameperf::addPhaseTime(frameperf::Phase::Coop, coop);
+        frameperf::addPhaseTime(frameperf::Phase::Render, render + swap); // the swap is timed inside the render scope
+        frameperf::addPhaseTime(frameperf::Phase::Swap, swap);
+        frameperf::addTicks(ticks);
+        frameperf::endFrame();
+        if (load) {
+            frameperf::markLastFrameLoad();
+        }
+    };
+    frame(1, 2.0f, 1.0f, 4.0f, 10.0f, 1);
+    frame(2, 6.0f, 3.0f, 8.0f, 2.0f, 2);
+    frame(3, 500.0f, 0.0f, 0.0f, 0.0f, 0, true);
+    frame(4, 0.0f, 0.0f, 0.0f, 0.0f, 0); // finalizes frame 3
+
+    frameperf::Breakdown first = frameperf::takeBreakdown();
+    EXPECT_EQ(2, first.frames);
+    EXPECT_EQ(1, first.loadFrames);
+    EXPECT_EQ(3, first.ticks);
+    EXPECT_FLOAT_EQ(4.0f, first.sim.meanMs);
+    EXPECT_FLOAT_EQ(6.0f, first.sim.maxMs) << "the load frame's 500 ms stays out";
+    EXPECT_FLOAT_EQ(2.0f, first.coop.meanMs);
+    EXPECT_FLOAT_EQ(3.0f, first.coop.maxMs);
+    EXPECT_FLOAT_EQ(6.0f, first.render.meanMs) << "render without the swap";
+    EXPECT_FLOAT_EQ(8.0f, first.render.maxMs);
+    EXPECT_FLOAT_EQ(6.0f, first.swap.meanMs);
+    EXPECT_FLOAT_EQ(10.0f, first.swap.maxMs);
+    EXPECT_GE(first.frame.maxMs, first.frame.meanMs);
+
+    frameperf::Breakdown second = frameperf::takeBreakdown();
+    EXPECT_EQ(0, second.frames) << "each take starts a new breakdown";
+    EXPECT_FLOAT_EQ(0.0f, second.sim.maxMs);
+    EXPECT_EQ(2, frameperf::windowStats().frames) << "the perf command's window is its own";
+    frameperf::reset();
+}
+
 TEST(P2Timing, percentile_is_nearest_rank) {
     float sorted[100];
     for (int i = 0; i < 100; ++i) {
