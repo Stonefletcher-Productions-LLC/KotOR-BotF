@@ -267,6 +267,16 @@ void MoveToObjectAction::execute(std::shared_ptr<Action> self, Object &actor, fl
                 complete();
                 return;
             }
+            // A walk ended in a doorway whose door is on its way open has
+            // not stood short: it waits for the door to move, however long
+            // its swing, and sets out again (end_m01aa: end_door01's
+            // OnFailToOpen opens it for Trask running in; given up at 0.3 s,
+            // he stood in the corridor through the whole tutorial).
+            const auto door = _game.getObjectById<Door>(creatureActor->walkEndedAtDoor());
+            const bool doorOpening = door && door->isOpening();
+            if (doorOpening) {
+                _shortAt.reset();
+            }
             // Co-op fork: a walk that ends short of the check where it last
             // ended, again and again, gets no nearer: a shut door on the line
             // (the step into it ends the walk where it stands, and the line
@@ -276,7 +286,7 @@ void MoveToObjectAction::execute(std::shared_ptr<Action> self, Object &actor, fl
             // Carth 2,400 ticks at tar04_maingate with an attack queued on
             // Hendar's Fate beyond it).
             // A forced move carries on to its deadline instead (upstream #415).
-            if (!_force && stoodShort(creatureActor->position())) {
+            if (!_force && !doorOpening && stoodShort(creatureActor->position())) {
                 info(LogChannel::Global, "movetoobject: %s (%u) gives up its walk to %u: short of its range check at (%.2f, %.2f)",
                      creatureActor->tag(), creatureActor->id(), _moveTo->id(),
                      creatureActor->position().x, creatureActor->position().y);

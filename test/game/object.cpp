@@ -5630,6 +5630,77 @@ TEST(CreatureNavigationFailure, a_move_to_an_object_in_another_room_no_path_reac
     EXPECT_TRUE(action->isCompleted());
 }
 
+// end_m01aa (2026-12-06 co-op playtest, also solo): Trask runs in from the
+// corridor to the player and meets end_door01, shut; its OnFailToOpen opens
+// it for him and starts his first line. The door fills the doorway for its
+// whole swing, and the walk's range check gave up after standing short for
+// 0.3 s ("movetoobject: end_trask (7) gives up its walk to 2: short of its
+// range check at (21.63, 20.54)"): he stood behind the door, out of the
+// room, until he joined the party. A walk held by a door on its way open
+// waits for the door, then goes on.
+TEST(CreatureBlockedByDoor, a_scripted_walk_waits_for_a_door_swinging_open_and_goes_on) {
+    SwingingDoorFixture fixture;
+    loadTwoRoomWalkmesh(*fixture.area);
+    auto trask = fixture.addCreature("");
+    auto player = fixture.addCreature("");
+    player->setPosition(glm::vec3(0.0f, 4.0f, 0.0f));
+    // As ActionMoveToObject queues it: the range is checked again where the
+    // walk ends.
+    auto walk = fixture.game.newAction<MoveToObjectAction>(player, true, 1.0f, false, -1.0f, false, 1.0f);
+    trask->addAction(walk);
+    constexpr float kFrame = 1.0f / 30.0f;
+
+    fixture.syncObstruction();
+    ASSERT_TRUE(doorwayBlocks(*fixture.door));
+    walk->execute(walk, *trask, kFrame);
+    ASSERT_EQ(fixture.door->id(), trask->walkEndedAtDoor());
+    ASSERT_FALSE(walk->isCompleted());
+
+    // The door's script opens it for him.
+    fixture.door->open();
+    ASSERT_TRUE(fixture.door->isOpening());
+    int frame = 0;
+    for (; frame < 30 * 3 && fixture.door->isOpening(); ++frame) {
+        stepDoor(*fixture.door, kFrame);
+        fixture.syncObstruction();
+        walk->execute(walk, *trask, kFrame);
+        ASSERT_FALSE(walk->isCompleted()) << "the walk gave up at frame " << frame << " of the door's swing";
+    }
+    ASSERT_TRUE(fixture.door->isOpen());
+    ASSERT_FALSE(doorwayBlocks(*fixture.door));
+    EXPECT_GT(frame, 10) << "the swing outlasts the 0.3 s a walk may stand short";
+
+    for (frame = 0; frame < 30 * 5 && !walk->isCompleted(); ++frame) {
+        stepDoor(*fixture.door, kFrame);
+        walk->execute(walk, *trask, kFrame);
+    }
+    EXPECT_TRUE(walk->isCompleted());
+    EXPECT_LT(glm::distance(glm::vec2(trask->position()), glm::vec2(player->position())), 2.0f)
+        << "he walks through the doorway to the player";
+}
+
+// A door that stays shut still ends the walk's wait: the range check gives
+// up where the walk stands short, as before.
+TEST(CreatureBlockedByDoor, a_scripted_walk_at_a_door_that_stays_shut_still_gives_up) {
+    SwingingDoorFixture fixture;
+    loadTwoRoomWalkmesh(*fixture.area);
+    auto npc = fixture.addCreature("");
+    auto player = fixture.addCreature("");
+    player->setPosition(glm::vec3(0.0f, 4.0f, 0.0f));
+    auto walk = fixture.game.newAction<MoveToObjectAction>(player, true, 1.0f, false, -1.0f, false, 1.0f);
+    npc->addAction(walk);
+    constexpr float kFrame = 1.0f / 30.0f;
+
+    fixture.syncObstruction();
+    int frame = 0;
+    for (; frame < 30 * 3 && !walk->isCompleted(); ++frame) {
+        walk->execute(walk, *npc, kFrame);
+    }
+    EXPECT_TRUE(walk->isCompleted());
+    EXPECT_LT(frame, 30) << "it gives up within a second";
+    EXPECT_FALSE(fixture.door->isOpening() || fixture.door->isOpen());
+}
+
 namespace {
 
 // A door whose two action points stand a metre either side of it, south
