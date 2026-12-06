@@ -96,6 +96,13 @@ public:
                             const glm::mat4 &transformInv,
                             const std::vector<glm::vec4> &positions) = 0;
 
+    /**
+     * A lightsaber blade, then (when trailEnd differs from transform) its
+     * swept trail drawn again on top, at most this strong near the blade and
+     * fading to nothing at the trail's ends.
+     */
+    static constexpr float kSaberTrailStrength = 0.6f;
+
     virtual void drawSaber(graphics::Mesh &mesh,
                            graphics::Material &material,
                            const glm::mat4 &transform,

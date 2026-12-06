@@ -153,8 +153,16 @@ void PBRRenderPass::drawSaber(Mesh &mesh,
             locals.modelInv = transformInv;
             applyMaterialToLocals(material, locals);
         });
-        program.setUniform("uSaberTrailEnd", trailEnd);
+        // The blade where it is, then (when it moved) its swept trail on
+        // top, faded towards the trail's ends.
+        program.setUniform("uSaberTrailEnd", transform);
+        program.setUniform("uSaberTrailFade", 0.0f);
         mesh.draw(_statistic);
+        if (trailEnd != transform) {
+            program.setUniform("uSaberTrailEnd", trailEnd);
+            program.setUniform("uSaberTrailFade", kSaberTrailStrength);
+            mesh.draw(_statistic);
+        }
     });
 }
 

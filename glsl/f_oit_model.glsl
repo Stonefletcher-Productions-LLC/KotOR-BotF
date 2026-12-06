@@ -25,6 +25,7 @@ in vec2 fragUV2;
 in vec3 fragObjectAmbient;
 in vec3 fragObjectDiffuse;
 in mat3 fragTBN;
+in float fragSaberFade;
 
 layout(location = 0) out vec4 fragColor1;
 layout(location = 1) out vec4 fragColor2;
@@ -91,6 +92,9 @@ void main() {
     float objectAlpha = uColor.a;
     if (!isFeatureEnabled(FEATURE_ENVMAP)) {
         objectAlpha *= diffuseAlpha;
+    }
+    if (isFeatureEnabled(FEATURE_SABER)) {
+        objectAlpha *= fragSaberFade;
     }
     if (objectAlpha == 0.0) {
         discard;

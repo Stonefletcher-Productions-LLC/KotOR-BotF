@@ -26,6 +26,7 @@ out mat3 fragTBN;
 out vec3 fragObjectAmbient;
 out vec3 fragObjectDiffuse;
 out vec3 fragObjectLightDir;
+out float fragSaberFade;
 
 // A blended mesh's depth, written before the mesh is blended, must match
 // the depth it is blended at.
@@ -80,6 +81,7 @@ void main() {
 
     fragPosWorld = uModel * fragPos;
 
+    fragSaberFade = 1.0;
     if (isFeatureEnabled(FEATURE_SABER)) {
         // Each side of the blade is a strip of rows of four along its core,
         // from the blade now to an end of its trail, then a half-blade at that
@@ -90,6 +92,13 @@ void main() {
             trail = -trail;
         }
         fragPosWorld = mix(fragPosWorld, uSaberTrailEnd * fragPos, trail);
+        // The trail's own draw tapers it: full near the blade, nothing at
+        // its ends (where the half-blades are), so a swing leaves a soft
+        // arc rather than a solid wedge.
+        if (uSaberTrailFade > 0.0) {
+            float near = 1.0 - abs(trail);
+            fragSaberFade = uSaberTrailFade * near * near;
+        }
     }
 
     mat3 normalMatrix = transpose(mat3(uModelInv));
