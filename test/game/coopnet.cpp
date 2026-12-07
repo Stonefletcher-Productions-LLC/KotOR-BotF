@@ -2537,6 +2537,20 @@ public:
         session._moduleLoaded = true;
     }
 
+    /** A minigame just ended here and its result is up, as clientHandleMiniGameState leaves it over a drawn replica. */
+    static void holdMiniGameResult(CoopSession &session, const std::string &result) {
+        session._miniGameResult = result;
+        session._miniGameResultHold = kMiniGameResultHoldSeconds;
+    }
+
+    static void receive(CoopSession &session, const std::vector<uint8_t> &bytes) {
+        session.clientHandleMessage(bytes);
+    }
+
+    static uint32_t loadedGeneration(const CoopSession &session) {
+        return session._loadedGeneration;
+    }
+
 
     static void receiveReputation(CoopSession &session, net::ReputationTable table) {
         session._hostReputation = std::move(table);
@@ -9280,6 +9294,72 @@ TEST_F(CoopFreeSessionTest, a_turret_the_host_hands_over_is_steered_by_the_guest
     EXPECT_EQ(net::MiniGameKind::Turret, final.back().kind);
 
     EXPECT_TRUE(_session->handMiniGame(0, false) == false) << "taking back what is not running";
+}
+
+// Playtest (tar_m03mg): the host handed its own story swoop race to the guest.
+// Every finished run said "won 100 credits", lost or too slow, and paid them
+// into the party on top of the story's own prize. A race the host started pays
+// through its scripts only, as it would have for the host.
+TEST_F(CoopFreeSessionTest, a_story_race_the_host_hands_over_pays_only_what_its_scripts_pay) {
+    join(sampleGuest());
+    tick();
+    ASSERT_NE(0u, guestId());
+    _session->onMiniGameStarted(MinigameType::SwoopRace, "tar_m03mg");
+    ASSERT_TRUE(_session->miniGame().running());
+    EXPECT_FALSE(_session->miniGameRemoteOwned());
+
+    uint32_t clientId = 0;
+    auto status = _session->statusJson();
+    for (const auto &client : status.at("clients").as_array()) {
+        clientId = static_cast<uint32_t>(client.as_object().at("id").to_number<int64_t>());
+    }
+    ASSERT_NE(0u, clientId);
+    const auto creditsBefore =
+        status.at("clients").as_array()[0].as_object().at("guest").as_object().at("credits").to_number<int64_t>();
+    ASSERT_TRUE(_session->handMiniGame(clientId, true));
+    EXPECT_TRUE(_session->miniGameRemoteOwned());
+    EXPECT_FALSE(_session->miniGame().sandboxed()) << "the story's race keeps its effects";
+
+    const int goldBefore = _game->party().gold();
+    QuietMiniGameHost host;
+    MinigameSession simulation(host);
+    simulation.load(guestRaceSpec(MinigameType::SwoopRace), MinigameTrack(), {}, {});
+    simulation.setObjectId(0, 77);
+    _client.inbox.clear();
+    _session->onMiniGameEnded(simulation);
+    EXPECT_EQ(goldBefore, _game->party().gold()) << "nothing on top of what the race's scripts pay";
+    exchange();
+    auto final = _client.take<net::MiniGameState>(net::MessageType::MiniGameState);
+    ASSERT_FALSE(final.empty());
+    EXPECT_FALSE(final.back().active);
+    EXPECT_TRUE(final.back().finished);
+    EXPECT_EQ(0, final.back().prize) << "so the result does not say \"won 100 credits\"";
+    EXPECT_EQ(std::string::npos, miniGameResultText(final.back(), true).find("credits"));
+    status = _session->statusJson();
+    EXPECT_EQ(creditsBefore,
+              status.at("clients").as_array()[0].as_object().at("guest").as_object().at("credits").to_number<int64_t>());
+}
+
+// Playtest (tar_m03mg -> tar_m03af): after the swoop race the guest kept the
+// race on screen for its result before it loaded the host's next module, while
+// the host's Brejik and Bastila scene ran: the guest missed its opening lines.
+// The result stays up, but the module loads as soon as the host sends it (the
+// host holds a module's opening conversation until its guests have loaded).
+TEST_F(CoopClientSessionTest, a_minigame_s_result_does_not_hold_the_host_s_next_module) {
+    TestCoopSession::joinLoaded(*_session);
+    TestCoopSession::holdMiniGameResult(*_session, "Your race is over: finished in 1:02.3");
+    ASSERT_EQ("Your race is over: finished in 1:02.3", _session->clientMiniGameBanner());
+
+    net::ModuleInfo next;
+    next.generation = 7;
+    next.module = "tar_m03af";
+    TestCoopSession::receive(*_session, net::encode(next));
+    EXPECT_EQ(7u, TestCoopSession::loadedGeneration(*_session)) << "the module loads now, not after the result";
+    EXPECT_EQ("Your race is over: finished in 1:02.3", _session->clientMiniGameBanner()) << "the result is still up";
+
+    TestCoopSession::clientTick(*_session, kMiniGameResultHoldSeconds + 0.1f);
+    EXPECT_TRUE(_session->clientMiniGameBanner().empty()) << "and goes once its time is up";
+    EXPECT_EQ(7u, TestCoopSession::loadedGeneration(*_session)) << "loaded once";
 }
 
 // Host authority (task 23): a client that names what it does not own, an index out of range or a
