@@ -22,6 +22,7 @@
 #include <gtest/gtest.h>
 
 #include "reone/game/gui/chargen.h"
+#include "reone/game/gui/chargen/feats.h"
 #include "reone/game/gui/chargen/iconselection.h"
 #include "reone/gui/control/iconchain.h"
 #include "reone/gui/control/listbox.h"
@@ -230,4 +231,59 @@ TEST(CharGenFeats, a_stock_charts_cells_keep_their_stock_size_and_place) {
     EXPECT_EQ(40, chart.chain->cellSize());
     EXPECT_EQ(32, chart.chain->cellStyle().iconSize);
     EXPECT_EQ(0, chart.chain->cellOrigin().x) << "the cells start where the prototype does";
+}
+
+// #169: a picked-out feat says what Select will do with it, or what it lacks.
+TEST(CharGenFeats, a_locked_feat_names_what_it_still_needs) {
+    Feat feat;
+    feat.name = "Improved Toughness";
+    feat.minCharLevel = 3;
+    feat.minAttackBonus = 2;
+    feat.minAbilityScores[Ability::Strength] = 13;
+    feat.minAbilityScores[Ability::Wisdom] = 10;
+    feat.preReqFeat1 = FeatType::Toughness;
+    feat.alternativePrerequisites = {FeatType::Empathy, FeatType::GearHead, FeatType::Cautious};
+
+    CreatureAttributes attributes;
+    attributes.setAbilityScore(Ability::Strength, 12);
+    attributes.setAbilityScore(Ability::Wisdom, 14);
+    std::set<FeatType> held;
+    auto isHeld = [&held](FeatType type) { return held.count(type) > 0; };
+    auto nameOf = [](FeatType type) {
+        switch (type) {
+        case FeatType::Toughness:
+            return std::string("Toughness");
+        case FeatType::Empathy:
+            return std::string("Empathy");
+        case FeatType::GearHead:
+            return std::string("Gear Head");
+        default:
+            return std::string("Caution");
+        }
+    };
+
+    auto gaps = featRequirementGaps(feat, attributes, 1, isHeld, nameOf);
+    EXPECT_EQ((std::vector<std::string> {"level 3", "base attack bonus 2", "Strength 13", "Toughness",
+                                         "Empathy, Gear Head or Caution"}),
+              gaps);
+    EXPECT_EQ("Not available yet: needs level 3, base attack bonus 2, Strength 13, Toughness, Empathy, "
+              "Gear Head or Caution.",
+              featStepHint(CharGenFeats::FeatStatus::Unavailable, 4, gaps));
+
+    // Chosen on the screen, the prerequisites count; one of the alternatives is enough.
+    held = {FeatType::Toughness, FeatType::GearHead};
+    attributes.setAbilityScore(Ability::Strength, 13);
+    gaps = featRequirementGaps(feat, attributes, 3, isHeld, nameOf);
+    EXPECT_EQ((std::vector<std::string> {"base attack bonus 2"}), gaps);
+}
+
+TEST(CharGenFeats, the_hint_says_what_select_does_with_the_feat) {
+    using Status = CharGenFeats::FeatStatus;
+    EXPECT_EQ("Select, a double click or Enter chooses this feat (3 left to choose).", featStepHint(Status::Available, 3, {}));
+    EXPECT_EQ("No feats left to choose: take back a chosen feat (Select on it) to choose this one.",
+              featStepHint(Status::Available, 0, {}));
+    EXPECT_EQ("Chosen. Select, a double click or Enter takes it back.", featStepHint(Status::Chosen, 0, {}));
+    EXPECT_EQ("Your class gives you this feat.", featStepHint(Status::Granted, 2, {}));
+    EXPECT_EQ("Already held.", featStepHint(Status::Owned, 2, {}));
+    EXPECT_EQ("Not available to choose at this level.", featStepHint(Status::Unavailable, 2, {}));
 }
