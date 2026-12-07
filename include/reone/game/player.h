@@ -55,6 +55,15 @@ enum class DriveStep {
 DriveStep driveLeader(Game &game, Area &area, const std::shared_ptr<Creature> &leader, const glm::vec2 &dir, float step);
 
 /**
+ * Co-op fork: one tick of a guest's steering: `creature` faces `facing`
+ * (radians, the direction (-sin, cos), as Player::requestedMove) and is
+ * driven `step` metres that way (driveLeader). The host steps a guest's
+ * creature with it, and the guest predicts its own creature with the same
+ * code (cooppredict.h), so both land in the same place.
+ */
+DriveStep steerCreature(Game &game, Area &area, const std::shared_ptr<Creature> &creature, float facing, float step);
+
+/**
  * Encapsulates third-person player controls. The steering drives the leader
  * through a speed that gathers and falls away over time and turns it toward
  * where it is steered. While the drive moves it, the leader carries a drive in

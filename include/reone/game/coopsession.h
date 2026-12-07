@@ -43,6 +43,7 @@
 
 #include "reone/game/effect.h"
 #include "reone/game/coopchat.h"
+#include "reone/game/cooppredict.h"
 #include "reone/game/coopstandin.h"
 
 namespace reone {
@@ -921,6 +922,7 @@ private:
             // and two entries holding the same pointer differ in nothing.
             std::vector<std::pair<uint32_t, State>> entities;
             net::WorldState world;
+            net::OwnSteerAck own; // this client's own steering at that tick
 
             const State *shared(uint32_t id) const {
                 auto it = std::lower_bound(entities.begin(), entities.end(), id,
@@ -1050,12 +1052,24 @@ private:
         uint64_t steersStale {0};
         uint64_t steersRateLimited {0}; // arrived over the rate (a burst after a stall): counted, the newest still wins
         uint64_t steersForeign {0};
+        uint64_t steersEarly {0}; // keepalives dropped ahead of the reliable steer before them
+        cooppredict::SteerOrder steerOrder; // for the connection: kept through slot and module changes
         std::map<std::string, uint64_t> steerRefused; // ticks a steer could not move the creature, by reason
         uint64_t steerTicks {0};     // ticks a creature moved under steering
         uint64_t steerTurned {0};    // of those, ticks something in the way turned its step (driveLeader slid it)
         uint64_t steerStayed {0};    // of those, ticks it did not move at all
         int steerStayRun {0};        // ticks in a row it did not move (stuck where it was put)
         uint64_t steerUnstuck {0};   // times it was moved to a free spot because it could not step
+        // Protocol 28: the inputs stepped in the client's input-tick order,
+        // and what the client is told of it (Snapshot::own).
+        cooppredict::HostSteerTimeline steerTimeline;
+        uint64_t steerHeldUntil {0}; // host tick until which the client hears "held"
+        bool steerSteppedLastTick {false};
+        uint64_t steerRewound {0};   // steps taken back for an input that arrived after its tick
+        uint64_t steerCatchUps {0};  // ticks it took two steps to catch up with the client
+        uint64_t steerRewindsKept {0}; // late inputs not rewound past a step into or out of a trigger
+        uint64_t steerRewindsRefused {0}; // late inputs not rewound at all: the creature led the host's party
+        uint64_t steerSkipped {0};    // input ticks skipped unstepped: further behind than the saved ticks pay for
         uint64_t slotResendTick {0}; // the last time a stale actor id made the host repeat the slot
     };
 
@@ -1365,58 +1379,43 @@ private:
     bool _steerRun {true};
     float _steerHeld {0.0f};    // client: seconds the keys have been held
     uint32_t _steerSeq {0};
+    uint32_t _steerReliableSeq {0}; // the newest start or stop sent on this connection (net::Steer.reliableSeq)
+    cooppredict::StallHold _stallHold; // the prediction held through a stalled link
+    uint32_t _stallSeenTick {0};       // the newest host state it has seen
     uint64_t _steerCommands {0}; // client: Steer messages sent
     uint64_t _inputDropped {0};  // client: frames the keys were held with nothing to drive
     std::string _inputDroppedWhy;
     float _noControlNoticeTimer {0.0f};
-    // Client: the creature this player controls is drawn from the newest
-    // state received (not the jitter-delayed one), plus a short prediction
-    // while the keys are held. Presentation only; the host stays authoritative.
+    // Client: the creature this player controls takes the newest state
+    // received (not the jitter-delayed one); while its keys steer it, the
+    // prediction below moves it (the host stays authoritative).
     uint32_t _ownTick {0};
     uint32_t _ownId {0};
     net::Vec3 _ownPrevious;
     float _ownPreviousFacing {0.0f};
     bool _ownInterpolate {false};
-    // Client: how the own creature is drawn while the keys steer it
-    // (coopownmotion.h): played evenly from its received states.
-    CoopOwnMotion _ownMotion;
-    uint32_t _ownMotionFed {0}; // the newest received tick given to _ownMotion
-    bool _ownMotionOn {false};  // the own creature is drawn from _ownMotion
-    bool _predictShown {false}; // its drawn transform is not its own (restore it when done)
-    /** One second of the own creature's motion, for the status line (1 s summaries). */
-    struct OwnMotionStats {
-        uint32_t ticks {0};
-        uint32_t steerTicks {0};
-        uint32_t noState {0};    // steered ticks with no new state of it
-        uint32_t multiState {0}; // steered ticks with two or more
-        uint32_t frames {0};     // frames drawn from _ownMotion while steered
-        float stepMin {0.0f};    // the drawn step per frame, m
-        float stepMax {0.0f};
-        double stepSum {0.0};
-        double stepSquares {0.0};
-        uint32_t rawTicks {0};   // steered ticks: the newest state's step per tick (as drawn before), m
-        float rawMin {0.0f};
-        float rawMax {0.0f};
-        double rawSum {0.0};
-        float leadMax {0.0f};    // the drawn look-ahead, m
-        double leadSum {0.0};
-        uint32_t leadTicks {0};
-        float pullBackMax {0.0f}; // the most the drawn point went back along the lead in a tick after the keys came up
-        uint64_t starved {0};
-        uint64_t snaps {0};
-        float delay {0.0f};
-    };
-    OwnMotionStats _ownStats;
-    OwnMotionStats _ownStatsLast;
-    bool _ownStatsValid {false};
-    net::Vec3 _ownRawLast;
-    bool _ownRawLastValid {false};
-    glm::vec3 _ownDrawnLast {0.0f};
-    bool _ownDrawnLastValid {false};
-    float _ownSpeed {0.0f}; // measured from the host's states, m/s
-    net::Vec3 _ownSpeedFrom;
-    uint32_t _ownSpeedTick {0};
+    bool _predictShown {false}; // the own creature's drawn place is the prediction's, not its own
+    glm::vec3 _predictFramePosition {0.0f}; // where present() drew it this frame (presentedPosition)
     uint64_t _ownEarly {0}; // states of the own creature shown ahead of the jitter buffer
+    // Client-side prediction of the own creature (protocol 28, cooppredict.h):
+    // stepped here as the keys go, put right by the host's states.
+    cooppredict::GuestPredictor _predictor;
+    uint32_t _inputTick {0};          // this client's input tick (one per tick)
+    cooppredict::GuestInputs _guestInputs; // the inputs sent, by the input tick they apply from
+    uint32_t _predictAckTick {0};     // the snapshot tick of the last host word reconciled
+    uint32_t _predictGeneration {0};  // the module visit the prediction belongs to
+    uint32_t _predictOwner {0};       // the host id of the creature it predicts
+    uint64_t _predictDropped {0};     // the clock's dropped ticks already counted in _inputTick
+    bool _predictDroppedKnown {false};
+    float _predictMovieSeconds {0.0f}; // a movie's time not yet counted in whole input ticks
+    float _predictSecondMax {0.0f};   // the largest correction this second, metres
+    double _predictLastSum {0.0};
+    // The .jsonl diagnostics: the last whole second, and the counts at its start.
+    cooppredict::PredictStats _predictSecond;
+    cooppredict::PredictStats _predictSecondStart;
+    uint64_t _predictWhyChangesSecond {0};
+    uint64_t _predictWhyChangesStart {0};
+    float _predictSecondTimer {0.0f};
     std::string _terminalRead;                   // client: the info-only terminal last opened here
 
     // Client
@@ -1455,6 +1454,7 @@ private:
         uint32_t tick {0};
         std::map<uint32_t, net::EntityState> entities;
         net::WorldState world;
+        net::OwnSteerAck own;
     };
     std::map<uint32_t, std::shared_ptr<const Recon>> _recon;
     std::map<uint32_t, std::shared_ptr<const Recon>> _buffer;
@@ -1849,13 +1849,42 @@ private:
     void clientHandleStore(const net::StoreView &view);
     void clientSaveGuest() const;
     void clientSteer(float dt);
-    void clientSendSteer(bool moving, float facing, bool run, bool reliable);
+    /** The creature this player's keys steer, when it is here. */
+    std::shared_ptr<Creature> clientSteeredCreature();
+    /** Whether the keys may steer now (in game, joined, not paused). */
+    bool clientSteerInGame() const;
+    /** Why the prediction may not run now (nullptr: it may). */
+    const char *clientPredictBlocker() const;
+    /** Each client tick: the next input tick, and its predicted step (protocol 28, cooppredict.h). */
+    void clientPredictTick(float dt);
+    void clientPredictStep(const cooppredict::Input &input);
+    /** The step drawn in progress until the next tick (`retarget`: a new input between ticks, at `alpha`). */
+    void clientPredictLookAhead(bool retarget, float alpha);
+    /** Where \p hostId's creature is drawn now (\p t between its last two states), to take over from; \p fallback without a replica. */
+    glm::vec3 clientPredictShown(uint32_t hostId, const glm::vec3 &fallback, float t) const;
+    /** The own creature as the prediction sees it (cooppredict::Body). */
+    cooppredict::FunctionBody clientPredictBody(const std::shared_ptr<Creature> &creature);
+    /** Where the other creatures stand, so those a predicted step pushed aside go back. */
+    using SavedPositions = std::vector<std::pair<std::shared_ptr<Creature>, glm::vec3>>;
+    SavedPositions clientSaveOthers() const;
+    void clientRestoreOthers(const SavedPositions &saved);
+    /** The host's pose of the own creature, as the newest state has it (`creature`'s own without one). */
+    cooppredict::Pose clientHostOwnPose(const Creature &creature) const;
+    /** The host's pose of the creature with host id `hostId`. */
+    cooppredict::Pose clientHostPoseOf(uint32_t hostId, const Creature &creature) const;
+    /** Ends the prediction of the creature with host id `hostId`, putting it where the host has it (another creature). */
+    void clientPredictRelease(uint32_t hostId, const char *why);
+    /** Sends a Steer and schedules it (false: not joined, nothing sent). */
+    bool clientSendSteer(bool moving, float facing, bool run, bool reliable, bool startOrStop = false);
     void clientResolveControlled();
     void clientApplyOwnState();
     void clientUpdatePrediction(float dt);
-    void clientNoteOwnMotion();
     void hostHandleSteer(HostClient &client, const net::Steer &steer);
     void hostApplySteering();
+    /** What the client hears of its own steering in a snapshot (protocol 28). */
+    net::OwnSteerAck hostOwnSteerAck(const HostClient &client) const;
+    /** The host's time for the steering timelines: its ticks, with those a frame hitch dropped. */
+    uint64_t hostSteerNow() const;
     void clientAfterWelcomeFree();
     /** Paired: show (again) the continue / create-new choice while it is open. */
     void clientOfferGuestChoice();
@@ -1938,6 +1967,8 @@ private:
      * (CoopReplication::presentGait).
      */
     void clientPresentGaits(float dt);
+    /** The own creature's walk, run or pause while it is predicted (CoopReplication::presentOwnGait). */
+    void clientPresentOwnGait(Replica &replica);
     /** Client, each tick: where every other creature is drawn at the playback clock's time. */
     void clientUpdateTracks(float dtTicks, bool clockSnapped);
     /** Client, per frame: those creatures' scene nodes, between this tick's place and the last one's. */

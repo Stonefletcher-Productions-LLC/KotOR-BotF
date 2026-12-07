@@ -337,6 +337,7 @@ bool CoopSession::restorePartyPreferences(const std::string &text) {
             client.pending.clear();
             client.steer = Steer();
             client.steerSeen = false;
+            client.steerTimeline.reset();
             client.steerApplied = false;
             client.handedOver.clear();
             client.viewing = 0;

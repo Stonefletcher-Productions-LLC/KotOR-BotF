@@ -895,6 +895,7 @@ void CoopSession::hostHoldGuestForScene(HostClient &client, Creature &creature) 
     creature.clearAllActions();
     creature.setMovementType(Creature::MovementType::None);
     client.steer.moving = false;
+    client.steerTimeline.stop();
     // Clearing its actions once was not enough: a fight that turns into a
     // scene (Brejik's betrayal, Calo Nord before Davik, the Sith Governor)
     // gave it new ones from the host's combat AI or its auto-combat round,
