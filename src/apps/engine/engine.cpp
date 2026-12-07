@@ -250,7 +250,6 @@ void Engine::init() {
     defaults.playerName = _options.coop.name;
     defaults.preferredTag = _options.coop.slot;
     defaults.hostOnlyTransitions = _options.coop.hostOnlyTransitions;
-    defaults.hostOnlyTrading = _options.coop.hostOnlyTrading;
     defaults.hostOnlyScenes = _options.coop.hostOnlyScenes;
     defaults.noPause = _options.coop.noPause;
     defaults.pauseCooldown = _options.coop.pauseCooldown;

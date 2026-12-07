@@ -498,9 +498,6 @@ void PartySelection::onDoneButtonClick() {
         }
     }
     releaseMaterialized();
-    // Issue #28: confirming the party is the host's explicit consent to seat a
-    // guest the campaign's saved layout did not have.
-    if (auto *host = _game.coop(); host && host->isHost()) host->onHostPartySelectionConfirmed();
     _game.openInGame();
     runExitScript(true);
 }
