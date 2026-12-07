@@ -2012,6 +2012,18 @@ bool Creature::isHeardByLeader() const {
            getSquareDistanceTo(*leader) <= 900.0f;
 }
 
+void Creature::playDeathCry() {
+    // The death cry reaches the leader within 30 m of the same area.
+    auto module = _game.module();
+    if (module && module->area() && isHeardByLeader()) {
+        playSound(SoundSetEntry::Dead);
+    }
+}
+
+bool Creature::hasFallen() const {
+    return isDead() || isTemporarilyDead();
+}
+
 void Creature::playBattleCry() {
     if (isHeardByLeader()) {
         playSound(static_cast<SoundSetEntry>(randomInt(static_cast<int>(SoundSetEntry::BattleCry1),
@@ -5056,10 +5068,7 @@ bool Creature::applyDeathEffect(const std::shared_ptr<Object> &damager, bool spe
         }
         _name = _services.resource.strings.getText(kStrRefRemains);
     }
-    // The death cry reaches the leader within 30 m of the same area.
-    if (isHeardByLeader()) {
-        playSound(SoundSetEntry::Dead);
-    }
+    playDeathCry();
     // The dead pose leads in from the loop the creature stood in: it stops
     // first, and no queued clip or stored loop outlasts the death. Dying into
     // a die clip ends the running one-shot at once; the fall into the third

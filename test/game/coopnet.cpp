@@ -14638,3 +14638,128 @@ TEST_F(CoopQuickReconnectTest, a_failed_quick_reconnect_returns_to_the_join_page
     EXPECT_NE(std::string::npos, _menu->statusText().find("Quick reconnect failed: ")) << _menu->statusText();
     EXPECT_TRUE(shows("Join by invite"));
 }
+
+// Live playtest (2026-12-06): the guest heard no death cries, in combat or in
+// the Endar Spire's scripted fights. A copy is put into its dead state by the
+// host's vitals and never runs the death lifecycle that plays the cry.
+namespace {
+
+/** Gives the creature a soundset whose death cry is \p cry. */
+void giveDeathCry(TestEngine &engine, Creature &creature, const std::shared_ptr<audio::AudioClip> &cry) {
+    ON_CALL(engine.resourceModule().twoDas(), get("soundset"))
+        .WillByDefault(Return(standInTable({"resref"}, {{"c_test_death"}})));
+    auto soundSet = std::make_shared<resource::SoundSet>();
+    (*soundSet)[resource::SoundSetEntry::Dead] = cry;
+    ON_CALL(engine.resourceModule().soundSets(), get("c_test_death")).WillByDefault(Return(soundSet));
+    creature.setSoundSet(0);
+}
+
+net::EntityRecord diedOnHost(uint32_t hostId, int hp, bool dead) {
+    net::EntityRecord record;
+    record.fields = net::kFieldVitals;
+    record.state.id = hostId;
+    record.state.type = static_cast<uint8_t>(ObjectType::Creature);
+    record.state.hp = hp;
+    record.state.maxHp = 10;
+    record.state.dead = dead;
+    return record;
+}
+
+} // namespace
+
+TEST_F(CoopClientSessionTest, a_guest_hears_the_death_cry_of_a_creature_it_saw_die_on_the_host) {
+    // A copy the guest bound from the host's snapshot: vitals deltas reach it.
+    TestCoopSession::bindReplica(*_session, kHostSith, _sith->id());
+    auto cry = std::make_shared<audio::AudioClip>();
+    giveDeathCry(_engine, *_sith, cry);
+    auto &mixer = _engine.audioModule().mixer();
+    EXPECT_CALL(mixer, play(_, _, _, _, _, _, _, _)).Times(AnyNumber());
+    int cries = 0;
+    EXPECT_CALL(mixer, play(cry, audio::AudioType::Voice, _, _, false, _, _, _))
+        .WillRepeatedly(Invoke([&cries](auto, auto, auto, auto, auto, auto, auto, auto) {
+            ++cries;
+            return nullptr;
+        }));
+    ASSERT_FALSE(_sith->hasFallen());
+
+    TestCoopSession::applyEntity(*_session, diedOnHost(kHostSith, -11, true));
+    EXPECT_TRUE(_sith->isDead());
+    EXPECT_EQ(1, cries) << "the death cry the host's death played";
+
+    // The host keeps sending the corpse's vitals: it dies once.
+    TestCoopSession::applyEntity(*_session, diedOnHost(kHostSith, -12, true));
+    EXPECT_EQ(1, cries);
+
+    // Raised and killed again: a second cry.
+    TestCoopSession::applyEntity(*_session, diedOnHost(kHostSith, 10, false));
+    TestCoopSession::applyEntity(*_session, diedOnHost(kHostSith, -11, true));
+    EXPECT_EQ(2, cries);
+}
+
+TEST_F(CoopClientSessionTest, a_guest_does_not_hear_a_death_cry_out_of_earshot) {
+    // As on the host: only within 30 m of the leader.
+    constexpr uint32_t kHostFarSith = 9003;
+    TestCoopSession::bindReplica(*_session, kHostFarSith, _farSith->id());
+    auto cry = std::make_shared<audio::AudioClip>();
+    giveDeathCry(_engine, *_farSith, cry);
+    EXPECT_CALL(_engine.audioModule().mixer(), play(_, _, _, _, _, _, _, _)).Times(AnyNumber());
+    EXPECT_CALL(_engine.audioModule().mixer(), play(cry, _, _, _, _, _, _, _)).Times(0);
+    TestCoopSession::applyEntity(*_session, diedOnHost(kHostFarSith, -11, true));
+    EXPECT_TRUE(_farSith->isDead());
+}
+
+TEST_F(CoopClientSessionTest, a_corpse_the_guest_first_sees_dead_makes_no_death_cry) {
+    // A creature that died before this client saw it (a rejoin, a new area)
+    // only lies there.
+    auto appearance = standInTable({"modeltype", "race"}, {{"B", "6"}});
+    ON_CALL(_engine.resourceModule().twoDas(), get("appearance")).WillByDefault(Return(appearance));
+    ON_CALL(_engine.resourceModule().twoDas(), get("soundset"))
+        .WillByDefault(Return(standInTable({"resref"}, {{"c_test_death"}})));
+    auto cry = std::make_shared<audio::AudioClip>();
+    auto soundSet = std::make_shared<resource::SoundSet>();
+    (*soundSet)[resource::SoundSetEntry::Dead] = cry;
+    ON_CALL(_engine.resourceModule().soundSets(), get(_)).WillByDefault(Return(soundSet));
+    EXPECT_CALL(_engine.audioModule().mixer(), play(_, _, _, _, _, _, _, _)).Times(AnyNumber());
+    EXPECT_CALL(_engine.audioModule().mixer(), play(cry, _, _, _, _, _, _, _)).Times(0);
+
+    net::EntityRecord record;
+    record.fields = net::kFieldAllMask & ~net::kFieldRemoved;
+    record.state.id = 9230;
+    record.state.type = static_cast<uint8_t>(ObjectType::Creature);
+    record.state.tag = "end_soldier_corpse";
+    record.state.appearance = 0;
+    record.state.flags = net::kFlagVisible;
+    record.state.position = {2.0f, 0.0f, 0.0f};
+    record.state.hp = -11;
+    record.state.maxHp = 10;
+    record.state.dead = true;
+    TestCoopSession::applyEntity(*_session, record);
+    auto local = std::dynamic_pointer_cast<Creature>(_session->localObjectForHost(9230));
+    ASSERT_TRUE(local);
+    EXPECT_TRUE(local->isDead());
+    // Its vitals keep coming: still no cry.
+    TestCoopSession::applyEntity(*_session, diedOnHost(9230, -11, true));
+}
+
+TEST_F(CoopClientSessionTest, a_guest_hears_a_party_member_go_down_on_the_host) {
+    // A party member is never dead, only downed at zero vitality; the host
+    // still plays its death cry.
+    auto cry = std::make_shared<audio::AudioClip>();
+    traskJoins();
+    constexpr uint32_t kHostTrask = 9004;
+    TestCoopSession::bindReplica(*_session, kHostTrask, _trask->id());
+    _trask->setPosition(glm::vec3(3.0f, 0.0f, 0.0f));
+    giveDeathCry(_engine, *_trask, cry);
+    int cries = 0;
+    EXPECT_CALL(_engine.audioModule().mixer(), play(_, _, _, _, _, _, _, _)).Times(AnyNumber());
+    EXPECT_CALL(_engine.audioModule().mixer(), play(cry, audio::AudioType::Voice, _, _, false, _, _, _))
+        .WillRepeatedly(Invoke([&cries](auto, auto, auto, auto, auto, auto, auto, auto) {
+            ++cries;
+            return nullptr;
+        }));
+    ASSERT_FALSE(_trask->hasFallen());
+    TestCoopSession::applyEntity(*_session, diedOnHost(kHostTrask, -11, false));
+    EXPECT_FALSE(_trask->isDead());
+    EXPECT_TRUE(_trask->hasFallen());
+    EXPECT_EQ(1, cries);
+}

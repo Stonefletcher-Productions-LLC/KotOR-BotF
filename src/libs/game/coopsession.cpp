@@ -3915,7 +3915,15 @@ void CoopSession::clientApplyEntity(const EntityRecord &record) {
     }
     auto *ownCreature = id == controlledHostId() ? dynamic_cast<Creature *>(object.get()) : nullptr;
     bool wasStealthed = ownCreature && ownCreature->isStealthed();
+    auto *copy = object->type() == ObjectType::Creature ? static_cast<Creature *>(object.get()) : nullptr;
+    const bool wasFallen = copy && copy->hasFallen();
     CoopReplication::apply(_game, *object, replica.state, record.fields);
+    if (copy && (record.fields & kFieldVitals) && !wasFallen && copy->hasFallen()) {
+        // A creature this client saw standing died on the host: its death cry,
+        // as the host's death lifecycle plays it (which a copy never runs). A
+        // corpse first seen dead (the bind above) stays silent.
+        copy->playDeathCry();
+    }
     if (CoopReplication::equipmentRebuiltWithoutClip(*object, replica.state, record.fields)) {
         // A weapon or look change rebuilt the model, which drops its clip. The
         // host's clip starts again, at the time the host is into it, as a
