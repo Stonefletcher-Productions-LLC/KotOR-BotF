@@ -850,6 +850,7 @@ void CoopSession::hostHoldGuestForScene(HostClient &client, Creature &creature) 
     creature.clearAllActions();
     creature.setMovementType(Creature::MovementType::None);
     client.steer.moving = false;
+    client.steerTimeline.stop();
     info("Co-op: " + client.name + "'s character stays for the host's " + _standInPause + " (id " + std::to_string(creature.id()) + ")");
 }
 

@@ -608,6 +608,23 @@ public:
     void noteStepRefusal(const char *refusal) { _lastStepRefusal = refusal; }
 
     /**
+     * Co-op fork: while one is alive, stepCreatureTo only moves the creature:
+     * no party trail, no triggers, encounters or areas of effect. A co-op
+     * guest predicts its own creature's steps with it (the host runs those).
+     */
+    class QuietSteps {
+    public:
+        explicit QuietSteps(Area &area) : _area(area), _was(area._quietSteps) { _area._quietSteps = true; }
+        ~QuietSteps() { _area._quietSteps = _was; }
+        QuietSteps(const QuietSteps &) = delete;
+        QuietSteps &operator=(const QuietSteps &) = delete;
+
+    private:
+        Area &_area;
+        bool _was;
+    };
+
+    /**
      * Move a creature a distance along a direction over walkable ground,
      * sliding along other creatures, and turn it as facing asks. Returns
      * whether it moved.
@@ -1588,6 +1605,7 @@ private:
 
     // END User input
     const char *_lastStepRefusal {""};
+    bool _quietSteps {false};
 };
 
 } // namespace game

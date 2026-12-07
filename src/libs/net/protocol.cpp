@@ -1277,6 +1277,11 @@ std::vector<uint8_t> encode(const Snapshot &m) {
     for (const auto &entity : m.entities) {
         writeEntity(w, entity);
     }
+    w.u32(m.own.seq);
+    w.u32(m.own.tick);
+    w.u8(m.own.state);
+    w.f32(m.own.runSpeed);
+    w.f32(m.own.walkSpeed);
     return w.take();
 }
 
@@ -1319,8 +1324,18 @@ bool decode(const std::vector<uint8_t> &bytes, Snapshot &out) {
         }
         out.entities.push_back(std::move(record));
     }
+    out.own = OwnSteerAck();
+    out.own.seq = r.u32();
+    out.own.tick = r.u32();
+    out.own.state = r.u8();
+    out.own.runSpeed = r.f32();
+    out.own.walkSpeed = r.f32();
+    if (!r.ok() || out.own.state >= kOwnSteerStates || out.own.runSpeed < 0.0f || out.own.runSpeed > 1000.0f ||
+        out.own.walkSpeed < 0.0f || out.own.walkSpeed > 1000.0f) {
+        return failed("own steering");
+    }
     if (!finish(r)) {
-        return failed(std::to_string(r.remaining()) + " bytes left over after the entities");
+        return failed(std::to_string(r.remaining()) + " bytes left over after the own steering");
     }
     return true;
 }
@@ -2507,6 +2522,7 @@ std::vector<uint8_t> encode(const Steer &m) {
     w.f32(m.facing);
     w.boolean(m.run);
     w.u32(m.generation);
+    w.u32(m.tick);
     return w.take();
 }
 
@@ -2525,6 +2541,7 @@ bool decode(const std::vector<uint8_t> &bytes, Steer &out) {
     out.facing = r.f32();
     out.run = r.boolean();
     out.generation = r.u32();
+    out.tick = r.u32();
     // f32() has already failed the reader on a non-finite value. A facing is
     // an angle; anything far outside a few turns is junk.
     if (!finish(r) || std::fabs(out.facing) > 64.0f) {

@@ -3691,6 +3691,9 @@ bool Area::stepCreatureTo(const std::shared_ptr<Creature> &creature, const glm::
     if (facing == MoveFacing::Turn && step != glm::vec2(0.0f)) {
         creature->turnAlongStep(step);
     }
+    if (_quietSteps) {
+        return true; // a co-op guest's predicted step: the host runs the rest
+    }
 
     if (creature == _game.party().getLeader()) {
         _game.party().recordLeaderStep(*this, creature->position(), creature->getFacing());

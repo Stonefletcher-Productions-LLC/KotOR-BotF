@@ -3839,6 +3839,50 @@ TEST_F(CoopStoryRosterSessionTest, movement_keys_steer_the_companion_directly_ea
     EXPECT_FALSE(_session->statusJson().at("clients").as_array()[0].as_object().at("steer").as_object().at("moving").as_bool());
 }
 
+// Protocol 28 (client-side prediction): the host steps a guest's inputs from
+// the guest's own input ticks, says in each snapshot how far it got, and a
+// stop that arrives after its tick takes back the steps past it.
+TEST_F(CoopStoryRosterSessionTest, the_host_steps_from_the_guest_s_input_ticks_and_says_how_far_it_got) {
+    _player->setMaxHitPoints(30);
+    _player->setCurrentHitPoints(30);
+    join();
+    tick();
+    uint32_t id = controlledId();
+    auto companion = _game->getObjectById<Creature>(id);
+    ASSERT_TRUE(companion);
+    auto start = companion->position();
+    auto steer = steerMessage(1, id, true, glm::half_pi<float>(), true);
+    steer.tick = 500;
+    _client.send(steer);
+    for (int i = 0; i < 3; ++i) {
+        tick(); // input ticks 500, 501, 502
+    }
+    _client.inbox.clear();
+    tick(); // 503
+    auto snapshots = _client.take<net::Snapshot>(net::MessageType::Snapshot);
+    ASSERT_FALSE(snapshots.empty());
+    const auto own = snapshots.back().own;
+    EXPECT_EQ(1u, own.seq);
+    EXPECT_EQ(503u, own.tick);
+    EXPECT_EQ(1u, own.state) << "steering";
+    EXPECT_NEAR(companion->runSpeed(), own.runSpeed, 1e-4f);
+    EXPECT_NEAR(companion->walkSpeed(), own.walkSpeed, 1e-4f);
+
+    // The guest let go at its tick 502: the host took steps 502 and 503 back.
+    auto stop = steerMessage(2, id, false);
+    stop.tick = 502;
+    _client.send(stop);
+    tick();
+    float expected = companion->runSpeed() * 2.0f * _game->tickSeconds();
+    EXPECT_NEAR(expected, glm::distance(start, companion->position()), 1e-3f) << "steps 500 and 501, as on the guest";
+    auto status = _session->statusJson().at("clients").as_array()[0].as_object().at("steer").as_object();
+    if (expected > 0.0f) {
+        EXPECT_EQ(2, status.at("rewound").to_number<int64_t>());
+    }
+    EXPECT_EQ(502, status.at("ackTick").to_number<int64_t>());
+    EXPECT_EQ("idle", status.at("ackState").as_string());
+}
+
 TEST_F(CoopStoryRosterSessionTest, steering_names_only_the_guest_s_own_creature_and_waits_out_conversations) {
     _player->setMaxHitPoints(30);
     _player->setCurrentHitPoints(30);

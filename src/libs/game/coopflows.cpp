@@ -283,6 +283,7 @@ CommandReject CoopSession::hostSessionCommand(HostClient &client, const Command 
             }
             client.playingCompanion = !client.playingCompanion;
             client.steer.moving = false;
+            client.steerTimeline.stop();
             client.steerApplied = false;
             if (!nextActor->hasUserActionsPending()) {
                 hostTakeControl(*nextActor);

@@ -2,9 +2,9 @@
 
 // Guest control (playtest 2026-10-22, eval/spec/coop_playtest_1022.md rows
 // 1, 2/3, 12, 13): a guest's movement keys steer its creature directly on
-// the host, the guest sees its own creature from the newest state the host
-// sent (with a short, presentation-only prediction while the keys are held),
-// and input with nothing to drive says so instead of vanishing.
+// the host, and input with nothing to drive says so instead of vanishing.
+// Protocol 28: the guest moves its own creature at once with the host's own
+// movement code, and the host's states put it right (cooppredict.h).
 
 #include "reone/system/portablemath.h"
 #include "reone/game/coopcontrol_policy.h"
@@ -40,14 +40,22 @@ constexpr float kSteerFacingStep = 0.035f; // about 2 degrees
 /** At most this often for a change; a held direction repeats this often. */
 constexpr float kSteerMinInterval = 1.0f / 20.0f;
 constexpr float kSteerKeepalive = 0.1f;
-/** The prediction looks ahead by the round trip and one tick, never further than this. */
-constexpr float kMaxPredictionLead = 0.15f;
-constexpr float kMaxPredictionOffset = 1.0f;
-constexpr float kPredictionEase = 0.08f; // seconds: how fast the drawn offset follows its target
 constexpr float kNoControlNoticeEvery = 5.0f;
+/** After the host refuses the keys it says "held" this long, so a guest between two refusals does not predict. */
+constexpr float kSteerHeldSeconds = 0.25f;
 
-glm::vec2 steerDirection(float facing) {
-    return glm::vec2(-portable::sinf(facing), portable::cosf(facing));
+cooppredict::Input steerInput(const Steer &steer) {
+    cooppredict::Input input;
+    input.seq = steer.seq;
+    input.tick = steer.tick;
+    input.moving = steer.moving;
+    input.facing = steer.facing;
+    input.run = steer.run;
+    return input;
+}
+
+float finiteSpeed(float speed) {
+    return std::isfinite(speed) ? std::clamp(speed, 0.0f, 1000.0f) : 0.0f;
 }
 
 float angleBetween(float a, float b) {
@@ -107,6 +115,7 @@ void CoopSession::hostHandleSteer(HostClient &client, const Steer &steer) {
         client.steer.seq = steer.seq;
         client.steer.moving = false;
         client.steerSeen = true;
+        client.steerTimeline.stop();
         return;
     }
     client.steer = steer;
@@ -115,6 +124,34 @@ void CoopSession::hostHandleSteer(HostClient &client, const Steer &steer) {
     if (steer.moving) {
         client.steerTick = tick;
     }
+    auto input = steerInput(steer);
+    if (input.tick == 0) {
+        // No input tick (a tool, a test): from the next step.
+        input.tick = client.steerTimeline.active() ? client.steerTimeline.cursor() : 0;
+    }
+    client.steerTimeline.receive(input);
+}
+
+net::OwnSteerAck CoopSession::hostOwnSteerAck(const HostClient &client) const {
+    net::OwnSteerAck own;
+    own.seq = client.steerTimeline.ackSeq();
+    own.tick = client.steerTimeline.ackTick();
+    cooppredict::AckState state = cooppredict::AckState::Idle;
+    if (client.steerSteppedLastTick) {
+        state = cooppredict::AckState::Steering;
+    } else if (_game.tickCount() < client.steerHeldUntil) {
+        state = cooppredict::AckState::Held;
+    }
+    own.state = static_cast<uint8_t>(state);
+    if (uint32_t controlled = hostControlledId(client)) {
+        if (auto creature = _game.getObjectById<Creature>(controlled)) {
+            // The speeds a steering step goes at (hostApplySteering), so the
+            // guest's prediction covers what the host does.
+            own.walkSpeed = finiteSpeed(creature->walkSpeed());
+            own.runSpeed = creature->isRunLimited() ? own.walkSpeed : finiteSpeed(creature->runSpeed());
+        }
+    }
+    return own;
 }
 
 /** Steered ticks in a row without a step before the character is moved to a free spot. */
@@ -144,9 +181,12 @@ void CoopSession::hostApplySteering() {
         if (client.steer.moving && tick > client.steerTick + timeout) {
             // The updates stopped coming (a lost link, a frozen client): stop.
             client.steer.moving = false;
+            client.steerTimeline.stop();
         }
+        const auto heldUntil = tick + static_cast<uint64_t>(std::ceil(kSteerHeldSeconds * static_cast<float>(_game.tickRate())));
         bool moved = false;
-        if (client.steer.moving && controlled && client.steer.actor == controlled && !_game.isPaused()) {
+        bool stepped = false;
+        if (client.steerTimeline.busy() && controlled && client.steer.actor == controlled && !_game.isPaused()) {
             // The same checks a command gets: the player's own live creature,
             // in the area, with no conversation, cutscene or load running.
             Command probe;
@@ -182,65 +222,95 @@ void CoopSession::hostApplySteering() {
                 actor->noteDirectControl();
                 actor->clearAllActions();
                 actor->clearPath();
+                const bool canMove = (actor->effectAIStateMask() & Creature::kAIStateMove) != 0;
                 // Driven as the host's keys drive its leader (driveLeader):
                 // pushed past companions, slid along walls and the edges of
-                // ground it cannot walk on, never stepped onto it.
-                const bool run = client.steer.run && !actor->isRunLimited();
-                if ((actor->effectAIStateMask() & Creature::kAIStateMove) != 0) {
-                    const glm::vec2 dir {glm::normalize(steerDirection(client.steer.facing))};
-                    actor->setFacing(-portable::atan2f(dir.x, dir.y));
-                    switch (driveLeader(_game, area, actor, dir, (run ? actor->runSpeed() : actor->walkSpeed()) * dt)) {
-                    case DriveStep::Turned:
-                        ++client.steerTurned;
-                        break;
-                    case DriveStep::Stayed:
-                        ++client.steerStayed;
-                        if (++client.steerStayRun >= kSteerStuckTicks) {
-                            // C: a character put down overlapping someone (a
-                            // rejoin beside the host's leader) took no step
-                            // until the other walked off, and one inside a
-                            // placeable's or door's footprint (the cot in the
-                            // Taris apartment) took none at all. It moves to
-                            // the nearest spot clear of everyone and of
-                            // furniture that joins the leader; with none
-                            // near, beside the leader.
-                            client.steerStayRun = 0;
-                            const glm::vec3 from = actor->position();
-                            if (!area.isFreeCreatureSpot(*actor, from, kSteerWedgedTolerance)) {
-                                const auto leader = _game.party().getLeader();
-                                const bool led = leader && leader != actor;
-                                bool freed = hostMoveToFreeSpot(*actor, led ? leader->position() : from, kSteerUnstickReach);
-                                if (!freed && led) {
-                                    const float facing = actor->getFacing();
-                                    freed = hostPlaceBesideLeader(*actor, *leader, 0, client.name + "'s character");
-                                    if (!freed) {
-                                        actor->setPosition(from); // nothing moves when no spot is found
-                                        actor->setFacing(facing);
+                // ground it cannot walk on, never stepped onto it. The steps
+                // go in the client's input-tick order (cooppredict.h); the
+                // client steps its own creature the same way, ahead of us.
+                cooppredict::FunctionBody body(
+                    [&]() { return cooppredict::Pose {actor->position(), actor->getFacing()}; },
+                    [&](const cooppredict::Pose &pose) {
+                        actor->setPosition(pose.position);
+                        actor->setFacing(pose.facing);
+                        area.determineObjectRoom(*actor);
+                    },
+                    [&](const cooppredict::Input &input) {
+                        const bool run = input.run && !actor->isRunLimited();
+                        switch (steerCreature(_game, area, actor, input.facing, (run ? actor->runSpeed() : actor->walkSpeed()) * dt)) {
+                        case DriveStep::Turned:
+                            ++client.steerTurned;
+                            break;
+                        case DriveStep::Stayed:
+                            ++client.steerStayed;
+                            if (++client.steerStayRun >= kSteerStuckTicks) {
+                                // C: a character put down overlapping someone (a
+                                // rejoin beside the host's leader) took no step
+                                // until the other walked off, and one inside a
+                                // placeable's or door's footprint (the cot in the
+                                // Taris apartment) took none at all. It moves to
+                                // the nearest spot clear of everyone and of
+                                // furniture that joins the leader; with none
+                                // near, beside the leader.
+                                client.steerStayRun = 0;
+                                const glm::vec3 from = actor->position();
+                                if (!area.isFreeCreatureSpot(*actor, from, kSteerWedgedTolerance)) {
+                                    const auto leader = _game.party().getLeader();
+                                    const bool led = leader && leader != actor;
+                                    bool freed = hostMoveToFreeSpot(*actor, led ? leader->position() : from, kSteerUnstickReach);
+                                    if (!freed && led) {
+                                        const float facing = actor->getFacing();
+                                        freed = hostPlaceBesideLeader(*actor, *leader, 0, client.name + "'s character");
+                                        if (!freed) {
+                                            actor->setPosition(from); // nothing moves when no spot is found
+                                            actor->setFacing(facing);
+                                        }
+                                    }
+                                    if (freed && actor->position() != from) {
+                                        const glm::vec3 free = actor->position();
+                                        area.determineObjectRoom(*actor);
+                                        ++client.steerUnstuck;
+                                        info(LogChannel::Global, "Co-op: %s's character could not step from (%.2f, %.2f); moved to the free spot (%.2f, %.2f)",
+                                             client.name, from.x, from.y, free.x, free.y);
                                     }
                                 }
-                                if (freed && actor->position() != from) {
-                                    const glm::vec3 free = actor->position();
-                                    area.determineObjectRoom(*actor);
-                                    ++client.steerUnstuck;
-                                    info(LogChannel::Global, "Co-op: %s's character could not step from (%.2f, %.2f); moved to the free spot (%.2f, %.2f)",
-                                         client.name, from.x, from.y, free.x, free.y);
-                                }
                             }
+                            break;
+                        default:
+                            client.steerStayRun = 0;
+                            break;
                         }
-                        break;
-                    default:
-                        client.steerStayRun = 0;
-                        break;
-                    }
+                    });
+                auto result = client.steerTimeline.tick(body, canMove);
+                client.steerRewound += static_cast<uint64_t>(result.rewound);
+                if (result.steps > 1 + result.rewound) {
+                    ++client.steerCatchUps;
                 }
-                actor->setMovementType(run ? Creature::MovementType::Run : Creature::MovementType::Walk);
-                moved = true;
-                ++client.steerTicks;
+                if (!canMove || result.held) {
+                    client.steerHeldUntil = heldUntil; // paralysed: the host owns it
+                }
+                stepped = result.steps > 0;
+                moved = client.steerTimeline.active();
+                if (moved) {
+                    const bool run = client.steerTimeline.current().run && !actor->isRunLimited();
+                    actor->setMovementType(run ? Creature::MovementType::Run : Creature::MovementType::Walk);
+                }
+                if (result.steps > 0 || result.held) {
+                    ++client.steerTicks; // a tick it went under steering (held still when paralysed)
+                }
             } else if (reason != CommandReject::None) {
                 ++client.steerRefused[commandRejectName(reason)];
                 client.steer.moving = false;
+                client.steerTimeline.stop();
+                client.steerHeldUntil = heldUntil;
             } else if (targets.actor) {
                 auto &a = *targets.actor;
+                // Held mid-swing, knocked down or restricted: the inputs are
+                // spent without a step, and the guest hears "held".
+                cooppredict::FunctionBody still([&]() { return cooppredict::Pose {a.position(), a.getFacing()}; },
+                                                [](const cooppredict::Pose &) {}, [](const cooppredict::Input &) {});
+                client.steerTimeline.tick(still, false);
+                client.steerHeldUntil = heldUntil;
                 a.noteDirectControl(); // held mid-swing: still the player's, not idle
                 const char *why = a.isKnockedDown()                     ? "knocked_down"
                                   : !a.getHeldPoseAnimation().empty()   ? "held_pose"
@@ -257,8 +327,13 @@ void CoopSession::hostApplySteering() {
                 }
                 ++client.steerRefused[reasonText];
             }
-        } else if (client.steer.moving) {
+        } else if (client.steerTimeline.busy()) {
             ++client.steerRefused[!controlled ? "no_creature" : (_game.isPaused() ? "paused" : "stale_actor")];
+            if (_game.isPaused()) {
+                client.steerHeldUntil = heldUntil;
+            } else {
+                client.steerTimeline.stop();
+            }
         }
         if (!moved && client.steerApplied && controlled) {
             if (auto creature = _game.getObjectById<Creature>(controlled); creature && creature->actions().empty()) {
@@ -266,6 +341,7 @@ void CoopSession::hostApplySteering() {
             }
         }
         client.steerApplied = moved;
+        client.steerSteppedLastTick = stepped;
     }
 }
 
@@ -282,10 +358,11 @@ void CoopSession::clientSendSteer(bool moving, float facing, bool run, bool reli
     steer.moving = moving;
     steer.facing = std::remainder(facing, 2.0f * glm::pi<float>());
     steer.run = run;
+    steer.tick = _inputTick; // applies from this tick, here and on the host (cooppredict.h)
     // Starts and stops go reliably; the updates in between are superseded
     // by the next one anyway (the host keeps the newest seq).
     _transport->send(_hostConnection, encode(steer), reliable ? SendMode::Reliable : SendMode::Unreliable);
-    _steerFacing = facing;
+    _steerFacing = steer.facing; // as sent: the prediction steps with what the host steps with
     _steerRun = run;
     _steerTimer = 0.0f;
     ++_steerCommands;
@@ -345,9 +422,12 @@ void CoopSession::clientResolveControlled() {
 void CoopSession::clientSteer(float dt) {
     // The movement keys (WASD, or the mouse-look walk) steer the player's
     // creature on the host directly, as the host's own keys steer its PC:
-    // a direction and walk/run, then a stop. The client never moves the
-    // creature in the world itself; it only draws a short prediction.
+    // a direction and walk/run, then a stop. Protocol 28: this side steps its
+    // own creature the same way at once (GuestPredictor), and the host's
+    // states put it right.
     _noControlNoticeTimer = std::max(0.0f, _noControlNoticeTimer - dt);
+    ++_inputTick;
+    _predictor.advance(dt);
     auto module = _game.module();
     clientResolveControlled();
     uint32_t controlled = controlledHostId();
@@ -373,17 +453,125 @@ void CoopSession::clientSteer(float dt) {
             clientSendSteer(false, _steerFacing, _steerRun, true);
         }
         _steerHeld = 0.0f;
+    } else {
+        bool run = !walk;
+        _steerTimer += dt;
+        _steerHeld += dt;
+        bool start = !_steering;
+        bool changed = run != _steerRun || angleBetween(facing, _steerFacing) > kSteerFacingStep;
+        if (start || (changed && _steerTimer >= kSteerMinInterval) || _steerTimer >= kSteerKeepalive) {
+            _steering = true;
+            clientSendSteer(true, facing, run, start);
+        }
+    }
+    clientPredictStep(std::dynamic_pointer_cast<Creature>(actor), inGame);
+}
+
+void CoopSession::clientPredictStep(const std::shared_ptr<Creature> &creature, bool inGame) {
+    if (_module.generation != _predictGeneration || controlledHostId() != _predictOwner) {
+        _predictor.reset(_module.generation != _predictGeneration ? "module" : "new_creature");
+        _predictGeneration = _module.generation;
+        _predictOwner = controlledHostId();
+        _predictAckTick = 0;
+    }
+    auto module = _game.module();
+    if (!creature || !module || !module->area() || !isClient()) {
+        if (_predictor.active()) {
+            _predictor.reset("no_creature");
+        }
         return;
     }
-    bool run = !walk;
-    _steerTimer += dt;
-    _steerHeld += dt;
-    bool start = !_steering;
-    bool changed = run != _steerRun || angleBetween(facing, _steerFacing) > kSteerFacingStep;
-    if (start || (changed && _steerTimer >= kSteerMinInterval) || _steerTimer >= kSteerKeepalive) {
-        _steering = true;
-        clientSendSteer(true, facing, run, start);
+    // The host owns the movement in a scene, a conversation, a movie, a
+    // pause or a menu: shown where the host has it.
+    const char *why = nullptr;
+    if (!inGame || _world.movie) {
+        why = "not_in_game";
+    } else if (_welcome.tickRate != _game.tickRate()) {
+        why = "tick_rate"; // the input ticks would not line up with the host's
+    } else if (!_applied) {
+        why = "no_state";
     }
+    cooppredict::Input input;
+    input.seq = _steerSeq;
+    input.tick = _inputTick;
+    input.moving = _steering;
+    input.facing = _steerFacing;
+    input.run = _steerRun;
+    auto body = clientPredictBody(creature);
+    if (!_predictor.active() && !_steering) {
+        // Nothing to step: only its reason.
+        _predictor.tick(body, input, why == nullptr, why ? why : "idle", clientHostOwnPose(*creature));
+        return;
+    }
+    auto others = clientSaveOthers();
+    {
+        Area::QuietSteps quiet(*module->area());
+        _predictor.tick(body, input, why == nullptr, why ? why : "on", clientHostOwnPose(*creature));
+    }
+    clientRestoreOthers(others);
+}
+
+cooppredict::FunctionBody CoopSession::clientPredictBody(const std::shared_ptr<Creature> &creature) {
+    auto module = _game.module();
+    std::shared_ptr<Area> area = module ? module->area() : nullptr;
+    return cooppredict::FunctionBody(
+        [creature]() { return cooppredict::Pose {creature->position(), creature->getFacing()}; },
+        [creature, area](const cooppredict::Pose &pose) {
+            creature->setPosition(pose.position);
+            creature->setFacing(pose.facing);
+            if (area) {
+                area->determineObjectRoom(*creature);
+            }
+        },
+        [this, creature, area](const cooppredict::Input &input) {
+            if (!area) {
+                return;
+            }
+            // The host's speeds (its effects and encumbrance), as its last state said.
+            float speed;
+            if (_predictor.haveSpeeds()) {
+                speed = input.run ? _predictor.runSpeed() : _predictor.walkSpeed();
+            } else {
+                speed = input.run && !creature->isRunLimited() ? creature->runSpeed() : creature->walkSpeed();
+            }
+            steerCreature(_game, *area, creature, input.facing, speed * _game.tickSeconds());
+        });
+}
+
+CoopSession::SavedPositions CoopSession::clientSaveOthers() const {
+    // A predicted step pushes a companion aside as the host's step does; the
+    // host's state says where it went, so here it goes back.
+    SavedPositions saved;
+    for (const auto &[id, replica] : _replicas) {
+        if (id == controlledHostId() || !replica.localId || replica.state.type != static_cast<uint8_t>(ObjectType::Creature)) {
+            continue;
+        }
+        if (auto creature = _game.getObjectById<Creature>(replica.localId)) {
+            saved.emplace_back(creature, creature->position());
+        }
+    }
+    return saved;
+}
+
+void CoopSession::clientRestoreOthers(const SavedPositions &saved) {
+    auto module = _game.module();
+    for (const auto &[creature, position] : saved) {
+        if (creature->position() != position) {
+            creature->setPosition(position);
+            if (module && module->area()) {
+                module->area()->determineObjectRoom(*creature);
+            }
+        }
+    }
+}
+
+cooppredict::Pose CoopSession::clientHostOwnPose(const Creature &creature) const {
+    auto replica = _replicas.find(controlledHostId());
+    if (replica == _replicas.end() || !replica->second.localId) {
+        return cooppredict::Pose {creature.position(), creature.getFacing()};
+    }
+    const auto &state = replica->second.state;
+    return cooppredict::Pose {glm::vec3(state.position.x, state.position.y, state.position.z), state.facing};
 }
 
 void CoopSession::clientApplyOwnState() {
@@ -391,14 +579,14 @@ void CoopSession::clientApplyOwnState() {
     if (id != _ownId) {
         _ownId = id;
         _ownTick = 0;
-        _ownSpeed = 0.0f;
-        _ownSpeedTick = 0;
     }
     if (!id || !_moduleLoaded || !_applied || _recon.empty()) {
         return;
     }
     // The newest state received, ahead of the jitter buffer: the player sees
     // its own creature as soon as the host's answer to its keys arrives.
+    // While the prediction runs it shows the creature's place itself; the
+    // state still lands, for its clip and for the reconcile.
     const auto &newest = _recon.rbegin()->second;
     uint32_t shown = std::max(_ownTick, _appliedTick);
     if (!newest || newest->tick <= shown) {
@@ -422,43 +610,71 @@ void CoopSession::clientApplyOwnState() {
 }
 
 void CoopSession::clientUpdatePrediction(float dt) {
+    // The .jsonl's prediction line: the last whole second.
+    _predictSecondTimer += dt;
+    if (_predictSecondTimer >= 1.0f) {
+        _predictSecondTimer = 0.0f;
+        const auto &now = _predictor.stats();
+        const auto &was = _predictSecondStart;
+        _predictSecond.reconciles = now.reconciles - was.reconciles;
+        _predictSecond.kept = now.kept - was.kept;
+        _predictSecond.corrections = now.corrections - was.corrections;
+        _predictSecond.snaps = now.snaps - was.snaps;
+        _predictSecond.replayed = now.replayed - was.replayed;
+        _predictSecond.blocked = now.blocked - was.blocked;
+        _predictSecond.starts = now.starts - was.starts;
+        _predictSecond.ends = now.ends - was.ends;
+        _predictSecond.correctionSum = now.correctionSum - was.correctionSum;
+        _predictSecond.correctionMax = _predictSecondMax;
+        _predictSecondMax = 0.0f;
+        _predictSecondStart = now;
+        _predictWhyChangesSecond = _predictor.whyChanges() - _predictWhyChangesStart;
+        _predictWhyChangesStart = _predictor.whyChanges();
+    }
+    if (_recon.empty()) {
+        return;
+    }
+    // The host's word on this player's steering, ahead of the jitter buffer.
+    const auto &newest = _recon.rbegin()->second;
+    if (!newest || newest->tick <= _predictAckTick) {
+        return;
+    }
+    _predictAckTick = newest->tick;
     uint32_t id = controlledHostId();
-    auto replica = id ? _replicas.find(id) : _replicas.end();
-    auto creature = replica != _replicas.end() && replica->second.localId
-                        ? _game.getObjectById<Creature>(replica->second.localId)
-                        : nullptr;
-    // How fast the host actually moves it, from the states shown.
-    uint32_t shownTick = std::max(_ownTick, _appliedTick);
-    if (creature && shownTick > _ownSpeedTick) {
-        const auto &p = replica->second.state.position;
-        if (_ownSpeedTick) {
-            float seconds = static_cast<float>(shownTick - _ownSpeedTick) * _game.tickSeconds();
-            float v = seconds > 0.0f ? glm::length(glm::vec2(p.x - _ownSpeedFrom.x, p.y - _ownSpeedFrom.y)) / seconds : 0.0f;
-            _ownSpeed += (v - _ownSpeed) * 0.5f;
-        }
-        _ownSpeedFrom = p;
-        _ownSpeedTick = shownTick;
+    auto state = id ? newest->entities.find(id) : newest->entities.end();
+    auto replica = _replicas.find(id);
+    auto module = _game.module();
+    if (state == newest->entities.end() || replica == _replicas.end() || !replica->second.localId || !module ||
+        !module->area()) {
+        return;
     }
-    glm::vec2 target(0.0f);
-    if (creature && _steering) {
-        float speed = _steerRun ? creature->runSpeed() : creature->walkSpeed();
-        int ping = _transport && _hostConnection ? _transport->pingMs(_hostConnection) : -1;
-        float lead = std::clamp((ping > 0 ? ping / 1000.0f : 0.0f) + _game.tickSeconds(), 0.0f, kMaxPredictionLead);
-        // Blocked on the host (a wall, a door): nothing to run ahead of.
-        bool blocked = _steerHeld > lead + 0.2f && _ownSpeed < 0.3f * speed;
-        if (!blocked) {
-            target = steerDirection(_steerFacing) * speed * lead;
-        }
+    auto creature = _game.getObjectById<Creature>(replica->second.localId);
+    if (!creature) {
+        return;
     }
-    float k = std::min(1.0f, dt / kPredictionEase);
-    _predictOffset += (target - _predictOffset) * k;
-    float length = glm::length(_predictOffset);
-    if (length > kMaxPredictionOffset) {
-        _predictOffset *= kMaxPredictionOffset / length;
+    cooppredict::OwnAck ack;
+    ack.seq = newest->own.seq;
+    ack.tick = newest->own.tick;
+    ack.state = static_cast<cooppredict::AckState>(newest->own.state);
+    ack.runSpeed = newest->own.runSpeed;
+    ack.walkSpeed = newest->own.walkSpeed;
+    const auto &p = state->second.position;
+    ack.pose = cooppredict::Pose {glm::vec3(p.x, p.y, p.z), state->second.facing};
+    const auto corrections = _predictor.stats().corrections;
+    auto others = clientSaveOthers();
+    auto body = clientPredictBody(creature);
+    cooppredict::Reconciled result;
+    {
+        Area::QuietSteps quiet(*module->area());
+        result = _predictor.reconcile(body, ack);
     }
-    if (!creature || (!_steering && glm::length(_predictOffset) < 0.005f)) {
-        _predictOffset = glm::vec2(0.0f);
+    clientRestoreOthers(others);
+    if (result == cooppredict::Reconciled::Corrected && _predictor.stats().corrections > corrections) {
+        // The size of this one: the running maximum only says the largest yet.
+        const float size = static_cast<float>(_predictor.stats().correctionSum - _predictLastSum);
+        _predictSecondMax = std::max(_predictSecondMax, size);
     }
+    _predictLastSum = _predictor.stats().correctionSum;
 }
 
 } // namespace game
