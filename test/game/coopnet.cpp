@@ -7459,10 +7459,11 @@ TEST_F(CoopPairedSessionTest, a_lone_companion_partners_the_guest_until_the_chos
     ASSERT_TRUE(party.addAvailableMember(1, mission));
     ASSERT_TRUE(party.addMember(1, mission));
     ASSERT_TRUE(_session->restorePartyPreferences("{\"version\":1,\"players\":{},\"pairedNpc\":1}"));
-    const auto saved = _session->serializePartyPreferences();
     join(sampleGuest());
     tick();
     tick();
+    // Taken after the join: joining records the guest in pooledGuests (#209).
+    const auto saved = _session->serializePartyPreferences();
     const uint32_t main = guestId();
     ASSERT_NE(0u, main);
     ASSERT_TRUE(_session->isPairedGuestCompanion(mission->id()));
