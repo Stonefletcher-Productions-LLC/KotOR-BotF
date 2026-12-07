@@ -74,6 +74,66 @@ static std::string featList(IFeats &feats, const std::set<FeatType> &chosen) {
     return result.empty() ? "none" : result;
 }
 
+std::vector<std::string> featRequirementGaps(const Feat &feat, const CreatureAttributes &attributes, int level,
+                                             const std::function<bool(FeatType)> &held,
+                                             const std::function<std::string(FeatType)> &nameOf) {
+    static const char *const kAbilityNames[] {"Strength", "Dexterity", "Constitution", "Intelligence", "Wisdom", "Charisma"};
+    std::vector<std::string> gaps;
+    if (level < feat.minCharLevel) {
+        gaps.push_back("level " + std::to_string(feat.minCharLevel));
+    }
+    if (feat.minAttackBonus > attributes.getAggregateAttackBonus()) {
+        gaps.push_back("base attack bonus " + std::to_string(feat.minAttackBonus));
+    }
+    for (const auto &[ability, minimum] : feat.minAbilityScores) {
+        const int index = static_cast<int>(ability);
+        if (minimum > attributes.getAbilityScore(ability) && index >= 0 && index < 6) {
+            gaps.push_back(std::string(kAbilityNames[index]) + " " + std::to_string(minimum));
+        }
+    }
+    for (const auto &prerequisite : {feat.preReqFeat1, feat.preReqFeat2}) {
+        if (prerequisite && !held(*prerequisite)) {
+            gaps.push_back(nameOf(*prerequisite));
+        }
+    }
+    if (!feat.alternativePrerequisites.empty() &&
+        std::none_of(feat.alternativePrerequisites.begin(), feat.alternativePrerequisites.end(), held)) {
+        std::string either;
+        for (size_t i = 0; i < feat.alternativePrerequisites.size(); ++i) {
+            either += (i == 0 ? "" : i + 1 == feat.alternativePrerequisites.size() ? " or " : ", ") +
+                      nameOf(feat.alternativePrerequisites[i]);
+        }
+        gaps.push_back(either);
+    }
+    return gaps;
+}
+
+std::string featStepHint(CharGenFeats::FeatStatus status, int remaining, const std::vector<std::string> &gaps) {
+    switch (status) {
+    case CharGenFeats::FeatStatus::Available:
+        if (remaining <= 0) {
+            return "No feats left to choose: take back a chosen feat (Select on it) to choose this one.";
+        }
+        return "Select, a double click or Enter chooses this feat (" + std::to_string(remaining) + " left to choose).";
+    case CharGenFeats::FeatStatus::Chosen:
+        return "Chosen. Select, a double click or Enter takes it back.";
+    case CharGenFeats::FeatStatus::Granted:
+        return "Your class gives you this feat.";
+    case CharGenFeats::FeatStatus::Owned:
+        return "Already held.";
+    case CharGenFeats::FeatStatus::Unavailable:
+        break;
+    }
+    if (gaps.empty()) {
+        return "Not available to choose at this level.";
+    }
+    std::string needs;
+    for (size_t i = 0; i < gaps.size(); ++i) {
+        needs += (i == 0 ? "" : ", ") + gaps[i];
+    }
+    return "Not available yet: needs " + needs + ".";
+}
+
 static IconChain::State getIconState(CharGenFeats::FeatStatus status) {
     switch (status) {
     case CharGenFeats::FeatStatus::Owned:
@@ -338,6 +398,8 @@ void CharGenFeats::pickFeat(FeatType feat) {
     }
     refreshSelectionControls();
     refreshIconChainStates();
+    // What the next Select does with it has changed (#169).
+    showFeatDescription(feat);
 }
 
 void CharGenFeats::addChosenFeat(FeatType feat) {
@@ -528,7 +590,27 @@ void CharGenFeats::showFeatDescription(FeatType feat) {
 
     _controls.LBL_NAME->setTextMessage(featInfo->name);
     _controls.LB_DESC->clearItems();
-    _controls.LB_DESC->addTextLinesAsItems(featInfo->description);
+    // #169: first, what choosing does with it, or why it cannot be chosen.
+    _controls.LB_DESC->addTextLinesAsItems(featHint(feat, *featInfo) + "\n\n" + featInfo->description);
+}
+
+std::string CharGenFeats::featHint(FeatType feat, const Feat &featInfo) const {
+    const FeatStatus status = getFeatStatus(feat);
+    std::vector<std::string> gaps;
+    if (status == FeatStatus::Unavailable) {
+        const CreatureAttributes attributes(choiceAttributes());
+        auto &feats = _services.game.feats;
+        gaps = featRequirementGaps(
+            featInfo, attributes, attributes.getAggregateLevel(),
+            [this, &attributes](FeatType held) {
+                return attributes.hasFeat(held, _effectFeats) || _selectedFeats.count(held) > 0;
+            },
+            [&feats](FeatType other) {
+                auto row = feats.get(other);
+                return row && !row->name.empty() ? row->name : "feat " + std::to_string(static_cast<int>(other));
+            });
+    }
+    return featStepHint(status, _remaining, gaps);
 }
 
 void CharGenFeats::resetFocusedFeatName() {
@@ -545,7 +627,7 @@ void CharGenFeats::onFeatFocused(const std::string &feat) {
 void CharGenFeats::onFeatActivated(const std::string &feat) {
     auto featType = static_cast<FeatType>(std::stoi(feat));
     showFeatDescription(featType);
-    pickFeat(featType);
+    pickFeat(featType); // shows the description again, with the hint for what is now
 }
 
 void CharGenFeats::selectFirstEntryForCapture() {

@@ -2861,6 +2861,25 @@ TEST_F(SnapshotFixture, creature_records_carry_the_creation_script_flag) {
     EXPECT_EQ(0, unspawnedRecord->getInt("CreatnScrptFird"));
 }
 
+// An easter-egg stage prop (easteregg.h, Jar Jar Binks) is never saved: no
+// GIT record, and the next load spawns him afresh.
+TEST_F(SnapshotFixture, an_easter_egg_stage_prop_is_never_saved) {
+    auto prop = game.newCreature();
+    prop->setPC(false);
+    prop->setTag("botf_stage_prop");
+    prop->setStagePropRow(0);
+    TestGameModule::addSnapshotObject(*area, prop);
+    auto worldCreature = game.newCreature();
+    worldCreature->setPC(false);
+    worldCreature->setTag("bystander");
+    TestGameModule::addSnapshotObject(*area, worldCreature);
+
+    auto saved = ModuleSnapshotBuilder(game, "tar_m02af").build();
+    ASSERT_TRUE(saved) << saved.message;
+    EXPECT_FALSE(recordById(*saved.snapshot->git, "Creature List", prop->id())) << "no GIT record";
+    EXPECT_TRUE(recordById(*saved.snapshot->git, "Creature List", worldCreature->id()));
+}
+
 // Doors and placeables keep their effects and queued actions through a save,
 // in the same EffectList and ActionList a creature's record carries: written
 // from the live object, read back from the reopened GIT, and published onto a

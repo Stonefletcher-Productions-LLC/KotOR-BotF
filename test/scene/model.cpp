@@ -2117,3 +2117,107 @@ TEST(ModelSceneNode, a_look_at_ends_when_a_new_model_has_no_such_bone) {
     // then
     EXPECT_NO_THROW(modelSceneNode->update(1.0f / 60.0f));
 }
+
+// Node shapes (ModelSceneNode::setNodeShape): an easter egg's prop pulls a
+// head's face bones into another shape on top of whatever animates them.
+
+namespace {
+
+struct ShapeFixture {
+    GraphicsOptions graphicsOpt;
+    MockRenderPipelineFactory pipelineFactory;
+    TestGraphicsModule graphicsModule;
+    TestAudioModule audioModule;
+    TestResourceModule resourceModule;
+    std::unique_ptr<SceneGraph> scene;
+    std::shared_ptr<ModelNode> rootNode;
+    std::shared_ptr<ModelNode> jaw;
+    std::shared_ptr<ModelNode> lip;
+    std::shared_ptr<ModelNode> brow;
+    std::shared_ptr<ModelSceneNode> model;
+
+    ShapeFixture() {
+        graphicsModule.init();
+        audioModule.init();
+        resourceModule.init();
+        scene = std::make_unique<SceneGraph>("test", pipelineFactory, graphicsOpt, graphicsModule.services(), audioModule.services(), resourceModule.services());
+        auto makeNode = [](uint16_t number, const std::string &name, glm::vec3 position, ModelNode *parent) {
+            auto node = std::make_shared<ModelNode>(number, name, position, glm::quat(1.0f, 0.0f, 0.0f, 0.0f), true, parent);
+            if (parent) {
+                parent->addChild(node);
+            }
+            return node;
+        };
+        rootNode = makeNode(0, "root_node", glm::vec3(0.0f), nullptr);
+        jaw = makeNode(1, "f_jaw_g", glm::vec3(0.0f, 0.02f, 0.0f), rootNode.get());
+        lip = makeNode(2, "f_Llm_g", glm::vec3(0.0f, 0.08f, 0.0f), jaw.get());
+        brow = makeNode(3, "f_mdbrw_g", glm::vec3(0.0f, 0.08f, 0.09f), rootNode.get());
+
+        // "chew": the jaw opens, keyed down on its own position.
+        auto animRoot = makeNode(0, "root_node", glm::vec3(0.0f), nullptr);
+        auto animJaw = makeNode(1, "f_jaw_g", glm::vec3(0.0f), animRoot.get());
+        animJaw->vectorTracks()[ControllerTypes::position].add(0.0f, glm::vec3(0.0f, 0.02f, -0.01f));
+        animJaw->vectorTracks()[ControllerTypes::position].add(1.0f, glm::vec3(0.0f, 0.02f, -0.01f));
+        auto animations = std::vector<std::shared_ptr<Animation>> {
+            std::make_shared<Animation>("chew", 1.0f, 0.0f, "root_node", animRoot, std::vector<Animation::Event>())};
+        model = std::make_shared<ModelSceneNode>(
+            std::make_shared<Model>("head", 0, rootNode, animations, "", 1.0f),
+            ModelUsage::Creature, *scene, graphicsModule.services(), audioModule.services(), resourceModule.services());
+        model->init();
+    }
+
+    glm::vec3 local(const std::string &name) {
+        return glm::vec3(model->getNodeByName(name)->localTransform()[3]);
+    }
+    glm::vec3 world(const std::string &name) {
+        return glm::vec3(model->getNodeByName(name)->absoluteTransform()[3]);
+    }
+};
+
+void expectNear(glm::vec3 expected, glm::vec3 actual, const char *what) {
+    EXPECT_NEAR(expected.x, actual.x, 1e-5f) << what;
+    EXPECT_NEAR(expected.y, actual.y, 1e-5f) << what;
+    EXPECT_NEAR(expected.z, actual.z, 1e-5f) << what;
+}
+
+} // namespace
+
+TEST(ModelSceneNodeShape, a_shape_moves_and_scales_a_still_node_once_however_many_updates) {
+    ShapeFixture f;
+    ASSERT_TRUE(f.model->setNodeShape("F_MDBRW_G", glm::vec3(0.0f, 0.0f, 0.03f), glm::vec3(2.0f))) << "whatever the case";
+    EXPECT_TRUE(f.model->hasNodeShape("f_mdbrw_g"));
+    expectNear(glm::vec3(0.0f, 0.08f, 0.12f), f.local("f_mdbrw_g"), "at once");
+    for (int i = 0; i < 5; ++i) {
+        f.model->update(0.1f);
+    }
+    expectNear(glm::vec3(0.0f, 0.08f, 0.12f), f.local("f_mdbrw_g"), "never compounded");
+    EXPECT_NEAR(2.0f, glm::length(glm::vec3(f.model->getNodeByName("f_mdbrw_g")->localTransform()[0])), 1e-5f) << "scaled in its own space";
+    EXPECT_FALSE(f.model->setNodeShape("no_such_node", glm::vec3(1.0f), glm::vec3(1.0f)));
+}
+
+TEST(ModelSceneNodeShape, a_shape_sits_on_top_of_the_animation_and_children_follow) {
+    ShapeFixture f;
+    f.model->playAnimation("chew", nullptr, AnimationProperties::fromFlags(AnimationFlags::loop));
+    ASSERT_TRUE(f.model->setNodeShape("f_jaw_g", glm::vec3(0.0f, 0.1f, -0.05f), glm::vec3(1.0f, 2.0f, 1.0f)));
+    for (int i = 0; i < 4; ++i) {
+        f.model->update(0.25f);
+        // The animation's key (0, 0.02, -0.01) goes on top of the jaw's rest
+        // position (0, 0.02, 0); the shape adds its offset to that pose.
+        expectNear(glm::vec3(0.0f, 0.14f, -0.06f), f.local("f_jaw_g"), "animated jaw, shaped");
+    }
+    // The lip hangs off the jaw: 0.08 forward, stretched twice along y.
+    expectNear(glm::vec3(0.0f, 0.14f + 0.16f, -0.06f), f.world("f_Llm_g"), "the child follows");
+}
+
+TEST(ModelSceneNodeShape, changing_or_clearing_a_shape_starts_from_the_pose_not_the_old_shape) {
+    ShapeFixture f;
+    ASSERT_TRUE(f.model->setNodeShape("f_mdbrw_g", glm::vec3(0.0f, 0.0f, 0.03f), glm::vec3(1.0f)));
+    ASSERT_TRUE(f.model->setNodeShape("f_mdbrw_g", glm::vec3(0.0f, 0.0f, 0.05f), glm::vec3(1.0f)));
+    f.model->update(0.1f);
+    expectNear(glm::vec3(0.0f, 0.08f, 0.14f), f.local("f_mdbrw_g"), "the new shape replaces the old");
+    f.model->clearNodeShapes();
+    EXPECT_FALSE(f.model->hasNodeShape("f_mdbrw_g"));
+    expectNear(glm::vec3(0.0f, 0.08f, 0.09f), f.local("f_mdbrw_g"), "back at rest");
+    f.model->update(0.1f);
+    expectNear(glm::vec3(0.0f, 0.08f, 0.09f), f.local("f_mdbrw_g"), "and stays there");
+}

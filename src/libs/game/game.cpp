@@ -1945,6 +1945,7 @@ std::optional<glm::ivec2> Game::consumePointerWarp() {
 void Game::update(float frameTime) {
     updateFrame(frameTime);
     applyPauseRequest();
+    showStartedMoviePicture();
 }
 
 void Game::updateFrame(float frameTime) {
@@ -2270,6 +2271,10 @@ void Game::tick(float dt) {
     // in single player, never on a client.
     if (_module && _screen == Screen::InGame && !(_coop && _coop->isClient())) {
         _party.levelUpFollowersByThemselves();
+    }
+
+    if (_tickCount % 15 == 0) {
+        _stageProps.update(*this);
     }
 
     // Pazaak's boxes that waited behind a box over them, as the window's
@@ -7348,6 +7353,7 @@ bool Game::startVideo(const std::string &name, bool streamingMusic) {
         return false;
     }
     markMovieShown(name);
+    _movieAwaitsPicture = true;
     _movieSkippable = true;
     // A movie ends the area's music and ambient loop for good; one that
     // comes before arrival, as an enter script's, leaves the music to start
@@ -7385,6 +7391,7 @@ bool Game::playNextMovie() {
 }
 
 void Game::updateMovie(float dt) {
+    _movieAwaitsPicture = false;
     _movie->update(dt);
 
     if (_movie->isFinished()) {
@@ -7396,6 +7403,20 @@ void Game::updateMovie(float dt) {
         _movie.reset();
         _timingDiscontinuity = true;
         playNextMovie();
+    }
+}
+
+// Issue #164: the host's opening crawl starts in a simulation tick, after
+// the frame's movie update, and the same frame drew it before it had a
+// picture: one frame of the movie's empty placeholder texture across the
+// screen. A guest starts the host's movie from the network, before its
+// update, so its first drawn frame already had a picture. A movie that has
+// not been updated yet is updated with no time passed, which decodes its
+// first picture (and starts its sound with it). One that ends at once makes
+// way for the next, which gets the same.
+void Game::showStartedMoviePicture() {
+    while (_movie && _movieAwaitsPicture) {
+        updateMovie(0.0f);
     }
 }
 

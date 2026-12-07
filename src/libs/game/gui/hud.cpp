@@ -1451,6 +1451,8 @@ void HUD::render() {
     // menu.
     _actionBar.render();
     _select.render(_actionBar.isLeaderDown());
+    // An easter-egg prop's neon sign, under the lines a click floats over it.
+    renderStagePropSigns();
     _game.floatingText().render();
     renderEffectStacks();
     renderCoopNameTags();

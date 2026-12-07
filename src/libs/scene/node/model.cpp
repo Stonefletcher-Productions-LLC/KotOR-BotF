@@ -18,9 +18,11 @@
 #include "reone/scene/node/model.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <iterator>
 
+#include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtx/intersect.hpp>
 #include <glm/gtx/quaternion.hpp>
 
@@ -172,7 +174,9 @@ void ModelSceneNode::refreshStalePose() {
     }
     // A write outside a tick is a presentation write: the next tick blends
     // from this pose.
+    unshapeNodes();
     applyAnimationStates(*_model->rootNode(), layerCount());
+    shapeNodes();
     computeAbsoluteTransforms();
     applyReferenceAim();
     _culledLastTick = false;
@@ -328,6 +332,83 @@ ModelNodeSceneNode *ModelSceneNode::getNodeByNumber(uint16_t number) {
     auto it = _nodeByNumber.find(number);
     return it != _nodeByNumber.end() ? it->second : nullptr;
 }
+
+// Node shapes
+
+namespace {
+
+std::string lowerName(const std::string &name) {
+    std::string result(name);
+    std::transform(result.begin(), result.end(), result.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    return result;
+}
+
+} // namespace
+
+bool ModelSceneNode::setNodeShape(const std::string &nodeName, glm::vec3 offset, glm::vec3 scale) {
+    auto name = lowerName(nodeName);
+    ModelNodeSceneNode *node = nullptr;
+    for (const auto &[candidate, sceneNode] : _nodeByName) {
+        if (lowerName(candidate) == name) {
+            node = sceneNode;
+            break;
+        }
+    }
+    if (!node) {
+        return false;
+    }
+    auto existing = std::find_if(_nodeShapes.begin(), _nodeShapes.end(), [&name](const NodeShape &shape) { return shape.name == name; });
+    if (existing == _nodeShapes.end()) {
+        NodeShape shape;
+        shape.node = node;
+        shape.name = name;
+        existing = _nodeShapes.insert(_nodeShapes.end(), shape);
+    } else if (existing->applied) {
+        existing->node->setLocalTransformDeferred(existing->pose);
+        existing->applied = false;
+    }
+    existing->offset = offset;
+    existing->scale = scale;
+    // At once, on the pose it has now: the next update keeps it on.
+    existing->pose = existing->node->localTransform();
+    existing->node->setLocalTransformDeferred(glm::translate(glm::mat4(1.0f), offset) * existing->pose * glm::scale(glm::mat4(1.0f), scale));
+    existing->applied = true;
+    computeAbsoluteTransforms();
+    return true;
+}
+
+void ModelSceneNode::clearNodeShapes() {
+    unshapeNodes();
+    _nodeShapes.clear();
+    computeAbsoluteTransforms();
+}
+
+bool ModelSceneNode::hasNodeShape(const std::string &nodeName) const {
+    auto name = lowerName(nodeName);
+    return std::any_of(_nodeShapes.begin(), _nodeShapes.end(), [&name](const NodeShape &shape) { return shape.name == name; });
+}
+
+void ModelSceneNode::unshapeNodes() {
+    for (auto &shape : _nodeShapes) {
+        if (shape.applied) {
+            shape.node->setLocalTransformDeferred(shape.pose);
+            shape.applied = false;
+        }
+    }
+}
+
+void ModelSceneNode::shapeNodes() {
+    for (auto &shape : _nodeShapes) {
+        if (shape.applied) {
+            continue;
+        }
+        shape.pose = shape.node->localTransform();
+        shape.node->setLocalTransformDeferred(glm::translate(glm::mat4(1.0f), shape.offset) * shape.pose * glm::scale(glm::mat4(1.0f), shape.scale));
+        shape.applied = true;
+    }
+}
+
+// END Node shapes
 
 ModelNodeSceneNode *ModelSceneNode::getNodeByName(const std::string &name) {
     auto it = _nodeByName.find(name);
@@ -803,7 +884,9 @@ void ModelSceneNode::updateAnimations(float dt) {
             // The pose last drawn is stale: do not blend from it.
             interp::snapBelow(*this);
         }
+        unshapeNodes();
         applyAnimationStates(*_model->rootNode(), layerCount());
+        shapeNodes();
         // The look-at reads the head's absolute transform, so the pose must
         // be in place first.
         computeAbsoluteTransforms();
@@ -1316,6 +1399,34 @@ void ModelSceneNode::setAnimationTime(float time) {
     channel.freeze = frozen;
     if (looped) {
         channel.properties.flags |= AnimationFlags::loop;
+    }
+}
+
+void ModelSceneNode::setBaseAnimationTime(float time) {
+    const size_t layers = layerCount();
+    if (layers >= _animChannels.size()) {
+        return;
+    }
+    auto &channel = _animChannels[layers];
+    channel.time = time;
+    interp::snapBelow(*this);
+    bool looped = (channel.properties.flags & AnimationFlags::loop) != 0;
+    bool frozen = channel.freeze;
+    if (looped) {
+        channel.properties.flags ^= AnimationFlags::loop;
+    }
+    channel.freeze = false;
+    const graphics::Animation *anim = channel.anim;
+    updateAnimations(0.0f);
+    // The update may drop a layer that has blended out, which moves the
+    // channels: the base is looked up again.
+    const size_t base = layerCount();
+    if (base < _animChannels.size() && _animChannels[base].anim == anim) {
+        auto &shown = _animChannels[base];
+        shown.freeze = frozen;
+        if (looped) {
+            shown.properties.flags |= AnimationFlags::loop;
+        }
     }
 }
 

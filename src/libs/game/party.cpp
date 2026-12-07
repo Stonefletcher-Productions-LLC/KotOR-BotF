@@ -1330,25 +1330,36 @@ void Party::setCombatMessage(const Creature &creature, int strref) {
 }
 
 bool Party::isPairedGuestMember(const Member &member) const {
-    if (!member.creature || !isCompanion(member) || member.npc == controlledNpc()) {
+    // The members a player may switch to: the party's companions, never the
+    // character the host plays (the PC, or the NPC standing in for it).
+    auto fielded = [this](const Member &candidate) {
+        return candidate.creature && isCompanion(candidate) && candidate.npc != controlledNpc();
+    };
+    if (!fielded(member)) {
         return false;
+    }
+    // A party of the PC and one companion (Bastila after the swoop race, Carth
+    // before Mission and Zaalbar join) gives that companion to the guest, so the
+    // guest is never left without a partner; the host keeps its own character.
+    // The guest's choice (pairedGuestNpc) is untouched, so the chosen companion
+    // is the partner again when they rejoin.
+    if (std::count_if(_members.begin(), _members.end(), fielded) == 1) {
+        return true;
     }
     const auto *coop = _game.coop();
     const int preferred = coop ? coop->pairedGuestNpc() : kNpcPlayer;
     // The guest's chosen companion is their partner whenever the party holds
     // them. A forced party without them (Mission and Zaalbar in the Undercity,
-    // T3 at the Sith base, Bastila after the swoop race) falls back to the
-    // default rule, the higher of two active companions, so the guest is never
+    // T3 at the Sith base) falls back to the default rule, the higher of two active companions, so the guest is never
     // left without a partner. The choice itself is kept: when the chosen
     // companion rejoins, they are the guest's partner again.
     const bool hasPreference =
         preferred >= 0 && std::any_of(_members.begin(), _members.end(), [&](const Member &candidate) {
-            return candidate.creature && isCompanion(candidate) && candidate.npc != controlledNpc() &&
-                   candidate.npc == preferred;
+            return fielded(candidate) && candidate.npc == preferred;
         });
     return std::any_of(_members.begin(), _members.end(), [&](const Member &candidate) {
-        return candidate.creature && isCompanion(candidate) && candidate.npc != controlledNpc() &&
-               candidate.npc != member.npc && (hasPreference ? member.npc == preferred : candidate.npc < member.npc);
+        return fielded(candidate) && candidate.npc != member.npc &&
+               (hasPreference ? member.npc == preferred : candidate.npc < member.npc);
     });
 }
 

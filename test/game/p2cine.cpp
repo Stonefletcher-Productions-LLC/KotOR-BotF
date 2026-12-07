@@ -120,6 +120,38 @@ TEST(P2CineMovie, a_click_during_a_movie_finishes_it) {
     game.handle(input::Event::newMouseButtonDown({input::MouseButton::Left, true, 1, 10, 10}));
 }
 
+// Issue #164: the host's opening crawl flashed. A movie started during a
+// frame, after that frame's movie update (in a tick, or as the one before it
+// ends), was drawn before it had a picture. It now gets its first picture,
+// with no time passed, before the frame is drawn.
+TEST(P2CineMovie, a_movie_started_during_a_frame_has_its_first_picture_before_it_is_drawn) {
+    TestEngine engine;
+    engine.init();
+    StubConsole console;
+    Game game(GameID::KotOR, "", engine.options(), engine.services(), console);
+    auto first = std::make_shared<NiceMock<movie::MockMovie>>();
+    auto second = std::make_shared<NiceMock<movie::MockMovie>>();
+    ON_CALL(*first, isFinished()).WillByDefault(Return(true));
+    EXPECT_CALL(engine.resourceModule().movies(), get("first")).WillOnce(Return(first));
+    EXPECT_CALL(engine.resourceModule().movies(), get("second")).WillOnce(Return(second));
+    game.queueMovie("first", true);
+    game.queueMovie("second", true);
+    ASSERT_TRUE(game.playMovieQueue());
+
+    {
+        ::testing::InSequence order;
+        EXPECT_CALL(*first, update(0.1f)).Times(1);
+        EXPECT_CALL(*second, update(0.0f)).Times(1);
+        EXPECT_CALL(*second, render()).Times(1);
+    }
+    game.update(0.1f); // the first ends; the second starts in this frame
+    ASSERT_EQ(second, game.movie());
+    game.render();
+
+    EXPECT_CALL(*second, update(0.1f)).Times(1);
+    game.update(0.1f);
+}
+
 } // namespace
 
 // Retired (testaudit): the dialog camera and DialogGUI shot tests tested our DialogCamera shot API

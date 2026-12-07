@@ -550,6 +550,13 @@ SaveResult Game::publishSave(
     std::shared_ptr<const resource::SaveWorkingState> workingState,
     std::optional<TemplateWorldSave> templateWorld,
     bool adoptPublished) {
+    if (_coop && _coop->isClient()) {
+        // Every save slot write ends here, an entry autosave included: a
+        // co-op guest never writes the host's game into its own saves (#175).
+        // Its character lives in its guest file (CoopSession::clientSaveGuest).
+        return {SaveStatus::NotAllowed, SaveEligibilityReason::NoPlayableSession,
+                SaveSlotPublishError::None, "Only the host saves in co-op"};
+    }
     _saveInProgress = true;
     struct Guard {
         bool &value;
