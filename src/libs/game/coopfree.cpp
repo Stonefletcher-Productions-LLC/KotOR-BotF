@@ -188,12 +188,17 @@ std::string storeTagFromDialog(Game &game, const std::string &dialogResRef) {
 /**
  * Paired Mode (#172): the host's scenes the guest's character stays in, the
  * same creature, held still. Both players play the one campaign, and see the
- * one scene with both characters in it. Others still take it away: a movie, a
- * module transition, a screen of the host's that is not a scene, and the
- * story's solo moments (a solo character, switched control, a watched module).
+ * one scene with both characters in it. A movie in the middle of a module (the
+ * dream after Bastila's rescue), the host's Pazaak game and the host's death
+ * screen hold it too: rebuilding it gave it a new id, and the guest briefly
+ * had no character and lost its hotbar and selection. Others still take it
+ * away: a module transition, any other screen of the host's that is not a
+ * scene, and the story's solo moments (a solo character, switched control, a
+ * watched module).
  */
 bool pairedGuestStaysFor(const std::string &pause) {
-    return pause == "conversation" || pause == "cutscene";
+    return pause == "conversation" || pause == "cutscene" || pause == "movie" || pause == "pazaak" ||
+           pause == "death" || pause == "defeat";
 }
 
 } // namespace

@@ -4692,6 +4692,91 @@ TEST_F(CoopPairedSessionTest, the_guest_s_character_stays_the_same_creature_thro
     }
 }
 
+// Audit 2026-12-06: a movie in the middle of a module (the dream after
+// Bastila's rescue), the host's Pazaak game and the host's death screen took
+// the guest's character away and built it again with a new id, as host
+// conversations did before #172. The guest had no character meanwhile and lost
+// its hotbar and selection. It is the same creature throughout now.
+TEST_F(CoopPairedSessionTest, the_guest_s_character_stays_the_same_creature_through_a_movie_pazaak_and_the_death_screen) {
+    join(sampleGuest());
+    tick();
+    const uint32_t id = guestId();
+    ASSERT_NE(0u, id);
+    auto guest = _game->getObjectById<Creature>(id);
+    ASSERT_TRUE(guest);
+    auto slotStatus = [this] {
+        return std::string(_session->statusJson().at("clients").as_array()[0].as_object().at("slot").as_object().at("status").as_string());
+    };
+    auto pause = [this] {
+        return std::string(_session->statusJson().at("standIns").as_object().at("pause").as_string());
+    };
+    ASSERT_EQ("guest", slotStatus());
+    _client.inbox.clear();
+
+    auto expectHeld = [&](const std::string &why) {
+        for (int i = 0; i < 5; ++i) {
+            tick();
+            ASSERT_EQ(id, guestId()) << why << ": the same creature throughout";
+            EXPECT_EQ("guest", slotStatus()) << why;
+        }
+        EXPECT_EQ(why, pause());
+        auto during = _game->getObjectById<Creature>(id);
+        ASSERT_TRUE(during) << why;
+        EXPECT_EQ(guest, during) << why;
+        EXPECT_TRUE(during->isRuntimeLive()) << why;
+    };
+    auto expectBack = [&](const std::string &why) {
+        tick();
+        tick();
+        EXPECT_EQ(id, guestId()) << why << ": the same creature after";
+        EXPECT_EQ("guest", slotStatus()) << why;
+        EXPECT_EQ("", pause()) << why;
+    };
+
+    auto movie = std::make_shared<NiceMock<movie::MockMovie>>();
+    EXPECT_CALL(_engine.resourceModule().movies(), get("dream")).WillOnce(Return(movie));
+    _game->queueMovie("dream", true);
+    ASSERT_TRUE(_game->playMovieQueue());
+    ASSERT_EQ(movie, _game->movie());
+    expectHeld("movie");
+    TestGameModule::endMovie(*_game);
+    expectBack("movie");
+
+    for (auto screen : {Game::Screen::PazaakWager, Game::Screen::PazaakSetup, Game::Screen::PazaakBoard}) {
+        TestGameModule::setCurrentScreen(*_game, static_cast<int>(screen));
+        expectHeld("pazaak");
+    }
+    TestGameModule::setCurrentScreen(*_game, static_cast<int>(Game::Screen::InGame));
+    expectBack("pazaak");
+
+    TestGameModule::setCurrentScreen(*_game, static_cast<int>(Game::Screen::Death));
+    expectHeld("death");
+    TestGameModule::setCurrentScreen(*_game, static_cast<int>(Game::Screen::InGame));
+    expectBack("death");
+
+    for (const auto &slot : _client.take<net::SlotAssign>(net::MessageType::SlotAssign)) {
+        EXPECT_EQ(net::SlotStatus::Guest, slot.status) << "the guest's slot never goes to waiting";
+        EXPECT_EQ(id, slot.creatureId);
+    }
+}
+
+// A screen of the host's that is not a scene still takes the character away
+// in Paired Mode (the swoop race, a turret, the galaxy map).
+TEST_F(CoopPairedSessionTest, other_host_screens_still_take_the_guest_s_character_away) {
+    join(sampleGuest());
+    tick();
+    ASSERT_NE(0u, guestId());
+    TestGameModule::setCurrentScreen(*_game, static_cast<int>(Game::Screen::SwoopRace));
+    tick();
+    tick();
+    EXPECT_EQ("screen", std::string(_session->statusJson().at("standIns").as_object().at("pause").as_string()));
+    EXPECT_EQ(0u, guestId());
+    TestGameModule::setCurrentScreen(*_game, static_cast<int>(Game::Screen::InGame));
+    tick();
+    tick();
+    EXPECT_NE(0u, guestId());
+}
+
 // Playtest 2026-12-05 (taris-stuck): the host, with ask-to-join off, was in
 // a conversation when the guest joined. No answer is asked for; the guest's
 // character comes in when the conversation ends, and the slot waits until then.
@@ -5912,7 +5997,12 @@ TEST_F(CoopPairedSessionTest, the_guest_can_choose_a_companion_at_the_hideout) {
     EXPECT_TRUE(_session->serializePartyPreferences().empty());
 }
 
-TEST_F(CoopPairedSessionTest, a_missing_chosen_companion_is_reserved_until_they_return) {
+// Audit 2026-12-06 (Taris Undercity, the Sith base, the swoop race, Davik's):
+// a forced party without the guest's chosen companion left the guest with no
+// partner at all. The default partner (the higher of the two) stands in, the
+// guest is told, and the pick is offered again; the choice itself is kept, so
+// the chosen companion is the partner again when they rejoin.
+TEST_F(CoopPairedSessionTest, a_missing_chosen_companion_hands_over_to_the_default_partner_until_they_return) {
     traskJoins();
     auto mission = addCreature("end_mission", glm::vec3(3.0f, 0.0f, 0.0f), Faction::Friendly1);
     auto spare = addCreature("spare_crew", glm::vec3(4.0f, 0.0f, 0.0f), Faction::Friendly1);
@@ -5934,22 +6024,39 @@ TEST_F(CoopPairedSessionTest, a_missing_chosen_companion_is_reserved_until_they_
     _client.send(change);
     tick();
     ASSERT_TRUE(_session->isPlayerControlled(mission->id()));
+    _client.take<net::Notice>(net::MessageType::Notice);
+    _client.take<net::PartnerChoice>(net::MessageType::PartnerChoice);
 
     ASSERT_TRUE(party.removeMember(1));
     ASSERT_TRUE(party.addMember(2, spare));
     tick();
-    ASSERT_TRUE(_session->isPlayerControlled(main));
-    EXPECT_EQ(1, _session->pairedGuestNpc());
-    EXPECT_FALSE(_session->isPairedGuestCompanion(spare->id()));
+    tick();
+    ASSERT_TRUE(_session->isPlayerControlled(main)) << "the companion the guest drove left";
+    EXPECT_EQ(1, _session->pairedGuestNpc()) << "the guest's choice is kept";
+    EXPECT_TRUE(_session->isPairedGuestCompanion(spare->id())) << "the default partner stands in";
+    EXPECT_FALSE(_session->isPairedGuestCompanion(_trask->id()));
+    bool told = false;
+    for (const auto &notice : _client.take<net::Notice>(net::MessageType::Notice)) {
+        told = told || notice.text.find("is your companion for now") != std::string::npos;
+    }
+    EXPECT_TRUE(told) << "the guest is told its partner changed";
+    auto offers = _client.take<net::PartnerChoice>(net::MessageType::PartnerChoice);
+    ASSERT_FALSE(offers.empty()) << "the pick is offered again for the forced party";
+    EXPECT_NE(0u, offers.back().id);
+    EXPECT_EQ(0, offers.back().options[0].npc);
+    EXPECT_EQ(2, offers.back().options[1].npc);
     change.seq = 2;
     _client.send(change);
     tick();
-    EXPECT_TRUE(_session->isPlayerControlled(main));
-    EXPECT_FALSE(_session->isPlayerControlled(spare->id()));
+    EXPECT_TRUE(_session->isPlayerControlled(spare->id()));
+    EXPECT_FALSE(_session->isPlayerControlled(main));
 
     ASSERT_TRUE(party.removeMember(2));
     ASSERT_TRUE(party.addMember(1, mission));
     tick();
+    tick();
+    EXPECT_TRUE(_session->isPlayerControlled(main));
+    EXPECT_TRUE(_session->isPairedGuestCompanion(mission->id())) << "the chosen companion is the partner again";
     change.seq = 3;
     _client.send(change);
     tick();
@@ -5958,8 +6065,9 @@ TEST_F(CoopPairedSessionTest, a_missing_chosen_companion_is_reserved_until_they_
 }
 
 // Issue #28: saving and reloading while a plot forces a party without the
-// guest's chosen companion keeps that reservation; nobody else takes it over.
-TEST_F(CoopPairedSessionTest, saving_and_loading_during_a_forced_party_keeps_the_reserved_companion) {
+// guest's chosen companion keeps that choice. The default partner stands in
+// meanwhile, and is not saved as the guest's choice.
+TEST_F(CoopPairedSessionTest, saving_and_loading_during_a_forced_party_keeps_the_chosen_companion) {
     traskJoins();
     auto mission = addCreature("end_mission", glm::vec3(3.0f, 0.0f, 0.0f), Faction::Friendly1);
     auto spare = addCreature("spare_crew", glm::vec3(4.0f, 0.0f, 0.0f), Faction::Friendly1);
@@ -6001,22 +6109,22 @@ TEST_F(CoopPairedSessionTest, saving_and_loading_during_a_forced_party_keeps_the
     tick();
     tick();
     EXPECT_TRUE(_session->isPlayerControlled(main)) << "the guest keeps their own character across the reload";
-    EXPECT_FALSE(_session->isPairedGuestCompanion(spare->id()));
+    EXPECT_TRUE(_session->isPairedGuestCompanion(spare->id())) << "the default partner stands in for the forced party";
     EXPECT_FALSE(_session->isPairedGuestCompanion(_trask->id()));
     change.seq = 2;
     _client.send(change);
     tick();
-    EXPECT_TRUE(_session->isPlayerControlled(main));
-    EXPECT_FALSE(_session->isPlayerControlled(spare->id())) << "the forced companion is not stolen for the guest";
-    EXPECT_FALSE(_session->isPlayerControlled(_trask->id()));
+    EXPECT_TRUE(_session->isPlayerControlled(spare->id()));
+    EXPECT_FALSE(_session->isPlayerControlled(_trask->id())) << "the host's companion is not taken";
     EXPECT_EQ(1, _session->pairedGuestNpc());
 
     // Saving again from the reloaded forced party still records the reservation.
     EXPECT_EQ(saved, _session->serializePartyPreferences());
 
-    // The override ends: the reserved companion returns to the guest's pair.
+    // The override ends: the chosen companion returns to the guest's pair.
     ASSERT_TRUE(party.removeMember(2));
     ASSERT_TRUE(party.addMember(1, mission));
+    tick();
     tick();
     EXPECT_TRUE(_session->isPairedGuestCompanion(mission->id()));
     change.seq = 3;

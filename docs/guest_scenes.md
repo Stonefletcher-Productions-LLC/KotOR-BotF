@@ -81,9 +81,11 @@ waiting until it came back). The same creature stays where it stood:
 
 It is a puppet outside the party table and is not a PC, as in free play, so
 scripts that count the party or search for the player character still see only
-the host's party. Movies, module transitions, the host's other screens, and the
-story's solo moments (`SetSoloMode`, a control switch, a watched module) still
-take it away, as before.
+the host's party. A movie in the middle of a module, the host's Pazaak screens
+and the host's death screen hold it the same way. Module transitions, the host's
+other screens (a swoop race, a turret, the galaxy map), and the story's solo
+moments (`SetSoloMode`, a control switch, a watched module) still take it away,
+as before.
 
 The host's `netstatus` counts these moves as `standIns.sceneJumps` and
 `standIns.pulledAlong`, and its log names each one.
