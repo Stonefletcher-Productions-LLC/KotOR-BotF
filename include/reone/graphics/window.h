@@ -69,6 +69,12 @@ public:
         return _inFocus;
     }
 
+    /**
+     * Whether any of the window can be seen: not minimised, hidden or (where
+     * the system says so) wholly covered by other windows.
+     */
+    bool isVisible() const;
+
     bool isCloseRequested() const {
         return _closeRequested;
     }

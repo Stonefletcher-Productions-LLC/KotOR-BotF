@@ -965,7 +965,7 @@ std::optional<std::reference_wrapper<const Dialog::EntryReply>> Conversation::fi
 
 // An entry with a sound stops the voice before it; one without leaves it
 // playing.
-void Conversation::loadVoiceOver(const std::string &sound) {
+void Conversation::loadVoiceOver(const std::string &sound, bool background) {
     _lipAnimation.reset();
     if (sound.empty() && _currentEntry->voResRef.empty()) {
         return;
@@ -987,16 +987,35 @@ void Conversation::loadVoiceOver(const std::string &sound) {
         }
     }
     if (!voiceResRef.empty()) {
-        auto clip = _services.resource.audioClips.get(voiceResRef);
-        if (clip) {
-            // A line's voice is heard everywhere: the controlled creature's
-            // in the player chat group, any other speaker's in the non-player
-            // chat group.
-            const auto speaker = currentEntrySpeaker();
-            const bool player = speaker && speaker == _game.party().getLeader();
-            _currentVoice = _services.audio.mixer.play(
-                std::move(clip), AudioType::Voice, player ? kPlayerChatSoundGroup : kNonPlayerChatSoundGroup);
+        // A line's voice is heard everywhere: the controlled creature's
+        // in the player chat group, any other speaker's in the non-player
+        // chat group.
+        const auto speaker = currentEntrySpeaker();
+        const bool player = speaker && speaker == _game.party().getLeader();
+        std::shared_ptr<AudioClip> clip;
+        if (background) {
+            clip = _pendingVoice.request(_services.resource.audioClips, voiceResRef);
+            _pendingVoicePlayer = player;
+        } else {
+            clip = _services.resource.audioClips.get(voiceResRef);
         }
+        if (clip) {
+            playVoice(std::move(clip), player);
+        }
+    }
+}
+
+void Conversation::playVoice(std::shared_ptr<AudioClip> clip, bool player) {
+    _currentVoice = _services.audio.mixer.play(
+        std::move(clip), AudioType::Voice, player ? kPlayerChatSoundGroup : kNonPlayerChatSoundGroup);
+}
+
+void Conversation::updatePendingVoice() {
+    if (!_pendingVoice.waiting()) {
+        return;
+    }
+    if (auto clip = _pendingVoice.poll(_services.resource.audioClips)) {
+        playVoice(std::move(clip), _pendingVoicePlayer);
     }
 }
 
@@ -1157,6 +1176,8 @@ bool Conversation::isCameraAnimationPlaying() const {
 }
 
 void Conversation::stopVoice() {
+    // A voice still decoding is stopped too: it never starts.
+    _pendingVoice.cancel();
     if (_currentVoice) {
         _currentVoice->stop();
         _currentVoice.reset();
@@ -1533,6 +1554,9 @@ void Conversation::onReplyPicked(const Dialog::EntryReply &) {
 
 void Conversation::update(float dt) {
     if (_fixedStepTiming || _replica) { // co-op fork: timing runs in updateSimulation(); a replica has none
+        if (_replica) {
+            updatePendingVoice();
+        }
         GameGUI::update(dt);
         return;
     }

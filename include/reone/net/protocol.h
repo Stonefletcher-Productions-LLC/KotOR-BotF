@@ -1022,7 +1022,11 @@ struct Steer {
 
 /** A steering creature with no update for this long stops on its own. */
 constexpr float kSteerTimeoutSeconds = 0.4f;
-/** Steer messages a client may send per second; the rest are dropped. */
+/**
+ * Steer messages a client is expected to send per second at most. More than
+ * this (a stalled link delivering seconds of them at once) is counted, never
+ * dropped: the newest seq always wins.
+ */
 constexpr int kMaxSteersPerSecond = 40;
 
 enum class MiniGameKind : uint8_t {

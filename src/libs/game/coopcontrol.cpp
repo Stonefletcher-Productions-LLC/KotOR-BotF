@@ -79,11 +79,15 @@ void CoopSession::hostHandleSteer(HostClient &client, const Steer &steer) {
         ++client.steersStale;
         return;
     }
-    // A stop always goes through; moving updates are held to the rate.
+    // Over the rate is counted, never dropped. A link that stalls delivers
+    // seconds of updates at once: dropping those past the rate dropped the
+    // newest direction, and with the window filled by that one tick every
+    // keepalive of the next second went too, so the creature stopped on the
+    // timeout with the keys still held (playtest 2026-12-06: 19 dropped after
+    // a stall). Taking an update costs no more than dropping it, and the
+    // newest seq wins either way.
     if (steer.moving && !client.steerLimiter.allow(tick, _game.tickRate(), kMaxSteersPerSecond)) {
-        ++client.steersDropped;
         ++client.steersRateLimited;
-        return;
     }
     uint32_t controlled = hostControlledId(client);
     bool mine = controlled != 0 && steer.actor == controlled;
