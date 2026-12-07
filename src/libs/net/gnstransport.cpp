@@ -176,7 +176,7 @@ private:
     int64_t _peer; // 0: the host (a client's only peer)
 };
 
-class GnsTransport : public ITransport, private IRouteDialer {
+class GnsTransport : public ITransport, public IRouteDialer {
 public:
     GnsTransport(bool host, int maxClients) :
         _host(host),
