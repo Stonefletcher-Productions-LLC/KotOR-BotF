@@ -28,6 +28,7 @@ set(GAME_HEADERS
     ${GAME_INCLUDE_DIR}/dedicatedgame.h
     ${GAME_INCLUDE_DIR}/cooploot.h
     ${GAME_INCLUDE_DIR}/coopidmap.h
+    ${GAME_INCLUDE_DIR}/coopplayback.h
     ${GAME_INCLUDE_DIR}/easteregg.h
     ${GAME_INCLUDE_DIR}/coopreplication.h
     ${GAME_INCLUDE_DIR}/coopsession.h
@@ -645,6 +646,7 @@ set(GAME_SOURCES
     ${GAME_SOURCE_DIR}/dedicated.cpp
     ${GAME_SOURCE_DIR}/dedicatedgame.cpp
     ${GAME_SOURCE_DIR}/coopidmap.cpp
+    ${GAME_SOURCE_DIR}/coopplayback.cpp
     ${GAME_SOURCE_DIR}/coopreplication.cpp
     ${GAME_SOURCE_DIR}/coopreturntrip.cpp
     ${GAME_SOURCE_DIR}/coopsession.cpp
