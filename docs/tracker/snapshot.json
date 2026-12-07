@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "repository": "Stonefletcher-Productions-LLC/KotOR-BotF",
-  "generatedAt": "2026-12-07T01:20:43.061Z",
+  "generatedAt": "2026-12-07T01:58:10.780Z",
   "source": "GitHub Actions snapshot",
   "baselineAccepted": false,
   "acceptedRevision": null,
@@ -1291,7 +1291,7 @@
         "bug",
         "co-op"
       ],
-      "updatedAt": "2026-12-06T15:04:32Z",
+      "updatedAt": "2026-12-07T01:26:01Z",
       "closedAt": null,
       "checklist": null
     },
@@ -1389,15 +1389,15 @@
     {
       "number": 208,
       "title": "Integrate upstream coop/next commits from 3-4 Dec not yet on main (render fixes, install-fingerprint trio)",
-      "state": "open",
+      "state": "closed",
       "url": "https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/208",
       "labels": [
         "enhancement",
         "co-op",
         "graphics"
       ],
-      "updatedAt": "2026-12-06T15:05:14Z",
-      "closedAt": null,
+      "updatedAt": "2026-12-07T01:58:01Z",
+      "closedAt": "2026-12-07T01:58:01Z",
       "checklist": null
     },
     {

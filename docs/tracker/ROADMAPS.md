@@ -18,7 +18,7 @@ Paired co-op passed a scoped Taris hideout playtest on two Windows PCs. Two two-
 
 **Status guide** · **Verified** means the scenario described passed. **Needs validation** means more coverage is needed. **Untested** means the full milestone still lacks a qualifying run.
 
-**Issue snapshot (UTC)** 2026-12-07T01&#58;20&#58;43.061Z · **Evidence reviewed (UTC)** 2026-12-07T01&#58;19&#58;14.000Z
+**Issue snapshot (UTC)** 2026-12-07T01&#58;58&#58;10.780Z · **Evidence reviewed (UTC)** 2026-12-07T01&#58;19&#58;14.000Z
 
 ## Two players, four characters
 
@@ -445,17 +445,16 @@ Campaign progression, mods, networking, and release readiness affect the whole c
 
 Issue status comes from GitHub. The playtest milestones above record campaign validation.
 
-### Open issues (24)
+### Open issues (23)
 
 | Issue | Status | Updated (UTC) |
 | --- | --- | --- |
 | [#245](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/245) Two-player only&#58; remove Host Three-Player (Story Mode) after v0.2.14 | Open | 2026-12-06 |
 | [#209](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/209) Host Co-op inventory migration can pool a guest's old bag twice | Open | 2026-12-07 |
-| [#208](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/208) Integrate upstream coop/next commits from 3-4 Dec not yet on main (render fixes, install-fingerprint trio) | Open | 2026-12-06 |
 | [#207](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/207) Player docs and an installer message describe pre-v0.2.12 inventory and installer buttons | Open | 2026-12-07 |
 | [#206](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/206) Roadmap tracker, status card and README still describe the v0.2.1 installer | Open | 2026-12-07 |
 | [#175](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/175) Guest character&#58; chargen shows vitality 8 but has 6 HP in game; guest writes its own autosave of the host's game | Open | 2026-12-07 |
-| [#169](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/169) Guest character generation&#58; feats step hard to use | Open | 2026-12-06 |
+| [#169](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/169) Guest character generation&#58; feats step hard to use | Open | 2026-12-07 |
 | [#164](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/164) Opening crawl movie flashes on the co-op host (not the guest) | Open | 2026-12-07 |
 | [#145](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/145) Install recipe&#58; remove 14 Redrob TPCs that hide installed high-res TGA reskins | Open | 2026-12-04 |
 | [#71](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/71) Publish the paired co-op Windows playtest and installer | In progress | 2026-12-06 |
@@ -475,11 +474,12 @@ Issue status comes from GitHub. The playtest milestones above record campaign va
 | [#6](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/6) Compatibility&#58; inventory and validate Alex's full installed mod setup | In progress | 2026-12-06 |
 
 <details>
-<summary>Closed issues (50)</summary>
+<summary>Closed issues (51)</summary>
 
 | Issue | Status | Updated (UTC) |
 | --- | --- | --- |
 | [#210](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/210) Guest replicas&#58; templated host characters show the template's armour, and host-only bodies are missing after a rejoin | Closed | 2026-12-07 |
+| [#208](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/208) Integrate upstream coop/next commits from 3-4 Dec not yet on main (render fixes, install-fingerprint trio) | Closed | 2026-12-07 |
 | [#174](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/174) Updating leaves the old runtime in place; existing shortcuts keep launching the old engine | Closed | 2026-12-05 |
 | [#173](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/173) Door / popup UI drawn off-center far to the right on the host (2560x1440) | Closed | 2026-12-05 |
 | [#172](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/172) Guest's character despawned and respawned around host conversations; slot flips guest/waiting; extra character after Trask recruit | Closed | 2026-12-05 |
