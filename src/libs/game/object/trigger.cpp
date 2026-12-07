@@ -638,6 +638,11 @@ void Trigger::addTenant(const std::shared_ptr<Object> &object) {
         // off the host's story (an ambush, Calo Nord's hangar); it starts when
         // the host's character arrives, as a held scene does.
         held = held || coop->hostHoldsStoryTrigger(_lastEnteredId, _onEnter);
+        if (held) {
+            // A guest walking in got nothing before: say why the scene did not start.
+            coop->tellController(_lastEnteredId, net::NoticeKind::Refusal,
+                                 "Only the host's character can start this scene.");
+        }
         // A player's creature counts as the PC (a held scene's script does not
         // run: no need to read it).
         _lastEnteredId = held ? coop->scriptActor(_lastEnteredId) : coop->scriptActor(_lastEnteredId, _onEnter);

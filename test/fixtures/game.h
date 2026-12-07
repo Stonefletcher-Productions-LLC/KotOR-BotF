@@ -390,6 +390,7 @@ public:
     static bool entryAutosaveRefused(Game &game);
     static void recordCoopState(Game &game, float frameTime);
     static void setCameraType(Game &game, CameraType type);
+    static void updateCameraType(Game &game);
     static bool dispatchKeyAction(Game &game, KeyAction action);
     static std::shared_ptr<Item> newItemAtRuntimeId(Game &game, uint32_t id);
     static uint64_t runtimeSessionGeneration(const Game &game);

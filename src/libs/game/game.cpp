@@ -7490,6 +7490,16 @@ void Game::updateCameraType() {
         return;
     }
     auto &area = *_module->area();
+    CameraType cameraOverride;
+    int cameraOverrideId = 0;
+    if (_coop && _coop->clientCameraOverride(cameraOverride, cameraOverrideId)) {
+        // The host's placed or animated shot: the guest watches what it watches.
+        if (cameraOverride == CameraType::Static) {
+            area.setStaticCamera(cameraOverrideId);
+        }
+        _cameraType = cameraOverride;
+        return;
+    }
     auto &thirdPerson = *area.getCamera<ThirdPersonCamera>(CameraType::ThirdPerson);
     switch (_screen) {
     case Screen::Conversation: {
