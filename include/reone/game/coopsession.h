@@ -23,6 +23,7 @@
 #include "reone/net/transport.h"
 
 #include "coopcommand.h"
+#include "coopcommandfeedback.h"
 #include "cooploot.h"
 #include "coopflow.h"
 #include "coopminigame.h"
@@ -30,6 +31,7 @@
 #include "dedicated.h"
 #include "globalfade.h"
 #include "coopidmap.h"
+#include "coopplayback.h"
 #include "coopjoinqueue.h"
 #include "coopjoinstatus.h"
 #include "cooplogshare.h"
@@ -254,10 +256,16 @@ public:
     void clientTick(float dt);
     /** Client, per frame: interpolate replicated transforms. */
     void present(float alpha);
+    /**
+     * Client: where this frame draws a creature of the host's that is played
+     * back between the host's states (present), for a camera that follows
+     * it. Nothing for one drawn where the object stands.
+     */
+    std::optional<glm::vec3> presentedPosition(const Object &object) const;
     /** Both: the area's GIT objects exist and no script has run yet. */
     void onModuleStructureLoaded();
     /** Client: a world click turns into a command. True when consumed. */
-    bool interceptClick(const std::shared_ptr<Object> &object);
+    bool interceptClick(const std::shared_ptr<Object> &object, bool sound = true);
     /** Host: one of our fire-and-forget rows started (hit sparks); replicated with its target. */
     void onVisualEffectBegin(const std::shared_ptr<VisualEffectPresenter::Request> &request);
     /** Host: upstream's VisualEffect was applied; guests present it with the same code (VfxApply). */
@@ -393,7 +401,7 @@ public:
      * its objects are bound or built. Until then the loading screen stays up
      * (Game::updateCoopArrivalHold).
      */
-    bool clientFirstStateApplied() const { return static_cast<bool>(_applied); }
+    bool clientFirstStateApplied() const { return _applied && _firstStateSettled; }
     /** Client: the host's last word on this player's join request (JoinStatus); empty before it said any. */
     std::optional<net::JoinAnswer> joinAnswer() const { return _joinAnswer; }
 
@@ -661,6 +669,25 @@ public:
     bool clientInCombat(uint32_t localId) const;
     /** The host's combat queue for a creature this client sees (net::QueueEntry slots), empty when none. */
     std::vector<net::QueueEntry> clientQueue(uint32_t localId) const;
+    /**
+     * Client: the action queue to draw for a creature. The host's queue as the
+     * picture has it, and, for this player's own creature, the orders it gave
+     * that the host has not listed yet (pending; coopcommandfeedback.h).
+     */
+    std::vector<CoopShownQueueEntry> clientShownQueue(uint32_t localId) const;
+    /**
+     * Client, per frame: commands the host has not answered. Says once when
+     * the host is slow to answer and when a command is given up.
+     */
+    void clientCommandFrame(float frameSeconds);
+    /**
+     * Client: did the last input handed to the session (interceptClick,
+     * clientContextAction, submitCommand) go to the host, or count as a press
+     * already on its way? False for one that was dropped, which said why.
+     */
+    bool clientInputTaken() const { return _inputTaken; }
+    /** Client: the commands on their way to the host (diagnostics and tests). */
+    const CoopCommandFeedback &commandFeedback() const { return _commandFeedback; }
     /** Host test seam: a guest's credits. */
     bool setGuestCredits(uint32_t clientId, int credits);
     /** Host: every XP award the party gets goes to each guest too (design, "XP: mirrors the host"). */
@@ -998,6 +1025,20 @@ private:
         // host's positions, and whether it shows its own walk or run for it.
         float gaitSpeed {0.0f};
         bool gaitShown {false};
+        // Another's creature (not this player's own): where it is drawn at
+        // the playback clock's time (coopplayback.h), at the end of this
+        // tick; previousPosition and previousFacing say where at its start.
+        // tracked: drawn from the track, each frame, by presentTracks.
+        coopplayback::Track track;
+        net::Vec3 shownPosition;
+        float shownFacing {0.0f};
+        bool tracked {false};
+        bool trackMoving {false}; // drawn somewhere else than a tick ago
+        bool presented {false};   // its scene node stands where presentTracks put it, not on the object
+        glm::vec3 framePosition {0.0f}; // where the last frame drew it
+        // The pace of the host's walk or run clip here, as a share of the
+        // host's: it follows how fast the creature is drawn to move.
+        float clipPace {1.0f};
     };
 
     // MERGE-NOTE: a host bolt is drawn through upstream's IProjectiles
@@ -1345,15 +1386,28 @@ private:
     std::shared_ptr<const Recon> _applied;
     std::deque<net::EventBatch> _eventQueue;
     uint32_t _playTick {0};
-    int _delayTicks {2};
-    float _jitter {0.0f};
+    // The playback clock (coopplayback.h): how far behind the host the
+    // world is shown, and how the playhead gets there. _clientTime is this
+    // client's own time in ticks, the sum of its ticks' lengths;
+    // _presentAlpha how far the last frame drawn was into the next tick.
+    coopplayback::Clock _clock;
+    // The first state of a visit takes a load's time to apply (it binds and
+    // builds every object), and the states the host sent meanwhile arrive
+    // together after it. The tick after the next poll starts the clock from
+    // those (clientTick), behind the loading screen still: the screen waits
+    // for it (clientFirstStateApplied), so nothing catches up or jumps in view.
+    bool _firstStatePolled {false};
+    bool _firstStateSettled {false};
+    double _clientTime {0.0};
+    float _presentAlpha {0.0f};
+    uint64_t _trackJumps {0};
+    uint64_t _animShifts {0};
     uint64_t _clientTicks {0};
     uint64_t _lastArrivalClientTick {0};
     uint32_t _lastArrivalTick {0};
     uint64_t _baseMissing {0};
     uint64_t _acksSent {0};
     uint32_t _hostBaseTick {0};          // the base of the host's latest delta: nothing older is a base again
-    uint64_t _burstUntilClientTick {0};  // arrivals before this client tick are a stall's backlog, not jitter
     // Reconnect after a drop
     uint64_t _rejoinToken {0};
     bool _everJoined {false};
@@ -1383,6 +1437,11 @@ private:
     net::ReceiveGapTracker _hostGap;
     uint32_t _nextSeq {1};
     std::deque<net::CommandResult> _results;
+    /** Client: commands sent and not yet answered, and what they show meanwhile. */
+    CoopCommandFeedback _commandFeedback;
+    bool _inputTaken {false};
+    /** Client: a refusal or a wait the player is told about, the same text once in a while. */
+    void clientCommandNotice(const std::string &text);
     std::map<uint32_t, std::shared_ptr<VisualEffectPresenter::Request>> _clientVfx; // by host handle
     /** The host's kept VisualEffect applications this guest presents, by host handle (coopsession.cpp). */
     struct ClientVisual;
@@ -1794,12 +1853,18 @@ private:
     void clientApplyEntity(const net::EntityRecord &record);
     /** A replica whose clip never reached its model (bound, or loaded, late): start it at the host's time now. */
     void clientStartMissedAnimations(uint32_t tick);
+    /** Client: a clip applied some ticks after the host's state that started it goes on from where the host is into it. */
+    void clientCatchUpClip(Replica &replica, Object &object);
     /**
      * Each creature's speed from the host's positions, and the walk or run a
      * copy shows while the host moves it in a loop it stands in
      * (CoopReplication::presentGait).
      */
     void clientPresentGaits(float dt);
+    /** Client, each tick: where every other creature is drawn at the playback clock's time. */
+    void clientUpdateTracks(float dtTicks, bool clockSnapped);
+    /** Client, per frame: those creatures' scene nodes, between this tick's place and the last one's. */
+    void presentTracks(float alpha);
     uint32_t _applyingTick {0};
     uint64_t _lateAnimations {0};
     std::shared_ptr<Object> clientBind(Replica &replica);

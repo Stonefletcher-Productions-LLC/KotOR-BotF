@@ -66,6 +66,11 @@ ContextOrderOutcome giveContextOrder(
     }
     // Ours: on a co-op client the host carries the entry out on the player's creature.
     if (auto *coop = game.coop(); coop && coop->clientContextAction(ctxAction, selectedObject)) {
+        // The entry sounds accepted in the frame it is chosen, as on the
+        // host; one that was not sent (refused here, or dropped) does not.
+        if (accepted && coop->clientInputTaken()) {
+            accepted();
+        }
         return {};
     }
 
