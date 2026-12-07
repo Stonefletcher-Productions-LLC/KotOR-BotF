@@ -188,7 +188,7 @@ and overleveled imported characters also need dedicated campaign checks.
 Co-op uses [GameNetworkingSockets](https://github.com/ValveSoftware/GameNetworkingSockets)
 over UDP (`net/gnstransport.cpp`). The host listens on UDP **27015** by default
 (`--host` or `--host <port>`). A guest joins with `--join <ip>:<port>`, or the Co-op screen
-in the menus. A bare IP or host name uses port 27015. Direct IP play across the
+in the menus using an invite or `host:port` (for example `203.0.113.27:27015`). Direct IP play across the
 internet requires a reachable host address and UDP port. A home router with a
 public IPv4 address can forward that port. Carrier-grade NAT can prevent this;
 the [Tailscale guide](PLAYTEST.md#play-over-tailscale) avoids router changes.

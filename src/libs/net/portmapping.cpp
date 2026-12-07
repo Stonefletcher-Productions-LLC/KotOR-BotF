@@ -154,9 +154,10 @@ constexpr char kIgdV2Device[] = "urn:schemas-upnp-org:device:InternetGatewayDevi
 constexpr char kIgdV1Device[] = "urn:schemas-upnp-org:device:InternetGatewayDevice:1";
 constexpr char kWanIpv6FcV1[] = "urn:schemas-upnp-org:service:WANIPv6FirewallControl:1";
 constexpr int kUpnpNoSuchEntry = 714;
+constexpr int kUpnpConflictInMappingEntry = 718;
 constexpr int kUpnpOnlyPermanentLeases = 725;
 constexpr int kUpnpV2DiscoveryMs = 1000;
-constexpr int kUpnpV1DiscoveryMs = 1500;
+constexpr int kUpnpV1DiscoveryMs = 1000;
 constexpr int kUpnpPinholeDiscoveryMs = 1000;
 constexpr int kMaxV1PortAttempts = 8;
 
@@ -726,12 +727,14 @@ PortMapping::Attempt PortMapping::mapWithUpnp(uint16_t port, uint64_t request, s
             if (addResult == UPNPCOMMAND_SUCCESS) {
                 return UpnpSlotState::Free;
             }
+            if (addResult == kUpnpConflictInMappingEntry) {
+                return UpnpSlotState::Occupied;
+            }
             if (addResult == kUpnpOnlyPermanentLeases) {
                 permanentOnly = true;
-                stopProbing = true;
-                return UpnpSlotState::Error;
             }
-            return UpnpSlotState::Occupied;
+            stopProbing = true;
+            return UpnpSlotState::Error;
         },
         seed, kMaxV1PortAttempts);
     if (chosenPort == 0) {
