@@ -1320,13 +1320,79 @@ std::vector<uint8_t> SnapshotWriter::take() {
     return _writer.take();
 }
 
+static size_t stringBytes(const std::string &value) {
+    return sizeof(uint16_t) + std::min<size_t>(value.size(), 0xffff);
+}
+
 size_t encodedEntityBytes(const EntityState &state, uint16_t fields) {
     if (!fields) {
         return 0;
     }
-    ByteWriter w;
-    writeEntityState(w, state, fields);
-    return w.size();
+    // Counts what writeEntityState writes, so a budget can price a record
+    // without building and discarding a whole buffer for it.
+    size_t bytes = sizeof(uint32_t) + sizeof(uint16_t); // id and field mask
+    if (fields & kFieldIdentity) {
+        bytes += sizeof(uint8_t); // type
+        bytes += stringBytes(state.key);
+        bytes += stringBytes(state.tag);
+        bytes += stringBytes(state.resref);
+        bytes += sizeof(int32_t); // appearance
+        bytes += sizeof(uint8_t); // gender
+        bytes += stringBytes(state.displayName);
+    }
+    if (fields & kFieldPosition) {
+        bytes += 3 * sizeof(float);
+    }
+    if (fields & kFieldFacing) {
+        bytes += sizeof(uint16_t);
+    }
+    if (fields & kFieldAnim) {
+        bytes += stringBytes(state.anim);
+        bytes += sizeof(float) + sizeof(uint16_t) + sizeof(float) + sizeof(uint8_t);
+    }
+    if (fields & kFieldVitals) {
+        bytes += 2 * sizeof(int16_t) + sizeof(uint8_t);
+    }
+    if (fields & kFieldWeapons) {
+        bytes += stringBytes(state.rightWeapon);
+        bytes += stringBytes(state.leftWeapon);
+        bytes += stringBytes(state.armor);
+        bytes += stringBytes(state.headgear);
+        bytes += sizeof(uint8_t); // lit
+    }
+    if (fields & kFieldOpenLock) {
+        bytes += sizeof(uint8_t);
+    }
+    if (fields & kFieldDoor) {
+        bytes += 2 * sizeof(uint8_t);
+    }
+    if (fields & kFieldFlags) {
+        bytes += sizeof(uint8_t);
+    }
+    if (fields & kFieldTarget) {
+        bytes += sizeof(uint32_t);
+    }
+    if (fields & kFieldFaction) {
+        bytes += sizeof(uint8_t);
+    }
+    if (fields & kFieldLook) {
+        const auto &look = state.look;
+        bytes += stringBytes(look.playerName);
+        bytes += sizeof(uint8_t) + 3 * sizeof(int16_t) + sizeof(uint8_t);
+        const size_t slots = std::min(look.slots.size(), kMaxLookSlots);
+        for (size_t i = 0; i < slots; ++i) {
+            bytes += sizeof(uint8_t);
+            bytes += stringBytes(look.slots[i].item);
+        }
+    }
+    if (fields & kFieldProgress) {
+        bytes += 2 * sizeof(uint8_t);
+    }
+    if (fields & kFieldQueue) {
+        bytes += sizeof(uint8_t);
+        bytes += std::min(state.queue.size(), kMaxQueueEntries) * (sizeof(uint8_t) + sizeof(uint16_t));
+    }
+    return bytes;
 }
 
 bool decode(const std::vector<uint8_t> &bytes, Snapshot &out) {
