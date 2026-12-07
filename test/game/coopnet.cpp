@@ -4751,6 +4751,8 @@ TEST_F(CoopNetTest, a_coop_guest_never_autosaves_the_hosts_world) {
     config.build = "build-A";
     _game->setCoopSession(std::make_shared<CoopSession>(*_game, config, std::move(client)));
     EXPECT_FALSE(TestGameModule::autosavesOnEntering(*_game, "end_m01aa")) << "only the host saves";
+    // Nor does any other way into the save sink write a slot on a guest.
+    EXPECT_TRUE(TestGameModule::entryAutosaveRefused(*_game));
     _game->setCoopSession(nullptr);
 }
 
@@ -8644,6 +8646,28 @@ TEST_F(CoopFreeHostileTest, absent_characters_are_bounded_and_a_reused_name_brin
     joinFree(202, "Guest1", "Fresh", tokens[1]);
     tick();
     EXPECT_EQ("Fresh", characterOf("Guest1"));
+}
+
+// #175: the host keeps the first character a guest sends. One sent after it
+// is not taken, and the host says so in its log and status.
+TEST_F(CoopFreeHostileTest, a_second_character_from_the_same_guest_is_ignored_and_counted) {
+    startFree(false);
+    ASSERT_NE(0u, joinFree(1, "Alice", "Zila"));
+    tick();
+    ASSERT_EQ("Zila", characterOf("Alice"));
+    auto other = sampleGuest();
+    other.name = "Zila";
+    say(1, other); // the same character again: nothing to report
+    exchange();
+    tick();
+    EXPECT_EQ(0, _session->statusJson().at("guestReplacementsIgnored").to_number<int64_t>());
+    other.name = "Quick";
+    other.abilities[static_cast<int>(Ability::Constitution)] = 10;
+    say(1, other);
+    exchange();
+    tick();
+    EXPECT_EQ("Zila", characterOf("Alice")) << "the host's record stays the character";
+    EXPECT_EQ(1, _session->statusJson().at("guestReplacementsIgnored").to_number<int64_t>());
 }
 
 // Paired Mode used to give each guest its own bag and credits, kept in the
@@ -14601,6 +14625,38 @@ TEST_F(CoopGuestChoiceTest, a_new_character_replaces_the_saved_one_only_once_acc
     auto sent = sentToHost();
     ASSERT_EQ(1u, sent.size());
     EXPECT_EQ("Zaalbar", sent[0].name) << "the new character is the one this game gets";
+}
+
+// #175: the guest chose "Create a new character" and its connection dropped
+// while character generation was open. Back, it neither sent its saved file
+// nor put the choice up again; the new character is the one the host gets.
+TEST_F(CoopGuestChoiceTest, a_reconnect_during_character_generation_keeps_the_new_character_coming) {
+    writeSaved(named("Mira", 1));
+    welcome();
+    ASSERT_TRUE(_session->clientChooseGuest(true));
+    ASSERT_TRUE(_session->clientCreatingGuest());
+
+    welcome(); // back after a drop, character generation still open
+    EXPECT_TRUE(_session->clientCreatingGuest()) << "character generation goes on";
+    EXPECT_TRUE(sentToHost().empty()) << "the saved character is not sent meanwhile";
+
+    _session->clientSetNewGuest(named("Zaalbar", 1));
+    EXPECT_FALSE(_session->clientCreatingGuest());
+    auto sent = sentToHost();
+    ASSERT_EQ(1u, sent.size());
+    EXPECT_EQ("Zaalbar", sent[0].name);
+}
+
+TEST_F(CoopGuestChoiceTest, a_reconnect_during_a_first_character_generation_does_not_start_it_over) {
+    welcome();
+    ASSERT_TRUE(_session->clientCreatingGuest()) << "no saved character: character generation makes one";
+    welcome();
+    EXPECT_TRUE(_session->clientCreatingGuest());
+    EXPECT_TRUE(sentToHost().empty());
+    _session->clientSetNewGuest(named("Mira", 1));
+    auto sent = sentToHost();
+    ASSERT_EQ(1u, sent.size());
+    EXPECT_EQ("Mira", sent[0].name);
 }
 
 TEST_F(CoopGuestChoiceTest, a_headless_guest_continues_with_its_saved_character_without_a_prompt) {

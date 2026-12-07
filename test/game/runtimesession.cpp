@@ -359,6 +359,11 @@ bool reone::game::TestGameModule::autosavesOnEntering(Game &game, const std::str
     return game.autosavesOnEntering(module);
 }
 
+bool reone::game::TestGameModule::entryAutosaveRefused(Game &game) {
+    SaveRequest request {SaveKind::Auto, 0, "AUTOSAVE", false};
+    return game.publishSave(request, nullptr, std::nullopt, false).status == SaveStatus::NotAllowed;
+}
+
 std::shared_ptr<Item> reone::game::TestGameModule::newItemAtRuntimeId(
     Game &game, uint32_t id) {
     return game.newObjectAtId<Item>(id, false, game, game._services);

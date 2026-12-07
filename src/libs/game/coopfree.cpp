@@ -386,7 +386,19 @@ std::string CoopSession::hostCheckGuest(const GuestCharacter &guest) const {
 
 void CoopSession::hostHandleGuest(HostClient &client, const GuestCharacter &guest) {
     if (client.guestReceived) {
-        return; // the host's record is the character from here on
+        // The host's record is the character from here on. A different one
+        // sent now is not taken; say so, as the guest believes it plays it (#175).
+        auto record = _guests.find(client.name);
+        if (record != _guests.end() &&
+            (record->second.name != guest.name || !std::equal(std::begin(guest.abilities), std::end(guest.abilities),
+                                                             std::begin(record->second.abilities)))) {
+            warn("Co-op: " + client.name + " sent another character (" + coopGuestSummary(guest) + ", CON " +
+                 std::to_string(guest.abilities[static_cast<int>(Ability::Constitution)]) + ") after " +
+                 record->second.name + " (CON " + std::to_string(record->second.abilities[static_cast<int>(Ability::Constitution)]) +
+                 "); keeping " + record->second.name);
+            ++_guestReplacementsIgnored;
+        }
+        return;
     }
     auto known = _guests.find(client.name);
     auto owner = _guestOwners.find(client.name);
@@ -1613,10 +1625,29 @@ void CoopSession::clientSaveGuest() const {
     }
 }
 
+bool CoopSession::clientCreatingGuest() const {
+    if (!isClient() || _guestSent || !_guestCreating) {
+        return false;
+    }
+    // Character generation was left some other way (its Cancel on a first
+    // join goes to the main menu): nothing is being made any more.
+    return !_game._charGen || _game.currentScreen() == Game::Screen::CharacterGeneration;
+}
+
 void CoopSession::clientAfterWelcomeFree() {
     if (_guestSent) {
         // A reconnect: the host keeps our character; say who we are again.
         send(_hostConnection, encode(_guest));
+        return;
+    }
+    if (clientCreatingGuest()) {
+        // #175: a reconnect while character generation makes this game's
+        // character. Neither the saved file nor the choice comes back: the
+        // file went to the host at once on a token rejoin, and the host keeps
+        // the first character it gets, so the new one was ignored and the
+        // guest played its old character (a Scoundrel's CON 10 and 6 hit
+        // points where character generation showed 15 and 8).
+        info("Co-op: back while character generation is open; the new character goes to the host when it is accepted");
         return;
     }
     std::vector<uint8_t> bytes;
@@ -1651,6 +1682,7 @@ void CoopSession::clientAfterWelcomeFree() {
     // K1 character creation"). Headless runs use the newgame command.
     info("Co-op: no guest character yet; character generation makes one");
     if (!_game._options.graphics.headless) {
+        _guestCreating = true;
         clientOpenGuestCreation();
     }
 }
