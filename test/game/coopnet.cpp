@@ -14402,10 +14402,14 @@ TEST_F(CoopMenuLobbyTest, the_host_declines_and_accepts_its_guest_from_the_main_
 
     ASSERT_TRUE(press("Decline Alice"));
     ASSERT_TRUE(pump({&alice}, [&]() {
+        tick(); // Host Co-op answers a guest on the host's tick (hostUpdateGuests)
         auto rejects = alice.take<net::Reject>(net::MessageType::Reject);
         return !rejects.empty() && rejects.back().reason == net::RejectReason::Declined;
     })) << "Alice is told";
-    ASSERT_TRUE(pump({&alice}, [&]() { return idOf("Alice") == 0; })) << "and leaves the list";
+    ASSERT_TRUE(pump({&alice}, [&]() {
+        tick();
+        return idOf("Alice") == 0;
+    })) << "and leaves the list";
     _menu->update(0.0f);
     EXPECT_EQ((std::vector<std::string> {"New Game", "Load Game", "Invite players", "Connection help", "Stop hosting"}), shown());
     EXPECT_EQ(std::string::npos, _menu->statusText().find("asks to join")) << _menu->statusText();
@@ -14414,6 +14418,7 @@ TEST_F(CoopMenuLobbyTest, the_host_declines_and_accepts_its_guest_from_the_main_
     asks(bob, "Bob");
     ASSERT_TRUE(press("Accept Bob"));
     ASSERT_TRUE(pump({&bob}, [&]() {
+        tick();
         auto statuses = bob.take<net::JoinStatus>(net::MessageType::JoinStatus);
         return !statuses.empty() && statuses.back().answer == net::JoinAnswer::Accepted;
     })) << "Bob hears he is in";
