@@ -231,6 +231,7 @@ void GuestPredictor::tick(Body &body, const Input &input, bool allowed, const ch
         if (!_stopping) {
             _stopping = true;
             _stopTick = input.tick;
+            _stopSeq = input.seq;
             _settle = 0;
         }
         if (++_settle > kSettleTicks) {
@@ -274,6 +275,27 @@ Reconciled GuestPredictor::reconcile(Body &body, const OwnAck &ack) {
         _ackPose = ack.pose;
         return Reconciled::None;
     }
+    // The input in force here at the tick the host has stepped. A host that
+    // stepped it under an older one (this side's input arrived just after its
+    // tick) takes that step back when it does arrive (HostSteerTimeline): its
+    // state in between is passed over rather than shown.
+    uint32_t inForce = 0;
+    if (_stopping && ack.tick >= _stopTick) {
+        inForce = _stopSeq;
+    } else {
+        for (auto it = _history.rbegin(); it != _history.rend(); ++it) {
+            if (it->input.tick <= ack.tick) {
+                inForce = it->input.seq;
+                break;
+            }
+        }
+    }
+    if (inForce != 0 && ack.seq < inForce && _waits < kMaxWaits) {
+        ++_waits;
+        ++_stats.waited;
+        return Reconciled::Waiting;
+    }
+    _waits = 0;
     ++_stats.reconciles;
 
     // The inputs the host has stepped are done with; what this side covered
@@ -338,7 +360,7 @@ Reconciled GuestPredictor::reconcile(Body &body, const OwnAck &ack) {
     }
     _current = body.pose();
     if (_stopping) {
-        if (ack.state == AckState::Idle && ack.tick >= _stopTick) {
+        if (ack.state == AckState::Idle && ack.tick >= _stopTick && ack.seq >= _stopSeq) {
             // The host took the stop: its replication shows it from here on.
             end(body, ack.pose, false, "idle");
         }
@@ -371,6 +393,7 @@ void GuestPredictor::end(Body &body, const Pose &host, bool snap, const char *wh
     _blocked = false;
     _stopping = false;
     _settle = 0;
+    _waits = 0;
     _history.clear();
     _previous = _current = host;
     setWhy(why);
@@ -385,6 +408,7 @@ void GuestPredictor::reset(const char *why) {
     _blocked = false;
     _stopping = false;
     _settle = 0;
+    _waits = 0;
     _history.clear();
     _haveAck = false;
     _ackTick = 0;

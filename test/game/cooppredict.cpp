@@ -365,7 +365,7 @@ TEST(CoopPredict, steady_running_at_100_ms_round_trip_with_jitter_shows_no_corre
     };
     sim.run(5.0);
     EXPECT_GT(lead, 0.15f);
-    EXPECT_GT(sim.reconciled, 100);
+    EXPECT_GT(sim.reconciled, 80);
     EXPECT_LT(sim.maxError, GuestPredictor::kKeepDistance);
     EXPECT_EQ(0u, sim.predictor.stats().corrections);
     EXPECT_EQ(0u, sim.predictor.stats().snaps);

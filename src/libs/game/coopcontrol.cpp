@@ -621,6 +621,7 @@ void CoopSession::clientUpdatePrediction(float dt) {
         _predictSecond.corrections = now.corrections - was.corrections;
         _predictSecond.snaps = now.snaps - was.snaps;
         _predictSecond.replayed = now.replayed - was.replayed;
+        _predictSecond.waited = now.waited - was.waited;
         _predictSecond.blocked = now.blocked - was.blocked;
         _predictSecond.starts = now.starts - was.starts;
         _predictSecond.ends = now.ends - was.ends;

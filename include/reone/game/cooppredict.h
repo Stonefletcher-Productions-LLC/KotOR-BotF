@@ -169,6 +169,7 @@ private:
 /** What a reconcile did. */
 enum class Reconciled {
     None,      // nothing to reconcile (not predicting)
+    Waiting,   // the host stepped that tick with an older input than this side's; it takes it back when that arrives
     Kept,      // the replay landed within kKeepDistance: nothing visible changes
     Corrected, // a small difference, smoothed out over kSmoothSeconds
     Snapped    // a large one (a teleport, a jump): shown at once
@@ -180,6 +181,7 @@ struct PredictStats {
     uint64_t corrections {0};
     uint64_t snaps {0};
     uint64_t replayed {0}; // inputs replayed in all
+    uint64_t waited {0};   // host states passed over: stepped with an input older than this side's
     uint64_t blocked {0};  // times the host turned out to be blocked where this side was not
     uint64_t starts {0};
     uint64_t ends {0};
@@ -205,6 +207,11 @@ public:
     /** Ticks after a stop the host has to confirm it before the host's pose is taken anyway. */
     static constexpr int kSettleTicks = 30;
     static constexpr size_t kMaxHistory = 150;
+    /**
+     * Host states in a row passed over for an older input before one is taken
+     * anyway (the host rewinds HostSteerTimeline::kMaxRewindTicks at most).
+     */
+    static constexpr int kMaxWaits = 10;
 
     /**
      * One guest tick, before the reconcile. `input` is the steering in force
@@ -251,7 +258,9 @@ private:
     bool _blocked {false}; // the host stands still where this side would walk on
     bool _stopping {false};
     uint32_t _stopTick {0};
+    uint32_t _stopSeq {0};
     int _settle {0};
+    int _waits {0};
     std::deque<Entry> _history;
     bool _haveAck {false};
     uint32_t _ackTick {0};

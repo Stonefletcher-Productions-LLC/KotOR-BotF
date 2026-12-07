@@ -5240,6 +5240,7 @@ json::object CoopSession::statusJson() const {
                 second.corrections ? std::round(second.correctionSum / static_cast<double>(second.corrections) * 1000.0) / 1000.0 : 0.0;
             prediction["snaps"] = second.snaps;
             prediction["replayed"] = second.replayed;
+            prediction["waited"] = second.waited;
             prediction["blocked"] = second.blocked;
             prediction["starts"] = second.starts;
             prediction["ends"] = second.ends;
