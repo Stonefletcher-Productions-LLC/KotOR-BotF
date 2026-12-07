@@ -3898,20 +3898,24 @@ TEST_F(CoopStoryRosterSessionTest, the_keys_win_over_an_attack_the_player_did_no
     EXPECT_NEAR(companion->runSpeed() * _game->tickSeconds(), glm::distance(start, companion->position()), 1e-3f);
 }
 
-TEST_F(CoopStoryRosterSessionTest, moving_updates_are_held_to_the_rate_and_stops_never_are) {
+TEST_F(CoopStoryRosterSessionTest, moving_updates_over_the_rate_are_counted_not_dropped_and_stops_go_through) {
     _player->setMaxHitPoints(30);
     _player->setCurrentHitPoints(30);
     join();
     tick();
     uint32_t id = controlledId();
-    // A flood within one tick: past the per-second allowance they are dropped.
+    // A flood within one tick (a stalled link delivers seconds of updates at
+    // once): past the per-second allowance they are counted, and the newest
+    // still wins. Dropping them lost the newest direction and every keepalive
+    // of the next second (playtest 2026-12-06).
     for (uint32_t seq = 1; seq <= static_cast<uint32_t>(net::kMaxSteersPerSecond) + 10; ++seq) {
         _client.transport->send(_client.connection, net::encode(steerMessage(seq, id, true)), net::SendMode::Unreliable);
     }
     _client.send(steerMessage(1000, id, false));
     tick();
     auto steer = _session->statusJson().at("clients").as_array()[0].as_object().at("steer").as_object();
-    EXPECT_GE(steer.at("dropped").to_number<int64_t>(), 10);
+    EXPECT_GE(steer.at("rateLimited").to_number<int64_t>(), 10);
+    EXPECT_EQ(0, steer.at("dropped").to_number<int64_t>());
     EXPECT_FALSE(steer.at("moving").as_bool()) << "the stop went through";
 }
 
