@@ -378,62 +378,15 @@ std::vector<int> CoopSession::hubDeparturePreferences() const {
     return result;
 }
 
-namespace {
-
-// The guest seats a checkpoint without a "seats" entry recorded (saves from
-// before issue #28): one per remembered player, at least one for a Paired
-// pair, none (unknown) when it remembers nobody.
-int derivedLayoutSeats(size_t players, bool paired) {
-    int seats = static_cast<int>(std::min<size_t>(players, 64));
-    if (paired) seats = std::max(seats, 1);
-    return seats > 0 ? seats : -1;
-}
-
-} // namespace
-
-int CoopSession::savedLayoutSeats() const {
-    if (freeMode()) return -1;
-    int seats = _layoutSeats;
-    if (pairedMode()) {
-        if (_pairedGuestNpc >= 0) seats = std::max(seats, 1);
-    } else {
-        seats = std::max(seats, static_cast<int>(_seatHolders.size()));
-    }
-    // Hosting a save in a smaller layout records that layout: a later, larger
-    // session confirms its extra seat again.
-    return std::min(seats, std::max(_config.maxClients, 0));
-}
-
-bool CoopSession::hostSeatAvailable(const HostClient &client) const {
-    if (pairedMode() || freeMode() || _layoutSeats < 0) return true;
-    if (_seatHolders.count(client.name)) return true;
-    return static_cast<int>(_seatHolders.size()) < _layoutSeats;
-}
-
-void CoopSession::onHostPartySelectionConfirmed() {
-    if (!isHost() || pairedMode() || freeMode()) return;
-    bool seated = false;
-    for (auto &[connection, client] : _clients) {
-        if (!client.welcomed || !client.seatPending) continue;
-        client.seatPending = false;
-        _seatHolders.insert(client.name);
-        seated = true;
-        info("Co-op: the host confirmed the party; " + client.name + " takes a seat in the layout");
-    }
-    if (seated) hostUpdateSlots();
-}
-
 std::string CoopSession::serializePartyPreferences() const {
     const bool hasPairedPreference = _pairedGuestNpc >= 0;
-    const int seats = savedLayoutSeats();
-    if (_partyPreferences.empty() && !hasPairedPreference && seats <= 0 && _pooledGuestFiles.empty()) return {};
+    if (_partyPreferences.empty() && !hasPairedPreference && _pooledGuestFiles.empty()) return {};
     boost::json::object players;
     for (const auto &[name, npc] : _partyPreferences) players[name] = npc;
     boost::json::object preferences {{"version", 1}, {"players", std::move(players)}};
     if (hasPairedPreference) preferences["pairedNpc"] = _pairedGuestNpc;
-    // Written only where the older reading would get it wrong, so saves that
-    // need no "seats" stay byte-identical and readable by older builds.
-    if (seats > 0 && seats != derivedLayoutSeats(_partyPreferences.size(), hasPairedPreference)) preferences["seats"] = seats;
+    // Two-player only (issue #245): no "seats" entry. Host Co-op has one guest
+    // seat, so the seat count a Three-Player checkpoint recorded is not written.
     // Paired Mode (#209): the guest files whose bag this campaign pooled, as
     // hex strings (a JSON number cannot hold every 64-bit value).
     if (!_pooledGuestFiles.empty()) {
@@ -452,10 +405,6 @@ bool CoopSession::restorePartyPreferences(const std::string &text) {
     // Loading an earlier or retail save must never inherit future preferences.
     _partyPreferences.clear();
     _pairedGuestNpc = -1;
-    // The layout follows the loaded checkpoint: seats confirmed before the load
-    // are not carried into it.
-    _layoutSeats = -1;
-    _seatHolders.clear();
     // Which guest bags were pooled belongs to the checkpoint too: an earlier
     // save's party pool does not hold them (#209).
     _pooledGuestFiles.clear();
@@ -471,7 +420,6 @@ bool CoopSession::restorePartyPreferences(const std::string &text) {
             client.steerApplied = false;
             client.handedOver.clear();
             client.viewing = 0;
-            client.seatPending = false;
         }
     }
     if (text.empty()) return true;
@@ -481,6 +429,8 @@ bool CoopSession::restorePartyPreferences(const std::string &text) {
     auto version = value.as_object().if_contains("version");
     auto players = value.as_object().if_contains("players");
     auto pairedNpc = value.as_object().if_contains("pairedNpc");
+    // A Three-Player checkpoint's "seats" (issue #28) is still checked, so a
+    // malformed file is refused as before, but Host Co-op seats one guest.
     auto seats = value.as_object().if_contains("seats");
     if (!version || !version->is_int64() || version->as_int64() != 1 ||
         !players || !players->is_object() || players->as_object().size() > 64) return false;
@@ -509,15 +459,7 @@ bool CoopSession::restorePartyPreferences(const std::string &text) {
     }
     _partyPreferences = std::move(parsed);
     _pooledGuestFiles = std::move(pooled);
-    // Keep the Paired choice if a host saves again in Three-Player mode.
     if (pairedNpc) _pairedGuestNpc = static_cast<int>(pairedNpc->as_int64());
-    _layoutSeats = seats ? static_cast<int>(seats->as_int64()) : derivedLayoutSeats(_partyPreferences.size(), pairedNpc != nullptr);
-    // The players the checkpoint remembers hold its seats, unless it recorded
-    // fewer seats than names (a Three-Player campaign saved in Host Co-op):
-    // then the first guests seated take them.
-    if (_layoutSeats > 0 && _partyPreferences.size() <= static_cast<size_t>(_layoutSeats)) {
-        for (const auto &[name, npc] : _partyPreferences) _seatHolders.insert(name);
-    }
     return true;
 }
 

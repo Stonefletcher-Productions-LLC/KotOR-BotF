@@ -5,7 +5,7 @@
 
 Pick a mode, see what has been playtested, and find the next scenario that needs a run.
 
-[Two players](#two-players-four-characters) · [Three players (retired)](#three-players-three-characters) · [Shared validation](#shared-campaign-validation) · [Help test](#help-test) · [Playtest evidence](#playtest-evidence) · [Issue index](#issue-index)
+[Two players](#two-players-four-characters) · [Shared validation](#shared-campaign-validation) · [Help test](#help-test) · [Playtest evidence](#playtest-evidence) · [Issue index](#issue-index)
 
 ## Where things stand
 
@@ -14,7 +14,8 @@ Paired co-op passed a scoped Taris hideout playtest on two Windows PCs. Two two-
 | Mode | How to start | Who controls whom |
 | --- | --- | --- |
 | [Two players, four characters](#two-players-four-characters) | **Host Co-op** | The host plays the protagonist and the guest creates a character. Each player takes one recruited companion when available. |
-| [Three players, three characters](#three-players-three-characters) | Retired | Host Three-Player has been retired: Bonds of the Force is two-player only ([#245](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/245)). |
+
+Host Three-Player was retired in favour of two-player co-op; saves made in it load as Host Co-op ([#245](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/245)).
 
 **Status guide** · **Verified** means the scenario described passed. **Needs validation** means more coverage is needed. **Untested** means the full milestone still lacks a qualifying run.
 
@@ -41,27 +42,6 @@ Use **Tab** to switch between your main character and your assigned companion. T
 - [#29](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/29) Validate both party layouts against quests, combat and the installed mods · **Open**
 - [#28](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/28) Preserve campaign party assignments across sessions and player-count changes · **Open**
 - [#8](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/8) Campaign party layouts&#58; two players control four characters, three players control three · **In progress**
-- [#7](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/7) Validation&#58; modded full campaign, two-computer networking and safe release package · **In progress**
-
-## Three players, three characters
-
-![Three players, three characters playtest status](../assets/coop-three-player.svg)
-
-Host Three-Player has been retired: Bonds of the Force is two-player only ([#245](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/245)). Its milestones are kept below as a record and are no longer tested.
-
-**What to try next** · Nothing: Host Three-Player is no longer offered or tested.
-
-| Milestone | Status | What we tested and what remains |
-| --- | --- | --- |
-| Three-player real companions | **Needs validation** | Local installed tests verified two distinct guest companions, exclusive recruitment when only Trask is available, and release and reclaim. Three physical PCs and natural later-story variants remain open. [#25](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/25) · [#30](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/30) · [#35](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/35) · [#37](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/37) · [#41](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/41) |
-| Companion assignments through saves and hub visits | **Needs validation** | A three-player session on two PCs kept assignments through an Ebon Hawk save and reload. Natural forced-party and hub transitions still need coverage with three physical peers. [#25](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/25) · [#28](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/28) · [#35](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/35) |
-| Complete three-player campaign | **Untested** | The full KotOR I campaign with three players on three physical PCs remains pending, including story-controlled party changes and later campaign areas. [#7](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/7) · [#25](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/25) · [#29](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/29) |
-
-### Open work for this roadmap
-
-- [#30](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/30) Preserve companion ownership through Taris hideout and Ebon Hawk visits · **In progress**
-- [#29](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/29) Validate both party layouts against quests, combat and the installed mods · **Open**
-- [#28](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/28) Preserve campaign party assignments across sessions and player-count changes · **Open**
 - [#7](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/7) Validation&#58; modded full campaign, two-computer networking and safe release package · **In progress**
 
 ## Shared campaign validation
