@@ -40,3 +40,9 @@ bundled resource verifier, and join a BoTF session from that game copy. Verify
 an existing setup and exercise repair before shipping changes to those paths.
 Include the supported base build and any manual download steps in the release
 notes. Keep the raw handoff records, game files, and uncleared archives local.
+
+With each new installer version, also update the tracker's `summary`, the
+`release` gate and the newest installer receipt in `docs/tracker/snapshot.json`,
+then run `node docs/tracker/build.mjs --offline --write-status` and commit the
+regenerated `ROADMAPS.md` and status cards with it (issue #206). The scheduled
+tracker refresh updates only issue states, not this curated text.

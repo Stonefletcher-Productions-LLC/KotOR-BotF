@@ -2,7 +2,7 @@
 
 Bonds of the Force is a two-player, player-hosted KotOR 1 campaign.
 
-- **Host Co-op** supports two players and up to four characters. The host plays the protagonist and the guest creates a character. When two recruited companions are active, each player gets one companion and can press **Tab** to switch within their pair. Items and credits are shared within each pair.
+- **Host Co-op** supports two players and up to four characters. The host plays the protagonist and the guest creates a character. When two recruited companions are active, each player gets one companion and can press **Tab** to switch within their pair. The party shares one inventory and one credit pool.
 - **Host Three-Player** has been retired ([#245](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/245)). Saves made in it load as Host Co-op.
 
 Each player supplies their own installed game and mods. Use the exact same engine package and matching KotOR 1 resource files on every computer. The engine checks these before connecting; it does not transfer game assets.

@@ -275,6 +275,16 @@ public:
      */
     void onVisualEffectAt(int row, const glm::vec3 &position);
     /**
+     * Host: \p creature is destroyed (Area::doDestroyObject) dead or downed.
+     * When a guest has not yet been sent that state (a script killed and
+     * destroyed it in the same frame), the creature stays in the snapshots
+     * as it died until every guest has acknowledged one, so the guest's copy
+     * falls, and cries, before it goes.
+     */
+    void onFallenCreatureDestroyed(const Creature &creature);
+    /** Host: the destroyed creatures kept in the snapshots as they died (inspection). */
+    size_t hostFallenLingerCount() const { return _hostFallenLingers.size(); }
+    /**
      * Client: the visualeffects.2da rows it presents from the host's
      * applications on \p localId and not yet ended (inspection).
      */
@@ -1062,6 +1072,12 @@ private:
     int _scalePlayers {1};
     CoopEnemyScale _scale;
     std::vector<net::NetEvent> _pendingEvents;
+    /** A creature destroyed as it fell, still sent as it died (onFallenCreatureDestroyed). */
+    struct FallenLinger {
+        net::EntityState state;
+        uint32_t sinceTick {0}; // a snapshot of this tick or later carries it
+    };
+    std::map<uint32_t, FallenLinger> _hostFallenLingers;
     struct HostVfx {
         uint32_t handle {0};
         std::shared_ptr<VisualEffectPresenter::Request> request;
@@ -1632,6 +1648,8 @@ private:
     void hostSendModuleInfo(HostClient &client);
     void hostDetectModuleChange();
     std::map<uint32_t, net::EntityState> hostCaptureEntities() const;
+    net::EntityState hostCaptureEntity(const Object &object) const;
+    void hostPruneFallenLingers();
     net::WorldState hostCaptureWorld() const;
     void hostSendSnapshot(HostClient &client, const std::map<uint32_t, net::EntityState> &entities,
                           const net::WorldState &world);
@@ -1658,7 +1676,12 @@ private:
     void clientHandleMessage(const std::vector<uint8_t> &data);
     void clientEnterModule();
     void clientReceiveSnapshot(const net::Snapshot &snapshot);
-    void clientApplyRecon(const std::shared_ptr<const Recon> &recon);
+    /**
+     * Applies \p recon; \p skipped are the states the jitter buffer passed
+     * over on the way, oldest first.
+     */
+    void clientApplyRecon(const std::shared_ptr<const Recon> &recon,
+                          const std::vector<std::shared_ptr<const Recon>> &skipped = {});
     void clientApplyDueEvents();
     void clientHandleDisconnect(const std::string &reason);
     /** Whether the "Reconnecting..." box this session put up still shows. */
