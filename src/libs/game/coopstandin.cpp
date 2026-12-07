@@ -685,6 +685,14 @@ std::string CoopSession::hostStandInPause() const {
             break; // a workbench's own talk before its screen
         }
         return "conversation";
+    // Named apart from "screen": Paired Mode holds the guest's character
+    // through these (pairedGuestStaysFor) rather than rebuilding it.
+    case Game::Screen::PazaakWager:
+    case Game::Screen::PazaakSetup:
+    case Game::Screen::PazaakBoard:
+        return "pazaak";
+    case Game::Screen::Death:
+        return "death";
     default:
         if (!_game.isPairedPersonalMenu()) {
             return "screen";

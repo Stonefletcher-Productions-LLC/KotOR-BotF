@@ -882,6 +882,14 @@ public:
 
     /** Whether a corpse the area keeps passes picks to this body bag. */
     bool hasCorpseWithBodyBag(uint32_t bagId) const;
+
+    /** A corpse the area keeps: the destroyed object and its body as it lies. */
+    struct KeptCorpse {
+        std::shared_ptr<Object> owner;
+        std::shared_ptr<scene::ModelSceneNode> model;
+    };
+    /** The corpses the area keeps now, oldest first (co-op sends them to guests: #210). */
+    std::vector<KeptCorpse> keptCorpses() const;
     /** The body a corpse bag takes over, out of the scene until the bag is added. */
     std::shared_ptr<scene::ModelSceneNode> takeCorpseBagBody(uint32_t bagId);
 

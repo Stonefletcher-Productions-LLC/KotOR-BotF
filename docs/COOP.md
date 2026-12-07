@@ -12,21 +12,25 @@ protagonist's duels from outside the ring.
 
 When two recruited companions are active, each player gets one partner. The
 guest can choose their partner around the Taris hideout and Ebon Hawk, and the
-host gets the other companion. Press **Tab** to switch between the characters
-you control. Equipment stays on the character wearing it, while items and
-credits are shared within each pair. Campaign plot loot goes to the campaign
-inventory.
+host gets the other companion. When the story forces a party without the guest's
+chosen partner (Mission and Zaalbar in the Undercity, T3 at the Sith base), the
+guest is told who partners them for now and is offered the choice again. Press **Tab** to switch between the characters
+you control. Equipment stays on the character wearing it. Everything else
+goes into one party inventory and one credit pool that both players use (see
+[Shared inventory and credits](#shared-inventory-and-credits)).
 
 Personal menus leave the world running. Either player can pause or resume the
 shared simulation. The normal area-exit ready check waits for both players,
 with the existing host override.
 
-**Host Three-Player** uses Story Mode. The host plays the protagonist and up
-to two guests play recruited companions. A guest spectates when the active
-party has no eligible companion. The host retains authority over dialogue and
-scripted party changes in both modes.
+**Host Three-Player** (Story Mode) has been retired: Bonds of the Force is
+two-player only (issue #245). The Co-op screen and the launchers no longer
+offer it, and `--coop-mode story` or `coop-mode=story` from an older shortcut
+or reone.cfg hosts Host Co-op instead, so Three-Player saves load as Host
+Co-op. The host retains authority over dialogue and scripted party changes.
+The notes below on Three-Player saves still describe how those saves load.
 
-Command-line hosts can select `--coop-mode story` or `--coop-mode paired`.
+Command-line hosts use `--coop-mode paired` (the default).
 Guests joining from the menu or using `--join` follow the host's mode by
 default.
 
@@ -80,9 +84,12 @@ These rules apply when a campaign is played again:
   say *Reconnecting...*. If it fails, the Co-op screen shows the join page with
   the reason. Code: `Game::quickReconnectCoop` (`coopgame.cpp`), `CoopMenu`.
 - **Plot overrides.** When the story forces a party without a guest's companion,
-  that guest spectates but keeps their seat. Saving and loading during the
-  override keeps the original choice. When the companion returns, it goes back
-  to the same guest without a party selection.
+  a Three-Player guest spectates but keeps their seat. A Host Co-op guest gets
+  the higher of the two fielded companions for now (the default partner), with a
+  notice, and is offered the choice between the two once out of combat and
+  scenes. Saving and loading during the override keeps the original choice. When
+  the companion returns, it goes back to the same guest without a party
+  selection.
 - **A third participant.** A guest beyond the save's seats spectates first. This
   includes the second guest when a Host Co-op save is hosted as Three-Player, or
   a newcomer to a Three-Player save that recorded one guest. Accepting the join
@@ -99,7 +106,7 @@ These rules apply when a campaign is played again:
 ## Shared inventory and credits
 
 Host Co-op shares one party inventory and one credit pool, as single-player
-KotOR and Host Three-Player do. The host's party holds them, and every player
+KotOR does. The host's party holds them, and every player
 sees and uses the same items:
 
 - An item anyone picks up, loots, buys or is given by a script goes into the

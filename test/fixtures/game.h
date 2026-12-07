@@ -372,6 +372,8 @@ public:
     static void setSceneNode(Object &object, std::shared_ptr<scene::SceneNode> node);
     /** The bodies removals left in \p area: fading out, or kept as corpses. */
     static size_t releasedBodyCount(const Area &area);
+    /** Area::doDestroyObjects: the destructions queued with Area::destroyObject happen. */
+    static void destroyPendingObjects(Area &area);
     static void cacheActiveModule(Game &game, std::string name);
     static std::pair<glm::vec3, float> resolveModuleEntry(
         Module &module,
