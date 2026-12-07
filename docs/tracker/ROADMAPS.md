@@ -18,7 +18,7 @@ Paired co-op passed a scoped Taris hideout playtest on two Windows PCs. Two two-
 
 **Status guide** · **Verified** means the scenario described passed. **Needs validation** means more coverage is needed. **Untested** means the full milestone still lacks a qualifying run.
 
-**Issue snapshot (UTC)** 2026-12-07T03&#58;40&#58;56.667Z · **Evidence reviewed (UTC)** 2026-12-07T01&#58;19&#58;14.000Z
+**Issue snapshot (UTC)** 2026-12-07T03&#58;41&#58;32.570Z · **Evidence reviewed (UTC)** 2026-12-07T01&#58;19&#58;14.000Z
 
 ## Two players, four characters
 
@@ -445,12 +445,11 @@ Campaign progression, mods, networking, and release readiness affect the whole c
 
 Issue status comes from GitHub. The playtest milestones above record campaign validation.
 
-### Open issues (18)
+### Open issues (17)
 
 | Issue | Status | Updated (UTC) |
 | --- | --- | --- |
 | [#245](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/245) Two-player only&#58; remove Host Three-Player (Story Mode) after v0.2.14 | Open | 2026-12-06 |
-| [#164](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/164) Opening crawl movie flashes on the co-op host (not the guest) | Open | 2026-12-07 |
 | [#145](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/145) Install recipe&#58; remove 14 Redrob TPCs that hide installed high-res TGA reskins | Open | 2026-12-04 |
 | [#71](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/71) Publish the paired co-op Windows playtest and installer | In progress | 2026-12-06 |
 | [#49](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/49) Try multiple direct routes before asking players to use Tailscale | In progress | 2026-12-06 |
@@ -469,7 +468,7 @@ Issue status comes from GitHub. The playtest milestones above record campaign va
 | [#6](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/6) Compatibility&#58; inventory and validate Alex's full installed mod setup | In progress | 2026-12-06 |
 
 <details>
-<summary>Closed issues (56)</summary>
+<summary>Closed issues (57)</summary>
 
 | Issue | Status | Updated (UTC) |
 | --- | --- | --- |
@@ -488,6 +487,7 @@ Issue status comes from GitHub. The playtest milestones above record campaign va
 | [#167](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/167) Guest sees a plain black screen while waiting for the host (host in the opening crawl, join unanswered) | Closed | 2026-12-06 |
 | [#166](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/166) Host stuck on the party-selection screen when Trask joins (Add/OK/Cancel do nothing) | Closed | 2026-12-05 |
 | [#165](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/165) Trask's head renders partly see-through in the opening conversation (host) | Closed | 2026-12-05 |
+| [#164](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/164) Opening crawl movie flashes on the co-op host (not the guest) | Closed | 2026-12-07 |
 | [#163](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/163) Paired guest who asks to join before the opening crawl is never prompted, stays a spectator | Closed | 2026-12-05 |
 | [#107](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/107) Choose the co-op layout when hosting a loaded campaign | Closed | 2026-12-04 |
 | [#86](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/86) Restore the merge-kept-off tests that need fixture services | Closed | 2026-12-04 |
