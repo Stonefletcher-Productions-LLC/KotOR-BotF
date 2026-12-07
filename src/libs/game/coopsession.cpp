@@ -2193,6 +2193,24 @@ std::map<uint32_t, EntityState> CoopSession::hostCaptureEntities() const {
         }
         result.emplace(object->id(), std::move(state));
     }
+    // The bodies the host keeps of destroyed creatures (#210): a guest that
+    // saw them die keeps its own until the host lets them fade, and one that
+    // joins or rejoins later is sent them as dead creatures to lay down. They
+    // are no objects of the area any more, so the loop above never sees them.
+    for (const auto &corpse : module->area()->keptCorpses()) {
+        const auto &owner = corpse.owner;
+        if (!owner || owner->type() != ObjectType::Creature || result.count(owner->id()) || owner == player) {
+            continue;
+        }
+        std::string key;
+        if (auto found = _hostKeys.find(owner->id()); found != _hostKeys.end()) {
+            key = found->second;
+        }
+        auto state = CoopReplication::captureCorpse(*owner, key, corpse.model.get());
+        hostFillLook(static_cast<const Creature &>(*owner), state.look);
+        state.look.playerName.clear();
+        result.emplace(owner->id(), std::move(state));
+    }
     return result;
 }
 
@@ -2224,15 +2242,18 @@ void CoopSession::hostFillLook(const Creature &creature, EntityLook &look) const
         look.colour = chatColourFor(0);
     }
     if (!isStandIn(creature.id()) && !creature.blueprintResRef().empty()) {
-        // The host's player built from a template (warp, a party member's
-        // template) can wear a head the template does not give: a client
-        // building it from the template showed another head model.
-        if (_game.party().getLeader().get() == &creature) {
-            look.headRow = static_cast<int16_t>(std::clamp(creature.headRow(), -1, 32767));
+        // A party character from a template (the host's player after a warp,
+        // p_carth, Taris's p_bastila, p_cand and p_t3m4, a companion a guest
+        // plays) wears what the party gave it, not what its template does: a
+        // client building it from the template showed the template's head,
+        // body and armour (#210). An NPC from a template builds its own look.
+        auto &party = _game.party();
+        if (!party.isMember(creature) && party.getLeader().get() != &creature && !isPlayerControlled(creature.id())) {
+            return;
         }
-        return;
     }
-    // Stand-ins and template-less retail save creatures need the whole look.
+    // Stand-ins, template-less retail save creatures and party characters
+    // need the whole look.
     look.headRow = static_cast<int16_t>(std::clamp(creature.headRow(), -1, 32767));
     auto presentation = creature.presentation();
     look.bodyVariation = static_cast<int16_t>(std::clamp(presentation.bodyVariation, 0, 25));
