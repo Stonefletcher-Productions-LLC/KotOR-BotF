@@ -90,24 +90,29 @@ public:
     virtual Pose pose() const = 0;
     /** Put it there (a reset or a rewind), no collision. */
     virtual void place(const Pose &pose) = 0;
-    /** One input tick of steering under `input` (moving), with the shared movement code. */
-    virtual void step(const Input &input) = 0;
+    /**
+     * One input tick of steering under `input` (moving), with the shared
+     * movement code. Returns whether the step went into or out of something
+     * that notices (a trigger, an encounter, an area of effect): the host
+     * never takes such a step back, or the trigger's OnEnter runs again.
+     */
+    virtual bool step(const Input &input) = 0;
 };
 
 /** A Body made of three functions. */
 class FunctionBody : public Body {
 public:
-    FunctionBody(std::function<Pose()> pose, std::function<void(const Pose &)> place, std::function<void(const Input &)> step) :
+    FunctionBody(std::function<Pose()> pose, std::function<void(const Pose &)> place, std::function<bool(const Input &)> step) :
         _pose(std::move(pose)), _place(std::move(place)), _step(std::move(step)) {
     }
     Pose pose() const override { return _pose(); }
     void place(const Pose &pose) override { _place(pose); }
-    void step(const Input &input) override { _step(input); }
+    bool step(const Input &input) override { return _step(input); }
 
 private:
     std::function<Pose()> _pose;
     std::function<void(const Pose &)> _place;
-    std::function<void(const Input &)> _step;
+    std::function<bool(const Input &)> _step;
 };
 
 /**
@@ -117,29 +122,57 @@ private:
  * input) rewinds the few steps it should have changed and steps them again,
  * when nothing else moved the creature meanwhile, so a stop or a turn lands
  * where it did on the guest. One that arrives early waits for its tick.
+ *
+ * The guest's ticks are not trusted: each step costs a host tick gone by
+ * (`now`: the host's ticks, with the ones a frame hitch dropped), saved up
+ * for at most kMaxCreditTicks, so a guest whose ticks run fast does not run
+ * its creature fast; and a tick further ahead than the host could reach
+ * within a second is taken as that far.
  */
 class HostSteerTimeline {
 public:
     /** Steps the host can take back (about a quarter of a second at 30 ticks a second). */
     static constexpr int kMaxRewindTicks = 8;
-    /** Inputs this many ticks ahead of the host make it take two steps a tick until it catches up. */
+    /** Inputs this many ticks ahead of the host (past the start margin) make it take two steps a tick until it catches up. */
     static constexpr uint32_t kCatchUpTicks = 4;
-    static constexpr size_t kMaxPending = 64;
+    /**
+     * A start waits this many host ticks after the one it arrived in: the
+     * inputs that follow it arrive up to that much later than it did and
+     * still land on their ticks, with no rewind.
+     */
+    static constexpr uint32_t kStartMarginTicks = 2;
+    /** An input tick further ahead than the host can step within this many ticks (a second) is taken as that far. */
+    static constexpr uint32_t kMaxAheadTicks = 30;
+    /** A stop that is the newest input is taken this many host ticks after it arrived, before its tick if need be. */
+    static constexpr uint32_t kStopWaitTicks = 8;
+    /**
+     * Host ticks gone by without a step are saved up to this many (two
+     * seconds): after a stall the host catches up that far, and no further.
+     */
+    static constexpr uint32_t kMaxCreditTicks = 60;
+    static constexpr size_t kMaxPending = 256;
 
     struct TickResult {
         int steps {0};   // steps taken (the creature moved under steering)
         int rewound {0}; // steps taken back for an input that arrived late
         bool held {false};
         bool stopped {false}; // a stop was reached this tick
+        bool kept {false};    // a late input was not rewound past a step into or out of a trigger
     };
 
-    /** A newer steering input (the caller drops stale seqs). */
-    void receive(const Input &input);
+    /** A newer steering input (the caller drops stale seqs), arriving at host time `now`. */
+    void receive(const Input &input, uint64_t now);
+    /** The same, at the time of the last tick. */
+    void receive(const Input &input) { receive(input, _now); }
     /**
-     * One host tick. `allowed`: the host lets the creature move now; when it
-     * does not, the inputs are spent without a step (the guest sees Held).
+     * One host tick, at host time `now` (one more each tick, more after a
+     * frame hitch dropped some). `allowed`: the host lets the creature move
+     * now; when it does not, the inputs are spent without a step (the guest
+     * sees Held).
      */
-    TickResult tick(Body &body, bool allowed);
+    TickResult tick(Body &body, bool allowed, uint64_t now);
+    /** The same, one tick after the last. */
+    TickResult tick(Body &body, bool allowed) { return tick(body, allowed, _now + 1); }
     /**
      * Ends the steering (a timeout, a refusal, another creature): what is
      * pending goes. The cursor stays: steering that starts again never steps
@@ -158,21 +191,38 @@ public:
     size_t pending() const { return _pending.size(); }
 
 private:
+    struct Pending {
+        Input input;
+        uint64_t at {0}; // host time it arrived
+    };
+
     struct Stepped {
         uint32_t tick {0};
+        Input input; // stepped under
+        bool crossed {false};
         Pose before;
         Pose after;
     };
 
     bool _active {false};
-    uint32_t _cursor {0}; // the next input tick to step
+    bool _resumable {false}; // stopped by the host (a timeout, a refusal), not by the guest's stop
+    uint32_t _cursor {0};    // the next input tick to step
     Input _current;
-    std::deque<Input> _pending;
+    std::deque<Pending> _pending;
     std::deque<Stepped> _ring;
     uint32_t _ackSeq {0};
     uint32_t _ackTick {0};
+    uint64_t _now {0};
+    uint32_t _lastTick {0}; // of the newest input received
+    bool _clockStarted {false};
+    uint64_t _creditNow {0};
+    uint32_t _credit {0}; // host ticks gone by and not yet stepped (at most kMaxCreditTicks)
 
-    bool rewindable(uint32_t tick, const Body &body) const;
+    void advanceClock(uint64_t now);
+    /** The furthest input tick taken: what the host could step within kMaxAheadTicks from `from`. */
+    uint32_t reach(uint32_t from) const;
+    /** Takes back the steps a late input should have changed (none past one that crossed something). */
+    void rewind(Body &body, TickResult &result);
 };
 
 /**
@@ -245,10 +295,12 @@ public:
     static constexpr int kSettleTicks = 30;
     static constexpr size_t kMaxHistory = 150;
     /**
-     * Host states in a row passed over for an older input before one is taken
-     * anyway (the host rewinds HostSteerTimeline::kMaxRewindTicks at most).
+     * Input ticks of host states passed over for an older input before one
+     * is taken anyway: the host rewinds HostSteerTimeline::kMaxRewindTicks
+     * at most, and holds a start kStartMarginTicks. Ticks, not states: the
+     * host may send fewer states than ticks.
      */
-    static constexpr int kMaxWaits = 10;
+    static constexpr uint32_t kMaxWaitTicks = HostSteerTimeline::kMaxRewindTicks + HostSteerTimeline::kStartMarginTicks;
     /** At most this many ticks the host is ahead are stepped on taking over from it. */
     static constexpr uint32_t kResumeMaxTicks = 30;
 
@@ -324,6 +376,7 @@ private:
     uint32_t _stopSeq {0};
     int _settle {0};
     int _waits {0};
+    uint32_t _waitFrom {0}; // the input tick of the first host state passed over
     std::deque<Entry> _history;
     bool _haveAck {false};
     AckState _ackState {AckState::Idle};

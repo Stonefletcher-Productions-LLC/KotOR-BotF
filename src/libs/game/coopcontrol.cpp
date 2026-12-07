@@ -124,7 +124,13 @@ void CoopSession::hostHandleSteer(HostClient &client, const Steer &steer) {
         // No input tick (a tool, a test): from the next step.
         input.tick = client.steerTimeline.active() ? client.steerTimeline.cursor() : 0;
     }
-    client.steerTimeline.receive(input);
+    client.steerTimeline.receive(input, hostSteerNow());
+}
+
+uint64_t CoopSession::hostSteerNow() const {
+    // The host's ticks, with the ones a frame hitch dropped: the time the
+    // guest's input ticks are measured against (HostSteerTimeline::budget).
+    return _game.tickCount() + _game._simClock.droppedSteps();
 }
 
 net::OwnSteerAck CoopSession::hostOwnSteerAck(const HostClient &client) const {
@@ -168,6 +174,7 @@ void CoopSession::hostApplySteering() {
     uint64_t tick = _game.tickCount();
     float dt = _game.tickSeconds();
     auto timeout = static_cast<uint64_t>(std::ceil(kSteerTimeoutSeconds * static_cast<float>(_game.tickRate())));
+    const uint64_t now = hostSteerNow();
     for (auto &[connection, client] : _clients) {
         if (!client.welcomed || !client.steerSeen) {
             continue;
@@ -219,10 +226,13 @@ void CoopSession::hostApplySteering() {
                 actor->clearPath();
                 const bool canMove = (actor->effectAIStateMask() & Creature::kAIStateMove) != 0;
                 // Driven as the host's keys drive its leader (driveLeader):
-                // pushed past companions, slid along walls and the edges of
-                // ground it cannot walk on, never stepped onto it. The steps
-                // go in the client's input-tick order (cooppredict.h); the
-                // client steps its own creature the same way, ahead of us.
+                // past friends (canPassThrough), slid along walls and the
+                // edges of ground it cannot walk on, never stepped onto it.
+                // Unlike the leader in TSL it pushes no one aside
+                // (canPushAside is the leader's), and nor does the client's
+                // prediction. The steps go in the client's input-tick order
+                // (cooppredict.h); the client steps its own creature the
+                // same way, ahead of us.
                 cooppredict::FunctionBody body(
                     [&]() { return cooppredict::Pose {actor->position(), actor->getFacing()}; },
                     [&](const cooppredict::Pose &pose) {
@@ -232,6 +242,7 @@ void CoopSession::hostApplySteering() {
                     },
                     [&](const cooppredict::Input &input) {
                         const bool run = input.run && !actor->isRunLimited();
+                        const glm::vec3 origin = actor->position();
                         switch (steerCreature(_game, area, actor, input.facing, (run ? actor->runSpeed() : actor->walkSpeed()) * dt)) {
                         case DriveStep::Turned:
                             ++client.steerTurned;
@@ -275,8 +286,14 @@ void CoopSession::hostApplySteering() {
                             client.steerStayRun = 0;
                             break;
                         }
+                        // Into or out of a trigger, an encounter or an area
+                        // of effect: never taken back (its OnEnter ran).
+                        return area.stepCrossesOccupancy(origin, actor->position());
                     });
-                auto result = client.steerTimeline.tick(body, canMove);
+                auto result = client.steerTimeline.tick(body, canMove, now);
+                if (result.kept) {
+                    ++client.steerRewindsKept;
+                }
                 client.steerRewound += static_cast<uint64_t>(result.rewound);
                 if (result.steps > 1 + result.rewound) {
                     ++client.steerCatchUps;
@@ -303,8 +320,8 @@ void CoopSession::hostApplySteering() {
                 // Held mid-swing, knocked down or restricted: the inputs are
                 // spent without a step, and the guest hears "held".
                 cooppredict::FunctionBody still([&]() { return cooppredict::Pose {a.position(), a.getFacing()}; },
-                                                [](const cooppredict::Pose &) {}, [](const cooppredict::Input &) {});
-                client.steerTimeline.tick(still, false);
+                                                [](const cooppredict::Pose &) {}, [](const cooppredict::Input &) { return false; });
+                client.steerTimeline.tick(still, false, now);
                 client.steerHeldUntil = heldUntil;
                 a.noteDirectControl(); // held mid-swing: still the player's, not idle
                 const char *why = a.isKnockedDown()                     ? "knocked_down"
@@ -325,7 +342,13 @@ void CoopSession::hostApplySteering() {
         } else if (client.steerTimeline.busy()) {
             ++client.steerRefused[!controlled ? "no_creature" : (_game.isPaused() ? "paused" : "stale_actor")];
             if (_game.isPaused()) {
+                // The inputs are spent as their ticks go by, without a step:
+                // after the pause the creature does not walk off the keys
+                // held during it.
                 client.steerHeldUntil = heldUntil;
+                cooppredict::FunctionBody still([]() { return cooppredict::Pose(); }, [](const cooppredict::Pose &) {},
+                                                [](const cooppredict::Input &) { return false; });
+                client.steerTimeline.tick(still, false, now);
             } else {
                 client.steerTimeline.stop();
             }
@@ -517,18 +540,46 @@ void CoopSession::clientPredictTick(float dt) {
     }
     // One input tick a client tick: the input in force now (sent between
     // the last tick and this one, or before) is this tick's step, here and
-    // on the host.
-    ++_inputTick;
-    _predictor.advance(dt);
-    auto input = _guestInputs.at(_inputTick);
-    input.tick = _inputTick; // the tick it is stepped at (the history goes by it)
-    _guestInputs.advance(_inputTick);
-    clientPredictStep(input);
+    // on the host. The input ticks keep to the clock: the ticks a frame
+    // hitch dropped are steps on the host too, so they are counted and
+    // stepped here; while a movie plays (clientTick then runs each frame)
+    // they go by at the tick rate.
+    uint64_t ticks = 1;
+    if (_game._movie) {
+        const float step = _game.tickSeconds();
+        _predictMovieSeconds += dt;
+        ticks = step > 0.0f ? static_cast<uint64_t>(_predictMovieSeconds / step) : 0;
+        _predictMovieSeconds -= static_cast<float>(ticks) * step;
+        dt = step;
+    } else {
+        _predictMovieSeconds = 0.0f;
+        const uint64_t dropped = _game._simClock.droppedSteps();
+        if (_predictDroppedKnown && dropped > _predictDropped) {
+            ticks += dropped - _predictDropped;
+        }
+        _predictDropped = dropped;
+        _predictDroppedKnown = true;
+    }
+    // More than the history holds is counted, not stepped (a correction follows).
+    const uint64_t counted = ticks > cooppredict::GuestPredictor::kMaxHistory ? ticks - cooppredict::GuestPredictor::kMaxHistory : 0;
+    _inputTick += static_cast<uint32_t>(counted);
+    for (uint64_t i = counted; i < ticks; ++i) {
+        ++_inputTick;
+        _predictor.advance(dt);
+        auto input = _guestInputs.at(_inputTick);
+        input.tick = _inputTick; // the tick it is stepped at (the history goes by it)
+        _guestInputs.advance(_inputTick);
+        clientPredictStep(input);
+    }
 }
 
 void CoopSession::clientPredictStep(const cooppredict::Input &input) {
     if (_module.generation != _predictGeneration || controlledHostId() != _predictOwner) {
-        _predictor.reset(_module.generation != _predictGeneration ? "module" : "new_creature");
+        if (_module.generation != _predictGeneration) {
+            _predictor.reset("module");
+        } else {
+            clientPredictRelease(_predictOwner, "new_creature");
+        }
         _predictGeneration = _module.generation;
         _predictOwner = controlledHostId();
         _predictAckTick = 0;
@@ -610,7 +661,7 @@ cooppredict::FunctionBody CoopSession::clientPredictBody(const std::shared_ptr<C
         },
         [this, creature, area](const cooppredict::Input &input) {
             if (!area) {
-                return;
+                return false;
             }
             // The host's speeds (its effects and encumbrance), as its last state said.
             float speed;
@@ -620,6 +671,7 @@ cooppredict::FunctionBody CoopSession::clientPredictBody(const std::shared_ptr<C
                 speed = input.run && !creature->isRunLimited() ? creature->runSpeed() : creature->walkSpeed();
             }
             steerCreature(_game, *area, creature, input.facing, speed * _game.tickSeconds());
+            return false; // the host's steps set triggers off; these never do (Area::QuietSteps)
         });
 }
 
@@ -651,7 +703,28 @@ void CoopSession::clientRestoreOthers(const SavedPositions &saved) {
 }
 
 cooppredict::Pose CoopSession::clientHostOwnPose(const Creature &creature) const {
-    auto replica = _replicas.find(controlledHostId());
+    return clientHostPoseOf(controlledHostId(), creature);
+}
+
+void CoopSession::clientPredictRelease(uint32_t hostId, const char *why) {
+    // Left at its predicted place, a creature switched away from mid-run
+    // stood there, a round trip ahead of the host, until the host moved it
+    // again.
+    if (_predictor.drawing() && hostId) {
+        if (auto creature = std::dynamic_pointer_cast<Creature>(localObjectForHost(hostId))) {
+            const auto pose = clientHostPoseOf(hostId, *creature);
+            creature->setPosition(pose.position);
+            creature->setFacing(pose.facing);
+            if (auto module = _game.module(); module && module->area()) {
+                module->area()->determineObjectRoom(*creature);
+            }
+        }
+    }
+    _predictor.reset(why);
+}
+
+cooppredict::Pose CoopSession::clientHostPoseOf(uint32_t hostId, const Creature &creature) const {
+    auto replica = _replicas.find(hostId);
     if (replica == _replicas.end() || !replica->second.localId) {
         return cooppredict::Pose {creature.position(), creature.getFacing()};
     }

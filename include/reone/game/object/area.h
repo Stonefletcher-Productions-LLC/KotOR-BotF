@@ -608,6 +608,14 @@ public:
     void noteStepRefusal(const char *refusal) { _lastStepRefusal = refusal; }
 
     /**
+     * Co-op fork: whether a step from \p from to \p to goes into or out of,
+     * or through the edge of, a trigger, an encounter, an area of effect or
+     * a door's outline: what stepCreatureTo announces. The host never takes
+     * such a step back (an OnEnter would run again on the step after).
+     */
+    bool stepCrossesOccupancy(const glm::vec3 &from, const glm::vec3 &to) const;
+
+    /**
      * Co-op fork: while one is alive, stepCreatureTo only moves the creature:
      * no party trail, no triggers, encounters or areas of effect. A co-op
      * guest predicts its own creature's steps with it (the host runs those).

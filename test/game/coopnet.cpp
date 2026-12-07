@@ -102,6 +102,7 @@
 #include "reone/graphics/model.h"
 #include "reone/graphics/modelnode.h"
 #include "reone/scene/node/model.h"
+#include "reone/scene/node/trigger.h"
 
 using namespace reone;
 using namespace reone::game;
@@ -2076,6 +2077,12 @@ void reone::game::TestGameModule::advanceTick(Game &game) {
     ++game._tickCount;
 }
 
+void reone::game::TestGameModule::shapeTrigger(Trigger &trigger, const glm::vec3 &position, std::vector<glm::vec3> geometry) {
+    trigger.setPosition(position);
+    trigger._geometry = std::move(geometry);
+    trigger.loadAppearance();
+}
+
 void reone::game::TestGameModule::setDoorLink(Door &door, std::string module, std::string entry) {
     door._linkedToModule = std::move(module);
     door._linkedTo = std::move(entry);
@@ -3179,6 +3186,47 @@ public:
     static void updateTerminals(CoopSession &session) {
         session.hostUpdateTerminals();
     }
+
+    /** The host's newest state has \p hostId at \p position. */
+    static void setReplicaPose(CoopSession &session, uint32_t hostId, const glm::vec3 &position, float facing) {
+        auto &state = session._replicas[hostId].state;
+        state.position = net::Vec3 {position.x, position.y, position.z};
+        state.facing = facing;
+    }
+
+    /** The guest predicts \p hostId's creature one step of \p offset ahead of the host's state (a run). */
+    static void predictAhead(CoopSession &session, uint32_t hostId, const glm::vec3 &offset) {
+        session._predictGeneration = session._module.generation;
+        session._predictOwner = hostId;
+        auto creature = std::dynamic_pointer_cast<Creature>(session.localObjectForHost(hostId));
+        ASSERT_TRUE(creature);
+        cooppredict::FunctionBody body(
+            [creature]() { return cooppredict::Pose {creature->position(), creature->getFacing()}; },
+            [creature](const cooppredict::Pose &pose) {
+                creature->setPosition(pose.position);
+                creature->setFacing(pose.facing);
+            },
+            [creature, offset](const cooppredict::Input &) {
+                creature->setPosition(creature->position() + offset);
+                return false;
+            });
+        cooppredict::Input input;
+        input.seq = 1;
+        input.tick = 1;
+        input.moving = true;
+        session._predictor.tick(body, input, true, "on", body.pose());
+    }
+
+    static bool predicting(const CoopSession &session) {
+        return session._predictor.active();
+    }
+
+    /** The guest's next input tick, with the keys up. */
+    static void predictStep(CoopSession &session) {
+        cooppredict::Input input;
+        input.tick = 2;
+        session.clientPredictStep(input);
+    }
 };
 
 } // namespace game
@@ -3272,6 +3320,26 @@ TEST_F(CoopClientSessionTest, a_guest_whose_host_is_gone_leaves_the_host_s_conve
     EXPECT_FALSE(replica.isReplica());
     EXPECT_EQ(Game::Screen::InGame, _game->currentScreen());
     TestGameModule::setConversation(*_game, nullptr);
+}
+
+// Review of #272, finding 6: control passed to another creature while the
+// guest ran. The prediction was dropped with the creature left where it had
+// predicted it, a run ahead of the host, until the host moved it again.
+TEST_F(CoopClientSessionTest, a_creature_switched_away_from_mid_run_goes_back_to_where_the_host_has_it) {
+    TestCoopSession::joinLoadedVisit(*_session, 1);
+    TestCoopSession::bindReplica(*_session, kHostPlayer, _player->id());
+    TestCoopSession::bindReplica(*_session, kHostSith, _sith->id());
+    const glm::vec3 host = _player->position();
+    TestCoopSession::setReplicaPose(*_session, kHostPlayer, host, _player->getFacing());
+    TestCoopSession::setGuestSlot(*_session, 2, kHostPlayer);
+    TestCoopSession::predictAhead(*_session, kHostPlayer, glm::vec3(0.5f, 0.0f, 0.0f));
+    ASSERT_TRUE(TestCoopSession::predicting(*_session));
+    ASSERT_NEAR(0.5f, glm::distance(host, _player->position()), 1e-5f);
+
+    TestCoopSession::setGuestSlot(*_session, 2, kHostSith); // the guest controls another creature now
+    TestCoopSession::predictStep(*_session);
+    EXPECT_FALSE(TestCoopSession::predicting(*_session));
+    EXPECT_LT(glm::distance(host, _player->position()), 1e-5f) << "where the host has it, not a run ahead";
 }
 
 // Issue #171: the guest's window lost focus and its frames slept, so
@@ -4435,6 +4503,10 @@ TEST_F(CoopStoryRosterSessionTest, the_host_steps_from_the_guest_s_input_ticks_a
     auto steer = steerMessage(1, id, true, glm::half_pi<float>(), true);
     steer.tick = 500;
     _client.send(steer);
+    for (uint32_t i = 0; i < cooppredict::HostSteerTimeline::kStartMarginTicks; ++i) {
+        tick(); // the start margin: inputs that follow it a little late still land on their ticks
+    }
+    EXPECT_EQ(start, companion->position());
     for (int i = 0; i < 3; ++i) {
         tick(); // input ticks 500, 501, 502
     }
@@ -4462,6 +4534,120 @@ TEST_F(CoopStoryRosterSessionTest, the_host_steps_from_the_guest_s_input_ticks_a
     }
     EXPECT_EQ(502, status.at("ackTick").to_number<int64_t>());
     EXPECT_EQ("idle", status.at("ackState").as_string());
+}
+
+// Review of #272, finding 1: a keepalive that arrived after its tick
+// rewound the host's steps and stepped them again under the same keys. A step
+// into a trigger, stepped again from outside, ran the trigger's OnEnter twice.
+TEST_F(CoopStoryRosterSessionTest, a_late_keepalive_or_change_does_not_run_a_trigger_s_on_enter_again) {
+    _player->setMaxHitPoints(30);
+    _player->setCurrentHitPoints(30);
+    join();
+    tick();
+    uint32_t id = controlledId();
+    auto companion = _game->getObjectById<Creature>(id);
+    ASSERT_TRUE(companion);
+    const glm::vec3 start = companion->position();
+    const float step = companion->runSpeed() * _game->tickSeconds();
+    ASSERT_GT(step, 0.0f);
+    // Real trigger shapes, so a creature stepping in is noticed.
+    ON_CALL(_sceneGraph, newTrigger(_)).WillByDefault(Invoke([this](std::vector<glm::vec3> geometry) {
+        return std::make_shared<scene::TriggerSceneNode>(std::move(geometry), _sceneGraph, _engine.services().graphics,
+                                                         _engine.services().audio, _engine.services().resource);
+    }));
+    int fetched = 0;
+    EXPECT_CALL(_engine.resourceModule().scripts(), get("cp_on_enter")).WillRepeatedly(Invoke([&](const std::string &) {
+        ++fetched;
+        return std::shared_ptr<script::ScriptProgram>();
+    }));
+    auto trigger = _game->newTrigger();
+    trigger->setTag("cp_trigger");
+    trigger->setOnEnter("cp_on_enter");
+    // Its edge half way through input tick 502's step (east, +x).
+    const float edge = start.x + 2.5f * step;
+    TestGameModule::shapeTrigger(*trigger, glm::vec3(edge + 2.0f, start.y, start.z),
+                                 {glm::vec3(-2.0f, -2.0f, 0.0f), glm::vec3(2.0f, -2.0f, 0.0f),
+                                  glm::vec3(2.0f, 2.0f, 0.0f), glm::vec3(-2.0f, 2.0f, 0.0f)});
+    _area->add(trigger);
+    ASSERT_FALSE(trigger->isIn(start));
+    ASSERT_TRUE(trigger->isIn(start + glm::vec3(3.0f * step, 0.0f, 0.0f)));
+
+    const float east = -glm::half_pi<float>(); // direction (1, 0)
+    auto steer = steerMessage(1, id, true, east, true);
+    steer.tick = 500;
+    _client.send(steer);
+    for (uint32_t i = 0; i < cooppredict::HostSteerTimeline::kStartMarginTicks + 5; ++i) {
+        tick(); // the margin, then input ticks 500..504: in at 502
+    }
+    ASSERT_TRUE(trigger->isTenant(companion));
+    const int once = fetched;
+    ASSERT_GT(once, 0) << "its OnEnter ran";
+
+    // A keepalive the link held back, from before the step in: the keys it
+    // says were stepped already.
+    auto keepalive = steerMessage(2, id, true, east, true);
+    keepalive.tick = 501;
+    _client.transport->send(_client.connection, net::encode(keepalive), net::SendMode::Unreliable);
+    tick();
+    auto status = _session->statusJson().at("clients").as_array()[0].as_object().at("steer").as_object();
+    EXPECT_EQ(0, status.at("rewound").to_number<int64_t>());
+    EXPECT_EQ(once, fetched);
+
+    // A walk from before the step in: taken back to the step in, no further.
+    auto walk = steerMessage(3, id, true, east, false);
+    walk.tick = 501;
+    _client.transport->send(_client.connection, net::encode(walk), net::SendMode::Unreliable);
+    tick();
+    tick();
+    status = _session->statusJson().at("clients").as_array()[0].as_object().at("steer").as_object();
+    EXPECT_EQ(3, status.at("rewound").to_number<int64_t>()) << "503..505 again, under the walk";
+    EXPECT_EQ(1, status.at("rewindsKept").to_number<int64_t>());
+    EXPECT_EQ(once, fetched) << "the trigger's OnEnter ran once";
+    EXPECT_TRUE(trigger->isTenant(companion));
+}
+
+// Review of #272, finding 2: paused, the host kept a guest's inputs and, on
+// unpausing, stepped through all of them: the creature ran on with the keys
+// long up.
+TEST_F(CoopStoryRosterSessionTest, keys_held_through_the_host_s_pause_do_not_walk_after_it) {
+    _player->setMaxHitPoints(30);
+    _player->setCurrentHitPoints(30);
+    join();
+    tick();
+    uint32_t id = controlledId();
+    auto companion = _game->getObjectById<Creature>(id);
+    ASSERT_TRUE(companion);
+    const float east = -glm::half_pi<float>();
+    auto steer = steerMessage(1, id, true, east, true);
+    steer.tick = 500;
+    _client.send(steer);
+    for (uint32_t i = 0; i < cooppredict::HostSteerTimeline::kStartMarginTicks + 3; ++i) {
+        tick(); // the margin, then 500..502
+    }
+    _game->setPausedNow(true);
+    const glm::vec3 paused = companion->position();
+    uint32_t seq = 1;
+    for (uint32_t inputTick = 503; inputTick < 520; ++inputTick) {
+        auto keepalive = steerMessage(++seq, id, true, east, true);
+        keepalive.tick = inputTick + 2;
+        _client.transport->send(_client.connection, net::encode(keepalive), net::SendMode::Unreliable);
+        tick();
+        ASSERT_EQ(paused, companion->position()) << "nothing moves in a pause";
+    }
+    auto stop = steerMessage(++seq, id, false, east, true);
+    stop.tick = 522;
+    _client.send(stop);
+    for (int i = 0; i < 4; ++i) {
+        tick();
+    }
+    _game->setPausedNow(false);
+    for (int i = 0; i < 10; ++i) {
+        tick();
+    }
+    EXPECT_EQ(paused, companion->position()) << "the keys held during the pause were spent there";
+    auto status = _session->statusJson().at("clients").as_array()[0].as_object().at("steer").as_object();
+    EXPECT_EQ(522, status.at("ackTick").to_number<int64_t>());
+    EXPECT_GT(status.at("refused").as_object().at("paused").to_number<int64_t>(), 0);
 }
 
 TEST_F(CoopStoryRosterSessionTest, steering_names_only_the_guest_s_own_creature_and_waits_out_conversations) {

@@ -49,22 +49,34 @@ constexpr int64_t kTickMicros = 1000000 / kTickRate;
 constexpr float kEast = -glm::half_pi<float>(); // direction (-sin, cos) = (1, 0)
 constexpr float kNorth = 0.0f;                  // (0, 1)
 
-/** A creature on an open plane; the host's may have a wall at x = wallX the guest's does not. */
+/**
+ * A creature on an open plane; the host's may have a wall at x = wallX the
+ * guest's does not, and a trigger beyond x = triggerX whose OnEnter counts
+ * each step into it (as Area::checkTriggersIntersection runs it).
+ */
 class FakeBody : public Body {
 public:
     Pose p;
     float wallX {std::numeric_limits<float>::infinity()};
+    float triggerX {std::numeric_limits<float>::infinity()};
+    int enters {0};
 
     Pose pose() const override { return p; }
     void place(const Pose &pose) override { p = pose; }
-    void step(const Input &input) override {
+    bool step(const Input &input) override {
         const float speed = input.run ? kRunSpeed : kWalkSpeed;
         glm::vec3 next = p.position + glm::vec3(-std::sin(input.facing), std::cos(input.facing), 0.0f) * (speed * kDt);
         if (next.x > wallX) {
             next.x = wallX;
         }
+        const bool wasIn = p.position.x >= triggerX;
+        const bool isIn = next.x >= triggerX;
+        if (isIn && !wasIn) {
+            ++enters;
+        }
         p.position = next;
         p.facing = input.facing;
+        return wasIn != isIn;
     }
 };
 
@@ -91,6 +103,13 @@ public:
     /** Nothing gets through in either direction from stallFrom until stallUntil; then all of it, in order. */
     int64_t stallFrom {-1};
     int64_t stallUntil {-1};
+    /** Frame hitches: no host (guest) frame from hitchFrom until hitchUntil; then at most kMaxTicksPerFrame ticks, the rest dropped. */
+    int64_t hostHitchFrom {-1};
+    int64_t hostHitchUntil {-1};
+    int64_t guestHitchFrom {-1};
+    int64_t guestHitchUntil {-1};
+    /** The share of the guest's unreliable updates lost. */
+    double loss {0.0};
     /** The keys by the input tick whose step is in progress (sampled every frame). */
     std::function<Keys(uint32_t)> keys = [](uint32_t) { return Keys(); };
     /** The keys by the time, when set (for changes between ticks). */
@@ -108,7 +127,9 @@ public:
     GuestPredictor predictor;
     GuestInputs inputs;
     uint32_t hostTicks {0};
+    uint64_t hostNow {0}; // the host's ticks, with the ones a hitch dropped (CoopSession::hostSteerNow)
     uint32_t guestTicks {0};
+    int rewound {0};
     float maxError {0.0f};
     int reconciled {0};
     int frames {0};
@@ -121,18 +142,32 @@ public:
         const int64_t end = _now + static_cast<int64_t>(seconds * 1e6);
         for (; _now < end; _now += 1000) {
             deliver();
-            if (_now >= _nextHost) {
-                _nextHost += kTickMicros;
-                hostTick();
+            if (_now >= _nextHost && !(_now >= hostHitchFrom && _now < hostHitchUntil)) {
+                // The ticks due (FixedStepClock): after a hitch, at most
+                // kMaxTicksPerFrame of them, the rest dropped.
+                int due = 0;
+                while (_now >= _nextHost) {
+                    _nextHost += kTickMicros;
+                    ++due;
+                }
+                const int ran = std::min(due, kMaxTicksPerFrame);
+                hostNow += static_cast<uint64_t>(due - ran);
+                for (int i = 0; i < ran; ++i) {
+                    hostTick();
+                }
             }
             if (_now >= _nextFrame) {
                 _nextFrame += frameMicros;
-                guestFrame();
+                if (!(_now >= guestHitchFrom && _now < guestHitchUntil)) {
+                    guestFrame();
+                }
             }
         }
     }
 
     double now() const { return static_cast<double>(_now) / 1e6; }
+
+    static constexpr int kMaxTicksPerFrame = 5; // FixedStepClock::kDefaultMaxSteps
 
 private:
     struct Snap {
@@ -181,6 +216,9 @@ private:
     }
 
     void send(const Input &input, bool reliable) {
+        if (!reliable && loss > 0.0 && std::uniform_real_distribution<double>(0.0, 1.0)(_rng) < loss) {
+            return;
+        }
         int64_t at = arrival();
         if (reliable) {
             // Reliable messages arrive in order.
@@ -196,7 +234,7 @@ private:
             _toHost.erase(_toHost.begin());
             if (input.seq > _hostSeq) { // the host keeps the newest seq
                 _hostSeq = input.seq;
-                timeline.receive(input);
+                timeline.receive(input, hostNow);
                 if (input.moving) {
                     _hostLastInput = hostTicks;
                 }
@@ -214,6 +252,7 @@ private:
 
     void hostTick() {
         ++hostTicks;
+        ++hostNow;
         hostEvents(hostTicks, host);
         if (timeline.active() && hostTicks > _hostLastInput + 12) {
             // kSteerTimeoutSeconds: the updates stopped coming.
@@ -221,7 +260,8 @@ private:
             ++hostTimeouts;
         }
         const bool allowed = hostAllows(hostTicks);
-        const auto result = timeline.tick(host, allowed);
+        const auto result = timeline.tick(host, allowed, hostNow);
+        rewound += result.rewound;
         if (!allowed || result.held) {
             _heldUntil = hostTicks + 8;
         }
@@ -287,10 +327,19 @@ private:
             predictor.retarget(guest, inputs.at(guestTicks + 1), inputs.latest(), allowed, _lastAlpha,
                                _tickStart.position + (guest.pose().position - _tickStart.position) * _lastAlpha);
         }
-        // The ticks due
+        // The ticks due: after a hitch at most kMaxTicksPerFrame, the rest
+        // dropped by the clock, and counted and stepped (clientPredictTick).
+        int due = 0;
         while (_now >= _nextGuest) {
             _lastGuestTick = _nextGuest;
             _nextGuest += kTickMicros;
+            ++due;
+        }
+        const int ran = std::min(due, kMaxTicksPerFrame);
+        for (int i = ran; i < due; ++i) {
+            guestTickDropped();
+        }
+        for (int i = 0; i < ran; ++i) {
             guestTick();
         }
         // present
@@ -311,6 +360,17 @@ private:
         drawn = pose;
         _drawnValid = true;
         afterFrame(now(), pose);
+    }
+
+    /** A tick the guest's clock dropped: counted and stepped, nothing else (clientPredictTick). */
+    void guestTickDropped() {
+        ++guestTicks;
+        predictor.advance(kDt);
+        Input input = inputs.at(guestTicks);
+        input.tick = guestTicks;
+        inputs.advance(guestTicks);
+        const Pose hostPose = _haveNewest ? _newest.ack.pose : guest.pose();
+        predictor.tick(guest, input, guestAllows(guestTicks), "not_in_game", hostPose);
     }
 
     void guestTick() {
@@ -354,10 +414,24 @@ float distance(const Pose &a, const Pose &b) {
 
 // The host's timeline
 
+namespace {
+
+/** A start arrives: the host holds it for the start margin, stepping nothing. */
+void startSteering(HostSteerTimeline &timeline, FakeBody &body, const Input &start) {
+    timeline.receive(start);
+    for (uint32_t i = 0; i < HostSteerTimeline::kStartMarginTicks; ++i) {
+        const auto result = timeline.tick(body, true);
+        EXPECT_EQ(0, result.steps) << "held for the start margin";
+        EXPECT_FALSE(timeline.active());
+    }
+}
+
+} // namespace
+
 TEST(CoopPredictHost, steps_once_a_tick_from_the_input_s_own_tick) {
     HostSteerTimeline timeline;
     FakeBody body;
-    timeline.receive({1, 10, true, kEast, true});
+    startSteering(timeline, body, {1, 10, true, kEast, true});
     for (int i = 0; i < 5; ++i) {
         auto result = timeline.tick(body, true);
         EXPECT_EQ(1, result.steps);
@@ -371,7 +445,7 @@ TEST(CoopPredictHost, steps_once_a_tick_from_the_input_s_own_tick) {
 TEST(CoopPredictHost, a_stop_that_arrives_after_its_tick_takes_back_the_steps_past_it) {
     HostSteerTimeline timeline;
     FakeBody body;
-    timeline.receive({1, 10, true, kEast, true});
+    startSteering(timeline, body, {1, 10, true, kEast, true});
     for (int i = 0; i < 5; ++i) {
         timeline.tick(body, true); // ticks 10..14
     }
@@ -388,7 +462,7 @@ TEST(CoopPredictHost, a_stop_that_arrives_after_its_tick_takes_back_the_steps_pa
 TEST(CoopPredictHost, an_input_that_arrives_early_waits_for_its_tick) {
     HostSteerTimeline timeline;
     FakeBody body;
-    timeline.receive({1, 10, true, kEast, true});
+    startSteering(timeline, body, {1, 10, true, kEast, true});
     timeline.tick(body, true);                       // 10 east
     timeline.receive({2, 13, true, kNorth, true});   // from 13, north
     timeline.tick(body, true);                       // 11 east
@@ -403,7 +477,7 @@ TEST(CoopPredictHost, an_input_that_arrives_early_waits_for_its_tick) {
 TEST(CoopPredictHost, a_late_input_is_not_rewound_over_a_move_it_did_not_make) {
     HostSteerTimeline timeline;
     FakeBody body;
-    timeline.receive({1, 10, true, kEast, true});
+    startSteering(timeline, body, {1, 10, true, kEast, true});
     for (int i = 0; i < 4; ++i) {
         timeline.tick(body, true);
     }
@@ -419,7 +493,7 @@ TEST(CoopPredictHost, a_late_input_is_not_rewound_over_a_move_it_did_not_make) {
 TEST(CoopPredictHost, a_held_creature_spends_the_inputs_without_a_step) {
     HostSteerTimeline timeline;
     FakeBody body;
-    timeline.receive({1, 10, true, kEast, true});
+    startSteering(timeline, body, {1, 10, true, kEast, true});
     auto result = timeline.tick(body, false);
     EXPECT_TRUE(result.held);
     EXPECT_EQ(0, result.steps);
@@ -610,7 +684,7 @@ TEST(CoopPredictHost, steering_again_after_a_timeout_never_steps_an_input_tick_t
     // keepalives' ticks are ones the host already stepped before it stopped.
     HostSteerTimeline timeline;
     FakeBody body;
-    timeline.receive({1, 10, true, kEast, true});
+    startSteering(timeline, body, {1, 10, true, kEast, true});
     for (int i = 0; i < 5; ++i) {
         timeline.tick(body, true); // 10..14
     }
@@ -623,6 +697,143 @@ TEST(CoopPredictHost, steering_again_after_a_timeout_never_steps_an_input_tick_t
     EXPECT_EQ(15u, timeline.ackTick());
     EXPECT_EQ(2u, timeline.ackSeq());
     EXPECT_NEAR(1.2f, body.p.position.x, 1e-5f) << "six steps for ticks 10..15, none twice";
+}
+
+TEST(CoopPredictHost, a_keepalive_that_arrives_late_takes_nothing_back) {
+    // Review of #272, finding 1: a late keepalive rewound the steps past its
+    // tick and stepped them again, under the same keys. A step into a
+    // trigger, stepped again from outside, ran its OnEnter twice.
+    HostSteerTimeline timeline;
+    FakeBody body;
+    body.triggerX = 0.5f;
+    startSteering(timeline, body, {1, 10, true, kEast, true});
+    for (int i = 0; i < 5; ++i) {
+        timeline.tick(body, true); // 10..14; into the trigger at 12
+    }
+    ASSERT_EQ(1, body.enters);
+    timeline.receive({2, 11, true, kEast, true}); // the link held it back
+    const auto result = timeline.tick(body, true);
+    EXPECT_EQ(0, result.rewound) << "what it says was stepped already";
+    EXPECT_EQ(1, result.steps);
+    EXPECT_EQ(1, body.enters);
+    EXPECT_EQ(2u, timeline.ackSeq());
+    EXPECT_NEAR(1.2f, body.p.position.x, 1e-5f);
+}
+
+TEST(CoopPredictHost, a_late_change_is_not_rewound_past_a_step_into_a_trigger) {
+    HostSteerTimeline timeline;
+    FakeBody body;
+    body.triggerX = 0.5f;
+    startSteering(timeline, body, {1, 10, true, kEast, true});
+    for (int i = 0; i < 5; ++i) {
+        timeline.tick(body, true); // 10..14; into the trigger at 12
+    }
+    timeline.receive({2, 11, true, kEast, false}); // a walk from 11
+    const auto result = timeline.tick(body, true);
+    EXPECT_EQ(2, result.rewound) << "13 and 14 again; 12 went into the trigger and stays";
+    EXPECT_TRUE(result.kept);
+    EXPECT_EQ(3, result.steps);
+    EXPECT_EQ(1, body.enters) << "its OnEnter ran once";
+    EXPECT_NEAR(0.6f + 3.0f * kWalkSpeed * kDt, body.p.position.x, 1e-5f);
+}
+
+TEST(CoopPredictHost, inputs_3_to_9_ticks_late_are_rewound_as_far_as_the_steps_kept) {
+    // Review of #272, finding 4: an input later than the steps kept was not
+    // rewound at all; it now takes back all of them.
+    for (uint32_t late : {3u, 5u, 8u, 9u}) {
+        HostSteerTimeline timeline;
+        FakeBody body;
+        startSteering(timeline, body, {1, 10, true, kEast, true});
+        for (int i = 0; i < 15; ++i) {
+            timeline.tick(body, true); // 10..24
+        }
+        ASSERT_EQ(25u, timeline.cursor());
+        timeline.receive({2, 25 - late, true, kNorth, true});
+        const auto result = timeline.tick(body, true);
+        const uint32_t rewound = std::min(late, static_cast<uint32_t>(HostSteerTimeline::kMaxRewindTicks));
+        EXPECT_EQ(static_cast<int>(rewound), result.rewound) << late << " ticks late";
+        // Ticks 10..25: east up to the turn (or the oldest step kept), north from there.
+        const float north = static_cast<float>(rewound + 1);
+        const float east = 16.0f - north;
+        EXPECT_NEAR(east * kRunSpeed * kDt, body.p.position.x, 1e-4f) << late << " ticks late";
+        EXPECT_NEAR(north * kRunSpeed * kDt, body.p.position.y, 1e-4f) << late << " ticks late";
+    }
+}
+
+TEST(CoopPredictHost, an_input_tick_far_ahead_is_taken_within_a_second) {
+    // Review of #272, finding 3: the host trusted Steer.tick. A tick far
+    // ahead waited for ever, and a stop that far ahead never ended it.
+    HostSteerTimeline timeline;
+    FakeBody body;
+    startSteering(timeline, body, {1, 10, true, kEast, true});
+    for (int i = 0; i < 3; ++i) {
+        timeline.tick(body, true); // 10..12
+    }
+    timeline.receive({2, 100000, true, kNorth, true});
+    int ticks = 0;
+    while (body.p.position.y == 0.0f && ticks < 100) {
+        timeline.tick(body, true);
+        ++ticks;
+    }
+    EXPECT_LE(ticks, static_cast<int>(HostSteerTimeline::kMaxAheadTicks) + 6) << "turned within about a second";
+    EXPECT_LT(timeline.cursor(), 13u + HostSteerTimeline::kMaxAheadTicks + 10u);
+    timeline.receive({3, 2000000, false, kNorth, true});
+    for (uint32_t i = 0; i < HostSteerTimeline::kStopWaitTicks && timeline.active(); ++i) {
+        timeline.tick(body, true);
+    }
+    EXPECT_FALSE(timeline.active()) << "a stop that far ahead ends it a few ticks after it arrives";
+    EXPECT_EQ(3u, timeline.ackSeq());
+    const auto stopped = body.p;
+    timeline.tick(body, true);
+    EXPECT_LT(distance(stopped, body.p), 1e-6f);
+}
+
+TEST(CoopPredictHost, a_guest_whose_ticks_run_fast_does_not_run_fast) {
+    HostSteerTimeline timeline;
+    FakeBody body;
+    uint32_t guestTick = 10;
+    uint32_t seq = 1;
+    timeline.receive({seq, guestTick, true, kEast, true});
+    constexpr int kHostTicks = 300;
+    int steps = 0;
+    for (int i = 0; i < kHostTicks; ++i) {
+        guestTick += 3; // three input ticks to each host tick
+        timeline.receive({++seq, guestTick, true, kEast, true});
+        steps += timeline.tick(body, true).steps;
+        ASSERT_LE(timeline.pending(), HostSteerTimeline::kMaxPending);
+    }
+    EXPECT_LE(steps, kHostTicks) << "never more steps than host ticks";
+    EXPECT_GE(steps, kHostTicks - 10);
+    EXPECT_NEAR(static_cast<float>(steps) * kRunSpeed * kDt, body.p.position.x, 1e-2f);
+}
+
+TEST(CoopPredictHost, ticks_a_host_hitch_dropped_are_caught_up_and_no_more) {
+    HostSteerTimeline timeline;
+    FakeBody body;
+    uint64_t now = 0;
+    uint32_t guestTick = 10;
+    uint32_t seq = 1;
+    timeline.receive({seq, guestTick, true, kEast, true}, now);
+    int steps = 0;
+    auto hostTick = [&](uint64_t dropped) {
+        now += 1 + dropped;
+        guestTick += static_cast<uint32_t>(1 + dropped); // the guest's ticks went on meanwhile
+        timeline.receive({++seq, guestTick, true, kEast, true}, now);
+        steps += timeline.tick(body, true, now).steps;
+    };
+    for (int i = 0; i < 30; ++i) {
+        hostTick(0);
+    }
+    const uint32_t behind = guestTick - timeline.cursor();
+    hostTick(20); // a hitch: 20 ticks dropped
+    EXPECT_GT(guestTick - timeline.cursor(), 15u);
+    for (int i = 0; i < 40; ++i) {
+        hostTick(0);
+    }
+    // Two steps a tick until it is no further behind than a catch-up starts at.
+    EXPECT_GE(guestTick - timeline.cursor(), behind);
+    EXPECT_LE(guestTick - timeline.cursor(), HostSteerTimeline::kCatchUpTicks + HostSteerTimeline::kStartMarginTicks);
+    EXPECT_EQ(static_cast<int>(timeline.cursor()) - 10, steps) << "every input tick stepped once";
 }
 
 // The guest on its own
@@ -889,5 +1100,91 @@ TEST(CoopPredict, a_script_moving_it_on_the_host_hands_back_without_a_jump) {
     EXPECT_EQ(0u, sim.predictor.stats().snaps);
     EXPECT_LT(sim.maxFrameStep, 2.0f * kRunFrameStep) << "no jump when it is handed over or back";
     EXPECT_NEAR(0.5f, sim.host.p.position.y, 1e-4f);
+    EXPECT_LT(distance(sim.guest.p, sim.host.p), 1e-4f);
+}
+
+TEST(CoopPredict, inputs_up_to_9_ticks_late_and_lost_updates_neither_snap_nor_part_the_two) {
+    // Review of #272, finding 4: one-way 60 to 240 ms, a sixth of the
+    // unreliable updates lost.
+    Sim sim;
+    sim.oneWayMicros = 150000;
+    sim.jitterMicros = 90000;
+    sim.loss = 1.0 / 6.0;
+    sim.keysAt = pathKeys;
+    sim.run(5.0);
+    // A lost turn reaches the host with the next keepalive, up to 0.1 s
+    // later: a correction of up to about 0.85 m, smoothed, never a snap.
+    EXPECT_EQ(0u, sim.predictor.stats().snaps);
+    EXPECT_LT(sim.predictor.stats().correctionMax, 1.0f);
+    EXPECT_LT(sim.maxFrameStep, 3.0f * kRunFrameStep);
+    EXPECT_FALSE(sim.predictor.active());
+    EXPECT_LT(distance(sim.guest.p, sim.host.p), 1e-4f);
+}
+
+TEST(CoopPredict, a_frame_hitch_on_the_guest_neither_loses_its_ticks_nor_corrects) {
+    // Review of #272, finding 5: the ticks a hitch dropped were not counted,
+    // so the guest's input ticks fell behind the host's for good.
+    Sim sim;
+    sim.oneWayMicros = 50000;
+    sim.jitterMicros = 10000;
+    sim.guestHitchFrom = 1000000;
+    sim.guestHitchUntil = 1250000; // seven or eight ticks: five run, the rest dropped (and no host timeout)
+    sim.keys = [](uint32_t tick) {
+        Keys k;
+        k.moving = tick >= 5 && tick < 100;
+        k.facing = tick < 60 ? kEast : kNorth;
+        return k;
+    };
+    sim.run(4.5);
+    EXPECT_NEAR(static_cast<float>(sim.hostTicks), static_cast<float>(sim.guestTicks), 2.0f) << "the guest's ticks kept to the clock";
+    EXPECT_EQ(0u, sim.predictor.stats().snaps);
+    EXPECT_EQ(0u, sim.predictor.stats().corrections);
+    EXPECT_FALSE(sim.predictor.active());
+    EXPECT_LT(distance(sim.guest.p, sim.host.p), 1e-4f);
+}
+
+TEST(CoopPredict, a_frame_hitch_on_the_host_is_caught_up_without_a_correction) {
+    Sim sim;
+    sim.oneWayMicros = 50000;
+    sim.jitterMicros = 10000;
+    sim.hostHitchFrom = 1000000;
+    sim.hostHitchUntil = 1300000;
+    sim.keys = [](uint32_t tick) {
+        Keys k;
+        k.moving = tick >= 5 && tick < 100;
+        k.facing = tick < 60 ? kEast : kNorth;
+        return k;
+    };
+    sim.run(4.5);
+    EXPECT_GT(sim.hostNow, static_cast<uint64_t>(sim.hostTicks)) << "the clock dropped ticks";
+    EXPECT_EQ(0u, sim.predictor.stats().snaps);
+    EXPECT_EQ(0u, sim.predictor.stats().corrections);
+    EXPECT_FALSE(sim.predictor.active());
+    EXPECT_LT(distance(sim.guest.p, sim.host.p), 1e-4f);
+}
+
+TEST(CoopPredict, a_pause_on_the_host_spends_the_keys_held_during_it) {
+    // Review of #272, finding 2: after the host's pause the guest's creature
+    // ran on, through the keys held during it. Paused, the host spends them
+    // without a step (hostApplySteering), as it does for a stun.
+    Sim sim;
+    sim.oneWayMicros = 50000;
+    sim.keys = [](uint32_t tick) {
+        Keys k;
+        k.moving = tick >= 5 && tick < 60;
+        k.facing = kEast;
+        return k;
+    };
+    sim.hostAllows = [](uint32_t tick) { return tick < 30 || tick >= 90; }; // paused, and the keys go meanwhile
+    float atPause = 0.0f;
+    sim.afterGuestTick = [&](uint32_t tick) {
+        if (tick == 40) {
+            atPause = sim.host.p.position.x;
+        }
+    };
+    sim.run(5.0);
+    EXPECT_GT(atPause, 0.5f);
+    EXPECT_NEAR(atPause, sim.host.p.position.x, 1e-4f) << "nothing walked after the pause";
+    EXPECT_FALSE(sim.timeline.active());
     EXPECT_LT(distance(sim.guest.p, sim.host.p), 1e-4f);
 }

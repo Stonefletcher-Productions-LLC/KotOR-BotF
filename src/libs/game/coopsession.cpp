@@ -3405,7 +3405,11 @@ void CoopSession::clientHandleMessage(const std::vector<uint8_t> &data) {
                 _predictShown = false;
                 _steering = false;
                 _steerHeld = 0.0f;
-                _predictor.reset("new_creature");
+                if (_predictGeneration == _module.generation) {
+                    clientPredictRelease(_predictOwner, "new_creature");
+                } else {
+                    _predictor.reset("new_creature");
+                }
                 _guestInputs.reset();
             }
             if (_clientViewing && (slot.status != SlotStatus::Assigned || !sameCreature)) {
@@ -5315,6 +5319,7 @@ json::object CoopSession::statusJson() const {
                 // Protocol 28: steps taken back for a late input, ticks of catching up, and what the client hears.
                 steer["rewound"] = client.steerRewound;
                 steer["catchUps"] = client.steerCatchUps;
+                steer["rewindsKept"] = client.steerRewindsKept;
                 steer["pending"] = static_cast<uint64_t>(client.steerTimeline.pending());
                 {
                     const auto own = hostOwnSteerAck(client);

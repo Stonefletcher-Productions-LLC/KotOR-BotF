@@ -995,6 +995,7 @@ private:
         bool steerSteppedLastTick {false};
         uint64_t steerRewound {0};   // steps taken back for an input that arrived after its tick
         uint64_t steerCatchUps {0};  // ticks it took two steps to catch up with the client
+        uint64_t steerRewindsKept {0}; // late inputs not rewound past a step into or out of a trigger
         uint64_t slotResendTick {0}; // the last time a stale actor id made the host repeat the slot
         // Stand-ins this player had earlier in this module visit: a steer or
         // command still naming one (in flight across a respawn) is for the new one.
@@ -1318,6 +1319,9 @@ private:
     uint32_t _predictAckTick {0};     // the snapshot tick of the last host word reconciled
     uint32_t _predictGeneration {0};  // the module visit the prediction belongs to
     uint32_t _predictOwner {0};       // the host id of the creature it predicts
+    uint64_t _predictDropped {0};     // the clock's dropped ticks already counted in _inputTick
+    bool _predictDroppedKnown {false};
+    float _predictMovieSeconds {0.0f}; // a movie's time not yet counted in whole input ticks
     float _predictSecondMax {0.0f};   // the largest correction this second, metres
     double _predictLastSum {0.0};
     // The .jsonl diagnostics: the last whole second, and the counts at its start.
@@ -1769,6 +1773,10 @@ private:
     void clientRestoreOthers(const SavedPositions &saved);
     /** The host's pose of the own creature, as the newest state has it (`creature`'s own without one). */
     cooppredict::Pose clientHostOwnPose(const Creature &creature) const;
+    /** The host's pose of the creature with host id `hostId`. */
+    cooppredict::Pose clientHostPoseOf(uint32_t hostId, const Creature &creature) const;
+    /** Ends the prediction of the creature with host id `hostId`, putting it where the host has it (another creature). */
+    void clientPredictRelease(uint32_t hostId, const char *why);
     /** Sends a Steer and schedules it (false: not joined, nothing sent). */
     bool clientSendSteer(bool moving, float facing, bool run, bool reliable);
     void clientResolveControlled();
@@ -1778,6 +1786,8 @@ private:
     void hostApplySteering();
     /** What the client hears of its own steering in a snapshot (protocol 28). */
     net::OwnSteerAck hostOwnSteerAck(const HostClient &client) const;
+    /** The host's time for the steering timelines: its ticks, with those a frame hitch dropped. */
+    uint64_t hostSteerNow() const;
     void clientAfterWelcomeFree();
     /** Paired: show (again) the continue / create-new choice while it is open. */
     void clientOfferGuestChoice();
