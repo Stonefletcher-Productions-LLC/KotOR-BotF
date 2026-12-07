@@ -1504,6 +1504,13 @@ bool CoopSession::answerJoin(uint32_t clientId, bool accept) {
             hostMarkApproved(client);
             // Before any module this is the lobby: the player hears it is in.
             hostSendJoinStatus(client, JoinAnswer::Accepted);
+        } else if (client.slot.status != SlotStatus::Declined) {
+            // Told at once, in the lobby too (hostUpdateGuests would say it
+            // on the next tick); the connection closes after the Reject.
+            client.slot = SlotAssign();
+            client.slot.status = SlotStatus::Declined;
+            send(client.connection, encode(client.slot));
+            hostReject(client, RejectReason::Declined, "the host declined the request");
         }
         info("Co-op: the host " + std::string(accept ? "accepted " : "declined ") + client.name + " (client " +
              std::to_string(clientId) + ")");

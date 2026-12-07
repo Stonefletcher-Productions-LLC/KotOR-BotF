@@ -561,7 +561,8 @@ TEST_F(SaveFixture, host_party_preferences_are_optional_and_clearing_removes_the
     EXPECT_THAT(packageLoosePassthrough[0],
                 UnorderedElementsAre(Pair("retail-extra.bin", test::toBytes("source-extra"))));
 
-    const std::string saved = "{\"version\":1,\"players\":{\"Alice\":1,\"Bob\":2}}";
+    // Host Co-op's partner choice (issue #245: Three-Player's per-player companions are not kept).
+    const std::string saved = "{\"version\":1,\"players\":{},\"pairedNpc\":1}";
     test::detail::writeFile(source / CoopSession::kPartyPreferencesFile, saved);
     sourceSlot = original;
     game->setCoopSession(session); // real optional-file restoration into the host

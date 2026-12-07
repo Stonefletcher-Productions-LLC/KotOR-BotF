@@ -3703,6 +3703,9 @@ public:
         session._moduleLoaded = true;
     }
 
+    /** Host Co-op: the guest has made its character and sent it (clientSetGuest). */
+    static void guestSent(CoopSession &session) { session._guestSent = true; }
+
     /** The guest has joined and has loaded the host's module visit \p generation: it decodes that visit's snapshots. */
     static void joinLoadedVisit(CoopSession &session, uint32_t generation) {
         joinLoaded(session);
@@ -10620,7 +10623,7 @@ TEST_F(CoopHostileTest, a_message_the_transport_refused_for_its_size_is_a_violat
     say(1, move);
     exchange();
     tick();
-    EXPECT_EQ(1, stat("Guest", "commandsAccepted"));
+    EXPECT_EQ(2, stat("Guest", "commandsAccepted")) << "the move, and the Tab (PickSlot) that seated it";
 }
 
 TEST_F(CoopHostileTest, packets_from_a_connection_the_host_never_saw_are_ignored) {
@@ -10840,7 +10843,7 @@ TEST_F(CoopHostileTest, forged_and_stale_tokens_are_just_new_players) {
         uint64_t token = join(connection, "Eve", forged);
         EXPECT_NE(forged, token) << "a token the host never issued is not honoured";
         EXPECT_FALSE(_fake->wasClosedByHost(1));
-        EXPECT_FALSE(clientStatus("Eve").empty() ? clientStatus("Eve").at("trusted").as_bool() : false);
+        EXPECT_FALSE(!clientStatus("Eve").empty() && clientStatus("Eve").at("trusted").as_bool());
         _fake->drop(connection);
         exchange();
     }
@@ -12205,6 +12208,7 @@ TEST_F(CoopFreeSessionTest, a_story_race_the_host_hands_over_pays_only_what_its_
 // host holds a module's opening conversation until its guests have loaded).
 TEST_F(CoopClientSessionTest, a_minigame_s_result_does_not_hold_the_host_s_next_module) {
     TestCoopSession::joinLoaded(*_session);
+    TestCoopSession::guestSent(*_session); // Host Co-op: its character is made
     TestCoopSession::holdMiniGameResult(*_session, "Your race is over: finished in 1:02.3");
     ASSERT_EQ("Your race is over: finished in 1:02.3", _session->clientMiniGameBanner());
 
@@ -14632,8 +14636,9 @@ TEST_F(CoopLayoutPersistenceTest, a_three_player_save_loads_as_host_co_op) {
     ASSERT_TRUE(_session->restorePartyPreferences(saved)); // setCoopSession reads the (absent) save slot first
     EXPECT_TRUE(_session->pairedMode());
     EXPECT_EQ(1, TestCoopSession::maxClients(*_session)) << "Host Co-op has one guest seat";
-    const auto resaved = boost::json::parse(_session->serializePartyPreferences()).as_object();
-    EXPECT_FALSE(resaved.contains("seats")) << "a save made now records no Three-Player seat count";
+    // Nothing Host Co-op keeps yet (no partner choice, no pooled bag): nothing written.
+    EXPECT_EQ(std::string::npos, _session->serializePartyPreferences().find("seats"))
+        << "a save made now records no Three-Player seat count";
 
     ASSERT_NE(0u, joinFree(1, "Alice", "Alice", 0, "paired")) << "a guest joins the loaded save";
     tick();
@@ -15252,9 +15257,7 @@ TEST(CoopJoinStatus, a_paired_guest_waits_for_an_answer_only_when_the_host_was_a
 
 TEST_F(CoopSessionTest, the_host_sees_a_guest_load_its_module_and_then_play) {
     _client.autoAck = false; // loading: nothing decoded, nothing acknowledged
-    _client.send(hello());
-    exchange();
-    tick();
+    joinWithCharacter(); // Host Co-op: the guest brings its character
     auto players = _session->players();
     ASSERT_EQ(1u, players.size());
     EXPECT_EQ(CoopGuestStage::LoadingModule, players[0].stage);
@@ -15557,6 +15560,7 @@ TEST_F(CoopClientSessionTest, a_guest_in_the_lobby_hears_where_its_join_stands_a
     welcome.mode = "paired";
     welcome.rejoinToken = 7;
     hostSends(net::encode(welcome));
+    TestCoopSession::guestSent(*_session); // Host Co-op: its character is made
     ASSERT_TRUE(_session->clientInLobby());
     EXPECT_EQ(CoopSession::JoinProgress::Waiting, _session->joinProgress());
     EXPECT_EQ(CoopClientStage::Lobby, _session->clientStage());
