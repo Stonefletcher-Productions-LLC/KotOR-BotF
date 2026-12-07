@@ -1918,6 +1918,53 @@ TEST(NetProtocol, saved_creature_identity_is_delta_merged_and_validated) {
     }
 }
 
+TEST(NetProtocol, protocol_28_steering_carries_its_input_tick_and_snapshots_the_guest_s_own_acknowledgement) {
+    EXPECT_GE(kProtocolVersion, 28) << "a 27 peer would read both as trailing bytes";
+    Steer input;
+    input.seq = 7;
+    input.actor = 9;
+    input.moving = true;
+    input.tick = 123456;
+    input.reliableSeq = 5;
+    Steer steer;
+    ASSERT_TRUE(decode(encode(input), steer));
+    EXPECT_EQ(123456u, steer.tick);
+    EXPECT_EQ(5u, steer.reliableSeq);
+    expectEveryTruncationRejected<Steer>(encode(input));
+    auto ahead = input;
+    ahead.reliableSeq = 8; // a start or stop sent after this one: none can be
+    EXPECT_FALSE(decode(encode(ahead), steer));
+    // A hostile tick past half the range would wrap the host's arithmetic.
+    auto last = input;
+    last.tick = kMaxSteerTick;
+    EXPECT_TRUE(decode(encode(last), steer));
+    last.tick = kMaxSteerTick + 1;
+    EXPECT_FALSE(decode(encode(last), steer));
+    last.tick = 0xFFFFFFFFu;
+    EXPECT_FALSE(decode(encode(last), steer));
+
+    auto snapshot = sampleSnapshot();
+    snapshot.own.seq = 41;
+    snapshot.own.tick = 900;
+    snapshot.own.state = 2;
+    snapshot.own.runSpeed = 5.4f;
+    snapshot.own.walkSpeed = 1.75f;
+    Snapshot back;
+    ASSERT_TRUE(decode(encode(snapshot), back)) << lastSnapshotDecodeError();
+    EXPECT_TRUE(back.own == snapshot.own);
+    expectEveryTruncationRejected<Snapshot>(encode(snapshot));
+
+    auto badState = snapshot;
+    badState.own.state = kOwnSteerStates;
+    EXPECT_FALSE(decode(encode(badState), back));
+    auto badSpeed = snapshot;
+    badSpeed.own.runSpeed = -1.0f;
+    EXPECT_FALSE(decode(encode(badSpeed), back));
+    auto nanSpeed = snapshot;
+    nanSpeed.own.walkSpeed = std::numeric_limits<float>::quiet_NaN();
+    EXPECT_FALSE(decode(encode(nanSpeed), back));
+}
+
 TEST(NetProtocol, steering_round_trips_its_module_generation) {
     Steer input;
     input.seq = 7;

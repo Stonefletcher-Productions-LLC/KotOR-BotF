@@ -451,6 +451,8 @@ public:
     static void equipForTest(Creature &creature, int slot, const std::shared_ptr<Item> &item);
     static void updatePerception(Area &area);
     static void checkTriggers(Area &area, const std::shared_ptr<Object> &object);
+    /** A plain trigger at \p position with the outline \p geometry (relative to it), as a GIT gives it. */
+    static void shapeTrigger(Trigger &trigger, const glm::vec3 &position, std::vector<glm::vec3> geometry);
     static void updateMineCheck(Creature &creature, float dt);
     /** The tables Game::init reads (videoeffects, traps, ...), without the rest of init. */
     static void initTables(Game &game);

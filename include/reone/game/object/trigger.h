@@ -160,6 +160,7 @@ public:
     bool hasClickScript() const;
     void setOnClick(std::string script) { _onClick = std::move(script); }
     void setOnEnter(std::string script) { _onEnter = std::move(script); }
+    void setOnExit(std::string script) { _onExit = std::move(script); }
     /**
      * The party leader took the area transition: its OnClick runs in place of
      * the default transition. Goes through receiveClick, so the click script

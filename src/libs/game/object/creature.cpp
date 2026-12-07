@@ -10906,6 +10906,12 @@ bool Creature::canPushAside(const Creature &other) const {
     if (!_game.isTSL() || _game.isDialogUnderWay()) {
         return false;
     }
+    if (auto *coop = _game.coop(); coop && coop->isClient()) {
+        // co-op fork: a guest's own steps predict the host's, and the host
+        // pushes no one aside for a guest's creature (it is not the host's
+        // leader); both pass friends by (canPassThrough).
+        return false;
+    }
     if (_game.party().getLeader().get() != this) {
         return false;
     }
