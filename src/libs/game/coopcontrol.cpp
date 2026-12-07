@@ -47,6 +47,7 @@ cooppredict::Input steerInput(const Steer &steer) {
     input.moving = steer.moving;
     input.facing = steer.facing;
     input.run = steer.run;
+    input.reliableSeq = steer.reliableSeq;
     return input;
 }
 
@@ -67,6 +68,22 @@ const char *coopNoControlNotice(uint32_t controlled, bool hasActor) {
 
 void CoopSession::hostHandleSteer(HostClient &client, const Steer &steer) {
     ++client.steersReceived;
+    // In seq order, and never a keepalive ahead of the start, change or stop
+    // sent reliably before it (cooppredict::SteerOrder).
+    switch (client.steerOrder.take(steer.seq, steer.reliableSeq)) {
+    case cooppredict::SteerOrder::Take::Yes:
+        break;
+    case cooppredict::SteerOrder::Take::Stale:
+        // An older one arriving late is spent.
+        ++client.steersDropped;
+        ++client.steersStale;
+        return;
+    case cooppredict::SteerOrder::Take::Early:
+        // Taken when the steer before it is in: until then it is as lost.
+        ++client.steersDropped;
+        ++client.steersEarly;
+        return;
+    }
     if (steer.generation != _generation) {
         ++client.steersDropped;
         ++client.steersStale;
@@ -74,17 +91,8 @@ void CoopSession::hostHandleSteer(HostClient &client, const Steer &steer) {
     }
     uint64_t tick = _game.tickCount();
     if (client.steerSeen && steer.seq <= client.steer.seq) {
-        // Overtaken: a reliable start or change behind an unreliable
-        // keepalive sent after it. The newest seq stays the session's steer;
-        // the timeline still steps it from its own tick (a start taken late
-        // missed the steps between).
         ++client.steersDropped;
         ++client.steersStale;
-        const uint32_t controlled = hostControlledId(client);
-        if (steer.seq < client.steer.seq && steer.tick != 0 && controlled != 0 && steer.actor == controlled &&
-            client.steer.actor == controlled && client.steerTimeline.busy()) {
-            client.steerTimeline.receive(steerInput(steer), hostSteerNow());
-        }
         return;
     }
     // Over the rate is counted, never dropped. A link that stalls delivers
@@ -298,6 +306,7 @@ void CoopSession::hostApplySteering() {
                     ++client.steerRewindsKept;
                 }
                 client.steerRewound += static_cast<uint64_t>(result.rewound);
+                client.steerSkipped += static_cast<uint64_t>(result.skipped);
                 if (result.steps > 1 + result.rewound) {
                     ++client.steerCatchUps;
                 }
@@ -379,6 +388,12 @@ bool CoopSession::clientSendSteer(bool moving, float facing, bool run, bool reli
     steer.moving = moving;
     steer.facing = std::remainder(facing, 2.0f * glm::pi<float>());
     steer.run = run;
+    // A keepalive names the steer sent reliably before it: the host takes it
+    // only once that one is in (cooppredict::SteerOrder).
+    if (reliable) {
+        _steerReliableSeq = steer.seq;
+    }
+    steer.reliableSeq = _steerReliableSeq;
     // The input tick it applies from, here and on the host (GuestInputs).
     auto input = steerInput(steer);
     _guestInputs.schedule(input, _inputTick);
@@ -457,7 +472,10 @@ void CoopSession::clientSteer(float dt) {
     auto actor = controlled ? localObjectForHost(controlled) : nullptr;
     float facing = 0.0f;
     bool walk = false;
-    bool keys = clientSteerInGame() && module->hasPlayer() && module->player().requestedMove(facing, walk);
+    // Not while the host plays a movie: its ticks stand still meanwhile, and
+    // keys held through it would pile up a run the host never steps (it
+    // skips them, HostSteerTimeline). A stop goes when it starts.
+    bool keys = clientSteerInGame() && !_world.movie && module->hasPlayer() && module->player().requestedMove(facing, walk);
     if (keys && !actor) {
         // Nothing to drive: say so rather than drop the input silently.
         ++_inputDropped;
@@ -538,6 +556,11 @@ const char *CoopSession::clientPredictBlocker() const {
     if (!_applied) {
         return "no_state";
     }
+    if (_stallHold.holding()) {
+        // No host state for over two seconds (a stalled link), or the host
+        // still catching up after one (cooppredict::StallHold).
+        return "stalled";
+    }
     return nullptr;
 }
 
@@ -566,6 +589,14 @@ void CoopSession::clientPredictTick(float dt) {
         }
         _predictDropped = dropped;
         _predictDroppedKnown = true;
+    }
+    // A stalled link, and the host's catch-up after it, hold the prediction.
+    {
+        const uint32_t newest = _recon.empty() ? 0 : _recon.rbegin()->first;
+        const bool arrived = newest != 0 && newest != _stallSeenTick;
+        _stallSeenTick = newest;
+        const uint32_t ackTick = !_recon.empty() && _recon.rbegin()->second ? _recon.rbegin()->second->own.tick : 0;
+        _stallHold.tick(_inputTick + 1, arrived, ackTick);
     }
     // More than the history holds is counted, not stepped (a correction follows).
     const uint64_t counted = ticks > cooppredict::GuestPredictor::kMaxHistory ? ticks - cooppredict::GuestPredictor::kMaxHistory : 0;

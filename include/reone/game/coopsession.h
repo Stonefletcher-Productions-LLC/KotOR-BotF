@@ -1061,6 +1061,8 @@ private:
         uint64_t steersStale {0};
         uint64_t steersRateLimited {0}; // arrived over the rate (a burst after a stall): counted, the newest still wins
         uint64_t steersForeign {0};
+        uint64_t steersEarly {0}; // keepalives dropped ahead of the reliable steer before them
+        cooppredict::SteerOrder steerOrder; // for the connection: kept through slot and module changes
         std::map<std::string, uint64_t> steerRefused; // ticks a steer could not move the creature, by reason
         uint64_t steerTicks {0};     // ticks a creature moved under steering
         uint64_t steerTurned {0};    // of those, ticks something in the way turned its step (driveLeader slid it)
@@ -1075,6 +1077,7 @@ private:
         uint64_t steerRewound {0};   // steps taken back for an input that arrived after its tick
         uint64_t steerCatchUps {0};  // ticks it took two steps to catch up with the client
         uint64_t steerRewindsKept {0}; // late inputs not rewound past a step into or out of a trigger
+        uint64_t steerSkipped {0};    // input ticks skipped unstepped: further behind than the saved ticks pay for
         uint64_t slotResendTick {0}; // the last time a stale actor id made the host repeat the slot
     };
 
@@ -1385,6 +1388,9 @@ private:
     bool _steerRun {true};
     float _steerHeld {0.0f};    // client: seconds the keys have been held
     uint32_t _steerSeq {0};
+    uint32_t _steerReliableSeq {0}; // the newest steer sent reliably on this connection (net::Steer.reliableSeq)
+    cooppredict::StallHold _stallHold; // the prediction held through a stalled link
+    uint32_t _stallSeenTick {0};       // the newest host state it has seen
     uint64_t _steerCommands {0}; // client: Steer messages sent
     uint64_t _inputDropped {0};  // client: frames the keys were held with nothing to drive
     std::string _inputDroppedWhy;
@@ -1970,6 +1976,8 @@ private:
      * (CoopReplication::presentGait).
      */
     void clientPresentGaits(float dt);
+    /** The own creature's walk, run or pause while it is predicted (CoopReplication::presentOwnGait). */
+    void clientPresentOwnGait(Replica &replica);
     /** Client, each tick: where every other creature is drawn at the playback clock's time. */
     void clientUpdateTracks(float dtTicks, bool clockSnapped);
     /** Client, per frame: those creatures' scene nodes, between this tick's place and the last one's. */

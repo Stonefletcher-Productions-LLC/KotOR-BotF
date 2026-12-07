@@ -58,6 +58,26 @@ bool differs(const Input &a, const Input &b) {
 
 } // namespace
 
+SteerOrder::Take SteerOrder::take(uint32_t seq, uint32_t reliableSeq) {
+    const bool reliable = reliableSeq != 0 && reliableSeq == seq;
+    if (reliable) {
+        _reliable = std::max(_reliable, seq); // in, whatever becomes of it
+    }
+    if (_seen && seq <= _newest) {
+        return Take::Stale;
+    }
+    if (!reliable && reliableSeq > _reliable) {
+        return Take::Early;
+    }
+    _seen = true;
+    _newest = seq;
+    return Take::Yes;
+}
+
+void SteerOrder::reset() {
+    *this = SteerOrder();
+}
+
 void HostSteerTimeline::advanceClock(uint64_t now) {
     if (!_clockStarted) {
         _clockStarted = true;
@@ -65,52 +85,26 @@ void HostSteerTimeline::advanceClock(uint64_t now) {
         _now = now;
         return;
     }
+    const uint32_t most = _active || _timedOut ? kMaxCreditTicks : kIdleCreditTicks;
     if (now > _creditNow) {
         const uint64_t gone = now - _creditNow;
-        _credit = static_cast<uint32_t>(std::min<uint64_t>(kMaxCreditTicks, static_cast<uint64_t>(_credit) + gone));
+        _credit = static_cast<uint32_t>(std::min<uint64_t>(most, static_cast<uint64_t>(_credit) + gone));
         _creditNow = now;
     }
+    _credit = std::min(_credit, most);
     _now = std::max(_now, now);
-}
-
-uint32_t HostSteerTimeline::reach(uint32_t from) const {
-    const uint64_t most = static_cast<uint64_t>(from) + _credit + kMaxAheadTicks;
-    return static_cast<uint32_t>(std::min<uint64_t>(most, UINT32_MAX));
 }
 
 void HostSteerTimeline::receive(const Input &received, uint64_t now) {
     advanceClock(now);
     Input input = received;
-    if ((_active || !_pending.empty()) && input.seq != 0 && input.seq < _newestSeq) {
-        // Overtaken by a newer one: into its tick's place, before a newer one
-        // of the same tick.
-        if (_active) {
-            input.tick = std::max(input.tick, _cursor > static_cast<uint32_t>(kMaxRewindTicks) ? _cursor - kMaxRewindTicks : 0u);
-        }
-        auto at = std::find_if(_pending.begin(), _pending.end(), [&input](const Pending &pending) {
-            return pending.input.tick > input.tick || (pending.input.tick == input.tick && pending.input.seq > input.seq);
-        });
-        _pending.insert(at, {input, _now});
-        while (_pending.size() > kMaxPending) {
-            _pending.pop_front();
-        }
-        return;
-    }
-    _newestSeq = std::max(_newestSeq, input.seq);
     if (_active && _untimed && input.tick == 0) {
         input.tick = _cursor; // no tick (a tool, a test): from the next step
     }
     if (_active || !_pending.empty()) {
-        // Steering under way: a tick the guest cannot mean (further ahead
-        // than the host can step within a second, behind what the host can
-        // take back, or before an input it already sent) is brought within
-        // reach. A stall's backlog is within reach: the host ticks the
-        // stall went on for are saved up as credit.
-        uint32_t from = _active ? _cursor : _pending.front().input.tick;
-        if (!_active && _resumable) {
-            from = std::max(from, _cursor);
-        }
-        input.tick = std::min(input.tick, reach(from));
+        // Steering under way: a tick before an input already received, or
+        // behind what the host can take back, is taken as the earliest it
+        // can be. (One far ahead is skipped to when its time comes: skip.)
         if (_active) {
             input.tick = std::max(input.tick, _cursor > static_cast<uint32_t>(kMaxRewindTicks) ? _cursor - kMaxRewindTicks : 0u);
         }
@@ -118,8 +112,16 @@ void HostSteerTimeline::receive(const Input &received, uint64_t now) {
     }
     _lastTick = input.tick;
     _pending.push_back({input, _now});
+    trim();
+}
+
+void HostSteerTimeline::trim() {
     while (_pending.size() > kMaxPending) {
-        _pending.pop_front();
+        // A stop is never lost (the creature would run on): the oldest
+        // moving input before the newest goes, its ticks under the one
+        // before it.
+        auto victim = std::find_if(_pending.begin(), _pending.end() - 1, [](const Pending &pending) { return pending.input.moving; });
+        _pending.erase(victim != _pending.end() - 1 ? victim : _pending.begin());
     }
 }
 
@@ -131,7 +133,8 @@ void HostSteerTimeline::rewind(Body &body, TickResult &result) {
     }
     // From the first step taken under other keys than the ones in force at
     // its tick. A late input older than the steps kept still changes the
-    // oldest of them; a keepalive that says what was stepped changes none.
+    // oldest of them; a keepalive that says what was stepped changes none;
+    // nor does one older (by seq) than what the step was taken under.
     size_t from = _ring.size();
     for (size_t i = 0; i < _ring.size() && from == _ring.size(); ++i) {
         const Input *inForce = nullptr;
@@ -139,7 +142,9 @@ void HostSteerTimeline::rewind(Body &body, TickResult &result) {
             if (pending.input.tick > _ring[i].tick) {
                 break;
             }
-            inForce = &pending.input;
+            if (pending.input.seq > _ring[i].input.seq) {
+                inForce = &pending.input;
+            }
         }
         if (inForce && differs(*inForce, _ring[i].input)) {
             from = i;
@@ -168,6 +173,32 @@ void HostSteerTimeline::rewind(Body &body, TickResult &result) {
     _ring.erase(_ring.begin() + static_cast<std::ptrdiff_t>(from), _ring.end());
 }
 
+void HostSteerTimeline::take(const Input &input) {
+    // Never back to an older input than the one in force (its seq: 0 for a tool's).
+    if (input.seq == 0 || input.seq >= _current.seq) {
+        _current = input;
+    }
+}
+
+void HostSteerTimeline::skip(TickResult &result) {
+    if (_untimed || _pending.empty()) {
+        return;
+    }
+    const uint32_t newest = _pending.back().input.tick;
+    if (newest <= _cursor || newest - _cursor <= _credit + kSkipSlackTicks) {
+        return; // the saved ticks pay for it: caught up two steps a tick
+    }
+    // Left as far behind as the saved ticks pay for, then caught up.
+    const uint32_t to = newest - _credit - kCatchUpTicks - kStartMarginTicks;
+    while (!_pending.empty() && _pending.front().input.tick <= to) {
+        take(_pending.front().input);
+        _pending.pop_front();
+    }
+    result.skipped += static_cast<int>(std::min<uint32_t>(to - _cursor, 1u << 30)); // a hostile tick: still a count
+    _cursor = to;
+    _ring.clear();
+}
+
 HostSteerTimeline::TickResult HostSteerTimeline::tick(Body &body, bool allowed, uint64_t now) {
     advanceClock(now);
     TickResult result;
@@ -187,8 +218,8 @@ HostSteerTimeline::TickResult HostSteerTimeline::tick(Body &body, bool allowed, 
         if (!front.input.moving) {
             _timedOut = false;
             _pending.pop_front();
-            _current = front.input;
-            _ackSeq = front.input.seq;
+            take(front.input);
+            _ackSeq = std::max(_ackSeq, front.input.seq);
             _ackTick = front.input.tick;
             continue;
         }
@@ -207,27 +238,13 @@ HostSteerTimeline::TickResult HostSteerTimeline::tick(Body &body, bool allowed, 
         _active = true;
         _resumable = false;
         _timedOut = false;
-        _current = front.input;
+        take(front.input);
         _ring.clear();
     }
     if (!_active) {
         return result;
     }
-    if (!_pending.empty() && !_pending.back().input.moving && _pending.back().input.tick > _cursor &&
-        _now >= _pending.back().at + kStopWaitTicks) {
-        // A stop whose tick has not come long after it arrived (the guest's
-        // ticks ran ahead of the host's): taken now.
-        const Input stop = _pending.back().input;
-        _pending.clear();
-        _current = stop;
-        _active = false;
-        _ackSeq = stop.seq;
-        _ackTick = stop.tick;
-        _cursor = stop.tick;
-        _ring.clear();
-        result.stopped = true;
-        return result;
-    }
+    skip(result);
     uint32_t target = _cursor + 1; // one step a tick
     if (!_untimed && !_pending.empty() && _pending.back().input.tick > _cursor + kCatchUpTicks + kStartMarginTicks) {
         // Behind the guest (a stall here): a second step this tick.
@@ -241,18 +258,22 @@ HostSteerTimeline::TickResult HostSteerTimeline::tick(Body &body, bool allowed, 
     // Each step (or tick held) costs a host tick gone by: a guest whose
     // ticks run fast does not run its creature fast.
     // (An input with no tick, from a tool or a test, steps once a call.)
-    while (_active && _cursor < target && (_credit > 0 || _untimed)) {
+    // A stop ends it at its own tick, credit or none.
+    while (_active && _cursor < target) {
         // The inputs due by this tick (a late one that could not be rewound applies from now).
         while (!_pending.empty() && _pending.front().input.tick <= _cursor) {
-            _current = _pending.front().input;
+            take(_pending.front().input);
             _pending.pop_front();
         }
         if (!_current.moving) {
             _active = false;
-            _ackSeq = _current.seq;
+            _ackSeq = std::max(_ackSeq, _current.seq);
             _ackTick = _current.tick;
             _ring.clear();
             result.stopped = true;
+            break;
+        }
+        if (_credit == 0 && !_untimed) {
             break;
         }
         if (allowed) {
@@ -271,7 +292,7 @@ HostSteerTimeline::TickResult HostSteerTimeline::tick(Body &body, bool allowed, 
             _ring.clear();
             result.held = true;
         }
-        _ackSeq = _current.seq;
+        _ackSeq = std::max(_ackSeq, _current.seq);
         _ackTick = _cursor;
         ++_cursor;
         if (_credit > 0) {
@@ -316,10 +337,39 @@ void HostSteerTimeline::reset() {
     _credit = 0;
     _untimed = false;
     _held = Input();
-    _newestSeq = 0;
 }
 
 // Guest
+
+void StallHold::tick(uint32_t here, bool arrived, uint32_t ackTick) {
+    if (arrived) {
+        _any = true;
+        _since = 0;
+    } else if (_any) {
+        ++_since;
+    }
+    const uint32_t lag = here > ackTick ? here - ackTick : 0;
+    if (!_holding) {
+        if (_any && _since >= GuestPredictor::kStallTicks) {
+            _holding = true;
+            _again = 0;
+        } else if (arrived) {
+            _lag = lag;
+        }
+        return;
+    }
+    if (_since >= GuestPredictor::kStallTicks) {
+        _again = 0; // still stalled
+        return;
+    }
+    // The host catches up two steps a tick, then keeps a few ticks further
+    // behind than before (HostSteerTimeline::kCatchUpTicks).
+    ++_again;
+    if (lag <= _lag + HostSteerTimeline::kCatchUpTicks + HostSteerTimeline::kStartMarginTicks + 2 ||
+        _again >= GuestPredictor::kStallTicks) {
+        _holding = false;
+    }
+}
 
 void GuestInputs::schedule(Input &input, uint32_t inputTick) {
     uint32_t tick = inputTick + 1;
@@ -572,7 +622,10 @@ void GuestPredictor::resume(Body &body, const Input &input) {
     }
     const glm::vec3 difference = shown.position - body.pose().position;
     const float distance = glm::length(difference);
-    if (distance > 1e-5f && distance <= kSnapDistance) {
+    // A taking over is no teleport: after a stall the host keeps a few ticks
+    // further behind (StallHold), and a run's worth of those, with the round
+    // trip, passes kSnapDistance. It fades, no faster than kMaxCorrectionSpeed.
+    if (distance > 1e-5f && distance <= kResumeSmoothDistance) {
         addOffset(difference);
     }
     _current = body.pose();
@@ -627,10 +680,15 @@ Reconciled GuestPredictor::reconcile(Body &body, const OwnAck &ack) {
         }
     }
     if (inForce != 0 && ack.seq < inForce) {
+        // This side's own ticks too: a host that drops the steers (another
+        // creature, a module change) never steps on, and its states would
+        // be passed over for good.
+        const uint32_t here = _history.empty() ? 0 : _history.back().input.tick;
         if (_waits == 0) {
             _waitFrom = ack.tick;
+            _waitFromHere = here;
         }
-        if (ack.tick < _waitFrom + kMaxWaitTicks) {
+        if (ack.tick < _waitFrom + kMaxWaitTicks && here < _waitFromHere + kMaxWaitTicks) {
             ++_waits;
             ++_stats.waited;
             return Reconciled::Waiting;

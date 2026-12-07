@@ -106,6 +106,16 @@ public:
     static bool presentGait(Game &game, Creature &creature, const net::EntityState &host, float speed, bool shown);
 
     /**
+     * Client: the clip a guest's own predicted creature shows (cooppredict.h):
+     * its walk or run while the keys move it, its pause loop when they let
+     * go, in the frame they change, where the host's state still shows the
+     * other. Whatever else the host shows (an attack, a hit, a cast) and
+     * whatever the host's clip already matches is the host's. \p shown says
+     * whether it shows its own clip now; returns whether it does after this.
+     */
+    static bool presentOwnGait(Game &game, Creature &creature, const net::EntityState &host, bool moving, bool run, bool shown);
+
+    /**
      * Client: the pace of the clip \p clip the creature's copy plays (the host's walk or run),
      * when its copy is drawn to move faster or slower than the host moves it.
      */

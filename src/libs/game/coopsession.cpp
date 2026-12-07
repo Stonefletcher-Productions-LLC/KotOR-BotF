@@ -3552,6 +3552,8 @@ void CoopSession::clientHandleMessage(const std::vector<uint8_t> &data) {
         ok = decode(data, _welcome);
         if (ok) {
             _clientState = ClientState::Joined;
+            // A new connection: the host has none of the steers sent before it.
+            _steerReliableSeq = 0;
             bool back = _reconnecting;
             _reconnecting = false;
             if (reconnectPromptUp()) {
@@ -3902,6 +3904,8 @@ void CoopSession::clientEnterModule() {
     _predictor.reset("module");
     _predictAckTick = 0;
     _guestInputs.reset();
+    _stallHold.reset();
+    _stallSeenTick = 0;
     _recon.clear();
     _hostBaseTick = 0;
     _buffer.clear();
@@ -4717,8 +4721,10 @@ void CoopSession::clientPresentGaits(float dt) {
         } else {
             replica.gaitSpeed += (instant - replica.gaitSpeed) * smoothing;
         }
-        // This player's own creature shows the host's clip as it is.
+        // This player's own creature: its clip by the keys while predicted,
+        // the host's otherwise.
         if (id == own) {
+            clientPresentOwnGait(replica);
             continue;
         }
         auto creature = _game.getObjectById<Creature>(replica.localId);
@@ -4749,6 +4755,28 @@ void CoopSession::clientPresentGaits(float dt) {
         }
         replica.gaitShown = CoopReplication::presentGait(_game, *creature, host, replica.gaitSpeed, replica.gaitShown);
     }
+}
+
+void CoopSession::clientPresentOwnGait(Replica &replica) {
+    auto creature = _game.getObjectById<Creature>(replica.localId);
+    if (!creature || !creature->sceneNode() || creature->isStuntMode()) {
+        return;
+    }
+    if (!_predictor.drawing()) {
+        if (replica.gaitShown) {
+            // Handed back: the host's clip, as it is.
+            CoopReplication::apply(_game, *creature, replica.state, kFieldAnim);
+            replica.gaitShown = false;
+        }
+        return;
+    }
+    // The step drawn in progress (tick N + 1): the keys a frame shows. A
+    // creature that may not run (encumbered, an effect) walks: the host's
+    // speeds say so.
+    const auto next = _guestInputs.at(_inputTick + 1);
+    const bool moving = next.moving && !_predictor.blocked() && clientPredictBlocker() == nullptr;
+    const bool run = next.run && (!_predictor.haveSpeeds() || _predictor.runSpeed() > _predictor.walkSpeed());
+    replica.gaitShown = CoopReplication::presentOwnGait(_game, *creature, replica.state, moving, run, replica.gaitShown);
 }
 
 void CoopSession::clientRetireUnbound() {
@@ -5819,10 +5847,12 @@ json::object CoopSession::statusJson() const {
                 steer["stale"] = client.steersStale;
                 steer["rateLimited"] = client.steersRateLimited;
                 steer["foreign"] = client.steersForeign;
+                steer["early"] = client.steersEarly;
                 // Protocol 28: steps taken back for a late input, ticks of catching up, and what the client hears.
                 steer["rewound"] = client.steerRewound;
                 steer["catchUps"] = client.steerCatchUps;
                 steer["rewindsKept"] = client.steerRewindsKept;
+                steer["skipped"] = client.steerSkipped;
                 steer["pending"] = static_cast<uint64_t>(client.steerTimeline.pending());
                 {
                     const auto own = hostOwnSteerAck(client);

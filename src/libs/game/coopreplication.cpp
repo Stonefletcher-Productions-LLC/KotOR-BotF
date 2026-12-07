@@ -533,6 +533,40 @@ bool CoopReplication::presentGait(Game &game, Creature &creature, const EntitySt
     return true;
 }
 
+bool CoopReplication::presentOwnGait(Game &game, Creature &creature, const EntityState &host, bool moving, bool run, bool shown) {
+    auto model = modelOf(creature);
+    const bool hostMoves = isLocomotionClip(host.anim);
+    const auto hostsOwn = [&]() {
+        if (shown && model && !host.anim.empty()) {
+            apply(game, creature, host, kFieldAnim); // the host's clip, at the host's time
+        }
+        return false;
+    };
+    if (!model || creature.isDead() || host.anim.empty() || !(hostMoves || isStandingLoop(host.anim))) {
+        return hostsOwn(); // a clip the host means: an attack, a hit, a cast
+    }
+    std::string clip;
+    if (moving) {
+        clip = creature.gaitAnimationName(run);
+        if (run && !model->model().getAnimation(clip)) {
+            clip = creature.gaitAnimationName(false);
+        }
+    } else if (hostMoves) {
+        clip = "pause1"; // let go, where the host still moves it
+    }
+    if (clip.empty() || boost::iequals(clip, host.anim) || !model->model().getAnimation(clip)) {
+        return hostsOwn();
+    }
+    scene::AnimationProperties properties = scene::AnimationProperties::fromFlags(
+        scene::AnimationFlags::loopBlend | scene::AnimationFlags::propagate);
+    creature.setReplicaWalking(moving);
+    const auto base = model->baseAnimationChannel();
+    if (!(base && base->get().anim && boost::iequals(base->get().anim->name(), clip) && base->get().properties.flags == properties.flags)) {
+        model->playAnimation(clip, nullptr, properties);
+    }
+    return true;
+}
+
 void CoopReplication::paceClip(Creature &creature, const std::string &clip, float speed) {
     if (auto model = modelOf(creature)) {
         model->setAnimationSpeed(clip, std::isfinite(speed) ? std::clamp(speed, 0.0f, 100.0f) : 1.0f);

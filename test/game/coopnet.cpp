@@ -5182,6 +5182,102 @@ static net::Steer steerMessage(uint32_t seq, uint32_t actor, bool moving, float 
     return steer;
 }
 
+// Re-review of #272, bug 1, over a link that stalls: the guest keeps
+// steering, with a turn every half second, through a stall past the host's
+// timeout and its saved ticks; the backlog then arrives at once.
+class CoopSteerStallTest : public CoopStoryRosterSessionTest {
+protected:
+    void SetUp() override {
+        CoopNetTest::SetUp();
+        _faults = std::make_shared<net::LoopbackFaults>();
+        auto [host, client] = net::createLoopbackPair(_faults);
+        _client.transport = std::move(client);
+        CoopConfig config;
+        config.role = CoopRole::Host;
+        config.build = "build-A";
+        config.playerName = "Host";
+        config.k1 = {true, 1, 2, 3};
+        _session = std::make_shared<CoopSession>(*_game, config, std::move(host));
+        _session->pollNetwork();
+        _client.poll();
+    }
+
+    boost::json::object steerStatus() {
+        return _session->statusJson().at("clients").as_array().at(0).as_object().at("steer").as_object();
+    }
+
+    void send(bool reliably) {
+        auto steer = steerMessage(++_seq, _id, true, _facing, true);
+        steer.tick = _guestTick + 1;
+        if (reliably) {
+            _reliable = _seq;
+        }
+        steer.reliableSeq = _reliable;
+        if (reliably) {
+            _client.send(steer);
+        } else {
+            _client.transport->send(_client.connection, net::encode(steer), net::SendMode::Unreliable);
+        }
+    }
+
+    /** Host ticks with the guest's keys down: a keepalive every 3, a turn (reliable) every half second. */
+    void steer(int ticks) {
+        const uint32_t half = static_cast<uint32_t>(std::max(1, _game->tickRate() / 2));
+        for (int i = 0; i < ticks; ++i) {
+            ++_guestTick;
+            if (_guestTick % half == 0) {
+                _facing = _facing == 0.0f ? -glm::half_pi<float>() : 0.0f;
+                send(true);
+            } else if (_guestTick % 3 == 0) {
+                send(false);
+            }
+            tick();
+        }
+    }
+
+    void stallAndRecover(float seconds) {
+        _player->setMaxHitPoints(30);
+        _player->setCurrentHitPoints(30);
+        join();
+        tick();
+        _id = controlledId();
+        ASSERT_NE(0u, _id);
+        _facing = -glm::half_pi<float>();
+        send(true);
+        steer(_game->tickRate());
+        _faults->stallToHost = true;
+        steer(static_cast<int>(seconds * static_cast<float>(_game->tickRate())));
+        _faults->stallToHost = false;
+        steer(3 * _game->tickRate()); // the backlog, and the catch-up
+        EXPECT_GT(steerStatus().at("skipped").to_number<int64_t>(), 0) << "the ticks past the saved ones went unstepped";
+        // Recovered: a second of turns, each at its own tick.
+        const int64_t rewound = steerStatus().at("rewound").to_number<int64_t>();
+        int64_t maxLag = 0;
+        for (int i = 0; i < _game->tickRate(); ++i) {
+            steer(1);
+            maxLag = std::max(maxLag, static_cast<int64_t>(_guestTick) - steerStatus().at("ackTick").to_number<int64_t>());
+        }
+        EXPECT_LE(maxLag, 12) << "level with the guest, not a second or more behind";
+        EXPECT_EQ(rewound, steerStatus().at("rewound").to_number<int64_t>()) << "no key late: nothing taken back";
+    }
+
+    std::shared_ptr<net::LoopbackFaults> _faults;
+    uint32_t _id {0};
+    uint32_t _guestTick {499};
+    uint32_t _seq {0};
+    uint32_t _reliable {0};
+    float _facing {0.0f};
+};
+
+TEST_F(CoopSteerStallTest, keys_land_at_their_own_ticks_again_after_a_four_second_stall) {
+    stallAndRecover(4.0f);
+}
+
+TEST_F(CoopSteerStallTest, keys_land_at_their_own_ticks_again_after_a_six_second_stall) {
+    stallAndRecover(6.0f);
+}
+
+
 
 TEST_F(CoopStoryRosterSessionTest, movement_keys_steer_the_companion_directly_each_tick_until_a_stop) {
     _player->setMaxHitPoints(30);
@@ -5390,6 +5486,161 @@ TEST_F(CoopStoryRosterSessionTest, keys_held_through_the_host_s_pause_do_not_wal
     auto status = _session->statusJson().at("clients").as_array()[0].as_object().at("steer").as_object();
     EXPECT_EQ(522, status.at("ackTick").to_number<int64_t>());
     EXPECT_GT(status.at("refused").as_object().at("paused").to_number<int64_t>(), 0);
+}
+
+// Re-review of #272, bug 3: after a timeout, a keepalive that overtook the
+// stop and the start in retransmit resumed the run under the keys held
+// before. Each steer names the newest one sent reliably; a keepalive ahead of
+// it waits for it, as a lost one would.
+TEST_F(CoopStoryRosterSessionTest, a_keepalive_ahead_of_the_reliable_steer_before_it_is_dropped_until_that_is_in) {
+    _player->setMaxHitPoints(30);
+    _player->setCurrentHitPoints(30);
+    join();
+    tick();
+    uint32_t id = controlledId();
+    auto companion = _game->getObjectById<Creature>(id);
+    ASSERT_TRUE(companion);
+    const float east = -glm::half_pi<float>();
+    auto steer = steerMessage(1, id, true, east, true);
+    steer.tick = 500;
+    steer.reliableSeq = 1;
+    _client.send(steer);
+    for (uint32_t i = 0; i < cooppredict::HostSteerTimeline::kStartMarginTicks + 3; ++i) {
+        tick(); // the margin, then 500..502
+    }
+    // The turn at 503 is lost once; the keepalive after it gets through first.
+    auto keepalive = steerMessage(3, id, true, 0.0f, true);
+    keepalive.tick = 504;
+    keepalive.reliableSeq = 2;
+    _client.transport->send(_client.connection, net::encode(keepalive), net::SendMode::Unreliable);
+    tick();
+    auto status = _session->statusJson().at("clients").as_array()[0].as_object().at("steer").as_object();
+    EXPECT_EQ(1, status.at("early").to_number<int64_t>());
+    EXPECT_EQ(0, status.at("stale").to_number<int64_t>());
+    // The turn, sent again.
+    auto turn = steerMessage(2, id, true, 0.0f, true);
+    turn.tick = 503;
+    turn.reliableSeq = 2;
+    _client.send(turn);
+    tick();
+    keepalive = steerMessage(4, id, true, 0.0f, true);
+    keepalive.tick = 507;
+    keepalive.reliableSeq = 2;
+    _client.transport->send(_client.connection, net::encode(keepalive), net::SendMode::Unreliable);
+    tick();
+    status = _session->statusJson().at("clients").as_array()[0].as_object().at("steer").as_object();
+    EXPECT_EQ(1, status.at("early").to_number<int64_t>()) << "the one after the turn is taken";
+    EXPECT_EQ(0, status.at("stale").to_number<int64_t>());
+    EXPECT_NEAR(0.0f, companion->getFacing(), 1e-3f) << "turned";
+}
+
+// Re-review of #272, bug 2: a keepalive of the run before, arriving after its
+// stop and the next start, went in and stepped ticks the guest stood still.
+TEST_F(CoopStoryRosterSessionTest, a_keepalive_of_the_run_before_is_spent_after_its_stop_and_the_next_start) {
+    _player->setMaxHitPoints(30);
+    _player->setCurrentHitPoints(30);
+    join();
+    tick();
+    uint32_t id = controlledId();
+    auto companion = _game->getObjectById<Creature>(id);
+    ASSERT_TRUE(companion);
+    const float east = -glm::half_pi<float>();
+    auto start = steerMessage(1, id, true, east, true);
+    start.tick = 500;
+    start.reliableSeq = 1;
+    _client.send(start);
+    for (uint32_t i = 0; i < cooppredict::HostSteerTimeline::kStartMarginTicks + 3; ++i) {
+        tick(); // the margin, then 500..502
+    }
+    auto stop = steerMessage(3, id, false, east, true);
+    stop.tick = 503;
+    stop.reliableSeq = 3;
+    _client.send(stop);
+    tick();
+    const glm::vec3 stopped = companion->position();
+    auto again = steerMessage(4, id, true, east, true);
+    again.tick = 530;
+    again.reliableSeq = 4;
+    _client.send(again);
+    tick();
+    // Run 1's keepalive, held back by the link.
+    auto late = steerMessage(2, id, true, east, true);
+    late.tick = 503;
+    late.reliableSeq = 1;
+    _client.transport->send(_client.connection, net::encode(late), net::SendMode::Unreliable);
+    tick();
+    auto status = _session->statusJson().at("clients").as_array()[0].as_object().at("steer").as_object();
+    EXPECT_EQ(1, status.at("stale").to_number<int64_t>());
+    EXPECT_EQ(stopped, companion->position()) << "nothing stepped between the stop and the next start's margin";
+}
+
+// Re-review of #272, bug 1: the host runs no ticks while its movie plays (or
+// a hitch holds it); a guest still holding keys sends on. After it, the host
+// stayed as far behind as it had been held, and every key went in that late.
+// Now it skips what it cannot pay for, and the next key lands at its tick.
+TEST_F(CoopStoryRosterSessionTest, keys_sent_while_the_host_ran_no_ticks_are_skipped_and_the_next_key_lands_at_its_tick) {
+    _player->setMaxHitPoints(30);
+    _player->setCurrentHitPoints(30);
+    join();
+    tick();
+    uint32_t id = controlledId();
+    auto companion = _game->getObjectById<Creature>(id);
+    ASSERT_TRUE(companion);
+    const float east = -glm::half_pi<float>();
+    uint32_t guestTick = 499;
+    uint32_t seq = 0;
+    uint32_t reliable = 0;
+    auto send = [&](float facing, bool reliably) {
+        auto steer = steerMessage(++seq, id, true, facing, true);
+        steer.tick = guestTick + 1;
+        if (reliably) {
+            reliable = seq;
+        }
+        steer.reliableSeq = reliable;
+        if (reliably) {
+            _client.send(steer);
+        } else {
+            _client.transport->send(_client.connection, net::encode(steer), net::SendMode::Unreliable);
+        }
+    };
+    send(east, true);
+    for (uint32_t i = 0; i < cooppredict::HostSteerTimeline::kStartMarginTicks + 3; ++i) {
+        ++guestTick;
+        tick();
+    }
+    // Three seconds of keepalives, the host running no ticks.
+    const int held = 3 * _game->tickRate();
+    for (int i = 0; i < held; ++i) {
+        ++guestTick;
+        if (guestTick % 3 == 0) {
+            send(east, false);
+        }
+    }
+    _session->pollNetwork();
+    // Ticks again, the keys still down.
+    for (int i = 0; i < _game->tickRate(); ++i) {
+        ++guestTick;
+        if (guestTick % 3 == 0) {
+            send(east, false);
+        }
+        tick();
+    }
+    auto status = _session->statusJson().at("clients").as_array()[0].as_object().at("steer").as_object();
+    EXPECT_GT(status.at("skipped").to_number<int64_t>(), 0);
+    const int64_t lag = static_cast<int64_t>(guestTick) - status.at("ackTick").to_number<int64_t>();
+    EXPECT_LE(lag, 12) << "level with the guest again, not three seconds behind";
+    // A turn now goes in within a few ticks: at its own tick, not late.
+    send(0.0f, true);
+    const int64_t rewound = status.at("rewound").to_number<int64_t>();
+    int ticks = 0;
+    while (std::fabs(companion->getFacing()) > 1e-3f && ticks < 30) {
+        ++guestTick;
+        tick();
+        ++ticks;
+    }
+    EXPECT_LE(ticks, 14);
+    status = _session->statusJson().at("clients").as_array()[0].as_object().at("steer").as_object();
+    EXPECT_EQ(rewound, status.at("rewound").to_number<int64_t>()) << "in time: nothing taken back";
 }
 
 TEST_F(CoopStoryRosterSessionTest, steering_names_only_the_guest_s_own_creature_and_waits_out_conversations) {

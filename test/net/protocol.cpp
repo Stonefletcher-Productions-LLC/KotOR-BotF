@@ -1925,10 +1925,15 @@ TEST(NetProtocol, protocol_28_steering_carries_its_input_tick_and_snapshots_the_
     input.actor = 9;
     input.moving = true;
     input.tick = 123456;
+    input.reliableSeq = 5;
     Steer steer;
     ASSERT_TRUE(decode(encode(input), steer));
     EXPECT_EQ(123456u, steer.tick);
+    EXPECT_EQ(5u, steer.reliableSeq);
     expectEveryTruncationRejected<Steer>(encode(input));
+    auto ahead = input;
+    ahead.reliableSeq = 8; // a steer sent reliably after this one: none can be
+    EXPECT_FALSE(decode(encode(ahead), steer));
 
     auto snapshot = sampleSnapshot();
     snapshot.own.seq = 41;

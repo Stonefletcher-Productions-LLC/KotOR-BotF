@@ -62,6 +62,35 @@ struct Input {
     bool moving {false};
     float facing {0.0f}; // radians, direction (-sin, cos)
     bool run {true};
+    uint32_t reliableSeq {0}; // net::Steer.reliableSeq: the newest steer sent reliably up to this one
+};
+
+/**
+ * Host: which of a guest's steers to take (net::Steer.seq, .reliableSeq).
+ * Starts, changes and stops go reliably, in order; keepalives unreliably,
+ * and one can overtake a reliable steer sent before it (lost once and sent
+ * again). Taken, it would step keys the guest had already changed or let go
+ * of: it is dropped until that steer is in (Early), as a lost keepalive is.
+ * An older seq than one taken is spent (Stale). So the timeline gets the
+ * steers in seq order, and a newer one never waits behind an older one.
+ */
+class SteerOrder {
+public:
+    enum class Take {
+        Yes,
+        Stale, // older than one taken
+        Early  // a keepalive ahead of the reliable steer before it
+    };
+
+    Take take(uint32_t seq, uint32_t reliableSeq);
+    void reset();
+
+    uint32_t newest() const { return _newest; }
+
+private:
+    bool _seen {false};
+    uint32_t _newest {0};
+    uint32_t _reliable {0}; // the newest reliable steer in
 };
 
 /** How the host's steering of a guest's creature stands (sent in OwnAck). */
@@ -123,11 +152,16 @@ private:
  * when nothing else moved the creature meanwhile, so a stop or a turn lands
  * where it did on the guest. One that arrives early waits for its tick.
  *
+ * The inputs come in seq order (SteerOrder drops the rest).
+ *
  * The guest's ticks are not trusted: each step costs a host tick gone by
  * (`now`: the host's ticks, with the ones a frame hitch dropped), saved up
- * for at most kMaxCreditTicks, so a guest whose ticks run fast does not run
- * its creature fast; and a tick further ahead than the host could reach
- * within a second is taken as that far.
+ * for at most kMaxCreditTicks while steering, so a guest whose ticks run
+ * fast does not run its creature fast. Further behind the guest's newest
+ * input than the saved ticks can pay for (a stall longer than them, ticks
+ * that run fast), the host skips the ticks it cannot pay for, stepping
+ * nothing: from then on it applies each key at its own tick again, where
+ * the guest's prediction put it, rather than for good a second late.
  */
 class HostSteerTimeline {
 public:
@@ -141,35 +175,38 @@ public:
      * still land on their ticks, with no rewind.
      */
     static constexpr uint32_t kStartMarginTicks = 2;
-    /** An input tick further ahead than the host can step within this many ticks (a second) is taken as that far. */
-    static constexpr uint32_t kMaxAheadTicks = 30;
     /**
      * Host ticks gone by without a step are saved up to this many (two
-     * seconds): after a stall the host catches up that far, and no further.
+     * seconds) while steering or timed out: after a stall the host catches
+     * up that far, and skips the rest.
      */
     static constexpr uint32_t kMaxCreditTicks = 60;
     /**
-     * A stop that is the newest input is taken this many host ticks after it
-     * arrived, before its tick if need be: longer than the furthest behind a
-     * host can be that is catching up (after a stall the stop arrives while
-     * it still is).
+     * Not steering, only this many (a start that came late, behind a lost
+     * and resent packet): a guest that stood still for seconds does not get
+     * to run at twice the speed for as long.
      */
-    static constexpr uint32_t kStopWaitTicks = kMaxCreditTicks + kMaxAheadTicks;
+    static constexpr uint32_t kIdleCreditTicks = kMaxRewindTicks + kStartMarginTicks;
+    /**
+     * Behind the guest's newest input by more than the saved ticks and this
+     * many, the host skips ticks (the jitter of the inputs' arrival fits in it).
+     */
+    static constexpr uint32_t kSkipSlackTicks = kCatchUpTicks + kStartMarginTicks + kMaxRewindTicks;
     static constexpr size_t kMaxPending = 256;
 
     struct TickResult {
         int steps {0};   // steps taken (the creature moved under steering)
         int rewound {0}; // steps taken back for an input that arrived late
+        int skipped {0}; // input ticks skipped unstepped: further behind than the saved ticks pay for
         bool held {false};
         bool stopped {false}; // a stop was reached this tick
         bool kept {false};    // a late input was not rewound past a step into or out of a trigger
     };
 
     /**
-     * A steering input, arriving at host time `now`. One older (by seq) than
-     * one already received is put in its tick's place: a reliable start
-     * overtaken by an unreliable update after it still starts the steering
-     * from its own tick.
+     * A steering input, arriving at host time `now`, newer than the ones
+     * before it (SteerOrder). Its tick is taken as no earlier than theirs,
+     * nor than the host can take back.
      */
     void receive(const Input &input, uint64_t now);
     /** The same, at the time of the last tick. */
@@ -193,8 +230,9 @@ public:
     /**
      * The guest's updates stopped coming (the host's timeout): stop(), but
      * steering that goes on within kMaxCreditTicks steps the ticks in between
-     * under the keys held before. The guest's changes go reliably, so it held
-     * those keys meanwhile (the lost updates were keepalives).
+     * under the keys held before. The guest's changes go reliably and a
+     * keepalive is taken only once the reliable steer before it is in
+     * (SteerOrder), so it held those keys meanwhile.
      */
     void timeout();
     void reset();
@@ -226,7 +264,6 @@ private:
     bool _timedOut {false};  // stopped by timeout(): the keys held then (_held) go on
     bool _untimed {false};   // started by an input with no tick (a tool, a test): one step a call, no credit
     Input _held;
-    uint32_t _newestSeq {0};
     uint32_t _cursor {0};    // the next input tick to step
     Input _current;
     std::deque<Pending> _pending;
@@ -240,8 +277,12 @@ private:
     uint32_t _credit {0}; // host ticks gone by and not yet stepped (at most kMaxCreditTicks)
 
     void advanceClock(uint64_t now);
-    /** The furthest input tick taken: what the host could step within kMaxAheadTicks from `from`. */
-    uint32_t reach(uint32_t from) const;
+    /** Over kMaxPending: the oldest moving input that is not the newest goes, never a stop. */
+    void trim();
+    /** The input in force from now, unless it is older (by seq) than the one in force. */
+    void take(const Input &input);
+    /** Further behind the newest input than the saved ticks pay for: those ticks go unstepped. */
+    void skip(TickResult &result);
     /** Takes back the steps a late input should have changed (none past one that crossed something). */
     void rewind(Body &body, TickResult &result);
 };
@@ -326,8 +367,17 @@ public:
      * host may send fewer states than ticks.
      */
     static constexpr uint32_t kMaxWaitTicks = HostSteerTimeline::kMaxRewindTicks + HostSteerTimeline::kStartMarginTicks;
+    /**
+     * No host state for this many ticks (a stalled link): the prediction
+     * holds and hands back. The host steps a stalled run on until its
+     * timeout and then catches up kMaxCreditTicks at most, skipping the
+     * rest: predicted further, it would be pulled back metres.
+     */
+    static constexpr uint32_t kStallTicks = HostSteerTimeline::kMaxCreditTicks + HostSteerTimeline::kSkipSlackTicks / 2;
     /** At most this many ticks the host is ahead are stepped on taking over from it. */
     static constexpr uint32_t kResumeMaxTicks = 30;
+    /** Taking over (resume), a difference up to this fades rather than jumps. */
+    static constexpr float kResumeSmoothDistance = 2.0f * kSnapDistance;
 
     /**
      * One guest tick, before the reconcile. `input` is the steering in force
@@ -402,6 +452,7 @@ private:
     int _settle {0};
     int _waits {0};
     uint32_t _waitFrom {0}; // the input tick of the first host state passed over
+    uint32_t _waitFromHere {0}; // this side's input tick then
     std::deque<Entry> _history;
     bool _haveAck {false};
     AckState _ackState {AckState::Idle};
@@ -430,6 +481,33 @@ private:
     /** The step in progress under `next` (lookAhead without the smoothing). */
     void project(Body &body, const Input &next, const Input &latest, bool allowed);
     void addOffset(const glm::vec3 &offset);
+};
+
+/**
+ * Guest: holds the prediction through a stalled link (no newer host state
+ * for GuestPredictor::kStallTicks) and through the host's catch-up after it,
+ * until the host's states are about as far behind this side's ticks as they
+ * were before (or for kStallTicks after they come again, at most). Held,
+ * the creature is handed back to the host's states: the host skips what it
+ * cannot catch up (HostSteerTimeline), so a prediction carried on blind was
+ * pulled back further the longer the stall.
+ */
+class StallHold {
+public:
+    /**
+     * Each tick: this side's input tick, whether a newer host state came
+     * since the last call, and the newest one's OwnAck::tick.
+     */
+    void tick(uint32_t here, bool arrived, uint32_t ackTick);
+    bool holding() const { return _holding; }
+    void reset() { *this = StallHold(); }
+
+private:
+    bool _any {false};    // a host state came at all
+    uint32_t _since {0};  // ticks since the newest came
+    uint32_t _lag {0};    // how far its tick was behind this side's, while the link ran
+    bool _holding {false};
+    uint32_t _again {0};  // ticks held since states came again
 };
 
 } // namespace cooppredict

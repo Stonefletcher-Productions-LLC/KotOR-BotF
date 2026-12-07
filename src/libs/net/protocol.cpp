@@ -2565,6 +2565,7 @@ std::vector<uint8_t> encode(const Steer &m) {
     w.boolean(m.run);
     w.u32(m.generation);
     w.u32(m.tick);
+    w.u32(m.reliableSeq);
     return w.take();
 }
 
@@ -2584,9 +2585,11 @@ bool decode(const std::vector<uint8_t> &bytes, Steer &out) {
     out.run = r.boolean();
     out.generation = r.u32();
     out.tick = r.u32();
+    out.reliableSeq = r.u32();
     // f32() has already failed the reader on a non-finite value. A facing is
-    // an angle; anything far outside a few turns is junk.
-    if (!finish(r) || std::fabs(out.facing) > 64.0f) {
+    // an angle; anything far outside a few turns is junk. No steer was sent
+    // reliably after this one.
+    if (!finish(r) || std::fabs(out.facing) > 64.0f || out.reliableSeq > out.seq) {
         return false;
     }
     return true;
