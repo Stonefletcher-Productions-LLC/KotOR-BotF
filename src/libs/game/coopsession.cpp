@@ -3285,7 +3285,8 @@ void CoopSession::clientHandleMessage(const std::vector<uint8_t> &data) {
                 _predictShown = false;
                 _steering = false;
                 _steerHeld = 0.0f;
-                _predictOffset = glm::vec2(0.0f);
+                _ownMotion.reset();
+                _ownMotionOn = false;
             }
             if (_clientViewing && (slot.status != SlotStatus::Assigned || !sameCreature)) {
                 clientCloseContainerScreen(true);
@@ -3550,7 +3551,9 @@ void CoopSession::clientEnterModule() {
     // The host's snapshot history starts over with every ModuleInfo.
     _ownTick = 0;
     _ownSpeedTick = 0;
-    _predictOffset = glm::vec2(0.0f);
+    _ownMotion.reset();
+    _ownMotionFed = 0;
+    _ownMotionOn = false;
     _recon.clear();
     _buffer.clear();
     // Events of this visit may have arrived already (Free Mode's character generation held the load).
@@ -3739,7 +3742,7 @@ void CoopSession::clientTick(float dt) {
     if (_miniGameResultHold > 0.0f) {
         _miniGameResultHold = std::max(0.0f, _miniGameResultHold - std::max(0.0f, dt));
     }
-    clientSteer(dt);
+    // The keys go out per frame (clientSteerFrame), as they change.
     if (!isClient()) {
         return;
     }
@@ -4815,32 +4818,51 @@ void CoopSession::present(float alpha) {
     if (!isClient() || !_moduleLoaded) {
         return;
     }
-    bool predicted = _predictOffset != glm::vec2(0.0f);
     for (auto &[id, replica] : _replicas) {
         bool own = id == _ownId && id != 0;
-        if (!replica.localId || !(replica.interpolate || (own && (predicted || _predictShown)))) {
+        if (own && (_ownMotionOn || _predictShown)) {
+            auto object = replica.localId ? _game.getObjectById(replica.localId) : nullptr;
+            if (!object) {
+                continue;
+            }
+            if (_ownMotionOn) {
+                // Keyboard steering: drawn only, the creature itself stands
+                // where the host put it (clientApplyOwnState).
+                auto pose = _ownMotion.at(alpha);
+                if (_ownDrawnLastValid && _steering) {
+                    float step = glm::length(glm::vec2(pose.position.x - _ownDrawnLast.x, pose.position.y - _ownDrawnLast.y));
+                    auto &stats = _ownStats;
+                    stats.stepMin = stats.frames ? std::min(stats.stepMin, step) : step;
+                    stats.stepMax = stats.frames ? std::max(stats.stepMax, step) : step;
+                    stats.stepSum += step;
+                    stats.stepSquares += static_cast<double>(step) * step;
+                    ++stats.frames;
+                }
+                _ownDrawnLast = pose.position;
+                _ownDrawnLastValid = true;
+                CoopReplication::presentTransform(*object, Vec3 {pose.position.x, pose.position.y, pose.position.z}, pose.facing);
+                _predictShown = true;
+                continue;
+            }
+            // Handed back: drawn from the newest state again.
+            _predictShown = false;
+            _ownDrawnLastValid = false;
+            if (!replica.interpolate) {
+                CoopReplication::restoreTransform(*object);
+                continue;
+            }
+        }
+        if (!replica.localId || !replica.interpolate) {
             continue;
         }
         auto object = _game.getObjectById(replica.localId);
         if (!object) {
             continue;
         }
-        const auto &from = replica.interpolate ? replica.previousPosition : replica.state.position;
+        const auto &from = replica.previousPosition;
         const auto &to = replica.state.position;
         Vec3 position {from.x + (to.x - from.x) * alpha, from.y + (to.y - from.y) * alpha, from.z + (to.z - from.z) * alpha};
-        float facing = replica.interpolate ? lerpAngle(replica.previousFacing, replica.state.facing, alpha) : replica.state.facing;
-        if (own) {
-            // The short look-ahead while the keys are held: drawn only, the
-            // creature itself stands where the host put it.
-            position.x += _predictOffset.x;
-            position.y += _predictOffset.y;
-            if (!predicted && !replica.interpolate) {
-                CoopReplication::restoreTransform(*object);
-                _predictShown = false;
-                continue;
-            }
-            _predictShown = predicted;
-        }
+        float facing = lerpAngle(replica.previousFacing, replica.state.facing, alpha);
         CoopReplication::presentTransform(*object, position, facing);
     }
 }
@@ -5344,7 +5366,28 @@ json::object CoopSession::statusJson() const {
             uint32_t shown = _ownId ? std::max(_ownTick, _appliedTick) : _appliedTick;
             root["ownLag"] = newest >= shown ? newest - shown : 0u;
             root["ownApplied"] = _ownEarly;
-            root["predicted"] = glm::length(_predictOffset);
+            root["predicted"] = glm::length(_ownMotion.lead());
+            if (_ownStatsValid) {
+                // The guest's own movement over the last second (v0.2.14 playtest).
+                const auto &m = _ownStatsLast;
+                json::object motion;
+                motion["ticks"] = m.ticks;
+                motion["steerTicks"] = m.steerTicks;
+                motion["noState"] = m.noState;
+                motion["multiState"] = m.multiState;
+                motion["frames"] = m.frames;
+                double mean = m.frames ? m.stepSum / m.frames : 0.0;
+                motion["step"] = json::array {m.stepMin, mean, m.stepMax};
+                motion["stepSd"] = m.frames ? std::sqrt(std::max(0.0, m.stepSquares / m.frames - mean * mean)) : 0.0;
+                motion["rawStep"] = json::array {m.rawMin, m.rawTicks ? m.rawSum / m.rawTicks : 0.0, m.rawMax};
+                motion["lead"] = json::array {m.leadTicks ? m.leadSum / m.leadTicks : 0.0, m.leadMax};
+                motion["pullBack"] = m.pullBackMax;
+                motion["starvedTotal"] = m.starved;
+                motion["snapsTotal"] = m.snaps;
+                motion["delay"] = m.delay;
+                motion["on"] = _ownMotionOn;
+                root["ownMotion"] = std::move(motion);
+            }
         }
         if (freeMode()) {
             json::object guest;
