@@ -25,6 +25,7 @@
 #include <iostream>
 #include <optional>
 
+#include "reone/game/coopmodes.h"
 #include "reone/graphics/preset.h"
 #include "reone/net/joincode.h"
 #include "reone/system/gamedetect.h"
@@ -182,12 +183,12 @@ std::unique_ptr<Options> OptionsParser::parse() {
         ("coop-record", value<std::string>()->default_value(""), "write the game and co-op state once a second to this JSON-lines file (bug reports)") //
         ("coop-password", value<std::string>()->default_value(""), "co-op: a host requires this password of every guest, a guest sends it (empty: none)") //
         ("coop-max-players", value<int>()->default_value(game::kDedicatedMaxPlayers), "legacy dedicated option (dedicated hosting is unsupported)") //
-        ("dedicated", value<bool>()->default_value(false)->implicit_value(true), "unsupported legacy dedicated hosting; use --host for a Story campaign") //
+        ("dedicated", value<bool>()->default_value(false)->implicit_value(true), "unsupported legacy dedicated hosting; use --host for a co-op campaign") //
         ("dedicated-save-slot", value<int>()->default_value(static_cast<int>(game::kDedicatedDefaultSaveSlot)), "legacy dedicated save slot (unsupported)") //
         ("dedicated-autosave", value<float>()->default_value(static_cast<float>(game::kDedicatedDefaultAutosaveSeconds)), "legacy dedicated autosave interval (unsupported)") //
         ("dedicated-start-module", value<std::string>()->default_value(""), "legacy dedicated start module (unsupported)") //
         ("dedicated-stdin", value<bool>()->default_value(true), "legacy dedicated stdin administration (unsupported)") //
-        ("coop-mode", value<std::string>()->default_value("story"), "co-op session mode: story or paired (join uses the host's mode by default)") //
+        ("coop-mode", value<std::string>()->default_value("paired"), "co-op session mode: paired (Host Co-op); story, from older configs, hosts paired too (join uses the host's mode by default)") //
         ("coop-name", value<std::string>()->default_value(""), "co-op player name")                                            //
         ("coop-slot", value<std::string>()->default_value(""), "co-op client: the companion tag to ask for; empty for any")    //
         ("coop-host-only-transitions", value<bool>()->default_value(false)->implicit_value(true), "co-op host: only the host's exit moves the party (no ready check)") //
@@ -526,8 +527,11 @@ std::unique_ptr<Options> OptionsParser::parse() {
         options->coop.joinCode = code;
         options->coop.joinAddress.clear();
     }
-    if (options->coop.mode != "story" && options->coop.mode != "paired") {
-        throw std::invalid_argument("Bonds of the Force supports --coop-mode story or paired");
+    // Two-player only (issue #245): Host Three-Player is retired, so an older
+    // reone.cfg or shortcut naming "story" hosts Host Co-op instead.
+    options->coop.mode = coopPlayerHostMode(options->coop.mode);
+    if (options->coop.mode != "paired") {
+        throw std::invalid_argument("Bonds of the Force supports --coop-mode paired (Host Co-op)");
     }
     if (vars["coop-mode"].defaulted() && (!options->coop.joinAddress.empty() || !options->coop.joinCode.empty())) {
         options->coop.mode.clear();

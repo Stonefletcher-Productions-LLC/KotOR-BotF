@@ -30,6 +30,7 @@
 #include "reone/game/coopflow.h"
 #include "reone/game/character.h"
 #include "reone/game/coopidmap.h"
+#include "reone/game/coopmodes.h"
 #include "reone/game/cooploot.h"
 #include "reone/game/action/followleader.h"
 #include "reone/game/action/switchweapons.h"
@@ -12905,6 +12906,51 @@ TEST_F(CoopLayoutPersistenceTest, a_three_player_save_hosted_in_host_co_op_recor
     EXPECT_FALSE(boost::json::parse(_session->serializePartyPreferences()).as_object().contains("seats"));
 }
 
+// Issue #245: Host Three-Player is retired. A save made in it, hosted again from
+// an older setting that still names it, loads as Host Co-op with one guest seat.
+TEST_F(CoopLayoutPersistenceTest, a_three_player_save_loads_as_host_co_op) {
+    hostThreePlayer();
+    bothJoinTheParty();
+    seat(1, "Alice");
+    seat(2, "Bob");
+    ASSERT_NE(0u, controlledBy(1));
+    ASSERT_NE(0u, controlledBy(2));
+    const auto saved = _session->serializePartyPreferences();
+    ASSERT_EQ(2u, boost::json::parse(saved).as_object().at("players").as_object().size());
+
+    const auto mode = coopPlayerHostMode("story");
+    ASSERT_EQ("paired", mode);
+    restartHost(saved, mode, 1);
+    _game->setCoopSession(_session);
+    struct Detach {
+        Game &game;
+        ~Detach() { game.setCoopSession(nullptr); }
+    } detach {*_game};
+    ASSERT_TRUE(_session->restorePartyPreferences(saved)); // setCoopSession reads the (absent) save slot first
+    EXPECT_TRUE(_session->pairedMode());
+    // layoutSeats() still reports the two seats the checkpoint recorded; Paired
+    // Mode does not use it (its one guest seat is maxClients), and saving again
+    // records the Host Co-op layout.
+    EXPECT_EQ(1, TestCoopSession::maxClients(*_session)) << "Host Co-op has one guest seat";
+    const auto resaved = boost::json::parse(_session->serializePartyPreferences()).as_object();
+    ASSERT_TRUE(resaved.contains("seats"));
+    EXPECT_EQ(1, resaved.at("seats").as_int64()) << "a save made now records one seat";
+
+    ASSERT_NE(0u, joinFree(1, "Alice", "Alice", 0, "paired")) << "a guest joins the loaded save";
+    tick();
+    tick();
+    EXPECT_EQ("Alice", characterOf("Alice")) << "with their own character, as in Host Co-op";
+
+    _fake->connect(2);
+    auto bob = hello("Bob");
+    bob.mode = "paired";
+    say(2, bob);
+    exchange();
+    tick();
+    EXPECT_TRUE(_fake->received<net::Welcome>(2, net::MessageType::Welcome).empty()) << "no second guest seat";
+    EXPECT_EQ(1u, _session->players().size());
+}
+
 TEST_F(CoopLayoutPersistenceTest, saved_seats_are_bounded_and_older_builds_ignore_them) {
     hostThreePlayer();
     EXPECT_FALSE(_session->restorePartyPreferences("{\"version\":1,\"players\":{},\"seats\":0}"));
@@ -13336,6 +13382,25 @@ protected:
         return true;
     }
 
+    /**
+     * A Story Mode (Three-Player) host. The Co-op screen no longer offers it
+     * (issue #245), but its code stays until a later stage removes it, so the
+     * tests that cover that code start it directly.
+     */
+    bool hostStory() {
+        std::string error;
+        if (!_game->startCoopHost(error, "story")) {
+            ADD_FAILURE() << "cannot host: " << error;
+            return false;
+        }
+        EXPECT_TRUE(_game->coopPreparing());
+        if (!finishPreparation()) {
+            ADD_FAILURE() << "the session did not open: " << _game->coopPreparationError();
+            return false;
+        }
+        return true;
+    }
+
     /** A guest over UDP on the loopback address that speaks raw messages. */
     RawClient connectGuest() {
         RawClient guest;
@@ -13398,11 +13463,43 @@ protected:
 
 } // namespace
 
-TEST_F(CoopMenuHostingTest, a_loaded_campaign_offers_both_layouts_and_help) {
-    EXPECT_EQ((std::vector<std::string> {"Host Co-op", "Host Three-Player", "Connection help"}), shown());
+TEST_F(CoopMenuHostingTest, a_loaded_campaign_offers_host_co_op_and_help) {
+    EXPECT_EQ((std::vector<std::string> {"Host Co-op", "Connection help"}), shown());
     EXPECT_EQ("Close", _buttons[5]->text().text);
     EXPECT_NE(std::string::npos, _menu->statusText().find("Co-op: 2 players, 4 characters"));
-    EXPECT_NE(std::string::npos, _menu->statusText().find("Three-Player: 1 main character and 2 guests"));
+    EXPECT_EQ(std::string::npos, _menu->statusText().find("Three-Player")) << _menu->statusText();
+}
+
+// Issue #245: Bonds of the Force is two-player only.
+TEST(CoopHostModes, the_only_hosting_layout_offered_is_host_co_op) {
+    const auto &choices = coopHostModeChoices();
+    ASSERT_EQ(1u, choices.size());
+    EXPECT_EQ("Host Co-op", choices[0].label);
+    EXPECT_EQ("paired", choices[0].mode);
+    for (const auto &choice : choices) {
+        EXPECT_NE("story", choice.mode);
+        EXPECT_EQ(std::string::npos, choice.label.find("Three")) << choice.label;
+    }
+}
+
+TEST(CoopHostModes, a_three_player_setting_hosts_host_co_op) {
+    EXPECT_EQ("paired", coopPlayerHostMode("story")) << "an older config or shortcut's Host Three-Player";
+    EXPECT_EQ("paired", coopPlayerHostMode("paired"));
+    EXPECT_EQ("free", coopPlayerHostMode("free")) << "an unknown mode is left for the caller to refuse";
+}
+
+TEST_F(CoopMenuHostingTest, the_main_menu_offers_no_host_three_player) {
+    TestGameModule::setActiveModule(*_game, false);
+    TestGameModule::setCurrentScreen(*_game, static_cast<int>(Game::Screen::MainMenu));
+    _menu = std::make_unique<CoopMenu>(*_game, _engine.services(), CoopMenu::Place::MainMenu);
+    _menu->init();
+    _menu->open();
+    auto labels = shown();
+    EXPECT_NE(labels.end(), std::find(labels.begin(), labels.end(), "Host Co-op"));
+    EXPECT_EQ(labels.end(), std::find(labels.begin(), labels.end(), "Host Three-Player"));
+    EXPECT_FALSE(press("Host Three-Player"));
+    EXPECT_FALSE(_game->coopPreparing());
+    EXPECT_EQ(std::string::npos, _menu->statusText().find("Three-Player")) << _menu->statusText();
 }
 
 TEST_F(CoopMenuHostingTest, host_co_op_prepares_a_paired_host_for_one_guest) {
@@ -13422,11 +13519,14 @@ TEST_F(CoopMenuHostingTest, host_co_op_prepares_a_paired_host_for_one_guest) {
     EXPECT_EQ(1, TestCoopSession::maxClients(*coop));
 }
 
-TEST_F(CoopMenuHostingTest, host_three_player_prepares_a_story_host_for_two_guests) {
+// Story Mode stays reachable from code (not the screen) until issue #245's later stages remove it.
+TEST_F(CoopMenuHostingTest, a_story_host_started_from_code_still_prepares_for_two_guests) {
     if (!net::socketTransportAvailable()) {
         GTEST_SKIP() << "built without GameNetworkingSockets";
     }
-    ASSERT_TRUE(press("Host Three-Player"));
+    EXPECT_FALSE(press("Host Three-Player")) << "the screen does not offer it";
+    std::string error;
+    ASSERT_TRUE(_game->startCoopHost(error, "story")) << error;
     const auto *launch = TestGameModule::pendingCoopLaunch(*_game);
     ASSERT_NE(nullptr, launch);
     EXPECT_EQ(CoopRole::Host, launch->role);
@@ -13469,17 +13569,17 @@ TEST_F(CoopMenuHostingTest, hosting_is_not_offered_again_while_files_are_prepare
     ASSERT_TRUE(press("Stop hosting"));
     _menu->update(0.0f);
     EXPECT_EQ(nullptr, _game->coop());
-    EXPECT_EQ((std::vector<std::string> {"Host Co-op", "Host Three-Player", "Connection help"}), shown());
+    EXPECT_EQ((std::vector<std::string> {"Host Co-op", "Connection help"}), shown());
 }
 
 TEST_F(CoopMenuHostingTest, a_refused_start_stays_idle_and_says_why) {
     ON_CALL(_engine.resourceModule().director(), coopResourceRootError())
         .WillByDefault(Return("live package 1 is outside co-op fingerprint coverage"));
-    ASSERT_TRUE(press("Host Three-Player"));
+    ASSERT_TRUE(press("Host Co-op"));
     EXPECT_FALSE(_game->coopPreparing());
     EXPECT_EQ(nullptr, _game->coop());
     EXPECT_NE(std::string::npos, _menu->statusText().find("Cannot start co-op: live package 1")) << _menu->statusText();
-    EXPECT_EQ((std::vector<std::string> {"Host Co-op", "Host Three-Player", "Connection help"}), shown());
+    EXPECT_EQ((std::vector<std::string> {"Host Co-op", "Connection help"}), shown());
 }
 
 TEST_F(CoopMenuPairedTest, a_second_guest_is_refused_with_the_reason) {
@@ -13521,7 +13621,7 @@ TEST_F(CoopMenuThreePlayerTest, a_guest_joins_and_gets_a_companion_once_the_host
         GTEST_SKIP() << "built without GameNetworkingSockets";
     }
     traskJoins();
-    ASSERT_TRUE(host("Host Three-Player"));
+    ASSERT_TRUE(hostStory());
     auto *coop = _game->coop();
 
     auto alice = connectGuest();
@@ -14282,7 +14382,7 @@ TEST_F(CoopMenuLobbyTest, the_host_accepts_and_declines_from_the_main_menu_one_r
     if (!net::socketTransportAvailable()) {
         GTEST_SKIP() << "built without GameNetworkingSockets";
     }
-    ASSERT_TRUE(host("Host Three-Player"));
+    ASSERT_TRUE(hostStory());
     auto *coop = _game->coop();
     auto alice = connectGuest();
     auto bob = connectGuest();

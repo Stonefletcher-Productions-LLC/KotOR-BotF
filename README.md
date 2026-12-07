@@ -65,11 +65,10 @@ Developed against the KOTOR Community Portal mod build. File verification checks
 
 <p align="center">
 <a href="docs/tracker/ROADMAPS.md#two-players-four-characters"><img src="docs/assets/modes-two-player.svg" width="49%" alt="Host Co-op: two players, four characters. The host plays the protagonist and a companion. The guest plays their own character and a companion. Tab switches within each pair."></a>
-<a href="docs/tracker/ROADMAPS.md#three-players-three-characters"><img src="docs/assets/modes-three-player.svg" width="49%" alt="Host Three-Player: three players, three characters. The host plays the protagonist and two guests each play a recruited companion."></a>
 </p>
 
 - **Host Co-op** starts a paired campaign. Each player controls their main character and one recruited companion when both companions are available. Items and credits are shared within each pair. [Two-player roadmap](docs/tracker/ROADMAPS.md#two-players-four-characters)
-- **Host Three-Player** lets up to two guests control recruited companions. Guests can spectate before recruitment or during forced solo scenes. [Three-player roadmap](docs/tracker/ROADMAPS.md#three-players-three-characters)
+- Bonds of the Force is two-player only. Host Three-Player has been retired; saves made in it load as Host Co-op. [Issue #245](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/245)
 
 The host chooses story replies and keeps the campaign save.
 
@@ -113,7 +112,7 @@ On Windows, open the installer and select **Set up co-op**. Once verification fi
 </p>
 
 1. **Match your installs.** Each player needs a PC copy of KotOR 1, the same community mods and options, and the same Bonds of the Force build. Use the [latest Windows playtest installer](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/releases/latest) on every PC, or [build from source](docs/BUILDING.md).
-2. **Host a campaign.** Open **Co-op** and select **Host Co-op** or **Host Three-Player**, let file verification finish, then start a game or load a copied save. The host keeps the save and makes story choices. If you already have a campaign open, select **Co-op** from the pause menu to choose either hosting mode.
+2. **Host a campaign.** Open **Co-op** and select **Host Co-op**, let file verification finish, then start a game or load a copied save. The host keeps the save and makes story choices. If you already have a campaign open, select **Co-op** from the pause menu to host it.
 3. **Invite a friend on the same network.** Choose **Invite players → Copy direct invite**. Your friend pastes it into **Join by invite**. Approve the guest on the host. For a quick movement test, load a save with a recruited companion in the active party.
 
 <details>
@@ -128,7 +127,7 @@ Choose **Internet invite** to try automatic router mapping, or **Tailscale invit
 <summary><b>Join-code playtest packages</b></summary>
 <br>
 
-In the Windows playtest launcher, select **Launch Game** to host a two-player campaign. A guest can paste the host IP or invite and press **Enter** or select **Join**. Packages with a configured join-code service also accept the code from the host's Co-op screen. For three players, open **Settings and support** and select **Host Three-Player**. [Join-code guide](doc/coop.md)
+In the Windows playtest launcher, select **Launch Game** to host a two-player campaign. A guest can paste the host IP or invite and press **Enter** or select **Join**. Packages with a configured join-code service also accept the code from the host's Co-op screen. [Join-code guide](doc/coop.md)
 
 </details>
 
