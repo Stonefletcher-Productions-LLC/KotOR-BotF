@@ -523,10 +523,20 @@ void CoopSession::clientApplyReputation() {
     }
     const auto &values = _hostReputation->values;
     auto &reputes = _game._services.game.reputes;
-    bool same = true;
+    auto state = reputes.state();
+    // Cell against cell. Asked through getReputation, a standing toward the
+    // player's faction is read from the other side's row, so the tables never
+    // compared equal and this one was built and put in place again every
+    // second of the session (596 times in ten minutes, playtest 2026-12-06).
+    bool same = state.values.size() >= values.size();
     for (size_t source = 0; source < values.size() && same; ++source) {
+        const auto &row = state.values[source];
+        if (row.size() < values.size()) {
+            same = false;
+            break;
+        }
         for (size_t target = 0; target < values.size(); ++target) {
-            if (reputes.getReputation(static_cast<Faction>(source), static_cast<Faction>(target)) != values[source][target]) {
+            if (row[target] != values[source][target]) {
                 same = false;
                 break;
             }
@@ -535,7 +545,6 @@ void CoopSession::clientApplyReputation() {
     if (same) {
         return;
     }
-    auto state = reputes.state();
     size_t count = std::max(values.size(), state.values.size());
     state.values.resize(count);
     for (size_t source = 0; source < count; ++source) {

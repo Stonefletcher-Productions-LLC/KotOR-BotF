@@ -50,6 +50,7 @@
 #include "reone/resource/provider/dialogs.h"
 #include "reone/scene/graph.h"
 #include "reone/scene/graphs.h"
+#include "reone/system/frameperf.h"
 #include "reone/system/logutil.h"
 
 using namespace reone::net;
@@ -289,6 +290,12 @@ CoopSession::~CoopSession() {
         _game.scriptRunner().setSuppressed(false);
     } else if (isHost()) {
         _game.setPartyDefeatHandler(nullptr); // the single-player death screen again
+        // Characters waiting for players who are away have nobody to come
+        // back to them now: they do not stay in the host's world.
+        for (auto &[name, parked] : _parkedGuests) {
+            hostDestroyGuestCreature(parked.creatureId);
+            parked.creatureId = 0;
+        }
     }
     if (_joinQueue.prompted() && _game._confirmPopup && _game._confirmPopup->isVisible() &&
         _game._confirmPopup->serial() == _joinQueue.promptSerial()) {
@@ -761,9 +768,11 @@ void CoopSession::hostDropClient(ConnectionId connection, const std::string &rea
         // The stand-in goes with its player; a rejoin brings a new one.
         hostDespawnStandIn(client, false);
     }
-    if (client.guestId) {
-        // A guest's character leaves with its player; the host keeps its state for a rejoin.
-        hostDespawnGuest(client);
+    if (client.guestReceived) {
+        // A guest's character waits a short while for its player (the same
+        // creature for a quick reconnect), then leaves; the host keeps its
+        // state for a rejoin either way.
+        hostParkGuest(client);
     }
     if (client.viewing) {
         if (auto placeable = _game.getObjectById<Placeable>(client.viewing); placeable && client.slot.status == SlotStatus::Assigned) {
@@ -1221,6 +1230,15 @@ void CoopSession::hostDetectModuleChange() {
         client.inventorySent.clear();
         client.sheetSent.clear();
     }
+    // Characters waiting for players who are away stayed there too; a host's
+    // save load clears what they carried, as for the players who are here.
+    for (auto &[name, parked] : _parkedGuests) {
+        parked.creatureId = 0;
+        parked.away = HostClient::AwaySpot();
+        if (!carryOver) {
+            parked.carry = HostClient::GuestCarry();
+        }
+    }
     // The stand-ins stayed with the old module's objects, except an
     // easter-egg prop (easteregg.h) the director already spawned in the new
     // one: the director can run in the frame the module changes before this
@@ -1365,6 +1383,11 @@ void CoopSession::hostRetireToken(uint64_t token) {
 }
 
 void CoopSession::hostRetireGuest(const std::string &name, bool loot) {
+    if (auto parked = _parkedGuests.find(name); parked != _parkedGuests.end()) {
+        // Nobody can come back for it: a character still waiting leaves now.
+        hostDestroyGuestCreature(parked->second.creatureId);
+        _parkedGuests.erase(parked);
+    }
     _guests.erase(name);
     _guestOwners.erase(name);
     if (loot) {
@@ -3841,13 +3864,14 @@ void CoopSession::clientReceiveSnapshot(const Snapshot &snapshot) {
     _recon.emplace(snapshot.tick, recon);
     // The host's base only moves forward (to the newest state we
     // acknowledged), so nothing older than the base of its latest delta is
-    // needed again. Everything from there on is kept, however long the host
-    // goes on sending against the same one: after a stall of the link the
-    // host's base is seconds old, and a guest that had let it go (it kept
-    // the newest 96, about 3 s) dropped every delta until the host gave up
-    // on the base too.
+    // needed again as a base: clientTick lets those go, once the tick has
+    // read them (clientApplyOwnState takes every state received since the
+    // last tick). Everything from the base on is kept, however long the
+    // host goes on sending against the same one: after a stall of the link
+    // the host's base is seconds old, and a guest that had let it go (it
+    // kept the newest 96, about 3 s) dropped every delta until the host
+    // gave up on the base too.
     _hostBaseTick = std::max(_hostBaseTick, snapshot.baseTick);
-    _recon.erase(_recon.begin(), _recon.lower_bound(_hostBaseTick));
     while (_recon.size() > kMaxRecon) {
         // Acks lost for a long time. The base the host is known to use
         // stays; should it move to one dropped here, the next delta says so
@@ -3978,6 +4002,9 @@ void CoopSession::clientTick(float dt) {
     if (_moduleLoaded) {
         clientApplyOwnState();
         clientUpdatePrediction(dt);
+        // The states older than the host's base are no base again
+        // (clientReceiveSnapshot), and the own creature's motion has them now.
+        _recon.erase(_recon.begin(), _recon.lower_bound(_hostBaseTick));
     }
     for (auto &[id, replica] : _replicas) {
         replica.interpolate = replica.state.type == static_cast<uint8_t>(ObjectType::Creature) &&
@@ -4282,6 +4309,8 @@ void CoopSession::clientApplyEntity(const EntityRecord &record) {
     }
     std::shared_ptr<Object> object = replica.localId ? _game.getObjectById(replica.localId) : nullptr;
     if (!object) {
+        // A spawn loads its template, model and textures here: timed apart.
+        frameperf::Scope bindScope(frameperf::Phase::CoopBind);
         replica.localId = 0;
         object = clientBind(replica);
         if (!object) {
@@ -5552,6 +5581,10 @@ json::object CoopSession::statusJson() const {
         }
         root["joinQueue"] = std::move(joinQueue);
         root["guestRecords"] = _guests.size();
+        // Characters of players who are away that still stand in the world for a rejoin.
+        root["guestsWaiting"] = static_cast<int64_t>(std::count_if(_parkedGuests.begin(), _parkedGuests.end(), [](const auto &entry) {
+            return entry.second.creatureId != 0;
+        }));
         root["guestReplacementsIgnored"] = _guestReplacementsIgnored; // #175
         if (pairedMode()) {
             // What paired guests' separate bags and wallets put into the party's pool.
