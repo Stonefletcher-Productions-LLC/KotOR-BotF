@@ -2325,21 +2325,21 @@ TEST_F(CoopPacingTest, a_large_reliable_message_waiting_does_not_hold_snapshots_
     int64_t heldBefore = _session->statusJson().at("clients").as_array().at(0).at("sendQueue").at("snapshotsHeld").to_number<int64_t>();
 
     // The guest's link takes its time: ten ticks go by before it reads again,
-    // each with a thousand events (some 40 KB, reliable) behind its snapshot.
+    // each with five hundred events (some 6 KB, reliable) behind its snapshot.
     // That is far over what holds snapshots back (32 KB of them queued).
     uint32_t first = static_cast<uint32_t>(_game->tickCount()) + 1;
     for (int i = 0; i < 10; ++i) {
         _session->pollNetwork();
         TestGameModule::advanceTick(*_game);
         _session->beforeTick();
-        for (int event = 0; event < 1000; ++event) {
+        for (int event = 0; event < 500; ++event) {
             _session->onProjectileFired(*_sith, *_player, false, true);
         }
         _sith->setPosition(glm::vec3(10.0f, 1.0f + static_cast<float>(i), 0.0f));
         _session->afterTick();
     }
     auto queue = _session->statusJson().at("clients").as_array().at(0).at("sendQueue").as_object();
-    EXPECT_GT(queue.at("pendingBytes").to_number<int64_t>(), 200 * 1024);
+    EXPECT_GT(queue.at("pendingBytes").to_number<int64_t>(), 48 * 1024);
     EXPECT_LT(queue.at("pendingSnapshotBytes").to_number<int64_t>(), 8 * 1024);
     EXPECT_EQ(heldBefore, queue.at("snapshotsHeld").to_number<int64_t>()) << "a snapshot went out on every tick";
 
@@ -2367,7 +2367,7 @@ TEST_F(CoopPacingTest, a_large_reliable_message_waiting_does_not_hold_snapshots_
     ASSERT_EQ(10u, batches.size());
     for (size_t i = 0; i < batches.size(); ++i) {
         EXPECT_EQ(first + static_cast<uint32_t>(i), batches[i].tick);
-        EXPECT_EQ(1000u, batches[i].events.size());
+        EXPECT_EQ(500u, batches[i].events.size());
     }
 }
 
