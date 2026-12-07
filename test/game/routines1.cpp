@@ -194,6 +194,20 @@ TEST_P(Tranche1Routines, vector_to_angle_is_the_arc_cosine_of_x_taken_from_360_b
     EXPECT_NEAR(0.0f, number("VectorToAngle", {Variable::ofVector(glm::vec3(0.0f))}), 1e-4) << "no direction points along x";
 }
 
+// Upstream (#357) reads AngleToVector's angle in degrees, as SetFacing and
+// GetFacing do. VectorToAngle still answers radians (see the test above).
+TEST_P(Tranche1Routines, angle_to_vector_reads_degrees) {
+    auto direction = [&](float degrees) { return call("AngleToVector", {f(degrees)}).vecValue; };
+    EXPECT_NEAR(1.0f, direction(0.0f).x, 1e-6);
+    EXPECT_NEAR(0.0f, direction(0.0f).y, 1e-6);
+    EXPECT_NEAR(0.0f, direction(90.0f).x, 1e-6);
+    EXPECT_NEAR(1.0f, direction(90.0f).y, 1e-6);
+    EXPECT_NEAR(-1.0f, direction(180.0f).x, 1e-6);
+    EXPECT_NEAR(0.0f, direction(180.0f).y, 1e-6);
+    EXPECT_NEAR(0.0f, direction(270.0f).x, 1e-6);
+    EXPECT_NEAR(-1.0f, direction(270.0f).y, 1e-6);
+}
+
 TEST_P(Tranche1Routines, length_conversions_use_the_international_units) {
     EXPECT_NEAR(0.3048f, number("FeetToMeters", {f(1.0f)}), 1e-6);
     EXPECT_NEAR(3.048f, number("FeetToMeters", {f(10.0f)}), 1e-5);
@@ -203,7 +217,7 @@ TEST_P(Tranche1Routines, length_conversions_use_the_international_units) {
 
 // sync-1108: upstream (#387) times a round at 3 seconds, as the games do,
 // whatever nwscript.nss says.
-TEST_P(Tranche1Routines, a_round_is_six_seconds) {
+TEST_P(Tranche1Routines, a_round_is_three_seconds) {
     EXPECT_FLOAT_EQ(3.0f, number("RoundsToSeconds", {i(1)}));
     EXPECT_FLOAT_EQ(15.0f, number("RoundsToSeconds", {i(5)}));
     EXPECT_FLOAT_EQ(0.0f, number("RoundsToSeconds", {i(0)}));
@@ -219,7 +233,7 @@ TEST_P(Tranche1Routines, an_hour_lasts_the_module_minutes_per_hour) {
     EXPECT_FLOAT_EQ(3600.0f, number("HoursToSeconds", {i(1)}));
 }
 
-TEST_P(Tranche1Routines, a_turn_is_sixty_seconds) {
+TEST_P(Tranche1Routines, a_turn_is_thirty_seconds) {
     // sync-1108: upstream (#387): a turn is ten 3-second rounds.
     EXPECT_FLOAT_EQ(30.0f, number("TurnsToSeconds", {i(1)}));
     EXPECT_FLOAT_EQ(150.0f, number("TurnsToSeconds", {i(5)}));
