@@ -417,7 +417,7 @@ void CoopSession::hostCarryOutUse(HostClient &client, const Command &command, co
         break;
     }
     case CoopUse::Placeable:
-        hostUsePlaceable(client, actor, target);
+        hostUsePlaceable(client, actor, target, targets.story);
         break;
     case CoopUse::Bench:
         hostUseBench(client, actor, target);

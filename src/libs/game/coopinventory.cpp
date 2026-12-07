@@ -224,9 +224,23 @@ bool CoopSession::handOver(uint32_t clientId, uint32_t objectId, bool on) {
     return false;
 }
 
+bool CoopSession::hostPartyFighting() const {
+    auto &party = _game.party();
+    auto leader = party.getLeader();
+    return (leader && leader->isInCombat()) || party.isInCombat();
+}
+
 void CoopSession::hostPromptHandOver(HostClient &client, const Object &object) {
     // The terminal design: the host decides. With a screen, the host gets a
     // Hand over / Keep prompt; headless runs answer with coophandover.
+    // Never in a fight: the prompt took the host's screen mid-combat. The
+    // guest is told to ask again when it is over.
+    if (hostPartyFighting()) {
+        std::string name = object.name().empty() ? object.tag() : object.name();
+        hostNotice(client, NoticeKind::Info, "The host is fighting: use " + name + " again when the fight is over");
+        info("Co-op: " + client.name + " asked for " + name + " during a fight; the host is not asked");
+        return;
+    }
     if (!showsPrompts() || _game.currentScreen() != Game::Screen::InGame) {
         return;
     }
@@ -244,18 +258,32 @@ void CoopSession::hostPromptHandOver(HostClient &client, const Object &object) {
                                       {"Keep", []() {}}});
 }
 
-void CoopSession::hostUsePlaceable(HostClient &client, const std::shared_ptr<Creature> &actor, const std::shared_ptr<Object> &target) {
+void CoopSession::hostUsePlaceable(HostClient &client, const std::shared_ptr<Creature> &actor, const std::shared_ptr<Object> &target,
+                                   bool story) {
     // Walk there as a click does, then use it as the host's own click would
     // (the placeable's OnUsed, with the companion as the user).
     actor->clearAllActions();
     auto action = _game.newAction<OpenContainerAction>(target);
     std::string name = client.name;
     uint32_t actorId = actor->id();
-    action->setOnReached([this, name, actorId](const std::shared_ptr<Object> &object) {
+    // Paired Mode: the guest's own character is no PC on the host, and a
+    // story console's script (a base console, the swoop accelerator crate,
+    // Davik's hangar console) that checks for the PC did nothing for it. The
+    // host handed the console over, so it runs as the host's own use would:
+    // with the host's leader as the user.
+    bool asLeader = story && pairedMode();
+    action->setOnReached([this, name, actorId, asLeader](const std::shared_ptr<Object> &object) {
         auto placeable = std::dynamic_pointer_cast<Placeable>(object);
         auto user = _game.getObjectById<Creature>(actorId);
         if (!placeable || !user || user->isDead()) {
             return;
+        }
+        if (asLeader) {
+            if (auto leader = _game.party().getLeader(); leader && !leader->isDead()) {
+                info("Co-op: " + name + " used " + placeable->tag() + " for the host's " + leader->tag());
+                placeable->runOnUsed(leader);
+                return;
+            }
         }
         info("Co-op: " + name + " used " + placeable->tag());
         placeable->runOnUsed(user);
@@ -492,6 +520,47 @@ uint32_t CoopSession::scriptActor(uint32_t objectId, const std::string &script) 
     return pc ? pc->id() : objectId;
 }
 
+// A script moved the creature in the last second (a door's jump, a scripted
+// walk): what it walks into runs as it would in single player.
+static bool movedByScriptJustNow(Game &game, uint32_t objectId) {
+    auto creature = game.getObjectById<Creature>(objectId);
+    if (!creature) {
+        return false;
+    }
+    uint64_t now = game.tickCount();
+    uint64_t window = static_cast<uint64_t>(std::max(1, game.tickRate()));
+    bool moved = creature->scriptDrivenSince(now > window ? now - window : 1);
+    if (moved) {
+        debug(LogChannel::Global, "Co-op: a script moved %s here", creature->tag());
+    }
+    return moved;
+}
+
+bool CoopSession::hostHoldsStoryTrigger(uint32_t objectId, const std::string &script) const {
+    if (script.empty() || !isHost() || !pairedMode()) {
+        return false;
+    }
+    auto creature = _game.getObjectById<Creature>(objectId);
+    if (!creature) {
+        return false;
+    }
+    auto world = sessionControlWorld(isHost(), isClient(), _config.dedicated, _config.hostOnlyScenes);
+    coopcontrol::CreatureFacts facts;
+    facts.guestControlled = isPlayerControlled(objectId);
+    facts.puppet = creature->isPuppet();
+    facts.partyMember = _game.party().isMember(*creature);
+    // The cheap facts first: the script is scanned only for the guest's own character.
+    if (!coopcontrol::storyTriggerWaitsForHost(facts, world, true, true, false)) {
+        return false;
+    }
+    if (!coopcontrol::storyTriggerWaitsForHost(facts, world, true, coopScriptChangesStory(_game, script),
+                                               movedByScriptJustNow(_game, objectId))) {
+        return false;
+    }
+    debug(LogChannel::Global, "Co-op: the guest's character walked into %s; it waits for the host's character", script);
+    return true;
+}
+
 bool CoopSession::hostHoldsScene(uint32_t objectId, const std::string &script) const {
     // The rule is the control policy's (coopcontrol::sceneStartAllowed).
     // A dedicated host has no character of its own: its story driver starts scenes as before.
@@ -507,15 +576,7 @@ bool CoopSession::hostHoldsScene(uint32_t objectId, const std::string &script) c
     // Only what a player starts by its own input waits for the host: a
     // script that moved the creature here (a door's jump, a scripted walk)
     // runs the scene as it would in single player.
-    bool movedByScript = false;
-    if (auto creature = _game.getObjectById<Creature>(objectId)) {
-        uint64_t now = _game.tickCount();
-        uint64_t window = static_cast<uint64_t>(std::max(1, _game.tickRate()));
-        movedByScript = creature->scriptDrivenSince(now > window ? now - window : 1);
-        if (movedByScript) {
-            debug(LogChannel::Global, "Co-op: a script moved %s into %s; its scene runs", creature->tag(), script);
-        }
-    }
+    bool movedByScript = movedByScriptJustNow(_game, objectId);
     if (coopcontrol::sceneStartAllowed(facts, world, true, movedByScript)) {
         return false;
     }
