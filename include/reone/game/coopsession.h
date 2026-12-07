@@ -401,6 +401,8 @@ public:
 
     /** The transport's join-code state; online false for a direct ip:port session. */
     net::OnlineStatus onlineStatus() const;
+    /** Client of a multi-route invite: the routes being tried, or the one that connected (issue #49). */
+    std::string connectionRoutes() const;
     /** Host: a new join code; the old one stops working. */
     void reissueCode();
 
@@ -1244,6 +1246,7 @@ private:
     net::Welcome _welcome;
     net::Reject _reject;
     std::string _disconnectReason;
+    std::string _disconnectRoutes; // the transport's route status when the connection closed
     net::SlotAssign _slot;
     net::ModuleInfo _module;
     std::optional<net::JoinAnswer> _joinAnswer; // where the host says the join request stands (JoinStatus)

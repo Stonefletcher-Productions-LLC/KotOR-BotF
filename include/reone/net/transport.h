@@ -175,6 +175,11 @@ public:
     virtual void setJoinLocked(bool locked) {}
     /** How a connection is carried (direct, relayed), for diagnostics. */
     virtual std::string routeDescription(ConnectionId connection) const { return std::string(); }
+    /**
+     * Client of a multi-route invite: which routes are being tried, which one
+     * connected, or that none answered (issue #49). Empty otherwise.
+     */
+    virtual std::string connectionRoutes() const { return std::string(); }
 };
 
 /** True when the engine was built with GameNetworkingSockets. */
