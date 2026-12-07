@@ -4,6 +4,7 @@ import hashlib
 import os
 from pathlib import Path, PurePosixPath
 import queue
+import re
 import struct
 import subprocess
 import tempfile
@@ -36,6 +37,14 @@ import setup_progress
 def seven_zip(payload):
     """A minimal 7z file: its start header records that its header ends at the file's end."""
     return bytes.fromhex("377abcaf271c") + bytes(6) + struct.pack("<QQ", len(payload), 0) + bytes(4) + payload
+
+
+class UserAgentTests(unittest.TestCase):
+    def test_the_request_names_the_release_being_built(self):
+        """A version left behind by a release is caught before the ZIP ships."""
+        info = Path(acquire.__file__).with_name("windows-version.txt").read_text(encoding="utf-8")
+        version = re.search(r"StringStruct\('FileVersion', '([^']+)'\)", info).group(1)
+        self.assertIn(f"/{version} ", acquire.USER_AGENT)
 
 
 class ZipExtractionTests(unittest.TestCase):

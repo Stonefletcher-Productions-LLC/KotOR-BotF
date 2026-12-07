@@ -6,8 +6,8 @@
   "baselineAccepted": false,
   "acceptedRevision": null,
   "acceptedManifest": null,
-  "evidenceUpdatedAt": "2026-12-07T01:19:14.000Z",
-  "summary": "Paired co-op passed a scoped Taris hideout playtest on two Windows PCs. Two two-PC playtests of earlier builds drove the guest fixes in v0.2.11 and v0.2.12 (#163 to #175), and v0.2.14 fixes what the latest two-PC playtest found. The v0.2.14 Windows pre-alpha installer is public: one window to set up, launch or join, a lobby in the Co-op menu, one party inventory and credit pool in Host Co-op, and Regroup and quick reconnect for guests. Bonds of the Force is now two-player only; Host Three-Player is retired (#245). A clean install, an upgrade from an earlier build and two-PC play on the v0.2.14 build have not been recorded yet. Full campaign and mod validation, cross-household internet play, and final release acceptance remain open.",
+  "evidenceUpdatedAt": "2026-12-07T19:21:31.900Z",
+  "summary": "Paired co-op passed a scoped Taris hideout playtest on two Windows PCs. Two two-PC playtests of earlier builds drove the guest fixes in v0.2.11 and v0.2.12 (#163 to #175), and v0.2.14 fixed what the latest two-PC playtest found. The v0.2.17 Windows pre-alpha installer is public: one window to set up, launch or join, a lobby in the Co-op menu, one party inventory and credit pool in Host Co-op, Regroup and quick reconnect for guests, guest movement smoothing, and internet joins over DNS, UPnP and an in-game port forwarding guide. Bonds of the Force is now two-player only; Host Three-Player is retired (#245). A clean install, an upgrade from an earlier build and two-PC play on the v0.2.17 build have not been recorded yet. Full campaign and mod validation, cross-household internet play, and final release acceptance remain open.",
   "gates": [
     {
       "id": "tutorial",
@@ -85,15 +85,15 @@
         39,
         71
       ],
-      "detail": "The v0.2.14 Windows pre-alpha installer bundles the Release runtime built from d9c3130, whose Windows build and tests passed (Actions run 47722639977). Its published SHA-256 file matches the hash in the release notes. The earlier v0.2.0 installer verified all 21,398 recorded game resources. A clean install, an upgrade from an earlier build, and two-PC gameplay on the v0.2.14 build remain open."
+      "detail": "The v0.2.17 Windows pre-alpha installer bundles the Release runtime built from 214deac4e, whose Windows build and tests passed (Actions run 47890025279). A fresh download of the published ZIP matched its SHA-256 sidecar and the hash in the release notes. The earlier v0.2.0 installer verified all 21,398 recorded game resources. A clean install, an upgrade from an earlier build, and two-PC gameplay on the v0.2.17 build remain open."
     }
   ],
   "receipts": [
     {
-      "title": "Public Windows v0.2.14 pre-alpha installer",
+      "title": "Public Windows v0.2.17 pre-alpha installer",
       "issue": 71,
       "state": "test-pending",
-      "detail": "Windows Release CI at d9c3130 (Actions run 47722639977) passed the build and tests, and the installer was published as installer-v0.2.14 with a SHA-256 file that matches its release notes. Since v0.2.1 the installers added one window to set up, launch or join, a host lobby in the Co-op menu, one party inventory and credit pool in Host Co-op and Regroup (v0.2.12), quick reconnect for guests (v0.2.13), and the fixes from the two-PC playtests (#163 to #175). Every player needs the same version: v0.2.13 and v0.2.14 cannot connect to each other. A clean install, an upgrade from an earlier build, and a two-PC session on this build remain open."
+      "detail": "Windows Release CI at 214deac4e (Actions run 47890025279) passed the build and tests, and the installer was published as installer-v0.2.17 with a SHA-256 file that matches its release notes. Since v0.2.1 the installers added one window to set up, launch or join, a host lobby in the Co-op menu, one party inventory and credit pool in Host Co-op and Regroup (v0.2.12), quick reconnect for guests (v0.2.13), the fixes from the two-PC playtests (#163 to #175), and smoother guest movement and internet-join fixes (v0.2.15 to v0.2.17). Every player needs the same version: v0.2.17 and earlier builds cannot connect to each other. A clean install, an upgrade from an earlier build, and a two-PC session on this build remain open."
     },
     {
       "title": "Public Windows v0.2.1 pre-alpha installer",

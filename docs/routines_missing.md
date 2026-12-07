@@ -112,7 +112,6 @@ tests; the choices that deserve a second look are:
 - `GetDistanceBetweenLocations` and `...2D` are documented to give -1.0 for locations in
   different areas; a `Location` carries no area, so they measure every pair as one area.
 - Existing routines that look wrong next to the documentation (not changed here):
-  `AngleToVector` takes radians although scripts pass degrees (compare `GetFacing`, which
-  returns degrees); `RoundsToSeconds` divides by 6 where a round is 6 seconds;
-  `HoursToSeconds` is declared to return a float but returns an int.
+  `VectorToAngle` answers radians while `AngleToVector`, `SetFacing` and
+  `GetFacing` read degrees (upstream's rule; see `test/game/routines1.cpp`).
 - Regenerate this file with `tools/cloud/routine_inventory.py`; `--check` fails if stale.

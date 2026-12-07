@@ -20,7 +20,7 @@ full campaign acceptance. Keep the accepted base independently usable.
 Read [the baseline matrix](../../../docs/dev/coop-baseline-validation.md) for
 campaign gates and evidence requirements. Read
 [the mod audit](../../../docs/dev/mod-compatibility.md) when investigating assets
-or claiming compatibility. Read [testing](../../../docs/TESTING.md) and
+or claiming compatibility. Read [testing](../../../doc/testing.md) and
 [co-op](../../../docs/COOP.md) for harness/protocol behavior. Keep transient results
 in these project records and GitHub issues, not in this skill.
 
