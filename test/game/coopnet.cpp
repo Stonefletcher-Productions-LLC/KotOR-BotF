@@ -6486,8 +6486,13 @@ TEST_F(CoopPairedAuthorityTest, a_legacy_three_member_save_fields_four_distinct_
     EXPECT_EQ(net::CommandReject::None, pick(_mission->id()));
     EXPECT_TRUE(_session->isPlayerControlled(_main));
 
-    // Nothing was chosen, so saving again still writes no paired sidecar.
-    EXPECT_TRUE(_session->serializePartyPreferences().empty());
+    // Nothing was chosen, so saving again writes no companion choice. The
+    // sidecar only remembers that the guest's old bag was pooled (#209).
+    const auto saved = _session->serializePartyPreferences();
+    EXPECT_EQ(std::string::npos, saved.find("pairedNpc")) << saved;
+    EXPECT_EQ(std::string::npos, saved.find("seats")) << saved;
+    EXPECT_NE(std::string::npos, saved.find("\"players\":{}")) << saved;
+    EXPECT_NE(std::string::npos, saved.find("pooledGuests")) << saved;
 }
 
 // Issue #26: a four-actor paired session saves in the legacy format, a party
