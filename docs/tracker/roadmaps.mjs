@@ -26,13 +26,13 @@ export function renderRoadmaps(snapshot, imageDirectory = '../assets') {
     '# Bonds of the Force co-op roadmaps', '',
     '**KotOR: Bonds of the Force** · an open-source co-op campaign mod by [Stonefletcher Productions](https://stonefletcher.com) · [Project home](' + repository + '#readme) · [Downloads](' + repository + '/releases)', '',
     'Pick a mode, see what has been playtested, and find the next scenario that needs a run.', '',
-    '[Two players](#two-players-four-characters) · [Three players](#three-players-three-characters) · [Shared validation](#shared-campaign-validation) · [Help test](#help-test) · [Playtest evidence](#playtest-evidence) · [Issue index](#issue-index)', '',
+    '[Two players](#two-players-four-characters) · [Three players (retired)](#three-players-three-characters) · [Shared validation](#shared-campaign-validation) · [Help test](#help-test) · [Playtest evidence](#playtest-evidence) · [Issue index](#issue-index)', '',
     '## Where things stand', '',
     text(snapshot.summary), '',
     '| Mode | How to start | Who controls whom |',
     '| --- | --- | --- |',
     '| [Two players, four characters](#two-players-four-characters) | **Host Co-op** | The host plays the protagonist and the guest creates a character. Each player takes one recruited companion when available. |',
-    '| [Three players, three characters](#three-players-three-characters) | **Host Three-Player** | The host plays the protagonist. Each guest plays an available recruited companion. |', '',
+    '| [Three players, three characters](#three-players-three-characters) | Retired | Host Three-Player has been retired: Bonds of the Force is two-player only ([#245](' + repository + '/issues/245)). |', '',
     '**Status guide** · **Verified** means the scenario described passed. **Needs validation** means more coverage is needed. **Untested** means the full milestone still lacks a qualifying run.', '',
     '**Issue snapshot (UTC)** ' + text(snapshot.generatedAt) + ' · **Evidence reviewed (UTC)** ' + text(snapshot.evidenceUpdatedAt), ''
   ];
@@ -57,17 +57,17 @@ export function renderRoadmaps(snapshot, imageDirectory = '../assets') {
   };
 
   addRoadmap('Two players, four characters', 'coop-two-player.svg',
-    'Use **Tab** to switch between your main character and your assigned companion. Items and credits are shared within your pair. The Taris hideout playtest used two Windows PCs. [Paired co-op playtest record](' + repository + '/pull/61).',
+    'Use **Tab** to switch between your main character and your assigned companion. The party shares one inventory and one credit pool. The Taris hideout playtest used two Windows PCs. [Paired co-op playtest record](' + repository + '/pull/61).',
     'On two PCs, recruit both companions, save, reload, and confirm that each player can regain their own pair. Repeat around a story-driven party change.', paired);
   addRoadmap('Three players, three characters', 'coop-three-player.svg',
-    'Guests can spectate when a companion is unavailable or the story takes control. A three-player session across two PCs kept assignments through an Ebon Hawk save and reload.',
-    'With three physical PCs, give each guest a different companion. Join, save, reload, and confirm each guest regains the right companion after a hub or story transition.', threePlayer);
+    'Host Three-Player has been retired: Bonds of the Force is two-player only ([#245](' + repository + '/issues/245)). Its milestones are kept below as a record and are no longer tested.',
+    'Nothing: Host Three-Player is no longer offered or tested.', threePlayer);
   addRoadmap('Shared campaign validation', 'coop-status.svg',
-    'Campaign progression, mods, networking, and release readiness affect both modes. Checkpoint results apply to the recorded setup and route.',
+    'Campaign progression, mods, networking, and release readiness affect the whole campaign. Checkpoint results apply to the recorded setup and route.',
     'Follow an uninterrupted route on matching builds and record where it stops. For the open Star Forge issue, verify whether the scene after the fleet sequence advances normally.', shared);
 
   lines.push('## Help test', '',
-    '1. Get a [Windows playtest build](' + repository + '/releases) and follow the [setup guide](' + repository + '/blob/main/docs/PLAYTEST.md). Match build and game files on every PC. Check the release notes for which modes the package includes.',
+    '1. Get a [Windows playtest build](' + repository + '/releases) and follow the [setup guide](' + repository + '/blob/main/docs/PLAYTEST.md). Match build and game files on every PC. Every player needs the same installer version.',
     '2. Pick a roadmap scenario. Start on the same network for a LAN test, or record which invite route you used if playing across households. Use a separate save slot.',
     '3. [Report a playtest result](' + repository + '/issues/new?template=playtest-bug.yml) with the co-op mode, build, game and mod setup, number of physical PCs, area or checkpoint, what you tried, and what each player saw. Add it to the linked issue if the scenario already has one.', '');
 

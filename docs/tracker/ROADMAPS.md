@@ -5,26 +5,26 @@
 
 Pick a mode, see what has been playtested, and find the next scenario that needs a run.
 
-[Two players](#two-players-four-characters) · [Three players](#three-players-three-characters) · [Shared validation](#shared-campaign-validation) · [Help test](#help-test) · [Playtest evidence](#playtest-evidence) · [Issue index](#issue-index)
+[Two players](#two-players-four-characters) · [Three players (retired)](#three-players-three-characters) · [Shared validation](#shared-campaign-validation) · [Help test](#help-test) · [Playtest evidence](#playtest-evidence) · [Issue index](#issue-index)
 
 ## Where things stand
 
-Paired co-op passed a scoped Taris hideout playtest on two Windows PCs. The native equipment fix also passed a connected save/reload and re-equip on Windows loopback. The v0.2.1 Windows pre-alpha installer is public with both co-op modes; it has not yet been installed or played on two PCs. Full campaign and mod validation, cross-household internet play, and final release acceptance remain open.
+Paired co-op passed a scoped Taris hideout playtest on two Windows PCs. Two two-PC playtests of earlier builds drove the guest fixes in v0.2.11 and v0.2.12 (&#35;163 to &#35;175), and v0.2.14 fixes what the latest two-PC playtest found. The v0.2.14 Windows pre-alpha installer is public&#58; one window to set up, launch or join, a lobby in the Co-op menu, one party inventory and credit pool in Host Co-op, and Regroup and quick reconnect for guests. Bonds of the Force is now two-player only; Host Three-Player is retired (&#35;245). A clean install, an upgrade from an earlier build and two-PC play on the v0.2.14 build have not been recorded yet. Full campaign and mod validation, cross-household internet play, and final release acceptance remain open.
 
 | Mode | How to start | Who controls whom |
 | --- | --- | --- |
 | [Two players, four characters](#two-players-four-characters) | **Host Co-op** | The host plays the protagonist and the guest creates a character. Each player takes one recruited companion when available. |
-| [Three players, three characters](#three-players-three-characters) | **Host Three-Player** | The host plays the protagonist. Each guest plays an available recruited companion. |
+| [Three players, three characters](#three-players-three-characters) | Retired | Host Three-Player has been retired: Bonds of the Force is two-player only ([#245](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/245)). |
 
 **Status guide** · **Verified** means the scenario described passed. **Needs validation** means more coverage is needed. **Untested** means the full milestone still lacks a qualifying run.
 
-**Issue snapshot (UTC)** 2026-12-07T01&#58;58&#58;10.780Z · **Evidence reviewed (UTC)** 2026-12-04T22&#58;09&#58;13.000Z
+**Issue snapshot (UTC)** 2026-12-07T01&#58;58&#58;10.780Z · **Evidence reviewed (UTC)** 2026-12-07T01&#58;19&#58;14.000Z
 
 ## Two players, four characters
 
 ![Two players, four characters playtest status](../assets/coop-two-player.svg)
 
-Use **Tab** to switch between your main character and your assigned companion. Items and credits are shared within your pair. The Taris hideout playtest used two Windows PCs. [Paired co-op playtest record](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/pull/61).
+Use **Tab** to switch between your main character and your assigned companion. The party shares one inventory and one credit pool. The Taris hideout playtest used two Windows PCs. [Paired co-op playtest record](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/pull/61).
 
 **What to try next** · On two PCs, recruit both companions, save, reload, and confirm that each player can regain their own pair. Repeat around a story-driven party change.
 
@@ -47,9 +47,9 @@ Use **Tab** to switch between your main character and your assigned companion. I
 
 ![Three players, three characters playtest status](../assets/coop-three-player.svg)
 
-Guests can spectate when a companion is unavailable or the story takes control. A three-player session across two PCs kept assignments through an Ebon Hawk save and reload.
+Host Three-Player has been retired: Bonds of the Force is two-player only ([#245](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/245)). Its milestones are kept below as a record and are no longer tested.
 
-**What to try next** · With three physical PCs, give each guest a different companion. Join, save, reload, and confirm each guest regains the right companion after a hub or story transition.
+**What to try next** · Nothing: Host Three-Player is no longer offered or tested.
 
 | Milestone | Status | What we tested and what remains |
 | --- | --- | --- |
@@ -68,7 +68,7 @@ Guests can spectate when a companion is unavailable or the story takes control. 
 
 ![Shared campaign validation playtest status](../assets/coop-status.svg)
 
-Campaign progression, mods, networking, and release readiness affect both modes. Checkpoint results apply to the recorded setup and route.
+Campaign progression, mods, networking, and release readiness affect the whole campaign. Checkpoint results apply to the recorded setup and route.
 
 **What to try next** · Follow an uninterrupted route on matching builds and record where it stops. For the open Star Forge issue, verify whether the scene after the fleet sequence advances normally.
 
@@ -80,7 +80,7 @@ Campaign progression, mods, networking, and release readiness affect both modes.
 | Complete campaign | **Untested** | Two Windows PCs cleared the courtyard and completed the earned Hawk scene. Two local peers completed the Leviathan rescue before a party defeat near the bridge. The v0.2.0 Release runtime passed the normal Malak-door approach and reached credits from a separate late-duel save. The uninterrupted Star Forge route and full campaign acceptance remain open. [#7](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/7) · [#30](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/30) · [#41](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/41) · [#67](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/67) |
 | Two-computer LAN play | **Verified** | The exact combined build passed physical Ethernet join, movement, story transitions and save/reload on two PCs. Three-PC validation remains open. [#7](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/7) · [#38](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/38) |
 | Cross-household internet play | **Needs validation** | Merged PRs &#35;45, &#35;47 and &#35;50 add direct peer invites, Tailscale fallback, temporary UPnP mapping and a dual-route invite. Local tests verified invite and transport behavior. A campaign session across separate households and a successful real-router mapping remain pending. [#38](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/38) · [#46](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/46) · [#49](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/49) |
-| Reproducible release | **Needs validation** | The v0.2.1 Windows pre-alpha installer bundles the Release runtime that passed CI at 1c0c5633, and the public download matched its published checksum. The earlier v0.2.0 installer verified all 21,398 recorded game resources. A clean install, an upgrade from v0.2.0, and two-PC gameplay on the v0.2.1 build remain open. [#7](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/7) · [#39](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/39) · [#71](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/71) |
+| Reproducible release | **Needs validation** | The v0.2.14 Windows pre-alpha installer bundles the Release runtime built from d9c3130, whose Windows build and tests passed (Actions run 47722639977). Its published SHA-256 file matches the hash in the release notes. The earlier v0.2.0 installer verified all 21,398 recorded game resources. A clean install, an upgrade from an earlier build, and two-PC gameplay on the v0.2.14 build remain open. [#7](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/7) · [#39](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/39) · [#71](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/71) |
 
 ### Open work for this roadmap
 
@@ -93,11 +93,17 @@ Campaign progression, mods, networking, and release readiness affect both modes.
 
 ## Help test
 
-1. Get a [Windows playtest build](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/releases) and follow the [setup guide](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/blob/main/docs/PLAYTEST.md). Match build and game files on every PC. Check the release notes for which modes the package includes.
+1. Get a [Windows playtest build](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/releases) and follow the [setup guide](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/blob/main/docs/PLAYTEST.md). Match build and game files on every PC. Every player needs the same installer version.
 2. Pick a roadmap scenario. Start on the same network for a LAN test, or record which invite route you used if playing across households. Use a separate save slot.
 3. [Report a playtest result](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/new?template=playtest-bug.yml) with the co-op mode, build, game and mod setup, number of physical PCs, area or checkpoint, what you tried, and what each player saw. Add it to the linked issue if the scenario already has one.
 
 ## Playtest evidence
+
+### Public Windows v0.2.14 pre-alpha installer
+
+**Needs validation** · Windows Release CI at d9c3130 (Actions run 47722639977) passed the build and tests, and the installer was published as installer-v0.2.14 with a SHA-256 file that matches its release notes. Since v0.2.1 the installers added one window to set up, launch or join, a host lobby in the Co-op menu, one party inventory and credit pool in Host Co-op and Regroup (v0.2.12), quick reconnect for guests (v0.2.13), and the fixes from the two-PC playtests (&#35;163 to &#35;175). Every player needs the same version&#58; v0.2.13 and v0.2.14 cannot connect to each other. A clean install, an upgrade from an earlier build, and a two-PC session on this build remain open.
+
+[#71](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/71)
 
 ### Public Windows v0.2.1 pre-alpha installer
 
