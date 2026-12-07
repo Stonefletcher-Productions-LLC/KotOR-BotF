@@ -43,6 +43,16 @@ constexpr double kBaseWindowTicks = 30.0;
 constexpr double kStallArrivalTicks = 15.0;
 /** What arrives this long after a stall is the link's backlog: it says nothing of its jitter. */
 constexpr double kBurstSettleTicks = 6.0;
+/**
+ * A host whose ticks run slower than this share of a tick of this client's
+ * time, over both halves of the lateness window when that spans at least
+ * kHostRateSpanTicks, cannot keep its thirty ticks a second: its time is
+ * read at the pace seen (not below kMinHostRate), so the playhead does not
+ * run into the newest state all the time. One hitch slows only one half.
+ */
+constexpr double kSlowHostRate = 0.97;
+constexpr double kMinHostRate = 0.25;
+constexpr double kHostRateSpanTicks = 30.0;
 /** The clock's speed changes by this share for each tick it is off its target, up to kMaxRateAdjust. */
 constexpr float kRateGain = 0.03f;
 constexpr float kMaxRateAdjust = 0.15f;
@@ -96,7 +106,9 @@ public:
     /** Past the newest state now, with nothing newer to show. */
     bool starving() const { return _starved > 0.0; }
     /** The host's time now as the arrivals show it; \p fallback with none yet. */
-    double hostTime(double now, double fallback) const { return _haveBase ? now - _base : fallback; }
+    double hostTime(double now, double fallback) const { return _haveBase ? (now - _base) * _hostRate : fallback; }
+    /** The host's ticks per tick of this client's time: 1, or less for a host that runs slow. */
+    double hostRate() const { return _hostRate; }
 
     uint64_t snaps() const { return _snaps; }
     uint64_t stalls() const { return _stalls; }
@@ -104,8 +116,8 @@ public:
 
 private:
     struct Arrival {
-        double at {0.0};
-        double offset {0.0}; // this client's time less the host tick it carried
+        double at {0.0};   // this client's time
+        double tick {0.0}; // the host tick it carried
         bool backlog {false};
     };
 
@@ -113,7 +125,8 @@ private:
 
     std::deque<Arrival> _arrivals;
     bool _haveBase {false};
-    double _base {0.0};
+    double _base {0.0}; // this client's time at the host's tick 0, by the quickest arrival
+    double _hostRate {1.0};
     bool _arrived {false};
     double _lastArrival {0.0};
     double _backlogUntil {0.0};

@@ -45,7 +45,7 @@ void Clock::arrival(uint32_t tick, double now) {
     _lastArrival = now;
     Arrival arrival;
     arrival.at = now;
-    arrival.offset = now - static_cast<double>(tick);
+    arrival.tick = static_cast<double>(tick);
     arrival.backlog = now < _backlogUntil;
     _arrivals.push_back(arrival);
     while (_arrivals.size() > kMaxArrivals) {
@@ -64,6 +64,26 @@ void Clock::refresh(double now) {
         _delay = kMinDelayTicks;
         return;
     }
+    // The pace of the host's ticks: its own, unless both halves of what is
+    // held say slower (a host that cannot keep up; a hitch slows one half).
+    double pace = 1.0;
+    const Arrival &first = _arrivals.front();
+    const Arrival &last = _arrivals.back();
+    const double span = last.at - first.at;
+    if (span >= kHostRateSpanTicks) {
+        const double middle = first.at + span * 0.5;
+        auto mid = std::find_if(_arrivals.begin(), _arrivals.end(), [middle](const Arrival &arrival) { return arrival.at >= middle; });
+        if (mid != _arrivals.end() && mid->at > first.at && last.at > mid->at) {
+            const double older = (mid->tick - first.tick) / (mid->at - first.at);
+            const double newer = (last.tick - mid->tick) / (last.at - mid->at);
+            const double seen = std::max(older, newer);
+            if (seen < kSlowHostRate) {
+                pace = std::max(seen, kMinHostRate);
+            }
+        }
+    }
+    _hostRate = pace;
+
     // On time: the quickest of the last second, or of all that is left of a thin stream.
     bool recent = false;
     double base = 0.0;
@@ -71,7 +91,8 @@ void Clock::refresh(double now) {
         if (recent && now - it->at > kBaseWindowTicks) {
             break;
         }
-        base = recent ? std::min(base, it->offset) : it->offset;
+        const double offset = it->at - it->tick / pace;
+        base = recent ? std::min(base, offset) : offset;
         recent = true;
     }
     _base = base;
@@ -81,7 +102,8 @@ void Clock::refresh(double now) {
     late.reserve(_arrivals.size());
     for (const auto &arrival : _arrivals) {
         if (!arrival.backlog) {
-            late.push_back(static_cast<float>(std::max(0.0, arrival.offset - base)));
+            // In host ticks, as the delay is.
+            late.push_back(static_cast<float>(std::max(0.0, (arrival.at - arrival.tick / pace - base) * pace)));
         }
     }
     if (late.empty()) {
@@ -117,8 +139,9 @@ bool Clock::advance(double now, double dt, uint32_t newest, bool runOn) {
     // Where the playhead belongs: the delay behind the host's time, and
     // never ahead of what is held. With no arrival timed yet (states put
     // in by hand) the host is taken to be a tick past its newest state.
-    const double target = std::min(hostTime(now, held + dt) - static_cast<double>(_delay), held);
-    const double error = target - (_playhead + dt);
+    const double step = dt * _hostRate; // the host's ticks in this time
+    const double target = std::min(hostTime(now, held + step) - static_cast<double>(_delay), held);
+    const double error = target - (_playhead + step);
     if (error > static_cast<double>(kSnapTicks)) {
         // Too far behind to catch up unseen (the end of a stall): jump.
         _playhead = target;
@@ -129,7 +152,7 @@ bool Clock::advance(double now, double dt, uint32_t newest, bool runOn) {
         return true;
     }
     _rate = 1.0f + std::clamp(kRateGain * static_cast<float>(error), -kMaxRateAdjust, kMaxRateAdjust);
-    const double desired = _playhead + static_cast<double>(_rate) * dt;
+    const double desired = _playhead + static_cast<double>(_rate) * step;
     if (desired <= held) {
         _playhead = desired;
         _starved = 0.0;

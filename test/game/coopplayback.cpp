@@ -149,6 +149,8 @@ public:
     std::function<double(uint32_t)> late = [](uint32_t) { return 0.0; };
     /** Does the state of this tick get through? */
     std::function<bool(uint32_t)> delivered = [](uint32_t) { return true; };
+    /** The host's ticks per tick of real time: 1, or less for a host that cannot keep up. */
+    double pace {1.0};
 
     Guest guest;
     /** Every frame's place of the creature, once it is known. */
@@ -158,10 +160,10 @@ public:
     void run(double until) {
         while (_time + kFrame <= until) {
             _time += kFrame;
-            while (static_cast<double>(_sent + 1) <= _time) {
+            while (static_cast<double>(_sent + 1) / pace <= _time) {
                 ++_sent;
                 // In order: never before the one sent before it.
-                _lastArrival = std::max(_lastArrival, static_cast<double>(_sent) + kTransit + late(_sent));
+                _lastArrival = std::max(_lastArrival, static_cast<double>(_sent) / pace + kTransit + late(_sent));
                 if (delivered(_sent)) {
                     _onTheWay.push_back({_sent, _lastArrival});
                 }
@@ -407,6 +409,27 @@ TEST(CoopPlayback, after_a_long_stall_the_clock_jumps_to_the_newest_state_and_th
     EXPECT_FLOAT_EQ(delay, world.guest.clock.delay());
     EXPECT_NEAR(kTransit + static_cast<double>(kMinDelayTicks), world.shownBehind(), 0.75);
     EXPECT_EQ(1u, world.guest.clock.snaps());
+}
+
+TEST(CoopPlayback, a_host_that_runs_slow_is_played_back_at_its_own_pace) {
+    // A host that manages 27 ticks a second: its time is not this guest's.
+    // Read as thirty a second, the playhead ran into the newest state all
+    // the time and the walk went on in fits and starts.
+    World world;
+    world.pace = 0.9;
+    world.run(300.0);
+    const double starved = world.guest.clock.starvedTicks();
+    const size_t from = world.drawn.size();
+    world.run(900.0);
+    EXPECT_NEAR(0.9, world.guest.clock.hostRate(), 0.03);
+    EXPECT_DOUBLE_EQ(starved, world.guest.clock.starvedTicks()) << "never out of states once its pace is known";
+    EXPECT_FLOAT_EQ(kMinDelayTicks, world.guest.clock.delay()) << "an even stream, only slower";
+    EXPECT_EQ(0u, world.guest.clock.snaps());
+    const float nominal = kRun * static_cast<float>(kFrame) * 0.9f;
+    for (size_t i = from; i < world.drawn.size(); ++i) {
+        const float step = world.drawn[i].position.x - world.drawn[i - 1].position.x;
+        EXPECT_NEAR(nominal, step, 0.1f * nominal) << "frame " << i;
+    }
 }
 
 TEST(CoopPlayback, facing_turns_the_short_way_round) {

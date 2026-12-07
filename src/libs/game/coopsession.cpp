@@ -5797,6 +5797,7 @@ json::object CoopSession::statusJson() const {
         root["delay"] = std::round(_clock.delay() * 100.0f) / 100.0f;
         root["playhead"] = std::round(_clock.playhead() * 100.0) / 100.0;
         root["playRate"] = std::round(_clock.rate() * 1000.0f) / 1000.0f;
+        root["hostRate"] = std::round(_clock.hostRate() * 1000.0) / 1000.0;
         root["playSnaps"] = _clock.snaps();
         root["linkStalls"] = _clock.stalls();
         root["starving"] = _clock.starving();
