@@ -1834,6 +1834,11 @@ void Area::doDestroyObject(uint32_t objectId, bool destroyRuntimeObject) {
         areaOfEffect->stopSounds();
     }
     if (auto creature = dyn_cast<Creature>(object)) {
+        if (auto *coop = _game.coop(); coop && coop->isHost() && destroyRuntimeObject && creature->hasFallen()) {
+            // A guest that never saw it fall (killed and destroyed in one
+            // frame) still sees it die and hears its death cry.
+            coop->onFallenCreatureDestroyed(*creature);
+        }
         creature->stopRollingFootstep();
         creature->stopLoopingSounds();
         // Its path goes back to this area's pathfinder, whose paths every

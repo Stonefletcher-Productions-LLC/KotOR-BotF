@@ -15,9 +15,9 @@ guest can choose their partner around the Taris hideout and Ebon Hawk, and the
 host gets the other companion. When the story forces a party without the guest's
 chosen partner (Mission and Zaalbar in the Undercity, T3 at the Sith base), the
 guest is told who partners them for now and is offered the choice again. Press **Tab** to switch between the characters
-you control. Equipment stays on the character wearing it, while items and
-credits are shared within each pair. Campaign plot loot goes to the campaign
-inventory.
+you control. Equipment stays on the character wearing it. Everything else
+goes into one party inventory and one credit pool that both players use (see
+[Shared inventory and credits](#shared-inventory-and-credits)).
 
 Personal menus leave the world running. Either player can pause or resume the
 shared simulation. The normal area-exit ready check waits for both players,
@@ -106,7 +106,7 @@ These rules apply when a campaign is played again:
 ## Shared inventory and credits
 
 Host Co-op shares one party inventory and one credit pool, as single-player
-KotOR and Host Three-Player do. The host's party holds them, and every player
+KotOR does. The host's party holds them, and every player
 sees and uses the same items:
 
 - An item anyone picks up, loots, buys or is given by a script goes into the

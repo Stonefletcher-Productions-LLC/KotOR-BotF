@@ -64,10 +64,10 @@ Developed against the KOTOR Community Portal mod build. File verification checks
 ## Who plays whom?
 
 <p align="center">
-<a href="docs/tracker/ROADMAPS.md#two-players-four-characters"><img src="docs/assets/modes-two-player.svg" width="49%" alt="Host Co-op: two players, four characters. The host plays the protagonist and a companion. The guest plays their own character and a companion. Tab switches within each pair."></a>
+<a href="docs/tracker/ROADMAPS.md#two-players-four-characters"><img src="docs/assets/modes-two-player.svg" width="49%" alt="Host Co-op: two players, four characters. The host plays the protagonist and a companion. The guest plays their own character and a companion. Tab switches within each pair. The party shares one inventory and one credit pool."></a>
 </p>
 
-- **Host Co-op** starts a paired campaign. Each player controls their main character and one recruited companion when both companions are available. Items and credits are shared within each pair. [Two-player roadmap](docs/tracker/ROADMAPS.md#two-players-four-characters)
+- **Host Co-op** starts a paired campaign. Each player controls their main character and one recruited companion when both companions are available. The party shares one inventory and one credit pool. [Two-player roadmap](docs/tracker/ROADMAPS.md#two-players-four-characters)
 - Bonds of the Force is two-player only. Host Three-Player has been retired; saves made in it load as Host Co-op. [Issue #245](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/245)
 
 The host chooses story replies and keeps the campaign save.
