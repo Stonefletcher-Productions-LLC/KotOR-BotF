@@ -4,10 +4,11 @@
 
 #include <algorithm>
 #include <charconv>
+#include <cstdio>
 #include <cstring>
 #include <exception>
-#include <system_error>
 #include <string_view>
+#include <system_error>
 
 #ifdef _WIN32
 #include <winsock2.h>
@@ -144,8 +145,20 @@ bool acceptableLifetime(uint32_t seconds) {
     return seconds >= kMinLeaseSeconds && seconds <= kLeaseSeconds;
 }
 
-#ifdef REONE_HAVE_MINIUPNPC
 constexpr char kWanIpV2[] = "urn:schemas-upnp-org:service:WANIPConnection:2";
+constexpr char kWanIpV1[] = "urn:schemas-upnp-org:service:WANIPConnection:1";
+constexpr char kWanPppV1[] = "urn:schemas-upnp-org:service:WANPPPConnection:1";
+
+#ifdef REONE_HAVE_MINIUPNPC
+constexpr char kIgdV2Device[] = "urn:schemas-upnp-org:device:InternetGatewayDevice:2";
+constexpr char kIgdV1Device[] = "urn:schemas-upnp-org:device:InternetGatewayDevice:1";
+constexpr char kWanIpv6FcV1[] = "urn:schemas-upnp-org:service:WANIPv6FirewallControl:1";
+constexpr int kUpnpNoSuchEntry = 714;
+constexpr int kUpnpOnlyPermanentLeases = 725;
+constexpr int kUpnpV2DiscoveryMs = 1000;
+constexpr int kUpnpV1DiscoveryMs = 1500;
+constexpr int kUpnpPinholeDiscoveryMs = 1000;
+constexpr int kMaxV1PortAttempts = 8;
 
 unsigned int parseUnsigned(std::string_view value) {
     unsigned int parsed = 0;
@@ -175,14 +188,27 @@ struct Gateway {
     UPNPUrls urls {};
     IGDdatas data {};
 
-    ~Gateway() { FreeUPNPUrls(&urls); }
+    ~Gateway() { reset(); }
 
-    int discover(char *local, int localSize, char *external, int externalSize) {
-        const char *const deviceTypes[] = {
-            "urn:schemas-upnp-org:device:InternetGatewayDevice:2", kWanIpV2, nullptr};
+    void reset() {
+        FreeUPNPUrls(&urls);
+        urls = {};
+        data = {};
+    }
+
+    int discover(const char *const deviceTypes[], int delayMs, int ipv6,
+                 char *local, int localSize, char *external, int externalSize) {
+        reset();
+        if (local && localSize > 0) {
+            local[0] = '\0';
+        }
+        if (external && externalSize > 0) {
+            external[0] = '\0';
+        }
         int error = 0;
         std::unique_ptr<UPNPDev, decltype(&freeUPNPDevlist)> devices(
-            upnpDiscoverDevices(deviceTypes, 800, nullptr, nullptr, UPNP_LOCAL_PORT_ANY, 0, 2, &error, 0), freeUPNPDevlist);
+            upnpDiscoverDevices(deviceTypes, delayMs, nullptr, nullptr, UPNP_LOCAL_PORT_ANY, ipv6, 2, &error, 0),
+            freeUPNPDevlist);
         if (!devices) {
             return 0;
         }
@@ -191,13 +217,43 @@ struct Gateway {
 #else
         (void)externalSize;
         const int result = UPNP_GetValidIGD(devices.get(), &urls, &data, local, localSize);
-        if (result == 1 && urls.controlURL) {
+        if (result == 1 && urls.controlURL && urls.controlURL[0] && external) {
             UPNP_GetExternalIPAddress(urls.controlURL, data.first.servicetype, external);
         }
         return result;
 #endif
     }
 };
+
+enum class GatewayCheck {
+    Ok,
+    StopFallback,
+    TryNext
+};
+
+GatewayCheck validateIpv4Gateway(int state, const Gateway &gateway, const char *local, const char *external,
+                                 bool allowV1, std::string &failure) {
+#if MINIUPNPC_API_VERSION >= 18
+    if (state == 2) {
+        failure = kNoPublicIpv4;
+        return GatewayCheck::StopFallback;
+    }
+#endif
+    if (state != 1 || !gateway.urls.controlURL || !gateway.urls.controlURL[0] ||
+        !isSupportedUpnpService(gateway.data.first.servicetype, allowV1)) {
+        return GatewayCheck::TryNext;
+    }
+    if (!isPublicIPv4(external)) {
+        failure = kNoPublicIpv4;
+        return GatewayCheck::StopFallback;
+    }
+    in_addr localAddress {};
+    if (inet_pton(AF_INET, local, &localAddress) != 1 || localAddress.s_addr == 0) {
+        failure = "The router did not report a local IPv4 address. Try a Tailscale invite.";
+        return GatewayCheck::StopFallback;
+    }
+    return GatewayCheck::Ok;
+}
 
 struct MappingLease {
     const char *url;
@@ -233,9 +289,47 @@ struct MappingLease {
         return true;
     }
 };
+
+struct PinholeLease {
+    const char *url;
+    const char *service;
+    char uniqueId[16] {};
+
+    ~PinholeLease() {
+        if (uniqueId[0]) {
+            UPNP_DeletePinhole(url, service, uniqueId);
+        }
+    }
+};
 #endif
 
 } // namespace
+
+bool isSupportedUpnpService(std::string_view serviceType, bool allowV1) {
+    if (serviceType == kWanIpV2) {
+        return true;
+    }
+    return allowV1 && (serviceType == kWanIpV1 || serviceType == kWanPppV1);
+}
+
+uint16_t chooseFreeExternalPort(const std::function<UpnpSlotState(uint16_t)> &probe, uint16_t seed, int maxTries) {
+    constexpr uint32_t kMinPort = 49152;
+    constexpr uint32_t kMaxPort = 65000;
+    constexpr uint32_t kRange = kMaxPort - kMinPort + 1; // 15849 = 27 * 587
+    constexpr uint32_t kStep = 997;                      // gcd(997, 15849) == 1
+    if (!probe || maxTries <= 0) {
+        return 0;
+    }
+    const int attempts = (std::min)(maxTries, static_cast<int>(kRange));
+    for (int i = 0; i < attempts; ++i) {
+        const uint32_t offset = (static_cast<uint32_t>(seed) + static_cast<uint32_t>(i) * kStep) % kRange;
+        const auto candidate = static_cast<uint16_t>(kMinPort + offset);
+        if (probe(candidate) == UpnpSlotState::Free) {
+            return candidate;
+        }
+    }
+    return 0;
+}
 
 bool PortMapping::isCurrent(uint64_t request) const {
     std::lock_guard lock(_mutex);
@@ -353,33 +447,38 @@ void PortMapping::keepLease(RouterPortClient &client, uint64_t request, Clock::t
 }
 
 void PortMapping::keepPinhole(uint16_t port, const Ipv6Address &address, uint64_t request) {
-    if (!isCurrent(request) || !_routes.gateway6) {
+    if (!isCurrent(request)) {
         return;
     }
-    auto gateway = _routes.gateway6();
-    if (!gateway || !gateway->ipv6) {
-        return;
-    }
-    RouterPortClient client(*gateway, port, [this, request]() { return !isCurrent(request); }, _routes.waits, address);
-    const auto &lease = client.lease();
-    // The invite names this address and port, so a firewall that would move
-    // either is no help; the client releases what it made on the way out.
-    const auto usable = [&]() {
-        return lease.method == RouterMethod::Pcp && lease.externalAddress6 == address && lease.externalPort == port &&
-               acceptableLifetime(lease.lifetime);
-    };
-    const auto requestedAt = Clock::now();
-    if (client.map(kLeaseSeconds) != RouterPortClient::Outcome::Mapped || !usable() ||
-        !setPinhole(request, requestedAt + _routes.leaseSecond * lease.lifetime)) {
-        return;
-    }
-    keepLease(client, request, requestedAt, [&](RouterPortClient::Outcome outcome, Clock::time_point at) {
-        if ((outcome != RouterPortClient::Outcome::Mapped && outcome != RouterPortClient::Outcome::Rebooted) || !usable()) {
-            setPinhole(request, {});
-            return false;
+    bool pcpMapped = false;
+    if (_routes.gateway6) {
+        auto gateway = _routes.gateway6();
+        if (gateway && gateway->ipv6) {
+            RouterPortClient client(*gateway, port, [this, request]() { return !isCurrent(request); }, _routes.waits, address);
+            const auto &lease = client.lease();
+            // The invite names this address and port, so a firewall that would move
+            // either is no help; the client releases what it made on the way out.
+            const auto usable = [&]() {
+                return lease.method == RouterMethod::Pcp && lease.externalAddress6 == address && lease.externalPort == port &&
+                       acceptableLifetime(lease.lifetime);
+            };
+            const auto requestedAt = Clock::now();
+            if (client.map(kLeaseSeconds) == RouterPortClient::Outcome::Mapped && usable() &&
+                setPinhole(request, requestedAt + _routes.leaseSecond * lease.lifetime)) {
+                pcpMapped = true;
+                keepLease(client, request, requestedAt, [&](RouterPortClient::Outcome outcome, Clock::time_point at) {
+                    if ((outcome != RouterPortClient::Outcome::Mapped && outcome != RouterPortClient::Outcome::Rebooted) || !usable()) {
+                        setPinhole(request, {});
+                        return false;
+                    }
+                    return setPinhole(request, at + _routes.leaseSecond * lease.lifetime);
+                });
+            }
         }
-        return setPinhole(request, at + _routes.leaseSecond * lease.lifetime);
-    });
+    }
+    if (!pcpMapped && _routes.upnp && isCurrent(request)) {
+        keepPinholeWithUpnp(port, address, request);
+    }
 }
 
 void PortMapping::mapPort(uint16_t port, uint64_t request) {
@@ -460,92 +559,270 @@ PortMapping::Attempt PortMapping::mapWithUpnp(uint16_t port, uint64_t request, s
         return Attempt::Fallback;
     }
 #endif
-    Gateway gateway;
-    char local[64] {};
-    char external[64] {};
-    const int state = gateway.discover(local, static_cast<int>(sizeof(local)), external, static_cast<int>(sizeof(external)));
-    if (!isCurrent(request)) {
-        return Attempt::Done;
-    }
-#if MINIUPNPC_API_VERSION >= 18
-    if (state == 2) {
-        failure = kNoPublicIpv4;
-        return Attempt::Fallback;
-    }
-#endif
-    if (state != 1 || !gateway.urls.controlURL || std::strcmp(gateway.data.first.servicetype, kWanIpV2) != 0) {
-        return Attempt::Fallback;
-    }
-    if (!isPublicIPv4(external)) {
-        failure = kNoPublicIpv4;
-        return Attempt::Fallback;
-    }
-    in_addr localAddress {};
-    if (inet_pton(AF_INET, local, &localAddress) != 1 || localAddress.s_addr == 0) {
-        failure = "The router did not report a local IPv4 address. Try a Tailscale invite.";
-        return Attempt::Fallback;
-    }
+    const auto maintainLease = [&](MappingLease &lease, const char *external, const std::string &leaseSeconds,
+                                   Clock::time_point requestedAt) -> Attempt {
+        if (!isCurrent(request)) {
+            return Attempt::Done;
+        }
+        const auto invite = "BOTF-" + std::string(external) + ":" + lease.publicPort;
+        bool published = false;
+        for (;;) {
+            unsigned int remaining = 0;
+            if (!lease.inspect(&remaining)) {
+                if (!published) {
+                    failure = kUnconfirmed;
+                    return Attempt::Fallback;
+                }
+                finish(request, kUnconfirmed);
+                return Attempt::Done;
+            }
+            const auto leaseDuration = _routes.leaseSecond * remaining;
+            const auto expiration = requestedAt + leaseDuration;
+            if (Clock::now() >= expiration) {
+                finish(request, "The router mapping expired. Try a Tailscale invite.");
+                return Attempt::Done;
+            }
+            if (!publish(request, invite, "UPnP", expiration) || !waitUntil(request, requestedAt + leaseDuration / 2)) {
+                return Attempt::Done;
+            }
+            published = true;
+
+            char currentExternal[64] {};
+            if (!lease.inspect(nullptr) ||
+                UPNP_GetExternalIPAddress(lease.url, lease.service, currentExternal) != UPNPCOMMAND_SUCCESS ||
+                std::strcmp(external, currentExternal) != 0 || !isCurrent(request)) {
+                finish(request, kChanged);
+                return Attempt::Done;
+            }
+            requestedAt = Clock::now();
+            // On an already owned mapping, renew the same external port so that
+            // previously shared invites remain valid.
+            if (UPNP_AddPortMapping(lease.url, lease.service, lease.publicPort, lease.internalPort.c_str(),
+                                    lease.local.c_str(), lease.description.c_str(), "UDP", "",
+                                    leaseSeconds.c_str()) != UPNPCOMMAND_SUCCESS) {
+                finish(request, "Could not renew the router mapping. Try a Tailscale invite.");
+                return Attempt::Done;
+            }
+        }
+    };
 
     std::random_device random;
     const auto leaseSeconds = std::to_string(kLeaseSeconds);
-    const auto nonce = (uint64_t(random()) << 32) | random();
-    MappingLease lease {gateway.urls.controlURL, gateway.data.first.servicetype, local, std::to_string(port),
-                        "BoTF-" + std::to_string(nonce)};
-    // IGD v2 allocates a free port, so creating the lease cannot replace a
-    // mapping made by another app, including one on this same computer.
-    auto requestedAt = Clock::now();
-    if (UPNP_AddAnyPortMapping(lease.url, lease.service, "0", lease.internalPort.c_str(),
-                               lease.local.c_str(), lease.description.c_str(), "UDP", "",
-                               leaseSeconds.c_str(), lease.publicPort) != UPNPCOMMAND_SUCCESS ||
-        parseUnsigned(lease.publicPort) == 0 || parseUnsigned(lease.publicPort) > UINT16_MAX) {
-        failure = "The router could not allocate a temporary UDP port. Try a Tailscale invite.";
-        return Attempt::Fallback;
+    const auto makeDescription = [&]() {
+        const auto nonce = (uint64_t(random()) << 32) | random();
+        return "BoTF-" + std::to_string(nonce);
+    };
+
+    // 1. Try UPnP IGD v2 first so IGD v2 routers allocate a free port atomically.
+    Gateway v2Gateway;
+    char v2Local[64] {};
+    char v2External[64] {};
+    bool v2Usable = false;
+    {
+        const char *const v2DeviceTypes[] = {kIgdV2Device, kWanIpV2, nullptr};
+        const int v2State = v2Gateway.discover(v2DeviceTypes, kUpnpV2DiscoveryMs, 0,
+                                               v2Local, static_cast<int>(sizeof(v2Local)),
+                                               v2External, static_cast<int>(sizeof(v2External)));
+        if (!isCurrent(request)) {
+            return Attempt::Done;
+        }
+        const auto check = validateIpv4Gateway(v2State, v2Gateway, v2Local, v2External, false, failure);
+        if (check == GatewayCheck::StopFallback) {
+            return Attempt::Fallback;
+        }
+        if (check == GatewayCheck::Ok) {
+            v2Usable = true;
+            MappingLease lease {v2Gateway.urls.controlURL, v2Gateway.data.first.servicetype, v2Local,
+                                std::to_string(port), makeDescription()};
+            // IGD v2 allocates a free port, so creating the lease cannot replace a
+            // mapping made by another app, including one on this same computer.
+            const auto requestedAt = Clock::now();
+            if (UPNP_AddAnyPortMapping(lease.url, lease.service, "0", lease.internalPort.c_str(),
+                                       lease.local.c_str(), lease.description.c_str(), "UDP", "",
+                                       leaseSeconds.c_str(), lease.publicPort) == UPNPCOMMAND_SUCCESS &&
+                parseUnsigned(lease.publicPort) > 0 && parseUnsigned(lease.publicPort) <= UINT16_MAX) {
+                return maintainLease(lease, v2External, leaseSeconds, requestedAt);
+            }
+            lease.publicPort[0] = '\0';
+            if (!isCurrent(request)) {
+                return Attempt::Done;
+            }
+            failure = "The router could not allocate a temporary UDP port. Try a Tailscale invite.";
+        }
     }
 
-    const auto invite = "BOTF-" + std::string(external) + ":" + lease.publicPort;
-    bool published = false;
-    for (;;) {
-        unsigned int remaining = 0;
-        if (!lease.inspect(&remaining)) {
-            if (!published) {
-                failure = kUnconfirmed;
-                return Attempt::Fallback;
-            }
-            finish(request, kUnconfirmed);
+    // 2. Fallback to UPnP IGD v1 (WANIPConnection:1 / WANPPPConnection:1) or
+    // probe + AddPortMapping when IGD v2 discovery or AddAnyPortMapping failed.
+    Gateway v1Gateway;
+    char v1Local[64] {};
+    char v1External[64] {};
+    const Gateway *activeGateway = nullptr;
+    const char *activeLocal = nullptr;
+    const char *activeExternal = nullptr;
+    {
+        const char *const v1DeviceTypes[] = {kIgdV1Device, kWanIpV1, kWanPppV1, nullptr};
+        const int v1State = v1Gateway.discover(v1DeviceTypes, kUpnpV1DiscoveryMs, 0,
+                                               v1Local, static_cast<int>(sizeof(v1Local)),
+                                               v1External, static_cast<int>(sizeof(v1External)));
+        if (!isCurrent(request)) {
             return Attempt::Done;
         }
-        const auto leaseDuration = _routes.leaseSecond * remaining;
+        const auto check = validateIpv4Gateway(v1State, v1Gateway, v1Local, v1External, true, failure);
+        if (check == GatewayCheck::StopFallback) {
+            return Attempt::Fallback;
+        }
+        if (check == GatewayCheck::Ok) {
+            activeGateway = &v1Gateway;
+            activeLocal = v1Local;
+            activeExternal = v1External;
+        } else if (v2Usable) {
+            activeGateway = &v2Gateway;
+            activeLocal = v2Local;
+            activeExternal = v2External;
+        } else {
+            return Attempt::Fallback;
+        }
+    }
+
+    // Never clobber an existing mapping on IGD v1: probe each candidate port
+    // with GetSpecificPortMappingEntry and only call AddPortMapping when the
+    // router explicitly reports 714 (NoSuchEntryInArray).
+    MappingLease lease {activeGateway->urls.controlURL, activeGateway->data.first.servicetype, activeLocal,
+                        std::to_string(port), makeDescription()};
+    const auto seed = static_cast<uint16_t>(random());
+    bool stopProbing = false;
+    bool permanentOnly = false;
+    auto requestedAt = Clock::now();
+    const uint16_t chosenPort = chooseFreeExternalPort(
+        [&](uint16_t candidate) -> UpnpSlotState {
+            if (stopProbing || !isCurrent(request)) {
+                stopProbing = true;
+                return UpnpSlotState::Error;
+            }
+            const auto candidateText = std::to_string(candidate);
+            char client[17] {};
+            char intPort[7] {};
+            char owner[81] {};
+            char enabled[5] {};
+            char duration[17] {};
+            const int probeResult = UPNP_GetSpecificPortMappingEntry(
+                lease.url, lease.service, candidateText.c_str(), "UDP", "",
+                client, intPort, owner, enabled, duration);
+            if (probeResult == UPNPCOMMAND_SUCCESS) {
+                return UpnpSlotState::Occupied;
+            }
+            if (probeResult != kUpnpNoSuchEntry) {
+                return UpnpSlotState::Error;
+            }
+            if (!isCurrent(request)) {
+                stopProbing = true;
+                return UpnpSlotState::Error;
+            }
+            requestedAt = Clock::now();
+            const int addResult = UPNP_AddPortMapping(
+                lease.url, lease.service, candidateText.c_str(),
+                lease.internalPort.c_str(), lease.local.c_str(),
+                lease.description.c_str(), "UDP", "", leaseSeconds.c_str());
+            if (addResult == UPNPCOMMAND_SUCCESS) {
+                return UpnpSlotState::Free;
+            }
+            if (addResult == kUpnpOnlyPermanentLeases) {
+                permanentOnly = true;
+                stopProbing = true;
+                return UpnpSlotState::Error;
+            }
+            return UpnpSlotState::Occupied;
+        },
+        seed, kMaxV1PortAttempts);
+    if (chosenPort == 0) {
+        if (!isCurrent(request)) {
+            return Attempt::Done;
+        }
+        failure = permanentOnly ? kUnconfirmed
+                                : "The router could not allocate a temporary UDP port. Try a Tailscale invite.";
+        return Attempt::Fallback;
+    }
+    std::snprintf(lease.publicPort, sizeof(lease.publicPort), "%u", static_cast<unsigned int>(chosenPort));
+    return maintainLease(lease, activeExternal, leaseSeconds, requestedAt);
+}
+
+void PortMapping::keepPinholeWithUpnp(uint16_t port, const Ipv6Address &address, uint64_t request) {
+    if (!_routes.upnp || !isCurrent(request)) {
+        return;
+    }
+#ifdef _WIN32
+    const WinsockSession sockets;
+    if (!sockets.ready) {
+        return;
+    }
+#endif
+    in6_addr rawAddress {};
+    std::memcpy(&rawAddress, address.data(), 16);
+    char ipv6Text[INET6_ADDRSTRLEN] {};
+    if (!inet_ntop(AF_INET6, &rawAddress, ipv6Text, sizeof(ipv6Text))) {
+        return;
+    }
+    const auto portText = std::to_string(port);
+    const auto leaseSeconds = std::to_string(kLeaseSeconds);
+
+    Gateway gateway;
+    char local[64] {};
+    char external[64] {};
+    const char *const pinholeDeviceTypes[] = {kIgdV2Device, kWanIpv6FcV1, nullptr};
+    bool found = false;
+    for (int ipv6 : {1, 0}) {
+        if (!isCurrent(request)) {
+            return;
+        }
+        const int state = gateway.discover(pinholeDeviceTypes, kUpnpPinholeDiscoveryMs, ipv6,
+                                           local, static_cast<int>(sizeof(local)),
+                                           external, static_cast<int>(sizeof(external)));
+        if (!isCurrent(request)) {
+            return;
+        }
+        if (state > 0 && gateway.urls.controlURL_6FC && gateway.urls.controlURL_6FC[0] &&
+            gateway.data.IPv6FC.servicetype[0]) {
+            found = true;
+            break;
+        }
+    }
+    if (!found) {
+        return;
+    }
+
+    PinholeLease pinhole {gateway.urls.controlURL_6FC, gateway.data.IPv6FC.servicetype};
+    auto requestedAt = Clock::now();
+    if (UPNP_AddPinhole(pinhole.url, pinhole.service, "", "0", ipv6Text, portText.c_str(), "17",
+                        leaseSeconds.c_str(), pinhole.uniqueId) != UPNPCOMMAND_SUCCESS ||
+        !pinhole.uniqueId[0]) {
+        pinhole.uniqueId[0] = '\0';
+        return;
+    }
+
+    const auto leaseDuration = _routes.leaseSecond * kLeaseSeconds;
+    for (;;) {
         const auto expiration = requestedAt + leaseDuration;
         if (Clock::now() >= expiration) {
-            finish(request, "The router mapping expired. Try a Tailscale invite.");
-            return Attempt::Done;
+            setPinhole(request, {});
+            return;
         }
-        if (!publish(request, invite, "UPnP", expiration) || !waitUntil(request, requestedAt + leaseDuration / 2)) {
-            return Attempt::Done;
-        }
-        published = true;
-
-        char currentExternal[64] {};
-        if (!lease.inspect(nullptr) ||
-            UPNP_GetExternalIPAddress(lease.url, lease.service, currentExternal) != UPNPCOMMAND_SUCCESS ||
-            std::strcmp(external, currentExternal) != 0 || !isCurrent(request)) {
-            finish(request, kChanged);
-            return Attempt::Done;
+        if (!setPinhole(request, expiration) || !waitUntil(request, requestedAt + leaseDuration / 2)) {
+            return;
         }
         requestedAt = Clock::now();
-        // On an already owned mapping, renew the same external port so that
-        // previously shared invites remain valid.
-        if (UPNP_AddPortMapping(lease.url, lease.service, lease.publicPort, lease.internalPort.c_str(),
-                                lease.local.c_str(), lease.description.c_str(), "UDP", "",
-                                leaseSeconds.c_str()) != UPNPCOMMAND_SUCCESS) {
-            finish(request, "Could not renew the router mapping. Try a Tailscale invite.");
-            return Attempt::Done;
+        if (UPNP_UpdatePinhole(pinhole.url, pinhole.service, pinhole.uniqueId, leaseSeconds.c_str()) !=
+            UPNPCOMMAND_SUCCESS) {
+            setPinhole(request, {});
+            return;
         }
     }
 }
 #else
 PortMapping::Attempt PortMapping::mapWithUpnp(uint16_t, uint64_t, std::string &) {
     return Attempt::Fallback;
+}
+
+void PortMapping::keepPinholeWithUpnp(uint16_t, const Ipv6Address &, uint64_t) {
 }
 #endif
 

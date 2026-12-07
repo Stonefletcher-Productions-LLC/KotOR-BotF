@@ -13,6 +13,7 @@
 
 #include "reone/net/joincode.h"
 #include "reone/net/routerace.h"
+#include "reone/net/transport.h"
 
 using namespace std::chrono_literals;
 using namespace reone::net;
@@ -234,4 +235,37 @@ TEST(NetRouteRace, nothing_startable_fails_to_start_and_unknown_attempts_are_ign
     single.cancel("shutdown");
     EXPECT_EQ(std::vector<IRouteDialer::Attempt>({other.attempts.at("8.8.4.4:49155")}), other.hungUp);
     EXPECT_FALSE(single.owns(other.attempts.at("8.8.4.4:49155")));
+}
+
+TEST(NetRouteRace, resolve_endpoint_address_handles_numeric_dns_and_invalid_inputs) {
+    // Numeric IPv4 passes through unchanged without DNS.
+    EXPECT_EQ(std::optional<std::string>("127.0.0.1:27015"), resolveEndpointAddress("127.0.0.1:27015"));
+    EXPECT_EQ(std::optional<std::string>("203.0.113.5:1"), resolveEndpointAddress("203.0.113.5:1"));
+    EXPECT_EQ(std::optional<std::string>("192.168.1.10:65535"), resolveEndpointAddress("192.168.1.10:65535"));
+
+    // Numeric bracketed IPv6 passes through unchanged without DNS.
+    EXPECT_EQ(std::optional<std::string>("[::1]:27015"), resolveEndpointAddress("[::1]:27015"));
+    EXPECT_EQ(std::optional<std::string>("[2001:db8::12]:27015"), resolveEndpointAddress("[2001:db8::12]:27015"));
+
+    // DNS hostname resolves to a numeric loopback endpoint with the same port.
+    const auto resolved = resolveEndpointAddress("localhost:27015");
+    ASSERT_TRUE(resolved.has_value());
+    EXPECT_TRUE(*resolved == "127.0.0.1:27015" || *resolved == "[::1]:27015") << *resolved;
+    EXPECT_EQ(InviteRouteKind::Lan, classifyInviteRoute(*resolved));
+
+    // Invalid ports, missing ports, empty hosts, and bad syntax are rejected.
+    EXPECT_FALSE(resolveEndpointAddress("").has_value());
+    EXPECT_FALSE(resolveEndpointAddress("localhost").has_value());
+    EXPECT_FALSE(resolveEndpointAddress("localhost:0").has_value());
+    EXPECT_FALSE(resolveEndpointAddress("localhost:65536").has_value());
+    EXPECT_FALSE(resolveEndpointAddress("localhost:70000").has_value());
+    EXPECT_FALSE(resolveEndpointAddress("localhost:abc").has_value());
+    EXPECT_FALSE(resolveEndpointAddress(":27015").has_value());
+    EXPECT_FALSE(resolveEndpointAddress("127.0.0.1:0").has_value());
+    EXPECT_FALSE(resolveEndpointAddress("[::1]:0").has_value());
+    EXPECT_FALSE(resolveEndpointAddress("[::1]").has_value());
+    EXPECT_FALSE(resolveEndpointAddress("::1:27015").has_value());
+    EXPECT_FALSE(resolveEndpointAddress("bad host:27015").has_value());
+    EXPECT_FALSE(resolveEndpointAddress("http://localhost:27015").has_value());
+    EXPECT_FALSE(resolveEndpointAddress("localhost/path:27015").has_value());
 }

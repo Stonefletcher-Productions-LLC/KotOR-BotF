@@ -347,6 +347,22 @@ void HostSteerTimeline::reset() {
     _held = Input();
 }
 
+bool HostSteerTimeline::hasMovingInput() const {
+    if (_active) {
+        Input effective = _current;
+        for (const auto &pending : _pending) {
+            if (pending.input.tick > _cursor) {
+                break;
+            }
+            if (pending.input.seq == 0 || pending.input.seq >= effective.seq) {
+                effective = pending.input;
+            }
+        }
+        return effective.moving;
+    }
+    return std::any_of(_pending.begin(), _pending.end(), [](const Pending &pending) { return pending.input.moving; });
+}
+
 // Guest
 
 void StallHold::tick(uint32_t here, bool arrived, uint32_t ackTick, uint32_t elapsed, bool steering) {
@@ -572,7 +588,8 @@ void GuestPredictor::tick(Body &body, const Input &input, bool allowed, const ch
         if (!_blocked) {
             const Pose before = body.pose();
             body.step(input);
-            entry.moved = glm::length(body.pose().position - before.position);
+            entry.delta = body.pose().position - before.position;
+            entry.moved = glm::length(entry.delta);
         } else {
             // Blocked on the host: it turns there, as the host's step turns it.
             Pose turned = body.pose();
@@ -627,7 +644,8 @@ void GuestPredictor::resume(Body &body, const Input &input) {
         }
         const Pose before = body.pose();
         body.step(entry.input);
-        entry.moved = glm::length(body.pose().position - before.position);
+        entry.delta = body.pose().position - before.position;
+        entry.moved = glm::length(entry.delta);
         _history.push_back(entry);
     }
     const glm::vec3 difference = shown.position - body.pose().position;
@@ -713,11 +731,13 @@ Reconciled GuestPredictor::reconcile(Body &body, const OwnAck &ack) {
     // does not know of).
     float covered = 0.0f;
     float nominal = 0.0f;
+    glm::vec3 predictedDelta {0.0f};
     int coveredTicks = 0;
     while (!_history.empty() && _history.front().input.tick <= ack.tick) {
         if (_haveAck && _history.front().input.tick > _ackTick) {
             covered += _history.front().moved;
             nominal += _history.front().nominal;
+            predictedDelta += _history.front().delta;
             ++coveredTicks;
         }
         _history.pop_front();
@@ -727,10 +747,12 @@ Reconciled GuestPredictor::reconcile(Body &body, const OwnAck &ack) {
         const float hostMoved = glm::length(ack.pose.position - _ackPose.position);
         // A host that walked where this side ran (a change it had not had)
         // is not blocked, nor one that was not stepping it then (it stopped
-        // on its timeout, or had not started).
+        // on its timeout, or had not started), nor tight turns / reversals
+        // over a multi-tick ack gap whose net displacement cancels out.
+        const float expectedChord = glm::length(predictedDelta);
         const float walked = _walkSpeed * _tickSeconds * static_cast<float>(coveredTicks);
-        if (!_blocked && _ackSteering && steering && covered > kBlockedMinimum &&
-            hostMoved < kBlockedShare * (walked > 0.0f ? std::min(covered, walked) : covered)) {
+        if (!_blocked && _ackSteering && steering && expectedChord > kBlockedMinimum && expectedChord >= 0.5f * covered &&
+            hostMoved < kBlockedShare * (walked > 0.0f ? std::min(expectedChord, walked) : expectedChord)) {
             _blocked = true;
             ++_stats.blocked;
         } else if (_blocked && nominal > 0.0f && hostMoved >= kBlockedShare * nominal) {

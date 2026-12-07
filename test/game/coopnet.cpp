@@ -3967,6 +3967,41 @@ public:
     static glm::vec3 predictShown(CoopSession &session, uint32_t hostId, float t) {
         return session.clientPredictShown(hostId, glm::vec3(-1.0f), t);
     }
+
+    static void ageUnwelcomed(CoopSession &session, net::ConnectionId connection, std::chrono::milliseconds age) {
+        if (auto it = session._clients.find(connection); it != session._clients.end()) {
+            it->second.connectedAt = std::chrono::steady_clock::now() - age;
+        }
+    }
+
+    static bool hasClient(const CoopSession &session, net::ConnectionId connection) {
+        return session._clients.count(connection) > 0;
+    }
+
+    static float clockDelay(const CoopSession &session) {
+        return session._clock.delay();
+    }
+
+    static uint64_t inventoryCheckTick(const CoopSession &session) {
+        return session._inventoryCheckTick;
+    }
+
+    static uint64_t sheetCheckTick(const CoopSession &session) {
+        return session._sheetCheckTick;
+    }
+
+    static std::vector<uint8_t> encodeLatestSnapshotWithoutPrecomputed(const CoopSession &session) {
+        for (const auto &[connection, client] : session._clients) {
+            if (client.welcomed && !client.history.empty()) {
+                return session.hostEncodeSnapshot(client, client.history.back(), nullptr);
+            }
+        }
+        return {};
+    }
+
+    static bool ownSmoothActive(const CoopSession &session) {
+        return session._ownSmooth.active;
+    }
 };
 
 } // namespace game
@@ -17453,4 +17488,247 @@ TEST_F(CoopGuestCommandTest, pending_orders_go_when_the_link_drops_and_are_not_s
     EXPECT_NE(0u, _session->submitCommand(attackOnSith()));
     EXPECT_EQ(1u, sentToHost().size());
     EXPECT_EQ(1u, shownQueue().size());
+}
+
+TEST_F(CoopHostileTest, unwelcomed_connection_is_dropped_after_hello_timeout) {
+    _fake->connect(1);
+    exchange();
+    ASSERT_TRUE(TestCoopSession::hasClient(*_session, 1));
+    EXPECT_FALSE(_fake->wasClosedByHost(1));
+
+    // Still within the default 8 s hello window: stays open.
+    TestCoopSession::ageUnwelcomed(*_session, 1, std::chrono::milliseconds(7000));
+    exchange();
+    EXPECT_TRUE(TestCoopSession::hasClient(*_session, 1));
+    EXPECT_FALSE(_fake->wasClosedByHost(1));
+
+    // Past the timeout with no Hello: closed and dropped.
+    TestCoopSession::ageUnwelcomed(*_session, 1, std::chrono::milliseconds(8500));
+    exchange();
+    EXPECT_TRUE(_fake->wasClosedByHost(1));
+    EXPECT_FALSE(TestCoopSession::hasClient(*_session, 1));
+
+    // A welcomed connection is never dropped by the hello timeout.
+    _fake->connect(2);
+    say(2, hello("Alice"));
+    exchange();
+    ASSERT_TRUE(TestCoopSession::hasClient(*_session, 2));
+    TestCoopSession::ageUnwelcomed(*_session, 2, std::chrono::milliseconds(30000));
+    exchange();
+    EXPECT_TRUE(TestCoopSession::hasClient(*_session, 2));
+    EXPECT_FALSE(_fake->wasClosedByHost(2));
+}
+
+TEST_F(CoopNetTest, returning_guest_with_rejoin_token_evicts_stale_connection_when_max_clients_is_one) {
+    auto fake = std::make_unique<FakeHostTransport>();
+    auto *transport = fake.get();
+    CoopConfig config;
+    config.role = CoopRole::Host;
+    config.build = "build-A";
+    config.k1 = {true, 1, 2, 3};
+    config.maxClients = 1;
+    auto session = std::make_shared<CoopSession>(*_game, config, std::move(fake));
+    session->pollNetwork();
+
+    net::Hello first;
+    first.build = "build-A";
+    first.playerName = "Alice";
+    first.k1 = {true, 1, 2, 3};
+    transport->connect(1);
+    transport->deliver(1, net::encode(first));
+    session->pollNetwork();
+
+    auto welcomes1 = transport->received<net::Welcome>(1, net::MessageType::Welcome);
+    ASSERT_EQ(1u, welcomes1.size());
+    ASSERT_NE(0u, welcomes1[0].rejoinToken);
+    ASSERT_TRUE(TestCoopSession::hasClient(*session, 1));
+
+    // Connection 1 is still open when Alice reconnects on connection 2 with her rejoin token.
+    net::Hello rejoin = first;
+    rejoin.rejoinToken = welcomes1[0].rejoinToken;
+    transport->connect(2);
+    transport->deliver(2, net::encode(rejoin));
+    session->pollNetwork();
+
+    EXPECT_TRUE(transport->wasClosedByHost(1));
+    EXPECT_FALSE(TestCoopSession::hasClient(*session, 1));
+    EXPECT_TRUE(TestCoopSession::hasClient(*session, 2));
+    auto welcomes2 = transport->received<net::Welcome>(2, net::MessageType::Welcome);
+    auto rejects2 = transport->received<net::Reject>(2, net::MessageType::Reject);
+    ASSERT_EQ(1u, welcomes2.size());
+    EXPECT_EQ(welcomes1[0].rejoinToken, welcomes2[0].rejoinToken);
+    EXPECT_TRUE(rejects2.empty());
+}
+
+TEST_F(CoopClientStreamTest, frame_hitch_passed_to_pollNetwork_does_not_inflate_playback_delay) {
+    constexpr float kTick = 1.0f / 30.0f;
+    hostSendsState(100);
+    _session->pollNetwork(kTick);
+    TestCoopSession::clientTick(*_session, kTick);
+    _session->present(0.0f);
+
+    // Settle the playback clock on a clean 30 Hz stream.
+    for (uint32_t tick = 101; tick <= 135; ++tick) {
+        hostSendsState(tick, tick - 1);
+        _session->pollNetwork(kTick);
+        TestCoopSession::clientTick(*_session, kTick);
+        _session->present(0.0f);
+    }
+    ASSERT_FLOAT_EQ(coopplayback::kMinDelayTicks, TestCoopSession::clockDelay(*_session));
+
+    // Simulate a 150 ms guest frame hitch (4.5 ticks): 4 snapshots arrive during the stall.
+    for (uint32_t tick = 136; tick <= 139; ++tick) {
+        hostSendsState(tick, tick - 1);
+    }
+    _session->pollNetwork(0.15f);
+    for (int i = 0; i < 4; ++i) {
+        TestCoopSession::clientTick(*_session, kTick);
+    }
+    _session->present(0.5f);
+
+    // Resume steady 30 Hz frames: arrival timestamps stayed monotonic so delay does not inflate.
+    for (uint32_t tick = 140; tick <= 154; ++tick) {
+        hostSendsState(tick, tick - 1);
+        _session->pollNetwork(kTick);
+        TestCoopSession::clientTick(*_session, kTick);
+        _session->present(0.5f);
+    }
+    EXPECT_LE(TestCoopSession::clockDelay(*_session), coopplayback::kMinDelayTicks + 0.01f);
+}
+
+TEST_F(CoopClientStreamTest, own_creature_click_to_move_smooths_jitter_without_delay_and_snaps_on_teleport) {
+    constexpr float kStep = 0.18f;
+    TestCoopSession::setGuestSlot(*_session, 1, kHostSith);
+    TestCoopSession::bindReplica(*_session, kHostSith, _sith->id());
+
+    hostSendsWalker(100, 0, 0.0f);
+    guestTick();
+    for (uint32_t tick = 101; tick <= 105; ++tick) {
+        hostSendsWalker(tick, tick - 1, kStep * static_cast<float>(tick - 100));
+        guestTick();
+        _session->present(1.0f);
+    }
+    EXPECT_FALSE(TestCoopSession::ownSmoothActive(*_session)) << "clean 1-tick stream needs no smoothing";
+
+    // Packet 106 is late: smooth carry instead of freezing dead.
+    guestTick();
+    _session->present(1.0f);
+    EXPECT_TRUE(TestCoopSession::ownSmoothActive(*_session));
+    auto carried = _session->presentedPosition(*_sith);
+    ASSERT_TRUE(carried.has_value());
+    EXPECT_GT(carried->x, kStep * 5.0f + 0.05f);
+    EXPECT_LT(carried->x, kStep * 6.0f);
+
+    // Packets 106 and 107 arrive together: advances smoothly without a 2x snap.
+    hostSendsWalker(106, 105, kStep * 6.0f);
+    hostSendsWalker(107, 106, kStep * 7.0f);
+    guestTick();
+    _session->present(1.0f);
+    auto burst = _session->presentedPosition(*_sith);
+    ASSERT_TRUE(burst.has_value());
+    EXPECT_GT(burst->x, carried->x);
+    EXPECT_LT(burst->x - carried->x, kStep * 1.6f);
+
+    // A scripted teleport snaps immediately with no smoothing.
+    hostSendsWalker(108, 107, 25.0f);
+    guestTick();
+    _session->present(1.0f);
+    EXPECT_FALSE(TestCoopSession::ownSmoothActive(*_session));
+    EXPECT_FLOAT_EQ(25.0f, _sith->position().x);
+}
+
+TEST_F(CoopPairedInventoryTest, inventories_and_sheets_throttle_idle_checks_but_propagate_changes_promptly) {
+    ASSERT_NE(0u, joinAndWelcome(sampleGuest()));
+    auto guest = _game->getObjectById<Creature>(guestId());
+    ASSERT_TRUE(guest);
+    auto medpac = _game->newItemFromBlueprint("g_i_medeqpmnt01");
+    ASSERT_TRUE(medpac);
+    medpac->setStackSize(2);
+    _player->addItem(medpac);
+    tick();
+    _client.inbox.clear();
+
+    const uint64_t invTick0 = TestCoopSession::inventoryCheckTick(*_session);
+    const uint64_t sheetTick0 = TestCoopSession::sheetCheckTick(*_session);
+
+    // Idle ticks below the 6-tick cadence do not re-encode inventory or sheet.
+    for (int i = 0; i < 3; ++i) {
+        tick();
+    }
+    EXPECT_EQ(invTick0, TestCoopSession::inventoryCheckTick(*_session));
+    EXPECT_EQ(sheetTick0, TestCoopSession::sheetCheckTick(*_session));
+    EXPECT_TRUE(_client.take<net::SharedInventory>(net::MessageType::SharedInventory).empty());
+    EXPECT_TRUE(_client.take<net::CharacterSheet>(net::MessageType::CharacterSheet).empty());
+
+    // O(1) fast dirty trigger: gold change propagates on the very next tick.
+    _game->party().giveGold(25);
+    tick();
+    auto invOnGold = _client.take<net::SharedInventory>(net::MessageType::SharedInventory);
+    ASSERT_EQ(1u, invOnGold.size());
+    EXPECT_EQ(_game->party().gold(), invOnGold[0].credits);
+
+    // O(1) fast dirty trigger: XP change propagates on the very next tick.
+    guest->setXP(guest->xp() + 500);
+    tick();
+    auto sheetOnXp = _client.take<net::CharacterSheet>(net::MessageType::CharacterSheet);
+    ASSERT_EQ(1u, sheetOnXp.size());
+    EXPECT_EQ(guest->xp(), sheetOnXp[0].xp);
+
+    // In-place stack change (same item count and gold) still propagates within 6 ticks.
+    // Note: sampleGuest() already pooled g_i_medeqpmnt01, so find the live stack in _player->items().
+    std::shared_ptr<Item> liveMedpac;
+    for (const auto &item : _player->items()) {
+        if (item && item->blueprintResRef() == "g_i_medeqpmnt01") {
+            liveMedpac = item;
+            break;
+        }
+    }
+    ASSERT_TRUE(liveMedpac);
+    _client.inbox.clear();
+    const int nextStack = liveMedpac->stackSize() + 3;
+    liveMedpac->setStackSize(nextStack);
+    std::vector<net::SharedInventory> invOnStack;
+    for (int i = 0; i < 6 && invOnStack.empty(); ++i) {
+        tick();
+        invOnStack = _client.take<net::SharedInventory>(net::MessageType::SharedInventory);
+    }
+    ASSERT_EQ(1u, invOnStack.size());
+    EXPECT_THAT(invOnStack[0].items, Contains(AllOf(Field(&net::InventoryItem::id, liveMedpac->id()),
+                                                    Field(&net::InventoryItem::stack, nextStack))));
+}
+
+TEST_F(CoopPacingTest, budgeted_snapshot_precomputed_masks_match_fresh_encode_byte_for_byte) {
+    joinAsTrask();
+    std::vector<std::shared_ptr<Creature>> crowd;
+    for (int i = 0; i < 40; ++i) {
+        crowd.push_back(addCreature("mask_crowd" + std::to_string(i),
+                                    glm::vec3(200.0f + 2.0f * static_cast<float>(i), 50.0f, 0.0f),
+                                    Faction::Hostile1));
+    }
+    // Deliver and acknowledge the initial crowd so subsequent ticks are budgeted deltas.
+    for (int i = 0; i < 4; ++i) {
+        for (const auto &bytes : tickAckedLate(0)) {
+            net::Snapshot snapshot;
+            ASSERT_TRUE(net::decode(bytes, snapshot));
+            _guest.receive(snapshot);
+        }
+    }
+    ASSERT_NE(0, stat("ackedTick"));
+
+    // Move the crowd every tick so budgeting defers and promotes waiting entries,
+    // and verify the wire bytes match hostEncodeSnapshot(..., nullptr) identically.
+    for (int step = 1; step <= 6; ++step) {
+        for (size_t i = 0; i < crowd.size(); ++i) {
+            auto p = crowd[i]->position();
+            p.x += 0.05f;
+            crowd[i]->setPosition(p);
+        }
+        auto wire = tickAckedLate(0);
+        ASSERT_EQ(1u, wire.size()) << "step " << step;
+        auto reference = TestCoopSession::encodeLatestSnapshotWithoutPrecomputed(*_session);
+        EXPECT_EQ(reference, wire[0]) << "step " << step;
+        net::Snapshot snapshot;
+        ASSERT_TRUE(net::decode(wire[0], snapshot));
+        _guest.receive(snapshot);
+    }
 }

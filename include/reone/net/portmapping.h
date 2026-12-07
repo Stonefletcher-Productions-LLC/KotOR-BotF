@@ -9,11 +9,28 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <thread>
 
 #include "reone/net/routermapping.h"
 
 namespace reone::net {
+
+enum class UpnpSlotState {
+    Free,
+    Occupied,
+    Error
+};
+
+// Returns true when `serviceType` is a supported UPnP WAN connection service:
+// WANIPConnection:2 always; WANIPConnection:1 and WANPPPConnection:1 when `allowV1` is true.
+bool isSupportedUpnpService(std::string_view serviceType, bool allowV1);
+
+// Selects an unoccupied external UDP port in [49152, 65000] by probing up to
+// `maxTries` distinct candidate ports derived from `seed`. Only returns a port
+// whose probe explicitly reports UpnpSlotState::Free; returns 0 if none is
+// confirmed free.
+uint16_t chooseFreeExternalPort(const std::function<UpnpSlotState(uint16_t)> &probe, uint16_t seed, int maxTries = 8);
 
 // Which router protocols to try, and where. Tests point these at a fake
 // gateway; CI must never discover or modify a real one.
@@ -32,9 +49,10 @@ struct PortMappingRoutes {
 };
 
 // Owned by the game across host sessions. Router requests run on a worker:
-// UPnP IGD v2 first when built in, then PCP, then NAT-PMP. When start() gets
-// the host's global IPv6 address, a second worker asks the IPv6 gateway for
-// a PCP firewall pinhole for the same port.
+// UPnP IGD v2 first when built in, then safe UPnP IGD v1 fallback, then PCP,
+// then NAT-PMP. When start() gets the host's global IPv6 address, a second
+// worker asks the IPv6 gateway for a PCP firewall pinhole for the same port,
+// falling back to UPnP WANIPv6FirewallControl:1 when enabled.
 // stop() clears the invite immediately and schedules lease cleanup.
 class PortMapping {
 public:
@@ -68,6 +86,7 @@ private:
     Attempt mapWithUpnp(uint16_t port, uint64_t request, std::string &failure);
     Attempt mapWithRouter(uint16_t port, uint64_t request, std::string &failure);
     void keepPinhole(uint16_t port, const Ipv6Address &address, uint64_t request);
+    void keepPinholeWithUpnp(uint16_t port, const Ipv6Address &address, uint64_t request);
     // Renews the client's lease at half its lifetime and checks the epoch in
     // between. `update` sees each renewal or restart outcome with the time
     // the request went out, and returns false to give the lease up.

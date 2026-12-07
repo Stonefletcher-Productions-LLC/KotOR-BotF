@@ -8,6 +8,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -196,8 +197,10 @@ struct LinkQuality {
     int sentUnackedReliable {0};
     int64_t queueTimeUsec {0}; // how long a message sent now would wait to go
     // The two lanes the socket transport sends on (gnstransport.cpp): what
-    // waits in each, and how long a message queued now would. Snapshots do
-    // not wait behind reliable traffic, so the first stays near zero.
+    // waits in each, and how long a message queued now would. Unreliable
+    // snapshots get an 80% weighted share so they do not stall behind a large
+    // reliable burst, while reliable messages keep a 20% floor so they never
+    // starve behind continuous snapshots.
     bool lanes {false};
     int64_t unreliableQueueUsec {0};
     int64_t reliableQueueUsec {0};
@@ -301,9 +304,10 @@ public:
      */
     virtual size_t pendingBytes(ConnectionId connection) const { return 0; }
     /**
-     * The unreliable part of pendingBytes. Unreliable messages go ahead of
-     * queued reliable ones (their own lane, or their own queue), so this is
-     * what a snapshot sent now waits behind; a large reliable message is not.
+     * The unreliable part of pendingBytes. Unreliable messages ride their own
+     * weighted lane (4:1 over reliable, or their own queue on loopback) so a
+     * large reliable burst does not block snapshots; this is what a snapshot
+     * sent now waits behind.
      */
     virtual size_t pendingUnreliableBytes(ConnectionId connection) const { return pendingBytes(connection); }
     virtual LinkQuality linkQuality(ConnectionId connection) const { return LinkQuality(); }
@@ -343,7 +347,16 @@ std::unique_ptr<ITransport> createHostTransport(uint16_t port, int maxClients, s
 std::unique_ptr<ITransport> createOnlineHostTransport(uint16_t port, int maxClients, const OnlineConfig &online,
                                                       std::string &error);
 
-/** Connect to a host at "ip:port". */
+/**
+ * Resolve a "host:port", "ipv4:port", or "[ipv6]:port" endpoint into a
+ * numeric "ip:port" or "[ipv6]:port" string suitable for direct socket
+ * connection. Numeric IPv4/IPv6 endpoints with a valid port (1..65535) pass
+ * through unchanged without any DNS lookup. Returns std::nullopt if the
+ * endpoint is malformed or DNS resolution fails.
+ */
+std::optional<std::string> resolveEndpointAddress(std::string_view endpoint);
+
+/** Connect to a host at "ip:port" or "host:port". */
 std::unique_ptr<ITransport> createClientTransport(const std::string &address, std::string &error);
 
 /**
