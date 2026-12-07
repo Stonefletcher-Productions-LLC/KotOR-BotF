@@ -6713,8 +6713,10 @@ TEST_F(CoopPairedAuthorityTest, a_guest_disconnect_returns_both_of_its_actors_to
     tick();
     tick();
     EXPECT_TRUE(_session->statusJson().at("clients").as_array().empty());
-    auto gone = _game->getObjectById<Creature>(_main);
-    EXPECT_TRUE(!gone || !gone->isRuntimeLive()) << "the guest's character leaves with its player";
+    auto waiting = _game->getObjectById<Creature>(_main);
+    ASSERT_TRUE(waiting && waiting->isRuntimeLive()) << "the guest's character waits where it stands for a rejoin";
+    EXPECT_EQ(Creature::MovementType::None, waiting->movementType()) << "the held key went with its player";
+    EXPECT_TRUE(waiting->actions().empty()) << "and so did the queued order";
     for (const auto &actor : {_player, _trask, _mission}) {
         EXPECT_FALSE(_session->isPlayerControlled(actor->id())) << actor->tag();
         EXPECT_EQ(nullptr, _session->pairedFollowLeader(actor->id())) << actor->tag();
@@ -6734,6 +6736,236 @@ TEST_F(CoopPairedAuthorityTest, a_guest_disconnect_returns_both_of_its_actors_to
     EXPECT_FALSE(_session->isPlayerControlled(_mission->id()));
     EXPECT_EQ(_game->getObjectById<Creature>(main), _session->pairedFollowLeader(_mission->id()));
     EXPECT_EQ(nullptr, _session->pairedFollowLeader(main));
+}
+
+// Playtest 2026-12-06 (v0.2.14): each reconnect made the host build the
+// guest's character again (coop_guest_1, then _2, then _3): a new id beside
+// the leader, without its spot, effects or Force points. The same player,
+// back with its token, takes up the creature it left where it stands, and
+// its first movement key moves it.
+class CoopPairedReconnectTest : public CoopPairedAuthorityTest {
+protected:
+    void fielded() {
+        bothPairsFielded();
+        _guest = _game->getObjectById<Creature>(_main);
+        ASSERT_TRUE(_guest);
+        TestGameModule::setCreatureMovementSpeeds(*_guest, 2.0f, 4.0f);
+        ASSERT_GT(_guest->runSpeed(), 0.0f);
+    }
+
+    /** Guests' own characters in the host's world. */
+    size_t guestCharacters() {
+        size_t count = 0;
+        for (const auto &object : _area->getObjectsByType(ObjectType::Creature)) {
+            if (object && object->isRuntimeLive() && object->tag().rfind("coop_guest_", 0) == 0) {
+                ++count;
+            }
+        }
+        return count;
+    }
+
+    int64_t waiting() { return _session->statusJson().at("guestsWaiting").to_number<int64_t>(); }
+
+    /** Characters put back where they stood (hostPlaceAtAwaySpot). */
+    int64_t returnedCount() { return _session->statusJson().at("standIns").as_object().at("returned").to_number<int64_t>(); }
+
+    boost::json::object steerStatus() {
+        return _session->statusJson().at("clients").as_array().at(0).as_object().at("steer").as_object();
+    }
+
+    net::Steer steerTo(float facing) {
+        auto message = steer(_main, true);
+        message.facing = facing;
+        return message;
+    }
+
+    /** The link goes, and the same player joins again with its token. */
+    void reconnect() {
+        _client.transport->close(_client.connection, "gone");
+        exchange();
+        tick();
+        ASSERT_TRUE(_session->statusJson().at("clients").as_array().empty());
+        ASSERT_EQ(1, waiting()) << "the character waits for its player";
+        ASSERT_EQ(1u, guestCharacters());
+        rejoin();
+    }
+
+    std::shared_ptr<Creature> _guest;
+};
+
+TEST_F(CoopPairedReconnectTest, a_reconnecting_guest_takes_up_the_same_character_and_steers_it_at_once) {
+    fielded();
+    // Somewhere of its own, wounded, with something in hand.
+    _client.send(steerTo(glm::half_pi<float>()));
+    for (int i = 0; i < 5; ++i) {
+        tick();
+    }
+    _client.send(steer(_main, false));
+    tick();
+    _guest->setCurrentHitPoints(std::max(1, _guest->currentHitPoints() - 1));
+    const int hp = _guest->currentHitPoints();
+    const glm::vec3 spot = _guest->position();
+    const auto gear = _guest->equipment().size();
+    const auto bag = _guest->items().size();
+
+    reconnect();
+
+    EXPECT_EQ(_main, guestId()) << "the same creature, not one built again";
+    EXPECT_EQ(1u, guestCharacters()) << "no second character beside the first";
+    EXPECT_EQ(0, waiting());
+    ASSERT_EQ(_guest, _game->getObjectById<Creature>(_main));
+    EXPECT_TRUE(_guest->isRuntimeLive());
+    EXPECT_NEAR(0.0f, glm::distance(spot, _guest->position()), 1e-3f) << "where it stood";
+    EXPECT_EQ(hp, _guest->currentHitPoints());
+    EXPECT_EQ(gear, _guest->equipment().size());
+    EXPECT_EQ(bag, _guest->items().size());
+    EXPECT_TRUE(_session->isPlayerControlled(_main));
+    // The guest's game knows its character by its client id.
+    auto welcomes = _client.take<net::Welcome>(net::MessageType::Welcome);
+    ASSERT_EQ(1u, welcomes.size());
+    EXPECT_EQ("coop_guest_" + std::to_string(welcomes.front().clientId), _guest->tag());
+    auto slots = _client.take<net::SlotAssign>(net::MessageType::SlotAssign);
+    ASSERT_FALSE(slots.empty());
+    EXPECT_EQ(net::SlotStatus::Guest, slots.back().status);
+    EXPECT_EQ(_main, slots.back().creatureId);
+
+    // The first key after the rejoin moves it, every tick.
+    _client.send(steerTo(glm::half_pi<float>()));
+    for (int i = 0; i < 3; ++i) {
+        tick();
+    }
+    EXPECT_EQ(Creature::MovementType::Run, _guest->movementType());
+    EXPECT_GT(glm::distance(spot, _guest->position()), 0.0f);
+    auto status = steerStatus();
+    EXPECT_EQ(1, status.at("received").to_number<int64_t>());
+    EXPECT_EQ(0, status.at("dropped").to_number<int64_t>());
+    EXPECT_EQ(3, status.at("ticks").to_number<int64_t>());
+    EXPECT_TRUE(status.at("moving").as_bool());
+    // And it takes orders.
+    net::Command move;
+    move.type = net::CommandType::MoveTo;
+    move.actor = _main;
+    move.point = {6.0f, 0.0f, 0.0f};
+    _client.send(steer(_main, false));
+    EXPECT_EQ(net::CommandReject::None, command(move));
+}
+
+TEST_F(CoopPairedReconnectTest, two_reconnects_in_a_row_keep_one_character_that_still_moves) {
+    fielded();
+    for (int round = 0; round < 2; ++round) {
+        SCOPED_TRACE(round);
+        const glm::vec3 spot = _guest->position();
+        reconnect();
+        ASSERT_EQ(_main, guestId());
+        EXPECT_EQ(1u, guestCharacters());
+        EXPECT_EQ(0, waiting());
+        EXPECT_NEAR(0.0f, glm::distance(spot, _guest->position()), 1e-3f);
+        _client.send(steerTo(glm::half_pi<float>()));
+        for (int i = 0; i < 3; ++i) {
+            tick();
+        }
+        EXPECT_EQ(Creature::MovementType::Run, _guest->movementType());
+        EXPECT_GT(glm::distance(spot, _guest->position()), 0.0f);
+        EXPECT_EQ(3, steerStatus().at("ticks").to_number<int64_t>());
+        _client.send(steer(_main, false));
+        tick();
+        EXPECT_EQ(Creature::MovementType::None, _guest->movementType());
+    }
+}
+
+TEST_F(CoopPairedReconnectTest, a_character_nobody_comes_back_for_leaves_and_a_later_rejoin_builds_it_where_it_stood) {
+    fielded();
+    _client.send(steerTo(glm::half_pi<float>()));
+    for (int i = 0; i < 5; ++i) {
+        tick();
+    }
+    _client.send(steer(_main, false));
+    tick();
+    const glm::vec3 spot = _guest->position();
+    _client.transport->close(_client.connection, "gone");
+    exchange();
+    tick();
+    ASSERT_EQ(1, waiting());
+    const int64_t returned = returnedCount();
+    for (int i = 0; i < 61 * _game->tickRate() && waiting(); ++i) {
+        tick();
+    }
+    EXPECT_EQ(0, waiting()) << "it does not stand there for good";
+    EXPECT_EQ(0u, guestCharacters());
+    EXPECT_EQ(1, _session->statusJson().at("guestRecords").to_number<int64_t>()) << "the host still keeps it for the token";
+
+    rejoin();
+    const uint32_t back = guestId();
+    ASSERT_NE(0u, back);
+    EXPECT_NE(_main, back) << "built again from its record";
+    EXPECT_EQ(1u, guestCharacters());
+    auto rebuilt = _game->getObjectById<Creature>(back);
+    ASSERT_TRUE(rebuilt);
+    // The spot it left, give or take the room hostPlaceAtAwaySpot allows.
+    EXPECT_LE(glm::distance(glm::vec2(spot), glm::vec2(rebuilt->position())), 1.6f) << "where it stood";
+    EXPECT_EQ(returned + 1, returnedCount()) << "placed at its spot, not beside the leader";
+}
+
+// The same playtest: a stalled link delivered seconds of movement updates at
+// once. Those past the rate were dropped, the newest direction among them, and
+// with the rate's window full of that one tick every keepalive of the next
+// second went too: the character stopped with the keys held.
+TEST_F(CoopPairedReconnectTest, a_burst_of_queued_steer_updates_leaves_steering_working) {
+    fielded();
+    // Twenty at once: one update, the newest.
+    for (int i = 0; i < 20; ++i) {
+        _client.send(steerTo(0.1f + 0.05f * static_cast<float>(i)));
+    }
+    tick();
+    EXPECT_NEAR(0.1f + 0.05f * 19.0f, _guest->getFacing(), 1e-3f) << "the newest direction wins";
+    EXPECT_EQ(Creature::MovementType::Run, _guest->movementType());
+    auto status = steerStatus();
+    EXPECT_EQ(20, status.at("received").to_number<int64_t>());
+    EXPECT_EQ(0, status.at("dropped").to_number<int64_t>());
+    int64_t ticks = status.at("ticks").to_number<int64_t>();
+    EXPECT_EQ(1, ticks);
+
+    // The keys stay held: a keepalive every third tick keeps it moving.
+    const auto held = [&](int count, float facing) {
+        for (int i = 0; i < count; ++i) {
+            if (i % 3 == 0) {
+                _client.send(steerTo(facing));
+            }
+            tick();
+            ++ticks;
+            ASSERT_EQ(ticks, steerStatus().at("ticks").to_number<int64_t>()) << "tick " << i;
+            ASSERT_EQ(Creature::MovementType::Run, _guest->movementType()) << "tick " << i;
+        }
+    };
+    held(_game->tickRate() + 5, 1.0f);
+
+    // Far over the rate at once (a longer stall): still the newest, and the
+    // second after it is not lost to the limiter.
+    for (int i = 0; i < 3 * net::kMaxSteersPerSecond / 2; ++i) {
+        _client.send(steerTo(0.2f + 0.01f * static_cast<float>(i)));
+    }
+    const float newest = 0.2f + 0.01f * static_cast<float>(3 * net::kMaxSteersPerSecond / 2 - 1);
+    tick();
+    ++ticks;
+    EXPECT_NEAR(newest, _guest->getFacing(), 1e-3f) << "the newest direction wins over the rate too";
+    status = steerStatus();
+    EXPECT_GT(status.at("rateLimited").to_number<int64_t>(), 0) << "counted";
+    EXPECT_EQ(0, status.at("dropped").to_number<int64_t>()) << "never dropped";
+    held(_game->tickRate() + 5, 0.5f);
+    EXPECT_NEAR(0.5f, _guest->getFacing(), 1e-3f);
+
+    // An older update arriving late is spent quietly; a stop ends it at once.
+    auto late = steerTo(1.4f);
+    late.seq = 1;
+    --_steerSeq;
+    _client.send(late);
+    tick();
+    EXPECT_NEAR(0.5f, _guest->getFacing(), 1e-3f);
+    EXPECT_EQ(1, steerStatus().at("stale").to_number<int64_t>());
+    _client.send(steer(_main, false));
+    tick();
+    EXPECT_EQ(Creature::MovementType::None, _guest->movementType());
+    EXPECT_FALSE(steerStatus().at("moving").as_bool());
 }
 
 // Issue #27: each of the guest's two actors takes move and attack orders only
@@ -8808,8 +9040,8 @@ TEST_F(CoopFreeHostileTest, a_paired_guest_dropped_mid_combat_rejoins_its_pair_w
 }
 
 // Quick reconnect (docs/COOP.md): a paired guest leaves with a goodbye and joins
-// again at once with its token. The host takes the character out of its world
-// on the leave and brings back the one it kept: one character, the same gear,
+// again at once with its token. The host keeps the character where it stands
+// for the player and hands the same one back: one character, the same gear,
 // whether the goodbye arrived first or the new connection did.
 TEST_F(CoopFreeHostileTest, a_paired_guest_quick_reconnect_leaves_one_character_with_its_gear) {
     // Real items: base types that equip on the body and in the right hand,
@@ -8918,12 +9150,14 @@ TEST_F(CoopFreeHostileTest, a_paired_guest_quick_reconnect_leaves_one_character_
     ASSERT_EQ(3, inventory.count("party:g_i_medeqpmnt01") ? inventory.at("party:g_i_medeqpmnt01") : 0)
         << "her medpacs joined the party's inventory";
     const auto xp = clientStatus("Alice").at("guest").as_object().at("xp").to_number<int64_t>();
+    const uint32_t first = guestId();
 
     // The guest's game says goodbye as it closes the session, then joins again.
     say(1, net::Bye {"session ended"});
     exchange();
     tick();
-    EXPECT_EQ(0u, aliceCharacters()) << "the character leaves the world with its player";
+    EXPECT_EQ(1u, aliceCharacters()) << "the character waits in the world for its player";
+    EXPECT_EQ(1, _session->statusJson().at("guestsWaiting").to_number<int64_t>());
     EXPECT_EQ(1, guestRecords()) << "and the host keeps it for the token";
     EXPECT_EQ(3, carried()["party:g_i_medeqpmnt01"]) << "the party keeps the medpacs meanwhile";
 
@@ -8931,6 +9165,7 @@ TEST_F(CoopFreeHostileTest, a_paired_guest_quick_reconnect_leaves_one_character_
     tick();
     tick();
     EXPECT_EQ(1u, aliceCharacters()) << "one character, not a second one beside a left-over";
+    EXPECT_EQ(first, guestId()) << "the same creature";
     EXPECT_EQ(1, guestRecords());
     EXPECT_EQ("Alice", characterOf("Alice")) << "the kept character, not the one resubmitted";
     EXPECT_EQ(gear, worn()) << "the same gear in the same slots";
@@ -8946,6 +9181,7 @@ TEST_F(CoopFreeHostileTest, a_paired_guest_quick_reconnect_leaves_one_character_
     tick();
     EXPECT_TRUE(_fake->wasClosedByHost(2)) << "the old connection is closed for the new one";
     EXPECT_EQ(1u, aliceCharacters());
+    EXPECT_EQ(first, guestId()) << "still the same creature";
     EXPECT_EQ(1, guestRecords());
     EXPECT_EQ(1u, _session->players().size());
     EXPECT_EQ(gear, worn());

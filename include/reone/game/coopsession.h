@@ -923,9 +923,9 @@ private:
         bool steerApplied {false};  // the creature moved under steering last tick
         CoopRateLimiter steerLimiter;
         uint64_t steersReceived {0};
-        uint64_t steersDropped {0};  // over the rate, stale or for a creature that is not theirs
+        uint64_t steersDropped {0};  // stale or for a creature that is not theirs
         uint64_t steersStale {0};
-        uint64_t steersRateLimited {0};
+        uint64_t steersRateLimited {0}; // arrived over the rate (a burst after a stall): counted, the newest still wins
         uint64_t steersForeign {0};
         std::map<std::string, uint64_t> steerRefused; // ticks a steer could not move the creature, by reason
         uint64_t steerTicks {0};     // ticks a creature moved under steering
@@ -943,6 +943,23 @@ private:
         std::string castModule;
         std::string castTemplate;
         int castLevel {0};
+    };
+
+    /**
+     * Host: a guest's character whose player is away (a dropped link, a quick
+     * reconnect), by player name. The creature stays in the world for a short
+     * while (creatureId), so the player who comes back with the rejoin token
+     * takes up the same creature where it stands; once that wait is over, or
+     * a scene or a module change takes it away, the entry keeps what the
+     * record (net::GuestCharacter) does not, for the character built again.
+     */
+    struct ParkedGuest {
+        uint64_t token {0};
+        uint32_t creatureId {0};  // 0: no longer in the world
+        uint64_t untilTick {0};   // the host tick the creature leaves the world
+        HostClient::AwaySpot away;
+        HostClient::GuestCarry carry;
+        bool levelFloorChecked {false};
     };
 
     struct Replica {
@@ -1148,6 +1165,8 @@ private:
     // The rejoin token each record belongs to. A name is only a label: the
     // record goes back to whoever holds that token, and retires with it.
     std::map<std::string, uint64_t> _guestOwners;
+    // Characters of approved players who are away (see ParkedGuest).
+    std::map<std::string, ParkedGuest> _parkedGuests;
     /** Forget a guest's record (and, with \p loot, what it took). */
     void hostRetireGuest(const std::string &name, bool loot);
     /** Keep at most kMaxAbsentGuests records of players who are away. */
@@ -1508,6 +1527,22 @@ private:
     /** Gives a guest's character, built again from its record, what it carried (HostClient::carry). */
     void hostRestoreGuestCarry(HostClient &client, Creature &creature, const net::GuestCharacter &guest);
     void hostDespawnGuest(HostClient &client);
+    /**
+     * The player of a guest's character left: the character stays where it
+     * stands for a rejoin (kGuestParkSeconds), or leaves the world as before
+     * when it cannot (a scene, a character that is down, a join the host
+     * never approved). Either way what it was is kept for the same player.
+     */
+    void hostParkGuest(HostClient &client);
+    /** The same player is back (the record's token): they take up the character they left, or what it carried. */
+    void hostReturnParkedGuest(HostClient &client);
+    /** Each tick: a parked character leaves the world when its wait is over, a scene begins or it goes down. */
+    void hostUpdateParkedGuests();
+    /** Brings the record, spot and carried state up to date from a parked creature. */
+    void hostSyncParkedGuest(const std::string &name, ParkedGuest &parked);
+    /** Takes a parked creature out of the world; the entry keeps its spot and what it carried. */
+    void hostRemoveParkedGuest(const std::string &name, ParkedGuest &parked);
+    void hostDestroyGuestCreature(uint32_t id);
     /** Paired Mode: a host scene begins with the guest's character in the world; it stays, held still (#172). */
     void hostHoldGuestForScene(HostClient &client, Creature &creature);
     /** Host: close the store, bench and container this guest has open (its character leaves, or a scene holds it). */

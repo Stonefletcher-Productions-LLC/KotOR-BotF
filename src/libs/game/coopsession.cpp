@@ -690,9 +690,11 @@ void CoopSession::hostDropClient(ConnectionId connection, const std::string &rea
         // The stand-in goes with its player; a rejoin brings a new one.
         hostDespawnStandIn(client, false);
     }
-    if (client.guestId) {
-        // A guest's character leaves with its player; the host keeps its state for a rejoin.
-        hostDespawnGuest(client);
+    if (client.guestReceived) {
+        // A guest's character waits a short while for its player (the same
+        // creature for a quick reconnect), then leaves; the host keeps its
+        // state for a rejoin either way.
+        hostParkGuest(client);
     }
     if (client.viewing) {
         if (auto placeable = _game.getObjectById<Placeable>(client.viewing); placeable && client.slot.status == SlotStatus::Assigned) {
@@ -1138,6 +1140,15 @@ void CoopSession::hostDetectModuleChange() {
         client.inventorySent.clear();
         client.sheetSent.clear();
     }
+    // Characters waiting for players who are away stayed there too; a host's
+    // save load clears what they carried, as for the players who are here.
+    for (auto &[name, parked] : _parkedGuests) {
+        parked.creatureId = 0;
+        parked.away = HostClient::AwaySpot();
+        if (!carryOver) {
+            parked.carry = HostClient::GuestCarry();
+        }
+    }
     // The stand-ins stayed with the old module's objects.
     _standInSource.clear();
     _standInTemplate.clear();
@@ -1266,6 +1277,11 @@ void CoopSession::hostRetireToken(uint64_t token) {
 }
 
 void CoopSession::hostRetireGuest(const std::string &name, bool loot) {
+    if (auto parked = _parkedGuests.find(name); parked != _parkedGuests.end()) {
+        // Nobody can come back for it: a character still waiting leaves now.
+        hostDestroyGuestCreature(parked->second.creatureId);
+        _parkedGuests.erase(parked);
+    }
     _guests.erase(name);
     _guestOwners.erase(name);
     if (loot) {
@@ -5063,6 +5079,10 @@ json::object CoopSession::statusJson() const {
         }
         root["joinQueue"] = std::move(joinQueue);
         root["guestRecords"] = _guests.size();
+        // Characters of players who are away that still stand in the world for a rejoin.
+        root["guestsWaiting"] = static_cast<int64_t>(std::count_if(_parkedGuests.begin(), _parkedGuests.end(), [](const auto &entry) {
+            return entry.second.creatureId != 0;
+        }));
         if (pairedMode()) {
             // What paired guests' separate bags and wallets put into the party's pool.
             root["pairedPooledItems"] = _pairedBagItemsPooled;
