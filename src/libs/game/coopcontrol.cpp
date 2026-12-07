@@ -219,7 +219,9 @@ void CoopSession::hostApplySteering() {
                 front.knockedDown = targets.actor->isKnockedDown();
                 front.heldPose = !targets.actor->getHeldPoseAnimation().empty();
             }
-            if (reason == CommandReject::None && targets.actor && coopcontrol::steeringOverridesAction(front)) {
+            const bool movingInput = client.steerTimeline.hasMovingInput();
+            const bool canMove = targets.actor && (targets.actor->effectAIStateMask() & Creature::kAIStateMove) != 0;
+            if (reason == CommandReject::None && targets.actor && canMove && movingInput && coopcontrol::steeringOverridesAction(front)) {
                 // An attack the player did not order (the round's automatic
                 // continuation, an idle engage) holds the creature mid-swing:
                 // the player's keys win, as they would on its own machine.
@@ -231,10 +233,11 @@ void CoopSession::hostApplySteering() {
                 // What the host's own keys do (Player::update): the creature's
                 // own walk or run speed, so a client cannot ask for more.
                 auto &actor = targets.actor;
-                actor->noteDirectControl();
-                actor->clearAllActions();
-                actor->clearPath();
-                const bool canMove = (actor->effectAIStateMask() & Creature::kAIStateMove) != 0;
+                if (canMove && movingInput) {
+                    actor->noteDirectControl();
+                    actor->clearAllActions();
+                    actor->clearPath();
+                }
                 // Driven as the host's keys drive its leader (driveLeader):
                 // past friends (canPassThrough), slid along walls and the
                 // edges of ground it cannot walk on, never stepped onto it.
@@ -673,12 +676,9 @@ void CoopSession::clientPredictStep(const cooppredict::Input &input) {
         _predictor.tick(body, input, why == nullptr, why ? why : "idle", clientHostOwnPose(*creature));
         return;
     }
-    auto others = clientSaveOthers();
-    {
-        Area::QuietSteps quiet(*module->area());
-        _predictor.tick(body, input, why == nullptr, why ? why : "on", clientHostOwnPose(*creature));
-    }
-    clientRestoreOthers(others);
+    // Creature::canPushAside() is off on co-op clients, so predicted steps never push other creatures.
+    Area::QuietSteps quiet(*module->area());
+    _predictor.tick(body, input, why == nullptr, why ? why : "on", clientHostOwnPose(*creature));
 }
 
 glm::vec3 CoopSession::clientPredictShown(uint32_t hostId, const glm::vec3 &fallback, float t) const {
@@ -692,6 +692,9 @@ glm::vec3 CoopSession::clientPredictShown(uint32_t hostId, const glm::vec3 &fall
         // behind its newest state: taken over from there, not from the
         // state, or it jumps by that delay as it starts.
         return replica->second.framePosition;
+    }
+    if (hostId == _ownId && _ownSmoothPresented && _ownSmooth.active && _ownSmooth.hostId == hostId) {
+        return _ownSmooth.framePosition;
     }
     // Where present() draws it from the host's states.
     const auto &from = replica->second.previousPosition;
@@ -723,13 +726,9 @@ void CoopSession::clientPredictLookAhead(bool retarget, float alpha) {
         run(); // no step: nothing in the world moves
         return;
     }
-    // A trial step: the creature and whoever it pushed go back after.
-    auto others = clientSaveOthers();
-    {
-        Area::QuietSteps quiet(*module->area());
-        run();
-    }
-    clientRestoreOthers(others);
+    // A trial step: the creature goes back after; Creature::canPushAside() is off on co-op clients.
+    Area::QuietSteps quiet(*module->area());
+    run();
 }
 
 cooppredict::FunctionBody CoopSession::clientPredictBody(const std::shared_ptr<Creature> &creature) {
@@ -758,33 +757,6 @@ cooppredict::FunctionBody CoopSession::clientPredictBody(const std::shared_ptr<C
             steerCreature(_game, *area, creature, input.facing, speed * _game.tickSeconds());
             return false; // the host's steps set triggers off; these never do (Area::QuietSteps)
         });
-}
-
-CoopSession::SavedPositions CoopSession::clientSaveOthers() const {
-    // A predicted step pushes a companion aside as the host's step does; the
-    // host's state says where it went, so here it goes back.
-    SavedPositions saved;
-    for (const auto &[id, replica] : _replicas) {
-        if (id == controlledHostId() || !replica.localId || replica.state.type != static_cast<uint8_t>(ObjectType::Creature)) {
-            continue;
-        }
-        if (auto creature = _game.getObjectById<Creature>(replica.localId)) {
-            saved.emplace_back(creature, creature->position());
-        }
-    }
-    return saved;
-}
-
-void CoopSession::clientRestoreOthers(const SavedPositions &saved) {
-    auto module = _game.module();
-    for (const auto &[creature, position] : saved) {
-        if (creature->position() != position) {
-            creature->setPosition(position);
-            if (module && module->area()) {
-                module->area()->determineObjectRoom(*creature);
-            }
-        }
-    }
 }
 
 cooppredict::Pose CoopSession::clientHostOwnPose(const Creature &creature) const {
@@ -846,7 +818,10 @@ void CoopSession::clientApplyOwnState() {
         record.fields = fields;
         record.state = state->second;
         record.state.id = id;
+        const uint32_t previousApplyingTick = _applyingTick;
+        _applyingTick = newest->tick;
         clientApplyEntity(record);
+        _applyingTick = previousApplyingTick;
     }
     _ownTick = newest->tick;
     ++_ownEarly;
@@ -905,14 +880,13 @@ void CoopSession::clientUpdatePrediction(float dt) {
     const auto &p = state->second.position;
     ack.pose = cooppredict::Pose {glm::vec3(p.x, p.y, p.z), state->second.facing};
     const auto corrections = _predictor.stats().corrections;
-    auto others = clientSaveOthers();
     auto body = clientPredictBody(creature);
     cooppredict::Reconciled result;
     {
+        // Creature::canPushAside() is off on co-op clients, so replayed steps never push other creatures.
         Area::QuietSteps quiet(*module->area());
         result = _predictor.reconcile(body, ack);
     }
-    clientRestoreOthers(others);
     if (result == cooppredict::Reconciled::Corrected && _predictor.stats().corrections > corrections) {
         // The size of this one: the running maximum only says the largest yet.
         const float size = static_cast<float>(_predictor.stats().correctionSum - _predictLastSum);

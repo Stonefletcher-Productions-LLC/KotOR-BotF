@@ -335,11 +335,15 @@ void CoopReplication::apply(Game &game, Object &object, const EntityState &state
     if (fields & kFieldFlags) {
         object.setVisible((state.flags & kFlagVisible) != 0);
         if (object.type() == ObjectType::Creature) {
+            auto &creature = static_cast<Creature &>(object);
             // The host's word on Stealth Mode: the HUD toggle and walking.
             // The shimmer arrives as the host's VfxBegin.
-            static_cast<Creature &>(object).setReplicaStealthMode((state.flags & kFlagStealthed) != 0);
+            creature.setReplicaStealthMode((state.flags & kFlagStealthed) != 0);
             // And on auto-combat: the player's HUD toggle shows it lit.
-            static_cast<Creature &>(object).setAutoCombat((state.flags & kFlagAutoCombat) != 0);
+            creature.setAutoCombat((state.flags & kFlagAutoCombat) != 0);
+            // Party members and co-op player characters pass through one
+            // another on the client just as they do on the host.
+            creature.setCoopPartyCharacter((state.flags & (kFlagPartyMember | kFlagPlayer)) != 0);
         }
     }
     if (fields & kFieldVitals) {

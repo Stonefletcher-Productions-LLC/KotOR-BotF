@@ -1224,6 +1224,72 @@ TEST(CoopPredictHost, ticks_a_host_hitch_dropped_are_caught_up_and_no_more) {
     EXPECT_EQ(static_cast<int>(timeline.cursor()) - 10, steps) << "every input tick stepped once";
 }
 
+TEST(CoopPredictHost, has_moving_input_distinguishes_moves_from_stops) {
+    HostSteerTimeline timeline;
+    FakeBody body;
+    EXPECT_FALSE(timeline.busy());
+    EXPECT_FALSE(timeline.hasMovingInput());
+
+    // A lone stop while idle keeps the timeline busy until acknowledged, but is not moving input.
+    timeline.receive({1, 10, false, kEast, true});
+    EXPECT_TRUE(timeline.busy());
+    EXPECT_FALSE(timeline.hasMovingInput());
+    timeline.tick(body, true);
+    EXPECT_FALSE(timeline.busy());
+    EXPECT_FALSE(timeline.hasMovingInput());
+
+    // A start waiting in the start margin counts as moving input.
+    timeline.receive({2, 12, true, kEast, true});
+    EXPECT_TRUE(timeline.busy());
+    EXPECT_FALSE(timeline.active());
+    EXPECT_TRUE(timeline.hasMovingInput());
+    for (uint32_t i = 0; i < HostSteerTimeline::kStartMarginTicks; ++i) {
+        timeline.tick(body, true);
+    }
+    timeline.tick(body, true); // tick 12 stepped; cursor is now 13
+    ASSERT_TRUE(timeline.active());
+    ASSERT_EQ(13u, timeline.cursor());
+    EXPECT_TRUE(timeline.hasMovingInput());
+
+    // A future stop still lets the current tick step.
+    timeline.receive({3, 14, false, kEast, true});
+    EXPECT_TRUE(timeline.hasMovingInput());
+    timeline.tick(body, true); // tick 13 stepped; cursor is now 14, where the stop is due
+    ASSERT_TRUE(timeline.active());
+    ASSERT_EQ(14u, timeline.cursor());
+    EXPECT_FALSE(timeline.hasMovingInput()) << "stop due at cursor ends steering without stepping";
+    const auto stopResult = timeline.tick(body, true);
+    EXPECT_TRUE(stopResult.stopped);
+    EXPECT_EQ(0, stopResult.steps);
+    EXPECT_FALSE(timeline.active());
+    EXPECT_FALSE(timeline.hasMovingInput());
+
+    // A late stop while active also reports false, unless superseded by a newer moving input at <= cursor.
+    startSteering(timeline, body, {4, 20, true, kEast, true});
+    timeline.tick(body, true); // 20
+    timeline.tick(body, true); // 21; cursor is 22
+    ASSERT_EQ(22u, timeline.cursor());
+    timeline.receive({5, 21, false, kEast, true});
+    EXPECT_FALSE(timeline.hasMovingInput()) << "late stop at tick < cursor";
+    timeline.receive({6, 22, true, kNorth, true});
+    EXPECT_TRUE(timeline.hasMovingInput()) << "newer moving input at cursor overrides the stop";
+    timeline.tick(body, true);
+
+    // After a timeout, a lone stop is not moving input, while a moving keepalive is.
+    timeline.timeout();
+    EXPECT_FALSE(timeline.busy());
+    EXPECT_FALSE(timeline.hasMovingInput());
+    timeline.receive({7, 30, false, kNorth, true});
+    EXPECT_TRUE(timeline.busy());
+    EXPECT_FALSE(timeline.hasMovingInput());
+    timeline.tick(body, true);
+    EXPECT_FALSE(timeline.busy());
+
+    timeline.receive({8, 35, true, kEast, true});
+    EXPECT_TRUE(timeline.busy());
+    EXPECT_TRUE(timeline.hasMovingInput());
+}
+
 // The guest on its own
 
 TEST(CoopPredictGuest, an_input_sent_while_a_step_is_drawn_lets_that_step_finish) {
@@ -1423,6 +1489,60 @@ TEST(CoopPredictGuest, a_small_error_fades_over_a_few_frames_and_a_large_one_sna
     EXPECT_EQ(Reconciled::Snapped, predictor.reconcile(body, ack));
     EXPECT_FALSE(predictor.smoothing()) << "shown there at once";
     EXPECT_LT(distance(body.p, ack.pose), 1e-5f);
+}
+
+TEST(CoopPredictGuest, reversal_over_multi_tick_ack_gap_does_not_trigger_blocked_while_obstacle_does) {
+    constexpr float kWest = glm::half_pi<float>(); // direction (-sin, cos) = (-1, 0)
+    GuestPredictor predictor;
+    FakeBody body;
+
+    // Establish an active steering ack at tick 1.
+    predictor.advance(kDt);
+    predictor.tick(body, {1, 1, true, kEast, true}, true, "on", body.p);
+    OwnAck ack;
+    ack.seq = 1;
+    ack.tick = 1;
+    ack.state = AckState::Steering;
+    ack.runSpeed = kRunSpeed;
+    ack.walkSpeed = kWalkSpeed;
+    ack.pose = body.p;
+    EXPECT_EQ(Reconciled::Kept, predictor.reconcile(body, ack));
+    const Pose startPose = body.p;
+
+    // Run east for 2 ticks, then immediately back west for 2 ticks across a 4-tick ack gap.
+    for (uint32_t tick = 2; tick <= 3; ++tick) {
+        predictor.advance(kDt);
+        predictor.tick(body, {1, tick, true, kEast, true}, true, "on", startPose);
+    }
+    for (uint32_t tick = 4; tick <= 5; ++tick) {
+        predictor.advance(kDt);
+        predictor.tick(body, {2, tick, true, kWest, true}, true, "on", startPose);
+    }
+    EXPECT_NEAR(startPose.position.x, body.p.position.x, 1e-5f);
+
+    // Host arrives at the same spot after the 4-tick reversal (zero net displacement).
+    ack.seq = 2;
+    ack.tick = 5;
+    ack.pose.position = startPose.position;
+    ack.pose.facing = kWest;
+    EXPECT_EQ(Reconciled::Kept, predictor.reconcile(body, ack));
+    EXPECT_FALSE(predictor.blocked()) << "tight reversal must not false-trigger host_blocked";
+    EXPECT_EQ(0u, predictor.stats().blocked);
+    EXPECT_EQ("on", predictor.why());
+
+    // Genuine obstacle blocking: guest runs straight east for 4 ticks while host stays put.
+    for (uint32_t tick = 6; tick <= 9; ++tick) {
+        predictor.advance(kDt);
+        predictor.tick(body, {3, tick, true, kEast, true}, true, "on", startPose);
+    }
+    ack.seq = 3;
+    ack.tick = 9;
+    ack.pose.position = startPose.position;
+    ack.pose.facing = kEast;
+    predictor.reconcile(body, ack);
+    EXPECT_TRUE(predictor.blocked()) << "genuine obstacle still sets blocked";
+    EXPECT_EQ(1u, predictor.stats().blocked);
+    EXPECT_EQ("host_blocked", predictor.why());
 }
 
 TEST(CoopPredict, a_key_shows_in_the_frame_it_goes_down) {

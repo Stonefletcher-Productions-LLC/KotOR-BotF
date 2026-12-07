@@ -1989,7 +1989,7 @@ void Game::updateFrame(float frameTime) {
         frameperf::Scope coopScope(frameperf::Phase::Coop);
         {
             frameperf::Scope netScope(frameperf::Phase::CoopNet);
-            _coop->pollNetwork();
+            _coop->pollNetwork(frameTime);
         }
         // A guest's movement keys go out in the frame they change, not at the next tick.
         _coop->clientSteerFrame(frameTime);

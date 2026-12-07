@@ -140,46 +140,105 @@ CommandReject CoopSession::hostCompanionCommand(HostClient &client, const Comman
 }
 
 void CoopSession::hostSendInventories() {
+    const uint64_t tick = _game.tickCount();
     // Free Mode: each guest's own bag. Story and Paired Mode: everyone sees
     // the party's one inventory and credits, as in single-player KotOR.
     if (guestsOwnInventories()) {
+        const bool periodic = _inventoryDirty || tick < _inventoryCheckTick ||
+                              tick >= _inventoryCheckTick + kInventoryCheckTicks;
         for (auto &[connection, client] : _clients) {
+            if (!client.welcomed || client.moduleGeneration != _generation) {
+                continue;
+            }
+            auto creature = client.guestId ? _game.getObjectById<Creature>(client.guestId) : nullptr;
+            auto record = _guests.find(client.name);
+            if (!creature || record == _guests.end()) {
+                continue;
+            }
+            const uint32_t ownerId = creature->id();
+            const size_t itemCount = creature->items().size();
+            const int32_t credits = record->second.credits;
+            const bool fastDirty = client.inventorySent.empty() || client.guestInventoryOwnerSent != ownerId ||
+                                   client.guestItemCountSent != itemCount || client.guestCreditsSent != credits;
+            if (!periodic && !fastDirty) {
+                continue;
+            }
+            client.guestInventoryOwnerSent = ownerId;
+            client.guestItemCountSent = itemCount;
+            client.guestCreditsSent = credits;
             hostSendGuestInventory(client);
+        }
+        if (periodic) {
+            _inventoryDirty = false;
+            _inventoryCheckTick = tick;
         }
         return;
     }
-    auto owner = _game.party().actualPlayer();
-    SharedInventory inventory;
-    if (owner) {
-        inventory.owner = owner->id();
-        inventory.credits = _game.party().gold();
-        for (const auto &item : owner->items()) {
-            if (!item || inventory.items.size() >= kMaxInventoryItems) {
-                continue;
+    bool anyReady = false;
+    bool anyUnsent = false;
+    for (const auto &[connection, client] : _clients) {
+        if (client.welcomed && client.moduleGeneration == _generation) {
+            anyReady = true;
+            if (client.inventorySent.empty()) {
+                anyUnsent = true;
             }
-            auto resref = coopItemResRef(*item);
-            if (resref.empty() || resref.size() > 16) {
-                continue; // nothing a client could build from its own install
-            }
-            InventoryItem entry;
-            entry.id = item->id();
-            entry.resref = resref;
-            entry.stack = static_cast<uint16_t>(std::clamp(item->stackSize(), 1, 65535));
-            entry.flags = item->activateSpell() ? kInventoryUsable : 0;
-            inventory.items.push_back(std::move(entry));
         }
     }
-    auto bytes = encode(inventory);
+    if (!anyReady) {
+        return;
+    }
+    auto owner = _game.party().actualPlayer();
+    const uint32_t ownerId = owner ? owner->id() : 0;
+    const size_t itemCount = owner ? owner->items().size() : 0;
+    const int32_t gold = _game.party().gold();
+    if (ownerId != _sharedInventoryOwner || itemCount != _sharedInventoryCount || gold != _sharedInventoryGold) {
+        _inventoryDirty = true;
+    }
+    const bool due = _inventoryDirty || _sharedInventoryBytes.empty() || anyUnsent ||
+                     tick < _inventoryCheckTick || tick >= _inventoryCheckTick + kInventoryCheckTicks;
+    if (due) {
+        _inventoryDirty = false;
+        _inventoryCheckTick = tick;
+        _sharedInventoryOwner = ownerId;
+        _sharedInventoryCount = itemCount;
+        _sharedInventoryGold = gold;
+        SharedInventory inventory;
+        if (owner) {
+            inventory.owner = owner->id();
+            inventory.credits = gold;
+            for (const auto &item : owner->items()) {
+                if (!item || inventory.items.size() >= kMaxInventoryItems) {
+                    continue;
+                }
+                auto resref = coopItemResRef(*item);
+                if (resref.empty() || resref.size() > 16) {
+                    continue; // nothing a client could build from its own install
+                }
+                InventoryItem entry;
+                entry.id = item->id();
+                entry.resref = resref;
+                entry.stack = static_cast<uint16_t>(std::clamp(item->stackSize(), 1, 65535));
+                entry.flags = item->activateSpell() ? kInventoryUsable : 0;
+                inventory.items.push_back(std::move(entry));
+            }
+        }
+        _sharedInventoryBytes = encode(inventory);
+    }
     for (auto &[connection, client] : _clients) {
-        if (!client.welcomed || client.moduleGeneration != _generation || client.inventorySent == bytes) {
+        if (!client.welcomed || client.moduleGeneration != _generation || client.inventorySent == _sharedInventoryBytes) {
             continue;
         }
-        client.inventorySent = bytes;
-        send(connection, bytes);
+        client.inventorySent = _sharedInventoryBytes;
+        send(connection, _sharedInventoryBytes);
     }
 }
 
 void CoopSession::hostSendSheets() {
+    if (_clients.empty()) {
+        return;
+    }
+    const uint64_t tick = _game.tickCount();
+    const bool periodic = _sheetDirty || tick < _sheetCheckTick || tick >= _sheetCheckTick + kSheetCheckTicks;
     auto owner = _game.party().actualPlayer();
     int hostLevel = owner ? owner->attributes().getAggregateLevel() : 0;
     for (auto &[connection, client] : _clients) {
@@ -191,15 +250,32 @@ void CoopSession::hostSendSheets() {
         if (!creature) {
             continue;
         }
-        const bool guest = client.guestId == id;
         const int level = creature->attributes().getAggregateLevel();
+        const int xp = static_cast<int>(creature->xp());
+        const size_t equipCount = creature->equipment().size();
+        const bool fastDirty = client.sheetSent.empty() || client.sheetCreatureSent != id ||
+                               client.sheetLevelSent != level || client.sheetXpSent != xp ||
+                               client.sheetEquipCountSent != equipCount || client.sheetHostLevelSent != hostLevel;
+        if (!periodic && !fastDirty) {
+            continue;
+        }
+        const bool guest = client.guestId == id;
         const bool allowed = guest ? level < kCoopGuestLevelCap : client.slot.status == SlotStatus::Assigned && level < hostLevel;
         auto bytes = encode(coopCharacterSheet(*creature, allowed));
+        client.sheetCreatureSent = id;
+        client.sheetLevelSent = level;
+        client.sheetXpSent = xp;
+        client.sheetEquipCountSent = equipCount;
+        client.sheetHostLevelSent = hostLevel;
         if (client.sheetSent == bytes) {
             continue;
         }
-        client.sheetSent = bytes;
-        send(connection, bytes);
+        client.sheetSent = std::move(bytes);
+        send(connection, client.sheetSent);
+    }
+    if (periodic) {
+        _sheetDirty = false;
+        _sheetCheckTick = tick;
     }
 }
 

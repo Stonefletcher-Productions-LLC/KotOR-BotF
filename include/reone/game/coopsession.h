@@ -151,6 +151,9 @@ struct CoopConfig {
     // like this: one that has loaded and lost its delta base is sent a full
     // snapshot at once and deltas again from its ack.
     float loadingSnapshotSeconds {0.25f};
+    // Host: an accepted connection that never finishes the Hello handshake
+    // within this many seconds is closed so handshake slots stay free.
+    float helloTimeoutSeconds {8.0f};
     // Sharing logs with the host (cooplogshare.h). Host: the folder this
     // session's shared logs go in, one subfolder per guest; empty keeps none.
     // Client: the log this game writes (engine.log), streamed to the host
@@ -269,7 +272,7 @@ public:
     // Game hooks
 
     /** Once per frame: transport events and messages. */
-    void pollNetwork();
+    void pollNetwork(float frameSeconds = 0.0f);
     /** Host, before each simulation tick: apply queued client commands. */
     void beforeTick();
     /**
@@ -859,6 +862,7 @@ private:
         uint32_t clientId {0};
         std::string name;
         std::string address;
+        std::chrono::steady_clock::time_point connectedAt;
         bool welcomed {false};
         bool slotRequested {false};
         bool slotAnswered {false};
@@ -992,6 +996,14 @@ private:
         // and the story terminals the host handed it.
         std::vector<uint8_t> inventorySent;
         std::vector<uint8_t> sheetSent;
+        uint32_t sheetCreatureSent {0};
+        int sheetLevelSent {-1};
+        int sheetXpSent {-1};
+        size_t sheetEquipCountSent {0};
+        int sheetHostLevelSent {-1};
+        uint32_t guestInventoryOwnerSent {0};
+        size_t guestItemCountSent {0};
+        int32_t guestCreditsSent {0};
         std::set<uint32_t> handedOver;
         // Free Mode: the guest's own character, its creature in this module
         // (0 while away), the store it trades with, and what it was last sent.
@@ -1279,6 +1291,19 @@ private:
     // was checked; client, the host's latest, applied whenever its area is loaded.
     std::vector<uint8_t> _mapBytes;
     uint64_t _mapCheckTick {0};
+    // Shared inventory & character sheets (coopinventory.cpp): background check
+    // cadence, dirty flags, and O(1) fast-path state to avoid walking and
+    // serializing every item at 30 Hz when nothing changed.
+    static constexpr uint64_t kInventoryCheckTicks = 6;
+    static constexpr uint64_t kSheetCheckTicks = 6;
+    std::vector<uint8_t> _sharedInventoryBytes;
+    uint64_t _inventoryCheckTick {0};
+    uint64_t _sheetCheckTick {0};
+    bool _inventoryDirty {true};
+    bool _sheetDirty {true};
+    uint32_t _sharedInventoryOwner {0};
+    size_t _sharedInventoryCount {0};
+    int32_t _sharedInventoryGold {0};
     std::optional<net::MapState> _hostMap;
     uint64_t _mapsApplied {0};
     uint64_t _reputationTablesApplied {0};
@@ -1471,6 +1496,28 @@ private:
     bool _firstStateSettled {false};
     double _clientTime {0.0};
     float _presentAlpha {0.0f};
+    float _pendingFrameTicks {0.0f};
+    // Non-delayed smoothing for the guest's own creature when not steered by
+    // the predictor (e.g. click-to-move): carries briefly through a late packet
+    // and blends out multi-tick jitter bursts without adding playback delay.
+    struct OwnSmoother {
+        uint32_t hostId {0};
+        uint32_t lastHostTick {0};
+        glm::vec3 hostPos {0.0f};
+        glm::vec3 velocity {0.0f};
+        glm::vec3 prevDrawn {0.0f};
+        glm::vec3 drawn {0.0f};
+        glm::vec3 offset {0.0f};
+        float prevFacing {0.0f};
+        float facing {0.0f};
+        int missedTicks {0};
+        bool valid {false};
+        bool active {false};
+        glm::vec3 framePosition {0.0f};
+        void reset() { *this = OwnSmoother(); }
+    };
+    OwnSmoother _ownSmooth;
+    bool _ownSmoothPresented {false};
     uint64_t _trackJumps {0};
     uint64_t _animShifts {0};
     uint64_t _clientTicks {0};
@@ -1860,10 +1907,6 @@ private:
     glm::vec3 clientPredictShown(uint32_t hostId, const glm::vec3 &fallback, float t) const;
     /** The own creature as the prediction sees it (cooppredict::Body). */
     cooppredict::FunctionBody clientPredictBody(const std::shared_ptr<Creature> &creature);
-    /** Where the other creatures stand, so those a predicted step pushed aside go back. */
-    using SavedPositions = std::vector<std::pair<std::shared_ptr<Creature>, glm::vec3>>;
-    SavedPositions clientSaveOthers() const;
-    void clientRestoreOthers(const SavedPositions &saved);
     /** The host's pose of the own creature, as the newest state has it (`creature`'s own without one). */
     cooppredict::Pose clientHostOwnPose(const Creature &creature) const;
     /** The host's pose of the creature with host id `hostId`. */
@@ -1909,8 +1952,11 @@ private:
     /** The state the client last acknowledged, which deltas are sent against; null without one. */
     static const HostClient::Sent *hostSnapshotBase(const HostClient &client);
     std::vector<uint8_t> hostEncodeSnapshot(const HostClient &client, const HostClient::Sent &target) const;
+    std::vector<uint8_t> hostEncodeSnapshot(const HostClient &client, const HostClient::Sent &target,
+                                            const std::vector<uint16_t> *precomputedMasks) const;
     void hostHandleAck(HostClient &client, const net::SnapshotAck &ack);
     void hostResendSnapshots();
+    void hostDropUnwelcomed();
     bool hostHoldsSnapshot(const HostClient &client) const;
     /** Whether the client has acknowledged a state of the module visit it was sent: it is in, not loading. */
     static bool hostClientLoaded(const HostClient &client);
@@ -1965,6 +2011,8 @@ private:
     void clientPresentGaits(float dt);
     /** The own creature's walk, run or pause while it is predicted (CoopReplication::presentOwnGait). */
     void clientPresentOwnGait(Replica &replica);
+    /** Client, each tick: non-delayed jitter smoothing for the guest's own creature when not WASD-steered. */
+    void clientUpdateOwnSmoother(float dtTicks);
     /** Client, each tick: where every other creature is drawn at the playback clock's time. */
     void clientUpdateTracks(float dtTicks, bool clockSnapped);
     /** Client, per frame: those creatures' scene nodes, between this tick's place and the last one's. */

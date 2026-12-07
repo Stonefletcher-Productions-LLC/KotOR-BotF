@@ -382,7 +382,12 @@ void CoopSession::hostLogSendQueues() {
 
 // Network
 
-void CoopSession::pollNetwork() {
+void CoopSession::pollNetwork(float frameSeconds) {
+    if (isClient()) {
+        _pendingFrameTicks = frameSeconds > 0.0f
+                                 ? std::min(frameSeconds * static_cast<float>(_game.tickRate()), 30.0f)
+                                 : 0.0f;
+    }
     if (isHost()) {
         hostDetectModuleChange(); // invalidate old-world input before receiving more
         hostKeepOpeningThroughMovie(); // ticks stop for a movie; polling does not
@@ -510,6 +515,7 @@ void CoopSession::pollNetwork() {
         }
     }
     if (isHost()) {
+        hostDropUnwelcomed();
         hostResendSnapshots();
         hostPromptJoin();
     } else {
@@ -713,8 +719,32 @@ void CoopSession::hostHandleConnected(const TransportEvent &event) {
     client.connection = event.connection;
     client.clientId = _nextClientId++;
     client.address = event.reason;
+    client.connectedAt = std::chrono::steady_clock::now();
     _clients[event.connection] = std::move(client);
     info("Co-op: client connected from " + event.reason + "; awaiting hello");
+}
+
+void CoopSession::hostDropUnwelcomed() {
+    if (_config.helloTimeoutSeconds <= 0.0f) {
+        return;
+    }
+    const auto now = std::chrono::steady_clock::now();
+    std::vector<ConnectionId> timedOut;
+    for (const auto &[connection, client] : _clients) {
+        if (client.welcomed) {
+            continue;
+        }
+        std::chrono::duration<float> elapsed = now - client.connectedAt;
+        if (elapsed.count() >= _config.helloTimeoutSeconds) {
+            timedOut.push_back(connection);
+        }
+    }
+    for (auto connection : timedOut) {
+        if (_transport) {
+            _transport->close(connection, "hello timed out");
+        }
+        hostDropClient(connection, "hello timed out");
+    }
 }
 
 void CoopSession::hostHandleDisconnected(const TransportEvent &event) {
@@ -1141,6 +1171,8 @@ void CoopSession::hostHandleHello(HostClient &client, const Hello &hello) {
     welcome.mode = _config.mode;
     welcome.rejoinToken = client.rejoinToken;
     send(client.connection, encode(welcome));
+    _inventoryDirty = true;
+    _sheetDirty = true;
     info("Co-op: welcomed client " + std::to_string(client.clientId) + " (" + client.name + ")");
     if (_ready.active() && hostApproved(client)) {
         CoopReadyCheck::Player player;
@@ -1210,6 +1242,9 @@ void CoopSession::hostDetectModuleChange() {
     _pendingEvents.clear();
     _hostFallenLingers.clear(); // they lay in the old module
     _scaled.clear();
+    _inventoryDirty = true;
+    _sheetDirty = true;
+    _sharedInventoryBytes.clear();
     // A module change the game announced carries each guest's character over
     // (beforeModuleChange); a save load, or one nobody announced, starts it
     // from its record as before.
@@ -1243,6 +1278,8 @@ void CoopSession::hostDetectModuleChange() {
         // The client loads the new module: resend what its screens show.
         client.inventorySent.clear();
         client.sheetSent.clear();
+        client.sheetCreatureSent = 0;
+        client.guestInventoryOwnerSent = 0;
     }
     // Characters waiting for players who are away stayed there too; a host's
     // save load clears what they carried, as for the players who are here.
@@ -1340,6 +1377,8 @@ void CoopSession::hostIssueRejoinToken(HostClient &client) {
 void CoopSession::hostMarkApproved(HostClient &client) {
     const bool wasApproved = hostApproved(client);
     client.approved = true;
+    _inventoryDirty = true;
+    _sheetDirty = true;
     if (auto token = _rejoinTokens.find(client.rejoinToken); token != _rejoinTokens.end() && token->second.name == client.name) {
         token->second.approved = true;
     }
@@ -1454,6 +1493,8 @@ void CoopSession::hostUpdateSlots() {
             if (!client.slotAnswered) {
                 client.slotAnswered = true;
                 client.slot.status = SlotStatus::Waiting;
+                _inventoryDirty = true;
+                _sheetDirty = true;
                 hostSendSlot(client, false);
             }
             continue;
@@ -1496,6 +1537,10 @@ void CoopSession::hostUpdateSlots() {
             client.steerTimeline.stop();
             client.steerApplied = false;
             hostSendContainer(client, false);
+        }
+        if (previous != client.slot.creatureId) {
+            _inventoryDirty = true;
+            _sheetDirty = true;
         }
         hostSendSlot(client, false);
     }
@@ -2075,6 +2120,8 @@ void CoopSession::beforeTick() {
                     }
                 }
                 ++client.commandsAccepted;
+                _inventoryDirty = true;
+                _sheetDirty = true;
             } else {
                 ++client.commandsRejected;
                 ++client.rejectCounts[static_cast<uint8_t>(reason)];
@@ -2150,13 +2197,15 @@ EntityState CoopSession::hostCaptureEntity(const Object &object) const {
                                          templ != _standInTemplate.end() ? templ->second : std::string());
     }
     if (object.type() == ObjectType::Creature) {
+        const auto &creature = static_cast<const Creature &>(object);
         if (_game.party().isMember(object)) {
             state.flags |= kFlagPartyMember;
         }
-        if (&object == _game.party().getLeader().get() || isPlayerControlled(object.id())) {
+        if (&object == _game.party().getLeader().get() || isPlayerControlled(object.id()) ||
+            creature.isCoopPartyCharacter()) {
             state.flags |= kFlagPlayer;
         }
-        hostFillLook(static_cast<const Creature &>(object), state.look);
+        hostFillLook(creature, state.look);
     }
     return state;
 }
@@ -3069,12 +3118,18 @@ void CoopSession::hostSendSnapshot(HostClient &client, const std::map<uint32_t, 
         }
     }
     // What a state costs in the delta against the base: nothing where it is the base's own.
-    auto recordBytes = [&](uint32_t id, const HostClient::Sent::State &state) -> size_t {
+    auto recordMaskAndBytes = [&](uint32_t id, const HostClient::Sent::State &state, uint16_t &outMask) -> size_t {
         const HostClient::Sent::State *was = base->shared(id);
         if (!was) {
-            return encodedEntityBytes(*state, static_cast<uint16_t>(kFieldAllMask & ~kFieldRemoved));
+            outMask = static_cast<uint16_t>(kFieldAllMask & ~kFieldRemoved);
+            return encodedEntityBytes(*state, outMask);
         }
-        return *was == state ? 0 : encodedEntityBytes(*state, exactDiffEntity(**was, *state));
+        if (*was == state) {
+            outMask = 0;
+            return 0;
+        }
+        outMask = exactDiffEntity(**was, *state);
+        return encodedEntityBytes(*state, outMask);
     };
     struct Waiting {
         size_t index {0};     // in next.entities
@@ -3085,6 +3140,10 @@ void CoopSession::hostSendSnapshot(HostClient &client, const std::map<uint32_t, 
         const EntityState *current {nullptr};
     };
     std::vector<Waiting> waiting;
+    std::vector<uint16_t> diffMasks;
+    if (budgeted) {
+        diffMasks.reserve(entities.size());
+    }
     next.entities.reserve(entities.size());
     for (const auto &[id, current] : entities) {
         const HostClient::Sent::State *previous = latest ? latest->shared(id) : nullptr;
@@ -3094,7 +3153,9 @@ void CoopSession::hostSendSnapshot(HostClient &client, const std::map<uint32_t, 
             state->animSentTick = tick;
             next.entities.emplace_back(id, std::move(state));
             if (budgeted) {
-                used += recordBytes(id, next.entities.back().second);
+                uint16_t mask = 0;
+                used += recordMaskAndBytes(id, next.entities.back().second, mask);
+                diffMasks.push_back(mask);
             }
             continue;
         }
@@ -3131,7 +3192,12 @@ void CoopSession::hostSendSnapshot(HostClient &client, const std::map<uint32_t, 
             }
             state = std::move(merged);
         }
-        size_t bytes = budgeted ? recordBytes(id, state) : 0;
+        size_t bytes = 0;
+        if (budgeted) {
+            uint16_t diffMask = 0;
+            bytes = recordMaskAndBytes(id, state, diffMask);
+            diffMasks.push_back(diffMask);
+        }
         used += bytes;
         next.entities.emplace_back(id, std::move(state));
         if (motion) {
@@ -3152,47 +3218,53 @@ void CoopSession::hostSendSnapshot(HostClient &client, const std::map<uint32_t, 
     // in bytes, every tick, and then never leave the delta: the ones waiting
     // for its room would wait for good. This way every object gets its turn,
     // and none waits past snapshotMaxDeferTicks.
-    std::sort(waiting.begin(), waiting.end(), [](const Waiting &a, const Waiting &b) {
-        return a.since != b.since ? a.since < b.since : a.distance < b.distance;
-    });
-    std::map<uint32_t, uint32_t> stillWaiting;
-    bool full = false;
-    for (const auto &entry : waiting) {
-        auto &slot = next.entities[entry.index];
-        uint32_t id = slot.first;
-        uint32_t waited = tick - entry.since;
-        bool overdue = waited >= _config.snapshotMaxDeferTicks;
-        if (full && !overdue) {
-            stillWaiting.emplace(id, entry.since);
-            ++client.movesDeferred;
-            continue;
+    if (waiting.empty()) {
+        client.deferredSince.clear();
+    } else {
+        std::sort(waiting.begin(), waiting.end(), [](const Waiting &a, const Waiting &b) {
+            return a.since != b.since ? a.since < b.since : a.distance < b.distance;
+        });
+        std::map<uint32_t, uint32_t> stillWaiting;
+        bool full = false;
+        for (const auto &entry : waiting) {
+            auto &slot = next.entities[entry.index];
+            uint32_t id = slot.first;
+            uint32_t waited = tick - entry.since;
+            bool overdue = waited >= _config.snapshotMaxDeferTicks;
+            if (full && !overdue) {
+                stillWaiting.emplace(id, entry.since);
+                ++client.movesDeferred;
+                continue;
+            }
+            auto merged = std::make_shared<EntityState>(*slot.second);
+            mergeEntity(*merged, *entry.current, entry.motion);
+            if (entry.motion & kFieldAnim) {
+                merged->animSerial = static_cast<uint8_t>(client.animSerials[id] + 1);
+                merged->animSentTick = tick;
+            }
+            HostClient::Sent::State moved = std::move(merged);
+            uint16_t movedMask = 0;
+            size_t bytes = recordMaskAndBytes(id, moved, movedMask);
+            bool fits = used - entry.bytes + bytes <= _config.snapshotBudgetBytes;
+            if (!fits && !overdue) {
+                full = true;
+                stillWaiting.emplace(id, entry.since);
+                ++client.movesDeferred;
+                continue;
+            }
+            if (entry.motion & kFieldAnim) {
+                ++client.animSerials[id];
+            }
+            if (!fits) {
+                ++client.movesForced;
+            }
+            client.maxDeferTicks = std::max(client.maxDeferTicks, waited);
+            used = used - entry.bytes + bytes;
+            slot.second = std::move(moved);
+            diffMasks[entry.index] = movedMask;
         }
-        auto merged = std::make_shared<EntityState>(*slot.second);
-        mergeEntity(*merged, *entry.current, entry.motion);
-        if (entry.motion & kFieldAnim) {
-            merged->animSerial = static_cast<uint8_t>(client.animSerials[id] + 1);
-            merged->animSentTick = tick;
-        }
-        HostClient::Sent::State moved = std::move(merged);
-        size_t bytes = recordBytes(id, moved);
-        bool fits = used - entry.bytes + bytes <= _config.snapshotBudgetBytes;
-        if (!fits && !overdue) {
-            full = true;
-            stillWaiting.emplace(id, entry.since);
-            ++client.movesDeferred;
-            continue;
-        }
-        if (entry.motion & kFieldAnim) {
-            ++client.animSerials[id];
-        }
-        if (!fits) {
-            ++client.movesForced;
-        }
-        client.maxDeferTicks = std::max(client.maxDeferTicks, waited);
-        used = used - entry.bytes + bytes;
-        slot.second = std::move(moved);
+        client.deferredSince = std::move(stillWaiting);
     }
-    client.deferredSince = std::move(stillWaiting);
     client.history.push_back(std::move(next));
     if (client.history.size() > kMaxHistory) {
         // Nothing acknowledged for a long time. The base stays (the client
@@ -3203,7 +3275,7 @@ void CoopSession::hostSendSnapshot(HostClient &client, const std::map<uint32_t, 
         client.history.erase(client.history.begin() + (hasBase ? 1 : 0));
     }
 
-    auto bytes = hostEncodeSnapshot(client, client.history.back());
+    auto bytes = hostEncodeSnapshot(client, client.history.back(), budgeted ? &diffMasks : nullptr);
     hostSend(client, bytes, SendMode::Unreliable);
     auto sent = std::chrono::steady_clock::now();
     client.lastSnapshotSent = sent;
@@ -3256,19 +3328,32 @@ const CoopSession::HostClient::Sent *CoopSession::hostSnapshotBase(const HostCli
 }
 
 std::vector<uint8_t> CoopSession::hostEncodeSnapshot(const HostClient &client, const HostClient::Sent &target) const {
+    return hostEncodeSnapshot(client, target, nullptr);
+}
+
+std::vector<uint8_t> CoopSession::hostEncodeSnapshot(const HostClient &client, const HostClient::Sent &target,
+                                                     const std::vector<uint16_t> *precomputedMasks) const {
     const HostClient::Sent *base = hostSnapshotBase(client);
     if (base && base->tick >= target.tick) {
         base = nullptr;
     }
+    const bool usePrecomputed = base != nullptr && precomputedMasks != nullptr &&
+                                precomputedMasks->size() == target.entities.size();
     SnapshotWriter writer(target.tick, client.moduleGeneration, base ? base->tick : 0,
                           base ? exactDiffWorld(base->world, target.world) : static_cast<uint16_t>(kWorldAllMask), target.world,
                           target.own);
-    for (const auto &[id, state] : target.entities) {
-        const HostClient::Sent::State *was = base ? base->shared(id) : nullptr;
-        if (was && *was == state) {
-            continue; // the very state the base holds
+    for (size_t i = 0; i < target.entities.size(); ++i) {
+        const auto &[id, state] = target.entities[i];
+        uint16_t mask = 0;
+        if (usePrecomputed) {
+            mask = (*precomputedMasks)[i];
+        } else {
+            const HostClient::Sent::State *was = base ? base->shared(id) : nullptr;
+            if (was && *was == state) {
+                continue; // the very state the base holds
+            }
+            mask = was ? exactDiffEntity(**was, *state) : static_cast<uint16_t>(kFieldAllMask & ~kFieldRemoved);
         }
-        uint16_t mask = was ? exactDiffEntity(**was, *state) : static_cast<uint16_t>(kFieldAllMask & ~kFieldRemoved);
         if (mask) {
             writer.entity(*state, mask);
         }
@@ -3722,6 +3807,8 @@ void CoopSession::clientEnterModule() {
     }
     // The host's snapshot history starts over with every ModuleInfo.
     _ownTick = 0;
+    _ownSmooth.reset();
+    _ownSmoothPresented = false;
     _predictor.reset("module");
     _predictAckTick = 0;
     _guestInputs.reset();
@@ -3951,7 +4038,7 @@ void CoopSession::clientReceiveSnapshot(const Snapshot &snapshot) {
     // the host's time and the link's lateness from that (coopplayback.h),
     // to the frame it arrived in.
     if (snapshot.tick > _lastArrivalTick) {
-        _clock.arrival(snapshot.tick, _clientTime + static_cast<double>(_presentAlpha));
+        _clock.arrival(snapshot.tick, _clientTime + static_cast<double>(_presentAlpha) + static_cast<double>(_pendingFrameTicks));
         _lastArrivalTick = snapshot.tick;
         _lastArrivalClientTick = _clientTicks;
     }
@@ -3994,6 +4081,7 @@ void CoopSession::clientTick(float dt) {
     const double dtTicks = dt > 0.0f ? static_cast<double>(dt) * static_cast<double>(_game.tickRate()) : 0.0;
     _clientTime += dtTicks;
     _presentAlpha = 0.0f;
+    _pendingFrameTicks = 0.0f;
     if (_clientTicks % 30 == 0) {
         // A module load starts the local table over from the install's
         // repute.2da; the host's table is what counts.
@@ -4089,6 +4177,7 @@ void CoopSession::clientTick(float dt) {
                               (replica.previousPosition != replica.state.position || replica.previousFacing != replica.state.facing);
     }
     if (_moduleLoaded) {
+        clientUpdateOwnSmoother(static_cast<float>(dtTicks));
         clientUpdateTracks(static_cast<float>(dtTicks), clockSnapped);
         clientPresentGaits(dt);
     }
@@ -5164,7 +5253,11 @@ void CoopSession::clientMirrorParty() {
 }
 
 void CoopSession::present(float alpha) {
-    if (!isClient() || !_moduleLoaded) {
+    if (!isClient()) {
+        return;
+    }
+    _pendingFrameTicks = 0.0f;
+    if (!_moduleLoaded) {
         return;
     }
     const bool drawing = _predictor.drawing();
@@ -5184,6 +5277,7 @@ void CoopSession::present(float alpha) {
                 CoopReplication::presentTransform(*object, Vec3 {pose.position.x, pose.position.y, pose.position.z}, pose.facing);
                 _predictShown = true;
                 _predictFramePosition = pose.position;
+                _ownSmoothPresented = false;
                 continue;
             }
             if (smoothing) {
@@ -5197,12 +5291,38 @@ void CoopSession::present(float alpha) {
                 CoopReplication::presentTransform(*object, position, facing);
                 _predictShown = true;
                 _predictFramePosition = glm::vec3(position.x, position.y, position.z);
+                _ownSmoothPresented = false;
                 continue;
             }
             // Handed back: drawn from the newest state again.
             _predictShown = false;
-            if (!replica.interpolate) {
+            if (!replica.interpolate && !(_ownSmooth.active && _ownSmooth.hostId == id)) {
                 CoopReplication::restoreTransform(*object);
+                continue;
+            }
+        }
+        if (own && (_ownSmooth.active && _ownSmooth.hostId == id)) {
+            auto object = replica.localId ? _game.getObjectById(replica.localId) : nullptr;
+            if (!object) {
+                continue;
+            }
+            Vec3 position {
+                _ownSmooth.prevDrawn.x + (_ownSmooth.drawn.x - _ownSmooth.prevDrawn.x) * alpha,
+                _ownSmooth.prevDrawn.y + (_ownSmooth.drawn.y - _ownSmooth.prevDrawn.y) * alpha,
+                _ownSmooth.prevDrawn.z + (_ownSmooth.drawn.z - _ownSmooth.prevDrawn.z) * alpha
+            };
+            float facing = lerpAngle(_ownSmooth.prevFacing, _ownSmooth.facing, alpha);
+            _ownSmooth.framePosition = glm::vec3(position.x, position.y, position.z);
+            _ownSmoothPresented = true;
+            CoopReplication::presentTransform(*object, position, facing);
+            continue;
+        }
+        if (own && _ownSmoothPresented) {
+            _ownSmoothPresented = false;
+            if (!replica.interpolate) {
+                if (auto object = replica.localId ? _game.getObjectById(replica.localId) : nullptr) {
+                    CoopReplication::restoreTransform(*object);
+                }
                 continue;
             }
         }
@@ -5220,6 +5340,99 @@ void CoopSession::present(float alpha) {
         CoopReplication::presentTransform(*object, position, facing);
     }
     presentTracks(alpha);
+}
+
+void CoopSession::clientUpdateOwnSmoother(float dtTicks) {
+    const uint32_t own = controlledHostId();
+    if (!own || !_moduleLoaded || !_applied || _steering || _predictor.drawing() || _predictor.smoothing() ||
+        _world.paused || _world.movie || dtTicks <= 0.0f) {
+        _ownSmooth.reset();
+        return;
+    }
+    auto it = _replicas.find(own);
+    if (it == _replicas.end() || !it->second.localId ||
+        it->second.state.type != static_cast<uint8_t>(ObjectType::Creature)) {
+        _ownSmooth.reset();
+        return;
+    }
+    const auto &replica = it->second;
+    const uint32_t hostTick = std::max(_ownTick, _appliedTick);
+    const glm::vec3 target(replica.state.position.x, replica.state.position.y, replica.state.position.z);
+    const float targetFacing = replica.state.facing;
+    if (!_ownSmooth.valid || _ownSmooth.hostId != own || hostTick < _ownSmooth.lastHostTick) {
+        _ownSmooth.reset();
+        _ownSmooth.valid = true;
+        _ownSmooth.hostId = own;
+        _ownSmooth.lastHostTick = hostTick;
+        _ownSmooth.hostPos = target;
+        _ownSmooth.prevDrawn = target;
+        _ownSmooth.drawn = target;
+        _ownSmooth.prevFacing = targetFacing;
+        _ownSmooth.facing = targetFacing;
+        return;
+    }
+    _ownSmooth.prevDrawn = _ownSmooth.drawn;
+    _ownSmooth.prevFacing = _ownSmooth.facing;
+    if (hostTick > _ownSmooth.lastHostTick) {
+        const float span = static_cast<float>(hostTick - _ownSmooth.lastHostTick);
+        const glm::vec3 step = target - _ownSmooth.hostPos;
+        if (glm::length(step) > coopplayback::kTeleportMetresPerTick * span) {
+            _ownSmooth.velocity = glm::vec3(0.0f);
+            _ownSmooth.offset = glm::vec3(0.0f);
+            _ownSmooth.prevDrawn = target;
+            _ownSmooth.drawn = target;
+            _ownSmooth.prevFacing = targetFacing;
+            _ownSmooth.facing = targetFacing;
+            _ownSmooth.active = false;
+        } else {
+            _ownSmooth.velocity = step / span;
+            const glm::vec3 expected = _ownSmooth.prevDrawn + _ownSmooth.velocity * dtTicks;
+            const glm::vec3 error = expected - target;
+            if (glm::length(error) > coopplayback::kCorrectionSnapDistance) {
+                _ownSmooth.offset = glm::vec3(0.0f);
+            } else {
+                const float decay = std::exp(-dtTicks / coopplayback::kCorrectionTicks);
+                _ownSmooth.offset = error * decay;
+                if (glm::length(_ownSmooth.offset) < 0.002f) {
+                    _ownSmooth.offset = glm::vec3(0.0f);
+                }
+            }
+            _ownSmooth.drawn = target + _ownSmooth.offset;
+            _ownSmooth.facing = targetFacing;
+            const glm::vec3 prevReplica(replica.previousPosition.x, replica.previousPosition.y, replica.previousPosition.z);
+            _ownSmooth.active = _ownSmooth.offset != glm::vec3(0.0f) ||
+                                glm::length(_ownSmooth.prevDrawn - prevReplica) >= 0.002f;
+        }
+        _ownSmooth.hostPos = target;
+        _ownSmooth.lastHostTick = hostTick;
+        _ownSmooth.missedTicks = 0;
+    } else {
+        ++_ownSmooth.missedTicks;
+        if (_ownSmooth.missedTicks <= 2 && glm::length(_ownSmooth.velocity) > 0.005f) {
+            const float carry = _ownSmooth.missedTicks == 1 ? 0.75f : 0.45f;
+            _ownSmooth.drawn = _ownSmooth.prevDrawn + _ownSmooth.velocity * (carry * dtTicks);
+            _ownSmooth.offset = _ownSmooth.drawn - target;
+            _ownSmooth.active = true;
+        } else if (_ownSmooth.offset != glm::vec3(0.0f)) {
+            if (_ownSmooth.missedTicks > 2) {
+                _ownSmooth.drawn = _ownSmooth.prevDrawn;
+                _ownSmooth.active = true;
+            } else {
+                const float decay = std::exp(-dtTicks / coopplayback::kCorrectionTicks);
+                _ownSmooth.offset *= decay;
+                if (glm::length(_ownSmooth.offset) < 0.002f) {
+                    _ownSmooth.offset = glm::vec3(0.0f);
+                }
+                _ownSmooth.drawn = target + _ownSmooth.offset;
+                const glm::vec3 prevReplica(replica.previousPosition.x, replica.previousPosition.y, replica.previousPosition.z);
+                _ownSmooth.active = _ownSmooth.offset != glm::vec3(0.0f) ||
+                                    glm::length(_ownSmooth.prevDrawn - prevReplica) >= 0.002f;
+            }
+        } else {
+            _ownSmooth.drawn = target;
+            _ownSmooth.active = false;
+        }
+    }
 }
 
 void CoopSession::clientUpdateTracks(float dtTicks, bool clockSnapped) {
@@ -5323,6 +5536,9 @@ std::optional<glm::vec3> CoopSession::presentedPosition(const Object &object) co
         // This player's own creature, steered: drawn by the prediction
         // (present), never from a track.
         return _predictFramePosition;
+    }
+    if (*host == _ownId && _ownSmoothPresented && _ownSmooth.active && _ownSmooth.hostId == _ownId) {
+        return _ownSmooth.framePosition;
     }
     auto replica = _replicas.find(*host);
     if (replica == _replicas.end() || !replica->second.tracked || !replica->second.presented) {

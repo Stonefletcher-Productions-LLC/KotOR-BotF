@@ -1,6 +1,160 @@
 /* Copyright (c) 2026 The reone project contributors */
 
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#undef max
+#undef min
+#else
+#include <arpa/inet.h>
+#include <netdb.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#endif
+
 #include "reone/net/transport.h"
+
+namespace reone {
+
+namespace net {
+
+namespace {
+
+bool parseEndpointPort(std::string_view text, uint16_t &portOut) {
+    if (text.empty() || text.size() > 5 || text.front() == '0') {
+        return false;
+    }
+    unsigned int value = 0;
+    for (char c : text) {
+        if (c < '0' || c > '9') {
+            return false;
+        }
+        value = value * 10u + static_cast<unsigned int>(c - '0');
+    }
+    if (value == 0 || value > 65535u) {
+        return false;
+    }
+    portOut = static_cast<uint16_t>(value);
+    return true;
+}
+
+} // namespace
+
+std::optional<std::string> resolveEndpointAddress(std::string_view endpoint) {
+    if (endpoint.empty()) {
+        return std::nullopt;
+    }
+    for (char c : endpoint) {
+        const auto ch = static_cast<unsigned char>(c);
+        if (ch <= 0x20 || ch == 0x7f || c == '/' || c == '\\' || c == '?' || c == '#' || c == '@') {
+            return std::nullopt;
+        }
+    }
+
+    std::string host;
+    uint16_t port = 0;
+
+    if (endpoint.front() == '[') {
+        const auto close = endpoint.find(']');
+        if (close == std::string_view::npos || close <= 1 || close + 2 > endpoint.size() || endpoint[close + 1] != ':') {
+            return std::nullopt;
+        }
+        host.assign(endpoint.substr(1, close - 1));
+        const auto portView = endpoint.substr(close + 2);
+        if (!parseEndpointPort(portView, port)) {
+            return std::nullopt;
+        }
+        in6_addr ipv6 {};
+        if (inet_pton(AF_INET6, host.c_str(), &ipv6) == 1) {
+            return std::string(endpoint);
+        }
+        return std::nullopt;
+    }
+
+    if (endpoint.find('[') != std::string_view::npos || endpoint.find(']') != std::string_view::npos) {
+        return std::nullopt;
+    }
+    const auto colon = endpoint.find(':');
+    if (colon == std::string_view::npos || colon == 0 || endpoint.find(':', colon + 1) != std::string_view::npos) {
+        return std::nullopt;
+    }
+    host.assign(endpoint.substr(0, colon));
+    const auto portView = endpoint.substr(colon + 1);
+    if (!parseEndpointPort(portView, port)) {
+        return std::nullopt;
+    }
+
+    in_addr ipv4 {};
+    if (inet_pton(AF_INET, host.c_str(), &ipv4) == 1) {
+        return std::string(endpoint);
+    }
+
+    std::string portStr(portView);
+#ifdef _WIN32
+    struct WsaScope {
+        bool ok {false};
+        WsaScope() {
+            WSADATA data {};
+            ok = WSAStartup(MAKEWORD(2, 2), &data) == 0;
+        }
+        ~WsaScope() {
+            if (ok) {
+                WSACleanup();
+            }
+        }
+    } wsa;
+    if (!wsa.ok) {
+        return std::nullopt;
+    }
+#endif
+
+    addrinfo hints {};
+    hints.ai_family = AF_UNSPEC;
+    hints.ai_socktype = SOCK_DGRAM;
+    addrinfo *results = nullptr;
+    if (getaddrinfo(host.c_str(), portStr.c_str(), &hints, &results) != 0 || !results) {
+        return std::nullopt;
+    }
+
+    const addrinfo *chosenIpv4 = nullptr;
+    const addrinfo *chosenIpv6 = nullptr;
+    for (const addrinfo *entry = results; entry; entry = entry->ai_next) {
+        if (!entry->ai_addr) {
+            continue;
+        }
+        if (entry->ai_family == AF_INET && entry->ai_addrlen >= sizeof(sockaddr_in) && !chosenIpv4) {
+            chosenIpv4 = entry;
+        } else if (entry->ai_family == AF_INET6 && entry->ai_addrlen >= sizeof(sockaddr_in6) && !chosenIpv6) {
+            chosenIpv6 = entry;
+        }
+    }
+
+    std::optional<std::string> resolved;
+    if (const addrinfo *chosen = chosenIpv4 ? chosenIpv4 : chosenIpv6) {
+        if (chosen->ai_family == AF_INET) {
+            char buffer[INET_ADDRSTRLEN] {};
+            const auto *sin = reinterpret_cast<const sockaddr_in *>(chosen->ai_addr);
+            if (inet_ntop(AF_INET, &sin->sin_addr, buffer, sizeof(buffer))) {
+                resolved = std::string(buffer) + ":" + std::to_string(port);
+            }
+        } else if (chosen->ai_family == AF_INET6) {
+            char buffer[INET6_ADDRSTRLEN] {};
+            const auto *sin6 = reinterpret_cast<const sockaddr_in6 *>(chosen->ai_addr);
+            if (inet_ntop(AF_INET6, &sin6->sin6_addr, buffer, sizeof(buffer))) {
+                resolved = "[" + std::string(buffer) + "]:" + std::to_string(port);
+            }
+        }
+    }
+    freeaddrinfo(results);
+    return resolved;
+}
+
+} // namespace net
+
+} // namespace reone
 
 #ifdef REONE_HAVE_GNS
 
@@ -59,15 +213,21 @@ constexpr int kSendBufferBytes = 2 * 1024 * 1024;
 // Every send asks for no Nagle delay; the timer (default 5 ms) is off as
 // well, so no send can wait on it.
 constexpr int kNagleTimeUsec = 0;
-// Two lanes each way. Unreliable messages (snapshots, their acks) go on the
-// first and reliable ones on the second, which is sent only while the first
-// is empty: a large reliable message (a module's load list, an inventory, a
-// map) no longer stands in front of the snapshots queued after it. The
-// library's queue is otherwise one, in the order sent, at the send rate.
+// Two lanes each way, at equal priority with 4:1 weighted sharing (80%
+// unreliable, 20% reliable). Unreliable messages (snapshots, their acks) go
+// on lane 0 and reliable ones on lane 1: a large reliable burst (a module's
+// load list, an inventory, a map) cannot stall snapshots behind it, while
+// reliable combat commands and events keep a guaranteed 20% share so they
+// never starve behind continuous 30 Hz snapshots on a saturated link.
 // Reliable messages keep their order among themselves.
 constexpr int kLanes = 2;
 constexpr int kLaneUnreliable = 0; // lane 0 has no overhead on the wire: the most frequent traffic
 constexpr int kLaneReliable = 1;
+// Extra sockets accepted above _maxClients so a reconnecting guest (whose old
+// socket has not timed out yet) or a multi-route invite fallback can reach
+// Hello before CoopSession enforces the real welcomed-client limit and evicts
+// stale rejoin-token connections or drops unwelcomed ones.
+constexpr int kHandshakeHeadroom = 4;
 // Closing waits up to this long for what is queued (a session's goodbye) to
 // reach the peers and be acknowledged, so a host that quits tells its guests
 // instead of leaving them to time out (playtest 2026-12-06).
@@ -305,7 +465,15 @@ public:
         SteamNetworkingIPAddr remote;
         remote.Clear();
         if (!remote.ParseString(address.c_str()) || remote.m_port == 0) {
-            return k_HSteamNetConnection_Invalid;
+            auto resolved = resolveEndpointAddress(address);
+            if (!resolved) {
+                return k_HSteamNetConnection_Invalid;
+            }
+            remote.Clear();
+            if (!remote.ParseString(resolved->c_str()) || remote.m_port == 0) {
+                return k_HSteamNetConnection_Invalid;
+            }
+            info("Co-op: resolved " + address + " -> " + *resolved);
         }
         auto options = connectionOptions();
         return _sockets->ConnectByIPAddress(remote, static_cast<int>(options.size()), options.data());
@@ -454,6 +622,7 @@ public:
                 // our own Connected callback: the connection counts as
                 // connected now, or its first reliable message (the
                 // Hello) would be dropped here for good.
+                _accepted.erase(event.connection);
                 _connections.insert(event.connection);
                 prepareConnection(event.connection);
                 TransportEvent connected;
@@ -521,36 +690,41 @@ public:
      * window ran out.
      */
     void closeGracefully() {
-        if (_connections.empty()) {
-            return;
-        }
-        for (auto connection : _connections) {
-            _sockets->FlushMessagesOnConnection(connection);
-        }
-        std::set<HSteamNetConnection> waiting = _connections;
-        auto deadline = std::chrono::steady_clock::now() + kCloseFlushBudget;
-        while (!waiting.empty()) {
-            for (auto it = waiting.begin(); it != waiting.end();) {
-                SteamNetConnectionRealTimeStatus_t status;
-                bool done = _sockets->GetConnectionRealTimeStatus(*it, &status, 0, nullptr) != k_EResultOK ||
-                            status.m_eState != k_ESteamNetworkingConnectionState_Connected ||
-                            (status.m_cbPendingReliable == 0 && status.m_cbSentUnackedReliable == 0);
-                it = done ? waiting.erase(it) : std::next(it);
+        if (!_connections.empty()) {
+            for (auto connection : _connections) {
+                _sockets->FlushMessagesOnConnection(connection);
             }
-            if (waiting.empty() || std::chrono::steady_clock::now() >= deadline) {
-                break;
+            std::set<HSteamNetConnection> waiting = _connections;
+            auto deadline = std::chrono::steady_clock::now() + kCloseFlushBudget;
+            while (!waiting.empty()) {
+                for (auto it = waiting.begin(); it != waiting.end();) {
+                    SteamNetConnectionRealTimeStatus_t status;
+                    bool done = _sockets->GetConnectionRealTimeStatus(*it, &status, 0, nullptr) != k_EResultOK ||
+                                status.m_eState != k_ESteamNetworkingConnectionState_Connected ||
+                                (status.m_cbPendingReliable == 0 && status.m_cbSentUnackedReliable == 0);
+                    it = done ? waiting.erase(it) : std::next(it);
+                }
+                if (waiting.empty() || std::chrono::steady_clock::now() >= deadline) {
+                    break;
+                }
+                std::this_thread::sleep_for(std::chrono::milliseconds(5));
             }
-            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            for (auto connection : _connections) {
+                // No linger: what could be delivered was; the close itself goes
+                // out now, before the listen socket and the library go.
+                _sockets->CloseConnection(connection, k_ESteamNetConnectionEnd_App_Generic, "session ended", false);
+            }
+            _connections.clear();
         }
-        for (auto connection : _connections) {
-            // No linger: what could be delivered was; the close itself goes
-            // out now, before the listen socket and the library go.
+        for (auto connection : _accepted) {
             _sockets->CloseConnection(connection, k_ESteamNetConnectionEnd_App_Generic, "session ended", false);
         }
-        _connections.clear();
+        _accepted.clear();
+        _laned.clear();
     }
 
     void close(ConnectionId connection, const std::string &reason) override {
+        _accepted.erase(connection);
         if (!_connections.erase(connection)) {
             return;
         }
@@ -670,7 +844,12 @@ public:
         switch (info->m_info.m_eState) {
         case k_ESteamNetworkingConnectionState_Connecting:
             if (_host) {
-                if (static_cast<int>(_connections.size()) >= _maxClients) {
+                // CoopSession::hostHandleHello enforces the real welcomed >= _config.maxClients
+                // limit right after rejoin-token stale-connection eviction, and drops unwelcomed
+                // connections that time out without Hello. Keeping kHandshakeHeadroom above
+                // _maxClients lets reconnects after ungraceful drops and multi-route invite
+                // fallbacks reach Hello instead of being rejected here as "session full".
+                if (static_cast<int>(_connections.size() + _accepted.size()) >= _maxClients + kHandshakeHeadroom) {
                     _sockets->CloseConnection(connection, 0, "session full", false);
                     break;
                 }
@@ -823,13 +1002,17 @@ private:
         return options;
     }
 
-    /** A connection that is up: its two send lanes (see kLanes). Without them it sends on one, as before. */
+    /** A connection that is up: its two weighted send lanes (see kLanes). Without them it sends on one, as before. */
     void prepareConnection(HSteamNetConnection connection) {
         if (_laned.count(connection)) {
             return;
         }
-        const int priorities[kLanes] = {0, 1}; // a higher number waits for the lower ones
-        auto result = _sockets->ConfigureConnectionLanes(connection, kLanes, priorities, nullptr);
+        // Equal priority with 4:1 weighted sharing (80% unreliable snapshots, 20%
+        // reliable commands/events): large reliable bursts cannot stall snapshots,
+        // and continuous 30 Hz snapshots can never starve reliable traffic.
+        const int priorities[kLanes] = {0, 0};
+        const uint16 weights[kLanes] = {4, 1};
+        auto result = _sockets->ConfigureConnectionLanes(connection, kLanes, priorities, weights);
         if (result == k_EResultOK) {
             _laned.insert(connection);
         } else {
@@ -838,7 +1021,7 @@ private:
         }
         reone::info("Co-op: transport sends " + std::to_string(kSendRateBytesPerSecond / 1024) + " KB/s at most, packets of " +
                     std::to_string(kTransportPacketBytes) + " bytes, a message of " + std::to_string(kUnfragmentedMessageBytes) +
-                    " bytes in one packet, " + (result == k_EResultOK ? "two lanes" : "one lane"));
+                    " bytes in one packet, " + (result == k_EResultOK ? "two weighted lanes (4:1)" : "one lane"));
     }
 
     void openServiceLink() {

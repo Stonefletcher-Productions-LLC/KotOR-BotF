@@ -263,6 +263,8 @@ public:
 
     bool active() const { return _active; }
     bool busy() const { return _active || !_pending.empty(); }
+    /** Whether ticking now can still drive movement (false when idle with only stops pending, or stopping immediately at `_cursor`). */
+    bool hasMovingInput() const;
     uint32_t ackSeq() const { return _ackSeq; }
     uint32_t ackTick() const { return _ackTick; }
     uint32_t cursor() const { return _cursor; }
@@ -460,8 +462,9 @@ public:
 private:
     struct Entry {
         Input input;
-        float moved {0.0f};   // how far this side stepped it
-        float nominal {0.0f}; // how far a step at the host's speed goes
+        glm::vec3 delta {0.0f}; // displacement this side stepped
+        float moved {0.0f};     // how far this side stepped it
+        float nominal {0.0f};   // how far a step at the host's speed goes
     };
 
     bool _active {false};
