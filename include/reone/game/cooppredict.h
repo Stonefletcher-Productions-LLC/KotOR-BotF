@@ -62,24 +62,26 @@ struct Input {
     bool moving {false};
     float facing {0.0f}; // radians, direction (-sin, cos)
     bool run {true};
-    uint32_t reliableSeq {0}; // net::Steer.reliableSeq: the newest steer sent reliably up to this one
+    uint32_t reliableSeq {0}; // net::Steer.reliableSeq: the newest start or stop sent up to this one
 };
 
 /**
  * Host: which of a guest's steers to take (net::Steer.seq, .reliableSeq).
  * Starts, changes and stops go reliably, in order; keepalives unreliably,
  * and one can overtake a reliable steer sent before it (lost once and sent
- * again). Taken, it would step keys the guest had already changed or let go
- * of: it is dropped until that steer is in (Early), as a lost keepalive is.
- * An older seq than one taken is spent (Stale). So the timeline gets the
- * steers in seq order, and a newer one never waits behind an older one.
+ * again). Overtaking a stop and a start, it would resume the run under the
+ * keys from before and step ticks the guest stood still: a steer is dropped
+ * until the start or stop it names is in (Early), as a lost keepalive is.
+ * Overtaking only a change it is taken: it carries all the keys. An older
+ * seq than one taken is spent (Stale). So the timeline gets the steers in
+ * seq order.
  */
 class SteerOrder {
 public:
     enum class Take {
         Yes,
         Stale, // older than one taken
-        Early  // a keepalive ahead of the reliable steer before it
+        Early  // ahead of the start or stop before it
     };
 
     Take take(uint32_t seq, uint32_t reliableSeq);
@@ -90,7 +92,7 @@ public:
 private:
     bool _seen {false};
     uint32_t _newest {0};
-    uint32_t _reliable {0}; // the newest reliable steer in
+    uint32_t _reliable {0}; // the newest start or stop in
 };
 
 /** How the host's steering of a guest's creature stands (sent in OwnAck). */
@@ -126,6 +128,18 @@ public:
      * never takes such a step back, or the trigger's OnEnter runs again.
      */
     virtual bool step(const Input &input) = 0;
+    /**
+     * Whether a step taken from `from` to `to` goes into or out of something
+     * that notices as things stand now: one created since it was taken (an
+     * area of effect, a mine, a trigger) or moved onto it. Such a step is not
+     * taken back either.
+     */
+    virtual bool crosses(const Pose &from, const Pose &to) const { return false; }
+    /**
+     * Whether its steps may be taken back at all. The host's own party
+     * leader may not: its steps also wrote the party's trail.
+     */
+    virtual bool rewindable() const { return true; }
 };
 
 /** A Body made of three functions. */
@@ -137,11 +151,18 @@ public:
     Pose pose() const override { return _pose(); }
     void place(const Pose &pose) override { _place(pose); }
     bool step(const Input &input) override { return _step(input); }
+    bool crosses(const Pose &from, const Pose &to) const override { return _crosses && _crosses(from, to); }
+    bool rewindable() const override { return _rewindable; }
+
+    void setCrosses(std::function<bool(const Pose &, const Pose &)> crosses) { _crosses = std::move(crosses); }
+    void setRewindable(bool rewindable) { _rewindable = rewindable; }
 
 private:
     std::function<Pose()> _pose;
     std::function<void(const Pose &)> _place;
     std::function<bool(const Input &)> _step;
+    std::function<bool(const Pose &, const Pose &)> _crosses;
+    bool _rewindable {true};
 };
 
 /**
@@ -201,6 +222,7 @@ public:
         bool held {false};
         bool stopped {false}; // a stop was reached this tick
         bool kept {false};    // a late input was not rewound past a step into or out of a trigger
+        bool refused {false}; // a late input was not rewound at all: the creature leads the host's party
     };
 
     /**

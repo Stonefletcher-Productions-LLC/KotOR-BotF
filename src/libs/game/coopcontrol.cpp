@@ -68,8 +68,8 @@ const char *coopNoControlNotice(uint32_t controlled, bool hasActor) {
 
 void CoopSession::hostHandleSteer(HostClient &client, const Steer &steer) {
     ++client.steersReceived;
-    // In seq order, and never a keepalive ahead of the start, change or stop
-    // sent reliably before it (cooppredict::SteerOrder).
+    // In seq order, and never ahead of the start or stop sent before it
+    // (cooppredict::SteerOrder).
     switch (client.steerOrder.take(steer.seq, steer.reliableSeq)) {
     case cooppredict::SteerOrder::Take::Yes:
         break;
@@ -79,7 +79,7 @@ void CoopSession::hostHandleSteer(HostClient &client, const Steer &steer) {
         ++client.steersStale;
         return;
     case cooppredict::SteerOrder::Take::Early:
-        // Taken when the steer before it is in: until then it is as lost.
+        // Overtook a start or stop in retransmit: as lost, until that is in.
         ++client.steersDropped;
         ++client.steersEarly;
         return;
@@ -301,7 +301,20 @@ void CoopSession::hostApplySteering() {
                         // of effect: never taken back (its OnEnter ran).
                         return area.stepCrossesOccupancy(origin, actor->position());
                     });
+                // A rewind re-checks the steps it would take back against the
+                // area as it is now (an area of effect or a mine created since).
+                body.setCrosses([&](const cooppredict::Pose &from, const cooppredict::Pose &to) {
+                    return area.stepCrossesOccupancy(from.position, to.position);
+                });
+                // The host may have made this creature its party leader (story
+                // mode: a dialogue's character switch, a leader's death, the
+                // party screen): its steps wrote the leader's trail, and are
+                // never taken back.
+                body.setRewindable(_game.party().getLeader() != actor);
                 auto result = client.steerTimeline.tick(body, canMove, now);
+                if (result.refused) {
+                    ++client.steerRewindsRefused;
+                }
                 if (result.kept) {
                     ++client.steerRewindsKept;
                 }
@@ -377,7 +390,7 @@ void CoopSession::hostApplySteering() {
 
 // Client
 
-bool CoopSession::clientSendSteer(bool moving, float facing, bool run, bool reliable) {
+bool CoopSession::clientSendSteer(bool moving, float facing, bool run, bool reliable, bool startOrStop) {
     if (!isClient() || _clientState != ClientState::Joined || !_hostConnection || !_transport) {
         return false;
     }
@@ -388,9 +401,13 @@ bool CoopSession::clientSendSteer(bool moving, float facing, bool run, bool reli
     steer.moving = moving;
     steer.facing = std::remainder(facing, 2.0f * glm::pi<float>());
     steer.run = run;
-    // A keepalive names the steer sent reliably before it: the host takes it
-    // only once that one is in (cooppredict::SteerOrder).
-    if (reliable) {
+    // Each steer names the newest start or stop sent (reliably): the host
+    // takes it only once that one is in (cooppredict::SteerOrder), so a
+    // keepalive that overtook a stop and a start never steps ticks this side
+    // stood still. Not a change: a keepalive carries all the keys, so one
+    // that overtook a change still says where they are now (and the change,
+    // arriving after it, is spent).
+    if (reliable && startOrStop) {
         _steerReliableSeq = steer.seq;
     }
     steer.reliableSeq = _steerReliableSeq;
@@ -503,11 +520,11 @@ void CoopSession::clientSteer(float dt) {
     switch (coopSteerSendDue(input)) {
     case SteerSend::Stop:
         _steering = false;
-        changed = clientSendSteer(false, _steerFacing, _steerRun, true);
+        changed = clientSendSteer(false, _steerFacing, _steerRun, true, true);
         break;
     case SteerSend::Start:
         _steering = true;
-        changed = clientSendSteer(true, facing, !walk, true);
+        changed = clientSendSteer(true, facing, !walk, true, true);
         break;
     case SteerSend::Change:
         // Reliably: a turn or a walk/run lost (and the keepalives after it)
@@ -645,6 +662,24 @@ void CoopSession::clientPredictStep(const cooppredict::Input &input) {
     clientRestoreOthers(others);
 }
 
+glm::vec3 CoopSession::clientPredictShown(uint32_t hostId, const glm::vec3 &fallback, float t) const {
+    auto replica = _replicas.find(hostId);
+    if (replica == _replicas.end()) {
+        return fallback;
+    }
+    if (replica->second.tracked && replica->second.presented) {
+        // A creature switched to this tick was still on its playback track
+        // (#277) and is drawn where the track left it, the playback delay
+        // behind its newest state: taken over from there, not from the
+        // state, or it jumps by that delay as it starts.
+        return replica->second.framePosition;
+    }
+    // Where present() draws it from the host's states.
+    const auto &from = replica->second.previousPosition;
+    const auto &to = replica->second.state.position;
+    return glm::vec3(from.x + (to.x - from.x) * t, from.y + (to.y - from.y) * t, from.z + (to.z - from.z) * t);
+}
+
 void CoopSession::clientPredictLookAhead(bool retarget, float alpha) {
     auto creature = clientSteeredCreature();
     auto module = _game.module();
@@ -655,15 +690,8 @@ void CoopSession::clientPredictLookAhead(bool retarget, float alpha) {
     const auto next = _guestInputs.at(_inputTick + 1);
     const auto latest = _guestInputs.latest();
     const bool allowed = clientPredictBlocker() == nullptr;
-    // Where present() draws it from the host's states now: a start takes
-    // over from there.
-    glm::vec3 shown = creature->position();
-    if (auto replica = _replicas.find(controlledHostId()); replica != _replicas.end()) {
-        const auto &from = replica->second.previousPosition;
-        const auto &to = replica->second.state.position;
-        const float t = retarget ? alpha : 0.0f;
-        shown = glm::vec3(from.x + (to.x - from.x) * t, from.y + (to.y - from.y) * t, from.z + (to.z - from.z) * t);
-    }
+    // Where it is drawn now: a start takes over from there.
+    const glm::vec3 shown = clientPredictShown(controlledHostId(), creature->position(), retarget ? alpha : 0.0f);
     auto body = clientPredictBody(creature);
     const auto run = [&]() {
         if (retarget) {

@@ -78,6 +78,12 @@ public:
         p.facing = input.facing;
         return wasIn != isIn;
     }
+    bool crosses(const Pose &from, const Pose &to) const override {
+        return (from.position.x >= triggerX) != (to.position.x >= triggerX);
+    }
+    bool rewindable() const override { return !leads; }
+
+    bool leads {false}; // the host's party leader
 };
 
 struct Keys {
@@ -108,6 +114,10 @@ public:
     int64_t hostHitchUntil {-1};
     int64_t guestHitchFrom {-1};
     int64_t guestHitchUntil {-1};
+    /** Reliable messages sent from reliableDelayFrom until reliableDelayUntil arrive reliableDelayMicros later (lost and resent). */
+    int64_t reliableDelayFrom {-1};
+    int64_t reliableDelayUntil {-1};
+    int64_t reliableDelayMicros {0};
     /** The share of the guest's unreliable updates lost. */
     double loss {0.0};
     /**
@@ -234,6 +244,9 @@ private:
             return;
         }
         int64_t at = arrival();
+        if (reliable && _now >= reliableDelayFrom && _now < reliableDelayUntil) {
+            at += reliableDelayMicros;
+        }
         if (reliable) {
             // Reliable messages arrive in order.
             at = std::max(at, _lastReliable);
@@ -303,14 +316,14 @@ private:
         _toGuest.emplace(arrival(), snap);
     }
 
-    bool sendInput(bool moving, float facing, bool run, bool reliable) {
+    bool sendInput(bool moving, float facing, bool run, bool reliable, bool startOrStop = false) {
         Input input;
         input.seq = ++_seq;
         input.moving = moving;
         input.facing = facing;
         input.run = run;
-        if (reliable) {
-            _reliableSent = input.seq;
+        if (reliable && startOrStop) {
+            _reliableSent = input.seq; // clientSendSteer: the newest start or stop
         }
         input.reliableSeq = _reliableSent;
         inputs.schedule(input, guestTicks);
@@ -341,11 +354,11 @@ private:
         switch (coopSteerSendDue(in)) {
         case SteerSend::Stop:
             _steering = false;
-            changed = sendInput(false, _sentFacing, _sentRun, true);
+            changed = sendInput(false, _sentFacing, _sentRun, true, true);
             break;
         case SteerSend::Start:
             _steering = true;
-            changed = sendInput(true, k.facing, k.run, true);
+            changed = sendInput(true, k.facing, k.run, true, true);
             break;
         case SteerSend::Change:
             changed = sendInput(true, k.facing, k.run, true);
@@ -1014,6 +1027,46 @@ TEST(CoopPredictHost, a_late_change_is_not_rewound_past_a_step_into_a_trigger) {
     EXPECT_NEAR(0.6f + 3.0f * kWalkSpeed * kDt, body.p.position.x, 1e-5f);
 }
 
+TEST(CoopPredictHost, a_late_change_is_not_rewound_past_a_step_into_something_created_since) {
+    // Re-review of #272: an area of effect or a mine created around the
+    // running creature after it stepped in. The step did not cross anything
+    // when taken; taken back and stepped again, it enters, and OnEnter runs
+    // again.
+    HostSteerTimeline timeline;
+    FakeBody body;
+    startSteering(timeline, body, {1, 10, true, kEast, true});
+    for (int i = 0; i < 6; ++i) {
+        timeline.tick(body, true); // 10..15: x = 0.2 .. 1.2
+    }
+    body.triggerX = 0.5f; // created now: tick 12's step (0.4 to 0.6) went in
+    timeline.receive({2, 11, true, kNorth, true}); // a turn at 11, late
+    const auto result = timeline.tick(body, true);
+    EXPECT_TRUE(result.kept);
+    EXPECT_EQ(3, result.rewound) << "13..15 again, not 11 and 12";
+    EXPECT_EQ(0, body.enters) << "not stepped in again";
+    EXPECT_GE(body.p.position.x, 0.5f);
+}
+
+TEST(CoopPredictHost, the_host_s_party_leader_is_never_rewound) {
+    // Re-review of #272: in story mode the host can make the guest's
+    // companion its leader (a dialogue's character switch, a leader's death,
+    // the party screen). Its steps wrote the leader's trail.
+    HostSteerTimeline timeline;
+    FakeBody body;
+    body.leads = true;
+    startSteering(timeline, body, {1, 10, true, kEast, true});
+    for (int i = 0; i < 5; ++i) {
+        timeline.tick(body, true); // 10..14
+    }
+    const auto before = body.p;
+    timeline.receive({2, 12, false, kEast, true}); // a stop at 12, late
+    const auto result = timeline.tick(body, true);
+    EXPECT_TRUE(result.refused);
+    EXPECT_EQ(0, result.rewound);
+    EXPECT_TRUE(result.stopped) << "the stop still ends it, from now";
+    EXPECT_LT(distance(before, body.p), 1e-6f);
+}
+
 TEST(CoopPredictHost, inputs_3_to_9_ticks_late_are_rewound_as_far_as_the_steps_kept) {
     // Review of #272, finding 4: an input later than the steps kept was not
     // rewound at all; it now takes back all of them.
@@ -1431,6 +1484,72 @@ TEST(CoopPredict, a_two_second_stall_neither_snaps_nor_steps_the_stalled_ticks_t
     EXPECT_LT(sim.maxFrameStep, 1.5f * kRunFrameStep);
     EXPECT_LT(distance(sim.guest.p, sim.host.p), 1e-4f) << "the host walked the backlog where the guest went";
     EXPECT_FALSE(sim.predictor.active());
+}
+
+TEST(CoopPredict, a_turn_held_up_in_retransmit_is_carried_by_the_keepalives_after_it) {
+    // Re-review of #272, item 4: a keepalive names only the newest start or
+    // stop, not a change. Named, a turn held up 2 s in retransmit held back
+    // every keepalive after it: the host ran on under the old keys until its
+    // timeout, and the guest snapped metres when the turn came.
+    Sim sim;
+    sim.oneWayMicros = 50000;
+    sim.reliableDelayFrom = 950000;
+    sim.reliableDelayUntil = 1050000;
+    sim.reliableDelayMicros = 2000000;
+    sim.keysAt = [](double t) {
+        Keys k;
+        k.moving = t >= 0.2013 && t < 4.0;
+        k.facing = t < 1.0 ? kEast : kNorth;
+        return k;
+    };
+    sim.run(6.0);
+    EXPECT_EQ(0, sim.hostEarly) << "nothing waits for a change";
+    EXPECT_EQ(0, sim.hostTimeouts);
+    EXPECT_EQ(0u, sim.predictor.stats().snaps);
+    EXPECT_LE(sim.predictor.stats().corrections, 2u) << "the turn a keepalive late: one small correction";
+    EXPECT_LT(sim.maxError, GuestPredictor::kSnapDistance);
+    EXPECT_FALSE(sim.predictor.active());
+    EXPECT_LT(distance(sim.guest.p, sim.host.p), 1e-4f);
+}
+
+TEST(CoopPredict, a_stop_and_start_held_up_in_retransmit_overrun_by_the_timeout_at_most) {
+    // Re-review of #272, item 4: the keepalives after a start held up in
+    // retransmit wait for it (Early), so the host hears nothing and times
+    // out, as with a lost link; it has run on past the stop until then, as a
+    // stop held up always made it. When the stop and the start come it goes
+    // on from the start's tick, steps nothing the guest stood still, and the
+    // guest takes its place once.
+    Sim sim;
+    sim.oneWayMicros = 50000;
+    sim.reliableDelayFrom = 950000;
+    sim.reliableDelayUntil = 1600000;
+    sim.reliableDelayMicros = 1500000;
+    sim.keysAt = [](double t) {
+        Keys k;
+        k.moving = (t >= 0.2013 && t < 1.0) || (t >= 1.5 && t < 4.5);
+        k.facing = kEast;
+        return k;
+    };
+    bool marked = false;
+    uint64_t snapsThen = 0;
+    uint64_t correctionsThen = 0;
+    sim.afterFrame = [&](double t, const Pose &) {
+        if (!marked && t >= 3.6) {
+            marked = true;
+            snapsThen = sim.predictor.stats().snaps;
+            correctionsThen = sim.predictor.stats().corrections;
+        }
+    };
+    sim.run(6.5);
+    EXPECT_GT(sim.hostEarly, 0) << "the keepalives after the start waited for it";
+    EXPECT_GE(sim.hostTimeouts, 1);
+    // The overrun: what the host steps from the stop to its timeout, 12
+    // ticks or so at a run.
+    EXPECT_LE(sim.predictor.stats().snaps, 2u);
+    EXPECT_EQ(snapsThen, sim.predictor.stats().snaps) << "none once both are in";
+    EXPECT_EQ(correctionsThen, sim.predictor.stats().corrections);
+    EXPECT_FALSE(sim.predictor.active());
+    EXPECT_LT(distance(sim.guest.p, sim.host.p), 1e-4f) << "and they agree";
 }
 
 namespace {

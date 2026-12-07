@@ -5852,6 +5852,7 @@ json::object CoopSession::statusJson() const {
                 steer["rewound"] = client.steerRewound;
                 steer["catchUps"] = client.steerCatchUps;
                 steer["rewindsKept"] = client.steerRewindsKept;
+                steer["rewindsRefused"] = client.steerRewindsRefused;
                 steer["skipped"] = client.steerSkipped;
                 steer["pending"] = static_cast<uint64_t>(client.steerTimeline.pending());
                 {

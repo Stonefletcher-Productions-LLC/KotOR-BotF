@@ -1077,6 +1077,7 @@ private:
         uint64_t steerRewound {0};   // steps taken back for an input that arrived after its tick
         uint64_t steerCatchUps {0};  // ticks it took two steps to catch up with the client
         uint64_t steerRewindsKept {0}; // late inputs not rewound past a step into or out of a trigger
+        uint64_t steerRewindsRefused {0}; // late inputs not rewound at all: the creature led the host's party
         uint64_t steerSkipped {0};    // input ticks skipped unstepped: further behind than the saved ticks pay for
         uint64_t slotResendTick {0}; // the last time a stale actor id made the host repeat the slot
     };
@@ -1388,7 +1389,7 @@ private:
     bool _steerRun {true};
     float _steerHeld {0.0f};    // client: seconds the keys have been held
     uint32_t _steerSeq {0};
-    uint32_t _steerReliableSeq {0}; // the newest steer sent reliably on this connection (net::Steer.reliableSeq)
+    uint32_t _steerReliableSeq {0}; // the newest start or stop sent on this connection (net::Steer.reliableSeq)
     cooppredict::StallHold _stallHold; // the prediction held through a stalled link
     uint32_t _stallSeenTick {0};       // the newest host state it has seen
     uint64_t _steerCommands {0}; // client: Steer messages sent
@@ -1871,6 +1872,8 @@ private:
     void clientPredictStep(const cooppredict::Input &input);
     /** The step drawn in progress until the next tick (`retarget`: a new input between ticks, at `alpha`). */
     void clientPredictLookAhead(bool retarget, float alpha);
+    /** Where \p hostId's creature is drawn now (\p t between its last two states), to take over from; \p fallback without a replica. */
+    glm::vec3 clientPredictShown(uint32_t hostId, const glm::vec3 &fallback, float t) const;
     /** The own creature as the prediction sees it (cooppredict::Body). */
     cooppredict::FunctionBody clientPredictBody(const std::shared_ptr<Creature> &creature);
     /** Where the other creatures stand, so those a predicted step pushed aside go back. */
@@ -1884,7 +1887,7 @@ private:
     /** Ends the prediction of the creature with host id `hostId`, putting it where the host has it (another creature). */
     void clientPredictRelease(uint32_t hostId, const char *why);
     /** Sends a Steer and schedules it (false: not joined, nothing sent). */
-    bool clientSendSteer(bool moving, float facing, bool run, bool reliable);
+    bool clientSendSteer(bool moving, float facing, bool run, bool reliable, bool startOrStop = false);
     void clientResolveControlled();
     void clientApplyOwnState();
     void clientUpdatePrediction(float dt);

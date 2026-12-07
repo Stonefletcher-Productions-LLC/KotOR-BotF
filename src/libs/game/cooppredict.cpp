@@ -153,10 +153,16 @@ void HostSteerTimeline::rewind(Body &body, TickResult &result) {
     if (from == _ring.size()) {
         return;
     }
-    // Never back past a step into or out of a trigger, an encounter or an
-    // area of effect: stepped again, it would set it off again.
+    if (!body.rewindable()) {
+        result.refused = true; // the host's leader: its steps wrote the party's trail
+        return;
+    }
+    // Never back past a step into or out of a trigger, an encounter, an
+    // area of effect or a door outline: stepped again, it would set it off
+    // again. Also one that only crosses now: something created since (an
+    // area of effect, a mine) or moved onto it.
     for (size_t i = _ring.size(); i-- > from;) {
-        if (_ring[i].crossed) {
+        if (_ring[i].crossed || body.crosses(_ring[i].before, _ring[i].after)) {
             from = i + 1;
             result.kept = true;
             break;
