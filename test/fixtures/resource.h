@@ -394,6 +394,10 @@ public:
         return *_walkmeshes;
     }
 
+    MockSoundSets &soundSets() {
+        return *_soundSets;
+    }
+
     MockAudioClips &audioClips() {
         return *_audioClips;
     }

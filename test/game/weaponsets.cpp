@@ -25,6 +25,7 @@
 #include "reone/game/action/switchweapons.h"
 #include "reone/game/action/wait.h"
 #include "reone/game/combat.h"
+#include "reone/game/coopreplication.h"
 #include "reone/game/game.h"
 #include "reone/game/modulesnapshot.h"
 #include "reone/game/object/area.h"
@@ -32,6 +33,13 @@
 #include "reone/game/object/item.h"
 #include "reone/game/party.h"
 #include "reone/game/savedruntime.h"
+#include "reone/graphics/animation.h"
+#include "reone/graphics/model.h"
+#include "reone/graphics/modelnode.h"
+#include "reone/graphics/options.h"
+#include "reone/net/protocol.h"
+#include "reone/scene/graph.h"
+#include "reone/scene/node/model.h"
 #include "reone/resource/2da.h"
 #include "reone/resource/gff.h"
 #include "reone/system/smallvector.h"
@@ -42,6 +50,14 @@ using namespace reone;
 using namespace reone::game;
 using namespace reone::resource;
 using namespace testing;
+
+std::vector<reone::game::TestGameModule::QueuedOneShot> reone::game::TestGameModule::queuedOneShots(const Creature &creature) {
+    std::vector<QueuedOneShot> result;
+    for (const auto &entry : creature._fireForgetQueue) {
+        result.push_back(QueuedOneShot {entry.clip, entry.start, !entry.sound.expired()});
+    }
+    return result;
+}
 
 void reone::game::TestGameModule::deserializeSavedEquipment(
     Creature &creature, const Gff &gff, const SerializedIdentityContext &identityContext) {
@@ -287,4 +303,186 @@ TEST_F(WeaponSets, old_k1_save_without_second_set_loads_empty) {
     ASSERT_TRUE(swapNow(*loaded));
     EXPECT_FALSE(loaded->getEquippedItem(InventorySlots::rightWeapon));
     EXPECT_EQ("pistol_a", tagAt(*loaded, InventorySlots::rightWeapon2));
+}
+
+// A swap presents once: the old set put away, then the new one drawn
+// (playtest 2026-12-06: a co-op guest's swap showed the put-away alone, its
+// draw sped up to 50 ms behind it, and the put-away made the draw's sound).
+namespace {
+
+std::shared_ptr<TwoDA> makeHumanoidAppearanceTable() {
+    TwoDA::Builder builder;
+    builder.columns({"modeltype", "walkdist", "rundist", "footsteptype", "envmap", "race", "racetex", "creperspace"});
+    for (int i = 0; i < 3; ++i) {
+        builder.row({"S", "1", "1", "-1", "", "", "", "0.6"});
+    }
+    // Row 3: a body model, so the clips are the humanoid ones (equip, gNw1).
+    builder.row({"B", "1", "1", "-1", "", "", "", "0.6"});
+    return std::shared_ptr<TwoDA>(builder.build());
+}
+
+std::shared_ptr<graphics::Animation> makeClip(std::string name) {
+    auto root = std::make_shared<graphics::ModelNode>(
+        0, "root_node", glm::vec3(0.0f), glm::quat(1.0f, 0.0f, 0.0f, 0.0f), false, nullptr);
+    root->vectorTracks()[graphics::ControllerTypes::position].add(0.0f, glm::vec3(0.0f));
+    root->vectorTracks()[graphics::ControllerTypes::position].add(1.5f, glm::vec3(1.0f));
+    return std::make_shared<graphics::Animation>(std::move(name), 1.5f, 0.0f, "root_node", std::move(root),
+                                                 std::vector<graphics::Animation::Event> {});
+}
+
+bool isWeaponDraw(const std::string &clip) {
+    return clip.size() == 4 && clip[0] == 'g' && clip[2] == 'w' && clip[3] == '1';
+}
+
+class WeaponSetSwapPresentation : public WeaponSets {
+protected:
+    graphics::GraphicsOptions graphicsOptions;
+    std::unique_ptr<scene::SceneGraph> graph;
+    std::shared_ptr<scene::ModelSceneNode> node;
+
+    void SetUp() override {
+        WeaponSets::SetUp();
+        EXPECT_CALL(engine.resourceModule().twoDas(), get("appearance"))
+            .Times(AnyNumber())
+            .WillRepeatedly(Return(makeHumanoidAppearanceTable()));
+        EXPECT_CALL(engine.resourceModule().models(), get(_)).Times(AnyNumber());
+        EXPECT_CALL(static_cast<MockPortraits &>(engine.services().game.portraits), getTextureByAppearance(_))
+            .Times(AnyNumber());
+        // A module: the draw asks whether the player drives the leader.
+        TestGameModule::setActiveModuleArea(game, game.newArea());
+    }
+
+    /** A humanoid with a live model carrying the put-away (equip) and every weapon class's draw. */
+    std::shared_ptr<Creature> humanoid() {
+        auto creature = game.newCreature();
+        auto gff = Gff::Builder()
+                       .field(Gff::Field::newDword("Appearance_Type", 3))
+                       .field(Gff::Field::newWord("SoundSetFile", 0xffff))
+                       .field(Gff::Field::newByte("BodyBag", 0xff))
+                       .field(Gff::Field::newByte("PerceptionRange", 0xff))
+                       .build();
+        creature->deserialize(*gff, SerializedIdentityContext::templateResource());
+        EXPECT_EQ(Creature::ModelType::Character, creature->modelType());
+        creature->setPC(false);
+        std::vector<std::shared_ptr<graphics::Animation>> clips {makeClip("pause1"), makeClip("equip")};
+        for (int wield = 1; wield <= 9; ++wield) {
+            clips.push_back(makeClip("g" + std::to_string(wield) + "w1"));
+        }
+        auto root = std::make_shared<graphics::ModelNode>(
+            0, "root_node", glm::vec3(0.0f), glm::quat(1.0f, 0.0f, 0.0f, 0.0f), true, nullptr);
+        auto model = std::make_shared<graphics::Model>(
+            "body", graphics::MdlClassification::character, root, std::move(clips), "", 1.0f);
+        graph = std::make_unique<scene::SceneGraph>(
+            "test",
+            engine.sceneModule().renderPipelineFactory(),
+            graphicsOptions,
+            engine.services().graphics,
+            engine.services().audio,
+            engine.services().resource);
+        node = graph->newModel(model, scene::ModelUsage::Creature);
+        TestGameModule::setAreaRuntimeSceneNode(*creature, node);
+        return creature;
+    }
+};
+
+} // namespace
+
+TEST_F(WeaponSetSwapPresentation, puts_the_old_set_away_then_draws_the_new_one_at_its_own_pace) {
+    auto creature = humanoid();
+    ASSERT_TRUE(creature->equip(InventorySlots::rightWeapon, makeItem(game, "pistol_a", kPistol)));
+    ASSERT_TRUE(creature->equip(InventorySlots::leftWeapon, makeItem(game, "pistol_b", kPistol)));
+    ASSERT_TRUE(creature->equip(InventorySlots::rightWeapon2, makeItem(game, "saber", kSaber)));
+
+    swapWeaponSets(game, *creature);
+    ASSERT_EQ("saber", tagAt(*creature, InventorySlots::rightWeapon));
+
+    // One put-away and one draw, not a draw per hand change: the draw starts
+    // as the put-away ends, so the queue does not speed it up to catch up.
+    auto queued = TestGameModule::queuedOneShots(*creature);
+    ASSERT_EQ(2u, queued.size());
+    EXPECT_EQ("equip", queued[0].clip);
+    EXPECT_TRUE(isWeaponDraw(queued[1].clip)) << queued[1].clip;
+    EXPECT_EQ(queued[0].start + 1500u, queued[1].start);
+    // Not a party member: neither sounds.
+    EXPECT_FALSE(queued[0].sounds);
+    EXPECT_FALSE(queued[1].sounds);
+
+    // And back: the saber is put away, the pistols drawn.
+    creature->flushFireForgetQueue();
+    const std::string saberDraw = queued[1].clip;
+    swapWeaponSets(game, *creature);
+    ASSERT_EQ("pistol_a", tagAt(*creature, InventorySlots::rightWeapon));
+    queued = TestGameModule::queuedOneShots(*creature);
+    ASSERT_EQ(2u, queued.size());
+    EXPECT_EQ("equip", queued[0].clip);
+    EXPECT_TRUE(isWeaponDraw(queued[1].clip)) << queued[1].clip;
+    EXPECT_NE(saberDraw, queued[1].clip);
+    EXPECT_EQ(queued[0].start + 1500u, queued[1].start);
+}
+
+TEST_F(WeaponSetSwapPresentation, from_empty_hands_only_draws_and_into_empty_hands_only_puts_away) {
+    auto creature = humanoid();
+    ASSERT_TRUE(creature->equip(InventorySlots::rightWeapon2, makeItem(game, "saber", kSaber)));
+
+    swapWeaponSets(game, *creature);
+    ASSERT_EQ("saber", tagAt(*creature, InventorySlots::rightWeapon));
+    auto queued = TestGameModule::queuedOneShots(*creature);
+    ASSERT_EQ(1u, queued.size());
+    EXPECT_TRUE(isWeaponDraw(queued[0].clip)) << queued[0].clip;
+
+    creature->flushFireForgetQueue();
+    swapWeaponSets(game, *creature);
+    ASSERT_FALSE(creature->getEquippedItem(InventorySlots::rightWeapon));
+    queued = TestGameModule::queuedOneShots(*creature);
+    ASSERT_EQ(1u, queued.size());
+    EXPECT_EQ("equip", queued[0].clip);
+    EXPECT_FALSE(queued[0].sounds);
+}
+
+TEST_F(WeaponSetSwapPresentation, a_party_members_drawn_weapon_sounds_with_its_draw_not_the_put_away) {
+    auto creature = humanoid();
+    // As the game seats its player character: a member, and the player who
+    // holds the party's items (a member's unequip puts its items there).
+    ASSERT_TRUE(game.party().addMember(kNpcPlayer, creature));
+    game.party().setPlayer(creature);
+    ASSERT_TRUE(creature->equip(InventorySlots::rightWeapon, makeItem(game, "pistol_a", kPistol)));
+    ASSERT_TRUE(creature->equip(InventorySlots::rightWeapon2, makeItem(game, "saber", kSaber)));
+
+    swapWeaponSets(game, *creature);
+    ASSERT_EQ("saber", tagAt(*creature, InventorySlots::rightWeapon));
+    auto queued = TestGameModule::queuedOneShots(*creature);
+    ASSERT_EQ(2u, queued.size());
+    EXPECT_EQ("equip", queued[0].clip);
+    EXPECT_FALSE(queued[0].sounds);
+    EXPECT_TRUE(isWeaponDraw(queued[1].clip)) << queued[1].clip;
+    EXPECT_TRUE(queued[1].sounds);
+}
+
+TEST_F(WeaponSetSwapPresentation, a_single_hand_change_still_draws_at_once) {
+    auto creature = humanoid();
+    ASSERT_TRUE(creature->equip(InventorySlots::rightWeapon, makeItem(game, "saber", kSaber)));
+    // Outside a swap the hold is off: a hand change draws as upstream's does.
+    creature->playWeaponDraw();
+    auto queued = TestGameModule::queuedOneShots(*creature);
+    ASSERT_EQ(1u, queued.size());
+    EXPECT_TRUE(isWeaponDraw(queued[0].clip)) << queued[0].clip;
+}
+
+// A co-op client rebuilds a creature's model when its weapons change, which
+// drops the host's clip; the session then starts the clip again.
+TEST_F(WeaponSetSwapPresentation, a_client_model_rebuilt_by_a_weapon_change_needs_the_hosts_clip_again) {
+    auto creature = humanoid();
+    net::EntityState state;
+    state.anim = "equip";
+    // The rebuilt model plays nothing.
+    EXPECT_TRUE(CoopReplication::equipmentRebuiltWithoutClip(*creature, state, net::kFieldWeapons));
+    // A record carrying the clip applies it itself; one changing no equipment rebuilt nothing.
+    EXPECT_FALSE(CoopReplication::equipmentRebuiltWithoutClip(*creature, state, net::kFieldWeapons | net::kFieldAnim));
+    EXPECT_FALSE(CoopReplication::equipmentRebuiltWithoutClip(*creature, state, net::kFieldPosition));
+    // A model still playing a clip keeps it.
+    node->playAnimation("equip", nullptr, scene::AnimationProperties::fromFlags(scene::AnimationFlags::propagate));
+    EXPECT_FALSE(CoopReplication::equipmentRebuiltWithoutClip(*creature, state, net::kFieldWeapons));
+    // No clip of the host's to restart.
+    state.anim.clear();
+    EXPECT_FALSE(CoopReplication::equipmentRebuiltWithoutClip(*creature, state, net::kFieldWeapons));
 }

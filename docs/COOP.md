@@ -18,20 +18,23 @@ guest is told who partners them for now and is offered the choice again. When
 the party has only one companion (Bastila after the swoop race), that companion
 partners the guest for now and the host plays the protagonist alone; if the host
 was playing that companion, it goes back to the protagonist at the next quiet
-moment. Press **Tab** to switch between the characters you control. Equipment stays on the character wearing it, while items and
-credits are shared within each pair. Campaign plot loot goes to the campaign
-inventory.
+moment. Press **Tab** to switch between the characters you control. Equipment
+stays on the character wearing it. Everything else goes into one party inventory
+and one credit pool that both players use (see
+[Shared inventory and credits](#shared-inventory-and-credits)).
 
 Personal menus leave the world running. Either player can pause or resume the
 shared simulation. The normal area-exit ready check waits for both players,
 with the existing host override.
 
-**Host Three-Player** uses Story Mode. The host plays the protagonist and up
-to two guests play recruited companions. A guest spectates when the active
-party has no eligible companion. The host retains authority over dialogue and
-scripted party changes in both modes.
+**Host Three-Player** (Story Mode) has been retired: Bonds of the Force is
+two-player only (issue #245). The Co-op screen and the launchers no longer
+offer it, and `--coop-mode story` or `coop-mode=story` from an older shortcut
+or reone.cfg hosts Host Co-op instead, so Three-Player saves load as Host
+Co-op. The host retains authority over dialogue and scripted party changes.
+The notes below on Three-Player saves still describe how those saves load.
 
-Command-line hosts can select `--coop-mode story` or `--coop-mode paired`.
+Command-line hosts use `--coop-mode paired` (the default).
 Guests joining from the menu or using `--join` follow the host's mode by
 default.
 
@@ -108,7 +111,7 @@ These rules apply when a campaign is played again:
 ## Shared inventory and credits
 
 Host Co-op shares one party inventory and one credit pool, as single-player
-KotOR and Host Three-Player do. The host's party holds them, and every player
+KotOR does. The host's party holds them, and every player
 sees and uses the same items:
 
 - An item anyone picks up, loots, buys or is given by a script goes into the

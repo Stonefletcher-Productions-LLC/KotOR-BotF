@@ -1834,6 +1834,11 @@ void Area::doDestroyObject(uint32_t objectId, bool destroyRuntimeObject) {
         areaOfEffect->stopSounds();
     }
     if (auto creature = dyn_cast<Creature>(object)) {
+        if (auto *coop = _game.coop(); coop && coop->isHost() && destroyRuntimeObject && creature->hasFallen()) {
+            // A guest that never saw it fall (killed and destroyed in one
+            // frame) still sees it die and hears its death cry.
+            coop->onFallenCreatureDestroyed(*creature);
+        }
         creature->stopRollingFootstep();
         creature->stopLoopingSounds();
         // Its path goes back to this area's pathfinder, whose paths every
@@ -1918,6 +1923,15 @@ void Area::releaseDestroyedBody(const std::shared_ptr<Object> &object) {
     }
     body.delay = static_cast<float>(object->fadeOutTime()) / 1000.0f;
     _fadingBodies.push_back(std::move(body));
+}
+
+std::vector<Area::KeptCorpse> Area::keptCorpses() const {
+    std::vector<KeptCorpse> result;
+    result.reserve(_corpses.size());
+    for (const auto &body : _corpses) {
+        result.push_back({body.owner, body.model});
+    }
+    return result;
 }
 
 bool Area::hasCorpseWithBodyBag(uint32_t bagId) const {

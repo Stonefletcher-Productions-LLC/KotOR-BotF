@@ -1646,6 +1646,18 @@ void Creature::loadHeadProperties(const TwoDA &appearances) {
     }
 }
 
+void Creature::setPortraitId(std::optional<int> portraitId) {
+    _portraitId = portraitId;
+    // The same row loadAppearanceProperties resolves, without waiting for the
+    // appearance: a co-op guest character whose appearance failed to load
+    // still shows its portrait.
+    const auto &portraitRows = _services.game.portraits.portraits();
+    _portraitRow.reset();
+    if (_portraitId && *_portraitId >= 0 && *_portraitId < static_cast<int>(portraitRows.size())) {
+        _portraitRow = portraitRows[*_portraitId];
+    }
+}
+
 std::string Creature::portraitResRefForGoodEvil() const {
     return _portraitRow ? _portraitRow->resRefForGoodEvil(_goodEvil) : basePortraitResRef();
 }
@@ -1998,6 +2010,18 @@ bool Creature::isHeardByLeader() const {
     auto area = _game.module()->area();
     return leader && area->isObjectResident(*leader) && area->isObjectResident(*this) &&
            getSquareDistanceTo(*leader) <= 900.0f;
+}
+
+void Creature::playDeathCry() {
+    // The death cry reaches the leader within 30 m of the same area.
+    auto module = _game.module();
+    if (module && module->area() && isHeardByLeader()) {
+        playSound(SoundSetEntry::Dead);
+    }
+}
+
+bool Creature::hasFallen() const {
+    return isDead() || isTemporarilyDead();
 }
 
 void Creature::playBattleCry() {
@@ -3633,6 +3657,9 @@ void Creature::playTopFireForgetAnimation() {
     }
     std::static_pointer_cast<ModelSceneNode>(_sceneNode)->playAnimation(entry.clip, nullptr, properties);
     presentEquippedItems(entry.clip);
+    if (auto item = entry.sound.lock()) {
+        item->playDropSound();
+    }
     _oneShot = RunningOneShot {entry.clip, entry.source.id, layered, overlayRow, static_cast<float>(length)};
     setAnimationSource(entry.source);
     if (entry.attack) {
@@ -5041,10 +5068,7 @@ bool Creature::applyDeathEffect(const std::shared_ptr<Object> &damager, bool spe
         }
         _name = _services.resource.strings.getText(kStrRefRemains);
     }
-    // The death cry reaches the leader within 30 m of the same area.
-    if (isHeardByLeader()) {
-        playSound(SoundSetEntry::Dead);
-    }
+    playDeathCry();
     // The dead pose leads in from the loop the creature stood in: it stops
     // first, and no queued clip or stored loop outlasts the death. Dying into
     // a die clip ends the running one-shot at once; the fall into the third
@@ -5505,6 +5529,10 @@ void Creature::showDialogPause() {
 // draw plays as a layer over the movement, and waits on; otherwise it is
 // queued for a second and a half at its natural speed.
 void Creature::playWeaponDraw() {
+    // A weapon-set swap under way draws once, when its hands have all changed.
+    if (_weaponDrawsHeld) {
+        return;
+    }
     // A model without the draw clip draws nothing.
     const std::string clip = getAnimationName(CombatAnimation::Draw, getWieldType(), 1);
     auto model = std::static_pointer_cast<ModelSceneNode>(_sceneNode);
@@ -5515,7 +5543,7 @@ void Creature::playWeaponDraw() {
         _weaponDrawPending = true;
         return;
     }
-    if (_game.module()->isPlayerMoving()) {
+    if (drawsAsLayer()) {
         playOverlayAnimation(getWeaponDrawOverlayAnimation());
         return;
     }
@@ -5523,10 +5551,74 @@ void Creature::playWeaponDraw() {
     _weaponDrawPending = false;
 }
 
+bool Creature::drawsAsLayer() const {
+    auto module = _game.module();
+    if (!module || !module->isPlayerMoving()) {
+        return false;
+    }
+    // Co-op: a guest's creature standing on the host is not the one the host
+    // drives; its draw is a body clip, which its guest is sent.
+    return _game.party().getLeader().get() == this || _movementType != MovementType::None;
+}
+
+// Each hand change of a swap would queue its own draw at the same moment, and
+// the queue speeds a clip that waited up to end on time: the new set's draw,
+// behind the put-away, ran in 50 ms and was not seen (a co-op guest's swap,
+// 2026-12-06). The swap so shows two clips: the hands emptied, with the clip
+// a hand left empty shows (K1's equip), then the new set's draw, queued to
+// start as the put-away ends, at its own pace. The drawn weapon sounds as its
+// draw starts; the put-away is silent.
+void Creature::presentWeaponSetSwap(bool putAway, const std::shared_ptr<Item> &drawn, bool sounds) {
+    const auto soundNow = [&]() {
+        if (sounds && drawn) {
+            drawn->playDropSound();
+        }
+    };
+    auto model = std::static_pointer_cast<ModelSceneNode>(_sceneNode);
+    if (!model || holdsCutsceneAnimation() || (!putAway && !drawn)) {
+        soundNow();
+        return;
+    }
+    // Paused, or under the player's drive, the swap shows as a single hand
+    // change does: the draw of what the hands now hold.
+    if (_game.isPaused() || drawsAsLayer()) {
+        playWeaponDraw();
+        soundNow();
+        return;
+    }
+    const auto shown = [&](const std::string &clip) {
+        return !clip.empty() && model->model().getAnimation(clip) != nullptr;
+    };
+    const uint64_t now = _game.activeTimeMilliseconds(*this);
+    const AnimationSource source {kWeaponDrawAnimationId};
+    std::string putAwayClip;
+    if (putAway) {
+        putAwayClip = getAnimationName(CombatAnimation::Draw, CreatureWieldType::HandToHand, 1);
+        if (shown(putAwayClip)) {
+            _fireForgetQueue.push_back(FireForgetEntry {putAwayClip, now, kWeaponDrawMilliseconds, 1.0f, false, source});
+        } else {
+            putAwayClip.clear();
+        }
+    }
+    std::string drawClip = drawn ? getAnimationName(CombatAnimation::Draw, getWieldType(), 1) : std::string();
+    if (!shown(drawClip) || drawClip == putAwayClip) {
+        soundNow();
+        return;
+    }
+    // A start still ahead has no wait: the draw is not sped up for the put-away.
+    FireForgetEntry draw {drawClip, now + (putAwayClip.empty() ? 0 : kWeaponDrawMilliseconds), kWeaponDrawMilliseconds,
+                          1.0f, false, source};
+    if (sounds) {
+        draw.sound = drawn;
+    }
+    _fireForgetQueue.push_back(std::move(draw));
+    _weaponDrawPending = false;
+}
+
 // The flourish is the draw of the weapon classes that have one, played as a
 // layer while the player drives the leader.
 void Creature::playWeaponFlourish() {
-    if (_game.module()->isPlayerMoving()) {
+    if (drawsAsLayer()) {
         playOverlayAnimation(getWeaponDrawOverlayAnimation());
         return;
     }
@@ -14411,9 +14503,13 @@ const Object &Creature::itemRepositoryOwner(bool useParty) const {
         }
     }
     // The party's items are held by the player character, whoever is
-    // controlled.
+    // controlled. A party with no player character yet (a member added
+    // before one is set) has no shared inventory: each creature holds its
+    // own, as Party::sharedItemHolder has it.
     if ((isPartyMember() && useParty) || _game.inventoryMenuCharacter() != -1) {
-        return *_game.party().actualPlayer();
+        if (auto player = _game.party().actualPlayer()) {
+            return *player;
+        }
     }
     return *this;
 }

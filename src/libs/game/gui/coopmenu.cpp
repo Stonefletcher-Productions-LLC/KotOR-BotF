@@ -6,6 +6,7 @@
 #include <cctype>
 #include <iterator>
 
+#include "reone/game/coopmodes.h"
 #include "reone/game/coopsession.h"
 #include "reone/game/game.h"
 #include "reone/gui/control/button.h"
@@ -330,7 +331,7 @@ void CoopMenu::refresh() {
             "Connection problems"
         };
         static constexpr const char *guide[] = {
-            "The host starts or loads the campaign and keeps the save. Choose Host Co-op or Host Three-Player, then Invite players. "
+            "The host starts or loads the campaign and keeps the save. Choose Host Co-op, then Invite players. "
             "For friends on the same home network, choose Copy direct invite. Send it to them to paste into Join by invite. "
             "When asked, accept your friend's request on the host. Guests can watch until a companion is available.",
             "Choose Internet invite for friends in another home. It uses your public IPv6 address and asks a compatible router to open a temporary UDP port. "
@@ -389,24 +390,22 @@ void CoopMenu::refresh() {
         } else if (!_message.empty()) {
             text = _message + "\n\n";
         }
+        // Two-player only (issue #245): the hosting layouts come from one list,
+        // which no longer offers Host Three-Player.
+        std::vector<std::pair<std::string, std::function<void()>>> buttons;
+        for (const auto &choice : coopHostModeChoices()) {
+            buttons.push_back({choice.label, [this, mode = choice.mode]() { host(mode); }});
+        }
         if (_place == Place::MainMenu) {
-            layout("idle-main-modes",
-                   {{"Host Co-op", [this]() { host("paired"); }},
-                    {"Host Three-Player", [this]() { host("story"); }},
-                    {service ? "Join by code" : "Join by invite", [this]() { openEntry(); }},
-                    {"Connection help", [this]() { openHelp(); }}},
-                   "Back");
-            text += "Co-op: 2 players, 4 characters. Each player controls a main character and a companion.\n"
-                    "Three-Player: 1 main character and 2 guests.\n\n";
+            buttons.push_back({service ? "Join by code" : "Join by invite", [this]() { openEntry(); }});
+            buttons.push_back({"Connection help", [this]() { openHelp(); }});
+            layout("idle-main-modes", std::move(buttons), "Back");
+            text += "Co-op: 2 players, 4 characters. Each player controls a main character and a companion.\n\n";
             text += service ? "Host a new or saved game, then share its join code." : "Host a new or saved game, then copy an invite.";
         } else {
-            layout("idle-game",
-                   {{"Host Co-op", [this]() { host("paired"); }},
-                    {"Host Three-Player", [this]() { host("story"); }},
-                    {"Connection help", [this]() { openHelp(); }}},
-                   "Close");
-            text += "Co-op: 2 players, 4 characters. Each player controls a main character and a companion.\n"
-                    "Three-Player: 1 main character and 2 guests.\n\n";
+            buttons.push_back({"Connection help", [this]() { openHelp(); }});
+            layout("idle-game", std::move(buttons), "Close");
+            text += "Co-op: 2 players, 4 characters. Each player controls a main character and a companion.\n\n";
             text += service ? "Host this campaign, then share its join code." : "Host this campaign, then copy an invite.";
         }
         showText(text);

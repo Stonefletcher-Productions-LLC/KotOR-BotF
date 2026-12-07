@@ -10,6 +10,10 @@
 
 namespace reone {
 
+namespace scene {
+class ModelSceneNode;
+}
+
 namespace game {
 
 class Game;
@@ -39,6 +43,13 @@ public:
     static net::EntityState capture(const Object &object, const std::string &key);
 
     /**
+     * A destroyed creature whose body the host keeps (Area::keptCorpses): dead, lying as
+     * \p body shows it (its clip; none: the plain dead pose) and nothing else going on. A
+     * guest that joins or rejoins later builds it from this and lays it down (#210).
+     */
+    static net::EntityState captureCorpse(const Object &object, const std::string &key, const scene::ModelSceneNode *body);
+
+    /**
      * Client: apply the named fields of a replicated state to the local copy.
      * No scripts, no actions, no dice; presentation follows the host.
      */
@@ -65,6 +76,13 @@ public:
 
     /** The body clip the object's model plays now and the time into it, as capture() reads it (diagnostics). */
     static bool playingAnimation(const Object &object, std::string &name, float &time);
+
+    /**
+     * Client: did applying \p fields (a weapon, look or identity change, not
+     * a clip of its own) leave the creature's rebuilt model without the
+     * host's clip \p state names? Rebuilding a model drops what it played.
+     */
+    static bool equipmentRebuiltWithoutClip(const Object &object, const net::EntityState &state, uint16_t fields);
 
     /** Client: does this object take part in replication at all? */
     static bool isReplicated(const Object &object);
