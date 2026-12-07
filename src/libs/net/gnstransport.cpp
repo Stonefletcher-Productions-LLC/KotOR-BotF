@@ -535,6 +535,28 @@ public:
         return static_cast<size_t>(std::max(0, status.m_cbPendingReliable) + std::max(0, status.m_cbPendingUnreliable));
     }
 
+    LinkQuality linkQuality(ConnectionId connection) const override {
+        LinkQuality link;
+        SteamNetConnectionRealTimeStatus_t status;
+        if (_sockets->GetConnectionRealTimeStatus(connection, &status, 0, nullptr) != k_EResultOK) {
+            return link;
+        }
+        link.valid = true;
+        link.pingMs = status.m_nPing;
+        link.qualityLocal = status.m_flConnectionQualityLocal;
+        link.qualityRemote = status.m_flConnectionQualityRemote;
+        link.inPacketsPerSec = status.m_flInPacketsPerSec;
+        link.outPacketsPerSec = status.m_flOutPacketsPerSec;
+        link.inBytesPerSec = status.m_flInBytesPerSec;
+        link.outBytesPerSec = status.m_flOutBytesPerSec;
+        link.sendRateBytesPerSec = status.m_nSendRateBytesPerSecond;
+        link.pendingReliable = status.m_cbPendingReliable;
+        link.pendingUnreliable = status.m_cbPendingUnreliable;
+        link.sentUnackedReliable = status.m_cbSentUnackedReliable;
+        link.queueTimeUsec = status.m_usecQueueTime;
+        return link;
+    }
+
     std::string describe() const override { return _description; }
 
     /**

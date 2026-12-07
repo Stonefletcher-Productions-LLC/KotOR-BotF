@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <fstream>
 #include <iterator>
@@ -472,6 +473,7 @@ void CoopSession::pollNetwork() {
             case TransportEventType::Connected: {
                 _hostConnection = event.connection;
                 _clientState = ClientState::Handshaking;
+                _hostGap.reset();
                 clientSendHello();
                 info("Co-op: connected to host " + event.reason + "; handshaking");
                 break;
@@ -481,6 +483,7 @@ void CoopSession::pollNetwork() {
                 break;
             case TransportEventType::Message:
                 _bytesReceived += event.data.size();
+                ++_messagesFromHost;
                 clientHandleMessage(event.data);
                 break;
             }
@@ -493,12 +496,78 @@ void CoopSession::pollNetwork() {
         hostResendSnapshots();
         hostPromptJoin();
     } else {
+        clientTrackReceiveGap();
         clientUpdateLogShare();
         showLostConnection();
         if (clientGuestChoicePending() && !_guestCreating) {
             clientOfferGuestChoice(); // something took the choice down unanswered
         }
     }
+}
+
+namespace {
+
+std::string describeLink(const net::LinkQuality &link) {
+    if (!link.valid) {
+        return "link: unknown";
+    }
+    char text[320];
+    std::snprintf(text, sizeof(text),
+                  "link: ping %d ms, quality local %.2f remote %.2f, in %.0f packets/s %.1f KB/s, out %.0f packets/s %.1f KB/s, "
+                  "send rate %d KB/s, queue %lld us, pending reliable %d unreliable %d, unacked %d",
+                  link.pingMs, link.qualityLocal, link.qualityRemote, link.inPacketsPerSec, link.inBytesPerSec / 1024.0f,
+                  link.outPacketsPerSec, link.outBytesPerSec / 1024.0f, link.sendRateBytesPerSec / 1024,
+                  static_cast<long long>(link.queueTimeUsec), link.pendingReliable, link.pendingUnreliable, link.sentUnackedReliable);
+    return text;
+}
+
+json::object linkJson(const net::LinkQuality &link) {
+    json::object row;
+    row["valid"] = link.valid;
+    if (!link.valid) {
+        return row;
+    }
+    row["pingMs"] = link.pingMs;
+    row["qualityLocal"] = link.qualityLocal;
+    row["qualityRemote"] = link.qualityRemote;
+    row["inPacketsPerSec"] = link.inPacketsPerSec;
+    row["outPacketsPerSec"] = link.outPacketsPerSec;
+    row["inBytesPerSec"] = link.inBytesPerSec;
+    row["outBytesPerSec"] = link.outBytesPerSec;
+    row["sendRateBytesPerSec"] = link.sendRateBytesPerSec;
+    row["pendingReliable"] = link.pendingReliable;
+    row["pendingUnreliable"] = link.pendingUnreliable;
+    row["sentUnackedReliable"] = link.sentUnackedReliable;
+    row["queueTimeUsec"] = link.queueTimeUsec;
+    return row;
+}
+
+double steadySeconds() {
+    return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+} // namespace
+
+void CoopSession::clientTrackReceiveGap() {
+    // Only where the host streams state: not in the lobby or a load, nor
+    // while its world is paused or its movie plays (it sends nothing new).
+    // Skipped frames read as a long frame of ours when tracking resumes, so
+    // they never count as a silence of the host's.
+    if (!_transport || !_hostConnection || _clientState != ClientState::Joined || !_moduleLoaded || _world.paused ||
+        _world.movie) {
+        return;
+    }
+    auto gap = _hostGap.update(steadySeconds(), _messagesFromHost, _bytesReceived);
+    if (!gap) {
+        return;
+    }
+    // A link that holds the host's packets and lets them through in a batch
+    // reads as a frozen world on this side, while both games run smoothly
+    // (v0.2.14 playtest: 2-5 s silences in combat, ~100 messages at once).
+    char head[160];
+    std::snprintf(head, sizeof(head), "Co-op: nothing from the host for %.2f s, then %llu messages (%.1f KB) at once; ", gap->seconds,
+                  static_cast<unsigned long long>(gap->messages), gap->bytes / 1024.0);
+    info(head + describeLink(_transport->linkQuality(_hostConnection)));
 }
 
 void CoopSession::clientSendHello() {
@@ -4979,6 +5048,9 @@ json::object CoopSession::statusJson() const {
                 entry["sendQueue"] = std::move(queue);
             }
             entry["pingMs"] = _transport ? _transport->pingMs(connection) : -1;
+            if (_transport) {
+                entry["link"] = linkJson(_transport->linkQuality(connection));
+            }
             static const char *kApproval[] {"none", "pending", "accepted", "declined"};
             entry["approval"] = kApproval[static_cast<int>(client.approval)];
             entry["trusted"] = client.trusted;
@@ -5415,6 +5487,12 @@ json::object CoopSession::statusJson() const {
                 root["route"] = route.substr(0, 1500);
             }
             root["pingMs"] = _hostConnection ? _transport->pingMs(_hostConnection) : -1;
+            if (_hostConnection) {
+                root["link"] = linkJson(_transport->linkQuality(_hostConnection));
+            }
+            root["receiveGaps"] = _hostGap.gaps();
+            root["longestReceiveGapMs"] = static_cast<int64_t>(_hostGap.longestSeconds() * 1000.0);
+            root["silentMs"] = static_cast<int64_t>(_hostGap.silentFor(steadySeconds()) * 1000.0);
         }
         root["snapshotsApplied"] = _snapshotsApplied;
         root["snapshotsDropped"] = _snapshotsDropped;

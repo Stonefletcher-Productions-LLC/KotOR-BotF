@@ -1328,6 +1328,9 @@ private:
     uint64_t _snapshotsApplied {0};
     uint64_t _snapshotsDropped {0};
     uint64_t _bytesReceived {0};
+    uint64_t _messagesFromHost {0};
+    /** Silences in what comes from the host: a link that holds packets, then releases them in a batch. */
+    net::ReceiveGapTracker _hostGap;
     uint32_t _nextSeq {1};
     std::deque<net::CommandResult> _results;
     std::map<uint32_t, std::shared_ptr<VisualEffectPresenter::Request>> _clientVfx; // by host handle
@@ -1708,6 +1711,7 @@ private:
     bool reconnectPromptUp() const;
     void clientUpdateReconnect();
     void clientSendHello();
+    void clientTrackReceiveGap();
     void clientUpdateLogShare();
     void clientApplyEntity(const net::EntityRecord &record);
     /** A replica whose clip never reached its model (bound, or loaded, late): start it at the host's time now. */

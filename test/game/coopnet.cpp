@@ -185,6 +185,69 @@ TEST(CoopRateLimiter, allows_a_burst_per_second_then_slides) {
     EXPECT_TRUE(limiter.allow(130, 30));
 }
 
+// v0.2.14 playtest: the guest froze in combat while both games ran at 60 fps;
+// nothing came from the host for 2-5 s, then ~100 messages at once.
+TEST(ReceiveGapTracker, reports_a_silence_when_it_ends_with_what_came_at_once) {
+    net::ReceiveGapTracker tracker(1.0);
+    EXPECT_FALSE(tracker.update(10.0, 100, 50000)); // the first call only starts it
+    EXPECT_FALSE(tracker.update(10.032, 101, 50300));
+    // Polled every frame (16 ms) while nothing comes: nothing to report until it ends.
+    double t = 10.032;
+    for (int frame = 0; frame < 216; ++frame) {
+        t += 0.016;
+        EXPECT_FALSE(tracker.update(t, 101, 50300));
+    }
+    EXPECT_NEAR(tracker.silentFor(t), 3.456, 1e-6);
+
+    auto gap = tracker.update(t + 0.016, 198, 132000);
+    ASSERT_TRUE(gap);
+    EXPECT_NEAR(gap->seconds, 3.472, 1e-6);
+    EXPECT_EQ(97u, gap->messages);
+    EXPECT_EQ(81700u, gap->bytes);
+    EXPECT_EQ(1u, tracker.gaps());
+    EXPECT_NEAR(tracker.longestSeconds(), 3.472, 1e-6);
+
+    // Under the threshold: steady play with the odd late packet.
+    t += 0.016;
+    for (int frame = 0; frame < 50; ++frame) {
+        t += 0.016;
+        EXPECT_FALSE(tracker.update(t, 198, 132000));
+    }
+    EXPECT_FALSE(tracker.update(t + 0.016, 199, 132300)); // 0.816 s
+    EXPECT_EQ(1u, tracker.gaps());
+}
+
+TEST(ReceiveGapTracker, a_long_frame_of_our_own_is_not_the_peers_silence) {
+    net::ReceiveGapTracker tracker(1.0);
+    tracker.update(1.0, 10, 1000);
+    // A 5 s module load here: the host's messages waited for our next poll.
+    EXPECT_FALSE(tracker.update(6.0, 160, 40000));
+    EXPECT_EQ(0u, tracker.gaps());
+    // Polled every frame through a real silence: that one counts.
+    for (double t = 6.016; t < 8.0; t += 0.016) {
+        EXPECT_FALSE(tracker.update(t, 160, 40000));
+    }
+    EXPECT_TRUE(tracker.update(8.0, 250, 90000));
+    EXPECT_EQ(1u, tracker.gaps());
+}
+
+TEST(ReceiveGapTracker, a_new_transport_restarts_without_a_false_gap) {
+    net::ReceiveGapTracker tracker(1.0);
+    tracker.update(5.0, 400, 90000);
+    // A reconnect brings a transport whose totals start over.
+    EXPECT_FALSE(tracker.update(30.0, 3, 600));
+    EXPECT_FALSE(tracker.update(30.1, 4, 900));
+    EXPECT_EQ(0u, tracker.gaps());
+
+    tracker.reset();
+    EXPECT_DOUBLE_EQ(0.0, tracker.silentFor(100.0));
+    EXPECT_FALSE(tracker.update(100.0, 4, 900));
+    for (double t = 100.5; t < 102.6; t += 0.5) {
+        EXPECT_FALSE(tracker.update(t, 4, 900));
+    }
+    EXPECT_TRUE(tracker.update(103.0, 9, 2000));
+}
+
 // Command validation and the host session
 
 class CoopNetTest : public Test {
