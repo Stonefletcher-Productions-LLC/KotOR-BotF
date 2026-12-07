@@ -238,6 +238,10 @@ private:
                 if (input.moving) {
                     _hostLastInput = hostTicks;
                 }
+            } else {
+                // Overtaken (a reliable start or change behind an unreliable
+                // keepalive): the timeline puts it in its tick's place.
+                timeline.receive(input, hostNow);
             }
         }
         while (!_toGuest.empty() && _toGuest.begin()->first <= _now) {
@@ -256,7 +260,7 @@ private:
         hostEvents(hostTicks, host);
         if (timeline.active() && hostTicks > _hostLastInput + 12) {
             // kSteerTimeoutSeconds: the updates stopped coming.
-            timeline.stop();
+            timeline.timeout();
             ++hostTimeouts;
         }
         const bool allowed = hostAllows(hostTicks);
@@ -317,6 +321,8 @@ private:
             changed = sendInput(true, k.facing, k.run, true);
             break;
         case SteerSend::Change:
+            changed = sendInput(true, k.facing, k.run, true);
+            break;
         case SteerSend::Keepalive:
             changed = sendInput(true, k.facing, k.run, false);
             break;
@@ -699,6 +705,85 @@ TEST(CoopPredictHost, steering_again_after_a_timeout_never_steps_an_input_tick_t
     EXPECT_NEAR(1.2f, body.p.position.x, 1e-5f) << "six steps for ticks 10..15, none twice";
 }
 
+TEST(CoopPredictHost, keepalives_again_after_a_timeout_step_the_ticks_between_under_the_keys_held) {
+    // CI on #272 (the lossy run): lost keepalives timed the host out, and the
+    // next one started afresh from its own tick, skipping the ticks the guest
+    // stepped in between (a snap). The guest's changes go reliably, so it
+    // held the same keys meanwhile.
+    HostSteerTimeline timeline;
+    FakeBody body;
+    startSteering(timeline, body, {1, 10, true, kEast, true});
+    for (int i = 0; i < 5; ++i) {
+        timeline.tick(body, true); // 10..14
+    }
+    timeline.timeout();
+    EXPECT_FALSE(timeline.active());
+    for (int i = 0; i < 10; ++i) {
+        EXPECT_EQ(0, timeline.tick(body, true).steps) << "stopped meanwhile";
+    }
+    timeline.receive({5, 25, true, kEast, true});
+    for (int i = 0; i < 20 && timeline.cursor() <= 26u; ++i) {
+        timeline.tick(body, true);
+    }
+    EXPECT_GT(timeline.cursor(), 26u);
+    EXPECT_NEAR(0.2f * static_cast<float>(timeline.cursor() - 10u), body.p.position.x, 1e-4f)
+        << "each tick from 10 stepped once: none skipped, none twice";
+    EXPECT_EQ(5u, timeline.ackSeq());
+}
+
+TEST(CoopPredictHost, a_stop_after_a_timeout_ends_it_and_nothing_resumes) {
+    HostSteerTimeline timeline;
+    FakeBody body;
+    startSteering(timeline, body, {1, 10, true, kEast, true});
+    for (int i = 0; i < 5; ++i) {
+        timeline.tick(body, true);
+    }
+    timeline.timeout();
+    timeline.receive({5, 20, false, kEast, true});
+    timeline.tick(body, true);
+    EXPECT_EQ(5u, timeline.ackSeq());
+    const auto stopped = body.p;
+    timeline.receive({6, 40, true, kEast, true}); // a fresh start, with its margin
+    for (uint32_t i = 0; i < HostSteerTimeline::kStartMarginTicks; ++i) {
+        EXPECT_EQ(0, timeline.tick(body, true).steps);
+    }
+    EXPECT_LT(distance(stopped, body.p), 1e-6f) << "the ticks before the stop are not stepped again";
+}
+
+TEST(CoopPredictHost, a_start_overtaken_by_a_keepalive_still_steps_from_its_own_tick) {
+    // CI on #272 (the lossy run): a reliable start behind an unreliable
+    // keepalive sent after it was spent as stale, and the host started three
+    // ticks late. In its tick's place, it steps every tick the guest did.
+    HostSteerTimeline timeline;
+    FakeBody body;
+    timeline.receive({2, 13, true, kEast, true}, 100);
+    timeline.receive({1, 10, true, kEast, true}, 100);
+    for (uint64_t now = 101; now <= 120; ++now) {
+        timeline.tick(body, true, now);
+    }
+    ASSERT_TRUE(timeline.active());
+    EXPECT_GT(timeline.cursor(), 13u);
+    EXPECT_NEAR(0.2f * static_cast<float>(timeline.cursor() - 10u), body.p.position.x, 1e-4f) << "from tick 10";
+    EXPECT_EQ(2u, timeline.ackSeq());
+}
+
+TEST(CoopPredictHost, a_change_overtaken_by_a_keepalive_is_stepped_at_its_tick) {
+    HostSteerTimeline timeline;
+    FakeBody body;
+    startSteering(timeline, body, {1, 10, true, kEast, true});
+    for (int i = 0; i < 3; ++i) {
+        timeline.tick(body, true); // 10..12
+    }
+    timeline.receive({3, 15, true, kNorth, true}); // the keepalive after the turn
+    timeline.receive({2, 14, true, kNorth, true}); // the turn, late
+    for (int i = 0; i < 6; ++i) {
+        timeline.tick(body, true);
+    }
+    EXPECT_NEAR(0.2f * 4.0f, body.p.position.x, 1e-4f) << "east for ticks 10..13";
+    EXPECT_GT(body.p.position.y, 0.0f) << "north from 14";
+    EXPECT_EQ(3u, timeline.ackSeq());
+}
+
 TEST(CoopPredictHost, a_keepalive_that_arrives_late_takes_nothing_back) {
     // Review of #272, finding 1: a late keepalive rewound the steps past its
     // tick and stepped them again, under the same keys. A step into a
@@ -781,7 +866,7 @@ TEST(CoopPredictHost, an_input_tick_far_ahead_is_taken_within_a_second) {
     for (uint32_t i = 0; i < HostSteerTimeline::kStopWaitTicks && timeline.active(); ++i) {
         timeline.tick(body, true);
     }
-    EXPECT_FALSE(timeline.active()) << "a stop that far ahead ends it a few ticks after it arrives";
+    EXPECT_FALSE(timeline.active()) << "a stop that far ahead ends it within kStopWaitTicks of arriving";
     EXPECT_EQ(3u, timeline.ackSeq());
     const auto stopped = body.p;
     timeline.tick(body, true);

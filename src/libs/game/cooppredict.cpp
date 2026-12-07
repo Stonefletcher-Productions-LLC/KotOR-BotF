@@ -81,6 +81,25 @@ uint32_t HostSteerTimeline::reach(uint32_t from) const {
 void HostSteerTimeline::receive(const Input &received, uint64_t now) {
     advanceClock(now);
     Input input = received;
+    if ((_active || !_pending.empty()) && input.seq != 0 && input.seq < _newestSeq) {
+        // Overtaken by a newer one: into its tick's place, before a newer one
+        // of the same tick.
+        if (_active) {
+            input.tick = std::max(input.tick, _cursor > static_cast<uint32_t>(kMaxRewindTicks) ? _cursor - kMaxRewindTicks : 0u);
+        }
+        auto at = std::find_if(_pending.begin(), _pending.end(), [&input](const Pending &pending) {
+            return pending.input.tick > input.tick || (pending.input.tick == input.tick && pending.input.seq > input.seq);
+        });
+        _pending.insert(at, {input, _now});
+        while (_pending.size() > kMaxPending) {
+            _pending.pop_front();
+        }
+        return;
+    }
+    _newestSeq = std::max(_newestSeq, input.seq);
+    if (_active && _untimed && input.tick == 0) {
+        input.tick = _cursor; // no tick (a tool, a test): from the next step
+    }
     if (_active || !_pending.empty()) {
         // Steering under way: a tick the guest cannot mean (further ahead
         // than the host can step within a second, behind what the host can
@@ -152,10 +171,21 @@ void HostSteerTimeline::rewind(Body &body, TickResult &result) {
 HostSteerTimeline::TickResult HostSteerTimeline::tick(Body &body, bool allowed, uint64_t now) {
     advanceClock(now);
     TickResult result;
+    if (!_active && _timedOut && !_pending.empty() && _pending.front().input.moving &&
+        _pending.front().input.tick >= _cursor && _pending.front().input.tick - _cursor <= kMaxCreditTicks) {
+        // Going on after the timeout: the ticks since, under the keys held
+        // then, as the guest stepped them (the credit pays for them).
+        _active = true;
+        _resumable = false;
+        _timedOut = false;
+        _current = _held;
+        _ring.clear();
+    }
     // Not steering: the next moving input starts it; a stop is acknowledged.
     while (!_active && !_pending.empty()) {
         const Pending front = _pending.front();
         if (!front.input.moving) {
+            _timedOut = false;
             _pending.pop_front();
             _current = front.input;
             _ackSeq = front.input.seq;
@@ -171,10 +201,12 @@ HostSteerTimeline::TickResult HostSteerTimeline::tick(Body &body, bool allowed, 
                 return result; // the start margin (none for an input with no tick: a tool, a test)
             }
             _cursor = front.input.tick;
+            _untimed = front.input.tick == 0;
         }
         _pending.pop_front();
         _active = true;
         _resumable = false;
+        _timedOut = false;
         _current = front.input;
         _ring.clear();
     }
@@ -197,7 +229,7 @@ HostSteerTimeline::TickResult HostSteerTimeline::tick(Body &body, bool allowed, 
         return result;
     }
     uint32_t target = _cursor + 1; // one step a tick
-    if (!_pending.empty() && _pending.back().input.tick > _cursor + kCatchUpTicks + kStartMarginTicks) {
+    if (!_untimed && !_pending.empty() && _pending.back().input.tick > _cursor + kCatchUpTicks + kStartMarginTicks) {
         // Behind the guest (a stall here): a second step this tick.
         ++target;
     }
@@ -208,7 +240,8 @@ HostSteerTimeline::TickResult HostSteerTimeline::tick(Body &body, bool allowed, 
     }
     // Each step (or tick held) costs a host tick gone by: a guest whose
     // ticks run fast does not run its creature fast.
-    while (_active && _cursor < target && _credit > 0) {
+    // (An input with no tick, from a tool or a test, steps once a call.)
+    while (_active && _cursor < target && (_credit > 0 || _untimed)) {
         // The inputs due by this tick (a late one that could not be rewound applies from now).
         while (!_pending.empty() && _pending.front().input.tick <= _cursor) {
             _current = _pending.front().input;
@@ -241,12 +274,25 @@ HostSteerTimeline::TickResult HostSteerTimeline::tick(Body &body, bool allowed, 
         _ackSeq = _current.seq;
         _ackTick = _cursor;
         ++_cursor;
-        --_credit;
+        if (_credit > 0) {
+            --_credit;
+        }
     }
     return result;
 }
 
+void HostSteerTimeline::timeout() {
+    const bool steering = _active || !_pending.empty();
+    const Input held = _current;
+    stop();
+    if (steering && held.moving) {
+        _timedOut = true;
+        _held = held;
+    }
+}
+
 void HostSteerTimeline::stop() {
+    _timedOut = false;
     if (_active || !_pending.empty()) {
         _resumable = true;
     }
@@ -268,6 +314,9 @@ void HostSteerTimeline::reset() {
     _clockStarted = false;
     _creditNow = 0;
     _credit = 0;
+    _untimed = false;
+    _held = Input();
+    _newestSeq = 0;
 }
 
 // Guest
@@ -605,9 +654,15 @@ Reconciled GuestPredictor::reconcile(Body &body, const OwnAck &ack) {
         }
         _history.pop_front();
     }
+    const bool steering = ack.state == AckState::Steering;
     if (_haveAck && coveredTicks > 0) {
         const float hostMoved = glm::length(ack.pose.position - _ackPose.position);
-        if (!_blocked && covered > kBlockedMinimum && hostMoved < kBlockedShare * covered) {
+        // A host that walked where this side ran (a change it had not had)
+        // is not blocked, nor one that was not stepping it then (it stopped
+        // on its timeout, or had not started).
+        const float walked = _walkSpeed * _tickSeconds * static_cast<float>(coveredTicks);
+        if (!_blocked && _ackSteering && steering && covered > kBlockedMinimum &&
+            hostMoved < kBlockedShare * (walked > 0.0f ? std::min(covered, walked) : covered)) {
             _blocked = true;
             ++_stats.blocked;
         } else if (_blocked && nominal > 0.0f && hostMoved >= kBlockedShare * nominal) {
@@ -615,6 +670,7 @@ Reconciled GuestPredictor::reconcile(Body &body, const OwnAck &ack) {
         }
     }
     _haveAck = true;
+    _ackSteering = steering;
     _ackTick = ack.tick;
     _ackPose = ack.pose;
 
@@ -710,6 +766,7 @@ void GuestPredictor::reset(const char *why) {
     _history.clear();
     _haveAck = false;
     _ackState = AckState::Idle;
+    _ackSteering = false;
     _ackTick = 0;
     _offset = _offsetPrevious = glm::vec3(0.0f);
     _smoothLeft = 0.0f;

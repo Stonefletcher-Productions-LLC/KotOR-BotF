@@ -143,13 +143,18 @@ public:
     static constexpr uint32_t kStartMarginTicks = 2;
     /** An input tick further ahead than the host can step within this many ticks (a second) is taken as that far. */
     static constexpr uint32_t kMaxAheadTicks = 30;
-    /** A stop that is the newest input is taken this many host ticks after it arrived, before its tick if need be. */
-    static constexpr uint32_t kStopWaitTicks = 8;
     /**
      * Host ticks gone by without a step are saved up to this many (two
      * seconds): after a stall the host catches up that far, and no further.
      */
     static constexpr uint32_t kMaxCreditTicks = 60;
+    /**
+     * A stop that is the newest input is taken this many host ticks after it
+     * arrived, before its tick if need be: longer than the furthest behind a
+     * host can be that is catching up (after a stall the stop arrives while
+     * it still is).
+     */
+    static constexpr uint32_t kStopWaitTicks = kMaxCreditTicks + kMaxAheadTicks;
     static constexpr size_t kMaxPending = 256;
 
     struct TickResult {
@@ -160,7 +165,12 @@ public:
         bool kept {false};    // a late input was not rewound past a step into or out of a trigger
     };
 
-    /** A newer steering input (the caller drops stale seqs), arriving at host time `now`. */
+    /**
+     * A steering input, arriving at host time `now`. One older (by seq) than
+     * one already received is put in its tick's place: a reliable start
+     * overtaken by an unreliable update after it still starts the steering
+     * from its own tick.
+     */
     void receive(const Input &input, uint64_t now);
     /** The same, at the time of the last tick. */
     void receive(const Input &input) { receive(input, _now); }
@@ -180,6 +190,13 @@ public:
      * then delivered its backlog walked the stalled ticks over again).
      */
     void stop();
+    /**
+     * The guest's updates stopped coming (the host's timeout): stop(), but
+     * steering that goes on within kMaxCreditTicks steps the ticks in between
+     * under the keys held before. The guest's changes go reliably, so it held
+     * those keys meanwhile (the lost updates were keepalives).
+     */
+    void timeout();
     void reset();
 
     bool active() const { return _active; }
@@ -206,6 +223,10 @@ private:
 
     bool _active {false};
     bool _resumable {false}; // stopped by the host (a timeout, a refusal), not by the guest's stop
+    bool _timedOut {false};  // stopped by timeout(): the keys held then (_held) go on
+    bool _untimed {false};   // started by an input with no tick (a tool, a test): one step a call, no credit
+    Input _held;
+    uint32_t _newestSeq {0};
     uint32_t _cursor {0};    // the next input tick to step
     Input _current;
     std::deque<Pending> _pending;
@@ -287,7 +308,11 @@ public:
     static constexpr float kSmoothSeconds = 0.1f;
     /** A correction fades out no faster than this, m/s. */
     static constexpr float kMaxCorrectionSpeed = 6.0f;
-    /** The host covered less than this share of what this side covered: blocked there. */
+    /**
+     * The host covered less than this share of what this side covered, and
+     * of a walk over the same ticks, both states under steering: blocked
+     * there. (A host walking where this side runs, a lost change, is not.)
+     */
     static constexpr float kBlockedShare = 0.5f;
     /** Covered at least this far before a shortfall counts as blocked. */
     static constexpr float kBlockedMinimum = 0.05f;
@@ -380,6 +405,7 @@ private:
     std::deque<Entry> _history;
     bool _haveAck {false};
     AckState _ackState {AckState::Idle};
+    bool _ackSteering {false}; // the last host state taken was stepped under steering
     uint32_t _ackTick {0};
     Pose _ackPose;
     float _runSpeed {0.0f};

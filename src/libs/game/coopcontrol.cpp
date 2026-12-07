@@ -74,9 +74,17 @@ void CoopSession::hostHandleSteer(HostClient &client, const Steer &steer) {
     }
     uint64_t tick = _game.tickCount();
     if (client.steerSeen && steer.seq <= client.steer.seq) {
-        // Updates travel unreliably: an older one arriving late is spent.
+        // Overtaken: a reliable start or change behind an unreliable
+        // keepalive sent after it. The newest seq stays the session's steer;
+        // the timeline still steps it from its own tick (a start taken late
+        // missed the steps between).
         ++client.steersDropped;
         ++client.steersStale;
+        const uint32_t controlled = hostControlledId(client);
+        if (steer.seq < client.steer.seq && steer.tick != 0 && controlled != 0 && steer.actor == controlled &&
+            client.steer.actor == controlled && client.steerTimeline.busy()) {
+            client.steerTimeline.receive(steerInput(steer), hostSteerNow());
+        }
         return;
     }
     // Over the rate is counted, never dropped. A link that stalls delivers
@@ -182,8 +190,9 @@ void CoopSession::hostApplySteering() {
         uint32_t controlled = hostControlledId(client);
         if (client.steer.moving && tick > client.steerTick + timeout) {
             // The updates stopped coming (a lost link, a frozen client): stop.
+            // If they come again, the ticks between go under the keys held.
             client.steer.moving = false;
-            client.steerTimeline.stop();
+            client.steerTimeline.timeout();
         }
         const auto heldUntil = tick + static_cast<uint64_t>(std::ceil(kSteerHeldSeconds * static_cast<float>(_game.tickRate())));
         bool moved = false;
@@ -380,8 +389,8 @@ bool CoopSession::clientSendSteer(bool moving, float facing, bool run, bool reli
     auto input = steerInput(steer);
     _guestInputs.schedule(input, _inputTick);
     steer.tick = input.tick;
-    // Starts and stops go reliably; the updates in between are superseded
-    // by the next one anyway (the host keeps the newest seq).
+    // Starts, changes and stops go reliably; a keepalive is superseded by
+    // the next one anyway.
     _transport->send(_hostConnection, encode(steer), reliable ? SendMode::Reliable : SendMode::Unreliable);
     _steerFacing = steer.facing; // as sent: the prediction steps with what the host steps with
     _steerRun = run;
@@ -489,6 +498,10 @@ void CoopSession::clientSteer(float dt) {
         changed = clientSendSteer(true, facing, !walk, true);
         break;
     case SteerSend::Change:
+        // Reliably: a turn or a walk/run lost (and the keepalives after it)
+        // put the host's creature metres from the guest's.
+        changed = clientSendSteer(true, facing, !walk, true);
+        break;
     case SteerSend::Keepalive:
         // (A keepalive carries the small turns below kSteerFacingStep.)
         changed = clientSendSteer(true, facing, !walk, false);
