@@ -15194,6 +15194,121 @@ TEST_F(CoopQuickReconnectTest, a_failed_quick_reconnect_returns_to_the_join_page
     EXPECT_TRUE(shows("Join by invite"));
 }
 
+// Easter-egg stage props (easteregg.h): the host spawns Jar Jar Binks in the
+// Taris apartment and sends him to guests as an ownerless stand-in whose
+// template field names his row; a guest builds the same inert prop and
+// drops it when the host removes him.
+
+TEST_F(CoopCastSessionTest, jar_jar_goes_to_guests_as_an_ownerless_stand_in_and_the_wire_drops_him_with_the_option) {
+    enterModule("tar_m02af");
+    _engine.options().game.easterEggs = true;
+    join();
+    tick();
+    _client.inbox.clear();
+    _game->setCoopSession(_session); // the director finds the session through the game
+    _game->stageProps().lenient = true;
+    _game->stageProps().update(*_game);
+    tick();
+    auto area = _game->module()->area();
+    uint32_t propId = 0;
+    int props = 0;
+    for (const auto &object : area->getObjectsByType(ObjectType::Creature)) {
+        if (std::static_pointer_cast<Creature>(object)->isStageProp()) {
+            propId = object->id();
+            ++props;
+        }
+    }
+    ASSERT_EQ(1, props) << "spawned once";
+    EXPECT_TRUE(_session->isStandIn(propId)) << "the host's targeting and bench rules treat him as a stand-in";
+    EXPECT_NE(propId, controlledId()) << "no guest owns him";
+    bool sent = false;
+    for (const auto &snapshot : _client.take<net::Snapshot>(net::MessageType::Snapshot)) {
+        for (const auto &record : snapshot.entities) {
+            if (record.state.id == propId && !record.state.resref.empty()) {
+                sent = true;
+                EXPECT_NE(std::string::npos, record.state.resref.find(":coop_egg_jarjar")) << record.state.resref;
+                EXPECT_EQ(std::string(kStagePropTag), record.state.tag);
+                EXPECT_EQ(48, record.state.appearance);
+                EXPECT_EQ(64, record.state.look.headRow) << "his Twi'lek head goes with him";
+                EXPECT_TRUE(record.state.look.playerName.empty()) << "no name tag: nobody plays him";
+            }
+        }
+    }
+    EXPECT_TRUE(sent);
+
+    // The host turns the option off: he goes, and the guests are told to drop him.
+    _engine.options().game.easterEggs = false;
+    _game->stageProps().update(*_game);
+    EXPECT_FALSE(_session->isStandIn(propId));
+    CoopSession::flushDestroyedObjects(*area); // what Area::update does on the host
+    _client.inbox.clear();
+    tick();
+    bool removed = false;
+    for (const auto &snapshot : _client.take<net::Snapshot>(net::MessageType::Snapshot)) {
+        for (const auto &record : snapshot.entities) {
+            removed |= record.state.id == propId && record.fields == net::kFieldRemoved;
+        }
+    }
+    EXPECT_TRUE(removed);
+    _game->setCoopSession(nullptr);
+}
+
+TEST_F(CoopClientSessionTest, a_guest_builds_the_host_s_jar_jar_as_an_inert_prop_and_drops_him_with_the_host) {
+    std::vector<std::vector<std::string>> appearanceRows(500, {"S", "6"});
+    ON_CALL(_engine.resourceModule().twoDas(), get("appearance")).WillByDefault(Return(standInTable({"modeltype", "race"}, appearanceRows)));
+    constexpr uint32_t kHostProp = 9300;
+    net::EntityRecord record;
+    record.fields = net::kFieldAllMask & ~net::kFieldRemoved;
+    record.state.id = kHostProp;
+    record.state.type = static_cast<uint8_t>(ObjectType::Creature);
+    record.state.resref = coopStandInResRef(48, 0, kHostProp, stagePropTemplate(0));
+    record.state.tag = kStagePropTag;
+    record.state.displayName = "Jar Jar Binks";
+    record.state.appearance = 48;
+    record.state.position = {79.8f, 140.8f, 0.25f};
+    record.state.hp = 10;
+    record.state.maxHp = 10;
+    record.state.faction = static_cast<uint8_t>(Faction::Player);
+    record.state.flags = net::kFlagVisible | net::kFlagSelectable;
+    TestCoopSession::applyEntity(*_session, record);
+    auto local = std::dynamic_pointer_cast<Creature>(_session->localObjectForHost(kHostProp));
+    ASSERT_TRUE(local);
+    EXPECT_TRUE(local->isStageProp()) << "the same inert prop on this screen";
+    EXPECT_EQ(0, local->stagePropRow());
+    EXPECT_EQ("Jar Jar Binks", local->name());
+    EXPECT_EQ(48, local->appearance());
+    EXPECT_EQ(64, local->headRow()) << "the same Twi'lek head";
+    EXPECT_EQ(std::string(kStagePropTag), local->tag());
+    EXPECT_TRUE(local->isPuppet());
+    EXPECT_TRUE(local->plotFlag());
+    EXPECT_TRUE(local->conversation().empty());
+    EXPECT_FALSE(_game->party().isMember(*local));
+    EXPECT_TRUE(isUnsavedObject(*local));
+    EXPECT_FLOAT_EQ(79.8f, local->position().x);
+    int props = 0;
+    for (const auto &object : _area->getObjectsByType(ObjectType::Creature)) {
+        props += std::static_pointer_cast<Creature>(object)->isStageProp() ? 1 : 0;
+    }
+    EXPECT_EQ(1, props) << "one Jar Jar on the guest's screen";
+    // A click on the guest's screen floats a line there, no command to the host.
+    EXPECT_FALSE(stagePropClicked(*_game, *local).empty());
+    // His neon sign hangs over the replica too, drawn from it on this screen.
+    auto signs = stagePropSigns(*_game);
+    ASSERT_EQ(1u, signs.size());
+    EXPECT_EQ(local->id(), signs[0].creatureId);
+
+    // The host removes him: the guest drops the replica.
+    const uint32_t localId = local->id();
+    local.reset();
+    net::EntityRecord removed;
+    removed.fields = net::kFieldRemoved;
+    removed.state.id = kHostProp;
+    TestCoopSession::applyEntity(*_session, removed);
+    TestCoopSession::flushDestroyed(*_session, *_area);
+    EXPECT_EQ(nullptr, _session->localObjectForHost(kHostProp));
+    EXPECT_EQ(nullptr, _game->getObjectById(localId)) << "gone from the guest's world";
+}
+
 // Live playtest (2026-12-06): the guest heard no death cries, in combat or in
 // the Endar Spire's scripted fights. A copy is put into its dead state by the
 // host's vitals and never runs the death lifecycle that plays the cry.

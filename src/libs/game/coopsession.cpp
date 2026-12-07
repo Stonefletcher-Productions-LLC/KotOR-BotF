@@ -30,6 +30,7 @@
 #include "reone/game/gui/credits.h"
 #include "reone/game/gui/dialog.h"
 #include "reone/game/location.h"
+#include "reone/game/easteregg.h"
 #include "reone/game/object/area.h"
 #include "reone/game/object/creature.h"
 #include "reone/game/object/door.h"
@@ -1138,9 +1139,25 @@ void CoopSession::hostDetectModuleChange() {
         client.inventorySent.clear();
         client.sheetSent.clear();
     }
-    // The stand-ins stayed with the old module's objects.
-    _standInSource.clear();
-    _standInTemplate.clear();
+    // The stand-ins stayed with the old module's objects, except an
+    // easter-egg prop (easteregg.h) the director already spawned in the new
+    // one: the director can run in the frame the module changes before this
+    // does, and a prop whose registration went here would reach guests with
+    // no template to build it from.
+    std::map<uint32_t, uint32_t> keptSource;
+    std::map<uint32_t, std::string> keptTemplate;
+    for (const auto &[id, source] : _standInSource) {
+        auto templ = _standInTemplate.find(id);
+        auto creature = _game.getObjectById<Creature>(id);
+        const bool prop = templ != _standInTemplate.end() && stagePropRowForTemplate(templ->second) >= 0 && creature &&
+                          creature->isStageProp();
+        if (source == id && prop && isInArea(*current->area(), *creature)) {
+            keptSource[id] = source;
+            keptTemplate[id] = templ->second;
+        }
+    }
+    _standInSource = std::move(keptSource);
+    _standInTemplate = std::move(keptTemplate);
     _lootBaseline.clear();
     if (_ready.active()) {
         _ready.reset();

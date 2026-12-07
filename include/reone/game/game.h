@@ -85,6 +85,7 @@
 #include "gui/popupcolors.h"
 #include "journal.h"
 #include "coopchatui.h"
+#include "easteregg.h"
 #include "keymap.h"
 #include "padinput.h"
 #include "location.h"
@@ -419,6 +420,8 @@ public:
      * the runtime session retires: a resref may then name other content.
      */
     CoopScriptAnalysis &coopScriptAnalysis();
+    /** Easter-egg stage props (easteregg.h). */
+    StagePropDirector &stageProps() { return _stageProps; }
     /** The co-op chat line the player types into, for the HUD to draw. */
     const CoopChatInput &chatInput() const { return _chatInput; }
 
@@ -3395,6 +3398,9 @@ private:
         bool smartCompanions {false};
         graphics::GraphicsOptions graphics; // Enhanced preset settings at launch
     } _launchOptions;
+
+    // Easter-egg stage props (easteregg.h): kept in step each few ticks.
+    StagePropDirector _stageProps;
 
     void loadUserSettings();
     /** Keys the in-game keymap dispatches itself (p1_ui.md, "Key bindings"). */
