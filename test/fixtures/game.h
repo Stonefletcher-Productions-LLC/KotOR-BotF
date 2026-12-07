@@ -384,6 +384,8 @@ public:
     // The autosave timer is private and only advances in a running module.
     static void advancePlayedTime(Game &game, float dt);
     static bool autosavesOnEntering(Game &game, const std::string &module);
+    // Whether the save sink refuses an entry autosave (a co-op guest's, #175).
+    static bool entryAutosaveRefused(Game &game);
     static void recordCoopState(Game &game, float frameTime);
     static void setCameraType(Game &game, CameraType type);
     static bool dispatchKeyAction(Game &game, KeyAction action);

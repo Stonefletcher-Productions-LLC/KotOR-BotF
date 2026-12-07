@@ -4936,6 +4936,7 @@ json::object CoopSession::statusJson() const {
         }
         root["joinQueue"] = std::move(joinQueue);
         root["guestRecords"] = _guests.size();
+        root["guestReplacementsIgnored"] = _guestReplacementsIgnored; // #175
         if (pairedMode()) {
             // What paired guests' separate bags and wallets put into the party's pool.
             root["pairedPooledItems"] = _pairedBagItemsPooled;

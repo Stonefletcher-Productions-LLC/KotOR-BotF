@@ -647,6 +647,12 @@ public:
      * yet whether to continue with it or create a new one for this game.
      */
     bool clientGuestChoicePending() const { return isClient() && !_guestSent && _savedGuest.has_value(); }
+    /**
+     * Client: character generation is open making this game's character
+     * (a first join, or "Create a new character"). A reconnect meanwhile
+     * neither sends the saved character nor offers the choice again (#175).
+     */
+    bool clientCreatingGuest() const;
     /** Client: answer that choice (the prompt's buttons, the harness). False when there is none. */
     bool clientChooseGuest(bool newCharacter);
     /**
@@ -1108,7 +1114,8 @@ private:
     bool _guestSent {false};
     // Paired: the saved character the player may continue with, until they choose.
     std::optional<net::GuestCharacter> _savedGuest;
-    bool _guestCreating {false};       // "Create a new character" chosen: character generation is open
+    bool _guestCreating {false};       // character generation is open for this game's character (first join or "Create a new character")
+    uint64_t _guestReplacementsIgnored {0}; // host: characters a guest sent after the one the host kept (#175)
     uint64_t _guestChoiceSerial {0};   // the confirm popup showing the choice
     uint64_t _helloToken {0};          // the rejoin token the hello presented
     bool _moduleHeld {false}; // a ModuleInfo waiting for the guest character
