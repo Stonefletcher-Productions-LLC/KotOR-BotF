@@ -17173,3 +17173,48 @@ TEST_F(CoopGuestCommandTest, an_order_given_while_the_link_is_down_is_not_droppe
     EXPECT_TRUE(shownQueue().empty());
     EXPECT_TRUE(sentToHost().empty());
 }
+
+// #253: a scene holds the guest's own character (uncommandable); the host
+// answers Busy. The order does not sit pending: it goes and says why.
+TEST_F(CoopGuestCommandTest, an_order_given_while_a_scene_holds_the_character_says_why_and_does_not_stay_pending) {
+    const uint32_t seq = _session->submitCommand(attackOnSith());
+    ASSERT_EQ(1u, shownQueue().size());
+    hostAnswers(seq, false, net::CommandReject::Busy, 30);
+    _session->pollNetwork();
+    EXPECT_TRUE(shownQueue().empty());
+    const auto notice = coopRejectionNotice(net::CommandReject::Busy);
+    ASSERT_FALSE(notice.empty());
+    EXPECT_EQ(1, TestCoopSession::noticeCount(*_session, notice));
+
+    // Pressed again through the scene: asked again each time (the scene may
+    // have ended), told once in a while.
+    _session->clientCommandFrame(0.5f);
+    const uint32_t again = _session->submitCommand(attackOnSith());
+    ASSERT_NE(seq, again);
+    hostAnswers(again, false, net::CommandReject::Busy, 45);
+    _session->pollNetwork();
+    EXPECT_TRUE(shownQueue().empty());
+    EXPECT_EQ(1, TestCoopSession::noticeCount(*_session, notice));
+}
+
+// #273: the link drops with orders on their way. They are not shown through
+// the reconnect, nor stale after it.
+TEST_F(CoopGuestCommandTest, pending_orders_go_when_the_link_drops_and_are_not_shown_after_the_rejoin) {
+    _session->submitCommand(attackOnSith());
+    ASSERT_EQ(1u, shownQueue().size());
+    ASSERT_EQ(1u, _session->commandFeedback().unanswered());
+
+    TestCoopSession::setReconnecting(*_session);
+    _session->clientCommandFrame(1.0f / 60.0f);
+    EXPECT_TRUE(shownQueue().empty());
+    EXPECT_EQ(0u, _session->commandFeedback().unanswered());
+
+    // Back in: nothing of before shows, and the same order can be given at once.
+    TestCoopSession::joinLoaded(*_session);
+    _session->clientCommandFrame(1.0f / 60.0f);
+    EXPECT_TRUE(shownQueue().empty());
+    sentToHost();
+    EXPECT_NE(0u, _session->submitCommand(attackOnSith()));
+    EXPECT_EQ(1u, sentToHost().size());
+    EXPECT_EQ(1u, shownQueue().size());
+}

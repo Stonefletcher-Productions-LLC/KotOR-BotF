@@ -5177,7 +5177,11 @@ void CoopSession::clientCommandFrame(float frameSeconds) {
     _commandFeedback.setEpoch(_module.generation, static_cast<uint32_t>(_reconnects));
     _commandFeedback.update(frameSeconds, _appliedTick);
     if (_clientState != ClientState::Joined) {
-        return; // the reconnect prompt says what is wrong
+        // The link dropped: the host answers nothing that was on its way, so
+        // nothing stays pending through the reconnect or shows stale after
+        // it. The reconnect prompt says what is wrong.
+        _commandFeedback.reset();
+        return;
     }
     if (_commandFeedback.takeSlow()) {
         clientCommandNotice("Waiting for the host to answer...");

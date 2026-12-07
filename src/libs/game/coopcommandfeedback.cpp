@@ -125,7 +125,9 @@ std::string coopRejectionNotice(CommandReject reason) {
     case CommandReject::PointInvalid:
         return "Cannot do that there";
     case CommandReject::Busy:
-        return "Not now: the host is in a scene or loading";
+        // The host's scene or load, or a scene that holds this player's own
+        // character (it takes no orders until the scene lets it go).
+        return "Not now: a scene or a load is running";
     case CommandReject::RateLimited:
         return "Too many orders at once: slow down";
     case CommandReject::NotSupported:
