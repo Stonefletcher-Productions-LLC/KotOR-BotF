@@ -53,16 +53,10 @@ namespace reone {
 namespace game {
 
 std::shared_ptr<Creature> Game::viewedCreature() const {
-    if (_coop && _coop->isClient() && _coop->ordinaryHub()) {
-        if (auto viewed = _coop->clientViewedCreature()) return viewed;
-    }
     return _party.getLeader();
 }
 
 std::shared_ptr<Creature> Game::viewedPartyMember(int index) const {
-    if (_coop && _coop->isClient() && _coop->ordinaryHub()) {
-        return index == 0 ? viewedCreature() : nullptr;
-    }
     return _party.getMember(index);
 }
 

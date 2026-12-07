@@ -141,8 +141,7 @@ void CoopSession::hostApplySteering() {
             probe.actor = controlled;
             CoopCommandTargets targets;
             bool own = controlled != 0 && controlled == client.guestId;
-            auto reason = validateCoopCommand(_game, probe, controlled, targets, own || ordinaryHub(),
-                                              guestsOwnInventories());
+            auto reason = validateCoopCommand(_game, probe, controlled, targets, own, guestsOwnInventories());
             if (reason == CommandReject::None && hostGuestHeldForScene(client, controlled)) {
                 reason = CommandReject::Busy; // Paired Mode: held still for the host's scene (#172)
             }

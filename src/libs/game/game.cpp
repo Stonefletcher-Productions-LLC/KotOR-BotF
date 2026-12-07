@@ -12360,6 +12360,13 @@ void Game::finishPostDialogCharacterSwitch() {
     if (_screen == Screen::PartySelection) {
         return;
     }
+    // Host Co-op: the lead never goes back to a companion the host may not
+    // lead, the guest's partner or one a guest plays (Party::canPlayerLead).
+    // Story Mode let the host's leader become a guest's companion this way;
+    // the PC keeps the lead instead (issue #245).
+    if (companion && _coop && _coop->isHost() && !_party.canPlayerLead(*companion)) {
+        return;
+    }
     // The lead passes to the next member, one step at a time, until the
     // companion leads; each step is a leader change of its own. A companion
     // that is gone never leads, so the lead goes once round the party.

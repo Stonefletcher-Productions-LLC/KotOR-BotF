@@ -31,7 +31,9 @@ with the existing host override.
 two-player only (issue #245). The Co-op screen and the launchers no longer
 offer it, and `--coop-mode story` or `coop-mode=story` from an older shortcut
 or reone.cfg hosts Host Co-op instead, so Three-Player saves load as Host
-Co-op. The host retains authority over dialogue and scripted party changes.
+Co-op. The host retains authority over dialogue and scripted party changes,
+but never leads the guest's partner: a conversation's character switch, the
+party screens and the leader's death leave the guest's partner with the guest.
 
 Command-line hosts use `--coop-mode paired` (the default).
 Guests joining from the menu or using `--join` follow the host's mode by
@@ -49,8 +51,9 @@ out are discarded and are not replayed.
 The host's save keeps the co-op party metadata in `coop_party.json` beside the
 save. It records:
 
-- **`players`**: each guest's companion, by name and roster slot (written by
-  Host Three-Player; kept when a save is loaded). Runtime object IDs are not saved.
+- **`players`**: each guest's companion, by name and roster slot, written by
+  Host Three-Player. It is still checked when a save loads, so a malformed file
+  is refused, but it is no longer used: a save made now writes it empty.
 - **`pairedNpc`**: the Host Co-op guest's companion. The host's pair is the
   protagonist and the other fielded companion. The guest's own character is
   saved on the guest's computer. The host's save leaves it out but does not
@@ -62,9 +65,8 @@ save. It records:
 
 These rules apply when a campaign is played again:
 
-- **New session.** Guests named in the save get their companions back, in any
-  joining order. In Host Co-op the guest's pair comes back, and the host keeps
-  the other companion. A save that remembers no players, such as a retail or
+- **New session.** The guest's pair comes back, and the host keeps the other
+  companion. A save that remembers no players, such as a retail or
   solo save, uses the layout chosen when hosting started.
 - **Reconnect.** A guest who drops keeps their seat and companion for a rejoin
   with their token. The AI controls the companion meanwhile, and queued orders
@@ -93,8 +95,8 @@ These rules apply when a campaign is played again:
   the guest, with the same notice and no choice. Saving and loading during the
   override keeps the original choice. When the companion returns, it goes back
   to the same guest without a party selection.
-- **Loading during a session.** Loading a save brings back the companion
-  choices that save records.
+- **Loading during a session.** Loading a save brings back the partner choice
+  that save records.
 
 ## Shared inventory and credits
 
@@ -161,7 +163,7 @@ extra damage. With fewer companions, extra HP is capped at 50% to keep the
 opening manageable. Without the guest present in the area, scaling is off.
 Knockouts and switching controlled characters do not reduce the party count.
 Setting `coop-enemy-scaling=0` disables these bonuses; the normal game difficulty
-setting still applies. Story Mode retains its existing scaling curve.
+setting still applies.
 
 Scaling changes preserve a wounded enemy's remaining HP percentage, rounded to
 whole HP with at least 1 HP for a living enemy. Scaling does not change challenge

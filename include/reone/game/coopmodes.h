@@ -11,10 +11,9 @@ namespace game {
 
 /**
  * Bonds of the Force is two-player only (issue #245): a host plays Host Co-op
- * (Paired Mode, "paired"). Host Three-Player (Story Mode, "story") is no
- * longer offered. Story Mode's code stays for now (later stages remove it), so
- * the internal session still accepts "story"; only what a player can choose
- * changes here.
+ * (Paired Mode, "paired"). Host Three-Player (Story Mode, "story") is gone:
+ * a "story" from an older reone.cfg, launcher, shortcut or caller is mapped to
+ * Host Co-op (coopPlayerHostMode), here and in the CoopSession constructor.
  */
 struct CoopHostModeChoice {
     std::string label; ///< the button text, as the Co-op screen and the launchers name it

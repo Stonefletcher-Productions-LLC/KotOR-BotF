@@ -299,33 +299,12 @@ bool CoopSession::isStandIn(uint32_t creatureId) const {
     return isHost() && creatureId != 0 && _standInSource.count(creatureId) != 0;
 }
 
-bool CoopSession::ordinaryHub() const {
-    auto module = _game.module();
-    return !usesGuestCharacters() && module &&
-           (boost::iequals(module->name(), "tar_m02af") || boost::iequals(module->name(), "ebo_m12aa"));
-}
-
-std::vector<int> CoopSession::hubDeparturePreferences() const {
-    std::vector<int> result;
-    if (!isHost() || !ordinaryHub()) return result;
-    for (const auto &[connection, client] : _clients) {
-        if (!client.welcomed || !hostApproved(client)) continue;
-        auto remembered = _partyPreferences.find(client.name);
-        if (remembered == _partyPreferences.end()) continue;
-        int npc = remembered->second;
-        RosterIdentity identity {RosterKind::Npc, npc};
-        if (_game.party().isRosterAvailable(identity) && _game.party().isRosterSelectable(identity) &&
-            std::find(result.begin(), result.end(), npc) == result.end()) result.push_back(npc);
-    }
-    return result;
-}
-
 std::string CoopSession::serializePartyPreferences() const {
     const bool hasPairedPreference = _pairedGuestNpc >= 0;
-    if (_partyPreferences.empty() && !hasPairedPreference && _pooledGuestFiles.empty()) return {};
-    boost::json::object players;
-    for (const auto &[name, npc] : _partyPreferences) players[name] = npc;
-    boost::json::object preferences {{"version", 1}, {"players", std::move(players)}};
+    if (!hasPairedPreference && _pooledGuestFiles.empty()) return {};
+    // "players" stays, empty, so an older build still reads the file: Story
+    // Mode's per-player companions went with issue #245.
+    boost::json::object preferences {{"version", 1}, {"players", boost::json::object()}};
     if (hasPairedPreference) preferences["pairedNpc"] = _pairedGuestNpc;
     // Two-player only (issue #245): no "seats" entry. Host Co-op has one guest
     // seat, so the seat count a Three-Player checkpoint recorded is not written.
@@ -345,7 +324,6 @@ std::string CoopSession::serializePartyPreferences() const {
 
 bool CoopSession::restorePartyPreferences(const std::string &text) {
     // Loading an earlier or retail save must never inherit future preferences.
-    _partyPreferences.clear();
     _pairedGuestNpc = -1;
     // Which guest bags were pooled belongs to the checkpoint too: an earlier
     // save's party pool does not hold them (#209).
@@ -394,12 +372,11 @@ bool CoopSession::restorePartyPreferences(const std::string &text) {
             if (fingerprint != 0) pooled.insert(fingerprint);
         }
     }
-    std::map<std::string, int> parsed;
+    // A Three-Player checkpoint's per-player companions are still checked, so a
+    // malformed file is refused as before, but Host Co-op does not use them.
     for (const auto &[name, slot] : players->as_object()) {
         if (name.empty() || name.size() > 128 || !slot.is_int64() || slot.as_int64() < 0 || slot.as_int64() >= 12) return false;
-        parsed.emplace(std::string(name.data(), name.size()), static_cast<int>(slot.as_int64()));
     }
-    _partyPreferences = std::move(parsed);
     _pooledGuestFiles = std::move(pooled);
     if (pairedNpc) _pairedGuestNpc = static_cast<int>(pairedNpc->as_int64());
     return true;
@@ -413,15 +390,7 @@ bool CoopSession::hostEligibleCompanion(int npc, const std::shared_ptr<Creature>
         module->area()->isObjectPendingDestruction(*creature)) {
         return false;
     }
-    if (ordinaryHub()) {
-        // Only an explicit roster binding proves identity. A similar tag or template
-        // on a native plot actor is not authority to take it over.
-        auto identity = party.rosterIdentity(*creature);
-        if (!identity || identity->kind != RosterKind::Npc || identity->slot != npc || creature->isDead() ||
-            !creature->isCommandable() || creature->isInConversation() ||
-            std::any_of(creature->actions().begin(), creature->actions().end(),
-                        [](const auto &action) { return !action->isUserAction(); })) return false;
-    } else if (party.getMemberByNPC(npc) != creature) {
+    if (party.getMemberByNPC(npc) != creature) {
         return false;
     }
     const auto &objects = module->area()->objects();
@@ -429,13 +398,6 @@ bool CoopSession::hostEligibleCompanion(int npc, const std::shared_ptr<Creature>
 }
 
 uint32_t CoopSession::hostControlledId(const HostClient &client) const {
-    if (!usesGuestCharacters()) {
-        if (client.slot.status != SlotStatus::Assigned || !client.slot.creatureId || !hostApproved(client)) {
-            return 0;
-        }
-        auto actor = _game.getObjectById<Creature>(client.slot.creatureId);
-        return hostEligibleCompanion(client.slot.npc, actor) ? client.slot.creatureId : 0;
-    }
     if (client.slot.status == SlotStatus::Assigned) {
         if (!pairedMode()) {
             return client.slot.creatureId;
@@ -521,14 +483,6 @@ SlotAssign CoopSession::hostEffectiveSlot(const HostClient &client) const {
         if (!client.guestId) {
             return SlotAssign();
         }
-    }
-    if (!usesGuestCharacters()) {
-        if (client.slot.status == SlotStatus::Assigned && !hostControlledId(client)) {
-            SlotAssign released;
-            released.status = SlotStatus::Released;
-            return released;
-        }
-        return client.slot;
     }
     if (client.guestId) {
         SlotAssign slot;
@@ -633,15 +587,6 @@ std::string CoopSession::hostStandInPause() const {
         return "solo_mode";
     }
     return std::string();
-}
-
-void CoopSession::hostUpdateStandIns() {
-    if (_inModuleSnapshot) {
-        return;
-    }
-    // Campaign guests use real recruited companions only. A missing role
-    // means spectating, never a stand-in (two-player only, issue #245).
-    _standInPause = "spectating";
 }
 
 std::vector<CoopSession::HostExit> CoopSession::hostAreaExits(Area &area) const {

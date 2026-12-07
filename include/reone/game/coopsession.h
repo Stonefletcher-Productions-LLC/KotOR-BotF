@@ -80,13 +80,15 @@ const char *coopRoleName(CoopRole role);
 
 struct CoopConfig {
     CoopRole role {CoopRole::None};
-    std::string mode {"story"};
+    // "paired" (Host Co-op) or "free" (dedicated hosts). Story Mode is gone
+    // (issue #245); a "story" from an older caller plays Paired Mode.
+    std::string mode {"paired"};
     std::string playerName;
     std::string preferredTag; // client: companion wanted; empty for any
     std::string build;        // must match the peer's exactly
     net::Fingerprint k1;
     net::Fingerprint k2;
-    int maxClients {2}; // Story Mode: the host plus two companions
+    int maxClients {1}; // Host Co-op: the host and one guest (Free Mode's dedicated hosts take more)
     // Host options (CO-OP_DESIGN.md)
     bool hostOnlyTransitions {false}; // only the host's exit moves the party
     bool hostOnlyScenes {true};       // only the host's character starts scripted conversations and cutscenes (both modes)
@@ -210,7 +212,8 @@ using CoopJoinApprover = std::function<bool(const CoopJoinRequest &)>;
 using CoopTransportFactory = std::function<std::unique_ptr<net::ITransport>(std::string &error)>;
 
 /**
- * A co-op session in Story Mode (eval/spec/coop_net.md).
+ * A co-op session: Host Co-op (Paired Mode) or a dedicated host's Free Mode
+ * (eval/spec/coop_net.md). Story Mode went with issue #245.
  *
  * Host: runs the full single-player simulation untouched. Between ticks it
  * applies the input commands its clients sent, after validating each
@@ -241,11 +244,6 @@ public:
     static uint64_t hostPairedGuestFileFingerprint(const net::GuestCharacter &guest);
     /** Paired Mode, #209: the files this campaign pooled, as saved (test hook). */
     const std::set<uint64_t> &pooledGuestFiles() const { return _pooledGuestFiles; }
-    /** Native hub departure suggestions only; never changes recruitment or approval. */
-    std::vector<int> hubDeparturePreferences() const;
-    /** Local presentation target only; never grants actor ownership. */
-    std::shared_ptr<Creature> clientViewedCreature() const;
-    bool ordinaryHub() const;
     std::string serializePartyPreferences() const;
     bool restorePartyPreferences(const std::string &text);
     static constexpr const char *kPartyPreferencesFile = "coop_party.json";
@@ -814,13 +812,6 @@ public:
     /** Client: a host id from a host id or a tag of a replicated object. */
     uint32_t resolveHostId(const std::string &idOrTag) const;
     std::shared_ptr<Object> localObjectForHost(uint32_t hostId) const;
-    struct CompanionChoice {
-        uint32_t id;
-        std::string tag;
-        std::string name;
-    };
-    /** Client: unclaimed companions visible in the host's active party. */
-    std::vector<CompanionChoice> clientCompanionChoices() const;
 
     // Harness
 
@@ -873,7 +864,7 @@ private:
         bool welcomed {false};
         bool slotRequested {false};
         bool slotAnswered {false};
-        std::string preferredTag;
+        std::string preferredTag; // the SlotRequest's tag (unused since Story Mode went; the wire field goes in stage 3b)
         net::SlotAssign slot;
         // Paired Mode: the companion the guest was last told is their partner
         // (-1: none yet). A forced party change that hands the guest another
@@ -1158,7 +1149,6 @@ private:
     /** Players who dropped: name -> the companion tag they get back on rejoin. */
     std::map<std::string, std::string> _reservations;
     // Save-wide NPC slots, not runtime objects, tags, or authentication grants.
-    std::map<std::string, int> _partyPreferences;
     /**
      * A rejoin token handed out this session. Holding one proves who a player
      * is; it does not make them a member. Only a join the host actually let
@@ -1606,7 +1596,6 @@ private:
     void clientPromptPartnerChoice();
     void clientClosePartnerChoice();
     /** A companion held for a player who dropped: only that player, proving it with their rejoin token, may take it. */
-    bool isReservedForOther(const std::string &tag, const HostClient &client) const;
     void hostIssueRejoinToken(HostClient &client);
     void hostForgetRejoinToken(const HostClient &client);
     /** The host let this client in (a companion, a stand-in, a guest character, or an Accept). */
@@ -1638,7 +1627,6 @@ private:
     uint32_t hostControlledId(const HostClient &client) const;
     net::SlotAssign hostEffectiveSlot(const HostClient &client) const;
     void hostSendSlot(HostClient &client, bool force);
-    void hostUpdateStandIns();
     std::string hostStandInPause() const;
     /**
      * Host: the one placement check behind every spot a player's character is
