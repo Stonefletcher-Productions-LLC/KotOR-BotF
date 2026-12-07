@@ -4254,6 +4254,38 @@ protected:
     }
 };
 
+TEST_F(CoopClientStreamTest, the_guest_takes_the_host_s_placed_and_animated_camera) {
+    auto sendCamera = [&](uint32_t tick, CameraType type, uint32_t id) {
+        net::Snapshot snapshot;
+        snapshot.tick = tick;
+        snapshot.generation = kVisit;
+        snapshot.baseTick = 0;
+        snapshot.worldFields = net::kWorldCamera;
+        snapshot.world.cameraType = static_cast<uint8_t>(type);
+        snapshot.world.cameraId = id;
+        ASSERT_TRUE(_host->send(1, net::encode(snapshot), net::SendMode::Unreliable));
+        _session->pollNetwork();
+        // The jitter buffer may hold a state for a tick or two.
+        for (int i = 0; i < 3; ++i) {
+            TestCoopSession::clientTick(*_session, 1.0f / 30.0f);
+        }
+    };
+
+    CameraType type = CameraType::ThirdPerson;
+    int cameraId = 0;
+    sendCamera(101, CameraType::Animated, 0);
+    ASSERT_TRUE(_session->clientCameraOverride(type, cameraId)) << "the host's cutscene shot";
+    EXPECT_EQ(CameraType::Animated, type);
+
+    sendCamera(102, CameraType::Static, 7);
+    ASSERT_TRUE(_session->clientCameraOverride(type, cameraId)) << "a placed shot";
+    EXPECT_EQ(CameraType::Static, type);
+    EXPECT_EQ(7, cameraId) << "the guest stands where the host's camera does";
+
+    sendCamera(103, CameraType::ThirdPerson, 0);
+    EXPECT_FALSE(_session->clientCameraOverride(type, cameraId)) << "back to the guest's own view";
+}
+
 // Other characters on the guest (v0.2.14 playtest, 2026-12-06): the playhead
 // moved in whole ticks, held one or took two to keep its distance, and stood
 // still whenever the next state was late. They are drawn every frame between
@@ -13324,6 +13356,13 @@ TEST_F(CoopPartnerSessionTest, a_guest_walking_into_a_conversation_trigger_does_
     EXPECT_TRUE(_session->hostHoldsScene(id, "scenes_carstr"));
     trigger->addTenant(companion);
     EXPECT_EQ(1, fetched) << "the guest's companion does not run the scene's script";
+    exchange();
+    bool told = false;
+    for (const auto &notice : _client.take<net::Notice>(net::MessageType::Notice)) {
+        told = told || (notice.kind == net::NoticeKind::Refusal &&
+                        notice.text == "Only the host's character can start this scene.");
+    }
+    EXPECT_TRUE(told) << "the guest is told why nothing happened";
     trigger->runClickScript(id);
     EXPECT_EQ(1, fetched) << "nor by clicking it";
     EXPECT_FALSE(_session->hostHoldsScene(_player->id(), "scenes_carstr"));

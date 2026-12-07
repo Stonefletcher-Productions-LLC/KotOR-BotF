@@ -2435,11 +2435,18 @@ WorldState CoopSession::hostCaptureWorld() const {
         world.movieName = _hostMovieName;
     }
     world.cameraType = static_cast<uint8_t>(_game._cameraType);
+    if (_game._cameraType == CameraType::Static && _game._screen == Game::Screen::Conversation && _game._conversation) {
+        // A placed shot: the guest needs its id to stand where the host does.
+        int cameraId = 0;
+        _game.getConversationCamera(cameraId);
+        world.cameraId = cameraId > 0 ? static_cast<uint32_t>(cameraId) : 0;
+    }
     bool personal = coopPersonalConversation(_game);
     if (personal) {
         // A workbench's own talk stays on the host's screen: the others play on.
         world.screen = static_cast<uint8_t>(Game::Screen::InGame);
         world.cameraType = static_cast<uint8_t>(CameraType::ThirdPerson);
+        world.cameraId = 0;
     }
     if (!personal && _game._screen == Game::Screen::Conversation && _game._conversation) {
         auto state = _game._conversation->inspectionState();
@@ -4727,6 +4734,19 @@ void CoopSession::clientRetireUnbound() {
     if (!retire.empty()) {
         info("Co-op: removed " + std::to_string(retire.size()) + " local objects the host no longer has");
     }
+}
+
+bool CoopSession::clientCameraOverride(CameraType &type, int &cameraId) const {
+    if (!isClient() || !_applied) {
+        return false;
+    }
+    const auto camera = static_cast<CameraType>(_world.cameraType);
+    if (camera != CameraType::Animated && camera != CameraType::Static) {
+        return false;
+    }
+    type = camera;
+    cameraId = static_cast<int>(std::min<uint32_t>(_world.cameraId, 0x7fffffff));
+    return true;
 }
 
 void CoopSession::clientApplyWorld(uint16_t fields, const WorldState &world) {

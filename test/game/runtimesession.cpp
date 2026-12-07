@@ -351,6 +351,10 @@ void reone::game::TestGameModule::setCameraType(Game &game, CameraType type) {
     game._cameraType = type;
 }
 
+void reone::game::TestGameModule::updateCameraType(Game &game) {
+    game.updateCameraType();
+}
+
 void reone::game::TestGameModule::recordCoopState(Game &game, float frameTime) {
     game.recordCoopState(frameTime);
 }

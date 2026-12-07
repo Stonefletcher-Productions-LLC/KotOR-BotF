@@ -1930,6 +1930,11 @@ private:
 public:
     /** Client: open character generation for this player's guest character. */
     void clientOpenGuestCreation();
+    /**
+     * Client: the host's cinematic camera while it shows a placed or animated
+     * shot. False during ordinary play, so the guest's own view stands.
+     */
+    bool clientCameraOverride(CameraType &type, int &cameraId) const;
 
 private:
     void hostNotice(HostClient &client, net::NoticeKind kind, const std::string &text);
