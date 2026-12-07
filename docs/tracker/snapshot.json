@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "repository": "Stonefletcher-Productions-LLC/KotOR-BotF",
-  "generatedAt": "2026-12-07T01:58:10.780Z",
+  "generatedAt": "2026-12-07T02:01:18.861Z",
   "source": "GitHub Actions snapshot",
   "baselineAccepted": false,
   "acceptedRevision": null,
@@ -1363,27 +1363,27 @@
     {
       "number": 206,
       "title": "Roadmap tracker, status card and README still describe the v0.2.1 installer",
-      "state": "open",
+      "state": "closed",
       "url": "https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/206",
       "labels": [
         "documentation"
       ],
-      "updatedAt": "2026-12-07T01:20:28Z",
-      "closedAt": null,
+      "updatedAt": "2026-12-07T02:00:57Z",
+      "closedAt": "2026-12-07T02:00:57Z",
       "checklist": null
     },
     {
       "number": 207,
       "title": "Player docs and an installer message describe pre-v0.2.12 inventory and installer buttons",
-      "state": "open",
+      "state": "closed",
       "url": "https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/207",
       "labels": [
         "documentation",
         "co-op",
         "installer"
       ],
-      "updatedAt": "2026-12-07T01:20:28Z",
-      "closedAt": null,
+      "updatedAt": "2026-12-07T02:00:58Z",
+      "closedAt": "2026-12-07T02:00:58Z",
       "checklist": null
     },
     {
