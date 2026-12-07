@@ -507,11 +507,16 @@ void CoopSession::hostUpdateGuests() {
         bool out = (_standInPause.empty() || (client.terminalControl && existing) || held) && leader;
         if (held && !client.heldForScene) {
             hostHoldGuestForScene(client, *existing);
-        } else if (!held && client.heldForScene && existing && out) {
-            info("Co-op: " + client.name + "'s character takes orders again after the scene (id " + std::to_string(existing->id()) + ")");
-            // Not left where the scene left it when it does not fit there:
-            // inside furniture, or on someone the scene moved onto its spot.
-            hostSettleGuestAfterScene(client, *existing, *leader, index);
+        } else if (!held && client.heldForScene && existing) {
+            // Given back whether or not the character comes out now: a hold
+            // left on would keep it uncommandable for good.
+            hostReleaseGuestFromScene(client, *existing);
+            if (out) {
+                info("Co-op: " + client.name + "'s character takes orders again after the scene (id " + std::to_string(existing->id()) + ")");
+                // Not left where the scene left it when it does not fit there:
+                // inside furniture, or on someone the scene moved onto its spot.
+                hostSettleGuestAfterScene(client, *existing, *leader, index);
+            }
         }
         client.heldForScene = held;
         if (existing) {
@@ -867,7 +872,27 @@ void CoopSession::hostHoldGuestForScene(HostClient &client, Creature &creature) 
     creature.setMovementType(Creature::MovementType::None);
     client.steer.moving = false;
     client.steerTimeline.stop();
+    // Clearing its actions once was not enough: a fight that turns into a
+    // scene (Brejik's betrayal, Calo Nord before Davik, the Sith Governor)
+    // gave it new ones from the host's combat AI or its auto-combat round,
+    // and it went on fighting through the scene. Held, it takes no orders
+    // and its AI is off until the scene ends (hostReleaseGuestFromScene).
+    client.sceneHoldCommandable = creature.isCommandable();
+    client.sceneHoldAutoCombat = creature.autoCombat();
+    creature.setAutoCombat(false);
+    creature.setCommandable(false);
     info("Co-op: " + client.name + "'s character stays for the host's " + _standInPause + " (id " + std::to_string(creature.id()) + ")");
+}
+
+void CoopSession::hostReleaseGuestFromScene(HostClient &client, Creature &creature) {
+    if (!client.heldForScene) {
+        return;
+    }
+    client.heldForScene = false;
+    creature.setCommandable(client.sceneHoldCommandable);
+    creature.setAutoCombat(client.sceneHoldAutoCombat);
+    client.sceneHoldCommandable = true;
+    client.sceneHoldAutoCombat = false;
 }
 
 void CoopSession::hostCloseGuestScreens(HostClient &client) {
@@ -889,6 +914,12 @@ void CoopSession::hostCloseGuestScreens(HostClient &client) {
 void CoopSession::hostDespawnGuest(HostClient &client) {
     if (!client.guestId) {
         return;
+    }
+    if (client.heldForScene) {
+        // Saved as the guest left it, not as the scene held it.
+        if (auto held = _game.getObjectById<Creature>(client.guestId)) {
+            hostReleaseGuestFromScene(client, *held);
+        }
     }
     hostSyncGuest(client, true);
     hostCloseGuestScreens(client);

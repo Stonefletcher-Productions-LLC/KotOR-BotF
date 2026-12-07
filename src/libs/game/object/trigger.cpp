@@ -634,6 +634,10 @@ void Trigger::addTenant(const std::shared_ptr<Object> &object) {
         if (!held && !_onEnter.empty() && coop->hostHoldsScriptedExit(*this, _lastEnteredId)) {
             return;
         }
+        // Paired Mode: the guest's own character, walking ahead, does not set
+        // off the host's story (an ambush, Calo Nord's hangar); it starts when
+        // the host's character arrives, as a held scene does.
+        held = held || coop->hostHoldsStoryTrigger(_lastEnteredId, _onEnter);
         // A player's creature counts as the PC (a held scene's script does not
         // run: no need to read it).
         _lastEnteredId = held ? coop->scriptActor(_lastEnteredId) : coop->scriptActor(_lastEnteredId, _onEnter);
