@@ -386,6 +386,7 @@ bool CoopSession::clientUseItem(const std::shared_ptr<Item> &localItem, uint32_t
     if (!isClient()) {
         return false;
     }
+    _inputTaken = false; // until submitCommand says it went
     if (pairedMode()) {
         auto actor = localObjectForHost(controlledHostId());
         if (!actor || actor != _game.party().getLeader()) {
@@ -526,6 +527,7 @@ bool CoopSession::clientContextAction(const ContextAction &action, const std::sh
     if (!isClient()) {
         return false;
     }
+    _inputTaken = false; // until submitCommand says it went
     auto host = target ? _ids.host(target->id()) : std::nullopt;
     if (!host) {
         return true;
@@ -581,6 +583,21 @@ std::vector<net::QueueEntry> CoopSession::clientQueue(uint32_t localId) const {
     }
     auto it = _replicas.find(*host);
     return it != _replicas.end() ? it->second.state.queue : std::vector<net::QueueEntry>();
+}
+
+std::vector<CoopShownQueueEntry> CoopSession::clientShownQueue(uint32_t localId) const {
+    auto hostQueue = clientQueue(localId);
+    auto host = _ids.host(localId);
+    if (host && *host == controlledHostId()) {
+        // This player's own creature: its orders show from the frame they
+        // were given, behind what the host already lists.
+        return _commandFeedback.queue(hostQueue);
+    }
+    std::vector<CoopShownQueueEntry> shown;
+    for (const auto &entry : hostQueue) {
+        shown.push_back({entry, false});
+    }
+    return shown;
 }
 
 } // namespace game

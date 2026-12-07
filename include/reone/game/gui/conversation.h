@@ -18,6 +18,7 @@
 #pragma once
 
 #include <array>
+#include <chrono>
 #include <functional>
 #include <map>
 
@@ -521,6 +522,13 @@ private:
     bool handleReplicaInput(const input::Event &event);
     /** A replica's reply pick goes to the host. */
     void pickReplicaReply(int index);
+    /**
+     * The entry a pick of this replica went to the host for, and when. Until
+     * the host's next entry shows here (or kReplicaPickHold passes), another
+     * press picks nothing: it would answer the entry after, unseen.
+     */
+    int _replicaPickEntry {-1};
+    std::chrono::steady_clock::time_point _replicaPickAt;
     /** Notes how the running conversation ends, for endHistory(). */
     void recordEnd(bool aborted);
     /** The voice whose time _voiceElapsed counts, and that time, in simulation seconds. */

@@ -19,6 +19,7 @@
 #include "reone/game/gui/hud.h"
 #include "reone/game/gui/confirmpopup.h"
 #include "reone/game/gui/container.h"
+#include "reone/game/gui/sounds.h"
 #include "reone/game/location.h"
 #include "reone/game/object/area.h"
 #include "reone/game/object/creature.h"
@@ -1009,6 +1010,9 @@ bool CoopSession::forceTransition() {
 bool CoopSession::handlePauseKey() {
     if (isClient()) {
         submitRequest(CommandType::Pause, 0, _world.paused ? 0 : 1);
+        // The key is heard at once; the pause itself comes with the host's state.
+        auto &sounds = _game._services.game.guiSounds;
+        sounds.play(_inputTaken ? sounds.getOnClick() : sounds.getActionUnavailable());
         return true;
     }
     if (!isHost() || !std::any_of(_clients.begin(), _clients.end(), [](const auto &entry) { return entry.second.welcomed; })) {
@@ -1370,6 +1374,10 @@ void CoopSession::clientShowRejection(const CommandResult &result) {
         showNotice(NoticeKind::Refusal, "No class slot is free for that class");
         break;
     default:
+        // Every other refusal says why too (v0.2.14 playtest: "command 17
+        // rejected: target_invalid" was only in the log, and the click
+        // looked ignored). The same reason is said once in a while.
+        clientCommandNotice(coopRejectionNotice(result.reason));
         break;
     }
 }

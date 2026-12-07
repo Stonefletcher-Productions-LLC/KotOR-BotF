@@ -23,6 +23,7 @@
 #include "reone/net/transport.h"
 
 #include "coopcommand.h"
+#include "coopcommandfeedback.h"
 #include "cooploot.h"
 #include "coopflow.h"
 #include "coopminigame.h"
@@ -270,7 +271,7 @@ public:
     /** Both: the area's GIT objects exist and no script has run yet. */
     void onModuleStructureLoaded();
     /** Client: a world click turns into a command. True when consumed. */
-    bool interceptClick(const std::shared_ptr<Object> &object);
+    bool interceptClick(const std::shared_ptr<Object> &object, bool sound = true);
     /** Host: one of our fire-and-forget rows started (hit sparks); replicated with its target. */
     void onVisualEffectBegin(const std::shared_ptr<VisualEffectPresenter::Request> &request);
     /** Host: upstream's VisualEffect was applied; guests present it with the same code (VfxApply). */
@@ -664,6 +665,25 @@ public:
     bool clientInCombat(uint32_t localId) const;
     /** The host's combat queue for a creature this client sees (net::QueueEntry slots), empty when none. */
     std::vector<net::QueueEntry> clientQueue(uint32_t localId) const;
+    /**
+     * Client: the action queue to draw for a creature. The host's queue as the
+     * picture has it, and, for this player's own creature, the orders it gave
+     * that the host has not listed yet (pending; coopcommandfeedback.h).
+     */
+    std::vector<CoopShownQueueEntry> clientShownQueue(uint32_t localId) const;
+    /**
+     * Client, per frame: commands the host has not answered. Says once when
+     * the host is slow to answer and when a command is given up.
+     */
+    void clientCommandFrame(float frameSeconds);
+    /**
+     * Client: did the last input handed to the session (interceptClick,
+     * clientContextAction, submitCommand) go to the host, or count as a press
+     * already on its way? False for one that was dropped, which said why.
+     */
+    bool clientInputTaken() const { return _inputTaken; }
+    /** Client: the commands on their way to the host (diagnostics and tests). */
+    const CoopCommandFeedback &commandFeedback() const { return _commandFeedback; }
     /** Host test seam: a guest's credits. */
     bool setGuestCredits(uint32_t clientId, int credits);
     /** Host: every XP award the party gets goes to each guest too (design, "XP: mirrors the host"). */
@@ -1370,6 +1390,11 @@ private:
     net::ReceiveGapTracker _hostGap;
     uint32_t _nextSeq {1};
     std::deque<net::CommandResult> _results;
+    /** Client: commands sent and not yet answered, and what they show meanwhile. */
+    CoopCommandFeedback _commandFeedback;
+    bool _inputTaken {false};
+    /** Client: a refusal or a wait the player is told about, the same text once in a while. */
+    void clientCommandNotice(const std::string &text);
     std::map<uint32_t, std::shared_ptr<VisualEffectPresenter::Request>> _clientVfx; // by host handle
     /** The host's kept VisualEffect applications this guest presents, by host handle (coopsession.cpp). */
     struct ClientVisual;
