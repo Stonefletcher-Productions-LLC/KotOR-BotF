@@ -2961,9 +2961,14 @@ constexpr auto kResendInterval = std::chrono::milliseconds(120);
  * until an ack arrives.
  */
 constexpr size_t kStallSnapshots = 15;
-/** Into a stalled link the gap between two snapshots doubles up to this many ticks: deltas, and full ones. */
+/**
+ * Into a stalled link the gap between two snapshots doubles up to this many
+ * ticks: deltas, and full ones. Both stay under the second of silence the
+ * guest reports as a gap in the link (clientTrackReceiveGap): the host
+ * pacing itself is not the link holding packets.
+ */
 constexpr uint32_t kStallDeltaTicks = 8;
-constexpr uint32_t kStallFullTicks = 30;
+constexpr uint32_t kStallFullTicks = 24;
 /**
  * A loaded client without a delta base is sent a full snapshot at most this
  * often, in ticks, until it acknowledges one (under kResendInterval, so an
