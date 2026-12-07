@@ -3067,6 +3067,32 @@ public:
         session.clientHandleMessage(bytes);
     }
 
+    /** The host tick the guest's picture shows (the jitter buffer's playhead has applied it). */
+    static void setAppliedTick(CoopSession &session, uint32_t tick) {
+        session._appliedTick = tick;
+    }
+
+    /** The host's combat queue for a creature, as the state the picture shows has it. */
+    static void setReplicaQueue(CoopSession &session, uint32_t hostId, std::vector<net::QueueEntry> queue) {
+        session._replicas[hostId].state.id = hostId;
+        session._replicas[hostId].state.queue = std::move(queue);
+    }
+
+    /** The link to the host dropped and the guest is trying to get back in. */
+    static void setReconnecting(CoopSession &session) {
+        session._clientState = CoopSession::ClientState::Reconnecting;
+    }
+
+    /** The host handed this player a terminal: its reply picks go to the host. */
+    static void setTerminal(CoopSession &session, bool on) {
+        session._clientTerminal = on;
+    }
+
+    /** How often a notice with this text was raised (of the last 16 kept). */
+    static int noticeCount(const CoopSession &session, const std::string &text) {
+        return static_cast<int>(std::count(session._notices.begin(), session._notices.end(), text));
+    }
+
     static uint32_t loadedGeneration(const CoopSession &session) {
         return session._loadedGeneration;
     }
@@ -16889,4 +16915,306 @@ TEST_F(CoopClientSessionTest, a_creature_the_host_destroys_standing_makes_no_dea
                               {{{kHostSith, sithState(kHostSith, 4, false)}}}, {});
     EXPECT_FALSE(sith->isDead());
     EXPECT_FALSE(_session->localObjectForHost(kHostSith));
+}
+
+// Guest action feedback (v0.2.14 playtest): a guest's command goes out in the
+// frame it is given, shows as pending until the host's state lists it, and a
+// refusal or a repeat never looks like an ignored press.
+
+namespace {
+
+/** A joined guest that plays its own character, its session known to the game, over a loopback link. */
+class CoopGuestCommandTest : public CoopNetTest {
+protected:
+    static constexpr uint32_t kHostSith = 9001;
+    static constexpr uint32_t kHostPlayer = 9002;
+    static constexpr uint32_t kHostDoor = 9003;
+
+    void SetUp() override {
+        CoopNetTest::SetUp();
+        auto [host, client] = net::createLoopbackPair();
+        _host = std::move(host);
+        CoopConfig config;
+        config.role = CoopRole::Client;
+        config.build = "build-A";
+        _session = std::make_shared<CoopSession>(*_game, config, std::move(client));
+        _game->setCoopSession(_session);
+        TestCoopSession::bindId(*_session, kHostSith, _sith->id());
+        TestCoopSession::bindId(*_session, kHostPlayer, _player->id());
+        TestCoopSession::bindId(*_session, kHostDoor, _door->id());
+        _session->pollNetwork(); // connected: the host's connection is known
+        TestCoopSession::joinLoaded(*_session);
+        TestCoopSession::setGuestSlot(*_session, 1, kHostPlayer);
+        sentToHost(); // the handshake
+    }
+
+    void TearDown() override {
+        _game->setCoopSession(nullptr);
+        _session.reset();
+        CoopNetTest::TearDown();
+    }
+
+    /** The commands that reached the host's end of the link since the last call. */
+    std::vector<net::Command> sentToHost() {
+        std::vector<net::TransportEvent> events;
+        _host->poll(events);
+        std::vector<net::Command> commands;
+        for (const auto &event : events) {
+            if (event.type != net::TransportEventType::Message || event.data.empty() ||
+                event.data[0] != static_cast<uint8_t>(net::MessageType::Command)) {
+                continue;
+            }
+            net::Command command;
+            if (net::decode(event.data, command)) {
+                commands.push_back(command);
+            }
+        }
+        return commands;
+    }
+
+    /** The host's answer arrives at the guest (taken in its next network poll). */
+    void hostAnswers(uint32_t seq, bool accepted, net::CommandReject reason, uint32_t hostTick) {
+        net::CommandResult result {seq, accepted, reason, hostTick};
+        ASSERT_TRUE(_host->send(1, net::encode(result), net::SendMode::Reliable));
+    }
+
+    net::Command attackOnSith() const {
+        net::Command attack;
+        attack.type = net::CommandType::Attack;
+        attack.target = kHostSith;
+        return attack;
+    }
+
+    std::vector<CoopShownQueueEntry> shownQueue() const {
+        return _session->clientShownQueue(_player->id());
+    }
+
+    std::unique_ptr<net::ITransport> _host;
+    std::shared_ptr<CoopSession> _session;
+};
+
+} // namespace
+
+TEST_F(CoopGuestCommandTest, a_command_is_on_the_wire_in_the_frame_it_is_given) {
+    const uint32_t seq = _session->submitCommand(attackOnSith());
+    ASSERT_NE(0u, seq);
+    EXPECT_TRUE(_session->clientInputTaken());
+
+    // No tick, no frame, no batch in between: the host's end has it already.
+    auto sent = sentToHost();
+    ASSERT_EQ(1u, sent.size());
+    EXPECT_EQ(seq, sent[0].seq);
+    EXPECT_EQ(net::CommandType::Attack, sent[0].type);
+    EXPECT_EQ(uint32_t(kHostPlayer), sent[0].actor) << "for the creature this guest plays";
+    EXPECT_EQ(uint32_t(kHostSith), sent[0].target);
+
+    // Orders given one after another arrive in that order.
+    const uint32_t door = _session->submitRequest(net::CommandType::OpenDoor, 77, 0);
+    const uint32_t use = _session->submitRequest(net::CommandType::UseObject, 78, 0);
+    sent = sentToHost();
+    ASSERT_EQ(2u, sent.size());
+    EXPECT_EQ(door, sent[0].seq);
+    EXPECT_EQ(use, sent[1].seq);
+    EXPECT_LT(seq, door);
+    EXPECT_LT(door, use);
+}
+
+TEST_F(CoopGuestCommandTest, an_order_shows_as_pending_at_once_and_gives_way_to_the_host_s_queue) {
+    TestCoopSession::setAppliedTick(*_session, 40);
+    const uint32_t seq = _session->submitCommand(attackOnSith());
+    ASSERT_NE(0u, seq);
+
+    // In the frame of the press, before anything came back.
+    auto queue = shownQueue();
+    ASSERT_EQ(1u, queue.size());
+    EXPECT_TRUE(queue[0].pending);
+    EXPECT_EQ(net::kQueueAttack, queue[0].entry.kind);
+
+    // The host took it before its tick 50; the picture is still at tick 40.
+    hostAnswers(seq, true, net::CommandReject::None, 50);
+    _session->pollNetwork();
+    _session->clientCommandFrame(1.0f / 60.0f);
+    queue = shownQueue();
+    ASSERT_EQ(1u, queue.size());
+    EXPECT_TRUE(queue[0].pending) << "accepted, and not in the queue the picture shows yet";
+
+    // The picture reaches tick 50, where the host's queue lists the attack:
+    // the host's entry takes the pending one's place, once.
+    TestCoopSession::setReplicaQueue(*_session, kHostPlayer, {net::QueueEntry {net::kQueueAttack, 0}});
+    TestCoopSession::setAppliedTick(*_session, 50);
+    _session->clientCommandFrame(1.0f / 60.0f);
+    queue = shownQueue();
+    ASSERT_EQ(1u, queue.size());
+    EXPECT_FALSE(queue[0].pending);
+    EXPECT_EQ(net::kQueueAttack, queue[0].entry.kind);
+
+    // A second attack ordered later follows the host's entry as pending.
+    // Another creature's queue is the host's alone.
+    TestCoopSession::setReplicaQueue(*_session, kHostSith, {net::QueueEntry {net::kQueueAttack, 0}});
+    _session->clientCommandFrame(0.2f);
+    ASSERT_NE(seq, _session->submitCommand(attackOnSith()));
+    queue = shownQueue();
+    ASSERT_EQ(2u, queue.size());
+    EXPECT_FALSE(queue[0].pending);
+    EXPECT_TRUE(queue[1].pending);
+    auto other = _session->clientShownQueue(_sith->id());
+    ASSERT_EQ(1u, other.size());
+    EXPECT_FALSE(other[0].pending);
+}
+
+TEST_F(CoopGuestCommandTest, a_refused_order_leaves_the_queue_as_the_answer_arrives_and_says_why_once) {
+    TestCoopSession::setAppliedTick(*_session, 10);
+    const uint32_t first = _session->submitCommand(attackOnSith());
+    _session->clientCommandFrame(0.25f);
+    const uint32_t second = _session->submitCommand(attackOnSith()); // a later press: another attack
+    ASSERT_NE(0u, first);
+    ASSERT_NE(0u, second);
+    ASSERT_NE(first, second);
+    ASSERT_EQ(2u, shownQueue().size());
+
+    // The Sith died on the host meanwhile. The answers are for a tick far
+    // ahead of the picture; nothing here waits for the jitter buffer.
+    hostAnswers(first, false, net::CommandReject::TargetInvalid, 500);
+    hostAnswers(second, false, net::CommandReject::TargetInvalid, 500);
+    _session->pollNetwork();
+
+    EXPECT_TRUE(shownQueue().empty()) << "gone with the answer, with no frame or tick in between";
+    const auto notice = coopRejectionNotice(net::CommandReject::TargetInvalid);
+    ASSERT_FALSE(notice.empty());
+    EXPECT_EQ(notice, _session->lastNotice());
+    EXPECT_EQ(1, TestCoopSession::noticeCount(*_session, notice)) << "two refusals for the same reason are one notice";
+    ASSERT_NE(nullptr, _session->commandResult(second));
+    EXPECT_FALSE(_session->commandResult(second)->accepted);
+    EXPECT_EQ(0u, _session->commandFeedback().unanswered());
+}
+
+TEST_F(CoopGuestCommandTest, rapid_presses_of_the_same_order_are_sent_once) {
+    // A double click and a held key: five presses within one frame.
+    const uint32_t seq = _session->submitCommand(attackOnSith());
+    for (int i = 0; i < 4; ++i) {
+        EXPECT_EQ(seq, _session->submitCommand(attackOnSith())) << "the same press: the one on its way answers for it";
+        EXPECT_TRUE(_session->clientInputTaken()) << "acknowledged, not dropped";
+    }
+    EXPECT_EQ(1u, sentToHost().size());
+    EXPECT_EQ(1u, shownQueue().size());
+    EXPECT_EQ(4u, _session->commandFeedback().coalesced());
+
+    // A world click on the same door again while the host has not answered.
+    EXPECT_TRUE(_session->interceptClick(_door));
+    EXPECT_TRUE(_session->clientInputTaken());
+    EXPECT_TRUE(_session->interceptClick(_door));
+    EXPECT_TRUE(_session->clientInputTaken());
+    auto sent = sentToHost();
+    ASSERT_EQ(1u, sent.size());
+    EXPECT_EQ(net::CommandType::OpenDoor, sent[0].type);
+    EXPECT_EQ(uint32_t(kHostDoor), sent[0].target);
+
+    // A press a moment later is a new order: attacks queue up.
+    _session->clientCommandFrame(kCoopRepeatInterval + 0.01f);
+    const uint32_t again = _session->submitCommand(attackOnSith());
+    EXPECT_NE(0u, again);
+    EXPECT_NE(seq, again);
+    EXPECT_EQ(1u, sentToHost().size());
+    EXPECT_EQ(2u, shownQueue().size());
+
+    // However long a key is held, the orders stay under the host's rate limit.
+    int accepted = 0;
+    for (int i = 0; i < 40; ++i) {
+        net::Command walk;
+        walk.type = net::CommandType::MoveTo;
+        walk.point = {static_cast<float>(i), 0.0f, 0.0f};
+        if (_session->submitCommand(walk) != 0) {
+            ++accepted;
+        }
+    }
+    EXPECT_LE(accepted, kCoopClientOrdersPerSecond);
+    EXPECT_LT(kCoopClientOrdersPerSecond, kCoopMaxCommandsPerSecond);
+    EXPECT_EQ(static_cast<size_t>(accepted), sentToHost().size());
+    EXPECT_FALSE(_session->clientInputTaken()) << "the last one was dropped";
+    EXPECT_EQ(1, TestCoopSession::noticeCount(*_session, coopRejectionNotice(net::CommandReject::RateLimited)))
+        << "and the player was told, once";
+}
+
+TEST_F(CoopGuestCommandTest, a_reply_pick_goes_to_the_host_once_until_the_host_s_next_entry_shows) {
+    TestCoopSession::setTerminal(*_session, true);
+    TestGameModule::letConversationsSpeak(*_game);
+    GuestTalk replica(*_game, _engine.services());
+    replica.startReplica(guestTalkDialog(), nullptr);
+    replica.showReplicaEntry(0, {0}, true); // the entry ended: its reply is listed
+
+    ASSERT_TRUE(replica.pickReplyAtRow(0));
+    ASSERT_TRUE(replica.pickReplyAtRow(0)); // pressed again before anything came back
+    auto sent = sentToHost();
+    ASSERT_EQ(1u, sent.size());
+    EXPECT_EQ(net::CommandType::PickReply, sent[0].type);
+    EXPECT_EQ(0, sent[0].param);
+
+    // The host took it, but its next entry is not on this screen yet (the
+    // picture runs behind): the same row would answer that entry, unseen.
+    hostAnswers(sent[0].seq, true, net::CommandReject::None, 60);
+    _session->pollNetwork();
+    replica.showReplicaEntry(0, {0}, true); // the same state again: nothing changes
+    replica.pickReplyAtRow(0);
+    EXPECT_TRUE(sentToHost().empty());
+
+    // The host's next entry shows: its replies are this player's to pick.
+    replica.showReplicaEntry(1, {0}, true);
+    replica.pickReplyAtRow(0);
+    EXPECT_EQ(1u, sentToHost().size());
+    replica.endReplica();
+}
+
+TEST_F(CoopGuestCommandTest, an_order_given_while_the_link_is_down_is_not_dropped_silently) {
+    TestCoopSession::setReconnecting(*_session);
+    EXPECT_EQ(0u, _session->submitCommand(attackOnSith()));
+    EXPECT_FALSE(_session->clientInputTaken());
+    EXPECT_EQ(0u, _session->submitCommand(attackOnSith()));
+    EXPECT_EQ(1, TestCoopSession::noticeCount(*_session, "Not connected to the host: that was not sent"));
+    EXPECT_TRUE(shownQueue().empty());
+    EXPECT_TRUE(sentToHost().empty());
+}
+
+// #253: a scene holds the guest's own character (uncommandable); the host
+// answers Busy. The order does not sit pending: it goes and says why.
+TEST_F(CoopGuestCommandTest, an_order_given_while_a_scene_holds_the_character_says_why_and_does_not_stay_pending) {
+    const uint32_t seq = _session->submitCommand(attackOnSith());
+    ASSERT_EQ(1u, shownQueue().size());
+    hostAnswers(seq, false, net::CommandReject::Busy, 30);
+    _session->pollNetwork();
+    EXPECT_TRUE(shownQueue().empty());
+    const auto notice = coopRejectionNotice(net::CommandReject::Busy);
+    ASSERT_FALSE(notice.empty());
+    EXPECT_EQ(1, TestCoopSession::noticeCount(*_session, notice));
+
+    // Pressed again through the scene: asked again each time (the scene may
+    // have ended), told once in a while.
+    _session->clientCommandFrame(0.5f);
+    const uint32_t again = _session->submitCommand(attackOnSith());
+    ASSERT_NE(seq, again);
+    hostAnswers(again, false, net::CommandReject::Busy, 45);
+    _session->pollNetwork();
+    EXPECT_TRUE(shownQueue().empty());
+    EXPECT_EQ(1, TestCoopSession::noticeCount(*_session, notice));
+}
+
+// #273: the link drops with orders on their way. They are not shown through
+// the reconnect, nor stale after it.
+TEST_F(CoopGuestCommandTest, pending_orders_go_when_the_link_drops_and_are_not_shown_after_the_rejoin) {
+    _session->submitCommand(attackOnSith());
+    ASSERT_EQ(1u, shownQueue().size());
+    ASSERT_EQ(1u, _session->commandFeedback().unanswered());
+
+    TestCoopSession::setReconnecting(*_session);
+    _session->clientCommandFrame(1.0f / 60.0f);
+    EXPECT_TRUE(shownQueue().empty());
+    EXPECT_EQ(0u, _session->commandFeedback().unanswered());
+
+    // Back in: nothing of before shows, and the same order can be given at once.
+    TestCoopSession::joinLoaded(*_session);
+    _session->clientCommandFrame(1.0f / 60.0f);
+    EXPECT_TRUE(shownQueue().empty());
+    sentToHost();
+    EXPECT_NE(0u, _session->submitCommand(attackOnSith()));
+    EXPECT_EQ(1u, sentToHost().size());
+    EXPECT_EQ(1u, shownQueue().size());
 }

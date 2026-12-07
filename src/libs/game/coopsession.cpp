@@ -30,6 +30,7 @@
 #include "reone/game/gui/conversation.h"
 #include "reone/game/gui/credits.h"
 #include "reone/game/gui/dialog.h"
+#include "reone/game/gui/sounds.h"
 #include "reone/game/location.h"
 #include "reone/game/easteregg.h"
 #include "reone/game/object/area.h"
@@ -3465,8 +3466,14 @@ void CoopSession::clientHandleMessage(const std::vector<uint8_t> &data) {
             while (_results.size() > kMaxResults) {
                 _results.pop_front();
             }
+            // Taken as it arrives, ahead of the picture (the jitter buffer):
+            // a refused order's pending queue entry goes now.
+            auto outcome = _commandFeedback.result(result);
             if (!result.accepted) {
-                warn(std::string("Co-op: command ") + std::to_string(result.seq) + " rejected: " + commandRejectName(result.reason));
+                warn(std::string("Co-op: command ") + std::to_string(result.seq) + " rejected: " + commandRejectName(result.reason) +
+                     (outcome.known ? std::string(" (") + commandTypeName(outcome.command.type) + " target " +
+                                          std::to_string(outcome.command.target) + ")"
+                                    : std::string()));
                 clientShowRejection(result);
             }
         }
@@ -5058,10 +5065,11 @@ void CoopSession::present(float alpha) {
     }
 }
 
-bool CoopSession::interceptClick(const std::shared_ptr<Object> &object) {
+bool CoopSession::interceptClick(const std::shared_ptr<Object> &object, bool sound) {
     if (!isClient()) {
         return false;
     }
+    _inputTaken = false;
     if (!object) {
         return true;
     }
@@ -5096,20 +5104,92 @@ bool CoopSession::interceptClick(const std::shared_ptr<Object> &object) {
         break;
     }
     submitCommand(command);
+    if (sound) {
+        // The click is heard in its own frame, as the host's own is; what it
+        // does is seen when the host's state shows it. An attack sounds as
+        // the host's default action on a foe does; a dropped click as a
+        // refused menu entry.
+        auto &sounds = _game._services.game.guiSounds;
+        sounds.play(!_inputTaken ? sounds.getActionUnavailable()
+                                 : command.type == CommandType::Attack ? sounds.getActionAccepted() : sounds.getOnClick());
+    }
     return true;
 }
 
 uint32_t CoopSession::submitCommand(Command command) {
-    if (!isClient() || _clientState != ClientState::Joined || !_hostConnection) {
+    _inputTaken = false;
+    if (!isClient()) {
         return 0;
     }
-    command.seq = _nextSeq++;
+    if (_clientState != ClientState::Joined || !_hostConnection) {
+        if (_clientState == ClientState::Reconnecting) {
+            // The link is down and nothing can be sent: say so, once in a while.
+            ++_inputDropped;
+            _inputDroppedWhy = "reconnecting";
+            clientCommandNotice("Not connected to the host: that was not sent");
+        }
+        return 0;
+    }
     command.generation = _module.generation;
     if (!command.actor) {
         command.actor = controlledHostId();
     }
-    send(_hostConnection, encode(command));
+    // A press already on its way is not sent twice, and orders stay under
+    // the rate the host allows (coopcommandfeedback.h). Everything else goes
+    // out now, in the frame it was given: the transport sends without delay.
+    _commandFeedback.setEpoch(_module.generation, static_cast<uint32_t>(_reconnects));
+    auto admission = _commandFeedback.admit(command);
+    if (admission.verdict == CoopCommandFeedback::Verdict::Coalesced) {
+        _inputTaken = true;
+        return admission.seq;
+    }
+    if (admission.verdict == CoopCommandFeedback::Verdict::Throttled) {
+        ++_inputDropped;
+        _inputDroppedWhy = "throttled";
+        clientCommandNotice(coopRejectionNotice(CommandReject::RateLimited));
+        return 0;
+    }
+    command.seq = _nextSeq++;
+    _commandFeedback.sent(command);
+    if (!_transport || !_transport->send(_hostConnection, encode(command), SendMode::Reliable)) {
+        // The send buffer is full (a stalled link): the command is not
+        // queued behind it to arrive seconds late.
+        _commandFeedback.unsent(command.seq);
+        ++_inputDropped;
+        _inputDroppedWhy = "send_refused";
+        clientCommandNotice("The connection to the host is backed up: that was not sent");
+        return 0;
+    }
+    _inputTaken = true;
     return command.seq;
+}
+
+void CoopSession::clientCommandNotice(const std::string &text) {
+    if (_commandFeedback.noticeDue(text)) {
+        showNotice(NoticeKind::Refusal, text);
+    }
+}
+
+void CoopSession::clientCommandFrame(float frameSeconds) {
+    if (!isClient()) {
+        return;
+    }
+    _commandFeedback.setEpoch(_module.generation, static_cast<uint32_t>(_reconnects));
+    _commandFeedback.update(frameSeconds, _appliedTick);
+    if (_clientState != ClientState::Joined) {
+        // The link dropped: the host answers nothing that was on its way, so
+        // nothing stays pending through the reconnect or shows stale after
+        // it. The reconnect prompt says what is wrong.
+        _commandFeedback.reset();
+        return;
+    }
+    if (_commandFeedback.takeSlow()) {
+        clientCommandNotice("Waiting for the host to answer...");
+    }
+    if (int lost = _commandFeedback.takeLost(); lost > 0) {
+        warn("Co-op: " + std::to_string(lost) + " command(s) went unanswered and were given up");
+        clientCommandNotice("The host did not answer: give that order again");
+    }
 }
 
 const CommandResult *CoopSession::commandResult(uint32_t seq) const {
@@ -5802,6 +5882,16 @@ json::object CoopSession::statusJson() const {
             result["hostTick"] = last.hostTick;
             root["lastResult"] = std::move(result);
         }
+        // Commands on their way: how long the host takes to answer, and what was not sent.
+        json::object commands;
+        commands["unanswered"] = _commandFeedback.unanswered();
+        commands["pendingQueue"] = _commandFeedback.pendingEntries();
+        commands["oldestWaitMs"] = static_cast<int>(_commandFeedback.oldestWait() * 1000.0f);
+        commands["lastAnswerMs"] = static_cast<int>(_commandFeedback.lastAnswerSeconds() * 1000.0f);
+        commands["coalesced"] = _commandFeedback.coalesced();
+        commands["throttled"] = _commandFeedback.throttled();
+        commands["lost"] = _commandFeedback.lost();
+        root["commands"] = std::move(commands);
     }
     return root;
 }

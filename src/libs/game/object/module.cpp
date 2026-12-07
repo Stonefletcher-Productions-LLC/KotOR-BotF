@@ -769,7 +769,7 @@ void Module::onObjectClick(const std::shared_ptr<Object> &object, bool sound) {
         return;
     }
     // A co-op client's click is a command to the host, never a local action.
-    if (auto *coop = _game.coop(); coop && coop->interceptClick(object)) {
+    if (auto *coop = _game.coop(); coop && coop->interceptClick(object, sound)) {
         return;
     }
     if (auto leader = _game.party().getLeader(); leader && !_game.party().canTakeLocalOrders(*leader)) {

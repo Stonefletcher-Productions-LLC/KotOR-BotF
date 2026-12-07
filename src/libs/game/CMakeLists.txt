@@ -421,6 +421,7 @@ set(GAME_HEADERS
     ${GAME_INCLUDE_DIR}/companionbrain.h
     ${GAME_INCLUDE_DIR}/coopcontrol_policy.h
     ${GAME_INCLUDE_DIR}/coopownmotion.h
+    ${GAME_INCLUDE_DIR}/coopcommandfeedback.h
     ${GAME_INCLUDE_DIR}/combatqueue.h
     ${GAME_INCLUDE_DIR}/transitioncandidate.h
     ${GAME_INCLUDE_DIR}/turret.h
@@ -639,6 +640,7 @@ set(GAME_SOURCES
     ${GAME_SOURCE_DIR}/coopcommand.cpp
     ${GAME_SOURCE_DIR}/coopcontrol_policy.cpp
     ${GAME_SOURCE_DIR}/coopownmotion.cpp
+    ${GAME_SOURCE_DIR}/coopcommandfeedback.cpp
     ${GAME_SOURCE_DIR}/combatqueue.cpp
     ${GAME_SOURCE_DIR}/coopdedicated.cpp
     ${GAME_SOURCE_DIR}/coopflow.cpp
