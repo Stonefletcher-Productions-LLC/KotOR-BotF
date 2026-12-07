@@ -409,10 +409,15 @@ int Engine::run() {
             _ticks = clock.micros();
             continue;
         }
-        if (input::FocusTracker::throttlesUnfocused(focused, serving) && !_options.graphics.headless) {
-            // A co-op session in the background keeps the world going; it
-            // only draws less, on a steady 30 frames a second. A 25 ms sleep
-            // on top of each frame came out at an uneven 20 to 30 (issue #164).
+        if (!focused && !_options.graphics.headless) {
+            frameperf::markUnfocused();
+        }
+        if (input::FocusTracker::throttlesUnfocused(focused, serving, _window->isVisible()) && !_options.graphics.headless) {
+            // A co-op session nobody can see (minimised, covered) keeps the
+            // world going; it only draws less, on a steady 30 frames a second.
+            // A 25 ms sleep on top of each frame came out at an uneven 20 to
+            // 30 (issue #164). A window in sight keeps the display's rate.
+            frameperf::Scope paceScope(frameperf::Phase::Pace);
             const auto now = static_cast<int64_t>(clock.micros());
             const int64_t start = input::FocusTracker::nextUnfocusedFrame(_unfocusedFrameStart, now);
             if (start > now) {

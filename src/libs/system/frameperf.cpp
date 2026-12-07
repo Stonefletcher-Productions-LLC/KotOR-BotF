@@ -90,6 +90,14 @@ struct BreakdownAccumulator {
     Item present;
     Item render;
     Item swap;
+    Item coopNet;
+    Item coopTick;
+    Item coopBind;
+    Item animation;
+    Item resource;
+    Item pace;
+    int unfocusedFrames {0};
+    int textureUploads {0};
 
     void add(const FrameRecord &record) {
         ticks += record.ticks;
@@ -106,6 +114,14 @@ struct BreakdownAccumulator {
         // The swap is timed inside the render scope (engine.cpp).
         render.add(std::max(0.0f, at(Phase::Render) - at(Phase::Swap)));
         swap.add(at(Phase::Swap));
+        coopNet.add(at(Phase::CoopNet));
+        coopTick.add(at(Phase::CoopTick));
+        coopBind.add(at(Phase::CoopBind));
+        animation.add(at(Phase::SimAnimation));
+        resource.add(at(Phase::Resource));
+        pace.add(at(Phase::Pace));
+        unfocusedFrames += record.unfocused ? 1 : 0;
+        textureUploads += record.textureUploads;
     }
 };
 
@@ -131,6 +147,22 @@ std::vector<int> g_histogram(kBins + 1, 0);
 std::deque<Hitch> g_hitches;
 std::map<std::string, int> g_hitchTypes;
 
+// A frame the co-op session filled: "coop", with the part that took most of it.
+std::string coopType(const FrameRecord &record) {
+    auto at = [&record](Phase phase) { return record.phases[static_cast<int>(phase)]; };
+    std::string type = phaseName(Phase::Coop);
+    if (at(Phase::CoopBind) >= 0.5f * at(Phase::Coop)) {
+        return type + ":bind";
+    }
+    if (at(Phase::CoopNet) >= 0.5f * at(Phase::Coop)) {
+        return type + ":net";
+    }
+    if (at(Phase::CoopTick) >= 0.5f * at(Phase::Coop)) {
+        return type + ":tick";
+    }
+    return type;
+}
+
 std::string classify(const FrameRecord &record) {
     if (record.load) {
         return "load";
@@ -147,7 +179,7 @@ std::string classify(const FrameRecord &record) {
     if (at(worstNested) >= 0.5f * kHitchMilliseconds) {
         return phaseName(worstNested);
     }
-    Phase outer[] = {Phase::Input, Phase::Sim, Phase::Present, Phase::Render, Phase::Swap, Phase::Audio};
+    Phase outer[] = {Phase::Input, Phase::Sim, Phase::Present, Phase::Render, Phase::Swap, Phase::Audio, Phase::Pace, Phase::Record};
     Phase worst = Phase::Input;
     float accounted = 0.0f;
     for (Phase phase : outer) {
@@ -157,7 +189,15 @@ std::string classify(const FrameRecord &record) {
         }
     }
     if (record.milliseconds - accounted > at(worst)) {
+        // Co-op work also runs outside every outer phase (the network poll):
+        // a frame it filled is its own kind, named by its largest part.
+        if (at(Phase::Coop) >= 0.5f * record.milliseconds) {
+            return coopType(record);
+        }
         return "unaccounted";
+    }
+    if ((worst == Phase::Sim || worst == Phase::Present) && at(Phase::Coop) >= 0.5f * at(worst)) {
+        return coopType(record);
     }
     std::string type = phaseName(worst);
     if (worst == Phase::Sim) {
@@ -188,7 +228,9 @@ std::string recordJson(const FrameRecord &record) {
        << ",\"resourceLoads\":" << record.resourceLoads
        << ",\"scriptRuns\":" << record.scriptRuns
        << ",\"shaderCompiles\":" << record.shaderCompiles
+       << ",\"textureUploads\":" << record.textureUploads
        << ",\"load\":" << (record.load ? "true" : "false")
+       << ",\"unfocused\":" << (record.unfocused ? "true" : "false")
        << ",\"slowest\":[";
     bool firstLoad = true;
     for (const NamedLoad &load : record.slowestLoads) {
@@ -219,7 +261,11 @@ std::string profileLine(const FrameRecord &record) {
     }
     ss << "; " << record.resourceLoads << " resource loads, "
        << record.scriptRuns << " script runs, "
-       << record.shaderCompiles << " shader compiles";
+       << record.shaderCompiles << " shader compiles, "
+       << record.textureUploads << " texture uploads";
+    if (record.unfocused) {
+        ss << "; window unfocused";
+    }
     for (const NamedLoad &load : record.slowestLoads) {
         if (!load.name.empty()) {
             ss << "; " << load.name << " " << load.milliseconds << " ms";
@@ -360,6 +406,16 @@ const char *phaseName(Phase phase) {
         return "save";
     case Phase::Coop:
         return "coop";
+    case Phase::CoopNet:
+        return "coop-net";
+    case Phase::CoopTick:
+        return "coop-tick";
+    case Phase::CoopBind:
+        return "coop-bind";
+    case Phase::Pace:
+        return "pace";
+    case Phase::Record:
+        return "record";
     default:
         return "?";
     }
@@ -453,6 +509,18 @@ void countShaderCompile() {
     }
 }
 
+void countTextureUpload() {
+    if (isRecordingThread()) {
+        ++g_current.textureUploads;
+    }
+}
+
+void markUnfocused() {
+    if (isRecordingThread()) {
+        g_current.unfocused = true;
+    }
+}
+
 Stats windowStats() {
     std::lock_guard<std::mutex> lock(g_mutex);
     return windowStatsLocked();
@@ -482,6 +550,14 @@ Breakdown takeBreakdown() {
     out.present = acc.present.over(acc.frames);
     out.render = acc.render.over(acc.frames);
     out.swap = acc.swap.over(acc.frames);
+    out.coopNet = acc.coopNet.over(acc.frames);
+    out.coopTick = acc.coopTick.over(acc.frames);
+    out.coopBind = acc.coopBind.over(acc.frames);
+    out.animation = acc.animation.over(acc.frames);
+    out.resource = acc.resource.over(acc.frames);
+    out.pace = acc.pace.over(acc.frames);
+    out.unfocusedFrames = acc.unfocusedFrames;
+    out.textureUploads = acc.textureUploads;
     g_breakdown = BreakdownAccumulator {};
     return out;
 }

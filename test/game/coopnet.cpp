@@ -3498,14 +3498,47 @@ TEST_F(CoopClientSessionTest, the_host_s_reputation_table_replaces_the_guest_s_o
 
 TEST_F(CoopClientSessionTest, a_table_the_guest_already_has_is_not_applied_again) {
     auto &reputes = _engine.gameModule().reputes();
-    ON_CALL(reputes, getReputation(_, _)).WillByDefault(Invoke([](Faction source, Faction target) {
-        return source == target ? 100 : 0;
-    }));
+    IReputes::State local;
+    local.factions.resize(2);
+    local.labels.resize(2);
+    local.values = {{100, 0}, {0, 100}};
+    ON_CALL(reputes, state()).WillByDefault(Return(local));
     EXPECT_CALL(reputes, replace(_)).Times(0);
     net::ReputationTable table;
     table.values = {{100, 0}, {0, 100}};
     TestCoopSession::receiveReputation(*_session, table);
     EXPECT_EQ(0u, _session->reputationTablesApplied());
+}
+
+// Playtest 2026-12-06: the guest put the host's table in place again every
+// second, 596 times in ten minutes. The tables were compared through
+// getReputation, which reads a standing toward the player's faction (0) from
+// the other side's row: a table that is not symmetric never compared equal.
+TEST_F(CoopClientSessionTest, a_table_that_is_not_symmetric_is_applied_once) {
+    auto &reputes = _engine.gameModule().reputes();
+    IReputes::State local;
+    local.factions.resize(2);
+    local.labels.resize(2);
+    local.values = {{100, 100}, {100, 100}};
+    ON_CALL(reputes, state()).WillByDefault(Invoke([&local]() { return local; }));
+    // As Reputes::getReputation answers: toward faction 0, the target's row.
+    ON_CALL(reputes, getReputation(_, _)).WillByDefault(Invoke([&local](Faction source, Faction target) {
+        int from = static_cast<int>(source);
+        int to = static_cast<int>(target);
+        if (to == 0) {
+            std::swap(from, to);
+        }
+        return local.values[from][to];
+    }));
+    EXPECT_CALL(reputes, replace(_)).Times(1).WillOnce(Invoke([&local](IReputes::State state) { local = std::move(state); }));
+
+    net::ReputationTable table;
+    table.values = {{100, 0}, {50, 100}}; // faction 1 is neutral to the player, the player hostile to it
+    TestCoopSession::receiveReputation(*_session, table);
+    TestCoopSession::receiveReputation(*_session, table); // the once-a-second check
+    TestCoopSession::receiveReputation(*_session, table);
+    EXPECT_EQ(1u, _session->reputationTablesApplied());
+    EXPECT_EQ(50, local.values[1][0]);
 }
 
 TEST_F(CoopSessionTest, a_host_that_asks_holds_a_new_player_until_accepted) {

@@ -52,6 +52,12 @@ enum class Phase {
     SimAnimation, // model animation and skeletons
     SimSave,      // a pending save written at the tick's stable point
     Coop,         // co-op session work (network poll, snapshots, steering); inclusive in Sim or Present when it runs there
+    // Parts of Coop, for the hitch breakdown.
+    CoopNet,  // the network poll and every message it handled (a module load a message starts included)
+    CoopTick, // a client's tick: the host's state applied, gaits, prediction
+    CoopBind, // a client giving a host object its local copy: a spawn and its first state; inclusive in CoopNet or CoopTick
+    Pace,     // a deliberate wait: the frame rate of a co-op session whose window is out of sight
+    Record,   // the co-op recorder's once-a-second line
     Count
 };
 
@@ -75,7 +81,9 @@ struct FrameRecord {
     int resourceLoads {0};
     int scriptRuns {0};
     int shaderCompiles {0};
+    int textureUploads {0}; // textures given pixels: the driver readies each on its first draw, in that frame's swap
     bool load {false}; // a synchronous module load or a movie start
+    bool unfocused {false}; // the window was without focus
     std::array<float, kPhaseCount> phases {};
     std::array<NamedLoad, kSlowestLoads> slowestLoads {}; // outermost named loads, slowest first
 };
@@ -96,6 +104,9 @@ void addTicks(int ticks);
 void countResourceLoad();
 void countScriptRun();
 void countShaderCompile();
+void countTextureUpload();
+/** The frame runs without window focus: said on its hitch line and counted in the breakdown. */
+void markUnfocused();
 void noteLoad(const std::string &name, float milliseconds);
 
 bool isRecordingThread();
@@ -203,6 +214,15 @@ struct Breakdown {
     MeanMax present; // per-frame presentation in Game::update
     MeanMax render;  // scene, GUI and the off-screen frame copy; the swap excluded
     MeanMax swap;    // buffer swap: GPU wait and v-sync
+    // Finer parts, for telling one cause of a long frame from another.
+    MeanMax coopNet;   // network poll and message handling
+    MeanMax coopTick;  // a client's tick: state apply, gaits, prediction
+    MeanMax coopBind;  // a client binding or spawning the local copy of a host object
+    MeanMax animation; // model animation and skeletons
+    MeanMax resource;  // synchronous resource loads, wherever they ran
+    MeanMax pace;      // the deliberate wait of a session whose window is out of sight
+    int unfocusedFrames {0}; // frames run without window focus
+    int textureUploads {0};  // textures given pixels
 };
 
 /** Returns the breakdown since the last call and starts a new one. */

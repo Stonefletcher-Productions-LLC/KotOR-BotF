@@ -105,6 +105,12 @@ TEST(FocusTracker, OnlyASessionOthersDependOnKeepsRunningWithoutFocus) {
     EXPECT_TRUE(FocusTracker::throttlesUnfocused(false, true));
     EXPECT_FALSE(FocusTracker::throttlesUnfocused(true, true));
     EXPECT_FALSE(FocusTracker::throttlesUnfocused(false, false));
+    // Only out of sight (minimised, covered): a window in view keeps the
+    // display's rate while another window has the keyboard.
+    EXPECT_FALSE(FocusTracker::throttlesUnfocused(false, true, true));
+    EXPECT_TRUE(FocusTracker::throttlesUnfocused(false, true, false));
+    EXPECT_FALSE(FocusTracker::throttlesUnfocused(true, true, false));
+    EXPECT_FALSE(FocusTracker::throttlesUnfocused(false, false, false));
     // Headless: only the harness's injected loss counts.
     EXPECT_FALSE(FocusTracker::sleepsUnfocused(false, true, false, false, false));
     EXPECT_TRUE(FocusTracker::sleepsUnfocused(false, true, true, false, false));
