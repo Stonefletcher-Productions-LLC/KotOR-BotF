@@ -16,6 +16,7 @@ the co-op campaign mod by [Stonefletcher Productions](https://stonefletcher.com)
 | Guide | What it covers |
 | --- | --- |
 | [Playtest guide](PLAYTEST.md) | Installing a playtest build, hosting, inviting friends and reporting results |
+| [Port forwarding for hosts](PORT_FORWARDING.md) | Opening the game port by hand when Internet invite says no router answered |
 | [Co-op design](COOP.md) | Party rules, progression, shared scenes and internet play status |
 | [Join codes and network setup](../doc/coop.md) | Test folders, saves, join-code packages and connection options |
 | [Gamepad support](gamepad.md) | Default pad layout and key rebinding |

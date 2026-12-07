@@ -390,7 +390,7 @@ void PortMapping::mapPort(uint16_t port, uint64_t request) {
         mapWithRouter(port, request, failure) == Attempt::Done) {
         return;
     }
-    finish(request, failure.empty() ? "No router answered a UPnP, PCP or NAT-PMP request. Try a Tailscale invite." : failure);
+    finish(request, failure.empty() ? "No router answered a UPnP, PCP or NAT-PMP request. Try a Tailscale invite, or see Port forwarding in Connection help." : failure);
 }
 
 PortMapping::Attempt PortMapping::mapWithRouter(uint16_t port, uint64_t request, std::string &failure) {

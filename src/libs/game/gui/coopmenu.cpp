@@ -320,6 +320,7 @@ void CoopMenu::refresh() {
             "Hosting and joining",
             "Internet and routers",
             "Tailscale setup",
+            "Port forwarding",
             "Connection problems"
         };
         static constexpr const char *guide[] = {
@@ -328,13 +329,26 @@ void CoopMenu::refresh() {
             "When asked, accept your friend's request on the host. Guests can watch until a companion is available.",
             "Choose Internet invite for friends in another home. It uses your public IPv6 address and asks a compatible router to open a temporary UDP port. "
             "If both are available, your friend's game tries both automatically. If they still cannot connect, use Tailscale. "
-            "For manual setup, forward the game's UDP port (27015 by default) to the host PC's local IP in the router settings. Send your public IP and port "
-            "to your friend, for example 203.0.113.27:27015. Only forward the game port. If the ISP does not give you a reachable "
-            "public address, use Tailscale. The guest does not need to forward a port.",
+            "If the invite reports that no router answered, your router does not open ports on request. "
+            "Open Port forwarding in this help to set the port up yourself, or use Tailscale.",
             "Install and sign in to Tailscale on both PCs. Give your friend access to the host PC in Tailscale, "
             "either on the same Tailscale network or by sharing the host device. On the host, open Invite players and choose "
             "Tailscale invite. Your friend pastes it into Join by invite. If you use custom access rules, allow the guest to "
             "reach the host's UDP port (27015 by default).",
+            "Only the host does this, once, when Internet invite cannot open a port.\n\n"
+            "1. On the host PC, open a command prompt and run ipconfig. Note the IPv4 Address (for example 192.168.1.65) "
+            "and the Default Gateway (for example 192.168.1.1).\n"
+            "2. Type the gateway address into a web browser and sign in to the router. The sign-in details are often on a "
+            "label on the router. Some providers use a phone app instead.\n"
+            "3. Find Port Forwarding. It may be under Advanced, NAT, Firewall or Gaming.\n"
+            "4. Add a rule: protocol UDP, external port 27015, internal port 27015, internal address the IPv4 Address "
+            "from step 1. Save it.\n"
+            "5. Find your public address: search the web for \"what is my IP\" on the host PC.\n"
+            "6. Host the game, then send your friend the public address and port, for example 203.0.113.27:27015. "
+            "They paste it into Join by invite.\n\n"
+            "Forward only the game port. If the public address shown by the router's status page starts with 100.64 to "
+            "100.127, or differs from the one the web shows, your provider shares the address and forwarding cannot work: "
+            "use Tailscale. The guest never forwards a port. The full guide is in docs/PORT_FORWARDING.md on the project page.",
             "Keep the host running and wait for both file checks to finish. Use the same BoTF build and matching game files "
             "and mods. If Windows Firewall asks, allow the game on the network you use to play. "
             "If a direct or internet invite times out, ask for a fresh Tailscale invite. A file mismatch needs matching installs."

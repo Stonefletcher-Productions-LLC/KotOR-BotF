@@ -62,8 +62,10 @@ households still needs verification.
 2. If the direct connection times out, open **Connection help** in the co-op
    menu, or follow [Play over Tailscale](#play-over-tailscale) below. The host
    then copies a **Tailscale invite** instead.
-3. With a reachable public address, the host can optionally forward the
-   game's UDP port to the host PC. The guest needs no forwarding.
+3. If the invite reports that no router answered, the host's router does not
+   open ports on request. With a reachable public address, the host can forward
+   the game's UDP port by hand: follow the
+   [port forwarding guide](PORT_FORWARDING.md). The guest needs no forwarding.
 
 If Windows asks for network access, allow the game on the network profile used
 for the session. For a file mismatch, compare the engine builds, game files,
