@@ -115,7 +115,8 @@ sees and uses the same items:
 - Stores, loot, quest rewards, minigame prizes and workbench materials all use
   the party's credits, components and chemicals.
 
-Free Mode is unchanged: each Free Mode guest keeps their own bag and credits.
+Free Mode and dedicated hosting are retired in Bonds of the Force; the shared
+party pool above is the only co-op inventory.
 
 Builds before v0.2.12 gave a Host Co-op guest a separate bag and credits. The
 host kept them in its in-memory record of the guest (never in the host's save),
