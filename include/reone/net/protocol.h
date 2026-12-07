@@ -24,7 +24,7 @@ namespace net {
  * floats, so nothing malformed reaches the game.
  */
 
-constexpr uint16_t kProtocolVersion = 28; // 28: guest client-side prediction: a Steer carries the guest's input tick it applies from and the seq of the newest start or stop it sent, and each Snapshot ends in the guest's own steering acknowledgement (OwnSteerAck: the newest input seq and tick the host stepped, whether it steers, holds or is idle, and the creature's run and walk speeds), so a guest moves its own creature at once and the host's states put it right; a 27 peer would read the extra bytes as trailing and refuse both; 27: a visual a script plays at a point (ApplyEffectAtLocation, PlayVisualAreaEffect) goes to guests as a one-shot event (EventKind::VfxAt 5), so a guest sees the Endar Spire explosions; a 26 peer would refuse the event kind; 26: kFieldProgress also carries the creature's good/evil (0-100), so a client's copy of the host's character shows the head of its alignment rather than the very-evil head of 0, and kFieldWeapons which hands' lightsabers are lit (kLitRight/kLitLeft), so a client shows their blades; a 25 peer would read both as trailing bytes; 25: the host tells a guest where its join request stands (JoinStatus, id 190: asked, accepted), so a guest accepted from the host's menus waits in the lobby knowing it, and a guest asks to be brought back beside the host's leader (Command Regroup 36, reject RegroupRefused 44), which a 24 peer would refuse as an unknown message, command or reject; 24: a guest that agreed to share its log streams it to the host (LogChunk, id 180), which a 23 host would refuse as a message type a client may not send; 23: campaign credits are part of world snapshots (kWorldCredits, bit 11); 22: paired co-op mode and companion offers and replies (171/172); 21: Bonds commands and steering carry the module generation, ready votes identify their check, and replicated identities describe saved creatures; 20: the map's return trip: a player asks for it (Command ReturnTrip 35, reject TravelRefused 43) and the world state carries the return button as the host's scripts set it (kWorldReturn, world field bit 10), which a 19 peer would refuse as an unknown command or world field; 19: MiniGameControl ends in brake (the TSL swoop jump), which an 18 peer would refuse as trailing bytes; 18: MapState's cells are upstream's AreaMapState grid (#448: (MapResX + 1) x (rows + 1) as stored, its own cell order), which a 17 peer would draw at the wrong place; 17: the world state carries the host area's battle music on/off (kWorldBattleMusic, world field bit 7), its music and ambient tracks (kWorldAreaMusic, bit 8) and the traps and mines the host's party sees (kWorldTraps, bit 9), which a 16 peer would refuse as unknown world fields; 16: the move onto upstream (modawan/master): ModuleInfo may end in the content-toggle pair (kContentTogglesMarker 0x43, the bits), and a door's transition on the wire may be kDoorOpening2 (3, upstream's second door side), so a 15 peer would refuse both as malformed; 15: creatures carry their combat queue (kFieldQueue, entity field bit 14) so a guest sees its own queued actions; 14: creatures carry the host's level-up state (kFieldProgress, entity field bit 13), so a client's HUD level-up icons match the host's, and the shared area map (MapState, id 170: the explored grid and the enabled map notes); 13: (two branch builds, never released: level-up-state-only or map-only); 12: a stand-in's template field may end in :<template> (a companion copy, or coop_shepard for the generic character), which the client builds it from; 4: VfxBegin carries a beam source; 5: guest minigames (MiniGameControl/State, MiniGameQuit); 6: text chat and pings (ChatSend/ChatMessage/PingSend/PingMarker, ids 100+), optional Hello password and Reject BadPassword (dedicated hosts); 7: the conversation carries the script's placeable camera (SetDialogPlaceableCamera); 8: (two branch builds, never released: faction-only or stealth-only); 9: creatures carry their faction (kFieldFaction, entity field bit 11) and the host sends its reputation table (ReputationTable, id 120), plus Stealth Mode (Command Stealth 33, entity flag Stealthed bit 6, rejects StealthUnavailable 40/StealthInCombat 41); 10: (three branch builds, never released: control-only, scenes-only or presence-only); 11: direct steering for a guest's movement keys (Steer, id 130), entity flag AutoCombat bit 7, creatures carry a look (kFieldLook, entity field bit 12: a player's name and chat colour, and the head, body and extra equipment of a stand-in), reject ItemEquippedByPlayer 42
+constexpr uint16_t kProtocolVersion = 28; // 28: two-player only (issue #245): a SlotRequest carries no companion tag (Story Mode's choice), SlotStatus 5 (StandIn) is gone, and an install whose file check failed is refused as FilesUnchecked (11, detail "guest" or "host"), so a 27 peer would read a SlotRequest as malformed or the new reject as unknown; and guest client-side prediction: a Steer carries the guest's input tick it applies from and the seq of the newest start or stop it sent, and each Snapshot ends in the guest's own steering acknowledgement (OwnSteerAck: the newest input seq and tick the host stepped, whether it steers, holds or is idle, and the creature's run and walk speeds), so a guest moves its own creature at once and the host's states put it right; a 27 peer would read the extra bytes as trailing and refuse both; 27: a visual a script plays at a point (ApplyEffectAtLocation, PlayVisualAreaEffect) goes to guests as a one-shot event (EventKind::VfxAt 5), so a guest sees the Endar Spire explosions; a 26 peer would refuse the event kind; 26: kFieldProgress also carries the creature's good/evil (0-100), so a client's copy of the host's character shows the head of its alignment rather than the very-evil head of 0, and kFieldWeapons which hands' lightsabers are lit (kLitRight/kLitLeft), so a client shows their blades; a 25 peer would read both as trailing bytes; 25: the host tells a guest where its join request stands (JoinStatus, id 190: asked, accepted), so a guest accepted from the host's menus waits in the lobby knowing it, and a guest asks to be brought back beside the host's leader (Command Regroup 36, reject RegroupRefused 44), which a 24 peer would refuse as an unknown message, command or reject; 24: a guest that agreed to share its log streams it to the host (LogChunk, id 180), which a 23 host would refuse as a message type a client may not send; 23: campaign credits are part of world snapshots (kWorldCredits, bit 11); 22: paired co-op mode and companion offers and replies (171/172); 21: Bonds commands and steering carry the module generation, ready votes identify their check, and replicated identities describe saved creatures; 20: the map's return trip: a player asks for it (Command ReturnTrip 35, reject TravelRefused 43) and the world state carries the return button as the host's scripts set it (kWorldReturn, world field bit 10), which a 19 peer would refuse as an unknown command or world field; 19: MiniGameControl ends in brake (the TSL swoop jump), which an 18 peer would refuse as trailing bytes; 18: MapState's cells are upstream's AreaMapState grid (#448: (MapResX + 1) x (rows + 1) as stored, its own cell order), which a 17 peer would draw at the wrong place; 17: the world state carries the host area's battle music on/off (kWorldBattleMusic, world field bit 7), its music and ambient tracks (kWorldAreaMusic, bit 8) and the traps and mines the host's party sees (kWorldTraps, bit 9), which a 16 peer would refuse as unknown world fields; 16: the move onto upstream (modawan/master): ModuleInfo may end in the content-toggle pair (kContentTogglesMarker 0x43, the bits), and a door's transition on the wire may be kDoorOpening2 (3, upstream's second door side), so a 15 peer would refuse both as malformed; 15: creatures carry their combat queue (kFieldQueue, entity field bit 14) so a guest sees its own queued actions; 14: creatures carry the host's level-up state (kFieldProgress, entity field bit 13), so a client's HUD level-up icons match the host's, and the shared area map (MapState, id 170: the explored grid and the enabled map notes); 13: (two branch builds, never released: level-up-state-only or map-only); 12: a stand-in's template field may end in :<template> (a companion copy, or coop_shepard for the generic character), which the client builds it from; 4: VfxBegin carries a beam source; 5: guest minigames (MiniGameControl/State, MiniGameQuit); 6: text chat and pings (ChatSend/ChatMessage/PingSend/PingMarker, ids 100+), optional Hello password and Reject BadPassword (dedicated hosts); 7: the conversation carries the script's placeable camera (SetDialogPlaceableCamera); 8: (two branch builds, never released: faction-only or stealth-only); 9: creatures carry their faction (kFieldFaction, entity field bit 11) and the host sends its reputation table (ReputationTable, id 120), plus Stealth Mode (Command Stealth 33, entity flag Stealthed bit 6, rejects StealthUnavailable 40/StealthInCombat 41); 10: (three branch builds, never released: control-only, scenes-only or presence-only); 11: direct steering for a guest's movement keys (Steer, id 130), entity flag AutoCombat bit 7, creatures carry a look (kFieldLook, entity field bit 12: a player's name and chat colour, and the head, body and extra equipment of a stand-in), reject ItemEquippedByPlayer 42
 
 /** A client message is small: a hello, a slot request or one command. */
 constexpr size_t kMaxClientMessageBytes = 2048;
@@ -70,7 +70,7 @@ enum class MessageType : uint8_t {
     Events = 15,       // host -> client, reliable: one tick's VFX and projectile events
     // Co-op completeness (eval/spec/coop_net.md): numbered apart from the
     // online work's so the two can grow side by side.
-    SharedInventory = 20, // host -> client: the shared party inventory (Story Mode), when it changes
+    SharedInventory = 20, // host -> client: the shared party inventory (Paired Mode), when it changes
     CharacterSheet = 21,  // host -> client: the sheet of the creature the client controls
     Bark = 22,            // host -> client: a one-line bark the host's HUD shows
     // Free Mode (eval/spec/coop_net.md, "Free Mode")
@@ -147,7 +147,7 @@ struct Fingerprint {
 struct Hello {
     uint16_t protocol {kProtocolVersion};
     std::string build;
-    std::string mode; // "story" (MVP) or "free"
+    std::string mode; // "paired" (Host Co-op) or "free" (dedicated hosts); empty follows the host
     std::string playerName;
     Fingerprint k1;
     Fingerprint k2;
@@ -179,7 +179,11 @@ enum class RejectReason : uint8_t {
     Declined = 7,
     Malformed = 8,
     Kicked = 9,
-    BadPassword = 10 // the host needs a password and this one is missing or wrong
+    BadPassword = 10, // the host needs a password and this one is missing or wrong
+    // One side has no install fingerprint (its file check failed), so nothing
+    // can be compared and the guest never joins. Detail "guest" or "host" says
+    // whose (protocol 28).
+    FilesUnchecked = 11
 };
 
 const char *rejectReasonName(RejectReason reason);
@@ -189,9 +193,12 @@ struct Reject {
     std::string detail;
 };
 
-/** The client asks for a companion slot. Empty tag: any free companion. */
+/**
+ * The client asks for its place in the session. Since protocol 28 it carries
+ * nothing: Host Co-op's guest brings its own character and the host gives it
+ * its partner (Story Mode's companion choice went with issue #245).
+ */
 struct SlotRequest {
-    std::string preferredTag;
 };
 
 enum class SlotStatus : uint8_t {
@@ -199,8 +206,8 @@ enum class SlotStatus : uint8_t {
     Waiting = 2,  // accepted, but no companion is free yet
     Released = 3, // the companion left the party; waiting again
     Declined = 4, // the host declined the request
-    StandIn = 5,  // no companion is free: the client controls creatureId, a stand-in outside the party
-    Guest = 6     // Free Mode: the client controls creatureId, its own character, outside the party
+    // 5 was StandIn (Story Mode's stand-in outside the party); refused since protocol 28.
+    Guest = 6     // the client controls creatureId, its own character, outside the party
 };
 
 const char *slotStatusName(SlotStatus status);

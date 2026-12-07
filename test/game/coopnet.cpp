@@ -1259,6 +1259,50 @@ TEST_F(CoopSessionTest, handshake_rejects_other_modules) {
     EXPECT_NE(std::string::npos, rejects[0].detail.find("modules"));
 }
 
+// Protocol 28 (issue #245, after upstream 23aef97b6): a guest whose file check
+// failed sends no fingerprint. Nothing can be compared, so it is refused as
+// unchecked, not as a mismatch.
+TEST_F(CoopSessionTest, handshake_refuses_a_guest_whose_files_were_not_checked) {
+    auto message = hello();
+    message.k1 = net::Fingerprint();
+    _client.send(message);
+    exchange();
+    auto rejects = _client.take<net::Reject>(net::MessageType::Reject);
+    ASSERT_EQ(1u, rejects.size());
+    EXPECT_EQ(net::RejectReason::FilesUnchecked, rejects[0].reason);
+    EXPECT_EQ("guest", rejects[0].detail);
+    EXPECT_TRUE(_client.take<net::Welcome>(net::MessageType::Welcome).empty());
+}
+
+// A host session without a fingerprint lets nobody in, not even a guest
+// without one: two unchecked installs are not a match.
+class CoopUncheckedHostTest : public CoopSessionTest {
+protected:
+    void configure(CoopConfig &config) override { config.k1 = net::Fingerprint(); }
+};
+
+TEST_F(CoopUncheckedHostTest, refuses_a_checked_guest) {
+    _client.send(hello());
+    exchange();
+    auto rejects = _client.take<net::Reject>(net::MessageType::Reject);
+    ASSERT_EQ(1u, rejects.size());
+    EXPECT_EQ(net::RejectReason::FilesUnchecked, rejects[0].reason);
+    EXPECT_EQ("host", rejects[0].detail);
+    EXPECT_TRUE(_client.take<net::Welcome>(net::MessageType::Welcome).empty());
+}
+
+TEST_F(CoopUncheckedHostTest, refuses_an_unchecked_guest_too) {
+    auto message = hello();
+    message.k1 = net::Fingerprint();
+    _client.send(message);
+    exchange();
+    auto rejects = _client.take<net::Reject>(net::MessageType::Reject);
+    ASSERT_EQ(1u, rejects.size());
+    EXPECT_EQ(net::RejectReason::FilesUnchecked, rejects[0].reason);
+    EXPECT_EQ("host", rejects[0].detail);
+    EXPECT_TRUE(_client.take<net::Welcome>(net::MessageType::Welcome).empty()) << "two unchecked installs are not a match";
+}
+
 // A French player and a German one hold the same modules and scripts; only dialog.tlk (the
 // strings) differs. That is a warning, as it is for K2, not a refusal.
 TEST_F(CoopSessionTest, handshake_lets_installs_in_other_languages_join) {
@@ -3598,14 +3642,6 @@ public:
         session.clientApplyEntity(record);
     }
 
-    /** The guest was welcomed as clientId and told it plays a stand-in under hostId. */
-    static void setStandInSlot(CoopSession &session, uint32_t clientId, uint32_t hostId) {
-        session._welcome.clientId = clientId;
-        session._slot.status = net::SlotStatus::StandIn;
-        session._slot.creatureId = hostId;
-        session._slot.tag = "coop_standin_" + std::to_string(clientId);
-    }
-
     static void setGuestSlot(CoopSession &session, uint32_t clientId, uint32_t hostId) {
         session._welcome.clientId = clientId;
         session._slot.status = net::SlotStatus::Guest;
@@ -4703,23 +4739,6 @@ TEST_F(CoopSessionTest, a_movie_as_the_module_opens_keeps_its_opening_window_ope
     TestCoopSession::ageModule(*_session, 8.0f);
     _session->pollNetwork();
     EXPECT_LT(TestCoopSession::moduleAge(*_session), 1.0f) << "the crawl: the window starts again";
-}
-
-TEST_F(CoopClientSessionTest, a_respawned_stand_in_is_found_by_its_tag_when_the_slot_lags) {
-    // Playtest 2026-10-22 row 12: a conversation takes the stand-in away and
-    // it comes back under a new host id. Whatever the slot last said, the
-    // guest's own stand-in is the one tagged with its client id.
-    constexpr uint32_t kOld = 611;
-    constexpr uint32_t kNew = 617;
-    TestCoopSession::setStandInSlot(*_session, 3, kOld);
-    TestCoopSession::bindReplica(*_session, kNew, _trask->id());
-    TestCoopSession::setReplicaTag(*_session, kNew, "coop_standin_3");
-    TestCoopSession::bindReplica(*_session, 700, _sith->id());
-    TestCoopSession::setReplicaTag(*_session, 700, "coop_standin_4"); // another player's
-    EXPECT_EQ(kOld, _session->controlledHostId());
-    TestCoopSession::resolveControlled(*_session);
-    EXPECT_EQ(kNew, _session->controlledHostId());
-    EXPECT_EQ(_trask, _session->localObjectForHost(_session->controlledHostId()));
 }
 
 TEST_F(CoopClientSessionTest, a_guest_whose_character_lost_the_local_lead_gets_it_back) {
@@ -11550,9 +11569,30 @@ TEST_F(CoopClientHostileTest, a_host_of_another_protocol_shows_a_version_mismatc
     EXPECT_EQ("Version mismatch: you and the host have different releases. Compare the version in each launcher's title bar and update the older one.", _session->failureMessage());
 }
 
+TEST_F(CoopClientHostileTest, a_guest_whose_files_were_not_checked_is_told_so) {
+    net::Reject reject;
+    reject.reason = net::RejectReason::FilesUnchecked;
+    reject.detail = "guest";
+    hostSends(net::encode(reject));
+
+    EXPECT_EQ(CoopSession::JoinProgress::Failed, _session->joinProgress());
+    EXPECT_EQ("Your game files couldn't be checked, so you can't join. Check your log and try again.", _session->failureMessage());
+}
+
+TEST_F(CoopClientHostileTest, a_host_whose_files_were_not_checked_says_nobody_can_join) {
+    net::Reject reject;
+    reject.reason = net::RejectReason::FilesUnchecked;
+    reject.detail = "host";
+    hostSends(net::encode(reject));
+
+    EXPECT_EQ(CoopSession::JoinProgress::Failed, _session->joinProgress());
+    EXPECT_EQ("The host couldn't check its own game files, so nobody can join. The host should check its log and host again.",
+              _session->failureMessage());
+}
+
 TEST_F(CoopClientHostileTest, messages_a_host_never_sends_are_counted_and_change_nothing) {
     hostSends(net::encode(net::Hello {}));
-    hostSends(net::encode(net::SlotRequest {"end_trask"}));
+    hostSends(net::encode(net::SlotRequest {}));
     hostSends(net::encode(net::SnapshotAck {1, 1}));
     net::Command command;
     command.type = net::CommandType::MoveTo;

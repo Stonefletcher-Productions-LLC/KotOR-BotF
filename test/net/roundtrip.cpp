@@ -110,7 +110,7 @@ TEST(NetRoundTrip, welcome_at_its_limits) {
 }
 
 TEST(NetRoundTrip, reject_for_every_reason) {
-    for (int reason = static_cast<int>(RejectReason::ProtocolMismatch); reason <= static_cast<int>(RejectReason::Kicked); ++reason) {
+    for (int reason = static_cast<int>(RejectReason::ProtocolMismatch); reason <= static_cast<int>(RejectReason::FilesUnchecked); ++reason) {
         Reject r;
         r.reason = static_cast<RejectReason>(reason);
         r.detail = reason % 2 ? kLongest : "";
@@ -120,8 +120,10 @@ TEST(NetRoundTrip, reject_for_every_reason) {
 
 TEST(NetRoundTrip, slot_request_and_assign) {
     expectRoundTrip(SlotRequest {}, "empty request");
-    expectRoundTrip(SlotRequest {kLongest}, "longest tag");
     for (int status = static_cast<int>(SlotStatus::Assigned); status <= static_cast<int>(SlotStatus::Guest); ++status) {
+        if (status == 5) {
+            continue; // 5 was StandIn (Story Mode), gone in protocol 28
+        }
         for (int32_t npc : {-1, 0, INT32_MAX, INT32_MIN}) {
             SlotAssign a;
             a.status = static_cast<SlotStatus>(status);

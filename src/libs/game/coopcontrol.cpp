@@ -438,11 +438,10 @@ void CoopSession::requestCompanionSwitch() {
 }
 
 void CoopSession::clientResolveControlled() {
-    // The stand-in is this player's whatever id the host gave it this time
-    // (a conversation takes it away; it comes back as a new object). Its
-    // tag is the stable name: coop_standin_<client id>. A guest's own
-    // character (Free and Paired Mode) is coop_guest_<client id>.
-    if ((_slot.status != SlotStatus::StandIn && _slot.status != SlotStatus::Guest) || !_welcome.clientId) {
+    // A guest's own character (Free and Paired Mode) is this player's whatever
+    // id the host gave it this time (a save rebuilds it as a new object). Its
+    // tag is the stable name: coop_guest_<client id>.
+    if (_slot.status != SlotStatus::Guest || !_welcome.clientId) {
         return;
     }
     if (_slot.creatureId) {
@@ -460,7 +459,7 @@ void CoopSession::clientResolveControlled() {
             return;
         }
     }
-    std::string tag = (_slot.status == SlotStatus::StandIn ? "coop_standin_" : "coop_guest_") + std::to_string(_welcome.clientId);
+    std::string tag = "coop_guest_" + std::to_string(_welcome.clientId);
     uint32_t found = 0;
     for (const auto &[id, replica] : _replicas) {
         if (replica.localId && replica.state.tag == tag && id > found && _game.getObjectById(replica.localId)) {
@@ -474,7 +473,7 @@ void CoopSession::clientResolveControlled() {
     // while the slot naming its successor came straight through. Taking it
     // back left the guest with two bodies (playtest 2026-12-06).
     if (found && found != _slot.creatureId && (!_slot.creatureId || found > _slot.creatureId)) {
-        info(std::string("Co-op: the ") + (_slot.status == SlotStatus::StandIn ? "stand-in" : "guest character") + " is host id " +
+        info(std::string("Co-op: the guest character is host id ") +
              std::to_string(found) + " now (the slot said " + std::to_string(_slot.creatureId) + ")");
         _slot.creatureId = found;
         _lastSlotCreature = found;

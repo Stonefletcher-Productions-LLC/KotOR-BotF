@@ -1620,7 +1620,6 @@ std::shared_ptr<CoopSession> startCoopSession(Game &game, const CoopLaunch &laun
     config.maxClients = 1; // one guest
     config.password = launch.password;
     config.playerName = launch.playerName.empty() ? std::string(launch.role == CoopRole::Host ? "Host" : "Player") : launch.playerName;
-    config.preferredTag = launch.preferredTag;
     config.hostOnlyTransitions = launch.hostOnlyTransitions;
     config.hostOnlyScenes = launch.hostOnlyScenes;
     config.noPause = launch.noPause;

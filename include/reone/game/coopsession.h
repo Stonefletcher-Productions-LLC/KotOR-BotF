@@ -85,7 +85,6 @@ struct CoopConfig {
     // (issue #245); a "story" from an older caller plays Paired Mode.
     std::string mode {"paired"};
     std::string playerName;
-    std::string preferredTag; // client: companion wanted; empty for any
     std::string build;        // must match the peer's exactly
     net::Fingerprint k1;
     net::Fingerprint k2;
@@ -184,7 +183,6 @@ struct CoopLaunch {
     int askToJoin {-1};   // host: -1 follows the display (ask unless headless), 0 never, 1 always
     std::string mode {"paired"}; // Host Co-op, the one mode (issue #245)
     std::string playerName;
-    std::string preferredTag;
     std::filesystem::path gamePath;
     std::filesystem::path k2Path; // empty unless --k2game
     std::filesystem::path executablePath;
@@ -805,8 +803,7 @@ public:
     /** Send a command for the controlled creature. Returns its sequence number. */
     uint32_t submitCommand(net::Command command);
     uint32_t controlledHostId() const {
-        return _slot.status == net::SlotStatus::Assigned || _slot.status == net::SlotStatus::StandIn ||
-                       _slot.status == net::SlotStatus::Guest
+        return _slot.status == net::SlotStatus::Assigned || _slot.status == net::SlotStatus::Guest
                    ? _slot.creatureId
                    : 0;
     }
@@ -865,7 +862,6 @@ private:
         bool welcomed {false};
         bool slotRequested {false};
         bool slotAnswered {false};
-        std::string preferredTag; // the SlotRequest's tag (unused since Story Mode went; the wire field goes in stage 3b)
         net::SlotAssign slot;
         // Paired Mode: the companion the guest was last told is their partner
         // (-1: none yet). A forced party change that hands the guest another
