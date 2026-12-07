@@ -50,6 +50,7 @@
 #include "reone/resource/provider/dialogs.h"
 #include "reone/scene/graph.h"
 #include "reone/scene/graphs.h"
+#include "reone/system/frameperf.h"
 #include "reone/system/logutil.h"
 
 using namespace reone::net;
@@ -4299,6 +4300,8 @@ void CoopSession::clientApplyEntity(const EntityRecord &record) {
     }
     std::shared_ptr<Object> object = replica.localId ? _game.getObjectById(replica.localId) : nullptr;
     if (!object) {
+        // A spawn loads its template, model and textures here: timed apart.
+        frameperf::Scope bindScope(frameperf::Phase::CoopBind);
         replica.localId = 0;
         object = clientBind(replica);
         if (!object) {

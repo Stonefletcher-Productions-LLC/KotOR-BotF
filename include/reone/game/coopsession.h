@@ -403,6 +403,12 @@ public:
      * player in as a normal join.
      */
     bool clientInLobby() const;
+    /**
+     * Client: the host's first state of this module visit has been applied:
+     * its objects are bound or built. Until then the loading screen stays up
+     * (Game::updateCoopArrivalHold).
+     */
+    bool clientFirstStateApplied() const { return static_cast<bool>(_applied); }
     /** Client: the host's last word on this player's join request (JoinStatus); empty before it said any. */
     std::optional<net::JoinAnswer> joinAnswer() const { return _joinAnswer; }
 

@@ -22,6 +22,8 @@ set(GAME_HEADERS
     ${GAME_INCLUDE_DIR}/coopcommand.h
     ${GAME_INCLUDE_DIR}/coopflow.h
     ${GAME_INCLUDE_DIR}/coopjoinqueue.h
+    ${GAME_INCLUDE_DIR}/cooparrival.h
+    ${GAME_INCLUDE_DIR}/gui/pendingclip.h
     ${GAME_INCLUDE_DIR}/coopjoinstatus.h
     ${GAME_INCLUDE_DIR}/cooplogshare.h
     ${GAME_INCLUDE_DIR}/dedicated.h
