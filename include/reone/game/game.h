@@ -85,6 +85,7 @@
 #include "gui/popupcolors.h"
 #include "journal.h"
 #include "coopchatui.h"
+#include "easteregg.h"
 #include "keymap.h"
 #include "padinput.h"
 #include "location.h"
@@ -419,6 +420,8 @@ public:
      * the runtime session retires: a resref may then name other content.
      */
     CoopScriptAnalysis &coopScriptAnalysis();
+    /** Easter-egg stage props (easteregg.h). */
+    StagePropDirector &stageProps() { return _stageProps; }
     /** The co-op chat line the player types into, for the HUD to draw. */
     const CoopChatInput &chatInput() const { return _chatInput; }
 
@@ -2858,6 +2861,11 @@ private:
     };
 
     std::shared_ptr<movie::IMovie> _movie;
+    /**
+     * Whether the movie playing has not been updated since it started, so it
+     * has no picture yet (issue #164).
+     */
+    bool _movieAwaitsPicture {false};
     /** Whether a click ends the movie playing. */
     bool _movieSkippable {true};
     /** The movies queued for playMovieQueue. */
@@ -3396,6 +3404,9 @@ private:
         graphics::GraphicsOptions graphics; // Enhanced preset settings at launch
     } _launchOptions;
 
+    // Easter-egg stage props (easteregg.h): kept in step each few ticks.
+    StagePropDirector _stageProps;
+
     void loadUserSettings();
     /** Keys the in-game keymap dispatches itself (p1_ui.md, "Key bindings"). */
     bool dispatchKeyAction(KeyAction action);
@@ -3811,6 +3822,11 @@ private:
     /** Starts the next queued movie, else the next transition movie. */
     bool playNextMovie();
     void updateMovie(float dt);
+    /**
+     * A movie started during this frame (in a tick, or after the one before
+     * it ended) gets its first picture before the frame is drawn (issue #164).
+     */
+    void showStartedMoviePicture();
     void updatePassiveSelection(float frameTime);
     void releaseTargetOnMove(float frameTime);
     void selectPassTarget(TargetPass &pass, const Creature &leader, const Area &area, float frameTime);

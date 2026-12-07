@@ -70,6 +70,7 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/game/coopcast.cpp
     ${TESTS_SOURCE_DIR}/game/cooploot.cpp
     ${TESTS_SOURCE_DIR}/game/cooppreparation.cpp
+    ${TESTS_SOURCE_DIR}/game/easteregg.cpp
     ${TESTS_SOURCE_DIR}/game/dedicated.cpp
     ${TESTS_SOURCE_DIR}/game/guestbenchscreen.cpp
     ${TESTS_SOURCE_DIR}/game/forkports.cpp
@@ -79,6 +80,7 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/net/chatmessages.cpp
     ${TESTS_SOURCE_DIR}/net/signallink.cpp
     ${TESTS_SOURCE_DIR}/net/routermapping.cpp
+    ${TESTS_SOURCE_DIR}/net/routerace.cpp
     ${TESTS_SOURCE_DIR}/game/actionactor.cpp
     ${TESTS_SOURCE_DIR}/game/area.cpp
     ${TESTS_SOURCE_DIR}/game/c10movement.cpp

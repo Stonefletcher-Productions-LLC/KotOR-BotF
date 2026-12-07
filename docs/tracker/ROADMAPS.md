@@ -18,7 +18,7 @@ Paired co-op passed a scoped Taris hideout playtest on two Windows PCs. Two two-
 
 **Status guide** · **Verified** means the scenario described passed. **Needs validation** means more coverage is needed. **Untested** means the full milestone still lacks a qualifying run.
 
-**Issue snapshot (UTC)** 2026-12-07T02&#58;01&#58;18.861Z · **Evidence reviewed (UTC)** 2026-12-07T01&#58;19&#58;14.000Z
+**Issue snapshot (UTC)** 2026-12-07T03&#58;41&#58;32.570Z · **Evidence reviewed (UTC)** 2026-12-07T01&#58;19&#58;14.000Z
 
 ## Two players, four characters
 
@@ -445,15 +445,11 @@ Campaign progression, mods, networking, and release readiness affect the whole c
 
 Issue status comes from GitHub. The playtest milestones above record campaign validation.
 
-### Open issues (21)
+### Open issues (17)
 
 | Issue | Status | Updated (UTC) |
 | --- | --- | --- |
 | [#245](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/245) Two-player only&#58; remove Host Three-Player (Story Mode) after v0.2.14 | Open | 2026-12-06 |
-| [#209](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/209) Host Co-op inventory migration can pool a guest's old bag twice | Open | 2026-12-07 |
-| [#175](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/175) Guest character&#58; chargen shows vitality 8 but has 6 HP in game; guest writes its own autosave of the host's game | Open | 2026-12-07 |
-| [#169](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/169) Guest character generation&#58; feats step hard to use | Open | 2026-12-07 |
-| [#164](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/164) Opening crawl movie flashes on the co-op host (not the guest) | Open | 2026-12-07 |
 | [#145](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/145) Install recipe&#58; remove 14 Redrob TPCs that hide installed high-res TGA reskins | Open | 2026-12-04 |
 | [#71](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/71) Publish the paired co-op Windows playtest and installer | In progress | 2026-12-06 |
 | [#49](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/49) Try multiple direct routes before asking players to use Tailscale | In progress | 2026-12-06 |
@@ -472,22 +468,26 @@ Issue status comes from GitHub. The playtest milestones above record campaign va
 | [#6](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/6) Compatibility&#58; inventory and validate Alex's full installed mod setup | In progress | 2026-12-06 |
 
 <details>
-<summary>Closed issues (53)</summary>
+<summary>Closed issues (57)</summary>
 
 | Issue | Status | Updated (UTC) |
 | --- | --- | --- |
 | [#210](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/210) Guest replicas&#58; templated host characters show the template's armour, and host-only bodies are missing after a rejoin | Closed | 2026-12-07 |
+| [#209](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/209) Host Co-op inventory migration can pool a guest's old bag twice | Closed | 2026-12-07 |
 | [#208](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/208) Integrate upstream coop/next commits from 3-4 Dec not yet on main (render fixes, install-fingerprint trio) | Closed | 2026-12-07 |
 | [#207](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/207) Player docs and an installer message describe pre-v0.2.12 inventory and installer buttons | Closed | 2026-12-07 |
 | [#206](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/206) Roadmap tracker, status card and README still describe the v0.2.1 installer | Closed | 2026-12-07 |
+| [#175](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/175) Guest character&#58; chargen shows vitality 8 but has 6 HP in game; guest writes its own autosave of the host's game | Closed | 2026-12-07 |
 | [#174](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/174) Updating leaves the old runtime in place; existing shortcuts keep launching the old engine | Closed | 2026-12-05 |
 | [#173](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/173) Door / popup UI drawn off-center far to the right on the host (2560x1440) | Closed | 2026-12-05 |
 | [#172](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/172) Guest's character despawned and respawned around host conversations; slot flips guest/waiting; extra character after Trask recruit | Closed | 2026-12-05 |
 | [#171](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/171) Guest stops draining host messages&#58; GNS recv queue overflow at 1 MB, repeating | Closed | 2026-12-05 |
+| [#169](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/169) Guest character generation&#58; feats step hard to use | Closed | 2026-12-07 |
 | [#168](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/168) Host can't see a joining guest's status; guest gets no progress during the file fingerprint pass | Closed | 2026-12-05 |
 | [#167](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/167) Guest sees a plain black screen while waiting for the host (host in the opening crawl, join unanswered) | Closed | 2026-12-06 |
 | [#166](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/166) Host stuck on the party-selection screen when Trask joins (Add/OK/Cancel do nothing) | Closed | 2026-12-05 |
 | [#165](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/165) Trask's head renders partly see-through in the opening conversation (host) | Closed | 2026-12-05 |
+| [#164](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/164) Opening crawl movie flashes on the co-op host (not the guest) | Closed | 2026-12-07 |
 | [#163](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/163) Paired guest who asks to join before the opening crawl is never prompted, stays a spectator | Closed | 2026-12-05 |
 | [#107](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/107) Choose the co-op layout when hosting a loaded campaign | Closed | 2026-12-04 |
 | [#86](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/86) Restore the merge-kept-off tests that need fixture services | Closed | 2026-12-04 |

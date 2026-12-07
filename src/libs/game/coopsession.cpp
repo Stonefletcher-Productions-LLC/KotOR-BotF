@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <fstream>
 #include <iterator>
@@ -30,6 +31,7 @@
 #include "reone/game/gui/credits.h"
 #include "reone/game/gui/dialog.h"
 #include "reone/game/location.h"
+#include "reone/game/easteregg.h"
 #include "reone/game/object/area.h"
 #include "reone/game/object/creature.h"
 #include "reone/game/object/door.h"
@@ -287,6 +289,12 @@ CoopSession::~CoopSession() {
         _game.scriptRunner().setSuppressed(false);
     } else if (isHost()) {
         _game.setPartyDefeatHandler(nullptr); // the single-player death screen again
+        // Characters waiting for players who are away have nobody to come
+        // back to them now: they do not stay in the host's world.
+        for (auto &[name, parked] : _parkedGuests) {
+            hostDestroyGuestCreature(parked.creatureId);
+            parked.creatureId = 0;
+        }
     }
     if (_joinQueue.prompted() && _game._confirmPopup && _game._confirmPopup->isVisible() &&
         _game._confirmPopup->serial() == _joinQueue.promptSerial()) {
@@ -471,6 +479,7 @@ void CoopSession::pollNetwork() {
             case TransportEventType::Connected: {
                 _hostConnection = event.connection;
                 _clientState = ClientState::Handshaking;
+                _hostGap.reset();
                 clientSendHello();
                 info("Co-op: connected to host " + event.reason + "; handshaking");
                 break;
@@ -480,6 +489,7 @@ void CoopSession::pollNetwork() {
                 break;
             case TransportEventType::Message:
                 _bytesReceived += event.data.size();
+                ++_messagesFromHost;
                 clientHandleMessage(event.data);
                 break;
             }
@@ -492,12 +502,78 @@ void CoopSession::pollNetwork() {
         hostResendSnapshots();
         hostPromptJoin();
     } else {
+        clientTrackReceiveGap();
         clientUpdateLogShare();
         showLostConnection();
         if (clientGuestChoicePending() && !_guestCreating) {
             clientOfferGuestChoice(); // something took the choice down unanswered
         }
     }
+}
+
+namespace {
+
+std::string describeLink(const net::LinkQuality &link) {
+    if (!link.valid) {
+        return "link: unknown";
+    }
+    char text[320];
+    std::snprintf(text, sizeof(text),
+                  "link: ping %d ms, quality local %.2f remote %.2f, in %.0f packets/s %.1f KB/s, out %.0f packets/s %.1f KB/s, "
+                  "send rate %d KB/s, queue %lld us, pending reliable %d unreliable %d, unacked %d",
+                  link.pingMs, link.qualityLocal, link.qualityRemote, link.inPacketsPerSec, link.inBytesPerSec / 1024.0f,
+                  link.outPacketsPerSec, link.outBytesPerSec / 1024.0f, link.sendRateBytesPerSec / 1024,
+                  static_cast<long long>(link.queueTimeUsec), link.pendingReliable, link.pendingUnreliable, link.sentUnackedReliable);
+    return text;
+}
+
+json::object linkJson(const net::LinkQuality &link) {
+    json::object row;
+    row["valid"] = link.valid;
+    if (!link.valid) {
+        return row;
+    }
+    row["pingMs"] = link.pingMs;
+    row["qualityLocal"] = link.qualityLocal;
+    row["qualityRemote"] = link.qualityRemote;
+    row["inPacketsPerSec"] = link.inPacketsPerSec;
+    row["outPacketsPerSec"] = link.outPacketsPerSec;
+    row["inBytesPerSec"] = link.inBytesPerSec;
+    row["outBytesPerSec"] = link.outBytesPerSec;
+    row["sendRateBytesPerSec"] = link.sendRateBytesPerSec;
+    row["pendingReliable"] = link.pendingReliable;
+    row["pendingUnreliable"] = link.pendingUnreliable;
+    row["sentUnackedReliable"] = link.sentUnackedReliable;
+    row["queueTimeUsec"] = link.queueTimeUsec;
+    return row;
+}
+
+double steadySeconds() {
+    return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+} // namespace
+
+void CoopSession::clientTrackReceiveGap() {
+    // Only where the host streams state: not in the lobby or a load, nor
+    // while its world is paused or its movie plays (it sends nothing new).
+    // Skipped frames read as a long frame of ours when tracking resumes, so
+    // they never count as a silence of the host's.
+    if (!_transport || !_hostConnection || _clientState != ClientState::Joined || !_moduleLoaded || _world.paused ||
+        _world.movie) {
+        return;
+    }
+    auto gap = _hostGap.update(steadySeconds(), _messagesFromHost, _bytesReceived);
+    if (!gap) {
+        return;
+    }
+    // A link that holds the host's packets and lets them through in a batch
+    // reads as a frozen world on this side, while both games run smoothly
+    // (v0.2.14 playtest: 2-5 s silences in combat, ~100 messages at once).
+    char head[160];
+    std::snprintf(head, sizeof(head), "Co-op: nothing from the host for %.2f s, then %llu messages (%.1f KB) at once; ", gap->seconds,
+                  static_cast<unsigned long long>(gap->messages), gap->bytes / 1024.0);
+    info(head + describeLink(_transport->linkQuality(_hostConnection)));
 }
 
 void CoopSession::clientSendHello() {
@@ -541,6 +617,7 @@ void CoopSession::clientHandleDisconnect(const std::string &reason) {
     }
     _hostConnection = 0;
     _disconnectReason = reason;
+    _disconnectRoutes = _transport ? _transport->connectionRoutes() : std::string();
     if (_clientState == ClientState::Rejected) {
         warn("Co-op: disconnected from host after a rejection: " + reason);
         return;
@@ -1149,9 +1226,25 @@ void CoopSession::hostDetectModuleChange() {
             parked.carry = HostClient::GuestCarry();
         }
     }
-    // The stand-ins stayed with the old module's objects.
-    _standInSource.clear();
-    _standInTemplate.clear();
+    // The stand-ins stayed with the old module's objects, except an
+    // easter-egg prop (easteregg.h) the director already spawned in the new
+    // one: the director can run in the frame the module changes before this
+    // does, and a prop whose registration went here would reach guests with
+    // no template to build it from.
+    std::map<uint32_t, uint32_t> keptSource;
+    std::map<uint32_t, std::string> keptTemplate;
+    for (const auto &[id, source] : _standInSource) {
+        auto templ = _standInTemplate.find(id);
+        auto creature = _game.getObjectById<Creature>(id);
+        const bool prop = templ != _standInTemplate.end() && stagePropRowForTemplate(templ->second) >= 0 && creature &&
+                          creature->isStageProp();
+        if (source == id && prop && isInArea(*current->area(), *creature)) {
+            keptSource[id] = source;
+            keptTemplate[id] = templ->second;
+        }
+    }
+    _standInSource = std::move(keptSource);
+    _standInTemplate = std::move(keptTemplate);
     _lootBaseline.clear();
     if (_ready.active()) {
         _ready.reset();
@@ -1937,6 +2030,10 @@ OnlineStatus CoopSession::onlineStatus() const {
     return _transport ? _transport->onlineStatus() : OnlineStatus();
 }
 
+std::string CoopSession::connectionRoutes() const {
+    return _transport ? _transport->connectionRoutes() : std::string();
+}
+
 void CoopSession::reissueCode() {
     if (isHost() && _transport) {
         _transport->reissueCode();
@@ -2024,10 +2121,13 @@ std::string CoopSession::failureMessage() const {
     if (_everJoined) {
         return "Lost the connection to the host.";
     }
+    // Which invite routes were tried (issue #49), after the reason; the Co-op
+    // menu matches the reason's start for its Tailscale advice.
+    const auto routes = _disconnectRoutes.empty() ? std::string() : "\n" + _disconnectRoutes;
     if (reason.find("imed out") != std::string::npos || reason.find("imeout") != std::string::npos) {
-        return "Connecting timed out: the host did not answer.";
+        return "Connecting timed out: the host did not answer." + routes;
     }
-    return reason.empty() ? "Could not connect to the host." : "Could not connect to the host (" + reason + ").";
+    return (reason.empty() ? "Could not connect to the host." : "Could not connect to the host (" + reason + ").") + routes;
 }
 
 void CoopSession::removePairedGuests() {
@@ -3737,6 +3837,9 @@ void CoopSession::clientTick(float dt) {
         replica.interpolate = replica.state.type == static_cast<uint8_t>(ObjectType::Creature) &&
                               (replica.previousPosition != replica.state.position || replica.previousFacing != replica.state.facing);
     }
+    if (_moduleLoaded) {
+        clientPresentGaits(dt);
+    }
     clientUpdateProjectiles(dt);
     clientUpdateVisuals(dt);
     clientPromptReady();
@@ -4019,9 +4122,11 @@ void CoopSession::clientApplyEntity(const EntityRecord &record) {
     }
     mergeEntity(replica.state, record.state, record.fields);
     if (record.fields & kFieldAnim) {
-        // A new clip or time: the model has to show it again.
+        // A new clip or time: the model has to show it again, in place of
+        // any walk or run of its own.
         replica.animTick = _applyingTick;
         replica.animShown = false;
+        replica.gaitShown = false;
     }
     std::shared_ptr<Object> object = replica.localId ? _game.getObjectById(replica.localId) : nullptr;
     if (!object) {
@@ -4117,6 +4222,50 @@ void CoopSession::clientStartMissedAnimations(uint32_t tick) {
             ++_lateAnimations;
             debug("Co-op: " + replica.state.tag + " starts " + state.anim + " late, at " + std::to_string(state.animTime) + " s");
         }
+    }
+}
+
+void CoopSession::clientPresentGaits(float dt) {
+    if (dt <= 0.0f) {
+        return;
+    }
+    // A step longer than this in one tick is a jump (JumpToLocation, a
+    // snapped playhead), not a walk.
+    constexpr float kJumpSpeed = 15.0f;
+    // About a third of a second of smoothing: the playhead holds or doubles
+    // up a tick now and then, and a walker's speed stays steady through it.
+    constexpr float kSmoothingSeconds = 0.3f;
+    const float smoothing = std::min(1.0f, dt / kSmoothingSeconds);
+    const uint32_t own = controlledHostId();
+    const float tickSeconds = _game.tickSeconds();
+    for (auto &[id, replica] : _replicas) {
+        if (!replica.localId || replica.state.type != static_cast<uint8_t>(ObjectType::Creature)) {
+            continue;
+        }
+        const float dx = replica.state.position.x - replica.previousPosition.x;
+        const float dy = replica.state.position.y - replica.previousPosition.y;
+        const float instant = std::sqrt(dx * dx + dy * dy) / dt;
+        if (!std::isfinite(instant) || instant > kJumpSpeed) {
+            replica.gaitSpeed = 0.0f;
+        } else {
+            replica.gaitSpeed += (instant - replica.gaitSpeed) * smoothing;
+        }
+        // This player's own creature shows the host's clip as it is.
+        if (id == own) {
+            continue;
+        }
+        auto creature = _game.getObjectById<Creature>(replica.localId);
+        if (!creature || !creature->sceneNode() || creature->isStuntMode()) {
+            continue;
+        }
+        if (!replica.gaitShown && replica.gaitSpeed <= CoopReplication::kGaitStartSpeed) {
+            continue;
+        }
+        EntityState host = replica.state;
+        if (_appliedTick > replica.animTick) {
+            host.animTime += static_cast<float>(_appliedTick - replica.animTick) * tickSeconds * host.animSpeed;
+        }
+        replica.gaitShown = CoopReplication::presentGait(_game, *creature, host, replica.gaitSpeed, replica.gaitShown);
     }
 }
 
@@ -4357,7 +4506,9 @@ void CoopSession::clientShowConversation(const ConversationState &conversation) 
             }
             std::string playing;
             float time = 0.0f;
-            if (CoopReplication::playingAnimation(*object, playing, time) && playing == replica.state.anim) {
+            // A copy the host moves in a standing loop walks on (clientPresentGaits).
+            if (replica.gaitShown ||
+                (CoopReplication::playingAnimation(*object, playing, time) && playing == replica.state.anim)) {
                 continue;
             }
             EntityState state = replica.state;
@@ -4919,6 +5070,9 @@ json::object CoopSession::statusJson() const {
                 entry["sendQueue"] = std::move(queue);
             }
             entry["pingMs"] = _transport ? _transport->pingMs(connection) : -1;
+            if (_transport) {
+                entry["link"] = linkJson(_transport->linkQuality(connection));
+            }
             static const char *kApproval[] {"none", "pending", "accepted", "declined"};
             entry["approval"] = kApproval[static_cast<int>(client.approval)];
             entry["trusted"] = client.trusted;
@@ -5083,10 +5237,13 @@ json::object CoopSession::statusJson() const {
         root["guestsWaiting"] = static_cast<int64_t>(std::count_if(_parkedGuests.begin(), _parkedGuests.end(), [](const auto &entry) {
             return entry.second.creatureId != 0;
         }));
+        root["guestReplacementsIgnored"] = _guestReplacementsIgnored; // #175
         if (pairedMode()) {
             // What paired guests' separate bags and wallets put into the party's pool.
             root["pairedPooledItems"] = _pairedBagItemsPooled;
             root["pairedPooledCredits"] = _pairedCreditsPooled;
+            root["pairedRepoolsRefused"] = _pairedRepoolsRefused; // #209: stale files not pooled again
+            root["pairedPooledFiles"] = _pooledGuestFiles.size();
         }
         root["rejoinTokens"] = _rejoinTokens.size();
         json::object reservations;
@@ -5356,6 +5513,12 @@ json::object CoopSession::statusJson() const {
                 root["route"] = route.substr(0, 1500);
             }
             root["pingMs"] = _hostConnection ? _transport->pingMs(_hostConnection) : -1;
+            if (_hostConnection) {
+                root["link"] = linkJson(_transport->linkQuality(_hostConnection));
+            }
+            root["receiveGaps"] = _hostGap.gaps();
+            root["longestReceiveGapMs"] = static_cast<int64_t>(_hostGap.longestSeconds() * 1000.0);
+            root["silentMs"] = static_cast<int64_t>(_hostGap.silentFor(steadySeconds()) * 1000.0);
         }
         root["snapshotsApplied"] = _snapshotsApplied;
         root["snapshotsDropped"] = _snapshotsDropped;

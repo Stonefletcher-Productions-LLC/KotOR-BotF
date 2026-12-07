@@ -119,7 +119,7 @@ On Windows, open the installer and select **Set up co-op**. Once verification fi
 <summary><b>Playing from different homes</b></summary>
 <br>
 
-Choose **Internet invite** to try automatic router mapping, or **Tailscale invite** if both PCs have Tailscale access. One internet invite can include IPv6 and a mapped IPv4 route when both are available. Players host their own games. Open **Connection help** for setup and troubleshooting. A campaign playtest between separate households is still pending. [Playtest guide](docs/PLAYTEST.md) · [Internet play milestone](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/38)
+Choose **Internet invite** to try automatic router mapping, or **Tailscale invite** if both PCs have Tailscale access. One internet invite can include IPv6 and a mapped IPv4 route when both are available. Players host their own games. Open **Connection help** for setup and troubleshooting, or follow the step-by-step [Tailscale guide](docs/PLAYTEST.md#play-over-tailscale). A campaign playtest between separate households is still pending. [Playtest guide](docs/PLAYTEST.md) · [Internet play milestone](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/38)
 
 </details>
 

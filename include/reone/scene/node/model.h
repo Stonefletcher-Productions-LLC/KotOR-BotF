@@ -246,6 +246,11 @@ public:
     void resumeAnimation();
     void setAnimationTime(float time);
     /**
+     * Set the time of the base channel, the newest one under the layers, and
+     * show its pose: a layer on top (a talking head) keeps its own time.
+     */
+    void setBaseAnimationTime(float time);
+    /**
      * Change the speed of the channels under the layers that play the named
      * animation, here and on the attachments, without starting them over.
      */
@@ -300,6 +305,25 @@ public:
     }
 
     // END Animation
+
+    // Node shapes (ours)
+
+    /**
+     * Reshapes one node of this model on top of whatever poses it: its local
+     * transform becomes translate(offset) * pose * scale(scale), the offset
+     * in its parent's space, the scale in its own. Children follow, and
+     * skinned meshes follow their bones, so moving a face bone pulls the
+     * skin with it. Applied after every animation update, never compounded.
+     * The name matches whatever its case. Returns false when the model has
+     * no such node. An easter egg's stage prop uses it (game/easteregg.h).
+     */
+    bool setNodeShape(const std::string &nodeName, glm::vec3 offset, glm::vec3 scale);
+    /** Every node back to its pose. */
+    void clearNodeShapes();
+    /** Whether the named node carries a shape. */
+    bool hasNodeShape(const std::string &nodeName) const;
+
+    // END Node shapes
 
     // Attachments
 
@@ -425,6 +449,21 @@ private:
     std::shared_ptr<graphics::Texture> _bumpedOutShellTexture;
     float _bumpedOutShellOffset {0.0f};
     std::optional<LookAt> _lookAt;
+
+    struct NodeShape {
+        ModelNodeSceneNode *node {nullptr};
+        std::string name; // lower case
+        glm::vec3 offset {0.0f};
+        glm::vec3 scale {1.0f};
+        glm::mat4 pose {1.0f}; // the transform before the shape, while applied
+        bool applied {false};
+    };
+    std::vector<NodeShape> _nodeShapes;
+
+    /** Shaped nodes back to their pose, before animation writes it. */
+    void unshapeNodes();
+    /** The shapes on top of the pose animation wrote. */
+    void shapeNodes();
 
     std::shared_ptr<graphics::Model> _model;
     ModelUsage _usage;

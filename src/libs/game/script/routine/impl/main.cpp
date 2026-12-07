@@ -1351,7 +1351,7 @@ static Variable GetFirstObjectInArea(const std::vector<Variable> &args, const Ro
     SmallVector<uint32_t, 16> foundObjects;
     for (auto it = oArea->objects().rbegin(), end = oArea->objects().rend(); it != end; ++it) {
         const std::shared_ptr<Object> &object = *it;
-        if (!matchesObjectFilter(*object, nObjectFilter)) {
+        if (!matchesObjectFilter(*object, nObjectFilter) || isStagePropObject(*object)) {
             continue;
         }
         foundObjects.push_back(object->id());
@@ -1889,7 +1889,9 @@ static Variable getObjectInShape(
     auto object = area->getObjectInShape(first, minX, maxX, [&](const Object &entry) {
         const int type = static_cast<int>(entry.type());
         const bool placedType = type >= static_cast<int>(ObjectType::Creature) && type <= static_cast<int>(ObjectType::Sound);
-        return ((placedType && (type & objectFilter) != 0) || (objectFilter & all) == all) &&
+        // Easter-egg props (easteregg.h) are invisible to scripts.
+        return !isStagePropObject(entry) &&
+               ((placedType && (type & objectFilter) != 0) || (objectFilter & all) == all) &&
                matchesShape(shape, entry.position(), params, origin);
     });
     return Variable::ofObject(object ? object->get().id() : script::kObjectInvalid);
@@ -2523,6 +2525,9 @@ static Variable selectFactionMember(const std::vector<Variable> &args, const Rou
     std::shared_ptr<Creature> selected;
     int best = initial;
     for (const auto &member : area->getFactionMembers(faction)) {
+        if (member->isStageProp()) {
+            continue; // an easter-egg prop (easteregg.h) is no faction's member to scripts
+        }
         if (livingOnly && (member->isDead() || member->isTemporarilyDead())) {
             continue;
         }
