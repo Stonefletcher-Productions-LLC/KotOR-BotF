@@ -160,6 +160,7 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/game/coopchat.cpp
     ${TESTS_SOURCE_DIR}/game/coopchatui.cpp
     ${TESTS_SOURCE_DIR}/game/coopjoinqueue.cpp
+    ${TESTS_SOURCE_DIR}/game/cooparrival.cpp
     ${TESTS_SOURCE_DIR}/game/cooplogshare.cpp
     ${TESTS_SOURCE_DIR}/game/minigameview.cpp
     ${TESTS_SOURCE_DIR}/game/minigamesession.cpp

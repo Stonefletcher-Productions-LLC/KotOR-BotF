@@ -254,6 +254,68 @@ TEST(P2Timing, breakdown_reports_mean_and_max_per_phase_since_the_last_take) {
     frameperf::reset();
 }
 
+// Playtest 2026-12-06: the guest's hitch lines could not tell one cause from
+// another. A frame the co-op session filled is its own kind, named by its
+// largest part, wherever in the frame it ran; the deliberate wait of a window
+// out of sight is accounted for; and what goes with a long buffer swap (the
+// window's focus, textures given pixels) is on the record.
+TEST(P2Timing, a_hitch_names_the_co_op_work_that_filled_the_frame) {
+    frameperf::reset();
+    using frameperf::Phase;
+    auto frame = [](uint64_t n, float ms, std::initializer_list<std::pair<Phase, float>> phases, int uploads = 0, bool unfocused = false) {
+        frameperf::beginFrame(n);
+        for (const auto &[phase, time] : phases) {
+            frameperf::addPhaseTime(phase, time);
+        }
+        for (int i = 0; i < uploads; ++i) {
+            frameperf::countTextureUpload();
+        }
+        if (unfocused) {
+            frameperf::markUnfocused();
+        }
+        auto until = std::chrono::steady_clock::now() + std::chrono::microseconds(static_cast<int>(ms * 1000));
+        while (std::chrono::steady_clock::now() < until) {
+        }
+        frameperf::endFrame();
+    };
+    // The network poll runs outside every outer phase: a module's first state.
+    frame(1, 60.0f, {{Phase::Coop, 58.0f}, {Phase::CoopNet, 57.0f}, {Phase::CoopBind, 10.0f}});
+    // A tick that built the host's spawns, inside the simulation.
+    frame(2, 60.0f, {{Phase::Sim, 58.0f}, {Phase::Coop, 56.0f}, {Phase::CoopTick, 56.0f}, {Phase::CoopBind, 50.0f}});
+    // A tick's own work.
+    frame(3, 60.0f, {{Phase::Sim, 58.0f}, {Phase::Coop, 50.0f}, {Phase::CoopTick, 50.0f}});
+    // A guest's model animation is simulation, not co-op work.
+    frame(4, 60.0f, {{Phase::Sim, 58.0f}, {Phase::Coop, 4.0f}, {Phase::SimAnimation, 50.0f}});
+    // A long swap, with what came with it.
+    frame(5, 60.0f, {{Phase::Render, 58.0f}, {Phase::Swap, 55.0f}}, 3, true);
+    // The wait of a window out of sight is no mystery.
+    frame(6, 60.0f, {{Phase::Pace, 55.0f}});
+    frame(7, 1.0f, {}); // finalizes frame 6
+
+    std::string json = frameperf::json(true);
+    EXPECT_NE(std::string::npos, json.find("\"coop:net\":1")) << json;
+    EXPECT_NE(std::string::npos, json.find("\"coop:bind\":1")) << json;
+    EXPECT_NE(std::string::npos, json.find("\"coop:tick\":1")) << json;
+    EXPECT_NE(std::string::npos, json.find("\"sim:animation\":1")) << json;
+    EXPECT_NE(std::string::npos, json.find("\"pace\":1")) << json;
+    EXPECT_EQ(std::string::npos, json.find("\"unaccounted\"")) << json;
+    EXPECT_NE(std::string::npos, json.find("\"textureUploads\":3")) << json;
+    EXPECT_NE(std::string::npos, json.find("\"unfocused\":true")) << json;
+    EXPECT_NE(std::string::npos, json.find("\"coop-bind\":50.00")) << json;
+
+    frameperf::Breakdown breakdown = frameperf::takeBreakdown();
+    EXPECT_EQ(6, breakdown.frames);
+    EXPECT_FLOAT_EQ(57.0f, breakdown.coopNet.maxMs);
+    EXPECT_FLOAT_EQ(56.0f, breakdown.coopTick.maxMs);
+    EXPECT_FLOAT_EQ(50.0f, breakdown.coopBind.maxMs);
+    EXPECT_FLOAT_EQ(10.0f, breakdown.coopBind.meanMs);
+    EXPECT_FLOAT_EQ(50.0f, breakdown.animation.maxMs);
+    EXPECT_FLOAT_EQ(55.0f, breakdown.pace.maxMs);
+    EXPECT_EQ(1, breakdown.unfocusedFrames);
+    EXPECT_EQ(3, breakdown.textureUploads);
+    frameperf::reset();
+}
+
 TEST(P2Timing, percentile_is_nearest_rank) {
     float sorted[100];
     for (int i = 0; i < 100; ++i) {

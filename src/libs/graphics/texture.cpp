@@ -22,6 +22,7 @@
 #include "reone/graphics/texturewarmup.h"
 #include "reone/graphics/uniforms.h"
 #include "reone/system/exception/notimplemented.h"
+#include "reone/system/frameperf.h"
 #include "reone/system/threadutil.h"
 
 #include <algorithm>
@@ -299,6 +300,9 @@ void Texture::refresh() {
     });
     if (_nameGL != 0 && hasPixels) {
         texturewarmup::noteUploaded(getTargetGL(), _nameGL);
+        // Counted on the frame's hitch line: an upload in play shows up as a
+        // long buffer swap one frame on, with nothing else to explain it.
+        frameperf::countTextureUpload();
     }
 }
 
