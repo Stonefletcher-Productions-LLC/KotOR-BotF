@@ -3293,6 +3293,18 @@ void CoopSession::hostSendSnapshot(HostClient &client, const std::map<uint32_t, 
         if (motion && focus.isNear(current, nearSquared)) {
             motion = 0;
         }
+        if (motion) {
+            // Nor once it is far from where the guest has it: the step that
+            // ends the wait must stay one the guest draws as movement
+            // (CoopConfig::snapshotMaxDeferMetres).
+            const auto &held = (*previous)->position;
+            float dx = current.position.x - held.x;
+            float dy = current.position.y - held.y;
+            float dz = current.position.z - held.z;
+            if (dx * dx + dy * dy + dz * dz > _config.snapshotMaxDeferMetres * _config.snapshotMaxDeferMetres) {
+                motion = 0;
+            }
+        }
         uint16_t now = static_cast<uint16_t>(mask & ~motion);
         HostClient::Sent::State state = *previous; // unchanged: the same state, shared
         if (now) {
@@ -5741,6 +5753,7 @@ json::object CoopSession::statusJson() const {
                 // the tick they leave (the next playtest reads these).
                 json::object pacing;
                 pacing["budgetBytes"] = _config.snapshotBudgetBytes;
+                pacing["deferMetres"] = _config.snapshotMaxDeferMetres;
                 pacing["packetBytes"] = net::kUnfragmentedMessageBytes; // a message this size or under is one packet
                 pacing["lastSnapshotBytes"] = client.lastSnapshotBytes;
                 pacing["deltaSnapshots"] = client.deltaSnapshots;

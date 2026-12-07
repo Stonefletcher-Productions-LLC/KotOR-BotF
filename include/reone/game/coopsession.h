@@ -133,6 +133,17 @@ struct CoopConfig {
     // Host: no object's movement waits longer than this many ticks for room
     // in a snapshot (half a second); then it goes, over the budget if need be.
     uint32_t snapshotMaxDeferTicks {15};
+    // Host: nor does it wait once the object is further than this from where
+    // the guest has it. The guest draws each creature between the states it
+    // is sent and takes a step of more than half a metre in a tick for a
+    // jump (coopplayback.h, kTeleportMetresPerTick): an object that ran
+    // while its movement waited arrived as one such step, and was drawn
+    // standing, then somewhere else. With this the step that ends a wait is
+    // this much and one tick's movement, so anything that moves faster than
+    // this in a tick (a run is 0.18 m) never waits at all: the budget thins
+    // out slow movement, turning and animation, and a crowd that runs goes
+    // over it.
+    float snapshotMaxDeferMetres {0.15f};
     // Host: a guest still loading the module (no state of this visit
     // acknowledged) drops every snapshot it gets; it is sent a full one at
     // most this often instead of every tick. Only a loading guest is paced

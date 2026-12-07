@@ -31,6 +31,7 @@
 #include "reone/game/character.h"
 #include "reone/game/coopidmap.h"
 #include "reone/game/coopmodes.h"
+#include "reone/game/coopplayback.h"
 #include "reone/game/cooploot.h"
 #include "reone/game/action/followleader.h"
 #include "reone/game/action/switchweapons.h"
@@ -2096,7 +2097,8 @@ protected:
             _trask->setPosition(glm::vec3(2.0f + d, 0.0f, 0.0f));
             foe->setPosition(glm::vec3(d, 300.0f, 0.0f));
             for (size_t i = 0; i < crowd.size(); ++i) {
-                crowd[i]->setPosition(glm::vec3(200.0f + 2.0f * static_cast<float>(i), 50.0f + d, 0.0f));
+                // At a slow walk: a faster one never waits (snapshotMaxDeferMetres).
+                crowd[i]->setPosition(glm::vec3(200.0f + 2.0f * static_cast<float>(i), 50.0f + 0.008f * static_cast<float>(step), 0.0f));
             }
             auto sent = tickAckedLate(ackLag);
             ASSERT_EQ(1u, sent.size()) << "step " << step << ": a snapshot every tick";
@@ -2301,7 +2303,7 @@ TEST_F(CoopPacingTest, movement_near_the_guest_and_every_other_change_never_wait
     for (int step = 1; step <= 20; ++step) {
         float d = 0.25f * static_cast<float>(step);
         for (size_t i = 0; i < crowd.size(); ++i) {
-            crowd[i]->setPosition(glm::vec3(200.0f + 2.0f * static_cast<float>(i), 50.0f + d, 0.0f));
+            crowd[i]->setPosition(glm::vec3(200.0f + 2.0f * static_cast<float>(i), 50.0f + 0.008f * static_cast<float>(step), 0.0f));
         }
         _sith->setPosition(glm::vec3(10.0f, d, 0.0f)); // 8 m from Trask
         crowd[40]->setCurrentHitPoints(10 - (step % 5));
@@ -2318,6 +2320,102 @@ TEST_F(CoopPacingTest, movement_near_the_guest_and_every_other_change_never_wait
         EXPECT_EQ(10 - (step % 5), hurt->state.hp);
     }
     EXPECT_GT(pacing("movesDeferred"), 0);
+}
+
+// The guest draws each creature between the states it is sent, and takes a
+// step of more than half a metre in a tick for a jump (coopplayback.h). An
+// object that kept moving while its movement waited for room arrived as one
+// such step. Movement waits only while the object is near where the guest has
+// it: a run never waits, a walk a few ticks, and no step is drawn as a jump.
+TEST_F(CoopPacingTest, a_far_crowd_on_the_move_is_never_drawn_jumping_by_the_guest) {
+    joinAsTrask();
+    std::vector<std::shared_ptr<Creature>> crowd;
+    for (int i = 0; i < 80; ++i) {
+        crowd.push_back(addCreature("crowd" + std::to_string(i), glm::vec3(200.0f + 2.0f * static_cast<float>(i), 50.0f, 0.0f), Faction::Hostile1));
+    }
+    for (int i = 0; i < 10; ++i) {
+        for (const auto &bytes : tickAckedLate(2)) {
+            net::Snapshot snapshot;
+            ASSERT_TRUE(net::decode(bytes, snapshot));
+            _guest.receive(snapshot);
+        }
+        ASSERT_FALSE(::testing::Test::HasFatalFailure());
+    }
+    std::map<uint32_t, coopplayback::Track> tracks;
+    for (int step = 1; step <= 90; ++step) {
+        for (size_t i = 0; i < crowd.size(); ++i) {
+            // Every other one runs (0.18 m a tick), the rest walk (0.04 m).
+            float speed = i % 2 ? 0.18f : 0.04f;
+            crowd[i]->setPosition(glm::vec3(200.0f + 2.0f * static_cast<float>(i), 50.0f + speed * static_cast<float>(step), 0.0f));
+        }
+        auto sent = tickAckedLate(2);
+        ASSERT_EQ(1u, sent.size()) << "step " << step;
+        net::Snapshot snapshot;
+        ASSERT_TRUE(net::decode(sent[0], snapshot));
+        _guest.receive(snapshot);
+        ASSERT_FALSE(::testing::Test::HasFatalFailure());
+        for (size_t i = 0; i < crowd.size(); ++i) {
+            const auto &held = _guest.entity(crowd[i]->id());
+            if (i % 2) {
+                EXPECT_EQ(crowd[i]->position().y, held.position.y) << crowd[i]->tag() << " runs: it never waits, step " << step;
+            } else {
+                EXPECT_LE(crowd[i]->position().y - held.position.y, 0.2f) << crowd[i]->tag() << " at step " << step;
+            }
+            // As the guest's playback draws it, the playhead on the newest state.
+            coopplayback::Pose pose;
+            pose.position = glm::vec3(held.position.x, held.position.y, held.position.z);
+            pose.facing = held.facing;
+            auto &track = tracks[crowd[i]->id()];
+            const bool known = track.valid();
+            track.advance(static_cast<double>(snapshot.tick), snapshot.tick, pose, 0, nullptr, 1.0f, false);
+            if (known) {
+                EXPECT_FALSE(track.jumped()) << crowd[i]->tag() << " at step " << step;
+            }
+        }
+    }
+    EXPECT_GT(pacing("movesDeferred"), 0) << "the walkers took turns";
+}
+
+// A host frame that runs two ticks sends the newer one's state alone. To the
+// guest's playback clock every arrival is then as late as the frame was, and
+// none a tick later still, as the first of a clump of two was: it reads less
+// lateness, no stall and the host's own pace.
+TEST(CoopPlaybackPacing, one_snapshot_for_a_frame_of_several_ticks_reads_as_on_time) {
+    // A host at 25 frames a second: a frame is 1.2 ticks, so one in five runs
+    // two. The link takes 1.3 ticks. Five seconds of the guest's ticks.
+    auto run = [](bool clumps) {
+        coopplayback::Clock clock;
+        uint32_t newest = 0;
+        uint64_t frame = 1;
+        for (int now = 1; now <= 300; ++now) {
+            while (static_cast<double>(frame) * 1.2 + 1.3 <= static_cast<double>(now)) {
+                const double at = static_cast<double>(frame) * 1.2 + 1.3;
+                const uint32_t before = static_cast<uint32_t>((frame - 1) * 6 / 5);
+                const uint32_t tick = static_cast<uint32_t>(frame * 6 / 5);
+                if (clumps) {
+                    for (uint32_t earlier = before + 1; earlier < tick; ++earlier) {
+                        clock.arrival(earlier, at);
+                    }
+                }
+                clock.arrival(tick, at);
+                newest = tick;
+                ++frame;
+            }
+            if (newest) {
+                clock.advance(static_cast<double>(now), 1.0, newest);
+            }
+        }
+        return clock;
+    };
+    auto paced = run(false);
+    auto clumped = run(true);
+    EXPECT_EQ(0u, paced.stalls()) << "a tick number left out is no silence";
+    EXPECT_EQ(0u, paced.snaps());
+    EXPECT_EQ(1.0, paced.hostRate()) << "the host keeps its thirty ticks a second";
+    EXPECT_FALSE(paced.starving());
+    EXPECT_LT(paced.lateness(), 0.9f) << "no later than the frame";
+    EXPECT_GE(clumped.lateness(), 0.95f) << "the first of two in one instant was a tick late";
+    EXPECT_LT(paced.delay(), clumped.delay());
 }
 
 TEST_F(CoopPacingTest, a_large_reliable_message_waiting_does_not_hold_snapshots_back) {
