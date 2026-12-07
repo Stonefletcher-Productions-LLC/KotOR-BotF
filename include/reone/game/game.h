@@ -2861,6 +2861,11 @@ private:
     };
 
     std::shared_ptr<movie::IMovie> _movie;
+    /**
+     * Whether the movie playing has not been updated since it started, so it
+     * has no picture yet (issue #164).
+     */
+    bool _movieAwaitsPicture {false};
     /** Whether a click ends the movie playing. */
     bool _movieSkippable {true};
     /** The movies queued for playMovieQueue. */
@@ -3817,6 +3822,11 @@ private:
     /** Starts the next queued movie, else the next transition movie. */
     bool playNextMovie();
     void updateMovie(float dt);
+    /**
+     * A movie started during this frame (in a tick, or after the one before
+     * it ended) gets its first picture before the frame is drawn (issue #164).
+     */
+    void showStartedMoviePicture();
     void updatePassiveSelection(float frameTime);
     void releaseTargetOnMove(float frameTime);
     void selectPassTarget(TargetPass &pass, const Creature &leader, const Area &area, float frameTime);
