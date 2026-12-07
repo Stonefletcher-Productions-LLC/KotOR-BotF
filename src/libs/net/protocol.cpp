@@ -1271,6 +1271,18 @@ bool decode(const std::vector<uint8_t> &bytes, ModuleInfo &out) {
 
 // Snapshot
 
+namespace {
+
+void writeOwnSteerAck(ByteWriter &w, const OwnSteerAck &own) {
+    w.u32(own.seq);
+    w.u32(own.tick);
+    w.u8(own.state);
+    w.f32(own.runSpeed);
+    w.f32(own.walkSpeed);
+}
+
+} // namespace
+
 std::vector<uint8_t> encode(const Snapshot &m) {
     auto w = begin(MessageType::Snapshot);
     w.u32(m.tick);
@@ -1281,10 +1293,13 @@ std::vector<uint8_t> encode(const Snapshot &m) {
     for (const auto &entity : m.entities) {
         writeEntity(w, entity);
     }
+    writeOwnSteerAck(w, m.own);
     return w.take();
 }
 
-SnapshotWriter::SnapshotWriter(uint32_t tick, uint32_t generation, uint32_t baseTick, uint16_t worldFields, const WorldState &world) {
+SnapshotWriter::SnapshotWriter(uint32_t tick, uint32_t generation, uint32_t baseTick, uint16_t worldFields, const WorldState &world,
+                               const OwnSteerAck &own) :
+    _own(own) {
     _writer.u8(static_cast<uint8_t>(MessageType::Snapshot));
     _writer.u32(tick);
     _writer.u32(generation);
@@ -1301,6 +1316,7 @@ void SnapshotWriter::entity(const EntityState &state, uint16_t fields) {
 
 std::vector<uint8_t> SnapshotWriter::take() {
     _writer.patchU16(_countOffset, _count);
+    writeOwnSteerAck(_writer, _own);
     return _writer.take();
 }
 
@@ -1352,8 +1368,18 @@ bool decode(const std::vector<uint8_t> &bytes, Snapshot &out) {
         }
         out.entities.push_back(std::move(record));
     }
+    out.own = OwnSteerAck();
+    out.own.seq = r.u32();
+    out.own.tick = r.u32();
+    out.own.state = r.u8();
+    out.own.runSpeed = r.f32();
+    out.own.walkSpeed = r.f32();
+    if (!r.ok() || out.own.state >= kOwnSteerStates || out.own.runSpeed < 0.0f || out.own.runSpeed > 1000.0f ||
+        out.own.walkSpeed < 0.0f || out.own.walkSpeed > 1000.0f) {
+        return failed("own steering");
+    }
     if (!finish(r)) {
-        return failed(std::to_string(r.remaining()) + " bytes left over after the entities");
+        return failed(std::to_string(r.remaining()) + " bytes left over after the own steering");
     }
     return true;
 }
@@ -2540,6 +2566,8 @@ std::vector<uint8_t> encode(const Steer &m) {
     w.f32(m.facing);
     w.boolean(m.run);
     w.u32(m.generation);
+    w.u32(m.tick);
+    w.u32(m.reliableSeq);
     return w.take();
 }
 
@@ -2558,9 +2586,14 @@ bool decode(const std::vector<uint8_t> &bytes, Steer &out) {
     out.facing = r.f32();
     out.run = r.boolean();
     out.generation = r.u32();
+    out.tick = r.u32();
+    out.reliableSeq = r.u32();
     // f32() has already failed the reader on a non-finite value. A facing is
-    // an angle; anything far outside a few turns is junk.
-    if (!finish(r) || std::fabs(out.facing) > 64.0f) {
+    // an angle; anything far outside a few turns is junk. No start or stop
+    // was sent after this one. An input tick past kMaxSteerTick (two years
+    // of ticks) is a hostile client's: the host's tick arithmetic stays far
+    // from wrapping.
+    if (!finish(r) || std::fabs(out.facing) > 64.0f || out.reliableSeq > out.seq || out.tick > kMaxSteerTick) {
         return false;
     }
     return true;

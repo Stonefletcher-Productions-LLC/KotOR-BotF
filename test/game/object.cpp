@@ -2152,6 +2152,17 @@ TEST(Creature, a_replica_keeps_a_clip_the_host_plays_on_it_while_it_moves) {
     EXPECT_TRUE(CoopReplication::isStandingLoop("tlknorm"));
     EXPECT_TRUE(CoopReplication::isLocomotionClip("walkrf"));
     EXPECT_TRUE(CoopReplication::isLocomotionClip("CRUN"));
+    EXPECT_TRUE(CoopReplication::isRunClip("runss"));
+    EXPECT_TRUE(CoopReplication::isRunClip("crun"));
+    EXPECT_FALSE(CoopReplication::isRunClip("walkss"));
+    EXPECT_FALSE(CoopReplication::isRunClip("stealth"));
+    EXPECT_FALSE(CoopReplication::isRunClip("runway")) << "not a locomotion clip";
+    EXPECT_TRUE(CoopReplication::isReadyStance("g1r1"));
+    EXPECT_TRUE(CoopReplication::isReadyStance("G8R1"));
+    EXPECT_TRUE(CoopReplication::isReadyStance("creadyr"));
+    EXPECT_FALSE(CoopReplication::isReadyStance("g1a1")) << "an attack";
+    EXPECT_FALSE(CoopReplication::isReadyStance("g1d1")) << "a hit";
+    EXPECT_FALSE(CoopReplication::isReadyStance("pause1"));
     EXPECT_FALSE(CoopReplication::isLocomotionClip("pause1"));
 }
 

@@ -187,6 +187,7 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/game/talents.cpp
     ${TESTS_SOURCE_DIR}/game/companionbrain.cpp
     ${TESTS_SOURCE_DIR}/game/coopcontrol_policy.cpp
+    ${TESTS_SOURCE_DIR}/game/cooppredict.cpp
     ${TESTS_SOURCE_DIR}/game/coopownmotion.cpp
     ${TESTS_SOURCE_DIR}/game/coopcommandfeedback.cpp
     ${TESTS_SOURCE_DIR}/game/partyselection.cpp

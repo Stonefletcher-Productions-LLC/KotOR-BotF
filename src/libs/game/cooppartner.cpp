@@ -228,6 +228,7 @@ void CoopSession::hostHandlePartnerPick(HostClient &client, const net::PartnerPi
         hostTakeControl(*companion);
         client.playingCompanion = false;
         client.steer.moving = false;
+        client.steerTimeline.stop();
         client.steerApplied = false;
     }
     _pairedGuestNpc = pick.npc;

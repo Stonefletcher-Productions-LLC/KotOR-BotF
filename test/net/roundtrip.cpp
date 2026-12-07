@@ -796,6 +796,7 @@ TEST(NetRoundTrip, steer_moves_a_guest_s_creature_directly) {
     moving.moving = true;
     moving.facing = -3.1f;
     moving.run = false;
+    moving.reliableSeq = UINT32_MAX - 3; // the newest steer sent reliably
     expectRoundTrip(moving, "moving walk");
     expectRoundTrip(Steer {}, "stop");
     Steer back;
@@ -805,6 +806,7 @@ TEST(NetRoundTrip, steer_moves_a_guest_s_creature_directly) {
     EXPECT_TRUE(back.moving);
     EXPECT_FLOAT_EQ(-3.1f, back.facing);
     EXPECT_FALSE(back.run);
+    EXPECT_EQ(moving.reliableSeq, back.reliableSeq);
     EXPECT_TRUE(isClientMessage(MessageType::Steer));
     EXPECT_FALSE(isHostMessage(MessageType::Steer));
     EXPECT_STREQ("steer", messageTypeName(MessageType::Steer));

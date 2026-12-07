@@ -1222,6 +1222,7 @@ void CoopSession::hostDetectModuleChange() {
         client.pending.clear();
         client.steer = Steer();
         client.steerSeen = false;
+        client.steerTimeline.reset();
         client.steerApplied = false;
         client.steerTick = 0;
         client.handedOver.clear(); // numeric terminal IDs belong to the old world
@@ -1518,6 +1519,7 @@ void CoopSession::hostUpdateSlots() {
                 }
                 client.playingCompanion = false;
                 client.steer.moving = false;
+                client.steerTimeline.stop();
                 client.steerApplied = false;
                 hostSendContainer(client, false);
             }
@@ -1673,6 +1675,7 @@ void CoopSession::hostUpdateSlots() {
             }
             client.steer = Steer();
             client.steerSeen = false;
+            client.steerTimeline.reset();
             client.steerApplied = false;
             client.steerTick = 0;
             client.handedOver.clear();
@@ -3169,6 +3172,7 @@ void CoopSession::hostSendSnapshot(HostClient &client, const std::map<uint32_t, 
     // against any base the client has is exact.
     HostClient::Sent next;
     next.tick = tick;
+    next.own = hostOwnSteerAck(client);
     if (latest) {
         next.world = latest->world;
         uint16_t fields = 0;
@@ -3238,8 +3242,11 @@ void CoopSession::hostSendSnapshot(HostClient &client, const std::map<uint32_t, 
     const float nearSquared = _config.snapshotNearMetres * _config.snapshotNearMetres;
     size_t used = 0;
     if (budgeted) {
-        // The header, the world, and a record for each object gone since the base.
-        used = SnapshotWriter(tick, client.moduleGeneration, base->tick, exactDiffWorld(base->world, next.world), next.world).size();
+        // The header, the world, the own steering acknowledgement, and a
+        // record for each object gone since the base.
+        used = SnapshotWriter(tick, client.moduleGeneration, base->tick, exactDiffWorld(base->world, next.world), next.world,
+                              next.own)
+                   .size();
         for (const auto &[id, state] : base->entities) {
             if (!entities.count(id)) {
                 used += kRemovedRecordBytes;
@@ -3439,7 +3446,8 @@ std::vector<uint8_t> CoopSession::hostEncodeSnapshot(const HostClient &client, c
         base = nullptr;
     }
     SnapshotWriter writer(target.tick, client.moduleGeneration, base ? base->tick : 0,
-                          base ? exactDiffWorld(base->world, target.world) : static_cast<uint16_t>(kWorldAllMask), target.world);
+                          base ? exactDiffWorld(base->world, target.world) : static_cast<uint16_t>(kWorldAllMask), target.world,
+                          target.own);
     for (const auto &[id, state] : target.entities) {
         const HostClient::Sent::State *was = base ? base->shared(id) : nullptr;
         if (was && *was == state) {
@@ -3556,6 +3564,8 @@ void CoopSession::clientHandleMessage(const std::vector<uint8_t> &data) {
         ok = decode(data, _welcome);
         if (ok) {
             _clientState = ClientState::Joined;
+            // A new connection: the host has none of the steers sent before it.
+            _steerReliableSeq = 0;
             bool back = _reconnecting;
             _reconnecting = false;
             if (reconnectPromptUp()) {
@@ -3624,8 +3634,12 @@ void CoopSession::clientHandleMessage(const std::vector<uint8_t> &data) {
                 _predictShown = false;
                 _steering = false;
                 _steerHeld = 0.0f;
-                _ownMotion.reset();
-                _ownMotionOn = false;
+                if (_predictGeneration == _module.generation) {
+                    clientPredictRelease(_predictOwner, "new_creature");
+                } else {
+                    _predictor.reset("new_creature");
+                }
+                _guestInputs.reset();
             }
             if (_clientViewing && (slot.status != SlotStatus::Assigned || !sameCreature)) {
                 clientCloseContainerScreen(true);
@@ -3895,10 +3909,11 @@ void CoopSession::clientEnterModule() {
     }
     // The host's snapshot history starts over with every ModuleInfo.
     _ownTick = 0;
-    _ownSpeedTick = 0;
-    _ownMotion.reset();
-    _ownMotionFed = 0;
-    _ownMotionOn = false;
+    _predictor.reset("module");
+    _predictAckTick = 0;
+    _guestInputs.reset();
+    _stallHold.reset();
+    _stallSeenTick = 0;
     _recon.clear();
     _hostBaseTick = 0;
     _buffer.clear();
@@ -4066,6 +4081,7 @@ void CoopSession::clientReceiveSnapshot(const Snapshot &snapshot) {
         *recon = *base->second;
     }
     recon->tick = snapshot.tick;
+    recon->own = snapshot.own;
     for (const auto &record : snapshot.entities) {
         uint32_t id = record.state.id;
         if (record.fields & kFieldRemoved) {
@@ -4153,10 +4169,12 @@ void CoopSession::clientTick(float dt) {
     if (_miniGameResultHold > 0.0f) {
         _miniGameResultHold = std::max(0.0f, _miniGameResultHold - std::max(0.0f, dt));
     }
-    // The keys go out per frame (clientSteerFrame), as they change.
+    // The keys go out per frame (clientSteerFrame), as they change; each
+    // tick steps the input in force (protocol 28).
     if (!isClient()) {
         return;
     }
+    clientPredictTick(dt);
     ++_clientTicks;
     // This client's own time, in ticks: a tick is a thirtieth of a second
     // in play, and a frame's length under a movie.
@@ -4248,8 +4266,9 @@ void CoopSession::clientTick(float dt) {
     if (_moduleLoaded) {
         clientApplyOwnState();
         clientUpdatePrediction(dt);
+        clientPredictLookAhead(false, 0.0f);
         // The states older than the host's base are no base again
-        // (clientReceiveSnapshot), and the own creature's motion has them now.
+        // (clientReceiveSnapshot), and the prediction has reconciled from them.
         _recon.erase(_recon.begin(), _recon.lower_bound(_hostBaseTick));
     }
     for (auto &[id, replica] : _replicas) {
@@ -4595,7 +4614,13 @@ void CoopSession::clientApplyEntity(const EntityRecord &record) {
     bool wasStealthed = ownCreature && ownCreature->isStealthed();
     auto *copy = object->type() == ObjectType::Creature ? static_cast<Creature *>(object.get()) : nullptr;
     const bool wasFallen = copy && copy->hasFallen();
-    CoopReplication::apply(_game, *object, replica.state, record.fields);
+    uint16_t applied = record.fields;
+    if (ownCreature && _predictor.active()) {
+        // The prediction moves it (cooppredict.h); the host's place is in
+        // replica.state for the reconcile.
+        applied &= static_cast<uint16_t>(~(kFieldPosition | kFieldFacing));
+    }
+    CoopReplication::apply(_game, *object, replica.state, applied);
     if (copy && (record.fields & kFieldVitals) && !wasFallen && copy->hasFallen()) {
         // A creature this client saw standing died on the host: its death cry,
         // as the host's death lifecycle plays it (which a copy never runs). A
@@ -4617,7 +4642,7 @@ void CoopSession::clientApplyEntity(const EntityRecord &record) {
         // The host turned this player's Stealth Mode on or off: its feedback line.
         _game.stealthFeedback(*ownCreature, ownCreature->isStealthed());
     }
-    if ((record.fields & kFieldPosition) && object->type() == ObjectType::Creature) {
+    if ((applied & kFieldPosition) && object->type() == ObjectType::Creature) {
         if (auto module = _game.module(); module && module->area()) {
             module->area()->determineObjectRoom(*object);
         }
@@ -4704,8 +4729,10 @@ void CoopSession::clientPresentGaits(float dt) {
         } else {
             replica.gaitSpeed += (instant - replica.gaitSpeed) * smoothing;
         }
-        // This player's own creature shows the host's clip as it is.
+        // This player's own creature: its clip by the keys while predicted,
+        // the host's otherwise.
         if (id == own) {
+            clientPresentOwnGait(replica);
             continue;
         }
         auto creature = _game.getObjectById<Creature>(replica.localId);
@@ -4736,6 +4763,34 @@ void CoopSession::clientPresentGaits(float dt) {
         }
         replica.gaitShown = CoopReplication::presentGait(_game, *creature, host, replica.gaitSpeed, replica.gaitShown);
     }
+}
+
+void CoopSession::clientPresentOwnGait(Replica &replica) {
+    auto creature = _game.getObjectById<Creature>(replica.localId);
+    if (!creature || !creature->sceneNode() || creature->isStuntMode()) {
+        return;
+    }
+    // The host's clip at the host's time now, as the other creatures get it
+    // (clientPresentGaits): its time as sent, plus the ticks since.
+    EntityState host = replica.state;
+    if (_appliedTick > replica.animTick) {
+        host.animTime += static_cast<float>(_appliedTick - replica.animTick) * _game.tickSeconds() * host.animSpeed;
+    }
+    if (!_predictor.drawing()) {
+        if (replica.gaitShown) {
+            // Handed back: the host's clip.
+            CoopReplication::apply(_game, *creature, host, kFieldAnim);
+            replica.gaitShown = false;
+        }
+        return;
+    }
+    // The step drawn in progress (tick N + 1): the keys a frame shows. A
+    // creature that may not run (encumbered, an effect) walks: the host's
+    // speeds say so.
+    const auto next = _guestInputs.at(_inputTick + 1);
+    const bool moving = next.moving && !_predictor.blocked() && clientPredictBlocker() == nullptr;
+    const bool run = next.run && (!_predictor.haveSpeeds() || _predictor.runSpeed() > _predictor.walkSpeed());
+    replica.gaitShown = CoopReplication::presentOwnGait(_game, *creature, host, moving, run, replica.gaitShown);
 }
 
 void CoopSession::clientRetireUnbound() {
@@ -5306,35 +5361,40 @@ void CoopSession::present(float alpha) {
     if (!isClient() || !_moduleLoaded) {
         return;
     }
+    const bool drawing = _predictor.drawing();
+    const bool smoothing = _predictor.smoothing();
     for (auto &[id, replica] : _replicas) {
         bool own = id == _ownId && id != 0;
-        if (own && (_ownMotionOn || _predictShown)) {
+        if (own && (drawing || smoothing || _predictShown)) {
             auto object = replica.localId ? _game.getObjectById(replica.localId) : nullptr;
             if (!object) {
                 continue;
             }
-            if (_ownMotionOn) {
-                // Keyboard steering: drawn only, the creature itself stands
-                // where the host put it (clientApplyOwnState).
-                auto pose = _ownMotion.at(alpha);
-                if (_ownDrawnLastValid && _steering) {
-                    float step = glm::length(glm::vec2(pose.position.x - _ownDrawnLast.x, pose.position.y - _ownDrawnLast.y));
-                    auto &stats = _ownStats;
-                    stats.stepMin = stats.frames ? std::min(stats.stepMin, step) : step;
-                    stats.stepMax = stats.frames ? std::max(stats.stepMax, step) : step;
-                    stats.stepSum += step;
-                    stats.stepSquares += static_cast<double>(step) * step;
-                    ++stats.frames;
-                }
-                _ownDrawnLast = pose.position;
-                _ownDrawnLastValid = true;
+            if (drawing) {
+                // Keyboard steering (cooppredict.h): the step in progress,
+                // one tick ahead of the last, plus a correction still fading.
+                // The camera follows it (presentInterpolation).
+                const auto pose = _predictor.drawn(alpha);
                 CoopReplication::presentTransform(*object, Vec3 {pose.position.x, pose.position.y, pose.position.z}, pose.facing);
                 _predictShown = true;
+                _predictFramePosition = pose.position;
+                continue;
+            }
+            if (smoothing) {
+                // Handed back to the host's states: the correction left fades out on them.
+                const auto &from = replica.previousPosition;
+                const auto &to = replica.state.position;
+                const glm::vec3 offset = _predictor.offset(alpha);
+                Vec3 position {from.x + (to.x - from.x) * alpha + offset.x, from.y + (to.y - from.y) * alpha + offset.y,
+                               from.z + (to.z - from.z) * alpha + offset.z};
+                float facing = replica.interpolate ? lerpAngle(replica.previousFacing, replica.state.facing, alpha) : replica.state.facing;
+                CoopReplication::presentTransform(*object, position, facing);
+                _predictShown = true;
+                _predictFramePosition = glm::vec3(position.x, position.y, position.z);
                 continue;
             }
             // Handed back: drawn from the newest state again.
             _predictShown = false;
-            _ownDrawnLastValid = false;
             if (!replica.interpolate) {
                 CoopReplication::restoreTransform(*object);
                 continue;
@@ -5452,6 +5512,11 @@ std::optional<glm::vec3> CoopSession::presentedPosition(const Object &object) co
     auto host = _ids.host(object.id());
     if (!host) {
         return std::nullopt;
+    }
+    if (*host == _ownId && _predictShown && (_predictor.drawing() || _predictor.smoothing())) {
+        // This player's own creature, steered: drawn by the prediction
+        // (present), never from a track.
+        return _predictFramePosition;
     }
     auto replica = _replicas.find(*host);
     if (replica == _replicas.end() || !replica->second.tracked || !replica->second.presented) {
@@ -5796,6 +5861,19 @@ json::object CoopSession::statusJson() const {
                 steer["stale"] = client.steersStale;
                 steer["rateLimited"] = client.steersRateLimited;
                 steer["foreign"] = client.steersForeign;
+                steer["early"] = client.steersEarly;
+                // Protocol 28: steps taken back for a late input, ticks of catching up, and what the client hears.
+                steer["rewound"] = client.steerRewound;
+                steer["catchUps"] = client.steerCatchUps;
+                steer["rewindsKept"] = client.steerRewindsKept;
+                steer["rewindsRefused"] = client.steerRewindsRefused;
+                steer["skipped"] = client.steerSkipped;
+                steer["pending"] = static_cast<uint64_t>(client.steerTimeline.pending());
+                {
+                    const auto own = hostOwnSteerAck(client);
+                    steer["ackTick"] = own.tick;
+                    steer["ackState"] = cooppredict::ackStateName(static_cast<cooppredict::AckState>(own.state));
+                }
                 json::object refused;
                 for (const auto &[why, count] : client.steerRefused) {
                     refused[why] = count;
@@ -6032,28 +6110,32 @@ json::object CoopSession::statusJson() const {
             uint32_t shown = _ownId ? std::max(_ownTick, _appliedTick) : _appliedTick;
             root["ownLag"] = newest >= shown ? newest - shown : 0u;
             root["ownApplied"] = _ownEarly;
-            root["predicted"] = glm::length(_ownMotion.lead());
-            if (_ownStatsValid) {
-                // The guest's own movement over the last second (v0.2.14 playtest).
-                const auto &m = _ownStatsLast;
-                json::object motion;
-                motion["ticks"] = m.ticks;
-                motion["steerTicks"] = m.steerTicks;
-                motion["noState"] = m.noState;
-                motion["multiState"] = m.multiState;
-                motion["frames"] = m.frames;
-                double mean = m.frames ? m.stepSum / m.frames : 0.0;
-                motion["step"] = json::array {m.stepMin, mean, m.stepMax};
-                motion["stepSd"] = m.frames ? std::sqrt(std::max(0.0, m.stepSquares / m.frames - mean * mean)) : 0.0;
-                motion["rawStep"] = json::array {m.rawMin, m.rawTicks ? m.rawSum / m.rawTicks : 0.0, m.rawMax};
-                motion["lead"] = json::array {m.leadTicks ? m.leadSum / m.leadTicks : 0.0, m.leadMax};
-                motion["pullBack"] = m.pullBackMax;
-                motion["starvedTotal"] = m.starved;
-                motion["snapsTotal"] = m.snaps;
-                motion["delay"] = m.delay;
-                motion["on"] = _ownMotionOn;
-                root["ownMotion"] = std::move(motion);
-            }
+            // Client-side prediction (cooppredict.h): on or why not, and the
+            // last whole second's reconciles.
+            const auto &second = _predictSecond;
+            json::object prediction;
+            prediction["on"] = _predictor.active();
+            prediction["why"] = _predictor.why();
+            prediction["whyChanges"] = _predictWhyChangesSecond;
+            prediction["unacked"] = static_cast<uint64_t>(_predictor.unacknowledged());
+            prediction["reconciles"] = second.reconciles;
+            prediction["kept"] = second.kept;
+            prediction["corrections"] = second.corrections;
+            prediction["correctionMax"] = std::round(second.correctionMax * 1000.0) / 1000.0;
+            prediction["correctionMean"] =
+                second.corrections ? std::round(second.correctionSum / static_cast<double>(second.corrections) * 1000.0) / 1000.0 : 0.0;
+            prediction["snaps"] = second.snaps;
+            prediction["replayed"] = second.replayed;
+            prediction["waited"] = second.waited;
+            prediction["blocked"] = second.blocked;
+            prediction["starts"] = second.starts;
+            prediction["ends"] = second.ends;
+            const auto &all = _predictor.stats();
+            prediction["total"] = json::object {{"corrections", all.corrections}, {"snaps", all.snaps}, {"replayed", all.replayed},
+                                                {"blocked", all.blocked}, {"max", std::round(all.correctionMax * 1000.0) / 1000.0}};
+            root["prediction"] = std::move(prediction);
+            // Kept for the summary tools: the correction still shown, metres.
+            root["predicted"] = glm::length(_predictor.offset(1.0f));
         }
         if (freeMode()) {
             json::object guest;
