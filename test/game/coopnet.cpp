@@ -10316,7 +10316,8 @@ protected:
         exchange();
         tick();
         uint32_t guest = 0;
-        for (const auto &entry : _session->statusJson().at("clients").as_array()) {
+        const auto status = _session->statusJson(); // held: the loop reads into it
+        for (const auto &entry : status.at("clients").as_array()) {
             if (entry.as_object().contains("guest")) {
                 guest = static_cast<uint32_t>(entry.as_object().at("guest").as_object().at("id").to_number<int64_t>());
             }
