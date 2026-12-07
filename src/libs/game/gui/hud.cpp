@@ -1732,14 +1732,14 @@ void HUD::refreshActionQueueItems() const {
     // dimmed while no round action is under way.
     size_t shown = 0;
     // Co-op client: an order of its own the host has not listed yet is drawn dimmed.
-    bool pending = false;
+    bool ownPending = false;
     auto show = [&](const std::shared_ptr<graphics::Texture> &icon) {
         if (!icon || shown == queueLabels.size()) {
             return;
         }
         if (Label *label = queueLabels[shown]) {
             label->setBorderFill(icon);
-            label->setBorderAlpha(pending ? kPendingActionQueueOpacity
+            label->setBorderAlpha(ownPending ? kPendingActionQueueOpacity
                                           : shown == 0 && !running && !replicated ? kIdleActionQueueOpacity : 1.0f);
             label->setVisible(true);
         }
@@ -1765,7 +1765,7 @@ void HUD::refreshActionQueueItems() const {
                 break;
             }
             const net::QueueEntry &entry = slot.entry;
-            pending = slot.pending;
+            ownPending = slot.pending;
             switch (entry.kind) {
             case net::kQueueAttack:
                 show(namedIcon(g_attackIcon));
