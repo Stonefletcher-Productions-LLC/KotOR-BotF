@@ -2652,6 +2652,74 @@ TEST(SnapshotWriter, writes_the_bytes_of_the_encoded_snapshot) {
     EXPECT_EQ(6u, net::encodedEntityBytes(gone.state, net::kFieldRemoved));
 }
 
+TEST(SnapshotWriter, counted_entity_bytes_match_the_written_record_field_by_field) {
+    net::EntityState state;
+    state.id = 4242;
+    state.type = 3;
+    state.key = "saved_key";
+    state.tag = "tag";
+    state.resref = std::string(70000, 'r'); // the string cap applies
+    state.appearance = 42;
+    state.gender = 1;
+    state.displayName = "Player";
+    state.position = {1.0f, 2.0f, 3.0f};
+    state.facing = 2.5f;
+    state.anim = "run";
+    state.animTime = 0.25f;
+    state.animFlags = 3;
+    state.animSpeed = 1.5f;
+    state.animSerial = 7;
+    state.hp = 5;
+    state.maxHp = 9;
+    state.dead = true;
+    state.rightWeapon = "w_sword";
+    state.leftWeapon = "w_shield";
+    state.armor = "a_robe";
+    state.headgear = "h_helm";
+    state.lit = net::kLitRight | net::kLitLeft;
+    state.open = true;
+    state.locked = true;
+    state.doorState = 2;
+    state.doorTransition = 1;
+    state.flags = 9;
+    state.attackTarget = 77;
+    state.faction = 2;
+    state.look.playerName = "Ani";
+    state.look.colour = 4;
+    state.look.headRow = 5;
+    state.look.bodyVariation = 6;
+    state.look.textureVariation = 7;
+    state.look.slots.resize(net::kMaxLookSlots + 4); // the slot cap applies
+    for (size_t i = 0; i < state.look.slots.size(); ++i) {
+        state.look.slots[i].slot = static_cast<uint8_t>(i);
+        state.look.slots[i].item = "i_item" + std::to_string(i);
+    }
+    state.progress = 10;
+    state.goodEvil = 90;
+    state.queue.resize(net::kMaxQueueEntries + 3); // the queue cap applies
+    for (size_t i = 0; i < state.queue.size(); ++i) {
+        state.queue[i].kind = static_cast<uint8_t>(i + 1);
+        state.queue[i].param = static_cast<uint16_t>(i + 100);
+    }
+
+    auto recordBytes = [&](uint16_t fields) {
+        net::SnapshotWriter writer(1, 0, 0, 0, net::WorldState {}, net::OwnSteerAck {});
+        const size_t header = writer.size();
+        writer.entity(state, fields);
+        return writer.size() - header;
+    };
+    const uint16_t all = static_cast<uint16_t>(net::kFieldAllMask & ~net::kFieldRemoved);
+    EXPECT_EQ(recordBytes(all), net::encodedEntityBytes(state, all));
+    for (uint16_t field = 1; field <= net::kFieldQueue; field = static_cast<uint16_t>(field << 1)) {
+        EXPECT_EQ(recordBytes(field), net::encodedEntityBytes(state, field)) << "field " << field;
+        EXPECT_EQ(recordBytes(static_cast<uint16_t>(all & ~field)),
+                  net::encodedEntityBytes(state, static_cast<uint16_t>(all & ~field)))
+            << "all but field " << field;
+    }
+    EXPECT_EQ(6u, recordBytes(net::kFieldRemoved));
+    EXPECT_EQ(6u, net::encodedEntityBytes(state, net::kFieldRemoved));
+}
+
 TEST(LoopbackFaults, a_link_with_a_send_rate_carries_unreliable_messages_ahead_of_reliable_ones) {
     auto faults = std::make_shared<net::LoopbackFaults>();
     auto [host, client] = net::createLoopbackPair(faults);
