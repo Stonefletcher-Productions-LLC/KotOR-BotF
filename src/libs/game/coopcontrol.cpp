@@ -8,6 +8,7 @@
 
 #include "reone/system/portablemath.h"
 #include "reone/game/coopcontrol_policy.h"
+#include "reone/game/coopownmotion.h"
 #include "reone/game/coopsession.h"
 
 #include <algorithm>
@@ -35,11 +36,6 @@ namespace game {
 
 namespace {
 
-/** Changes of direction smaller than this ride on the next keepalive. */
-constexpr float kSteerFacingStep = 0.035f; // about 2 degrees
-/** At most this often for a change; a held direction repeats this often. */
-constexpr float kSteerMinInterval = 1.0f / 20.0f;
-constexpr float kSteerKeepalive = 0.1f;
 constexpr float kNoControlNoticeEvery = 5.0f;
 /** After the host refuses the keys it says "held" this long, so a guest between two refusals does not predict. */
 constexpr float kSteerHeldSeconds = 0.25f;
@@ -56,11 +52,6 @@ cooppredict::Input steerInput(const Steer &steer) {
 
 float finiteSpeed(float speed) {
     return std::isfinite(speed) ? std::clamp(speed, 0.0f, 1000.0f) : 0.0f;
-}
-
-float angleBetween(float a, float b) {
-    float d = std::fmod(std::fabs(a - b), 2.0f * glm::pi<float>());
-    return d > glm::pi<float>() ? 2.0f * glm::pi<float>() - d : d;
 }
 
 } // namespace
@@ -347,9 +338,9 @@ void CoopSession::hostApplySteering() {
 
 // Client
 
-void CoopSession::clientSendSteer(bool moving, float facing, bool run, bool reliable) {
+bool CoopSession::clientSendSteer(bool moving, float facing, bool run, bool reliable) {
     if (!isClient() || _clientState != ClientState::Joined || !_hostConnection || !_transport) {
-        return;
+        return false;
     }
     Steer steer;
     steer.seq = ++_steerSeq;
@@ -358,7 +349,10 @@ void CoopSession::clientSendSteer(bool moving, float facing, bool run, bool reli
     steer.moving = moving;
     steer.facing = std::remainder(facing, 2.0f * glm::pi<float>());
     steer.run = run;
-    steer.tick = _inputTick; // applies from this tick, here and on the host (cooppredict.h)
+    // The input tick it applies from, here and on the host (GuestInputs).
+    auto input = steerInput(steer);
+    _guestInputs.schedule(input, _inputTick);
+    steer.tick = input.tick;
     // Starts and stops go reliably; the updates in between are superseded
     // by the next one anyway (the host keeps the newest seq).
     _transport->send(_hostConnection, encode(steer), reliable ? SendMode::Reliable : SendMode::Unreliable);
@@ -366,6 +360,7 @@ void CoopSession::clientSendSteer(bool moving, float facing, bool run, bool reli
     _steerRun = run;
     _steerTimer = 0.0f;
     ++_steerCommands;
+    return true;
 }
 
 void CoopSession::requestCompanionSwitch() {
@@ -423,20 +418,16 @@ void CoopSession::clientSteer(float dt) {
     // The movement keys (WASD, or the mouse-look walk) steer the player's
     // creature on the host directly, as the host's own keys steer its PC:
     // a direction and walk/run, then a stop. Protocol 28: this side steps its
-    // own creature the same way at once (GuestPredictor), and the host's
-    // states put it right.
+    // own creature the same way (GuestPredictor), and the host's states put
+    // it right.
     _noControlNoticeTimer = std::max(0.0f, _noControlNoticeTimer - dt);
-    ++_inputTick;
-    _predictor.advance(dt);
     auto module = _game.module();
     clientResolveControlled();
     uint32_t controlled = controlledHostId();
     auto actor = controlled ? localObjectForHost(controlled) : nullptr;
     float facing = 0.0f;
     bool walk = false;
-    bool inGame = module && _moduleLoaded && _game.currentScreen() == Game::Screen::InGame && !_world.paused &&
-                  _clientState == ClientState::Joined;
-    bool keys = inGame && module->hasPlayer() && module->player().requestedMove(facing, walk);
+    bool keys = clientSteerInGame() && module->hasPlayer() && module->player().requestedMove(facing, walk);
     if (keys && !actor) {
         // Nothing to drive: say so rather than drop the input silently.
         ++_inputDropped;
@@ -447,58 +438,108 @@ void CoopSession::clientSteer(float dt) {
         }
     }
     bool moving = keys && actor;
-    if (!moving) {
-        if (_steering) {
-            _steering = false;
-            clientSendSteer(false, _steerFacing, _steerRun, true);
-        }
-        _steerHeld = 0.0f;
-    } else {
-        bool run = !walk;
-        _steerTimer += dt;
-        _steerHeld += dt;
-        bool start = !_steering;
-        bool changed = run != _steerRun || angleBetween(facing, _steerFacing) > kSteerFacingStep;
-        if (start || (changed && _steerTimer >= kSteerMinInterval) || _steerTimer >= kSteerKeepalive) {
-            _steering = true;
-            clientSendSteer(true, facing, run, start);
-        }
+    // Per frame (Game::update), not per tick: a key going down or up, or a
+    // turn, goes out in the frame it happens (at most one Steer a frame,
+    // changes at most kSteerMinInterval apart), with a keepalive between.
+    _steerTimer += dt;
+    _steerHeld = moving ? _steerHeld + dt : 0.0f;
+    SteerSendInput input;
+    input.steering = _steering;
+    input.keys = moving;
+    input.facing = facing;
+    input.run = !walk;
+    input.sentFacing = _steerFacing;
+    input.sentRun = _steerRun;
+    input.sinceSent = _steerTimer;
+    bool changed = false;
+    switch (coopSteerSendDue(input)) {
+    case SteerSend::Stop:
+        _steering = false;
+        changed = clientSendSteer(false, _steerFacing, _steerRun, true);
+        break;
+    case SteerSend::Start:
+        _steering = true;
+        changed = clientSendSteer(true, facing, !walk, true);
+        break;
+    case SteerSend::Change:
+    case SteerSend::Keepalive:
+        // (A keepalive carries the small turns below kSteerFacingStep.)
+        changed = clientSendSteer(true, facing, !walk, false);
+        break;
+    case SteerSend::None:
+        break;
     }
-    clientPredictStep(std::dynamic_pointer_cast<Creature>(actor), inGame);
+    if (changed) {
+        // Shown in this frame: the step in progress, under the new input.
+        clientPredictLookAhead(true, _game.tickAlpha());
+    }
 }
 
-void CoopSession::clientPredictStep(const std::shared_ptr<Creature> &creature, bool inGame) {
+void CoopSession::clientSteerFrame(float frameSeconds) {
+    if (isClient()) {
+        clientSteer(frameSeconds);
+    }
+}
+
+std::shared_ptr<Creature> CoopSession::clientSteeredCreature() {
+    uint32_t controlled = controlledHostId();
+    return controlled ? std::dynamic_pointer_cast<Creature>(localObjectForHost(controlled)) : nullptr;
+}
+
+bool CoopSession::clientSteerInGame() const {
+    auto module = _game.module();
+    return module && _moduleLoaded && _game.currentScreen() == Game::Screen::InGame && !_world.paused &&
+           _clientState == ClientState::Joined;
+}
+
+const char *CoopSession::clientPredictBlocker() const {
+    // The host owns the movement in a scene, a conversation, a movie, a
+    // pause or a menu: shown where the host has it.
+    if (!clientSteerInGame() || _world.movie) {
+        return "not_in_game";
+    }
+    if (_welcome.tickRate != _game.tickRate()) {
+        return "tick_rate"; // the input ticks would not line up with the host's
+    }
+    if (!_applied) {
+        return "no_state";
+    }
+    return nullptr;
+}
+
+void CoopSession::clientPredictTick(float dt) {
+    if (!isClient()) {
+        return;
+    }
+    // One input tick a client tick: the input in force now (sent between
+    // the last tick and this one, or before) is this tick's step, here and
+    // on the host.
+    ++_inputTick;
+    _predictor.advance(dt);
+    auto input = _guestInputs.at(_inputTick);
+    input.tick = _inputTick; // the tick it is stepped at (the history goes by it)
+    _guestInputs.advance(_inputTick);
+    clientPredictStep(input);
+}
+
+void CoopSession::clientPredictStep(const cooppredict::Input &input) {
     if (_module.generation != _predictGeneration || controlledHostId() != _predictOwner) {
         _predictor.reset(_module.generation != _predictGeneration ? "module" : "new_creature");
         _predictGeneration = _module.generation;
         _predictOwner = controlledHostId();
         _predictAckTick = 0;
     }
+    auto creature = clientSteeredCreature();
     auto module = _game.module();
-    if (!creature || !module || !module->area() || !isClient()) {
+    if (!creature || !module || !module->area()) {
         if (_predictor.active()) {
             _predictor.reset("no_creature");
         }
         return;
     }
-    // The host owns the movement in a scene, a conversation, a movie, a
-    // pause or a menu: shown where the host has it.
-    const char *why = nullptr;
-    if (!inGame || _world.movie) {
-        why = "not_in_game";
-    } else if (_welcome.tickRate != _game.tickRate()) {
-        why = "tick_rate"; // the input ticks would not line up with the host's
-    } else if (!_applied) {
-        why = "no_state";
-    }
-    cooppredict::Input input;
-    input.seq = _steerSeq;
-    input.tick = _inputTick;
-    input.moving = _steering;
-    input.facing = _steerFacing;
-    input.run = _steerRun;
+    const char *why = clientPredictBlocker();
     auto body = clientPredictBody(creature);
-    if (!_predictor.active() && !_steering) {
+    if (!_predictor.active() && !input.moving) {
         // Nothing to step: only its reason.
         _predictor.tick(body, input, why == nullptr, why ? why : "idle", clientHostOwnPose(*creature));
         return;
@@ -507,6 +548,46 @@ void CoopSession::clientPredictStep(const std::shared_ptr<Creature> &creature, b
     {
         Area::QuietSteps quiet(*module->area());
         _predictor.tick(body, input, why == nullptr, why ? why : "on", clientHostOwnPose(*creature));
+    }
+    clientRestoreOthers(others);
+}
+
+void CoopSession::clientPredictLookAhead(bool retarget, float alpha) {
+    auto creature = clientSteeredCreature();
+    auto module = _game.module();
+    if (!creature || !module || !module->area() || _module.generation != _predictGeneration ||
+        controlledHostId() != _predictOwner) {
+        return;
+    }
+    const auto next = _guestInputs.at(_inputTick + 1);
+    const auto latest = _guestInputs.latest();
+    const bool allowed = clientPredictBlocker() == nullptr;
+    // Where present() draws it from the host's states now: a start takes
+    // over from there.
+    glm::vec3 shown = creature->position();
+    if (auto replica = _replicas.find(controlledHostId()); replica != _replicas.end()) {
+        const auto &from = replica->second.previousPosition;
+        const auto &to = replica->second.state.position;
+        const float t = retarget ? alpha : 0.0f;
+        shown = glm::vec3(from.x + (to.x - from.x) * t, from.y + (to.y - from.y) * t, from.z + (to.z - from.z) * t);
+    }
+    auto body = clientPredictBody(creature);
+    const auto run = [&]() {
+        if (retarget) {
+            _predictor.retarget(body, next, latest, allowed, alpha, shown);
+        } else {
+            _predictor.lookAhead(body, next, latest, allowed, shown);
+        }
+    };
+    if (!next.moving || !allowed) {
+        run(); // no step: nothing in the world moves
+        return;
+    }
+    // A trial step: the creature and whoever it pushed go back after.
+    auto others = clientSaveOthers();
+    {
+        Area::QuietSteps quiet(*module->area());
+        run();
     }
     clientRestoreOthers(others);
 }

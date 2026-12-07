@@ -27,6 +27,13 @@ namespace game {
 
 namespace cooppredict {
 
+namespace {
+
+/** A start this far behind the cursor is a steering that went on after a stop; further, the guest's ticks started over. */
+constexpr uint32_t kResumeTicks = 300;
+
+} // namespace
+
 const char *ackStateName(AckState state) {
     switch (state) {
     case AckState::Idle:
@@ -66,7 +73,11 @@ HostSteerTimeline::TickResult HostSteerTimeline::tick(Body &body, bool allowed) 
         _pending.pop_front();
         if (input.moving) {
             _active = true;
-            _cursor = input.tick;
+            // Never an input tick twice: ticks already stepped (before a
+            // timeout or a refusal) are not stepped again.
+            if (!(input.tick < _cursor && _cursor - input.tick <= kResumeTicks)) {
+                _cursor = input.tick;
+            }
             _current = input;
             _ring.clear();
         } else {
@@ -148,6 +159,51 @@ void HostSteerTimeline::reset() {
 
 // Guest
 
+void GuestInputs::schedule(Input &input, uint32_t inputTick) {
+    uint32_t tick = inputTick + 1;
+    if (at(tick).moving) {
+        // A step is drawn in progress: it finishes as drawn, and this input
+        // takes the step after. Taken back, the part already shown went
+        // backwards (a stop, a turn, a run to a walk).
+        ++tick;
+    }
+    tick = std::max(tick, _lastTick);
+    input.tick = tick;
+    _lastTick = tick;
+    while (!_inputs.empty() && _inputs.back().tick == tick) {
+        _inputs.pop_back(); // superseded before its tick
+    }
+    _inputs.push_back(input);
+}
+
+Input GuestInputs::at(uint32_t tick) const {
+    Input result = _base;
+    for (const auto &input : _inputs) {
+        if (input.tick > tick) {
+            break;
+        }
+        result = input;
+    }
+    return result;
+}
+
+void GuestInputs::advance(uint32_t tick) {
+    while (!_inputs.empty() && _inputs.front().tick <= tick) {
+        _base = _inputs.front();
+        _inputs.pop_front();
+    }
+}
+
+Input GuestInputs::latest() const {
+    return _inputs.empty() ? _base : _inputs.back();
+}
+
+void GuestInputs::reset() {
+    _base = Input();
+    _inputs.clear();
+    _lastTick = 0;
+}
+
 void GuestPredictor::setWhy(const char *why) {
     if (_why != why) {
         _why = why;
@@ -158,19 +214,22 @@ void GuestPredictor::setWhy(const char *why) {
 void GuestPredictor::addOffset(const glm::vec3 &offset) {
     _offset += offset;
     _offsetPrevious += offset;
-    _smoothLeft = kSmoothSeconds;
+    // A tenth of a second, or longer for a large one, so it never goes
+    // faster than a run (handing back from the host can be a metre or so).
+    _smoothLeft = std::max(kSmoothSeconds, glm::length(_offset) / kMaxCorrectionSpeed);
 }
 
 void GuestPredictor::advance(float dt) {
     _tickSeconds = dt;
     _offsetPrevious = _offset;
-    if (_smoothLeft > 0.0f) {
-        const float k = _smoothLeft > dt ? (_smoothLeft - dt) / _smoothLeft : 0.0f;
-        _offset *= k;
-        _smoothLeft = std::max(0.0f, _smoothLeft - dt);
-    }
-    if (_smoothLeft <= 0.0f) {
+    // Linearly to nothing over kSmoothSeconds (a rounding error short of a
+    // whole tick left counts as none: no sliver of a tick more).
+    if (_smoothLeft > dt + 1e-6f) {
+        _offset *= (_smoothLeft - dt) / _smoothLeft;
+        _smoothLeft -= dt;
+    } else {
         _offset = glm::vec3(0.0f);
+        _smoothLeft = 0.0f;
     }
 }
 
@@ -178,10 +237,83 @@ glm::vec3 GuestPredictor::offset(float alpha) const {
     return _offsetPrevious + (_offset - _offsetPrevious) * alpha;
 }
 
+void GuestPredictor::project(Body &body, const Input &next, const Input &latest, bool allowed) {
+    const bool step = allowed && next.moving;
+    if (_active) {
+        _ahead = false;
+        _base = _current;
+        _next = _current;
+        if (step && _blocked) {
+            _next.facing = next.facing; // turning on the spot against what blocks it
+        } else if (step) {
+            body.step(next);
+            _next = body.pose();
+            body.place(_current);
+        }
+    } else {
+        _base = body.pose();
+        _next = _base;
+        _ahead = step && !_held;
+        if (_ahead) {
+            body.step(next);
+            _next = body.pose();
+            body.place(_base);
+        }
+    }
+    // It faces the way the keys say at once; the step that way follows.
+    _facing = drawing() && allowed && latest.moving ? latest.facing : _next.facing;
+}
+
+void GuestPredictor::lookAhead(Body &body, const Input &next, const Input &latest, bool allowed, const glm::vec3 &shown) {
+    if (_handBack) {
+        // Handed back this tick: drawn from the host's states, which go from
+        // `shown` now to the newest state over the tick. The offset taken
+        // from the newest state holds at the tick's end; at its start it is
+        // taken from `shown`, so the creature stays put in between.
+        _handBack = false;
+        const glm::vec3 difference = _handBackFrom - shown;
+        if (glm::length(difference) <= kSnapDistance) {
+            _offsetPrevious += difference;
+        }
+    }
+    const bool was = drawing();
+    project(body, next, latest, allowed);
+    if (!was && drawing()) {
+        // Taken over from the host's states: from where they showed it.
+        const glm::vec3 difference = shown - _base.position;
+        const float distance = glm::length(difference);
+        if (distance > 1e-5f && distance <= kSnapDistance) {
+            addOffset(difference);
+        }
+    }
+}
+
+void GuestPredictor::retarget(Body &body, const Input &next, const Input &latest, bool allowed, float alpha,
+                              const glm::vec3 &shown) {
+    const bool was = drawing();
+    const glm::vec3 before = was ? _base.position + (_next.position - _base.position) * alpha : shown;
+    project(body, next, latest, allowed);
+    const glm::vec3 after = drawing() ? _base.position + (_next.position - _base.position) * alpha : shown;
+    const glm::vec3 difference = before - after;
+    const float distance = glm::length(difference);
+    if (distance > 1e-5f && distance <= kSnapDistance) {
+        addOffset(difference);
+    }
+}
+
+Pose GuestPredictor::drawn(float alpha) const {
+    Pose pose;
+    pose.position = _base.position + (_next.position - _base.position) * alpha + offset(alpha);
+    pose.facing = _facing;
+    return pose;
+}
+
 void GuestPredictor::tick(Body &body, const Input &input, bool allowed, const char *why, const Pose &host) {
     if (!allowed) {
+        // The host owns the movement (a scene, a pause): back to where the
+        // host has it, smoothed; a jump past kSnapDistance shows at once.
         if (_active) {
-            end(body, host, true, why);
+            end(body, host, false, why);
         } else {
             setWhy(why);
             _previous = _current = body.pose();
@@ -200,11 +332,15 @@ void GuestPredictor::tick(Body &body, const Input &input, bool allowed, const ch
                 _previous = _current = body.pose();
                 return;
             }
+            _ahead = false;
             _active = true;
             _blocked = false;
             _history.clear();
             ++_stats.starts;
             _current = body.pose();
+            if (_haveAck && _ackState == AckState::Steering && input.tick > _ackTick + 1) {
+                resume(body, input);
+            }
         }
         Entry entry;
         entry.input = input;
@@ -215,6 +351,11 @@ void GuestPredictor::tick(Body &body, const Input &input, bool allowed, const ch
             const Pose before = body.pose();
             body.step(input);
             entry.moved = glm::length(body.pose().position - before.position);
+        } else {
+            // Blocked on the host: it turns there, as the host's step turns it.
+            Pose turned = body.pose();
+            turned.facing = input.facing;
+            body.place(turned);
         }
         _history.push_back(entry);
         while (_history.size() > kMaxHistory) {
@@ -245,7 +386,38 @@ void GuestPredictor::tick(Body &body, const Input &input, bool allowed, const ch
     _current = body.pose();
 }
 
+void GuestPredictor::resume(Body &body, const Input &input) {
+    // Taking over while the host is still stepping it (it held the creature,
+    // then let it go with the keys down): the host's pose is from its tick,
+    // a round trip behind this one. The ticks between are stepped from there
+    // under this input, as the host steps them, and the difference to where
+    // it is shown fades out.
+    const Pose shown = body.pose();
+    body.place(_ackPose);
+    const uint32_t from = std::max(_ackTick + 1, input.tick > kResumeMaxTicks ? input.tick - kResumeMaxTicks : 0u);
+    for (uint32_t tick = from; tick < input.tick; ++tick) {
+        Entry entry;
+        entry.input = input;
+        entry.input.tick = tick;
+        entry.input.seq = 0; // the host's seq for these is not known: no waiting on them
+        if (_haveSpeeds) {
+            entry.nominal = (input.run ? _runSpeed : _walkSpeed) * _tickSeconds;
+        }
+        const Pose before = body.pose();
+        body.step(entry.input);
+        entry.moved = glm::length(body.pose().position - before.position);
+        _history.push_back(entry);
+    }
+    const glm::vec3 difference = shown.position - body.pose().position;
+    const float distance = glm::length(difference);
+    if (distance > 1e-5f && distance <= kSnapDistance) {
+        addOffset(difference);
+    }
+    _current = body.pose();
+}
+
 Reconciled GuestPredictor::reconcile(Body &body, const OwnAck &ack) {
+    _ackState = ack.state;
     if (ack.runSpeed > 0.0f) {
         _runSpeed = ack.runSpeed;
         _walkSpeed = ack.walkSpeed;
@@ -256,7 +428,9 @@ Reconciled GuestPredictor::reconcile(Body &body, const OwnAck &ack) {
         Reconciled out = Reconciled::None;
         if (_active) {
             ++_stats.reconciles;
-            end(body, ack.pose, true, "host_held");
+            // The steps the host refused go back smoothly (a stun, a script
+            // that moves it, an action it started): no jump when it hands back.
+            end(body, ack.pose, false, "host_held");
             out = Reconciled::Snapped;
         } else {
             setWhy("host_held");
@@ -379,6 +553,8 @@ void GuestPredictor::end(Body &body, const Pose &host, bool snap, const char *wh
         if (distance > 0.0f) {
             addOffset(difference);
         }
+        _handBack = true;
+        _handBackFrom = host.position;
     } else {
         _offset = _offsetPrevious = glm::vec3(0.0f);
         _smoothLeft = 0.0f;
@@ -390,12 +566,14 @@ void GuestPredictor::end(Body &body, const Pose &host, bool snap, const char *wh
         ++_stats.ends;
     }
     _active = false;
+    _ahead = false;
     _blocked = false;
     _stopping = false;
     _settle = 0;
     _waits = 0;
     _history.clear();
-    _previous = _current = host;
+    _previous = _current = _base = _next = host;
+    _facing = host.facing;
     setWhy(why);
 }
 
@@ -404,6 +582,8 @@ void GuestPredictor::reset(const char *why) {
         ++_stats.ends;
     }
     _active = false;
+    _ahead = false;
+    _handBack = false;
     _held = false;
     _blocked = false;
     _stopping = false;
@@ -411,6 +591,7 @@ void GuestPredictor::reset(const char *why) {
     _waits = 0;
     _history.clear();
     _haveAck = false;
+    _ackState = AckState::Idle;
     _ackTick = 0;
     _offset = _offsetPrevious = glm::vec3(0.0f);
     _smoothLeft = 0.0f;

@@ -26,6 +26,7 @@
 #include "cooploot.h"
 #include "coopflow.h"
 #include "coopminigame.h"
+#include "coopownmotion.h"
 #include "dedicated.h"
 #include "globalfade.h"
 #include "coopidmap.h"
@@ -209,6 +210,10 @@ public:
     /** Free Mode loot taken by each guest; persisted in the host's saves (CoopLootLedger::kSaveFileName). */
     CoopLootLedger &lootLedger() { return _lootLedger; }
     const CoopLootLedger &lootLedger() const { return _lootLedger; }
+    /** Paired Mode, #209: what identifies a guest's character file (FNV-1a 64 of its encoding; never 0). */
+    static uint64_t hostPairedGuestFileFingerprint(const net::GuestCharacter &guest);
+    /** Paired Mode, #209: the files this campaign pooled, as saved (test hook). */
+    const std::set<uint64_t> &pooledGuestFiles() const { return _pooledGuestFiles; }
     /** Native hub departure suggestions only; never changes recruitment or approval. */
     std::vector<int> hubDeparturePreferences() const;
     /** Local presentation target only; never grants actor ownership. */
@@ -257,6 +262,8 @@ public:
     void beforeTick();
     /** Host, after each simulation tick: slots, then snapshots. */
     void afterTick();
+    /** Client, once per frame before the ticks: the movement keys go out as they change. */
+    void clientSteerFrame(float frameSeconds);
     /** Client, on each of its own ticks: apply received snapshots. */
     void clientTick(float dt);
     /** Client, per frame: interpolate replicated transforms. */
@@ -402,6 +409,8 @@ public:
 
     /** The transport's join-code state; online false for a direct ip:port session. */
     net::OnlineStatus onlineStatus() const;
+    /** Client of a multi-route invite: the routes being tried, or the one that connected (issue #49). */
+    std::string connectionRoutes() const;
     /** Host: a new join code; the old one stops working. */
     void reissueCode();
 
@@ -479,6 +488,13 @@ public:
     /** Return trips the host has started after a ready check, this session. */
     uint32_t returnTripsStarted() const { return _returnTripsStarted; }
 
+    /**
+     * Host: an easter-egg stage prop (easteregg.h) goes out to guests as an
+     * ownerless stand-in whose template field names its row. Forget it when
+     * it is removed: the guest drops its replica with the host's object.
+     */
+    void hostRegisterStageProp(uint32_t creatureId, const std::string &templ);
+    void hostForgetStageProp(uint32_t creatureId);
     /** An item a Story Mode stand-in carries or wears: never the party's, it goes with the stand-in. */
     bool isStandInItem(uint32_t itemId) const;
 
@@ -667,6 +683,12 @@ public:
      * yet whether to continue with it or create a new one for this game.
      */
     bool clientGuestChoicePending() const { return isClient() && !_guestSent && _savedGuest.has_value(); }
+    /**
+     * Client: character generation is open making this game's character
+     * (a first join, or "Create a new character"). A reconnect meanwhile
+     * neither sends the saved character nor offers the choice again (#175).
+     */
+    bool clientCreatingGuest() const;
     /** Client: answer that choice (the prompt's buttons, the harness). False when there is none. */
     bool clientChooseGuest(bool newCharacter);
     /**
@@ -842,6 +864,9 @@ private:
         uint64_t sendsRefused {0};  // messages the transport would not queue (its buffer was full)
         uint64_t snapshotsHeld {0}; // ticks whose snapshot was not sent: the queue was backed up, or the client was loading
         uint64_t rejoinToken {0};
+        // Paired: a fingerprint of the character file this guest brought
+        // (hostPairedGuestFileFingerprint), until its bag is pooled or refused.
+        uint64_t bagFingerprint {0};
         bool trusted {false};  // came back with the token of a join the host approved: no prompt
         bool replaced {false}; // dropped because the same player reconnected: its token stays
         bool approved {false}; // the host let this player in (see hostMarkApproved)
@@ -966,6 +991,10 @@ private:
         uint32_t animTick {0};
         bool animShown {false};
         uint32_t animTried {0};
+        // Its speed over the ground (metres a second, smoothed) from the
+        // host's positions, and whether it shows its own walk or run for it.
+        float gaitSpeed {0.0f};
+        bool gaitShown {false};
     };
 
     // MERGE-NOTE: a host bolt is drawn through upstream's IProjectiles
@@ -1167,7 +1196,8 @@ private:
     bool _guestSent {false};
     // Paired: the saved character the player may continue with, until they choose.
     std::optional<net::GuestCharacter> _savedGuest;
-    bool _guestCreating {false};       // "Create a new character" chosen: character generation is open
+    bool _guestCreating {false};       // character generation is open for this game's character (first join or "Create a new character")
+    uint64_t _guestReplacementsIgnored {0}; // host: characters a guest sent after the one the host kept (#175)
     uint64_t _guestChoiceSerial {0};   // the confirm popup showing the choice
     uint64_t _helloToken {0};          // the rejoin token the hello presented
     bool _moduleHeld {false}; // a ModuleInfo waiting for the guest character
@@ -1220,7 +1250,7 @@ private:
     float _steerHeld {0.0f};    // client: seconds the keys have been held
     uint32_t _steerSeq {0};
     uint64_t _steerCommands {0}; // client: Steer messages sent
-    uint64_t _inputDropped {0};  // client: ticks the keys were held with nothing to drive
+    uint64_t _inputDropped {0};  // client: frames the keys were held with nothing to drive
     std::string _inputDroppedWhy;
     float _noControlNoticeTimer {0.0f};
     // Client: the creature this player controls takes the newest state
@@ -1237,6 +1267,7 @@ private:
     // stepped here as the keys go, put right by the host's states.
     cooppredict::GuestPredictor _predictor;
     uint32_t _inputTick {0};          // this client's input tick (one per tick)
+    cooppredict::GuestInputs _guestInputs; // the inputs sent, by the input tick they apply from
     uint32_t _predictAckTick {0};     // the snapshot tick of the last host word reconciled
     uint32_t _predictGeneration {0};  // the module visit the prediction belongs to
     uint32_t _predictOwner {0};       // the host id of the creature it predicts
@@ -1264,6 +1295,7 @@ private:
     net::Welcome _welcome;
     net::Reject _reject;
     std::string _disconnectReason;
+    std::string _disconnectRoutes; // the transport's route status when the connection closed
     net::SlotAssign _slot;
     net::ModuleInfo _module;
     std::optional<net::JoinAnswer> _joinAnswer; // where the host says the join request stands (JoinStatus)
@@ -1321,6 +1353,9 @@ private:
     uint64_t _snapshotsApplied {0};
     uint64_t _snapshotsDropped {0};
     uint64_t _bytesReceived {0};
+    uint64_t _messagesFromHost {0};
+    /** Silences in what comes from the host: a link that holds packets, then releases them in a batch. */
+    net::ReceiveGapTracker _hostGap;
     uint32_t _nextSeq {1};
     std::deque<net::CommandResult> _results;
     std::map<uint32_t, std::shared_ptr<VisualEffectPresenter::Request>> _clientVfx; // by host handle
@@ -1353,6 +1388,16 @@ private:
     uint64_t _inventoryUpdates {0};
     int64_t _pairedBagItemsPooled {0}; ///< host: items paired guests' bags put into the party's pool
     int64_t _pairedCreditsPooled {0};  ///< host: credits paired guests' wallets put into the party's
+    int64_t _pairedRepoolsRefused {0}; ///< host: guest files whose bag this campaign had pooled already (#209)
+    /**
+     * Host, Paired Mode: the guest character files whose bag and credits went
+     * into the party's pool in this campaign, by fingerprint. Saved with the
+     * host's party preferences (coop_party.json), so a guest that drops before
+     * receiving its rewritten file and later joins with the old one is not
+     * pooled a second time (#209).
+     */
+    std::set<uint64_t> _pooledGuestFiles;
+    static constexpr size_t kMaxPooledGuestFiles = 256;
     net::CharacterSheet _sheet;
     bool _sheetValid {false};
     uint64_t _sheetUpdates {0};
@@ -1386,6 +1431,7 @@ private:
     void hostUpdateSlots();
     void hostUpdatePartnerChoice();
     void hostTrackPartnerRoster();
+    void hostReturnLeaderFromGuestPartner();
     void hostHandlePartnerPick(HostClient &client, const net::PartnerPick &pick);
     void clientReceivePartnerChoice(net::PartnerChoice choice);
     void clientPromptPartnerChoice();
@@ -1488,6 +1534,8 @@ private:
                             bool anchorFirst, const std::string &who);
     void hostDespawnStandIn(HostClient &client, bool remember);
     std::shared_ptr<Object> clientSpawnStandIn(Replica &replica);
+    /** An easter-egg prop the host announced (easteregg.cpp): built from its row here. */
+    std::shared_ptr<Object> clientSpawnStageProp(Replica &replica, int row);
     // Who a stand-in is (coopcast.h): the decision, what it rests on, the build.
     CoopCastInput hostCastInput(const HostClient &client) const;
     const CoopCastChoice &hostDecideCast(HostClient &client);
@@ -1569,6 +1617,8 @@ private:
      * Paired Mode: move a guest's separate bag and credits (from a save or character file made
      * before the party shared one inventory, or anything left on its character) into the party's
      * pool, once: the record keeps only what the character wears. Returns the items moved.
+     * A character file this campaign has pooled before (#209) gives nothing: its bag is
+     * already in the party's pool, so it is dropped instead.
      */
     int hostPoolPairedGuestBag(HostClient &client);
     void hostSendRoster();
@@ -1622,8 +1672,17 @@ private:
     void clientHandleStore(const net::StoreView &view);
     void clientSaveGuest() const;
     void clientSteer(float dt);
-    /** One tick of the own creature's prediction (protocol 28, cooppredict.h). */
-    void clientPredictStep(const std::shared_ptr<Creature> &creature, bool inGame);
+    /** The creature this player's keys steer, when it is here. */
+    std::shared_ptr<Creature> clientSteeredCreature();
+    /** Whether the keys may steer now (in game, joined, not paused). */
+    bool clientSteerInGame() const;
+    /** Why the prediction may not run now (nullptr: it may). */
+    const char *clientPredictBlocker() const;
+    /** Each client tick: the next input tick, and its predicted step (protocol 28, cooppredict.h). */
+    void clientPredictTick(float dt);
+    void clientPredictStep(const cooppredict::Input &input);
+    /** The step drawn in progress until the next tick (`retarget`: a new input between ticks, at `alpha`). */
+    void clientPredictLookAhead(bool retarget, float alpha);
     /** The own creature as the prediction sees it (cooppredict::Body). */
     cooppredict::FunctionBody clientPredictBody(const std::shared_ptr<Creature> &creature);
     /** Where the other creatures stand, so those a predicted step pushed aside go back. */
@@ -1632,7 +1691,8 @@ private:
     void clientRestoreOthers(const SavedPositions &saved);
     /** The host's pose of the own creature, as the newest state has it (`creature`'s own without one). */
     cooppredict::Pose clientHostOwnPose(const Creature &creature) const;
-    void clientSendSteer(bool moving, float facing, bool run, bool reliable);
+    /** Sends a Steer and schedules it (false: not joined, nothing sent). */
+    bool clientSendSteer(bool moving, float facing, bool run, bool reliable);
     void clientResolveControlled();
     void clientApplyOwnState();
     void clientUpdatePrediction(float dt);
@@ -1698,10 +1758,17 @@ private:
     bool reconnectPromptUp() const;
     void clientUpdateReconnect();
     void clientSendHello();
+    void clientTrackReceiveGap();
     void clientUpdateLogShare();
     void clientApplyEntity(const net::EntityRecord &record);
     /** A replica whose clip never reached its model (bound, or loaded, late): start it at the host's time now. */
     void clientStartMissedAnimations(uint32_t tick);
+    /**
+     * Each creature's speed from the host's positions, and the walk or run a
+     * copy shows while the host moves it in a loop it stands in
+     * (CoopReplication::presentGait).
+     */
+    void clientPresentGaits(float dt);
     uint32_t _applyingTick {0};
     uint64_t _lateAnimations {0};
     std::shared_ptr<Object> clientBind(Replica &replica);

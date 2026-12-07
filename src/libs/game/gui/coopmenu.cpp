@@ -267,17 +267,20 @@ std::string CoopMenu::connectingText() {
                "\n\nBack keeps this going; the line at the top of the screen shows its progress.";
     }
     auto *coop = _game.coop();
+    // Which invite route is being tried, or which one connected (issue #49).
+    const auto routes = coop->connectionRoutes();
+    const auto withRoutes = [&routes](std::string text) { return routes.empty() ? text : text + "\n\n" + routes; };
     switch (coop->joinProgress()) {
     case CoopSession::JoinProgress::Waiting:
         // The lobby: the host is still in its menus.
         switch (coop->clientStage()) {
         case CoopClientStage::Asked:
-            return "Connected. Waiting for the host to accept you.\n\nThe host has not started or loaded the game yet. "
-                   "Once you are accepted, you join them when they do.";
+            return withRoutes("Connected. Waiting for the host to accept you.\n\nThe host has not started or loaded the game yet. "
+                              "Once you are accepted, you join them when they do.");
         case CoopClientStage::Accepted:
             return "Accepted. Waiting for the host to start or load the game.\n\nYou join them as soon as they do. Cancel leaves the lobby.";
         case CoopClientStage::Lobby:
-            return "Connected. Waiting for the host to start or load the game.\n\nYou join them as soon as they do.";
+            return withRoutes("Connected. Waiting for the host to start or load the game.\n\nYou join them as soon as they do.");
         case CoopClientStage::WaitingForScene:
             return "Connected. The host is in a conversation or cutscene.\n\nYour character joins the game when it ends.";
         case CoopClientStage::Arriving:
@@ -285,7 +288,7 @@ std::string CoopMenu::connectingText() {
         default:
             break;
         }
-        return "Connected. Waiting for the host to admit you or start the campaign...";
+        return withRoutes("Connected. Waiting for the host to admit you or start the campaign...");
     case CoopSession::JoinProgress::Reconnecting:
         return "Connection to the host lost. Reconnecting...";
     case CoopSession::JoinProgress::Joined:
@@ -295,7 +298,7 @@ std::string CoopMenu::connectingText() {
         if (online.online && online.state == "resolving") {
             return "Connecting... (looking up the code)";
         }
-        return "Connecting...";
+        return withRoutes("Connecting...");
     }
     }
 }

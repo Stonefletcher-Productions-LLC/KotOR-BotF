@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <deque>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -141,6 +142,100 @@ struct TransportStats {
 };
 
 /**
+ * One connection's link as the transport sees it now, for diagnostics: it
+ * tells a link that loses packets (quality under 1) from one that delays
+ * them (ping up, quality whole), and a sender held by its own rate cap
+ * (queue time, pending bytes) from a quiet one. valid is false where the
+ * transport cannot say (loopback, a closed connection).
+ */
+struct LinkQuality {
+    bool valid {false};
+    int pingMs {-1};
+    float qualityLocal {-1.0f};  // fraction of packets delivered to us, 0..1
+    float qualityRemote {-1.0f}; // fraction of ours the peer reports delivered
+    float inPacketsPerSec {0.0f};
+    float outPacketsPerSec {0.0f};
+    float inBytesPerSec {0.0f};
+    float outBytesPerSec {0.0f};
+    int sendRateBytesPerSec {0}; // the send rate the transport allows itself
+    int pendingReliable {0};
+    int pendingUnreliable {0};
+    int sentUnackedReliable {0};
+    int64_t queueTimeUsec {0}; // how long a message sent now would wait to go
+};
+
+/**
+ * Notices when nothing comes from a peer for a while: fed the transport's
+ * running receive totals once a frame, it reports each silence of at least
+ * thresholdSeconds when it ends, with what then arrived at once (a silence
+ * ended by a frame of our own as long is ours, and is not reported). A link that
+ * holds packets and releases them in a batch shows as a long silence ended
+ * by many messages; a peer that stopped sending, by few.
+ */
+class ReceiveGapTracker {
+public:
+    struct Gap {
+        double seconds {0.0};
+        uint64_t messages {0}; // arrived in the poll that ended the silence
+        uint64_t bytes {0};
+    };
+
+    explicit ReceiveGapTracker(double thresholdSeconds = 1.0) :
+        _threshold(thresholdSeconds) {
+    }
+
+    std::optional<Gap> update(double now, uint64_t messagesReceived, uint64_t bytesReceived) {
+        // A frame of our own that took the threshold (a module load, a
+        // hitch) is no silence of the peer's: what queued meanwhile arrives
+        // together, and the next silence counts from here.
+        bool ownStall = _started && now - _lastCall >= _threshold;
+        _lastCall = now;
+        if (!_started || messagesReceived < _messages || bytesReceived < _bytes) {
+            // First call, or a new transport (a reconnect) restarted the totals.
+            _started = true;
+            _lastArrival = now;
+            _messages = messagesReceived;
+            _bytes = bytesReceived;
+            return std::nullopt;
+        }
+        if (messagesReceived == _messages) {
+            if (ownStall) {
+                _lastArrival = now; // the silence so far was ours
+            }
+            return std::nullopt;
+        }
+        std::optional<Gap> gap;
+        double silent = now - _lastArrival;
+        if (silent >= _threshold && !ownStall) {
+            gap = Gap {silent, messagesReceived - _messages, bytesReceived - _bytes};
+            ++_gaps;
+            _longest = std::max(_longest, silent);
+        }
+        _lastArrival = now;
+        _messages = messagesReceived;
+        _bytes = bytesReceived;
+        return gap;
+    }
+
+    void reset() { *this = ReceiveGapTracker(_threshold); }
+
+    /** Seconds since anything arrived (0 before the first update). */
+    double silentFor(double now) const { return _started ? now - _lastArrival : 0.0; }
+    uint64_t gaps() const { return _gaps; }
+    double longestSeconds() const { return _longest; }
+
+private:
+    double _threshold;
+    bool _started {false};
+    double _lastArrival {0.0};
+    double _lastCall {0.0};
+    uint64_t _messages {0};
+    uint64_t _bytes {0};
+    uint64_t _gaps {0};
+    double _longest {0.0};
+};
+
+/**
  * Message transport under the co-op session.
  *
  * A host transport listens and reports each client as a connection; a client
@@ -164,6 +259,7 @@ public:
      * holds back while it is high.
      */
     virtual size_t pendingBytes(ConnectionId connection) const { return 0; }
+    virtual LinkQuality linkQuality(ConnectionId connection) const { return LinkQuality(); }
     virtual std::string describe() const = 0;
 
     // Join codes (online transports only)
@@ -175,6 +271,11 @@ public:
     virtual void setJoinLocked(bool locked) {}
     /** How a connection is carried (direct, relayed), for diagnostics. */
     virtual std::string routeDescription(ConnectionId connection) const { return std::string(); }
+    /**
+     * Client of a multi-route invite: which routes are being tried, which one
+     * connected, or that none answered (issue #49). Empty otherwise.
+     */
+    virtual std::string connectionRoutes() const { return std::string(); }
 };
 
 /** True when the engine was built with GameNetworkingSockets. */

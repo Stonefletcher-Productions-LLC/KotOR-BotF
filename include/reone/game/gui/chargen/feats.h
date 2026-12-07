@@ -17,6 +17,10 @@
 
 #pragma once
 
+#include <functional>
+#include <string>
+#include <vector>
+
 #include "reone/gui/control/button.h"
 #include "reone/gui/control/label.h"
 #include "reone/gui/control/listbox.h"
@@ -188,11 +192,31 @@ private:
     void refreshListBox();
     void updateCharacter();
     void showFeatDescription(FeatType feat);
+    /** #169: the hint shown above the feat's description (featStepHint). */
+    std::string featHint(FeatType feat, const Feat &featInfo) const;
     void resetFocusedFeatName();
     void onFeatFocused(const std::string &feat);
     void onFeatActivated(const std::string &feat);
     void activateFocusedFeat();
 };
+
+/**
+ * #169: what keeps a feat from being chosen now, as short phrases ("level 3",
+ * "Toughness", "Strength 13"): the feat.2da requirements the character does
+ * not meet. \p level is the level the choice is made at, \p held whether a
+ * feat counts as held (held, chosen on the screen or given by an effect).
+ * Empty when they are all met.
+ */
+std::vector<std::string> featRequirementGaps(const Feat &feat, const CreatureAttributes &attributes, int level,
+                                             const std::function<bool(FeatType)> &held,
+                                             const std::function<std::string(FeatType)> &nameOf);
+
+/**
+ * #169: the line the feats step shows above a picked-out feat's description:
+ * what Select, a double click or Enter will do with it, or why nothing can be
+ * done with it now.
+ */
+std::string featStepHint(CharGenFeats::FeatStatus status, int remaining, const std::vector<std::string> &gaps);
 
 } // namespace game
 

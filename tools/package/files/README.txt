@@ -55,6 +55,21 @@ a new engine build; compatibility with arbitrary builds or retail is unproven.
    UDP 27015. Accept each guest's request in the game. Free Mode and
    dedicated hosting are not available.
 
+   Playing over Tailscale (no router changes needed):
+     a. Both players install Tailscale from tailscale.com/download and
+        sign in with their own accounts.
+     b. The host shares their PC with the guest: in the Tailscale admin
+        console, open the "..." menu next to the host PC, choose Share,
+        and send the link. The guest accepts it.
+     c. The host opens Co-op > Invite players > Tailscale invite and sends
+        the invite (BOTF-100.x.y.z:27015). The guest pastes it into
+        "Join a friend" or the game's Join by invite. A typed Tailscale
+        address needs the port: 100.x.y.z:27015.
+     d. To check for lag, the guest runs "tailscale ping <host-name>". "via
+        DERP" means a slower relay; enabling UPnP on the router or
+        forwarding UDP 41641 usually gives a direct connection.
+   Full guide: https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/blob/main/docs/PLAYTEST.md#play-over-tailscale
+
 3. To join, paste the host's invite into the launcher's "Join a friend"
    box and press Enter or click Join. A host address also works, with :27015 if
    needed. You play whichever layout the host chose. All players need the

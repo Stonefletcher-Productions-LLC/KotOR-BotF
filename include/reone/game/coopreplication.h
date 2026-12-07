@@ -19,6 +19,7 @@ namespace game {
 class Game;
 class Object;
 class Item;
+class Creature;
 
 /** Template name for replication, using a valid item tag when a retail save omitted it. */
 std::string coopItemResRef(const Item &item);
@@ -83,6 +84,30 @@ public:
      * host's clip \p state names? Rebuilding a model drops what it played.
      */
     static bool equipmentRebuiltWithoutClip(const Object &object, const net::EntityState &state, uint16_t fields);
+
+    /** A walk or run clip (any weapon's, injured, sneaking or a creature model's). */
+    static bool isLocomotionClip(const std::string &clip);
+
+    /**
+     * A loop a creature stands in: a pause, a talk or a listen loop. A
+     * replica the host moves while it sends one of these shows its own gait
+     * (presentGait); any other clip of the host's is a pose it means.
+     */
+    static bool isStandingLoop(const std::string &clip);
+
+    /**
+     * Client: the walk or run a creature's copy shows while the host moves it
+     * at \p speed (metres a second, from the host's positions) and the
+     * host's clip \p host is one it stands in: the walk or run by speed, its
+     * pace scaled to the speed. Once it slows down it shows the host's clip
+     * again. \p shown says whether it shows its own gait now; returns whether
+     * it does after this.
+     */
+    static bool presentGait(Game &game, Creature &creature, const net::EntityState &host, float speed, bool shown);
+
+    /** Speeds, in metres a second, at which a copy's own gait starts and stops (presentGait). */
+    static constexpr float kGaitStartSpeed = 0.6f;
+    static constexpr float kGaitStopSpeed = 0.25f;
 
     /** Client: does this object take part in replication at all? */
     static bool isReplicated(const Object &object);

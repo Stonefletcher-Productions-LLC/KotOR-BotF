@@ -36,10 +36,14 @@ namespace game {
  * from which input tick it applies. The host steps the guest's creature once
  * per input tick, in input-tick order (HostSteerTimeline), and tells the
  * guest, in each snapshot, the newest input tick and seq it has stepped
- * (OwnAck). The guest steps its own creature the moment its keys change,
- * with the same movement code the host uses, keeps the inputs the host has
- * not stepped yet, and on each host state starts again from the host's pose
- * and replays them (GuestPredictor).
+ * (OwnAck). The guest steps its own creature with the same movement code the
+ * host uses, keeps the inputs the host has not stepped yet, and on each host
+ * state starts again from the host's pose and replays them (GuestPredictor).
+ *
+ * The keys go out in the frame they change (GuestInputs says from which
+ * input tick), and the guest draws its creature one step ahead of the last
+ * tick: between ticks N and N+1 it shows the step of tick N+1 in progress,
+ * so a key shows in the frame it goes down.
  *
  * Nothing here knows about the engine: the creature is a Body, so the same
  * code runs against a fake world in the tests.
@@ -136,7 +140,12 @@ public:
      * does not, the inputs are spent without a step (the guest sees Held).
      */
     TickResult tick(Body &body, bool allowed);
-    /** Ends the steering (a timeout, a refusal, another creature): what is pending goes. */
+    /**
+     * Ends the steering (a timeout, a refusal, another creature): what is
+     * pending goes. The cursor stays: steering that starts again never steps
+     * an input tick twice (a link that stalled past the host's timeout and
+     * then delivered its backlog walked the stalled ticks over again).
+     */
     void stop();
     void reset();
 
@@ -164,6 +173,32 @@ private:
     uint32_t _ackTick {0};
 
     bool rewindable(uint32_t tick, const Body &body) const;
+};
+
+/**
+ * Guest: which input tick each steering input applies from. Sent between
+ * ticks N and N+1, it applies from N+1, whose step is drawn in progress:
+ * a start shows in this frame. While a step is already drawn in progress
+ * (the keys were down), it applies from N+2: the step finishes as drawn, so
+ * a stop, a turn or a run to a walk never takes back what was shown. The
+ * ticks never go down, so the host meets them in order.
+ */
+class GuestInputs {
+public:
+    /** Sets `input.tick` for an input sent between ticks `inputTick` and `inputTick` + 1, and keeps it. */
+    void schedule(Input &input, uint32_t inputTick);
+    /** The input in force at `tick`. */
+    Input at(uint32_t tick) const;
+    /** The last input sent (in force once its tick comes). */
+    Input latest() const;
+    /** Forgets the inputs before the one in force at `tick`. */
+    void advance(uint32_t tick);
+    void reset();
+
+private:
+    Input _base; // in force before the first one kept
+    std::deque<Input> _inputs;
+    uint32_t _lastTick {0};
 };
 
 /** What a reconcile did. */
@@ -200,6 +235,8 @@ public:
     /** A correction larger than this is shown at once. */
     static constexpr float kSnapDistance = 2.0f;
     static constexpr float kSmoothSeconds = 0.1f;
+    /** A correction fades out no faster than this, m/s. */
+    static constexpr float kMaxCorrectionSpeed = 6.0f;
     /** The host covered less than this share of what this side covered: blocked there. */
     static constexpr float kBlockedShare = 0.5f;
     /** Covered at least this far before a shortfall counts as blocked. */
@@ -212,11 +249,13 @@ public:
      * anyway (the host rewinds HostSteerTimeline::kMaxRewindTicks at most).
      */
     static constexpr int kMaxWaits = 10;
+    /** At most this many ticks the host is ahead are stepped on taking over from it. */
+    static constexpr uint32_t kResumeMaxTicks = 30;
 
     /**
      * One guest tick, before the reconcile. `input` is the steering in force
-     * (the last one sent: moving or a stop). `allowed` false (a scene, a
-     * pause, a module change: `why`) ends the prediction at `host`, shown at once.
+     * at this input tick (GuestInputs::at). `allowed` false (a scene, a
+     * pause, a module change: `why`) ends the prediction at `host`.
      */
     void tick(Body &body, const Input &input, bool allowed, const char *why, const Pose &host);
     /** A newer host state of the own creature. */
@@ -227,13 +266,34 @@ public:
     void reset(const char *why);
     /** Start of each tick: the correction shown fades out over kSmoothSeconds. */
     void advance(float dt);
+    /**
+     * After the tick (and its reconcile): the step of the next tick under
+     * `next` (the input in force then), drawn in progress until that tick
+     * takes it for real; it faces the way `latest` (the last input sent)
+     * says. The body is left where it was. `shown`: where the creature is
+     * drawn now without the prediction (the host's states between ticks);
+     * a start from there is smoothed.
+     */
+    void lookAhead(Body &body, const Input &next, const Input &latest, bool allowed, const glm::vec3 &shown);
+    /**
+     * A new input between ticks, `alpha` through the tick: the step drawn in
+     * progress again, the difference to what was drawn this frame smoothed
+     * out, so a start shows in this frame without a pop.
+     */
+    void retarget(Body &body, const Input &next, const Input &latest, bool allowed, float alpha, const glm::vec3 &shown);
+    /** Whether the creature is drawn from the prediction (drawn()). */
+    bool drawing() const { return _active || _ahead; }
+    /** Where to draw it, `alpha` through the tick: the step in progress plus the correction still shown. */
+    Pose drawn(float alpha) const;
 
     bool active() const { return _active; }
     bool blocked() const { return _blocked; }
     const std::string &why() const { return _why; }
-    /** Where the prediction showed the creature at the end of the previous tick and of this one. */
+    /** The predicted pose at the end of the previous tick and of this one. */
     const Pose &previous() const { return _previous; }
     const Pose &current() const { return _current; }
+    /** The pose the step in progress ends at (lookAhead). */
+    const Pose &next() const { return _next; }
     /** The correction still shown, at `alpha` through the tick. */
     glm::vec3 offset(float alpha) const;
     bool smoothing() const { return _offset != glm::vec3(0.0f) || _offsetPrevious != glm::vec3(0.0f); }
@@ -254,6 +314,9 @@ private:
     };
 
     bool _active {false};
+    bool _ahead {false};   // not active yet, but a start's first step is drawn in progress
+    bool _handBack {false}; // ended smoothed this tick: lookAhead moves the offset onto the drawn states
+    glm::vec3 _handBackFrom {0.0f};
     bool _held {false};    // the host holds it: no prediction until it steps again or the keys go
     bool _blocked {false}; // the host stands still where this side would walk on
     bool _stopping {false};
@@ -263,6 +326,7 @@ private:
     int _waits {0};
     std::deque<Entry> _history;
     bool _haveAck {false};
+    AckState _ackState {AckState::Idle};
     uint32_t _ackTick {0};
     Pose _ackPose;
     float _runSpeed {0.0f};
@@ -271,6 +335,9 @@ private:
     float _tickSeconds {1.0f / 30.0f};
     Pose _previous;
     Pose _current;
+    Pose _base; // the step in progress starts here (current(), or the body before a start)
+    Pose _next; // and ends here
+    float _facing {0.0f}; // the facing drawn
     glm::vec3 _offset {0.0f};
     glm::vec3 _offsetPrevious {0.0f};
     float _smoothLeft {0.0f};
@@ -280,6 +347,9 @@ private:
     PredictStats _stats;
 
     void setWhy(const char *why);
+    void resume(Body &body, const Input &input);
+    /** The step in progress under `next` (lookAhead without the smoothing). */
+    void project(Body &body, const Input &next, const Input &latest, bool allowed);
     void addOffset(const glm::vec3 &offset);
 };
 
