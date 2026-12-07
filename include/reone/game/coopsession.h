@@ -26,6 +26,7 @@
 #include "cooploot.h"
 #include "coopflow.h"
 #include "coopminigame.h"
+#include "coopownmotion.h"
 #include "dedicated.h"
 #include "globalfade.h"
 #include "coopidmap.h"
@@ -263,6 +264,8 @@ public:
     void beforeTick();
     /** Host, after each simulation tick: slots, then snapshots. */
     void afterTick();
+    /** Client, once per frame before the ticks: the movement keys go out as they change. */
+    void clientSteerFrame(float frameSeconds);
     /** Client, on each of its own ticks: apply received snapshots. */
     void clientTick(float dt);
     /** Client, per frame: interpolate replicated transforms. */
@@ -660,6 +663,13 @@ public:
      */
     bool hostHoldsScene(uint32_t objectId, const std::string &script) const;
     /**
+     * Host, Paired Mode, option hostOnlyScenes: the guest's own character walked into a
+     * trigger whose enter script changes the story (coopScriptChangesStory). The script
+     * does not run for it; it runs when the host's character arrives
+     * (coopcontrol::storyTriggerWaitsForHost).
+     */
+    bool hostHoldsStoryTrigger(uint32_t objectId, const std::string &script) const;
+    /**
      * Host: a player's creature (a guest's companion or stand-in, never the host's own)
      * walked into a trigger whose enter script takes the party to another module (the
      * Ebon Hawk's ramp). It goes as any guest exit does: the script waits for a ready
@@ -950,6 +960,11 @@ private:
         // Paired Mode: the guest's character stays in the world through a host
         // conversation or cutscene, held still and taking no orders (#172).
         bool heldForScene {false};
+        // What the hold took away, given back when it ends: the character is
+        // not commandable and its auto-combat is off while held, so neither
+        // the host's combat AI nor the round script gives it new orders.
+        bool sceneHoldCommandable {true};
+        bool sceneHoldAutoCombat {false};
         bool hiddenForScene {false}; // Paired Mode: left out of the host's cinematic scene (item 8)
         uint64_t terminalStartTick {0};
         std::vector<uint8_t> reputationSent; // the reputation table this client was last sent
@@ -1269,7 +1284,7 @@ private:
     float _steerHeld {0.0f};    // client: seconds the keys have been held
     uint32_t _steerSeq {0};
     uint64_t _steerCommands {0}; // client: Steer messages sent
-    uint64_t _inputDropped {0};  // client: ticks the keys were held with nothing to drive
+    uint64_t _inputDropped {0};  // client: frames the keys were held with nothing to drive
     std::string _inputDroppedWhy;
     float _noControlNoticeTimer {0.0f};
     // Client: the creature this player controls is drawn from the newest
@@ -1280,8 +1295,42 @@ private:
     net::Vec3 _ownPrevious;
     float _ownPreviousFacing {0.0f};
     bool _ownInterpolate {false};
-    glm::vec2 _predictOffset {0.0f};
-    bool _predictShown {false};
+    // Client: how the own creature is drawn while the keys steer it
+    // (coopownmotion.h): played evenly from its received states.
+    CoopOwnMotion _ownMotion;
+    uint32_t _ownMotionFed {0}; // the newest received tick given to _ownMotion
+    bool _ownMotionOn {false};  // the own creature is drawn from _ownMotion
+    bool _predictShown {false}; // its drawn transform is not its own (restore it when done)
+    /** One second of the own creature's motion, for the status line (1 s summaries). */
+    struct OwnMotionStats {
+        uint32_t ticks {0};
+        uint32_t steerTicks {0};
+        uint32_t noState {0};    // steered ticks with no new state of it
+        uint32_t multiState {0}; // steered ticks with two or more
+        uint32_t frames {0};     // frames drawn from _ownMotion while steered
+        float stepMin {0.0f};    // the drawn step per frame, m
+        float stepMax {0.0f};
+        double stepSum {0.0};
+        double stepSquares {0.0};
+        uint32_t rawTicks {0};   // steered ticks: the newest state's step per tick (as drawn before), m
+        float rawMin {0.0f};
+        float rawMax {0.0f};
+        double rawSum {0.0};
+        float leadMax {0.0f};    // the drawn look-ahead, m
+        double leadSum {0.0};
+        uint32_t leadTicks {0};
+        float pullBackMax {0.0f}; // the most the drawn point went back along the lead in a tick after the keys came up
+        uint64_t starved {0};
+        uint64_t snaps {0};
+        float delay {0.0f};
+    };
+    OwnMotionStats _ownStats;
+    OwnMotionStats _ownStatsLast;
+    bool _ownStatsValid {false};
+    net::Vec3 _ownRawLast;
+    bool _ownRawLastValid {false};
+    glm::vec3 _ownDrawnLast {0.0f};
+    bool _ownDrawnLastValid {false};
     float _ownSpeed {0.0f}; // measured from the host's states, m/s
     net::Vec3 _ownSpeedFrom;
     uint32_t _ownSpeedTick {0};
@@ -1562,8 +1611,17 @@ private:
     net::CommandReject hostCompanionCommand(HostClient &client, const net::Command &command, bool &handled);
     void hostSendInventories();
     void hostSendSheets();
-    void hostUsePlaceable(HostClient &client, const std::shared_ptr<Creature> &actor, const std::shared_ptr<Object> &target);
+    /**
+     * The guest's character walks to the placeable and uses it. Paired Mode: a story
+     * placeable the host handed over runs its OnUsed with the host's leader as the user,
+     * as the host's own click does, so a script that checks for the PC does its work.
+     */
+    void hostUsePlaceable(HostClient &client, const std::shared_ptr<Creature> &actor, const std::shared_ptr<Object> &target,
+                          bool story = false);
+    /** Host: ask the host to hand a story placeable over; never mid-fight (the guest is told to ask again after it). */
     void hostPromptHandOver(HostClient &client, const Object &object);
+    /** Host: the host's party is fighting (its leader or a member is in combat). */
+    bool hostPartyFighting() const;
     // Minigames
     net::CommandReject hostMiniGameCommand(HostClient &client, const net::Command &command, bool &handled);
     net::CommandReject hostRequestGuestMiniGame(HostClient &client);
@@ -1595,6 +1653,8 @@ private:
     void hostDespawnGuest(HostClient &client);
     /** Paired Mode: a host scene begins with the guest's character in the world; it stays, held still (#172). */
     void hostHoldGuestForScene(HostClient &client, Creature &creature);
+    /** Paired Mode: the scene is over; the held character is commandable and on its own auto-combat setting again. */
+    void hostReleaseGuestFromScene(HostClient &client, Creature &creature);
     /** Host: close the store, bench and container this guest has open (its character leaves, or a scene holds it). */
     void hostCloseGuestScreens(HostClient &client);
     /**
@@ -1692,6 +1752,7 @@ private:
     void clientResolveControlled();
     void clientApplyOwnState();
     void clientUpdatePrediction(float dt);
+    void clientNoteOwnMotion();
     void hostHandleSteer(HostClient &client, const net::Steer &steer);
     void hostApplySteering();
     void clientAfterWelcomeFree();
