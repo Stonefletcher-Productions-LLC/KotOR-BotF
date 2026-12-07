@@ -1906,9 +1906,18 @@ TEST_F(CoopStallTest, a_guest_naming_a_state_the_host_no_longer_keeps_gets_one_f
     _client.autoAck = true;
     _client.inbox.clear();
     busyTick();
+    // Two states, of two ticks: the tick held back while the full snapshot
+    // waited for its ack goes the moment the ack is read (before the next
+    // tick runs, as a tick held by a backlog does), then the new tick's.
+    // Both are deltas against the full snapshot; neither repeats the other.
     auto next = received();
-    ASSERT_EQ(1u, next.size());
-    EXPECT_EQ(full[0].tick, next[0].baseTick);
+    ASSERT_EQ(2u, next.size());
+    EXPECT_EQ(full[0].tick + 1, next[0].tick) << "the held tick, on the ack";
+    EXPECT_EQ(static_cast<uint32_t>(_game->tickCount()), next[1].tick);
+    for (const auto &snapshot : next) {
+        EXPECT_FALSE(snapshot.full()) << "tick " << snapshot.tick;
+        EXPECT_EQ(full[0].tick, snapshot.baseTick);
+    }
     expectFullRate(10);
     EXPECT_EQ(1, stat("keyframes"));
 }
