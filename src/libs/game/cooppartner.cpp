@@ -67,6 +67,7 @@ void CoopSession::hostUpdatePartnerChoice() {
         _partnerChoiceModule = module->name();
         _partnerChoiceGeneration = _generation;
     }
+    hostTrackPartnerRoster();
 
     HostClient *guest = nullptr;
     for (auto &[connection, client] : _clients) {
@@ -123,6 +124,41 @@ void CoopSession::hostUpdatePartnerChoice() {
     send(guest->connection, net::encode(_partnerChoice));
 }
 
+void CoopSession::hostTrackPartnerRoster() {
+    // Outside the hubs the story forces parties (Mission and Zaalbar in the
+    // Undercity, T3 at the Sith base, Bastila after the swoop race, Canderous
+    // at Davik's). The guest then gets the higher of the two as a stand-in
+    // partner (Party::isPairedGuestMember); offer the pick again so they can
+    // choose between the two they have. The offer waits for a quiet moment
+    // like the hub's: out of combat, scenes and the host's screens.
+    const auto &party = _game.party();
+    std::array<int, 2> roster {-1, -1};
+    size_t count = 0;
+    for (const auto &member : party.members()) {
+        if (member.npc < 0 || member.npc == party.controlledNpc() || !member.creature) {
+            continue;
+        }
+        if (count == roster.size()) {
+            return; // not a pair: nothing to offer
+        }
+        roster[count++] = member.npc;
+    }
+    if (count != roster.size()) {
+        return; // a transient roster (members joining one by one) is not recorded
+    }
+    if (roster[1] < roster[0]) {
+        std::swap(roster[0], roster[1]);
+    }
+    if (roster == _partnerChoiceRoster) {
+        return;
+    }
+    const bool seenBefore = _partnerChoiceRoster[0] >= 0;
+    _partnerChoiceRoster = roster;
+    if (seenBefore && _pairedGuestNpc >= 0 && roster[0] != _pairedGuestNpc && roster[1] != _pairedGuestNpc) {
+        _partnerChoicePending = true;
+    }
+}
+
 void CoopSession::hostHandlePartnerPick(HostClient &client, const net::PartnerPick &pick) {
     // Receive polling can run before the first tick publishes a replacement
     // module. An answer still in flight belongs to the old visit.
@@ -166,6 +202,7 @@ void CoopSession::hostHandlePartnerPick(HostClient &client, const net::PartnerPi
         client.steerApplied = false;
     }
     _pairedGuestNpc = pick.npc;
+    client.partnerNoticeNpc = pick.npc; // told below, with how to switch
     _partnerChoicePending = false;
     _partnerChoice = {};
     _partnerOfferClient = 0;

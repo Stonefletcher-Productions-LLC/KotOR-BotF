@@ -195,9 +195,6 @@ $displayBox.Add_SelectedIndexChanged({
 $resBox.Enabled = $displayBox.SelectedIndex -ne 0
 $y += 40
 
-$hostThreeButton = Add-Control (New-Object System.Windows.Forms.Button) 14 $y 170 32
-$hostThreeButton.Text = $CoopModes["story"]
-$y += 40
 $soloButton = Add-Control (New-Object System.Windows.Forms.Button) 14 $y 170 30
 $soloButton.Text = "Play solo"
 $reportButton = Add-Control (New-Object System.Windows.Forms.Button) 376 $y 170 30
@@ -327,7 +324,7 @@ function Update-Rows {
         $k2.Path.Text = "None found. Optional: adds the KotOR II look and its feats, powers and classes."
         $k2.Path.ForeColor = [System.Drawing.Color]::DimGray
     }
-    foreach ($b in @($hostButton, $hostThreeButton, $joinButton, $soloButton)) { $b.Enabled = $ready }
+    foreach ($b in @($hostButton, $joinButton, $soloButton)) { $b.Enabled = $ready }
     # Surface Detail needs only KotOR 1's textures; texgen.exe ships beside engine.exe.
     $texgenButton.Enabled = ($null -eq $script:texgenProcess) -and (Test-Path $TexgenExe) -and
         [bool]($cfg["game"] -and (Test-Install $cfg["game"] $Games["k1"].Exe))
@@ -355,7 +352,7 @@ function Save-PlayerOptions {
     return $true
 }
 
-function Start-Game([string]$Role, [string[]]$EngineArgs, [string]$Mode = "story") {
+function Start-Game([string]$Role, [string[]]$EngineArgs, [string]$Mode = "paired") {
     # A click handler's error does not reach the script's trap: report it here.
     try {
         if (-not (Save-PlayerOptions)) { return }
@@ -369,7 +366,6 @@ function Start-Game([string]$Role, [string[]]$EngineArgs, [string]$Mode = "story
 }
 
 $hostButton.Add_Click({ Start-Game "host" @("--host") "paired" })
-$hostThreeButton.Add_Click({ Start-Game "host" @("--host") "story" })
 $joinButton.Add_Click({
     $code = ($codeBox.Text -replace '[^A-Za-z0-9,\-\.:\[\]]', '').Trim()
     if (-not $code) { $status.Text = "Enter a host IP or paste an invite to join."; [void]$codeBox.Focus(); return }
@@ -409,7 +405,7 @@ $texgenButton.Add_Click({
 $form.Add_FormClosing({ if ($script:texgenProcess -and -not $script:texgenProcess.HasExited) { try { $script:texgenProcess.Kill() } catch {} } })
 
 Update-Rows
-if ($env:KOTOR_LAUNCHER_SELFTEST) { $rows.Values | ForEach-Object { $_.Path.Text }; $status.Text; "host enabled: $($hostButton.Enabled)"; "host buttons: $($hostButton.Text) / $($hostThreeButton.Text)"; "texgen button: $($texgenButton.Text) enabled=$($texgenButton.Enabled) exe=$(Test-Path $TexgenExe)"; "display: $($displayBox.SelectedItem) / $($resBox.SelectedItem) (desktop $desktopText; $($modes.Count) modes)"; return }
+if ($env:KOTOR_LAUNCHER_SELFTEST) { $rows.Values | ForEach-Object { $_.Path.Text }; $status.Text; "host enabled: $($hostButton.Enabled)"; "host buttons: $($hostButton.Text)"; "texgen button: $($texgenButton.Text) enabled=$($texgenButton.Enabled) exe=$(Test-Path $TexgenExe)"; "display: $($displayBox.SelectedItem) / $($resBox.SelectedItem) (desktop $desktopText; $($modes.Count) modes)"; return }
 try {
     if ($LaunchAction -in @("Host", "Join")) {
         if (-not $hostButton.Enabled) { throw "Choose a valid KotOR folder in game settings." }

@@ -14503,9 +14503,13 @@ const Object &Creature::itemRepositoryOwner(bool useParty) const {
         }
     }
     // The party's items are held by the player character, whoever is
-    // controlled.
+    // controlled. A party with no player character yet (a member added
+    // before one is set) has no shared inventory: each creature holds its
+    // own, as Party::sharedItemHolder has it.
     if ((isPartyMember() && useParty) || _game.inventoryMenuCharacter() != -1) {
-        return *_game.party().actualPlayer();
+        if (auto player = _game.party().actualPlayer()) {
+            return *player;
+        }
     }
     return *this;
 }
