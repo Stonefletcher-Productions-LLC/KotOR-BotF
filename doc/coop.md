@@ -1,9 +1,9 @@
 # Campaign co-op play
 
-Bonds of the Force supports two player-hosted KotOR 1 campaign modes.
+Bonds of the Force is a two-player, player-hosted KotOR 1 campaign.
 
 - **Host Co-op** supports two players and up to four characters. The host plays the protagonist and the guest creates a character. When two recruited companions are active, each player gets one companion and can press **Tab** to switch within their pair. The party shares one inventory and one credit pool.
-- **Host Three-Player** supports the protagonist and up to two guests playing recruited companions. Before recruitment or during a story-controlled scene, a guest may spectate until a companion is available again.
+- **Host Three-Player** has been retired ([#245](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/245)). Saves made in it load as Host Co-op.
 
 Each player supplies their own installed game and mods. Use the exact same engine package and matching KotOR 1 resource files on every computer. The engine checks these before connecting; it does not transfer game assets.
 
@@ -30,7 +30,7 @@ The launcher preserves `k2merge=0` when it saves settings. It may still detect o
 
 ## Host and join by invite
 
-1. Start the game and choose **Host Co-op** or **Host Three-Player** from **Co-op** on the main menu. **Host a co-op game** in the launcher and `Host.cmd` start with Story Mode by default.
+1. Start the game and choose **Host Co-op** from **Co-op** on the main menu. **Launch Game** in the launcher and `Host.cmd` also host Host Co-op.
 2. Wait for the installed-file check to finish. A cold check of the large mod setup can take several minutes; a later unchanged scan can reuse its cache. Then start a new campaign or load the copied checkpoint.
 3. Open **Co-op** on the host and choose **Invite players ? Copy direct invite**. The guest chooses **Join by invite** and pastes it. The launcher or `Join.cmd` also accepts the invite. The guest checks its own files before connecting.
 4. Allow `engine.exe` through Windows Firewall for the network being used. Accept each guest's request on the host; ordinary interactive hosting asks for approval by default.
@@ -61,7 +61,7 @@ Options go on the command line (`engine --game GAME_DIR --host`) or in `reone.cf
 | `host` | 0 (off) | Host a session on this UDP port. With no number, 27015. |
 | `join` | empty | Join by BoTF invite, numeric address and port, or a short code from a configured service. Cannot be combined with `host`. |
 | `coop-server` | empty | The join-code service, `host[:port]`. Default port 27200. |
-| `coop-mode` | `story` when hosting | Use `story` for up to three players or `paired` for two players with two characters each. Guests follow the host's mode by default. |
+| `coop-mode` | `paired` when hosting | `paired` (Host Co-op): two players with two characters each. `story` (Host Three-Player) is retired; an older setting that names it hosts `paired`. Guests follow the host's mode by default. |
 | `coop-name` | empty | Your player name. |
 | `coop-slot` | empty | Guest: the companion tag to ask for. Empty means any. |
 | `coop-password` | empty | Host: guests must send this password. Guest: the password to send. Empty means none. |

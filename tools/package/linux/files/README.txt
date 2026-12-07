@@ -20,8 +20,8 @@ with the KotOR look.
    Run ./setup.sh to choose again.
 
 2. To host: choose "Host Co-op" for two players with two characters each
-   (./host.sh paired), or "Host Three-Player" for the host plus up to two
-   guests playing companions (./host.sh). Then New Game or Load Game as
+   (./host.sh). Host Three-Player is retired; its saves load as Host Co-op.
+   Then New Game or Load Game as
    usual. In the game, Co-op > Invite players copies an invite to send to
    your friend. With a join-code service configured, your join code (like K7QM-4TXR) shows on the main menu's
    Co-op screen and in game under Options > Co-op. Send it to your friend.

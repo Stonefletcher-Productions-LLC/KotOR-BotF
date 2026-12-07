@@ -81,9 +81,11 @@ waiting until it came back). The same creature stays where it stood:
 
 It is a puppet outside the party table and is not a PC, as in free play, so
 scripts that count the party or search for the player character still see only
-the host's party. Movies, module transitions, the host's other screens, and the
-story's solo moments (`SetSoloMode`, a control switch, a watched module) still
-take it away, as before.
+the host's party. A movie in the middle of a module, the host's Pazaak screens
+and the host's death screen hold it the same way. Module transitions, the host's
+other screens (a swoop race, a turret, the galaxy map), and the story's solo
+moments (`SetSoloMode`, a control switch, a watched module) still take it away,
+as before.
 
 The host's `netstatus` counts these moves as `standIns.sceneJumps` and
 `standIns.pulledAlong`, and its log names each one.
@@ -147,6 +149,16 @@ the merged build (alpha-0.4.7) is protocol 11 and refuses any 10 build.
 `test/net/roundtrip.cpp` `protocol_11_carries_control_scenes_and_presence_without_colliding`
 pins the combined table: every field and flag bit used once, message ids 121-140
 free but 130, rejects 40-42 named.
+
+The host fills the whole look (head, body, texture and the extra slots) for stand-ins,
+template-less creatures and, since #210, every party character from a template: the host's
+player, a companion such as `p_carth` or Taris's `p_bastila`, `p_cand` and `p_t3m4`, and a
+companion a guest plays. A client building one from its template showed the template's armour.
+An NPC from a template still builds its own look. The bodies the host keeps of destroyed
+creatures (`Area::keptCorpses`, the last three) go on as dead, unselectable creatures under
+their own ids and load keys (`CoopReplication::captureCorpse`). A guest that joins or rejoins
+later lays them down instead of showing an empty floor. They are removed when the host lets them
+fade. Neither change adds a wire field.
 
 ## Protocol 14
 

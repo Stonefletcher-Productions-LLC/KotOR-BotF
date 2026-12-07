@@ -48,7 +48,7 @@ struct Options {
     struct Coop {
         int hostPort {0};        // --host <port>
         std::string joinAddress; // --join <ip:port>
-        std::string mode {"story"};
+        std::string mode {"paired"}; // Host Co-op (issue #245: two-player only)
         std::string name;
         std::string slot;
         // Host options (CO-OP_DESIGN.md)

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "repository": "Stonefletcher-Productions-LLC/KotOR-BotF",
-  "generatedAt": "2026-12-06T22:06:27.822Z",
+  "generatedAt": "2026-12-07T01:20:43.061Z",
   "source": "GitHub Actions snapshot",
   "baselineAccepted": false,
   "acceptedRevision": null,
@@ -1226,7 +1226,7 @@
         "bug",
         "graphics"
       ],
-      "updatedAt": "2026-12-06T15:04:46Z",
+      "updatedAt": "2026-12-07T01:14:39Z",
       "closedAt": null,
       "checklist": null
     },
@@ -1356,7 +1356,7 @@
         "bug",
         "co-op"
       ],
-      "updatedAt": "2026-12-06T15:04:32Z",
+      "updatedAt": "2026-12-07T01:20:19Z",
       "closedAt": null,
       "checklist": null
     },
@@ -1368,7 +1368,7 @@
       "labels": [
         "documentation"
       ],
-      "updatedAt": "2026-12-06T15:05:11Z",
+      "updatedAt": "2026-12-07T01:20:28Z",
       "closedAt": null,
       "checklist": null
     },
@@ -1382,7 +1382,7 @@
         "co-op",
         "installer"
       ],
-      "updatedAt": "2026-12-06T15:05:13Z",
+      "updatedAt": "2026-12-07T01:20:28Z",
       "closedAt": null,
       "checklist": null
     },
@@ -1410,22 +1410,22 @@
         "area:network",
         "co-op"
       ],
-      "updatedAt": "2026-12-06T15:05:15Z",
+      "updatedAt": "2026-12-07T01:14:27Z",
       "closedAt": null,
       "checklist": null
     },
     {
       "number": 210,
       "title": "Guest replicas: templated host characters show the template's armour, and host-only bodies are missing after a rejoin",
-      "state": "open",
+      "state": "closed",
       "url": "https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/210",
       "labels": [
         "bug",
         "co-op",
         "graphics"
       ],
-      "updatedAt": "2026-12-06T15:05:17Z",
-      "closedAt": null,
+      "updatedAt": "2026-12-07T01:20:34Z",
+      "closedAt": "2026-12-07T01:20:34Z",
       "checklist": null
     },
     {
