@@ -1,13 +1,13 @@
 {
   "schemaVersion": 1,
   "repository": "Stonefletcher-Productions-LLC/KotOR-BotF",
-  "generatedAt": "2026-12-07T01:58:10.780Z",
+  "generatedAt": "2026-12-07T02:01:18.861Z",
   "source": "GitHub Actions snapshot",
   "baselineAccepted": false,
   "acceptedRevision": null,
   "acceptedManifest": null,
-  "evidenceUpdatedAt": "2026-12-04T22:09:13.000Z",
-  "summary": "Paired co-op passed a scoped Taris hideout playtest on two Windows PCs. The native equipment fix also passed a connected save/reload and re-equip on Windows loopback. The v0.2.1 Windows pre-alpha installer is public with both co-op modes; it has not yet been installed or played on two PCs. Full campaign and mod validation, cross-household internet play, and final release acceptance remain open.",
+  "evidenceUpdatedAt": "2026-12-07T01:19:14.000Z",
+  "summary": "Paired co-op passed a scoped Taris hideout playtest on two Windows PCs. Two two-PC playtests of earlier builds drove the guest fixes in v0.2.11 and v0.2.12 (#163 to #175), and v0.2.14 fixes what the latest two-PC playtest found. The v0.2.14 Windows pre-alpha installer is public: one window to set up, launch or join, a lobby in the Co-op menu, one party inventory and credit pool in Host Co-op, and Regroup and quick reconnect for guests. Bonds of the Force is now two-player only; Host Three-Player is retired (#245). A clean install, an upgrade from an earlier build and two-PC play on the v0.2.14 build have not been recorded yet. Full campaign and mod validation, cross-household internet play, and final release acceptance remain open.",
   "gates": [
     {
       "id": "tutorial",
@@ -98,10 +98,16 @@
         39,
         71
       ],
-      "detail": "The v0.2.1 Windows pre-alpha installer bundles the Release runtime that passed CI at 1c0c5633, and the public download matched its published checksum. The earlier v0.2.0 installer verified all 21,398 recorded game resources. A clean install, an upgrade from v0.2.0, and two-PC gameplay on the v0.2.1 build remain open."
+      "detail": "The v0.2.14 Windows pre-alpha installer bundles the Release runtime built from d9c3130, whose Windows build and tests passed (Actions run 47722639977). Its published SHA-256 file matches the hash in the release notes. The earlier v0.2.0 installer verified all 21,398 recorded game resources. A clean install, an upgrade from an earlier build, and two-PC gameplay on the v0.2.14 build remain open."
     }
   ],
   "receipts": [
+    {
+      "title": "Public Windows v0.2.14 pre-alpha installer",
+      "issue": 71,
+      "state": "test-pending",
+      "detail": "Windows Release CI at d9c3130 (Actions run 47722639977) passed the build and tests, and the installer was published as installer-v0.2.14 with a SHA-256 file that matches its release notes. Since v0.2.1 the installers added one window to set up, launch or join, a host lobby in the Co-op menu, one party inventory and credit pool in Host Co-op and Regroup (v0.2.12), quick reconnect for guests (v0.2.13), and the fixes from the two-PC playtests (#163 to #175). Every player needs the same version: v0.2.13 and v0.2.14 cannot connect to each other. A clean install, an upgrade from an earlier build, and a two-PC session on this build remain open."
+    },
     {
       "title": "Public Windows v0.2.1 pre-alpha installer",
       "issue": 71,
@@ -1357,27 +1363,27 @@
     {
       "number": 206,
       "title": "Roadmap tracker, status card and README still describe the v0.2.1 installer",
-      "state": "open",
+      "state": "closed",
       "url": "https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/206",
       "labels": [
         "documentation"
       ],
-      "updatedAt": "2026-12-07T01:20:28Z",
-      "closedAt": null,
+      "updatedAt": "2026-12-07T02:00:57Z",
+      "closedAt": "2026-12-07T02:00:57Z",
       "checklist": null
     },
     {
       "number": 207,
       "title": "Player docs and an installer message describe pre-v0.2.12 inventory and installer buttons",
-      "state": "open",
+      "state": "closed",
       "url": "https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/207",
       "labels": [
         "documentation",
         "co-op",
         "installer"
       ],
-      "updatedAt": "2026-12-07T01:20:28Z",
-      "closedAt": null,
+      "updatedAt": "2026-12-07T02:00:58Z",
+      "closedAt": "2026-12-07T02:00:58Z",
       "checklist": null
     },
     {

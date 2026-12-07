@@ -2182,6 +2182,7 @@ std::map<uint32_t, EntityState> CoopSession::hostCaptureEntities() const {
     // saw them die keeps its own until the host lets them fade, and one that
     // joins or rejoins later is sent them as dead creatures to lay down. They
     // are no objects of the area any more, so the loop above never sees them.
+    auto player = _game.party().player();
     for (const auto &corpse : module->area()->keptCorpses()) {
         const auto &owner = corpse.owner;
         if (!owner || owner->type() != ObjectType::Creature || result.count(owner->id()) || owner == player) {
