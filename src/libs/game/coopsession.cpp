@@ -3738,6 +3738,9 @@ void CoopSession::clientTick(float dt) {
         replica.interpolate = replica.state.type == static_cast<uint8_t>(ObjectType::Creature) &&
                               (replica.previousPosition != replica.state.position || replica.previousFacing != replica.state.facing);
     }
+    if (_moduleLoaded) {
+        clientPresentGaits(dt);
+    }
     clientUpdateProjectiles(dt);
     clientUpdateVisuals(dt);
     clientPromptReady();
@@ -4020,9 +4023,11 @@ void CoopSession::clientApplyEntity(const EntityRecord &record) {
     }
     mergeEntity(replica.state, record.state, record.fields);
     if (record.fields & kFieldAnim) {
-        // A new clip or time: the model has to show it again.
+        // A new clip or time: the model has to show it again, in place of
+        // any walk or run of its own.
         replica.animTick = _applyingTick;
         replica.animShown = false;
+        replica.gaitShown = false;
     }
     std::shared_ptr<Object> object = replica.localId ? _game.getObjectById(replica.localId) : nullptr;
     if (!object) {
@@ -4118,6 +4123,50 @@ void CoopSession::clientStartMissedAnimations(uint32_t tick) {
             ++_lateAnimations;
             debug("Co-op: " + replica.state.tag + " starts " + state.anim + " late, at " + std::to_string(state.animTime) + " s");
         }
+    }
+}
+
+void CoopSession::clientPresentGaits(float dt) {
+    if (dt <= 0.0f) {
+        return;
+    }
+    // A step longer than this in one tick is a jump (JumpToLocation, a
+    // snapped playhead), not a walk.
+    constexpr float kJumpSpeed = 15.0f;
+    // About a third of a second of smoothing: the playhead holds or doubles
+    // up a tick now and then, and a walker's speed stays steady through it.
+    constexpr float kSmoothingSeconds = 0.3f;
+    const float smoothing = std::min(1.0f, dt / kSmoothingSeconds);
+    const uint32_t own = controlledHostId();
+    const float tickSeconds = _game.tickSeconds();
+    for (auto &[id, replica] : _replicas) {
+        if (!replica.localId || replica.state.type != static_cast<uint8_t>(ObjectType::Creature)) {
+            continue;
+        }
+        const float dx = replica.state.position.x - replica.previousPosition.x;
+        const float dy = replica.state.position.y - replica.previousPosition.y;
+        const float instant = std::sqrt(dx * dx + dy * dy) / dt;
+        if (!std::isfinite(instant) || instant > kJumpSpeed) {
+            replica.gaitSpeed = 0.0f;
+        } else {
+            replica.gaitSpeed += (instant - replica.gaitSpeed) * smoothing;
+        }
+        // This player's own creature shows the host's clip as it is.
+        if (id == own) {
+            continue;
+        }
+        auto creature = _game.getObjectById<Creature>(replica.localId);
+        if (!creature || !creature->sceneNode() || creature->isStuntMode()) {
+            continue;
+        }
+        if (!replica.gaitShown && replica.gaitSpeed <= CoopReplication::kGaitStartSpeed) {
+            continue;
+        }
+        EntityState host = replica.state;
+        if (_appliedTick > replica.animTick) {
+            host.animTime += static_cast<float>(_appliedTick - replica.animTick) * tickSeconds * host.animSpeed;
+        }
+        replica.gaitShown = CoopReplication::presentGait(_game, *creature, host, replica.gaitSpeed, replica.gaitShown);
     }
 }
 
@@ -4358,7 +4407,9 @@ void CoopSession::clientShowConversation(const ConversationState &conversation) 
             }
             std::string playing;
             float time = 0.0f;
-            if (CoopReplication::playingAnimation(*object, playing, time) && playing == replica.state.anim) {
+            // A copy the host moves in a standing loop walks on (clientPresentGaits).
+            if (replica.gaitShown ||
+                (CoopReplication::playingAnimation(*object, playing, time) && playing == replica.state.anim)) {
                 continue;
             }
             EntityState state = replica.state;

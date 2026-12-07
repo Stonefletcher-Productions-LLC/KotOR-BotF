@@ -964,6 +964,10 @@ private:
         uint32_t animTick {0};
         bool animShown {false};
         uint32_t animTried {0};
+        // Its speed over the ground (metres a second, smoothed) from the
+        // host's positions, and whether it shows its own walk or run for it.
+        float gaitSpeed {0.0f};
+        bool gaitShown {false};
     };
 
     // MERGE-NOTE: a host bolt is drawn through upstream's IProjectiles
@@ -1678,6 +1682,12 @@ private:
     void clientApplyEntity(const net::EntityRecord &record);
     /** A replica whose clip never reached its model (bound, or loaded, late): start it at the host's time now. */
     void clientStartMissedAnimations(uint32_t tick);
+    /**
+     * Each creature's speed from the host's positions, and the walk or run a
+     * copy shows while the host moves it in a loop it stands in
+     * (CoopReplication::presentGait).
+     */
+    void clientPresentGaits(float dt);
     uint32_t _applyingTick {0};
     uint64_t _lateAnimations {0};
     std::shared_ptr<Object> clientBind(Replica &replica);

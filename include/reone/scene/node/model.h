@@ -246,6 +246,11 @@ public:
     void resumeAnimation();
     void setAnimationTime(float time);
     /**
+     * Set the time of the base channel, the newest one under the layers, and
+     * show its pose: a layer on top (a talking head) keeps its own time.
+     */
+    void setBaseAnimationTime(float time);
+    /**
      * Change the speed of the channels under the layers that play the named
      * animation, here and on the attachments, without starting them over.
      */

@@ -1402,6 +1402,34 @@ void ModelSceneNode::setAnimationTime(float time) {
     }
 }
 
+void ModelSceneNode::setBaseAnimationTime(float time) {
+    const size_t layers = layerCount();
+    if (layers >= _animChannels.size()) {
+        return;
+    }
+    auto &channel = _animChannels[layers];
+    channel.time = time;
+    interp::snapBelow(*this);
+    bool looped = (channel.properties.flags & AnimationFlags::loop) != 0;
+    bool frozen = channel.freeze;
+    if (looped) {
+        channel.properties.flags ^= AnimationFlags::loop;
+    }
+    channel.freeze = false;
+    const graphics::Animation *anim = channel.anim;
+    updateAnimations(0.0f);
+    // The update may drop a layer that has blended out, which moves the
+    // channels: the base is looked up again.
+    const size_t base = layerCount();
+    if (base < _animChannels.size() && _animChannels[base].anim == anim) {
+        auto &shown = _animChannels[base];
+        shown.freeze = frozen;
+        if (looped) {
+            shown.properties.flags |= AnimationFlags::loop;
+        }
+    }
+}
+
 void ModelSceneNode::setAnimationSpeed(const std::string &name, float speed) {
     std::string lower(boost::to_lower_copy(name));
     for (size_t i = layerCount(); i < _animChannels.size(); ++i) {
