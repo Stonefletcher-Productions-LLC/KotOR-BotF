@@ -113,17 +113,15 @@ void TxiReader::processLine(const std::vector<std::string> &tokens) {
         } else if (key == "numy") {
             _features.numY = std::max(1, parseInt(tokens[1]));
         } else if (key == "fps") {
+            // A malformed frame rate is passed over like any other unreadable
+            // line, keeping the rest of the TXI (and an earlier fps) intact.
             const auto &text = tokens[1];
-            try {
-                size_t consumed = 0;
-                float fps = std::stof(text, &consumed);
-                if (consumed != text.size() || !std::isfinite(fps) || fps < 0.0f) {
-                    throw ValidationException("Invalid TXI fps: '" + text.substr(0, 32) + "'");
-                }
-                _features.fps = fps;
-            } catch (const std::logic_error &) {
-                throw ValidationException("Invalid TXI fps: '" + text.substr(0, 32) + "'");
+            size_t consumed = 0;
+            const float fps = std::stof(text, &consumed);
+            if (consumed != text.size() || !std::isfinite(fps) || fps < 0.0f) {
+                throw std::invalid_argument("Invalid TXI fps: '" + text.substr(0, 32) + "'");
             }
+            _features.fps = fps;
         } else if (key == "decal") {
             _features.decal = stoi(tokens[1]) != 0;
         }
