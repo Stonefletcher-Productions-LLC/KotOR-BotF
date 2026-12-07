@@ -218,6 +218,7 @@ bool ListBox::handleMouseWheel(int x, int y) {
 
 void ListBox::updateItemSlots() {
     _slotCount = 0;
+    _clipsRows = false;
 
     _rowSpread = 0.0f;
     if (isTextBlock()) {
@@ -252,6 +253,14 @@ void ListBox::updateItemSlots() {
                 break;
 
             ++_slotCount;
+        }
+        // A row taller than the room is still shown, cut off at the room's
+        // edge: counted as not fitting, it left the list drawing nothing
+        // while its items could still be picked by key, as a computer's
+        // replies are.
+        if (_slotCount == 0 && _itemOffset < static_cast<int>(_items.size())) {
+            _slotCount = 1;
+            _clipsRows = true;
         }
     }
     _overflowing = _items.size() > _slotCount;
@@ -560,6 +569,18 @@ void ListBox::render(const glm::ivec2 &screenSize,
         return;
     }
 
+    if (_clipsRows) {
+        const Extent rows = getRowsArea();
+        const glm::ivec4 clip {offset.x + rows.left, offset.y + rows.top, rows.width, rows.height};
+        withScissorRect(_graphicsSvc.context, screenSize, clip, [&]() {
+            renderRows(screenSize, offset, pass);
+        });
+        return;
+    }
+    renderRows(screenSize, offset, pass);
+}
+
+void ListBox::renderRows(const glm::ivec2 &screenSize, const glm::ivec2 &offset, IRenderPass &pass) {
     const bool rowsStretch = _rowSpread > 0.0f && _rowsGrow;
     const int protoHeight = _protoItem->extent().height;
     float itemY = 0.0f;
