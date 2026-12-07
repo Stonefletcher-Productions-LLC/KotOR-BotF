@@ -58,9 +58,31 @@ TEST(EnvMapShader, looks_up_environment_maps_in_eye_space) {
     EXPECT_LT(eyeR, cube);
     EXPECT_LT(eyeR, sphere);
 
-    // The world-space latitude-longitude lookup is gone.
-    EXPECT_EQ(std::string::npos, include.find("atan("));
-    EXPECT_EQ(std::string::npos, include.find("texture(texCube, worldR)"));
+}
+
+// Pink slabs: room geometry keeps the world-space lookup. In eye space a map
+// such as CM_BareMetal, named by retextures of the rooms, washed each wall or
+// floor polygon facing the camera over in one flat colour. Rooms are drawn
+// with FEATURE_STATIC; creatures are not, and keep the eye-space lookup.
+TEST(EnvMapShader, room_geometry_keeps_the_world_space_lookup) {
+    const std::string include = reone::testfixtures::envMapShaderInclude;
+    ASSERT_FALSE(include.empty());
+
+    auto sample = include.find("vec4 sampleEnvMap(");
+    auto staticBranch = include.find("if (isFeatureEnabled(FEATURE_STATIC)) {", sample);
+    auto world = include.find("return sampleWorldEnvMap(tex2D, texCube, worldR);", sample);
+    auto eyeR = include.find("vec3 R = envMapEyeReflection(worldR);", sample);
+    ASSERT_NE(std::string::npos, sample);
+    ASSERT_NE(std::string::npos, staticBranch);
+    ASSERT_NE(std::string::npos, world);
+    ASSERT_NE(std::string::npos, eyeR);
+    EXPECT_LT(staticBranch, world);
+    EXPECT_LT(world, eyeR);
+
+    auto worldLookup = include.find("vec4 sampleWorldEnvMap(");
+    ASSERT_NE(std::string::npos, worldLookup);
+    EXPECT_NE(std::string::npos, include.find("return texture(texCube, worldR);", worldLookup));
+    EXPECT_NE(std::string::npos, include.find("0.5 + atan(d.x, d.z) / (2.0 * PI)", worldLookup));
 }
 
 TEST(EnvMapShader, model_shaders_add_the_reflection_masked_by_texture_alpha) {
