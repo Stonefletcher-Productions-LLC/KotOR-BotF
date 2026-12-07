@@ -248,7 +248,6 @@ void Engine::init() {
     defaults.port = static_cast<uint16_t>(_options.coop.hostPort);
     defaults.mode = _options.coop.mode;
     defaults.playerName = _options.coop.name;
-    defaults.preferredTag = _options.coop.slot;
     defaults.hostOnlyTransitions = _options.coop.hostOnlyTransitions;
     defaults.hostOnlyScenes = _options.coop.hostOnlyScenes;
     defaults.noPause = _options.coop.noPause;

@@ -90,12 +90,13 @@ Fingerprint readFingerprint(ByteReader &r) {
 
 bool validRejectReason(uint8_t value) {
     return value >= static_cast<uint8_t>(RejectReason::ProtocolMismatch) &&
-           value <= static_cast<uint8_t>(RejectReason::BadPassword);
+           value <= static_cast<uint8_t>(RejectReason::FilesUnchecked);
 }
 
 bool validSlotStatus(uint8_t value) {
-    return value >= static_cast<uint8_t>(SlotStatus::Assigned) &&
-           value <= static_cast<uint8_t>(SlotStatus::Guest);
+    // 5 was StandIn (Story Mode's stand-in, removed with Host Three-Player, #245).
+    return (value >= static_cast<uint8_t>(SlotStatus::Assigned) && value <= static_cast<uint8_t>(SlotStatus::Declined)) ||
+           value == static_cast<uint8_t>(SlotStatus::Guest);
 }
 
 bool validCommandType(uint8_t value) {
@@ -792,6 +793,8 @@ const char *rejectReasonName(RejectReason reason) {
         return "kicked";
     case RejectReason::BadPassword:
         return "bad_password";
+    case RejectReason::FilesUnchecked:
+        return "files_unchecked";
     }
     return "unknown";
 }
@@ -806,8 +809,6 @@ const char *slotStatusName(SlotStatus status) {
         return "released";
     case SlotStatus::Declined:
         return "declined";
-    case SlotStatus::StandIn:
-        return "standin";
     case SlotStatus::Guest:
         return "guest";
     }
@@ -1077,9 +1078,10 @@ bool decode(const std::vector<uint8_t> &bytes, Reject &out) {
 
 // SlotRequest
 
-std::vector<uint8_t> encode(const SlotRequest &m) {
+std::vector<uint8_t> encode(const SlotRequest &) {
+    // Protocol 28: no companion tag. Host Co-op's guest brings its own
+    // character and is given its partner (issue #245).
     auto w = begin(MessageType::SlotRequest);
-    w.str(m.preferredTag);
     return w.take();
 }
 
@@ -1091,7 +1093,7 @@ bool decode(const std::vector<uint8_t> &bytes, SlotRequest &out) {
     if (!expect(r, MessageType::SlotRequest)) {
         return false;
     }
-    out.preferredTag = r.str();
+    out = SlotRequest();
     return finish(r);
 }
 

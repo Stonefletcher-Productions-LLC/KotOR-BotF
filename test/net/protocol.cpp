@@ -260,10 +260,29 @@ TEST(NetProtocol, handshake_replies_round_trip) {
     EXPECT_EQ(RejectReason::FilesMismatchK1, rejectOut.reason);
     EXPECT_EQ(reject.detail, rejectOut.detail);
 
-    SlotRequest request {"end_trask"};
+    // Protocol 28 (issue #245): a slot request is its type byte alone; a 27
+    // client's companion tag after it is refused as trailing bytes.
+    SlotRequest request;
     SlotRequest requestOut;
-    ASSERT_TRUE(decode(encode(request), requestOut));
-    EXPECT_EQ("end_trask", requestOut.preferredTag);
+    auto requestBytes = encode(request);
+    ASSERT_EQ(1u, requestBytes.size());
+    ASSERT_TRUE(decode(requestBytes, requestOut));
+    auto withTag = requestBytes;
+    const std::string tag = "end_trask";
+    withTag.push_back(static_cast<uint8_t>(tag.size()));
+    withTag.push_back(0);
+    withTag.insert(withTag.end(), tag.begin(), tag.end());
+    EXPECT_FALSE(decode(withTag, requestOut));
+
+    Reject unchecked {RejectReason::FilesUnchecked, "guest"};
+    Reject uncheckedOut;
+    ASSERT_TRUE(decode(encode(unchecked), uncheckedOut));
+    EXPECT_EQ(RejectReason::FilesUnchecked, uncheckedOut.reason);
+    EXPECT_EQ("guest", uncheckedOut.detail);
+    EXPECT_STREQ("files_unchecked", rejectReasonName(RejectReason::FilesUnchecked));
+    auto pastUnchecked = encode(unchecked);
+    pastUnchecked[1] = static_cast<uint8_t>(RejectReason::FilesUnchecked) + 1;
+    EXPECT_FALSE(decode(pastUnchecked, uncheckedOut)) << "no reject reason past FilesUnchecked";
 
     SlotAssign slot {SlotStatus::Assigned, 0, 9, "end_trask"};
     SlotAssign slotOut;
@@ -272,6 +291,14 @@ TEST(NetProtocol, handshake_replies_round_trip) {
     EXPECT_EQ(9u, slotOut.creatureId);
     EXPECT_EQ("end_trask", slotOut.tag);
     expectEveryTruncationRejected<SlotAssign>(encode(slot));
+
+    // 5 was Story Mode's StandIn: refused since protocol 28.
+    auto standIn = encode(slot);
+    standIn[1] = 5;
+    EXPECT_FALSE(decode(standIn, slotOut));
+    auto guestSlot = encode(SlotAssign {SlotStatus::Guest, -1, 12, "coop_guest_1"});
+    ASSERT_TRUE(decode(guestSlot, slotOut));
+    EXPECT_EQ(SlotStatus::Guest, slotOut.status);
 }
 
 TEST(NetProtocol, handshake_decoders_reject_invalid_values) {
