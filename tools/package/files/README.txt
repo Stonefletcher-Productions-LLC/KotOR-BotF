@@ -51,7 +51,8 @@ a new engine build; compatibility with arbitrary builds or retail is unproven.
    The layout is fixed when hosting starts. In the game, open Co-op >
    Invite players > Copy direct invite and send the invite to your guests.
    For a friend in another home, try Internet invite; Connection help in
-   the same menu covers the Tailscale fallback. The default game port is
+   the same menu covers the Tailscale fallback and, when Internet invite
+   says no router answered, Port forwarding. The default game port is
    UDP 27015. Accept each guest's request in the game. Free Mode and
    dedicated hosting are not available.
 
