@@ -40,6 +40,15 @@ using namespace testing;
 
 namespace {
 
+// An extent of \p width by \p height at the origin. Its fields are named,
+// as GUI_EXTENT holds them in the order HEIGHT, LEFT, TOP, WIDTH.
+resource::generated::GUI_EXTENT extent(int width, int height) {
+    resource::generated::GUI_EXTENT result;
+    result.WIDTH = width;
+    result.HEIGHT = height;
+    return result;
+}
+
 // Graphics mocks of a test's own, so that what it expects of them ends with it.
 struct LocalGraphics {
     graphics::TestGraphicsModule module;
@@ -61,10 +70,10 @@ struct FontlessListBox {
     FontlessListBox() {
         resource::generated::GUI_CONTROLS definition;
         definition.CONTROLTYPE = static_cast<int>(ControlType::ListBox);
-        definition.EXTENT = {0, 0, 100, 100};
+        definition.EXTENT = extent(100, 100);
         resource::generated::GUI_CONTROLS_PROTOITEM proto;
         proto.CONTROLTYPE = static_cast<int>(ControlType::Button);
-        proto.EXTENT = {0, 0, 100, 20};
+        proto.EXTENT = extent(100, 20);
         definition.PROTOITEM = std::move(proto);
         listBox.load(definition, false);
     }
@@ -103,10 +112,10 @@ struct ContentRowsListBox {
 
         resource::generated::GUI_CONTROLS definition;
         definition.CONTROLTYPE = static_cast<int>(ControlType::ListBox);
-        definition.EXTENT = {0, 0, 100, 30};
+        definition.EXTENT = extent(100, 30);
         resource::generated::GUI_CONTROLS_PROTOITEM proto;
         proto.CONTROLTYPE = static_cast<int>(ControlType::Label);
-        proto.EXTENT = {0, 0, 100, 12};
+        proto.EXTENT = extent(100, 12);
         definition.PROTOITEM = std::move(proto);
         listBox.load(definition, false);
         Control::Text text;
