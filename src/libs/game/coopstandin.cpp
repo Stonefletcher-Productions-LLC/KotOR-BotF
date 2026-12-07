@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 
 #include <boost/algorithm/string.hpp>
@@ -424,7 +425,7 @@ void CoopSession::onHostPartySelectionConfirmed() {
 std::string CoopSession::serializePartyPreferences() const {
     const bool hasPairedPreference = _pairedGuestNpc >= 0;
     const int seats = savedLayoutSeats();
-    if (_partyPreferences.empty() && !hasPairedPreference && seats <= 0) return {};
+    if (_partyPreferences.empty() && !hasPairedPreference && seats <= 0 && _pooledGuestFiles.empty()) return {};
     boost::json::object players;
     for (const auto &[name, npc] : _partyPreferences) players[name] = npc;
     boost::json::object preferences {{"version", 1}, {"players", std::move(players)}};
@@ -432,6 +433,17 @@ std::string CoopSession::serializePartyPreferences() const {
     // Written only where the older reading would get it wrong, so saves that
     // need no "seats" stay byte-identical and readable by older builds.
     if (seats > 0 && seats != derivedLayoutSeats(_partyPreferences.size(), hasPairedPreference)) preferences["seats"] = seats;
+    // Paired Mode (#209): the guest files whose bag this campaign pooled, as
+    // hex strings (a JSON number cannot hold every 64-bit value).
+    if (!_pooledGuestFiles.empty()) {
+        boost::json::array pooled;
+        for (uint64_t fingerprint : _pooledGuestFiles) {
+            char hex[17];
+            std::snprintf(hex, sizeof(hex), "%016llx", static_cast<unsigned long long>(fingerprint));
+            pooled.emplace_back(hex);
+        }
+        preferences["pooledGuests"] = std::move(pooled);
+    }
     return boost::json::serialize(preferences);
 }
 
@@ -443,6 +455,9 @@ bool CoopSession::restorePartyPreferences(const std::string &text) {
     // are not carried into it.
     _layoutSeats = -1;
     _seatHolders.clear();
+    // Which guest bags were pooled belongs to the checkpoint too: an earlier
+    // save's party pool does not hold them (#209).
+    _pooledGuestFiles.clear();
     if (isHost() && !freeMode()) {
         _reservations.clear();
         for (auto &[connection, client] : _clients) {
@@ -471,12 +486,28 @@ bool CoopSession::restorePartyPreferences(const std::string &text) {
     if (pairedNpc && (!pairedNpc->is_int64() || pairedNpc->as_int64() < 0 ||
                       pairedNpc->as_int64() >= static_cast<int64_t>(Party::kMaxNpcCount))) return false;
     if (seats && (!seats->is_int64() || seats->as_int64() < 1 || seats->as_int64() > 8)) return false;
+    auto pooledGuests = value.as_object().if_contains("pooledGuests");
+    std::set<uint64_t> pooled;
+    if (pooledGuests) {
+        if (!pooledGuests->is_array() || pooledGuests->as_array().size() > kMaxPooledGuestFiles) return false;
+        for (const auto &entry : pooledGuests->as_array()) {
+            if (!entry.is_string() || entry.as_string().size() != 16) return false;
+            uint64_t fingerprint = 0;
+            for (char ch : entry.as_string()) {
+                int digit = ch >= '0' && ch <= '9' ? ch - '0' : ch >= 'a' && ch <= 'f' ? ch - 'a' + 10 : -1;
+                if (digit < 0) return false;
+                fingerprint = (fingerprint << 4) | static_cast<uint64_t>(digit);
+            }
+            if (fingerprint != 0) pooled.insert(fingerprint);
+        }
+    }
     std::map<std::string, int> parsed;
     for (const auto &[name, slot] : players->as_object()) {
         if (name.empty() || name.size() > 128 || !slot.is_int64() || slot.as_int64() < 0 || slot.as_int64() >= 12) return false;
         parsed.emplace(std::string(name.data(), name.size()), static_cast<int>(slot.as_int64()));
     }
     _partyPreferences = std::move(parsed);
+    _pooledGuestFiles = std::move(pooled);
     // Keep the Paired choice if a host saves again in Three-Player mode.
     if (pairedNpc) _pairedGuestNpc = static_cast<int>(pairedNpc->as_int64());
     _layoutSeats = seats ? static_cast<int>(seats->as_int64()) : derivedLayoutSeats(_partyPreferences.size(), pairedNpc != nullptr);

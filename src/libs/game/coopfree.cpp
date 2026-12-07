@@ -39,6 +39,7 @@
 #include "reone/game/party.h"
 #include "reone/game/portraits.h"
 #include "reone/game/storesession.h"
+#include "reone/net/bytes.h"
 #include "reone/resource/dialog.h"
 #include "reone/resource/gff.h"
 #include "reone/resource/provider/dialogs.h"
@@ -404,6 +405,9 @@ void CoopSession::hostHandleGuest(HostClient &client, const GuestCharacter &gues
     }
     _guests[client.name] = pairedMode() ? coopSanitizeNewPairedGuest(guest, hostProtagonistXP()) : guest;
     _guestOwners[client.name] = client.rejoinToken;
+    // The file as the guest's machine holds it: if this campaign pooled its
+    // bag before, the guest never got the rewritten file (#209).
+    client.bagFingerprint = pairedMode() ? hostPairedGuestFileFingerprint(guest) : 0;
     client.guestReceived = true;
     client.requestOrder = _nextRequestOrder++;
     hostTrimAbsentGuests();
@@ -851,6 +855,36 @@ int CoopSession::hostPoolPairedGuestBag(HostClient &client) {
     // joins the party's. The caller writes the record from the character
     // afterwards, so the record's own bag entries go with them.
     std::vector<std::shared_ptr<Item>> bag(creature->items().begin(), creature->items().end());
+    auto &guest = record->second;
+    // The first pooling after the guest's file arrived decides whether that
+    // file was pooled before (#209). Later poolings (something a script put
+    // in the character's bag) always move.
+    const uint64_t fingerprint = client.bagFingerprint;
+    client.bagFingerprint = 0;
+    if (fingerprint != 0 && (!bag.empty() || guest.credits > 0)) {
+        if (_pooledGuestFiles.count(fingerprint)) {
+            // The host pooled this very file, then the guest dropped before
+            // its rewritten file arrived. Its bag and credits are in the
+            // party's pool already: drop them rather than add them again.
+            int dropped = 0;
+            for (const auto &item : bag) {
+                if (item && creature->removeItemStack(item)) {
+                    _game.destroyRuntimeObjectGraph(item);
+                    ++dropped;
+                }
+            }
+            warn("Co-op: " + client.name + "'s " + guest.name + " brings a character file whose " + std::to_string(dropped) +
+                 " item(s) and " + std::to_string(std::max(guest.credits, 0)) +
+                 " credits this campaign has already put into the party's shared inventory; not adding them again");
+            guest.credits = 0;
+            ++_pairedRepoolsRefused;
+            return 0;
+        }
+        _pooledGuestFiles.insert(fingerprint);
+        while (_pooledGuestFiles.size() > kMaxPooledGuestFiles) {
+            _pooledGuestFiles.erase(_pooledGuestFiles.begin());
+        }
+    }
     int moved = 0;
     for (const auto &item : bag) {
         if (!item || !creature->removeItemStack(item)) {
@@ -859,7 +893,6 @@ int CoopSession::hostPoolPairedGuestBag(HostClient &client) {
         pool->addItem(item);
         ++moved;
     }
-    auto &guest = record->second;
     const int32_t credits = guest.credits;
     if (credits > 0) {
         _game.party().giveGold(credits);
@@ -872,6 +905,13 @@ int CoopSession::hostPoolPairedGuestBag(HostClient &client) {
              std::to_string(std::max(credits, 0)) + " credits into the party's shared inventory");
     }
     return moved;
+}
+
+uint64_t CoopSession::hostPairedGuestFileFingerprint(const GuestCharacter &guest) {
+    const auto bytes = encode(guest);
+    net::Fnv1a64 hash;
+    hash.update(bytes.data(), bytes.size());
+    return hash.value() != 0 ? hash.value() : 1;
 }
 
 void CoopSession::hostSendGuestInventory(HostClient &client) {

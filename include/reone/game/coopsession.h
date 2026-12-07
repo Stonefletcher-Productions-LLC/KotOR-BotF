@@ -206,6 +206,10 @@ public:
     /** Free Mode loot taken by each guest; persisted in the host's saves (CoopLootLedger::kSaveFileName). */
     CoopLootLedger &lootLedger() { return _lootLedger; }
     const CoopLootLedger &lootLedger() const { return _lootLedger; }
+    /** Paired Mode, #209: what identifies a guest's character file (FNV-1a 64 of its encoding; never 0). */
+    static uint64_t hostPairedGuestFileFingerprint(const net::GuestCharacter &guest);
+    /** Paired Mode, #209: the files this campaign pooled, as saved (test hook). */
+    const std::set<uint64_t> &pooledGuestFiles() const { return _pooledGuestFiles; }
     /** Native hub departure suggestions only; never changes recruitment or approval. */
     std::vector<int> hubDeparturePreferences() const;
     /** Local presentation target only; never grants actor ownership. */
@@ -817,6 +821,9 @@ private:
         uint64_t sendsRefused {0};  // messages the transport would not queue (its buffer was full)
         uint64_t snapshotsHeld {0}; // ticks whose snapshot was not sent: the queue was backed up, or the client was loading
         uint64_t rejoinToken {0};
+        // Paired: a fingerprint of the character file this guest brought
+        // (hostPairedGuestFileFingerprint), until its bag is pooled or refused.
+        uint64_t bagFingerprint {0};
         bool trusted {false};  // came back with the token of a join the host approved: no prompt
         bool replaced {false}; // dropped because the same player reconnected: its token stays
         bool approved {false}; // the host let this player in (see hostMarkApproved)
@@ -1283,6 +1290,16 @@ private:
     uint64_t _inventoryUpdates {0};
     int64_t _pairedBagItemsPooled {0}; ///< host: items paired guests' bags put into the party's pool
     int64_t _pairedCreditsPooled {0};  ///< host: credits paired guests' wallets put into the party's
+    int64_t _pairedRepoolsRefused {0}; ///< host: guest files whose bag this campaign had pooled already (#209)
+    /**
+     * Host, Paired Mode: the guest character files whose bag and credits went
+     * into the party's pool in this campaign, by fingerprint. Saved with the
+     * host's party preferences (coop_party.json), so a guest that drops before
+     * receiving its rewritten file and later joins with the old one is not
+     * pooled a second time (#209).
+     */
+    std::set<uint64_t> _pooledGuestFiles;
+    static constexpr size_t kMaxPooledGuestFiles = 256;
     net::CharacterSheet _sheet;
     bool _sheetValid {false};
     uint64_t _sheetUpdates {0};
@@ -1496,6 +1513,8 @@ private:
      * Paired Mode: move a guest's separate bag and credits (from a save or character file made
      * before the party shared one inventory, or anything left on its character) into the party's
      * pool, once: the record keeps only what the character wears. Returns the items moved.
+     * A character file this campaign has pooled before (#209) gives nothing: its bag is
+     * already in the party's pool, so it is dropped instead.
      */
     int hostPoolPairedGuestBag(HostClient &client);
     void hostSendRoster();

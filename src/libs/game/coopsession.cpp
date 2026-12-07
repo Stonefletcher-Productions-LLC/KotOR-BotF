@@ -4940,6 +4940,8 @@ json::object CoopSession::statusJson() const {
             // What paired guests' separate bags and wallets put into the party's pool.
             root["pairedPooledItems"] = _pairedBagItemsPooled;
             root["pairedPooledCredits"] = _pairedCreditsPooled;
+            root["pairedRepoolsRefused"] = _pairedRepoolsRefused; // #209: stale files not pooled again
+            root["pairedPooledFiles"] = _pooledGuestFiles.size();
         }
         root["rejoinTokens"] = _rejoinTokens.size();
         json::object reservations;
