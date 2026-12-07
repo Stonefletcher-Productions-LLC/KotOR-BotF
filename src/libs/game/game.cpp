@@ -2039,6 +2039,7 @@ void Game::updateFrame(float frameTime) {
     // Simulation: whole fixed ticks. The developer game speed scales how many
     // ticks a frame runs, never how long a tick is, so the clamp scales too.
     int speed = std::max(1, static_cast<int>(std::ceil(_gameSpeed)));
+    const uint64_t frameTicksBefore = _tickCount;
     if (_options.game.variableStep) {
         // Test hosts: one step of exactly this frame's length.
         if (_coop) {
@@ -2072,7 +2073,10 @@ void Game::updateFrame(float frameTime) {
         tick(_simClock.stepSeconds());
         if (_coop) {
             frameperf::Scope coopScope(frameperf::Phase::Coop);
-            _coop->afterTick();
+            // A frame that catches up runs its ticks back to back: the host
+            // sends one snapshot for them, of the last (CoopSession::afterTick).
+            const bool moreTicksFollow = i + 1 < due && !(_tickGate && _tickAllowance == 0) && !_movie && !_timingDiscontinuity;
+            _coop->afterTick(moreTicksFollow);
         }
         checkTickWait();
         if (_tickGate && _tickAllowance == 0) {
@@ -2088,6 +2092,10 @@ void Game::updateFrame(float frameTime) {
     }
 
     frameperf::addTicks(static_cast<int>(_tickCount - ticksBefore));
+    if (_coop) {
+        frameperf::Scope coopScope(frameperf::Phase::Coop);
+        _coop->afterTicks(static_cast<int>(_tickCount - frameTicksBefore));
+    }
 
     // Per-frame presentation. Nothing below may change simulation state or
     // draw from the gameplay random stream.

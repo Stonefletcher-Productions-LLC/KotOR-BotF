@@ -20,7 +20,9 @@
 #include "../fixtures/engine.h"
 #include "../fixtures/game.h"
 
+#include "reone/game/coopsession.h"
 #include "reone/game/game.h"
+#include "reone/net/transport.h"
 
 using namespace reone;
 using namespace reone::game;
@@ -86,4 +88,31 @@ TEST_F(FixedTickGame, closed_gate_runs_only_granted_ticks) {
     _game->setTickGate(false);
     frames(2, 1.0f / 60.0f);
     EXPECT_EQ(8u, _game->tickCount());
+}
+
+// A co-op host hears how many ticks each frame ran: a frame that catches up
+// sends one snapshot for its ticks, not one each (CoopSession::afterTick).
+TEST_F(FixedTickGame, a_co_op_host_is_told_the_ticks_of_each_frame) {
+    CoopConfig config;
+    config.role = CoopRole::Host;
+    config.build = "build-A";
+    config.playerName = "Host";
+    auto [host, client] = net::createLoopbackPair(); // nobody joins: the other end only stays open
+    auto session = std::make_shared<CoopSession>(*_game, config, std::move(host));
+    _game->setCoopSession(session);
+
+    _game->update(0.04f);  // one tick
+    _game->update(0.1f);   // three, back to back
+    _game->update(0.005f); // too short for one
+    EXPECT_EQ(4u, _game->tickCount());
+    auto pacing = session->statusJson().at("pacing").as_object();
+    EXPECT_EQ(3, pacing.at("maxTicksPerFrame").to_number<int64_t>());
+    const auto &frames = pacing.at("ticksPerFrame").as_object();
+    EXPECT_EQ(1, frames.at("0").to_number<int64_t>());
+    EXPECT_EQ(1, frames.at("1").to_number<int64_t>());
+    EXPECT_EQ(0, frames.at("2").to_number<int64_t>());
+    EXPECT_EQ(1, frames.at("3+").to_number<int64_t>());
+    EXPECT_EQ(0, pacing.at("snapshotsSuperseded").to_number<int64_t>()) << "nobody to send to";
+
+    _game->setCoopSession(nullptr);
 }

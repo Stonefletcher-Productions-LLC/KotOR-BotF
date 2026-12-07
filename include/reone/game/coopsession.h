@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <cstdint>
@@ -13,6 +14,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <boost/json.hpp>
@@ -112,9 +114,23 @@ struct CoopConfig {
     std::filesystem::path rejoinStore;
     std::string sessionKey;
     // Host: snapshots are superseded state, so none is queued to a guest whose
-    // send queue already holds more than this many bytes (the link is capped,
-    // 256 KB/s): the next goes once it drains, and is fresh.
+    // send queue already holds more than this many bytes of them (the link's
+    // send rate is capped): the next goes once it drains, and is fresh.
+    // Reliable messages waiting do not count: snapshots are sent ahead of
+    // them (net::ITransport::pendingUnreliableBytes).
     size_t snapshotBacklogBytes {32 * 1024};
+    // Host: a delta snapshot is kept to this many bytes, so that it travels
+    // in one packet (net::kUnfragmentedMessageBytes, 1032). What would take
+    // it over waits a few ticks: the position, facing and animation of
+    // objects away from the guest's character, longest-waiting first. The
+    // guest's own character, its target, whoever attacks it and everything
+    // within snapshotNearMetres always go, and so does every other field
+    // (hit points, doors, equipment, a new or removed object). 0: no budget.
+    size_t snapshotBudgetBytes {1000};
+    float snapshotNearMetres {20.0f};
+    // Host: no object's movement waits longer than this many ticks for room
+    // in a snapshot (half a second); then it goes, over the budget if need be.
+    uint32_t snapshotMaxDeferTicks {15};
     // Host: a guest still loading the module (no state of this visit
     // acknowledged) drops every snapshot it gets; it is sent a full one at
     // most this often instead of every tick. Only a loading guest is paced
@@ -260,8 +276,22 @@ public:
     void pollNetwork();
     /** Host, before each simulation tick: apply queued client commands. */
     void beforeTick();
-    /** Host, after each simulation tick: slots, then snapshots. */
-    void afterTick();
+    /**
+     * Host, after each simulation tick: slots, then snapshots.
+     *
+     * \p moreTicksFollow: the frame runs another tick right after this one
+     * (it is catching up after a slow frame). This tick's snapshot is then
+     * left out: it would reach the guest in the same instant as the next
+     * one's, which carries the newer state and the tick it is of. Its events
+     * still go, each batch with its own tick.
+     */
+    void afterTick(bool moreTicksFollow = false);
+    /**
+     * Host, once the frame has run its ticks (\p ticks of them, 0 on a frame
+     * too short for one): sends the snapshot a tick left to a later one that
+     * did not run after all (a movie began, a load), and counts the frame.
+     */
+    void afterTicks(int ticks);
     /** Client, on each of its own ticks: apply received snapshots. */
     void clientTick(float dt);
     /** Client, per frame: interpolate replicated transforms. */
@@ -828,6 +858,23 @@ private:
         uint64_t snapshotBytes {0};
         uint64_t maxSnapshotBytes {0};
         uint64_t fullSnapshotBytes {0};
+        // Pacing (statusJson "pacing"): how the snapshots sent fit the packet.
+        uint64_t lastSnapshotBytes {0};
+        uint64_t snapshotPackets {0};      // packets all snapshots took (net::packetsForMessage)
+        uint64_t maxSnapshotPackets {0};
+        uint64_t multiPacketSnapshots {0}; // snapshots that took more than one
+        uint64_t deltaSnapshots {0};
+        uint64_t deltaSnapshotBytes {0};
+        uint64_t maxDeltaSnapshotBytes {0};
+        uint64_t overBudgetSnapshots {0};  // deltas over the byte budget (what had to go did not fit)
+        uint64_t movesDeferred {0};        // times an object's movement waited for the next snapshot
+        uint64_t movesForced {0};          // times one went over the budget, having waited its longest
+        uint32_t maxDeferTicks {0};        // the longest any waited
+        double buildMsTotal {0.0};         // host time building and encoding its snapshots
+        double buildMsMax {0.0};
+        double simToSendMsTotal {0.0};     // from the end of a tick's simulation to its snapshot handed to the transport
+        double simToSendMsMax {0.0};
+        double simToSendMsLast {0.0};
         uint32_t viewing {0}; // container this client has open
         std::vector<net::ContainerItem> viewSent;
         uint32_t insideExit {0}; // transition trigger the client's creature stands in
@@ -839,11 +886,29 @@ private:
         // nothing newer is acknowledged) and the newest sent since, each as
         // the client will hold it once decoded.
         struct Sent {
+            using State = std::shared_ptr<const net::EntityState>;
             uint32_t tick {0};
-            std::map<uint32_t, net::EntityState> entities;
+            // By id, in order. A state is shared with the entries before and
+            // after it for as long as nothing of the object is sent anew, so
+            // an entry costs a pointer per object, not a copy of the area,
+            // and two entries holding the same pointer differ in nothing.
+            std::vector<std::pair<uint32_t, State>> entities;
             net::WorldState world;
+
+            const State *shared(uint32_t id) const {
+                auto it = std::lower_bound(entities.begin(), entities.end(), id,
+                                           [](const auto &entry, uint32_t value) { return entry.first < value; });
+                return it != entities.end() && it->first == id ? &it->second : nullptr;
+            }
+            const net::EntityState *find(uint32_t id) const {
+                auto state = shared(id);
+                return state ? state->get() : nullptr;
+            }
         };
         std::deque<Sent> history;
+        // Objects whose movement waits for room in a snapshot (the byte
+        // budget), and the tick each has waited since.
+        std::map<uint32_t, uint32_t> deferredSince;
         uint32_t ackedTick {0};
         // The client acknowledged a state newer than the base that the
         // history no longer holds, and nothing usable since: it may be
@@ -1096,6 +1161,15 @@ private:
     int _scalePlayers {1};
     CoopEnemyScale _scale;
     std::vector<net::NetEvent> _pendingEvents;
+    // Host pacing (statusJson "pacing").
+    std::chrono::steady_clock::time_point _tickEnded; // when the newest tick's simulation ended (afterTick began)
+    bool _snapshotPending {false};                    // a tick's snapshot was left to a later tick of its frame
+    uint64_t _snapshotsSuperseded {0};                // ticks whose snapshot a later tick of the same frame replaced
+    std::array<uint64_t, 4> _frameTicks {};           // frames that ran 0, 1, 2 and 3 or more ticks
+    int _maxFrameTicks {0};
+    uint64_t _captures {0};
+    double _captureMsTotal {0.0}; // host time capturing the area's objects and the world, once a tick for every guest
+    double _captureMsMax {0.0};
     /** A creature destroyed as it fell, still sent as it died (onFallenCreatureDestroyed). */
     struct FallenLinger {
         net::EntityState state;
@@ -1690,6 +1764,10 @@ private:
     net::WorldState hostCaptureWorld() const;
     void hostSendSnapshot(HostClient &client, const std::map<uint32_t, net::EntityState> &entities,
                           const net::WorldState &world);
+    /** The tick's state to every guest in the module, captured once; then the tick's events, if any. */
+    void hostSendTick(const std::vector<uint8_t> &eventBytes);
+    /** The state the client last acknowledged, which deltas are sent against; null without one. */
+    static const HostClient::Sent *hostSnapshotBase(const HostClient &client);
     std::vector<uint8_t> hostEncodeSnapshot(const HostClient &client, const HostClient::Sent &target) const;
     void hostHandleAck(HostClient &client, const net::SnapshotAck &ack);
     void hostResendSnapshots();
