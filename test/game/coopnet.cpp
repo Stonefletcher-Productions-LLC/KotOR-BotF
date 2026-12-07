@@ -5667,7 +5667,9 @@ TEST_F(CoopStoryRosterSessionTest, a_late_change_does_not_run_a_trigger_s_on_exi
     tick();
     tick();
     auto status = _session->statusJson().at("clients").as_array()[0].as_object().at("steer").as_object();
-    EXPECT_EQ(3, status.at("rewound").to_number<int64_t>()) << "503..505 again, under the walk";
+    // Stepped 500..504 (the cursor at 505): the walk takes back 503 and 504,
+    // not 502, the step out.
+    EXPECT_EQ(2, status.at("rewound").to_number<int64_t>()) << "503 and 504 again, under the walk";
     EXPECT_EQ(1, status.at("rewindsKept").to_number<int64_t>());
     EXPECT_EQ(once, exits) << "its OnExit ran no more than it had";
     EXPECT_FALSE(trigger->isIn(companion->position()));
