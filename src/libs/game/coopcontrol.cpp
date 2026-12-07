@@ -8,6 +8,7 @@
 
 #include "reone/system/portablemath.h"
 #include "reone/game/coopcontrol_policy.h"
+#include "reone/game/coopownmotion.h"
 #include "reone/game/coopsession.h"
 
 #include <algorithm>
@@ -35,24 +36,12 @@ namespace game {
 
 namespace {
 
-/** Changes of direction smaller than this ride on the next keepalive. */
-constexpr float kSteerFacingStep = 0.035f; // about 2 degrees
-/** At most this often for a change; a held direction repeats this often. */
-constexpr float kSteerMinInterval = 1.0f / 20.0f;
-constexpr float kSteerKeepalive = 0.1f;
-/** The prediction looks ahead by the round trip and one tick, never further than this. */
-constexpr float kMaxPredictionLead = 0.15f;
-constexpr float kMaxPredictionOffset = 1.0f;
-constexpr float kPredictionEase = 0.08f; // seconds: how fast the drawn offset follows its target
+/** The look-ahead covers the round trip and the drawn delay, never further than this. */
+constexpr float kMaxPredictionLead = 0.2f;
 constexpr float kNoControlNoticeEvery = 5.0f;
 
 glm::vec2 steerDirection(float facing) {
     return glm::vec2(-portable::sinf(facing), portable::cosf(facing));
-}
-
-float angleBetween(float a, float b) {
-    float d = std::fmod(std::fabs(a - b), 2.0f * glm::pi<float>());
-    return d > glm::pi<float>() ? 2.0f * glm::pi<float>() - d : d;
 }
 
 } // namespace
@@ -367,22 +356,40 @@ void CoopSession::clientSteer(float dt) {
         }
     }
     bool moving = keys && actor;
-    if (!moving) {
-        if (_steering) {
-            _steering = false;
-            clientSendSteer(false, _steerFacing, _steerRun, true);
-        }
-        _steerHeld = 0.0f;
-        return;
-    }
-    bool run = !walk;
+    // Per frame (Game::update), not per tick: a key going down or up, or a
+    // turn, goes out in the frame it happens (at most one Steer a frame,
+    // changes at most kSteerMinInterval apart), with a keepalive between.
     _steerTimer += dt;
-    _steerHeld += dt;
-    bool start = !_steering;
-    bool changed = run != _steerRun || angleBetween(facing, _steerFacing) > kSteerFacingStep;
-    if (start || (changed && _steerTimer >= kSteerMinInterval) || _steerTimer >= kSteerKeepalive) {
+    _steerHeld = moving ? _steerHeld + dt : 0.0f;
+    SteerSendInput input;
+    input.steering = _steering;
+    input.keys = moving;
+    input.facing = facing;
+    input.run = !walk;
+    input.sentFacing = _steerFacing;
+    input.sentRun = _steerRun;
+    input.sinceSent = _steerTimer;
+    switch (coopSteerSendDue(input)) {
+    case SteerSend::Stop:
+        _steering = false;
+        clientSendSteer(false, _steerFacing, _steerRun, true);
+        break;
+    case SteerSend::Start:
         _steering = true;
-        clientSendSteer(true, facing, run, start);
+        clientSendSteer(true, facing, !walk, true);
+        break;
+    case SteerSend::Change:
+    case SteerSend::Keepalive:
+        clientSendSteer(true, facing, !walk, false);
+        break;
+    case SteerSend::None:
+        break;
+    }
+}
+
+void CoopSession::clientSteerFrame(float frameSeconds) {
+    if (isClient()) {
+        clientSteer(frameSeconds);
     }
 }
 
@@ -393,12 +400,29 @@ void CoopSession::clientApplyOwnState() {
         _ownTick = 0;
         _ownSpeed = 0.0f;
         _ownSpeedTick = 0;
+        _ownMotion.reset();
+        _ownMotionFed = 0;
+        _ownMotionOn = false;
     }
     if (!id || !_moduleLoaded || !_applied || _recon.empty()) {
         return;
     }
-    // The newest state received, ahead of the jitter buffer: the player sees
-    // its own creature as soon as the host's answer to its keys arrives.
+    // Every state of it received since the last tick, for the drawn motion
+    // (CoopOwnMotion plays them evenly; the newest alone came 0x or 2x a tick).
+    for (auto it = _recon.upper_bound(_ownMotionFed); it != _recon.end(); ++it) {
+        _ownMotionFed = it->first;
+        if (!it->second) {
+            continue;
+        }
+        auto state = it->second->entities.find(id);
+        if (state != it->second->entities.end()) {
+            const auto &p = state->second.position;
+            _ownMotion.addState(it->first, glm::vec3(p.x, p.y, p.z), state->second.facing);
+        }
+    }
+    // The newest state received, ahead of the jitter buffer: the creature
+    // itself (what the world and the host's answers see) stands where the
+    // host last put it. How it is drawn is CoopOwnMotion's, in present().
     const auto &newest = _recon.rbegin()->second;
     uint32_t shown = std::max(_ownTick, _appliedTick);
     if (!newest || newest->tick <= shown) {
@@ -440,24 +464,79 @@ void CoopSession::clientUpdatePrediction(float dt) {
         _ownSpeedTick = shownTick;
     }
     glm::vec2 target(0.0f);
-    if (creature && _steering) {
+    bool steering = creature && _steering;
+    if (steering) {
         float speed = _steerRun ? creature->runSpeed() : creature->walkSpeed();
         int ping = _transport && _hostConnection ? _transport->pingMs(_hostConnection) : -1;
-        float lead = std::clamp((ping > 0 ? ping / 1000.0f : 0.0f) + _game.tickSeconds(), 0.0f, kMaxPredictionLead);
+        // The round trip, and the ticks the drawn states run behind the newest.
+        float lead = std::clamp((ping > 0 ? ping / 1000.0f : 0.0f) + _ownMotion.delayTicks() * _game.tickSeconds(), 0.0f,
+                                kMaxPredictionLead);
         // Blocked on the host (a wall, a door): nothing to run ahead of.
         bool blocked = _steerHeld > lead + 0.2f && _ownSpeed < 0.3f * speed;
         if (!blocked) {
             target = steerDirection(_steerFacing) * speed * lead;
         }
     }
-    float k = std::min(1.0f, dt / kPredictionEase);
-    _predictOffset += (target - _predictOffset) * k;
-    float length = glm::length(_predictOffset);
-    if (length > kMaxPredictionOffset) {
-        _predictOffset *= kMaxPredictionOffset / length;
+    // Keyboard steering draws from CoopOwnMotion; click-to-move and standing
+    // still draw from the newest state as before. It hands back only once
+    // the two agree, and takes over from the newest state, so neither
+    // switch shows.
+    bool engage = creature && steering && !_ownMotionOn;
+    if (engage && !_ownMotion.settled()) {
+        _ownMotion.restart();
     }
-    if (!creature || (!_steering && glm::length(_predictOffset) < 0.005f)) {
-        _predictOffset = glm::vec2(0.0f);
+    _ownMotion.tick(dt, steering, target);
+    if (!creature || !_ownMotion.valid()) {
+        _ownMotionOn = false;
+    } else if (engage) {
+        _ownMotionOn = true;
+    } else if (_ownMotionOn && !steering && _ownMotion.settled()) {
+        _ownMotionOn = false;
+    }
+    clientNoteOwnMotion();
+}
+
+void CoopSession::clientNoteOwnMotion() {
+    // Diagnostics: a summary a second, read by the status line (ownMotion).
+    auto &stats = _ownStats;
+    ++stats.ticks;
+    auto replica = _ownId ? _replicas.find(_ownId) : _replicas.end();
+    if (_steering) {
+        ++stats.steerTicks;
+        uint32_t states = _ownMotion.statesThisTick();
+        if (states == 0) {
+            ++stats.noState;
+        } else if (states >= 2) {
+            ++stats.multiState;
+        }
+        if (replica != _replicas.end() && _ownRawLastValid) {
+            // What was drawn before: the newest state, a step per tick.
+            const auto &p = replica->second.state.position;
+            float step = glm::length(glm::vec2(p.x - _ownRawLast.x, p.y - _ownRawLast.y));
+            stats.rawMin = stats.rawTicks ? std::min(stats.rawMin, step) : step;
+            stats.rawMax = stats.rawTicks ? std::max(stats.rawMax, step) : step;
+            stats.rawSum += step;
+            ++stats.rawTicks;
+        }
+        float lead = glm::length(_ownMotion.lead());
+        stats.leadMax = std::max(stats.leadMax, lead);
+        stats.leadSum += lead;
+        ++stats.leadTicks;
+    }
+    stats.pullBackMax = std::max(stats.pullBackMax, _ownMotion.pullBack());
+    if (replica != _replicas.end()) {
+        _ownRawLast = replica->second.state.position;
+        _ownRawLastValid = true;
+    } else {
+        _ownRawLastValid = false;
+    }
+    if (stats.ticks >= static_cast<uint32_t>(std::max(1, _game.tickRate()))) {
+        stats.starved = _ownMotion.starvedTicks();
+        stats.snaps = _ownMotion.snaps();
+        stats.delay = _ownMotion.delayTicks();
+        _ownStatsLast = stats;
+        _ownStatsValid = true;
+        stats = OwnMotionStats();
     }
 }
 

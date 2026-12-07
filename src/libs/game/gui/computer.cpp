@@ -252,11 +252,11 @@ void ComputerGUI::refreshSkills() {
 void ComputerGUI::setMessage(std::string message) {
     refreshSkills();
 
-    ListBox::Item item;
-    item.text = std::move(message);
-
+    // The message is a block of lines, as the terminal's message box scrolls
+    // in the original: a message longer than the box shows the lines that
+    // fit, and the rest scroll in, rather than one row too tall to be shown.
     _controls.LB_MESSAGE->clearItems();
-    _controls.LB_MESSAGE->addItem(std::move(item));
+    _controls.LB_MESSAGE->addTextLinesAsItems(message);
     // The replies of the entry are listed when it ends.
     _controls.LB_REPLIES->clearItems();
 }
