@@ -1418,6 +1418,18 @@ public:
      */
     void setReplicaDead(bool dead, const std::string &hostClip);
     /**
+     * Co-op client: whether the host shows the creature walking or running.
+     * A walking replica takes no talk or listen loop and no standing pose of
+     * its own (the client's conversation screen gives its participants both),
+     * as a walking creature on the host takes none, and drops those it shows:
+     * a talk loop is a layer over every body node and kept the walk from
+     * showing, so the creature slid along in its talk pose.
+     */
+    void setReplicaWalking(bool walking);
+    bool isReplicaWalking() const { return _replicaWalking; }
+    /** The walk or run clip the creature's model shows for its gait (its weapons, its model type). */
+    std::string gaitAnimationName(bool run) const { return run ? getRunAnimation() : getWalkAnimation(); }
+    /**
      * Shows the dead pose at its last frame when the model shows no clip of
      * its own (none, or the model's default): a corpse never stands in its
      * bind pose. True when it played the pose.
@@ -3329,6 +3341,7 @@ private:
     CreatureSize _size {CreatureSize::Invalid};
     bool _hasSizeCategory {false};
     MovementType _movementType {MovementType::None};
+    bool _replicaWalking {false}; // co-op client: the host's clip is a walk or run
     bool _talking {false};
 
     ItemAttributes _itemAttributes;

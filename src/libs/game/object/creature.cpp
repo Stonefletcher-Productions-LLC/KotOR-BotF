@@ -3411,6 +3411,11 @@ void Creature::updateModelAnimation() {
     if (holdsCutsceneAnimation()) {
         return;
     }
+    // A co-op client's copy the host shows walking keeps the host's walk: a
+    // pose the client's conversation screen asks for waits until it stops.
+    if (_replicaWalking) {
+        return;
+    }
     auto model = std::static_pointer_cast<ModelSceneNode>(_sceneNode);
     if (!model) {
         return;
@@ -3702,7 +3707,7 @@ void Creature::returnToStoredLoop() {
 }
 
 void Creature::playOverlayLoop(const std::string &clip, AnimationProperties properties, AnimationSource source) {
-    if (_movementType != MovementType::None) {
+    if (_movementType != MovementType::None || _replicaWalking) {
         return;
     }
     stopOverlayLoop();
@@ -5368,7 +5373,7 @@ void Creature::playAnimation(const std::string &name, AnimationProperties proper
 }
 
 bool Creature::doPlayAnimation(bool fireForget, const std::function<void()> &callback) {
-    if (!_sceneNode || _movementType != MovementType::None) {
+    if (!_sceneNode || _movementType != MovementType::None || _replicaWalking) {
         return false;
     }
 
@@ -6452,6 +6457,21 @@ void Creature::setMovementType(MovementType type) {
     _castAnimation.reset();
     if (type != MovementType::None) {
         _injuredPause = _injuredIdle = false;
+        stopOverlayLoop();
+    }
+}
+
+void Creature::setReplicaWalking(bool walking) {
+    if (_replicaWalking == walking) {
+        return;
+    }
+    _replicaWalking = walking;
+    if (walking) {
+        // As a walk on the host does: the running one-shot ends and the talk
+        // or listen loop goes.
+        _oneShot.reset();
+        _animFireForget = false;
+        _castAnimation.reset();
         stopOverlayLoop();
     }
 }
