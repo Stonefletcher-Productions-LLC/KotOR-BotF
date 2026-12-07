@@ -34,7 +34,7 @@ namespace game {
 /** Inputs older than this many ticks (half a second) stop counting: a stalled player lets go of the controls. */
 constexpr uint64_t kMiniGameInputHoldTicks = 15;
 
-/** A co-op client keeps a finished minigame and its result on screen this long before following the host. */
+/** A co-op client keeps a finished minigame's result up this long; the next module still loads as soon as the host sends it. */
 constexpr float kMiniGameResultHoldSeconds = 2.5f;
 
 /** The host sends the running minigame about ten times a second (every third tick at 30 ticks a second). */
@@ -122,7 +122,8 @@ public:
 
     /**
      * It ended. `playerDead` is whether the player's actor was destroyed; `racePrize` the
-     * credits a finished swoop race pays.
+     * credits a finished swoop race pays, only to a guest whose own sandboxed race it was
+     * (a race the host handed over pays through the story's scripts).
      */
     Outcome end(uint64_t ticks, float elapsed, bool playerDead, int racePrize);
 

@@ -307,6 +307,24 @@ TEST(CoopMiniGame, a_finished_race_pays_its_driver_and_nothing_else_does) {
     auto hosts = race.end(100, 3.0f, false, 250);
     EXPECT_EQ(0, hosts.prize) << "the host's own race pays through its scripts, not this";
     EXPECT_FALSE(hosts.sandboxed) << "and its story effects stay";
+
+    // The host's own story race handed to a guest (tar_m03mg): its scripts pay
+    // whatever the story pays; the co-op prize would come on top, for any run.
+    race.begin(net::MiniGameKind::SwoopRace, "tar_m03mg", 0, "", false);
+    race.handOver(7, "Alice");
+    ASSERT_TRUE(race.remoteOwned());
+    auto handed = race.end(900, 30.0f, false, 250);
+    EXPECT_EQ(7u, handed.client);
+    EXPECT_TRUE(handed.finished);
+    EXPECT_FALSE(handed.sandboxed);
+    EXPECT_EQ(0, handed.prize) << "a handed-over race pays through the story's scripts only";
+
+    // A guest's own race with its story effects kept (guestMinigamesAffectStory):
+    // its scripts paid, so the co-op prize does not come on top either.
+    race.begin(net::MiniGameKind::SwoopRace, "tar_m03mg", 7, "Alice", false);
+    auto kept = race.end(900, 30.0f, false, 250);
+    EXPECT_FALSE(kept.sandboxed);
+    EXPECT_EQ(0, kept.prize);
 }
 
 TEST(CoopMiniGame, a_run_is_a_function_of_the_owners_inputs) {

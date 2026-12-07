@@ -9,6 +9,7 @@
 #include <fstream>
 #include <iterator>
 #include <random>
+#include <utility>
 
 #include <boost/algorithm/string.hpp>
 #include <glm/geometric.hpp>
@@ -21,6 +22,7 @@
 #include "reone/game/effect/visual.h"
 #include "reone/game/game.h"
 #include "reone/game/gui/chargen.h"
+#include "reone/game/portraits.h"
 #include "reone/game/gui/computer.h"
 #include "reone/game/gui/confirmpopup.h"
 #include "reone/game/gui/container.h"
@@ -1094,7 +1096,14 @@ void CoopSession::hostDetectModuleChange() {
     _hostVfx.clear();
     _pendingEvents.clear();
     _scaled.clear();
+    // A module change the game announced carries each guest's character over
+    // (beforeModuleChange); a save load, or one nobody announced, starts it
+    // from its record as before.
+    const bool carryOver = std::exchange(_guestCarryArmed, false);
     for (auto &[connection, client] : _clients) {
+        if (!carryOver) {
+            client.carry = HostClient::GuestCarry();
+        }
         for (const auto &command : client.pending) {
             send(client.connection, encode(CommandResult {command.seq, false, CommandReject::Busy, static_cast<uint32_t>(_game.tickCount())}));
             ++client.commandsRejected;
@@ -1349,6 +1358,18 @@ void CoopSession::hostUpdateSlots() {
                 for (const auto &member : party.members()) {
                     if (party.isPairedGuestMember(member)) {
                         client.slot = {SlotStatus::Assigned, member.npc, member.creature->id(), member.creature->tag()};
+                        if (member.npc != client.partnerNoticeNpc) {
+                            // A forced party change handed the guest another
+                            // partner; the first one needs no notice.
+                            if (client.partnerNoticeNpc >= 0) {
+                                auto name = member.creature->name();
+                                if (name.empty()) {
+                                    name = member.creature->tag();
+                                }
+                                hostNotice(client, NoticeKind::Info, name + " is your companion for now. Press Tab to switch.");
+                            }
+                            client.partnerNoticeNpc = member.npc;
+                        }
                         break;
                     }
                 }
@@ -2172,6 +2193,24 @@ std::map<uint32_t, EntityState> CoopSession::hostCaptureEntities() const {
         }
         result.emplace(object->id(), std::move(state));
     }
+    // The bodies the host keeps of destroyed creatures (#210): a guest that
+    // saw them die keeps its own until the host lets them fade, and one that
+    // joins or rejoins later is sent them as dead creatures to lay down. They
+    // are no objects of the area any more, so the loop above never sees them.
+    for (const auto &corpse : module->area()->keptCorpses()) {
+        const auto &owner = corpse.owner;
+        if (!owner || owner->type() != ObjectType::Creature || result.count(owner->id()) || owner == player) {
+            continue;
+        }
+        std::string key;
+        if (auto found = _hostKeys.find(owner->id()); found != _hostKeys.end()) {
+            key = found->second;
+        }
+        auto state = CoopReplication::captureCorpse(*owner, key, corpse.model.get());
+        hostFillLook(static_cast<const Creature &>(*owner), state.look);
+        state.look.playerName.clear();
+        result.emplace(owner->id(), std::move(state));
+    }
     return result;
 }
 
@@ -2203,15 +2242,18 @@ void CoopSession::hostFillLook(const Creature &creature, EntityLook &look) const
         look.colour = chatColourFor(0);
     }
     if (!isStandIn(creature.id()) && !creature.blueprintResRef().empty()) {
-        // The host's player built from a template (warp, a party member's
-        // template) can wear a head the template does not give: a client
-        // building it from the template showed another head model.
-        if (_game.party().getLeader().get() == &creature) {
-            look.headRow = static_cast<int16_t>(std::clamp(creature.headRow(), -1, 32767));
+        // A party character from a template (the host's player after a warp,
+        // p_carth, Taris's p_bastila, p_cand and p_t3m4, a companion a guest
+        // plays) wears what the party gave it, not what its template does: a
+        // client building it from the template showed the template's head,
+        // body and armour (#210). An NPC from a template builds its own look.
+        auto &party = _game.party();
+        if (!party.isMember(creature) && party.getLeader().get() != &creature && !isPlayerControlled(creature.id())) {
+            return;
         }
-        return;
     }
-    // Stand-ins and template-less retail save creatures need the whole look.
+    // Stand-ins, template-less retail save creatures and party characters
+    // need the whole look.
     look.headRow = static_cast<int16_t>(std::clamp(creature.headRow(), -1, 32767));
     auto presentation = creature.presentation();
     look.bodyVariation = static_cast<int16_t>(std::clamp(presentation.bodyVariation, 0, 25));
@@ -3106,10 +3148,11 @@ void CoopSession::clientHandleMessage(const std::vector<uint8_t> &data) {
                 // Free Mode: character generation first; the host's module
                 // loads once this player's character exists.
                 _moduleHeld = true;
-            } else if (_miniGameResultHold > 0.0f) {
-                // A minigame just ended here: its result stays up a moment first (clientTick).
-                _moduleHeldForResult = true;
             } else {
+                // A minigame that just ended keeps its result up (miniGameResultBanner) but
+                // does not hold the module: the host's next scene (Brejik and Bastila after
+                // the swoop race) starts as soon as its guests have loaded, and a guest that
+                // waited out the result first missed its opening lines.
                 clientEnterModule();
             }
         }
@@ -3352,7 +3395,7 @@ void CoopSession::clientEnterModule() {
     _predictOffset = glm::vec2(0.0f);
     _recon.clear();
     _buffer.clear();
-    // Events of this visit may have arrived already (the load waited on a minigame's result).
+    // Events of this visit may have arrived already (Free Mode's character generation held the load).
     _eventQueue.erase(std::remove_if(_eventQueue.begin(), _eventQueue.end(),
                                      [this](const EventBatch &batch) { return batch.generation != _module.generation; }),
                       _eventQueue.end());
@@ -3422,6 +3465,14 @@ void CoopSession::clientEnterModule() {
                 player->setName(_module.player.name);
                 player->setGender(static_cast<Gender>(_module.player.gender));
                 player->setAppearance(_module.player.appearance);
+                // The host's portrait (ModuleInfo has always carried it), so
+                // the HUD shows the host's character: built without a template,
+                // it had none (playtest 2026-12-06).
+                if (int portrait = coopPortraitRow(_game.services().game.portraits.portraits(),
+                                                   _module.player.portrait, _module.player.appearance);
+                    portrait >= 0) {
+                    player->setPortraitId(portrait);
+                }
                 // Neutral until the host's good/evil arrives: a creature
                 // built without a template is 0, the very-evil head.
                 player->setGoodEvil(kNeutralGoodEvil);
@@ -3528,11 +3579,7 @@ void CoopSession::clientReceiveSnapshot(const Snapshot &snapshot) {
 
 void CoopSession::clientTick(float dt) {
     if (_miniGameResultHold > 0.0f) {
-        _miniGameResultHold -= std::max(0.0f, dt);
-        if (_miniGameResultHold <= 0.0f && _moduleHeldForResult) {
-            _moduleHeldForResult = false;
-            clientEnterModule();
-        }
+        _miniGameResultHold = std::max(0.0f, _miniGameResultHold - std::max(0.0f, dt));
     }
     clientSteer(dt);
     if (!isClient()) {
@@ -3787,6 +3834,16 @@ std::shared_ptr<Object> CoopSession::clientBind(Replica &replica) {
             if (s.look.headRow >= 0) {
                 creature->setHeadOverride(s.look.headRow);
             }
+            // Its portrait, resolved as the appearance loads: this player's
+            // own character shows the one its record (made at creation)
+            // names, any other the one its appearance shows. Without one the
+            // HUD's portrait frame stayed empty (playtest 2026-12-06).
+            const bool ownGuest = _welcome.clientId && s.tag == "coop_guest_" + std::to_string(_welcome.clientId);
+            if (int portrait = coopPortraitRow(_game.services().game.portraits.portraits(), ownGuest ? _guest.portrait : -1,
+                                               s.appearance);
+                portrait >= 0) {
+                creature->setPortraitId(portrait);
+            }
             creature->setPuppet(true);
             creature->setGoodEvil(kNeutralGoodEvil); // until the host's arrives
             if (boost::starts_with(s.tag, "coop_guest_")) {
@@ -3896,7 +3953,23 @@ void CoopSession::clientApplyEntity(const EntityRecord &record) {
     }
     auto *ownCreature = id == controlledHostId() ? dynamic_cast<Creature *>(object.get()) : nullptr;
     bool wasStealthed = ownCreature && ownCreature->isStealthed();
+    auto *copy = object->type() == ObjectType::Creature ? static_cast<Creature *>(object.get()) : nullptr;
+    const bool wasFallen = copy && copy->hasFallen();
     CoopReplication::apply(_game, *object, replica.state, record.fields);
+    if (copy && (record.fields & kFieldVitals) && !wasFallen && copy->hasFallen()) {
+        // A creature this client saw standing died on the host: its death cry,
+        // as the host's death lifecycle plays it (which a copy never runs). A
+        // corpse first seen dead (the bind above) stays silent.
+        copy->playDeathCry();
+    }
+    if (CoopReplication::equipmentRebuiltWithoutClip(*object, replica.state, record.fields)) {
+        // A weapon or look change rebuilt the model, which drops its clip. The
+        // host's clip starts again, at the time the host is into it, as a
+        // missed one does: a guest's own creature showed nothing of its swap's
+        // put-away, applied early, once the weapons arrived (2026-12-06).
+        replica.animShown = false;
+        replica.animTried = 0;
+    }
     if (ownCreature && ownCreature->isStealthed() != wasStealthed) {
         // The host turned this player's Stealth Mode on or off: its feedback line.
         _game.stealthFeedback(*ownCreature, ownCreature->isStealthed());

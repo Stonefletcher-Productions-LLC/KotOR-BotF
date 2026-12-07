@@ -40,15 +40,14 @@ a new engine build; compatibility with arbitrary builds or retail is unproven.
    the Force installer setup always uses k2merge=0: with k2merge=1 the
    installer treats the setup as needing repair and sets it back.
 
-2. Click Launch Game for two players or open Settings and support for
-   Host Three-Player. Start or load a campaign after the file
+2. Click Launch Game to host. Start or load a campaign after the file
    check finishes:
      "Launch Game"        two players. The host plays the protagonist and
                           the guest creates their own character. Each
                           player also controls one recruited companion;
                           press Tab to switch between your two characters.
-     "Host Three-Player"  the host plays the protagonist and up to two
-                          guests each control a recruited companion.
+   Bonds of the Force is two-player only: Host Three-Player is retired,
+   and saves made in it load as two-player games.
    The layout is fixed when hosting starts. In the game, open Co-op >
    Invite players > Copy direct invite and send the invite to your guests.
    For a friend in another home, try Internet invite; Connection help in
@@ -71,8 +70,8 @@ a new engine build; compatibility with arbitrary builds or retail is unproven.
    co-op cannot connect.
 
    Setup.cmd, Host.cmd and Join.cmd do the same from a console window if
-   the launcher won't open. Host.cmd asks which layout to host; "Host.cmd
-   paired" or "Host.cmd story" skips the question.
+   the launcher won't open. Host.cmd hosts the two-player
+   layout.
 
    Optional: "Generate enhanced textures" builds extra surface-detail maps
    from your own KotOR install (used by the Enhanced graphics preset). It

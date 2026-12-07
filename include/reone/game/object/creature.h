@@ -681,6 +681,10 @@ public:
     void stopLoopingSounds();
     /** The leader is in the creature's area within 30 m, where it hears the creature's voice. */
     bool isHeardByLeader() const;
+    /** The creature's soundset death cry, when the leader hears it (on death, and on a co-op client's copy). */
+    void playDeathCry();
+    /** Dead, or a party member downed at zero vitality: the states a death cry announces. */
+    bool hasFallen() const;
 
     /**
      * The head talks \p animation once over whatever pose the body shows;
@@ -1312,7 +1316,8 @@ public:
      * The portraits.2da row, none for the portrait resref; the portrait is
      * shown from the next appearance load.
      */
-    void setPortraitId(std::optional<int> portraitId) { _portraitId = portraitId; }
+    /** Its portraits.2da row, shown at once: the row does not wait for the appearance to load. */
+    void setPortraitId(std::optional<int> portraitId);
     void setMovementType(MovementType type);
     /** The soundset.2da row of the creature's voice, loading its sounds; none for no voice. */
     void setSoundSet(std::optional<int> soundSetId);
@@ -1643,6 +1648,18 @@ public:
     void playDialogAnimation(const std::string &clip, bool looping, AnimationSource source);
     /** A weapon newly in hand is drawn; while play is paused the draw waits. */
     void playWeaponDraw();
+    /**
+     * While held, a hand change draws nothing: a weapon-set swap presents
+     * itself once, with presentWeaponSetSwap, when all its hands have changed.
+     */
+    void holdWeaponDraws(bool held) { _weaponDrawsHeld = held; }
+    /**
+     * A weapon-set swap: the hands are emptied (\p putAway, when the old set
+     * held a weapon), then the new set is drawn (\p drawn, its main weapon,
+     * when it holds one) after the put-away, at the draw's own pace. The
+     * drawn weapon sounds as its draw starts, when \p sounds.
+     */
+    void presentWeaponSetSwap(bool putAway, const std::shared_ptr<Item> &drawn, bool sounds);
     /** The flourish animation: a layer while the player drives, else queued. */
     void playWeaponFlourish();
     /**
@@ -2703,7 +2720,8 @@ public:
     /**
      * The object whose inventory holds the creature's items: the player
      * character for a party member when \p useParty, and while the inventory
-     * menu shows a character; the creature itself otherwise.
+     * menu shows a character; the creature itself otherwise, and when the
+     * party has no player character set.
      */
     const Object &itemRepositoryOwner(bool useParty = true) const;
 
@@ -3027,6 +3045,7 @@ private:
         bool layered {false};
         AnimationSource source;
         std::optional<SwingAttack> attack;
+        std::weak_ptr<Item> sound; /**< an item whose inventory sound plays as the clip starts */
     };
 
     /** The one-shot running from the fire-and-forget queue. */
@@ -3555,6 +3574,7 @@ private:
     std::optional<int> _savedScriptLoop;     /**< the loop a load takes up again */
     std::optional<SwingAttack> _swingAttack; /**< the attack of the last swing started */
     bool _weaponDrawPending {false};         /**< a draw waiting for play to resume */
+    bool _weaponDrawsHeld {false};           /**< a weapon-set swap under way draws once, at its end */
     /**
      * Idle fidgets: milliseconds spent in the plain pause, and when the next
      * fidget is due.
@@ -3914,6 +3934,11 @@ private:
     void switchOffOverlay(const RunningOneShot &oneShot);
     /** The draw played as a layer over movement, or empty without one. */
     std::string getWeaponDrawOverlayAnimation() const;
+    /**
+     * A draw or flourish plays as a layer while the player drives: on the
+     * leader, or a creature moving meanwhile. One standing plays it on its body.
+     */
+    bool drawsAsLayer() const;
 
     std::string getAnimationName(AnimationType anim) const override;
     std::string getAnimationName(CombatAnimation anim, CreatureWieldType wield, int variant) const;

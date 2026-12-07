@@ -22,6 +22,7 @@
 #include "reone/game/game.h"
 #include "reone/game/object/creature.h"
 #include "reone/game/object/item.h"
+#include "reone/game/party.h"
 #include "reone/resource/2da.h"
 #include "reone/resource/gff.h"
 #include <gmock/gmock.h>
@@ -330,4 +331,29 @@ TEST_F(EquipmentOperation, equips_a_busy_companion_at_once_from_the_inventory_th
               applyEquipmentFromHolder(game, *companion, loose, InventorySlots::rightWeapon));
     EXPECT_EQ(EquipmentOperationOutcome::Rejected,
               applyEquipmentFromHolder(game, *companion, nullptr, InventorySlots::rightWeapon));
+}
+
+TEST_F(EquipmentOperation, a_party_member_with_no_player_set_unequips_into_its_own_inventory) {
+    // A party member draws on the player character's inventory; with no
+    // player character set, Creature::itemRepositoryOwner dereferenced a null
+    // player. The member holds its own items instead.
+    auto member = game.newCreature();
+    member->setPC(false); // upstream creatures start IsPC=1, whose equip level gate a level-0 creature fails
+    // The player character's place in the party, with no player character set.
+    ASSERT_TRUE(game.party().addMember(kNpcPlayer, member));
+    ASSERT_TRUE(game.party().isMember(*member));
+    ASSERT_FALSE(game.party().actualPlayer());
+    auto saber = makeItem(game, "saber", 8, 1);
+    ASSERT_TRUE(member->equip(InventorySlots::rightWeapon, saber));
+
+    EXPECT_EQ(member.get(), &member->itemRepositoryOwner());
+    EXPECT_EQ(member, game.party().sharedInventoryReceiver(member));
+    auto lying = runUnequip(game, *member, saber, nullptr, ItemStacking::Own, true);
+
+    ASSERT_TRUE(lying);
+    EXPECT_FALSE(member->getEquippedItem(InventorySlots::rightWeapon));
+    EXPECT_EQ(member->id(), lying->owner());
+    EXPECT_FALSE(lying->isEquipped());
+    ASSERT_EQ(1u, member->items().size());
+    EXPECT_EQ(lying, member->items().front());
 }

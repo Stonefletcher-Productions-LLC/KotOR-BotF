@@ -57,7 +57,7 @@ TEST_F(DedicatedOptionsParse, off_by_default_and_normal_hosting_is_unchanged) {
     EXPECT_FALSE(options->dedicated.enabled);
     EXPECT_FALSE(options->graphics.headless);
     EXPECT_EQ(28000, options->coop.hostPort);
-    EXPECT_EQ("story", options->coop.mode);
+    EXPECT_EQ("paired", options->coop.mode) << "Host Co-op by default (issue #245)";
     EXPECT_TRUE(options->coop.password.empty());
 }
 
@@ -81,12 +81,23 @@ TEST_F(DedicatedOptionsParse, free_mode_cli_and_config_are_rejected) {
     EXPECT_THROW(parseArgs({}), std::invalid_argument);
 }
 
-TEST_F(DedicatedOptionsParse, headless_story_host_is_still_available_for_validation) {
-    auto options = parseArgs({"--host", "28000", "--headless", "1", "--coop-mode", "story"});
+TEST_F(DedicatedOptionsParse, headless_host_is_still_available_for_validation) {
+    auto options = parseArgs({"--host", "28000", "--headless", "1", "--coop-mode", "paired"});
     EXPECT_TRUE(options->graphics.headless);
     EXPECT_FALSE(options->dedicated.enabled);
-    EXPECT_EQ("story", options->coop.mode);
+    EXPECT_EQ("paired", options->coop.mode);
     EXPECT_EQ(28000, options->coop.hostPort);
+}
+
+// Issue #245: Bonds of the Force is two-player only. An older shortcut or
+// reone.cfg that still asks for Host Three-Player hosts Host Co-op instead.
+TEST_F(DedicatedOptionsParse, a_three_player_mode_from_the_cli_or_config_hosts_host_co_op) {
+    auto cli = parseArgs({"--host", "28000", "--coop-mode", "story"});
+    EXPECT_EQ("paired", cli->coop.mode);
+    writeConfig("coop-mode=story\nhost=28000\n");
+    auto config = parseArgs({});
+    EXPECT_EQ("paired", config->coop.mode);
+    EXPECT_EQ(28000, config->coop.hostPort);
 }
 
 TEST_F(DedicatedOptionsParse, a_password_alone_applies_to_a_normal_host_and_to_a_guest) {

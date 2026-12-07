@@ -13,6 +13,7 @@
 #include <exception>
 #include <fstream>
 #include <iterator>
+#include <map>
 
 #include <boost/algorithm/string.hpp>
 
@@ -37,6 +38,7 @@
 #include "reone/game/object/module.h"
 #include "reone/game/object/store.h"
 #include "reone/game/party.h"
+#include "reone/game/portraits.h"
 #include "reone/game/storesession.h"
 #include "reone/resource/dialog.h"
 #include "reone/resource/gff.h"
@@ -187,12 +189,17 @@ std::string storeTagFromDialog(Game &game, const std::string &dialogResRef) {
 /**
  * Paired Mode (#172): the host's scenes the guest's character stays in, the
  * same creature, held still. Both players play the one campaign, and see the
- * one scene with both characters in it. Others still take it away: a movie, a
- * module transition, a screen of the host's that is not a scene, and the
- * story's solo moments (a solo character, switched control, a watched module).
+ * one scene with both characters in it. A movie in the middle of a module (the
+ * dream after Bastila's rescue), the host's Pazaak game and the host's death
+ * screen hold it too: rebuilding it gave it a new id, and the guest briefly
+ * had no character and lost its hotbar and selection. Others still take it
+ * away: a module transition, any other screen of the host's that is not a
+ * scene, and the story's solo moments (a solo character, switched control, a
+ * watched module).
  */
 bool pairedGuestStaysFor(const std::string &pause) {
-    return pause == "conversation" || pause == "cutscene";
+    return pause == "conversation" || pause == "cutscene" || pause == "movie" || pause == "pazaak" ||
+           pause == "death" || pause == "defeat";
 }
 
 } // namespace
@@ -216,6 +223,29 @@ std::string coopGuestSummary(const GuestCharacter &guest) {
     return name + " (" + classes + ", level " + std::to_string(std::max(1, level)) + ")";
 }
 
+int coopPortraitRow(const std::vector<Portrait> &rows, int portrait, int appearance) {
+    if (portrait >= 0 && portrait < static_cast<int>(rows.size()) && !rows[portrait].resRef.empty()) {
+        return portrait;
+    }
+    // A blank appearance cell reads 0, so appearance 0 says nothing.
+    if (appearance <= 0) {
+        return -1;
+    }
+    for (bool playerRows : {true, false}) {
+        for (size_t row = 0; row < rows.size(); ++row) {
+            const auto &candidate = rows[row];
+            if (candidate.resRef.empty() || (playerRows && candidate.forPC == 0)) {
+                continue;
+            }
+            if (candidate.appearanceNumber == appearance || candidate.appearanceS == appearance ||
+                candidate.appearanceL == appearance) {
+                return static_cast<int>(row);
+            }
+        }
+    }
+    return -1;
+}
+
 GuestCharacter coopGuestFromCharacter(Game &game, const Character &character) {
     GuestCharacter guest;
     guest.name = character.name.substr(0, 32);
@@ -224,6 +254,8 @@ GuestCharacter coopGuestFromCharacter(Game &game, const Character &character) {
     }
     guest.appearance = character.appearance;
     guest.gender = static_cast<uint8_t>(character.gender);
+    // The portrait the player chose: the HUD shows it on both screens.
+    guest.portrait = character.portraitId.value_or(-1);
     writeAttributes(character.attributes, guest);
     // As a new player character: hit and force points from the class dice.
     guest.baseHp = static_cast<int16_t>(std::clamp(character.attributes.getAggregateHitDie(), 1, 32767));
@@ -548,6 +580,14 @@ std::shared_ptr<Creature> CoopSession::hostSpawnGuest(HostClient &client, const 
         creature->setName(guest.name);
         creature->setGender(static_cast<Gender>(guest.gender));
         creature->setAppearance(guest.appearance);
+        // Its portrait (resolved as the appearance loads): the one chosen at
+        // creation, or for a character saved without one, its appearance's,
+        // as creation offers. Built without a template, it had none, and the
+        // HUD showed an empty frame (playtest 2026-12-06).
+        if (int portrait = coopPortraitRow(_game.services().game.portraits.portraits(), guest.portrait, guest.appearance);
+            portrait >= 0) {
+            creature->setPortraitId(portrait);
+        }
         try {
             creature->loadAppearance();
         } catch (const std::exception &e) {
@@ -625,6 +665,9 @@ std::shared_ptr<Creature> CoopSession::hostSpawnGuest(HostClient &client, const 
     client.guestId = creature->id();
     client.guestSyncTick = _game.tickCount();
     _standInSource[creature->id()] = creature->id();
+    if (client.carry.valid) {
+        hostRestoreGuestCarry(client, *creature, guest);
+    }
     if (pairedMode()) {
         // A bag and credits the character brought (a save or character file
         // from before Paired Mode shared the party's inventory, or the new
@@ -683,6 +726,23 @@ void CoopSession::hostSyncGuest(HostClient &client, bool sendIt) {
         guest.currentHp = creature->isDead() ? 1 : static_cast<int16_t>(std::clamp(creature->currentHitPoints(), 1, 32767));
         guest.baseFp = static_cast<int16_t>(std::clamp(creature->forcePoints(), 0, 32767));
         guest.goodEvil = static_cast<uint8_t>(creature->goodEvil());
+        // What the record does not keep, for the character built again after
+        // a module change or a scene (hostRestoreGuestCarry). Each effect is a
+        // copy of its own: the old module's teardown retires the originals.
+        auto &carry = client.carry;
+        carry.valid = true;
+        carry.currentForce = creature->currentForce();
+        carry.down = creature->isDead() || creature->isTemporarilyDead() || creature->currentHitPoints() <= 0;
+        carry.effects.clear();
+        for (auto effect : creature->saveEffectSnapshot()) {
+            if (!effect.shouldRestoreOnLoad()) {
+                continue; // rebuilt from its source (a feat, an item) or never restored
+            }
+            if (effect.effect) {
+                effect.effect = effect.effect->cloneEffect();
+            }
+            carry.effects.push_back(std::move(effect));
+        }
         guest.items.clear();
         for (const auto &[slot, item] : creature->equipment()) {
             auto resref = item ? guestItemResRef(_game, *item, pairedMode()) : std::string();
@@ -707,6 +767,59 @@ void CoopSession::hostSyncGuest(HostClient &client, bool sendIt) {
         if (bytes != client.guestSent && bytes.size() <= kMaxGuestCharacterBytes) {
             client.guestSent = bytes;
             send(client.connection, bytes);
+        }
+    }
+}
+
+void CoopSession::hostRestoreGuestCarry(HostClient &client, Creature &creature, const net::GuestCharacter &guest) {
+    auto carry = std::move(client.carry);
+    client.carry = HostClient::GuestCarry();
+    // As a companion made again from its roster record takes up its effects:
+    // restored, not applied anew, so a timed one keeps the end it had. A
+    // package keeps its members together under a new identity of its own.
+    std::map<EffectId, EffectId> ids;
+    size_t restored = 0;
+    for (auto &effect : carry.effects) {
+        if (effect.hasStableId()) {
+            auto [it, inserted] = ids.try_emplace(effect.id, kUnassignedEffectId);
+            if (inserted) {
+                it->second = _game.allocateEffectId();
+            }
+            effect.id = it->second;
+        }
+        if (creature.restoreEffect(std::move(effect))) {
+            ++restored;
+        }
+    }
+    // Vitality after the effects, which move it with the maxima they change.
+    // A character that was down comes back at 1, as the record keeps it: never
+    // at full vitality for having died just before the module changed.
+    const int maximum = std::max(1, creature.maxHitPoints());
+    if (carry.down) {
+        creature.setCurrentHitPoints(1);
+    } else {
+        creature.setCurrentHitPoints(guest.currentHp > 0 ? std::min<int>(guest.currentHp, maximum) : maximum);
+    }
+    creature.setCurrentForcePoints(carry.currentForce);
+    info("Co-op: " + client.name + "'s character keeps " + std::to_string(restored) + " effect(s), Force " +
+         std::to_string(creature.currentForce()) + "/" + std::to_string(creature.maxForcePoints()) + ", hp " +
+         std::to_string(creature.currentHitPoints()) + (carry.down ? " (was down)" : ""));
+}
+
+void CoopSession::beforeModuleChange(bool carryOver) {
+    if (!isHost()) {
+        return;
+    }
+    _guestCarryArmed = carryOver;
+    if (!carryOver) {
+        return;
+    }
+    // The module's objects, the guests' characters among them, go before the
+    // next tick could sync them: what they are now is what they take along.
+    for (auto &[connection, client] : _clients) {
+        auto creature = client.guestId ? _game.getObjectById<Creature>(client.guestId) : nullptr;
+        if (creature && creature->isRuntimeLive()) {
+            hostSyncGuest(client, true);
         }
     }
 }

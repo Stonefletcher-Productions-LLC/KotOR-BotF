@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # One entry point: finds your games the first time, then Host / Join / Play solo.
 #   ./play.sh            a small menu
-#   ./play.sh host       host a three-player game (host plus two companions)
-#   ./play.sh host paired  host a two-player game (two characters each)
+#   ./play.sh host       host a two-player game (Host Co-op: two characters each)
 #   ./play.sh join CODE  join with a code or ip:port
 #   ./play.sh solo       play without co-op
 #   ./play.sh setup      choose the game folders again
@@ -19,19 +18,17 @@ if [ -z "$mode" ]; then
     name=$(cfg_get "$CONFIG" coop-name)
     say "KotOR: Bonds of the Force — playing as ${name:-Player}"
     say "  1) Host Co-op (two players, two characters each)"
-    say "  2) Host Three-Player (host plus up to two companions)"
-    say "  3) Join a co-op game"
-    say "  4) Play solo"
-    say "  5) Change game folders / name"
-    say "  6) Report a bug"
-    choice=$(ask "Choose 1-6:" "")
+    say "  2) Join a co-op game"
+    say "  3) Play solo"
+    say "  4) Change game folders / name"
+    say "  5) Report a bug"
+    choice=$(ask "Choose 1-5:" "")
     case "$choice" in
         1) set -- host paired; mode=host ;;
-        2) set -- host story; mode=host ;;
-        3) mode=join ;;
-        4) mode=solo ;;
-        5) mode=setup ;;
-        6) mode=report ;;
+        2) mode=join ;;
+        3) mode=solo ;;
+        4) mode=setup ;;
+        5) mode=report ;;
         *) say "Nothing chosen."; exit 0 ;;
     esac
 fi
