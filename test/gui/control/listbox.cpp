@@ -17,7 +17,15 @@
 
 #include <gtest/gtest.h>
 
+#include "reone/graphics/context.h"
+#include "reone/graphics/font.h"
+#include "reone/graphics/meshregistry.h"
+#include "reone/graphics/options.h"
 #include "reone/graphics/shaderprogram.h"
+#include "reone/graphics/shaderregistry.h"
+#include "reone/graphics/statistic.h"
+#include "reone/graphics/texture.h"
+#include "reone/graphics/uniforms.h"
 #include "reone/gui/control/listbox.h"
 #include "reone/gui/gui.h"
 #include "reone/gui/tooltip.h"
@@ -59,6 +67,61 @@ struct FontlessListBox {
         proto.EXTENT = {0, 0, 100, 20};
         definition.PROTOITEM = std::move(proto);
         listBox.load(definition, false);
+    }
+};
+
+// A list 100 wide and 30 high, inside a border that leaves it all as room,
+// whose label rows are as high as their text, in a font of 12-pixel lines and
+// 6-pixel glyphs: a 100-wide row holds sixteen glyphs, and the room two lines.
+// The terminal's message and reply lists are such lists.
+struct ContentRowsListBox {
+    TestEngine &engine = testEngine();
+    LocalGraphics localGraphics;
+    graphics::GraphicsOptions options;
+    graphics::Context fontContext {options};
+    graphics::Statistic statistic;
+    graphics::MeshRegistry meshes {statistic};
+    graphics::ShaderRegistry shaders;
+    graphics::Uniforms uniforms {fontContext};
+    std::shared_ptr<graphics::Font> font;
+    GUIClock clock;
+    Tooltip tooltip {options};
+    GUI gui {options, engine.services().scene.graphs, localGraphics.module.services(), engine.services().resource, clock, tooltip};
+    ListBox listBox {gui, engine.services().scene.graphs, localGraphics.module.services(), engine.services().resource};
+
+    ContentRowsListBox() {
+        auto texture = std::make_shared<graphics::Texture>("font", graphics::TextureType::TwoDim, graphics::Texture::Properties {});
+        texture->setPixels(1, 1, graphics::PixelFormat::RGBA8, graphics::Texture::Layer {std::make_shared<ByteBuffer>(4, 0)});
+        graphics::Texture::Features features;
+        features.fontHeight = 0.12f;
+        features.numChars = 256;
+        features.upperLeftCoords.assign(256, glm::vec3(0, 1, 0));
+        features.lowerRightCoords.assign(256, glm::vec3(0.5f, 0, 0));
+        texture->setFeatures(std::move(features));
+        font = std::make_shared<graphics::Font>(fontContext, meshes, shaders, statistic, uniforms);
+        font->load(texture);
+
+        resource::generated::GUI_CONTROLS definition;
+        definition.CONTROLTYPE = static_cast<int>(ControlType::ListBox);
+        definition.EXTENT = {0, 0, 100, 30};
+        resource::generated::GUI_CONTROLS_PROTOITEM proto;
+        proto.CONTROLTYPE = static_cast<int>(ControlType::Label);
+        proto.EXTENT = {0, 0, 100, 12};
+        definition.PROTOITEM = std::move(proto);
+        listBox.load(definition, false);
+        Control::Text text;
+        text.font = font;
+        listBox.protoItem().setText(std::move(text));
+        listBox.setProtoMatchContent(true);
+    }
+
+    // Text of \p lines lines of the list's width.
+    static std::string linesOfText(int lines) {
+        std::string text;
+        for (int i = 0; i < lines; ++i) {
+            text += (i == 0 ? "" : " ") + std::string("abcdefghijklmn");
+        }
+        return text;
     }
 };
 
@@ -149,4 +212,41 @@ TEST(ListBox, renders_a_block_of_text_when_the_prototype_has_no_font) {
     NullRenderPass pass;
 
     fixture.listBox.render({640, 480}, {0, 0}, pass);
+}
+
+// A computer's message, or a reply, taller than its list is still shown, cut
+// off at the list's edge: it showed no row at all, and the terminal showed no
+// text, while its replies could still be picked by their numbers.
+TEST(ListBox, shows_a_content_row_taller_than_the_room) {
+    ContentRowsListBox fixture;
+    ListBox::Item item;
+    item.text = ContentRowsListBox::linesOfText(5);
+
+    fixture.listBox.addItem(std::move(item));
+
+    ASSERT_EQ(5u, fixture.listBox.getItemAt(0)._textLines.size());
+    EXPECT_EQ(1, fixture.listBox.visibleItemCount());
+    EXPECT_FALSE(fixture.listBox.isOverflowing());
+}
+
+TEST(ListBox, shows_content_rows_that_fit_and_not_one_that_does_not) {
+    ContentRowsListBox fixture;
+    for (int lines : {1, 3}) {
+        ListBox::Item item;
+        item.text = ContentRowsListBox::linesOfText(lines);
+        fixture.listBox.addItem(std::move(item));
+    }
+
+    EXPECT_EQ(1, fixture.listBox.visibleItemCount());
+    EXPECT_TRUE(fixture.listBox.isOverflowing());
+}
+
+TEST(ListBox, shows_the_lines_of_a_message_taller_than_the_room) {
+    ContentRowsListBox fixture;
+
+    fixture.listBox.addTextLinesAsItems(ContentRowsListBox::linesOfText(5));
+
+    EXPECT_EQ(5, fixture.listBox.getItemCount());
+    EXPECT_GT(fixture.listBox.visibleItemCount(), 0);
+    EXPECT_TRUE(fixture.listBox.isOverflowing());
 }
