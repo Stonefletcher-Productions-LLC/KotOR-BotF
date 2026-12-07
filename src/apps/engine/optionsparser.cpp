@@ -190,7 +190,7 @@ std::unique_ptr<Options> OptionsParser::parse() {
         ("dedicated-stdin", value<bool>()->default_value(true), "legacy dedicated stdin administration (unsupported)") //
         ("coop-mode", value<std::string>()->default_value("paired"), "co-op session mode: paired (Host Co-op); story, from older configs, hosts paired too (join uses the host's mode by default)") //
         ("coop-name", value<std::string>()->default_value(""), "co-op player name")                                            //
-        ("coop-slot", value<std::string>()->default_value(""), "co-op client: the companion tag to ask for; empty for any")    //
+        ("coop-slot", value<std::string>()->default_value(""), "ignored: Host Co-op gives the guest its partner (kept so older command lines still parse)")    //
         ("coop-host-only-transitions", value<bool>()->default_value(false)->implicit_value(true), "co-op host: only the host's exit moves the party (no ready check)") //
         ("coop-host-only-scenes", value<bool>()->default_value(true)->implicit_value(true), "co-op host: only the host's character starts scripted conversations and cutscenes (a guest entering their trigger does not)") //
         ("coop-host-only-trading", value<bool>()->default_value(false)->implicit_value(true), "legacy Host Three-Player option (ignored)") //

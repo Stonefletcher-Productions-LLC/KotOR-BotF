@@ -751,8 +751,7 @@ void CoopSession::hostDropClient(ConnectionId connection, const std::string &rea
     } else if (client.welcomed) {
         // Nothing here is worth coming back for, so the token is not kept: joining
         // and leaving over and over cannot fill the table real players need.
-        bool keep = client.approval == HostClient::Approval::Accepted || client.guestId ||
-                    client.slot.status == SlotStatus::StandIn || client.slot.status == SlotStatus::Guest;
+        bool keep = client.approval == HostClient::Approval::Accepted || client.guestId || client.slot.status == SlotStatus::Guest;
         if (!keep) {
             hostForgetRejoinToken(client);
         }
@@ -843,9 +842,7 @@ void CoopSession::hostHandleMessage(HostClient &client, const std::vector<uint8_
         }
         client.slotRequested = true;
         client.requestOrder = _nextRequestOrder++;
-        client.preferredTag = request.preferredTag;
-        info("Co-op: client " + std::to_string(client.clientId) + " asks for a companion slot" +
-             (request.preferredTag.empty() ? std::string() : " (" + request.preferredTag + ")"));
+        info("Co-op: client " + std::to_string(client.clientId) + " asks for its place in the session");
         hostUpdateSlots();
         break;
     }
@@ -1028,6 +1025,16 @@ void CoopSession::hostHandleHello(HostClient &client, const Hello &hello) {
     }
     if (!_config.password.empty() && !passwordsMatch(hello.password, _config.password)) {
         hostReject(client, RejectReason::BadPassword, hello.password.empty() ? "this game needs a password" : "wrong password");
+        return;
+    }
+    // No fingerprint is a state of its own (issue #245, after upstream 23aef97b6):
+    // a side whose file check failed has nothing to compare, so the guest never
+    // joins, and two unchecked installs are not a match. The detail says whose.
+    if (!_config.k1.present || !hello.k1.present) {
+        const bool host = !_config.k1.present;
+        warn("Co-op: " + hello.playerName + " refused: " + (host ? "the host's" : "their") +
+             " game files were not checked (no fingerprint), so nothing can be compared");
+        hostReject(client, RejectReason::FilesUnchecked, host ? "host" : "guest");
         return;
     }
     // The BIF index and the modules must match; dialog.tlk is the game's language and may
@@ -2073,6 +2080,11 @@ std::string CoopSession::failureMessage() const {
             std::string files = colon == std::string::npos ? detail : detail.substr(colon + 2);
             return "Your " + game + " files differ from the host's (" + files + "). Both players need the same version.";
         }
+        case RejectReason::FilesUnchecked:
+            if (_reject.detail == "host") {
+                return "The host couldn't check its own game files, so nobody can join. The host should check its log and host again.";
+            }
+            return "Your game files couldn't be checked, so you can't join. Check your log and try again.";
         case RejectReason::ModeMismatch:
             return "The host is playing a different co-op mode.";
         case RejectReason::SessionFull:
@@ -3572,8 +3584,6 @@ void CoopSession::clientHandleMessage(const std::vector<uint8_t> &data) {
             info("Co-op: " + std::string(back ? "rejoined" : "joined") + " as client " + std::to_string(_welcome.clientId) +
                  "; asking for a companion");
             SlotRequest request;
-            // After a drop, the companion this player had (the host kept it for them).
-            request.preferredTag = back && !_slot.tag.empty() ? _slot.tag : _config.preferredTag;
             if (back) {
                 // The companion is ours again only when the host says so.
                 _slot.status = SlotStatus::Waiting;
@@ -3611,8 +3621,6 @@ void CoopSession::clientHandleMessage(const std::vector<uint8_t> &data) {
                 showNotice(NoticeKind::Info, "Spectating: waiting for an available companion and host approval");
             } else if (slot.status == SlotStatus::Guest && _lastSlotStatus != SlotStatus::Guest) {
                 showNotice(NoticeKind::Info, "You play " + _guest.name);
-            } else if (slot.status == SlotStatus::StandIn && _lastSlotStatus != SlotStatus::StandIn) {
-                showNotice(NoticeKind::Info, "You play a stand-in until a companion is free");
             } else if (slot.status == SlotStatus::Assigned && (_lastSlotStatus != SlotStatus::Assigned || slot.creatureId != _lastSlotCreature)) {
                 showNotice(NoticeKind::Info, "You control " + slot.tag);
             }
@@ -5311,8 +5319,8 @@ void CoopSession::clientMirrorParty() {
                 break;
             }
         }
-        if (controlled && (_slot.status == SlotStatus::StandIn || _slot.status == SlotStatus::Guest)) {
-            // A stand-in is outside the host's party; in this presentation
+        if (controlled && _slot.status == SlotStatus::Guest) {
+            // A guest's own character is outside the host's party; in this presentation
             // party it takes a free roster number so it can lead.
             if (!party.isMember(*controlled)) {
                 int npc = -1;
