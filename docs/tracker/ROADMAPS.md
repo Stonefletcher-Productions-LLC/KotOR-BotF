@@ -19,7 +19,7 @@ Host Three-Player was retired in favour of two-player co-op; saves made in it lo
 
 **Status guide** · **Verified** means the scenario described passed. **Needs validation** means more coverage is needed. **Untested** means the full milestone still lacks a qualifying run.
 
-**Issue snapshot (UTC)** 2026-12-07T03&#58;41&#58;32.570Z · **Evidence reviewed (UTC)** 2026-12-07T19&#58;21&#58;31.900Z
+**Issue snapshot (UTC)** 2026-12-07T19&#58;44&#58;59.491Z · **Evidence reviewed (UTC)** 2026-12-07T19&#58;21&#58;31.900Z
 
 ## Two players, four characters
 
@@ -41,7 +41,7 @@ Use **Tab** to switch between your main character and your assigned companion. T
 - [#38](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/38) Support internet campaign invites with direct and relayed connections · **Open**
 - [#29](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/29) Validate both party layouts against quests, combat and the installed mods · **Open**
 - [#28](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/28) Preserve campaign party assignments across sessions and player-count changes · **Open**
-- [#8](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/8) Campaign party layouts&#58; two players control four characters, three players control three · **In progress**
+- [#8](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/8) Campaign party layouts&#58; two players control four characters · **In progress**
 - [#7](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/7) Validation&#58; modded full campaign, two-computer networking and safe release package · **In progress**
 
 ## Shared campaign validation
@@ -425,13 +425,12 @@ Campaign progression, mods, networking, and release readiness affect the whole c
 
 Issue status comes from GitHub. The playtest milestones above record campaign validation.
 
-### Open issues (17)
+### Open issues (16)
 
 | Issue | Status | Updated (UTC) |
 | --- | --- | --- |
-| [#245](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/245) Two-player only&#58; remove Host Three-Player (Story Mode) after v0.2.14 | Open | 2026-12-06 |
 | [#145](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/145) Install recipe&#58; remove 14 Redrob TPCs that hide installed high-res TGA reskins | Open | 2026-12-04 |
-| [#71](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/71) Publish the paired co-op Windows playtest and installer | In progress | 2026-12-06 |
+| [#71](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/71) Publish the paired co-op Windows playtest and installer | In progress | 2026-12-07 |
 | [#49](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/49) Try multiple direct routes before asking players to use Tailscale | In progress | 2026-12-06 |
 | [#38](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/38) Support internet campaign invites with direct and relayed connections | Open | 2026-12-06 |
 | [#30](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/30) Preserve companion ownership through Taris hideout and Ebon Hawk visits | In progress | 2026-12-06 |
@@ -443,15 +442,16 @@ Issue status comes from GitHub. The playtest milestones above record campaign va
 | [#15](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/15) Compatibility validation&#58; turret bypass, swoop upgrades and Balanced Pazaak | Open | 2026-12-03 |
 | [#14](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/14) Compatibility validation&#58; Dark Sacrifice, ending scenes and hologram replacements | Open | 2026-12-06 |
 | [#13](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/13) Compatibility validation&#58; forced-party scripts, early T3 recruitment and companion ownership | Open | 2026-12-06 |
-| [#8](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/8) Campaign party layouts&#58; two players control four characters, three players control three | In progress | 2026-12-06 |
+| [#8](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/8) Campaign party layouts&#58; two players control four characters | In progress | 2026-12-07 |
 | [#7](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/7) Validation&#58; modded full campaign, two-computer networking and safe release package | In progress | 2026-12-06 |
 | [#6](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/6) Compatibility&#58; inventory and validate Alex's full installed mod setup | In progress | 2026-12-06 |
 
 <details>
-<summary>Closed issues (57)</summary>
+<summary>Closed issues (58)</summary>
 
 | Issue | Status | Updated (UTC) |
 | --- | --- | --- |
+| [#245](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/245) Two-player only&#58; remove Host Three-Player (Story Mode) after v0.2.14 | Closed | 2026-12-07 |
 | [#210](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/210) Guest replicas&#58; templated host characters show the template's armour, and host-only bodies are missing after a rejoin | Closed | 2026-12-07 |
 | [#209](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/209) Host Co-op inventory migration can pool a guest's old bag twice | Closed | 2026-12-07 |
 | [#208](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/208) Integrate upstream coop/next commits from 3-4 Dec not yet on main (render fixes, install-fingerprint trio) | Closed | 2026-12-07 |
