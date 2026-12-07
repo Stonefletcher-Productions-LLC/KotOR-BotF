@@ -37,7 +37,6 @@
 #include "coopvisual.h"
 #include "visualeffectpresenter.h"
 
-#include "reone/game/coopcast.h"
 #include "reone/game/effect.h"
 #include "reone/game/coopchat.h"
 #include "reone/game/coopstandin.h"
@@ -479,8 +478,6 @@ public:
      */
     void hostRegisterStageProp(uint32_t creatureId, const std::string &templ);
     void hostForgetStageProp(uint32_t creatureId);
-    /** An item a Story Mode stand-in carries or wears: never the party's, it goes with the stand-in. */
-    bool isStandInItem(uint32_t itemId) const;
 
     /**
      * Host: a module snapshot (a save, or leaving the module) is about to be
@@ -864,11 +861,6 @@ private:
         Approval approval {Approval::None};
         std::string approvalTag;  // the companion the prompt names
         std::string approvalName; // and its display name
-        // Stand-in (design item 12): the host id of this player's stand-in, 0
-        // while there is none, and its hit points when it last went away in
-        // this module visit (a conversation, a save), so a respawn keeps wounds.
-        uint32_t standIn {0};
-        int standInHp {0};
         // Where this player's character (stand-in or guest) stood when it last went away for
         // a scene or a save in this module visit, and where the leader stood then: it comes
         // back there while that spot still joins the leader (docs/guest_scenes.md).
@@ -943,15 +935,6 @@ private:
         int steerStayRun {0};        // ticks in a row it did not move (stuck where it was put)
         uint64_t steerUnstuck {0};   // times it was moved to a free spot because it could not step
         uint64_t slotResendTick {0}; // the last time a stale actor id made the host repeat the slot
-        // Stand-ins this player had earlier in this module visit: a steer or
-        // command still naming one (in flight across a respawn) is for the new one.
-        std::vector<uint32_t> pastStandIns;
-        // Who this player's stand-in is (coopcast.h), decided once per module
-        // visit, and the template it was built from (empty for a clone).
-        CoopCastChoice cast;
-        std::string castModule;
-        std::string castTemplate;
-        int castLevel {0};
     };
 
     struct Replica {
@@ -1102,10 +1085,12 @@ private:
     bool hostGuestsLoading() const;
     CoopGuestStage hostGuestStage(const HostClient &client) const;
     void hostUpdateHeldConversation();
-    // Stand-ins: stand-in id -> the solo character it copies
+    // What the host sends as "@standin:" replicas (coopStandInResRef): guests'
+    // characters and easter-egg stage props. Host id -> the source id the
+    // template field names (the creature itself for both).
     std::map<uint32_t, uint32_t> _standInSource;
-    // Stand-ins built from a template (a companion copy): stand-in id -> the
-    // template, which the client builds it from too.
+    // Those built from a template (a stage prop): host id -> the template,
+    // which the client builds it from too.
     std::map<uint32_t, std::string> _standInTemplate;
     std::string _standInPause; // why stand-ins are away now (status); empty when they may be out
     // Guest scenes (coopscene.cpp): the last host tick a shared scene was
@@ -1460,7 +1445,6 @@ private:
     void hostSendSlot(HostClient &client, bool force);
     void hostUpdateStandIns();
     std::string hostStandInPause() const;
-    std::shared_ptr<Creature> hostSpawnStandIn(HostClient &client, const Creature &source, int index);
     /**
      * Host: the one placement check behind every spot a player's character is
      * put on (a join, a rejoin, Regroup, a scene's jump, the return after a
@@ -1521,15 +1505,9 @@ private:
      */
     glm::vec3 hostSceneSpot(Area &area, Creature &creature, const Creature &leader, const glm::vec3 &anchor, int index,
                             bool anchorFirst, const std::string &who);
-    void hostDespawnStandIn(HostClient &client, bool remember);
     std::shared_ptr<Object> clientSpawnStandIn(Replica &replica);
     /** An easter-egg prop the host announced (easteregg.cpp): built from its row here. */
     std::shared_ptr<Object> clientSpawnStageProp(Replica &replica, int row);
-    // Who a stand-in is (coopcast.h): the decision, what it rests on, the build.
-    CoopCastInput hostCastInput(const HostClient &client) const;
-    const CoopCastChoice &hostDecideCast(HostClient &client);
-    std::shared_ptr<Creature> hostBuildCastStandIn(HostClient &client, const CoopCastChoice &cast, std::string &templ);
-    int hostPartyLevel() const;
     void hostReleaseStandInIds(uint32_t id);
     // Completeness (coopinventory.cpp)
     net::CommandReject hostCompanionCommand(HostClient &client, const net::Command &command, bool &handled);

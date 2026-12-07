@@ -68,16 +68,13 @@ CommandReject CoopSession::hostCompanionCommand(HostClient &client, const Comman
         return CommandReject::None;
     }
     // Orders for the companion itself, not actions in the world: its own
-    // equipment and its level-up. A stand-in has neither.
+    // equipment and its level-up.
     // A Free Mode guest's own character equips from its own bag and levels
     // up to the level cap by itself (design, "Guest characters"). A Paired
     // Mode guest equips its character and companion from the party's shared
     // inventory, as Story Mode players do.
     uint32_t controlled = hostControlledId(client);
     bool guest = controlled != 0 && controlled == client.guestId;
-    if (client.standIn && controlled == client.standIn) {
-        return CommandReject::NotSupported;
-    }
     if (!controlled) {
         return CommandReject::NoSlot;
     }

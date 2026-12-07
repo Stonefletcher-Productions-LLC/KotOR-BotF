@@ -77,12 +77,6 @@ void CoopSession::hostHandleSteer(HostClient &client, const Steer &steer) {
     }
     uint32_t controlled = hostControlledId(client);
     bool mine = controlled != 0 && steer.actor == controlled;
-    if (!mine && controlled != 0 && controlled == client.standIn &&
-        std::find(client.pastStandIns.begin(), client.pastStandIns.end(), steer.actor) != client.pastStandIns.end()) {
-        // Still naming the stand-in a conversation took away: the same
-        // player's stand-in, back under a new id.
-        mine = true;
-    }
     if (!mine || steer.actor != controlled) {
         // Tell the client again which creature is its own (at most twice a second).
         if (tick >= client.slotResendTick + static_cast<uint64_t>(_game.tickRate() / 2) || client.slotResendTick == 0) {
@@ -142,7 +136,7 @@ void CoopSession::hostApplySteering() {
             probe.type = CommandType::Cancel;
             probe.actor = controlled;
             CoopCommandTargets targets;
-            bool own = controlled != 0 && (controlled == client.standIn || controlled == client.guestId);
+            bool own = controlled != 0 && controlled == client.guestId;
             auto reason = validateCoopCommand(_game, probe, controlled, targets, own || ordinaryHub(),
                                               guestsOwnInventories());
             if (reason == CommandReject::None && hostGuestHeldForScene(client, controlled)) {
