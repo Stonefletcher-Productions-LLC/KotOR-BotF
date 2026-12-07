@@ -263,6 +263,14 @@ void Window::swap() {
     SDL_GL_SwapWindow(_window);
 }
 
+bool Window::isVisible() const {
+    if (!_window) {
+        return false;
+    }
+    const SDL_WindowFlags flags = SDL_GetWindowFlags(_window);
+    return (flags & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_HIDDEN | SDL_WINDOW_OCCLUDED)) == 0;
+}
+
 void Window::setRelativeMouseMode(bool isRelative) {
     SDL_SetWindowRelativeMouseMode(_window, isRelative);
 }
