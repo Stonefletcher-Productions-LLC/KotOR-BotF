@@ -12336,7 +12336,13 @@ TEST_F(CoopLayoutPersistenceTest, a_three_player_save_loads_as_host_co_op) {
     } detach {*_game};
     ASSERT_TRUE(_session->restorePartyPreferences(saved)); // setCoopSession reads the (absent) save slot first
     EXPECT_TRUE(_session->pairedMode());
-    EXPECT_EQ(1, _session->layoutSeats()) << "Host Co-op has one guest seat";
+    // layoutSeats() still reports the two seats the checkpoint recorded; Paired
+    // Mode does not use it (its one guest seat is maxClients), and saving again
+    // records the Host Co-op layout.
+    EXPECT_EQ(1, TestCoopSession::maxClients(*_session)) << "Host Co-op has one guest seat";
+    const auto resaved = boost::json::parse(_session->serializePartyPreferences()).as_object();
+    ASSERT_TRUE(resaved.contains("seats"));
+    EXPECT_EQ(1, resaved.at("seats").as_int64()) << "a save made now records one seat";
 
     ASSERT_NE(0u, joinFree(1, "Alice", "Alice", 0, "paired")) << "a guest joins the loaded save";
     tick();
