@@ -20,6 +20,7 @@
 
 #include "reone/net/joincode.h"
 #include "reone/net/protocol.h"
+#include "reone/net/routerace.h"
 #include "reone/net/signallink.h"
 #include "reone/system/logutil.h"
 
@@ -41,9 +42,6 @@ NetworkSimulation g_simulation;
 // allocation) takes longer than a direct connect, so its budget is larger.
 constexpr int kTimeoutConnectedMs = 12000;
 constexpr int kTimeoutInitialMs = 20000;
-// Each further invite route starts this long after the previous one, while the
-// earlier attempts keep running; the first to connect wins and the rest close.
-constexpr auto kDirectFallbackDelay = std::chrono::milliseconds(250);
 // Closing waits up to this long for what is queued (a session's goodbye) to
 // reach the peers and be acknowledged, so a host that quits tells its guests
 // instead of leaving them to time out (playtest 2026-12-06).
@@ -178,7 +176,7 @@ private:
     int64_t _peer; // 0: the host (a client's only peer)
 };
 
-class GnsTransport : public ITransport {
+class GnsTransport : public ITransport, public IRouteDialer {
 public:
     GnsTransport(bool host, int maxClients) :
         _host(host),
@@ -202,8 +200,8 @@ public:
         if (_outgoing != k_HSteamNetConnection_Invalid && !_connections.count(_outgoing)) {
             _sockets->CloseConnection(_outgoing, 0, "shutdown", false);
         }
-        for (auto attempt : _alternatives) {
-            _sockets->CloseConnection(attempt, 0, "shutdown", false);
+        if (_race) {
+            _race->cancel("shutdown");
         }
         if (_link) {
             _link->send(boost::json::object {{"op", "bye"}});
@@ -250,15 +248,31 @@ public:
             endpoints.push_back(address);
         }
 
-        _nextAddresses.assign(endpoints.begin(), endpoints.end());
-        _outgoing = startNextAddress();
-        if (_outgoing == k_HSteamNetConnection_Invalid) {
+        // Every invite route races (issue #49): LAN, then IPv6, then IPv4, a
+        // stagger apart; the first to connect is kept and the others close,
+        // so the host sees one connection and one join request.
+        _race = std::make_unique<RouteRace>(*this, orderInviteRoutes(endpoints));
+        if (!_race->start(std::chrono::steady_clock::now())) {
             error = "cannot connect to " + endpoints.front();
+            _race.reset();
             return false;
         }
-        _nextAttempt = std::chrono::steady_clock::now() + kDirectFallbackDelay;
+        info("Co-op: " + _race->status());
         _description = "client of " + address;
         return true;
+    }
+
+    // IRouteDialer
+    Attempt dial(const std::string &address) override {
+        return connectAddress(address);
+    }
+
+    void hangUp(Attempt attempt, const char *reason) override {
+        _sockets->CloseConnection(attempt, 0, reason, false);
+    }
+
+    std::string connectionRoutes() const override {
+        return _race ? _race->status() : std::string();
     }
 
     HSteamNetConnection connectAddress(const std::string &address) {
@@ -271,20 +285,8 @@ public:
         return _sockets->ConnectByIPAddress(remote, static_cast<int>(options.size()), options.data());
     }
 
-    // The next queued invite route that the library accepts; an address it
-    // cannot start is skipped.
-    HSteamNetConnection startNextAddress() {
-        while (!_nextAddresses.empty()) {
-            auto address = std::move(_nextAddresses.front());
-            _nextAddresses.pop_front();
-            auto connection = connectAddress(address);
-            if (connection != k_HSteamNetConnection_Invalid) return connection;
-        }
-        return k_HSteamNetConnection_Invalid;
-    }
-
-    bool isAlternative(HSteamNetConnection connection) const {
-        return std::find(_alternatives.begin(), _alternatives.end(), connection) != _alternatives.end();
+    bool racing(HSteamNetConnection connection) const {
+        return _race && _race->owns(connection);
     }
 
     // Join codes
@@ -377,11 +379,12 @@ public:
     void poll(std::vector<TransportEvent> &events) override {
         pollService(events);
         _sockets->RunCallbacks();
-        if (!_nextAddresses.empty() && std::chrono::steady_clock::now() >= _nextAttempt) {
-            if (auto next = startNextAddress(); next != k_HSteamNetConnection_Invalid) {
-                _alternatives.push_back(next);
+        if (_race && !_race->winner() && !_race->lost()) {
+            const auto before = _race->status();
+            _race->update(std::chrono::steady_clock::now());
+            if (const auto after = _race->status(); after != before) {
+                info("Co-op: " + after);
             }
-            _nextAttempt = std::chrono::steady_clock::now() + kDirectFallbackDelay;
         }
         for (auto &event : _pending) {
             events.push_back(std::move(event));
@@ -570,7 +573,7 @@ public:
         auto listen = info->m_info.m_hListenSocket;
         bool viaP2P = listen != k_HSteamListenSocket_Invalid && listen == _listenP2P;
         bool mine = _host ? (listen != k_HSteamListenSocket_Invalid && (listen == _listen || viaP2P))
-                          : info->m_hConn == _outgoing || isAlternative(info->m_hConn);
+                          : info->m_hConn == _outgoing || racing(info->m_hConn);
         if (!mine) {
             return;
         }
@@ -596,17 +599,14 @@ public:
             }
             break;
         case k_ESteamNetworkingConnectionState_Connected: {
-            if (!_host) {
-                _nextAddresses.clear();
-                auto others = std::move(_alternatives);
-                _alternatives.clear();
-                others.push_back(_outgoing);
-                _outgoing = connection;
-                for (auto other : others) {
-                    if (other != connection && other != k_HSteamNetConnection_Invalid) {
-                        _sockets->CloseConnection(other, 0, "another direct route connected", false);
-                    }
+            if (!_host && racing(connection)) {
+                // The first route to connect wins; the race hangs up the rest.
+                if (!_race->connected(connection)) {
+                    _sockets->CloseConnection(connection, 0, "another route connected", false);
+                    break;
                 }
+                _outgoing = connection;
+                reone::info("Co-op: " + _race->status());
             }
             _accepted.erase(connection);
             if (!_connections.insert(connection).second) {
@@ -633,24 +633,12 @@ public:
         case k_ESteamNetworkingConnectionState_ProblemDetectedLocally: {
             bool known = _connections.erase(connection) > 0;
             _accepted.erase(connection);
-            if (!_host && !known && !_online.online) {
-                if (isAlternative(connection)) {
-                    _alternatives.erase(std::find(_alternatives.begin(), _alternatives.end(), connection));
-                    _sockets->CloseConnection(connection, 0, nullptr, false);
-                    break;
-                }
-                // The primary route failed: an attempt already running takes
-                // its place, else the next queued route starts now.
-                HSteamNetConnection next = k_HSteamNetConnection_Invalid;
-                if (!_alternatives.empty()) {
-                    next = _alternatives.front();
-                    _alternatives.erase(_alternatives.begin());
-                } else {
-                    next = startNextAddress();
-                    _nextAttempt = std::chrono::steady_clock::now() + kDirectFallbackDelay;
-                }
-                if (next != k_HSteamNetConnection_Invalid) {
-                    _outgoing = next;
+            if (!_host && !known && racing(connection)) {
+                // A route failed before connecting. While others run or wait,
+                // the guest keeps going; when it was the last, the join fails.
+                const bool lost = _race->failed(connection, std::chrono::steady_clock::now(), info->m_info.m_szEndDebug);
+                reone::info("Co-op: " + _race->status());
+                if (!lost) {
                     _sockets->CloseConnection(connection, 0, nullptr, false);
                     break;
                 }
@@ -694,10 +682,8 @@ private:
     HSteamListenSocket _listenP2P {k_HSteamListenSocket_Invalid};
     HSteamNetPollGroup _pollGroup {k_HSteamNetPollGroup_Invalid};
     HSteamNetConnection _outgoing {k_HSteamNetConnection_Invalid};
-    // Later invite routes still connecting, oldest first, and those not started yet.
-    std::vector<HSteamNetConnection> _alternatives;
-    std::deque<std::string> _nextAddresses;
-    std::chrono::steady_clock::time_point _nextAttempt {};
+    // Client of a direct invite: every route's attempt, until one connects.
+    std::unique_ptr<RouteRace> _race;
     std::set<HSteamNetConnection> _connections;
     std::set<HSteamNetConnection> _accepted; // host: accepted, not yet connected
     std::vector<TransportEvent> _pending;

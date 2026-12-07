@@ -542,6 +542,7 @@ void CoopSession::clientHandleDisconnect(const std::string &reason) {
     }
     _hostConnection = 0;
     _disconnectReason = reason;
+    _disconnectRoutes = _transport ? _transport->connectionRoutes() : std::string();
     if (_clientState == ClientState::Rejected) {
         warn("Co-op: disconnected from host after a rejection: " + reason);
         return;
@@ -1938,6 +1939,10 @@ OnlineStatus CoopSession::onlineStatus() const {
     return _transport ? _transport->onlineStatus() : OnlineStatus();
 }
 
+std::string CoopSession::connectionRoutes() const {
+    return _transport ? _transport->connectionRoutes() : std::string();
+}
+
 void CoopSession::reissueCode() {
     if (isHost() && _transport) {
         _transport->reissueCode();
@@ -2025,10 +2030,13 @@ std::string CoopSession::failureMessage() const {
     if (_everJoined) {
         return "Lost the connection to the host.";
     }
+    // Which invite routes were tried (issue #49), after the reason; the Co-op
+    // menu matches the reason's start for its Tailscale advice.
+    const auto routes = _disconnectRoutes.empty() ? std::string() : "\n" + _disconnectRoutes;
     if (reason.find("imed out") != std::string::npos || reason.find("imeout") != std::string::npos) {
-        return "Connecting timed out: the host did not answer.";
+        return "Connecting timed out: the host did not answer." + routes;
     }
-    return reason.empty() ? "Could not connect to the host." : "Could not connect to the host (" + reason + ").";
+    return (reason.empty() ? "Could not connect to the host." : "Could not connect to the host (" + reason + ").") + routes;
 }
 
 void CoopSession::removePairedGuests() {
