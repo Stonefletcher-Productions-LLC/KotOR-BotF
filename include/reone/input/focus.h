@@ -130,9 +130,20 @@ public:
         return !headless || harnessLoss;
     }
 
-    /** A co-op session without focus still draws, at a lower rate. */
-    static bool throttlesUnfocused(bool focused, bool serving) {
-        return !focused && serving;
+    /**
+     * A co-op session without focus still draws; at a lower rate only while
+     * nobody can see its window (minimised, hidden, or wholly covered).
+     *
+     * A window in plain sight keeps the display's rate. It was held to 30
+     * frames a second whenever another window had the keyboard: a guest
+     * watched beside the host's window, a chat or a browser ran at half rate
+     * for as long as that lasted, 27% of the 2026-12-06 playtest.
+     *
+     * `visible` defaults to false: the question as it was asked before the
+     * window's visibility was known.
+     */
+    static bool throttlesUnfocused(bool focused, bool serving, bool visible = false) {
+        return !focused && serving && !visible;
     }
 
     /** The steady frame period of a throttled session: 30 frames a second. */
