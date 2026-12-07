@@ -215,7 +215,9 @@ void Conversation::showReplicaEntry(int entry, const std::vector<int> &replies, 
     if (newEntry) {
         // MERGE-NOTE: the replica plays the entry's own sound, without the
         // TSL sound variation number the host draws.
-        loadVoiceOver(_currentEntry->sound);
+        // Decoded off the main thread: the host times the line, so nothing
+        // here waits on the voice, and its decode is not this frame's to pay.
+        loadVoiceOver(_currentEntry->sound, true);
         // The replica frames its entries by the host's rules. The drawn
         // camera angle is the replica's own draw from the same seed, not
         // replicated; it can differ from the host's after reply lists the

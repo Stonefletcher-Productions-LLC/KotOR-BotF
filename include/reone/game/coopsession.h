@@ -119,7 +119,9 @@ struct CoopConfig {
     size_t snapshotBacklogBytes {32 * 1024};
     // Host: a guest still loading the module (no state of this visit
     // acknowledged) drops every snapshot it gets; it is sent a full one at
-    // most this often instead of every tick.
+    // most this often instead of every tick. Only a loading guest is paced
+    // like this: one that has loaded and lost its delta base is sent a full
+    // snapshot at once and deltas again from its ack.
     float loadingSnapshotSeconds {0.25f};
     // Sharing logs with the host (cooplogshare.h). Host: the folder this
     // session's shared logs go in, one subfolder per guest; empty keeps none.
@@ -402,6 +404,12 @@ public:
      * player in as a normal join.
      */
     bool clientInLobby() const;
+    /**
+     * Client: the host's first state of this module visit has been applied:
+     * its objects are bound or built. Until then the loading screen stays up
+     * (Game::updateCoopArrivalHold).
+     */
+    bool clientFirstStateApplied() const { return static_cast<bool>(_applied); }
     /** Client: the host's last word on this player's join request (JoinStatus); empty before it said any. */
     std::optional<net::JoinAnswer> joinAnswer() const { return _joinAnswer; }
 
@@ -862,8 +870,10 @@ private:
         uint32_t readySent {0};  // ready check id + state last sent
         net::ReadyState readyStateSent {net::ReadyState::Idle};
         uint16_t readySecondsSent {0};
-        // N3: the snapshots sent since the last one the client acknowledged,
-        // each as the client will hold it once decoded (the delta base).
+        // N3: the last snapshot the client acknowledged (the delta base,
+        // always the front while ackedTick is set, and kept however long
+        // nothing newer is acknowledged) and the newest sent since, each as
+        // the client will hold it once decoded.
         struct Sent {
             uint32_t tick {0};
             std::map<uint32_t, net::EntityState> entities;
@@ -871,6 +881,12 @@ private:
         };
         std::deque<Sent> history;
         uint32_t ackedTick {0};
+        // The client acknowledged a state newer than the base that the
+        // history no longer holds, and nothing usable since: it may be
+        // telling us the base is gone on its side. The next snapshot is full.
+        bool baseDoubt {false};
+        uint32_t lastFullTick {0}; // tick of the last full snapshot sent
+        uint64_t keyframes {0};    // full snapshots sent after it had loaded (its base was lost)
         std::map<uint32_t, uint8_t> animSerials;
         std::chrono::steady_clock::time_point lastSnapshotSent;
         uint64_t acks {0};
@@ -980,9 +996,9 @@ private:
         bool steerApplied {false};  // the creature moved under steering last tick
         CoopRateLimiter steerLimiter;
         uint64_t steersReceived {0};
-        uint64_t steersDropped {0};  // over the rate, stale or for a creature that is not theirs
+        uint64_t steersDropped {0};  // stale or for a creature that is not theirs
         uint64_t steersStale {0};
-        uint64_t steersRateLimited {0};
+        uint64_t steersRateLimited {0}; // arrived over the rate (a burst after a stall): counted, the newest still wins
         uint64_t steersForeign {0};
         std::map<std::string, uint64_t> steerRefused; // ticks a steer could not move the creature, by reason
         uint64_t steerTicks {0};     // ticks a creature moved under steering
@@ -1000,6 +1016,23 @@ private:
         std::string castModule;
         std::string castTemplate;
         int castLevel {0};
+    };
+
+    /**
+     * Host: a guest's character whose player is away (a dropped link, a quick
+     * reconnect), by player name. The creature stays in the world for a short
+     * while (creatureId), so the player who comes back with the rejoin token
+     * takes up the same creature where it stands; once that wait is over, or
+     * a scene or a module change takes it away, the entry keeps what the
+     * record (net::GuestCharacter) does not, for the character built again.
+     */
+    struct ParkedGuest {
+        uint64_t token {0};
+        uint32_t creatureId {0};  // 0: no longer in the world
+        uint64_t untilTick {0};   // the host tick the creature leaves the world
+        HostClient::AwaySpot away;
+        HostClient::GuestCarry carry;
+        bool levelFloorChecked {false};
     };
 
     struct Replica {
@@ -1209,6 +1242,8 @@ private:
     // The rejoin token each record belongs to. A name is only a label: the
     // record goes back to whoever holds that token, and retires with it.
     std::map<std::string, uint64_t> _guestOwners;
+    // Characters of approved players who are away (see ParkedGuest).
+    std::map<std::string, ParkedGuest> _parkedGuests;
     /** Forget a guest's record (and, with \p loot, what it took). */
     void hostRetireGuest(const std::string &name, bool loot);
     /** Keep at most kMaxAbsentGuests records of players who are away. */
@@ -1353,9 +1388,11 @@ private:
 
     NetIdMap _ids;
     std::map<uint32_t, Replica> _replicas; // host id -> replica
-    // N3 snapshots: decoded states by host tick. _recon keeps recent ones as
-    // delta bases; _buffer is the jitter buffer of states not yet applied;
-    // _applied is the state the world shows now.
+    // N3 snapshots: decoded states by host tick. _recon keeps the delta
+    // bases: the one the host sends against and every state decoded since
+    // (the host moves to the newest of them it gets an ack for); _buffer is
+    // the jitter buffer of states not yet applied; _applied is the state the
+    // world shows now.
     struct Recon {
         uint32_t tick {0};
         std::map<uint32_t, net::EntityState> entities;
@@ -1373,6 +1410,8 @@ private:
     uint32_t _lastArrivalTick {0};
     uint64_t _baseMissing {0};
     uint64_t _acksSent {0};
+    uint32_t _hostBaseTick {0};          // the base of the host's latest delta: nothing older is a base again
+    uint64_t _burstUntilClientTick {0};  // arrivals before this client tick are a stall's backlog, not jitter
     // Reconnect after a drop
     uint64_t _rejoinToken {0};
     bool _everJoined {false};
@@ -1635,6 +1674,22 @@ private:
     /** Gives a guest's character, built again from its record, what it carried (HostClient::carry). */
     void hostRestoreGuestCarry(HostClient &client, Creature &creature, const net::GuestCharacter &guest);
     void hostDespawnGuest(HostClient &client);
+    /**
+     * The player of a guest's character left: the character stays where it
+     * stands for a rejoin (kGuestParkSeconds), or leaves the world as before
+     * when it cannot (a scene, a character that is down, a join the host
+     * never approved). Either way what it was is kept for the same player.
+     */
+    void hostParkGuest(HostClient &client);
+    /** The same player is back (the record's token): they take up the character they left, or what it carried. */
+    void hostReturnParkedGuest(HostClient &client);
+    /** Each tick: a parked character leaves the world when its wait is over, a scene begins or it goes down. */
+    void hostUpdateParkedGuests();
+    /** Brings the record, spot and carried state up to date from a parked creature. */
+    void hostSyncParkedGuest(const std::string &name, ParkedGuest &parked);
+    /** Takes a parked creature out of the world; the entry keeps its spot and what it carried. */
+    void hostRemoveParkedGuest(const std::string &name, ParkedGuest &parked);
+    void hostDestroyGuestCreature(uint32_t id);
     /** Paired Mode: a host scene begins with the guest's character in the world; it stays, held still (#172). */
     void hostHoldGuestForScene(HostClient &client, Creature &creature);
     /** Paired Mode: the scene is over; the held character is commandable and on its own auto-combat setting again. */
@@ -1766,6 +1821,12 @@ private:
     void hostHandleAck(HostClient &client, const net::SnapshotAck &ack);
     void hostResendSnapshots();
     bool hostHoldsSnapshot(const HostClient &client) const;
+    /** Whether the client has acknowledged a state of the module visit it was sent: it is in, not loading. */
+    static bool hostClientLoaded(const HostClient &client);
+    /** Snapshots sent to the client since the one it last acknowledged. */
+    static size_t hostUnackedSnapshots(const HostClient &client);
+    /** Host ticks from one snapshot to the next while this many are unacknowledged: 1 until the link looks stalled. */
+    static uint32_t hostStallIntervalTicks(const HostClient &client);
     bool hostSend(HostClient &client, const std::vector<uint8_t> &data, net::SendMode mode);
     void hostLogSendQueues();
     void hostDropClient(net::ConnectionId connection, const std::string &reason);
@@ -1785,6 +1846,7 @@ private:
     void clientHandleMessage(const std::vector<uint8_t> &data);
     void clientEnterModule();
     void clientReceiveSnapshot(const net::Snapshot &snapshot);
+    void clientRepeatAck();
     /**
      * Applies \p recon; \p skipped are the states the jitter buffer passed
      * over on the way, oldest first.

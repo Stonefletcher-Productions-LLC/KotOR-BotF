@@ -34,6 +34,7 @@
 #include "../runtimeref.h"
 #include "../types.h"
 #include "conversationautoskip.h"
+#include "pendingclip.h"
 
 namespace reone {
 
@@ -336,6 +337,9 @@ protected:
 
 private:
     std::shared_ptr<audio::AudioSource> _currentVoice;
+    /** A replica's voice still decoding (loadVoiceOver with background), and whose chat group it plays in. */
+    PendingClip _pendingVoice;
+    bool _pendingVoicePlayer {false};
     Timer _endEntryTimer;
     /** What the current entry, or the reply taken without a choice, waits for past its delay. */
     int _waitFlags {0};
@@ -438,8 +442,18 @@ private:
      * entry with no replies, or with one reply that leads to no entry.
      */
     bool isOneLiner(const resource::Dialog::EntryReply &entry) const;
-    /** Plays the current entry's voice: \p sound, or else its voice-over. */
-    void loadVoiceOver(const std::string &sound);
+    /**
+     * Plays the current entry's voice: \p sound, or else its voice-over.
+     * With \p background the clip is decoded off the main thread and starts
+     * a few frames on (updatePendingVoice): for a replica, whose line the
+     * host times. A conversation that runs here waits on its voice's length,
+     * so it decodes at once.
+     */
+    void loadVoiceOver(const std::string &sound, bool background = false);
+    /** Starts \p clip as the conversation's voice, in the player's or the non-player chat group. */
+    void playVoice(std::shared_ptr<audio::AudioClip> clip, bool player);
+    /** Starts the voice asked for in the background once it is decoded. */
+    void updatePendingVoice();
     void scheduleEndOfEntry();
     /** Holds the next entry back after \p reply, taken without a choice. */
     void scheduleTakenReply(const resource::Dialog::EntryReply &reply);
