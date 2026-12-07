@@ -57,6 +57,12 @@ static const glm::vec2 kEdgeSlideTurns[] {
 // leader's personal space is slid round that object, unless the leader stands
 // that close already. It stays where it is once six lines have failed, or when
 // two meetings in a row turn it opposite ways across its path, as in a corner.
+DriveStep steerCreature(Game &game, Area &area, const std::shared_ptr<Creature> &creature, float facing, float step) {
+    const glm::vec2 dir {glm::normalize(glm::vec2(-portable::sinf(facing), portable::cosf(facing)))};
+    creature->setFacing(-portable::atan2f(dir.x, dir.y));
+    return driveLeader(game, area, creature, dir, step);
+}
+
 DriveStep driveLeader(Game &game, Area &area, const std::shared_ptr<Creature> &leader, const glm::vec2 &dir, float step) {
     static constexpr glm::vec3 kUp {0.0f, 0.0f, 1.0f};
     const glm::vec3 start {leader->position()};

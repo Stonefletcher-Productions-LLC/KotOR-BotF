@@ -19,6 +19,7 @@
 #include "reone/game/gui/hud.h"
 #include "reone/game/gui/confirmpopup.h"
 #include "reone/game/gui/container.h"
+#include "reone/game/gui/sounds.h"
 #include "reone/game/location.h"
 #include "reone/game/object/area.h"
 #include "reone/game/object/creature.h"
@@ -283,6 +284,7 @@ CommandReject CoopSession::hostSessionCommand(HostClient &client, const Command 
             }
             client.playingCompanion = !client.playingCompanion;
             client.steer.moving = false;
+            client.steerTimeline.stop();
             client.steerApplied = false;
             if (!nextActor->hasUserActionsPending()) {
                 hostTakeControl(*nextActor);
@@ -290,59 +292,9 @@ CommandReject CoopSession::hostSessionCommand(HostClient &client, const Command 
             hostSendSlot(client, false);
             return CommandReject::None;
         }
-        // An approved spectator may choose proven native crew in a legacy hub
-        // save with no ownership metadata. The tag selects a unique object;
-        // explicit roster provenance still supplies the authority.
-        if (!hostApproved(client)) return CommandReject::NoSlot;
-        const auto screen = _game.currentScreen();
-        if (_game.movie() || _game.isModuleTransitionScheduled() || _ready.active() ||
-            (screen != Game::Screen::InGame && screen != Game::Screen::InGameMenu)) {
-            return CommandReject::Busy;
-        }
-        auto &party = _game.party();
-        std::shared_ptr<Creature> selected;
-        int selectedNpc = -1;
-        if (ordinaryHub()) {
-            for (const auto &object : _game.module()->area()->objects()) {
-                auto creature = std::dynamic_pointer_cast<Creature>(object);
-                if (!creature || !boost::iequals(creature->tag(), command.item)) continue;
-                if (selected) return CommandReject::TargetInvalid;
-                selected = creature;
-                auto identity = party.rosterIdentity(*creature);
-                if (identity && identity->kind == RosterKind::Npc) selectedNpc = identity->slot;
-            }
-        } else {
-            for (const auto &member : party.members()) {
-                if (!hostEligibleCompanion(member.npc, member.creature) || !boost::iequals(member.creature->tag(), command.item)) continue;
-                if (selected) return CommandReject::TargetInvalid;
-                selected = member.creature;
-                selectedNpc = member.npc;
-            }
-        }
-        if (!hostEligibleCompanion(selectedNpc, selected) || selected->isDead() || selected->isTemporarilyDead() ||
-            (command.target != 0 && command.target != selected->id())) {
-            return CommandReject::TargetInvalid;
-        }
-        if (hostControlledId(client) == selected->id()) return CommandReject::None;
-        if (selected == party.getLeader() || isPlayerControlled(selected->id()) ||
-            isReservedForOther(selected->tag(), client)) {
-            return CommandReject::TargetInvalid;
-        }
-        for (const auto &[connection, other] : _clients) {
-            if (connection == client.connection || !other.welcomed || !hostApproved(other)) continue;
-            auto remembered = _partyPreferences.find(other.name);
-            if (remembered != _partyPreferences.end() && remembered->second == selectedNpc) return CommandReject::TargetInvalid;
-        }
-        if (client.steerApplied && client.slot.creatureId) {
-            if (auto old = _game.getObjectById<Creature>(client.slot.creatureId)) old->setMovementType(Creature::MovementType::None);
-        }
-        _partyPreferences[client.name] = selectedNpc;
-        client.preferredTag = selected->tag();
-        client.slot = SlotAssign();
-        client.slot.status = SlotStatus::Released;
-        client.slotRequested = true;
-        hostUpdateSlots();
-        return CommandReject::None;
+        // Story Mode's companion choice went with issue #245: only Paired Mode
+        // switches between the guest's character and its partner.
+        return hostApproved(client) ? CommandReject::TargetInvalid : CommandReject::NoSlot;
     }
 
     case CommandType::Regroup: {
@@ -1009,6 +961,9 @@ bool CoopSession::forceTransition() {
 bool CoopSession::handlePauseKey() {
     if (isClient()) {
         submitRequest(CommandType::Pause, 0, _world.paused ? 0 : 1);
+        // The key is heard at once; the pause itself comes with the host's state.
+        auto &sounds = _game._services.game.guiSounds;
+        sounds.play(_inputTaken ? sounds.getOnClick() : sounds.getActionUnavailable());
         return true;
     }
     if (!isHost() || !std::any_of(_clients.begin(), _clients.end(), [](const auto &entry) { return entry.second.welcomed; })) {
@@ -1370,6 +1325,10 @@ void CoopSession::clientShowRejection(const CommandResult &result) {
         showNotice(NoticeKind::Refusal, "No class slot is free for that class");
         break;
     default:
+        // Every other refusal says why too (v0.2.14 playtest: "command 17
+        // rejected: target_invalid" was only in the log, and the click
+        // looked ignored). The same reason is said once in a while.
+        clientCommandNotice(coopRejectionNotice(result.reason));
         break;
     }
 }

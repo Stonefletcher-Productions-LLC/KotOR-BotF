@@ -19,7 +19,6 @@
 #include "reone/game/action.h"
 #include "reone/game/autolevel.h"
 #include "reone/game/easteregg.h"
-#include "reone/game/coopcast.h"
 #include "reone/game/coopreplication.h"
 #include "reone/game/coopsession.h"
 #include "reone/game/game.h"
@@ -292,63 +291,6 @@ void clearItems(Game &game, Creature &creature) {
     }
 }
 
-bool equipNew(Game &game, Creature &creature, int slot, const std::string &resRef) {
-    if (resRef.empty() || slot < 0) {
-        return false;
-    }
-    auto item = game.newItemFromBlueprint(resRef);
-    if (!item) {
-        return false;
-    }
-    if (!creature.equip(slot, item)) {
-        game.destroyRuntimeObjectGraph(item);
-        return false;
-    }
-    return true;
-}
-
-// Items of a base type the tier table lists, below the planet's tier, give
-// way to the tier's item of the same type.
-int tierGear(Game &game, Creature &creature, int tier) {
-    int swapped = 0;
-    std::vector<std::pair<int, std::shared_ptr<Item>>> worn;
-    for (const auto &[slot, item] : creature.equipment()) {
-        if (item) {
-            worn.emplace_back(slot, item);
-        }
-    }
-    for (auto &[slot, item] : worn) {
-        auto wanted = coopTieredItem(item->baseItemType(), item->blueprintResRef(), tier);
-        if (wanted.empty()) {
-            continue;
-        }
-        auto better = game.newItemFromBlueprint(wanted);
-        if (!better || !creature.takeEquippedItem(item)) {
-            if (better) {
-                game.destroyRuntimeObjectGraph(better);
-            }
-            continue;
-        }
-        if (creature.equip(slot, better)) {
-            game.destroyRuntimeObjectGraph(item);
-            ++swapped;
-        } else {
-            game.destroyRuntimeObjectGraph(better);
-            creature.equip(slot, item);
-        }
-    }
-    return swapped;
-}
-
-// Nothing a stand-in holds is loot: it never reaches a body bag.
-void lockItems(Creature &creature) {
-    for (const auto &[slot, item] : creature.equipment()) {
-        if (item) {
-            item->setDropable(false);
-        }
-    }
-}
-
 } // namespace
 
 // Host
@@ -357,83 +299,15 @@ bool CoopSession::isStandIn(uint32_t creatureId) const {
     return isHost() && creatureId != 0 && _standInSource.count(creatureId) != 0;
 }
 
-bool CoopSession::ordinaryHub() const {
-    auto module = _game.module();
-    return !usesGuestCharacters() && module &&
-           (boost::iequals(module->name(), "tar_m02af") || boost::iequals(module->name(), "ebo_m12aa"));
-}
-
-std::vector<int> CoopSession::hubDeparturePreferences() const {
-    std::vector<int> result;
-    if (!isHost() || !ordinaryHub()) return result;
-    for (const auto &[connection, client] : _clients) {
-        if (!client.welcomed || !hostApproved(client)) continue;
-        auto remembered = _partyPreferences.find(client.name);
-        if (remembered == _partyPreferences.end()) continue;
-        int npc = remembered->second;
-        RosterIdentity identity {RosterKind::Npc, npc};
-        if (_game.party().isRosterAvailable(identity) && _game.party().isRosterSelectable(identity) &&
-            std::find(result.begin(), result.end(), npc) == result.end()) result.push_back(npc);
-    }
-    return result;
-}
-
-namespace {
-
-// The guest seats a checkpoint without a "seats" entry recorded (saves from
-// before issue #28): one per remembered player, at least one for a Paired
-// pair, none (unknown) when it remembers nobody.
-int derivedLayoutSeats(size_t players, bool paired) {
-    int seats = static_cast<int>(std::min<size_t>(players, 64));
-    if (paired) seats = std::max(seats, 1);
-    return seats > 0 ? seats : -1;
-}
-
-} // namespace
-
-int CoopSession::savedLayoutSeats() const {
-    if (freeMode()) return -1;
-    int seats = _layoutSeats;
-    if (pairedMode()) {
-        if (_pairedGuestNpc >= 0) seats = std::max(seats, 1);
-    } else {
-        seats = std::max(seats, static_cast<int>(_seatHolders.size()));
-    }
-    // Hosting a save in a smaller layout records that layout: a later, larger
-    // session confirms its extra seat again.
-    return std::min(seats, std::max(_config.maxClients, 0));
-}
-
-bool CoopSession::hostSeatAvailable(const HostClient &client) const {
-    if (pairedMode() || freeMode() || _layoutSeats < 0) return true;
-    if (_seatHolders.count(client.name)) return true;
-    return static_cast<int>(_seatHolders.size()) < _layoutSeats;
-}
-
-void CoopSession::onHostPartySelectionConfirmed() {
-    if (!isHost() || pairedMode() || freeMode()) return;
-    bool seated = false;
-    for (auto &[connection, client] : _clients) {
-        if (!client.welcomed || !client.seatPending) continue;
-        client.seatPending = false;
-        _seatHolders.insert(client.name);
-        seated = true;
-        info("Co-op: the host confirmed the party; " + client.name + " takes a seat in the layout");
-    }
-    if (seated) hostUpdateSlots();
-}
-
 std::string CoopSession::serializePartyPreferences() const {
     const bool hasPairedPreference = _pairedGuestNpc >= 0;
-    const int seats = savedLayoutSeats();
-    if (_partyPreferences.empty() && !hasPairedPreference && seats <= 0 && _pooledGuestFiles.empty()) return {};
-    boost::json::object players;
-    for (const auto &[name, npc] : _partyPreferences) players[name] = npc;
-    boost::json::object preferences {{"version", 1}, {"players", std::move(players)}};
+    if (!hasPairedPreference && _pooledGuestFiles.empty()) return {};
+    // "players" stays, empty, so an older build still reads the file: Story
+    // Mode's per-player companions went with issue #245.
+    boost::json::object preferences {{"version", 1}, {"players", boost::json::object()}};
     if (hasPairedPreference) preferences["pairedNpc"] = _pairedGuestNpc;
-    // Written only where the older reading would get it wrong, so saves that
-    // need no "seats" stay byte-identical and readable by older builds.
-    if (seats > 0 && seats != derivedLayoutSeats(_partyPreferences.size(), hasPairedPreference)) preferences["seats"] = seats;
+    // Two-player only (issue #245): no "seats" entry. Host Co-op has one guest
+    // seat, so the seat count a Three-Player checkpoint recorded is not written.
     // Paired Mode (#209): the guest files whose bag this campaign pooled, as
     // hex strings (a JSON number cannot hold every 64-bit value).
     if (!_pooledGuestFiles.empty()) {
@@ -450,12 +324,7 @@ std::string CoopSession::serializePartyPreferences() const {
 
 bool CoopSession::restorePartyPreferences(const std::string &text) {
     // Loading an earlier or retail save must never inherit future preferences.
-    _partyPreferences.clear();
     _pairedGuestNpc = -1;
-    // The layout follows the loaded checkpoint: seats confirmed before the load
-    // are not carried into it.
-    _layoutSeats = -1;
-    _seatHolders.clear();
     // Which guest bags were pooled belongs to the checkpoint too: an earlier
     // save's party pool does not hold them (#209).
     _pooledGuestFiles.clear();
@@ -468,10 +337,10 @@ bool CoopSession::restorePartyPreferences(const std::string &text) {
             client.pending.clear();
             client.steer = Steer();
             client.steerSeen = false;
+            client.steerTimeline.reset();
             client.steerApplied = false;
             client.handedOver.clear();
             client.viewing = 0;
-            client.seatPending = false;
         }
     }
     if (text.empty()) return true;
@@ -481,6 +350,8 @@ bool CoopSession::restorePartyPreferences(const std::string &text) {
     auto version = value.as_object().if_contains("version");
     auto players = value.as_object().if_contains("players");
     auto pairedNpc = value.as_object().if_contains("pairedNpc");
+    // A Three-Player checkpoint's "seats" (issue #28) is still checked, so a
+    // malformed file is refused as before, but Host Co-op seats one guest.
     auto seats = value.as_object().if_contains("seats");
     if (!version || !version->is_int64() || version->as_int64() != 1 ||
         !players || !players->is_object() || players->as_object().size() > 64) return false;
@@ -502,22 +373,13 @@ bool CoopSession::restorePartyPreferences(const std::string &text) {
             if (fingerprint != 0) pooled.insert(fingerprint);
         }
     }
-    std::map<std::string, int> parsed;
+    // A Three-Player checkpoint's per-player companions are still checked, so a
+    // malformed file is refused as before, but Host Co-op does not use them.
     for (const auto &[name, slot] : players->as_object()) {
         if (name.empty() || name.size() > 128 || !slot.is_int64() || slot.as_int64() < 0 || slot.as_int64() >= 12) return false;
-        parsed.emplace(std::string(name.data(), name.size()), static_cast<int>(slot.as_int64()));
     }
-    _partyPreferences = std::move(parsed);
     _pooledGuestFiles = std::move(pooled);
-    // Keep the Paired choice if a host saves again in Three-Player mode.
     if (pairedNpc) _pairedGuestNpc = static_cast<int>(pairedNpc->as_int64());
-    _layoutSeats = seats ? static_cast<int>(seats->as_int64()) : derivedLayoutSeats(_partyPreferences.size(), pairedNpc != nullptr);
-    // The players the checkpoint remembers hold its seats, unless it recorded
-    // fewer seats than names (a Three-Player campaign saved in Host Co-op):
-    // then the first guests seated take them.
-    if (_layoutSeats > 0 && _partyPreferences.size() <= static_cast<size_t>(_layoutSeats)) {
-        for (const auto &[name, npc] : _partyPreferences) _seatHolders.insert(name);
-    }
     return true;
 }
 
@@ -529,15 +391,7 @@ bool CoopSession::hostEligibleCompanion(int npc, const std::shared_ptr<Creature>
         module->area()->isObjectPendingDestruction(*creature)) {
         return false;
     }
-    if (ordinaryHub()) {
-        // Only an explicit roster binding proves identity. A similar tag or template
-        // on a native plot actor is not authority to take it over.
-        auto identity = party.rosterIdentity(*creature);
-        if (!identity || identity->kind != RosterKind::Npc || identity->slot != npc || creature->isDead() ||
-            !creature->isCommandable() || creature->isInConversation() ||
-            std::any_of(creature->actions().begin(), creature->actions().end(),
-                        [](const auto &action) { return !action->isUserAction(); })) return false;
-    } else if (party.getMemberByNPC(npc) != creature) {
+    if (party.getMemberByNPC(npc) != creature) {
         return false;
     }
     const auto &objects = module->area()->objects();
@@ -545,13 +399,6 @@ bool CoopSession::hostEligibleCompanion(int npc, const std::shared_ptr<Creature>
 }
 
 uint32_t CoopSession::hostControlledId(const HostClient &client) const {
-    if (!usesGuestCharacters()) {
-        if (client.slot.status != SlotStatus::Assigned || !client.slot.creatureId || !hostApproved(client)) {
-            return 0;
-        }
-        auto actor = _game.getObjectById<Creature>(client.slot.creatureId);
-        return hostEligibleCompanion(client.slot.npc, actor) ? client.slot.creatureId : 0;
-    }
     if (client.slot.status == SlotStatus::Assigned) {
         if (!pairedMode()) {
             return client.slot.creatureId;
@@ -569,7 +416,7 @@ uint32_t CoopSession::hostControlledId(const HostClient &client) const {
             }
         }
     }
-    return client.guestId ? client.guestId : client.standIn;
+    return client.guestId;
 }
 
 bool CoopSession::isPairedGuestCompanion(uint32_t creatureId) const {
@@ -638,30 +485,12 @@ SlotAssign CoopSession::hostEffectiveSlot(const HostClient &client) const {
             return SlotAssign();
         }
     }
-    if (!usesGuestCharacters()) {
-        if (client.slot.status == SlotStatus::Assigned && !hostControlledId(client)) {
-            SlotAssign released;
-            released.status = SlotStatus::Released;
-            return released;
-        }
-        return client.slot;
-    }
     if (client.guestId) {
         SlotAssign slot;
         slot.status = SlotStatus::Guest;
         slot.npc = -1;
         slot.creatureId = client.guestId;
         if (auto object = _game.getObjectById(client.guestId)) {
-            slot.tag = object->tag().substr(0, kMaxStringBytes);
-        }
-        return slot;
-    }
-    if (client.standIn && client.slot.status != SlotStatus::Assigned && client.slot.status != SlotStatus::Declined) {
-        SlotAssign slot;
-        slot.status = SlotStatus::StandIn;
-        slot.npc = -1;
-        slot.creatureId = client.standIn;
-        if (auto object = _game.getObjectById(client.standIn)) {
             slot.tag = object->tag().substr(0, kMaxStringBytes);
         }
         return slot;
@@ -761,169 +590,6 @@ std::string CoopSession::hostStandInPause() const {
     return std::string();
 }
 
-void CoopSession::hostUpdateStandIns() {
-    if (_inModuleSnapshot) {
-        return;
-    }
-    if (!freeMode()) {
-        // Campaign guests use real recruited companions only. A missing role
-        // means spectating, never manufacturing a substitute story actor.
-        _standInPause = "spectating";
-        for (auto &[connection, client] : _clients) {
-            if (client.standIn) hostDespawnStandIn(client, false);
-            client.pastStandIns.clear();
-        }
-        return;
-    }
-    _standInPause = hostStandInPause();
-    auto leader = _game.party().getLeader();
-    int index = 0;
-    for (auto &[connection, client] : _clients) {
-        if (!client.welcomed) {
-            continue;
-        }
-        // Design item 12 and "Lost companion": a player with no companion
-        // free plays a stand-in, once the host has let them in.
-        bool wants = client.slotRequested && client.slotAnswered && client.slot.status != SlotStatus::Assigned &&
-                     client.slot.status != SlotStatus::Declined && client.approval != HostClient::Approval::Pending &&
-                     client.approval != HostClient::Approval::Declined;
-        std::shared_ptr<Creature> existing = client.standIn ? _game.getObjectById<Creature>(client.standIn) : nullptr;
-        if (client.standIn && (!existing || !existing->isRuntimeLive())) {
-            hostReleaseStandInIds(client.standIn);
-            client.standIn = 0;
-            existing.reset();
-        }
-        bool out = wants && _standInPause.empty() && leader;
-        if (existing && out && !_standInTemplate.count(existing->id())) {
-            // The party is down to someone else now (a script handed control
-            // to another character): a clone becomes a copy of them.
-            auto source = _standInSource.find(existing->id());
-            if (source == _standInSource.end() || source->second != leader->id()) {
-                hostDespawnStandIn(client, false);
-                existing.reset();
-            }
-        }
-        if (existing && out && _standInTemplate.count(existing->id())) {
-            // The party levelled: so does a copy or the character of the place.
-            int target = hostPartyLevel();
-            if (existing->attributes().getAggregateLevel() < target) {
-                int maxBefore = existing->maxHitPoints();
-                int added = autoLevelCreature(_game, *existing, target);
-                existing->setCurrentHitPoints(existing->currentHitPoints() + std::max(0, existing->maxHitPoints() - maxBefore));
-                existing->setCurrentForcePoints(existing->maxForcePoints());
-                client.castLevel = existing->attributes().getAggregateLevel();
-                if (added) {
-                    info("Co-op: " + client.name + "'s stand-in levels with the party to " + std::to_string(client.castLevel));
-                }
-            }
-        }
-        if (!out && existing) {
-            hostDespawnStandIn(client, true);
-        } else if (out && !existing) {
-            hostSpawnStandIn(client, *leader, index);
-        }
-        if (wants) {
-            ++index;
-        }
-        if (client.slotAnswered) {
-            hostSendSlot(client, false);
-        }
-    }
-}
-
-std::shared_ptr<Creature> CoopSession::hostSpawnStandIn(HostClient &client, const Creature &source, int index) {
-    auto module = _game.module();
-    if (!module || !module->area()) {
-        return nullptr;
-    }
-    auto &area = *module->area();
-    std::shared_ptr<Creature> standIn;
-    std::string templ;
-    const auto &cast = hostDecideCast(client);
-    if (cast.kind == CoopCastKind::Copy) {
-        standIn = hostBuildCastStandIn(client, cast, templ);
-        if (!standIn) {
-            client.cast.kind = CoopCastKind::Clone;
-            client.cast.reason += "; its build failed, so a copy of the solo character";
-        }
-    }
-    if (!standIn) try {
-        standIn = _game.newCreature();
-        standIn->setPC(false); // MERGE-NOTE(tests): upstream creatures start as PCs, whose maximum is a level history we do not build
-        standIn->setTag("coop_standin_" + std::to_string(client.clientId));
-        // The guest's own name: tags, hover and the HUD show who plays it.
-        standIn->setName(client.name);
-        standIn->setGender(source.gender());
-        standIn->setAppearance(source.appearance());
-        if (source.headRow() >= 0) {
-            standIn->setHeadOverride(source.headRow());
-        }
-        try {
-            standIn->loadAppearance();
-        } catch (const std::exception &e) {
-            // Without its model it still plays; the client builds its own look.
-            warn(std::string("Co-op: the stand-in's appearance did not load: ") + e.what());
-        }
-        standIn->setFaction(Faction::Player);
-        // A copy of the solo character: class levels, abilities, skills,
-        // feats and powers, hit and force points, and the equipped gear.
-        standIn->attributes() = source.attributes();
-        standIn->setGoodEvil(source.goodEvil());
-        standIn->setMaxHitPoints(source.hitPoints());
-        standIn->setCurrentHitPoints(standIn->maxHitPoints());
-        standIn->addBaseForcePoints(source.forcePoints());
-        standIn->setCurrentForcePoints(standIn->maxForcePoints());
-        for (const auto &[slot, item] : source.equipment()) {
-            if (!item) {
-                continue;
-            }
-            auto copy = _game.newItemClone(*item);
-            if (copy && !standIn->equip(slot, copy)) {
-                _game.destroyRuntimeObjectGraph(copy);
-            }
-        }
-        // Not in the party table (K2's puppet mechanism): party counts and
-        // checks still see the solo character alone.
-        standIn->setPuppet(true);
-    } catch (const std::exception &e) {
-        warn(std::string("Co-op: cannot build a stand-in: ") + e.what());
-        return nullptr;
-    }
-    // Back after a scene or a save: where it stood, while that spot still
-    // joins the solo character; else beside the solo character.
-    bool returned = hostPlaceAtAwaySpot(client, *standIn, source);
-    bool placed = returned || hostPlaceBesideLeader(*standIn, source, index, client.name + "'s stand-in");
-    if (!returned) {
-        standIn->setFacing(source.getFacing());
-    }
-    area.add(standIn);
-    if (client.standInHp > 0) {
-        // Back after a conversation or a save in the same module visit: the
-        // stand-in keeps its wounds.
-        standIn->setCurrentHitPoints(std::min(client.standInHp, standIn->maxHitPoints()));
-    }
-    client.standInHp = 0;
-    client.standIn = standIn->id();
-    _standInSource[standIn->id()] = source.id();
-    client.castTemplate = templ;
-    client.castLevel = standIn->attributes().getAggregateLevel();
-    if (!templ.empty()) {
-        _standInTemplate[standIn->id()] = templ;
-    }
-    hostMarkApproved(client); // only a player the host let in gets a stand-in
-    if (templ.empty()) {
-        info("Co-op: " + client.name + " plays a stand-in of " + source.tag() + " (id " + std::to_string(standIn->id()) + ")" +
-             (placed ? "" : " on the solo character's spot"));
-    } else {
-        info("Co-op: " + client.name + " plays " + standIn->name() + " (" + coopCastKindName(client.cast.kind) + ", " + templ +
-             ", level " + std::to_string(client.castLevel) + ", id " + std::to_string(standIn->id()) + "): " + client.cast.reason);
-    }
-    return standIn;
-}
-
-// The exits: a transition, or a trigger whose script leaves the module (the
-// Ebon Hawk's ramp). Inside one, the first step of the character's player
-// would take it; by one's mouth, it stands in the party's way out.
 std::vector<CoopSession::HostExit> CoopSession::hostAreaExits(Area &area) const {
     std::vector<HostExit> exits;
     for (const auto &object : area.getObjectsByType(ObjectType::Trigger)) {
@@ -1064,198 +730,9 @@ bool CoopSession::hostPlaceBesideLeader(Creature &creature, const Creature &lead
     return true;
 }
 
-void CoopSession::hostDespawnStandIn(HostClient &client, bool remember) {
-    if (!client.standIn) {
-        return;
-    }
-    uint32_t id = client.standIn;
-    client.standIn = 0;
-    hostReleaseStandInIds(id);
-    client.pastStandIns.push_back(id);
-    if (client.pastStandIns.size() > 8) {
-        client.pastStandIns.erase(client.pastStandIns.begin());
-    }
-    if (client.viewing) {
-        hostSendContainer(client, false);
-        client.viewing = 0;
-        client.viewSent.clear();
-    }
-    auto creature = _game.getObjectById<Creature>(id);
-    auto module = _game.module();
-    if (!creature || !module || !module->area()) {
-        return;
-    }
-    client.standInHp = remember && !creature->isDead() ? creature->currentHitPoints() : 0;
-    if (remember) {
-        hostRememberAwaySpot(client, *creature);
-    } else {
-        client.away = HostClient::AwaySpot();
-    }
-    creature->clearAllActions();
-    module->area()->destroyObject(*creature);
-    flushDestroyedObjects(*module->area());
-    info("Co-op: " + client.name + "'s stand-in went away (" + (_standInPause.empty() ? "replaced" : _standInPause) + ")");
-}
-
-// Who a stand-in is (coopcast.h)
-
-int CoopSession::hostPartyLevel() const {
-    auto player = _game.party().player();
-    if (!player) {
-        player = _game.party().getLeader();
-    }
-    return player ? std::max(1, player->attributes().getAggregateLevel()) : 1;
-}
-
-CoopCastInput CoopSession::hostCastInput(const HostClient &client) const {
-    CoopCastInput input;
-    auto module = _game.module();
-    input.module = module ? module->name() : std::string();
-    auto &party = _game.party();
-    for (const auto &member : party.members()) {
-        if (member.creature) {
-            input.partyRoles.insert(coopClassRole(member.creature->attributes().getEffectiveClass()));
-        }
-        if (member.npc != kNpcPlayer) {
-            input.partyNpcs.insert(member.npc);
-        }
-    }
-    for (const auto &[connection, other] : _clients) {
-        if (&other == &client || !other.welcomed || other.castModule != input.module) {
-            continue;
-        }
-        if (other.cast.kind == CoopCastKind::Copy) {
-            input.takenNpcs.insert(other.cast.npc);
-            input.partyRoles.insert(other.cast.role);
-        }
-    }
-    // The companions the module has as NPCs (their tags, templates or names).
-    if (module && module->area()) {
-        for (const auto &object : module->area()->objects()) {
-            if (!object || object->type() != ObjectType::Creature || !object->isRuntimeLive() || party.isMember(*object) ||
-                _standInSource.count(object->id())) {
-                continue;
-            }
-            auto tag = boost::to_lower_copy(object->tag());
-            auto templ = boost::to_lower_copy(object->blueprintResRef());
-            auto name = boost::to_lower_copy(static_cast<const Creature &>(*object).name());
-            for (const auto &entry : coopRoster()) {
-                auto first = boost::to_lower_copy(std::string(entry.name));
-                bool named = name == first || name.rfind(first + " ", 0) == 0;
-                if (named || tag.find(entry.key) != std::string::npos || templ.find(entry.key) != std::string::npos) {
-                    input.presentNpcs.insert(entry.npc);
-                }
-            }
-        }
-    }
-    input.globalBoolean = [this](const std::string &name) { return _game.getGlobalBoolean(name); };
-    return input;
-}
-
-const CoopCastChoice &CoopSession::hostDecideCast(HostClient &client) {
-    auto module = _game.module();
-    std::string name = module ? module->name() : std::string();
-    if (client.cast.kind != CoopCastKind::None && client.castModule == name) {
-        if (client.cast.kind != CoopCastKind::Copy) {
-            return client.cast;
-        }
-        auto why = coopCopyExclusion(hostCastInput(client), client.cast.npc);
-        if (why.empty()) {
-            return client.cast; // the same character across conversations and saves
-        }
-        info("Co-op: " + client.name + "'s " + client.cast.name + " no longer fits: " + why);
-    }
-    client.cast = chooseCoopCast(hostCastInput(client));
-    client.castModule = name;
-    std::string skipped;
-    for (const auto &[who, why] : client.cast.skipped) {
-        skipped += (skipped.empty() ? "" : "; ") + who + " " + why;
-    }
-    info("Co-op: " + client.name + " gets " + coopCastKindName(client.cast.kind) + " " + client.cast.name + ": " +
-         client.cast.reason + (skipped.empty() ? std::string() : " (not: " + skipped + ")"));
-    return client.cast;
-}
-
-std::shared_ptr<Creature> CoopSession::hostBuildCastStandIn(HostClient &client, const CoopCastChoice &cast, std::string &templ) {
-    std::shared_ptr<Creature> standIn;
-    int level = hostPartyLevel();
-    try {
-        auto utc = _game.services().resource.gffs.get(cast.templ, resource::ResType::Utc);
-        if (!utc) {
-            warn("Co-op: no template " + cast.templ + " for " + client.name + "'s stand-in");
-            return nullptr;
-        }
-        standIn = _game.newCreature();
-        standIn->setPC(false); // MERGE-NOTE(tests): upstream creatures start as PCs, whose maximum is a level history we do not build
-        try {
-            standIn->loadFromBlueprint(cast.templ);
-        } catch (const std::exception &e) {
-            // Without its model it still plays; the client builds its own look.
-            warn("Co-op: " + cast.templ + "'s appearance did not load: " + e.what());
-        }
-        // The template's own gear, slot by slot (Equip_ItemList: the struct
-        // id is the slot's bit), then what the story hands the companion.
-        clearItems(_game, *standIn);
-        for (const auto &entry : utc->getList("Equip_ItemList")) {
-            uint32_t bits = entry->type();
-            if (bits == 0 || (bits & (bits - 1)) != 0) {
-                continue;
-            }
-            int slot = 0;
-            while (bits > 1) {
-                bits >>= 1;
-                ++slot;
-            }
-            equipNew(_game, *standIn, slot, boost::to_lower_copy(entry->getString("EquippedRes")));
-        }
-        if (const auto *entry = coopRosterEntry(cast.npc); entry && entry->kitItem && !standIn->getEquippedItem(entry->kitSlot)) {
-            equipNew(_game, *standIn, entry->kitSlot, entry->kitItem);
-        }
-        tierGear(_game, *standIn, cast.tier);
-        scrubStandIn(*standIn);
-        autoLevelCreature(_game, *standIn, level);
-        templ = cast.templ;
-    } catch (const std::exception &e) {
-        warn(std::string("Co-op: cannot build ") + cast.name + " for " + client.name + ": " + e.what());
-        if (standIn) {
-            _game.destroyRuntimeObjectGraph(standIn);
-        }
-        return nullptr;
-    }
-    standIn->setTag("coop_standin_" + std::to_string(client.clientId));
-    standIn->setPuppet(true);
-    lockItems(*standIn);
-    standIn->setCurrentHitPoints(standIn->maxHitPoints());
-    standIn->setCurrentForcePoints(standIn->maxForcePoints());
-    return standIn;
-}
-
 void CoopSession::hostReleaseStandInIds(uint32_t id) {
     _standInSource.erase(id);
     _standInTemplate.erase(id);
-}
-
-bool CoopSession::isStandInItem(uint32_t itemId) const {
-    if (!isHost() || !itemId || freeMode()) {
-        return false;
-    }
-    for (const auto &[connection, client] : _clients) {
-        auto creature = client.standIn ? _game.getObjectById<Creature>(client.standIn) : nullptr;
-        if (!creature) {
-            continue;
-        }
-        for (const auto &[slot, item] : creature->equipment()) {
-            if (item && item->id() == itemId) {
-                return true;
-            }
-        }
-        for (const auto &item : creature->items()) {
-            if (item && item->id() == itemId) {
-                return true;
-            }
-        }
-    }
-    return false;
 }
 
 void CoopSession::beginModuleSnapshot() {
@@ -1263,11 +740,9 @@ void CoopSession::beginModuleSnapshot() {
         return;
     }
     _inModuleSnapshot = true;
-    // Stand-ins are never saved: they are rebuilt beside the solo character.
     auto pause = _standInPause;
     _standInPause = "snapshot";
     for (auto &[connection, client] : _clients) {
-        hostDespawnStandIn(client, true);
         if (client.guestId) {
             // Guests keep their state in the host's record, never in the save.
             // The save skips the character (Creature::isSaveExcluded) and

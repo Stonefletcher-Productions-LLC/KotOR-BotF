@@ -41,6 +41,9 @@ namespace game {
 // the same seed. Matches the first-shot angle in conversation.cpp.
 static constexpr int kReplicaFirstShotCameraAngle = 2;
 static constexpr size_t kMaxEndHistory = 256;
+// A replica's pick holds further picks of the same entry this long at most
+// (a reply that leads back to the same entry shows no new one).
+static constexpr std::chrono::milliseconds kReplicaPickHold {1000};
 
 void Conversation::updateSimulation(float dt) {
     if (_replica) {
@@ -122,11 +125,25 @@ bool Conversation::handleReplicaInput(const input::Event &event) {
 void Conversation::pickReplicaReply(int index) {
     // A co-op client watches: the host picks, unless the host handed this
     // player the terminal (then the pick goes to the host).
-    if (auto *coop = _game.coop()) {
-        if (!coop->clientPickReply(index)) {
-            debug(LogChannel::Conversation, "Reply %d not sent: this player has no terminal", index);
-        }
+    auto *coop = _game.coop();
+    if (!coop) {
+        return;
     }
+    // One pick an entry: the host's answer shows a moment later (the round
+    // trip and the picture's delay), and a second press meanwhile would pick
+    // a reply of the entry after, at the same row, unseen.
+    const int entry = currentEntryIndex();
+    const auto now = std::chrono::steady_clock::now();
+    if (entry >= 0 && entry == _replicaPickEntry && now - _replicaPickAt < kReplicaPickHold) {
+        debug(LogChannel::Conversation, "Reply %d not sent: a pick for entry %d is on its way", index, entry);
+        return;
+    }
+    if (!coop->clientPickReply(index)) {
+        debug(LogChannel::Conversation, "Reply %d not sent: this player has no terminal", index);
+        return;
+    }
+    _replicaPickEntry = entry;
+    _replicaPickAt = now;
 }
 
 void Conversation::startReplica(const std::shared_ptr<Dialog> &dialog, const std::shared_ptr<Object> &owner) {
@@ -145,6 +162,7 @@ void Conversation::startReplica(const std::shared_ptr<Dialog> &dialog, const std
     seedCameraAngles();
     _replies.clear();
     _entryEnded = false;
+    _replicaPickEntry = -1;
     if (owner) {
         owner->setIsInConversation(true);
     }
@@ -174,22 +192,32 @@ void Conversation::showReplicaEntry(int entry, const std::vector<int> &replies, 
     if (newEntry) {
         _currentEntry = &_dialog->getEntry(entry);
         _entryEnded = false;
+        _replicaPickEntry = -1; // the host moved on: this entry's replies may be picked
         setMessage(_game.substituteCustomTokens(_currentEntry->text));
     }
     _placeableCamera = placeableCamera;
-    _replies.clear();
+    std::vector<const Dialog::EntryReply *> listed;
     for (int index : replies) {
         if (index >= 0 && index < static_cast<int>(_dialog->replies.size())) {
-            _replies.push_back(&_dialog->getReply(index));
+            listed.push_back(&_dialog->getReply(index));
         }
     }
     // A sole reply whose text resolves to nothing is taken when the entry ends.
-    _autoPickFirstReply = _replies.size() == 1ll && _game.substituteCustomTokens(_replies.front()->text).empty();
-    refreshReplies();
+    const bool autoPick = listed.size() == 1ll && _game.substituteCustomTokens(listed.front()->text).empty();
+    // The host's state comes again whenever any of it changes (the entry
+    // ending, a camera cut): the same replies again are left as listed, so
+    // the list is not built anew under the pointer and keeps its selection.
+    if (newEntry || listed != _replies || autoPick != _autoPickFirstReply) {
+        _replies = std::move(listed);
+        _autoPickFirstReply = autoPick;
+        refreshReplies();
+    }
     if (newEntry) {
         // MERGE-NOTE: the replica plays the entry's own sound, without the
         // TSL sound variation number the host draws.
-        loadVoiceOver(_currentEntry->sound);
+        // Decoded off the main thread: the host times the line, so nothing
+        // here waits on the voice, and its decode is not this frame's to pay.
+        loadVoiceOver(_currentEntry->sound, true);
         // The replica frames its entries by the host's rules. The drawn
         // camera angle is the replica's own draw from the same seed, not
         // replicated; it can differ from the host's after reply lists the

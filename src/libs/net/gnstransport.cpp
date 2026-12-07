@@ -8,6 +8,7 @@
 #include <chrono>
 #include <cstdlib>
 #include <cstdio>
+#include <cstring>
 #include <deque>
 #include <map>
 #include <mutex>
@@ -42,6 +43,31 @@ NetworkSimulation g_simulation;
 // allocation) takes longer than a direct connect, so its budget is larger.
 constexpr int kTimeoutConnectedMs = 12000;
 constexpr int kTimeoutInitialMs = 20000;
+// The send rate, in bytes a second (the library's default is 256 KB/s, and it
+// estimates nothing: minimum and maximum are set alike, as its header asks).
+// The library spends it through a token bucket one packet deep, so the rate
+// is also how fast one message of several packets leaves: at 256 KB/s a full
+// snapshot of 15 KB went out over 59 ms, two host ticks, and at this rate it
+// takes 15 ms. Play sends 16 KB/s on average and peaked at 65 KB/s (playtest
+// 2026-12-06), so the rate never queues it.
+constexpr int kSendRateBytesPerSecond = 1024 * 1024;
+// What may wait to be sent before a send is refused (default 512 KB). A
+// refused reliable message is lost for good, so this holds two of the largest
+// message a host sends (kMaxHostMessageBytes); snapshots are held back long
+// before (CoopConfig::snapshotBacklogBytes).
+constexpr int kSendBufferBytes = 2 * 1024 * 1024;
+// Every send asks for no Nagle delay; the timer (default 5 ms) is off as
+// well, so no send can wait on it.
+constexpr int kNagleTimeUsec = 0;
+// Two lanes each way. Unreliable messages (snapshots, their acks) go on the
+// first and reliable ones on the second, which is sent only while the first
+// is empty: a large reliable message (a module's load list, an inventory, a
+// map) no longer stands in front of the snapshots queued after it. The
+// library's queue is otherwise one, in the order sent, at the send rate.
+// Reliable messages keep their order among themselves.
+constexpr int kLanes = 2;
+constexpr int kLaneUnreliable = 0; // lane 0 has no overhead on the wire: the most frequent traffic
+constexpr int kLaneReliable = 1;
 // Closing waits up to this long for what is queued (a session's goodbye) to
 // reach the peers and be acknowledged, so a host that quits tells its guests
 // instead of leaving them to time out (playtest 2026-12-06).
@@ -429,6 +455,7 @@ public:
                 // connected now, or its first reliable message (the
                 // Hello) would be dropped here for good.
                 _connections.insert(event.connection);
+                prepareConnection(event.connection);
                 TransportEvent connected;
                 connected.type = TransportEventType::Connected;
                 connected.connection = event.connection;
@@ -451,10 +478,29 @@ public:
         if (!_connections.count(connection)) {
             return false;
         }
+        // No Nagle: the library's service thread is woken at once and puts
+        // the message on the wire, whatever the frame goes on to do.
         int flags = mode == SendMode::Reliable ? (k_nSteamNetworkingSend_Reliable | k_nSteamNetworkingSend_NoNagle)
                                                : k_nSteamNetworkingSend_UnreliableNoNagle;
-        auto result = _sockets->SendMessageToConnection(connection, data.data(), static_cast<uint32>(data.size()), flags, nullptr);
-        if (result != k_EResultOK) {
+        bool sent = false;
+        if (_laned.count(connection)) {
+            // A lane is named on the message itself, so it is built here.
+            auto *message = SteamNetworkingUtils()->AllocateMessage(static_cast<int>(data.size()));
+            if (message) {
+                if (!data.empty()) {
+                    std::memcpy(message->m_pData, data.data(), data.size());
+                }
+                message->m_conn = connection;
+                message->m_nFlags = flags;
+                message->m_idxLane = static_cast<uint16>(mode == SendMode::Reliable ? kLaneReliable : kLaneUnreliable);
+                int64 result = 0;
+                _sockets->SendMessages(1, &message, &result, true); // the library frees it either way
+                sent = result > 0;
+            }
+        } else {
+            sent = _sockets->SendMessageToConnection(connection, data.data(), static_cast<uint32>(data.size()), flags, nullptr) == k_EResultOK;
+        }
+        if (!sent) {
             ++_stats.sendsRefused; // k_EResultLimitExceeded: the send buffer is full
             return false;
         }
@@ -508,6 +554,7 @@ public:
         if (!_connections.erase(connection)) {
             return;
         }
+        _laned.erase(connection);
         // Linger so a final reject or bye still reaches the peer.
         _sockets->CloseConnection(connection, 0, reason.c_str(), true);
         TransportEvent event;
@@ -535,12 +582,32 @@ public:
         return static_cast<size_t>(std::max(0, status.m_cbPendingReliable) + std::max(0, status.m_cbPendingUnreliable));
     }
 
+    size_t pendingUnreliableBytes(ConnectionId connection) const override {
+        if (!_laned.count(connection)) {
+            return pendingBytes(connection); // one queue: everything stands in front
+        }
+        SteamNetConnectionRealTimeStatus_t status;
+        if (_sockets->GetConnectionRealTimeStatus(connection, &status, 0, nullptr) != k_EResultOK) {
+            return 0;
+        }
+        return static_cast<size_t>(std::max(0, status.m_cbPendingUnreliable));
+    }
+
     LinkQuality linkQuality(ConnectionId connection) const override {
         LinkQuality link;
         SteamNetConnectionRealTimeStatus_t status;
-        if (_sockets->GetConnectionRealTimeStatus(connection, &status, 0, nullptr) != k_EResultOK) {
+        SteamNetConnectionRealTimeLaneStatus_t lanes[kLanes];
+        bool laned = _laned.count(connection) > 0;
+        if (_sockets->GetConnectionRealTimeStatus(connection, &status, laned ? kLanes : 0, laned ? lanes : nullptr) != k_EResultOK) {
             return link;
         }
+        if (laned) {
+            link.lanes = true;
+            link.unreliableQueueUsec = lanes[kLaneUnreliable].m_usecQueueTime;
+            link.reliableQueueUsec = lanes[kLaneReliable].m_usecQueueTime;
+        }
+        link.packetBytes = kTransportPacketBytes;
+        link.unfragmentedBytes = static_cast<int>(kUnfragmentedMessageBytes);
         link.valid = true;
         link.pingMs = status.m_nPing;
         link.qualityLocal = status.m_flConnectionQualityLocal;
@@ -631,6 +698,7 @@ public:
                 reone::info("Co-op: " + _race->status());
             }
             _accepted.erase(connection);
+            prepareConnection(connection); // again where its first message came before this: a no-op once it has lanes
             if (!_connections.insert(connection).second) {
                 break; // announced already, when its first message came in
             }
@@ -655,6 +723,7 @@ public:
         case k_ESteamNetworkingConnectionState_ProblemDetectedLocally: {
             bool known = _connections.erase(connection) > 0;
             _accepted.erase(connection);
+            _laned.erase(connection);
             if (!_host && !known && racing(connection)) {
                 // A route failed before connecting. While others run or wait,
                 // the guest keeps going; when it was the last, the join fails.
@@ -708,6 +777,7 @@ private:
     std::unique_ptr<RouteRace> _race;
     std::set<HSteamNetConnection> _connections;
     std::set<HSteamNetConnection> _accepted; // host: accepted, not yet connected
+    std::set<HSteamNetConnection> _laned;    // connections whose two send lanes are set up
     std::vector<TransportEvent> _pending;
     TransportStats _stats;
     std::string _description;
@@ -739,11 +809,36 @@ private:
     }
 
     std::vector<SteamNetworkingConfigValue_t> connectionOptions() const {
-        std::vector<SteamNetworkingConfigValue_t> options(3);
+        // Each end sets these for what it sends; a peer of an older build
+        // keeps the library's defaults its way, and the two still talk.
+        std::vector<SteamNetworkingConfigValue_t> options(8);
         options[0].SetPtr(k_ESteamNetworkingConfig_Callback_ConnectionStatusChanged, reinterpret_cast<void *>(onStatusChanged));
         options[1].SetInt32(k_ESteamNetworkingConfig_TimeoutConnected, kTimeoutConnectedMs);
         options[2].SetInt32(k_ESteamNetworkingConfig_TimeoutInitial, kTimeoutInitialMs);
+        options[3].SetInt32(k_ESteamNetworkingConfig_SendRateMin, kSendRateBytesPerSecond);
+        options[4].SetInt32(k_ESteamNetworkingConfig_SendRateMax, kSendRateBytesPerSecond);
+        options[5].SetInt32(k_ESteamNetworkingConfig_SendBufferSize, kSendBufferBytes);
+        options[6].SetInt32(k_ESteamNetworkingConfig_NagleTime, kNagleTimeUsec);
+        options[7].SetInt32(k_ESteamNetworkingConfig_MTU_PacketSize, kTransportPacketBytes);
         return options;
+    }
+
+    /** A connection that is up: its two send lanes (see kLanes). Without them it sends on one, as before. */
+    void prepareConnection(HSteamNetConnection connection) {
+        if (_laned.count(connection)) {
+            return;
+        }
+        const int priorities[kLanes] = {0, 1}; // a higher number waits for the lower ones
+        auto result = _sockets->ConfigureConnectionLanes(connection, kLanes, priorities, nullptr);
+        if (result == k_EResultOK) {
+            _laned.insert(connection);
+        } else {
+            warn("Co-op: no send lanes on this connection (result " + std::to_string(static_cast<int>(result)) +
+                 "): reliable messages and snapshots share one queue");
+        }
+        reone::info("Co-op: transport sends " + std::to_string(kSendRateBytesPerSecond / 1024) + " KB/s at most, packets of " +
+                    std::to_string(kTransportPacketBytes) + " bytes, a message of " + std::to_string(kUnfragmentedMessageBytes) +
+                    " bytes in one packet, " + (result == k_EResultOK ? "two lanes" : "one lane"));
     }
 
     void openServiceLink() {

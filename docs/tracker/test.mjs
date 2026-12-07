@@ -32,21 +32,18 @@ const template = await fs.readFile(path.join(here, 'index.template.html'), 'utf8
 const snapshot = JSON.parse(await fs.readFile(path.join(here, 'snapshot.json'), 'utf8'));
 const cards = renderModeCards(snapshot);
 const pairedCard = cards['coop-two-player.svg'];
-const threePlayerCard = cards['coop-three-player.svg'];
 assert.match(pairedCard, /<title id="title">Two players, four characters<\/title>/);
-assert.match(threePlayerCard, /<title id="title">Three players, three characters<\/title>/);
 assert.ok(pairedCard.includes('Four-character party and ownership'));
-assert.ok(!pairedCard.includes('Complete three-player campaign'));
-assert.ok(threePlayerCard.includes('Complete three-player campaign'));
-assert.ok(!threePlayerCard.includes('Four-character party and ownership'));
+assert.deepEqual(Object.keys(cards), ['coop-two-player.svg'], 'two-player only (#245): no Three-Player card');
 const roadmaps = renderRoadmaps(snapshot);
 const artifactRoadmaps = renderRoadmaps(snapshot, '.');
-for (const name of ['coop-two-player.svg', 'coop-three-player.svg', 'coop-status.svg']) {
+for (const name of ['coop-two-player.svg', 'coop-status.svg']) {
   assert.ok(roadmaps.includes('](../assets/' + name + ')'));
   assert.ok(artifactRoadmaps.includes('](./' + name + ')'));
 }
 assert.match(roadmaps, /## Help test[\s\S]*## Playtest evidence[\s\S]*## Issue index/);
-assert.match(roadmaps, /## Two players, four characters[\s\S]*## Three players, three characters[\s\S]*## Shared campaign validation/);
+assert.match(roadmaps, /## Two players, four characters[\s\S]*## Shared campaign validation/);
+assert.ok(!roadmaps.includes('## Three players'), 'two-player only (#245)');
 assert.equal(roadmaps.split('\n').filter(line => line.startsWith('| [#')).length, snapshot.issues.length);
 assert.ok(!renderRoadmaps(mapFixture).includes('<script>'));
 assert.ok(!/ \? /.test(roadmaps), 'roadmap separators must not be mojibake question marks');
@@ -55,8 +52,9 @@ const failedRoadmap = renderRoadmaps({...snapshot, receipts: [{title: 'Blocked r
 assert.ok(failedRoadmap.includes('**Failed** · Stalled'));
 assert.ok(failedRoadmap.includes('**Unknown** · x'));
 assert.ok(template.includes('failed:"Failed"') && template.includes('.pill.failed{'));
-assert.ok(snapshot.gates.some(g => g.id === 'three-player' && g.issues.includes(25)));
-assert.ok(template.includes('The host plays the protagonist and up to two guests each play a recruited companion.'));
+assert.ok(!snapshot.gates.some(g => g.id === 'three-player') && !snapshot.threePlayerGates, 'two-player only (#245)');
+assert.ok(template.includes('The host plays the protagonist and the guest plays their own character and a recruited companion.'));
+assert.ok(!template.includes('three-player'));
 assert.ok(template.includes('The host plays the protagonist and the guest creates their own character.'));
 assert.match(template, /<h2>Paired co-op<\/h2>[^\n]*<h2>Campaign baseline<\/h2>/);
 assert.ok(template.includes('/pull/61'));

@@ -260,10 +260,29 @@ TEST(NetProtocol, handshake_replies_round_trip) {
     EXPECT_EQ(RejectReason::FilesMismatchK1, rejectOut.reason);
     EXPECT_EQ(reject.detail, rejectOut.detail);
 
-    SlotRequest request {"end_trask"};
+    // Protocol 28 (issue #245): a slot request is its type byte alone; a 27
+    // client's companion tag after it is refused as trailing bytes.
+    SlotRequest request;
     SlotRequest requestOut;
-    ASSERT_TRUE(decode(encode(request), requestOut));
-    EXPECT_EQ("end_trask", requestOut.preferredTag);
+    auto requestBytes = encode(request);
+    ASSERT_EQ(1u, requestBytes.size());
+    ASSERT_TRUE(decode(requestBytes, requestOut));
+    auto withTag = requestBytes;
+    const std::string tag = "end_trask";
+    withTag.push_back(static_cast<uint8_t>(tag.size()));
+    withTag.push_back(0);
+    withTag.insert(withTag.end(), tag.begin(), tag.end());
+    EXPECT_FALSE(decode(withTag, requestOut));
+
+    Reject unchecked {RejectReason::FilesUnchecked, "guest"};
+    Reject uncheckedOut;
+    ASSERT_TRUE(decode(encode(unchecked), uncheckedOut));
+    EXPECT_EQ(RejectReason::FilesUnchecked, uncheckedOut.reason);
+    EXPECT_EQ("guest", uncheckedOut.detail);
+    EXPECT_STREQ("files_unchecked", rejectReasonName(RejectReason::FilesUnchecked));
+    auto pastUnchecked = encode(unchecked);
+    pastUnchecked[1] = static_cast<uint8_t>(RejectReason::FilesUnchecked) + 1;
+    EXPECT_FALSE(decode(pastUnchecked, uncheckedOut)) << "no reject reason past FilesUnchecked";
 
     SlotAssign slot {SlotStatus::Assigned, 0, 9, "end_trask"};
     SlotAssign slotOut;
@@ -272,6 +291,14 @@ TEST(NetProtocol, handshake_replies_round_trip) {
     EXPECT_EQ(9u, slotOut.creatureId);
     EXPECT_EQ("end_trask", slotOut.tag);
     expectEveryTruncationRejected<SlotAssign>(encode(slot));
+
+    // 5 was Story Mode's StandIn: refused since protocol 28.
+    auto standIn = encode(slot);
+    standIn[1] = 5;
+    EXPECT_FALSE(decode(standIn, slotOut));
+    auto guestSlot = encode(SlotAssign {SlotStatus::Guest, -1, 12, "coop_guest_1"});
+    ASSERT_TRUE(decode(guestSlot, slotOut));
+    EXPECT_EQ(SlotStatus::Guest, slotOut.status);
 }
 
 TEST(NetProtocol, handshake_decoders_reject_invalid_values) {
@@ -1654,6 +1681,72 @@ TEST(NetTransport, socket_host_and_client_exchange_messages_over_loopback_udp) {
     }
 }
 
+// The transport's two lanes: an unreliable message (a snapshot) is not kept
+// waiting by reliable ones queued before it. In one queue at the send rate it
+// arrived after all of them, here most of a second later.
+TEST(NetTransport, socket_transport_sends_unreliable_messages_ahead_of_queued_reliable_ones) {
+    if (!socketTransportAvailable()) {
+        GTEST_SKIP() << "built without GameNetworkingSockets";
+    }
+    std::string error;
+    auto host = createHostTransport(27941, 2, error);
+    ASSERT_TRUE(host) << error;
+    auto client = createClientTransport("127.0.0.1:27941", error);
+    ASSERT_TRUE(client) << error;
+
+    ConnectionId clientOnHost = 0;
+    ConnectionId hostOnClient = 0;
+    bool sent = false;
+    bool snapshotArrived = false;
+    size_t reliableBefore = 0; // reliable messages that arrived before the unreliable one
+    size_t reliableArrived = 0;
+    const std::vector<uint8_t> large(300 * 1024, 0x5a);
+    const std::vector<uint8_t> snapshot {7, 's'};
+    auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(20);
+    while (std::chrono::steady_clock::now() < deadline && (!snapshotArrived || reliableArrived < 3)) {
+        std::vector<TransportEvent> events;
+        host->poll(events);
+        for (auto &event : events) {
+            if (event.type == TransportEventType::Connected) {
+                clientOnHost = event.connection;
+            }
+        }
+        events.clear();
+        client->poll(events);
+        for (auto &event : events) {
+            if (event.type == TransportEventType::Connected) {
+                hostOnClient = event.connection;
+            } else if (event.type == TransportEventType::Message) {
+                if (event.data == snapshot) {
+                    snapshotArrived = true;
+                    reliableBefore = reliableArrived;
+                } else {
+                    EXPECT_EQ(large.size(), event.data.size());
+                    ++reliableArrived;
+                }
+            }
+        }
+        if (!sent && clientOnHost && hostOnClient) {
+            auto link = host->linkQuality(clientOnHost);
+            EXPECT_TRUE(link.lanes);
+            EXPECT_EQ(static_cast<int>(kTransportPacketBytes), link.packetBytes);
+            // 900 KB of reliable messages, then the snapshot.
+            for (int i = 0; i < 3; ++i) {
+                ASSERT_TRUE(host->send(clientOnHost, large, SendMode::Reliable));
+            }
+            ASSERT_TRUE(host->send(clientOnHost, snapshot, SendMode::Unreliable));
+            EXPECT_GT(host->pendingBytes(clientOnHost), 500u * 1024u);
+            EXPECT_LE(host->pendingUnreliableBytes(clientOnHost), size_t {64}) << "what a snapshot sent now waits behind";
+            sent = true;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    ASSERT_TRUE(sent);
+    EXPECT_TRUE(snapshotArrived);
+    EXPECT_EQ(3u, reliableArrived) << "the reliable ones all arrive";
+    EXPECT_LT(reliableBefore, 3u) << "the snapshot did not wait for them";
+}
+
 TEST(NetTransport, dual_route_invite_uses_ipv4_when_ipv6_does_not_answer) {
     if (!socketTransportAvailable()) {
         GTEST_SKIP() << "built without GameNetworkingSockets";
@@ -1850,6 +1943,53 @@ TEST(NetProtocol, saved_creature_identity_is_delta_merged_and_validated) {
         Snapshot out;
         EXPECT_FALSE(decode(encode(snapshot), out));
     }
+}
+
+TEST(NetProtocol, protocol_28_steering_carries_its_input_tick_and_snapshots_the_guest_s_own_acknowledgement) {
+    EXPECT_GE(kProtocolVersion, 28) << "a 27 peer would read both as trailing bytes";
+    Steer input;
+    input.seq = 7;
+    input.actor = 9;
+    input.moving = true;
+    input.tick = 123456;
+    input.reliableSeq = 5;
+    Steer steer;
+    ASSERT_TRUE(decode(encode(input), steer));
+    EXPECT_EQ(123456u, steer.tick);
+    EXPECT_EQ(5u, steer.reliableSeq);
+    expectEveryTruncationRejected<Steer>(encode(input));
+    auto ahead = input;
+    ahead.reliableSeq = 8; // a start or stop sent after this one: none can be
+    EXPECT_FALSE(decode(encode(ahead), steer));
+    // A hostile tick past half the range would wrap the host's arithmetic.
+    auto last = input;
+    last.tick = kMaxSteerTick;
+    EXPECT_TRUE(decode(encode(last), steer));
+    last.tick = kMaxSteerTick + 1;
+    EXPECT_FALSE(decode(encode(last), steer));
+    last.tick = 0xFFFFFFFFu;
+    EXPECT_FALSE(decode(encode(last), steer));
+
+    auto snapshot = sampleSnapshot();
+    snapshot.own.seq = 41;
+    snapshot.own.tick = 900;
+    snapshot.own.state = 2;
+    snapshot.own.runSpeed = 5.4f;
+    snapshot.own.walkSpeed = 1.75f;
+    Snapshot back;
+    ASSERT_TRUE(decode(encode(snapshot), back)) << lastSnapshotDecodeError();
+    EXPECT_TRUE(back.own == snapshot.own);
+    expectEveryTruncationRejected<Snapshot>(encode(snapshot));
+
+    auto badState = snapshot;
+    badState.own.state = kOwnSteerStates;
+    EXPECT_FALSE(decode(encode(badState), back));
+    auto badSpeed = snapshot;
+    badSpeed.own.runSpeed = -1.0f;
+    EXPECT_FALSE(decode(encode(badSpeed), back));
+    auto nanSpeed = snapshot;
+    nanSpeed.own.walkSpeed = std::numeric_limits<float>::quiet_NaN();
+    EXPECT_FALSE(decode(encode(nanSpeed), back));
 }
 
 TEST(NetProtocol, steering_round_trips_its_module_generation) {

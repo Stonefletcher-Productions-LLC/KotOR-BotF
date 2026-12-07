@@ -1987,10 +1987,16 @@ void Game::updateFrame(float frameTime) {
     float frameDt = frameTime * _gameSpeed * _deathTimeScale;
     if (_coop) {
         frameperf::Scope coopScope(frameperf::Phase::Coop);
-        _coop->pollNetwork();
+        {
+            frameperf::Scope netScope(frameperf::Phase::CoopNet);
+            _coop->pollNetwork();
+        }
         // A guest's movement keys go out in the frame they change, not at the next tick.
         _coop->clientSteerFrame(frameTime);
+        // Its commands too (submitCommand); here what the host has not answered yet is kept up.
+        _coop->clientCommandFrame(frameTime);
     }
+    updateCoopArrivalHold(); // its wait may be over; the state itself comes in a tick, below
     if (_chatInput.isOpen() && (!_coop || _screen != Screen::InGame || _movie)) {
         // A conversation, a menu or the session ending takes the chat line away.
         _chatInput.close();
@@ -1999,6 +2005,7 @@ void Game::updateFrame(float frameTime) {
         }
     }
     if (_coopRecord) {
+        frameperf::Scope recordScope(frameperf::Phase::Record);
         recordCoopState(frameTime);
     }
     // A movie runs from the frame after it is started, so the code that
@@ -2019,6 +2026,7 @@ void Game::updateFrame(float frameTime) {
             // A co-op client keeps reading the host's state: the host's skip
             // (or its movie ending) is what ends this one.
             frameperf::Scope coopScope(frameperf::Phase::Coop);
+            frameperf::Scope tickScope(frameperf::Phase::CoopTick);
             _coop->clientTick(frameDt);
         }
         return;
@@ -2041,6 +2049,7 @@ void Game::updateFrame(float frameTime) {
     // Simulation: whole fixed ticks. The developer game speed scales how many
     // ticks a frame runs, never how long a tick is, so the clamp scales too.
     int speed = std::max(1, static_cast<int>(std::ceil(_gameSpeed)));
+    const uint64_t frameTicksBefore = _tickCount;
     if (_options.game.variableStep) {
         // Test hosts: one step of exactly this frame's length.
         if (_coop) {
@@ -2074,7 +2083,10 @@ void Game::updateFrame(float frameTime) {
         tick(_simClock.stepSeconds());
         if (_coop) {
             frameperf::Scope coopScope(frameperf::Phase::Coop);
-            _coop->afterTick();
+            // A frame that catches up runs its ticks back to back: the host
+            // sends one snapshot for them, of the last (CoopSession::afterTick).
+            const bool moreTicksFollow = i + 1 < due && !(_tickGate && _tickAllowance == 0) && !_movie && !_timingDiscontinuity;
+            _coop->afterTick(moreTicksFollow);
         }
         checkTickWait();
         if (_tickGate && _tickAllowance == 0) {
@@ -2090,6 +2102,13 @@ void Game::updateFrame(float frameTime) {
     }
 
     frameperf::addTicks(static_cast<int>(_tickCount - ticksBefore));
+    if (_coop) {
+        frameperf::Scope coopScope(frameperf::Phase::Coop);
+        _coop->afterTicks(static_cast<int>(_tickCount - frameTicksBefore));
+    }
+    // A guest's first state of this visit was applied in a tick above: the
+    // loading screen goes in the same frame, and the frame counts as a load.
+    updateCoopArrivalHold();
 
     // Per-frame presentation. Nothing below may change simulation state or
     // draw from the gameplay random stream.
@@ -2904,6 +2923,40 @@ static void prepareFirstFrame(scene::ISceneGraph &scene, graphics::IContext &con
     info(LogChannel::Global, "First frame prepared behind the loading screen in %.1f ms (%d textures)", ms, textures);
 }
 
+static double steadyNowSeconds() {
+    return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+void Game::updateCoopArrivalHold() {
+    if (!_coopArrival.held()) {
+        return;
+    }
+    const bool guest = _coop && _coop->isClient() && _module;
+    const double now = steadyNowSeconds();
+    if (!_coopArrival.release(guest, guest && _coop->clientFirstStateApplied(), now)) {
+        return;
+    }
+    if (guest && !_coop->clientFirstStateApplied()) {
+        warn("Co-op: no state from the host " + std::to_string(static_cast<int>(CoopArrivalHold::kMaxSeconds)) +
+             " s after the module loaded; showing the world as loaded");
+    }
+    // Whatever the state built (the party, the guests' characters, the host's
+    // spawns) is readied on the GPU like the rest of the module was.
+    if (_module && !_movie) {
+        prepareFirstFrame(_services.scene.graphs.get(kSceneMain), _services.graphics.context, _options.graphics);
+    }
+    // The state's own screen stays: the host's conversation, or its movie.
+    if (_screen == Screen::Loading && _module && !isConversationActive()) {
+        openInGame();
+    } else {
+        _runtimeSessionPlayable = static_cast<bool>(_module); // as openInGame leaves it
+    }
+    // The apply took what a load takes: none of it is the world's time, and
+    // the frame is a load frame, not a hitch (engine.cpp).
+    _timingDiscontinuity = true;
+    _worldClockSample.reset();
+}
+
 bool Game::loadModule(
     const std::string &name,
     std::string entry,
@@ -3452,7 +3505,11 @@ bool Game::loadPreparedModule(
                 _areaMusic.load(_module->area());
 
                 _globalFade.finishLoading(arrival);
-                if (!isConversationActive()) {
+                if (_coop && _coop->isClient() && !isConversationActive()) {
+                    // A guest's load ends with the host's first state: the
+                    // loading screen stays until it is in (cooparrival.h).
+                    _coopArrival.begin(steadyNowSeconds());
+                } else if (!isConversationActive()) {
                     openInGame();
                 }
                 loaded = true;
@@ -12301,6 +12358,13 @@ void Game::finishPostDialogCharacterSwitch() {
     // While the party selection is open, the lead stays where it is and the
     // hand-back is dropped.
     if (_screen == Screen::PartySelection) {
+        return;
+    }
+    // Host Co-op: the lead never goes back to a companion the host may not
+    // lead, the guest's partner or one a guest plays (Party::canPlayerLead).
+    // Story Mode let the host's leader become a guest's companion this way;
+    // the PC keeps the lead instead (issue #245).
+    if (companion && _coop && _coop->isHost() && !_party.canPlayerLead(*companion)) {
         return;
     }
     // The lead passes to the next member, one step at a time, until the

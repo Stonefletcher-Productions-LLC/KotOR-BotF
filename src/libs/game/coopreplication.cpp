@@ -4,6 +4,7 @@
 #include "reone/game/combatqueue.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 
 #include <boost/algorithm/string.hpp>
@@ -489,6 +490,19 @@ bool CoopReplication::isStandingLoop(const std::string &clip) {
            name == "talkinj" || name == "listen" || name == "listeninj" || name == "clisten";
 }
 
+bool CoopReplication::isRunClip(const std::string &clip) {
+    const auto name = boost::to_lower_copy(clip);
+    return isLocomotionClip(clip) && (boost::starts_with(name, "run") || boost::starts_with(name, "crun"));
+}
+
+bool CoopReplication::isReadyStance(const std::string &clip) {
+    const auto name = boost::to_lower_copy(clip);
+    // Creature::getAnimationName(CombatAnimation::Ready): g<wield>r1, creadyr.
+    return name == "creadyr" ||
+           (name.size() == 4 && name[0] == 'g' && std::isdigit(static_cast<unsigned char>(name[1])) && name[2] == 'r' &&
+            std::isdigit(static_cast<unsigned char>(name[3])));
+}
+
 bool CoopReplication::presentGait(Game &game, Creature &creature, const EntityState &host, float speed, bool shown) {
     auto model = modelOf(creature);
     if (!model || creature.isDead() || host.anim.empty() || !isStandingLoop(host.anim)) {
@@ -531,6 +545,51 @@ bool CoopReplication::presentGait(Game &game, Creature &creature, const EntitySt
         model->playAnimation(clip, nullptr, properties);
     }
     return true;
+}
+
+bool CoopReplication::presentOwnGait(Game &game, Creature &creature, const EntityState &host, bool moving, bool run, bool shown) {
+    auto model = modelOf(creature);
+    const bool hostMoves = isLocomotionClip(host.anim);
+    const auto hostsOwn = [&]() {
+        if (shown && model && !host.anim.empty()) {
+            apply(game, creature, host, kFieldAnim); // the host's clip, at the host's time
+        }
+        return false;
+    };
+    if (!model || creature.isDead() || host.anim.empty() || !(hostMoves || isStandingLoop(host.anim) || isReadyStance(host.anim))) {
+        return hostsOwn(); // a clip the host means: an attack, a hit, a cast
+    }
+    if (moving && hostMoves && isRunClip(host.anim) == run) {
+        // The host already runs (walks) it: its own clip for that, whatever
+        // this side would name it (a lit saber's runss, the stealth walk).
+        return hostsOwn();
+    }
+    std::string clip;
+    if (moving) {
+        clip = creature.gaitAnimationName(run);
+        if (run && !model->model().getAnimation(clip)) {
+            clip = creature.gaitAnimationName(false);
+        }
+    } else if (hostMoves) {
+        clip = "pause1"; // let go, where the host still moves it
+    }
+    if (clip.empty() || boost::iequals(clip, host.anim) || !model->model().getAnimation(clip)) {
+        return hostsOwn();
+    }
+    scene::AnimationProperties properties = scene::AnimationProperties::fromFlags(
+        scene::AnimationFlags::loopBlend | scene::AnimationFlags::propagate);
+    creature.setReplicaWalking(moving);
+    const auto base = model->baseAnimationChannel();
+    if (!(base && base->get().anim && boost::iequals(base->get().anim->name(), clip) && base->get().properties.flags == properties.flags)) {
+        model->playAnimation(clip, nullptr, properties);
+    }
+    return true;
+}
+
+void CoopReplication::paceClip(Creature &creature, const std::string &clip, float speed) {
+    if (auto model = modelOf(creature)) {
+        model->setAnimationSpeed(clip, std::isfinite(speed) ? std::clamp(speed, 0.0f, 100.0f) : 1.0f);
+    }
 }
 
 bool CoopReplication::playingAnimation(const Object &object, std::string &name, float &time) {

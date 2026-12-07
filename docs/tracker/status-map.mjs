@@ -19,7 +19,7 @@ export function renderStatusMap(snapshot) {
   ];
   const counts = Object.fromEntries(groups.map(([key]) => [key, snapshot.issues.filter(i => issueStatus(i) === key).length]));
   const accepted = snapshot.baselineAccepted === true && !!snapshot.acceptedRevision && !!snapshot.acceptedManifest && snapshot.gates.length > 0 && snapshot.gates.every(g => g.state === 'verified');
-  const gates = snapshot.gates.filter(gate => gate.id !== 'three-player');
+  const gates = snapshot.gates;
   const gateStart = 356;
   const footer = gateStart + gates.length * 38;
   const height = footer + 103;
@@ -93,13 +93,6 @@ export function renderModeCards(snapshot) {
       menu: 'HOST CO-OP',
       description: 'Each player controls a main character and one companion.',
       gates: snapshot.pairedGates ?? [],
-      evidenceUpdatedAt: snapshot.evidenceUpdatedAt
-    }),
-    'coop-three-player.svg': renderModeCard({
-      title: 'Three players, three characters',
-      menu: 'HOST THREE-PLAYER',
-      description: 'The host plays the protagonist. Two guests play companions.',
-      gates: [...snapshot.gates.filter(gate => gate.id === 'three-player'), ...(snapshot.threePlayerGates ?? [])],
       evidenceUpdatedAt: snapshot.evidenceUpdatedAt
     })
   };

@@ -5,7 +5,7 @@ Bonds of the Force is a two-player, player-hosted KotOR 1 campaign.
 - **Host Co-op** supports two players and up to four characters. The host plays the protagonist and the guest creates a character. When two recruited companions are active, each player gets one companion and can press **Tab** to switch within their pair. The party shares one inventory and one credit pool.
 - **Host Three-Player** has been retired ([#245](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/245)). Saves made in it load as Host Co-op.
 
-Each player supplies their own installed game and mods. Use the exact same engine package and matching KotOR 1 resource files on every computer. The engine checks these before connecting; it does not transfer game assets.
+Each player supplies their own installed game and mods. Use the exact same engine package and matching KotOR 1 resource files on every computer. The engine checks these before connecting; it does not transfer game assets. If a player's file check fails, nothing can be compared, so that player cannot join: the guest is told whether its own files or the host's could not be checked. Check that player's log and try again.
 
 ## Prepare a safe test folder
 
@@ -34,7 +34,7 @@ The launcher preserves `k2merge=0` when it saves settings. It may still detect o
 2. Wait for the installed-file check to finish. A cold check of the large mod setup can take several minutes; a later unchanged scan can reuse its cache. Then start a new campaign or load the copied checkpoint.
 3. Open **Co-op** on the host and choose **Invite players ? Copy direct invite**. The guest chooses **Join by invite** and pastes it. The launcher or `Join.cmd` also accepts the invite. The guest checks its own files before connecting.
 4. Allow `engine.exe` through Windows Firewall for the network being used. Accept each guest's request on the host; ordinary interactive hosting asks for approval by default.
-5. For an immediate test with companions, use a save with two recruits in the active party. In two-player co-op, the guest can choose a companion in the Taris hideout or aboard the Ebon Hawk. During normal area transitions, respond to the ready prompt on each computer.
+5. For an immediate test with companions, use a save with two recruits in the active party. The guest plays their own character and one of the two companions, and presses **Tab** to switch within that pair. During normal area transitions, respond to the ready prompt on each computer.
 
 Keep the host running throughout the session. If a guest cannot connect, check that the host has finished preparing, the address/port is correct, the exact executable path is allowed through the firewall, and both engine and content checks agree. Do not disable the firewall as a troubleshooting shortcut.
 
@@ -63,12 +63,12 @@ Options go on the command line (`engine --game GAME_DIR --host`) or in `reone.cf
 | `coop-server` | empty | The join-code service, `host[:port]`. Default port 27200. |
 | `coop-mode` | `paired` when hosting | `paired` (Host Co-op): two players with two characters each. `story` (Host Three-Player) is retired; an older setting that names it hosts `paired`. Guests follow the host's mode by default. |
 | `coop-name` | empty | Your player name. |
-| `coop-slot` | empty | Guest: the companion tag to ask for. Empty means any. |
+| `coop-slot` | empty | Ignored. Host Co-op gives the guest its partner; the option is kept so older settings still parse. |
 | `coop-password` | empty | Host: guests must send this password. Guest: the password to send. Empty means none. |
 | `coop-ask-join` | -1 | Host: 1 asks Accept/Decline for every new player, 0 never asks. -1 asks, except when running headless. |
 | `coop-host-only-transitions` | 0 | Host: only the host's exit moves the party (no ready check). |
 | `coop-host-only-scenes` | 1 | Host: only the host's character starts scripted conversations and cutscenes. |
-| `coop-host-only-trading` | 0 | Host: only the host may open Story Mode stores. |
+| `coop-host-only-trading` | 0 | Retired with Host Three-Player; accepted and ignored. Any player may open a store. |
 | `coop-no-pause` | 0 | Host: nobody can pause. |
 | `coop-pause-cooldown` | 0 | Host: seconds a player waits between pauses. 0 to 3600. |
 | `coop-enemy-scaling` | 1.0 | Host: enemy HP and damage scaling per extra player. 0 is off. 0 to 4. |

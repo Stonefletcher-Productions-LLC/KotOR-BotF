@@ -264,6 +264,8 @@ static const std::string kSwitchWeaponsIcon {"i_swtchwpn"};
 static constexpr size_t kActionQueueSize = 4;
 /** The alpha of the queue's first icon while no round action is under way. */
 static constexpr float kIdleActionQueueOpacity = 0.25f;
+// A co-op guest's own order the host has not listed yet (coopcommandfeedback.h).
+static constexpr float kPendingActionQueueOpacity = 0.5f;
 
 /**
  * A cast shows its spell's icon. The use of an item shows the item's icon
@@ -746,9 +748,6 @@ void HUD::loadNoticeBox() {
 }
 
 std::optional<int> HUD::portraitMemberIndex(int portrait) const {
-    if (const auto *coop = _game.coop(); coop && coop->isClient() && coop->ordinaryHub()) {
-        return portrait == 0 && _game.viewedCreature() ? std::optional<int>(0) : std::nullopt;
-    }
     const Party &party = _game.party();
     int index = portrait;
     if (party.getSize() == 2 && portrait > 0) {
@@ -1729,13 +1728,16 @@ void HUD::refreshActionQueueItems() const {
     // An icon takes the next slot and no icon takes none. The first slot is
     // dimmed while no round action is under way.
     size_t shown = 0;
+    // Co-op client: an order of its own the host has not listed yet is drawn dimmed.
+    bool ownPending = false;
     auto show = [&](const std::shared_ptr<graphics::Texture> &icon) {
         if (!icon || shown == queueLabels.size()) {
             return;
         }
         if (Label *label = queueLabels[shown]) {
             label->setBorderFill(icon);
-            label->setBorderAlpha(shown == 0 && !running && !replicated ? kIdleActionQueueOpacity : 1.0f);
+            label->setBorderAlpha(ownPending ? kPendingActionQueueOpacity
+                                          : shown == 0 && !running && !replicated ? kIdleActionQueueOpacity : 1.0f);
             label->setVisible(true);
         }
         ++shown;
@@ -1753,10 +1755,14 @@ void HUD::refreshActionQueueItems() const {
         // The host's queue for this character (protocol 15), drawn with the
         // same icons the host's own queue uses. K1 has no switch icon; the K1
         // HUD uses its swap button's K1 art.
-        for (const net::QueueEntry &entry : coop->clientQueue(leader->id())) {
+        // This player's own orders follow it from the frame they were given
+        // (pending), until the host's queue lists them or the host refuses.
+        for (const CoopShownQueueEntry &slot : coop->clientShownQueue(leader->id())) {
             if (shown == queueLabels.size()) {
                 break;
             }
+            const net::QueueEntry &entry = slot.entry;
+            ownPending = slot.pending;
             switch (entry.kind) {
             case net::kQueueAttack:
                 show(namedIcon(g_attackIcon));

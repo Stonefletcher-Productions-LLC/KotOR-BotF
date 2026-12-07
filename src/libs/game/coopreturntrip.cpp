@@ -46,9 +46,6 @@ std::vector<uint32_t> CoopSession::playerCreatureIds() const {
         if (client.slot.status == SlotStatus::Assigned && client.slot.creatureId) {
             ids.push_back(client.slot.creatureId);
         }
-        if (client.standIn) {
-            ids.push_back(client.standIn);
-        }
         if (client.guestId) {
             ids.push_back(client.guestId);
         }

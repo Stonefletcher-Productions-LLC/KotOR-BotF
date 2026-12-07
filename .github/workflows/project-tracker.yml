@@ -11,7 +11,6 @@ on:
       - 'docs/tracker/**'
       - 'docs/assets/coop-status.svg'
       - 'docs/assets/coop-two-player.svg'
-      - 'docs/assets/coop-three-player.svg'
       - 'docs/dev/coop-baseline-validation.md'
       - 'docs/dev/mod-compatibility.md'
       - '.github/workflows/project-tracker.yml'
@@ -77,7 +76,7 @@ jobs:
         run: |
           node docs/tracker/build.mjs --refresh-snapshot --write-status
           node docs/tracker/test.mjs
-          git add -- docs/tracker/ROADMAPS.md docs/tracker/snapshot.json docs/assets/coop-status.svg docs/assets/coop-two-player.svg docs/assets/coop-three-player.svg
+          git add -- docs/tracker/ROADMAPS.md docs/tracker/snapshot.json docs/assets/coop-status.svg docs/assets/coop-two-player.svg
           git diff --cached --quiet && exit 0
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'

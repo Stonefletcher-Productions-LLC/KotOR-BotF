@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <cstdint>
@@ -13,6 +14,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <boost/json.hpp>
@@ -23,6 +25,7 @@
 #include "reone/net/transport.h"
 
 #include "coopcommand.h"
+#include "coopcommandfeedback.h"
 #include "cooploot.h"
 #include "coopflow.h"
 #include "coopminigame.h"
@@ -30,6 +33,7 @@
 #include "dedicated.h"
 #include "globalfade.h"
 #include "coopidmap.h"
+#include "coopplayback.h"
 #include "coopjoinqueue.h"
 #include "coopjoinstatus.h"
 #include "cooplogshare.h"
@@ -37,9 +41,9 @@
 #include "coopvisual.h"
 #include "visualeffectpresenter.h"
 
-#include "reone/game/coopcast.h"
 #include "reone/game/effect.h"
 #include "reone/game/coopchat.h"
+#include "reone/game/cooppredict.h"
 #include "reone/game/coopstandin.h"
 
 namespace reone {
@@ -77,16 +81,16 @@ const char *coopRoleName(CoopRole role);
 
 struct CoopConfig {
     CoopRole role {CoopRole::None};
-    std::string mode {"story"};
+    // "paired" (Host Co-op) or "free" (dedicated hosts). Story Mode is gone
+    // (issue #245); a "story" from an older caller plays Paired Mode.
+    std::string mode {"paired"};
     std::string playerName;
-    std::string preferredTag; // client: companion wanted; empty for any
     std::string build;        // must match the peer's exactly
     net::Fingerprint k1;
     net::Fingerprint k2;
-    int maxClients {2}; // Story Mode: the host plus two companions
+    int maxClients {1}; // Host Co-op: the host and one guest (Free Mode's dedicated hosts take more)
     // Host options (CO-OP_DESIGN.md)
     bool hostOnlyTransitions {false}; // only the host's exit moves the party
-    bool hostOnlyTrading {false};     // Story Mode: only the host may open stores
     bool hostOnlyScenes {true};       // only the host's character starts scripted conversations and cutscenes (both modes)
     bool noPause {false};             // "No pause in co-op"
     float pauseCooldown {0.0f};       // seconds between one player's pauses
@@ -113,12 +117,39 @@ struct CoopConfig {
     std::filesystem::path rejoinStore;
     std::string sessionKey;
     // Host: snapshots are superseded state, so none is queued to a guest whose
-    // send queue already holds more than this many bytes (the link is capped,
-    // 256 KB/s): the next goes once it drains, and is fresh.
+    // send queue already holds more than this many bytes of them (the link's
+    // send rate is capped): the next goes once it drains, and is fresh.
+    // Reliable messages waiting do not count: snapshots are sent ahead of
+    // them (net::ITransport::pendingUnreliableBytes).
     size_t snapshotBacklogBytes {32 * 1024};
+    // Host: a delta snapshot is kept to this many bytes, so that it travels
+    // in one packet (net::kUnfragmentedMessageBytes, 1032). What would take
+    // it over waits a few ticks: the position, facing and animation of
+    // objects away from the guest's character, longest-waiting first. The
+    // guest's own character, its target, whoever attacks it and everything
+    // within snapshotNearMetres always go, and so does every other field
+    // (hit points, doors, equipment, a new or removed object). 0: no budget.
+    size_t snapshotBudgetBytes {1000};
+    float snapshotNearMetres {20.0f};
+    // Host: no object's movement waits longer than this many ticks for room
+    // in a snapshot (half a second); then it goes, over the budget if need be.
+    uint32_t snapshotMaxDeferTicks {15};
+    // Host: nor does it wait once the object is further than this from where
+    // the guest has it. The guest draws each creature between the states it
+    // is sent and takes a step of more than half a metre in a tick for a
+    // jump (coopplayback.h, kTeleportMetresPerTick): an object that ran
+    // while its movement waited arrived as one such step, and was drawn
+    // standing, then somewhere else. With this the step that ends a wait is
+    // this much and one tick's movement, so anything that moves faster than
+    // this in a tick (a run is 0.18 m) never waits at all: the budget thins
+    // out slow movement, turning and animation, and a crowd that runs goes
+    // over it.
+    float snapshotMaxDeferMetres {0.15f};
     // Host: a guest still loading the module (no state of this visit
     // acknowledged) drops every snapshot it gets; it is sent a full one at
-    // most this often instead of every tick.
+    // most this often instead of every tick. Only a loading guest is paced
+    // like this: one that has loaded and lost its delta base is sent a full
+    // snapshot at once and deltas again from its ack.
     float loadingSnapshotSeconds {0.25f};
     // Sharing logs with the host (cooplogshare.h). Host: the folder this
     // session's shared logs go in, one subfolder per guest; empty keeps none.
@@ -150,14 +181,12 @@ struct CoopLaunch {
     std::string service;  // the join-code service (--coop-server); a host with one gets a code
     bool relayOnly {false}; // ICE relay candidates only (TURN-forced tests)
     int askToJoin {-1};   // host: -1 follows the display (ask unless headless), 0 never, 1 always
-    std::string mode {"story"};
+    std::string mode {"paired"}; // Host Co-op, the one mode (issue #245)
     std::string playerName;
-    std::string preferredTag;
     std::filesystem::path gamePath;
     std::filesystem::path k2Path; // empty unless --k2game
     std::filesystem::path executablePath;
     bool hostOnlyTransitions {false};
-    bool hostOnlyTrading {false};
     bool hostOnlyScenes {true};
     bool noPause {false};
     float pauseCooldown {0.0f};
@@ -182,7 +211,8 @@ using CoopJoinApprover = std::function<bool(const CoopJoinRequest &)>;
 using CoopTransportFactory = std::function<std::unique_ptr<net::ITransport>(std::string &error)>;
 
 /**
- * A co-op session in Story Mode (eval/spec/coop_net.md).
+ * A co-op session: Host Co-op (Paired Mode) or a dedicated host's Free Mode
+ * (eval/spec/coop_net.md). Story Mode went with issue #245.
  *
  * Host: runs the full single-player simulation untouched. Between ticks it
  * applies the input commands its clients sent, after validating each
@@ -213,26 +243,9 @@ public:
     static uint64_t hostPairedGuestFileFingerprint(const net::GuestCharacter &guest);
     /** Paired Mode, #209: the files this campaign pooled, as saved (test hook). */
     const std::set<uint64_t> &pooledGuestFiles() const { return _pooledGuestFiles; }
-    /** Native hub departure suggestions only; never changes recruitment or approval. */
-    std::vector<int> hubDeparturePreferences() const;
-    /** Local presentation target only; never grants actor ownership. */
-    std::shared_ptr<Creature> clientViewedCreature() const;
-    bool ordinaryHub() const;
     std::string serializePartyPreferences() const;
     bool restorePartyPreferences(const std::string &text);
     static constexpr const char *kPartyPreferencesFile = "coop_party.json";
-    /**
-     * Host, Three-Player (issue #28): the host pressed Done on a party
-     * selection. Guests waiting for a seat the loaded campaign never had (a
-     * third participant) are seated now, and take a companion from the party
-     * the host just confirmed. Nothing else seats them.
-     */
-    void onHostPartySelectionConfirmed();
-    /**
-     * Host: guest seats the loaded campaign checkpoint recorded, -1 when it
-     * recorded none (the layout chosen when hosting started governs).
-     */
-    int layoutSeats() const { return _layoutSeats; }
     bool isClient() const { return _config.role == CoopRole::Client; }
     /**
      * Whether the game keeps running frames while its window has no focus
@@ -259,18 +272,38 @@ public:
     void pollNetwork();
     /** Host, before each simulation tick: apply queued client commands. */
     void beforeTick();
-    /** Host, after each simulation tick: slots, then snapshots. */
-    void afterTick();
+    /**
+     * Host, after each simulation tick: slots, then snapshots.
+     *
+     * \p moreTicksFollow: the frame runs another tick right after this one
+     * (it is catching up after a slow frame). This tick's snapshot is then
+     * left out: it would reach the guest in the same instant as the next
+     * one's, which carries the newer state and the tick it is of. Its events
+     * still go, each batch with its own tick.
+     */
+    void afterTick(bool moreTicksFollow = false);
+    /**
+     * Host, once the frame has run its ticks (\p ticks of them, 0 on a frame
+     * too short for one): sends the snapshot a tick left to a later one that
+     * did not run after all (a movie began, a load), and counts the frame.
+     */
+    void afterTicks(int ticks);
     /** Client, once per frame before the ticks: the movement keys go out as they change. */
     void clientSteerFrame(float frameSeconds);
     /** Client, on each of its own ticks: apply received snapshots. */
     void clientTick(float dt);
     /** Client, per frame: interpolate replicated transforms. */
     void present(float alpha);
+    /**
+     * Client: where this frame draws a creature of the host's that is played
+     * back between the host's states (present), for a camera that follows
+     * it. Nothing for one drawn where the object stands.
+     */
+    std::optional<glm::vec3> presentedPosition(const Object &object) const;
     /** Both: the area's GIT objects exist and no script has run yet. */
     void onModuleStructureLoaded();
     /** Client: a world click turns into a command. True when consumed. */
-    bool interceptClick(const std::shared_ptr<Object> &object);
+    bool interceptClick(const std::shared_ptr<Object> &object, bool sound = true);
     /** Host: one of our fire-and-forget rows started (hit sparks); replicated with its target. */
     void onVisualEffectBegin(const std::shared_ptr<VisualEffectPresenter::Request> &request);
     /** Host: upstream's VisualEffect was applied; guests present it with the same code (VfxApply). */
@@ -401,6 +434,12 @@ public:
      * player in as a normal join.
      */
     bool clientInLobby() const;
+    /**
+     * Client: the host's first state of this module visit has been applied:
+     * its objects are bound or built. Until then the loading screen stays up
+     * (Game::updateCoopArrivalHold).
+     */
+    bool clientFirstStateApplied() const { return _applied && _firstStateSettled; }
     /** Client: the host's last word on this player's join request (JoinStatus); empty before it said any. */
     std::optional<net::JoinAnswer> joinAnswer() const { return _joinAnswer; }
 
@@ -432,7 +471,6 @@ public:
         std::string companion; // tag of the companion they control; empty while waiting
         bool waiting {false};  // waiting for the host's Accept / Decline
         bool accepted {false}; // let in: the host accepted them, or asks nobody
-        bool seatPending {false}; // admitted, spectating until the host confirms a party selection
         CoopGuestStage stage {CoopGuestStage::Connected}; // where the join stands (issue #168)
     };
     std::vector<PlayerSummary> players() const;
@@ -494,8 +532,6 @@ public:
      */
     void hostRegisterStageProp(uint32_t creatureId, const std::string &templ);
     void hostForgetStageProp(uint32_t creatureId);
-    /** An item a Story Mode stand-in carries or wears: never the party's, it goes with the stand-in. */
-    bool isStandInItem(uint32_t itemId) const;
 
     /**
      * Host: a module snapshot (a save, or leaving the module) is about to be
@@ -671,6 +707,25 @@ public:
     bool clientInCombat(uint32_t localId) const;
     /** The host's combat queue for a creature this client sees (net::QueueEntry slots), empty when none. */
     std::vector<net::QueueEntry> clientQueue(uint32_t localId) const;
+    /**
+     * Client: the action queue to draw for a creature. The host's queue as the
+     * picture has it, and, for this player's own creature, the orders it gave
+     * that the host has not listed yet (pending; coopcommandfeedback.h).
+     */
+    std::vector<CoopShownQueueEntry> clientShownQueue(uint32_t localId) const;
+    /**
+     * Client, per frame: commands the host has not answered. Says once when
+     * the host is slow to answer and when a command is given up.
+     */
+    void clientCommandFrame(float frameSeconds);
+    /**
+     * Client: did the last input handed to the session (interceptClick,
+     * clientContextAction, submitCommand) go to the host, or count as a press
+     * already on its way? False for one that was dropped, which said why.
+     */
+    bool clientInputTaken() const { return _inputTaken; }
+    /** Client: the commands on their way to the host (diagnostics and tests). */
+    const CoopCommandFeedback &commandFeedback() const { return _commandFeedback; }
     /** Host test seam: a guest's credits. */
     bool setGuestCredits(uint32_t clientId, int credits);
     /** Host: every XP award the party gets goes to each guest too (design, "XP: mirrors the host"). */
@@ -748,21 +803,13 @@ public:
     /** Send a command for the controlled creature. Returns its sequence number. */
     uint32_t submitCommand(net::Command command);
     uint32_t controlledHostId() const {
-        return _slot.status == net::SlotStatus::Assigned || _slot.status == net::SlotStatus::StandIn ||
-                       _slot.status == net::SlotStatus::Guest
+        return _slot.status == net::SlotStatus::Assigned || _slot.status == net::SlotStatus::Guest
                    ? _slot.creatureId
                    : 0;
     }
     /** Client: a host id from a host id or a tag of a replicated object. */
     uint32_t resolveHostId(const std::string &idOrTag) const;
     std::shared_ptr<Object> localObjectForHost(uint32_t hostId) const;
-    struct CompanionChoice {
-        uint32_t id;
-        std::string tag;
-        std::string name;
-    };
-    /** Client: unclaimed companions visible in the host's active party. */
-    std::vector<CompanionChoice> clientCompanionChoices() const;
 
     // Harness
 
@@ -815,7 +862,6 @@ private:
         bool welcomed {false};
         bool slotRequested {false};
         bool slotAnswered {false};
-        std::string preferredTag;
         net::SlotAssign slot;
         // Paired Mode: the companion the guest was last told is their partner
         // (-1: none yet). A forced party change that hands the guest another
@@ -836,21 +882,65 @@ private:
         uint64_t snapshotBytes {0};
         uint64_t maxSnapshotBytes {0};
         uint64_t fullSnapshotBytes {0};
+        // Pacing (statusJson "pacing"): how the snapshots sent fit the packet.
+        uint64_t lastSnapshotBytes {0};
+        uint64_t snapshotPackets {0};      // packets all snapshots took (net::packetsForMessage)
+        uint64_t maxSnapshotPackets {0};
+        uint64_t multiPacketSnapshots {0}; // snapshots that took more than one
+        uint64_t deltaSnapshots {0};
+        uint64_t deltaSnapshotBytes {0};
+        uint64_t maxDeltaSnapshotBytes {0};
+        uint64_t overBudgetSnapshots {0};  // deltas over the byte budget (what had to go did not fit)
+        uint64_t movesDeferred {0};        // times an object's movement waited for the next snapshot
+        uint64_t movesForced {0};          // times one went over the budget, having waited its longest
+        uint32_t maxDeferTicks {0};        // the longest any waited
+        double buildMsTotal {0.0};         // host time building and encoding its snapshots
+        double buildMsMax {0.0};
+        double simToSendMsTotal {0.0};     // from the end of a tick's simulation to its snapshot handed to the transport
+        double simToSendMsMax {0.0};
+        double simToSendMsLast {0.0};
         uint32_t viewing {0}; // container this client has open
         std::vector<net::ContainerItem> viewSent;
         uint32_t insideExit {0}; // transition trigger the client's creature stands in
         uint32_t readySent {0};  // ready check id + state last sent
         net::ReadyState readyStateSent {net::ReadyState::Idle};
         uint16_t readySecondsSent {0};
-        // N3: the snapshots sent since the last one the client acknowledged,
-        // each as the client will hold it once decoded (the delta base).
+        // N3: the last snapshot the client acknowledged (the delta base,
+        // always the front while ackedTick is set, and kept however long
+        // nothing newer is acknowledged) and the newest sent since, each as
+        // the client will hold it once decoded.
         struct Sent {
+            using State = std::shared_ptr<const net::EntityState>;
             uint32_t tick {0};
-            std::map<uint32_t, net::EntityState> entities;
+            // By id, in order. A state is shared with the entries before and
+            // after it for as long as nothing of the object is sent anew, so
+            // an entry costs a pointer per object, not a copy of the area,
+            // and two entries holding the same pointer differ in nothing.
+            std::vector<std::pair<uint32_t, State>> entities;
             net::WorldState world;
+            net::OwnSteerAck own; // this client's own steering at that tick
+
+            const State *shared(uint32_t id) const {
+                auto it = std::lower_bound(entities.begin(), entities.end(), id,
+                                           [](const auto &entry, uint32_t value) { return entry.first < value; });
+                return it != entities.end() && it->first == id ? &it->second : nullptr;
+            }
+            const net::EntityState *find(uint32_t id) const {
+                auto state = shared(id);
+                return state ? state->get() : nullptr;
+            }
         };
         std::deque<Sent> history;
+        // Objects whose movement waits for room in a snapshot (the byte
+        // budget), and the tick each has waited since.
+        std::map<uint32_t, uint32_t> deferredSince;
         uint32_t ackedTick {0};
+        // The client acknowledged a state newer than the base that the
+        // history no longer holds, and nothing usable since: it may be
+        // telling us the base is gone on its side. The next snapshot is full.
+        bool baseDoubt {false};
+        uint32_t lastFullTick {0}; // tick of the last full snapshot sent
+        uint64_t keyframes {0};    // full snapshots sent after it had loaded (its base was lost)
         std::map<uint32_t, uint8_t> animSerials;
         std::chrono::steady_clock::time_point lastSnapshotSent;
         uint64_t acks {0};
@@ -876,7 +966,6 @@ private:
         bool replaced {false}; // dropped because the same player reconnected: its token stays
         bool approved {false}; // the host let this player in (see hostMarkApproved)
         float regroupAt {-1.0e9f}; // host time of this player's last regroup (the cooldown)
-        bool seatPending {false}; // Three-Player: admitted beyond the campaign's seats; waits for a party selection
         uint64_t requestOrder {0}; // when its join request's message arrived (slot request, Free Mode character)
         enum class Approval {
             None,
@@ -887,11 +976,6 @@ private:
         Approval approval {Approval::None};
         std::string approvalTag;  // the companion the prompt names
         std::string approvalName; // and its display name
-        // Stand-in (design item 12): the host id of this player's stand-in, 0
-        // while there is none, and its hit points when it last went away in
-        // this module visit (a conversation, a save), so a respawn keeps wounds.
-        uint32_t standIn {0};
-        int standInHp {0};
         // Where this player's character (stand-in or guest) stood when it last went away for
         // a scene or a save in this module visit, and where the leader stood then: it comes
         // back there while that spot still joins the leader (docs/guest_scenes.md).
@@ -960,26 +1044,46 @@ private:
         bool steerApplied {false};  // the creature moved under steering last tick
         CoopRateLimiter steerLimiter;
         uint64_t steersReceived {0};
-        uint64_t steersDropped {0};  // over the rate, stale or for a creature that is not theirs
+        uint64_t steersDropped {0};  // stale or for a creature that is not theirs
         uint64_t steersStale {0};
-        uint64_t steersRateLimited {0};
+        uint64_t steersRateLimited {0}; // arrived over the rate (a burst after a stall): counted, the newest still wins
         uint64_t steersForeign {0};
+        uint64_t steersEarly {0}; // keepalives dropped ahead of the reliable steer before them
+        cooppredict::SteerOrder steerOrder; // for the connection: kept through slot and module changes
         std::map<std::string, uint64_t> steerRefused; // ticks a steer could not move the creature, by reason
         uint64_t steerTicks {0};     // ticks a creature moved under steering
         uint64_t steerTurned {0};    // of those, ticks something in the way turned its step (driveLeader slid it)
         uint64_t steerStayed {0};    // of those, ticks it did not move at all
         int steerStayRun {0};        // ticks in a row it did not move (stuck where it was put)
         uint64_t steerUnstuck {0};   // times it was moved to a free spot because it could not step
+        // Protocol 28: the inputs stepped in the client's input-tick order,
+        // and what the client is told of it (Snapshot::own).
+        cooppredict::HostSteerTimeline steerTimeline;
+        uint64_t steerHeldUntil {0}; // host tick until which the client hears "held"
+        bool steerSteppedLastTick {false};
+        uint64_t steerRewound {0};   // steps taken back for an input that arrived after its tick
+        uint64_t steerCatchUps {0};  // ticks it took two steps to catch up with the client
+        uint64_t steerRewindsKept {0}; // late inputs not rewound past a step into or out of a trigger
+        uint64_t steerRewindsRefused {0}; // late inputs not rewound at all: the creature led the host's party
+        uint64_t steerSkipped {0};    // input ticks skipped unstepped: further behind than the saved ticks pay for
         uint64_t slotResendTick {0}; // the last time a stale actor id made the host repeat the slot
-        // Stand-ins this player had earlier in this module visit: a steer or
-        // command still naming one (in flight across a respawn) is for the new one.
-        std::vector<uint32_t> pastStandIns;
-        // Who this player's stand-in is (coopcast.h), decided once per module
-        // visit, and the template it was built from (empty for a clone).
-        CoopCastChoice cast;
-        std::string castModule;
-        std::string castTemplate;
-        int castLevel {0};
+    };
+
+    /**
+     * Host: a guest's character whose player is away (a dropped link, a quick
+     * reconnect), by player name. The creature stays in the world for a short
+     * while (creatureId), so the player who comes back with the rejoin token
+     * takes up the same creature where it stands; once that wait is over, or
+     * a scene or a module change takes it away, the entry keeps what the
+     * record (net::GuestCharacter) does not, for the character built again.
+     */
+    struct ParkedGuest {
+        uint64_t token {0};
+        uint32_t creatureId {0};  // 0: no longer in the world
+        uint64_t untilTick {0};   // the host tick the creature leaves the world
+        HostClient::AwaySpot away;
+        HostClient::GuestCarry carry;
+        bool levelFloorChecked {false};
     };
 
     struct Replica {
@@ -998,6 +1102,20 @@ private:
         // host's positions, and whether it shows its own walk or run for it.
         float gaitSpeed {0.0f};
         bool gaitShown {false};
+        // Another's creature (not this player's own): where it is drawn at
+        // the playback clock's time (coopplayback.h), at the end of this
+        // tick; previousPosition and previousFacing say where at its start.
+        // tracked: drawn from the track, each frame, by presentTracks.
+        coopplayback::Track track;
+        net::Vec3 shownPosition;
+        float shownFacing {0.0f};
+        bool tracked {false};
+        bool trackMoving {false}; // drawn somewhere else than a tick ago
+        bool presented {false};   // its scene node stands where presentTracks put it, not on the object
+        glm::vec3 framePosition {0.0f}; // where the last frame drew it
+        // The pace of the host's walk or run clip here, as a share of the
+        // host's: it follows how fast the creature is drawn to move.
+        float clipPace {1.0f};
     };
 
     // MERGE-NOTE: a host bolt is drawn through upstream's IProjectiles
@@ -1041,14 +1159,6 @@ private:
     /** Players who dropped: name -> the companion tag they get back on rejoin. */
     std::map<std::string, std::string> _reservations;
     // Save-wide NPC slots, not runtime objects, tags, or authentication grants.
-    std::map<std::string, int> _partyPreferences;
-    // Issue #28, Three-Player: guest seats the loaded checkpoint recorded (-1:
-    // none recorded) and the guests holding a seat in this campaign state. A
-    // guest beyond them waits for the host to confirm a party selection.
-    int _layoutSeats {-1};
-    std::set<std::string> _seatHolders;
-    bool hostSeatAvailable(const HostClient &client) const;
-    int savedLayoutSeats() const;
     /**
      * A rejoin token handed out this session. Holding one proves who a player
      * is; it does not make them a member. Only a join the host actually let
@@ -1101,6 +1211,15 @@ private:
     int _scalePlayers {1};
     CoopEnemyScale _scale;
     std::vector<net::NetEvent> _pendingEvents;
+    // Host pacing (statusJson "pacing").
+    std::chrono::steady_clock::time_point _tickEnded; // when the newest tick's simulation ended (afterTick began)
+    bool _snapshotPending {false};                    // a tick's snapshot was left to a later tick of its frame
+    uint64_t _snapshotsSuperseded {0};                // ticks whose snapshot a later tick of the same frame replaced
+    std::array<uint64_t, 4> _frameTicks {};           // frames that ran 0, 1, 2 and 3 or more ticks
+    int _maxFrameTicks {0};
+    uint64_t _captures {0};
+    double _captureMsTotal {0.0}; // host time capturing the area's objects and the world, once a tick for every guest
+    double _captureMsMax {0.0};
     /** A creature destroyed as it fell, still sent as it died (onFallenCreatureDestroyed). */
     struct FallenLinger {
         net::EntityState state;
@@ -1137,10 +1256,12 @@ private:
     bool hostGuestsLoading() const;
     CoopGuestStage hostGuestStage(const HostClient &client) const;
     void hostUpdateHeldConversation();
-    // Stand-ins: stand-in id -> the solo character it copies
+    // What the host sends as "@standin:" replicas (coopStandInResRef): guests'
+    // characters and easter-egg stage props. Host id -> the source id the
+    // template field names (the creature itself for both).
     std::map<uint32_t, uint32_t> _standInSource;
-    // Stand-ins built from a template (a companion copy): stand-in id -> the
-    // template, which the client builds it from too.
+    // Those built from a template (a stage prop): host id -> the template,
+    // which the client builds it from too.
     std::map<uint32_t, std::string> _standInTemplate;
     std::string _standInPause; // why stand-ins are away now (status); empty when they may be out
     // Guest scenes (coopscene.cpp): the last host tick a shared scene was
@@ -1189,6 +1310,8 @@ private:
     // The rejoin token each record belongs to. A name is only a label: the
     // record goes back to whoever holds that token, and retires with it.
     std::map<std::string, uint64_t> _guestOwners;
+    // Characters of approved players who are away (see ParkedGuest).
+    std::map<std::string, ParkedGuest> _parkedGuests;
     /** Forget a guest's record (and, with \p loot, what it took). */
     void hostRetireGuest(const std::string &name, bool loot);
     /** Keep at most kMaxAbsentGuests records of players who are away. */
@@ -1252,58 +1375,43 @@ private:
     bool _steerRun {true};
     float _steerHeld {0.0f};    // client: seconds the keys have been held
     uint32_t _steerSeq {0};
+    uint32_t _steerReliableSeq {0}; // the newest start or stop sent on this connection (net::Steer.reliableSeq)
+    cooppredict::StallHold _stallHold; // the prediction held through a stalled link
+    uint32_t _stallSeenTick {0};       // the newest host state it has seen
     uint64_t _steerCommands {0}; // client: Steer messages sent
     uint64_t _inputDropped {0};  // client: frames the keys were held with nothing to drive
     std::string _inputDroppedWhy;
     float _noControlNoticeTimer {0.0f};
-    // Client: the creature this player controls is drawn from the newest
-    // state received (not the jitter-delayed one), plus a short prediction
-    // while the keys are held. Presentation only; the host stays authoritative.
+    // Client: the creature this player controls takes the newest state
+    // received (not the jitter-delayed one); while its keys steer it, the
+    // prediction below moves it (the host stays authoritative).
     uint32_t _ownTick {0};
     uint32_t _ownId {0};
     net::Vec3 _ownPrevious;
     float _ownPreviousFacing {0.0f};
     bool _ownInterpolate {false};
-    // Client: how the own creature is drawn while the keys steer it
-    // (coopownmotion.h): played evenly from its received states.
-    CoopOwnMotion _ownMotion;
-    uint32_t _ownMotionFed {0}; // the newest received tick given to _ownMotion
-    bool _ownMotionOn {false};  // the own creature is drawn from _ownMotion
-    bool _predictShown {false}; // its drawn transform is not its own (restore it when done)
-    /** One second of the own creature's motion, for the status line (1 s summaries). */
-    struct OwnMotionStats {
-        uint32_t ticks {0};
-        uint32_t steerTicks {0};
-        uint32_t noState {0};    // steered ticks with no new state of it
-        uint32_t multiState {0}; // steered ticks with two or more
-        uint32_t frames {0};     // frames drawn from _ownMotion while steered
-        float stepMin {0.0f};    // the drawn step per frame, m
-        float stepMax {0.0f};
-        double stepSum {0.0};
-        double stepSquares {0.0};
-        uint32_t rawTicks {0};   // steered ticks: the newest state's step per tick (as drawn before), m
-        float rawMin {0.0f};
-        float rawMax {0.0f};
-        double rawSum {0.0};
-        float leadMax {0.0f};    // the drawn look-ahead, m
-        double leadSum {0.0};
-        uint32_t leadTicks {0};
-        float pullBackMax {0.0f}; // the most the drawn point went back along the lead in a tick after the keys came up
-        uint64_t starved {0};
-        uint64_t snaps {0};
-        float delay {0.0f};
-    };
-    OwnMotionStats _ownStats;
-    OwnMotionStats _ownStatsLast;
-    bool _ownStatsValid {false};
-    net::Vec3 _ownRawLast;
-    bool _ownRawLastValid {false};
-    glm::vec3 _ownDrawnLast {0.0f};
-    bool _ownDrawnLastValid {false};
-    float _ownSpeed {0.0f}; // measured from the host's states, m/s
-    net::Vec3 _ownSpeedFrom;
-    uint32_t _ownSpeedTick {0};
+    bool _predictShown {false}; // the own creature's drawn place is the prediction's, not its own
+    glm::vec3 _predictFramePosition {0.0f}; // where present() drew it this frame (presentedPosition)
     uint64_t _ownEarly {0}; // states of the own creature shown ahead of the jitter buffer
+    // Client-side prediction of the own creature (protocol 28, cooppredict.h):
+    // stepped here as the keys go, put right by the host's states.
+    cooppredict::GuestPredictor _predictor;
+    uint32_t _inputTick {0};          // this client's input tick (one per tick)
+    cooppredict::GuestInputs _guestInputs; // the inputs sent, by the input tick they apply from
+    uint32_t _predictAckTick {0};     // the snapshot tick of the last host word reconciled
+    uint32_t _predictGeneration {0};  // the module visit the prediction belongs to
+    uint32_t _predictOwner {0};       // the host id of the creature it predicts
+    uint64_t _predictDropped {0};     // the clock's dropped ticks already counted in _inputTick
+    bool _predictDroppedKnown {false};
+    float _predictMovieSeconds {0.0f}; // a movie's time not yet counted in whole input ticks
+    float _predictSecondMax {0.0f};   // the largest correction this second, metres
+    double _predictLastSum {0.0};
+    // The .jsonl diagnostics: the last whole second, and the counts at its start.
+    cooppredict::PredictStats _predictSecond;
+    cooppredict::PredictStats _predictSecondStart;
+    uint64_t _predictWhyChangesSecond {0};
+    uint64_t _predictWhyChangesStart {0};
+    float _predictSecondTimer {0.0f};
     std::string _terminalRead;                   // client: the info-only terminal last opened here
 
     // Client
@@ -1333,26 +1441,44 @@ private:
 
     NetIdMap _ids;
     std::map<uint32_t, Replica> _replicas; // host id -> replica
-    // N3 snapshots: decoded states by host tick. _recon keeps recent ones as
-    // delta bases; _buffer is the jitter buffer of states not yet applied;
-    // _applied is the state the world shows now.
+    // N3 snapshots: decoded states by host tick. _recon keeps the delta
+    // bases: the one the host sends against and every state decoded since
+    // (the host moves to the newest of them it gets an ack for); _buffer is
+    // the jitter buffer of states not yet applied; _applied is the state the
+    // world shows now.
     struct Recon {
         uint32_t tick {0};
         std::map<uint32_t, net::EntityState> entities;
         net::WorldState world;
+        net::OwnSteerAck own;
     };
     std::map<uint32_t, std::shared_ptr<const Recon>> _recon;
     std::map<uint32_t, std::shared_ptr<const Recon>> _buffer;
     std::shared_ptr<const Recon> _applied;
     std::deque<net::EventBatch> _eventQueue;
     uint32_t _playTick {0};
-    int _delayTicks {2};
-    float _jitter {0.0f};
+    // The playback clock (coopplayback.h): how far behind the host the
+    // world is shown, and how the playhead gets there. _clientTime is this
+    // client's own time in ticks, the sum of its ticks' lengths;
+    // _presentAlpha how far the last frame drawn was into the next tick.
+    coopplayback::Clock _clock;
+    // The first state of a visit takes a load's time to apply (it binds and
+    // builds every object), and the states the host sent meanwhile arrive
+    // together after it. The tick after the next poll starts the clock from
+    // those (clientTick), behind the loading screen still: the screen waits
+    // for it (clientFirstStateApplied), so nothing catches up or jumps in view.
+    bool _firstStatePolled {false};
+    bool _firstStateSettled {false};
+    double _clientTime {0.0};
+    float _presentAlpha {0.0f};
+    uint64_t _trackJumps {0};
+    uint64_t _animShifts {0};
     uint64_t _clientTicks {0};
     uint64_t _lastArrivalClientTick {0};
     uint32_t _lastArrivalTick {0};
     uint64_t _baseMissing {0};
     uint64_t _acksSent {0};
+    uint32_t _hostBaseTick {0};          // the base of the host's latest delta: nothing older is a base again
     // Reconnect after a drop
     uint64_t _rejoinToken {0};
     bool _everJoined {false};
@@ -1382,6 +1508,11 @@ private:
     net::ReceiveGapTracker _hostGap;
     uint32_t _nextSeq {1};
     std::deque<net::CommandResult> _results;
+    /** Client: commands sent and not yet answered, and what they show meanwhile. */
+    CoopCommandFeedback _commandFeedback;
+    bool _inputTaken {false};
+    /** Client: a refusal or a wait the player is told about, the same text once in a while. */
+    void clientCommandNotice(const std::string &text);
     std::map<uint32_t, std::shared_ptr<VisualEffectPresenter::Request>> _clientVfx; // by host handle
     /** The host's kept VisualEffect applications this guest presents, by host handle (coopsession.cpp). */
     struct ClientVisual;
@@ -1461,7 +1592,6 @@ private:
     void clientPromptPartnerChoice();
     void clientClosePartnerChoice();
     /** A companion held for a player who dropped: only that player, proving it with their rejoin token, may take it. */
-    bool isReservedForOther(const std::string &tag, const HostClient &client) const;
     void hostIssueRejoinToken(HostClient &client);
     void hostForgetRejoinToken(const HostClient &client);
     /** The host let this client in (a companion, a stand-in, a guest character, or an Accept). */
@@ -1493,9 +1623,7 @@ private:
     uint32_t hostControlledId(const HostClient &client) const;
     net::SlotAssign hostEffectiveSlot(const HostClient &client) const;
     void hostSendSlot(HostClient &client, bool force);
-    void hostUpdateStandIns();
     std::string hostStandInPause() const;
-    std::shared_ptr<Creature> hostSpawnStandIn(HostClient &client, const Creature &source, int index);
     /**
      * Host: the one placement check behind every spot a player's character is
      * put on (a join, a rejoin, Regroup, a scene's jump, the return after a
@@ -1556,15 +1684,9 @@ private:
      */
     glm::vec3 hostSceneSpot(Area &area, Creature &creature, const Creature &leader, const glm::vec3 &anchor, int index,
                             bool anchorFirst, const std::string &who);
-    void hostDespawnStandIn(HostClient &client, bool remember);
     std::shared_ptr<Object> clientSpawnStandIn(Replica &replica);
     /** An easter-egg prop the host announced (easteregg.cpp): built from its row here. */
     std::shared_ptr<Object> clientSpawnStageProp(Replica &replica, int row);
-    // Who a stand-in is (coopcast.h): the decision, what it rests on, the build.
-    CoopCastInput hostCastInput(const HostClient &client) const;
-    const CoopCastChoice &hostDecideCast(HostClient &client);
-    std::shared_ptr<Creature> hostBuildCastStandIn(HostClient &client, const CoopCastChoice &cast, std::string &templ);
-    int hostPartyLevel() const;
     void hostReleaseStandInIds(uint32_t id);
     // Completeness (coopinventory.cpp)
     net::CommandReject hostCompanionCommand(HostClient &client, const net::Command &command, bool &handled);
@@ -1610,6 +1732,22 @@ private:
     /** Gives a guest's character, built again from its record, what it carried (HostClient::carry). */
     void hostRestoreGuestCarry(HostClient &client, Creature &creature, const net::GuestCharacter &guest);
     void hostDespawnGuest(HostClient &client);
+    /**
+     * The player of a guest's character left: the character stays where it
+     * stands for a rejoin (kGuestParkSeconds), or leaves the world as before
+     * when it cannot (a scene, a character that is down, a join the host
+     * never approved). Either way what it was is kept for the same player.
+     */
+    void hostParkGuest(HostClient &client);
+    /** The same player is back (the record's token): they take up the character they left, or what it carried. */
+    void hostReturnParkedGuest(HostClient &client);
+    /** Each tick: a parked character leaves the world when its wait is over, a scene begins or it goes down. */
+    void hostUpdateParkedGuests();
+    /** Brings the record, spot and carried state up to date from a parked creature. */
+    void hostSyncParkedGuest(const std::string &name, ParkedGuest &parked);
+    /** Takes a parked creature out of the world; the entry keeps its spot and what it carried. */
+    void hostRemoveParkedGuest(const std::string &name, ParkedGuest &parked);
+    void hostDestroyGuestCreature(uint32_t id);
     /** Paired Mode: a host scene begins with the guest's character in the world; it stays, held still (#172). */
     void hostHoldGuestForScene(HostClient &client, Creature &creature);
     /** Paired Mode: the scene is over; the held character is commandable and on its own auto-combat setting again. */
@@ -1707,13 +1845,42 @@ private:
     void clientHandleStore(const net::StoreView &view);
     void clientSaveGuest() const;
     void clientSteer(float dt);
-    void clientSendSteer(bool moving, float facing, bool run, bool reliable);
+    /** The creature this player's keys steer, when it is here. */
+    std::shared_ptr<Creature> clientSteeredCreature();
+    /** Whether the keys may steer now (in game, joined, not paused). */
+    bool clientSteerInGame() const;
+    /** Why the prediction may not run now (nullptr: it may). */
+    const char *clientPredictBlocker() const;
+    /** Each client tick: the next input tick, and its predicted step (protocol 28, cooppredict.h). */
+    void clientPredictTick(float dt);
+    void clientPredictStep(const cooppredict::Input &input);
+    /** The step drawn in progress until the next tick (`retarget`: a new input between ticks, at `alpha`). */
+    void clientPredictLookAhead(bool retarget, float alpha);
+    /** Where \p hostId's creature is drawn now (\p t between its last two states), to take over from; \p fallback without a replica. */
+    glm::vec3 clientPredictShown(uint32_t hostId, const glm::vec3 &fallback, float t) const;
+    /** The own creature as the prediction sees it (cooppredict::Body). */
+    cooppredict::FunctionBody clientPredictBody(const std::shared_ptr<Creature> &creature);
+    /** Where the other creatures stand, so those a predicted step pushed aside go back. */
+    using SavedPositions = std::vector<std::pair<std::shared_ptr<Creature>, glm::vec3>>;
+    SavedPositions clientSaveOthers() const;
+    void clientRestoreOthers(const SavedPositions &saved);
+    /** The host's pose of the own creature, as the newest state has it (`creature`'s own without one). */
+    cooppredict::Pose clientHostOwnPose(const Creature &creature) const;
+    /** The host's pose of the creature with host id `hostId`. */
+    cooppredict::Pose clientHostPoseOf(uint32_t hostId, const Creature &creature) const;
+    /** Ends the prediction of the creature with host id `hostId`, putting it where the host has it (another creature). */
+    void clientPredictRelease(uint32_t hostId, const char *why);
+    /** Sends a Steer and schedules it (false: not joined, nothing sent). */
+    bool clientSendSteer(bool moving, float facing, bool run, bool reliable, bool startOrStop = false);
     void clientResolveControlled();
     void clientApplyOwnState();
     void clientUpdatePrediction(float dt);
-    void clientNoteOwnMotion();
     void hostHandleSteer(HostClient &client, const net::Steer &steer);
     void hostApplySteering();
+    /** What the client hears of its own steering in a snapshot (protocol 28). */
+    net::OwnSteerAck hostOwnSteerAck(const HostClient &client) const;
+    /** The host's time for the steering timelines: its ticks, with those a frame hitch dropped. */
+    uint64_t hostSteerNow() const;
     void clientAfterWelcomeFree();
     /** Paired: show (again) the continue / create-new choice while it is open. */
     void clientOfferGuestChoice();
@@ -1737,10 +1904,20 @@ private:
     net::WorldState hostCaptureWorld() const;
     void hostSendSnapshot(HostClient &client, const std::map<uint32_t, net::EntityState> &entities,
                           const net::WorldState &world);
+    /** The tick's state to every guest in the module, captured once; then the tick's events, if any. */
+    void hostSendTick(const std::vector<uint8_t> &eventBytes);
+    /** The state the client last acknowledged, which deltas are sent against; null without one. */
+    static const HostClient::Sent *hostSnapshotBase(const HostClient &client);
     std::vector<uint8_t> hostEncodeSnapshot(const HostClient &client, const HostClient::Sent &target) const;
     void hostHandleAck(HostClient &client, const net::SnapshotAck &ack);
     void hostResendSnapshots();
     bool hostHoldsSnapshot(const HostClient &client) const;
+    /** Whether the client has acknowledged a state of the module visit it was sent: it is in, not loading. */
+    static bool hostClientLoaded(const HostClient &client);
+    /** Snapshots sent to the client since the one it last acknowledged. */
+    static size_t hostUnackedSnapshots(const HostClient &client);
+    /** Host ticks from one snapshot to the next while this many are unacknowledged: 1 until the link looks stalled. */
+    static uint32_t hostStallIntervalTicks(const HostClient &client);
     bool hostSend(HostClient &client, const std::vector<uint8_t> &data, net::SendMode mode);
     void hostLogSendQueues();
     void hostDropClient(net::ConnectionId connection, const std::string &reason);
@@ -1760,6 +1937,7 @@ private:
     void clientHandleMessage(const std::vector<uint8_t> &data);
     void clientEnterModule();
     void clientReceiveSnapshot(const net::Snapshot &snapshot);
+    void clientRepeatAck();
     /**
      * Applies \p recon; \p skipped are the states the jitter buffer passed
      * over on the way, oldest first.
@@ -1777,12 +1955,20 @@ private:
     void clientApplyEntity(const net::EntityRecord &record);
     /** A replica whose clip never reached its model (bound, or loaded, late): start it at the host's time now. */
     void clientStartMissedAnimations(uint32_t tick);
+    /** Client: a clip applied some ticks after the host's state that started it goes on from where the host is into it. */
+    void clientCatchUpClip(Replica &replica, Object &object);
     /**
      * Each creature's speed from the host's positions, and the walk or run a
      * copy shows while the host moves it in a loop it stands in
      * (CoopReplication::presentGait).
      */
     void clientPresentGaits(float dt);
+    /** The own creature's walk, run or pause while it is predicted (CoopReplication::presentOwnGait). */
+    void clientPresentOwnGait(Replica &replica);
+    /** Client, each tick: where every other creature is drawn at the playback clock's time. */
+    void clientUpdateTracks(float dtTicks, bool clockSnapped);
+    /** Client, per frame: those creatures' scene nodes, between this tick's place and the last one's. */
+    void presentTracks(float alpha);
     uint32_t _applyingTick {0};
     uint64_t _lateAnimations {0};
     std::shared_ptr<Object> clientBind(Replica &replica);

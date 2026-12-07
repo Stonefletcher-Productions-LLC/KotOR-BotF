@@ -22,17 +22,19 @@ set(GAME_HEADERS
     ${GAME_INCLUDE_DIR}/coopcommand.h
     ${GAME_INCLUDE_DIR}/coopflow.h
     ${GAME_INCLUDE_DIR}/coopjoinqueue.h
+    ${GAME_INCLUDE_DIR}/cooparrival.h
+    ${GAME_INCLUDE_DIR}/gui/pendingclip.h
     ${GAME_INCLUDE_DIR}/coopjoinstatus.h
     ${GAME_INCLUDE_DIR}/cooplogshare.h
     ${GAME_INCLUDE_DIR}/dedicated.h
     ${GAME_INCLUDE_DIR}/dedicatedgame.h
     ${GAME_INCLUDE_DIR}/cooploot.h
     ${GAME_INCLUDE_DIR}/coopidmap.h
+    ${GAME_INCLUDE_DIR}/coopplayback.h
     ${GAME_INCLUDE_DIR}/easteregg.h
     ${GAME_INCLUDE_DIR}/coopreplication.h
     ${GAME_INCLUDE_DIR}/coopsession.h
     ${GAME_INCLUDE_DIR}/autolevel.h
-    ${GAME_INCLUDE_DIR}/coopcast.h
     ${GAME_INCLUDE_DIR}/coopprogress.h
     ${GAME_INCLUDE_DIR}/coopstandin.h
     ${GAME_INCLUDE_DIR}/menupresentation.h
@@ -418,7 +420,9 @@ set(GAME_HEADERS
     ${GAME_INCLUDE_DIR}/talents.h
     ${GAME_INCLUDE_DIR}/companionbrain.h
     ${GAME_INCLUDE_DIR}/coopcontrol_policy.h
+    ${GAME_INCLUDE_DIR}/cooppredict.h
     ${GAME_INCLUDE_DIR}/coopownmotion.h
+    ${GAME_INCLUDE_DIR}/coopcommandfeedback.h
     ${GAME_INCLUDE_DIR}/combatqueue.h
     ${GAME_INCLUDE_DIR}/transitioncandidate.h
     ${GAME_INCLUDE_DIR}/turret.h
@@ -636,7 +640,9 @@ set(GAME_SOURCES
     ${GAME_SOURCE_DIR}/coopchatui.cpp
     ${GAME_SOURCE_DIR}/coopcommand.cpp
     ${GAME_SOURCE_DIR}/coopcontrol_policy.cpp
+    ${GAME_SOURCE_DIR}/cooppredict.cpp
     ${GAME_SOURCE_DIR}/coopownmotion.cpp
+    ${GAME_SOURCE_DIR}/coopcommandfeedback.cpp
     ${GAME_SOURCE_DIR}/combatqueue.cpp
     ${GAME_SOURCE_DIR}/coopdedicated.cpp
     ${GAME_SOURCE_DIR}/coopflow.cpp
@@ -647,6 +653,7 @@ set(GAME_SOURCES
     ${GAME_SOURCE_DIR}/dedicated.cpp
     ${GAME_SOURCE_DIR}/dedicatedgame.cpp
     ${GAME_SOURCE_DIR}/coopidmap.cpp
+    ${GAME_SOURCE_DIR}/coopplayback.cpp
     ${GAME_SOURCE_DIR}/coopreplication.cpp
     ${GAME_SOURCE_DIR}/coopreturntrip.cpp
     ${GAME_SOURCE_DIR}/coopsession.cpp
@@ -663,7 +670,6 @@ set(GAME_SOURCES
     ${GAME_SOURCE_DIR}/easteregg.cpp
     ${GAME_SOURCE_DIR}/coopinventory.cpp
     ${GAME_SOURCE_DIR}/autolevel.cpp
-    ${GAME_SOURCE_DIR}/coopcast.cpp
     ${GAME_SOURCE_DIR}/coopprogress.cpp
     ${GAME_SOURCE_DIR}/coopstandin.cpp
     ${GAME_SOURCE_DIR}/coopcontrol.cpp)

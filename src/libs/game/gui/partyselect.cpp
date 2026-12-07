@@ -207,21 +207,13 @@ void PartySelection::prepare(const PartySelectionContext &ctx) {
     // Once all forced NPC are selected, add current party members until the
     // limit.
     Party &party = _game.party();
-    const auto *coop = _game.coop();
-    const bool hubDeparture = !_hosted && coop && coop->isHost() && coop->ordinaryHub();
-    if (hubDeparture) {
-        for (int npc : coop->hubDeparturePreferences()) {
-            if (_availableCount > 0) addNpc(npc);
-        }
-    }
     for (auto &member : party.members()) {
         if (_availableCount <= 0) {
             break;
         }
 
         int npc = member.npc;
-        if (npc != kNpcPlayer && member.creature && !isNpcAdded(npc) &&
-            (!hubDeparture || party.isRosterSelectable({RosterKind::Npc, npc}))) {
+        if (npc != kNpcPlayer && member.creature && !isNpcAdded(npc)) {
             addNpc(npc);
         }
     }
@@ -251,8 +243,7 @@ void PartySelection::prepare(const PartySelectionContext &ctx) {
         auto member = party.getAvailableMember(i, true);
         _materialized[i] = _materialized[i] || (!existed && member);
         if (member) {
-            BTN_NPC.setDisabled(hubDeparture && i != ctx.forceNpc1 && i != ctx.forceNpc2 &&
-                                !party.isRosterSelectable({RosterKind::Npc, i}));
+            BTN_NPC.setDisabled(false);
             BTN_NPC.setVisible(true);
             // TSL shows the portrait for the companion's good/evil.
             LBL_CHAR.setBorderFill(_game.isTSL() ? member->portraitResRefForGoodEvil() : member->basePortraitResRef());
@@ -450,47 +441,17 @@ int PartySelection::npcCount() const {
 }
 
 void PartySelection::onDoneButtonClick() {
-    auto *coop = _game.coop();
-    const bool hubDeparture = !_hosted && coop && coop->isHost() && coop->ordinaryHub();
     std::vector<int> selectedNpcs;
-    bool eligibilityChanged = false;
     for (int npc = 0; npc < npcCount(); ++npc) {
         if (_added[npc]) {
-            const RosterIdentity identity {RosterKind::Npc, npc};
-            const bool forced = npc == _context.forceNpc1 || npc == _context.forceNpc2;
-            if (hubDeparture && (!_game.party().isRosterAvailable(identity) ||
-                                 (!forced && !_game.party().isRosterSelectable(identity)))) {
-                // Plot flags can change while this screen is open. Rebuild the
-                // suggestions before any roster mutation or exit script runs.
-                warn("Party selection: hub departure choice is no longer eligible: " + std::to_string(npc));
-                eligibilityChanged = true;
-                continue;
-            }
             selectedNpcs.push_back(npc);
         }
-    }
-    if (eligibilityChanged) {
-        prepare(_context);
-        // Keep valid manual choices, rather than replacing them with defaults.
-        // Forced seats remain visible even when unavailable, so another Done
-        // cannot silently omit the story's required companion.
-        for (int npc = 0; npc < npcCount(); ++npc) {
-            if (_added[npc]) removeNpc(npc);
-        }
-        addNpc(_context.forceNpc1);
-        addNpc(_context.forceNpc2);
-        for (int npc : selectedNpcs) {
-            if (_availableCount > 0) addNpc(npc);
-        }
-        if (_selectedNpc >= 0) refreshAcceptButton();
-        return;
     }
     std::array<bool, kMaxNpcCount> wasMember {};
     for (int npc = 0; npc < npcCount(); ++npc) {
         wasMember[npc] = _game.party().isMember(npc);
     }
-    const bool applied = _game.reconcilePartySelection(selectedNpcs);
-    if (!applied && hubDeparture) return;
+    _game.reconcilePartySelection(selectedNpcs);
     // A companion that left the party goes with the screen.
     for (int npc = 0; npc < npcCount(); ++npc) {
         if (wasMember[npc] && !_game.party().isMember(npc)) {
@@ -498,9 +459,6 @@ void PartySelection::onDoneButtonClick() {
         }
     }
     releaseMaterialized();
-    // Issue #28: confirming the party is the host's explicit consent to seat a
-    // guest the campaign's saved layout did not have.
-    if (auto *host = _game.coop(); host && host->isHost()) host->onHostPartySelectionConfirmed();
     _game.openInGame();
     runExitScript(true);
 }

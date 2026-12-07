@@ -10,6 +10,7 @@
 #include "reone/game/coopsession.h"
 
 #include <algorithm>
+#include <cmath>
 #include <exception>
 #include <fstream>
 #include <iterator>
@@ -62,6 +63,13 @@ constexpr int kSkillCount = 8;
 constexpr int kAbilityCount = 6;
 /** Ticks between refreshing a guest's saved state from its creature. */
 constexpr uint64_t kGuestSyncTicks = 30;
+/**
+ * How long the character of a player who left stays in the world for them: a
+ * quick reconnect takes a few seconds, a dropped link's rejoin a little more.
+ * After it the character leaves the world, and a later rejoin builds it again
+ * from its record where it stood.
+ */
+constexpr float kGuestParkSeconds = 60.0f;
 
 CreatureAttributes guestAttributes(Game &game, const GuestCharacter &guest) {
     auto &classes = game.services().game.classes;
@@ -408,6 +416,7 @@ void CoopSession::hostHandleGuest(HostClient &client, const GuestCharacter &gues
         client.guestReceived = true;
         client.requestOrder = _nextRequestOrder++;
         info("Co-op: " + client.name + " rejoins as " + known->second.name);
+        hostReturnParkedGuest(client);
         return;
     }
     if (known != _guests.end()) {
@@ -420,6 +429,16 @@ void CoopSession::hostHandleGuest(HostClient &client, const GuestCharacter &gues
         warn("Co-op: refused " + client.name + "'s character: " + why);
         hostReject(client, RejectReason::Malformed, "character: " + why);
         return;
+    }
+    if (pairedMode()) {
+        // One guest seat: a character still waiting for another token's
+        // player (the same person without their saved token, perhaps) does
+        // not stand beside the one this player brings.
+        for (auto &[name, parked] : _parkedGuests) {
+            if (parked.creatureId) {
+                hostRemoveParkedGuest(name, parked);
+            }
+        }
     }
     _guests[client.name] = pairedMode() ? coopSanitizeNewPairedGuest(guest, hostProtagonistXP()) : guest;
     _guestOwners[client.name] = client.rejoinToken;
@@ -452,6 +471,7 @@ void CoopSession::hostUpdateGuests() {
         return;
     }
     _standInPause = hostStandInPause();
+    hostUpdateParkedGuests();
     auto leader = hostGuestAnchor();
     uint64_t tick = _game.tickCount();
     int index = 0;
@@ -838,6 +858,10 @@ void CoopSession::beforeModuleChange(bool carryOver) {
             hostSyncGuest(client, true);
         }
     }
+    // And those of players who are away: they take the same along.
+    for (auto &[name, parked] : _parkedGuests) {
+        hostSyncParkedGuest(name, parked);
+    }
 }
 
 bool CoopSession::hostSceneIsCinematic() const {
@@ -871,6 +895,7 @@ void CoopSession::hostHoldGuestForScene(HostClient &client, Creature &creature) 
     creature.clearAllActions();
     creature.setMovementType(Creature::MovementType::None);
     client.steer.moving = false;
+    client.steerTimeline.stop();
     // Clearing its actions once was not enough: a fight that turns into a
     // scene (Brejik's betrayal, Calo Nord before Davik, the Sith Governor)
     // gave it new ones from the host's combat AI or its auto-combat round,
@@ -939,6 +964,140 @@ void CoopSession::hostDespawnGuest(HostClient &client) {
         creature->clearAllActions();
         module->area()->destroyObject(*creature);
         flushDestroyedObjects(*module->area());
+    }
+}
+
+void CoopSession::hostDestroyGuestCreature(uint32_t id) {
+    if (!id) {
+        return;
+    }
+    _standInSource.erase(id);
+    auto creature = _game.getObjectById<Creature>(id);
+    auto module = _game.module();
+    if (creature && module && module->area()) {
+        creature->clearAllActions();
+        module->area()->destroyObject(*creature);
+        flushDestroyedObjects(*module->area());
+    }
+}
+
+void CoopSession::hostParkGuest(HostClient &client) {
+    // Only a character the host keeps for its player (hostDropClient retired
+    // the record of a join it never approved, and hostHandleGuest gives a
+    // record back only to its token).
+    auto owner = _guestOwners.find(client.name);
+    const bool kept = client.guestReceived && client.approved && client.rejoinToken && _guests.count(client.name) &&
+                      owner != _guestOwners.end() && owner->second == client.rejoinToken &&
+                      _rejoinTokens.count(client.rejoinToken);
+    auto creature = client.guestId ? _game.getObjectById<Creature>(client.guestId) : nullptr;
+    // It stays only where it could stand as it is: not through a scene (it
+    // would be held or hidden for one, and nobody is there to tell), a save,
+    // or while it is down.
+    const bool stays = kept && creature && creature->isRuntimeLive() && !creature->isDead() && !creature->isTemporarilyDead() &&
+                       !client.heldForScene && !client.hiddenForScene && _standInPause.empty() && !_inModuleSnapshot;
+    const uint32_t id = client.guestId;
+    if (stays) {
+        // What a departure does for the record and the guest's screens, but
+        // the creature stays where it is, standing.
+        hostSyncGuest(client, true);
+        hostCloseGuestScreens(client);
+        creature->clearAllActions();
+        creature->setMovementType(Creature::MovementType::None);
+        client.guestId = 0;
+    } else {
+        hostDespawnGuest(client);
+    }
+    if (!kept) {
+        return;
+    }
+    ParkedGuest parked;
+    parked.token = client.rejoinToken;
+    parked.creatureId = stays ? id : 0;
+    parked.untilTick = _game.tickCount() +
+                       static_cast<uint64_t>(std::ceil(kGuestParkSeconds * static_cast<float>(std::max(1, _game.tickRate()))));
+    parked.away = client.away;
+    parked.carry = std::move(client.carry);
+    client.carry = HostClient::GuestCarry();
+    parked.levelFloorChecked = client.levelFloorChecked;
+    _parkedGuests[client.name] = std::move(parked);
+    if (stays) {
+        info("Co-op: " + client.name + "'s character waits where it stands for a rejoin (id " + std::to_string(id) + ")");
+    }
+}
+
+void CoopSession::hostReturnParkedGuest(HostClient &client) {
+    auto it = _parkedGuests.find(client.name);
+    if (it == _parkedGuests.end()) {
+        return;
+    }
+    ParkedGuest parked = std::move(it->second);
+    _parkedGuests.erase(it);
+    if (parked.token != client.rejoinToken) {
+        hostDestroyGuestCreature(parked.creatureId); // not this player's: nothing of it is handed on
+        return;
+    }
+    client.levelFloorChecked = parked.levelFloorChecked;
+    auto creature = parked.creatureId ? _game.getObjectById<Creature>(parked.creatureId) : nullptr;
+    if (creature && creature->isRuntimeLive() && !creature->isDead() && client.trusted) {
+        // The same creature: its id, spot, vitality, effects and gear are
+        // what they were. Only its tag names the player's new client id,
+        // which is how the guest's game knows its own character.
+        creature->setTag("coop_guest_" + std::to_string(client.clientId));
+        client.guestId = creature->id();
+        client.guestSyncTick = 0; // its record goes to the player's game on the next update
+        info("Co-op: " + client.name + " takes up the character that waited (id " + std::to_string(creature->id()) + ")");
+        return;
+    }
+    if (parked.creatureId) {
+        hostRemoveParkedGuest(client.name, parked);
+    }
+    // Built again from its record (hostSpawnGuest): where it stood, with
+    // what it carried.
+    client.away = parked.away;
+    client.carry = std::move(parked.carry);
+}
+
+void CoopSession::hostSyncParkedGuest(const std::string &name, ParkedGuest &parked) {
+    auto creature = parked.creatureId ? _game.getObjectById<Creature>(parked.creatureId) : nullptr;
+    if (!creature || !creature->isRuntimeLive()) {
+        return;
+    }
+    // As for a player who is here, without anyone to send it to.
+    HostClient absent;
+    absent.name = name;
+    absent.guestId = parked.creatureId;
+    hostSyncGuest(absent, false);
+    hostRememberAwaySpot(absent, *creature);
+    parked.away = absent.away;
+    parked.carry = std::move(absent.carry);
+}
+
+void CoopSession::hostRemoveParkedGuest(const std::string &name, ParkedGuest &parked) {
+    hostSyncParkedGuest(name, parked);
+    hostDestroyGuestCreature(parked.creatureId);
+    parked.creatureId = 0;
+}
+
+void CoopSession::hostUpdateParkedGuests() {
+    const uint64_t tick = _game.tickCount();
+    for (auto &[name, parked] : _parkedGuests) {
+        if (!parked.creatureId) {
+            continue;
+        }
+        auto creature = _game.getObjectById<Creature>(parked.creatureId);
+        if (!creature || !creature->isRuntimeLive()) {
+            // Something else took it out of the world: nowhere to come back to.
+            _standInSource.erase(parked.creatureId);
+            parked.creatureId = 0;
+            parked.away = HostClient::AwaySpot();
+            continue;
+        }
+        const bool waited = tick >= parked.untilTick;
+        if (waited || creature->isDead() || creature->isTemporarilyDead() || !_standInPause.empty()) {
+            info("Co-op: " + name + "'s character leaves the world (id " + std::to_string(parked.creatureId) + "): " +
+                 (waited ? std::string("its player did not come back in time") : !_standInPause.empty() ? "the host's " + _standInPause : std::string("it went down")));
+            hostRemoveParkedGuest(name, parked);
+        }
     }
 }
 

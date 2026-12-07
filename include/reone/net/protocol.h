@@ -8,6 +8,8 @@
 #include <string>
 #include <vector>
 
+#include "reone/net/bytes.h"
+
 namespace reone {
 
 namespace net {
@@ -22,7 +24,7 @@ namespace net {
  * floats, so nothing malformed reaches the game.
  */
 
-constexpr uint16_t kProtocolVersion = 27; // 27: a visual a script plays at a point (ApplyEffectAtLocation, PlayVisualAreaEffect) goes to guests as a one-shot event (EventKind::VfxAt 5), so a guest sees the Endar Spire explosions; a 26 peer would refuse the event kind; 26: kFieldProgress also carries the creature's good/evil (0-100), so a client's copy of the host's character shows the head of its alignment rather than the very-evil head of 0, and kFieldWeapons which hands' lightsabers are lit (kLitRight/kLitLeft), so a client shows their blades; a 25 peer would read both as trailing bytes; 25: the host tells a guest where its join request stands (JoinStatus, id 190: asked, accepted), so a guest accepted from the host's menus waits in the lobby knowing it, and a guest asks to be brought back beside the host's leader (Command Regroup 36, reject RegroupRefused 44), which a 24 peer would refuse as an unknown message, command or reject; 24: a guest that agreed to share its log streams it to the host (LogChunk, id 180), which a 23 host would refuse as a message type a client may not send; 23: campaign credits are part of world snapshots (kWorldCredits, bit 11); 22: paired co-op mode and companion offers and replies (171/172); 21: Bonds commands and steering carry the module generation, ready votes identify their check, and replicated identities describe saved creatures; 20: the map's return trip: a player asks for it (Command ReturnTrip 35, reject TravelRefused 43) and the world state carries the return button as the host's scripts set it (kWorldReturn, world field bit 10), which a 19 peer would refuse as an unknown command or world field; 19: MiniGameControl ends in brake (the TSL swoop jump), which an 18 peer would refuse as trailing bytes; 18: MapState's cells are upstream's AreaMapState grid (#448: (MapResX + 1) x (rows + 1) as stored, its own cell order), which a 17 peer would draw at the wrong place; 17: the world state carries the host area's battle music on/off (kWorldBattleMusic, world field bit 7), its music and ambient tracks (kWorldAreaMusic, bit 8) and the traps and mines the host's party sees (kWorldTraps, bit 9), which a 16 peer would refuse as unknown world fields; 16: the move onto upstream (modawan/master): ModuleInfo may end in the content-toggle pair (kContentTogglesMarker 0x43, the bits), and a door's transition on the wire may be kDoorOpening2 (3, upstream's second door side), so a 15 peer would refuse both as malformed; 15: creatures carry their combat queue (kFieldQueue, entity field bit 14) so a guest sees its own queued actions; 14: creatures carry the host's level-up state (kFieldProgress, entity field bit 13), so a client's HUD level-up icons match the host's, and the shared area map (MapState, id 170: the explored grid and the enabled map notes); 13: (two branch builds, never released: level-up-state-only or map-only); 12: a stand-in's template field may end in :<template> (a companion copy, or coop_shepard for the generic character), which the client builds it from; 4: VfxBegin carries a beam source; 5: guest minigames (MiniGameControl/State, MiniGameQuit); 6: text chat and pings (ChatSend/ChatMessage/PingSend/PingMarker, ids 100+), optional Hello password and Reject BadPassword (dedicated hosts); 7: the conversation carries the script's placeable camera (SetDialogPlaceableCamera); 8: (two branch builds, never released: faction-only or stealth-only); 9: creatures carry their faction (kFieldFaction, entity field bit 11) and the host sends its reputation table (ReputationTable, id 120), plus Stealth Mode (Command Stealth 33, entity flag Stealthed bit 6, rejects StealthUnavailable 40/StealthInCombat 41); 10: (three branch builds, never released: control-only, scenes-only or presence-only); 11: direct steering for a guest's movement keys (Steer, id 130), entity flag AutoCombat bit 7, creatures carry a look (kFieldLook, entity field bit 12: a player's name and chat colour, and the head, body and extra equipment of a stand-in), reject ItemEquippedByPlayer 42
+constexpr uint16_t kProtocolVersion = 28; // 28: two-player only (issue #245): a SlotRequest carries no companion tag (Story Mode's choice), SlotStatus 5 (StandIn) is gone, and an install whose file check failed is refused as FilesUnchecked (11, detail "guest" or "host"), so a 27 peer would read a SlotRequest as malformed or the new reject as unknown; and guest client-side prediction: a Steer carries the guest's input tick it applies from and the seq of the newest start or stop it sent, and each Snapshot ends in the guest's own steering acknowledgement (OwnSteerAck: the newest input seq and tick the host stepped, whether it steers, holds or is idle, and the creature's run and walk speeds), so a guest moves its own creature at once and the host's states put it right; a 27 peer would read the extra bytes as trailing and refuse both; 27: a visual a script plays at a point (ApplyEffectAtLocation, PlayVisualAreaEffect) goes to guests as a one-shot event (EventKind::VfxAt 5), so a guest sees the Endar Spire explosions; a 26 peer would refuse the event kind; 26: kFieldProgress also carries the creature's good/evil (0-100), so a client's copy of the host's character shows the head of its alignment rather than the very-evil head of 0, and kFieldWeapons which hands' lightsabers are lit (kLitRight/kLitLeft), so a client shows their blades; a 25 peer would read both as trailing bytes; 25: the host tells a guest where its join request stands (JoinStatus, id 190: asked, accepted), so a guest accepted from the host's menus waits in the lobby knowing it, and a guest asks to be brought back beside the host's leader (Command Regroup 36, reject RegroupRefused 44), which a 24 peer would refuse as an unknown message, command or reject; 24: a guest that agreed to share its log streams it to the host (LogChunk, id 180), which a 23 host would refuse as a message type a client may not send; 23: campaign credits are part of world snapshots (kWorldCredits, bit 11); 22: paired co-op mode and companion offers and replies (171/172); 21: Bonds commands and steering carry the module generation, ready votes identify their check, and replicated identities describe saved creatures; 20: the map's return trip: a player asks for it (Command ReturnTrip 35, reject TravelRefused 43) and the world state carries the return button as the host's scripts set it (kWorldReturn, world field bit 10), which a 19 peer would refuse as an unknown command or world field; 19: MiniGameControl ends in brake (the TSL swoop jump), which an 18 peer would refuse as trailing bytes; 18: MapState's cells are upstream's AreaMapState grid (#448: (MapResX + 1) x (rows + 1) as stored, its own cell order), which a 17 peer would draw at the wrong place; 17: the world state carries the host area's battle music on/off (kWorldBattleMusic, world field bit 7), its music and ambient tracks (kWorldAreaMusic, bit 8) and the traps and mines the host's party sees (kWorldTraps, bit 9), which a 16 peer would refuse as unknown world fields; 16: the move onto upstream (modawan/master): ModuleInfo may end in the content-toggle pair (kContentTogglesMarker 0x43, the bits), and a door's transition on the wire may be kDoorOpening2 (3, upstream's second door side), so a 15 peer would refuse both as malformed; 15: creatures carry their combat queue (kFieldQueue, entity field bit 14) so a guest sees its own queued actions; 14: creatures carry the host's level-up state (kFieldProgress, entity field bit 13), so a client's HUD level-up icons match the host's, and the shared area map (MapState, id 170: the explored grid and the enabled map notes); 13: (two branch builds, never released: level-up-state-only or map-only); 12: a stand-in's template field may end in :<template> (a companion copy, or coop_shepard for the generic character), which the client builds it from; 4: VfxBegin carries a beam source; 5: guest minigames (MiniGameControl/State, MiniGameQuit); 6: text chat and pings (ChatSend/ChatMessage/PingSend/PingMarker, ids 100+), optional Hello password and Reject BadPassword (dedicated hosts); 7: the conversation carries the script's placeable camera (SetDialogPlaceableCamera); 8: (two branch builds, never released: faction-only or stealth-only); 9: creatures carry their faction (kFieldFaction, entity field bit 11) and the host sends its reputation table (ReputationTable, id 120), plus Stealth Mode (Command Stealth 33, entity flag Stealthed bit 6, rejects StealthUnavailable 40/StealthInCombat 41); 10: (three branch builds, never released: control-only, scenes-only or presence-only); 11: direct steering for a guest's movement keys (Steer, id 130), entity flag AutoCombat bit 7, creatures carry a look (kFieldLook, entity field bit 12: a player's name and chat colour, and the head, body and extra equipment of a stand-in), reject ItemEquippedByPlayer 42
 
 /** A client message is small: a hello, a slot request or one command. */
 constexpr size_t kMaxClientMessageBytes = 2048;
@@ -68,7 +70,7 @@ enum class MessageType : uint8_t {
     Events = 15,       // host -> client, reliable: one tick's VFX and projectile events
     // Co-op completeness (eval/spec/coop_net.md): numbered apart from the
     // online work's so the two can grow side by side.
-    SharedInventory = 20, // host -> client: the shared party inventory (Story Mode), when it changes
+    SharedInventory = 20, // host -> client: the shared party inventory (Paired Mode), when it changes
     CharacterSheet = 21,  // host -> client: the sheet of the creature the client controls
     Bark = 22,            // host -> client: a one-line bark the host's HUD shows
     // Free Mode (eval/spec/coop_net.md, "Free Mode")
@@ -145,7 +147,7 @@ struct Fingerprint {
 struct Hello {
     uint16_t protocol {kProtocolVersion};
     std::string build;
-    std::string mode; // "story" (MVP) or "free"
+    std::string mode; // "paired" (Host Co-op) or "free" (dedicated hosts); empty follows the host
     std::string playerName;
     Fingerprint k1;
     Fingerprint k2;
@@ -177,7 +179,11 @@ enum class RejectReason : uint8_t {
     Declined = 7,
     Malformed = 8,
     Kicked = 9,
-    BadPassword = 10 // the host needs a password and this one is missing or wrong
+    BadPassword = 10, // the host needs a password and this one is missing or wrong
+    // One side has no install fingerprint (its file check failed), so nothing
+    // can be compared and the guest never joins. Detail "guest" or "host" says
+    // whose (protocol 28).
+    FilesUnchecked = 11
 };
 
 const char *rejectReasonName(RejectReason reason);
@@ -187,9 +193,12 @@ struct Reject {
     std::string detail;
 };
 
-/** The client asks for a companion slot. Empty tag: any free companion. */
+/**
+ * The client asks for its place in the session. Since protocol 28 it carries
+ * nothing: Host Co-op's guest brings its own character and the host gives it
+ * its partner (Story Mode's companion choice went with issue #245).
+ */
 struct SlotRequest {
-    std::string preferredTag;
 };
 
 enum class SlotStatus : uint8_t {
@@ -197,8 +206,8 @@ enum class SlotStatus : uint8_t {
     Waiting = 2,  // accepted, but no companion is free yet
     Released = 3, // the companion left the party; waiting again
     Declined = 4, // the host declined the request
-    StandIn = 5,  // no companion is free: the client controls creatureId, a stand-in outside the party
-    Guest = 6     // Free Mode: the client controls creatureId, its own character, outside the party
+    // 5 was StandIn (Story Mode's stand-in outside the party); refused since protocol 28.
+    Guest = 6     // the client controls creatureId, its own character, outside the party
 };
 
 const char *slotStatusName(SlotStatus status);
@@ -581,6 +590,25 @@ struct NetEvent {
 };
 
 /**
+ * The host's word on the receiving client's own steering, at a snapshot's
+ * tick (protocol 28): the client starts from its creature's state in that
+ * snapshot and replays the steering inputs the host has not stepped yet.
+ */
+struct OwnSteerAck {
+    uint32_t seq {0};  // newest Steer seq the host applied
+    uint32_t tick {0}; // newest input tick the host stepped (or stopped at)
+    uint8_t state {0}; // 0 idle, 1 steering, 2 held (the host owns its movement)
+    float runSpeed {0.0f};  // m/s of a run step (the walk speed when it may not run)
+    float walkSpeed {0.0f}; // m/s of a walk step
+
+    bool operator==(const OwnSteerAck &o) const {
+        return seq == o.seq && tick == o.tick && state == o.state && runSpeed == o.runSpeed && walkSpeed == o.walkSpeed;
+    }
+};
+
+constexpr uint8_t kOwnSteerStates = 3;
+
+/**
  * The replicated state at one host tick, as a delta against the snapshot
  * of baseTick the client acknowledged (0: against nothing, a full one).
  * Sent unreliably: a lost one is superseded by the next, and the host keeps
@@ -593,6 +621,7 @@ struct Snapshot {
     uint16_t worldFields {0};
     WorldState world;
     std::vector<EntityRecord> entities;
+    OwnSteerAck own; // the receiving client's own steering (protocol 28)
 
     bool full() const { return baseTick == 0; }
 };
@@ -997,11 +1026,27 @@ struct Steer {
     float facing {0.0f};  // radians, as Player::requestedMove: direction (-sin, cos)
     bool run {true};
     uint32_t generation {0}; // module visit that supplied the actor ID
+    uint32_t tick {0};       // the client's input tick this applies from (protocol 28: the host steps in that order)
+    /**
+     * Protocol 28: the seq of the newest start or stop sent up to this one
+     * (both go reliably; this one's own seq when it is one; 0: none since
+     * the client joined). The host drops a steer that overtook that one
+     * until it is in, so a keepalive never resumes a run the client had let
+     * go of. A change is not named: a keepalive carries all the keys.
+     */
+    uint32_t reliableSeq {0};
 };
+
+/** The largest Steer.tick a decode accepts: half the range, so the host's tick arithmetic never wraps. */
+constexpr uint32_t kMaxSteerTick = 0x7FFFFFFFu;
 
 /** A steering creature with no update for this long stops on its own. */
 constexpr float kSteerTimeoutSeconds = 0.4f;
-/** Steer messages a client may send per second; the rest are dropped. */
+/**
+ * Steer messages a client is expected to send per second at most. More than
+ * this (a stalled link delivering seconds of them at once) is counted, never
+ * dropped: the newest seq always wins.
+ */
 constexpr int kMaxSteersPerSecond = 40;
 
 enum class MiniGameKind : uint8_t {
@@ -1207,6 +1252,38 @@ std::vector<uint8_t> encode(const PartnerChoice &message);
 std::vector<uint8_t> encode(const PartnerPick &message);
 std::vector<uint8_t> encode(const ModuleInfo &message);
 std::vector<uint8_t> encode(const Snapshot &message);
+
+/**
+ * Writes a snapshot record by record, to the bytes encode(Snapshot) gives for
+ * the same content, without building the Snapshot (a copy of every state it
+ * carries). size() is the message's size so far, as a sender with a byte
+ * budget needs it.
+ */
+class SnapshotWriter {
+public:
+    /** The bytes OwnSteerAck takes at the end of every snapshot. */
+    static constexpr size_t kOwnSteerAckBytes = 17;
+
+    SnapshotWriter(uint32_t tick, uint32_t generation, uint32_t baseTick, uint16_t worldFields, const WorldState &world,
+                   const OwnSteerAck &own);
+
+    /** One record: the fields of state named in fields (kFieldRemoved: its id alone). */
+    void entity(const EntityState &state, uint16_t fields);
+
+    /** With the own steering acknowledgement take() ends it in. */
+    size_t size() const { return _writer.size() + kOwnSteerAckBytes; }
+    uint16_t entities() const { return _count; }
+    std::vector<uint8_t> take();
+
+private:
+    ByteWriter _writer;
+    size_t _countOffset {0};
+    uint16_t _count {0};
+    OwnSteerAck _own;
+};
+
+/** Bytes one entity's record takes in a snapshot when it carries these fields (0 for none). */
+size_t encodedEntityBytes(const EntityState &state, uint16_t fields);
 std::vector<uint8_t> encode(const Command &message);
 std::vector<uint8_t> encode(const CommandResult &message);
 std::vector<uint8_t> encode(const Bye &message);

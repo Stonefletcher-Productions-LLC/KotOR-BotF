@@ -67,7 +67,6 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/game/chargenfeats.cpp
     ${TESTS_SOURCE_DIR}/game/coopnet.cpp
     ${TESTS_SOURCE_DIR}/game/coopwalktarget.cpp
-    ${TESTS_SOURCE_DIR}/game/coopcast.cpp
     ${TESTS_SOURCE_DIR}/game/cooploot.cpp
     ${TESTS_SOURCE_DIR}/game/cooppreparation.cpp
     ${TESTS_SOURCE_DIR}/game/easteregg.cpp
@@ -161,6 +160,7 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/game/coopchat.cpp
     ${TESTS_SOURCE_DIR}/game/coopchatui.cpp
     ${TESTS_SOURCE_DIR}/game/coopjoinqueue.cpp
+    ${TESTS_SOURCE_DIR}/game/cooparrival.cpp
     ${TESTS_SOURCE_DIR}/game/cooplogshare.cpp
     ${TESTS_SOURCE_DIR}/game/minigameview.cpp
     ${TESTS_SOURCE_DIR}/game/minigamesession.cpp
@@ -187,8 +187,11 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/game/talents.cpp
     ${TESTS_SOURCE_DIR}/game/companionbrain.cpp
     ${TESTS_SOURCE_DIR}/game/coopcontrol_policy.cpp
+    ${TESTS_SOURCE_DIR}/game/cooppredict.cpp
     ${TESTS_SOURCE_DIR}/game/coopownmotion.cpp
+    ${TESTS_SOURCE_DIR}/game/coopcommandfeedback.cpp
     ${TESTS_SOURCE_DIR}/game/partyselection.cpp
+    ${TESTS_SOURCE_DIR}/game/coopplayback.cpp
     ${TESTS_SOURCE_DIR}/game/platformroutines.cpp
     ${TESTS_SOURCE_DIR}/game/pathfinder.cpp
     ${TESTS_SOURCE_DIR}/game/regeneration.cpp

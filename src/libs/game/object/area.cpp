@@ -2763,6 +2763,39 @@ void Area::updateSubAreaOccupancy(const std::shared_ptr<Creature> &creature, boo
     }
 }
 
+bool Area::stepCrossesOccupancy(const glm::vec3 &from, const glm::vec3 &to) const {
+    const auto find = [this](ObjectType type) -> const ObjectList & {
+        static const ObjectList none;
+        auto it = _objectsByType.find(type);
+        return it != _objectsByType.end() ? it->second : none;
+    };
+    for (const auto &object : find(ObjectType::Trigger)) {
+        const auto &trigger = static_cast<const Trigger &>(*object);
+        if (trigger.isIn(from) != trigger.isIn(to) || trigger.crosses(from, to)) {
+            return true;
+        }
+    }
+    for (const auto &object : find(ObjectType::Encounter)) {
+        const auto &encounter = static_cast<const Encounter &>(*object);
+        if (encounter.contains(from) != encounter.contains(to) || encounter.crosses(from, to)) {
+            return true;
+        }
+    }
+    for (const auto &object : find(ObjectType::AreaOfEffect)) {
+        const auto &areaOfEffect = static_cast<const AreaOfEffect &>(*object);
+        if (areaOfEffect.contains(from) != areaOfEffect.contains(to) || areaOfEffect.crosses(from, to)) {
+            return true;
+        }
+    }
+    for (const auto &object : find(ObjectType::Door)) {
+        const auto &door = static_cast<const Door &>(*object);
+        if (door.isInOutline(from) != door.isInOutline(to)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 void Area::jumpCarriedAreaEffects(const Creature &carrier) {
     for (const auto &object : _objectsByType[ObjectType::AreaOfEffect]) {
         auto &areaOfEffect = static_cast<AreaOfEffect &>(*object);
@@ -3692,6 +3725,9 @@ bool Area::stepCreatureTo(const std::shared_ptr<Creature> &creature, const glm::
     if (facing == MoveFacing::Turn && step != glm::vec2(0.0f)) {
         creature->turnAlongStep(step);
     }
+    if (_quietSteps) {
+        return true; // a co-op guest's predicted step: the host runs the rest
+    }
 
     if (creature == _game.party().getLeader()) {
         _game.party().recordLeaderStep(*this, creature->position(), creature->getFacing());
@@ -4119,7 +4155,14 @@ void Area::update3rdPersonCameraTarget() {
     // The combat camera hangs over the leader at the camera hook's height and
     // checks its view from the leader's head height.
     if (_thirdPersonCamera->isCombat()) {
-        const glm::vec3 position {partyLeader->position()};
+        glm::vec3 position {partyLeader->position()};
+        if (auto coop = _game.coop()) {
+            // A co-op guest following a creature the host moves: where this
+            // frame draws it between the host's states, not the last state.
+            if (auto drawn = coop->presentedPosition(*partyLeader)) {
+                position = *drawn;
+            }
+        }
         _thirdPersonCamera->setCombatAnchor(
             position + glm::vec3(0.0f, 0.0f, partyLeader->cameraHookHeight()),
             position + glm::vec3(0.0f, 0.0f, partyLeader->headHeight()));
