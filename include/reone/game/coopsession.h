@@ -57,6 +57,7 @@ class Game;
 class Module;
 class Object;
 class Projectile;
+struct Portrait;
 class Trigger;
 
 /** Free Mode: guests level up to the game's cap, independently of the host. */
@@ -475,14 +476,6 @@ public:
     /** Return trips the host has started after a ready check, this session. */
     uint32_t returnTripsStarted() const { return _returnTripsStarted; }
 
-    /**
-     * Host: a Shepard cameo (cameo.h) goes out to guests as a stand-in-like
-     * entity (the same look, no owner). Forget it when it is removed.
-     */
-    void hostRegisterCameo(uint32_t creatureId);
-    void hostForgetCameo(uint32_t creatureId);
-    /** Host: a guest plays John Shepard in this module (the cameo yields to them). */
-    bool hostGuestPlaysShepard(const std::string &module) const;
     /** An item a Story Mode stand-in carries or wears: never the party's, it goes with the stand-in. */
     bool isStandInItem(uint32_t itemId) const;
 
@@ -923,7 +916,6 @@ private:
         std::string castModule;
         std::string castTemplate;
         int castLevel {0};
-        std::set<std::string> shepardPlanets; // planets the generic character has greeted this player on
     };
 
     struct Replica {
@@ -1072,10 +1064,9 @@ private:
     void hostUpdateHeldConversation();
     // Stand-ins: stand-in id -> the solo character it copies
     std::map<uint32_t, uint32_t> _standInSource;
-    // Stand-ins built from a template (a companion copy, a character of the
-    // place): stand-in id -> the template, which the client builds it from too.
+    // Stand-ins built from a template (a companion copy): stand-in id -> the
+    // template, which the client builds it from too.
     std::map<uint32_t, std::string> _standInTemplate;
-    std::set<std::string> _clientShepardPlanets; // client: planets the generic character has greeted on here
     std::string _standInPause; // why stand-ins are away now (status); empty when they may be out
     // Guest scenes (coopscene.cpp): the last host tick a shared scene was
     // running, whether one ran on the previous tick, and the counters.
@@ -1687,6 +1678,13 @@ const char *coopNoControlNotice(uint32_t controlled, bool hasActor);
 
 /** Free Mode: a new guest character from what character generation made. */
 net::GuestCharacter coopGuestFromCharacter(Game &game, const Character &character);
+/**
+ * The portraits.2da row for a player's character built without a template (a
+ * guest character, or a client's copy of the host's): \p portrait when it names
+ * a row of \p rows, else the first row (player rows first) that shows
+ * \p appearance, as character generation does; -1 when none does.
+ */
+int coopPortraitRow(const std::vector<Portrait> &rows, int portrait, int appearance);
 /** A guest character in a few words for a button: "Bastila (Jedi Guardian, level 4)". */
 std::string coopGuestSummary(const net::GuestCharacter &guest);
 /** Paired mode: a level 1 guest the campaign has not seen keeps only the creation

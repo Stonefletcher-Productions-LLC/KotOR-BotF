@@ -43,8 +43,6 @@ struct ContentToggles {
     bool k1HudParity {true};
     /** K2-only feat and power icons recoloured to K1's blue under a K1 HUD. */
     bool k2FeatIconsBlue {true};
-    /** John Shepard cameos. */
-    bool cameos {true};
 
     /** Every toggle off: upstream's behaviour. */
     static ContentToggles upstream();

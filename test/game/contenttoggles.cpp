@@ -27,7 +27,6 @@
 #include "../fixtures/resource.h"
 
 #include "reone/game/attack.h"
-#include "reone/game/cameo.h"
 #include "reone/game/combattables.h"
 #include "reone/game/contenttoggles.h"
 #include "reone/game/d20/forms.h"
@@ -140,7 +139,7 @@ TEST(ContentToggles, every_toggle_is_on_by_default_and_upstream_is_all_off) {
         EXPECT_TRUE(defaults.*info.field) << info.key;
         EXPECT_FALSE(ContentToggles::upstream().*info.field) << info.key;
     }
-    EXPECT_EQ(5u, contentToggleInfos().size());
+    EXPECT_EQ(4u, contentToggleInfos().size());
     UserSettings empty;
     EXPECT_EQ(defaults, ContentToggles::fromSettings(empty));
 }
@@ -154,12 +153,12 @@ TEST(ContentToggles, settings_keys_and_the_wire_bits_round_trip) {
     EXPECT_TRUE(toggles.k2UiArtInK1);
     EXPECT_TRUE(toggles.k1HudParity);
     EXPECT_FALSE(toggles.k2FeatIconsBlue);
-    EXPECT_TRUE(toggles.cameos);
     EXPECT_EQ(toggles, ContentToggles::fromBits(toggles.toBits()));
-    EXPECT_EQ(0x1f, ContentToggles().toBits());
+    EXPECT_EQ(0x0f, ContentToggles().toBits());
     EXPECT_EQ(0, ContentToggles::upstream().toBits());
-    // The Gameplay page's Cameos box and the Content page share one setting.
-    EXPECT_STREQ(kCameosSettingName, findContentToggle("cameos")->settingKey);
+    // The Shepard cameos toggle was removed (owner 2026-12-06).
+    EXPECT_EQ(4u, contentToggleInfos().size());
+    EXPECT_EQ(nullptr, findContentToggle("cameos"));
     EXPECT_EQ(nullptr, findContentToggle("graphics_preset"));
 }
 
@@ -183,7 +182,7 @@ TEST(ContentToggles, the_host_sends_its_toggles_in_module_info_as_an_optional_tr
     ASSERT_TRUE(net::decode(net::encode(info), decoded));
     EXPECT_FALSE(decoded.contentToggles.has_value()); // absent: the guest keeps its own settings
     ContentToggles host;
-    host.cameos = false;
+    host.k1HudParity = false;
     info.contentToggles = host.toBits();
     ASSERT_TRUE(net::decode(net::encode(info), decoded));
     ASSERT_TRUE(decoded.contentToggles.has_value());
@@ -276,14 +275,11 @@ TEST(ContentToggles, k2_feat_icons_blue_off_never_recolours) {
     EXPECT_FALSE(textures.recoloursIcons());
 }
 
-TEST(ContentToggles, cameos_off_wants_no_cameo) {
-    CameoInput input;
-    input.module = "sta_m45aa";
-    input.globalBoolean = [](const std::string &) { return false; };
-    input.globalNumber = [](const std::string &) { return 0; };
-    EXPECT_FALSE(cameosWanted(input).empty());
-    input.enabled = ContentToggles::upstream().cameos;
-    EXPECT_TRUE(cameosWanted(input).empty());
+TEST(ContentToggles, an_older_hosts_retired_cameos_bit_is_ignored) {
+    // A host from before the cameos' removal sends bit 4 set (0x1f, all on).
+    auto toggles = ContentToggles::fromBits(0x1f);
+    EXPECT_EQ(ContentToggles(), toggles);
+    EXPECT_EQ(0x0f, toggles.toBits());
 }
 
 // --- K2 content in K1: the combat effects --------------------------------------------

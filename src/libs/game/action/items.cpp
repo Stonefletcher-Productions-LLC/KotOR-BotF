@@ -493,23 +493,40 @@ void swapWeaponSets(Game &game, Creature &creature) {
 
     // Off-hands leave before their main hands so neither is promoted, then each
     // set moves into the other pair. Each keeps its own stack, so the very
-    // item put away goes back on.
-    for (const auto &item : {alternateLeft, alternateRight, left, right})
-        if (item) {
-            runUnequip(game, creature, item, nullptr, ItemStacking::Own, false);
+    // item put away goes back on. The hand changes draw nothing one by one
+    // (and the items taken off make no sound): the swap shows once, as the
+    // old set put away and the new one drawn.
+    struct DrawHold {
+        Creature &creature;
+        explicit DrawHold(Creature &held) :
+            creature(held) { creature.holdWeaponDraws(true); }
+        ~DrawHold() { creature.holdWeaponDraws(false); }
+    };
+    {
+        DrawHold hold(creature);
+        for (const auto &item : {alternateLeft, alternateRight, left, right})
+            if (item) {
+                runUnequip(game, creature, item, nullptr, ItemStacking::Own, true);
+            }
+        if (alternateRight) {
+            runEquip(game, creature, alternateRight, InventorySlots::rightWeapon, false);
         }
-    if (alternateRight) {
-        runEquip(game, creature, alternateRight, InventorySlots::rightWeapon, false);
+        if (alternateLeft) {
+            runEquip(game, creature, alternateLeft, InventorySlots::leftWeapon, false);
+        }
+        if (right) {
+            runEquip(game, creature, right, InventorySlots::rightWeapon2, false);
+        }
+        if (left) {
+            runEquip(game, creature, left, InventorySlots::leftWeapon2, false);
+        }
     }
-    if (alternateLeft) {
-        runEquip(game, creature, alternateLeft, InventorySlots::leftWeapon, false);
+    auto drawn = creature.getEquippedItem(InventorySlots::rightWeapon);
+    if (!drawn) {
+        drawn = creature.getEquippedItem(InventorySlots::leftWeapon);
     }
-    if (right) {
-        runEquip(game, creature, right, InventorySlots::rightWeapon2, false);
-    }
-    if (left) {
-        runEquip(game, creature, left, InventorySlots::leftWeapon2, false);
-    }
+    // A party member's drawn weapon sounds, as one taken off did before.
+    creature.presentWeaponSetSwap(right || left, drawn, game.party().isMember(creature));
 
     // A directly engaged combatant resumes the target of its last round with
     // an attack entry on its round.

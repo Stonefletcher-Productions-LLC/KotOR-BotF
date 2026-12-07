@@ -21,6 +21,7 @@
 #include "reone/game/effect/visual.h"
 #include "reone/game/game.h"
 #include "reone/game/gui/chargen.h"
+#include "reone/game/portraits.h"
 #include "reone/game/gui/computer.h"
 #include "reone/game/gui/confirmpopup.h"
 #include "reone/game/gui/container.h"
@@ -28,7 +29,6 @@
 #include "reone/game/gui/credits.h"
 #include "reone/game/gui/dialog.h"
 #include "reone/game/location.h"
-#include "reone/game/cameo.h"
 #include "reone/game/object/area.h"
 #include "reone/game/object/creature.h"
 #include "reone/game/object/door.h"
@@ -1130,24 +1130,9 @@ void CoopSession::hostDetectModuleChange() {
         client.inventorySent.clear();
         client.sheetSent.clear();
     }
-    // The stand-ins stayed with the old module's objects, except a cameo the
-    // cameo director already spawned in the new one: the director can run
-    // in the frame the module changes before this does, and a cameo whose
-    // registration went here reached guests with no template to build him
-    // from ("no local object ... coop_cameo", one unmatched after a load).
-    std::map<uint32_t, uint32_t> keptSource;
-    std::map<uint32_t, std::string> keptTemplate;
-    for (const auto &[id, source] : _standInSource) {
-        auto templ = _standInTemplate.find(id);
-        auto creature = _game.getObjectById<Creature>(id);
-        if (source == id && templ != _standInTemplate.end() && templ->second == kCoopCameoTemplate && creature &&
-            creature->isCameo() && isInArea(*current->area(), *creature)) {
-            keptSource[id] = source;
-            keptTemplate[id] = templ->second;
-        }
-    }
-    _standInSource = std::move(keptSource);
-    _standInTemplate = std::move(keptTemplate);
+    // The stand-ins stayed with the old module's objects.
+    _standInSource.clear();
+    _standInTemplate.clear();
     _lootBaseline.clear();
     if (_ready.active()) {
         _ready.reset();
@@ -3501,6 +3486,14 @@ void CoopSession::clientEnterModule() {
                 player->setName(_module.player.name);
                 player->setGender(static_cast<Gender>(_module.player.gender));
                 player->setAppearance(_module.player.appearance);
+                // The host's portrait (ModuleInfo has always carried it), so
+                // the HUD shows the host's character: built without a template,
+                // it had none (playtest 2026-12-06).
+                if (int portrait = coopPortraitRow(_game.services().game.portraits.portraits(),
+                                                   _module.player.portrait, _module.player.appearance);
+                    portrait >= 0) {
+                    player->setPortraitId(portrait);
+                }
                 // Neutral until the host's good/evil arrives: a creature
                 // built without a template is 0, the very-evil head.
                 player->setGoodEvil(kNeutralGoodEvil);
@@ -3829,6 +3822,9 @@ std::shared_ptr<Object> CoopSession::clientBind(Replica &replica) {
         object = candidate;
     }
     bool standIn = type == ObjectType::Creature && s.resref.rfind(kStandInPrefix, 0) == 0;
+    if (!object && standIn && isRetiredCoopCameoResRef(s.resref)) {
+        return nullptr; // an older host's John Shepard cameo: removed from this build, left unbound and unshown
+    }
     if (!object && standIn) {
         // A player's stand-in (design item 12): the look the host announced.
         object = clientSpawnStandIn(replica);
@@ -3887,6 +3883,16 @@ std::shared_ptr<Object> CoopSession::clientBind(Replica &replica) {
             creature->setAppearance(s.appearance);
             if (s.look.headRow >= 0) {
                 creature->setHeadOverride(s.look.headRow);
+            }
+            // Its portrait, resolved as the appearance loads: this player's
+            // own character shows the one its record (made at creation)
+            // names, any other the one its appearance shows. Without one the
+            // HUD's portrait frame stayed empty (playtest 2026-12-06).
+            const bool ownGuest = _welcome.clientId && s.tag == "coop_guest_" + std::to_string(_welcome.clientId);
+            if (int portrait = coopPortraitRow(_game.services().game.portraits.portraits(), ownGuest ? _guest.portrait : -1,
+                                               s.appearance);
+                portrait >= 0) {
+                creature->setPortraitId(portrait);
             }
             creature->setPuppet(true);
             creature->setGoodEvil(kNeutralGoodEvil); // until the host's arrives
@@ -4005,6 +4011,14 @@ void CoopSession::clientApplyEntity(const EntityRecord &record) {
         // as the host's death lifecycle plays it (which a copy never runs). A
         // corpse first seen dead (the bind above) stays silent.
         copy->playDeathCry();
+    }
+    if (CoopReplication::equipmentRebuiltWithoutClip(*object, replica.state, record.fields)) {
+        // A weapon or look change rebuilt the model, which drops its clip. The
+        // host's clip starts again, at the time the host is into it, as a
+        // missed one does: a guest's own creature showed nothing of its swap's
+        // put-away, applied early, once the weapons arrived (2026-12-06).
+        replica.animShown = false;
+        replica.animTried = 0;
     }
     if (ownCreature && ownCreature->isStealthed() != wasStealthed) {
         // The host turned this player's Stealth Mode on or off: its feedback line.

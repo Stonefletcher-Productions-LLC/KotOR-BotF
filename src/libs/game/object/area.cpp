@@ -2144,8 +2144,7 @@ std::vector<std::shared_ptr<Creature>> Area::getFactionMembers(Faction faction) 
     std::vector<std::shared_ptr<Creature>> members;
     for (const auto &object : getObjectsByType(ObjectType::Creature)) {
         auto creature = std::static_pointer_cast<Creature>(object);
-        // Co-op: Shepard cameos are no faction's members (scripts never see them).
-        if (creature->faction() == faction && !creature->isCameo()) {
+        if (creature->faction() == faction) {
             members.push_back(std::move(creature));
         }
     }
@@ -4530,9 +4529,6 @@ std::optional<std::reference_wrapper<const Object>> Area::findNearestObject(cons
         if (!matches(object)) {
             return;
         }
-        if (isCameoObject(object)) {
-            return; // a stage prop: scripts never find it
-        }
         candidates.emplace_back(object, object.getSquareDistanceTo(origin));
     };
     for (std::ptrdiff_t step = 1; step <= count; ++step) {
@@ -4681,9 +4677,6 @@ static bool matchesClass(const Creature &candidate, int clazz) {
 // searching creature leaves the running result as it is.
 bool Area::matchesCriterias(const Creature &creature, const SearchCriteriaList &criterias,
                             std::optional<std::reference_wrapper<const Object>> searching) const {
-    if (creature.isCameo()) {
-        return false; // a stage prop: no script search finds it
-    }
     std::optional<std::reference_wrapper<const Creature>> searchingCreature;
     if (searching) {
         searchingCreature = Creature::asCreature(searching->get());
@@ -5058,9 +5051,6 @@ void Area::updatePerceptionPair(
 
     if (!observer || !target || observer == target) {
         return;
-    }
-    if (observer->isCameo() || target->isCameo()) {
-        return; // a stage prop neither sees nor is seen
     }
     auto leader = _game.party().getLeader();
     const bool controlled = observer == leader;

@@ -45,7 +45,7 @@ TypeFilteredResourceContainer::TypeFilteredResourceContainer(
     }
 }
 
-std::optional<ByteBuffer> TypeFilteredResourceContainer::findResourceData(const ResourceId &id) {
+std::optional<ByteBuffer> TypeFilteredResourceContainer::findResourceData(const ResourceId &id) const {
     if (_types.count(id.type) == 0) {
         return std::nullopt;
     }
