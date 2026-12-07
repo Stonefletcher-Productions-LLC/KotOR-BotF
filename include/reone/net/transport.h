@@ -207,11 +207,30 @@ std::unique_ptr<ITransport> createCodeClientTransport(const std::string &code, c
                                                       std::string &error);
 
 /**
+ * What a test does to a loopback link, each way on its own. Set and cleared
+ * while the pair is in use.
+ *
+ * Stalled: what is sent that way waits in the link (it left the sender, so
+ * it is no backlog of the sender's) and arrives together, in order, on the
+ * first poll after the stall is cleared. Nothing is lost, only late.
+ *
+ * Lossy: unreliable messages sent that way are lost. Reliable ones still
+ * arrive, as a real link sends them again until they do.
+ */
+struct LoopbackFaults {
+    bool stallToHost {false};
+    bool stallToClient {false};
+    bool loseToHost {false};
+    bool loseToClient {false};
+};
+
+/**
  * Two in-memory transports wired to each other: first is the host, second a
  * client. Messages are delivered on the receiver's next poll, in order. For
- * tests, and for a same-process co-op harness.
+ * tests, and for a same-process co-op harness. With faults, the link does
+ * what they say at the time of each send and poll.
  */
-std::pair<std::unique_ptr<ITransport>, std::unique_ptr<ITransport>> createLoopbackPair();
+std::pair<std::unique_ptr<ITransport>, std::unique_ptr<ITransport>> createLoopbackPair(std::shared_ptr<const LoopbackFaults> faults = nullptr);
 
 } // namespace net
 

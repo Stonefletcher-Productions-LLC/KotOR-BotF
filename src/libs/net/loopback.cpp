@@ -12,6 +12,7 @@ struct LoopbackLink {
     std::deque<TransportEvent> toHost;
     std::deque<TransportEvent> toClient;
     bool open {true};
+    std::shared_ptr<const LoopbackFaults> faults;
 };
 
 constexpr ConnectionId kLoopbackConnection = 1;
@@ -41,6 +42,9 @@ public:
     bool isHost() const override { return _host; }
 
     void poll(std::vector<TransportEvent> &events) override {
+        if (inboundStalled()) {
+            return; // held by the link: all of it arrives once the stall clears
+        }
         auto &in = inbox();
         while (!in.empty()) {
             auto &event = in.front();
@@ -53,9 +57,15 @@ public:
         }
     }
 
-    bool send(ConnectionId connection, const std::vector<uint8_t> &data, SendMode) override {
+    bool send(ConnectionId connection, const std::vector<uint8_t> &data, SendMode mode) override {
         if (!_link->open || connection != kLoopbackConnection) {
             return false;
+        }
+        if (mode == SendMode::Unreliable && outboundLossy()) {
+            // Sent, and lost on the way: the sender cannot tell.
+            _stats.bytesSent += data.size();
+            ++_stats.messagesSent;
+            return true;
         }
         TransportEvent event;
         event.type = TransportEventType::Message;
@@ -87,8 +97,8 @@ public:
 
     // What the peer has not taken yet stands for what a socket has not sent yet.
     size_t pendingBytes(ConnectionId connection) const override {
-        if (connection != kLoopbackConnection) {
-            return 0;
+        if (connection != kLoopbackConnection || outboundStalled()) {
+            return 0; // what a stalled link holds has left this end
         }
         size_t total = 0;
         for (const auto &event : outbox()) {
@@ -102,6 +112,21 @@ private:
     bool _host;
     TransportStats _stats;
 
+    bool inboundStalled() const {
+        const auto &faults = _link->faults;
+        return faults && (_host ? faults->stallToHost : faults->stallToClient);
+    }
+
+    bool outboundStalled() const {
+        const auto &faults = _link->faults;
+        return faults && (_host ? faults->stallToClient : faults->stallToHost);
+    }
+
+    bool outboundLossy() const {
+        const auto &faults = _link->faults;
+        return faults && (_host ? faults->loseToClient : faults->loseToHost);
+    }
+
     std::deque<TransportEvent> &inbox() { return _host ? _link->toHost : _link->toClient; }
     std::deque<TransportEvent> &outbox() { return _host ? _link->toClient : _link->toHost; }
     const std::deque<TransportEvent> &outbox() const { return _host ? _link->toClient : _link->toHost; }
@@ -109,8 +134,9 @@ private:
 
 } // namespace
 
-std::pair<std::unique_ptr<ITransport>, std::unique_ptr<ITransport>> createLoopbackPair() {
+std::pair<std::unique_ptr<ITransport>, std::unique_ptr<ITransport>> createLoopbackPair(std::shared_ptr<const LoopbackFaults> faults) {
     auto link = std::make_shared<LoopbackLink>();
+    link->faults = std::move(faults);
     std::unique_ptr<ITransport> host = std::make_unique<LoopbackTransport>(link, true);
     std::unique_ptr<ITransport> client = std::make_unique<LoopbackTransport>(link, false);
     return {std::move(host), std::move(client)};

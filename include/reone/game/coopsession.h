@@ -117,7 +117,9 @@ struct CoopConfig {
     size_t snapshotBacklogBytes {32 * 1024};
     // Host: a guest still loading the module (no state of this visit
     // acknowledged) drops every snapshot it gets; it is sent a full one at
-    // most this often instead of every tick.
+    // most this often instead of every tick. Only a loading guest is paced
+    // like this: one that has loaded and lost its delta base is sent a full
+    // snapshot at once and deltas again from its ack.
     float loadingSnapshotSeconds {0.25f};
     // Sharing logs with the host (cooplogshare.h). Host: the folder this
     // session's shared logs go in, one subfolder per guest; empty keeps none.
@@ -813,8 +815,10 @@ private:
         uint32_t readySent {0};  // ready check id + state last sent
         net::ReadyState readyStateSent {net::ReadyState::Idle};
         uint16_t readySecondsSent {0};
-        // N3: the snapshots sent since the last one the client acknowledged,
-        // each as the client will hold it once decoded (the delta base).
+        // N3: the last snapshot the client acknowledged (the delta base,
+        // always the front while ackedTick is set, and kept however long
+        // nothing newer is acknowledged) and the newest sent since, each as
+        // the client will hold it once decoded.
         struct Sent {
             uint32_t tick {0};
             std::map<uint32_t, net::EntityState> entities;
@@ -822,6 +826,12 @@ private:
         };
         std::deque<Sent> history;
         uint32_t ackedTick {0};
+        // The client acknowledged a state newer than the base that the
+        // history no longer holds, and nothing usable since: it may be
+        // telling us the base is gone on its side. The next snapshot is full.
+        bool baseDoubt {false};
+        uint32_t lastFullTick {0}; // tick of the last full snapshot sent
+        uint64_t keyframes {0};    // full snapshots sent after it had loaded (its base was lost)
         std::map<uint32_t, uint8_t> animSerials;
         std::chrono::steady_clock::time_point lastSnapshotSent;
         uint64_t acks {0};
@@ -1256,9 +1266,11 @@ private:
 
     NetIdMap _ids;
     std::map<uint32_t, Replica> _replicas; // host id -> replica
-    // N3 snapshots: decoded states by host tick. _recon keeps recent ones as
-    // delta bases; _buffer is the jitter buffer of states not yet applied;
-    // _applied is the state the world shows now.
+    // N3 snapshots: decoded states by host tick. _recon keeps the delta
+    // bases: the one the host sends against and every state decoded since
+    // (the host moves to the newest of them it gets an ack for); _buffer is
+    // the jitter buffer of states not yet applied; _applied is the state the
+    // world shows now.
     struct Recon {
         uint32_t tick {0};
         std::map<uint32_t, net::EntityState> entities;
@@ -1276,6 +1288,8 @@ private:
     uint32_t _lastArrivalTick {0};
     uint64_t _baseMissing {0};
     uint64_t _acksSent {0};
+    uint32_t _hostBaseTick {0};          // the base of the host's latest delta: nothing older is a base again
+    uint64_t _burstUntilClientTick {0};  // arrivals before this client tick are a stall's backlog, not jitter
     // Reconnect after a drop
     uint64_t _rejoinToken {0};
     bool _everJoined {false};
@@ -1634,6 +1648,12 @@ private:
     void hostHandleAck(HostClient &client, const net::SnapshotAck &ack);
     void hostResendSnapshots();
     bool hostHoldsSnapshot(const HostClient &client) const;
+    /** Whether the client has acknowledged a state of the module visit it was sent: it is in, not loading. */
+    static bool hostClientLoaded(const HostClient &client);
+    /** Snapshots sent to the client since the one it last acknowledged. */
+    static size_t hostUnackedSnapshots(const HostClient &client);
+    /** Host ticks from one snapshot to the next while this many are unacknowledged: 1 until the link looks stalled. */
+    static uint32_t hostStallIntervalTicks(const HostClient &client);
     bool hostSend(HostClient &client, const std::vector<uint8_t> &data, net::SendMode mode);
     void hostLogSendQueues();
     void hostDropClient(net::ConnectionId connection, const std::string &reason);
@@ -1653,6 +1673,7 @@ private:
     void clientHandleMessage(const std::vector<uint8_t> &data);
     void clientEnterModule();
     void clientReceiveSnapshot(const net::Snapshot &snapshot);
+    void clientRepeatAck();
     /**
      * Applies \p recon; \p skipped are the states the jitter buffer passed
      * over on the way, oldest first.
