@@ -1729,6 +1729,300 @@ TEST_F(CoopSendQueueLateAckTest, an_ack_for_a_snapshot_the_host_no_longer_keeps_
     EXPECT_EQ(0, _session->statusJson().at("clients").as_array().at(0).at("violations").to_number<int64_t>());
 }
 
+// Stalls of the link (v0.2.14 playtest, 2026-12-06): it held everything for
+// 2-7 s, then delivered it all at once, nothing lost. After 3 s the host had
+// dropped the guest's delta base, took the guest for one still loading, and
+// sent it 4 full snapshots a second in place of 30 deltas: each stall became
+// a much longer one, and at the end the guest could not move at all.
+
+class CoopStallTest : public CoopSessionTest {
+protected:
+    void SetUp() override {
+        CoopNetTest::SetUp();
+        _faults = std::make_shared<net::LoopbackFaults>();
+        auto [host, client] = net::createLoopbackPair(_faults);
+        _client.transport = std::move(client);
+        CoopConfig config;
+        config.role = CoopRole::Host;
+        config.build = "build-A";
+        config.playerName = "Host";
+        config.k1 = {true, 1, 2, 3};
+        // A guest the host takes for loading gets nothing more inside a test.
+        config.loadingSnapshotSeconds = 60.0f;
+        _session = std::make_shared<CoopSession>(*_game, config, std::move(host));
+        _session->pollNetwork();
+        _client.poll();
+    }
+
+    /** The guest joins, loads and acknowledges: the host sends it a delta every tick. */
+    void joinAndLoad() {
+        _client.send(hello());
+        exchange();
+        for (int i = 0; i < 4; ++i) {
+            tick();
+        }
+        ASSERT_NE(0, stat("ackedTick"));
+        ASSERT_EQ(stat("generation"), stat("loadedGeneration"));
+        _client.inbox.clear();
+    }
+
+    /** A tick of a world that changes, so every delta carries something. */
+    void busyTick() {
+        _sith->setPosition(glm::vec3(10.0f + 0.5f * static_cast<float>(++_steps), 0.0f, 0.0f));
+        tick();
+    }
+
+    int64_t stat(const char *key) {
+        return _session->statusJson().at("clients").as_array().at(0).as_object().at(key).to_number<int64_t>();
+    }
+
+    /** The snapshots the guest received, one per tick (an idle host's resend repeats a tick). */
+    std::vector<net::Snapshot> received() {
+        std::vector<net::Snapshot> result;
+        for (auto &snapshot : _client.take<net::Snapshot>(net::MessageType::Snapshot)) {
+            if (result.empty() || snapshot.tick > result.back().tick) {
+                result.push_back(std::move(snapshot));
+            }
+        }
+        return result;
+    }
+
+    /** One delta a tick, each of the tick it was sent on, and no full snapshot among them. */
+    void expectFullRate(int ticks) {
+        _client.inbox.clear();
+        uint32_t first = static_cast<uint32_t>(_game->tickCount()) + 1;
+        for (int i = 0; i < ticks; ++i) {
+            busyTick();
+        }
+        auto snapshots = received();
+        ASSERT_EQ(static_cast<size_t>(ticks), snapshots.size());
+        for (size_t i = 0; i < snapshots.size(); ++i) {
+            EXPECT_EQ(first + i, snapshots[i].tick);
+            EXPECT_FALSE(snapshots[i].full()) << "tick " << snapshots[i].tick;
+        }
+        EXPECT_EQ(snapshots[snapshots.size() - 2].tick, snapshots.back().baseTick) << "against the state of the tick before";
+    }
+
+    /** The link holds everything both ways for \p ticks host ticks, then delivers it all at once. */
+    void stallBothWaysThenRelease(int ticks) {
+        joinAndLoad();
+        int64_t sentBefore = stat("snapshots");
+        int64_t bytesBefore = stat("snapshotBytes");
+        uint32_t base = static_cast<uint32_t>(stat("ackedTick"));
+
+        _faults->stallToHost = true;
+        _faults->stallToClient = true;
+        for (int i = 0; i < ticks; ++i) {
+            busyTick();
+        }
+        EXPECT_TRUE(received().empty()) << "the link holds it all";
+        int64_t sent = stat("snapshots") - sentBefore;
+        int64_t bytes = stat("snapshotBytes") - bytesBefore;
+        // Half a second at the full rate, then fewer and fewer, down to one every 8 ticks: not one a tick.
+        EXPECT_LE(sent, 18 + ticks / 8);
+        EXPECT_GE(sent, ticks / 8) << "it keeps trying, so the stream is there when the link is";
+        EXPECT_LT(bytes, sent * stat("fullSnapshotBytes")) << "deltas, not full snapshots";
+        EXPECT_EQ(0, stat("keyframes"));
+        EXPECT_EQ(static_cast<int64_t>(base), stat("ackedTick"));
+
+        // The link is back: everything arrives together, in order.
+        _faults->stallToHost = false;
+        _faults->stallToClient = false;
+        _client.poll();
+        auto burst = received();
+        ASSERT_EQ(static_cast<size_t>(sent), burst.size());
+        for (const auto &snapshot : burst) {
+            EXPECT_FALSE(snapshot.full()) << "tick " << snapshot.tick;
+            EXPECT_EQ(base, snapshot.baseTick) << "a base the guest still holds";
+        }
+        _client.inbox.clear();
+
+        // Its acks arrive: the newest is the base, and a tick held back by
+        // the stall pace goes at once.
+        _session->pollNetwork();
+        EXPECT_EQ(static_cast<int64_t>(burst.back().tick), stat("ackedTick"));
+        _client.poll();
+        auto held = received();
+        uint32_t now = static_cast<uint32_t>(_game->tickCount());
+        if (burst.back().tick < now) {
+            ASSERT_EQ(1u, held.size());
+            EXPECT_EQ(now, held[0].tick) << "the guest ends on the newest tick";
+            EXPECT_EQ(burst.back().tick, held[0].baseTick);
+        } else {
+            EXPECT_TRUE(held.empty());
+        }
+
+        expectFullRate(10);
+        EXPECT_EQ(0, stat("keyframes")) << "a loaded guest is never started over";
+        EXPECT_EQ(stat("generation"), stat("loadedGeneration"));
+    }
+
+    std::shared_ptr<net::LoopbackFaults> _faults;
+    int _steps {0};
+};
+
+TEST_F(CoopStallTest, a_link_stalled_for_five_seconds_resumes_at_the_full_rate_at_once) {
+    stallBothWaysThenRelease(150);
+}
+
+TEST_F(CoopStallTest, a_link_stalled_for_twelve_seconds_resumes_at_the_full_rate_at_once) {
+    stallBothWaysThenRelease(360);
+}
+
+// Longer than the host's history of sent states: the acks of the oldest name
+// states it no longer keeps, and the ones behind them are still usable.
+TEST_F(CoopStallTest, a_link_stalled_for_longer_than_the_history_resumes_without_a_full_snapshot) {
+    stallBothWaysThenRelease(900);
+}
+
+TEST_F(CoopStallTest, lost_acks_thin_the_stream_and_the_first_ack_through_restores_it) {
+    joinAndLoad();
+    _faults->loseToHost = true; // the guest gets every snapshot; none of its acks arrives
+    for (int i = 0; i < 150; ++i) {
+        busyTick();
+    }
+    auto during = received();
+    ASSERT_FALSE(during.empty());
+    EXPECT_LE(during.size(), static_cast<size_t>(18 + 150 / 8));
+    EXPECT_GE(during.size(), static_cast<size_t>(150 / 8));
+    for (const auto &snapshot : during) {
+        EXPECT_FALSE(snapshot.full()) << "tick " << snapshot.tick;
+        EXPECT_EQ(during.front().baseTick, snapshot.baseTick);
+    }
+    EXPECT_EQ(static_cast<int64_t>(during.front().baseTick), stat("ackedTick"));
+    EXPECT_EQ(0, stat("keyframes"));
+
+    // Acks arrive again. This raw guest acknowledges only what it receives,
+    // so the next snapshot of the stall pace (8 ticks at most) carries it.
+    _faults->loseToHost = false;
+    _client.inbox.clear();
+    int waited = 0;
+    while (received().empty() && waited < 8) {
+        busyTick();
+        ++waited;
+    }
+    ASSERT_FALSE(received().empty());
+    expectFullRate(10);
+    EXPECT_EQ(0, stat("keyframes"));
+}
+
+TEST_F(CoopStallTest, a_guest_loading_the_next_module_is_still_held_to_the_loading_pace) {
+    joinAndLoad();
+    _client.autoAck = false; // loading: nothing decoded, nothing acknowledged
+    TestGameModule::replaceActiveModule(*_game, _game->newArea());
+    _client.inbox.clear();
+    for (int i = 0; i < 30; ++i) {
+        tick();
+    }
+    ASSERT_NE(stat("generation"), stat("loadedGeneration"));
+    auto snapshots = received();
+    ASSERT_EQ(1u, snapshots.size()) << "one full snapshot, then the loading pace";
+    EXPECT_TRUE(snapshots[0].full());
+    EXPECT_EQ(0, stat("keyframes"));
+
+    // Loaded: it acknowledges, and every tick carries a delta again.
+    _client.send(net::SnapshotAck {snapshots[0].generation, snapshots[0].tick});
+    _client.autoAck = true;
+    tick();
+    EXPECT_EQ(stat("generation"), stat("loadedGeneration"));
+    _client.inbox.clear();
+    for (int i = 0; i < 5; ++i) {
+        tick();
+    }
+    snapshots = received();
+    ASSERT_EQ(5u, snapshots.size());
+    EXPECT_FALSE(snapshots.back().full());
+}
+
+// The one way a loaded guest is started over: it acknowledges a state newer
+// than the host's base that the host no longer keeps, and nothing usable
+// after it (a guest whose own copy of the base is gone says so like this).
+TEST_F(CoopStallTest, a_guest_naming_a_state_the_host_no_longer_keeps_gets_one_full_snapshot_then_deltas) {
+    joinAndLoad();
+    _faults->loseToHost = true;
+    for (int i = 0; i < 800; ++i) { // past the 90 states the host keeps, at the stall pace
+        busyTick();
+    }
+    auto during = received();
+    ASSERT_GT(during.size(), 95u);
+    _faults->loseToHost = false;
+    _client.autoAck = false;
+
+    _client.send(net::SnapshotAck {during[1].generation, during[1].tick});
+    exchange();
+    EXPECT_EQ(0, stat("violations"));
+    EXPECT_EQ(static_cast<int64_t>(during.front().baseTick), stat("ackedTick")) << "no base the host could use";
+    _client.inbox.clear();
+    busyTick();
+    auto full = received();
+    ASSERT_EQ(1u, full.size()) << "at once, not at the loading pace";
+    EXPECT_TRUE(full[0].full());
+    EXPECT_EQ(static_cast<uint32_t>(_game->tickCount()), full[0].tick);
+    EXPECT_EQ(1, stat("keyframes"));
+
+    // Not one every tick: its ack is given a moment.
+    _client.inbox.clear();
+    busyTick();
+    EXPECT_TRUE(received().empty());
+
+    _client.send(net::SnapshotAck {full[0].generation, full[0].tick});
+    _client.autoAck = true;
+    _client.inbox.clear();
+    busyTick();
+    // Two states, of two ticks: the tick held back while the full snapshot
+    // waited for its ack goes the moment the ack is read (before the next
+    // tick runs, as a tick held by a backlog does), then the new tick's.
+    // Both are deltas against the full snapshot; neither repeats the other.
+    auto next = received();
+    ASSERT_EQ(2u, next.size());
+    EXPECT_EQ(full[0].tick + 1, next[0].tick) << "the held tick, on the ack";
+    EXPECT_EQ(static_cast<uint32_t>(_game->tickCount()), next[1].tick);
+    for (const auto &snapshot : next) {
+        EXPECT_FALSE(snapshot.full()) << "tick " << snapshot.tick;
+        EXPECT_EQ(full[0].tick, snapshot.baseTick);
+    }
+    expectFullRate(10);
+    EXPECT_EQ(1, stat("keyframes"));
+}
+
+TEST(LoopbackFaults, a_stalled_direction_holds_messages_and_a_lossy_one_loses_the_unreliable) {
+    auto faults = std::make_shared<net::LoopbackFaults>();
+    auto [host, client] = net::createLoopbackPair(faults);
+    std::vector<net::TransportEvent> events;
+    host->poll(events);
+    client->poll(events);
+    events.clear();
+
+    faults->stallToClient = true;
+    ASSERT_TRUE(host->send(1, {1, 2, 3}, net::SendMode::Unreliable));
+    ASSERT_TRUE(host->send(1, {4, 5}, net::SendMode::Reliable));
+    ASSERT_TRUE(client->send(1, {6}, net::SendMode::Unreliable));
+    EXPECT_EQ(0u, host->pendingBytes(1)) << "what the link holds has left the host";
+    client->poll(events);
+    EXPECT_TRUE(events.empty());
+    host->poll(events);
+    ASSERT_EQ(1u, events.size()) << "the other direction is not stalled";
+    events.clear();
+    faults->stallToClient = false;
+    client->poll(events);
+    ASSERT_EQ(2u, events.size());
+    EXPECT_EQ((std::vector<uint8_t> {1, 2, 3}), events[0].data);
+    EXPECT_EQ((std::vector<uint8_t> {4, 5}), events[1].data);
+    events.clear();
+
+    faults->loseToHost = true;
+    ASSERT_TRUE(client->send(1, {7}, net::SendMode::Unreliable));
+    ASSERT_TRUE(client->send(1, {8}, net::SendMode::Reliable));
+    ASSERT_TRUE(host->send(1, {9}, net::SendMode::Unreliable));
+    host->poll(events);
+    ASSERT_EQ(1u, events.size());
+    EXPECT_EQ((std::vector<uint8_t> {8}), events[0].data);
+    events.clear();
+    client->poll(events);
+    ASSERT_EQ(1u, events.size());
+    EXPECT_EQ((std::vector<uint8_t> {9}), events[0].data);
+}
+
 TEST_F(CoopSessionTest, placeables_built_in_code_travel_by_appearance) {
     // Built in code, as a body bag is: no template.
     auto bag = _game->newPlaceable();
@@ -2756,6 +3050,13 @@ public:
         session._moduleLoaded = true;
     }
 
+    /** The guest has joined and has loaded the host's module visit \p generation: it decodes that visit's snapshots. */
+    static void joinLoadedVisit(CoopSession &session, uint32_t generation) {
+        joinLoaded(session);
+        session._module.generation = generation;
+        session._loadedGeneration = generation;
+    }
+
     /** A minigame just ended here and its result is up, as clientHandleMiniGameState leaves it over a drawn replica. */
     static void holdMiniGameResult(CoopSession &session, const std::string &result) {
         session._miniGameResult = result;
@@ -3000,6 +3301,190 @@ TEST_F(CoopClientSessionTest, an_unfocused_guest_keeps_draining_the_host_s_strea
         ASSERT_EQ(0u, _host->pendingBytes(1)) << "frame " << frame << " left the host's stream unread";
     }
     EXPECT_EQ(kFrames, _session->statusJson().at("traffic").at("messagesReceived").to_number<int64_t>());
+}
+
+// The guest's end of a stalled link (v0.2.14 playtest): what the host sent
+// meanwhile arrives at once, every delta against a base seconds old.
+
+class CoopClientStreamTest : public CoopClientSessionTest {
+protected:
+    static constexpr uint32_t kVisit = 3;
+
+    void SetUp() override {
+        CoopClientSessionTest::SetUp();
+        _session->pollNetwork(); // connected: acks have somewhere to go
+        TestCoopSession::joinLoadedVisit(*_session, kVisit);
+        hostTakesAcks();
+    }
+
+    /** The host sends the state of a tick: full, or a delta against the state of \p base. */
+    void hostSendsState(uint32_t tick, uint32_t base = 0) {
+        net::Snapshot snapshot;
+        snapshot.tick = tick;
+        snapshot.generation = kVisit;
+        snapshot.baseTick = base;
+        snapshot.worldFields = 0;
+        ASSERT_TRUE(_host->send(1, net::encode(snapshot), net::SendMode::Unreliable));
+    }
+
+    /** The ticks the guest acknowledged since the last call, in order. */
+    std::vector<uint32_t> hostTakesAcks() {
+        std::vector<net::TransportEvent> events;
+        _host->poll(events);
+        std::vector<uint32_t> ticks;
+        for (const auto &event : events) {
+            net::SnapshotAck ack;
+            if (event.type == net::TransportEventType::Message && !event.data.empty() &&
+                event.data[0] == static_cast<uint8_t>(net::MessageType::SnapshotAck) && net::decode(event.data, ack)) {
+                EXPECT_EQ(kVisit, ack.generation);
+                ticks.push_back(ack.tick);
+            }
+        }
+        return ticks;
+    }
+
+    /** A frame of the guest: what arrived, then its tick. */
+    void guestTick() {
+        _session->pollNetwork();
+        TestCoopSession::clientTick(*_session, 1.0f / 30.0f);
+    }
+
+    int64_t stat(const char *key) { return _session->statusJson().at(key).to_number<int64_t>(); }
+};
+
+TEST_F(CoopClientStreamTest, the_guest_keeps_the_host_s_base_for_as_long_as_the_host_sends_against_it) {
+    hostSendsState(100);
+    guestTick();
+    // The guest's acks are lost: the host goes on against 100, far past the
+    // 96 states the guest once kept (it then dropped every delta).
+    for (uint32_t tick = 101; tick <= 400; ++tick) {
+        hostSendsState(tick, 100);
+        guestTick();
+    }
+    EXPECT_EQ(0, stat("baseMissing"));
+    EXPECT_EQ(0, stat("snapshotsDropped"));
+    EXPECT_LE(stat("bases"), 96) << "bounded all the same";
+    for (int i = 0; i < 10; ++i) {
+        guestTick();
+    }
+    EXPECT_EQ(400, stat("appliedTick"));
+
+    // An ack arrived: the host's base moved, and what is older goes.
+    hostSendsState(401, 400);
+    guestTick();
+    EXPECT_EQ(400, stat("hostBaseTick"));
+    EXPECT_EQ(2, stat("bases"));
+    EXPECT_EQ(0, stat("snapshotsDropped"));
+}
+
+TEST_F(CoopClientStreamTest, a_guest_without_the_base_of_a_delta_names_the_newest_state_it_holds) {
+    hostSendsState(100);
+    hostSendsState(101, 100);
+    _session->pollNetwork();
+    EXPECT_EQ((std::vector<uint32_t> {100, 101}), hostTakesAcks());
+
+    // News against a state that is not here: not decoded, and said so.
+    hostSendsState(110, 105);
+    _session->pollNetwork();
+    EXPECT_EQ(1, stat("baseMissing"));
+    EXPECT_EQ((std::vector<uint32_t> {101}), hostTakesAcks()) << "the host sends against this one, or a full snapshot";
+
+    // The host does; the stream goes on.
+    hostSendsState(111, 101);
+    hostSendsState(112, 111);
+    guestTick(); // the tick lets go of what is older than the host's base
+    EXPECT_EQ((std::vector<uint32_t> {111, 112}), hostTakesAcks());
+    EXPECT_EQ(2, stat("bases"));
+
+    // Late and out of order: older than what is held, its base let go. Not news, not reported.
+    hostSendsState(102, 100);
+    _session->pollNetwork();
+    EXPECT_TRUE(hostTakesAcks().empty());
+    EXPECT_EQ(1, stat("baseMissing"));
+    EXPECT_EQ(2, stat("snapshotsDropped"));
+}
+
+TEST_F(CoopClientStreamTest, after_a_stall_the_guest_jumps_to_the_newest_state_and_its_jitter_buffer_stays_short) {
+    hostSendsState(100);
+    guestTick();
+    for (uint32_t tick = 101; tick <= 160; ++tick) {
+        hostSendsState(tick, tick - 1);
+        guestTick();
+    }
+    int64_t delay = stat("delayTicks");
+    ASSERT_LE(delay, 3) << "an even stream";
+
+    // The link holds everything for 5 s.
+    for (int i = 0; i < 150; ++i) {
+        guestTick();
+    }
+    ASSERT_EQ(160, stat("appliedTick"));
+
+    // Then all the host sent meanwhile at once: against the last state it
+    // had an ack for, every tick at first, then thinned.
+    uint32_t newest = 0;
+    for (uint32_t tick = 161; tick <= 310; tick += tick < 175 ? 1 : 8) {
+        hostSendsState(tick, 159);
+        newest = tick;
+    }
+    guestTick();
+    EXPECT_EQ(0, stat("snapshotsDropped"));
+    EXPECT_GE(stat("appliedTick"), static_cast<int64_t>(newest) - 12) << "the newest state, not seconds of old ones played back";
+    EXPECT_EQ(delay, stat("delayTicks")) << "one stall is not jitter";
+
+    // The stream is even again, and shown as close behind as before.
+    for (uint32_t tick = newest + 1; tick <= newest + 30; ++tick) {
+        hostSendsState(tick, tick - 1);
+        guestTick();
+    }
+    EXPECT_EQ(delay, stat("delayTicks"));
+    EXPECT_GE(stat("appliedTick"), static_cast<int64_t>(newest) + 30 - delay - 1);
+    EXPECT_EQ(0, stat("snapshotsDropped"));
+}
+
+TEST_F(CoopClientStreamTest, a_guest_whose_acks_are_not_arriving_repeats_the_newest_until_the_host_s_base_moves) {
+    hostSendsState(100);
+    guestTick();
+    hostSendsState(101, 100);
+    guestTick();
+    hostTakesAcks();
+    guestTick();
+    guestTick();
+    EXPECT_TRUE(hostTakesAcks().empty()) << "the host's base is right behind: one ack a snapshot";
+
+    // The host goes on against 100: the acks since are not reaching it.
+    for (uint32_t tick = 102; tick <= 120; ++tick) {
+        hostSendsState(tick, 100);
+        guestTick();
+    }
+    hostTakesAcks();
+    guestTick();
+    guestTick();
+    auto repeated = hostTakesAcks();
+    ASSERT_FALSE(repeated.empty());
+    EXPECT_EQ(120u, repeated.back());
+
+    // One arrived: the host sends against it, and the repeats end.
+    hostSendsState(121, 120);
+    guestTick();
+    EXPECT_EQ((std::vector<uint32_t> {121}), hostTakesAcks());
+    guestTick();
+    guestTick();
+    EXPECT_TRUE(hostTakesAcks().empty());
+
+    // Nor do they go on into a silent link, or to a host that stands still.
+    for (uint32_t tick = 122; tick <= 140; ++tick) {
+        hostSendsState(tick, 120);
+        guestTick();
+    }
+    for (int i = 0; i < 20; ++i) {
+        guestTick();
+    }
+    hostTakesAcks();
+    for (int i = 0; i < 10; ++i) {
+        guestTick();
+    }
+    EXPECT_TRUE(hostTakesAcks().empty());
 }
 
 // A2: the guest read an info-only terminal (its own conversation, which set
