@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include <array>
 #include <chrono>
 #include <cstdint>
 #include <deque>
@@ -36,6 +37,7 @@
 #include "visualeffectpresenter.h"
 
 #include "reone/game/coopcast.h"
+#include "reone/game/effect.h"
 #include "reone/game/coopchat.h"
 #include "reone/game/coopstandin.h"
 
@@ -272,6 +274,16 @@ public:
      * it with the same code (VfxAt).
      */
     void onVisualEffectAt(int row, const glm::vec3 &position);
+    /**
+     * Host: \p creature is destroyed (Area::doDestroyObject) dead or downed.
+     * When a guest has not yet been sent that state (a script killed and
+     * destroyed it in the same frame), the creature stays in the snapshots
+     * as it died until every guest has acknowledged one, so the guest's copy
+     * falls, and cries, before it goes.
+     */
+    void onFallenCreatureDestroyed(const Creature &creature);
+    /** Host: the destroyed creatures kept in the snapshots as they died (inspection). */
+    size_t hostFallenLingerCount() const { return _hostFallenLingers.size(); }
     /**
      * Client: the visualeffects.2da rows it presents from the host's
      * applications on \p localId and not yet ended (inspection).
@@ -521,7 +533,7 @@ public:
     /** Client: the result line drawn over a minigame that has just ended, while it is held on screen. */
     const std::string &clientMiniGameBanner() const {
         static const std::string none;
-        return isClient() && (_miniGameResultHold > 0.0f || _moduleHeldForResult) ? _miniGameResult : none;
+        return isClient() && _miniGameResultHold > 0.0f ? _miniGameResult : none;
     }
     /** Client: this player drives the running minigame. */
     bool clientOwnsMiniGame() const;
@@ -578,6 +590,13 @@ public:
      */
     std::shared_ptr<Creature> pairedGuestInventoryOwner(uint32_t creatureId) const;
     void removePairedGuests();
+    /**
+     * Host, as the game leaves its module (before the old module's objects go):
+     * records each guest's character as it is now, so the next module builds it
+     * with the same Force points, down state and effects. \p carryOver is false
+     * for a save load, which starts the guests' characters from their records.
+     */
+    void beforeModuleChange(bool carryOver);
     bool usesGuestCharacters() const { return freeMode() || pairedMode(); }
     /**
      * Each guest keeps its own bag and credits (Free Mode only). Story Mode and Paired Mode
@@ -769,6 +788,10 @@ private:
         bool slotAnswered {false};
         std::string preferredTag;
         net::SlotAssign slot;
+        // Paired Mode: the companion the guest was last told is their partner
+        // (-1: none yet). A forced party change that hands the guest another
+        // companion tells them so once.
+        int partnerNoticeNpc {-1};
         bool playingCompanion {false};
         uint32_t moduleGeneration {0};
         uint32_t loadedGeneration {0}; // the module visit this client acknowledged a state of: it has loaded it
@@ -867,6 +890,20 @@ private:
         uint64_t miniGameIgnored {0}; // minigame inputs from this player that nobody was listening for
         std::vector<uint8_t> guestSent;
         uint64_t guestSyncTick {0};
+        // What the guest's character was when last seen, beyond what its
+        // record (net::GuestCharacter) keeps: its current Force points, whether
+        // it was down, and its effects (a disease, a poison, a stim, a long
+        // buff). The host's own party crosses a module change as it is; the
+        // guest's character is built again from its record in the next one,
+        // and takes these back (hostSpawnGuest). Kept on the host only, for
+        // this session: a host's save load clears it.
+        struct GuestCarry {
+            bool valid {false};
+            int currentForce {0};
+            bool down {false};
+            std::vector<EffectInstance> effects;
+        };
+        GuestCarry carry;
         bool levelFloorChecked {false};
         net::Offer offer;          // the prompt this guest has open, or answered with yes (Pazaak)
         bool pazaakPlaying {false};
@@ -939,6 +976,10 @@ private:
     uint32_t _partnerOfferGeneration {0};
     uint64_t _partnerPopupSerial {0};
     bool _partnerChoicePending {false};
+    // The two companions in the party when last seen with two (-1: not yet).
+    // When a forced party change leaves out the guest's chosen companion, the
+    // pick is offered again (hostUpdatePartnerChoice).
+    std::array<int, 2> _partnerChoiceRoster {-1, -1};
     std::unique_ptr<net::ITransport> _transport;
     CoopJoinApprover _approver;
     CoopTransportFactory _reconnect;
@@ -947,6 +988,9 @@ private:
     std::map<net::ConnectionId, HostClient> _clients;
     uint32_t _nextClientId {1};
     uint32_t _generation {0};
+    // A module change the game announced (beforeModuleChange) whose guests'
+    // characters carry their state over; any other module change clears it.
+    bool _guestCarryArmed {false};
     // The module the clients were last told about. Held weakly, not by
     // address: a new module can be allocated where the old one was freed,
     // and an address compare then misses the change.
@@ -1016,6 +1060,12 @@ private:
     int _scalePlayers {1};
     CoopEnemyScale _scale;
     std::vector<net::NetEvent> _pendingEvents;
+    /** A creature destroyed as it fell, still sent as it died (onFallenCreatureDestroyed). */
+    struct FallenLinger {
+        net::EntityState state;
+        uint32_t sinceTick {0}; // a snapshot of this tick or later carries it
+    };
+    std::map<uint32_t, FallenLinger> _hostFallenLingers;
     struct HostVfx {
         uint32_t handle {0};
         std::shared_ptr<VisualEffectPresenter::Request> request;
@@ -1137,7 +1187,6 @@ private:
     // Client: the finished minigame (and its result line) stays up this long before the
     // module the host moved on to is loaded.
     float _miniGameResultHold {0.0f};
-    bool _moduleHeldForResult {false};
     std::shared_ptr<Object> _localStore;
     GuestBenchScreen _benchScreen;
     std::shared_ptr<Object> _benchHolder; // a local store shell holding the bench's stand-ins
@@ -1315,6 +1364,7 @@ private:
     void hostViolation(HostClient &client, const std::string &what);
     void hostUpdateSlots();
     void hostUpdatePartnerChoice();
+    void hostTrackPartnerRoster();
     void hostHandlePartnerPick(HostClient &client, const net::PartnerPick &pick);
     void clientReceivePartnerChoice(net::PartnerChoice choice);
     void clientPromptPartnerChoice();
@@ -1455,6 +1505,8 @@ private:
     std::shared_ptr<Creature> hostGuestAnchor() const;
     std::shared_ptr<Creature> hostSpawnGuest(HostClient &client, const Creature &leader, int index);
     void hostSyncGuest(HostClient &client, bool send);
+    /** Gives a guest's character, built again from its record, what it carried (HostClient::carry). */
+    void hostRestoreGuestCarry(HostClient &client, Creature &creature, const net::GuestCharacter &guest);
     void hostDespawnGuest(HostClient &client);
     /** Paired Mode: a host scene begins with the guest's character in the world; it stays, held still (#172). */
     void hostHoldGuestForScene(HostClient &client, Creature &creature);
@@ -1573,6 +1625,8 @@ private:
     void hostSendModuleInfo(HostClient &client);
     void hostDetectModuleChange();
     std::map<uint32_t, net::EntityState> hostCaptureEntities() const;
+    net::EntityState hostCaptureEntity(const Object &object) const;
+    void hostPruneFallenLingers();
     net::WorldState hostCaptureWorld() const;
     void hostSendSnapshot(HostClient &client, const std::map<uint32_t, net::EntityState> &entities,
                           const net::WorldState &world);
@@ -1599,7 +1653,12 @@ private:
     void clientHandleMessage(const std::vector<uint8_t> &data);
     void clientEnterModule();
     void clientReceiveSnapshot(const net::Snapshot &snapshot);
-    void clientApplyRecon(const std::shared_ptr<const Recon> &recon);
+    /**
+     * Applies \p recon; \p skipped are the states the jitter buffer passed
+     * over on the way, oldest first.
+     */
+    void clientApplyRecon(const std::shared_ptr<const Recon> &recon,
+                          const std::vector<std::shared_ptr<const Recon>> &skipped = {});
     void clientApplyDueEvents();
     void clientHandleDisconnect(const std::string &reason);
     /** Whether the "Reconnecting..." box this session put up still shows. */

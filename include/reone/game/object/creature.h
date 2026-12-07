@@ -2720,7 +2720,8 @@ public:
     /**
      * The object whose inventory holds the creature's items: the player
      * character for a party member when \p useParty, and while the inventory
-     * menu shows a character; the creature itself otherwise.
+     * menu shows a character; the creature itself otherwise, and when the
+     * party has no player character set.
      */
     const Object &itemRepositoryOwner(bool useParty = true) const;
 
