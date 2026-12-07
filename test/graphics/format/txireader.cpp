@@ -69,11 +69,16 @@ TEST(TxiReader, fractional_cycle_fps_preserves_subframe_rates) {
     }
 }
 
-TEST(TxiReader, fractional_fps_does_not_accept_malformed_negative_or_nonfinite_rates) {
+TEST(TxiReader, malformed_fps_is_skipped_and_reading_continues) {
+    // A bad frame rate passes over like any other unreadable line: an earlier
+    // fps survives and the rest of the TXI still loads.
     for (const auto &value : {"garbage", "0.5junk", "nan", "inf", "-inf", "-0.5", "1e1000"}) {
-        auto bytes = std::string("fps ") + value + "\n";
+        auto bytes = std::string("fps .5\nfps ") + value + "\nnumx 4\n";
         auto txi = MemoryInputStream(bytes);
-        EXPECT_THROW(TxiReader().load(txi), ValidationException) << value;
+        TxiReader reader;
+        EXPECT_NO_THROW(reader.load(txi)) << value;
+        EXPECT_FLOAT_EQ(0.5f, reader.features().fps) << value;
+        EXPECT_EQ(4, reader.features().numX) << value;
     }
     // Counts are not frame rates; no global parseInt relaxation accompanies this fix.
     for (const auto &key : {"numx", "numy", "numchars", "upperleftcoords", "lowerrightcoords"}) {
