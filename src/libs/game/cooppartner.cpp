@@ -13,6 +13,8 @@
 #include "reone/game/gui/confirmpopup.h"
 #include "reone/game/object/creature.h"
 #include "reone/game/object/module.h"
+#include "reone/game/party.h"
+#include "reone/system/logutil.h"
 
 namespace reone {
 namespace game {
@@ -68,6 +70,7 @@ void CoopSession::hostUpdatePartnerChoice() {
         _partnerChoiceGeneration = _generation;
     }
     hostTrackPartnerRoster();
+    hostReturnLeaderFromGuestPartner();
 
     HostClient *guest = nullptr;
     for (auto &[connection, client] : _clients) {
@@ -126,10 +129,10 @@ void CoopSession::hostUpdatePartnerChoice() {
 
 void CoopSession::hostTrackPartnerRoster() {
     // Outside the hubs the story forces parties (Mission and Zaalbar in the
-    // Undercity, T3 at the Sith base, Bastila after the swoop race, Canderous
-    // at Davik's). The guest then gets the higher of the two as a stand-in
-    // partner (Party::isPairedGuestMember); offer the pick again so they can
-    // choose between the two they have. The offer waits for a quiet moment
+    // Undercity, T3 at the Sith base, Canderous at Davik's). The guest then
+    // gets the higher of the two as a stand-in partner
+    // (Party::isPairedGuestMember); offer the pick again so they can choose
+    // between the two they have. A lone companion is no choice to offer. The offer waits for a quiet moment
     // like the hub's: out of combat, scenes and the host's screens.
     const auto &party = _game.party();
     std::array<int, 2> roster {-1, -1};
@@ -156,6 +159,32 @@ void CoopSession::hostTrackPartnerRoster() {
     _partnerChoiceRoster = roster;
     if (seenBefore && _pairedGuestNpc >= 0 && roster[0] != _pairedGuestNpc && roster[1] != _pairedGuestNpc) {
         _partnerChoicePending = true;
+    }
+}
+
+void CoopSession::hostReturnLeaderFromGuestPartner() {
+    // The guest's partner can change under the host's leader: a party left
+    // with one companion (Bastila after the swoop race) gives that companion
+    // to the guest (Party::isPairedGuestMember), and the host may have been
+    // playing them. The host can't switch to the guest's partner
+    // (Party::canPlayerLead), so it goes back to its own character at the
+    // first quiet moment, as for a partner pick (hostHandlePartnerPick). Until
+    // then the guest plays its own character (hostControlledId).
+    auto &party = _game.party();
+    auto leader = party.getLeader();
+    if (!leader || !isPairedGuestCompanion(leader->id()) || !pairedGuestMain()) {
+        return; // nothing to give back without a guest to play the partner
+    }
+    // The host's own character: the PC, or the NPC a control switch made it.
+    auto main = party.controlledNpc() == kNpcPlayer ? party.player() : party.getMemberByNPC(party.controlledNpc());
+    if (!main || main == leader || !party.isMember(*main) || party.isSoloMode() || !main->isCommandable() ||
+        main->isDead() || main->isTemporarilyDead() || main->isInCombat() || main->isInConversation() ||
+        leader->isInConversation() || coopScriptHoldsCreature(_game, *main) ||
+        _game.currentScreen() != Game::Screen::InGame || _game.isModuleTransitionScheduled() || hostSharedScene()) {
+        return;
+    }
+    if (party.setPartyLeader(party.controlledNpc()) && party.getLeader() != leader) {
+        info("Co-op: the host's leader went back to its own character; " + leader->tag() + " is the guest's partner");
     }
 }
 

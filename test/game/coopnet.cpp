@@ -6036,6 +6036,163 @@ TEST_F(CoopPairedSessionTest, saving_and_loading_during_a_forced_party_keeps_the
     EXPECT_FALSE(_session->isPlayerControlled(main));
 }
 
+// #251 follow-up (Bastila alone after the swoop race): a party of the PC and
+// one companion left the guest with no partner, since a pair needed two. The
+// lone companion partners the guest for now, with the same notice, and the
+// host keeps the PC. The guest's choice is kept: when the chosen companion
+// rejoins, they are the partner again and the host has the other one back.
+TEST_F(CoopPairedSessionTest, a_lone_companion_partners_the_guest_until_the_chosen_one_returns) {
+    traskJoins();
+    auto mission = addCreature("end_mission", glm::vec3(3.0f, 0.0f, 0.0f), Faction::Friendly1);
+    auto &party = _game->party();
+    ASSERT_TRUE(party.addAvailableMember(1, mission));
+    ASSERT_TRUE(party.addMember(1, mission));
+    ASSERT_TRUE(_session->restorePartyPreferences("{\"version\":1,\"players\":{},\"pairedNpc\":1}"));
+    const auto saved = _session->serializePartyPreferences();
+    join(sampleGuest());
+    tick();
+    tick();
+    const uint32_t main = guestId();
+    ASSERT_NE(0u, main);
+    ASSERT_TRUE(_session->isPairedGuestCompanion(mission->id()));
+    _client.take<net::Notice>(net::MessageType::Notice);
+    _client.take<net::PartnerChoice>(net::MessageType::PartnerChoice);
+
+    // The story takes Mission: the party is the PC and Trask alone.
+    ASSERT_TRUE(party.removeMember(1));
+    tick();
+    tick();
+    EXPECT_TRUE(_session->isPairedGuestCompanion(_trask->id())) << "the lone companion partners the guest";
+    EXPECT_TRUE(_session->isPlayerControlled(main));
+    EXPECT_EQ(1, _session->pairedGuestNpc()) << "the guest's choice is kept";
+    EXPECT_EQ(saved, _session->serializePartyPreferences()) << "the lone companion is not saved as the choice";
+    bool told = false;
+    for (const auto &notice : _client.take<net::Notice>(net::MessageType::Notice)) {
+        told = told || notice.text.find("is your companion for now") != std::string::npos;
+    }
+    EXPECT_TRUE(told) << "the guest is told its partner changed";
+    for (const auto &offer : _client.take<net::PartnerChoice>(net::MessageType::PartnerChoice)) {
+        EXPECT_EQ(0u, offer.id) << "one companion is no choice to offer";
+    }
+
+    // The host keeps the PC: Tab does not reach the guest's partner.
+    EXPECT_EQ(_player, party.getLeader());
+    EXPECT_FALSE(party.canPlayerLead(*_trask));
+    EXPECT_TRUE(party.canPlayerLead(*_player));
+    _game->setPausedNow(true);
+    party.playerSwitchLeader();
+    EXPECT_EQ(_player, party.getLeader()) << "the host has nobody else to switch to";
+    _game->setPausedNow(false);
+
+    // Tab on the guest's side switches between its character and Trask.
+    net::Command change;
+    change.type = net::CommandType::PickSlot;
+    change.seq = 1;
+    change.actor = main;
+    _client.send(change);
+    tick();
+    EXPECT_TRUE(_session->isPlayerControlled(_trask->id()));
+    EXPECT_FALSE(_session->isPlayerControlled(main));
+    change.seq = 2;
+    change.actor = _trask->id();
+    _client.send(change);
+    tick();
+    EXPECT_TRUE(_session->isPlayerControlled(main));
+    EXPECT_FALSE(_session->isPlayerControlled(_trask->id()));
+    change.seq = 3;
+    change.actor = main;
+    _client.send(change);
+    tick();
+    ASSERT_TRUE(_session->isPlayerControlled(_trask->id()));
+
+    // Mission rejoins: the chosen companion is the partner again, and Trask
+    // goes back to the host.
+    ASSERT_TRUE(party.addMember(1, mission));
+    tick();
+    tick();
+    EXPECT_TRUE(_session->isPairedGuestCompanion(mission->id())) << "the chosen companion is the partner again";
+    EXPECT_FALSE(_session->isPairedGuestCompanion(_trask->id()));
+    EXPECT_TRUE(_session->isPlayerControlled(main)) << "the guest drove Trask, who is the host's again";
+    EXPECT_FALSE(_session->isPlayerControlled(_trask->id()));
+    EXPECT_TRUE(party.canPlayerLead(*_trask));
+    EXPECT_EQ(1, _session->pairedGuestNpc());
+    EXPECT_EQ(saved, _session->serializePartyPreferences());
+    change.seq = 4;
+    change.actor = main;
+    _client.send(change);
+    tick();
+    EXPECT_TRUE(_session->isPlayerControlled(mission->id()));
+}
+
+// The host may be playing the companion that becomes the guest's partner
+// (a script made it the leader). The host goes back to the PC at once, out of
+// combat and scenes, and the guest can then switch to its partner.
+TEST_F(CoopPairedSessionTest, the_host_hands_a_lone_companion_it_was_playing_to_the_guest) {
+    _player->setPC(true);
+    traskJoins();
+    auto &party = _game->party();
+    ASSERT_TRUE(party.setPartyLeader(0));
+    ASSERT_EQ(_trask, party.getLeader());
+    join(sampleGuest());
+    tick();
+    tick();
+    const uint32_t main = guestId();
+    ASSERT_NE(0u, main);
+    EXPECT_TRUE(_session->isPairedGuestCompanion(_trask->id()));
+    EXPECT_EQ(_player, party.getLeader()) << "the host is back on the PC";
+    EXPECT_TRUE(_session->isPlayerControlled(main));
+
+    net::Command change;
+    change.type = net::CommandType::PickSlot;
+    change.seq = 1;
+    change.actor = main;
+    _client.send(change);
+    tick();
+    EXPECT_TRUE(_session->isPlayerControlled(_trask->id()));
+    EXPECT_EQ(_player, party.getLeader());
+    _game->setPausedNow(true);
+    party.playerSwitchLeader();
+    EXPECT_EQ(_player, party.getLeader()) << "the host can't take the guest's partner back with Tab";
+}
+
+// With no companion in the party the guest plays its own character only: no
+// partner, no notice, and Tab has nobody to switch to. The first companion to
+// join partners the guest without a notice, as the first partner always does.
+TEST_F(CoopPairedSessionTest, a_party_without_companions_leaves_the_guest_its_own_character) {
+    join(sampleGuest());
+    tick();
+    tick();
+    const uint32_t main = guestId();
+    ASSERT_NE(0u, main);
+    EXPECT_TRUE(_session->isPlayerControlled(main));
+    EXPECT_EQ(std::string("guest"),
+              std::string(_session->statusJson().at("clients").as_array()[0].as_object().at("slot").as_object().at("status").as_string()));
+    for (const auto &member : _game->party().members()) {
+        EXPECT_FALSE(_session->isPairedGuestCompanion(member.creature->id()));
+    }
+    EXPECT_EQ(_player, _game->party().getLeader());
+
+    net::Command change;
+    change.type = net::CommandType::PickSlot;
+    change.seq = 1;
+    change.actor = main;
+    _client.send(change);
+    tick();
+    EXPECT_TRUE(_session->isPlayerControlled(main)) << "no partner to switch to";
+    EXPECT_FALSE(_session->isPlayerControlled(_player->id()));
+    for (const auto &notice : _client.take<net::Notice>(net::MessageType::Notice)) {
+        EXPECT_EQ(std::string::npos, notice.text.find("is your companion for now"));
+    }
+
+    traskJoins();
+    tick();
+    tick();
+    EXPECT_TRUE(_session->isPairedGuestCompanion(_trask->id())) << "the first companion partners the guest";
+    for (const auto &notice : _client.take<net::Notice>(net::MessageType::Notice)) {
+        EXPECT_EQ(std::string::npos, notice.text.find("is your companion for now")) << "the first partner needs no notice";
+    }
+}
+
 // Paired authority (issue #27): each player drives one of their own two actors,
 // the host decides which, and nothing stale or foreign moves the other one.
 
