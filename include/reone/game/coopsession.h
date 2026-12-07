@@ -1403,6 +1403,7 @@ private:
     void hostUpdateSlots();
     void hostUpdatePartnerChoice();
     void hostTrackPartnerRoster();
+    void hostReturnLeaderFromGuestPartner();
     void hostHandlePartnerPick(HostClient &client, const net::PartnerPick &pick);
     void clientReceivePartnerChoice(net::PartnerChoice choice);
     void clientPromptPartnerChoice();

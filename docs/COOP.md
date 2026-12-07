@@ -14,9 +14,13 @@ When two recruited companions are active, each player gets one partner. The
 guest can choose their partner around the Taris hideout and Ebon Hawk, and the
 host gets the other companion. When the story forces a party without the guest's
 chosen partner (Mission and Zaalbar in the Undercity, T3 at the Sith base), the
-guest is told who partners them for now and is offered the choice again. Press **Tab** to switch between the characters
-you control. Equipment stays on the character wearing it. Everything else
-goes into one party inventory and one credit pool that both players use (see
+guest is told who partners them for now and is offered the choice again. When
+the party has only one companion (Bastila after the swoop race), that companion
+partners the guest for now and the host plays the protagonist alone; if the host
+was playing that companion, it goes back to the protagonist at the next quiet
+moment. Press **Tab** to switch between the characters you control. Equipment
+stays on the character wearing it. Everything else goes into one party inventory
+and one credit pool that both players use (see
 [Shared inventory and credits](#shared-inventory-and-credits)).
 
 Personal menus leave the world running. Either player can pause or resume the
@@ -87,7 +91,8 @@ These rules apply when a campaign is played again:
   a Three-Player guest spectates but keeps their seat. A Host Co-op guest gets
   the higher of the two fielded companions for now (the default partner), with a
   notice, and is offered the choice between the two once out of combat and
-  scenes. Saving and loading during the override keeps the original choice. When
+  scenes. A party with a single companion gives that companion to the guest,
+  with the same notice and no choice. Saving and loading during the override keeps the original choice. When
   the companion returns, it goes back to the same guest without a party
   selection.
 - **A third participant.** A guest beyond the save's seats spectates first. This
