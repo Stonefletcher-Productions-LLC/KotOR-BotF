@@ -3837,13 +3837,14 @@ void CoopSession::clientReceiveSnapshot(const Snapshot &snapshot) {
     _recon.emplace(snapshot.tick, recon);
     // The host's base only moves forward (to the newest state we
     // acknowledged), so nothing older than the base of its latest delta is
-    // needed again. Everything from there on is kept, however long the host
-    // goes on sending against the same one: after a stall of the link the
-    // host's base is seconds old, and a guest that had let it go (it kept
-    // the newest 96, about 3 s) dropped every delta until the host gave up
-    // on the base too.
+    // needed again as a base: clientTick lets those go, once the tick has
+    // read them (clientApplyOwnState takes every state received since the
+    // last tick). Everything from the base on is kept, however long the
+    // host goes on sending against the same one: after a stall of the link
+    // the host's base is seconds old, and a guest that had let it go (it
+    // kept the newest 96, about 3 s) dropped every delta until the host
+    // gave up on the base too.
     _hostBaseTick = std::max(_hostBaseTick, snapshot.baseTick);
-    _recon.erase(_recon.begin(), _recon.lower_bound(_hostBaseTick));
     while (_recon.size() > kMaxRecon) {
         // Acks lost for a long time. The base the host is known to use
         // stays; should it move to one dropped here, the next delta says so
@@ -3975,6 +3976,9 @@ void CoopSession::clientTick(float dt) {
     if (_moduleLoaded) {
         clientApplyOwnState();
         clientUpdatePrediction(dt);
+        // The states older than the host's base are no base again
+        // (clientReceiveSnapshot), and the own creature's motion has them now.
+        _recon.erase(_recon.begin(), _recon.lower_bound(_hostBaseTick));
     }
     for (auto &[id, replica] : _replicas) {
         replica.interpolate = replica.state.type == static_cast<uint8_t>(ObjectType::Creature) &&

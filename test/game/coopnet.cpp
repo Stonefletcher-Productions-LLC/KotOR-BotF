@@ -3392,8 +3392,9 @@ TEST_F(CoopClientStreamTest, a_guest_without_the_base_of_a_delta_names_the_newes
     // The host does; the stream goes on.
     hostSendsState(111, 101);
     hostSendsState(112, 111);
-    _session->pollNetwork();
+    guestTick(); // the tick lets go of what is older than the host's base
     EXPECT_EQ((std::vector<uint32_t> {111, 112}), hostTakesAcks());
+    EXPECT_EQ(2, stat("bases"));
 
     // Late and out of order: older than what is held, its base let go. Not news, not reported.
     hostSendsState(102, 100);
