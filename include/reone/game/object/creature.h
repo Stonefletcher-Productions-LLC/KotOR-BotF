@@ -1264,6 +1264,13 @@ public:
     int assignedPuppet() const { return _assignedPuppet; }
     bool isPuppet() const { return _puppet; }
     /**
+     * Ours: an easter-egg stage prop (easteregg.h), or -1. A prop is inert:
+     * scripts never see it (searches, shapes, faction loops), nothing
+     * perceives it, a click shows one of its lines, and it is never saved.
+     */
+    int stagePropRow() const { return _stagePropRow; }
+    bool isStageProp() const { return _stagePropRow >= 0; }
+    /**
      * Ours: a creature that lives only for this session and is never written
      * to a save (a co-op guest's character: its player's machine keeps it).
      * The save leaves it in the world as it is, with no GIT record.
@@ -1364,6 +1371,7 @@ public:
     void setAIStyle(NPCAIStyle style) { _aiStyle = style; }
     void setAssignedPuppet(int puppet) { _assignedPuppet = puppet; }
     void setPuppet(bool puppet) { _puppet = puppet; }
+    void setStagePropRow(int row) { _stagePropRow = row; }
     void setSaveExcluded(bool excluded) { _saveExcluded = excluded; }
     /**
      * Its player is steering it right now (a co-op guest's movement keys):
@@ -3377,6 +3385,7 @@ private:
     bool _stealthMode {false};
     // Ours: co-op presence, P1 combat (handover, auto-combat, Cancel Combat),
     // party follow and kept presentation state. None of it is saved.
+    int _stagePropRow {-1};
     bool _saveExcluded {false};
     bool _coopPartyCharacter {false};
     std::optional<int> _headOverride; /**< DuplicateHeadAppearance; runtime only */
@@ -4117,16 +4126,21 @@ private:
     // END Blueprint
 };
 
+/** Ours: whether the object is an easter-egg stage prop (see Creature::isStageProp). */
+inline bool isStagePropObject(const Object &object) {
+    return object.type() == ObjectType::Creature && static_cast<const Creature &>(object).isStageProp();
+}
+
 /**
- * Ours: whether a save leaves the object out: a creature that is never saved
- * (see Creature::isSaveExcluded).
+ * Ours: whether a save leaves the object out: an easter-egg stage prop, or a
+ * creature that is never saved (see Creature::isSaveExcluded).
  */
 inline bool isUnsavedObject(const Object &object) {
     if (object.type() != ObjectType::Creature) {
         return false;
     }
     const auto &creature = static_cast<const Creature &>(object);
-    return creature.isSaveExcluded();
+    return creature.isStageProp() || creature.isSaveExcluded();
 }
 
 } // namespace game

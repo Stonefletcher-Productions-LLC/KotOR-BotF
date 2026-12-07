@@ -121,6 +121,7 @@ void Game::applyUserSettings(bool save) {
     _options.graphics.shadows = s.getBool("optgraphics.CB_SHADOWS", launch.shadows);
     _options.graphics.vsync = s.getBool("optgraphicsadv.CB_VSYNC", launch.vsync);
     _options.game.smartCompanions = s.getBool(kSmartCompanionsSetting, launch.smartCompanions);
+    _options.game.easterEggs = s.getBool(kEasterEggsSetting, true);
 
     // Enhanced preset features (Options > Graphics > Advanced); unset keys
     // keep the launch values, so with no settings the look is unchanged.

@@ -166,6 +166,10 @@ struct GameOptions {
     // combat scripts, and of the player character under auto-combat. Off,
     // those rounds run the retail scripts as before. A host setting in co-op.
     bool smartCompanions {false};
+    // Easter eggs (easteregg.h, Options > Gameplay > "Easter eggs"): a few
+    // silly stage props, Jar Jar Binks in the Taris apartment. On by default;
+    // a host setting in co-op (guests see the host's).
+    bool easterEggs {true};
 
     KeybindOptions &activeKeybinds() {
         return keybinds.at(activeKeybindsIndex);

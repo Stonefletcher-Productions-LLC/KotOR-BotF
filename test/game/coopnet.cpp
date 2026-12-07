@@ -2659,6 +2659,31 @@ public:
         session._buffer[tick] = recon;
     }
 
+    /**
+     * The guest shows \p shown; the jitter buffer then plays \p next,
+     * passing over \p skipped on the way (it sped up or snapped).
+     */
+    static void playPast(CoopSession &session, const std::map<uint32_t, net::EntityState> &shown,
+                         const std::vector<std::map<uint32_t, net::EntityState>> &skipped,
+                         const std::map<uint32_t, net::EntityState> &next) {
+        uint32_t tick = 100;
+        auto make = [&tick](const std::map<uint32_t, net::EntityState> &entities) {
+            auto recon = std::make_shared<CoopSession::Recon>();
+            recon->tick = tick++;
+            recon->entities = entities;
+            return std::shared_ptr<const CoopSession::Recon>(recon);
+        };
+        session._applied = make(shown);
+        for (const auto &[id, state] : shown) {
+            session._replicas[id].state = state;
+        }
+        std::vector<std::shared_ptr<const CoopSession::Recon>> passed;
+        for (const auto &entities : skipped) {
+            passed.push_back(make(entities));
+        }
+        session.clientApplyRecon(make(next), passed);
+    }
+
     static void clientTick(CoopSession &session, float dt) {
         session.clientTick(dt);
     }
@@ -15169,6 +15194,121 @@ TEST_F(CoopQuickReconnectTest, a_failed_quick_reconnect_returns_to_the_join_page
     EXPECT_TRUE(shows("Join by invite"));
 }
 
+// Easter-egg stage props (easteregg.h): the host spawns Jar Jar Binks in the
+// Taris apartment and sends him to guests as an ownerless stand-in whose
+// template field names his row; a guest builds the same inert prop and
+// drops it when the host removes him.
+
+TEST_F(CoopCastSessionTest, jar_jar_goes_to_guests_as_an_ownerless_stand_in_and_the_wire_drops_him_with_the_option) {
+    enterModule("tar_m02af");
+    _engine.options().game.easterEggs = true;
+    join();
+    tick();
+    _client.inbox.clear();
+    _game->setCoopSession(_session); // the director finds the session through the game
+    _game->stageProps().lenient = true;
+    _game->stageProps().update(*_game);
+    tick();
+    auto area = _game->module()->area();
+    uint32_t propId = 0;
+    int props = 0;
+    for (const auto &object : area->getObjectsByType(ObjectType::Creature)) {
+        if (std::static_pointer_cast<Creature>(object)->isStageProp()) {
+            propId = object->id();
+            ++props;
+        }
+    }
+    ASSERT_EQ(1, props) << "spawned once";
+    EXPECT_TRUE(_session->isStandIn(propId)) << "the host's targeting and bench rules treat him as a stand-in";
+    EXPECT_NE(propId, controlledId()) << "no guest owns him";
+    bool sent = false;
+    for (const auto &snapshot : _client.take<net::Snapshot>(net::MessageType::Snapshot)) {
+        for (const auto &record : snapshot.entities) {
+            if (record.state.id == propId && !record.state.resref.empty()) {
+                sent = true;
+                EXPECT_NE(std::string::npos, record.state.resref.find(":coop_egg_jarjar")) << record.state.resref;
+                EXPECT_EQ(std::string(kStagePropTag), record.state.tag);
+                EXPECT_EQ(48, record.state.appearance);
+                EXPECT_EQ(64, record.state.look.headRow) << "his Twi'lek head goes with him";
+                EXPECT_TRUE(record.state.look.playerName.empty()) << "no name tag: nobody plays him";
+            }
+        }
+    }
+    EXPECT_TRUE(sent);
+
+    // The host turns the option off: he goes, and the guests are told to drop him.
+    _engine.options().game.easterEggs = false;
+    _game->stageProps().update(*_game);
+    EXPECT_FALSE(_session->isStandIn(propId));
+    CoopSession::flushDestroyedObjects(*area); // what Area::update does on the host
+    _client.inbox.clear();
+    tick();
+    bool removed = false;
+    for (const auto &snapshot : _client.take<net::Snapshot>(net::MessageType::Snapshot)) {
+        for (const auto &record : snapshot.entities) {
+            removed |= record.state.id == propId && record.fields == net::kFieldRemoved;
+        }
+    }
+    EXPECT_TRUE(removed);
+    _game->setCoopSession(nullptr);
+}
+
+TEST_F(CoopClientSessionTest, a_guest_builds_the_host_s_jar_jar_as_an_inert_prop_and_drops_him_with_the_host) {
+    std::vector<std::vector<std::string>> appearanceRows(500, {"S", "6"});
+    ON_CALL(_engine.resourceModule().twoDas(), get("appearance")).WillByDefault(Return(standInTable({"modeltype", "race"}, appearanceRows)));
+    constexpr uint32_t kHostProp = 9300;
+    net::EntityRecord record;
+    record.fields = net::kFieldAllMask & ~net::kFieldRemoved;
+    record.state.id = kHostProp;
+    record.state.type = static_cast<uint8_t>(ObjectType::Creature);
+    record.state.resref = coopStandInResRef(48, 0, kHostProp, stagePropTemplate(0));
+    record.state.tag = kStagePropTag;
+    record.state.displayName = "Jar Jar Binks";
+    record.state.appearance = 48;
+    record.state.position = {79.8f, 140.8f, 0.25f};
+    record.state.hp = 10;
+    record.state.maxHp = 10;
+    record.state.faction = static_cast<uint8_t>(Faction::Player);
+    record.state.flags = net::kFlagVisible | net::kFlagSelectable;
+    TestCoopSession::applyEntity(*_session, record);
+    auto local = std::dynamic_pointer_cast<Creature>(_session->localObjectForHost(kHostProp));
+    ASSERT_TRUE(local);
+    EXPECT_TRUE(local->isStageProp()) << "the same inert prop on this screen";
+    EXPECT_EQ(0, local->stagePropRow());
+    EXPECT_EQ("Jar Jar Binks", local->name());
+    EXPECT_EQ(48, local->appearance());
+    EXPECT_EQ(64, local->headRow()) << "the same Twi'lek head";
+    EXPECT_EQ(std::string(kStagePropTag), local->tag());
+    EXPECT_TRUE(local->isPuppet());
+    EXPECT_TRUE(local->plotFlag());
+    EXPECT_TRUE(local->conversation().empty());
+    EXPECT_FALSE(_game->party().isMember(*local));
+    EXPECT_TRUE(isUnsavedObject(*local));
+    EXPECT_FLOAT_EQ(79.8f, local->position().x);
+    int props = 0;
+    for (const auto &object : _area->getObjectsByType(ObjectType::Creature)) {
+        props += std::static_pointer_cast<Creature>(object)->isStageProp() ? 1 : 0;
+    }
+    EXPECT_EQ(1, props) << "one Jar Jar on the guest's screen";
+    // A click on the guest's screen floats a line there, no command to the host.
+    EXPECT_FALSE(stagePropClicked(*_game, *local).empty());
+    // His neon sign hangs over the replica too, drawn from it on this screen.
+    auto signs = stagePropSigns(*_game);
+    ASSERT_EQ(1u, signs.size());
+    EXPECT_EQ(local->id(), signs[0].creatureId);
+
+    // The host removes him: the guest drops the replica.
+    const uint32_t localId = local->id();
+    local.reset();
+    net::EntityRecord removed;
+    removed.fields = net::kFieldRemoved;
+    removed.state.id = kHostProp;
+    TestCoopSession::applyEntity(*_session, removed);
+    TestCoopSession::flushDestroyed(*_session, *_area);
+    EXPECT_EQ(nullptr, _session->localObjectForHost(kHostProp));
+    EXPECT_EQ(nullptr, _game->getObjectById(localId)) << "gone from the guest's world";
+}
+
 // Taris audit, items 4, 5 and 9 (Paired Mode)
 
 namespace {
@@ -15484,4 +15624,127 @@ TEST_F(CoopClientSessionTest, a_guest_hears_a_party_member_go_down_on_the_host) 
     EXPECT_FALSE(_trask->isDead());
     EXPECT_TRUE(_trask->hasFallen());
     EXPECT_EQ(1, cries);
+}
+
+// A host script that kills a creature and destroys it in the same frame
+// (the Endar Spire's scripted fights): no snapshot had it dead, so the guest
+// was only told it went, and heard no death cry.
+TEST_F(CoopSessionTest, a_creature_killed_and_destroyed_in_one_frame_is_sent_dead_before_it_goes) {
+    SessionOnGame on(*_game, _session); // the area finds the session through the game
+    _client.send(hello());
+    exchange();
+    tick(); // the guest has the sith standing
+    ASSERT_FALSE(_sith->isDead());
+
+    ASSERT_TRUE(_sith->applyDeathEffect(nullptr, false, false));
+    ASSERT_TRUE(_sith->isDead());
+    const uint32_t sith = _sith->id();
+    _area->destroyObject(*_sith);
+    CoopSession::flushDestroyedObjects(*_area); // what Area::update does on the host
+    ASSERT_FALSE(_game->getObjectById(sith));
+    EXPECT_EQ(1u, _session->hostFallenLingerCount());
+
+    _client.inbox.clear();
+    tick();
+    auto snapshots = _client.take<net::Snapshot>(net::MessageType::Snapshot);
+    ASSERT_EQ(1u, snapshots.size());
+    bool fell = false;
+    for (auto &record : snapshots[0].entities) {
+        if (record.state.id == sith) {
+            EXPECT_FALSE(record.fields & net::kFieldRemoved);
+            EXPECT_TRUE(record.fields & net::kFieldVitals);
+            EXPECT_TRUE(record.state.dead);
+            fell = true;
+        }
+    }
+    EXPECT_TRUE(fell) << "the guest is sent the death first";
+
+    // The guest acknowledged it: now it goes.
+    _client.inbox.clear();
+    tick();
+    EXPECT_EQ(0u, _session->hostFallenLingerCount());
+    snapshots = _client.take<net::Snapshot>(net::MessageType::Snapshot);
+    ASSERT_EQ(1u, snapshots.size());
+    bool removed = false;
+    for (auto &record : snapshots[0].entities) {
+        removed |= record.state.id == sith && record.fields == net::kFieldRemoved;
+    }
+    EXPECT_TRUE(removed);
+}
+
+TEST_F(CoopSessionTest, a_corpse_the_guest_already_has_dead_goes_at_once_when_destroyed) {
+    SessionOnGame on(*_game, _session);
+    _client.send(hello());
+    exchange();
+    tick();
+    ASSERT_TRUE(_sith->applyDeathEffect(nullptr, false, false));
+    tick(); // the guest is sent the death
+    const uint32_t sith = _sith->id();
+    _area->destroyObject(*_sith);
+    CoopSession::flushDestroyedObjects(*_area);
+    EXPECT_EQ(0u, _session->hostFallenLingerCount()) << "nothing the guest has not seen";
+
+    _client.inbox.clear();
+    tick();
+    auto snapshots = _client.take<net::Snapshot>(net::MessageType::Snapshot);
+    ASSERT_EQ(1u, snapshots.size());
+    bool removed = false;
+    for (auto &record : snapshots[0].entities) {
+        removed |= record.state.id == sith && record.fields == net::kFieldRemoved;
+    }
+    EXPECT_TRUE(removed);
+}
+
+namespace {
+
+net::EntityState sithState(uint32_t hostId, int hp, bool dead) {
+    net::EntityState state;
+    state.id = hostId;
+    state.type = static_cast<uint8_t>(ObjectType::Creature);
+    state.hp = hp;
+    state.maxHp = 10;
+    state.dead = dead;
+    return state;
+}
+
+} // namespace
+
+TEST_F(CoopClientSessionTest, a_guest_hears_the_death_cry_of_a_creature_whose_death_the_jitter_buffer_passed_over) {
+    // The host sends the creature dead, then gone; the guest's playhead
+    // passed over the state that had it dead.
+    TestCoopSession::bindReplica(*_session, kHostSith, _sith->id());
+    auto cry = std::make_shared<audio::AudioClip>();
+    giveDeathCry(_engine, *_sith, cry);
+    auto &mixer = _engine.audioModule().mixer();
+    EXPECT_CALL(mixer, play(_, _, _, _, _, _, _, _)).Times(AnyNumber());
+    int cries = 0;
+    EXPECT_CALL(mixer, play(cry, audio::AudioType::Voice, _, _, false, _, _, _))
+        .WillRepeatedly(Invoke([&cries](auto, auto, auto, auto, auto, auto, auto, auto) {
+            ++cries;
+            return nullptr;
+        }));
+    auto sith = _sith;
+
+    TestCoopSession::playPast(*_session, {{kHostSith, sithState(kHostSith, 10, false)}},
+                              {{{kHostSith, sithState(kHostSith, -11, true)}}}, {});
+
+    EXPECT_EQ(1, cries) << "the death cry, before it goes";
+    EXPECT_TRUE(sith->isDead());
+    EXPECT_FALSE(_session->localObjectForHost(kHostSith));
+}
+
+TEST_F(CoopClientSessionTest, a_creature_the_host_destroys_standing_makes_no_death_cry) {
+    TestCoopSession::bindReplica(*_session, kHostSith, _sith->id());
+    auto cry = std::make_shared<audio::AudioClip>();
+    giveDeathCry(_engine, *_sith, cry);
+    auto &mixer = _engine.audioModule().mixer();
+    EXPECT_CALL(mixer, play(_, _, _, _, _, _, _, _)).Times(AnyNumber());
+    EXPECT_CALL(mixer, play(cry, _, _, _, _, _, _, _)).Times(0);
+    auto sith = _sith;
+
+    // Gone with no death in the states passed over: only hurt.
+    TestCoopSession::playPast(*_session, {{kHostSith, sithState(kHostSith, 10, false)}},
+                              {{{kHostSith, sithState(kHostSith, 4, false)}}}, {});
+    EXPECT_FALSE(sith->isDead());
+    EXPECT_FALSE(_session->localObjectForHost(kHostSith));
 }

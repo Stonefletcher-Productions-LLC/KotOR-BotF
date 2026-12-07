@@ -915,7 +915,7 @@ def downloads_needed(entries, reasons):
         lines.append("None: every download is in place.")
     else:
         lines += [f"{len(entries)} files still need downloading. Download each one in your browser and keep it "
-                  "intact, then select Set up and launch again (it looks in your Downloads folder) or import "
+                  "intact, then select Set up co-op again (it looks in your Downloads folder) or import "
                   "the folder you saved them to.", ""]
     for entry in entries:
         wanted = wanted_download(entry)

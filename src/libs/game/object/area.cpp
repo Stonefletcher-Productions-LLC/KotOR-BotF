@@ -1834,6 +1834,11 @@ void Area::doDestroyObject(uint32_t objectId, bool destroyRuntimeObject) {
         areaOfEffect->stopSounds();
     }
     if (auto creature = dyn_cast<Creature>(object)) {
+        if (auto *coop = _game.coop(); coop && coop->isHost() && destroyRuntimeObject && creature->hasFallen()) {
+            // A guest that never saw it fall (killed and destroyed in one
+            // frame) still sees it die and hears its death cry.
+            coop->onFallenCreatureDestroyed(*creature);
+        }
         creature->stopRollingFootstep();
         creature->stopLoopingSounds();
         // Its path goes back to this area's pathfinder, whose paths every
@@ -2148,7 +2153,8 @@ std::vector<std::shared_ptr<Creature>> Area::getFactionMembers(Faction faction) 
     std::vector<std::shared_ptr<Creature>> members;
     for (const auto &object : getObjectsByType(ObjectType::Creature)) {
         auto creature = std::static_pointer_cast<Creature>(object);
-        if (creature->faction() == faction) {
+        // Easter-egg stage props (easteregg.h) are no faction's members (scripts never see them).
+        if (creature->faction() == faction && !creature->isStageProp()) {
             members.push_back(std::move(creature));
         }
     }
@@ -4533,6 +4539,9 @@ std::optional<std::reference_wrapper<const Object>> Area::findNearestObject(cons
         if (!matches(object)) {
             return;
         }
+        if (isStagePropObject(object)) {
+            return; // an easter-egg prop (easteregg.h): scripts never find it
+        }
         candidates.emplace_back(object, object.getSquareDistanceTo(origin));
     };
     for (std::ptrdiff_t step = 1; step <= count; ++step) {
@@ -4681,6 +4690,9 @@ static bool matchesClass(const Creature &candidate, int clazz) {
 // searching creature leaves the running result as it is.
 bool Area::matchesCriterias(const Creature &creature, const SearchCriteriaList &criterias,
                             std::optional<std::reference_wrapper<const Object>> searching) const {
+    if (creature.isStageProp()) {
+        return false; // an easter-egg prop (easteregg.h): no script search finds it
+    }
     std::optional<std::reference_wrapper<const Creature>> searchingCreature;
     if (searching) {
         searchingCreature = Creature::asCreature(searching->get());
@@ -5055,6 +5067,9 @@ void Area::updatePerceptionPair(
 
     if (!observer || !target || observer == target) {
         return;
+    }
+    if (observer->isStageProp() || target->isStageProp()) {
+        return; // an easter-egg prop (easteregg.h) neither sees nor is seen
     }
     auto leader = _game.party().getLeader();
     const bool controlled = observer == leader;
