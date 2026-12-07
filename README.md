@@ -72,7 +72,7 @@ Developed against the KOTOR Community Portal mod build. File verification checks
 
 The host chooses story replies and keeps the campaign save.
 
-**Aboard the Ebon Hawk and in the Taris hideout**, guests can keep playing their companions during ordinary visits. If the host speaks to a guest's companion, the guest spectates until the conversation ends. In a three-player test across two PCs, the party also kept its assignments through a shipboard save and reload.
+**Aboard the Ebon Hawk and in the Taris hideout**, guests can keep playing their companions during ordinary visits. If the host speaks to a guest's companion, the guest spectates until the conversation ends.
 
 **When the story requires the protagonist to go alone**, guests can follow the scene as spectators. On the first Dantooine landing, a guest watched the Jedi Council and automatically regained Canderous when the host could choose companions again. On departure, the party picker rechecks who can travel before the host's choices take effect. [Hub playtests and remaining scenarios](docs/dev/campaign-hubs.md)
 
@@ -143,10 +143,9 @@ Our recorded setup has **200 installation steps**, including patches and optiona
 
 <p align="center">
 <a href="docs/tracker/ROADMAPS.md#two-players-four-characters"><img src="docs/assets/coop-two-player.svg" width="49%" alt="Two players, four characters. Paired co-op milestones and validation status." align="top"></a>
-<a href="docs/tracker/ROADMAPS.md#three-players-three-characters"><img src="docs/assets/coop-three-player.svg" width="49%" alt="Three players, three characters. Three-player co-op milestones and validation status." align="top"></a>
 </p>
 
-**[Read both roadmaps, playtest evidence, and issue status](docs/tracker/ROADMAPS.md)** on GitHub.
+**[Read the roadmap, playtest evidence, and issue status](docs/tracker/ROADMAPS.md)** on GitHub.
 
 **[Open the interactive tracker downloads](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/actions/workflows/project-tracker.yml)**. Open the newest successful run, download **coop-progress-tracker** while signed in, then extract and open **index.html**. For the live work queue, see the [open issues](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues?q=is%3Aissue+is%3Aopen). GitHub Actions refreshes the roadmaps and cards after tracked issue changes and checks for updates daily.
 
