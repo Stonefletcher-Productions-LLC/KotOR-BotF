@@ -14416,6 +14416,7 @@ TEST_F(CoopMenuLobbyTest, the_host_declines_and_accepts_its_guest_from_the_main_
 
     auto bob = connectGuest();
     asks(bob, "Bob");
+    _menu->update(0.0f);
     ASSERT_TRUE(press("Accept Bob"));
     ASSERT_TRUE(pump({&bob}, [&]() {
         tick();
