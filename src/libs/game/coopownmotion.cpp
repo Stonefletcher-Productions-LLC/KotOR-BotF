@@ -143,7 +143,8 @@ void CoopOwnMotion::tick(float tickSeconds, bool steering, const glm::vec2 &lead
         _snapPending = false;
         snapped = true;
     } else {
-        double error = target - _renderTick;
+        // Against where a plain tick's advance would put it.
+        double error = target - (_renderTick + 1.0);
         double rate = 1.0 + std::clamp(error * 0.1, -static_cast<double>(kClockTrim), static_cast<double>(kClockTrim));
         _renderTick += rate;
         if (std::fabs(target - _renderTick) > kClockSnapTicks) {
