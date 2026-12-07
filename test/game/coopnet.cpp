@@ -3045,6 +3045,11 @@ public:
         session.clientTick(dt);
     }
 
+    /** Where the guest draws the host's creature \p alpha of the way through its tick (coopplayback.h). */
+    static glm::vec3 drawnPosition(const CoopSession &session, uint32_t hostId, float alpha) {
+        return session._replicas.at(hostId).track.at(alpha).position;
+    }
+
     static void joinLoaded(CoopSession &session) {
         session._clientState = CoopSession::ClientState::Joined;
         session._moduleLoaded = true;
@@ -3376,7 +3381,109 @@ protected:
     }
 
     int64_t stat(const char *key) { return _session->statusJson().at(key).to_number<int64_t>(); }
+
+    /** The host sends the state of a tick with its Sith at \p x: full, or its place alone against the state of \p base. */
+    void hostSendsWalker(uint32_t tick, uint32_t base, float x) {
+        net::Snapshot snapshot;
+        snapshot.tick = tick;
+        snapshot.generation = kVisit;
+        snapshot.baseTick = base;
+        snapshot.worldFields = 0;
+        net::EntityRecord record;
+        record.fields = base ? net::kFieldPosition : static_cast<uint16_t>(net::kFieldAllMask & ~net::kFieldRemoved);
+        record.state.id = kHostSith;
+        record.state.type = static_cast<uint8_t>(ObjectType::Creature);
+        record.state.tag = "end_sith";
+        record.state.position = {x, 0.0f, 0.0f};
+        record.state.hp = 10;
+        record.state.maxHp = 10;
+        record.state.flags = net::kFlagVisible | net::kFlagSelectable;
+        snapshot.entities.push_back(record);
+        ASSERT_TRUE(_host->send(1, net::encode(snapshot), net::SendMode::Unreliable));
+    }
+
+    /** Where the host's Sith is drawn through the guest's tick, a quarter of it at a time; its last frame is three quarters in. */
+    void drawFrames(std::vector<float> &xs) {
+        for (float alpha : {0.25f, 0.5f, 0.75f, 1.0f}) {
+            xs.push_back(TestCoopSession::drawnPosition(*_session, kHostSith, alpha).x);
+        }
+        _session->present(0.75f);
+    }
 };
+
+// Other characters on the guest (v0.2.14 playtest, 2026-12-06): the playhead
+// moved in whole ticks, held one or took two to keep its distance, and stood
+// still whenever the next state was late. They are drawn every frame between
+// the host's states at a clock that runs evenly, carried on a moment past a
+// late state, and put down at once only where the host really jumped them.
+TEST_F(CoopClientStreamTest, another_s_creature_is_drawn_between_the_host_s_states_carried_past_a_late_one_and_jumps_only_with_the_host) {
+    constexpr float kStep = 0.15f; // metres a tick: a run
+    TestCoopSession::bindReplica(*_session, kHostSith, _sith->id());
+    _session->present(0.75f); // every state arrives as far into a tick
+    hostSendsWalker(100, 0, 0.0f);
+    guestTick();
+    ASSERT_EQ(100, stat("appliedTick"));
+    ASSERT_FLOAT_EQ(0.0f, _sith->position().x);
+
+    // An even stream: a frame's worth of the walk every frame, never back.
+    std::vector<float> xs;
+    drawFrames(xs);
+    for (uint32_t tick = 101; tick <= 160; ++tick) {
+        hostSendsWalker(tick, tick - 1, kStep * static_cast<float>(tick - 100));
+        guestTick();
+        drawFrames(xs);
+    }
+    ASSERT_EQ(0, stat("snapshotsDropped"));
+    for (size_t i = 1; i < xs.size(); ++i) {
+        EXPECT_GE(xs[i], xs[i - 1] - 0.0001f) << "frame " << i;
+        EXPECT_LE(xs[i] - xs[i - 1], 1.3f * kStep * 0.25f + 0.0001f) << "frame " << i;
+    }
+    EXPECT_EQ(2, stat("delayTicks"));
+    EXPECT_EQ(0, stat("playSnaps"));
+    EXPECT_GE(stat("appliedTick"), 157) << "as close behind the host as a clean link allows";
+    const float applied = _sith->position().x;
+    EXPECT_GE(xs.back(), applied - 0.0001f) << "on from the state applied, towards the next";
+    EXPECT_LE(xs.back(), kStep * 60.0f + 0.0001f) << "and not past the newest";
+    auto presented = _session->presentedPosition(*_sith);
+    ASSERT_TRUE(presented.has_value()) << "a camera that follows it gets where it is drawn";
+    EXPECT_FLOAT_EQ(xs[xs.size() - 2], presented->x);
+
+    // The next states are late: it goes on at its speed, slows and stops.
+    const size_t late = xs.size();
+    for (int i = 0; i < 13; ++i) {
+        guestTick();
+        drawFrames(xs);
+    }
+    ASSERT_EQ(160, stat("appliedTick"));
+    EXPECT_FLOAT_EQ(kStep * 60.0f, _sith->position().x) << "the creature itself stands where the last state has it";
+    EXPECT_TRUE(_session->statusJson().at("starving").as_bool());
+    EXPECT_EQ(1, stat("extrapolated"));
+    EXPECT_GT(xs.back(), kStep * 63.0f) << "carried on past the last state";
+    EXPECT_LE(xs.back(), kStep * (60.0f + coopplayback::kMaxOverrunTicks) + 0.0001f) << "to the cap, no further";
+    EXPECT_FLOAT_EQ(xs.back(), xs[xs.size() - 5]) << "and stopped there";
+    for (size_t i = late; i < xs.size(); ++i) {
+        EXPECT_GE(xs[i], xs[i - 1] - 0.0001f) << "frame " << i;
+        EXPECT_LE(xs[i] - xs[i - 1], 1.3f * kStep * 0.25f + 0.0001f) << "frame " << i;
+    }
+    EXPECT_EQ(0, stat("trackJumps"));
+
+    // The host jumped it 50 m meanwhile and walks it on: shown there at
+    // once when that state is reached, never drawn on the way.
+    const size_t jump = xs.size();
+    for (uint32_t tick = 174; tick <= 215; ++tick) {
+        hostSendsWalker(tick, tick == 174 ? 160 : tick - 1, 59.0f + kStep * static_cast<float>(tick - 174));
+        guestTick();
+        drawFrames(xs);
+    }
+    ASSERT_EQ(0, stat("snapshotsDropped"));
+    for (size_t i = jump; i < xs.size(); ++i) {
+        EXPECT_FALSE(xs[i] > 10.5f && xs[i] < 58.5f) << "drawn on the way at " << xs[i] << ", frame " << i;
+    }
+    EXPECT_EQ(1, stat("trackJumps"));
+    EXPECT_GE(xs.back(), 59.0f + kStep * 30.0f) << "and walked on from there";
+    EXPECT_EQ(0, stat("correcting"));
+    EXPECT_EQ(0, stat("playSnaps")) << "caught up with, a little faster: the clock did not jump";
+}
 
 TEST_F(CoopClientStreamTest, the_guest_keeps_the_host_s_base_for_as_long_as_the_host_sends_against_it) {
     hostSendsState(100);
