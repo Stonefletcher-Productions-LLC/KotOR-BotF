@@ -2587,9 +2587,11 @@ bool decode(const std::vector<uint8_t> &bytes, Steer &out) {
     out.tick = r.u32();
     out.reliableSeq = r.u32();
     // f32() has already failed the reader on a non-finite value. A facing is
-    // an angle; anything far outside a few turns is junk. No steer was sent
-    // reliably after this one.
-    if (!finish(r) || std::fabs(out.facing) > 64.0f || out.reliableSeq > out.seq) {
+    // an angle; anything far outside a few turns is junk. No start or stop
+    // was sent after this one. An input tick past kMaxSteerTick (two years
+    // of ticks) is a hostile client's: the host's tick arithmetic stays far
+    // from wrapping.
+    if (!finish(r) || std::fabs(out.facing) > 64.0f || out.reliableSeq > out.seq || out.tick > kMaxSteerTick) {
         return false;
     }
     return true;

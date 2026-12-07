@@ -27,6 +27,7 @@
 #include <map>
 #include <random>
 #include <string>
+#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -35,6 +36,7 @@
 
 #include "reone/game/coopownmotion.h"
 #include "reone/game/cooppredict.h"
+#include "reone/game/shaperules.h"
 
 using namespace reone::game;
 using namespace reone::game::cooppredict;
@@ -408,6 +410,13 @@ private:
         afterFrame(now(), pose);
     }
 
+    /** clientPredictTick: the hold, a guest input tick at a time, while it steers. */
+    void holdTick() {
+        const bool arrived = _haveNewest && _newest.tick != _holdSeenTick;
+        _holdSeenTick = _haveNewest ? _newest.tick : 0;
+        _hold.tick(guestTicks + 1, arrived, _haveNewest ? _newest.ack.tick : 0, 1, _steering);
+    }
+
     /** A stalled link, or the host's catch-up after it (clientPredictBlocker's "stalled"). */
     bool stalled() const {
         return _hold.holding();
@@ -415,6 +424,7 @@ private:
 
     /** A tick the guest's clock dropped: counted and stepped, nothing else (clientPredictTick). */
     void guestTickDropped() {
+        holdTick();
         ++guestTicks;
         predictor.advance(kDt);
         Input input = inputs.at(guestTicks);
@@ -425,10 +435,7 @@ private:
     }
 
     void guestTick() {
-        // clientPredictTick: the hold, once a guest tick.
-        const bool arrived = _haveNewest && _newest.tick != _holdSeenTick;
-        _holdSeenTick = _haveNewest ? _newest.tick : 0;
-        _hold.tick(guestTicks + 1, arrived, _haveNewest ? _newest.ack.tick : 0);
+        holdTick();
         ++guestTicks;
         // The host's state shown at the start of the tick (replica.previousPosition).
         _tickStart = _replica;
@@ -1125,6 +1132,50 @@ TEST(CoopPredictHost, an_input_tick_far_ahead_is_skipped_to_and_steps_no_faster)
     EXPECT_LT(distance(stopped, body.p), 1e-6f);
 }
 
+TEST(CoopPredictHost, a_step_that_goes_nowhere_crosses_nothing) {
+    // A blocked step, or one standing still in an area of effect: the
+    // rewind's crossing checks (Area::stepCrossesOccupancy) get from == to.
+    // Nothing is crossed, and nothing divides by its length.
+    const glm::vec3 centre(0.0f);
+    for (const glm::vec3 &at : {glm::vec3(0.5f, 0.0f, 0.0f), glm::vec3(1.0f, 0.0f, 0.0f), glm::vec3(3.0f, 0.0f, 0.0f)}) {
+        EXPECT_FALSE(shape::crossesSphere(at, at, centre, 1.0f)) << at.x << ": inside, on the surface, outside";
+    }
+    const std::vector<glm::vec3> square {{-1.0f, -1.0f, 0.0f}, {1.0f, -1.0f, 0.0f}, {1.0f, 1.0f, 0.0f}, {-1.0f, 1.0f, 0.0f}};
+    for (const glm::vec2 &at : {glm::vec2(0.0f), glm::vec2(1.0f, 0.0f), glm::vec2(3.0f, 0.0f)}) {
+        EXPECT_FALSE(shape::crossesOutline(at, at, square)) << at.x << ": inside, on an edge, outside";
+    }
+    // And a real step across still crosses.
+    EXPECT_TRUE(shape::crossesSphere(glm::vec3(0.5f, 0.0f, 0.0f), glm::vec3(1.5f, 0.0f, 0.0f), centre, 1.0f));
+    EXPECT_TRUE(shape::crossesOutline(glm::vec2(0.5f, 0.0f), glm::vec2(1.5f, 0.0f), square));
+}
+
+TEST(CoopPredictHost, the_largest_input_tick_still_takes_a_stop) {
+    // Re-review of #272: a start at 0xFFFFFFFF made the next step's tick
+    // wrap to 0; nothing was stepped or taken again, a stop included, and the
+    // creature stayed steered for good. The decode refuses ticks past
+    // kMaxTick; the timeline takes none as later anyway.
+    for (const uint32_t at : {HostSteerTimeline::kMaxTick - 2, HostSteerTimeline::kMaxTick, 0xFFFFFFFFu}) {
+        HostSteerTimeline timeline;
+        FakeBody body;
+        startSteering(timeline, body, {1, at, true, kEast, true});
+        int steps = 0;
+        for (int i = 0; i < 4; ++i) {
+            steps += timeline.tick(body, true).steps;
+        }
+        EXPECT_GT(steps, 0) << at;
+        EXPECT_TRUE(timeline.active()) << at;
+        timeline.receive({2, 0xFFFFFFFFu, false, kEast, true});
+        for (int i = 0; i < 4 && timeline.active(); ++i) {
+            timeline.tick(body, true);
+        }
+        EXPECT_FALSE(timeline.active()) << at << ": the stop is taken";
+        EXPECT_EQ(2u, timeline.ackSeq()) << at;
+        const auto stopped = body.p;
+        timeline.tick(body, true);
+        EXPECT_LT(distance(stopped, body.p), 1e-6f) << at;
+    }
+}
+
 TEST(CoopPredictHost, a_guest_whose_ticks_run_fast_does_not_run_fast) {
     HostSteerTimeline timeline;
     FakeBody body;
@@ -1294,6 +1345,34 @@ TEST(CoopPredictGuest, a_stall_holds_the_prediction_until_the_host_is_level_agai
     EXPECT_EQ(static_cast<int>(GuestPredictor::kStallTicks), ticks);
     hold.reset();
     EXPECT_FALSE(hold.holding());
+}
+
+TEST(CoopPredictGuest, a_gap_in_the_host_s_states_while_standing_still_holds_nothing) {
+    // Re-review of #272: the hold engaged after any 2.2 s without states,
+    // steering or not, and the first key after it went unpredicted for a
+    // round trip.
+    StallHold hold;
+    uint32_t here = 100;
+    hold.tick(here++, true, 95, 1, false);
+    for (uint32_t i = 0; i < 3 * GuestPredictor::kStallTicks; ++i) {
+        hold.tick(here++, false, 0, 1, false);
+    }
+    EXPECT_FALSE(hold.holding()) << "standing still: nothing to pull back";
+    // Steering into the same gap: the link is stalled, and it holds.
+    hold.tick(here++, false, 0, 1, true);
+    EXPECT_TRUE(hold.holding());
+}
+
+TEST(CoopPredictGuest, a_stall_hold_counts_input_ticks_not_calls) {
+    // Re-review of #272: once a call, a frame hitch's dropped ticks went
+    // uncounted (and a movie's frames counted as ticks; the session now
+    // resets it there).
+    StallHold hold;
+    hold.tick(100, true, 95);
+    hold.tick(100 + GuestPredictor::kStallTicks - 1, false, 0, GuestPredictor::kStallTicks - 1);
+    EXPECT_FALSE(hold.holding());
+    hold.tick(100 + GuestPredictor::kStallTicks, false, 0, 1);
+    EXPECT_TRUE(hold.holding()) << "kStallTicks input ticks, in two calls";
 }
 
 TEST(CoopPredictGuest, a_small_error_fades_over_a_few_frames_and_a_large_one_snaps) {

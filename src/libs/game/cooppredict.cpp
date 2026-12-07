@@ -98,6 +98,7 @@ void HostSteerTimeline::advanceClock(uint64_t now) {
 void HostSteerTimeline::receive(const Input &received, uint64_t now) {
     advanceClock(now);
     Input input = received;
+    input.tick = std::min(input.tick, kMaxTick); // the decode refuses more; a tool or a test, the same
     if (_active && _untimed && input.tick == 0) {
         input.tick = _cursor; // no tick (a tool, a test): from the next step
     }
@@ -251,8 +252,9 @@ HostSteerTimeline::TickResult HostSteerTimeline::tick(Body &body, bool allowed, 
         return result;
     }
     skip(result);
-    uint32_t target = _cursor + 1; // one step a tick
-    if (!_untimed && !_pending.empty() && _pending.back().input.tick > _cursor + kCatchUpTicks + kStartMarginTicks) {
+    uint64_t target = static_cast<uint64_t>(_cursor) + 1; // one step a tick (64-bit: never wraps to nothing)
+    if (!_untimed && !_pending.empty() &&
+        static_cast<uint64_t>(_pending.back().input.tick) > static_cast<uint64_t>(_cursor) + kCatchUpTicks + kStartMarginTicks) {
         // Behind the guest (a stall here): a second step this tick.
         ++target;
     }
@@ -265,7 +267,7 @@ HostSteerTimeline::TickResult HostSteerTimeline::tick(Body &body, bool allowed, 
     // ticks run fast does not run its creature fast.
     // (An input with no tick, from a tool or a test, steps once a call.)
     // A stop ends it at its own tick, credit or none.
-    while (_active && _cursor < target) {
+    while (_active && static_cast<uint64_t>(_cursor) < target) {
         // The inputs due by this tick (a late one that could not be rewound applies from now).
         while (!_pending.empty() && _pending.front().input.tick <= _cursor) {
             take(_pending.front().input);
@@ -347,16 +349,18 @@ void HostSteerTimeline::reset() {
 
 // Guest
 
-void StallHold::tick(uint32_t here, bool arrived, uint32_t ackTick) {
+void StallHold::tick(uint32_t here, bool arrived, uint32_t ackTick, uint32_t elapsed, bool steering) {
     if (arrived) {
         _any = true;
         _since = 0;
+        _steered = steering;
     } else if (_any) {
-        ++_since;
+        _since += elapsed;
+        _steered = _steered || steering;
     }
     const uint32_t lag = here > ackTick ? here - ackTick : 0;
     if (!_holding) {
-        if (_any && _since >= GuestPredictor::kStallTicks) {
+        if (_any && _since >= GuestPredictor::kStallTicks && _steered) {
             _holding = true;
             _again = 0;
         } else if (arrived) {
@@ -370,7 +374,7 @@ void StallHold::tick(uint32_t here, bool arrived, uint32_t ackTick) {
     }
     // The host catches up two steps a tick, then keeps a few ticks further
     // behind than before (HostSteerTimeline::kCatchUpTicks).
-    ++_again;
+    _again += elapsed;
     if (lag <= _lag + HostSteerTimeline::kCatchUpTicks + HostSteerTimeline::kStartMarginTicks + 2 ||
         _again >= GuestPredictor::kStallTicks) {
         _holding = false;

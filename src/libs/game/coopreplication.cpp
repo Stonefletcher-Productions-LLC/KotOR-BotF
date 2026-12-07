@@ -4,6 +4,7 @@
 #include "reone/game/combatqueue.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 
 #include <boost/algorithm/string.hpp>
@@ -489,6 +490,19 @@ bool CoopReplication::isStandingLoop(const std::string &clip) {
            name == "talkinj" || name == "listen" || name == "listeninj" || name == "clisten";
 }
 
+bool CoopReplication::isRunClip(const std::string &clip) {
+    const auto name = boost::to_lower_copy(clip);
+    return isLocomotionClip(clip) && (boost::starts_with(name, "run") || boost::starts_with(name, "crun"));
+}
+
+bool CoopReplication::isReadyStance(const std::string &clip) {
+    const auto name = boost::to_lower_copy(clip);
+    // Creature::getAnimationName(CombatAnimation::Ready): g<wield>r1, creadyr.
+    return name == "creadyr" ||
+           (name.size() == 4 && name[0] == 'g' && std::isdigit(static_cast<unsigned char>(name[1])) && name[2] == 'r' &&
+            std::isdigit(static_cast<unsigned char>(name[3])));
+}
+
 bool CoopReplication::presentGait(Game &game, Creature &creature, const EntityState &host, float speed, bool shown) {
     auto model = modelOf(creature);
     if (!model || creature.isDead() || host.anim.empty() || !isStandingLoop(host.anim)) {
@@ -542,8 +556,13 @@ bool CoopReplication::presentOwnGait(Game &game, Creature &creature, const Entit
         }
         return false;
     };
-    if (!model || creature.isDead() || host.anim.empty() || !(hostMoves || isStandingLoop(host.anim))) {
+    if (!model || creature.isDead() || host.anim.empty() || !(hostMoves || isStandingLoop(host.anim) || isReadyStance(host.anim))) {
         return hostsOwn(); // a clip the host means: an attack, a hit, a cast
+    }
+    if (moving && hostMoves && isRunClip(host.anim) == run) {
+        // The host already runs (walks) it: its own clip for that, whatever
+        // this side would name it (a lit saber's runss, the stealth walk).
+        return hostsOwn();
     }
     std::string clip;
     if (moving) {

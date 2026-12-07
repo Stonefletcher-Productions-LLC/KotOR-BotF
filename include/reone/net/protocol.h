@@ -1030,6 +1030,9 @@ struct Steer {
     uint32_t reliableSeq {0};
 };
 
+/** The largest Steer.tick a decode accepts: half the range, so the host's tick arithmetic never wraps. */
+constexpr uint32_t kMaxSteerTick = 0x7FFFFFFFu;
+
 /** A steering creature with no update for this long stops on its own. */
 constexpr float kSteerTimeoutSeconds = 0.4f;
 /**

@@ -3881,6 +3881,18 @@ public:
         replica.framePosition = drawn;
     }
 
+    /** The guest's prediction held for a stalled link (StallHold), as after 67 ticks without states while steering. */
+    static void holdForStall(CoopSession &session) {
+        session._stallHold.tick(100, true, 95);
+        session._stallHold.tick(100 + cooppredict::GuestPredictor::kStallTicks, false, 0, cooppredict::GuestPredictor::kStallTicks, true);
+    }
+
+    static bool stallHolding(const CoopSession &session) { return session._stallHold.holding(); }
+
+    static void setWorldMovie(CoopSession &session, bool movie) { session._world.movie = movie; }
+
+    static void predictTick(CoopSession &session, float dt) { session.clientPredictTick(dt); }
+
     static glm::vec3 predictShown(CoopSession &session, uint32_t hostId, float t) {
         return session.clientPredictShown(hostId, glm::vec3(-1.0f), t);
     }
@@ -4012,6 +4024,22 @@ TEST_F(CoopClientSessionTest, a_creature_switched_to_off_its_track_is_taken_over
     const glm::vec3 shown = TestCoopSession::predictShown(*_session, kHostSith, 0.5f);
     EXPECT_NEAR(2.0f, shown.x, 1e-5f) << "where its track drew it, not the delay ahead";
     EXPECT_EQ(-1.0f, TestCoopSession::predictShown(*_session, 4242, 0.5f).x) << "no replica: the creature's own place";
+}
+
+// Re-review of #272: the host's movie sends no new states, and the stall
+// hold engaged after every movie longer than about 2 s; the first key after
+// it went unpredicted for a round trip. While the movie plays it is dropped.
+TEST_F(CoopClientSessionTest, the_host_s_movie_drops_the_stall_hold) {
+    TestCoopSession::joinLoadedVisit(*_session, 1);
+    TestCoopSession::holdForStall(*_session);
+    ASSERT_TRUE(TestCoopSession::stallHolding(*_session));
+    TestCoopSession::setWorldMovie(*_session, true);
+    TestCoopSession::predictTick(*_session, _game->tickSeconds());
+    EXPECT_FALSE(TestCoopSession::stallHolding(*_session));
+    for (int i = 0; i < 300; ++i) { // ten seconds of the movie
+        TestCoopSession::predictTick(*_session, _game->tickSeconds());
+    }
+    EXPECT_FALSE(TestCoopSession::stallHolding(*_session)) << "nothing builds up while it plays";
 }
 
 // Issue #171: the guest's window lost focus and its frames slept, so

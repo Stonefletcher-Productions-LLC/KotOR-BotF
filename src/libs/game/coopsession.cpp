@@ -4762,10 +4762,16 @@ void CoopSession::clientPresentOwnGait(Replica &replica) {
     if (!creature || !creature->sceneNode() || creature->isStuntMode()) {
         return;
     }
+    // The host's clip at the host's time now, as the other creatures get it
+    // (clientPresentGaits): its time as sent, plus the ticks since.
+    EntityState host = replica.state;
+    if (_appliedTick > replica.animTick) {
+        host.animTime += static_cast<float>(_appliedTick - replica.animTick) * _game.tickSeconds() * host.animSpeed;
+    }
     if (!_predictor.drawing()) {
         if (replica.gaitShown) {
-            // Handed back: the host's clip, as it is.
-            CoopReplication::apply(_game, *creature, replica.state, kFieldAnim);
+            // Handed back: the host's clip.
+            CoopReplication::apply(_game, *creature, host, kFieldAnim);
             replica.gaitShown = false;
         }
         return;
@@ -4776,7 +4782,7 @@ void CoopSession::clientPresentOwnGait(Replica &replica) {
     const auto next = _guestInputs.at(_inputTick + 1);
     const bool moving = next.moving && !_predictor.blocked() && clientPredictBlocker() == nullptr;
     const bool run = next.run && (!_predictor.haveSpeeds() || _predictor.runSpeed() > _predictor.walkSpeed());
-    replica.gaitShown = CoopReplication::presentOwnGait(_game, *creature, replica.state, moving, run, replica.gaitShown);
+    replica.gaitShown = CoopReplication::presentOwnGait(_game, *creature, host, moving, run, replica.gaitShown);
 }
 
 void CoopSession::clientRetireUnbound() {

@@ -214,6 +214,8 @@ public:
      */
     static constexpr uint32_t kSkipSlackTicks = kCatchUpTicks + kStartMarginTicks + kMaxRewindTicks;
     static constexpr size_t kMaxPending = 256;
+    /** No input tick is taken as later than this (net::kMaxSteerTick): the cursor never wraps. */
+    static constexpr uint32_t kMaxTick = 0x7FFFFFFFu;
 
     struct TickResult {
         int steps {0};   // steps taken (the creature moved under steering)
@@ -517,10 +519,15 @@ private:
 class StallHold {
 public:
     /**
-     * Each tick: this side's input tick, whether a newer host state came
-     * since the last call, and the newest one's OwnAck::tick.
+     * Each client tick: this side's input tick, whether a newer host state
+     * came since the last call, the newest one's OwnAck::tick, the input
+     * ticks gone by since the last call (a frame hitch drops some), and
+     * whether this side is steering. A gap in the host's states while this
+     * side stood still holds nothing: there is no prediction to pull back.
+     * (The session resets it while the host's movie plays, the world is
+     * paused or this side is not in the game.)
      */
-    void tick(uint32_t here, bool arrived, uint32_t ackTick);
+    void tick(uint32_t here, bool arrived, uint32_t ackTick, uint32_t elapsed = 1, bool steering = true);
     bool holding() const { return _holding; }
     void reset() { *this = StallHold(); }
 
@@ -530,6 +537,7 @@ private:
     uint32_t _lag {0};    // how far its tick was behind this side's, while the link ran
     bool _holding {false};
     uint32_t _again {0};  // ticks held since states came again
+    bool _steered {false}; // this side steered since the newest state came
 };
 
 } // namespace cooppredict

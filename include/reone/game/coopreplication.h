@@ -95,6 +95,12 @@ public:
      */
     static bool isStandingLoop(const std::string &clip);
 
+    /** A run clip among the locomotion clips (run, runss, crun...), not a walk. */
+    static bool isRunClip(const std::string &clip);
+
+    /** A combat ready stance (Creature::getAnimationName(CombatAnimation::Ready): g<n>r1, creadyr): not an attack. */
+    static bool isReadyStance(const std::string &clip);
+
     /**
      * Client: the walk or run a creature's copy shows while the host moves it
      * at \p speed (metres a second, from the host's positions) and the

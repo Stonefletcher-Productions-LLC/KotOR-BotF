@@ -1932,8 +1932,16 @@ TEST(NetProtocol, protocol_28_steering_carries_its_input_tick_and_snapshots_the_
     EXPECT_EQ(5u, steer.reliableSeq);
     expectEveryTruncationRejected<Steer>(encode(input));
     auto ahead = input;
-    ahead.reliableSeq = 8; // a steer sent reliably after this one: none can be
+    ahead.reliableSeq = 8; // a start or stop sent after this one: none can be
     EXPECT_FALSE(decode(encode(ahead), steer));
+    // A hostile tick past half the range would wrap the host's arithmetic.
+    auto last = input;
+    last.tick = kMaxSteerTick;
+    EXPECT_TRUE(decode(encode(last), steer));
+    last.tick = kMaxSteerTick + 1;
+    EXPECT_FALSE(decode(encode(last), steer));
+    last.tick = 0xFFFFFFFFu;
+    EXPECT_FALSE(decode(encode(last), steer));
 
     auto snapshot = sampleSnapshot();
     snapshot.own.seq = 41;

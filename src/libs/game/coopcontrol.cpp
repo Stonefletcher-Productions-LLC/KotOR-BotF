@@ -407,6 +407,7 @@ bool CoopSession::clientSendSteer(bool moving, float facing, bool run, bool reli
     // stood still. Not a change: a keepalive carries all the keys, so one
     // that overtook a change still says where they are now (and the change,
     // arriving after it, is spent).
+    const uint32_t namedBefore = _steerReliableSeq;
     if (reliable && startOrStop) {
         _steerReliableSeq = steer.seq;
     }
@@ -417,7 +418,13 @@ bool CoopSession::clientSendSteer(bool moving, float facing, bool run, bool reli
     steer.tick = input.tick;
     // Starts, changes and stops go reliably; a keepalive is superseded by
     // the next one anyway.
-    _transport->send(_hostConnection, encode(steer), reliable ? SendMode::Reliable : SendMode::Unreliable);
+    if (!_transport->send(_hostConnection, encode(steer), reliable ? SendMode::Reliable : SendMode::Unreliable) && reliable &&
+        startOrStop) {
+        // Never sent (the send buffer full): the steers after it must not
+        // name it, or the host would hold them back until the next start or
+        // stop. The keepalives that follow carry the keys.
+        _steerReliableSeq = namedBefore;
+    }
     _steerFacing = steer.facing; // as sent: the prediction steps with what the host steps with
     _steerRun = run;
     _steerTimer = 0.0f;
@@ -493,6 +500,12 @@ void CoopSession::clientSteer(float dt) {
     // keys held through it would pile up a run the host never steps (it
     // skips them, HostSteerTimeline). A stop goes when it starts.
     bool keys = clientSteerInGame() && !_world.movie && module->hasPlayer() && module->player().requestedMove(facing, walk);
+    if (keys && !std::isfinite(facing)) {
+        // A camera with no facing yet: the host's decode refuses a steer
+        // that says so, and a start it never got would hold back the
+        // keepalives after it. The facing last sent.
+        facing = _steerFacing;
+    }
     if (keys && !actor) {
         // Nothing to drive: say so rather than drop the input silently.
         ++_inputDropped;
@@ -607,13 +620,21 @@ void CoopSession::clientPredictTick(float dt) {
         _predictDropped = dropped;
         _predictDroppedKnown = true;
     }
-    // A stalled link, and the host's catch-up after it, hold the prediction.
+    // A stalled link, and the host's catch-up after it, hold the prediction:
+    // counted in input ticks (not frames), and only a stall while this side
+    // steers. The host's movie, a pause, a menu or the first-state hold
+    // (#275) send no new states either; nothing is predicted there, and the
+    // first key after one is not held back.
     {
         const uint32_t newest = _recon.empty() ? 0 : _recon.rbegin()->first;
         const bool arrived = newest != 0 && newest != _stallSeenTick;
         _stallSeenTick = newest;
-        const uint32_t ackTick = !_recon.empty() && _recon.rbegin()->second ? _recon.rbegin()->second->own.tick : 0;
-        _stallHold.tick(_inputTick + 1, arrived, ackTick);
+        if (_world.movie || _game._movie || !clientSteerInGame() || !_applied) {
+            _stallHold.reset();
+        } else {
+            const uint32_t ackTick = !_recon.empty() && _recon.rbegin()->second ? _recon.rbegin()->second->own.tick : 0;
+            _stallHold.tick(_inputTick + 1, arrived, ackTick, static_cast<uint32_t>(std::min<uint64_t>(ticks, UINT32_MAX)), _steering);
+        }
     }
     // More than the history holds is counted, not stepped (a correction follows).
     const uint64_t counted = ticks > cooppredict::GuestPredictor::kMaxHistory ? ticks - cooppredict::GuestPredictor::kMaxHistory : 0;
