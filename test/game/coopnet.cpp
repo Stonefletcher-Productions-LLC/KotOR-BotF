@@ -2659,6 +2659,31 @@ public:
         session._buffer[tick] = recon;
     }
 
+    /**
+     * The guest shows \p shown; the jitter buffer then plays \p next,
+     * passing over \p skipped on the way (it sped up or snapped).
+     */
+    static void playPast(CoopSession &session, const std::map<uint32_t, net::EntityState> &shown,
+                         const std::vector<std::map<uint32_t, net::EntityState>> &skipped,
+                         const std::map<uint32_t, net::EntityState> &next) {
+        uint32_t tick = 100;
+        auto make = [&tick](const std::map<uint32_t, net::EntityState> &entities) {
+            auto recon = std::make_shared<CoopSession::Recon>();
+            recon->tick = tick++;
+            recon->entities = entities;
+            return std::shared_ptr<const CoopSession::Recon>(recon);
+        };
+        session._applied = make(shown);
+        for (const auto &[id, state] : shown) {
+            session._replicas[id].state = state;
+        }
+        std::vector<std::shared_ptr<const CoopSession::Recon>> passed;
+        for (const auto &entities : skipped) {
+            passed.push_back(make(entities));
+        }
+        session.clientApplyRecon(make(next), passed);
+    }
+
     static void clientTick(CoopSession &session, float dt) {
         session.clientTick(dt);
     }
@@ -15292,4 +15317,127 @@ TEST_F(CoopClientSessionTest, a_guest_hears_a_party_member_go_down_on_the_host) 
     EXPECT_FALSE(_trask->isDead());
     EXPECT_TRUE(_trask->hasFallen());
     EXPECT_EQ(1, cries);
+}
+
+// A host script that kills a creature and destroys it in the same frame
+// (the Endar Spire's scripted fights): no snapshot had it dead, so the guest
+// was only told it went, and heard no death cry.
+TEST_F(CoopSessionTest, a_creature_killed_and_destroyed_in_one_frame_is_sent_dead_before_it_goes) {
+    SessionOnGame on(*_game, _session); // the area finds the session through the game
+    _client.send(hello());
+    exchange();
+    tick(); // the guest has the sith standing
+    ASSERT_FALSE(_sith->isDead());
+
+    ASSERT_TRUE(_sith->applyDeathEffect(nullptr, false, false));
+    ASSERT_TRUE(_sith->isDead());
+    const uint32_t sith = _sith->id();
+    _area->destroyObject(*_sith);
+    CoopSession::flushDestroyedObjects(*_area); // what Area::update does on the host
+    ASSERT_FALSE(_game->getObjectById(sith));
+    EXPECT_EQ(1u, _session->hostFallenLingerCount());
+
+    _client.inbox.clear();
+    tick();
+    auto snapshots = _client.take<net::Snapshot>(net::MessageType::Snapshot);
+    ASSERT_EQ(1u, snapshots.size());
+    bool fell = false;
+    for (auto &record : snapshots[0].entities) {
+        if (record.state.id == sith) {
+            EXPECT_FALSE(record.fields & net::kFieldRemoved);
+            EXPECT_TRUE(record.fields & net::kFieldVitals);
+            EXPECT_TRUE(record.state.dead);
+            fell = true;
+        }
+    }
+    EXPECT_TRUE(fell) << "the guest is sent the death first";
+
+    // The guest acknowledged it: now it goes.
+    _client.inbox.clear();
+    tick();
+    EXPECT_EQ(0u, _session->hostFallenLingerCount());
+    snapshots = _client.take<net::Snapshot>(net::MessageType::Snapshot);
+    ASSERT_EQ(1u, snapshots.size());
+    bool removed = false;
+    for (auto &record : snapshots[0].entities) {
+        removed |= record.state.id == sith && record.fields == net::kFieldRemoved;
+    }
+    EXPECT_TRUE(removed);
+}
+
+TEST_F(CoopSessionTest, a_corpse_the_guest_already_has_dead_goes_at_once_when_destroyed) {
+    SessionOnGame on(*_game, _session);
+    _client.send(hello());
+    exchange();
+    tick();
+    ASSERT_TRUE(_sith->applyDeathEffect(nullptr, false, false));
+    tick(); // the guest is sent the death
+    const uint32_t sith = _sith->id();
+    _area->destroyObject(*_sith);
+    CoopSession::flushDestroyedObjects(*_area);
+    EXPECT_EQ(0u, _session->hostFallenLingerCount()) << "nothing the guest has not seen";
+
+    _client.inbox.clear();
+    tick();
+    auto snapshots = _client.take<net::Snapshot>(net::MessageType::Snapshot);
+    ASSERT_EQ(1u, snapshots.size());
+    bool removed = false;
+    for (auto &record : snapshots[0].entities) {
+        removed |= record.state.id == sith && record.fields == net::kFieldRemoved;
+    }
+    EXPECT_TRUE(removed);
+}
+
+namespace {
+
+net::EntityState sithState(uint32_t hostId, int hp, bool dead) {
+    net::EntityState state;
+    state.id = hostId;
+    state.type = static_cast<uint8_t>(ObjectType::Creature);
+    state.hp = hp;
+    state.maxHp = 10;
+    state.dead = dead;
+    return state;
+}
+
+} // namespace
+
+TEST_F(CoopClientSessionTest, a_guest_hears_the_death_cry_of_a_creature_whose_death_the_jitter_buffer_passed_over) {
+    // The host sends the creature dead, then gone; the guest's playhead
+    // passed over the state that had it dead.
+    TestCoopSession::bindReplica(*_session, kHostSith, _sith->id());
+    auto cry = std::make_shared<audio::AudioClip>();
+    giveDeathCry(_engine, *_sith, cry);
+    auto &mixer = _engine.audioModule().mixer();
+    EXPECT_CALL(mixer, play(_, _, _, _, _, _, _, _)).Times(AnyNumber());
+    int cries = 0;
+    EXPECT_CALL(mixer, play(cry, audio::AudioType::Voice, _, _, false, _, _, _))
+        .WillRepeatedly(Invoke([&cries](auto, auto, auto, auto, auto, auto, auto, auto) {
+            ++cries;
+            return nullptr;
+        }));
+    auto sith = _sith;
+
+    TestCoopSession::playPast(*_session, {{kHostSith, sithState(kHostSith, 10, false)}},
+                              {{{kHostSith, sithState(kHostSith, -11, true)}}}, {});
+
+    EXPECT_EQ(1, cries) << "the death cry, before it goes";
+    EXPECT_TRUE(sith->isDead());
+    EXPECT_FALSE(_session->localObjectForHost(kHostSith));
+}
+
+TEST_F(CoopClientSessionTest, a_creature_the_host_destroys_standing_makes_no_death_cry) {
+    TestCoopSession::bindReplica(*_session, kHostSith, _sith->id());
+    auto cry = std::make_shared<audio::AudioClip>();
+    giveDeathCry(_engine, *_sith, cry);
+    auto &mixer = _engine.audioModule().mixer();
+    EXPECT_CALL(mixer, play(_, _, _, _, _, _, _, _)).Times(AnyNumber());
+    EXPECT_CALL(mixer, play(cry, _, _, _, _, _, _, _)).Times(0);
+    auto sith = _sith;
+
+    // Gone with no death in the states passed over: only hurt.
+    TestCoopSession::playPast(*_session, {{kHostSith, sithState(kHostSith, 10, false)}},
+                              {{{kHostSith, sithState(kHostSith, 4, false)}}}, {});
+    EXPECT_FALSE(sith->isDead());
+    EXPECT_FALSE(_session->localObjectForHost(kHostSith));
 }

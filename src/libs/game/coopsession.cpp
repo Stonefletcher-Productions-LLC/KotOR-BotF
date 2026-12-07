@@ -1095,6 +1095,7 @@ void CoopSession::hostDetectModuleChange() {
     }
     _hostVfx.clear();
     _pendingEvents.clear();
+    _hostFallenLingers.clear(); // they lay in the old module
     _scaled.clear();
     // A module change the game announced carries each guest's character over
     // (beforeModuleChange); a save load, or one nobody announced, starts it
@@ -2158,40 +2159,16 @@ std::map<uint32_t, EntityState> CoopSession::hostCaptureEntities() const {
     if (!module || !module->area()) {
         return result;
     }
-    auto player = _game.party().player();
     for (const auto &object : module->area()->objects()) {
         if (!object || !object->isRuntimeLive() || !CoopReplication::isReplicated(*object)) {
             continue;
         }
-        std::string key;
-        // The host's player always travels as the reserved key, which a
-        // client binds to its own player placeholder. Load keys built with
-        // the player already in the area (hosting started after a save or
-        // module load) give it an area key no client's fresh load has, and
-        // the client then built a second host character beside its own.
-        if (object == player) {
-            key = kPlayerLoadKey;
-        } else if (auto found = _hostKeys.find(object->id()); found != _hostKeys.end()) {
-            key = found->second;
-        }
-        auto state = CoopReplication::capture(*object, key);
-        if (auto source = _standInSource.find(object->id()); source != _standInSource.end()) {
-            // A stand-in has no template: the client builds the same look.
-            auto &creature = static_cast<const Creature &>(*object);
-            auto templ = _standInTemplate.find(object->id());
-            state.resref = coopStandInResRef(creature.appearance(), static_cast<int>(creature.gender()), source->second,
-                                             templ != _standInTemplate.end() ? templ->second : std::string());
-        }
-        if (object->type() == ObjectType::Creature) {
-            if (_game.party().isMember(*object)) {
-                state.flags |= kFlagPartyMember;
-            }
-            if (object == _game.party().getLeader() || isPlayerControlled(object->id())) {
-                state.flags |= kFlagPlayer;
-            }
-            hostFillLook(static_cast<const Creature &>(*object), state.look);
-        }
-        result.emplace(object->id(), std::move(state));
+        result.emplace(object->id(), hostCaptureEntity(*object));
+    }
+    // A creature destroyed as it fell stays as it died until every guest
+    // has it (onFallenCreatureDestroyed).
+    for (const auto &[id, linger] : _hostFallenLingers) {
+        result.emplace(id, linger.state);
     }
     // The bodies the host keeps of destroyed creatures (#210): a guest that
     // saw them die keeps its own until the host lets them fade, and one that
@@ -2212,6 +2189,91 @@ std::map<uint32_t, EntityState> CoopSession::hostCaptureEntities() const {
         result.emplace(owner->id(), std::move(state));
     }
     return result;
+}
+
+EntityState CoopSession::hostCaptureEntity(const Object &object) const {
+    std::string key;
+    // The host's player always travels as the reserved key, which a
+    // client binds to its own player placeholder. Load keys built with
+    // the player already in the area (hosting started after a save or
+    // module load) give it an area key no client's fresh load has, and
+    // the client then built a second host character beside its own.
+    if (&object == _game.party().player().get()) {
+        key = kPlayerLoadKey;
+    } else if (auto found = _hostKeys.find(object.id()); found != _hostKeys.end()) {
+        key = found->second;
+    }
+    auto state = CoopReplication::capture(object, key);
+    if (auto source = _standInSource.find(object.id()); source != _standInSource.end()) {
+        // A stand-in has no template: the client builds the same look.
+        auto &creature = static_cast<const Creature &>(object);
+        auto templ = _standInTemplate.find(object.id());
+        state.resref = coopStandInResRef(creature.appearance(), static_cast<int>(creature.gender()), source->second,
+                                         templ != _standInTemplate.end() ? templ->second : std::string());
+    }
+    if (object.type() == ObjectType::Creature) {
+        if (_game.party().isMember(object)) {
+            state.flags |= kFlagPartyMember;
+        }
+        if (&object == _game.party().getLeader().get() || isPlayerControlled(object.id())) {
+            state.flags |= kFlagPlayer;
+        }
+        hostFillLook(static_cast<const Creature &>(object), state.look);
+    }
+    return state;
+}
+
+void CoopSession::onFallenCreatureDestroyed(const Creature &creature) {
+    if (!isHost() || !creature.hasFallen() || !CoopReplication::isReplicated(creature)) {
+        return;
+    }
+    auto state = hostCaptureEntity(creature);
+    // Only a guest that was sent the creature standing (or less hurt) and
+    // not yet as it died needs it kept: a corpse a script clears away later,
+    // or a creature no guest has seen, goes at once.
+    bool unsent = false;
+    for (const auto &[connection, client] : _clients) {
+        if (!client.welcomed || client.moduleGeneration != _generation || client.history.empty()) {
+            continue;
+        }
+        const auto &sent = client.history.back().entities;
+        auto it = sent.find(creature.id());
+        if (it != sent.end() && (it->second.dead != state.dead || it->second.hp != state.hp)) {
+            unsent = true;
+            break;
+        }
+    }
+    if (!unsent) {
+        return;
+    }
+    // The tick after this one, so a snapshot captured before the destroy in
+    // this tick does not count as having carried it.
+    FallenLinger linger;
+    linger.state = std::move(state);
+    linger.sinceTick = static_cast<uint32_t>(_game.tickCount()) + 1;
+    _hostFallenLingers[creature.id()] = std::move(linger);
+}
+
+void CoopSession::hostPruneFallenLingers() {
+    // Kept until every guest in the visit has acknowledged a snapshot that
+    // carries it, and no longer than a few seconds for one that never does.
+    static constexpr uint32_t kMaxFallenLingerTicks = 300;
+    const uint32_t tick = static_cast<uint32_t>(_game.tickCount());
+    for (auto it = _hostFallenLingers.begin(); it != _hostFallenLingers.end();) {
+        const uint32_t since = it->second.sinceTick;
+        bool pending = false;
+        for (const auto &[connection, client] : _clients) {
+            if (client.welcomed && client.moduleGeneration == _generation && client.ackedTick < since) {
+                pending = true;
+                break;
+            }
+        }
+        if (!pending || (tick > since && tick - since > kMaxFallenLingerTicks)) {
+            it = _hostFallenLingers.erase(it);
+        } else {
+            ++it;
+        }
+    }
 }
 
 void CoopSession::hostFillLook(const Creature &creature, EntityLook &look) const {
@@ -2742,7 +2804,8 @@ void CoopSession::afterTick() {
     hostSendMap();
     hostRefreshReturn();
     hostLogSendQueues();
-    bool anyReady = hasHostModule() && std::any_of(_clients.begin(), _clients.end(), [this](const auto &entry) {
+    hostPruneFallenLingers();
+    bool anyReady =hasHostModule() && std::any_of(_clients.begin(), _clients.end(), [this](const auto &entry) {
         return entry.second.welcomed && entry.second.moduleGeneration == _generation;
     });
     if (!anyReady) {
@@ -3635,8 +3698,13 @@ void CoopSession::clientTick(float dt) {
         if (due != _buffer.begin()) {
             --due;
             auto recon = due->second;
+            // The states the playhead passed over (it sped up or snapped).
+            std::vector<std::shared_ptr<const Recon>> skipped;
+            for (auto it = _buffer.begin(); it != due; ++it) {
+                skipped.push_back(it->second);
+            }
             _buffer.erase(_buffer.begin(), std::next(due));
-            clientApplyRecon(recon);
+            clientApplyRecon(recon, skipped);
         }
     }
     if (_moduleLoaded) {
@@ -3660,7 +3728,8 @@ void CoopSession::clientTick(float dt) {
     }
 }
 
-void CoopSession::clientApplyRecon(const std::shared_ptr<const Recon> &recon) {
+void CoopSession::clientApplyRecon(const std::shared_ptr<const Recon> &recon,
+                                   const std::vector<std::shared_ptr<const Recon>> &skipped) {
     bool first = !_applied;
     // Apply what differs from what the world shows: a snapshot skipped by
     // the jitter buffer or lost on the way costs nothing but smoothness.
@@ -3687,6 +3756,25 @@ void CoopSession::clientApplyRecon(const std::shared_ptr<const Recon> &recon) {
     if (_applied) {
         for (const auto &[id, state] : _applied->entities) {
             if (!recon->entities.count(id)) {
+                // A state passed over may show it fall before it went (the
+                // host keeps a creature it destroyed as it fell until we
+                // have it, onFallenCreatureDestroyed): that fall lands first,
+                // so the copy dies, and cries, before it goes.
+                for (auto it = skipped.rbegin(); it != skipped.rend(); ++it) {
+                    auto last = (*it)->entities.find(id);
+                    if (last == (*it)->entities.end()) {
+                        continue;
+                    }
+                    uint16_t mask = exactDiffEntity(state, last->second);
+                    if (mask & kFieldVitals) {
+                        EntityRecord fall;
+                        fall.fields = static_cast<uint16_t>(mask & (kFieldVitals | kFieldAnim));
+                        fall.state = last->second;
+                        fall.state.id = id;
+                        clientApplyEntity(fall);
+                    }
+                    break;
+                }
                 EntityRecord record;
                 record.fields = kFieldRemoved;
                 record.state.id = id;
