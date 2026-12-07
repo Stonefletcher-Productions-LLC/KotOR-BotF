@@ -64,11 +64,11 @@ Developed against the KOTOR Community Portal mod build. File verification checks
 ## Who plays whom?
 
 <p align="center">
-<a href="docs/tracker/ROADMAPS.md#two-players-four-characters"><img src="docs/assets/modes-two-player.svg" width="49%" alt="Host Co-op: two players, four characters. The host plays the protagonist and a companion. The guest plays their own character and a companion. Tab switches within each pair."></a>
+<a href="docs/tracker/ROADMAPS.md#two-players-four-characters"><img src="docs/assets/modes-two-player.svg" width="49%" alt="Host Co-op: two players, four characters. The host plays the protagonist and a companion. The guest plays their own character and a companion. Tab switches within each pair. The party shares one inventory and one credit pool."></a>
 <a href="docs/tracker/ROADMAPS.md#three-players-three-characters"><img src="docs/assets/modes-three-player.svg" width="49%" alt="Host Three-Player: three players, three characters. The host plays the protagonist and two guests each play a recruited companion."></a>
 </p>
 
-- **Host Co-op** starts a paired campaign. Each player controls their main character and one recruited companion when both companions are available. Items and credits are shared within each pair. [Two-player roadmap](docs/tracker/ROADMAPS.md#two-players-four-characters)
+- **Host Co-op** starts a paired campaign. Each player controls their main character and one recruited companion when both companions are available. The party shares one inventory and one credit pool. [Two-player roadmap](docs/tracker/ROADMAPS.md#two-players-four-characters)
 - **Host Three-Player** lets up to two guests control recruited companions. Guests can spectate before recruitment or during forced solo scenes. [Three-player roadmap](docs/tracker/ROADMAPS.md#three-players-three-characters)
 
 The host chooses story replies and keeps the campaign save.

@@ -3,17 +3,14 @@
 The current Windows build is a pre-alpha, ready for short LAN playtests. The
 host keeps the save and picks story replies.
 
-- **Host Co-op** is for two players. The host plays the protagonist and the
-  guest creates their own character. Each player also controls one recruited
-  companion once the party has two. Press **Tab** to switch between your two
-  characters.
-- **Host Three-Player** is for three. The host plays the protagonist and each
-  guest controls a recruited companion. Guests watch until the party has an
-  eligible companion for them. To test it quickly, load a copy of a save with
-  two recruited companions.
+Bonds of the Force is for two players. In **Host Co-op** the host plays the
+protagonist and the guest creates their own character. Each player also
+controls one recruited companion once the party has two. Press **Tab** to
+switch between your two characters. The party shares one inventory and one
+credit pool, as in single-player KotOR. Host Three-Player has been retired
+([#245](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/245)).
 
-The layout is fixed when hosting starts. See [the co-op guide](COOP.md) for
-how each mode handles items, saves and reconnects.
+See [the co-op guide](COOP.md) for how items, saves and reconnects work.
 
 ## Before you start
 
@@ -21,11 +18,15 @@ how each mode handles items, saves and reconnects.
   and the same Bonds of the Force build. Follow the
   [KotOR 1 mod guide](https://kotor.neocities.org/modding/mod_builds/).
 - Download the [Windows playtest installer](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/releases).
-  Extract the ZIP, run **Bonds of the Force Installer.exe**, and choose
-  **Set up and launch**. The installer uses a clean English Steam copy and
+  Extract the ZIP, run **Bonds of the Force Installer.exe**, and select
+  **Set up co-op**. The installer uses a clean English Steam copy and
   prepares a separate modded game copy. If it prompts for a manual download,
-  get the named file from its original source, then resume setup. Use
-  **Advanced** to verify or repair an existing setup.
+  get the named file from its original source, then select **Set up co-op**
+  again. The same window then shows **Launch Game** and **Join**. When a new
+  version needs it, the main button reads **Update setup** or **Repair setup**.
+  To check or rebuild an existing setup, open **Settings and support** and
+  select **Verify existing setup** or **Install and verify** (shown as
+  **Repair setup** once a setup exists).
 - Use the same playtest build on every PC. Each release note names the
   engine revision its installer bundles. To test newer changes, see [Building](BUILDING.md).
 - Copy the save you plan to test and keep a separate campaign slot. The first
@@ -37,16 +38,18 @@ how each mode handles items, saves and reconnects.
 
 ## Play on the same network
 
-1. The host opens **Co-op**, chooses **Host Co-op** or **Host Three-Player**,
-   lets file verification finish, then starts a new campaign or loads a copied
-   save. The portable package's launcher has the same two buttons.
-2. The host chooses **Invite players → Copy direct invite**. Guests paste the
-   invite into **Join by invite**. A reachable address and UDP port also work
-   in that field. The default port is 27015.
-3. The host approves each guest. A guest follows the host's layout. In Host
-   Three-Player, guests spectate through the opening until recruitment, and
-   with fewer eligible companions than guests the remaining guests keep
-   watching.
+1. The host selects **Launch Game** in the installer window, opens **Co-op**
+   and chooses **Host Co-op**, then lets file verification finish. The Co-op
+   menu is the lobby: the host can invite and accept a guest before starting a
+   new campaign or loading a copied save.
+2. The host chooses **Invite players → Copy direct invite**. The guest pastes
+   the invite into **Join by invite** in the game, or into the installer
+   window's join box and selects **Join**. A reachable address and UDP port
+   also work. The default port is 27015.
+3. The host's Co-op menu shows **Accept** and **Decline** buttons with the
+   guest's name. An accepted guest waits in the lobby and joins as soon as the
+   host starts or loads the game. If the host is already playing, the guest
+   joins at once, or when the host's conversation or cutscene ends.
 
 ## Try an internet invite
 
