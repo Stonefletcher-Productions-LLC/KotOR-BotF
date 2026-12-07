@@ -73,6 +73,32 @@ void syncSlot(Game &game, Creature &creature, int slot, const std::string &want)
 
 } // namespace
 
+static const scene::ModelSceneNode::AnimationChannel *replicatedChannel(const scene::ModelSceneNode &model);
+
+EntityState CoopReplication::captureCorpse(const Object &object, const std::string &key, const scene::ModelSceneNode *body) {
+    auto s = capture(object, key);
+    s.dead = true;
+    s.hp = 0;
+    // It lies as the host's body does: a guest that never saw it die is
+    // given the dead pose of the body's clip, not the death (Creature::setReplicaDead).
+    s.anim.clear();
+    if (body) {
+        if (const auto *channel = replicatedChannel(*body)) {
+            s.anim = channel->anim->name().substr(0, kMaxStringBytes);
+        }
+    }
+    s.animTime = 0.0f;
+    s.animFlags = 0;
+    s.animSpeed = 1.0f;
+    // A body is no longer anybody to pick, fight or follow.
+    s.flags = kFlagVisible;
+    s.attackTarget = 0;
+    s.lit = 0;
+    s.progress = 0;
+    s.queue.clear();
+    return s;
+}
+
 static const scene::ModelSceneNode::AnimationChannel *replicatedChannel(const scene::ModelSceneNode &model) {
     // The one clip a client plays is the body's. Layers ride on top of it
     // (the talk layer, a scripted overlay gesture) and an overlay set is the
@@ -455,6 +481,17 @@ bool CoopReplication::playingAnimation(const Object &object, std::string &name, 
     name = channel->anim->name();
     time = channel->time;
     return true;
+}
+
+bool CoopReplication::equipmentRebuiltWithoutClip(const Object &object, const EntityState &state, uint16_t fields) {
+    if (object.type() != ObjectType::Creature || state.anim.empty() || (fields & kFieldAnim) ||
+        !(fields & (kFieldWeapons | kFieldLook | kFieldIdentity))) {
+        return false;
+    }
+    std::string playing;
+    float time = 0.0f;
+    // The model's own "default" (its bind pose) is no clip of the host's.
+    return !playingAnimation(object, playing, time) || playing == "default";
 }
 
 bool CoopReplication::animationDue(const EntityState &sent, const EntityState &current, uint32_t tick, float tickSeconds,

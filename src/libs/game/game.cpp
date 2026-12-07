@@ -3191,6 +3191,11 @@ bool Game::loadPreparedModule(
             return false;
         }
         clearDepartingActions();
+        // Co-op: a guest's character is not one of the party's creatures that
+        // cross as they are. Its state is taken now, while it is still here.
+        if (_coop) {
+            _coop->beforeModuleChange(!initialSaveRestore);
+        }
         // A console-chosen leader does not take local orders past the module.
         _party.forgetConsoleLeader();
         sourceWorkingState = prepareCurrentModuleWorkingState(name);

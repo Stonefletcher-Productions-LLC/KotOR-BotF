@@ -23,14 +23,23 @@ function Get-RecordPath([string]$Role) {
 }
 
 # The co-op layouts a host can pick, named as the in-game Co-op menu names them.
-$CoopModes = @{ paired = "Host Co-op"; story = "Host Three-Player" }
+# Bonds of the Force is two-player only (issue #245): Host Three-Player
+# ("story") is retired, and an older shortcut asking for it hosts Host Co-op.
+$CoopModes = @{ paired = "Host Co-op" }
 
-function Start-Engine([string[]]$EngineArgs, [string]$Mode = "story") {
+function Resolve-CoopMode([string]$Mode) {
+    $Mode = "$Mode".Trim().ToLowerInvariant()
+    if (-not $Mode -or $Mode -eq "story") { return "paired" }
+    return $Mode
+}
+
+function Start-Engine([string[]]$EngineArgs, [string]$Mode = "paired") {
     # A joiner sends no mode and plays the host's: an explicit one is refused
     # by a host in the other layout. Hosting and solo play always name a
     # campaign mode, which also overrides an older saved config.
     if ($EngineArgs -notcontains "--join") {
-        if (-not $CoopModes.ContainsKey($Mode)) { throw "Unknown co-op mode '$Mode'. Use paired or story." }
+        $Mode = Resolve-CoopMode $Mode
+        if (-not $CoopModes.ContainsKey($Mode)) { throw "Unknown co-op mode '$Mode'. Use paired." }
         $EngineArgs = @("--coop-mode", $Mode) + $EngineArgs
     }
     if (-not (Test-Path -LiteralPath $Engine)) { throw "engine.exe is missing from $Root. Extract the whole package again." }

@@ -42,9 +42,11 @@ deltas add up (at most a quarter turn) and are used by exactly one tick; a lower
   variable are saved when it is requested and put back when it ends, so a guest winning the Taris race
   does not win the story's race. `guestMinigamesAffectStory` (host option, off) keeps them. A minigame the
   host hands over is the host's story minigame and keeps its effects.
-- **Prize.** A swoop race the guest finishes with the bike alive pays `guestRacePrize` credits (default
-  100): Free Mode pays the guest's own credits, Story Mode and Host Co-op the party's shared credits. Turrets pay nothing, and a
-  guest who quit gets nothing. The engine has no result of its own (the scripts write globals), so
+- **Prize.** A sandboxed swoop race the guest started and finishes with the bike alive pays `guestRacePrize`
+  credits (default 100): Free Mode pays the guest's own credits, Story Mode and Host Co-op the party's shared
+  credits. Turrets pay nothing, and a guest who quit gets nothing. A race the host started and handed over,
+  or a guest's race with `guestMinigamesAffectStory` on, pays only what its scripts pay (the story's prize,
+  for a run that earned it): the co-op prize on top paid every run twice, lost or too slow ones too. The engine has no result of its own (the scripts write globals), so
   "finished" means the minigame ran to its end with the player's actor alive.
 - **Time.** The guest gets a notice with its time and prize; the same figures are in the final state.
 - `guestMinigames` (host option, on) turns guest-started minigames off.
@@ -91,10 +93,10 @@ the session is never stepped. Instead, once a tick (`Game::tickMiniGameReplica`)
   A player who only watches sends nothing. Escape lets go (`MiniGameQuit`).
 - **The end.** The final state (`active` false) shows everyone a result line
   (`miniGameResultText`): the race time and prize, or how many fighters the turret destroyed; the
-  owner also gets the host's notice. The client keeps the finished minigame on screen for 2.5 s
-  with the line drawn over it (over the race's own closing fade to black), holding the module the
-  host has already moved on to (`_moduleHeldForResult`); events of that visit that arrive meanwhile
-  are kept. Then it follows the host.
+  owner also gets the host's notice. The client draws the line over the screen for 2.5 s (over the
+  race's own closing fade to black), but it does not hold the module the host moves on to: it loads
+  as soon as its `ModuleInfo` arrives. Holding it made the guest miss the opening lines of the host's
+  next scene (Brejik and Bastila after the Taris race), which the host holds only while guests load.
 
 A guest can also start a race itself in Free Mode: using the Taris race announcer (whose
 conversation runs `k_ptar_swooprun`) offers *Race*; answering it sends the host to `tar_m03mg` with

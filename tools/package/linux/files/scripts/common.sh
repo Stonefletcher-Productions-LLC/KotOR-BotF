@@ -78,10 +78,10 @@ start_engine() {
     export LD_LIBRARY_PATH="$ROOT/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
     # A joiner sends no mode and plays the host's: an explicit one is refused by
     # a host in the other layout. Hosting and solo play always name a campaign
-    # mode (COOP_MODE, story unless the caller sets it), which also overrides an
-    # older saved config.
+    # mode (COOP_MODE, paired unless the caller sets it), which also overrides an
+    # older saved config. Host Three-Player ("story") is retired (issue #245).
     case " $* " in
         *" --join "*) exec "$ENGINE" "$@" ;;
     esac
-    exec "$ENGINE" --coop-mode "${COOP_MODE:-story}" "$@"
+    exec "$ENGINE" --coop-mode "${COOP_MODE:-paired}" "$@"
 }

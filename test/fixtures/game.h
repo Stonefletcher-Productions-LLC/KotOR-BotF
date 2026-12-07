@@ -372,6 +372,8 @@ public:
     static void setSceneNode(Object &object, std::shared_ptr<scene::SceneNode> node);
     /** The bodies removals left in \p area: fading out, or kept as corpses. */
     static size_t releasedBodyCount(const Area &area);
+    /** Area::doDestroyObjects: the destructions queued with Area::destroyObject happen. */
+    static void destroyPendingObjects(Area &area);
     static void cacheActiveModule(Game &game, std::string name);
     static std::pair<glm::vec3, float> resolveModuleEntry(
         Module &module,
@@ -516,6 +518,13 @@ public:
         Creature &creature, int slot, std::shared_ptr<Item> item);
     /** Record the hit die each of the creature's levels granted. */
     static void setLevelHitDice(Creature &creature, const std::vector<int> &hitDice);
+    /** A one-shot the creature has queued: its clip, the time it is due to start, and whether an item sounds with it. */
+    struct QueuedOneShot {
+        std::string clip;
+        uint64_t start {0};
+        bool sounds {false};
+    };
+    static std::vector<QueuedOneShot> queuedOneShots(const Creature &creature);
     // Load only a saved creature's inventory and equipment lists.
     static void deserializeSavedEquipment(
         Creature &creature, const resource::Gff &gff,

@@ -1920,6 +1920,15 @@ void Area::releaseDestroyedBody(const std::shared_ptr<Object> &object) {
     _fadingBodies.push_back(std::move(body));
 }
 
+std::vector<Area::KeptCorpse> Area::keptCorpses() const {
+    std::vector<KeptCorpse> result;
+    result.reserve(_corpses.size());
+    for (const auto &body : _corpses) {
+        result.push_back({body.owner, body.model});
+    }
+    return result;
+}
+
 bool Area::hasCorpseWithBodyBag(uint32_t bagId) const {
     return std::any_of(_corpses.begin(), _corpses.end(), [bagId](const ReleasedBody &body) {
         return body.bodyBagId == bagId;
