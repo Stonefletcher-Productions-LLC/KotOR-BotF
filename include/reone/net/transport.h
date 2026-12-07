@@ -97,6 +97,39 @@ enum class SendMode {
     Unreliable // may drop; for state that the next message supersedes
 };
 
+// What the socket transport is set to (gnstransport.cpp), for whoever sizes
+// messages to it. The numbers follow GameNetworkingSockets 1.6.1.
+
+/**
+ * The largest UDP payload the transport sends. The library's default is 1300,
+ * an IP packet of 1328 bytes (IPv4) or 1348 (IPv6): over a tunnel whose MTU
+ * is 1280 (Tailscale, WireGuard, the IPv6 minimum) each full packet went out
+ * as two IP fragments, and losing either lost the packet. 1200 + 8 (UDP) + 40
+ * (IPv6) = 1248 leaves room for a relay's own framing as well.
+ */
+constexpr int kTransportPacketBytes = 1200;
+/**
+ * A message of at most this many bytes always travels in one packet: the
+ * packet size less the library's framing (52), the AES-GCM tag (16) and what
+ * it reserves for its own headers and acks (100). (Its MTU_DataSize option
+ * reports 100 under the packet size, which leaves the first two out.)
+ */
+constexpr size_t kUnfragmentedMessageBytes = kTransportPacketBytes - 52 - 16 - 100;
+/** What one packet carries of a message split over several (the plaintext payload less a segment header). */
+constexpr size_t kMessageSegmentBytes = kTransportPacketBytes - 52 - 16 - 16;
+/**
+ * An unreliable message over this size is sent reliably by the library (15
+ * segments); the receiver gives up on one of more than 20. Each segment is a
+ * packet, and losing one loses the message: at 2% packet loss a message of 10
+ * packets is lost one time in five.
+ */
+constexpr size_t kMaxUnreliableMessageBytes = 15 * 1100;
+
+/** How many packets a message of this size takes on the socket transport (two where one is not certain). */
+inline size_t packetsForMessage(size_t bytes) {
+    return bytes <= kUnfragmentedMessageBytes ? 1 : std::max<size_t>(2, (bytes + kMessageSegmentBytes - 1) / kMessageSegmentBytes);
+}
+
 /**
  * The join-code side of a transport (eval/spec/coop_online.md): the host's
  * current code, or where a client is in resolving one. Empty for direct
@@ -162,6 +195,14 @@ struct LinkQuality {
     int pendingUnreliable {0};
     int sentUnackedReliable {0};
     int64_t queueTimeUsec {0}; // how long a message sent now would wait to go
+    // The two lanes the socket transport sends on (gnstransport.cpp): what
+    // waits in each, and how long a message queued now would. Snapshots do
+    // not wait behind reliable traffic, so the first stays near zero.
+    bool lanes {false};
+    int64_t unreliableQueueUsec {0};
+    int64_t reliableQueueUsec {0};
+    int packetBytes {0};       // the largest UDP payload it sends
+    int unfragmentedBytes {0}; // the largest message that goes in one packet
 };
 
 /**
@@ -259,6 +300,12 @@ public:
      * holds back while it is high.
      */
     virtual size_t pendingBytes(ConnectionId connection) const { return 0; }
+    /**
+     * The unreliable part of pendingBytes. Unreliable messages go ahead of
+     * queued reliable ones (their own lane, or their own queue), so this is
+     * what a snapshot sent now waits behind; a large reliable message is not.
+     */
+    virtual size_t pendingUnreliableBytes(ConnectionId connection) const { return pendingBytes(connection); }
     virtual LinkQuality linkQuality(ConnectionId connection) const { return LinkQuality(); }
     virtual std::string describe() const = 0;
 
@@ -323,6 +370,12 @@ struct LoopbackFaults {
     bool stallToClient {false};
     bool loseToHost {false};
     bool loseToClient {false};
+    // A link with a send rate, as the socket transport has: each poll of the
+    // receiver takes at most this many bytes that way (0: all of it), the
+    // unreliable messages first and then the reliable ones, each kind in the
+    // order sent. What is left counts as the sender's pending bytes.
+    size_t bytesPerPollToHost {0};
+    size_t bytesPerPollToClient {0};
 };
 
 /**

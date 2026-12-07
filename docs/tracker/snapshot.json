@@ -22,19 +22,6 @@
       "detail": "Combined e91578834 passed fresh recruitment, guest Trask movement, the first door, and normal entry to Starboard after Trask was released. A separate Windows loopback on 5e9197d9a reached Taris and assigned Carth after the apartment scene, starting with a copied Starboard save and four staged computer spikes. An uninterrupted opening and physical two-PC replay remain open."
     },
     {
-      "id": "three-player",
-      "name": "Three-player real companions",
-      "state": "test-pending",
-      "issues": [
-        25,
-        30,
-        35,
-        37,
-        41
-      ],
-      "detail": "Local installed tests verified two distinct guest companions, exclusive recruitment when only Trask is available, and release and reclaim. Three physical PCs and natural later-story variants remain open."
-    },
-    {
       "id": "save",
       "name": "Save & LAN reconnect",
       "state": "verified",
@@ -1482,28 +1469,6 @@
         38
       ],
       "detail": "The scoped test used a diagnostic Taris hideout checkpoint and headless GUI input. A natural KotOR I campaign from the opening through the finale, including play between households, is still pending. KotOR II remains unverified."
-    }
-  ],
-  "threePlayerGates": [
-    {
-      "name": "Companion assignments through saves and hub visits",
-      "state": "test-pending",
-      "issues": [
-        25,
-        28,
-        35
-      ],
-      "detail": "A three-player session on two PCs kept assignments through an Ebon Hawk save and reload. Natural forced-party and hub transitions still need coverage with three physical peers."
-    },
-    {
-      "name": "Complete three-player campaign",
-      "state": "not-tested",
-      "issues": [
-        7,
-        25,
-        29
-      ],
-      "detail": "The full KotOR I campaign with three players on three physical PCs remains pending, including story-controlled party changes and later campaign areas."
     }
   ],
   "issueSnapshotMode": "live"

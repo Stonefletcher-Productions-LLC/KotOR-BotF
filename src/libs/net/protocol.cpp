@@ -112,9 +112,7 @@ bool validEventKind(uint8_t value) {
            value <= static_cast<uint8_t>(EventKind::VfxAt);
 }
 
-void writeEntity(ByteWriter &w, const EntityRecord &record) {
-    const auto &s = record.state;
-    uint16_t f = record.fields;
+void writeEntityState(ByteWriter &w, const EntityState &s, uint16_t f) {
     w.u32(s.id);
     w.u16(f);
     if (f & kFieldIdentity) {
@@ -191,6 +189,10 @@ void writeEntity(ByteWriter &w, const EntityRecord &record) {
             w.u16(s.queue[i].param);
         }
     }
+}
+
+void writeEntity(ByteWriter &w, const EntityRecord &record) {
+    writeEntityState(w, record.state, record.fields);
 }
 
 bool readEntity(ByteReader &r, EntityRecord &record) {
@@ -1267,6 +1269,18 @@ bool decode(const std::vector<uint8_t> &bytes, ModuleInfo &out) {
 
 // Snapshot
 
+namespace {
+
+void writeOwnSteerAck(ByteWriter &w, const OwnSteerAck &own) {
+    w.u32(own.seq);
+    w.u32(own.tick);
+    w.u8(own.state);
+    w.f32(own.runSpeed);
+    w.f32(own.walkSpeed);
+}
+
+} // namespace
+
 std::vector<uint8_t> encode(const Snapshot &m) {
     auto w = begin(MessageType::Snapshot);
     w.u32(m.tick);
@@ -1277,12 +1291,40 @@ std::vector<uint8_t> encode(const Snapshot &m) {
     for (const auto &entity : m.entities) {
         writeEntity(w, entity);
     }
-    w.u32(m.own.seq);
-    w.u32(m.own.tick);
-    w.u8(m.own.state);
-    w.f32(m.own.runSpeed);
-    w.f32(m.own.walkSpeed);
+    writeOwnSteerAck(w, m.own);
     return w.take();
+}
+
+SnapshotWriter::SnapshotWriter(uint32_t tick, uint32_t generation, uint32_t baseTick, uint16_t worldFields, const WorldState &world,
+                               const OwnSteerAck &own) :
+    _own(own) {
+    _writer.u8(static_cast<uint8_t>(MessageType::Snapshot));
+    _writer.u32(tick);
+    _writer.u32(generation);
+    _writer.u32(baseTick);
+    writeWorld(_writer, worldFields, world);
+    _countOffset = _writer.size();
+    _writer.u16(0);
+}
+
+void SnapshotWriter::entity(const EntityState &state, uint16_t fields) {
+    writeEntityState(_writer, state, fields);
+    ++_count;
+}
+
+std::vector<uint8_t> SnapshotWriter::take() {
+    _writer.patchU16(_countOffset, _count);
+    writeOwnSteerAck(_writer, _own);
+    return _writer.take();
+}
+
+size_t encodedEntityBytes(const EntityState &state, uint16_t fields) {
+    if (!fields) {
+        return 0;
+    }
+    ByteWriter w;
+    writeEntityState(w, state, fields);
+    return w.size();
 }
 
 bool decode(const std::vector<uint8_t> &bytes, Snapshot &out) {

@@ -105,6 +105,12 @@ public:
      */
     static bool presentGait(Game &game, Creature &creature, const net::EntityState &host, float speed, bool shown);
 
+    /**
+     * Client: the pace of the clip \p clip the creature's copy plays (the host's walk or run),
+     * when its copy is drawn to move faster or slower than the host moves it.
+     */
+    static void paceClip(Creature &creature, const std::string &clip, float speed);
+
     /** Speeds, in metres a second, at which a copy's own gait starts and stops (presentGait). */
     static constexpr float kGaitStartSpeed = 0.6f;
     static constexpr float kGaitStopSpeed = 0.25f;

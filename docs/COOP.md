@@ -32,39 +32,33 @@ two-player only (issue #245). The Co-op screen and the launchers no longer
 offer it, and `--coop-mode story` or `coop-mode=story` from an older shortcut
 or reone.cfg hosts Host Co-op instead, so Three-Player saves load as Host
 Co-op. The host retains authority over dialogue and scripted party changes.
-The notes below on Three-Player saves still describe how those saves load.
 
 Command-line hosts use `--coop-mode paired` (the default).
 Guests joining from the menu or using `--join` follow the host's mode by
 default.
 
-The player layout is fixed when hosting starts: Host Co-op seats one guest and
-Host Three-Player seats two. A save does not change the layout, so either
-mode can load a save made in the other. Saves keep each pair's companion
-choice. Host Three-Player keeps the Host Co-op choice unused and saves it
-again. When the host asks to approve joins, which is the default with a
-display, a guest gets no companion until the host accepts them. This includes
-a second guest joining a Host Co-op save loaded as Three-Player. A guest who
-drops keeps their pair for a rejoin. Orders the host had not yet carried out
-are discarded and are not replayed.
+Host Co-op seats one guest. A save does not change that: a save made in Host
+Three-Player loads as Host Co-op, with one guest seat. Saves keep each pair's
+companion choice. When the host asks to approve joins, which is the default
+with a display, a guest gets no companion until the host accepts them. A guest
+who drops keeps their pair for a rejoin. Orders the host had not yet carried
+out are discarded and are not replayed.
 
 ### Party assignments across sessions
 
 The host's save keeps the co-op party metadata in `coop_party.json` beside the
 save. It records:
 
-- **`players`**: each Three-Player guest's companion, by name and roster slot.
-  Runtime object IDs are not saved.
+- **`players`**: each guest's companion, by name and roster slot (written by
+  Host Three-Player; kept when a save is loaded). Runtime object IDs are not saved.
 - **`pairedNpc`**: the Host Co-op guest's companion. The host's pair is the
   protagonist and the other fielded companion. The guest's own character is
   saved on the guest's computer. The host's save leaves it out but does not
   touch it: the character keeps its object ID, gear, effects, vitality, orders
   and slot through a save, and the guest's copy is brought up to date.
-- **`seats`**: the number of guest seats in the campaign. It is written only when
-  it cannot be worked out from the other entries: one seat per remembered player,
-  or one for a Host Co-op pair. Older builds ignore it, and saves that do not
-  need it are unchanged. A save made in Host Co-op records one seat, even when it
-  was loaded from a Three-Player save.
+- **`seats`**: the number of guest seats a Three-Player campaign recorded
+  (issue #28). It is still checked when a save loads, so a malformed file is
+  refused, but it is no longer used or written: Host Co-op has one guest seat.
 
 These rules apply when a campaign is played again:
 
@@ -93,25 +87,14 @@ These rules apply when a campaign is played again:
   say *Reconnecting...*. If it fails, the Co-op screen shows the join page with
   the reason. Code: `Game::quickReconnectCoop` (`coopgame.cpp`), `CoopMenu`.
 - **Plot overrides.** When the story forces a party without a guest's companion,
-  a Three-Player guest spectates but keeps their seat. A Host Co-op guest gets
-  the higher of the two fielded companions for now (the default partner), with a
-  notice, and is offered the choice between the two once out of combat and
-  scenes. A party with a single companion gives that companion to the guest,
-  with the same notice and no choice. Saving and loading during the override keeps the original choice. When
-  the companion returns, it goes back to the same guest without a party
-  selection.
-- **A third participant.** A guest beyond the save's seats spectates first. This
-  includes the second guest when a Host Co-op save is hosted as Three-Player, or
-  a newcomer to a Three-Player save that recorded one guest. Accepting the join
-  only admits them. They take a companion when the host presses **Done** on a
-  party selection, from the party the host confirmed. A rejoin token,
-  ask-to-join being turned off, or naming a companion does not seat them. The
-  host's player list shows them as *spectating until you confirm the next party
-  selection*, and the guest is told the same. Once seated, they keep the seat
-  for rejoins and later saves.
-- **Loading during a session.** Loading a save resets the seats to what that
-  save records. Loading a Host Co-op save while two guests are connected
-  therefore holds the second guest until the next party selection.
+  the guest gets the higher of the two fielded companions for now (the default
+  partner), with a notice, and is offered the choice between the two once out
+  of combat and scenes. A party with a single companion gives that companion to
+  the guest, with the same notice and no choice. Saving and loading during the
+  override keeps the original choice. When the companion returns, it goes back
+  to the same guest without a party selection.
+- **Loading during a session.** Loading a save brings back the companion
+  choices that save records.
 
 ## Shared inventory and credits
 

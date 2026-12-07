@@ -533,6 +533,12 @@ bool CoopReplication::presentGait(Game &game, Creature &creature, const EntitySt
     return true;
 }
 
+void CoopReplication::paceClip(Creature &creature, const std::string &clip, float speed) {
+    if (auto model = modelOf(creature)) {
+        model->setAnimationSpeed(clip, std::isfinite(speed) ? std::clamp(speed, 0.0f, 100.0f) : 1.0f);
+    }
+}
+
 bool CoopReplication::playingAnimation(const Object &object, std::string &name, float &time) {
     auto model = modelOf(object);
     if (!model) {

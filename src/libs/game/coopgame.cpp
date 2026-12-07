@@ -17,6 +17,7 @@
 #include <boost/algorithm/string.hpp>
 #include <boost/json.hpp>
 
+#include "reone/game/coopmodes.h"
 #include "reone/game/coopsession.h"
 #include "reone/game/cooppreparation.h"
 #include "reone/game/location.h"
@@ -297,7 +298,7 @@ bool Game::startCoopHost(std::string &error, const std::string &mode) {
     CoopLaunch launch = coopDefaults();
     launch.role = CoopRole::Host;
     if (!mode.empty()) {
-        launch.mode = mode;
+        launch.mode = coopPlayerHostMode(mode); // "story" from an older caller hosts Host Co-op
     }
     if (launch.service.empty() && launch.port == 0) {
         launch.port = 27015; // no join-code service configured: direct ip:port only
@@ -344,8 +345,8 @@ bool Game::beginCoopSession(const CoopLaunch &launch, std::string &error) {
         return false;
     }
     if (launch.dedicated || launch.role == CoopRole::None ||
-        (launch.mode != "story" && launch.mode != "paired" && !(launch.role == CoopRole::Client && launch.mode.empty()))) {
-        error = "Bonds of the Force supports campaign co-op (--coop-mode story or paired)";
+        (coopPlayerHostMode(launch.mode) != "paired" && !(launch.role == CoopRole::Client && launch.mode.empty()))) {
+        error = "Bonds of the Force supports two-player campaign co-op (--coop-mode paired)";
         return false;
     }
     auto rootError = _services.resource.director.coopResourceRootError();
@@ -1612,19 +1613,21 @@ std::shared_ptr<CoopSession> startCoopSession(Game &game, const CoopLaunch &laun
     if (launch.role == CoopRole::None) {
         return nullptr;
     }
-    if (launch.mode != "story" && launch.mode != "paired" && !(launch.role == CoopRole::Client && launch.mode.empty())) {
-        error = "--coop-mode must be story or paired";
+    // Two-player only (issue #245): Host Co-op (Paired Mode) is the one mode.
+    // "story" (Host Three-Player, from an older caller) hosts it too.
+    const std::string mode = coopPlayerHostMode(launch.mode);
+    if (mode != "paired" && !(launch.role == CoopRole::Client && mode.empty())) {
+        error = "--coop-mode must be paired";
         return nullptr;
     }
     CoopConfig config;
     config.role = launch.role;
-    config.mode = launch.mode;
-    config.maxClients = launch.mode == "paired" ? 1 : 2;
+    config.mode = mode;
+    config.maxClients = 1; // one guest
     config.password = launch.password;
     config.playerName = launch.playerName.empty() ? std::string(launch.role == CoopRole::Host ? "Host" : "Player") : launch.playerName;
     config.preferredTag = launch.preferredTag;
     config.hostOnlyTransitions = launch.hostOnlyTransitions;
-    config.hostOnlyTrading = launch.hostOnlyTrading;
     config.hostOnlyScenes = launch.hostOnlyScenes;
     config.noPause = launch.noPause;
     config.pauseCooldown = launch.pauseCooldown;

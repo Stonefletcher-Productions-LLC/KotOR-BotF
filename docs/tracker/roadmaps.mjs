@@ -13,11 +13,8 @@ const statusNames = {
 const status = new Proxy(statusNames, { get: (names, state) => names[state] ?? 'Unknown' });
 
 export function renderRoadmaps(snapshot, imageDirectory = '../assets') {
-  const [paired, threePlayer, shared] = [
-    snapshot.pairedGates ?? [],
-    [...snapshot.gates.filter(gate => gate.id === 'three-player'), ...(snapshot.threePlayerGates ?? [])],
-    snapshot.gates.filter(gate => gate.id !== 'three-player')
-  ];
+  // Bonds of the Force is two-player only (issue #245): Host Co-op is the one mode.
+  const [paired, shared] = [snapshot.pairedGates ?? [], snapshot.gates];
   const issues = [...snapshot.issues].sort((a, b) => b.number - a.number);
   const open = issues.filter(issue => issue.state === 'open');
   const closed = issues.filter(issue => issue.state === 'closed');
@@ -26,13 +23,13 @@ export function renderRoadmaps(snapshot, imageDirectory = '../assets') {
     '# Bonds of the Force co-op roadmaps', '',
     '**KotOR: Bonds of the Force** · an open-source co-op campaign mod by [Stonefletcher Productions](https://stonefletcher.com) · [Project home](' + repository + '#readme) · [Downloads](' + repository + '/releases)', '',
     'Pick a mode, see what has been playtested, and find the next scenario that needs a run.', '',
-    '[Two players](#two-players-four-characters) · [Three players (retired)](#three-players-three-characters) · [Shared validation](#shared-campaign-validation) · [Help test](#help-test) · [Playtest evidence](#playtest-evidence) · [Issue index](#issue-index)', '',
+    '[Two players](#two-players-four-characters) · [Shared validation](#shared-campaign-validation) · [Help test](#help-test) · [Playtest evidence](#playtest-evidence) · [Issue index](#issue-index)', '',
     '## Where things stand', '',
     text(snapshot.summary), '',
     '| Mode | How to start | Who controls whom |',
     '| --- | --- | --- |',
     '| [Two players, four characters](#two-players-four-characters) | **Host Co-op** | The host plays the protagonist and the guest creates a character. Each player takes one recruited companion when available. |',
-    '| [Three players, three characters](#three-players-three-characters) | Retired | Host Three-Player has been retired: Bonds of the Force is two-player only ([#245](' + repository + '/issues/245)). |', '',
+    '', 'Host Three-Player was retired in favour of two-player co-op; saves made in it load as Host Co-op ([#245](' + repository + '/issues/245)).', '',
     '**Status guide** · **Verified** means the scenario described passed. **Needs validation** means more coverage is needed. **Untested** means the full milestone still lacks a qualifying run.', '',
     '**Issue snapshot (UTC)** ' + text(snapshot.generatedAt) + ' · **Evidence reviewed (UTC)** ' + text(snapshot.evidenceUpdatedAt), ''
   ];
@@ -59,9 +56,6 @@ export function renderRoadmaps(snapshot, imageDirectory = '../assets') {
   addRoadmap('Two players, four characters', 'coop-two-player.svg',
     'Use **Tab** to switch between your main character and your assigned companion. The party shares one inventory and one credit pool. The Taris hideout playtest used two Windows PCs. [Paired co-op playtest record](' + repository + '/pull/61).',
     'On two PCs, recruit both companions, save, reload, and confirm that each player can regain their own pair. Repeat around a story-driven party change.', paired);
-  addRoadmap('Three players, three characters', 'coop-three-player.svg',
-    'Host Three-Player has been retired: Bonds of the Force is two-player only ([#245](' + repository + '/issues/245)). Its milestones are kept below as a record and are no longer tested.',
-    'Nothing: Host Three-Player is no longer offered or tested.', threePlayer);
   addRoadmap('Shared campaign validation', 'coop-status.svg',
     'Campaign progression, mods, networking, and release readiness affect the whole campaign. Checkpoint results apply to the recorded setup and route.',
     'Follow an uninterrupted route on matching builds and record where it stops. For the open Star Forge issue, verify whether the scene after the fleet sequence advances normally.', shared);

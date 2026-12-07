@@ -110,6 +110,11 @@ public:
     int64_t guestHitchUntil {-1};
     /** The share of the guest's unreliable updates lost. */
     double loss {0.0};
+    /**
+     * The host sends a snapshot every 1 to this many ticks, at random (#278:
+     * one a host frame, of its newest tick). 1: every tick.
+     */
+    int hostSnapshotEvery {1};
     /** The keys by the input tick whose step is in progress (sampled every frame). */
     std::function<Keys(uint32_t)> keys = [](uint32_t) { return Keys(); };
     /** The keys by the time, when set (for changes between ticks). */
@@ -183,6 +188,8 @@ private:
     int64_t _lastGuestTick {10000};
     float _lastAlpha {0.0f};
     std::mt19937 _rng {20261206};
+    std::mt19937 _paceRng {278};
+    int _snapshotWait {0};
     std::multimap<int64_t, Input> _toHost;
     std::multimap<int64_t, Snap> _toGuest;
     int64_t _lastReliable {0};
@@ -277,6 +284,13 @@ private:
         snap.ack.runSpeed = kRunSpeed;
         snap.ack.walkSpeed = kWalkSpeed;
         snap.ack.pose = host.pose();
+        if (_snapshotWait > 0) {
+            --_snapshotWait; // within the same host frame: not sent
+            return;
+        }
+        if (hostSnapshotEvery > 1) {
+            _snapshotWait = std::uniform_int_distribution<int>(0, hostSnapshotEvery - 1)(_paceRng);
+        }
         _toGuest.emplace(arrival(), snap);
     }
 
@@ -1062,10 +1076,11 @@ Keys pathKeys(double t) {
 }
 
 /** Drives `pathKeys` over a link and checks the drawn creature never jumps or goes back. */
-void expectSmoothPath(int64_t oneWayMicros, int64_t jitterMicros) {
+void expectSmoothPath(int64_t oneWayMicros, int64_t jitterMicros, int hostSnapshotEvery = 1) {
     Sim sim;
     sim.oneWayMicros = oneWayMicros;
     sim.jitterMicros = jitterMicros;
+    sim.hostSnapshotEvery = hostSnapshotEvery;
     sim.keysAt = pathKeys;
     float backX = 0.0f;
     float backY = 0.0f;
@@ -1106,6 +1121,13 @@ TEST(CoopPredict, at_150_ms_round_trip_with_jitter_starts_turns_gait_changes_and
 
 TEST(CoopPredict, at_300_ms_round_trip_with_jitter_starts_turns_gait_changes_and_stops_never_pop) {
     expectSmoothPath(150000, 40000);
+}
+
+TEST(CoopPredict, a_snapshot_a_host_frame_with_ticks_skipped_still_never_pops) {
+    // #278: one snapshot a host frame, of its newest tick, so the acks skip
+    // up to 3 ticks and come at the host's frame times.
+    expectSmoothPath(75000, 25000, 4);
+    expectSmoothPath(150000, 40000, 4);
 }
 
 TEST(CoopPredict, a_wall_both_sides_know_of_is_no_correction) {

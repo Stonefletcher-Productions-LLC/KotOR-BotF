@@ -4155,7 +4155,14 @@ void Area::update3rdPersonCameraTarget() {
     // The combat camera hangs over the leader at the camera hook's height and
     // checks its view from the leader's head height.
     if (_thirdPersonCamera->isCombat()) {
-        const glm::vec3 position {partyLeader->position()};
+        glm::vec3 position {partyLeader->position()};
+        if (auto coop = _game.coop()) {
+            // A co-op guest following a creature the host moves: where this
+            // frame draws it between the host's states, not the last state.
+            if (auto drawn = coop->presentedPosition(*partyLeader)) {
+                position = *drawn;
+            }
+        }
         _thirdPersonCamera->setCombatAnchor(
             position + glm::vec3(0.0f, 0.0f, partyLeader->cameraHookHeight()),
             position + glm::vec3(0.0f, 0.0f, partyLeader->headHeight()));

@@ -1654,6 +1654,72 @@ TEST(NetTransport, socket_host_and_client_exchange_messages_over_loopback_udp) {
     }
 }
 
+// The transport's two lanes: an unreliable message (a snapshot) is not kept
+// waiting by reliable ones queued before it. In one queue at the send rate it
+// arrived after all of them, here most of a second later.
+TEST(NetTransport, socket_transport_sends_unreliable_messages_ahead_of_queued_reliable_ones) {
+    if (!socketTransportAvailable()) {
+        GTEST_SKIP() << "built without GameNetworkingSockets";
+    }
+    std::string error;
+    auto host = createHostTransport(27941, 2, error);
+    ASSERT_TRUE(host) << error;
+    auto client = createClientTransport("127.0.0.1:27941", error);
+    ASSERT_TRUE(client) << error;
+
+    ConnectionId clientOnHost = 0;
+    ConnectionId hostOnClient = 0;
+    bool sent = false;
+    bool snapshotArrived = false;
+    size_t reliableBefore = 0; // reliable messages that arrived before the unreliable one
+    size_t reliableArrived = 0;
+    const std::vector<uint8_t> large(300 * 1024, 0x5a);
+    const std::vector<uint8_t> snapshot {7, 's'};
+    auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(20);
+    while (std::chrono::steady_clock::now() < deadline && (!snapshotArrived || reliableArrived < 3)) {
+        std::vector<TransportEvent> events;
+        host->poll(events);
+        for (auto &event : events) {
+            if (event.type == TransportEventType::Connected) {
+                clientOnHost = event.connection;
+            }
+        }
+        events.clear();
+        client->poll(events);
+        for (auto &event : events) {
+            if (event.type == TransportEventType::Connected) {
+                hostOnClient = event.connection;
+            } else if (event.type == TransportEventType::Message) {
+                if (event.data == snapshot) {
+                    snapshotArrived = true;
+                    reliableBefore = reliableArrived;
+                } else {
+                    EXPECT_EQ(large.size(), event.data.size());
+                    ++reliableArrived;
+                }
+            }
+        }
+        if (!sent && clientOnHost && hostOnClient) {
+            auto link = host->linkQuality(clientOnHost);
+            EXPECT_TRUE(link.lanes);
+            EXPECT_EQ(static_cast<int>(kTransportPacketBytes), link.packetBytes);
+            // 900 KB of reliable messages, then the snapshot.
+            for (int i = 0; i < 3; ++i) {
+                ASSERT_TRUE(host->send(clientOnHost, large, SendMode::Reliable));
+            }
+            ASSERT_TRUE(host->send(clientOnHost, snapshot, SendMode::Unreliable));
+            EXPECT_GT(host->pendingBytes(clientOnHost), 500u * 1024u);
+            EXPECT_LE(host->pendingUnreliableBytes(clientOnHost), size_t {64}) << "what a snapshot sent now waits behind";
+            sent = true;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    ASSERT_TRUE(sent);
+    EXPECT_TRUE(snapshotArrived);
+    EXPECT_EQ(3u, reliableArrived) << "the reliable ones all arrive";
+    EXPECT_LT(reliableBefore, 3u) << "the snapshot did not wait for them";
+}
+
 TEST(NetTransport, dual_route_invite_uses_ipv4_when_ipv6_does_not_answer) {
     if (!socketTransportAvailable()) {
         GTEST_SKIP() << "built without GameNetworkingSockets";
