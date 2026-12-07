@@ -2015,8 +2015,7 @@ std::string CoopSession::failureMessage() const {
     }
     // Which invite routes were tried (issue #49), after the reason; the Co-op
     // menu matches the reason's start for its Tailscale advice.
-    const auto routes = _disconnectRoutes.empty() ? std::string() : "
-" + _disconnectRoutes;
+    const auto routes = _disconnectRoutes.empty() ? std::string() : "\n" + _disconnectRoutes;
     if (reason.find("imed out") != std::string::npos || reason.find("imeout") != std::string::npos) {
         return "Connecting timed out: the host did not answer." + routes;
     }
