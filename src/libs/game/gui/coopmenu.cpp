@@ -112,8 +112,6 @@ void CoopMenu::close() {
     closeEntry();
     _copyInternetInvitePending = false;
     _panel = Panel::Session;
-    _companionRequest = 0;
-    _companionMessage.clear();
     _open = false;
     if (_onClosed) {
         _onClosed();
@@ -305,13 +303,6 @@ void CoopMenu::refresh() {
     auto view = currentView();
     _view = view;
     bool service = !_game.coopDefaults().service.empty();
-    if (_panel == Panel::Companions) {
-        if (view == View::Playing) {
-            showCompanions();
-            return;
-        }
-        closePanel();
-    }
     if (_panel == Panel::ConfirmReconnect) {
         if (view == View::Playing && _game.canQuickReconnect()) {
             layout("confirm-reconnect", {{"Reconnect", [this]() { quickReconnect(); }}}, "Cancel");
@@ -543,13 +534,6 @@ void CoopMenu::refresh() {
     case View::Playing: {
         auto *coop = _game.coop();
         std::vector<std::pair<std::string, std::function<void()>>> buttons;
-        if (!coop->freeMode() && !coop->pairedMode()) {
-            buttons.push_back({"Choose companion", [this]() {
-                _companionMessage.clear();
-                _panel = Panel::Companions;
-                refresh();
-            }});
-        }
         if (coop->controlledHostId()) {
             // Stuck behind a door the story closed: the host brings the character back.
             buttons.push_back({"Regroup with the host", [this]() {
@@ -605,52 +589,6 @@ void CoopMenu::refresh() {
     }
 }
 
-void CoopMenu::showCompanions() {
-    auto &coop = *_game.coop();
-    if (_companionRequest) {
-        if (const auto *result = coop.commandResult(_companionRequest)) {
-            _companionRequest = 0;
-            if (result->accepted) {
-                _companionMessage = "Companion selected.";
-            } else if (result->reason == net::CommandReject::Busy) {
-                _companionMessage = "Try again after the scene or travel finishes.";
-            } else if (result->reason == net::CommandReject::NoSlot) {
-                _companionMessage = "Wait for the host to accept your join request.";
-            } else {
-                _companionMessage = "That companion is unavailable.";
-            }
-        }
-    }
-    auto actor = coop.localObjectForHost(coop.controlledHostId());
-    std::string text = actor ? "You control " + actor->name() + "." : "You are spectating.";
-    if (_companionRequest) {
-        layout("companions-waiting", {}, "Back");
-        showText(text + "\n\nWaiting for the host...");
-        return;
-    }
-    std::vector<std::pair<std::string, std::function<void()>>> buttons;
-    std::string key = "companions";
-    for (const auto &choice : coop.clientCompanionChoices()) {
-        const auto &name = choice.name.empty() ? choice.tag : choice.name;
-        key += ":" + std::to_string(choice.id) + ":" + name;
-        buttons.push_back({name, [this, choice]() {
-            if (auto *session = _game.coop(); session && session->isClient()) {
-                _companionRequest = session->submitRequest(net::CommandType::PickSlot, choice.id, 0, choice.tag);
-                _companionMessage = _companionRequest ? "" : "Could not send the request.";
-            }
-            refresh();
-        }});
-    }
-    if (!_companionMessage.empty()) {
-        text += "\n\n" + _companionMessage;
-    }
-    if (buttons.empty()) {
-        text += "\n\nNo other companion in the active party is available.";
-    }
-    layout(key, std::move(buttons), "Back");
-    showText(text);
-}
-
 std::string CoopMenu::playerName(uint32_t clientId) {
     if (auto *coop = _game.coop()) {
         for (const auto &player : coop->players()) {
@@ -690,10 +628,6 @@ void CoopMenu::openHelp() {
 }
 
 void CoopMenu::closePanel() {
-    if (_panel == Panel::Companions) {
-        _companionRequest = 0;
-        _companionMessage.clear();
-    }
     _copyInternetInvitePending = false;
     _panel = _panel == Panel::Help ? _helpBack : Panel::Session;
 }

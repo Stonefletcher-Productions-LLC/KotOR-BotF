@@ -34,7 +34,7 @@ The launcher preserves `k2merge=0` when it saves settings. It may still detect o
 2. Wait for the installed-file check to finish. A cold check of the large mod setup can take several minutes; a later unchanged scan can reuse its cache. Then start a new campaign or load the copied checkpoint.
 3. Open **Co-op** on the host and choose **Invite players ? Copy direct invite**. The guest chooses **Join by invite** and pastes it. The launcher or `Join.cmd` also accepts the invite. The guest checks its own files before connecting.
 4. Allow `engine.exe` through Windows Firewall for the network being used. Accept each guest's request on the host; ordinary interactive hosting asks for approval by default.
-5. For an immediate test with companions, use a save with two recruits in the active party. In two-player co-op, the guest can choose a companion in the Taris hideout or aboard the Ebon Hawk. During normal area transitions, respond to the ready prompt on each computer.
+5. For an immediate test with companions, use a save with two recruits in the active party. The guest plays their own character and one of the two companions, and presses **Tab** to switch within that pair. During normal area transitions, respond to the ready prompt on each computer.
 
 Keep the host running throughout the session. If a guest cannot connect, check that the host has finished preparing, the address/port is correct, the exact executable path is allowed through the firewall, and both engine and content checks agree. Do not disable the firewall as a troubleshooting shortcut.
 
@@ -63,7 +63,7 @@ Options go on the command line (`engine --game GAME_DIR --host`) or in `reone.cf
 | `coop-server` | empty | The join-code service, `host[:port]`. Default port 27200. |
 | `coop-mode` | `paired` when hosting | `paired` (Host Co-op): two players with two characters each. `story` (Host Three-Player) is retired; an older setting that names it hosts `paired`. Guests follow the host's mode by default. |
 | `coop-name` | empty | Your player name. |
-| `coop-slot` | empty | Guest: the companion tag to ask for. Empty means any. |
+| `coop-slot` | empty | Ignored. Host Co-op gives the guest its partner; the option is kept so older settings still parse. |
 | `coop-password` | empty | Host: guests must send this password. Guest: the password to send. Empty means none. |
 | `coop-ask-join` | -1 | Host: 1 asks Accept/Decline for every new player, 0 never asks. -1 asks, except when running headless. |
 | `coop-host-only-transitions` | 0 | Host: only the host's exit moves the party (no ready check). |

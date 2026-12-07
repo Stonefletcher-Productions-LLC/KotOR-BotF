@@ -37,7 +37,7 @@ The host keeps the campaign save and chooses story replies. Friends join the gam
 
 **Real companions**
 
-Guests play the companions you recruit along the way, not stand-ins. Aboard the Ebon Hawk and in the Taris hideout, they keep playing during ordinary visits.
+The guest plays a companion you recruit along the way, not a stand-in, beside their own character.
 
 </td>
 <td width="33%" valign="top">
@@ -72,9 +72,9 @@ Developed against the KOTOR Community Portal mod build. File verification checks
 
 The host chooses story replies and keeps the campaign save.
 
-**Aboard the Ebon Hawk and in the Taris hideout**, guests can keep playing their companions during ordinary visits. If the host speaks to a guest's companion, the guest spectates until the conversation ends.
+**The guest's partner stays the guest's.** A conversation, a party screen or a scripted character switch never makes the guest's partner the host's leader: the host keeps the protagonist. [Issue #245](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/245)
 
-**When the story requires the protagonist to go alone**, guests can follow the scene as spectators. On the first Dantooine landing, a guest watched the Jedi Council and automatically regained Canderous when the host could choose companions again. On departure, the party picker rechecks who can travel before the host's choices take effect. [Hub playtests and remaining scenarios](docs/dev/campaign-hubs.md)
+**When the story requires the protagonist to go alone**, the guest's character sits the scene out and the guest follows it as a spectator. [Hub playtests and remaining scenarios](docs/dev/campaign-hubs.md)
 
 ## Gameplay screenshots
 
@@ -108,7 +108,7 @@ Captured in the Windows development build of Bonds of the Force with the KOTOR C
 On Windows, open the installer and select **Set up co-op**. Once verification finishes, the same window offers **Launch Game** for the host and **Join** for a guest with a host IP, invite or code. Returning players can also use the **Bonds of the Force Co-op** shortcut.
 
 <p align="center">
-<img src="docs/assets/quick-start.svg" width="100%" alt="Three steps. 1: every player matches their KotOR 1 install, mods and Bonds of the Force build. 2: the host opens Co-op, picks a mode and starts a game or loads a save. 3: the host copies a direct invite and the guest pastes it into Join by invite.">
+<img src="docs/assets/quick-start.svg" width="100%" alt="Three steps. 1: every player matches their KotOR 1 install, mods and Bonds of the Force build. 2: the host opens Co-op, chooses Host Co-op and starts a game or loads a save. 3: the host copies a direct invite and the guest pastes it into Join by invite.">
 </p>
 
 1. **Match your installs.** Each player needs a PC copy of KotOR 1, the same community mods and options, and the same Bonds of the Force build. Use the [latest Windows playtest installer](https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/releases/latest) on every PC, or [build from source](docs/BUILDING.md).
@@ -137,7 +137,7 @@ Found a problem? [Report a playtest bug](https://github.com/Stonefletcher-Produc
 
 **Bonds of the Force is being built for the KOTOR 1 PC setup from the KOTOR Community Portal's mod builds guide.** Pick the spoiler-free guide for a first playthrough or the full guide if you already know the story. Follow the guide's installation order and coordinate optional choices with everyone who will join. [Mod builds guide](https://kotor.neocities.org/modding/mod_builds/) | [KOTOR 1 spoiler-free](https://kotor.neocities.org/modding/mod_builds/k1/spoiler-free) | [KOTOR 1 full](https://kotor.neocities.org/modding/mod_builds/k1/full)
 
-Our recorded setup has **200 installation steps**, including patches and optional choices. We checked that **21,398 game resource files** matched across the source installation and both test copies. On that setup, two guests moved Carth and Canderous independently, saw one another move, and kept their assignments after the host saved and reloaded. Other combinations of mods and the rest of the campaign still need playtesting. [Tested setup and known gaps](docs/dev/mod-compatibility.md)
+Our recorded setup has **200 installation steps**, including patches and optional choices. We checked that **21,398 game resource files** matched across the source installation and both test copies. On that setup, in the retired Host Three-Player, two guests moved Carth and Canderous independently, saw one another move, and kept their assignments after the host saved and reloaded. Other combinations of mods and the rest of the campaign still need playtesting. [Tested setup and known gaps](docs/dev/mod-compatibility.md)
 
 ## Development progress
 

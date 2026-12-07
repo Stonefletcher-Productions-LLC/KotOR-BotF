@@ -77,7 +77,6 @@ private:
         Session,
         Invites,
         Help,
-        Companions,
         ConfirmReconnect // a guest's Quick reconnect, waiting for Reconnect or Cancel
     };
 
@@ -104,8 +103,6 @@ private:
     bool _endRequested {false};
     bool _reconnectRequested {false}; // Quick reconnect confirmed: runs on the next update, as Leave does
     bool _copyInternetInvitePending {false};
-    uint32_t _companionRequest {0};
-    std::string _companionMessage;
     uint32_t _regroupRequest {0}; // the guest's Regroup request, until the host answers
     std::string _regroupMessage;
 
@@ -124,7 +121,6 @@ private:
     View currentView();
     void refresh();
     void openHelp();
-    void showCompanions();
     void closePanel();
     void layout(const std::string &key, std::vector<std::pair<std::string, std::function<void()>>> buttons,
                 const std::string &back);

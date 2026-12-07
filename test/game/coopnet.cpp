@@ -313,6 +313,21 @@ protected:
         ASSERT_TRUE(_game->party().addMember(0, _trask));
     }
 
+    /** A guest's character (Host Co-op) is built from plain classes of the types it names. */
+    void allowGuestClasses() {
+        if (_guestClasses) {
+            return;
+        }
+        _guestClasses = std::make_unique<Classes>(_guestStrings, _guestTwoDas);
+        ON_CALL(_engine.gameModule().classes(), get(_)).WillByDefault(Invoke([this](ClassType type) {
+            auto &made = _guestMade[type];
+            if (!made) {
+                made = std::make_shared<CreatureClass>(type, *_guestClasses, _guestStrings, _guestTwoDas);
+            }
+            return made;
+        }));
+    }
+
     net::CommandReject check(net::CommandType type, uint32_t target = 0, uint32_t controlled = 0, uint32_t actor = 0) {
         net::Command command;
         command.type = type;
@@ -336,7 +351,13 @@ protected:
     std::shared_ptr<Creature> _sith;
     std::shared_ptr<Creature> _farSith;
     std::shared_ptr<Door> _door;
+    NiceMock<MockStrings> _guestStrings;
+    NiceMock<MockTwoDAs> _guestTwoDas;
+    std::unique_ptr<Classes> _guestClasses;
+    std::map<ClassType, std::shared_ptr<CreatureClass>> _guestMade;
 };
+
+static net::GuestCharacter sampleGuest();
 
 TEST_F(CoopNetTest, a_client_drives_only_its_own_live_party_creature) {
     traskJoins();
@@ -1094,16 +1115,70 @@ protected:
         _client.poll();
     }
 
+    void TearDown() override {
+        if (_attached) {
+            _game->setCoopSession(nullptr);
+        }
+    }
+
     virtual void configure(CoopConfig &config) {}
 
     net::Hello hello() {
         net::Hello message;
         message.build = "build-A";
-        message.mode = "story";
+        message.mode.clear(); // the menu follows the host's mode (Host Co-op)
         message.playerName = "Guest";
         message.k1 = {true, 1, 2, 3};
         return message;
     }
+
+    /**
+     * Host Co-op (issue #245: Story Mode is gone): the guest joins with its own
+     * character, and Trask, the party's one companion, is its partner.
+     */
+    void joinWithCharacter() {
+        allowGuestClasses();
+        if (!_game->coop()) {
+            _game->setCoopSession(_session);
+            _attached = true;
+        }
+        if (!_game->party().isMember(*_trask)) {
+            traskJoins();
+        }
+        _client.send(hello());
+        exchange();
+        _client.send(net::SlotRequest());
+        _client.send(sampleGuest());
+        exchange();
+        tick();
+    }
+
+    /** The guest's own character on the host (0: none yet). */
+    uint32_t guestCharacterId() const {
+        auto status = _session->statusJson();
+        const auto &clients = status.at("clients").as_array();
+        if (clients.empty() || !clients[0].as_object().contains("guest")) {
+            return 0;
+        }
+        return static_cast<uint32_t>(clients[0].as_object().at("guest").as_object().at("id").to_number<int64_t>());
+    }
+
+    /**
+     * ...and then plays Trask (Tab, PickSlot), as a Story Mode guest played its
+     * companion: the companion control these tests cover is Host Co-op's now.
+     */
+    void playTrask() {
+        joinWithCharacter();
+        net::Command pick;
+        pick.seq = 0; // the first command: a test's own start at 1
+        pick.type = net::CommandType::PickSlot;
+        pick.actor = guestCharacterId();
+        _client.send(pick);
+        tick();
+        ASSERT_TRUE(_session->isPlayerControlled(_trask->id())) << "the guest plays its partner";
+    }
+
+    bool _attached {false};
 
     void exchange() {
         _session->pollNetwork();
@@ -1301,26 +1376,11 @@ TEST_F(CoopSessionTest, handshake_enforces_effective_k2_merge_and_content_but_al
     }
 }
 
-TEST_F(CoopSessionTest, a_slot_waits_for_a_companion_then_commands_reach_the_host) {
-    _client.send(hello());
-    exchange();
-    ASSERT_EQ(1u, _client.take<net::Welcome>(net::MessageType::Welcome).size());
-    net::SlotRequest request;
-    _client.send(request);
-    exchange();
-    auto slots = _client.take<net::SlotAssign>(net::MessageType::SlotAssign);
-    ASSERT_EQ(1u, slots.size());
-    EXPECT_EQ(net::SlotStatus::Waiting, slots[0].status);
-
-    // Trask joins the party: the next tick hands him to the client.
-    traskJoins();
+// Host Co-op (issue #245): the guest plays its partner; its orders reach the
+// host on the next tick, and one naming the host's character is refused.
+TEST_F(CoopSessionTest, the_guest_s_commands_for_its_partner_reach_the_host) {
+    playTrask();
     _client.inbox.clear();
-    tick();
-    slots = _client.take<net::SlotAssign>(net::MessageType::SlotAssign);
-    ASSERT_EQ(1u, slots.size());
-    EXPECT_EQ(net::SlotStatus::Assigned, slots[0].status);
-    EXPECT_EQ(_trask->id(), slots[0].creatureId);
-    EXPECT_EQ("end_trask", slots[0].tag);
 
     net::Command attack;
     attack.seq = 1;
@@ -2053,12 +2113,7 @@ protected:
 
     /** The guest joins, is given Trask to play, loads and acknowledges. */
     void joinAsTrask() {
-        _client.send(hello());
-        exchange();
-        net::SlotRequest request;
-        _client.send(request);
-        exchange();
-        traskJoins();
+        playTrask();
         for (int i = 0; i < 4; ++i) {
             tick();
         }
@@ -2885,12 +2940,7 @@ TEST_F(CoopNetTest, uses_are_classified_containers_exits_and_conversations) {
 
 TEST_F(CoopSessionTest, a_controlled_companion_leaves_the_ai_until_its_player_drops_and_rejoins) {
     traskJoins();
-    _client.send(hello());
-    exchange();
-    net::SlotRequest request;
-    _client.send(request);
-    exchange();
-    tick();
+    playTrask();
     EXPECT_TRUE(_session->isPlayerControlled(_trask->id()));
     EXPECT_FALSE(_session->isPlayerControlled(_player->id()));
 
@@ -2954,16 +3004,8 @@ protected:
         CoopSessionTest::TearDown();
     }
 
-    void traskTaken() {
-        traskJoins();
-        _client.send(hello());
-        exchange();
-        net::SlotRequest request;
-        _client.send(request);
-        exchange();
-        tick();
-        ASSERT_TRUE(_session->isPlayerControlled(_trask->id()));
-    }
+    // Host Co-op: the guest plays its partner, Trask (issue #245).
+    void traskTaken() { playTrask(); }
 
     // A round the Sith fights against the PC: the party is under attack.
     void sithAttacksPlayer() {
@@ -3029,12 +3071,7 @@ TEST_F(CoopCompanionCombatTest, smarter_companions_never_drive_a_creature_a_play
     _player->setOnEndRound("k_hen_combend01");
     EXPECT_TRUE(companion::usesBrain(*_game, *_trask)) << "an AI companion on the generic script";
     EXPECT_FALSE(companion::usesBrain(*_game, *_player)) << "the host's leader";
-    _client.send(hello());
-    exchange();
-    net::SlotRequest request;
-    _client.send(request);
-    exchange();
-    tick();
+    playTrask();
     ASSERT_TRUE(_session->isPlayerControlled(_trask->id()));
     EXPECT_FALSE(companion::usesBrain(*_game, *_trask)) << "the guest's character";
     // Its end of round runs neither the brain nor the script.
@@ -3072,12 +3109,7 @@ TEST_F(CoopCompanionCombatTest, an_arrived_follower_goes_after_the_leader_again_
 
     // A guest's character is never sent after the host's leader.
     _trask->setFollowingLeader(true);
-    _client.send(hello());
-    exchange();
-    net::SlotRequest request;
-    _client.send(request);
-    exchange();
-    tick();
+    playTrask();
     ASSERT_TRUE(_session->isPlayerControlled(_trask->id()));
     _trask->clearAllActions();
     _trask->setFollowingLeader(true);
@@ -3706,6 +3738,9 @@ public:
         session._clientState = CoopSession::ClientState::Joined;
         session._moduleLoaded = true;
     }
+
+    /** Host Co-op: the guest has made its character and sent it (clientSetGuest). */
+    static void guestSent(CoopSession &session) { session._guestSent = true; }
 
     /** The guest has joined and has loaded the host's module visit \p generation: it decodes that visit's snapshots. */
     static void joinLoadedVisit(CoopSession &session, uint32_t generation) {
@@ -4928,16 +4963,11 @@ TEST_F(CoopSessionTest, a_host_that_asks_holds_a_new_player_until_accepted) {
     config.askToJoin = true;
     _session = std::make_shared<CoopSession>(*_game, config, std::move(host));
     exchange();
-    _client.send(hello());
-    exchange();
-    net::SlotRequest request;
-    _client.send(request);
-    exchange();
-    tick();
+    joinWithCharacter();
     auto players = _session->players();
     ASSERT_EQ(1u, players.size());
     EXPECT_TRUE(players[0].waiting);
-    EXPECT_FALSE(_session->isPlayerControlled(_trask->id())) << "no companion before the host accepts";
+    EXPECT_EQ(0u, guestCharacterId()) << "no character in the world before the host accepts";
     {
         // The request is in the host's join queue (headless: no prompt up).
         auto status = _session->statusJson();
@@ -4950,7 +4980,8 @@ TEST_F(CoopSessionTest, a_host_that_asks_holds_a_new_player_until_accepted) {
     EXPECT_FALSE(_session->answerJoin(players[0].clientId + 1, true)) << "no request from another client";
     ASSERT_TRUE(_session->answerJoin(players[0].clientId, true));
     tick();
-    EXPECT_TRUE(_session->isPlayerControlled(_trask->id()));
+    ASSERT_NE(0u, guestCharacterId());
+    EXPECT_TRUE(_session->isPlayerControlled(guestCharacterId()));
     EXPECT_FALSE(_session->answerJoin(players[0].clientId, true)) << "answered already";
     EXPECT_TRUE(_session->statusJson().at("joinQueue").as_array().empty());
 
@@ -4963,16 +4994,12 @@ TEST_F(CoopSessionTest, a_host_that_asks_holds_a_new_player_until_accepted) {
 TEST_F(CoopSessionTest, a_declined_player_is_told_and_let_go) {
     traskJoins();
     _session->setJoinApprover([](const CoopJoinRequest &) { return false; });
-    _client.send(hello());
-    exchange();
-    net::SlotRequest request;
-    _client.send(request);
-    exchange();
-    tick();
+    joinWithCharacter();
     exchange();
     auto rejects = _client.take<net::Reject>(net::MessageType::Reject);
     ASSERT_EQ(1u, rejects.size());
     EXPECT_EQ(net::RejectReason::Declined, rejects[0].reason);
+    EXPECT_EQ(0u, guestCharacterId());
     EXPECT_FALSE(_session->isPlayerControlled(_trask->id()));
 }
 
@@ -5072,18 +5099,11 @@ TEST(CoopStandIn, a_stand_in_is_not_placed_at_the_mouth_of_an_exit) {
     EXPECT_EQ(0, coopPickPlacementSpot(open, clearance)) << "an area with no exit takes the first spot, as before";
 }
 
-class CoopStoryRosterSessionTest : public CoopSessionTest {
+class CoopPartnerSessionTest : public CoopSessionTest {
 protected:
-    // Most interaction tests exercise a real recruited companion. Solo/spectator
-    // lifecycle is covered separately with the two-client hostile fixture.
-    void join() {
-        if (!_game->party().isMember(*_trask)) traskJoins();
-        _client.send(hello());
-        exchange();
-        net::SlotRequest request;
-        _client.send(request);
-        exchange();
-    }
+    // Host Co-op (issue #245): the guest plays its partner, a real recruited
+    // companion, as a Story Mode guest played the companion it was given.
+    void join() { playTrask(); }
 
     uint32_t controlledId() const {
         return _session->isPlayerControlled(_trask->id()) ? _trask->id() : 0;
@@ -5096,10 +5116,10 @@ protected:
 // stand-in and the guest turns auto-combat on. The stand-in perceived on the
 // 4 s schedule of creatures nobody controls, so the round AI and the plain
 // attack fallback found no target, and the next try came 3 s later.
-class CoopStoryRosterCombatTest : public CoopStoryRosterSessionTest {
+class CoopPartnerCombatTest : public CoopPartnerSessionTest {
 protected:
     void SetUp() override {
-        CoopStoryRosterSessionTest::SetUp();
+        CoopPartnerSessionTest::SetUp();
         ON_CALL(_engine.gameModule().reputes(), getIsEnemy(An<const Creature &>(), An<const Creature &>()))
             .WillByDefault(Invoke([](const Creature &source, const Creature &target) {
                 return (source.faction() == Faction::Hostile1) != (target.faction() == Faction::Hostile1);
@@ -5110,7 +5130,7 @@ protected:
 
     void TearDown() override {
         _game->setCoopSession(nullptr);
-        CoopStoryRosterSessionTest::TearDown();
+        CoopPartnerSessionTest::TearDown();
     }
 
     std::shared_ptr<Creature> assignedCompanion() {
@@ -5137,7 +5157,7 @@ protected:
     }
 };
 
-TEST_F(CoopStoryRosterCombatTest, auto_combat_on_beside_a_hostile_that_just_appeared_attacks_on_the_first_try) {
+TEST_F(CoopPartnerCombatTest, auto_combat_on_beside_a_hostile_that_just_appeared_attacks_on_the_first_try) {
     auto standIn = assignedCompanion();
     ASSERT_TRUE(standIn);
     auto foe = addCreature("fresh_sith", standIn->position() + glm::vec3(3.0f, 1.0f, 0.0f), Faction::Hostile1);
@@ -5151,7 +5171,7 @@ TEST_F(CoopStoryRosterCombatTest, auto_combat_on_beside_a_hostile_that_just_appe
     EXPECT_FALSE(standIn->getCurrentAction()->isUserAction()) << "the AI's order, which the player's own replaces";
 }
 
-TEST_F(CoopStoryRosterCombatTest, the_fallback_attacks_a_hostile_in_clear_sight_before_perception_has_it) {
+TEST_F(CoopPartnerCombatTest, the_fallback_attacks_a_hostile_in_clear_sight_before_perception_has_it) {
     auto standIn = assignedCompanion();
     ASSERT_TRUE(standIn);
     auto foe = addCreature("fresh_sith", standIn->position() + glm::vec3(3.0f, 1.0f, 0.0f), Faction::Hostile1);
@@ -5168,7 +5188,7 @@ TEST_F(CoopStoryRosterCombatTest, the_fallback_attacks_a_hostile_in_clear_sight_
     EXPECT_EQ(foe, attackTarget(*standIn));
 }
 
-TEST_F(CoopStoryRosterCombatTest, a_guest_s_auto_combat_tries_again_a_second_after_a_round_that_queued_nothing) {
+TEST_F(CoopPartnerCombatTest, a_guest_s_auto_combat_tries_again_a_second_after_a_round_that_queued_nothing) {
     auto standIn = assignedCompanion();
     ASSERT_TRUE(standIn);
     standIn->setOnEndRound("k_ai_test_round");
@@ -5212,7 +5232,7 @@ TEST_F(CoopStoryRosterCombatTest, a_guest_s_auto_combat_tries_again_a_second_aft
     EXPECT_EQ(foe, attackTarget(*standIn));
 }
 
-TEST_F(CoopStoryRosterCombatTest, auto_combat_leaves_the_guest_s_own_order_running) {
+TEST_F(CoopPartnerCombatTest, auto_combat_leaves_the_guest_s_own_order_running) {
     auto standIn = assignedCompanion();
     ASSERT_TRUE(standIn);
     auto foe = addCreature("fresh_sith", standIn->position() + glm::vec3(3.0f, 1.0f, 0.0f), Faction::Hostile1);
@@ -5264,7 +5284,7 @@ static net::Steer steerMessage(uint32_t seq, uint32_t actor, bool moving, float 
 // Re-review of #272, bug 1, over a link that stalls: the guest keeps
 // steering, with a turn every half second, through a stall past the host's
 // timeout and its saved ticks; the backlog then arrives at once.
-class CoopSteerStallTest : public CoopStoryRosterSessionTest {
+class CoopSteerStallTest : public CoopPartnerSessionTest {
 protected:
     void SetUp() override {
         CoopNetTest::SetUp();
@@ -5439,7 +5459,7 @@ TEST_F(CoopSteerStallTest, keys_land_at_their_own_ticks_again_after_a_six_second
 
 
 
-TEST_F(CoopStoryRosterSessionTest, movement_keys_steer_the_companion_directly_each_tick_until_a_stop) {
+TEST_F(CoopPartnerSessionTest, movement_keys_steer_the_companion_directly_each_tick_until_a_stop) {
     _player->setMaxHitPoints(30);
     _player->setCurrentHitPoints(30);
     join();
@@ -5489,7 +5509,7 @@ TEST_F(CoopStoryRosterSessionTest, movement_keys_steer_the_companion_directly_ea
 // Protocol 28 (client-side prediction): the host steps a guest's inputs from
 // the guest's own input ticks, says in each snapshot how far it got, and a
 // stop that arrives after its tick takes back the steps past it.
-TEST_F(CoopStoryRosterSessionTest, the_host_steps_from_the_guest_s_input_ticks_and_says_how_far_it_got) {
+TEST_F(CoopPartnerSessionTest, the_host_steps_from_the_guest_s_input_ticks_and_says_how_far_it_got) {
     _player->setMaxHitPoints(30);
     _player->setCurrentHitPoints(30);
     join();
@@ -5537,7 +5557,7 @@ TEST_F(CoopStoryRosterSessionTest, the_host_steps_from_the_guest_s_input_ticks_a
 // Review of #272, finding 1: a keepalive that arrived after its tick
 // rewound the host's steps and stepped them again under the same keys. A step
 // into a trigger, stepped again from outside, ran the trigger's OnEnter twice.
-TEST_F(CoopStoryRosterSessionTest, a_late_keepalive_or_change_does_not_run_a_trigger_s_on_enter_again) {
+TEST_F(CoopPartnerSessionTest, a_late_keepalive_or_change_does_not_run_a_trigger_s_on_enter_again) {
     _player->setMaxHitPoints(30);
     _player->setCurrentHitPoints(30);
     join();
@@ -5621,7 +5641,7 @@ std::shared_ptr<Trigger> squareTrigger(Game &game, const glm::vec3 &centre) {
 // Re-review of #272: a trigger, a mine or an area of effect created around
 // the running creature after it stepped in. The step crossed nothing when
 // taken, so a late change rewound past it and stepped in again.
-TEST_F(CoopStoryRosterSessionTest, a_late_change_is_not_rewound_past_a_step_into_a_trigger_created_since) {
+TEST_F(CoopPartnerSessionTest, a_late_change_is_not_rewound_past_a_step_into_a_trigger_created_since) {
     _player->setMaxHitPoints(30);
     _player->setCurrentHitPoints(30);
     join();
@@ -5672,7 +5692,7 @@ TEST_F(CoopStoryRosterSessionTest, a_late_change_is_not_rewound_past_a_step_into
 
 // The same for leaving: a late change is not rewound past a step out of a
 // trigger, or its OnExit runs twice.
-TEST_F(CoopStoryRosterSessionTest, a_late_change_does_not_run_a_trigger_s_on_exit_again) {
+TEST_F(CoopPartnerSessionTest, a_late_change_does_not_run_a_trigger_s_on_exit_again) {
     _player->setMaxHitPoints(30);
     _player->setCurrentHitPoints(30);
     join();
@@ -5725,7 +5745,7 @@ TEST_F(CoopStoryRosterSessionTest, a_late_change_does_not_run_a_trigger_s_on_exi
 // Review of #272, finding 2: paused, the host kept a guest's inputs and, on
 // unpausing, stepped through all of them: the creature ran on with the keys
 // long up.
-TEST_F(CoopStoryRosterSessionTest, keys_held_through_the_host_s_pause_do_not_walk_after_it) {
+TEST_F(CoopPartnerSessionTest, keys_held_through_the_host_s_pause_do_not_walk_after_it) {
     _player->setMaxHitPoints(30);
     _player->setCurrentHitPoints(30);
     join();
@@ -5770,7 +5790,7 @@ TEST_F(CoopStoryRosterSessionTest, keys_held_through_the_host_s_pause_do_not_wal
 // stop and the start in retransmit resumed the run under the keys held
 // before. Each steer names the newest start or stop sent; one ahead of it
 // waits for it, as a lost one would.
-TEST_F(CoopStoryRosterSessionTest, a_keepalive_ahead_of_the_start_before_it_is_dropped_until_that_is_in) {
+TEST_F(CoopPartnerSessionTest, a_keepalive_ahead_of_the_start_before_it_is_dropped_until_that_is_in) {
     _player->setMaxHitPoints(30);
     _player->setCurrentHitPoints(30);
     join();
@@ -5822,7 +5842,7 @@ TEST_F(CoopStoryRosterSessionTest, a_keepalive_ahead_of_the_start_before_it_is_d
 
 // Re-review of #272, bug 2: a keepalive of the run before, arriving after its
 // stop and the next start, went in and stepped ticks the guest stood still.
-TEST_F(CoopStoryRosterSessionTest, a_keepalive_of_the_run_before_is_spent_after_its_stop_and_the_next_start) {
+TEST_F(CoopPartnerSessionTest, a_keepalive_of_the_run_before_is_spent_after_its_stop_and_the_next_start) {
     _player->setMaxHitPoints(30);
     _player->setCurrentHitPoints(30);
     join();
@@ -5864,7 +5884,7 @@ TEST_F(CoopStoryRosterSessionTest, a_keepalive_of_the_run_before_is_spent_after_
 // a hitch holds it); a guest still holding keys sends on. After it, the host
 // stayed as far behind as it had been held, and every key went in that late.
 // Now it skips what it cannot pay for, and the next key lands at its tick.
-TEST_F(CoopStoryRosterSessionTest, keys_sent_while_the_host_ran_no_ticks_are_skipped_and_the_next_key_lands_at_its_tick) {
+TEST_F(CoopPartnerSessionTest, keys_sent_while_the_host_ran_no_ticks_are_skipped_and_the_next_key_lands_at_its_tick) {
     _player->setMaxHitPoints(30);
     _player->setCurrentHitPoints(30);
     join();
@@ -5929,7 +5949,7 @@ TEST_F(CoopStoryRosterSessionTest, keys_sent_while_the_host_ran_no_ticks_are_ski
     EXPECT_EQ(rewound, status.at("rewound").to_number<int64_t>()) << "in time: nothing taken back";
 }
 
-TEST_F(CoopStoryRosterSessionTest, steering_names_only_the_guest_s_own_creature_and_waits_out_conversations) {
+TEST_F(CoopPartnerSessionTest, steering_names_only_the_guest_s_own_creature_and_waits_out_conversations) {
     _player->setMaxHitPoints(30);
     _player->setCurrentHitPoints(30);
     join();
@@ -5958,7 +5978,7 @@ TEST_F(CoopStoryRosterSessionTest, steering_names_only_the_guest_s_own_creature_
 }
 
 
-TEST_F(CoopStoryRosterSessionTest, the_keys_win_over_an_attack_the_player_did_not_order) {
+TEST_F(CoopPartnerSessionTest, the_keys_win_over_an_attack_the_player_did_not_order) {
     _player->setMaxHitPoints(30);
     _player->setCurrentHitPoints(30);
     join();
@@ -5988,7 +6008,7 @@ TEST_F(CoopStoryRosterSessionTest, the_keys_win_over_an_attack_the_player_did_no
     EXPECT_NEAR(companion->runSpeed() * _game->tickSeconds(), glm::distance(start, companion->position()), 1e-3f);
 }
 
-TEST_F(CoopStoryRosterSessionTest, moving_updates_over_the_rate_are_counted_not_dropped_and_stops_go_through) {
+TEST_F(CoopPartnerSessionTest, moving_updates_over_the_rate_are_counted_not_dropped_and_stops_go_through) {
     _player->setMaxHitPoints(30);
     _player->setCurrentHitPoints(30);
     join();
@@ -6014,51 +6034,25 @@ TEST_F(CoopStoryRosterSessionTest, moving_updates_over_the_rate_are_counted_not_
 // is a companion's, and the guest was given T3 too ("client 1 (Guest) controls
 // t3m4"). The character the host controls is never a guest's; for the story's
 // solo the guest watches (coopSwitchedControlRule).
-TEST_F(CoopStoryRosterSessionTest, a_guest_is_never_given_the_character_a_script_hands_the_host) {
-    EXPECT_EQ(CoopStandInRule::Watch, coopSwitchedControlRule());
-    _game->party().addAvailableMember(0, _trask);
-    _game->party().switchControlTo(0, _trask, _player, false);
-    ASSERT_EQ(_trask, _game->party().player());
-    ASSERT_TRUE(_game->party().isMember(*_trask));
-    join();
-    tick();
-    tick();
-    for (const auto &slot : slots()) {
-        EXPECT_NE(_trask->id(), slot.creatureId) << "the host's own character, sent as " << net::slotStatusName(slot.status);
-    }
-    EXPECT_EQ(0u, controlledId()) << "the story's solo stays a solo";
-    auto status = _session->statusJson();
-    EXPECT_FALSE(status.at("clients").as_array()[0].as_object().at("controlled").as_bool()) << boost::json::serialize(status);
-    EXPECT_FALSE(_session->isPlayerControlled(_trask->id()));
-
-    // Control comes back to the PC (k_plev_freeparty): the PC is alone again
-    // and the guest remains a spectator until an actual companion is active.
-    _game->party().switchControlTo(kNpcPlayer, _player, _trask, false);
-    tick();
-    EXPECT_EQ(0u, controlledId()) << boost::json::serialize(_session->statusJson());
-}
-
-TEST_F(CoopStoryRosterSessionTest, a_guest_s_companion_handed_to_the_host_by_a_script_is_released) {
+// Issue #245: Story Mode let a conversation's character switch (and the
+// party screens) make the host's leader a guest's companion, which then left
+// the guest. In Host Co-op the guest's partner is never the host's to lead:
+// the PC keeps the lead and the guest keeps its partner.
+TEST_F(CoopPartnerSessionTest, a_post_dialog_switch_never_hands_the_host_the_guest_s_partner) {
     traskJoins();
     join();
     tick();
-    auto sent = slots();
-    ASSERT_FALSE(sent.empty());
-    ASSERT_EQ(net::SlotStatus::Assigned, sent.back().status);
-    ASSERT_EQ(_trask->id(), sent.back().creatureId);
     ASSERT_TRUE(_session->isPlayerControlled(_trask->id()));
+    const auto leader = _game->party().getLeader();
+    ASSERT_NE(_trask, leader);
+    EXPECT_FALSE(_game->party().canPlayerLead(*_trask)) << "the guest's partner";
 
-    _game->party().switchControlTo(0, _trask, _player, false);
-    ASSERT_EQ(_trask, _game->party().player());
-    _client.inbox.clear();
+    _game->setPostDialogCharacterSwitch(_trask);
+    _game->finishPostDialogCharacterSwitch();
+    EXPECT_EQ(leader, _game->party().getLeader()) << "the host keeps its own leader";
     tick();
-    sent = slots();
-    ASSERT_FALSE(sent.empty());
-    EXPECT_EQ(net::SlotStatus::Released, sent.back().status);
-    EXPECT_FALSE(_session->isPlayerControlled(_trask->id()));
-    EXPECT_EQ(0u, controlledId());
+    EXPECT_TRUE(_session->isPlayerControlled(_trask->id())) << "the guest keeps its partner";
 }
-
 
 // Co-op completeness: shared inventory, character sheet, barks, level-up, equipment
 
@@ -6157,7 +6151,7 @@ TEST(CoopCompleteness, level_up_choices_round_trip_and_refuse_junk) {
     }
 }
 
-TEST_F(CoopStoryRosterSessionTest, the_client_s_companion_orders_are_checked_on_the_host) {
+TEST_F(CoopPartnerSessionTest, the_client_s_companion_orders_are_checked_on_the_host) {
     traskJoins();
     join();
     tick();
@@ -6192,28 +6186,26 @@ TEST_F(CoopStoryRosterSessionTest, the_client_s_companion_orders_are_checked_on_
 }
 
 
-TEST_F(CoopStoryRosterSessionTest, the_shared_inventory_and_the_companion_sheet_reach_the_client) {
+TEST_F(CoopPartnerSessionTest, the_shared_inventory_and_the_companion_sheet_reach_the_client) {
     traskJoins();
     _player->addItem("g_i_medeqpmnt01", 2);
     join();
-    _client.inbox.clear();
     tick();
-    auto inventories = _client.take<net::SharedInventory>(net::MessageType::SharedInventory);
     auto sheets = _client.take<net::CharacterSheet>(net::MessageType::CharacterSheet);
     // The fixture's items have no template file; what matters is that the
-    // host tells the client its companion's sheet, and says it only again
-    // when something changes.
-    ASSERT_EQ(1u, sheets.size());
-    EXPECT_EQ(_trask->id(), sheets[0].creature);
-    EXPECT_FALSE(sheets[0].levelUp);
-    EXPECT_LE(inventories.size(), 1u);
+    // host tells the client the sheet of the character it plays (its own
+    // character's first, then its partner's), and says it only again when
+    // something changes.
+    ASSERT_FALSE(sheets.empty());
+    EXPECT_EQ(_trask->id(), sheets.back().creature);
+    EXPECT_FALSE(sheets.back().levelUp);
     _client.inbox.clear();
     tick();
     EXPECT_TRUE(_client.take<net::CharacterSheet>(net::MessageType::CharacterSheet).empty());
     EXPECT_TRUE(_client.take<net::SharedInventory>(net::MessageType::SharedInventory).empty());
 }
 
-TEST_F(CoopStoryRosterSessionTest, host_barks_go_to_every_client) {
+TEST_F(CoopPartnerSessionTest, host_barks_go_to_every_client) {
     join();
     _client.inbox.clear();
     _session->onBark("Halt!", 3.0f);
@@ -9979,7 +9971,7 @@ TEST_F(CoopFreeSessionTest, a_declined_guest_is_told_and_let_go) {
     EXPECT_EQ(net::RejectReason::Declined, rejects[0].reason);
 }
 
-TEST_F(CoopStoryRosterSessionTest, a_player_s_creature_counts_as_the_pc_for_door_and_trigger_scripts) {
+TEST_F(CoopPartnerSessionTest, a_player_s_creature_counts_as_the_pc_for_door_and_trigger_scripts) {
     traskJoins();
     join();
     tick();
@@ -10263,7 +10255,7 @@ protected:
     net::Hello hello(const std::string &name, uint64_t token = 0) {
         net::Hello message;
         message.build = "build-A";
-        message.mode = "story";
+        message.mode.clear(); // the menu follows the host's mode (Host Co-op)
         message.playerName = name;
         message.k1 = {true, 1, 2, 3};
         message.rejoinToken = token;
@@ -10326,9 +10318,56 @@ protected:
         return {};
     }
 
+    /**
+     * Host Co-op (issue #245): the player asks for its place, brings its own
+     * character and then plays its partner (Tab, PickSlot), as a Story Mode
+     * guest played the companion it was given. Returns the partner's id (0:
+     * the player has no character yet, e.g. waiting for the host's Accept).
+     */
+    uint32_t seat(net::ConnectionId connection) {
+        allowGuestClasses();
+        if (!_game->coop()) {
+            _game->setCoopSession(_session);
+            _attached = true;
+        }
+        if (!_game->party().isMember(*_trask)) {
+            traskJoins();
+        }
+        say(connection, net::SlotRequest {});
+        say(connection, sampleGuest());
+        exchange();
+        tick();
+        uint32_t guest = 0;
+        const auto status = _session->statusJson(); // held: the loop reads into it
+        for (const auto &entry : status.at("clients").as_array()) {
+            if (entry.as_object().contains("guest")) {
+                guest = static_cast<uint32_t>(entry.as_object().at("guest").as_object().at("id").to_number<int64_t>());
+            }
+        }
+        if (!guest) {
+            return 0;
+        }
+        net::Command pick;
+        pick.seq = 0; // the first command: a test's own start at 1
+        pick.type = net::CommandType::PickSlot;
+        pick.actor = guest;
+        say(connection, pick);
+        exchange();
+        tick();
+        auto slot = lastSlot(connection);
+        return slot && slot->status == net::SlotStatus::Assigned ? slot->creatureId : 0;
+    }
+
+    void TearDown() override {
+        if (_attached) {
+            _game->setCoopSession(nullptr);
+        }
+    }
+
     FakeHostTransport *_fake {nullptr};
     std::shared_ptr<CoopSession> _session;
     std::shared_ptr<Creature> _mission;
+    bool _attached {false};
 };
 
 TEST_F(CoopHostileTest, nothing_a_client_sends_before_hello_gets_it_anything) {
@@ -10458,23 +10497,16 @@ TEST_F(CoopHostileTest, every_command_type_from_a_player_with_no_companion_chang
 TEST_F(CoopHostileTest, a_client_cannot_command_a_creature_it_does_not_control) {
     bothJoinTheParty();
     join(1, "Alice");
-    join(2, "Bob");
-    net::SlotRequest slot;
-    say(1, slot);
-    say(2, slot);
-    exchange();
-    tick();
+    seat(1); // Host Co-op: one guest, playing its partner (issue #245)
     auto alice = lastSlot(1);
-    auto bob = lastSlot(2);
-    ASSERT_TRUE(alice && bob);
+    ASSERT_TRUE(alice);
     ASSERT_EQ(net::SlotStatus::Assigned, alice->status);
-    ASSERT_EQ(net::SlotStatus::Assigned, bob->status);
-    ASSERT_NE(alice->creatureId, bob->creatureId);
+    const uint32_t other = alice->creatureId == _trask->id() ? _mission->id() : _trask->id();
 
-    // Alice tries Bob's companion, the host's character, a hostile, a far creature,
-    // an id that does not exist, and the largest id there is.
+    // Alice tries the companion that is not her partner, the host's character, a
+    // hostile, a far creature, an id that does not exist, and the largest id there is.
     uint32_t seq = 100;
-    for (uint32_t actor : {bob->creatureId, _player->id(), _sith->id(), _farSith->id(), 0u, 424242u, UINT32_MAX}) {
+    for (uint32_t actor : {other, _player->id(), _sith->id(), _farSith->id(), 0u, 424242u, UINT32_MAX}) {
         net::Command command;
         command.seq = ++seq;
         command.type = net::CommandType::MoveTo;
@@ -10512,7 +10544,7 @@ TEST_F(CoopHostileTest, oversized_empty_and_wrong_direction_messages_are_violati
         _fake->deliver(1, message);
     }
     // Messages only a host sends.
-    _fake->deliver(1, net::encode(net::Welcome {1, 1, 30, "story", 0}));
+    _fake->deliver(1, net::encode(net::Welcome {1, 1, 30, "paired", 0}));
     _fake->deliver(1, net::encode(net::Notice {net::NoticeKind::Info, "hi"}));
     exchange();
 
@@ -10599,9 +10631,7 @@ TEST_F(CoopHostileTest, a_message_the_transport_refused_for_its_size_is_a_violat
     exchange();
     EXPECT_EQ(1, stat("Guest", "violations"));
     // Legitimate traffic still flows after the budget and refusals.
-    say(1, net::SlotRequest());
-    exchange();
-    tick();
+    seat(1);
     ASSERT_TRUE(lastSlot(1));
     EXPECT_EQ(net::SlotStatus::Assigned, lastSlot(1)->status);
     net::Command move;
@@ -10612,7 +10642,7 @@ TEST_F(CoopHostileTest, a_message_the_transport_refused_for_its_size_is_a_violat
     say(1, move);
     exchange();
     tick();
-    EXPECT_EQ(1, stat("Guest", "commandsAccepted"));
+    EXPECT_EQ(2, stat("Guest", "commandsAccepted")) << "the move, and the Tab (PickSlot) that seated it";
 }
 
 TEST_F(CoopHostileTest, packets_from_a_connection_the_host_never_saw_are_ignored) {
@@ -10639,11 +10669,8 @@ TEST_F(CoopHostileTest, packets_from_a_connection_the_host_never_saw_are_ignored
 TEST_F(CoopHostileTest, acks_that_arrive_late_twice_or_for_snapshots_never_sent_do_not_move_the_base) {
     traskJoins();
     join(1, "Guest");
-    net::SlotRequest slot;
-    say(1, slot);
-    exchange();
+    seat(1);
     ASSERT_TRUE(_session->statusJson().at("clients").as_array().size() == 1);
-    tick();
     tick();
     tick();
     auto snapshots = _fake->received<net::Snapshot>(1, net::MessageType::Snapshot);
@@ -10674,10 +10701,7 @@ TEST_F(CoopHostileTest, acks_that_arrive_late_twice_or_for_snapshots_never_sent_
 TEST_F(CoopHostileTest, a_replayed_or_reordered_command_is_not_run_a_second_time) {
     traskJoins();
     join(1, "Guest");
-    net::SlotRequest slot;
-    say(1, slot);
-    exchange();
-    tick();
+    seat(1);
     ASSERT_TRUE(lastSlot(1) && lastSlot(1)->status == net::SlotStatus::Assigned);
 
     auto moveTo = [&](uint32_t seq, float x) {
@@ -10715,19 +10739,14 @@ TEST_F(CoopHostileTest, a_rejoin_with_the_players_token_replaces_the_old_connect
     traskJoins();
     uint64_t token = join(1, "Alice");
     ASSERT_NE(0u, token);
-    net::SlotRequest slot;
-    say(1, slot);
-    exchange();
-    tick();
+    seat(1);
     ASSERT_TRUE(_session->isPlayerControlled(_trask->id()));
 
     // The old connection is still open when the same player comes back.
     uint64_t again = join(2, "Alice", token);
     EXPECT_EQ(token, again) << "the same player keeps the same token";
     EXPECT_TRUE(_fake->wasClosedByHost(1));
-    say(2, slot);
-    exchange();
-    tick();
+    seat(2);
     ASSERT_TRUE(lastSlot(2));
     EXPECT_EQ(_trask->id(), lastSlot(2)->creatureId);
     EXPECT_TRUE(clientStatus("Alice").at("trusted").as_bool());
@@ -10741,7 +10760,6 @@ TEST_F(CoopHostileTest, a_pending_join_reconnecting_with_its_own_token_stays_pen
     config.role = CoopRole::Host;
     config.build = "build-A";
     config.k1 = {true, 1, 2, 3};
-    config.maxClients = 8;
     config.askToJoin = true;
     _session = std::make_shared<CoopSession>(*_game, config, std::move(fake));
     _session->pollNetwork();
@@ -10749,10 +10767,7 @@ TEST_F(CoopHostileTest, a_pending_join_reconnecting_with_its_own_token_stays_pen
 
     uint64_t token = join(1, "Alice");
     ASSERT_NE(0u, token);
-    net::SlotRequest slot;
-    say(1, slot);
-    exchange();
-    tick();
+    EXPECT_EQ(0u, seat(1)) << "waiting for the host";
     ASSERT_FALSE(_session->isPlayerControlled(_trask->id())) << "waiting for the host";
     ASSERT_EQ(1u, _session->players().size());
     ASSERT_TRUE(_session->players()[0].waiting);
@@ -10761,9 +10776,7 @@ TEST_F(CoopHostileTest, a_pending_join_reconnecting_with_its_own_token_stays_pen
     uint64_t again = join(2, "Alice", token);
     EXPECT_EQ(token, again) << "the token still identifies Alice";
     EXPECT_TRUE(_fake->wasClosedByHost(1));
-    say(2, slot);
-    exchange();
-    tick();
+    EXPECT_EQ(0u, seat(2));
     tick();
     EXPECT_FALSE(_session->isPlayerControlled(_trask->id())) << "no companion without the host's Accept";
     EXPECT_FALSE(clientStatus("Alice").at("trusted").as_bool());
@@ -10776,18 +10789,15 @@ TEST_F(CoopHostileTest, a_pending_join_reconnecting_with_its_own_token_stays_pen
 
     ASSERT_TRUE(_session->answerJoin(players[0].clientId, true));
     tick();
-    EXPECT_TRUE(_session->isPlayerControlled(_trask->id()));
     ASSERT_TRUE(lastSlot(2));
-    EXPECT_EQ(_trask->id(), lastSlot(2)->creatureId);
+    EXPECT_EQ(net::SlotStatus::Guest, lastSlot(2)->status) << "accepted: her own character comes into the world";
+    EXPECT_TRUE(_session->isPlayerControlled(lastSlot(2)->creatureId));
 
-    // Once accepted, a reconnect with the token is trusted and keeps Trask.
+    // Once accepted, a reconnect with the token is trusted and is given Trask again.
     EXPECT_EQ(token, join(3, "Alice", token));
     EXPECT_TRUE(clientStatus("Alice").at("trusted").as_bool());
-    say(3, slot);
-    exchange();
-    tick();
-    ASSERT_TRUE(lastSlot(3));
-    EXPECT_EQ(_trask->id(), lastSlot(3)->creatureId);
+    EXPECT_EQ(_trask->id(), seat(3));
+    EXPECT_TRUE(_session->isPlayerControlled(_trask->id()));
 }
 
 TEST_F(CoopHostileTest, a_join_waiting_for_the_host_cannot_pause_or_answer_a_ready_check) {
@@ -10797,15 +10807,12 @@ TEST_F(CoopHostileTest, a_join_waiting_for_the_host_cannot_pause_or_answer_a_rea
     config.role = CoopRole::Host;
     config.build = "build-A";
     config.k1 = {true, 1, 2, 3};
-    config.maxClients = 8;
     config.askToJoin = true;
     _session = std::make_shared<CoopSession>(*_game, config, std::move(fake));
     _session->pollNetwork();
     traskJoins();
     join(1, "Alice");
-    say(1, net::SlotRequest());
-    exchange();
-    tick();
+    EXPECT_EQ(0u, seat(1));
     ASSERT_TRUE(_session->players()[0].waiting);
     EXPECT_FALSE(_session->interceptTransition("test_next", "", 0, 0));
     EXPECT_FALSE(_session->requestReturnTrip());
@@ -10832,53 +10839,6 @@ TEST_F(CoopHostileTest, a_join_waiting_for_the_host_cannot_pause_or_answer_a_rea
     EXPECT_TRUE(_game->isPaused()) << "an accepted player pauses as before";
 }
 
-TEST_F(CoopHostileTest, approved_spectators_can_vote_without_waiting_for_pending_joins) {
-    auto fake = std::make_unique<FakeHostTransport>();
-    _fake = fake.get();
-    CoopConfig config;
-    config.role = CoopRole::Host;
-    config.build = "build-A";
-    config.k1 = {true, 1, 2, 3};
-    config.askToJoin = true;
-    _session = std::make_shared<CoopSession>(*_game, config, std::move(fake));
-    _session->pollNetwork();
-
-    ASSERT_NE(0u, join(1, "Alice"));
-    say(1, net::SlotRequest {});
-    exchange();
-    tick();
-    ASSERT_TRUE(_session->answerJoin(_session->players()[0].clientId, true));
-    tick();
-    ASSERT_TRUE(lastSlot(1));
-    EXPECT_EQ(0u, lastSlot(1)->creatureId) << "Alice is an approved spectator";
-
-    ASSERT_NE(0u, join(2, "Bob"));
-    say(2, net::SlotRequest {});
-    exchange();
-    tick();
-    ASSERT_TRUE(_session->interceptTransition("test_next", "", 0, 0));
-
-    auto checks = _fake->received<net::ReadyCheck>(1, net::MessageType::ReadyCheck);
-    ASSERT_FALSE(checks.empty());
-    ASSERT_EQ(2u, checks.back().players.size());
-    EXPECT_TRUE(_fake->received<net::ReadyCheck>(2, net::MessageType::ReadyCheck).empty());
-    net::Command answer;
-    answer.seq = 1;
-    answer.type = net::CommandType::Ready;
-    answer.target = checks.back().id;
-    answer.param = 1;
-    say(1, answer);
-    exchange();
-    tick();
-
-    const auto results = _fake->received<net::CommandResult>(1, net::MessageType::CommandResult);
-    ASSERT_FALSE(results.empty());
-    EXPECT_TRUE(results.back().accepted);
-    checks = _fake->received<net::ReadyCheck>(1, net::MessageType::ReadyCheck);
-    ASSERT_FALSE(checks.empty());
-    EXPECT_EQ(net::ReadyState::Passed, checks.back().state);
-}
-
 TEST_F(CoopHostileTest, a_stolen_token_with_another_name_does_not_throw_the_owner_off) {
     traskJoins();
     uint64_t token = join(1, "Alice");
@@ -10887,7 +10847,8 @@ TEST_F(CoopHostileTest, a_stolen_token_with_another_name_does_not_throw_the_owne
     uint64_t attacker = join(2, "Mallory", token);
     EXPECT_FALSE(_fake->wasClosedByHost(1)) << "the token belongs to Alice, not to a client calling itself Mallory";
     EXPECT_NE(token, attacker) << "a token is not handed to a different name";
-    EXPECT_FALSE(clientStatus("Mallory").at("trusted").as_bool());
+    // Host Co-op has one guest seat, so Mallory is turned away as the game is full.
+    EXPECT_TRUE(clientStatus("Mallory").empty() || !clientStatus("Mallory").at("trusted").as_bool());
 }
 
 TEST_F(CoopHostileTest, forged_and_stale_tokens_are_just_new_players) {
@@ -10897,54 +10858,21 @@ TEST_F(CoopHostileTest, forged_and_stale_tokens_are_just_new_players) {
 
     for (uint64_t forged : {uint64_t(1), alice + 1, ~alice, UINT64_MAX}) {
         net::ConnectionId connection = 10 + static_cast<net::ConnectionId>(forged & 0xff);
+        // Host Co-op has one guest seat: Eve is turned away (0), never handed Alice's place.
         uint64_t token = join(connection, "Eve", forged);
-        EXPECT_NE(0u, token);
         EXPECT_NE(forged, token) << "a token the host never issued is not honoured";
         EXPECT_FALSE(_fake->wasClosedByHost(1));
-        EXPECT_FALSE(clientStatus("Eve").empty() ? clientStatus("Eve").at("trusted").as_bool() : false);
+        EXPECT_FALSE(!clientStatus("Eve").empty() && clientStatus("Eve").at("trusted").as_bool());
         _fake->drop(connection);
         exchange();
     }
-}
-
-TEST_F(CoopHostileTest, a_stranger_using_a_dropped_players_name_does_not_inherit_their_companion) {
-    traskJoins();
-    uint64_t token = join(1, "Alice");
-    net::SlotRequest slot;
-    say(1, slot);
-    exchange();
-    tick();
-    ASSERT_TRUE(_session->isPlayerControlled(_trask->id()));
-    _fake->drop(1);
-    exchange();
-    tick();
-    ASSERT_FALSE(_session->isPlayerControlled(_trask->id())) << "the AI holds Trask for Alice";
-
-    // Somebody else arrives calling themselves Alice, without her token.
-    join(2, "Alice");
-    say(2, slot);
-    exchange();
-    tick();
-    EXPECT_FALSE(_session->isPlayerControlled(_trask->id())) << "Trask is reserved for the holder of Alice's token";
-
-    // Alice herself comes back with it.
-    join(3, "Alice", token);
-    say(3, slot);
-    exchange();
-    tick();
-    EXPECT_TRUE(_session->isPlayerControlled(_trask->id()));
-    ASSERT_TRUE(lastSlot(3));
-    EXPECT_EQ(_trask->id(), lastSlot(3)->creatureId);
 }
 
 TEST_F(CoopHostileTest, joining_and_leaving_over_and_over_cannot_use_up_the_rejoin_tokens) {
     traskJoins();
     uint64_t token = join(1, "Alice");
     ASSERT_NE(0u, token);
-    net::SlotRequest slot;
-    say(1, slot);
-    exchange();
-    tick();
+    seat(1);
     ASSERT_TRUE(_session->isPlayerControlled(_trask->id()));
     _fake->drop(1);
     exchange();
@@ -10963,17 +10891,10 @@ TEST_F(CoopHostileTest, joining_and_leaving_over_and_over_cannot_use_up_the_rejo
 TEST_F(CoopHostileTest, a_storm_of_mutated_messages_never_gets_a_client_anything_it_does_not_control) {
     bothJoinTheParty();
     join(1, "Alice");
-    join(2, "Bob");
-    net::SlotRequest slot;
-    say(1, slot);
-    say(2, slot);
-    exchange();
-    tick();
+    seat(1); // Host Co-op: one guest, playing its partner (issue #245)
     auto alice = lastSlot(1);
-    auto bob = lastSlot(2);
-    ASSERT_TRUE(alice && bob);
+    ASSERT_TRUE(alice);
     ASSERT_EQ(net::SlotStatus::Assigned, alice->status);
-    ASSERT_EQ(net::SlotStatus::Assigned, bob->status);
 
     // One valid sample of every kind of message, then thousands of corrupted copies.
     std::vector<std::vector<uint8_t>> seeds;
@@ -10992,7 +10913,7 @@ TEST_F(CoopHostileTest, a_storm_of_mutated_messages_never_gets_a_client_anything
     seeds.push_back(net::encode(net::SlotRequest {}));
     seeds.push_back(net::encode(net::SnapshotAck {1, 2}));
     seeds.push_back(net::encode(net::Bye {"x"}));
-    seeds.push_back(net::encode(net::Welcome {9, 9, 30, "story", 1}));
+    seeds.push_back(net::encode(net::Welcome {9, 9, 30, "paired", 1}));
     seeds.push_back(net::encode(net::Notice {net::NoticeKind::Info, "x"}));
     net::GuestCharacter guest;
     guest.name = "G";
@@ -11768,7 +11689,7 @@ TEST_F(CoopRejoinStoreTest, a_restarted_client_presents_the_token_it_was_given) 
     EXPECT_EQ(0u, helloToken()) << "a first join has no token";
     net::Welcome welcome;
     welcome.rejoinToken = 0x1122334455667788ull;
-    welcome.mode = "story";
+    welcome.mode = "paired";
     hostSends(net::encode(welcome));
 
     launchClient(); // the game was restarted
@@ -11786,7 +11707,7 @@ TEST_F(CoopRejoinStoreTest, the_token_is_cleared_when_the_host_rejects_or_ends_t
         helloToken();
         net::Welcome welcome;
         welcome.rejoinToken = 99;
-        welcome.mode = "story";
+        welcome.mode = "paired";
         hostSends(net::encode(welcome));
         ASSERT_EQ(99u, loadRejoinToken(_store, "addr:127.0.0.1:27015", "Alice", 0));
         if (ending == 0) {
@@ -11800,62 +11721,6 @@ TEST_F(CoopRejoinStoreTest, the_token_is_cleared_when_the_host_rejects_or_ends_t
         launchClient();
         EXPECT_EQ(0u, helloToken());
     }
-}
-
-TEST_F(CoopHostileTest, a_restarted_client_reclaims_its_slot_but_a_namesake_without_its_token_spectates) {
-    auto dir = std::filesystem::temp_directory_path() / ("reone_rejoin_host_" + std::to_string(std::random_device {}()));
-    std::filesystem::create_directories(dir);
-    auto store = dir / "coop_rejoin.json";
-    traskJoins();
-    uint64_t token = join(1, "Alice");
-    ASSERT_NE(0u, token);
-    saveRejoinToken(store, "addr:h", "Alice", token, 0); // what the client does on Welcome
-    net::SlotRequest slot;
-    say(1, slot);
-    exchange();
-    tick();
-    ASSERT_TRUE(_session->isPlayerControlled(_trask->id()));
-
-    // The game crashes: the connection goes and the AI holds Trask.
-    _fake->drop(1);
-    exchange();
-    tick();
-    ASSERT_FALSE(_session->isPlayerControlled(_trask->id()));
-
-    // Somebody else, same name, no token; then one with a wrong token.
-    join(2, "Alice");
-    say(2, slot);
-    exchange();
-    tick();
-    ASSERT_TRUE(lastSlot(2));
-    EXPECT_NE(_trask->id(), lastSlot(2)->creatureId);
-    EXPECT_NE(net::SlotStatus::Assigned, lastSlot(2)->status);
-    EXPECT_EQ(0u, lastSlot(2)->creatureId);
-    _fake->drop(2);
-    exchange();
-    join(4, "Alice", token ^ 1);
-    say(4, slot);
-    exchange();
-    tick();
-    ASSERT_TRUE(lastSlot(4));
-    EXPECT_NE(_trask->id(), lastSlot(4)->creatureId);
-    EXPECT_FALSE(_session->isPlayerControlled(_trask->id()));
-    _fake->drop(4);
-    exchange();
-
-    // Alice's restarted game reads the saved token and sends it.
-    uint64_t saved = loadRejoinToken(store, "addr:h", "Alice", 1);
-    ASSERT_EQ(token, saved);
-    EXPECT_EQ(token, join(3, "Alice", saved));
-    say(3, slot);
-    exchange();
-    tick();
-    ASSERT_TRUE(lastSlot(3));
-    EXPECT_EQ(_trask->id(), lastSlot(3)->creatureId);
-    EXPECT_TRUE(_session->isPlayerControlled(_trask->id()));
-
-    std::error_code ec;
-    std::filesystem::remove_all(dir, ec);
 }
 
 // Workbenches and lab stations for guests
@@ -12068,7 +11933,7 @@ TEST_F(CoopFreeSessionTest, a_guests_upgrades_and_crafting_material_survive_in_i
     EXPECT_EQ(34, saved.back().chemicals);
 }
 
-TEST_F(CoopStoryRosterSessionTest, a_story_mode_guest_uses_a_workbench_with_the_partys_material) {
+TEST_F(CoopPartnerSessionTest, a_story_mode_guest_uses_a_workbench_with_the_partys_material) {
     auto placeable = _game->newPlaceable();
     placeable->setTag("workbench");
     placeable->setUsable(true);
@@ -12383,6 +12248,7 @@ TEST_F(CoopFreeSessionTest, a_story_race_the_host_hands_over_pays_only_what_its_
 // host holds a module's opening conversation until its guests have loaded).
 TEST_F(CoopClientSessionTest, a_minigame_s_result_does_not_hold_the_host_s_next_module) {
     TestCoopSession::joinLoaded(*_session);
+    TestCoopSession::guestSent(*_session); // Host Co-op: its character is made
     TestCoopSession::holdMiniGameResult(*_session, "Your race is over: finished in 1:02.3");
     ASSERT_EQ("Your race is over: finished in 1:02.3", _session->clientMiniGameBanner());
 
@@ -12438,12 +12304,7 @@ struct HostileCommand {
 TEST_F(CoopHostileTest, commands_naming_what_a_player_does_not_own_or_an_index_out_of_range_change_nothing) {
     bothJoinTheParty();
     join(1, "Alice");
-    join(2, "Bob");
-    net::SlotRequest slot;
-    say(1, slot);
-    say(2, slot);
-    exchange();
-    tick();
+    seat(1); // Host Co-op: one guest, playing its partner (issue #245)
     auto alice = lastSlot(1);
     ASSERT_TRUE(alice);
     ASSERT_EQ(net::SlotStatus::Assigned, alice->status);
@@ -12679,12 +12540,7 @@ net::Command randomCommand(std::mt19937 &random, uint32_t seq, uint32_t actor, c
 TEST_F(CoopHostileTest, thousands_of_random_commands_never_crash_the_host_and_a_refused_one_changes_nothing) {
     bothJoinTheParty();
     join(1, "Alice");
-    join(2, "Bob");
-    net::SlotRequest slot;
-    say(1, slot);
-    say(2, slot);
-    exchange();
-    tick();
+    seat(1); // Host Co-op: one guest, playing its partner (issue #245)
     auto alice = lastSlot(1);
     ASSERT_TRUE(alice);
     ASSERT_EQ(net::SlotStatus::Assigned, alice->status);
@@ -13285,7 +13141,7 @@ TEST_F(CoopFreeSessionTest, a_guest_at_a_bench_stays_while_the_host_uses_the_sam
 }
 
 // Row 16, Story Mode: the inventory is shared, what another player wears is not.
-TEST_F(CoopStoryRosterSessionTest, a_story_mode_bench_refuses_an_item_another_player_has_equipped) {
+TEST_F(CoopPartnerSessionTest, a_story_mode_bench_refuses_an_item_another_player_has_equipped) {
     _player->setMaxHitPoints(30);
     _player->setCurrentHitPoints(30);
     auto bench = _game->newPlaceable();
@@ -13354,7 +13210,7 @@ TEST_F(CoopFreeSessionTest, after_a_conversation_a_guest_comes_back_where_it_sto
 }
 
 // Row 18: auto-combat on a player's character acts only in a fight.
-TEST_F(CoopStoryRosterSessionTest, auto_combat_on_a_player_s_character_does_nothing_out_of_combat_and_shows_on_its_hud) {
+TEST_F(CoopPartnerSessionTest, auto_combat_on_a_player_s_character_does_nothing_out_of_combat_and_shows_on_its_hud) {
     _player->setMaxHitPoints(30);
     _player->setCurrentHitPoints(30);
     SessionOnGame on(*_game, _session);
@@ -13406,7 +13262,7 @@ TEST_F(CoopNetTest, scripts_that_start_a_conversation_or_a_cutscene_are_told_apa
     EXPECT_FALSE(coopScriptStartsScene(*_game, ""));
 }
 
-TEST_F(CoopStoryRosterSessionTest, a_guest_walking_into_a_conversation_trigger_does_not_start_it_the_host_does) {
+TEST_F(CoopPartnerSessionTest, a_guest_walking_into_a_conversation_trigger_does_not_start_it_the_host_does) {
     _player->setMaxHitPoints(30);
     _player->setCurrentHitPoints(30);
     SessionOnGame on(*_game, _session);
@@ -13459,7 +13315,7 @@ std::shared_ptr<script::ScriptProgram> scriptNaming(Game &game, const std::strin
 // placed on the Ebon Hawk's ramp (ebn12_ebonexit: k_pebn_leavhawk opens the
 // party selection, whose exit script k_pebn_exithawk calls StartNewModule) took
 // the party down to the planet the first time the guest moved it.
-TEST_F(CoopStoryRosterSessionTest, a_guest_walking_into_a_scripted_exit_waits_for_the_ready_check) {
+TEST_F(CoopPartnerSessionTest, a_guest_walking_into_a_scripted_exit_waits_for_the_ready_check) {
     _player->setMaxHitPoints(30);
     _player->setCurrentHitPoints(30);
     SessionOnGame on(*_game, _session);
@@ -13522,7 +13378,7 @@ TEST_F(CoopStoryRosterSessionTest, a_guest_walking_into_a_scripted_exit_waits_fo
 // (StartNewModule, a scripted walk or jump): a guest's character a script is
 // moving into an exit trigger runs it at once, as in single player; only the
 // guest's own walk waits for the ready check.
-TEST_F(CoopStoryRosterSessionTest, a_guest_s_character_a_script_moves_into_a_scripted_exit_hops_at_once) {
+TEST_F(CoopPartnerSessionTest, a_guest_s_character_a_script_moves_into_a_scripted_exit_hops_at_once) {
     _player->setMaxHitPoints(30);
     _player->setCurrentHitPoints(30);
     SessionOnGame on(*_game, _session);
@@ -13553,7 +13409,7 @@ TEST_F(CoopStoryRosterSessionTest, a_guest_s_character_a_script_moves_into_a_scr
     EXPECT_FALSE(_session->statusJson().at("readyCheck").as_object().at("active").as_bool());
 }
 
-TEST_F(CoopStoryRosterSessionTest, with_host_only_scenes_off_a_guest_starts_trigger_scenes_as_before) {
+TEST_F(CoopPartnerSessionTest, with_host_only_scenes_off_a_guest_starts_trigger_scenes_as_before) {
     _player->setMaxHitPoints(30);
     _player->setCurrentHitPoints(30);
     auto [host, client] = net::createLoopbackPair();
@@ -13687,10 +13543,10 @@ std::shared_ptr<resource::Gff> itemTemplate(int baseItem, const std::string &tag
 
 } // namespace
 
-class CoopCastSessionTest : public CoopStoryRosterSessionTest {
+class CoopCastSessionTest : public CoopPartnerSessionTest {
 protected:
     void SetUp() override {
-        CoopStoryRosterSessionTest::SetUp();
+        CoopPartnerSessionTest::SetUp();
         auto &gffs = _engine.resourceModule().gffs();
         ON_CALL(gffs, get(_, _)).WillByDefault(Return(std::shared_ptr<resource::Gff>()));
         ON_CALL(gffs, get("p_mission", resource::ResType::Utc)).WillByDefault(Return(missionTemplate()));
@@ -13974,7 +13830,7 @@ TEST_F(CoopCompanionCombatTest, steering_waits_while_a_script_moves_the_companio
     EXPECT_GT(steerTicks(), before) << "the player's input is taken again";
 }
 
-TEST_F(CoopStoryRosterSessionTest, a_script_that_names_a_guest_s_companion_sees_the_companion) {
+TEST_F(CoopPartnerSessionTest, a_script_that_names_a_guest_s_companion_sees_the_companion) {
     traskJoins();
     join();
     tick();
@@ -13992,7 +13848,7 @@ TEST_F(CoopStoryRosterSessionTest, a_script_that_names_a_guest_s_companion_sees_
     EXPECT_EQ(_player->id(), _session->scriptActor(_trask->id()));
 }
 
-TEST_F(CoopStoryRosterSessionTest, a_guest_s_companion_counts_as_a_pc_for_door_and_trigger_scripts) {
+TEST_F(CoopPartnerSessionTest, a_guest_s_companion_counts_as_a_pc_for_door_and_trigger_scripts) {
     traskJoins();
     SessionOnGame on(*_game, _session);
     join();
@@ -14021,7 +13877,7 @@ TEST_F(CoopStoryRosterSessionTest, a_guest_s_companion_counts_as_a_pc_for_door_a
 // began and the request held the host's clicks shut. While the script answers
 // a request to talk, the generic script runs; any other run is refused as
 // before. (A refused ExecuteScript leaves the run script variable as it was.)
-TEST_F(CoopStoryRosterSessionTest, the_generic_script_answers_a_request_to_talk_to_a_guest_s_companion_and_nothing_else) {
+TEST_F(CoopPartnerSessionTest, the_generic_script_answers_a_request_to_talk_to_a_guest_s_companion_and_nothing_else) {
     traskJoins();
     SessionOnGame on(*_game, _session);
     join();
@@ -14064,7 +13920,7 @@ TEST_F(CoopStoryRosterSessionTest, the_generic_script_answers_a_request_to_talk_
     EXPECT_EQ(2010, runGeneric(1001)) << "and nothing else runs";
 }
 
-TEST_F(CoopStoryRosterSessionTest, a_guest_s_companion_leads_for_the_door_or_trigger_script_it_fired) {
+TEST_F(CoopPartnerSessionTest, a_guest_s_companion_leads_for_the_door_or_trigger_script_it_fired) {
     // end_m01aa's first door opens on OnFailToOpen only for party member 0
     // being end_trask: in single player the player has switched to Trask.
     traskJoins();
@@ -14100,7 +13956,7 @@ TEST_F(CoopStoryRosterSessionTest, a_guest_s_companion_leads_for_the_door_or_tri
     EXPECT_EQ(_player, party.getMember(0)) << "no lasting party change";
 }
 
-TEST_F(CoopStoryRosterSessionTest, a_scene_trigger_a_script_moved_the_guest_s_companion_into_runs) {
+TEST_F(CoopPartnerSessionTest, a_scene_trigger_a_script_moved_the_guest_s_companion_into_runs) {
     traskJoins();
     SessionOnGame on(*_game, _session);
     join();
@@ -14577,12 +14433,7 @@ TEST_F(CoopNetTest, retiring_the_world_does_not_reactivate_an_expired_click_lock
 }
 
 TEST_F(CoopSessionTest, old_world_commands_are_rejected_before_and_after_module_replacement) {
-    traskJoins();
-    _client.send(hello());
-    exchange();
-    _client.send(net::SlotRequest {});
-    exchange();
-    tick();
+    playTrask();
     ASSERT_TRUE(_session->isPlayerControlled(_trask->id()));
     auto oldGeneration = _client.generation;
     net::Command attack;
@@ -14636,12 +14487,7 @@ TEST_F(CoopSessionTest, a_module_change_discards_held_and_delayed_steering) {
     ON_CALL(_engine.resourceModule().twoDas(), get("creaturespeed")).WillByDefault(Return(speeds));
     _trask->setWalkRate(0);
     ASSERT_GT(_trask->runSpeed(), 0.0f);
-    traskJoins();
-    _client.send(hello());
-    exchange();
-    _client.send(net::SlotRequest {});
-    exchange();
-    tick();
+    playTrask();
     auto oldGeneration = _client.generation;
     auto steer = steerMessage(1, _trask->id(), true);
     steer.generation = oldGeneration;
@@ -14717,7 +14563,7 @@ TEST_F(CoopSessionTest, a_delayed_ready_answer_cannot_answer_a_later_check) {
     EXPECT_TRUE(results.back().accepted);
 }
 
-TEST_F(CoopStoryRosterSessionTest, steering_a_stunned_idle_guest_never_reads_an_empty_action_queue) {
+TEST_F(CoopPartnerSessionTest, steering_a_stunned_idle_guest_never_reads_an_empty_action_queue) {
     auto speeds = standInTable({"2daname", "walkrate", "runrate"}, {{"PLAYER", "1.75", "5.40"}});
     ON_CALL(_engine.resourceModule().twoDas(), get("creaturespeed")).WillByDefault(Return(speeds));
     _player->setMaxHitPoints(30);
@@ -14749,540 +14595,10 @@ TEST_F(CoopStoryRosterSessionTest, steering_a_stunned_idle_guest_never_reads_an_
     EXPECT_NE(before, actor->position());
 }
 
-// Story roster contract: guests control actual active companions or spectate.
-TEST_F(CoopHostileTest, story_solo_guests_spectate_without_clones_and_cannot_command_host_or_npcs) {
-    const auto creaturesBefore = _area->getObjectsByType(ObjectType::Creature).size();
-    for (uint32_t connection : {1u, 2u}) {
-        ASSERT_NE(0u, join(connection, connection == 1 ? "Alice" : "Bob"));
-        say(connection, net::SlotRequest {});
-    }
-    exchange();
-    tick();
-    EXPECT_EQ(1, _game->party().getSize());
-    EXPECT_EQ(creaturesBefore, _area->getObjectsByType(ObjectType::Creature).size());
-    for (uint32_t connection : {1u, 2u}) {
-        ASSERT_TRUE(lastSlot(connection));
-        EXPECT_NE(net::SlotStatus::Assigned, lastSlot(connection)->status);
-        EXPECT_EQ(0u, lastSlot(connection)->creatureId);
-        net::Command move;
-        move.seq = 1;
-        move.type = net::CommandType::MoveTo;
-        move.actor = connection == 1 ? _player->id() : _trask->id();
-        move.point = {5.0f, 3.0f, 0.0f};
-        say(connection, move);
-        say(connection, steerMessage(1, move.actor, true));
-    }
-    exchange();
-    tick();
-    for (uint32_t connection : {1u, 2u}) {
-        auto results = _fake->received<net::CommandResult>(connection, net::MessageType::CommandResult);
-        ASSERT_FALSE(results.empty());
-        EXPECT_FALSE(results.back().accepted);
-        EXPECT_EQ(net::CommandReject::NoSlot, results.back().reason);
-    }
-    EXPECT_FALSE(_session->isPlayerControlled(_player->id()));
-    EXPECT_FALSE(_session->isPlayerControlled(_trask->id()));
-    EXPECT_EQ(Creature::MovementType::None, _player->movementType());
-    EXPECT_EQ(Creature::MovementType::None, _trask->movementType());
-}
-
-TEST_F(CoopHostileTest, story_enemy_scaling_follows_companion_control_and_ignores_spectators) {
-    ON_CALL(_engine.gameModule().reputes(), getIsEnemy(An<const Creature &>(), An<const Creature &>()))
-        .WillByDefault(Invoke([](const Creature &creature, const Creature &) {
-            return creature.faction() == Faction::Hostile1;
-        }));
-    ASSERT_NE(0u, join(1, "Alice"));
-    ASSERT_NE(0u, join(2, "Bob"));
-    say(1, net::SlotRequest {});
-    say(2, net::SlotRequest {});
-    exchange();
-    tick();
-    EXPECT_EQ(10, _sith->hitPoints());
-    EXPECT_EQ(100, _session->scaleEnemyDamage(_sith.get(), *_player, 100));
-    EXPECT_EQ(3, _session->statusJson().at("players").to_number<int>());
-
-    traskJoins();
-    tick();
-    EXPECT_TRUE(_session->isPlayerControlled(_trask->id()));
-    EXPECT_EQ(15, _sith->hitPoints());
-    EXPECT_EQ(105, _session->scaleEnemyDamage(_sith.get(), *_player, 100));
-
-    _game->party().addAvailableMember(1, _mission);
-    ASSERT_TRUE(_game->party().addMember(1, _mission));
-    tick();
-    EXPECT_TRUE(_session->isPlayerControlled(_mission->id()));
-    EXPECT_EQ(20, _sith->hitPoints());
-    EXPECT_EQ(110, _session->scaleEnemyDamage(_sith.get(), *_player, 100));
-
-    _sith->setCurrentHitPoints(16);
-    ASSERT_TRUE(_game->party().removeMember(0));
-    ASSERT_TRUE(_game->party().removeMember(1));
-    tick();
-    EXPECT_EQ(10, _sith->hitPoints());
-    EXPECT_EQ(6, _sith->currentHitPoints()) << "keep the damage already dealt";
-    EXPECT_EQ(100, _session->scaleEnemyDamage(_sith.get(), *_player, 100));
-    EXPECT_EQ(3, _session->statusJson().at("players").to_number<int>());
-}
-
-TEST_F(CoopHostileTest, story_two_guests_receive_distinct_real_companions_as_the_roster_grows) {
-    join(1, "Alice");
-    join(2, "Bob");
-    say(1, net::SlotRequest {});
-    say(2, net::SlotRequest {});
-    exchange(); tick();
-    traskJoins();
-    tick();
-    unsigned assigned = 0;
-    for (uint32_t connection : {1u, 2u}) {
-        ASSERT_TRUE(lastSlot(connection));
-        if (lastSlot(connection)->status == net::SlotStatus::Assigned) {
-            ++assigned;
-            EXPECT_EQ(_trask->id(), lastSlot(connection)->creatureId);
-        } else EXPECT_EQ(0u, lastSlot(connection)->creatureId);
-    }
-    EXPECT_EQ(1u, assigned);
-    _game->party().addAvailableMember(1, _mission);
-    ASSERT_TRUE(_game->party().addMember(1, _mission));
-    tick();
-    ASSERT_TRUE(lastSlot(1)); ASSERT_TRUE(lastSlot(2));
-    EXPECT_EQ(net::SlotStatus::Assigned, lastSlot(1)->status);
-    EXPECT_EQ(net::SlotStatus::Assigned, lastSlot(2)->status);
-    EXPECT_NE(lastSlot(1)->creatureId, lastSlot(2)->creatureId);
-    EXPECT_EQ((std::set<uint32_t> {_trask->id(), _mission->id()}),
-              (std::set<uint32_t> {lastSlot(1)->creatureId, lastSlot(2)->creatureId}));
-    EXPECT_EQ(3, _game->party().getSize());
-    EXPECT_FALSE(_session->isStandIn(_trask->id()));
-    EXPECT_FALSE(_session->isStandIn(_mission->id()));
-    EXPECT_FALSE(_session->isPlayerControlled(_player->id()));
-}
-
-TEST_F(CoopHostileTest, a_guest_switches_only_to_the_requested_free_party_companion) {
-    bothJoinTheParty();
-    ASSERT_NE(0u, join(1, "Alice"));
-    say(1, net::SlotRequest {});
-    exchange();
-    tick();
-    ASSERT_TRUE(lastSlot(1));
-    ASSERT_EQ(_trask->id(), lastSlot(1)->creatureId);
-
-    net::Command pick;
-    pick.type = net::CommandType::PickSlot;
-    pick.item = _mission->tag();
-    auto request = [&](uint32_t actor) {
-        pick.target = actor;
-        ++pick.seq;
-        say(1, pick);
-        exchange();
-        tick();
-        auto results = _fake->received<net::CommandResult>(1, net::MessageType::CommandResult);
-        EXPECT_FALSE(results.empty());
-        return results.empty() ? net::CommandReject::NoSlot : results.back().reason;
-    };
-
-    EXPECT_EQ(net::CommandReject::TargetInvalid, request(_trask->id()));
-    EXPECT_EQ(_trask->id(), lastSlot(1)->creatureId);
-    TestGameModule::setCurrentScreen(*_game, static_cast<int>(Game::Screen::Conversation));
-    EXPECT_EQ(net::CommandReject::Busy, request(_mission->id()));
-    EXPECT_EQ(_trask->id(), lastSlot(1)->creatureId);
-    TestGameModule::setCurrentScreen(*_game, static_cast<int>(Game::Screen::InGame));
-
-    EXPECT_EQ(net::CommandReject::None, request(_mission->id()));
-    EXPECT_EQ(_mission->id(), lastSlot(1)->creatureId);
-    EXPECT_FALSE(_session->isPlayerControlled(_trask->id()));
-
-    ASSERT_NE(0u, join(2, "Bob"));
-    say(2, net::SlotRequest {});
-    exchange();
-    tick();
-    ASSERT_TRUE(lastSlot(2));
-    ASSERT_EQ(_trask->id(), lastSlot(2)->creatureId);
-    pick.item = _trask->tag();
-    EXPECT_EQ(net::CommandReject::TargetInvalid, request(_trask->id()));
-    EXPECT_EQ(_mission->id(), lastSlot(1)->creatureId);
-    EXPECT_EQ(_trask->id(), lastSlot(2)->creatureId);
-}
-
-TEST_F(CoopHostileTest, ordinary_hubs_lease_only_bound_roster_actors_without_growing_the_party) {
-    bothJoinTheParty();
-    join(1, "Alice"); join(2, "Bob");
-    say(1, net::SlotRequest {}); say(2, net::SlotRequest {});
-    exchange(); tick();
-    const auto aliceNpc = lastSlot(1)->npc;
-    const auto bobNpc = lastSlot(2)->npc;
-    auto preferences = _session->serializePartyPreferences();
-    EXPECT_TRUE(_session->hubDeparturePreferences().empty());
-    ASSERT_TRUE(_game->party().removeMember(0));
-    ASSERT_TRUE(_game->party().removeMember(1));
-    for (const auto &hub : {"tar_m02af", "ebo_m12aa"}) {
-        TestGameModule::setActiveModuleName(*_game, hub);
-        tick();
-        EXPECT_TRUE(_session->ordinaryHub());
-        EXPECT_EQ(aliceNpc, lastSlot(1)->npc);
-        EXPECT_EQ(bobNpc, lastSlot(2)->npc);
-        EXPECT_EQ(net::SlotStatus::Assigned, lastSlot(1)->status);
-        EXPECT_EQ(net::SlotStatus::Assigned, lastSlot(2)->status);
-        EXPECT_EQ(1, _game->party().getSize());
-        EXPECT_EQ(_player, _game->party().player());
-        EXPECT_EQ((std::vector<int> {aliceNpc, bobNpc}), _session->hubDeparturePreferences());
-        EXPECT_EQ(preferences, _session->serializePartyPreferences());
-    }
-    // Forced/story ship variants never borrow ordinary travel's lease policy.
-    for (const auto &story : {"ebo_m40aa", "ebo_m40ad", "ebo_m41aa"}) {
-        TestGameModule::setActiveModuleName(*_game, story);
-        tick();
-        EXPECT_FALSE(_session->ordinaryHub());
-        EXPECT_EQ(0u, lastSlot(1)->creatureId);
-        EXPECT_EQ(0u, lastSlot(2)->creatureId);
-        EXPECT_TRUE(_session->hubDeparturePreferences().empty());
-    }
-    TestGameModule::setActiveModuleName(*_game, "ebo_m12aa");
-    tick();
-    _fake->drop(1); exchange();
-    EXPECT_EQ((std::vector<int> {bobNpc}), _session->hubDeparturePreferences())
-        << "absent players cannot fill the host's departure picker";
-}
-
-TEST_F(CoopHostileTest, hub_scene_yields_the_lease_preserves_script_actions_and_rejects_stale_input) {
-    traskJoins();
-    join(1, "Alice"); say(1, net::SlotRequest {}); exchange(); tick();
-    ASSERT_EQ(_trask->id(), lastSlot(1)->creatureId);
-    TestGameModule::setActiveModuleName(*_game, "ebo_m12aa");
-    ASSERT_TRUE(_game->party().removeMember(0));
-    tick();
-    say(1, steerMessage(1, _trask->id(), true)); exchange(); tick();
-    net::Command stale;
-    stale.seq = 1; stale.type = net::CommandType::MoveTo; stale.actor = _trask->id();
-    stale.point = {9.0f, 9.0f, 0.0f};
-    say(1, stale); exchange();
-    auto authored = _game->newAction<WaitAction>(1000.0f);
-    _trask->addAction(authored);
-    _trask->setIsInConversation(true);
-    tick();
-    EXPECT_EQ(0u, lastSlot(1)->creatureId);
-    ASSERT_EQ(1u, _trask->actions().size());
-    EXPECT_EQ(authored, _trask->actions().front());
-    auto results = _fake->received<net::CommandResult>(1, net::MessageType::CommandResult);
-    ASSERT_FALSE(results.empty()); EXPECT_FALSE(results.back().accepted);
-    _trask->setIsInConversation(false);
-    tick();
-    EXPECT_EQ(0u, lastSlot(1)->creatureId) << "authored actions retain authority after the dialogue ends";
-    _trask->clearAllActions(); // model the script completing, not lease acquisition
-    tick();
-    EXPECT_EQ(_trask->id(), lastSlot(1)->creatureId);
-    EXPECT_EQ(Creature::MovementType::None, _trask->movementType());
-    EXPECT_EQ(1, _game->party().getSize());
-}
-
-TEST_F(CoopHostileTest, hub_missing_binding_never_uses_a_similar_tag_and_rejoin_keeps_identity) {
-    traskJoins();
-    auto token = join(1, "Alice"); say(1, net::SlotRequest {}); exchange(); tick();
-    TestGameModule::setActiveModuleName(*_game, "tar_m02af");
-    ASSERT_TRUE(_game->party().removeMember(0));
-    ASSERT_TRUE(_game->party().clearRosterCreature({RosterKind::Npc, 0}, _trask.get()));
-    // Original tagged actor is still present, but no longer has proven roster identity.
-    tick(); EXPECT_EQ(0u, lastSlot(1)->creatureId);
-    _fake->drop(1); exchange();
-    ASSERT_NE(0u, join(2, "Alice", token));
-    say(2, net::SlotRequest {}); exchange(); tick();
-    EXPECT_EQ(0u, lastSlot(2)->creatureId);
-    // A lifecycle owner explicitly binds the replacement; its tag need not match.
-    ASSERT_TRUE(_game->party().bindRosterCreature({RosterKind::Npc, 0}, _mission));
-    tick();
-    EXPECT_EQ(_mission->id(), lastSlot(2)->creatureId);
-    EXPECT_EQ(1, _game->party().getSize());
-    EXPECT_FALSE(_session->isPlayerControlled(_trask->id()));
-}
-
-TEST_F(CoopHostileTest, hub_legacy_save_explicit_selection_requires_approval_identity_and_an_unclaimed_actor) {
-    bothJoinTheParty();
-    ASSERT_TRUE(_game->party().removeMember(0));
-    ASSERT_TRUE(_game->party().removeMember(1));
-    TestGameModule::setActiveModuleName(*_game, "ebo_m12aa");
-    _session->setJoinApprover([](const CoopJoinRequest &) { return true; });
-    join(1, "Alice"); join(2, "Bob");
-    uint32_t sequence = 0;
-    auto pick = [&](uint32_t connection, const std::string &tag) {
-        net::Command command;
-        command.seq = ++sequence;
-        command.type = net::CommandType::PickSlot;
-        command.item = tag;
-        say(connection, command); exchange(); tick();
-        auto results = _fake->received<net::CommandResult>(connection, net::MessageType::CommandResult);
-        EXPECT_FALSE(results.empty());
-        return !results.empty() && results.back().accepted;
-    };
-    EXPECT_FALSE(pick(1, _trask->tag())) << "a connection alone is not host approval";
-    say(1, net::SlotRequest {}); say(2, net::SlotRequest {}); exchange(); tick();
-    ASSERT_EQ(0u, lastSlot(1)->creatureId);
-    EXPECT_FALSE(pick(1, _sith->tag())) << "native presence does not prove recruitment";
-    EXPECT_TRUE(pick(1, _trask->tag()));
-    EXPECT_EQ(_trask->id(), lastSlot(1)->creatureId);
-    EXPECT_FALSE(pick(2, _trask->tag())) << "another approved player already owns this actor";
-    auto duplicate = addCreature(_mission->tag(), glm::vec3(4.0f, 0.0f, 0.0f), Faction::Friendly1);
-    EXPECT_FALSE(pick(2, duplicate->tag())) << "ambiguous selectors never pick the first lookalike";
-    EXPECT_EQ(0u, lastSlot(2)->creatureId);
-    EXPECT_EQ(1, _game->party().getSize());
-    EXPECT_EQ(_player, _game->party().player());
-    EXPECT_EQ((std::vector<int> {0}), _session->hubDeparturePreferences());
-}
-
-TEST_F(CoopHostileTest, story_hawk_native_mission_scene_keeps_authored_movement_despite_stale_guest_requests) {
-    // Installed ebo_m41aa removes expedition members, then unk41_carth entry10
-    // invokes cp_ebo41_misswlk. That scene makes Mission commandable while
-    // authoring her move: commandable alone must not confer a hub lease.
-    _mission->setTag("mission");
-    ASSERT_TRUE(_game->party().addAvailableMember(6, _mission));
-    ASSERT_TRUE(_game->party().addMember(6, _mission));
-    join(1, "Alice"); say(1, net::SlotRequest {}); exchange(); tick();
-    ASSERT_EQ(_mission->id(), lastSlot(1)->creatureId);
-    net::Command stale;
-    stale.seq = 1; stale.type = net::CommandType::MoveTo; stale.actor = _mission->id();
-    stale.point = {8.0f, 8.0f, 0.0f};
-    say(1, stale); exchange();
-    TestGameModule::setActiveModuleName(*_game, "ebo_m41aa");
-    ASSERT_TRUE(_game->party().removeMember(6));
-    _mission->setCommandable(true);
-    auto authored = _game->newAction<MoveToLocationAction>(
-        std::make_shared<Location>(glm::vec3(3.0f, 4.0f, 0.0f), 0.0f), false);
-    _mission->addAction(authored);
-    ASSERT_FALSE(_session->ordinaryHub());
-    tick();
-    EXPECT_EQ(0u, lastSlot(1)->creatureId);
-    auto results = _fake->received<net::CommandResult>(1, net::MessageType::CommandResult);
-    ASSERT_FALSE(results.empty());
-    EXPECT_EQ(net::CommandReject::NoSlot, results.back().reason);
-    net::Command pick;
-    pick.seq = 2; pick.type = net::CommandType::PickSlot; pick.item = "mission";
-    say(1, pick); exchange(); tick();
-    results = _fake->received<net::CommandResult>(1, net::MessageType::CommandResult);
-    ASSERT_FALSE(results.empty());
-    EXPECT_EQ(net::CommandReject::TargetInvalid, results.back().reason);
-    EXPECT_FALSE(_session->isPlayerControlled(_mission->id()));
-    EXPECT_EQ(1, _game->party().getSize());
-    ASSERT_EQ(1u, _mission->actions().size());
-    EXPECT_EQ(authored, _mission->actions().front());
-    EXPECT_FALSE(authored->isCancelled());
-    EXPECT_FALSE(authored->isUserAction());
-}
-
-TEST_F(CoopHostileTest, hub_guest_move_reaches_destination_without_releasing_its_lease) {
-    TestGameModule::addFlatPathfinderFloor(*_area);
-    TestGameModule::setCreatureMovementSpeeds(*_trask, 2.0f, 4.0f);
-    ASSERT_GT(_trask->runSpeed(), 0.0f);
-    traskJoins();
-    join(1, "Alice"); say(1, net::SlotRequest {}); exchange(); tick();
-    TestGameModule::setActiveModuleName(*_game, "ebo_m12aa");
-    ASSERT_TRUE(_game->party().removeMember(0));
-    tick();
-    const auto packetsBefore = _fake->received<net::SlotAssign>(1, net::MessageType::SlotAssign).size();
-    const auto start = _trask->position();
-    const glm::vec3 destination(6.0f, 3.0f, 0.0f);
-    net::Command move;
-    move.seq = 1; move.type = net::CommandType::MoveTo; move.actor = _trask->id();
-    move.point = {destination.x, destination.y, destination.z}; move.run = true;
-    say(1, move); exchange(); tick();
-    ASSERT_EQ(1u, _trask->actions().size());
-    auto action = _trask->actions().front();
-    ASSERT_TRUE(action->isUserAction());
-    ASSERT_EQ(_trask->id(), lastSlot(1)->creatureId);
-    unsigned steps = 0;
-    for (; steps < 100 && !action->isCompleted(); ++steps) {
-        _session->beforeTick();
-        action->execute(action, *_trask, 0.1f); // real navigation and Area movement
-        tick();
-        ASSERT_EQ(_trask->id(), lastSlot(1)->creatureId) << "lease lost at navigation step " << steps;
-        ASSERT_TRUE(_session->isPlayerControlled(_trask->id()));
-    }
-    EXPECT_GT(steps, 1u);
-    EXPECT_TRUE(action->isCompleted());
-    EXPECT_LE(glm::distance(destination, _trask->position()), 1.01f) << "within native MoveTo arrival radius";
-    EXPECT_GT(glm::distance(start, _trask->position()), 3.0f) << "not merely one partial frame";
-    const auto packets = _fake->received<net::SlotAssign>(1, net::MessageType::SlotAssign);
-    for (size_t i = packetsBefore; i < packets.size(); ++i) {
-        EXPECT_EQ(net::SlotStatus::Assigned, packets[i].status);
-        EXPECT_EQ(_trask->id(), packets[i].creatureId);
-    }
-    EXPECT_EQ(1, _game->party().getSize());
-}
-
-TEST_F(CoopHostileTest, hub_steering_keeps_direction_but_yields_to_authored_actions_until_fresh_input) {
-    TestGameModule::setCreatureMovementSpeeds(*_trask, 2.0f, 4.0f);
-    ASSERT_GT(_trask->runSpeed(), 0.0f);
-    traskJoins();
-    join(1, "Alice"); say(1, net::SlotRequest {}); exchange(); tick();
-    TestGameModule::setActiveModuleName(*_game, "ebo_m12aa");
-    ASSERT_TRUE(_game->party().removeMember(0));
-    tick();
-    auto start = _trask->position();
-    say(1, steerMessage(1, _trask->id(), true, glm::half_pi<float>(), true)); exchange();
-    for (int i = 0; i < 3; ++i) {
-        tick();
-        ASSERT_EQ(_trask->id(), lastSlot(1)->creatureId);
-    }
-    EXPECT_LT(_trask->position().x, start.x);
-    EXPECT_NEAR(start.y, _trask->position().y, 0.001f);
-    auto authored = _game->newAction<WaitAction>(1000.0f);
-    _trask->addAction(authored);
-    start = _trask->position();
-    say(1, steerMessage(2, _trask->id(), true, 0.0f, true)); exchange(); tick();
-    EXPECT_EQ(0u, lastSlot(1)->creatureId);
-    EXPECT_EQ(start, _trask->position());
-    ASSERT_EQ(1u, _trask->actions().size());
-    EXPECT_EQ(authored, _trask->actions().front());
-    EXPECT_FALSE(authored->isCancelled());
-    _trask->clearAllActions(); // native sequence finishes
-    tick(); tick();
-    EXPECT_EQ(_trask->id(), lastSlot(1)->creatureId);
-    EXPECT_EQ(start, _trask->position()) << "pre-scene steering must not resume on its own";
-    say(1, steerMessage(3, _trask->id(), true, glm::half_pi<float>(), true)); exchange(); tick();
-    EXPECT_LT(_trask->position().x, start.x);
-}
-
-TEST_F(CoopHostileTest, hub_pending_destruction_revokes_control_before_removal_and_cannot_be_picked_again) {
-    traskJoins();
-    join(1, "Alice"); say(1, net::SlotRequest {}); exchange(); tick();
-    TestGameModule::setActiveModuleName(*_game, "ebo_m12aa");
-    ASSERT_TRUE(_game->party().removeMember(0));
-    tick();
-    ASSERT_EQ(_trask->id(), lastSlot(1)->creatureId);
-    net::Command move;
-    move.seq = 1; move.type = net::CommandType::MoveTo; move.actor = _trask->id();
-    move.point = {9.0f, 9.0f, 0.0f};
-    say(1, move); exchange(); // authorized when received, pending simulation
-    _area->destroyObject(*_trask); // native cleanup queues retirement, does not remove yet
-    ASSERT_TRUE(_trask->isRuntimeLive());
-    ASSERT_TRUE(_area->isObjectResident(*_trask));
-    ASSERT_TRUE(_area->isObjectPendingDestruction(*_trask));
-    EXPECT_FALSE(_session->isPlayerControlled(_trask->id()));
-    tick();
-    EXPECT_EQ(0u, lastSlot(1)->creatureId);
-    auto results = _fake->received<net::CommandResult>(1, net::MessageType::CommandResult);
-    ASSERT_FALSE(results.empty());
-    EXPECT_FALSE(results.back().accepted);
-    EXPECT_EQ(net::CommandReject::NoSlot, results.back().reason);
-    net::Command pick;
-    pick.seq = 2; pick.type = net::CommandType::PickSlot; pick.item = _trask->tag();
-    say(1, pick); exchange(); tick();
-    results = _fake->received<net::CommandResult>(1, net::MessageType::CommandResult);
-    ASSERT_FALSE(results.empty());
-    EXPECT_FALSE(results.back().accepted);
-    EXPECT_EQ(net::CommandReject::TargetInvalid, results.back().reason);
-    EXPECT_EQ(0u, lastSlot(1)->creatureId);
-    EXPECT_TRUE(_trask->actions().empty());
-    EXPECT_TRUE(_area->isObjectPendingDestruction(*_trask));
-}
-
-TEST_F(CoopHostileTest, hub_plot_absence_survives_reload_and_rejoin_without_taking_another_companion) {
-    traskJoins();
-    const auto token = join(1, "Alice");
-    ASSERT_NE(0u, token);
-    say(1, net::SlotRequest {}); exchange(); tick();
-    ASSERT_EQ(_trask->id(), lastSlot(1)->creatureId);
-    _game->party().addAvailableMember(1, _mission);
-    ASSERT_TRUE(_game->party().addMember(1, _mission));
-    join(2, "Bob"); say(2, net::SlotRequest {}); exchange(); tick();
-    ASSERT_EQ(_mission->id(), lastSlot(2)->creatureId);
-    const auto saved = _session->serializePartyPreferences();
-    ASSERT_TRUE(_game->party().removeMember(0));
-    auto spare = addCreature("spare_crew", glm::vec3(4.0f, 0.0f, 0.0f), Faction::Friendly1);
-    ASSERT_TRUE(_game->party().addAvailableMember(2, spare));
-    ASSERT_TRUE(_game->party().addMember(2, spare));
-    ASSERT_TRUE(_game->party().setRosterAvailable({RosterKind::Npc, 0}, false));
-
-    uint32_t alice = 1;
-    for (const auto &hub : {"tar_m02af", "ebo_m12aa"}) {
-        TestGameModule::setActiveModuleName(*_game, hub);
-        tick();
-        EXPECT_EQ(0u, lastSlot(alice)->creatureId);
-        EXPECT_EQ(_mission->id(), lastSlot(2)->creatureId);
-        EXPECT_FALSE(_session->isPlayerControlled(spare->id()));
-        EXPECT_EQ(saved, _session->serializePartyPreferences());
-        // Restore only logical ownership metadata, just as the save boundary does.
-        // Available unrelated active crew must not become a fallback in a hub.
-        ASSERT_TRUE(_session->restorePartyPreferences(saved));
-        tick();
-        EXPECT_EQ(0u, lastSlot(alice)->creatureId);
-        EXPECT_EQ(_mission->id(), lastSlot(2)->creatureId);
-        EXPECT_EQ((std::vector<int> {1}), _session->hubDeparturePreferences());
-        _fake->drop(alice); exchange();
-        alice = alice == 1 ? 3 : 4;
-        ASSERT_NE(0u, join(alice, "Alice", token));
-        say(alice, net::SlotRequest {}); exchange(); tick();
-        EXPECT_EQ(0u, lastSlot(alice)->creatureId);
-        EXPECT_EQ(_mission->id(), lastSlot(2)->creatureId);
-        EXPECT_FALSE(_session->isPlayerControlled(spare->id()));
-        EXPECT_EQ(saved, _session->serializePartyPreferences());
-    }
-    ASSERT_TRUE(_game->party().setRosterAvailable({RosterKind::Npc, 0}, true));
-    tick();
-    EXPECT_EQ(_trask->id(), lastSlot(alice)->creatureId);
-    EXPECT_EQ(_mission->id(), lastSlot(2)->creatureId);
-
-    // A deliberate expedition replacement is a different policy: do not trap a
-    // guest forever on an unavailable tutorial/plot companion after leaving a hub.
-    ASSERT_TRUE(_game->party().setRosterAvailable({RosterKind::Npc, 0}, false));
-    TestGameModule::setActiveModuleName(*_game, "expedition");
-    tick();
-    EXPECT_EQ(spare->id(), lastSlot(alice)->creatureId);
-    EXPECT_EQ(_mission->id(), lastSlot(2)->creatureId);
-}
-
-TEST_F(CoopHostileTest, hub_saved_preferences_are_bounded_optional_and_never_restore_runtime_ids) {
-    traskJoins();
-    join(1, "Alice"); say(1, net::SlotRequest {}); exchange(); tick();
-    const auto saved = _session->serializePartyPreferences();
-    TestGameModule::setActiveModuleName(*_game, "ebo_m12aa");
-    ASSERT_TRUE(_session->restorePartyPreferences(saved));
-    EXPECT_EQ((std::vector<int> {0}), _session->hubDeparturePreferences());
-    ASSERT_TRUE(_game->party().setRosterSelectable({RosterKind::Npc, 0}, false));
-    EXPECT_TRUE(_session->hubDeparturePreferences().empty());
-    ASSERT_TRUE(_session->restorePartyPreferences("")); // older retail save has no metadata
-    EXPECT_TRUE(_session->hubDeparturePreferences().empty());
-    EXPECT_FALSE(_session->restorePartyPreferences("{\"version\":1,\"players\":{\"Alice\":999999}}"));
-    EXPECT_TRUE(_session->serializePartyPreferences().empty());
-    EXPECT_FALSE(_session->restorePartyPreferences("{\"version\":2,\"players\":{\"Alice\":0}}"));
-}
-
-TEST_F(CoopHostileTest, story_saves_preserve_the_dormant_paired_preference) {
-    bothJoinTheParty();
-    ASSERT_FALSE(_session->pairedMode());
-    ASSERT_TRUE(_session->restorePartyPreferences("{\"version\":1,\"players\":{\"Alice\":0},\"pairedNpc\":1}"));
-    ASSERT_NE(0u, join(1, "Alice"));
-    say(1, net::SlotRequest {});
-    exchange();
-    tick();
-    ASSERT_TRUE(lastSlot(1));
-    EXPECT_EQ(_trask->id(), lastSlot(1)->creatureId);
-    EXPECT_FALSE(_session->isPairedGuestCompanion(_mission->id()));
-
-    const auto saved = _session->serializePartyPreferences();
-    const auto metadata = boost::json::parse(saved).as_object();
-    ASSERT_TRUE(metadata.contains("pairedNpc"));
-    EXPECT_EQ(1, metadata.at("pairedNpc").as_int64());
-    ASSERT_TRUE(_session->restorePartyPreferences(saved));
-    EXPECT_EQ(saved, _session->serializePartyPreferences());
-}
-
 // Party assignments across sessions (docs/COOP.md). Two-player only (issue
 // #245): Host Co-op has one guest seat, and a Three-Player save loads as Host Co-op.
 class CoopLayoutPersistenceTest : public CoopFreeHostileTest {
 protected:
-    /** A Three-Player host as an older build's menu started it (to make a Three-Player save). */
-    void hostThreePlayer(bool askToJoin = false) { startFree(askToJoin, "story", 2); }
-
-    void seat(net::ConnectionId connection, const std::string &name, uint64_t token = 0) {
-        join(connection, name, token);
-        say(connection, net::SlotRequest {});
-        exchange();
-        tick();
-        tick();
-    }
-
-    uint32_t controlledBy(net::ConnectionId connection) {
-        auto slot = lastSlot(connection);
-        return slot && slot->status == net::SlotStatus::Assigned ? slot->creatureId : 0;
-    }
-
     /** The host process ends; a new one starts later and loads \p saved. */
     void restartHost(const std::string &saved, const std::string &mode, int maxClients) {
         _session.reset();
@@ -15337,24 +14653,17 @@ TEST_F(CoopLayoutPersistenceTest, paired_pairs_round_trip_across_a_session_resta
 TEST_F(CoopLayoutPersistenceTest, a_three_player_save_hosted_in_host_co_op_records_no_seats) {
     startFree(false, "paired", 1);
     ASSERT_TRUE(_session->restorePartyPreferences("{\"version\":1,\"players\":{\"Alice\":0,\"Bob\":1},\"seats\":2}"));
-    const auto saved = _session->serializePartyPreferences();
-    const auto metadata = boost::json::parse(saved).as_object();
-    EXPECT_FALSE(metadata.contains("seats")) << "Host Co-op has one guest seat; no seat count is written";
-    EXPECT_EQ(2u, metadata.at("players").as_object().size()) << "remembered companions are kept";
+    EXPECT_TRUE(_session->serializePartyPreferences().empty())
+        << "nothing Host Co-op uses: Three-Player's companions and seat count are not written back";
     EXPECT_EQ(1, TestCoopSession::maxClients(*_session));
 }
 
 // Issue #245: Host Three-Player is retired. A save made in it, hosted again from
 // an older setting that still names it, loads as Host Co-op with one guest seat.
 TEST_F(CoopLayoutPersistenceTest, a_three_player_save_loads_as_host_co_op) {
-    hostThreePlayer();
+    // What a Three-Player checkpoint holds: each guest's companion and two seats.
     bothJoinTheParty();
-    seat(1, "Alice");
-    seat(2, "Bob");
-    ASSERT_NE(0u, controlledBy(1));
-    ASSERT_NE(0u, controlledBy(2));
-    const auto saved = _session->serializePartyPreferences();
-    ASSERT_EQ(2u, boost::json::parse(saved).as_object().at("players").as_object().size());
+    const std::string saved = "{\"version\":1,\"players\":{\"Alice\":0,\"Bob\":1},\"seats\":2}";
 
     const auto mode = coopPlayerHostMode("story");
     ASSERT_EQ("paired", mode);
@@ -15367,8 +14676,9 @@ TEST_F(CoopLayoutPersistenceTest, a_three_player_save_loads_as_host_co_op) {
     ASSERT_TRUE(_session->restorePartyPreferences(saved)); // setCoopSession reads the (absent) save slot first
     EXPECT_TRUE(_session->pairedMode());
     EXPECT_EQ(1, TestCoopSession::maxClients(*_session)) << "Host Co-op has one guest seat";
-    const auto resaved = boost::json::parse(_session->serializePartyPreferences()).as_object();
-    EXPECT_FALSE(resaved.contains("seats")) << "a save made now records no Three-Player seat count";
+    // Nothing Host Co-op keeps yet (no partner choice, no pooled bag): nothing written.
+    EXPECT_EQ(std::string::npos, _session->serializePartyPreferences().find("seats"))
+        << "a save made now records no Three-Player seat count";
 
     ASSERT_NE(0u, joinFree(1, "Alice", "Alice", 0, "paired")) << "a guest joins the loaded save";
     tick();
@@ -15398,42 +14708,8 @@ TEST_F(CoopLayoutPersistenceTest, saved_seats_are_bounded_and_no_longer_kept) {
     ASSERT_TRUE(_session->restorePartyPreferences("{\"version\":1,\"players\":{},\"seats\":2}"));
     EXPECT_TRUE(_session->serializePartyPreferences().empty()) << "a seat count alone is not kept";
     ASSERT_TRUE(_session->restorePartyPreferences("{\"version\":1,\"players\":{\"Alice\":0},\"seats\":2}"));
-    EXPECT_EQ("{\"version\":1,\"players\":{\"Alice\":0}}", _session->serializePartyPreferences());
-}
-
-TEST_F(CoopHostileTest, story_forced_removal_revokes_queued_commands_and_steering_before_reassignment) {
-    bothJoinTheParty();
-    join(1, "Alice"); join(2, "Bob");
-    say(1, net::SlotRequest {}); say(2, net::SlotRequest {});
-    exchange(); tick();
-    ASSERT_TRUE(lastSlot(1)); ASSERT_TRUE(lastSlot(2));
-    const uint32_t traskConnection = lastSlot(1)->creatureId == _trask->id() ? 1 : 2;
-    say(traskConnection, steerMessage(1, _trask->id(), true));
-    exchange(); tick();
-    net::Command stale;
-    stale.seq = 1; stale.type = net::CommandType::MoveTo; stale.actor = _trask->id();
-    stale.point = {9.0f, 9.0f, 0.0f};
-    say(traskConnection, stale);
-    exchange(); // queued while still valid; the story removes Trask before execution
-    ASSERT_TRUE(_game->party().removeMember(0));
-    tick();
-    EXPECT_FALSE(_session->isPlayerControlled(_trask->id()));
-    EXPECT_EQ(Creature::MovementType::None, _trask->movementType());
-    ASSERT_TRUE(lastSlot(traskConnection));
-    EXPECT_EQ(0u, lastSlot(traskConnection)->creatureId);
-    auto results = _fake->received<net::CommandResult>(traskConnection, net::MessageType::CommandResult);
-    ASSERT_FALSE(results.empty()); EXPECT_FALSE(results.back().accepted);
-    ASSERT_TRUE(_game->party().addMember(0, _trask));
-    tick();
-    EXPECT_EQ(net::SlotStatus::Assigned, lastSlot(traskConnection)->status);
-    EXPECT_EQ(_trask->id(), lastSlot(traskConnection)->creatureId);
-    EXPECT_EQ(Creature::MovementType::None, _trask->movementType()) << "held input must not survive reassignment";
-    ASSERT_TRUE(_game->party().removeMember(0));
-    ASSERT_TRUE(_game->party().removeMember(1));
-    tick();
-    EXPECT_EQ(1, _game->party().getSize());
-    EXPECT_EQ(0u, lastSlot(1)->creatureId);
-    EXPECT_EQ(0u, lastSlot(2)->creatureId);
+    EXPECT_TRUE(_session->serializePartyPreferences().empty()) << "Three-Player's per-player companions are not kept";
+    EXPECT_FALSE(_session->restorePartyPreferences("{\"version\":1,\"players\":{\"Alice\":99}}")) << "still checked";
 }
 
 TEST_F(CoopNetTest, startup_refuses_unfingerprinted_resource_roots_before_preparation) {
@@ -15478,43 +14754,6 @@ TEST_F(CoopNetTest, script_classifications_belong_to_the_game_and_reset_with_its
 }
 
 
-TEST_F(CoopSessionTest, module_change_publishes_released_role_without_a_simulation_tick) {
-    traskJoins();
-    _client.send(hello());
-    exchange();
-    _client.send(net::SlotRequest {});
-    exchange();
-    tick();
-    auto slots = _client.take<net::SlotAssign>(net::MessageType::SlotAssign);
-    ASSERT_FALSE(slots.empty());
-    ASSERT_EQ(net::SlotStatus::Assigned, slots.back().status);
-    ASSERT_EQ(_trask->id(), slots.back().creatureId);
-    const auto previousGeneration = _client.generation;
-    const auto previousTick = _game->tickCount();
-
-    // New Game replaces the world before its opening movie. Only the network
-    // pump runs during that movie: no beforeTick, afterTick, or snapshot.
-    ASSERT_TRUE(_game->party().removeMember(0));
-    TestGameModule::replaceActiveModule(*_game, _game->newArea());
-    _client.inbox.clear();
-    exchange();
-    EXPECT_EQ(previousTick, _game->tickCount());
-    EXPECT_EQ(previousGeneration + 1, _client.generation);
-    EXPECT_TRUE(_client.take<net::Snapshot>(net::MessageType::Snapshot).empty());
-    slots = _client.take<net::SlotAssign>(net::MessageType::SlotAssign);
-    ASSERT_EQ(1u, slots.size());
-    EXPECT_EQ(net::SlotStatus::Released, slots[0].status);
-    EXPECT_EQ(0u, slots[0].creatureId);
-    EXPECT_FALSE(_session->isPlayerControlled(_trask->id()));
-    size_t moduleIndex = _client.inbox.size(), slotIndex = _client.inbox.size();
-    for (size_t i = 0; i < _client.inbox.size(); ++i) {
-        if (_client.inbox[i].empty()) continue;
-        if (_client.inbox[i][0] == static_cast<uint8_t>(net::MessageType::ModuleInfo)) moduleIndex = i;
-        if (_client.inbox[i][0] == static_cast<uint8_t>(net::MessageType::SlotAssign)) slotIndex = i;
-    }
-    EXPECT_LT(moduleIndex, slotIndex) << "the client must load before mirroring its new role";
-}
-
 TEST_F(CoopClientSessionTest, released_role_removes_old_companion_presentation_without_a_snapshot) {
     constexpr uint32_t hostTrask = 9010;
     traskJoins();
@@ -15536,84 +14775,6 @@ TEST_F(CoopClientSessionTest, released_role_removes_old_companion_presentation_w
     EXPECT_FALSE(_game->party().isMember(*_trask));
 }
 
-
-TEST_F(CoopNetTest, hub_client_views_native_crew_without_changing_the_story_party) {
-    TestGameModule::setActiveModuleName(*_game, "ebo_m12aa");
-    auto pair = net::createLoopbackPair();
-    CoopConfig config;
-    config.role = CoopRole::Client;
-    auto session = std::make_shared<CoopSession>(*_game, config, std::move(pair.second));
-    _game->setCoopSession(session);
-    constexpr uint32_t hostTrask = 9010;
-    TestCoopSession::bindId(*session, hostTrask, _trask->id());
-    const auto player = _game->party().player();
-    const auto leader = _game->party().getLeader();
-    const auto members = _game->party().getSize();
-    net::SlotAssign assigned;
-    assigned.status = net::SlotStatus::Assigned;
-    assigned.creatureId = hostTrask;
-    assigned.npc = 0;
-    assigned.tag = "end_trask";
-    TestCoopSession::receiveSlotInLoadedModule(*session, assigned);
-    EXPECT_EQ(_trask, _game->viewedCreature());
-    EXPECT_EQ(_trask, _game->viewedPartyMember(0));
-    EXPECT_EQ(nullptr, _game->viewedPartyMember(1));
-    EXPECT_EQ(player, _game->party().player());
-    EXPECT_EQ(leader, _game->party().getLeader());
-    EXPECT_EQ(members, _game->party().getSize());
-    EXPECT_FALSE(_game->party().isMember(*_trask));
-    EXPECT_FALSE(_game->party().isMemberAvailable(0));
-
-    net::SlotAssign released;
-    released.status = net::SlotStatus::Released;
-    TestCoopSession::receiveSlotInLoadedModule(*session, released);
-    EXPECT_EQ(leader, _game->viewedCreature());
-    EXPECT_EQ(0u, session->controlledHostId());
-    TestCoopSession::receiveSlotInLoadedModule(*session, assigned);
-    TestGameModule::setActiveModuleName(*_game, "end_m01aa");
-    EXPECT_EQ(leader, _game->viewedCreature()) << "ordinary gameplay retains its existing presentation path";
-    EXPECT_EQ(_game->party().getMember(0), _game->viewedPartyMember(0));
-}
-
-TEST_F(CoopHostileTest, host_ui_cannot_order_a_guest_owned_automatic_leader) {
-    SessionOnGame attached(*_game, _session);
-    traskJoins();
-    join(1, "Alice"); say(1, net::SlotRequest {}); exchange(); tick();
-    ASSERT_EQ(_trask->id(), lastSlot(1)->creatureId);
-    _player->setCurrentHitPoints(0);
-    _game->party().setPartyLeader(0); // same result as last-upright auto-selection
-    ASSERT_EQ(_trask, _game->party().getLeader());
-    ASSERT_TRUE(_session->isPlayerControlled(_trask->id()));
-    _trask->clearAllActions();
-
-    ActionBar bar(*_game, _engine.services());
-    ActionBarTestAccess::addContextAction(bar, ContextAction(SkillType::TreatInjury));
-    bar.activateSlot(0); // real personal-action UI path used by medical items
-    EXPECT_TRUE(_trask->actions().empty());
-    _trask->clearAllActions();
-    _game->module()->onObjectClick(_door); // real world-click UI path
-    EXPECT_TRUE(_trask->actions().empty());
-    _trask->clearAllActions();
-
-    net::Command move;
-    move.seq = 1; move.type = net::CommandType::MoveTo; move.actor = _trask->id();
-    move.point = {5.0f, 3.0f, 0.0f};
-    say(1, move); exchange(); tick();
-    auto results = _fake->received<net::CommandResult>(1, net::MessageType::CommandResult);
-    ASSERT_FALSE(results.empty());
-    EXPECT_TRUE(results.back().accepted) << net::commandRejectName(results.back().reason);
-    EXPECT_EQ(_trask->id(), lastSlot(1)->creatureId);
-    auto authored = _game->newAction<WaitAction>(2.0f);
-    _trask->addAction(authored);
-    EXPECT_EQ(authored, _trask->actions().back()) << "script queues keep their authority";
-
-    _player->setCurrentHitPoints(30);
-    _game->party().playerSetLeaderByIndex(1);
-    ASSERT_EQ(_player, _game->party().getLeader());
-    _player->clearAllActions();
-    bar.activateSlot(0);
-    EXPECT_FALSE(_player->actions().empty()) << "host can switch back and act normally";
-}
 
 // The in-game Co-op screen's hosting buttons (issue #107, PR #108). The screen
 // runs on a mock optionsmain whose buttons are real controls; its buttons
@@ -15943,48 +15104,6 @@ TEST_F(CoopMenuPairedTest, a_second_guest_is_refused_with_the_reason) {
     bob.reset();
 }
 
-// The harness's switchleader (Game::consoleSwitchLeader) may put a guest-owned
-// companion in front and drive it with host clicks, as the autoplay routes do;
-// once the lead changes any other way, an automatic knockout promotion onto the
-// same companion is refused again.
-TEST_F(CoopHostileTest, a_console_chosen_guest_owned_leader_takes_host_clicks_but_a_promoted_one_does_not) {
-    struct SessionGuard {
-        Game &game;
-        explicit SessionGuard(Game &g, std::shared_ptr<CoopSession> session) : game(g) {
-            game.setCoopSession(std::move(session));
-        }
-        ~SessionGuard() { game.setCoopSession(nullptr); }
-    } attached(*_game, _session);
-    TestGameModule::initConsole(*_game);
-
-    traskJoins();
-    join(1, "Alice");
-    say(1, net::SlotRequest {});
-    exchange();
-    tick();
-    ASSERT_EQ(_trask->id(), lastSlot(1)->creatureId);
-    ASSERT_TRUE(_session->isPlayerControlled(_trask->id()));
-    ASSERT_FALSE(_game->party().canPlayerLead(*_trask));
-
-    _console.execute("switchleader", {"end_trask"});
-    ASSERT_EQ(_trask, _game->party().getLeader());
-    EXPECT_TRUE(_game->party().canTakeLocalOrders(*_trask));
-    _trask->clearAllActions();
-    _game->module()->onObjectClick(_door);
-    EXPECT_FALSE(_trask->actions().empty()) << "the harness's leader takes the host's click";
-
-    _console.execute("switchleader", {"player"});
-    ASSERT_EQ(_player, _game->party().getLeader());
-    EXPECT_FALSE(_game->party().canTakeLocalOrders(*_trask)) << "no longer leading, no longer the console's";
-    _player->setCurrentHitPoints(0);
-    ASSERT_TRUE(_game->party().changeToNextLivingMember(false)); // the knockout promotion
-    ASSERT_EQ(_trask, _game->party().getLeader());
-    EXPECT_FALSE(_game->party().canTakeLocalOrders(*_trask));
-    _trask->clearAllActions();
-    _game->module()->onObjectClick(_door);
-    EXPECT_TRUE(_trask->actions().empty()) << "an automatically promoted guest leader is refused";
-}
-
 void reone::game::TestGameModule::updateMovie(Game &game, float dt) {
     game.updateMovie(dt);
 }
@@ -16178,9 +15297,7 @@ TEST(CoopJoinStatus, a_paired_guest_waits_for_an_answer_only_when_the_host_was_a
 
 TEST_F(CoopSessionTest, the_host_sees_a_guest_load_its_module_and_then_play) {
     _client.autoAck = false; // loading: nothing decoded, nothing acknowledged
-    _client.send(hello());
-    exchange();
-    tick();
+    joinWithCharacter(); // Host Co-op: the guest brings its character
     auto players = _session->players();
     ASSERT_EQ(1u, players.size());
     EXPECT_EQ(CoopGuestStage::LoadingModule, players[0].stage);
@@ -16328,11 +15445,17 @@ protected:
         tick();
     }
 
-    /** The guest connects and asks for a companion, as a client does once welcomed. */
+    /** The guest connects and sends the character it made, as a Host Co-op client does once welcomed. */
     void guestAsks() {
+        allowGuestClasses();
+        if (!_game->coop()) {
+            _game->setCoopSession(_session);
+            _attached = true;
+        }
         _client.send(hello());
         exchange();
         _client.send(net::SlotRequest {});
+        _client.send(sampleGuest());
         exchange();
         tick();
     }
@@ -16346,39 +15469,7 @@ protected:
     }
 };
 
-TEST_F(CoopLobbyTest, a_guest_accepted_from_the_menu_waits_in_the_lobby_then_joins_the_hosts_first_module) {
-    guestAsks();
-    auto players = _session->players();
-    ASSERT_EQ(1u, players.size());
-    EXPECT_TRUE(players[0].waiting) << "no module yet, and still the host answers";
-    EXPECT_EQ(CoopGuestStage::WaitingForAnswer, players[0].stage);
-    EXPECT_EQ((std::vector<uint32_t> {players[0].clientId}), _session->pendingJoins());
-    EXPECT_EQ((std::vector<net::JoinAnswer> {net::JoinAnswer::Asked}), answers()) << "the guest hears its request is with the host";
-
-    ASSERT_TRUE(_session->answerJoin(players[0].clientId, true));
-    exchange();
-    tick();
-    players = _session->players();
-    ASSERT_EQ(1u, players.size());
-    EXPECT_FALSE(players[0].waiting);
-    EXPECT_TRUE(players[0].accepted);
-    EXPECT_EQ(CoopGuestStage::Ready, players[0].stage);
-    EXPECT_TRUE(_session->pendingJoins().empty());
-    EXPECT_EQ((std::vector<std::string> {"Guest is ready and joins when you start or load a game"}), _session->hostJoiningLines());
-    EXPECT_EQ((std::vector<net::JoinAnswer> {net::JoinAnswer::Asked, net::JoinAnswer::Accepted}), answers());
-    EXPECT_TRUE(moduleGenerations(_client).empty()) << "nothing to load before the host starts or loads";
-    EXPECT_TRUE(_client.take<net::Reject>(net::MessageType::Reject).empty());
-
-    hostLoads();
-    EXPECT_FALSE(moduleGenerations(_client).empty()) << "the host's first module goes to the accepted guest";
-    EXPECT_TRUE(_session->isPlayerControlled(_trask->id())) << "accepted in the lobby: no second question in the game";
-    EXPECT_TRUE(_session->pendingJoins().empty());
-    auto slots = _client.take<net::SlotAssign>(net::MessageType::SlotAssign);
-    ASSERT_FALSE(slots.empty());
-    EXPECT_EQ(net::SlotStatus::Assigned, slots.back().status);
-    EXPECT_EQ(_trask->id(), slots.back().creatureId);
-    EXPECT_NE(CoopGuestStage::Ready, _session->players()[0].stage);
-}
+// Accepted in the lobby, then joining the first module: CoopPairedLobbyTest.
 
 TEST_F(CoopLobbyTest, a_request_left_unanswered_in_the_lobby_is_still_asked_in_the_game) {
     guestAsks();
@@ -16386,10 +15477,11 @@ TEST_F(CoopLobbyTest, a_request_left_unanswered_in_the_lobby_is_still_asked_in_t
     auto players = _session->players();
     ASSERT_EQ(1u, players.size());
     EXPECT_TRUE(players[0].waiting);
-    EXPECT_FALSE(_session->isPlayerControlled(_trask->id()));
+    EXPECT_EQ(0u, guestCharacterId());
     ASSERT_TRUE(_session->answerJoin(players[0].clientId, true));
     tick();
-    EXPECT_TRUE(_session->isPlayerControlled(_trask->id())) << "the companion now free is the guest's";
+    tick();
+    EXPECT_NE(0u, guestCharacterId()) << "accepted in the game: the guest's character comes in";
 }
 
 TEST_F(CoopLobbyTest, a_guest_declined_in_the_lobby_is_told_and_let_go) {
@@ -16428,6 +15520,7 @@ TEST_F(CoopLobbyTest, an_accepted_guest_who_leaves_the_lobby_leaves_the_list_too
     exchange();
     EXPECT_TRUE(_session->players().empty());
     hostLoads();
+    EXPECT_EQ(0u, guestCharacterId());
     EXPECT_FALSE(_session->isPlayerControlled(_trask->id()));
 }
 
@@ -16504,9 +15597,10 @@ TEST_F(CoopClientSessionTest, a_guest_in_the_lobby_hears_where_its_join_stands_a
     _session->pollNetwork(); // connected: the hello goes out
     net::Welcome welcome;
     welcome.clientId = 1;
-    welcome.mode = "story";
+    welcome.mode = "paired";
     welcome.rejoinToken = 7;
     hostSends(net::encode(welcome));
+    TestCoopSession::guestSent(*_session); // Host Co-op: its character is made
     ASSERT_TRUE(_session->clientInLobby());
     EXPECT_EQ(CoopSession::JoinProgress::Waiting, _session->joinProgress());
     EXPECT_EQ(CoopClientStage::Lobby, _session->clientStage());
@@ -16551,7 +15645,7 @@ TEST_F(CoopClientSessionTest, a_guest_whose_host_says_goodbye_leaves_at_once_wit
     _session->pollNetwork(); // connected: the hello goes out
     net::Welcome welcome;
     welcome.clientId = 1;
-    welcome.mode = "story";
+    welcome.mode = "paired";
     welcome.rejoinToken = 7;
     hostSends(net::encode(welcome));
     TestCoopSession::guestInHostModule(*_session);
@@ -16589,7 +15683,7 @@ TEST_F(CoopClientSessionTest, a_guest_that_loses_the_host_without_a_goodbye_reco
     _host->poll(events);
     net::Welcome welcome;
     welcome.clientId = 1;
-    welcome.mode = "story";
+    welcome.mode = "paired";
     _host->send(1, net::encode(welcome), net::SendMode::Reliable);
     _session->pollNetwork();
     TestCoopSession::guestInHostModule(*_session);
@@ -16947,13 +16041,7 @@ class CoopRegroupTest : public CoopSessionTest {
 protected:
     void SetUp() override {
         CoopSessionTest::SetUp();
-        traskJoins();
-        _client.send(hello());
-        exchange();
-        _client.send(net::SlotRequest {});
-        exchange();
-        tick();
-        ASSERT_TRUE(_session->isPlayerControlled(_trask->id()));
+        playTrask();
         _guestId = _session->players()[0].clientId;
         _trask->setPosition(glm::vec3(40.0f, 30.0f, 0.0f)); // behind a door that closed
     }
@@ -17285,7 +16373,7 @@ protected:
     void welcome(RawHost &host, net::ConnectionId connection, uint64_t token) {
         net::Welcome message;
         message.clientId = 1;
-        message.mode = "story";
+        message.mode = "paired";
         message.rejoinToken = token;
         host.send(connection, message);
     }

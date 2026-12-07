@@ -748,9 +748,6 @@ void HUD::loadNoticeBox() {
 }
 
 std::optional<int> HUD::portraitMemberIndex(int portrait) const {
-    if (const auto *coop = _game.coop(); coop && coop->isClient() && coop->ordinaryHub()) {
-        return portrait == 0 && _game.viewedCreature() ? std::optional<int>(0) : std::nullopt;
-    }
     const Party &party = _game.party();
     int index = portrait;
     if (party.getSize() == 2 && portrait > 0) {
