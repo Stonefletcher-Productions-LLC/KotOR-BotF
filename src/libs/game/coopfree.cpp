@@ -40,6 +40,7 @@
 #include "reone/game/party.h"
 #include "reone/game/portraits.h"
 #include "reone/game/storesession.h"
+#include "reone/net/bytes.h"
 #include "reone/resource/dialog.h"
 #include "reone/resource/gff.h"
 #include "reone/resource/provider/dialogs.h"
@@ -386,7 +387,19 @@ std::string CoopSession::hostCheckGuest(const GuestCharacter &guest) const {
 
 void CoopSession::hostHandleGuest(HostClient &client, const GuestCharacter &guest) {
     if (client.guestReceived) {
-        return; // the host's record is the character from here on
+        // The host's record is the character from here on. A different one
+        // sent now is not taken; say so, as the guest believes it plays it (#175).
+        auto record = _guests.find(client.name);
+        if (record != _guests.end() &&
+            (record->second.name != guest.name || !std::equal(std::begin(guest.abilities), std::end(guest.abilities),
+                                                             std::begin(record->second.abilities)))) {
+            warn("Co-op: " + client.name + " sent another character (" + coopGuestSummary(guest) + ", CON " +
+                 std::to_string(guest.abilities[static_cast<int>(Ability::Constitution)]) + ") after " +
+                 record->second.name + " (CON " + std::to_string(record->second.abilities[static_cast<int>(Ability::Constitution)]) +
+                 "); keeping " + record->second.name);
+            ++_guestReplacementsIgnored;
+        }
+        return;
     }
     auto known = _guests.find(client.name);
     auto owner = _guestOwners.find(client.name);
@@ -410,6 +423,9 @@ void CoopSession::hostHandleGuest(HostClient &client, const GuestCharacter &gues
     }
     _guests[client.name] = pairedMode() ? coopSanitizeNewPairedGuest(guest, hostProtagonistXP()) : guest;
     _guestOwners[client.name] = client.rejoinToken;
+    // The file as the guest's machine holds it: if this campaign pooled its
+    // bag before, the guest never got the rewritten file (#209).
+    client.bagFingerprint = pairedMode() ? hostPairedGuestFileFingerprint(guest) : 0;
     client.guestReceived = true;
     client.requestOrder = _nextRequestOrder++;
     hostTrimAbsentGuests();
@@ -491,11 +507,16 @@ void CoopSession::hostUpdateGuests() {
         bool out = (_standInPause.empty() || (client.terminalControl && existing) || held) && leader;
         if (held && !client.heldForScene) {
             hostHoldGuestForScene(client, *existing);
-        } else if (!held && client.heldForScene && existing && out) {
-            info("Co-op: " + client.name + "'s character takes orders again after the scene (id " + std::to_string(existing->id()) + ")");
-            // Not left where the scene left it when it does not fit there:
-            // inside furniture, or on someone the scene moved onto its spot.
-            hostSettleGuestAfterScene(client, *existing, *leader, index);
+        } else if (!held && client.heldForScene && existing) {
+            // Given back whether or not the character comes out now: a hold
+            // left on would keep it uncommandable for good.
+            hostReleaseGuestFromScene(client, *existing);
+            if (out) {
+                info("Co-op: " + client.name + "'s character takes orders again after the scene (id " + std::to_string(existing->id()) + ")");
+                // Not left where the scene left it when it does not fit there:
+                // inside furniture, or on someone the scene moved onto its spot.
+                hostSettleGuestAfterScene(client, *existing, *leader, index);
+            }
         }
         client.heldForScene = held;
         if (existing) {
@@ -850,7 +871,27 @@ void CoopSession::hostHoldGuestForScene(HostClient &client, Creature &creature) 
     creature.clearAllActions();
     creature.setMovementType(Creature::MovementType::None);
     client.steer.moving = false;
+    // Clearing its actions once was not enough: a fight that turns into a
+    // scene (Brejik's betrayal, Calo Nord before Davik, the Sith Governor)
+    // gave it new ones from the host's combat AI or its auto-combat round,
+    // and it went on fighting through the scene. Held, it takes no orders
+    // and its AI is off until the scene ends (hostReleaseGuestFromScene).
+    client.sceneHoldCommandable = creature.isCommandable();
+    client.sceneHoldAutoCombat = creature.autoCombat();
+    creature.setAutoCombat(false);
+    creature.setCommandable(false);
     info("Co-op: " + client.name + "'s character stays for the host's " + _standInPause + " (id " + std::to_string(creature.id()) + ")");
+}
+
+void CoopSession::hostReleaseGuestFromScene(HostClient &client, Creature &creature) {
+    if (!client.heldForScene) {
+        return;
+    }
+    client.heldForScene = false;
+    creature.setCommandable(client.sceneHoldCommandable);
+    creature.setAutoCombat(client.sceneHoldAutoCombat);
+    client.sceneHoldCommandable = true;
+    client.sceneHoldAutoCombat = false;
 }
 
 void CoopSession::hostCloseGuestScreens(HostClient &client) {
@@ -872,6 +913,12 @@ void CoopSession::hostCloseGuestScreens(HostClient &client) {
 void CoopSession::hostDespawnGuest(HostClient &client) {
     if (!client.guestId) {
         return;
+    }
+    if (client.heldForScene) {
+        // Saved as the guest left it, not as the scene held it.
+        if (auto held = _game.getObjectById<Creature>(client.guestId)) {
+            hostReleaseGuestFromScene(client, *held);
+        }
     }
     hostSyncGuest(client, true);
     hostCloseGuestScreens(client);
@@ -930,6 +977,36 @@ int CoopSession::hostPoolPairedGuestBag(HostClient &client) {
     // joins the party's. The caller writes the record from the character
     // afterwards, so the record's own bag entries go with them.
     std::vector<std::shared_ptr<Item>> bag(creature->items().begin(), creature->items().end());
+    auto &guest = record->second;
+    // The first pooling after the guest's file arrived decides whether that
+    // file was pooled before (#209). Later poolings (something a script put
+    // in the character's bag) always move.
+    const uint64_t fingerprint = client.bagFingerprint;
+    client.bagFingerprint = 0;
+    if (fingerprint != 0 && (!bag.empty() || guest.credits > 0)) {
+        if (_pooledGuestFiles.count(fingerprint)) {
+            // The host pooled this very file, then the guest dropped before
+            // its rewritten file arrived. Its bag and credits are in the
+            // party's pool already: drop them rather than add them again.
+            int dropped = 0;
+            for (const auto &item : bag) {
+                if (item && creature->removeItemStack(item)) {
+                    _game.destroyRuntimeObjectGraph(item);
+                    ++dropped;
+                }
+            }
+            warn("Co-op: " + client.name + "'s " + guest.name + " brings a character file whose " + std::to_string(dropped) +
+                 " item(s) and " + std::to_string(std::max(guest.credits, 0)) +
+                 " credits this campaign has already put into the party's shared inventory; not adding them again");
+            guest.credits = 0;
+            ++_pairedRepoolsRefused;
+            return 0;
+        }
+        _pooledGuestFiles.insert(fingerprint);
+        while (_pooledGuestFiles.size() > kMaxPooledGuestFiles) {
+            _pooledGuestFiles.erase(_pooledGuestFiles.begin());
+        }
+    }
     int moved = 0;
     for (const auto &item : bag) {
         if (!item || !creature->removeItemStack(item)) {
@@ -938,7 +1015,6 @@ int CoopSession::hostPoolPairedGuestBag(HostClient &client) {
         pool->addItem(item);
         ++moved;
     }
-    auto &guest = record->second;
     const int32_t credits = guest.credits;
     if (credits > 0) {
         _game.party().giveGold(credits);
@@ -951,6 +1027,13 @@ int CoopSession::hostPoolPairedGuestBag(HostClient &client) {
              std::to_string(std::max(credits, 0)) + " credits into the party's shared inventory");
     }
     return moved;
+}
+
+uint64_t CoopSession::hostPairedGuestFileFingerprint(const GuestCharacter &guest) {
+    const auto bytes = encode(guest);
+    net::Fnv1a64 hash;
+    hash.update(bytes.data(), bytes.size());
+    return hash.value() != 0 ? hash.value() : 1;
 }
 
 void CoopSession::hostSendGuestInventory(HostClient &client) {
@@ -1613,10 +1696,29 @@ void CoopSession::clientSaveGuest() const {
     }
 }
 
+bool CoopSession::clientCreatingGuest() const {
+    if (!isClient() || _guestSent || !_guestCreating) {
+        return false;
+    }
+    // Character generation was left some other way (its Cancel on a first
+    // join goes to the main menu): nothing is being made any more.
+    return !_game._charGen || _game.currentScreen() == Game::Screen::CharacterGeneration;
+}
+
 void CoopSession::clientAfterWelcomeFree() {
     if (_guestSent) {
         // A reconnect: the host keeps our character; say who we are again.
         send(_hostConnection, encode(_guest));
+        return;
+    }
+    if (clientCreatingGuest()) {
+        // #175: a reconnect while character generation makes this game's
+        // character. Neither the saved file nor the choice comes back: the
+        // file went to the host at once on a token rejoin, and the host keeps
+        // the first character it gets, so the new one was ignored and the
+        // guest played its old character (a Scoundrel's CON 10 and 6 hit
+        // points where character generation showed 15 and 8).
+        info("Co-op: back while character generation is open; the new character goes to the host when it is accepted");
         return;
     }
     std::vector<uint8_t> bytes;
@@ -1651,6 +1753,7 @@ void CoopSession::clientAfterWelcomeFree() {
     // K1 character creation"). Headless runs use the newgame command.
     info("Co-op: no guest character yet; character generation makes one");
     if (!_game._options.graphics.headless) {
+        _guestCreating = true;
         clientOpenGuestCreation();
     }
 }

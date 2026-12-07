@@ -60,16 +60,87 @@ households still needs verification.
 1. The host chooses **Invite players → Internet invite** and sends the copied
    invite. The guest pastes it into **Join by invite**.
 2. If the direct connection times out, open **Connection help** in the co-op
-   menu. For the Tailscale fallback, install Tailscale on both PCs and share
-   access to the host device. The host can then copy a **Tailscale invite**.
+   menu, or follow [Play over Tailscale](#play-over-tailscale) below. The host
+   then copies a **Tailscale invite** instead.
 3. If the invite reports that no router answered, the host's router does not
-   open ports on request. The host can forward the game's UDP port by hand:
-   follow the [port forwarding guide](PORT_FORWARDING.md). The guest needs no
-   forwarding.
+   open ports on request. With a reachable public address, the host can forward
+   the game's UDP port by hand: follow the
+   [port forwarding guide](PORT_FORWARDING.md). The guest needs no forwarding.
 
 If Windows asks for network access, allow the game on the network profile used
 for the session. For a file mismatch, compare the engine builds, game files,
 and mod selections before trying again.
+
+## Play over Tailscale
+
+[Tailscale](https://tailscale.com/) puts both PCs on a private network, so
+neither player changes router settings. Use it when an internet invite times
+out or the router has no public address. The free personal plan is enough.
+
+### Set up once
+
+1. **Install Tailscale on both PCs.** Download it from
+   [tailscale.com/download](https://tailscale.com/download), install it, and
+   sign in. Each player uses their own account.
+2. **Give the guest access to the host PC.** The simplest way is to share the
+   host's machine:
+   1. The host opens the [Tailscale admin console](https://login.tailscale.com/admin/machines),
+      opens the **…** menu next to their PC and chooses **Share**.
+   2. The host sends the share link to the guest.
+   3. The guest opens the link, signs in and accepts. The host PC now appears
+      in the guest's Tailscale menu.
+
+   Sharing only gives the guest access to that one PC. If you would rather
+   join one network, the host can invite the guest to their tailnet instead
+   (**Users → Invite users** in the admin console).
+3. **Find the host's Tailscale address.** On the host, click the Tailscale
+   icon in the taskbar tray. The entry for this device shows its address, such
+   as `100.x.y.z`; click it to copy. In a terminal, `tailscale ip -4` prints
+   the same address.
+
+### Play
+
+1. **Host.** Start or load the campaign as usual. Open **Co-op → Invite
+   players → Tailscale invite**. The game copies an invite such as
+   `BOTF-100.x.y.z:27015`. Send it to the guest.
+2. **Join.** The guest pastes the invite into **Join by invite** in the game,
+   or into **Join a friend** in the launcher. Typing the address works too,
+   but include the port: `100.x.y.z:27015`. Approve the guest on the host.
+
+If the game says "Connect both PCs in Tailscale, then retry Tailscale invite",
+Tailscale is not connected on the host. Open the tray menu, connect, and try
+again.
+
+### Check for a direct connection
+
+Tailscale tries to connect the PCs directly. When it cannot, it sends traffic
+through its relay servers (DERP). The relay works but adds lag.
+
+1. On the guest, run `tailscale ping <host-name>` in a terminal. Use the host
+   PC's name from the Tailscale menu, or its `100.x.y.z` address.
+2. A reply ending in `via <ip>:<port>` means a direct connection. `via DERP`
+   means the relay is in use.
+3. If it stays on DERP after a few pings:
+   - Turn on UPnP in the router settings, or forward UDP port 41641 to the PC.
+     The host's router matters most, but either side's router can cause it.
+   - Use wired Ethernet rather than Wi-Fi if you can.
+   - Quit Tailscale from the tray menu, start it again, and ping again.
+
+### Troubleshooting
+
+- **Windows Firewall prompt.** When Windows asks whether `engine.exe` may use
+  the network, allow it on **Private networks**. If you dismissed the prompt,
+  allow `engine.exe` in **Windows Security → Firewall & network protection →
+  Allow an app through firewall**. Do not turn the firewall off.
+- **"Version mismatch: you and the host have different releases."** Both PCs
+  need the same Bonds of the Force release. Compare the version in each
+  launcher's title bar and update the older one.
+- **"Your … files differ from the host's".** Both players need the same KotOR
+  files and mods.
+- **Connecting timed out.** Check that the host is still hosting and that
+  both PCs show as connected in Tailscale, then ask for a fresh Tailscale
+  invite. If you use custom Tailscale access rules, allow the guest to reach
+  the host's UDP port (27015 by default).
 
 ## Report a playtest bug
 

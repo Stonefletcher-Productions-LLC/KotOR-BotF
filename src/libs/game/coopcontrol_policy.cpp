@@ -190,6 +190,14 @@ bool sceneStartAllowed(const CreatureFacts &creature, const WorldFacts &world, b
     return movedByScript;
 }
 
+bool storyTriggerWaitsForHost(const CreatureFacts &creature, const WorldFacts &world, bool pairedMode, bool scriptChangesStory,
+                              bool movedByScript) {
+    if (!pairedMode || !creature.puppet || creature.partyMember || !sceneRuleApplies(creature, world)) {
+        return false;
+    }
+    return scriptChangesStory && !movedByScript;
+}
+
 // Fact gathering
 
 WorldFacts observeWorld(Game &game) {

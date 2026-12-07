@@ -430,10 +430,21 @@ void CoopReplication::apply(Game &game, Object &object, const EntityState &state
             scene::AnimationProperties properties;
             properties.flags = state.animFlags;
             properties.speed = state.animSpeed;
-            const auto &channels = model->animationChannels();
-            bool same = !channels.empty() && channels.front().anim &&
-                        channels.front().anim->name() == state.anim &&
-                        channels.front().properties.flags == properties.flags;
+            // The host's clip is the body's: compared with the base channel and
+            // timed on it. A layer over it (the talking head the client's own
+            // conversation screen plays for the speaker) is no body clip; taken
+            // for one, every change of the host's walk pace started the walk
+            // over and it stood still at its first frame, and the host's time
+            // went to the head (playtest 2026-12-06, v0.2.14: guest NPCs slid
+            // around in conversations).
+            const auto base = model->baseAnimationChannel();
+            bool same = base && base->get().anim && base->get().anim->name() == state.anim &&
+                        base->get().properties.flags == properties.flags;
+            if (object.type() == ObjectType::Creature) {
+                // A walk or run takes the talk or listen loop away, as it does
+                // on the host, and keeps the client's poses off until it stops.
+                static_cast<Creature &>(object).setReplicaWalking(isLocomotionClip(state.anim));
+            }
             if (!same) {
                 model->playAnimation(state.anim, nullptr, properties);
             } else {
@@ -446,7 +457,7 @@ void CoopReplication::apply(Game &game, Object &object, const EntityState &state
                 // still walk.
                 model->setAnimationSpeed(state.anim, properties.speed);
             }
-            model->setAnimationTime(state.animTime);
+            model->setBaseAnimationTime(state.animTime);
         }
     }
     if (object.type() == ObjectType::Creature) {
@@ -458,6 +469,68 @@ void CoopReplication::apply(Game &game, Object &object, const EntityState &state
     if (auto model = modelOf(object)) {
         model->setPickable(object.isSelectable());
     }
+}
+
+bool CoopReplication::isLocomotionClip(const std::string &clip) {
+    static const char *const kClips[] = {"walk",   "walkss", "walkst", "walkds",  "walkrf", "walkinj",  "run",
+                                         "runss",  "runst",  "runds",  "runrf",   "runinj", "stealth",  "cwalk",
+                                         "crun",   "cwalkinj"};
+    for (const char *name : kClips) {
+        if (boost::iequals(clip, name)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool CoopReplication::isStandingLoop(const std::string &clip) {
+    const auto name = boost::to_lower_copy(clip);
+    return boost::starts_with(name, "pause") || boost::starts_with(name, "cpause") || boost::starts_with(name, "tlk") ||
+           name == "talkinj" || name == "listen" || name == "listeninj" || name == "clisten";
+}
+
+bool CoopReplication::presentGait(Game &game, Creature &creature, const EntityState &host, float speed, bool shown) {
+    auto model = modelOf(creature);
+    if (!model || creature.isDead() || host.anim.empty() || !isStandingLoop(host.anim)) {
+        return false;
+    }
+    // It stopped, or its model has no gait: the host's own clip again, the
+    // pause or talk loop it stands in.
+    const auto standAgain = [&]() {
+        if (shown) {
+            apply(game, creature, host, kFieldAnim);
+        }
+        return false;
+    };
+    const bool moving = std::isfinite(speed) && speed > (shown ? kGaitStopSpeed : kGaitStartSpeed);
+    if (!moving) {
+        return standAgain();
+    }
+    // A model's natural paces when the creature has none of its own (KotOR's
+    // humans walk about 1.75 m/s and run about 5.4 m/s).
+    const float walk = creature.walkSpeed() > 0.0f ? creature.walkSpeed() : 1.75f;
+    const float run = creature.runSpeed() > walk ? creature.runSpeed() : 5.4f;
+    bool running = speed > 0.5f * (walk + run);
+    std::string clip = creature.gaitAnimationName(running);
+    if (!model->model().getAnimation(clip) && running) {
+        running = false;
+        clip = creature.gaitAnimationName(false);
+    }
+    if (!model->model().getAnimation(clip)) {
+        return standAgain();
+    }
+    scene::AnimationProperties properties = scene::AnimationProperties::fromFlags(
+        scene::AnimationFlags::loopBlend | scene::AnimationFlags::propagate);
+    properties.speed = std::clamp(speed / (running ? run : walk), 0.3f, 2.5f);
+    creature.setReplicaWalking(true);
+    const auto base = model->baseAnimationChannel();
+    if (base && base->get().anim && boost::iequals(base->get().anim->name(), clip) &&
+        base->get().properties.flags == properties.flags) {
+        model->setAnimationSpeed(clip, properties.speed);
+    } else {
+        model->playAnimation(clip, nullptr, properties);
+    }
+    return true;
 }
 
 bool CoopReplication::playingAnimation(const Object &object, std::string &name, float &time) {

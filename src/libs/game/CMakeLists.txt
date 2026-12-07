@@ -28,6 +28,7 @@ set(GAME_HEADERS
     ${GAME_INCLUDE_DIR}/dedicatedgame.h
     ${GAME_INCLUDE_DIR}/cooploot.h
     ${GAME_INCLUDE_DIR}/coopidmap.h
+    ${GAME_INCLUDE_DIR}/easteregg.h
     ${GAME_INCLUDE_DIR}/coopreplication.h
     ${GAME_INCLUDE_DIR}/coopsession.h
     ${GAME_INCLUDE_DIR}/autolevel.h
@@ -417,6 +418,7 @@ set(GAME_HEADERS
     ${GAME_INCLUDE_DIR}/talents.h
     ${GAME_INCLUDE_DIR}/companionbrain.h
     ${GAME_INCLUDE_DIR}/coopcontrol_policy.h
+    ${GAME_INCLUDE_DIR}/coopownmotion.h
     ${GAME_INCLUDE_DIR}/combatqueue.h
     ${GAME_INCLUDE_DIR}/transitioncandidate.h
     ${GAME_INCLUDE_DIR}/turret.h
@@ -538,6 +540,7 @@ set(GAME_SOURCES
     ${GAME_SOURCE_DIR}/gui/hud.cpp
     ${GAME_SOURCE_DIR}/gui/hudchat.cpp
     ${GAME_SOURCE_DIR}/gui/hudcoop.cpp
+    ${GAME_SOURCE_DIR}/gui/hudsign.cpp
     ${GAME_SOURCE_DIR}/gui/idlecycle.cpp
     ${GAME_SOURCE_DIR}/gui/k1hudcontrols.cpp
     ${GAME_SOURCE_DIR}/returntrip.cpp
@@ -633,6 +636,7 @@ set(GAME_SOURCES
     ${GAME_SOURCE_DIR}/coopchatui.cpp
     ${GAME_SOURCE_DIR}/coopcommand.cpp
     ${GAME_SOURCE_DIR}/coopcontrol_policy.cpp
+    ${GAME_SOURCE_DIR}/coopownmotion.cpp
     ${GAME_SOURCE_DIR}/combatqueue.cpp
     ${GAME_SOURCE_DIR}/coopdedicated.cpp
     ${GAME_SOURCE_DIR}/coopflow.cpp
@@ -656,6 +660,7 @@ set(GAME_SOURCES
     ${GAME_SOURCE_DIR}/coopminigame.cpp
     ${GAME_SOURCE_DIR}/swoopautopilot.cpp
     ${GAME_SOURCE_DIR}/coopmg.cpp
+    ${GAME_SOURCE_DIR}/easteregg.cpp
     ${GAME_SOURCE_DIR}/coopinventory.cpp
     ${GAME_SOURCE_DIR}/autolevel.cpp
     ${GAME_SOURCE_DIR}/coopcast.cpp

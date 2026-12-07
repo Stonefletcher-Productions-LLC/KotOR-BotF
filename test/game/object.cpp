@@ -2000,6 +2000,161 @@ TEST(Creature, a_replica_takes_the_hosts_new_speed_for_the_clip_it_already_plays
     EXPECT_NEAR(pickedUp.animTime + 0.3f, replicaNode->baseAnimationChannel()->get().time, 1e-3f);
 }
 
+namespace {
+
+net::EntityState hostClip(const std::string &anim, float speed, float time) {
+    net::EntityState state;
+    state.anim = anim;
+    state.animFlags = static_cast<uint16_t>(scene::AnimationFlags::loopBlend | scene::AnimationFlags::propagate);
+    state.animSpeed = speed;
+    state.animTime = time;
+    return state;
+}
+
+std::vector<std::string> channelNames(const scene::ModelSceneNode &node) {
+    std::vector<std::string> names;
+    for (const auto &channel : node.animationChannels()) {
+        names.push_back(channel.anim->name());
+    }
+    return names;
+}
+
+bool showsClip(const scene::ModelSceneNode &node, const std::string &name) {
+    const auto names = channelNames(node);
+    return std::find(names.begin(), names.end(), name) != names.end();
+}
+
+std::string baseClip(const scene::ModelSceneNode &node) {
+    const auto base = node.baseAnimationChannel();
+    return base && base->get().anim ? base->get().anim->name() : std::string();
+}
+
+} // namespace
+
+// Playtest 2026-12-06 (v0.2.14): on the guest's screen NPCs slid around in
+// conversations, standing still or in their talk pose. The guest's own
+// conversation screen poses the participants: a listen or talk loop as a
+// layer over the body, and the talking head as a layer. The host takes the
+// loop away when the creature walks off; the replica kept it over the host's
+// walk, and every node it animates stayed in that pose. And the replica took
+// the layer on top for the host's clip: each change of the walk's pace
+// started the walk over (all but still), and the host's time went to the layer.
+TEST(Creature, a_replica_the_host_walks_in_a_conversation_walks_and_then_returns_to_its_talk_loop) {
+    TestEngine &engine = testEngine();
+    StubConsole console;
+    Game game(GameID::KotOR, "", engine.options(), engine.services(), console);
+    DialogAnimScene scene(engine);
+    auto model = makeModel("n_commm_guest", {makeAnimation("walk"), makeAnimation("pause1"), makeAnimation("tlknorm"),
+                                             makeAnimation("listen"), makeAnimation("talk")});
+    auto replica = scene.newCreature(game, engine, 2, "tar02_janice", model);
+    auto node = modelNodeOf(replica);
+
+    // It stands in its pause, and the guest's conversation screen poses it:
+    // listening, its head talking.
+    CoopReplication::apply(game, *replica, hostClip("pause1", 1.0f, 0.2f), net::kFieldAnim);
+    replica->playDialogAnimation("listen", true, AnimationSource {10030, true});
+    node->playAnimation("talk", nullptr,
+                        scene::AnimationProperties::fromFlags(scene::AnimationFlags::layer | scene::AnimationFlags::propagate));
+    node->update(0.05f);
+    ASSERT_TRUE(showsClip(*node, "listen"));
+    ASSERT_EQ("pause1", baseClip(*node));
+
+    // The host's script walks it into place: the walk sets off at a tenth of its pace.
+    CoopReplication::apply(game, *replica, hostClip("walk", 0.1f, 0.05f), net::kFieldAnim);
+    EXPECT_EQ("walk", baseClip(*node));
+    EXPECT_TRUE(replica->isReplicaWalking());
+    node->update(0.05f);
+    EXPECT_FALSE(showsClip(*node, "listen")) << "the listen loop goes as the walk starts, as on the host";
+
+    // The host picks up the pace without starting the walk over.
+    CoopReplication::apply(game, *replica, hostClip("walk", 1.2f, 0.4f), net::kFieldAnim);
+    ASSERT_EQ("walk", baseClip(*node));
+    const auto &walk = node->baseAnimationChannel()->get();
+    EXPECT_FLOAT_EQ(1.2f, walk.properties.speed) << "the walk takes the host's pace";
+    EXPECT_NEAR(0.4f, walk.time, 1e-4f) << "the host's time goes to the walk, not to the layer over it";
+    const auto names = channelNames(*node);
+    EXPECT_EQ(1, std::count(names.begin(), names.end(), "walk")) << "no second walk starting over";
+    node->update(0.25f);
+    EXPECT_NEAR(0.4f + 0.3f, node->baseAnimationChannel()->get().time, 1e-3f) << "and it walks on at that pace";
+
+    // While it walks the conversation screen poses it no more.
+    replica->playDialogAnimation("listen", true, AnimationSource {10030, true});
+    replica->showPauseReadyAnimation(false);
+    node->update(0.05f);
+    EXPECT_FALSE(showsClip(*node, "listen"));
+    EXPECT_EQ("walk", baseClip(*node));
+
+    // It stops in place and talks: the host's talk loop, and the screen's poses again.
+    CoopReplication::apply(game, *replica, hostClip("tlknorm", 1.0f, 0.1f), net::kFieldAnim);
+    EXPECT_EQ("tlknorm", baseClip(*node));
+    EXPECT_FALSE(replica->isReplicaWalking());
+    replica->playDialogAnimation("listen", true, AnimationSource {10030, true});
+    node->update(0.05f);
+    EXPECT_TRUE(showsClip(*node, "listen"));
+}
+
+// The host moves a creature that stands in a loop (no walk of its own on the
+// host): the replica walks or runs by its speed, at a pace to match, and
+// shows the host's loop again once it stops.
+TEST(Creature, a_replica_moved_in_its_standing_loop_shows_a_gait_by_its_speed) {
+    TestEngine &engine = testEngine();
+    StubConsole console;
+    Game game(GameID::KotOR, "", engine.options(), engine.services(), console);
+    DialogAnimScene scene(engine);
+    // A creature model (the test creature has no appearance): cwalk and crun.
+    auto model = makeModel("n_commf_guest", {makeAnimation("cwalk"), makeAnimation("crun"), makeAnimation("cpause1"),
+                                             makeAnimation("tlknorm")});
+    auto replica = scene.newCreature(game, engine, 2, "tar02_woman", model);
+    auto node = modelNodeOf(replica);
+    const auto talking = hostClip("tlknorm", 1.0f, 0.3f);
+    CoopReplication::apply(game, *replica, talking, net::kFieldAnim);
+
+    EXPECT_FALSE(CoopReplication::presentGait(game, *replica, talking, 0.2f, false)) << "a shuffle is no walk";
+    EXPECT_EQ("tlknorm", baseClip(*node));
+
+    ASSERT_TRUE(CoopReplication::presentGait(game, *replica, talking, 1.4f, false));
+    EXPECT_EQ("cwalk", baseClip(*node));
+    EXPECT_GT(node->baseAnimationChannel()->get().properties.speed, 0.5f);
+    EXPECT_LT(node->baseAnimationChannel()->get().properties.speed, 1.0f) << "a slow walk plays slower";
+    EXPECT_TRUE(replica->isReplicaWalking());
+
+    ASSERT_TRUE(CoopReplication::presentGait(game, *replica, talking, 5.0f, true));
+    EXPECT_EQ("crun", baseClip(*node));
+
+    EXPECT_TRUE(CoopReplication::presentGait(game, *replica, talking, 0.4f, true)) << "it slows down, still walking";
+    EXPECT_EQ("cwalk", baseClip(*node));
+
+    EXPECT_FALSE(CoopReplication::presentGait(game, *replica, talking, 0.0f, true));
+    EXPECT_EQ("tlknorm", baseClip(*node)) << "stopped, it talks again";
+    EXPECT_NEAR(0.3f, node->baseAnimationChannel()->get().time, 1e-4f);
+    EXPECT_FALSE(replica->isReplicaWalking());
+}
+
+// A clip the host plays on purpose (a scripted gesture, a knockdown) is the
+// pose, moving or not.
+TEST(Creature, a_replica_keeps_a_clip_the_host_plays_on_it_while_it_moves) {
+    TestEngine &engine = testEngine();
+    StubConsole console;
+    Game game(GameID::KotOR, "", engine.options(), engine.services(), console);
+    DialogAnimScene scene(engine);
+    auto model = makeModel("n_commm_guest", {makeAnimation("walk"), makeAnimation("pause1"), makeAnimation("kdbck")});
+    auto replica = scene.newCreature(game, engine, 2, "tar02_thug", model);
+    auto node = modelNodeOf(replica);
+    const auto knocked = hostClip("kdbck", 1.0f, 0.1f);
+    CoopReplication::apply(game, *replica, knocked, net::kFieldAnim);
+
+    EXPECT_FALSE(CoopReplication::presentGait(game, *replica, knocked, 3.0f, false));
+    EXPECT_EQ("kdbck", baseClip(*node));
+    EXPECT_FALSE(replica->isReplicaWalking());
+
+    EXPECT_FALSE(CoopReplication::isStandingLoop("kdbck"));
+    EXPECT_TRUE(CoopReplication::isStandingLoop("pause1"));
+    EXPECT_TRUE(CoopReplication::isStandingLoop("tlknorm"));
+    EXPECT_TRUE(CoopReplication::isLocomotionClip("walkrf"));
+    EXPECT_TRUE(CoopReplication::isLocomotionClip("CRUN"));
+    EXPECT_FALSE(CoopReplication::isLocomotionClip("pause1"));
+}
+
 TEST(DialogGUI, should_animate_the_real_player_when_an_animated_cut_authors_no_stunt_participants) {
     TestEngine &engine = testEngine();
     StubConsole console;

@@ -14,7 +14,25 @@ vec3 envMapEyeReflection(vec3 worldR) {
     return normalize(mat3(uView) * worldR);
 }
 
+// Room geometry keeps the world-space lookup it had before. In eye space every
+// wall or floor polygon facing the camera catches the same middle of the map,
+// so a map such as CM_BareMetal, which retextures of the rooms name in their
+// TXI, washed whole polygons over in one flat colour (Taris Upper City).
+vec4 sampleWorldEnvMap(sampler2D tex2D, samplerCube texCube, vec3 worldR) {
+    if (isFeatureEnabled(FEATURE_ENVMAPCUBE)) {
+        return texture(texCube, worldR);
+    }
+    vec3 d = normalize(-worldR);
+    vec2 uv = vec2(
+        0.5 + atan(d.x, d.z) / (2.0 * PI),
+        0.5 - asin(d.y) / PI);
+    return texture(tex2D, uv);
+}
+
 vec4 sampleEnvMap(sampler2D tex2D, samplerCube texCube, vec3 worldR) {
+    if (isFeatureEnabled(FEATURE_STATIC)) {
+        return sampleWorldEnvMap(tex2D, texCube, worldR);
+    }
     vec3 R = envMapEyeReflection(worldR);
     if (isFeatureEnabled(FEATURE_ENVMAPCUBE)) {
         return texture(texCube, R);
