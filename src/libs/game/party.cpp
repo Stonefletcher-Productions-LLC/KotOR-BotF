@@ -1335,9 +1335,17 @@ bool Party::isPairedGuestMember(const Member &member) const {
     }
     const auto *coop = _game.coop();
     const int preferred = coop ? coop->pairedGuestNpc() : kNpcPlayer;
-    const bool hasPreference = preferred >= 0;
-    // A chosen companion retains their reservation through roster changes.
-    // Before the guest chooses, reserve the higher of two active companions.
+    // The guest's chosen companion is their partner whenever the party holds
+    // them. A forced party without them (Mission and Zaalbar in the Undercity,
+    // T3 at the Sith base, Bastila after the swoop race) falls back to the
+    // default rule, the higher of two active companions, so the guest is never
+    // left without a partner. The choice itself is kept: when the chosen
+    // companion rejoins, they are the guest's partner again.
+    const bool hasPreference =
+        preferred >= 0 && std::any_of(_members.begin(), _members.end(), [&](const Member &candidate) {
+            return candidate.creature && isCompanion(candidate) && candidate.npc != controlledNpc() &&
+                   candidate.npc == preferred;
+        });
     return std::any_of(_members.begin(), _members.end(), [&](const Member &candidate) {
         return candidate.creature && isCompanion(candidate) && candidate.npc != controlledNpc() &&
                candidate.npc != member.npc && (hasPreference ? member.npc == preferred : candidate.npc < member.npc);

@@ -185,7 +185,7 @@ mkdir -p "$root/bin"
 printf '#!/bin/sh\nprintf "%%s\\n" "$@" >"$PWD/args.txt"\n' >"$root/bin/engine"
 chmod +x "$root/bin/engine"
 HOME="$h" "$root/host.sh" >/dev/null 2>&1
-check "host: story mode" "story" "$(sed -n 2p "$root/args.txt")"
+check "host: Host Co-op by default" "paired" "$(sed -n 2p "$root/args.txt")"
 check "host: --host" "--host" "$(sed -n 3p "$root/args.txt")"
 check "host: records the session" "--coop-record" "$(sed -n 4p "$root/args.txt")"
 HOME="$h" "$root/host.sh" paired >/dev/null 2>&1
@@ -193,6 +193,9 @@ check "host paired: paired mode" "paired" "$(sed -n 2p "$root/args.txt")"
 check "host paired: --host" "--host" "$(sed -n 3p "$root/args.txt")"
 HOME="$h" "$root/play.sh" host paired >/dev/null 2>&1
 check "play host paired: paired mode" "paired" "$(sed -n 2p "$root/args.txt")"
+# Host Three-Player is retired (issue #245): an old "story" shortcut hosts Host Co-op.
+HOME="$h" "$root/host.sh" story >/dev/null 2>&1
+check "host story: hosts Host Co-op" "paired" "$(sed -n 2p "$root/args.txt")"
 HOME="$h" "$root/host.sh" free >/dev/null 2>&1
 check "host: unknown mode refused" "2" "$?"
 # A joiner names no mode, so it plays whichever layout the host chose.
