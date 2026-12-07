@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "repository": "Stonefletcher-Productions-LLC/KotOR-BotF",
-  "generatedAt": "2026-12-07T03:40:23.009Z",
+  "generatedAt": "2026-12-07T03:40:56.667Z",
   "source": "GitHub Actions snapshot",
   "baselineAccepted": false,
   "acceptedRevision": null,
@@ -1226,7 +1226,7 @@
         "bug",
         "graphics"
       ],
-      "updatedAt": "2026-12-07T01:14:39Z",
+      "updatedAt": "2026-12-07T03:40:51Z",
       "closedAt": null,
       "checklist": null
     },
@@ -1285,14 +1285,14 @@
     {
       "number": 169,
       "title": "Guest character generation: feats step hard to use",
-      "state": "open",
+      "state": "closed",
       "url": "https://github.com/Stonefletcher-Productions-LLC/KotOR-BotF/issues/169",
       "labels": [
         "bug",
         "co-op"
       ],
-      "updatedAt": "2026-12-07T01:26:01Z",
-      "closedAt": null,
+      "updatedAt": "2026-12-07T03:40:47Z",
+      "closedAt": "2026-12-07T03:40:47Z",
       "checklist": null
     },
     {
