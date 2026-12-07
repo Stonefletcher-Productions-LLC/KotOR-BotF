@@ -367,7 +367,8 @@ void CoopSession::hostLogSendQueues() {
             }
             info("Co-op: netq client " + std::to_string(client.clientId) + " tick " + std::to_string(_game.tickCount()) +
                  " generation " + std::to_string(client.moduleGeneration) + (client.loadedGeneration == client.moduleGeneration ? " loaded" : " loading") +
-                 " acked " + std::to_string(client.ackedTick) + " pending " + std::to_string(client.pendingBytes) + " bytes, refused " +
+                 " acked " + std::to_string(client.ackedTick) + " pending " + std::to_string(client.pendingBytes) + " bytes (snapshots " +
+                 std::to_string(_transport->pendingUnreliableBytes(connection)) + "), refused " +
                  std::to_string(client.sendsRefused) + ", snapshots held " + std::to_string(client.snapshotsHeld) + "; sent since last (bytes/messages): " + (sent.empty() ? "nothing" : sent));
         }
         client.queueLogged = backlog;
@@ -551,6 +552,13 @@ json::object linkJson(const net::LinkQuality &link) {
     row["pendingUnreliable"] = link.pendingUnreliable;
     row["sentUnackedReliable"] = link.sentUnackedReliable;
     row["queueTimeUsec"] = link.queueTimeUsec;
+    // The transport's settings and its two lanes: a snapshot sent now waits
+    // unreliableQueueUsec, whatever reliable traffic is queued.
+    row["lanes"] = link.lanes;
+    row["unreliableQueueUsec"] = link.unreliableQueueUsec;
+    row["reliableQueueUsec"] = link.reliableQueueUsec;
+    row["packetBytes"] = link.packetBytes;
+    row["unfragmentedBytes"] = link.unfragmentedBytes;
     return row;
 }
 
@@ -1156,6 +1164,7 @@ void CoopSession::hostSendModuleInfo(HostClient &client) {
     client.moduleGeneration = _generation;
     // A new module visit starts from nothing: the first snapshot is full.
     client.history.clear();
+    client.deferredSince.clear();
     client.ackedTick = 0;
     client.baseDoubt = false;
     client.lastFullTick = 0;
@@ -2333,9 +2342,8 @@ void CoopSession::onFallenCreatureDestroyed(const Creature &creature) {
         if (!client.welcomed || client.moduleGeneration != _generation || client.history.empty()) {
             continue;
         }
-        const auto &sent = client.history.back().entities;
-        auto it = sent.find(creature.id());
-        if (it != sent.end() && (it->second.dead != state.dead || it->second.hp != state.hp)) {
+        const auto *sent = client.history.back().find(creature.id());
+        if (sent && (sent->dead != state.dead || sent->hp != state.hp)) {
             unsent = true;
             break;
         }
@@ -2865,10 +2873,11 @@ void CoopSession::onProjectileFired(const Creature &attacker, const Object &targ
     _pendingEvents.push_back(event);
 }
 
-void CoopSession::afterTick() {
+void CoopSession::afterTick(bool moreTicksFollow) {
     if (!isHost()) {
         return;
     }
+    _tickEnded = std::chrono::steady_clock::now();
     hostDetectModuleChange();
     hostUpdateSlots();
     if (usesGuestCharacters()) {
@@ -2907,10 +2916,9 @@ void CoopSession::afterTick() {
     });
     if (!anyReady) {
         _pendingEvents.clear();
+        _snapshotPending = false;
         return;
     }
-    auto entities = hostCaptureEntities();
-    auto world = hostCaptureWorld();
     EventBatch batch;
     batch.generation = _generation;
     batch.tick = static_cast<uint32_t>(_game.tickCount());
@@ -2923,6 +2931,36 @@ void CoopSession::afterTick() {
         }
         eventBytes = encode(batch);
     }
+    if (moreTicksFollow) {
+        // The frame is catching up: this tick and the next are simulated
+        // back to back, and their snapshots would leave back to back too.
+        // The guest would get them in one instant, the first already stale
+        // (a clump its jitter buffer reads as a late packet and a burst).
+        // Only the newest state goes, once, after the frame's last tick, and
+        // says which tick it is of; a delta is against the acknowledged
+        // base, so leaving one out costs nothing. Events are one-shot and
+        // carry their own tick: they go for every tick.
+        _snapshotPending = true;
+        ++_snapshotsSuperseded;
+        for (auto &[connection, client] : _clients) {
+            if (!eventBytes.empty() && client.welcomed && client.moduleGeneration == _generation) {
+                send(connection, eventBytes);
+            }
+        }
+        return;
+    }
+    hostSendTick(eventBytes);
+}
+
+void CoopSession::hostSendTick(const std::vector<uint8_t> &eventBytes) {
+    _snapshotPending = false;
+    auto started = std::chrono::steady_clock::now();
+    auto entities = hostCaptureEntities();
+    auto world = hostCaptureWorld();
+    double captureMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count();
+    ++_captures;
+    _captureMsTotal += captureMs;
+    _captureMsMax = std::max(_captureMsMax, captureMs);
     for (auto &[connection, client] : _clients) {
         if (client.welcomed && client.moduleGeneration == _generation) {
             hostSendSnapshot(client, entities, world);
@@ -2933,6 +2971,27 @@ void CoopSession::afterTick() {
             }
         }
     }
+}
+
+void CoopSession::afterTicks(int ticks) {
+    if (!isHost()) {
+        return;
+    }
+    ++_frameTicks[static_cast<size_t>(std::clamp(ticks, 0, 3))];
+    _maxFrameTicks = std::max(_maxFrameTicks, ticks);
+    if (!_snapshotPending) {
+        return;
+    }
+    // The tick that was to carry the frame's state did not run (a movie
+    // began, a tick blocked on a load): the last one that did carries it.
+    bool anyReady = hasHostModule() && std::any_of(_clients.begin(), _clients.end(), [this](const auto &entry) {
+        return entry.second.welcomed && entry.second.moduleGeneration == _generation;
+    });
+    if (anyReady) {
+        --_snapshotsSuperseded;
+        hostSendTick({});
+    }
+    _snapshotPending = false;
 }
 
 namespace {
@@ -2968,6 +3027,50 @@ constexpr uint32_t kKeyframeIntervalTicks = 3;
 /** The idle host's resend into a stalled link (above kStallFullTicks, so it adds nothing while ticks run). */
 constexpr auto kStalledResendInterval = std::chrono::milliseconds(1500);
 
+/** The fields of an object that may wait for room in a snapshot: where it is and what it plays. */
+constexpr uint16_t kMotionFields = kFieldPosition | kFieldFacing | kFieldAnim;
+/** A record that says an object is gone: its id and the field mask. */
+constexpr size_t kRemovedRecordBytes = 6;
+
+/**
+ * Whose view a client's snapshots are budgeted for: the character it plays
+ * (the party's leader while it has none in the area). Its target, whoever
+ * attacks it and everything near it are never left waiting.
+ */
+struct SnapshotFocus {
+    bool valid {false};
+    uint32_t id {0};
+    uint32_t target {0};
+    net::Vec3 position;
+
+    float distanceSquared(const EntityState &state) const {
+        float dx = state.position.x - position.x;
+        float dy = state.position.y - position.y;
+        float dz = state.position.z - position.z;
+        return dx * dx + dy * dy + dz * dz;
+    }
+
+    bool isNear(const EntityState &state, float nearSquared) const {
+        return state.id == id || state.id == target || state.attackTarget == id || distanceSquared(state) <= nearSquared;
+    }
+};
+
+SnapshotFocus snapshotFocus(Game &game, uint32_t controlled, const std::map<uint32_t, EntityState> &entities) {
+    SnapshotFocus focus;
+    auto it = controlled ? entities.find(controlled) : entities.end();
+    if (it == entities.end()) {
+        auto leader = game.party().getLeader();
+        it = leader ? entities.find(leader->id()) : entities.end();
+    }
+    if (it != entities.end()) {
+        focus.valid = true;
+        focus.id = it->first;
+        focus.target = it->second.attackTarget;
+        focus.position = it->second.position;
+    }
+    return focus;
+}
+
 } // namespace
 
 bool CoopSession::hostClientLoaded(const HostClient &client) {
@@ -2996,7 +3099,8 @@ bool CoopSession::hostHoldsSnapshot(const HostClient &client) const {
     // client late and stale, and keeps the backlog (and every reliable message
     // after it) from draining. 500 KB built up after Dune Sea crossings and
     // swoop races, and the module's opening conversation waited on it.
-    if (_transport && _transport->pendingBytes(client.connection) > _config.snapshotBacklogBytes) {
+    // Reliable messages waiting are no reason: snapshots go ahead of them.
+    if (_transport && _transport->pendingUnreliableBytes(client.connection) > _config.snapshotBacklogBytes) {
         return true;
     }
     if (client.history.empty()) {
@@ -3044,6 +3148,7 @@ void CoopSession::hostSendSnapshot(HostClient &client, const std::map<uint32_t, 
         ++client.snapshotsHeld;
         return;
     }
+    auto started = std::chrono::steady_clock::now();
     const HostClient::Sent *latest = client.history.empty() ? nullptr : &client.history.back();
 
     // What the client will hold for this tick: the latest state sent, with
@@ -3103,33 +3208,157 @@ void CoopSession::hostSendSnapshot(HostClient &client, const std::map<uint32_t, 
     // finally decodes starts the animation where the host is (late load,
     // late join), not where it was when first sent.
     bool fullNext = client.ackedTick == 0;
-    for (const auto &[id, current] : entities) {
-        const EntityState *previous = nullptr;
-        if (latest) {
-            auto it = latest->entities.find(id);
-            previous = it != latest->entities.end() ? &it->second : nullptr;
-        }
-        if (!previous) {
-            EntityState state = current;
-            state.animSerial = ++client.animSerials[id];
-            state.animSentTick = tick;
-            next.entities.emplace(id, std::move(state));
-            continue;
-        }
-        EntityState state = *previous;
-        uint16_t mask = diffEntity(state, current);
-        if (!(mask & kFieldAnim) && CoopReplication::animationDue(state, current, tick, dt, fullNext)) {
-            mask |= kFieldAnim;
-        }
-        if (mask) {
-            mergeEntity(state, current, mask);
-            if (mask & kFieldAnim) {
-                state.animSerial = ++client.animSerials[id];
-                state.animSentTick = tick;
+
+    // The byte budget (CoopConfig::snapshotBudgetBytes). A delta is against
+    // the acknowledged base, so it carries again whatever was sent since the
+    // base: its size is counted against the base, not against the last state
+    // sent. An object's movement that would take the snapshot over the
+    // budget is left as the client holds it (the state sent before is kept,
+    // whole fields at a time, so every delta stays exact) and goes in a
+    // later one. Full snapshots have no budget: the client needs it all.
+    const HostClient::Sent *base = hostSnapshotBase(client);
+    SnapshotFocus focus;
+    bool budgeted = _config.snapshotBudgetBytes > 0 && !fullNext && base && latest && hostClientLoaded(client);
+    if (budgeted) {
+        focus = snapshotFocus(_game, hostControlledId(client), entities);
+        budgeted = focus.valid;
+    }
+    const float nearSquared = _config.snapshotNearMetres * _config.snapshotNearMetres;
+    size_t used = 0;
+    if (budgeted) {
+        // The header, the world, and a record for each object gone since the base.
+        used = SnapshotWriter(tick, client.moduleGeneration, base->tick, exactDiffWorld(base->world, next.world), next.world).size();
+        for (const auto &[id, state] : base->entities) {
+            if (!entities.count(id)) {
+                used += kRemovedRecordBytes;
             }
         }
-        next.entities.emplace(id, std::move(state));
     }
+    // What a state costs in the delta against the base: nothing where it is the base's own.
+    auto recordBytes = [&](uint32_t id, const HostClient::Sent::State &state) -> size_t {
+        const HostClient::Sent::State *was = base->shared(id);
+        if (!was) {
+            return encodedEntityBytes(*state, static_cast<uint16_t>(kFieldAllMask & ~kFieldRemoved));
+        }
+        return *was == state ? 0 : encodedEntityBytes(*state, exactDiffEntity(**was, *state));
+    };
+    struct Waiting {
+        size_t index {0};     // in next.entities
+        uint16_t motion {0};  // the fields that wait
+        uint32_t since {0};   // the tick they have waited since
+        float distance {0.0f};
+        size_t bytes {0};     // what the object costs without them
+        const EntityState *current {nullptr};
+    };
+    std::vector<Waiting> waiting;
+    next.entities.reserve(entities.size());
+    for (const auto &[id, current] : entities) {
+        const HostClient::Sent::State *previous = latest ? latest->shared(id) : nullptr;
+        if (!previous) {
+            auto state = std::make_shared<EntityState>(current);
+            state->animSerial = ++client.animSerials[id];
+            state->animSentTick = tick;
+            next.entities.emplace_back(id, std::move(state));
+            if (budgeted) {
+                used += recordBytes(id, next.entities.back().second);
+            }
+            continue;
+        }
+        uint16_t mask = diffEntity(**previous, current);
+        if (!(mask & kFieldAnim) && CoopReplication::animationDue(**previous, current, tick, dt, fullNext)) {
+            mask |= kFieldAnim;
+        }
+        // Movement of an object away from the guest may wait; everything
+        // else about it, and everything near the guest, goes now.
+        uint16_t motion = budgeted ? static_cast<uint16_t>(mask & kMotionFields) : 0;
+        if (motion && focus.isNear(current, nearSquared)) {
+            motion = 0;
+        }
+        if (motion) {
+            // Nor once it is far from where the guest has it: the step that
+            // ends the wait must stay one the guest draws as movement
+            // (CoopConfig::snapshotMaxDeferMetres).
+            const auto &held = (*previous)->position;
+            float dx = current.position.x - held.x;
+            float dy = current.position.y - held.y;
+            float dz = current.position.z - held.z;
+            if (dx * dx + dy * dy + dz * dz > _config.snapshotMaxDeferMetres * _config.snapshotMaxDeferMetres) {
+                motion = 0;
+            }
+        }
+        uint16_t now = static_cast<uint16_t>(mask & ~motion);
+        HostClient::Sent::State state = *previous; // unchanged: the same state, shared
+        if (now) {
+            auto merged = std::make_shared<EntityState>(**previous);
+            mergeEntity(*merged, current, now);
+            if (now & kFieldAnim) {
+                merged->animSerial = ++client.animSerials[id];
+                merged->animSentTick = tick;
+            }
+            state = std::move(merged);
+        }
+        size_t bytes = budgeted ? recordBytes(id, state) : 0;
+        used += bytes;
+        next.entities.emplace_back(id, std::move(state));
+        if (motion) {
+            Waiting entry;
+            entry.index = next.entities.size() - 1;
+            entry.motion = motion;
+            auto since = client.deferredSince.find(id);
+            entry.since = since != client.deferredSince.end() ? since->second : tick;
+            entry.distance = focus.distanceSquared(current);
+            entry.bytes = bytes;
+            entry.current = &current;
+            waiting.push_back(entry);
+        }
+    }
+    // The longest-waiting first, then the nearest, and strictly in that
+    // order: once one does not fit, those behind it wait too. An object
+    // already in the delta (sent since the base) could move again at no cost
+    // in bytes, every tick, and then never leave the delta: the ones waiting
+    // for its room would wait for good. This way every object gets its turn,
+    // and none waits past snapshotMaxDeferTicks.
+    std::sort(waiting.begin(), waiting.end(), [](const Waiting &a, const Waiting &b) {
+        return a.since != b.since ? a.since < b.since : a.distance < b.distance;
+    });
+    std::map<uint32_t, uint32_t> stillWaiting;
+    bool full = false;
+    for (const auto &entry : waiting) {
+        auto &slot = next.entities[entry.index];
+        uint32_t id = slot.first;
+        uint32_t waited = tick - entry.since;
+        bool overdue = waited >= _config.snapshotMaxDeferTicks;
+        if (full && !overdue) {
+            stillWaiting.emplace(id, entry.since);
+            ++client.movesDeferred;
+            continue;
+        }
+        auto merged = std::make_shared<EntityState>(*slot.second);
+        mergeEntity(*merged, *entry.current, entry.motion);
+        if (entry.motion & kFieldAnim) {
+            merged->animSerial = static_cast<uint8_t>(client.animSerials[id] + 1);
+            merged->animSentTick = tick;
+        }
+        HostClient::Sent::State moved = std::move(merged);
+        size_t bytes = recordBytes(id, moved);
+        bool fits = used - entry.bytes + bytes <= _config.snapshotBudgetBytes;
+        if (!fits && !overdue) {
+            full = true;
+            stillWaiting.emplace(id, entry.since);
+            ++client.movesDeferred;
+            continue;
+        }
+        if (entry.motion & kFieldAnim) {
+            ++client.animSerials[id];
+        }
+        if (!fits) {
+            ++client.movesForced;
+        }
+        client.maxDeferTicks = std::max(client.maxDeferTicks, waited);
+        used = used - entry.bytes + bytes;
+        slot.second = std::move(moved);
+    }
+    client.deferredSince = std::move(stillWaiting);
     client.history.push_back(std::move(next));
     if (client.history.size() > kMaxHistory) {
         // Nothing acknowledged for a long time. The base stays (the client
@@ -3142,63 +3371,83 @@ void CoopSession::hostSendSnapshot(HostClient &client, const std::map<uint32_t, 
 
     auto bytes = hostEncodeSnapshot(client, client.history.back());
     hostSend(client, bytes, SendMode::Unreliable);
-    client.lastSnapshotSent = std::chrono::steady_clock::now();
+    auto sent = std::chrono::steady_clock::now();
+    client.lastSnapshotSent = sent;
     ++client.snapshotsSent;
     client.snapshotBytes += bytes.size();
     client.maxSnapshotBytes = std::max<uint64_t>(client.maxSnapshotBytes, bytes.size());
+    client.lastSnapshotBytes = bytes.size();
+    uint64_t packets = net::packetsForMessage(bytes.size());
+    client.snapshotPackets += packets;
+    client.maxSnapshotPackets = std::max(client.maxSnapshotPackets, packets);
+    if (packets > 1) {
+        ++client.multiPacketSnapshots;
+    }
     if (client.ackedTick == 0) {
         client.fullSnapshotBytes = bytes.size();
         client.lastFullTick = tick;
         if (hostClientLoaded(client)) {
             ++client.keyframes;
         }
+    } else {
+        ++client.deltaSnapshots;
+        client.deltaSnapshotBytes += bytes.size();
+        client.maxDeltaSnapshotBytes = std::max<uint64_t>(client.maxDeltaSnapshotBytes, bytes.size());
+        if (_config.snapshotBudgetBytes > 0 && bytes.size() > _config.snapshotBudgetBytes) {
+            ++client.overBudgetSnapshots;
+        }
+    }
+    double buildMs = std::chrono::duration<double, std::milli>(sent - started).count();
+    client.buildMsTotal += buildMs;
+    client.buildMsMax = std::max(client.buildMsMax, buildMs);
+    if (_tickEnded != std::chrono::steady_clock::time_point()) {
+        // From the end of the tick's simulation to its state handed to the
+        // transport, whose own thread puts it on the wire at once.
+        client.simToSendMsLast = std::chrono::duration<double, std::milli>(sent - _tickEnded).count();
+        client.simToSendMsTotal += client.simToSendMsLast;
+        client.simToSendMsMax = std::max(client.simToSendMsMax, client.simToSendMsLast);
     }
 }
 
-std::vector<uint8_t> CoopSession::hostEncodeSnapshot(const HostClient &client, const HostClient::Sent &target) const {
-    const HostClient::Sent *base = nullptr;
-    if (client.ackedTick) {
-        for (const auto &sent : client.history) {
-            if (sent.tick == client.ackedTick) {
-                base = &sent;
-                break;
-            }
+const CoopSession::HostClient::Sent *CoopSession::hostSnapshotBase(const HostClient &client) {
+    if (!client.ackedTick) {
+        return nullptr;
+    }
+    for (const auto &sent : client.history) {
+        if (sent.tick == client.ackedTick) {
+            return &sent;
         }
     }
-    Snapshot snapshot;
-    snapshot.tick = target.tick;
-    snapshot.generation = client.moduleGeneration;
-    snapshot.baseTick = base && base->tick < target.tick ? base->tick : 0;
-    if (!snapshot.baseTick) {
+    return nullptr;
+}
+
+std::vector<uint8_t> CoopSession::hostEncodeSnapshot(const HostClient &client, const HostClient::Sent &target) const {
+    const HostClient::Sent *base = hostSnapshotBase(client);
+    if (base && base->tick >= target.tick) {
         base = nullptr;
     }
-    snapshot.worldFields = base ? exactDiffWorld(base->world, target.world) : static_cast<uint16_t>(kWorldAllMask);
-    snapshot.world = target.world;
+    SnapshotWriter writer(target.tick, client.moduleGeneration, base ? base->tick : 0,
+                          base ? exactDiffWorld(base->world, target.world) : static_cast<uint16_t>(kWorldAllMask), target.world);
     for (const auto &[id, state] : target.entities) {
-        const EntityState *was = nullptr;
-        if (base) {
-            auto it = base->entities.find(id);
-            was = it != base->entities.end() ? &it->second : nullptr;
+        const HostClient::Sent::State *was = base ? base->shared(id) : nullptr;
+        if (was && *was == state) {
+            continue; // the very state the base holds
         }
-        uint16_t mask = was ? exactDiffEntity(*was, state) : static_cast<uint16_t>(kFieldAllMask & ~kFieldRemoved);
+        uint16_t mask = was ? exactDiffEntity(**was, *state) : static_cast<uint16_t>(kFieldAllMask & ~kFieldRemoved);
         if (mask) {
-            EntityRecord record;
-            record.fields = mask;
-            record.state = state;
-            snapshot.entities.push_back(std::move(record));
+            writer.entity(*state, mask);
         }
     }
     if (base) {
         for (const auto &[id, state] : base->entities) {
-            if (!target.entities.count(id)) {
-                EntityRecord record;
-                record.fields = kFieldRemoved;
-                record.state.id = id;
-                snapshot.entities.push_back(std::move(record));
+            if (!target.shared(id)) {
+                EntityState gone;
+                gone.id = id;
+                writer.entity(gone, kFieldRemoved);
             }
         }
     }
-    return encode(snapshot);
+    return writer.take();
 }
 
 void CoopSession::hostResendSnapshots() {
@@ -3231,7 +3480,7 @@ void CoopSession::hostResendSnapshots() {
         }
         if (!client.welcomed || client.moduleGeneration != _generation || client.history.empty() ||
             client.history.back().tick <= client.ackedTick || now - client.lastSnapshotSent < interval ||
-            (_transport && _transport->pendingBytes(connection) > _config.snapshotBacklogBytes)) {
+            (_transport && _transport->pendingUnreliableBytes(connection) > _config.snapshotBacklogBytes)) {
             continue;
         }
         auto bytes = hostEncodeSnapshot(client, client.history.back());
@@ -5465,6 +5714,7 @@ json::object CoopSession::statusJson() const {
             {
                 json::object queue;
                 queue["pendingBytes"] = client.pendingBytes;
+                queue["pendingSnapshotBytes"] = _transport ? _transport->pendingUnreliableBytes(connection) : 0;
                 queue["maxPendingBytes"] = client.maxPendingBytes;
                 queue["refused"] = client.sendsRefused;
                 queue["snapshotsHeld"] = client.snapshotsHeld;
@@ -5478,6 +5728,32 @@ json::object CoopSession::statusJson() const {
                 }
                 queue["sentByType"] = std::move(byType);
                 entry["sendQueue"] = std::move(queue);
+            }
+            {
+                // How this guest's snapshots fit the packet and how soon after
+                // the tick they leave (the next playtest reads these).
+                json::object pacing;
+                pacing["budgetBytes"] = _config.snapshotBudgetBytes;
+                pacing["deferMetres"] = _config.snapshotMaxDeferMetres;
+                pacing["packetBytes"] = net::kUnfragmentedMessageBytes; // a message this size or under is one packet
+                pacing["lastSnapshotBytes"] = client.lastSnapshotBytes;
+                pacing["deltaSnapshots"] = client.deltaSnapshots;
+                pacing["avgDeltaBytes"] = client.deltaSnapshots ? static_cast<double>(client.deltaSnapshotBytes) / client.deltaSnapshots : 0.0;
+                pacing["maxDeltaBytes"] = client.maxDeltaSnapshotBytes;
+                pacing["avgPacketsPerSnapshot"] = client.snapshotsSent ? static_cast<double>(client.snapshotPackets) / client.snapshotsSent : 0.0;
+                pacing["maxPacketsPerSnapshot"] = client.maxSnapshotPackets;
+                pacing["multiPacketSnapshots"] = client.multiPacketSnapshots;
+                pacing["overBudgetSnapshots"] = client.overBudgetSnapshots;
+                pacing["movesDeferred"] = client.movesDeferred;
+                pacing["movesForced"] = client.movesForced;
+                pacing["movesWaiting"] = client.deferredSince.size();
+                pacing["maxDeferTicks"] = client.maxDeferTicks;
+                pacing["simToSendMsLast"] = client.simToSendMsLast;
+                pacing["simToSendMsAvg"] = client.snapshotsSent ? client.simToSendMsTotal / client.snapshotsSent : 0.0;
+                pacing["simToSendMsMax"] = client.simToSendMsMax;
+                pacing["buildMsAvg"] = client.snapshotsSent ? client.buildMsTotal / client.snapshotsSent : 0.0;
+                pacing["buildMsMax"] = client.buildMsMax;
+                entry["pacing"] = std::move(pacing);
             }
             entry["pingMs"] = _transport ? _transport->pingMs(connection) : -1;
             if (_transport) {
@@ -5586,6 +5862,24 @@ json::object CoopSession::statusJson() const {
             clients.push_back(std::move(entry));
         }
         root["clients"] = std::move(clients);
+        {
+            // How the host's frames drive its ticks, and what a tick's
+            // snapshots cost it. A frame of two ticks or more sends one
+            // snapshot, of the newest; "superseded" counts the others.
+            json::object pacing;
+            json::object frames;
+            frames["0"] = _frameTicks[0];
+            frames["1"] = _frameTicks[1];
+            frames["2"] = _frameTicks[2];
+            frames["3+"] = _frameTicks[3];
+            pacing["ticksPerFrame"] = std::move(frames);
+            pacing["maxTicksPerFrame"] = _maxFrameTicks;
+            pacing["snapshotsSuperseded"] = _snapshotsSuperseded;
+            pacing["captures"] = _captures;
+            pacing["captureMsAvg"] = _captures ? _captureMsTotal / static_cast<double>(_captures) : 0.0;
+            pacing["captureMsMax"] = _captureMsMax;
+            root["pacing"] = std::move(pacing);
+        }
         root["askToJoin"] = _config.askToJoin;
         root["joinPromptsLost"] = _joinQueue.lost();
         root["joinPrompt"] = _joinQueue.prompted();

@@ -8,9 +8,15 @@ namespace net {
 
 namespace {
 
+/** A message or link event on its way, in the order sent. */
+struct LoopbackQueued {
+    TransportEvent event;
+    bool unreliable {false};
+};
+
 struct LoopbackLink {
-    std::deque<TransportEvent> toHost;
-    std::deque<TransportEvent> toClient;
+    std::deque<LoopbackQueued> toHost;
+    std::deque<LoopbackQueued> toClient;
     bool open {true};
     std::shared_ptr<const LoopbackFaults> faults;
 };
@@ -25,7 +31,7 @@ public:
         TransportEvent connected;
         connected.type = TransportEventType::Connected;
         connected.connection = kLoopbackConnection;
-        inbox().push_back(connected);
+        inbox().push_back({connected, false});
     }
 
     ~LoopbackTransport() override {
@@ -35,7 +41,7 @@ public:
             gone.type = TransportEventType::Disconnected;
             gone.connection = kLoopbackConnection;
             gone.reason = "peer destroyed";
-            outbox().push_back(gone);
+            outbox().push_back({gone, false});
         }
     }
 
@@ -46,15 +52,54 @@ public:
             return; // held by the link: all of it arrives once the stall clears
         }
         auto &in = inbox();
-        while (!in.empty()) {
-            auto &event = in.front();
+        size_t budget = inboundBytesPerPoll();
+        size_t taken = 0;
+        auto take = [&](LoopbackQueued &queued) {
+            auto &event = queued.event;
             if (event.type == TransportEventType::Message) {
                 _stats.bytesReceived += event.data.size();
                 ++_stats.messagesReceived;
+                taken += event.data.size();
             }
             events.push_back(std::move(event));
-            in.pop_front();
+        };
+        if (budget == 0) {
+            // No rate: all of it, in the order sent.
+            for (auto &queued : in) {
+                take(queued);
+            }
+            in.clear();
+            return;
         }
+        // A link with a send rate, as the socket transport's two lanes carry
+        // it (gnstransport.cpp): the unreliable messages first, then the
+        // reliable ones, each kind in the order sent. A message goes whole:
+        // the first unreliable one of a poll always goes, and a reliable one
+        // goes while any of the budget is left, so a large one still arrives.
+        std::deque<LoopbackQueued> left;
+        bool unreliableWaits = false;
+        for (auto &queued : in) {
+            if (!queued.unreliable) {
+                left.push_back(std::move(queued));
+            } else if (!unreliableWaits && (taken == 0 || taken + queued.event.data.size() <= budget)) {
+                take(queued);
+            } else {
+                unreliableWaits = true;
+                left.push_back(std::move(queued));
+            }
+        }
+        in.swap(left);
+        left.clear();
+        bool reliableWaits = unreliableWaits;
+        for (auto &queued : in) {
+            if (!queued.unreliable && !reliableWaits && (queued.event.type != TransportEventType::Message || taken < budget)) {
+                take(queued);
+            } else {
+                reliableWaits = reliableWaits || !queued.unreliable;
+                left.push_back(std::move(queued));
+            }
+        }
+        in.swap(left);
     }
 
     bool send(ConnectionId connection, const std::vector<uint8_t> &data, SendMode mode) override {
@@ -71,7 +116,7 @@ public:
         event.type = TransportEventType::Message;
         event.connection = kLoopbackConnection;
         event.data = data;
-        outbox().push_back(std::move(event));
+        outbox().push_back({std::move(event), mode == SendMode::Unreliable});
         _stats.bytesSent += data.size();
         ++_stats.messagesSent;
         return true;
@@ -86,9 +131,9 @@ public:
         gone.type = TransportEventType::Disconnected;
         gone.connection = kLoopbackConnection;
         gone.reason = reason;
-        outbox().push_back(gone);
+        outbox().push_back({gone, false});
         TransportEvent self = gone;
-        inbox().push_back(self);
+        inbox().push_back({self, false});
     }
 
     TransportStats stats() const override { return _stats; }
@@ -101,8 +146,21 @@ public:
             return 0; // what a stalled link holds has left this end
         }
         size_t total = 0;
-        for (const auto &event : outbox()) {
-            total += event.data.size();
+        for (const auto &queued : outbox()) {
+            total += queued.event.data.size();
+        }
+        return total;
+    }
+
+    size_t pendingUnreliableBytes(ConnectionId connection) const override {
+        if (connection != kLoopbackConnection || outboundStalled()) {
+            return 0;
+        }
+        size_t total = 0;
+        for (const auto &queued : outbox()) {
+            if (queued.unreliable) {
+                total += queued.event.data.size();
+            }
         }
         return total;
     }
@@ -127,9 +185,14 @@ private:
         return faults && (_host ? faults->loseToClient : faults->loseToHost);
     }
 
-    std::deque<TransportEvent> &inbox() { return _host ? _link->toHost : _link->toClient; }
-    std::deque<TransportEvent> &outbox() { return _host ? _link->toClient : _link->toHost; }
-    const std::deque<TransportEvent> &outbox() const { return _host ? _link->toClient : _link->toHost; }
+    size_t inboundBytesPerPoll() const {
+        const auto &faults = _link->faults;
+        return faults ? (_host ? faults->bytesPerPollToHost : faults->bytesPerPollToClient) : 0;
+    }
+
+    std::deque<LoopbackQueued> &inbox() { return _host ? _link->toHost : _link->toClient; }
+    std::deque<LoopbackQueued> &outbox() { return _host ? _link->toClient : _link->toHost; }
+    const std::deque<LoopbackQueued> &outbox() const { return _host ? _link->toClient : _link->toHost; }
 };
 
 } // namespace

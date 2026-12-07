@@ -8,6 +8,8 @@
 #include <string>
 #include <vector>
 
+#include "reone/net/bytes.h"
+
 namespace reone {
 
 namespace net {
@@ -1211,6 +1213,32 @@ std::vector<uint8_t> encode(const PartnerChoice &message);
 std::vector<uint8_t> encode(const PartnerPick &message);
 std::vector<uint8_t> encode(const ModuleInfo &message);
 std::vector<uint8_t> encode(const Snapshot &message);
+
+/**
+ * Writes a snapshot record by record, to the bytes encode(Snapshot) gives for
+ * the same content, without building the Snapshot (a copy of every state it
+ * carries). size() is the message's size so far, as a sender with a byte
+ * budget needs it.
+ */
+class SnapshotWriter {
+public:
+    SnapshotWriter(uint32_t tick, uint32_t generation, uint32_t baseTick, uint16_t worldFields, const WorldState &world);
+
+    /** One record: the fields of state named in fields (kFieldRemoved: its id alone). */
+    void entity(const EntityState &state, uint16_t fields);
+
+    size_t size() const { return _writer.size(); }
+    uint16_t entities() const { return _count; }
+    std::vector<uint8_t> take();
+
+private:
+    ByteWriter _writer;
+    size_t _countOffset {0};
+    uint16_t _count {0};
+};
+
+/** Bytes one entity's record takes in a snapshot when it carries these fields (0 for none). */
+size_t encodedEntityBytes(const EntityState &state, uint16_t fields);
 std::vector<uint8_t> encode(const Command &message);
 std::vector<uint8_t> encode(const CommandResult &message);
 std::vector<uint8_t> encode(const Bye &message);

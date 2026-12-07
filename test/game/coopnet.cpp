@@ -31,6 +31,7 @@
 #include "reone/game/character.h"
 #include "reone/game/coopidmap.h"
 #include "reone/game/coopmodes.h"
+#include "reone/game/coopplayback.h"
 #include "reone/game/cooploot.h"
 #include "reone/game/action/followleader.h"
 #include "reone/game/action/switchweapons.h"
@@ -1982,6 +1983,599 @@ TEST_F(CoopStallTest, a_guest_naming_a_state_the_host_no_longer_keeps_gets_one_f
     }
     expectFullRate(10);
     EXPECT_EQ(1, stat("keyframes"));
+}
+
+// Host pacing (playtest 2026-12-06): the guest should get one snapshot per
+// host tick, evenly spaced and in one packet, whatever else is sent.
+
+class CoopPacingTest : public CoopSessionTest {
+protected:
+    void SetUp() override {
+        CoopNetTest::SetUp();
+        _faults = std::make_shared<net::LoopbackFaults>();
+        auto [host, client] = net::createLoopbackPair(_faults);
+        _client.transport = std::move(client);
+        CoopConfig config;
+        config.role = CoopRole::Host;
+        config.build = "build-A";
+        config.playerName = "Host";
+        config.k1 = {true, 1, 2, 3};
+        _maxDeferTicks = config.snapshotMaxDeferTicks;
+        _session = std::make_shared<CoopSession>(*_game, config, std::move(host));
+        _session->pollNetwork();
+        _client.poll();
+    }
+
+    /** The guest joins, is given Trask to play, loads and acknowledges. */
+    void joinAsTrask() {
+        _client.send(hello());
+        exchange();
+        net::SlotRequest request;
+        _client.send(request);
+        exchange();
+        traskJoins();
+        for (int i = 0; i < 4; ++i) {
+            tick();
+        }
+        auto slots = _client.take<net::SlotAssign>(net::MessageType::SlotAssign);
+        ASSERT_FALSE(slots.empty());
+        ASSERT_EQ(_trask->id(), slots.back().creatureId);
+        ASSERT_NE(0, stat("ackedTick"));
+        absorb();
+    }
+
+    /** The guest takes in the snapshots received, and the inbox is cleared. */
+    void absorb() {
+        for (const auto &snapshot : _client.take<net::Snapshot>(net::MessageType::Snapshot)) {
+            _guest.receive(snapshot);
+        }
+        _client.inbox.clear();
+    }
+
+    /**
+     * A tick whose snapshot the guest acknowledges \p lag ticks later (0: at
+     * once), so the host's deltas are against a base that far behind. Returns
+     * the tick's messages, snapshots as raw bytes.
+     */
+    std::vector<std::vector<uint8_t>> tickAckedLate(size_t lag) {
+        _client.autoAck = false;
+        _client.inbox.clear();
+        tick();
+        std::vector<std::vector<uint8_t>> result;
+        for (const auto &bytes : _client.inbox) {
+            if (bytes.empty() || bytes[0] != static_cast<uint8_t>(net::MessageType::Snapshot)) {
+                continue;
+            }
+            net::Snapshot snapshot;
+            if (!net::decode(bytes, snapshot) || snapshot.tick <= _lastTick) {
+                continue; // an idle host's resend repeats a tick
+            }
+            _lastTick = snapshot.tick;
+            _unacked.push_back({snapshot.generation, snapshot.tick});
+            result.push_back(bytes);
+        }
+        while (_unacked.size() > lag) {
+            _client.send(_unacked.front());
+            _unacked.pop_front();
+        }
+        _client.inbox.clear();
+        return result;
+    }
+
+    /**
+     * Eighty creatures far from the guest's character move every tick, and
+     * so do the character and the foe it fights, far off too. Each tick's
+     * snapshot must fit one packet and carry the character and the foe as
+     * they are; the crowd takes turns, none waiting past the bound, and what
+     * waited is exact once the crowd stands still.
+     */
+    void busyScene(size_t ackLag) {
+        joinAsTrask();
+        std::vector<std::shared_ptr<Creature>> crowd;
+        for (int i = 0; i < 80; ++i) {
+            crowd.push_back(addCreature("crowd" + std::to_string(i), glm::vec3(200.0f + 2.0f * static_cast<float>(i), 50.0f, 0.0f), Faction::Hostile1));
+        }
+        auto foe = addCreature("far_foe", glm::vec3(0.0f, 300.0f, 0.0f), Faction::Hostile1);
+        _trask->beginCombatAttack(*foe, FeatType::Invalid);
+        for (int i = 0; i < 10; ++i) {
+            // The crowd arrives whole (new objects always go), and is acknowledged.
+            for (const auto &bytes : tickAckedLate(ackLag)) {
+                net::Snapshot snapshot;
+                ASSERT_TRUE(net::decode(bytes, snapshot));
+                _guest.receive(snapshot);
+            }
+            ASSERT_FALSE(::testing::Test::HasFatalFailure());
+        }
+        int64_t overBefore = pacing("overBudgetSnapshots");
+        int64_t multiBefore = pacing("multiPacketSnapshots");
+
+        std::map<uint32_t, uint32_t> lastSeen;
+        const uint32_t before = static_cast<uint32_t>(_game->tickCount());
+        for (int step = 1; step <= 60; ++step) {
+            float d = 0.25f * static_cast<float>(step);
+            _trask->setPosition(glm::vec3(2.0f + d, 0.0f, 0.0f));
+            foe->setPosition(glm::vec3(d, 300.0f, 0.0f));
+            for (size_t i = 0; i < crowd.size(); ++i) {
+                // At a slow walk: a faster one never waits (snapshotMaxDeferMetres).
+                crowd[i]->setPosition(glm::vec3(200.0f + 2.0f * static_cast<float>(i), 50.0f + 0.008f * static_cast<float>(step), 0.0f));
+            }
+            auto sent = tickAckedLate(ackLag);
+            ASSERT_EQ(1u, sent.size()) << "step " << step << ": a snapshot every tick";
+            EXPECT_LE(sent[0].size(), net::kUnfragmentedMessageBytes) << "step " << step << ": one packet";
+            net::Snapshot snapshot;
+            ASSERT_TRUE(net::decode(sent[0], snapshot));
+            EXPECT_FALSE(snapshot.full());
+            _guest.receive(snapshot);
+            ASSERT_FALSE(::testing::Test::HasFatalFailure());
+            auto own = recordOf(snapshot, _trask->id());
+            ASSERT_TRUE(own) << "step " << step;
+            EXPECT_TRUE(own->fields & net::kFieldPosition);
+            EXPECT_EQ(_trask->position().x, own->state.position.x);
+            auto target = recordOf(snapshot, foe->id());
+            ASSERT_TRUE(target) << "step " << step;
+            EXPECT_EQ(foe->position().x, target->state.position.x);
+            for (const auto &record : snapshot.entities) {
+                lastSeen[record.state.id] = snapshot.tick;
+            }
+            uint32_t now = static_cast<uint32_t>(_game->tickCount());
+            for (const auto &creature : crowd) {
+                uint32_t seen = lastSeen.count(creature->id()) ? lastSeen[creature->id()] : before;
+                EXPECT_LE(now - seen, _maxDeferTicks + 1) << creature->tag() << " at step " << step;
+            }
+        }
+        EXPECT_EQ(overBefore, pacing("overBudgetSnapshots"));
+        EXPECT_EQ(multiBefore, pacing("multiPacketSnapshots"));
+        EXPECT_EQ(0, pacing("movesForced"));
+        EXPECT_GT(pacing("movesDeferred"), 0) << "the crowd took turns";
+        EXPECT_LE(pacing("maxDeferTicks"), static_cast<int64_t>(_maxDeferTicks));
+
+        // The crowd stands still: what waited arrives, exactly, within the bound.
+        for (uint32_t i = 0; i < _maxDeferTicks + 2 + static_cast<uint32_t>(ackLag); ++i) {
+            for (const auto &bytes : tickAckedLate(ackLag)) {
+                net::Snapshot snapshot;
+                ASSERT_TRUE(net::decode(bytes, snapshot));
+                _guest.receive(snapshot);
+            }
+            ASSERT_FALSE(::testing::Test::HasFatalFailure());
+        }
+        EXPECT_EQ(0, pacing("movesWaiting"));
+        for (const auto &creature : crowd) {
+            const auto &held = _guest.entity(creature->id());
+            EXPECT_EQ(creature->position().x, held.position.x) << creature->tag();
+            EXPECT_EQ(creature->position().y, held.position.y) << creature->tag();
+            EXPECT_EQ(creature->position().z, held.position.z) << creature->tag();
+        }
+        const auto &own = _guest.entity(_trask->id());
+        EXPECT_EQ(_trask->position().x, own.position.x);
+    }
+
+    /** One tick of a frame that runs several: no poll of either end in between. */
+    void frameTick(bool moreTicksFollow) {
+        TestGameModule::advanceTick(*_game);
+        _session->beforeTick();
+        _session->afterTick(moreTicksFollow);
+    }
+
+    int64_t stat(const char *key) {
+        return _session->statusJson().at("clients").as_array().at(0).as_object().at(key).to_number<int64_t>();
+    }
+
+    int64_t pacing(const char *key) {
+        return _session->statusJson().at("clients").as_array().at(0).as_object().at("pacing").as_object().at(key).to_number<int64_t>();
+    }
+
+    int64_t hostPacing(const char *key) {
+        return _session->statusJson().at("pacing").as_object().at(key).to_number<int64_t>();
+    }
+
+    /**
+     * What a guest holds, built as a guest builds it: each snapshot on the
+     * base it names. Fails the test where a delta names a base never received.
+     */
+    struct Guest {
+        std::map<uint32_t, std::map<uint32_t, net::EntityState>> states; // by tick
+        uint32_t newest {0};
+
+        void receive(const net::Snapshot &snapshot) {
+            std::map<uint32_t, net::EntityState> state;
+            if (!snapshot.full()) {
+                auto base = states.find(snapshot.baseTick);
+                ASSERT_TRUE(base != states.end()) << "tick " << snapshot.tick << " is against " << snapshot.baseTick;
+                state = base->second;
+            }
+            for (const auto &record : snapshot.entities) {
+                if (record.fields & net::kFieldRemoved) {
+                    state.erase(record.state.id);
+                } else {
+                    net::mergeEntity(state[record.state.id], record.state, record.fields);
+                }
+            }
+            states[snapshot.tick] = std::move(state);
+            newest = std::max(newest, snapshot.tick);
+        }
+
+        const net::EntityState &entity(uint32_t id) { return states[newest][id]; }
+    };
+
+    static const net::EntityRecord *recordOf(const net::Snapshot &snapshot, uint32_t id) {
+        for (const auto &record : snapshot.entities) {
+            if (record.state.id == id) {
+                return &record;
+            }
+        }
+        return nullptr;
+    }
+
+    std::shared_ptr<net::LoopbackFaults> _faults;
+    uint32_t _maxDeferTicks {0};
+    Guest _guest;
+    std::deque<net::SnapshotAck> _unacked;
+    uint32_t _lastTick {0};
+};
+
+TEST_F(CoopPacingTest, a_frame_that_runs_several_ticks_sends_one_snapshot_of_the_newest_and_every_ticks_events) {
+    joinAsTrask();
+    uint32_t base = static_cast<uint32_t>(stat("ackedTick"));
+
+    // A slow frame: the next one catches up with three ticks, back to back.
+    _session->pollNetwork();
+    for (int i = 0; i < 3; ++i) {
+        _sith->setPosition(glm::vec3(11.0f + static_cast<float>(i), 0.0f, 0.0f));
+        _session->onProjectileFired(*_sith, *_player, false, true);
+        frameTick(i < 2);
+    }
+    _session->afterTicks(3);
+    _client.poll();
+
+    uint32_t now = static_cast<uint32_t>(_game->tickCount());
+    auto snapshots = _client.take<net::Snapshot>(net::MessageType::Snapshot);
+    ASSERT_EQ(1u, snapshots.size()) << "one snapshot for the frame, not a clump of three";
+    EXPECT_EQ(now, snapshots[0].tick) << "it says which tick it is of";
+    EXPECT_GE(snapshots[0].baseTick, base);
+    auto sith = recordOf(snapshots[0], _sith->id());
+    ASSERT_TRUE(sith);
+    EXPECT_EQ(13.0f, sith->state.position.x) << "the newest state";
+    // Events are one-shot: each tick's go, with its tick.
+    auto batches = _client.take<net::EventBatch>(net::MessageType::Events);
+    ASSERT_EQ(3u, batches.size());
+    for (size_t i = 0; i < batches.size(); ++i) {
+        EXPECT_EQ(now - 2 + static_cast<uint32_t>(i), batches[i].tick);
+    }
+    EXPECT_EQ(2, hostPacing("snapshotsSuperseded"));
+    EXPECT_EQ(3, hostPacing("maxTicksPerFrame"));
+    EXPECT_EQ(1, _session->statusJson().at("pacing").at("ticksPerFrame").at("3+").to_number<int64_t>());
+
+    // Frames of one tick again: one snapshot each, against the last one.
+    _client.inbox.clear();
+    for (int i = 0; i < 5; ++i) {
+        tick();
+        _session->afterTicks(1);
+    }
+    snapshots = _client.take<net::Snapshot>(net::MessageType::Snapshot);
+    ASSERT_EQ(5u, snapshots.size());
+    for (size_t i = 0; i < snapshots.size(); ++i) {
+        EXPECT_EQ(now + 1 + static_cast<uint32_t>(i), snapshots[i].tick);
+        EXPECT_FALSE(snapshots[i].full());
+    }
+    EXPECT_EQ(2, hostPacing("snapshotsSuperseded"));
+}
+
+TEST_F(CoopPacingTest, a_frame_cut_short_sends_the_snapshot_of_the_last_tick_it_ran) {
+    joinAsTrask();
+    // Two ticks were due; the first started a movie (or blocked on a load),
+    // and the frame ran no second one.
+    _session->pollNetwork();
+    _sith->setPosition(glm::vec3(14.0f, 0.0f, 0.0f));
+    frameTick(true);
+    _client.poll();
+    EXPECT_TRUE(_client.take<net::Snapshot>(net::MessageType::Snapshot).empty()) << "left to the tick that was to follow";
+    _session->afterTicks(1);
+    _client.poll();
+    auto snapshots = _client.take<net::Snapshot>(net::MessageType::Snapshot);
+    ASSERT_EQ(1u, snapshots.size());
+    EXPECT_EQ(static_cast<uint32_t>(_game->tickCount()), snapshots[0].tick);
+    ASSERT_TRUE(recordOf(snapshots[0], _sith->id()));
+    EXPECT_EQ(0, hostPacing("snapshotsSuperseded"));
+}
+
+TEST_F(CoopPacingTest, a_busy_scene_stays_in_one_packet_with_the_guests_character_and_its_target_in_every_snapshot) {
+    busyScene(0);
+}
+
+// As over a real link: the base of each delta is a few ticks old, so what was
+// sent since goes again and counts against the budget too.
+TEST_F(CoopPacingTest, a_busy_scene_stays_in_one_packet_while_acks_arrive_two_ticks_late) {
+    busyScene(2);
+}
+
+TEST_F(CoopPacingTest, movement_near_the_guest_and_every_other_change_never_waits) {
+    joinAsTrask();
+    std::vector<std::shared_ptr<Creature>> crowd;
+    for (int i = 0; i < 80; ++i) {
+        crowd.push_back(addCreature("crowd" + std::to_string(i), glm::vec3(200.0f + 2.0f * static_cast<float>(i), 50.0f, 0.0f), Faction::Hostile1));
+    }
+    for (int i = 0; i < 6; ++i) {
+        tick();
+    }
+    // The crowd moves every tick, so the budget is spent; meanwhile a
+    // creature beside the guest's moves, and one of the crowd is hurt.
+    for (int step = 1; step <= 20; ++step) {
+        float d = 0.25f * static_cast<float>(step);
+        for (size_t i = 0; i < crowd.size(); ++i) {
+            crowd[i]->setPosition(glm::vec3(200.0f + 2.0f * static_cast<float>(i), 50.0f + 0.008f * static_cast<float>(step), 0.0f));
+        }
+        _sith->setPosition(glm::vec3(10.0f, d, 0.0f)); // 8 m from Trask
+        crowd[40]->setCurrentHitPoints(10 - (step % 5));
+        _client.inbox.clear();
+        tick();
+        auto snapshots = _client.take<net::Snapshot>(net::MessageType::Snapshot);
+        ASSERT_EQ(1u, snapshots.size());
+        auto beside = recordOf(snapshots[0], _sith->id());
+        ASSERT_TRUE(beside) << "step " << step;
+        EXPECT_EQ(d, beside->state.position.y);
+        auto hurt = recordOf(snapshots[0], crowd[40]->id());
+        ASSERT_TRUE(hurt) << "step " << step;
+        EXPECT_TRUE(hurt->fields & net::kFieldVitals);
+        EXPECT_EQ(10 - (step % 5), hurt->state.hp);
+    }
+    EXPECT_GT(pacing("movesDeferred"), 0);
+}
+
+// The guest draws each creature between the states it is sent, and takes a
+// step of more than half a metre in a tick for a jump (coopplayback.h). An
+// object that kept moving while its movement waited for room arrived as one
+// such step. Movement waits only while the object is near where the guest has
+// it: a run never waits, a walk a few ticks, and no step is drawn as a jump.
+TEST_F(CoopPacingTest, a_far_crowd_on_the_move_is_never_drawn_jumping_by_the_guest) {
+    joinAsTrask();
+    std::vector<std::shared_ptr<Creature>> crowd;
+    for (int i = 0; i < 80; ++i) {
+        crowd.push_back(addCreature("crowd" + std::to_string(i), glm::vec3(200.0f + 2.0f * static_cast<float>(i), 50.0f, 0.0f), Faction::Hostile1));
+    }
+    for (int i = 0; i < 10; ++i) {
+        for (const auto &bytes : tickAckedLate(2)) {
+            net::Snapshot snapshot;
+            ASSERT_TRUE(net::decode(bytes, snapshot));
+            _guest.receive(snapshot);
+        }
+        ASSERT_FALSE(::testing::Test::HasFatalFailure());
+    }
+    std::map<uint32_t, coopplayback::Track> tracks;
+    for (int step = 1; step <= 90; ++step) {
+        for (size_t i = 0; i < crowd.size(); ++i) {
+            // Every other one runs (0.18 m a tick), the rest walk (0.04 m).
+            float speed = i % 2 ? 0.18f : 0.04f;
+            crowd[i]->setPosition(glm::vec3(200.0f + 2.0f * static_cast<float>(i), 50.0f + speed * static_cast<float>(step), 0.0f));
+        }
+        auto sent = tickAckedLate(2);
+        ASSERT_EQ(1u, sent.size()) << "step " << step;
+        net::Snapshot snapshot;
+        ASSERT_TRUE(net::decode(sent[0], snapshot));
+        _guest.receive(snapshot);
+        ASSERT_FALSE(::testing::Test::HasFatalFailure());
+        for (size_t i = 0; i < crowd.size(); ++i) {
+            const auto &held = _guest.entity(crowd[i]->id());
+            if (i % 2) {
+                EXPECT_EQ(crowd[i]->position().y, held.position.y) << crowd[i]->tag() << " runs: it never waits, step " << step;
+            } else {
+                EXPECT_LE(crowd[i]->position().y - held.position.y, 0.2f) << crowd[i]->tag() << " at step " << step;
+            }
+            // As the guest's playback draws it, the playhead on the newest state.
+            coopplayback::Pose pose;
+            pose.position = glm::vec3(held.position.x, held.position.y, held.position.z);
+            pose.facing = held.facing;
+            auto &track = tracks[crowd[i]->id()];
+            const bool known = track.valid();
+            track.advance(static_cast<double>(snapshot.tick), snapshot.tick, pose, 0, nullptr, 1.0f, false);
+            if (known) {
+                EXPECT_FALSE(track.jumped()) << crowd[i]->tag() << " at step " << step;
+            }
+        }
+    }
+    EXPECT_GT(pacing("movesDeferred"), 0) << "the walkers took turns";
+}
+
+// A host frame that runs two ticks sends the newer one's state alone. To the
+// guest's playback clock every arrival is then as late as the frame was, and
+// none a tick later still, as the first of a clump of two was: it reads less
+// lateness, no stall and the host's own pace.
+TEST(CoopPlaybackPacing, one_snapshot_for_a_frame_of_several_ticks_reads_as_on_time) {
+    // A host at 25 frames a second: a frame is 1.2 ticks, so one in five runs
+    // two. The link takes 1.3 ticks. Five seconds of the guest's ticks.
+    auto run = [](bool clumps) {
+        coopplayback::Clock clock;
+        uint32_t newest = 0;
+        uint64_t frame = 1;
+        for (int now = 1; now <= 300; ++now) {
+            while (static_cast<double>(frame) * 1.2 + 1.3 <= static_cast<double>(now)) {
+                const double at = static_cast<double>(frame) * 1.2 + 1.3;
+                const uint32_t before = static_cast<uint32_t>((frame - 1) * 6 / 5);
+                const uint32_t tick = static_cast<uint32_t>(frame * 6 / 5);
+                if (clumps) {
+                    for (uint32_t earlier = before + 1; earlier < tick; ++earlier) {
+                        clock.arrival(earlier, at);
+                    }
+                }
+                clock.arrival(tick, at);
+                newest = tick;
+                ++frame;
+            }
+            if (newest) {
+                clock.advance(static_cast<double>(now), 1.0, newest);
+            }
+        }
+        return clock;
+    };
+    auto paced = run(false);
+    auto clumped = run(true);
+    EXPECT_EQ(0u, paced.stalls()) << "a tick number left out is no silence";
+    EXPECT_EQ(0u, paced.snaps());
+    EXPECT_EQ(1.0, paced.hostRate()) << "the host keeps its thirty ticks a second";
+    EXPECT_FALSE(paced.starving());
+    EXPECT_LT(paced.lateness(), 0.9f) << "no later than the frame";
+    EXPECT_GE(clumped.lateness(), 0.95f) << "the first of two in one instant was a tick late";
+    EXPECT_LT(paced.delay(), clumped.delay());
+}
+
+TEST_F(CoopPacingTest, a_large_reliable_message_waiting_does_not_hold_snapshots_back) {
+    joinAsTrask();
+    int64_t heldBefore = _session->statusJson().at("clients").as_array().at(0).at("sendQueue").at("snapshotsHeld").to_number<int64_t>();
+
+    // The guest's link takes its time: ten ticks go by before it reads again,
+    // each with five hundred events (some 6 KB, reliable) behind its snapshot.
+    // That is far over what holds snapshots back (32 KB of them queued).
+    uint32_t first = static_cast<uint32_t>(_game->tickCount()) + 1;
+    for (int i = 0; i < 10; ++i) {
+        _session->pollNetwork();
+        TestGameModule::advanceTick(*_game);
+        _session->beforeTick();
+        for (int event = 0; event < 500; ++event) {
+            _session->onProjectileFired(*_sith, *_player, false, true);
+        }
+        _sith->setPosition(glm::vec3(10.0f, 1.0f + static_cast<float>(i), 0.0f));
+        _session->afterTick();
+    }
+    auto queue = _session->statusJson().at("clients").as_array().at(0).at("sendQueue").as_object();
+    EXPECT_GT(queue.at("pendingBytes").to_number<int64_t>(), 48 * 1024);
+    EXPECT_LT(queue.at("pendingSnapshotBytes").to_number<int64_t>(), 8 * 1024);
+    EXPECT_EQ(heldBefore, queue.at("snapshotsHeld").to_number<int64_t>()) << "a snapshot went out on every tick";
+
+    // The link carries a little at a time: every snapshot arrives before the
+    // first of the events, which follow in their order.
+    _faults->bytesPerPollToClient = 4 * 1024;
+    _client.inbox.clear();
+    _client.autoAck = false;
+    _client.poll();
+    std::vector<uint32_t> ticks;
+    for (const auto &snapshot : _client.take<net::Snapshot>(net::MessageType::Snapshot)) {
+        if (ticks.empty() || snapshot.tick > ticks.back()) {
+            ticks.push_back(snapshot.tick); // an idle host's resend repeats a tick
+        }
+    }
+    ASSERT_EQ(10u, ticks.size());
+    for (size_t i = 0; i < ticks.size(); ++i) {
+        EXPECT_EQ(first + static_cast<uint32_t>(i), ticks[i]);
+    }
+    EXPECT_LE(_client.take<net::EventBatch>(net::MessageType::Events).size(), 1u);
+    for (int i = 0; i < 12; ++i) {
+        _client.poll();
+    }
+    auto batches = _client.take<net::EventBatch>(net::MessageType::Events);
+    ASSERT_EQ(10u, batches.size());
+    for (size_t i = 0; i < batches.size(); ++i) {
+        EXPECT_EQ(first + static_cast<uint32_t>(i), batches[i].tick);
+        EXPECT_EQ(500u, batches[i].events.size());
+    }
+}
+
+TEST_F(CoopPacingTest, the_status_says_how_snapshots_fit_the_packet_and_how_soon_they_leave) {
+    joinAsTrask();
+    for (int i = 0; i < 5; ++i) {
+        _sith->setPosition(glm::vec3(10.0f, 1.0f + static_cast<float>(i), 0.0f));
+        tick();
+        _session->afterTicks(1);
+    }
+    auto status = _session->statusJson();
+    const auto &row = status.at("clients").as_array().at(0).at("pacing").as_object();
+    EXPECT_EQ(1000, row.at("budgetBytes").to_number<int64_t>());
+    EXPECT_EQ(static_cast<int64_t>(net::kUnfragmentedMessageBytes), row.at("packetBytes").to_number<int64_t>());
+    EXPECT_GT(row.at("lastSnapshotBytes").to_number<int64_t>(), 0);
+    EXPECT_GT(row.at("deltaSnapshots").to_number<int64_t>(), 0);
+    EXPECT_GT(row.at("avgDeltaBytes").to_number<double>(), 0.0);
+    EXPECT_GE(row.at("avgPacketsPerSnapshot").to_number<double>(), 1.0);
+    EXPECT_GE(row.at("maxPacketsPerSnapshot").to_number<int64_t>(), 1);
+    EXPECT_GE(row.at("simToSendMsMax").to_number<double>(), row.at("simToSendMsLast").to_number<double>());
+    EXPECT_GE(row.at("simToSendMsAvg").to_number<double>(), 0.0);
+    EXPECT_GE(row.at("buildMsMax").to_number<double>(), 0.0);
+    const auto &host = status.at("pacing").as_object();
+    EXPECT_EQ(5, host.at("ticksPerFrame").at("1").to_number<int64_t>());
+    EXPECT_GT(host.at("captures").to_number<int64_t>(), 0);
+    EXPECT_GE(host.at("captureMsMax").to_number<double>(), 0.0);
+}
+
+TEST(SnapshotPackets, a_message_is_one_packet_up_to_the_unfragmented_size_then_one_per_segment) {
+    EXPECT_EQ(1032u, net::kUnfragmentedMessageBytes);
+    EXPECT_EQ(1u, net::packetsForMessage(0));
+    EXPECT_EQ(1u, net::packetsForMessage(net::kUnfragmentedMessageBytes));
+    EXPECT_EQ(2u, net::packetsForMessage(net::kUnfragmentedMessageBytes + 1));
+    EXPECT_EQ(2u, net::packetsForMessage(2 * net::kMessageSegmentBytes));
+    EXPECT_EQ(3u, net::packetsForMessage(2 * net::kMessageSegmentBytes + 1));
+    EXPECT_EQ(14u, net::packetsForMessage(15 * 1024)); // a full snapshot of the playtest's largest
+}
+
+TEST(SnapshotWriter, writes_the_bytes_of_the_encoded_snapshot) {
+    net::Snapshot snapshot;
+    snapshot.tick = 77;
+    snapshot.generation = 3;
+    snapshot.baseTick = 70;
+    snapshot.worldFields = net::kWorldPause | net::kWorldBattleMusic;
+    snapshot.world.paused = true;
+    snapshot.world.battleMusic = true;
+    net::EntityRecord moved;
+    moved.fields = net::kFieldPosition | net::kFieldFacing | net::kFieldAnim | net::kFieldVitals;
+    moved.state.id = 12;
+    moved.state.position = {1.0f, 2.0f, 3.0f};
+    moved.state.facing = 1.5f;
+    moved.state.anim = "run";
+    moved.state.animTime = 0.5f;
+    moved.state.hp = 7;
+    moved.state.maxHp = 10;
+    net::EntityRecord gone;
+    gone.fields = net::kFieldRemoved;
+    gone.state.id = 13;
+    snapshot.entities = {moved, gone};
+
+    net::SnapshotWriter writer(snapshot.tick, snapshot.generation, snapshot.baseTick, snapshot.worldFields, snapshot.world);
+    size_t header = writer.size();
+    writer.entity(moved.state, moved.fields);
+    EXPECT_EQ(header + net::encodedEntityBytes(moved.state, moved.fields), writer.size());
+    writer.entity(gone.state, gone.fields);
+    EXPECT_EQ(2u, writer.entities());
+    EXPECT_EQ(net::encode(snapshot), writer.take());
+    EXPECT_EQ(0u, net::encodedEntityBytes(moved.state, 0));
+    EXPECT_EQ(6u, net::encodedEntityBytes(gone.state, net::kFieldRemoved));
+}
+
+TEST(LoopbackFaults, a_link_with_a_send_rate_carries_unreliable_messages_ahead_of_reliable_ones) {
+    auto faults = std::make_shared<net::LoopbackFaults>();
+    auto [host, client] = net::createLoopbackPair(faults);
+    std::vector<net::TransportEvent> events;
+    host->poll(events);
+    client->poll(events);
+    events.clear();
+
+    std::vector<uint8_t> large(5000, 0xaa);
+    ASSERT_TRUE(host->send(1, large, net::SendMode::Reliable));
+    ASSERT_TRUE(host->send(1, {1}, net::SendMode::Reliable));
+    ASSERT_TRUE(host->send(1, {2, 2}, net::SendMode::Unreliable));
+    ASSERT_TRUE(host->send(1, {3, 3, 3}, net::SendMode::Unreliable));
+    EXPECT_EQ(5006u, host->pendingBytes(1));
+    EXPECT_EQ(5u, host->pendingUnreliableBytes(1)) << "what a snapshot sent now waits behind";
+
+    faults->bytesPerPollToClient = 1000;
+    client->poll(events);
+    ASSERT_EQ(3u, events.size());
+    EXPECT_EQ((std::vector<uint8_t> {2, 2}), events[0].data);
+    EXPECT_EQ((std::vector<uint8_t> {3, 3, 3}), events[1].data);
+    EXPECT_EQ(large, events[2].data) << "a large one goes whole while any of the rate is left";
+    EXPECT_EQ(1u, host->pendingBytes(1));
+    EXPECT_EQ(0u, host->pendingUnreliableBytes(1));
+    events.clear();
+    client->poll(events);
+    ASSERT_EQ(1u, events.size());
+    EXPECT_EQ((std::vector<uint8_t> {1}), events[0].data);
+
+    // Without a rate nothing is reordered.
+    faults->bytesPerPollToClient = 0;
+    events.clear();
+    ASSERT_TRUE(host->send(1, {4}, net::SendMode::Reliable));
+    ASSERT_TRUE(host->send(1, {5}, net::SendMode::Unreliable));
+    ASSERT_TRUE(host->send(1, {6}, net::SendMode::Reliable));
+    client->poll(events);
+    ASSERT_EQ(3u, events.size());
+    EXPECT_EQ((std::vector<uint8_t> {4}), events[0].data);
+    EXPECT_EQ((std::vector<uint8_t> {5}), events[1].data);
+    EXPECT_EQ((std::vector<uint8_t> {6}), events[2].data);
 }
 
 TEST(LoopbackFaults, a_stalled_direction_holds_messages_and_a_lossy_one_loses_the_unreliable) {
