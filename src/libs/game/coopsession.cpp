@@ -5140,8 +5140,14 @@ void CoopSession::clientUpdateTracks(float dtTicks, bool clockSnapped) {
 
 void CoopSession::presentTracks(float alpha) {
     _presentAlpha = std::clamp(alpha, 0.0f, 1.0f);
+    const uint32_t own = controlledHostId();
     for (auto &[id, replica] : _replicas) {
         if (!replica.localId || !replica.tracked) {
+            continue;
+        }
+        if (id == own || id == _ownId) {
+            // Taken over since the last tick: drawn as this player's own
+            // (present, above), and off its track at the next tick.
             continue;
         }
         auto object = _game.getObjectById(replica.localId);
