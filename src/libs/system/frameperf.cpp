@@ -41,6 +41,8 @@ constexpr int kBins = 10000;
 constexpr float kBinMs = 0.1f;
 constexpr size_t kMaxWindowFrames = 1 << 20;
 constexpr size_t kMaxHitches = 32;
+// Hitches of one kind written to the log at the default level; later ones are debug lines.
+constexpr int kLoggedHitchesPerKind = 25;
 
 struct Accumulator {
     int frames {0};
@@ -302,6 +304,10 @@ void finalizeLast() {
     ++seen;
     if (seen == 1) {
         info("Frame hitch (" + type + "), first of its kind: frame " + std::to_string(record.frame) + ": " + profileLine(record));
+    } else if (seen <= kLoggedHitchesPerKind) {
+        // A playtest's log is read afterwards, at the default level: one line
+        // of a kind said that it happened, not when or how often.
+        info("Frame hitch (" + type + "), " + std::to_string(seen) + " of its kind: frame " + std::to_string(record.frame) + ": " + profileLine(record));
     } else {
         debug(LogChannel::Global, "Frame hitch (%s): frame %u: %s", type, record.frame, profileLine(record));
     }
