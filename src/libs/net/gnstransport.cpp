@@ -724,8 +724,11 @@ public:
     }
 
     void close(ConnectionId connection, const std::string &reason) override {
-        _accepted.erase(connection);
+        const bool wasAccepted = _accepted.erase(connection) > 0;
         if (!_connections.erase(connection)) {
+            if (wasAccepted) {
+                _sockets->CloseConnection(connection, 0, reason.c_str(), false);
+            }
             return;
         }
         _laned.erase(connection);

@@ -384,9 +384,13 @@ void CoopSession::hostLogSendQueues() {
 
 void CoopSession::pollNetwork(float frameSeconds) {
     if (isClient()) {
-        _pendingFrameTicks = frameSeconds > 0.0f
-                                 ? std::min(frameSeconds * static_cast<float>(_game.tickRate()), 30.0f)
-                                 : 0.0f;
+        const int speed = std::max(1, static_cast<int>(std::ceil(_game._gameSpeed)));
+        const float maxFrameTicks = static_cast<float>(std::max(1, _game.options().game.maxTicksPerFrame) * speed);
+        const float rawFrameTicks = frameSeconds > 0.0f
+                                        ? frameSeconds * static_cast<float>(_game.tickRate()) * _game._gameSpeed
+                                        : 0.0f;
+        const float totalTicks = std::min(_presentAlpha + rawFrameTicks, maxFrameTicks);
+        _pendingFrameTicks = std::max(0.0f, totalTicks - _presentAlpha);
     }
     if (isHost()) {
         hostDetectModuleChange(); // invalidate old-world input before receiving more
@@ -5343,16 +5347,27 @@ void CoopSession::present(float alpha) {
 }
 
 void CoopSession::clientUpdateOwnSmoother(float dtTicks) {
+    auto clearSmooth = [&]() {
+        if (_ownSmoothPresented && _ownSmooth.hostId) {
+            if (auto prev = _replicas.find(_ownSmooth.hostId); prev != _replicas.end() && prev->second.localId) {
+                if (auto object = _game.getObjectById(prev->second.localId)) {
+                    CoopReplication::restoreTransform(*object);
+                }
+            }
+            _ownSmoothPresented = false;
+        }
+        _ownSmooth.reset();
+    };
     const uint32_t own = controlledHostId();
     if (!own || !_moduleLoaded || !_applied || _steering || _predictor.drawing() || _predictor.smoothing() ||
         _world.paused || _world.movie || dtTicks <= 0.0f) {
-        _ownSmooth.reset();
+        clearSmooth();
         return;
     }
     auto it = _replicas.find(own);
     if (it == _replicas.end() || !it->second.localId ||
         it->second.state.type != static_cast<uint8_t>(ObjectType::Creature)) {
-        _ownSmooth.reset();
+        clearSmooth();
         return;
     }
     const auto &replica = it->second;
@@ -5360,7 +5375,7 @@ void CoopSession::clientUpdateOwnSmoother(float dtTicks) {
     const glm::vec3 target(replica.state.position.x, replica.state.position.y, replica.state.position.z);
     const float targetFacing = replica.state.facing;
     if (!_ownSmooth.valid || _ownSmooth.hostId != own || hostTick < _ownSmooth.lastHostTick) {
-        _ownSmooth.reset();
+        clearSmooth();
         _ownSmooth.valid = true;
         _ownSmooth.hostId = own;
         _ownSmooth.lastHostTick = hostTick;

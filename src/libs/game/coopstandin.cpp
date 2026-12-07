@@ -269,6 +269,7 @@ void scrubStandIn(Creature &creature) {
     creature.setImmortal(false);
     creature.setFaction(Faction::Player);
     creature.setPuppet(true);
+    creature.setCoopPartyCharacter(true);
 }
 
 // Everything the creature carries or wears goes away (destroyed, never moved).
@@ -842,6 +843,7 @@ std::shared_ptr<Object> CoopSession::clientSpawnStandIn(Replica &replica) {
         standIn->loadAppearance();
         standIn->setFaction(Faction::Player);
         standIn->setPuppet(true);
+        standIn->setCoopPartyCharacter(true);
     } catch (const std::exception &e) {
         warn(std::string("Co-op: cannot build the stand-in: ") + e.what());
         return nullptr;

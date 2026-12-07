@@ -10,8 +10,9 @@ here.
 `net::PortMapping` (`src/libs/net/portmapping.cpp`) runs on one worker thread
 per host session. It tries the following in order:
 
-1. MiniUPnPc (UPnP IGD v2), when built with `REONE_HAVE_MINIUPNPC`. The worker
-   calls `UPNP_AddAnyPortMapping` so it never replaces an existing mapping.
+1. MiniUPnPc (UPnP IGD v2 first via `UPNP_AddAnyPortMapping`, with a safe IGD v1
+   probe + `UPNP_AddPortMapping` fallback), when built with `REONE_HAVE_MINIUPNPC`.
+   Both paths avoid replacing an existing mapping.
 2. An in-house client, `net::RouterPortClient` (`src/libs/net/routermapping.cpp`,
    added in a8fe30431). It sends PCP MAP (RFC 6887) and falls back to NAT-PMP
    (RFC 6886). It handles IPv4 only.

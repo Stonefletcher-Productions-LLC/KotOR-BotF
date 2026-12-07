@@ -39,6 +39,7 @@
 #include "reone/net/fingerprint.h"
 #include "reone/net/joincode.h"
 #include "reone/net/portmapping.h"
+#include "reone/net/transport.h"
 #include "reone/system/frameperf.h"
 #include "reone/system/logger.h"
 #include "reone/scene/graph.h"
@@ -1671,7 +1672,16 @@ std::shared_ptr<CoopSession> startCoopSession(Game &game, const CoopLaunch &laun
         }
         open = [code = launch.code, online](std::string &error) { return net::createCodeClientTransport(code, online, error); };
     } else {
-        open = [address = launch.address](std::string &error) { return net::createClientTransport(address, error); };
+        // Resolve direct host:port addresses once on initial connect so
+        // automatic reconnect attempts reuse the numeric endpoint instead of
+        // blocking the game thread on getaddrinfo during network blips.
+        std::string resolvedAddress = launch.address;
+        if (net::peerInviteAddresses(launch.address).empty()) {
+            if (auto resolved = net::resolveEndpointAddress(launch.address)) {
+                resolvedAddress = *resolved;
+            }
+        }
+        open = [address = std::move(resolvedAddress)](std::string &error) { return net::createClientTransport(address, error); };
     }
     auto transport = open(error);
     if (!transport) {

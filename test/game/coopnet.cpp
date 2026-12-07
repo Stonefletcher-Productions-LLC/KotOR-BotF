@@ -17596,6 +17596,42 @@ TEST_F(CoopClientStreamTest, frame_hitch_passed_to_pollNetwork_does_not_inflate_
     EXPECT_LE(TestCoopSession::clockDelay(*_session), coopplayback::kMinDelayTicks + 0.01f);
 }
 
+TEST_F(CoopClientStreamTest, long_hitch_clamps_pending_frame_ticks_to_sim_clock_cap) {
+    constexpr float kTick = 1.0f / 30.0f;
+    hostSendsState(100);
+    _session->pollNetwork(kTick);
+    TestCoopSession::clientTick(*_session, kTick);
+    _session->present(0.5f);
+
+    for (uint32_t tick = 101; tick <= 140; ++tick) {
+        hostSendsState(tick, tick - 1);
+        _session->pollNetwork(kTick);
+        TestCoopSession::clientTick(*_session, kTick);
+        _session->present(0.5f);
+    }
+    ASSERT_FLOAT_EQ(coopplayback::kMinDelayTicks, TestCoopSession::clockDelay(*_session));
+
+    // A 500 ms hitch (15 ticks) exceeds maxTicksPerFrame (5), so the sim clock runs 5 ticks
+    // and drops the excess. Clamping _pendingFrameTicks to match prevents the burst from
+    // reading 10 ticks late and spiking playback delay toward kMaxDelayTicks (8).
+    for (uint32_t tick = 141; tick <= 145; ++tick) {
+        hostSendsState(tick, tick - 1);
+    }
+    _session->pollNetwork(0.5f);
+    for (int i = 0; i < 5; ++i) {
+        TestCoopSession::clientTick(*_session, kTick);
+    }
+    _session->present(0.0f);
+
+    for (uint32_t tick = 146; tick <= 160; ++tick) {
+        hostSendsState(tick, tick - 1);
+        _session->pollNetwork(kTick);
+        TestCoopSession::clientTick(*_session, kTick);
+        _session->present(0.0f);
+    }
+    EXPECT_LT(TestCoopSession::clockDelay(*_session), 4.0f);
+}
+
 TEST_F(CoopClientStreamTest, own_creature_click_to_move_smooths_jitter_without_delay_and_snaps_on_teleport) {
     constexpr float kStep = 0.18f;
     TestCoopSession::setGuestSlot(*_session, 1, kHostSith);

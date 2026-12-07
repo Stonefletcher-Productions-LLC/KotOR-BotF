@@ -53,6 +53,7 @@ enum class Router {
     V1PppFallback,
     V1AllOccupied,
     V1Permanent,
+    V1AuthError,
     V2AddAnyFailsFallback,
     Ipv6Pinhole,
     Ipv6PinholeIpv4SsdpFallback,
@@ -127,7 +128,7 @@ UPNPDev *upnpDiscoverDevices(const char *const deviceTypes[], int, const char *,
     }
     const bool v1Query = hasDeviceType(deviceTypes, kIgdV1Device);
     if (mode == Router::V1Fallback || mode == Router::V1PppFallback || mode == Router::V1AllOccupied ||
-        mode == Router::V1Permanent) {
+        mode == Router::V1Permanent || mode == Router::V1AuthError) {
         return v1Query ? &fakeV1Device : nullptr;
     }
     if (mode == Router::V2AddAnyFailsFallback) {
@@ -244,7 +245,8 @@ int UPNP_GetSpecificPortMappingEntry(const char *, const char *, const char *ext
         probedFreePorts.insert(externalPort);
         return 714;
     }
-    if (mode == Router::V1PppFallback || mode == Router::V1Permanent || mode == Router::V2AddAnyFailsFallback) {
+    if (mode == Router::V1PppFallback || mode == Router::V1Permanent || mode == Router::V1AuthError ||
+        mode == Router::V2AddAnyFailsFallback) {
         probedFreePorts.insert(externalPort);
         return 714;
     }
@@ -271,6 +273,10 @@ int UPNP_AddPortMapping(const char *, const char *, const char *externalPort, co
     CHECK(probedFreePorts.count(externalPort) == 1);
     const int extNum = std::atoi(externalPort);
     CHECK(extNum >= 49152 && extNum <= 65000);
+    if (mode == Router::V1AuthError) {
+        ++v1AddAttempts;
+        return 606; // Action not authorized
+    }
     if (mode == Router::V1Fallback && v1AddAttempts == 0) {
         ++v1AddAttempts;
         return 718; // ConflictInMappingEntry
@@ -528,6 +534,18 @@ int main() {
     }
     CHECK(v1Creates == 1);
     CHECK(deletes == 1);
+
+    // IGD v1 router that returns a non-conflict error (606): stops immediately instead of retrying 8 ports.
+    begin(Router::V1AuthError);
+    {
+        PortMapping m(upnpOnly());
+        m.start(27015);
+        until([&]() { return m.status().find("Tailscale") != std::string::npos; });
+        CHECK(m.invite().empty());
+    }
+    CHECK(v1AddAttempts == 1);
+    CHECK(v1Creates == 0);
+    CHECK(deletes == 0);
 
     // IGD v2 router where AddAnyPortMapping fails (e.g. 401): falls back safely to probe + AddPortMapping.
     begin(Router::V2AddAnyFailsFallback);
