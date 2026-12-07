@@ -14318,6 +14318,16 @@ class CoopMenuLobbyTest : public CoopMenuHostingTest {
 protected:
     void SetUp() override {
         CoopMenuHostingTest::SetUp();
+        // Host Co-op checks the guest's character: any class it names is a
+        // plain class of that type (as CoopFreeSessionTest sets up).
+        _classes = std::make_unique<Classes>(_strings, _twoDas);
+        ON_CALL(_engine.gameModule().classes(), get(_)).WillByDefault(Invoke([this](ClassType type) {
+            auto &made = _made[type];
+            if (!made) {
+                made = std::make_shared<CreatureClass>(type, *_classes, _strings, _twoDas);
+            }
+            return made;
+        }));
         _game->party().reset();
         TestGameModule::setActiveModule(*_game, false);
         TestGameModule::setCurrentScreen(*_game, static_cast<int>(Game::Screen::MainMenu));
@@ -14327,6 +14337,11 @@ protected:
     }
 
     uint16_t port() const override { return 27974; }
+
+    NiceMock<MockStrings> _strings;
+    NiceMock<MockTwoDAs> _twoDas;
+    std::unique_ptr<Classes> _classes;
+    std::map<ClassType, std::shared_ptr<CreatureClass>> _made;
 
     uint32_t idOf(const std::string &name) {
         for (const auto &player : _game->coop()->players()) {
@@ -14363,6 +14378,13 @@ TEST_F(CoopMenuLobbyTest, the_host_declines_and_accepts_its_guest_from_the_main_
         EXPECT_TRUE(pump({&guest}, [&]() { return !guest.take<net::Welcome>(net::MessageType::Welcome).empty(); }))
             << name << " is welcomed";
         guest.send(net::SlotRequest {});
+        EXPECT_TRUE(pump({&guest}, [&]() {
+            tick();
+            for (const auto &player : _game->coop()->players()) {
+                if (player.name == name) return player.stage == CoopGuestStage::CreatingCharacter;
+            }
+            return false;
+        })) << name << " makes a character while the host is in its menus";
         guest.send(sampleGuest()); // the character they made
         EXPECT_TRUE(pump({&guest}, [&]() {
             tick();
