@@ -73,7 +73,6 @@
 #include "reone/resource/dialog.h"
 #include "reone/game/coopprogress.h"
 #include "reone/game/autolevel.h"
-#include "reone/game/coopcast.h"
 #include "reone/game/coopstandin.h"
 #include "reone/resource/2da.h"
 #include "reone/resource/gff.h"

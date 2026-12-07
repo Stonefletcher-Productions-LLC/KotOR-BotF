@@ -35,7 +35,6 @@ set(GAME_HEADERS
     ${GAME_INCLUDE_DIR}/coopreplication.h
     ${GAME_INCLUDE_DIR}/coopsession.h
     ${GAME_INCLUDE_DIR}/autolevel.h
-    ${GAME_INCLUDE_DIR}/coopcast.h
     ${GAME_INCLUDE_DIR}/coopprogress.h
     ${GAME_INCLUDE_DIR}/coopstandin.h
     ${GAME_INCLUDE_DIR}/menupresentation.h
@@ -669,7 +668,6 @@ set(GAME_SOURCES
     ${GAME_SOURCE_DIR}/easteregg.cpp
     ${GAME_SOURCE_DIR}/coopinventory.cpp
     ${GAME_SOURCE_DIR}/autolevel.cpp
-    ${GAME_SOURCE_DIR}/coopcast.cpp
     ${GAME_SOURCE_DIR}/coopprogress.cpp
     ${GAME_SOURCE_DIR}/coopstandin.cpp
     ${GAME_SOURCE_DIR}/coopcontrol.cpp)

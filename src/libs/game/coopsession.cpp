@@ -769,10 +769,6 @@ void CoopSession::hostDropClient(ConnectionId connection, const std::string &rea
     if (_pendingMiniGame.client == client.clientId) {
         _pendingMiniGame = PendingMiniGame();
     }
-    if (client.standIn) {
-        // The stand-in goes with its player; a rejoin brings a new one.
-        hostDespawnStandIn(client, false);
-    }
     if (client.guestReceived) {
         // A guest's character waits a short while for its player (the same
         // creature for a quick reconnect), then leaves; the host keeps its
@@ -1212,21 +1208,13 @@ void CoopSession::hostDetectModuleChange() {
         client.steerSeen = false;
         client.steerApplied = false;
         client.steerTick = 0;
-        client.pastStandIns.clear();
         client.handedOver.clear(); // numeric terminal IDs belong to the old world
 
         client.viewing = 0;
         client.viewSent.clear();
         client.insideExit = 0;
-        // The stand-in and a guest's creature stayed with the old module's objects.
-        client.standIn = 0;
-        client.standInHp = 0;
+        // A guest's creature stayed with the old module's objects.
         client.away = HostClient::AwaySpot(); // spots of the old module mean nothing here
-        // Who the stand-in is gets decided again in the new module.
-        client.cast = CoopCastChoice();
-        client.castModule.clear();
-        client.castTemplate.clear();
-        client.castLevel = 0;
         client.guestId = 0;
         client.storeOpen = 0;
         client.benchOpen = 0;
@@ -2178,14 +2166,7 @@ void CoopSession::beforeTick() {
                 }
                 if (!session) {
                     uint32_t controlled = hostControlledId(client);
-                    bool own = controlled != 0 && (controlled == client.standIn || controlled == client.guestId);
-                    if (own && command.actor != controlled &&
-                        std::find(client.pastStandIns.begin(), client.pastStandIns.end(), command.actor) != client.pastStandIns.end()) {
-                        // Sent for the stand-in this player had before a
-                        // conversation took it away: the same player's stand-in.
-                        command.actor = controlled;
-                        hostSendSlot(client, true);
-                    }
+                    bool own = controlled != 0 && controlled == client.guestId;
                     reason = validateCoopCommand(_game, command, controlled, targets, own || ordinaryHub(),
                                                  guestsOwnInventories());
                     if (reason == CommandReject::None && hostGuestHeldForScene(client, controlled)) {
@@ -2406,7 +2387,7 @@ void CoopSession::hostFillLook(const Creature &creature, EntityLook &look) const
         // guest's name floated over another creature or over nothing.
         const uint32_t controlled = hostControlledId(client);
         const bool plays = controlled ? controlled == creature.id()
-                                      : client.standIn == creature.id() || client.guestId == creature.id();
+                                      : client.guestId == creature.id();
         if (plays) {
             owner = &client;
             break;
@@ -2478,7 +2459,7 @@ std::vector<CoopSession::Presence> CoopSession::presences() const {
             if (!client.welcomed) {
                 continue;
             }
-            for (uint32_t id : {client.standIn, client.guestId, client.slot.status == SlotStatus::Assigned ? client.slot.creatureId : 0u}) {
+            for (uint32_t id : {client.guestId, client.slot.status == SlotStatus::Assigned ? client.slot.creatureId : 0u}) {
                 if (id) {
                     add(_game.getObjectById<Creature>(id), false);
                 }
@@ -2513,8 +2494,8 @@ std::vector<CoopSession::MapMarker> CoopSession::mapMarkers() const {
             if (!client.welcomed) {
                 continue;
             }
-            // Its party character, or the stand-in or guest character it plays.
-            for (uint32_t id : {client.slot.status == SlotStatus::Assigned ? client.slot.creatureId : 0u, client.standIn, client.guestId}) {
+            // Its party character, or the guest character it plays.
+            for (uint32_t id : {client.slot.status == SlotStatus::Assigned ? client.slot.creatureId : 0u, client.guestId}) {
                 auto object = id ? _game.getObjectById(id) : nullptr;
                 if (!object || !object->isRuntimeLive()) {
                     continue;
@@ -5586,60 +5567,19 @@ json::object CoopSession::statusJson() const {
                 }
                 entry["guest"] = std::move(guest);
             }
-            if (client.standIn) {
-                json::object standIn;
-                standIn["id"] = client.standIn;
-                auto source = _standInSource.find(client.standIn);
-                standIn["source"] = source != _standInSource.end() ? source->second : 0u;
-                if (auto creature = _game.getObjectById<Creature>(client.standIn)) {
-                    standIn["tag"] = creature->tag();
-                    standIn["position"] = json::array {creature->position().x, creature->position().y, creature->position().z};
-                    standIn["hp"] = creature->currentHitPoints();
-                    standIn["maxHp"] = creature->maxHitPoints();
-                    standIn["inParty"] = _game.party().isMember(*creature);
-                    standIn["name"] = creature->name();
-                    standIn["level"] = creature->attributes().getAggregateLevel();
-                    json::array gear;
-                    for (const auto &[slot, item] : creature->equipment()) {
-                        if (item) {
-                            gear.push_back(json::value(std::to_string(slot) + ":" + item->blueprintResRef()));
-                        }
-                    }
-                    standIn["equipment"] = std::move(gear);
-                    standIn["carried"] = creature->items().size();
-                    standIn["puppet"] = creature->isPuppet();
-                    standIn["conversation"] = creature->conversation();
-                }
-                standIn["template"] = client.castTemplate;
-                entry["standIn"] = std::move(standIn);
-            } else {
-                entry["standIn"] = nullptr;
-            }
             {
-                // Which choice this player got, and why (coopcast.h).
+                // Which character this player plays, and why.
                 json::object cast;
                 if (client.slot.status == SlotStatus::Assigned) {
                     cast["kind"] = "companion";
                     cast["name"] = client.slot.tag;
                     cast["reason"] = "a companion of the party nobody else controls";
-                } else if (freeMode()) {
+                } else if (usesGuestCharacters()) {
                     cast["kind"] = "guest";
-                    cast["reason"] = "Free Mode: the guest's own character";
+                    cast["reason"] = "the guest's own character";
                 } else {
-                    cast["kind"] = coopCastKindName(client.cast.kind);
-                    cast["name"] = client.cast.name;
-                    cast["reason"] = client.cast.reason;
-                    cast["npc"] = client.cast.npc;
-                    cast["template"] = client.cast.templ;
-                    cast["role"] = coopPartyRoleName(client.cast.role);
-                    cast["tier"] = client.cast.tier;
-                    cast["module"] = client.castModule;
-                    cast["level"] = client.castLevel;
-                    json::array skipped;
-                    for (const auto &[who, why] : client.cast.skipped) {
-                        skipped.push_back(json::value(who + " " + why));
-                    }
-                    cast["skipped"] = std::move(skipped);
+                    cast["kind"] = "none";
+                    cast["reason"] = "no companion is free: the player spectates";
                 }
                 entry["cast"] = std::move(cast);
             }
@@ -5723,7 +5663,6 @@ json::object CoopSession::statusJson() const {
             standIns["soloMode"] = _game.party().isSoloMode();
             standIns["partySize"] = _game.party().getSize();
             standIns["count"] = _standInSource.size();
-            standIns["partyLevel"] = hostPartyLevel();
             root["standIns"] = std::move(standIns);
         }
         json::object scale;
