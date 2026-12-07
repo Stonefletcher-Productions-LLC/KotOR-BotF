@@ -6878,8 +6878,13 @@ TEST_F(CoopPairedAuthorityTest, a_legacy_three_member_save_fields_four_distinct_
     EXPECT_EQ(net::CommandReject::None, pick(_mission->id()));
     EXPECT_TRUE(_session->isPlayerControlled(_main));
 
-    // Nothing was chosen, so saving again still writes no paired sidecar.
-    EXPECT_TRUE(_session->serializePartyPreferences().empty());
+    // Nothing was chosen, so saving again writes no companion choice. The
+    // sidecar only remembers that the guest's old bag was pooled (#209).
+    const auto saved = _session->serializePartyPreferences();
+    EXPECT_EQ(std::string::npos, saved.find("pairedNpc")) << saved;
+    EXPECT_EQ(std::string::npos, saved.find("seats")) << saved;
+    EXPECT_NE(std::string::npos, saved.find("\"players\":{}")) << saved;
+    EXPECT_NE(std::string::npos, saved.find("pooledGuests")) << saved;
 }
 
 // Issue #26: a four-actor paired session saves in the legacy format, a party
@@ -8741,6 +8746,108 @@ TEST_F(CoopFreeHostileTest, a_paired_guest_s_old_bag_and_credits_join_the_party_
     EXPECT_EQ(3, medpacs());
     EXPECT_EQ(40, _session->statusJson().at("pairedPooledCredits").to_number<int64_t>());
     EXPECT_EQ(pooledItems, _session->statusJson().at("pairedPooledItems").to_number<int64_t>());
+}
+
+// Issue #209: the host pools a guest's old bag and saves, and the guest drops
+// before its rewritten file arrives. Joining again without its rejoin token,
+// the guest brings the same old file, bag and credits included: in the same
+// session or after the host loads that save, nothing is pooled a second time.
+TEST_F(CoopFreeHostileTest, a_paired_guest_s_old_bag_is_not_pooled_again_after_a_save_a_drop_and_a_tokenless_rejoin) {
+    startFree(false, "paired", 1);
+    _game->setCoopSession(_session);
+    struct Detach {
+        Game &game;
+        ~Detach() { game.setCoopSession(nullptr); }
+    } detach {*_game};
+    auto baseItems = std::shared_ptr<TwoDA>(TwoDA::Builder().columns({"stacking"}).row({"50"}).build());
+    ON_CALL(_engine.resourceModule().twoDas(), get("baseitems")).WillByDefault(Return(baseItems));
+    auto medpac = Gff::Builder()
+                      .field(Gff::Field::newResRef("TemplateResRef", "g_i_medeqpmnt01"))
+                      .field(Gff::Field::newInt("BaseItem", 0))
+                      .build();
+    ON_CALL(_engine.resourceModule().gffs(), get("g_i_medeqpmnt01", ResType::Uti)).WillByDefault(Return(medpac));
+    auto medpacs = [this]() {
+        int total = 0;
+        for (const auto &item : _player->items()) {
+            if (item->blueprintResRef() == "g_i_medeqpmnt01") {
+                total += item->stackSize();
+            }
+        }
+        return total;
+    };
+    auto guestCreature = [this]() -> std::shared_ptr<Creature> {
+        auto status = clientStatus("Alice");
+        if (status.empty() || !status.contains("guest") || !status.at("guest").as_object().contains("id")) {
+            return nullptr;
+        }
+        return _game->getObjectById<Creature>(static_cast<uint32_t>(status.at("guest").as_object().at("id").to_number<int64_t>()));
+    };
+    _game->party().giveGold(100);
+
+    // 1. sampleGuest (an older build's file: 3 medpacs and 40 credits of its
+    // own) joins, and the host pools them.
+    ASSERT_NE(0u, joinFree(1, "Alice", "Alice", 0, "paired"));
+    tick();
+    tick();
+    ASSERT_TRUE(guestCreature());
+    ASSERT_EQ(140, _game->party().gold());
+    ASSERT_EQ(3, medpacs());
+    const int64_t pooledItems = _session->statusJson().at("pairedPooledItems").to_number<int64_t>();
+    ASSERT_GE(pooledItems, 1);
+    ASSERT_EQ(1u, _session->pooledGuestFiles().size());
+
+    // 2. The host saves: the migration goes into the save with the party.
+    const auto saved = _session->serializePartyPreferences();
+    EXPECT_NE(std::string::npos, saved.find("\"pooledGuests\"")) << saved;
+
+    // 3. The guest drops before it gets its rewritten file. The host quits
+    // and later hosts that save again: 4. the guest joins the new session
+    // without a rejoin token, bringing its old file (sampleGuest once more).
+    _fake->drop(1);
+    exchange();
+    tick();
+    _game->setCoopSession(nullptr);
+    startFree(false, "paired", 1);
+    _game->setCoopSession(_session);
+    ASSERT_TRUE(_session->restorePartyPreferences({}));
+    EXPECT_TRUE(_session->pooledGuestFiles().empty()) << "a save from before the migration holds none";
+    ASSERT_TRUE(_session->restorePartyPreferences(saved)); // what loading the save reads (restoreCoopLootFromSave)
+    EXPECT_EQ(1u, _session->pooledGuestFiles().size());
+    ASSERT_NE(0u, joinFree(2, "Alice", "Alice", 0, "paired"));
+    for (int i = 0; i < 10; ++i) {
+        tick();
+    }
+    auto again = guestCreature();
+    ASSERT_TRUE(again);
+    EXPECT_TRUE(again->items().empty()) << "the stale bag is dropped, not kept on the character";
+    EXPECT_EQ(140, _game->party().gold());
+    EXPECT_EQ(3, medpacs());
+    EXPECT_EQ(0, clientStatus("Alice").at("guest").as_object().at("credits").to_number<int64_t>());
+    EXPECT_EQ(0, _session->statusJson().at("pairedPooledCredits").to_number<int64_t>());
+    EXPECT_EQ(0, _session->statusJson().at("pairedPooledItems").to_number<int64_t>());
+    EXPECT_EQ(1, _session->statusJson().at("pairedRepoolsRefused").to_number<int64_t>());
+    // Its rewritten file goes out as before, now without the bag.
+    auto profiles = _fake->received<net::GuestCharacter>(2, net::MessageType::GuestCharacter);
+    ASSERT_FALSE(profiles.empty());
+    EXPECT_EQ(0, profiles.back().credits);
+    EXPECT_THAT(profiles.back().items, Not(Contains(Field(&net::GuestItem::slot, net::kGuestInventory))));
+
+    // A damaged record is refused like any other bad party file.
+    EXPECT_FALSE(_session->restorePartyPreferences("{\"version\":1,\"players\":{},\"pooledGuests\":[12]}"));
+    EXPECT_FALSE(_session->restorePartyPreferences("{\"version\":1,\"players\":{},\"pooledGuests\":[\"zz00000000000000\"]}"));
+    EXPECT_FALSE(_session->restorePartyPreferences("{\"version\":1,\"players\":{},\"pooledGuests\":\"0000000000000001\"}"));
+}
+
+TEST(CoopPairedPooledFilesTest, a_guest_file_fingerprint_is_stable_never_zero_and_follows_the_bag) {
+    net::GuestCharacter guest;
+    guest.name = "Alice";
+    guest.classes.push_back({1, 1});
+    guest.baseHp = 10;
+    const uint64_t first = CoopSession::hostPairedGuestFileFingerprint(guest);
+    EXPECT_NE(0u, first);
+    EXPECT_EQ(first, CoopSession::hostPairedGuestFileFingerprint(guest));
+    guest.credits = 1;
+    EXPECT_NE(first, CoopSession::hostPairedGuestFileFingerprint(guest));
 }
 
 // Issue #28: a paired guest who drops mid-fight comes back to the same pair, and
