@@ -1987,6 +1987,8 @@ void Game::updateFrame(float frameTime) {
     if (_coop) {
         frameperf::Scope coopScope(frameperf::Phase::Coop);
         _coop->pollNetwork();
+        // A guest's movement keys go out in the frame they change, not at the next tick.
+        _coop->clientSteerFrame(frameTime);
     }
     if (_chatInput.isOpen() && (!_coop || _screen != Screen::InGame || _movie)) {
         // A conversation, a menu or the session ending takes the chat line away.
