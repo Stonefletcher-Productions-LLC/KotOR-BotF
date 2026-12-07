@@ -13332,35 +13332,6 @@ TEST_F(CoopStoryRosterSessionTest, steering_a_stunned_idle_guest_never_reads_an_
     EXPECT_NE(before, actor->position());
 }
 
-TEST_F(CoopHostileTest, a_direct_story_host_admits_two_guests_and_refuses_the_third) {
-    auto fake = std::make_unique<FakeHostTransport>();
-    _fake = fake.get();
-    CoopConfig config;
-    config.role = CoopRole::Host;
-    config.mode = "story";
-    config.build = "build-A";
-    config.playerName = "Host";
-    config.k1 = {true, 1, 2, 3};
-    config.maxClients = 2; // host plus two guests: three players total
-    _session = std::make_shared<CoopSession>(*_game, config, std::move(fake));
-    _session->pollNetwork();
-    ASSERT_NE(0u, join(1, "Alice"));
-    ASSERT_NE(0u, join(2, "Bob"));
-    ASSERT_EQ(2u, _session->players().size());
-
-    // Deliver the third Hello directly even if the discovery service hides a
-    // full host. Admission must be enforced by the authoritative host itself.
-    EXPECT_EQ(0u, join(3, "Charlie"));
-    auto rejects = _fake->received<net::Reject>(3, net::MessageType::Reject);
-    ASSERT_EQ(1u, rejects.size());
-    EXPECT_EQ(net::RejectReason::SessionFull, rejects.front().reason);
-    EXPECT_TRUE(_fake->received<net::Welcome>(3, net::MessageType::Welcome).empty());
-    EXPECT_TRUE(_fake->wasClosedByHost(3));
-    EXPECT_EQ(2u, _session->players().size());
-    EXPECT_FALSE(clientStatus("Alice").empty());
-    EXPECT_FALSE(clientStatus("Bob").empty());
-}
-
 // Story roster contract: guests control actual active companions or spectate.
 TEST_F(CoopHostileTest, story_solo_guests_spectate_without_clones_and_cannot_command_host_or_npcs) {
     const auto creaturesBefore = _area->getObjectsByType(ObjectType::Creature).size();
@@ -13876,121 +13847,11 @@ TEST_F(CoopHostileTest, story_saves_preserve_the_dormant_paired_preference) {
     EXPECT_EQ(saved, _session->serializePartyPreferences());
 }
 
-// Issue #28: the layout is fixed when hosting starts. Loading a Paired save in a
-// Three-Player session does not let a second guest take a companion until the
-// host accepts them and then confirms a party selection; the saved pair grants
-// nobody a seat.
-TEST_F(CoopHostileTest, a_paired_save_hosted_as_three_player_needs_host_approval_before_a_second_guest_takes_a_companion) {
-    auto fake = std::make_unique<FakeHostTransport>();
-    _fake = fake.get();
-    CoopConfig config;
-    config.role = CoopRole::Host;
-    config.mode = "story";
-    config.build = "build-A";
-    config.k1 = {true, 1, 2, 3};
-    config.maxClients = 2; // Three-Player, as startCoopSession sets it
-    config.askToJoin = true;
-    _session = std::make_shared<CoopSession>(*_game, config, std::move(fake));
-    _session->pollNetwork();
-    bothJoinTheParty();
-    // A Paired save: Alice played her own character with the mission companion.
-    const std::string pairedSave = "{\"version\":1,\"players\":{},\"pairedNpc\":1}";
-    ASSERT_TRUE(_session->restorePartyPreferences(pairedSave));
-    ASSERT_FALSE(_session->pairedMode());
-    EXPECT_FALSE(_session->isPairedGuestCompanion(_mission->id()));
-
-    auto waitingId = [this](const std::string &name) -> uint32_t {
-        for (const auto &player : _session->players()) {
-            if (player.name == name) {
-                EXPECT_TRUE(player.waiting) << name;
-                return player.clientId;
-            }
-        }
-        ADD_FAILURE() << name << " is not listed";
-        return 0;
-    };
-    const auto nobodyControlsCompanions = [this] {
-        EXPECT_FALSE(_session->isPlayerControlled(_trask->id()));
-        EXPECT_FALSE(_session->isPlayerControlled(_mission->id()));
-    };
-
-    ASSERT_NE(0u, join(1, "Alice"));
-    say(1, net::SlotRequest {});
-    exchange();
-    tick();
-    nobodyControlsCompanions();
-    ASSERT_TRUE(_session->answerJoin(waitingId("Alice"), true));
-    tick();
-    ASSERT_TRUE(lastSlot(1));
-    ASSERT_EQ(net::SlotStatus::Assigned, lastSlot(1)->status);
-    const uint32_t alice = lastSlot(1)->creatureId;
-    ASSERT_TRUE(alice == _trask->id() || alice == _mission->id());
-    const uint32_t other = alice == _trask->id() ? _mission->id() : _trask->id();
-
-    // The second guest is the Three-Player addition the Paired save never had.
-    ASSERT_NE(0u, join(2, "Bob"));
-    say(2, net::SlotRequest {});
-    exchange();
-    tick();
-    tick();
-    EXPECT_FALSE(_session->isPlayerControlled(other)) << "no companion before the host accepts Bob";
-    if (auto slot = lastSlot(2)) {
-        EXPECT_NE(net::SlotStatus::Assigned, slot->status);
-        EXPECT_EQ(0u, slot->creatureId);
-    }
-    net::Command grab;
-    grab.seq = 1;
-    grab.type = net::CommandType::PickSlot;
-    grab.item = _mission->tag();
-    say(2, grab);
-    exchange();
-    tick();
-    EXPECT_FALSE(_session->isPlayerControlled(other)) << "nor by asking for one by name";
-    EXPECT_EQ(alice, lastSlot(1)->creatureId) << "Alice keeps her companion";
-
-    ASSERT_TRUE(_session->answerJoin(waitingId("Bob"), true));
-    tick();
-    tick();
-    // Accepting the join admits Bob as a spectator. The Paired save had one
-    // guest seat, so the third participant takes control only when the host
-    // confirms a party selection.
-    EXPECT_FALSE(_session->isPlayerControlled(other)) << "the Accept alone does not seat a third participant";
-    EXPECT_TRUE(clientStatus("Bob").at("seatPending").as_bool());
-    if (auto slot = lastSlot(2)) EXPECT_NE(net::SlotStatus::Assigned, slot->status);
-    grab.seq = 2;
-    say(2, grab);
-    exchange();
-    tick();
-    EXPECT_FALSE(_session->isPlayerControlled(other)) << "nor asking for one by name after the Accept";
-    EXPECT_EQ(1, _session->layoutSeats());
-
-    _session->onHostPartySelectionConfirmed();
-    tick();
-    ASSERT_TRUE(lastSlot(2));
-    EXPECT_EQ(net::SlotStatus::Assigned, lastSlot(2)->status);
-    EXPECT_EQ(other, lastSlot(2)->creatureId);
-    EXPECT_TRUE(_session->isPlayerControlled(other));
-    EXPECT_EQ(alice, lastSlot(1)->creatureId);
-    EXPECT_FALSE(clientStatus("Bob").at("seatPending").as_bool());
-
-    // A third player has no seat in a Three-Player layout.
-    _fake->connect(3);
-    say(3, hello("Carol"));
-    exchange();
-    tick();
-    EXPECT_TRUE(_fake->received<net::Welcome>(3, net::MessageType::Welcome).empty());
-    EXPECT_EQ(2u, _session->players().size());
-
-    // The dormant Paired choice survives a save from this session.
-    const auto saved = boost::json::parse(_session->serializePartyPreferences()).as_object();
-    ASSERT_TRUE(saved.contains("pairedNpc"));
-    EXPECT_EQ(1, saved.at("pairedNpc").as_int64());
-}
-
-// Issue #28 persistence rules (docs/COOP.md, "Party assignments across sessions").
+// Party assignments across sessions (docs/COOP.md). Two-player only (issue
+// #245): Host Co-op has one guest seat, and a Three-Player save loads as Host Co-op.
 class CoopLayoutPersistenceTest : public CoopFreeHostileTest {
 protected:
-    /** A Three-Player host as the menu starts it, without ask-to-join unless asked. */
+    /** A Three-Player host as an older build's menu started it (to make a Three-Player save). */
     void hostThreePlayer(bool askToJoin = false) { startFree(askToJoin, "story", 2); }
 
     void seat(net::ConnectionId connection, const std::string &name, uint64_t token = 0) {
@@ -14006,11 +13867,6 @@ protected:
         return slot && slot->status == net::SlotStatus::Assigned ? slot->creatureId : 0;
     }
 
-    bool seatPending(const std::string &name) {
-        auto status = clientStatus(name);
-        return !status.empty() && status.at("seatPending").as_bool();
-    }
-
     /** The host process ends; a new one starts later and loads \p saved. */
     void restartHost(const std::string &saved, const std::string &mode, int maxClients) {
         _session.reset();
@@ -14018,34 +13874,6 @@ protected:
         ASSERT_TRUE(_session->restorePartyPreferences(saved));
     }
 };
-
-TEST_F(CoopLayoutPersistenceTest, three_player_assignments_round_trip_across_a_session_restart) {
-    hostThreePlayer();
-    bothJoinTheParty();
-    seat(1, "Alice");
-    seat(2, "Bob");
-    const uint32_t alice = controlledBy(1);
-    const uint32_t bob = controlledBy(2);
-    ASSERT_NE(0u, alice);
-    ASSERT_NE(0u, bob);
-    ASSERT_NE(alice, bob);
-    const auto saved = _session->serializePartyPreferences();
-    const auto metadata = boost::json::parse(saved).as_object();
-    EXPECT_EQ(2u, metadata.at("players").as_object().size());
-    EXPECT_FALSE(metadata.contains("seats")) << "derivable from the two remembered players; older builds read the same file";
-
-    restartHost(saved, "story", 2);
-    EXPECT_EQ(2, _session->layoutSeats());
-    EXPECT_EQ(saved, _session->serializePartyPreferences());
-    // They come back in the other order, without tokens from the old process.
-    seat(2, "Bob");
-    seat(1, "Alice");
-    EXPECT_EQ(bob, controlledBy(2)) << "Bob gets his remembered companion back";
-    EXPECT_EQ(alice, controlledBy(1)) << "and Alice hers";
-    EXPECT_FALSE(seatPending("Alice"));
-    EXPECT_FALSE(seatPending("Bob"));
-    EXPECT_EQ(saved, _session->serializePartyPreferences());
-}
 
 TEST_F(CoopLayoutPersistenceTest, paired_pairs_round_trip_across_a_session_restart_and_a_reconnect) {
     startFree(false, "paired", 1);
@@ -14068,7 +13896,6 @@ TEST_F(CoopLayoutPersistenceTest, paired_pairs_round_trip_across_a_session_resta
     _game->setCoopSession(_session);
     ASSERT_TRUE(_session->restorePartyPreferences(saved)); // setCoopSession reads the (absent) save slot first
     EXPECT_EQ(1, _session->pairedGuestNpc());
-    EXPECT_EQ(1, _session->layoutSeats());
     const uint64_t token = joinFree(1, "Alice", "Alice", 0, "paired");
     ASSERT_NE(0u, token);
     tick();
@@ -14091,87 +13918,14 @@ TEST_F(CoopLayoutPersistenceTest, paired_pairs_round_trip_across_a_session_resta
     EXPECT_EQ(saved, _session->serializePartyPreferences());
 }
 
-// The third participant needs the host's party selection even when nobody is
-// asked to approve joins, and a rejoin token does not stand in for it.
-TEST_F(CoopLayoutPersistenceTest, a_third_participant_waits_for_the_host_to_confirm_party_selection_without_ask_to_join) {
-    hostThreePlayer();
-    bothJoinTheParty();
-    ASSERT_TRUE(_session->restorePartyPreferences("{\"version\":1,\"players\":{},\"pairedNpc\":1}"));
-    seat(1, "Alice");
-    const uint32_t alice = controlledBy(1);
-    ASSERT_NE(0u, alice);
-    const uint32_t other = alice == _trask->id() ? _mission->id() : _trask->id();
-
-    const uint64_t bobToken = join(2, "Bob");
-    ASSERT_NE(0u, bobToken);
-    say(2, net::SlotRequest {});
-    exchange();
-    tick();
-    tick();
-    EXPECT_FALSE(_session->isPlayerControlled(other));
-    EXPECT_TRUE(seatPending("Bob"));
-    bool told = false;
-    for (const auto &notice : _fake->received<net::Notice>(2, net::MessageType::Notice)) {
-        told = told || notice.text.find("party selection") != std::string::npos;
-    }
-    EXPECT_TRUE(told) << "Bob is told why he spectates";
-    bool listed = false;
-    for (const auto &player : _session->players()) {
-        if (player.name == "Bob") listed = player.seatPending && player.companion.empty();
-    }
-    EXPECT_TRUE(listed) << "the host's player list shows Bob waiting for the party selection";
-
-    // Dropping and coming back with the token keeps him waiting.
-    _fake->drop(2);
-    exchange();
-    tick();
-    seat(3, "Bob", bobToken);
-    EXPECT_FALSE(_session->isPlayerControlled(other)) << "a rejoin token is not the host's confirmation";
-    EXPECT_TRUE(seatPending("Bob"));
-
-    // Done on the host's party selection seats him.
-    _session->onHostPartySelectionConfirmed();
-    tick();
-    EXPECT_EQ(other, controlledBy(3));
-    EXPECT_TRUE(_session->isPlayerControlled(other));
-    EXPECT_EQ(alice, controlledBy(1));
-
-    // Once seated, Bob's drop and rejoin need no second confirmation.
-    _fake->drop(3);
-    exchange();
-    tick();
-    EXPECT_FALSE(_session->isPlayerControlled(other));
-    seat(4, "Bob", bobToken);
-    EXPECT_EQ(other, controlledBy(4));
-    EXPECT_FALSE(seatPending("Bob"));
-
-    // The campaign now has two seats: a later session seats both without asking.
-    const auto saved = _session->serializePartyPreferences();
-    restartHost(saved, "story", 2);
-    EXPECT_EQ(2, _session->layoutSeats());
-}
-
-TEST_F(CoopLayoutPersistenceTest, a_three_player_save_hosted_in_host_co_op_records_one_seat) {
+TEST_F(CoopLayoutPersistenceTest, a_three_player_save_hosted_in_host_co_op_records_no_seats) {
     startFree(false, "paired", 1);
-    ASSERT_TRUE(_session->restorePartyPreferences("{\"version\":1,\"players\":{\"Alice\":0,\"Bob\":1}}"));
+    ASSERT_TRUE(_session->restorePartyPreferences("{\"version\":1,\"players\":{\"Alice\":0,\"Bob\":1},\"seats\":2}"));
     const auto saved = _session->serializePartyPreferences();
     const auto metadata = boost::json::parse(saved).as_object();
-    ASSERT_TRUE(metadata.contains("seats"));
-    EXPECT_EQ(1, metadata.at("seats").as_int64()) << "the save now records the Host Co-op layout";
+    EXPECT_FALSE(metadata.contains("seats")) << "Host Co-op has one guest seat; no seat count is written";
     EXPECT_EQ(2u, metadata.at("players").as_object().size()) << "remembered companions are kept";
-
-    restartHost(saved, "story", 2);
-    bothJoinTheParty();
-    EXPECT_EQ(1, _session->layoutSeats());
-    seat(1, "Bob");
-    seat(2, "Alice");
-    EXPECT_EQ(_mission->id(), controlledBy(1)) << "the first guest back takes the one seat, with their remembered companion";
-    EXPECT_EQ(0u, controlledBy(2));
-    EXPECT_TRUE(seatPending("Alice"));
-    _session->onHostPartySelectionConfirmed();
-    tick();
-    EXPECT_EQ(_trask->id(), controlledBy(2));
-    EXPECT_FALSE(boost::json::parse(_session->serializePartyPreferences()).as_object().contains("seats"));
+    EXPECT_EQ(1, TestCoopSession::maxClients(*_session));
 }
 
 // Issue #245: Host Three-Player is retired. A save made in it, hosted again from
@@ -14196,13 +13950,9 @@ TEST_F(CoopLayoutPersistenceTest, a_three_player_save_loads_as_host_co_op) {
     } detach {*_game};
     ASSERT_TRUE(_session->restorePartyPreferences(saved)); // setCoopSession reads the (absent) save slot first
     EXPECT_TRUE(_session->pairedMode());
-    // layoutSeats() still reports the two seats the checkpoint recorded; Paired
-    // Mode does not use it (its one guest seat is maxClients), and saving again
-    // records the Host Co-op layout.
     EXPECT_EQ(1, TestCoopSession::maxClients(*_session)) << "Host Co-op has one guest seat";
     const auto resaved = boost::json::parse(_session->serializePartyPreferences()).as_object();
-    ASSERT_TRUE(resaved.contains("seats"));
-    EXPECT_EQ(1, resaved.at("seats").as_int64()) << "a save made now records one seat";
+    EXPECT_FALSE(resaved.contains("seats")) << "a save made now records no Three-Player seat count";
 
     ASSERT_NE(0u, joinFree(1, "Alice", "Alice", 0, "paired")) << "a guest joins the loaded save";
     tick();
@@ -14219,103 +13969,20 @@ TEST_F(CoopLayoutPersistenceTest, a_three_player_save_loads_as_host_co_op) {
     EXPECT_EQ(1u, _session->players().size());
 }
 
-TEST_F(CoopLayoutPersistenceTest, saved_seats_are_bounded_and_older_builds_ignore_them) {
-    hostThreePlayer();
+// A Three-Player checkpoint's seat count is still checked (a malformed file is
+// refused as before) but no longer read or written.
+TEST_F(CoopLayoutPersistenceTest, saved_seats_are_bounded_and_no_longer_kept) {
+    startFree(false, "paired", 1);
     EXPECT_FALSE(_session->restorePartyPreferences("{\"version\":1,\"players\":{},\"seats\":0}"));
     EXPECT_FALSE(_session->restorePartyPreferences("{\"version\":1,\"players\":{},\"seats\":9}"));
     EXPECT_FALSE(_session->restorePartyPreferences("{\"version\":1,\"players\":{},\"seats\":\"2\"}"));
-    EXPECT_EQ(-1, _session->layoutSeats());
     EXPECT_TRUE(_session->serializePartyPreferences().empty());
     ASSERT_TRUE(_session->restorePartyPreferences(""));
-    EXPECT_EQ(-1, _session->layoutSeats()) << "a retail or solo save keeps the layout chosen when hosting started";
-    ASSERT_TRUE(_session->restorePartyPreferences("{\"version\":1,\"players\":{}}"));
-    EXPECT_EQ(-1, _session->layoutSeats());
+    EXPECT_TRUE(_session->serializePartyPreferences().empty());
+    ASSERT_TRUE(_session->restorePartyPreferences("{\"version\":1,\"players\":{},\"seats\":2}"));
+    EXPECT_TRUE(_session->serializePartyPreferences().empty()) << "a seat count alone is not kept";
     ASSERT_TRUE(_session->restorePartyPreferences("{\"version\":1,\"players\":{\"Alice\":0},\"seats\":2}"));
-    EXPECT_EQ(2, _session->layoutSeats());
-    EXPECT_EQ("{\"version\":1,\"players\":{\"Alice\":0},\"seats\":2}", _session->serializePartyPreferences());
-}
-
-// A Three-Player guest who drops in the middle of a fight leaves their companion
-// to the AI, comes back to it with the token, and no queued order is replayed.
-TEST_F(CoopLayoutPersistenceTest, a_three_player_guest_dropped_in_combat_gets_the_companion_back_without_replays) {
-    hostThreePlayer();
-    bothJoinTheParty();
-    const uint64_t aliceToken = join(1, "Alice");
-    say(1, net::SlotRequest {});
-    exchange();
-    tick();
-    tick();
-    seat(2, "Bob");
-    const uint32_t alice = controlledBy(1);
-    ASSERT_NE(0u, alice);
-    auto companion = _game->getObjectById<Creature>(alice);
-    ASSERT_TRUE(companion);
-    ASSERT_TRUE(companion->actions().empty());
-
-    net::Command attack;
-    attack.seq = 1;
-    attack.type = net::CommandType::Attack;
-    attack.actor = alice;
-    attack.target = _sith->id();
-    say(1, attack);
-    exchange();
-    _fake->drop(1);
-    exchange();
-    tick();
-    EXPECT_FALSE(_session->isPlayerControlled(alice)) << "the AI holds the companion while Alice is away";
-    EXPECT_TRUE(companion->actions().empty()) << "the queued attack left with its player";
-    EXPECT_NE(alice, controlledBy(2)) << "Bob does not take Alice's companion";
-
-    seat(3, "Alice", aliceToken);
-    EXPECT_EQ(alice, controlledBy(3));
-    EXPECT_TRUE(_session->isPlayerControlled(alice));
-    EXPECT_FALSE(seatPending("Alice"));
-    tick();
-    EXPECT_TRUE(companion->actions().empty()) << "no stale attack replayed after the rejoin";
-    for (const auto &result : _fake->received<net::CommandResult>(3, net::MessageType::CommandResult)) {
-        EXPECT_NE(1u, result.seq);
-    }
-}
-
-// Saving and loading while the plot forces a party without a guest's companion
-// keeps that guest's seat: when the override ends the companion returns to
-// them, and the confirmed layout is not lost.
-TEST_F(CoopLayoutPersistenceTest, saving_and_loading_during_a_plot_override_keeps_both_seats) {
-    hostThreePlayer();
-    bothJoinTheParty();
-    seat(1, "Alice");
-    seat(2, "Bob");
-    const uint32_t alice = controlledBy(1);
-    const uint32_t bob = controlledBy(2);
-    ASSERT_NE(0u, alice);
-    ASSERT_NE(0u, bob);
-    const bool bobHasMission = bob == _mission->id();
-    const net::ConnectionId missionPlayer = bobHasMission ? 2 : 1;
-    const net::ConnectionId traskPlayer = bobHasMission ? 1 : 2;
-
-    // The plot takes Mission out of the party.
-    ASSERT_TRUE(_game->party().removeMember(1));
-    tick();
-    tick();
-    EXPECT_EQ(0u, controlledBy(missionPlayer)) << "nothing is left for Mission's player but to spectate";
-    EXPECT_EQ(_trask->id(), controlledBy(traskPlayer));
-
-    const auto saved = _session->serializePartyPreferences();
-    ASSERT_TRUE(_session->restorePartyPreferences(saved));
-    EXPECT_EQ(2, _session->layoutSeats());
-    tick();
-    tick();
-    EXPECT_EQ(_trask->id(), controlledBy(traskPlayer)) << "the reload hands Trask back to his player";
-    EXPECT_EQ(0u, controlledBy(missionPlayer));
-    EXPECT_FALSE(seatPending(bobHasMission ? "Bob" : "Alice")) << "spectating in the override is not losing the seat";
-    EXPECT_EQ(saved, _session->serializePartyPreferences()) << "saving again in the override records the same thing";
-
-    // The override ends: Mission comes back to her player without a party selection.
-    ASSERT_TRUE(_game->party().addMember(1, _mission));
-    tick();
-    tick();
-    EXPECT_EQ(_mission->id(), controlledBy(missionPlayer));
-    EXPECT_TRUE(_session->isPlayerControlled(_mission->id()));
+    EXPECT_EQ("{\"version\":1,\"players\":{\"Alice\":0}}", _session->serializePartyPreferences());
 }
 
 TEST_F(CoopHostileTest, story_forced_removal_revokes_queued_commands_and_steering_before_reassignment) {
@@ -14359,7 +14026,7 @@ TEST_F(CoopNetTest, startup_refuses_unfingerprinted_resource_roots_before_prepar
     for (auto role : {CoopRole::Host, CoopRole::Client}) {
         CoopLaunch launch;
         launch.role = role;
-        launch.mode = "story";
+        launch.mode = "paired";
         std::string error;
         EXPECT_FALSE(_game->beginCoopSession(launch, error));
         EXPECT_NE(std::string::npos, error.find("live package 1"));
@@ -14650,25 +14317,6 @@ protected:
         return true;
     }
 
-    /**
-     * A Story Mode (Three-Player) host. The Co-op screen no longer offers it
-     * (issue #245), but its code stays until a later stage removes it, so the
-     * tests that cover that code start it directly.
-     */
-    bool hostStory() {
-        std::string error;
-        if (!_game->startCoopHost(error, "story")) {
-            ADD_FAILURE() << "cannot host: " << error;
-            return false;
-        }
-        EXPECT_TRUE(_game->coopPreparing());
-        if (!finishPreparation()) {
-            ADD_FAILURE() << "the session did not open: " << _game->coopPreparationError();
-            return false;
-        }
-        return true;
-    }
-
     /** A guest over UDP on the loopback address that speaks raw messages. */
     RawClient connectGuest() {
         RawClient guest;
@@ -14722,11 +14370,6 @@ protected:
 class CoopMenuPairedTest : public CoopMenuHostingTest {
 protected:
     uint16_t port() const override { return 27972; }
-};
-
-class CoopMenuThreePlayerTest : public CoopMenuHostingTest {
-protected:
-    uint16_t port() const override { return 27973; }
 };
 
 } // namespace
@@ -14787,8 +14430,9 @@ TEST_F(CoopMenuHostingTest, host_co_op_prepares_a_paired_host_for_one_guest) {
     EXPECT_EQ(1, TestCoopSession::maxClients(*coop));
 }
 
-// Story Mode stays reachable from code (not the screen) until issue #245's later stages remove it.
-TEST_F(CoopMenuHostingTest, a_story_host_started_from_code_still_prepares_for_two_guests) {
+// Issue #245, stage 2: Story Mode cannot be hosted at all. A caller that still
+// asks for "story" (an older shortcut, the console) hosts Host Co-op.
+TEST_F(CoopMenuHostingTest, a_story_host_started_from_code_hosts_host_co_op) {
     if (!net::socketTransportAvailable()) {
         GTEST_SKIP() << "built without GameNetworkingSockets";
     }
@@ -14798,13 +14442,12 @@ TEST_F(CoopMenuHostingTest, a_story_host_started_from_code_still_prepares_for_tw
     const auto *launch = TestGameModule::pendingCoopLaunch(*_game);
     ASSERT_NE(nullptr, launch);
     EXPECT_EQ(CoopRole::Host, launch->role);
-    EXPECT_EQ("story", launch->mode);
+    EXPECT_EQ("paired", launch->mode);
     ASSERT_TRUE(finishPreparation()) << _game->coopPreparationError();
     auto *coop = _game->coop();
     EXPECT_TRUE(coop->isHost());
-    EXPECT_FALSE(coop->pairedMode());
-    EXPECT_FALSE(coop->freeMode());
-    EXPECT_EQ(2, TestCoopSession::maxClients(*coop));
+    EXPECT_TRUE(coop->pairedMode());
+    EXPECT_EQ(1, TestCoopSession::maxClients(*coop));
 }
 
 TEST_F(CoopMenuHostingTest, hosting_is_not_offered_again_while_files_are_prepared_or_a_session_runs) {
@@ -14882,56 +14525,6 @@ TEST_F(CoopMenuPairedTest, a_second_guest_is_refused_with_the_reason) {
     ASSERT_EQ(1u, players.size());
     EXPECT_EQ("Alice", players[0].name);
     bob.reset();
-}
-
-TEST_F(CoopMenuThreePlayerTest, a_guest_joins_and_gets_a_companion_once_the_host_accepts) {
-    if (!net::socketTransportAvailable()) {
-        GTEST_SKIP() << "built without GameNetworkingSockets";
-    }
-    traskJoins();
-    ASSERT_TRUE(hostStory());
-    auto *coop = _game->coop();
-
-    auto alice = connectGuest();
-    auto bob = connectGuest();
-    ASSERT_TRUE(pump({&alice, &bob}, [&]() { return alice.connection != 0 && bob.connection != 0; }))
-        << "Three-Player takes two guests";
-    alice.send(hello("Alice"));
-    bob.send(hello("Bob"));
-    ASSERT_TRUE(pump({&alice, &bob}, [&]() {
-        return !alice.take<net::Welcome>(net::MessageType::Welcome).empty() &&
-               !bob.take<net::Welcome>(net::MessageType::Welcome).empty();
-    })) << "both guests are welcomed";
-    alice.send(net::SlotRequest {});
-    ASSERT_TRUE(pump({&alice, &bob}, [&]() {
-        auto players = coop->players();
-        return std::any_of(players.begin(), players.end(), [](const auto &player) {
-            return player.name == "Alice" && player.waiting;
-        });
-    })) << "Alice waits for the host's answer";
-    tick();
-    EXPECT_FALSE(coop->isPlayerControlled(_trask->id())) << "no companion before the host accepts";
-
-    _menu->update(0.0f);
-    EXPECT_NE(std::string::npos, _menu->statusText().find("Alice - waiting for your answer")) << _menu->statusText();
-    uint32_t aliceId = 0;
-    for (const auto &player : coop->players()) {
-        if (player.name == "Alice") {
-            aliceId = player.clientId;
-        }
-    }
-    ASSERT_TRUE(coop->answerJoin(aliceId, true));
-    tick();
-    EXPECT_TRUE(coop->isPlayerControlled(_trask->id()));
-    ASSERT_TRUE(pump({&alice, &bob}, [&]() {
-        auto slots = alice.take<net::SlotAssign>(net::MessageType::SlotAssign);
-        return !slots.empty() && slots.back().status == net::SlotStatus::Assigned;
-    })) << "Alice is told she controls the companion";
-    auto slots = alice.take<net::SlotAssign>(net::MessageType::SlotAssign);
-    EXPECT_EQ(_trask->id(), slots.back().creatureId);
-    EXPECT_EQ("end_trask", slots.back().tag);
-    _menu->update(0.0f);
-    EXPECT_NE(std::string::npos, _menu->statusText().find("Alice - end_trask")) << _menu->statusText();
 }
 
 // The harness's switchleader (Game::consoleSwitchLeader) may put a guest-owned
@@ -15617,6 +15210,16 @@ class CoopMenuLobbyTest : public CoopMenuHostingTest {
 protected:
     void SetUp() override {
         CoopMenuHostingTest::SetUp();
+        // Host Co-op checks the guest's character: any class it names is a
+        // plain class of that type (as CoopFreeSessionTest sets up).
+        _classes = std::make_unique<Classes>(_strings, _twoDas);
+        ON_CALL(_engine.gameModule().classes(), get(_)).WillByDefault(Invoke([this](ClassType type) {
+            auto &made = _made[type];
+            if (!made) {
+                made = std::make_shared<CreatureClass>(type, *_classes, _strings, _twoDas);
+            }
+            return made;
+        }));
         _game->party().reset();
         TestGameModule::setActiveModule(*_game, false);
         TestGameModule::setCurrentScreen(*_game, static_cast<int>(Game::Screen::MainMenu));
@@ -15626,6 +15229,11 @@ protected:
     }
 
     uint16_t port() const override { return 27974; }
+
+    NiceMock<MockStrings> _strings;
+    NiceMock<MockTwoDAs> _twoDas;
+    std::unique_ptr<Classes> _classes;
+    std::map<ClassType, std::shared_ptr<CreatureClass>> _made;
 
     uint32_t idOf(const std::string &name) {
         for (const auto &player : _game->coop()->players()) {
@@ -15646,54 +15254,71 @@ protected:
     }
 };
 
-TEST_F(CoopMenuLobbyTest, the_host_accepts_and_declines_from_the_main_menu_one_request_at_a_time) {
+// Host Co-op takes one guest (issue #245): the host declines or accepts them
+// from the main menu, and the seat is free again after a decline.
+TEST_F(CoopMenuLobbyTest, the_host_declines_and_accepts_its_guest_from_the_main_menu) {
     if (!net::socketTransportAvailable()) {
         GTEST_SKIP() << "built without GameNetworkingSockets";
     }
-    ASSERT_TRUE(hostStory());
+    ASSERT_TRUE(host("Host Co-op"));
     auto *coop = _game->coop();
-    auto alice = connectGuest();
-    auto bob = connectGuest();
-    ASSERT_TRUE(pump({&alice, &bob}, [&]() { return alice.connection != 0 && bob.connection != 0; }));
-    alice.send(hello("Alice"));
-    bob.send(hello("Bob"));
-    ASSERT_TRUE(pump({&alice, &bob}, [&]() {
-        return !alice.take<net::Welcome>(net::MessageType::Welcome).empty() &&
-               !bob.take<net::Welcome>(net::MessageType::Welcome).empty();
-    }));
-    alice.send(net::SlotRequest {});
-    ASSERT_TRUE(pump({&alice, &bob}, [&]() { return waiting("Alice"); })) << "Alice asks in the lobby";
-    bob.send(net::SlotRequest {});
-    ASSERT_TRUE(pump({&alice, &bob}, [&]() { return waiting("Bob"); })) << "Bob asks after her";
-    tick();
+    ASSERT_TRUE(coop->pairedMode());
 
+    auto asks = [&](RawClient &guest, const std::string &name) {
+        EXPECT_TRUE(pump({&guest}, [&]() { return guest.connection != 0; })) << name << " never connected";
+        guest.send(hello(name));
+        EXPECT_TRUE(pump({&guest}, [&]() { return !guest.take<net::Welcome>(net::MessageType::Welcome).empty(); }))
+            << name << " is welcomed";
+        guest.send(net::SlotRequest {});
+        EXPECT_TRUE(pump({&guest}, [&]() {
+            tick();
+            for (const auto &player : _game->coop()->players()) {
+                if (player.name == name) return player.stage == CoopGuestStage::CreatingCharacter;
+            }
+            return false;
+        })) << name << " makes a character while the host is in its menus";
+        guest.send(sampleGuest()); // the character they made
+        EXPECT_TRUE(pump({&guest}, [&]() {
+            tick();
+            return waiting(name);
+        })) << name << " asks in the lobby";
+    };
+
+    auto alice = connectGuest();
+    asks(alice, "Alice");
     _menu->update(0.0f);
     EXPECT_EQ((std::vector<std::string> {"Accept Alice", "Decline Alice", "New Game", "Load Game", "Stop hosting"}), shown())
-        << "the oldest request first; starting, loading and stopping stay";
+        << "starting, loading and stopping stay";
     EXPECT_NE(std::string::npos, _menu->statusText().find("Alice - waiting for your answer")) << _menu->statusText();
-    EXPECT_NE(std::string::npos, _menu->statusText().find("Alice asks to join: choose Accept or Decline. 1 more waiting after them."))
-        << _menu->statusText();
+    EXPECT_NE(std::string::npos, _menu->statusText().find("Alice asks to join: choose Accept or Decline.")) << _menu->statusText();
 
-    ASSERT_TRUE(press("Accept Alice"));
-    ASSERT_TRUE(pump({&alice, &bob}, [&]() {
-        auto statuses = alice.take<net::JoinStatus>(net::MessageType::JoinStatus);
-        return !statuses.empty() && statuses.back().answer == net::JoinAnswer::Accepted;
-    })) << "Alice hears she is in";
-    tick();
-    _menu->update(0.0f);
-    EXPECT_NE(std::string::npos, _menu->statusText().find("Alice - ready, joins when you start or load")) << _menu->statusText();
-    EXPECT_EQ((std::vector<std::string> {"Accept Bob", "Decline Bob", "New Game", "Load Game", "Stop hosting"}), shown());
-
-    ASSERT_TRUE(press("Decline Bob"));
-    ASSERT_TRUE(pump({&alice, &bob}, [&]() {
-        auto rejects = bob.take<net::Reject>(net::MessageType::Reject);
+    ASSERT_TRUE(press("Decline Alice"));
+    ASSERT_TRUE(pump({&alice}, [&]() {
+        tick(); // Host Co-op answers a guest on the host's tick (hostUpdateGuests)
+        auto rejects = alice.take<net::Reject>(net::MessageType::Reject);
         return !rejects.empty() && rejects.back().reason == net::RejectReason::Declined;
-    })) << "Bob is told";
-    ASSERT_TRUE(pump({&alice, &bob}, [&]() { return idOf("Bob") == 0; })) << "and leaves the list";
+    })) << "Alice is told";
+    ASSERT_TRUE(pump({&alice}, [&]() {
+        tick();
+        return idOf("Alice") == 0;
+    })) << "and leaves the list";
     _menu->update(0.0f);
     EXPECT_EQ((std::vector<std::string> {"New Game", "Load Game", "Invite players", "Connection help", "Stop hosting"}), shown());
     EXPECT_EQ(std::string::npos, _menu->statusText().find("asks to join")) << _menu->statusText();
-    EXPECT_NE(0u, idOf("Alice"));
+
+    auto bob = connectGuest();
+    asks(bob, "Bob");
+    _menu->update(0.0f);
+    ASSERT_TRUE(press("Accept Bob"));
+    ASSERT_TRUE(pump({&bob}, [&]() {
+        tick();
+        auto statuses = bob.take<net::JoinStatus>(net::MessageType::JoinStatus);
+        return !statuses.empty() && statuses.back().answer == net::JoinAnswer::Accepted;
+    })) << "Bob hears he is in";
+    tick();
+    _menu->update(0.0f);
+    EXPECT_NE(std::string::npos, _menu->statusText().find("Bob - ready, joins when you start or load")) << _menu->statusText();
+    EXPECT_NE(0u, idOf("Bob"));
     EXPECT_TRUE(coop->pendingJoins().empty());
 }
 

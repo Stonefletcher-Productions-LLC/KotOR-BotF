@@ -1634,22 +1634,7 @@ void CoopSession::hostUpdateSlots() {
                 hostReject(client, RejectReason::Declined, "the host declined the request");
                 continue;
             }
-            // Issue #28: a guest beyond the seats the loaded campaign recorded
-            // (the third participant of a save made with fewer players) is
-            // admitted as a spectator. Only the host confirming a party
-            // selection seats them (onHostPartySelectionConfirmed); ask-to-join,
-            // an approver rule and a rejoin token do not.
-            const bool seatWait = !waitForHost && !hostSeatAvailable(client);
-            if (seatWait && !client.seatPending) {
-                client.seatPending = true;
-                hostMarkApproved(client);
-                info("Co-op: " + client.name + " waits for the host to confirm a party selection before taking a companion");
-                hostNotice(client, NoticeKind::Info,
-                           "The host's campaign was saved with fewer players. You spectate until the host confirms the party at the next party selection.");
-            } else if (!seatWait) {
-                client.seatPending = false;
-            }
-            if (waitForHost || seatWait) {
+            if (waitForHost) {
                 if (client.slot.status != SlotStatus::Released) {
                     client.slot.status = SlotStatus::Waiting;
                 }
@@ -1661,7 +1646,6 @@ void CoopSession::hostUpdateSlots() {
                     client.slot.tag = choice->tag();
                     taken.insert(choice->id());
                     hostMarkApproved(client);
-                    _seatHolders.insert(client.name);
                     if (client.trusted) {
                         _reservations.erase(client.name);
                     }
@@ -1949,7 +1933,6 @@ std::vector<CoopSession::PlayerSummary> CoopSession::players() const {
         player.companion = client.slot.status == SlotStatus::Assigned ? client.slot.tag : std::string();
         player.waiting = client.approval == HostClient::Approval::Pending;
         player.accepted = !player.waiting && client.approval != HostClient::Approval::Declined && hostApproved(client);
-        player.seatPending = client.seatPending;
         player.stage = hostGuestStage(client);
         result.push_back(std::move(player));
     }
@@ -2235,18 +2218,16 @@ void CoopSession::beforeTick() {
                         reason = CommandReject::None;
                         session = true;
                     }
-                    if (reason == CommandReject::StoreUnavailable && !freeMode() && !_config.hostOnlyTrading &&
+                    if (reason == CommandReject::StoreUnavailable && !freeMode() &&
                         targets.target && hostRefusesTrade(client, *targets.target)) {
                         // Story Mode: the merchant's conversation would not
                         // open the store now; the refusal notice went out.
                         reason = CommandReject::None;
                         session = true;
                     }
-                    if (reason == CommandReject::StoreUnavailable && !freeMode() && !_config.hostOnlyTrading &&
+                    if (reason == CommandReject::StoreUnavailable && !freeMode() &&
                         hostOpenGuestStore(client, targets.target)) {
-                        // Story Mode: any player may open a store directly
-                        // (the "host-only trading" option, off by default,
-                        // restricts it to the host).
+                        // Any player may open a store directly.
                         reason = CommandReject::None;
                         session = true;
                     }
@@ -5524,7 +5505,6 @@ json::object CoopSession::statusJson() const {
             static const char *kApproval[] {"none", "pending", "accepted", "declined"};
             entry["approval"] = kApproval[static_cast<int>(client.approval)];
             entry["trusted"] = client.trusted;
-            entry["seatPending"] = client.seatPending;
             entry["guestReceived"] = client.guestReceived; // Free Mode: its character reached the host (the request follows)
             entry["stage"] = coopGuestStageName(hostGuestStage(client)); // where the join stands (issue #168)
             if (_transport) {
@@ -5667,12 +5647,6 @@ json::object CoopSession::statusJson() const {
         }
         root["clients"] = std::move(clients);
         root["askToJoin"] = _config.askToJoin;
-        root["layoutSeats"] = _layoutSeats;
-        {
-            json::array holders;
-            for (const auto &name : _seatHolders) holders.push_back(json::value(name));
-            root["seatHolders"] = std::move(holders);
-        }
         root["joinPromptsLost"] = _joinQueue.lost();
         root["joinPrompt"] = _joinQueue.prompted();
         json::array joinQueue;
@@ -5759,7 +5733,6 @@ json::object CoopSession::statusJson() const {
         root["enemyScale"] = std::move(scale);
         json::object options;
         options["hostOnlyTransitions"] = _config.hostOnlyTransitions;
-        options["hostOnlyTrading"] = _config.hostOnlyTrading;
         options["hostOnlyScenes"] = _config.hostOnlyScenes;
         options["noPause"] = _config.noPause;
         options["pauseCooldown"] = _config.pauseCooldown;

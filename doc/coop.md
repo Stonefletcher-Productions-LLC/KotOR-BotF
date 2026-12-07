@@ -68,7 +68,7 @@ Options go on the command line (`engine --game GAME_DIR --host`) or in `reone.cf
 | `coop-ask-join` | -1 | Host: 1 asks Accept/Decline for every new player, 0 never asks. -1 asks, except when running headless. |
 | `coop-host-only-transitions` | 0 | Host: only the host's exit moves the party (no ready check). |
 | `coop-host-only-scenes` | 1 | Host: only the host's character starts scripted conversations and cutscenes. |
-| `coop-host-only-trading` | 0 | Host: only the host may open Story Mode stores. |
+| `coop-host-only-trading` | 0 | Retired with Host Three-Player; accepted and ignored. Any player may open a store. |
 | `coop-no-pause` | 0 | Host: nobody can pause. |
 | `coop-pause-cooldown` | 0 | Host: seconds a player waits between pauses. 0 to 3600. |
 | `coop-enemy-scaling` | 1.0 | Host: enemy HP and damage scaling per extra player. 0 is off. 0 to 4. |

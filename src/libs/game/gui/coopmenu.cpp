@@ -217,8 +217,6 @@ std::string CoopMenu::hostText() {
             text += " - " + coopGuestStageText(player.stage, std::string());
         } else if (player.stage == CoopGuestStage::Ready) {
             text += " - " + coopGuestStageText(player.stage, std::string());
-        } else if (player.seatPending) {
-            text += " - spectating until you confirm the next party selection";
         } else if (!player.companion.empty()) {
             text += " - " + player.companion;
         } else if (coop->pairedMode()) {

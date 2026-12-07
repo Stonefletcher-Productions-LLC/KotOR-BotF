@@ -1,9 +1,8 @@
 # README status cards and public progress tracker
 
-The repository README embeds two mode cards. [Paired co-op](../assets/coop-two-player.svg)
-shows two players controlling four characters. [Three-player co-op](../assets/coop-three-player.svg)
-shows the protagonist and two guest-controlled companions. Each card links to its
-own roadmap. The [shared validation card](../assets/coop-status.svg) summarizes
+The repository README embeds a mode card. [Paired co-op](../assets/coop-two-player.svg)
+shows two players controlling four characters and links to its roadmap. Bonds of
+the Force is two-player only (issue #245), so there is no Three-Player card. The [shared validation card](../assets/coop-status.svg) summarizes
 campaign gates and the project-wide issue counts. Issue closure never marks a
 playtest milestone verified automatically.
 
@@ -17,14 +16,14 @@ node docs/tracker/build.mjs --offline --write-status
 For fresh issue states, supply `GITHUB_TOKEN` through the local process environment
 or GitHub Actions and use `--refresh-snapshot --write-status` instead of `--offline`.
 Do not put credentials in a command argument, README, SVG or browser. Review and
-commit `snapshot.json`, `ROADMAPS.md` and the three generated SVGs together. Curated evidence
+commit `snapshot.json`, `ROADMAPS.md` and the two generated SVGs together. Curated evidence
 and its timestamp change only after a human or agent reviews the actual receipts.
-The generator always writes all three SVGs into `--output` (default `dist/`);
+The generator always writes both SVGs into `--output` (default `dist/`);
 only explicit `--write-status` replaces the repository assets and generated `ROADMAPS.md`. The read-only artifact job bundles a self-contained offline dashboard and cards.
 The separate `update-readme-image` job has job-scoped `contents: write` and
 `issues: read`: on issue events, the daily schedule, or manual dispatch on main, it refreshes issue
 records, regenerates the cards, runs tracker checks, and commits only
-`snapshot.json`, `ROADMAPS.md` and the three SVGs to main. Curated mode milestones, shared gates, receipts
+`snapshot.json`, `ROADMAPS.md` and the two SVGs to main. Curated mode milestones, shared gates, receipts
 and evidence timestamps are preserved; issue closure never grants acceptance.
 Unchanged issue records keep their published timestamp, so a routine refresh only
 commits when tracked data or generated content changes. Standalone artifacts show
