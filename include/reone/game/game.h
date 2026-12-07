@@ -51,6 +51,7 @@
 #include "combat.h"
 #include "console.h"
 #include "contenttoggles.h"
+#include "cooparrival.h"
 #include "di/services.h"
 #include "effect.h"
 #include "event.h"
@@ -3125,6 +3126,10 @@ private:
     double _coopRecordNext {0.0};
     void recordCoopState(float frameTime);
     void tickCoopClient(float dt);
+    /** A guest's loading screen stays up until the host's first state is in (cooparrival.h). */
+    CoopArrivalHold _coopArrival;
+    /** Ends the hold when its state has come, or its wait is over, and shows the world. */
+    void updateCoopArrivalHold();
     void initCoopConsole();
 
 public:

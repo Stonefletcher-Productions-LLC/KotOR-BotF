@@ -387,6 +387,7 @@ private:
     bool _protoMatchContent {false}; /**< proto item height must match its content */
     bool _scrollBarDrawn {true};     /**< see setScrollBarDrawn */
     bool _overflowing {false};       /**< the rows need more room than the list has */
+    bool _clipsRows {false};         /**< the one row shown is taller than the room and is cut off at its edge */
     bool _renderItemIconsForButtonProto {false};
     /** The font of the text beside the rows' icons drawn through a button prototype, as named; none for the prototype's. */
     std::string _iconTextBaseFont;
@@ -471,6 +472,8 @@ private:
     int getTextBlockPositions() const;
     /** Draws the rows' block of text as one label, clipped inside the border. */
     void renderTextBlock(const glm::ivec2 &screenSize, const glm::ivec2 &offset, scene::IRenderPass &pass);
+    /** Draws the rows shown, from the first one scrolled to. */
+    void renderRows(const glm::ivec2 &screenSize, const glm::ivec2 &offset, scene::IRenderPass &pass);
     /** Draws the scroll bar, when the list has one it shows; before the list's border and rows. */
     void renderScrollBar(const glm::ivec2 &screenSize, const glm::ivec2 &offset, scene::IRenderPass &pass);
     /**

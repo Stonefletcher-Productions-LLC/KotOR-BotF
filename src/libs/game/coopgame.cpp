@@ -237,7 +237,18 @@ void Game::recordCoopState(float frameTime) {
                                             {"coop", meanMax(perf.coop)},
                                             {"present", meanMax(perf.present)},
                                             {"render", meanMax(perf.render)},
-                                            {"swap", meanMax(perf.swap)}};
+                                            {"swap", meanMax(perf.swap)},
+                                            // Finer parts (2026-12-06): which co-op work, the model
+                                            // animation in "sim", synchronous loads, the wait of a
+                                            // window out of sight, and what goes with a long swap.
+                                            {"coopNet", meanMax(perf.coopNet)},
+                                            {"coopTick", meanMax(perf.coopTick)},
+                                            {"coopBind", meanMax(perf.coopBind)},
+                                            {"animation", meanMax(perf.animation)},
+                                            {"resource", meanMax(perf.resource)},
+                                            {"pace", meanMax(perf.pace)},
+                                            {"unfocusedFrames", perf.unfocusedFrames},
+                                            {"textureUploads", perf.textureUploads}};
     }
     if (_coop) {
         auto status = _coop->statusJson();
@@ -727,6 +738,7 @@ void Game::tickCoopClient(float dt) {
     }
     {
         frameperf::Scope coopScope(frameperf::Phase::Coop);
+        frameperf::Scope tickScope(frameperf::Phase::CoopTick);
         _coop->clientTick(dt);
     }
     if (_miniGame && _miniGameReplica && !_movie) {
@@ -736,6 +748,9 @@ void Game::tickCoopClient(float dt) {
         auto &sceneGraph = _services.scene.graphs.get(kSceneMain);
         // The host's tactical pause freezes the scene here too.
         sceneGraph.setUpdateRoots(!_paused);
+        // Timed as on the host: a guest's tick is little else, and without it
+        // a crowded area's cost showed only as "sim" on its hitch lines.
+        frameperf::Scope perfScope(frameperf::Phase::SimAnimation);
         sceneGraph.updateModelRoots(dt);
     }
 }

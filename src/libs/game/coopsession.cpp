@@ -50,6 +50,7 @@
 #include "reone/resource/provider/dialogs.h"
 #include "reone/scene/graph.h"
 #include "reone/scene/graphs.h"
+#include "reone/system/frameperf.h"
 #include "reone/system/logutil.h"
 
 using namespace reone::net;
@@ -289,6 +290,12 @@ CoopSession::~CoopSession() {
         _game.scriptRunner().setSuppressed(false);
     } else if (isHost()) {
         _game.setPartyDefeatHandler(nullptr); // the single-player death screen again
+        // Characters waiting for players who are away have nobody to come
+        // back to them now: they do not stay in the host's world.
+        for (auto &[name, parked] : _parkedGuests) {
+            hostDestroyGuestCreature(parked.creatureId);
+            parked.creatureId = 0;
+        }
     }
     if (_joinQueue.prompted() && _game._confirmPopup && _game._confirmPopup->isVisible() &&
         _game._confirmPopup->serial() == _joinQueue.promptSerial()) {
@@ -761,9 +768,11 @@ void CoopSession::hostDropClient(ConnectionId connection, const std::string &rea
         // The stand-in goes with its player; a rejoin brings a new one.
         hostDespawnStandIn(client, false);
     }
-    if (client.guestId) {
-        // A guest's character leaves with its player; the host keeps its state for a rejoin.
-        hostDespawnGuest(client);
+    if (client.guestReceived) {
+        // A guest's character waits a short while for its player (the same
+        // creature for a quick reconnect), then leaves; the host keeps its
+        // state for a rejoin either way.
+        hostParkGuest(client);
     }
     if (client.viewing) {
         if (auto placeable = _game.getObjectById<Placeable>(client.viewing); placeable && client.slot.status == SlotStatus::Assigned) {
@@ -961,10 +970,20 @@ void CoopSession::hostHandleAck(HostClient &client, const SnapshotAck &ack) {
         // "still loading" for good, and the module's opening conversation
         // waited out its whole hold (tat_m20aa, 10 s every run).
         client.loadedGeneration = ack.generation;
+        // It holds a state newer than our base that we cannot send against.
+        // After a long stall such acks come ahead of ones we can use, and
+        // those clear this. If none does, this is a guest that no longer has
+        // our base and names the newest state it holds (clientReceiveSnapshot):
+        // deltas against the base would be dropped for good, so the next
+        // snapshot is full.
+        if (client.ackedTick) {
+            client.baseDoubt = true;
+        }
         return;
     }
     client.ackedTick = ack.tick;
     client.loadedGeneration = ack.generation; // it holds a state of this module visit: loaded
+    client.baseDoubt = false;
     ++client.acks;
     // Everything older than the new base is no use as a base any more.
     client.history.erase(client.history.begin(), it);
@@ -1137,6 +1156,8 @@ void CoopSession::hostSendModuleInfo(HostClient &client) {
     // A new module visit starts from nothing: the first snapshot is full.
     client.history.clear();
     client.ackedTick = 0;
+    client.baseDoubt = false;
+    client.lastFullTick = 0;
     info("Co-op: client " + std::to_string(client.clientId) + " -> module " + message.module + " (generation " +
          std::to_string(_generation) + ")");
 }
@@ -1208,6 +1229,15 @@ void CoopSession::hostDetectModuleChange() {
         // The client loads the new module: resend what its screens show.
         client.inventorySent.clear();
         client.sheetSent.clear();
+    }
+    // Characters waiting for players who are away stayed there too; a host's
+    // save load clears what they carried, as for the players who are here.
+    for (auto &[name, parked] : _parkedGuests) {
+        parked.creatureId = 0;
+        parked.away = HostClient::AwaySpot();
+        if (!carryOver) {
+            parked.carry = HostClient::GuestCarry();
+        }
     }
     // The stand-ins stayed with the old module's objects, except an
     // easter-egg prop (easteregg.h) the director already spawned in the new
@@ -1353,6 +1383,11 @@ void CoopSession::hostRetireToken(uint64_t token) {
 }
 
 void CoopSession::hostRetireGuest(const std::string &name, bool loot) {
+    if (auto parked = _parkedGuests.find(name); parked != _parkedGuests.end()) {
+        // Nobody can come back for it: a character still waiting leaves now.
+        hostDestroyGuestCreature(parked->second.creatureId);
+        _parkedGuests.erase(parked);
+    }
     _guests.erase(name);
     _guestOwners.erase(name);
     if (loot) {
@@ -2916,12 +2951,59 @@ void CoopSession::afterTick() {
 
 namespace {
 
-/** Snapshots a client may leave unacknowledged before the host starts over with a full one. */
+/**
+ * Snapshots kept per client: the one it last acknowledged (the delta base,
+ * never dropped) and the newest sent since. Each holds every entity, so the
+ * count is bounded; past it the oldest unacknowledged one goes.
+ */
 constexpr size_t kMaxHistory = 90;
 /** Without a newer tick, the latest snapshot goes again this often until acknowledged. */
 constexpr auto kResendInterval = std::chrono::milliseconds(120);
+/**
+ * This many snapshots sent and none acknowledged (half a second of ticks;
+ * a ping of 500 ms would do it) reads as a stalled link: fewer are sent
+ * until an ack arrives.
+ */
+constexpr size_t kStallSnapshots = 15;
+/**
+ * Into a stalled link the gap between two snapshots doubles up to this many
+ * ticks: deltas, and full ones. Both stay under the second of silence the
+ * guest reports as a gap in the link (clientTrackReceiveGap): the host
+ * pacing itself is not the link holding packets.
+ */
+constexpr uint32_t kStallDeltaTicks = 8;
+constexpr uint32_t kStallFullTicks = 24;
+/**
+ * A loaded client without a delta base is sent a full snapshot at most this
+ * often, in ticks, until it acknowledges one (under kResendInterval, so an
+ * idle host's resend does not double it).
+ */
+constexpr uint32_t kKeyframeIntervalTicks = 3;
+/** The idle host's resend into a stalled link (above kStallFullTicks, so it adds nothing while ticks run). */
+constexpr auto kStalledResendInterval = std::chrono::milliseconds(1500);
 
 } // namespace
+
+bool CoopSession::hostClientLoaded(const HostClient &client) {
+    return client.moduleGeneration != 0 && client.loadedGeneration == client.moduleGeneration;
+}
+
+size_t CoopSession::hostUnackedSnapshots(const HostClient &client) {
+    // With a base, the front of the history is the base itself.
+    return client.history.size() - (client.ackedTick && !client.history.empty() ? 1 : 0);
+}
+
+uint32_t CoopSession::hostStallIntervalTicks(const HostClient &client) {
+    size_t unacked = hostUnackedSnapshots(client);
+    if (unacked < kStallSnapshots) {
+        return 1;
+    }
+    // 2, 4, 8, ... ticks: a link that only lags thins the stream a little,
+    // a dead one is sent a few snapshots a second at most.
+    uint32_t most = client.ackedTick ? kStallDeltaTicks : kStallFullTicks;
+    size_t doublings = std::min<size_t>(unacked - kStallSnapshots + 1, 5);
+    return std::min<uint32_t>(1u << doublings, most);
+}
 
 bool CoopSession::hostHoldsSnapshot(const HostClient &client) const {
     // The send rate is capped: a snapshot queued behind a backlog reaches the
@@ -2931,13 +3013,29 @@ bool CoopSession::hostHoldsSnapshot(const HostClient &client) const {
     if (_transport && _transport->pendingBytes(client.connection) > _config.snapshotBacklogBytes) {
         return true;
     }
-    // Still loading: whatever is sent is dropped until the module is in, so a
-    // full snapshot every tick only fills the queue.
-    if (client.ackedTick == 0 && !client.history.empty()) {
+    if (client.history.empty()) {
+        return false;
+    }
+    if (!hostClientLoaded(client)) {
+        // Still loading: whatever is sent is dropped until the module is in,
+        // so a full snapshot every tick only fills the queue.
         std::chrono::duration<float> since = std::chrono::steady_clock::now() - client.lastSnapshotSent;
         return since.count() < _config.loadingSnapshotSeconds;
     }
-    return false;
+    // Loaded. The loading pace is not for this client, whatever became of its
+    // base (v0.2.14 playtest: after each 3 s stall of the link a guest in the
+    // game was "loading" again, and got 4 full snapshots a second in place of
+    // 30 deltas, for as long as its acks kept missing the history).
+    uint32_t tick = static_cast<uint32_t>(_game.tickCount());
+    if (client.ackedTick == 0 && tick >= client.lastFullTick && tick - client.lastFullTick < kKeyframeIntervalTicks) {
+        return true; // a full snapshot is on its way: the next waits for its ack a moment
+    }
+    // Nothing acknowledged for a while: the link is stalled, and each delta
+    // is against the same old base, so it only grows. Sending every tick
+    // into it arrived as one 60-200 KB burst when the link came back. The
+    // first ack that arrives ends this.
+    uint32_t last = client.history.back().tick;
+    return tick > last && tick - last < hostStallIntervalTicks(client);
 }
 
 void CoopSession::hostSendSnapshot(HostClient &client, const std::map<uint32_t, EntityState> &entities,
@@ -2945,6 +3043,16 @@ void CoopSession::hostSendSnapshot(HostClient &client, const std::map<uint32_t, 
     uint32_t tick = static_cast<uint32_t>(_game.tickCount());
     if (tick == 0 || (!client.history.empty() && client.history.back().tick >= tick)) {
         return; // this tick went out already
+    }
+    if (client.baseDoubt) {
+        // See hostHandleAck. Only the latest state sent stays: an ack of it
+        // (the client does hold that one) makes it the base, and the acks
+        // still on their way for older ones name nothing we could use.
+        client.baseDoubt = false;
+        if (client.history.size() > 1) {
+            client.history.erase(client.history.begin(), std::prev(client.history.end()));
+        }
+        client.ackedTick = 0;
     }
     if (hostHoldsSnapshot(client)) {
         ++client.snapshotsHeld;
@@ -3038,12 +3146,12 @@ void CoopSession::hostSendSnapshot(HostClient &client, const std::map<uint32_t, 
     }
     client.history.push_back(std::move(next));
     if (client.history.size() > kMaxHistory) {
-        // Nothing acknowledged for seconds: start over from a full snapshot.
-        bool lostBase = client.history.front().tick == client.ackedTick;
-        client.history.pop_front();
-        if (lostBase) {
-            client.ackedTick = 0;
-        }
+        // Nothing acknowledged for a long time. The base stays (the client
+        // holds it for as long as we send against it), so the stream goes on
+        // as deltas whenever the link comes back; the oldest state sent
+        // since goes. An ack for one that went is answered in hostHandleAck.
+        bool hasBase = client.ackedTick && client.history.front().tick == client.ackedTick;
+        client.history.erase(client.history.begin() + (hasBase ? 1 : 0));
     }
 
     auto bytes = hostEncodeSnapshot(client, client.history.back());
@@ -3054,6 +3162,10 @@ void CoopSession::hostSendSnapshot(HostClient &client, const std::map<uint32_t, 
     client.maxSnapshotBytes = std::max<uint64_t>(client.maxSnapshotBytes, bytes.size());
     if (client.ackedTick == 0) {
         client.fullSnapshotBytes = bytes.size();
+        client.lastFullTick = tick;
+        if (hostClientLoaded(client)) {
+            ++client.keyframes;
+        }
     }
 }
 
@@ -3123,10 +3235,13 @@ void CoopSession::hostResendSnapshots() {
             hostSendSnapshot(client, captured->first, captured->second);
             continue;
         }
-        // A loading client is sent one at the loading pace; none goes into a backlog.
+        // A loading client is sent one at the loading pace, a stalled link
+        // one now and then; none goes into a backlog.
         auto interval = std::chrono::duration<float>(kResendInterval);
-        if (!client.ackedTick) {
+        if (!hostClientLoaded(client)) {
             interval = std::max(interval, std::chrono::duration<float>(_config.loadingSnapshotSeconds));
+        } else if (hostUnackedSnapshots(client) >= kStallSnapshots) {
+            interval = std::chrono::duration<float>(kStalledResendInterval);
         }
         if (!client.welcomed || client.moduleGeneration != _generation || client.history.empty() ||
             client.history.back().tick <= client.ackedTick || now - client.lastSnapshotSent < interval ||
@@ -3536,6 +3651,7 @@ void CoopSession::clientEnterModule() {
     _ownMotionFed = 0;
     _ownMotionOn = false;
     _recon.clear();
+    _hostBaseTick = 0;
     _buffer.clear();
     // Events of this visit may have arrived already (Free Mode's character generation held the load).
     _eventQueue.erase(std::remove_if(_eventQueue.begin(), _eventQueue.end(),
@@ -3639,8 +3755,23 @@ void CoopSession::clientEnterModule() {
 
 namespace {
 
-/** Decoded snapshots the client keeps as possible delta bases. */
+/**
+ * The most decoded snapshots the client keeps as possible delta bases. It
+ * keeps the host's base and all it decoded since, which is a handful while
+ * acks arrive; this many only build up while they do not.
+ */
 constexpr size_t kMaxRecon = 96;
+/** No snapshot for this many client ticks is a stalled link (or an idle host), not jitter. */
+constexpr uint64_t kStallArrivalTicks = 15;
+/** What arrives in the client ticks after a stall is the link's backlog: it says nothing of its jitter. */
+constexpr uint64_t kBurstSettleTicks = 6;
+/**
+ * The host still sends against a base this many ticks behind the newest
+ * state held: the acks are not reaching it. The newest goes again every
+ * other client tick while snapshots arrive, so the first one through ends
+ * the host's stall pace.
+ */
+constexpr uint32_t kAckRepeatLagTicks = 15;
 /** Jitter buffer depth, in host ticks: at least one lost snapshot's worth. */
 constexpr int kMinDelayTicks = 2;
 constexpr int kMaxDelayTicks = 8;
@@ -3665,10 +3796,22 @@ void CoopSession::clientReceiveSnapshot(const Snapshot &snapshot) {
     if (!snapshot.full()) {
         auto base = _recon.find(snapshot.baseTick);
         if (base == _recon.end()) {
-            // Its base is gone (we dropped it, or its snapshot never came):
-            // the host sends against our newest ack soon.
-            ++_baseMissing;
             ++_snapshotsDropped;
+            uint32_t newest = _recon.empty() ? 0 : _recon.rbegin()->first;
+            if (snapshot.tick < newest) {
+                // Out of order: sent before the states we hold, against a
+                // base the host has since moved on from, as we have.
+                return;
+            }
+            // News we cannot decode: the base is not here. Tell the host
+            // the newest state that is, so it sends against that one (or,
+            // where it no longer keeps it, a full snapshot: hostHandleAck).
+            ++_baseMissing;
+            if (newest) {
+                SnapshotAck ack {snapshot.generation, newest};
+                _transport->send(_hostConnection, encode(ack), SendMode::Unreliable);
+                ++_acksSent;
+            }
             return;
         }
         *recon = *base->second;
@@ -3696,19 +3839,43 @@ void CoopSession::clientReceiveSnapshot(const Snapshot &snapshot) {
     }
     mergeWorld(recon->world, snapshot.world, snapshot.worldFields);
     _recon.emplace(snapshot.tick, recon);
+    // The host's base only moves forward (to the newest state we
+    // acknowledged), so nothing older than the base of its latest delta is
+    // needed again as a base: clientTick lets those go, once the tick has
+    // read them (clientApplyOwnState takes every state received since the
+    // last tick). Everything from the base on is kept, however long the
+    // host goes on sending against the same one: after a stall of the link
+    // the host's base is seconds old, and a guest that had let it go (it
+    // kept the newest 96, about 3 s) dropped every delta until the host
+    // gave up on the base too.
+    _hostBaseTick = std::max(_hostBaseTick, snapshot.baseTick);
     while (_recon.size() > kMaxRecon) {
-        _recon.erase(_recon.begin());
+        // Acks lost for a long time. The base the host is known to use
+        // stays; should it move to one dropped here, the next delta says so
+        // (base missing, above).
+        auto oldest = _recon.begin();
+        if (oldest->first == _hostBaseTick) {
+            ++oldest;
+        }
+        _recon.erase(oldest);
     }
     SnapshotAck ack {snapshot.generation, snapshot.tick};
     _transport->send(_hostConnection, encode(ack), SendMode::Unreliable);
     ++_acksSent;
 
     // Jitter: how unevenly snapshots arrive against the ticks they carry.
+    // A silence and the batch that ends it are a stall, not jitter: counted,
+    // one 5 s stall held the buffer at its deepest for seconds after.
     if (_lastArrivalTick && snapshot.tick > _lastArrivalTick) {
-        float arrival = static_cast<float>(_clientTicks - _lastArrivalClientTick);
-        float spacing = static_cast<float>(snapshot.tick - _lastArrivalTick);
-        _jitter += (std::fabs(arrival - spacing) - _jitter) * 0.05f;
-        _delayTicks = std::clamp(kMinDelayTicks + static_cast<int>(std::ceil(_jitter * 2.0f)), kMinDelayTicks, kMaxDelayTicks);
+        if (_clientTicks - _lastArrivalClientTick >= kStallArrivalTicks) {
+            _burstUntilClientTick = _clientTicks + kBurstSettleTicks;
+        }
+        if (_clientTicks >= _burstUntilClientTick) {
+            float arrival = static_cast<float>(_clientTicks - _lastArrivalClientTick);
+            float spacing = static_cast<float>(snapshot.tick - _lastArrivalTick);
+            _jitter += (std::fabs(arrival - spacing) - _jitter) * 0.05f;
+            _delayTicks = std::clamp(kMinDelayTicks + static_cast<int>(std::ceil(_jitter * 2.0f)), kMinDelayTicks, kMaxDelayTicks);
+        }
     }
     if (snapshot.tick > _lastArrivalTick) {
         _lastArrivalTick = snapshot.tick;
@@ -3717,6 +3884,24 @@ void CoopSession::clientReceiveSnapshot(const Snapshot &snapshot) {
     if (!_applied || snapshot.tick > _appliedTick) {
         _buffer.emplace(snapshot.tick, recon);
     }
+}
+
+void CoopSession::clientRepeatAck() {
+    // Snapshots arrive, and the host still sends them against a base far
+    // behind what we hold and acknowledged: our acks are lost on the way.
+    // The host thins its stream until one arrives (hostStallIntervalTicks),
+    // and we send one per snapshot, so few go. Repeat the newest.
+    if (!_moduleLoaded || !_transport || !_hostConnection || _recon.empty() || (_clientTicks & 1) ||
+        _clientTicks - _lastArrivalClientTick >= kStallArrivalTicks) {
+        return;
+    }
+    uint32_t newest = _recon.rbegin()->first;
+    if (newest - _hostBaseTick < kAckRepeatLagTicks) {
+        return;
+    }
+    SnapshotAck ack {_module.generation, newest};
+    _transport->send(_hostConnection, encode(ack), SendMode::Unreliable);
+    ++_acksSent;
 }
 
 void CoopSession::clientTick(float dt) {
@@ -3733,6 +3918,7 @@ void CoopSession::clientTick(float dt) {
         // repute.2da; the host's table is what counts.
         clientApplyReputation();
     }
+    clientRepeatAck();
     if (_clientTicks % 15 == 0) {
         clientApplyMap();
     }
@@ -3794,6 +3980,9 @@ void CoopSession::clientTick(float dt) {
     if (_moduleLoaded) {
         clientApplyOwnState();
         clientUpdatePrediction(dt);
+        // The states older than the host's base are no base again
+        // (clientReceiveSnapshot), and the own creature's motion has them now.
+        _recon.erase(_recon.begin(), _recon.lower_bound(_hostBaseTick));
     }
     for (auto &[id, replica] : _replicas) {
         replica.interpolate = replica.state.type == static_cast<uint8_t>(ObjectType::Creature) &&
@@ -4092,6 +4281,8 @@ void CoopSession::clientApplyEntity(const EntityRecord &record) {
     }
     std::shared_ptr<Object> object = replica.localId ? _game.getObjectById(replica.localId) : nullptr;
     if (!object) {
+        // A spawn loads its template, model and textures here: timed apart.
+        frameperf::Scope bindScope(frameperf::Phase::CoopBind);
         replica.localId = 0;
         object = clientBind(replica);
         if (!object) {
@@ -5033,6 +5224,7 @@ json::object CoopSession::statusJson() const {
             entry["ackedTick"] = client.ackedTick;
             entry["acks"] = client.acks;
             entry["resends"] = client.resends;
+            entry["keyframes"] = client.keyframes;
             {
                 json::object queue;
                 queue["pendingBytes"] = client.pendingBytes;
@@ -5207,6 +5399,10 @@ json::object CoopSession::statusJson() const {
         }
         root["joinQueue"] = std::move(joinQueue);
         root["guestRecords"] = _guests.size();
+        // Characters of players who are away that still stand in the world for a rejoin.
+        root["guestsWaiting"] = static_cast<int64_t>(std::count_if(_parkedGuests.begin(), _parkedGuests.end(), [](const auto &entry) {
+            return entry.second.creatureId != 0;
+        }));
         root["guestReplacementsIgnored"] = _guestReplacementsIgnored; // #175
         if (pairedMode()) {
             // What paired guests' separate bags and wallets put into the party's pool.
@@ -5495,6 +5691,8 @@ json::object CoopSession::statusJson() const {
         root["delayTicks"] = _delayTicks;
         root["jitter"] = _jitter;
         root["baseMissing"] = _baseMissing;
+        root["bases"] = _recon.size();
+        root["hostBaseTick"] = _hostBaseTick;
         root["acksSent"] = _acksSent;
         root["eventsQueued"] = _eventQueue.size();
         if (_transport) {

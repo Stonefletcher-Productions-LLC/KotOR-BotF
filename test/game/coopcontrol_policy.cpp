@@ -227,6 +227,30 @@ TEST(CoopControlPolicy, scenes) {
     EXPECT_TRUE(sceneRuleApplies(guest, w));
 }
 
+// Audit item 4 (Taris): the guest's own character walking ahead into a story
+// trigger (a Vulkar base ambush, Calo Nord's hangar) waits for the host's.
+TEST(CoopControlPolicy, story_triggers_wait_for_the_host_s_character_in_paired_mode) {
+    auto w = host();
+    CreatureFacts puppet;
+    puppet.guestControlled = true;
+    puppet.puppet = true;
+    EXPECT_TRUE(storyTriggerWaitsForHost(puppet, w, true, true, false)) << "walked in by its player: waits for the host";
+    EXPECT_FALSE(storyTriggerWaitsForHost(puppet, w, true, true, true)) << "a script moved it there: the trigger runs";
+    EXPECT_FALSE(storyTriggerWaitsForHost(puppet, w, true, false, false)) << "a script that changes nothing runs";
+    EXPECT_FALSE(storyTriggerWaitsForHost(puppet, w, false, true, false)) << "not Paired Mode";
+    EXPECT_FALSE(storyTriggerWaitsForHost(guestCompanion(), w, true, true, false)) << "a companion the guest plays is in the party";
+    EXPECT_FALSE(storyTriggerWaitsForHost(hostLeader(), w, true, true, false)) << "the host's own character";
+    EXPECT_FALSE(storyTriggerWaitsForHost(aiCompanion(), w, true, true, false)) << "an AI companion";
+
+    auto off = w;
+    off.hostOnlyScenes = false;
+    EXPECT_FALSE(storyTriggerWaitsForHost(puppet, off, true, true, false)) << "option off";
+    auto dedicated = w;
+    dedicated.dedicated = true;
+    EXPECT_FALSE(storyTriggerWaitsForHost(puppet, dedicated, true, true, false)) << "a dedicated host has no character";
+    EXPECT_FALSE(storyTriggerWaitsForHost(puppet, singlePlayer(), true, true, false));
+}
+
 TEST(CoopControlPolicy, steering) {
     FrontAction autoSwing;
     autoSwing.present = true;
