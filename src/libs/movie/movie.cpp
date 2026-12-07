@@ -107,10 +107,16 @@ void Movie::render() {
     if (!_videoStream) {
         return;
     }
+    auto &frame = _videoStream->frame();
+    if (!frame.pixels && !_shownPixels) {
+        // No picture yet: the texture holds only its placeholder, whose
+        // contents the driver leaves undefined. The frame stays the cleared
+        // black instead of flashing whatever that is (issue #164).
+        return;
+    }
     // Other passes bind their own textures between frames, so the movie's
     // is bound every frame, whether or not a new picture came.
     _graphicsSvc.context.bindTexture(*_texture);
-    auto &frame = _videoStream->frame();
     if (frame.pixels && frame.pixels != _shownPixels) {
         // A finished movie held on its last picture (a co-op guest's) keeps
         // that picture; it is not sent to the texture again every frame.
