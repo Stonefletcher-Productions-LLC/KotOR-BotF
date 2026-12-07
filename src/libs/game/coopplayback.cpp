@@ -43,6 +43,7 @@ void Clock::arrival(uint32_t tick, double now) {
     }
     _arrived = true;
     _lastArrival = now;
+    _lastArrivalTick = tick;
     Arrival arrival;
     arrival.at = now;
     arrival.tick = static_cast<double>(tick);
@@ -123,6 +124,19 @@ void Clock::snapTo(double tick) {
     _started = true;
     _starved = 0.0;
     _rate = 1.0f;
+}
+
+void Clock::restart(uint32_t tick, double now, uint32_t shown) {
+    // When that state came, if it was the last to come: it is on time.
+    const double at = _arrived && _lastArrivalTick == tick ? _lastArrival : now;
+    _arrivals.clear();
+    _arrived = false;
+    _backlogUntil = 0.0;
+    _haveBase = false;
+    _hostRate = 1.0;
+    _starved = 0.0;
+    arrival(tick, at);
+    snapTo(std::max(static_cast<double>(shown), static_cast<double>(tick) - static_cast<double>(kMinDelayTicks)));
 }
 
 bool Clock::advance(double now, double dt, uint32_t newest, bool runOn) {

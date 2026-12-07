@@ -415,7 +415,7 @@ public:
      * its objects are bound or built. Until then the loading screen stays up
      * (Game::updateCoopArrivalHold).
      */
-    bool clientFirstStateApplied() const { return static_cast<bool>(_applied); }
+    bool clientFirstStateApplied() const { return _applied && _firstStateSettled; }
     /** Client: the host's last word on this player's join request (JoinStatus); empty before it said any. */
     std::optional<net::JoinAnswer> joinAnswer() const { return _joinAnswer; }
 
@@ -1409,6 +1409,13 @@ private:
     // client's own time in ticks, the sum of its ticks' lengths;
     // _presentAlpha how far the last frame drawn was into the next tick.
     coopplayback::Clock _clock;
+    // The first state of a visit takes a load's time to apply (it binds and
+    // builds every object), and the states the host sent meanwhile arrive
+    // together after it. The tick after the next poll starts the clock from
+    // those (clientTick), behind the loading screen still: the screen waits
+    // for it (clientFirstStateApplied), so nothing catches up or jumps in view.
+    bool _firstStatePolled {false};
+    bool _firstStateSettled {false};
     double _clientTime {0.0};
     float _presentAlpha {0.0f};
     uint64_t _trackJumps {0};

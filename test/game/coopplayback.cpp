@@ -471,3 +471,46 @@ TEST(CoopPlayback, a_creature_at_rest_is_drawn_exactly_where_its_state_has_it) {
     EXPECT_FALSE(track.moving());
     EXPECT_FALSE(track.extrapolated()) << "standing still is not carried on anywhere";
 }
+
+// The first state of a visit binds and builds every object: a second and
+// more behind the loading screen (#275), and what the host sent meanwhile
+// comes at once after it. The clock starts from the newest of that.
+TEST(CoopPlayback, the_clock_starts_afresh_from_what_came_while_the_first_state_was_applied) {
+    Clock clock;
+    clock.arrival(100, 0.5);
+    EXPECT_TRUE(clock.advance(1.0, 1.0, 100)) << "the first state shows at once";
+    EXPECT_DOUBLE_EQ(100.0, clock.playhead());
+
+    // Applying it took 1.4 s, none of it this client's time; then 42 states at once.
+    for (uint32_t tick = 101; tick <= 142; ++tick) {
+        clock.arrival(tick, 1.5);
+    }
+    clock.restart(142, 2.0, 100);
+    EXPECT_DOUBLE_EQ(142.0 - static_cast<double>(kMinDelayTicks), clock.playhead());
+    EXPECT_DOUBLE_EQ(clock.playhead(), clock.previous());
+    EXPECT_FLOAT_EQ(kMinDelayTicks, clock.delay()) << "what came together says nothing of the link";
+    EXPECT_FLOAT_EQ(0.0f, clock.lateness());
+    EXPECT_EQ(0u, clock.snaps());
+
+    // The stream goes on evenly: no catching up, no jump, nothing run past.
+    double now = 2.0;
+    for (uint32_t tick = 143; tick <= 202; ++tick) {
+        clock.arrival(tick, now + 0.5);
+        now += 1.0;
+        EXPECT_FALSE(clock.advance(now, 1.0, tick)) << "tick " << tick;
+        EXPECT_NEAR(1.0f, clock.rate(), 0.03f) << "tick " << tick;
+        EXPECT_FALSE(clock.starving()) << "tick " << tick;
+        EXPECT_LE(clock.playhead(), static_cast<double>(tick));
+    }
+    EXPECT_EQ(0u, clock.snaps());
+    EXPECT_EQ(0u, clock.stalls());
+    EXPECT_FLOAT_EQ(kMinDelayTicks, clock.delay());
+    EXPECT_NEAR(static_cast<double>(kMinDelayTicks), clock.hostTime(now, 0.0) - clock.playhead(), 0.25);
+
+    // Nothing newer than what is shown (the host holds its world): it stands there.
+    Clock held;
+    held.arrival(100, 0.5);
+    held.advance(1.0, 1.0, 100);
+    held.restart(100, 2.0, 100);
+    EXPECT_DOUBLE_EQ(100.0, held.playhead());
+}

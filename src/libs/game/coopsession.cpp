@@ -395,6 +395,10 @@ void CoopSession::pollNetwork() {
     if (isClient() && _clientState == ClientState::Reconnecting) {
         clientUpdateReconnect();
     }
+    if (isClient() && _applied && !_firstStateSettled) {
+        // What the host sent while the first state was applied comes in now.
+        _firstStatePolled = true;
+    }
     auto showLostConnection = [this]() {
         if (!_everJoined) {
             return;
@@ -3687,6 +3691,8 @@ void CoopSession::clientEnterModule() {
         return;
     }
     _applied.reset();
+    _firstStatePolled = false;
+    _firstStateSettled = false;
     // A movie of the last visit is over: the host's ticks stopped for it and
     // then the module changed, so no state said so. This visit's first state
     // says whether one plays now.
@@ -3950,10 +3956,24 @@ void CoopSession::clientTick(float dt) {
     bool clockSnapped = false;
     // The host holds its world under a pause or a movie: nothing is carried on then.
     const bool runOn = !_world.paused && !_world.movie;
+    // The first state of this visit was applied and what came meanwhile is
+    // in: the clock starts from the newest of it, the least delay behind,
+    // and every creature stands where the state shown then has it.
+    const bool settle = _moduleLoaded && _applied && _firstStatePolled && !_firstStateSettled;
+    if (settle) {
+        _firstStateSettled = true;
+        _clock.restart(_buffer.empty() ? _appliedTick : _buffer.rbegin()->first, _clientTime, _appliedTick);
+        clockSnapped = true;
+        for (auto &[id, replica] : _replicas) {
+            replica.track.reset();
+        }
+    }
     if (_moduleLoaded && _buffer.empty() && _applied) {
         // Nothing newer than what is shown: the clock runs on for a moment
         // (the creatures with it, clientUpdateTracks), then stands.
-        clockSnapped = _clock.advance(_clientTime, dtTicks, _appliedTick, runOn);
+        if (!settle) {
+            clockSnapped = _clock.advance(_clientTime, dtTicks, _appliedTick, runOn);
+        }
         _playTick = static_cast<uint32_t>(std::max(0.0, std::floor(_clock.playhead())));
     }
     if (_moduleLoaded && !_buffer.empty()) {
@@ -3977,7 +3997,7 @@ void CoopSession::clientTick(float dt) {
             // starts as soon as its state is here.
             _clock.snapTo(newest);
             clockSnapped = true;
-        } else {
+        } else if (!settle) {
             clockSnapped = _clock.advance(_clientTime, dtTicks, newest, runOn);
         }
         _playTick = static_cast<uint32_t>(std::max(0.0, std::floor(_clock.playhead())));

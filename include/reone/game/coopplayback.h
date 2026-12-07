@@ -83,6 +83,14 @@ public:
     void snapTo(double tick);
 
     /**
+     * The host's time is read afresh: it is at \p tick at \p now, and what
+     * arrived before says nothing of the link (the first state of a visit
+     * took a second to apply, and a second of states came at once after it).
+     * The playhead goes to the least delay behind, not before \p shown.
+     */
+    void restart(uint32_t tick, double now, uint32_t shown);
+
+    /**
      * \p dt ticks of this client's time have passed, up to \p now; \p newest
      * is the newest host tick held. \p runOn: with nothing newer to show the
      * playhead may pass the newest state for a moment (not while the host is
@@ -129,6 +137,7 @@ private:
     double _hostRate {1.0};
     bool _arrived {false};
     double _lastArrival {0.0};
+    uint32_t _lastArrivalTick {0};
     double _backlogUntil {0.0};
     float _lateness {0.0f};
     float _delay {kMinDelayTicks};
