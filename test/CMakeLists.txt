@@ -409,6 +409,7 @@ if(REONE_HAVE_GNS)
             ${TESTS_SOURCE_DIR}/net/portmapping_mock.cpp
             ${CMAKE_SOURCE_DIR}/src/libs/net/portmapping.cpp
             ${CMAKE_SOURCE_DIR}/src/libs/net/routermapping.cpp)
+        set_target_properties(port_mapping_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}$<$<CONFIG:Debug>:/debug>/bin)
         target_include_directories(port_mapping_test PRIVATE ${REONE_INCLUDE_DIR}
             $<TARGET_PROPERTY:miniupnpc::miniupnpc,INTERFACE_INCLUDE_DIRECTORIES>)
         target_compile_definitions(port_mapping_test PRIVATE REONE_HAVE_MINIUPNPC=1 MINIUPNP_STATICLIB)
